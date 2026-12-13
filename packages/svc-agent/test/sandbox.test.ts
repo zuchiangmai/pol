@@ -280,6 +280,8 @@ test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/i
       expect(restoredBin).toEqual(largeBytes);
       expect(readFileSync(join(ws2, "inputs", "outline.md"), "utf8")).toBe("# Manuscript\nChapter 1\n");
       expect(existsSync(join(vm2Entry[1].tmp, "pol-ckpt.tar.zst"))).toBe(false);
+      await expect(sandbox.importWorkspace?.("s-2", new Uint8Array([1, 2, 3]), 10000)).rejects.toThrow();
+      expect(readFileSync(join(ws2, "inputs", "outline.md"), "utf8")).toBe("# Manuscript\nChapter 1\n");
     }
   } finally {
     await sandbox.dispose?.();

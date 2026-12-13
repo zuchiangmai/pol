@@ -19,6 +19,32 @@ afterEach(() => {
   for (const close of cleanup.splice(0).reverse()) close();
 });
 
+test("a handoff to an existing bot keeps the incoming files through a queued restart", async () => {
+  const root = workspace();
+  const first = mount(root, false);
+  const editor = first.runner.start(asker, { bot: "editor", ask: "Draft" });
+  await first.runner.drain();
+  const source = first.runner.start(asker, { bot: "research", ask: "Find sources" });
+  await first.runner.drain();
+  await first.sandbox.stageFiles?.(source.job, [{ path: "handoff.txt", bytes: Buffer.from("source artifact") }], 5000);
+  const delivered = await first.runner.handoff(asker, {
+    fromBot: "research",
+    toBot: "editor",
+    fromJob: source.job,
+    summary: "source",
+    ask: "continue",
+    includeWorkspace: true,
+  });
+  expect(delivered.job).toBe(editor.job);
+  first.close();
+  const next = mount(root, false);
+  await next.runner.drain();
+  expect(next.store.getJob(editor.job)?.state).toBe("done");
+  const dir = next.vm.vmDirs.values().next().value?.workspace;
+  if (!dir) throw new Error("Expected a resumed bot workspace");
+  expect(readFileSync(join(dir, "handoff.txt"), "utf8")).toBe("source artifact");
+});
+
 function workspace() {
   const root = mkdtempSync(join(tmpdir(), "pol-agent-restore-"));
   cleanup.push(() => rmSync(root, { recursive: true, force: true }));
@@ -32,7 +58,7 @@ function mount(root: string, closeSandboxOnDone = true) {
   const config = Config({});
   const { meter } = memoryQuota(() => 10_000).register(agentMeter(config));
   const history: string[][] = [];
-  const faults = { missing: false, refuseBoot: false, emptyExport: false };
+  const faults = { missing: false, refuseBoot: false, emptyExport: false, failedExports: 0 };
   const base = vm.sandbox();
   const sandbox = {
     ...base,
@@ -44,6 +70,10 @@ function mount(root: string, closeSandboxOnDone = true) {
       if (faults.refuseBoot) throw new Error("The cloud computer is unavailable.");
     },
     async exportWorkspace(...args: Parameters<NonNullable<SandboxBackend["exportWorkspace"]>>) {
+      if (faults.failedExports > 0) {
+        faults.failedExports--;
+        throw new Error("Cannot export this time");
+      }
       if (faults.emptyExport) return new Uint8Array();
       if (!base.exportWorkspace) throw new Error("Expected workspace export");
       return base.exportWorkspace(...args);
@@ -169,4 +199,45 @@ test("an empty export never replaces the last full workspace when older snapshot
   h.runner.say(asker, job, "Next");
   await h.runner.drain();
   expect(h.history.at(-1)).toEqual(["First", "Next"]);
+});
+
+test.each([true, false])("a manual restore stays on the selected checkpoint after restart (queued follow-up %s)", async (queued) => {
+  const root = workspace();
+  const first = mount(root);
+  const { job } = first.runner.start(asker, { ask: "First" });
+  await first.runner.drain();
+  first.runner.say(asker, job, "Discard this version");
+  await first.runner.drain();
+  await first.runner.restore(asker, { job, seq: 1, ...(queued ? { ask: "After rewind" } : {}) });
+  first.close();
+  const next = mount(root);
+  if (!queued) next.runner.say(asker, job, "After rewind");
+  await next.runner.drain();
+  expect(next.history.at(-1)).toEqual(["First", "After rewind"]);
+  next.runner.say(asker, job, "Next");
+  await next.runner.drain();
+  expect(next.history.at(-1)).toEqual(["First", "After rewind", "Next"]);
+});
+
+test("a failed first export is retried before the VM is removed", async () => {
+  const h = mount(workspace());
+  h.faults.failedExports = 1;
+  const { job } = h.runner.start(asker, { ask: "First" });
+  await h.runner.drain();
+  h.runner.say(asker, job, "Next");
+  await h.runner.drain();
+  expect(h.history.at(-1)).toEqual(["First", "Next"]);
+});
+
+test("a missing first archive is reported before Pi can silently start over", async () => {
+  const h = mount(workspace());
+  h.faults.emptyExport = true;
+  const { job } = h.runner.start(asker, { ask: "First" });
+  await h.runner.drain();
+  await h.sandbox.closeSession?.(job);
+  h.faults.emptyExport = false;
+  h.runner.say(asker, job, "Next");
+  await h.runner.drain();
+  expect(h.history).toHaveLength(1);
+  expect(h.store.getJob(job)?.error).toMatch(/workspace/i);
 });

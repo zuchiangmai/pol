@@ -72,6 +72,7 @@ export interface CheckpointStateSnapshot {
   readonly deliverables: readonly DeliverableItem[];
   readonly text?: string;
   readonly workspaceArchive: boolean;
+  readonly workspaceUnavailable?: boolean;
 }
 
 export interface AgentJobRow {
@@ -349,6 +350,7 @@ const SCHEMA = `
     capacity_attempts integer not null default 0,
     retry_at          integer not null default 0,
     queued_routine    integer not null default 0,
+    restore_seq       integer not null default 0,
     text              text,
     stop_reason       text,
     error             text,
@@ -915,7 +917,15 @@ export class AgentStore {
         this.db.exec(`alter table agent_jobs add column ${col} text`);
       }
     }
-    for (const col of ["turn_start_steps", "turn_start_tokens", "turn_elapsed_ms", "capacity_attempts", "retry_at", "queued_routine"]) {
+    for (const col of [
+      "turn_start_steps",
+      "turn_start_tokens",
+      "turn_elapsed_ms",
+      "capacity_attempts",
+      "retry_at",
+      "queued_routine",
+      "restore_seq",
+    ]) {
       if (!existingCols.has(col)) {
         this.db.exec(`alter table agent_jobs add column ${col} integer not null default 0`);
       }
@@ -1095,6 +1105,16 @@ export class AgentStore {
     this.saveCkptStateStmt.run(jobId, seq, JSON.stringify(snapshot));
   }
 
+  selectWorkspace(jobId: string, seq: number): void {
+    this.db.prepare("update agent_jobs set restore_seq=? where id=?").run(seq, jobId);
+  }
+
+  selectedWorkspace(jobId: string): number | undefined {
+    const row = this.db.prepare("select restore_seq from agent_jobs where id=?").get(jobId);
+    const seq = Number(row?.restore_seq);
+    return seq > 0 ? seq : undefined;
+  }
+
   pruneCheckpointStates(jobId: string, keptSeqs: readonly number[]): void {
     if (!this.db.isOpen) return;
     if (keptSeqs.length === 0) {
@@ -1119,6 +1139,7 @@ export class AgentStore {
         deliverables: parseDeliverables(JSON.stringify(obj.deliverables ?? [])),
         ...(typeof obj.text === "string" ? { text: obj.text } : {}),
         workspaceArchive: obj.workspaceArchive === true,
+        ...(obj.workspaceUnavailable === true ? { workspaceUnavailable: true } : {}),
       };
     } catch {
       return undefined;

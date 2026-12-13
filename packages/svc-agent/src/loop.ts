@@ -756,7 +756,9 @@ export class AgentRunner {
       if (srcJob.owner === this.city && srcJob.asker !== asker) throw new SvcFailure("deny", "Choose one of your own sessions.");
       branchedFromJobId = srcJob.id;
       const targetSeq =
-        input.fromCheckpoint !== undefined ? Math.trunc(input.fromCheckpoint) : srcJob.checkpoints[srcJob.checkpoints.length - 1]?.seq;
+        input.fromCheckpoint !== undefined
+          ? Math.trunc(input.fromCheckpoint)
+          : (this.store.selectedWorkspace(srcJob.id) ?? srcJob.checkpoints.at(-1)?.seq);
       if (targetSeq === undefined) {
         throw new SvcFailure("bad", `source job ${srcJob.id} has no saved checkpoints`);
       }
@@ -826,6 +828,7 @@ export class AgentRunner {
           updatedAt: now,
         });
 
+        if (bgTrigger?.branchArchive) this.seedWorkspace(homeJob, bgTrigger.branchArchive, homeJob.messages, now);
         const nextRole = steering ? homeJob.role : role;
         const nextUses = steering ? homeJob.uses : (effectiveUses ?? homeJob.uses);
         const nextSoul = input.soul !== undefined ? explicitSoul : (homeJob.soul ?? botHead.soul);
@@ -1062,16 +1065,7 @@ export class AgentRunner {
       if (preparedAtts.stagedFiles.length > 0) {
         this.attachments.stageFiles(job.id, preparedAtts.stagedFiles);
       }
-      if (branchArchive) {
-        const seed = this.checkpoints.save(this.city, owner, job.id, "Starting workspace", branchArchive, createdAt);
-        this.store.saveCheckpointState(job.id, seed.seq, {
-          messages: initialMessages.slice(0, -1),
-          plan: job.plan,
-          deliverables: job.deliverables,
-          workspaceArchive: true,
-        });
-        this.store.updateJob(job.id, { checkpoints: [seed], updatedAt: createdAt });
-      }
+      if (branchArchive) this.seedWorkspace(job, branchArchive, initialMessages.slice(0, -1), createdAt);
       if (stagedFiles.length > 0) {
         this.pendingBootstraps.set(job.id, { stagedFiles });
       }
@@ -1085,6 +1079,18 @@ export class AgentRunner {
       role: job.role,
       ...(job.profile !== undefined ? { profile: job.profile } : {}),
     };
+  }
+
+  private seedWorkspace(job: AgentJobRow, archive: Uint8Array, messages: readonly StoredMessage[], at: number): void {
+    const seed = this.checkpoints.save(this.city, job.owner, job.id, "Starting workspace", archive, at);
+    this.store.saveCheckpointState(job.id, seed.seq, { messages, plan: job.plan, deliverables: job.deliverables, workspaceArchive: true });
+    this.store.selectWorkspace(job.id, seed.seq);
+    const checkpoints = this.checkpoints.prune(this.city, job.owner, job.id, DEFAULT_CHECKPOINT_KEEP_COUNT, seed.seq);
+    this.store.pruneCheckpointStates(
+      job.id,
+      checkpoints.map((c) => c.seq),
+    );
+    this.store.updateJob(job.id, { checkpoints, updatedAt: at });
   }
 
   private prepareAttachments(
@@ -1292,7 +1298,7 @@ export class AgentRunner {
     const privateMemory =
       job.bot && !this.store.recap(job.id) && this.store.listMemories(this.city, job.owner, job.bot).some((memory) => memory.tainted);
     const allowNet = privateMemory || this.taint.current(job.id).kind === "readers" || job.taint.kind === "readers" ? false : undefined;
-    if (snap?.workspaceArchive && sandbox?.importWorkspace) {
+    if (snap?.workspaceArchive && !input.ask?.trim() && sandbox?.importWorkspace && this.hasLiveSession(sandbox, job.id, allowNet)) {
       await sandbox.importWorkspace(job.id, archiveBytes, this.readSandboxTimeoutMs(), undefined, allowNet);
       this.liveSandboxSessions.add(job.id);
     }
@@ -1316,6 +1322,8 @@ export class AgentRunner {
         if (isActiveTask(current) || current.updatedAt !== job.updatedAt) throw new SvcFailure("busy", "Job changed during restore.");
         this.assertCapacity(asker);
         this.store.inbox.enqueue({ jobId: job.id, asker, prompt: followUpAsk, at: now }, "say");
+        this.store.selectWorkspace(job.id, seq);
+        this.liveSandboxSessions.delete(job.id);
         this.store.updateJob(job.id, {
           state: "queued",
           beginTurn: true,
@@ -1338,19 +1346,24 @@ export class AgentRunner {
 
     const completed = Boolean(snap?.text?.trim());
     const state = completed ? "done" : "stopped";
-    this.store.updateJob(job.id, {
-      state,
-      text: snap?.text ?? null,
-      stopReason: completed ? null : "This checkpoint has no verified delivery. Continue the task to finish it.",
-      error: null,
-      pending: null,
-      question: null,
-      plan: basePlan,
-      deliverables: baseDeliverables,
-      messages: baseMessages,
-      updatedAt: now,
+    this.store.transaction(() => {
+      const current = this.requireAccessible(asker, job.id);
+      if (isActiveTask(current) || current.updatedAt !== job.updatedAt) throw new SvcFailure("busy", "Job changed during restore.");
+      this.store.selectWorkspace(job.id, seq);
+      this.store.updateJob(job.id, {
+        state,
+        text: snap?.text ?? null,
+        stopReason: completed ? null : "This checkpoint has no verified delivery. Continue the task to finish it.",
+        error: null,
+        pending: null,
+        question: null,
+        plan: basePlan,
+        deliverables: baseDeliverables,
+        messages: baseMessages,
+        updatedAt: now,
+      });
+      this.store.appendEvent(job.id, "checkpoint", { restoredSeq: seq }, now);
     });
-    this.store.appendEvent(job.id, "checkpoint", { restoredSeq: seq }, now);
     return { job: job.id, state, restoredSeq: seq };
   }
 
@@ -1821,18 +1834,34 @@ export class AgentRunner {
       ...(text !== undefined ? { text } : {}),
     };
     const allowNet = this.taint.current(jobId).kind === "readers" || current.taint.kind === "readers" ? false : undefined;
-    const archive =
-      sandbox?.exportWorkspace && this.hasLiveSession(sandbox, jobId, allowNet)
-        ? await sandbox.exportWorkspace(jobId, this.readSandboxTimeoutMs(), signal, allowNet).catch(() => undefined)
-        : undefined;
+    let archive: Uint8Array | undefined;
+    const workspaceExpected = Boolean(sandbox?.exportWorkspace && this.liveSandboxSessions.has(jobId));
+    if (sandbox?.exportWorkspace && workspaceExpected) {
+      const deadline = Date.now() + this.readSandboxTimeoutMs();
+      for (let attempt = 0; attempt < 2 && !archive?.byteLength; attempt++) {
+        const remaining = deadline - Date.now();
+        if (signal?.aborted || remaining <= 0 || !this.hasLiveSession(sandbox, jobId)) break;
+        archive = await sandbox.exportWorkspace(jobId, remaining, signal, allowNet).catch(() => undefined);
+      }
+    }
     const workspaceArchive = Boolean(archive?.byteLength);
     const archiveBytes = archive?.byteLength ? archive : encodeFallbackSnapshot(snapshot);
-    const protectedSeq = workspaceArchive ? undefined : this.savedWorkspace(current)?.seq;
+    const incoming = this.pendingBootstraps.get(jobId)?.branchArchive;
+    const protectedSeq = incoming
+      ? this.store.selectedWorkspace(jobId)
+      : workspaceArchive
+        ? undefined
+        : this.savedWorkspace(current, undefined, true)?.seq;
 
     const now = this.now();
     return this.store.transaction(() => {
       const record = this.checkpoints.save(this.city, current.owner, jobId, label, archiveBytes, now);
-      this.store.saveCheckpointState(jobId, record.seq, { ...snapshot, workspaceArchive });
+      this.store.saveCheckpointState(jobId, record.seq, {
+        ...snapshot,
+        workspaceArchive,
+        ...(workspaceExpected && !workspaceArchive ? { workspaceUnavailable: true } : {}),
+      });
+      if (workspaceArchive && !incoming) this.store.selectWorkspace(jobId, 0);
       const keptCheckpoints = this.checkpoints.prune(this.city, current.owner, jobId, DEFAULT_CHECKPOINT_KEEP_COUNT, protectedSeq);
       this.store.pruneCheckpointStates(
         jobId,
@@ -1874,14 +1903,20 @@ export class AgentRunner {
   private savedWorkspace(
     job: AgentJobRow | undefined,
     head?: AgentBotHeadRow,
+    preserving = false,
   ): { readonly archive: Uint8Array; readonly seq: number; readonly recovered: boolean } | undefined {
     const unavailable = () => new SvcFailure("busy", "Couldn’t restore the saved workspace. Try again.");
     const load = (source: AgentJobRow, latestSeq?: number) => {
+      const selected = this.store.selectedWorkspace(source.id);
+      const limit = selected ?? latestSeq;
       let damaged = false;
       for (const { seq } of source.checkpoints.toReversed()) {
-        if (latestSeq !== undefined && seq > latestSeq) continue;
+        if (limit !== undefined && seq > limit) continue;
         const snapshot = this.store.getCheckpointState(source.id, seq);
-        if (snapshot && !snapshot.workspaceArchive) continue;
+        if (snapshot && !snapshot.workspaceArchive) {
+          if (snapshot.workspaceUnavailable) damaged = true;
+          continue;
+        }
         let archive: Uint8Array | undefined;
         try {
           archive = this.checkpoints.load(this.city, source.owner, source.id, seq);
@@ -1889,13 +1924,14 @@ export class AgentRunner {
           archive = undefined;
         }
         if (!archive?.byteLength) {
+          if (seq === selected) throw unavailable();
           damaged = true;
           continue;
         }
         if (!snapshot && parseFallbackSnapshot(archive)) continue;
-        return { archive, seq, recovered: damaged || (latestSeq !== undefined && latestSeq !== seq) };
+        return { archive, seq, recovered: damaged || (limit !== undefined && limit !== seq) };
       }
-      if (damaged || latestSeq !== undefined) throw unavailable();
+      if (!preserving && (damaged || latestSeq !== undefined)) throw unavailable();
       return undefined;
     };
     const own = job && load(job);
@@ -2075,7 +2111,13 @@ export class AgentRunner {
             },
           });
     const complete = saving && verdict.ok;
-    await this.saveJobCheckpoint(jobId, complete ? "Turn complete" : "Progress saved", messages, complete ? text : undefined, signal);
+    const finalCheckpoint = await this.saveJobCheckpoint(
+      jobId,
+      complete ? "Turn complete" : "Progress saved",
+      messages,
+      complete ? text : undefined,
+      signal,
+    );
     if (
       recap &&
       verdict.ok &&
@@ -2117,7 +2159,8 @@ export class AgentRunner {
     });
     if (outcome === "continue") return false;
     if (outcome === "stopped") return true;
-    if (this.closeSandboxOnDone && this.liveSandboxSessions.has(jobId)) {
+    const needsRetry = finalCheckpoint && this.store.getCheckpointState(jobId, finalCheckpoint.seq)?.workspaceUnavailable;
+    if (this.closeSandboxOnDone && !needsRetry && this.liveSandboxSessions.has(jobId)) {
       this.liveSandboxSessions.delete(jobId);
       await this.getSandbox()
         ?.closeSession?.(jobId)

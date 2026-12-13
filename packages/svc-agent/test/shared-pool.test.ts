@@ -33,6 +33,45 @@ test("every clone and image boot explicitly selects the default pool, including 
   }
 });
 
+test("a paused session owns its slot while the provider is resuming it", async () => {
+  const calls: string[] = [];
+  let markReady!: () => void;
+  const ready = new Promise<void>((done) => {
+    markReady = done;
+  });
+  let resume!: () => void;
+  const resumed = new Promise<void>((done) => {
+    resume = done;
+  });
+  const backend = setup(
+    calls,
+    async (cmd) => {
+      if (cmd.startsWith("resume ")) {
+        markReady();
+        await resumed;
+      }
+      return new Response("ok");
+    },
+    1,
+  );
+  try {
+    await backend.ensureSession?.("a", 5000);
+    await backend.pauseSession?.("a");
+    const resuming = backend.ensureSession?.("a", 5000);
+    await ready;
+    const other = backend.ensureSession?.("b", 5000);
+    resume();
+    await resuming;
+    await expect(other).rejects.toMatchObject({ name: "SandboxCapacityError" });
+    expect(backend.hasSession?.("a")).toBe(true);
+    expect(backend.hasSession?.("b")).toBe(false);
+    expect(calls.some((cmd) => cmd.startsWith("rm "))).toBe(false);
+  } finally {
+    resume();
+    await backend.dispose?.();
+  }
+});
+
 test.each<[number, string]>([
   [422, "VM limit reached"],
   [429, "too many requests"],
@@ -44,6 +83,27 @@ test.each<[number, string]>([
     const go = vm.exec({ sessionId: "waiting", language: "sh", code: "true", timeoutMs: 5000 });
     await expect(go).rejects.toMatchObject({ name: "SandboxCapacityError" });
     expect(calls).toHaveLength(1);
+  } finally {
+    await vm.dispose?.();
+  }
+});
+
+test("capacity from a file transfer or a command never passes provider output to the job", async () => {
+  const calls: string[] = [];
+  let fail = false;
+  const vm = setup(calls, (cmd) =>
+    cmd.startsWith("ssh ") && fail ? new Response("private provider text", { status: 429 }) : new Response("ok"),
+  );
+  try {
+    await vm.ensureSession?.("busy", 4000);
+    fail = true;
+    await expect(vm.stageFiles?.("busy", [{ path: "marker", bytes: Buffer.from("ok") }], 4000)).rejects.toMatchObject({
+      name: "SandboxCapacityError",
+    });
+    await expect(vm.exec({ sessionId: "busy", code: "true", language: "sh", timeoutMs: 4000 })).rejects.toMatchObject({
+      name: "SandboxCapacityError",
+    });
+    expect(calls.filter((cmd) => cmd.startsWith("cp "))).toHaveLength(1);
   } finally {
     await vm.dispose?.();
   }

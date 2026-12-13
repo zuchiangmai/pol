@@ -1318,6 +1318,7 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
     await runner.drain();
 
     expect(vmMock.createdVms.length).toBe(1);
+    expect(vmMock.rawCommands).toContain(`cp pol-agent-base ${vmMock.createdVms[0]} --pool=default --egress=integrations`);
     expect(vmMock.rawCommands.some((cmd) => cmd.startsWith("egress ") && cmd.endsWith(" all"))).toBe(false);
 
     expect(capturedSystemPrompt).toContain("pol --list --json");

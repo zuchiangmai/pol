@@ -389,6 +389,9 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     const category = failureCategory(res);
     opts.onProviderFailure?.(phase, category, res.status, res.exitCode);
     if (category === "capacity") return new SandboxCapacityError();
+    if (phase === "importWorkspace") return new Error("Couldn’t restore the saved workspace. Try again.");
+    if (phase === "stageFiles" || phase === "exportWorkspace") return new Error("Couldn’t transfer the workspace files. Try again.");
+    if (phase === "command") return new Error("The cloud computer stopped after work began. Review the task before continuing.");
     return new Error("Couldn’t start the cloud computer. Try again.");
   };
 
@@ -685,6 +688,20 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     reserved++;
   };
 
+  const beginUse = (entry: SessionEntry) => {
+    if (entry.idleTimer !== undefined) {
+      clearTimeout(entry.idleTimer);
+      entry.idleTimer = undefined;
+    }
+    entry.activeCount++;
+  };
+
+  const endUse = (entry: SessionEntry) => {
+    entry.activeCount = Math.max(0, entry.activeCount - 1);
+    entry.lastUsedAt = Date.now();
+    armIdleTimer(entry);
+  };
+
   const acquireSession = async (
     sessionId: string,
     cfg: ReturnType<typeof readVmConfig>,
@@ -698,24 +715,26 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     const existing = sessions.get(sessionId);
     if (existing && !existing.closed) {
       if (existing.egress !== cfg.egress && existing.egress !== "none") {
+        if (existing.activeCount) throw new SandboxCapacityError();
         await destroyEntry(existing);
       } else {
-        if (existing.idleTimer !== undefined) {
-          clearTimeout(existing.idleTimer);
-          existing.idleTimer = undefined;
-        }
-        if (existing.paused) {
-          const resumeGuard = combineSignals(timeoutMs, outerSignal);
-          try {
-            await ensureResumed(existing, cfg.token, resumeGuard.signal);
-          } finally {
-            resumeGuard.cleanup();
+        beginUse(existing);
+        try {
+          if (existing.paused) {
+            const guard = combineSignals(timeoutMs, outerSignal);
+            try {
+              await ensureResumed(existing, cfg.token, guard.signal);
+            } finally {
+              guard.cleanup();
+            }
           }
+          if (existing.closed || disposed || sessions.get(sessionId) !== existing) throw new Error("The cloud computer has closed.");
+          existing.lastToken = cfg.token;
+          return existing;
+        } catch (err) {
+          endUse(existing);
+          throw err;
         }
-        existing.lastToken = cfg.token;
-        existing.lastUsedAt = Date.now();
-        existing.activeCount += 1;
-        return existing;
       }
     }
 
@@ -723,26 +742,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     if (pending) {
       const booted = await pending;
       if (booted.closed || disposed) throw new Error("exe.dev sandbox session closed during startup");
-      if (booted.egress !== cfg.egress && booted.egress !== "none") {
-        await destroyEntry(booted);
-        return acquireSession(sessionId, cfg, timeoutMs, outerSignal);
-      }
-      if (booted.idleTimer !== undefined) {
-        clearTimeout(booted.idleTimer);
-        booted.idleTimer = undefined;
-      }
-      if (booted.paused) {
-        const resumeGuard = combineSignals(timeoutMs, outerSignal);
-        try {
-          await ensureResumed(booted, cfg.token, resumeGuard.signal);
-        } finally {
-          resumeGuard.cleanup();
-        }
-      }
-      booted.lastToken = cfg.token;
-      booted.lastUsedAt = Date.now();
-      booted.activeCount += 1;
-      return booted;
+      return acquireSession(sessionId, cfg, timeoutMs, outerSignal);
     }
 
     closedDuringBoot.delete(sessionId);
@@ -798,8 +798,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   const runSshChecked = async (entry: SessionEntry, token: string, inner: string, signal: AbortSignal, label: string): Promise<string> => {
     const res = await postExec(buildExeSshCommand(entry.vmName, inner), token, signal);
     if (res.status >= 400 || res.exitCode !== 0) {
-      const detail = (res.stderr || res.stdout).trim();
-      throw new Error(`exe.dev ${label} failed (${res.status}/${res.exitCode}): ${detail}`);
+      throw startFailure(label, res);
     }
     return res.stdout;
   };
@@ -840,7 +839,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       if (!key) throw new Error("A cloud computer session is required.");
       const entry = await acquireSession(key, readVmConfig(allowNet), timeoutMs, signal);
       entry.pinned = true;
-      entry.activeCount--;
+      endUse(entry);
     },
     releaseSession(sessionId) {
       const entry = sessions.get(sessionId.trim());
@@ -884,6 +883,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           const inner = buildRemoteCommand(req, mergedEnv, runId);
           const execCmd = buildExeSshCommand(entry.vmName, inner);
           const execRes = await postExec(execCmd, cfg.token, runSignal.signal);
+          if (execRes.status >= 400) throw startFailure("command", execRes);
           return {
             stdout: clampOutput(execRes.stdout, maxBytes),
             stderr: clampOutput(execRes.stderr, maxBytes),
@@ -903,9 +903,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           throw err;
         } finally {
           runSignal.cleanup();
-          entry.activeCount = Math.max(0, entry.activeCount - 1);
-          entry.lastUsedAt = Date.now();
-          armIdleTimer(entry);
+          endUse(entry);
         }
       }
 
@@ -917,6 +915,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         const inner = buildRemoteCommand(req, mergedEnv);
         const execCmd = buildExeSshCommand(vmName, inner);
         const execRes = await postExec(execCmd, cfg.token, runSignal.signal);
+        if (execRes.status >= 400) throw startFailure("command", execRes);
         return {
           stdout: clampOutput(execRes.stdout, maxBytes),
           stderr: clampOutput(execRes.stderr, maxBytes),
@@ -950,21 +949,17 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       if (!entry || entry.closed || entry.paused) return;
       const tok = readToken() ?? entry.lastToken;
       if (!tok) throw new Error("exe.dev sandbox token is not configured");
-      if (entry.idleTimer !== undefined) {
-        clearTimeout(entry.idleTimer);
-        entry.idleTimer = undefined;
-      }
+      beginUse(entry);
       const guard = combineSignals(LIFECYCLE_TIMEOUT_MS);
       try {
         const res = await postExec(`pause ${entry.vmName}`, tok, guard.signal);
         if (res.status >= 400 || res.exitCode !== 0) {
-          const detail = (res.stderr || res.stdout).trim();
-          throw new Error(`exe.dev pause failed (${res.status}/${res.exitCode}): ${detail}`);
+          throw new Error(`exe.dev pause failed (${res.status}/${res.exitCode})`);
         }
         entry.paused = true;
       } finally {
         entry.pinned = false;
-        armIdleTimer(entry);
+        endUse(entry);
         guard.cleanup();
       }
     },
@@ -976,12 +971,12 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       if (!entry || entry.closed || !entry.paused) return;
       const tok = readToken() ?? entry.lastToken;
       if (!tok) throw new Error("exe.dev sandbox token is not configured");
+      beginUse(entry);
       const guard = combineSignals(LIFECYCLE_TIMEOUT_MS);
       try {
         await ensureResumed(entry, tok, guard.signal);
-        entry.lastUsedAt = Date.now();
-        armIdleTimer(entry);
       } finally {
+        endUse(entry);
         guard.cleanup();
       }
     },
@@ -1037,35 +1032,41 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         }
       } finally {
         guard.cleanup();
-        entry.activeCount = Math.max(0, entry.activeCount - 1);
-        entry.lastUsedAt = Date.now();
-        armIdleTimer(entry);
+        endUse(entry);
       }
     },
 
     async exportWorkspace(sessionId: string, timeoutMs: number, signal?: AbortSignal, allowNet?: boolean): Promise<Uint8Array> {
       const key = sessionId.trim();
       if (!key) throw new Error("exportWorkspace requires a non-empty sessionId");
-      if (!hasSession(key, allowNet)) throw new Error("The cloud workspace is no longer available.");
-      const effectiveAllowNet = allowNet === false || sessions.get(key)?.egress === "none" ? false : allowNet;
-      const cfg = readVmConfig(effectiveAllowNet);
-      const entry = await acquireSession(key, cfg, timeoutMs, signal);
+      const entry = sessions.get(key);
+      if (!entry || entry.closed || disposed) throw new Error("The cloud workspace is no longer available.");
+      const restrict = allowNet === false && entry.egress !== "none";
+      if (restrict && entry.activeCount) throw new Error("The cloud computer is still running.");
+      const cfg = readVmConfig(entry.egress === "none" ? false : allowNet);
+      beginUse(entry);
       const guard = combineSignals(timeoutMs, signal);
       try {
+        if (restrict) {
+          const changed = await postExec(`egress ${entry.vmName} integrations`, cfg.token, guard.signal);
+          if (changed.status >= 400 || changed.exitCode !== 0) throw startFailure("restrict", changed);
+        }
+        await ensureResumed(entry, cfg.token, guard.signal);
         const rawOut = await runSshChecked(
           entry,
           cfg.token,
-          `${ENSURE_WORKSPACE_SH} && (if command -v zstd >/dev/null 2>&1; then tar -cf - -C /workspace . | zstd -q -c; else tar --zstd -cf - -C /workspace .; fi) | base64 | tr -d '\\r\\n'`,
+          `test -d /workspace && test -n "$(ls -A /workspace)" && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then tar -cf - -C /workspace . | zstd -q -c | base64; else tar --zstd -cf - -C /workspace . | base64; fi'`,
           guard.signal,
           "exportWorkspace",
         );
         const cleaned = rawOut.replace(/\s+/g, "");
+        if (!cleaned || cleaned.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned))
+          throw new Error("Couldn’t read the workspace archive.");
         return new Uint8Array(Buffer.from(cleaned, "base64"));
       } finally {
         guard.cleanup();
-        entry.activeCount = Math.max(0, entry.activeCount - 1);
-        entry.lastUsedAt = Date.now();
-        armIdleTimer(entry);
+        endUse(entry);
+        if (restrict) await destroyEntry(entry);
       }
     },
 
@@ -1106,7 +1107,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         await runSshChecked(
           entry,
           cfg.token,
-          `${ENSURE_WORKSPACE_SH} && find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf {} + && (if command -v zstd >/dev/null 2>&1; then zstd -q -dc /tmp/pol-ckpt.tar.zst | tar -xf - -C /workspace; else tar --zstd -xf /tmp/pol-ckpt.tar.zst -C /workspace; fi) && rm -f /tmp/pol-ckpt.tar.zst`,
+          `${ENSURE_WORKSPACE_SH} && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc /tmp/pol-ckpt.tar.zst | tar -tf - >/dev/null; else tar --zstd -tf /tmp/pol-ckpt.tar.zst >/dev/null; fi' && find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf {} + && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc /tmp/pol-ckpt.tar.zst | tar -xf - -C /workspace; else tar --zstd -xf /tmp/pol-ckpt.tar.zst -C /workspace; fi' && rm -f /tmp/pol-ckpt.tar.zst`,
           guard.signal,
           "importWorkspace",
         );
@@ -1115,9 +1116,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         throw err;
       } finally {
         guard.cleanup();
-        entry.activeCount = Math.max(0, entry.activeCount - 1);
-        entry.lastUsedAt = Date.now();
-        armIdleTimer(entry);
+        endUse(entry);
       }
     },
 
