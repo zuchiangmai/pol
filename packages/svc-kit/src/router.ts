@@ -824,7 +824,8 @@ export class CityServiceHub {
           continue;
         }
         state?.worked();
-        req.turnRoutes?.set(slot, target);
+        if (answer.cut) req.turnRoutes?.delete(slot);
+        else req.turnRoutes?.set(slot, target);
         if (isolateStream && answer.text) isolateStream(answer.text);
         return answer;
       } catch (err) {
@@ -1281,6 +1282,10 @@ export async function callOpenAiCompatible(opts: {
   };
 
   const isDeepSeek = opts.providerLabel === "DeepSeek" || opts.baseUrl.includes("deepseek.com");
+  const effort =
+    provider === "openrouter" && opts.req.think !== undefined
+      ? modelMetadata({ provider, model: opts.model }).thinkingLevelMap?.[opts.req.think ? "high" : "off"]
+      : undefined;
   const baseBody: Record<string, unknown> = {
     model: opts.model,
     messages: opts.req.messages.map(({ images, ...message }) =>
@@ -1302,6 +1307,7 @@ export async function callOpenAiCompatible(opts: {
     ...(opts.req.json ? { response_format: { type: "json_object" } } : {}),
     ...(opts.req.tools && opts.req.tools.length > 0 ? { tools: opts.req.tools, tool_choice: "auto" } : {}),
     ...(opts.openRouterZdr ? { provider: { zdr: true, data_collection: "deny" } } : {}),
+    ...(effort ? { reasoning: { effort } } : {}),
   };
 
   const parse = async (res: Response, answer: Record<string, unknown> | undefined, report: StreamUsage): Promise<RoutedChatAnswer> => {

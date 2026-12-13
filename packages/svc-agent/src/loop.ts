@@ -47,7 +47,7 @@ import { formatAssistantCredentialJson, verifyLiveCityPass } from "./city-pass.t
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { editorialInstructions } from "./editorial-skills.ts";
 import { eventRequest, recentEvent } from "./event-request.ts";
-import { type AgentGate, type GateRunSession, runPiInSandbox } from "./gate.ts";
+import { type AgentGate, agentChatPurpose, type GateRunSession, runPiInSandbox } from "./gate.ts";
 import { type ClaimedJob, inputDigest, LEASE_MS, type RunLease } from "./inbox.ts";
 import { AgentInterruption, toolInterruption } from "./interruption.ts";
 import { stageRecapPreviews } from "./recap-previews.ts";
@@ -91,6 +91,7 @@ import { CITY_PUBLISH_TOOLS, verifyDelivery } from "./verification.ts";
 
 export interface AgentChatRequest {
   readonly purpose?: string;
+  readonly attempt?: { readonly group: string; readonly reason: "initial" | "retry" };
   readonly messages: readonly RoutedChatMessage[];
   readonly slot: AiSlot;
   readonly maxTokens: number;
@@ -124,13 +125,6 @@ export interface AgentCompleter {
 }
 
 export type LlmCompleter = AgentCompleter;
-
-function agentChatPurpose(req: AgentChatRequest): string {
-  const system = req.messages.find((m) => m.role === "system")?.content;
-  if (!req.tools?.length && system?.startsWith("You are a context summarization assistant.")) return "compression";
-  if (req.messages.some((m) => m.images?.length)) return "vision";
-  return req.slot === "writing" ? "writing" : "chat";
-}
 
 export interface LoopLimits {
   readonly who?: Live<Who>;
@@ -2958,7 +2952,8 @@ export class AgentRunner {
     const timeoutMs = req.timeoutMs ?? profileTimeoutMs;
     const targetJobId = explicitJobId ?? job?.id;
     const purpose = req.purpose ?? agentChatPurpose(req);
-    const billing = this.gate.billing(targetJobId, purpose);
+    const account = this.gate.billing(targetJobId, purpose);
+    const billing = account && req.attempt ? { ...account, group: req.attempt.group, reason: req.attempt.reason } : account;
 
     let accumulatedText = "";
     let lastFlushAt = 0;

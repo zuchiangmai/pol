@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type AssistantMessage, isRecoverableLength } from "@earendil-works/pi-ai";
 import { memoryQuota, ProviderError } from "@pol/svc-kit";
 import { expect, onTestFinished, test } from "vitest";
 import { agentMeter, Config } from "../src/agent.ts";
@@ -22,6 +23,7 @@ const answer = { text: "Delivered", tokens: 125, model: "deepseek-flash", cut: f
 function fixture(
   chat: (request: AgentChatRequest) => Promise<AgentChatAnswer> = async () => answer,
   options: Partial<AgentGateOptions> = {},
+  limits: Partial<Pick<GateRunSession, "defaultStepTokens" | "tokenCap" | "think" | "signal">> = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "pi-runtime-"));
   const store = new AgentStore(agentDbPath(dir));
@@ -56,6 +58,7 @@ function fixture(
     signal: new AbortController().signal,
     stepsUsed: 0,
     tokensUsed: 0,
+    ...limits,
   };
   const request = (body: object = {}) =>
     gate.handle(
@@ -442,6 +445,46 @@ test("the shared Neon route keeps images in the Pi declaration and the subsequen
   expect(received[0]?.messages.at(-1)).toMatchObject({ role: "user", images: [image] });
 });
 
+test("Pi sees the same output ceiling that the gate applies to the writing model", async () => {
+  const model = "google/gemini-4-neon";
+  const { run, request, session } = fixture(
+    async (req) => {
+      expect(req.maxTokens).toBe(16_384);
+      return answer;
+    },
+    { modelForSlot: () => ({ provider: "openrouter", model, zdr: true }) },
+    { defaultStepTokens: 16_384, tokenCap: 1_000_000 },
+  );
+  const files = new Map<string, string>();
+  await run(end("Done", "stop"), 0, async (_, staged) => {
+    for (const file of staged) files.set(file.path, Buffer.from(file.bytes).toString());
+  });
+  const [declared] = JSON.parse(files.get(".pol/agent-dir/models.json") ?? "{}").providers["pol-gate"].models;
+  const reply: AssistantMessage = {
+    role: "assistant",
+    api: "openai-completions",
+    provider: "pol-gate",
+    model,
+    timestamp: 0,
+    content: [],
+    stopReason: "length",
+    usage: {
+      input: 128_000,
+      output: 16_384,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 144_384,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+  };
+  expect(isRecoverableLength(reply, declared.maxTokens)).toBe(false);
+  expect(isRecoverableLength({ ...reply, usage: { ...reply.usage, output: 16383 } }, declared.maxTokens)).toBe(true);
+  expect(declared.contextWindow).toBe(1_048_576);
+  expect(declared.thinkingLevelMap).toMatchObject({ high: "medium", off: "low" });
+  expect((await request({ max_tokens: 65536 })).status).toBe(200);
+  expect(session.stepsUsed).toBe(1);
+});
+
 test("pi sees the bot's routed model and disabled thinking, unknown limits stay unspecified", async () => {
   for (const model of ["deepseek-flash", "custom"]) {
     const { run, request, session } = fixture(
@@ -464,7 +507,7 @@ test("pi sees the bot's routed model and disabled thinking, unknown limits stay 
     const declared = JSON.parse(files.get(".pol/agent-dir/models.json") ?? "{}").providers["pol-gate"].models[0];
     expect(declared.id).toBe(model);
     if (model === "deepseek-flash") {
-      expect(declared).toMatchObject({ contextWindow: 1_000_000, maxTokens: 393216, input: ["text", "image"] });
+      expect(declared).toMatchObject({ contextWindow: 1_000_000, maxTokens: session.defaultStepTokens, input: ["text", "image"] });
       expect(declared.cost.input).toBeGreaterThan(0);
     } else {
       expect(declared.contextWindow).toBeUndefined();
@@ -706,6 +749,139 @@ test.each([
   expect(JSON.stringify(store.eventsAfter(session.jobId, 0))).not.toContain("private");
   expect(await run(end("", "toolUse"))).toMatchObject({ interruption: { kind } });
   expect((await run(end("Recovered", "stop"))).text).toBe("Recovered");
+});
+
+const exhausted = {
+  ...answer,
+  cut: true,
+  text: "",
+  tokens: 1112,
+  usage: { ...usage, outputTokens: 1000, reasoningTokens: 1000 },
+};
+
+test.each([false, true])("an exhausted thinking step can recover once without exposing a partial tool (stream=%s)", async (stream) => {
+  const seen: AgentChatRequest[] = [];
+  const { session, request, meter, run } = fixture(
+    async (req) => {
+      seen.push(req);
+      if (seen.length === 1)
+        return {
+          ...exhausted,
+          calls: [{ id: "cut", function: { name: "publish_city_notice", arguments: '{"text":' } }],
+        };
+      req.onDelta?.(answer.text);
+      return { ...answer, usage };
+    },
+    {},
+    { think: true },
+  );
+  const image = "data:image/png;base64,QUJD";
+  const wire = await (
+    await request({
+      stream,
+      messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: image } }] }],
+    })
+  ).text();
+  expect(wire).toContain("Delivered");
+  expect(wire).not.toMatch(/publish_city_notice|"length"/);
+  expect(seen.map((r) => r.think)).toEqual([true, false]);
+  expect(seen[1]?.messages.at(-1)?.images).toEqual([image]);
+  expect(seen[1]?.messages).not.toEqual(seen[0]?.messages);
+  expect(session.stepsUsed).toBe(2);
+  expect(session.tokensUsed).toBe(exhausted.tokens + answer.tokens);
+  expect(meter.used(asker)).toBe(session.tokensUsed);
+  expect(await run(end(answer.text, "stop"))).toMatchObject({ text: answer.text });
+});
+
+test("a reasoning-only Neon recovery preserves the entire image prompt and cannot start a recovery loop", async () => {
+  const model = "google/gemini-4-neon";
+  const seen: AgentChatRequest[] = [];
+  const { request, session } = fixture(
+    async (req) => {
+      seen.push(req);
+      return seen.length === 2 ? { ...answer, model } : { ...exhausted, model };
+    },
+    { modelForSlot: () => ({ provider: "openrouter", model, zdr: true }) },
+    { think: true },
+  );
+  const messages = [
+    { role: "system", content: "Write" },
+    { role: "user", content: [{ type: "image_url", image_url: { url: "data:image/png;base64,QUJD" } }] },
+  ];
+  expect(await (await request({ messages })).text()).toContain("Delivered");
+  expect(seen[1]?.messages).toEqual(seen[0]?.messages);
+  expect(await (await request({ messages })).text()).toContain('"finish_reason":"length"');
+  expect(seen.map((r) => r.think)).toEqual([true, false, false]);
+  expect(session.interruption?.kind).toBe("output");
+});
+
+test("an unsuccessful recovery terminates before Pi can pay for a summary or submit a partial tool", async () => {
+  const { session, request, run } = fixture(async () => exhausted, {}, { think: true });
+  const wire = await (await request()).text();
+  expect(wire).toContain('"finish_reason":"length"');
+  expect(session.stepsUsed).toBe(2);
+  const summary = await request({ messages: [{ role: "system", content: "You are a context summarization assistant." }] });
+  expect(summary.ok).toBe(false);
+  expect(await summary.json()).toMatchObject({ error: { type: "agent_limit_error" } });
+  expect(session.stepsUsed).toBe(2);
+  expect(await run(end("Summary", "stop"))).toMatchObject({ text: "", interruption: { kind: "output" } });
+});
+
+test("the gate checks the daily service balance again before paying for recovery", async () => {
+  const { meter } = memoryQuota(() => 0).register({ ...agentMeter(Config({})), perPerson: exhausted.tokens });
+  let sent = 0;
+  const { session, request } = fixture(
+    async () => {
+      sent++;
+      return exhausted;
+    },
+    { meter },
+    { think: true },
+  );
+  expect((await request()).status).toBe(403);
+  expect(session.interruption?.kind).toBe("daily");
+  expect(sent).toBe(1);
+  expect(meter.used(asker)).toBe(exhausted.tokens);
+});
+
+test("a premature stop is still recoverable by Pi, but a summary alone never proves completion", async () => {
+  let first = true;
+  const { request, session } = fixture(async () => {
+    if (!first) return answer;
+    first = false;
+    return { ...answer, cut: true, text: "Part", usage };
+  });
+  expect(await (await request()).text()).toContain('"finish_reason":"length"');
+  const summary = await request({ messages: [{ role: "system", content: "You are a context summarization assistant." }] });
+  expect(summary.ok).toBe(true);
+  expect(session.interruption?.kind).toBe("output");
+  expect(session.previousReply).toBeUndefined();
+  expect((await request()).status).toBe(200);
+  expect(session.interruption).toBeUndefined();
+  expect(session.previousReply).toBe("Delivered");
+});
+
+test.each(["steps", "tokens", "cancel", "partial", "early", "summary"])("no automatic output retry for %s", async (mode) => {
+  const controller = new AbortController();
+  const { session, request } = fixture(
+    async (req) => {
+      if (mode === "cancel") controller.abort();
+      if (mode === "partial") {
+        req.onDelta?.("First part");
+        return { ...exhausted, text: "First part", usage: { ...exhausted.usage, reasoningTokens: 750 } };
+      }
+      if (mode === "early") return { ...exhausted, usage: { ...exhausted.usage, outputTokens: 999, reasoningTokens: 999 } };
+      return exhausted;
+    },
+    {},
+    { think: true, signal: controller.signal, tokenCap: mode === "tokens" ? 1200 : 5000 },
+  );
+  if (mode === "steps") session.stepsUsed = session.stepCap - 1;
+  const start = session.stepsUsed;
+  const body = mode === "summary" ? { messages: [{ role: "system", content: "You are a context summarization assistant." }] } : {};
+  const wire = await (await request({ ...body, stream: true })).text();
+  expect(wire).toContain('"finish_reason":"length"');
+  expect(session.stepsUsed).toBe(start + 1);
 });
 
 test.each(["plain", "buffered", "incremental"])("%s cut replies never expose an executable tool call", async (mode) => {
