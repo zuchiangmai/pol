@@ -813,6 +813,9 @@ export function DeckRead({
         article ? (
           <ManuscriptSheet
             article={article}
+            deck={b}
+            blocks={w.blocks}
+            useFile={useFile}
             credits={
               credits && (credits.creator || credits.creditText || saveCredits) ? (
                 <MaterialCredits

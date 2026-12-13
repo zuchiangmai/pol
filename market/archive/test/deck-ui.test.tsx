@@ -322,12 +322,19 @@ const EDITED = {
 
 const deckWith = (
   b: Block,
-  extra: { readonly tr?: string; readonly article?: string; readonly ai?: string; readonly saveText?: () => void } = {},
+  extra: {
+    readonly tr?: string;
+    readonly article?: string;
+    readonly ai?: string;
+    readonly saveText?: () => void;
+    readonly sources?: readonly Block[];
+    readonly useFile?: (cid: string, type: string) => string | undefined;
+  } = {},
 ): HTMLElement =>
   mount(
     <DeckRead
       b={b}
-      w={{ ...WORLD, ai: extra.ai ?? WORLD.ai }}
+      w={{ ...WORLD, ai: extra.ai ?? WORLD.ai, blocks: new Map([b, ...(extra.sources ?? [])].map((x) => [x.id, x])) }}
       face={{
         openDeck: async () => STAND_IN_DECK,
         saveFlips: vi.fn(),
@@ -337,7 +344,7 @@ const deckWith = (
         ...prefOf({ tr: extra.tr ?? "" }),
       }}
       toast={vi.fn()}
-      useFile={() => "blob:mock"}
+      useFile={extra.useFile ?? (() => "blob:mock")}
       Slide={({ label }) => <div className="mock-slide">{label}</div>}
       t={t}
     />,
@@ -349,6 +356,136 @@ const openEdited = async (box: HTMLElement): Promise<void> => {
     modeButton(box, "整理稿")?.click();
   });
 };
+
+const photo: Block = {
+  ...DECK_BLOCK,
+  kind: "image",
+  id: "a1".repeat(32),
+  ref: "did:zu:host~photo",
+  pic: "bafy-event-photo",
+  picType: "image/jpeg",
+  title: "A question from the audience",
+};
+
+function illustrated(photos: readonly Block[], cover?: Block): Block {
+  const article = {
+    ...EDITED,
+    sections: [
+      ...EDITED.sections,
+      {
+        title: "After the talk",
+        t: 50_000,
+        slide: 2,
+        paragraphs: photos.map((item, index) => ({ t: 50_000 + index, text: `Photo ${index}`, kind: "figure" as const, photo: item.id })),
+      },
+    ],
+  };
+  return {
+    ...DECK_BLOCK,
+    ...(cover ? { pic: cover.pic, picType: cover.picType, from: [cover.id] } : {}),
+    articles: new Map([["en", article]]),
+  };
+}
+
+test("the reader uses each event photo once, keeps the original slide and puts a sourced cover before the body", async () => {
+  const cover = { ...photo, id: "a2".repeat(32), pic: "bafy-room", title: "The room" };
+  const copy = { ...photo, id: "a3".repeat(32) };
+  const box = deckWith(illustrated([photo, photo, copy], cover), {
+    sources: [photo, cover, copy],
+    article: "en",
+    useFile: (cid) => `blob:${cid}`,
+  });
+  await act(async () => {});
+  const images = [...box.querySelectorAll<HTMLImageElement>(".ar-ms-text figure img")];
+  expect(images.map((img) => [img.src, img.alt])).toEqual([
+    ["blob:bafy-room", cover.title],
+    ["blob:bafy-event-photo", "Photo 0"],
+  ]);
+  expect(box.querySelector(".ar-ms-text > figure img")).toBe(images[0]);
+  expect(box.querySelector(".ar-ms-text section figure img")).toBe(images[1]);
+  expect([...box.querySelectorAll(".ar-ms-text figcaption")].map((x) => x.textContent)).toEqual([
+    cover.title,
+    "The second slide",
+    "Photo 0",
+  ]);
+  expect(box.querySelectorAll(".ar-ms-text .mock-slide")).toHaveLength(1);
+  await act(async () => images[1]?.dispatchEvent(new Event("error")));
+  expect(box.querySelector(".ar-ms-text section figure img")).toBeNull();
+  expect(box.querySelector(".ar-ms-text")?.textContent).not.toContain("Photo 0");
+});
+
+test("a photo already placed in the article stays inline even if it was also selected as cover", async () => {
+  const box = deckWith(illustrated([photo], photo), { sources: [photo], article: "en" });
+  await act(async () => {});
+  expect(box.querySelectorAll(".ar-ms-text img")).toHaveLength(1);
+  expect(box.querySelector(".ar-ms-text section img")?.getAttribute("alt")).toBe("Photo 0");
+  expect(box.querySelector(".ar-ms-text > figure")).toBeNull();
+});
+
+test("an open article drops both the picture and its caption once a source becomes private", async () => {
+  const deck = illustrated([photo]);
+  const useFile = vi.fn((cid: string) => `blob:${cid}`);
+  const face = { openDeck: async () => STAND_IN_DECK, at: () => 0, articleLanguage: () => "en", ...prefOf() };
+  const show = (image: Block) => (
+    <DeckRead
+      b={deck}
+      w={{ ...WORLD, blocks: new Map([deck, image].map((b) => [b.id, b])) }}
+      face={face}
+      toast={vi.fn()}
+      useFile={useFile}
+      Slide={() => null}
+      t={t}
+    />
+  );
+  const box = mount(show(photo));
+  await act(async () => {});
+  expect(box.querySelector(".ar-ms-text img")?.getAttribute("alt")).toBe("Photo 0");
+  useFile.mockClear();
+  await act(async () => root?.render(show({ ...photo, private: true })));
+  expect(box.querySelector(".ar-ms-text img")).toBeNull();
+  expect(box.querySelector(".ar-ms-text")?.textContent).not.toContain("Photo 0");
+  expect(useFile.mock.calls.some(([cid]) => cid === photo.pic)).toBe(false);
+});
+
+const unavailable: readonly [string, Partial<Block>][] = [
+  ["private", { private: true }],
+  ["hidden", { state: "hide" }],
+  ["removed", { state: "drop" }],
+  ["waiting for review", { waiting: true }],
+  ["pending upload", { pending: true }],
+  ["archived", { archived: true }],
+  ["another event", { event: "ev2" }],
+  ["not in the city", { inCity: false }],
+  ["not visible", { may: { ...photo.may, see: false } }],
+  ["a slide file", { kind: "file" }],
+  ["a different file type", { picType: "audio/webm" }],
+];
+
+test.each(unavailable)("a coordinator never loads a photo that is %s, even as a cover", async (_, changes) => {
+  const useFile = vi.fn((cid: string) => `blob:${cid}`);
+  const box = deckWith(illustrated([photo], photo), { sources: [{ ...photo, ...changes }], article: "en", useFile });
+  await act(async () => {});
+  expect(box.querySelectorAll(".ar-ms-text figure")).toHaveLength(1);
+  expect(box.querySelector(".ar-ms-text figure")?.textContent).toContain("The second slide");
+  expect(box.querySelector(".ar-ms-text")?.textContent).not.toContain("Photo 0");
+  expect(useFile.mock.calls.some(([cid]) => cid === photo.pic)).toBe(false);
+});
+
+test.each(["missing", "unlinked", "ambiguous", "missing bytes"])(
+  "cover does not turn into a slide or broken image when %s",
+  async (reason) => {
+    const copy = { ...photo, id: "b1".repeat(32) };
+    const deck = illustrated(reason === "missing" || reason === "missing bytes" ? [photo] : [], photo);
+    const from = reason === "unlinked" ? [] : reason === "ambiguous" ? [photo.id, copy.id] : [photo.id];
+    const useFile = vi.fn((cid: string) => (cid === photo.pic && reason === "missing bytes" ? undefined : `blob:${cid}`));
+    const box = deckWith({ ...deck, from }, { sources: reason === "missing" ? [] : [photo, copy], article: "en", useFile });
+    await act(async () => {});
+    expect(box.querySelectorAll(".ar-ms-text figure")).toHaveLength(1);
+    expect(box.querySelector(".ar-ms-text img")).toBeNull();
+    expect(box.querySelector(".ar-ms-text")?.textContent).not.toContain("Photo 0");
+    if (reason !== "missing bytes") expect(useFile.mock.calls.some(([cid]) => cid === photo.pic)).toBe(false);
+  },
+);
 
 test.each([
   ["", "Original writer"],
