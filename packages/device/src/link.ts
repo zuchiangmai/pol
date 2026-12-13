@@ -65,7 +65,7 @@ export class LinkService extends Service {
   private readonly s: {
     state: LinkState;
     failedSince: number | undefined;
-    probing: boolean;
+    probing: AbortController | undefined;
     woken: boolean;
     stopped: boolean;
     naps: Set<Nap>;
@@ -81,7 +81,7 @@ export class LinkService extends Service {
     this.s = {
       state: browserOffline() ? "down" : "up",
       failedSince: undefined,
-      probing: false,
+      probing: undefined,
       woken: false,
       stopped: false,
       naps: new Set(),
@@ -111,6 +111,7 @@ export class LinkService extends Service {
       if (this.s.state !== "up") this.probe();
       return () => {
         this.s.stopped = true;
+        this.cancelProbe();
         clearTimeout(this.s.patience);
         this.wake();
         target.removeEventListener?.("offline", offline);
@@ -179,9 +180,7 @@ export class LinkService extends Service {
   private async carry(input: RequestInfo | URL, init: RequestInit | undefined, limitMs: number): Promise<Response> {
     const outer = init?.signal ?? undefined;
     const inner = new AbortController();
-    const stop = (): void => inner.abort(outer?.reason);
-    if (outer?.aborted) stop();
-    else outer?.addEventListener("abort", stop, { once: true });
+    const signal = outer ? AbortSignal.any([outer, inner.signal]) : inner.signal;
     let late = false;
     const timer = setTimeout(
       () => {
@@ -191,12 +190,14 @@ export class LinkService extends Service {
       Math.max(0, limitMs),
     );
     try {
-      const request = new Request(input, { ...init, signal: inner.signal });
+      signal.throwIfAborted();
+      const request = new Request(input, { ...init, signal });
       const stopped = new Promise<never>((_, reject) => {
-        inner.signal.addEventListener("abort", () => reject(inner.signal.reason ?? new Error("aborted")), { once: true });
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
       });
       stopped.catch(() => undefined);
       const res = await Promise.race([this.home.bail("link/fetch", request) ?? fetch(request), stopped]);
+      outer?.throwIfAborted();
       const pathname = new URL(request.url).pathname;
       const unexpectedHtml =
         res.status < 500 &&
@@ -222,6 +223,7 @@ export class LinkService extends Service {
   }
 
   private reached(): void {
+    this.cancelProbe();
     this.s.failedSince = undefined;
     clearTimeout(this.s.patience);
     this.s.patience = undefined;
@@ -253,37 +255,47 @@ export class LinkService extends Service {
     this.home.emit("link/state", next, was, this.origin);
   }
 
+  private cancelProbe(): void {
+    const probe = this.s.probing;
+    this.s.probing = undefined;
+    probe?.abort();
+  }
+
   private probe(): void {
     if (this.s.probing || this.s.stopped) return;
-    this.s.probing = true;
+    this.s.probing = new AbortController();
+    const { signal } = this.s.probing;
     void (async () => {
       let wait = this.config.retryBaseMs;
-      while (!this.s.stopped && this.s.state !== "up") {
+      while (!signal.aborted) {
         if (this.s.woken) {
           this.s.woken = false;
           wait = this.config.retryBaseMs;
         } else {
-          await this.sleep(spread(wait));
+          await this.sleep(spread(wait), signal);
+          if (signal.aborted) break;
           wait = this.s.woken ? this.config.retryBaseMs : Math.min(wait * 2, this.config.retryMaxMs);
           this.s.woken = false;
         }
-        if (this.s.stopped) break;
-        await this.carry(new URL(this.config.probe, this.origin), { cache: "no-store" }, this.config.deadlineMs).catch(() => undefined);
+        await this.carry(new URL(this.config.probe, this.origin), { cache: "no-store", signal }, this.config.deadlineMs).catch(
+          () => undefined,
+        );
       }
-      this.s.probing = false;
     })();
   }
 
-  private sleep(ms: number): Promise<void> {
+  private sleep(ms: number, signal?: AbortSignal): Promise<void> {
     return new Promise((resolve) => {
       const nap: Nap = {
         wake: () => {
           clearTimeout(timer);
+          signal?.removeEventListener("abort", nap.wake);
           this.s.naps.delete(nap);
           resolve();
         },
       };
       const timer = setTimeout(nap.wake, ms);
+      signal?.addEventListener("abort", nap.wake);
       this.s.naps.add(nap);
     });
   }

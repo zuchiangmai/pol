@@ -48,6 +48,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await device.fiber.dispose();
+  vi.useRealTimers();
 });
 
 test("each word has one next step, and a word that is not known is refused like deny", () => {
@@ -123,6 +124,54 @@ test("after failing for long enough the link is down: requests fail at once, one
   await vi.waitFor(() => expect(device.link.state).toBe("up"));
   expect(states).toEqual(["retrying", "down", "up"]);
   expect((await failure(device.link.request("/.well-known/zu-recs?by=x"))).word).toBe("none");
+});
+
+test("a successful request cancels a scheduled probe without disabling recovery on a later outage", async () => {
+  vi.useFakeTimers();
+  probe = text(503, "unavailable");
+  device.link.lost();
+  await device.link.request("/.well-known/zu-recs");
+  await vi.advanceTimersByTimeAsync(CONFIG.downAfterMs + CONFIG.retryMaxMs);
+  expect(asked).toEqual(["GET /.well-known/zu-recs"]);
+  expect(states).toEqual(["retrying", "up"]);
+
+  probe = text(200, "back");
+  device.link.lost();
+  await vi.advanceTimersByTimeAsync(CONFIG.retryBaseMs);
+  expect(states).toEqual(["retrying", "up", "retrying", "up"]);
+  expect(asked).toEqual(["GET /.well-known/zu-recs", "GET /.well-known/zu-svc"]);
+});
+
+test("an outstanding probe cannot mark a recovered host offline when its deadline expires", async () => {
+  vi.useFakeTimers();
+  probe = () => new Promise<Response>(() => {});
+  device.link.lost();
+  await vi.advanceTimersByTimeAsync(CONFIG.retryBaseMs);
+  expect(asked).toEqual(["GET /.well-known/zu-svc"]);
+  await device.link.request("/.well-known/zu-recs");
+  await vi.advanceTimersByTimeAsync(CONFIG.deadlineMs + CONFIG.downAfterMs);
+  expect(states).toEqual(["retrying", "up"]);
+  expect(device.link.state).toBe("up");
+});
+
+test("a caller can still cancel its live response after the headers restored the link", async () => {
+  vi.useFakeTimers();
+  const controller = new AbortController();
+  const cancelled = vi.fn();
+  device.on(
+    "link/fetch",
+    (request) => {
+      request.signal.addEventListener("abort", cancelled);
+      return undefined;
+    },
+    true,
+  );
+  device.link.lost();
+  await device.link.fetch("http://host.test/.well-known/zu-live", { signal: controller.signal });
+  expect(cancelled).not.toHaveBeenCalled();
+  controller.abort();
+  expect(cancelled).toHaveBeenCalledOnce();
+  expect(device.link.state).toBe("up");
 });
 
 test("the link says it is down when the time is up, even while its probe is waiting to ask again", async () => {
