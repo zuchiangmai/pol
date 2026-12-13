@@ -113,7 +113,9 @@ describe("assess", () => {
   it("gives no number when a needed answer is not sure", () => {
     const a = facts().answers;
     const r = assess(facts({ answers: { ...a, smoking: "unsure", lipidMed: "unsure" } }), NOW, R);
-    expect(r).toMatchObject({ kind: "none", why: "unsure", questions: ["smoking", "lipidMed"] });
+    expect(r).toMatchObject({ kind: "none", why: "unsure", questions: ["smoking"] });
+    const us = facts({ region: "US", answers: { ...a, lipidMed: "unsure" }, labs: { ...facts().labs, egfr: m(90, "") } });
+    expect(assess(us, NOW, R)).toMatchObject({ kind: "none", why: "unsure", questions: ["lipidMed"] });
     expect(assess(facts({ sex: "female", answers: { ...a, pregnant: null } }), NOW, R)).toMatchObject({
       why: "unanswered",
       questions: ["pregnant"],
@@ -248,6 +250,8 @@ describe("assess", () => {
     const a = facts().answers;
     const r = assess(facts({ region: "GB", answers: { ...a, lipidMed: "yes" } }), NOW, R);
     expect(r).toMatchObject({ kind: "risk", flags: ["nice", "lipidMed"] });
+    const u = assess(facts({ region: "GB", answers: { ...a, lipidMed: "unsure" } }), NOW, R);
+    expect(u).toMatchObject({ kind: "risk", flags: ["nice", "lipidMedUnsure"] });
   });
 
   it("marks inputs older than a year", () => {

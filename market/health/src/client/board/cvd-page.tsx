@@ -35,6 +35,8 @@ function flagText(f: Flag): string {
       return t("PREVENT was developed with US data and hasn't been checked for people where you live.");
     case "nice":
       return t("In the UK, NHS guidance uses a different tool, QRISK3.");
+    case "lipidMedUnsure":
+      return t("If you take medicine to lower cholesterol, this estimate may be lower than your actual risk.");
     default:
       return t("You take medicine to lower cholesterol, so this estimate may be lower than your actual risk.");
   }

@@ -9,7 +9,7 @@ export type ModelId = "chinaPar" | "score2" | "score2op" | "prevent";
 export type InputKey = "age" | "sbp" | "tc" | "hdl" | "waist" | "egfr";
 export type GroupWhy = "known" | "fh" | "pregnant" | "ldl" | "tc" | "cnDiabetes" | "ckd" | "egfr";
 export type Question = keyof Answers | "north" | "urban" | "chinese" | "region";
-export type Flag = "notValidatedHere" | "lipidMed" | "nice";
+export type Flag = "notValidatedHere" | "lipidMed" | "lipidMedUnsure" | "nice";
 
 export interface Used {
   key: InputKey;
@@ -152,7 +152,7 @@ export function assess(f: Facts, now: number, release: Release): Assessment {
   const asked = needs(model, f.sex);
   const unanswered = asked.filter((q) => answerOf(f, q) === null);
   if (unanswered.length) return { kind: "none", model, why: "unanswered", questions: unanswered };
-  const unsure = asked.filter((q) => answerOf(f, q) === "unsure");
+  const unsure = asked.filter((q) => answerOf(f, q) === "unsure" && (model === "prevent" || q !== "lipidMed"));
   if (unsure.length) return { kind: "none", model, why: "unsure", questions: unsure };
   if ((model === "score2" || model === "score2op") && a.diabetes === "yes") return { kind: "none", model, why: "scoreDiabetes" };
   if (model === "score2op" && !release.older) return { kind: "none", model, why: "older" };
@@ -258,5 +258,6 @@ export function assess(f: Facts, now: number, release: Release): Assessment {
     if (f.region === "GB") flags.push("nice");
   }
   if (model !== "prevent" && a.lipidMed === "yes") flags.push("lipidMed");
+  if (model !== "prevent" && a.lipidMed === "unsure") flags.push("lipidMedUnsure");
   return { kind: "risk", model, pct, band, flags, used: [{ key: "age", value: f.age, unit: "a" }, ...out] };
 }
