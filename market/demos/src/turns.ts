@@ -18,16 +18,6 @@ export interface DemosWebCitation {
   readonly snippet?: string;
 }
 
-interface DemosToolTrace {
-  readonly kind: "call";
-  readonly id: string;
-  readonly callId: string;
-  readonly tool: string;
-  readonly at: number;
-  readonly ok: boolean;
-  readonly pending: boolean;
-}
-
 interface DemosUserTurn {
   readonly id: string;
   readonly kind: "user";
@@ -52,14 +42,6 @@ interface DemosRoutineTurn {
   readonly eventType?: string;
   readonly matchedCount?: number;
   readonly manual: boolean;
-}
-
-export interface DemosToolGroupTurn {
-  readonly id: string;
-  readonly kind: "tools";
-  readonly seq: number;
-  readonly at: number;
-  readonly traces: readonly DemosToolTrace[];
 }
 
 interface DemosAssistantTurn {
@@ -154,7 +136,6 @@ export type DemosHomeTurn =
   | DemosUserTurn
   | DemosRoutineTurn
   | DemosHandoffTurn
-  | DemosToolGroupTurn
   | DemosAskCardTurn
   | DemosRoutineCardTurn
   | DemosSkillCardTurn
@@ -314,31 +295,8 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   const citationByUrl = new Map<string, DemosWebCitation>();
   let segmentCitationUrls = new Set<string>();
 
-  let activity: DemosToolTrace[] | undefined;
-  const traceSlots = new Map<string, { entries: DemosToolTrace[]; index: number }>();
   const completedQuestions = new Set<string>();
   const toolInputByCallId = new Map<string, Record<string, unknown>>();
-
-  const addActivity = (seq: number, entry: DemosToolTrace): void => {
-    if (!activity) {
-      activity = [];
-      turns.push({ id: `tools-${seq}`, kind: "tools", seq, at: entry.at, traces: activity });
-    }
-    if (entry.pending) traceSlots.set(entry.callId, { entries: activity, index: activity.length });
-    activity.push(entry);
-  };
-
-  const removeOpenTrace = (callId: string): void => {
-    const slot = traceSlots.get(callId);
-    if (!slot) return;
-    traceSlots.delete(callId);
-    const { entries, index } = slot;
-    entries.splice(index, 1);
-    for (let i = index; i < entries.length; i++) {
-      const entry = entries[i];
-      if (entry?.pending) traceSlots.set(entry.callId, { entries, index: i });
-    }
-  };
 
   const currentCitations = (): readonly DemosWebCitation[] => {
     const out: DemosWebCitation[] = [];
@@ -386,7 +344,6 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       const answer = typeof payload.answer === "string" ? payload.answer : "";
       if (!answer && payload.allow !== false) continue;
       completedQuestions.add(callId);
-      activity = undefined;
       turns.push({
         id: `question-${ev.seq}`,
         kind: "ask_card",
@@ -403,7 +360,6 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     }
 
     if (ev.kind === "routine") {
-      activity = undefined;
       segmentCitationUrls = new Set<string>();
       const payload = parseEventJson(ev.data);
       const name = typeof payload?.name === "string" && payload.name.trim() ? payload.name.trim() : "Scheduled Routine";
@@ -434,7 +390,6 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       const handoff = handoffs.get(ev.seq);
       if (!handoff) continue;
       if (handoff.direction === "incoming") {
-        activity = undefined;
         segmentCitationUrls = new Set<string>();
       }
       turns.push(handoff);
@@ -453,7 +408,6 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
       const visibleText = botPreviewText(meta.text);
       if (!visibleText && meta.attachments.length === 0 && !meta.localContext) continue;
-      activity = undefined;
       segmentCitationUrls = new Set<string>();
       turns.push({
         id: `${ev.kind}-${ev.seq}-${i}`,
@@ -474,29 +428,10 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
     if (ev.kind === "tool_call") {
       const payload = parseEventJson(ev.data);
-      const tool =
-        typeof payload?.tool === "string" && payload.tool.trim()
-          ? payload.tool.trim()
-          : typeof payload?.name === "string" && payload.name.trim()
-            ? payload.name.trim()
-            : "tool";
-      const callId = typeof payload?.callId === "string" && payload.callId.trim() ? payload.callId.trim() : `call-${ev.seq}-${i}`;
-      const inputVal = payload?.input ?? payload?.args ?? {};
-      if (isPlainRecord(inputVal)) {
-        toolInputByCallId.set(callId, inputVal);
+      const input = payload?.input ?? payload?.args;
+      if (typeof payload?.callId === "string" && isPlainRecord(input)) {
+        toolInputByCallId.set(payload.callId.trim(), input);
       }
-      if (tool === "ask_owner" || tool === "routine_save" || tool === "skill_save" || tool === "handoff_to_bot") {
-        continue;
-      }
-      addActivity(ev.seq, {
-        kind: "call",
-        id: `trace-${ev.seq}`,
-        callId,
-        tool,
-        at: ev.at,
-        ok: true,
-        pending: true,
-      });
       continue;
     }
 
@@ -519,27 +454,13 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
             ? resVal
             : undefined;
       const resRec = parsedRes;
-      const failed = Boolean(
-        payload?.ok === false ||
-          payload?.isError === true ||
-          (resRec &&
-            (resRec.blocked === true ||
-              resRec.denied === true ||
-              resRec.published === false ||
-              resRec.ok === false ||
-              resRec.pending === true ||
-              resRec.error)),
-      );
-
-      if (tool === "handoff_to_bot" && !failed) continue;
-      collectCitationsFromResult(tool, resVal, citationByUrl, segmentCitationUrls);
+      if (tool !== "handoff_to_bot") collectCitationsFromResult(tool, resVal, citationByUrl, segmentCitationUrls);
 
       const recordedInput = callId ? toolInputByCallId.get(callId) : undefined;
 
       if (tool === "ask_owner" && resRec && typeof resRec.answer === "string" && resRec.answer.trim() !== "") {
         if (callId && completedQuestions.has(callId)) continue;
         if (callId) completedQuestions.add(callId);
-        activity = undefined;
         const prompt = typeof recordedInput?.prompt === "string" ? recordedInput.prompt.trim() : "";
         const options = Array.isArray(recordedInput?.options)
           ? recordedInput.options.filter((o): o is string => typeof o === "string" && o.trim() !== "").map((o) => o.trim())
@@ -559,7 +480,6 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       }
 
       if ((tool === "routine_save" || resRec?.widget === "routine") && isPlainRecord(resRec?.routine)) {
-        if (callId) removeOpenTrace(callId);
         const rt = resRec.routine;
         const rtId = typeof rt.id === "string" && rt.id.trim() ? rt.id.trim() : `rt-${ev.seq}`;
         const rtBot = typeof rt.bot === "string" && rt.bot.trim() ? rt.bot.trim() : detail.bot;
@@ -587,7 +507,6 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       }
 
       if ((tool === "skill_save" || resRec?.widget === "skill") && isPlainRecord(resRec?.skill)) {
-        if (callId) removeOpenTrace(callId);
         const sk = resRec.skill;
         const skId = typeof sk.id === "string" && sk.id.trim() ? sk.id.trim() : `sk-${ev.seq}`;
         const skBot = typeof sk.bot === "string" && sk.bot.trim() ? sk.bot.trim() : detail.bot;
@@ -615,7 +534,6 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       const rawError = typeof resRec?.error === "string" ? resRec.error : "";
       const pluginDeniedMatch = /plugin\s+"?([a-z0-9-]+)"?\s+is\s+not\s+(?:granted|enabled|connected|allowed)/i.exec(rawError);
       if (pluginDeniedMatch?.[1]) {
-        if (callId) removeOpenTrace(callId);
         const appName = pluginDeniedMatch[1].toLowerCase();
         turns.push({
           id: `perm-conn-${callId || ev.seq}`,
@@ -634,7 +552,6 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       }
 
       if (resRec && (resRec.approved === true || resRec.denied === true)) {
-        if (callId) removeOpenTrace(callId);
         if (tool === "routine_save" && resRec.denied === true && revisedSchedules.delete(callId)) continue;
         const draftRec = isPlainRecord(resRec.draft) ? resRec.draft : undefined;
         const title =
@@ -656,24 +573,6 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
           status: resRec.denied === true ? "denied" : "approved",
         });
         sawAnyPromptOrTurn = true;
-        continue;
-      }
-
-      const slot = traceSlots.get(callId);
-      const prev = slot?.entries[slot.index];
-      const result = { ok: !failed, pending: false };
-      if (slot && prev) {
-        slot.entries[slot.index] = { ...prev, ...result };
-        traceSlots.delete(callId);
-      } else {
-        addActivity(ev.seq, {
-          kind: "call",
-          id: `trace-res-${ev.seq}-${i}`,
-          callId: callId || `res-${ev.seq}`,
-          tool,
-          at: ev.at,
-          ...result,
-        });
       }
       continue;
     }
@@ -804,29 +703,22 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     });
   }
 
-  if (detail.state === "failed") {
-    const errText = detail.error || extractErrorEventText(detail.events) || "Task failed.";
+  if (detail.state === "failed" || (detail.state === "stopped" && !waitingForDraft(detail))) {
+    const failed = detail.state === "failed";
+    const terminal = detail.events.findLast((event) => event.kind === (failed ? "error" : "stopped"));
     turns.push({
-      id: `status-failed-${detail.job}`,
+      id: `status-${detail.state}-${detail.job}`,
       kind: "status",
       seq: (detail.events.at(-1)?.seq ?? 0) + 1,
-      at: detail.updatedAt,
-      status: "failed",
-      message: errText,
-    });
-  } else if (detail.state === "stopped" && !waitingForDraft(detail)) {
-    const stopText = detail.stopReason || extractStoppedReason(detail.events) || "Task stopped.";
-    turns.push({
-      id: `status-stopped-${detail.job}`,
-      kind: "status",
-      seq: (detail.events.at(-1)?.seq ?? 0) + 1,
-      at: detail.updatedAt,
-      status: "stopped",
-      message: stopText,
+      at: terminal?.at ?? detail.updatedAt,
+      status: detail.state,
+      message: failed
+        ? detail.error || extractErrorEventText(detail.events) || "Task failed."
+        : detail.stopReason || extractStoppedReason(detail.events) || "Task stopped.",
     });
   }
 
-  return turns.filter((turn) => turn.kind !== "tools" || turn.traces.length > 0);
+  return turns;
 }
 
 const TOOL_ACTIVITY_LABELS: Readonly<Record<string, string>> = {
@@ -847,64 +739,57 @@ const TOOL_ACTIVITY_LABELS: Readonly<Record<string, string>> = {
   synthesize_deck_article: "Organizing article draft",
   deliver_draft: "Preparing draft",
   draw_illustration: "Creating illustration",
-  skill_save: "Saving skill",
-  routine_save: "Setting up routine",
   memory_save: "Updating memory",
-  handoff_to_bot: "Handing off task",
 };
 
-export function activityLabelKey(tool: string): string {
-  const label = TOOL_ACTIVITY_LABELS[tool];
-  return typeof label === "string" ? label : "Working on it";
+function pendingActivityLabel(events: DemosTaskDetail["events"], after: number): string | undefined {
+  const finished = new Set<string>();
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (!event || event.seq <= after) break;
+    if (event.kind !== "tool_call" && event.kind !== "tool_result") continue;
+    const payload = parseEventJson(event.data);
+    const callId = typeof payload?.callId === "string" ? payload.callId.trim() : "";
+    if (!callId) continue;
+    if (event.kind === "tool_result") {
+      finished.add(callId);
+      continue;
+    }
+    if (finished.has(callId)) continue;
+    const tool = typeof payload?.tool === "string" ? payload.tool.trim() : typeof payload?.name === "string" ? payload.name.trim() : "";
+    if (tool === "ask_owner" || tool === "routine_save" || tool === "skill_save" || tool === "handoff_to_bot") continue;
+    const label = TOOL_ACTIVITY_LABELS[tool];
+    return typeof label === "string" ? label : "Working on it";
+  }
 }
 
 interface LiveActivityStatus {
   readonly visual: "dots" | "bot";
-  readonly group?: DemosToolGroupTurn;
   readonly labelKey?: string;
   readonly labelText?: string;
   readonly elapsedMinutes: number;
 }
 
 export function resolveLiveActivityStatus(detail: DemosTaskDetail, turns: readonly DemosHomeTurn[], nowMs: number): LiveActivityStatus {
-  const start = turns.findLastIndex(
+  const start = turns.findLast(
     (turn) =>
       turn.kind === "user" ||
       turn.kind === "ask_card" ||
       turn.kind === "routine" ||
       (turn.kind === "handoff" && turn.direction === "incoming"),
   );
-  const turnStartAt = turns[start]?.at || detail.updatedAt || detail.createdAt;
+  const turnStartAt = start?.at || detail.updatedAt || detail.createdAt;
   const elapsedMinutes = turnStartAt > 0 && nowMs > turnStartAt ? Math.floor((nowMs - turnStartAt) / 60_000) : 0;
 
-  if (detail.state === "queued") {
-    return { visual: "dots", labelKey: detail.error || "Task queued", elapsedMinutes };
-  }
+  if (detail.state === "queued") return { visual: "dots", labelKey: detail.error || "Task queued", elapsedMinutes };
 
-  const group = turns.slice(start + 1).find((turn) => turn.kind === "tools");
-  const progress = group ? { group, elapsedMinutes } : { elapsedMinutes };
-  const calls = group?.traces;
-  const activeTrace = calls?.findLast((tr) => tr.pending) ?? calls?.at(-1);
-  if (activeTrace) {
-    return {
-      visual: "bot",
-      labelKey: activityLabelKey(activeTrace.tool),
-      ...progress,
-    };
-  }
+  const after = start?.seq ?? 0;
+  const labelKey = pendingActivityLabel(detail.events, after);
+  if (labelKey) return { visual: "bot", labelKey, elapsedMinutes };
 
-  const activeStep = detail.plan.find((st) => st.status === "in_progress") ?? detail.plan.at(-1);
-  if (activeStep && activeStep.title.trim() !== "") {
-    return {
-      visual: "bot",
-      labelText: activeStep.title.trim(),
-      ...progress,
-    };
-  }
+  const labelText = detail.plan.find((step) => step.status === "in_progress")?.title.trim();
+  if (labelText && after >= 0 && detail.events.some((event) => event.kind === "plan" && event.seq > after))
+    return { visual: "bot", labelText, elapsedMinutes };
 
-  return {
-    visual: "dots",
-    labelKey: "Thinking carefully",
-    ...progress,
-  };
+  return { visual: "dots", labelKey: "Thinking carefully", elapsedMinutes };
 }

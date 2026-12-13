@@ -25,7 +25,6 @@ import {
 import { recoveryFor } from "../recovery.ts";
 import { parseEventJson, resolveLiveActivityStatus } from "../turns.ts";
 import { actionName, fieldNameOf, ReviewValue } from "./action-review.tsx";
-import { Activity } from "./activity.tsx";
 import { ArticleImage } from "./article-image.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { HomeComposer } from "./composer.tsx";
@@ -619,7 +618,7 @@ export function HomeChatStage({
     setSeenReplies(undefined);
     if (!el || !list || !followKey) return;
     const follow = () => {
-      if (!following.current || !el.clientHeight || list.querySelector(".dm-activity-toggle[aria-expanded=true]:focus")) return;
+      if (!following.current || !el.clientHeight) return;
       const selection = globalThis.getSelection?.();
       if (selection && !selection.isCollapsed && list.contains(selection.anchorNode)) return;
       el.scrollTop = el.scrollHeight;
@@ -713,10 +712,13 @@ export function HomeChatStage({
   };
 
   const isRunning = activeForCurrentBot?.state === "queued" || activeForCurrentBot?.state === "running";
-  const liveActivity =
-    isRunning && (activeForCurrentBot.state === "queued" || !activeForCurrentBot.draftText)
-      ? resolveLiveActivityStatus(activeForCurrentBot, turns, activityNowMs)
-      : undefined;
+  const liveActivity = useMemo(
+    () =>
+      isRunning && (activeForCurrentBot.state === "queued" || !activeForCurrentBot.draftText)
+        ? resolveLiveActivityStatus(activeForCurrentBot, turns, activityNowMs)
+        : undefined,
+    [isRunning, activeForCurrentBot, turns, activityNowMs],
+  );
 
   const progress = liveActivity ? (
     <span
@@ -857,21 +859,6 @@ export function HomeChatStage({
                         </div>
                       </Message>
                     </div>
-                  );
-                }
-
-                if (turn.kind === "tools") {
-                  if (
-                    liveActivity?.group !== turn &&
-                    task.state !== "stopped" &&
-                    task.state !== "failed" &&
-                    turn.traces.every((trace) => trace.ok && !trace.pending)
-                  )
-                    return null;
-                  return (
-                    <Activity key={messageKey} group={turn} t={t}>
-                      {liveActivity?.group === turn ? progress : null}
-                    </Activity>
                   );
                 }
 
@@ -1262,7 +1249,7 @@ export function HomeChatStage({
                     {item.question?.prompt || t("Needs Your Input")}
                   </button>
                 ))}
-              {liveActivity?.group ? null : progress}
+              {progress}
 
               {question ? (
                 <section className="dm-prompt-card" aria-label={t("Needs Your Input")}>

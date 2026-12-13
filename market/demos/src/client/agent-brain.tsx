@@ -20,8 +20,6 @@ import {
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
 } from "../model.ts";
-import { projectHomeTurns } from "../turns.ts";
-import { Activity } from "./activity.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { BotLibrary } from "./library.tsx";
@@ -564,7 +562,6 @@ export function AgentBrainDrawer({
     }
   };
 
-  const completed = activeTask?.state === "done" ? projectHomeTurns(activeTask).filter((turn) => turn.kind === "tools") : [];
   const taskStatus = () => {
     if (mode === "none") return t("Unavailable");
     switch (activeTask?.state) {
@@ -749,13 +746,10 @@ export function AgentBrainDrawer({
               </section>
             ) : null}
 
-            {completed.map((group) => (
-              <Activity key={group.id} group={group} t={t} />
-            ))}
             {webLocked ? <p className="dm-activity-empty">{t("Private · Web Locked")}</p> : null}
-            {mode === "none" || (activeTask && activeTask.state !== "done") ? (
+            {mode === "none" || activeTask ? (
               <p className="dm-activity-empty">{taskStatus()}</p>
-            ) : !botRoutines.length && !deliverables.length && !completed.length && !activeTask?.checkpoints.length && !webLocked ? (
+            ) : !botRoutines.length && !deliverables.length && !webLocked ? (
               <p className="dm-activity-empty">{t("No activity yet")}</p>
             ) : null}
           </>

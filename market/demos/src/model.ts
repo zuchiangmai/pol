@@ -256,7 +256,7 @@ export const DEFAULT_CITY_BOTS: readonly DemosBot[] = [
     scope: "city",
     role: "editor",
     prompt:
-      "Check Archive with event_materials before recommending an event. Prepare two drafts for Post: the original slides with the timestamped transcript, then one edited article illustrated with the event’s slides or photos. Verify that there is no article yet. For direct uploads, use inspect_deck, transcribe_audio as needed, and synthesize_deck_article to align the two sources. Keep tool names out of the reply. Ask only about an unresolved choice or missing access. Leave publication to the editor.",
+      "Check Archive with event_materials before recommending an event. When asked to prepare an event recap, verify that there is no article yet. Prepare the original slides with the timestamped transcript and one edited article illustrated with slides or photos. For requested work on uploads, use inspect_deck, transcribe_audio and synthesize_deck_article as needed. Keep tool names out of replies. Ask only about unresolved choices or missing access. Leave publication to the editor.",
     plugins: [],
     updatedAt: 0,
   },

@@ -194,7 +194,8 @@ test("only a verified completion closes the turn, and pending publication does n
   ];
   const turns = projectHomeTurns({ ...task, events, state: "stopped", stopReason: "Check the destination." });
   expect(turns.some((turn) => turn.kind === "assistant")).toBe(false);
-  expect(turns.find((turn) => turn.kind === "tools")).toMatchObject({ traces: [{ ok: false }] });
+  expect(turns.map((turn) => turn.kind)).toEqual(["user", "deliverable", "status"]);
+  expect(turns.at(-1)).toMatchObject({ status: "stopped", message: "Check the destination." });
   const confirmed = { seq: 3, kind: "done", at: now, data: JSON.stringify({ text: "Published.", verified: true }) };
   const delivered = projectHomeTurns({ ...task, events: [...events, confirmed] });
   expect(delivered.filter((turn) => turn.kind === "assistant")).toMatchObject([{ text: "Published." }]);
