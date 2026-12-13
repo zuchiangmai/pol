@@ -60,7 +60,7 @@ test("a resident adds a text and a link to the city's event; the event's channel
   const link = await model.addItem(EVENT, { kind: "link", url: "https://example.org/opening-night", tr: "开幕的回顾" });
   const items = device.records("arc/item").map((r) => r.body);
   expect(items).toEqual([
-    { kind: "note", title: "会议笔记", text: "会议笔记\n第二段", event: `${HOST}~e1` },
+    { kind: "text", title: "会议笔记", text: "会议笔记\n第二段", event: `${HOST}~e1` },
     { kind: "link", title: "opening night", url: "https://example.org/opening-night", about: "开幕的回顾", event: `${HOST}~e1` },
   ]);
   expect(device.records("arc/connect")).toHaveLength(0);
