@@ -37,6 +37,32 @@ test("a quoted article title cannot request or veto a paired draft", () => {
   }
 });
 
+test("event card checks and short posts stay separate from an explicit pair in each chat language", () => {
+  for (const note of [
+    "Only list the latest public materials for this event. Don’t write or publish anything.",
+    "只整理这场活动最新的公开素材清单。不要写稿或发布。",
+    "只整理這場活動最新的公開素材清單。不要寫稿或發佈。",
+    "請不要生成兩份稿，僅檢查素材。",
+    "這場活動已經生成兩份稿了嗎？",
+    "請問怎麼生成兩份稿？",
+    "請先別寫兩份稿。",
+    "請生成兩份稿，但先別動筆。",
+    "請生成兩份稿，僅修改標題。",
+    "请只用这场活动中能核实的公开素材，写一篇附来源的活动短文。缺少信息先问我，不要发布。",
+    "Write a short article with sources using only verified public materials from this event. Ask me for missing details. Don’t publish.",
+    "Write a short article with sources introducing the original public article for this event. Ask me if you can’t find it. Don’t edit the original or publish anything.",
+    "请根据这场活动已有的公开文章，写一篇附来源的简介。找不到原文先问我，不要改动原文或发布。",
+  ])
+    expect(eventRequest(`${note}\n${path}`).draft, note).toBe(false);
+  for (const note of [
+    "Check the latest public materials for this event and prepare two drafts. Pair slides with the timed transcript and write an illustrated article with sources. Don’t publish.",
+    "请核对这场活动最新的公开素材，生成两份稿。把 PPT 和带时间点的原始转录对应起来，再写一篇带配图和来源的整理稿。先不要发布。",
+    "請核對這場活動最新的公開素材，生成兩份稿。把 PPT 和帶時間點的原始轉錄對應起來，再寫一篇帶配圖和來源的整理稿。先不要發佈。",
+    "請核對這場活動最新的公開素材，生成兩份稿。先不要發布。",
+  ])
+    expect(eventRequest(`${note}\n${path}`), note).toMatchObject({ draft: true, slug: "talk-0123456789" });
+});
+
 test("inventory and questions do not start a writing job", () => {
   for (const text of [
     "这场讲座有没有写过图文稿？",

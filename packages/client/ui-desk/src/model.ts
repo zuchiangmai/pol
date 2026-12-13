@@ -19,6 +19,12 @@ export function deskLinks(links: readonly PageLink[]) {
 
 export type DeskNavigation = ReturnType<typeof deskLinks>;
 
+declare module "@deepseek-ai/dsh-client-ui-slots" {
+  interface SlotMap {
+    "desk.agent": { kind: "keyed"; scope: "root"; owner: { readonly sub: string; readonly home: true } };
+  }
+}
+
 declare module "cordis" {
   interface Context {
     "model.desk": DeskModel;

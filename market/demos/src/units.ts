@@ -1,5 +1,21 @@
-import { EMPTY_PATHS, entriesOf, type HeldRecord, isReading, latest, type Paths, record, retractPath, s, type Unit } from "@pol/app-kit";
+import {
+  EMPTY_PATHS,
+  entriesOf,
+  eventHeldUnit,
+  type HeldRecord,
+  isReading,
+  latest,
+  type Paths,
+  record,
+  retractPath,
+  s,
+  type Unit,
+} from "@pol/app-kit";
 import type { DemosCityBotRecord, DemosReceipt } from "./model.ts";
+
+export function demosEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
+  return eventHeldUnit(city, "demos.events");
+}
 
 const ReceiptBodySchema = s.object({
   job: s.string(120),

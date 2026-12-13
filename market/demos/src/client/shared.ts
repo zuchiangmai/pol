@@ -1,5 +1,6 @@
 import { presentationFile, presentationLabel, RECAP_BOT, recapDelay, recapEditions, recapSource } from "@pol/app-kit";
-import type { BoundCommands, MainProps, Source } from "@pol/ui";
+import type { BoundCommands, FactoryProps, Source } from "@pol/ui";
+import type { CalendarEntry } from "../event-calendar.ts";
 import type {
   AdoptTarget,
   AgentDeliverableKind,
@@ -11,7 +12,10 @@ import type {
   DemosTaskDetail,
 } from "../model.ts";
 import { parseEventJson } from "../turns.ts";
-import type { DemosStoreProps } from "./store.ts";
+import type { demosUiStore } from "./store.ts";
+
+export type MaterialSources = "empty" | "other" | "slides" | "recording" | "pair" | "article";
+export type EventMaterials = ReadonlyMap<string, { readonly sources: MaterialSources; readonly canUpload: boolean }>;
 
 type Commands = BoundCommands<DemosModel["commands"]>;
 
@@ -33,7 +37,12 @@ export interface DemosFace
     | "runAction"
     | "adopt"
   > {
-  readonly hooks: { readonly demos: Source<DemosSnapshot> };
+  readonly hooks: {
+    readonly demos: Source<DemosSnapshot>;
+    readonly calendar: Source<readonly CalendarEntry[] | null>;
+    readonly minute: Source<number>;
+    readonly materials: Source<EventMaterials>;
+  };
   readonly grantCityPass: Commands["grantPass"];
   revokeCityPass(bot: string): ReturnType<Commands["revokePass"]>;
   open(job: string, output?: string): ReturnType<Commands["open"]>;
@@ -41,7 +50,29 @@ export interface DemosFace
   remove(job: string): ReturnType<Commands["remove"]>;
 }
 
-export type DemosProps = MainProps<DemosFace, "demos"> & DemosStoreProps;
+declare module "@deepseek-ai/dsh-client-ui-slots" {
+  interface SlotMap {
+    "demos.materials": {
+      kind: "keyed";
+      scope: "root";
+      owner: { readonly sub: string; readonly view?: "summary" | "organized" };
+    };
+  }
+}
+
+declare module "@pol/ui" {
+  interface ShellFactories {
+    "demos.chat": {
+      scope: "root";
+      props: { readonly home: boolean; readonly sub: string };
+      store: ReturnType<typeof demosUiStore>;
+      inject: DemosFace;
+      locale: "demos";
+      children: { "demos.materials": { kind: "keyed"; scope: "root" } };
+    };
+  }
+}
+export type DemosProps = FactoryProps<"demos.chat">;
 export type DemosTranslator = DemosProps["t"];
 
 export function botTitleOf(bot: DemosBot, t: DemosTranslator): string {

@@ -212,7 +212,7 @@ const CITY_KERNEL_PKG =
 const CITY_SHELL_PKG =
   /[\\/]packages[\\/](?:client[\\/](?:ui-city|ui-identity|ui-desk|ui-notes|ui-tree)|app-(?:hall|identity|notes|workshop)|garden)[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/]client[\\/](?:index\.ts|nav\.tsx)$|[\\/]packages[\\/]client[\\/]ui-layout[\\/]src[\\/]place\.ts$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/](?:page-bar|popover)\.(?:tsx?|css)$/;
 const DESK_THEMES =
-  /[\\/]packages[\\/]client[\\/](?:ui-desk[\\/]src[\\/]client[\\/](?:classic|now|now-feed|now-rules)\.(?:tsx?|css)|ui-widgets[\\/])/;
+  /[\\/]packages[\\/]client[\\/](?:ui-desk[\\/]src[\\/]client[\\/](?:agent|classic|now|now-feed|now-rules)\.(?:tsx?|css)|ui-widgets[\\/])/;
 const UI_IDENTITY_ROUTES =
   /[\\/]packages[\\/]client[\\/]ui-identity[\\/]src[\\/]client[\\/](?:city|create|give|join|journey|key|login|receive|recover|routes|section)\.(?:tsx?|css)$/;
 const BOOT_DEVICE_PKG = /[\\/]packages[\\/](?:boot|contract|views|locale|bundle-base|bundle-page)[\\/]/;

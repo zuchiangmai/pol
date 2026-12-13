@@ -7,6 +7,7 @@ import type {} from "@pol/ui-theme";
 import type { Context } from "cordis";
 import { HOME_APPS, looksOf, widgetsOf } from "../desk.ts";
 import { type DeskModel, deskLinks } from "../model.ts";
+import * as agentHome from "./agent-home.ts";
 import * as classicHome from "./classic-home.ts";
 import { DESK } from "./home.ts";
 import * as nowHome from "./now-home.ts";
@@ -76,5 +77,5 @@ export async function apply(ctx: Context, config: DeskConfig = { now: false }): 
   };
   ctx.provide("model.desk", model);
   ctx.effect(() => layout.page({ key: DESK, exact: ["/"], title: () => undefined }), "ui-desk.address");
-  await Promise.all([ctx.use(classicHome), ctx.use(nowHome, config)]);
+  await Promise.all([ctx.use(classicHome), ctx.use(nowHome, config), ctx.use(agentHome)]);
 }

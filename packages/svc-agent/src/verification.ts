@@ -150,13 +150,15 @@ export function requestedGoal(input: string, previous: Goal = { kind: "answer" }
     );
   if (topicQuestion) return previous.kind === "answer" ? { kind: "shortlist", count: 1 } : previous;
   const shortlistOnly =
-    /\b(?:shortlist only|only (?:a |the )?(?:list|shortlist|candidates)|(?:don['’]t|do not|never) (?:write|draft))\b|(?:只要|只给|只列|只挑|只选).*(?:候选|列表|清单|演讲)|(?:不必|不要|别|不用)写/.test(
+    /\b(?:shortlist only|only (?:a |the )?(?:list|shortlist|candidates)|(?:don['’]t|do not|never) (?:write|draft))\b|(?:只要|只给|只列|只挑|只选).*(?:候选|列表|清单|演讲)|(?:不必|不要|别|別|不用)[写寫]/.test(
       text,
     );
   const asksForDraft =
     /\b(?:then|and|to|,)\s+(?:write|draft|prepare|produce|create|turn)\b|(?:写成|整理成|生成|改成|写出|起草|撰写|做成|写[零一二两三四五六七八九十百千\d]+篇)/.test(
       text,
     );
+  if (inquiry.slug && inquiry.inventory && !inquiry.draft && shortlistOnly && !asksForDraft && previous.kind === "answer")
+    return { kind: "shortlist", count: 1 };
   if (
     (shortlistOnly || !asksForDraft) &&
     (/\b(?:list|shortlist|find)\b.*\b(?:talks|candidates|events|sessions)\b|\b(?:candidate list|shortlist only)\b/.test(text) ||
@@ -181,16 +183,16 @@ export function requestedGoal(input: string, previous: Goal = { kind: "answer" }
   const illustrated =
     !textOnly &&
     (prior?.illustrated || /\billustrated\b|\bwith (?:an? |the )?(?:images?|illustrations?|pictures?)\b|图文|整理稿|配图|插图/.test(text));
-  const article = /\b(?:articles?|essays?)\b|文章|图文稿|整理稿/.test(text);
+  const article = /\b(?:articles?|essays?)\b|文章|活[动動]短文|图文稿|整理稿/.test(text);
   const report = /\breports?\b|报告/.test(text);
   const sourced =
     !/\b(?:no|without) (?:sources|citations)\b|(?:不用|无需|不要|不必)(?:附|注明)?(?:出处|来源)/.test(text) &&
-    (prior?.sourced || /\b(?:with sources|cite|citations|from the archive)\b|附出处|附来源|注明来源|档案馆/.test(text));
+    (prior?.sourced || /\b(?:with sources|cite|citations|from the archive)\b|附出处|附[来來]源|注明来源|档案馆/.test(text));
   if (
     prior ||
     (/\b(?:write|prepare|create|draft|revise|turn|produce|synthesize|polish)\b/.test(text) &&
       (article || notice || report || illustrated || /\bdrafts\b/.test(text))) ||
-    /\b(?:drafts? only|only (?:a |the )?drafts?)\b|(?:写|起草|整理|生成|改成|做).*(?:篇|文章|图文|整理稿|草稿|稿件|报告|公告|通知)|只要(?:一篇|一份)?(?:草稿|图文稿|整理稿)|先给我审/.test(
+    /\b(?:drafts? only|only (?:a |the )?drafts?)\b|(?:[写寫]|起草|整理|生成|改成|做).*(?:篇|文章|图文|整理稿|草稿|稿件|报告|公告|通知)|只要(?:一篇|一份)?(?:草稿|图文稿|整理稿)|先给我审/.test(
       text,
     ) ||
     (review && (previous.kind === "publish" || /\bdrafts?\b|草稿/.test(text)))

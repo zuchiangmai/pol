@@ -1,4 +1,4 @@
-import { type AppCommandSummary, recapDelay } from "@pol/app-kit";
+import { type AppCommandSummary, RECAP_BOT, recapDelay } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { FieldDescription } from "@pol/zu";
@@ -29,6 +29,9 @@ import { ArticleImage } from "./article-image.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { HomeComposer } from "./composer.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
+import { type HomeContext, ReminderOptions } from "./event-home.tsx";
+import { chatTime, EventMessage, type MaterialAction, materialRequest } from "./event-message.tsx";
+import { chatWithEvents, deliverEvent, type EventNotice, type EventRow, linkedMessage } from "./event-rules.ts";
 import { Handoff, type HandoffTarget } from "./handoff.tsx";
 import { Markdown } from "./markdown.tsx";
 import { Message, UserText } from "./message-actions.tsx";
@@ -552,6 +555,8 @@ export function InlinePluginActionsCard({
 }
 
 interface HomeChatStageProps {
+  readonly context: HomeContext | undefined;
+  readonly isWebLocked: boolean;
   readonly composerInputRef: RefObject<HTMLTextAreaElement | null>;
   readonly useFile: DemosProps["useFile"];
   readonly snap: DemosSnapshot;
@@ -576,6 +581,8 @@ interface HomeChatStageProps {
 }
 
 export function HomeChatStage({
+  context,
+  isWebLocked,
   composerInputRef,
   useFile,
   snap,
@@ -663,13 +670,40 @@ export function HomeChatStage({
 
   const question = activeForCurrentBot?.state === "waiting_approval" ? activeForCurrentBot.question : undefined;
   const callKey = question ? JSON.stringify([activeForCurrentBot?.job, question.callId]) : undefined;
-  const skipQuestion = Boolean((callKey && skipped === callKey) || ui.attachments.length || ui.includeLocalContext || ui.replyQuote);
+  const skipQuestion = Boolean(
+    (callKey && skipped === callKey) || ui.attachments.length || ui.includeLocalContext || ui.replyQuote || ui.eventQuestion,
+  );
   const review = eventReview(activeForCurrentBot);
   const pendingTool = activeForCurrentBot?.pending?.tool;
   const pendingReview = activeForCurrentBot?.pending && parseEventJson(activeForCurrentBot.pending.input);
   const publishes = pendingTool === "publish_city_notice" || pendingTool === "publish_city_archive";
   const { turns, rows } = useMemo(() => projectChat(activeForCurrentBot, snap.libraryTasks), [activeForCurrentBot, snap.libraryTasks]);
-  const replies = rows.reduce((count, { turn }) => count + Number(turn.kind === "assistant" && !turn.streaming), 0);
+  const primary =
+    context && snap.activeBot.id === RECAP_BOT && !snap.activeBot.custom && !snap.cityClosed && !showSetupBanner && snap.mode !== "none";
+  const inbox = primary ? context.reminders.inbox : undefined;
+  const idle = !snap.busy && !snap.error && (!activeForCurrentBot || activeForCurrentBot.state === "done");
+  const delivered = context && inbox ? deliverEvent(inbox, context.calendar, rows.at(-1)?.key, idle) : inbox;
+  useEffect(() => {
+    if (delivered && delivered !== inbox) uiActions.setEventInbox(delivered);
+  }, [delivered, inbox, uiActions]);
+  const messages = delivered?.messages ?? [];
+  const newest = messages.at(-1);
+  const prefs = delivered?.prefs;
+  const previousPrefs = useRef(prefs);
+  useLayoutEffect(() => {
+    const requested =
+      previousPrefs.current && prefs && (previousPrefs.current.focus !== prefs.focus || previousPrefs.current.topic !== prefs.topic);
+    previousPrefs.current = prefs;
+    const el = feed.current;
+    if (!el || !newest || (!newest.after && !requested) || (!requested && !following.current)) return;
+    if (requested) {
+      following.current = true;
+      setSeenReplies(undefined);
+    }
+    el.scrollTop = el.scrollHeight;
+  }, [newest, prefs]);
+  const timeline = messages.length ? chatWithEvents(rows, messages) : rows;
+  const replies = messages.length + rows.reduce((count, { turn }) => count + Number(turn.kind === "assistant" && !turn.streaming), 0);
   const unread = seenReplies === undefined ? 0 : replies - seenReplies;
   const otherBots = snap.bots.filter((b) => b.id !== snap.activeBot.id);
 
@@ -757,6 +791,67 @@ export function HomeChatStage({
     return () => clearInterval(timer);
   }, [isRunning]);
 
+  const calendarEvents = context?.calendar.events;
+  const eventLinks = useMemo(
+    () =>
+      calendarEvents &&
+      new Map(calendarEvents.flatMap((e) => (e.archive ? [[e.href, e] as const, [e.archive, e] as const] : [[e.href, e] as const]))),
+    [calendarEvents],
+  );
+  const sendingEvent = useRef(false);
+  const sendEvent = async (e: EventRow, notice: EventNotice, action: MaterialAction) => {
+    const availability = context?.materials.get(e.ref);
+    if (
+      !context ||
+      !e.archive ||
+      !idle ||
+      sendingEvent.current ||
+      !availability ||
+      availability.sources === "empty" ||
+      (action === "create" && availability.sources !== "pair") ||
+      (action === "intro" && availability.sources !== "article")
+    )
+      return;
+    sendingEvent.current = true;
+    const text = [materialRequest(action, t), e.archive].join("\n");
+    try {
+      const result =
+        activeForCurrentBot && snap.mode === "agent"
+          ? await steer({ job: activeForCurrentBot.job, text })
+          : await dispatch({
+              ask: text,
+              bot: snap.activeBot.id,
+              web: snap.webEnabled && !isWebLocked,
+              continueBot: !activeForCurrentBot,
+              keepSelection: true,
+            });
+      if (!result.ok) toast(outcomeErrorMessage(result, t("Couldn’t send message. Try again.")), true);
+      else if (action !== "check") uiActions.respondToEvent(context.reminders.inbox.owner, notice.key, "accept");
+    } finally {
+      sendingEvent.current = false;
+    }
+  };
+  const renderNotice = (notice: EventNotice) => {
+    const e = calendarEvents?.find((item) => item.ref === notice.ref);
+    if (!context || !e) return null;
+    return (
+      <EventMessage
+        key={notice.key}
+        context={context}
+        event={e}
+        notice={notice}
+        go={go}
+        useFile={useFile}
+        t={t}
+        disabled={!idle || ui.readingFiles}
+        send={(action) => void sendEvent(e, notice, action)}
+        link={(question) => {
+          uiActions.selectEvent(snap.activeBot.id, e.ref, question);
+          composerInputRef.current?.focus();
+        }}
+      />
+    );
+  };
   return (
     <main className="dm-stage">
       <div
@@ -794,15 +889,21 @@ export function HomeChatStage({
           ) : null}
 
           {!activeForCurrentBot ? (
-            <div className="dm-stream-intro">
-              <div className="dm-time-divider">{t("Today")}</div>
-              <p className="dm-greeting" dir="auto">
-                {t("How can I help?")}
-              </p>
-            </div>
+            messages.length ? (
+              messages.map(renderNotice)
+            ) : (
+              <div className="dm-stream-intro">
+                <div className="dm-time-divider">{t("Today")}</div>
+                <p className="dm-greeting" dir="auto">
+                  {t("How can I help?")}
+                </p>
+              </div>
+            )
           ) : (
             <>
-              {rows.map(({ turn, task, key: messageKey }, idx) => {
+              {timeline.map((row, idx) => {
+                if ("notice" in row) return renderNotice(row.notice);
+                const { turn, task, key: messageKey } = row;
                 if (turn.kind === "checkpoint") return null;
                 const current = task.job === activeForCurrentBot.job;
                 const actions = {
@@ -813,9 +914,10 @@ export function HomeChatStage({
                     composerInputRef.current?.focus();
                   },
                 };
-                const prevTurn = idx > 0 ? rows[idx - 1]?.turn : undefined;
-                const showTimestamp = turn.at > 0 && (!prevTurn || prevTurn.at <= 0 || Math.abs(turn.at - prevTurn.at) >= 600_000);
-                const clockLabel = showTimestamp ? formatTurnClock(turn.at) : "";
+                const previous = timeline[idx - 1];
+                const previousAt = previous && ("turn" in previous ? previous.turn.at : previous.notice.at);
+                const showTimestamp = turn.at > 0 && (!previousAt || previousAt <= 0 || Math.abs(turn.at - previousAt) >= 600_000);
+                const clockLabel = showTimestamp ? (context ? chatTime(turn.at) : formatTurnClock(turn.at)) : "";
 
                 if (turn.kind === "routine") {
                   if (turn.manual && !turn.routineId) return null;
@@ -837,12 +939,19 @@ export function HomeChatStage({
 
                 if (turn.kind === "user") {
                   const userText = turn.resumed ? t("Resume") : turn.text;
+                  const linked = linkedMessage(userText, eventLinks);
                   return (
                     <div key={messageKey} className="dm-user-wrap" data-user-seq={turn.seq}>
                       {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
                       <Message kind="user" text={userText || turn.attachments.join("\n") || t("Local Plugin Data")} {...actions}>
                         <div className="dm-user-pill" dir="auto">
-                          {userText ? <UserText text={userText} /> : null}
+                          {linked.text ? <UserText text={linked.text} /> : null}
+                          {linked.event && (
+                            <button type="button" className="dm-event-source" onClick={() => linked.event && go(linked.event.href)}>
+                              <DrawerIcon icon="open" />
+                              {linked.event.title}
+                            </button>
+                          )}
                           {turn.attachments.length > 0 || turn.localContext ? (
                             <div className="dm-user-chips">
                               {turn.attachments.map((att) => (
@@ -1317,8 +1426,10 @@ export function HomeChatStage({
       ) : null}
       {!snap.cityClosed ? (
         <HomeComposer
+          context={context}
           rows={rows}
           skipQuestion={skipQuestion}
+          isWebLocked={isWebLocked}
           snap={snap}
           {...(activeForCurrentBot ? { activeForCurrentBot } : {})}
           ui={ui}
@@ -1335,6 +1446,7 @@ export function HomeChatStage({
           externalTextareaRef={composerInputRef}
         />
       ) : null}
+      {context?.reminders.opened && <ReminderOptions context={context} t={t} go={go} />}
     </main>
   );
 }
