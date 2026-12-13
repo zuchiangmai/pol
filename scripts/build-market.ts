@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { threadId } from "node:worker_threads";
 import { type CommandDescriptorMap, commandDescriptorsOf, isCommandMap, isModel } from "@pol/app-kit";
 import { MARKET_SHARED, manifestOf, optionalOf, PLATFORM_SPECIFIERS } from "@pol/app-kit/platform";
@@ -455,6 +455,24 @@ export function readBundleCommands(code: string): CommandDescriptorMap {
   }
 }
 
+function marketBuildCurrent(out: string, dirs: readonly string[]): boolean {
+  try {
+    const index = join(out, "index.json");
+    const built = statSync(index).mtimeMs;
+    const newer = (file: string) => statSync(file).mtimeMs > built;
+    if ([ROOT, import.meta.filename, join(import.meta.dirname, "ast.ts")].some(newer)) return false;
+    const entries: unknown = JSON.parse(readFileSync(index, "utf8"));
+    if (!Array.isArray(entries) || entries.length !== dirs.length) return false;
+    for (const dir of dirs) {
+      if (!statSync(join(out, `${basename(dir)}.js`)).isFile() || newer(join(dir, "package.json"))) return false;
+    }
+    const roots = [APP_KIT_SRC, dirname(CONTRACT_SOURCE), ZU_SRC, ...dirs.map((dir) => join(dir, "src"))];
+    return roots.every((root) => !newer(root) && !readdirSync(root, { recursive: true }).some((file) => newer(join(root, file))));
+  } catch {
+    return false;
+  }
+}
+
 if (import.meta.main) {
   const out = join(ROOT, "dist");
   await mkdir(out, { recursive: true });
@@ -463,6 +481,7 @@ if (import.meta.main) {
     .filter((e) => e.isDirectory() && e.name !== "dist" && e.name !== "node_modules")
     .map((e) => join(ROOT, e.name))
     .sort();
+  if (process.argv.includes("--if-stale") && marketBuildCurrent(out, dirs)) process.exit(0);
   const built: { readonly app: Built; readonly fills: readonly string[]; readonly hasTile: boolean }[] = [];
   for (const dir of dirs) {
     const [app, fills, hasTile] = await Promise.all([buildApp(dir), readClientFills(dir), readHasTile(dir)]);

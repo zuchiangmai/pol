@@ -1,3 +1,5 @@
+import { isAbsolute, relative, sep } from "node:path";
+
 const TREE_SHAKEABLE = /[\\/](?:packages[\\/](?:app-kit|command|contract|zu|boot)|node_modules[\\/](?:@noble|@scure|age-encryption))[\\/]/;
 const ENTRY_MAIN = /[\\/](?:apps[\\/]cli[\\/]src[\\/](?:main|suppress-sqlite-warning)|packages[\\/]command[\\/]src[\\/]suggest)\.ts$/;
 const ENTRY_CATALOG = /[\\/](?:packages[\\/]command[\\/]src[\\/]catalog-format|packages[\\/]bundle-cli[\\/]src[\\/]catalog)\.ts$/;
@@ -31,11 +33,29 @@ function nodeOnlyBrowserStubs() {
   };
 }
 
+function workspaceInputs() {
+  return {
+    name: "pol-cli-workspace-inputs",
+    generateBundle() {
+      const files = new Set(["apps/cli/rolldown.config.mjs", "package-lock.json"]);
+      for (const id of this.getModuleIds()) {
+        if (!isAbsolute(id)) continue;
+        const path = relative(process.cwd(), id).split(sep).join("/");
+        const workspace = /^((?:apps|market|packages|vendor)\/(?:client\/)?[^/]+)\//.exec(path)?.[1];
+        if (!workspace || path.includes("/node_modules/")) continue;
+        files.add(path);
+        files.add(`${workspace}/package.json`);
+      }
+      this.emitFile({ type: "asset", fileName: "inputs.json", source: JSON.stringify([...files].sort()) });
+    },
+  };
+}
+
 export default {
   input: { pol: "apps/cli/src/main.ts" },
   platform: "node",
   external: [/^node:/, "@aztec/sqlite3mc-wasm"],
-  plugins: [nodeOnlyBrowserStubs()],
+  plugins: [nodeOnlyBrowserStubs(), workspaceInputs()],
   treeshake: {
     moduleSideEffects: (id) => !TREE_SHAKEABLE.test(id),
     propertyReadSideEffects: false,

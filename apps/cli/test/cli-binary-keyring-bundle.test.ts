@@ -657,6 +657,24 @@ test("installed dynamic workshop plugins appear in pol --list and pol [<app>] --
   const listJson = JSON.parse(listJsonRes.stdout) as { apps: readonly { app: string; group: string; title: string }[] };
   expect(listJson.apps.some((a) => a.app === "chess" && a.group === "market")).toBe(true);
   expect(listJson.apps.some((a) => a.app === "notes" && a.group === "system")).toBe(true);
+  const noPlugins = runPol(["--list", "--dir", join(dir, "empty"), "--json"]);
+  expect(noPlugins.status, noPlugins.stderr).toBe(0);
+  const baseline = JSON.parse(noPlugins.stdout) as { apps: { app: string }[] };
+  expect(listJson.apps.map((app) => app.app).sort()).toEqual([...baseline.apps.map((app) => app.app), "chess"].sort());
+  const candidates = (...words: string[]) => {
+    const result = runPol(["completion", "--candidates"], { input: ["--dir", marketDir, "--city", seeded.cityDid, ...words].join("\0") });
+    expect(result.status, result.stderr).toBe(0);
+    return result.stdout.trim().split("\n");
+  };
+  expect(candidates()).toContain("chess");
+  expect(candidates("chess")).toContain("move");
+  expect(candidates("chess", "move")).toContain("--game");
+  const help = runPol(["--help", "--dir", marketDir, "--city", seeded.cityDid]);
+  expect(help.status, help.stderr).toBe(0);
+  expect(help.stdout).toContain("chess");
+  const commandHelp = runPol(["--dir", marketDir, "--city", seeded.cityDid, "--help", "chess", "move"]);
+  expect(commandHelp.status, commandHelp.stderr).toBe(0);
+  expect(commandHelp.stdout).toContain("--game");
 
   const listHumanRes = runPol(["--dir", marketDir, "--city", seeded.cityDid, "--list"]);
   expect(listHumanRes.status, listHumanRes.stderr).toBe(0);
@@ -682,6 +700,22 @@ test("installed dynamic workshop plugins appear in pol --list and pol [<app>] --
   const typoJson = JSON.parse(typoSchemaRes.stdout) as { ok: boolean; error: { nextStep: string } };
   expect(typoJson.ok).toBe(false);
   expect(typoJson.error.nextStep).toContain('Did you mean "pol chess --schema"?');
+  const disabled = runPol([
+    "workshop",
+    "disable",
+    "--app",
+    "chess",
+    "--dir",
+    marketDir,
+    "--city",
+    seeded.cityDid,
+    "--local",
+    "--yes",
+    "--json",
+  ]);
+  expect(disabled.status, disabled.stderr || disabled.stdout).toBe(0);
+  expect(candidates()).not.toContain("chess");
+  expect(candidates("chess")).not.toContain("move");
 }, 30_000);
 
 test("built CLI entry bundle apps/cli/dist/pol.mjs stays <= 30 kB and main.ts keeps heavy modules cold", () => {

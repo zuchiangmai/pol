@@ -19,6 +19,23 @@ const FAST_VALUE_FLAGS: ReadonlySet<string> = new Set([
   "--cursor",
 ]);
 
+const GLOBAL_SWITCHES = new Set(["--help", "-h", "--json", "--local", "--no-local", "--daemon", "--no-daemon", "--dry-run", "--yes"]);
+
+function routeLeadingFlags(argv: readonly string[]): string[] {
+  let i = 0;
+  while (i < argv.length) {
+    const token = argv[i] ?? "";
+    if (FAST_VALUE_FLAGS.has(token)) i += 2;
+    else if (GLOBAL_SWITCHES.has(token) || (token.includes("=") && FAST_VALUE_FLAGS.has(token.slice(0, token.indexOf("="))))) i++;
+    else break;
+  }
+  const target = argv[i];
+  if (i === 0 || !target || (target.startsWith("-") && target !== "--version" && target !== "-V")) return [...argv];
+  const next = argv[i + 1];
+  const end = next !== undefined && !next.startsWith("-") ? i + 2 : i + 1;
+  return [...argv.slice(i, end), ...argv.slice(0, i), ...argv.slice(end)];
+}
+
 function hasControlChar(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
@@ -110,37 +127,15 @@ function emitFastUsageError(message: string, jsonMode: boolean): number {
   return 2;
 }
 
-function isFastListInvocation(argv: readonly string[]): boolean {
-  if (
-    !argv.includes("--list") ||
-    argv.includes("--schema") ||
-    argv.includes("--profile") ||
-    argv.includes("--help") ||
-    argv.includes("-h")
-  ) {
-    return false;
-  }
-  for (let i = 0; i < argv.length; i++) {
-    const token = argv[i] ?? "";
-    if (token === "--") return false;
-    if (FAST_VALUE_FLAGS.has(token)) {
-      i += 1;
-      continue;
-    }
-    if (!token.startsWith("-")) return false;
-  }
-  return true;
-}
-
-async function runFastList(argv: readonly string[]): Promise<number> {
+async function runFastCatalog(argv: readonly string[]): Promise<number> {
   const jsonMode = argv.includes("--json");
+  let help = false;
   let dir: string | undefined;
   let city: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i] ?? "";
-    if (token === "--list" || token === "--json" || token === "--local" || token === "--no-local") {
-      continue;
-    }
+    if (token === "--help" || token === "-h") help = true;
+    if (token === "--list" || GLOBAL_SWITCHES.has(token)) continue;
     if (token === "--dir") {
       const val = argv[i + 1];
       if (val === undefined) return emitFastUsageError("--dir requires a value", jsonMode);
@@ -176,14 +171,10 @@ async function runFastList(argv: readonly string[]): Promise<number> {
   let apps: readonly AppCatalogMeta[] = APP_CATALOG;
   if (await hasDynamicMarketplaceApps(dataDir)) {
     const schemas = await loadDynamicSchemas(dataDir, city);
-    apps = schemas.map((entry) => ({
-      app: entry.app,
-      group: entry.group,
-      title: entry.title,
-      summary: entry.summary,
-    }));
+    const installed = schemas.filter((entry) => entry.installed).map(({ app, group, title, summary }) => ({ app, group, title, summary }));
+    apps = [...APP_CATALOG, ...installed];
   }
-  process.stdout.write(`${formatAppList(apps, jsonMode)}\n`);
+  process.stdout.write(`${help ? formatMainHelp(apps) : formatAppList(apps, jsonMode)}\n`);
   return 0;
 }
 
@@ -326,18 +317,12 @@ function errorCodeOf(err: unknown): string {
 }
 
 async function main(): Promise<number> {
-  const rawArgv = process.argv.slice(2);
-  const argv =
-    rawArgv[0] === "--pass" && rawArgv.length >= 3 && !(rawArgv[2] ?? "").startsWith("-")
-      ? [...rawArgv.slice(2), "--pass", rawArgv[1] ?? ""]
-      : typeof rawArgv[0] === "string" && rawArgv[0].startsWith("--pass=") && rawArgv.length >= 2 && !(rawArgv[1] ?? "").startsWith("-")
-        ? [...rawArgv.slice(1), rawArgv[0]]
-        : rawArgv;
+  const argv = routeLeadingFlags(process.argv.slice(2));
   const first = argv[0];
 
-  if (first === "tui" || ((first === "--help" || first === "-h") && argv[1] === "tui")) {
+  if (first === "tui") {
     const { runTui } = await import("./tui/index.ts");
-    return runTui(first === "tui" ? argv.slice(1) : ["--help"]);
+    return runTui(argv.slice(1));
   }
 
   if (!first) {
@@ -359,60 +344,12 @@ async function main(): Promise<number> {
     return 0;
   }
 
-  if (first === "--help" || first === "-h") {
-    const nonFlags = argv.slice(1).filter((token) => !token.startsWith("-"));
-    if (nonFlags.length > 0) {
-      const target = nonFlags[0];
-      const rest = nonFlags.slice(1);
-      if (target === "host-agent") {
-        const { runAgentCli } = await import("@pol/command/agent");
-        return runAgentCli([...rest, "--help"]);
-      }
-      if (target === "svc") {
-        const { runSvcCli } = await import("@pol/command/svc");
-        return runSvcCli([...rest, "--help"]);
-      }
-      if (target === "host") {
-        const { runHostCli } = await import("@pol/command/host-ops");
-        return runHostCli([...rest, "--help"]);
-      }
-      if (target === "daemon") {
-        const { runDaemonCli } = await import("./daemon.ts");
-        return runDaemonCli([...rest, "--help"]);
-      }
-      if (target === "plugin") {
-        const { runPluginCli } = await import("@pol/command/plugin-dev");
-        return runPluginCli([...rest, "--help"]);
-      }
-      if (target === "completion") {
-        const { runCompletionCli } = await import("@pol/command/completion");
-        return runCompletionCli(["--help"], undefined, APP_CATALOG);
-      }
-      if (target === "mcp") {
-        const { runMcpCli } = await import("./mcp.ts");
-        return runMcpCli(["--help"]);
-      }
-      if (target === "resume") {
-        const { runResumeCli } = await import("./command.ts");
-        return runResumeCli(["--help"]);
-      }
-      if (target === "config") {
-        const { runConfigCli } = await import("@pol/command/config-store");
-        return runConfigCli([...rest, "--help"]);
-      }
-      const { runCommandCli } = await import("./command.ts");
-      return runCommandCli([...nonFlags, "--help"]);
-    }
-    process.stdout.write(`${formatMainHelp(APP_CATALOG)}\n`);
-    return 0;
-  }
-
-  if (first === "--list" || isFastListInvocation(argv)) {
-    return runFastList(argv);
-  }
-
   if (argv.includes("--schema") && !argv.includes("--profile")) {
     return runFastSchema(argv);
+  }
+
+  if (first.startsWith("-") && (argv.includes("--list") || argv.includes("--help") || argv.includes("-h"))) {
+    return runFastCatalog(argv);
   }
 
   if (first === "host-agent") {
@@ -456,7 +393,22 @@ async function main(): Promise<number> {
   }
 
   if (first === "completion") {
-    const { runCompletionCli } = await import("@pol/command/completion");
+    const { completionCandidates, runCompletionCli } = await import("@pol/command/completion");
+    if (argv[1] === "--candidates") {
+      if (process.stdin.isTTY) return 0;
+      const words = readFileSync(0, "utf8").split("\0");
+      while (words.at(-1) === "") words.pop();
+      const candidates = await completionCandidates(words, {
+        catalog: APP_CATALOG,
+        loadAppSchema,
+        loadDynamicSchemas: async ({ dir, city }) => {
+          const dataDir = resolveFastDataDir(dir);
+          return (await hasDynamicMarketplaceApps(dataDir)) ? loadDynamicSchemas(dataDir, city) : [];
+        },
+      });
+      if (candidates.length > 0) process.stdout.write(`${candidates.join("\n")}\n`);
+      return 0;
+    }
     return runCompletionCli(argv.slice(1), undefined, APP_CATALOG);
   }
 
@@ -470,8 +422,11 @@ async function main(): Promise<number> {
     return runCommandCli(argv);
   }
 
-  const [{ readFileSync }, { parseArgs }, { BootError, boot, ConfigError, compose, dump, parseLayer }, { isProfileName, profiles }] =
-    await Promise.all([import("node:fs"), import("node:util"), import("@pol/boot"), import("@pol/profiles")]);
+  const [{ parseArgs }, { BootError, boot, ConfigError, compose, dump, parseLayer }, { isProfileName, profiles }] = await Promise.all([
+    import("node:util"),
+    import("@pol/boot"),
+    import("@pol/profiles"),
+  ]);
 
   const readLayer = (path: string) => {
     let value: unknown;

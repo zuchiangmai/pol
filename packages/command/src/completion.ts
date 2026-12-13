@@ -1,4 +1,7 @@
 import { type CommandMap, defineCommands, s } from "@pol/app-kit";
+import { CliUsageError, extractGlobalFlags } from "./args.ts";
+import type { CliSchemaResolver } from "./cli-runner.ts";
+import { commandFlag } from "./flags.ts";
 import type { AppCatalogMeta } from "./types.ts";
 
 export type CompletionShell = "bash" | "zsh" | "fish";
@@ -67,6 +70,43 @@ Generate shell completion script for pol.`;
 
 const BUILTIN_NAMES = new Set<string>(BUILTIN_SUBCOMMANDS.map((entry) => entry.name));
 
+export async function completionCandidates(
+  words: readonly string[],
+  resolver: Pick<CliSchemaResolver, "catalog" | "loadAppSchema" | "loadDynamicSchemas">,
+): Promise<readonly string[]> {
+  if (words.includes("--")) return [];
+  let flags: ReturnType<typeof extractGlobalFlags>;
+  try {
+    flags = extractGlobalFlags(words);
+  } catch (error) {
+    if (error instanceof CliUsageError) return [];
+    throw error;
+  }
+  const [app, verb] = flags.rest;
+  const name = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
+  if (app && (BUILTIN_NAMES.has(app) || !name.test(app))) return [];
+  let entry = app ? await resolver.loadAppSchema(app) : undefined;
+  if (!entry) {
+    const installed = ((await resolver.loadDynamicSchemas?.(flags)) ?? []).filter((item) => item.installed && name.test(item.app));
+    if (!app) {
+      const defaults = words.length > 0 ? [...BUILTIN_NAMES, ...resolver.catalog.map((item) => item.app)] : [];
+      return [...defaults, ...installed.map((item) => item.app)];
+    }
+    entry = installed.find((item) => item.app === app);
+  }
+  if (!entry) return [];
+  if (!verb) return Object.keys(entry.commands).filter((key) => name.test(key));
+  const command = Object.hasOwn(entry.commands, verb) ? entry.commands[verb] : undefined;
+  const options: string[] = [];
+  for (const [key, field] of Object.entries(command?.args.fields ?? {})) {
+    if (!name.test(key)) continue;
+    const flag = commandFlag(key);
+    options.push(flag);
+    if (field.type === "boolean") options.push(`--no-${flag.slice(2)}`);
+  }
+  return options;
+}
+
 function escapeSingleQuoted(text: string): string {
   return text.replace(/'/g, "'\\''");
 }
@@ -79,7 +119,7 @@ function renderBash(apps: readonly AppCatalogMeta[]): string {
     .join(" ");
   const flags = GLOBAL_FLAGS.join(" ");
   return `_pol_completions() {
-  local cur prev cmd
+  local cur prev cmd suggestions
   COMPREPLY=()
   cur="\${COMP_WORDS[COMP_CWORD]}"
   prev="\${COMP_WORDS[COMP_CWORD-1]}"
@@ -89,8 +129,9 @@ function renderBash(apps: readonly AppCatalogMeta[]): string {
   local apps="${appNames}"
   local flags="${flags}"
 
+  suggestions=$(printf '%s\\0' "\${COMP_WORDS[@]:1:COMP_CWORD-1}" | pol completion --candidates 2>/dev/null)
   if [[ \${COMP_CWORD} -eq 1 ]]; then
-    COMPREPLY=( $(compgen -W "\${builtins} \${apps} \${flags}" -- "\${cur}") )
+    COMPREPLY=( $(compgen -W "\${builtins} \${apps} \${suggestions} \${flags}" -- "\${cur}") )
     return 0
   fi
 
@@ -156,8 +197,9 @@ function renderBash(apps: readonly AppCatalogMeta[]): string {
   esac
 
   if [[ "\${cur}" == -* ]]; then
-    COMPREPLY=( $(compgen -W "\${flags}" -- "\${cur}") )
+    suggestions="\${suggestions} \${flags}"
   fi
+  COMPREPLY=( $(compgen -W "\${suggestions}" -- "\${cur}") )
 }
 complete -F _pol_completions pol`;
 }
@@ -171,13 +213,18 @@ function renderZsh(apps: readonly AppCatalogMeta[]): string {
   return `#compdef pol
 
 _pol() {
-  local -a commands flags
+  local -a commands flags suggestions
   commands=(
 ${topItems}
   )
   flags=(
 ${flagItems}
   )
+
+  suggestions=( \${(f)"$(printf '%s\\0' "\${(@)words[2,CURRENT-1]}" | pol completion --candidates 2>/dev/null)"} )
+  if (( \${#suggestions} )); then
+    compadd -- "\${suggestions[@]}"
+  fi
 
   if (( CURRENT == 2 )); then
     _describe 'command' commands
@@ -253,7 +300,10 @@ compdef _pol pol`;
 }
 
 function renderFish(apps: readonly AppCatalogMeta[]): string {
-  const lines: string[] = ["complete -c pol -f"];
+  const lines: string[] = [
+    "complete -c pol -f",
+    "complete -c pol -a '(commandline -opc | tail -n +2 | string join0 | pol completion --candidates 2>/dev/null)'",
+  ];
   for (const entry of BUILTIN_SUBCOMMANDS) {
     lines.push(`complete -c pol -n '__fish_use_subcommand' -a '${entry.name}' -d '${escapeSingleQuoted(entry.summary)}'`);
   }

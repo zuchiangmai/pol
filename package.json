@@ -25,6 +25,7 @@
     "browse": "node scripts/browse.ts",
     "fuzz:ui": "node scripts/fuzz-ui.ts",
     "check:entrypoints": "node scripts/check-entrypoints.ts",
+    "prebuild:cli": "node scripts/build-market.ts --if-stale",
     "build:cli": "rolldown -c apps/cli/rolldown.config.mjs",
     "pack:cli": "node scripts/pack-cli.ts",
     "build:market": "node scripts/build-market.ts",
