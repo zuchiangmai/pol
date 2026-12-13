@@ -23,7 +23,6 @@ import {
   modelSuggestionsFor,
   policyChanges,
   policyFor,
-  providerLabel,
   providerReady,
   sameModel,
   sameTargets,
@@ -45,7 +44,7 @@ function summary(t: T, config: EmbassyConfigState, slot: ModelSelection) {
     const list = config.routes.ai.fallbacks;
     const issues = list.filter((target) => !config.providers.some((p) => p.id === target.provider && providerReady(p)));
     return {
-      detail: list.map((item) => providerLabel(config.providers, item.provider)).join(" → ") || t("No fallback models"),
+      detail: list.map((item) => formatTarget(config.providers, item)).join(" → ") || t("No fallback models"),
       mode: list.length ? String(list.length) : t("Add"),
       issue: issues.length ? t("Needs Attention") : "",
     };
