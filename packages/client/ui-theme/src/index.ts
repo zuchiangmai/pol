@@ -59,6 +59,7 @@ export interface ThemeService {
   chosen(): string;
   /** Picks the theme in use on this device and keeps the pick; false, and nothing changes, for one not offered. */
   choose(id: string): boolean;
+  resetChoice(): void;
   /** Whether developer mode is enabled on this device; experimental themes are unlocked only while enabled. */
   developerMode(): boolean;
   /** Turns developer mode on or off on this device; turning it off clears any custom theme pick and returns to default. */
@@ -190,6 +191,12 @@ export function apply(ctx: Context, config: LiveFields<ThemeConfig> = { default:
     using = next;
     ctx.emit("theme/chosen", using);
   };
+  const clearChoice = (): void => {
+    picked = "";
+    try {
+      storage?.removeItem(PICKED);
+    } catch {}
+  };
   ctx.on("loader/volatile-update", () => {
     settle();
   });
@@ -231,18 +238,19 @@ export function apply(ctx: Context, config: LiveFields<ThemeConfig> = { default:
       settle();
       return true;
     },
+    resetChoice: () => {
+      clearChoice();
+      settle();
+    },
     developerMode: () => devMode,
     setDeveloperMode: (on) => {
       if (devMode === on) return;
       devMode = on;
       try {
         if (on) storage?.setItem(DEVELOPER_MODE, "1");
-        else {
-          storage?.removeItem(DEVELOPER_MODE);
-          storage?.removeItem(PICKED);
-        }
+        else storage?.removeItem(DEVELOPER_MODE);
       } catch {}
-      if (!on) picked = "";
+      if (!on) clearChoice();
       ctx.emit("theme/dev-mode", devMode);
       settle();
     },

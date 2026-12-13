@@ -21,6 +21,7 @@ export function buildCliModules(marketDistDir?: string): ModuleTable {
     ...deviceModules,
     "@pol/boot/log": () => import("@pol/boot/log"),
     "@pol/bundle-cli/catalog-plugin": () => import("./catalog-plugin.ts"),
+    "@pol/bundle-cli/preferences": () => import("./preferences.ts"),
     "@pol/command": async () => (await import("@pol/command")).CommandService,
     "@pol/command/cli-runner": async () => (await import("@pol/command/cli-runner")).CliRunnerService,
     "@pol/command/cli-tools": async () => (await import("@pol/command/cli-tools")).CliToolsService,

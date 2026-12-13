@@ -5,6 +5,7 @@ export const cliDeviceOverlay = {
   patches: [
     { op: "config", id: "log", config: { level: 0 } },
     { op: "insert", row: { id: "node-storage", name: "@pol/device/node-storage", config: { dir: "" } } },
+    { op: "insert", row: { id: "terminal-preferences", name: "@pol/bundle-cli/preferences" } },
     { op: "insert", row: { id: "command-catalog", name: "@pol/bundle-cli/catalog-plugin" } },
     { op: "insert", row: { id: "cli-tools", name: "@pol/command/cli-tools" } },
     { op: "insert", row: { id: "commands", name: "@pol/command" } },

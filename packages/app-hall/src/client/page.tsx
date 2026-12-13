@@ -5,7 +5,7 @@ import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState }
 import { type HallCity, type HallSectionOwner, HOME, isSyncCandidate } from "../model.ts";
 import { Apps } from "./apps.tsx";
 import { Data } from "./data.tsx";
-import type { HallProps, T } from "./kit.ts";
+import { type HallProps, savePreference, type T } from "./kit.ts";
 import { Lang } from "./lang.tsx";
 import { SyncSheet } from "./sync-sheet.tsx";
 import { ThemesPane } from "./themes.tsx";
@@ -194,6 +194,7 @@ function Nav({
   useFile,
   useApps,
   setDeveloperMode,
+  toast,
   renderSlot,
   t,
   words,
@@ -262,7 +263,7 @@ function Nav({
             className={`hl-switch${devMode ? " on" : ""}`}
             aria-checked={devMode}
             aria-label={t("Developer mode")}
-            onClick={() => setDeveloperMode?.(!devMode)}
+            onClick={() => savePreference(setDeveloperMode?.(!devMode), toast)}
           >
             <i />
           </button>

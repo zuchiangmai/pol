@@ -3,7 +3,7 @@ import { cell } from "@pol/app-kit/source";
 import { decodedRest } from "@pol/contract/routes";
 import * as languages from "@pol/locale/languages";
 import { kindOf } from "@pol/locale/perm";
-import { appTitle, domain } from "@pol/locale/words";
+import { applyLanguages, appTitle, domain } from "@pol/locale/words";
 import { bindUnwrappedCommands, fmt } from "@pol/ui/helpers";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { ThemeService } from "@pol/ui-theme";
@@ -159,17 +159,56 @@ export function apply(ctx: Context): void {
     try {
       if (storage?.persisted) persisted = await storage.persisted();
     } catch {}
-    const next = { persisted, can: !!storage?.persist };
+    const next = { persisted, can: !!storage?.persist && !!globalThis.navigator?.userActivation };
     if (!sameData(next, kept.getSnapshot())) kept.set(next);
   };
   void readKept();
-  const keep = async (): Promise<boolean> => {
-    try {
-      return (await globalThis.navigator?.storage?.persist?.()) === true;
-    } finally {
+  ctx.provide("hallPreferences", {
+    async read() {
       await readKept();
-    }
-  };
+      const { cur, list } = languages.choices();
+      const theme = ctx.get("theme", false);
+      const saved = kept.getSnapshot();
+      return {
+        target: "browser",
+        languageUse: "interface",
+        language: cur || "auto",
+        effectiveLanguage: languages.lang(),
+        languages: list.map(([tag]) => tag),
+        theme: theme?.chosen() ?? "",
+        themes: theme?.themes().map((one) => one.id) ?? [],
+        ...(theme ? { developerMode: theme.developerMode() } : {}),
+        storage: saved?.persisted ? "persistent" : saved?.can ? "requestable" : "unavailable",
+      };
+    },
+    async chooseLanguage(tag) {
+      if (tag !== "auto" && !languages.choices().list.some(([id]) => id === tag)) return false;
+      await applyLanguages(tag === "auto" ? [] : [tag]);
+      return true;
+    },
+    chooseTheme(id) {
+      const theme = ctx.get("theme", false);
+      if (!theme) return undefined;
+      if (id === "default") {
+        theme.resetChoice();
+        return theme.chosen();
+      }
+      return theme.developerMode() && theme.choose(id) ? id : undefined;
+    },
+    setDeveloperMode: (on) => ctx.get("theme", false)?.setDeveloperMode(on),
+    ...(typeof globalThis.navigator?.storage?.persist === "function" && globalThis.navigator?.userActivation
+      ? {
+          async keepStorage() {
+            if (!navigator.userActivation.isActive) return false;
+            try {
+              return await navigator.storage.persist();
+            } finally {
+              await readKept();
+            }
+          },
+        }
+      : {}),
+  } satisfies Context["hallPreferences"]);
 
   const words = {
     os: ctx.locale.bind("os") as Say,
@@ -193,10 +232,10 @@ export function apply(ctx: Context): void {
     setAppEnabled: (id, on) => drop(cmds.setAppEnabled({ id, on })),
     updateApp: (id) => drop(cmds.updateApp({ id })),
     uninstallApp: (id) => drop(cmds.uninstallApp({ id })),
-    keep,
-    choose: languages.choose,
-    chooseTheme: (id) => void (ctx.get("theme") as ThemeService | undefined)?.choose(id),
-    setDeveloperMode: (on) => void (ctx.get("theme") as ThemeService | undefined)?.setDeveloperMode(on),
+    keep: async () => (await cmds.keepStorage()).persisted,
+    choose: (tag) => drop(cmds.setLanguage({ language: tag || "auto" })),
+    chooseTheme: (theme) => drop(cmds.setTheme({ theme })),
+    setDeveloperMode: (on) => drop(cmds.setDeveloperMode({ on })),
     coverage,
     exportPack,
     copy,
