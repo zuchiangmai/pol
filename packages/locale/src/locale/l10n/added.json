@@ -9495,6 +9495,9 @@
     },
     {
       "s": "Source posts"
+    },
+    {
+      "s": "Choose a single link to credit."
     }
   ],
   "health-desk": [
@@ -13800,6 +13803,18 @@
     },
     {
       "s": "Edit Credits"
+    },
+    {
+      "s": "Manuscript"
+    },
+    {
+      "s": "Original"
+    },
+    {
+      "s": "Sign in to update the credits."
+    },
+    {
+      "s": "Published note not found."
     }
   ],
   "spaces": [

@@ -90,7 +90,7 @@ export interface ArcReelMeta {
   readonly state: "recording" | "sealed";
 }
 
-export interface ArticleCredits extends CreatorCredits {
+interface ArticleCredits extends CreatorCredits {
   readonly by: string;
   readonly key: string;
   readonly lang: string;

@@ -1137,7 +1137,8 @@
   "0s1ym79v1lb": "{n, plural, other {已更新 # 篇}}",
   "0eoav2oadkr": "创作者在城邦的身份",
   "095ufcoog0b": "未关联身份",
-  "04fopz0z501": "来源推文"
+  "04fopz0z501": "来源推文",
+  "0s1zxg7srhw": "请选一个要添加署名的链接。"
  },
  "embassy": {
   "2c0xmgjqv9i": "{i} / {n}",
@@ -4731,7 +4732,11 @@
   "13nsss1wf12": "本城本期的 AI 额度已经用完。可在设置里打开个人 AI，改用自己的密钥。",
   "22lcfqpi08r": "图文稿",
   "0m7whalyxxo": "整理稿",
-  "006l8r7t8x4": "编辑署名"
+  "006l8r7t8x4": "编辑署名",
+  "1zxbvkib3br": "整理稿",
+  "0pgi5hi0jgt": "原文",
+  "08b93dytnvj": "请先登录再修改署名。",
+  "1n5h9co7fjc": "找不到已发布的推文。"
  },
  "sola": {
   "1xu1om2fkis": "Social Layer",
