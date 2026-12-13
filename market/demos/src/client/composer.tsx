@@ -323,6 +323,10 @@ export function HomeComposer({
         <span role="status" className="dm-work-sub">
           {t("Preparing files…")}
         </span>
+      ) : snap.mode === "none" && !snap.agentUnconfigured && (ui.draft.trim() || ui.attachments.length > 0) ? (
+        <span role="status" className="dm-work-sub">
+          {t("Not connected")}
+        </span>
       ) : null}
       <input
         ref={fileInputRef}

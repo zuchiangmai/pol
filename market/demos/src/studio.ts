@@ -146,6 +146,7 @@ const FALLBACK_BOT: DemosBot = DEFAULT_CITY_BOTS[0] ?? {
 const EMPTY_SNAPSHOT: DemosSnapshot = {
   ready: false,
   mode: "none",
+  agentUnconfigured: false,
   busy: false,
   webEnabled: true,
   me: "",
@@ -220,6 +221,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   let disposed = false;
   let selectionRevision = 0;
+  let agentCheck = 0;
   let starWrites: Promise<unknown> = Promise.resolve();
   const pollGenByJob = new Map<string, number>();
   const activeWatchers = new Set<string>();
@@ -305,31 +307,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const mergedMap = new Map(localState.getSnapshot().plugins.map((p) => [p.app, p]));
     for (const item of fetched) mergedMap.set(item.app, item);
     updateLocal({ plugins: [...mergedMap.values()].sort((a, b) => a.app.localeCompare(b.app)) });
-  };
-
-  const probeAgentUnconfigured = async (): Promise<boolean> => {
-    const agent = ctx["svc.agent"];
-    if (!agent) {
-      if (localState.getSnapshot().agentUnconfigured) {
-        updateLocal({ agentUnconfigured: false });
-      }
-      return false;
-    }
-    const raced = await raceClockPause(
-      agent.call("state", {}).then(
-        (res) => ({ ok: true as const, res }),
-        () => ({ ok: false as const }),
-      ),
-      ctx.clock.pause,
-    );
-    if (!raced.ok || !raced.value.ok) {
-      return localState.getSnapshot().agentUnconfigured;
-    }
-    const unconfigured = isAgentStateUnconfigured(raced.value.res);
-    if (!disposed) {
-      updateLocal({ agentUnconfigured: unconfigured });
-    }
-    return unconfigured;
   };
 
   const recordLocalReceiptInState = (receipt: DemosReceipt): void => {
@@ -606,6 +583,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       return {
         ready: true,
         mode: canManageCity ? modeOf(local.agentUnconfigured) : "none",
+        agentUnconfigured: canManageCity && local.agentUnconfigured,
         busy: local.busy,
         webEnabled: local.webEnabled,
         me,
@@ -902,8 +880,15 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       updateLocal({ agentUnconfigured: false });
       return;
     }
-    await probeAgentUnconfigured();
-    if (disposed) return;
+    const check = ++agentCheck;
+    const result = await raceClockPause(
+      agent.call("state", {}).catch(() => undefined),
+      ctx.clock.pause,
+    );
+    if (disposed || check !== agentCheck) return;
+    if (result.ok && result.value !== undefined) {
+      updateLocal({ agentUnconfigured: isAgentStateUnconfigured(result.value) });
+    }
     resumeCachedRunningWatches();
     const curActiveBotId = state.getSnapshot().activeBot.id;
     await Promise.all([syncBotsStatusRef(), syncBotBrainRef(curActiveBotId, false), syncCityPasses()]);
@@ -2079,7 +2064,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   const stopServices = ctx.on?.("services/changed", (svcName) => {
     if (svcName === "agent") {
-      updateLocal({ mode: modeOf(localState.getSnapshot().agentUnconfigured) });
+      agentCheck += 1;
+      updateLocal({ agentUnconfigured: false });
       if (ctx["svc.agent"]) void refresh();
     }
   });

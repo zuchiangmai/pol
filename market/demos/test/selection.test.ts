@@ -15,6 +15,25 @@ function deferred() {
   return { send, value };
 }
 
+test("a late setup reply from a disconnected service cannot disable the current Bot", async () => {
+  const device = start(demosApp, { me: ME, city: CITY, roles: ["coordinator"] });
+  try {
+    await device.settle();
+    const state = device.model<DemosModel>("demos").sources.state;
+    const late = deferred();
+    device.serve("agent", async (call) => (call === "state" ? late.value : {}));
+    device.serve("agent", undefined);
+    device.serve("agent", async (call) => (call === "state" ? { key: "ok" } : {}));
+    expect(device.calls.filter(({ call }) => call === "state")).toHaveLength(2);
+    await Promise.resolve();
+    late.send({ key: "missing" });
+    await device.settle();
+    expect(state.getSnapshot().mode).toBe("agent");
+  } finally {
+    device.dispose();
+  }
+});
+
 function finished(job: string, bot: string): ValueMap {
   return {
     job,

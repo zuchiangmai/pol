@@ -1168,6 +1168,7 @@ export function extractErrorEventText(events: readonly DemosEventItem[]): string
 export interface DemosSnapshot {
   readonly ready: boolean;
   readonly mode: DemosMode;
+  readonly agentUnconfigured: boolean;
   readonly busy: boolean;
   readonly webEnabled: boolean;
   readonly me: string;
