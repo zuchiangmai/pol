@@ -3,7 +3,7 @@ import { defineStore } from "@pol/ui/helpers";
 import type { DemosAttachment, DemosBot, DemosDraftRef } from "../model.ts";
 
 type DrawerTab = "activity" | "library" | "canvas";
-export type LibraryFilter = "all" | "pages" | "files" | "skills" | "memories";
+export type LibraryFilter = "all" | "pages" | "files";
 type RoutineTriggerPreset = "daily_08" | "weekly_fri_09" | "event_archive" | "event_events";
 
 export interface BotEditorDraft {
@@ -11,7 +11,6 @@ export interface BotEditorDraft {
   readonly id?: string;
   readonly name: string;
   readonly icon: string;
-  readonly soul?: string;
   readonly replaceSourceBotId?: string;
   readonly choosingAvatar?: boolean;
   readonly plugins: readonly string[];
@@ -61,9 +60,6 @@ export interface DemosUiState {
   canvasJobId: string | null;
   draftRef: DemosDraftRef | null;
   botEditor: BotEditorDraft | null;
-  memoryAddOpen: boolean;
-  memoryTopic: string;
-  memoryText: string;
   routineFormOpen: boolean;
   routineDraft: RoutineEditorDraft;
   libraryQuery: string;
@@ -95,9 +91,6 @@ function createInitialDemosUiState(): DemosUiState {
     canvasJobId: null,
     draftRef: null,
     botEditor: null,
-    memoryAddOpen: false,
-    memoryTopic: "Style",
-    memoryText: "",
     routineFormOpen: false,
     routineDraft: DEFAULT_ROUTINE_DRAFT,
     libraryQuery: "",
@@ -192,8 +185,6 @@ export const demosUiStore = () =>
         state.handoffTargetBot = "";
         state.handoffIncludeWorkspace = false;
         state.confirmRemoveJob = null;
-        state.memoryAddOpen = false;
-        state.memoryText = "";
         state.routineFormOpen = false;
         state.routineDraft = DEFAULT_ROUTINE_DRAFT;
         state.canvasJobId = null;
@@ -305,17 +296,6 @@ export const demosUiStore = () =>
       },
       closeBotEditor(state) {
         state.botEditor = null;
-      },
-      setMemoryAddOpen(state, open: boolean) {
-        state.memoryAddOpen = open;
-      },
-      patchMemoryDraft(state, patch: { readonly topic?: string; readonly text?: string }) {
-        if (patch.topic !== undefined) state.memoryTopic = patch.topic;
-        if (patch.text !== undefined) state.memoryText = patch.text;
-      },
-      resetMemoryDraft(state) {
-        state.memoryText = "";
-        state.memoryAddOpen = false;
       },
       setRoutineFormOpen(state, open: boolean) {
         state.routineFormOpen = open;

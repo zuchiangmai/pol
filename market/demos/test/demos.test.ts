@@ -2216,7 +2216,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     device.dispose();
   });
 
-  test("projectHomeTurns projects ask_card, connector/approval permission_card, routine_card, and skill_card controls in-place without raw trace clutter", () => {
+  test("projectHomeTurns projects ask_card, connector/approval permission_card, and routine_card controls in-place without raw trace clutter", () => {
     const detail: DemosTaskDetail = {
       job: "job_controls_1",
       bot: "pol",
@@ -2333,14 +2333,12 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     };
 
     const turns = projectHomeTurns(detail);
-    expect(turns.map((t) => t.kind)).toEqual(["user", "ask_card", "permission_card", "routine_card", "skill_card", "assistant"]);
+    expect(turns.map((t) => t.kind)).toEqual(["user", "ask_card", "permission_card", "routine_card", "assistant"]);
     const askTurn = turns[1];
     expect(askTurn?.kind === "ask_card" && askTurn.answer).toBe("08:00 Daily");
     const permTurn = turns[2];
     expect(permTurn?.kind === "permission_card" && permTurn.app).toBe("spaces");
     const rtTurn = turns[3];
     expect(rtTurn?.kind === "routine_card" && rtTurn.schedule).toBe("daily:08:00");
-    const skTurn = turns[4];
-    expect(skTurn?.kind === "skill_card" && skTurn.steps).toEqual(["Query events", "Draft notice"]);
   });
 });

@@ -39,8 +39,6 @@ export function DemosPage({
   steer,
   restore,
   branchCheckpoint,
-  memories: refreshMemories,
-  deleteMemory,
   saveRoutine,
   runRoutine,
   handoffBot,
@@ -116,10 +114,6 @@ export function DemosPage({
 
   const returnTab = useRef<"activity" | "library">("activity");
   useEffect(() => {
-    if (snap.ready && snap.canManageCity && ui.drawerOpen && ui.drawerTab !== "canvas") void refreshMemories({ bot: snap.activeBot.id });
-  }, [snap.ready, snap.canManageCity, snap.activeBot.id, ui.drawerOpen, ui.drawerTab, refreshMemories]);
-
-  useEffect(() => {
     if (!ui.drawerOpen) returnTab.current = "activity";
     else if (ui.drawerTab !== "canvas") returnTab.current = ui.drawerTab;
   }, [ui.drawerOpen, ui.drawerTab]);
@@ -187,7 +181,6 @@ export function DemosPage({
       ...(ed.id ? { id: ed.id } : {}),
       name,
       icon: ed.icon,
-      ...(ed.soul !== undefined ? { prompt: ed.soul.trim() } : {}),
     });
     if (!saved) return;
     if (ed.mode === "create" && ed.replaceSourceBotId) {
@@ -342,14 +335,12 @@ export function DemosPage({
                   renameDisabled={snap.busy || snap.cityClosed || lifecycle.saving}
                   {...(activeForCurrentBot ? { activeTask: activeForCurrentBot } : {})}
                   deliverables={activeDeliverables}
-                  memories={snap.memories}
                   routines={snap.routines}
                   webLocked={isWebLocked}
                   busy={snap.busy}
                   mode={snap.mode}
                   ui={ui}
                   uiActions={uiActions}
-                  deleteMemory={deleteMemory}
                   saveRoutine={saveRoutine}
                   toast={toast}
                   t={t}
@@ -365,7 +356,6 @@ export function DemosPage({
                 return (
                   <BotEditorSheet
                     editor={ui.botEditor}
-                    soul={snap.bots.find((b) => b.id === ui.botEditor?.id)?.prompt ?? ""}
                     availablePlugins={snap.plugins}
                     disabledPlugins={snap.disabledPlugins}
                     {...(matchedPass !== undefined ? { cityPass: matchedPass } : {})}

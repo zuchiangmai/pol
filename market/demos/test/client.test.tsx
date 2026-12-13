@@ -965,7 +965,9 @@ test.each(["button", "继续", "Resume"])(
       composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     }
     await vi.waitFor(() => expect(box.textContent).toContain("Talk finished."));
-    expect(device.calls.filter(({ call }) => call === "say").map(({ input }) => input)).toEqual([{ job: "draft", text: "/resume 3" }]);
+    expect(device.calls.filter(({ call }) => call === "say").map(({ input }) => input)).toEqual([
+      { job: "draft", text: "/resume 3", soul: "" },
+    ]);
     expect(device.calls.some(({ call }) => ["start", "approve", "restore"].includes(call))).toBe(false);
     expect(box.querySelector(".dm-status-card")).toBeNull();
     expect(box.textContent).not.toContain("/resume");
@@ -1516,7 +1518,7 @@ test("Markdown renders headings, lists, tables, code copy button, and [1] citati
   reactRoot.unmount();
 });
 
-test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Content Handoff, renders Paper Canvas with Open in Post navigation, and locks Web Search when tainted", async () => {
+test("The drawer keeps background learning out of files and manages routines, executes Pol -> Content Handoff, renders Paper Canvas with Open in Post navigation, and locks Web Search when tainted", async () => {
   await applyLanguages(["en"]);
 
   const memories: Array<{ id: string; bot: string; topic: string; text: string; tainted: boolean; updatedAt: number }> = [];
@@ -1896,39 +1898,21 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   memories.push({ id: "later", bot: "pol", text: "Prefer short headings.", topic: "Style", tainted: false, updatedAt: NOW });
   libraryTabBtn.click();
   await vi.waitFor(() => expect(box.querySelector('.dm-drawer input[placeholder="Search"]')).not.toBeNull());
-  await vi.waitFor(() => expect(box.querySelector('[data-memory-id="later"]')?.textContent).toContain("Prefer short headings."));
+  await model.commands.saveMemory.run({ bot: "pol", topic: "Units", text: "Always quote kW and kWh." });
   const filterMenu = box.querySelector<HTMLButtonElement>('.dm-drawer button[aria-label="Sort and Filter"]');
   filterMenu?.click();
-  const filters = [...box.querySelectorAll<HTMLButtonElement>(".dm-drawer .dm-lib-pill")];
-  expect(filters.map((b) => b.textContent)).toEqual(["All", "Pages", "Files", "Skills", "Memories"]);
-  filters.find((b) => b.textContent === "Skills")?.click();
-  await vi.waitFor(() => expect(box.querySelector('[data-memory-id="later"]')).toBeNull());
-  expect(box.querySelector('[data-memory-id="review"]')?.textContent).toContain("Use Skill");
-  expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Microgrid Synthesis");
-  filters.find((b) => b.textContent === "Memories")?.click();
-  await vi.waitFor(() => expect(box.querySelector('[data-memory-id="later"]')).not.toBeNull());
-  expect(box.querySelector('[data-memory-id="review"]')).toBeNull();
-  filters.find((b) => b.textContent === "All")?.click();
+  await vi.waitFor(() =>
+    expect([...box.querySelectorAll(".dm-drawer .dm-lib-pill")].map((b) => b.textContent)).toEqual(["All", "Pages", "Files"]),
+  );
   filterMenu?.click();
-  await vi.waitFor(() => expect(box.querySelector('[data-memory-id="review"]')).not.toBeNull());
   expect(box.querySelector(".dm-drawer")?.textContent).toContain("Microgrid Synthesis");
-
-  await model.commands.saveMemory.run({
-    bot: "pol",
-    topic: "Units",
-    text: "Always quote kW and kWh.",
-  });
-  await vi.waitFor(() => expect(box.querySelector("[data-memory-id]")?.textContent).toContain("Always quote kW and kWh."));
+  expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(/kWh|Verify sources|Prefer short headings|Skill|Memory|Forget/);
 
   const searchInput = box.querySelector('.dm-drawer input[placeholder="Search"]') as HTMLInputElement;
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(searchInput, "kWh");
   searchInput.dispatchEvent(new Event("input", { bubbles: true }));
   await vi.waitFor(() => expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Microgrid Synthesis"));
-  expect(box.querySelector("[data-memory-id]")?.textContent).toContain("Always quote kW and kWh.");
-
-  const forgetBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent === "Forget") as HTMLButtonElement;
-  forgetBtn.click();
-  await vi.waitFor(() => expect(box.querySelector("[data-memory-id]")).toBeNull());
+  expect(box.querySelector("[data-memory-id]")).toBeNull();
 
   const attachment = box.querySelector("input.dm-file-input") as HTMLInputElement;
   Object.defineProperty(attachment, "files", { value: [new File(["My draft"], "unsent.md", { type: "text/markdown" })] });
@@ -2009,7 +1993,7 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   device.dispose();
 });
 
-test("renders all 5 in-stream interactive controls (committed ask_card, connector enable card, live routine switch card, skill recipe card, and split-canvas deliverable) with in-place state mutation", async () => {
+test("chat shows questions, connectors, routines and deliverables and leaves reusable steps in the background", async () => {
   await applyLanguages(["en"]);
   let routineEnabled = true;
 
@@ -2238,21 +2222,8 @@ test("renders all 5 in-stream interactive controls (committed ask_card, connecto
     expect((box.querySelector('[data-control="routine"] [role="switch"]') as HTMLButtonElement).getAttribute("aria-checked")).toBe("false"),
   );
 
-  const skillCard = box.querySelector('[data-control="skill"]') as HTMLElement;
-  expect(skillCard).not.toBeNull();
-  expect(skillCard.textContent).toContain("Morning Conflict Brief");
-  const preview = skillCard.querySelector("details");
-  expect(preview?.open).toBe(false);
-  preview?.querySelector("summary")?.click();
-  const source = preview?.querySelector("pre")?.textContent;
-  expect(source).toContain('name: "morning-conflict-brief"');
-  expect(source).toContain("1. Query events");
-  expect(source).not.toContain("sk_mem_1");
-  const useSkillBtn = [...skillCard.querySelectorAll("button")].find((b) => b.textContent === "Use Skill") as HTMLButtonElement;
-  useSkillBtn.click();
-  await vi.waitFor(() =>
-    expect((box.querySelector(".dm-capsule-input") as HTMLTextAreaElement).value).toBe("Use skill “Morning Conflict Brief”: "),
-  );
+  expect(box.querySelector('[data-control="skill"]')).toBeNull();
+  expect(box.textContent).not.toMatch(/SKILL[.]md|View Skill|Use Skill|Download Skill|sk_mem_1|1[.] Query events/);
 
   await app.dispose();
   device.dispose();

@@ -26,8 +26,6 @@ export interface DemosFace
     | "steer"
     | "restore"
     | "branchCheckpoint"
-    | "memories"
-    | "deleteMemory"
     | "saveRoutine"
     | "deleteRoutine"
     | "runRoutine"
@@ -112,7 +110,6 @@ export function liveActivityLabel(labelKey: string | undefined, t: DemosTranslat
   if (labelKey === "Organizing article draft") return t("Organizing article draft");
   if (labelKey === "Preparing draft") return t("Preparing draft");
   if (labelKey === "Creating illustration") return t("Creating illustration");
-  if (labelKey === "Updating memory") return t("Updating memory");
   if (labelKey === "Working on it") return t("Working on it");
   return t("Thinking carefully");
 }

@@ -32,7 +32,6 @@ import { DrawerIcon } from "./drawer-icon.tsx";
 import { Handoff, type HandoffTarget } from "./handoff.tsx";
 import { Markdown } from "./markdown.tsx";
 import { Message, UserText } from "./message-actions.tsx";
-import { downloadMessageFile, skillMarkdown } from "./message-export.ts";
 import { EventReview } from "./recap-control.tsx";
 import { RecoveryCard } from "./recovery-card.tsx";
 import {
@@ -1034,64 +1033,6 @@ export function HomeChatStage({
                           </button>
                         </div>
                       </div>
-                    </section>
-                  );
-                }
-
-                if (turn.kind === "skill_card") {
-                  const source =
-                    turn.exportable && !snap.botStatuses[snap.activeBot.id]?.tainted && turn.steps.length ? skillMarkdown(turn) : undefined;
-                  return (
-                    <section key={messageKey} className="dm-control-card" data-control="skill" data-skill-card-id={turn.skillId}>
-                      <div className="dm-control-row">
-                        <span className="dm-drawer-glyph" aria-hidden="true">
-                          ✦
-                        </span>
-                        <div className="dm-work-main">
-                          <strong className="dm-work-title" dir="auto">
-                            {turn.name}
-                          </strong>
-                          {turn.summary ? (
-                            <span className="dm-work-sub" dir="auto">
-                              {turn.summary}
-                            </span>
-                          ) : null}
-                        </div>
-                        <button
-                          type="button"
-                          className="dm-pill-btn"
-                          onClick={() => {
-                            uiActions.setDraft(snap.activeBot.id, t("Use skill “{name}”: ", { name: turn.name }));
-                            composerInputRef.current?.focus();
-                          }}
-                        >
-                          {t("Use Skill")}
-                        </button>
-                      </div>
-                      {turn.steps.length > 0 ? (
-                        <ol className="dm-skill-steps">
-                          {turn.steps.map((st) => (
-                            <li key={st} dir="auto">
-                              {st}
-                            </li>
-                          ))}
-                        </ol>
-                      ) : null}
-                      {source ? (
-                        <details className="dm-skill-source">
-                          <summary>{t("View Skill")}</summary>
-                          <pre dir="auto">{source}</pre>
-                          <button
-                            type="button"
-                            className="dm-mini-link"
-                            onClick={() => {
-                              if (!downloadMessageFile("SKILL.md", source, "md")) toast(t("Couldn’t download."), true);
-                            }}
-                          >
-                            {t("Download Skill")}
-                          </button>
-                        </details>
-                      ) : null}
                     </section>
                   );
                 }

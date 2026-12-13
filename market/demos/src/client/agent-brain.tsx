@@ -12,7 +12,6 @@ import {
   type DemosBotShape,
   type DemosCityPass,
   type DemosDeliverable,
-  type DemosMemoryItem,
   type DemosRoutineItem,
   type DemosTaskDetail,
   encodeBotIconSpec,
@@ -46,7 +45,6 @@ const TONE_ROWS: readonly (readonly DemosAgentTone[])[] = [DEMOS_AGENT_TONES.sli
 
 export function BotEditorSheet({
   editor,
-  soul,
   availablePlugins,
   disabledPlugins,
   cityPass,
@@ -60,7 +58,6 @@ export function BotEditorSheet({
   t,
 }: {
   readonly editor: BotEditorDraft;
-  readonly soul: string;
   readonly availablePlugins: readonly AppCommandSummary[];
   readonly disabledPlugins: readonly string[];
   readonly cityPass?: DemosCityPass;
@@ -74,7 +71,6 @@ export function BotEditorSheet({
   readonly t: DemosTranslator;
 }): ReactNode {
   const nameRef = useRef<HTMLInputElement>(null);
-  const [showSoul, setShowSoul] = useState(false);
   const avatarRef = useRef<HTMLButtonElement>(null);
   const [selectedScopes, setSelectedScopes] = useState<readonly string[]>(() =>
     cityPass && cityPass.can.length > 0 ? cityPass.can : CITY_PASS_SCOPE_OPTIONS.map((item) => item.scope),
@@ -223,30 +219,6 @@ export function BotEditorSheet({
                 const editorBotId = editor.id;
                 return (
                   <div className="dm-bot-connectors-box">
-                    <button
-                      type="button"
-                      className="dm-bot-setting"
-                      aria-label={t("SOUL")}
-                      aria-expanded={showSoul}
-                      onClick={() => setShowSoul(!showSoul)}
-                    >
-                      <DrawerIcon icon="edit" />
-                      <span>{t("SOUL")}</span>
-                      <DrawerIcon icon="chevron" />
-                    </button>
-                    {showSoul ? (
-                      <div className="dm-pass-options">
-                        <textarea
-                          className="dm-input dm-bot-soul"
-                          aria-label={t("SOUL")}
-                          maxLength={4000}
-                          dir="auto"
-                          rows={5}
-                          value={editor.soul ?? soul}
-                          onChange={(e) => onPatch({ soul: e.target.value })}
-                        />
-                      </div>
-                    ) : null}
                     <button type="button" className="dm-bot-setting" onClick={onOpenConnectors}>
                       <DrawerIcon icon="apps" />
                       <span>{t("Connect Apps")}</span>
@@ -514,14 +486,12 @@ interface AgentBrainDrawerProps {
   readonly configure: DemosFace["configure"];
   readonly useFile: DemosProps["useFile"];
   readonly deliverables: readonly DemosDeliverable[];
-  readonly memories: readonly DemosMemoryItem[];
   readonly routines: readonly DemosRoutineItem[];
   readonly webLocked: boolean;
   readonly busy: boolean;
   readonly mode: string;
   readonly ui: DemosUiState;
   readonly uiActions: DemosUiActions;
-  readonly deleteMemory: DemosFace["deleteMemory"];
   readonly saveRoutine: DemosFace["saveRoutine"];
   readonly runRoutine: DemosFace["runRoutine"];
   readonly canManageCity: boolean;
@@ -542,14 +512,12 @@ export function AgentBrainDrawer({
   configure,
   useFile,
   deliverables,
-  memories,
   routines,
   webLocked,
   busy,
   mode,
   ui,
   uiActions,
-  deleteMemory,
   saveRoutine,
   runRoutine,
   canManageCity,
@@ -559,19 +527,11 @@ export function AgentBrainDrawer({
 }: AgentBrainDrawerProps): ReactNode {
   const botTitle = botTitleOf(activeBot, t);
   const tone = agentToneOf(activeBot);
-  const botMemories = memories.filter((m) => m.bot === activeBot.id);
   const botRoutines = routines.filter((r) => r.bot === activeBot.id);
   const recap =
     activeBot.id === RECAP_BOT && activeBot.scope === "city" && mode === "agent" && canManageCity
       ? botRoutines.find((r) => recapDelay(r.schedule) !== undefined)
       : undefined;
-
-  const handleForgetMemory = async (id: string): Promise<void> => {
-    const res = await deleteMemory({ id, bot: activeBot.id });
-    if (!res.ok) {
-      toast(outcomeErrorMessage(res, t("Couldn’t remove memory. Try again.")), true);
-    }
-  };
 
   const handleToggleRoutine = async (routine: DemosRoutineItem): Promise<void> => {
     const res = await saveRoutine({
@@ -784,14 +744,11 @@ export function AgentBrainDrawer({
             bot={activeBot.id}
             tasks={libraryTasks}
             activeJob={activeTask?.job}
-            memories={botMemories}
             starredItems={starredItems}
             useFile={useFile}
-            busy={busy}
             ui={ui}
             uiActions={uiActions}
             configure={configure}
-            forget={handleForgetMemory}
             toast={toast}
             t={t}
           />

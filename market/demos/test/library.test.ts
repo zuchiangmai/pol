@@ -87,7 +87,7 @@ test("offline library follows the active Bot across cached tasks without sharing
 
 test("Library distinguishes same-name attachments across turns, hides local context, and restores stars only to their owner", async () => {
   const { state, device, model } = await offlineLibrary();
-  const items = libraryItems(state().libraryTasks, [], "pol");
+  const items = libraryItems(state().libraryTasks, "pol");
   const files = items.filter((item) => item.kind === "attachment");
   expect(files.map((item) => item.title)).toEqual(Array(4).fill("report.csv"));
   expect(new Set(files.map((item) => item.id)).size).toBe(4);
@@ -121,16 +121,16 @@ test("Library lists each generated blob once, keeping the most recent producing 
     ...task,
     deliverables: task.deliverables.map((page) => ({ ...page, blobs: [blob, blob] })),
   }));
-  const files = libraryItems(tasks, [], "pol").filter((item) => item.kind === "file");
+  const files = libraryItems(tasks, "pol").filter((item) => item.kind === "file");
   expect(files).toHaveLength(1);
   expect(files[0]).toMatchObject({ job: tasks[0]?.job, title: "preview.png", blob });
-  expect(libraryItems(tasks, [], "events")).toEqual([]);
+  expect(libraryItems(tasks, "events")).toEqual([]);
   device.dispose();
 });
 
 test("simultaneous star changes retain distinct files", async () => {
   const { state, device, model } = await offlineLibrary();
-  const files = libraryItems(state().libraryTasks, [], "pol").filter((item) => item.kind === "page");
+  const files = libraryItems(state().libraryTasks, "pol").filter((item) => item.kind === "page");
   const answers = await Promise.all(
     files.map((item) =>
       model.commands.configure.run({

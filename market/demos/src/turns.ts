@@ -106,19 +106,6 @@ interface DemosRoutineCardTurn {
   readonly eventType?: string;
 }
 
-interface DemosSkillCardTurn {
-  readonly id: string;
-  readonly kind: "skill_card";
-  readonly seq: number;
-  readonly at: number;
-  readonly skillId: string;
-  readonly exportable: boolean;
-  readonly bot: string;
-  readonly name: string;
-  readonly summary: string;
-  readonly steps: readonly string[];
-}
-
 interface DemosPermissionCardTurn {
   readonly id: string;
   readonly kind: "permission_card";
@@ -138,7 +125,6 @@ export type DemosHomeTurn =
   | DemosHandoffTurn
   | DemosAskCardTurn
   | DemosRoutineCardTurn
-  | DemosSkillCardTurn
   | DemosPermissionCardTurn
   | DemosAssistantTurn
   | DemosDeliverableTurn
@@ -506,31 +492,6 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
         continue;
       }
 
-      if ((tool === "skill_save" || resRec?.widget === "skill") && isPlainRecord(resRec?.skill)) {
-        const sk = resRec.skill;
-        const skId = typeof sk.id === "string" && sk.id.trim() ? sk.id.trim() : `sk-${ev.seq}`;
-        const skBot = typeof sk.bot === "string" && sk.bot.trim() ? sk.bot.trim() : detail.bot;
-        const skName = typeof sk.name === "string" && sk.name.trim() ? sk.name.trim() : "Skill";
-        const skSummary = typeof sk.summary === "string" ? sk.summary.trim() : "";
-        const steps = Array.isArray(sk.steps)
-          ? sk.steps.filter((s): s is string => typeof s === "string" && s.trim() !== "").map((s) => s.trim())
-          : [];
-        turns.push({
-          id: `skill-card-${callId || skId}-${ev.seq}`,
-          kind: "skill_card",
-          seq: ev.seq,
-          at: ev.at,
-          skillId: skId,
-          exportable: tool === "skill_save" && resRec.ok === true && sk.tainted === false && sk.bot === detail.bot && !detail.tainted,
-          bot: skBot,
-          name: skName,
-          summary: skSummary,
-          steps,
-        });
-        sawAnyPromptOrTurn = true;
-        continue;
-      }
-
       const rawError = typeof resRec?.error === "string" ? resRec.error : "";
       const pluginDeniedMatch = /plugin\s+"?([a-z0-9-]+)"?\s+is\s+not\s+(?:granted|enabled|connected|allowed)/i.exec(rawError);
       if (pluginDeniedMatch?.[1]) {
@@ -739,7 +700,6 @@ const TOOL_ACTIVITY_LABELS: Readonly<Record<string, string>> = {
   synthesize_deck_article: "Organizing article draft",
   deliver_draft: "Preparing draft",
   draw_illustration: "Creating illustration",
-  memory_save: "Updating memory",
 };
 
 function pendingActivityLabel(events: DemosTaskDetail["events"], after: number): string | undefined {
@@ -757,7 +717,15 @@ function pendingActivityLabel(events: DemosTaskDetail["events"], after: number):
     }
     if (finished.has(callId)) continue;
     const tool = typeof payload?.tool === "string" ? payload.tool.trim() : typeof payload?.name === "string" ? payload.name.trim() : "";
-    if (tool === "ask_owner" || tool === "routine_save" || tool === "skill_save" || tool === "handoff_to_bot") continue;
+    if (
+      tool === "ask_owner" ||
+      tool === "routine_save" ||
+      tool === "skill_save" ||
+      tool === "memory_save" ||
+      tool === "memory_remove" ||
+      tool === "handoff_to_bot"
+    )
+      continue;
     const label = TOOL_ACTIVITY_LABELS[tool];
     return typeof label === "string" ? label : "Working on it";
   }

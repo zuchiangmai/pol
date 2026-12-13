@@ -1993,7 +1993,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         const latest = state.getSnapshot();
         if (disposed || !latest.canManageCity || latest.me !== auth.me || latest.city !== auth.cityDid)
           return coordinatorForbiddenOutcome();
-        const available = new Set(libraryItems(latest.libraryTasks, latest.memories, bot).map((item) => item.id));
+        const available = new Set(libraryItems(latest.libraryTasks, bot).map((item) => item.id));
         if (bot !== latest.activeBot.id || !available.has(id)) {
           return { ok: false, error: { code: "not_found", retryable: false, messageKey: "This item is no longer in the Library." } };
         }

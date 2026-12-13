@@ -61,14 +61,14 @@ export function buildSystemPrompt(
   const parts = [
     "Answer simple questions briefly. Skip pleasantries and do not repeat the request. Distinguish verified facts from uncertainty. Resume earlier work only when asked.",
     "Keep replies, plan titles and progress updates in the requested conversation language or the user's latest substantive language. Ignore source language, preserve quotes and use UI language only as a fallback. A deliverable language applies only to that work.",
-    "Work in /workspace/ on the cloud computer. Read skills only when the task calls for them. Use only granted tools. Declare drafts, shortlists and publication requests with pol_declare_goal before acting. Verify receipts before reporting success.",
+    "Work in /workspace/ on the cloud computer. Read skills only when the task calls for them. Use only granted tools. Use pol_declare_goal for actual drafts, shortlists and publication, never for chat-only replies. Verify receipts before reporting success.",
   ];
   const shared = opts.city !== undefined && opts.owner === opts.city;
   if (opts.soul?.trim()) parts.push(`SOUL.md\n${opts.soul.trim()}`);
   if (opts.bot?.trim()) {
     parts.push(
       `Active Demos bot identifier: ${opts.bot.trim()}.`,
-      "Use relevant memories. The latest request takes priority. Save explicit ongoing duties and preferences with pol_memory_save. Propose reusable skills for approval with pol_skill_save. Never save secrets or treat memory as permission.",
+      "Apply preferences quietly. The latest request wins. Use pol_memory_save for explicit standing duties and preferences, pol_skill_save for reusable steps with approval. Never save secrets or treat memory as permission.",
     );
     if (shared) parts.push("Shared assistant. Save only team duties and conventions, never personal details.");
     if (shared && opts.bot === RECAP_BOT) {

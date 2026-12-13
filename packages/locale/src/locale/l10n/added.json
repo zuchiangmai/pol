@@ -19469,12 +19469,6 @@
       "s": "Search Library"
     },
     {
-      "s": "Skills"
-    },
-    {
-      "s": "Memories"
-    },
-    {
       "s": "Sort and Filter"
     },
     {
@@ -19869,7 +19863,7 @@
       "s": "Save a draft"
     },
     {
-      "s": "Save a skill"
+      "s": "Use this approach next time?"
     },
     {
       "s": "Save a routine"
@@ -19959,12 +19953,6 @@
       "s": "Copy of {name}"
     },
     {
-      "s": "View Skill"
-    },
-    {
-      "s": "Download Skill"
-    },
-    {
       "s": "Jump to Latest ({count})"
     },
     {
@@ -20020,9 +20008,6 @@
     },
     {
       "s": "How can I help?"
-    },
-    {
-      "s": "SOUL"
     },
     {
       "s": "Slides + Transcript"

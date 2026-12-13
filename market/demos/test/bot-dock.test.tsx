@@ -42,7 +42,7 @@ async function setupDock() {
   return { device, model, box, button };
 }
 
-test("a name starts a general conversation and SOUL is optional in settings", async () => {
+test("a name starts a general conversation without role or instruction fields in settings", async () => {
   const { model, box, button, device } = await setupDock();
   const active = () => model.sources.state.getSnapshot().activeBot;
   await button('[data-bot-id="pol"]');
@@ -62,30 +62,12 @@ test("a name starts a general conversation and SOUL is optional in settings", as
   const id = active().id;
   expect(box.querySelector(".dm-greeting")?.textContent).toBe("How can I help?");
   (await button(".dm-agent-capsule")).click();
-  const edit = async () => {
-    (await button('.dm-drawer [aria-label="Settings"]')).click();
-    const soul = await button('[aria-label="SOUL"][aria-expanded="false"]');
-    expect(box.querySelector(".dm-creator-sheet select, .dm-creator-sheet textarea")).toBeNull();
-    soul.click();
-    return vi.waitFor(() => {
-      const input = box.querySelector<HTMLTextAreaElement>('textarea[aria-label="SOUL"]');
-      if (!input) throw new Error("SOUL");
-      return input;
-    });
-  };
-  const save = async (value: string) => {
-    const input = await edit();
-    expect(input.value).toBe(active().prompt);
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, value);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    await vi.waitFor(() => expect(input.value).toBe(value));
-    (await button(".dm-creator-submit")).click();
-    await vi.waitFor(() => expect(active()).toMatchObject({ id, name: "Reader", prompt: value }));
-    await device.settle();
-    expect(box.querySelector(".dm-creator-sheet")).toBeNull();
-  };
-  await save("Check sources before drafting.");
-  await save("");
+  (await button('.dm-drawer [aria-label="Settings"]')).click();
+  await button(".dm-creator-submit");
+  expect(box.querySelector(".dm-creator-sheet select, .dm-creator-sheet textarea, .dm-creator-sheet [aria-label=SOUL]")).toBeNull();
+  expect(box.querySelector(".dm-creator-sheet")?.textContent).not.toMatch(/SOUL|Standing Instructions|Choose a Role/i);
+  expect(box.querySelectorAll(".dm-creator-sheet input[type=text], .dm-creator-sheet input:not([type])")).toHaveLength(1);
+  expect(active().id).toBe(id);
 });
 
 test("dock menus keep the current conversation, require confirmation and recover the last Bot", async () => {
