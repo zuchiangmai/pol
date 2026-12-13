@@ -292,7 +292,12 @@ export function hasOpenTask(state?: string) {
 
 export function botRemovalBlock(snap: DemosSnapshot, id: string): string | undefined {
   const status = snap.botStatuses[id];
-  if (snap.busy || hasOpenTask(status?.state) || snap.tasks.some((task) => task.bot === id && hasOpenTask(task.state))) {
+  if (
+    snap.busy ||
+    status?.hasOpenWork ||
+    hasOpenTask(status?.state) ||
+    snap.tasks.some((task) => task.bot === id && hasOpenTask(task.state))
+  ) {
     return "Finish or stop the current task first.";
   }
   const routines = snap.routines.filter((routine) => routine.bot === id);

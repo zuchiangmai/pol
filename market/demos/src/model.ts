@@ -138,6 +138,7 @@ export interface DemosBot {
 }
 
 export interface DemosBotStatus {
+  readonly hasOpenWork?: boolean;
   readonly bot: string;
   readonly owner: string;
   readonly job?: string;

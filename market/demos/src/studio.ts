@@ -558,6 +558,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           const tainted = remoteStatus?.tainted === true || botJobs.some((j) => j.tainted === true) || botMemories.some((m) => m.tainted);
           statusRecord[bot.id] = {
             bot: bot.id,
+            hasOpenWork: visibleDetails.some((task) => task.bot === bot.id && (hasOpenTask(task.state) || hasPendingHandoff(task.events))),
             owner: remoteStatus?.owner || cityDid,
             ...(head?.job ? { job: head.job } : {}),
             ...(head?.state ? { state: head.state } : {}),
@@ -710,6 +711,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     let cursor = startCursor;
     let consecutiveErrors = 0;
     let idleDelay = 800;
+    let retriedAfterStop = false;
     try {
       while (!disposed && pollGenByJob.get(jobId) === gen) {
         const agent = ctx["svc.agent"];
@@ -720,6 +722,18 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           if (disposed || pollGenByJob.get(jobId) !== gen) return;
           consecutiveErrors = 0;
           const cached = localState.getSnapshot().byJob.get(jobId);
+          if (
+            cached?.state === "stopped" &&
+            cached.stopReason === "stopped by user" &&
+            (snap.state === "queued" || snap.state === "running") &&
+            !snap.events.some((event) => event.seq > cursor)
+          ) {
+            if (retriedAfterStop || !ctx.clock.pause) return;
+            retriedAfterStop = true;
+            await ctx.clock.pause(200);
+            continue;
+          }
+          retriedAfterStop = false;
           const unchanged = cached && cursor > 0 && !isRunning(cached) && snap.state === cached.state && !snap.events.length;
           const detail = unchanged ? cached : await applyRemoteSnapshot(jobId, snap, cursor > 0);
           if (disposed || pollGenByJob.get(jobId) !== gen) return;
