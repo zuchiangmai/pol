@@ -1,7 +1,7 @@
 import { cell, type Source } from "@pol/app-kit/source";
 import type { AppStatus, AppsService } from "@pol/apps";
 import { APP_PAGE, decodedRest } from "@pol/contract/routes";
-import { checkView, type View, v } from "@pol/contract/view";
+import { checkView, v } from "@pol/contract/view";
 import type { ServiceTable } from "@pol/device";
 import { domain, appTitle as titleOf } from "@pol/locale/words";
 import type { PanelInfo } from "@pol/ui-layout";
@@ -128,7 +128,7 @@ export function apply(ctx: Context): void {
       path: (installed ? info.rest : "").split("/").map(decodedRest).slice(1).join("/"),
       go: (path: string): void => go(`${base}${path ? `/${path.split("/").map(encodeURIComponent).join("/")}` : ""}`),
     };
-    const view = installed ? views.drawOne(SLOT, installed.name, props) : undefined;
+    const view = installed ? views.drawOne(SLOT, installed.name, props, installed.id) : undefined;
     if (view !== undefined) return { kind: "trees", views: [view] };
     if (installed?.error !== undefined) return { kind: "trees", views: [tOs("Couldn’t open: {why}", { why: installed.error })] };
     if (installed?.client) return awaited(installed);

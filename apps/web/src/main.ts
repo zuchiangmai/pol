@@ -165,7 +165,7 @@ const bootCityPage = async (): Promise<App> => {
 
   const [
     { deviceModules },
-    { pageModules },
+    { pageModules, workshopModules },
     { CITY_KEPT },
     { bootCity },
     { accountScope, activeAccount, DEVICE_DATA, markQuietBoot, readBootAccount, readPodAnchor, writeKeyringHint },
@@ -325,6 +325,7 @@ const bootCityPage = async (): Promise<App> => {
               }
             : {}),
           ...pageModules,
+          ...workshopModules(),
         }),
       },
     );

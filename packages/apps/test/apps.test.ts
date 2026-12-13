@@ -235,7 +235,7 @@ test("uninstalling forgets the version that waits", async () => {
 
 test("what the person had on the desktop this one replaces is carried: installed when its listing is seen, and a default they took off stays off", async () => {
   const { apps } = await device();
-  const OTHER = "other-app-id";
+  const OTHER = appId(PUBLISHER, "live");
   const other: Listing = { ...version("1.0.0"), id: OTHER, name: "live", title: "现场", cid: "cid-live" };
   await apps.applyDefaults(CITY, [other], new Set([OTHER]));
   expect(apps.installed(OTHER)).toMatchObject({ byDefault: true });
@@ -338,7 +338,7 @@ test("an app built for an older pol does not run and says why, instead of waitin
 
 test("what the person does is kept as their choice, with when; what the city does is not", async () => {
   const { apps, chosen } = await device();
-  const OTHER = "other-app-id";
+  const OTHER = appId(PUBLISHER, "live");
   const other: Listing = { ...version("1.0.0"), id: OTHER, name: "live", title: "现场", cid: "cid-live" };
   await apps.applyDefaults(CITY, [other], new Set([OTHER]));
   expect(apps.choices()).toEqual({});

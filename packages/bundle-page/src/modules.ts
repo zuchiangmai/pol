@@ -1,6 +1,8 @@
 import type { ModuleTable } from "@pol/boot";
 import { uiModules } from "@pol/ui/modules";
 
+export { workshopModules } from "./workshop.ts";
+
 export const pageModules = {
   ...uiModules,
   "@pol/locale": () => import("@pol/locale"),

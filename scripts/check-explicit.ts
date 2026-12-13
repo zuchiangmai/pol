@@ -2798,12 +2798,14 @@ export function check(
         `${file.path}: plugin-export-shape: mixes export default with named apply (Cordis drops inject) — Fix: export named { name, inject, Config, apply } only, or default-export a Service class alone`,
       );
     }
-    if (/^market\/[^/]+\/src\//.test(file.path) && hasProjectionSettledCall(file.text, file.path)) {
+    const workshop = file.path.startsWith("packages/bundle-page/src/workshop/");
+    const market = /^market\/[^/]+\/src\//.test(file.path);
+    if ((workshop || market) && hasProjectionSettledCall(file.text, file.path)) {
       problems.push(
         `${file.path}: no-market-settled: projection .settled() waits on host initialSync; use derive(...) or localReady(unit) instead`,
       );
     }
-    if (/^market\/[^/]+\/src\//.test(file.path) && !/^market\/[^/]+\/src\/client\//.test(file.path)) {
+    if (workshop || (market && !/^market\/[^/]+\/src\/client\//.test(file.path))) {
       for (const hit of findMarketAmbientAccess(file.text, file.path)) {
         problems.push(
           `[no-market-ambient] ${file.path}:${hit.line}:${hit.col} — workshop object layer references ambient '${hit.target}' outside capability facade\n  Fix: inject capabilities via ctx (ctx.store, ctx.pod, ctx.data, ctx.files, or ctx['svc.<name>'].call) instead of ambient browser globals, or move DOM code under src/client/`,
