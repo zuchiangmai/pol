@@ -964,6 +964,81 @@ test("a non-provider timeout does not masquerade as the agent's turn timer", asy
   expect(JSON.stringify(h.store.eventsAfter(job, 0))).not.toContain("PRIVATE");
 });
 
+test("a thinking-only cutoff and its successful recovery settle as two attempts on the same personal task", async () => {
+  const root = workspace();
+  const { quota, ai, set } = accounts(root);
+  set(asker, 1_000_000);
+  let sent = 0;
+  const h = mount(
+    root,
+    () => {
+      const first = ++sent === 1;
+      return {
+        text: first ? "" : "Draft ready",
+        cut: first,
+        usage: {
+          inputTokens: 200,
+          outputTokens: first ? 16_384 : 12,
+          reasoningTokens: first ? 16_384 : 0,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          estimated: false,
+          costMicros: first ? 2100 : 300,
+          costSource: "provider",
+        },
+      };
+    },
+    undefined,
+    undefined,
+    quota,
+    Config({ defaultStepTokens: 16_384 }),
+  );
+  const { job } = h.runner.start(asker, { ...home, owner: city, ask: "Write", think: true });
+  await h.runner.drain();
+  expect(h.store.getJob(job)).toMatchObject({ state: "done", stepsUsed: 2, tokensUsed: 16_796 });
+  expect(sent).toBe(2);
+  expect(h.meter.used(asker)).toBe(16_796);
+  expect(ai.totals(asker).spent).toBe(2400);
+  expect(ai.totals(city).spent).toBe(0);
+  const rows = ai.history(asker).items;
+  expect(rows).toHaveLength(2);
+  expect(rows[1]).toMatchObject({ reason: "initial", failed: true, state: "settled" });
+  expect(rows[0]).toMatchObject({ reason: "retry", failed: false, state: "settled", group: rows[1]?.group, task: rows[1]?.task });
+});
+
+test("exhausting the account on the first attempt prevents recovery before a second send", async () => {
+  const root = workspace();
+  const { quota, ai, set } = accounts(root);
+  set(asker, 100_000);
+  const h = mount(
+    root,
+    () => ({
+      text: "",
+      cut: true,
+      usage: {
+        inputTokens: 200,
+        outputTokens: 16_384,
+        reasoningTokens: 16_384,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        estimated: false,
+        costMicros: 100_000,
+        costSource: "provider",
+      },
+    }),
+    undefined,
+    undefined,
+    quota,
+    Config({ defaultStepTokens: 16_384 }),
+  );
+  const { job } = h.runner.start(asker, { ...home, owner: city, ask: "Write", think: true });
+  await h.runner.drain();
+  expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stepsUsed: 1, stopReason: expect.stringMatching(/AI budget.*used up/i) });
+  expect(h.prompts).toHaveLength(1);
+  expect(ai.history(asker).items).toHaveLength(1);
+  expect(ai.balance(asker)).toMatchObject({ spent: 100_000, held: 0, available: 0 });
+});
+
 test("an unpriced request stops before sending, and an explicitly cut response cannot count as delivered", async () => {
   const root = workspace();
   const { quota, ai, set } = accounts(root);
