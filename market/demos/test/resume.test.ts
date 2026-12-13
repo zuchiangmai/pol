@@ -1,0 +1,279 @@
+import { type FakeService, start } from "@pol/app-kit/testing";
+import type { ValueMap } from "@pol/zu";
+import { expect, test, vi } from "vitest";
+import * as demosApp from "../src/index.ts";
+import type { DemosModel } from "../src/model.ts";
+
+const CITY = "did:zu:city";
+const ME = "did:zu:ari";
+const JOB = "planning";
+const NOW = Date.UTC(2026, 1, 5, 14);
+const MIDNIGHT = Date.UTC(2026, 1, 6);
+const DAILY = "Your daily assistant limit has been reached. Try again after midnight UTC.";
+const stopped = { seq: 3, at: NOW, kind: "stopped", data: JSON.stringify({ reason: "stopped by user" }) };
+const user = { seq: 1, at: NOW - 500, kind: "user", data: JSON.stringify({ text: "Draft a brief", attachments: ["notes.md"] }) };
+const progress = { seq: 2, at: NOW - 100, kind: "assistant", data: JSON.stringify({ text: "Drafting the brief." }) };
+
+function interrupted(changes: ValueMap = {}): ValueMap {
+  return {
+    job: JOB,
+    bot: "pol",
+    owner: CITY,
+    role: "general",
+    steps: 2,
+    tokens: 12,
+    state: "stopped",
+    events: [user, progress, stopped],
+    ...changes,
+  };
+}
+
+async function session(agent: FakeService, now = NOW) {
+  const device = start(demosApp, {
+    me: ME,
+    city: CITY,
+    roles: ["coordinator"],
+    now,
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: [] };
+        if (call === "bots-status") return { bots: [] };
+        if (call === "pass-list") return { passes: [] };
+        return agent(call, input);
+      },
+    },
+  });
+  device.seed(CITY, { type: "city/role", key: "coord", to: CITY, at: 1, body: { who: ME, kind: "coordinator", ok: true } });
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  const opened = await model.commands.open.run({ job: JOB });
+  const serviceWrites = () => device.calls.filter(({ call }) => ["say", "start", "approve", "restore"].includes(call));
+  return { device, state: () => model.sources.state.getSnapshot(), commands: model.commands, opened, serviceWrites };
+}
+
+test("resume addresses one interrupted turn and leaves later Bot selection alone", async () => {
+  let finish: () => void = () => {};
+  const response = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  let sent = false;
+  const { device, commands, state, opened, serviceWrites } = await session(async (call, input) => {
+    if (call === "get") {
+      if (!sent) return interrupted();
+      return interrupted({
+        state: "done",
+        text: "Finished",
+        events: [
+          user,
+          progress,
+          stopped,
+          { seq: 4, at: NOW + 1, kind: "user", data: JSON.stringify({ text: "Resume", resumeSeq: 3 }) },
+          { seq: 5, at: NOW + 2, kind: "done", data: JSON.stringify({ text: "Finished", verified: true }) },
+        ].filter((e) => e.seq > Number(input.after)),
+      });
+    }
+    if (call === "say") {
+      await response;
+      sent = true;
+      return { job: JOB, state: "queued" };
+    }
+    return {};
+  });
+  try {
+    expect(opened).toMatchObject({ ok: true, data: { resumeSeq: 3 } });
+    const request = { job: JOB, seq: 3 };
+    const sending = commands.resume.run(request);
+    await vi.waitFor(() => expect(serviceWrites()).toHaveLength(1));
+    expect(serviceWrites()[0]?.input).toEqual({ job: JOB, text: "/resume 3" });
+    expect((await commands.resume.run(request)).ok).toBe(false);
+    await commands.configure.run({ bot: "content" });
+    finish();
+    expect(await sending).toMatchObject({ ok: true, data: { job: JOB } });
+    await vi.waitFor(() => expect(state().tasks.some((t) => t.job === JOB && t.state === "done")).toBe(true));
+    expect(state().activeBot.id).toBe("content");
+    expect((await commands.resume.run(request)).ok).toBe(false);
+    expect(serviceWrites()).toHaveLength(1);
+  } finally {
+    finish();
+    device.dispose();
+  }
+});
+
+test("resume refreshes a stale approval and never sends a steering or approval message", async () => {
+  let changed = false;
+  const { device, commands, state, serviceWrites } = await session(async (call) => {
+    if (call !== "get") return {};
+    if (!changed) return interrupted();
+    return interrupted({
+      state: "waiting_approval",
+      pending: { tool: "publish_city_notice", callId: "pending", input: "{}" },
+      events: [user, progress, stopped, { seq: 4, kind: "approval_req", at: NOW + 10, data: "{}" }],
+    });
+  });
+  try {
+    changed = true;
+    expect((await commands.resume.run({ job: JOB, seq: 3 })).ok).toBe(false);
+    expect(state().active?.pending?.callId).toBe("pending");
+    expect(serviceWrites()).toHaveLength(0);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("one missing receipt, an offline server or a later interruption cannot restart previous work", async () => {
+  for (const latest of ["offline", "newer", "foreign"]) {
+    let changed = false;
+    const { device, commands, state, serviceWrites } = await session(async (call) => {
+      if (call !== "get") return {};
+      if (!changed) return interrupted();
+      if (latest === "offline") throw new Error("offline");
+      if (latest === "foreign") return interrupted({ owner: "did:zu:other" });
+      return interrupted({ events: [user, progress, stopped, { ...user, seq: 4 }, { ...stopped, seq: 5 }] });
+    });
+    try {
+      changed = true;
+      expect((await commands.resume.run({ job: JOB, seq: 3 })).ok).toBe(false);
+      expect(state().active?.owner).toBe(CITY);
+      expect(serviceWrites()).toHaveLength(0);
+    } finally {
+      device.dispose();
+    }
+  }
+});
+
+test("a handoff receipt and a saved checkpoint do not replace the turn to resume", async () => {
+  const { device, commands, opened, serviceWrites } = await session(async (call) => {
+    if (call === "get")
+      return interrupted({
+        events: [
+          user,
+          progress,
+          stopped,
+          { seq: 4, at: NOW + 1, kind: "checkpoint", data: '{"label":"Draft saved"}' },
+          { seq: 5, at: NOW + 2, kind: "handoff", data: '{"status":"sent"}' },
+        ],
+      });
+    if (call === "say") return { job: JOB, state: "queued" };
+    return {};
+  });
+  try {
+    expect(opened).toMatchObject({ ok: true, data: { resumeSeq: 3 } });
+    expect((await commands.resume.run({ job: JOB, seq: 3 })).ok).toBe(true);
+    expect(serviceWrites().map(({ input }) => input)).toEqual([{ job: JOB, text: "/resume 3" }]);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("a lost resume acknowledgement refreshes the same Bot without another write", async () => {
+  let sent = false;
+  const { device, commands, state, serviceWrites } = await session(async (call) => {
+    if (call === "get")
+      return sent
+        ? interrupted({
+            state: "done",
+            text: "Finished",
+            events: [
+              user,
+              progress,
+              stopped,
+              { seq: 4, at: NOW + 1, kind: "user", data: '{"text":"Resume","resumeSeq":3}' },
+              { seq: 5, at: NOW + 2, kind: "done", data: '{"text":"Finished"}' },
+            ],
+          })
+        : interrupted();
+    if (call === "say") {
+      sent = true;
+      throw new Error("private /resume 3 diagnostics");
+    }
+    return {};
+  });
+  try {
+    const outcome = await commands.resume.run({ job: JOB, seq: 3 });
+    expect(outcome).toMatchObject({ ok: true, data: { job: JOB, state: "done" } });
+    await vi.waitFor(() => expect(state().active?.state).toBe("done"));
+    expect(serviceWrites()).toHaveLength(1);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("a refused resume keeps the task, never exposes technical details and never resends", async () => {
+  for (const reason of ["This task has changed. Open it again.", "This task can’t be resumed.", "private /resume 3 diagnostics"]) {
+    const { device, commands, state, serviceWrites } = await session(async (call) => {
+      if (call === "get") return interrupted();
+      if (call === "say") throw new Error(reason);
+      return {};
+    });
+    try {
+      expect(await commands.resume.run({ job: JOB, seq: 3 })).toMatchObject({
+        ok: false,
+        error: {
+          messageKey: reason.startsWith("This task") ? reason : "Couldn’t resume. Check the task and try again.",
+        },
+      });
+      expect(state().active?.state).toBe("stopped");
+      expect(serviceWrites()).toHaveLength(1);
+    } finally {
+      device.dispose();
+    }
+  }
+});
+
+test("daily access unlocks only at the next UTC midnight after the interruption, even after reopening", async () => {
+  const daily = { ...stopped, data: JSON.stringify({ kind: "daily", reason: DAILY }) };
+  for (const now of [MIDNIGHT - 1, MIDNIGHT]) {
+    const { device, commands, opened, serviceWrites } = await session(async (call) => {
+      if (call === "get") return interrupted({ stopReason: DAILY, events: [user, progress, daily] });
+      if (call === "say") return { job: JOB, state: "queued" };
+      return {};
+    }, now);
+    try {
+      expect(opened).toMatchObject({ ok: true, data: { resumeSeq: 3, resumeAfter: MIDNIGHT } });
+      expect(serviceWrites()).toHaveLength(0);
+      expect((await commands.resume.run({ job: JOB, seq: 3 })).ok).toBe(now >= MIDNIGHT);
+      expect(serviceWrites()).toHaveLength(now >= MIDNIGHT ? 1 : 0);
+    } finally {
+      device.dispose();
+    }
+  }
+});
+
+test("resume excludes skipped questions, pending or completed writes, blocked configurations and older partial caches", async () => {
+  for (const item of [
+    interrupted({ events: [user, { ...progress, kind: "approval_res", data: JSON.stringify({ skipped: true, allow: false }) }, stopped] }),
+    interrupted({ events: [user, { ...progress, kind: "approval_req", data: JSON.stringify({ tool: "publish_city_notice" }) }, stopped] }),
+    interrupted({
+      events: [user, { ...progress, kind: "approval_res", data: JSON.stringify({ tool: "publish_city_archive", allow: true }) }, stopped],
+    }),
+    interrupted({ events: [user, progress, stopped, { seq: 4, kind: "checkpoint", at: NOW + 1, data: '{"restoredSeq":2}' }] }),
+    interrupted({
+      stopReason: "Your daily assistant access is paused. Contact a coordinator.",
+      events: [
+        user,
+        progress,
+        { ...stopped, data: JSON.stringify({ kind: "daily", reason: "Your daily assistant access is paused. Contact a coordinator." }) },
+      ],
+    }),
+    interrupted({ events: [user, progress], stopReason: "Task stopped." }),
+    interrupted({ events: [stopped] }),
+    interrupted({
+      events: [
+        user,
+        { ...progress, kind: "approval_req", data: '{"callId":"publish","tool":"publish_city_notice"}' },
+        { ...progress, seq: 3, kind: "approval_res", data: '{"callId":"question","tool":"ask_owner","allow":true}' },
+        { ...stopped, seq: 4 },
+      ],
+    }),
+  ]) {
+    const { device, commands, opened, serviceWrites } = await session(async (call) => (call === "get" ? item : {}));
+    try {
+      expect(opened.ok && opened.data.resumeSeq).toBeUndefined();
+      expect((await commands.resume.run({ job: JOB, seq: 3 })).ok).toBe(false);
+      expect(serviceWrites()).toHaveLength(0);
+    } finally {
+      device.dispose();
+    }
+  }
+});

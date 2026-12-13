@@ -1,12 +1,14 @@
 import { Button } from "@pol/ui-kit/button";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { computeReplaceBotSidebarPatch } from "../bots.ts";
+import { type DemosDeliverable, previewDeliverable } from "../model.ts";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
 import { AgentRosterDock } from "./agent-roster.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
-import { HomeChatStage } from "./home-chat.tsx";
+import type { HandoffTarget } from "./handoff.tsx";
+import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
 import { type DemosFace, type DemosProps, outcomeErrorMessage } from "./shared.ts";
 import { draftFor } from "./store.ts";
@@ -32,6 +34,7 @@ export function DemosPage({
   revokeCityPass,
   dispatch,
   answer,
+  resume,
   steer,
   restore,
   branchCheckpoint,
@@ -39,6 +42,7 @@ export function DemosPage({
   saveRoutine,
   runRoutine,
   handoffBot,
+  open,
   runAction,
   adopt,
   stop,
@@ -58,11 +62,43 @@ export function DemosPage({
   const activeDeliverables = activeForCurrentBot ? activeForCurrentBot.deliverables : [];
   const isWebLocked = Boolean(activeForCurrentBot?.tainted || snap.botStatuses[snap.activeBot.id]?.tainted) || ui.includeLocalContext;
   const urlBotSyncedRef = useRef(false);
+  const visit = useRef(0);
+  const source = JSON.stringify([snap.city, snap.me, snap.activeBot.id]);
+  const [returned, setReturned] = useState<{ source: string; job: string; bot: string; deliverables: readonly DemosDeliverable[] }>();
+  const openHandoff = async (target: HandoffTarget) => {
+    const revision = ++visit.current;
+    const res = await open(target.job, target.output);
+    if (revision !== visit.current) return;
+    if (!res.ok || res.data.job !== target.job || res.data.bot !== target.bot || res.data.owner !== snap.city) {
+      toast(target.output ? t("This result is no longer available.") : t("Couldn’t open this chat."), true);
+      return;
+    }
+    if (!target.output) return;
+    const item = res.data.deliverables.find((entry) => entry.id === target.output);
+    if (!item) {
+      toast(t("This result is no longer available."), true);
+      return;
+    }
+    setReturned({ source, job: target.job, bot: target.bot, deliverables: [item] });
+    uiActions.openCanvas({ job: target.job, deliverableId: item.id });
+  };
 
   useEffect(() => {
     if (!snap.ready || !snap.canManageCity) return;
     uiActions.syncDraftBot(snap.activeBot.id);
   }, [snap.ready, snap.canManageCity, snap.activeBot.id, uiActions]);
+
+  const showingReturned =
+    returned &&
+    source === returned.source &&
+    snap.canManageCity &&
+    ui.drawerOpen &&
+    ui.drawerTab === "canvas" &&
+    returned.job === ui.canvasJobId &&
+    snap.bots.some((bot) => bot.id === returned.bot);
+  useEffect(() => {
+    if (returned && !showingReturned) setReturned(undefined);
+  }, [returned, showingReturned]);
 
   useEffect(() => {
     if (!snap.ready || !snap.canManageCity || urlBotSyncedRef.current) return;
@@ -82,13 +118,16 @@ export function DemosPage({
     else if (ui.drawerTab !== "canvas") returnTab.current = ui.drawerTab;
   }, [ui.drawerOpen, ui.drawerTab]);
 
-  const canvasTask =
-    ui.drawerOpen && ui.drawerTab === "canvas"
+  const canvasTask = showingReturned
+    ? returned
+    : ui.drawerOpen && ui.drawerTab === "canvas"
       ? ui.canvasJobId && ui.canvasJobId !== activeForCurrentBot?.job
         ? snap.libraryTasks.find((task) => task.job === ui.canvasJobId)
         : activeForCurrentBot
       : undefined;
   const canvasDeliverable = canvasTask?.deliverables.find((d) => d.id === ui.canvasDeliverableId);
+
+  const actionPreview = canvasDeliverable?.kind === "plugin_actions" ? previewDeliverable(canvasDeliverable) : undefined;
 
   const backTarget = { label: t("Home"), go: () => go("/") };
   const plain = <PageBar title={title} picture={null} back={backTarget} />;
@@ -163,7 +202,6 @@ export function DemosPage({
             <AgentRosterDock
               me={snap.me}
               activeBot={snap.activeBot}
-              {...(activeForCurrentBot ? { activeJobId: activeForCurrentBot.job } : {})}
               bots={snap.bots}
               deletedBots={snap.deletedBots}
               onDeleteBot={lifecycle.requestDelete}
@@ -181,6 +219,7 @@ export function DemosPage({
               connectorsOpen={ui.connectorsOpen}
               configure={configure}
               onSelectBot={(botId) => {
+                visit.current += 1;
                 uiActions.setShareMenuOpen(false);
                 uiActions.syncDraftBot(botId);
                 void configure({ bot: botId });
@@ -203,12 +242,12 @@ export function DemosPage({
                 configure={configure}
                 dispatch={dispatch}
                 answer={answer}
+                resume={resume}
                 steer={steer}
-                restore={restore}
-                branchCheckpoint={branchCheckpoint}
                 saveRoutine={saveRoutine}
                 runRoutine={runRoutine}
                 handoffBot={handoffBot}
+                onOpenHandoff={openHandoff}
                 runAction={runAction}
                 adopt={adopt}
                 stop={stop}
@@ -221,6 +260,23 @@ export function DemosPage({
             {ui.drawerOpen && snap.bots.length > 0 ? (
               canvasDeliverable && canvasTask ? (
                 <PaperCanvasPane
+                  key={JSON.stringify([canvasTask.job, canvasDeliverable.id])}
+                  actionCard={
+                    actionPreview?.kind === "plugin_actions" ? (
+                      <InlinePluginActionsCard
+                        job={canvasTask.job}
+                        deliverable={canvasDeliverable}
+                        preview={actionPreview}
+                        plugins={snap.plugins}
+                        receipts={snap.receipts}
+                        cityClosed={snap.cityClosed}
+                        busy={snap.busy}
+                        runAction={runAction}
+                        toast={toast}
+                        t={t}
+                      />
+                    ) : null
+                  }
                   useFile={useFile}
                   job={canvasTask.job}
                   deliverable={canvasDeliverable}
@@ -233,12 +289,14 @@ export function DemosPage({
                   go={go}
                   toast={toast}
                   onSelectDeliverable={(id) => uiActions.openCanvas({ job: canvasTask.job, deliverableId: id })}
-                  onBackToProfile={() => uiActions.setDrawerTab(returnTab.current)}
+                  onBackToProfile={showingReturned ? undefined : () => uiActions.setDrawerTab(returnTab.current)}
                   onClose={() => uiActions.setDrawerOpen(false)}
                   t={t}
                 />
               ) : (
                 <AgentBrainDrawer
+                  restore={restore}
+                  branchCheckpoint={branchCheckpoint}
                   runRoutine={runRoutine}
                   canManageCity={snap.canManageCity}
                   go={go}

@@ -608,7 +608,10 @@ export function agentProvider(opts: AgentProviderOptions): {
             seq: ev.seq,
             kind: ev.kind,
             at: ev.at,
-            data: ev.data,
+            data:
+              job.bot && job.owner === opts.city && ev.kind === "user"
+                ? JSON.stringify({ ...asObject(JSON.parse(ev.data)), inChat: job.asker === asker })
+                : ev.data,
           })),
         };
       },
@@ -691,6 +694,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           opts.store.upsertBotHead({
             city: opts.city,
             owner,
+            asker,
             bot,
             markRead: true,
             updatedAt: readNow(),

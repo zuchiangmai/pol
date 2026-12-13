@@ -18630,9 +18630,6 @@
       "s": "Download Markdown"
     },
     {
-      "s": "Copy Task ID"
-    },
-    {
       "s": "Finish or stop the current task first."
     },
     {
@@ -18863,6 +18860,162 @@
     },
     {
       "s": "The city-wide monthly AI budget is used up. Try again next month (UTC) or ask a coordinator for more funds."
+    },
+    {
+      "s": "Copy Bot Link"
+    },
+    {
+      "s": "Bot unavailable"
+    },
+    {
+      "s": "Open Result"
+    },
+    {
+      "s": "Resume"
+    },
+    {
+      "s": "Couldn’t open this chat."
+    },
+    {
+      "s": "This result is no longer available."
+    },
+    {
+      "s": "The task paused at the daily limit."
+    },
+    {
+      "s": "Stopped by you."
+    },
+    {
+      "s": "Work was interrupted."
+    },
+    {
+      "s": "{count} of {total} steps complete"
+    },
+    {
+      "s": "Resume after {time}."
+    },
+    {
+      "s": "This task has changed. Open it again."
+    },
+    {
+      "s": "This task can’t be resumed."
+    },
+    {
+      "s": "Couldn’t resume. Check the task and try again."
+    },
+    {
+      "s": "Couldn’t open this version. Try again."
+    },
+    {
+      "s": "Version History"
+    },
+    {
+      "s": "Saved Progress"
+    },
+    {
+      "s": "Restoring replaces the current work. Add instructions to work on a copy instead."
+    },
+    {
+      "s": "What would you like to change?"
+    },
+    {
+      "s": "Work on a Copy"
+    },
+    {
+      "s": "Your progress is saved. Resume when you’re ready."
+    },
+    {
+      "s": "There’s too much to process at once. Tell me which part to focus on."
+    },
+    {
+      "s": "Run a command"
+    },
+    {
+      "s": "Save a draft"
+    },
+    {
+      "s": "Save a skill"
+    },
+    {
+      "s": "Save a routine"
+    },
+    {
+      "s": "Field"
+    },
+    {
+      "s": "Title"
+    },
+    {
+      "s": "Text"
+    },
+    {
+      "s": "Pinned"
+    },
+    {
+      "s": "Link"
+    },
+    {
+      "s": "Tags"
+    },
+    {
+      "s": "Description"
+    },
+    {
+      "s": "Summary"
+    },
+    {
+      "s": "Schedule"
+    },
+    {
+      "s": "Time Zone"
+    },
+    {
+      "s": "Language"
+    },
+    {
+      "s": "Command"
+    },
+    {
+      "s": "Name"
+    },
+    {
+      "s": "Steps"
+    },
+    {
+      "s": "Room"
+    },
+    {
+      "s": "Hours"
+    },
+    {
+      "s": "Instructions"
+    },
+    {
+      "s": "Yes"
+    },
+    {
+      "s": "No"
+    },
+    {
+      "s": "Review this action"
+    },
+    {
+      "s": "This action couldn’t be displayed. Ask the Bot to prepare it again."
+    },
+    {
+      "s": "Save to Archive"
+    },
+    {
+      "s": "Record"
+    },
+    {
+      "s": "Post to Notices"
+    },
+    {
+      "s": "Enabled"
+    },
+    {
+      "s": "Destination"
     }
   ]
 }

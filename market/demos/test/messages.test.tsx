@@ -125,12 +125,12 @@ test("a denied clipboard write never claims the code was copied", async () => {
   await vi.waitFor(() => expect(get(".dm-md-copybtn").textContent).toBe("Couldn’t copy."));
 });
 
-test("a user reply separates the quote, retains both texts when copied and uses the real task ID", async () => {
+test("a user reply separates the quote, retains both texts when copied without exposing execution identifiers", async () => {
   const text = "> From A\n> \n> and B\n\nExport this.";
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   const reply = vi.fn();
   render(
-    <Message job="job-345" text={text} kind="user" toast={vi.fn()} t={(key) => key} onReply={reply}>
+    <Message text={text} kind="user" toast={vi.fn()} t={(key) => key} onReply={reply}>
       <UserText text={text} />
     </Message>,
   );
@@ -138,15 +138,15 @@ test("a user reply separates the quote, retains both texts when copied and uses 
   expect(get(".dm-message > span").textContent).toBe("Export this.");
   expect(rightClick(get("blockquote"))).toBe(false);
   await vi.waitFor(() => get('[role="menu"]'));
-  expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent)).toEqual(["Reply", "Copy", "Copy Task ID"]);
+  expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent)).toEqual(["Reply", "Copy"]);
   expect(document.querySelector('[role="menuitemcheckbox"]')).toBeNull();
   choose("Copy");
   await vi.waitFor(() => expect(write).toHaveBeenCalledWith(text));
   await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
   get('[aria-label="Message Actions"]').click();
   await vi.waitFor(() => get('[role="menu"]'));
-  choose("Copy Task ID");
-  expect(write).toHaveBeenCalledWith("job-345");
+  expect(get('[role="menu"]').textContent).not.toMatch(/task id|job-345/i);
+  expect(write).toHaveBeenCalledTimes(1);
   expect(reply).not.toHaveBeenCalled();
 });
 
@@ -154,7 +154,7 @@ test("the bot menu supports keyboard, reactions and quoting, leaving a link or s
   const text = "Read [the notes](https://example.org/)";
   const reply = vi.fn();
   render(
-    <Message job="job-1" text={text} kind="assistant" toast={vi.fn()} t={(key) => key} onReply={reply}>
+    <Message text={text} kind="assistant" toast={vi.fn()} t={(key) => key} onReply={reply}>
       <Markdown text={text} />
     </Message>,
   );
@@ -175,7 +175,7 @@ test("the bot menu supports keyboard, reactions and quoting, leaving a link or s
   expect(rightClick(get("p"))).toBe(false);
   await vi.waitFor(() => get('[role="menu"]'));
   get('[role="menuitem"]').dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
-  expect(document.activeElement?.textContent).toBe("Copy Task ID");
+  expect(document.activeElement?.textContent).toBe("Copy");
   choose("Reply");
   expect(reply).toHaveBeenCalledWith(text);
   await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
@@ -189,7 +189,7 @@ test("a generated file offers a local download without opening the attachment", 
   const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:local");
   const open = vi.fn();
   render(
-    <Message job="job-1" kind="file" fileName="A/B.md" text="# Brief" toast={vi.fn()} t={(key) => key} onReply={vi.fn()}>
+    <Message kind="file" fileName="A/B.md" text="# Brief" toast={vi.fn()} t={(key) => key} onReply={vi.fn()}>
       <button type="button" onClick={open}>
         Open
       </button>
@@ -209,7 +209,7 @@ test("a generated file offers a local download without opening the attachment", 
 test("touch scrolling cancels a long press, holding opens the menu and suppresses the tap", async () => {
   const open = vi.fn();
   render(
-    <Message job="job-1" kind="file" fileName="Example" text="# Report" toast={vi.fn()} t={(key) => key} onReply={vi.fn()}>
+    <Message kind="file" fileName="Example" text="# Report" toast={vi.fn()} t={(key) => key} onReply={vi.fn()}>
       <button type="button" onClick={open}>
         Open
       </button>

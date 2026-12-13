@@ -16,6 +16,7 @@ import { coordinatorForbiddenOutcome } from "./bus.ts";
 import {
   type AdoptTarget,
   type AgentRoleId,
+  botPreviewText,
   DEMOS_ROLES,
   type DemosAttachment,
   type DemosBot,
@@ -29,6 +30,7 @@ import {
   isAdoptTarget,
   isAgentRole,
 } from "./model.ts";
+import { recoveryFor } from "./recovery.ts";
 
 function cmd<A = Record<never, never>, R = never>(spec: {
   readonly doc: string;
@@ -181,7 +183,7 @@ export interface DemosCommandOps {
       readonly webEnabled: boolean;
     }>
   >;
-  open(jobId: string): Promise<DemosTaskDetail | undefined>;
+  open(jobId: string, output?: string): Promise<DemosTaskDetail | undefined>;
   dispatch(options: DispatchOptions): Promise<ActionOutcome<DispatchResult>>;
   answer(input: {
     readonly choice: string;
@@ -190,6 +192,7 @@ export interface DemosCommandOps {
     readonly allow?: boolean;
     readonly skip?: boolean;
   }): Promise<ActionOutcome<{ readonly job: string; readonly callId: string; readonly allow: boolean; readonly state: string }>>;
+  resume(input: { readonly job: string; readonly seq: number }): Promise<ActionOutcome<{ job: string; state: string }>>;
   steer(input: {
     readonly text: string;
     readonly job?: string;
@@ -866,7 +869,11 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         const toBot = args.toBot.trim();
         const ask = args.ask.trim();
         const snap = ops.snapshot();
-        const summary = (args.summary?.trim() || snap.active?.text?.slice(0, 600) || snap.active?.ask || ask).trim();
+        const summary = (
+          args.summary?.trim() ||
+          botPreviewText(snap.active?.text || snap.active?.ask, snap.active?.job).slice(0, 600) ||
+          ask
+        ).trim();
         if (!toBot || !ask) {
           return {
             ok: false,
@@ -1034,6 +1041,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       effect: "read",
       args: s.object({
         job: s.doc(s.string(120), "Task job identifier to open"),
+        output: s.optional(s.doc(s.string(120), "Inspect one deliverable without switching Bots")),
         limit: s.optional(s.doc(s.int(), "Optional maximum number of deliverables to return")),
         cursor: s.optional(s.doc(s.string(256), "Optional deliverable pagination cursor")),
       }),
@@ -1049,6 +1057,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         plan: s.array(planStepSchema),
         checkpoints: s.array(checkpointSchema),
         deliverables: s.array(deliverableSchema),
+        resumeSeq: s.optional(s.int()),
+        resumeAfter: s.optional(s.int()),
         question: s.optional(questionSchema),
         pending: s.optional(pendingSchema),
         text: s.optional(s.string()),
@@ -1061,7 +1071,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       nextStep: "Run demos list to inspect available task job identifiers.",
       async run(args) {
         await ops.ensureReady();
-        const detail = await ops.open(args.job);
+        const detail = await ops.open(args.job, args.output);
         if (!detail) {
           return {
             ok: false,
@@ -1073,7 +1083,9 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
             },
           };
         }
-        const delivPage = paginateByKey(detail.deliverables, (d) => d.id, args.limit, args.cursor);
+        const recovery = recoveryFor(detail);
+        const outputs = args.output === undefined ? detail.deliverables : detail.deliverables.filter((d) => d.id === args.output);
+        const delivPage = paginateByKey(outputs, (d) => d.id, args.limit, args.cursor);
         return {
           ok: true,
           data: {
@@ -1088,6 +1100,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
             plan: [...detail.plan],
             checkpoints: [...detail.checkpoints],
             deliverables: [...delivPage.items],
+            ...(recovery.kind === "resume" ? { resumeSeq: recovery.seq, ...(recovery.after ? { resumeAfter: recovery.after } : {}) } : {}),
             ...(detail.question !== undefined ? { question: detail.question } : {}),
             ...(detail.pending !== undefined ? { pending: detail.pending } : {}),
             ...(detail.text !== undefined ? { text: detail.text } : {}),
@@ -1252,6 +1265,28 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           ...(args.callId !== undefined ? { callId: args.callId } : {}),
           allow,
         });
+      },
+    }),
+
+    resume: cmd({
+      doc: "Continue a stopped or failed task at the interruption returned by open, keeping its previous messages and files.",
+      effect: "write",
+      args: s.object({
+        job: s.doc(s.string(120), "Task job identifier"),
+        seq: s.doc(s.int(), "The resumeSeq returned by open"),
+      }),
+      ret: s.object({ job: s.string(), state: s.string() }),
+      errs: {
+        not_found: "No task matches that job identifier.",
+        invalid: "This task has changed. Open it again.",
+        offline: "Cloud Agent service is not connected.",
+      },
+      nextStep: "Run demos open --job <job> to check the latest state and when the task can resume.",
+      async run(args) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        return ops.resume(args);
       },
     }),
 

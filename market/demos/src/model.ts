@@ -138,6 +138,7 @@ export interface DemosBot {
 }
 
 export interface DemosBotStatus {
+  readonly hasOpenWork?: boolean;
   readonly bot: string;
   readonly owner: string;
   readonly job?: string;
@@ -357,6 +358,15 @@ export function stripStandingInstructionsPrefix(raw: string): string {
   return end >= 0 ? raw.slice(end + 3) : raw;
 }
 
+export function botPreviewText(raw: string | undefined, job?: string): string {
+  const text = stripStandingInstructionsPrefix(raw?.trim() ?? "").trim();
+  if (!text || text === job || text.startsWith("[Standing instructions:")) return "";
+  if (/^\[Handoff from [^\]\r\n]+\]\r?\nSummary:/.test(text)) {
+    return /\r?\n\r?\nTask: ([\s\S]*)$/.exec(text)?.[1]?.trim() ?? "";
+  }
+  return /^\[Routine: ([^\]\r\n]+)\]\r?\n/.exec(text)?.[1] ?? text;
+}
+
 export interface DemosAttachment {
   readonly name: string;
   readonly mime: string;
@@ -484,6 +494,7 @@ export interface DemosTaskDetail {
   readonly plan: readonly DemosPlanStep[];
   readonly checkpoints: readonly DemosCheckpoint[];
   readonly deliverables: readonly DemosDeliverable[];
+  readonly summaryOnly?: true;
   readonly events: readonly DemosEventItem[];
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -955,7 +966,8 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
 
   if (d.kind === "post_article") {
     const title = (typeof parsed?.title === "string" && parsed.title.trim() ? parsed.title.trim() : d.title).slice(0, 300);
-    const lead = (typeof parsed?.lead === "string" && parsed.lead.trim() ? parsed.lead.trim() : d.summary).slice(0, 1000);
+    const summary = d.summary.trim() === title.trim() ? "" : d.summary;
+    const lead = (typeof parsed?.lead === "string" && parsed.lead.trim() ? parsed.lead.trim() : summary).slice(0, 1000);
     const blocks: DemosArticlePreviewBlock[] = [];
     const usedCids = new Set<string>();
 

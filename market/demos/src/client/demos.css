@@ -1025,6 +1025,37 @@
   min-width: 0;
 }
 
+.dm-handoff {
+  display: grid;
+  gap: 6px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--ui-line);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dm-handoff-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--ui-muted);
+  font-size: 13px;
+}
+
+.dm-handoff-line .dm-mini-link {
+  padding-inline: 0;
+  font-size: inherit;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.dm-handoff-ask {
+  color: var(--ui-muted);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
 .dm-user-wrap {
   display: flex;
   flex-direction: column;
@@ -1121,35 +1152,77 @@
   color: var(--ui-ink);
 }
 
-.dm-trace-stack {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
+.dm-activity {
   min-width: 0;
 }
 
-.dm-trace-details {
-  max-width: 100%;
-}
-
-.dm-trace-pill {
-  list-style: none;
+.dm-activity-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 30px;
-  padding: 3px 11px;
-  border-radius: var(--ui-radius-full);
-  background: var(--dm-bubble-bg);
-  color: var(--ui-muted);
-  font-size: 12px;
-  cursor: pointer;
   max-width: 100%;
+  min-height: var(--ui-control-h);
+  gap: 9px;
+  padding: 0 6px 0 2px;
+  background: transparent;
+  border: 0;
+  color: var(--ui-muted);
+  font-size: 14px;
+  cursor: pointer;
 }
 
-.dm-trace-pill::-webkit-details-marker {
-  display: none;
+.dm-activity-toggle::after {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-inline-end: 1.5px solid;
+  border-bottom: 1.5px solid;
+  transform: rotate(-45deg);
+}
+
+.dm-activity-toggle[aria-expanded="true"]::after {
+  transform: rotate(45deg);
+}
+
+.dm-activity-toggle:hover,
+.dm-activity-toggle:focus-visible {
+  color: var(--ui-ink);
+}
+
+.dm-activity-toggle .dm-shimmer-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dm-activity-log:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0 4px 12px;
+  border-inline-start: 1px solid var(--ui-line);
+  max-height: min(45vh, 400px);
+  overflow: auto;
+}
+
+.dm-activity-log {
+  list-style: none;
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 13px;
+}
+
+.dm-activity-log li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+@media (pointer: coarse) {
+  .dm-activity-toggle {
+    min-height: 44px;
+  }
 }
 
 .dm-trace-dot {
@@ -1164,25 +1237,8 @@
   background: var(--ui-danger);
 }
 
-.dm-trace-name {
-  font-family: var(--ui-font-mono);
-  color: var(--ui-ink);
-  font-weight: 600;
-}
-
-.dm-trace-summary {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 360px;
-}
-
-.dm-trace-panel {
-  margin-top: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-width: 560px;
+.dm-trace-dot[data-ok="pending"] {
+  background: var(--ui-muted);
 }
 
 .dm-sources-row {
@@ -2456,36 +2512,24 @@
   width: 100%;
 }
 
-.dm-cp-strip {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.dm-cp-pills {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.dm-cp-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  padding: 0 11px;
-  border-radius: var(--ui-radius-full);
-  border: 1px solid var(--ui-line);
-  background: var(--ui-raised);
-  color: var(--ui-muted);
-  font-size: 12px;
+.dm-versions > summary {
   cursor: pointer;
+  color: var(--ui-muted);
+  font-weight: 500;
+  font-size: 14px;
+  padding-block: 10px;
 }
 
-.dm-cp-pill:hover {
-  background: var(--ui-hover);
+.dm-versions > summary:hover {
   color: var(--ui-ink);
+}
+
+.dm-versions .dm-action-box {
+  margin-block: 4px 12px;
+}
+
+.dm-versions .dm-drawer-item[aria-expanded="true"] {
+  background: var(--ui-hover);
 }
 
 .dm-textarea-compact {
@@ -2659,16 +2703,26 @@
   margin: 4px 0;
 }
 
-.dm-code {
+.dm-review-fields {
+  display: grid;
+  gap: 10px;
   margin: 0;
-  padding: 10px 12px;
-  border-radius: var(--ui-radius-sm);
-  border: 1px solid var(--ui-line);
-  background: var(--ui-bg);
-  font-family: var(--ui-font-mono);
+}
+
+.dm-review-fields dt {
   font-size: 12px;
+  color: var(--ui-muted);
+}
+
+.dm-review-fields dd {
+  margin: 3px 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.dm-review-list {
+  padding-inline-start: 1.4em;
+  margin: 0;
 }
 
 .dm-empty {

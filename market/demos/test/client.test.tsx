@@ -557,13 +557,6 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   await vi.waitFor(() => expect(box.querySelector('[data-control="actions"]')?.getAttribute("data-committed")).toBe("true"));
   expect(box.querySelector(".dm-committed-v")?.textContent).toContain("Garden Hall");
 
-  const cpPill = box.querySelector('[data-checkpoint-seq="1"]') as HTMLButtonElement;
-  cpPill.click();
-  await vi.waitFor(() => expect([...box.querySelectorAll(".dm-cp-strip button")].some((b) => b.textContent === "Restore")).toBe(true));
-  const restoreBtn = [...box.querySelectorAll(".dm-cp-strip button")].find((b) => b.textContent === "Restore") as HTMLButtonElement;
-  restoreBtn.click();
-  await vi.waitFor(() => expect(restoredSeq).toBe(1));
-
   expect(observedAgentOwners.every((entry) => entry.owner === "did:zu:city")).toBe(true);
 
   await applyLanguages(["zh-Hans"]);
@@ -573,6 +566,22 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   expect(box.textContent).toContain("打开文章");
   expect(box.textContent).toContain("存入发布草稿");
   expect(box.textContent).toContain("在发布中打开");
+  expect(box.querySelector(".dm-stage .dm-cp-strip")).toBeNull();
+  expect(box.querySelector(".dm-stage")?.textContent).not.toMatch(/checkpoint|#1 ·|8 KB|branch/i);
+  if (box.querySelector('[data-drawer="canvas"]')) (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector('[data-drawer="canvas"]')).toBeNull());
+  if (!box.querySelector('[data-drawer="open"]')) (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-drawer .dm-versions summary")).not.toBeNull());
+  const versions = box.querySelector(".dm-drawer .dm-versions") as HTMLDetailsElement;
+  expect(versions.open).toBe(false);
+  (versions.querySelector("summary") as HTMLElement).click();
+  expect(versions.textContent).not.toMatch(/checkpoint|#1 ·|8 KB|branch/i);
+  (versions.querySelector('[data-version="1"]') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(versions.querySelector("[data-restore]")).not.toBeNull());
+  (versions.querySelector("[data-restore]") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(restoredSeq).toBe(1));
+  (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
+
   expectNoModelControls(box);
 
   await app.dispose();
@@ -694,7 +703,9 @@ test("publication review shows the destination and complete content and a partia
   await vi.waitFor(() => expect(permission()).not.toBeNull());
   expect(permission()?.textContent).toContain("Notices");
   expect(permission()?.textContent).toContain(base.owner);
-  expect(permission()?.querySelector("details")?.open).toBe(true);
+  expect(permission()?.textContent).toContain(notice.title);
+  expect(permission()?.querySelector("pre")).toBeNull();
+  expect(permission()?.textContent).not.toMatch(/publish_city_notice|\{"title"|Parameters/);
   expect(permission()?.textContent).toContain(notice.text);
   click("Approve");
   await vi.waitFor(() => expect(committed()).toBe("false"));
@@ -806,13 +817,119 @@ test("cloud setup errors point to Embassy, while cloud computer failures keep th
   device.dispose();
 });
 
+test.each(["button", "继续", "Resume"])(
+  "resume via %s respects the daily reset and carries the exact interrupted turn into the next answer",
+  async (trigger) => {
+    await applyLanguages(["en"]);
+    let resumed = false;
+    const day = 86_400_000;
+    const at = Date.now();
+    const midnight = at - (at % day) + day;
+    const device = start(demosApp, {
+      me: "did:zu:ada",
+      city: "did:zu:city",
+      roles: ["coordinator"],
+      now: at,
+      services: {
+        agent: async (call, input) => {
+          if (call === "state") return { key: "ok" };
+          if (call === "list") return { jobs: [] };
+          if (call === "say") {
+            resumed = true;
+            return { job: "draft", state: "queued" };
+          }
+          if (call !== "get") return {};
+          const daily = input.job === "limited";
+          const reason = daily
+            ? "Your daily assistant limit has been reached. Try again after midnight UTC."
+            : "The AI service is busy. Try again later.";
+          const events = [
+            { seq: 1, kind: "user", at: at - 6000, data: '{"text":"Outline a talk."}' },
+            { seq: 2, kind: "assistant", at: at - 5000, data: '{"text":"The introduction is ready."}' },
+            {
+              seq: 3,
+              kind: daily ? "stopped" : "error",
+              at,
+              data: JSON.stringify(daily ? { kind: "daily", reason } : { kind: "provider_busy", error: reason }),
+            },
+            ...(resumed
+              ? [
+                  { seq: 4, kind: "user", at: at + 1, data: '{"text":"Resume","resumeSeq":3}' },
+                  { seq: 5, kind: "done", at: at + 2, data: '{"text":"Talk finished.","verified":true}' },
+                ]
+              : []),
+          ];
+          return {
+            job: String(input.job),
+            bot: "pol",
+            owner: "did:zu:city",
+            role: "general",
+            steps: 1,
+            tokens: 80,
+            state: resumed ? "done" : daily ? "stopped" : "failed",
+            ...(resumed ? { text: "Talk finished." } : daily ? { stopReason: reason } : { error: reason }),
+            events: events.filter((ev) => ev.seq > Number(input.after)),
+          };
+        },
+      },
+    });
+    seedCoordinatorRole(device);
+    await device.settle();
+    const model = device.model<DemosModel>("demos");
+    const host = new Context();
+    root = host;
+    await host.use(ViewService);
+    await host.use(renderer);
+    await host.use(locale);
+    const frame = await framed(host);
+    await host.use(client);
+    await host.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+    frame.open("demos");
+    const { box } = frame;
+    await model.commands.open.run({ job: "limited" });
+    const action = () => box.querySelector<HTMLButtonElement>(".dm-status-card button");
+    await vi.waitFor(() =>
+      expect(box.querySelector(".dm-status-card time")?.getAttribute("datetime")).toBe(new Date(midnight).toISOString()),
+    );
+    expect(action()?.textContent).toBe("Resume");
+    expect(action()?.disabled).toBe(true);
+    action()?.click();
+    expect(resumed).toBe(false);
+    await model.commands.open.run({ job: "draft" });
+    await vi.waitFor(() => expect(action()?.disabled).toBe(false));
+    const composer = box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
+    if (!composer) throw new Error("Missing composer");
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      composer,
+      trigger === "button" ? "A later topic" : trigger,
+    );
+    composer.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => expect(composer.value).toBe(trigger === "button" ? "A later topic" : trigger));
+    expect(action()?.textContent).toBe("Resume");
+    if (trigger === "button") {
+      action()?.click();
+      action()?.click();
+    } else {
+      composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    }
+    await vi.waitFor(() => expect(box.textContent).toContain("Talk finished."));
+    expect(device.calls.filter(({ call }) => call === "say").map(({ input }) => input)).toEqual([{ job: "draft", text: "/resume 3" }]);
+    expect(device.calls.some(({ call }) => ["start", "approve", "restore"].includes(call))).toBe(false);
+    expect(box.querySelector(".dm-status-card")).toBeNull();
+    expect(box.textContent).not.toContain("/resume");
+    expect(box.querySelector('[data-user-seq="4"]')?.textContent).toContain("Resume");
+    expect(composer.value).toBe(trigger === "button" ? "A later topic" : "");
+    device.dispose();
+  },
+);
+
 test("offers Retry for a failed start and a follow-up for paid work, routes waiting_approval composer cleanly, filters system apps with zero scope toggle, and points readiness banner directly to Embassy", async () => {
   await applyLanguages(["en"]);
 
   let modePhase: "failed" | "stopped" | "question" | "tool_pending" | "done" = "failed";
   const approvePayloads: Array<Readonly<Record<string, unknown>>> = [];
   const startPayloads: Array<Readonly<Record<string, unknown>>> = [];
-  let sayCalled = false;
+  const sayPayloads: Array<Readonly<Record<string, unknown>>> = [];
 
   const device = start(demosApp, {
     me: "did:zu:ada",
@@ -847,7 +964,6 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
           startPayloads.push(input);
           const nextJob = `dm_p0_${startPayloads.length}`;
           if (startPayloads.length === 2) modePhase = "stopped";
-          else if (startPayloads.length === 3) modePhase = "question";
           return {
             job: nextJob,
             bot: typeof input.bot === "string" ? input.bot : "pol",
@@ -898,7 +1014,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
               steps: 1,
               tokens: 90,
               question: {
-                callId: "q_comp_1",
+                callId: sayPayloads.length > 1 ? "q_comp_2" : "q_comp_1",
                 prompt: "Preferred length?",
                 options: ["Short", "Long"],
               },
@@ -936,12 +1052,18 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
         }
         if (call === "approve") {
           approvePayloads.push(input);
+          if (input.allow === false) {
+            modePhase = "stopped";
+            return { job: String(input.job), state: "stopped" };
+          }
           modePhase = modePhase === "question" ? "tool_pending" : "done";
           return { job: String(input.job), state: "queued" };
         }
         if (call === "say") {
-          sayCalled = true;
-          throw new Error("job is waiting for approval");
+          sayPayloads.push(input);
+          if (modePhase !== "stopped") throw new Error("job is waiting for approval");
+          modePhase = "question";
+          return { job: String(input.job), state: "queued" };
         }
         return {};
       },
@@ -971,7 +1093,8 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   const plusBtn = box.querySelector(".dm-plus-btn") as HTMLButtonElement;
   plusBtn.click();
   await vi.waitFor(() => expect(box.querySelector(".dm-plus-popover")?.textContent).toContain("Attach Files"));
-  expect(box.querySelectorAll(".dm-plus-popover button")).toHaveLength(4);
+  expect(box.querySelectorAll(".dm-plus-popover button")).toHaveLength(3);
+  expect(box.querySelector(".dm-plus-popover")?.textContent).not.toContain("Handoff to Agent…");
   expect(box.textContent).toContain("Include Local Plugin Data");
   expectNoModelControls(box);
   const localDataToggle = [...box.querySelectorAll("button")].find((b) =>
@@ -1015,21 +1138,21 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
 
   await vi.waitFor(() => expect(box.querySelector('[data-status="stopped"]')).not.toBeNull());
   expect(box.textContent).toContain("Stopped");
-  expect(box.textContent).toContain("step limit reached");
+  expect(box.textContent).not.toContain("step limit reached");
+  expect(box.textContent).toContain("Your progress is saved. Resume when you’re ready.");
 
-  const followUp = box.querySelector<HTMLButtonElement>('[data-status="stopped"] button');
-  expect(followUp?.textContent).toBe("Follow Up");
-  followUp?.click();
+  const stoppedActions = [...box.querySelectorAll<HTMLButtonElement>('[data-status="stopped"] button')];
+  expect(stoppedActions.map((b) => b.textContent)).toEqual(["Resume"]);
   const resumed = box.querySelector(".dm-capsule-input");
   if (!(resumed instanceof HTMLTextAreaElement)) throw new Error("Missing composer");
+  resumed.focus();
   await vi.waitFor(() => expect(document.activeElement).toBe(resumed));
   expect(startPayloads).toHaveLength(2);
   setTextarea(resumed, "Finish the second item");
   resumed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-  await vi.waitFor(() => expect(startPayloads).toHaveLength(3));
-  expect(startPayloads[2]?.ask).toBe("Finish the second item");
-  expect(startPayloads[2]?.continueBot).toBe(true);
-  expect(startPayloads[2]?.fromCheckpoint).toBeUndefined();
+  await vi.waitFor(() => expect(sayPayloads).toHaveLength(1));
+  expect(sayPayloads[0]).toMatchObject({ job: "dm_p0_2", text: "Finish the second item" });
+  expect(startPayloads).toHaveLength(2);
 
   await vi.waitFor(() => expect(box.textContent).toContain("Preferred length?"));
   expect(box.querySelectorAll(".dm-stage textarea")).toHaveLength(1);
@@ -1040,24 +1163,35 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   await vi.waitFor(() => expect(composerWhileQuestion.placeholder).toContain("Message Pol"));
   expect(box.querySelectorAll(".dm-prompt-card .dm-option-row")).toHaveLength(0);
   expect(approvePayloads).toHaveLength(0);
-  toggle?.click();
+  setTextarea(composerWhileQuestion, "Start a new topic");
+  composerWhileQuestion.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(sayPayloads).toHaveLength(2));
+  expect(approvePayloads[0]).toMatchObject({ job: "dm_p0_2", callId: "q_comp_1", allow: false, input: JSON.stringify({ skip: true }) });
+  expect(sayPayloads[1]).toMatchObject({ job: "dm_p0_2", text: "Start a new topic" });
+  expect(startPayloads).toHaveLength(2);
   await vi.waitFor(() => expect(box.querySelectorAll(".dm-prompt-card .dm-option-row")).toHaveLength(2));
   setTextarea(composerWhileQuestion, "Detailed two-page brief");
   composerWhileQuestion.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-  await vi.waitFor(() => expect(approvePayloads).toHaveLength(1));
-  expect(sayCalled).toBe(false);
-  expect(approvePayloads[0]?.input).toBe(JSON.stringify({ answer: "Detailed two-page brief" }));
+  await vi.waitFor(() => expect(approvePayloads).toHaveLength(2));
+  expect(sayPayloads).toHaveLength(2);
+  expect(approvePayloads[1]).toMatchObject({
+    job: "dm_p0_2",
+    callId: "q_comp_2",
+    input: JSON.stringify({ answer: "Detailed two-page brief" }),
+  });
 
-  await vi.waitFor(() => expect(box.textContent).toContain("sandbox_exec"));
+  await vi.waitFor(() => expect(box.querySelector('[data-control="permission"]')?.textContent).toContain("Run a command"));
+  expect(box.textContent).not.toMatch(/sandbox_exec|\{"language"/);
+  expect(box.querySelector('[data-control="permission"]')?.textContent).toContain("ls -la");
   const composerWhileTool = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
   expect(composerWhileTool.disabled).toBe(true);
   expect(composerWhileTool.getAttribute("placeholder")).toBe("Approve or deny the pending action above…");
 
   const approveToolBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "Approve") as HTMLButtonElement;
   approveToolBtn.click();
-  await vi.waitFor(() => expect(approvePayloads).toHaveLength(2));
-  expect(approvePayloads[1]?.allow).toBe(true);
-  expect(approvePayloads[1]?.input).toBeUndefined();
+  await vi.waitFor(() => expect(approvePayloads).toHaveLength(3));
+  expect(approvePayloads[2]?.allow).toBe(true);
+  expect(approvePayloads[2]?.input).toBeUndefined();
   await vi.waitFor(() => expect(box.textContent).toContain("Completed cleanly."));
 
   (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
@@ -1232,6 +1366,17 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   }> = [];
   let routineRunCount = 0;
   let handoffPayload: Readonly<Record<string, unknown>> | undefined;
+  let handoffCount = 0;
+  const route = { fromJob: "job_brain_1", fromBot: "pol", toJob: "job_handoff_ui", toBot: "content" };
+  const assignment = { ...route, phase: "sent", state: "running", ask: "Synthesize talk article" };
+  const reply = {
+    ...route,
+    phase: "result",
+    handoffSeq: 6,
+    state: "done",
+    summary: "The **talk article** is ready.",
+    deliverableIds: ["prepared", "booking"],
+  };
   let taintedSession = false;
 
   const device = start(demosApp, {
@@ -1313,6 +1458,8 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
           return { deleted: true };
         }
         if (call === "handoff") {
+          handoffCount++;
+          if (handoffCount === 1) throw new Error("Internal session link failed");
           handoffPayload = input;
           return { job: "job_handoff_ui", state: "done", toBot: String(input.toBot) };
         }
@@ -1337,6 +1484,24 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
               steps: 1,
               tokens: 120,
               text: "Prepared illustrated talk outline.",
+              deliverables: [
+                {
+                  id: "prepared",
+                  kind: "post_article",
+                  title: "Returned draft",
+                  summary: "Returned draft",
+                  body: JSON.stringify({ title: "Returned draft", blocks: [{ kind: "paragraph", text: "Verified notes" }] }),
+                  createdAt: NOW + 35,
+                  blobs: [],
+                },
+                {
+                  id: "booking",
+                  kind: "plugin_actions",
+                  title: "Room booking",
+                  body: JSON.stringify({ actions: [{ id: "room", app: "spaces", command: "book", label: "Book", args: { hours: 1 } }] }),
+                  createdAt: NOW + 36,
+                },
+              ],
               events: [
                 {
                   seq: 1,
@@ -1344,6 +1509,7 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
                   at: NOW + 30,
                   data: JSON.stringify({
                     fromBot: "pol",
+                    fromJob: "job_brain_1",
                     toBot: "content",
                     summary: "Latest Archive talk recording located",
                     ask: "Synthesize talk article",
@@ -1422,6 +1588,12 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
                 at: NOW + 20,
                 data: JSON.stringify({ id: "deliv_canvas_1" }),
               },
+              ...(handoffPayload
+                ? [
+                    { seq: 6, kind: "handoff", at: NOW + 30, data: JSON.stringify(assignment) },
+                    { seq: 7, kind: "handoff", at: NOW + 35, data: JSON.stringify(reply) },
+                  ]
+                : []),
             ],
           };
         }
@@ -1455,7 +1627,15 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
 
   await vi.waitFor(() => expect(box.textContent).toContain("Microgrid Synthesis"));
   expect(box.querySelector(".dm-source-card")?.textContent).toContain("Solar Notes");
-  expect(box.querySelector("details.dm-trace-details")?.textContent).toContain("web_search");
+  const activity = box.querySelector<HTMLButtonElement>(".dm-activity-toggle");
+  expect(activity?.getAttribute("aria-expanded")).toBe("false");
+  expect(box.textContent).not.toContain("web_search");
+  activity?.click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-activity-log")?.textContent).toContain("Searching the web"));
+  expect(box.textContent).not.toContain("web_search");
+  expect(activity?.getAttribute("aria-expanded")).toBe("true");
+  activity?.click();
+  await vi.waitFor(() => expect(box.textContent).not.toContain("web_search"));
 
   const plusBtn = box.querySelector(".dm-plus-btn") as HTMLButtonElement;
   plusBtn.click();
@@ -1564,10 +1744,16 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   forgetBtn.click();
   await vi.waitFor(() => expect(box.querySelector("[data-memory-id]")).toBeNull());
 
+  const attachment = box.querySelector("input.dm-file-input") as HTMLInputElement;
+  Object.defineProperty(attachment, "files", { value: [new File(["My draft"], "unsent.md", { type: "text/markdown" })] });
+  attachment.dispatchEvent(new Event("change", { bubbles: true }));
+  await vi.waitFor(() => expect(box.querySelector(".dm-files")?.textContent).toContain("unsent.md"));
+
   if (!box.querySelector(".dm-plus-popover")) {
     (box.querySelector(".dm-plus-btn") as HTMLButtonElement).click();
   }
   await vi.waitFor(() => expect(box.querySelector(".dm-plus-popover")?.textContent).toContain("Handoff to Agent…"));
+  expect(box.querySelectorAll(".dm-plus-popover button")).toHaveLength(4);
   const handoffMenuBtn = [...box.querySelectorAll(".dm-plus-popover button")].find((b) =>
     b.textContent?.includes("Handoff to Agent…"),
   ) as HTMLButtonElement;
@@ -1582,11 +1768,55 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
     (b) => b.textContent === "Send Handoff",
   ) as HTMLButtonElement;
   sendHandoffBtn.click();
+  sendHandoffBtn.click();
 
+  await vi.waitFor(() => {
+    expect(handoffCount).toBeGreaterThan(0);
+    expect(sendHandoffBtn.disabled).toBe(false);
+    expect(model.sources.state.getSnapshot().busy).toBe(false);
+  });
+  expect(handoffCount).toBe(1);
+  expect(model.sources.state.getSnapshot().error).toBeUndefined();
+  expect(box.textContent).not.toContain("Internal session link failed");
+  expect(handoffTextarea.value).toBe("Synthesize talk article");
+  sendHandoffBtn.click();
   await vi.waitFor(() => expect(handoffPayload?.toBot).toBe("content"));
+  expect(handoffCount).toBe(2);
   expect(handoffPayload?.owner).toBe("did:zu:city");
+  expect(handoffPayload?.fromJob).toBe("job_brain_1");
+  expect(handoffPayload?.ask).toBe("Synthesize talk article");
+  expect(handoffPayload?.includeWorkspace).toBe(false);
+  expect(JSON.stringify(handoffPayload)).not.toContain("unsent.md");
+  await vi.waitFor(() => expect(box.textContent).toContain("The talk article is ready."));
+  expect(box.querySelectorAll('[data-handoff-state="done"]')).toHaveLength(1);
+  expect(box.querySelectorAll("[data-handoff-output]")).toHaveLength(2);
+  expect(model.sources.state.getSnapshot().active?.job).toBe("job_brain_1");
+  expect(box.querySelector(".dm-files")?.textContent).toContain("unsent.md");
+  expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toContain("Help me set up a routine.");
+  box.querySelector<HTMLButtonElement>("[data-handoff-output]")?.click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-paper-doc")?.textContent).toContain("Returned draft"));
+  expect(box.querySelector(".dm-canvas-pane")?.textContent).not.toContain("Profile");
+  expect(box.querySelector(".dm-paper-doc")?.textContent?.match(/Returned draft/g)).toHaveLength(1);
+  expect(model.sources.state.getSnapshot().active?.job).toBe("job_brain_1");
+  expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toContain("Help me set up a routine.");
+  box.querySelector<HTMLButtonElement>('.dm-canvas-pane button[aria-label="Close"]')?.click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-paper-doc")).toBeNull());
+  expect(box.querySelector(".dm-files")?.textContent).toContain("unsent.md");
+  box.querySelector<HTMLButtonElement>("[data-handoff-open]")?.click();
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.job).toBe("job_handoff_ui"));
   await vi.waitFor(() => expect(box.textContent).toContain("Handoff from"));
   expect(box.textContent).toContain("Prepared illustrated talk outline.");
+  box.querySelector<HTMLButtonElement>("[data-handoff-open]")?.click();
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.job).toBe("job_brain_1"));
+  await vi.waitFor(() => expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toContain("Help me set up a routine."));
+  expect(box.querySelector(".dm-files")?.textContent).toContain("unsent.md");
+  box.querySelectorAll<HTMLButtonElement>("[data-handoff-output]")[1]?.click();
+  await vi.waitFor(() => expect(box.querySelector('[data-control="actions"][data-deliverable-id="booking"]')).not.toBeNull());
+  expect(box.querySelector(".dm-paper-doc")).toBeNull();
+  expect(box.querySelector('[data-control="actions"]')?.getAttribute("data-committed")).toBe("false");
+  expect(box.querySelector('[data-control="actions"]')?.textContent).not.toContain("spaces.book");
+  expect(model.sources.state.getSnapshot().active?.job).toBe("job_brain_1");
+  expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
 
   await app.dispose();
   device.dispose();
@@ -1833,7 +2063,7 @@ test("renders all 5 in-stream interactive controls (committed ask_card, connecto
   device.dispose();
 });
 
-test("left-rail dock supports pinned divider & star badge, per-bot unsent draft hover preview card, and right-click context menu (Unpin, Mark as Unread, New Window, Copy Conversation ID, Hide from Sidebar, Replace with Another Bot)", async () => {
+test("left-rail dock supports pinned divider & star badge, per-bot unsent draft hover preview card, and right-click context menu (Unpin, Mark as Unread, New Window, Copy Bot Link, Hide from Sidebar, Replace with Another Bot)", async () => {
   await applyLanguages(["en"]);
   const copiedTexts: string[] = [];
   Object.defineProperty(globalThis.navigator, "clipboard", {
@@ -1966,7 +2196,8 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
     expect(menuText).toContain("Unpin");
     expect(menuText).toContain("Mark as Unread");
     expect(menuText).toContain("New Window");
-    expect(menuText).toContain("Copy Conversation ID");
+    expect(menuText).toContain("Copy Bot Link");
+    expect(menuText).not.toMatch(/conversation id|task id|session/i);
     expect(menuText).toContain("Hide from Sidebar");
     expect(menuText).toContain("Replace with Another Bot");
 
@@ -1976,9 +2207,10 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
     (box.querySelector('[data-bot-id="pol"]') as HTMLButtonElement).dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
-    await vi.waitFor(() => expect(box.querySelector('[data-menu-action="copy-id"]')).not.toBeNull());
-    (box.querySelector('[data-menu-action="copy-id"]') as HTMLButtonElement).click();
-    await vi.waitFor(() => expect(copiedTexts).toContain("dm_pol_conv_99"));
+    await vi.waitFor(() => expect(box.querySelector('[data-menu-action="copy-link"]')).not.toBeNull());
+    (box.querySelector('[data-menu-action="copy-link"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(copiedTexts.at(-1)).toMatch(/\?bot=pol$/));
+    expect(copiedTexts.join(" ")).not.toContain("dm_pol_conv_99");
 
     (box.querySelector('[data-bot-id="pol"]') as HTMLButtonElement).dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
@@ -2032,7 +2264,7 @@ test("waiting status hides raw in-flight tool trace pills and shows shimmering p
 
   const waiting = "Waiting for a cloud computer. This task will start automatically.";
   const retrying = "All cloud computers are busy. This task will retry automatically.";
-  let phase: "queued" | "retrying" | "thinking" | "tool" | "plan" | "done" = "queued";
+  let phase: "queued" | "retrying" | "thinking" | "tool" | "plan" | "stopped" | "done" = "queued";
   device.serve("agent", async (call) => {
     if (call === "state") return { key: "ok", provider: "DeepSeek" };
     if (call === "list") return { jobs: [] };
@@ -2077,6 +2309,35 @@ test("waiting status hides raw in-flight tool trace pills and shows shimmering p
               at: Date.now() - 5_000,
               data: JSON.stringify({ callId: "c1", tool: "query_plugin", input: { app: "events", command: "list" } }),
             },
+          ],
+        };
+      }
+      if (phase === "stopped") {
+        return {
+          job: "dm_shimmer_1",
+          bot: "pol",
+          owner: "did:zu:city",
+          role: "general",
+          state: "stopped",
+          steps: 10,
+          tokens: 128,
+          stopReason: "Paused",
+          events: [
+            { seq: 1, kind: "user", at: NOW, data: '{"text":"Check connections"}' },
+            ...Array.from({ length: 10 }, (_, i) => {
+              const seq = 2 + i * 3;
+              const call = { callId: String(i), tool: "bash" };
+              return [
+                { seq, kind: "assistant", at: NOW + seq, data: JSON.stringify({ text: `Checking item ${i}`, calls: 1 }) },
+                {
+                  seq: seq + 1,
+                  kind: "tool_call",
+                  at: NOW + seq + 1,
+                  data: JSON.stringify({ ...call, input: { command: "pol events list" } }),
+                },
+                { seq: seq + 2, kind: "tool_result", at: NOW + seq + 2, data: JSON.stringify({ ...call, result: { output: "Evidence" } }) },
+              ];
+            }).flat(),
           ],
         };
       }
@@ -2164,6 +2425,8 @@ test("waiting status hides raw in-flight tool trace pills and shows shimmering p
   await vi.waitFor(() => expect(box.querySelector(".dm-thinking-row")?.getAttribute("data-visual")).toBe("bot"));
   expect(box.querySelector(".dm-thinking-row .dm-shimmer-text")?.textContent).toBe("Checking connections");
   expect(box.querySelector("details.dm-trace-details")).toBeNull();
+  expect(box.querySelectorAll(".dm-activity-toggle")).toHaveLength(1);
+  expect(box.querySelectorAll(".dm-thinking-row")).toHaveLength(1);
 
   phase = "plan";
   await model.commands.open.run({ job: "dm_shimmer_1" });
@@ -2171,10 +2434,25 @@ test("waiting status hides raw in-flight tool trace pills and shows shimmering p
     expect(box.querySelector(".dm-thinking-row .dm-shimmer-text")?.textContent).toBe("Researching motion design · 2 min"),
   );
 
+  phase = "stopped";
+  await model.commands.open.run({ job: "dm_shimmer_1" });
+  await vi.waitFor(() => expect(box.querySelector("[data-status=stopped]")).not.toBeNull());
+  const activity = box.querySelector<HTMLButtonElement>(".dm-activity-toggle");
+  expect(box.querySelectorAll(".dm-activity-toggle")).toHaveLength(1);
+  expect(activity?.textContent).toContain("10");
+  expect(box.textContent).not.toMatch(/bash|Checking item|pol events|Evidence/);
+  expect(box.querySelector(".dm-thinking-row")).toBeNull();
+  activity?.click();
+  await vi.waitFor(() => expect(box.querySelectorAll(".dm-activity-log li")).toHaveLength(1));
+  expect(box.querySelector(".dm-activity-log")?.textContent).toContain("10");
+  expect(box.textContent).not.toMatch(/bash|Checking item|pol events|Evidence/);
+  activity?.click();
+  await vi.waitFor(() => expect(box.querySelector("details.dm-trace-details")).toBeNull());
+
   phase = "done";
   await model.commands.open.run({ job: "dm_shimmer_1" });
-  await vi.waitFor(() => expect(box.querySelector(".dm-thinking-row")).toBeNull());
-  expect(box.textContent).toContain("All clear.");
+  await vi.waitFor(() => expect(box.textContent).toContain("All clear."));
+  expect(box.querySelector(".dm-thinking-row")).toBeNull();
 
   phase = "retrying";
   await model.commands.open.run({ job: "dm_shimmer_1" });

@@ -55,6 +55,7 @@ export function createBrainOperations(deps: {
     | { readonly ok: true; readonly bot: DemosBot; readonly owner: string }
     | { readonly ok: false; readonly outcome: ActionOutcome<never> };
   readonly openTask: (jobId: string, activate: boolean) => Promise<DemosTaskDetail | undefined>;
+  readonly followJob: (jobId: string) => void;
   readonly dispatch: (options: DispatchOptions) => Promise<ActionOutcome<DispatchResult>>;
 }) {
   const { ctx, isDisposed, getLocal, updateLocal, resolveBotAndOwner, openTask, dispatch } = deps;
@@ -429,14 +430,19 @@ export function createBrainOperations(deps: {
           ...(input.includeWorkspace !== undefined ? { includeWorkspace: input.includeWorkspace } : {}),
         });
         if (!isDisposed()) {
-          if (deps.selectionRevision() === revision && resolveBotAndOwner(dstResolved.bot.id).ok)
+          if (!srcJobId && deps.selectionRevision() === revision && resolveBotAndOwner(dstResolved.bot.id).ok)
             updateLocal({
               activeBotId: dstResolved.bot.id,
               scope: "city",
               activeRole: dstResolved.bot.role,
               activeJobId: res.job,
             });
-          await openTask(res.job, false);
+          if (srcJobId) {
+            deps.followJob(srcJobId);
+            deps.followJob(res.job);
+          } else {
+            await openTask(res.job, false);
+          }
           void syncBotsStatus();
         }
         return {
@@ -448,9 +454,7 @@ export function createBrainOperations(deps: {
           },
         };
       } catch (err) {
-        const msg = errorMessage(err);
-        if (!isDisposed() && revision === deps.selectionRevision()) updateLocal({ error: msg });
-        return { ok: false, error: { code: "external_failed", retryable: true, messageKey: msg } };
+        return { ok: false, error: { code: "external_failed", retryable: true, messageKey: errorMessage(err) } };
       } finally {
         if (!isDisposed()) updateLocal({ busy: false });
       }

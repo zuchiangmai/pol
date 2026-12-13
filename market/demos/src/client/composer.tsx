@@ -1,7 +1,8 @@
 import { Button } from "@pol/ui-kit/button";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef } from "react";
-import { agentToneOf, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
+import { agentToneOf, botPreviewText, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
+import { recoveryFor } from "../recovery.ts";
 import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
 import type { ChatUiState, DemosUiActions } from "./store.ts";
 
@@ -78,6 +79,7 @@ interface HomeComposerProps {
   readonly dispatch: DemosFace["dispatch"];
   readonly answer: DemosFace["answer"];
   readonly steer: DemosFace["steer"];
+  readonly resume: DemosFace["resume"];
   readonly handoffBot: DemosFace["handoffBot"];
   readonly stop: DemosFace["stop"];
   readonly toast: DemosProps["toast"];
@@ -96,6 +98,7 @@ export function HomeComposer({
   dispatch,
   answer,
   steer,
+  resume,
   handoffBot,
   stop,
   toast,
@@ -152,7 +155,7 @@ export function HomeComposer({
 
   const dismiss = () => {
     if (ui.plusOpen) uiActions.setPlusOpen(false);
-    if (ui.handoffOpen) uiActions.closeHandoff();
+    if (ui.handoffJob) uiActions.closeHandoff();
   };
 
   const onFilesSelected = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -197,6 +200,25 @@ export function HomeComposer({
     const local = ui.includeLocalContext ? { includeLocalPluginContext: true } : {};
     sending.current = true;
     try {
+      if (
+        activeForCurrentBot &&
+        !ui.attachments.length &&
+        !ui.replyQuote &&
+        !ui.includeLocalContext &&
+        /^(?:继续|繼續|resume|continue)[.!。！]?$/i.test(message)
+      ) {
+        const action = recoveryFor(activeForCurrentBot);
+        if (action.kind === "resume") {
+          if (action.after && action.after > Date.now()) {
+            toast(t("The task paused at the daily limit."), true);
+            return;
+          }
+          const result = await resume({ job: activeForCurrentBot.job, seq: action.seq });
+          if (result.ok) uiActions.markSent(botId, ui);
+          else toast(outcomeErrorMessage(result, t("Couldn’t resume. Check the task and try again.")), true);
+          return;
+        }
+      }
       if (answerQuestion) {
         const callId = activeForCurrentBot.question?.callId ?? activeForCurrentBot.pending?.callId;
         if (!callId) return;
@@ -218,20 +240,14 @@ export function HomeComposer({
           return;
         }
       }
-      const continuing =
-        activeForCurrentBot &&
-        snap.mode === "agent" &&
-        activeForCurrentBot.state !== "failed" &&
-        activeForCurrentBot.state !== "stopped" &&
-        !ui.includeLocalContext &&
-        !isWaitingQuestion;
+      const continuing = activeForCurrentBot && snap.mode === "agent" && !ui.includeLocalContext;
       const res = continuing
         ? await steer({ job: activeForCurrentBot.job, text, ...attachments, ...local })
         : await dispatch({
             ask: text,
             bot: botId,
             web: effectiveWebEnabled,
-            continueBot: true,
+            continueBot: !activeForCurrentBot,
             keepSelection: true,
             ...attachments,
             ...local,
@@ -260,26 +276,30 @@ export function HomeComposer({
   };
 
   const onConfirmHandoff = async (): Promise<void> => {
-    const toBot = ui.handoffTargetBot || otherBots[0]?.id || "";
-    if (!toBot) return;
+    if (sending.current || snap.busy || snap.mode === "none") return;
+    const toBot = ui.handoffTargetBot;
+    if (!activeForCurrentBot || ui.handoffJob !== activeForCurrentBot.job || !otherBots.some((bot) => bot.id === toBot)) return;
     const summarySource =
-      activeForCurrentBot?.text?.trim().slice(0, 280) || activeForCurrentBot?.ask?.trim().slice(0, 280) || botTitleOf(snap.activeBot, t);
-    const ask =
-      ui.handoffNote.trim() ||
-      ui.draft.trim() ||
-      t("Continue from {name}’s latest context and prepare the next step.", { name: activeBotTitle });
-    const res = await handoffBot({
-      fromBot: snap.activeBot.id,
-      ...(activeForCurrentBot ? { fromJob: activeForCurrentBot.job } : {}),
-      toBot,
-      summary: summarySource,
-      ask,
-      includeWorkspace: ui.handoffIncludeWorkspace,
-    });
-    if (res.ok) {
-      uiActions.finishHandoff(botId, ui, ui.handoffNote);
-    } else {
-      toast(outcomeErrorMessage(res, t("Couldn’t hand off context. Try again.")), true);
+      botPreviewText(activeForCurrentBot.text || activeForCurrentBot.ask, activeForCurrentBot.job).slice(0, 280) ||
+      botTitleOf(snap.activeBot, t);
+    const ask = ui.handoffNote.trim() || t("Continue from {name}’s latest context and prepare the next step.", { name: activeBotTitle });
+    sending.current = true;
+    try {
+      const res = await handoffBot({
+        fromBot: snap.activeBot.id,
+        fromJob: activeForCurrentBot.job,
+        toBot,
+        summary: summarySource,
+        ask,
+        includeWorkspace: ui.handoffIncludeWorkspace,
+      });
+      if (res.ok) {
+        uiActions.closeHandoff(ui);
+      } else {
+        toast(t("Couldn’t hand off context. Try again."), true);
+      }
+    } finally {
+      sending.current = false;
     }
   };
 
@@ -292,7 +312,7 @@ export function HomeComposer({
         if (!event.currentTarget.contains(event.relatedTarget)) dismiss();
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && (ui.plusOpen || ui.handoffOpen)) {
+        if (event.key === "Escape" && (ui.plusOpen || ui.handoffJob)) {
           dismiss();
           textareaRef.current?.focus();
         }
@@ -353,15 +373,19 @@ export function HomeComposer({
             ) : null}
           </button>
 
-          {otherBots.length > 0 ? (
-            <button type="button" className="dm-popover-item" onClick={() => uiActions.openHandoff(otherBots[0]?.id ?? "")}>
+          {activeForCurrentBot && otherBots.length > 0 ? (
+            <button
+              type="button"
+              className="dm-popover-item"
+              onClick={() => uiActions.openHandoff(activeForCurrentBot.job, otherBots[0]?.id ?? "")}
+            >
               <span>↗ {t("Handoff to Agent…")}</span>
             </button>
           ) : null}
         </div>
       ) : null}
 
-      {ui.handoffOpen && otherBots.length > 0 ? (
+      {ui.handoffJob === activeForCurrentBot?.job && otherBots.some((bot) => bot.id === ui.handoffTargetBot) ? (
         <section className="dm-handoff-popover" aria-label={t("Handoff")}>
           <div className="dm-row">
             <strong>{t("Handoff to Agent")}</strong>
@@ -372,7 +396,7 @@ export function HomeComposer({
           <select
             className="dm-select"
             aria-label={t("Destination Agent")}
-            value={ui.handoffTargetBot || otherBots[0]?.id || ""}
+            value={ui.handoffTargetBot}
             onChange={(e) => uiActions.patchHandoff({ targetBot: e.target.value })}
           >
             {otherBots.map((b) => (

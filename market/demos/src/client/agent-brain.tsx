@@ -36,6 +36,7 @@ import {
   pluginTitleOf,
 } from "./shared.ts";
 import type { BotEditorDraft, DemosUiActions, DemosUiState } from "./store.ts";
+import { Versions } from "./versions.tsx";
 
 const SHAPE_ROWS: readonly (readonly DemosBotShape[])[] = [
   DEMOS_BOT_SHAPES.slice(0, 4),
@@ -482,6 +483,8 @@ export function ConnectorsSheet({
 }
 
 interface AgentBrainDrawerProps {
+  readonly restore: DemosFace["restore"];
+  readonly branchCheckpoint: DemosFace["branchCheckpoint"];
   readonly activeBot: DemosBot;
   readonly activeTask?: DemosTaskDetail;
   readonly libraryTasks: readonly DemosTaskDetail[];
@@ -506,6 +509,8 @@ interface AgentBrainDrawerProps {
 }
 
 export function AgentBrainDrawer({
+  restore,
+  branchCheckpoint,
   activeBot,
   activeTask,
   libraryTasks,
@@ -659,6 +664,18 @@ export function AgentBrainDrawer({
                   ))}
                 </div>
               </section>
+            ) : null}
+
+            {activeTask?.checkpoints.length ? (
+              <Versions
+                key={activeTask.job}
+                task={activeTask}
+                busy={busy || mode !== "agent"}
+                restore={restore}
+                branchCheckpoint={branchCheckpoint}
+                toast={toast}
+                t={t}
+              />
             ) : null}
 
             {canRecap || botRoutines.length > 0 ? (

@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { hashCommandInput } from "@pol/app-kit";
 import { SvcFailure } from "@pol/svc-kit";
-import type { AgentStore, PendingApproval } from "./store.ts";
+import { resumeInstruction } from "./resume.ts";
+import type { AgentJobRow, AgentStore, PendingApproval } from "./store.ts";
 
 export const LEASE_MS = 45_000;
 const MAX_STEERS_ITEMS = 64;
@@ -37,6 +38,7 @@ interface StartReceipt {
 }
 
 interface Incoming extends StartReceipt {
+  readonly goalPrompt?: string;
   readonly jobId: string;
   readonly asker: string;
   readonly prompt: string;
@@ -69,6 +71,7 @@ const SCHEMA = `
     task_id text not null,
     kind text not null,
     prompt text not null,
+    goal_prompt text,
     delivery text,
     call_id text,
     tool text,
@@ -107,6 +110,9 @@ export class AgentInbox {
     this.db = db;
     this.store = store;
     db.exec(SCHEMA);
+    if (!db.prepare("select 1 from pragma_table_info('agent_inputs') where name = 'goal_prompt'").get()) {
+      db.exec("alter table agent_inputs add column goal_prompt text");
+    }
     if (!db.prepare("select 1 from pragma_table_info('agent_inputs') where name = 'delivery'").get()) {
       db.exec("alter table agent_inputs add column delivery text");
     }
@@ -126,7 +132,11 @@ export class AgentInbox {
     return String(row.job_id);
   }
 
-  enqueue(input: Incoming, kind: "start" | "say" | "steer" | "approval", approval?: Dispatch["approval"]): void {
+  resumePrompt(job: AgentJobRow, seq: number) {
+    return resumeInstruction(this.db, job, seq);
+  }
+
+  enqueue(input: Incoming, kind: "start" | "say" | "steer" | "approval" | "resume", approval?: Dispatch["approval"]): void {
     const { jobId, asker, at } = input;
     const followUp = kind === "steer" ? /^\/followup\s+([\s\S]+)$/i.exec(input.prompt)?.[1] : undefined;
     const prompt = followUp ?? input.prompt;
@@ -154,8 +164,8 @@ export class AgentInbox {
     const decision = approval?.decision;
     this.db
       .prepare(`insert into agent_inputs
-      (city, asker, client_id, digest, job_id, task_id, kind, prompt, delivery, call_id, tool, tool_input, allowed, accepted_at)
-      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      (city, asker, client_id, digest, job_id, task_id, kind, prompt, goal_prompt, delivery, call_id, tool, tool_input, allowed, accepted_at)
+      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(
         String(job.city),
         asker,
@@ -165,6 +175,7 @@ export class AgentInbox {
         taskId,
         kind,
         prompt,
+        input.goalPrompt ?? null,
         delivery,
         decision?.callId ?? null,
         decision?.tool ?? null,
@@ -343,7 +354,7 @@ export class AgentInbox {
       );
       const steers = selected.filter((row) => row.kind === "steer").map((row) => String(row.prompt));
       const prompt = primary ? String(primary.prompt) : "";
-      if (primary?.kind !== "approval") return { prompt, steers };
+      if (primary?.kind !== "approval") return { prompt: primary ? this.store.handoffs.withResults(jobId, prompt) : prompt, steers };
       const decision = { callId: String(primary.call_id), tool: String(primary.tool), input: String(primary.tool_input) };
       return { prompt, steers, approval: { decision, allow: primary.allowed === 1 } };
     });
