@@ -514,25 +514,27 @@ export function apply(ctx: Context, config: Config): void {
   const siteOrigin = publicWebhookOrigin(ctx.cities.site());
   const webhook = siteOrigin ? mountSonioxWebhook(ctx, siteOrigin) : undefined;
 
-  ctx.svc.provide(
+  const service = zutalkProvider({
+    config,
+    storage,
     city,
-    zutalkProvider({
-      config,
-      storage,
-      city,
-      sttKeys,
-      aiKeys,
-      hub,
-      ledger,
-      budget: ctx.quota.city.ai,
-      meters,
-      ...(webhook ? { webhook } : {}),
-      is: (asker, who) => isWho(ctx, city, asker, who),
-      maySignGrant,
-      resolveDid,
-      warn: (msg) => logger.warn(msg),
-    }),
-  );
+    sttKeys,
+    aiKeys,
+    hub,
+    ledger,
+    budget: ctx.quota.city.ai,
+    meters,
+    ...(webhook ? { webhook } : {}),
+    is: (asker, who) => isWho(ctx, city, asker, who),
+    maySignGrant,
+    resolveDid,
+    warn: (msg) => logger.warn(msg),
+  });
+  ctx.svc.provide(city, service);
+  ctx.effect(() => {
+    const timer = setInterval(() => service.sweep(), 60_000).unref();
+    return () => clearInterval(timer);
+  }, "zutalk.transcriptions");
 
   const budget = ctx.quota.city.ai;
   if (budget) {

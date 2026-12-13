@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@pol/boot": "*",
+    "@pol/contract": "*",
     "@pol/host": "*",
     "@pol/svc-kit": "*",
     "@pol/zu": "*",

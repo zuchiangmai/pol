@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
@@ -307,6 +307,7 @@ function wave(seconds: number) {
 }
 
 function speech(observe: () => void, result: "ok" | "refused" | "lost" | "malformed" | "timed-out" = "ok"): typeof fetch {
+  let requests = 0;
   return async (input, init) => {
     const url = new URL(String(input));
     if (init?.method === "DELETE") return new Response(null, { status: 204 });
@@ -318,12 +319,13 @@ function speech(observe: () => void, result: "ok" | "refused" | "lost" | "malfor
     }
     if (url.pathname === "/v1/transcriptions") {
       if (result === "timed-out") throw new Error("no confirmation");
-      return Response.json({ id: "request" });
+      requests++;
+      return Response.json({ id: requests === 1 ? "request" : `request${requests}` });
     }
-    if (url.pathname === "/v1/transcriptions/request") {
+    if (/^\/v1\/transcriptions\/request\d*$/.test(url.pathname)) {
       if (result === "lost") return Response.json({}, { status: 404 });
       return Response.json({
-        id: "request",
+        id: url.pathname.split("/").at(-1),
         status: "completed",
         audio_duration_ms: 1_000,
         ...(result === "ok" ? { usage: { cost_usd: 0.000012 } } : {}),
@@ -350,6 +352,167 @@ test("recording upload reserves the full duration first and prefers the provider
   expect(money.used(payer, f.now())).toBe(28);
   expect(money.spentMicros?.(payer, f.now())).toBe(0);
   await expect(svc.call("upload", { job, chunk: new Uint8Array(), done: true }, ctx)).rejects.toMatchObject({ word: "gone" });
+});
+
+const key = "ba".repeat(32);
+
+test("one upload intent survives concurrent delivery, a lost reply, exhausted funds and a host restart", async () => {
+  const f = fixture();
+  f.limit(56);
+  const upstream = vi.fn(speech(() => {}));
+  const { svc } = f.start(upstream);
+  const request = { chunk: wave(2), done: true, key };
+  const [first, again] = await Promise.all([svc.call("upload", request, ctx), svc.call("upload", request, ctx)]);
+  const job = String(first.job);
+  expect(again).toMatchObject({ job, reused: true });
+  await svc.idle();
+  const original = await svc.call("job", { job, key }, ctx);
+  expect(original).toMatchObject({ done: true, tokens: [{ text: "hello" }] });
+  const restart = f.start(upstream).svc;
+  expect(await restart.call("upload", { ...request, done: false }, ctx)).toMatchObject({ job, reused: true });
+  expect(await restart.call("job", { job, key }, ctx)).toEqual(original);
+  expect(await restart.call("upload", { job, ...request }, ctx)).toMatchObject({ job, reused: true });
+  await restart.idle();
+  expect(upstream.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(2);
+  expect(f.ai.history(payer).items).toMatchObject([{ task: job, cost: 12 }]);
+  expect(f.ai.balance(payer)).toMatchObject({ spent: 12, held: 0, pending: 0 });
+  const dir = join(f.root, "zutalk");
+  for (const file of readdirSync(dir)) {
+    const bytes = readFileSync(join(dir, file));
+    expect(bytes.includes(key)).toBe(false);
+    expect(bytes.includes("hello")).toBe(false);
+  }
+});
+
+test("an upload intent is bound to the caller and to all chunks including the final acknowledgement", async () => {
+  const f = fixture();
+  f.limit(120);
+  const { svc } = f.start(speech(() => {}));
+  const args = { chunk: wave(2), done: false };
+  await expect(svc.call("upload", { ...args, key: "bad" }, ctx)).rejects.toMatchObject({ word: "bad" });
+  const job = String((await svc.call("upload", { ...args, key }, ctx)).job);
+  const finish = { job, chunk: new Uint8Array(), done: true };
+  const other = "ab".repeat(32);
+  await expect(svc.call("upload", { ...finish, key: other }, ctx)).rejects.toMatchObject({ word: "gone" });
+  await expect(svc.call("upload", finish, ctx)).rejects.toMatchObject({ word: "gone" });
+  await svc.call("upload", { ...finish, key }, ctx);
+  await svc.idle();
+  expect(await svc.call("upload", { ...finish, key }, ctx)).toMatchObject({ job, reused: true });
+  await expect(svc.call("job", { job, key: other }, ctx)).rejects.toMatchObject({ word: "gone" });
+  await expect(svc.call("job", { job }, ctx)).rejects.toMatchObject({ word: "gone" });
+  await expect(svc.call("job", { job, key }, { ...ctx, asker: city })).rejects.toMatchObject({ word: "gone" });
+  const next = await svc.call("upload", { ...args, key: other, done: true }, ctx);
+  await svc.idle();
+  expect(next.job).not.toBe(job);
+  expect(f.ai.balance(payer).spent).toBe(24);
+});
+
+test("a snapshot after acceptance recovers only by polling and never starts a second charge", async () => {
+  const f = fixture();
+  const restored = fixture();
+  f.limit(200);
+  restored.limit(200);
+  const original = speech(() => {});
+  const { svc } = f.start(async (url, init) => {
+    if (String(url).endsWith("/transcriptions/request") && init?.method !== "DELETE") {
+      cpSync(join(f.root, "zutalk"), join(restored.root, "zutalk"), { recursive: true });
+    }
+    return original(url, init);
+  });
+  const request = { chunk: wave(2), done: true, key };
+  const job = String((await svc.call("upload", request, ctx)).job);
+  await svc.idle();
+  const upstream = vi.fn(original);
+  const restart = restored.start(upstream).svc;
+  expect(await restart.call("upload", request, ctx)).toMatchObject({ job, reused: true });
+  await Promise.all([restart.call("job", { job, key }, ctx), restart.call("job", { job, key }, ctx)]);
+  await restart.idle();
+  expect(await restart.call("job", { job, key }, ctx)).toMatchObject({ done: true, tokens: [{ text: "hello" }] });
+  expect(upstream.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  expect(upstream.mock.calls.filter(([url]) => String(url).endsWith("/transcript"))).toHaveLength(1);
+  expect(restored.ai.history(payer).items).toHaveLength(0);
+});
+
+test("uncertain provider submission cannot be retried as a new purchase after restart", async () => {
+  const f = fixture();
+  f.limit(200);
+  const attempts = vi.fn();
+  const upstream = speech(attempts, "timed-out");
+  const { svc } = f.start(upstream);
+  const request = { chunk: wave(2), done: true, key };
+  const job = String((await svc.call("upload", request, ctx)).job);
+  await svc.idle();
+  const restart = f.start(upstream).svc;
+  expect(await restart.call("upload", request, ctx)).toMatchObject({ job, reused: true });
+  expect(await restart.call("job", { job, key }, ctx)).toMatchObject({ done: true, failed: expect.any(String) });
+  await restart.idle();
+  expect(attempts).toHaveBeenCalledTimes(1);
+  expect(f.ai.history(payer).items).toMatchObject([{ state: "pending", task: job }]);
+  expect(f.ai.balance(payer).pending).toBe(56);
+});
+
+test("a lost create response leaves only a cleanup reference after restart and never triggers another POST", async () => {
+  const f = fixture();
+  const restored = fixture();
+  f.limit(200);
+  restored.limit(200);
+  const original = speech(() => {}, "timed-out");
+  const { svc } = f.start(async (url, init) => {
+    if (String(url).endsWith("/transcriptions")) {
+      cpSync(join(f.root, "zutalk"), join(restored.root, "zutalk"), { recursive: true });
+    }
+    return original(url, init);
+  });
+  const request = { chunk: wave(2), done: true, key };
+  const job = String((await svc.call("upload", request, ctx)).job);
+  await svc.idle();
+  restored.tick(day);
+  const upstream = vi.fn(speech(() => {}));
+  const restart = restored.start(upstream).svc;
+  expect(await restart.call("upload", request, ctx)).toMatchObject({ job, reused: true });
+  expect(await restart.call("job", { job, key }, ctx)).toMatchObject({ done: true, failed: expect.any(String) });
+  await restart.idle();
+  expect(upstream.mock.calls.map(([url, init]) => [String(url), init?.method])).toEqual([["https://speech.test/v1/files/file", "DELETE"]]);
+  await restored.start(upstream).svc.idle();
+  expect(upstream).toHaveBeenCalledTimes(1);
+});
+
+test("a broken intent database blocks submission before charging and does not block legacy work", async () => {
+  const f = fixture();
+  f.limit(200);
+  const attempts = vi.fn();
+  const { svc } = f.start(speech(attempts));
+  mkdirSync(join(f.root, "zutalk"), { recursive: true });
+  writeFileSync(join(f.root, "zutalk", `${encodeURIComponent(city)}-jobs.sqlite`), "unreadable data");
+  const request = { chunk: wave(2), done: true };
+  await expect(svc.call("upload", { ...request, key }, ctx)).rejects.toMatchObject({ word: "busy" });
+  expect(attempts).not.toHaveBeenCalled();
+  expect(f.ai.history(payer).items).toHaveLength(0);
+  const submitted = await svc.call("upload", request, ctx);
+  await svc.idle();
+  expect(await svc.call("job", { job: String(submitted.job) }, ctx)).toHaveProperty("tokens");
+  expect(attempts).toHaveBeenCalledTimes(1);
+});
+
+test("preflight refusal releases the intent and expiry removes the result without permitting another purchase", async () => {
+  const f = fixture();
+  f.limit(55);
+  const attempts = vi.fn();
+  const { svc } = f.start(speech(attempts), { keepMs: 1_000 });
+  const request = { chunk: wave(2), done: true, key };
+  await expect(svc.call("upload", request, ctx)).rejects.toMatchObject({ word: "quota" });
+  f.limit(200);
+  const job = String((await svc.call("upload", request, ctx)).job);
+  await svc.idle();
+  expect(await svc.call("job", { job, key }, ctx)).toHaveProperty("tokens");
+  f.tick(1_000);
+  svc.sweep();
+  f.tick(1);
+  expect(await svc.call("job", { job, key }, ctx)).toMatchObject({ done: true, failed: expect.any(String) });
+  const restart = f.start(speech(attempts), { keepMs: 1_000 }).svc;
+  expect(await restart.call("upload", request, ctx)).toMatchObject({ job, reused: true });
+  expect(await restart.call("job", { job, key }, ctx)).toMatchObject({ done: true, failed: expect.any(String) });
+  expect(attempts).toHaveBeenCalledTimes(1);
 });
 
 test("an unaffordable recording never leaves the host and restores the service allowance", async () => {

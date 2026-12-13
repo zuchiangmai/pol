@@ -267,26 +267,52 @@ function buildSonioxTranscriptionBody(
   return body;
 }
 
-export async function transcribeSonioxFile(opts: {
+interface SonioxPoll {
   readonly base: string;
   readonly key: string;
-  readonly wavPath: string;
-  readonly jobName: string;
-  readonly context: TranscribeContext;
   readonly waitMs: number;
   readonly pollMs: number;
   readonly fetcher: typeof fetch;
   readonly sleep: (ms: number) => Promise<void>;
   readonly webhook?: SonioxWebhookTarget;
   readonly report?: ReportTranscription;
-  readonly onSubmit?: () => void;
-}): Promise<ZutalkToken[]> {
+  readonly onResult?: (tokens: ZutalkToken[]) => Promise<void>;
+  readonly onRemoved?: () => void;
+}
+
+export async function removeSonioxFile(opts: Pick<SonioxPoll, "base" | "key" | "fetcher" | "onRemoved">, file: string, remote: string) {
+  const del = (path: string) =>
+    timedFetch(
+      "Soniox",
+      opts.fetcher,
+      `${trimBase(opts.base)}${path}`,
+      {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${opts.key}` },
+      },
+      15_000,
+    ).then(
+      (res) => res.ok || res.status === 404,
+      () => false,
+    );
+  const removed = !remote || (await del(`/v1/transcriptions/${encodeURIComponent(remote)}`));
+  if ((await del(`/v1/files/${encodeURIComponent(file)}`)) && removed) opts.onRemoved?.();
+}
+
+export async function transcribeSonioxFile(
+  opts: SonioxPoll & {
+    readonly wavPath: string;
+    readonly jobName: string;
+    readonly context: TranscribeContext;
+    readonly onSubmit?: (file: string) => void;
+    readonly onAccepted?: (file: string, remote: string) => void;
+  },
+): Promise<ZutalkToken[]> {
   const provider = "Soniox";
   const url = (path: string) => `${trimBase(opts.base)}${path}`;
   const auth = { authorization: `Bearer ${opts.key}` };
 
   let fileId = "";
-  let sonioxJobId = "";
   const form = await multipartWavFile(opts.wavPath);
   try {
     const uploadInit: RequestInit & { duplex: "half" } = {
@@ -305,10 +331,11 @@ export async function transcribeSonioxFile(opts: {
     rmSync(opts.wavPath, { force: true });
   }
 
+  let remote = "";
   try {
     const reqBody = buildSonioxTranscriptionBody(fileId, opts.jobName, opts.context, opts.webhook);
     const read = (res: Response) => transcriptionJson(provider, res, opts.report);
-    opts.onSubmit?.();
+    opts.onSubmit?.(fileId);
     const created = asObject(
       await read(
         await timedFetch(
@@ -324,9 +351,23 @@ export async function transcribeSonioxFile(opts: {
         ),
       ),
     );
-    sonioxJobId = typeof created?.id === "string" ? created.id : "";
-    if (!sonioxJobId) throw new ProviderError(provider, 502, "missing transcription id");
+    remote = typeof created?.id === "string" ? created.id : "";
+    if (!remote) throw new ProviderError(provider, 502, "missing transcription id");
+    opts.onAccepted?.(fileId, remote);
+  } catch (err) {
+    opts.webhook?.dispose();
+    await removeSonioxFile(opts, fileId, remote);
+    throw err;
+  }
+  return finishSonioxFile(opts, fileId, remote);
+}
 
+export async function finishSonioxFile(opts: SonioxPoll, fileId: string, sonioxJobId: string): Promise<ZutalkToken[]> {
+  const provider = "Soniox";
+  const url = (path: string) => `${trimBase(opts.base)}${path}`;
+  const auth = { authorization: `Bearer ${opts.key}` };
+  const read = (res: Response) => transcriptionJson(provider, res, opts.report);
+  try {
     const deadline = Date.now() + opts.waitMs;
     const base = Math.max(10, Math.trunc(opts.pollMs));
     let polls = 0;
@@ -373,13 +414,11 @@ export async function transcribeSonioxFile(opts: {
       out.push(tok);
       if (out.length >= MAX_TOKENS) break;
     }
+    await opts.onResult?.(out);
     return out;
   } finally {
     opts.webhook?.dispose();
-    const del = (path: string) =>
-      timedFetch(provider, opts.fetcher, url(path), { method: "DELETE", headers: auth }, 15_000).catch(() => {});
-    if (sonioxJobId) await del(`/v1/transcriptions/${sonioxJobId}`);
-    if (fileId) await del(`/v1/files/${fileId}`);
+    await removeSonioxFile(opts, fileId, sonioxJobId);
   }
 }
 
