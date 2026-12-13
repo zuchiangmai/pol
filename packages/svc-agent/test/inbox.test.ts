@@ -159,9 +159,30 @@ test("a presence check uses Pi without tools for only that turn, even with an ol
     await h.runner.drain();
   }
   expect(h.toolCounts.map((n) => n > 0)).toEqual([true, false, false, true]);
+  expect(h.userTurns).toEqual([
+    ["Check this recording"],
+    ["在嗎？"],
+    ["Are you there?"],
+    ["Check this recording", "在吗，麻烦把刚才的录音转写一下"],
+  ]);
   const invocations = exec.mock.calls.map(([input]) => input.code).filter((code) => code.includes("exec pi --mode json"));
-  expect(invocations.map((code) => code.includes("--no-tools"))).toEqual([false, true, true, false]);
+  expect(invocations.map((code) => code.includes("--no-tools") && code.includes("--no-session"))).toEqual([false, true, true, false]);
+  expect(h.store.eventsAfter(job, 0).filter((e) => e.kind === "user")).toHaveLength(4);
   expect(h.vm.piRuns.at(-1)?.tools).toContain("pol_transcribe_audio");
+});
+
+test("messages sent while Pi is greeting keep their own tool mode", async () => {
+  let job = "";
+  const h = mount(workspace(), (message) => {
+    if (message === "在吗") h.runner.say(asker, job, "Hello?");
+    if (message === "Hello?") h.runner.say(asker, job, "Find the next talk");
+    return { text: "Here." };
+  });
+  job = h.runner.start(asker, { ...home, ask: "在吗" }).job;
+  await h.runner.drain();
+  expect(h.userTurns).toEqual([["在吗"], ["Hello?"], ["Find the next talk"]]);
+  expect(h.toolCounts.map((n) => n > 0)).toEqual([false, false, true]);
+  expect(h.store.getJob(job)?.state).toBe("done");
 });
 
 test("the editor keeps conversation language separate from tools, source material and drafts", async () => {

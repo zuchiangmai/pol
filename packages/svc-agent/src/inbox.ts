@@ -397,7 +397,7 @@ export class AgentInbox {
       );
       const steers = selected.filter((row) => row.kind === "steer").map((row) => String(row.prompt));
       const prompt = primary ? String(primary.prompt) : "";
-      if ((primary?.kind === "start" || primary?.kind === "say") && !steers.length && GREETING.test(prompt.trim()))
+      if (primary?.kind !== "approval" && primary?.kind !== "resume" && selected.every((row) => GREETING.test(String(row.prompt).trim())))
         return { prompt, steers, greeting: true };
       if (primary?.kind !== "approval") return { prompt: primary ? this.store.handoffs.withResults(jobId, prompt) : prompt, steers };
       const decision = { callId: String(primary.call_id), tool: String(primary.tool), input: String(primary.tool_input) };

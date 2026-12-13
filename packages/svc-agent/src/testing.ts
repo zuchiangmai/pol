@@ -245,21 +245,24 @@ async function runFakePi(
   pathEnv: string,
   runs: FakePiRun[],
   vm: string,
+  code: string,
 ): Promise<{ readonly stdout: string; readonly exitCode: number }> {
   const gateUrl = (env.POL_GATE_URL ?? "").replace(/\/+$/, "");
   const auth = { authorization: `Bearer ${env.POL_GATE_TOKEN ?? ""}`, "content-type": "application/json" };
   const system = readFileSync(join(workspace, ".pol", "SYSTEM.md"), "utf8");
   const sessionFile = join(workspace, ".pi", "session.jsonl");
-  const history: ChatMessage[] = existsSync(sessionFile)
-    ? readFileSync(sessionFile, "utf8")
-        .split("\n")
-        .filter((l) => l.trim() !== "")
-        .map((l) => JSON.parse(l) as ChatMessage)
-    : [];
+  const persist = !code.includes("--no-session");
+  const history: ChatMessage[] =
+    persist && existsSync(sessionFile)
+      ? readFileSync(sessionFile, "utf8")
+          .split("\n")
+          .filter((l) => l.trim() !== "")
+          .map((l) => JSON.parse(l) as ChatMessage)
+      : [];
   const fresh: ChatMessage[] = [{ role: "user", content: env.POL_PROMPT ?? "" }];
   const bridge = bridgeSession(workspace, env, gate);
   const bridgeNames = new Set(bridge.tools.map((t) => t.function.name));
-  const tools = [...PI_BUILTIN_TOOLS, ...bridge.tools];
+  const tools = code.includes("--no-tools") ? [] : [...PI_BUILTIN_TOOLS, ...bridge.tools];
   runs.push({ vm, prompt: env.POL_PROMPT ?? "", env, tools: tools.map((t) => t.function.name) });
   const lines: string[] = [];
   const emit = (ev: Record<string, unknown>): void => {
@@ -335,8 +338,10 @@ async function runFakePi(
     else if (parsed.calls.length === 0) break;
   }
 
-  mkdirSync(dirname(sessionFile), { recursive: true });
-  writeFileSync(sessionFile, [...history, ...fresh].map((m) => JSON.stringify(m)).join("\n"), "utf8");
+  if (persist) {
+    mkdirSync(dirname(sessionFile), { recursive: true });
+    writeFileSync(sessionFile, [...history, ...fresh].map((m) => JSON.stringify(m)).join("\n"), "utf8");
+  }
   return { stdout: `${lines.join("\n")}\n`, exitCode: failed === undefined ? 0 : 1 };
 }
 
@@ -451,7 +456,7 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
       if (remote.code.includes(PI_COMMAND) && opts.piBinDir === undefined) {
         if (opts.piInstalled === false) return ndjson("", "", 127);
         if (!gate) throw new Error("fake pi has no gate attached");
-        const res = await runFakePi(gate, remote.env, dirs.workspace, pathEnv, piRuns, vm);
+        const res = await runFakePi(gate, remote.env, dirs.workspace, pathEnv, piRuns, vm, remote.code);
         return ndjson(res.stdout, "", res.exitCode);
       }
       const inner = raw

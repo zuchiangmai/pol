@@ -1495,17 +1495,17 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
   };
   const jobToken = opts.gate.issueToken(opts.session);
   try {
-    const tools =
+    const sessionArgs =
       opts.session.allowedTools?.size === 0
-        ? "--no-tools --no-skills"
-        : `-e ./.pol/pol-bridge.mjs --skill /opt/pol-agent/skills${hasBotSkills ? ` --skill ./${BOT_SKILL_DIR}` : ""}`;
+        ? "--no-session --no-tools --no-skills --no-extensions --no-mcp --no-context-files"
+        : `--session ./.pi/session.jsonl -e ./.pol/pol-bridge.mjs --skill /opt/pol-agent/skills${hasBotSkills ? ` --skill ./${BOT_SKILL_DIR}` : ""}`;
     const execRes = await opts.sandbox.exec({
       language: "sh",
       code: [
         "if ! command -v pi >/dev/null 2>&1; then exit 127; fi",
         ...(opts.session.bot ? [] : [`${CLEAR_BOT_SKILLS} || exit 1`]),
         "mkdir -p ./.pi",
-        `exec bash -o pipefail -c 'PI_CODING_AGENT_DIR="$PWD/.pol/agent-dir" exec pi --mode json --provider pol-gate --model "$POL_MODEL" --append-system-prompt ./.pol/SYSTEM.md --session ./.pi/session.jsonl ${tools} -p "$POL_PROMPT" | node ./.pol/pi-output.mjs'`,
+        `exec bash -o pipefail -c 'PI_CODING_AGENT_DIR="$PWD/.pol/agent-dir" exec pi --mode json --provider pol-gate --model "$POL_MODEL" --append-system-prompt ./.pol/SYSTEM.md ${sessionArgs} -p "$POL_PROMPT" | node ./.pol/pi-output.mjs'`,
       ].join("\n"),
       timeoutMs: opts.timeoutMs,
       maxOutputBytes: 512_000,
