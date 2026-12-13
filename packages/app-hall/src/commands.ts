@@ -1,4 +1,5 @@
 import { type ActionErrorCode, type ActionOutcome, actionErrorOf, defineCommands, refused, s } from "@pol/app-kit";
+import { isAcceptedDid, isHandle } from "@pol/zu";
 import {
   type Hall,
   type HallCity,
@@ -189,25 +190,21 @@ const tryRun = async <TRes>(fn: () => Promise<TRes>, nextStep: string, field?: s
 };
 
 export function hallCommands(ops: HallCommandOps) {
-  const cityOf = (ref: string): string => {
-    const q = ref.trim();
-    if (!q || q.startsWith("did:")) return q;
-    const low = q.toLowerCase();
-    return ops.snapshot().cities.find((c) => c.handle?.toLowerCase() === low || c.name.toLowerCase() === low)?.did ?? q;
-  };
   const prep = async (): Promise<Hall> => {
     await ops.ready?.();
     return ops.snapshot();
   };
-  const onCity = <TRes>(city: string, fn: (did: string) => Promise<TRes>, step = "hall.cities") =>
-    tryRun(
-      async () => {
-        await ops.ready?.();
-        return fn(cityOf(city));
-      },
-      step,
-      "city",
-    );
+  const onCity = async <TRes>(city: string, fn: (did: string) => Promise<TRes>, step = "hall.cities"): Promise<ActionOutcome<TRes>> => {
+    const { cities } = await prep();
+    const q = city.trim();
+    if (q === "" || q.startsWith("did:")) return tryRun(() => fn(q), step, "city");
+    const low = q.toLowerCase();
+    const matches = cities.filter((c) => c.handle?.toLowerCase() === low || c.name.toLowerCase() === low);
+    if (!matches[0]) return refused("not_found", "City not found.", "city", "Run pol hall cities.");
+    if (matches.length > 1) return refused("conflict", "More than one city matches.", "city", "Use the DID from pol hall cities.");
+    const did = matches[0].did;
+    return tryRun(() => fn(did), step, "city");
+  };
   const onId = <TRes>(fn: () => Promise<TRes>) => tryRun(fn, "Check ID.", "id");
   return defineCommands<Args, Ret>({
     cities: {
@@ -276,19 +273,41 @@ export function hallCommands(ops: HallCommandOps) {
       run: ({ city }) => onCity(city, (syncCity) => ops.setSyncCity(syncCity).then(() => ({ syncCity }))),
     },
     addCity: {
-      doc: "Add a city DID to this device with an optional display name, handle, and host URL.",
+      doc: "Save a city bookmark for the signed-in account with an optional display name, handle, and host.",
       effect: "write",
       args: s.object({
-        did: s.doc(T, "City DID starting with did:"),
+        did: s.doc(T, "City DID using did:zu or did:web"),
         name: s.optional(s.doc(s.string(80), "Optional city display name")),
         handle: s.optional(s.doc(s.string(128), "Optional city domain handle")),
-        host: s.optional(s.doc(s.string(256), "Optional city host URL")),
+        host: s.optional(s.doc(s.string(256), "Optional HTTPS origin of the city host")),
       }),
       ret: s.object({ did: s.string() }),
       async run(input) {
         const did = input.did.trim();
-        if (!did.startsWith("did:")) return refused("invalid", "Invalid DID.", "did", "Pass did:.");
-        return tryRun(() => ops.addCity({ ...input, did }).then(() => ({ did })), "Check DID.", "did");
+        if (!isAcceptedDid(did)) return refused("invalid", "Invalid DID.", "did", "Use a did:zu or did:web city ID.");
+        const handle = input.handle?.trim().toLowerCase();
+        if (handle !== undefined && !isHandle(handle)) return refused("invalid", "Invalid city handle.", "handle", "Use a domain name.");
+        const host = input.host === undefined ? undefined : URL.parse(input.host);
+        if (
+          host !== undefined &&
+          (host?.protocol !== "https:" || host.username || host.password || host.pathname !== "/" || host.search || host.hash)
+        ) {
+          return refused("invalid", "Invalid city host.", "host", "Use an HTTPS origin.");
+        }
+        await ops.ready?.();
+        return tryRun(
+          async () => {
+            await ops.addCity({
+              did,
+              ...(input.name?.trim() ? { name: input.name.trim() } : {}),
+              ...(handle ? { handle } : {}),
+              ...(host ? { host: host.origin } : {}),
+            });
+            return { did };
+          },
+          "Check DID.",
+          "did",
+        );
       },
     },
     quiet: {

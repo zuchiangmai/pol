@@ -122,15 +122,29 @@ export class PlacesService extends Service {
     } else {
       this.s.anchor = config.anchor && isDid(config.anchor) ? config.anchor : "";
     }
-    this.s.kept = readPlaces(storage(), config.key);
-    for (const did of [this.own, this.shown, this.s.anchor])
-      if (did !== "" && !this.s.kept.some((c) => c.did === did)) this.s.kept.push({ did, since: this.now() });
-    if (this.shown !== "") this.s.kept = this.s.kept.map((c) => (c.did === this.shown ? { ...c, seen: this.now() } : c));
+    this.loadPlaces();
     this.save();
     ctx.on("store/batch", (headers) => this.arrived(headers));
     ctx.on("link/state", (state, was, origin) => {
       if (state === "down" && was !== "down") this.lost(origin);
     });
+  }
+
+  private loadPlaces(): void {
+    this.s.kept = readPlaces(storage(), this.config.key);
+    for (const did of [this.own, this.shown, this.s.anchor])
+      if (did !== "" && !this.s.kept.some((c) => c.did === did)) this.s.kept.push({ did, since: this.now() });
+    if (this.shown !== "") this.s.kept = this.s.kept.map((c) => (c.did === this.shown ? { ...c, seen: this.now() } : c));
+  }
+
+  resetSession(): void {
+    if (this.config.key !== "") return;
+    for (const did of [...this.s.groups.keys()]) this.close(did);
+    this.s.asked.clear();
+    this.s.anchor = "";
+    this.s.unanchored = false;
+    this.loadPlaces();
+    this.home.emit("places/changed");
   }
 
   async *[Service.init](): AsyncGenerator<() => void, void, unknown> {

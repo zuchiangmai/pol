@@ -205,6 +205,7 @@ test("城 lists the page's cities with how much of each this device holds; their
   ctx.provide("places");
   ctx.set("places", {
     list: () => kept,
+    get: (did: string) => kept.find((c) => c.did === did),
     cityOf: (did: string) =>
       did === "did:zu:there"
         ? { now: () => ({ holders: { coordinator: [ALICE] } }), refresh: async () => void calls.push(`refresh ${did}`) }
