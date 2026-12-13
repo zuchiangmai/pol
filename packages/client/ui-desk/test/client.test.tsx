@@ -52,6 +52,34 @@ afterEach(async () => {
   localStorage.removeItem("pol.dev-mode");
 });
 
+test("Classic can receive a late identity control without remounting the desk", async () => {
+  root.layout.go("/");
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic .me-slot")).not.toBeNull());
+  const home = frame.box.querySelector("#desk-classic");
+  const slot = () => home?.querySelector(".me-slot");
+  expect(slot()?.childElementCount).toBe(0);
+  const provider = root.use({
+    inject: ["slots"],
+    apply(ctx: Context) {
+      const word = (text: string) => text;
+      ctx.slots.registerFactory(
+        {
+          name: "identity.button",
+          scope: "root",
+          locale: "pol-shell",
+          inject: () => ({ kernel: word, hall: word, login: vi.fn(), signup: vi.fn(), openMe: vi.fn() }),
+        },
+        () => <button type="button">Accounts</button>,
+      );
+    },
+  });
+  await provider;
+  await vi.waitFor(() => expect(slot()?.textContent).toBe("Accounts"));
+  await provider.dispose();
+  await vi.waitFor(() => expect(slot()?.childElementCount).toBe(0));
+  expect(frame.box.querySelector("#desk-classic")).toBe(home);
+});
+
 test("the live desk adds and removes page shortcuts as their owners change", async () => {
   root.layout.go("/");
   await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic")).not.toBeNull());

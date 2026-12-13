@@ -60,10 +60,6 @@ interface Setup {
   readonly drawn?: Map<string, number>;
   readonly go?: (address: string) => void;
   readonly openApp?: (id: string) => void;
-  readonly openMe?: () => void;
-  readonly login?: () => void;
-  readonly canLogin?: boolean;
-  readonly avatar?: { readonly file: { readonly hash: string; readonly mime: string; readonly size: number } };
   readonly ui?: Cell<Ui>;
   readonly wide?: boolean;
   readonly turns?: Cell<Turn>;
@@ -111,9 +107,6 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
   root = createRoot(box);
   const kit = standardKit({
     useMe: hookOf<Me>({ did: "me" in setup ? setup.me : "did:zu:ada" }),
-    useAvatar: ((_did: string, pick?: unknown) =>
-      typeof pick === "function" ? (pick as (v: Setup["avatar"]) => unknown)(setup.avatar) : setup.avatar) as Props["useAvatar"],
-    useFile: (cid: string) => (cid ? `blob:${cid}` : undefined),
     useApps: hookOf(setup.apps ?? [entry("events", "活动"), entry("archive", "档案馆")]),
     useCity: hookOf(setup.city ?? cell<CityNow>({ did: "did:zu:city", name: "测试城", loaded: true, resident: true, roles: [] })),
     useTile: keyedOf(setup.tiles ?? new Map(), setup.drawn ?? new Map()),
@@ -154,7 +147,7 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
         {...(setup.arrangeApps ? { arrangeApps: setup.arrangeApps } : {})}
         useWidgets={hookOf(setup.widgets ?? [])}
         useNavigation={hookOf(navigation())}
-        useCanLogin={hookOf(setup.canLogin ?? true)}
+        useCanLogin={hookOf(true)}
         useTurns={hookOf(setup.turns ?? cell<Turn>({ n: 0, by: 0 }))}
         useStore={hookOf(ui)}
         actions={{
@@ -163,10 +156,10 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
           setEditing: (editing) => ui.set({ ...ui.getSnapshot(), editing, adding: editing && ui.getSnapshot().adding }),
           setAdding: (adding) => ui.set({ ...ui.getSnapshot(), adding }),
         }}
-        words={{ os: domain("os"), passport: domain("passport"), hall: domain("hall"), kernel: domain("kernel") }}
+        words={{ os: domain("os") }}
         openApp={setup.openApp ?? (() => {})}
-        openMe={setup.openMe ?? (() => {})}
-        login={setup.login ?? (() => {})}
+        openMe={() => {}}
+        login={() => {}}
         report={() => {}}
         after={() => {}}
         t={domain("pol-shell")}
@@ -276,54 +269,18 @@ test("the library lists the apps that have a tile by what each is called, narrow
   expect(box.querySelector(".library > p")?.textContent).toBe("没有找到应用");
 });
 
-test("the city's button stands in the top; someone signed in has their mark, which opens their sheet, and what apps draw; someone with no identity has 登录", async () => {
+test("Cards leaves the header to the city and identity plugins and shows personal widgets only when signed in", async () => {
   const widgets: AppTree[] = [{ key: "weather#0", plugin: "weather", view: v("p", { class: "weather" }, "晴") }];
-  const openMe = vi.fn();
-  const box = await draw({ widgets, openMe });
-  expect(box.querySelector("#desk .top > [data-factory='city.button'] + .me-slot > .me-btn")).not.toBeNull();
-  const mark = box.querySelector<HTMLButtonElement>(".me-btn") as HTMLButtonElement;
-  expect(mark.getAttribute("aria-label")).toBe("身份");
-  expect(mark.querySelector("svg.sigil")).not.toBeNull();
-  await act(async () => mark.click());
-  expect(openMe).toHaveBeenCalledTimes(1);
+  const box = await draw({ widgets });
+  expect(box.querySelector("#desk .top > [data-factory='city.button'] + .me-slot > [data-factory='identity.button']")).not.toBeNull();
   expect(box.querySelector("#desk .widgets .weather")?.textContent).toBe("晴");
-
   act(() => root?.unmount());
   root = undefined;
   document.body.replaceChildren();
-  const login = vi.fn();
-  const go = vi.fn();
-  const visitor = await draw({ me: undefined, widgets, login, go });
+  const visitor = await draw({ me: undefined, widgets });
   expect(visitor.querySelector("#desk .widgets")).toBeNull();
-  expect(visitor.querySelector(".me-btn")).toBeNull();
-  const button = visitor.querySelector<HTMLButtonElement>(".me-slot > button.login-btn") as HTMLButtonElement;
-  expect(button.textContent).toBe("登录");
-  expect(button.type).toBe("button");
-  await act(async () => button.click());
-  expect(login).toHaveBeenCalledTimes(1);
-  const signup = visitor.querySelector<HTMLButtonElement>(".me-slot > button.signup-btn") as HTMLButtonElement;
-  expect(signup.textContent).toBe("注册");
-  await act(async () => signup.click());
-  expect(go).toHaveBeenCalledWith("/new");
-  expect(openMe).toHaveBeenCalledTimes(1);
-
-  act(() => root?.unmount());
-  root = undefined;
-  document.body.replaceChildren();
-  const alone = await draw({ me: undefined, canLogin: false });
-  expect(alone.querySelector(".me-slot")?.childElementCount).toBe(0);
-});
-
-test("the desktop's top-right identity button renders the person's avatar when set and falls back to Sigil otherwise", async () => {
-  const withAvatar = await draw({ avatar: { file: { hash: "bafkreiavatar", mime: "image/webp", size: 12 } } });
-  expect(withAvatar.querySelector("#desk .me-btn img.ui-avatar")?.getAttribute("src")).toBe("blob:bafkreiavatar");
-  act(() => root?.unmount());
-  root = undefined;
-  document.body.replaceChildren();
-
-  const withSigil = await draw({});
-  expect(withSigil.querySelector("#desk .me-btn img.ui-avatar")).toBeNull();
-  expect(withSigil.querySelector("#desk .me-btn svg.sigil")).not.toBeNull();
+  expect(visitor.querySelector(".me-slot > [data-factory='identity.button']")).not.toBeNull();
+  expect(visitor.querySelector(".me-slot button")).toBeNull();
 });
 
 const cards = (box: HTMLElement): string[] =>
@@ -477,6 +434,7 @@ test("holding the home edits it: 完成 and ＋ stand in the top, a widget is ta
   expect(archive()?.hasAttribute("inert")).toBe(true);
   expect(box.querySelector(".card-place .card-face")?.hasAttribute("inert")).toBe(true);
   expect(box.querySelector("[data-factory='city.button']")).toBeNull();
+  expect(box.querySelector("[data-factory='identity.button']")).toBeNull();
   expect(box.querySelector(".top .done-btn")?.textContent).toBe("完成");
   expect(box.querySelector(".top .add-widget")?.getAttribute("aria-label")).toBe("添加小组件");
   expect(pageNames(box)).toEqual(["第 1 页：活动", "第 2 页：分享", "第 3 页：城里", "第 4 页"]);

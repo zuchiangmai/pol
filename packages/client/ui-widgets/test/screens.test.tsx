@@ -83,13 +83,12 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
       },
     });
   }
-  root.provide("uiIdentity");
-  root.set("uiIdentity", { openMe: () => {}, login: () => {} });
   await root.use(desk);
   await root.use(cards);
   root.layout.go("/");
   const page = (): HTMLElement | null => frame.box.querySelector('.pol-page > [data-slot="main"]');
   await vi.waitFor(() => expect(page()?.querySelector("#desk .pages")).not.toBeNull(), { timeout: 5000 });
+  expect(page()?.querySelector(".me-slot button")).toBeNull();
   return lines((page() as HTMLElement).innerHTML);
 }
 

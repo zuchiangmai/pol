@@ -46,12 +46,7 @@ export function apply(ctx: Context): void {
       if (animate) moved(keep);
       else keep();
     },
-    words: {
-      os: ctx.locale.bind("os") as Say,
-      passport: ctx.locale.bind("passport") as Say,
-      hall: ctx.locale.bind("hall") as Say,
-      kernel: ctx.locale.bind("kernel") as Say,
-    },
+    words: { os: ctx.locale.bind("os") as Say },
   };
   const store = deskStore();
   const paged = {

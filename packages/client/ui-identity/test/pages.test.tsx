@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 
-import { cell } from "@pol/app-kit";
+import { type CardAvatar, cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
+import type { Me } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { randomRotationSecret } from "@pol/zu";
 import { act, type ReactNode } from "react";
@@ -18,6 +19,7 @@ vi.hoisted(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 });
 
+const { IdentityButton } = await import("../src/client/button.tsx");
 const { KeyPage } = await import("../src/client/key.tsx");
 const { SaveCard } = await import("../src/client/save-card.tsx");
 const { VerifyCard } = await import("../src/client/verify.tsx");
@@ -86,6 +88,41 @@ const submit = async (root: ParentNode): Promise<void> => {
 const fill = (root: ParentNode, selector: string, value: string): void => {
   (root.querySelector(selector) as HTMLInputElement).value = value;
 };
+
+test("the home button opens the account sheet with an avatar or a fallback mark", async () => {
+  const openMe = vi.fn();
+  const avatar: CardAvatar = { file: { hash: "bafkreiavatar", mime: "image/webp", size: 12 } };
+  const show = async (picture?: CardAvatar) => {
+    const kit = standardKit({
+      useMe: hookOf<Me>({ did: DID }),
+      useFile: (cid) => (cid ? `blob:${cid}` : undefined),
+      useAvatar: ((_did: string, pick?: unknown) => (typeof pick === "function" ? pick(picture) : picture)) as Parameters<
+        typeof IdentityButton
+      >[0]["useAvatar"],
+    });
+    return draw(
+      <IdentityButton
+        useFactorySlot={() => () => null}
+        {...kit}
+        kernel={words.kernel}
+        hall={words.hall}
+        login={vi.fn()}
+        signup={vi.fn()}
+        openMe={openMe}
+        t={domain("pol-shell")}
+      />,
+    );
+  };
+  const withAvatar = await show(avatar);
+  expect(withAvatar.querySelector(".me-btn img.ui-avatar")?.getAttribute("src")).toBe("blob:bafkreiavatar");
+  const withSigil = await show();
+  expect(withSigil.querySelector(".me-btn img.ui-avatar")).toBeNull();
+  expect(withSigil.querySelector(".me-btn svg.sigil")).not.toBeNull();
+  const mark = withSigil.querySelector<HTMLButtonElement>(".me-btn");
+  expect(mark?.getAttribute("aria-label")).toBe("身份");
+  await act(async () => mark?.click());
+  expect(openMe).toHaveBeenCalledOnce();
+});
 
 function keeping() {
   let saved = 0;

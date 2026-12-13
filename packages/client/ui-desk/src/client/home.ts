@@ -2,7 +2,7 @@ import { cell } from "@pol/app-kit/source";
 import type {} from "@pol/ui-layout";
 import type {} from "@pol/ui-theme";
 import type { Context } from "cordis";
-import type { DeskFace, Say } from "./face.ts";
+import type { DeskFace } from "./face.ts";
 import type { NowFeed } from "./now-rules.ts";
 
 export const DESK = "shell.home";
@@ -13,12 +13,6 @@ export function homeFace(ctx: Context) {
   const face: DeskFace = {
     ...model,
     hooks: { ...model.hooks, now },
-    words: {
-      os: ctx.locale.bind("os") as Say,
-      passport: ctx.locale.bind("passport") as Say,
-      hall: ctx.locale.bind("hall") as Say,
-      kernel: ctx.locale.bind("kernel") as Say,
-    },
   };
   return { face, now };
 }
