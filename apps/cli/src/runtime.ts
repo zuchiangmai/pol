@@ -250,7 +250,7 @@ export async function loadInstalledAppSchema(
   const trimmed = appName.trim();
   if (trimmed === "") return undefined;
   const dataDir = resolve(options.dir && options.dir.trim() !== "" ? options.dir.trim() : defaultDataDir());
-  if (!hasMarketplaceStateOnDisk(dataDir)) return undefined;
+  if (!hasMarketplaceStateOnDisk(dataDir, options.city)) return undefined;
   const runtime = await startCommandRuntime({
     profile: "cli",
     dir: dataDir,

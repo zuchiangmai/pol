@@ -295,7 +295,8 @@ export class Session {
       if (this.cli.device) this.cli = client(this.cli.device.options, this.cli.tree);
       await this.identify(signal);
       if (signal.aborted) return;
-      if (this.cli.tree || (this.cli.device && hasMarketplaceStateOnDisk(this.cli.device.dir))) await this.refreshSchemas(signal);
+      if (this.cli.tree || (this.cli.device && hasMarketplaceStateOnDisk(this.cli.device.dir, this.cli.device.city)))
+        await this.refreshSchemas(signal);
       if (signal.aborted) return;
       this.loadingToday = signal;
       this.redraw();

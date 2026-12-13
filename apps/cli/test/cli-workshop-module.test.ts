@@ -1,10 +1,15 @@
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
+import { cacheCityResolution, setCliConfigValue } from "@pol/command/config-store";
 import { expect, test, vi } from "vitest";
 import { city, signListing } from "../../web/test/workshop-fixture.ts";
 import { startCommandRuntime } from "../src/runtime.ts";
+import { client } from "../src/tui/client.ts";
+import { Session } from "../src/tui/session.ts";
+import { TerminalTree } from "../src/tui/tree.ts";
 
 async function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "pol-reviewed-cli-"));
@@ -15,6 +20,58 @@ async function fixture() {
   const options = { dir, city, local: true, extraModules: { [`@pol-market/${listing.id}/${listing.cid}`]: load } };
   return { dir, listing, options };
 }
+
+test("CLI discovery and TUI agree on an app installed only in a visited city, including its cached URL offline", async () => {
+  const { dir, listing } = await fixture();
+  const home = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+  const origin = "https://visited.example";
+  const launch = (target: string) => startCommandRuntime({ profile: "cli", local: true, dir, city: target });
+  const runtime = await launch(home);
+  const tree = new TerminalTree();
+  const session = new Session(client({ dir, city: origin, local: true }, tree), () => {});
+  try {
+    await runtime.app.ctx.identity.commands.create.run({ submitPlc: false });
+    const did = runtime.app.ctx.keys.did();
+    expect(did).toBeTruthy();
+    const away = await launch(city);
+    try {
+      expect(away.app.ctx.activePod.appsKey).toBe(`pol.apps:${did}:${city}`);
+      await away.app.ctx.apps.install(listing, city, listing.grants);
+    } finally {
+      await away.dispose({ flush: false });
+    }
+    cacheCityResolution(dir, { did: city, origin, label: "Visited" });
+    await session.start();
+    expect(session.menuLabels).toContain("+ Ledger");
+    const run = (args: string[], envCity?: string, input = "") =>
+      spawnSync(process.execPath, [join(import.meta.dirname, "../src/main.ts"), ...args], {
+        encoding: "utf8",
+        env: { ...process.env, POL_CITY: envCity },
+        input,
+        timeout: 15_000,
+      });
+    const query = (target?: string, envCity?: string) =>
+      run(["ledger", "--schema", "--dir", dir, "--local", ...(target ? ["--city", target] : [])], envCity);
+    for (const target of [city, origin]) {
+      const response = query(target);
+      expect.soft(response.status, response.stderr).toBe(0);
+      expect.soft(response.stdout).toContain("ledger.source");
+    }
+    setCliConfigValue(dir, "city", origin);
+    expect.soft(query().stdout).toContain("ledger.source");
+    expect(run(["--list", "--json", "--dir", dir]).stdout).toContain('"ledger"');
+    expect(run(["completion", "--candidates"], undefined, ["--dir", dir].join("\0")).stdout.split("\n")).toContain("ledger");
+    for (const response of [query(undefined, home), query(home, origin)]) {
+      expect(response.status, response.stderr).toBe(1);
+      expect(JSON.parse(response.stdout)).toMatchObject({ ok: false, error: { code: "not_found" } });
+    }
+  } finally {
+    session.cancel();
+    await tree.dispose();
+    await runtime.dispose({ flush: false });
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
 
 test("CLI and MCP discover and run the installed Cordis model, including after a cold boot and an account switch", async () => {
   const { dir, listing, options } = await fixture();

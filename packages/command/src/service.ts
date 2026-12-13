@@ -45,7 +45,7 @@ import { type Context, Service } from "cordis";
 import { buildToolSchemas } from "./args.ts";
 import { settingsMetadata } from "./catalog-format.ts";
 import type { CliToolEntry } from "./cli-tools.ts";
-import { cliAppsFile, readActiveDid } from "./config-store.ts";
+import { cacheCityResolution, cliAppsFile, readActiveDid } from "./config-store.ts";
 import type { ScopedPass } from "./pass.ts";
 import type { AppSchemaEntry, CommandCatalog } from "./types.ts";
 
@@ -146,6 +146,15 @@ export function readSavedCity(dataDir: string): ResolvedCityInfo | undefined {
   }
 }
 
+function localCity(candidate: string, dataDir: string): ResolvedCityInfo {
+  if (!candidate) return readSavedCity(dataDir) ?? { did: "", label: "Polis" };
+  if (!candidate.startsWith("http://") && !candidate.startsWith("https://")) return { did: candidate, label: candidate };
+  const origin = new URL(candidate).origin;
+  const saved = readSavedCity(dataDir);
+  if (saved?.origin === origin) return saved;
+  return cacheCityResolution(dataDir, { did: "", label: origin, origin });
+}
+
 /** Resolves `--city`, `POL_CITY`, or `cli-city.json` into a `{ did, label, origin }` descriptor. */
 export async function resolveCityOption(
   rawCity: string | undefined,
@@ -155,34 +164,23 @@ export async function resolveCityOption(
 ): Promise<ResolvedCityInfo> {
   const envCity = options.useEnv === false ? "" : (process.env.POL_CITY?.trim() ?? "");
   const candidate = rawCity?.trim() || envCity || "";
-  if (candidate === "") {
-    return readSavedCity(dataDir) ?? { did: "", label: "Polis" };
-  }
-  if (candidate.startsWith("did:")) {
-    return { did: candidate, label: candidate };
-  }
-  if (candidate.startsWith("http://") || candidate.startsWith("https://")) {
+  if (!local && (candidate.startsWith("http://") || candidate.startsWith("https://"))) {
     const origin = new URL(candidate).origin;
-    if (!local) {
-      try {
-        const res = await fetch(`${origin}/.well-known/pol-city`, { signal: AbortSignal.timeout(3_000) });
-        if (res.ok) {
-          const info = (await res.json()) as { did?: unknown; name?: unknown };
-          if (typeof info.did === "string" && info.did !== "") {
-            return {
-              did: info.did,
-              label: typeof info.name === "string" && info.name !== "" ? info.name : origin,
-              origin,
-            };
-          }
+    try {
+      const res = await fetch(`${origin}/.well-known/pol-city`, { signal: AbortSignal.timeout(3_000) });
+      if (res.ok) {
+        const info = (await res.json()) as { did?: unknown; name?: unknown };
+        if (typeof info.did === "string" && info.did !== "") {
+          return {
+            did: info.did,
+            label: typeof info.name === "string" && info.name !== "" ? info.name : origin,
+            origin,
+          };
         }
-      } catch {}
-    }
-    const saved = readSavedCity(dataDir);
-    if (saved && saved.origin === origin) return saved;
-    return { did: "", label: origin, origin };
+      }
+    } catch {}
   }
-  return { did: candidate, label: candidate };
+  return localCity(candidate, dataDir);
 }
 
 function schemaOfCliTool(entry: CliToolEntry): AppSchemaEntry | undefined {
@@ -398,7 +396,8 @@ export function missingAppOutcome(appName: string): ActionOutcome<never> {
 }
 
 /** Checks whether `dataDir` contains persisted third-party apps or `app/listing` records on disk. */
-export function hasMarketplaceStateOnDisk(dataDir: string, city = ""): boolean {
+export function hasMarketplaceStateOnDisk(dataDir: string, rawCity?: string): boolean {
+  const city = localCity(rawCity?.trim() || process.env.POL_CITY?.trim() || "", dataDir).did;
   const scope = podScope(readActiveDid(dataDir), city, false);
   for (const key of new Set([scope.appsKey, podScope(scope.did, city, true).appsKey])) {
     if (!key) continue;
