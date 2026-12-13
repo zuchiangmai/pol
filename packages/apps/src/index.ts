@@ -1526,8 +1526,12 @@ export class AppsService extends Service {
       const print = (line: string): void => this.ctx.logger("apps").info(line);
       if (app.publisher !== POL) {
         if (app.code === "") throw new AppsError(`${app.name} has no bundle code`);
-        await this.preparedWorkers.get(id)?.dispose();
-        this.preparedWorkers.delete(id);
+        const previous = this.preparedWorkers.get(id);
+        if (previous) {
+          this.preparedWorkers.delete(id);
+          await previous.dispose();
+          if (!mount.current()) throw new AppsError(`${app.name} was unmounted`);
+        }
         const prepared = await prepareWorkerPlugin(app.name, app.code, {
           publisher: app.publisher,
           print,
@@ -1536,11 +1540,13 @@ export class AppsService extends Service {
             const old = outdated(inject);
             if (old !== undefined) throw new AppsError(`${app.name} ${old}`);
           },
-          onTypes: (types) => {
-            const found = readDeclaredTypes({ types });
-            if (found.length > 0) this.declaredTypes.set(id, found);
-          },
         });
+        if (!mount.current()) {
+          await prepared.dispose();
+          throw new AppsError(`${app.name} was unmounted`);
+        }
+        const found = readDeclaredTypes(prepared);
+        if (found.length > 0) this.declaredTypes.set(id, found);
         this.preparedWorkers.set(id, prepared);
         return prepared.plugin;
       }
