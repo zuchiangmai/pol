@@ -226,14 +226,15 @@ const DummyDb: WasmSqlite3Module["oo1"]["DB"] = class {
 const dummyPool: WasmOpfsPool = { pauseVfs: () => undefined, unlink: () => true };
 
 test.each([
-  ["pol-records", "NoModificationAllowedError"],
-  ["pol-records", "InvalidStateError"],
-  ["pol-sqlite", "NoModificationAllowedError"],
-  ["pol-sqlite", "InvalidStateError"],
-])("%s waits for the last file held by the outgoing tab (%s) before installing SQLite", async (name, errorName) => {
+  ["pol-records", "NoModificationAllowedError", "Previous tab is still closing"],
+  ["pol-records", "NoModificationAllowedError", "Modifications are not allowed for this document"],
+  ["pol-records", "InvalidStateError", "The object is in an invalid state."],
+  ["pol-sqlite", "NoModificationAllowedError", "Previous tab is still closing"],
+  ["pol-sqlite", "InvalidStateError", "The object is in an invalid state."],
+])("%s waits for the last file held by the outgoing tab (%s: %s) before installing SQLite", async (name, errorName, message) => {
   let elapsed = 0;
   let held = 0;
-  const busy = new DOMException("Previous tab is still closing", errorName);
+  const busy = new DOMException(message, errorName);
   const file = (until: number) => ({
     kind: "file",
     async createSyncAccessHandle() {

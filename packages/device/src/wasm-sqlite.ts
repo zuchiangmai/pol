@@ -61,7 +61,9 @@ function opfsErrorName(err: unknown): string {
 }
 
 export function isPermanentOpfsError(err: unknown): boolean {
-  if (err instanceof OpfsUnsupported || PERMANENT_OPFS_ERROR_NAMES.has(opfsErrorName(err))) return true;
+  const name = opfsErrorName(err);
+  if (err instanceof OpfsUnsupported || PERMANENT_OPFS_ERROR_NAMES.has(name)) return true;
+  if (BUSY_OPFS_ERROR_NAMES.has(name)) return false;
   const text = err instanceof Error ? err.message : String(err);
   return PERMANENT_OPFS_ERROR_TEXT.test(text);
 }
