@@ -41,8 +41,11 @@ function paragraphs(source: RecapSource, speech: readonly TranscriptSeg[], compa
     }
     while (text) {
       if (lines.length >= MAX_BLOCKS) return;
-      const to = /[\uD800-\uDBFF]/.test(text.charAt(MAX_PARAGRAPH - 1)) ? MAX_PARAGRAPH - 1 : MAX_PARAGRAPH;
-      lines.push({ t: cue.t, block: { kind: "paragraph", timeLabel, ...(slide ? { slide } : {}), text: text.slice(0, to) } });
+      const width = Math.ceil(text.length / Math.ceil(text.length / MAX_PARAGRAPH));
+      const to = width < text.length && /[\uD800-\uDBFF]/.test(text.charAt(width - 1)) ? width - 1 : width;
+      const part = text.slice(0, to);
+      if (!part.trim()) throw new Error("The transcript contains an oversized blank section. Check the original recording.");
+      lines.push({ t: cue.t, block: { kind: "paragraph", timeLabel, ...(slide ? { slide } : {}), text: part } });
       text = text.slice(to);
     }
   }

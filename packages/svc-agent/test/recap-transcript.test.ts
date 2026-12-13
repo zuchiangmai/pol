@@ -103,3 +103,12 @@ test("placing an image over an unchanged transcript cannot pass as an edited art
   const unedited = { edition: "story", blocks: [{ kind: "image", asset: 1 }, ...cues.map(({ text }) => ({ kind: "paragraph", text }))] };
   expect(() => bindRecapEdition(source, unedited, [], cues)).toThrow(/edited article/i);
 });
+
+test("a trailing space just past a block boundary does not make Post reject the whole transcript", () => {
+  for (const n of [4993, 9993]) {
+    const words = `${"x".repeat(n)} `;
+    const result = deliver(source, [{ ...opening, t: 0, sp: "", text: words }]);
+    const draft = readRecapEdition(JSON.stringify(result), source);
+    expect(draft?.blocks.map((b) => b.text).join("")).toBe(`[0:00] ${words}`);
+  }
+});
