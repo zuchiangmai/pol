@@ -1,9 +1,10 @@
 import type { AppEntry, MainProps } from "@pol/ui";
 import { forSome, groundOf, hasTile, type Look, markClass, markIcon, tileFor } from "@pol/ui-kit/app-look";
+import { AddTile, PageTile } from "@pol/ui-kit/app-tile";
 import { Button } from "@pol/ui-kit/button";
 import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
-import { AddTile, AppTile, Library, usePager } from "./app-tiles.tsx";
+import { AppTile, Library, usePager } from "./app-tiles.tsx";
 import type { DeskFace } from "./face.ts";
 import { useCount, usePress, useTurns } from "./now-motion.ts";
 import {
@@ -93,6 +94,7 @@ export function NowPage(props: NowProps): ReactNode {
   const feed = useNow((f) => f);
   const view = useMemo(() => nowOf(feed, me, reviewer), [feed, me, reviewer]);
   const shown = useShownApps(props);
+  const { tiles, add } = props.useNavigation((links) => links);
   const named = (name: string): AppEntry | undefined => shown.find((a) => a.name === name);
   const bulletin = named("bulletin");
   const garden = named("garden");
@@ -152,12 +154,9 @@ export function NowPage(props: NowProps): ReactNode {
           {garden && me !== undefined ? <Mine app={garden} me={me} useLooks={useLooks} i={nextIn()} {...tile} /> : null}
         </section>
         <nav className="nw-page nw-icons" aria-label={pages[1]}>
-          <button className="tile" type="button" onClick={() => go("/passport")}>
-            <span className="tile-mark p-passport">
-              <Icon name="p-passport" />
-            </span>
-            <span className="tile-name">{words.passport("Passport")}</span>
-          </button>
+          {tiles.map(({ key, title, icon, path }) => (
+            <PageTile key={key} title={title} icon={icon} open={() => go(path)} />
+          ))}
           {shown.map((app) => (
             <AppTile
               key={app.id}
@@ -169,7 +168,7 @@ export function NowPage(props: NowProps): ReactNode {
               activateApp={props.activateApp}
             />
           ))}
-          <AddTile go={go} words={words} t={t} />
+          {add ? <AddTile {...add} open={() => go(add.path)} /> : null}
         </nav>
         <Library apps={shown} useLooks={useLooks} useStore={useStore} actions={actions} openApp={openApp} t={t} />
       </div>

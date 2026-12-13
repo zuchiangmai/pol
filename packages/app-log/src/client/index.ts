@@ -81,6 +81,12 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.layout.page({
     key: KEY,
     exact: ["/settings/log"],
+    navigation: {
+      order: 50,
+      terms: "log records signatures",
+      label: () => domain("pol-shell")("Signed Records"),
+      picture: { art: "stele" },
+    },
     prefixes: ["/settings/log/"],
     title: () => tVault("Signed Records"),
     wide: true,

@@ -100,7 +100,6 @@ export function apply(ctx: Context): void {
     kernel: domain("kernel"),
     passport: domain("passport"),
     "pol-passport": domain("pol-passport"),
-    kiln: domain("kiln"),
   };
   const preload = (appName: string): void => {
     const apps = ctx.get("apps", false) as { warmByName?: (name: string) => void } | undefined;
@@ -140,7 +139,7 @@ export function apply(ctx: Context): void {
   }, "ui-city.command-shortcut");
 
   const mark: CityMarkFace = {
-    hooks: { mark: model.sources.mark, switchApps, sheet: model.sources.sheet, viewportWidth },
+    hooks: { mark: model.sources.mark, switchApps, navigation: ctx.layout.navigation, sheet: model.sources.sheet, viewportWidth },
     words,
     open: model.open,
     need: model.need,
@@ -180,8 +179,7 @@ export function apply(ctx: Context): void {
     },
   });
   const commandFace: CommandPaletteFace = {
-    hooks: { commandOpen, switchApps },
-    words,
+    hooks: { commandOpen, switchApps, navigation: ctx.layout.navigation },
     close: () => commandOpen.set(false),
     shortcut,
     preload,

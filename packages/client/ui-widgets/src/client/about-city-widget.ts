@@ -1,5 +1,6 @@
 import { cell, isSource, type Source } from "@pol/app-kit/source";
 import type { AppsService } from "@pol/apps";
+import { forPerson } from "@pol/contract/market";
 import type { DeskModel } from "@pol/ui-desk/model";
 import type { Context } from "cordis";
 import type { DeskWidget } from "../model.ts";
@@ -149,6 +150,16 @@ export function registerAboutCity(ctx: Context, tShell: (key: string, params?: R
     const visiting = !signedOut && (Boolean(sheet?.visiting) || standing === "visiting" || standing === "waiting");
     const apps = (ctx.get("apps", false) as AppsService | undefined)?.list() ?? [];
     const appCount = apps.filter((app) => app.enabled).length;
+    const here = ctx.get("city", false)?.now?.();
+    const viewer = !signedOut && here?.loaded ? { resident: here.resident, roles: new Set(here.roles) } : undefined;
+    const links = new Map<string, string>();
+    for (const app of apps) {
+      if (app.publisher !== "pol" || !app.enabled || app.desk === false || app.error !== undefined) continue;
+      if (forPerson(app.for ?? [], viewer)) links.set(app.name, ctx.layout.appBase(app));
+    }
+    for (const page of desk.hooks.navigation.getSnapshot().pages) {
+      if (page.widget && (!page.widget.signed || !signedOut)) links.set(page.widget.name, page.path);
+    }
     const { residentCount, eventCount, spaceCount } = readCityCounts(ctx);
     return {
       did,
@@ -159,6 +170,7 @@ export function registerAboutCity(ctx: Context, tShell: (key: string, params?: R
       waiting,
       signedOut,
       appCount,
+      links,
       ...(residentCount !== undefined ? { residentCount } : {}),
       ...(eventCount !== undefined ? { eventCount } : {}),
       ...(spaceCount !== undefined ? { spaceCount } : {}),
@@ -178,6 +190,8 @@ export function registerAboutCity(ctx: Context, tShell: (key: string, params?: R
       prev.waiting === next.waiting &&
       prev.signedOut === next.signedOut &&
       prev.appCount === next.appCount &&
+      prev.links.size === next.links.size &&
+      [...next.links].every(([name, path]) => prev.links.get(name) === path) &&
       prev.residentCount === next.residentCount &&
       prev.eventCount === next.eventCount &&
       prev.spaceCount === next.spaceCount
@@ -196,7 +210,7 @@ export function registerAboutCity(ctx: Context, tShell: (key: string, params?: R
 
   const kernelSay = ctx.locale.bind("kernel") as (key: string) => string;
   const face: AboutCityFace = {
-    hooks: { about },
+    hooks: { about, canLogin: desk.hooks.canLogin },
     login: () => desk.login(),
     signup: () => (desk.signup ? desk.signup() : ctx.layout.go("/new")),
     openCity: () => getUiCity()?.model?.open?.(),
@@ -277,6 +291,7 @@ export function registerAboutCity(ctx: Context, tShell: (key: string, params?: R
   };
 
   updateRegistration();
+  const offNavigation = desk.hooks.navigation.subscribe(sync);
   const offApps = ctx.on("apps/changed", () => {
     wireSources();
     sync();
@@ -300,6 +315,7 @@ export function registerAboutCity(ctx: Context, tShell: (key: string, params?: R
   });
 
   return () => {
+    offNavigation();
     offApps();
     offCityChanged();
     offKeys();

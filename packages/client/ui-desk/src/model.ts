@@ -1,6 +1,18 @@
 import type { Source } from "@pol/contract/source";
 import type { View } from "@pol/contract/view";
 import type { Looks } from "@pol/ui-kit/app-look";
+import type { PageLink } from "@pol/ui-layout";
+
+export function deskLinks(links: readonly PageLink[]) {
+  const tiles = links.flatMap(({ key, desk, picture, title, path }) =>
+    desk === "tile" && "app" in picture ? [{ key, title, path, icon: picture.app.icon }] : [],
+  );
+  const target = links.find((link) => link.add);
+  const add = target?.add && { ...target.add, path: target.path };
+  return { tiles, add, pages: links };
+}
+
+export type DeskNavigation = ReturnType<typeof deskLinks>;
 
 declare module "cordis" {
   interface Context {
@@ -24,6 +36,7 @@ export interface AppTree {
  */
 export interface DeskModel {
   readonly hooks: {
+    readonly navigation: Source<DeskNavigation>;
     /** How each installed app looks on its tile, by the app's ID. */
     readonly looks: Source<Looks>;
     /** What apps published by others draw into home.apps, while the home is shown to someone signed in. */

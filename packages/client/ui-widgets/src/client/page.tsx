@@ -2,9 +2,10 @@ import type { HomeLayout } from "@pol/apps";
 import type { Standing } from "@pol/contract/market";
 import { forPerson } from "@pol/contract/market";
 import type { AppEntry, EntryProps, Source, SourceHook } from "@pol/ui";
-import type { DeskModel } from "@pol/ui-desk/model";
+import type { DeskModel, DeskNavigation } from "@pol/ui-desk/model";
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { groundOf, type Look, type Looks, markClass, markColors, markIcon } from "@pol/ui-kit/app-look";
+import { AddTile, PageTile } from "@pol/ui-kit/app-tile";
 import { Button } from "@pol/ui-kit/button";
 import { ContextMenu, type ContextMenuEntry } from "@pol/ui-kit/context-menu";
 import type { DeskMark } from "@pol/ui-kit/desk-card";
@@ -50,8 +51,8 @@ import {
 } from "../home.ts";
 import type { DeskEditApp, DeskWidgetOwner, WidgetOffer, WidgetOption, WidgetShape } from "../model.ts";
 import type { WidgetChoices } from "../offers.ts";
-import { type CardSize, PAGE_COLUMNS, PAGE_ROWS, type PlaceSize, pagesOf, spansOf, tiledIds, widgetsFrom } from "../tiles.ts";
-import { AddTile, AppTile, Library, usePager } from "./app-tiles.tsx";
+import { type CardSize, PAGE_COLUMNS, PAGE_ROWS, pagesOf, spansOf, tiledIds, widgetsFrom } from "../tiles.ts";
+import { AppTile, Library, usePager } from "./app-tiles.tsx";
 import { ChoiceSheet } from "./choice-sheet.tsx";
 import { PageSheet } from "./page-sheet.tsx";
 import "@pol/ui-kit/kiln.css";
@@ -107,6 +108,7 @@ export function DeskFrame({
   useAvatar,
   useFile,
   useApps,
+  useNavigation,
   useCity,
   useTile,
   useLooks,
@@ -211,6 +213,7 @@ export function DeskFrame({
         renderSlot={renderSlot}
         signed={me !== undefined}
         useApps={useApps}
+        useNavigation={useNavigation}
         useCity={useCity}
         useTile={useTile}
         useLooks={useLooks}
@@ -241,6 +244,7 @@ export type HomeProps = Pick<
   DeskProps,
   | "renderSlot"
   | "useApps"
+  | "useNavigation"
   | "useCity"
   | "useTile"
   | "useLooks"
@@ -262,20 +266,19 @@ export type HomeProps = Pick<
   | "t"
 > & { readonly signed: boolean; readonly tail: ReactNode; readonly onQuickScale: (open: boolean) => void };
 
-interface Place {
-  readonly key: string;
-  readonly size: PlaceSize;
-  readonly app?: AppEntry;
-}
+type Place =
+  | { readonly key: string; readonly app: AppEntry }
+  | { readonly key: string; readonly tile: DeskNavigation["tiles"][number] }
+  | { readonly key: string; readonly add: NonNullable<DeskNavigation["add"]> };
 
-const PASSPORT: Place = { key: "shell.passport", size: "icon" };
-const ADD: Place = { key: "shell.add", size: "icon" };
 const PER_PAGE = PAGE_COLUMNS * PAGE_ROWS;
 const BARE = ".page, .shelf, .shelf-grid";
 const GRID = { "--cols": PAGE_COLUMNS, "--rows": PAGE_ROWS } as CSSProperties;
 
 export interface Shown {
   readonly shown: readonly AppEntry[];
+  readonly links: DeskNavigation;
+  readonly builtIn: ReadonlyMap<string, ShellWidget>;
   readonly offers: readonly WidgetOffer[];
   readonly home: HomeLayout;
   readonly pages: readonly ShownPage[];
@@ -286,12 +289,13 @@ export interface Shown {
 export function useShown(
   {
     useApps,
+    useNavigation,
     useCity,
     useLooks,
     useOffers,
     useHome,
     useAppOrder = defaultUseAppOrder,
-  }: Pick<DeskProps, "useApps" | "useCity" | "useLooks" | "useOffers" | "useHome" | "useAppOrder">,
+  }: Pick<DeskProps, "useApps" | "useNavigation" | "useCity" | "useLooks" | "useOffers" | "useHome" | "useAppOrder">,
   signed: boolean,
   editing: boolean,
 ): Shown {
@@ -315,21 +319,29 @@ export function useShown(
       .filter((id) => looks[id]?.error !== undefined)
       .join(" "),
   );
+  const links = useNavigation((items) => items);
+  const builtIn = useMemo(() => {
+    const items = new Map<string, ShellWidget>([["city", { mark: { icon: "p-acropolis", color: "clay" } }]]);
+    for (const page of links.pages) {
+      const entry = page.widget;
+      if (entry && (signed || !entry.signed)) items.set(entry.name, { mark: entry.mark, path: page.path, title: page.title });
+    }
+    return items;
+  }, [links, signed]);
   const offered = useOffers((list) => list);
   const stored = useHome((home) => home);
   const viewer = signed ? here : undefined;
   const usable = useMemo(() => {
     const down = new Set(failed.split(" "));
-    const builtIn = Object.keys(BUILT_IN).filter((name) => signed || name !== "vault");
-    const names = new Set([...builtIn, ...shown.filter((app) => widgetsFrom(app) && !down.has(app.id)).map((app) => app.name)]);
+    const names = new Set([...builtIn.keys(), ...shown.filter((app) => widgetsFrom(app) && !down.has(app.id)).map((app) => app.name)]);
     return offered.filter((offer) => names.has(offer.app) && (signed || forPerson(offer.for ?? [], undefined)));
-  }, [offered, shown, signed, failed]);
+  }, [offered, shown, signed, failed, builtIn]);
   const home = useMemo(() => homeOf(signed ? stored : undefined, usable), [signed, stored, usable]);
   const pages = useMemo(() => pagesFor(home, usable, viewer, editing), [home, usable, viewer, editing]);
   const offers = useMemo(() => usable.filter((offer) => forPerson(offer.for ?? [], viewer)), [usable, viewer]);
   const rows = useMemo(() => (signed ? pageRowsFor(home, usable, viewer) : []), [signed, home, usable, viewer]);
   const byName = useMemo(() => new Map(shown.map((app) => [app.name, app])), [shown]);
-  return { shown, offers, home, pages, rows, byName };
+  return { shown, offers, home, pages, rows, byName, links, builtIn };
 }
 
 const PAGE_TITLES: Readonly<Record<string, (t: T) => string>> = {
@@ -372,7 +384,7 @@ export function useHomeEdit(
     words,
     t,
   }: Pick<HomeProps, "renderSlot" | "useStore" | "useLooks" | "useChoices" | "actions" | "arrangeHome" | "words" | "t">,
-  { home, offers, shown, pages, rows, byName }: Pick<Shown, "home" | "offers" | "shown" | "pages" | "rows" | "byName">,
+  { home, offers, shown, pages, rows, byName, builtIn }: Pick<Shown, "home" | "offers" | "shown" | "pages" | "rows" | "byName" | "builtIn">,
   signed: boolean,
   grid: ScreenGrid,
   wide = false,
@@ -387,13 +399,13 @@ export function useHomeEdit(
   const adding = useStore((state) => state.adding) && editing;
   const withMark = useMemo(
     (): DeskEditApp[] => [
-      ...Object.entries(BUILT_IN).flatMap(([name, look]) => {
+      ...[...builtIn].flatMap(([name, { mark: look }]) => {
         const first = offers.find((offer) => offer.app === name);
         return first ? [{ id: name, name, title: first.name, look }] : [];
       }),
       ...shown.filter((app) => offers.some((offer) => offer.app === app.name)),
     ],
-    [shown, offers],
+    [shown, offers, builtIn],
   );
   const titleOf = (page: string | undefined): string | undefined => (page === undefined ? undefined : pageTitle(page, t));
   const say = (line: Omit<Said, "n"> | undefined): void => setSaid(line ? { ...line, n: (said?.n ?? 0) + 1 } : undefined);
@@ -455,6 +467,7 @@ export function useHomeEdit(
               widget={chosen}
               page={pageOf(home, chosen.id) ?? ""}
               appId={byName.get(chosen.app)?.id}
+              system={builtIn.get(chosen.app)}
               size={drawnSize(chosen.shape)}
               useLooks={useLooks}
               draw={(owner) => renderSlot("desk.widget", owner, { only: chosen.id })}
@@ -508,6 +521,7 @@ export function useHomeEdit(
                   widget={{ ...offer, shape }}
                   page={target}
                   appId={byName.get(offer.app)?.id}
+                  system={builtIn.get(offer.app)}
                   size={drawnSize(shape)}
                   useLooks={useLooks}
                   draw={(owner) => renderSlot("desk.widget", owner, { only: id })}
@@ -604,7 +618,7 @@ export function useQuickLook(
     words,
     t,
   }: Pick<HomeProps, "renderSlot" | "useLooks" | "useQuicks" | "go" | "openApp" | "onQuickScale" | "words" | "t">,
-  { pages, offers, byName }: Pick<Shown, "pages" | "offers" | "byName">,
+  { pages, offers, byName, builtIn }: Pick<Shown, "pages" | "offers" | "byName" | "builtIn">,
   editing: boolean,
 ): QuickDesk {
   const quicks = useQuicks((set) => set);
@@ -632,12 +646,13 @@ export function useQuickLook(
     if (!widget) return undefined;
     const appEntry = byName.get(widget.app);
     const appId = appEntry?.id;
-    const look = (appId !== undefined ? looks[appId] : undefined) ?? BUILT_IN[widget.app];
+    const page = builtIn.get(widget.app);
+    const look = (appId !== undefined ? looks[appId] : undefined) ?? page?.mark;
     if (!look) return undefined;
     const mark: DeskMark = { icon: markIcon(look), ground: markClass(look), colors: markColors(look) };
-    const builtHref = BUILT_IN_HREF[widget.app];
+    const builtHref = page?.path;
     const openFull = appId !== undefined ? () => openApp(appId) : builtHref !== undefined ? () => go(builtHref) : undefined;
-    const appTitle = appEntry?.title ?? (widget.app === "passport" ? words.passport("Passport") : undefined);
+    const appTitle = appEntry?.title ?? page?.title;
     const openFullTitle = appTitle ? `${t("Open {app}", { app: appTitle })} ↗` : undefined;
     return {
       widget,
@@ -648,7 +663,7 @@ export function useQuickLook(
       readOriginRect: picked.readOriginRect,
       ...(openFull ? { openFull } : {}),
     };
-  }, [picked, editing, quicks, pages, offers, byName, looks, openApp, go, words, t]);
+  }, [picked, editing, quicks, pages, offers, byName, looks, openApp, go, builtIn, t]);
 
   useEffect(() => {
     if (picked !== undefined && activeOpen === undefined) {
@@ -701,6 +716,7 @@ function Pages({
   renderSlot,
   signed,
   useApps,
+  useNavigation,
   useCity,
   useTile,
   useLooks,
@@ -723,8 +739,8 @@ function Pages({
   tail,
 }: HomeProps): ReactNode {
   const editingNow = useStore((state) => state.editing) && signed;
-  const shownNow = useShown({ useApps, useCity, useLooks, useOffers, useHome, useAppOrder }, signed, editingNow);
-  const { shown, pages, byName } = shownNow;
+  const shownNow = useShown({ useApps, useNavigation, useCity, useLooks, useOffers, useHome, useAppOrder }, signed, editingNow);
+  const { shown, pages, byName, links, builtIn } = shownNow;
   const edit = useHomeEdit({ renderSlot, useStore, useLooks, useChoices, actions, arrangeHome, words, t }, shownNow, signed, PHONE_GRID);
   const quick = useQuickLook({ renderSlot, useLooks, useQuicks, go, openApp, onQuickScale, words, t }, shownNow, edit.editing);
   const arrange = useArrange(pages, edit.editing, PHONE_GRID, edit);
@@ -739,8 +755,16 @@ function Pages({
   });
   const screens = useMemo(() => screensOf(arrange.pages, PHONE_GRID, edit.editing), [arrange.pages, edit.editing]);
   const icons = useMemo(
-    () => pagesOf([PASSPORT, ...tileArrange.apps.map((app): Place => ({ key: app.id, size: "icon", app })), ADD], PER_PAGE),
-    [tileArrange.apps],
+    () =>
+      pagesOf<Place>(
+        [
+          ...links.tiles.map((tile) => ({ key: tile.key, tile })),
+          ...tileArrange.apps.map((app) => ({ key: app.id, app })),
+          ...(links.add ? [{ key: "shell.add", add: links.add }] : []),
+        ],
+        PER_PAGE,
+      ),
+    [tileArrange.apps, links],
   );
   const { page, hold, turned, turn } = usePager({ useStore, actions });
   const turnTo = useTurnToPage(screens, turn);
@@ -766,6 +790,7 @@ function Pages({
                 widget={widget}
                 page={screen.page}
                 appId={byName.get(widget.app)?.id}
+                system={builtIn.get(widget.app)}
                 useLooks={useLooks}
                 renderSlot={renderSlot}
                 edit={edit}
@@ -786,14 +811,9 @@ function Pages({
         {icons.map((places, n) => (
           <section key={places[0]?.key ?? n} className="page" aria-label={label(screens.length + n + 1)} {...held}>
             {places.map((place) =>
-              place === PASSPORT ? (
-                <button key={place.key} className="tile" type="button" inert={still} onClick={() => go("/passport")}>
-                  <span className="tile-mark p-passport">
-                    <Icon name="p-passport" />
-                  </span>
-                  <span className="tile-name">{words.passport("Passport")}</span>
-                </button>
-              ) : place.app ? (
+              "tile" in place ? (
+                <PageTile key={place.key} title={place.tile.title} icon={place.tile.icon} open={() => go(place.tile.path)} still={still} />
+              ) : "app" in place ? (
                 <AppTile
                   key={place.key}
                   app={place.app}
@@ -806,7 +826,7 @@ function Pages({
                   grip={signed ? tileArrange.grip(place.app.id) : undefined}
                 />
               ) : (
-                <AddTile key={place.key} go={go} words={words} t={t} still={edit.editing} />
+                <AddTile key={place.key} {...place.add} open={() => go(place.add.path)} still={edit.editing} />
               ),
             )}
             {screens.length === 0 && n === 0 ? tail : null}
@@ -855,21 +875,17 @@ function Pages({
   );
 }
 
-const BUILT_IN: Readonly<Record<string, Pick<Look, "icon" | "color">>> = {
-  city: { icon: "p-acropolis", color: "clay" },
-  passport: { icon: "p-passport", color: "blue" },
-  vault: { icon: "p-pithos", color: "ink" },
-};
-
-const BUILT_IN_HREF: Readonly<Record<string, string>> = {
-  passport: "/passport",
-  vault: "/vault",
-};
+interface ShellWidget {
+  readonly mark: Pick<Look, "icon" | "color">;
+  readonly path?: string;
+  readonly title?: string;
+}
 
 interface CardPlaceProps {
   readonly widget: WidgetOffer;
   readonly page: string;
   readonly appId: string | undefined;
+  readonly system?: ShellWidget | undefined;
   readonly size: CardSize;
   readonly useLooks: SourceHook<Looks>;
   readonly draw: (owner: DeskWidgetOwner) => ReactNode;
@@ -885,6 +901,7 @@ export function CardPlace({
   widget,
   page,
   appId,
+  system,
   size,
   useLooks,
   draw,
@@ -896,7 +913,7 @@ export function CardPlace({
   menu,
 }: CardPlaceProps): ReactNode {
   const own = useLooks((looks): Look | undefined => (appId === undefined ? undefined : looks[appId]));
-  const look = own ?? BUILT_IN[widget.app];
+  const look = own ?? system?.mark;
   if (look === undefined) return null;
   const mark: DeskMark = { icon: markIcon(look), ground: markClass(look), colors: markColors(look) };
   const place = (
@@ -948,7 +965,7 @@ export function CardPlace({
 const PHONE_SPANS: Spans = (shape) => spansOf(drawnSize(shape));
 const PHONE_GRID: ScreenGrid = { columns: PAGE_COLUMNS, rows: PAGE_ROWS, spans: PHONE_SPANS, dense: false };
 
-type HomeCardProps = Pick<CardPlaceProps, "widget" | "page" | "appId" | "useLooks"> &
+type HomeCardProps = Pick<CardPlaceProps, "widget" | "page" | "appId" | "system" | "useLooks"> &
   Pick<DeskProps, "renderSlot"> & {
     readonly edit: HomeEdit;
     readonly arrange: Arranging;
@@ -982,7 +999,7 @@ export function widgetMenu(widget: WidgetOffer, edit: HomeEdit, arrange: Arrangi
   return [...set, ...sized, ...begin, { kind: "action", label: t("Remove Widget"), danger: true, onSelect: () => edit.takeOff(widget) }];
 }
 
-export function HomeCard({ widget, page, appId, useLooks, renderSlot, edit, arrange, quick, t }: HomeCardProps): ReactNode {
+export function HomeCard({ widget, page, appId, system, useLooks, renderSlot, edit, arrange, quick, t }: HomeCardProps): ReactNode {
   const editing = edit.editing;
   const menu = widgetMenu(widget, edit, arrange, t);
   const canQuick = !editing && quick?.has(widget.id) === true;
@@ -991,6 +1008,7 @@ export function HomeCard({ widget, page, appId, useLooks, renderSlot, edit, arra
       widget={widget}
       page={page}
       appId={appId}
+      system={system}
       size={drawnSize(widget.shape)}
       useLooks={useLooks}
       draw={(owner) => renderSlot("desk.widget", owner, { only: widget.id })}

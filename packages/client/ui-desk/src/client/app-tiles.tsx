@@ -1,11 +1,9 @@
 import type { AppEntry, SourceHook } from "@pol/ui";
 import type { Look, Looks } from "@pol/ui-kit/app-look";
-import { AppLibrary, AddTile as PlusTile, AppTile as Tile } from "@pol/ui-kit/app-tile";
+import { AppLibrary, AppTile as Tile } from "@pol/ui-kit/app-tile";
 import { type Pager, usePager as usePages } from "@pol/ui-kit/pager";
 import type { ReactNode } from "react";
 import type { DeskFace, DeskProps } from "./face.ts";
-
-type T = DeskProps["t"];
 
 interface AppTileProps {
   readonly app: AppEntry;
@@ -22,10 +20,6 @@ export function AppTile({ app, useLooks, useTile, openApp, warmApp, activateApp,
   const said = useTile(app.name, (tile) => tile);
   if (look === undefined) return null;
   return <Tile app={app} look={look} said={said} open={openApp} warm={warmApp} activate={activateApp} still={still} />;
-}
-
-export function AddTile({ go, words, t, still }: Pick<DeskProps, "go" | "words"> & { readonly t: T; readonly still?: boolean }): ReactNode {
-  return <PlusTile name={words.os("Add Apps")} title={t("Install apps from Workshop")} open={() => go("/workshop")} still={still} />;
 }
 
 type LibraryProps = Pick<DeskProps, "useLooks" | "useStore" | "actions" | "openApp" | "t"> & {

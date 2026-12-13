@@ -23,7 +23,7 @@ export function tiledIds(
 export const PAGE_COLUMNS = 4;
 export const PAGE_ROWS = 6;
 
-export type PlaceSize = "icon" | CardSize;
+type PlaceSize = "icon" | CardSize;
 export type CardSize = "small" | "medium" | "large";
 
 const SPANS: Readonly<Record<PlaceSize, readonly [columns: number, rows: number]>> = {

@@ -12,6 +12,7 @@ import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as cards from "../src/client/index.ts";
+import { mountPages } from "./navigation.ts";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
@@ -59,6 +60,7 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
     root.set(`model.${appName}`, { sources: {}, tile: cell(sig) });
   }
   const frame = await framed(root, { city: data.CITY, label: data.CITY_NAME });
+  mountPages(root);
   if (widgets) {
     for (const widget of data.WIDGETS) {
       await root.use({

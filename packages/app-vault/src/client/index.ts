@@ -102,6 +102,13 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.layout.page({
     key: KEY,
     exact: [VAULT_HOME, "/settings/pod", "/vault"],
+    navigation: {
+      order: 40,
+      terms: "vault pod backup data",
+      label: () => domain("pol-shell")("Data Vault"),
+      picture: { art: "pithos" },
+      widget: { name: "vault", mark: { icon: "p-pithos", color: "ink" }, signed: true },
+    },
     prefixes: [`${VAULT_HOME}/`, "/vault/"],
     title: () => tVault("Vault"),
     wide: true,

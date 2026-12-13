@@ -35,7 +35,19 @@ export function apply(ctx: Context): void {
     setDown: (app: string, on: boolean) => ignore(cmds.setDown({ app, on })),
   };
 
-  layout.page({ key: KEY, exact: [BASE], prefixes: [`${BASE}/`], title: () => say("kiln")("Workshop"), wide: true });
+  layout.page({
+    key: KEY,
+    exact: [BASE],
+    navigation: {
+      order: 10,
+      add: () => ({ name: say("os")("Add Apps"), title: say("pol-shell")("Install apps from Workshop") }),
+      terms: "workshop store apps",
+      picture: { art: "stoa", ground: "kiln" },
+    },
+    prefixes: [`${BASE}/`],
+    title: () => say("kiln")("Workshop"),
+    wide: true,
+  });
   const listedApps = derive([model.sources.market], (m): ReadonlyMap<string, KnownListing> => {
     const byName = new Map<
       string,
