@@ -648,7 +648,6 @@ describe("Option 2 split recording finder UI in AddSheet and Event materials", (
         card={vi.fn(async () => null)}
         preview={() => ""}
         unpreview={() => undefined}
-        tidy={vi.fn(async () => null)}
         firstPage={vi.fn(async () => "")}
       />,
     );

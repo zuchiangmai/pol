@@ -37,6 +37,8 @@ import {
 } from "@pol/app-kit";
 import { type ArticleFile, articleBytes, readArticle } from "./article.ts";
 import { readCaptions } from "./captions.ts";
+import { CATALOG_TEXT, type CatalogSource, catalogLanguages } from "./catalog.ts";
+import { catalogQueue } from "./catalog-jobs.ts";
 import { archiveCommands } from "./commands.ts";
 import { type ArchiveFiles, filesOf, type KeptFile } from "./files.ts";
 import {
@@ -84,6 +86,7 @@ import {
 import {
   Articles,
   AutoCollects,
+  type CatalogJob,
   Channels,
   Comments,
   Connects,
@@ -706,7 +709,7 @@ export function archiveOf(
     "archive.files",
   );
   void localReady(slice).then(triggerSync, () => undefined);
-  void readPref().catch(() => undefined);
+  const preferencesReady = readPref().catch(() => undefined);
 
   const currentWorld = (): World => {
     archive.getSnapshot();
@@ -920,7 +923,7 @@ export function archiveOf(
     },
     "archive.fill",
   );
-  const fillingCards = new Set<string>();
+  const fillingCards = new Map<string, Promise<void>>();
 
   const loadLinkCaches = async (cids?: readonly string[]): Promise<void> => {
     const targetCids =
@@ -939,6 +942,139 @@ export function archiveOf(
     const mine = await Edits.list(ctx.store, { to: to(), by: me(), key: ref });
     return mine[0]?.body ?? {};
   };
+
+  let editing = Promise.resolve();
+  const writeEdit = (ref: string, merge: (was: Edit) => Edit | undefined): Promise<void> => {
+    const author = me();
+    const city = to();
+    const next = editing.then(async () => {
+      const was = await myEdit(ref);
+      if (fillDisposed || me() !== author || to() !== city) return;
+      const body = merge(was);
+      if (!body) return;
+      await Edits.put(ctx.store, { key: ref, to: city, body });
+      await load();
+    });
+    editing = next.catch(() => undefined);
+    return next;
+  };
+
+  const retrieveCard = async (b: ArcBlock, city: string): Promise<void> => {
+    const stopped = () => fillDisposed || me() !== b.by || to() !== city || currentWorld().blocks.get(b.id)?.state === "drop";
+    let linkHost = "";
+    try {
+      linkHost = new URL(b.url).hostname
+        .toLowerCase()
+        .replace(/^www\./, "")
+        .replace(/^m\./, "");
+    } catch {
+      return;
+    }
+    const linkOnlySocial = linkHost === "instagram.com" || linkHost === "facebook.com" || linkHost === "fb.watch";
+    const initialWas = await myEdit(b.ref);
+    const wantText = b.desc === "" && b.site === "";
+    const wantCache = !linkOnlySocial && !initialWas.cache && b.body === "";
+    const wantPic = !linkOnlySocial && b.pic === "" && initialWas.bare !== true && !initialWas.pic;
+    if (!wantText && !wantCache && !wantPic) return;
+    if (stopped()) return;
+    const card = await services.card(b.url, !linkOnlySocial).catch(() => null);
+    if (stopped()) return;
+    const firstServerPic = wantPic && card?.pictures && card.pictures.length > 0 ? card.pictures[0] : undefined;
+    if (card) {
+      const auto = b.title === "" || b.title === linkTitle(b.url);
+      await writeEdit(b.ref, (was) => {
+        const keepPics = !linkOnlySocial && was.bare !== true && card.pictures && card.pictures.length > 0 ? card.pictures : was.pics;
+        const keepPic = !linkOnlySocial && was.bare !== true ? (was.pic ?? firstServerPic) : was.pic;
+        const keepBody = !linkOnlySocial && b.body === "" && !was.body && card.text ? card.text.slice(0, 20_000) : was.body;
+        const keepCache = !linkOnlySocial && !was.cache && card.cache ? card.cache : was.cache;
+        const body: Edit = clean({
+          ...was,
+          desc: b.desc === "" ? card.desc?.slice(0, 400) : was.desc,
+          site: b.site === "" ? card.site?.slice(0, 80) : was.site,
+          title: card.title && auto && !was.title && card.title !== b.title ? card.title.slice(0, 120) : was.title,
+          body: keepBody,
+          cache: keepCache,
+          pic: keepPic,
+          pics: keepPics,
+        });
+        const changed =
+          body.desc !== was.desc ||
+          body.site !== was.site ||
+          body.title !== was.title ||
+          body.body !== was.body ||
+          body.cache?.file !== was.cache?.file ||
+          body.pic?.cid !== was.pic?.cid ||
+          (body.pics?.length ?? 0) !== (was.pics?.length ?? 0);
+        return changed ? body : undefined;
+      });
+    }
+    if (!wantPic || firstServerPic || stopped()) return;
+    const shotPic = services.shot ? await services.shot(b.url, stopped).catch(() => null) : null;
+    if (!shotPic || stopped()) return;
+    const latestBlock = currentWorld().blocks.get(b.id);
+    if (!latestBlock || latestBlock.state === "drop" || latestBlock.pic !== "") return;
+    await writeEdit(b.ref, (was) => (was.bare === true || was.pic ? undefined : { ...was, pic: shotPic }));
+  };
+
+  const fillCard = async (id: string): Promise<void> => {
+    const b = currentWorld().blocks.get(id);
+    if (b?.kind !== "link" || b.by !== me() || b.state === "drop") return;
+    const running = fillingCards.get(b.ref);
+    if (running) return running;
+    const work = retrieveCard(b, to()).finally(() => fillingCards.delete(b.ref));
+    fillingCards.set(b.ref, work);
+    return work;
+  };
+
+  const sameAccount = (job: CatalogJob) => job.city === to() && job.by === me();
+  const catalogTarget = (job: CatalogJob) => {
+    if (fillDisposed || !sameAccount(job) || pref.getSnapshot().tidy === false || ctx.city.now().closed !== undefined) return;
+    const b = currentWorld().blocks.get(job.id);
+    if (!b || b.by !== job.by || b.private || b.state !== "open" || b.waiting || b.catalog || b.archived) return;
+    if ((b.kind === "file" || b.kind === "link") && services.policy(job.city).on) return b;
+  };
+  const catalogJobs = catalogQueue({
+    data: ctx.data,
+    ready: Promise.all([preferencesReady, localReady(slice)]).then(() => undefined),
+    active: sameAccount,
+    waiting: (job) => !!catalogTarget(job)?.pending,
+    pause: breath,
+    async run(job) {
+      const initial = catalogTarget(job);
+      if (!initial) return;
+      if (initial.kind === "link") await fillCard(job.id).catch(() => undefined);
+      const b = catalogTarget(job);
+      if (!b || (b.kind !== "file" && b.kind !== "link")) return;
+      const text = b.kind === "file" ? job.input.text : [b.desc, b.cachedText || b.body].filter(Boolean).join("\n").slice(0, CATALOG_TEXT);
+      if (!text?.trim()) return;
+      const source: CatalogSource = { kind: b.kind, title: b.title, lang: job.input.lang, text };
+      const first = await services.catalog(source);
+      if (!first || !catalogTarget(job)) return;
+      const languages = catalogLanguages(source.lang).filter((lang) => !first.entries.some((entry) => entry.lang === lang));
+      const more = languages.length ? await services.catalog({ ...source, languages }).catch(() => undefined) : undefined;
+      const added = more?.entries.filter((entry) => languages.includes(entry.lang)) ?? [];
+      const catalog = { ...first, entries: [...first.entries, ...added].slice(0, 4) };
+      if (!catalogTarget(job)) return;
+      await writeEdit(b.ref, (was) => {
+        const current = catalogTarget(job);
+        if (!current || was.catalog) return;
+        const rename =
+          !job.input.keepTitle && !was.title && current.title === job.title && (b.kind === "file" || b.title === linkTitle(b.url));
+        return {
+          ...was,
+          ...(rename && catalog.title ? { title: catalog.title } : {}),
+          catalog: rename ? catalog : { entries: catalog.entries },
+        };
+      });
+    },
+  });
+  ctx.effect(() => {
+    const stops = [slice.subscribe(catalogJobs.wake), fileExtras.subscribe(catalogJobs.wake), pref.subscribe(catalogJobs.wake)];
+    return () => {
+      catalogJobs.dispose();
+      for (const stop of stops) stop();
+    };
+  }, "archive.catalog");
 
   const translateProgress = cell<ReadonlyMap<string, TranslateProgress>>(new Map());
   const setTranslateProgress = (takeId: string, value: TranslateProgress | undefined): void => {
@@ -1190,7 +1326,14 @@ export function archiveOf(
       if (!event) await place(c, ref);
       await load();
       if (autoTranscribeTake !== "" && services.transcribing()) void transcribe(autoTranscribeTake, []).catch(() => undefined);
-      return idOf(ref);
+      const id = idOf(ref);
+      if (it.tidy && !priv && (it.kind === "file" || it.kind === "link") && services.policy(to()).on) {
+        await preferencesReady;
+        const input = clean({ lang: it.tidy.lang, text: it.kind === "file" ? it.tidy.text : undefined, keepTitle: it.tidy.keepTitle });
+        const job = { id, city: to(), by: me(), title: currentWorld().blocks.get(id)?.title ?? "", input };
+        if (catalogTarget(job)) await catalogJobs.add(job);
+      }
+      return id;
     },
 
     async addDeck(chanId, deck, priv = false, sharer = null) {
@@ -1522,13 +1665,10 @@ export function archiveOf(
       }
       if (b.by !== me() && !(key === "title" && mayRename(world, b, me()))) throw new Error(NO.edit);
       if (typeof value !== "string" || (key !== "title" && key !== "body")) return;
-      const was = await myEdit(b.ref);
-      const body: Edit = {
+      await writeEdit(b.ref, (was) => ({
         ...was,
         [key]: key === "title" ? value.trim().slice(0, 120) : value.slice(0, 20_000),
-      };
-      await Edits.put(ctx.store, { key: b.ref, to: to(), body: clean(body) });
-      await load();
+      }));
     },
 
     async dropChannel(id) {
@@ -1572,81 +1712,7 @@ export function archiveOf(
       await load();
     },
 
-    async fillCard(id) {
-      const b = currentWorld().blocks.get(id);
-      if (b?.kind !== "link" || b.by !== me() || b.state === "drop") return;
-      if (fillingCards.has(b.ref)) return;
-      let linkHost = "";
-      try {
-        linkHost = new URL(b.url).hostname
-          .toLowerCase()
-          .replace(/^www\./, "")
-          .replace(/^m\./, "");
-      } catch {
-        return;
-      }
-      const linkOnlySocial = linkHost === "instagram.com" || linkHost === "facebook.com" || linkHost === "fb.watch";
-      const initialWas = await myEdit(b.ref);
-      const wantText = b.desc === "" && b.site === "";
-      const wantCache = !linkOnlySocial && !initialWas.cache && b.body === "";
-      const wantPic = !linkOnlySocial && b.pic === "" && initialWas.bare !== true && !initialWas.pic;
-      if (!wantText && !wantCache && !wantPic) return;
-      fillingCards.add(b.ref);
-      try {
-        const card = await services.card(b.url, !linkOnlySocial).catch(() => null);
-        if (fillDisposed) return;
-        const firstServerPic = wantPic && card?.pictures && card.pictures.length > 0 ? card.pictures[0] : undefined;
-        if (card) {
-          const auto = b.title === "" || b.title === linkTitle(b.url);
-          const was = await myEdit(b.ref);
-          const keepPics = !linkOnlySocial && was.bare !== true && card.pictures && card.pictures.length > 0 ? card.pictures : was.pics;
-          const keepPic = !linkOnlySocial && was.bare !== true ? (was.pic ?? firstServerPic) : was.pic;
-          const keepBody = !linkOnlySocial && b.body === "" && !was.body && card.text ? card.text.slice(0, 20_000) : was.body;
-          const keepCache = !linkOnlySocial && !was.cache && card.cache ? card.cache : was.cache;
-          const body: Edit = clean({
-            ...was,
-            desc: b.desc === "" ? card.desc?.slice(0, 400) : was.desc,
-            site: b.site === "" ? card.site?.slice(0, 80) : was.site,
-            title: card.title && auto && card.title !== b.title ? card.title.slice(0, 120) : was.title,
-            body: keepBody,
-            cache: keepCache,
-            pic: keepPic,
-            pics: keepPics,
-          });
-          const changed =
-            body.desc !== was.desc ||
-            body.site !== was.site ||
-            body.title !== was.title ||
-            body.body !== was.body ||
-            body.cache?.file !== was.cache?.file ||
-            body.pic?.cid !== was.pic?.cid ||
-            (body.pics?.length ?? 0) !== (was.pics?.length ?? 0);
-          if (changed) {
-            await Edits.put(ctx.store, { key: b.ref, to: to(), body });
-            await load();
-          }
-        }
-        if (!wantPic || firstServerPic || fillDisposed) return;
-        const shotPic = services.shot ? await services.shot(b.url, () => fillDisposed).catch(() => null) : null;
-        if (!shotPic || fillDisposed) return;
-        const latestBlock = currentWorld().blocks.get(id);
-        if (!latestBlock || latestBlock.state === "drop" || latestBlock.pic !== "") return;
-        const latestWas = await myEdit(b.ref);
-        if (latestWas.bare === true || latestWas.pic) return;
-        await Edits.put(ctx.store, {
-          key: b.ref,
-          to: to(),
-          body: clean({
-            ...latestWas,
-            pic: shotPic,
-          }),
-        });
-        await load();
-      } finally {
-        fillingCards.delete(b.ref);
-      }
-    },
-
+    fillCard,
     async card(url): Promise<ArcCard | null> {
       const got = await services.card(url).catch(() => null);
       if (!got) return null;

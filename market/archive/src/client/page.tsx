@@ -8,7 +8,7 @@ import { Ellipsis } from "lucide-react";
 import { Fragment, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
-import { cityFor, designOf } from "./ai.ts";
+import { designOf } from "./ai.ts";
 import { BlockPage, type MinutesOk, named, sharerName } from "./block.tsx";
 import { BlockLayer } from "./layer.tsx";
 import { autoFact, autoLine } from "./lib/auto.ts";
@@ -37,7 +37,7 @@ import { type Ask, type SheetAsk, Sheets } from "./sheets.tsx";
 import { SetPart, SpacePage, SpaceSwitch, type SpaceTabs } from "./space.tsx";
 import type { ArchiveFace, ArchiveProps, Dropped, Names, T } from "./store.ts";
 import { deckSlidesOf, deckTakesOf, readSlideFile } from "./take-pick.tsx";
-import { type TidyApi, TidyFooter } from "./tidy.tsx";
+import { tidyOptions } from "./tidy.tsx";
 import { Looks, Wall } from "./wall.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./archive.css";
@@ -402,16 +402,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       t,
     ],
   );
-  const tidyApi: TidyApi = {
-    on: pref.tidy !== false,
-    setOn: (on) => void props.setPref("tidy", on).catch(() => undefined),
-    able: (dest) => {
-      const city = cityFor(w, dest);
-      return city !== "" && w.residents.includes(w.me) && city === w.ai;
-    },
-    run: (dest, items, texts, ok) => props.tidy(cityFor(w, dest), items, texts, ok),
-    firstPage: props.firstPage,
-  };
   const onFrame = (e: MouseEvent<HTMLDivElement>): void => {
     const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
     if (a instanceof HTMLElement) opener.current = a;
@@ -466,7 +456,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
               setAdding(null);
               go(chanHrefById(w, to, chanCodes));
             }}
-            footer={(tray) => <TidyFooter api={tidyApi} {...tray} t={t} />}
+            tidy={tidyOptions(w, pref, props.setPref)}
             t={t}
           />
         ) : null}

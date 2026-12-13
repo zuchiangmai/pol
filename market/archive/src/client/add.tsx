@@ -39,6 +39,7 @@ import {
 import { type Person, type Sharer, SharerPick } from "./sharer.tsx";
 import type { DeckBuildInput, Shown, T } from "./store.ts";
 import { type DeckTakeOption, TakePick } from "./take-pick.tsx";
+import { TidyFooter, type TidyOptions } from "./tidy.tsx";
 
 type Dest = ArcDest;
 export interface ExistingSlideOption {
@@ -69,12 +70,6 @@ export type AddApi = {
   readonly preview: (f: File) => string;
   readonly unpreview: (url: string) => void;
 };
-export type Tray = {
-  readonly items: IntakeItem[];
-  readonly priv: boolean;
-  readonly dest: string;
-  readonly update: (fn: (items: IntakeItem[]) => IntakeItem[]) => void;
-};
 type AddSheetProps = {
   readonly api: AddApi;
   readonly dest?: string;
@@ -83,7 +78,7 @@ type AddSheetProps = {
   readonly onAdded?: (added: number) => void;
   readonly onSee: (dest: string) => void;
   readonly initial?: IntakeItem[];
-  readonly footer?: (tray: Tray) => ReactNode;
+  readonly tidy?: TidyOptions;
   readonly t: T;
 };
 type Fail = { item: IntakeItem; err: string };
@@ -112,7 +107,6 @@ const whyNot = (v: Verdict, d: Dest | null, t: T): string =>
           : "";
 const groupName = (k: GroupKey, t: T): string =>
   ({
-    ask: t("Needs Attention", { $ctx: "Add items: group title in the tray" }),
     image: t("Images", { $ctx: "Add items: group title in the tray" }),
     video: t("Videos", { $ctx: "Add items: group title in the tray" }),
     audio: t("Recordings", { $ctx: "Add items: group title in the tray" }),
@@ -133,23 +127,16 @@ const fileLine = (f?: File): string => {
   return [ext, size].filter(Boolean).join(" · ");
 };
 
-export function AddSheet({
-  api,
-  dest: preset = "",
-  locked = false,
-  onClose,
-  onAdded,
-  onSee,
-  initial,
-  footer,
-  t,
-}: AddSheetProps): ReactNode {
+export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAdded, onSee, initial, tidy, t }: AddSheetProps): ReactNode {
   const [dest, setDest] = useState(preset);
   const [scopedDest, setScopedDest] = useState(preset);
   const [warn, setWarn] = useState(false);
   const [raw, setRaw] = useState<IntakeItem[]>(() => initial ?? []);
   const [draft, setDraft] = useState("");
   const [priv, setPriv] = useState(false);
+  const [override, setOverride] = useState<boolean>();
+  const tidyOn = override ?? tidy?.on ?? false;
+  const canTidy = (item: IntakeItem) => item.kind === "link" || item.kind === "file";
   const [sharer, setSharer] = useState<Sharer | null>(null);
   const [over, setOver] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
@@ -368,7 +355,8 @@ export function AddSheet({
     for (let k = 0; k < todo.length; k++) {
       const item = todo[k] as IntakeItem;
       try {
-        await api.addItem(dest, item, priv, sharer);
+        const organize = tidyOn && !priv && tidy?.able(dest) && canTidy(item);
+        await api.addItem(dest, organize ? { ...item, tidy: true } : item, priv, sharer);
         added++;
       } catch (e) {
         failed.push({ item, err: errText(e) });
@@ -443,7 +431,7 @@ export function AddSheet({
   };
 
   const c = tally(items);
-  const busy = items.some((i) => i.busy);
+
   const kinds = [
     c.image ? t("{n, plural, one {# image} other {# images}}", { n: c.image }) : "",
     c.video ? t("{n, plural, one {# video} other {# videos}}", { n: c.video }) : "",
@@ -456,15 +444,6 @@ export function AddSheet({
         })
       : "",
   ].filter(Boolean);
-  const notes = [
-    c.dup ? t("{n} already in the Archive", { n: c.dup }) : "",
-    busy ? t("Tidying up…") : "",
-    !busy && c.ask
-      ? t("{n, plural, one {# needs a title} other {# need a title}}", {
-          n: c.ask,
-        })
-      : "",
-  ].filter(Boolean);
   const empty = !raw.length;
   const typed = draft.trim()
     ? refit(
@@ -473,6 +452,7 @@ export function AddSheet({
       )
     : null;
   const count = typed ? addable(typed).length : c.add;
+  const offerTidy = mode === "items" && tidy?.able(dest) && (typed ?? items).some(canTidy);
   const done = (!!run && !run.busy) || deckDone;
 
   const thumbOf = (it: IntakeItem, Fallback: typeof FileText): ReactNode =>
@@ -510,8 +490,7 @@ export function AddSheet({
                 n: (it.body || "").length,
               })
             : "";
-    const status = why || it.note || (it.loading ? t("Loading…", { $ctx: "add item status" }) : it.busy ? t("Tidying up…") : "");
-    const ask = !!it.ask && !it.edited && !it.dup;
+    const status = why || (it.loading ? t("Loading…", { $ctx: "add item status" }) : "");
     return (
       <div key={it.id} className={`aa-row${it.skip ? " skip" : ""}`} data-kind={it.kind}>
         <span className="aa-th">{thumbOf(it, Icon)}</span>
@@ -519,10 +498,9 @@ export function AddSheet({
           {still ? (
             <div className="aa-ti still">{it.title}</div>
           ) : (
-            <TitleBox value={it.title} ask={ask} max={it.kind === "link" ? 120 : 60} onCommit={commit(it.id)} t={t} />
+            <TitleBox value={it.title} max={it.kind === "link" ? 120 : 60} onCommit={commit(it.id)} t={t} />
           )}
-          {it.tr ? <div className="aa-sub tr">{it.tr}</div> : null}
-          <div className={`aa-sub${why || it.note ? " note" : ""}`}>{[base, status].filter(Boolean).join(" · ")}</div>
+          <div className={`aa-sub${why ? " note" : ""}`}>{[base, status].filter(Boolean).join(" · ")}</div>
         </div>
         <Button variant="ghost" className="aa-x" aria-label={t("Remove")} disabled={!!run} onClick={() => drop1(it.id)}>
           <X aria-hidden />
@@ -592,7 +570,17 @@ export function AddSheet({
         <Switch id="aa-priv" checked={priv} onCheckedChange={setPriv} />
         <label htmlFor="aa-priv">{t("Private")}</label>
       </span>
-      {footer?.({ items, priv, dest, update })}
+      {offerTidy && tidy ? (
+        <TidyFooter
+          on={tidyOn}
+          priv={priv}
+          setOn={(on) => {
+            setOverride(on);
+            tidy.setOn(on);
+          }}
+          t={t}
+        />
+      ) : null}
       <span className="aa-grow" />
       {mode === "deck" ? (
         <Button
@@ -884,7 +872,7 @@ export function AddSheet({
                 {empty ? null : (
                   <div className="aa-dg">
                     <b>{kinds.join(" · ")}</b>
-                    {notes.length ? <span>{notes.join(" · ")}</span> : null}
+                    {c.dup ? <span>{t("{n} already in the Archive", { n: c.dup })}</span> : null}
                   </div>
                 )}
                 {tray}
@@ -899,13 +887,11 @@ export function AddSheet({
 
 function TitleBox({
   value,
-  ask,
   max,
   onCommit,
   t,
 }: {
   readonly value: string;
-  readonly ask: boolean;
   readonly max: number;
   readonly onCommit: (v: string) => void;
   readonly t: T;
@@ -926,7 +912,7 @@ function TitleBox({
   return (
     <textarea
       ref={ref}
-      className={`aa-ti${ask ? " ask" : ""}`}
+      className="aa-ti"
       rows={1}
       value={v}
       maxLength={max}

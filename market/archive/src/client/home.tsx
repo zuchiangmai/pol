@@ -1,7 +1,9 @@
 import { defaultVenueReelTitle } from "@pol/app-kit";
+import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useMemo, useState } from "react";
+import { catalogEntry } from "../catalog.ts";
 import type { Archive, ArcTape, Block, Chan } from "../model.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { linkParts } from "./lib/link.ts";
@@ -71,7 +73,8 @@ export function nameOf(b: Block, c: Chan | null | undefined, t: T): string {
       return b.reel.spaceName ? t("{space} · Venue Recording", { space: b.reel.spaceName }) : t("Venue Recording");
     }
   }
-  const n = niceTitle(b.title, b.kind, c?.title || "");
+  const title = b.catalog?.title === b.title ? (catalogEntry(b.catalog, lang())?.title ?? b.title) : b.title;
+  const n = niceTitle(title, b.kind, c?.title || "");
   if (n.whole) return t("Full recording");
   if (n.text) return b.kind === "link" ? linkParts({ ...b, title: n.text }).main : n.text;
   if (b.kind === "link") return linkParts(b).main;
@@ -137,13 +140,17 @@ export function Results({
   const blockCodes = useMemo(() => blockCodesOf(w), [w]);
   const pool: Doc[] = useMemo(() => {
     const base = poolOf(rows, (b, c) => nameOf(b, c, t));
-    const extraReels = blocks.filter((b) => b.reel !== undefined && !base.some((d) => d.block.id === b.id));
-    if (extraReels.length === 0) return base;
+    if (!blocks.length) return base;
     const seen = new Set(base.map((d) => d.block.id));
     const out = [...base];
-    for (const b of extraReels) {
-      if (seen.has(b.id)) continue;
+    for (const b of blocks) {
+      if (!b.may.see || seen.has(b.id)) continue;
       seen.add(b.id);
+      const linked = b.in.map((x) => w.chans.get(x.chan)).find((c) => c !== undefined);
+      if (linked) {
+        out.push({ block: b, chan: linked, name: nameOf(b, linked, t) });
+        continue;
+      }
       const synthChan: Chan = {
         id: "",
         ref: "",
@@ -151,7 +158,7 @@ export function Results({
         by: b.by,
         at: b.at,
         updated: b.at,
-        title: b.reel?.spaceName || t("Venue Recording"),
+        title: b.reel ? b.reel.spaceName || t("Venue Recording") : t("Archive"),
         about: "",
         status: "open",
         city: w.here?.id ?? "",
@@ -163,7 +170,7 @@ export function Results({
       out.push({ block: b, chan: synthChan, name: nameOf(b, undefined, t) });
     }
     return out;
-  }, [rows, blocks, w.here?.id, t]);
+  }, [rows, blocks, w.chans, w.here?.id, t]);
   const segs = useMemo(
     () =>
       (b: Block): ArcTape["segs"] | null =>

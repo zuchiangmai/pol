@@ -1,7 +1,9 @@
+import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { Layers } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { catalogEntry } from "../catalog.ts";
 import type { Archive, Block, Chan } from "../model.ts";
 import { sharerName } from "./block.tsx";
 import { KindIcon, kindsName, nameOf, PlayIcon, Wave } from "./home.tsx";
@@ -272,11 +274,17 @@ function Cell({
     return e?.kind === "event" ? [e] : [];
   });
   const name = nameOf(b, c, t);
+  const entry = catalogEntry(b.catalog, lang());
   const inner = (
     <>
       <Face cell={cell} c={c} tapes={tapes} reports={reports} useFile={useFile} near={near} t={t} />
       <span className="ar-wc-cap">
         {cell.kind === "text" ? null : <b className="ar-wc-t">{name}</b>}
+        {entry ? (
+          <span className="ar-wc-summary" lang={entry.lang} dir="auto">
+            {entry.summary}
+          </span>
+        ) : null}
         {tags.length ? (
           <span className="ar-wc-evs">
             {tags.map((x) => (

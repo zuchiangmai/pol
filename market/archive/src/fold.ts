@@ -898,6 +898,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (e.body.title !== undefined && e.body.title.trim() !== "") b.title = e.body.title;
     if (!own) continue;
     if (e.body.body !== undefined) b.body = e.body.body;
+    if (e.body.catalog && (b.kind === "file" || b.kind === "link")) b.catalog = e.body.catalog;
     if (b.kind === "link") {
       if (e.body.desc !== undefined) b.desc = e.body.desc.slice(0, 400);
       if (e.body.site !== undefined) b.site = e.body.site.slice(0, 80);

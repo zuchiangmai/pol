@@ -78,7 +78,6 @@
   "1oa8d28u2bo": "Không thể thêm tệp vào sự kiện này.",
   "033leqvzq47": "Không thể thêm tệp vào bộ sưu tập này.",
   "1yryf9wi61i": "Hãy lưu dưới dạng PPTX hoặc PDF trước.",
-  "0n7y8cecz6q": "Cần xử lý",
   "1kead4bfte0": "Hình ảnh",
   "0iviawny2n2": "Tệp",
   "1ht490lyxhd": "Liên kết",
@@ -89,8 +88,6 @@
   "0v6sqo72k6k": "{n} liên kết",
   "0xxywr5k90a": "{n} văn bản",
   "2eo24im1a15": "{n} đã có trong Kho lưu trữ",
-  "0qqtp9we0wc": "Đang sắp xếp",
-  "1r3xbqmlnls": "{n} mục cần điền tiêu đề",
   "1p0otn7vys9": "{n} ký tự",
   "04ix1ducs6l": "Đang tải",
   "21rjkq8k9uj": "Gỡ",
@@ -262,7 +259,10 @@
   "1hwjjfzlbo3": "Các dòng chưa dịch sẽ được gửi đến AI của thành phố này.",
   "0sc5nu2ubqj": "Bản ghi lời sẽ được gửi đến AI của thành phố này.",
   "1bm75myb7c0": "Dịch",
-  "29eaw86e41u": "AI chưa được bật ở thành phố này."
+  "29eaw86e41u": "AI chưa được bật ở thành phố này.",
+  "0e7rsuvqx07": "Tóm tắt bằng AI",
+  "23hq7o4h57e": "Ngôn ngữ tóm tắt",
+  "0dl4thmswmb": "Sau khi thêm tệp và liên kết công khai, một số đoạn văn bản sẽ được gửi đến AI của thành phố này."
  },
  "beam": {
   "0g6lw8imbol": "Trao tận tay",

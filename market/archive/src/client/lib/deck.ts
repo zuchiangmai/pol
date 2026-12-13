@@ -5,7 +5,7 @@ export interface Deck {
   readonly count: number;
   ratio(i: number): number;
   draw(i: number, el: HTMLCanvasElement | HTMLIFrameElement, width: number): Promise<void> | void;
-  text(i: number): Promise<string>;
+  text(i: number, includeNotes?: boolean): Promise<string>;
   cover(width?: number): Promise<Blob | null>;
   close(): void;
 }
@@ -220,7 +220,7 @@ function plain(html: unknown): string {
     .replace(/\s+/g, " ")
     .trim();
 }
-function slideText(slide: El | undefined): string {
+function slideText(slide: El | undefined, includeNotes: boolean): string {
   const out: string[] = [];
   const walk = (e: El | undefined, depth = 0): void => {
     if (!e || typeof e !== "object" || depth > 8) return;
@@ -233,7 +233,7 @@ function slideText(slide: El | undefined): string {
     if (Array.isArray(e.elements)) for (const x of e.elements as El[]) walk(x, depth + 1);
   };
   for (const e of [...((slide?.layoutElements as El[] | undefined) || []), ...((slide?.elements as El[] | undefined) || [])]) walk(e);
-  if (slide?.note) out.push(plain(slide.note));
+  if (includeNotes && slide?.note) out.push(plain(slide.note));
   return out.filter(Boolean).join(" ").slice(0, 20000);
 }
 
@@ -330,6 +330,35 @@ async function openPdf(bytes: Uint8Array): Promise<Deck> {
   };
 }
 
+async function slideCover(slide: El | undefined, size: El, width: number): Promise<Blob | null> {
+  if (!slide || typeof document === "undefined") return null;
+  const w = Math.max(1, num(size.width, 960));
+  const h = Math.max(1, num(size.height, 540));
+  const scale = Math.min(1280, Math.max(1, width)) / (Math.max(w, h) * PT);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(w * PT * scale));
+  canvas.height = Math.max(1, Math.round(h * PT * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const doc = new DOMParser().parseFromString(slideDoc(slide, size, scale), "text/html");
+  const style = doc.querySelector("style");
+  if (style) doc.body.prepend(style);
+  const body = new XMLSerializer().serializeToString(doc.body);
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="' +
+    canvas.width +
+    '" height="' +
+    canvas.height +
+    '"><foreignObject width="100%" height="100%">' +
+    body +
+    "</foreignObject></svg>";
+  const image = new Image();
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await image.decode();
+  ctx.drawImage(image, 0, 0);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/webp", 0.9));
+}
+
 async function openPptx(bytes: Uint8Array): Promise<Deck> {
   const { parse } = await import("pptxtojson");
   const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
@@ -343,8 +372,8 @@ async function openPptx(bytes: Uint8Array): Promise<Deck> {
     draw(i, el, width) {
       (el as HTMLIFrameElement).srcdoc = slideDoc(slides[i], size, width / (num(size.width, 960) * PT));
     },
-    text: async (i) => slideText(slides[i]),
-    cover: async () => null,
+    text: async (i, includeNotes = true) => slideText(slides[i], includeNotes),
+    cover: (width = 640) => slideCover(slides[0], size, width).catch(() => null),
     close: () => {},
   };
 }

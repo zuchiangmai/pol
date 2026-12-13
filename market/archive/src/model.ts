@@ -1,4 +1,5 @@
 import type { LivePackFile, LiveReportViewSummary, Manuscript, Source } from "@pol/app-kit";
+import type { Catalog, TidyRequest } from "./catalog.ts";
 import type { ArchiveCommands } from "./commands.ts";
 
 declare module "cordis" {
@@ -92,6 +93,7 @@ export interface ArcReelMeta {
 export interface ArcBlock {
   readonly id: string;
   readonly revision?: string;
+  readonly catalog?: Catalog;
   readonly ref: string;
   readonly by: string;
   readonly at: number;
@@ -249,6 +251,7 @@ export interface ArcNewItem {
   readonly desc?: string;
   readonly site?: string;
   readonly tr?: string;
+  readonly tidy?: TidyRequest;
   readonly picture?: ArcPicture;
   readonly bytes?: Uint8Array;
   readonly type?: string;

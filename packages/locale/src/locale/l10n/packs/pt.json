@@ -78,7 +78,6 @@
   "1oa8d28u2bo": "Não é possível adicionar arquivos a este evento.",
   "033leqvzq47": "Não é possível adicionar arquivos a esta coleção.",
   "1yryf9wi61i": "Salve primeiro como PPTX ou PDF.",
-  "0n7y8cecz6q": "Requer atenção",
   "1kead4bfte0": "Imagens",
   "0iviawny2n2": "Arquivos",
   "1ht490lyxhd": "Links",
@@ -89,8 +88,6 @@
   "0v6sqo72k6k": "{n, plural, one {# link} other {# links}}",
   "0xxywr5k90a": "{n, plural, one {# texto} other {# textos}}",
   "2eo24im1a15": "{n} já no Arquivo",
-  "0qqtp9we0wc": "Organizando",
-  "1r3xbqmlnls": "{n, plural, one {# precisa de título} other {# precisam de título}}",
   "1p0otn7vys9": "{n, plural, one {# caractere} other {# caracteres}}",
   "04ix1ducs6l": "Carregando",
   "21rjkq8k9uj": "Remover",
@@ -262,7 +259,10 @@
   "1hwjjfzlbo3": "As linhas ainda não traduzidas serão enviadas à IA desta cidade.",
   "0sc5nu2ubqj": "A transcrição será enviada à IA desta cidade.",
   "1bm75myb7c0": "Traduzir",
-  "29eaw86e41u": "A IA não está ativada nesta cidade."
+  "29eaw86e41u": "A IA não está ativada nesta cidade.",
+  "0e7rsuvqx07": "Resumo por IA",
+  "23hq7o4h57e": "Idioma do resumo",
+  "0dl4thmswmb": "Após a adição de arquivos e links públicos, trechos do conteúdo serão enviados à IA desta cidade."
  },
  "beam": {
   "0g6lw8imbol": "Entrega em mãos",

@@ -417,25 +417,17 @@ test("a file is checked before it is read: PDF, PPTX, and short videos where fil
   ]);
 });
 
-test("AI 整理 goes to the design assistant one batch after another, and nothing goes once it is turned off", async () => {
-  const { model, designed } = modelOf();
+test("AI 整理 queues only requested public uploads, leaving a manually edited title intact", async () => {
+  const { model, added, designed } = modelOf();
   const { face } = await up(model);
-  const items = [{ id: "a", kind: "link" as const, title: "Opening night", url: "https://example.org/a" }];
-  const [one, two] = await Promise.all([
-    face.tidy(data.CITY.id, items, new Map(), () => true),
-    face.tidy(data.CITY.id, items, new Map(), () => true),
-  ]);
-  expect(one).toEqual({ ids: ["a"], items: [] });
-  expect(two).toEqual({ ids: ["a"], items: [] });
-  expect(designed).toHaveLength(2);
-  expect(designed[0]).toMatchObject({
-    v: 1,
-    mode: "tidy",
-    polis: data.CITY.id,
-    items: [{ id: "i1", kind: "link", title: "Opening night", host: "example.org" }],
-  });
-  expect(await face.tidy(data.CITY.id, items, new Map(), () => false)).toBeNull();
-  expect(designed).toHaveLength(2);
+  const item = { id: "a", kind: "link" as const, title: "Opening night", url: "https://example.org/a" };
+  await face.add(data.EVENT, { ...item, tidy: true, edited: true }, false, null);
+  await face.add(data.EVENT, { ...item, tidy: true }, true, null);
+  await face.add(data.EVENT, item, false, null);
+  expect(added[0]?.item.tidy).toEqual({ lang: "en", keepTitle: true });
+  expect(added[1]?.item.tidy).toBeUndefined();
+  expect(added[2]?.item.tidy).toBeUndefined();
+  expect(designed).toHaveLength(0);
 });
 
 test("renders real archive space shell and SectionSkeleton while cold syncing", async () => {
