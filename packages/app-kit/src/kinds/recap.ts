@@ -41,6 +41,7 @@ const RecapSource = s.object({
   audio: s.optional(s.text(200)),
   durationMs: s.optional(s.int()),
   reviewOnly: s.optional(s.boolean()),
+  recordingParts: s.optional(s.array(s.object({ cid: s.text(200), offset: s.int() }), 2000)),
   parts: s.optional(s.array(s.object({ cid: s.text(200), mime: s.text(80), offset: s.int() }), 2000)),
 });
 export type RecapSource = Infer<typeof RecapSource>;

@@ -46,6 +46,7 @@ interface Recording {
   readonly title: string;
   readonly take?: Take;
   readonly audio?: FileEntry;
+  readonly recordingParts: NonNullable<RecapSource["recordingParts"]>;
   readonly parts?: RecapSource["parts"];
   readonly durationMs?: number;
   readonly transcript?: string;
@@ -380,7 +381,8 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
     }
     const recordings: Recording[] = [];
     for (const [key, take] of selected) {
-      const allParts = take.body.end ? [...(take.body.parts ?? [])].sort((a, b) => a.t0 - b.t0 || a.n - b.n) : [];
+      const ordered = [...(take.body.parts ?? [])].sort((a, b) => a.t0 - b.t0 || a.n - b.n);
+      const allParts = take.body.end ? ordered : [];
       const durationMs = allParts.reduce((max, p) => Math.max(max, p.t0 + p.dur), 0);
       const tx = readStoredBlob(storage, take.body.text?.file);
       const speech = tx && readTranscript(tx)?.segs;
@@ -398,6 +400,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
         at: take.at,
         title: take.body.title,
         take,
+        recordingParts: ordered.map((p) => ({ cid: p.file, offset: p.t0 })),
         ...(incomplete ? { incomplete: true } : {}),
         ...(transcript ? { transcript } : {}),
         ...(durationMs > 0 ? { durationMs } : {}),
@@ -411,7 +414,14 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
     }
     if (!recordings.length) {
       for (const f of materials)
-        if (f.body.kind === "audio") recordings.push({ ref: ref(f), at: f.at, title: f.body.title, audio: f.body.file });
+        if (f.body.kind === "audio")
+          recordings.push({
+            ref: ref(f),
+            at: f.at,
+            title: f.body.title,
+            audio: f.body.file,
+            recordingParts: [{ cid: f.body.file.cid, offset: 0 }],
+          });
     }
     for (const r of recordings) eventDecks.push(...(recordingSlides.get(r.ref) ?? []).filter(readable));
     let documents = 0;
@@ -501,7 +511,11 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
         presentationFile(file) === presentationFile(original.body.file)
           ? ref(original)
           : deckRef;
-      const sessionId = (selectedPhotos: typeof eligible) =>
+      const recordingDigest =
+        transcript && recording.recordingParts.length > (recording.parts?.length ?? 0)
+          ? sha256Hex(JSON.stringify([recording.recordingParts, recording.durationMs]))
+          : undefined;
+      const sessionId = (selectedPhotos: typeof eligible, legacy = !!history && !history.recordingParts) =>
         sha256Hex(
           JSON.stringify([
             city,
@@ -509,6 +523,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
             recording.ref,
             transcript ?? recording.parts ?? recording.audio?.cid,
             ...(transcript && recording.parts ? [recording.parts, recording.durationMs] : []),
+            ...(recordingDigest && !legacy ? [recordingDigest] : []),
             sessionDeckRef,
             ...(url ? [deck.cid] : []),
             deck.body.files.map((f) => f.cid),
@@ -520,7 +535,11 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
       if (
         photosFor === "schedule" &&
         !manual &&
-        opts.history?.some(({ from, id }) => from?.[0] === recording.ref && from[1] === deckRef && sessionId(priorPhotos(from)) === id)
+        opts.history?.some(({ from, id }) => {
+          if (from?.[0] !== recording.ref || from[1] !== deckRef) return false;
+          const photos = priorPhotos(from);
+          return sessionId(photos) === id || (!!recordingDigest && sessionId(photos, true) === id);
+        })
       )
         continue;
       const id = sessionId(attached);
@@ -652,6 +671,13 @@ export async function recapStillPublic(
       (item) =>
         item.event === source.event &&
         item.id === source.id &&
+        (!source.recordingParts ||
+          (item.recording.durationMs === source.durationMs &&
+            item.recording.recordingParts.length === source.recordingParts.length &&
+            source.recordingParts.every(({ cid, offset }, i) => {
+              const part = item.recording.recordingParts[i];
+              return part?.cid === cid && part.offset === offset;
+            }))) &&
         (!("presentation" in source) || source.presentation === item.deck.body.files[0]?.cid) &&
         (phase === "history" || item.article === "missing") &&
         source.pictures.every(
@@ -726,6 +752,7 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
       ...(recording.durationMs ? { durationMs: recording.durationMs } : {}),
       ...(opts.review ? { reviewOnly: true } : {}),
       ...(recording.audio ? { audio: recording.audio.cid } : {}),
+      recordingParts: recording.recordingParts,
       ...(recording.parts ? { parts: recording.parts } : {}),
     };
     const material = JSON.stringify(
