@@ -1,3 +1,4 @@
+import { wallClockNow } from "./now.ts";
 import { OpfsAuxClient, type OpfsAuxEnv } from "./opfs-aux.ts";
 import { mayKeepOpfs, type OpfsChannelLike } from "./opfs-db.ts";
 import { idbLockName } from "./record-db.ts";
@@ -37,6 +38,7 @@ export function isCopy(file: StoredFile): boolean {
 }
 
 export interface FileDb {
+  tryUpload?(cid: string, holdMs: number, send: () => Promise<void>): Promise<boolean>;
   load(): Promise<StoredFile[]>;
   put(file: StoredFile, bytes: Uint8Array): Promise<void>;
   update(file: StoredFile): Promise<void>;
@@ -84,6 +86,7 @@ export class MemoryFileDb implements FileDb {
 
 const FILES = "files";
 const BYTES = "bytes";
+const MAX_UPLOAD_LEASE_MS = 2 * 3_600_000;
 
 function done<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -134,6 +137,35 @@ export class IndexedFileDb implements FileDb {
 
   private async store(name: string, mode: IDBTransactionMode): Promise<IDBObjectStore> {
     return (await this.db).transaction(name, mode).objectStore(name);
+  }
+
+  async tryUpload(cid: string, holdMs: number, send: () => Promise<void>): Promise<boolean> {
+    const db = await this.db;
+    const key = `__upload__:${cid}`;
+    const claim = async (release?: number): Promise<number | undefined> => {
+      const tx = db.transaction(FILES, "readwrite");
+      const files = tx.objectStore(FILES);
+      const row: unknown = await done(files.get(key));
+      const until = row && typeof row === "object" && "until" in row && typeof row.until === "number" ? row.until : 0;
+      const now = wallClockNow();
+      let acquired: number | undefined;
+      if (release !== undefined) {
+        if (until === release) files.delete(key);
+      } else if (until <= now || until - now > MAX_UPLOAD_LEASE_MS) {
+        acquired = now + holdMs;
+        files.put({ cid: key, until: acquired });
+      }
+      await finished(tx);
+      return acquired;
+    };
+    const lease = await claim();
+    if (lease === undefined) return false;
+    try {
+      await send();
+      return true;
+    } finally {
+      await claim(lease);
+    }
   }
 
   async load(): Promise<StoredFile[]> {
@@ -338,6 +370,7 @@ export function openFileDb(
     const db = indexed(false);
     if (!db) throw new RangeError("this page has no IndexedDB to keep files in");
     return {
+      ...(db.tryUpload ? { tryUpload: db.tryUpload.bind(db) } : {}),
       load: () => db.load(),
       put: (file, bytes) => db.put(file, bytes),
       update: (file) => db.update(file),
@@ -358,8 +391,9 @@ export function openFileDb(
   const canTryOpfs = options.opfs?.createWorker !== undefined || mayKeepOpfs();
   if (!canTryOpfs) {
     if (keep === "opfs") throw new RangeError("this page has no OPFS Worker storage to keep files in");
-    const db = indexed(false) ?? new MemoryFileDb();
+    const db: FileDb = indexed(false) ?? new MemoryFileDb();
     return {
+      ...(db.tryUpload ? { tryUpload: db.tryUpload.bind(db) } : {}),
       load: () => db.load(),
       put: (file, bytes) => db.put(file, bytes),
       update: (file) => db.update(file),
@@ -485,6 +519,12 @@ export function openFileDb(
   };
 
   return {
+    tryUpload: async (cid, holdMs, send) => {
+      const store = await ensure();
+      if (store.tryUpload) return store.tryUpload(cid, holdMs, send);
+      await send();
+      return true;
+    },
     load: () => runOp((store) => store.load()),
     put: (file, bytes) => runOp((store) => store.put(file, bytes)),
     update: (file) => runOp((store) => store.update(file)),

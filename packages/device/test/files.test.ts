@@ -436,6 +436,118 @@ test("another tab and a reopened IndexedDB respect a queued blob's current 403 b
   }
 });
 
+const wakes = ["reference", "retry", "deadline", "new target"].flatMap((event) => [
+  { event, locks: false },
+  { event, locks: true },
+]);
+
+test.each(wakes)("five tabs upload once after a 403 on $event (Web Locks $locks)", async ({ event, locks }) => {
+  const { Context } = await import("cordis");
+  const { LinkService } = await import("../src/index.ts");
+  const { LINK } = await import("./rig.ts");
+  const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const responses: number[] = [];
+  const second = new Context();
+  r = await rig({
+    intercept: async (call, _, answer) => {
+      if (call !== "PUT zu-blob") return;
+      await pause(60);
+      const res = await answer();
+      responses.push(res.status);
+      return res;
+    },
+  });
+  vi.stubGlobal("indexedDB", new FakeIndexedDb());
+  try {
+    const open = () => new IndexedFileDb("files-five-tabs");
+    const db = open();
+    const tabs = [await withFiles(r.device, db)];
+    const file = await asApp(r.device, ["image/png"], (ctx) => ctx.files.put(bytes, "image/png"));
+    await vi.waitFor(async () => expect((await db.file(file.cid))?.unreferenced).toHaveLength(1));
+    for (let i = 1; i < 5; i++) {
+      const tab = await withFiles(await r.another(), open());
+      tabs.push(tab);
+      expect(await tab.files.state(file.cid)).toBe("pending");
+      await pause(100);
+    }
+    expect(responses).toEqual([403]);
+    vi.stubGlobal("navigator", locks ? { locks: (await import("./opfs-world.ts")).fakeLocks() } : {});
+    if (event === "reference") {
+      await asApp(r.device, ["image/png"], (ctx) => ctx.store.write({ type: PIC, key: "now", body: { picture: file.ref }, to: CITY }));
+    } else if (event === "retry") {
+      await r.device.files.retry(file.cid);
+    } else if (event === "deadline") {
+      const row = await db.file(file.cid);
+      if (!row) throw new Error("Missing queued file");
+      const updater = open();
+      await updater.update({ ...row, unreferenced: [{ origin: LINK.origin, tries: 1, retryAtMs: Date.now() + 250 }] });
+      updater.close();
+    } else {
+      const target = "http://other.test";
+      second.on("link/fetch", async () => {
+        await pause(60);
+        responses.push(201);
+        return new Response(null, { status: 201 });
+      });
+      await second.use(LinkService, { ...LINK, origin: target });
+      for (const tab of tabs) tab.provide("places", { shown: CITY, carrier: () => CITY, syncOf: () => ({ link: second.link }) });
+      await r.device.files.queueAll([file.cid], target);
+    }
+    await vi.waitFor(() => expect(responses.length).toBeGreaterThanOrEqual(2));
+    await pause(150);
+    expect(responses).toEqual([403, event === "retry" || event === "deadline" ? 403 : 201]);
+    for (const tab of tabs) {
+      expect(await tab.files.state(file.cid)).toBe(event === "reference" ? "sent" : "pending");
+    }
+  } finally {
+    await second.fiber.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+test("an abandoned IndexedDB upload can be reclaimed and the old owner cannot release its replacement", async () => {
+  r = await rig();
+  vi.stubGlobal("indexedDB", new FakeIndexedDb());
+  const first = new IndexedFileDb("lease");
+  const second = new IndexedFileDb("lease");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+  let start!: () => void;
+  let resume!: () => void;
+  const begun = new Promise<void>((resolve) => {
+    start = resolve;
+  });
+  const paused = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const upload = first.tryUpload("test", 100, async () => {
+    start();
+    await paused;
+  });
+  try {
+    await begun;
+    expect(await second.load()).toEqual([]);
+    const never = async () => {
+      throw new Error("Second sender entered before release");
+    };
+    expect(await second.tryUpload("test", 100, never)).toBe(false);
+    clock.mockReturnValue(1_101);
+    const replaced = await second.tryUpload("test", 100, async () => {
+      resume();
+      await upload;
+      expect(await first.tryUpload("test", 100, never)).toBe(false);
+    });
+    expect(replaced).toBe(true);
+    expect(await first.tryUpload("test", 100, async () => {})).toBe(true);
+  } finally {
+    resume();
+    await upload;
+    clock.mockRestore();
+    first.close();
+    second.close();
+    vi.unstubAllGlobals();
+  }
+});
+
 test("a 403 on one host does not delay a newly queued target or make the first host retry early", async () => {
   const { Context } = await import("cordis");
   const { LinkService } = await import("../src/index.ts");
