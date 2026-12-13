@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { hasPendingHandoff } from "../src/handoffs.ts";
 import type { DemosEventItem, DemosTaskDetail } from "../src/model.ts";
+import { recoveryFor } from "../src/recovery.ts";
 import { projectHomeTurns } from "../src/turns.ts";
 
 const route = { fromJob: "source", fromBot: "pol", toBot: "content" };
@@ -12,7 +13,7 @@ function event(seq: number, payload: object, kind = "handoff"): DemosEventItem {
   return { seq, kind, at: seq * 100, data: JSON.stringify(payload) };
 }
 
-function project(events: DemosEventItem[], incoming = false) {
+function taskFor(events: DemosEventItem[], incoming = false): DemosTaskDetail {
   const detail: DemosTaskDetail = {
     job: incoming ? "target" : "source",
     bot: incoming ? "content" : "pol",
@@ -30,7 +31,11 @@ function project(events: DemosEventItem[], incoming = false) {
     createdAt: 100,
     updatedAt: 1000,
   };
-  return projectHomeTurns(detail);
+  return detail;
+}
+
+function project(events: DemosEventItem[], incoming = false) {
+  return projectHomeTurns(taskFor(events, incoming));
 }
 
 test("a result returns to its original request in event order, independent of later work in either chat", () => {
@@ -107,4 +112,22 @@ test("incoming handoffs link to the source and suppress only the exact generated
     expect(turns[1]).toMatchObject({ kind: "user", text });
   }
   expect(project([event(1, handoff), event(2, { text }, "user")], true)[1]).toMatchObject({ kind: "user", text });
+});
+
+test("delegation appears as one handoff, without a competing interruption until the work is actually stopped", () => {
+  const reason = "Waiting for a delegated draft.";
+  const parent = {
+    ...taskFor([
+      event(1, { text: "Draft an article" }, "user"),
+      event(2, { ...outgoing, delegated: true }),
+      event(3, { reason }, "stopped"),
+    ]),
+    state: "stopped",
+    stopReason: reason,
+  };
+  expect(projectHomeTurns(parent).map((t) => t.kind)).toEqual(["user", "handoff"]);
+  expect(recoveryFor(parent).kind).toBe("blocked");
+  const interrupted = { ...parent, events: [...parent.events, event(4, { ...result, state: "stopped", deliverableIds: [] })] };
+  expect(projectHomeTurns(interrupted).at(-1)?.kind).toBe("status");
+  expect(recoveryFor(interrupted).kind).toBe("resume");
 });

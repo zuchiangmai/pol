@@ -121,6 +121,10 @@ export function hasPendingHandoff(events: readonly DemosEventItem[]): boolean {
   return false;
 }
 
+export function waitingForDraft(task: DemosTaskDetail): boolean {
+  return task.state === "stopped" && task.stopReason === "Waiting for a delegated draft." && hasPendingHandoff(task.events);
+}
+
 export function handoffTurns(detail: DemosTaskDetail): ReadonlyMap<number, DemosHandoffTurn> {
   const turns = new Map<number, DemosHandoffTurn>();
   for (const turn of handoffEntries(detail.events, detail)) turns.set(turn.seq, turn);

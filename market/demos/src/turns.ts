@@ -1,4 +1,4 @@
-import { type DemosHandoffTurn, handoffTurns, isHandoffPrompt } from "./handoffs.ts";
+import { type DemosHandoffTurn, handoffTurns, isHandoffPrompt, waitingForDraft } from "./handoffs.ts";
 import {
   botPreviewText,
   type DemosCheckpoint,
@@ -803,7 +803,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       status: "failed",
       message: errText,
     });
-  } else if (detail.state === "stopped") {
+  } else if (detail.state === "stopped" && !waitingForDraft(detail)) {
     const stopText = detail.stopReason || extractStoppedReason(detail.events) || "Task stopped.";
     turns.push({
       id: `status-stopped-${detail.job}`,

@@ -41,7 +41,7 @@ export interface Published {
 
 export type Verdict =
   | { readonly ok: true; readonly references: readonly string[] }
-  | { readonly ok: false; readonly reason: string; readonly pending?: true };
+  | { readonly ok: false; readonly reason: string; readonly pending?: true; readonly missingDrafts?: true };
 
 export function declaredGoal(input: Record<string, unknown>, current: Goal): Goal {
   const { kind, count, expected, illustrated, sourced, target, ...extra } = input;
@@ -292,6 +292,7 @@ export function verifyDelivery(input: {
   readonly text: string;
   readonly events: readonly AgentEventRow[];
   readonly deliverables: readonly DeliverableItem[];
+  readonly returned?: readonly DeliverableItem[];
   readonly readable: (file: DeliverableBlobItem, item: DeliverableItem) => boolean;
   readonly published: readonly Published[];
   readonly pending: boolean;
@@ -306,7 +307,7 @@ export function verifyDelivery(input: {
   let searched = false;
   let attemptedPublication = false;
   const failures = new Map<string, string>();
-  const missing = (reason: string, ...tools: string[]): Verdict => {
+  const missing = (reason: string, ...tools: string[]): Extract<Verdict, { ok: false }> => {
     const hint = tools.map((tool) => failures.get(tool)).find(Boolean);
     return { ok: false, reason: hint ? `${reason} ${hint}` : reason };
   };
@@ -360,8 +361,8 @@ export function verifyDelivery(input: {
     return missing("The requested delivery could not be confirmed.", "declare_goal");
   }
   const distinct = new Map<string, string>();
-  for (const item of deliverables) {
-    if (!ids.has(item.id)) continue;
+  const delivered = deliverables.filter((item) => ids.has(item.id));
+  for (const item of [...delivered, ...(input.returned ?? [])]) {
     const draft = inspectDraft(item, readable);
     if (draft.error !== undefined) return { ok: false, reason: draft.error };
     if (goal.kind === "draft") {
@@ -375,13 +376,14 @@ export function verifyDelivery(input: {
     distinct.set(draft.digest, item.id);
   }
   if (goal.kind === "draft" && distinct.size < goal.count) {
-    return missing(
+    const result = missing(
       "The requested drafts have not all been delivered.",
       "deliver_draft",
       "synthesize_deck_article",
       "transcribe_audio",
       "draw_illustration",
     );
+    return { ...result, missingDrafts: true };
   }
   if (goal.kind === "shortlist") {
     const matches = matchingSources(sources, text);

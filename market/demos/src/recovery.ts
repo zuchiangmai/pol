@@ -1,3 +1,4 @@
+import { waitingForDraft } from "./handoffs.ts";
 import { cloudSetupIssue, type DemosEventItem, type DemosTaskDetail, isMissingAiKeyText } from "./model.ts";
 import { parseEventJson } from "./turns.ts";
 
@@ -28,7 +29,7 @@ function needsReview(events: readonly DemosEventItem[]): boolean {
 }
 
 export function recoveryFor(task: DemosTaskDetail): Recovery {
-  if (task.state !== "failed" && task.state !== "stopped") return BLOCKED;
+  if ((task.state !== "failed" && task.state !== "stopped") || waitingForDraft(task)) return BLOCKED;
   if (task.pending || task.question || needsReview(task.events)) return MANUAL;
   const terminal = task.events.findLast(
     (ev) => ev.kind !== "handoff" && (ev.kind !== "checkpoint" || parseEventJson(ev.data)?.restoredSeq !== undefined),

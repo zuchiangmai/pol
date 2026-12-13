@@ -770,7 +770,13 @@ export function HomeChatStage({
       : undefined;
 
   const progress = liveActivity ? (
-    <span className="dm-thinking-row" data-tone={activeTone} data-visual={liveActivity.visual} data-state={activeForCurrentBot?.state} aria-live="polite">
+    <span
+      className="dm-thinking-row"
+      data-tone={activeTone}
+      data-visual={liveActivity.visual}
+      data-state={activeForCurrentBot?.state}
+      aria-live="polite"
+    >
       {liveActivity.visual === "bot" ? (
         <span className="dm-thinking-seal" aria-hidden="true">
           <BotAvatar bot={snap.activeBot} className="dm-thinking-seal-svg" />
@@ -784,7 +790,12 @@ export function HomeChatStage({
       )}
       <span className="dm-shimmer-text" dir="auto">
         {liveActivity.labelText ?? liveActivityLabel(liveActivity.labelKey, t)}
-        {liveActivity.elapsedMinutes >= 1 ? <>{" "}<span className="dm-thinking-elapsed">{`· ${liveActivity.elapsedMinutes} ${t("min")}`}</span></> : null}
+        {liveActivity.elapsedMinutes >= 1 ? (
+          <>
+            {" "}
+            <span className="dm-thinking-elapsed">{`· ${liveActivity.elapsedMinutes} ${t("min")}`}</span>
+          </>
+        ) : null}
       </span>
     </span>
   ) : null;

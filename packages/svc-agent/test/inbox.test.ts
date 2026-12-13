@@ -1334,3 +1334,106 @@ test("a handoff checks the actual request even when a quoted summary contains a 
     expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done", summary: "The main topic is the reading group." });
   }
 });
+
+function assignArticle() {
+  const args = { toBot: "content", summary: "A short report", ask: "Write an article." };
+  return { calls: [{ id: "delegate", type: "function", function: { name: "handoff_to_bot", arguments: JSON.stringify(args) } }] };
+}
+
+test.each(["before", "after"])("a requested draft can arrive %s the original Bot finishes delegating it", async (order) => {
+  let finish = () => {};
+  const barrier = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  let sent = false;
+  let drafted = false;
+  const h = mount(workspace(), async (prompt) => {
+    if (prompt.includes("[Handoff from")) {
+      if (order === "after") await barrier;
+      if (!drafted) {
+        drafted = true;
+        return article("A shared garden", "The neighbors planted trees together.");
+      }
+      return { text: "Here is the article." };
+    }
+    if (!sent) {
+      sent = true;
+      return assignArticle();
+    }
+    if (order === "before") await barrier;
+    return { text: "Sent to Content." };
+  });
+  const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Ask Content to write an article." });
+  try {
+    if (order === "before") await vi.waitFor(() => expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done" }), { timeout: 5000 });
+    else await vi.waitFor(() => expect(["done", "stopped"]).toContain(h.store.getJob(job)?.state), { timeout: 5000 });
+  } finally {
+    finish();
+    await h.runner.drain();
+  }
+  expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done", summary: "Here is the article." });
+  expect(h.store.getJob(job)).toMatchObject({ state: "done" });
+  expect(h.store.eventsAfter(job, 0).filter((e) => e.kind === "done")).toHaveLength(1);
+  expect(h.prompts).toHaveLength(4);
+});
+
+test("a handoff only counts the requested draft kind and quantity, and manual transfers cannot settle a paused task", async () => {
+  let delegated = false;
+  let count = 0;
+  const h = mount(workspace(), (prompt) => {
+    if (prompt.includes("[Handoff from")) {
+      count++;
+      return count % 2 === 1 ? article(`Article ${count}`, `A new reading group ${count}`) : { text: "One delivered." };
+    }
+    if (!delegated) {
+      delegated = true;
+      return assignArticle();
+    }
+    return { text: "Sent to Content." };
+  });
+  const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Ask Content to write two articles." });
+  await h.runner.drain();
+  expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done" });
+  expect(h.store.getJob(job)?.state).toBe("stopped");
+  await h.runner.handoff(asker, { fromJob: job, fromBot: "pol", toBot: "content", summary: "Separate work", ask: "Write an article." });
+  await h.runner.drain();
+  expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done" });
+  expect(h.store.getJob(job)?.state).toBe("stopped");
+});
+
+test("a late handoff never closes a different request and cannot be resumed while still working", async () => {
+  let finish = () => {};
+  const barrier = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  let sent = false;
+  let drafted = false;
+  const h = mount(workspace(), async (prompt) => {
+    if (prompt.includes("[Handoff from")) {
+      await barrier;
+      if (!drafted) {
+        drafted = true;
+        return article("Trees", "A new garden.");
+      }
+      return { text: "Draft ready." };
+    }
+    if (!sent) {
+      sent = true;
+      return assignArticle();
+    }
+    return { text: "I will write the article." };
+  });
+  const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Ask Content to write an article." });
+  try {
+    await vi.waitFor(() => expect(h.store.getJob(job)?.state).toBe("stopped"), { timeout: 5000 });
+    const seq = h.store.eventsAfter(job, 0).at(-1)?.seq;
+    expect(() => h.runner.say(asker, job, `/resume ${seq}`)).toThrow();
+    h.runner.say(asker, job, "Write an article about the market.");
+    await vi.waitFor(() => expect(h.store.getJob(job)?.stopReason).toContain("not all been delivered"), { timeout: 5000 });
+  } finally {
+    finish();
+    await h.runner.drain();
+  }
+  expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done" });
+  expect(h.store.getJob(job)?.state).toBe("stopped");
+});

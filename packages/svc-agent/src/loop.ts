@@ -381,6 +381,8 @@ function samePiContext(job: AgentJobRow, input?: SayJobOptions): boolean {
   );
 }
 
+const AWAITING_DRAFT = "Waiting for a delegated draft.";
+
 export class AgentRunner {
   private readonly city: string;
   private readonly store: AgentStore;
@@ -479,7 +481,7 @@ export class AgentRunner {
         this.queuedHooks.delete(jobId);
       } else if (job.state !== "queued" && job.state !== "running") {
         this.queuedHooks.delete(jobId);
-        this.notifyBackgroundHooks(jobId, { owner: job.owner, backgroundHooks: queued.hooks }, job.state);
+        this.notifyBackgroundHooks(jobId, { owner: job.owner, asker: job.asker, backgroundHooks: queued.hooks }, job.state);
       }
     }
     this.wakeQueue();
@@ -1241,7 +1243,8 @@ export class AgentRunner {
         },
       );
 
-      if (currentSource) this.store.handoffs.link(currentSource, started.job, eventPayload, this.now());
+      if (currentSource)
+        this.store.handoffs.link(currentSource, started.job, eventPayload, this.now(), activeFromJobId === currentSource.id);
       return { job: started.job, state: started.state, toBot };
     });
   }
@@ -1495,6 +1498,10 @@ export class AgentRunner {
     const steering = isActiveTask(job);
     if (job.owner === this.city && asker !== job.asker) throw new SvcFailure("deny", "Start your own session with this assistant.");
     const resumeSeq = resumeSequence(message);
+    if (resumeSeq !== undefined && job.stopReason === AWAITING_DRAFT && job.taskId) {
+      const { events } = this.store.receipts.evidence({ jobId, taskId: job.taskId });
+      if (this.store.handoffs.drafts(job, events).working) throw new SvcFailure("bad", "This task can’t be resumed.");
+    }
     if (resumeSeq !== undefined && (opts?.attachments?.length || opts?.soul !== undefined || opts?.pluginSchemas !== undefined)) {
       throw new SvcFailure("bad", "This task can’t be resumed.");
     }
@@ -1659,7 +1666,7 @@ export class AgentRunner {
     this.store.appendEvent(job.id, "stopped", { reason: "stopped by user" }, now);
     if (active && active.lease.taskId === job.taskId) this.notifyBackgroundHooks(jobId, active, "stopped");
     if (queued && queued.taskId === job.taskId)
-      this.notifyBackgroundHooks(jobId, { owner: job.owner, backgroundHooks: queued.hooks }, "stopped");
+      this.notifyBackgroundHooks(jobId, { owner: job.owner, asker: job.asker, backgroundHooks: queued.hooks }, "stopped");
     return { job: job.id, state: "stopped" };
   }
 
@@ -1802,7 +1809,7 @@ export class AgentRunner {
       });
   }
 
-  private notifyBackgroundHooks(jobId: string, run: Pick<ActiveRun, "owner" | "backgroundHooks">, state: AgentJobState): void {
+  private notifyBackgroundHooks(jobId: string, run: Pick<ActiveRun, "owner" | "asker" | "backgroundHooks">, state: AgentJobState): void {
     if (run.backgroundHooks.length === 0) return;
     const hooks = run.backgroundHooks.splice(0, run.backgroundHooks.length);
     const now = this.now();
@@ -2076,6 +2083,60 @@ export class AgentRunner {
     this.notifyBackgroundHooks(jobId, run, "waiting_approval");
   }
 
+  private checkDelivery(current: AgentJobRow, taskId: string, text: string) {
+    const jobId = current.id;
+    const recap = this.store.recap(jobId);
+    const evidence = this.store.receipts.evidence({ jobId, taskId });
+    const delegated = !recap && evidence.goal.kind === "draft" ? this.store.handoffs.drafts(current, evidence.events) : undefined;
+    const verdict =
+      recap && !recapEditions(current.deliverables, recap)
+        ? { ok: false as const, reason: "Both a distinct illustrated story and an edited, timestamped manuscript are required." }
+        : verifyDelivery({
+            ...evidence,
+            returned: delegated?.items ?? [],
+            ...(recap
+              ? { goal: { kind: "draft" as const, count: 2, expected: "post_article" as const, illustrated: false, sourced: false } }
+              : {}),
+            text,
+            deliverables: current.deliverables,
+            readable: (file, item) => {
+              try {
+                const { bytes, taint } = this.resolveCidAttachment(current.asker, current.owner, file.cid);
+                const cid = Cid.parse(file.cid);
+                return (
+                  canFlowTo(taint, deliverDraftDestination({ kind: item.kind, body: item.body }, current)).ok &&
+                  bytes.length > 0 &&
+                  bytes.length === file.size &&
+                  Cid.of(cid.codec, bytes).equals(cid) &&
+                  (!file.mime.startsWith("image/") || detectMediaMime(bytes) === file.mime)
+                );
+              } catch {
+                return false;
+              }
+            },
+          });
+    if (!verdict.ok && "missingDrafts" in verdict && delegated?.awaiting) {
+      return { ok: false as const, reason: AWAITING_DRAFT };
+    }
+    return verdict;
+  }
+
+  private settleDelegation(jobId: string, at: number, verifiedText: string): void {
+    const source = this.store.handoffs.sourceOf(jobId);
+    if (
+      source?.state !== "stopped" ||
+      source.stopReason !== AWAITING_DRAFT ||
+      !source.taskId ||
+      !canAccessJob(this.city, source.asker, source.owner, this.isCoordinator)
+    )
+      return;
+    const verdict = this.checkDelivery(source, source.taskId, verifiedText);
+    if (!verdict.ok) return;
+    this.store.receipts.record({ taskId: source.taskId }, verdict);
+    this.store.updateJob(source.id, { state: "done", stopReason: null, text: "", updatedAt: at });
+    this.store.appendEvent(source.id, "done", { text: "", verified: true }, at);
+  }
+
   private async completeJobDone(
     jobId: string,
     run: ActiveRun,
@@ -2090,32 +2151,7 @@ export class AgentRunner {
     const saving = this.store.inbox.beginSave(run.lease);
     const current = this.requireAccessible(run.asker, jobId);
     const recap = this.store.recap(jobId);
-    let verdict =
-      recap && !recapEditions(current.deliverables, recap)
-        ? { ok: false as const, reason: "Both a distinct illustrated story and an edited, timestamped manuscript are required." }
-        : verifyDelivery({
-            ...this.store.receipts.evidence(run.lease),
-            ...(recap
-              ? { goal: { kind: "draft" as const, count: 2, expected: "post_article" as const, illustrated: false, sourced: false } }
-              : {}),
-            text,
-            deliverables: current.deliverables,
-            readable: (file, item) => {
-              try {
-                const { bytes, taint } = this.resolveCidAttachment(run.asker, run.owner, file.cid);
-                const cid = Cid.parse(file.cid);
-                return (
-                  canFlowTo(taint, deliverDraftDestination({ kind: item.kind, body: item.body }, current)).ok &&
-                  bytes.length > 0 &&
-                  bytes.length === file.size &&
-                  Cid.of(cid.codec, bytes).equals(cid) &&
-                  (!file.mime.startsWith("image/") || detectMediaMime(bytes) === file.mime)
-                );
-              } catch {
-                return false;
-              }
-            },
-          });
+    let verdict = this.checkDelivery(current, run.lease.taskId, text);
     const complete = saving && verdict.ok;
     const finalCheckpoint = await this.saveJobCheckpoint(
       jobId,
@@ -2140,6 +2176,9 @@ export class AgentRunner {
     const outcome = this.store.transaction(() => {
       this.store.inbox.acknowledge(run.lease, now);
       const pending = this.store.inbox.hasPending(run.lease);
+      if (!verdict.ok && verdict.reason === AWAITING_DRAFT) {
+        verdict = this.checkDelivery(this.requireAccessible(run.asker, jobId), run.lease.taskId, text);
+      }
       if (saving) this.store.receipts.record(run.lease, verdict);
       if (!verdict.ok && !pending) {
         this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, verdict.reason);
@@ -2157,11 +2196,13 @@ export class AgentRunner {
       this.store.inbox.finish(jobId, "done", now);
       if (pending) {
         this.store.handoffs.report(jobId, verdict.ok ? "done" : "stopped", now, verdict.ok ? text : undefined);
+        if (verdict.ok) this.settleDelegation(jobId, now, text);
         this.store.inbox.queueNextTurn(run.lease, now);
         this.schedule(jobId);
         return "queued";
       }
       this.store.appendEvent(jobId, "done", { text, steps: stepsUsed, tokens: tokensUsed, verified: true }, now);
+      this.settleDelegation(jobId, now, text);
       return "done";
     });
     if (outcome === "continue") return false;

@@ -317,7 +317,7 @@ export class AgentReceipts {
     }
   }
 
-  evidence({ jobId, taskId }: RunLease) {
+  evidence({ jobId, taskId }: Pick<RunLease, "taskId" | "jobId">) {
     const { goal, after, version } = this.latest(taskId);
     const published: Published[] = [];
     const events = this.store.eventsAfter(jobId, after);
@@ -331,7 +331,7 @@ export class AgentReceipts {
     return { goal, events, published, pending };
   }
 
-  record({ taskId }: RunLease, result: Verdict): void {
+  record({ taskId }: Pick<RunLease, "taskId">, result: Verdict): void {
     const { version } = this.latest(taskId);
     this.db.prepare("update agent_checks set result = ? where version = ? and task_id = ?").run(JSON.stringify(result), version, taskId);
   }
