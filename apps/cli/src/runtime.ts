@@ -105,6 +105,7 @@ export async function buildDeviceRuntimeBoot(options: RuntimeOptions): Promise<D
       target === "host" ||
       target === "pass" ||
       target === "plugin" ||
+      target === "config" ||
       target === "completion";
     if (!isCliToolTarget) excluded.add("cli-tools");
     const needsMarketServices = !isSystemTarget && !isCliToolTarget && target !== "bulletin";
