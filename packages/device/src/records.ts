@@ -97,7 +97,7 @@ declare module "cordis" {
     "store/batch"(headers: readonly Header[], local?: boolean): void;
     "store/reset"(): void;
     "store/is-key"(by: string, pub: string, at: number | bigint): Promise<boolean> | undefined;
-    "store/db"(name: string): RecordDb | undefined;
+    "store/db"(name: string, keep?: string): RecordDb | undefined;
     "store/verifier"(): (() => VerifyWorkerLike) | undefined;
     "store/checkpoint-root"(): (() => Promise<OpfsDirLike | undefined>) | undefined;
     "store/no-identity"(type: string): Promise<void> | undefined;
@@ -523,7 +523,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
         ? new CheckpointOpfs(config.name, checkpointRoot ? { getRoot: checkpointRoot } : undefined)
         : undefined;
     this.pool = new VerifyPool({ size: this.config.verifyWorkers, dev: config.dev, createWorker: ctx.bail("store/verifier") });
-    const given = ctx.bail("store/db", config.name);
+    const given = ctx.bail("store/db", config.name, config.keep);
     const initialLeads = given
       ? isPagedRecordDb(given) && given.leadsSource
         ? given.leadsSource.getSnapshot()

@@ -21,7 +21,7 @@ declare module "cordis" {
     files: FileService;
   }
   interface Events {
-    "files/db"(name: string): FileDb | undefined;
+    "files/db"(name: string, keep?: string): FileDb | undefined;
     "files/changed"(cid: string): void;
   }
 }
@@ -169,7 +169,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     this.home = ctx;
     const config = liveConfig(rawConfig);
     this.config = config;
-    const injected = ctx.bail("files/db", config.name);
+    const injected = ctx.bail("files/db", config.name, config.keep);
     this.injectedDb = injected !== undefined;
     this.db = injected ?? openFileDb(config.keep, config.name);
     ctx.on("link/state", (state) => {

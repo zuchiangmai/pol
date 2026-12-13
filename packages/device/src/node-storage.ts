@@ -486,9 +486,9 @@ export class NodeStorageService extends Service {
     this.dir = resolve(rawDir !== "" ? rawDir : defaultPolDataDir());
     ensurePrivateDir(this.dir);
 
-    ctx.on("store/db", (name) => this.recordDb(name));
+    ctx.on("store/db", (name, keep) => (keep === "memory" ? undefined : this.recordDb(name)));
     ctx.on("data/db", (name, keep) => (keep === "memory" ? undefined : this.dataDb(name)));
-    ctx.on("files/db", (name) => this.fileDb(name));
+    ctx.on("files/db", (name, keep) => (keep === "memory" ? undefined : this.fileDb(name)));
     ctx.on("keys/keyring", () => this.keyring());
     ctx.on("identity/keyring", () => this.keyring());
     ctx.on("store/batch", () => this.scheduleProjectionFlush());
