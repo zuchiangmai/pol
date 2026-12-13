@@ -1,9 +1,11 @@
+import { domain } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useState } from "react";
 import { isSyncCandidate } from "../model.ts";
 import type { HallProps, T } from "./kit.ts";
+import { section } from "./section.tsx";
 import { SyncSheet } from "./sync-sheet.tsx";
 
 export function Data({ useHall, useKept, readSpace, recover, setSyncCity, keep, named, words, toast, t }: HallProps): ReactNode {
@@ -219,3 +221,23 @@ function Recover({
     </Sheet>
   );
 }
+
+const tHall = domain("hall");
+
+export const plugin = section({
+  id: "data",
+  order: 4,
+  label: () => tHall("Data"),
+  color: "#2E6FA6",
+  icon: (
+    <>
+      <path d="M5 6.5c0-1.4 3.1-2.5 7-2.5s7 1.1 7 2.5-3.1 2.5-7 2.5-7-1.1-7-2.5Z" />
+      <path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5" />
+    </>
+  ),
+  Pane: Data,
+  Peek({ useHall, t }) {
+    const n = useHall((h) => (h.settled ? h.data.records : undefined));
+    return n === undefined ? "" : t("{n, plural, one {# record} other {# records}}", { n });
+  },
+});

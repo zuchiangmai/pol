@@ -1,3 +1,4 @@
+import { domain } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
@@ -5,6 +6,7 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { HOME } from "../model.ts";
 import { type Dump, type HallProps, type LangRow, savePreference, type T } from "./kit.ts";
+import { section } from "./section.tsx";
 
 type SelectKit = typeof import("@pol/ui-kit/select");
 let selectKit: SelectKit | undefined;
@@ -331,3 +333,23 @@ function Copy({
     </Sheet>
   );
 }
+
+const tHall = domain("hall");
+
+export const plugin = section({
+  id: "lang",
+  order: 2,
+  label: () => tHall("Language"),
+  color: "#7B4FA3",
+  icon: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5M12 3.5C9.6 5.9 8.4 8.7 8.4 12s1.2 6.1 3.6 8.5" />
+    </>
+  ),
+  Pane: Lang,
+  Peek({ useLanguages }) {
+    const here = useLanguages((l) => l.here);
+    return fmt.language(here, here);
+  },
+});

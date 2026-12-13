@@ -1,6 +1,6 @@
 import type { Coverage, DomainCoverage } from "@pol/locale/languages";
 import { domain } from "@pol/locale/words";
-import type { MainProps, RenderSlotOf, Source } from "@pol/ui";
+import type { EntryProps, MainProps, RenderSlotOf, Source } from "@pol/ui";
 import type { Sketch } from "@pol/ui-theme";
 import {
   type Hall,
@@ -91,7 +91,28 @@ export interface HallFace {
   readonly copy: (text: string) => Promise<boolean>;
 }
 
-export type HallProps = Omit<MainProps<HallFace, "hall">, "renderSlot"> & { readonly renderSlot: RenderSlotOf<"hall.section"> };
+declare module "cordis" {
+  interface Context {
+    hallClient: HallFace;
+  }
+}
+
+declare module "@deepseek-ai/dsh-client-ui-slots" {
+  interface SlotMap {
+    "hall.controls": { kind: "list"; scope: "root" };
+  }
+}
+
+export interface ShellFace {
+  readonly words: Pick<HallFace["words"], "os" | "kiln">;
+  readonly hooks: { readonly sections: Source<ReadonlyMap<string, string>> };
+}
+
+export type ShellProps = Omit<MainProps<ShellFace, "hall">, "renderSlot"> & {
+  readonly renderSlot: RenderSlotOf<"hall.section" | "hall.controls">;
+};
+export type HallProps = EntryProps<"hall.section", HallFace, never, "hall">;
+export type ControlProps = EntryProps<"hall.controls", HallFace, never, "hall">;
 export type T = HallProps["t"];
 
 export function savePreference(change: void | Promise<void>, toast: HallProps["toast"]): void {
