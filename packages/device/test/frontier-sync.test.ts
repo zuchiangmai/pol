@@ -145,6 +145,55 @@ describe("device superseded body pruning and frontier sync", () => {
     expect(gaps.size).toBe(1);
   });
 
+  const batches = [
+    { fetchLimit: 1, interrupted: false },
+    { fetchLimit: 64, interrupted: false },
+    { fetchLimit: 1, interrupted: true },
+  ];
+  test.each(batches)("later gaps progress at limit $fetchLimit, interrupted $interrupted", async ({ fetchLimit, interrupted }) => {
+    const set = { by: CITY, to: CITY, type: "sola/host" };
+    const path = { ...set, key: "host" };
+    let packs = 0;
+    const r = await rig({
+      sync: { live: false, fetchLimit, liveRetryMs: 30_000 },
+      intercept: (call) => {
+        if (call !== "POST zu-pack") return undefined;
+        packs++;
+        return interrupted && packs === 4 ? new Response(null, { status: 503 }) : undefined;
+      },
+    });
+    cleanups.push(() => r.stop());
+    const first = await make(city, { ...path, at: T0 }, { v: 0 });
+    const choices = await Promise.all(
+      Array.from({ length: fetchLimit + 1 }, (_, i) => make(city, { ...path, at: T0 + 1, prev: [recordCid(first.header)] }, { i })),
+    );
+    const candidates = choices.map((item) => ({ item, cid: recordCid(item.header) })).sort((a, b) => a.cid.compare(b.cid));
+    const bridge = candidates.at(-1);
+    if (!bridge) throw new Error("missing test bridge");
+    const last = await make(city, { ...path, at: T0 + 2, prev: candidates.map((e) => e.cid) }, { v: 2 });
+    await r.hostGets(first, bridge.item, last);
+    await r.device.store.acceptAll([{ header: first.header }, { header: last.header }]);
+    await firstSync(r.device, set);
+    await r.device.sync.now(set);
+    expect(await r.device.store.hasHeld(bridge.item.id)).toBe(false);
+    expect(packs).toBe(2);
+    if (interrupted) {
+      await r.device.sync.now(set);
+      expect(packs).toBe(4);
+      expect(await r.device.store.hasHeld(bridge.item.id)).toBe(false);
+    }
+    const beforeRetry = packs;
+    await r.device.sync.now(set);
+    await vi.waitFor(() => expect(r.device.sync.status().syncing).toBe(false));
+    expect(await r.device.store.hasHeld(bridge.item.id)).toBe(true);
+    expect(await r.device.store.frontierItems(set)).toHaveLength(1);
+    expect(packs - beforeRetry).toBeLessThanOrEqual(2);
+    const before = r.calls.length;
+    await r.device.sync.now(set);
+    expect(r.calls.slice(before)).toEqual(["POST zu-diff"]);
+    expect(r.calls).not.toContain("POST zu-recs");
+  });
+
   test.each(["busy", "malformed"])("a %s history check waits for confirmation before refilling the outbox", async (failure) => {
     const set = { by: CITY, to: CITY, type: "sola/host" };
     let failed = true;

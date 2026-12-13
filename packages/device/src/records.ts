@@ -1228,7 +1228,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
    */
   async frontierItems(
     filter: Pick<RecordQuery, "by" | "to" | "type" | "since" | "until">,
-    repair?: { suspects: ReadonlySet<string>; gaps: Map<string, Cid>; limit: number },
+    repair?: { suspects: ReadonlySet<string>; gaps: Map<string, Cid>; limit: number; offset?: number },
   ): Promise<NegentropyItem[]> {
     await this.opened;
     const nowMs = this.now();
@@ -1274,8 +1274,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     }
     const since = filter.since === undefined ? undefined : BigInt(filter.since);
     const until = filter.until === undefined ? undefined : BigInt(filter.until);
-    if (repair && disputed.length > 0) {
+    if (repair) {
       const seen = new Set<Header>();
+      const skip = repair.offset ?? 0;
+      let scanned = 0;
       for (const { current, after } of disputed.sort((a, b) => Number(a.after - b.after))) {
         if (repair.gaps.size >= repair.limit) break;
         const walk: Header[] = [];
@@ -1293,10 +1295,14 @@ export class RecordClient extends Service implements AppFacing, AppStore {
             const id = prev.toString();
             const known = lookup(id);
             if (known) visit(known);
-            else if (!byCid.has(id)) repair.gaps.set(id, prev);
+            else if (!byCid.has(id)) {
+              if (scanned >= skip) repair.gaps.set(id, prev);
+              scanned++;
+            }
           }
         }
       }
+      repair.offset = repair.gaps.size === repair.limit ? scanned : 0;
     }
     return out.filter((i) => (since === undefined || BigInt(i.timestamp) >= since) && (until === undefined || BigInt(i.timestamp) < until));
   }

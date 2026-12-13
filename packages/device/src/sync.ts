@@ -405,6 +405,7 @@ export class SyncService extends Service {
         declined: false,
         cut: false,
         from,
+        gapOffset: 0,
         paged: [],
       });
     }
@@ -990,6 +991,7 @@ export class SyncService extends Service {
       declined: false,
       cut: false,
       from: undefined,
+      gapOffset: 0,
       paged: [],
     };
     this.s.runs.set(run.id, run);
@@ -1197,17 +1199,23 @@ export class SyncService extends Service {
     }
     this.cutShort(run, diff.need.length > most);
     if (!whole) throw new LinkError("busy", 0, "some records could not be checked now");
-    if (lacked.length > 0 && frontier) await this.offerFrontier(run.set, lacked, batch);
+    if (lacked.length > 0 && frontier) await this.offerFrontier(run, lacked, batch);
+    else run.gapOffset = 0;
   }
 
-  private async offerFrontier(set: SyncSet, lacked: readonly Entry[], batch: number): Promise<void> {
+  private async offerFrontier(run: Run, lacked: readonly Entry[], batch: number): Promise<void> {
+    const { set } = run;
     const store = this.home.store;
     const gaps = new Map<string, Cid>();
     const suspects = new Set(lacked.map((e) => e.id));
-    const items = await store.frontierItems(set, { suspects, gaps, limit: batch });
+    const repair = { suspects, gaps, limit: batch, offset: run.gapOffset };
+    const items = await store.frontierItems(set, repair);
     const tips = new Set(items.map((item) => recordCidOfId(item.id).toString()));
     const missing = new Map(lacked.filter((e) => tips.has(e.id)).map((e) => [e.id, e]));
-    if (missing.size === 0) return;
+    if (missing.size === 0) {
+      run.gapOffset = 0;
+      return;
+    }
     const cids = [...missing.values()].map((e) => e.cid).concat([...gaps.values()]);
     for (let i = 0; i < cids.length; i += batch) {
       const slice = cids.slice(i, i + batch);
@@ -1223,10 +1231,13 @@ export class SyncService extends Service {
         if (!asked.delete(id)) throw new LinkError("busy", 200, "unexpected header in frontier check");
         if (!missing.delete(id) && mayHoldRecord(set, header)) arrivals.push({ header });
       }
-      if (arrivals.length > 0 && (await store.acceptAll(arrivals)).includes("later")) {
-        throw new LinkError("busy", 0, "some predecessors could not be checked now");
+      if (arrivals.length > 0) {
+        const taken = await store.acceptAll(arrivals);
+        if (taken.includes("later")) throw new LinkError("busy", 0, "some predecessors could not be checked now");
+        if (taken.includes("kept")) repair.offset = 0;
       }
     }
+    run.gapOffset = repair.offset;
     if (missing.size === 0) return;
     const current = new Set((await store.frontierItems(set)).map((item) => recordCidOfId(item.id).toString()));
     await this.offer([...missing.values()].filter((e) => current.has(e.id)));
