@@ -1,34 +1,118 @@
 import { defineProperty } from './cosmokit.js';
+const kValidationError = Symbol.for('ValidationError');
+/** Error thrown when a value fails Standard Schema validation. */
+export class ValidationError extends TypeError {
+    issues;
+    name = 'ValidationError';
+    static formatPath(path) {
+        return ValidationError.normalizePath(path).map(String).join('.');
+    }
+    constructor(
+    /** Standard Schema validation issues reported for the value. */
+    issues, message = 'invalid config') {
+        super(`${message}:\n` + issues.map(issue => {
+            if (issue.path?.length) {
+                return `  - ${issue.message} (at ${ValidationError.formatPath(issue.path)})`;
+            }
+            else {
+                return `  - ${issue.message}`;
+            }
+        }).join('\n'));
+        this.issues = issues;
+    }
+    /** Test whether `error` is a `ValidationError`, including across separate copies of `cordis`. */
+    static is(error) {
+        return !!error?.[kValidationError];
+    }
+    /**
+     * Extract plain property keys from a Standard Schema issue path.
+     * @experimental
+     */
+    static normalizePath(path = []) {
+        return path.map(segment => typeof segment === 'object' ? segment.key : segment);
+    }
+}
+Object.defineProperty(ValidationError.prototype, kValidationError, {
+    value: true,
+});
+/**
+ * Validate and normalize `config` synchronously against `runtime.Config`.
+ *
+ * - Returns `config` unchanged when `runtime.Config` is absent.
+ * - Throws `ValidationError` when validation reports issues.
+ * - Throws `TypeError` if the schema returns a promise.
+ * @internal
+ */
+export function resolveConfig(runtime, config) {
+    if (!runtime.Config)
+        return config;
+    // TODO: async validation
+    const result = runtime.Config['~standard'].validate(config);
+    if ('then' in result) {
+        throw new TypeError('Async config validation is not supported');
+    }
+    if (result.issues) {
+        throw new ValidationError(result.issues);
+    }
+    else {
+        return result.value;
+    }
+}
 /**
  * An ordered list whose entries are removed through the disposers returned on insertion.
+ * @experimental
  */
 export class DisposableList {
     sn = 0;
     head = new Map();
     tail = new Map();
     weak = new WeakMap();
+    /**
+     * Number of entries currently in the list.
+     * @experimental
+     */
     get length() {
         return this.head.size + this.tail.size;
     }
+    /**
+     * Append `value` to the end of the list and return a disposer that removes this insertion.
+     * @experimental
+     */
     push(value) {
         const sn = ++this.sn;
         this.tail.set(sn, value);
         this.weak.set(value, sn);
-        return () => this.tail.delete(sn);
+        return () => {
+            this.tail.delete(sn);
+        };
     }
+    /**
+     * Prepend `value` to the start of the list and return a disposer that removes this insertion.
+     * @experimental
+     */
     unshift(value) {
         const sn = -++this.sn;
         this.head.set(sn, value);
         this.weak.set(value, sn);
-        return () => this.head.delete(sn);
+        return () => {
+            this.head.delete(sn);
+        };
     }
+    /**
+     * Remove the most recent insertion of `value` from the list.
+     * @experimental
+     */
     delete(value) {
         const sn = this.weak.get(value);
         if (!sn)
-            return false;
-        return (sn < 0 ? this.head : this.tail).delete(sn);
+            return;
+        (sn < 0 ? this.head : this.tail).delete(sn);
     }
-    clear() {
+    /**
+     * Remove all entries and return them in iteration order.
+     * @experimental
+     */
+    drain() {
         const values = [...this];
         this.head.clear();
         this.tail.clear();
@@ -43,6 +127,10 @@ export class DisposableList {
         return [...this];
     }
 }
+/**
+ * Shared global symbols used internally and re-exposed as static constants on `Context` and `Service`.
+ * @experimental
+ */
 export const symbols = {
     // internal symbols
     shadow: Symbol.for('cordis.shadow'),
@@ -54,6 +142,7 @@ export const symbols = {
     checkProto: Symbol.for('cordis.checkProto'),
     // context symbols
     root: Symbol.for('cordis.root'),
+    /** @deprecated No longer used. */
     effect: Symbol.for('cordis.effect'),
     filter: Symbol.for('cordis.filter'),
     isolate: Symbol.for('cordis.isolate'),
@@ -70,11 +159,12 @@ export const symbols = {
 };
 const GeneratorFunction = function* () { }.constructor;
 const AsyncGeneratorFunction = async function* () { }.constructor;
+/** @internal */
 export function isConstructor(func) {
     // async function or arrow function
     if (!func.prototype)
         return false;
-    // generator function or malformed definition
+    // generator function (a malformed definition is not rejected: `mock.fn()` is proxied)
     // we cannot use below check because `mock.fn()` is proxied
     // if (func.prototype.constructor !== func) return false
     if (func instanceof GeneratorFunction)
@@ -84,6 +174,7 @@ export function isConstructor(func) {
         return false;
     return true;
 }
+/** @internal */
 export function joinPrototype(proto1, proto2) {
     if (proto1 === Object.prototype)
         return proto2;
@@ -93,9 +184,11 @@ export function joinPrototype(proto1, proto2) {
     }
     return result;
 }
+/** @internal */
 export function isObject(value) {
     return value && (typeof value === 'object' || typeof value === 'function');
 }
+/** @internal */
 export function getPropertyDescriptor(target, prop) {
     let proto = target;
     while (proto) {
@@ -105,6 +198,7 @@ export function getPropertyDescriptor(target, prop) {
         proto = Object.getPrototypeOf(proto);
     }
 }
+/** @internal */
 export function getTraceable(ctx, value) {
     if (!isObject(value))
         return value;
@@ -116,6 +210,7 @@ export function getTraceable(ctx, value) {
         return value;
     return createTraceable(ctx, value, tracker);
 }
+/** @internal */
 export function withProps(target, props) {
     if (!props)
         return target;
@@ -175,7 +270,7 @@ function createTraceable(ctx, value, tracker) {
             }
             // `ctx` rather than `useSite`, so that `ctx.foo.bar` and `ctx['foo:bar']` are
             // governed by the same def site
-            if (tracker.associate && useSite.reflect.props[`${tracker.associate}:${prop}`]) {
+            if (tracker.associate && useSite.reflect['props'][`${tracker.associate}:${prop}`]) {
                 return Reflect.get(ctx, `${tracker.associate}:${prop}`, withProp(ctx, symbols.receiver, receiver));
             }
             let shadow, innerValue;
@@ -209,7 +304,7 @@ function createTraceable(ctx, value, tracker) {
             if (typeof prop === 'symbol') {
                 return Reflect.set(target, prop, value, receiver);
             }
-            if (tracker.associate && useSite.reflect.props[`${tracker.associate}:${prop}`]) {
+            if (tracker.associate && useSite.reflect['props'][`${tracker.associate}:${prop}`]) {
                 return Reflect.set(ctx, `${tracker.associate}:${prop}`, value, withProp(ctx, symbols.receiver, receiver));
             }
             const shadow = createShadow(useSite, target, tracker.property, receiver);
@@ -229,6 +324,7 @@ function applyTraceable(proxy, value, thisArg, args) {
         return Reflect.apply(value, thisArg, args);
     return value[symbols.invoke].apply(proxy, args);
 }
+/** @internal */
 export function createCallable(name, proto, tracker) {
     const self = function (...args) {
         const proxy = createTraceable(self['ctx'], self, tracker);
@@ -257,6 +353,11 @@ function handleError(info, reason, getStack) {
     reason.stack = lines.join('\n');
     throw reason;
 }
+/**
+ * Run `callback` and splice outer stack frames from `getStack` into any
+ * synchronous or asynchronous error carrying a `stack` property.
+ * @experimental
+ */
 export function composeError(callback, getStack = buildStack()) {
     const info = { offset: 1, error: new Error() };
     try {
@@ -272,6 +373,7 @@ export function composeError(callback, getStack = buildStack()) {
         handleError(info, reason, getStack);
     }
 }
+/** @internal */
 export function formatError(reason, getStack) {
     if (typeof reason?.stack === 'string')
         return reason;
@@ -282,6 +384,29 @@ export function formatError(reason, getStack) {
     error.stack = lines.join('\n');
     return error;
 }
+function createSuppressedError() {
+    const data = (value) => ({
+        value, writable: true, configurable: true, enumerable: false,
+    });
+    function SuppressedError(error, suppressed, message) {
+        const result = Reflect.construct(Error, [message], new.target ?? SuppressedError);
+        return Object.defineProperties(result, {
+            error: data(error),
+            suppressed: data(suppressed),
+        });
+    }
+    Object.setPrototypeOf(SuppressedError, Error);
+    Object.setPrototypeOf(SuppressedError.prototype, Error.prototype);
+    Object.defineProperties(SuppressedError.prototype, {
+        name: data('SuppressedError'),
+        message: data(''),
+    });
+    Object.defineProperty(SuppressedError, 'prototype', { writable: false });
+    return SuppressedError;
+}
+/** @internal */
+export const SuppressedError = globalThis.SuppressedError ?? createSuppressedError();
+/** @internal */
 export function buildStack(offset = 0) {
     const outerError = new Error();
     return () => outerError.stack.split('\n').slice(3 + offset);

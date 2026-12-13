@@ -1,17 +1,26 @@
-import { composeError, Context, CordisError, Fiber, Inject } from 'cordis'
+import { composeError, Context, Fiber, FiberError, Inject } from 'cordis'
 import type { StandardSchemaV1 } from './standard-schema.ts'
 import { deepEqual, Dict, isNullable, noop } from './cosmokit.ts'
-import { interpolate, isJsExpr, isRawValue, JsExpr, swap } from './expression.ts'
+import { formatLocation, interpolate, isJsExpr, isRawValue, JsExpr, SourceLocation, swap } from './expression.ts'
 import { callHost, isObject, SpecRuntime } from './runtime.ts'
 
 export { equalExceptVolatile } from './diff.ts'
-export * from './expression.ts'
+export { evaluate, interpolate, isJsExpr, isRawValue } from './expression.ts'
+export type { JsExpr, RawValue, SourceLocation } from './expression.ts'
 export { getImporter, setImporter, unwrapExports } from './import.ts'
 export type { Importer } from './import.ts'
 
 declare module 'cordis' {
   interface Context {
+    /**
+     * Active `Spec` instance bound to this context, if any.
+     * @experimental
+     */
     [Spec.key]?: Spec
+    /**
+     * Host capabilities provided to specs within this context.
+     * @experimental
+     */
     [Spec.hostKey]?: SpecHost
   }
 }
@@ -26,12 +35,16 @@ export interface SpecConfig {
   isolate?: Dict<true | string> | null
 }
 
-/** The capabilities that a container provides to the specs within its context through `ctx[Spec.hostKey]`. */
+/**
+ * The capabilities that a container provides to the specs within its context through `ctx[Spec.hostKey]`.
+ * @experimental
+ */
 export interface SpecHost {
-  /** Host context whose `logger` reports errors and whose optional `std.fs` resolves relative `name` values. */
+  /** Host context whose `std:fs` resolves relative `name` values and whose `logger` reports errors. */
   ctx: Context
-  /** Resolve and load a component module for this tree; falls back to `importModule` when omitted. */
   import?(name: string, baseUrl?: string, getStack?: () => string[]): Promise<unknown>
+  /** Locate a value (or an offset inside a JS expression) of the declaration of `spec` in its source. */
+  locate?(spec: Spec, path: PropertyKey[], offset?: number): SourceLocation | undefined
   /** Report a lifecycle step of the inner fiber of `spec`. */
   report?(type: 'apply' | 'reload' | 'unload', fiber: Fiber, spec: Spec): void
   /**
@@ -52,6 +65,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return isObject(value) && !isJsExpr(value) && !isRawValue(value)
 }
 
+/**
+ * Validate `value` against the `SpecConfig` structure and return any Standard Schema issues.
+ * @experimental
+ */
 export function validateSpecConfig(value: unknown): StandardSchemaV1.Issue[] {
   if (!isObject(value)) return [{ message: 'spec must be an object', path: [] }]
   const issues: StandardSchemaV1.Issue[] = []
@@ -69,6 +86,7 @@ export function validateSpecConfig(value: unknown): StandardSchemaV1.Issue[] {
   check('intercept', 'an object', isObject)
   check('inject', 'an array or an object', val => Array.isArray(val) || isObject(val))
   if (Array.isArray(value.inject)) {
+    // indexed, so that the holes of a sparse array are reported
     for (let index = 0; index < value.inject.length; index++) {
       if (typeof value.inject[index] === 'string') continue
       issues.push({ message: `inject.${index} must be a string`, path: ['inject', index] })
@@ -93,7 +111,7 @@ function quote(value: string) {
   return /^\w*$/.test(value) ? value : JSON.stringify(value)
 }
 
-/** The symbol of a service in a global realm, shared by every declaration with the same label. */
+/** The symbol of a service in a global realm, shared by every declaration isolating the same service under the same label. */
 function accessGlobal(key: string, label: string) {
   return Symbol.for(`cordis.isolate.${quote(key)}@${quote(label)}`)
 }
@@ -116,9 +134,18 @@ function within(table: Dict<symbol> | null, boundary: Dict<symbol>, name: string
  * and exposes `update()` and `settle()` for reconciling and awaiting it.
  */
 export class Spec {
+  /**
+   * Context property symbol binding a `Spec` instance to its fiber context.
+   * @experimental
+   */
   static readonly key: unique symbol = Symbol.for('cordis.spec')
+  /**
+   * Context property symbol providing a `SpecHost` to descendant specs.
+   * @experimental
+   */
   static readonly hostKey: unique symbol = Symbol.for('cordis.spec.host')
 
+  /** Standard Schema validator for `SpecConfig`. */
   static Config: StandardSchemaV1<SpecConfig> = {
     '~standard': {
       version: 1,
@@ -136,6 +163,7 @@ export class Spec {
   /**
    * The context of this declaration, which is the isolation boundary: it owns
    * the isolate map of the declaration, and its `fiber` is the spec fiber.
+   * @experimental
    */
   public ctx: Context
   private _baseUrl?: string
@@ -143,20 +171,39 @@ export class Spec {
   private _realm: Dict<symbol> = Object.create(null)
   /** The resolved `inject`. */
   private _inject?: Dict
+  /**
+   * The current `SpecRuntime`, which is constructed
+   * - by the `apply` of the outer fiber, if there is one, and is absent until then;
+   * - otherwise, on `ctx` by `_start()`.
+   */
   private _runtime?: SpecRuntime
   /** The fiber that declares the services of `inject`, present whenever `_inject` is non-empty. */
   private _outerFiber?: Fiber
+  /**
+   * The inner fiber of this declaration:
+   * - while its `uid` is non-null, it is live and belongs to `_runtime`;
+   * - otherwise, it is unloading, and is cleared once it settles.
+   */
   private _innerFiber?: Fiber
   private _failure?: { error: unknown }
+  private _locate?: (path: PropertyKey[], offset?: number) => SourceLocation | undefined
 
-  constructor(ctx: Context, public config: SpecConfig) {
+  constructor(
+    ctx: Context,
+    public config: SpecConfig,
+  ) {
     const host = ctx[Spec.hostKey]
     if (!host) throw new TypeError('spec host is not available on the context')
     this.host = host
-    this._baseUrl = (host.ctx.get('std:fs') as { baseUrl?: { href?: string } } | undefined)?.baseUrl?.href
+    this._baseUrl = host.ctx.baseUrl ?? (host.ctx.get('std:fs') as { baseUrl?: URL } | undefined)?.baseUrl?.href
+    if (host.locate) {
+      this._locate = (path, offset) => host.locate!(this, path, offset)
+    }
 
+    // on the context of the spec fiber, so that `fiber.ctx[Spec.key]` reads it
     ctx[Spec.key] = this
     this.ctx = ctx.extend({ [Context.isolate]: Object.create(ctx[Context.isolate]) })
+    // before the first evaluation, whose errors the host may locate
     callHost(host, host.attach, this)
 
     ctx.effect(() => () => {
@@ -194,43 +241,60 @@ export class Spec {
   /** Update the declaration through the spec fiber. */
   update(options: SpecConfig, noCommit = false): Promise<void> {
     if (this.ctx[Spec.key] !== this) {
-      return Promise.reject(new CordisError('INACTIVE_EFFECT'))
+      return Promise.reject(new FiberError('DISPOSED'))
     }
     return this.ctx.fiber.update(options, noCommit)
   }
 
-  private _getStack = (): string[] => this.ctx.fiber.options.getStack?.() ?? []
+  /**
+   * The frames of this declaration: the frame located by the host, if any,
+   * followed by the frames of the spec fiber.
+   */
+  private _getStack = (): string[] => {
+    const location = this._locate?.([])
+    const label = this.config.id ?? this.config.name
+    const frames = location ? [`    at ${label} (${formatLocation(location)})`] : []
+    return [...frames, ...this.ctx.fiber.options.getStack?.() ?? []]
+  }
 
   private _update(next: SpecConfig) {
     const prev = this.config
     this.config = next
     this._failure = undefined
 
+    // step 1: isolate, before anything that evaluates or creates a fiber;
+    // the constructor applies the initial isolation
     if (!deepEqual(next.isolate, prev.isolate)) this._updateIsolate()
 
+    // step 2: a literal `disabled: true` needs no service
     if (next.disabled === true) {
       this._stop()
       this._inject = undefined
       return
     }
 
+    // step 3: inject, rebuilt when the set of names changes
     if (!this._inject || !deepEqual(next.inject, prev.inject)) {
       if (!this._resolveInject(next.inject)) {
         this._stop()
         if (this._inject) this._start()
         return
       }
+      // the outer fiber reads the values of `inject` on each resolution
       if (this._outerFiber) this._outerFiber.inject = this._inject!
     }
 
+    // step 4: the rest of the declaration; without a `SpecRuntime`,
+    // the one that the outer fiber constructs later reads `this.config`
     this._runtime?.update(next)
   }
 
+  /** Evaluate `inject` into `_inject`, and return whether the set of names is unchanged. */
   private _resolveInject(inject: SpecConfig['inject']) {
     const prev = this._inject
     try {
       const value = composeError(
-        () => interpolate(this.ctx, inject),
+        () => interpolate(this.ctx, inject, ['inject'], this._locate, this._getStack),
         this._getStack,
       )
       if (!isNullable(value) && typeof value !== 'object') {
@@ -261,16 +325,24 @@ export class Spec {
   }
 
   private _stop() {
+    // the inner fiber is detached before the outer fiber waits for it
     this._runtime?.dispose()
     const fiber = this._outerFiber
     this._outerFiber = undefined
     fiber?.dispose()
   }
 
+  /**
+   * Apply `isolate` to the isolation boundary: swap its isolate map, transfer
+   * the impls that go with the boundary, and notify the affected fibers.
+   * The change is completed synchronously, so that a later change of the
+   * isolation computes its diff from a consistent registry.
+   */
   private _updateIsolate() {
     const ctx = this.ctx
     const parent = this.ctx.fiber.ctx
 
+    // step 1: generate new isolate map
     const newMap: Dict<symbol> = Object.create(parent[Context.isolate])
     for (const [name, label] of Object.entries(this.config.isolate ?? {})) {
       newMap[name] = label === true
@@ -278,8 +350,11 @@ export class Spec {
         : accessGlobal(name, label)
     }
 
+    // step 2: generate service diff
+    // `inside`: whether the provider resolves the name through the boundary
     const diff: Dict<[symbol, symbol, boolean]> = Object.create(null)
     const oldMap = ctx[Context.isolate]
+    // `for...in` includes the names inherited from the old and new parents
     const names = new Set<string>()
     for (const name in oldMap) names.add(name)
     for (const name in newMap) names.add(name)
@@ -292,15 +367,18 @@ export class Spec {
           this.host.ctx.logger.warn(new Error(`expected service ${name} to be implemented`))
           continue
         }
+        // the provision context, which may isolate the name apart from its fiber
         const inside = within(impl.ctx[Context.isolate], oldMap, name)
         diff[name] = [oldMap[name], newMap[name], inside]
         if (!inside) break
       }
     }
 
+    // step 3: set prototype for transferred context
     Object.setPrototypeOf(ctx[Context.isolate], parent[Context.isolate])
     swap(ctx[Context.isolate], newMap)
 
+    // step 4: replace service impl
     for (const [symbol1, symbol2, inside] of Object.values(diff)) {
       const impl = ctx.reflect.store[symbol1]
       if (inside && impl && !ctx.reflect.store[symbol2]) {
@@ -310,6 +388,11 @@ export class Spec {
       }
     }
 
+    // step 5: reflect notify
+    // The fibers on each side of the transfer are notified from a context that
+    // resolves the names to that side, which reports the service of that side.
+    // The isolate map is swapped in place, so `oldMap` is still the boundary;
+    // a context is affected if it lies on the other side of it.
     for (const side of [0, 1] as const) {
       let notifier = ctx
       for (const [name, symbols] of Object.entries(diff)) {
@@ -333,6 +416,7 @@ export class Spec {
 
   /** Wait until all pending work of this spec and its inner fiber have settled. */
   async settle(): Promise<void> {
+    await Promise.resolve()
     for (let task = this.inertia; task; task = this.inertia) await task
     await this.ctx.fiber
     if (this._failure) throw this._failure.error
@@ -343,11 +427,4 @@ export class Spec {
   }
 }
 
-export default {
-  name: 'spec',
-  Config: Spec.Config,
-  apply(ctx: Context, config: SpecConfig) {
-    ctx[Spec.hostKey] ??= { ctx }
-    new Spec(ctx, config)
-  },
-}
+export default Spec

@@ -1,11 +1,10 @@
-import { Context, CordisError, type Fiber, type FiberState } from "cordis";
+import { Context, CordisError, type Fiber, FiberState } from "cordis";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { field, fields } from "../src/config.ts";
 import { boot, type ModuleTable, type Profile, REQUIRED } from "../src/index.ts";
+import { PolLoader } from "../src/loader.ts";
 
-const PENDING = 0 as FiberState.PENDING;
-const ACTIVE = 2 as FiberState.ACTIVE;
-const DISPOSED = 4 as FiberState.DISPOSED;
+const { PENDING, ACTIVE, DISPOSED } = FiberState;
 
 const roots: Context[] = [];
 
@@ -267,10 +266,12 @@ describe("Cordis config accessors (DSH P7: rawConfig, effectiveConfig, resolveCo
     const holdFirst = deferred();
     const failThird = deferred();
     const applied: number[] = [];
+    const updates: number[] = [];
 
     const fiber = ctx.use((owner: Context, cfg: number) => {
       applied.push(cfg);
       owner.on("internal/update", (next: number) => {
+        updates.push(next);
         if (next === 1) return holdFirst.promise;
         if (next === 3) return failThird.promise;
         return undefined;
@@ -282,18 +283,118 @@ describe("Cordis config accessors (DSH P7: rawConfig, effectiveConfig, resolveCo
     const first = fiber.update(1);
     expect(fiber.effectiveConfig).toBe(0);
     const second = fiber.update(2);
+    const beforeRelease = { updates: [...updates], config: fiber.effectiveConfig, state: fiber.state };
     holdFirst.resolve();
     await Promise.all([first, second]);
     await fiber;
+    expect(beforeRelease).toEqual({ updates: [1, 2], config: 2, state: ACTIVE });
     expect(fiber.effectiveConfig).toBe(2);
 
     const third = fiber.update(3);
     failThird.reject(new Error("update rejected"));
-    await third;
-    await expect(fiber).rejects.toThrow("update rejected");
+    await expect(third).rejects.toThrow("update rejected");
+    await fiber;
+    expect(fiber.state).toBe(ACTIVE);
     expect(fiber.rawConfig).toBe(3);
     expect(fiber.effectiveConfig).toBe(2);
     expect(applied).toEqual([0]);
+  });
+
+  test.each(["disable", "replace"] as const)("a %s releases loader waiters on a superseded retained update", async (operation) => {
+    const ctx = createRoot();
+    const entered = deferred();
+    const pending = deferred();
+    const modules = {
+      sample: async () => ({
+        apply(owner: Context) {
+          owner.on("internal/update", (next: { value: number }) => {
+            if (next.value !== 1) return;
+            entered.resolve();
+            return pending.promise;
+          });
+        },
+      }),
+    };
+    await ctx.use(PolLoader, { modules });
+    await ctx.loader.create({ id: "sample", name: "sample", config: { value: 0 } });
+    const first = ctx.loader.update("sample", { config: { value: 1 } });
+    await entered.promise;
+    const waiting = ctx.loader.await();
+    const next = operation === "replace" ? { config: { value: 2 } } : { disabled: true };
+    const last = ctx.loader.update("sample", next);
+    const done = Promise.all([waiting, first, last]).then(() => true);
+    try {
+      expect(await Promise.race([done, new Promise<boolean>((resolve) => setImmediate(resolve, false))])).toBe(true);
+    } finally {
+      pending.resolve();
+      await done;
+    }
+    const fiber = ctx.loader.resolve("sample").innerFiber;
+    if (operation === "replace") expect(fiber?.effectiveConfig).toEqual({ value: 2 });
+    else expect(fiber).toBeUndefined();
+  });
+
+  test("an activation superseded during startup drains once and only starts the latest pending config", async () => {
+    const ctx = createRoot();
+    const started = deferred();
+    const release = deferred();
+    const loaded: number[] = [];
+    const unloaded: number[] = [];
+    const fiber = ctx.use(async (owner: Context, config: number) => {
+      loaded.push(config);
+      owner.effect(() => () => {
+        unloaded.push(config);
+      });
+      if (config === 1) {
+        started.resolve();
+        await release.promise;
+      }
+    }, 0);
+    await fiber;
+    const first = fiber.update(1);
+    await started.promise;
+    const updates = [first, fiber.update(2), fiber.update(3)];
+    release.resolve();
+    const results = await Promise.allSettled(updates);
+    await fiber;
+    expect(results.map((entry) => entry.status)).toEqual(["fulfilled", "fulfilled", "fulfilled"]);
+    expect(loaded).toEqual([0, 1, 3]);
+    expect(unloaded).toEqual([0, 1]);
+    expect(fiber.effectiveConfig).toBe(3);
+    await fiber.dispose();
+    expect(unloaded).toEqual([0, 1, 3]);
+  });
+
+  test("an observer may add an injection before activation, and the component replacement preserves the fiber", async () => {
+    const ctx = createRoot();
+    const started: string[] = [];
+    const original = {
+      name: "observed",
+      apply() {
+        started.push("first");
+      },
+    };
+    ctx.on("internal/plugin", (target) => {
+      if (target.uid !== null && target.runtime?.name === original.name) target.inject.observedService = {};
+    });
+    const child = ctx.use(original);
+    expect(child.state).toBe(PENDING);
+    const provider = ctx.use((owner) => {
+      owner.provide("observedService", {});
+    });
+    await provider;
+    await child;
+    expect(started).toEqual(["first"]);
+    const replaced = ctx.registry.replace(original, {
+      name: "replacement",
+      apply() {
+        started.push("replacement");
+      },
+    });
+    expect(replaced).toHaveLength(1);
+    expect(replaced[0]).toBe(child);
+    await child;
+    expect(started).toEqual(["first", "replacement"]);
   });
 
   test("stale in-flight internal/update never overwrites effectiveConfig after rawConfig write, restart, or dispose, and delegated restart keeps reloaded identity", async () => {

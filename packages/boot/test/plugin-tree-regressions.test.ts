@@ -2,9 +2,45 @@ import { Context } from "cordis";
 import { describe, expect, it } from "vitest";
 import { field, fields } from "../src/config.ts";
 import { ConfigError, compose, PolLoader, parseLayer } from "../src/index.ts";
-import { facade, SandboxError } from "../src/sandbox/index.ts";
+import { appSurface, facade, guarded, SandboxError } from "../src/sandbox/index.ts";
 
 describe("plugin tree and service regressions", () => {
+  it("required app services stay bound until the dependent finishes teardown while optional services follow their provider", async () => {
+    const root = new Context();
+    const provider = root.use((ctx) => {
+      ctx.provide("meter", { [appSurface]: ["value"], value: 12 });
+      ctx.provide("optionalMeter", { [appSurface]: ["value"], value: 34 });
+    });
+    await provider;
+    const seen: unknown[] = [];
+    const app = root.use(
+      guarded(
+        {
+          inject: { required: ["meter"], optional: ["optionalMeter"] },
+          apply(ctx: Context) {
+            const sample = () => {
+              const view = ctx as unknown as { meter?: { value: number }; optionalMeter?: { value: number } };
+              seen.push([view.meter?.value, view.optionalMeter?.value]);
+            };
+            sample();
+            ctx.effect(() => sample);
+          },
+        },
+        "meter-reader",
+      ),
+    );
+    try {
+      await app;
+      await provider.dispose();
+      expect(seen).toEqual([
+        [12, 34],
+        [12, undefined],
+      ]);
+    } finally {
+      await root.fiber.dispose();
+    }
+  });
+
   it("a layer whose group holds null as a row is refused with ConfigError, as every other malformed row is", () => {
     const layer = parseLayer(
       { source: "s", patches: [{ op: "insert", row: { id: "g", name: "group", group: true, config: [null] } }] },

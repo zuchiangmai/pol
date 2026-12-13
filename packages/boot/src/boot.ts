@@ -1,4 +1,4 @@
-import { Context, type FiberState } from "cordis";
+import { Context, FiberState } from "cordis";
 import { type ModuleTable, type PolEntry, PolLoader } from "./loader.ts";
 import { type Composition, compose, type Layer } from "./rows.ts";
 
@@ -58,8 +58,6 @@ export class BootError extends Error {
   }
 }
 
-const ACTIVE = 2 as FiberState.ACTIVE;
-
 export interface BootOptions {
   /** For a tree without Node's module resolution, such as the device page. */
   readonly modules?: ModuleTable;
@@ -108,7 +106,7 @@ export async function failureOf(loader: PolLoader, id: string): Promise<Failure 
   return failureOfEntry(loader, loader.resolve(id), []);
 }
 
-const isActive = (entry: PolEntry): boolean => entry.innerFiber?.state === ACTIVE;
+const isActive = (entry: PolEntry): boolean => entry.innerFiber?.state === FiberState.ACTIVE;
 
 async function failureOfEntry(loader: PolLoader, entry: PolEntry, required: readonly string[]): Promise<Failure | undefined> {
   if (entry.options.group || entry.options.disabled) return undefined;

@@ -1,5 +1,5 @@
 import { Cid } from "@pol/zu";
-import { type Component, Context, Fiber, Service } from "cordis";
+import { type Component, Context, Fiber, getTraceable, locate, Service } from "cordis";
 
 /** The members of a service that app plugins may use. */
 export const appSurface: unique symbol = Symbol.for("pol.appSurface");
@@ -125,7 +125,8 @@ export function facade(
         };
       }
       if (!declared.has(prop)) throw new SandboxError(`${ctx.fiber.name} did not inject ${prop}`);
-      return surfaceOf(ctx.get(prop), prop);
+      const service = Object.hasOwn(ctx.fiber.inject, prop) ? getTraceable(ctx, locate(ctx, prop)?.impl?.value) : ctx.get(prop);
+      return surfaceOf(service, prop);
     },
     set(_target, prop) {
       throw new SandboxError(`ctx is read-only; cannot set ${String(prop)}`);

@@ -1,8 +1,8 @@
-import { composeError, Context, CordisError } from 'cordis';
+import { composeError, Context, FiberState, ValidationError } from 'cordis';
 import { deepEqual, isNullable, noop, updateVolatile, volatileEntries } from './cosmokit.js';
 import { equalExceptVolatile } from './diff.js';
-import { interpolate, swap } from './expression.js';
-import { importModule, unwrapExports } from './import.js';
+import { formatIssues, formatLocation, interpolate, relocate, swap } from './expression.js';
+import { importModule, ModuleNotFoundError, unwrapExports } from './import.js';
 import { Spec } from './index.js';
 export function isObject(value) {
     return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -21,9 +21,6 @@ export function callHost(host, method, ...args) {
         host.ctx.logger.error(error);
     }
 }
-function isLeaving(fiber) {
-    return fiber.uid === null || fiber.state === 5 /* FiberState.UNLOADING */;
-}
 const kDetached = Symbol('cordis.spec.detached');
 /**
  * Realizes `disabled`, `intercept`, `name` and `config` of a declaration in
@@ -38,6 +35,7 @@ export class SpecRuntime {
     _intercept;
     _importTask;
     _failure;
+    _updateTask;
     constructor(ctx) {
         this.ctx = ctx;
         this.spec = ctx[Spec.key];
@@ -49,6 +47,7 @@ export class SpecRuntime {
         const prev = this.config;
         this.config = next;
         this._failure = undefined;
+        // step 1: evaluate disabled and intercept
         if (!deepEqual(next.disabled, prev.disabled) || this._disabled === undefined) {
             this._resolveDisabled(next.disabled);
         }
@@ -64,6 +63,7 @@ export class SpecRuntime {
             this._stop();
             return;
         }
+        // step 2: import the component
         const fiber = this._getFiber();
         if (next.name !== prev.name || !(this._importTask || fiber)) {
             this._stop();
@@ -72,24 +72,41 @@ export class SpecRuntime {
         }
         if (this._importTask)
             return;
+        // step 3: update live inner fiber
         if (deepEqual(next.config, prev.config, true))
             return;
+        this._updateTask?.finish();
         const target = fiber.ctx.fiber;
         const sameEnvelope = deepEqual(next.disabled, prev.disabled)
             && deepEqual(next.intercept, prev.intercept)
             && deepEqual(next.inject, prev.inject)
             && deepEqual(next.isolate, prev.isolate);
-        if (sameEnvelope && target.state === 2 /* FiberState.ACTIVE */
+        if (sameEnvelope && target.state === FiberState.ACTIVE
             && equalExceptVolatile(prev.config, next.config, target.runtime?.Config)) {
             target.rawConfig = next.config;
             if (this._commitVolatile(target, next.config))
                 return;
         }
         this._report('reload', fiber);
-        fiber.update(next.config, true).catch((error) => {
-            if (!(error instanceof CordisError && error.code === 'UPDATE_SUPERSEDED')) {
+        const { promise, resolve } = Promise.withResolvers();
+        const settle = () => {
+            if (this._updateTask?.promise === promise)
+                this._updateTask = undefined;
+            resolve();
+        };
+        // A retained update can outlive its activation. Unload, a newer declaration
+        // or a self-commit releases waiters without cancelling the caller's promise.
+        const finish = target.isRunning ? target.effect(() => settle, 'spec.update') : settle;
+        this._updateTask = { promise, finish };
+        target.update(next.config, true).then(finish, (error) => {
+            const current = this._updateTask?.promise === promise;
+            finish();
+            if (!current || this._getFiber() !== target)
+                return;
+            if (ValidationError.is(error))
                 this.spec.host.ctx.logger.error(error);
-            }
+            else if (target.state !== FiberState.FAILED)
+                this._fail(error);
         });
     }
     _commitVolatile(fiber, raw) {
@@ -143,14 +160,30 @@ export class SpecRuntime {
         if (fiber?.uid !== null)
             return fiber;
     }
+    _traceValidation(error) {
+        const locate = this.spec['_locate'];
+        const frames = this.spec['_getStack']();
+        if (!locate || !frames.length)
+            return;
+        const issues = error.issues.map(({ message, path }) => ({ message, path: ValidationError.normalizePath(path) }));
+        relocate(error, formatIssues('invalid config', issues, path => locate(['config', ...path])), frames);
+    }
+    _traceImport(error) {
+        const location = this.spec['_locate']?.(['name']);
+        if (!location)
+            return;
+        const [first, ...hints] = error.message.split('\n');
+        relocate(error, [`${first} (at name, ${formatLocation(location)})`, ...hints].join('\n'), this.spec['_getStack']());
+    }
     _report(type, fiber) {
         callHost(this.spec.host, this.spec.host.report, type, fiber, this.spec);
     }
     _commit(patch) {
+        this._updateTask?.finish();
         this.config = { ...this.config, ...patch };
         const spec = this.spec;
         const fiber = spec.ctx.fiber;
-        if (isLeaving(fiber))
+        if (!fiber.isRunning)
             return;
         spec.config = { ...spec.config, ...patch };
         const raw = fiber.config;
@@ -160,7 +193,7 @@ export class SpecRuntime {
         return fiber.options.commit?.call(fiber, next);
     }
     _pending() {
-        return this._importTask?.promise ?? this._getFiber()?.inertia;
+        return this._importTask?.promise ?? this._getFiber()?.inertia ?? this._updateTask?.promise;
     }
     _fail(error) {
         this.spec.host.ctx.logger.error(error);
@@ -169,7 +202,7 @@ export class SpecRuntime {
     _resolveDisabled(disabled) {
         const spec = this.spec;
         try {
-            this._disabled = !!composeError(() => interpolate(this.ctx, disabled), spec['_getStack']);
+            this._disabled = !!composeError(() => interpolate(this.ctx, disabled, ['disabled'], spec['_locate'], spec['_getStack']), spec['_getStack']);
         }
         catch (error) {
             this._fail(error);
@@ -179,7 +212,7 @@ export class SpecRuntime {
     _resolveIntercept(intercept) {
         const spec = this.spec;
         try {
-            const value = composeError(() => interpolate(this.ctx, intercept), spec['_getStack']);
+            const value = composeError(() => interpolate(this.ctx, intercept, ['intercept'], spec['_locate'], spec['_getStack']), spec['_getStack']);
             const target = this._intercept ?? Object.create(this.ctx[Context.intercept]);
             Object.setPrototypeOf(target, this.ctx[Context.intercept]);
             if (!isNullable(value) && !isObject(value)) {
@@ -194,6 +227,7 @@ export class SpecRuntime {
         }
     }
     _stop() {
+        this._updateTask?.finish();
         this._importTask?.resolve();
         this._importTask = undefined;
         const fiber = this._getFiber();
@@ -206,14 +240,14 @@ export class SpecRuntime {
         const spec = this.spec;
         const task = Promise.withResolvers();
         this._importTask = task;
-        const cancelled = () => this._importTask !== task || isLeaving(spec.ctx.fiber) || isLeaving(this.ctx.fiber);
-        const loadModule = spec.host.import
-            ? () => spec.host.import(name, spec['_baseUrl'], spec['_getStack'])
-            : () => importModule(name, spec['_baseUrl'], spec['_getStack']);
+        const cancelled = () => this._importTask !== task || !spec.ctx.fiber.isRunning || !this.ctx.fiber.isRunning;
         (async () => {
             try {
                 const [exports] = await Promise.all([
-                    loadModule(),
+                    spec.host.import
+                        ? spec.host.import(name, spec['_baseUrl'], spec['_getStack'])
+                        : importModule(name, spec['_baseUrl'], spec['_getStack']),
+                    // the previous inner fiber, if any, is unloading
                     spec['_innerFiber']?.then(noop, noop),
                 ]);
                 if (cancelled())
@@ -223,6 +257,8 @@ export class SpecRuntime {
             catch (error) {
                 if (cancelled())
                     return;
+                if (error instanceof ModuleNotFoundError)
+                    this._traceImport(error);
                 this._fail(error);
             }
             finally {
@@ -240,25 +276,38 @@ export class SpecRuntime {
         const fiber = spec['_innerFiber'] = innerCtx.registry.use(component, this.config.config, {
             getStack: spec['_getStack'],
             config(config, resolve) {
-                return resolve(interpolate(evalCtx, config));
+                const isDeclared = Object.is(config, self.config.config);
+                const locate = isDeclared ? spec['_locate'] : undefined;
+                try {
+                    return resolve(interpolate(evalCtx, config, ['config'], locate, spec['_getStack']));
+                }
+                catch (error) {
+                    if (isDeclared && ValidationError.is(error))
+                        self._traceValidation(error);
+                    throw error;
+                }
             },
             commit(config) {
-                if (spec['_innerFiber'] !== this || this.uid === null || isLeaving(this.parent.fiber))
+                if (spec['_innerFiber'] !== this || this.uid === null || !this.parent.fiber.isRunning)
                     return;
                 const schema = this.runtime?.Config;
-                const simplified = typeof schema?.['simplify'] === 'function' ? schema['simplify'].call(schema, config) : config;
+                const simplified = typeof schema?.['simplify'] === 'function' ? schema['simplify'](config) : config;
                 return self._commit({ config: simplified });
             },
             dispose() {
                 self._report('unload', this);
+                // the fiber stays in `spec._innerFiber` until it settles
                 this.then(noop, noop).then(() => {
                     if (spec['_innerFiber'] === this)
                         spec['_innerFiber'] = undefined;
                 });
+                // case 1: the fiber is detached by `_stop()`, e.g. when the declaration is disabled
                 if (this[kDetached])
                     return;
-                if (isLeaving(this.parent.fiber))
+                // case 2: the parent fiber is no longer running (disposed, or unloading on a dependency loss)
+                if (!this.parent.fiber.isRunning)
                     return;
+                // otherwise, the component disposes itself: disable the declaration
                 self._disabled = true;
                 self._intercept = undefined;
                 return self._commit({ disabled: true });

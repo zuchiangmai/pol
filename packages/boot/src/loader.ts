@@ -1,6 +1,6 @@
 import { Group } from "@cordisjs/group";
 import { isRawValue, Spec, type SpecConfig, type SpecHost, validateSpecConfig } from "@cordisjs/spec";
-import { Context, CordisError, type Fiber, Service } from "cordis";
+import { Context, type Fiber, Service } from "cordis";
 import { ConfigError, type Row, validateRow } from "./rows.ts";
 
 declare module "cordis" {
@@ -301,7 +301,7 @@ export class PolLoader implements SpecHost {
     await this.pushGroupUpdate(group, specs);
   }
 
-  /** Appends a row to `parent` (or the root group) and starts realizing it. */
+  /** Append a row and wait for that declaration's initial import and activation. */
   async create(input: CreateRowInput, parent: string | null = null): Promise<string> {
     const group = parent ? this.resolveGroup(parent) : this.requireRootGroup();
     const id = input.id && input.id !== "" ? input.id : this.nextId();
@@ -320,7 +320,7 @@ export class PolLoader implements SpecHost {
     const created = this.entryAt(id);
     if (created) {
       await created.spec.ctx.fiber;
-      if (candidate.group === true || isGroupName(candidate.name)) await drainSpec(created.spec);
+      await drainSpec(created.spec);
     }
     return id;
   }
@@ -430,12 +430,10 @@ export class PolLoader implements SpecHost {
 
   private pushGroupUpdate(group: Group, next: SpecConfig[]): Promise<void> {
     const payload = isRawValue(group.ctx.fiber.config) ? { __rawValue: next } : next;
-    const task = group.ctx.fiber.update(payload, true).catch((err: unknown) => {
-      if (err instanceof CordisError && err.code === "UPDATE_SUPERSEDED") return;
-      throw err;
-    });
+    const task = group.ctx.fiber.update(payload, true);
     this.pendingOps.add(task);
-    void task.finally(() => this.pendingOps.delete(task));
+    const remove = () => this.pendingOps.delete(task);
+    void task.then(remove, remove);
     return task;
   }
 

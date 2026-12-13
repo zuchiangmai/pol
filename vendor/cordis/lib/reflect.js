@@ -1,6 +1,5 @@
 import { defineProperty, isNullable } from './cosmokit.js';
 import { getTraceable, symbols, withProps } from './utils.js';
-import { Fiber } from './fiber.js';
 // Construct the native error thrown by a failed access from its placeholder.
 // This function must be called directly in a proxy trap,
 // so that the second and third lines of the stack are this function and the trap.
@@ -20,7 +19,7 @@ function createAccessError(message) {
 const RESERVED_WORDS = ['prototype', 'then'];
 // - is a symbol
 // - is a reserved word (prototype, then)
-// - is a number string (0, 1, 2, ...)
+// - round-trips through `parseInt` (0, 1, 2, ... and `NaN`)
 // - starts with `_`
 function isSpecialProperty(prop) {
     return typeof prop === 'symbol'
@@ -53,19 +52,23 @@ class NamespaceHandler {
         return Reflect.has(this.ctx, this.prefix + prop);
     }
 }
-// Resolve an access to service `name` from the def site `ctx` by walking up its fibers.
-// `fiber` is the fiber whose `inject` admits the access, and `impl` is the impl the access reaches.
-// - `{ impl }`: a fiber provides the impl itself in the same isolation.
-// - `{ fiber, impl }`: the impl comes from the committed view of `fiber`.
-// - `{ fiber }`: `fiber` declares the service but is inactive.
-// - `undefined`: no fiber declares the service, or the walk reaches a context that isolates `name` again.
+/**
+ * Resolve an access to service `name` from the def site `ctx` by walking up its fibers.
+ * `fiber` is the fiber whose `inject` admits the access, and `impl` is the impl the access reaches.
+ *
+ * - `{ impl }`: a fiber provides the impl itself in the same isolation realm.
+ * - `{ fiber, impl }`: the impl comes from the committed view of `fiber`.
+ * - `{ fiber }`: `fiber` declares the service but is inactive.
+ * - `undefined`: no fiber declares the service, or the walk reaches a context that isolates `name` again.
+ * @internal
+ */
 export function locate(ctx, name) {
     const key = ctx[symbols.isolate][name];
     let table = ctx[symbols.isolate];
     let fiber = ctx.fiber;
     while (true) {
         let impl;
-        for (const provision of fiber.provisions) {
+        for (const provision of fiber['provisions']) {
             if (provision.name === name && provision.ctx[symbols.isolate][name] === key)
                 impl = provision;
         }
@@ -76,7 +79,7 @@ export function locate(ctx, name) {
                 return;
             table = Object.getPrototypeOf(table);
         }
-        impl = fiber.committed?.[name];
+        impl = fiber['committed']?.[name];
         if (impl || name in fiber.inject)
             return { fiber, impl };
         if (!fiber.runtime)
@@ -84,8 +87,10 @@ export function locate(ctx, name) {
         fiber = fiber.parent.fiber;
     }
 }
+/** Reflection service installed as `ctx.reflect`, backing the context proxy, service store, accessors and mixins. */
 export class ReflectService {
     ctx;
+    /** Proxy traps implementing property resolution on `Context`. */
     static handler = {
         get: (target, prop, ctx) => {
             if (isSpecialProperty(prop)) {
@@ -136,7 +141,7 @@ export class ReflectService {
                     return def.set.call(ctx, value, ctx[symbols.receiver], error);
                 }
                 return ctx.events.waterfall('internal/set', ctx, prop, value, error, () => {
-                    return ctx.reflect.set(prop, value, error);
+                    return ctx.reflect.set(prop, value);
                 });
             }
             catch (e) {
@@ -152,6 +157,10 @@ export class ReflectService {
             return !!target.reflect.props[prop];
         },
     };
+    /**
+     * Map from isolation realm symbols to active service implementation records.
+     * @experimental
+     */
     store = Object.create(null);
     props = Object.create(null);
     _implCounter = 0;
@@ -161,7 +170,7 @@ export class ReflectService {
             property: 'ctx',
             noShadow: true,
         });
-        this.mixin('reflect', ['get', 'set', 'provide', 'accessor', 'mixin']);
+        this.mixin('reflect', ['get', 'set', 'provide']);
         this.mixin('fiber', ['runtime', 'effect']);
         this.mixin('registry', ['inject', 'use', 'plugin']);
         this.mixin('events', ['on', 'once', 'parallel', 'emit', 'serial', 'bail', 'waterfall']);
@@ -169,16 +178,17 @@ export class ReflectService {
     get(name, strict = true) {
         return getTraceable(this.ctx, this._getImpl(name, strict)?.value);
     }
+    /** Look up the `Impl` record for `name` in the current isolation realm. */
     _getImpl(name, strict = true) {
         const key = this.ctx[symbols.isolate][name];
         const impl = key && this.store[key];
         if (!impl)
             return;
-        if (strict && !Fiber['_isAvailable'](impl.ctx.fiber.state))
+        if (strict && !impl.ctx.fiber.isReady)
             return;
         return impl;
     }
-    set(name, value, error) {
+    set(name, value) {
         const key = this.ctx[symbols.isolate][name];
         const impl = this.store[key];
         if (!impl) {
@@ -206,8 +216,8 @@ export class ReflectService {
                 throw new Error(`service "${name}" has been registered at <${this.store[key].ctx.fiber.name}>`);
             }
             this.store[key] = impl;
-            this.ctx.fiber.provisions.add(impl);
-            if (Fiber['_isAvailable'](this.ctx.fiber.state)) {
+            this.ctx.fiber['provisions'].add(impl);
+            if (this.ctx.fiber.isReady) {
                 this.notify([name]);
             }
             return async () => {
@@ -216,8 +226,6 @@ export class ReflectService {
                 this.ctx.isolate(name, impl.isolate).reflect.notify([name]);
                 // Retired bindings cannot gain new dependents. Wait only for their
                 // cleanup, even if a fiber has left the registry or starts a new load.
-                // Yield even without direct dependents so child cleanup can still
-                // access the inherited service before its provision is removed.
                 await new Promise((resolve) => {
                     impl.release = resolve;
                     if (!impl.dependents.size)
@@ -225,10 +233,14 @@ export class ReflectService {
                 });
                 impl.release = undefined;
                 // ensure self access before dependencies cleanup
-                this.ctx.fiber.provisions.delete(impl);
+                this.ctx.fiber['provisions'].delete(impl);
             };
         }, `ctx.provide(${JSON.stringify(name)})`);
     }
+    /**
+     * Re-evaluate fibers depending on `names` within isolation realms matching `filter`.
+     * @experimental
+     */
     notify(names, filter = (ctx, name) => ctx[symbols.isolate][name] === this.ctx[symbols.isolate][name]) {
         for (const runtime of this.ctx.registry.values()) {
             for (const fiber of [...runtime.fibers]) {
@@ -257,6 +269,11 @@ export class ReflectService {
             }
         }
     }
+    /**
+     * Define a computed context property backed by `get` and optional `set` hooks.
+     * Throws if `name` is already declared.
+     * @experimental
+     */
     accessor(name, options) {
         return this.ctx.fiber.effect(() => {
             if (name in this.props) {
@@ -266,7 +283,10 @@ export class ReflectService {
             return () => delete this.props[name];
         }, `ctx.accessor(${JSON.stringify(name)})`);
     }
-    /** Expose `name:key` as `ctx[name][key]` in the accessing context. */
+    /**
+     * Expose `name:key` as `ctx[name][key]` in the accessing context.
+     * @experimental
+     */
     namespace(name) {
         const target = Object.freeze(Object.create(null));
         const prefix = name + ':';

@@ -2,20 +2,53 @@ import { defineProperty, isNullable } from './cosmokit.js';
 import { Context } from './context.js';
 import { locate } from './reflect.js';
 import { createCallable, joinPrototype, symbols } from './utils.js';
+/** Base class for services registered on `Context`. */
 export class Service {
     ctx;
+    /** Symbol key for an optional instance method run after class construction; its return value is collected as an effect. */
     static init = symbols.init;
+    /**
+     * Symbol key for an optional availability predicate evaluated in a dependent's context before admitting it.
+     * @experimental
+     */
     static check = symbols.check;
+    /**
+     * Symbol key for the call body of a callable service.
+     * @experimental
+     */
     static invoke = symbols.invoke;
+    /**
+     * Symbol key carrying the phantom intercept-metadata type parameter `T`.
+     * @experimental
+     */
     static metadata = symbols.metadata;
+    /**
+     * Symbol key for the protected helper that derives an extended service instance.
+     * @experimental
+     */
     static extend = symbols.extend;
+    /**
+     * Symbol key for context-tracing metadata attached to tracked objects.
+     * @experimental
+     */
     static tracker = symbols.tracker;
+    /**
+     * Symbol key for the hook that merges intercept metadata values.
+     * @experimental
+     */
     static mergeIntercept = symbols.mergeIntercept;
+    /**
+     * Symbol key for the helper that resolves effective intercept metadata for the current caller.
+     * @experimental
+     */
     static resolveIntercept = symbols.resolveIntercept;
+    /** The service name under which this instance is registered. */
     name;
-    constructor(ctx, name) {
+    /** Register this instance as service `name` on `ctx`. */
+    constructor(
+    /** Context associated with this service instance. */
+    ctx, name) {
         this.ctx = ctx;
-        name ??= this.constructor['provide'];
         let self = this;
         const tracker = {
             associate: name,
@@ -30,9 +63,17 @@ export class Service {
         self.ctx.reflect.provide(name, self, this[symbols.check]);
         return self;
     }
+    /**
+     * Default event filter matching contexts in the same isolation realm for this service.
+     * @experimental
+     */
     [symbols.filter](ctx) {
         return ctx[symbols.isolate][this.name] === this.ctx[symbols.isolate][this.name];
     }
+    /**
+     * Derive an instance inheriting from this service with `props` assigned, preserving callability when `[Service.invoke]` is defined.
+     * @experimental
+     */
     [symbols.extend](props) {
         let self;
         if (this[Service.invoke]) {
@@ -43,9 +84,20 @@ export class Service {
         }
         return Object.assign(self, props);
     }
+    /**
+     * Merge intercept metadata values ordered from lowest to highest precedence.
+     * Defaults to a shallow `Object.assign`.
+     * @experimental
+     */
     [symbols.mergeIntercept](...values) {
         return Object.assign({}, ...values);
     }
+    /**
+     * Resolve the effective intercept metadata for the current caller by combining
+     * the admitting fiber's `inject` metadata and ancestor `ctx.intercept()`
+     * entries through `[Service.mergeIntercept]`.
+     * @experimental
+     */
     [symbols.resolveIntercept]() {
         const values = [];
         let intercept = this.ctx[Context.intercept];

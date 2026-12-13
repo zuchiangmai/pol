@@ -4,6 +4,13 @@ import { buildStack, DisposableList, symbols, withProps } from './utils.js';
 function isApplicable(object) {
     return object && typeof object === 'object' && typeof object.apply === 'function';
 }
+/**
+ * Decorator declaring a required service on a class component or class method.
+ *
+ * - On a class: adds `name` (with optional intercept metadata `config`) to the static `inject` map, preserving inheritance.
+ * - On a method: defers execution through `ctx.inject()` during component initialization until the declared services are available.
+ * @experimental
+ */
 export function Inject(name, config) {
     return function (value, decorator) {
         if (decorator.kind === 'class') {
@@ -31,6 +38,11 @@ export function Inject(name, config) {
     };
 }
 (function (Inject) {
+    /**
+     * Normalize an array, object or decorator-inherited `Inject` declaration into
+     * a plain map from service name to intercept metadata (or `null`).
+     * @experimental
+     */
     function resolve(inject, result = Object.create(null)) {
         if (!inject)
             return result;
@@ -54,6 +66,11 @@ export function Inject(name, config) {
     }
     Inject.resolve = resolve;
 })(Inject || (Inject = {}));
+/** Define an object component with contextual typing and preserved component shape. */
+export function defineComponent(component) {
+    return component;
+}
+/** Component registry installed as `ctx.registry`, managing component runtimes and fiber instantiations. */
 export class RegistryService {
     ctx;
     _counter = 0;
@@ -69,9 +86,11 @@ export class RegistryService {
     get counter() {
         return ++this._counter;
     }
-    get size() {
-        return this._internal.size;
-    }
+    /**
+     * Extract the identifying executable function from `component`.
+     * @returns the executable function, or `undefined` if `component` is invalid.
+     * @experimental
+     */
     resolve(component) {
         // component.apply may throw
         try {
@@ -100,10 +119,18 @@ export class RegistryService {
         this._internal.set(callback, runtime);
         return runtime;
     }
+    /**
+     * Return the runtime record for `component` (following replacement aliases), or `undefined` if not registered.
+     * @experimental
+     */
     get(component) {
         const key = this._forward(component)?.[0];
         return key && this._internal.get(key);
     }
+    /**
+     * Return whether `component` (or its replacement alias) has a registered runtime.
+     * @experimental
+     */
     has(component) {
         const key = this._forward(component)?.[0];
         return !!key && this._internal.has(key);
@@ -111,6 +138,12 @@ export class RegistryService {
     _unregister(runtime) {
         this._internal.delete(runtime.callback);
     }
+    /**
+     * Replace `oldComponent` with `newComponent`, forwarding future references
+     * and restarting all live fibers of `oldComponent` under `newComponent`.
+     * @returns the live fibers that were reassigned.
+     * @experimental
+     */
     replace(oldComponent, newComponent) {
         const source = this._forward(oldComponent);
         if (!source)
@@ -136,18 +169,35 @@ export class RegistryService {
         }
         return fibers;
     }
+    /**
+     * Iterate the identifying callback functions of registered runtimes.
+     * @experimental
+     */
     keys() {
         return this._internal.keys();
     }
+    /**
+     * Iterate the registered `Component.Runtime` records.
+     * @experimental
+     */
     values() {
         return this._internal.values();
     }
+    /**
+     * Iterate `[callback, runtime]` pairs of registered runtimes.
+     * @experimental
+     */
     entries() {
         return this._internal.entries();
     }
+    /**
+     * Invoke `callback` for each registered runtime and its identifying callback.
+     * @experimental
+     */
     forEach(callback) {
         return this._internal.forEach(callback);
     }
+    /** @see Context.inject */
     inject(inject, callback) {
         return this.use({ inject, apply: callback, name: callback.name });
     }
@@ -156,13 +206,17 @@ export class RegistryService {
         const getStack = options.getStack ?? buildStack();
         return this.use(component, config, { ...options, getStack });
     }
+    /**
+     * @param options - lifecycle hooks and stack-capture options for the fiber.
+     * @see Context.use
+     */
     use(component, config, options = {}) {
         const getStack = options.getStack ?? buildStack();
         // check if it's a valid component
         const forwarded = this._forward(component);
         if (!forwarded)
             throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof component);
-        this.ctx.fiber.assertActive();
+        this.ctx.fiber.assertRunning();
         const [callback, target] = forwarded;
         const runtime = this._internal.get(callback) ?? this._create(callback, target);
         return new Fiber(this.ctx, config, Inject.resolve(target.inject), runtime, { ...options, getStack });
