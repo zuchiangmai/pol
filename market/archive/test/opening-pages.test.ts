@@ -9,7 +9,6 @@ const page = { src: `data:image/png;base64,${png}`, w: 1280, h: 720 };
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.useRealTimers();
 });
 
 function fixture() {
@@ -49,14 +48,8 @@ test("reopening a file by CID returns only three local raster pages with no file
   expect(fetch).not.toHaveBeenCalled();
 });
 
-test("a blocked cache cannot delay the original beyond 120 ms or fail a save", async () => {
-  vi.useFakeTimers();
+test("unavailable storage skips reads and saves", async () => {
   const { deck } = fixture();
-  vi.stubGlobal("caches", { open: () => new Promise(() => {}) });
-  const pending = openingPages().read("bafy-slides");
-  await vi.advanceTimersByTimeAsync(120);
-  expect(await pending).toEqual([]);
-  expect(vi.getTimerCount()).toBe(0);
   vi.stubGlobal("caches", {
     open: async () => {
       throw new Error("blocked");

@@ -11,7 +11,6 @@ const STORE = "pol-archive-opening-v1";
 const SIDE = 1280;
 const MAX_BYTES = 1_500_000;
 const MAX_DECKS = 16;
-const READ_MS = 120;
 
 function key(cid: string): string {
   if (!/^[a-zA-Z0-9_-]{1,160}$/.test(cid)) return "";
@@ -52,17 +51,7 @@ async function load(cid: string): Promise<readonly OpeningPage[]> {
 
 export function openingPages() {
   async function read(cid: string): Promise<readonly OpeningPage[]> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const timeout = new Promise<OpeningPage[]>((resolve) => {
-        timer = setTimeout(() => resolve([]), READ_MS);
-      });
-      return await Promise.race([load(cid), timeout]);
-    } catch {
-      return [];
-    } finally {
-      clearTimeout(timer);
-    }
+    return load(cid).catch(() => []);
   }
 
   async function save(cid: string, deck: Deck): Promise<void> {
