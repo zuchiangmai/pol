@@ -60,7 +60,6 @@ export function faceOf(shape: Shape & { readonly pref?: ArchivePref }, asked: un
       throw new Error("无法预览此文件");
     },
     firstPage: async () => "",
-    tidy: async () => null,
     fileUrl: async (cid: string) => ({ url: `blob:${cid}`, release: () => {} }),
     missing: async () => false,
     preview: () => "",

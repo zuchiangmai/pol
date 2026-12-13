@@ -1292,3 +1292,34 @@ test("wall cards hide uploaders when creator is unspecified and show explicit cr
   expect(rowOf(detailCanEdit, "创作者")?.querySelector(".ar-sharer-none")?.textContent).toBe("未指定");
   expect(rowOf(detailCanEdit, "上传者")?.querySelector("dd")?.textContent).toBe("小明");
 });
+
+test("a document has one localized summary, selectable keywords and a cross-language search match on the personal shelf", async () => {
+  const catalog = {
+    title: "讲稿",
+    entries: [
+      { lang: "zh-Hans", title: "讲稿", summary: "这份讲稿介绍睡眠规律。", keywords: ["外周时钟", "节律"] },
+      { lang: "en", title: "Slides", summary: "The slides explore regular sleep.", keywords: ["peripheral clocks", "rhythm"] },
+    ],
+  };
+  const box = await drawWith(`c/${data.EVENT}/b/${data.DOC}`, data.DOC, { catalog });
+  expect(box.querySelector(".ar-catalog p")?.textContent).toBe("这份讲稿介绍睡眠规律。");
+  expect(box.querySelector(".ar-catalog strong")).toBeNull();
+  const language = box.querySelector<HTMLSelectElement>(".ar-catalog select");
+  if (!language) throw new Error("Missing language selector");
+  await act(async () => {
+    language.value = "en";
+    language.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(box.querySelector(".ar-catalog p")?.textContent).toBe("The slides explore regular sleep.");
+  expect(box.querySelector(".ar-catalog li")?.textContent).toBe("peripheral clocks");
+  expect(box.querySelector(".ar-btitle")?.textContent).toBe("讲稿");
+  await moveTo(`c/${data.EVENT}`);
+  expect(box.querySelector(".ar-wc-summary")?.textContent).toBe("这份讲稿介绍睡眠规律。");
+  await moveTo(`u/${data.ME}`);
+  const search = box.querySelector<HTMLInputElement>(".ar-search input");
+  if (!search) throw new Error("Missing search field");
+  await act(async () => type(search, "PERIPHERAL clocks"));
+  await settle();
+  expect(box.querySelectorAll(".ar-hit")).toHaveLength(1);
+  expect(box.querySelector(".ar-hit .ar-sn")?.textContent).toBe("peripheral clocks");
+});

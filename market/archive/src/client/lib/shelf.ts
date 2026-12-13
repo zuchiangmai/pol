@@ -1,3 +1,4 @@
+import { catalogFields } from "../../catalog.ts";
 import type { ArchivePref, Block, Chan } from "../../model.ts";
 import { listed } from "./ev.ts";
 
@@ -180,9 +181,10 @@ export function searchItems(pool: readonly Doc[], q: string): ItemHit[] {
   for (const d of pool) {
     const b = d.block;
     const hits = find(d.name, k);
-    const inText = [b.title, b.body, b.desc, b.site, d.chan.title].some((x) => find(x || "", k).length);
-    if (!hits.length && !inText) continue;
-    out.push({ ...d, hits, snip: hits.length ? null : snippet(b.body || "", k) || snippet(b.desc || "", k) });
+    const descriptions = [b.body, b.desc, ...catalogFields(b.catalog)];
+    const match = hits.length ? undefined : descriptions.find((text) => find(text, k).length);
+    if (!hits.length && !match && ![b.title, b.site, d.chan.title].some((x) => find(x, k).length)) continue;
+    out.push({ ...d, hits, snip: match ? snippet(match, k) : null });
   }
   return out;
 }

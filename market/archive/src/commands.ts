@@ -22,6 +22,7 @@ import {
   translationLang,
   utf8,
 } from "@pol/app-kit";
+import { CatalogBody, catalogFields, TidyInput } from "./catalog.ts";
 import type { ArcCard, ArcFlip, Archive, ArcKind, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan } from "./model.ts";
 import { formatTranscriptExport, orderedChannelBlocks, parseIntakeText, queryRecordingOptions, wallKindOf } from "./query.ts";
 import { sha256 } from "./sha.ts";
@@ -172,6 +173,7 @@ const blockSummarySchema = s.object({
   url: s.string(),
   pic: s.optional(s.string()),
   desc: s.string(),
+  catalog: s.optional(CatalogBody),
   site: s.string(),
   by: s.string(),
   at: s.int(),
@@ -348,6 +350,7 @@ function serializeBlock(b: Block, codes: ReadonlyMap<string, string>) {
     url: b.url,
     ...(b.pic !== "" ? { pic: b.pic } : {}),
     desc: b.desc,
+    ...(b.catalog ? { catalog: b.catalog } : {}),
     site: b.site,
     by: b.by,
     at: b.at,
@@ -425,7 +428,9 @@ function matchingBlocks(snap: Archive, args: Infer<typeof indexArgs>) {
   const items = blocks.filter((b) => {
     if (args.kind && (args.kind === "minutes" ? wallKindOf(b) !== "minutes" : b.kind !== args.kind)) return false;
     if (who && (b.sharer && "by" in b.sharer ? b.sharer.by : b.by) !== who) return false;
-    return !needle || [b.title, b.body, b.url, b.desc, b.site].some((text) => text.toLowerCase().includes(needle));
+    return (
+      !needle || [b.title, b.body, b.url, b.desc, b.site, ...catalogFields(b.catalog)].some((text) => text.toLowerCase().includes(needle))
+    );
   });
   return { items, channelId: chan?.id };
 }
@@ -472,6 +477,12 @@ function indexPage(snap: Archive, args: Infer<typeof indexArgs>) {
   let nextCursor: string | undefined;
   for (const b of blocks.slice(start, start + Math.min(limit, MAX_INDEX_ITEMS))) {
     const { id, ref, kind, title, by, at, state, pending } = b;
+    const q = args.query?.trim().toLowerCase();
+    const summary =
+      (q ? b.catalog?.entries.find((e) => [e.title, e.summary, ...e.keywords].some((x) => x.toLowerCase().includes(q))) : undefined)
+        ?.summary ??
+      b.catalog?.entries[0]?.summary ??
+      b.site;
     const item = {
       id,
       ref,
@@ -483,7 +494,7 @@ function indexPage(snap: Archive, args: Infer<typeof indexArgs>) {
       pending,
       version: versionOf(b, snap, denied),
       private: b.private,
-      ...(b.site ? { summary: b.site } : {}),
+      ...(summary ? { summary } : {}),
       ...(b.pages !== undefined ? { pages: b.pages } : {}),
       ...(b.dur ? { durationMs: b.dur } : {}),
     };
@@ -879,16 +890,19 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             const code = codes.get(b.id) ?? shortCodeOfId(b.id, codes);
             const firstChanId = b.in[0]?.chan;
             const firstChan = firstChanId ? snap.chans.get(firstChanId) : undefined;
-            const fields = [b.title, b.body, b.desc, b.site, firstChan?.title ?? ""];
+            const descriptions = [b.body, b.desc, ...catalogFields(b.catalog)];
+            const fields = [b.title, ...descriptions, b.site, firstChan?.title ?? ""];
             if (fields.some((f) => f.toLowerCase().includes(needle))) {
-              const snippetSrc = b.body.toLowerCase().includes(needle) ? b.body : b.desc.toLowerCase().includes(needle) ? b.desc : "";
+              const snippetSrc = descriptions.find((f) => f.toLowerCase().includes(needle)) ?? "";
               allItems.push({
                 id: b.id,
                 code,
                 kind: b.kind,
                 title: b.title,
                 ...(firstChan ? { channelId: firstChan.id, channelTitle: firstChan.title } : {}),
-                ...(snippetSrc ? { snippet: snippetSrc.slice(0, 160) } : {}),
+                ...(snippetSrc
+                  ? { snippet: snippetSrc.slice(Math.max(0, snippetSrc.toLowerCase().indexOf(needle) - 40)).slice(0, 160) }
+                  : {}),
               });
             }
             if ((b.kind === "audio" || b.kind === "deck") && b.take && !denied.has(b.take)) {
@@ -1118,6 +1132,12 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         desc: s.optional(s.doc(s.string(400), "Optional link description")),
         site: s.optional(s.doc(s.string(80), "Optional link site name")),
         tr: s.optional(s.doc(s.string(1000), "Optional translated summary")),
+        tidy: s.optional(
+          s.doc(
+            TidyInput,
+            "Automatically catalog a public file or link using its visible text, keeping a manually supplied title when requested",
+          ),
+        ),
         bytes: s.optional(
           s.doc(
             s.bytes(MAX_FILE_BYTES),
@@ -1154,6 +1174,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           async (chan, snap) => {
             const resolvedFrom = args.from?.map((raw) => resolveBlock(raw, snap)?.id ?? raw);
             const item: ArcNewItem = {
+              ...(args.tidy ? { tidy: args.tidy } : {}),
               kind: args.kind,
               ...(args.title !== undefined ? { title: args.title } : {}),
               ...(args.body !== undefined ? { body: args.body } : {}),

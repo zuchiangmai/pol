@@ -5,7 +5,6 @@ import { ChevronRight } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import type { Archive, ArchivePref, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
-import { cityFor } from "./ai.ts";
 import { named, sharerName } from "./block.tsx";
 import { KindIcon, kindsName } from "./home.tsx";
 import { chanHrefById, eventMatsHref } from "./lib/routes.ts";
@@ -14,7 +13,7 @@ import { countsOf, kindOf } from "./lib/wall.ts";
 import { Pic, PlusIcon } from "./parts.tsx";
 import type { ArchiveFace, Names, T } from "./store.ts";
 import { deckSlidesOf, deckTakesOf, readSlideFile } from "./take-pick.tsx";
-import { type TidyApi, TidyFooter } from "./tidy.tsx";
+import { tidyOptions } from "./tidy.tsx";
 import "./archive.css";
 
 export interface MaterialsFace {
@@ -29,7 +28,6 @@ export interface MaterialsFace {
   readonly card: ArchiveFace["card"];
   readonly preview: ArchiveFace["preview"];
   readonly unpreview: ArchiveFace["unpreview"];
-  readonly tidy: ArchiveFace["tidy"];
   readonly firstPage: ArchiveFace["firstPage"];
   readonly fileUrl?: ArchiveFace["fileUrl"];
   readonly readBytes?: ArchiveFace["readBytes"];
@@ -87,7 +85,6 @@ function Adding({
     card,
     preview,
     unpreview,
-    tidy,
     firstPage,
     fileUrl,
     readBytes,
@@ -131,16 +128,6 @@ function Adding({
     }),
     [w, names, card, add, addDeck, readBytes, firstPage, loadTapes, transcribeTake, fileUrl, preview, unpreview, t],
   );
-  const tidyApi: TidyApi = {
-    on: pref.tidy !== false,
-    setOn: (on) => void setPref("tidy", on).catch(() => undefined),
-    able: (dest) => {
-      const city = cityFor(w, dest);
-      return city !== "" && w.residents.includes(w.me) && city === w.ai;
-    },
-    run: (dest, list, texts, ok) => tidy(cityFor(w, dest), list, texts, ok),
-    firstPage,
-  };
   const resident = w.residents.includes(w.me);
   return (
     <AddSheet
@@ -163,7 +150,7 @@ function Adding({
         const x = w.chans.get(to);
         go(x?.kind === "event" ? eventMatsHref(w, x) : chanHrefById(w, to));
       }}
-      footer={(tray) => <TidyFooter api={tidyApi} {...tray} t={t} />}
+      tidy={tidyOptions(w, pref, setPref)}
       t={t}
     />
   );

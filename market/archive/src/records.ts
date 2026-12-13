@@ -1,4 +1,5 @@
 import { blobSchema, type Infer, local, record, s } from "@pol/app-kit";
+import { CatalogBody, TidyInput } from "./catalog.ts";
 import { AUTO_EVENTS, AUTO_TAG_LENGTH, AUTO_TAGS, ORDER_MAX } from "./model.ts";
 
 export const Channels = record(
@@ -35,6 +36,7 @@ const CachePack = s.object({
 });
 
 const EditBody = s.object({
+  catalog: s.optional(CatalogBody),
   title: s.optional(s.string(120)),
   body: s.optional(s.string(20_000)),
   desc: s.optional(s.string(400)),
@@ -101,11 +103,21 @@ const ArtBody = s.object({
 export type ArtRecord = Infer<typeof ArtBody>;
 export const Articles = record("arc/article", ArtBody);
 
+const Job = s.object({
+  id: s.text(64),
+  city: s.text(600),
+  by: s.text(600),
+  title: s.string(120),
+  input: TidyInput,
+});
+export type CatalogJob = Infer<typeof Job>;
+
 export const Prefs = local(
   "arc/pref",
   s.object({
     space: s.optional(s.oneOf("me", "city")),
     tidy: s.optional(s.boolean()),
+    job: s.optional(Job),
     tr: s.optional(s.string(35)),
     stt: s.optional(s.array(s.object({ take: s.string(600), n: s.int(), job: s.string(200) }), 2000)),
   }),

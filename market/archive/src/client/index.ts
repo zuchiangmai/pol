@@ -12,7 +12,7 @@ import { bytesOf, shrink } from "./lib/image.ts";
 import { ATTACH_MAX, audioType, type Card, type IntakeItem, videoType } from "./lib/intake.ts";
 import { linkParts } from "./lib/link.ts";
 import { type AudioUploadPart, audioPartFileName, cleanDownloadStem, encodeWav16, prepareDeckAudioParts } from "./lib/tape.ts";
-import { askTidy, type TidyResult } from "./lib/tidy.ts";
+import { documentExcerpt } from "./lib/tidy.ts";
 import { readVideo } from "./lib/video.ts";
 import { ArchiveRecap, ArchiveStrip, type MaterialsFace } from "./materials.tsx";
 import { ArchivePage } from "./page.tsx";
@@ -156,18 +156,26 @@ export function apply(ctx: Context): void {
     return { ...bytesOf(img.src, "Can’t read this file."), w: img.w, h: img.h };
   };
   const canFile = (chanId: string): boolean => !!archive.getSnapshot().chans.get(chanId)?.may.file;
-  const addFile = async (chanId: string, file: File, priv: boolean, title: string, sharer: ArcSharer | null): Promise<string> => {
+  const addFile = async (
+    chanId: string,
+    file: File,
+    priv: boolean,
+    title: string,
+    sharer: ArcSharer | null,
+    tidy?: ArcNewItem["tidy"],
+  ): Promise<string> => {
     const { bytes, type } = await readDeckFile(file);
     const d = await openDeck(bytes, type).catch(() => {
       throw new Error("Can’t read this file.");
     });
     let pages = 0;
+    let excerpt = "";
     let cover: ArcNewItem["picture"];
     try {
       pages = d.count;
+      if (tidy && !priv) excerpt = await documentExcerpt(d).catch(() => "");
       const blob = await d.cover(640);
-      if (blob)
-        cover = await picture(new File([blob], "cover.webp", { type: "image/webp" }), { max: 640, bytes: 90000, type: "image/webp" });
+      if (blob) cover = await picture(blob, { max: 640, bytes: 90000, type: "image/webp" });
     } catch {
       cover = undefined;
     } finally {
@@ -178,6 +186,7 @@ export function apply(ctx: Context): void {
       channel: chanId,
       kind: "file",
       title,
+      ...(tidy && excerpt ? { tidy: { ...tidy, text: excerpt } } : {}),
       bytes,
       type,
       name: file.name.slice(0, 120),
@@ -243,11 +252,18 @@ export function apply(ctx: Context): void {
     });
     return res.id;
   };
-  const upload = async (chanId: string, file: File, priv: boolean, title: string, sharer: ArcSharer | null): Promise<string> => {
+  const upload = async (
+    chanId: string,
+    file: File,
+    priv: boolean,
+    title: string,
+    sharer: ArcSharer | null,
+    tidy?: ArcNewItem["tidy"],
+  ): Promise<string> => {
     if (!isImageFileLike(file)) {
       if (canFile(chanId) && videoType(file)) return addVideo(chanId, file, priv, title, sharer);
       if (canFile(chanId) && audioType(file)) return addAudio(chanId, file, priv, title, sharer);
-      if (canFile(chanId) && docType(file)) return addFile(chanId, file, priv, title, sharer);
+      if (canFile(chanId) && docType(file)) return addFile(chanId, file, priv, title, sharer, tidy);
       throw new Error(
         !canFile(chanId)
           ? "Only images can be added here."
@@ -300,9 +316,10 @@ export function apply(ctx: Context): void {
   };
   const add = async (chanId: string, it: IntakeItem, priv: boolean, sharer: ArcSharer | null): Promise<string> => {
     try {
+      const tidy = it.tidy && !priv ? { lang: lang() === "en-XA" ? "en" : lang(), ...(it.edited ? { keepTitle: true } : {}) } : undefined;
       if (it.kind === "image" || it.kind === "video" || it.kind === "audio" || it.kind === "file") {
         if (!it.file) throw new Error("Can’t read this file.");
-        return await upload(chanId, it.file, priv, it.title || "", sharer);
+        return await upload(chanId, it.file, priv, it.title || "", sharer, tidy);
       }
       if (it.kind === "link") {
         const url = it.url ?? "";
@@ -317,10 +334,11 @@ export function apply(ctx: Context): void {
           url,
           ...(desc ? { desc } : {}),
           ...(site ? { site } : {}),
-          ...(it.tr ? { tr: it.tr } : {}),
+          ...(tidy ? { tidy } : {}),
           ...(priv ? { private: true } : {}),
           ...(sh ? { sharer: sh } : {}),
         });
+        if (tidy) return res.id;
         const asked = cards.get(url);
         if (!cardsGot.has(url) && asked) {
           void asked.then(
@@ -365,8 +383,7 @@ export function apply(ctx: Context): void {
       try {
         pages = Math.max(1, d.count);
         const blob = await d.cover(640);
-        if (blob)
-          cover = await picture(new File([blob], "cover.webp", { type: "image/webp" }), { max: 640, bytes: 90000, type: "image/webp" });
+        if (blob) cover = await picture(blob, { max: 640, bytes: 90000, type: "image/webp" });
         if (input.take) {
           for (let i = 0; i < Math.min(pages, 120); i++) {
             texts.push((await d.text(i).catch(() => "")) || "");
@@ -408,23 +425,6 @@ export function apply(ctx: Context): void {
   const design = async (payload: unknown): Promise<unknown> => {
     const map = payload !== null && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
     return (await cmds.design({ payload: map })).result;
-  };
-
-  let turn: Promise<unknown> = Promise.resolve();
-  const tidy: ArchiveFace["tidy"] = (polis, items, texts, ok) => {
-    const l = lang();
-    const run: Promise<TidyResult | null> = turn.then(() =>
-      askTidy({
-        design,
-        polis,
-        lang: l === "en-XA" ? "en" : l,
-        items,
-        texts,
-        ok,
-      }),
-    );
-    turn = run.catch(() => undefined);
-    return run;
   };
 
   const edit: ArchiveFace["edit"] = async (kind, id, key, value) => {
@@ -579,7 +579,6 @@ export function apply(ctx: Context): void {
         return "";
       }
     },
-    tidy,
     fileUrl,
     async readBytes(cid) {
       const res = await model.commands.readFile.run({ cid });
@@ -726,7 +725,6 @@ export function apply(ctx: Context): void {
     card,
     preview: face.preview,
     unpreview: face.unpreview,
-    tidy,
     firstPage: face.firstPage,
     fileUrl: face.fileUrl,
     ...(face.readBytes ? { readBytes: face.readBytes } : {}),

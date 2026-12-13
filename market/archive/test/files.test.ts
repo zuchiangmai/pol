@@ -1,9 +1,11 @@
 import { type FakeService, failure, start } from "@pol/app-kit/testing";
 import { blobRef } from "@pol/zu";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { catalogQueue } from "../src/catalog-jobs.ts";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
 import type { Archive, ArchiveModel } from "../src/model.ts";
+import { Prefs } from "../src/records.ts";
 import { servicesOf } from "../src/services.ts";
 import { driveArchive } from "./cmd-driver.ts";
 
@@ -87,6 +89,71 @@ test("a document goes into an event with its first page as the cover", async () 
   expect(b?.files?.[0]).toMatchObject({ type: "application/pdf", name: "slides.pdf", size: PDF.length });
   expect(b?.pages).toBe(12);
   expect(b?.picType).toBe("image/webp");
+});
+
+const descriptions = [
+  { lang: "zh-Hans", title: "睡眠规律性", summary: "介绍昼夜节律与睡眠时间。", keywords: ["生物钟", "外周时钟"] },
+  {
+    lang: "en",
+    title: "Sleep Regularity",
+    summary: "How daily rhythms affect sleep.",
+    keywords: ["circadian timing", "peripheral clocks"],
+  },
+];
+const catalogReply = () => ({
+  text: JSON.stringify({ title: "睡眠规律性", entries: descriptions }),
+  model: "m",
+  tokens: 80,
+  cut: false,
+});
+const upload = {
+  channel: EVENT,
+  kind: "file",
+  name: "deck.pdf",
+  type: "application/pdf",
+  bytes: PDF,
+  pages: 2,
+  tidy: { lang: "en", text: "睡眠规律性\n昼夜节律与外周时钟" },
+} as const;
+
+const jobs = async (device: ReturnType<typeof open>["device"]) => (await Prefs.list(device.ctx.data)).filter((x) => x.value.job);
+const gateOf = () => {
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, release };
+};
+
+test("a document is saved first, then indexed in all catalog languages without sending the PDF or replacing the author's description", async () => {
+  const gate = gateOf();
+  const { api, read, world, device } = open({
+    services: {
+      ai: async () => {
+        await gate.wait;
+        return catalogReply();
+      },
+    },
+  });
+  await read();
+  const added = await api.commands.addItem.run(upload);
+  if (!added.ok) throw new Error(added.error.code);
+  const { id } = added.data;
+  expect(world().blocks.get(id)?.title).toBe("deck");
+  await api.edit("b", id, "body", "Author's note");
+  gate.release();
+  await vi.waitFor(() => expect(world().blocks.get(id)?.title).toBe("睡眠规律性"));
+  expect(world().blocks.get(id)?.body).toBe("Author's note");
+  expect(device.records("arc/edit")[0]?.body).toMatchObject({ catalog: { entries: descriptions } });
+  expect(device.calls.filter((x) => x.call === "chat")).toHaveLength(1);
+  expect(JSON.stringify(device.calls.at(-1)?.input)).toContain("昼夜节律与外周时钟");
+  expect(device.records("arc/file")[0]?.body).not.toHaveProperty("tidy");
+  for (const query of ["PERIPHERAL CLOCKS", "生物钟", "daily rhythms", "Sleep Regularity"]) {
+    expect(await api.commands.search.run({ query })).toMatchObject({ ok: true, data: { items: [{ id }] } });
+    expect(await api.commands.list.run({ query })).toMatchObject({ ok: true, data: { blocks: [{ id }] } });
+    expect(await api.commands.index.run({ query })).toMatchObject({ ok: true, data: { items: [{ id }] } });
+  }
+  device.dispose();
 });
 
 test("a resident's topic of the city takes documents too, also with no network; a topic of no city takes only pictures", async () => {
@@ -261,4 +328,208 @@ test("remote absent transcripts are not fetched on initial archive fold and load
       .tapes.get(`${HOST}~t-lazy`)
       ?.segs.map((s) => s.text),
   ).toEqual(["按需载入"]);
+});
+
+test("catalog jobs run serially and preserve both initial and late manual titles", async () => {
+  const gate = gateOf();
+  const ai = vi.fn(async () => {
+    await gate.wait;
+    return catalogReply();
+  });
+  const { api, read, world, device } = open({ services: { ai } });
+  await read();
+  const first = await api.commands.addItem.run(upload);
+  const second = await api.commands.addItem.run({ ...upload, title: "Handwritten", tidy: { ...upload.tidy, keepTitle: true } });
+  if (!first.ok || !second.ok) throw new Error("Add failed");
+  await api.edit("b", first.data.id, "title", "Renamed after upload");
+  expect(ai).toHaveBeenCalledTimes(1);
+  gate.release();
+  await vi.waitFor(async () => expect(await jobs(device)).toHaveLength(0));
+  expect(ai).toHaveBeenCalledTimes(2);
+  expect(world().blocks.get(first.data.id)).toMatchObject({ title: "Renamed after upload", catalog: { entries: descriptions } });
+  expect(world().blocks.get(second.data.id)).toMatchObject({ title: "Handwritten", catalog: { entries: descriptions } });
+  expect(await api.commands.search.run({ query: "外周时钟" })).toMatchObject({ ok: true, data: { items: [{}, {}] } });
+  device.dispose();
+});
+
+test("private, disabled and textless uploads never go to the AI, keeping the file available", async () => {
+  const ai = vi.fn(async () => catalogReply());
+  const { api, read, world, device } = open({ services: { ai } });
+  await read();
+  await api.commands.addItem.run({ ...upload, private: true });
+  await api.commands.addItem.run({ ...upload, title: "Scanned", tidy: { lang: "en" } });
+  await api.setPref("tidy", false);
+  await api.commands.addItem.run({ ...upload, title: "Disabled" });
+  await device.settle();
+  await vi.waitFor(async () => expect(await jobs(device)).toHaveLength(0));
+  expect(ai).not.toHaveBeenCalled();
+  expect(world().blocks.size).toBe(3);
+  expect(device.records("arc/edit")).toHaveLength(0);
+  device.dispose();
+});
+
+test.each(["mine", "drop", "disabled", "account"] as const)("discards a late catalog result after %s", async (change) => {
+  const gate = gateOf();
+  const ai = vi.fn(async () => {
+    await gate.wait;
+    return catalogReply();
+  });
+  const { api, read, device } = open({ services: { ai } });
+  await read();
+  const added = await api.commands.addItem.run(upload);
+  if (!added.ok) throw new Error(added.error.code);
+  await vi.waitFor(() => expect(ai).toHaveBeenCalledTimes(1));
+  if (change === "disabled") await api.setPref("tidy", false);
+  else if (change === "account") device.as(COORD);
+  else await api.mark(added.data.id, change);
+  gate.release();
+  await vi.waitFor(async () => expect(await jobs(device)).toHaveLength(0));
+  expect(device.records("arc/edit")).toHaveLength(0);
+  expect(await api.commands.search.run({ query: "peripheral clocks" })).toMatchObject({ ok: true, data: { items: [] } });
+  device.dispose();
+});
+
+test("cataloging uses retrieved article text, preserving the link card and excluding the URL from the AI request", async () => {
+  const { api, read, world, device } = open({
+    services: {
+      link: async () => ({ title: "Original article", desc: "A preview", site: "Example", text: "睡眠规律性 and peripheral clocks" }),
+      ai: async () => catalogReply(),
+    },
+  });
+  await read();
+  const added = await api.commands.addItem.run({
+    channel: EVENT,
+    kind: "link",
+    url: "https://example.org/report?view=quiet",
+    tidy: { lang: "ja" },
+  });
+  if (!added.ok) throw new Error(added.error.code);
+  await vi.waitFor(() => expect(world().blocks.get(added.data.id)?.catalog?.entries).toEqual(descriptions));
+  expect(world().blocks.get(added.data.id)).toMatchObject({
+    title: "Original article",
+    desc: "A preview",
+    body: "睡眠规律性 and peripheral clocks",
+  });
+  const sent = JSON.stringify(device.calls.find((c) => c.call === "chat")?.input);
+  expect(sent).toContain("peripheral clocks");
+  expect(sent).toContain("ja");
+  expect(sent).not.toContain("example.org");
+  await api.edit("b", added.data.id, "title", "User title");
+  expect(world().blocks.get(added.data.id)?.catalog?.entries).toEqual(descriptions);
+  device.dispose();
+});
+
+test("a malformed AI answer does not undo the upload or prevent the next catalog entry", async () => {
+  let calls = 0;
+  const { api, read, device, world } = open({
+    services: { ai: async () => (++calls === 1 ? { ...catalogReply(), text: "??" } : catalogReply()) },
+  });
+  await read();
+  const first = await api.commands.addItem.run(upload);
+  const second = await api.commands.addItem.run({ ...upload, name: "next.pdf" });
+  if (!first.ok || !second.ok) throw new Error("Add failed");
+  await vi.waitFor(() => expect(world().blocks.get(second.data.id)?.catalog?.entries).toEqual(descriptions));
+  expect(world().blocks.get(first.data.id)?.title).toBe("deck");
+  expect(world().blocks.get(first.data.id)?.catalog).toBeUndefined();
+  device.dispose();
+});
+
+test("a restarted queue drains every saved item once, including batches larger than 64", async () => {
+  const { device, read } = open();
+  await read();
+  const data = device.ctx.data;
+  const ids = Array.from({ length: 66 }, (_, index) => String(index).padStart(64, "0"));
+  for (const id of ids) await Prefs.put(data, `catalog-${id}`, { job: { id, by: ADA, city: CITY, title: "deck", input: upload.tidy } });
+  const seen = new Set<string>();
+  const run = vi.fn(async ({ id }: { id: string }) => {
+    seen.add(id);
+  });
+  const queue = catalogQueue({ data, ready: Promise.resolve(), active: () => true, run, pause: async () => {} });
+  try {
+    await vi.waitFor(() => expect(seen.size).toBe(ids.length));
+    expect(run).toHaveBeenCalledTimes(ids.length);
+    expect(await jobs(device)).toHaveLength(0);
+  } finally {
+    queue.dispose();
+    device.dispose();
+  }
+});
+
+test("a temporary AI outage retries without a second upload and the next reader sees the saved entry", async () => {
+  let attempts = 0;
+  const { api, read, device } = open({
+    services: {
+      ai: async () => {
+        if (!attempts++) throw failure("busy");
+        return catalogReply();
+      },
+    },
+  });
+  await read();
+  const added = await api.commands.addItem.run(upload);
+  if (!added.ok) throw new Error(added.error.code);
+  await vi.waitFor(async () => expect(await jobs(device)).toHaveLength(0));
+  expect(attempts).toBe(2);
+  expect(device.records("arc/file")).toHaveLength(1);
+  device.as(HOST);
+  const after = await read();
+  expect(after.blocks.get(added.data.id)?.catalog?.entries).toEqual(descriptions);
+  expect(await api.commands.search.run({ query: "peripheral clocks" })).toMatchObject({
+    ok: true,
+    data: { items: [{ id: added.data.id }] },
+  });
+  device.dispose();
+});
+
+test("offline public uploads wait locally and are cataloged as soon as the item syncs", async () => {
+  const ai = vi.fn(async () => catalogReply());
+  const { api, read, world, device } = open({ services: { ai } });
+  await read();
+  device.online(false);
+  const added = await api.commands.addItem.run(upload);
+  if (!added.ok) throw new Error(added.error.code);
+  await device.settle();
+  expect(world().blocks.get(added.data.id)?.pending).toBe(true);
+  expect(await jobs(device)).toHaveLength(1);
+  expect(device.calls.filter((x) => x.call === "chat")).toHaveLength(0);
+  device.online(true);
+  await vi.waitFor(() => expect(world().blocks.get(added.data.id)?.catalog?.entries).toEqual(descriptions));
+  expect(ai).toHaveBeenCalledTimes(1);
+  expect(await jobs(device)).toHaveLength(0);
+  device.dispose();
+});
+
+test("a partial language response is completed with only the missing languages", async () => {
+  const { api, read, world, device } = open({
+    services: {
+      ai: async (_call, input) => {
+        const request = JSON.parse((input as { messages: { content: string }[] }).messages[1]?.content ?? "{}");
+        const missing = request.languages.length === 1 && request.languages[0] === "en";
+        return { ...catalogReply(), text: JSON.stringify({ title: "睡眠规律性", entries: [descriptions[missing ? 1 : 0]] }) };
+      },
+    },
+  });
+  await read();
+  const added = await api.commands.addItem.run(upload);
+  if (!added.ok) throw new Error(added.error.code);
+  await vi.waitFor(() => expect(world().blocks.get(added.data.id)?.catalog?.entries).toEqual(descriptions));
+  expect(device.calls.filter((x) => x.call === "chat")).toHaveLength(2);
+  device.dispose();
+});
+
+test("search and index hide saved multilingual metadata when a public item becomes private", async () => {
+  const { api, read, world, device } = open({ services: { ai: async () => catalogReply() } });
+  await read();
+  const added = await api.commands.addItem.run(upload);
+  if (!added.ok) throw new Error(added.error.code);
+  await vi.waitFor(() => expect(world().blocks.get(added.data.id)?.catalog?.entries).toEqual(descriptions));
+  await api.mark(added.data.id, "mine");
+  device.as("did:zu:reader");
+  await read();
+  for (const query of ["peripheral clocks", "生物钟"]) {
+    expect(await api.commands.search.run({ query })).toMatchObject({ ok: true, data: { items: [] } });
+    expect(await api.commands.index.run({ query })).toMatchObject({ ok: true, data: { items: [] } });
+    expect(await api.commands.list.run({ query })).toMatchObject({ ok: true, data: { blocks: [] } });
+  }
+  device.dispose();
 });

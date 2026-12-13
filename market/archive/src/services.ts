@@ -1,6 +1,7 @@
 import type { AppServices } from "@pol/app-kit";
 import { MALFORMED } from "@pol/contract/refusal";
 import type { BlobRef } from "@pol/zu";
+import { type Catalog, type CatalogSource, catalogMessages, readCatalog } from "./catalog.ts";
 
 interface LinkCard {
   readonly title?: string;
@@ -55,6 +56,7 @@ export interface ArchiveServices {
   card(url: string, cache?: boolean): Promise<LinkCard | null>;
   shot?(url: string, aborted?: () => boolean): Promise<ShotPicture | null>;
   policy(city: string): DesignPolicy;
+  catalog(input: CatalogSource): Promise<Catalog | undefined>;
   design(payload: unknown): Promise<unknown>;
   translate(payload: TranslatePayload): Promise<TranslateResult>;
   transcribing(): boolean;
@@ -417,6 +419,9 @@ export function servicesOf(
     policy(city) {
       const view = here();
       return { on: svc["svc.ai"] !== undefined && city !== "" && city === view.did && view.resident, vision: false };
+    },
+    async catalog(input) {
+      return readCatalog(await ask(catalogMessages(input), 2400, false), input);
     },
     async design(payload) {
       const p = isMap(payload) ? payload : {};

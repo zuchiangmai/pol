@@ -3,7 +3,6 @@ import { defineStore } from "@pol/ui/helpers";
 import type { ArcFlip, Archive, ArchivePref, ArcMarkTo, ArcSharer, ArcTapePart, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import type { Card, IntakeItem } from "./lib/intake.ts";
-import type { TidyItem, TidyResult } from "./lib/tidy.ts";
 import type { WallView } from "./lib/wall.ts";
 
 export interface SpaceLook {
@@ -125,7 +124,6 @@ export interface ArchiveFace {
   card(url: string): Promise<Card | null>;
   openDeck(b: Block): Promise<Deck>;
   firstPage(file: File): Promise<string>;
-  tidy(polis: string, items: readonly TidyItem[], texts: ReadonlyMap<string, string>, ok: () => boolean): Promise<TidyResult | null>;
   fileUrl(cid: string, type: string): Promise<Shown | undefined>;
   readBytes?(cid: string): Promise<Uint8Array | undefined>;
   missing(cid: string, type: string): Promise<boolean>;

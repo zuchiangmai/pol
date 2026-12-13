@@ -15,14 +15,10 @@ export type IntakeItem = {
   body?: string;
   src?: string;
   file?: File;
-  note?: string;
   skip?: boolean;
   dup?: boolean;
   loading?: boolean;
-  busy?: boolean;
-  tr?: string;
-  ask?: boolean;
-  orig?: string;
+  tidy?: boolean;
 };
 export type Card = {
   title?: string;
@@ -39,10 +35,9 @@ type Tally = {
   link: number;
   text: number;
   dup: number;
-  ask: number;
   add: number;
 };
-export type GroupKey = "ask" | "image" | "video" | "audio" | "file" | "link" | "text" | "dup";
+export type GroupKey = IntakeKind | "dup";
 type Group = { key: GroupKey; items: IntakeItem[] };
 
 const TRACK = /^(utm_\w*|fbclid|gclid)$/i;
@@ -263,21 +258,16 @@ export function retitle(items: IntakeItem[], id: string, title: string): IntakeI
   const s = title.trim();
   return items.map((i) => {
     if (i.id !== id) return i;
-    if (s && i.ask) {
-      const { note: _note, ...rest } = i;
-      return { ...rest, title: s, edited: true, ask: false };
-    }
     return { ...i, title: s, edited: !!s };
   });
 }
 export const remove = (items: IntakeItem[], id: string): IntakeItem[] => items.filter((i) => i.id !== id);
 
-const needsTitle = (i: IntakeItem): boolean => !!i.ask && !i.edited;
 export const addable = (items: IntakeItem[]): IntakeItem[] => items.filter((i) => !i.dup && !i.skip);
 
-const ORDER: GroupKey[] = ["ask", "image", "video", "audio", "file", "link", "text", "dup"];
+const ORDER: GroupKey[] = ["image", "video", "audio", "file", "link", "text", "dup"];
 export function groups(items: IntakeItem[]): Group[] {
-  const keyOf = (i: IntakeItem): GroupKey => (i.dup ? "dup" : needsTitle(i) ? "ask" : i.kind);
+  const keyOf = (i: IntakeItem): GroupKey => (i.dup ? "dup" : i.kind);
   return ORDER.map((key) => ({
     key,
     items: items.filter((i) => keyOf(i) === key),
@@ -293,7 +283,6 @@ export function tally(items: IntakeItem[]): Tally {
     link: n("link"),
     text: n("text"),
     dup: items.filter((i) => i.dup).length,
-    ask: items.filter((i) => !i.dup && needsTitle(i)).length,
     add: addable(items).length,
   };
 }

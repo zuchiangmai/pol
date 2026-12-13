@@ -5,13 +5,14 @@ import { Menu, type MenuItem } from "@pol/ui-kit/menu";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { Check, Ellipsis } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type Catalog, catalogEntry } from "../catalog.ts";
 import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
 import { DeckRead, TranslateBar, useTranscriptLang } from "./deck.tsx";
 import { PostNoteView, RichLinkView } from "./embed.tsx";
 import { KindIcon, nameOf } from "./home.tsx";
 import type { Deck } from "./lib/deck.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
-import { trLines } from "./lib/flip.ts";
+import { endonym, trLines } from "./lib/flip.ts";
 import { hostOf, linkParts } from "./lib/link.ts";
 import { nearWatch } from "./lib/near.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf, chanHref, eventMatsHref, personHrefOf } from "./lib/routes.ts";
@@ -98,6 +99,37 @@ function eventsOf(w: Archive, b: Block): Chan[] {
 }
 
 const topicsOf = (w: Archive, b: Block): Chan[] => b.in.map((x) => w.chans.get(x.chan)).filter((c): c is Chan => !!c && c.kind !== "event");
+
+function ItemSummary({ catalog, title, t }: { readonly catalog: Catalog; readonly title: string; readonly t: T }) {
+  const [picked, setPicked] = useState<string>();
+  const entry = catalogEntry(catalog, picked ?? lang());
+  if (!entry) return null;
+  return (
+    <section className="ar-catalog">
+      <div className="ar-catalog-head">
+        <h3>{t("AI Summary")}</h3>
+        {catalog.entries.length > 1 ? (
+          <select value={entry.lang} aria-label={t("Summary Language")} onChange={(e) => setPicked(e.target.value)}>
+            {catalog.entries.map((x) => (
+              <option key={x.lang} value={x.lang}>
+                {endonym(x.lang)}
+              </option>
+            ))}
+          </select>
+        ) : null}
+      </div>
+      <div lang={entry.lang} dir="auto">
+        {catalog.title === title && entry.title !== title ? <strong>{entry.title}</strong> : null}
+        <p>{entry.summary}</p>
+        <ul>
+          {entry.keywords.map((term) => (
+            <li key={term}>{term}</li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
 
 interface BlockProps {
   readonly w: Archive;
@@ -322,8 +354,9 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             t={t}
           />
         ) : (
-          <h2 className="ar-btitle">{lp ? lp.main : nameOf(b, home, t)}</h2>
+          <h2 className="ar-btitle">{lp ? lp.main : b.catalog ? b.title : nameOf(b, home, t)}</h2>
         )}
+        {b.catalog ? <ItemSummary key={b.id} catalog={b.catalog} title={b.title} t={t} /> : null}
         {b.kind === "text" || b.kind === "audio" || b.kind === "post" || (b.kind === "link" && b.linkCache !== undefined) ? null : mine ? (
           <Editable
             as="p"
