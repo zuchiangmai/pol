@@ -517,7 +517,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Personal (self) or City Agent (city) scope")),
         role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Specialist role template")),
         prompt: s.optional(s.doc(s.string(4000), "Standing soul instructions for this Agent")),
-        plugins: s.optional(s.array(s.string(64), 32)),
+        plugins: s.optional(s.doc(s.array(s.string(64), 32), "Up to 32 plugin IDs for this bot")),
         remove: s.optional(s.doc(s.boolean(), "Delete a Bot but keep its conversation and files")),
         restore: s.optional(s.doc(s.boolean(), "Restore a deleted Bot by ID")),
         deviceOnly: s.optional(s.doc(s.boolean(), "Only remove or restore the Bot on this device for this account")),
@@ -719,7 +719,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         schedule: s.optional(s.doc(s.string(120), "Time schedule or after-event:30 to prepare Post drafts on Pol after each event")),
         timezone: s.optional(s.doc(s.string(80), "Optional IANA timezone (defaults to UTC)")),
         eventType: s.optional(s.doc(s.string(80), "Optional city record trigger such as arc/item or ev/event")),
-        plugins: s.optional(s.array(s.string(64), 32)),
+        plugins: s.optional(s.doc(s.array(s.string(64), 32), "Up to 32 plugin IDs for this routine")),
       }),
       ret: s.object({
         routine: routineSchema,
@@ -1110,7 +1110,9 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         keepSelection: s.optional(s.doc(s.boolean(), "Start the task without changing the coordinator’s selected Bot")),
         continueBot: s.optional(s.doc(s.boolean(), "Continue the Agent's persistent Home Chat session")),
         includeLocalPluginContext: s.optional(s.doc(s.boolean(), "Attach read-only snapshots from granted local plugins")),
-        attachments: s.optional(s.array(attachmentSchema, 20)),
+        attachments: s.optional(
+          s.doc(s.array(attachmentSchema, 20), "Up to 20 files to include with the message, each with a filename, MIME type and content"),
+        ),
         fromJob: s.optional(s.doc(s.string(120), "Source job identifier when continuing from a checkpoint")),
         fromCheckpoint: s.optional(s.doc(s.int(), "Checkpoint sequence number to branch from")),
         idempotencyKey: s.optional(s.doc(s.string(120), "Client idempotency key for safe retries")),
@@ -1259,7 +1261,9 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       args: s.object({
         text: s.doc(s.string(10_000), "Steering instruction or follow-up message"),
         job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
-        attachments: s.optional(s.array(attachmentSchema, 20)),
+        attachments: s.optional(
+          s.doc(s.array(attachmentSchema, 20), "Up to 20 files to include with the message, each with a filename, MIME type and content"),
+        ),
         includeLocalPluginContext: s.optional(s.doc(s.boolean(), "Attach read-only snapshots from granted local plugins")),
       }),
       ret: s.object({
@@ -1549,11 +1553,14 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         unreadBots: s.optional(s.doc(s.array(s.string(64), 64), "Manually unread Bot identifiers in the left sidebar")),
         botOrder: s.optional(s.doc(s.array(s.string(64), 64), "Ordered Bot identifiers in the left sidebar")),
         libraryStar: s.optional(
-          s.object({
-            bot: s.doc(s.string(80), "Current Bot identifier"),
-            id: s.doc(s.string(1024), "Local Library item identifier"),
-            starred: s.doc(s.boolean(), "Star this Library item on this device"),
-          }),
+          s.doc(
+            s.object({
+              bot: s.doc(s.string(80), "Current Bot identifier"),
+              id: s.doc(s.string(1024), "Local Library item identifier"),
+              starred: s.doc(s.boolean(), "Star this Library item on this device"),
+            }),
+            "Bot and library item IDs with the star setting to save on this device",
+          ),
         ),
         clearActive: s.optional(s.doc(s.boolean(), "Start a fresh session on the active Agent")),
         refresh: s.optional(s.doc(s.boolean(), "Refresh synced tasks, routines, memories, and device plugin schemas")),
