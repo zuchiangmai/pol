@@ -82,8 +82,25 @@ export function providerLabel(providers: readonly EmbassyProvider[], id: string)
   return providers.find((p) => p.id === id)?.label ?? PROVIDER_BY_ID.get(id)?.label ?? id;
 }
 
+function modelLabel({ provider, model }: ModelTarget): string {
+  const models = PROVIDER_BY_ID.get(provider)?.models;
+  if (!models || !Object.values(models).some((choices) => choices.includes(model))) return model;
+  const name = model.slice(model.lastIndexOf("/") + 1);
+  const short = name.startsWith(`${provider}-`) ? name.slice(provider.length + 1) : name;
+  return short
+    .replace(/^(claude-\w+-)(\d+)-(\d+)/, "$1$2.$3")
+    .split("-")
+    .map((part) => {
+      if (part === "deepseek") return "DeepSeek";
+      if (["gpt", "glm", "stt"].includes(part)) return part.toUpperCase();
+      return part.replace(/^[a-z](?=[a-z])/, (letter) => letter.toUpperCase());
+    })
+    .join(" ")
+    .replace(/^GPT (?=\d)/, "GPT-");
+}
+
 export function formatTarget(providers: readonly EmbassyProvider[], target: ModelTarget): string {
-  return `${providerLabel(providers, target.provider)} · ${target.model}`;
+  return `${providerLabel(providers, target.provider)} · ${modelLabel(target)}`;
 }
 
 export function providerReady(p: EmbassyProvider): boolean {
