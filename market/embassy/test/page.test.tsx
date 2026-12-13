@@ -531,12 +531,12 @@ test("an old address opens where its page is now", async () => {
   expect((await draw({ sub: "did:zu:another" })).went).toEqual(["/embassy"]);
   await unmount();
   const { box } = await draw({ sub: `${CITY}/settings/keys` });
-  expect(box.querySelector(".em-head h2")?.textContent).toBe("第三方服务");
-  expect(box.querySelector('.em-rail a[aria-current="page"]')?.textContent).toBe("第三方服务");
+  expect(box.querySelector('.em-setup-tabs [aria-current="page"]')?.textContent).toBe("API 服务");
+  expect(box.querySelector('.em-rail a[aria-current="page"]')?.textContent).toBe("模型与服务");
   await unmount();
   const cap = await draw({ sub: `${CITY}/foundations` });
-  expect(cap.box.querySelector(".em-head h2")?.textContent).toBe("能力与路由");
-  expect(cap.box.querySelector('.em-rail a[aria-current="page"]')?.textContent).toBe("能力与路由");
+  expect(cap.box.querySelector('.em-setup-tabs [aria-current="page"]')?.textContent).toBe("服务开关");
+  expect(cap.box.querySelector('.em-rail a[aria-current="page"]')?.textContent).toBe("模型与服务");
 });
 
 test("第三方服务 shows categorized providers, origin and balance, filters by category, and saves or clears credentials", async () => {
@@ -545,16 +545,18 @@ test("第三方服务 shows categorized providers, origin and balance, filters b
   expect(box.querySelector('[data-provider="openrouter"] [data-facts]')?.textContent).toContain("本城密钥 · 余额 USD 12.50");
   await click(box.querySelector('[data-config-provider="deepseek"]'));
   await click((await sheet()).querySelector("[data-clear]"));
+  expect(asked).toEqual([]);
+  await click((await sheet()).querySelector("[data-yes]"));
   expect(asked).toEqual(['setProviderCredentials deepseek {"key":""}']);
 
-  await click(button(box, ".em-chips .em-chip", "语音与音频"));
+  await changeField(box, "[data-provider-filter]", "voice");
   expect(box.querySelector('[data-provider="soniox"]')).not.toBeNull();
   expect(box.querySelector('[data-provider="openrouter"]')).toBeNull();
 });
 
-test("第三方服务 supports multi-field OAuth apps and custom OpenAI-compatible endpoints", async () => {
+test("OAuth setup distinguishes configured credentials from verified keys and requires explicit removal", async () => {
   const { box, asked } = await draw({ sub: `${CITY}/providers` });
-  expect(box.querySelector('[data-provider="x"] .em-tag[data-state]')?.textContent).toBe("可用");
+  expect(box.querySelector('[data-provider="x"] .em-tag[data-state]')?.textContent).toBe("已配置");
   expect(box.querySelector('[data-provider="x"] [data-facts]')?.textContent).toBe("本城密钥");
   expect(box.querySelector('[data-provider="ins"] .em-tag[data-state]')?.textContent).toBe("未配置");
   expect(box.querySelector('[data-provider="neynar"] [data-facts]')?.textContent).toBe("主机密钥");
@@ -587,50 +589,263 @@ test("第三方服务 supports multi-field OAuth apps and custom OpenAI-compatib
   await click(box.querySelector('[data-config-provider="x"]'));
   open = await sheet();
   await click(open.querySelector("[data-clear]"));
-  expect(asked.at(-1)).toBe('setProviderCredentials x {"clientId":"","clientSecret":""}');
-
-  await click(box.querySelector("[data-add-custom]"));
-  open = await sheet();
-  const setVal = async (sel: string, text: string): Promise<void> => {
-    const input = open.querySelector(sel) as HTMLInputElement;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  };
-  await setVal("[data-custom-id]", "ollama-lan");
-  await setVal("[data-custom-label]", "城邦 Ollama");
-  await setVal("[data-custom-url]", "http://127.0.0.1:11434/v1");
-  await setVal("[data-custom-models]", "qwen3:32b, llama3.3");
+  expect(asked).toHaveLength(2);
   await click(open.querySelector("[data-yes]"));
-  expect(asked.at(-1)).toBe(
-    'saveCustomProvider {"id":"ollama-lan","label":"城邦 Ollama","baseUrl":"http://127.0.0.1:11434/v1","models":["qwen3:32b","llama3.3"]}',
-  );
+  expect(asked.at(-1)).toBe('setProviderCredentials x {"clientId":"","clientSecret":""}');
 });
 
-test("能力与路由 lets coordinators adjust multi-model routing slots", async () => {
-  const { box, asked } = await draw({ sub: `${CITY}/capabilities` });
-  expect(box.querySelector("[data-routes-summary]")?.textContent).toContain("主对话模型");
-  expect(box.querySelector("[data-routes-summary]")?.textContent).toContain("联网");
-  await click(box.querySelector("[data-edit-routes]"));
-  const open = await sheet();
-  const writingWeb = open.querySelector('[data-profile-cap="writing:web"]');
-  const opsWeb = open.querySelector('[data-profile-cap="operations:web"]');
-  expect(writingWeb?.textContent).toBe("联网");
-  expect(writingWeb?.getAttribute("aria-pressed")).toBe("true");
-  expect(opsWeb?.textContent).toBe("联网");
-  expect(opsWeb?.getAttribute("aria-pressed")).toBe("false");
-  await click(opsWeb);
-  expect(opsWeb?.getAttribute("aria-pressed")).toBe("true");
-  const sel = open.querySelector('[data-route="main-provider"]') as HTMLSelectElement;
+async function changeField(box: ParentNode, selector: string, text: string): Promise<void> {
+  const input = box.querySelector<HTMLInputElement | HTMLSelectElement>(selector);
+  if (!input) throw new Error(`Missing field ${selector}`);
+  const select = input instanceof HTMLSelectElement;
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(sel, "openrouter");
-    sel.dispatchEvent(new Event("change", { bubbles: true }));
+    Object.getOwnPropertyDescriptor(select ? HTMLSelectElement.prototype : HTMLInputElement.prototype, "value")?.set?.call(input, text);
+    input.dispatchEvent(new Event(select ? "change" : "input", { bubbles: true }));
   });
+}
+
+test("custom APIs generate their own ID and accept a local base URL without a key", async () => {
+  const { box, asked } = await draw({ sub: "providers", config: data.modelConfig() });
+  await click(box.querySelector("[data-add-custom]"));
+  const open = await sheet();
+  expect(open.querySelector("[data-custom-id]")).toBeNull();
+  await changeField(open, "[data-custom-label]", "城邦 Ollama");
+  await changeField(open, "[data-custom-models]", "qwen3:32b, llama3.3，qwen3:32b");
+  await changeField(open, "[data-custom-url]", "https://example.org/v1?key=wrong-place");
   await click(open.querySelector("[data-yes]"));
-  expect(asked[0]).toContain("setRoutes ");
-  expect(asked[0]).toContain('"provider":"openrouter"');
-  expect(asked[0]).toContain('"operations":{"who":"curator","think":false,"capabilities":["records","blobs","web"]');
+  expect(asked).toEqual([]);
+  expect(open.querySelector('[role="alert"]')).not.toBeNull();
+  await changeField(open, "[data-custom-url]", "http://127.0.0.1:11434/v1/");
+  await click(open.querySelector("[data-yes]"));
+  expect(asked).toEqual([
+    'saveCustomProvider {"id":"ollama","label":"城邦 Ollama","baseUrl":"http://127.0.0.1:11434/v1","models":["qwen3:32b","llama3.3"]}',
+  ]);
+});
+
+test("a task shows its effective model and only saves the selected override", async () => {
+  const { box, asked } = await draw({ sub: "models", config: data.modelConfig() });
+  expect(texts(box, ".em-setup-tabs a")).toEqual(["模型", "API 服务", "服务开关"]);
+  expect(box.querySelector('[data-model-slot="writing"]')?.textContent).toContain("自动");
+  expect(box.querySelector('[data-model-slot="writing"]')?.textContent).toContain("deepseek-flash");
+  expect(box.querySelector('[data-model-slot="assistant"]')?.textContent).toContain("已指定");
+  await click(box.querySelector('[data-model-slot="writing"]'));
+  const open = await sheet();
+  expect(open.querySelector('[data-route="writing-provider"]')).toBeNull();
+  expect(open.querySelector('[data-profile-cap="writing:web"]')?.getAttribute("aria-pressed")).toBe("true");
+  expect(open.querySelector('[data-profile-cap="operations:web"]')).toBeNull();
+  await click(open.querySelector('[data-route="writing-pin"]'));
+  expect(open.querySelector('[data-route="writing-provider"] option[value="exe"]')).toBeNull();
+  await changeField(open, '[data-route="writing-provider"]', "openrouter");
+  await changeField(open, '[data-route="writing-model"]', "");
+  expect(open.querySelector<HTMLButtonElement>("[data-yes]")?.disabled).toBe(true);
+  await changeField(open, "[data-model-id]", " custom/writer ");
+  await click(open.querySelector("[data-yes]"));
+  expect(asked).toEqual(['setRoutes {"aiWriting":{"provider":"openrouter","model":"custom/writer","zdr":true}}']);
+});
+
+test("returning to automatic changes only the requested task", async () => {
+  const { box, asked } = await draw({ sub: "models", config: data.modelConfig() });
+  await click(box.querySelector('[data-model-slot="assistant"]'));
+  const open = await sheet();
+  await click(open.querySelector('[data-route="assistant-auto"]'));
+  await click(open.querySelector("[data-yes]"));
+  expect(asked).toEqual(['setRoutes {"clearAiAssistant":true}']);
+});
+
+test("fallbacks reorder with their original flags, including explicit false", async () => {
+  const { box, asked } = await draw({ sub: "models", config: data.modelConfig() });
+  await click(box.querySelector('[data-model-slot="fallbacks"]'));
+  const open = await sheet();
+  expect(open.querySelectorAll("[data-fallback]")).toHaveLength(2);
+  await click(open.querySelector('[data-fallback="1"] [data-move="up"]'));
+  expect(open.querySelector('[data-fallback="0"]')?.textContent).toContain("beta");
+  await click(open.querySelector("[data-yes]"));
+  expect(asked).toEqual([
+    'setRoutes {"aiFallbacks":[{"provider":"deepseek","model":"beta"},{"provider":"openrouter","model":"alpha","zdr":false}]}',
+  ]);
+});
+
+test("an offline save keeps the draft and retries the same scoped change", async () => {
+  const updates: unknown[] = [];
+  const { box } = await draw({
+    sub: "models",
+    config: data.modelConfig(),
+    over: {
+      setRoutes: async (update) => {
+        updates.push(update);
+        if (updates.length === 1) throw Error("offline");
+      },
+    },
+  });
+  await click(box.querySelector('[data-model-slot="main"]'));
+  const open = await sheet();
+  await changeField(open, '[data-route="main-provider"]', "openrouter");
+  const model = open.querySelector<HTMLSelectElement>('[data-route="main-model"]')?.value;
+  expect(model).toBeTruthy();
+  await click(open.querySelector("[data-yes]"));
+  expect(open.querySelector('[role="alert"]')?.textContent).toContain("无法保存模型设置");
+  expect(open.querySelector<HTMLSelectElement>('[data-route="main-model"]')?.value).toBe(model);
+  await click(open.querySelector("[data-yes]"));
+  const expected = { aiMain: { provider: "openrouter", model, zdr: true } };
+  expect(updates).toEqual([expected, expected]);
+});
+
+test("a missing unified state never submits synthetic model settings or offers unsupported custom APIs", async () => {
+  const models = await draw({ sub: "models" });
+  expect(models.box.querySelector("[data-model-slot]")).toBeNull();
+  expect(models.box.querySelector('[role="status"]')?.textContent).toContain("无法读取模型设置");
+  await unmount();
+  const providers = await draw({ sub: "providers" });
+  expect(providers.box.querySelector("[data-add-custom]")).toBeNull();
+  expect(providers.box.querySelector("[data-config-provider]")).not.toBeNull();
+});
+
+test("a task search finds compatible providers and clearing filters restores all services", async () => {
+  const { box } = await draw({ sub: "providers" });
+  await changeField(box, '[type="search"]', "语音转写");
+  expect(box.querySelector('[data-provider="openai"]')).not.toBeNull();
+  expect(box.querySelector('[data-provider="soniox"]')).not.toBeNull();
+  expect(box.querySelector('[data-provider="deepseek"]')).toBeNull();
+  await changeField(box, '[type="search"]', "not-in-the-list");
+  await click(box.querySelector(".em-api-empty button"));
+  expect(box.querySelector('[data-provider="deepseek"]')).not.toBeNull();
+});
+
+test("adding a service while choosing a model returns to the task without saving it yet", async () => {
+  const config = data.modelConfig();
+  const state = cell({ ...data.embassy(data.ADA), config });
+  const { box, asked } = await draw({
+    sub: "models",
+    over: {
+      useEmbassy: hookOf(state),
+      saveCustomProvider: async (input) => {
+        const { id, baseUrl, models, label } = input;
+        const service: EmbassyProvider = {
+          id: `custom:${id}`,
+          baseUrl,
+          label,
+          custom: true,
+          summary: "",
+          category: "ai",
+          fields: [],
+          powers: ["ai"],
+          status: "ok",
+          from: "city",
+          at: 0,
+        };
+        state.set({
+          ...state.getSnapshot(),
+          config: {
+            ...config,
+            providers: [...config.providers, service],
+            routes: { ...config.routes, customProviders: [{ id, baseUrl, models, label }] },
+          },
+        });
+      },
+    },
+  });
+  await click(box.querySelector('[data-model-slot="writing"]'));
+  let open = await sheet();
+  await click(open.querySelector('[data-route="writing-pin"]'));
+  await changeField(open, '[data-route="writing-provider"]', "");
+  open = await sheet();
+  await changeField(open, "[data-custom-label]", "Studio");
+  await changeField(open, "[data-custom-url]", "https://studio.example/v1");
+  await changeField(open, "[data-custom-models]", "story, translation");
+  await changeField(open, "[data-custom-key]", "mock-credential");
+  await click(open.querySelector("[data-yes]"));
+  open = await sheet();
+  expect(open.textContent).not.toContain("mock-credential");
+  expect(open.querySelector<HTMLSelectElement>('[data-route="writing-provider"]')?.value).toBe("custom:studio");
+  expect(open.querySelector<HTMLSelectElement>('[data-route="writing-model"]')?.value).toBe("story");
+  expect(asked).toEqual([]);
+  await click(open.querySelector("[data-yes]"));
+  expect(asked).toEqual(['setRoutes {"aiWriting":{"provider":"custom:studio","model":"story"}}']);
+});
+
+test("a refreshed route prevents a stale editor overwriting the other coordinator’s choice", async () => {
+  const config = data.modelConfig();
+  const state = cell({ ...data.embassy(data.ADA), config });
+  const { box, asked } = await draw({ sub: "models", over: { useEmbassy: hookOf(state) } });
+  await click(box.querySelector('[data-model-slot="main"]'));
+  const open = await sheet();
+  await changeField(open, '[data-route="main-provider"]', "openrouter");
+  expect(open.querySelector<HTMLButtonElement>("[data-yes]")?.disabled).toBe(false);
+  const routes = { ...config.routes, ai: { ...config.routes.ai, main: { provider: "deepseek", model: "elsewhere" } } };
+  await act(async () => state.set({ ...state.getSnapshot(), config: { ...config, routes } }));
+  expect(open.querySelector('[role="alert"]')?.textContent).toContain("设置已更新");
+  expect(open.querySelector<HTMLButtonElement>("[data-yes]")?.disabled).toBe(true);
+  expect(asked).toEqual([]);
+});
+
+test("custom service edits retain the address and key, and deletion requires a second action", async () => {
+  const base = data.modelConfig();
+  const def = { id: "studio", label: "Studio", baseUrl: "https://studio.example/v1", models: ["writer"] };
+  const service: EmbassyProvider = {
+    id: "custom:studio",
+    label: def.label,
+    custom: true,
+    summary: "",
+    category: "ai",
+    fields: [],
+    powers: ["ai"],
+    status: "ok",
+    from: "city",
+    at: 0,
+    baseUrl: def.baseUrl,
+  };
+  const config = {
+    ...base,
+    providers: [...base.providers, service],
+    routes: { ...base.routes, customProviders: [def], ai: { ...base.routes.ai, main: { provider: service.id, model: "writer" } } },
+  };
+  const { box, asked } = await draw({ sub: "providers", config });
+  await click(box.querySelector("[data-edit-custom]"));
+  let open = await sheet();
+  expect(open.querySelector<HTMLInputElement>("[data-custom-url]")?.readOnly).toBe(true);
+  expect(open.querySelector("[data-custom-key]")).toBeNull();
+  await changeField(open, "[data-custom-models]", "writer, reader");
+  await click(open.querySelector("[data-yes]"));
+  expect(asked).toEqual([
+    'saveCustomProvider {"id":"studio","label":"Studio","baseUrl":"https://studio.example/v1","models":["writer","reader"]}',
+  ]);
+  await click(box.querySelector("[data-edit-custom]"));
+  open = await sheet();
+  await click(open.querySelector("[data-remove-custom]"));
+  expect(open.textContent).toContain("默认模型将恢复");
+  await click(open.querySelector("[data-close]"));
+  expect(asked).toHaveLength(1);
+  await click(open.querySelector("[data-remove-custom]"));
+  await click(open.querySelector("[data-yes]"));
+  expect(asked.at(-1)).toBe("removeCustomProvider studio");
+});
+
+test("an unavailable preferred service exposes the active alternative, with no automatic change on open", async () => {
+  const base = data.modelConfig();
+  const routes = { ...base.routes, ai: { ...base.routes.ai, writing: { provider: "openrouter", model: "custom/not-in-catalog" } } };
+  const config: EmbassyConfigState = {
+    ...base,
+    routes,
+    providers: base.providers.map((p) => (p.id === "openrouter" ? { ...p, from: "", status: "missing" } : p)),
+  };
+  const { box, asked } = await draw({ sub: "models", config });
+  const writing = box.querySelector('[data-model-slot="writing"]');
+  expect(writing?.textContent).toContain("需要密钥");
+  expect(writing?.textContent).toContain("当前使用 · DeepSeek");
+  await click(writing);
+  const open = await sheet();
+  expect(open.querySelector<HTMLButtonElement>("[data-yes]")?.disabled).toBe(true);
+  await click(open.querySelector("[data-setup-key]"));
+  expect((await sheet()).textContent).toContain("OpenRouter");
+  await click((await sheet()).querySelector("[data-close]"));
+  expect((await sheet()).querySelector<HTMLSelectElement>('[data-route="writing-model"]')?.value).toBe("custom/not-in-catalog");
+  expect(asked).toEqual([]);
+});
+
+test("AI settings stay private to coordinators", async () => {
+  const { box } = await draw({ me: data.CAL, sub: "models", config: data.modelConfig() });
+  expect(box.querySelector("[data-model-slot], .em-setup-tabs, [data-config-provider]")).toBeNull();
+  expect(box.textContent).not.toContain("deepseek-flash");
 });
 
 test("入城 and 逐个审核 render an applicant's self-introduction note and hide broken garden links when no handle exists", async () => {
@@ -652,6 +867,18 @@ test("入城 and 逐个审核 render an applicant's self-introduction note and h
   });
   expect(review.box.querySelector(".em-rmain .em-why")?.textContent).toBe("来自清迈共居社区，平时做分布式系统");
   expect(review.box.querySelector(".em-rmain a.em-more")).toBeNull();
+});
+
+test("changing one model permission preserves every fallback and its retention setting", async () => {
+  const config = data.modelConfig();
+  const { box, asked } = await draw({ sub: `${CITY}/models`, config });
+  await click(box.querySelector('[data-model-slot="operations"]'));
+  const open = await sheet();
+  expect(open.querySelector('[data-profile-cap="operations:web"]')?.getAttribute("aria-pressed")).toBe("false");
+  await click(open.querySelector('[data-profile-cap="operations:web"]'));
+  expect(open.querySelector('[data-profile-cap="operations:web"]')?.getAttribute("aria-pressed")).toBe("true");
+  await click(open.querySelector("[data-yes]"));
+  expect(asked).toEqual(['setRoutes {"profiles":{"operations":{"capabilities":["records","blobs","web"]}}}']);
 });
 
 function assistantConfig(cloud: EmbassyProvider["status"], model: EmbassyProvider["status"] = "ok"): EmbassyConfigState {
@@ -892,13 +1119,15 @@ test("in a closed city a coordinator sees every section as it stands and nothing
   expect(foundations.box.querySelector('[data-svc="agent"] .em-inline-link')).toBeNull();
   expect(foundations.box.querySelector('[data-svc="agent"]')?.textContent).toContain("未配置");
   expect(foundations.box.querySelector("[data-switch]")).toBeNull();
-  expect(foundations.box.querySelector("[data-edit-routes]")).toBeNull();
+  await unmount();
+  const models = await draw({ ...closed, sub: "models", config: data.modelConfig() });
+  expect(models.box.querySelectorAll("[data-model-slot]")).toHaveLength(10);
+  expect(models.box.querySelector("[data-model-slot]:enabled")).toBeNull();
   await unmount();
 
   const providers = await draw({ ...closed, sub: `${CITY}/providers` });
   expect(providers.box.querySelector("[data-add-custom]")).toBeNull();
-  expect(texts(providers.box, ".em-keys button")).not.toContain("更换");
-  expect(texts(providers.box, ".em-keys button")).not.toContain("配置");
+  expect(providers.box.querySelector("[data-config-provider], [data-probe], [data-edit-custom]")).toBeNull();
   await unmount();
 
   const inviter = await draw({ ...closed, me: data.CAL });

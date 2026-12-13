@@ -2831,13 +2831,6 @@
     "src/apps/embassy/council.jsx"
    ]
   },
-  "0rhlp7dty38": {
-   "s": "Replace",
-   "ctx": "Button: swap in a different key",
-   "f": [
-    "src/apps/embassy/council.jsx"
-   ]
-  },
   "0zq3efagxz8": {
    "s": "Set Up",
    "ctx": "Button: set up a key",

@@ -105,6 +105,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   council: () => page({ sub: `${data.CITY}/council` }),
   "council-quiet": () => page({ city: data.quiet, sub: `${data.CITY}/council` }),
   coords: () => page({ sub: `${data.CITY}/coords` }),
+  models: () => page({ sub: "models", config: data.modelConfig() }),
   foundations: () => page({ sub: `${data.CITY}/capabilities` }),
   social: () => page(SOCIAL_SHAPE),
   "social-empty": () => page({ ...SOCIAL_SHAPE, socialAccounts: [], socialGrants: [], socialEntities: [] }),
@@ -160,6 +161,8 @@ const SHEETS: Readonly<Record<string, () => Promise<void>>> = {
     await linkShown();
   },
   "sheet-scan": async () => click((await open()).querySelector(".em-head .em-b.ghost")),
+  "sheet-model": async () =>
+    click((await open({ sub: "models", config: data.modelConfig() })).querySelector('[data-model-slot="writing"]')),
   "sheet-key": async () => click((await open({ sub: `${data.CITY}/providers` })).querySelector('[data-config-provider="soniox"]')),
   "sheet-app": async () => click((await open({ sub: `${data.CITY}/providers` })).querySelector('[data-config-provider="x"]')),
   "sheet-service-off": async () =>

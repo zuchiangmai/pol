@@ -17,8 +17,10 @@ import type {
 } from "../model.ts";
 import { peopleOf, personOf } from "../people.ts";
 import { APPROVE_DAYS, isSteward, linkLive, motionsOf, need, REASON_MAX, votersOf } from "../polis.ts";
-import { CustomProviderSheet, ProviderKeySheet, RouteSheet } from "./config-hub.tsx";
+import type { ModelSelection } from "./model-settings.ts";
+import { RouteSheet } from "./models.tsx";
 import { APP_KEYS, acct, CITY_SVC, Face, KEYS, motionTitle, roles, SOCIAL_NAMES, SOCIAL_ORDER, viaLine } from "./parts.tsx";
+import { CustomProviderSheet, ProviderKeySheet } from "./providers.tsx";
 import { QuotaGrantSheet, QuotaLimitSheet } from "./quota.tsx";
 import { freeAccounts } from "./social.tsx";
 import type { EmbassyProps, Names, T } from "./types.ts";
@@ -30,8 +32,8 @@ export type Open =
   | { readonly kind: "key"; readonly key: string }
   | { readonly kind: "app"; readonly key: string }
   | { readonly kind: "providerKey"; readonly provider: EmbassyProvider }
-  | { readonly kind: "routes" }
-  | { readonly kind: "customProvider" }
+  | { readonly kind: "routes"; readonly slot: ModelSelection }
+  | { readonly kind: "customProvider"; readonly provider?: EmbassyProvider }
   | { readonly kind: "listing"; readonly on: boolean }
   | { readonly kind: "service"; readonly id: string }
   | { readonly kind: "socialConnect"; readonly platform?: SocialPlatform }
@@ -1628,9 +1630,11 @@ export function Sheets({ sheet, state, ...s }: SheetProps & { readonly sheet: Op
     case "providerKey":
       return <ProviderKeySheet key={sheet.provider.id} t={s.t} props={s.props} provider={sheet.provider} close={s.close} />;
     case "routes":
-      return <RouteSheet t={s.t} props={s.props} state={state} close={s.close} />;
+      return state.config ? (
+        <RouteSheet key={sheet.slot} slot={sheet.slot} t={s.t} props={s.props} config={state.config} close={s.close} />
+      ) : null;
     case "customProvider":
-      return <CustomProviderSheet t={s.t} props={s.props} close={s.close} />;
+      return <CustomProviderSheet provider={sheet.provider} t={s.t} props={s.props} close={s.close} />;
     case "listing":
       return <ListingSheet {...s} on={sheet.on} />;
     case "service":
