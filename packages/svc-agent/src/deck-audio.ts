@@ -44,7 +44,10 @@ import {
   transcriptionJson,
   transcriptWindows,
 } from "@pol/svc-kit";
+import { pdfPurpose } from "./presentation-pdf.ts";
 import type { DeliverableBlobItem, DeliverableItem, StoredMessage } from "./store.ts";
+
+export { pdfPurpose } from "./presentation-pdf.ts";
 
 export interface KeptMediaBlob {
   readonly cid: string;
@@ -70,6 +73,7 @@ export interface DeckSlideInfo {
 
 export interface InspectDeckResult {
   readonly format: "pptx" | "pdf";
+  readonly purpose: "slides" | "document" | "unknown";
   readonly title: string;
   readonly pages: number;
   readonly slides: readonly DeckSlideInfo[];
@@ -999,6 +1003,7 @@ async function inspectPptxBytes(opts: InspectDeckOptions): Promise<InspectDeckRe
 
   return {
     format: "pptx",
+    purpose: "slides",
     title: deckTitle,
     pages: slides.length,
     slides,
@@ -1528,6 +1533,7 @@ async function inspectPdfBytes(opts: InspectDeckOptions): Promise<InspectDeckRes
 
   return {
     format: "pdf",
+    purpose: pdfPurpose(opts.bytes),
     title: deckTitle,
     pages: slides.length,
     slides,
