@@ -18,6 +18,7 @@ import {
   nextOptions,
 } from "./card.tsx";
 import { CardEventFootprint, type CardFootprintFace } from "./card-footprint.tsx";
+import { GardenAttend } from "./garden-attend.tsx";
 import { type Dump, type EventsActions, type EventsDevice, type EventsFace, eventsUiStore, type NameOf } from "./kit.ts";
 import { EventsPage } from "./page.tsx";
 import { SeasonsSection } from "./seasons-section.tsx";
@@ -358,11 +359,14 @@ export function apply(ctx: Context): void {
       CardEventFootprint,
     ),
   );
-  const cardFace: EventsCardFace = {
+  const cardFace: Required<EventsCardFace> = {
     hooks: { events: model.sources.events, clock },
     join: actions.join,
     leave: actions.leave,
   };
+  ctx.slots.inject("garden.attend", () =>
+    ctx.slots.register({ name: "garden.attend", id: "events", order: 0, locale: "events", inject: () => cardFace }, GardenAttend),
+  );
   const featured: DeskWidget = {
     shape: "large",
     shapes: ["medium"],
