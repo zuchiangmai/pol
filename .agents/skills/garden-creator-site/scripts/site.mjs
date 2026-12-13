@@ -5,33 +5,18 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const kit = join(here, "../assets");
-const [op, target, direction = "folio"] = process.argv.slice(2);
-const folder = resolve(target || ".");
-const valid = (s) => ["folio", "signal"].includes(s);
-if (!target || !["init", "build"].includes(op) || !valid(direction)) {
-  throw Error("Usage: node scripts/site.mjs init <directory> [folio|signal]  or  node scripts/site.mjs build <directory>");
+const [op, target, ...extra] = process.argv.slice(2);
+if (!target || extra.length || !["init", "build"].includes(op)) {
+  throw Error("Usage: node scripts/site.mjs init <directory>  or  node scripts/site.mjs build <directory>");
 }
+const folder = resolve(target);
 
 async function start() {
   await mkdir(folder, { recursive: true });
   if ((await readdir(folder)).length) throw Error("Use a new or empty directory. No existing site files were changed.");
   await mkdir(join(folder, "public"));
-  if (direction === "folio") await copyFile(join(kit, "street.jpg"), join(folder, "public/street.jpg"), constants.COPYFILE_EXCL);
-  await copyFile(join(kit, `${direction}.html`), join(folder, "home.html"), constants.COPYFILE_EXCL);
-  const profile =
-    direction === "folio"
-      ? {
-          name: "Rae Finch",
-          tagline: "Field notes on the shifting edges of a city.",
-          zh: "城市边缘的变迁，记在走过的路上。",
-          th: "บันทึกจากขอบเมืองที่เปลี่ยนแปลง",
-        }
-      : {
-          name: "Noa Bell",
-          tagline: "Sound studies, listening sessions and scores.",
-          zh: "声音研究、聆听活动与曲谱。",
-          th: "การศึกษาเสียง การฟัง และโน้ตดนตรี",
-        };
+  await writeFile(join(folder, "home.html"), "", { flag: "wx" });
+  const profile = { name: "", tagline: "", zh: "", th: "" };
   await writeFile(join(folder, "profile.json"), `${JSON.stringify(profile, null, 2)}\n`, { flag: "wx" });
   console.log("Edit profile.json, home.html and public/ in", folder);
 }
@@ -69,6 +54,7 @@ async function build() {
   for (const key of ["name", "tagline"])
     if (typeof profile[key] !== "string" || !profile[key].trim()) throw Error(`Provide a creator ${key}`);
   const raw = await readFile(join(folder, "home.html"), "utf8");
+  if (!raw.trim()) throw Error("Write the creator’s original home.html before building.");
   const intro = JSON.stringify([profile.tagline, profile.zh || profile.tagline, profile.th || profile.tagline])
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -128,9 +114,9 @@ async function build() {
   const observer =
     '<base href="./dist/"><script>window.addEventListener("garden:portfolio",({detail})=>parent.postMessage({type:"preview-language",locale:detail.locale},"*"))</script>';
   const frame = sample.replace(/<head\b[^>]*>/i, (tag) => tag + observer);
-  const fixture = (await readFile(join(kit, "preview.html"), "utf8"))
-    .replace("__RECORD_PLAYER__", String(raw.includes('class="sleeve"')))
-    .replace("__PREVIEW_DOCUMENT__", () => JSON.stringify(frame).replaceAll("<", "\\u003c"));
+  const fixture = (await readFile(join(kit, "preview.html"), "utf8")).replace("__PREVIEW_DOCUMENT__", () =>
+    JSON.stringify(frame).replaceAll("<", "\\u003c"),
+  );
   await writeFile(preview, `${stamp}\n${fixture}`);
   console.log("Preview", pathToFileURL(preview).href);
   console.log("Garden files", out);

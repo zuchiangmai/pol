@@ -16,11 +16,13 @@ body:not(.testing){grid-template-rows:1fr}body:not(.testing) header,output:empty
 <iframe title="Site" sandbox="allow-scripts allow-modals"></iframe>
 <script>
 const frame=document.querySelector('iframe'),out=document.querySelector('output');
-function toggle(){document.body.classList.toggle('testing',location.hash==='#test')}
-toggle();
+function toggle(){
+ const testing=location.hash==='#test';
+ document.body.classList.toggle('testing',testing);
+ publish();
+}
 window.addEventListener('hashchange',toggle);
 let language=navigator.language.startsWith('zh')?1:navigator.language.startsWith('th')?2:0;
-const recordPlayer=__RECORD_PLAYER__;
 const local=(en,zh,th)=>[en,zh,th][language];
 window.addEventListener('message',e=>{
  if(e.source!==frame.contentWindow||e.data?.type!=='preview-language')return;
@@ -29,20 +31,21 @@ window.addEventListener('message',e=>{
 });
 let stage='published',channel,subscribed=false;
 const now=Date.now(),h=3600000;
-const event=(id,title,at)=>({id:`event/${id}`,title,at,end:at+h,allDay:false,zone:'UTC',place:recordPlayer?local('Listening room','聆听室','ห้องฟังเสียง'):local('River stairs','河岸台阶','บันไดริมน้ำ'),about:recordPlayer?local('Bring a sound recorded after dark. The room listens with the lights off.','带一段入夜后录下的声音，在熄灯的房间里一起听。','นำเสียงที่บันทึกหลังฟ้ามืดมาฟังด้วยกันในห้องที่ปิดไฟ'):local('Meet at the foot of the steps. We follow the bank until the last ferry.','在石阶下碰面，沿河走到末班渡船靠岸。','พบกันที่เชิงบันได เดินเลียบฝั่งจนเรือเที่ยวสุดท้ายมาถึง'),ended:at+h<now,canAttend:at>now,articles:[]});
+const event=(id,title,at)=>({id:`event/${id}`,title,at,end:at+h,allDay:false,zone:'UTC',place:local('Test location','模拟地点','สถานที่ทดสอบ'),about:local('This event exists only in the local test.','此活动只用于本地测试。','กิจกรรมนี้มีไว้สำหรับการทดสอบเท่านั้น'),ended:at+h<now,canAttend:at>now,articles:[]});
 const article=(key,title,lang)=>({id:`article/${key}?article=${lang||''}`,kind:'article',title,lang,at:now-5*h});
-const editions=[article('after',recordPlayer?'A chord, then silence':'What stays after the room goes quiet?'),article('after',recordPlayer?'和弦停下来以后':'房间安静下来之后，还留下了什么？','zh-Hans')];
+const editions=[article('after','Test article'),article('after','测试文章','zh-Hans')];
 function publish(){
  if(!subscribed)return;
  out.textContent='';
- const repeat=recordPlayer?local('After-hours set','夜间聆听','รอบดึก'):local('River walk','沿河散步','เดินริมแม่น้ำ');
+ const repeat=local('Test event','模拟活动','กิจกรรมทดสอบ');
  const future=event('next',repeat,now+24*h);
  const past=event('last',repeat,now-48*h);
- const earlier=event('earlier',recordPlayer?local('Between notes','音符之间','ระหว่างโน้ต'):local('The old ferry','旧渡口','ท่าเรือเก่า'),now-96*h);
+ const earlier=event('earlier',local('Earlier event','早期活动','กิจกรรมก่อนหน้า'),now-96*h);
  if(stage==='published')past.articles=editions;
- const events=stage==='empty'?[]:stage==='future'?[future]:stage==='past'?[past]:[future,past,earlier];
+ const events=location.hash!=='#test'||stage==='empty'?[]:stage==='future'?[future]:stage==='past'?[past]:[future,past,earlier];
  channel.postMessage({events,articles:[]});
 }
+toggle();
 document.querySelector('nav').onclick=e=>{
  const next=e.target.dataset.state;
  if(!next)return;
@@ -55,16 +58,14 @@ frame.onload=()=>{
  const {port1,port2}=new MessageChannel();channel=port1;
  channel.onmessage=({data})=>{
   if(data==='subscribe'){subscribed=true;publish();return}
-  if(data?.type==='attend'&&data.ref==='event/next')out.textContent=location.hash==='#test'?'Test only · No booking made':local('Demo only · No booking made','演示模式，未提交报名','การสาธิตเท่านั้น ไม่มีการจองจริง');
+  if(data?.type==='attend'&&data.ref==='event/next'&&location.hash==='#test')out.textContent='Test only · No booking made';
   if(data?.type!=='read')return;
   const record=editions.find(a=>a.id===data.ref);
   const zh=record?.lang==='zh-Hans';
   const section=(title,text,t)=>({title,t,paragraphs:[{kind:'text',t:t+1,text}]});
-  channel.postMessage({type:'content',id:data.id,value:record&&stage==='published'?{kind:'article',article:{lang:record.lang||'',title:record.title,sections:recordPlayer?(zh?[
-   section('闭上眼睛','我录下窗外的一阵雨。放回房间里，有人却听见旧唱片转完一面时的沙沙声。',1),section('余音','最后一个和弦响过，我把旋钮慢慢转到底。最靠近门口的听众先听见了雨。',24)
-  ]:[section('Eyes closed','I recorded rain falling outside my window. Played back in the room, it sounded to one listener like the end of a record.',1),section('The tail','After the last chord I turned the dial all the way down. The listener nearest the door was the first to hear the rain.',24)]):(zh?[
-   section('过桥','桥下的水面上有两道白线。渡船沿着其中一条逆流而上，另一条慢慢散进桥的影子里。',1),section('从前的岸线','我把旧地图贴在玻璃上。今天卖花的矮屋，正落在三十年前河道的正中央。',24)
-  ]:[section('The bridge','A ferry turned upstream, leaving two white lines on the water. The second line slowly dissolved in the shadow of the bridge.',1),section('The earlier shore','I held the old map against a window. The flower stall stood right in the middle of the river as it was thirty years ago.',24)])}}:undefined});
+  const sections=zh?[section('第一节','测试文章的中文版本。',1),section('第二节','此处为第二节。',24)]:[section('First section','English edition of the test article.',1),section('Second section','This is the second section.',24)];
+  const published=location.hash==='#test'&&stage==='published'&&record;
+  channel.postMessage({type:'content',id:data.id,value:published?{kind:'article',article:{lang:record.lang||'',title:record.title,sections}}:undefined});
  };
  frame.contentWindow.postMessage('garden:portfolio:v1','*',[port2]);
 };

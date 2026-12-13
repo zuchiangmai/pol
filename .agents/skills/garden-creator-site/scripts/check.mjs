@@ -8,7 +8,7 @@ if (!folder) throw Error("Pass the site directory produced by site.mjs");
 const requireAtProject = createRequire(resolve("package.json"));
 const { chromium } = requireAtProject(process.env.PLAYWRIGHT_MODULE || "playwright");
 const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
-const path = `${pathToFileURL(resolve(folder, "preview.html")).href}#test`;
+const path = pathToFileURL(resolve(folder, "preview.html")).href;
 try {
   for (const [width, locale] of [
     [1280, "en"],
@@ -51,15 +51,15 @@ try {
           Math.round(icon?.getBoundingClientRect().height || 0),
         ];
       });
+    const items = frame.locator('[data-garden-portfolio="events"] [data-output] [data-open]');
     const state = async (name, count) => {
       await page.locator(`[data-state="${name}"]`).click();
-      const items = frame.locator('[data-garden-portfolio="events"] [data-output] [data-open]');
       if (count) await items.nth(count - 1).waitFor();
       else await items.first().waitFor({ state: "hidden" });
       await page.waitForFunction(() => document.querySelector("output").textContent === "");
       await get('header [data-view="articles"]').waitFor({ state: name === "published" ? "visible" : "hidden" });
       assert.equal(await items.count(), count);
-      assert.equal(page.url(), path);
+      assert.equal(page.url(), `${path}#test`);
       assert((await get("body").evaluate((e) => e.ownerDocument.documentElement.scrollWidth)) <= width + 1, "Overflow on homepage");
     };
     const row = (id) => `[data-output] [data-open="event/${id}"]`;
@@ -70,6 +70,12 @@ try {
       assert.equal(await frame.locator("#reading .loc-trigger").count(), 1);
       assert.equal(await frame.locator("#reading [data-edition],#reading .lb-choice").count(), 0);
     };
+    await get(home).waitFor();
+    await get('header [data-view="events"]').waitFor({ state: "attached" });
+    assert.equal(await items.count(), 0);
+    await page.evaluate(() => {
+      location.hash = "test";
+    });
     await state("published", 3);
     assert.equal(
       await get(`${row("last")} [data-action]`).textContent(),
@@ -114,6 +120,11 @@ try {
     await click("#reading .lb-owner");
     assert.equal(await get("body").evaluate((e) => e.ownerDocument.defaultView.scrollY), 0);
     assert.equal(await get("html").getAttribute("lang"), "zh-Hans");
+    await page.evaluate(() => {
+      location.hash = "";
+    });
+    await items.first().waitFor({ state: "hidden" });
+    assert.equal(await items.count(), 0);
     assert.deepEqual(errors, []);
     console.log("PASS", width, locale);
     await page.close();
