@@ -101,7 +101,6 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
           setPage: (page) => ui.set({ ...ui.getSnapshot(), page }),
           setQuery: (query) => ui.set({ ...ui.getSnapshot(), query }),
         }}
-        words={{ os: domain("os"), passport: domain("passport"), hall: domain("hall"), kernel: domain("kernel") }}
         openApp={setup.openApp ?? (() => {})}
         openMe={setup.openMe ?? (() => {})}
         login={setup.login ?? (() => {})}
@@ -113,6 +112,11 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
   );
   return box;
 }
+
+test("Now leaves account controls to the mounted identity plugin", async () => {
+  const box = await draw({});
+  expect(box.querySelector(".nw-me > [data-factory='identity.button']")).not.toBeNull();
+});
 
 test("此刻 draws the event under way, the sign-ups waiting, what comes next and what is new, then the board and the person's page, and each leads to its page", async () => {
   const H = 3_600_000;

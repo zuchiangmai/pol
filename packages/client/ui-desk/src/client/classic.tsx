@@ -1,8 +1,7 @@
 import type { AppEntry, MainProps, SourceHook } from "@pol/ui";
 import { forSome, hasTile, type Look, type Looks, markClass, markColors, markIcon, tileFor, tileMarks } from "@pol/ui-kit/app-look";
 import { PageTile } from "@pol/ui-kit/app-tile";
-import { Button } from "@pol/ui-kit/button";
-import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
+import { Icon } from "@pol/ui-kit/figures";
 import { HomeWidgets } from "@pol/ui-kit/tree";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
 import "@pol/ui-kit/kiln.css";
@@ -14,50 +13,25 @@ type ClassicProps = MainProps<DeskFace, "pol-shell">;
 export function ClassicPage({
   renderFactorySlot,
   useMe,
-  useAvatar,
-  useFile,
   useApps,
   useNavigation,
   useCity,
   useTile,
   useLooks,
   useWidgets,
-  useCanLogin,
   go,
   openApp,
   warmApp,
   activateApp,
-  openMe,
-  login,
-  signup,
   report,
   after,
-  words,
-  t,
 }: ClassicProps): ReactNode {
   const me = useMe((value) => value.did);
-  const avatar = useAvatar(me ?? "", (a) => a);
-  const canLogin = useCanLogin((up) => up);
   return (
     <div id="desk-classic">
       <header className="top">
         {renderFactorySlot("city.button", {})}
-        <div className="me-slot">
-          {me !== undefined ? (
-            <button className="me-btn" title={words.hall("Identity")} aria-label={words.hall("Identity")} type="button" onClick={openMe}>
-              <PersonAvatar did={me} avatar={avatar} useFile={useFile} size={44} />
-            </button>
-          ) : canLogin ? (
-            <>
-              <Button className="login-btn" onClick={login}>
-                {words.kernel("Sign In")}
-              </Button>
-              <Button variant="primary" className="signup-btn" onClick={signup ?? (() => go("/new"))}>
-                {t("Sign Up")}
-              </Button>
-            </>
-          ) : null}
-        </div>
+        <div className="me-slot">{renderFactorySlot("identity.button", {})}</div>
       </header>
       <Grid
         useApps={useApps}

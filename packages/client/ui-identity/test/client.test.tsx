@@ -83,7 +83,9 @@ async function page(over: { upgrade?: boolean; keyring?: KeyringKv; onUpgradeKee
   await root.use(locale);
   const frame = await framed(root, { city: CITY, label: "测试城" });
   root.layout.page({ key: "shell.home", exact: ["/"], title: () => undefined });
-  root.slots.register({ name: "main", key: "shell.home" }, () => createElement("div", { id: "desk" }, "桌面"));
+  root.slots.register({ name: "main", key: "shell.home" }, ({ renderFactorySlot }) =>
+    createElement("div", { id: "desk" }, "桌面", renderFactorySlot("identity.button", {})),
+  );
   if (over.upgrade) {
     root.provide("upgrade");
     root.set("upgrade", {
@@ -118,6 +120,27 @@ const held = (rotation = true) => ({
   did: "did:zu:bc57kuynij5us2z5llvflxqm",
   secret: randomSecretKey(),
   ...(rotation ? { rotation: { curve: "p256" as const, secret: randomRotationSecret("p256") } } : {}),
+});
+
+test("the identity row contributes home controls and removes them on unload", async () => {
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  const { root, row, go, box, at } = await page();
+  const button = (name: string) => box.querySelector<HTMLButtonElement>(`#desk .${name}`);
+  go("/");
+  await vi.waitFor(() => expect(button("login-btn")?.textContent).toBe("登录"));
+  button("login-btn")?.click();
+  await vi.waitFor(() => expect(at().path).toBe("/receive"));
+  go("/");
+  await vi.waitFor(() => expect(button("signup-btn")?.textContent).toBe("注册"));
+  button("signup-btn")?.click();
+  await vi.waitFor(() => expect(at().path).toBe("/new"));
+  go("/");
+  await vi.waitFor(() => expect(button("login-btn")).not.toBeNull());
+  await row.dispose();
+  await vi.waitFor(() => expect(box.querySelector("#desk button")).toBeNull());
+  expect(box.querySelector("#desk")).not.toBeNull();
+  await root.use(client, { directory: "https://directory.test", dev: false, host: "https://city.test" });
+  await vi.waitFor(() => expect(box.querySelectorAll("#desk button")).toHaveLength(2));
 });
 
 test("each page is at its address in main, under its name, and goes with the row", async () => {
