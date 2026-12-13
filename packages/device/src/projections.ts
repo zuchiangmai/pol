@@ -260,6 +260,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       .map((q) => (pod ? pod.scopeQuery(caller, q) : scopePodQuery(caller, activeCity, q)))
       .filter((r) => !r.blocked);
     const scopedReads = scopedRules.map((r) => r.query);
+    const readSignature = scopedReads.some((q) => q.to === "") ? { reads: scopedReads, explicitEmptyDestination: true } : scopedReads;
     const allowHeader = (header: Header): boolean => scopedRules.some((r) => r.allowHeader(header));
 
     let initial!: V;
@@ -280,7 +281,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       reads: scopedReads,
       allowHeader,
       fingerprint: fingerprintUnit(typedUnit),
-      readsHash: hashText(JSON.stringify(scopedReads)),
+      readsHash: hashText(JSON.stringify(readSignature)),
       initialView: initial,
       value: valueCell,
       status: statusCell,

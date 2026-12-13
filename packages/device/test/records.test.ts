@@ -38,6 +38,37 @@ test("with no sync the record is kept on the device and waits; a query never nee
   expect((await r.device.store.query({ type: NOTE }))[0]?.pending).toBe(true);
 });
 
+test("local reads distinguish an empty destination from an absent destination or a named city", async () => {
+  await r.granted([NOTE], async (store) => {
+    await store.write({ type: NOTE, key: "local", body: {}, to: "", at: T });
+    await store.write({ type: NOTE, key: "absent", body: {}, at: T + 1 });
+    await store.write({ type: NOTE, key: "city", body: {}, to: CITY, at: T + 2 });
+  });
+  const local = { type: NOTE, to: "" };
+  const check = async (device: Rig["device"]) => {
+    const rows = await device.store.localQueryAll([
+      { ...local, by: ALICE, key: "local" },
+      { ...local, by: ALICE, key: "absent" },
+      { ...local, by: ALICE, key: "city" },
+      local,
+      { ...local, all: true },
+      { type: NOTE, to: CITY },
+      { type: NOTE },
+    ]);
+    expect(rows.map((records) => records.map((record) => record.header.key))).toEqual([
+      ["local"],
+      [],
+      [],
+      ["local"],
+      ["local"],
+      ["city"],
+      ["city", "absent", "local"],
+    ]);
+  };
+  await check(r.device);
+  await check(await r.reopen());
+});
+
 test("watching a query is told of what changes it, and of nothing else, until it stops", async () => {
   const seen: string[] = [];
   const stop = r.device.store.watch({ type: NOTE, key: "a" }, () => void seen.push("a"));

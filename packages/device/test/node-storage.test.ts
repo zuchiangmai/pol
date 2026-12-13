@@ -173,6 +173,45 @@ test("NodeStorageService enforces 0700 directory mode and 0600 SQLite/WAL/SHM/ke
   await root2.fiber.dispose();
 });
 
+test("SQLite reads preserve explicit empty destinations in cached paths and paged results", async () => {
+  const dir = makeTempDir();
+  const secret = randomSecretKey();
+  const type = "pol/note";
+  const check = async (ctx: Context) => {
+    const q = { type, to: "" };
+    const rows = await ctx.store.localQueryAll([
+      { ...q, by: ALICE, key: "local" },
+      { ...q, by: ALICE, key: "absent" },
+      q,
+      { ...q, limit: 1 },
+      { ...q, all: true },
+    ]);
+    expect(rows.map((records) => records.map((record) => record.header.key))).toEqual([["local"], [], ["local"], ["local"], ["local"]]);
+  };
+
+  const root = await bootNodeKernel(dir, secret);
+  try {
+    await root.intercept("keys", { types: [type] }).use({
+      name: "local-writer",
+      inject: ["store"],
+      async apply(ctx: Context) {
+        await ctx.store.write({ type, key: "local", body: {}, to: "" });
+        await ctx.store.write({ type, key: "absent", body: {} });
+        await ctx.store.write({ type, key: "city", body: {}, to: CITY });
+      },
+    });
+    await check(root);
+  } finally {
+    await root.fiber.dispose();
+  }
+  const reopened = await bootNodeKernel(dir, secret);
+  try {
+    await check(reopened);
+  } finally {
+    await reopened.fiber.dispose();
+  }
+});
+
 test("views.db unit snapshot hydrates on warm reopen with zero record-table reads and recovers cleanly", async () => {
   const dir = makeTempDir();
   const secret = randomSecretKey();
