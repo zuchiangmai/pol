@@ -473,6 +473,7 @@ function emitOutcome(
     io.stdout(stringifyJson(payload));
     return effectiveOutcome.ok ? 0 : 1;
   }
+  if (incomplete) io.stderr(sync.offline ? "Offline. Showing saved data." : "Sync incomplete. Some results may be missing.");
   if (effectiveOutcome.ok) {
     if (
       extra?.dryRun &&
@@ -798,12 +799,14 @@ export async function prepareCliCommand(
     let catalog: readonly AppCatalogMeta[] = resolver.catalog;
     if (resolver.loadDynamicSchemas && hasMarketplaceStateOnDisk(dataDir)) {
       const schemas = await resolveAllSchemas(resolver, flags);
-      catalog = schemas.map((entry) => ({
-        app: entry.app,
-        group: entry.group,
-        title: entry.title,
-        summary: entry.summary,
-      }));
+      catalog = schemas
+        .filter((entry) => entry.installed || resolver.findAppMeta(entry.app))
+        .map((entry) => ({
+          app: entry.app,
+          group: entry.group,
+          title: entry.title,
+          summary: entry.summary,
+        }));
     }
     io.stdout(formatAppList(catalog, flags.json));
     return { kind: "done", code: 0 };
@@ -952,7 +955,10 @@ export async function prepareCliCommand(
     }
   }
 
-  const routeCursorToCommand = flags.cursorRaw !== undefined && flags.maxItems === undefined && Object.hasOwn(specFields, "cursor");
+  const routeCursorToCommand =
+    flags.cursorRaw !== undefined &&
+    Object.hasOwn(specFields, "cursor") &&
+    (flags.maxItems === undefined || !/^[+-]?\d+$/.test(flags.cursorRaw.trim()));
   const routeOutToCommand = flags.out !== undefined && Object.hasOwn(specFields, "out");
   let shapingCursor: number | undefined;
   if (flags.cursorRaw !== undefined && !routeCursorToCommand) {
@@ -982,6 +988,15 @@ export async function prepareCliCommand(
   let parsedArgs: Record<string, unknown>;
   try {
     parsedArgs = parseCommandFlags(effectiveCmdTokens, staticDescriptor.args, baseInput);
+    if (
+      staticDescriptor.args.req?.includes("city") &&
+      specFields.city?.type === "string" &&
+      !Object.hasOwn(parsedArgs, "city") &&
+      flags.city !== undefined &&
+      !/^https?:\/\//i.test(flags.city.trim())
+    ) {
+      parsedArgs.city = flags.city;
+    }
   } catch (err) {
     return {
       kind: "done",

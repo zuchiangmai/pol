@@ -3,7 +3,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { APP_CATALOG, type AppCatalogMeta, type AppSchemaEntry, loadAllAppSchemas, loadAppSchema } from "@pol/bundle-cli/catalog";
-import { formatAppList, formatMainHelp } from "@pol/command/format";
+import { formatAppList, formatMainHelp } from "@pol/command/catalog-format";
 import { suggestClosest } from "@pol/command/suggest";
 import pkg from "../package.json" with { type: "json" };
 

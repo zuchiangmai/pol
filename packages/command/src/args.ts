@@ -7,6 +7,7 @@ import {
   type MapFieldDescription,
 } from "@pol/contract/outcome";
 import { base64urlDecode } from "@pol/zu";
+import { commandFlag, toKebab } from "./flags.ts";
 import { containsControlChar, parseCursorFlag, parseFieldsFlag, parseMaxItemsFlag } from "./shaping.ts";
 import { suggestClosest } from "./suggest.ts";
 
@@ -54,10 +55,6 @@ export function assertNoControlChars(label: string, value: string): void {
   }
 }
 
-function toKebab(name: string): string {
-  return name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
-}
-
 function toCamel(flag: string): string {
   return flag.replace(/-([a-z0-9])/g, (_, ch: string) => ch.toUpperCase());
 }
@@ -97,6 +94,7 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
       json = true;
       continue;
     }
+    if (token.startsWith("--dry-run=")) throw new CliUsageError("Use --dry-run for a preview, or --arg-dry-run for a plugin option.");
     if (token === "--dry-run") {
       dryRun = true;
       continue;
@@ -139,7 +137,7 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
     }
     const takeVal = (name: string): string => {
       const next = argv[i + 1];
-      if (next === undefined) throw new CliUsageError(`${name} requires a value`);
+      if (next === undefined || next.startsWith("--")) throw new CliUsageError(`${name} requires a value`);
       i += 1;
       return next;
     };
@@ -285,7 +283,7 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
   };
 }
 
-function readRegularFileBytes(fieldName: string, filePath: string): Uint8Array {
+export function readRegularFileBytes(fieldName: string, filePath: string): Uint8Array {
   const cleanPath = rejectControlChars(`--${fieldName}`, filePath);
   const st = lstatSync(cleanPath, { throwIfNoEntry: false });
   if (!st) {
@@ -301,12 +299,18 @@ function isScalarField(desc: FieldDescription | undefined): desc is FieldDescrip
   return desc !== undefined && (desc.type === "string" || desc.type === "integer" || desc.type === "boolean" || desc.type === "bytes");
 }
 
+function booleanLiteral(raw: string | undefined): boolean | undefined {
+  const lower = raw?.trim().toLowerCase();
+  if (lower === "true" || lower === "1" || lower === "yes") return true;
+  if (lower === "false" || lower === "0" || lower === "no") return false;
+  return undefined;
+}
+
 function coerceScalar(fieldName: string, desc: FieldDescription, raw: string): unknown {
   switch (desc.type) {
     case "boolean": {
-      const lower = raw.trim().toLowerCase();
-      if (lower === "true" || lower === "1" || lower === "yes") return true;
-      if (lower === "false" || lower === "0" || lower === "no") return false;
+      const parsed = booleanLiteral(raw);
+      if (parsed !== undefined) return parsed;
       throw new CliUsageError(`--${fieldName} expects a boolean (true/false)`);
     }
     case "integer": {
@@ -349,6 +353,13 @@ function coerceScalar(fieldName: string, desc: FieldDescription, raw: string): u
       }
       const items = raw === "" ? [] : raw.split(",");
       return coerceJsonField(fieldName, desc, items);
+    }
+    case "any": {
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return raw;
+      }
     }
     case "map": {
       const parsed: unknown = JSON.parse(raw);
@@ -397,6 +408,15 @@ export function buildToolSchemas(app: string, commands: Readonly<Record<string, 
   return tools;
 }
 
+function checkInputKeys(input: Readonly<Record<string, unknown>>, fields: object, prefix = ""): void {
+  for (const key of Object.keys(input)) {
+    if (Object.hasOwn(fields, key)) continue;
+    const suggestion = suggestClosest(key, Object.keys(fields));
+    const hint = suggestion ? `. Did you mean "${prefix}${suggestion}"?` : "";
+    throw new CliUsageError(`Unknown input field "${prefix}${key}"${hint}`);
+  }
+}
+
 function coerceJsonField(fieldName: string, desc: FieldDescription, value: unknown): unknown {
   if (value === undefined || value === null) return value;
   if (typeof value === "string") {
@@ -407,20 +427,22 @@ function coerceJsonField(fieldName: string, desc: FieldDescription, value: unkno
   }
   if (desc.type === "bytes") {
     if (value instanceof Uint8Array) return value;
-    if (typeof value === "string") {
+    const encoded = isRecord(value) && Object.keys(value).length === 1 && Object.hasOwn(value, "$bytes") ? value.$bytes : value;
+    if (typeof encoded === "string") {
       try {
-        return base64urlDecode(value);
+        return base64urlDecode(encoded);
       } catch {
         throw new CliUsageError(`Field "${fieldName}" expects valid base64url bytes`);
       }
     }
-    return value;
+    throw new CliUsageError(`Field "${fieldName}" expects base64url bytes or an object with a single "$bytes" string`);
   }
   if (desc.type === "list" && isFieldDescription(desc.items) && Array.isArray(value)) {
     const itemDesc = desc.items;
     return value.map((item, idx) => coerceJsonField(`${fieldName}[${idx}]`, itemDesc, item));
   }
   if (desc.type === "map" && isRecord(desc.fields) && isRecord(value) && !(value instanceof Uint8Array)) {
+    checkInputKeys(value, desc.fields, `${fieldName}.`);
     const out: Record<string, unknown> = { ...value };
     for (const [subKey, subDesc] of Object.entries(desc.fields)) {
       if (isFieldDescription(subDesc) && Object.hasOwn(out, subKey) && out[subKey] !== undefined) {
@@ -435,8 +457,8 @@ function coerceJsonField(fieldName: string, desc: FieldDescription, value: unkno
 /** Coerces base64url `bytes` fields in a parsed JSON input object matching `schema`. */
 export function coerceJsonInput(input: Readonly<Record<string, unknown>>, schema: MapFieldDescription): Record<string, unknown> {
   const out: Record<string, unknown> = { ...input };
-  const fields = schema.fields;
-  if (!fields) return out;
+  const fields = schema.fields ?? {};
+  checkInputKeys(input, fields);
   for (const [name, desc] of Object.entries(fields)) {
     if (Object.hasOwn(out, name) && out[name] !== undefined) {
       out[name] = coerceJsonField(name, desc, out[name]);
@@ -458,11 +480,18 @@ export function parseCommandFlags(
   for (const [name, desc] of Object.entries(fields)) {
     const kebab = toKebab(name);
     lookup.set(name, { name, desc });
-    lookup.set(kebab, { name, desc });
-    kebabFlags.push(kebab);
+    if (!kebab.startsWith("arg-")) lookup.set(kebab, { name, desc });
+    lookup.set(`arg-${kebab}`, { name, desc });
+    kebabFlags.push(commandFlag(name).slice(2));
   }
 
   const positionals: string[] = [];
+  const booleans = new Set<string>();
+  function setBoolean(name: string, value: boolean) {
+    if (booleans.has(name)) throw new CliUsageError(`Pass ${commandFlag(name)} only once`);
+    booleans.add(name);
+    out[name] = value;
+  }
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i] ?? "";
@@ -486,7 +515,8 @@ export function parseCommandFlags(
       const targetName = rawFlag.slice(3);
       const entry = lookup.get(targetName) ?? lookup.get(toCamel(targetName));
       if (entry && entry.desc.type === "boolean") {
-        out[entry.name] = false;
+        if (booleanLiteral(tokens[i + 1]) !== undefined) throw new CliUsageError(`--${rawFlag} does not take a value`);
+        setBoolean(entry.name, false);
         continue;
       }
     }
@@ -499,11 +529,10 @@ export function parseCommandFlags(
     }
 
     if (entry.desc.type === "boolean") {
-      if (hasInline) {
-        out[entry.name] = coerceScalar(entry.name, entry.desc, inlineVal ?? "");
-      } else {
-        out[entry.name] = true;
-      }
+      const literal = booleanLiteral(hasInline ? inlineVal : tokens[i + 1]);
+      if (hasInline && literal === undefined) throw new CliUsageError(`--${rawFlag} expects a boolean (true/false)`);
+      if (!hasInline && literal !== undefined) i++;
+      setBoolean(entry.name, literal ?? true);
       continue;
     }
 
@@ -512,7 +541,7 @@ export function parseCommandFlags(
       rawVal = inlineVal ?? "";
     } else {
       const next = tokens[i + 1];
-      if (next === undefined) throw new CliUsageError(`--${rawFlag} requires a value`);
+      if (next === undefined || next.startsWith("--")) throw new CliUsageError(`--${rawFlag} requires a value`);
       i += 1;
       rawVal = next;
     }
@@ -542,7 +571,7 @@ export function parseCommandFlags(
     }
 
     if (targetField === undefined) {
-      const requiredFlags = (req.length > 0 ? req : fieldNames).map((name) => `--${toKebab(name)}`);
+      const requiredFlags = (req.length > 0 ? req : fieldNames).map(commandFlag);
       const suffix = requiredFlags.length > 0 ? `; pass explicit flags (${requiredFlags.join(", ")})` : "";
       throw new CliUsageError(`unexpected positional argument "${positional}"${suffix}`);
     }

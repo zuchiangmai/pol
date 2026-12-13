@@ -150,125 +150,48 @@ function hasPath(obj: Record<string, unknown>, parts: readonly string[]): boolea
   return true;
 }
 
-function extractPath(obj: Record<string, unknown>, parts: readonly string[]): { readonly found: boolean; readonly value?: unknown } {
-  let cur: unknown = obj;
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i] ?? "";
-    if (Array.isArray(cur)) {
-      const rest = parts.slice(i);
-      const mapped = cur.map((item) => (isPlainObject(item) ? projectObject(item, [rest.join(".")]) : item));
-      return { found: true, value: mapped };
-    }
-    if (!isPlainObject(cur) || !Object.hasOwn(cur, part)) return { found: false };
-    cur = cur[part];
+type Path = readonly string[];
+
+function project(value: unknown, paths: readonly Path[]): unknown {
+  if (paths.some((path) => path.length === 0)) return value;
+  if (Array.isArray(value)) return value.map((item) => project(item, paths));
+  if (!isPlainObject(value)) return value;
+  const grouped = new Map<string, Path[]>();
+  for (const [key, ...rest] of paths) {
+    if (key === undefined || !Object.hasOwn(value, key)) continue;
+    const children = grouped.get(key) ?? [];
+    children.push(rest);
+    grouped.set(key, children);
   }
-  return { found: true, value: cur };
+  return Object.fromEntries(Array.from(grouped, ([key, children]) => [key, project(value[key], children)]));
 }
 
-function assignNested(target: Record<string, unknown>, parts: readonly string[], value: unknown): void {
-  let cur = target;
-  for (let i = 0; i < parts.length - 1; i++) {
-    const part = parts[i] ?? "";
-    const existing = cur[part];
-    if (isPlainObject(existing)) {
-      cur = existing;
-    } else {
-      const next: Record<string, unknown> = {};
-      cur[part] = next;
-      cur = next;
-    }
-  }
-  const leaf = parts[parts.length - 1];
-  if (leaf !== undefined) {
-    cur[leaf] = value;
-  }
-}
-
-function projectObject(obj: Record<string, unknown>, fieldPaths: readonly string[]): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const path of fieldPaths) {
-    const parts = path.split(".");
-    const extracted = extractPath(obj, parts);
-    if (extracted.found) {
-      assignNested(out, parts, extracted.value);
-    }
-  }
-  return out;
-}
-
-function objectMatchesAnyField(obj: Record<string, unknown>, parsedPaths: readonly (readonly string[])[]): boolean {
-  return parsedPaths.some((parts) => hasPath(obj, parts));
-}
+const pagingFields = new Set(["count", "total", "cursor", "nextCursor", "prevCursor", "hasMore", "limit", "offset", "snapshot"]);
 
 function applyFields(data: unknown, fields: readonly string[]): unknown {
-  if (Array.isArray(data)) {
-    return data.map((item) => (isPlainObject(item) ? projectObject(item, fields) : item));
-  }
-  if (!isPlainObject(data)) return data;
+  const paths = fields.map((path) => path.split("."));
+  if (!isPlainObject(data)) return project(data, paths);
 
-  const parsedPaths = fields.map((path) => path.split("."));
-  const matchedArrayKeys = new Set<string>();
-  let hasEmptyArray = false;
-  let hasUnmatchedObjectArray = false;
-
-  for (const [key, val] of Object.entries(data)) {
-    if (!Array.isArray(val)) continue;
-    if (val.length === 0) {
-      hasEmptyArray = true;
-      continue;
-    }
-    const objItems = val.filter(isPlainObject);
-    if (objItems.length === 0) continue;
-    if (objItems.some((item) => objectMatchesAnyField(item, parsedPaths))) {
-      matchedArrayKeys.add(key);
-    } else {
-      hasUnmatchedObjectArray = true;
+  const selected = paths.filter(([key]) => key !== undefined && Object.hasOwn(data, key));
+  const short = paths.filter(([key]) => key !== undefined && !Object.hasOwn(data, key));
+  let rowsSelected = selected.some(([key, sub]) => key !== undefined && sub !== undefined && Array.isArray(data[key]));
+  for (const [key, items] of Object.entries(data)) {
+    if (!Array.isArray(items) || short.length === 0) continue;
+    if (items.length === 0 || items.some((item) => isPlainObject(item) && short.some((path) => hasPath(item, path)))) {
+      for (const path of short) selected.push([key, ...path]);
+      rowsSelected = true;
     }
   }
-
-  const matchedTopKeys = new Set<string>();
-  for (const parts of parsedPaths) {
-    const rootKey = parts[0];
-    if (rootKey !== undefined && Object.hasOwn(data, rootKey) && hasPath(data, parts)) {
-      matchedTopKeys.add(rootKey);
+  if (rowsSelected && short.length === paths.length) {
+    const projected = project(data, selected);
+    return isPlainObject(projected) ? { ...data, ...projected } : projected;
+  }
+  if (rowsSelected && selected.every(([key]) => key !== undefined && Array.isArray(data[key]))) {
+    for (const [key, value] of Object.entries(data)) {
+      if (pagingFields.has(key) && (value === null || typeof value !== "object")) selected.push([key]);
     }
   }
-
-  if (matchedArrayKeys.size > 0) {
-    const explicitTopNonArray = new Set<string>();
-    let explicitTopArray = false;
-    for (const key of matchedTopKeys) {
-      if (matchedArrayKeys.has(key)) explicitTopArray = true;
-      else explicitTopNonArray.add(key);
-    }
-    if (explicitTopNonArray.size === 0 && !explicitTopArray) {
-      const out: Record<string, unknown> = {};
-      for (const [key, val] of Object.entries(data)) {
-        if (matchedArrayKeys.has(key) && Array.isArray(val)) {
-          out[key] = val.map((item) => (isPlainObject(item) ? projectObject(item, fields) : item));
-        } else {
-          out[key] = val;
-        }
-      }
-      return out;
-    }
-    const topProjected = projectObject(data, fields);
-    const out: Record<string, unknown> = {};
-    for (const [key, val] of Object.entries(data)) {
-      if (matchedArrayKeys.has(key) && Array.isArray(val)) {
-        out[key] = val.map((item) => (isPlainObject(item) ? projectObject(item, fields) : item));
-      } else if (Object.hasOwn(topProjected, key)) {
-        out[key] = topProjected[key];
-      }
-    }
-    return out;
-  }
-
-  if (matchedTopKeys.size === 0 && hasEmptyArray && !hasUnmatchedObjectArray) {
-    return data;
-  }
-
-  return projectObject(data, fields);
+  return project(data, selected);
 }
 
 /** Truncates nested arrays and projects requested field paths on output data. */
