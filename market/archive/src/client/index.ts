@@ -455,7 +455,8 @@ export function apply(ctx: Context): void {
   const face: ArchiveFace = {
     hooks: { archive, pref: model.sources.pref, names },
     setPref,
-    newChannel: async (title, set) => (await cmds.newChannel({ title, ...(set !== undefined ? { set } : {}) })).id,
+    newChannel: async (title, set, owner) =>
+      (await cmds.newChannel({ title, ...(set !== undefined ? { set } : {}), ...(owner !== undefined ? { owner } : {}) })).id,
     connect: async (channel, target, on) => void (await cmds.connect({ channel, target, on })),
     edit,
     setStatus: async (id, status) => void (await cmds.edit({ kind: "c", id, key: "status", value: status })),

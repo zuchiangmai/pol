@@ -75,7 +75,7 @@ interface ArchiveCommandOps {
       | { readonly link: string },
   ): Promise<Archive>;
   setPref(key: "space" | "tidy" | "tr", value: string | boolean): Promise<void>;
-  newChannel(title: string, set?: boolean): Promise<string>;
+  newChannel(title: string, set?: boolean, owner?: string): Promise<string>;
   addItem(chanId: string, item: ArcNewItem, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
   addDeck(chanId: string, deck: ArchiveDeckInput, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
   connect(chanId: string, targetId: string, on: boolean): Promise<void>;
@@ -166,6 +166,7 @@ const channelSummarySchema = s.object({
   about: s.string(),
   status: s.oneOf("open", "closed", "event"),
   by: s.string(),
+  owner: s.string(),
   updated: s.int(),
   itemCount: s.int(),
   ordered: s.boolean(),
@@ -349,6 +350,7 @@ function serializeChannel(c: Chan, snap: Archive, codes: ReadonlyMap<string, str
     about: c.about,
     status: c.status,
     by: c.by,
+    owner: c.owner ?? c.by,
     updated: c.updated,
     itemCount: orderedChannelBlocks(snap, c).length,
     ordered: c.ordered === true,
@@ -731,6 +733,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         kind: s.optional(s.doc(s.oneOf("channel", "set", "event"), "Filter by channel kind")),
         query: s.optional(s.doc(s.string(256), "Filter channels by title or description")),
         by: s.optional(s.doc(s.string(128), "Filter channels by creator DID")),
+        owner: s.optional(s.doc(s.text(128), "Filter channels by owner DID")),
         limit: s.optional(s.doc(s.int(), "Maximum number of channels to return")),
         cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
@@ -749,6 +752,8 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             const author = args.by.trim();
             list = list.filter((c) => c.by === author);
           }
+          const owner = args.owner?.trim();
+          if (owner) list = list.filter((c) => (c.owner ?? c.by) === owner);
           if (args.query !== undefined && args.query.trim() !== "") {
             const needle = args.query.trim().toLowerCase();
             list = list.filter((c) => c.title.toLowerCase().includes(needle) || c.about.toLowerCase().includes(needle));
@@ -1118,11 +1123,12 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         }),
     }),
     newChannel: cmd({
-      doc: "Create a new topic channel or coordinator collection set in the city archive.",
+      doc: "Create a personal collection or, as a coordinator, a city collection.",
       effect: "write",
       args: s.object({
         title: s.doc(s.text(80), "Channel title"),
-        set: s.optional(s.doc(s.boolean(), "Create a coordinator collection set instead of an open topic")),
+        owner: s.optional(s.doc(s.text(128), "Your DID (default) or the current city DID for a city collection")),
+        set: s.optional(s.doc(s.boolean(), "Create a collection set to which only coordinators can add items")),
       }),
       ret: s.object({
         id: s.string(),
@@ -1134,10 +1140,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         forbidden: "Only coordinators can change this.",
         invalid: "Enter a name.",
       },
-      run: ({ title, set }) =>
+      run: ({ title, set, owner }) =>
         guard("Provide a non-empty channel title and check permissions, then retry archive.newChannel.", async () => {
           await ops.readArchive();
-          const id = await ops.newChannel(title, set === true);
+          const id = await ops.newChannel(title, set === true, owner);
           const snap = await ops.readArchive();
           const codes = channelCodeMap(snap);
           return {

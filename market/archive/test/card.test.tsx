@@ -26,7 +26,7 @@ const MARK = { icon: "p-shelves", ground: "p-shelves" };
 const t = domain("archive");
 
 function world(): Archive {
-  const w = archiveOf({});
+  const w = archiveOf({ community: true });
   const moved: Readonly<Record<string, number>> = {
     [data.LOOSE]: NOW - HOUR,
     [data.MINUTES]: NOW - 14 * HOUR,
@@ -142,12 +142,13 @@ test("the widget draws its head with today's count and the way to the archive, p
 
 test("编辑小组件 offers the whole city first, then each collection of the city with items open to everyone, with how many", () => {
   const say = (s: string, values?: Readonly<Record<string, number>>): string => s.replace("{n}", String(values?.n ?? ""));
-  expect(topicOptions(archiveOf({}), say)).toEqual([
+  expect(topicOptions(archiveOf({}), say).map((one) => one.value)).toEqual([WHOLE_CITY]);
+  expect(topicOptions(archiveOf({ community: true }), say)).toEqual([
     { value: WHOLE_CITY, label: "Whole City", note: "Everything shared in the city" },
     { value: data.TOPIC, label: "城史", note: "1 items" },
   ]);
   expect(topicOptions(archiveOf({ empty: true }), say).map((one) => one.value)).toEqual([WHOLE_CITY]);
-  const w = archiveOf({});
+  const w = archiveOf({ community: true });
   expect(topicOf(w, data.TOPIC)?.id).toBe(data.TOPIC);
   expect(topicOf(w, data.EVENT)).toBeUndefined();
   expect(topicOf(w, WHOLE_CITY)).toBeUndefined();

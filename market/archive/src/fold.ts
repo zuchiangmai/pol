@@ -1,4 +1,5 @@
 import {
+  type ArchiveChannel,
   type ArchiveCreditUpdate,
   archiveCreditsOf,
   archiveCreditUpdates,
@@ -20,6 +21,7 @@ import {
   postNoteTitle,
   postPlatformLabel,
   type Reel,
+  resolveArchiveChannels,
   type SpaceItemBody,
   stillTranslates,
   type Take,
@@ -51,6 +53,7 @@ import type {
   ArcTapeSeg,
   ArcWorld,
 } from "./model.ts";
+import { isCommunityCollection } from "./model.ts";
 import type { ArtRecord, AutoRecord, DeckRecord, Edit, FlipRecord, OrderRecord, TrRecord } from "./records.ts";
 import { sha256 } from "./sha.ts";
 import { manuscriptSources } from "./sources.ts";
@@ -67,12 +70,7 @@ export interface CityNow extends Pick<CityView, "seatDids"> {
 }
 
 export interface Records {
-  readonly channels: readonly Item<{
-    title: string;
-    about?: string | undefined;
-    status?: "open" | "closed" | undefined;
-    set?: boolean | undefined;
-  }>[];
+  readonly channels: readonly Item<ArchiveChannel>[];
   readonly items: readonly Item<Material>[];
   readonly files: readonly Item<FileMaterial>[];
   readonly decks?: readonly Item<DeckRecord>[];
@@ -107,6 +105,7 @@ export interface Records {
 }
 
 interface Fold {
+  readonly coordinatorAt?: (did: string, at: number) => boolean;
   readonly here?: (ref: string) => string;
   readonly waiting: (cid: string) => boolean;
   readonly tz: string;
@@ -352,8 +351,10 @@ const cityOwns = (e: Happening, city: string, residents: ReadonlySet<string>): b
 
 const onCalendar = (e: ArcEvent): boolean => (e.review === "ok" || e.review === "") && e.state !== "cancelled";
 
-const leads = (c: ArcChan, who: string, coordinators: ReadonlySet<string>): boolean =>
-  who !== "" && (c.kind === "channel" ? c.by === who : c.kind === "set" && coordinators.has(who));
+type CoordinatorAt = (did: string, at: number) => boolean;
+
+const leads = (c: ArcChan, who: string, coordinator: boolean): boolean =>
+  who !== "" && c.kind !== "event" && (isCommunityCollection(c) || c.kind === "set" ? coordinator : c.by === who);
 
 interface Rule extends ArcAuto {
   readonly by: string;
@@ -364,13 +365,13 @@ function rulesOf(
   chans: ReadonlyMap<string, ArcChan>,
   byRef: ReadonlyMap<string, string>,
   here: (ref: string) => string,
-  coordinators: ReadonlySet<string>,
+  coordinatorAt: CoordinatorAt,
 ): Map<string, Rule> {
   const out = new Map<string, Rule>();
   for (const a of [...autos].sort(byTime)) {
     const id = byRef.get(here(a.key));
     const c = id === undefined ? undefined : chans.get(id);
-    if (!c || !leads(c, a.by, coordinators)) continue;
+    if (!c || !leads(c, a.by, coordinatorAt(a.by, a.at))) continue;
     const events = new Set<string>();
     for (const ref of a.body.events) {
       const ev = byRef.get(here(ref));
@@ -392,13 +393,13 @@ function ordersOf(
   chans: ReadonlyMap<string, ArcChan>,
   byRef: ReadonlyMap<string, string>,
   here: (ref: string) => string,
-  coordinators: ReadonlySet<string>,
+  coordinatorAt: CoordinatorAt,
 ): Map<string, Map<string, number>> {
   const out = new Map<string, Map<string, number>>();
   for (const o of [...orders].sort(byTime)) {
     const id = byRef.get(here(o.key));
     const c = id === undefined ? undefined : chans.get(id);
-    if (!c || !leads(c, o.by, coordinators)) continue;
+    if (!c || !leads(c, o.by, coordinatorAt(o.by, o.at))) continue;
     const place = new Map<string, number>();
     for (const ref of o.body.items) {
       const x = byRef.get(here(ref));
@@ -475,13 +476,15 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   }
   const { byRef: reports, valid: validReports } = reportsOf(r.reports, r.calendar, city, hereFn);
 
-  for (const c of r.channels) {
+  const coordinatorAt = how.coordinatorAt ?? ((did: string) => coordinators.has(did));
+  for (const c of resolveArchiveChannels(r.channels, r.edits, city.did, coordinatorAt)) {
     const ref = refOf(c);
     const id = idOf(ref);
     const base = {
       id,
       ref,
       by: c.by,
+      owner: c.body.owner,
       at: c.at,
       updated: c.at,
       title: c.body.title,
@@ -491,14 +494,13 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       pending: c.pending,
     };
     if (c.body.set === true) {
-      if (!coordinators.has(c.by)) continue;
       chans.set(id, { ...base, kind: "set", status: "closed", city: city.did });
     } else {
       chans.set(id, {
         ...base,
         kind: "channel",
         status: c.body.status === "closed" ? "closed" : "open",
-        city: residents.has(c.by) ? city.did : "",
+        city: c.body.owner === city.did || residents.has(c.by) ? city.did : "",
       });
     }
     byRef.set(ref, id);
@@ -1050,13 +1052,14 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (!b && !sub) continue;
     if (sub && (c.kind !== "set" || sub.kind === "set")) continue;
     const k = `${c.id}|${toId}`;
+    const manages = isCommunityCollection(c) || c.kind === "set" ? coordinatorAt(p.by, p.at) : coordinators.has(p.by);
     if (p.off) {
       const was = conns.get(k);
-      if (was && (was.by === p.by || c.by === p.by || (c.kind === "set" && coordinators.has(p.by)))) conns.delete(k);
-      if (b && leads(c, p.by, coordinators)) takenOut.set(c.id, (takenOut.get(c.id) ?? new Set()).add(toId));
+      if (was && (was.by === p.by || (c.kind === "event" ? c.by === p.by : leads(c, p.by, manages)))) conns.delete(k);
+      if (b && leads(c, p.by, manages)) takenOut.set(c.id, (takenOut.get(c.id) ?? new Set()).add(toId));
       continue;
     }
-    if (!p.kept && !mayPut(c, p.by, city.did, residents, coordinators)) continue;
+    if (!p.kept && !mayPut(c, p.by, city.did, residents, manages)) continue;
     if (b) takenOut.get(c.id)?.delete(toId);
     if (p.named && b && c.kind === "event") origins.set(b, c.id);
     const had = conns.get(k);
@@ -1064,7 +1067,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     else if (b && p.by === b.by) had.own = true;
   }
   for (const [b, chanId] of origins) if (conns.has(`${chanId}|${b.id}`)) b.event = chanId;
-  const rules = rulesOf(r.autos ?? [], chans, byRef, here, coordinators);
+  const rules = rulesOf(r.autos ?? [], chans, byRef, here, coordinatorAt);
   if (rules.size > 0) {
     const inEvent = new Map<string, { readonly block: string; readonly at: number }[]>();
     for (const x of conns.values()) {
@@ -1106,7 +1109,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const target = x.block !== undefined ? blocks.get(x.block) : x.sub !== undefined ? chans.get(x.sub) : undefined;
     target?.in.push(x);
   }
-  const orders = ordersOf(r.orders ?? [], chans, byRef, here, coordinators);
+  const orders = ordersOf(r.orders ?? [], chans, byRef, here, coordinatorAt);
   for (const c of chans.values()) {
     c.list.sort((a, b) => b.at - a.at);
     const place = orders.get(c.id);
@@ -1242,17 +1245,17 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   return w;
 }
 
-function mayPut(c: ArcChan, who: string, cityDid: string, residents: ReadonlySet<string>, coordinators: ReadonlySet<string>): boolean {
+function mayPut(c: ArcChan, who: string, cityDid: string, residents: ReadonlySet<string>, coordinator: boolean): boolean {
   if (who === "") return false;
   if (who === cityDid) return true;
-  if (c.kind === "set") return coordinators.has(who);
+  if (c.kind === "set") return coordinator;
   if (c.kind === "event") {
     const e = c.ev;
     if (!e) return false;
-    if ((e.hosts ?? [e.host]).includes(who) || e.going.has(who) || e.here.has(who) || coordinators.has(who)) return true;
+    if ((e.hosts ?? [e.host]).includes(who) || e.going.has(who) || e.here.has(who) || coordinator) return true;
     return residents.has(who);
   }
-  return c.by === who || (c.status === "open" && (c.city === "" || residents.has(who)));
+  return leads(c, who, coordinator) || (c.status === "open" && (c.city === "" || residents.has(who)));
 }
 
 function submits(w: World, b: ArcBlock): boolean {
@@ -1278,14 +1281,15 @@ const cityOf = (w: World): { residents: ReadonlySet<string>; coordinators: Reado
 
 export const canAdd = (w: World, c: ArcChan, who: string): boolean => {
   const { residents, coordinators } = cityOf(w);
-  return mayPut(c, who, w.city.did, residents, coordinators);
+  return mayPut(c, who, w.city.did, residents, coordinators.has(who));
 };
 
-export const mayAuto = (w: World, c: ArcChan, who: string): boolean => leads(c, who, cityOf(w).coordinators);
+export const mayAuto = (w: World, c: ArcChan, who: string): boolean => leads(c, who, cityOf(w).coordinators.has(who));
 
 export const mayOrder = mayAuto;
 
-export const mayDropChan = (c: ArcChan, who: string): boolean => c.kind !== "event" && c.by === who;
+export const mayDropChan = (w: World, c: ArcChan, who: string): boolean =>
+  c.kind !== "event" && (isCommunityCollection(c) ? cityOf(w).coordinators.has(who) : c.by === who);
 
 export function homes(w: World, b: ArcBlock): ArcChan[] {
   const { residents } = cityOf(w);

@@ -94,7 +94,7 @@ export interface ArchiveFace {
   };
 
   setPref(key: "space" | "tidy" | "tr", value: string | boolean): Promise<void>;
-  newChannel(title: string, set?: boolean): Promise<string>;
+  newChannel(title: string, set?: boolean, owner?: string): Promise<string>;
   connect(chanId: string, targetId: string, on: boolean): Promise<void>;
   edit(kind: "b" | "c", id: string, key: string, value: unknown): Promise<void>;
   setStatus(id: string, status: "open" | "closed"): Promise<void>;

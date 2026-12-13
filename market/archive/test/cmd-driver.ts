@@ -29,7 +29,7 @@ export interface ArchiveDriver {
   readonly sources: ArchiveModel["sources"];
   readonly commands: ArchiveModel["commands"];
   setPref(key: "space" | "tidy" | "tr", value: string | boolean): Promise<void>;
-  newChannel(title: string, set?: boolean): Promise<string>;
+  newChannel(title: string, set?: boolean, owner?: string): Promise<string>;
   addItem(chanId: string, item: ArcNewItem, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
   addDeck(chanId: string, deck: ArcNewDeck, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
   saveFlips(blockId: string, flips: readonly ArcFlip[], end: number): Promise<void>;
@@ -68,8 +68,10 @@ export function driveArchive(model: ArchiveModel): ArchiveDriver {
       else if (key === "tidy" && typeof value === "boolean") await unwrapOutcome(c.setPref.run({ tidy: value }));
       else if (key === "tr" && typeof value === "string") await unwrapOutcome(c.setPref.run({ tr: value }));
     },
-    async newChannel(title, set) {
-      return (await unwrapOutcome(c.newChannel.run({ title, ...(set !== undefined ? { set } : {}) }))).id;
+    async newChannel(title, set, owner) {
+      return (
+        await unwrapOutcome(c.newChannel.run({ title, ...(owner !== undefined ? { owner } : {}), ...(set !== undefined ? { set } : {}) }))
+      ).id;
     },
     async addItem(channel, item, priv, sharer) {
       return (

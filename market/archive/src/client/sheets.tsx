@@ -14,7 +14,7 @@ import { clock, speaker } from "./lib/tape.ts";
 import type { ArchiveFace, ArchiveProps, Names, Shown, T } from "./store.ts";
 
 export type SheetAsk =
-  | { readonly kind: "channel" }
+  | { readonly kind: "channel"; readonly owner: string }
   | { readonly kind: "addTo"; readonly ids: readonly string[] }
   | { readonly kind: "connect"; readonly target: string }
   | { readonly kind: "drop"; readonly id: string; readonly after?: () => void }
@@ -57,7 +57,7 @@ export function Sheets({ open, ...common }: Common & { readonly open: SheetAsk |
   if (!open) return null;
   switch (open.kind) {
     case "channel":
-      return <NewChannel {...common} />;
+      return <NewChannel {...common} owner={open.owner} />;
     case "addTo":
       return <AddTo {...common} ids={open.ids} />;
     case "connect":
@@ -75,7 +75,7 @@ export function Sheets({ open, ...common }: Common & { readonly open: SheetAsk |
   }
 }
 
-function NewChannel({ w, face, close, go, t }: Common): ReactNode {
+function NewChannel({ w, face, close, go, t, owner }: Common & { readonly owner: string }): ReactNode {
   const [title, setTitle] = useState("");
   const [set, setSet] = useState(false);
   const [err, setErr] = useState("");
@@ -86,7 +86,7 @@ function NewChannel({ w, face, close, go, t }: Common): ReactNode {
       return;
     }
     try {
-      const id = await face.newChannel(name, set);
+      const id = await face.newChannel(name, set, owner);
       close();
       go(`/archive/c/${recordSlug(id, name, [...w.chans.keys(), id])}`);
     } catch (x) {
@@ -142,7 +142,7 @@ function Connect({ w, face, close, toast, t, target }: Common & { readonly targe
   const list = [...w.chans.values()]
     .filter((c) => c.id !== target && c.kind === "set" && c.may.add)
     .filter((c) => !query || c.title.toLowerCase().includes(query))
-    .sort((a, b) => Number(b.by === w.me) - Number(a.by === w.me) || b.updated - a.updated);
+    .sort((a, b) => Number((b.owner ?? b.by) === w.me) - Number((a.owner ?? a.by) === w.me) || b.updated - a.updated);
   const put = async (to: string, on: boolean): Promise<void> => {
     try {
       await face.connect(to, target, on);

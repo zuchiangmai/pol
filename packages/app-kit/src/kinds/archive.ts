@@ -51,6 +51,90 @@ export function archiveCreditUpdates(records: readonly ArchiveCreditUpdate[]) {
   };
 }
 
+const ChannelBody = s.object({
+  title: s.text(80),
+  about: s.optional(s.string(400)),
+  status: s.optional(s.oneOf("open", "closed")),
+  set: s.optional(s.boolean()),
+  owner: s.optional(s.text(128)),
+});
+export type ArchiveChannel = Infer<typeof ChannelBody>;
+export const ArchiveChannels = record("arc/channel", ChannelBody);
+
+export const CollectionChange = s.object({
+  title: s.optional(s.text(80)),
+  about: s.optional(s.string(400)),
+  status: s.optional(s.oneOf("open", "closed")),
+  removed: s.optional(s.boolean()),
+});
+type Change = Infer<typeof CollectionChange>;
+type ChannelEdit = Item<{ readonly collection?: Change | undefined }>;
+
+const legacyCommunityCollections = new Set([
+  "1d76547b4bb4d265890e76032ca3975e8caee903410f6c2c7a374c5bfd8c52f4",
+  "0ecb2ebcdb3210fd0383f8660a8785ac56731fe993b3b5a89298ae4ec48b5db7",
+]);
+
+export const collectionEditKey = (source: string, field: keyof Change) => `collection:${toHex(sha256(utf8(source)))}:${field}`;
+
+export function resolveArchiveChannels(
+  channels: readonly Item<ArchiveChannel>[],
+  edits: readonly ChannelEdit[],
+  city: string,
+  coordinator: (did: string, at: number) => boolean,
+) {
+  const changes = new Map<string, ChannelEdit[]>();
+  for (const edit of edits) {
+    if (!edit.body.collection || !edit.key.startsWith("collection:")) continue;
+    const group = changes.get(edit.key);
+    if (group) group.push(edit);
+    else changes.set(edit.key, [edit]);
+  }
+  for (const group of changes.values()) group.sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid));
+  const result: Item<ArchiveChannel & { owner: string }>[] = [];
+  for (const channel of channels) {
+    const { by, key, body } = channel;
+    const source = ref(by, key);
+    const legacy = body.owner === undefined && legacyCommunityCollections.has(toHex(sha256(utf8(`${city}\0${source}`))));
+    const owner = legacy ? city : (body.owner ?? by);
+    if (owner !== by && owner !== city) continue;
+    if (by !== city && (owner === city || body.set) && !coordinator(by, channel.at)) continue;
+    if ((owner !== city && !body.set) || !changes.size) {
+      result.push({ ...channel, body: { ...body, owner } });
+      continue;
+    }
+    let { at, pending } = channel;
+    const value = <K extends keyof Change>(field: K) => {
+      const edit = changes
+        .get(collectionEditKey(source, field))
+        ?.find(
+          (e) =>
+            e.at >= channel.at &&
+            e.body.collection?.[field] !== undefined &&
+            (owner === city ? e.by === city || coordinator(e.by, e.at) : e.by === owner),
+        );
+      if (!edit) return;
+      const next = edit.body.collection?.[field];
+      if (next !== undefined) {
+        at = Math.max(at, edit.at);
+        pending ||= edit.pending;
+      }
+      return next;
+    };
+    if (owner === city && value("removed")) continue;
+    const title = value("title") ?? body.title;
+    const about = value("about") ?? body.about;
+    const status = body.set ? body.status : (value("status") ?? body.status);
+    result.push({
+      ...channel,
+      at,
+      pending,
+      body: { ...body, title, ...(about !== undefined ? { about } : {}), ...(status ? { status } : {}), owner },
+    });
+  }
+  return result;
+}
+
 const ItemBody = s.object({
   ...creatorFields,
   kind: s.oneOf("link", "note"),

@@ -1,4 +1,5 @@
 import {
+  type ArchiveChannel,
   ArchiveCredits,
   type ArchiveCreditUpdate,
   type CityView,
@@ -77,12 +78,7 @@ import {
 } from "./records.ts";
 
 export interface ArchiveSlice {
-  readonly channels: readonly Item<{
-    readonly title: string;
-    readonly about?: string | undefined;
-    readonly status?: "open" | "closed" | undefined;
-    readonly set?: boolean | undefined;
-  }>[];
+  readonly channels: readonly Item<ArchiveChannel>[];
   readonly items: readonly Item<Material>[];
   readonly files: readonly Item<FileMaterial>[];
   readonly decks: readonly Item<DeckRecord>[];
@@ -337,7 +333,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
       { to: city, by: city, type: "tape/*" },
     ],
     settleMs: 32,
-    version: 6,
+    version: 7,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
