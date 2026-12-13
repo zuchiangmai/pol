@@ -6,7 +6,7 @@ import { deserializeActionOutcome, serializeActionOutcome } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
 import type { KeyringKv } from "@pol/contract/identity";
 import type { IdempotencyEntry, IdempotencyRecord, IdempotencyStore } from "@pol/contract/outcome";
-import type { PodScope } from "@pol/contract/pod";
+import { encodeSafeFileSegment, type PodScope, podRecordFileName } from "@pol/contract/pod";
 import type { DidStore, KeptDid } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import type { DataDb, Sealed } from "./data-db.ts";
@@ -34,19 +34,8 @@ export function defaultPolDataDir(env: Readonly<Record<string, string | undefine
   return join(base, "pol");
 }
 
-function encodeSafeFileSegment(name: string): string {
-  let out = "";
-  for (let i = 0; i < name.length; i++) {
-    const code = name.charCodeAt(i);
-    const ch = name[i] ?? "";
-    const safe = (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || ch === "-" || ch === ".";
-    out += safe ? ch : `_${code.toString(16).padStart(2, "0")}`;
-  }
-  return out === "" ? "default" : out;
-}
-
 export function nodeRecordDbPath(dir: string, name: string): string {
-  return join(dir, `records-${encodeSafeFileSegment(name)}.sqlite`);
+  return join(dir, podRecordFileName(name));
 }
 
 function ensurePrivateDir(dir: string): void {
@@ -164,7 +153,7 @@ export class NodeRecordDb extends SqliteRecordDb {
   }
 
   restorePod(dir: string, scope: PodScope, city: string, restoreFile: (file: StoredFile, bytes: Uint8Array) => void): void {
-    restoreNodePod(dir, scope, city, () => this.core, restoreFile);
+    restoreNodePod(dir, scope, city, this.core, restoreFile);
   }
 
   override async recoverViews(): Promise<void> {
@@ -498,7 +487,7 @@ export class NodeStorageService extends Service {
     ensurePrivateDir(this.dir);
 
     ctx.on("store/db", (name) => this.recordDb(name));
-    ctx.on("data/db", (name) => this.dataDb(name));
+    ctx.on("data/db", (name, keep) => (keep === "memory" ? undefined : this.dataDb(name)));
     ctx.on("files/db", (name) => this.fileDb(name));
     ctx.on("keys/keyring", () => this.keyring());
     ctx.on("identity/keyring", () => this.keyring());

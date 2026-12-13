@@ -13,7 +13,7 @@ declare module "cordis" {
     data: DataService;
   }
   interface Events {
-    "data/db"(name: string): DataDb | undefined;
+    "data/db"(name: string, keep?: string): DataDb | undefined;
     "data/changed"(space: string): void;
   }
 }
@@ -106,9 +106,7 @@ export class DataService extends Service implements AppFacing, AppData {
 
   private ensureOpen(): { readonly db: DataDb; readonly key: Promise<CryptoKey>; readonly loaded: Promise<void> } {
     if (!this.db || !this.key || !this.loaded) {
-      const db =
-        (this.keepMode === "memory" ? undefined : this.home.bail("data/db", this.dbName)) ??
-        openDataDb(this.keepMode, this.dbName, { space: this.space });
+      const db = this.home.bail("data/db", this.dbName, this.keepMode) ?? openDataDb(this.keepMode, this.dbName, { space: this.space });
       this.db = db;
       this.key = db.key(() => crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]));
       const items = this.items;

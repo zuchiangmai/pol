@@ -1,7 +1,7 @@
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { PodScope } from "@pol/contract/pod";
+import { type PodScope, podRecordFileName } from "@pol/contract/pod";
 import { bodyMatches, checkSignature, decode, decodeHeader, findBlobRefs, recordCid } from "@pol/zu";
 import type { StoredFile } from "./file-db.ts";
 import { columnsOf, type StoredRecord } from "./record-db.ts";
@@ -33,8 +33,8 @@ function restoreFiles(source: DatabaseSync, body: Uint8Array, restore: RestoreFi
   }
 }
 
-export function restoreNodePod(dir: string, scope: PodScope, city: string, open: () => SqliteCore, restoreFile: RestoreFile): void {
-  const source = legacyDb(join(dir, "records-pol-records.sqlite"));
+export function restoreNodePod(dir: string, scope: PodScope, city: string, target: SqliteCore, restoreFile: RestoreFile): void {
+  const source = legacyDb(join(dir, podRecordFileName("pol-records")));
   if (!source) return;
   let files: DatabaseSync | undefined;
   try {
@@ -42,7 +42,6 @@ export function restoreNodePod(dir: string, scope: PodScope, city: string, open:
       .prepare("select (select v from meta where k='db_epoch') || ':' || (select v from meta where k='local_seq') as stamp")
       .get()?.stamp;
     const key = `legacy-pod:${city}`;
-    const target = open();
     if (typeof stamp === "string" && stamp === target.getMeta(key)) return;
     if (scope.did) files = legacyDb(join(dir, "files-pol-files.sqlite"));
     const query = source.prepare(`select cid, header, delivery, queued, body, by_did, type, to_did

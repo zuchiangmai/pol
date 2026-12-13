@@ -85,6 +85,21 @@ export function podScope(did: string | undefined, city: string, otherCity: boole
   };
 }
 
+export function encodeSafeFileSegment(name: string): string {
+  let out = "";
+  for (let i = 0; i < name.length; i++) {
+    const code = name.charCodeAt(i);
+    const ch = name[i] ?? "";
+    const safe = (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || ch === "-" || ch === ".";
+    out += safe ? ch : `_${code.toString(16).padStart(2, "0")}`;
+  }
+  return out === "" ? "default" : out;
+}
+
+export function podRecordFileName(name: string): string {
+  return `records-${encodeSafeFileSegment(name)}.sqlite`;
+}
+
 const purgeHooks = new Map<string, Set<() => void>>();
 
 /** Registers a synchronous teardown callback invoked for `did` before `purgePodStorage` deletes any IndexedDB store. */

@@ -373,3 +373,18 @@ test("opens an existing device SQLite database containing legacy cells tables cl
     recDb.close();
   }
 });
+
+test("the Node adapter honors memory-only data spaces while keeping explicit test or host injection available", async () => {
+  const dir = makeTempDir();
+  const ctx = new Context();
+  try {
+    await ctx.use(NodeStorageService, { dir });
+    await ctx.use(DataService, { name: "pol-data:visitor", space: "personal", keep: "memory" });
+    const data = ctx.intercept("data", { read: ["draft/item"], write: ["draft/item"] }).data;
+    await data.write("draft/item", "sample", { text: "only in memory" });
+    expect(await data.read("draft/item")).toMatchObject([{ value: { text: "only in memory" } }]);
+    expect(readdirSync(dir).filter((file) => file.startsWith("data-"))).toEqual([]);
+  } finally {
+    await ctx.fiber.dispose();
+  }
+});

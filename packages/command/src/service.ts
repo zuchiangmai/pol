@@ -25,10 +25,10 @@ import {
   isCommandMap,
   type MapFieldDescription,
 } from "@pol/contract/outcome";
-import { podScope } from "@pol/contract/pod";
+import { podRecordFileName, podScope } from "@pol/contract/pod";
 import type { RecordQuery } from "@pol/contract/records";
 import type {} from "@pol/device";
-import { nodeRecordDbPath } from "@pol/device/node-storage";
+import type {} from "@pol/device/node-storage";
 import { Cid, sha256, toHex, utf8, type Value, valueProblem } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { buildToolSchemas } from "./args.ts";
@@ -519,7 +519,7 @@ export function hasMarketplaceStateOnDisk(dataDir: string, city = ""): boolean {
       }
     } catch {}
   }
-  return hasListing(nodeRecordDbPath(dataDir, scope.store.name)) || hasListing(nodeRecordDbPath(dataDir, "pol-records"));
+  return hasListing(join(dataDir, podRecordFileName(scope.store.name))) || hasListing(join(dataDir, podRecordFileName("pol-records")));
 }
 
 function hasListing(recordsDbPath: string): boolean {
