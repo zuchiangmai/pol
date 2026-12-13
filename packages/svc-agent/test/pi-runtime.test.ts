@@ -2,11 +2,20 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AssistantMessage, isRecoverableLength } from "@earendil-works/pi-ai";
+import { pathToFileURL } from "node:url";
+import {
+  type AssistantMessage,
+  type ImageContent,
+  isRecoverableLength,
+  type Message,
+  type Model,
+  normalizeContext,
+} from "@earendil-works/pi-ai";
+import { stream } from "@earendil-works/pi-ai/api/openai-completions";
 import { memoryQuota, ProviderError } from "@pol/svc-kit";
 import { expect, onTestFinished, test } from "vitest";
 import { agentMeter, Config } from "../src/agent.ts";
-import { AgentGate, type AgentGateOptions, type GateRunSession, runPiInSandbox } from "../src/gate.ts";
+import { AgentGate, type AgentGateOptions, agentChatPurpose, type GateRunSession, runPiInSandbox } from "../src/gate.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "../src/loop.ts";
 import { PI_OUTPUT_FILTER } from "../src/pi-output.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
@@ -443,6 +452,171 @@ test("the shared Neon route keeps images in the Pi declaration and the subsequen
   });
   expect(res.status).toBe(200);
   expect(received[0]?.messages.at(-1)).toMatchObject({ role: "user", images: [image] });
+});
+
+async function imageConversation(gate: AgentGate, session: GateRunSession) {
+  const dir = mkdtempSync(join(tmpdir(), "pi-context-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const bridge = join(dir, "bridge.mjs");
+  writeFileSync(bridge, gate.bridgeSource(session));
+  const plugin = await import(pathToFileURL(bridge).href);
+  const model: Model<"openai-completions"> = {
+    id: "google/gemini-4-neon",
+    name: "Test",
+    provider: "pol-gate",
+    api: "openai-completions",
+    baseUrl: `${gateUrl}/v1`,
+    input: ["text", "image"],
+    reasoning: true,
+    contextWindow: 1_048_576,
+    maxTokens: 1000,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  };
+  type Projection = (event: { messages: Message[] }, ctx: { model: typeof model }) => { messages: Message[] } | undefined;
+  let project: Projection = () => undefined;
+  plugin.default({
+    registerTool() {},
+    on(key: string, hook: Projection) {
+      if (key === "context_with_system") project = hook;
+    },
+  });
+  const apiKey = gate.issueToken(session);
+  return async (history: Message[]) => {
+    const messages = (await project({ messages: history }, { model }))?.messages ?? history;
+    return stream(model, normalizeContext({ messages }), {
+      apiKey,
+      fetch: async (url, init) => gate.handle(new Request(url, init)),
+    }).result();
+  };
+}
+
+test("Pi sends fresh images, keeps references in later text steps and revisits the latest batch on a follow-up", async () => {
+  const seen: AgentChatRequest[] = [];
+  const { gate, session, meter } = fixture(async (req) => {
+    seen.push(req);
+    const name = ["read", "write", "", "read"][seen.length - 1];
+    if (!name) return answer;
+    return {
+      ...answer,
+      text: ["The title is red.", "The chart rises.", "", "Checking the slide again."][seen.length - 1] ?? "",
+      calls: [{ id: `call${seen.length}`, type: "function", function: { name, arguments: '{"path":"slide.png"}' } }],
+    };
+  });
+  const ask = await imageConversation(gate, session);
+  const image = { type: "image", mimeType: "image/png", data: "QUJD" } satisfies ImageContent;
+  const chart = { ...image, data: "REVG" };
+  const history: Message[] = [
+    { role: "system", content: "Check slides", timestamp: 0 },
+    { role: "user", content: [image], timestamp: 1 },
+  ];
+  const slides = [image, chart];
+  const read = {
+    role: "toolResult",
+    toolCallId: "call1",
+    toolName: "read",
+    content: slides,
+    isError: false,
+    timestamp: 2,
+  } satisfies Message;
+  history.push(await ask(history), read);
+  history.push(await ask(history), {
+    ...read,
+    toolCallId: "call2",
+    toolName: "write",
+    content: [{ type: "text", text: "Saved notes.md" }],
+  });
+  history.push(await ask(history), { role: "user", content: "What else?", timestamp: 3 });
+  history.push(await ask(history), { ...read, toolCallId: "call4", content: [image] });
+  expect((await ask(history)).stopReason).toBe("stop");
+  const a = "data:image/png;base64,QUJD";
+  const b = "data:image/png;base64,REVG";
+  expect(seen.map((req) => req.messages.flatMap((m) => m.images ?? []))).toEqual([[a], [a, b], [], [a, b], [a]]);
+  expect(seen.map(agentChatPurpose)).toEqual(["vision", "vision", "writing", "vision", "vision"]);
+  expect(seen[2]?.messages).toMatchObject([
+    { role: "system", content: "Check slides" },
+    { role: "user", content: expect.stringMatching(/image.*omitted/i) },
+    {
+      role: "assistant",
+      content: "The title is red.",
+      tool_calls: [{ id: "call1", function: { arguments: expect.stringContaining("slide.png") } }],
+    },
+    { role: "tool", tool_call_id: "call1", content: expect.stringMatching(/image.*omitted/i) },
+    { role: "assistant", content: "The chart rises.", tool_calls: [{ id: "call2" }] },
+    { role: "tool", tool_call_id: "call2", content: "Saved notes.md" },
+  ]);
+  expect(history[1]).toMatchObject({ content: [image] });
+  expect(read.content).toEqual([image, chart]);
+  expect(meter.used(asker)).toBe(5 * answer.tokens);
+});
+
+test("Pi retains interrupted image inputs and one tool-only hop, then stops replaying them", async () => {
+  const seen: AgentChatRequest[] = [];
+  const { gate, session } = fixture(async (req) => {
+    seen.push(req);
+    if (seen.length === 1) return { ...answer, text: "Partial", cut: true };
+    if (seen.length > 3) return answer;
+    return { ...answer, text: "", calls: [{ id: `step${seen.length}`, function: { name: "ls", arguments: "{}" } }] };
+  });
+  const ask = await imageConversation(gate, session);
+  const history: Message[] = [
+    { role: "system", content: "Check slides", timestamp: 0 },
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "Inspect the chart" },
+        { type: "image", mimeType: "image/png", data: "QUJD" },
+      ],
+      timestamp: 1,
+    },
+  ];
+  const cut = await ask(history);
+  expect(cut.stopReason).toBe("length");
+  history.push(cut);
+  for (const step of [2, 3]) {
+    const call = await ask(history);
+    expect(call.stopReason).toBe("toolUse");
+    history.push(call, {
+      role: "toolResult",
+      toolName: "ls",
+      toolCallId: `step${step}`,
+      content: [{ type: "text", text: `file${step}` }],
+      isError: false,
+      timestamp: step,
+    });
+  }
+  history.push(await ask(history), { role: "user", content: [{ type: "image", mimeType: "image/png", data: "REVG" }], timestamp: 4 });
+  expect((await ask(history)).stopReason).toBe("stop");
+  const a = "data:image/png;base64,QUJD";
+  expect(seen.map((req) => req.messages.flatMap((m) => m.images ?? []))).toEqual([[a], [a], [a], [], ["data:image/png;base64,REVG"]]);
+  expect(seen[3]?.messages[1]?.content).toContain("Inspect the chart");
+});
+
+test.each(["QUJD", "REVG"])("Pi compares screenshot contents when checking repeated tool rounds (%s)", async (secondImage) => {
+  const seen: AgentChatRequest[] = [];
+  const { gate, session } = fixture(async (req) => {
+    seen.push(req);
+    const name = seen.length % 2 ? "read" : "ls";
+    return { ...answer, calls: [{ id: `t${seen.length}`, function: { name, arguments: "{}" } }] };
+  });
+  const ask = await imageConversation(gate, session);
+  const history: Message[] = [
+    { role: "system", content: "Watch progress", timestamp: 0 },
+    { role: "user", content: "Check again", timestamp: 1 },
+  ];
+  for (const [i, data] of ["QUJD", "", secondImage, ""].entries()) {
+    history.push(await ask(history), {
+      role: "toolResult",
+      toolName: data ? "read" : "ls",
+      toolCallId: `t${i + 1}`,
+      content: data ? [{ type: "image", mimeType: "image/png", data }] : [{ type: "text", text: "chart.png" }],
+      isError: false,
+      timestamp: i + 2,
+    });
+  }
+  await ask(history);
+  const system = seen[4]?.messages[0]?.content;
+  if (secondImage === "QUJD") expect(system).toMatch(/same tool calls returned the same results/i);
+  else expect(system).toBe("Watch progress");
 });
 
 test("Pi sees the same output ceiling that the gate applies to the writing model", async () => {

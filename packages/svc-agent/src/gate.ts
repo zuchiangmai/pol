@@ -19,7 +19,7 @@ import { BOT_SKILL_DIR, CLEAR_BOT_SKILLS, stageBotMemory } from "./bot-skills.ts
 import type { LiveInput, RunLease } from "./inbox.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption, toolInterruption } from "./interruption.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
-import { PI_LIVE_INPUT } from "./pi-input.ts";
+import { PI_IMAGE_CONTEXT, PI_LIVE_INPUT } from "./pi-input.ts";
 import { PI_OUTPUT_FILTER, PI_TOOL_PREVIEW } from "./pi-output.ts";
 import { toolProgress } from "./progress.ts";
 import { PublicationApproval } from "./receipts.ts";
@@ -1249,6 +1249,7 @@ export function buildPolPiBridgeSource(opts?: {
     "  if (typeof pi?.registerTool !== 'function') return;",
     PI_TOOL_PREVIEW,
     PI_LIVE_INPUT,
+    PI_IMAGE_CONTEXT,
     ...registrations,
     "}",
   ].join("\n");
