@@ -312,6 +312,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       if (n === undefined) return header.key.startsWith("seat:") ? "bad" : undefined;
       if (RESERVED.has(n)) return "bad";
       if (!hasRole(ctx.cities.state(c), header.by, "coordinator")) return "deny";
+      revocations = undefined;
       return holder(n) === undefined ? undefined : "deny";
     }
     if (header.type === SEAT_CLAIM_TYPE) {
@@ -336,8 +337,9 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     return s && mayEdit(c, s, header.by) && !s.claim && storage.now() <= s.until ? undefined : "deny";
   };
 
-  ctx.on("records/check", (header) => {
+  ctx.on("records/check", (header, cid) => {
     if (header.body === null) return undefined;
+    if (storage.existing(header.by)?.get(cid) !== undefined) return undefined;
     if (header.by === city()) return undefined;
     if (header.type === GARDEN_REVOKE_TYPE) {
       const c = city();

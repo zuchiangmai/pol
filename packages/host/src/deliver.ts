@@ -147,14 +147,18 @@ export async function deliver(opts: HostOptions, request: Value): Promise<Record
         stat[id] = "bad";
         continue;
       }
-      if (opts.accepts && !opts.accepts(h)) {
-        stat[id] = "deny";
-        continue;
-      }
-      const refused = opts.check?.(h, cid);
-      if (refused !== undefined) {
-        stat[id] = refused;
-        continue;
+      const existing = storage.existing(h.by);
+      const alreadyKept = existing?.get(cid) !== undefined;
+      if (!alreadyKept) {
+        if (opts.accepts && !opts.accepts(h)) {
+          stat[id] = "deny";
+          continue;
+        }
+        const refused = opts.check?.(h, cid);
+        if (refused !== undefined) {
+          stat[id] = refused;
+          continue;
+        }
       }
       const inline = h.body === null ? undefined : blocks.get(h.body.toString());
       if (h.body !== null && inline !== undefined) {
