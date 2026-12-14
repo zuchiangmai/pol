@@ -291,6 +291,13 @@ export class ManuscriptWriterScheduler {
     return this.trigger();
   }
 
+  drain(): Promise<void> {
+    return (this.activeRun ?? Promise.resolve(0)).then(
+      () => undefined,
+      () => undefined,
+    );
+  }
+
   private async drainLoop(): Promise<number> {
     let writtenDecks = 0;
     do {
