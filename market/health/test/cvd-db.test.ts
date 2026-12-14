@@ -184,7 +184,7 @@ describe("cvd record", () => {
     dirs.push(dir);
     const path = join(dir, "a.db");
     exportPlain(a, path);
-    mergeFrom(b, path, { now: T });
+    mergeFrom(b, path, { now: Math.max(T, Date.now()) });
     const r = cvdRecord(b, T);
     expect(r).toMatchObject({ panel: true, region: "FR", dismissed: { add: null, lpa: T, bp: null, flag: null } });
     expect(r.answers).toEqual(cvdRecord(a, T).answers);
