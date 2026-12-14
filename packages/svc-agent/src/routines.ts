@@ -1,11 +1,11 @@
-import { RECAP_BOT, RECAP_TASK_PREFIX, recapDelay } from "@pol/app-kit";
+import { RECAP_BOT } from "@pol/app-kit";
 import type { AgentJobState, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
 import { asArray, asObject, SvcFailure } from "@pol/svc-kit";
 import { decode, resolvePath } from "@pol/zu";
-import { editorialInstructions } from "./editorial-skills.ts";
 import type { AgentRunner } from "./loop.ts";
-import { nextRecap, type RecapOptions, recapVersion } from "./recap-sources.ts";
+import { isRecapRoutine, type RecapRoutineContext, runRecapRoutine } from "./recap-routine.ts";
+import type { RecapOptions } from "./recap-sources.ts";
 import { parseAgentRole, resolveJobOwner } from "./roles.ts";
 import type { AgentRoutineRow, AgentStore } from "./store.ts";
 import { classifyRecordScope, observeRecord, PUBLIC_SCOPE, type ReaderScope } from "./taint.ts";
@@ -327,7 +327,8 @@ export class RoutineScheduler {
   private readonly isCoordinator: (did: string) => boolean;
   private readonly now: () => number;
   private timer: ReturnType<typeof setInterval> | undefined;
-  private ticking = false;
+  private readonly activeBuckets = new Set<string>();
+  private readonly runningRoutines = new Set<string>();
   private disposed = false;
 
   private readonly opts: RoutineSchedulerOptions;
@@ -344,7 +345,7 @@ export class RoutineScheduler {
   startTimer(intervalMs = ROUTINE_TICK_INTERVAL_MS): void {
     if (this.timer || this.disposed) return;
     this.timer = setInterval(() => {
-      if (this.ticking || this.disposed) return;
+      if (this.disposed) return;
       void this.tick().catch(() => undefined);
     }, intervalMs);
     this.timer.unref?.();
@@ -392,7 +393,7 @@ export class RoutineScheduler {
         initialCursor = computeWatermark(currentRecords);
       }
     } else if (rawSchedule !== undefined) {
-      if (recapDelay(rawSchedule) === undefined) parseRoutineSchedule(rawSchedule);
+      if (!isRecapRoutine(rawSchedule)) parseRoutineSchedule(rawSchedule);
       triggerKind = "schedule";
       schedule = rawSchedule;
       timezone = validateRoutineTimezone(input.timezone ?? existing?.timezone);
@@ -408,7 +409,7 @@ export class RoutineScheduler {
       throw new SvcFailure("bad", "routineSave requires either schedule or eventType");
     }
 
-    if (recapDelay(schedule) !== undefined) {
+    if (isRecapRoutine(schedule)) {
       if (owner !== this.city || !this.isCoordinator(asker) || input.bot.trim() !== RECAP_BOT) {
         throw new SvcFailure("deny", "Only a city coordinator can enable event recaps for Pol.");
       }
@@ -502,6 +503,7 @@ export class RoutineScheduler {
         extraTaint,
         incrementUnreadOnDone: true,
         onComplete: (jobId, finalState) => {
+          this.runningRoutines.delete(routine.id);
           this.store.updateRoutineRun(this.city, routine.id, {
             lastJob: jobId,
             lastStatus: finalState,
@@ -519,93 +521,27 @@ export class RoutineScheduler {
       lastJob: started.job,
       updatedAt: nowMs,
     });
+    this.runningRoutines.add(routine.id);
 
     return { job: started.job, state: started.state };
   }
 
-  private async runRecap(routine: AgentRoutineRow, now: number, manualAsker?: string): Promise<RoutineTickOutcome> {
-    const base = { id: routine.id, bot: routine.bot };
-    const skip = (status: string) => ({ ...base, triggered: false, status });
-    const manual = manualAsker !== undefined;
-    const asker = manualAsker ?? routine.asker;
-    const delay = recapDelay(routine.schedule);
-    const storage = this.storage;
-    const current = () => {
-      const saved = this.store.getRoutine(this.city, routine.id);
-      return (
-        !this.disposed &&
-        saved?.owner === this.city &&
-        (manual || saved.enabled) &&
-        saved.bot === RECAP_BOT &&
-        saved.updatedAt === routine.updatedAt &&
-        saved.schedule === routine.schedule &&
-        saved.asker === routine.asker &&
-        saved.prompt === routine.prompt &&
-        saved.lastCursor === routine.lastCursor &&
-        saved.lastJob === routine.lastJob &&
-        this.isCoordinator(asker)
-      );
-    };
-    if (!storage || delay === undefined || !current()) return skip("unavailable");
-    const history = this.store.recapHistory(this.city);
-    if (history.some((h) => h.state === "queued" || h.state === "running" || h.state === "waiting_approval"))
-      return skip("already_running");
-    const resumedAt = Number(routine.lastCursor);
-    const input = await nextRecap({
-      storage,
+  private recapContext(): RecapRoutineContext {
+    return {
       city: this.city,
-      now,
-      delay,
-      since: Number.isSafeInteger(resumedAt) ? Math.max(routine.createdAt, resumedAt) : routine.createdAt,
-      manual,
-      history,
+      store: this.store,
+      ...(this.storage ? { storage: this.storage } : {}),
+      runner: this.runner,
+      isCoordinator: this.isCoordinator,
       ...(this.opts.is ? { is: this.opts.is } : {}),
       ...(this.opts.keepBlob ? { keepBlob: this.opts.keepBlob } : {}),
-    });
-    if (!input) return skip("no_new_materials");
-    const { source, material, version, attempt } = input;
-    return this.store.transaction(() => {
-      if (!current() || recapVersion(storage, this.city) !== version) return skip("materials_changed");
-      if (this.store.recapHistory(this.city).filter((h) => h.id === source.id).length !== attempt - 1) return skip("already_started");
-      const ask = [
-        `${RECAP_TASK_PREFIX + source.id}]`,
-        editorialInstructions(!!source.audio),
-        `Apply compatible style preferences to the Edited Article only: ${routine.prompt}`,
-      ].join("\n");
-      const started = this.runner.start(
-        asker,
-        {
-          id: `recap-${source.id}-${attempt}`,
-          bot: routine.bot,
-          continueBot: false,
-          owner: routine.owner,
-          role: "editor",
-          profile: "writing",
-          uses: ["blobs", "vision"],
-          plugins: [],
-          ask,
-          attachments: [{ name: "session.json", mime: "application/json", text: material }, ...input.attachments],
-        },
-        {
-          kind: "routine",
-          eventPayload: {
-            routineId: routine.id,
-            name: routine.name,
-            triggerKind: "schedule",
-            schedule: routine.schedule,
-            manual,
-            recap: source,
-          },
-          incrementUnreadOnDone: true,
-          onComplete: (jobId, state) => {
-            if (this.store.getRoutine(this.city, routine.id)?.lastJob === jobId)
-              this.store.updateRoutineRun(this.city, routine.id, { lastStatus: state, updatedAt: this.now() });
-          },
-        },
-      );
-      this.store.updateRoutineRun(this.city, routine.id, { lastRunAt: now, lastStatus: "running", lastJob: started.job, updatedAt: now });
-      return { ...base, triggered: true, job: started.job, status: "running" };
-    });
+      isDisposed: () => this.disposed,
+      now: this.now,
+    };
+  }
+
+  private bucketKeyOf(routine: AgentRoutineRow): string {
+    return isRecapRoutine(routine.schedule) ? "recap" : `bot:${routine.owner}:${routine.bot}`;
   }
 
   async runNow(
@@ -620,8 +556,8 @@ export class RoutineScheduler {
   }> {
     const owner = resolveJobOwner(this.city, asker, requestedOwner, this.isCoordinator);
     const snapshot = this.store.getRoutine(this.city, id);
-    if (snapshot?.owner === owner && recapDelay(snapshot.schedule) !== undefined) {
-      const outcome = await this.runRecap(snapshot, this.now(), asker);
+    if (snapshot?.owner === owner && isRecapRoutine(snapshot.schedule)) {
+      const outcome = await runRecapRoutine(this.recapContext(), snapshot, this.now(), asker);
       return outcome.job
         ? { job: outcome.job, state: this.store.getJob(outcome.job)?.state ?? "queued" }
         : { state: "stopped", skipped: true, reason: outcome.status };
@@ -629,6 +565,12 @@ export class RoutineScheduler {
     return this.store.transaction(() => {
       const routine = this.store.getRoutine(this.city, id);
       if (!routine || routine.owner !== owner) throw new SvcFailure("none", `no routine ${id}`);
+      if (this.runningRoutines.has(routine.id)) {
+        const currentJob = routine.lastJob ? this.store.getOwnedJob(this.city, routine.owner, routine.lastJob) : undefined;
+        if (currentJob && (currentJob.state === "queued" || currentJob.state === "running")) {
+          return { job: currentJob.id, state: currentJob.state, skipped: true, reason: "already_running" };
+        }
+      }
       const waiting = this.waitingJob(routine, asker);
       if (waiting) {
         return { job: waiting, state: "waiting_approval", skipped: true, reason: "bot home session is waiting for approval" };
@@ -668,30 +610,49 @@ export class RoutineScheduler {
   }
 
   async tick(explicitNow?: number): Promise<readonly RoutineTickOutcome[]> {
-    if (this.disposed || this.ticking) return [];
+    if (this.disposed) return [];
     const nowMs = explicitNow !== undefined ? Math.trunc(explicitNow) : this.now();
-    this.ticking = true;
-    const outcomes: RoutineTickOutcome[] = [];
-    try {
-      for (const routine of this.store.listEnabledRoutinesInCity(this.city)) {
-        if (this.disposed) break;
-        try {
-          const outcome =
-            recapDelay(routine.schedule) !== undefined
-              ? await this.runRecap(routine, nowMs)
-              : this.store.transaction(() => this.runDue(routine, nowMs));
-          if (!outcome) continue;
-          if (outcome.job) await this.runner.waitForJob(outcome.job);
-          outcomes.push(outcome);
-        } catch (err) {
-          const status = `error: ${err instanceof Error ? err.message : String(err)}`;
-          this.store.updateRoutineRun(this.city, routine.id, { lastRunAt: nowMs, lastStatus: status, updatedAt: nowMs });
-          outcomes.push({ id: routine.id, bot: routine.bot, triggered: false, status });
-        }
+    const buckets = new Map<string, AgentRoutineRow[]>();
+    for (const routine of this.store.listEnabledRoutinesInCity(this.city)) {
+      const key = this.bucketKeyOf(routine);
+      if (this.activeBuckets.has(key)) continue;
+      let group = buckets.get(key);
+      if (!group) {
+        group = [];
+        buckets.set(key, group);
       }
-      return outcomes;
-    } finally {
-      this.ticking = false;
+      group.push(routine);
     }
+    if (buckets.size === 0) return [];
+    for (const key of buckets.keys()) {
+      this.activeBuckets.add(key);
+    }
+    const recapCtx = this.recapContext();
+    const groups = await Promise.all(
+      [...buckets.entries()].map(async ([key, group]) => {
+        const bucketOutcomes: RoutineTickOutcome[] = [];
+        try {
+          for (const routine of group) {
+            if (this.disposed) break;
+            try {
+              const outcome = isRecapRoutine(routine.schedule)
+                ? await runRecapRoutine(recapCtx, routine, nowMs)
+                : this.store.transaction(() => this.runDue(routine, nowMs));
+              if (!outcome) continue;
+              if (outcome.job) await this.runner.waitForJob(outcome.job);
+              bucketOutcomes.push(outcome);
+            } catch (err) {
+              const status = `error: ${err instanceof Error ? err.message : String(err)}`;
+              this.store.updateRoutineRun(this.city, routine.id, { lastRunAt: nowMs, lastStatus: status, updatedAt: nowMs });
+              bucketOutcomes.push({ id: routine.id, bot: routine.bot, triggered: false, status });
+            }
+          }
+          return bucketOutcomes;
+        } finally {
+          this.activeBuckets.delete(key);
+        }
+      }),
+    );
+    return groups.flat();
   }
 }

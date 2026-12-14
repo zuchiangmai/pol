@@ -1,20 +1,15 @@
-import { type CallContext, type Provider, SvcFailure } from "@pol/svc-kit";
+import { type CallContext, type Provider, SvcFailure, verifyStoredPass } from "@pol/svc-kit";
 import {
   argsOf,
-  CAP_GRANT_TYPE,
   COMMON_ERRORS,
   type Description,
-  DRISL,
   decode,
   descriptionCid,
   descriptionProblem,
-  ed25519DidKeyToMultikey,
   isCallName,
-  isHeldBack,
   isServiceName,
   NonceStore,
   type PassGrant,
-  parsePassGrant,
   passAllowsCall,
   retOf,
   type Value,
@@ -93,31 +88,8 @@ export function resolveSvcPass(
   caller: AuthenticatedCaller,
   nowMs: number = storage?.now() ?? Date.now(),
 ): ResolvedPass {
-  if (!storage || caller.cap === undefined) return { ok: false };
-  const nowInt = Math.trunc(nowMs);
-  storage.releaseHeldBack(nowInt);
-  const found = storage.find(caller.cap);
-  if (!found) return { ok: false };
-  const { store, header } = found;
-  if (isHeldBack(header.at, nowInt)) return { ok: false };
-  if (header.type !== CAP_GRANT_TYPE || header.body === null) return { ok: false };
-  if (ed25519DidKeyToMultikey(header.by) !== undefined) return { ok: false };
-  if (header.to !== city) return { ok: false };
-  const active = store.current(CAP_GRANT_TYPE, header.key);
-  if (!active || !active.cid.equals(caller.cap) || store.isGone(caller.cap)) return { ok: false };
-  const bodyBytes = store.getBody(header.body) ?? storage.catalog.anyBody(header.body);
-  if (!bodyBytes || header.body.codec !== DRISL || !header.body.matches(bodyBytes)) return { ok: false };
-  let decoded: Value;
-  try {
-    decoded = decode(bodyBytes);
-  } catch {
-    return { ok: false };
-  }
-  const parsed = parsePassGrant(decoded);
-  if (typeof parsed === "string") return { ok: false };
-  if (parsed.who !== caller.did) return { ok: false };
-  if (parsed.end !== undefined && BigInt(parsed.end) <= BigInt(nowInt)) return { ok: false };
-  return { ok: true, giver: header.by, grant: parsed };
+  const checked = verifyStoredPass(storage, city, caller.did, caller.cap, nowMs);
+  return checked.ok ? { ok: true, giver: checked.giver, grant: checked.grant } : { ok: false };
 }
 
 export const svcList: Endpoint<
