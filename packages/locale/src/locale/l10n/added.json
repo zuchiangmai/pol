@@ -7484,18 +7484,6 @@
       "en": "Installed Apps"
     },
     {
-      "s": "本机装了哪些应用",
-      "en": "Apps installed on this device"
-    },
-    {
-      "s": "应用跟着人走",
-      "en": "App Roster Sync"
-    },
-    {
-      "s": "本人装了、卸了、停了哪些应用，带到本人的每台设备",
-      "en": "Carry installed, removed, and disabled apps across your devices"
-    },
-    {
       "s": "数据树插槽",
       "en": "View Tree Slots"
     },
@@ -17217,11 +17205,6 @@
       "en": "Language"
     },
     {
-      "s": "应用跟着人走",
-      "ctx": "Name: a system component shipped with pol",
-      "en": "App Roster"
-    },
-    {
       "s": "名字",
       "ctx": "Name: a system component shipped with pol",
       "en": "Names"
@@ -17235,11 +17218,6 @@
       "s": "个人 Pod",
       "ctx": "Name: a system component shipped with pol",
       "en": "Personal Pod"
-    },
-    {
-      "s": "本人装了、卸了、停了哪些应用，带到本人的每台设备",
-      "ctx": "Description: what a system component shipped with pol does",
-      "en": "Syncs which apps you installed, removed, or disabled across your devices."
     },
     {
       "s": "界面的文字，按人选的语言",
