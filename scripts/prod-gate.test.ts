@@ -142,7 +142,7 @@ test("workflows, CODEOWNERS, and production nginx enforce environment isolation 
   expect(deploySection).toContain("name: production");
   expect(deploySection).toContain("url: https://zuchiangmai.com");
   expect(deploySection).toContain("--auto-rollback");
-  expect(deploySection).toContain("deploy/agent-vm/apply.sh --cli-only --if-changed pol-agent-base");
+  expect(deploySection).toContain("deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base");
 
   const previewWorkflow = readFileSync(join(ROOT, ".github/workflows/deploy-preview.yml"), "utf8");
   expect(previewWorkflow).toContain("name: preview");
@@ -156,10 +156,13 @@ test("workflows, CODEOWNERS, and production nginx enforce environment isolation 
   );
   const agentProd = agentVmWorkflow.slice(agentVmWorkflow.indexOf("  refresh_production:"));
   expect(agentPlan).not.toContain("secrets.");
+  expect(agentPlan).toContain('echo "mode=auto"');
   expect(agentPreview).toContain("name: preview");
   expect(agentPreview).toContain("pol-agent-base-preview");
+  expect(agentPreview).toContain("auto) args+=(--auto) ;;");
   expect(agentProd).toContain("name: production");
   expect(agentProd).toContain("pol-agent-base");
+  expect(agentProd).toContain("auto) args+=(--auto) ;;");
 
   const previewLayer = readFileSync(join(ROOT, "deploy/polis.exe.xyz/layer.json"), "utf8");
   const prodLayer = readFileSync(join(ROOT, "deploy/zuchiangmai.com/layer.json"), "utf8");
@@ -207,7 +210,15 @@ test("production deploy.sh and rollback.sh pass bash syntax check and reject mal
     "reportlab",
     "apt-get clean",
     "--no-cache",
+    "/opt/pol-agent/provision.sha256",
   ]) {
     expect(provision).toContain(required);
   }
+
+  const applyScript = readFileSync(join(ROOT, "deploy/agent-vm/apply.sh"), "utf8");
+  expect(applyScript).toContain("--auto) mode=auto;");
+  expect(applyScript).toContain("/opt/pol-agent/provision.sha256");
+  const badApplyFlag = spawnSync("bash", [join(ROOT, "deploy/agent-vm/apply.sh"), "--bogus-flag"], { encoding: "utf8" });
+  expect(badApplyFlag.status).toBe(2);
+  expect(badApplyFlag.stderr).toContain("--auto|--cli-only");
 });
