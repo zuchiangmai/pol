@@ -2428,7 +2428,6 @@ export class AgentRunner {
     signal: AbortSignal,
     review?: { session: GateRunSession; source: string },
   ): Promise<boolean> {
-    this.clearLiveDraft(jobId);
     const saving = this.store.inbox.beginSave(run.lease);
     const current = this.requireAccessible(run.asker, jobId);
     const recap = this.store.recap(jobId);
@@ -2454,6 +2453,7 @@ export class AgentRunner {
     ) {
       verdict = { ok: false, reason: "The event source changed or is no longer public. Review the materials before retrying." };
     }
+    this.clearLiveDraft(jobId);
     const now = this.now();
     const outcome = this.store.transaction(() => {
       this.store.inbox.acknowledge(run.lease, now);
@@ -2474,6 +2474,9 @@ export class AgentRunner {
         updatedAt: now,
         ...(!pending ? { state: "done", text, stopReason: null, pending: null, question: null } : {}),
       });
+      if (pending && verdict.ok && text.trim() !== "") {
+        this.store.appendEvent(jobId, "assistant", { text, steps: stepsUsed, tokens: tokensUsed, calls: 0, verified: true }, now);
+      }
       if (pending && !saving) return "continue";
       this.store.inbox.finish(jobId, "done", now);
       if (pending) {
@@ -2930,9 +2933,26 @@ export class AgentRunner {
           stepsUsed,
           tokensUsed,
           ...(model !== undefined ? { model } : {}),
-          onInput: (content, reply) => {
+          verifyReply: (reply) => {
+            const cur = this.requireAccessible(run.asker, jobId);
+            if (editorialRun && (!this.storage || (cur.owner === this.city ? !this.isCoordinator(run.asker) : cur.owner !== run.asker))) {
+              return false;
+            }
+            return this.checkDelivery(cur, run.lease.taskId, reply).ok;
+          },
+          onInput: (content, reply, verified) => {
             source = undefined;
-            if (reply) messages.push({ role: "assistant", content: reply });
+            if (reply) {
+              messages.push({ role: "assistant", content: reply });
+              if (verified) {
+                this.store.appendEvent(
+                  jobId,
+                  "assistant",
+                  { text: reply, steps: gateSession.stepsUsed, tokens: gateSession.tokensUsed, calls: 0, verified: true },
+                  this.now(),
+                );
+              }
+            }
             messages.push({ role: "user", content });
           },
           onPlanUpdated: (steps) => {

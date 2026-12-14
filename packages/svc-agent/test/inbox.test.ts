@@ -4,10 +4,14 @@ import { join } from "node:path";
 import { Storage } from "@pol/host";
 import { asObject, KeyState, memoryLimits, memoryQuota, ProviderError, Quota, QuotaLedger, type Who } from "@pol/svc-kit";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { projectChat } from "../../../market/demos/src/chat.ts";
+import { mergeRemoteTaskSnapshot } from "../../../market/demos/src/remote.ts";
+import { projectHomeTurns } from "../../../market/demos/src/turns.ts";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import type { AgentChatAnswer } from "../src/loop.ts";
 import * as materials from "../src/recap-sources.ts";
+import { buildSystemPrompt } from "../src/roles.ts";
 import { SandboxCapacityError } from "../src/sandbox-capacity.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -181,7 +185,9 @@ test("a presence check uses Pi without tools for only that turn, even with an ol
     ["Check this recording", "在吗，麻烦把刚才的录音转写一下"],
   ]);
   const invocations = exec.mock.calls.map(([input]) => input.code).filter((code) => code.includes("exec pi --mode json"));
-  expect(invocations.map((code) => code.includes("--no-tools") && code.includes("--no-session"))).toEqual([false, true, true, false]);
+  expect(
+    invocations.map((code) => code.includes("--no-tools") && code.includes("--no-session") && code.includes("--thinking off")),
+  ).toEqual([false, true, true, false]);
   expect(h.store.eventsAfter(job, 0).filter((e) => e.kind === "user")).toHaveLength(4);
   expect(h.vm.piRuns.at(-1)?.tools).toContain("pol_transcribe_audio");
 });
@@ -1963,4 +1969,170 @@ test("a late handoff never closes a different request and cannot be resumed whil
   }
   expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done" });
   expect(h.store.getJob(job)?.state).toBe("stopped");
+});
+
+function demosTaskFor(runner: ReturnType<typeof mount>["runner"], jobId: string) {
+  const { job, events } = runner.get(asker, jobId, 0);
+  return mergeRemoteTaskSnapshot({
+    jobId,
+    cityDid: city,
+    now: job.updatedAt,
+    appendEvents: false,
+    remote: {
+      ...(job.bot !== undefined ? { bot: job.bot } : {}),
+      owner: job.owner,
+      role: job.role,
+      state: job.state,
+      steps: job.stepsUsed,
+      tokens: job.tokensUsed,
+      ...(job.text !== undefined ? { text: job.text } : {}),
+      ...(job.stopReason !== undefined ? { stopReason: job.stopReason } : {}),
+      ...(job.error !== undefined ? { error: job.error } : {}),
+      deliverables: job.deliverables,
+      checkpoints: job.checkpoints,
+      events,
+    },
+  });
+}
+
+test.each(["normal", "queued", "live", "late"] as const)(
+  "verified intermediate reply stays visible in Demos turns and chat across %s steer",
+  async (mode) => {
+    const ask = "Summarize the morning schedule";
+    const steer = "继续";
+    const reply = "9:00 Tea, 10:30 Garden walk.";
+    const coda = "14:00 Library talk.";
+    let job = "";
+    let steered = false;
+    const h = mount(workspace(), (prompt) => {
+      if (prompt === ask) {
+        if (!steered && mode === "queued") {
+          steered = true;
+          h.runner.say(asker, job, steer, { soul: "Be brief." });
+        } else if (!steered && mode === "live") {
+          steered = true;
+          h.runner.say(asker, job, steer);
+        }
+        return { text: reply };
+      }
+      return { text: coda };
+    });
+
+    if (mode === "late" && h.sandbox.exportWorkspace) {
+      const realExport = h.sandbox.exportWorkspace.bind(h.sandbox);
+      vi.spyOn(h.sandbox, "exportWorkspace").mockImplementation(async (sessionId, timeoutMs, signal, allowNet) => {
+        const archive = await realExport(sessionId, timeoutMs, signal, allowNet);
+        if (!steered) {
+          steered = true;
+          h.runner.say(asker, job, steer);
+        }
+        return archive;
+      });
+    }
+
+    job = h.runner.start(asker, { ...home, ask }).job;
+    await h.runner.drain();
+    if (mode === "normal") {
+      h.runner.say(asker, job, steer);
+      await h.runner.drain();
+    }
+
+    const detail = demosTaskFor(h.runner, job);
+    expect(detail.state).toBe("done");
+    const homeTexts = projectHomeTurns(detail)
+      .filter((t): t is Extract<typeof t, { kind: "user" | "assistant" }> => t.kind === "user" || t.kind === "assistant")
+      .map((t) => t.text);
+    const chatTexts = projectChat(detail, [])
+      .rows.map((r) => r.turn)
+      .filter((t): t is Extract<typeof t, { kind: "user" | "assistant" }> => t.kind === "user" || t.kind === "assistant")
+      .map((t) => t.text);
+
+    for (const expected of [ask, steer, reply, coda]) {
+      expect(homeTexts).toContain(expected);
+      expect(chatTexts).toContain(expected);
+    }
+  },
+);
+
+test.each(["queued", "live", "late"] as const)(
+  "unverified post_article draft claim followed by a %s steer is never emitted as verified",
+  async (mode) => {
+    const ask = "Write and save a Post article draft about the garden workshop";
+    const steer = "继续";
+    const bogusClaim = "I saved the Post article draft for you.";
+    const verifiedCoda = "The Post article draft is now delivered.";
+    let job = "";
+    let step = 0;
+    let steered = false;
+    const h = mount(workspace(), (prompt) => {
+      step += 1;
+      if (step === 1) {
+        return {
+          calls: [
+            {
+              id: "goal_1",
+              type: "function",
+              function: {
+                name: "pol_declare_goal",
+                arguments: JSON.stringify({ kind: "draft", expected: "post_article", count: 1 }),
+              },
+            },
+          ],
+        };
+      }
+      if (step === 2 && !prompt.includes(steer)) {
+        if (!steered && mode === "queued") {
+          steered = true;
+          h.runner.say(asker, job, steer, { soul: "Deliver the real draft." });
+        } else if (!steered && mode === "live") {
+          steered = true;
+          h.runner.say(asker, job, steer);
+        }
+        return { text: bogusClaim };
+      }
+      if (step === 3) {
+        return article("Garden Workshop", "Notes from the morning garden session.");
+      }
+      return { text: verifiedCoda };
+    });
+
+    if (mode === "late" && h.sandbox.exportWorkspace) {
+      const realExport = h.sandbox.exportWorkspace.bind(h.sandbox);
+      vi.spyOn(h.sandbox, "exportWorkspace").mockImplementation(async (sessionId, timeoutMs, signal, allowNet) => {
+        const archive = await realExport(sessionId, timeoutMs, signal, allowNet);
+        if (!steered) {
+          steered = true;
+          h.runner.say(asker, job, steer);
+        }
+        return archive;
+      });
+    }
+
+    job = h.runner.start(asker, { ...home, ask }).job;
+    await h.runner.drain();
+
+    const detail = demosTaskFor(h.runner, job);
+    expect(detail.state).toBe("done");
+    const homeTexts = projectHomeTurns(detail)
+      .filter((t): t is Extract<typeof t, { kind: "user" | "assistant" }> => t.kind === "user" || t.kind === "assistant")
+      .map((t) => t.text);
+    const chatTexts = projectChat(detail, [])
+      .rows.map((r) => r.turn)
+      .filter((t): t is Extract<typeof t, { kind: "user" | "assistant" }> => t.kind === "user" || t.kind === "assistant")
+      .map((t) => t.text);
+
+    expect(homeTexts).not.toContain(bogusClaim);
+    expect(chatTexts).not.toContain(bogusClaim);
+    expect(homeTexts).toContain(verifiedCoda);
+    expect(chatTexts).toContain(verifiedCoda);
+  },
+);
+
+test("buildSystemPrompt encodes natural human conversational judgment within compact prompt budget", () => {
+  const prompt = buildSystemPrompt();
+  expect(prompt.length).toBeLessThanOrEqual(1450);
+  expect(prompt).toContain("ready-to-send");
+  expect(prompt).toContain("inventing deadlines or reasons");
+  expect(prompt).toContain("single practical question");
+  expect(prompt).toContain("corrects or reverses an earlier premise");
 });

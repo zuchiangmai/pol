@@ -109,7 +109,8 @@ export interface GateRunSession {
   toolInterruption?: AgentInterruption;
   offeredInput?: LiveInput;
   previousReply?: string;
-  readonly onInput?: (prompt: string, reply?: string) => void;
+  readonly verifyReply?: (reply: string) => boolean;
+  readonly onInput?: (prompt: string, reply?: string, verified?: boolean) => void;
   parkedApproval?: {
     readonly pending: PendingApproval;
     readonly question?: OwnerQuestion;
@@ -745,9 +746,12 @@ export class AgentGate {
     const offered = session.offeredInput;
     const latest = messages.at(-1);
     if (offered && session.lease && latest?.role === "user" && latest.content === offered.prompt) {
+      const prev = session.previousReply;
+      const verified = Boolean(prev?.trim() && session.verifyReply?.(prev));
       this.opts.store.inbox.dispatchLive(session.lease, session.asker, offered);
       delete session.offeredInput;
-      session.onInput?.(offered.prompt, session.previousReply);
+      delete session.previousReply;
+      session.onInput?.(offered.prompt, prev, verified);
     }
     const uiLang = session.lease && !session.routine ? this.opts.store.inbox.uiLanguage(session.jobId, session.asker) : undefined;
     const hints: string[] = [];
@@ -1618,7 +1622,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
   const jobToken = opts.gate.issueToken(opts.session);
   try {
     const sessionArgs = opts.session.greeting
-      ? "--no-session --no-tools --no-skills --no-extensions --no-mcp --no-context-files"
+      ? "--no-session --no-tools --no-skills --no-extensions --no-mcp --no-context-files --thinking off"
       : `--session ./.pi/session.jsonl -e ./.pol/pol-bridge.mjs --skill /opt/pol-agent/skills${hasBotSkills ? ` --skill ./${BOT_SKILL_DIR}` : ""}`;
     const execRes = await opts.sandbox.exec({
       language: "sh",
