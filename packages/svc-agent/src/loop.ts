@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import { RECAP_BOT, RECAP_TASK_PREFIX, type RecapSource, recapDelay, recapEditions, recapSource } from "@pol/app-kit";
+import { RECAP_TASK_PREFIX, type RecapSource, recapDelay, recapEditions, recapSource } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentJobState, AgentRoleId } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
@@ -20,7 +20,6 @@ import {
   asObject,
   type CityServiceHub,
   defaultCityRoutes,
-  fetchPublic,
   imageTargets,
   isAiCapabilityProfileId,
   type KeyState,
@@ -46,15 +45,12 @@ import {
 import { formatAssistantCredentialJson, verifyLiveCityPass } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { editorialInstructions } from "./editorial-skills.ts";
-import { eventRequest, recentEvent } from "./event-request.ts";
 import { type AgentGate, agentChatPurpose, type GateRunSession, runPiInSandbox } from "./gate.ts";
-import { type ClaimedJob, inputDigest, LEASE_MS, type RunLease } from "./inbox.ts";
+import { type ClaimedJob, inputDigest, LEASE_MS } from "./inbox.ts";
 import { AgentInterruption, toolInterruption } from "./interruption.ts";
-import { planMemoryReview } from "./memory-review.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
-import { stageRecapPreviews } from "./recap-previews.ts";
-import { eventMaterials, nextRecap, recapStillPublic, recapVersion } from "./recap-sources.ts";
-import { resumeSequence, typedContinuation } from "./resume.ts";
+import { nextRecap, recapStillPublic, recapVersion } from "./recap-sources.ts";
+import { resumeSequence } from "./resume.ts";
 import { buildSystemPrompt, canAccessJob, parseAgentRole, recapRoutineContext, resolveJobOwner } from "./roles.ts";
 import { isBlockedHost, type SandboxBackend, type SandboxStagedFile } from "./sandbox.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
@@ -282,7 +278,7 @@ const RECORD_TOOLS = new Set(["event_materials", "search_records", "get_record",
 
 const WEB_TOOLS = new Set(["web_search", "web_fetch"]);
 
-const DECK_AUDIO_BLOB_TOOLS = new Set(["event_materials", "inspect_deck", "transcribe_audio", "synthesize_deck_article"]);
+const DECK_AUDIO_BLOB_TOOLS = new Set(["event_materials", "transcribe_audio"]);
 
 function isToolAllowedForJob(tool: AgentTool, job: Pick<AgentJobRow, "uses" | "bot" | "holder" | "cap">): boolean {
   if (tool instanceof PluginAgentTool) return job.uses?.includes(tool.capability) === true;
@@ -414,7 +410,6 @@ export class AgentRunner {
   private readonly onJobClosed?: (jobId: string) => void;
   private readonly now: () => number;
   private readonly active = new Map<string, ActiveRun>();
-  private review: { jobId: string; controller: AbortController; done: Promise<void> } | undefined;
   private readonly queuedHooks = new Map<string, { readonly taskId: string; readonly hooks: ActiveRun["backgroundHooks"] }>();
   private pump: Promise<void> | undefined;
   private readonly pendingBootstraps = new Map<string, PendingWorkspaceBootstrap>();
@@ -631,130 +626,11 @@ export class AgentRunner {
   }
 
   async startChat(asker: string, input: StartJobInput) {
-    const started = await this.startEventDraft(asker, input);
-    return started ?? this.start(asker, input);
+    return this.start(asker, input);
   }
 
   async sayChat(asker: string, jobId: string, text: string, options: SayJobOptions = {}) {
-    const current = this.requireAccessible(asker, jobId);
-    if (current.asker !== asker || !current.bot || isActiveTask(current) || resumeSequence(text.trim()) !== undefined)
-      return this.say(asker, jobId, text, options);
-    const editorial = this.store.recap(jobId);
-    if (!options.attachments?.length && typedContinuation(text.trim()) && (current.state === "stopped" || current.state === "failed")) {
-      return this.say(asker, jobId, text, editorial ? undefined : options);
-    }
-    const homeId = editorial && this.store.getBotHead(this.city, current.owner, current.bot, asker)?.homeJobId;
-    const home = homeId ? this.store.getOwnedJob(this.city, current.owner, homeId) : undefined;
-    const context = home ?? current;
-    const input: StartJobInput = {
-      bot: current.bot,
-      owner: current.owner,
-      role: context.role,
-      ask: text,
-      continueBot: true,
-      ...(context.profile ? { profile: context.profile } : {}),
-      ...(context.plugins ? { plugins: context.plugins } : {}),
-      ...(context.uses ? { uses: context.uses } : {}),
-      ...(editorial && !home && current.bot === RECAP_BOT ? { role: "general", profile: "assistant" } : {}),
-      ...options,
-    };
-    const started = await this.startEventDraft(asker, input, current);
-    if (started) return { job: started.job, state: started.state };
-    return editorial ? this.start(asker, input) : this.say(asker, jobId, text, options);
-  }
-
-  private async startEventDraft(asker: string, input: StartJobInput, from?: AgentJobRow) {
-    const bot = input.bot?.trim();
-    if (
-      !this.storage ||
-      !bot ||
-      input.tainted ||
-      input.attachments?.length ||
-      input.fromJob ||
-      input.fromCheckpoint !== undefined ||
-      (input.profile ? input.profile !== "writing" && input.profile !== "assistant" : input.role !== "editor" && input.role !== "general")
-    )
-      return;
-    const request = eventRequest(input.ask);
-    if (!request.draft || (!request.slug && input.ask.includes("/archive/e/"))) return;
-    this.assertEnabled();
-    const owner = resolveJobOwner(this.city, asker, input.owner, this.isCoordinator);
-    const homeId = input.continueBot ? this.store.getBotHead(this.city, owner, bot, asker)?.homeJobId : undefined;
-    const previousTurn = from ?? (homeId ? this.store.getOwnedJob(this.city, owner, homeId) : undefined);
-    if (previousTurn && (previousTurn.asker !== asker || isActiveTask(previousTurn))) return;
-    const referenced =
-      !request.slug && request.followup && previousTurn?.state === "done" && !request.period
-        ? recentEvent(this.store.eventsAfter(previousTurn.id, 0))
-        : undefined;
-    const slug = request.slug ?? referenced?.slug;
-    if (!slug && (!request.inventory || (!request.period && !request.missingOnly))) return;
-    if (!slug && request.period === "yesterday" && !request.title) return;
-    const original = narrowAiCapabilityUses(
-      this.allowedProfile(asker, input.profile === "assistant" || (!input.profile && input.role === "general") ? "assistant" : "writing"),
-      input.uses,
-      input.plugins,
-    );
-    const scope = narrowAiCapabilityUses(this.allowedProfile(asker, "writing"), original.capabilities, original.plugins);
-    if (!scope.capabilities.includes("records") || !scope.capabilities.includes("blobs") || !scope.plugins.includes("archive")) return;
-    const opts = { city: this.city, storage: this.storage, now: this.now(), ...(this.isFn ? { is: this.isFn } : {}) };
-    const linked = !!slug && scope.capabilities.includes("web") && previousTurn?.taint.kind !== "readers";
-    const page = await eventMaterials(opts, { slug, period: request.period, missingOnly: !request.title, includeLinked: linked });
-    if (page.total !== page.items.length) return;
-    const matches = request.title ? page.items.filter((row) => row.title.trim() === request.title) : page.items;
-    const match = matches[0];
-    const id = match?.session;
-    if (!id || matches.length !== 1 || (request.title && !match.ready) || (referenced && referenced.session !== id)) return;
-    const previous = () => {
-      for (const item of this.store.recapHistory(this.city, owner)) {
-        if (item.id !== id || this.store.recap(item.job)?.id !== id) continue;
-        const job = this.store.getOwnedJob(this.city, owner, item.job);
-        if (job && job.asker === asker && job.bot === bot && (job.state === "done" || isActiveTask(job))) {
-          return { job: job.id, state: job.state, bot, owner, role: job.role, profile: job.profile ?? ("writing" as const) };
-        }
-      }
-      return;
-    };
-    const found = previous();
-    if (found) return found;
-    const selected = await nextRecap({
-      ...opts,
-      delay: 0,
-      since: 0,
-      manual: true,
-      review: true,
-      selection: id,
-      event: match.ref,
-      ...(linked ? { read: fetchPublic } : {}),
-      history: [],
-      ...(this.keepBlob ? { keepBlob: this.keepBlob } : {}),
-    });
-    if (!selected) return;
-    return this.store.transaction(() => {
-      if (previousTurn && this.store.getJob(previousTurn.id)?.updatedAt !== previousTurn.updatedAt)
-        throw new SvcFailure("busy", "The conversation changed. Please try again.");
-      if (recapVersion(opts.storage, this.city) !== selected.version)
-        throw new SvcFailure("busy", "The event materials changed. Please try again.");
-      return (
-        previous() ??
-        this.acceptStart(
-          asker,
-          {
-            bot,
-            owner,
-            role: "editor",
-            profile: "writing",
-            uses: scope.capabilities,
-            plugins: scope.plugins,
-            ask: input.ask,
-            ...(input.id ? { id: input.id } : {}),
-            ...(input.uiLang ? { uiLang: input.uiLang } : {}),
-            ...(input.maxSteps !== undefined ? { maxSteps: input.maxSteps } : {}),
-            attachments: [{ name: "session.json", mime: "application/json", text: selected.material }, ...selected.attachments],
-          },
-          { kind: "routine", eventPayload: { manual: true, direct: true, recap: selected.source } },
-        )
-      );
-    });
+    return this.say(asker, jobId, text, options);
   }
 
   start(
@@ -878,11 +754,8 @@ export class AgentRunner {
 
     let initialTaint: ReaderScope =
       input.tainted === true ? observeRecord(PUBLIC_SCOPE, { by: asker, type: "me/device-plugin" }) : PUBLIC_SCOPE;
-    if (botHead && botHead.taint.kind === "readers") {
+    if (input.continueBot === true && botHead && botHead.taint.kind === "readers") {
       initialTaint = intersectReaderScopes(initialTaint, botHead.taint);
-    }
-    if (memories.some((m) => m.tainted)) {
-      initialTaint = intersectReaderScopes(initialTaint, observeRecord(PUBLIC_SCOPE, { by: owner, type: "me/memory" }));
     }
     if (bgTrigger?.extraTaint && bgTrigger.extraTaint.kind === "readers") {
       initialTaint = intersectReaderScopes(initialTaint, bgTrigger.extraTaint);
@@ -1435,9 +1308,7 @@ export class AgentRunner {
 
     const snap = this.store.getCheckpointState(job.id, seq) ?? parseFallbackSnapshot(archiveBytes);
     const sandbox = this.getSandbox();
-    const privateMemory =
-      job.bot && !this.store.recap(job.id) && this.store.listMemories(this.city, job.owner, job.bot).some((memory) => memory.tainted);
-    const allowNet = privateMemory || this.taint.current(job.id).kind === "readers" || job.taint.kind === "readers" ? false : undefined;
+    const allowNet = this.taint.current(job.id).kind === "readers" || job.taint.kind === "readers" ? false : undefined;
     if (snap?.workspaceArchive && !input.ask?.trim() && sandbox?.importWorkspace && this.hasLiveSession(sandbox, job.id, allowNet)) {
       await sandbox.importWorkspace(job.id, archiveBytes, this.readSandboxTimeoutMs(), undefined, allowNet);
       this.stagedOverlayDigests.delete(job.id);
@@ -1660,10 +1531,8 @@ export class AgentRunner {
     const steering = isActiveTask(job);
     if (job.owner === this.city && asker !== job.asker) throw new SvcFailure("deny", "Start your own session with this assistant.");
     const commandSeq = resumeSequence(message);
-    const resumeSeq =
-      commandSeq ?? (typedContinuation(message) && samePiContext(job, opts) ? this.store.inbox.lastInterruption(job) : undefined);
+    const resumeSeq = commandSeq;
     const editorial = this.store.recap(jobId);
-    if (editorial && !steering && resumeSeq === undefined) throw new SvcFailure("bad", "This task can’t be resumed.");
     if (resumeSeq !== undefined && job.stopReason === AWAITING_DRAFT && job.taskId) {
       const { events } = this.store.receipts.evidence({ jobId, taskId: job.taskId });
       if (this.store.handoffs.drafts(job, events).working) throw new SvcFailure("bad", "This task can’t be resumed.");
@@ -1674,10 +1543,7 @@ export class AgentRunner {
       }
       if (editorial) opts = opts?.uiLang ? { uiLang: opts.uiLang } : undefined;
     }
-    const text =
-      resumeSeq === undefined
-        ? message
-        : [this.store.inbox.resumePrompt(job, resumeSeq), ...(commandSeq === undefined ? [message] : [])].join("\n");
+    const text = resumeSeq === undefined ? message : this.store.inbox.resumePrompt(job, resumeSeq);
     if (!steering) {
       this.cloudComputer();
       this.assertCapacity(asker);
@@ -1700,11 +1566,8 @@ export class AgentRunner {
       },
       resumeSeq !== undefined ? "resume" : steering ? "steer" : "say",
     );
-    let mergedTaint = intersectReaderScopes(job.taint, preparedAtts.attachmentTaint);
+    const mergedTaint = intersectReaderScopes(job.taint, preparedAtts.attachmentTaint);
     const memories = job.bot && !editorial ? this.store.listMemories(this.city, job.owner, job.bot) : [];
-    if (memories.some((m) => m.tainted)) {
-      mergedTaint = intersectReaderScopes(mergedTaint, observeRecord(PUBLIC_SCOPE, { by: job.owner, type: "me/memory" }));
-    }
     if (mergedTaint.kind === "readers") {
       this.taint.hydrate(job.id, mergedTaint);
       this.store.setJobTaint(job.id, mergedTaint);
@@ -1820,7 +1683,6 @@ export class AgentRunner {
 
   private cancel(asker: string, jobId: string): ReturnType<AgentRunner["stop"]> {
     const job = this.requireAccessible(asker, jobId);
-    if (this.review?.jobId === jobId) this.review.controller.abort();
     const active = this.active.get(job.id);
     const queued = this.queuedHooks.get(job.id);
     if (active) {
@@ -1851,10 +1713,9 @@ export class AgentRunner {
   }
 
   async drain(): Promise<void> {
-    while (this.pump || this.active.size || this.review) {
+    while (this.pump || this.active.size) {
       await this.pump;
       await Promise.allSettled([...this.active.values()].map((run) => run.promise));
-      await this.review?.done;
     }
   }
 
@@ -1864,7 +1725,6 @@ export class AgentRunner {
 
   dispose(): void {
     this.disposed = true;
-    this.review?.controller.abort();
     while (this.disposeCallbacks.length > 0) {
       const cb = this.disposeCallbacks.pop();
       try {
@@ -1948,7 +1808,6 @@ export class AgentRunner {
   }
 
   private schedule(jobId: string, trigger?: BackgroundBotTrigger, bot?: string): void {
-    this.review?.controller.abort();
     const taskId = this.store.inbox.schedule(jobId, trigger?.kind === "routine" && trigger.eventPayload.manual !== true);
     if (trigger) this.watchTask(jobId, taskId, trigger, bot);
     this.wakeQueue();
@@ -1966,7 +1825,6 @@ export class AgentRunner {
   }
 
   private runClaimed({ lease, asker, owner, routine }: ClaimedJob): void {
-    this.review?.controller.abort();
     const { jobId } = lease;
     const queued = this.queuedHooks.get(jobId);
     const run: ActiveRun = {
@@ -1988,7 +1846,7 @@ export class AgentRunner {
       .finally(() => {
         if (this.active.get(jobId) === run) {
           this.active.delete(jobId);
-          if (!this.disposed && this.review?.jobId !== jobId) this.getSandbox()?.releaseSession?.(jobId);
+          if (!this.disposed) this.getSandbox()?.releaseSession?.(jobId);
         }
         this.wakeQueue();
       });
@@ -2158,7 +2016,6 @@ export class AgentRunner {
         review: source.reviewOnly === true,
         ...(this.isFn ? { is: this.isFn } : {}),
         ...(this.keepBlob ? { keepBlob: this.keepBlob } : {}),
-        ...(source.reviewOnly && job.uses?.includes("web") && job.taint.kind === "public" ? { read: fetchPublic } : {}),
       },
       source,
     );
@@ -2314,7 +2171,7 @@ export class AgentRunner {
       const digest = hash.digest("hex");
       const warmUnchanged = live && !archive && !bootstrap && this.stagedOverlayDigests.get(job.id) === digest;
       if (!warmUnchanged) {
-        await stageWorkspaceFiles(editorial ? await stageRecapPreviews(overlayFiles) : overlayFiles);
+        await stageWorkspaceFiles(overlayFiles);
         this.stagedOverlayDigests.set(job.id, digest);
       }
     }
@@ -2428,9 +2285,8 @@ export class AgentRunner {
     tokensUsed: number,
     model: string | undefined,
     signal: AbortSignal,
-    review?: { session: GateRunSession; source: string },
   ): Promise<boolean> {
-    this.clearLiveDraft(jobId);
+    if (text.trim() !== "") this.setLiveDraft(jobId, text);
     const saving = this.store.inbox.beginSave(run.lease);
     const current = this.requireAccessible(run.asker, jobId);
     const recap = this.store.recap(jobId);
@@ -2489,17 +2345,11 @@ export class AgentRunner {
       this.settleDelegation(jobId, now, text);
       return "done";
     });
+    this.clearLiveDraft(jobId);
     if (outcome === "continue") return false;
     if (outcome === "stopped") return true;
     const needsRetry = finalCheckpoint && this.store.getCheckpointState(jobId, finalCheckpoint.seq)?.workspaceUnavailable;
-    const reviewing =
-      review &&
-      outcome === "done" &&
-      !recap &&
-      !needsRetry &&
-      !run.routine &&
-      this.store.inbox.withRun(undefined, () => this.reviewMemory(review.session, review.source, messages));
-    if (this.closeSandboxOnDone && !reviewing && !needsRetry && this.liveSandboxSessions.has(jobId)) {
+    if (this.closeSandboxOnDone && !needsRetry && this.liveSandboxSessions.has(jobId)) {
       this.liveSandboxSessions.delete(jobId);
       this.stagedOverlayDigests.delete(jobId);
       await this.getSandbox()
@@ -2507,41 +2357,6 @@ export class AgentRunner {
         .catch(() => undefined);
     }
     this.notifyBackgroundHooks(jobId, run, "done");
-    return true;
-  }
-
-  private reviewMemory(session: GateRunSession, source: string, messages: readonly StoredMessage[]) {
-    const { jobId, bot, owner, asker } = session;
-    if (!bot || !session.allowedTools?.has("memory_save") || this.review || this.active.size > 1 || this.disposed) return false;
-    const sandbox = this.getSandbox();
-    if (!sandbox || !this.liveSandboxSessions.has(jobId) || this.taint.current(jobId).kind === "readers") return false;
-    const job = this.store.getJob(jobId);
-    if (!job || job.payer !== asker || job.taint.kind === "readers" || job.state !== "done") return false;
-    if (this.store.getBotHead(this.city, owner, bot, asker)?.homeJobId !== jobId) return false;
-    const plan = planMemoryReview(this.store, { city: this.city, owner, bot }, source, messages.filter((m) => m.role === "user").length);
-    if (!plan) return false;
-    const controller = new AbortController();
-    const timeoutMs = 20_000;
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]);
-    const done = this.gate
-      .answerBrief({ session, sandbox, timeoutMs }, plan.brief, signal, 8192, "memory")
-      .then((answer) => {
-        if (signal.aborted || this.disposed || !readLive(this.limits.enabled)) return;
-        const current = this.store.getJob(jobId);
-        if (current?.taskId !== session.lease?.taskId || current?.state !== "done") return;
-        if (owner === this.city && !this.isCoordinator(asker)) return;
-        plan.apply(answer, this.now());
-      })
-      .catch(() => undefined)
-      .finally(async () => {
-        if (!this.disposed && this.closeSandboxOnDone && this.liveSandboxSessions.delete(jobId)) {
-          this.stagedOverlayDigests.delete(jobId);
-          await sandbox.closeSession?.(jobId).catch(() => undefined);
-        }
-        if (!this.disposed) sandbox.releaseSession?.(jobId);
-        if (this.review?.controller === controller) this.review = undefined;
-      });
-    this.review = { jobId, controller, done };
     return true;
   }
 
@@ -2577,24 +2392,10 @@ export class AgentRunner {
 
   private async refreshBotMemoryContext(
     job: AgentJobRow,
-    messages?: StoredMessage[],
+    _messages?: StoredMessage[],
     signal = new AbortController().signal,
   ): Promise<void> {
     if (!job.bot || this.store.recap(job.id)) return;
-    const memories = this.store.listMemories(this.city, job.owner, job.bot);
-    if (memories.some((m) => m.tainted)) {
-      const memTaint = observeRecord(PUBLIC_SCOPE, { by: job.owner, type: "me/memory" });
-      this.taint.hydrate(job.id, memTaint);
-      this.store.setJobTaint(job.id, memTaint);
-      this.store.upsertBotHead({
-        city: this.city,
-        owner: job.owner,
-        bot: job.bot,
-        taint: memTaint,
-        updatedAt: this.now(),
-      });
-    }
-    if (messages) this.refreshSystem(job, messages, memories);
     const sandbox = this.getSandbox();
     const allowNet = this.taint.current(job.id).kind === "readers" || job.taint.kind === "readers" ? false : undefined;
     if (sandbox && this.hasLiveSession(sandbox, job.id, allowNet)) {
@@ -2676,7 +2477,7 @@ export class AgentRunner {
     return `Owner approved tool "${decision.tool}" (callId ${decision.callId}) and it executed with result: ${JSON.stringify(result)}. Continue from this result without repeating prior completed work.`;
   }
 
-  private offeredTools(job: AgentJobRow, lease?: RunLease): Set<string> {
+  private offeredTools(job: AgentJobRow): Set<string> {
     const profile = job.profile ? this.allowedProfile(job.payer, job.profile) : undefined;
     const narrowed = profile && narrowAiCapabilityUses(profile, job.uses, job.plugins);
     const current = narrowed ? { ...job, uses: narrowed.capabilities } : job;
@@ -2698,17 +2499,14 @@ export class AgentRunner {
       return new Set(
         [...allowedTools].filter((t) => t === "update_plan" || t === "deliver_draft" || (t === "transcribe_audio" && recap.audio)),
       );
-    if (job.profile === "writing" && allowedTools.has("draw_illustration")) {
-      const requested = lease && this.store.receipts.requestsPictures(lease);
-      if (!requested || (!this.drawIllustration && (!this.hub || !imageTargets(this.hub).length))) {
-        allowedTools.delete("draw_illustration");
-      }
+    if (allowedTools.has("draw_illustration") && !this.drawIllustration && (!this.hub || !imageTargets(this.hub).length)) {
+      allowedTools.delete("draw_illustration");
     }
     return allowedTools;
   }
 
   private buildToolContext(job: AgentJobRow, run: ActiveRun, messages: StoredMessage[]): ToolRunContext {
-    const allowedTools = this.offeredTools(job, run.lease);
+    const allowedTools = this.offeredTools(job);
     const citySite = this.getCitySite?.()?.trim();
     return {
       city: this.city,
@@ -2807,18 +2605,6 @@ export class AgentRunner {
     let changedMaterials: string | undefined;
     let rewritten = false;
     let retry = false;
-    if (job.bot && !editorialRun) {
-      const botHead = this.store.getBotHead(this.city, job.owner, job.bot, job.asker);
-      if (botHead?.taint.kind === "readers") {
-        this.taint.hydrate(jobId, botHead.taint);
-      }
-      const memories = this.store.listMemories(this.city, job.owner, job.bot);
-      if (memories.some((m) => m.tainted)) {
-        const memTaint = observeRecord(PUBLIC_SCOPE, { by: job.owner, type: "me/memory" });
-        this.taint.hydrate(jobId, memTaint);
-        this.store.setJobTaint(jobId, memTaint);
-      }
-    }
     this.rehydrateTaint(jobId, messages);
     let stepsUsed = job.stepsUsed;
     let tokensUsed = job.tokensUsed;
@@ -2834,7 +2620,6 @@ export class AgentRunner {
       this.gate.checkBudget(job.payer);
       const { sandbox, gateUrl } = this.cloudComputer();
       const profileSpec = job.profile ? AI_CAPABILITY_PROFILES[job.profile] : undefined;
-      if (this.review) await this.review.done;
       if (editorialRun) {
         const fresh = await this.refreshRecap(job, editorialRun, run, false);
         if (fresh) {
@@ -2881,8 +2666,6 @@ export class AgentRunner {
         if (approval) messages.push({ role: "user", content: prompt });
         for (const content of steers) messages.push({ role: "user", content });
         const nextPiPrompt = changedMaterials ? this.store.recapPrompt(currentPiJob) : [prompt, ...steers].filter(Boolean).join("\n\n");
-        const greeting = input.greeting === true && !editorialRun && !run.routine;
-        let source = input.userMessage;
         this.store.inbox.assertCurrent();
         if (!editorialRun && steers.length) this.refreshSystem(currentPiJob, messages);
         const systemMsg = editorialRun
@@ -2908,11 +2691,11 @@ export class AgentRunner {
               })()
             : undefined;
         const citySite = this.getCitySite?.()?.trim();
-
-        const offeredTools = () => this.offeredTools(currentPiJob, run.lease);
+        const hasAttachments = this.attachments.listFiles(jobId).some((p) => !p.startsWith(".pol/"));
+        const offeredTools = () => this.offeredTools(currentPiJob);
         const gateSession: GateRunSession = {
           routine: run.routine && !approval && steers.length === 0,
-          greeting,
+          hasAttachments,
           jobId,
           lease: run.lease,
           runKey: run.runKey,
@@ -2928,7 +2711,7 @@ export class AgentRunner {
           ...(currentPiJob.plugins !== undefined ? { plugins: currentPiJob.plugins } : {}),
           ...(currentPiJob.pluginSchemas !== undefined ? { pluginSchemas: currentPiJob.pluginSchemas } : {}),
           get allowedTools() {
-            return greeting ? new Set<string>() : offeredTools();
+            return offeredTools();
           },
           ...(this.isFn ? { is: this.isFn } : {}),
           slot: parseSlot(currentPiJob.slot),
@@ -2942,9 +2725,11 @@ export class AgentRunner {
           tokensUsed,
           ...(model !== undefined ? { model } : {}),
           onInput: (content, reply) => {
-            source = undefined;
             if (reply) messages.push({ role: "assistant", content: reply });
             messages.push({ role: "user", content });
+          },
+          onTaintTransition: async () => {
+            await sandbox.restrictEgress?.(jobId);
           },
           onPlanUpdated: (steps) => {
             const at = this.now();
@@ -2960,7 +2745,6 @@ export class AgentRunner {
             await this.saveJobCheckpoint(jobId, `Deliverable: ${deliverable.title}`, messages, undefined, run.controller.signal);
           },
           onMemoryChanged: async () => {
-            source = undefined;
             await this.refreshBotMemoryContext(currentPiJob, messages, run.controller.signal);
           },
           onHandoff: async (req) => {
@@ -2994,7 +2778,7 @@ export class AgentRunner {
           sandbox,
           store: this.store,
           session: gateSession,
-          systemPrompt: greeting ? "Reply briefly to the greeting in the user's language. Do not start or resume work." : systemMsg,
+          systemPrompt: systemMsg,
           prompt: nextPiPrompt,
           timeoutMs: remainingMs,
           ...(piAllowNet === false ? { allowNet: false } : {}),
@@ -3041,20 +2825,7 @@ export class AgentRunner {
           }
         }
         messages.push({ role: "assistant", content: piRes.text });
-        if (
-          await this.completeJobDone(
-            jobId,
-            run,
-            piRes.text,
-            messages,
-            stepsUsed,
-            tokensUsed,
-            model,
-            run.controller.signal,
-            source ? { session: gateSession, source } : undefined,
-          )
-        )
-          return;
+        if (await this.completeJobDone(jobId, run, piRes.text, messages, stepsUsed, tokensUsed, model, run.controller.signal)) return;
         job = this.store.getJob(jobId) ?? currentPiJob;
       }
     } catch (err) {

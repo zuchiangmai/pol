@@ -29,7 +29,7 @@ import { editorialSkills } from "./editorial-skills.ts";
 import type { LiveInput, RunLease } from "./inbox.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption, toolInterruption } from "./interruption.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
-import { PI_IMAGE_CONTEXT, PI_LIVE_INPUT } from "./pi-input.ts";
+import { PI_IMAGE_CONTEXT, PI_LIVE_INPUT, PI_LIVE_PROGRESS } from "./pi-input.ts";
 import { PI_OUTPUT_FILTER, PI_TOOL_PREVIEW } from "./pi-output.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { toolProgress } from "./progress.ts";
@@ -58,7 +58,7 @@ const GATE_DRAFT_THROTTLE_MS = 80;
 export interface GateRunSession {
   onSubagents?: ToolRunContext["onSubagents"];
   readonly routine?: boolean;
-  readonly greeting?: boolean;
+  readonly hasAttachments?: boolean;
   readonly jobId: string;
   readonly runKey?: string;
   readonly lease?: RunLease;
@@ -77,6 +77,7 @@ export interface GateRunSession {
   readonly is?: ToolRunContext["is"];
   readonly slot: AiSlot;
   readonly think: boolean;
+  thinkingLevel?: "off" | "low" | "high";
   readonly timeoutMs?: number;
   readonly stepCap: number;
   readonly tokenCap: number;
@@ -91,6 +92,7 @@ export interface GateRunSession {
   offeredInput?: LiveInput;
   previousReply?: string;
   readonly onInput?: (prompt: string, reply?: string) => void;
+  readonly onTaintTransition?: () => Promise<void> | void;
   parkedApproval?: {
     readonly pending: PendingApproval;
     readonly question?: OwnerQuestion;
@@ -229,26 +231,7 @@ function parseIncomingMessages(raw: unknown): RoutedChatMessage[] {
       ...(toolCallId !== undefined ? { tool_call_id: toolCallId } : {}),
     });
   }
-  const latest = out.findLastIndex((m) => m.role === "user");
-  if (latest < 1) return out;
-  const pastWrites = new Set<string>();
-  return out.flatMap((message, index): RoutedChatMessage[] => {
-    if (index >= latest) return [message];
-    if (message.role === "tool" && message.tool_call_id && pastWrites.has(message.tool_call_id)) return [];
-    const { tool_calls, ...rest } = message;
-    const calls = asArray(tool_calls);
-    if (!calls?.length) return [message];
-    const keep = calls.filter((call) => {
-      const entry = asObject(call);
-      const name = asObject(entry?.function)?.name;
-      if (typeof entry?.id !== "string" || typeof name !== "string" || !/^(?:pol_)?(?:memory_save|memory_remove|skill_save)$/.test(name))
-        return true;
-      pastWrites.add(entry.id);
-      return false;
-    });
-    if (keep.length) return [{ ...rest, tool_calls: keep }];
-    return rest.content || rest.images?.length ? [rest] : [];
-  });
+  return out;
 }
 
 function normalizeAnswerToolCalls(rawCalls: readonly unknown[] | undefined): Array<{
@@ -396,6 +379,7 @@ function normalizeRestPath(reqUrl: string, rest?: string): string {
 export class AgentGate {
   private readonly opts: AgentGateOptions;
   private readonly captures = new WeakMap<GateRunSession, ReadonlyMap<string, AgentTool>>();
+  private readonly liveProgress = new WeakMap<GateRunSession, { readonly calls: Set<string>; readonly results: Set<string> }>();
   private readonly memoryWrites = new Map<string, Promise<boolean>>();
   private readonly tokens = new Map<string, TokenEntry>();
   private readonly now: () => number;
@@ -403,6 +387,19 @@ export class AgentGate {
   constructor(opts: AgentGateOptions) {
     this.opts = opts;
     this.now = opts.now ?? Date.now;
+  }
+
+  private progressState(session: GateRunSession) {
+    let state = this.liveProgress.get(session);
+    if (!state) {
+      state = { calls: new Set(), results: new Set() };
+      this.liveProgress.set(session, state);
+    }
+    return state;
+  }
+
+  liveProgressFor(session: GateRunSession): { readonly calls: ReadonlySet<string>; readonly results: ReadonlySet<string> } | undefined {
+    return this.liveProgress.get(session);
   }
 
   modelForSlot(slot: AiSlot): ModelTarget {
@@ -417,7 +414,7 @@ export class AgentGate {
 
   private availableTools(session: GateRunSession, allowedTools = session.allowedTools): ReadonlyMap<string, AgentTool> {
     const { city, asker, owner, plugins } = session;
-    if (session.greeting || city !== this.opts.city) return new Map();
+    if (city !== this.opts.city) return new Map();
     const is = session.is ?? this.opts.is;
     const current = this.opts.tools.capture({
       city,
@@ -425,7 +422,7 @@ export class AgentGate {
       owner,
       ...(plugins && { allowedPlugins: plugins }),
       ...(allowedTools && { allowedTools }),
-      ...(is && { is }),
+      ...(is && { is, isCoordinator: is(asker, "coordinator") }),
     });
     const staged = this.captures.get(session);
     if (!staged) {
@@ -451,15 +448,10 @@ export class AgentGate {
       const recap = this.opts.store.recap(jobId);
       const skills = recap ? editorialSkills : this.sharedSkills(session);
       const archive = !recap && session.allowedTools?.has("search_records") && (!session.plugins || session.plugins.includes("archive"));
-      return stageBotMemory(
-        sandbox,
-        jobId,
-        recap ? [] : this.opts.store.listMemories(this.opts.city, owner, bot),
-        timeoutMs,
-        signal,
-        allowNet,
-        archive ? [...skills, archiveReading] : skills,
-      );
+      const sessionIsTainted = allowNet === false || this.opts.taint.current(jobId).kind === "readers";
+      const allMemories = recap ? [] : this.opts.store.listMemories(this.opts.city, owner, bot);
+      const visibleMemories = sessionIsTainted ? allMemories : allMemories.filter((m) => !m.tainted);
+      return stageBotMemory(sandbox, jobId, visibleMemories, timeoutMs, signal, allowNet, archive ? [...skills, archiveReading] : skills);
     };
     const previous = this.memoryWrites.get(jobId);
     const pending = previous ? previous.then(write, write) : write();
@@ -512,10 +504,10 @@ export class AgentGate {
       const recap = this.opts.store.recap(jobId);
       const skills = recap ? editorialSkills : this.sharedSkills(session);
       const archive = !recap && session.allowedTools?.has("search_records") && (!session.plugins || session.plugins.includes("archive"));
-      const memoryStage = buildBotMemoryFiles(
-        recap ? [] : this.opts.store.listMemories(this.opts.city, owner, bot),
-        archive ? [...skills, archiveReading] : skills,
-      );
+      const sessionIsTainted = allowNet === false || this.opts.taint.current(jobId).kind === "readers";
+      const allMemories = recap ? [] : this.opts.store.listMemories(this.opts.city, owner, bot);
+      const visibleMemories = sessionIsTainted ? allMemories : allMemories.filter((m) => !m.tainted);
+      const memoryStage = buildBotMemoryFiles(visibleMemories, archive ? [...skills, archiveReading] : skills);
       await stageFiles(jobId, [...memoryStage.files, ...bridgeFiles], timeoutMs, signal, allowNet);
       return memoryStage.hasBotSkills;
     };
@@ -647,7 +639,6 @@ export class AgentGate {
       if (req.method === "POST" && subpath === "inputs") {
         const ready =
           !session.routine &&
-          !session.greeting &&
           !session.parkedApproval &&
           !session.interruption &&
           session.stepsUsed < session.stepCap &&
@@ -657,6 +648,9 @@ export class AgentGate {
         if (input?.deliverAs === "followUp" && session.previousReply === undefined) return jsonResponse(200, { input: null });
         if (input) session.offeredInput = input;
         return jsonResponse(200, { input: input ?? null });
+      }
+      if (req.method === "POST" && subpath === "progress") {
+        return await this.opts.store.inbox.withRun(session.lease, () => this.handleProgress(req, session));
       }
       if (req.method === "POST" && subpath === "rpc") {
         return await this.opts.store.inbox.withRun(session.lease, () => this.handleRpc(req, session));
@@ -728,7 +722,7 @@ export class AgentGate {
     if (progress === "stop")
       throw session.toolInterruption?.state === "stopped" ? session.toolInterruption : new AgentInterruption("no_progress");
     const available = this.availableTools(session);
-    const rawTools = session.greeting ? undefined : asArray(body.tools)?.filter((tool) => isToolOfferedToSession(tool, available));
+    const rawTools = asArray(body.tools)?.filter((tool) => isToolOfferedToSession(tool, available));
     const requestedMax =
       typeof body.max_completion_tokens === "number" && Number.isFinite(body.max_completion_tokens)
         ? Math.trunc(body.max_completion_tokens)
@@ -740,7 +734,11 @@ export class AgentGate {
     const limit = stepOutputLimit(session, metadata.maxTokens);
     const maxTokens = Math.max(1, Math.min(requestedMax, limit));
     const think =
-      session.think && !session.outputRecovery && body.reasoning_effort !== "none" && asObject(body.thinking)?.type !== "disabled";
+      session.think &&
+      !session.outputRecovery &&
+      body.reasoning_effort !== "none" &&
+      body.reasoning_effort !== "off" &&
+      asObject(body.thinking)?.type !== "disabled";
 
     const offered = session.offeredInput;
     const latest = messages.at(-1);
@@ -757,11 +755,7 @@ export class AgentGate {
         "The same tool calls returned the same results twice. Reuse those results and change the next step. If you cannot proceed, state the specific missing input.",
       );
     }
-    const withHint = (hint: string): RoutedChatMessage[] => {
-      const first = messages[0];
-      if (first?.role === "system") return [{ ...first, content: `${first.content}\n${hint}` }, ...messages.slice(1)];
-      return [{ role: "system", content: hint }, ...messages];
-    };
+    const withHint = (hint: string): RoutedChatMessage[] => [...messages, { role: "system", content: hint }];
     const userHash = createHash("sha256").update(`${session.city}${session.asker}`).digest("hex").slice(0, 16);
     const request: AgentChatRequest = {
       messages: hints.length ? withHint(hints.join("\n")) : messages,
@@ -787,6 +781,7 @@ export class AgentGate {
         else delete session.previousReply;
       }
       const now = this.now();
+      const awaitingVerification = Boolean(session.lease && toolCalls.length === 0 && this.opts.store.recap(session.jobId));
       this.opts.store.appendEvent(
         session.jobId,
         "assistant",
@@ -797,7 +792,7 @@ export class AgentGate {
           tokens: used,
           usage,
           calls: toolCalls.length,
-          ...(session.lease && toolCalls.length === 0 ? { awaitingVerification: true } : {}),
+          ...(awaitingVerification ? { awaitingVerification: true } : {}),
         },
         now,
       );
@@ -1056,26 +1051,19 @@ export class AgentGate {
     brief: string,
     active: AbortSignal,
     budget: number,
-    purpose: "tool" | "memory",
+    purpose: "tool",
   ) {
     const { session } = opts;
     const store = this.opts.store;
-    const review = purpose === "memory";
-    const { lease, ...detached } = session;
+    const { lease } = session;
     const check = () => {
       active.throwIfAborted();
-      if (review) {
-        const job = store.getJob(session.jobId);
-        if (!lease || !job || job.taskId !== lease.taskId || job.state !== "done" || !job.payer || job.payer !== session.asker)
-          throw new AgentInterruption("runtime");
-      } else {
-        store.inbox.assertCurrent(lease);
-        if (session.parkedApproval || session.stepsUsed + 1 >= session.stepCap) throw new AgentInterruption("turn_steps");
-      }
+      store.inbox.assertCurrent(lease);
+      if (session.parkedApproval || session.stepsUsed + 1 >= session.stepCap) throw new AgentInterruption("turn_steps");
     };
     check();
     let text: string | undefined;
-    const token = this.issueToken(review ? detached : session, async (req) => {
+    const token = this.issueToken(session, async (req) => {
       this.revokeToken(token);
       const body = await readJsonBody(req);
       const messages = parseIncomingMessages(body.messages);
@@ -1084,16 +1072,13 @@ export class AgentGate {
       if (!messages.length || asArray(body.tools)?.length || !body.stream) return openAiError(400, "Invalid subagent request.");
       check();
       this.checkBudget(session.asker);
-      if (!review) {
-        session.stepsUsed++;
-        store.updateJob(session.jobId, { stepsUsed: session.stepsUsed, updatedAt: this.now() });
-      }
+      session.stepsUsed++;
+      store.updateJob(session.jobId, { stepsUsed: session.stepsUsed, updatedAt: this.now() });
       const answer = await this.opts.callModel(session.jobId, {
         messages,
         slot: session.slot,
         think: false,
         purpose,
-        ...(review ? { timeoutMs: opts.timeoutMs } : {}),
         maxTokens: Math.min(2048, session.defaultStepTokens, available),
         user: createHash("sha256")
           .update(session.city + session.asker)
@@ -1102,11 +1087,9 @@ export class AgentGate {
         onTextDelta: () => undefined,
       });
       const { used, usage } = this.recordUsage(session.asker, messages, answer);
-      if (!review) {
-        session.tokensUsed += used;
-        store.inbox.assertCurrent(lease);
-        store.updateJob(session.jobId, { tokensUsed: session.tokensUsed, updatedAt: this.now() });
-      } else check();
+      session.tokensUsed += used;
+      store.inbox.assertCurrent(lease);
+      store.updateJob(session.jobId, { tokensUsed: session.tokensUsed, updatedAt: this.now() });
       if (answer.cut || answer.calls?.length || !answer.text.trim() || Buffer.byteLength(answer.text) > 32768 || used > budget)
         throw new AgentInterruption("output");
       text = answer.text.trim();
@@ -1138,6 +1121,37 @@ export class AgentGate {
     } finally {
       this.revokeToken(token);
     }
+  }
+
+  private async handleProgress(req: Request, session: GateRunSession): Promise<Response> {
+    const body = await readJsonBody(req);
+    this.opts.store.inbox.assertCurrent();
+    const kind = body.kind === "tool_call" || body.kind === "tool_result" ? body.kind : undefined;
+    const tool = typeof body.tool === "string" ? body.tool.trim() : "";
+    if (!kind || !tool || tool.startsWith("pol_")) {
+      return jsonResponse(400, { ok: false, error: "progress requires kind (tool_call|tool_result) and non-pol tool name" });
+    }
+    const callId = typeof body.callId === "string" && body.callId.trim() !== "" ? body.callId.trim() : `pi_${randomUUID().slice(0, 8)}`;
+    const state = this.progressState(session);
+    if (kind === "tool_call") {
+      if (!state.calls.has(callId)) {
+        state.calls.add(callId);
+        this.opts.store.appendEvent(session.jobId, "tool_call", { callId, tool, input: body.input ?? {} }, this.now());
+      }
+      return jsonResponse(200, { ok: true, callId });
+    }
+    if (!state.results.has(callId)) {
+      state.results.add(callId);
+      const isError = body.isError === true;
+      const summary = body.result;
+      this.opts.store.appendEvent(
+        session.jobId,
+        "tool_result",
+        { callId, tool, result: isError ? { error: summary } : { output: summary } },
+        this.now(),
+      );
+    }
+    return jsonResponse(200, { ok: true, callId });
   }
 
   private async handleRpc(req: Request, session: GateRunSession): Promise<Response> {
@@ -1299,9 +1313,13 @@ export class AgentGate {
       });
     }
 
+    const wasTainted = this.opts.taint.current(session.jobId).kind === "readers";
     this.opts.store.appendEvent(session.jobId, "tool_call", { callId, tool: canonical, input: args }, this.now());
     try {
       const output = await toolDef.execute(args, toolCtx);
+      if (!wasTainted && this.opts.taint.current(session.jobId).kind === "readers") {
+        await session.onTaintTransition?.();
+      }
       const result = canonical === "search_records" ? searchIndex(output) : output;
       if (result instanceof PublicationApproval) {
         const pending = { callId: result.callId, tool: canonical, input: JSON.stringify(args) };
@@ -1398,6 +1416,7 @@ function renderPiBridge(tools: ReadonlyMap<string, AgentTool>, opts: PiBridgeOpt
     "export default function polBridge(pi) {",
     "  if (typeof pi?.registerTool !== 'function') return;",
     PI_TOOL_PREVIEW,
+    PI_LIVE_PROGRESS,
     PI_LIVE_INPUT,
     PI_IMAGE_CONTEXT,
     ...registrations,
@@ -1440,13 +1459,26 @@ function buildPiModelsJson(gateUrl: string, target: ModelTarget, session: GateRu
   );
 }
 
-function buildPiSettingsJson(think: boolean, target: ModelTarget, search: boolean): string {
+function resolveThinkingLevel(
+  session: Pick<GateRunSession, "think" | "routine" | "hasAttachments" | "slot">,
+  prompt: string,
+  target: ModelTarget,
+  isRecap: boolean,
+): "off" | "low" | "high" {
+  if (!session.think || modelMetadata(target).reasoning === false) return "off";
+  if (isRecap || session.routine || session.hasAttachments) return "high";
+  const clean = prompt.trim();
+  if (clean.length >= 160 || clean.includes("\n")) return "high";
+  return "low";
+}
+
+function buildPiSettingsJson(thinkingLevel: "off" | "low" | "high", target: ModelTarget, search: boolean): string {
   return JSON.stringify(
     {
       defaultProvider: "pol-gate",
       ...(search ? { defaultTools: ["+codemode", "+tool_search"] } : {}),
       defaultModel: target.model,
-      defaultThinkingLevel: think && modelMetadata(target).reasoning !== false ? "high" : "off",
+      defaultThinkingLevel: thinkingLevel,
       retry: { enabled: false, provider: { maxRetries: 0 } },
       defaultProjectTrust: "always",
       quietStartup: true,
@@ -1489,6 +1521,7 @@ function parsePiStdoutEvents(
   store: AgentStore,
   jobId: string,
   now: () => number,
+  reported?: { readonly calls: ReadonlySet<string>; readonly results: ReadonlySet<string> },
 ): {
   readonly text: string;
   readonly interruption?: AgentInterruption;
@@ -1510,21 +1543,25 @@ function parsePiStdoutEvents(
 
     if (ev.type === "tool_execution_start" && typeof ev.toolName === "string" && !ev.toolName.startsWith("pol_")) {
       const callId = typeof ev.toolCallId === "string" ? ev.toolCallId : `pi_${randomUUID().slice(0, 8)}`;
-      store.appendEvent(jobId, "tool_call", { callId, tool: ev.toolName, input: ev.args ?? {} }, now());
+      if (!reported?.calls.has(callId)) {
+        store.appendEvent(jobId, "tool_call", { callId, tool: ev.toolName, input: ev.args ?? {} }, now());
+      }
       continue;
     }
 
     if (ev.type === "tool_execution_end" && typeof ev.toolName === "string" && !ev.toolName.startsWith("pol_")) {
       const callId = typeof ev.toolCallId === "string" ? ev.toolCallId : `pi_${randomUUID().slice(0, 8)}`;
       toolFailed = ev.isError === true;
-      const resObj = asObject(ev.result);
-      const summary = resObj ? flattenContent(resObj.content) || resObj : ev.result;
-      store.appendEvent(
-        jobId,
-        "tool_result",
-        { callId, tool: ev.toolName, result: ev.isError === true ? { error: summary } : { output: summary } },
-        now(),
-      );
+      if (!reported?.results.has(callId)) {
+        const resObj = asObject(ev.result);
+        const summary = resObj ? flattenContent(resObj.content) || resObj : ev.result;
+        store.appendEvent(
+          jobId,
+          "tool_result",
+          { callId, tool: ev.toolName, result: ev.isError === true ? { error: summary } : { output: summary } },
+          now(),
+        );
+      }
       continue;
     }
 
@@ -1555,11 +1592,22 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
     citySite && apps.length
       ? {
           command: "pol",
-          args: ["mcp", "--city", citySite, "--apps", apps.join(","), "--pass", JSON.stringify({ allow: apps, effects: ["read"] })],
+          args: [
+            "mcp",
+            "--compact",
+            "--city",
+            citySite,
+            "--apps",
+            apps.join(","),
+            "--pass",
+            JSON.stringify({ allow: apps, effects: ["read"] }),
+          ],
           exposure: "deferred",
-          description: "Read public city data. Search by app and command in English, for example archive index or events list.",
+          description: "Read public city data via pol.apps, pol.describe, and pol.call.",
         }
       : undefined;
+  const thinkingLevel = resolveThinkingLevel(opts.session, opts.prompt, target, Boolean(opts.store.recap(opts.session.jobId)));
+  opts.session.thinkingLevel = thinkingLevel;
   const bridgeFiles: readonly SandboxStagedFile[] = [
     { path: ".pol/pi-output.mjs", bytes: new Uint8Array(Buffer.from(PI_OUTPUT_FILTER, "utf8")) },
     {
@@ -1576,7 +1624,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
     },
     {
       path: ".pol/agent-dir/settings.json",
-      bytes: new Uint8Array(Buffer.from(buildPiSettingsJson(opts.session.think, target, Boolean(pol)), "utf8")),
+      bytes: new Uint8Array(Buffer.from(buildPiSettingsJson(thinkingLevel, target, Boolean(pol)), "utf8")),
     },
     {
       path: ".pol/agent-dir/mcp.json",
@@ -1627,9 +1675,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
   };
   const jobToken = opts.gate.issueToken(opts.session);
   try {
-    const sessionArgs = opts.session.greeting
-      ? "--no-session --no-tools --no-skills --no-extensions --no-mcp --no-context-files"
-      : `--session ./.pi/session.jsonl -e ./.pol/pol-bridge.mjs --skill /opt/pol-agent/skills${hasBotSkills ? ` --skill ./${BOT_SKILL_DIR}` : ""}`;
+    const sessionArgs = `--session ./.pi/session.jsonl -e ./.pol/pol-bridge.mjs --skill /opt/pol-agent/skills${hasBotSkills ? ` --skill ./${BOT_SKILL_DIR}` : ""}`;
     const execRes = await opts.sandbox.exec({
       language: "sh",
       code: [
@@ -1674,7 +1720,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
     }
 
     opts.store.inbox.assertCurrent(opts.session.lease);
-    const parsed = parsePiStdoutEvents(execRes.stdout, opts.store, opts.session.jobId, now);
+    const parsed = parsePiStdoutEvents(execRes.stdout, opts.store, opts.session.jobId, now, opts.gate.liveProgressFor(opts.session));
     if (opts.session.parkedApproval) {
       return {
         text: parsed.text,

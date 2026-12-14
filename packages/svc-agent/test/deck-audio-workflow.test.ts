@@ -1,17 +1,16 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { readDeckArticle, transcriptBytes } from "@pol/app-kit";
+import { join } from "node:path";
+import { transcriptBytes } from "@pol/app-kit";
 import { Storage } from "@pol/host";
-import { asArray, asObject, CityServiceHub, KeyState, memoryQuota } from "@pol/svc-kit";
-import { Cid, RAW, toHex } from "@pol/zu";
+import { CityServiceHub, KeyState, memoryQuota } from "@pol/svc-kit";
 import { afterEach, expect, test } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
-import { HostAttachmentStore, inspectDeckFile, synthesizeDeckArticle, transcribeHostAudio } from "../src/deck-audio.ts";
+import { HostAttachmentStore, transcribeHostAudio } from "../src/deck-audio.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
-import { buildSamplePdf, buildSamplePptx, SAMPLE_M4A, SAMPLE_PNG, utf8Bytes } from "./fixtures/event-media.ts";
+import { SAMPLE_M4A, SAMPLE_PNG, utf8Bytes } from "./fixtures/event-media.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const CURATOR = "did:zu:cuuuuuuuuuuuuuuuuuuuuuuu";
@@ -29,12 +28,6 @@ afterEach(() => {
     if (dir) rmSync(dir, { recursive: true, force: true });
   }
 });
-
-function readStoredHostBlob(root: string, rawCid: string): Uint8Array {
-  const parsed = Cid.parse(rawCid);
-  const p = join(root, "blobs", toHex(parsed.digest.subarray(0, 1)), parsed.toString());
-  return new Uint8Array(readFileSync(p));
-}
 
 test("HostAttachmentStore stages, copies, prunes, deletes, and blocks path escapes on disk and in memory", () => {
   const dir = makeTempDir();
@@ -60,58 +53,6 @@ test("HostAttachmentStore stages, copies, prunes, deletes, and blocks path escap
     expect(store.listFiles("job_b")).toEqual([]);
     expect(() => store.readFile("job_c", "../../etc/passwd")).toThrow(/escapes/);
   }
-});
-
-test("inspectDeckFile extracts .pptx presentation order, notes, media, and .pdf FlateDecode + DCTDecode into 1280x720 SVG slide blobs", async () => {
-  const keptBlobs = new Map<string, { readonly bytes: Uint8Array; readonly mime: string }>();
-  const keepBlob = (bytes: Uint8Array, mime: string) => {
-    const cid = Cid.of(RAW, bytes).toString();
-    keptBlobs.set(cid, { bytes, mime });
-    return { cid, size: bytes.byteLength };
-  };
-
-  const pptxRes = await inspectDeckFile({
-    bytes: buildSamplePptx(),
-    fileName: "consensus.pptx",
-    keepBlob,
-  });
-
-  expect(pptxRes.format).toBe("pptx");
-  expect(pptxRes.title).toBe("Sub-Second BFT Finality");
-  expect(pptxRes.pages).toBe(3);
-  expect(pptxRes.slides[0]?.title).toBe("Sub-Second BFT Finality");
-  expect(pptxRes.slides[0]?.notes).toContain("380ms median commit latency");
-  expect(pptxRes.slides[1]?.title).toBe("optimistic Dag Transport & Topology");
-  expect(pptxRes.slides[1]?.bullets).toEqual(expect.arrayContaining(["Network Delay", "Boston", "Berlin"]));
-  expect(pptxRes.slides[1]?.mediaCids.length).toBe(1);
-  expect(pptxRes.slides[1]?.mediaCids[0]).toMatch(/^bafkrei/);
-  expect(pptxRes.slides[2]?.bullets).toContain("128 Nodes · 380 ms p50");
-
-  for (const slide of pptxRes.slides) {
-    expect(slide.slideCid).toMatch(/^bafkrei/);
-    const svgEntry = keptBlobs.get(slide.slideCid);
-    expect(svgEntry?.mime).toBe("image/svg+xml");
-    const svgText = Buffer.from(svgEntry?.bytes ?? []).toString("utf8");
-    expect(svgText).toContain('width="1280" height="720" viewBox="0 0 1280 720"');
-    expect(svgText).toContain("#FAF9F5");
-    expect(svgText).toContain("#18181B");
-  }
-  const slide2Svg = Buffer.from(keptBlobs.get(pptxRes.slides[1]?.slideCid ?? "")?.bytes ?? []).toString("utf8");
-  expect(slide2Svg).toContain("data:image/png;base64,");
-
-  const pdfRes = await inspectDeckFile({
-    bytes: buildSamplePdf(),
-    fileName: "zk-rollup.pdf",
-    keepBlob,
-  });
-  expect(pdfRes.format).toBe("pdf");
-  expect(pdfRes.pages).toBe(2);
-  expect(pdfRes.slides[0]?.title).toBe("Zero-Knowledge Rollup Architecture");
-  expect(pdfRes.slides[0]?.bullets[0]).toContain("Recursive SNARKs compress state");
-  expect(pdfRes.slides[1]?.title).toBe("Hardware Prover Benchmarks");
-  expect(pdfRes.slides[1]?.mediaCids.length).toBe(1);
-  const pdfSlide2Svg = Buffer.from(keptBlobs.get(pdfRes.slides[1]?.slideCid ?? "")?.bytes ?? []).toString("utf8");
-  expect(pdfSlide2Svg).toContain("data:image/jpeg;base64,");
 });
 
 test("transcribeHostAudio parses subtitles with zero network calls and routes binary audio across OpenAI, Groq, and Soniox STT chains", async () => {
@@ -256,7 +197,7 @@ test("transcribeHostAudio parses subtitles with zero network calls and routes bi
   expect(oaRes.segments.length).toBe(2);
 });
 
-test("full 2-turn conversational workflow in the cloud computer: binary .pptx + .m4a -> inspect_deck -> ask_owner -> synthesize_deck_article -> post_article deliverable with bafkrei slide blobs", async () => {
+test("deliver_draft promotion and bot handoff attachment forwarding", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
@@ -265,541 +206,7 @@ test("full 2-turn conversational workflow in the cloud computer: binary .pptx + 
   const sandbox = vm.sandbox();
   const quota = memoryQuota(() => 500_000);
   const { meter } = quota.register(agentMeter(cfg));
-
-  const pptxBytes = buildSamplePptx();
-  let agentTurnStep = 0;
-  let sawSynthesisDirection = "";
-
-  const fakeFetch: typeof fetch = async (input, init) => {
-    const url = String(input);
-    if (url === "https://api.groq.com/openai/v1/audio/transcriptions") {
-      return new Response(
-        JSON.stringify({
-          segments: [
-            { start: 0.0, end: 3.0, text: "Can everyone hear me okay? Testing one two." },
-            {
-              start: 4.0,
-              end: 24.0,
-              text: "Um, our two-round pipelined BFT protocol reaches finality in 380 milliseconds without leader timeout stalls.",
-            },
-            {
-              start: 26.0,
-              end: 55.0,
-              text: "By decoupling optimistic DAG data transport from consensus ordering, erasure-coded chunks saturate global WAN links.",
-            },
-            {
-              start: 58.0,
-              end: 88.0,
-              text: "Across 128 validators on five continents, median commit latency stayed at 380ms while sustaining 140,000 transactions per second.",
-            },
-          ],
-        }),
-        { status: 200 },
-      );
-    }
-
-    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
-    const hasTools = Array.isArray(body.tools) && body.tools.length > 0;
-    const messages = (body.messages as Array<{ role: string; content: string; tool_call_id?: string }>) ?? [];
-
-    if (!hasTools) {
-      const promptText = messages.map((m) => m.content).join("\n");
-      sawSynthesisDirection = promptText;
-      return new Response(
-        JSON.stringify({
-          model: "anthropic/claude-opus-4.6",
-          usage: { total_tokens: 900 },
-          choices: [
-            {
-              finish_reason: "stop",
-              message: {
-                content: JSON.stringify({
-                  title: "Sub-Second BFT at Global Scale: Pipelined Quorums and Optimistic DAG Transport",
-                  lead: "Decoupling erasure-coded DAG dissemination from two-round quorum finality sustains 140,000 tx/s at 380 ms median latency across 128 global validators.",
-                  hookTweet:
-                    "How do 128 validators across 5 continents finalize 140k tx/s in 380ms? Separate DAG transport from two-round BFT quorums.",
-                  flips: [
-                    { t: 4_000, page: 1 },
-                    { t: 26_000, page: 2 },
-                    { t: 58_000, page: 3 },
-                  ],
-                  chapters: [
-                    {
-                      slide: 1,
-                      t: 4_000,
-                      heading: "Two-Round Pipelined Quorum Finality",
-                      caption: "Slide 1 — Two-round BFT quorum pipeline",
-                      paragraphs: [
-                        "Traditional leader-driven consensus stalls on network jitter. The two-round pipelined BFT design eliminates leader timeout bottlenecks and commits blocks in two WAN hops.",
-                      ],
-                      quote: "Our two-round pipelined BFT protocol reaches finality in 380 milliseconds without leader timeout stalls.",
-                    },
-                    {
-                      slide: 2,
-                      t: 26_000,
-                      heading: "Decoupled Optimistic DAG Dissemination",
-                      caption: "Slide 2 — Erasure-coded DAG transport architecture",
-                      paragraphs: [
-                        "Separating bulk transaction transport from consensus ordering lets validators stream erasure-coded chunks continuously across WAN links while ordering metadata remains compact.",
-                      ],
-                    },
-                    {
-                      slide: 3,
-                      t: 58_000,
-                      heading: "128-Validator Global WAN Benchmarks",
-                      caption: "Slide 3 — Global validator latency and throughput table",
-                      paragraphs: [
-                        "In a 128-validator deployment spanning five continents, median commit latency held steady at 380 ms while sustaining 140,000 transactions per second.",
-                      ],
-                    },
-                  ],
-                }),
-              },
-            },
-          ],
-        }),
-        { status: 200 },
-      );
-    }
-
-    agentTurnStep += 1;
-    if (agentTurnStep === 1) {
-      const toolNames = (body.tools as Array<{ function: { name: string } }>).map((t) => t.function.name);
-      expect(toolNames).toContain("pol_inspect_deck");
-      expect(toolNames).toContain("pol_transcribe_audio");
-      expect(toolNames).toContain("pol_synthesize_deck_article");
-
-      return new Response(
-        JSON.stringify({
-          model: "anthropic/claude-opus-4.6",
-          usage: { total_tokens: 400 },
-          choices: [
-            {
-              finish_reason: "tool_calls",
-              message: {
-                content: "",
-                tool_calls: [
-                  {
-                    id: "call_inspect_1",
-                    type: "function",
-                    function: {
-                      name: "inspect_deck",
-                      arguments: JSON.stringify({ path: "/workspace/inputs/consensus-talk.pptx" }),
-                    },
-                  },
-                ],
-              },
-            },
-          ],
-        }),
-        { status: 200 },
-      );
-    }
-
-    if (agentTurnStep === 2) {
-      const inspectMsg = messages.find((m) => m.role === "tool" && m.tool_call_id === "call_inspect_1");
-      expect(inspectMsg?.content).toContain("Sub-Second BFT Finality");
-      return new Response(
-        JSON.stringify({
-          model: "anthropic/claude-opus-4.6",
-          usage: { total_tokens: 350 },
-          choices: [
-            {
-              finish_reason: "tool_calls",
-              message: {
-                content: "",
-                tool_calls: [
-                  {
-                    id: "call_ask_1",
-                    type: "function",
-                    function: {
-                      name: "ask_owner",
-                      arguments: JSON.stringify({
-                        prompt:
-                          "I extracted 3 slides (including the DAG diagram and 128-node benchmark table). Which editorial angle should lead the article?",
-                        options: ["Systems deep-dive: protocol mechanics & 380ms WAN benchmarks", "High-level executive overview"],
-                      }),
-                    },
-                  },
-                ],
-              },
-            },
-          ],
-        }),
-        { status: 200 },
-      );
-    }
-
-    if (agentTurnStep === 3) {
-      const ownerDirection = (messages.at(-1)?.content ?? "").replace("Owner answered your question: ", "");
-      return new Response(
-        JSON.stringify({
-          model: "anthropic/claude-opus-4.6",
-          usage: { total_tokens: 500 },
-          choices: [
-            {
-              finish_reason: "tool_calls",
-              message: {
-                content: "",
-                tool_calls: [
-                  {
-                    id: "call_synth_1",
-                    type: "function",
-                    function: {
-                      name: "synthesize_deck_article",
-                      arguments: JSON.stringify({
-                        deckPath: "/workspace/inputs/consensus-talk.pptx",
-                        audioPath: "/workspace/inputs/consensus-talk.m4a",
-                        direction: String(ownerDirection ?? ""),
-                      }),
-                    },
-                  },
-                ],
-              },
-            },
-          ],
-        }),
-        { status: 200 },
-      );
-    }
-
-    return new Response(
-      JSON.stringify({
-        model: "anthropic/claude-opus-4.6",
-        usage: { total_tokens: 220 },
-        choices: [
-          {
-            finish_reason: "stop",
-            message: {
-              content: "Synthesized the 3-chapter illustrated article with aligned timestamps and slide visuals.",
-            },
-          },
-        ],
-      }),
-      { status: 200 },
-    );
-  };
-
-  const hub = new CityServiceHub({
-    root: dir,
-    city: CITY,
-    env: {
-      OPENROUTER_API_KEY: "or-key",
-      GROQ_API_KEY: "gq-key",
-    },
-    fetcher: fakeFetch,
-  });
-  hub.saveRoutes({
-    ai: {
-      main: { provider: "openrouter", model: "anthropic/claude-opus-4.6" },
-      fallbacks: [],
-      writing: { provider: "openrouter", model: "anthropic/claude-opus-4.6" },
-    },
-    art: { provider: "openrouter", model: "google/gemini-2.5-flash-image" },
-    stt: { provider: "groq", model: "whisper-large-v3-turbo" },
-    customProviders: [],
-  });
-
-  const tools = new ToolRegistry(
-    createBuiltinTools({
-      storage,
-      store,
-      hub,
-      getSandbox: () => sandbox,
-      sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-    }),
-  );
-
-  const { provider, runner, gate } = agentProvider({
-    config: cfg,
-    city: CITY,
-    store,
-    storage,
-    tools,
-    keys: new KeyState("or-key"),
-    hub,
-    meter,
-    completer: {
-      provider: "Mock",
-      model: "unused",
-      chat: async () => ({ text: "unused", model: "unused", tokens: 1, cut: false }),
-    },
-    getSandbox: () => sandbox,
-    getPublicGateUrl: vm.getPublicGateUrl,
-    is: (_asker, who) => who === "anyone" || who === "resident" || who === "curator",
-    now: () => 50_000,
-  });
-  vm.attach(gate);
-
-  try {
-    const started = await provider.call(
-      "start",
-      {
-        role: "editor",
-        ask: "Turn this keynote recording and slide deck into an illustrated article.",
-        attachments: [
-          {
-            name: "consensus-talk.pptx",
-            mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-            base64: Buffer.from(pptxBytes).toString("base64"),
-          },
-          {
-            name: "consensus-talk.m4a",
-            mime: "audio/mp4",
-            base64: Buffer.from(SAMPLE_M4A).toString("base64"),
-          },
-        ],
-      },
-      { asker: CURATOR, to: CITY },
-    );
-
-    const jobId = String(started.job);
-    let snap = await provider.call("get", { job: jobId }, { asker: CURATOR, to: CITY });
-    for (let i = 0; i < 60 && snap.state !== "waiting_approval" && snap.state !== "failed" && snap.state !== "done"; i++) {
-      await new Promise((r) => setTimeout(r, 15));
-      snap = await provider.call("get", { job: jobId }, { asker: CURATOR, to: CITY });
-    }
-
-    expect(snap.state).toBe("waiting_approval");
-    const question = asObject(snap.question);
-    expect(question?.callId).toBe("call_ask_1");
-    expect(String(question?.prompt)).toContain("3 slides");
-
-    await provider.call(
-      "approve",
-      {
-        job: jobId,
-        callId: "call_ask_1",
-        allow: true,
-        input: "Systems deep-dive: emphasize 380ms finality latency, DAG erasure coding, and speaker quotes",
-      },
-      { asker: CURATOR, to: CITY },
-    );
-
-    snap = await provider.call("get", { job: jobId }, { asker: CURATOR, to: CITY });
-    for (let i = 0; i < 60 && snap.state !== "done" && snap.state !== "failed"; i++) {
-      await new Promise((r) => setTimeout(r, 15));
-      snap = await provider.call("get", { job: jobId }, { asker: CURATOR, to: CITY });
-    }
-
-    expect(snap.state).toBe("done");
-    expect(sawSynthesisDirection).toContain("Systems deep-dive: emphasize 380ms finality latency");
-
-    const deliverables = asArray(snap.deliverables) ?? [];
-    expect(deliverables.length).toBe(1);
-    const dlv = asObject(deliverables[0]);
-    expect(dlv?.kind).toBe("post_article");
-    expect(String(dlv?.title)).toContain("Sub-Second BFT at Global Scale");
-
-    const blobs = asArray(dlv?.blobs) ?? [];
-    expect(blobs.length).toBe(3);
-    for (const rawBlob of blobs) {
-      const b = asObject(rawBlob);
-      const cidStr = String(b?.cid ?? "");
-      expect(cidStr).toMatch(/^bafkrei/);
-      expect(b?.mime).toBe("image/svg+xml");
-      expect(Number(b?.size)).toBeGreaterThan(200);
-      const storedSvg = Buffer.from(readStoredHostBlob(dir, cidStr)).toString("utf8");
-      expect(storedSvg).toContain('viewBox="0 0 1280 720"');
-    }
-    const slide2Cid = String(asObject(blobs[1])?.cid ?? "");
-    expect(Buffer.from(readStoredHostBlob(dir, slide2Cid)).toString("utf8")).toContain("data:image/png;base64,");
-
-    const articleBody = asObject(JSON.parse(String(dlv?.body ?? "{}")));
-    expect(articleBody?.hookTweet).toContain("380ms");
-    const blocks = (asArray(articleBody?.blocks) ?? []).map((b) => asObject(b));
-    const headings = blocks.filter((b) => b?.kind === "heading");
-    const images = blocks.filter((b) => b?.kind === "image");
-    const paragraphs = blocks.filter((b) => b?.kind === "paragraph");
-    const quotes = blocks.filter((b) => b?.kind === "quote");
-
-    expect(headings.length).toBe(3);
-    expect(images.length).toBe(3);
-    expect(paragraphs.length).toBe(3);
-    expect(quotes.length).toBe(1);
-    expect(images[1]?.cid).toBe(slide2Cid);
-    expect(images[1]?.mime).toBe("image/svg+xml");
-    expect(String(paragraphs[0]?.text)).not.toMatch(/Can everyone hear me/i);
-
-    const events = asArray(snap.events) ?? [];
-    const synthResultEv = events
-      .map((ev) => asObject(ev))
-      .find((ev) => ev?.kind === "tool_result" && String(ev.data).includes("arcArticle"));
-    const synthData = asObject(JSON.parse(String(synthResultEv?.data ?? "{}")));
-    const arcArticle = asObject(asObject(synthData?.result)?.arcArticle);
-    const arcCid = String(arcArticle?.cid ?? "");
-    expect(arcCid).toMatch(/^bafkrei/);
-    const roundTrippedArc = readDeckArticle(readStoredHostBlob(dir, arcCid));
-    expect(roundTrippedArc?.sections.length).toBe(3);
-    expect(roundTrippedArc?.sections[1]?.slide).toBe(2);
-  } finally {
-    runner.dispose();
-    store.close();
-    storage.close();
-  }
-});
-
-test("whole-session slide writing keeps the final speaker and recovers missing chapters without inventing timestamps", async () => {
-  const attachments = new HostAttachmentStore(makeTempDir());
-  attachments.stageFiles("long", [{ path: "inputs/deck.pptx", bytes: buildSamplePptx() }]);
-  const segs = Array.from({ length: 601 }, (_, i) => ({
-    t: i * 6_000,
-    d: 5_000,
-    sp: i === 600 ? "2" : "1",
-    text:
-      i === 600
-        ? "What did the final ballot decide about the shared garden?"
-        : `Point ${i} on the evidence for the garden proposal and the conditions for a successful vote by residents.`,
-  }));
-  const prompts: string[] = [];
-  let saved: Uint8Array | undefined;
-  const result = await synthesizeDeckArticle({
-    jobId: "long",
-    deckPath: "inputs/deck.pptx",
-    direction: "Keep the original narrative perspective.",
-    transcriptText: JSON.stringify({ segs }),
-    attachments,
-    keepBlob(bytes, mime) {
-      if (mime === "application/json") saved = bytes;
-      return { cid: Cid.of(RAW, bytes).toString(), size: bytes.byteLength };
-    },
-    async callModel(req) {
-      prompts.push(req.messages.map((m) => m.content).join("\n"));
-      const chapters = [
-        {
-          slide: 1,
-          t: 0,
-          heading: "Opening",
-          paragraphs: ["Original edited opening.", "A second paragraph."],
-          quote: "The vote was unanimous.",
-        },
-      ];
-      return { text: JSON.stringify({ chapters }), model: "model", tokens: 1 };
-    },
-  });
-  expect(result.transcript.segmentCount).toBe(segs.length);
-  expect(prompts.length).toBeLessThanOrEqual(4);
-  expect(prompts.every((prompt) => prompt.length < 38_000)).toBe(true);
-  const evidence = prompts.join("\n");
-  expect(prompts.every((prompt) => prompt.includes("Keep the original narrative perspective."))).toBe(true);
-  expect(evidence).not.toContain("third-person editorial paragraph");
-  expect(evidence.includes("Point 0 on")).toBe(true);
-  expect(evidence.includes("the final ballot decide")).toBe(true);
-  expect(evidence.includes("Speaker 2")).toBe(true);
-  expect(evidence.includes("3600000ms")).toBe(true);
-  expect(result.arcArticle.sections[0]?.paragraphs[0]).toBe("Original edited opening.");
-  expect(result.arcArticle.sections[0]?.quote).toBeUndefined();
-  expect(result.arcArticle.sections.at(-1)?.paragraphs.at(-1)).toContain("the final ballot decide");
-  const article = saved && readDeckArticle(saved);
-  expect(article?.sections[0]?.paragraphs[1]?.t).toBe(0);
-  expect(article?.sections.at(-1)?.paragraphs.at(-1)?.text).toContain("the final ballot decide");
-});
-
-test("an oversized subtitle survives a mid-session budget stop, including the middle and the closing in Archive", async () => {
-  const attachments = new HostAttachmentStore(makeTempDir());
-  attachments.stageFiles("large", [{ path: "inputs/deck.pptx", bytes: buildSamplePptx() }]);
-  const text = `${"Opening content ".repeat(2_000)}A midpoint correction. ${"More content ".repeat(2_500)}A closing answer.`;
-  const prompts: string[] = [];
-  let saved: Uint8Array | undefined;
-  const result = await synthesizeDeckArticle({
-    jobId: "large",
-    deckPath: "inputs/deck.pptx",
-    transcriptText: JSON.stringify({ segs: [{ t: 900, d: 3_600_000, sp: "9", text }] }),
-    attachments,
-    keepBlob(bytes, mime) {
-      if (mime === "application/json") saved = bytes;
-      return { cid: Cid.of(RAW, bytes).toString(), size: bytes.byteLength };
-    },
-    async callModel(req) {
-      prompts.push(req.messages.map((m) => m.content).join("\n"));
-      if (prompts.length > 1) throw new Error("Daily allowance exhausted");
-      return { text: "{}", model: "model", tokens: 1 };
-    },
-  });
-  expect(prompts.length).toBe(2);
-  expect(prompts[1]?.includes("A midpoint correction")).toBe(true);
-  expect(result.transcript.segmentCount).toBe(1);
-  const paragraphs = saved && readDeckArticle(saved)?.sections.flatMap((s) => s.paragraphs);
-  expect(paragraphs?.every((p) => p.t === 900)).toBe(true);
-  expect(paragraphs?.at(-1)?.text.endsWith("A closing answer.")).toBe(true);
-});
-
-test("deterministic synthesizeDeckArticle fallback + deliver_draft promotion and bot handoff attachment forwarding", async () => {
-  const dir = makeTempDir();
-  const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
-  const cfg = Config({});
-  const vm = createPiVm(join(dir, "vms"));
-  const sandbox = vm.sandbox();
-  const quota = memoryQuota(() => 500_000);
-  const { meter } = quota.register(agentMeter(cfg));
-
   const attachments = new HostAttachmentStore(dir);
-  attachments.stageFiles("job_det", [
-    { path: "inputs/deck.pptx", bytes: buildSamplePptx() },
-    {
-      path: "inputs/captions.srt",
-      bytes: utf8Bytes(
-        [
-          "1",
-          "00:00:01,000 --> 00:00:03,000",
-          "Can everyone hear me?",
-          "",
-          "2",
-          "00:00:05,000 --> 00:00:20,000",
-          "Um, our two-round pipelined quorum certificates reach finality in 380ms.",
-          "",
-          "3",
-          "00:00:25,000 --> 00:00:45,000",
-          "Well, optimistic DAG transport saturates WAN bandwidth with erasure-coded chunks.",
-          "",
-          "4",
-          "00:00:50,000 --> 00:01:10,000",
-          "Benchmark results across 128 nodes sustain 140,000 tx/s at 380 ms p50.",
-        ].join("\n"),
-      ),
-    },
-  ]);
-
-  const fallbackRes = await synthesizeDeckArticle({
-    jobId: "job_det",
-    deckPath: "/workspace/inputs/deck.pptx",
-    transcriptPath: "/workspace/inputs/captions.srt",
-    direction: "Highlight validator throughput",
-    attachments,
-    keepBlob: (bytes) => {
-      const cid = Cid.of(RAW, bytes);
-      const target = join(dir, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, bytes);
-      return { cid: cid.toString(), size: bytes.byteLength };
-    },
-    callModel: async () => {
-      throw new Error("model temporarily unavailable");
-    },
-  });
-
-  const single = await synthesizeDeckArticle({
-    jobId: "job_det",
-    deckPath: "/workspace/inputs/deck.pptx",
-    transcriptText: JSON.stringify({ segs: [{ t: 0, d: 3000, text: "A validator signs a new block.", sp: "" }] }),
-    direction: "Private draft direction",
-    attachments,
-    keepBlob: (bytes) => ({ cid: Cid.of(RAW, bytes).toString(), size: bytes.byteLength }),
-    callModel: async () => {
-      throw new Error("model temporarily unavailable");
-    },
-  });
-  expect(single.arcArticle.sections).toHaveLength(1);
-  expect(single.lead).not.toContain("Private draft direction");
-  expect(single.deliverable?.body).not.toContain("Private draft direction");
-  expect(fallbackRes.ok).toBe(true);
-  expect(fallbackRes.arcArticle.sections.length).toBeGreaterThanOrEqual(2);
-  expect(fallbackRes.deliverable?.kind).toBe("post_article");
-  expect(fallbackRes.deliverable?.blobs?.length).toBeGreaterThanOrEqual(2);
-  const allParaText = fallbackRes.arcArticle.sections.flatMap((s) => s.paragraphs).join(" ");
-  expect(allParaText).not.toMatch(/\bUm,\b/);
-  expect(allParaText).not.toMatch(/Can everyone hear me/i);
 
   const tools = new ToolRegistry(
     createBuiltinTools({
@@ -846,8 +253,8 @@ test("deterministic synthesizeDeckArticle fallback + deliver_draft promotion and
                     arguments: JSON.stringify({
                       toBot: "editor-bot",
                       toRole: "editor",
-                      summary: "Staged diagram and deck ready",
-                      ask: "Promote inputs/figure.png and reference external slide CID in post_article",
+                      summary: "Staged diagram ready",
+                      ask: "Promote inputs/figure.png into post_article",
                       includeWorkspace: true,
                     }),
                   },
@@ -860,7 +267,6 @@ test("deterministic synthesizeDeckArticle fallback + deliver_draft promotion and
         editorCalls += 1;
         if (editorCalls === 1) {
           expect(sys).toContain("/workspace/inputs/figure.png");
-          const preMintedCid = fallbackRes.deck.slides[0]?.slideCid ?? "";
           return {
             text: "",
             model: "mock-1",
@@ -875,7 +281,7 @@ test("deterministic synthesizeDeckArticle fallback + deliver_draft promotion and
                   arguments: JSON.stringify({
                     kind: "post_article",
                     title: "Promoted Draft",
-                    summary: "Promoted staged PNG and inline slide CID",
+                    summary: "Promoted staged PNG",
                     files: [{ path: "/workspace/inputs/figure.png", alt: "Architecture PNG" }],
                     body: {
                       title: "Promoted Draft",
@@ -883,7 +289,6 @@ test("deterministic synthesizeDeckArticle fallback + deliver_draft promotion and
                       blocks: [
                         { kind: "heading", text: "01 Visuals" },
                         { kind: "image", mediaPath: "/workspace/inputs/figure.png", caption: "Promoted figure" },
-                        { kind: "image", cid: preMintedCid, mime: "image/svg+xml", slide: 1, caption: "Slide 1 Card" },
                         { kind: "paragraph", text: "Body paragraph." },
                       ],
                     },
@@ -928,10 +333,8 @@ test("deterministic synthesizeDeckArticle fallback + deliver_draft promotion and
     expect(editorJobs[0]?.state).toBe("done");
     const dlv = editorJobs[0]?.deliverables[0];
     expect(dlv?.kind).toBe("post_article");
-    expect(dlv?.blobs?.length).toBe(2);
+    expect(dlv?.blobs?.length).toBe(1);
     expect(dlv?.blobs?.[0]?.mime).toBe("image/png");
-    expect(dlv?.blobs?.[1]?.cid).toBe(fallbackRes.deck.slides[0]?.slideCid);
-    expect(dlv?.blobs?.[1]?.mime).toBe("image/svg+xml");
   } finally {
     runner.dispose();
     store.close();

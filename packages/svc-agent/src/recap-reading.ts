@@ -14,10 +14,3 @@ export function readRanges(lines: readonly string[]) {
   }
   return ranges;
 }
-
-export function sessionBytes(packet: Record<string, unknown>) {
-  const lines = JSON.stringify(packet, null, 2).split("\n");
-  const ranges = readRanges(lines);
-  if (ranges.length > 1) lines[0] = `{"readRanges":${JSON.stringify(ranges)},`;
-  return Buffer.from(lines.join("\n"));
-}

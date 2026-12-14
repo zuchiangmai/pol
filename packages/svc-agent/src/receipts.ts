@@ -140,11 +140,6 @@ export class AgentReceipts {
     return { goal, version: Number(last.seq), resume: inputs.every((input) => input.kind === "resume") };
   }
 
-  requestsPictures(lease: RunLease): boolean {
-    const goal = this.instructions(lease)?.goal;
-    return goal?.kind === "draft" && goal.illustrated;
-  }
-
   consume(lease: RunLease): void {
     const { jobId, taskId } = lease;
     const previous = this.latest(taskId);
@@ -299,7 +294,7 @@ export class AgentReceipts {
         this.store.appendEvent(jobId, "tool_result", { callId: row.call_id, tool, result: { published: true, type, key, cid } }, now);
         const current = this.db
           .prepare(`select 1 from agent_jobs j join agent_checks c on c.task_id = j.task_id
-          where j.id = ? and j.state = 'stopped' and c.version = ? and c.kind = 'publish'
+          where j.id = ? and j.state = 'stopped' and c.version = ? and c.kind in ('publish', 'answer')
           and (c.target is null or c.target = ?) and (c.result is null or json_extract(c.result,'$.pending') = 1)
           and exists (select 1 from agent_inputs where task_id = j.task_id and kind = 'approval' and call_id = ?
             and allowed = 1 and state in ('consumed','interrupted'))

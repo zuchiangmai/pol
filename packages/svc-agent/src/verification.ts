@@ -1,10 +1,8 @@
 import { RECAP_BOT, recapDelay, recapProse } from "@pol/app-kit";
 import type { AgentDeliverableKind } from "@pol/contract/svc/agent";
 import { asArray, asObject } from "@pol/svc-kit";
-import { eventRequest } from "./event-request.ts";
 import { inputDigest } from "./inbox.ts";
 import { AgentInterruption } from "./interruption.ts";
-import { responsibility } from "./memory-review.ts";
 import type { AgentEventRow, DeliverableBlobItem, DeliverableItem } from "./store.ts";
 import { ARCHIVE_MCP_READ, ARCHIVE_READ, followsArchiveIndex, pageIsIntact } from "./tool-results.ts";
 
@@ -53,9 +51,9 @@ export function declaredGoal(input: Record<string, unknown>, current: Goal): Goa
   }
   if (kind === "publish") {
     if (
-      current.kind !== "publish" ||
+      (current.kind !== "answer" && current.kind !== "publish") ||
       (target !== "notice/post" && target !== "arc/item") ||
-      (current.target && current.target !== target)
+      (current.kind === "publish" && current.target && current.target !== target)
     ) {
       throw new Error("Only the requested publication destination can be declared.");
     }
@@ -95,131 +93,8 @@ export function declaredGoal(input: Record<string, unknown>, current: Goal): Goa
   };
 }
 
-function quantity(raw: string): number {
-  if (/^\d+$/.test(raw)) return Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, Number(raw)));
-  const english = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"].indexOf(raw);
-  if (english >= 0) return english + 1;
-  let total = 0;
-  let digit = 0;
-  for (const char of raw.replaceAll("两", "二")) {
-    const unit = char === "十" ? 10 : char === "百" ? 100 : char === "千" ? 1000 : 0;
-    if (unit) {
-      total += (digit || 1) * unit;
-      digit = 0;
-    } else digit = "零一二三四五六七八九".indexOf(char);
-  }
-  return Math.max(1, total + digit);
-}
-
-function requestedCount(text: string, kind: "draft" | "shortlist", previous: Goal): number {
-  const quantities = text.matchAll(
-    /(?:\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:illustrated\s+)?(articles?|drafts?|essays?|reports?|notices?|talks?|events?|candidates?|sessions?)\b|(\d+|[零一二两三四五六七八九十百千]+)\s*([篇场份个条]))/gu,
-  );
-  let count = 1;
-  for (const match of quantities) {
-    const raw = match[1] ?? match[3] ?? "";
-    const noun = match[2] ?? match[4] ?? "";
-    count = quantity(raw);
-    if ((kind === "draft") === /^(?:article|draft|essay|report|notice|篇|份)/.test(noun)) return count;
-  }
-  return previous.kind === kind ? previous.count : count;
-}
-
-function describesPreference(text: string): boolean {
-  const sentence = text.replace(/[。！？.!?]+$/u, "");
-  if (/[。！？.!?；;\n]|[请請](?![问問])|[帮幫]我|[给給]我|替我|直接|现在|現在|马上|馬上|开始|開始/u.test(sentence)) return false;
-  if (/^which\b[^,]*\b(?:default|usually|prefer)\b[^,]*$/.test(sentence)) return true;
-  const standing = !/[，,]|[一二两三四五六七八九十\d][篇份]|\b(?:now|today|this|one|two|a|an)\b/u.test(sentence);
-  if (standing && sentence.search(responsibility) === 0) return true;
-  const at = sentence.search(/默认|预设|預設|通常|一般|偏好/u);
-  if (at < 1) return false;
-  const context = sentence.slice(0, at);
-  if (standing && /[以今][后後]|每次/u.test(context)) return true;
-  return (
-    /我|要[写寫]|[时時]候?[，,]?\s*$/u.test(context) &&
-    /^[^，,]{0,12}(?:什么|什麼|哪|怎么|怎麼|如何)[^，,]{0,16}$/u.test(sentence.slice(at))
-  );
-}
-
-export function requestedGoal(input: string, previous: Goal = { kind: "answer" }): Goal {
-  const inquiry = eventRequest(input.toLowerCase());
-  const text = inquiry.withoutTitle;
-  if (inquiry.missingOnly && !inquiry.draft && (previous.kind === "answer" || previous.kind === "shortlist")) {
-    return { kind: "shortlist", count: requestedCount(text, "shortlist", previous), missingOnly: true };
-  }
-  if (/^(?:how|what|why|where|when|can i|should i|explain)\b|^(?:怎么|如何|为什么|什么是|我可以|我能否)/.test(text)) return previous;
-  const review = /\b(?:do not|don['’]t|without|never) publish|for (?:my )?review\b|暂不发布|不要发布|别发布|先给我审/.test(text);
-  const notice = /\b(?:notices?|bulletins?|announcements?)\b|公告|通知/.test(text);
-  if (!review && /^(?:(?:can|could|would) you\s+)?(?:please\s+)?publish\b|(?:^|[，。,\s])(?:请|帮我|直接|现在|请帮我)?发布/.test(text)) {
-    if (notice) return { kind: "publish", target: "notice/post" };
-    if (/\barchive\b|档案/.test(text)) return { kind: "publish", target: "arc/item" };
-    return { kind: "publish" };
-  }
-  if (
-    notice &&
-    /(?:只|仅)在(?:这里|此处|对话中|聊天里)|\bonly (?:here|in (?:this|the) chat)\b/.test(text) &&
-    !/(?:保存|存成|存为|存入|交付)|\b(?:save|deliver)\b/.test(text)
-  )
-    return previous;
-  const topicQuestion =
-    /^(?:请问[，,]?)?(?:现在|目前|最近|近期|今天)?有?(?:哪些|什么)(?:活动|演讲|讲座|素材|材料)(?:[的，,、]?(?:素材|材料))?(?:可以|适合|能)(?:整理|写)[成为](?:图文稿|整理稿|文章)[。?？]?$/.test(
-      text.replace(/\s+/g, ""),
-    );
-  if (topicQuestion) return previous.kind === "answer" ? { kind: "shortlist", count: 1 } : previous;
-  const shortlistOnly =
-    /\b(?:shortlist only|only (?:a |the )?(?:list|shortlist|candidates)|(?:don['’]t|do not|never) (?:write|draft))\b|(?:只要|只给|只列|只挑|只选).*(?:候选|列表|清单|演讲)|(?:不必|不要|别|別|不用)[写寫]/.test(
-      text,
-    );
-  const asksForDraft =
-    /\b(?:then|and|to|,)\s+(?:write|draft|prepare|produce|create|turn)\b|(?:写成|整理成|生成|改成|写出|起草|撰写|做成|写[零一二两三四五六七八九十百千\d]+篇)/.test(
-      text,
-    );
-  if (inquiry.slug && inquiry.inventory && !inquiry.draft && shortlistOnly && !asksForDraft && previous.kind === "answer")
-    return { kind: "shortlist", count: 1 };
-  if (
-    (shortlistOnly || !asksForDraft) &&
-    (/\b(?:list|shortlist|find)\b.*\b(?:talks|candidates|events|sessions)\b|\b(?:candidate list|shortlist only)\b/.test(text) ||
-      /(?:列出|列举|挑出|找出|筛选).*(?:场|候选|活动|演讲)|(?:只要|只给|提供).*(?:候选|列表|清单)/.test(text))
-  ) {
-    return { kind: "shortlist", count: requestedCount(text, "shortlist", previous) };
-  }
-  if (!inquiry.draft && describesPreference(text)) return previous;
-  const fragment =
-    /(?:写|起|拟|改|想)(?:个|[一二两三四五六七八九十\d]+[个段条种版])?(?:中文|英文|[简短小]{1,2})?(?:标题|题目|导语|开场|开头|图注|摘要)|(?:只|仅)(?:写|改|拟|给|需要)[^。？！\n]{0,24}的(?:标题|导语|开场|开头|图注|摘要)|\b(?:draft|write|revise|suggest|propose)\s+(?:(?:an?|the|two|three|short|brief)\s+)*(?:titles?|headlines?|captions?|opening|introduction|leads?)\b/.test(
-      text,
-    );
-  const fullDraft =
-    /(?:写|生成|整理|起草|交付|提供|做)(?:出|成|好|完)?(?:[一二两三四五六七八九十\d]+[篇份]|完整|全文|图文稿|文章|整理稿)|\b(?:draft|write|prepare|deliver|create|produce)\s+(?:(?:a|an|the|full|two|complete|illustrated)\s+)*(?:articles?|reports?|essays?|drafts?)\b/.test(
-      text,
-    );
-  if (previous.kind === "answer" && fragment && !fullDraft) return previous;
-  const textOnly =
-    /\b(?:text[ -]only|no (?:images?|illustrations?|pictures?)|without (?:any )?(?:images?|illustrations?|pictures?)|(?:don['’]t|do not) (?:illustrate|(?:add|include) (?:images?|illustrations?|pictures?)))\b|(?:不要|不需要|不必|不用|不加|无需|别|不)(?:加|生成|附上?)?(?:配图|插图|图片)|纯文字?/.test(
-      text,
-    );
-  const prior = previous.kind === "draft" ? previous : undefined;
-  const illustrated =
-    !textOnly &&
-    (prior?.illustrated || /\billustrated\b|\bwith (?:an? |the )?(?:images?|illustrations?|pictures?)\b|图文|整理稿|配图|插图/.test(text));
-  const article = /\b(?:articles?|essays?)\b|文章|活[动動]短文|图文稿|整理稿/.test(text);
-  const report = /\breports?\b|报告/.test(text);
-  const sourced =
-    !/\b(?:no|without) (?:sources|citations)\b|(?:不用|无需|不要|不必)(?:附|注明)?(?:出处|来源)/.test(text) &&
-    (prior?.sourced || /\b(?:with sources|cite|citations|from the archive)\b|附出处|附[来來]源|注明来源|档案馆/.test(text));
-  if (
-    prior ||
-    (/\b(?:write|prepare|create|draft|revise|turn|produce|synthesize|polish)\b/.test(text) &&
-      (article || notice || report || illustrated || /\bdrafts\b/.test(text))) ||
-    /\b(?:drafts? only|only (?:a |the )?drafts?)\b|(?:[写寫]|起草|整理|生成|改成|做).*(?:篇|文章|图文|整理稿|草稿|稿件|报告|公告|通知)|只要(?:一篇|一份)?(?:草稿|图文稿|整理稿)|先给我审/.test(
-      text,
-    ) ||
-    (review && (previous.kind === "publish" || /\bdrafts?\b|草稿/.test(text)))
-  ) {
-    const expected = article ? "post_article" : notice ? "bulletin_notice" : report ? "report" : prior?.expected;
-    return { kind: "draft", count: requestedCount(text, "draft", previous), expected, illustrated, sourced };
-  }
-  if (previous.kind === "shortlist") return { ...previous, count: requestedCount(text, "shortlist", previous) };
-  return previous;
+export function requestedGoal(_input?: string, _previous: Goal = { kind: "answer" }): Goal {
+  return { kind: "answer" };
 }
 
 function objectFromJson(raw: string): Record<string, unknown> | undefined {
@@ -344,7 +219,7 @@ function resolvedEventSchedule(events: readonly AgentEventRow[]): boolean {
       continue;
     const data = objectFromJson(event.data);
     if (!data || !present(data.tool)) continue;
-    if (["declare_goal", "deliver_draft", "synthesize_deck_article", "handoff_to_bot", "propose_draft"].includes(data.tool)) return false;
+    if (["declare_goal", "deliver_draft", "handoff_to_bot", "propose_draft"].includes(data.tool)) return false;
     if (data.tool !== "routine_save" || !present(data.callId)) continue;
     if (event.kind === "approval_req" || event.kind === "tool_call") {
       const args = present(data.input) ? objectFromJson(data.input) : asObject(data.input);
@@ -481,13 +356,7 @@ export function verifyDelivery(input: {
       resolvedEventSchedule(events)
     )
       return { ok: true, references: [] };
-    const result = missing(
-      "The requested drafts have not all been delivered.",
-      "deliver_draft",
-      "synthesize_deck_article",
-      "transcribe_audio",
-      "draw_illustration",
-    );
+    const result = missing("The requested drafts have not all been delivered.", "deliver_draft", "transcribe_audio", "draw_illustration");
     return { ...result, missingDrafts: true };
   }
   if (goal.kind === "shortlist") {

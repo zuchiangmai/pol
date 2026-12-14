@@ -49,18 +49,21 @@ test("migrating old Skill cards keeps them readable without activating them, and
   }
 });
 
-test("only compact, complete facts enter the prompt and long notes stay available on demand", () => {
+test("SYSTEM.md stays cache-stable across memory updates while .pol/MEMORY.md holds full facts on demand", () => {
   const large = "Example ".repeat(1000);
   const memories = [
     { id: "new", topic: "Duties", text: "Review event notices" },
     { id: "long", topic: "Research", text: large },
     { id: "old", topic: "Style", text: "Keep replies short" },
   ];
-  const prompt = buildSystemPrompt({ ...scope, memories });
-  expect(prompt).toContain("Review event notices");
-  expect(prompt).toContain("Keep replies short");
-  expect(prompt).toContain(".pol/MEMORY.md");
-  expect(prompt).not.toContain("Example");
+  const promptWith = buildSystemPrompt({ ...scope, memories });
+  const promptWithout = buildSystemPrompt({ ...scope, memories: [] });
+  expect(promptWith).toBe(promptWithout);
+  expect(promptWith).toContain(".pol/MEMORY.md");
+  expect(promptWith).toContain("pol_memory_save");
+  expect(promptWith).not.toContain("Example");
+  expect(formatBotMemoryMarkdown(memories)).toContain("Review event notices");
+  expect(formatBotMemoryMarkdown(memories)).toContain("Keep replies short");
   expect(formatBotMemoryMarkdown(memories)).toContain(large);
 });
 

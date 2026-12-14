@@ -139,9 +139,7 @@ const HOST_TOOLS = [
   "web_fetch",
   "update_plan",
   "ask_owner",
-  "inspect_deck",
   "transcribe_audio",
-  "synthesize_deck_article",
   "draw_illustration",
   "declare_goal",
   "deliver_draft",
@@ -667,7 +665,6 @@ test("the Pi gate rechecks caller access and the staged tool instance on every s
       );
     const invoke = (token: string, day: unknown = "Monday") => post(token, "rpc", { tool: "pol_calendar_count", args: { day } });
     for (const denied of [
-      { greeting: true },
       { city: BOB },
       { owner: BOB },
       { asker: BOB, owner: BOB },
@@ -678,12 +675,6 @@ test("the Pi gate rechecks caller access and the staged tool instance on every s
       expect(h.gate.bridgeSource(scope)).not.toContain("pol_calendar_count");
       expect((await invoke(h.gate.issueToken(scope))).status).toBe(403);
     }
-    const greeting = await post(h.gate.issueToken({ ...session(), greeting: true }), "v1/chat/completions", {
-      messages: [{ role: "user", content: "Hello" }],
-      tools: [...(requests[0]?.tools ?? []), { type: "function", function: { name: "calendar" } }],
-    });
-    expect(greeting.status).toBe(200);
-    expect(requests.at(-1)?.tools).toBeUndefined();
     const scope = session();
     expect(h.gate.bridgeSource(scope)).toContain("pol_calendar_count");
     const token = h.gate.issueToken(scope);

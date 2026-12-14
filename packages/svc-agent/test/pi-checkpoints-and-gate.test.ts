@@ -91,36 +91,6 @@ async function putTestRecord(
   return cid;
 }
 
-async function putTestRemoval(
-  storage: Storage,
-  by: string,
-  to: string | undefined,
-  type: string,
-  key: string,
-  at: number,
-  prev: readonly Cid[],
-): Promise<Cid> {
-  const signer = secretKeySigner(randomSecretKey());
-  const header = await signRecord(
-    {
-      by,
-      ...(to !== undefined ? { to } : {}),
-      type,
-      key,
-      at,
-      prev: [...prev],
-      body: null,
-    },
-    signer,
-  );
-  const cid = recordCid(header);
-  const headerBytes = encode(header);
-  storage.write(() => {
-    storage.catalog.add(cid, headerBytes, header, false);
-  }, at);
-  return cid;
-}
-
 test("LocalDiskCheckpointStore persists atomic .tar.zst archives + manifest.json, verifies SHA-256, and deletes job checkpoints", () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-ckpt-disk-"));
   try {
@@ -1027,9 +997,7 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
       "pol_event_materials",
       "pol_get_record",
       "pol_list_services",
-      "pol_inspect_deck",
       "pol_transcribe_audio",
-      "pol_synthesize_deck_article",
       "pol_draw_illustration",
       "pol_declare_goal",
       "pol_deliver_draft",

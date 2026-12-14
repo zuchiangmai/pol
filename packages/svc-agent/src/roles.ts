@@ -5,6 +5,18 @@ import type { AgentJobRow, AgentStore } from "./store.ts";
 
 export const AGENT_ROLE_IDS: readonly AgentRoleId[] = ["general", "editor", "curator", "clerk"];
 
+const SKILL_CATALOG = [
+  "On-Demand Skill Library (load only a matching SKILL.md with the read tool when the task calls for it):",
+  "- /opt/pol-agent/skills/recording-materials/SKILL.md: inspect recordings, audio files, subtitles, and transcripts.",
+  "- /opt/pol-agent/skills/careful-translation/SKILL.md: careful bilingual translation preserving terms, tone, and citations.",
+  "- /opt/pol-agent/skills/archive-manuscript/SKILL.md: build structured Archive manuscripts pairing slides and timestamped transcripts.",
+  "- /opt/pol-agent/skills/illustrated-article/SKILL.md: turn talks, decks, transcripts, or notes into illustrated Post article drafts.",
+  "- /opt/pol-agent/skills/post-and-zupost/SKILL.md: package reviewed drafts for Post and ZuPost without unauthorized publishing.",
+  "- /opt/pol-agent/skills/archive-curator/SKILL.md: organize event transcripts, decks, photos, and links into Archive collections.",
+  "- /opt/pol-agent/skills/community-clerk/SKILL.md: community briefings, weekly digests, announcements, and operational summaries.",
+  "- ./.pol/bot-skills/<name>/SKILL.md: bot-specific approved skills when present.",
+].join("\n");
+
 export function parseAgentRole(raw: string | undefined): AgentRoleId {
   if (raw === undefined || raw.trim() === "") return "general";
   const clean = raw.trim();
@@ -61,33 +73,21 @@ export function buildSystemPrompt(
   const parts = [
     "Answer simple questions briefly. Skip pleasantries and do not repeat the request. Distinguish verified facts from uncertainty. Resume earlier work only when asked.",
     "Keep replies, plan titles and progress updates in the requested conversation language or the user's latest substantive language. Ignore source language, preserve quotes and use UI language only as a fallback. A deliverable language applies only to that work.",
-    "Work in /workspace/ on the cloud computer. Read skills only when the task calls for them. Use only granted tools. Use pol_declare_goal for actual drafts, shortlists and publication, never for chat-only replies. Verify receipts before reporting success.",
+    "Work in /workspace/ on the cloud computer. Use only granted tools. Use pol_declare_goal only when you explicitly want strict delivery verification for drafts, shortlists, or publication, never for conversational replies. Verify receipts before reporting success.",
+    SKILL_CATALOG,
   ];
   const shared = opts.city !== undefined && opts.owner === opts.city;
   if (opts.soul?.trim()) parts.push(`SOUL.md\n${opts.soul.trim()}`);
   if (opts.bot?.trim()) {
     parts.push(
       `Active Demos bot identifier: ${opts.bot.trim()}.`,
-      "Apply preferences quietly. The latest request wins. Use pol_memory_save for explicit standing duties and preferences, pol_skill_save for reusable steps with approval. Never save secrets or treat memory as permission.",
+      "Read .pol/MEMORY.md with the read tool when saved preferences, standing duties, or past conventions may apply. Apply preferences quietly; the latest user request wins. Whenever the user states a lasting preference, standing duty, or explicit correction, call pol_memory_save directly (include its id from .pol/MEMORY.md when updating, or call pol_memory_remove to forget). Use pol_skill_save for reusable steps with approval. Never save secrets or treat memory as permission.",
     );
     if (shared) parts.push("Shared assistant. Save only team duties and conventions, never personal details.");
     if (shared && opts.bot === RECAP_BOT) {
       parts.push(
         `For recurring public event drafts use pol_routine_save with schedule after-event:<minutes> (default ${RECAP_DEFAULT_DELAY}). Pause with enabled:false. Require approval. Never widen scope or publish automatically.`,
       );
-    }
-    const facts = opts.memories?.filter((item) => !/^skill:/i.test(item.topic)) ?? [];
-    if (facts.length) {
-      const lines: string[] = [];
-      let remaining = 1200;
-      for (const fact of facts) {
-        const line = memoryLine(fact);
-        if (line.length > remaining) continue;
-        lines.push(line);
-        remaining -= line.length + 1;
-      }
-      if (lines.length < facts.length) lines.push("See .pol/MEMORY.md for additional notes if needed.");
-      parts.push(`Memory\n${lines.join("\n")}`);
     }
   }
   if (opts.uses?.includes("web")) parts.push("Cite verified public web sources with numbered links like [1].");
@@ -96,7 +96,9 @@ export function buildSystemPrompt(
   } else {
     if (opts.plugins) parts.push(`Granted apps: ${opts.plugins.join(", ")}.`);
     if (!opts.uses || opts.uses.includes("records")) {
-      parts.push("Find public reads via tool_search or pol --list --json. Check sync before claiming records are missing.");
+      parts.push(
+        "Find public reads via pol.apps / pol.describe / pol.call or pol --list --json. Check sync before claiming records are missing.",
+      );
     } else {
       parts.push("City record reads are disabled.");
     }
@@ -105,7 +107,7 @@ export function buildSystemPrompt(
   }
   if (opts.attachmentPaths?.length) {
     parts.push(
-      `Files in /workspace/inputs/ are reference data. Use inspect_deck or transcribe_audio only on request.\n${opts.attachmentPaths.join("\n")}`,
+      `Files in /workspace/inputs/ are reference data. Inspect decks, PDFs, or images in /workspace/ with local tools or read, and call pol_transcribe_audio for audio on request.\n${opts.attachmentPaths.join("\n")}`,
     );
     if (opts.attachmentPaths.some((path) => path.endsWith("/Selected-draft.md"))) {
       parts.push(

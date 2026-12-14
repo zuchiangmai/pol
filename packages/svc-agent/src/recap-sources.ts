@@ -30,8 +30,6 @@ import {
 import type { Storage } from "@pol/host";
 import type { Who } from "@pol/svc-kit";
 import { createStorageCityReader, loadFoldedCityView } from "./city-reader.ts";
-import { type InspectDeckOptions, inspectDeckFile, inspectPresentationLink, pdfPurpose } from "./deck-audio.ts";
-import { inPeriod } from "./event-request.ts";
 import { sha256Hex } from "./manuscript-compose.ts";
 import { buildTranscriptPromptLines, hasStoredBlob, publicRecordings, readStoredBlob } from "./manuscript-writer.ts";
 import { slideSample } from "./recap-transcript.ts";
@@ -82,9 +80,32 @@ export interface RecapOptions {
   readonly review?: boolean;
   readonly selection?: string | undefined;
   readonly history: readonly { id: string; state: string; from?: readonly string[] }[];
-  readonly keepBlob?: InspectDeckOptions["keepBlob"];
-  readonly read?: InspectDeckOptions["read"];
+  readonly keepBlob?: (
+    bytes: Uint8Array,
+    mime: string,
+  ) => Promise<{ readonly cid: string; readonly size: number }> | { readonly cid: string; readonly size: number };
   readonly event?: string | undefined;
+}
+
+function inPeriod(start: number, now: number, period: string | undefined, tz?: string): boolean {
+  if (!period) return true;
+  let fmt: Intl.DateTimeFormat;
+  try {
+    fmt = new Intl.DateTimeFormat("en-CA", { timeZone: tz || "UTC", year: "numeric", month: "2-digit", day: "2-digit" });
+  } catch {
+    return false;
+  }
+  const day = (n: number) => {
+    const fields = fmt.formatToParts(n);
+    const get = (k: string) => Number(fields.find((f) => f.type === k)?.value);
+    return Date.UTC(get("year"), get("month") - 1, get("day"));
+  };
+  const today = day(now);
+  const event = day(start);
+  if (period === "today") return event === today;
+  if (period === "yesterday") return today - event === 86_400_000;
+  const delta = (today - event) / 86_400_000 - ((new Date(today).getUTCDay() + 6) % 7);
+  return period === "lastWeek" ? delta > 0 && delta <= 7 : delta <= 0 && delta > -7;
 }
 
 const watchedTypes = [
@@ -136,7 +157,7 @@ function rasterExtension(mime: string) {
 async function preparePictures(opts: RecapOptions, candidate: Candidate) {
   const { deck, deckRef, photos } = candidate;
   const pictures: RecapPicture[] = [];
-  let slideCount = deck.body.files.length;
+  const slideCount = deck.body.files.length;
   const visuals: object[] = [];
   const attachments: { name: string; cid: string; mime: string }[] = [];
   let remaining = 12 * 1024 * 1024;
@@ -158,66 +179,13 @@ async function preparePictures(opts: RecapOptions, candidate: Candidate) {
   const remainingPages = 200 - pictures.length;
   const first = deck.body.files[0];
   if (candidate.url || (first && isSlides(first))) {
-    const keep = opts.keepBlob;
-    if (!keep) return;
-    const rasters = new Map<string, { mime: string; ext: string; size: number }>();
-    const options = {
-      title: deck.body.title,
-      async keepBlob(bytes: Uint8Array, mime: string) {
-        const kept = await keep(bytes, mime);
-        const ext = rasterExtension(mime);
-        if (ext && bytes.byteLength <= 1_500_000 && detectMediaMime(bytes) === mime)
-          rasters.set(kept.cid, { mime, ext, size: bytes.byteLength });
-        return kept;
-      },
-    };
-    const bytes = first && !candidate.url ? readStoredBlob(opts.storage, first.cid) : undefined;
-    const result =
-      candidate.url && opts.read
-        ? await inspectPresentationLink({ ...options, url: candidate.url, read: opts.read })
-        : first && bytes
-          ? await inspectDeckFile({ ...options, bytes, mime: first.type, ...(first.name ? { fileName: first.name } : {}) })
-          : undefined;
-    if (!result) return;
-    slideCount = result.pages;
-    const slides = slideSample(result.slides, remainingPages).map((page) => ({
-      page,
-      media: page.mediaCids.filter((cid) => rasters.has(cid)).slice(0, 8),
-      paths: new Set<string>(),
-    }));
-    const paths = new Map<string, string>();
-    for (let index = 0; index < 8; index++) {
-      for (const slide of slides) {
-        const cid = slide.media[index];
-        if (!cid) continue;
-        const existing = paths.get(cid);
-        if (existing) {
-          slide.paths.add(existing);
-          continue;
-        }
-        const file = rasters.get(cid);
-        if (!file || file.size > remaining || attachments.length >= 64) continue;
-        const name = `slide-${slide.page.slide}-${index + 1}.${file.ext}`;
-        const path = `/workspace/inputs/${name}`;
-        attachments.push({ name, cid, mime: file.mime });
-        paths.set(cid, path);
-        slide.paths.add(path);
-        remaining -= file.size;
-      }
-    }
-    for (const { page: p, paths } of slides) {
-      add(
-        { cid: p.slideCid, mime: p.slideMime, size: p.slideSize, slide: p.slide, ref: deckRef },
-        { slide: p.slide, title: p.title, text: p.text, notes: p.notes, ...(paths.size ? { embeddedImages: [...paths] } : {}) },
-      );
-    }
-  } else {
-    const pages = deck.body.files.map((file, i) => ({ file, slide: i + 1 }));
-    for (const { file, slide } of slideSample(pages, remainingPages)) {
-      const pic = photo(opts.storage, file, deckRef, slide);
-      if (!pic) return;
-      add(pic, { slide, name: file.name });
-    }
+    return;
+  }
+  const pages = deck.body.files.map((file, i) => ({ file, slide: i + 1 }));
+  for (const { file, slide } of slideSample(pages, remainingPages)) {
+    const pic = photo(opts.storage, file, deckRef, slide);
+    if (!pic) return;
+    add(pic, { slide, name: file.name });
   }
   if (!pictures.some((p) => p.slide)) throw new Error("This presentation has no readable slides.");
   return { pictures, visuals, attachments, slideCount };
@@ -419,12 +387,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
       const format = presentationFile(f.body.file);
       if (!format || eventDecks.some((d) => d.body.files.some((p) => p.cid === f.body.file.cid))) continue;
       if (format === "pdf") {
-        const data = readStoredBlob(storage, f.body.file.cid);
-        const purpose = data ? pdfPurpose(data) : "unknown";
-        if (
-          purpose === "document" ||
-          (purpose === "unknown" && !/\b(?:slides?|presentation|deck)\b|课件|幻灯片/i.test(`${f.body.title} ${f.body.file.name ?? ""}`))
-        ) {
+        if (!/\b(?:slides?|presentation|deck)\b|课件|幻灯片/i.test(`${f.body.title} ${f.body.file.name ?? ""}`)) {
           documents++;
           continue;
         }
@@ -659,7 +622,7 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
     const { id, recording, deckRef, event } = candidate;
     if (previous && id !== previous.id && (recording.ref !== previous.from[0] || deckRef !== previous.from[1])) continue;
     if (opts.selection && id !== opts.selection) continue;
-    if (candidate.article !== "missing" || (candidate.url && (!opts.read || id !== (previous?.id ?? opts.selection)))) continue;
+    if (candidate.article !== "missing" || candidate.url) continue;
     const past = opts.history.filter((h) => h.id === id);
     if (past.length && (!manual || past.some((h) => h.state !== "failed" && h.state !== "stopped"))) continue;
     const take = recording.take;

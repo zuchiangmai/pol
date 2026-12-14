@@ -285,11 +285,12 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
     }
   });
 
-  test("a city pass never turns a draft-only request into a publication", async () => {
+  test("a city pass never publishes in foreground without explicit owner review", async () => {
     const h = await publication("Draft a notice for my review. Do not publish.");
     try {
       expect(h.notices()).toHaveLength(0);
-      expect(h.store.getJob(h.job)?.state).toBe("stopped");
+      expect(h.store.getJob(h.job)?.state).toBe("waiting_approval");
+      expect(h.pending?.tool).toBe("publish_city_notice");
     } finally {
       await h.close();
     }

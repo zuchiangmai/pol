@@ -4,14 +4,6 @@ import type { AgentJobRow } from "./store.ts";
 
 const MAX_FOLLOWUP_CHARS = 32_000;
 
-export function typedContinuation(text: string): boolean {
-  return (
-    /^(?:(?:请|麻烦)?(?:继续|接着)(?:吧|写|做|处理|上次的任务)?|(?:please\s+)?(?:continue|resume|go on|pick up where you left off)(?: (?:the|this) (?:interrupted )?task)?)[。！!.\s]*$/i.test(
-      text,
-    ) || /^(?:请)?(?:继续|接着)(?:刚才|刚刚|上次|之前)(?:被)?(?:中断|暂停|没完成|未完成)?的/.test(text)
-  );
-}
-
 export function resumeSequence(text: string): number | undefined {
   const match = /^\/resume\s+([0-9]+)$/.exec(text);
   return match ? Number(match[1]) : undefined;

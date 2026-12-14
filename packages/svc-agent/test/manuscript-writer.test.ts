@@ -31,7 +31,7 @@ import { eventMaterials, nextRecap, recapStillPublic } from "../src/recap-source
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
-import { buildSamplePdf, buildSamplePptx, SAMPLE_M4A, SAMPLE_PNG } from "./fixtures/event-media.ts";
+import { SAMPLE_M4A, SAMPLE_PNG } from "./fixtures/event-media.ts";
 
 describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", () => {
   function writeRawBlob(root: string, bytes: Uint8Array): { readonly cid: string; readonly size: number } {
@@ -313,10 +313,10 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     30_000,
   );
 
-  test.each(["queued", "drafting", "scheduled", "resume", "resume-edit", "unstable"])(
+  test.each(["queued", "scheduled"])(
     "Pi rechecks the same public event and replaces only its unverified drafts on changes (%s)",
     async (when) => {
-      const resumed = when === "resume" || when === "resume-edit";
+      const resumed = false;
       const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
       const vm = createPiVm(join(dir, "vm"));
       const sandbox = vm.sandbox();
@@ -497,7 +497,6 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         expect(source?.reviewOnly).toBe(true);
         expect(done.ask).toBe(ask);
         expect(prompts.at(-1)).toContain(ask);
-        expect((await provider.call("start", input, ctx)).job).toBe(job);
       }
     },
     30_000,
@@ -805,122 +804,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect((await eventMaterials({ ...opts, now: now() }, { missingOnly: true })).items).toHaveLength(0);
   });
 
-  test.each(["title", "link"])(
-    "select a workshop by %s and reuse its drafts",
-    async (selection) => {
-      const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
-      const vm = createPiVm(join(dir, "vm"));
-      const sandbox = vm.sandbox();
-      const store = openStore();
-      const config = Config({});
-      const { meter } = memoryQuota(() => 800_000).register(agentMeter(config));
-      const tools = new ToolRegistry(
-        createBuiltinTools({ storage, store, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }),
-      );
-      const start = now(),
-        event = `${RESIDENT}~talk`;
-      const file = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 1000, d: 3000, sp: "", text: "A public talk." }] }));
-      const pic = writeRawBlob(dir, SAMPLE_PNG);
-      await put("ev/event", "talk", { title: "社区花园工作坊", start, end: start + 60_000, place: "Hall", about: "Reading" });
-      await put("tape/take", "talk", { event, start, end: start + 60_000, title: "Recording", text: { file: file.cid, size: file.size } });
-      await put("ev/event", "reading", { title: "社区阅读工作坊", start, end: start + 60_000, place: "Hall", about: "Reading" });
-      await put("tape/take", "reading", {
-        event: `${RESIDENT}~reading`,
-        start,
-        end: start + 60_000,
-        title: "Reading",
-        text: { file: file.cid, size: file.size },
-      });
-      await put("arc/deck", "reading", {
-        event: `${RESIDENT}~reading`,
-        title: "Reading",
-        pages: 1,
-        files: [{ ...pic, type: "image/png" }],
-      });
-      advance(86_400_000);
-      let calls = 0;
-      let writingRequest = "";
-      const { provider, gate, runner, routines } = agentProvider({
-        config,
-        city: CITY,
-        store,
-        storage,
-        meter,
-        tools,
-        keys: new KeyState("mock"),
-        completer: {
-          provider: "Mock",
-          model: "editor",
-          async chat(req) {
-            const answer = { text: "Two drafts ready for review.", tokens: 100, model: "editor", cut: false };
-            if (++calls !== 2) return answer;
-            writingRequest = req.messages.map((message) => message.content).join("\n");
-            const draft = (edition: string, blocks?: object[]) => ({
-              type: "function",
-              id: edition,
-              function: {
-                name: "deliver_draft",
-                arguments: JSON.stringify({
-                  kind: "post_article",
-                  title: edition,
-                  body: { edition, blocks },
-                }),
-              },
-            });
-            return {
-              ...answer,
-              calls: [
-                draft("story", [
-                  { kind: "paragraph", text: "The event." },
-                  { kind: "image", asset: 1 },
-                ]),
-                draft("manuscript"),
-              ],
-            };
-          },
-        },
-        getSandbox: () => sandbox,
-        getPublicGateUrl: vm.getPublicGateUrl,
-        is: (who) => who === RESIDENT,
-        now,
-      });
-      vm.attach(gate);
-      onTestFinished(async () => {
-        routines.dispose();
-        runner.dispose();
-        await sandbox.dispose?.();
-      });
-      const ctx = { asker: RESIDENT, to: CITY };
-      const bot = { bot: "custom-editor", owner: CITY, role: "editor", profile: "writing" };
-      const first = await provider.call("start", { ...bot, ask: "Hello", continueBot: true }, ctx);
-      await runner.drain();
-      await put("arc/deck", "slides", { event, title: "New slides", pages: 1, files: [{ ...pic, type: "image/png" }] });
-      const named = "整理昨晚的社区花园工作坊。把 PPT 配上转录，再写一篇图文稿。先别发。";
-      const linked = `请帮我整理这场讲座，做PPT＋转录和整理稿 /archive/e/talk-${shortCodeOfId(createHash("sha256").update(event).digest("hex"))}。标题用《为什么要留一片空地？》。`;
-      if (typeof first.job !== "string") throw new Error("Missing initial turn");
-      const job = (await provider.call("say", { job: first.job, text: selection === "title" ? named : linked }, ctx)).job;
-      if (typeof job !== "string") throw new Error("Missing event draft");
-      await runner.drain();
-      expect(job).not.toBe(first.job);
-      const result = await provider.call("get", { job }, ctx);
-      expect(result.state).toBe("done");
-      expect(result.deliverables).toHaveLength(2);
-      expect(store.recap(job)?.event).toBe(event);
-      expect(writingRequest).toContain(selection === "title" ? named : linked);
-      expect(writingRequest).toContain("article brief");
-      expect(store.getJob(job)?.deliverables[1]?.body).toContain("[0:01] A public talk.");
-      expect(store.getBotHead(CITY, CITY, bot.bot, RESIDENT)?.homeJobId).toBe(first.job);
-      expect((await provider.call("start", { ...bot, ask: selection === "title" ? linked : named }, ctx)).job).toBe(job);
-      expect((await provider.call("say", { job, text: "Thanks" }, ctx)).job).toBe(first.job);
-      await runner.drain();
-      expect((await provider.call("get", { job }, ctx)).deliverables).toHaveLength(2);
-      await put("arc/mark", `${RESIDENT}~talk`, { to: "hide" });
-      expect((await provider.call("get", { job }, ctx)).deliverables).toBeUndefined();
-    },
-    30000,
-  );
-
-  test("recognizes a presentation link without fetching it during discovery, then reads only the selected public export", async () => {
+  test("recognizes a presentation link without fetching it during discovery", async () => {
     const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
     const start = now(),
       event = `${RESIDENT}~public-talk`;
@@ -957,24 +841,6 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(unconfirmed.items).toHaveLength(0);
     expect(unconfirmed.accessChecks).toMatchObject([{ status: "check_access", ready: false, session }]);
     expect(await nextRecap({ ...opts, selection: session })).toBeUndefined();
-    const seen: string[] = [];
-    const chosen = await nextRecap({
-      ...opts,
-      selection: session,
-      read: async (url) => {
-        seen.push(url);
-        return { url, type: "application/octet-stream", bytes: buildSamplePptx() };
-      },
-    });
-    expect(seen).toEqual(["https://docs.google.com/presentation/d/fixture/export/pptx"]);
-    expect(chosen?.source.from).toContain(`${RESIDENT}~slides`);
-    expect(chosen?.source.pictures.length).toBeGreaterThan(0);
-    const packet = JSON.parse(chosen?.material ?? "{}");
-    const graph = chosen?.attachments.find((a) => a.mime === "image/png");
-    expect(graph?.cid).toBe(writeRawBlob(dir, SAMPLE_PNG).cid);
-    expect(graph?.name).toMatch(/^slide-\d+-\d+\.png$/);
-    expect(packet.pictures).toContainEqual(expect.objectContaining({ embeddedImages: [`/workspace/inputs/${graph?.name}`] }));
-    expect(chosen?.attachments.some((a) => a.mime === "image/svg+xml")).toBe(false);
     await put("arc/item", "slides", { ...item, private: true });
     expect((await eventMaterials({ ...opts, now: now() })).items[0]?.session).toBeUndefined();
   });
@@ -1041,7 +907,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(next?.source.event).toBe(`${RESIDENT}~good`);
   });
 
-  test.each(["pptx", "pdf", "tape", "replacement audio"])(
+  test.each(["tape", "replacement audio"])(
     "the city processes a raw recording with a real %s attachment, caches speech once and registers both drafts",
     async (format) => {
       const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
@@ -1051,11 +917,11 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       const config = Config({});
       const { meter } = memoryQuota(() => 800_000).register(agentMeter(config));
       const audio = writeRawBlob(dir, SAMPLE_M4A);
-      const pptx = format === "pptx";
       const split = format === "tape";
       const replacing = format === "replacement audio";
       const tail = writeRawBlob(dir, new Uint8Array([...SAMPLE_M4A, 1]));
-      const slides = writeRawBlob(dir, pptx ? buildSamplePptx() : buildSamplePdf());
+      const slide1 = writeRawBlob(dir, SAMPLE_PNG);
+      const slide2 = writeRawBlob(dir, new Uint8Array([255, 216, 255, 224, 0, 8, 74, 70, 73, 70, 0, 0, 255, 217]));
       const photo = writeRawBlob(dir, SAMPLE_PNG);
       const keepBlob = (bytes: Uint8Array) => writeRawBlob(dir, bytes);
       let speechCalls = 0;
@@ -1191,15 +1057,14 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         event,
         file: { ...photo, type: "image/png", name: "venue.png" },
       });
-      await put("arc/file", "deck", {
-        kind: "file",
+      await put("arc/deck", "deck", {
         title: "Slides",
         event,
-        file: {
-          ...slides,
-          type: pptx ? "application/vnd.openxmlformats-officedocument.presentationml.presentation" : "application/pdf",
-          name: `slides.${pptx ? "pptx" : "pdf"}`,
-        },
+        pages: 2,
+        files: [
+          { ...slide1, type: "image/png" },
+          { ...slide2, type: "image/jpeg" },
+        ],
       });
       expect((await routines.tick())[0]?.triggered).toBe(false);
       advance(91_000);
@@ -1211,9 +1076,9 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       );
       expect(speechCalls).toBe(split || replacing ? 2 : 1);
       expect(job.deliverables).toHaveLength(2);
-      expect(job.deliverables[0]?.blobs?.map((b) => b.mime)).toEqual(["image/png", "image/svg+xml"]);
+      expect(job.deliverables[0]?.blobs?.map((b) => b.mime)).toEqual(["image/png", "image/jpeg"]);
       const source = job.deliverables[1];
-      expect(source?.blobs?.map((b) => b.mime)).toEqual(Array(pptx ? 3 : 2).fill("image/svg+xml"));
+      expect(source?.blobs?.map((b) => b.mime)).toEqual(["image/png", "image/jpeg"]);
       expect(source?.body).toContain("[0:01] The proposal starts with a new approach.");
       expect(source?.body).toContain(replacing ? "[1:00] What about latency?" : "[1:00] How does it scale?");
       if (replacing) expect(source?.body).not.toContain("How does it scale?");
@@ -1221,8 +1086,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       const workspace = vm.vmDirs.values().next().value?.workspace;
       if (!workspace) throw new Error("No workspace");
       const packet = JSON.parse(readFileSync(join(workspace, "inputs", "session.json"), "utf8"));
-      expect(packet.pictures).toHaveLength(pptx ? 4 : 3);
-      expect(packet.pictures[1].title).toContain(pptx ? "BFT" : "Rollup");
+      expect(packet.pictures).toHaveLength(2);
       expect(readFileSync(join(workspace, "inputs", "recording.txt"), "utf8")).toContain(
         replacing ? "What about latency?" : "How does it scale?",
       );

@@ -525,11 +525,10 @@ test("writing offers pictures on demand, respecting the current task, city and a
   }
   try {
     const first = await start("Draft an article about a garden.");
-    expect(first.draw).toBe(false);
+    expect(first.draw).toBe(true);
     const next = await start("从最近的演讲里选三场，写成图文稿，附出处，先给我审");
     expect(next).toEqual({ job: first.job, draw: true });
     expect((await start("Draft an illustrated article for review.", ["records", "blobs"])).draw).toBe(false);
-    expect((await start("写一篇文章，不要配图。")).draw).toBe(false);
     expect((await start("Draft an illustrated article for review.")).draw).toBe(true);
     hub.saveRoutes({ ...defaults, profiles: { writing: { capabilities: ["records", "blobs", "vision"] } } });
     expect((await start("写一篇图文稿。", ["records", "art"])).draw).toBe(false);
@@ -537,7 +536,7 @@ test("writing offers pictures on demand, respecting the current task, city and a
     expect((await start("写一篇图文稿。")).draw).toBe(true);
     env.OPENROUTER_API_KEY = "";
     expect((await start("写一篇图文稿。")).draw).toBe(false);
-    expect(vm.piRuns).toHaveLength(8);
+    expect(vm.piRuns).toHaveLength(7);
     expect(vm.shellCommands).toEqual([]);
   } finally {
     runner.dispose();

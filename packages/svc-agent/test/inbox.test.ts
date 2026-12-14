@@ -3,11 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
 import { asObject, KeyState, memoryLimits, memoryQuota, ProviderError, Quota, QuotaLedger, type Who } from "@pol/svc-kit";
-import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import type { AgentChatAnswer } from "../src/loop.ts";
-import * as materials from "../src/recap-sources.ts";
 import { SandboxCapacityError } from "../src/sandbox-capacity.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -46,6 +45,7 @@ function mount(
   const prompts: string[] = [];
   const toolCounts: number[] = [];
   const systems: string[] = [];
+  const systemHeads: string[] = [];
   const userTurns: string[][] = [];
   const { provider, runner, gate } = agentProvider({
     city,
@@ -64,7 +64,13 @@ function mount(
       model: "inbox-v1",
       async chat(req) {
         toolCounts.push(req.tools?.length ?? 0);
-        systems.push(req.messages.find((m) => m.role === "system")?.content ?? "");
+        systemHeads.push(req.messages[0]?.role === "system" ? req.messages[0].content : "");
+        systems.push(
+          req.messages
+            .filter((m) => m.role === "system")
+            .map((m) => m.content)
+            .join("\n"),
+        );
         const prompt = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
         userTurns.push(req.messages.filter((m) => m.role === "user").map((m) => m.content));
         prompts.push(prompt);
@@ -83,141 +89,12 @@ function mount(
     storage.close();
   }
   cleanup.push(close);
-  return { provider, runner, store, meter, prompts, systems, close, vm, gate, userTurns, sandbox, toolCounts };
+  return { provider, runner, store, meter, prompts, systems, systemHeads, close, vm, gate, userTurns, sandbox, toolCounts };
 }
 
-test.each([
-  ["failed", "在吗", true],
-  ["stopped", "What’s on today?", false],
-] as const)("a new message leaves a %s event job and its audio alone", async (state, text, withHome) => {
-  const h = mount(workspace(), (message) => {
-    if (message === "Prepare the two drafts") throw new ProviderError("Provider", 503, "Busy");
-    return { text: "Here." };
-  });
-  const bot = { ...home, bot: withHome ? "custom-assistant" : "pol", owner: city, role: "editor" as const };
-  const prior = withHome ? h.runner.start(asker, { ...bot, role: "general", ask: "Hello" }) : undefined;
-  await h.runner.drain();
-  const recap = {
-    id: "1".repeat(32),
-    event: "workshop",
-    from: ["slides"],
-    pictures: [{ ref: "slides", cid: "picture", mime: "image/png", size: 1 }],
-    reviewOnly: true,
-    audio: "recording",
-  };
-  const available = vi.spyOn(materials, "nextRecap").mockImplementation(
-    async ({ storage }, previous) =>
-      previous && {
-        source: previous,
-        material: JSON.stringify(recap),
-        attachments: [],
-        version: materials.recapVersion(storage, city),
-        attempt: 1,
-      },
-  );
-  onTestFinished(() => {
-    available.mockRestore();
-  });
-  const { job } = h.runner.start(
-    asker,
-    {
-      ...bot,
-      ask: "Prepare the two drafts",
-      attachments: [{ name: "session.json", mime: "application/json", text: JSON.stringify(recap) }],
-    },
-    { kind: "routine", eventPayload: { manual: true, direct: true, recap } },
-  );
-  if (state === "stopped") h.runner.stop(asker, job);
-  await h.runner.drain();
-  const previous = h.store.getJob(job);
-  expect(previous?.state).toBe(state);
-  expect(h.store.recap(job)?.audio).toBe("recording");
-  const history = h.store.eventsAfter(job, 0);
-  const next = await h.provider.call("say", { job, text }, { asker, to: city });
-  await h.runner.drain();
-  expect(next.job).not.toBe(job);
-  if (prior) expect(next.job).toBe(prior.job);
-  expect(h.store.getJob(String(next.job))?.role).toBe("general");
-  expect(next.job).toBe(h.store.getBotHead(city, city, bot.bot, asker)?.homeJobId);
-  expect(h.store.getJob(job)).toEqual(previous);
-  expect(h.store.eventsAfter(job, 0)).toEqual(history);
-  expect(() => h.runner.say(asker, job, "Just checking")).toThrow(/resum/i);
-  expect(h.prompts.at(-1)).toBe(text);
-  expect(h.userTurns.at(-1)).not.toContain("Prepare the two drafts");
-  expect(h.systems.at(-1)).not.toMatch(/two-edition delivery goal|session\.json/);
-  if (state === "failed") {
-    expect(h.toolCounts.at(-1)).toBe(0);
-    expect(h.vm.piRuns.at(-1)?.tools).not.toContain("pol_transcribe_audio");
-    expect(h.vm.piRuns.at(-1)?.tools).not.toContain("pol_synthesize_deck_article");
-  }
-  const continued = await h.provider.call("say", { job, text: "请继续", soul: "Reply to the city." }, { asker, to: city });
-  expect(continued.job).toBe(job);
-  await h.runner.drain();
-  expect(h.prompts.at(-1)).toContain("Resume the interrupted task");
-  expect(h.systems.at(-1)).toContain("two-edition delivery goal");
-  expect(h.vm.piRuns.at(-1)?.tools).toContain("pol_transcribe_audio");
-  expect(available).toHaveBeenCalled();
-});
-
-test("a presence check uses Pi without tools for only that turn, even with an old recording", async () => {
-  const h = mount(workspace());
-  const exec = vi.spyOn(h.sandbox, "exec");
-  const { job } = h.runner.start(asker, {
-    ...home,
-    role: "editor",
-    ask: "Check this recording",
-    attachments: [{ name: "talk.mp3", mime: "audio/mpeg", base64: "YWJj" }],
-  });
-  await h.runner.drain();
-  for (const text of ["在嗎？", "Are you there?", "在吗，麻烦把刚才的录音转写一下"]) {
-    await h.provider.call("say", { job, text }, { asker, to: city });
-    await h.runner.drain();
-  }
-  expect(h.toolCounts.map((n) => n > 0)).toEqual([true, false, false, true]);
-  expect(h.userTurns).toEqual([
-    ["Check this recording"],
-    ["在嗎？"],
-    ["Are you there?"],
-    ["Check this recording", "在吗，麻烦把刚才的录音转写一下"],
-  ]);
-  const invocations = exec.mock.calls.map(([input]) => input.code).filter((code) => code.includes("exec pi --mode json"));
-  expect(invocations.map((code) => code.includes("--no-tools") && code.includes("--no-session"))).toEqual([false, true, true, false]);
-  expect(h.store.eventsAfter(job, 0).filter((e) => e.kind === "user")).toHaveLength(4);
-  expect(h.vm.piRuns.at(-1)?.tools).toContain("pol_transcribe_audio");
-});
-
-test("a greeting with a reply constraint leaves prior work out of the turn", async () => {
-  const h = mount(workspace());
-  const { job } = h.runner.start(asker, { ...home, ask: "Plan the day" });
-  await h.runner.drain();
-  const check = "先放下排期。在吗？只回一个“在”字。";
-  const followup = "在吗？只回复刚才的排期。";
-  for (const text of [check, followup]) {
-    await h.provider.call("say", { job, text }, { asker, to: city });
-    await h.runner.drain();
-  }
-  expect(h.toolCounts.map((n) => n > 0)).toEqual([true, false, true]);
-  expect(h.userTurns).toEqual([["Plan the day"], [check], ["Plan the day", followup]]);
-});
-
-test("messages sent while Pi is greeting keep their own tool mode", async () => {
-  let job = "";
-  const h = mount(workspace(), (message) => {
-    if (message === "在吗") h.runner.say(asker, job, "Hello?");
-    if (message === "Hello?") h.runner.say(asker, job, "Find the next talk");
-    return { text: "Here." };
-  });
-  job = h.runner.start(asker, { ...home, ask: "在吗" }).job;
-  await h.runner.drain();
-  expect(h.userTurns).toEqual([["在吗"], ["Hello?"], ["Find the next talk"]]);
-  expect(h.toolCounts.map((n) => n > 0)).toEqual([false, false, true]);
-  expect(h.store.getJob(job)?.state).toBe("done");
-});
-
-test("old bot roles share one voice and learn responsibilities without changing SOUL or resuming work", async () => {
-  const duty = "这个助手的职责是核对团队活动时间";
+test("old bot roles share one voice and keep persona + memory on short greetings", async () => {
   const soul = "Answer in the language of the question.";
-  const h = reviewFixture(() => JSON.stringify({ topic: "职责", text: duty }));
+  const h = mount(workspace());
   const ctx = { asker, to: city };
   for (const role of ["editor", "clerk", "curator", "general"]) {
     await h.provider.call("start", { ...home, owner: city, role, soul, ask: "What can you help with?" }, ctx);
@@ -226,16 +103,12 @@ test("old bot roles share one voice and learn responsibilities without changing 
   expect(h.systems).toHaveLength(4);
   expect(new Set(h.systems).size).toBe(1);
   expect(h.systems[0]).toContain(soul);
-  expect(h.systems[0]).not.toMatch(/Selected-draft|archive readRange|talk-manuscript|editorial article/i);
-  await h.provider.call("start", { ...home, owner: city, ask: duty }, ctx);
+  expect(h.systems[0]).toContain(".pol/MEMORY.md");
+  await h.provider.call("start", { ...home, owner: city, ask: "在吗" }, ctx);
   await h.runner.drain();
-  expect(h.store.listMemories(city, city, home.bot)).toMatchObject([{ text: duty }]);
-  await h.provider.call("start", { ...home, owner: city, ask: "What are your duties?" }, ctx);
-  await h.runner.drain();
-  expect(h.systems.at(-1)).toContain(duty);
+  expect(h.toolCounts.at(-1)).toBeGreaterThan(0);
   expect(h.systems.at(-1)).toContain(soul);
   expect(h.store.getBotHead(city, city, home.bot, asker)?.soul).toBe(soul);
-  expect(h.reviews).toHaveLength(1);
 });
 
 test("the editor keeps conversation language separate from tools, source material and drafts", async () => {
@@ -622,11 +495,12 @@ test("the gate only offers the active requester's input and an unconfirmed offer
   expect((await read(token)).status).toBe(401);
   h.close();
   const next = mount(root);
-  next.runner.say(asker, job, "Resume");
+  const seq = next.store.eventsAfter(job, 0).at(-1)?.seq ?? 0;
+  next.runner.say(asker, job, `/resume ${seq}`);
   await next.runner.drain();
   expect(next.prompts).toHaveLength(1);
   expect(next.prompts[0]).toContain('"request":"First"');
-  expect(next.prompts[0]).toMatch(/Resume\n\nDeliver later$/);
+  expect(next.prompts[0]).toContain("Deliver later");
 });
 
 function currentSoul(vm: ReturnType<typeof createPiVm>): string {
@@ -910,7 +784,8 @@ test.each(["continue", "say", "start"])("only an explicit continuation carries p
   const again = mount(root);
   expect(again.store.getJob(job)?.state).toBe("stopped");
   expect(again.prompts).toEqual([]);
-  const message = method === "continue" ? "Continue" : method === "say" ? "在吗" : "What’s on today?";
+  const seq = again.store.eventsAfter(job, 0).at(-1)?.seq ?? 0;
+  const message = method === "continue" ? `/resume ${seq}` : method === "say" ? "在吗" : "What’s on today?";
   if (method === "start") expect(again.runner.start(asker, { ...home, ask: message }).job).toBe(job);
   else again.runner.say(asker, job, message);
   await again.runner.drain();
@@ -920,7 +795,6 @@ test.each(["continue", "say", "start"])("only an explicit continuation carries p
     expect(again.prompts[0]).toContain("Include the extra note");
   } else {
     expect(again.prompts).toEqual([message]);
-    if (method === "say") expect(again.toolCounts).toEqual([0]);
   }
 });
 
@@ -934,110 +808,6 @@ test("uncertain outbound work is held for review after lease expiry, never autom
   expect(store.recoverRunning(city, 1_000_000)).toEqual([job.id]);
   expect(store.getJob(job.id)).toMatchObject({ state: "stopped", stopReason: expect.stringMatching(/review/) });
   expect(store.inbox.claim(job.id, 1_000_001)).toBeUndefined();
-});
-
-function reviewFixture(reply: (prompt: string) => string | Promise<string>) {
-  const root = workspace();
-  const quota = new Quota({
-    ledger: new QuotaLedger(join(root, "memory.db")),
-    limits: memoryLimits(),
-    ai: { city, roles: () => ["coordinator"], aliases: () => new Map() },
-  });
-  cleanup.push(() => quota.ledger.close());
-  const ai = quota.ai;
-  if (!ai) throw new Error("Missing AI budget");
-  ai.configure({ key: "coordinator", amount: 1_000_000, revision: 0, by: city });
-  ai.configure({ key: city, amount: 0, revision: 1, by: asker });
-  const reviews: string[] = [];
-  const h = mount(
-    root,
-    async (prompt) => {
-      if (!prompt.startsWith("Brief: ")) return { text: "The visible reply." };
-      reviews.push(prompt);
-      return { text: await reply(prompt) };
-    },
-    undefined,
-    undefined,
-    quota,
-  );
-  return { ...h, reviews, ai };
-}
-
-test("after answering, a city bot can learn a shared convention once through a paid, tool-free Pi review", async () => {
-  const text = "以后社群双稿默认用简体中文";
-  const h = reviewFixture(() => JSON.stringify({ topic: "稿件语言", text }));
-  const request = { ...home, owner: city, id: "teach-once", ask: text + "。" };
-  const { job } = h.runner.start(asker, request);
-  await h.runner.drain();
-  h.runner.start(asker, request);
-  await h.runner.drain();
-  expect(h.reviews).toHaveLength(1);
-  expect(h.reviews[0]).toContain(text);
-  expect(h.reviews[0]).not.toContain("The visible reply.");
-  expect(h.toolCounts[1]).toBe(0);
-  expect(h.store.getJob(job)).toMatchObject({ state: "done", text: "The visible reply." });
-  expect(h.store.listMemories(city, city, home.bot)).toMatchObject([{ topic: "稿件语言", text }]);
-  expect(h.store.listMemories(city, asker, home.bot)).toHaveLength(0);
-  expect(h.ai.totals(city).used).toBe(0);
-  const rows = h.ai.history(asker).items;
-  expect(rows.map((row) => row.purpose).sort()).toEqual(["chat", "memory"]);
-  expect(rows[0]?.task).toBe(rows[1]?.task);
-  h.runner.say(asker, job, "在吗");
-  await h.runner.drain();
-  expect(h.systems.at(-1)).not.toContain(text);
-  h.runner.say(asker, job, "What do you know?");
-  await h.runner.drain();
-  expect(h.reviews).toHaveLength(1);
-  expect(h.systems.at(-1)).toContain(text);
-});
-
-test.each([512, 8000])("a memory review budgets for reasoning and respects the %i token step limit", async (step) => {
-  const text = "以后团队的活动稿默认用简体中文";
-  const budgets: number[] = [];
-  const h = mount(
-    workspace(),
-    (prompt, maxTokens) => {
-      if (!prompt.startsWith("Brief: ")) return { text: "OK" };
-      budgets.push(maxTokens);
-      const cut = maxTokens < 821;
-      return { cut, tokens: Math.min(maxTokens, 821), text: cut ? "" : JSON.stringify({ topic: "Language", text }) };
-    },
-    undefined,
-    undefined,
-    undefined,
-    Config({ defaultStepTokens: step }),
-  );
-  const { job } = h.runner.start(asker, { ...home, owner: city, ask: text });
-  await h.runner.drain();
-  expect(h.store.getJob(job)).toMatchObject({ state: "done", text: "OK" });
-  expect(budgets).toEqual([Math.min(2048, step)]);
-  expect(h.store.listMemories(city, city, home.bot).map((item) => item.text)).toEqual(step < 821 ? [] : [text]);
-});
-
-test("a late review cannot interrupt or overwrite a new turn", async () => {
-  let release!: (value: string) => void;
-  let entered!: () => void;
-  const pending = new Promise<string>((resolve) => {
-    release = resolve;
-  });
-  const started = new Promise<void>((resolve) => {
-    entered = resolve;
-  });
-  const h = reviewFixture(() => {
-    entered();
-    return pending;
-  });
-  const text = "以后把结论放在第一段";
-  const { job } = h.runner.start(asker, { ...home, ask: text });
-  await started;
-  await h.runner.waitForJob(job);
-  expect(h.store.getJob(job)?.state).toBe("done");
-  h.runner.say(asker, job, "Check the calendar");
-  release(JSON.stringify({ topic: "写作", text }));
-  await h.runner.drain();
-  expect(h.store.getJob(job)?.state).toBe("done");
-  expect(h.store.listMemories(city, asker, home.bot)).toEqual([]);
-  expect(h.userTurns.at(-1)?.at(-1)).toBe("Check the calendar");
 });
 
 test("personal work on a city bot bills the authenticated account once per accepted input", async () => {
@@ -1400,8 +1170,8 @@ test("repeating the same lookup and result stops before a fourth debit and a new
   expect(ai.history(asker).items).toHaveLength(4);
 });
 
-test.each(["继续", "继续刚刚被中断的两篇稿件。保留时间码。", "Please resume the interrupted task."])(
-  "a typed continuation after a restart carries the saved task without exposing the recovery command: %s",
+test.each(["把剩下的写完", "继续刚刚被中断的两篇稿件。保留时间码。", "Please finish the remaining sections."])(
+  "any natural follow-up after an interruption continues smoothly without a rigid phrase wall: %s",
   async (text) => {
     const root = workspace();
     const first = mount(root);
@@ -1415,11 +1185,7 @@ test.each(["继续", "继续刚刚被中断的两篇稿件。保留时间码。"
     expect(again.store.getJob(job)?.state).toBe("stopped");
     await again.runner.sayChat(asker, job, text, { soul: "A careful editor" });
     await again.runner.drain();
-    expect(again.prompts).toHaveLength(1);
-    expect(again.prompts[0]).toContain(ask);
-    expect(again.prompts[0]).toContain(text);
-    const turns = again.store.eventsAfter(job, 0).filter((event) => event.kind === "user");
-    expect(turns.at(-1)?.data).not.toContain("Resume the interrupted task from");
+    expect(again.prompts).toEqual([text]);
     expect(again.store.getJob(job)?.state).toBe("done");
   },
 );
@@ -1488,8 +1254,21 @@ test.each([
   expect(h.store.getBotHead(city, city, home.bot, asker)?.soul).toBe(separate ? original : soul || undefined);
 });
 
-test("resume keeps the previous delivery goal even when the model only claims it finished", async () => {
-  const h = mount(workspace(), () => ({ text: "Finished." }));
+test("resume keeps an explicitly declared delivery goal even when the model only claims it finished", async () => {
+  let step = 0;
+  const h = mount(workspace(), () =>
+    ++step === 1
+      ? {
+          calls: [
+            {
+              id: "g1",
+              type: "function",
+              function: { name: "pol_declare_goal", arguments: JSON.stringify({ kind: "draft", expected: "post_article", count: 2 }) },
+            },
+          ],
+        }
+      : { text: "Finished." },
+  );
   const { job } = h.runner.start(asker, { ...home, ask: "Write two articles for review." });
   await h.runner.drain();
   const before = h.store.getJob(job);
@@ -1499,7 +1278,7 @@ test("resume keeps the previous delivery goal even when the model only claims it
   h.runner.say(asker, job, `/resume ${seq}`);
   await h.runner.drain();
   expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: before?.stopReason });
-  expect(h.prompts).toHaveLength(2);
+  expect(h.prompts).toHaveLength(3);
 });
 
 test("resume rechecks quota before changing the interrupted job", async () => {
@@ -1591,9 +1370,19 @@ function article(title: string, text: string) {
 }
 
 test("resume keeps the partial delivery from this request, never a previous draft on the same Bot", async () => {
+  const declareTwo = {
+    calls: [
+      {
+        id: "g2",
+        type: "function",
+        function: { name: "pol_declare_goal", arguments: JSON.stringify({ kind: "draft", expected: "post_article", count: 2 }) },
+      },
+    ],
+  };
   const answers = [
     article("Earlier", "Earlier separate announcement"),
     { text: "Earlier ready." },
+    declareTwo,
     article("First", "A live workshop"),
     { text: "One ready." },
     article("Second", "A walk around the grounds"),
@@ -1608,8 +1397,8 @@ test("resume keeps the partial delivery from this request, never a previous draf
   const seq = h.store.eventsAfter(job, 0).at(-1)?.seq;
   h.runner.say(asker, job, `/resume ${seq}`);
   await h.runner.drain();
-  expect(h.prompts[4]).toContain("First");
-  expect(h.prompts[4]).not.toContain("Earlier");
+  expect(h.prompts[5]).toContain("First");
+  expect(h.prompts[5]).not.toContain("Earlier");
   expect(h.store.getJob(job)).toMatchObject({
     state: "done",
     deliverables: [{ title: "Earlier" }, { title: "First" }, { title: "Second" }],
@@ -1821,9 +1610,24 @@ test("a handoff that returns while the first Bot is writing is still available o
 });
 
 test.each([false, true])(
-  "a handoff cannot claim a publication without a receipt, including after resume (stop first %s)",
+  "a handoff cannot claim a declared publication without a receipt, including after resume (stop first %s)",
   async (stopFirst) => {
-    const h = mount(workspace(), () => ({ text: "The notice is live." }));
+    let declared = false;
+    const h = mount(workspace(), (prompt) => {
+      if (prompt.includes("Publish the notice.") && !declared) {
+        declared = true;
+        return {
+          calls: [
+            {
+              id: "pub_goal",
+              type: "function",
+              function: { name: "pol_declare_goal", arguments: JSON.stringify({ kind: "publish", target: "notice/post" }) },
+            },
+          ],
+        };
+      }
+      return { text: "The notice is live." };
+    });
     const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Plan for tomorrow" });
     await h.runner.drain();
     const target = await h.runner.handoff(asker, {
@@ -1904,18 +1708,27 @@ test.each(["before", "after"])("a requested draft can arrive %s the original Bot
   expect(h.prompts).toHaveLength(4);
 });
 
-test("a handoff only counts the requested draft kind and quantity, and manual transfers cannot settle a paused task", async () => {
-  let delegated = false;
+test("a handoff only counts the declared draft kind and quantity, and manual transfers cannot settle a paused task", async () => {
+  let step = 0;
   let count = 0;
   const h = mount(workspace(), (prompt) => {
     if (prompt.includes("[Handoff from")) {
       count++;
       return count % 2 === 1 ? article(`Article ${count}`, `A new reading group ${count}`) : { text: "One delivered." };
     }
-    if (!delegated) {
-      delegated = true;
-      return assignArticle();
+    step++;
+    if (step === 1) {
+      return {
+        calls: [
+          {
+            id: "g_two",
+            type: "function",
+            function: { name: "pol_declare_goal", arguments: JSON.stringify({ kind: "draft", expected: "post_article", count: 2 }) },
+          },
+        ],
+      };
     }
+    if (step === 2) return assignArticle();
     return { text: "Sent to Content." };
   });
   const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Ask Content to write two articles." });
@@ -1933,7 +1746,7 @@ test("a late handoff never closes a different request and cannot be resumed whil
   const barrier = new Promise<void>((resolve) => {
     finish = resolve;
   });
-  let sent = false;
+  let step = 0;
   let drafted = false;
   const h = mount(workspace(), async (prompt) => {
     if (prompt.includes("[Handoff from")) {
@@ -1944,10 +1757,19 @@ test("a late handoff never closes a different request and cannot be resumed whil
       }
       return { text: "Draft ready." };
     }
-    if (!sent) {
-      sent = true;
-      return assignArticle();
+    step++;
+    if (step === 1 || step === 4) {
+      return {
+        calls: [
+          {
+            id: `g_one_${step}`,
+            type: "function",
+            function: { name: "pol_declare_goal", arguments: JSON.stringify({ kind: "draft", expected: "post_article", count: 1 }) },
+          },
+        ],
+      };
     }
+    if (step === 2) return assignArticle();
     return { text: "I will write the article." };
   });
   const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Ask Content to write an article." });

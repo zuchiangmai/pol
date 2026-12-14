@@ -451,8 +451,7 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
           if (m.role === "tool") seenToolResults.push(m.content);
         }
         if (step === 1) {
-          const memMatch = /\[(mem_[a-z0-9]+)\]/i.exec(req.messages[0]?.content ?? "");
-          const oldMemId = memMatch?.[1] ?? "";
+          const oldMemId = store.listMemories(CITY, ALICE, "writer")[0]?.id ?? "";
           return {
             text: "Inspecting staged soul/memory, reading private diary, and updating memories",
             model: "mock-mem",
@@ -599,7 +598,7 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
     );
     await runner.drain();
     expect(seenSystemPrompts[0]).toContain("Always write in inverted-pyramid paragraphs.");
-    expect(seenSystemPrompts[0]).toContain("Tone: crisp Apple HIG English");
+    expect(seenSystemPrompts[0]).toContain(".pol/MEMORY.md");
     expect(seenToolResults.join("\n")).toContain("Always write in inverted-pyramid paragraphs.");
     expect(seenToolResults.join("\n")).toContain("Retreat is May 12");
 
@@ -618,22 +617,32 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
       "start",
       {
         bot: "writer",
+        continueBot: true,
         ask: "Draft deliverables in fresh job",
       },
       { asker: ALICE, to: CITY },
     );
-    expect(started2.job).not.toBe(started1.job);
+    expect(started2.job).toBe(started1.job);
     await runner.drain();
-    const freshJobPrompt = seenSystemPrompts.at(-2) ?? "";
-    expect(freshJobPrompt).toContain("Retreat is May 12");
-    expect(freshJobPrompt).not.toContain("Tone: crisp Apple HIG English");
-
     const job2View = await provider.call("get", { job: String(started2.job) }, { asker: ALICE, to: CITY });
     expect(job2View.tainted).toBe(true);
     const deliverables = asArray(job2View.deliverables) ?? [];
     expect(deliverables.length).toBe(1);
     expect(asObject(deliverables[0])?.kind).toBe("report");
     expect(seenToolResults.join("\n")).toContain("destination_widens_readers");
+
+    const freshPublic = await provider.call(
+      "start",
+      {
+        bot: "writer",
+        ask: "Start a fresh untainted public turn",
+      },
+      { asker: ALICE, to: CITY },
+    );
+    expect(freshPublic.job).not.toBe(started1.job);
+    await runner.drain();
+    const freshView = await provider.call("get", { job: String(freshPublic.job) }, { asker: ALICE, to: CITY });
+    expect(freshView.tainted).toBe(false);
 
     const statusRes = await provider.call("bots-status", {}, { asker: ALICE, to: CITY });
     expect(valueProblem(retOf(description, "bots-status"), statusRes)).toBeUndefined();
