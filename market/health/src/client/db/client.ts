@@ -520,8 +520,10 @@ export function createDbClient(deps: DbDeps): DbClient {
     await lead(done);
   };
 
+  let term = 0;
   const lead = async (done: () => void) => {
     if (!tabs) return done();
+    const mine = ++term;
     role = "leader";
     held = done;
     serving = false;
@@ -531,11 +533,11 @@ export function createDbClient(deps: DbDeps): DbClient {
     let s: DbStatus = { state: "idle" };
     for (const ms of LADDER) {
       if (ms) await sleep(ms);
-      if (stopped || role !== "leader") return;
+      if (stopped || term !== mine) return;
       s = await doOpen({ quiet: true, fresh });
       if (s.state === "ready" || (s.state === "fail" && s.code !== "open" && s.code !== "crash")) break;
     }
-    if (stopped || role !== "leader") return;
+    if (stopped || term !== mine) return;
     if (s.state === "ready") {
       rounds = 0;
       unclaim();
@@ -563,7 +565,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     }
     await stepDown({ keep: true });
     await sleep(1_000);
-    ensureQueue();
+    if (term === mine) ensureQueue();
   };
 
   const giveUp = (s: DbStatus) => {
@@ -696,6 +698,7 @@ export function createDbClient(deps: DbDeps): DbClient {
         return p;
       }
       stopped = true;
+      term++;
       dropQueue();
       unclaim();
       clearTimeout(quietTimer);

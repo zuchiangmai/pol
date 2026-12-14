@@ -132,6 +132,26 @@ describe("two tabs open at once", () => {
   });
 });
 
+describe("a tab closed and opened again while it is still opening", () => {
+  it("runs one worker, not one for each time it was opened", async () => {
+    const w = world();
+    const a = w.tab();
+    void a.db.open();
+    await tick(0);
+    void a.db.close();
+    void a.db.open();
+    await tick(0);
+    void a.db.close({ now: true });
+    void a.db.open();
+    await tick(15_000);
+    expect(a.db.leading()).toBe(true);
+    expect(w.most()).toBe(1);
+    const n = a.db.rpc.counts();
+    await tick(50);
+    await n;
+  });
+});
+
 describe("a tab that is hidden", () => {
   it("lets the database go in browsers that never freeze a page, and takes it back when shown", async () => {
     const w = world({ freezes: false });
@@ -203,6 +223,7 @@ describe("a damaged database", () => {
 type Act =
   | { t: "write"; tab: number }
   | { t: "close"; tab: number }
+  | { t: "bounce"; tab: number }
   | { t: "freeze"; tab: number }
   | { t: "open"; tab: number }
   | { t: "hide"; tab: number; shown: boolean }
@@ -213,6 +234,7 @@ const act = (tabs: number): fc.Arbitrary<Act> => {
   return fc.oneof(
     { weight: 5, arbitrary: tab.map((t) => ({ t: "write" as const, tab: t })) },
     { weight: 1, arbitrary: tab.map((t) => ({ t: "close" as const, tab: t })) },
+    { weight: 1, arbitrary: tab.map((t) => ({ t: "bounce" as const, tab: t })) },
     { weight: 1, arbitrary: tab.map((t) => ({ t: "freeze" as const, tab: t })) },
     { weight: 2, arbitrary: tab.map((t) => ({ t: "open" as const, tab: t })) },
     { weight: 1, arbitrary: fc.tuple(tab, fc.boolean()).map(([t, shown]) => ({ t: "hide" as const, tab: t, shown })) },
@@ -247,7 +269,10 @@ describe("writes from several tabs while tabs open, close, freeze and hide", () 
                   ) ?? Promise.resolve("closed"),
               });
             } else if (a.t === "close") void tabs[a.tab]?.db.close();
-            else if (a.t === "freeze") void tabs[a.tab]?.db.close({ now: true });
+            else if (a.t === "bounce") {
+              void tabs[a.tab]?.db.close();
+              void tabs[a.tab]?.db.open();
+            } else if (a.t === "freeze") void tabs[a.tab]?.db.close({ now: true });
             else if (a.t === "open") void tabs[a.tab]?.db.open();
             else tabs[a.tab]?.show(a.shown);
             await tick(5);
@@ -263,6 +288,7 @@ describe("writes from several tabs while tabs open, close, freeze and hide", () 
               .all<{ uid: string; n: number }>("SELECT uid, count(*) AS n FROM chat_message GROUP BY uid")
               .map((r) => [r.uid, Number(r.n)]),
           );
+          expect(w.most()).toBe(1);
           for (const [i, x] of writes.entries()) {
             const c = counts.get(uuid(100 + x.n)) ?? 0;
             expect(c).toBeLessThanOrEqual(1);

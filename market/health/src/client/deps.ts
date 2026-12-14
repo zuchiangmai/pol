@@ -9,7 +9,7 @@ import { type ReportTerms, reportTerms } from "./chat/report-terms.ts";
 import { COUNT_HOSTS, COUNT_LIVE, type Counter, createCounter, platformOf } from "./count.ts";
 import { createDbClient, type DbClient } from "./db/client.ts";
 import type { Channel } from "./db/handoff.ts";
-import { browserTabs } from "./db/tabs.ts";
+import { browserLock, browserTabs } from "./db/tabs.ts";
 import { type BikeSelf, createBikeSelf, type LiveHandlers, openLive } from "./devices/bike/bike-flow.ts";
 import { createDynamoSelf, type DynamoLive, type DynamoSelf, openDynamoLive } from "./devices/dynamo/dynamo-flow.ts";
 import { createFdSelf, type FdSelf } from "./devices/forcedecks/fd-self-flow.ts";
@@ -96,6 +96,7 @@ export interface Deps {
   canRegister: boolean;
   receiving: boolean;
   now(): number;
+  lock?<T>(name: string, fn: () => Promise<T>): Promise<T>;
   qr(text: string): Promise<string>;
   scan(title: string, hint: string, onCode: (code: string) => true | string | Promise<true | string>): void;
   closeScan(): void;
@@ -185,6 +186,7 @@ export function createDeps(
     const a = await account.get(false);
     return a ? [a.id] : [];
   };
+  const lock = browserLock();
   const inbox = createInbox({
     os,
     keys,
@@ -203,6 +205,7 @@ export function createDeps(
     redirect: whoopRedirect,
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
+    lock,
   });
   const ouraRedirect = publicUrl("/health/oura");
   const oura = createLink(OURA, {
@@ -213,6 +216,7 @@ export function createDeps(
     redirect: ouraRedirect,
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
+    lock,
   });
   const withingsRedirect = publicUrl("/health/withings");
   const withings = createLink(WITHINGS, {
@@ -223,6 +227,7 @@ export function createDeps(
     redirect: withingsRedirect,
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
+    lock,
   });
   const polarRedirect = publicUrl("/health/polar");
   const polar = createLink(POLAR, {
@@ -233,6 +238,7 @@ export function createDeps(
     redirect: polarRedirect,
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
+    lock,
   });
   const wahooRedirect = publicUrl("/health/wahoo");
   const wahoo = createLink(WAHOO, {
@@ -243,6 +249,7 @@ export function createDeps(
     redirect: wahooRedirect,
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
+    lock,
   });
   const profile = createProfile({
     scratch,
@@ -361,6 +368,7 @@ export function createDeps(
       addEventListener("online", fn);
       return () => removeEventListener("online", fn);
     },
+    lock,
   });
   lanSynced.add(() => void library.sync());
   return {
@@ -421,7 +429,12 @@ export function createDeps(
       await dynamo.forget();
       await room.forget();
     },
-    inbox,
+    inbox: {
+      pollOnce: () => lock("health:job:inbox", () => inbox.pollOnce()),
+      state: () => inbox.state(),
+      subscribe: (fn) => inbox.subscribe(fn),
+    },
+    lock,
     seca,
     fd,
     bike,

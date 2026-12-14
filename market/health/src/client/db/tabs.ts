@@ -94,6 +94,12 @@ export function tabBus(env: TabEnv, on: (m: TabMsg) => void): Peer {
   };
 }
 
+export function browserLock(): <T>(name: string, fn: () => Promise<T>) => Promise<T> {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  if (!locks) return (_, fn) => fn();
+  return (name, fn) => locks.request(name, () => fn());
+}
+
 export function browserTabs(): TabEnv | null {
   if (typeof navigator === "undefined" || !navigator.locks || typeof BroadcastChannel === "undefined" || typeof document === "undefined")
     return null;

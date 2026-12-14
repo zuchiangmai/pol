@@ -126,6 +126,8 @@ export function world(o: { freezes?: boolean; fail?: "damaged" } = {}) {
   });
   const os = { me: () => ({ id: "device", name: "" }), scratch, box: boxOf(async () => secret.slice()) };
   let n = 0;
+  let live = 0;
+  let most = 0;
   const tab = (): Tab => {
     const id = `tab-${++n}`;
     let shown = true;
@@ -151,7 +153,17 @@ export function world(o: { freezes?: boolean; fail?: "damaged" } = {}) {
       hold: () => () => {},
       spawn: () => {
         spawned++;
-        return loopback({ db: main, ...(o.fail ? { fail: { evt: "fail", code: o.fail } } : {}) }).w;
+        live++;
+        most = Math.max(most, live);
+        const w = loopback({ db: main, ...(o.fail ? { fail: { evt: "fail", code: o.fail } } : {}) }).w;
+        const end = w.terminate.bind(w);
+        let over = false;
+        w.terminate = () => {
+          if (!over) live--;
+          over = true;
+          end();
+        };
+        return w;
       },
     });
     return {
@@ -165,5 +177,5 @@ export function world(o: { freezes?: boolean; fail?: "damaged" } = {}) {
       spawned: () => spawned,
     };
   };
-  return { tab, locks, main };
+  return { tab, locks, main, most: () => most };
 }
