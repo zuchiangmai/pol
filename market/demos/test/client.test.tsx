@@ -3070,3 +3070,59 @@ test("composer supersedes pending tool approval naturally on Enter, edits bot In
   await app.dispose();
   device.dispose();
 });
+
+test("signed-in resident manages local memories in AgentBrainDrawer even when svc-agent is offline", async () => {
+  await applyLanguages(["en"]);
+  const device = start(demosApp, {
+    me: "did:zu:resident_offline",
+    city: "did:zu:city",
+    residents: ["did:zu:resident_offline"],
+    now: NOW,
+  });
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+
+  const activeRoot = new Context();
+  root = activeRoot;
+  await activeRoot.use(ViewService);
+  await activeRoot.use(renderer);
+  await activeRoot.use(locale);
+  const frame = await framed(activeRoot);
+  await activeRoot.use(client);
+  const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  await app;
+  await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
+
+  frame.open("demos");
+  const { box } = frame;
+
+  await vi.waitFor(() => expect(box.querySelector(".dm-agent-capsule")).not.toBeNull());
+  expect(model.sources.state.getSnapshot().mode).toBe("none");
+
+  (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
+  expect(box.querySelector(".dm-drawer")?.textContent).toContain("Memories");
+
+  const addBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent === "Add") as HTMLButtonElement;
+  expect(addBtn).toBeDefined();
+  addBtn.click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-memory-form")).not.toBeNull());
+
+  const topicInput = box.querySelector('.dm-memory-form input[aria-label="Topic"]') as HTMLInputElement;
+  const textInput = box.querySelector('.dm-memory-form textarea[aria-label="Memory"]') as HTMLTextAreaElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(topicInput, "Local");
+  topicInput.dispatchEvent(new Event("input", { bubbles: true }));
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(textInput, "Save drafts locally first.");
+  textInput.dispatchEvent(new Event("input", { bubbles: true }));
+  const saveBtn = [...box.querySelectorAll(".dm-memory-form button")].find((b) => b.textContent === "Save") as HTMLButtonElement;
+  saveBtn.click();
+
+  await vi.waitFor(() => expect(box.querySelector("[data-memory-id]")?.textContent).toContain("Save drafts locally first."));
+  const removeBtn = box.querySelector("[data-memory-id] button") as HTMLButtonElement;
+  expect(removeBtn.disabled).toBe(false);
+  removeBtn.click();
+  await vi.waitFor(() => expect(box.querySelector("[data-memory-id]")).toBeNull());
+
+  await app.dispose();
+  device.dispose();
+});

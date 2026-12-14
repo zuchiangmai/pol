@@ -563,6 +563,8 @@ export function AgentBrainDrawer({
       ? botRoutines.find((r) => recapDelay(r.schedule) !== undefined)
       : undefined;
 
+  const canEditMemories = activeBot.scope === "self" || canManageCity;
+
   const [memoryFormOpen, setMemoryFormOpen] = useState(false);
   const [memoryTopic, setMemoryTopic] = useState("");
   const [memoryText, setMemoryText] = useState("");
@@ -571,7 +573,7 @@ export function AgentBrainDrawer({
 
   const handleSaveMemory = async (): Promise<void> => {
     const text = memoryText.trim();
-    if (!text || memorySaving || busy || mode !== "agent") return;
+    if (!text || memorySaving || busy || !canEditMemories) return;
     setMemorySaving(true);
     try {
       const topic = memoryTopic.trim();
@@ -593,7 +595,7 @@ export function AgentBrainDrawer({
   };
 
   const handleDeleteMemory = async (id: string): Promise<void> => {
-    if (removingMemoryId || busy || mode !== "agent") return;
+    if (removingMemoryId || busy || !canEditMemories) return;
     setRemovingMemoryId(id);
     try {
       const res = await deleteMemory({ id, bot: activeBot.id });
@@ -804,11 +806,11 @@ export function AgentBrainDrawer({
               </section>
             ) : null}
 
-            {memories.length > 0 || mode === "agent" ? (
+            {memories.length > 0 || canEditMemories ? (
               <section className="dm-brain-section">
                 <div className="dm-brain-head">
                   <span>{t("Memories")}</span>
-                  {mode === "agent" ? (
+                  {canEditMemories ? (
                     <button
                       type="button"
                       className="dm-mini-link"
@@ -891,7 +893,7 @@ export function AgentBrainDrawer({
                         <button
                           type="button"
                           className="dm-mini-link"
-                          disabled={busy || mode !== "agent" || removingMemoryId === mem.id}
+                          disabled={busy || !canEditMemories || removingMemoryId === mem.id}
                           onClick={() => void handleDeleteMemory(mem.id)}
                         >
                           {t("Remove")}
