@@ -2,7 +2,16 @@
 set -euo pipefail
 
 mode=full
-if [ "${1:-}" = --cli-only ]; then mode=cli; shift; fi
+if_changed=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --cli-only) mode=cli; shift ;;
+    --if-changed) if_changed=1; shift ;;
+    --) shift; break ;;
+    -*) echo "usage: apply.sh [--cli-only] [--if-changed] [vm-name]" >&2; exit 2 ;;
+    *) break ;;
+  esac
+done
 VM="${1:-pol-agent-base}"
 [[ "$VM" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]*$ ]] || { echo "Invalid VM name" >&2; exit 1; }
 : "${EXE_TOKEN:?set EXE_TOKEN to an exe.dev API token}"
@@ -15,11 +24,30 @@ state=""
 egress=""
 
 exe() {
-  curl -fsS -m 60 -X POST https://exe.dev/exec -H @- -D "$temp/headers" --data-binary "$1" <<< "Authorization: Bearer $exe_token" || return 1
-  if grep -Eiq '^x-exe-exit:[[:space:]]*-?[1-9]' "$temp/headers"; then
-    echo "exe.dev command failed on $VM" >&2
-    return 1
-  fi
+  local cmd="$1"
+  local attempt http body wait_sec
+  for attempt in 1 2 3 4 5 6 7 8; do
+    http="$(curl -sS -m 60 -X POST https://exe.dev/exec -H @- -D "$temp/headers" -o "$temp/body" -w '%{http_code}' --data-binary "$cmd" <<< "Authorization: Bearer $exe_token")" || return 1
+    body="$(cat "$temp/body")"
+    if [ "$http" = 422 ] && grep -qi 'host is busy' "$temp/body" && [ "$attempt" -lt 8 ]; then
+      wait_sec="$(node -e 'const m=/try again in (\d+)s/i.exec(process.argv[1]);const n=m?Number(m[1])+2:10;console.log(Math.min(Math.max(n,2),65));' "$body")"
+      echo "exe.dev host busy for $VM; retrying in ${wait_sec}s (attempt $attempt/7)" >&2
+      sleep "$wait_sec"
+      continue
+    fi
+    if [ "$http" -lt 200 ] || [ "$http" -ge 300 ]; then
+      echo "exe.dev HTTP $http on $VM: $body" >&2
+      return 1
+    fi
+    if grep -Eiq '^x-exe-exit:[[:space:]]*-?[1-9]' "$temp/headers"; then
+      printf '%s\n' "$body" >&2
+      echo "exe.dev command failed on $VM" >&2
+      return 1
+    fi
+    printf '%s' "$body"
+    return 0
+  done
+  return 1
 }
 
 restore() {
@@ -32,14 +60,47 @@ restore() {
 trap restore EXIT
 
 node "$HERE/../../scripts/pack-cli.ts" --out-dir "$temp/cli" --tarball "$temp/pol.tgz"
-COPYFILE_DISABLE=1 tar --no-xattrs --format ustar -czf "$temp/bundle.tgz" -C "$HERE" provision.sh bin skills -C "$temp" pol.tgz
-digest="$(shasum -a 256 "$temp/bundle.tgz" | cut -d' ' -f1)"
-echo "Uploading CLI, tools, and skills (SHA-256 $digest)"
-split -b 27000 "$temp/bundle.tgz" "$temp/part-"
+content_digest="$(node -e '
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const hash = crypto.createHash("sha256");
+function walk(root, label) {
+  const st = fs.statSync(root);
+  if (st.isFile()) {
+    hash.update(label + "\0");
+    hash.update(fs.readFileSync(root));
+    hash.update("\0");
+    return;
+  }
+  for (const name of fs.readdirSync(root).sort()) {
+    walk(path.join(root, name), label + "/" + name);
+  }
+}
+walk(path.join(process.argv[1], "provision.sh"), "provision.sh");
+walk(path.join(process.argv[1], "bin"), "bin");
+walk(path.join(process.argv[1], "skills"), "skills");
+walk(process.argv[2], "cli");
+console.log(hash.digest("hex"));
+' "$HERE" "$temp/cli")"
 
 state="$(exe ls | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=(JSON.parse(s).vms||[]).find(x=>x.vm_name===process.argv[1]);console.log(v?v.status:"absent")})' "$VM")"
-[ "$state" = absent ] && { echo "no VM named $VM"; exit 1; }
+[ "$state" = absent ] && { echo "no VM named $VM" >&2; exit 1; }
 [ "$state" = paused ] && exe "resume $VM" >/dev/null
+
+if [ "$if_changed" = 1 ] && [ "$mode" = cli ]; then
+  current_digest="$(exe "ssh $VM 'cat /opt/pol-agent/content.sha256 2>/dev/null || true'" | tail -n 1 | tr -d '\r\n ')"
+  if [ -n "$current_digest" ] && [ "$current_digest" = "$content_digest" ]; then
+    echo "up-to-date: $VM ($content_digest)"
+    exit 0
+  fi
+fi
+
+COPYFILE_DISABLE=1 tar --no-xattrs --format ustar -czf "$temp/bundle.tgz" -C "$HERE" provision.sh bin skills -C "$temp" pol.tgz
+digest="$(shasum -a 256 "$temp/bundle.tgz" | cut -d' ' -f1)"
+echo "Uploading CLI, tools, and skills (bundle $digest, content $content_digest)"
+split -b 27000 "$temp/bundle.tgz" "$temp/part-"
+
 exe "ssh $VM 'umask 077 && mkdir $STAGE'"
 for part in "$temp"/part-*; do
   chunk="$(base64 < "$part" | tr -d '\r\n')"
@@ -54,8 +115,9 @@ if [ "$mode" = full ]; then
   case "$egress" in all|integrations|none) ;; *) egress=""; echo "Cannot read VM egress policy" >&2; exit 1 ;; esac
   exe "egress $VM all" >/dev/null
 fi
-exe "ssh $VM 'nohup bash $STAGE/provision.sh $STAGE $mode > $STAGE/log 2>&1 & echo started'"
+exe "ssh $VM 'nohup bash $STAGE/provision.sh $STAGE $mode $content_digest > $STAGE/log 2>&1 & echo started'"
 
+tail=""
 for _ in $(seq 1 120); do
   sleep 10
   tail="$(exe "ssh $VM 'tail -n 3 $STAGE/log'")"
@@ -64,7 +126,7 @@ for _ in $(seq 1 120); do
     *"PROVISION FAILED"*|*"E: "*) echo "$tail"; exe "ssh $VM 'tail -n 40 $STAGE/log'"; exit 1 ;;
   esac
 done
-case "$tail" in *"PROVISION OK"*) ;; *) echo "timed out waiting for provision.sh"; exit 1 ;; esac
+case "$tail" in *"PROVISION OK"*) ;; *) echo "timed out waiting for provision.sh" >&2; exit 1 ;; esac
 
 exe "ssh $VM 'rm -rf $STAGE'"
 echo "done: $VM"

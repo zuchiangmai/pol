@@ -142,10 +142,29 @@ test("workflows, CODEOWNERS, and production nginx enforce environment isolation 
   expect(deploySection).toContain("name: production");
   expect(deploySection).toContain("url: https://zuchiangmai.com");
   expect(deploySection).toContain("--auto-rollback");
+  expect(deploySection).toContain("deploy/agent-vm/apply.sh --cli-only --if-changed pol-agent-base");
 
   const previewWorkflow = readFileSync(join(ROOT, ".github/workflows/deploy-preview.yml"), "utf8");
   expect(previewWorkflow).toContain("name: preview");
   expect(previewWorkflow).toContain("url: https://polis.exe.xyz");
+
+  const agentVmWorkflow = readFileSync(join(ROOT, ".github/workflows/refresh-agent-vm.yml"), "utf8");
+  const agentPlan = agentVmWorkflow.slice(agentVmWorkflow.indexOf("  plan:"), agentVmWorkflow.indexOf("  refresh_preview:"));
+  const agentPreview = agentVmWorkflow.slice(
+    agentVmWorkflow.indexOf("  refresh_preview:"),
+    agentVmWorkflow.indexOf("  refresh_production:"),
+  );
+  const agentProd = agentVmWorkflow.slice(agentVmWorkflow.indexOf("  refresh_production:"));
+  expect(agentPlan).not.toContain("secrets.");
+  expect(agentPreview).toContain("name: preview");
+  expect(agentPreview).toContain("pol-agent-base-preview");
+  expect(agentProd).toContain("name: production");
+  expect(agentProd).toContain("pol-agent-base");
+
+  const previewLayer = readFileSync(join(ROOT, "deploy/polis.exe.xyz/layer.json"), "utf8");
+  const prodLayer = readFileSync(join(ROOT, "deploy/zuchiangmai.com/layer.json"), "utf8");
+  expect(previewLayer).toContain('"exeBaseVm": "pol-agent-base-preview"');
+  expect(prodLayer).not.toContain("pol-agent-base-preview");
 
   const codeowners = readFileSync(join(ROOT, ".github/CODEOWNERS"), "utf8");
   expect(codeowners).toContain("/.github/workflows/");
@@ -158,7 +177,12 @@ test("workflows, CODEOWNERS, and production nginx enforce environment isolation 
 });
 
 test("production deploy.sh and rollback.sh pass bash syntax check and reject malformed target arguments", () => {
-  for (const script of ["deploy/zuchiangmai.com/deploy.sh", "deploy/zuchiangmai.com/rollback.sh"]) {
+  for (const script of [
+    "deploy/zuchiangmai.com/deploy.sh",
+    "deploy/zuchiangmai.com/rollback.sh",
+    "deploy/agent-vm/apply.sh",
+    "deploy/agent-vm/provision.sh",
+  ]) {
     const check = spawnSync("bash", ["-n", join(ROOT, script)], { encoding: "utf8" });
     expect(check.status, check.stderr).toBe(0);
   }
