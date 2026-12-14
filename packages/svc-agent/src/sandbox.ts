@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { posix } from "node:path";
+import { gzipSync } from "node:zlib";
 import { type Live, readLive } from "@pol/boot/config";
 import { asObject } from "@pol/svc-kit";
 
@@ -33,10 +34,12 @@ export interface SandboxExecResult {
 export interface SandboxStagedFile {
   readonly path: string;
   readonly bytes: Uint8Array;
+  readonly clearDirs?: readonly string[];
 }
 
 export interface SandboxBackend {
   readonly name: string;
+  readonly supportsClearDirs?: boolean;
   exec(req: SandboxExecRequest): Promise<SandboxExecResult>;
   hasSession?(sessionId: string, allowNet?: boolean): boolean;
   checkSession?(sessionId: string, timeoutMs: number, signal?: AbortSignal, allowNet?: boolean): Promise<boolean>;
@@ -74,7 +77,7 @@ export interface ExeDevSandboxOptions {
   readonly pool?: string | (() => string);
   readonly egress: Live<ExeEgressPolicy>;
   readonly leases?: SandboxLeases;
-  readonly onProviderFailure?: (phase: string, category: string, status: number, exit: number) => void;
+  readonly onProviderFailure?: (phase: string, category: string, status: number, exit: number, detail?: string) => void;
   readonly integrations?: Live<readonly string[]> | (() => readonly string[]);
   readonly ironProxy?: Live<IronProxyConfig | undefined> | (() => IronProxyConfig | undefined);
   readonly fetcher?: typeof fetch;
@@ -91,15 +94,40 @@ const DEFAULT_MAX_OUTPUT_BYTES = 64_000;
 const CLEANUP_TIMEOUT_MS = 10_000;
 const LIFECYCLE_TIMEOUT_MS = 30_000;
 const DEFAULT_SESSION_IDLE_TTL_MS = 600_000;
-const DEFAULT_MAX_SESSIONS = 16;
+export const MAX_EXE_POOL_SESSIONS = 1_000;
+const DEFAULT_MAX_SESSIONS = MAX_EXE_POOL_SESSIONS;
 export const DEFAULT_EXE_POOL = "default";
 const HEARTBEAT_MS = 30_000;
+const BUNDLE_SINGLE_FILE_MAX_B64 = 28_000;
 
 interface ExeReply {
   readonly status: number;
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
+}
+
+function stripControlChars(input: string): string {
+  let out = "";
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    out += code <= 0x1f || code === 0x7f ? " " : input[i];
+  }
+  return out;
+}
+
+function sanitizeProviderDetail(reply: ExeReply): string | undefined {
+  const raw = (reply.stderr || reply.stdout)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+  if (!raw) return undefined;
+  const cleaned = stripControlChars(raw)
+    .replace(/\b(?:Bearer\s+|exe[0-9]*_)[A-Za-z0-9._-]+/gi, "[redacted]")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return undefined;
+  return cleaned.length <= 160 ? cleaned : `${cleaned.slice(0, 157)}...`;
 }
 
 function missingVm(reply: ExeReply, name: string): boolean {
@@ -111,16 +139,22 @@ function missingVm(reply: ExeReply, name: string): boolean {
   );
 }
 
-function failureCategory(reply: ExeReply): string {
+function failureCategory(reply: ExeReply, phase?: string): string {
   const detail = reply.stderr || reply.stdout;
   if (reply.status === 401 || reply.status === 403 || /forbidden|permission denied|not allowed/i.test(detail)) return "permission";
   if (reply.status === 402 || /billing|subscription|payment|spending limit/i.test(detail)) return "billing";
   if (
     reply.status === 429 ||
     (reply.status === 503 && /busy|temporarily unavailable|overloaded/i.test(detail)) ||
-    /vm[_ -](count )?(limit|quota)|too many (vms|requests)|limit of .* vms|maximum (number of )?vms|insufficient (cpu|memory|capacity|resources)|pool (is )?full|capacity (exceeded|unavailable)|out of resources|rate[_ -]limit|exceed.*(vm|machine)|can't create more than/i.test(
+    /vm[_ -](count )?(limit|quota)|max[_ -]?vms|vm cap|too many (vms|requests)|limit of .* vms|maximum (number of )?vms|insufficient (cpu|memory|capacity|resources)|pool (is )?(full|busy)|capacity (exceeded|unavailable)|out of resources|rate[_ -]limit|exceed.*(vm|machine)|can't create more than/i.test(
       detail,
     )
+  )
+    return "capacity";
+  if (
+    reply.status === 422 &&
+    phase === "copy" &&
+    !/invalid|unknown (flag|option|command|pool)|bad (flag|option|request)|malformed|syntax|unrecognized/i.test(detail)
   )
     return "capacity";
   return "provider";
@@ -383,17 +417,54 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   const closedDuringBoot = new Set<string>();
   const closingByVm = new Map<string, Promise<void>>();
   const closingBySession = new Map<string, Promise<void>>();
+  const copyLocks = new Map<string, Promise<void>>();
   let disposed = false;
   let reserved = 0;
   const leases = opts.leases;
   const startFailure = (phase: string, res: ExeReply): Error => {
-    const category = failureCategory(res);
-    opts.onProviderFailure?.(phase, category, res.status, res.exitCode);
+    const category = failureCategory(res, phase);
+    opts.onProviderFailure?.(phase, category, res.status, res.exitCode, sanitizeProviderDetail(res));
     if (category === "capacity") return new SandboxCapacityError();
     if (phase === "importWorkspace") return new Error("Couldn’t restore the saved workspace. Try again.");
     if (phase === "stageFiles" || phase === "exportWorkspace") return new Error("Couldn’t transfer the workspace files. Try again.");
     if (phase === "command") return new Error("The cloud computer stopped after work began. Review the task before continuing.");
     return new Error("Couldn’t start the cloud computer. Try again.");
+  };
+
+  const withCopyLock = async <T>(baseVm: string, signal: AbortSignal, work: () => Promise<T>): Promise<T> => {
+    signal.throwIfAborted();
+    const prev = copyLocks.get(baseVm) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const chain = prev.then(
+      () => gate,
+      () => gate,
+    );
+    copyLocks.set(baseVm, chain);
+    let onAbort: (() => void) | undefined;
+    try {
+      await Promise.race([
+        prev.catch(() => undefined),
+        new Promise<never>((_, reject) => {
+          if (signal.aborted) {
+            reject(signal.reason ?? new Error("aborted"));
+            return;
+          }
+          onAbort = () => reject(signal.reason ?? new Error("aborted"));
+          signal.addEventListener("abort", onAbort, { once: true });
+        }),
+      ]);
+      signal.throwIfAborted();
+      return await work();
+    } finally {
+      if (onAbort) signal.removeEventListener("abort", onAbort);
+      release();
+      if (copyLocks.get(baseVm) === chain) {
+        copyLocks.delete(baseVm);
+      }
+    }
   };
 
   const readToken = (): string | undefined => (typeof opts.token === "function" ? opts.token() : readLive(opts.token));
@@ -427,7 +498,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         : typeof opts.maxSessions === "function"
           ? opts.maxSessions()
           : readLive(opts.maxSessions);
-    return Number.isFinite(raw) && raw >= 1 ? Math.trunc(raw) : DEFAULT_MAX_SESSIONS;
+    return Number.isFinite(raw) && raw >= 1 ? Math.min(MAX_EXE_POOL_SESSIONS, Math.trunc(raw)) : DEFAULT_MAX_SESSIONS;
   };
 
   const postExec = async (command: string, token: string, signal: AbortSignal): Promise<ExeReply> => {
@@ -651,7 +722,9 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     let reply: ExeReply;
     try {
       if (baseVm && SAFE_VM_NAME.test(baseVm)) {
-        reply = await postExec(`cp ${baseVm} ${vmName} ${poolFlag} --egress=${cfg.wireEgress}`, cfg.token, signal);
+        reply = await withCopyLock(baseVm, signal, () =>
+          postExec(`cp ${baseVm} ${vmName} ${poolFlag} --egress=${cfg.wireEgress}`, cfg.token, signal),
+        );
         if ((reply.status >= 400 || reply.exitCode !== 0) && missingVm(reply, baseVm)) {
           phase = "create";
           reply = await postExec(flags.join(" "), cfg.token, signal);
@@ -856,6 +929,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   };
   return {
     name: "exe.dev",
+    supportsClearDirs: true,
     hasSession,
     reap,
     async checkSession(sessionId, timeoutMs, signal, allowNet) {
@@ -1036,36 +1110,175 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     ): Promise<void> {
       const key = sessionId.trim();
       if (!key) throw new Error("stageFiles requires a non-empty sessionId");
-      if (files.length === 0) return;
-      const prepared = files.map((file) => ({ ...resolveSandboxFilePath(file.path), bytes: file.bytes }));
+      const clearDirsRaw = files.flatMap((file) => file.clearDirs ?? []);
+      const clearResolved = [...new Set(clearDirsRaw)].map((dir) => resolveSandboxFilePath(dir));
+      if (files.length === 0 && clearResolved.length === 0) return;
+      const rawPrepared = files.map((file) => ({ ...resolveSandboxFilePath(file.path), bytes: file.bytes }));
+      const shouldPack = clearResolved.length > 0 || files.some((file) => file.clearDirs !== undefined || file.path.startsWith(".pol/"));
       const effectiveAllowNet = allowNet === false || sessions.get(key)?.egress === "none" ? false : allowNet;
       const cfg = readVmConfig(effectiveAllowNet);
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
       const guard = combineSignals(timeoutMs, signal);
       const send = (body: string) => runSshChecked(entry, cfg.token, body, guard.signal, "stageFiles");
       try {
-        const unique = new Set(prepared.map((item) => item.absPath)).size === prepared.length;
-        const limit = unique ? Math.min(4, prepared.length) : 1;
-        await transferBatch(prepared, limit, async (item) => {
-          const chunks = splitBase64Chunks(Buffer.from(item.bytes).toString("base64"));
-          const stage = `${item.dirPath}/.pol-stage-${randomUUID()}`;
-          const temp = shellQuote(stage);
-          const dest = shellQuote(item.absPath);
-          const setup = `${ENSURE_WORKSPACE_SH} && mkdir -p ${shellQuote(item.dirPath)} && umask 077 && set -C`;
-          const commit = `${verifyBytes(stage, item.bytes)} && test ! -d ${dest} && mv -f ${temp} ${dest}`;
-          try {
-            if (chunks.length < 2) {
-              await send(`${setup} && printf %s ${shellQuote(chunks[0] ?? "")} | base64 -d > ${temp} && ${commit}`);
-            } else {
-              await send(`${setup} && : > ${temp}`);
-              await writeParts(chunks, stage, (STAGE_BASE64_CHUNK_BYTES * 3) / 4, send, Math.floor(transferLimit / limit));
-              await send(commit);
+        if (!shouldPack) {
+          const unique = new Set(rawPrepared.map((item) => item.absPath)).size === rawPrepared.length;
+          const limit = unique ? Math.min(4, rawPrepared.length) : 1;
+          await transferBatch(rawPrepared, limit, async (item) => {
+            const chunks = splitBase64Chunks(Buffer.from(item.bytes).toString("base64"));
+            const stage = `${item.dirPath}/.pol-stage-${randomUUID()}`;
+            const temp = shellQuote(stage);
+            const dest = shellQuote(item.absPath);
+            const setup = `${ENSURE_WORKSPACE_SH} && mkdir -p ${shellQuote(item.dirPath)} && umask 077 && set -C`;
+            const commit = `${verifyBytes(stage, item.bytes)} && test ! -d ${dest} && mv -f ${temp} ${dest}`;
+            try {
+              if (chunks.length < 2) {
+                await send(`${setup} && printf %s ${shellQuote(chunks[0] ?? "")} | base64 -d > ${temp} && ${commit}`);
+              } else {
+                await send(`${setup} && : > ${temp}`);
+                await writeParts(chunks, stage, (STAGE_BASE64_CHUNK_BYTES * 3) / 4, send, Math.floor(transferLimit / limit));
+                await send(commit);
+              }
+            } catch (error) {
+              await send(`rm -f ${temp}`).catch(() => undefined);
+              throw error;
             }
-          } catch (error) {
-            await send(`rm -f ${temp}`).catch(() => undefined);
-            throw error;
+          });
+          return;
+        }
+
+        const deduped = new Map<
+          string,
+          { readonly relPath: string; readonly absPath: string; readonly dirPath: string; readonly bytes: Uint8Array }
+        >();
+        for (const item of rawPrepared) {
+          deduped.delete(item.absPath);
+          deduped.set(item.absPath, item);
+        }
+        const prepared = [...deduped.values()];
+        type SmallEntry = {
+          readonly absPath: string;
+          readonly dirPath: string;
+          readonly bytes: Uint8Array;
+          readonly b64: string;
+          readonly gzipped: boolean;
+        };
+        const small: SmallEntry[] = [];
+        const large: Array<{ readonly absPath: string; readonly dirPath: string; readonly bytes: Uint8Array; readonly b64: string }> = [];
+        for (const item of prepared) {
+          const gz = item.bytes.byteLength > 128 ? gzipSync(item.bytes) : undefined;
+          const useGz = gz !== undefined && gz.byteLength < item.bytes.byteLength;
+          const wireBytes = useGz ? gz : item.bytes;
+          const b64 = Buffer.from(wireBytes).toString("base64");
+          if (b64.length <= BUNDLE_SINGLE_FILE_MAX_B64) {
+            small.push({ ...item, b64, gzipped: useGz });
+          } else {
+            large.push({ ...item, b64: Buffer.from(item.bytes).toString("base64") });
           }
-        });
+        }
+
+        const clearAncestors = [
+          ...new Set(
+            clearResolved.flatMap((d) => {
+              const parts = d.relPath.split("/").filter(Boolean);
+              const ancestors: string[] = [];
+              for (let i = 1; i < parts.length; i++) {
+                ancestors.push(`/workspace/${parts.slice(0, i).join("/")}`);
+              }
+              return ancestors;
+            }),
+          ),
+        ];
+        const clearClauses =
+          clearResolved.length > 0
+            ? [
+                ...clearAncestors.map((anc) => `test ! -L ${shellQuote(anc)}`),
+                `rm -rf -- ${clearResolved.map((d) => shellQuote(d.absPath)).join(" ")}`,
+              ].join(" && ")
+            : "";
+
+        const buildBatchScript = (
+          batch: readonly SmallEntry[],
+          includeClear: boolean,
+        ): { readonly script: string; readonly temps: readonly string[] } => {
+          const clearPart = includeClear && clearClauses ? ` && ${clearClauses}` : "";
+          const dirs = [...new Set(batch.map((item) => item.dirPath))].map(shellQuote).join(" ");
+          const temps: string[] = [];
+          const steps: string[] = [];
+          for (const item of batch) {
+            const stage = `${item.dirPath}/.pol-stage-${randomUUID()}`;
+            const temp = shellQuote(stage);
+            const dest = shellQuote(item.absPath);
+            temps.push(temp);
+            const decodeCmd = item.gzipped
+              ? `printf %s ${shellQuote(item.b64)} | base64 -d | gzip -dc > ${temp}`
+              : `printf %s ${shellQuote(item.b64)} | base64 -d > ${temp}`;
+            steps.push(`${decodeCmd} && ${verifyBytes(stage, item.bytes)} && test ! -d ${dest} && mv -f ${temp} ${dest}`);
+          }
+          const script = `${ENSURE_WORKSPACE_SH}${clearPart} && mkdir -p ${dirs} && umask 077 && set -C && ${steps.join(" && ")}`;
+          return { script, temps };
+        };
+
+        if (small.length === 0 && clearClauses) {
+          await send(`${ENSURE_WORKSPACE_SH} && ${clearClauses}`);
+        } else if (small.length > 0) {
+          const batches: SmallEntry[][] = [];
+          let current: SmallEntry[] = [];
+          for (const item of small) {
+            const candidate = [...current, item];
+            const includeClear = batches.length === 0;
+            const { script } = buildBatchScript(candidate, includeClear);
+            if (current.length > 0 && Buffer.byteLength(script, "utf8") > STAGE_BASE64_CHUNK_BYTES) {
+              batches.push(current);
+              current = [item];
+            } else {
+              current = candidate;
+            }
+          }
+          if (current.length > 0) batches.push(current);
+
+          const runBatch = async (batch: readonly SmallEntry[], includeClear: boolean): Promise<void> => {
+            const { script, temps } = buildBatchScript(batch, includeClear);
+            try {
+              await send(script);
+            } catch (error) {
+              await send(`rm -f ${temps.join(" ")}`).catch(() => undefined);
+              throw error;
+            }
+          };
+
+          const [firstBatch, ...restBatches] = batches;
+          if (firstBatch) {
+            await runBatch(firstBatch, true);
+          }
+          if (restBatches.length > 0) {
+            await transferBatch(restBatches, Math.min(4, restBatches.length), (batch) => runBatch(batch, false));
+          }
+        }
+
+        if (large.length > 0) {
+          const limit = Math.min(4, large.length);
+          await transferBatch(large, limit, async (item) => {
+            const chunks = splitBase64Chunks(item.b64);
+            const stage = `${item.dirPath}/.pol-stage-${randomUUID()}`;
+            const temp = shellQuote(stage);
+            const dest = shellQuote(item.absPath);
+            const setup = `${ENSURE_WORKSPACE_SH} && mkdir -p ${shellQuote(item.dirPath)} && umask 077 && set -C`;
+            const commit = `${verifyBytes(stage, item.bytes)} && test ! -d ${dest} && mv -f ${temp} ${dest}`;
+            try {
+              if (chunks.length < 2) {
+                await send(`${setup} && printf %s ${shellQuote(chunks[0] ?? "")} | base64 -d > ${temp} && ${commit}`);
+              } else {
+                await send(`${setup} && : > ${temp}`);
+                await writeParts(chunks, stage, (STAGE_BASE64_CHUNK_BYTES * 3) / 4, send, Math.floor(transferLimit / limit));
+                await send(commit);
+              }
+            } catch (error) {
+              await send(`rm -f ${temp}`).catch(() => undefined);
+              throw error;
+            }
+          });
+        }
       } finally {
         guard.cleanup();
         endUse(entry);

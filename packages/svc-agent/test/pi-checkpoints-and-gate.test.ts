@@ -530,6 +530,7 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
     store,
     storage,
     checkpoints,
+    closeSandboxOnDone: true,
     tools,
     keys: new KeyState("sk-wf"),
     completer,

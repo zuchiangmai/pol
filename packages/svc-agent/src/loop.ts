@@ -417,6 +417,7 @@ export class AgentRunner {
   private pump: Promise<void> | undefined;
   private readonly pendingBootstraps = new Map<string, PendingWorkspaceBootstrap>();
   private readonly liveSandboxSessions = new Set<string>();
+  private readonly stagedOverlayDigests = new Map<string, string>();
   private readonly liveDrafts = new Map<string, { readonly text: string; readonly updatedAt: number }>();
   private readonly disposeCallbacks: Array<() => void> = [];
   private disposed = false;
@@ -426,7 +427,7 @@ export class AgentRunner {
     this.store = opts.store;
     if (opts.storage) this.storage = opts.storage;
     this.checkpoints = opts.checkpoints ?? (opts.store.root ? new LocalDiskCheckpointStore(opts.store.root) : new MemoryCheckpointStore());
-    this.closeSandboxOnDone = opts.closeSandboxOnDone ?? opts.checkpoints !== undefined;
+    this.closeSandboxOnDone = opts.closeSandboxOnDone ?? false;
     this.tools = opts.tools;
     this.limits = opts.limits;
     this.keys = opts.keys;
@@ -1437,6 +1438,7 @@ export class AgentRunner {
     const allowNet = privateMemory || this.taint.current(job.id).kind === "readers" || job.taint.kind === "readers" ? false : undefined;
     if (snap?.workspaceArchive && !input.ask?.trim() && sandbox?.importWorkspace && this.hasLiveSession(sandbox, job.id, allowNet)) {
       await sandbox.importWorkspace(job.id, archiveBytes, this.readSandboxTimeoutMs(), undefined, allowNet);
+      this.stagedOverlayDigests.delete(job.id);
       this.liveSandboxSessions.add(job.id);
     }
 
@@ -1461,6 +1463,7 @@ export class AgentRunner {
         this.store.inbox.enqueue({ jobId: job.id, asker, prompt: followUpAsk, at: now }, "say");
         this.store.selectWorkspace(job.id, seq);
         this.liveSandboxSessions.delete(job.id);
+        this.stagedOverlayDigests.delete(job.id);
         this.store.updateJob(job.id, {
           state: "queued",
           beginTurn: true,
@@ -1885,6 +1888,7 @@ export class AgentRunner {
     this.queuedHooks.delete(jobId);
     this.pendingBootstraps.delete(jobId);
     this.liveSandboxSessions.delete(jobId);
+    this.stagedOverlayDigests.delete(jobId);
     this.taint.deleteSession(jobId);
     const sandbox = this.getSandbox();
     if (sandbox?.closeSession) {
@@ -2181,6 +2185,7 @@ export class AgentRunner {
       if (!sandbox?.closeSession) throw new AgentInterruption("materials");
       await sandbox.closeSession(job.id);
       this.liveSandboxSessions.delete(job.id);
+      this.stagedOverlayDigests.delete(job.id);
     }
     this.store.transaction(() => {
       this.store.inbox.assertCurrent(run.lease);
@@ -2246,7 +2251,10 @@ export class AgentRunner {
     const live =
       this.hasLiveSession(sandbox, job.id, allowNet) &&
       (midRun || !sandbox.checkSession || (await sandbox.checkSession(job.id, timeoutMs, signal, allowNet)));
-    if (!live) this.liveSandboxSessions.delete(job.id);
+    if (!live) {
+      this.liveSandboxSessions.delete(job.id);
+      this.stagedOverlayDigests.delete(job.id);
+    }
     const bootstrap = this.pendingBootstraps.get(job.id);
     const botHead = job.bot && !editorial ? this.store.getBotHead(this.city, job.owner, job.bot, job.asker) : undefined;
     const saved = !live && !bootstrap?.branchArchive ? this.savedWorkspace(job, botHead) : undefined;
@@ -2259,6 +2267,7 @@ export class AgentRunner {
     if (archive) {
       if (!sandbox.importWorkspace) throw new SvcFailure("busy", "This computer can’t restore the saved workspace.");
       await sandbox.importWorkspace(job.id, archive, timeoutMs, signal, allowNet);
+      this.stagedOverlayDigests.delete(job.id);
       if (saved?.recovered) this.store.appendEvent(job.id, "checkpoint", { restoredSeq: saved.seq }, this.now());
     }
     const overlayFiles: SandboxStagedFile[] = [];
@@ -2293,7 +2302,19 @@ export class AgentRunner {
       }
     }
     if (overlayFiles.length > 0) {
-      await stageWorkspaceFiles(editorial ? await stageRecapPreviews(overlayFiles) : overlayFiles);
+      const hash = createHash("sha256");
+      for (const item of overlayFiles) {
+        hash.update(item.path);
+        hash.update("\0");
+        hash.update(item.bytes);
+        hash.update("\0");
+      }
+      const digest = hash.digest("hex");
+      const warmUnchanged = live && !archive && !bootstrap && this.stagedOverlayDigests.get(job.id) === digest;
+      if (!warmUnchanged) {
+        await stageWorkspaceFiles(editorial ? await stageRecapPreviews(overlayFiles) : overlayFiles);
+        this.stagedOverlayDigests.set(job.id, digest);
+      }
     }
     if (archive || sandbox.ensureSession) this.liveSandboxSessions.add(job.id);
     if (bootstrap && this.pendingBootstraps.get(job.id) === bootstrap) this.pendingBootstraps.delete(job.id);
@@ -2317,6 +2338,7 @@ export class AgentRunner {
       return;
     }
     await this.saveJobCheckpoint(jobId, `Paused: ${paused.tool}`, messages, undefined, signal);
+    this.stagedOverlayDigests.delete(jobId);
     if (this.liveSandboxSessions.has(jobId)) {
       await this.getSandbox()
         ?.pauseSession?.(jobId)
@@ -2477,6 +2499,7 @@ export class AgentRunner {
       this.store.inbox.withRun(undefined, () => this.reviewMemory(review.session, review.source, messages));
     if (this.closeSandboxOnDone && !reviewing && !needsRetry && this.liveSandboxSessions.has(jobId)) {
       this.liveSandboxSessions.delete(jobId);
+      this.stagedOverlayDigests.delete(jobId);
       await this.getSandbox()
         ?.closeSession?.(jobId)
         .catch(() => undefined);
@@ -2509,8 +2532,10 @@ export class AgentRunner {
       })
       .catch(() => undefined)
       .finally(async () => {
-        if (!this.disposed && this.closeSandboxOnDone && this.liveSandboxSessions.delete(jobId))
+        if (!this.disposed && this.closeSandboxOnDone && this.liveSandboxSessions.delete(jobId)) {
+          this.stagedOverlayDigests.delete(jobId);
           await sandbox.closeSession?.(jobId).catch(() => undefined);
+        }
         if (!this.disposed) sandbox.releaseSession?.(jobId);
         if (this.review?.controller === controller) this.review = undefined;
       });
