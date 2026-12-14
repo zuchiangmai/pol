@@ -2,7 +2,9 @@ import { hold } from "@pol/ui/fresh";
 import type { HealthOs } from "../lib/health/os.ts";
 import type { Handlers } from "./handlers.ts";
 import { dirOf, getDbKey, opfsHasDb } from "./key.ts";
-import { type Client, clientOf, createCaller, type FailCode, isEvent, isReply, RpcError, type Wire } from "./rpc.ts";
+import { opSpec } from "./ops.ts";
+import { type Client, clientOf, createCaller, type FailCode, isEvent, isReply, type Reply, RpcError, type Wire } from "./rpc.ts";
+import { type Peer, type TabEnv, type TabMsg, tabBus } from "./tabs.ts";
 
 export interface WorkerLike {
   postMessage(m: unknown, transfer?: Transferable[]): void;
@@ -26,6 +28,7 @@ interface DbDeps {
   hold?: () => () => void;
   closeMs?: number;
   hasDb?: () => Promise<boolean>;
+  tabs?: TabEnv | null;
 }
 
 export interface DbClient {
@@ -39,12 +42,24 @@ export interface DbClient {
   working(): boolean;
   yieldTo(): Promise<void>;
   onProgress(fn: (p: { op: string; done: number; total: number }) => void): () => void;
+  onChanged(fn: () => void): () => void;
+  shared(): boolean;
+  leading(): boolean;
 }
 
 const K_OPENED = "opened";
 const K_CHECKED = "checked";
 const CHECK_EVERY_MS = 86_400_000;
 const CLOSE_MS = 1_000;
+const LADDER = [0, 300, 1_000, 2_000, 4_000, 8_000];
+const ROUNDS = 3;
+const HELLO_MS = 1_500;
+const START_MS = 20_000;
+const QUIET_MS = 5_000;
+const GATHER_MS = 200;
+const LEASE_MS = 8_000;
+const CLAIM_EVERY_MS = 2_000;
+const CHANGED_MS = 300;
 
 const realWorker = (): WorkerLike => {
   const w = new Worker(new URL("../db.worker.ts", import.meta.url), { type: "module" });
@@ -70,8 +85,13 @@ const realWorker = (): WorkerLike => {
   };
 };
 
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+type Sent = { m: Wire; transfer: Transferable[]; heavy: boolean };
+
 export function createDbClient(deps: DbDeps): DbClient {
   const { os } = deps;
+  const tabs = deps.tabs === undefined ? null : deps.tabs;
   let status: DbStatus = { state: "idle" };
   let worker: WorkerLike | null = null;
   let opening: Promise<DbStatus> | null = null;
@@ -89,25 +109,59 @@ export function createDbClient(deps: DbDeps): DbClient {
   };
   const subs = new Set<(s: DbStatus) => void>();
   const progressSubs = new Set<(p: { op: string; done: number; total: number }) => void>();
+  const changedSubs = new Set<() => void>();
   const set = (s: DbStatus) => {
     status = s;
-    for (const fn of subs) fn(s);
+    for (const fn of [...subs]) fn(s);
   };
   let running = 0;
   const idle: (() => void)[] = [];
   let closing: Promise<void> | null = null;
-  const shut = (now = false): Promise<void> => {
+
+  const own = new Map<number, Sent>();
+  const forwarded = new Map<number, { tab: string; id: number; op: string }>();
+  let nextForward = -1;
+  let role: "none" | "leader" | "follower" = "none";
+  let held: (() => void) | null = null;
+  let queued: AbortController | null = null;
+  let joined = false;
+  let stopped = false;
+  let serving = false;
+  let leaderSeen = false;
+  let startingSeen = false;
+  let rounds = 0;
+  let quietTimer: ReturnType<typeof setTimeout> | undefined;
+  let helloTimer: ReturnType<typeof setTimeout> | undefined;
+  let changedTimer: ReturnType<typeof setTimeout> | undefined;
+  let claimTimer: ReturnType<typeof setInterval> | undefined;
+  let claiming: { id: string; at: number } | null = null;
+  const claims = new Map<string, { tab: string; at: number; seen: number }>();
+  const passed = new Set<string>();
+  let bus: Peer | null = null;
+  let offVisible: (() => void) | null = null;
+
+  const shut = (now = false, keep = false): Promise<void> => {
     gen++;
     opening = null;
     const w = worker;
     worker = null;
+    const fail = () => {
+      if (keep) {
+        for (const [id] of forwarded) forwarded.delete(id);
+        for (const [id, s] of [...own]) if (s.heavy) reply({ id, ok: false, code: "closed" });
+      } else {
+        forwarded.clear();
+        own.clear();
+        caller.failAll("closed");
+      }
+    };
     if (!w) {
-      caller.failAll("closed");
+      fail();
       return closing ?? Promise.resolve();
     }
     if (now) {
       w.terminate();
-      caller.failAll("closed");
+      fail();
       return Promise.resolve();
     }
     const done = new Promise<void>((resolve) => {
@@ -117,12 +171,12 @@ export function createDbClient(deps: DbDeps): DbClient {
         over = true;
         clearTimeout(timer);
         w.terminate();
-        caller.failAll("closed");
+        fail();
         resolve();
       };
       const timer = setTimeout(finish, deps.closeMs ?? CLOSE_MS);
       w.onmessage = ({ data }) => {
-        if (isReply(data)) return caller.onReply(data);
+        if (isReply(data)) return fromWorker(data);
         if (isEvent(data) && data.evt === "closed") finish();
       };
       w.onerror = finish;
@@ -138,10 +192,76 @@ export function createDbClient(deps: DbDeps): DbClient {
     closing = mine;
     return mine;
   };
-  const caller = createCaller((m: Wire, transfer) => {
+
+  const reply = (r: Reply) => {
+    own.delete(r.id);
+    caller.onReply(r);
+  };
+
+  const toWorker = (s: Sent) => {
     if (!worker) throw new RpcError("closed");
-    worker.postMessage(m, transfer);
+    worker.postMessage(s.heavy ? { id: s.m.id, op: s.m.op, args: s.m.args } : s.m, s.transfer);
+  };
+
+  const caller = createCaller((m: Wire, transfer) => {
+    if (!tabs) {
+      if (!worker) throw new RpcError("closed");
+      worker.postMessage(m, transfer);
+      return;
+    }
+    const heavy = opSpec(m.op)?.kind === "heavy";
+    const s: Sent = { m: heavy ? m : { ...m, from: { tab: tabs.id, seq: m.id, at: tabs.now() } }, transfer: transfer ?? [], heavy };
+    own.set(m.id, s);
+    if (role === "leader") {
+      if (serving) toWorker(s);
+      return;
+    }
+    if (heavy) return claim();
+    send(s);
+    ensureQueue();
   });
+
+  const changedHere = () => {
+    clearTimeout(changedTimer);
+    changedTimer = setTimeout(() => {
+      for (const fn of [...changedSubs]) fn();
+    }, CHANGED_MS);
+  };
+
+  const changedBy = (op: string, by: string) => {
+    if (!tabs || opSpec(op)?.kind === "read") return;
+    bus?.post({ t: "changed", by });
+    if (by !== tabs.id) changedHere();
+  };
+
+  const fromWorker = (r: Reply) => {
+    if (r.id < 0) {
+      const f = forwarded.get(r.id);
+      forwarded.delete(r.id);
+      if (!f) return;
+      if (!r.ok && (r.code === "not_ready" || r.code === "closed")) return;
+      bus?.to(
+        f.tab,
+        r.ok
+          ? { t: "res", id: f.id, ok: true, value: r.value }
+          : { t: "res", id: f.id, ok: false, code: r.code, ...(r.detail ? { detail: r.detail } : {}) },
+      );
+      if (r.ok) changedBy(f.op, f.tab);
+      return settled();
+    }
+    const s = own.get(r.id);
+    if (tabs && s && r.ok) changedBy(s.m.op, tabs.id);
+    if (tabs) reply(r);
+    else caller.onReply(r);
+    settled();
+  };
+
+  const busy = () => running > 0 || own.size > 0 || forwarded.size > 0;
+
+  const settled = () => {
+    if (!busy()) for (const done of idle.splice(0)) done();
+    maybeYield();
+  };
 
   const first = async (): Promise<boolean> => {
     try {
@@ -155,10 +275,10 @@ export function createDbClient(deps: DbDeps): DbClient {
     }
   };
 
-  const doOpen = async (): Promise<DbStatus> => {
+  const doOpen = async (o: { quiet?: boolean; fresh?: boolean } = {}): Promise<DbStatus> => {
     const mine = gen;
     const uid = os.me().id;
-    set({ state: "opening" });
+    if (!o.quiet) set({ state: "opening" });
     let hexkey: string;
     const keyAt = performance.now();
     let keyMs = 0;
@@ -167,18 +287,20 @@ export function createDbClient(deps: DbDeps): DbClient {
       keyMs = Math.round(performance.now() - keyAt);
     } catch (e) {
       if (mine !== gen) return { state: "idle" };
-      set({ state: "fail", code: "key", detail: e instanceof Error ? e.message : String(e) });
+      const s: DbStatus = { state: "fail", code: "key", detail: e instanceof Error ? e.message : String(e) };
+      if (!o.quiet) set(s);
       opening = null;
-      return status;
+      return s;
     }
     if (mine !== gen) return { state: "idle" };
     let w: WorkerLike;
     try {
       w = (deps.spawn ?? realWorker)();
     } catch {
-      set({ state: "fail", code: "crash" });
+      const s: DbStatus = { state: "fail", code: "crash" };
+      if (!o.quiet) set(s);
       opening = null;
-      return status;
+      return s;
     }
     worker = w;
     const last = Number(await os.scratch.get(K_CHECKED).catch(() => 0)) || 0;
@@ -186,23 +308,26 @@ export function createDbClient(deps: DbDeps): DbClient {
     return new Promise<DbStatus>((resolve) => {
       const end = (s: DbStatus) => {
         if (mine !== gen) return resolve({ state: "idle" });
-        set(s);
         if (s.state === "fail") {
           w.terminate();
           if (worker === w) worker = null;
-          caller.failAll(s.code);
-        }
+          if (!tabs) caller.failAll(s.code);
+          if (!o.quiet) set(s);
+        } else set(s);
         opening = null;
         resolve(s);
       };
       w.onmessage = async ({ data }) => {
-        if (isReply(data)) return caller.onReply(data);
+        if (isReply(data)) return fromWorker(data);
         if (!isEvent(data)) return;
         if (data.evt === "progress") {
           for (const fn of [...progressSubs]) fn({ op: data.op, done: data.done, total: data.total });
           return;
         }
-        if (data.evt === "fail") return end({ state: "fail", code: data.code, ...(data.detail ? { detail: data.detail } : {}) });
+        if (data.evt === "fail") {
+          if (status.state === "ready" && worker === w && role === "leader") return lost(data.code, data.detail);
+          return end({ state: "fail", code: data.code, ...(data.detail ? { detail: data.detail } : {}) });
+        }
         if (data.evt === "checked") {
           console.info(`health: database checked in the background (ms) ${data.ms}`);
           await os.scratch.set(K_CHECKED, Date.now()).catch(() => {});
@@ -210,12 +335,15 @@ export function createDbClient(deps: DbDeps): DbClient {
         }
         if (data.evt !== "ready") return;
         if (data.ms) console.info(`health: database opened (ms) ${JSON.stringify({ key: keyMs, ...data.ms })}`);
-        const isFirst = await first();
-        if (mine === gen && (status.state !== "opening" || worker !== w)) return;
+        const isFirst = o.quiet && !o.fresh ? false : await first();
+        if (mine === gen && worker !== w) return;
+        if (mine === gen && !o.quiet && status.state !== "opening") return;
         end({ state: "ready", first: isFirst });
       };
       w.onerror = () => {
-        if (status.state === "opening") end({ state: "fail", code: "crash" });
+        if (worker !== w) return;
+        if (role === "leader" && tabs && status.state === "ready" && serving) return lost("crash");
+        if (status.state === "opening" || o.quiet) end({ state: "fail", code: "crash" });
         else {
           set({ state: "fail", code: "crash" });
           caller.failAll("crash");
@@ -223,6 +351,320 @@ export function createDbClient(deps: DbDeps): DbClient {
       };
       w.postMessage({ init: { uid, hexkey, ...(fresh ? { check: false } : {}) } });
     });
+  };
+
+  const onBus = (msg: TabMsg) => {
+    if (!tabs || stopped) return;
+    const me = tabs.id;
+    switch (msg.t) {
+      case "hello":
+        if (role === "leader") bus?.post(serving ? { t: "leader", tab: me } : { t: "starting", tab: me });
+        if (claiming) bus?.post({ t: "claim", tab: me, claimId: claiming.id, at: claiming.at });
+        return;
+      case "leader":
+        if (msg.tab === me) return;
+        heard();
+        for (const [id, c] of claims) if (c.tab === msg.tab) claims.delete(id);
+        if (role !== "leader") {
+          role = "follower";
+          leaderSeen = true;
+          if (status.state !== "ready") set({ state: "ready", first: false });
+          for (const s of [...own.values()].sort((a, b) => a.m.id - b.m.id)) if (!s.heavy) send(s);
+        }
+        if (claiming) bus?.post({ t: "claim", tab: me, claimId: claiming.id, at: claiming.at });
+        return;
+      case "starting":
+        if (msg.tab === me) return;
+        startingSeen = true;
+        heard(START_MS);
+        return;
+      case "failed":
+        if (role === "leader") return;
+        dropQueue();
+        unclaim();
+        own.clear();
+        caller.failAll(msg.code);
+        if (status.state !== "fail") set({ state: "fail", code: msg.code, ...(msg.detail ? { detail: msg.detail } : {}) });
+        return;
+      case "changed":
+        if (msg.by !== me) changedHere();
+        return;
+      case "claim":
+        if (msg.tab === me) return;
+        claims.set(msg.claimId, { tab: msg.tab, at: msg.at, seen: tabs.now() });
+        return maybeYield();
+      case "unclaim":
+        claims.delete(msg.claimId);
+        return;
+      case "req":
+        if (role !== "leader" || !serving || !worker) return;
+        {
+          const id = nextForward--;
+          forwarded.set(id, { tab: msg.tab, id: msg.m.id, op: msg.m.op });
+          bus?.to(msg.tab, { t: "got", id: msg.m.id });
+          if (opSpec(msg.m.op)?.kind === "heavy") {
+            forwarded.delete(id);
+            bus?.to(msg.tab, { t: "res", id: msg.m.id, ok: false, code: "heavy" });
+            return;
+          }
+          try {
+            worker.postMessage({ ...msg.m, id });
+          } catch {
+            forwarded.delete(id);
+          }
+        }
+        return;
+      case "got":
+        heard();
+        return;
+      case "res":
+        heard();
+        if (!own.has(msg.id)) return;
+        reply(
+          msg.ok
+            ? { id: msg.id, ok: true, value: msg.value }
+            : { id: msg.id, ok: false, code: msg.code, ...(msg.detail ? { detail: msg.detail } : {}) },
+        );
+        return settled();
+    }
+  };
+
+  let armed = false;
+  const heard = (ms = QUIET_MS) => {
+    clearTimeout(quietTimer);
+    clearTimeout(helloTimer);
+    armed = false;
+    if (role === "follower" && status.state === "fail" && status.code === "busy") set({ state: "ready", first: false });
+    if (own.size && role === "follower") {
+      quietTimer = setTimeout(silent, ms);
+      armed = true;
+    }
+  };
+
+  const silent = () => {
+    armed = false;
+    if (role !== "follower" || stopped || !tabs) return;
+    bus?.post({ t: "hello", tab: tabs.id });
+    clearTimeout(helloTimer);
+    helloTimer = setTimeout(() => {
+      if (role === "follower" && !stopped) set({ state: "fail", code: "busy" });
+    }, HELLO_MS);
+  };
+
+  const send = (s: Sent) => {
+    if (!tabs || !bus) return;
+    bus.post({ t: "req", tab: tabs.id, m: s.m });
+    if (!armed) heard();
+  };
+
+  const validClaims = () => {
+    const now = tabs?.now() ?? 0;
+    for (const [id, c] of claims) if (now - c.seen > LEASE_MS) claims.delete(id);
+    return [...claims.entries()].sort(([, a], [, b]) => a.at - b.at || (a.tab < b.tab ? -1 : a.tab > b.tab ? 1 : 0));
+  };
+
+  const claim = () => {
+    if (!tabs || claiming) return;
+    claiming = { id: crypto.randomUUID(), at: tabs.now() };
+    const c = claiming;
+    const say = () => bus?.post({ t: "claim", tab: tabs.id, claimId: c.id, at: c.at });
+    say();
+    claimTimer = setInterval(say, CLAIM_EVERY_MS);
+    ensureQueue();
+  };
+
+  const unclaim = () => {
+    if (!claiming) return;
+    bus?.post({ t: "unclaim", claimId: claiming.id });
+    claiming = null;
+    clearInterval(claimTimer);
+  };
+
+  const wantLock = () => !stopped && (tabs?.visible() || own.size > 0 || claiming !== null);
+
+  const dropQueue = () => {
+    queued?.abort();
+    queued = null;
+  };
+
+  const ensureQueue = () => {
+    if (!tabs || role === "leader" || queued || stopped || !wantLock()) return;
+    const ac = new AbortController();
+    queued = ac;
+    tabs.locks
+      .request("health:device", { signal: ac.signal }, (l) => {
+        if (!l) return;
+        return new Promise<void>((done) => {
+          if (queued !== ac || stopped) return done();
+          queued = null;
+          void granted(done);
+        });
+      })
+      .catch(() => {
+        if (queued === ac) queued = null;
+      });
+  };
+
+  const granted = async (done: () => void) => {
+    if (!tabs) return done();
+    if (!wantLock()) return done();
+    bus?.post({ t: "hello", tab: tabs.id });
+    await sleep(GATHER_MS);
+    const top = validClaims()[0];
+    if (top && top[1].tab !== tabs.id && !passed.has(top[0])) {
+      passed.add(top[0]);
+      done();
+      return ensureQueue();
+    }
+    if (stopped || !wantLock()) return done();
+    await lead(done);
+  };
+
+  const lead = async (done: () => void) => {
+    if (!tabs) return done();
+    role = "leader";
+    held = done;
+    serving = false;
+    bus?.post({ t: "starting", tab: tabs.id });
+    const fresh = status.state !== "ready";
+    if (fresh) set({ state: "opening" });
+    let s: DbStatus = { state: "idle" };
+    for (const ms of LADDER) {
+      if (ms) await sleep(ms);
+      if (stopped || role !== "leader") return;
+      s = await doOpen({ quiet: true, fresh });
+      if (s.state === "ready" || (s.state === "fail" && s.code !== "open" && s.code !== "crash")) break;
+    }
+    if (stopped || role !== "leader") return;
+    if (s.state === "ready") {
+      rounds = 0;
+      unclaim();
+      serving = true;
+      bus?.serve(true);
+      bus?.post({ t: "leader", tab: tabs.id });
+      for (const x of [...own.values()].sort((a, b) => a.m.id - b.m.id)) {
+        try {
+          toWorker(x);
+        } catch {
+          reply({ id: x.m.id, ok: false, code: "closed" });
+        }
+      }
+      return maybeYield();
+    }
+    if (s.state === "fail" && (s.code === "damaged" || s.code === "nostore")) {
+      bus?.post({ t: "failed", code: s.code, ...(s.detail ? { detail: s.detail } : {}) });
+      return giveUp(s);
+    }
+    if (s.state === "fail" && s.code === "key") return giveUp(s);
+    rounds++;
+    if (rounds >= ROUNDS) {
+      bus?.post({ t: "failed", code: "open", ...(s.state === "fail" && s.detail ? { detail: s.detail } : {}) });
+      return giveUp(s.state === "fail" ? s : { state: "fail", code: "open" });
+    }
+    await stepDown({ keep: true });
+    await sleep(1_000);
+    ensureQueue();
+  };
+
+  const giveUp = (s: DbStatus) => {
+    role = "none";
+    serving = false;
+    bus?.serve(false);
+    void shut(true, false).then(() => {
+      held?.();
+      held = null;
+    });
+    set(s);
+  };
+
+  const lost = (code: FailCode | "crash", detail?: string) => {
+    if (code === "damaged" || code === "nostore") {
+      bus?.post({ t: "failed", code, ...(detail ? { detail } : {}) });
+      return giveUp({ state: "fail", code, ...(detail ? { detail } : {}) });
+    }
+    void stepDown({ keep: true, now: true }).then(() => ensureQueue());
+  };
+
+  const stepDown = async (o: { keep: boolean; now?: boolean }) => {
+    serving = false;
+    bus?.serve(false);
+    role = "follower";
+    await shut(o.now ?? false, o.keep);
+    held?.();
+    held = null;
+    set(status);
+  };
+
+  let yielding = false;
+  const maybeYield = () => {
+    if (!tabs || role !== "leader" || !serving || yielding || busy()) return;
+    const top = validClaims()[0];
+    const hiddenLet = !tabs.visible() && !tabs.freezes;
+    if (!(top && top[1].tab !== tabs.id) && !hiddenLet) return;
+    yielding = true;
+    void stepDown({ keep: true }).then(() => {
+      yielding = false;
+      ensureQueue();
+    });
+  };
+
+  const join = () => {
+    if (!tabs || joined) return;
+    joined = true;
+    bus = tabBus(tabs, onBus);
+    offVisible = tabs.onVisible((shown) => {
+      if (stopped) return;
+      if (shown) {
+        ensureQueue();
+        if (role !== "leader") bus?.post({ t: "hello", tab: tabs.id });
+      } else {
+        if (role === "follower" && !own.size && !claiming) dropQueue();
+        maybeYield();
+      }
+    });
+  };
+
+  const tabOpen = async (): Promise<DbStatus> => {
+    if (!tabs) return doOpen();
+    stopped = false;
+    join();
+    if (role === "leader") return status;
+    if (status.state !== "ready") set({ state: "opening" });
+    const got = await new Promise<(() => void) | null>((resolve) => {
+      tabs.locks
+        .request("health:device", { ifAvailable: true }, (l) => {
+          if (!l) return resolve(null);
+          return new Promise<void>((done) => resolve(done));
+        })
+        .catch(() => resolve(null));
+    });
+    if (got) {
+      if (stopped) {
+        got();
+        return status;
+      }
+      await lead(got);
+      opening = null;
+      return status;
+    }
+    role = "follower";
+    ensureQueue();
+    leaderSeen = false;
+    startingSeen = false;
+    bus?.post({ t: "hello", tab: tabs.id });
+    const waited = await new Promise<"leader" | "starting" | "none">((resolve) => {
+      const started = Date.now();
+      const tick = () => {
+        if (leaderSeen || role !== "follower" || status.state === "fail" || stopped) return resolve("leader");
+        if (Date.now() - started > (startingSeen ? START_MS : HELLO_MS)) return resolve("none");
+        setTimeout(tick, 50);
+      };
+      tick();
+    });
+    opening = null;
+    if (waited === "none" && role === "follower" && status.state !== "ready" && status.state !== "fail")
+      set({ state: "fail", code: "busy" });
+    return status;
   };
 
   const client: DbClient = {
@@ -236,13 +678,46 @@ export function createDbClient(deps: DbDeps): DbClient {
       progressSubs.add(fn);
       return () => void progressSubs.delete(fn);
     },
+    onChanged(fn) {
+      changedSubs.add(fn);
+      return () => void changedSubs.delete(fn);
+    },
+    shared: () => tabs !== null,
+    leading: () => (tabs ? role === "leader" && serving : status.state === "ready"),
     open() {
-      if (status.state === "ready") return Promise.resolve(status);
-      opening ??= closing ? closing.then(() => doOpen()) : doOpen();
+      if (status.state === "ready" && (!tabs || role !== "none")) return Promise.resolve(status);
+      opening ??= closing ? closing.then(() => (tabs ? tabOpen() : doOpen())) : tabs ? tabOpen() : doOpen();
       return opening;
     },
     close(o) {
-      const p = shut(o?.now ?? false);
+      if (!tabs) {
+        const p = shut(o?.now ?? false);
+        set({ state: "idle" });
+        return p;
+      }
+      stopped = true;
+      dropQueue();
+      unclaim();
+      clearTimeout(quietTimer);
+      clearTimeout(helloTimer);
+      const keep = o?.now ?? false;
+      const wasLeader = role === "leader";
+      role = "none";
+      serving = false;
+      bus?.serve(false);
+      const p = shut(o?.now ?? false, keep).then(() => {
+        if (wasLeader || held) {
+          held?.();
+          held = null;
+        }
+      });
+      if (!keep) {
+        offVisible?.();
+        offVisible = null;
+        bus?.close();
+        bus = null;
+        joined = false;
+      }
       set({ state: "idle" });
       return p;
     },
@@ -253,7 +728,7 @@ export function createDbClient(deps: DbDeps): DbClient {
         return await fn();
       } finally {
         running--;
-        if (!running) for (const done of idle.splice(0)) done();
+        settled();
         release();
       }
     },

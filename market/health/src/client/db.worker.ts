@@ -32,20 +32,6 @@ const hasStore = async (): Promise<boolean> =>
   "createSyncAccessHandle" in FileSystemFileHandle.prototype &&
   (await opfsUsable(navigator.storage));
 
-let release: (() => void) | null = null;
-const lock = (uid: string): Promise<boolean> =>
-  new Promise((resolve) => {
-    if (!navigator.locks) return resolve(true);
-    void navigator.locks.request(`health:${uid}`, { ifAvailable: true }, (l) => {
-      resolve(!!l);
-      return l
-        ? new Promise<void>((done) => {
-            release = done;
-          })
-        : undefined;
-    });
-  });
-
 let handlers: HandlerMap | null = null;
 let dbs: Dbs | null = null;
 let openDb: { close(): void } | null = null;
@@ -67,8 +53,6 @@ function letGo() {
     openPool?.pauseVfs();
   } catch {}
   openPool = null;
-  release?.();
-  release = null;
 }
 let started = false;
 let queue: Promise<unknown> = Promise.resolve();
@@ -103,8 +87,6 @@ async function start(uid: string, hexkey: string, check: boolean) {
     ms[name] = Math.round(now - mark);
     mark = now;
   };
-  if (!(await lock(uid))) return fail("busy");
-  lap("lock");
   try {
     const sqlite3: WithPool = await init({
       locateFile: (p: string) => (p.endsWith(".wasm") ? WASM : p),

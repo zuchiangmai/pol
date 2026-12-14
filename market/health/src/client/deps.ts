@@ -9,6 +9,7 @@ import { type ReportTerms, reportTerms } from "./chat/report-terms.ts";
 import { COUNT_HOSTS, COUNT_LIVE, type Counter, createCounter, platformOf } from "./count.ts";
 import { createDbClient, type DbClient } from "./db/client.ts";
 import type { Channel } from "./db/handoff.ts";
+import { browserTabs } from "./db/tabs.ts";
 import { type BikeSelf, createBikeSelf, type LiveHandlers, openLive } from "./devices/bike/bike-flow.ts";
 import { createDynamoSelf, type DynamoLive, type DynamoSelf, openDynamoLive } from "./devices/dynamo/dynamo-flow.ts";
 import { createFdSelf, type FdSelf } from "./devices/forcedecks/fd-self-flow.ts";
@@ -58,7 +59,22 @@ interface Draft {
 
 export interface Deps {
   shell: HealthShell;
-  db: Pick<DbClient, "rpc" | "status" | "subscribe" | "open" | "close" | "longOp" | "onProgress" | "pin" | "working" | "yieldTo">;
+  db: Pick<
+    DbClient,
+    | "rpc"
+    | "status"
+    | "subscribe"
+    | "open"
+    | "close"
+    | "longOp"
+    | "onProgress"
+    | "pin"
+    | "working"
+    | "yieldTo"
+    | "onChanged"
+    | "shared"
+    | "leading"
+  >;
   channel(): Channel | null;
   keys: Pick<KeyStore, "registeredPk" | "register" | "post" | "identityCode" | "drops">;
   account: HealthAccount;
@@ -162,7 +178,7 @@ export function createDeps(
   };
   const keys = accountKeyStore({ scratch: own, detach: os.detach }, account, backend);
   const links = createLinkLog({ scratch: own, box });
-  const db = createDbClient({ os });
+  const db = createDbClient({ os, tabs: browserTabs() });
   const ingest = async (doc: Record<string, unknown>) =>
     (await db.rpc.ingest({ doc })).outcome === "seen" ? ("seen" as const) : ("saved" as const);
   const uids = async (): Promise<string[]> => {
@@ -433,7 +449,11 @@ export function createDeps(
     },
     onPageShow(fn) {
       addEventListener("pageshow", fn);
-      return () => removeEventListener("pageshow", fn);
+      document.addEventListener("resume", fn);
+      return () => {
+        removeEventListener("pageshow", fn);
+        document.removeEventListener("resume", fn);
+      };
     },
     onPageHide(fn) {
       addEventListener("pagehide", fn);
@@ -466,7 +486,7 @@ export function createDeps(
     runLan: () =>
       runLan({
         lan,
-        ready: () => db.status().state === "ready",
+        ready: () => db.status().state === "ready" && db.leading(),
         onReady: (fn) => db.subscribe(fn),
         visible: () => document.visibilityState !== "hidden",
         onVisibility(fn) {

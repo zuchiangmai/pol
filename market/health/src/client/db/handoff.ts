@@ -28,7 +28,7 @@ export function createHandoff({
   silentMs = SILENT_MS,
   sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
 }: {
-  db: Pick<DbClient, "status" | "subscribe" | "open" | "working" | "yieldTo">;
+  db: Pick<DbClient, "status" | "subscribe" | "open" | "working" | "yieldTo" | "shared" | "leading">;
   channel: Channel | null;
   silentMs?: number;
   sleep?: (ms: number) => Promise<void>;
@@ -65,6 +65,10 @@ export function createHandoff({
     channel.onmessage = ({ data }) => {
       if (!isMsg(data) || stopped) return;
       if (data.t === "ask") {
+        if (db.shared()) {
+          if (db.leading()) channel.postMessage({ t: "wait" });
+          return;
+        }
         if (db.status().state !== "ready" || yielding) return;
         yielding = true;
         if (db.working()) channel.postMessage({ t: "wait" });
