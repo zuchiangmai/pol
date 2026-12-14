@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import type { Storage } from "@pol/host";
 import {
   AI_QUERYABLE_PLUGINS,
   type AiBilling,
@@ -15,6 +16,7 @@ import {
   readMeterNumber,
   SvcFailure,
 } from "@pol/svc-kit";
+import { Cid } from "@pol/zu";
 import {
   archiveReading,
   BOT_SKILL_DIR,
@@ -48,6 +50,17 @@ import {
   type ToolRunContext,
 } from "./tools.ts";
 import { CITY_PUBLISH_TOOLS } from "./verification.ts";
+import {
+  extractArchiveCidRefs,
+  inspectHostBlobAccess,
+  MAX_WORKSPACE_TRANSFER_BYTES,
+  normalizeWorkspaceRelPath,
+  rawCidFromSha256Hex,
+  readHostBlobBytes,
+  type SandboxTransferEndpoint,
+  sha256HexOf,
+  writeFallbackHostBlob,
+} from "./workspace-transfer.ts";
 
 export const AGENT_GATE_MOUNT_PATH = "pol-agent-gate/";
 export const AGENT_GATE_METHODS = ["GET", "POST"] as const;
@@ -140,6 +153,7 @@ export function agentBilling(
 export interface AgentGateOptions {
   readonly city: string;
   readonly store: AgentStore;
+  readonly storage?: Storage;
   readonly tools: ToolRegistry;
   readonly meter: Meter;
   readonly ledger?: AiBudget | undefined;
@@ -164,6 +178,18 @@ interface TokenEntry {
   readonly tokenDigest: Buffer;
   readonly tokenLength: number;
   readonly session: GateRunSession;
+}
+
+interface TransferEntry {
+  readonly tokenDigest: Buffer;
+  readonly tokenLength: number;
+  readonly mode: "pull" | "push";
+  readonly jobId: string;
+  readonly asker: string;
+  readonly owner: string;
+  readonly allowedPullCids: ReadonlySet<string>;
+  archive?: Uint8Array;
+  readonly expectedSha256?: string;
 }
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -352,6 +378,14 @@ async function readJsonBody(req: Request): Promise<Record<string, unknown>> {
   return obj;
 }
 
+async function readBinaryBody(req: Request, maxBytes: number): Promise<Uint8Array> {
+  const buf = new Uint8Array(await req.arrayBuffer());
+  if (buf.byteLength > maxBytes) {
+    throw new GateHttpError(413, "binary payload exceeds gate transfer limit");
+  }
+  return buf;
+}
+
 class GateHttpError extends Error {
   readonly status: number;
 
@@ -383,6 +417,8 @@ export class AgentGate {
   private readonly liveProgress = new WeakMap<GateRunSession, { readonly calls: Set<string>; readonly results: Set<string> }>();
   private readonly memoryWrites = new Map<string, Promise<boolean>>();
   private readonly tokens = new Map<string, TokenEntry>();
+  private readonly transfers = new Map<string, TransferEntry>();
+  private readonly ownerExternalizedCids = new Map<string, Set<string>>();
   private readonly now: () => number;
 
   constructor(opts: AgentGateOptions) {
@@ -577,6 +613,11 @@ export class AgentGate {
         this.tokens.delete(entryId);
       }
     }
+    for (const [entryId, entry] of this.transfers) {
+      if (timingSafeEqual(digest, entry.tokenDigest) && token.length === entry.tokenLength) {
+        this.transfers.delete(entryId);
+      }
+    }
   }
 
   revokeJob(jobId: string): void {
@@ -585,6 +626,183 @@ export class AgentGate {
         this.tokens.delete(entryId);
       }
     }
+    for (const [entryId, entry] of this.transfers) {
+      if (entry.jobId === jobId) {
+        this.transfers.delete(entryId);
+      }
+    }
+  }
+
+  private rememberOwnerCid(owner: string, cid: string): void {
+    let set = this.ownerExternalizedCids.get(owner);
+    if (!set) {
+      set = new Set();
+      this.ownerExternalizedCids.set(owner, set);
+    }
+    set.add(cid);
+  }
+
+  issueWorkspacePull(opts: {
+    readonly jobId: string;
+    readonly asker: string;
+    readonly owner: string;
+    readonly archive: Uint8Array;
+    readonly gateUrl: string;
+  }): SandboxTransferEndpoint {
+    const token = `pgx_${randomBytes(32).toString("base64url")}`;
+    const expectedSha256 = sha256HexOf(opts.archive);
+    const allowedPullCids = extractArchiveCidRefs(opts.archive);
+    for (const cid of allowedPullCids) this.rememberOwnerCid(opts.owner, cid);
+    this.transfers.set(randomUUID(), {
+      tokenDigest: createHash("sha256").update(token).digest(),
+      tokenLength: token.length,
+      mode: "pull",
+      jobId: opts.jobId,
+      asker: opts.asker,
+      owner: opts.owner,
+      allowedPullCids,
+      archive: opts.archive,
+      expectedSha256,
+    });
+    return {
+      mode: "pull",
+      url: `${opts.gateUrl.replace(/\/+$/, "")}/transfer`,
+      token,
+      expectedSha256,
+    };
+  }
+
+  issueWorkspacePush(opts: {
+    readonly jobId: string;
+    readonly asker: string;
+    readonly owner: string;
+    readonly gateUrl: string;
+  }): SandboxTransferEndpoint & { takeArchive(): Uint8Array | undefined } {
+    const token = `pgx_${randomBytes(32).toString("base64url")}`;
+    const entry: TransferEntry = {
+      tokenDigest: createHash("sha256").update(token).digest(),
+      tokenLength: token.length,
+      mode: "push",
+      jobId: opts.jobId,
+      asker: opts.asker,
+      owner: opts.owner,
+      allowedPullCids: new Set(),
+    };
+    this.transfers.set(randomUUID(), entry);
+    return {
+      mode: "push",
+      url: `${opts.gateUrl.replace(/\/+$/, "")}/transfer`,
+      token,
+      takeArchive: () => entry.archive,
+    };
+  }
+
+  private authenticateTransfer(req: Request): TransferEntry | undefined {
+    const candidate = extractBearer(req.headers.get("authorization"));
+    if (!candidate?.startsWith("pgx_")) return undefined;
+    const candidateDigest = createHash("sha256").update(candidate).digest();
+    let matched: TransferEntry | undefined;
+    for (const entry of this.transfers.values()) {
+      const digestEqual = timingSafeEqual(candidateDigest, entry.tokenDigest);
+      if (digestEqual && candidate.length === entry.tokenLength) {
+        matched = entry;
+      }
+    }
+    return matched;
+  }
+
+  private async handleTransfer(req: Request, subpath: string, entry: TransferEntry): Promise<Response> {
+    if (entry.mode === "pull") {
+      if (req.method === "GET" && subpath === "transfer/archive") {
+        if (!entry.archive) return openAiError(404, "workspace archive is unavailable", "not_found_error");
+        return new Response(Buffer.from(entry.archive), {
+          status: 200,
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-length": String(entry.archive.byteLength),
+            "cache-control": "no-store",
+            ...(entry.expectedSha256 ? { "x-pol-sha256": entry.expectedSha256 } : {}),
+          },
+        });
+      }
+      if (req.method === "GET" && subpath.startsWith("transfer/blob/")) {
+        const rawCid = decodeURIComponent(subpath.slice("transfer/blob/".length)).trim();
+        if (!entry.allowedPullCids.has(rawCid)) {
+          return openAiError(403, "blob is not referenced by this checkpoint", "permission_error");
+        }
+        let cid: Cid;
+        try {
+          cid = Cid.parse(rawCid);
+        } catch {
+          return openAiError(400, "invalid blob cid");
+        }
+        const access = inspectHostBlobAccess(this.opts.storage, entry.asker, entry.owner, cid);
+        if (access.deniedByForeignRecord) {
+          return openAiError(403, "blob belongs to another user's private record", "permission_error");
+        }
+        const bytes = readHostBlobBytes(this.opts.storage, cid);
+        if (!bytes) {
+          return openAiError(404, "blob not found", "not_found_error");
+        }
+        return new Response(Buffer.from(bytes), {
+          status: 200,
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-length": String(bytes.byteLength),
+            "cache-control": "no-store",
+          },
+        });
+      }
+      return openAiError(404, `unknown pull endpoint: ${subpath}`, "not_found_error");
+    }
+
+    if (req.method === "POST" && subpath === "transfer/check") {
+      const body = await readJsonBody(req);
+      const rawFiles = asArray(body.files) ?? [];
+      const out: Array<{ readonly path: string; readonly cid: string; readonly needUpload: boolean }> = [];
+      for (const item of rawFiles) {
+        const rec = asObject(item);
+        if (!rec || typeof rec.path !== "string" || typeof rec.sha256 !== "string") continue;
+        const cleanPath = normalizeWorkspaceRelPath(rec.path);
+        const cid = rawCidFromSha256Hex(rec.sha256);
+        const cidStr = cid.toString();
+        const access = inspectHostBlobAccess(this.opts.storage, entry.asker, entry.owner, cid);
+        const knownForOwner = this.ownerExternalizedCids.get(entry.owner)?.has(cidStr) === true;
+        const alreadyHeld = access.exists && !access.deniedByForeignRecord && (access.authorizedByRecord || knownForOwner);
+        if (alreadyHeld) this.rememberOwnerCid(entry.owner, cidStr);
+        out.push({ path: cleanPath, cid: cidStr, needUpload: !alreadyHeld });
+      }
+      return jsonResponse(200, { ok: true, files: out });
+    }
+
+    if (req.method === "POST" && subpath === "transfer/blob") {
+      const bytes = await readBinaryBody(req, MAX_WORKSPACE_TRANSFER_BYTES);
+      const expectedSha = req.headers.get("x-pol-sha256")?.trim().toLowerCase();
+      const actualSha = sha256HexOf(bytes);
+      if (!expectedSha || actualSha !== expectedSha) {
+        return openAiError(400, "uploaded blob SHA-256 mismatch");
+      }
+      const kept = this.opts.keepBlob
+        ? await this.opts.keepBlob(bytes, "application/octet-stream")
+        : this.opts.storage
+          ? writeFallbackHostBlob(this.opts.storage, bytes)
+          : { cid: rawCidFromSha256Hex(actualSha).toString(), size: bytes.byteLength };
+      this.rememberOwnerCid(entry.owner, kept.cid);
+      return jsonResponse(200, { ok: true, cid: kept.cid, size: kept.size });
+    }
+
+    if (req.method === "POST" && subpath === "transfer/archive") {
+      const bytes = await readBinaryBody(req, MAX_WORKSPACE_TRANSFER_BYTES);
+      const expectedSha = req.headers.get("x-pol-sha256")?.trim().toLowerCase();
+      const actualSha = sha256HexOf(bytes);
+      if (!expectedSha || actualSha !== expectedSha) {
+        return openAiError(400, "uploaded archive SHA-256 mismatch");
+      }
+      entry.archive = bytes;
+      return jsonResponse(200, { ok: true, bytes: bytes.byteLength });
+    }
+
+    return openAiError(404, `unknown push endpoint: ${subpath}`, "not_found_error");
   }
 
   route(): {
@@ -616,12 +834,25 @@ export class AgentGate {
   }
 
   async handle(req: Request, rest?: string): Promise<Response> {
+    const subpath = normalizeRestPath(req.url, rest);
+    if (subpath === "transfer" || subpath.startsWith("transfer/")) {
+      const transfer = this.authenticateTransfer(req);
+      if (!transfer) {
+        return openAiError(401, "invalid or expired workspace transfer token", "authentication_error");
+      }
+      try {
+        return await this.handleTransfer(req, subpath, transfer);
+      } catch (err) {
+        if (err instanceof GateHttpError) return openAiError(err.status, err.message);
+        return openAiError(400, err instanceof Error ? err.message : "workspace transfer failed");
+      }
+    }
+
     const token = this.authenticate(req);
     if (!token) {
       return openAiError(401, "invalid or expired job gate token", "authentication_error");
     }
 
-    const subpath = normalizeRestPath(req.url, rest);
     const { session, answerOnly } = token;
     try {
       if (answerOnly) {

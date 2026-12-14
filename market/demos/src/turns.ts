@@ -77,6 +77,7 @@ interface DemosStatusTurn {
   readonly at: number;
   readonly status: "failed" | "stopped";
   readonly message: string;
+  readonly historical?: boolean;
 }
 
 interface DemosAskCardTurn {
@@ -312,6 +313,16 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   let skipRoutinePrompt = false;
   let draftingRecap = cachedRecapPair(detail);
   const revisedSchedules = new Set<string>();
+
+  const terminalFailedSeq = detail.state === "failed" ? detail.events.findLast((event) => event.kind === "error")?.seq : undefined;
+  const resumedSeqs = new Set<number>();
+  for (const event of detail.events) {
+    if (event.kind !== "user") continue;
+    const resumeSeq = parseEventJson(event.data)?.resumeSeq;
+    if (typeof resumeSeq === "number" && resumeSeq > 0) {
+      resumedSeqs.add(resumeSeq);
+    }
+  }
 
   for (let i = 0; i < detail.events.length; i++) {
     const ev = detail.events[i];
@@ -629,6 +640,26 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
           checkpoint: matched,
         });
       }
+      continue;
+    }
+
+    if (ev.kind === "error" && ev.seq !== terminalFailedSeq && !resumedSeqs.has(ev.seq)) {
+      pendingAssistant = undefined;
+      const payload = parseEventJson(ev.data);
+      const errMsg =
+        (typeof payload?.error === "string" && payload.error.trim()) ||
+        (typeof payload?.message === "string" && payload.message.trim()) ||
+        "Task failed.";
+      turns.push({
+        id: `status-error-${ev.seq}`,
+        kind: "status",
+        seq: ev.seq,
+        at: ev.at,
+        status: "failed",
+        message: errMsg,
+        historical: true,
+      });
+      sawAnyPromptOrTurn = true;
     }
   }
 

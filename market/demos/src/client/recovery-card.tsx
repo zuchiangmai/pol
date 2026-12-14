@@ -52,6 +52,7 @@ export function RecoveryCard({
   };
 
   const failed = turn.status === "failed";
+  const historical = turn.historical === true;
   const label = failed ? t("Failed") : t("Stopped");
   const canContinue =
     action.kind === "resume" &&
@@ -73,10 +74,10 @@ export function RecoveryCard({
                 : t("Task stopped.");
 
   return (
-    <section className="dm-status-card" data-status={turn.status} role={failed ? "alert" : "status"} aria-label={label}>
+    <section className="dm-status-card" data-status={turn.status} role={failed && !historical ? "alert" : "status"} aria-label={label}>
       <span dir="auto">
         {reason}
-        {locked ? (
+        {!historical && locked ? (
           <>
             {" "}
             <time dateTime={new Date(after).toISOString()}>
@@ -90,12 +91,12 @@ export function RecoveryCard({
           </>
         ) : null}
       </span>
-      {error ? (
+      {!historical && error ? (
         <p className="dm-alert" role="alert">
           {message(error)}
         </p>
       ) : null}
-      {!snap.cityClosed && action.kind !== "blocked" ? (
+      {!historical && !snap.cityClosed && action.kind !== "blocked" ? (
         <Button
           type="button"
           variant="ghost"

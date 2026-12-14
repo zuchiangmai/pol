@@ -112,3 +112,61 @@ test("a question from an earlier request cannot replace an active tool review", 
   expect(snapshot.question).toBeUndefined();
   expect(snapshot.pending?.callId).toBe("review");
 });
+
+test("historical error events stay visible beneath their user turn when a follow-up message runs or fails", () => {
+  const cityDid = "did:zu:city";
+  const events = [
+    { seq: 1, kind: "user", at: 1_000, data: JSON.stringify({ text: "最近有一个录音，您能找到吗" }) },
+    {
+      seq: 2,
+      kind: "error",
+      at: 2_000,
+      data: JSON.stringify({ word: "busy", error: "The assistant took too long to connect. Try again." }),
+    },
+    { seq: 3, kind: "user", at: 3_000, data: JSON.stringify({ text: "你能看到一个录音吗。" }) },
+  ];
+
+  const running = mergeRemoteTaskSnapshot({
+    jobId: "ag_city_comms",
+    cityDid,
+    now: 3_500,
+    appendEvents: false,
+    remote: { state: "running", steps: 0, tokens: 0, events },
+  });
+  const runningTurns = projectHomeTurns(running);
+  expect(runningTurns.map((turn) => turn.kind)).toEqual(["user", "status", "user"]);
+  const firstStatus = runningTurns[1];
+  expect(firstStatus).toMatchObject({
+    kind: "status",
+    status: "failed",
+    message: "The assistant took too long to connect. Try again.",
+    historical: true,
+  });
+
+  const failedAgain = mergeRemoteTaskSnapshot({
+    jobId: "ag_city_comms",
+    cityDid,
+    now: 5_000,
+    appendEvents: false,
+    remote: {
+      state: "failed",
+      error: "The assistant took too long to connect. Try again.",
+      steps: 0,
+      tokens: 0,
+      events: [
+        ...events,
+        {
+          seq: 4,
+          kind: "error",
+          at: 4_500,
+          data: JSON.stringify({ word: "busy", error: "The assistant took too long to connect. Try again." }),
+        },
+      ],
+    },
+  });
+  const failedTurns = projectHomeTurns(failedAgain);
+  expect(failedTurns.map((turn) => turn.kind)).toEqual(["user", "status", "user", "status"]);
+  expect(failedTurns[1]).toMatchObject({ kind: "status", historical: true });
+  expect(failedTurns[3]).toMatchObject({ kind: "status" });
+  expect(failedTurns[3]?.kind === "status" ? failedTurns[3].historical : undefined).toBeUndefined();
+});

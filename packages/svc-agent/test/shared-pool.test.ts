@@ -334,7 +334,7 @@ test("default pool config supports 1000 warm sessions, reuses the live VM across
     const turn2Cmds = vm.rawCommands.slice(beforeTurn2);
     expect(turn2Cmds.filter((c) => c.startsWith("cp ") || c.startsWith("new "))).toHaveLength(0);
     expect(turn2Cmds.filter((c) => c.includes("pol-ckpt.tar.zst"))).toHaveLength(0);
-    const preExportSsh = turn2Cmds.filter((c) => c.startsWith("ssh ") && !c.includes("tar -cf - -C"));
+    const preExportSsh = turn2Cmds.filter((c) => c.startsWith("ssh ") && !c.includes("tar -cf - -C") && !c.includes("POL_XFER_JSON="));
     expect(preExportSsh.length).toBeLessThanOrEqual(2);
     expect(vm.shellCommands).toEqual([]);
 

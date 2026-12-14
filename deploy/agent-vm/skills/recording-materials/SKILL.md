@@ -14,7 +14,7 @@ Use this skill whenever a task involves raw event audio/video recordings, ZuTalk
    - Discover and query Archive via `pol mcp --compact` (`pol.apps` -> `pol.describe` with `app: "archive"` -> `pol.call`):
      - `pol.call` `archive.recordings` (`channel`, `day`, `query`, `includeShort`) to locate existing recording takes (`takeId`, `blockId`, `dur`, `segments`).
      - `pol.call` `archive.exportTranscript` (`id`, `format: "vtt"` or `"srt"`, optional `lang`) to pull an existing timed transcript without spending transcription quota.
-     - `pol.call` `archive.readFile` (`cid`) to stage raw Archive deck or audio blobs into `/workspace/inputs/` when needed.
+     - For recordings that already have a host `cid`, pass `cid` directly to `pol_transcribe_audio` instead of downloading raw audio into `/workspace`. Stage raw Archive deck or media blobs via `pol.call` `archive.readFile` (`cid`) into `/workspace/inputs/` only when local `pol-media-prep` extraction is needed, and remove temporary chunk files once manifests or cues are written.
 3. If multiple overlapping takes exist for the same session and the target is ambiguous, call `pol_ask_owner` with 2-4 concrete choices showing `ownName`, `startClock`, and duration.
 
 ## 2. Extract Deck Ground Truth (`pol-media-prep deck`)
