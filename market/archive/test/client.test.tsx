@@ -58,6 +58,7 @@ function modelOf(archive: Archive = archiveOf({})) {
     dropChannel: async () => {},
     comment: async () => {},
     mark: no,
+    composeArticle: no,
     saveFlips: async () => {},
     setCredits: async () => {},
     saveArticle: async () => {},

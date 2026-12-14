@@ -3,7 +3,7 @@ import { PageBar } from "@pol/ui-kit/page-bar";
 import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { computeReplaceBotSidebarPatch } from "../bots.ts";
-import { type DemosDeliverable, previewDeliverable } from "../model.ts";
+import { type DemosDeliverable, previewDeliverable, resolveBotConnectedPlugins } from "../model.ts";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
 import { AgentRosterDock } from "./agent-roster.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
@@ -141,6 +141,9 @@ export function DemosPage(props: DemosProps): ReactNode {
         : activeForCurrentBot
       : undefined;
   const canvasDeliverable = canvasTask?.deliverables.find((d) => d.id === ui.canvasDeliverableId);
+  const recapTask = canvasTask && "events" in canvasTask ? canvasTask : undefined;
+  const recapBot = archive && recapTask && snap.bots.find((bot) => bot.id === recapTask.bot);
+  const canArchive = recapBot && resolveBotConnectedPlugins(recapBot, snap.plugins, snap.disabledPlugins).includes("archive");
 
   const actionPreview = canvasDeliverable?.kind === "plugin_actions" ? previewDeliverable(canvasDeliverable) : undefined;
 
@@ -329,9 +332,10 @@ export function DemosPage(props: DemosProps): ReactNode {
             {ui.drawerOpen && snap.bots.length > 0 ? (
               canvasDeliverable && canvasTask ? (
                 <PaperCanvasPane
-                  pair={recapPath("events" in canvasTask ? canvasTask : undefined)}
-                  source={recapSourceFor("events" in canvasTask ? canvasTask : undefined)}
-                  key={JSON.stringify([canvasTask.job, canvasDeliverable.id])}
+                  pair={recapPath(recapTask)}
+                  source={recapSourceFor(recapTask)}
+                  archiveRecap={canArchive ? props.archiveRecap : undefined}
+                  key={JSON.stringify([snap.city, snap.me, canvasTask.job, canvasDeliverable.id])}
                   actionCard={
                     actionPreview?.kind === "plugin_actions" ? (
                       <InlinePluginActionsCard

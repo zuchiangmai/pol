@@ -74,6 +74,7 @@ export function apply(ctx: Context): void {
     handoffBot: (input) => cmds.handoffBot({ ...input, uiLang: uiLanguage() }),
     runAction: cmds.runAction,
     adopt: cmds.adopt,
+    archiveRecap: cmds.archiveRecap,
     stop: (job) => cmds.stop(job !== undefined ? { job } : {}),
     remove: (job) => cmds.remove({ job }),
   });

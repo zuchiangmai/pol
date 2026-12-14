@@ -29,7 +29,7 @@ export const editorialSkills: readonly BotSkill[] = [
       "Group the evidence by time and topic. Use actual slide numbers and speaker labels. Check opening, main argument, examples, dissent and audience questions. Record gaps. Reuse previous edits only where the recording supports them.",
       "Recheck event_materials before delivery if its sources may have changed. Use only current session assets. When suitable choose a landscape cover with cover:true and a different opening image. A lone usable image goes inline. Skip duplicates.",
       "Write the Edited Article for someone who missed the event. Start with a concrete finding and why it matters. Use a short lead, evidence, section headings and a takeaway. Interleave the most relevant available photographs or diagrams with specific captions. Never imply an unidentified person is a speaker.",
-      "For scheduled or paired runs, use talk-manuscript for Slides + Transcript, editorial-review for the article, then post-distribution. If someone asks only for the illustrated or edited article, deliver that one draft. On scheduled runs do not ask questions, contact accounts or start other tasks.",
+      "For scheduled or paired runs, use talk-manuscript for Slides + Transcript, editorial-review for the article, then post-distribution. If someone asks only for the illustrated or edited article, deliver that one draft. Adding the story to Archive requires separate user approval after review. On scheduled runs do not ask questions, contact accounts or start other tasks.",
     ],
   },
   {

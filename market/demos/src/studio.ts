@@ -1,5 +1,6 @@
 import { type ActionOutcome, type AppCommandSummary, cell, deriveKept, hashCommandInput, localReady } from "@pol/app-kit";
 import { type AdoptResult, adoptDeliverable, LOCAL_RECEIPTS_STORE_TYPE, parseStoredLocalReceipt } from "./adopt.ts";
+import { archiveVerifiedRecap } from "./archive-recap.ts";
 import {
   botRemovalBlock,
   cleanBotIdList,
@@ -2701,6 +2702,16 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       runRoutine,
       handoffBot,
       runAction,
+      async archiveRecap(input) {
+        if (!resolveTargetTask(input.job)) await open(input.job, input.deliverableId);
+        return archiveVerifiedRecap({
+          ctx,
+          input,
+          snapshot: () => state.getSnapshot(),
+          task: () => (disposed ? undefined : resolveTargetTask(input.job)),
+          onLocalReceipt: recordLocalReceiptInState,
+        });
+      },
       adopt,
       stop,
       remove,

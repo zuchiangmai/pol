@@ -95,6 +95,10 @@ interface KeyVault {
 
 const VAULT_LOCK = Symbol("pol.keys.vault");
 
+interface ClosableKeyringKv extends KeyringKv {
+  closeAsync?(): Promise<void>;
+}
+
 export class KeyService extends Service implements AppFacing, AppKeys {
   static readonly about = { title: "Signing", summary: "Hold the user’s keys and sign every record", version: VERSION };
 
@@ -103,7 +107,7 @@ export class KeyService extends Service implements AppFacing, AppKeys {
   readonly [appSurface] = ["sign"];
   private readonly config: LiveFields<KeyServiceConfig>;
   private readonly openVault: (lock: symbol) => KeyVault;
-  private keyringKv: KeyringKv | undefined;
+  private keyringKv: ClosableKeyringKv | undefined;
 
   constructor(ctx: Context, config: LiveFields<KeyServiceConfig>, givenKeyring?: KeyringKv) {
     super(ctx, "keys");
@@ -117,8 +121,11 @@ export class KeyService extends Service implements AppFacing, AppKeys {
     ctx.on("identity/keyring", () => this.keyring());
     ctx.effect(
       () => () => {
-        this.keyringKv?.close();
+        const kv = this.keyringKv;
         this.keyringKv = undefined;
+        if (!kv) return;
+        if (typeof kv.closeAsync === "function") return kv.closeAsync();
+        kv.close();
       },
       "keys.keyring",
     );

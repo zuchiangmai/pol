@@ -473,6 +473,21 @@ export async function adoptDeliverable(input: {
     };
   }
 
+  if (
+    target === "archive_item" &&
+    deliverable.kind === "post_article" &&
+    task.events.some((e) => e.kind === "routine" && !!parseBodyJson(e.data)?.recap)
+  ) {
+    return {
+      ok: false,
+      error: {
+        code: "invalid",
+        retryable: false,
+        messageKey: "Open the article and choose Add to Archive.",
+        nextStep: "Review the paired article with demos.open, then confirm demos.archiveRecap.",
+      },
+    };
+  }
   if (task.tainted && target !== "post_draft") {
     return { ok: false, error: { code: "forbidden", retryable: false, messageKey: "Keep this private draft on your device." } };
   }

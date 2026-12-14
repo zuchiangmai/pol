@@ -1,4 +1,18 @@
-import type { MutationReceipt, PagedQuery, SetFilter, Slice, StoredBatch, StoredRecord, StoredSet, UnitSnapshotRow } from "./record-db.ts";
+import {
+  DELTA_INLINE_BODY_CAP_BYTES,
+  DELTA_INLINE_RECORD_CAP,
+  type DeltaEnvelope,
+  type HeldBackRelease,
+  type MutationReceipt,
+  type PagedQuery,
+  type PurgeForeignResult,
+  type SetFilter,
+  type Slice,
+  type StoredBatch,
+  type StoredRecord,
+  type StoredSet,
+  type UnitSnapshotRow,
+} from "./record-db.ts";
 import type { SqliteCore } from "./sqlite-core.ts";
 
 export interface OpfsChannelLike {
@@ -47,14 +61,27 @@ export interface OpfsInit {
 
 export type OpfsWorkerRequest =
   | ({ readonly kind: "init" } & OpfsInit)
-  | { readonly kind: "rpc"; readonly id: number; readonly op: OpfsDbOp; readonly args: readonly unknown[] }
+  | { readonly kind: "rpc"; readonly id: number; readonly op: OpfsDbOp; readonly args: readonly unknown[]; readonly clientId?: string }
   | { readonly kind: "close" };
 
 export type OpfsWorkerResponse =
   | { readonly kind: "progress"; readonly copied: number }
-  | { readonly kind: "ready"; readonly copied: number; readonly swept: number; readonly workerBus?: boolean }
+  | {
+      readonly kind: "ready";
+      readonly copied: number;
+      readonly swept: number;
+      readonly workerBus?: boolean;
+      readonly workerWatch?: boolean;
+    }
   | { readonly kind: "init-error"; readonly reason: "unsupported" | "failed"; readonly message: string }
-  | { readonly kind: "reply"; readonly id: number; readonly ok: true; readonly value: unknown; readonly receipt?: MutationReceipt }
+  | {
+      readonly kind: "reply";
+      readonly id: number;
+      readonly ok: true;
+      readonly value: unknown;
+      readonly receipt?: MutationReceipt;
+      readonly watched?: boolean;
+    }
   | { readonly kind: "reply"; readonly id: number; readonly ok: false; readonly message: string }
   | { readonly kind: "closed" };
 
@@ -73,6 +100,7 @@ export type OpfsBusMessage =
       readonly ok: true;
       readonly value: unknown;
       readonly receipt?: MutationReceipt;
+      readonly watched?: boolean;
     }
   | {
       readonly kind: "follower-res";
@@ -85,6 +113,121 @@ export type OpfsBusMessage =
   | { readonly kind: "leader"; readonly leaderId: string }
   | { readonly kind: "starting" }
   | { readonly kind: "failed"; readonly message: string };
+
+export function packWatchPayload(
+  receipt: MutationReceipt | undefined,
+  cids: readonly string[],
+  inlineRecords?: readonly StoredRecord[],
+  inlineBodies?: readonly (readonly [cid: string, bytes: Uint8Array])[],
+  removed?: readonly (readonly [cid: string, record: StoredRecord])[],
+  origin?: string,
+): unknown {
+  if (cids.length === 0) return undefined;
+  if (!receipt) {
+    if (removed && removed.length > 0) {
+      return { cids: [...cids], removed, ...(origin === undefined ? {} : { origin }) };
+    }
+    if (origin !== undefined) return { cids: [...cids], origin };
+    return cids.length === 1 ? cids[0] : [...cids];
+  }
+  let truncated = receipt.truncated === true;
+  let records: readonly StoredRecord[] | undefined;
+  if (!truncated && inlineRecords && inlineRecords.length > 0) {
+    if (inlineRecords.length <= DELTA_INLINE_RECORD_CAP) {
+      records = inlineRecords;
+    } else {
+      truncated = true;
+    }
+  }
+  let bodies: (readonly [cid: string, bytes: Uint8Array])[] | undefined;
+  if (!truncated && inlineBodies && inlineBodies.length > 0) {
+    const fit: (readonly [cid: string, bytes: Uint8Array])[] = [];
+    let bytesSum = 0;
+    for (const pair of inlineBodies) {
+      if (bytesSum + pair[1].byteLength > DELTA_INLINE_BODY_CAP_BYTES) {
+        truncated = true;
+        break;
+      }
+      bytesSum += pair[1].byteLength;
+      fit.push(pair);
+    }
+    if (fit.length > 0) bodies = fit;
+  }
+  const envelope: DeltaEnvelope = {
+    kind: "delta",
+    dbEpoch: receipt.dbEpoch,
+    seqFrom: receipt.seqFrom,
+    seqTo: receipt.seqTo,
+    cids: [...cids],
+    ...(records ? { records } : {}),
+    ...(bodies ? { bodies } : {}),
+    ...(removed && removed.length > 0 ? { removed } : {}),
+    ...(!truncated && receipt.pathWinners && receipt.pathWinners.length > 0 ? { pathWinners: receipt.pathWinners } : {}),
+    nextHeldBackAt: receipt.nextHeldBackAt,
+    ...(truncated ? { truncated: true as const } : {}),
+    ...(origin === undefined ? {} : { origin }),
+  };
+  return envelope;
+}
+
+export function buildWorkerWatchPayload(
+  core: SqliteCore,
+  op: OpfsDbOp,
+  args: readonly unknown[],
+  value: unknown,
+  receipt: MutationReceipt | undefined,
+  origin?: string,
+): unknown {
+  switch (op) {
+    case "putRecord": {
+      const rec = args[0] as StoredRecord;
+      return packWatchPayload(receipt, [rec.cid], [rec], undefined, undefined, origin);
+    }
+    case "putAll": {
+      const batch = args[0] as StoredBatch;
+      const allRecords = receipt?.extraRecords ? [...batch.records, ...receipt.extraRecords] : batch.records;
+      const cids = new Set(allRecords.map((r) => r.cid));
+      if (cids.size === 0 && batch.bodies.length > 0 && !receipt) {
+        const named = core.naming(batch.bodies.map(([cid]) => cid));
+        for (const list of named.values()) {
+          for (const cid of list) cids.add(cid);
+        }
+      }
+      return packWatchPayload(receipt, [...cids], allRecords, batch.bodies, undefined, origin);
+    }
+    case "deleteRecord": {
+      const cid = args[0] as string;
+      return packWatchPayload(receipt, [cid], undefined, undefined, receipt?.removed, origin);
+    }
+    case "releaseHeldBack": {
+      const res = value as HeldBackRelease;
+      if (res.released.length === 0) return undefined;
+      return packWatchPayload(
+        receipt,
+        res.released.map((r) => r.cid),
+        res.released,
+        undefined,
+        undefined,
+        origin,
+      );
+    }
+    case "purgeForeign":
+    case "forgetSets": {
+      const res = value as PurgeForeignResult;
+      if (res.removed.length === 0) return undefined;
+      return packWatchPayload(
+        receipt,
+        res.removed.map((r) => r.cid),
+        undefined,
+        undefined,
+        res.removed.map((r) => [r.cid, r] as const),
+        origin,
+      );
+    }
+    default:
+      return undefined;
+  }
+}
 
 export function executeCoreRpc(core: SqliteCore, op: OpfsDbOp, args: readonly unknown[]): unknown {
   switch (op) {

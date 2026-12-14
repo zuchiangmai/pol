@@ -1,8 +1,10 @@
 import init from "@aztec/sqlite3mc-wasm";
+import { type Dbs, dispatchOnce, prepareApplied } from "./db/applied.ts";
 import { type CheckGate, checkGate } from "./db/check-gate.ts";
 import { createHandlers, openPrepared, type PlainFiles, quickCheck } from "./db/handlers.ts";
 import { dirOf, opfsUsable } from "./db/key.ts";
-import { dispatch, type FailCode, type HandlerMap, type InitMsg, isWire, type Reply, transfersOf, type WorkerEvent } from "./db/rpc.ts";
+import { type LockApi, trackReservedLock } from "./db/reserved-lock.ts";
+import { type FailCode, type HandlerMap, type InitMsg, isWire, type Reply, transfersOf, type WorkerEvent } from "./db/rpc.ts";
 import { initLibrary, markCleared, rebuildStale } from "./lib/health/db/library.ts";
 import { openWasm, type Sqlite3Like } from "./lib/health/db/wasm.ts";
 
@@ -16,9 +18,10 @@ interface Pool {
   getFileNames(): string[];
   pauseVfs(): unknown;
 }
-type WithPool = Sqlite3Like & {
-  installOpfsSAHPoolVfs(o: { name: string; directory: string; initialCapacity: number; clearOnInit: boolean }): Promise<Pool>;
-};
+type WithPool = Sqlite3Like &
+  LockApi & {
+    installOpfsSAHPoolVfs(o: { name: string; directory: string; initialCapacity: number; clearOnInit: boolean }): Promise<Pool>;
+  };
 
 const post = (m: WorkerEvent | Reply, transfer: Transferable[] = []) => self.postMessage(m, { transfer });
 const fail = (code: FailCode, detail?: string) => post({ evt: "fail", code, ...(detail === undefined ? {} : { detail }) });
@@ -29,27 +32,15 @@ const hasStore = async (): Promise<boolean> =>
   "createSyncAccessHandle" in FileSystemFileHandle.prototype &&
   (await opfsUsable(navigator.storage));
 
-let release: (() => void) | null = null;
-const lock = (uid: string): Promise<boolean> =>
-  new Promise((resolve) => {
-    if (!navigator.locks) return resolve(true);
-    void navigator.locks.request(`health:${uid}`, { ifAvailable: true }, (l) => {
-      resolve(!!l);
-      return l
-        ? new Promise<void>((done) => {
-            release = done;
-          })
-        : undefined;
-    });
-  });
-
 let handlers: HandlerMap | null = null;
+let dbs: Dbs | null = null;
 let openDb: { close(): void } | null = null;
 let openLib: { close(): void } | null = null;
 let openPool: Pool | null = null;
 
 function letGo() {
   handlers = null;
+  dbs = null;
   try {
     openDb?.close();
   } catch {}
@@ -62,8 +53,6 @@ function letGo() {
     openPool?.pauseVfs();
   } catch {}
   openPool = null;
-  release?.();
-  release = null;
 }
 let started = false;
 let queue: Promise<unknown> = Promise.resolve();
@@ -98,8 +87,6 @@ async function start(uid: string, hexkey: string, check: boolean) {
     ms[name] = Math.round(now - mark);
     mark = now;
   };
-  if (!(await lock(uid))) return fail("busy");
-  lap("lock");
   try {
     const sqlite3: WithPool = await init({
       locateFile: (p: string) => (p.endsWith(".wasm") ? WASM : p),
@@ -114,6 +101,7 @@ async function start(uid: string, hexkey: string, check: boolean) {
       clearOnInit: false,
     });
     openPool = pool;
+    trackReservedLock(sqlite3, "health", (n) => pool.unlink(n));
     lap("storage");
     const db = openWasm(sqlite3, { filename: "file:/health.db", hexkey, baseVfs: "health" });
     openDb = db;
@@ -124,6 +112,7 @@ async function start(uid: string, hexkey: string, check: boolean) {
     if (first && damaged(quickCheck(db))) return;
     gate = checkGate(() => quickCheck(db), check && !first);
     openPrepared(db);
+    prepareApplied(db, Date.now());
     lap("prepare");
     const files: PlainFiles = {
       path: (n) => `/${n}`,
@@ -148,6 +137,7 @@ async function start(uid: string, hexkey: string, check: boolean) {
         await pool.reserveMinimumCapacity(14);
         library = openWasm(sqlite3, { filename: "file:/reference.db", baseVfs: "health" });
         initLibrary(library);
+        prepareApplied(library, Date.now());
         if (fresh) markCleared(library);
         openLib = library;
         break;
@@ -174,6 +164,7 @@ async function start(uid: string, hexkey: string, check: boolean) {
       files.remove("/library.db");
     }
     lap("library");
+    dbs = { main: db, lib: library };
     handlers = Object.fromEntries(
       Object.entries(createHandlers(db, { files, progress: (p) => post({ evt: "progress", ...p }), ...(library ? { library } : {}) })),
     );
@@ -222,10 +213,10 @@ self.onmessage = (ev: MessageEvent) => {
   if (!isWire(m)) return;
   queue = queue
     .then(async () => {
-      if (!handlers) return post({ id: m.id, ok: false, code: "not_ready" });
+      if (!handlers || !dbs) return post({ id: m.id, ok: false, code: "not_ready" });
       const bad = gate?.before(m.op) ?? [];
       if (damaged(bad)) return post({ id: m.id, ok: false, code: "not_ready" });
-      const r = await dispatch(handlers, m);
+      const r = await dispatchOnce(handlers, m, dbs, Date.now());
       try {
         post(r, r.ok ? transfersOf(r.value) : []);
       } catch {

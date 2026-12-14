@@ -141,6 +141,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     deps.lan.changed();
   }, [deps]);
   useEffect(() => deps.onLanSynced(() => setVersion((n) => n + 1)), [deps]);
+  useEffect(() => deps.db.onChanged(() => setVersion((n) => n + 1)), [deps]);
   const room = useRoom(deps, ready, refresh);
   const liveStay = liveStayOf(room.stays, Date.now());
   const allStays = usePastStays(deps, ready, `${version}|${room.stays.map((s) => `${s.stay}:${s.winTo ?? ""}:${s.to ?? ""}`).join(",")}`);

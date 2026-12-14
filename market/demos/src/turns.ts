@@ -269,6 +269,12 @@ export function parseUserEventPayload(raw: string): {
   };
 }
 
+function cachedRecapPair(detail: DemosTaskDetail) {
+  if (detail.deliverables.length !== 2 || detail.events.some((event) => event.kind === "routine")) return false;
+  const editions = detail.deliverables.map((item) => item.kind === "post_article" && parseEventJson(item.body)?.edition);
+  return editions.includes("story") && editions.includes("manuscript");
+}
+
 export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly DemosHomeTurn[] {
   if (!detail) return [];
 
@@ -304,6 +310,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     | undefined;
   const handoffs = handoffTurns(detail);
   let skipRoutinePrompt = false;
+  let draftingRecap = cachedRecapPair(detail);
   const revisedSchedules = new Set<string>();
 
   for (let i = 0; i < detail.events.length; i++) {
@@ -353,6 +360,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       pendingAssistant = undefined;
       segmentCitationUrls = new Set<string>();
       const payload = parseEventJson(ev.data);
+      draftingRecap = isPlainRecord(payload?.recap);
       const name = typeof payload?.name === "string" && payload.name.trim() ? payload.name.trim() : "Scheduled Routine";
       const triggerKind = payload?.triggerKind === "event" ? "event" : "schedule";
       const routineId = typeof payload?.routineId === "string" ? payload.routineId : undefined;
@@ -550,6 +558,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       const payload = parseEventJson(ev.data);
       const text = typeof payload?.text === "string" ? payload.text.trim() : "";
       if (!text) continue;
+      if (draftingRecap && (ev.kind === "done" || text === fallbackText)) continue;
       if (payload?.awaitingVerification === true || (ev.kind === "done" && payload?.verified !== true)) {
         if (detail.state !== "done" && fallbackText === text) fallbackText = undefined;
         if (
@@ -637,7 +646,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     });
   }
 
-  if (!sawAssistantBubble && fallbackText) {
+  if (!draftingRecap && !sawAssistantBubble && fallbackText) {
     turns.push({
       id: `assistant-fallback-${detail.job}`,
       kind: "assistant",
@@ -650,7 +659,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   }
 
   const liveDraft = detail.draftText?.trim();
-  if (liveDraft && (detail.state === "running" || detail.state === "queued")) {
+  if (!draftingRecap && liveDraft && (detail.state === "running" || detail.state === "queued")) {
     const lastAssistant = [...turns].reverse().find((t): t is DemosAssistantTurn => t.kind === "assistant");
     if (!lastAssistant || lastAssistant.text !== liveDraft) {
       turns.push({

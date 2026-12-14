@@ -81,10 +81,15 @@ export function sourceTranscript(source: RecapSource, speech: readonly Transcrip
     slideCount,
     blocks: [...images, ...lines].sort((a, b) => a.t - b.t).map((item) => item.block),
   });
+  const precise = (edition: RecapEdition): RecapEdition => {
+    if (!source.recordingParts?.length || !source.audio || speech.length > 12000) return edition;
+    const full = { ...edition, cueTimes: speech.flatMap((cue) => [cue.t, cue.d]) };
+    return JSON.stringify(full).length <= MAX_BODY ? full : edition;
+  };
   const byPage = paragraphs(source, speech, false);
   if (byPage && byPage.length + slides.length <= MAX_BLOCKS) {
     const complete = draft(byPage, slides);
-    if (JSON.stringify(complete).length <= MAX_BODY) return complete;
+    if (JSON.stringify(complete).length <= MAX_BODY) return precise(complete);
   }
   const lines = paragraphs(source, speech, true);
   if (!lines) throw tooLong();
@@ -92,7 +97,7 @@ export function sourceTranscript(source: RecapSource, speech: readonly Transcrip
   const sizes = new Map(slides.map((s) => [s, JSON.stringify(s.block).length + 1]));
   for (let count = Math.min(slides.length, MAX_BLOCKS - lines.length); count > 0; count--) {
     const selected = slideSample(slides, count);
-    if (selected.reduce((sum, s) => sum + (sizes.get(s) ?? 0), 0) <= available) return draft(lines, selected);
+    if (selected.reduce((sum, s) => sum + (sizes.get(s) ?? 0), 0) <= available) return precise(draft(lines, selected));
   }
   throw tooLong();
 }

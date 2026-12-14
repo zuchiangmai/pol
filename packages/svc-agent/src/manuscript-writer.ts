@@ -23,6 +23,7 @@ import {
   type TranscriptSeg,
   transcriptGaps,
   translationLang,
+  turnsForDeck,
   utf8,
   v02FromHeld,
 } from "@pol/app-kit";
@@ -291,6 +292,13 @@ export class ManuscriptWriterScheduler {
     return this.trigger();
   }
 
+  drain(): Promise<void> {
+    return (this.activeRun ?? Promise.resolve(0)).then(
+      () => undefined,
+      () => undefined,
+    );
+  }
+
   private async drainLoop(): Promise<number> {
     let writtenDecks = 0;
     do {
@@ -387,17 +395,13 @@ export class ManuscriptWriterScheduler {
       const firstFile = deck.body.files[0];
       if (!firstFile || (deck.body.files.every((file) => file.type.startsWith("image/")) && deck.body.files.length < deck.body.pages))
         continue;
-      if (matchedTake.body.turns && matchedTake.body.turns.length > 0) {
-        const turn =
-          matchedTake.body.turns.find(
-            (tr) => tr.deck !== undefined && (v02.here(tr.deck) === deckRef || v02.here(tr.deck) === resolvedRef),
-          ) ??
-          (firstFile?.cid ? matchedTake.body.turns.find((tr) => tr.src === firstFile.cid) : undefined) ??
-          (matchedTake.body.turns.length === 1 ? matchedTake.body.turns[0] : undefined);
-        if (turn && turn.flips.length > 0) {
-          flips = turn.flips;
-          flipEnd = turn.end;
-        }
+      const turn = turnsForDeck(matchedTake.body.turns, firstFile.cid, (ref) => {
+        const target = v02.here(ref);
+        return target === deckRef || target === resolvedRef;
+      });
+      if (turn?.flips.length) {
+        flips = turn.flips;
+        flipEnd = turn.end;
       }
       for (const fl of chronoFlips) {
         const flKey = v02.here(fl.key);

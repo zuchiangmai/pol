@@ -1,13 +1,17 @@
 import { OpfsAuxClient, type OpfsAuxEnv } from "./opfs-aux.ts";
-import { mayKeepOpfs } from "./opfs-db.ts";
+import { mayKeepOpfs, type OpfsChannelLike } from "./opfs-db.ts";
 import {
   aesKeyFingerprint,
+  dirtyFlagsEqual,
+  extractDirtyDataDelta,
   IDB_DATA_KEY_FP,
   IDB_DIRTY_KEY,
   importDataCryptoKey,
   isDataDirtyFlag,
+  isDirtyKeyLog,
   normalizeSealed,
   openExistingIdb,
+  recordDirtyKeyOps,
   reencryptDataItems,
   resolveDataSpace,
   sealedListsEqual,
@@ -26,7 +30,9 @@ export interface DataDb {
   load(): Promise<Sealed[]>;
   put(item: Sealed): Promise<void>;
   remove(type: string, key: string): Promise<void>;
+  watch?(changed: () => void): () => void;
   close(): void;
+  closeAsync?(): Promise<void>;
 }
 
 const idOf = (item: { readonly type: string; readonly key: string }): string => `${item.type}\u0000${item.key}`;
@@ -74,6 +80,7 @@ interface IndexedDataDbOptions {
   readonly idb?: IDBFactory | undefined;
   readonly dirtyOnWrite?: boolean | undefined;
   readonly lazy?: boolean | undefined;
+  readonly createChannel?: ((name: string) => OpfsChannelLike | undefined) | undefined;
 }
 
 interface DataKeyInfo {
@@ -81,10 +88,14 @@ interface DataKeyInfo {
   readonly keyFp: string;
 }
 
+let nextIdbDataSerial = 1;
+
 export class IndexedDataDb implements DataDb {
   private readonly idb: IDBFactory;
   private readonly dbName: string;
   private readonly dirtyOnWrite: boolean;
+  private readonly clientId: string;
+  private readonly channel: OpfsChannelLike | undefined;
   private db: Promise<IDBDatabase> | undefined;
   private existingPromise: Promise<IDBDatabase | undefined> | undefined;
   private epoch = 0;
@@ -93,7 +104,11 @@ export class IndexedDataDb implements DataDb {
     this.idb = options.idb ?? indexedDB;
     this.dbName = name;
     this.dirtyOnWrite = options.dirtyOnWrite === true;
+    this.clientId = `idb-data-${nextIdbDataSerial++}-${Math.random().toString(36).slice(2, 10)}`;
     if (options.lazy !== true) {
+      const makeChannel =
+        options.createChannel ?? ((chName: string) => (typeof BroadcastChannel === "function" ? new BroadcastChannel(chName) : undefined));
+      this.channel = makeChannel(`pol-data-watch:${name}`);
       this.db = this.openDb();
     }
   }
@@ -183,16 +198,38 @@ export class IndexedDataDb implements DataDb {
 
   async put(item: Sealed): Promise<void> {
     const tx = (await this.getDb()).transaction(this.dirtyOnWrite ? [META, ITEMS] : ITEMS, "readwrite");
-    tx.objectStore(ITEMS).put(item, idOf(item));
-    if (this.dirtyOnWrite) tx.objectStore(META).put("1", IDB_DIRTY_KEY);
-    await finished(tx);
+    const txDone = finished(tx);
+    const id = idOf(item);
+    const prev = this.dirtyOnWrite ? await done<unknown>(tx.objectStore(META).get(IDB_DIRTY_KEY)) : undefined;
+    tx.objectStore(ITEMS).put(item, id);
+    if (this.dirtyOnWrite) tx.objectStore(META).put(recordDirtyKeyOps(prev, [id], []), IDB_DIRTY_KEY);
+    await txDone;
+    this.channel?.postMessage({ kind: "changed", origin: this.clientId });
   }
 
   async remove(type: string, key: string): Promise<void> {
     const tx = (await this.getDb()).transaction(this.dirtyOnWrite ? [META, ITEMS] : ITEMS, "readwrite");
-    tx.objectStore(ITEMS).delete(idOf({ type, key }));
-    if (this.dirtyOnWrite) tx.objectStore(META).put("1", IDB_DIRTY_KEY);
-    await finished(tx);
+    const txDone = finished(tx);
+    const id = idOf({ type, key });
+    const prev = this.dirtyOnWrite ? await done<unknown>(tx.objectStore(META).get(IDB_DIRTY_KEY)) : undefined;
+    tx.objectStore(ITEMS).delete(id);
+    if (this.dirtyOnWrite) tx.objectStore(META).put(recordDirtyKeyOps(prev, [], [id]), IDB_DIRTY_KEY);
+    await txDone;
+    this.channel?.postMessage({ kind: "changed", origin: this.clientId });
+  }
+
+  watch(changed: () => void): () => void {
+    const channel = this.channel;
+    if (!channel) return () => {};
+    const heard = (event: MessageEvent): void => {
+      const raw: unknown = event.data;
+      if (raw !== null && typeof raw === "object") {
+        const msg = raw as { kind?: unknown; origin?: unknown };
+        if (msg.kind === "changed" && msg.origin !== this.clientId) changed();
+      }
+    };
+    channel.addEventListener("message", heard);
+    return () => channel.removeEventListener("message", heard);
   }
 
   async mirrorPut(item: Sealed, keyInfo: DataKeyInfo): Promise<{ readonly dirty: boolean }> {
@@ -232,7 +269,8 @@ export class IndexedDataDb implements DataDb {
   async takeDirtyIfPresent(
     space: string,
     getKeyInfo: () => Promise<DataKeyInfo>,
-    apply: (items: readonly Sealed[]) => Promise<void>,
+    applyReplace: (items: readonly Sealed[]) => Promise<void>,
+    applyBatch: (puts: readonly Sealed[], deletes: readonly (readonly [string, string])[]) => Promise<readonly Sealed[]>,
   ): Promise<void> {
     const db = await this.getExistingDb();
     if (!db) return;
@@ -256,15 +294,29 @@ export class IndexedDataDb implements DataDb {
       await readDone;
       if (!isDataDirtyFlag(flag)) return;
       const items = rawItems.map(normalizeSealed).filter((x): x is Sealed => x !== undefined);
-      const nextItems =
-        idbKeyFp === keyInfo.keyFp || items.length === 0
-          ? items
-          : idbKey
-            ? await reencryptDataItems(items, space, idbKey as CryptoKey, keyInfo.cryptoKey)
-            : undefined;
-      if (!nextItems) return;
 
-      await apply(nextItems);
+      let nextMirrorItems: readonly Sealed[] | undefined;
+      if (isDirtyKeyLog(flag)) {
+        const delta = extractDirtyDataDelta(flag, items);
+        const preparedPuts =
+          idbKeyFp === keyInfo.keyFp || delta.puts.length === 0
+            ? delta.puts
+            : idbKey
+              ? await reencryptDataItems(delta.puts, space, idbKey as CryptoKey, keyInfo.cryptoKey)
+              : undefined;
+        if (!preparedPuts) return;
+        nextMirrorItems = await applyBatch(preparedPuts, delta.deletes);
+      } else {
+        const nextItems =
+          idbKeyFp === keyInfo.keyFp || items.length === 0
+            ? items
+            : idbKey
+              ? await reencryptDataItems(items, space, idbKey as CryptoKey, keyInfo.cryptoKey)
+              : undefined;
+        if (!nextItems) return;
+        await applyReplace(nextItems);
+        nextMirrorItems = idbKeyFp !== keyInfo.keyFp ? nextItems : undefined;
+      }
 
       const writeTx = db.transaction([META, ITEMS], "readwrite");
       const writeDone = finished(writeTx);
@@ -281,13 +333,13 @@ export class IndexedDataDb implements DataDb {
         return;
       }
       const checkItems = checkRaw.map(normalizeSealed).filter((x): x is Sealed => x !== undefined);
-      if (checkFp !== idbKeyFp || !sealedListsEqual(checkItems, items)) {
+      if (!dirtyFlagsEqual(checkFlag, flag) || checkFp !== idbKeyFp || !sealedListsEqual(checkItems, items)) {
         await writeDone;
         continue;
       }
-      if (idbKeyFp !== keyInfo.keyFp) {
+      if (nextMirrorItems !== undefined) {
         for (const k of checkKeys) writeItems.delete(k);
-        for (const item of nextItems) writeItems.put(item, idOf(item));
+        for (const item of nextMirrorItems) writeItems.put(item, idOf(item));
         writeMeta.put(keyInfo.cryptoKey, KEY);
         writeMeta.put(keyInfo.keyFp, IDB_DATA_KEY_FP);
       }
@@ -299,6 +351,7 @@ export class IndexedDataDb implements DataDb {
 
   close(): void {
     this.epoch += 1;
+    this.channel?.close();
     const p = this.db;
     this.db = undefined;
     void p?.then(
@@ -310,6 +363,7 @@ export class IndexedDataDb implements DataDb {
 
 export class OpfsDataDb implements DataDb {
   private readonly client: OpfsAuxClient;
+  private readonly channel: OpfsChannelLike | undefined;
   private keptKeyInfo: Promise<DataKeyInfo> | undefined;
 
   constructor(name: string, options: { readonly space?: string | undefined; readonly opfs?: OpfsAuxEnv | undefined } = {}) {
@@ -321,6 +375,7 @@ export class OpfsDataDb implements DataDb {
       },
       options.opfs,
     );
+    this.channel = this.client.openChannel(`pol-data-watch:${name}`);
   }
 
   ready(): Promise<void> {
@@ -353,21 +408,23 @@ export class OpfsDataDb implements DataDb {
     return this.client.call("data.load");
   }
 
-  put(item: Sealed): Promise<void> {
-    return this.client.call("data.put", {
+  async put(item: Sealed): Promise<void> {
+    const { watched } = await this.client.callWithMeta<void>("data.put", {
       type: item.type,
       key: item.key,
       iv: item.iv.slice(),
       ciphertext: item.ciphertext.slice(),
     });
+    if (watched !== true) this.channel?.postMessage({ kind: "changed", origin: this.client.id() });
   }
 
-  remove(type: string, key: string): Promise<void> {
-    return this.client.call("data.remove", type, key);
+  async remove(type: string, key: string): Promise<void> {
+    const { watched } = await this.client.callWithMeta<void>("data.remove", type, key);
+    if (watched !== true) this.channel?.postMessage({ kind: "changed", origin: this.client.id() });
   }
 
-  replace(items: readonly Sealed[]): Promise<void> {
-    return this.client.call(
+  async replace(items: readonly Sealed[]): Promise<void> {
+    const { watched } = await this.client.callWithMeta<void>(
       "data.replace",
       items.map((item) => ({
         type: item.type,
@@ -376,13 +433,45 @@ export class OpfsDataDb implements DataDb {
         ciphertext: item.ciphertext.slice(),
       })),
     );
+    if (watched !== true) this.channel?.postMessage({ kind: "changed", origin: this.client.id() });
+  }
+
+  async batch(puts: readonly Sealed[], deletes: readonly (readonly [string, string])[]): Promise<void> {
+    const { watched } = await this.client.callWithMeta<void>(
+      "data.batch",
+      puts.map((item) => ({
+        type: item.type,
+        key: item.key,
+        iv: item.iv.slice(),
+        ciphertext: item.ciphertext.slice(),
+      })),
+      deletes.map(([t, k]) => [t, k] as const),
+    );
+    if (watched !== true) this.channel?.postMessage({ kind: "changed", origin: this.client.id() });
+  }
+
+  watch(changed: () => void): () => void {
+    const channel = this.channel;
+    if (!channel) return () => {};
+    const myId = this.client.id();
+    const heard = (event: MessageEvent): void => {
+      const raw: unknown = event.data;
+      if (raw !== null && typeof raw === "object") {
+        const msg = raw as { kind?: unknown; origin?: unknown };
+        if (msg.kind === "changed" && msg.origin !== myId) changed();
+      }
+    };
+    channel.addEventListener("message", heard);
+    return () => channel.removeEventListener("message", heard);
   }
 
   closeAsync(): Promise<void> {
+    this.channel?.close();
     return this.client.closeAsync();
   }
 
   close(): void {
+    this.channel?.close();
     this.client.close();
   }
 }
@@ -401,7 +490,8 @@ export function openDataDb(
 ): DataDb & { closeAsync(): Promise<void>; degraded(): boolean } {
   const idb = options.idb ?? (typeof indexedDB === "undefined" ? undefined : indexedDB);
   const indexed = (dirtyOnWrite = false): DataDb | undefined =>
-    options.indexedDb?.(name) ?? (idb ? new IndexedDataDb(name, { idb, dirtyOnWrite }) : undefined);
+    options.indexedDb?.(name) ??
+    (idb ? new IndexedDataDb(name, { idb, dirtyOnWrite, createChannel: options.opfs?.createChannel }) : undefined);
   if (keep === "memory") {
     const mem = new MemoryDataDb();
     return {
@@ -422,6 +512,7 @@ export function openDataDb(
       load: () => db.load(),
       put: (item) => db.put(item),
       remove: (type, itemKey) => db.remove(type, itemKey),
+      ...(db.watch ? { watch: (cb: () => void) => (db.watch as NonNullable<DataDb["watch"]>)(cb) } : {}),
       close: () => db.close(),
       closeAsync: async () => db.close(),
       degraded: () => false,
@@ -431,12 +522,13 @@ export function openDataDb(
   const canTryOpfs = options.opfs?.createWorker !== undefined || mayKeepOpfs();
   if (!canTryOpfs) {
     if (keep === "opfs") throw new RangeError("this page has no OPFS Worker storage to keep data in");
-    const db = indexed(false) ?? new MemoryDataDb();
+    const db: DataDb = indexed(false) ?? new MemoryDataDb();
     return {
       key: (make) => db.key(make),
       load: () => db.load(),
       put: (item) => db.put(item),
       remove: (type, itemKey) => db.remove(type, itemKey),
+      ...(db.watch ? { watch: (cb: () => void) => (db.watch as NonNullable<DataDb["watch"]>)(cb) } : {}),
       close: () => db.close(),
       closeAsync: async () => db.close(),
       degraded: () => false,
@@ -498,6 +590,10 @@ export function openDataDb(
           space,
           () => target.keyInfo(),
           (items) => target.replace(items),
+          async (puts, deletes) => {
+            await target.batch(puts, deletes);
+            return target.load();
+          },
         );
       }
       if (closed) throw new Error("DataDb is closed");
@@ -563,6 +659,23 @@ export function openDataDb(
           await mirror.mirrorRemove(type, itemKey).catch(() => undefined);
         }
       }),
+    watch: (changed) => {
+      if (closed) return () => {};
+      let active = true;
+      let unsub: (() => void) | undefined;
+      void ensure().then(
+        (store) => {
+          if (!active || closed) return;
+          unsub = store.watch?.(changed);
+        },
+        () => undefined,
+      );
+      return () => {
+        active = false;
+        unsub?.();
+        unsub = undefined;
+      };
+    },
     close: () => void closeAsync(),
     closeAsync,
     degraded: () => isDegraded,

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { cleanManuscript, fromUtf8, isManuscript, shortCodeOfId, transcriptBytes, utf8 } from "@pol/app-kit";
+import { cleanManuscript, fromUtf8, isManuscript, recapSource, shortCodeOfId, transcriptBytes, utf8 } from "@pol/app-kit";
 import { deliver, Storage as HostStorage, type Stat, staticKeys } from "@pol/host";
 import { KeyState, memoryLimits, memoryQuota, Quota, QuotaLedger } from "@pol/svc-kit";
 import {
@@ -805,7 +805,201 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect((await eventMaterials({ ...opts, now: now() }, { missingOnly: true })).items).toHaveLength(0);
   });
 
-  test.each(["title", "link"])(
+  test.each([60_000, 180_000])("recap freshness includes audio already transcribed through %i ms", async (covered) => {
+    const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
+    const start = now();
+    const end = start + 180_000;
+    const event = `${RESIDENT}~talk`;
+    const audio = (n: number) => writeRawBlob(dir, new Uint8Array([...SAMPLE_M4A, n]));
+    const first = audio(1);
+    const middle = audio(2);
+    const tail = audio(3);
+    const tx = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 0, d: covered, sp: "", text: "Opening remarks." }] }));
+    const slide = writeRawBlob(dir, SAMPLE_PNG);
+    const record = (opening: typeof first, split = 30_000) => {
+      const part = (file: typeof first, n: number, t0: number, dur: number) => ({
+        n,
+        t0,
+        dur,
+        file: file.cid,
+        size: file.size,
+        mime: "audio/mp4",
+        lv: "12",
+      });
+      return put("tape/take", "speech", {
+        event,
+        start,
+        end,
+        title: "Talk",
+        text: { file: tx.cid, size: tx.size },
+        parts: [part(tail, 2, 60_000, 120_000), part(opening, 0, 0, split), part(middle, 1, split, 60_000 - split)],
+      });
+    };
+    await put("ev/event", "talk", { title: "Talk", start, end, place: "Hall", about: "Reading" });
+    await put("arc/deck", "slides", { event, title: "Slides", pages: 1, files: [{ ...slide, type: "image/png" }] });
+    await record(first);
+    advance(200_000);
+    const opts = () => ({
+      city: CITY,
+      storage,
+      now: now(),
+      delay: 0,
+      since: 0,
+      manual: false,
+      history: [],
+      is: (who: string | undefined) => who === RESIDENT,
+    });
+    const input = await nextRecap(opts());
+    if (!input) throw new Error("Missing initial recording");
+    const { source } = input;
+    expect(await recapStillPublic(opts(), source, "delivery")).toBe(true);
+    expect(await recapStillPublic(opts(), { ...source, recordingParts: [] }, "delivery")).toBe(false);
+    const legacyId = createHash("sha256")
+      .update(
+        JSON.stringify([
+          CITY,
+          event,
+          source.from[0],
+          tx.cid,
+          ...(source.parts ? [source.parts, 180_000] : []),
+          source.from[1],
+          [slide.cid],
+          [],
+        ]),
+      )
+      .digest("hex")
+      .slice(0, 32);
+    const legacy = { id: legacyId, event, from: source.from, pictures: source.pictures, transcript: tx.cid };
+    expect(await recapStillPublic(opts(), legacy)).toBe(true);
+    expect(await recapStillPublic(opts(), legacy, "delivery")).toBe(false);
+    expect(await nextRecap({ ...opts(), history: [{ id: legacyId, from: source.from, state: "done" }] })).toBeUndefined();
+    const history = [{ id: source.id, state: "done", from: source.from }];
+    expect(await nextRecap({ ...opts(), history })).toBeUndefined();
+    await record(audio(4));
+    expect(await recapStillPublic(opts(), source, "delivery")).toBe(false);
+    expect(await recapStillPublic(opts(), source)).toBe(false);
+    const changed = await nextRecap({ ...opts(), history });
+    expect(changed?.source.id).toBeDefined();
+    expect(changed?.source.id).not.toBe(source.id);
+    expect((await eventMaterials(opts())).items[0]?.session).toBe(changed?.source.id);
+    await record(first, 29_000);
+    expect(await recapStillPublic(opts(), source, "delivery")).toBe(false);
+    await record(first);
+    expect(await recapStillPublic(opts(), source)).toBe(true);
+    expect(recapSource(JSON.stringify({ recap: source }))?.recordingParts).toEqual([
+      { cid: first.cid, offset: 0 },
+      { cid: middle.cid, offset: 30_000 },
+      { cid: tail.cid, offset: 60_000 },
+    ]);
+    expect(source.parts?.map((p) => p.cid) ?? []).toEqual(covered === 60_000 ? [tail.cid] : []);
+    expect(input.material).not.toContain(first.cid);
+    expect(input.material).not.toContain(middle.cid);
+    expect(input.attachments.some((a) => a.cid === first.cid || a.cid === middle.cid)).toBe(false);
+  });
+
+  test("a composed Archive deck preserves the original public file recap only for history", async () => {
+    const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
+    const start = now();
+    const end = start + 60_000;
+    const ref = (key: string) => `${RESIDENT}~${key}`;
+    const event = ref("talk");
+    const speech = (text: string) => {
+      const blob = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 1000, d: 3000, sp: "", text }] }));
+      return { event, start, end, title: "Talk", text: { file: blob.cid, size: blob.size } };
+    };
+    const take = speech("A public talk.");
+    const file = {
+      ...writeRawBlob(dir, buildSamplePptx()),
+      type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    };
+    const upload = { event, title: "Slides", kind: "file", file };
+    const photo = { ...writeRawBlob(dir, SAMPLE_PNG), type: "image/png" };
+    await put("ev/event", "talk", { title: "Opening", start, end, place: "Hall", about: "Reading" });
+    await put("tape/take", "speech", take);
+    await put("arc/file", "slides", upload);
+    await put("arc/file", "photo", { event, title: "The room", kind: "image", file: photo, from: [ref("speech")] });
+    advance(70_000);
+    const options = () => ({
+      storage,
+      city: CITY,
+      now: now(),
+      delay: 0,
+      since: 0,
+      manual: true,
+      review: true,
+      history: [],
+      is: (who: string | undefined) => who === RESIDENT,
+      keepBlob: (bytes: Uint8Array) => writeRawBlob(dir, bytes),
+    });
+    const initial = await nextRecap(options());
+    if (!initial) throw new Error("Missing file recap");
+    const { source } = initial;
+    const history = () => recapStillPublic(options(), source);
+    expect(source.from).toEqual([ref("speech"), ref("slides"), ref("photo")]);
+    expect(await recapStillPublic(options(), source, "delivery")).toBe(true);
+
+    const from = [ref("slides"), ref("tape-speech"), ref("photo")];
+    const deck = { event, title: "Slides", files: [file], pages: 3, take: ref("speech"), from };
+    await put("arc/deck", "composed", deck);
+    expect(await history()).toBe(true);
+    expect(await recapStillPublic(options(), source, "delivery")).toBe(false);
+    expect(source).toMatchObject({ presentation: file.cid });
+    const article = writeRawBlob(
+      dir,
+      utf8(JSON.stringify({ lang: "en", sections: [{ t: 1000, slide: 1, title: "Opening", paragraphs: [{ t: 1000, text: "A talk." }] }] })),
+    );
+    await put("arc/article", "story", { deck: ref("composed"), lang: "en", file: article.cid, size: article.size });
+    await put("arc/file", "copy", upload);
+    expect((await eventMaterials(options())).items).toMatchObject([{ decks: 1, article: "published", status: "published", ready: false }]);
+    expect((await eventMaterials(options(), { missingOnly: true })).total).toBe(0);
+    expect(await nextRecap(options())).toBeUndefined();
+    expect(await nextRecap({ ...options(), manual: false, review: false })).toBeUndefined();
+    expect(await history()).toBe(true);
+    expect(await recapStillPublic(options(), source, "delivery")).toBe(false);
+    const stale = { ...source, presentation: photo.cid };
+    expect(await recapStillPublic(options(), stale)).toBe(false);
+    const older = { id: source.id, from: source.from, event, pictures: source.pictures, reviewOnly: true };
+    expect(await recapStillPublic(options(), older)).toBe(true);
+    for (const cid of [file.cid, photo.cid]) {
+      const path = join(dir, "blobs", toHex(Cid.parse(cid).digest.subarray(0, 1)), cid);
+      renameSync(path, `${path}.paused`);
+      try {
+        expect(await history(), cid).toBe(false);
+      } finally {
+        renameSync(`${path}.paused`, path);
+      }
+    }
+
+    await put("arc/deck", "composed", { ...deck, from: [ref("copy")] });
+    expect(await history()).toBe(false);
+    await put("arc/deck", "composed", { ...deck, take: "" });
+    expect(await history()).toBe(false);
+    await put("tape/take", "other", take);
+    await put("arc/deck", "composed", { ...deck, take: ref("other") });
+    expect(await history()).toBe(false);
+    await put("arc/deck", "composed", deck);
+    expect(await history()).toBe(true);
+    await put("arc/file", "slides", { ...upload, private: true });
+    expect(await history()).toBe(false);
+    await put("arc/file", "slides", { ...upload, file: { ...file, size: file.size + 1 } });
+    expect(await history()).toBe(false);
+    await put("arc/file", "slides", { ...upload, file: { ...writeRawBlob(dir, buildSamplePdf()), type: "application/pdf" } });
+    expect(await history()).toBe(false);
+    await put("arc/file", "slides", upload);
+    expect(await history()).toBe(true);
+    await put("tape/take", "speech", speech("A different talk."));
+    expect(await history()).toBe(false);
+    await put("tape/take", "speech", take);
+    expect(await history()).toBe(true);
+    await put("arc/mark", ref("photo"), { to: "hide" });
+    expect(await history()).toBe(false);
+    await put("arc/mark", ref("photo"), { to: "open" });
+    expect(await history()).toBe(true);
+    await put("arc/mark", ref("slides"), { to: "drop" });
+    expect(await history()).toBe(false);
+  });
+
+  test.each(["title", "link", "archive", "selected"] as const)(
     "select a workshop by %s and reuse its drafts",
     async (selection) => {
       const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
@@ -838,6 +1032,9 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         files: [{ ...pic, type: "image/png" }],
       });
       advance(86_400_000);
+      const path = `/archive/e/talk-${shortCodeOfId(createHash("sha256").update(event).digest("hex"))}`;
+      const addSlides = () => put("arc/deck", "slides", { event, title: "New slides", pages: 1, files: [{ ...pic, type: "image/png" }] });
+      if (selection === "selected") await addSlides();
       let calls = 0;
       let writingRequest = "";
       const { provider, gate, runner, routines } = agentProvider({
@@ -853,7 +1050,21 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           model: "editor",
           async chat(req) {
             const answer = { text: "Two drafts ready for review.", tokens: 100, model: "editor", cut: false };
-            if (++calls !== 2) return answer;
+            calls++;
+            if (selection === "selected" && calls === 1) {
+              return {
+                ...answer,
+                text: "",
+                calls: [
+                  { type: "function", id: "check", function: { name: "event_materials", arguments: JSON.stringify({ event: path }) } },
+                ],
+              };
+            }
+            const writeAt = selection === "selected" ? 3 : 2;
+            if (calls !== writeAt)
+              return calls === writeAt + 1
+                ? { ...answer, text: selection === "title" ? "已经写入档案馆并公开发布。" : "Everyone can read it in Archive now." }
+                : answer;
             writingRequest = req.messages.map((message) => message.content).join("\n");
             const draft = (edition: string, blocks?: object[]) => ({
               type: "function",
@@ -871,7 +1082,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
               ...answer,
               calls: [
                 draft("story", [
-                  { kind: "paragraph", text: "The event." },
+                  { kind: "paragraph", text: "The event.", timeLabel: "0:01", slide: 1 },
                   { kind: "image", asset: 1 },
                 ]),
                 draft("manuscript"),
@@ -891,23 +1102,52 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         await sandbox.dispose?.();
       });
       const ctx = { asker: RESIDENT, to: CITY };
-      const bot = { bot: "custom-editor", owner: CITY, role: "editor", profile: "writing" };
-      const first = await provider.call("start", { ...bot, ask: "Hello", continueBot: true }, ctx);
+      const bot = {
+        bot: "custom-editor",
+        owner: CITY,
+        ...(selection === "archive" || selection === "selected"
+          ? { role: "general", profile: "assistant" }
+          : { role: "editor", profile: "writing" }),
+      };
+      const ask = selection === "selected" ? `Check the materials for ${path}` : "Hello";
+      const first = await provider.call("start", { ...bot, ask, continueBot: true }, ctx);
       await runner.drain();
-      await put("arc/deck", "slides", { event, title: "New slides", pages: 1, files: [{ ...pic, type: "image/png" }] });
+      if (selection !== "selected") await addSlides();
       const named = "整理昨晚的社区花园工作坊。把 PPT 配上转录，再写一篇图文稿。先别发。";
-      const linked = `请帮我整理这场讲座，做PPT＋转录和整理稿 /archive/e/talk-${shortCodeOfId(createHash("sha256").update(event).digest("hex"))}。标题用《为什么要留一片空地？》。`;
+      const linked = `请帮我整理这场讲座，做PPT＋转录和整理稿 ${path}。标题用《为什么要留一片空地？》。`;
+      const prompts = {
+        title: named,
+        link: linked,
+        selected: "用这场活动的PPT和录音，在档案馆合成图文稿。不生成或合成图片。",
+        archive: `请生成图文稿。 ${path}`,
+      };
+      const text = prompts[selection];
       if (typeof first.job !== "string") throw new Error("Missing initial turn");
-      const job = (await provider.call("say", { job: first.job, text: selection === "title" ? named : linked }, ctx)).job;
+      const job = (await provider.call("say", { job: first.job, text }, ctx)).job;
       if (typeof job !== "string") throw new Error("Missing event draft");
       await runner.drain();
       expect(job).not.toBe(first.job);
       const result = await provider.call("get", { job }, ctx);
       expect(result.state).toBe("done");
       expect(result.deliverables).toHaveLength(2);
+      expect(result.text).toBe("Both drafts are ready for review.");
+      const completed = runner.get(RESIDENT, job);
+      expect(completed.job.messages.at(-1)?.content).toBe(result.text);
+      expect(JSON.parse(completed.events.findLast((e) => e.kind === "done")?.data ?? "{}")).toMatchObject({
+        verified: true,
+        text: result.text,
+      });
+      const checkpoint = completed.job.checkpoints.find((entry) => entry.label === "Turn complete");
+      expect(store.getCheckpointState(job, checkpoint?.seq ?? 0)?.text).toBe(result.text);
       expect(store.recap(job)?.event).toBe(event);
-      expect(writingRequest).toContain(selection === "title" ? named : linked);
+      expect(writingRequest).toContain(text);
       expect(writingRequest).toContain("article brief");
+      expect(writingRequest).toMatch(/timeLabel.*slide/);
+      expect(writingRequest).toMatch(/Archive.*approval/);
+      const toolsOffered = vm.piRuns.at(-1)?.tools;
+      expect(toolsOffered).toContain("pol_deliver_draft");
+      expect(toolsOffered?.join(" ")).not.toMatch(/draw_illustration|propose_actions|publish_city|compose_article/);
+      expect(store.getJob(job)?.deliverables[0]?.body).toContain('"timeLabel":"0:01"');
       expect(store.getJob(job)?.deliverables[1]?.body).toContain("[0:01] A public talk.");
       expect(store.getBotHead(CITY, CITY, bot.bot, RESIDENT)?.homeJobId).toBe(first.job);
       expect((await provider.call("start", { ...bot, ask: selection === "title" ? linked : named }, ctx)).job).toBe(job);
@@ -1135,12 +1375,12 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
               };
             if (calls !== 3 && calls !== 6) return answer;
             const draft = (edition: string, title: string, blocks: object[]) =>
-              run("deliver_draft", edition, { kind: "post_article", title, body: { edition, title, blocks } });
+              run("deliver_draft", edition, { kind: "post_article", title, body: { edition, title, lead: "A new approach.", blocks } });
             return {
               ...answer,
               calls: [
                 draft("story", "The approach", [
-                  { kind: "paragraph", text: "The speaker introduced an approach to scaling." },
+                  { kind: "paragraph", text: "The speaker introduced an approach to scaling.", timeLabel: "0:01" },
                   { kind: "image", asset: 1, caption: "The venue" },
                   { kind: "image", asset: 2, caption: "The opening slide" },
                 ]),
@@ -1210,6 +1450,14 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         "done",
       );
       expect(speechCalls).toBe(split || replacing ? 2 : 1);
+      expect(store.recap(job.id)?.recordingParts).toEqual(
+        split
+          ? [
+              { cid: audio.cid, offset: 0 },
+              { cid: tail.cid, offset: 60_000 },
+            ]
+          : [{ cid: replacing ? tail.cid : audio.cid, offset: 0 }],
+      );
       expect(job.deliverables).toHaveLength(2);
       expect(job.deliverables[0]?.blobs?.map((b) => b.mime)).toEqual(["image/png", "image/svg+xml"]);
       const source = job.deliverables[1];

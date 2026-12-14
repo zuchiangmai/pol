@@ -112,3 +112,12 @@ test("a trailing space just past a block boundary does not make Post reject the 
     expect(draft?.blocks.map((b) => b.text).join("")).toBe(`[0:00] ${words}`);
   }
 });
+
+test("the verified caption track keeps precise timing when two sentences share a second", () => {
+  const input = { ...source, audio: "a", recordingParts: [{ cid: "a", offset: 0 }], durationMs: 110_000 };
+  const result = deliver(input);
+  const stored = readRecapEdition(JSON.stringify(result), input);
+  expect(stored?.cueTimes).toEqual(cues.flatMap((line) => [line.t, line.d]));
+  expect(stored?.blocks.filter((b) => b.kind === "paragraph")[0]?.text).toContain("[0:01] 1 · Opening.");
+  expect(deliver()).not.toHaveProperty("cueTimes");
+});

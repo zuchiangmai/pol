@@ -1,7 +1,7 @@
 import { isManuscript } from "@pol/app-kit";
-import type { Block } from "./model.ts";
+import type { ArcBlock, Block } from "./model.ts";
 
-export function legacyCityPair(deck: Block, city: string | undefined): boolean {
+export function legacyCityPair(deck: ArcBlock, city: string | undefined): boolean {
   if (!city || deck.kind !== "deck" || deck.articleCredits?.has("en") || deck.articles?.has("en")) return false;
   const original = deck.articleCredits?.get("");
   const chinese = deck.articleCredits?.get("zh-Hans");

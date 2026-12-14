@@ -487,6 +487,7 @@ export function apply(ctx: Context): void {
     design,
     add,
     addDeck,
+    composeArticle: cmds.composeArticle,
     saveFlips: async (id, flips, end) => void (await cmds.saveFlips({ id, flips, end })),
     translateTake: async (takeId, trLang, onProgress, stop, part) => {
       const progress = model.sources.translateProgress;
@@ -743,6 +744,7 @@ export function apply(ctx: Context): void {
     setPref: face.setPref,
     add: face.add,
     ...(face.addDeck ? { addDeck: face.addDeck } : {}),
+    ...(face.composeArticle ? { composeArticle: face.composeArticle } : {}),
     card,
     preview: face.preview,
     unpreview: face.unpreview,
