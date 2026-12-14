@@ -3,7 +3,17 @@ import { bundle } from "@pol/bundle-device";
 import type { HeldRecord } from "@pol/device";
 import { Cid, DRISL, didOfGenesis, encode, type Header, type PlcOperation, secretKeySigner, toHex, utf8 } from "@pol/zu";
 import { expect, test } from "vitest";
-import { type CarryResult, type ContinueEnv, choose, claimsOf, continueOld, type Found, type Held, zuPubOf } from "../src/continuity.ts";
+import {
+  type CarryResult,
+  type ContinueEnv,
+  choose,
+  claimsOf,
+  continueOld,
+  type Found,
+  type Held,
+  resolveOld,
+  zuPubOf,
+} from "../src/continuity.ts";
 import { type OldIdentity, TABLE_TYPE, WRITES } from "../src/device.ts";
 import { FROM_TYPE } from "../src/records.ts";
 import { identityOf } from "../src/v02.ts";
@@ -161,4 +171,41 @@ test("the device bundle's upgrade row is granted exactly the types the upgrade w
     keys: { types: [...WRITES] },
     data: { read: [TABLE_TYPE], write: [TABLE_TYPE] },
   });
+});
+
+test("resolveOld distinguishes live same-key restore, rotated or taken already-upgraded identities, un-upgraded keys, and offline waits without submitting genesis", async () => {
+  await expect(
+    resolveOld(v2, {
+      find: async () => ({ verified: [link("did:zu:mine", 10)], reached: true, claims: ["did:zu:mine"] }),
+      isCurrentKey: async (did, pub) => did === "did:zu:mine" && pub === PUB,
+    }),
+  ).resolves.toEqual({ state: "restore", did: "did:zu:mine", secret: SEED });
+
+  await expect(
+    resolveOld(v2, {
+      find: async () => ({ verified: [link("did:zu:mine", 10)], reached: true, claims: ["did:zu:mine"] }),
+      isCurrentKey: async () => false,
+    }),
+  ).resolves.toEqual({ state: "upgraded", did: "did:zu:mine" });
+
+  await expect(
+    resolveOld(v2, {
+      find: async () => ({ ...nothing, linked: { did: "did:zu:theirs", key: OTHER } }),
+      isCurrentKey: async () => true,
+    }),
+  ).resolves.toEqual({ state: "upgraded", did: "did:zu:theirs" });
+
+  await expect(
+    resolveOld(v2, {
+      find: async () => nothing,
+      isCurrentKey: async () => true,
+    }),
+  ).resolves.toEqual({ state: "unupgraded" });
+
+  await expect(
+    resolveOld(v2, {
+      find: async () => ({ verified: [], reached: false, claims: [] }),
+      isCurrentKey: async () => true,
+    }),
+  ).resolves.toEqual({ state: "unknown" });
 });

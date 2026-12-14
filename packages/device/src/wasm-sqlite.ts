@@ -47,14 +47,13 @@ const PERMANENT_OPFS_ERROR_NAMES: ReadonlySet<string> = new Set([
   "NotAllowedError",
   "NotSupportedError",
   "QuotaExceededError",
-  "TypeError",
-  "SyntaxError",
 ]);
 
 const PERMANENT_OPFS_ERROR_TEXT =
   /\(unsupported\)|OpfsUnsupported|SecurityError|NotAllowedError|NotSupportedError|QuotaExceededError|Missing required OPFS APIs|too old for opfs-sahpool|not allowed|permission|security|insecure/i;
 
 const BUSY_OPFS_ERROR_NAMES: ReadonlySet<string> = new Set(["NoModificationAllowedError", "InvalidStateError"]);
+const BUSY_OPFS_ERROR_TEXT = /\b(?:NoModificationAllowedError|InvalidStateError)\b/;
 
 function opfsErrorName(err: unknown): string {
   return err !== null && typeof err === "object" && "name" in err && typeof err.name === "string" ? err.name : "";
@@ -63,8 +62,8 @@ function opfsErrorName(err: unknown): string {
 export function isPermanentOpfsError(err: unknown): boolean {
   const name = opfsErrorName(err);
   if (err instanceof OpfsUnsupported || PERMANENT_OPFS_ERROR_NAMES.has(name)) return true;
-  if (BUSY_OPFS_ERROR_NAMES.has(name)) return false;
   const text = err instanceof Error ? err.message : String(err);
+  if (BUSY_OPFS_ERROR_NAMES.has(name) || BUSY_OPFS_ERROR_TEXT.test(text)) return false;
   return PERMANENT_OPFS_ERROR_TEXT.test(text);
 }
 
