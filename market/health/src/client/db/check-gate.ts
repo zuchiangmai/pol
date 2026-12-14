@@ -1,46 +1,4 @@
-const READS = new Set([
-  "latest",
-  "bodyScans",
-  "fdTrials",
-  "bikeRides",
-  "bikeSeries",
-  "dynamoTests",
-  "dynamoSeries",
-  "searchMetrics",
-  "metricsByCode",
-  "reviews",
-  "userMetrics",
-  "sources",
-  "batches",
-  "batch",
-  "counts",
-  "chatSessions",
-  "chatRead",
-  "aiKey",
-  "aiFindMetrics",
-  "aiObservations",
-  "aiSearchReports",
-  "aiReadReport",
-  "aiListReports",
-  "libList",
-  "libUsable",
-  "libPacks",
-  "libSubs",
-  "sleepNights",
-  "sleepSummary",
-  "sleepPage",
-  "getSettings",
-  "cvdRecord",
-  "libWithdrawn",
-  "libFlags",
-  "libMine",
-  "libCatalog",
-  "libPackMembers",
-  "libRead",
-  "libSearch",
-  "libWasReset",
-  "syncJoinable",
-]);
+import { opSpec } from "./ops.ts";
 
 export interface CheckGate {
   before(op: string): string[];
@@ -54,5 +12,5 @@ export function checkGate(check: () => string[], due: boolean): CheckGate {
     pending = false;
     return check();
   };
-  return { run, before: (op) => (READS.has(op) ? [] : run()) };
+  return { run, before: (op) => (opSpec(op)?.kind === "read" ? [] : run()) };
 }

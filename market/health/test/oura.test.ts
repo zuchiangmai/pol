@@ -173,8 +173,11 @@ describe("Oura decode", () => {
 
 type Call = { url: string; init: RequestInit };
 
-function rig(reply: (c: Call) => Response) {
-  const store = new Map<string, unknown>();
+function rig(
+  reply: (c: Call) => Response,
+  o: { store?: Map<string, unknown>; lock?: <T>(name: string, fn: () => Promise<T>) => Promise<T> } = {},
+) {
+  const store = o.store ?? new Map<string, unknown>();
   const calls: Call[] = [];
   const imported: ObsRow[][] = [];
   const now = { t: NOW };
@@ -196,6 +199,7 @@ function rig(reply: (c: Call) => Response) {
     redirect: REDIRECT,
     now: () => now.t,
     tz: () => 480,
+    ...(o.lock ? { lock: o.lock } : {}),
   });
   return { link, calls, imported, store, now };
 }
@@ -350,5 +354,46 @@ describe("Oura link", () => {
     );
     await connect(busy.link);
     expect(await busy.link.sync({ force: true })).toEqual({ ok: false, code: "slow" });
+  });
+});
+
+describe("Oura link in two tabs", () => {
+  it("trades a refresh token once when both tabs sync at the same moment, so the token that was spent is not sent again", async () => {
+    let n = 0;
+    const spent = new Set<string>();
+    const refreshes: string[] = [];
+    const reply = (c: Call) => {
+      if (c.url.endsWith("/h/1/oura/token")) {
+        const form = new URLSearchParams(String(c.init.body));
+        if (form.get("grant_type") === "refresh_token") {
+          const r = form.get("refresh_token") ?? "";
+          refreshes.push(r);
+          if (spent.has(r)) return json({ error: "invalid_grant" }, 400);
+          spent.add(r);
+        }
+        return tokens(++n);
+      }
+      if (c.url.includes("personal_info")) return json({ id: "u-1" });
+      return page([]);
+    };
+    let chain: Promise<unknown> = Promise.resolve();
+    const names: string[] = [];
+    const lock = <T>(name: string, fn: () => Promise<T>): Promise<T> => {
+      names.push(name);
+      const run = chain.then(fn);
+      chain = run.catch(() => {});
+      return run;
+    };
+    const store = new Map<string, unknown>();
+    const a = rig(reply, { store, lock });
+    const b = rig(reply, { store, lock });
+    await connect(a.link);
+    a.now.t = b.now.t = NOW + 2 * 86_400_000;
+    const [ra, rb] = await Promise.all([a.link.sync({ force: true }), b.link.sync({ force: true })]);
+    expect(ra).toMatchObject({ ok: true });
+    expect(rb).toMatchObject({ ok: true });
+    expect(refreshes).toEqual(["r1"]);
+    expect(new Set(names)).toEqual(new Set(["health:oauth:oura"]));
+    expect(await b.link.status()).toMatchObject({ state: "connected" });
   });
 });
