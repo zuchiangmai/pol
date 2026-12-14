@@ -541,6 +541,43 @@ export class AgentRunner {
     return this.limits.sandboxTimeoutMs ? readLive(this.limits.sandboxTimeoutMs) : DEFAULT_SANDBOX_OP_TIMEOUT_MS;
   }
 
+  private async exportSandboxWorkspace(
+    sandbox: SandboxBackend,
+    job: Pick<AgentJobRow, "id" | "asker" | "owner">,
+    timeoutMs: number,
+    signal: AbortSignal | undefined,
+    allowNet: boolean | undefined,
+  ): Promise<Uint8Array | undefined> {
+    if (!sandbox.exportWorkspace) return undefined;
+    const gateUrl = this.getPublicGateUrl();
+    const ticket = gateUrl ? this.gate.issueWorkspacePush({ jobId: job.id, asker: job.asker, owner: job.owner, gateUrl }) : undefined;
+    try {
+      return await sandbox.exportWorkspace(job.id, timeoutMs, signal, allowNet, ticket);
+    } finally {
+      if (ticket) this.gate.revokeToken(ticket.token);
+    }
+  }
+
+  private async importSandboxWorkspace(
+    sandbox: SandboxBackend,
+    job: Pick<AgentJobRow, "id" | "asker" | "owner">,
+    archive: Uint8Array,
+    timeoutMs: number,
+    signal: AbortSignal | undefined,
+    allowNet: boolean | undefined,
+  ): Promise<void> {
+    if (!sandbox.importWorkspace) throw new SvcFailure("busy", "This computer can’t restore the saved workspace.");
+    const gateUrl = this.getPublicGateUrl();
+    const ticket = gateUrl
+      ? this.gate.issueWorkspacePull({ jobId: job.id, asker: job.asker, owner: job.owner, archive, gateUrl })
+      : undefined;
+    try {
+      await sandbox.importWorkspace(job.id, archive, timeoutMs, signal, allowNet, ticket);
+    } finally {
+      if (ticket) this.gate.revokeToken(ticket.token);
+    }
+  }
+
   private resolveCidAttachment(asker: string, owner: string, rawCid: string): { readonly bytes: Uint8Array; readonly taint: ReaderScope } {
     if (!this.storage) {
       throw new SvcFailure("bad", "host blob storage is not available for CID attachments");
@@ -1209,7 +1246,7 @@ export class AgentRunner {
       const allowNet = sourceTaint.kind === "readers" ? false : undefined;
       if (srcJob && sandbox?.exportWorkspace && this.hasLiveSession(sandbox, srcJob.id, allowNet)) {
         try {
-          handoffArchive = await sandbox.exportWorkspace(srcJob.id, this.readSandboxTimeoutMs(), undefined, allowNet);
+          handoffArchive = await this.exportSandboxWorkspace(sandbox, srcJob, this.readSandboxTimeoutMs(), undefined, allowNet);
         } catch {
           handoffArchive = undefined;
         }
@@ -1310,7 +1347,7 @@ export class AgentRunner {
     const sandbox = this.getSandbox();
     const allowNet = this.taint.current(job.id).kind === "readers" || job.taint.kind === "readers" ? false : undefined;
     if (snap?.workspaceArchive && !input.ask?.trim() && sandbox?.importWorkspace && this.hasLiveSession(sandbox, job.id, allowNet)) {
-      await sandbox.importWorkspace(job.id, archiveBytes, this.readSandboxTimeoutMs(), undefined, allowNet);
+      await this.importSandboxWorkspace(sandbox, job, archiveBytes, this.readSandboxTimeoutMs(), undefined, allowNet);
       this.stagedOverlayDigests.delete(job.id);
       this.liveSandboxSessions.add(job.id);
     }
@@ -1897,7 +1934,7 @@ export class AgentRunner {
       for (let attempt = 0; attempt < 2 && !archive?.byteLength; attempt++) {
         const remaining = deadline - Date.now();
         if (signal?.aborted || remaining <= 0 || !this.hasLiveSession(sandbox, jobId)) break;
-        archive = await sandbox.exportWorkspace(jobId, remaining, signal, allowNet).catch(() => undefined);
+        archive = await this.exportSandboxWorkspace(sandbox, current, remaining, signal, allowNet).catch(() => undefined);
       }
     }
     const workspaceArchive = Boolean(archive?.byteLength);
@@ -2124,8 +2161,7 @@ export class AgentRunner {
       await sandbox.resumeSession?.(job.id);
     }
     if (archive) {
-      if (!sandbox.importWorkspace) throw new SvcFailure("busy", "This computer can’t restore the saved workspace.");
-      await sandbox.importWorkspace(job.id, archive, timeoutMs, signal, allowNet);
+      await this.importSandboxWorkspace(sandbox, job, archive, timeoutMs, signal, allowNet);
       this.stagedOverlayDigests.delete(job.id);
       if (saved?.recovered) this.store.appendEvent(job.id, "checkpoint", { restoredSeq: saved.seq }, this.now());
     }

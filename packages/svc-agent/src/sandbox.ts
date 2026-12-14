@@ -6,6 +6,7 @@ import { asObject } from "@pol/svc-kit";
 
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
 import type { SandboxLeases } from "./sandbox-leases.ts";
+import { buildVmTransferCommand, type SandboxTransferEndpoint } from "./workspace-transfer.ts";
 
 export type SandboxLanguage = "sh" | "js" | "py";
 
@@ -55,8 +56,21 @@ export interface SandboxBackend {
     signal?: AbortSignal,
     allowNet?: boolean,
   ): Promise<void>;
-  exportWorkspace?(sessionId: string, timeoutMs: number, signal?: AbortSignal, allowNet?: boolean): Promise<Uint8Array>;
-  importWorkspace?(sessionId: string, archive: Uint8Array, timeoutMs: number, signal?: AbortSignal, allowNet?: boolean): Promise<void>;
+  exportWorkspace?(
+    sessionId: string,
+    timeoutMs: number,
+    signal?: AbortSignal,
+    allowNet?: boolean,
+    transfer?: SandboxTransferEndpoint & { takeArchive?(): Uint8Array | undefined },
+  ): Promise<Uint8Array>;
+  importWorkspace?(
+    sessionId: string,
+    archive: Uint8Array,
+    timeoutMs: number,
+    signal?: AbortSignal,
+    allowNet?: boolean,
+    transfer?: SandboxTransferEndpoint,
+  ): Promise<void>;
   restrictEgress?(sessionId: string): Promise<void>;
   warmStandby?(): Promise<void>;
   closeSession?(sessionId: string): Promise<void>;
@@ -84,6 +98,7 @@ export interface ExeDevSandboxOptions {
   readonly ironProxy?: Live<IronProxyConfig | undefined> | (() => IronProxyConfig | undefined);
   readonly fetcher?: typeof fetch;
   readonly namePrefix?: string;
+  readonly sessionPauseTtlMs?: Live<number> | (() => number);
   readonly sessionIdleTtlMs?: Live<number> | (() => number);
   readonly maxSessions?: Live<number> | (() => number);
   readonly warmStandby?: Live<number> | (() => number);
@@ -96,6 +111,7 @@ const SAFE_VM_NAME = /^[a-z0-9][a-z0-9-]{1,62}$/i;
 const DEFAULT_MAX_OUTPUT_BYTES = 64_000;
 const CLEANUP_TIMEOUT_MS = 10_000;
 const LIFECYCLE_TIMEOUT_MS = 30_000;
+const DEFAULT_SESSION_PAUSE_TTL_MS = 60_000;
 const DEFAULT_SESSION_IDLE_TTL_MS = 600_000;
 export const MAX_EXE_POOL_SESSIONS = 1_000;
 const DEFAULT_MAX_SESSIONS = MAX_EXE_POOL_SESSIONS;
@@ -406,6 +422,7 @@ interface SessionEntry {
   activeCount: number;
   pinned: boolean;
   paused: boolean;
+  pausing: Promise<void> | undefined;
   closed: boolean;
   idleTimer: ReturnType<typeof setTimeout> | undefined;
 }
@@ -492,6 +509,16 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     if (opts.baseVm === undefined) return "";
     const raw = typeof opts.baseVm === "function" ? opts.baseVm() : readLive(opts.baseVm);
     return typeof raw === "string" ? raw.trim() : "";
+  };
+
+  const readPauseTtlMs = (): number => {
+    const raw =
+      opts.sessionPauseTtlMs === undefined
+        ? DEFAULT_SESSION_PAUSE_TTL_MS
+        : typeof opts.sessionPauseTtlMs === "function"
+          ? opts.sessionPauseTtlMs()
+          : readLive(opts.sessionPauseTtlMs);
+    return Number.isFinite(raw) && raw >= 0 ? Math.trunc(raw) : DEFAULT_SESSION_PAUSE_TTL_MS;
   };
 
   const readIdleTtlMs = (): number => {
@@ -693,6 +720,44 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return task;
   };
 
+  const pauseIdleEntry = (entry: SessionEntry): Promise<void> => {
+    if (entry.closed || disposed || entry.activeCount > 0 || entry.pinned || entry.paused) {
+      armIdleTimer(entry);
+      return Promise.resolve();
+    }
+    if (entry.pausing) return entry.pausing;
+    const tok = readToken() ?? entry.lastToken;
+    if (!tok) {
+      return destroyEntry(entry);
+    }
+    const idleStartedAt = entry.lastUsedAt;
+    const task = (async () => {
+      const guard = combineSignals(LIFECYCLE_TIMEOUT_MS, disposeController.signal);
+      try {
+        const res = await postExec(`pause ${entry.vmName}`, tok, guard.signal);
+        if (res.status >= 400 || res.exitCode !== 0) {
+          await destroyEntry(entry);
+          return;
+        }
+        if (!entry.closed && !disposed) {
+          entry.paused = true;
+        }
+      } catch {
+        await destroyEntry(entry);
+        return;
+      } finally {
+        guard.cleanup();
+      }
+      if (!entry.closed && !disposed && entry.activeCount === 0 && entry.lastUsedAt === idleStartedAt) {
+        armIdleTimer(entry);
+      }
+    })().finally(() => {
+      if (entry.pausing === task) entry.pausing = undefined;
+    });
+    entry.pausing = task;
+    return task;
+  };
+
   const armIdleTimer = (entry: SessionEntry): void => {
     if (entry.idleTimer !== undefined) {
       clearTimeout(entry.idleTimer);
@@ -700,10 +765,23 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     }
     if (entry.closed || disposed || entry.activeCount > 0 || entry.pinned) return;
     const ttlMs = readIdleTtlMs();
+    const pauseTtlMs = readPauseTtlMs();
+    const elapsed = Math.max(0, Date.now() - entry.lastUsedAt);
+    if (!entry.paused && pauseTtlMs > 0 && pauseTtlMs < ttlMs) {
+      const pauseDelay = Math.max(1, pauseTtlMs - elapsed);
+      const timer = setTimeout(() => {
+        entry.idleTimer = undefined;
+        void pauseIdleEntry(entry);
+      }, pauseDelay);
+      timer.unref?.();
+      entry.idleTimer = timer;
+      return;
+    }
+    const reapDelay = Math.max(1, ttlMs - elapsed);
     const timer = setTimeout(() => {
       entry.idleTimer = undefined;
       void destroyEntry(entry);
-    }, ttlMs);
+    }, reapDelay);
     timer.unref?.();
     entry.idleTimer = timer;
   };
@@ -882,25 +960,32 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
 
     const existing = sessions.get(sessionId);
     if (existing && !existing.closed) {
-      if (existing.egress !== cfg.egress && existing.egress !== "none") {
-        if (existing.activeCount) throw new SandboxCapacityError();
-        await destroyEntry(existing);
+      if (existing.pausing) {
+        await existing.pausing.catch(() => undefined);
+      }
+    }
+    const readyExisting = sessions.get(sessionId);
+    if (readyExisting && !readyExisting.closed) {
+      if (readyExisting.egress !== cfg.egress && readyExisting.egress !== "none") {
+        if (readyExisting.activeCount) throw new SandboxCapacityError();
+        await destroyEntry(readyExisting);
       } else {
-        beginUse(existing);
+        beginUse(readyExisting);
         try {
-          if (existing.paused) {
+          if (readyExisting.paused) {
             const guard = combineSignals(timeoutMs, outerSignal);
             try {
-              await ensureResumed(existing, cfg.token, guard.signal);
+              await ensureResumed(readyExisting, cfg.token, guard.signal);
             } finally {
               guard.cleanup();
             }
           }
-          if (existing.closed || disposed || sessions.get(sessionId) !== existing) throw new Error("The cloud computer has closed.");
-          existing.lastToken = cfg.token;
-          return existing;
+          if (readyExisting.closed || disposed || sessions.get(sessionId) !== readyExisting)
+            throw new Error("The cloud computer has closed.");
+          readyExisting.lastToken = cfg.token;
+          return readyExisting;
         } catch (err) {
-          endUse(existing);
+          endUse(readyExisting);
           throw err;
         }
       }
@@ -926,6 +1011,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         activeCount: 1,
         pinned: false,
         paused: false,
+        pausing: undefined,
         closed: false,
         idleTimer: undefined,
       };
@@ -984,6 +1070,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           activeCount: 1,
           pinned: false,
           paused: false,
+          pausing: undefined,
           closed: false,
           idleTimer: undefined,
         };
@@ -1423,7 +1510,13 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       }
     },
 
-    async exportWorkspace(sessionId: string, timeoutMs: number, signal?: AbortSignal, allowNet?: boolean): Promise<Uint8Array> {
+    async exportWorkspace(
+      sessionId: string,
+      timeoutMs: number,
+      signal?: AbortSignal,
+      allowNet?: boolean,
+      transfer?: SandboxTransferEndpoint & { takeArchive?(): Uint8Array | undefined },
+    ): Promise<Uint8Array> {
       const key = sessionId.trim();
       if (!key) throw new Error("exportWorkspace requires a non-empty sessionId");
       const entry = sessions.get(key);
@@ -1431,6 +1524,9 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const restrict = allowNet === false && entry.egress !== "none";
       if (restrict && entry.activeCount) throw new Error("The cloud computer is still running.");
       const cfg = readVmConfig(entry.egress === "none" ? false : allowNet);
+      if (entry.pausing) {
+        await entry.pausing.catch(() => undefined);
+      }
       beginUse(entry);
       const guard = combineSignals(timeoutMs, signal);
       try {
@@ -1439,6 +1535,14 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           if (changed.status >= 400 || changed.exitCode !== 0) throw startFailure("restrict", changed);
         }
         await ensureResumed(entry, cfg.token, guard.signal);
+        if (transfer?.mode === "push") {
+          await runSshChecked(entry, cfg.token, buildVmTransferCommand(transfer), guard.signal, "exportWorkspace");
+          const pushed = transfer.takeArchive?.();
+          if (!pushed || pushed.byteLength === 0) {
+            throw new Error("Couldn’t read the workspace archive.");
+          }
+          return pushed;
+        }
         const rawOut = await runSshChecked(
           entry,
           cfg.token,
@@ -1463,18 +1567,28 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       timeoutMs: number,
       signal?: AbortSignal,
       allowNet?: boolean,
+      transfer?: SandboxTransferEndpoint,
     ): Promise<void> {
       const key = sessionId.trim();
       if (!key) throw new Error("importWorkspace requires a non-empty sessionId");
       if (archive.byteLength === 0) throw new Error("importWorkspace requires a non-empty .tar.zst archive");
-      const width = 45_000;
-      const chunks = splitBase64Chunks(Buffer.from(archive).toString("base64"), (width * 4) / 3);
-      const archivePath = `/tmp/pol-ckpt.tar.zst.${randomUUID()}`;
       const effectiveAllowNet = allowNet === false || sessions.get(key)?.egress === "none" ? false : allowNet;
       const cfg = readVmConfig(effectiveAllowNet);
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
       const guard = combineSignals(timeoutMs, signal);
       const send = (body: string) => runSshChecked(entry, cfg.token, body, guard.signal, "importWorkspace");
+      if (transfer?.mode === "pull") {
+        try {
+          await send(`${ENSURE_WORKSPACE_SH} && ${buildVmTransferCommand(transfer)}`);
+          return;
+        } finally {
+          guard.cleanup();
+          endUse(entry);
+        }
+      }
+      const width = 45_000;
+      const chunks = splitBase64Chunks(Buffer.from(archive).toString("base64"), (width * 4) / 3);
+      const archivePath = `/tmp/pol-ckpt.tar.zst.${randomUUID()}`;
       try {
         await send(`umask 077 && set -C && : > ${archivePath}`);
         await writeParts(chunks, archivePath, width, send);

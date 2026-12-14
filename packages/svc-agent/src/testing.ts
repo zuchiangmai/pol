@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   closeSync,
@@ -23,6 +23,7 @@ import { asArray, asObject } from "@pol/svc-kit";
 import { BOT_SKILL_DIR, CLEAR_BOT_SKILLS } from "./bot-skills.ts";
 import { buildPolPiBridgeSource } from "./gate.ts";
 import { type ExeDevSandboxOptions, exeDevSandbox, type SandboxBackend } from "./sandbox.ts";
+import { executeWorkspacePull, executeWorkspacePush, parseVmTransferCommand } from "./workspace-transfer.ts";
 
 export const GATE_URL = "https://polis.exe.xyz/.well-known/pol-agent-gate";
 
@@ -1110,6 +1111,21 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
       if (!vm || !dirs || !m?.[2]) return new Response("unknown vm", { status: 404, headers: { "x-exe-exit": "1" } });
       const raw = unquote(m[2]);
       if (opts.piBinDir === undefined) {
+        const xfer = parseVmTransferCommand(raw);
+        const activeGate = gate;
+        if (xfer && activeGate) {
+          const gateFetch: typeof fetch = (url, reqInit) => activeGate.handle(new Request(String(url), reqInit));
+          try {
+            if (xfer.mode === "pull") {
+              await executeWorkspacePull(dirs.workspace, dirs.tmp, xfer, gateFetch);
+            } else {
+              await executeWorkspacePush(dirs.workspace, xfer, gateFetch);
+            }
+            return ndjson("", "", 0);
+          } catch (err) {
+            return ndjson("", err instanceof Error ? err.message : String(err), 1);
+          }
+        }
         const fast = tryFastSsh(raw, dirs);
         if (fast) return ndjson(fast.stdout, fast.stderr, fast.exitCode);
       }
@@ -1139,17 +1155,33 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
         }
       }
       const inner = raw
+        .replace(/POL_XFER_TMP=\/tmp(?![A-Za-z0-9_-])/g, `POL_XFER_TMP=${dirs.tmp}`)
         .replace(/\/workspace(?![A-Za-z0-9_-])/g, dirs.workspace)
         .replace(/\/tmp\/pol-ckpt\.tar\.zst/g, `${dirs.tmp}/pol-ckpt.tar.zst`)
         .replace(/\/tmp\/run(-[a-z0-9]+)?\.(mjs|py|sh)/g, (_s, id: string | undefined, ext: string) => `${dirs.tmp}/run${id ?? ""}.${ext}`);
       shellCommands.push(inner);
-      const proc = spawnSync("sh", ["-c", inner], {
-        cwd: dirs.workspace,
-        env: { PATH: pathEnv, HOME: dirs.tmp },
-        encoding: "utf8",
-        timeout: 15_000,
+      const proc = await new Promise<{ readonly stdout: string; readonly stderr: string; readonly status: number }>((resolve) => {
+        const child = spawn("sh", ["-c", inner], {
+          cwd: dirs.workspace,
+          env: { PATH: pathEnv, HOME: dirs.tmp },
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        const outChunks: Buffer[] = [];
+        const errChunks: Buffer[] = [];
+        const timer = setTimeout(() => child.kill("SIGKILL"), 15_000);
+        timer.unref?.();
+        child.stdout.on("data", (d: Buffer) => outChunks.push(d));
+        child.stderr.on("data", (d: Buffer) => errChunks.push(d));
+        child.on("close", (code) => {
+          clearTimeout(timer);
+          resolve({
+            stdout: Buffer.concat(outChunks).toString("utf8"),
+            stderr: Buffer.concat(errChunks).toString("utf8"),
+            status: code ?? 1,
+          });
+        });
       });
-      return ndjson(proc.stdout ?? "", proc.stderr ?? "", proc.status ?? 1);
+      return ndjson(proc.stdout, proc.stderr, proc.status);
     }
     return new Response("unsupported", { status: 400, headers: { "x-exe-exit": "1" } });
   };

@@ -133,6 +133,7 @@ export interface Config {
   readonly probeMs: Volatile<number>;
   readonly sandboxEgress: Volatile<ExeEgressPolicy | undefined>;
   readonly sandboxTimeoutMs: Volatile<number>;
+  readonly sandboxPauseTtlMs: Volatile<number>;
   readonly sandboxIdleTtlMs: Volatile<number>;
   readonly sandboxMaxSessions: Volatile<number>;
   readonly sandboxWarmStandby: Volatile<number>;
@@ -168,7 +169,8 @@ export const Config = fields<Config>({
   probeMs: field.volatile(probeMsField()),
   sandboxEgress: field.volatile(field.optional(egressField())),
   sandboxTimeoutMs: field.volatile(field.integer(1_000, 600_000, 120_000)),
-  sandboxIdleTtlMs: field.volatile(field.integer(5_000, 3_600_000, 600_000)),
+  sandboxPauseTtlMs: field.volatile(field.integer(1_000, 3_600_000, 60_000)),
+  sandboxIdleTtlMs: field.volatile(field.integer(5_000, 7_200_000, 1_800_000)),
   sandboxMaxSessions: field.volatile(field.integer(1, MAX_EXE_POOL_SESSIONS, MAX_EXE_POOL_SESSIONS)),
   sandboxWarmStandby: field.volatile(field.integer(0, 32, 0)),
   exeIntegrations: field.volatile(field.string("")),
@@ -354,6 +356,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     new AgentGate({
       city: opts.city,
       store: opts.store,
+      ...(opts.storage ? { storage: opts.storage } : {}),
       tools: opts.tools,
       meter: opts.meter,
       ledger: opts.ledger,
@@ -1130,6 +1133,7 @@ function createHostSandbox(
     baseVm: config.exeBaseVm,
     pool: () => resolveExeSandboxPool(root),
     egress: egressLive,
+    sessionPauseTtlMs: config.sandboxPauseTtlMs,
     sessionIdleTtlMs: config.sandboxIdleTtlMs,
     maxSessions: config.sandboxMaxSessions,
     warmStandby: config.sandboxWarmStandby,
