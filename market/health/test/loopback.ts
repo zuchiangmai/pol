@@ -1,6 +1,8 @@
+import { dispatchOnce, prepareApplied } from "../src/client/db/applied.ts";
 import type { WorkerLike } from "../src/client/db/client.ts";
 import { createHandlers, openPrepared, type PlainFiles } from "../src/client/db/handlers.ts";
-import { dispatch, type HandlerMap, isWire, type WorkerEvent } from "../src/client/db/rpc.ts";
+import { type HandlerMap, isWire, type WorkerEvent } from "../src/client/db/rpc.ts";
+import type { Db } from "../src/client/lib/health/db/engine.ts";
 import { nodeDb } from "./sqlite.ts";
 
 export interface Loopback extends WorkerLike {
@@ -8,12 +10,13 @@ export interface Loopback extends WorkerLike {
   inits: { uid: string; hexkey: string }[];
 }
 
-export function loopback(opts: { fail?: WorkerEvent; crash?: boolean; files?: PlainFiles; now?: () => number } = {}): {
+export function loopback(opts: { fail?: WorkerEvent; crash?: boolean; files?: PlainFiles; now?: () => number; db?: Db; lib?: Db } = {}): {
   w: Loopback;
   log: unknown[];
 } {
   const log: unknown[] = [];
   let handlers: HandlerMap | null = null;
+  let main: Db | null = null;
   let queue: Promise<unknown> = Promise.resolve();
   const w: Loopback = {
     terminated: false,
@@ -34,18 +37,23 @@ export function loopback(opts: { fail?: WorkerEvent; crash?: boolean; files?: Pl
         w.inits.push((m as { init: { uid: string; hexkey: string } }).init);
         if (opts.crash) return queueMicrotask(() => w.onerror?.(new Error("x")));
         if (opts.fail) return reply(opts.fail);
-        const db = nodeDb();
+        const db = opts.db ?? nodeDb();
         openPrepared(db);
+        prepareApplied(db, (opts.now ?? Date.now)());
+        if (opts.lib) prepareApplied(opts.lib, (opts.now ?? Date.now)());
+        main = db;
         handlers = createHandlers(db, {
+          ...(opts.lib ? { library: opts.lib } : {}),
           ...(opts.files ? { files: opts.files } : {}),
           ...(opts.now ? { now: opts.now } : {}),
           progress: (p) => reply({ evt: "progress", ...p }),
         }) as unknown as HandlerMap;
         return reply({ evt: "ready" });
       }
-      if (isWire(m) && handlers) {
+      if (isWire(m) && handlers && main) {
         const h = handlers;
-        queue = queue.then(() => dispatch(h, m).then(reply)).catch(() => {});
+        const dbs = { main, lib: opts.lib };
+        queue = queue.then(() => dispatchOnce(h, m, dbs, (opts.now ?? Date.now)()).then(reply)).catch(() => {});
       }
     },
   };
