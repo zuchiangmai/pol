@@ -833,3 +833,134 @@ test("an uploaded reserved site controls previews before and after claim, down t
   expect((await fetch(picture)).status).toBe(404);
   expect(await page("/")).not.toContain("River");
 });
+
+function webpVp8x(w: number, h: number): Uint8Array {
+  const b = Buffer.alloc(30);
+  b.write("RIFF", 0);
+  b.writeUInt32LE(22, 4);
+  b.write("WEBP", 8);
+  b.write("VP8X", 12);
+  b.writeUInt32LE(10, 16);
+  b.writeUIntLE(w - 1, 24, 3);
+  b.writeUIntLE(h - 1, 27, 3);
+  return Uint8Array.from(b);
+}
+
+test("WebP cover images and public /events and /archive/e pages emit rich Twitter/OpenGraph previews", async () => {
+  await start({}, '<html><head><title>Default</title><link rel="icon" href="/icon.png"></head><body></body></html>');
+  const issuer = await person();
+  await signIn(issuer);
+  await appoint(issuer.did);
+  const seat = await visa("ivanmorgunov");
+  const coverWebp = webpVp8x(1200, 630);
+  const files: Record<string, ValueMap> = {};
+  const blobs: Uint8Array[] = [];
+  const add = (path: string, bytes: Uint8Array, mime = "text/html") => {
+    const ref = blobCid(bytes);
+    const size = bytes.length;
+    files[path] = { hash: ref.toString(), mime, size, blob: { $type: "blob", ref, mime, size } };
+    blobs.push(bytes);
+  };
+  add(
+    "/index.html",
+    utf8('<title>Ivan Morgunov</title><meta property="og:description" content="My goal is to get more than a year every year.">'),
+  );
+  add("/cover.webp", coverWebp, "image/webp");
+  await granted(SEAT_TYPES, (s) => s.write({ type: "site/index", key: seatKey(seat, "site"), to: city, body: { kind: "static", files } }));
+
+  const eventBanner = webpVp8x(1280, 720);
+  const bannerRef = blobCid(eventBanner);
+  blobs.push(eventBanner);
+  await granted(["ev/event", "arc/deck"], async (s) => {
+    await s.write({
+      type: "ev/event",
+      key: "longevity-talk",
+      to: city,
+      body: {
+        title: "Ivan Morgunov on Longevity Technologies",
+        start: 1_796_000_000_000,
+        end: 1_796_003_600_000,
+        place: "4Seas, Chiang Mai",
+        about: "What the next five years hold for combinatorial gene therapies.",
+        scope: "public",
+        coverFile: { $type: "blob", ref: bannerRef, mime: "image/webp", size: eventBanner.length },
+      },
+    });
+    await s.write({
+      type: "ev/event",
+      key: "secret-talk",
+      to: city,
+      body: {
+        title: "Link-Only Secret Session",
+        start: 1_796_000_000_000,
+        end: 1_796_003_600_000,
+        place: "Hidden Room",
+        about: "Never leak this in public OG tags.",
+        scope: "link",
+      },
+    });
+    await s.write({
+      type: "arc/deck",
+      key: "longevity-deck",
+      to: city,
+      body: {
+        title: "17 Companies in 17 Months",
+        pages: 12,
+        files: [],
+        event: `${issuer.did}~longevity-talk`,
+        about: "Slides and recap from Longevity Month.",
+        cover: {
+          cid: bannerRef.toString(),
+          type: "image/webp",
+          size: eventBanner.length,
+          w: 1280,
+          h: 720,
+          blob: { $type: "blob", ref: bannerRef, mime: "image/webp", size: eventBanner.length },
+        },
+      },
+    });
+  });
+
+  const opts = {
+    storage: host.ctx.get("records")?.storage as HostOptions["storage"],
+    keys: host.ctx.get("did")?.resolver as HostOptions["keys"],
+    maxBlobTotalBytes: Number.MAX_SAFE_INTEGER,
+  };
+  for (const bytes of blobs) {
+    await vi.waitFor(async () =>
+      expect(await putBlob(opts, blobCid(bytes), new Blob([bytes.slice()]).stream(), bytes.length)).toBe("stored"),
+    );
+  }
+
+  const page = async (path: string) => (await fetch(`${origin}/.well-known/pol-head/page`, { headers: { "x-original-uri": path } })).text();
+  const ivan = await page("/@ivanmorgunov");
+  expect(ivan).toContain('name="twitter:card" content="summary_large_image"');
+  const ivanImg = /property="og:image" content="([^"]+)"/.exec(ivan)?.[1] ?? "";
+  expect(ivanImg).toContain("/.well-known/pol-garden/preview/ivanmorgunov/");
+  const ivanRes = await fetch(ivanImg);
+  expect(ivanRes.status).toBe(200);
+  expect(ivanRes.headers.get("content-type")).toBe("image/webp");
+
+  const evRef = `${issuer.did}~longevity-talk`;
+  const evChanHash = toHex(sha256(utf8(evRef)));
+  const evHtmlByRef = await page(`/events/${encodeURIComponent(evRef)}`);
+  expect(evHtmlByRef).toContain('property="og:title" content="Ivan Morgunov on Longevity Technologies"');
+  expect(evHtmlByRef).toContain('name="twitter:card" content="summary_large_image"');
+  const evImg = /property="og:image" content="([^"]+)"/.exec(evHtmlByRef)?.[1] ?? "";
+  expect((await fetch(evImg)).status).toBe(200);
+
+  const arcEventHtml = await page(`/archive/e/${evChanHash.slice(0, 10)}`);
+  expect(arcEventHtml).toContain('property="og:title" content="Ivan Morgunov on Longevity Technologies"');
+  expect(arcEventHtml).toContain('name="twitter:card" content="summary_large_image"');
+  const arcEvImg = /property="og:image" content="([^"]+)"/.exec(arcEventHtml)?.[1] ?? "";
+  expect((await fetch(arcEvImg)).status).toBe(200);
+
+  const deckBlockHash = toHex(sha256(utf8(`${issuer.did}~longevity-deck`)));
+  const arcBlockHtml = await page(`/archive/b/17-companies-in-17-months-${deckBlockHash.slice(0, 10)}`);
+  expect(arcBlockHtml).toContain('property="og:type" content="article"');
+  expect(arcBlockHtml).toContain('property="og:title" content="17 Companies in 17 Months"');
+  expect(arcBlockHtml).toContain('name="twitter:card" content="summary_large_image"');
+
+  const secretHtml = await page(`/events/${encodeURIComponent(`${issuer.did}~secret-talk`)}`);
+  expect(secretHtml).not.toContain("Link-Only Secret Session");
+});

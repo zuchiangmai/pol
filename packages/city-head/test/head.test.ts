@@ -315,3 +315,35 @@ test("the community manifest stays on the city page and out of personal pages", 
   expect(page).toContain('name="apple-mobile-web-app-title" content="Reeds &amp; Water"');
   expect(page).toContain(body);
 });
+
+test("a public city content page (/events/..., /archive/...) keeps the city icon and manifest while sharing its own card", () => {
+  const manifest = '<link rel="manifest" href="/manifest.webmanifest">';
+  const built = `<head><title>城</title>${manifest}<link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/icon-180.png"></head><body></body>`;
+  const card = { name: "ZuChiangMai", tagline: "Zuzalu hub", about: "City description" };
+  const place = { ...home, path: "/archive/e/emerging-longevity-technologies-k123", logo: ICON };
+  const filled = fillPage(
+    built,
+    headOf(card, place, {
+      personal: false,
+      title: "Emerging Longevity Technologies",
+      description: "Five-year outlook on combinatorial gene therapies.",
+      article: true,
+      image: { path: "/.well-known/pol-garden/public-preview/deck.jpg?v=abcdef0123456789", wide: true },
+    }),
+  );
+  expect(filled).toContain("<title>Emerging Longevity Technologies · ZuChiangMai</title>");
+  expect(filled).toContain(manifest);
+  expect(filled).toContain(`href="${ICON.path}" type="image/png"`);
+  expect(filled).toContain('<meta property="og:site_name" content="ZuChiangMai">');
+  expect(filled).toContain('<meta name="pol:tagline" content="Zuzalu hub">');
+  expect(filled).toContain('<meta property="og:type" content="article">');
+  expect(filled).toContain('<meta property="og:title" content="Emerging Longevity Technologies">');
+  expect(filled).toContain('<meta name="twitter:title" content="Emerging Longevity Technologies">');
+  expect(filled).toContain('<meta name="twitter:description" content="Five-year outlook on combinatorial gene therapies.">');
+  expect(filled).toContain('<meta name="twitter:card" content="summary_large_image">');
+  expect(filled).toContain(
+    `<meta property="og:image" content="${SITE}/.well-known/pol-garden/public-preview/deck.jpg?v=abcdef0123456789">`,
+  );
+  expect(filled).toContain(`<link rel="canonical" href="${SITE}/archive/e/emerging-longevity-technologies-k123">`);
+  expect(filled).not.toContain('name="author"');
+});

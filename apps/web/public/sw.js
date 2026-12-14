@@ -43,35 +43,65 @@ function isHtml(res) {
   return typeof type === "string" ? type.toLowerCase().includes("text/html") : true;
 }
 
-async function isPolShell(res) {
-  if (!res?.ok || !isHtml(res)) return false;
+async function readShellHtml(res) {
+  if (!res?.ok || !isHtml(res)) return null;
   if (typeof res.url === "string" && res.url !== "") {
     try {
-      if (new URL(res.url, self.location.origin).origin !== self.location.origin) return false;
+      if (new URL(res.url, self.location.origin).origin !== self.location.origin) return null;
     } catch {
-      return false;
+      return null;
     }
   }
   if (typeof res.clone === "function") {
     const copy = res.clone();
     if (typeof copy?.text === "function") {
-      const html = await copy.text().catch(() => "");
-      return html.includes('id="app"');
+      return copy.text().catch(() => "");
     }
   }
   if (typeof res.body === "string") {
-    return res.body.includes('id="app"');
+    return res.body;
   }
-  return false;
+  return null;
+}
+
+function isRoutePreviewHtml(html) {
+  if (/<meta\s+name=["']author["']\b/i.test(html)) return true;
+  const canonical = /<link\s+[^>]*rel=["']canonical["'][^>]*href=["']([^"']+)["']/i.exec(html)?.[1];
+  if (!canonical) return false;
+  try {
+    return new URL(canonical, self.location.origin).pathname !== "/";
+  } catch {
+    return true;
+  }
+}
+
+async function isPolShell(res) {
+  const html = await readShellHtml(res);
+  return typeof html === "string" && html.includes('id="app"');
+}
+
+async function isSharedShell(res) {
+  const html = await readShellHtml(res);
+  return typeof html === "string" && html.includes('id="app"') && !isRoutePreviewHtml(html);
 }
 
 async function fetchAndCacheShell(cache) {
   try {
     const res = await within(REFRESH_SHELL_MS, fetch(new Request("/", { cache: "reload" })));
-    if (await isPolShell(res)) {
+    if (await isSharedShell(res)) {
       await cache.put("/", res.clone());
     }
   } catch {}
+}
+
+async function keptShell(cache) {
+  const kept = await cache.match("/", ANY);
+  if (!kept) return undefined;
+  if (await isSharedShell(kept)) return kept;
+  if (typeof cache.delete === "function") {
+    await Promise.resolve(cache.delete("/")).catch(() => undefined);
+  }
+  return undefined;
 }
 
 function isStaticAssetPath(pathname) {
@@ -234,28 +264,38 @@ function within(ms, work) {
 }
 
 async function refreshShell(cache, request) {
-  let res = await within(REFRESH_SHELL_MS, fetch(request));
   const url = new URL(request.url);
+  if (url.pathname.startsWith("/@")) {
+    await fetchAndCacheShell(cache);
+    await scheduleKeepRelease();
+    return undefined;
+  }
+  let res = await within(REFRESH_SHELL_MS, fetch(request));
   if (res.ok && !isHtml(res) && !isStaticAssetPath(url.pathname)) {
     res = await within(REFRESH_SHELL_MS, fetch(new Request(request.url, { cache: "reload" })));
   }
-  if (await isPolShell(res)) {
+  if (await isSharedShell(res)) {
     await cache.put("/", res.clone());
     await scheduleKeepRelease();
     return res;
+  }
+  if (await isPolShell(res)) {
+    await fetchAndCacheShell(cache);
+    await scheduleKeepRelease();
   }
   return res;
 }
 
 async function page(event) {
   const cache = await caches.open(KEPT);
-  const forceNetwork = event.request.cache === "reload" || event.request.cache === "no-store";
-  const kept = forceNetwork ? undefined : await cache.match("/", ANY);
+  const url = new URL(event.request.url);
+  const personal = url.pathname.startsWith("/@");
+  const forceNetwork = personal || event.request.cache === "reload" || event.request.cache === "no-store";
+  const kept = forceNetwork ? undefined : await keptShell(cache);
   if (kept) {
     event.waitUntil(refreshShell(cache, event.request).catch(() => undefined));
     return kept;
   }
-  const url = new URL(event.request.url);
   try {
     let res = await within(3000, fetch(event.request));
     if (res.ok && !isHtml(res) && !isStaticAssetPath(url.pathname)) {
@@ -265,13 +305,17 @@ async function page(event) {
       return res;
     }
     if (!res.ok || !(await isPolShell(res))) {
-      return (await cache.match("/", ANY)) ?? res;
+      return (await keptShell(cache)) ?? res;
     }
-    event.waitUntil(cache.put("/", res.clone()));
+    if (await isSharedShell(res)) {
+      event.waitUntil(cache.put("/", res.clone()));
+    } else {
+      event.waitUntil(keptShell(cache).then((clean) => (clean ? undefined : fetchAndCacheShell(cache))));
+    }
     event.waitUntil(scheduleKeepRelease());
     return res;
   } catch {
-    return (await cache.match("/", ANY)) ?? Response.error();
+    return (await keptShell(cache)) ?? Response.error();
   }
 }
 

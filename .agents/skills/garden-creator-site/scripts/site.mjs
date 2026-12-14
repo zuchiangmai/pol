@@ -1,7 +1,51 @@
 import { constants, existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+async function captureCover(htmlFile, coverFile, root) {
+  const candidates = [process.env.PLAYWRIGHT_MODULE, root, process.cwd(), resolve("pol")].filter(Boolean);
+  let pw;
+  for (const dir of candidates) {
+    try {
+      if (dir === process.env.PLAYWRIGHT_MODULE) {
+        pw = createRequire(import.meta.url)(dir);
+        break;
+      }
+      const pkg = join(dir, "package.json");
+      if (existsSync(pkg) && existsSync(join(dir, "node_modules/playwright"))) {
+        pw = createRequire(pkg)("playwright");
+        break;
+      }
+      if (existsSync(pkg) && existsSync(join(dir, "node_modules/playwright-core"))) {
+        pw = createRequire(pkg)("playwright-core");
+        break;
+      }
+    } catch {}
+  }
+  if (!pw?.chromium) return false;
+  const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+  const browser = await pw.chromium
+    .launch({ headless: true, ...(existsSync(chrome) ? { executablePath: chrome } : {}) })
+    .catch(() => pw.chromium.launch({ headless: true }))
+    .catch(() => undefined);
+  if (!browser) return false;
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    await page.goto(pathToFileURL(htmlFile).href, { waitUntil: "load" });
+    await page.evaluate(() => document.fonts?.ready).catch(() => undefined);
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: coverFile, type: "jpeg", quality: 88 });
+    await ctx.close();
+    return existsSync(coverFile);
+  } catch {
+    return false;
+  } finally {
+    await browser.close();
+  }
+}
 
 const here = dirname(fileURLToPath(import.meta.url));
 const kit = join(here, "../assets");
@@ -76,13 +120,23 @@ async function build() {
   if ((previous && !previous.startsWith(stamp)) || (existsSync(out) && !previous.startsWith(stamp)))
     throw Error("Use a fresh project folder. Existing outputs have another owner.");
   const temp = await mkdtemp(join(folder, ".build-"));
-  const cover = existsSync(join(folder, "public/cover.jpg"))
-    ? '<meta property="og:image" content="./cover.jpg"><meta name="twitter:card" content="summary_large_image">'
-    : "";
-  const rendered = cover && !homeHtml.includes('property="og:image"') ? homeHtml.replace("</head>", `${cover}</head>`) : homeHtml;
-  await writeFile(join(temp, "index.html"), rendered, { flag: "wx" });
   const assets = new Map();
   await publicAssets(join(folder, "public"), temp, assets);
+  const coverTag =
+    '<meta property="og:image" content="./cover.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="./cover.jpg">';
+  let hasCover = existsSync(join(folder, "public/cover.jpg"));
+  const indexFile = join(temp, "index.html");
+  if (!hasCover && !homeHtml.includes('property="og:image"')) {
+    await writeFile(indexFile, homeHtml, { flag: "wx" });
+    const autoCover = join(temp, "cover.jpg");
+    if (await captureCover(indexFile, autoCover, root)) {
+      hasCover = true;
+      assets.set("cover.jpg", autoCover);
+    }
+  }
+  const cover = hasCover ? coverTag : "";
+  const rendered = cover && !homeHtml.includes('property="og:image"') ? homeHtml.replace("</head>", `${cover}</head>`) : homeHtml;
+  await writeFile(indexFile, rendered);
   const types = {
     jpg: "image/jpeg",
     jpeg: "image/jpeg",
