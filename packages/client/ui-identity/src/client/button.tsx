@@ -9,6 +9,7 @@ import "./button.css";
 interface ButtonFace {
   readonly kernel: Say;
   readonly hall: Say;
+  readonly bootedDid?: () => string | undefined;
   readonly login: () => void;
   readonly signup: () => void;
   readonly openMe: () => void;
@@ -31,6 +32,7 @@ export function IdentityButton({
   useFile,
   avatarClass = "me-btn",
   size = 44,
+  bootedDid,
   login,
   signup,
   openMe,
@@ -39,11 +41,12 @@ export function IdentityButton({
   t,
 }: FactoryProps<"identity.button">): ReactNode {
   const me = useMe((value) => value.did);
-  const avatar = useAvatar(me ?? "", (value) => value);
-  if (me !== undefined) {
+  const shownDid = me ?? bootedDid?.();
+  const avatar = useAvatar(shownDid ?? "", (value) => value);
+  if (shownDid !== undefined) {
     return (
       <button className={avatarClass} title={hall("Identity")} aria-label={hall("Identity")} type="button" onClick={openMe}>
-        <PersonAvatar did={me} avatar={avatar} useFile={useFile} size={size} />
+        <PersonAvatar did={shownDid} avatar={avatar} useFile={useFile} size={size} />
       </button>
     );
   }
@@ -67,6 +70,7 @@ export function apply(ctx: Context): void {
   const face: ButtonFace = {
     kernel: ctx.locale.bind("kernel") as Say,
     hall: ctx.locale.bind("hall") as Say,
+    bootedDid: () => identity.bootedDid(),
     login: () => identity.login(),
     signup: () => identity.signup(),
     openMe: () => identity.openMe(),

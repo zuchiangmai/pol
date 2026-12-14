@@ -34,7 +34,7 @@ function owner(name: string): { plugin: string; appId?: string } {
 }
 
 export class ViewService extends Service implements AppFacing, AppViews {
-  static readonly about = { title: "数据树插槽", summary: "第三方插件把受检声明式视图树放进页面的位置", version: VERSION };
+  static readonly about = { title: "Slots", summary: "The places on a page where apps put their content", version: VERSION };
 
   static readonly Config = fields<ViewConfig>({ open: field.strings([]) });
 

@@ -1081,3 +1081,60 @@ test("registration and login onboarding capture display nickname alongside @hand
   expect(savedNicks).toEqual(["陈默"]);
   expect(entered).toEqual(["/"]);
 });
+
+test("IdentityButton and IdentitySection hold avatar and loading states while bootedDid hydrates", async () => {
+  const buttonBox = await draw(
+    <IdentityButton
+      useFactorySlot={() => () => null}
+      {...standardKit({ useMe: hookOf<Me>({ did: undefined }) })}
+      bootedDid={() => DID}
+      kernel={words.kernel}
+      hall={words.hall}
+      login={vi.fn()}
+      signup={vi.fn()}
+      openMe={vi.fn()}
+      t={domain("pol-shell")}
+    />,
+  );
+  expect(buttonBox.querySelector(".me-btn svg.sigil")).not.toBeNull();
+  expect(buttonBox.querySelector(".login-btn")).toBeNull();
+  expect(buttonBox.querySelector(".signup-btn")).toBeNull();
+
+  const loadingBox = await draw(
+    <IdentitySection
+      {...standardKit()}
+      {...chrome}
+      section="me"
+      place="pane"
+      usePerson={hookOf(undefined)}
+      bootedDid={() => DID}
+      recoveryKey={() => undefined}
+      confirm={async () => "empty"}
+      signOut={async () => undefined}
+      copy={async () => true}
+      paste={async () => undefined}
+      sheet={tools().value}
+      t={t}
+    />,
+  );
+  expect(loadingBox.querySelector(".meta")?.textContent).toBe("加载中…");
+
+  const emptyBox = await draw(
+    <IdentitySection
+      {...standardKit()}
+      {...chrome}
+      section="me"
+      place="pane"
+      usePerson={hookOf(undefined)}
+      bootedDid={() => undefined}
+      recoveryKey={() => undefined}
+      confirm={async () => "empty"}
+      signOut={async () => undefined}
+      copy={async () => true}
+      paste={async () => undefined}
+      sheet={tools().value}
+      t={t}
+    />,
+  );
+  expect(emptyBox.querySelector(".meta")?.textContent).toBe("这台设备上还没有身份。");
+});

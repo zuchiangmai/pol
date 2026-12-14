@@ -6,7 +6,7 @@
   "description": "Everyone in the city for its coordinators: residents, reserved visas and V0.2 people, with what the city hosts for each.",
   "pol": {
     "name": "who",
-    "title": "who",
+    "title": "Who",
     "summary": "本城每个人、待领签证与托管数据",
     "category": "空间",
     "icon": "p-kline",

@@ -4334,7 +4334,8 @@
   "1ems0wopk24": "无法连接到本城，请联网后再试。",
   "29ljx7ureqq": "本城尚未启用转写",
   "1xa38h4gcku": "该时段已有安排",
-  "09qmylyowcz": "额度"
+  "09qmylyowcz": "额度",
+  "0anfbibv8gj": "跟随浏览器"
  },
  "pol-push": {
   "01586hzte0x": "AI",
@@ -5352,7 +5353,12 @@
   "01eifql9y39": "仅填写姓名",
   "1wlktuxi0dm": "添加附注",
   "0gf5w4vdxdt": "署名附注",
-  "2cojxkpd8l9": "对话"
+  "2cojxkpd8l9": "对话",
+  "1afkaachfto": "{count} 位居民",
+  "29l2joweli7": "{count} 场日程",
+  "0oowvnzvpzl": "{count} 处空间",
+  "0ve61ece5f2": "{count} 个应用",
+  "03l1j2h3t4e": "第 {n} 页：{title}"
  },
  "bulletin": {
   "08oko43n4uo": "仅协调者可张贴告示",
@@ -6674,7 +6680,8 @@
   "0jkdukic4sk": "我可以用已登录的设备",
   "1x2uasszx2n": "用已登录的设备扫描二维码，快速登录",
   "048pxnuz8ep": "我无法用已登录的设备",
-  "2gc5epyeiw1": "为你预留"
+  "2gc5epyeiw1": "为你预留",
+  "13wd9lemm83": "加载中…"
  },
  "log": {
   "1b0f876w67h": "日志",

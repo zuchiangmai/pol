@@ -356,7 +356,7 @@
       "id": "who",
       "package": "@pol-market/who",
       "route": "/who",
-      "title": "who",
+      "title": "Who",
       "summary": "Everyone in the city, reserved visas and hosted data",
       "category": "Spaces",
       "audience": ["coordinator"],

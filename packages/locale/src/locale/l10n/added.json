@@ -8296,6 +8296,9 @@
     },
     {
       "s": "Quota"
+    },
+    {
+      "s": "Follow browser"
     }
   ],
   "echo": [
@@ -12281,6 +12284,9 @@
     },
     {
       "s": "Reserved for you"
+    },
+    {
+      "s": "Loading…"
     }
   ],
   "pol-services": [
@@ -15057,6 +15063,21 @@
     },
     {
       "s": "Credit note"
+    },
+    {
+      "s": "{count, plural, one {# resident} other {# residents}}"
+    },
+    {
+      "s": "{count, plural, one {# session} other {# sessions}}"
+    },
+    {
+      "s": "{count, plural, one {# space} other {# spaces}}"
+    },
+    {
+      "s": "{count, plural, one {# app} other {# apps}}"
+    },
+    {
+      "s": "Page {n}: {title}"
     }
   ],
   "pol-passport": [

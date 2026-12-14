@@ -21,13 +21,24 @@ export interface MeFace {
 export type MeProps = EntryProps<"shell.overlay", MeFace, never, "pol-identity">;
 
 type NavProps = Pick<MeProps, "useMe" | "useName" | "useAvatar" | "useFile" | "t"> & {
+  readonly bootedDid?: () => string | undefined;
   readonly home?: string;
   readonly section: string;
   readonly sub?: string;
 };
 
-export function IdentityNav({ useMe, useName, useAvatar, useFile, t, home = "/settings/hall", section, sub }: NavProps): ReactNode {
-  const did = useMe((m) => m.did) ?? "";
+export function IdentityNav({
+  useMe,
+  useName,
+  useAvatar,
+  useFile,
+  bootedDid,
+  t,
+  home = "/settings/hall",
+  section,
+  sub,
+}: NavProps): ReactNode {
+  const did = useMe((m) => m.did) ?? bootedDid?.() ?? "";
   const name = useName(did);
   const avatar = useAvatar(did, (a) => a);
   return (

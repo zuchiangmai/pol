@@ -1088,8 +1088,18 @@ test("cached active pol.keyring.did lets UiIdentityService boot synchronously wi
     expect(fast.identity().bootedDid()).toBe(alice.did);
     expect(fast.identity().person.person.getSnapshot()).toBeUndefined();
 
+    fast.go("/");
+    await vi.waitFor(() => expect(fast.box.querySelector("#desk .me-btn")).not.toBeNull());
+    expect(fast.box.querySelector("#desk .login-btn")).toBeNull();
+    expect(fast.box.querySelector("#desk .signup-btn")).toBeNull();
+
+    fast.frame.open("test.hall");
+    await vi.waitFor(() => expect(fast.box.querySelector("#hall .meta")?.textContent).toBe("加载中…"));
+    expect(fast.box.querySelector("#hall")?.textContent).not.toContain("这台设备上还没有身份");
+
     releaseKv();
     await vi.waitFor(() => expect(fast.identity().person.person.getSnapshot()?.did).toBe(alice.did));
+    await vi.waitFor(() => expect(fast.box.querySelector("#hall .me-sec")).not.toBeNull());
     expect(reloads).not.toHaveBeenCalled();
 
     await fast.root.fiber.dispose();

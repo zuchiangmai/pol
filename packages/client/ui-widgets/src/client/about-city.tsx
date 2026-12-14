@@ -88,9 +88,9 @@ export function AboutCityCard({ size, mark, name, useAbout, t }: WidgetProps): R
   const tagline = data.about.trim() !== "" ? data.about.trim() : t("Walkable spaces, open sessions, and local-first community memory.");
   const badge = standingLabel(data.standing, t);
   const metrics = [
-    data.residentCount !== undefined ? t("{count} residents", { count: data.residentCount }) : "",
-    data.eventCount !== undefined ? t("{count} sessions", { count: data.eventCount }) : "",
-    data.spaceCount !== undefined ? t("{count} spaces", { count: data.spaceCount }) : "",
+    data.residentCount !== undefined ? t("{count, plural, one {# resident} other {# residents}}", { count: data.residentCount }) : "",
+    data.eventCount !== undefined ? t("{count, plural, one {# session} other {# sessions}}", { count: data.eventCount }) : "",
+    data.spaceCount !== undefined ? t("{count, plural, one {# space} other {# spaces}}", { count: data.spaceCount }) : "",
   ].filter(Boolean);
 
   return (
@@ -188,10 +188,16 @@ export function AboutCityQuick({ item, useAbout, useCanLogin, login, signup, ope
               </span>
             </div>
             <div className="ac-q-meta">
-              {data.residentCount !== undefined ? <span>{t("{count} residents", { count: data.residentCount })}</span> : null}
-              {data.eventCount !== undefined ? <span>{t("{count} sessions", { count: data.eventCount })}</span> : null}
-              {data.spaceCount !== undefined ? <span>{t("{count} spaces", { count: data.spaceCount })}</span> : null}
-              <span>{t("{count} apps", { count: data.appCount })}</span>
+              {data.residentCount !== undefined ? (
+                <span>{t("{count, plural, one {# resident} other {# residents}}", { count: data.residentCount })}</span>
+              ) : null}
+              {data.eventCount !== undefined ? (
+                <span>{t("{count, plural, one {# session} other {# sessions}}", { count: data.eventCount })}</span>
+              ) : null}
+              {data.spaceCount !== undefined ? (
+                <span>{t("{count, plural, one {# space} other {# spaces}}", { count: data.spaceCount })}</span>
+              ) : null}
+              <span>{t("{count, plural, one {# app} other {# apps}}", { count: data.appCount })}</span>
             </div>
           </div>
         </div>

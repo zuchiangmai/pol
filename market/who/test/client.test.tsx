@@ -101,6 +101,7 @@ test("who lists open visas first and then residents, opens a person's detail, an
   await vi.waitFor(() => expect(frame.box.querySelectorAll(".who-rows li")).toHaveLength(3));
   const names = [...frame.box.querySelectorAll(".who-rows b")].map((b) => b.textContent);
   expect(names[0]).toBe("@lin");
+  expect(frame.box.querySelector(".who-head h2")?.textContent).toBe("Who");
   expect(frame.box.querySelector(".who-head")?.textContent).toContain("签发待领签证");
 
   frame.open("who", "@lin");

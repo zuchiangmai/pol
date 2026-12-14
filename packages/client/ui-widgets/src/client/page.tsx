@@ -759,7 +759,7 @@ function Pages({
   const still = edit.editing || undefined;
   const label = (n: number): string => {
     const on = screens[n - 1];
-    return on ? `${t("Page {n}", { n })}：${pageTitle(on.page, t)}` : t("Page {n}", { n });
+    return on ? t("Page {n}: {title}", { n, title: pageTitle(on.page, t) }) : t("Page {n}", { n });
   };
   return (
     <>

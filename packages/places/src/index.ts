@@ -81,7 +81,11 @@ const storage = (): Storage | undefined => {
 const { boolean: b, integer: i, string: s, volatile: v } = field;
 
 export class PlacesService extends Service {
-  static readonly about = { title: "城的列表", summary: "这台设备记着哪几座城、各在哪里，后台同步住的城", version: VERSION };
+  static readonly about = {
+    title: "Places",
+    summary: "Cities saved on this device, their addresses, and background sync for cities you belong to",
+    version: VERSION,
+  };
 
   static readonly Config = fields<PlacesConfig>({
     home: s(""),

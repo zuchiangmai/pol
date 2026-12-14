@@ -78,3 +78,19 @@ test("Chinese chains end at Simplified Chinese: they never fetch English", () =>
   expect(bootPacksFor(chainOf(["en-US"]))).toEqual(["en"]);
   expect(bootPacksFor(chainOf(["ja"]))).toEqual(["ja", "en"]);
 });
+
+test("langChoices Follow browser label resolves in English and Simplified Chinese", async () => {
+  await applyPrefs(["en"]);
+  expect(langChoices().auto).toMatch(/^Follow browser · /);
+  await applyPrefs(["zh-Hans"]);
+  expect(langChoices().auto).toMatch(/^跟随浏览器 · /);
+});
+
+test("locale service exposes English about metadata", async () => {
+  const HAN = /[\u3400-\u9fff\uf900-\ufaff]/;
+  const { about } = await import("../src/index.ts");
+  expect(about.title).toBe("Language");
+  expect(about.summary.length).toBeGreaterThan(0);
+  expect(HAN.test(about.title)).toBe(false);
+  expect(HAN.test(about.summary)).toBe(false);
+});

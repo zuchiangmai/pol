@@ -30,7 +30,7 @@ declare module "cordis" {
 
 export const name = "locale";
 export const inject = ["slots"];
-export const about = { title: "语言", summary: "界面的文字，按人选的语言", version: VERSION };
+export const about = { title: "Language", summary: "Interface text in your chosen language", version: VERSION };
 
 const WORDS = WORDS_EVENT;
 
