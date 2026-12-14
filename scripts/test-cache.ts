@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "n
 import { builtinModules } from "node:module";
 import { dirname, join, posix } from "node:path";
 
-export const CACHE_SCHEMA = "pol-test-cache-v1";
+export const CACHE_SCHEMA = "pol-test-cache-v2";
 export const DEFAULT_MAX_DIGESTS = 12_000;
 export const TIMINGS_VERSION = 1;
 export const TIMINGS_EMA_ALPHA = 0.4;
@@ -34,6 +34,7 @@ export interface ScannedModule {
   readonly buildMarketAll: boolean;
   readonly climbsLevels: number;
   readonly usesCwdOrRepoPath: boolean;
+  readonly hasDynamicImportExpr: boolean;
 }
 
 export interface PassCacheFile {
@@ -254,8 +255,9 @@ export function packageNameOfSpecifier(specifier: string): string | undefined {
 }
 
 export function scanModuleText(text: string): ScannedModule {
-  const { stripped } = stripCommentsPreserveStrings(text);
+  const { stripped, codeWithoutStrings } = stripCommentsPreserveStrings(text);
   const specs = new Set<string>();
+  let hasDynamicImportExpr = /\bimport\s*\(\s*(?!["'`])/.test(codeWithoutStrings);
 
   const fromRe = /\b(?:import|export)\b[^;]*?\bfrom\s*(["'`])((?:\\.|(?!\1)[^\\\r\n])*)\1/g;
   for (const m of stripped.matchAll(fromRe)) {
@@ -271,6 +273,19 @@ export function scanModuleText(text: string): ScannedModule {
 
   const dynRe = /\bimport\s*\(\s*(["'`])((?:\\.|(?!\1)[^\\\r\n])*)\1/g;
   for (const m of stripped.matchAll(dynRe)) {
+    const val = unquoteLiteral(`${m[1]}${m[2]}${m[1]}`);
+    if (val !== "") specs.add(val);
+    else hasDynamicImportExpr = true;
+  }
+
+  const urlRe = /\bnew\s+URL\s*\(\s*(["'`])((?:\\.|(?!\1)[^\\\r\n])*)\1\s*,\s*import\.meta\.url\s*\)/g;
+  for (const m of stripped.matchAll(urlRe)) {
+    const val = unquoteLiteral(`${m[1]}${m[2]}${m[1]}`);
+    if (val !== "") specs.add(val);
+  }
+
+  const reqRe = /(?:\brequire|\.resolve)\s*\(\s*(["'`])((?:\\.|(?!\1)[^\\\r\n])*)\1\s*\)/g;
+  for (const m of stripped.matchAll(reqRe)) {
     const val = unquoteLiteral(`${m[1]}${m[2]}${m[1]}`);
     if (val !== "") specs.add(val);
   }
@@ -305,6 +320,7 @@ export function scanModuleText(text: string): ScannedModule {
     buildMarketAll,
     climbsLevels,
     usesCwdOrRepoPath,
+    hasDynamicImportExpr,
   };
 }
 
@@ -358,10 +374,49 @@ function resolveRelativeFile(fromFile: string, specifier: string, fileHashes: Re
   return undefined;
 }
 
+interface PkgManifestDir {
+  readonly name: string;
+  readonly dir: string;
+  readonly manifest: Record<string, unknown>;
+}
+
+function exportTargetPath(entry: unknown): string | undefined {
+  if (typeof entry === "string") return entry;
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return undefined;
+  const rec = entry as Record<string, unknown>;
+  if (Object.hasOwn(rec, "import")) return exportTargetPath(rec.import);
+  if (Object.hasOwn(rec, "default")) return exportTargetPath(rec.default);
+  return undefined;
+}
+
+function resolveWorkspaceSubpathEntry(pkg: PkgManifestDir, specifier: string, fileHashes: ReadonlyMap<string, string>): string | undefined {
+  const bare = (specifier.split("?")[0] ?? "").split("#")[0] ?? "";
+  if (bare !== pkg.name && !bare.startsWith(`${pkg.name}/`)) return undefined;
+  const subpath = bare === pkg.name ? "." : `./${bare.slice(pkg.name.length + 1)}`;
+  const exportsField = pkg.manifest.exports;
+  let rawTarget: string | undefined;
+  if (typeof exportsField === "string") {
+    if (subpath === ".") rawTarget = exportsField;
+  } else if (exportsField && typeof exportsField === "object" && !Array.isArray(exportsField)) {
+    const expRec = exportsField as Record<string, unknown>;
+    if (Object.hasOwn(expRec, subpath)) {
+      rawTarget = exportTargetPath(expRec[subpath]);
+    } else if (subpath === ".") {
+      rawTarget = exportTargetPath(expRec);
+    }
+  }
+  if (!rawTarget?.startsWith("./")) return undefined;
+  const resolved = resolveRelativeFile(`${pkg.dir}/package.json`, rawTarget, fileHashes);
+  if (!resolved) return undefined;
+  if (resolved.startsWith(`${pkg.dir}/dist/`) || resolved.startsWith(`${pkg.dir}/lib/`)) return undefined;
+  return resolved;
+}
+
 interface PkgInfo {
   readonly name: string;
   readonly dir: string;
   readonly selfDigest: string;
+  readonly ambientDigest: string;
   readonly testAssetsDigest: string;
   readonly directPkgDeps: Set<string>;
   readonly directScriptDeps: Set<string>;
@@ -386,7 +441,7 @@ export function computeAllTestDigests(root: string): Map<string, string> {
   }
   const globalDigest = sha256Pairs("global", globalEntries);
 
-  const pkgDirs: { name: string; dir: string; manifest: Record<string, unknown> }[] = [];
+  const pkgDirs: PkgManifestDir[] = [];
   for (const group of GROUPS) {
     const gp = join(root, group);
     if (!statSync(gp, { throwIfNoEntry: false })?.isDirectory()) continue;
@@ -399,6 +454,7 @@ export function computeAllTestDigests(root: string): Map<string, string> {
     }
   }
   pkgDirs.sort((a, b) => b.dir.length - a.dir.length);
+  const pkgDirByName = new Map(pkgDirs.map((p) => [p.name, p]));
   const knownPkgs = new Set(pkgDirs.map((p) => p.name));
   const marketPkgs = pkgDirs
     .filter((p) => p.dir.startsWith("market/"))
@@ -410,10 +466,12 @@ export function computeAllTestDigests(root: string): Map<string, string> {
     pkgDirs.find((p) => relPath === p.dir || relPath.startsWith(`${p.dir}/`));
 
   const pkgFiles = new Map<string, [string, string][]>();
+  const pkgAmbientFiles = new Map<string, [string, string][]>();
   const pkgTestAssets = new Map<string, [string, string][]>();
   const pkgSrcCode = new Map<string, string[]>();
   for (const p of pkgDirs) {
     pkgFiles.set(p.name, []);
+    pkgAmbientFiles.set(p.name, []);
     pkgTestAssets.set(p.name, []);
     pkgSrcCode.set(p.name, []);
   }
@@ -424,7 +482,11 @@ export function computeAllTestDigests(root: string): Map<string, string> {
     const inTest = rel.startsWith(`${owner.dir}/test/`);
     if (!inTest) {
       pkgFiles.get(owner.name)?.push([rel, hash]);
-      if (CODE_RE.test(rel) && !rel.endsWith(".d.ts")) pkgSrcCode.get(owner.name)?.push(rel);
+      if (CODE_RE.test(rel) && !rel.endsWith(".d.ts")) {
+        pkgSrcCode.get(owner.name)?.push(rel);
+      } else if (rel !== `${owner.dir}/package.json`) {
+        pkgAmbientFiles.get(owner.name)?.push([rel, hash]);
+      }
     } else if (!CODE_RE.test(rel)) {
       pkgTestAssets.get(owner.name)?.push([rel, hash]);
     }
@@ -461,6 +523,7 @@ export function computeAllTestDigests(root: string): Map<string, string> {
       name,
       dir,
       selfDigest: sha256Pairs(`pkg:${name}`, pkgFiles.get(name) ?? []),
+      ambientDigest: sha256Pairs(`pkg-ambient:${name}`, pkgAmbientFiles.get(name) ?? []),
       testAssetsDigest: sha256Pairs(`pkg-test-assets:${name}`, pkgTestAssets.get(name) ?? []),
       directPkgDeps,
       directScriptDeps,
@@ -535,6 +598,8 @@ export function computeAllTestDigests(root: string): Map<string, string> {
   for (const testFile of testFiles) {
     const homeOwner = ownerOf(testFile);
     const depPkgs = new Set<string>();
+    const ambientPkgs = new Set<string>();
+    const ambientTestAssetPkgs = new Set<string>();
     const localFiles = new Set<string>();
     const visitedFiles = new Set<string>();
     const queue = [testFile];
@@ -542,8 +607,6 @@ export function computeAllTestDigests(root: string): Map<string, string> {
     let importsBuildMarket = false;
     let buildAllMarkets = false;
     const marketTools = new Set<string>();
-
-    if (homeOwner) depPkgs.add(homeOwner.name);
 
     while (queue.length > 0) {
       const cur = queue.pop() ?? "";
@@ -557,7 +620,7 @@ export function computeAllTestDigests(root: string): Map<string, string> {
 
       if (cur === "scripts/build-market.ts") {
         importsBuildMarket = true;
-      } else {
+      } else if (!curOwner || cur.startsWith(`${curOwner.dir}/test/`)) {
         const depthInsideRoot = curOwner ? cur.slice(curOwner.dir.length + 1).split("/").length - 1 : cur.split("/").length - 1;
         if (mod.usesCwdOrRepoPath || mod.climbsLevels > depthInsideRoot) {
           repoWide = true;
@@ -566,20 +629,33 @@ export function computeAllTestDigests(root: string): Map<string, string> {
         for (const t of mod.buildMarketTools) marketTools.add(t);
       }
 
+      if (mod.hasDynamicImportExpr) {
+        if (curOwner) depPkgs.add(curOwner.name);
+        else repoWide = true;
+      }
+
       for (const spec of mod.specifiers) {
         const pkgDep = packageNameOfSpecifier(spec);
         if (pkgDep && knownPkgs.has(pkgDep)) {
-          depPkgs.add(pkgDep);
+          const targetPkg = pkgDirByName.get(pkgDep);
+          const entryFile = targetPkg ? resolveWorkspaceSubpathEntry(targetPkg, spec, fileHashes) : undefined;
+          if (entryFile) {
+            if (pkgDep !== homeOwner?.name) ambientPkgs.add(pkgDep);
+            if (!visitedFiles.has(entryFile)) queue.push(entryFile);
+          } else {
+            depPkgs.add(pkgDep);
+          }
           continue;
         }
         const resolved = resolveRelativeFile(cur, spec, fileHashes);
         if (!resolved) continue;
         const targetOwner = ownerOf(resolved);
         if (targetOwner) {
-          depPkgs.add(targetOwner.name);
-          if (resolved.startsWith(`${targetOwner.dir}/test/`) && !visitedFiles.has(resolved)) {
-            queue.push(resolved);
+          if (targetOwner.name !== homeOwner?.name) {
+            ambientPkgs.add(targetOwner.name);
+            if (resolved.startsWith(`${targetOwner.dir}/test/`)) ambientTestAssetPkgs.add(targetOwner.name);
           }
+          if (!visitedFiles.has(resolved)) queue.push(resolved);
         } else {
           if (resolved === "scripts/build-market.ts") importsBuildMarket = true;
           if (!visitedFiles.has(resolved)) queue.push(resolved);
@@ -603,6 +679,23 @@ export function computeAllTestDigests(root: string): Map<string, string> {
     if (repoWide) {
       entries.push(["repo", repoTreeDigest]);
     } else {
+      if (homeOwner) {
+        const homeInfo = pkgs.get(homeOwner.name);
+        if (homeInfo) {
+          entries.push([`home-self:${homeOwner.name}`, homeInfo.selfDigest]);
+          entries.push([`home-assets:${homeOwner.name}`, homeInfo.testAssetsDigest]);
+        }
+      }
+      for (const p of [...ambientPkgs].sort()) {
+        if (depPkgs.has(p)) continue;
+        const ambient = pkgs.get(p)?.ambientDigest;
+        if (ambient) entries.push([`ambient:${p}`, ambient]);
+      }
+      for (const p of [...ambientTestAssetPkgs].sort()) {
+        if (depPkgs.has(p)) continue;
+        const assets = pkgs.get(p)?.testAssetsDigest;
+        if (assets) entries.push([`test-assets:${p}`, assets]);
+      }
       for (const p of [...depPkgs].sort()) {
         entries.push([`closure:${p}`, closureOfPkg(p)]);
         const assets = pkgs.get(p)?.testAssetsDigest;
