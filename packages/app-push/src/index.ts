@@ -26,7 +26,7 @@ export interface Config {
 
 export const Config = fields<Config>({
   city: field.string(""),
-  label: field.string("本城"),
+  label: field.string("This city"),
 });
 
 const tPol = domain("pol-push");
@@ -38,7 +38,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.provide("model.push", model);
 
   const me = (): string | undefined => ctx.get("keys")?.did();
-  const here = (): string => (config.label === "本城" ? tPol("This city") : config.label);
+  const here = (): string => (config.label === "本城" || config.label === "This city" ? tPol("This city") : config.label);
   const signer = (did: string): string => (did === me() && model.sources.push.getSnapshot().myName) || short(did);
 
   const word = (body: Readonly<Record<string, unknown>> | undefined, field: string): string => {

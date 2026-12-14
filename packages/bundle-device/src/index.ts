@@ -37,13 +37,13 @@ export const bundle = {
     { op: "insert", row: { id: "files", name: "@pol/device/files" } },
     { op: "insert", row: { id: "near", name: "@pol/near/device", intercept: { keys: { types: ["near/card"] } } } },
     { op: "insert", row: { id: "projections", name: "@pol/device/projections" } },
-    { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: "", label: "本城" } } },
+    { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: "", label: "This city" } } },
     { op: "insert", row: { id: "names", name: "@pol/names" } },
     { op: "insert", row: { id: "clock", name: "@pol/device/clock" } },
     { op: "insert", row: { id: "random", name: "@pol/device/random" } },
     {
       op: "insert",
-      row: { id: "garden", name: "@pol/garden/device", config: { origin: "http://127.0.0.1:4100", city: "", label: "本城" } },
+      row: { id: "garden", name: "@pol/garden/device", config: { origin: "http://127.0.0.1:4100", city: "", label: "This city" } },
     },
     { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "pol.apps" } } },
     {
@@ -81,7 +81,7 @@ export const bundle = {
       row: {
         id: "app-workshop",
         name: "@pol/app-workshop",
-        config: { city: "", label: "本城" },
+        config: { city: "", label: "This city" },
         intercept: { keys: { types: ["app/takedown", "app/default", "app/desk"] } },
       },
     },
@@ -90,7 +90,7 @@ export const bundle = {
       row: {
         id: "app-push",
         name: "@pol/app-push",
-        config: { city: "", label: "本城" },
+        config: { city: "", label: "This city" },
         intercept: { keys: { types: ["app/listing", "app/withdrawal"] } },
       },
     },
@@ -99,7 +99,7 @@ export const bundle = {
       row: {
         id: "app-passport",
         name: "@pol/app-passport",
-        config: { city: "", label: "本城" },
+        config: { city: "", label: "This city" },
         intercept: { keys: { types: ["city/role", "pol/passport", "seat/claim", "seat/release", "garden/name"] } },
       },
     },

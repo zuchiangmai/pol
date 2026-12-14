@@ -75,3 +75,33 @@ test("an answer read while a name was on its way is forgotten once the host has 
   expect((await garden.of(ADA)).name).toBe("ada");
   expect(asked).toBe(2);
 });
+
+test("empty or missing DID never requests pol-garden/of and default city label is English", async () => {
+  const ctx = new Context();
+  let asked = 0;
+  ctx.provide("views");
+  ctx.set("views", { register: () => () => {} });
+  ctx.provide("link");
+  ctx.set("link", {
+    fetch: async () => {
+      asked += 1;
+      return new Response("not found", { status: 404 });
+    },
+  });
+  let currentDid: string | undefined;
+  ctx.provide("keys");
+  ctx.set("keys", { did: () => currentDid });
+
+  const defaults = GardenClient.Config["~standard"].validate({}) as { value?: { label: string } };
+  expect(defaults.value?.label).toBe("This city");
+
+  const garden = new GardenClient(ctx, { origin: "http://host.test", city: "did:zu:city", label: "This city" });
+  expect(await garden.mine()).toBeUndefined();
+  currentDid = "";
+  expect(await garden.mine()).toBeUndefined();
+  currentDid = "   ";
+  expect(await garden.mine()).toBeUndefined();
+  await expect(garden.of("")).rejects.toThrow("non-empty DID");
+  await expect(garden.of("   ")).rejects.toThrow("non-empty DID");
+  expect(asked).toBe(0);
+});

@@ -31,7 +31,7 @@ export default class GardenClient extends Service implements AppFacing {
     version: pkg.version,
   };
 
-  static readonly Config = fields<GardenConfig>({ origin: field.string(""), city: field.string(""), label: field.string("本城") });
+  static readonly Config = fields<GardenConfig>({ origin: field.string(""), city: field.string(""), label: field.string("This city") });
 
   readonly [appSurface] = ["find", "of", "mine"];
   private readonly config: GardenConfig;
@@ -98,26 +98,28 @@ export default class GardenClient extends Service implements AppFacing {
   }
 
   of(did: string): Promise<Space> {
-    const held = this.spaces.get(did);
+    const target = did.trim();
+    if (target === "") return Promise.reject(new Error("garden.of requires a non-empty DID"));
+    const held = this.spaces.get(target);
     if (held && clockNow(this.ctx.get("clock")) < held.until) return held.space;
-    this.failedSpaces.delete(did);
+    this.failedSpaces.delete(target);
     const space = (async () => {
-      const res = await this.ask(`/.well-known/pol-garden/of/${encodeURIComponent(did)}`);
-      if (!res.ok) throw new Error(`the host answered ${res.status} for the space of ${did}`);
+      const res = await this.ask(`/.well-known/pol-garden/of/${encodeURIComponent(target)}`);
+      if (!res.ok) throw new Error(`the host answered ${res.status} for the space of ${target}`);
       return (await res.json()) as Space;
     })();
-    this.spaces.set(did, { until: clockNow(this.ctx.get("clock")) + SPACE_MS, space });
+    this.spaces.set(target, { until: clockNow(this.ctx.get("clock")) + SPACE_MS, space });
     space.catch(() => {
-      if (this.spaces.get(did)?.space === space) {
-        this.failedSpaces.add(did);
-        this.spaces.set(did, { until: clockNow(this.ctx.get("clock")) + FAILED_MS, space });
+      if (this.spaces.get(target)?.space === space) {
+        this.failedSpaces.add(target);
+        this.spaces.set(target, { until: clockNow(this.ctx.get("clock")) + FAILED_MS, space });
       }
     });
     return space;
   }
 
   async mine(): Promise<Space | undefined> {
-    const did = this.ctx.get("keys")?.did();
-    return did === undefined ? undefined : this.of(did);
+    const did = this.ctx.get("keys")?.did()?.trim();
+    return did ? this.of(did) : undefined;
   }
 }

@@ -87,7 +87,7 @@ function List(props: Shown): ReactNode {
   const openNew = (): void => {
     if (may) actions.start({ kind: "new" }, BLANK);
   };
-  const here = push.label === "本城" ? t("This city") : push.label;
+  const here = push.label === "本城" || push.label === "This city" ? t("This city") : push.label;
   const newButton = (can: boolean): ReactNode => (
     <button type="button" className={can ? "btn accent" : "btn"} disabled={!can} onClick={openNew}>
       <Icon name="i-plus" />
@@ -174,7 +174,7 @@ function AppPage(props: Shown & { readonly app: PushApp }): ReactNode {
   const [error, setError] = useState<string | undefined>(undefined);
   const l = a.latest;
   const status: PublishedStatus = a.status;
-  const here = push.label === "本城" ? t("This city") : push.label;
+  const here = push.label === "本城" || push.label === "This city" ? t("This city") : push.label;
   const versions = a.versions.filter((x, i, all) => all.findIndex((y) => y.version === x.version) === i);
   const flip = (): void => {
     setError(undefined);

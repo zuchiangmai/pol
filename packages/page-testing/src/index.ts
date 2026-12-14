@@ -10,7 +10,7 @@ export interface Framed {
   open(key: string, sub?: string): void;
 }
 
-const NO_CITY: UiCityConfig = { city: "", own: "", host: "", label: "本城", about: "", other: false, index: "" };
+const NO_CITY: UiCityConfig = { city: "", own: "", host: "", label: "This city", about: "", other: false, index: "" };
 
 /**
  * Starts the frame on `root` (with dsh's renderer and the words on it), for as long as `root` stays up; with

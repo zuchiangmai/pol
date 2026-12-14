@@ -73,7 +73,7 @@ export interface Config {
 
 export const Config = fields<Config>({
   city: field.string(""),
-  label: field.string("本城"),
+  label: field.string("This city"),
   heldKey: field.string("pol.passport.held"),
 });
 
@@ -211,7 +211,8 @@ export function apply(ctx: Context, config: Config): void {
   const wanted = cell<Wanted | null>(null);
 
   const me = (): string | undefined => ctx.keys.did();
-  const here = (): string => (config.label === "本城" ? tPol("This city") : config.label);
+  const isDefaultLabel = (label: string): boolean => label === "本城" || label === "This city";
+  const here = (): string => (isDefaultLabel(config.label) ? tPol("This city") : config.label);
   const isOffline = (city: string): boolean =>
     (ctx.get("places")?.get(city)?.link ?? (city === config.city ? ctx.get("link")?.state : undefined)) === "down";
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -350,7 +351,7 @@ export function apply(ctx: Context, config: Config): void {
 
   const labelFor = (city: string, folded: PassportFoldView, labelHere: string): string => {
     const cardName = folded.cities.get(city)?.card?.name || "";
-    if (city === config.city) return cardName !== "" && config.label === "本城" ? cardName : labelHere;
+    if (city === config.city) return cardName !== "" && isDefaultLabel(config.label) ? cardName : labelHere;
     return cardName || `${city.slice(0, 12)}…`;
   };
 

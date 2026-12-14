@@ -134,7 +134,7 @@ export function registerAboutCity(ctx: Context, tShell: (key: string, params?: R
     const citySnap = uiCity?.city?.getSnapshot();
     const did = sheet?.here.did ?? citySnap?.did ?? uiCity?.did ?? "";
     const rawName = sheet?.here.name || citySnap?.name || uiCity?.config?.label || "";
-    const name = rawName === "本城" ? "" : rawName;
+    const name = rawName === "本城" || rawName === "This city" ? "" : rawName;
     const places = ctx.get("places", false) as { get?(id: string): { readonly about?: string } | undefined } | undefined;
     const about = (
       sheet?.here.about ??

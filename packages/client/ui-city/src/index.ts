@@ -61,7 +61,7 @@ export class UiCityService extends Service {
     city: field.string(""),
     own: field.string(""),
     host: field.string(""),
-    label: field.string("本城"),
+    label: field.string("This city"),
     about: field.string(""),
     other: field.boolean(false),
     index: field.string(""),
@@ -88,7 +88,7 @@ export class UiCityService extends Service {
       standing: Standing | undefined;
       offices: string | undefined;
     } = {
-      shown: config.label === "本城" ? "" : config.label,
+      shown: config.label === "本城" || config.label === "This city" ? "" : config.label,
       tagline: undefined,
       about: config.about.trim(),
       admit: undefined,
