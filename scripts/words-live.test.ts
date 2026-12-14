@@ -77,6 +77,7 @@ test("a pack entry with no catalogue line stays while the code says its sentence
 test("the code's string literals and JSON values count as said, with the context each call gives", () => {
   const live = liveOf(root);
   expect(live.said.has("pol.langs")).toBe(true);
+  expect(live.said.has("Follow browser")).toBe(true);
   expect(live.said.size).toBeGreaterThan(10_000);
   expect(live.pairs.size).toBeGreaterThan(300);
 }, 120_000);

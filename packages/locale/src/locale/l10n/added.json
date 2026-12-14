@@ -7484,40 +7484,12 @@
       "en": "Installed Apps"
     },
     {
-      "s": "数据树插槽",
-      "en": "View Tree Slots"
-    },
-    {
-      "s": "第三方插件把受检声明式视图树放进页面的位置",
-      "en": "Slots where third-party apps mount checked declarative view trees"
-    },
-    {
       "s": "同网",
       "en": "Nearby"
     },
     {
-      "s": "发现同一网络或附近的设备，端到端加密传输",
-      "en": "Discover devices on the same network or nearby for end-to-end encrypted transfer"
-    },
-    {
-      "s": "界面的文字，按人选的语言",
-      "en": "Interface strings in the user’s chosen language"
-    },
-    {
       "s": "名字",
       "en": "Names"
-    },
-    {
-      "s": "本机知道的每个人叫什么",
-      "en": "Display names known on this device"
-    },
-    {
-      "s": "城的列表",
-      "en": "Cities"
-    },
-    {
-      "s": "这台设备记着哪几座城、各在哪里，后台同步住的城",
-      "en": "Cities remembered on this device and background sync for home cities"
     },
     {
       "s": "个人 Pod",
@@ -17221,39 +17193,14 @@
   ],
   "pol-workshop": [
     {
-      "s": "语言",
-      "ctx": "Name: a system component shipped with pol",
-      "en": "Language"
-    },
-    {
       "s": "名字",
       "ctx": "Name: a system component shipped with pol",
       "en": "Names"
     },
     {
-      "s": "城的列表",
-      "ctx": "Name: a system component shipped with pol",
-      "en": "Places"
-    },
-    {
       "s": "个人 Pod",
       "ctx": "Name: a system component shipped with pol",
       "en": "Personal Pod"
-    },
-    {
-      "s": "界面的文字，按人选的语言",
-      "ctx": "Description: what a system component shipped with pol does",
-      "en": "Interface text in your chosen language."
-    },
-    {
-      "s": "本机知道的每个人叫什么",
-      "ctx": "Description: what a system component shipped with pol does",
-      "en": "Display names this device knows for people."
-    },
-    {
-      "s": "这台设备记着哪几座城、各在哪里，后台同步住的城",
-      "ctx": "Description: what a system component shipped with pol does",
-      "en": "Cities saved on this device, their addresses, and background sync for cities you belong to."
     },
     {
       "s": "一账户一 Pod：应用与公共域的受控中间层、统一表驱动、首城同步锚点与本机归档内核",
