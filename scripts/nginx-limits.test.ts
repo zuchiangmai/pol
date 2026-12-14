@@ -18,10 +18,41 @@ const wellKnownOf = (text: string): string => {
   return text.slice(start, text.indexOf("}", start));
 };
 
+const writerResolverOf = (zones: string): ((methodAndUri: string, client: string) => string) => {
+  const header = 'map "$request_method $uri" $pol_writer {';
+  const start = zones.indexOf(header);
+  expect(start).toBeGreaterThanOrEqual(0);
+  const end = zones.indexOf("}", start);
+  expect(end).toBeGreaterThan(start);
+  const body = zones.slice(start + header.length, end);
+  const rules: Array<{ readonly regex: RegExp; readonly useClient: boolean }> = [];
+  let fallback = "";
+  for (const rawLine of body.split("\n")) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const defaultMatch = /^default\s+"([^"]*)";$/.exec(line);
+    if (defaultMatch) {
+      fallback = defaultMatch[1] ?? "";
+      continue;
+    }
+    const regexMatch = /^"~([^"]+)"\s+(""|[$]pol_client);$/.exec(line);
+    expect(regexMatch, `unexpected $pol_writer map rule: ${line}`).not.toBeNull();
+    if (regexMatch?.[1]) {
+      rules.push({ regex: new RegExp(regexMatch[1]), useClient: regexMatch[2] === "$pol_client" });
+    }
+  }
+  return (methodAndUri: string, client: string): string => {
+    for (const rule of rules) {
+      if (rule.regex.test(methodAndUri)) return rule.useClient ? client : "";
+    }
+    return fallback;
+  };
+};
+
 test("the preview and polis2 define the zones as production's limits.conf does, and every host location applies them", () => {
   const production = zonesOf(read("deploy/zuchiangmai.com/limits.conf"));
-  expect(production).toContain("zone=pol_write");
-  expect(production).toContain("zone=pol_relay");
+  expect(production).toContain("limit_req_zone $pol_writer zone=pol_write:10m rate=50r/s;");
+  expect(production).toContain("limit_req_zone $pol_relay zone=pol_relay:10m rate=20r/s;");
   for (const path of ["deploy/polis.exe.xyz/nginx.conf", "deploy/polis2.exe.xyz/nginx.conf"]) {
     const text = read(path);
     expect(zonesOf(text)).toBe(production);
@@ -29,8 +60,43 @@ test("the preview and polis2 define the zones as production's limits.conf does, 
   }
   for (const path of ["deploy/zuchiangmai.com/locations.inc", "deploy/polis.exe.xyz/nginx.conf", "deploy/polis2.exe.xyz/nginx.conf"]) {
     const location = wellKnownOf(read(path));
-    expect(location).toMatch(/limit_req zone=pol_write burst=\d+ nodelay;/);
-    expect(location).toMatch(/limit_req zone=pol_relay burst=\d+ nodelay;/);
+    expect(location).toContain("limit_req zone=pol_write burst=400 nodelay;");
+    expect(location).toContain("limit_req zone=pol_relay burst=100 nodelay;");
+  }
+
+  const resolveWriter = writerResolverOf(production);
+  const ip = "203.0.113.42";
+  for (const query of [
+    "state",
+    "list",
+    "get",
+    "queue",
+    "quota",
+    "overview",
+    "bot-home",
+    "routine-list",
+    "memory-list",
+    "describe",
+    "status",
+    "replies",
+  ]) {
+    expect(resolveWriter(`POST /.well-known/zu-svc/agent/${query}`, ip)).toBe("");
+    expect(resolveWriter(`POST /.well-known/zu-svc/x/${query}`, ip)).toBe("");
+  }
+  expect(resolveWriter("POST /.well-known/zu-diff", ip)).toBe("");
+  expect(resolveWriter("GET /.well-known/zu-recs", ip)).toBe("");
+
+  for (const writeReq of [
+    "POST /.well-known/zu-recs",
+    "PUT /.well-known/zu-blob/bafkreiaaa",
+    "POST /.well-known/zu-svc/agent/start",
+    "POST /.well-known/zu-svc/agent/say",
+    "POST /.well-known/zu-svc/agent/approve",
+    "POST /.well-known/zu-svc/x/publish",
+    "POST /.well-known/zu-svc/x/reply",
+    "POST /.well-known/zu-svc/agent/get/nested",
+  ]) {
+    expect(resolveWriter(writeReq, ip)).toBe(ip);
   }
 });
 

@@ -1,11 +1,13 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Storage } from "@pol/host";
+import { PolLoader } from "@pol/boot";
+import { Storage, SvcRegistry } from "@pol/host";
 import { CityServiceHub, cityKeys, KeyState, memoryQuota } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
-import { createVolatile, updateVolatile } from "cordis";
+import { Context, createVolatile, Service, updateVolatile } from "cordis";
 import { expect, test, vi } from "vitest";
+import * as svcAgent from "../src/agent.ts";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
@@ -713,6 +715,143 @@ test("state call reflects CityServiceHub AI provider credentials when legacy age
   } finally {
     runner.dispose();
     store.close();
+    storage.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("apply defaults exe.dev VM egress to all when an exe token is configured and respects explicit integrations or none", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-agent-apply-egress-"));
+  const storage = new Storage(dir);
+  const vm = createPiVm(join(dir, "vms"));
+  const quota = memoryQuota(() => 10_000);
+  cityKeys(dir, CITY).write("exe", "exe1_apply_tok");
+  cityKeys(dir, CITY).write("deepseek", "ds_apply_tok");
+
+  vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes("api.deepseek.com")) {
+      return Response.json({
+        model: "deepseek-flash",
+        usage: { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12 },
+        choices: [{ finish_reason: "stop", message: { content: "ok" } }],
+      });
+    }
+    return vm.fetcher(input, init);
+  });
+
+  const root = new Context();
+  const svc = new SvcRegistry(root);
+  class TestRecords extends Service {
+    readonly storage = storage;
+    constructor(ctx: Context) {
+      super(ctx, "records");
+    }
+  }
+  class TestCities extends Service {
+    constructor(ctx: Context) {
+      super(ctx, "cities");
+    }
+    city() {
+      return CITY;
+    }
+    site() {
+      return "https://polis.exe.xyz";
+    }
+    state() {
+      return {
+        open: true,
+        closed: false,
+        name: "Test",
+        residents: new Set([ALICE]),
+        roles: new Map(),
+        seatDids: new Map(),
+        invites: new Map(),
+        apps: new Map(),
+        keys: [],
+      };
+    }
+    terms() {
+      return new Map();
+    }
+    async put() {
+      return { stat: "ok" };
+    }
+    async putRecord() {
+      return { stat: "ok" };
+    }
+    async remove() {
+      return { stat: "ok" };
+    }
+  }
+  class TestQuota extends Service {
+    readonly city = {};
+    constructor(ctx: Context) {
+      super(ctx, "quota");
+    }
+    meter(spec: Parameters<typeof quota.register>[0]) {
+      return quota.register(spec).meter;
+    }
+  }
+  class TestHttp extends Service {
+    constructor(ctx: Context) {
+      super(ctx, "http");
+    }
+    mount(route: { readonly handle: (req: Request, rest: string) => Promise<Response> }) {
+      vm.attach({
+        handle: (req) => {
+          const rest = new URL(req.url).pathname.replace(/^\/\.well-known\/pol-agent-gate\/?/, "");
+          return route.handle(req, rest);
+        },
+      });
+      return () => undefined;
+    }
+  }
+  new TestRecords(root);
+  new TestCities(root);
+  new TestQuota(root);
+  new TestHttp(root);
+
+  await root.use(PolLoader, { modules: { "@pol/svc-agent": async () => svcAgent } });
+  const loader = root.loader;
+  const baseCfg = {
+    base: "https://api.deepseek.com",
+    keyEnv: "POL_TEST_NONE_AI",
+    exeBase: "https://exe.example",
+    exeTokenEnv: "POL_TEST_NONE_EXE",
+  };
+
+  const runJob = async (ask: string): Promise<void> => {
+    const provider = svc.services.get(CITY, "agent");
+    if (!provider) throw new Error("missing agent provider");
+    const started = await provider.call("start", { ask, bot: "pol", continueBot: false }, { asker: ALICE, to: CITY });
+    const jobId = String(started.job);
+    for (let i = 0; i < 60; i++) {
+      const snap = await provider.call("get", { job: jobId }, { asker: ALICE, to: CITY });
+      if (snap.state === "done" || snap.state === "failed") {
+        expect(snap.state).toBe("done");
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    throw new Error("job timed out");
+  };
+
+  try {
+    await loader.create({ id: "agent", name: "@pol/svc-agent", config: baseCfg });
+    await runJob("Default egress with exe key");
+    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=all");
+
+    await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "integrations" } });
+    await runJob("Explicit integrations egress");
+    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
+
+    await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "none" } });
+    await runJob("Explicit none egress");
+    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
+  } finally {
+    vi.unstubAllGlobals();
+    await root.fiber.dispose();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
   }

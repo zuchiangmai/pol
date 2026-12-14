@@ -549,7 +549,7 @@ export class AgentRunner {
     allowNet: boolean | undefined,
   ): Promise<Uint8Array | undefined> {
     if (!sandbox.exportWorkspace) return undefined;
-    const gateUrl = this.getPublicGateUrl();
+    const gateUrl = allowNet === false ? undefined : this.getPublicGateUrl();
     const ticket = gateUrl ? this.gate.issueWorkspacePush({ jobId: job.id, asker: job.asker, owner: job.owner, gateUrl }) : undefined;
     try {
       return await sandbox.exportWorkspace(job.id, timeoutMs, signal, allowNet, ticket);
@@ -567,7 +567,7 @@ export class AgentRunner {
     allowNet: boolean | undefined,
   ): Promise<void> {
     if (!sandbox.importWorkspace) throw new SvcFailure("busy", "This computer can’t restore the saved workspace.");
-    const gateUrl = this.getPublicGateUrl();
+    const gateUrl = allowNet === false ? undefined : this.getPublicGateUrl();
     const ticket = gateUrl
       ? this.gate.issueWorkspacePull({ jobId: job.id, asker: job.asker, owner: job.owner, archive, gateUrl })
       : undefined;
