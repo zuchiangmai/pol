@@ -28,7 +28,9 @@ export interface AgentToolRegistration {
   };
 }
 
-export type AgentToolAccess = Pick<ToolRunContext, "city" | "asker" | "owner" | "is" | "allowedPlugins" | "allowedTools">;
+export type AgentToolAccess = Pick<ToolRunContext, "city" | "asker" | "owner" | "is" | "allowedPlugins" | "allowedTools"> & {
+  readonly isCoordinator?: boolean;
+};
 
 export class PluginAgentTool implements AgentTool {
   readonly name: string;
@@ -67,10 +69,13 @@ export class PluginAgentTool implements AgentTool {
   }
 
   allows(access: AgentToolAccess): boolean {
+    const ownerOk =
+      access.owner === access.asker ||
+      (access.owner === this.city && (access.isCoordinator === true || access.is?.(access.asker, "coordinator") === true));
     return (
       !this.lifetime.signal.aborted &&
       access.city === this.city &&
-      access.owner === access.asker &&
+      ownerOk &&
       access.allowedPlugins?.includes(this.plugin) === true &&
       access.allowedTools?.has(this.name) === true &&
       access.is?.(access.asker, this.who) === true

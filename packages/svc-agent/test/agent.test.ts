@@ -292,7 +292,7 @@ test("one assistant keeps the active app boundaries without preloading workflows
   const restricted = buildSystemPrompt({ plugins: [], attachmentPaths: ["/workspace/inputs/deck.pdf"] });
   expect(restricted).toContain("cloud computer");
   expect(restricted).not.toMatch(/without (requiring )?a sandbox/);
-  expect(restricted).toContain("inspect_deck");
+  expect(restricted).toContain("/workspace/inputs/deck.pdf");
   expect(restricted).toContain("No plugins are granted");
   expect(restricted).not.toContain("pol --list");
   expect(buildSystemPrompt({ plugins: ["spaces"] })).toContain("pol --list --json");

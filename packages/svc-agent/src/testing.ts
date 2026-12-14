@@ -783,22 +783,30 @@ function bridgeSession(workspace: string, env: Readonly<Record<string, string>>,
   const register = factory({ env }, (url: string, init: RequestInit) => gate.handle(new Request(url, init)));
   const out: ToolSpec[] = [];
   const queue: Record<"steer" | "followUp", string[]> = { steer: [], followUp: [] };
-  let turnEnd: ((event: unknown) => Promise<void>) | undefined;
+  const handlers = new Map<string, Array<(event: unknown) => Promise<void>>>();
   register({
     registerTool(tool: { name: string; description: string; parameters: unknown }) {
       out.push({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters } });
     },
     on(name: string, handler: (event: unknown) => Promise<void>) {
-      if (name === "turn_end") turnEnd = handler;
+      const list = handlers.get(name) ?? [];
+      list.push(handler);
+      handlers.set(name, list);
     },
     sendUserMessage(text: string, opts: { deliverAs: "steer" | "followUp" }) {
       queue[opts.deliverAs].push(text);
     },
   });
+  const fire = async (name: string, event: unknown) => {
+    for (const handler of handlers.get(name) ?? []) {
+      await handler(event);
+    }
+  };
   return {
     tools: out,
+    fire,
     async nextInput(hasCalls: boolean) {
-      await turnEnd?.({ message: { stopReason: hasCalls ? "toolUse" : "stop" } });
+      await fire("turn_end", { message: { stopReason: hasCalls ? "toolUse" : "stop" } });
       return queue.steer.shift() ?? (hasCalls ? undefined : queue.followUp.shift());
     },
   };
@@ -947,7 +955,9 @@ async function runFakePi(
       } catch {
         args = {};
       }
-      emit({ type: "tool_execution_start", toolCallId: call.id, toolName, args });
+      const startEv = { type: "tool_execution_start", toolCallId: call.id, toolName, args };
+      emit(startEv);
+      await bridge.fire("tool_execution_start", startEv);
       let text: string;
       let isError = false;
       try {
@@ -974,7 +984,9 @@ async function runFakePi(
         text = err instanceof Error ? err.message : String(err);
         isError = true;
       }
-      emit({ type: "tool_execution_end", toolCallId: call.id, toolName, result: { content: [{ type: "text", text }] }, isError });
+      const endEv = { type: "tool_execution_end", toolCallId: call.id, toolName, result: { content: [{ type: "text", text }] }, isError };
+      emit(endEv);
+      await bridge.fire("tool_execution_end", endEv);
       fresh.push({ role: "tool", tool_call_id: call.id, content: text });
     }
     const next = await bridge.nextInput(parsed.calls.length > 0);

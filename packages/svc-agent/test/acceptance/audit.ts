@@ -121,7 +121,7 @@ function cohort(host: DatabaseSync, db: DatabaseSync, city: string, start: numbe
     select i.task_id,i.firstAt,latest.n,r.result,r.finished_at,
       x.state,c.kind,coalesce(json_extract(c.result,'$.ok'),0) ok,
       coalesce(json_array_length(c.result,'$.references'),0) outputs,
-      case when c.kind='draft' and c.result is not null then
+      case when c.result is not null then
       (select min(e.at) from agent_events e
         where e.job_id=c.job_id and e.seq>c.after_seq and e.kind='deliverable' and e.at<=r.finished_at
         and json_extract(e.payload_json,'$.id') in (select value from json_each(c.result,'$.references'))) end firstDraft
@@ -142,7 +142,8 @@ function cohort(host: DatabaseSync, db: DatabaseSync, city: string, start: numbe
     resumedVerified = 0;
   for (const task of tasks) {
     ids.push(String(task.task_id));
-    if (task.kind === "draft") draftIds.push(String(task.task_id));
+    const isDraftTask = task.kind === "draft" || (task.kind === "answer" && task.firstDraft !== null);
+    if (isDraftTask) draftIds.push(String(task.task_id));
     const success = task.result === "done" && task.ok === 1;
     const state = success
       ? "verified"
@@ -157,7 +158,7 @@ function cohort(host: DatabaseSync, db: DatabaseSync, city: string, start: numbe
     verified++;
     if (Number(task.n) > 1) resumedVerified++;
     finished.push(Math.max(0, Number(task.finished_at) - Number(task.firstAt)));
-    if (task.kind === "draft") {
+    if (isDraftTask) {
       drafts += Number(task.outputs);
       if (task.firstDraft !== null) first.push(Math.max(0, Number(task.firstDraft) - Number(task.firstAt)));
     }

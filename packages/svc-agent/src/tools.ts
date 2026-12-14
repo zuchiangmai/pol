@@ -11,7 +11,6 @@ import {
   asObject,
   type CityServiceHub,
   drawCityImage,
-  fetchPublic,
   type GeneratedImage,
   IMAGE_ASPECTS,
   type ImageRequest,
@@ -32,14 +31,9 @@ import {
   HostAttachmentStore,
   type HostModelCallInput,
   type HostModelCallOutput,
-  inspectDeckFile,
-  inspectPresentationLink,
-  type PresentationReader,
-  synthesizeDeckArticle,
   type TranscribeAudioFn,
   transcribeHostAudio,
 } from "./deck-audio.ts";
-import { eventRequest } from "./event-request.ts";
 import type { RunLease } from "./inbox.ts";
 import { AgentInterruption } from "./interruption.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
@@ -56,7 +50,6 @@ import {
   DRAFT_TAINT_WARNING,
   type FlowDecision,
   intersectReaderScopes,
-  observeRecord,
   PUBLIC_SCOPE,
   type ReaderScope,
   SessionTaintTracker,
@@ -489,6 +482,20 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     return intersectReaderScopes(tracked, external);
   };
 
+  const observeAndLockEgress = async (
+    ctx: ToolRunContext,
+    records: ReadonlyArray<{ readonly by: string; readonly type: string; readonly body?: Record<string, unknown> }>,
+  ): Promise<void> => {
+    if (records.length === 0) return;
+    const wasTainted = resolveScope(ctx).kind === "readers";
+    for (const rec of records) {
+      taint.observe(ctx.jobId, rec);
+    }
+    if (!wasTainted && resolveScope(ctx).kind === "readers") {
+      await opts.getSandbox()?.restrictEgress?.(ctx.jobId);
+    }
+  };
+
   const storeBlob = async (ctx: ToolRunContext, bytes: Uint8Array, mime: string): Promise<KeptBlobRef> => {
     let kept: KeptBlobRef;
     const keepFn = ctx.keepBlob ?? opts.keepBlob;
@@ -520,7 +527,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     return 0;
   };
 
-  const readAuthorizedHostBlob = (ctx: ToolRunContext, rawCid: string): Uint8Array | undefined => {
+  const readAuthorizedHostBlob = async (ctx: ToolRunContext, rawCid: string): Promise<Uint8Array | undefined> => {
     if (!opts.storage) return undefined;
     let cid: Cid;
     try {
@@ -590,10 +597,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       throw new SvcFailure("deny", "blob belongs to another user's private record");
     }
     if (!sawPublic && readableRecords.length > 0) {
-      for (const rec of readableRecords) {
-        taint.observe(ctx.jobId, rec);
-        observeRecord(PUBLIC_SCOPE, rec);
-      }
+      await observeAndLockEgress(ctx, readableRecords);
     }
     return bytes;
   };
@@ -687,7 +691,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       if (!opts.storage || (ctx.allowedPlugins && !ctx.allowedPlugins.includes("archive")))
         throw new SvcFailure("deny", "Archive is unavailable.");
       const raw = typeof input.event === "string" ? input.event.trim() : "";
-      const slug = eventRequest(raw.includes("/") ? raw : `/archive/e/${raw}`).slug;
+      const candidate = raw.includes("/") ? raw : raw ? `/archive/e/${raw}` : "";
+      const slug = candidate ? /\/archive\/e\/([a-zA-Z0-9_-]+)(?=$|[^a-zA-Z0-9_-])/i.exec(candidate)?.[1] : undefined;
       if (raw && !slug) throw new SvcFailure("bad", "Provide the Archive event link.");
       const is = ctx.is ?? opts.is;
       return eventMaterials(
@@ -806,14 +811,17 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
       const hasMore = matches.length > limit;
       const records = hasMore ? matches.slice(0, limit) : matches;
-      for (const rec of records) {
-        const bodyObj = asObject(rec.body);
-        taint.observe(ctx.jobId, {
-          by: rec.by,
-          type: rec.type,
-          ...(bodyObj ? { body: bodyObj } : {}),
-        });
-      }
+      await observeAndLockEgress(
+        ctx,
+        records.map((rec) => {
+          const bodyObj = asObject(rec.body);
+          return {
+            by: rec.by,
+            type: rec.type,
+            ...(bodyObj ? { body: bodyObj } : {}),
+          };
+        }),
+      );
       const last = records[records.length - 1];
       return hasMore && last ? { records, nextCursor: encodeSearchCursor(last.by, last.type, last.key) } : { records };
     },
@@ -850,11 +858,13 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       if (!bytes) return { found: false };
       const decoded = toJsonSafe(decode(bytes));
       const bodyObj = asObject(decoded);
-      taint.observe(ctx.jobId, {
-        by,
-        type,
-        ...(bodyObj ? { body: bodyObj } : {}),
-      });
+      await observeAndLockEgress(ctx, [
+        {
+          by,
+          type,
+          ...(bodyObj ? { body: bodyObj } : {}),
+        },
+      ]);
       return {
         found: true,
         by,
@@ -995,7 +1005,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       },
     },
     needsApproval: false,
+    destination: "public",
     async execute(input, ctx) {
+      assertCanFlowTo(resolveScope(ctx), "public");
       const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
       if (!prompt) throw new Error("draw_illustration requires a non-empty prompt");
       const rawAspect = typeof input.aspect === "string" && input.aspect.trim() !== "" ? input.aspect.trim() : "16:9";
@@ -1121,7 +1133,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (title.length > 300) throw new Error("Shorten your draft title to 300 characters.");
         if (summary.length > 1000) throw new Error("Shorten your draft summary to 1000 characters.");
         if (kind !== "post_article" || rawFiles.length) throw new Error("Use only the provided assets in two post_article editions.");
-        const raw = !source.audio && source.transcript ? readAuthorizedHostBlob(ctx, source.transcript) : undefined;
+        const raw = !source.audio && source.transcript ? await readAuthorizedHostBlob(ctx, source.transcript) : undefined;
         const segs = raw ? readTranscript(raw)?.segs : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
         const archiveUrl = recapArchiveUrl(ctx.citySite, (ctx.attachments ?? attachments).readFile(ctx.jobId, "inputs/session.json"));
         const withSummary =
@@ -1887,45 +1899,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     throw new Error(`staged attachment "${rawPath}" not found`);
   };
 
-  const inspectDeckTool: AgentTool = {
-    name: "inspect_deck",
-    description:
-      "Read slide order, text, notes and visuals from PowerPoint, PDF, Keynote, Google Slides or Gamma. Use path for an attachment, cid for a file, or url for public presentations with web access. If access or export is needed, request a PDF or PPTX, never invent content.",
-    needsApproval: false,
-    parameters: {
-      type: "object",
-      properties: {
-        path: { type: "string", description: "Staged attachment path such as `/workspace/inputs/talk.pptx` or `inputs/talk.pdf`." },
-        cid: { type: "string", description: "Host blob CID of a presentation." },
-        url: { type: "string", description: "A public Google Slides, Gamma or Keynote presentation." },
-        title: { type: "string", description: "Optional presentation title override." },
-      },
-    },
-    async execute(input, ctx) {
-      const pathArg = typeof input.path === "string" && input.path.trim() !== "" ? input.path.trim() : undefined;
-      const cidArg = typeof input.cid === "string" && input.cid.trim() !== "" ? input.cid.trim() : undefined;
-      const titleArg = typeof input.title === "string" && input.title.trim() !== "" ? input.title.trim() : undefined;
-      const url = typeof input.url === "string" ? input.url.trim() : "";
-      if ([url, cidArg, pathArg].filter(Boolean).length !== 1) throw new Error("inspect_deck requires exactly one of path, cid or url");
-      const read: PresentationReader = (target, options) => {
-        if (!ctx.allowedTools?.has("web_fetch"))
-          throw new SvcFailure("deny", "Web access is unavailable. Attach the presentation instead.");
-        assertCanFlowTo(resolveScope(ctx), "public");
-        consumeWebCallBudget(ctx);
-        return fetchPublic(target, options);
-      };
-      const options = {
-        read,
-        ...(titleArg ? { title: titleArg } : {}),
-        keepBlob: (bytes: Uint8Array, mime: string) => storeBlob(ctx, bytes, mime),
-      };
-      if (url) return inspectPresentationLink({ ...options, url });
-      const bytes = pathArg ? await readStagedOrWorkspaceFile(ctx, pathArg) : cidArg ? readAuthorizedHostBlob(ctx, cidArg) : undefined;
-      if (!bytes) throw new SvcFailure("none", "The presentation is unavailable.");
-      return inspectDeckFile({ ...options, bytes, ...(pathArg ? { fileName: pathArg } : {}) });
-    },
-  };
-
   const activeRecordings = new Map<string, Promise<unknown>>();
   const transcribeAudioTool: AgentTool = {
     name: "transcribe_audio",
@@ -1970,6 +1943,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           ...(mime ? { mime } : {}),
           attachments: activeAttachments,
           readBlob: (c) => readAuthorizedHostBlob(ctx, c),
+          assertExternalAllowed: () => assertCanFlowTo(resolveScope(ctx), "public"),
           ...((ctx.transcribeAudio ?? opts.transcribeAudio) ? { transcribeAudio: ctx.transcribeAudio ?? opts.transcribeAudio } : {}),
           ...((ctx.hub ?? opts.hub) ? { hub: ctx.hub ?? opts.hub } : {}),
           signal: ctx.signal,
@@ -1978,7 +1952,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         const active = activeRecordings.get(ctx.jobId);
         if (active) return active;
         const prepare = async () => {
-          const raw = source.transcript ? readAuthorizedHostBlob(ctx, source.transcript) : undefined;
+          const raw = source.transcript ? await readAuthorizedHostBlob(ctx, source.transcript) : undefined;
           await prepareRecapRecording(source, activeAttachments, ctx.jobId, transcribe, raw ? readTranscript(raw)?.segs : undefined);
           const result = recordingFile(activeAttachments, ctx.jobId);
           if (!result) throw new Error("No speech was found in this recording.");
@@ -2002,100 +1976,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         text: res.text,
         segments: res.segments,
       };
-    },
-  };
-
-  const synthesizeDeckArticleTool: AgentTool = {
-    name: "synthesize_deck_article",
-    description:
-      "Run the complete server-host Illustrated Deck + Audio synthesis pipeline: extract `.pptx`/`.pdf` slides and mint 16:9 `slideCid` visuals, transcribe the recording or subtitles, align speech timestamps to slide flips (`flips`), build `arcArticle` sections, and register a polished publishable `post_article` deliverable.",
-    needsApproval: false,
-    destination: (input) => (input.deliver === false ? undefined : "public"),
-    parameters: {
-      type: "object",
-      properties: {
-        deckPath: { type: "string", description: "Staged `.pptx` or `.pdf` path such as `/workspace/inputs/slides.pptx`." },
-        deckCid: { type: "string", description: "Host blob CID of a `.pptx` or `.pdf` deck." },
-        audioPath: { type: "string", description: "Staged audio or subtitle path such as `/workspace/inputs/talk.m4a`." },
-        audioCid: { type: "string", description: "Host blob CID of an audio recording or transcript." },
-        transcriptPath: {
-          type: "string",
-          description: "Optional staged subtitle/transcript path (`.srt`, `.vtt`, `.txt`, `.md`, `.json`).",
-        },
-        transcriptText: { type: "string", description: "Optional inline transcript or subtitle text." },
-        title: { type: "string", description: "Optional editorial article title override." },
-        direction: { type: "string", description: "Editorial angle, audience focus, or tone chosen with the owner." },
-        instructions: { type: "string", description: "Additional structural or formatting instructions from the dialogue." },
-        lang: { type: "string", description: "Optional language hint (for example `en` or `zh-Hans`)." },
-        deliver: { type: "boolean", description: "Whether to register the synthesized `post_article` deliverable (defaults to true)." },
-        maxSlideImages: { type: "integer", description: "Maximum slide visual blocks to interleave into the article (1 to 24)." },
-      },
-    },
-    async execute(input, ctx) {
-      const deliver = input.deliver !== false;
-      if (deliver) {
-        assertCanFlowTo(resolveScope(ctx), "public");
-      }
-      const deckPath = typeof input.deckPath === "string" && input.deckPath.trim() !== "" ? input.deckPath.trim() : undefined;
-      const deckCid = typeof input.deckCid === "string" && input.deckCid.trim() !== "" ? input.deckCid.trim() : undefined;
-      const audioPath = typeof input.audioPath === "string" && input.audioPath.trim() !== "" ? input.audioPath.trim() : undefined;
-      const audioCid = typeof input.audioCid === "string" && input.audioCid.trim() !== "" ? input.audioCid.trim() : undefined;
-      const transcriptPath =
-        typeof input.transcriptPath === "string" && input.transcriptPath.trim() !== "" ? input.transcriptPath.trim() : undefined;
-      const transcriptText =
-        typeof input.transcriptText === "string" && input.transcriptText.trim() !== "" ? input.transcriptText : undefined;
-      const title = typeof input.title === "string" && input.title.trim() !== "" ? input.title.trim() : undefined;
-      const direction = typeof input.direction === "string" && input.direction.trim() !== "" ? input.direction.trim() : undefined;
-      const instructions =
-        typeof input.instructions === "string" && input.instructions.trim() !== "" ? input.instructions.trim() : undefined;
-      const lang = typeof input.lang === "string" && input.lang.trim() !== "" ? input.lang.trim() : undefined;
-      const maxSlideImages =
-        typeof input.maxSlideImages === "number" && Number.isFinite(input.maxSlideImages) ? Math.trunc(input.maxSlideImages) : undefined;
-
-      const activeAttachments = ctx.attachments ?? attachments;
-      for (const candidatePath of [deckPath, audioPath, transcriptPath]) {
-        if (candidatePath && !activeAttachments.readFile(ctx.jobId, candidatePath)) {
-          const fallbackBytes = await readStagedOrWorkspaceFile(ctx, candidatePath);
-          const { relPath } = resolveWorkspacePath(candidatePath, false);
-          activeAttachments.stageFiles(ctx.jobId, [{ path: relPath, bytes: fallbackBytes }]);
-        }
-      }
-
-      const activeCallModel = ctx.callModel ?? opts.callModel;
-      const activeTranscribe = ctx.transcribeAudio ?? opts.transcribeAudio;
-      const activeHub = ctx.hub ?? opts.hub;
-
-      return synthesizeDeckArticle({
-        billing: charge(ctx, "transcription"),
-        jobId: ctx.jobId,
-        ...(deckPath ? { deckPath } : {}),
-        ...(deckCid ? { deckCid } : {}),
-        ...(audioPath ? { audioPath } : {}),
-        ...(audioCid ? { audioCid } : {}),
-        ...(transcriptPath ? { transcriptPath } : {}),
-        ...(transcriptText ? { transcriptText } : {}),
-        ...(title ? { title } : {}),
-        ...(direction ? { direction } : {}),
-        ...(instructions ? { instructions } : {}),
-        ...(lang ? { lang } : {}),
-        deliver,
-        ...(maxSlideImages !== undefined ? { maxSlideImages } : {}),
-        attachments: activeAttachments,
-        readBlob: (c) => readAuthorizedHostBlob(ctx, c),
-        keepBlob: (blobBytes, mime) => storeBlob(ctx, blobBytes, mime),
-        ...(activeTranscribe ? { transcribeAudio: activeTranscribe } : {}),
-        ...(activeHub ? { hub: activeHub } : {}),
-        ...(activeCallModel ? { callModel: activeCallModel } : {}),
-        onDeliverableAdded: async (deliverable) => {
-          if (ctx.onDeliverableAdded) {
-            await ctx.onDeliverableAdded(deliverable);
-          } else if (opts.onDeliverableAdded) {
-            await opts.onDeliverableAdded(ctx.jobId, deliverable);
-          }
-        },
-        signal: ctx.signal,
-        now: () => readNow(ctx),
-      });
     },
   };
 
@@ -2237,9 +2117,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     webFetchTool,
     updatePlan,
     askOwner,
-    inspectDeckTool,
     transcribeAudioTool,
-    synthesizeDeckArticleTool,
     drawIllustrationTool,
     declareGoal,
     deliverDraft,

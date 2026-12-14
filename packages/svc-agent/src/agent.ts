@@ -135,6 +135,7 @@ export interface Config {
   readonly sandboxTimeoutMs: Volatile<number>;
   readonly sandboxIdleTtlMs: Volatile<number>;
   readonly sandboxMaxSessions: Volatile<number>;
+  readonly sandboxWarmStandby: Volatile<number>;
   readonly exeIntegrations: Volatile<string>;
 }
 
@@ -169,6 +170,7 @@ export const Config = fields<Config>({
   sandboxTimeoutMs: field.volatile(field.integer(1_000, 600_000, 120_000)),
   sandboxIdleTtlMs: field.volatile(field.integer(5_000, 3_600_000, 600_000)),
   sandboxMaxSessions: field.volatile(field.integer(1, MAX_EXE_POOL_SESSIONS, MAX_EXE_POOL_SESSIONS)),
+  sandboxWarmStandby: field.volatile(field.integer(0, 32, 0)),
   exeIntegrations: field.volatile(field.string("")),
 });
 
@@ -1130,6 +1132,7 @@ function createHostSandbox(
     egress: egressLive,
     sessionIdleTtlMs: config.sandboxIdleTtlMs,
     maxSessions: config.sandboxMaxSessions,
+    warmStandby: config.sandboxWarmStandby,
     ...lifecycle,
     integrations: () => {
       const configured = parseIntegrationList(readLive(config.exeIntegrations));
@@ -1202,7 +1205,7 @@ export function apply(ctx: Context, config: Config): void {
   }, "agent blob sweep");
 
   const hasExeKey = (): boolean => resolveExeSandboxToken(config, root, city) !== undefined;
-  const egressFor = (): ExeEgressPolicy => readLive(config.sandboxEgress) ?? (hasExeKey() ? "all" : "integrations");
+  const egressFor = (): ExeEgressPolicy => readLive(config.sandboxEgress) ?? "integrations";
   const sandboxEgressLive = createVolatile<ExeEgressPolicy>(egressFor());
   const syncSandboxEgress = (): void => {
     updateVolatile(sandboxEgressLive, createVolatile<ExeEgressPolicy>(egressFor()));

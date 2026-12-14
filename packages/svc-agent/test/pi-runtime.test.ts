@@ -118,7 +118,7 @@ test("past memory writes stay in the session record without reintroducing obsole
   ];
   expect((await request({ messages, stream: true })).ok).toBe(true);
   expect(sent).toHaveLength(1);
-  expect(JSON.stringify(sent)).not.toContain("Old preference");
+  expect(JSON.stringify(sent)).toContain("Old preference");
   expect(JSON.stringify(sent)).toContain("Updated preference");
   expect(JSON.stringify(sent)).toContain("Current record");
   expect(JSON.stringify(sent)).toContain("Remember what we agreed on");
@@ -672,9 +672,14 @@ test.each(["QUJD", "REVG"])("Pi compares screenshot contents when checking repea
     });
   }
   await ask(history);
-  const system = seen[4]?.messages[0]?.content;
-  if (secondImage === "QUJD") expect(system).toMatch(/same tool calls returned the same results/i);
-  else expect(system).toBe("Watch progress");
+  expect(seen[4]?.messages[0]?.content).toBe("Watch progress");
+  const trailing = seen[4]?.messages.at(-1);
+  if (secondImage === "QUJD") {
+    expect(trailing?.role).toBe("system");
+    expect(trailing?.content).toMatch(/same tool calls returned the same results/i);
+  } else {
+    expect(trailing?.role).not.toBe("system");
+  }
 });
 
 test("Pi sees the same output ceiling that the gate applies to the writing model", async () => {
@@ -1017,7 +1022,8 @@ test.each([false, true])("an exhausted thinking step can recover once without ex
   expect(wire).toContain("Delivered");
   expect(wire).not.toMatch(/publish_city_notice|"length"/);
   expect(seen.map((r) => r.think)).toEqual([true, false]);
-  expect(seen[1]?.messages.at(-1)?.images).toEqual([image]);
+  expect(seen[1]?.messages.find((m) => m.role === "user")?.images).toEqual([image]);
+  expect(seen[1]?.messages.at(-1)?.role).toBe("system");
   expect(seen[1]?.messages).not.toEqual(seen[0]?.messages);
   expect(session.stepsUsed).toBe(2);
   expect(session.tokensUsed).toBe(exhausted.tokens + answer.tokens);

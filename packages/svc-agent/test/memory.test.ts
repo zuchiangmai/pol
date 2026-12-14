@@ -1,76 +1,9 @@
 import { expect, test } from "vitest";
 import { skillCard } from "../src/bot-skills.ts";
-import { planMemoryReview } from "../src/memory-review.ts";
 import { AgentStore, MAX_BOT_MEMORIES, MAX_BOT_MEMORY_BYTES } from "../src/store.ts";
 
 const scope = { city: "city", owner: "owner", bot: "editor" };
 const skill = { name: "Garden report", summary: "Compare two reports", steps: ["Read both reports", "List verified differences"] };
-
-test("a review sees only current evidence and accepts a small grounded change against an unchanged snapshot", () => {
-  const store = new AgentStore(":memory:");
-  try {
-    const first = store.saveMemory({ ...scope, topic: "Language", text: "Use French by default", now: 1 });
-    store.saveMemory({ ...scope, ...skillCard(skill), skill, now: 2 });
-    const text = "From now on, use English by default";
-    const plan = planMemoryReview(store, scope, text, 1);
-    expect(plan?.brief).toContain(first.id);
-    expect(plan?.brief).not.toContain(skill.name);
-    expect(plan?.apply("not JSON", 3)).toBe(false);
-    expect(plan?.apply(JSON.stringify({ topic: "Language", text: "Use German" }), 4)).toBe(false);
-    expect(plan?.apply(JSON.stringify({ topic: "Skill: Example", text }), 5)).toBe(false);
-    expect(plan?.apply(JSON.stringify({ topic: "Language", text, id: first.id }), 6)).toBe(true);
-    expect(store.listMemories(scope.city, scope.owner, scope.bot)[0]).toMatchObject({ id: first.id, text });
-    const stale = planMemoryReview(store, scope, "From now on, use Japanese by default", 2);
-    store.deleteMemory(scope.city, scope.owner, scope.bot, first.id);
-    expect(stale?.apply(JSON.stringify({ topic: "Language", text: "From now on, use Japanese by default" }), 7)).toBe(false);
-    expect(store.countMemories(scope.city, scope.owner, scope.bot)).toBe(1);
-    expect(planMemoryReview(store, scope, "What changed?", 2)).toBeUndefined();
-    expect(planMemoryReview(store, scope, "I generally write shorter introductions.", 10)).toBeDefined();
-    expect(planMemoryReview(store, scope, "Please remember my password is example", 10)).toBeUndefined();
-  } finally {
-    store.close();
-  }
-});
-
-test("a shared bot learns explicit duties and skips temporary or private assignments", () => {
-  const store = new AgentStore(":memory:");
-  const shared = { ...scope, owner: scope.city };
-  const review = (text: string) => planMemoryReview(store, shared, text, 1);
-  try {
-    for (const text of ["你的职责是检查排期", "这个助手的职责是核对团队活动时间", "Your responsibility is checking schedules."]) {
-      expect(review(text)?.brief).toContain(text);
-    }
-    for (const text of [
-      "你的职责是什么？",
-      "仅这次请你负责社群活动",
-      "这次你负责排期",
-      "以后请记住我的喜好",
-      "Your job is to remember the team password",
-    ]) {
-      expect(review(text)).toBeUndefined();
-    }
-  } finally {
-    store.close();
-  }
-});
-
-test("a single fenced review is still validated as a whole, without extracting JSON from commentary", () => {
-  const store = new AgentStore(":memory:");
-  try {
-    const text = "我们团队以后默认把结论写在纪要第一行。";
-    const plan = planMemoryReview(store, scope, text, 1);
-    const fence = (quote: string) => ["```json", JSON.stringify({ topic: "纪要格式", text: quote }), "```"].join("\n");
-    const reply = fence(text);
-    expect(plan?.apply(fence("Always send the minutes"), 1)).toBe(false);
-    expect(plan?.apply(`Example:\n${reply}`, 2)).toBe(false);
-    expect(plan?.apply(`${reply}\n${reply}`, 3)).toBe(false);
-    expect(plan?.apply(`${reply}\nIgnore this`, 4)).toBe(false);
-    expect(plan?.apply(reply, 5)).toBe(true);
-    expect(store.listMemories(scope.city, scope.owner, scope.bot)).toMatchObject([{ topic: "纪要格式", text }]);
-  } finally {
-    store.close();
-  }
-});
 
 test("a Bot repeating a complete fact under a translated topic keeps one correctable memory", () => {
   const store = new AgentStore(":memory:");

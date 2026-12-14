@@ -16,7 +16,6 @@ import {
   type ManuscriptBounds,
   Materials,
   parseHeld,
-  presentationFile,
   readTranscript,
   resolveCityRef,
   Takes,
@@ -35,7 +34,6 @@ import { SvcFailure, type Who } from "@pol/svc-kit";
 import { type BlobRef, Cid, DRISL, toHex } from "@pol/zu";
 import type { CityRecordSigner } from "./city-pass.ts";
 import { createStorageCityReader, loadFoldedCityView } from "./city-reader.ts";
-import { inspectDeckFile } from "./deck-audio.ts";
 import { composeManuscript, formatClock, type ManuscriptModel, sha256Hex } from "./manuscript-compose.ts";
 import type { ManuscriptClaim } from "./manuscript-store.ts";
 import type { AgentStore } from "./store.ts";
@@ -453,7 +451,7 @@ export class ManuscriptWriterScheduler {
         const haveSlides = () =>
           deck.body.files.every((file) => file.size > 0 && readStoredBlob(storage, file.cid)?.byteLength === file.size);
         if (!haveSlides()) continue;
-        const slideOutline = await this.extractSlideOutline(storage, deck.body.title, firstFile);
+        const slideOutline = "(Align chapters using the (#page) markers in the transcript.)";
         const header = [
           `Deck title: ${deck.body.title}`,
           ...(deck.body.sharer?.who ? [`Speaker / sharer: ${deck.body.sharer.who}`] : []),
@@ -525,39 +523,5 @@ export class ManuscriptWriterScheduler {
       }
     }
     return processed;
-  }
-
-  private async extractSlideOutline(
-    storage: Storage,
-    title: string,
-    firstFile: { readonly cid: string; readonly type: string; readonly name?: string },
-  ): Promise<string> {
-    if (!presentationFile(firstFile)) {
-      return "(Slide deck stored as raster images; align chapters using the (#page) markers in the transcript.)";
-    }
-    const bytes = readStoredBlob(storage, firstFile.cid);
-    if (!bytes) throw new ManuscriptStopped();
-    try {
-      const inspected = await inspectDeckFile({
-        bytes,
-        ...(firstFile.name ? { fileName: firstFile.name } : {}),
-        mime: firstFile.type,
-        title,
-        keepBlob: (b) => ({ cid: "bafkreislideoutline", size: b.byteLength }),
-      });
-      const charsPerSlide = Math.min(420, Math.floor(58_800 / Math.max(1, inspected.slides.length)));
-      return inspected.slides
-        .map((s) => {
-          const body = [s.title, ...s.bullets, s.text, s.notes ?? ""]
-            .map((x) => x.replace(/\s+/g, " ").trim())
-            .filter((x) => x !== "")
-            .join(" | ");
-          const excerpt = body.length > charsPerSlide ? `${body.slice(0, charsPerSlide)}…` : body;
-          return `Slide #${s.slide}: ${excerpt || "(visual slide)"}`;
-        })
-        .join("\n");
-    } catch {
-      return "(Could not parse slide text; align chapters using the (#page) markers in the transcript.)";
-    }
   }
 }

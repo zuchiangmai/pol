@@ -11,15 +11,6 @@ const MAX_STEERS_ITEMS = 64;
 const MAX_WAITING_JOBS = 32;
 const MAX_WAITING_JOBS_PER_PERSON = 4;
 const CAPACITY_BACKOFF_MS = [15_000, 30_000, 60_000, 120_000, 120_000];
-const GREETING = /^(?:你?在[吗嗎么麼]|你好|您好|嗨|hi|hey|hello|are you (?:there|around)|you there)[\s?？!！。.]*$/iu;
-
-function isGreeting(text: string): boolean {
-  const greeting = text
-    .trim()
-    .replace(/^先(?:放下|不谈|不聊)[\p{L}\p{N} ]{1,16}[。！？,，]\s*/u, "")
-    .replace(/[，,]?\s*(?:只|仅)回(?:复)?(?:一个)?[“「"]\p{L}{1,8}[”」"]字?[。！!]*$/u, "");
-  return GREETING.test(greeting);
-}
 
 interface QueueLimits {
   readonly city: string;
@@ -66,7 +57,6 @@ interface Dispatch {
   readonly prompt: string;
   readonly userMessage?: string;
   readonly steers: readonly string[];
-  readonly greeting?: true;
   readonly approval?: { readonly decision: PendingApproval; readonly allow: boolean };
 }
 
@@ -406,8 +396,6 @@ export class AgentInbox {
       );
       const steers = selected.filter((row) => row.kind === "steer").map((row) => String(row.prompt));
       const prompt = primary ? String(primary.prompt) : "";
-      if (primary?.kind !== "approval" && primary?.kind !== "resume" && selected.every((row) => isGreeting(String(row.prompt))))
-        return { prompt, steers, greeting: true };
       if (primary?.kind !== "approval")
         return {
           prompt: primary ? this.store.handoffs.withResults(jobId, prompt) : prompt,

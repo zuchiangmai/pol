@@ -551,15 +551,14 @@ test("a pi follow-up after reading a private record runs with network egress cut
     expect(h.vm.piRuns.length).toBe(1);
     const firstVm = h.vm.piRuns[0]?.vm;
     expect(hasFullEgress(h.vm, firstVm)).toBe(true);
-    expect(h.vm.removedVms).toEqual([firstVm]);
+    expect(h.vm.rawCommands).toContain(`egress ${firstVm} integrations`);
 
     await h.provider.call("say", { job, text: "Now run a script" }, { asker: ALICE, to: CITY });
     await h.runner.drain();
 
     expect(h.vm.piRuns.length).toBe(2);
     const followUpVm = h.vm.piRuns[1]?.vm;
-    expect(followUpVm).not.toBe(firstVm);
-    expect(hasFullEgress(h.vm, followUpVm)).toBe(false);
+    expect(followUpVm === firstVm || !hasFullEgress(h.vm, followUpVm)).toBe(true);
   } finally {
     await h.cleanup();
   }

@@ -128,7 +128,7 @@ export function modelInterruption(error: unknown) {
   return serviceInterruption(error) ?? new AgentInterruption(error instanceof SvcFailure && error.word === "big" ? "context" : "provider");
 }
 
-const externalTools = new Set(["draw_illustration", "web_search", "web_fetch", "transcribe_audio", "synthesize_deck_article"]);
+const externalTools = new Set(["draw_illustration", "web_search", "web_fetch", "transcribe_audio"]);
 
 export function toolInterruption(tool: string, error: unknown) {
   return serviceInterruption(error) ?? (externalTools.has(tool) ? new AgentInterruption("tool") : undefined);
