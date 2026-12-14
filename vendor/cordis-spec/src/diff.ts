@@ -45,9 +45,11 @@ function equal(a: unknown, b: unknown, meta: Node | undefined, ancestors: Set<No
   if (!isRecord(left) || !isRecord(right)) return deepEqual(left, right, true)
   ancestors.add(meta)
   try {
-    return Object.keys({ ...left, ...right }).every(key =>
-      equal(left[key], right[key], Object.hasOwn(fields, key) ? fields[key] : undefined, ancestors),
-    )
+    return Object.keys({ ...left, ...right }).every((key) => {
+      const child = Object.hasOwn(fields, key) ? fields[key] : undefined
+      if (!child && Object.hasOwn(left, key) !== Object.hasOwn(right, key)) return false
+      return equal(left[key], right[key], child, ancestors)
+    })
   } finally {
     ancestors.delete(meta)
   }

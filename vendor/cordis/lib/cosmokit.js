@@ -49,7 +49,7 @@ export function hyphenate(source) {
     return tokenize(source, [45, 95], 45);
 }
 /** Shared config references used by schema validators and plugin runtimes. */
-const write = Symbol.for('cosmokit.volatile.write');
+const volatileWriters = new WeakMap();
 function snapshot(value, ancestors = new Set()) {
     if (typeof value === 'function')
         throw new TypeError('volatile config cannot contain functions');
@@ -77,18 +77,19 @@ function snapshot(value, ancestors = new Set()) {
  */
 export function createVolatile(value) {
     let current = snapshot(value);
-    return Object.freeze({
+    const ref = Object.freeze({
         get: () => current,
-        [write]: (value) => { current = value; },
     });
+    volatileWriters.set(ref, (next) => { current = next; });
+    return ref;
 }
 /**
- * Identify references across ESM/CJS copies of the shared library.
+ * Identify references created by this runtime's volatile protocol.
  * @param value - a parsed config value.
- * @returns whether the value implements the shared reference protocol.
+ * @returns whether the value is a kernel-created volatile reference.
  */
 export function isVolatile(value) {
-    return typeof value === 'object' && value !== null && write in value;
+    return typeof value === 'object' && value !== null && volatileWriters.has(value);
 }
 /**
  * Collect config references without descending into their snapshots or opaque objects.
@@ -122,8 +123,11 @@ export function volatileEntries(value) {
  * @param source - a newly parsed candidate reference.
  */
 export function updateVolatile(target, source) {
-    ;
-    target[write](source.get());
+    const writer = typeof target === 'object' && target !== null ? volatileWriters.get(target) : undefined;
+    if (!writer || !isVolatile(source)) {
+        throw new TypeError('expected volatile config reference');
+    }
+    writer(source.get());
 }
 /** Test values using `instanceof` with a `toStringTag` fallback. */
 function is(type, value) {
@@ -177,7 +181,8 @@ export function deepEqual(a, b, strict) {
                     return true;
                 })
                 ?? ((!strict || [a, b].every(value => Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null))
-                    && Object.keys({ ...a, ...b }).every(key => compare(a[key], b[key])));
+                    && (!strict || Object.keys(a).length === Object.keys(b).length)
+                    && Object.keys(strict ? a : { ...a, ...b }).every(key => (!strict || Object.hasOwn(b, key)) && compare(a[key], b[key])));
         }
         finally {
             ancestors.delete(a);

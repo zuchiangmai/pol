@@ -68,6 +68,7 @@ export declare class ReflectService {
      */
     store: Dict<Impl, symbol>;
     readonly props: Dict<Property>;
+    private _serviceCounts;
     private _implCounter;
     constructor(ctx: Context);
     /**

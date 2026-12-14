@@ -1,5 +1,21 @@
+import { Group } from "@cordisjs/group";
+import { Spec } from "@cordisjs/spec";
 import { Cid } from "@pol/zu";
-import { type Component, Context, Fiber, getTraceable, locate, Service } from "cordis";
+import {
+  type Component,
+  Context,
+  EventsService,
+  Fiber,
+  getTraceable,
+  Logger,
+  LoggerService,
+  locate,
+  ReflectService,
+  RegistryService,
+  Service,
+  symbols,
+} from "cordis";
+import { PolEntry, PolLoader } from "../loader.ts";
 
 /** The members of a service that app plugins may use. */
 export const appSurface: unique symbol = Symbol.for("pol.appSurface");
@@ -38,8 +54,8 @@ function safeEventVerb(
       throw new SandboxError(`${verb} expects a listener function`);
     }
     const wrapped = (...args: unknown[]): unknown => {
-      for (const arg of args) checked(arg, event);
-      return Reflect.apply(listener as (...a: unknown[]) => unknown, undefined, args);
+      const clean = args.map((arg) => checkedDeep(arg, event));
+      return Reflect.apply(listener as (...a: unknown[]) => unknown, undefined, clean);
     };
     const subscribe = Reflect.get(ctx, verb, ctx) as (name: string, fn: (...a: unknown[]) => unknown) => () => boolean;
     const off = Reflect.apply(subscribe, ctx, [event, wrapped]);
@@ -153,23 +169,87 @@ export function facade(
   return view as Context;
 }
 
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) return false;
+  try {
+    return typeof (value as PromiseLike<unknown>).then === "function";
+  } catch {
+    return false;
+  }
+}
+
+function invokeChecked(fn: (...a: unknown[]) => unknown, receiver: unknown, args: unknown[], name: string): unknown {
+  let out: unknown;
+  try {
+    out = Reflect.apply(fn, receiver, args);
+  } catch (err) {
+    checkedDeep(err, name);
+    throw err;
+  }
+  checked(out, name);
+  if (out instanceof Promise || isThenable(out)) {
+    return Promise.resolve(out).then(
+      (v: unknown) => checkedDeep(v, name),
+      (err: unknown) => {
+        checkedDeep(err, name);
+        throw err;
+      },
+    );
+  }
+  return checkedDeep(out, name);
+}
+
 function serviceMember(value: unknown, receiver: unknown, name: string): unknown {
-  if (typeof value !== "function") return checked(value, name);
-  return (...args: unknown[]) => {
-    const out: unknown = Reflect.apply(value, receiver, args);
-    return out instanceof Promise ? out.then((v: unknown) => checked(v, name)) : checked(out, name);
-  };
+  if (typeof value !== "function") return checkedDeep(value, name);
+  return (...args: unknown[]) => invokeChecked(value as (...a: unknown[]) => unknown, receiver, args, name);
+}
+
+function callableNoop(): void {}
+
+function callableProxyTarget(): object {
+  const target = callableNoop.bind(null);
+  delete (target as { length?: number }).length;
+  delete (target as { name?: string }).name;
+  Object.setPrototypeOf(target, null);
+  return target;
 }
 
 function surfaceOf(service: unknown, name: string): unknown {
-  if (service === null || typeof service !== "object") return serviceMember(service, undefined, name);
-  const allowed = new Set(isAppFacing(service) ? service[appSurface] : []);
-  return new Proxy(Object.create(null) as object, {
+  if (service === null || (typeof service !== "object" && typeof service !== "function")) return service;
+  if (
+    Context.is(service) ||
+    service instanceof Context ||
+    service instanceof Fiber ||
+    (typeof CryptoKey !== "undefined" && service instanceof CryptoKey)
+  ) {
+    throw new SandboxError(`service ${name} cannot be exposed to apps`);
+  }
+  const callable = typeof service === "function" ? (service as (...a: unknown[]) => unknown) : undefined;
+  const appFacing = isAppFacing(service);
+  const allowed = new Set(appFacing ? service[appSurface] : []);
+  const target = callable ? callableProxyTarget() : (Object.create(null) as object);
+  return new Proxy(target, {
+    apply(_target, _thisArg, args) {
+      if (!appFacing || !callable) {
+        throw new SandboxError(`service ${name} does not offer invocation to apps`);
+      }
+      return invokeChecked(callable, undefined, args, name);
+    },
+    construct() {
+      throw new SandboxError(`service ${name} cannot be constructed by apps`);
+    },
     get(_target, prop) {
       if (typeof prop !== "string" || !allowed.has(prop)) {
         throw new SandboxError(`service ${name} does not offer ${String(prop)} to apps`);
       }
-      return serviceMember(Reflect.get(service, prop, service), service, name);
+      let member: unknown;
+      try {
+        member = Reflect.get(service, prop, service);
+      } catch (err) {
+        checkedDeep(err, name);
+        throw err;
+      }
+      return serviceMember(member, service, name);
     },
     set(_target, prop) {
       throw new SandboxError(`service ${name} is read-only; cannot set ${String(prop)}`);
@@ -195,63 +275,152 @@ function surfaceOf(service: unknown, name: string): unknown {
   });
 }
 
-function isAppFacing(value: object): value is AppFacing {
-  return Array.isArray((value as Partial<AppFacing>)[appSurface]);
+function isAppFacing(value: object | ((...args: never[]) => unknown)): value is AppFacing {
+  try {
+    const raw: unknown = (value as Partial<AppFacing>)[appSurface];
+    return Array.isArray(raw) && raw.every((item) => typeof item === "string");
+  } catch {
+    return false;
+  }
 }
 
-function isSourceLike(value: unknown): boolean {
-  if (value === null || typeof value !== "object") return false;
-  const candidate = value as { getSnapshot?: unknown; subscribe?: unknown };
-  return typeof candidate.getSnapshot === "function" && typeof candidate.subscribe === "function";
+function readOwnDataProperty(obj: object, key: string, label: string): unknown {
+  let desc: PropertyDescriptor | undefined;
+  try {
+    desc = Object.getOwnPropertyDescriptor(obj, key);
+  } catch {
+    throw new SandboxError(`${label} exposed a revoked or trapping Proxy`);
+  }
+  if (!desc) return undefined;
+  if (desc.get !== undefined || desc.set !== undefined) {
+    throw new SandboxError(`${label} exposed an accessor property ${key}`);
+  }
+  return desc.value;
+}
+
+function readDataMethod(obj: object, key: string, label: string): ((...args: unknown[]) => unknown) | undefined {
+  let current: object | null = obj;
+  while (current !== null) {
+    let desc: PropertyDescriptor | undefined;
+    try {
+      desc = Object.getOwnPropertyDescriptor(current, key);
+    } catch {
+      throw new SandboxError(`${label} exposed a revoked or trapping Proxy`);
+    }
+    if (desc) {
+      if (desc.get !== undefined || desc.set !== undefined) {
+        throw new SandboxError(`${label} exposed an accessor property ${key}`);
+      }
+      return typeof desc.value === "function" ? (desc.value as (...args: unknown[]) => unknown) : undefined;
+    }
+    try {
+      current = Object.getPrototypeOf(current) as object | null;
+    } catch {
+      throw new SandboxError(`${label} exposed a revoked or trapping Proxy`);
+    }
+  }
+  return undefined;
+}
+
+function isSourceLike(value: unknown, label = "source"): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  if (isKernelCoreObject(value)) return false;
+  try {
+    return readDataMethod(value, "getSnapshot", label) !== undefined && readDataMethod(value, "subscribe", label) !== undefined;
+  } catch {
+    return false;
+  }
 }
 
 function isMapFieldLike(value: unknown): boolean {
-  return value !== null && typeof value === "object" && !Array.isArray(value) && (value as { type?: unknown }).type === "map";
+  return (
+    value !== null && typeof value === "object" && !Array.isArray(value) && readOwnDataProperty(value, "type", "command.field") === "map"
+  );
 }
 
 function isCommandSpecLike(value: unknown): boolean {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-  const spec = value as {
-    doc?: unknown;
-    effect?: unknown;
-    args?: unknown;
-    ret?: unknown;
-    errs?: unknown;
-    confirm?: unknown;
-    run?: unknown;
-  };
-  if (typeof spec.doc !== "string") return false;
-  if (spec.effect !== "read" && spec.effect !== "write") return false;
-  if (!isMapFieldLike(spec.args)) return false;
-  if (spec.ret !== undefined && !isMapFieldLike(spec.ret)) return false;
-  if (
-    spec.errs !== undefined &&
-    (spec.errs === null ||
-      typeof spec.errs !== "object" ||
-      Array.isArray(spec.errs) ||
-      !Object.values(spec.errs).every((v) => typeof v === "string"))
-  ) {
+  if (isKernelCoreObject(value)) return false;
+  let doc: unknown;
+  let effect: unknown;
+  let args: unknown;
+  let ret: unknown;
+  let errs: unknown;
+  let confirm: unknown;
+  let run: unknown;
+  try {
+    doc = readOwnDataProperty(value, "doc", "command");
+    effect = readOwnDataProperty(value, "effect", "command");
+    args = readOwnDataProperty(value, "args", "command");
+    ret = readOwnDataProperty(value, "ret", "command");
+    errs = readOwnDataProperty(value, "errs", "command");
+    confirm = readOwnDataProperty(value, "confirm", "command");
+    run = readOwnDataProperty(value, "run", "command");
+  } catch {
     return false;
   }
-  if (spec.confirm !== undefined && typeof spec.confirm !== "boolean" && typeof spec.confirm !== "function") return false;
-  return typeof spec.run === "function";
+  if (typeof doc !== "string") return false;
+  if (effect !== "read" && effect !== "write") return false;
+  try {
+    if (!isMapFieldLike(args)) return false;
+    if (ret !== undefined && !isMapFieldLike(ret)) return false;
+  } catch {
+    return false;
+  }
+  if (errs !== undefined) {
+    if (errs === null || typeof errs !== "object" || Array.isArray(errs)) return false;
+    for (const key of Object.keys(errs)) {
+      try {
+        if (typeof readOwnDataProperty(errs, key, "command.errs") !== "string") return false;
+      } catch {
+        return false;
+      }
+    }
+  }
+  if (confirm !== undefined && typeof confirm !== "boolean" && typeof confirm !== "function") return false;
+  return typeof run === "function";
 }
 
 function isCommandMapSurface(value: unknown): boolean {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-  return Object.values(value).every(isCommandSpecLike);
+  if (isKernelCoreObject(value)) return false;
+  for (const key of Object.keys(value)) {
+    let spec: unknown;
+    try {
+      spec = readOwnDataProperty(value, key, "commands");
+    } catch {
+      return false;
+    }
+    if (!isCommandSpecLike(spec)) return false;
+  }
+  return true;
 }
 
 function isModelSurface(value: unknown): boolean {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-  checked(value, "model");
-  const { sources, tile, commands } = value as { sources?: unknown; tile?: unknown; commands?: unknown };
+  if (isKernelCoreObject(value)) return false;
+  let sources: unknown;
+  let tile: unknown;
+  let commands: unknown;
+  try {
+    sources = readOwnDataProperty(value, "sources", "model");
+    tile = readOwnDataProperty(value, "tile", "model");
+    commands = readOwnDataProperty(value, "commands", "model");
+  } catch {
+    return false;
+  }
   if (sources === null || typeof sources !== "object" || Array.isArray(sources)) return false;
-  return (
-    Object.values(sources).every(isSourceLike) &&
-    (tile === undefined || isSourceLike(tile)) &&
-    (commands === undefined || isCommandMapSurface(commands))
-  );
+  if (isKernelCoreObject(sources)) return false;
+  for (const key of Object.keys(sources)) {
+    let item: unknown;
+    try {
+      item = readOwnDataProperty(sources, key, `model.sources.${key}`);
+    } catch {
+      return false;
+    }
+    if (!isSourceLike(item, `model.sources.${key}`)) return false;
+  }
+  return (tile === undefined || isSourceLike(tile, "model.tile")) && (commands === undefined || isCommandMapSurface(commands));
 }
 
 const NATIVE_ERROR_STACK = Object.getOwnPropertyDescriptor(new Error(), "stack");
@@ -265,6 +434,28 @@ const ALLOWED_PROTOTYPES: ReadonlySet<object> = new Set(
   [
     Object.prototype,
     Array.prototype,
+    Function.prototype,
+    Object.getPrototypeOf(async () => {}),
+    Object.getPrototypeOf(function* () {}),
+    Object.getPrototypeOf(async function* () {}),
+    Map.prototype,
+    Set.prototype,
+    Date.prototype,
+    RegExp.prototype,
+    ArrayBuffer.prototype,
+    DataView.prototype,
+    Int8Array.prototype,
+    Uint8Array.prototype,
+    Uint8ClampedArray.prototype,
+    Int16Array.prototype,
+    Uint16Array.prototype,
+    Int32Array.prototype,
+    Uint32Array.prototype,
+    Float32Array.prototype,
+    Float64Array.prototype,
+    BigInt64Array.prototype,
+    BigUint64Array.prototype,
+    typeof Buffer !== "undefined" ? Buffer.prototype : undefined,
     Error.prototype,
     TypeError.prototype,
     RangeError.prototype,
@@ -273,9 +464,11 @@ const ALLOWED_PROTOTYPES: ReadonlySet<object> = new Set(
     URIError.prototype,
     EvalError.prototype,
     AggregateError.prototype,
+    (globalThis as { SuppressedError?: { prototype?: object } }).SuppressedError?.prototype,
     SandboxError.prototype,
-    Uint8Array.prototype,
     Cid.prototype,
+    typeof URL !== "undefined" ? URL.prototype : undefined,
+    typeof URLSearchParams !== "undefined" ? URLSearchParams.prototype : undefined,
     typeof AbortSignal !== "undefined" ? AbortSignal.prototype : undefined,
     typeof DOMException !== "undefined" ? DOMException.prototype : undefined,
   ].filter((p): p is object => typeof p === "object" && p !== null),
@@ -340,6 +533,7 @@ function checkedBytes(value: Uint8Array, name: string, seen: Map<object, unknown
 function checkedDeep(value: unknown, name: string, seen = new Map<object, unknown>()): unknown {
   checked(value, name);
   if (value === null || (typeof value !== "object" && typeof value !== "function")) return value;
+  if (ALLOWED_PROTOTYPES.has(value)) return value;
   if (seen.has(value)) return seen.get(value);
   seen.set(value, value);
   if (value instanceof WeakMap || value instanceof WeakSet) {
@@ -493,35 +687,90 @@ function checkedDeep(value: unknown, name: string, seen = new Map<object, unknow
   return value;
 }
 
-function wrapCommandMap(name: string, commands: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [cmdName, rawSpec] of Object.entries(commands)) {
-    const spec = rawSpec as {
-      readonly doc: string;
-      readonly effect: string;
-      readonly args: object;
-      readonly ret?: object;
-      readonly errs?: Record<string, string>;
-      readonly confirm?: boolean | ((...a: unknown[]) => unknown);
-      readonly run: (...a: unknown[]) => unknown;
+function wrapSource(
+  source: object,
+  label: string,
+  readOnly: boolean,
+): { readonly getSnapshot: () => unknown; readonly subscribe: (listener: () => void) => () => void } {
+  if (isKernelCoreObject(source)) {
+    throw new SandboxError(`${label} cannot expose a kernel object`);
+  }
+  if (readOnly && "set" in source) {
+    throw new SandboxError(`${label} must be a read-only Source`);
+  }
+  const getSnapshotFn = readDataMethod(source, "getSnapshot", label);
+  const subscribeFn = readDataMethod(source, "subscribe", label);
+  if (!getSnapshotFn || !subscribeFn) {
+    throw new SandboxError(`${label} must be a Source`);
+  }
+  const wrapped = Object.create(null) as {
+    getSnapshot: () => unknown;
+    subscribe: (listener: () => void) => () => void;
+  };
+  wrapped.getSnapshot = () => {
+    let out: unknown;
+    try {
+      out = Reflect.apply(getSnapshotFn, source, []);
+    } catch (err) {
+      checkedDeep(err, label);
+      throw err;
+    }
+    return checkedDeep(out, label);
+  };
+  wrapped.subscribe = (listener: () => void) => {
+    if (typeof listener !== "function") {
+      throw new SandboxError(`${label}.subscribe expects a listener function`);
+    }
+    let off: unknown;
+    try {
+      off = Reflect.apply(subscribeFn, source, [listener]);
+    } catch (err) {
+      checkedDeep(err, label);
+      throw err;
+    }
+    if (typeof off !== "function") {
+      throw new SandboxError(`${label}.subscribe must return a disposer function`);
+    }
+    return () => {
+      try {
+        Reflect.apply(off as () => unknown, undefined, []);
+      } catch (err) {
+        checkedDeep(err, label);
+        throw err;
+      }
     };
+  };
+  return Object.freeze(wrapped);
+}
+
+function wrapCommandMap(name: string, commands: Record<string, unknown>): Record<string, unknown> {
+  const out = Object.create(null) as Record<string, unknown>;
+  for (const cmdName of Object.keys(commands)) {
+    const rawSpec = readOwnDataProperty(commands, cmdName, `${name}.commands`) as object;
     const label = `${name}.commands.${cmdName}`;
-    checkedDeep(spec.args, label);
-    if (spec.ret !== undefined) checkedDeep(spec.ret, label);
-    if (spec.errs !== undefined) checkedDeep(spec.errs, label);
+    const doc = readOwnDataProperty(rawSpec, "doc", label) as string;
+    const effect = readOwnDataProperty(rawSpec, "effect", label) as string;
+    const argsSpec = readOwnDataProperty(rawSpec, "args", label) as object;
+    const retSpec = readOwnDataProperty(rawSpec, "ret", label) as object | undefined;
+    const errsSpec = readOwnDataProperty(rawSpec, "errs", label) as Record<string, string> | undefined;
+    const confirmSpec = readOwnDataProperty(rawSpec, "confirm", label) as boolean | ((...a: unknown[]) => unknown) | undefined;
+    const runSpec = readOwnDataProperty(rawSpec, "run", label) as (...a: unknown[]) => unknown;
+    checkedDeep(argsSpec, label);
+    if (retSpec !== undefined) checkedDeep(retSpec, label);
+    if (errsSpec !== undefined) checkedDeep(errsSpec, label);
     const wrappedConfirm =
-      typeof spec.confirm === "function"
+      typeof confirmSpec === "function"
         ? (args: unknown) => {
             const cleanArgs = checkedDeep(args, label);
             let res: unknown;
             try {
-              res = Reflect.apply(spec.confirm as (a: unknown) => unknown, spec, [cleanArgs]);
+              res = Reflect.apply(confirmSpec, rawSpec, [cleanArgs]);
             } catch (err) {
               checkedDeep(err, label);
               throw err;
             }
-            if (res instanceof Promise) {
-              return res.then(
+            if (res instanceof Promise || isThenable(res)) {
+              return Promise.resolve(res).then(
                 (v: unknown) => checkedDeep(v, label),
                 (err: unknown) => {
                   checkedDeep(err, label);
@@ -531,87 +780,185 @@ function wrapCommandMap(name: string, commands: Record<string, unknown>): Record
             }
             return checkedDeep(res, label);
           }
-        : spec.confirm;
-    out[cmdName] = Object.freeze({
-      doc: spec.doc,
-      effect: spec.effect,
-      args: spec.args,
-      ...(spec.ret !== undefined ? { ret: spec.ret } : {}),
-      ...(spec.errs !== undefined ? { errs: spec.errs } : {}),
-      ...(wrappedConfirm !== undefined ? { confirm: wrappedConfirm } : {}),
-      async run(args: unknown, env?: unknown) {
-        const cleanArgs = checkedDeep(args, label);
-        const cleanEnv = env !== undefined ? checkedDeep(env, label) : undefined;
-        let pending: unknown;
-        try {
-          pending = Reflect.apply(spec.run, spec, env === undefined ? [cleanArgs] : [cleanArgs, cleanEnv]);
-        } catch (err) {
+        : confirmSpec;
+    const entry = Object.create(null) as Record<string, unknown>;
+    entry.doc = doc;
+    entry.effect = effect;
+    entry.args = argsSpec;
+    if (retSpec !== undefined) entry.ret = retSpec;
+    if (errsSpec !== undefined) entry.errs = errsSpec;
+    if (wrappedConfirm !== undefined) entry.confirm = wrappedConfirm;
+    entry.run = async (args: unknown, env?: unknown) => {
+      const cleanArgs = checkedDeep(args, label);
+      const cleanEnv = env !== undefined ? checkedDeep(env, label) : undefined;
+      let pending: unknown;
+      try {
+        pending = Reflect.apply(runSpec, rawSpec, env === undefined ? [cleanArgs] : [cleanArgs, cleanEnv]);
+      } catch (err) {
+        checkedDeep(err, label);
+        throw err;
+      }
+      return Promise.resolve(pending).then(
+        (v: unknown) => checkedDeep(v, label),
+        (err: unknown) => {
           checkedDeep(err, label);
           throw err;
-        }
-        return Promise.resolve(pending).then(
-          (v: unknown) => checkedDeep(v, label),
-          (err: unknown) => {
-            checkedDeep(err, label);
-            throw err;
-          },
-        );
-      },
-    });
+        },
+      );
+    };
+    out[cmdName] = Object.freeze(entry);
   }
   return Object.freeze(out);
 }
 
-function wrapModelSurface(name: string, surface: unknown): unknown {
-  const obj = surface as { commands?: unknown };
-  if (obj.commands === undefined) return surface;
-  const wrappedCommands = wrapCommandMap(name, obj.commands as Record<string, unknown>);
-  return Object.defineProperties(Object.create(Object.getPrototypeOf(surface) as object | null), {
-    ...Object.getOwnPropertyDescriptors(surface),
-    commands: { value: wrappedCommands, enumerable: true, configurable: false, writable: false },
-  });
+function wrapModelSurface(name: string, surface: unknown): object {
+  const obj = surface as object;
+  const rawSources = readOwnDataProperty(obj, "sources", name) as object;
+  const rawTile = readOwnDataProperty(obj, "tile", name);
+  const rawCommands = readOwnDataProperty(obj, "commands", name);
+  const cleanSources = Object.create(null) as Record<string, unknown>;
+  for (const key of Object.keys(rawSources)) {
+    const member = readOwnDataProperty(rawSources, key, `${name}.sources.${key}`) as object;
+    cleanSources[key] = wrapSource(member, `${name}.sources.${key}`, false);
+  }
+  const out = Object.create(null) as Record<string, unknown>;
+  out.sources = Object.freeze(cleanSources);
+  if (rawTile !== undefined) {
+    out.tile = wrapSource(rawTile as object, `${name}.tile`, false);
+  }
+  if (rawCommands !== undefined) {
+    out.commands = wrapCommandMap(name, rawCommands as Record<string, unknown>);
+  }
+  for (const key of Object.keys(obj)) {
+    if (key === "sources" || key === "tile" || key === "commands") continue;
+    const member = readOwnDataProperty(obj, key, `${name}.${key}`);
+    const label = `${name}.${key}`;
+    if (typeof member === "function") {
+      checkedDeep(member, label);
+      out[key] = (...args: unknown[]) => {
+        const cleanArgs = args.map((arg) => checkedDeep(arg, label));
+        return invokeChecked(member as (...a: unknown[]) => unknown, obj, cleanArgs, label);
+      };
+    } else {
+      out[key] = checkedDeep(member, label);
+    }
+  }
+  return Object.freeze(out);
 }
 
-function isReadOnlySource(value: unknown): boolean {
-  if (value === null || typeof value !== "object" || "set" in value) return false;
-  return isSourceLike(value);
+function isReadOnlySource(value: unknown, label = "source"): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  try {
+    if ("set" in value) return false;
+  } catch {
+    return false;
+  }
+  return isSourceLike(value, label);
 }
 
 function domainSurface(name: string, surface: unknown): object {
   if (surface === null || typeof surface !== "object" || Array.isArray(surface)) {
     throw new SandboxError(`${name} must be an object`);
   }
-  checked(surface, name);
-  if (isAppFacing(surface)) return surface;
-  if (isReadOnlySource(surface)) {
-    const src = surface as { getSnapshot(): unknown; subscribe(fn: () => void): () => void };
-    checked(src.getSnapshot(), name);
-    return Object.freeze({
-      getSnapshot: () => src.getSnapshot(),
-      subscribe: (fn: () => void) => src.subscribe(fn),
-      [appSurface]: Object.freeze(["getSnapshot", "subscribe"]),
-    });
+  if (isKernelCoreObject(surface)) {
+    throw new SandboxError(`service ${name} cannot expose a kernel object`);
+  }
+  if (isReadOnlySource(surface, name)) {
+    const wrapped = wrapSource(surface, name, true);
+    wrapped.getSnapshot();
+    const out = Object.create(null) as Record<string | symbol, unknown>;
+    out.getSnapshot = wrapped.getSnapshot;
+    out.subscribe = wrapped.subscribe;
+    out[appSurface] = Object.freeze(["getSnapshot", "subscribe"]);
+    return Object.freeze(out);
   }
   const keys = Object.keys(surface);
+  const out = Object.create(null) as Record<string | symbol, unknown>;
   for (const key of keys) {
-    const member: unknown = (surface as Record<string, unknown>)[key];
-    if (!isReadOnlySource(member)) {
+    const member = readOwnDataProperty(surface, key, name);
+    if (!isReadOnlySource(member, `${name}.${key}`)) {
       throw new SandboxError(`service ${name} member ${key} must be a read-only Source`);
     }
-    checked((member as { getSnapshot(): unknown }).getSnapshot(), name);
+    const wrapped = wrapSource(member as object, `${name}.${key}`, true);
+    wrapped.getSnapshot();
+    out[key] = wrapped;
   }
-  return Object.freeze({
-    ...(surface as Record<string, unknown>),
-    [appSurface]: Object.freeze(keys),
-  });
+  out[appSurface] = Object.freeze([...keys]);
+  return Object.freeze(out);
+}
+
+function isKernelCoreObject(value: unknown): boolean {
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) return false;
+  try {
+    if (Reflect.get(value, symbols.original) !== undefined) return true;
+    if (Reflect.get(value, symbols.shadow) !== undefined) return true;
+    if (Reflect.get(value, Context.root) !== undefined) return true;
+    if (Context.is(value) || value instanceof Context) return true;
+    if (value instanceof Fiber) return true;
+    if (value instanceof Service) return true;
+    if (typeof value === "function" && value.prototype instanceof Service) return true;
+    if (
+      value instanceof RegistryService ||
+      value instanceof ReflectService ||
+      value instanceof EventsService ||
+      value instanceof LoggerService ||
+      value instanceof Logger
+    ) {
+      return true;
+    }
+    if (value instanceof PolLoader || value instanceof PolEntry || value instanceof Spec || value instanceof Group) {
+      return true;
+    }
+    if (typeof CryptoKey !== "undefined" && value instanceof CryptoKey) return true;
+    if (Reflect.get(value, "constructor") === LoggerService) return true;
+  } catch {
+    return true;
+  }
+  return false;
 }
 
 function checked(value: unknown, name: string): unknown {
-  if (value instanceof Context) throw new SandboxError(`service ${name} returned a Context`);
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) return value;
+  let original: unknown;
+  let tracker: unknown;
+  let shadow: unknown;
+  let rootCtx: unknown;
+  try {
+    original = Reflect.get(value, symbols.original);
+    tracker = Reflect.get(value, symbols.tracker);
+    shadow = Reflect.get(value, symbols.shadow);
+    rootCtx = Reflect.get(value, Context.root);
+  } catch {
+    throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+  }
+  if (original !== undefined || tracker !== undefined || shadow !== undefined || rootCtx !== undefined) {
+    throw new SandboxError(`service ${name} returned a kernel proxy or tracked service`);
+  }
+  let isCtx = false;
+  let isSvc = false;
+  let ctor: unknown;
+  try {
+    isCtx = Context.is(value) || value instanceof Context;
+    isSvc = value instanceof Service || (typeof value === "function" && value.prototype instanceof Service);
+    ctor = Reflect.get(value, "constructor");
+  } catch {
+    throw new SandboxError(`service ${name} exposed a revoked or trapping Proxy`);
+  }
+  if (isCtx) throw new SandboxError(`service ${name} returned a Context`);
   if (value instanceof Fiber) throw new SandboxError(`service ${name} returned a Fiber`);
-  if (value instanceof Service) throw new SandboxError(`service ${name} returned a Service`);
-  if (typeof value === "function" && value.prototype instanceof Service) {
-    throw new SandboxError(`service ${name} returned a Service`);
+  if (isSvc) throw new SandboxError(`service ${name} returned a Service`);
+  if (
+    value instanceof RegistryService ||
+    value instanceof ReflectService ||
+    value instanceof EventsService ||
+    value instanceof LoggerService ||
+    value instanceof Logger ||
+    ctor === LoggerService
+  ) {
+    throw new SandboxError(`service ${name} returned a kernel service`);
+  }
+  if (value instanceof PolLoader || value instanceof PolEntry || value instanceof Spec || value instanceof Group) {
+    throw new SandboxError(`service ${name} returned a loader handle`);
   }
   if (typeof CryptoKey !== "undefined" && value instanceof CryptoKey) throw new SandboxError(`service ${name} returned a CryptoKey`);
   return value;
@@ -629,31 +976,60 @@ export function guarded(component: unknown, name: string, options: { readonly al
     const { optional, ...rest } = declared(fn, name);
     return { ...rest, name, apply: (ctx: Context, config: unknown) => fn(facade(ctx, optional, APP_EVENTS, modelName), config) };
   }
-  if (component !== null && typeof component === "object" && typeof (component as AppPlugin).apply === "function") {
+  if (component !== null && typeof component === "object") {
     const object = component as AppPlugin;
-    const { optional, ...rest } = declared(object, name);
-    return { ...rest, name, apply: (ctx: Context, config: unknown) => object.apply(facade(ctx, optional, APP_EVENTS, modelName), config) };
+    const applyFn: unknown = object.apply;
+    if (typeof applyFn === "function") {
+      const { optional, ...rest } = declared(object, name);
+      return {
+        ...rest,
+        name,
+        apply: (ctx: Context, config: unknown) => Reflect.apply(applyFn, object, [facade(ctx, optional, APP_EVENTS, modelName), config]),
+      };
+    }
   }
   throw new SandboxError(`${name} does not export a plugin`);
 }
 
+function serviceList(value: unknown, label: string): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new SandboxError(`${label} is not a list of service names`);
+  }
+  const out: string[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    const item: unknown = value[i];
+    if (typeof item !== "string") {
+      throw new SandboxError(`${label} is not a list of service names`);
+    }
+    out.push(item);
+  }
+  return out;
+}
+
 function declared(source: Declared, name: string): Declared & { optional: readonly string[] } {
   const inject: unknown = source.inject;
-  const split = inject !== null && typeof inject === "object" && !Array.isArray(inject) && ("required" in inject || "optional" in inject);
-  const names = (value: unknown, which: string): string[] => {
-    if (value === undefined) return [];
-    if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) {
-      throw new SandboxError(`${name}: inject.${which} is not a list of service names`);
+  const config = source.Config;
+  let required: string[] | undefined;
+  let optional: string[] = [];
+  if (inject === undefined) {
+    required = undefined;
+  } else if (Array.isArray(inject)) {
+    required = serviceList(inject, `${name}: inject`);
+  } else if (inject !== null && typeof inject === "object") {
+    const keys = Reflect.ownKeys(inject);
+    if (!keys.every((k) => k === "required" || k === "optional")) {
+      throw new SandboxError(`${name}: inject must be a list of service names or { required?, optional? }`);
     }
-    return [...value];
-  };
+    const split = inject as { required?: unknown; optional?: unknown };
+    required = serviceList(split.required, `${name}: inject.required`);
+    optional = serviceList(split.optional, `${name}: inject.optional`);
+  } else {
+    throw new SandboxError(`${name}: inject must be a list of service names or { required?, optional? }`);
+  }
   return {
-    ...(split
-      ? { inject: names((inject as { required?: unknown }).required, "required") }
-      : source.inject === undefined
-        ? {}
-        : { inject: source.inject }),
-    ...(source.Config === undefined ? {} : { Config: source.Config }),
-    optional: split ? names((inject as { optional?: unknown }).optional, "optional") : [],
+    ...(required === undefined ? {} : { inject: required }),
+    ...(config === undefined ? {} : { Config: config }),
+    optional,
   };
 }

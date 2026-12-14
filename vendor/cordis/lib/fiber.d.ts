@@ -112,6 +112,7 @@ export declare class Fiber<T = unknown> {
     private _remove;
     private _configRevision;
     private _effectiveConfig;
+    private _draining;
     /** @experimental */
     constructor(parent: Context, config: any, inject: Dict<any>, runtime: Component.Runtime | null, options?: Fiber.Options);
     /** Current lifecycle state of this fiber. */
@@ -201,6 +202,7 @@ export declare class Fiber<T = unknown> {
     protected _result(): T | undefined;
     restart(): Promise<void>;
     update(config: any, noCommit?: boolean): Promise<void>;
+    private _hasUpdateHandlers;
     private _commitUpdate;
 }
 export declare class ComponentFiber<T = unknown> extends Fiber<T> implements PromiseLike<T | undefined> {

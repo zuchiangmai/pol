@@ -1,5 +1,3 @@
-import { valueMap } from './cosmokit.ts'
-
 export interface SourceLocation {
   filename: string
   line: number
@@ -27,11 +25,39 @@ export function evaluate(_ctx: object, _expr: string): never {
   throw new Error('pol does not evaluate expressions in config')
 }
 
+function isPlainObject(value: object): boolean {
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
 export function interpolate(_ctx: object, value: any, _path?: PropertyKey[], _locate?: (path: PropertyKey[], offset?: number) => SourceLocation | undefined, _getStack?: () => string[]): any {
-  if (isRawValue(value)) return value.__rawValue
-  if (!value || typeof value !== 'object') return value
-  if (Array.isArray(value)) return value.map(item => interpolate(_ctx, item))
-  return valueMap(value, item => interpolate(_ctx, item))
+  const seen = new WeakMap<object, unknown>()
+  const walk = (input: any): any => {
+    if (isRawValue(input)) return input.__rawValue
+    if (!input || typeof input !== 'object') return input
+    if (seen.has(input)) return seen.get(input)
+    if (Array.isArray(input)) {
+      const result: unknown[] = new Array(input.length)
+      seen.set(input, result)
+      for (let i = 0; i < input.length; i++) {
+        if (i in input) result[i] = walk(input[i])
+      }
+      return result
+    }
+    if (!isPlainObject(input)) return input
+    const result: Record<string, unknown> = Object.getPrototypeOf(input) === null ? Object.create(null) : {}
+    seen.set(input, result)
+    for (const [key, item] of Object.entries(input)) {
+      Object.defineProperty(result, key, {
+        value: walk(item),
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      })
+    }
+    return result
+  }
+  return walk(value)
 }
 
 export function swap<T extends {}>(target: T, source?: T | null) {

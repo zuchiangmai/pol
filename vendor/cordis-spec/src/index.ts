@@ -274,7 +274,7 @@ export class Spec {
     }
 
     // step 3: inject, rebuilt when the set of names changes
-    if (!this._inject || !deepEqual(next.inject, prev.inject)) {
+    if (!this._inject || !deepEqual(next.inject, prev.inject, true)) {
       if (!this._resolveInject(next.inject)) {
         this._stop()
         if (this._inject) this._start()

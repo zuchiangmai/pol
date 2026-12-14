@@ -23,6 +23,7 @@ export declare class SpecRuntime {
     private _importTask?;
     private _failure?;
     private _updateTask?;
+    private _updateFailed;
     constructor(ctx: Context);
     update(next: SpecConfig): void;
     private _commitVolatile;

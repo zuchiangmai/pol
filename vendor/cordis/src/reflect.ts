@@ -118,7 +118,7 @@ export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl
   while (true) {
     let impl: Impl | undefined
     for (const provision of fiber['provisions']) {
-      if (provision.name === name && provision.ctx[symbols.isolate][name] === key) impl = provision
+      if (provision.name === name && provision.isolate === key) impl = provision
     }
     if (impl) return { impl }
     while (table !== fiber.ctx[symbols.isolate]) {
@@ -208,6 +208,7 @@ export class ReflectService {
    */
   public store: Dict<Impl, symbol> = Object.create(null)
   readonly props: Dict<Property> = Object.create(null)
+  private _serviceCounts: Dict<number> = Object.create(null)
   private _implCounter = 0
 
   constructor(private ctx: Context) {
@@ -274,19 +275,18 @@ export class ReflectService {
   provide(name: string, value?: any, check?: () => boolean): Disposable<Promise<void>>
   provide(name: string, value?: any, check?: () => boolean) {
     return this.ctx.fiber.effect(() => {
-      if (!this.props[name]) {
-        this.props[name] ??= { type: 'service' }
-      } else if (this.props[name].type !== 'service') {
+      if (this.props[name] && this.props[name].type !== 'service') {
         throw new Error(`property "${name}" is already declared as ${this.props[name].type}`)
       }
-      this.props[name] = { type: 'service' }
 
       this.ctx[symbols.root][symbols.isolate][name] ??= Symbol(name)
       const key = this.ctx[symbols.isolate][name]
-      const impl: Impl = { uid: ++this._implCounter, name, value, ctx: this.ctx, check, isolate: key, dependents: new Set() }
       if (this.store[key]) {
         throw new Error(`service "${name}" has been registered at <${this.store[key].ctx.fiber.name}>`)
       }
+      const impl: Impl = { uid: ++this._implCounter, name, value, ctx: this.ctx, check, isolate: key, dependents: new Set() }
+      this.props[name] ??= { type: 'service' }
+      this._serviceCounts[name] = (this._serviceCounts[name] ?? 0) + 1
       this.store[key] = impl
       this.ctx.fiber['provisions'].add(impl)
       if (this.ctx.fiber.isReady) {
@@ -295,15 +295,19 @@ export class ReflectService {
       return async () => {
         if (this.store[impl.isolate] === impl) delete this.store[impl.isolate]
         this.ctx.isolate(name, impl.isolate).reflect.notify([name])
-        // Retired bindings cannot gain new dependents. Wait only for their
-        // cleanup, even if a fiber has left the registry or starts a new load.
         await new Promise<void>((resolve) => {
           impl.release = resolve
           if (!impl.dependents.size) resolve()
         })
         impl.release = undefined
-        // ensure self access before dependencies cleanup
         this.ctx.fiber['provisions'].delete(impl)
+        const remaining = (this._serviceCounts[name] ?? 1) - 1
+        if (remaining <= 0) {
+          delete this._serviceCounts[name]
+          if (this.props[name]?.type === 'service') delete this.props[name]
+        } else {
+          this._serviceCounts[name] = remaining
+        }
       }
     }, `ctx.provide(${JSON.stringify(name)})`)
   }

@@ -160,16 +160,21 @@ export class EventsService {
     })
   }
 
+  private _isInactive(hook: Hook, isInternal: boolean) {
+    return Boolean(hook.removed) || (!isInternal && hook.ctx.fiber['_draining'])
+  }
+
   private _resolve(type: string, args: any[]) {
     const thisArg = typeof args[0] === 'object' || typeof args[0] === 'function' ? args.shift() : null
     const name: string | symbol = args.shift()
-    if ((typeof name !== 'string' || !name.startsWith('internal/')) && this._hooks['internal/dispatch']?.length) {
+    const isInternal = typeof name === 'string' && name.startsWith('internal/')
+    if (!isInternal && this._hooks['internal/dispatch']?.length) {
       this.emit('internal/dispatch', type, name, args, thisArg)
     }
     const filter = thisArg?.[Context.filter]
     const hooks = (this._hooks[name] || [])
-      .filter(hook => hook.global || !filter || filter.call(thisArg, hook.ctx))
-    return [thisArg, hooks, name] as const
+      .filter(hook => !this._isInactive(hook, isInternal) && (hook.global || !filter || filter.call(thisArg, hook.ctx)))
+    return [thisArg, hooks, name, isInternal] as const
   }
 
   /**
@@ -177,9 +182,9 @@ export class EventsService {
    * @deprecated
    */
   dispatch(type: string, args: any[]) {
-    const [thisArg, hooks] = this._resolve(type, args)
+    const [thisArg, hooks, , isInternal] = this._resolve(type, args)
     return hooks.map(hook => (...args: any[]) => {
-      if (hook.removed) {
+      if (this._isInactive(hook, isInternal)) {
         if (type === 'waterfall') return args.at(-1)()
         return
       }
@@ -189,9 +194,9 @@ export class EventsService {
 
   /** @see Context.parallel */
   async parallel(...args: any[]) {
-    const [thisArg, hooks, name] = this._resolve('parallel', args)
+    const [thisArg, hooks, name, isInternal] = this._resolve('parallel', args)
     const results = await Promise.allSettled(hooks.map(async (hook) => {
-      if (!hook.removed) return Reflect.apply(hook.callback, thisArg, args)
+      if (!this._isInactive(hook, isInternal)) return Reflect.apply(hook.callback, thisArg, args)
     }))
     const errors = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
     aggregate(name, errors.map(error => error.reason))
@@ -199,10 +204,10 @@ export class EventsService {
 
   /** @see Context.emit */
   emit(...args: any[]) {
-    const [thisArg, hooks, name] = this._resolve('emit', args)
+    const [thisArg, hooks, name, isInternal] = this._resolve('emit', args)
     const errors: any[] = []
     for (const hook of hooks) {
-      if (hook.removed) continue
+      if (this._isInactive(hook, isInternal)) continue
       try {
         const result = Reflect.apply(hook.callback, thisArg, args)
         if (isObject(result)) {
@@ -217,9 +222,9 @@ export class EventsService {
 
   /** @see Context.serial */
   async serial(...args: any[]) {
-    const [thisArg, hooks] = this._resolve('serial', args)
+    const [thisArg, hooks, , isInternal] = this._resolve('serial', args)
     for (const hook of hooks) {
-      if (hook.removed) continue
+      if (this._isInactive(hook, isInternal)) continue
       const result = await Reflect.apply(hook.callback, thisArg, args)
       if (!isNullable(result)) return result
     }
@@ -227,9 +232,9 @@ export class EventsService {
 
   /** @see Context.bail */
   bail(...args: any[]) {
-    const [thisArg, hooks] = this._resolve('bail', args)
+    const [thisArg, hooks, , isInternal] = this._resolve('bail', args)
     for (const hook of hooks) {
-      if (hook.removed) continue
+      if (this._isInactive(hook, isInternal)) continue
       const result = Reflect.apply(hook.callback, thisArg, args)
       if (!isNullable(result)) return result
     }
@@ -237,11 +242,11 @@ export class EventsService {
 
   /** @see Context.waterfall */
   waterfall(...args: any[]) {
-    const [thisArg, hooks] = this._resolve('waterfall', args)
+    const [thisArg, hooks, , isInternal] = this._resolve('waterfall', args)
     const inner = args.pop()
     let index = 0
     const dispatch = () => {
-      while (hooks[index]?.removed) index++
+      while (hooks[index] && this._isInactive(hooks[index], isInternal)) index++
       const hook = hooks[index++]
       if (!hook) return inner()
       let called = false

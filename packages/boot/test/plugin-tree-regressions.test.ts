@@ -136,4 +136,101 @@ describe("plugin tree and service regressions", () => {
       await root.fiber.dispose();
     }
   });
+
+  it("PolLoader rejects cross-group child ID collisions, invalid group updates, and __rawValue payloads without corrupting store or options", async () => {
+    const root = new Context();
+    const modules = {
+      "mod-legit": async () => ({ name: "legit", apply() {} }),
+      "mod-hijack": async () => ({ name: "hijack", apply() {} }),
+    };
+    await root.use(PolLoader, { modules });
+    try {
+      await root.loader.create({ id: "keys", name: "mod-legit" });
+      const originalSpec = root.loader.resolve("keys").spec;
+
+      await expect(
+        root.loader.create({
+          id: "nested-grp",
+          name: "group",
+          group: true,
+          config: [{ id: "keys", name: "mod-hijack" }],
+        }),
+      ).rejects.toThrow(ConfigError);
+      expect(root.loader.resolve("keys").spec).toBe(originalSpec);
+      expect(root.loader.store["nested-grp"]).toBeUndefined();
+
+      await root.loader.create({ id: "valid-grp", name: "group", group: true, config: [] });
+      await expect(
+        root.loader.update("valid-grp", {
+          config: [
+            { id: "dup", name: "mod-legit" },
+            { id: "dup", name: "mod-hijack" },
+          ],
+        }),
+      ).rejects.toThrow(ConfigError);
+      expect(root.loader.resolve("valid-grp").options.config).toEqual([]);
+
+      await expect(
+        root.loader.update("valid-grp", {
+          config: [{ id: "keys", name: "mod-hijack" }],
+        }),
+      ).rejects.toThrow(ConfigError);
+      expect(root.loader.resolve("keys").spec).toBe(originalSpec);
+      expect(root.loader.resolve("valid-grp").options.config).toEqual([]);
+
+      await expect(root.loader.create({ id: "smuggled", name: "mod-legit", config: { role: { __rawValue: "admin" } } })).rejects.toThrow(
+        ConfigError,
+      );
+      await expect(root.loader.update("keys", { config: { role: { __rawValue: "admin" } } })).rejects.toThrow(ConfigError);
+    } finally {
+      await root.fiber.dispose();
+    }
+  });
+
+  it("PolLoader.remove cancels a row still being created before Spec attaches and supports immediate re-creation", async () => {
+    const root = new Context();
+    let appliedCount = 0;
+    let releaseImport!: () => void;
+    const importGate = new Promise<void>((resolve) => {
+      releaseImport = resolve;
+    });
+    const modules = {
+      "mod-slow": async () => {
+        await importGate;
+        return {
+          name: "slow",
+          apply() {
+            appliedCount += 1;
+          },
+        };
+      },
+      "mod-fast": async () => ({
+        name: "fast",
+        apply() {
+          appliedCount += 10;
+        },
+      }),
+    };
+    await root.use(PolLoader, { modules });
+    try {
+      const creating = root.loader.create({ id: "app-ephemeral", name: "mod-slow" });
+      expect(root.loader.store["app-ephemeral"]).toBeUndefined();
+      const removing = root.loader.remove("app-ephemeral");
+      releaseImport();
+      await Promise.all([creating, removing]);
+      await root.loader.await();
+      expect(root.loader.store["app-ephemeral"]).toBeUndefined();
+      expect(appliedCount).toBe(0);
+
+      const first = root.loader.create({ id: "app-reborn", name: "mod-slow" });
+      const dropped = root.loader.remove("app-reborn");
+      const second = root.loader.create({ id: "app-reborn", name: "mod-fast" });
+      await Promise.all([first, dropped, second]);
+      await root.loader.await();
+      expect(root.loader.store["app-reborn"]?.options.name).toBe("mod-fast");
+      expect(appliedCount).toBe(10);
+    } finally {
+      await root.fiber.dispose();
+    }
+  });
 });

@@ -1,7 +1,7 @@
 import { Group } from "@cordisjs/group";
-import { isRawValue, Spec, type SpecConfig, type SpecHost, validateSpecConfig } from "@cordisjs/spec";
+import { isRawValue, Spec, type SpecConfig, type SpecHost } from "@cordisjs/spec";
 import { Context, type Fiber, Service } from "cordis";
-import { ConfigError, type Row, validateRow } from "./rows.ts";
+import { ConfigError, isGroupName, type Row, refuseExpressions, validateRow } from "./rows.ts";
 
 declare module "cordis" {
   interface Context {
@@ -10,8 +10,6 @@ declare module "cordis" {
 }
 
 const PACKAGE_NAME = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(?:\/[\w.-]+)*$/;
-
-const isGroupName = (name: string): boolean => name === "group" || name === "@cordisjs/group";
 
 /** Where each package's code comes from, for a tree without Node's module resolution. */
 export type ModuleTable = Readonly<Record<string, () => Promise<unknown>>>;
@@ -88,13 +86,21 @@ export interface UpdateRowInput {
   readonly isolate?: Readonly<Record<string, true | string>> | null;
 }
 
-function toSpecConfig(row: CreateRowInput & { readonly id: string }): SpecConfig {
+type SpecRowInput = {
+  readonly id: string;
+  readonly name: string;
+  readonly config?: unknown;
+  readonly group?: boolean;
+  readonly disabled?: SpecConfig["disabled"];
+  readonly inject?: SpecConfig["inject"];
+  readonly intercept?: Readonly<Record<string, unknown>> | null;
+  readonly isolate?: Readonly<Record<string, true | string>> | null;
+};
+
+function toSpecConfig(row: SpecRowInput): SpecConfig {
   const isGroup = row.group === true || isGroupName(row.name);
   const rawCfg = row.config;
-  const config =
-    isGroup && Array.isArray(rawCfg)
-      ? { __rawValue: rawCfg.map((child) => toSpecConfig(child as CreateRowInput & { readonly id: string })) }
-      : rawCfg;
+  const config = isGroup && Array.isArray(rawCfg) ? { __rawValue: rawCfg.map((child) => toSpecConfig(child as SpecRowInput)) } : rawCfg;
   return {
     id: row.id,
     name: row.name,
@@ -128,6 +134,67 @@ async function drainSpec(spec: Spec): Promise<void> {
   for (let task = spec.inertia; task; task = spec.inertia) {
     await task.then(ignore, ignore);
   }
+}
+
+function collectRowIds(
+  row: { readonly id?: unknown; readonly name?: unknown; readonly group?: unknown; readonly config?: unknown },
+  out = new Set<string>(),
+): Set<string> {
+  if (typeof row.id === "string" && row.id !== "") out.add(row.id);
+  if ((row.group === true || isGroupName(row.name)) && Array.isArray(row.config)) {
+    for (const child of row.config) {
+      if (child !== null && typeof child === "object" && !Array.isArray(child)) {
+        collectRowIds(
+          child as { readonly id?: unknown; readonly name?: unknown; readonly group?: unknown; readonly config?: unknown },
+          out,
+        );
+      }
+    }
+  }
+  return out;
+}
+
+function collectSpecIds(spec: SpecConfig, out = new Set<string>()): Set<string> {
+  if (typeof spec.id === "string" && spec.id !== "") out.add(spec.id);
+  if (isGroupName(spec.name)) {
+    const inner: unknown = isRawValue(spec.config) ? spec.config.__rawValue : spec.config;
+    if (Array.isArray(inner)) {
+      for (const child of inner) {
+        if (child !== null && typeof child === "object" && !Array.isArray(child)) {
+          collectSpecIds(child as SpecConfig, out);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function removeFromSpecList(rows: readonly SpecConfig[], id: string): { readonly changed: boolean; readonly next: SpecConfig[] } {
+  let changed = false;
+  const next: SpecConfig[] = [];
+  for (const item of rows) {
+    if (item.id === id) {
+      changed = true;
+      continue;
+    }
+    if (isGroupName(item.name)) {
+      const wrapped = isRawValue(item.config);
+      const inner: unknown = wrapped ? item.config.__rawValue : item.config;
+      if (Array.isArray(inner)) {
+        const sub = removeFromSpecList(inner as readonly SpecConfig[], id);
+        if (sub.changed) {
+          changed = true;
+          next.push({
+            ...item,
+            config: wrapped ? { __rawValue: sub.next } : sub.next,
+          });
+          continue;
+        }
+      }
+    }
+    next.push(item);
+  }
+  return { changed, next };
 }
 
 function ownGroupOf(ctx: Context | undefined): Group | undefined {
@@ -220,8 +287,12 @@ export class PolLoader implements SpecHost {
 
   /** Registers `spec` when constructed by a `Group`. */
   attach(spec: Spec): void {
-    this.specs.add(spec);
+    if (spec.ctx.fiber.uid === null) return;
     const id = spec.config.id;
+    if (id && this.store[id] && this.store[id].spec !== spec) {
+      throw new ConfigError(`entry ${id} already exists`);
+    }
+    this.specs.add(spec);
     if (id) {
       this.store[id] = new PolEntry(spec);
     }
@@ -296,6 +367,18 @@ export class PolLoader implements SpecHost {
   /** Replaces the root group's declarations with `rows`. */
   async setRows(rows: readonly Row[]): Promise<void> {
     const group = this.requireRootGroup();
+    const seen = new Set<string>();
+    for (const row of rows) {
+      refuseExpressions(row, "setRows");
+      const issues = validateRow(row, true);
+      if (issues.length > 0) {
+        throw new ConfigError(`invalid entry options:\n${issues.map((i) => `  - ${i.message}`).join("\n")}`);
+      }
+      for (const id of collectRowIds(row)) {
+        if (seen.has(id)) throw new ConfigError(`entry ${id} already exists`);
+        seen.add(id);
+      }
+    }
     const specs = rows.map((row) => toSpecConfig(row));
     this.groupRows.set(group, specs);
     await this.pushGroupUpdate(group, specs);
@@ -306,19 +389,25 @@ export class PolLoader implements SpecHost {
     const group = parent ? this.resolveGroup(parent) : this.requireRootGroup();
     const id = input.id && input.id !== "" ? input.id : this.nextId();
     const candidate = { ...input, id };
+    refuseExpressions(candidate, "create");
     const issues = validateRow(candidate, true);
     if (issues.length > 0) {
       throw new ConfigError(`invalid entry options:\n${issues.map((i) => `  - ${i.message}`).join("\n")}`);
     }
-    if (this.store[id]) throw new ConfigError(`entry ${id} already exists`);
+    const existing = this.existingIds();
+    for (const cid of collectRowIds(candidate)) {
+      if (existing.has(cid)) throw new ConfigError(`entry ${cid} already exists`);
+    }
     const specDecl = toSpecConfig(candidate);
     const staged = this.rowsOfGroup(group);
-    const existing = staged.findIndex((item) => item.id === id);
-    const next = existing >= 0 ? staged.map((item, i) => (i === existing ? specDecl : item)) : [...staged, specDecl];
+    const next = [...staged, specDecl];
     this.groupRows.set(group, next);
-    await this.pushGroupUpdate(group, next);
+    const updateTask = this.pushGroupUpdate(group, next);
+    const pendingFibers = this.specFibersFor(id);
+    await updateTask;
+    await Promise.all(pendingFibers.map((fiber) => fiber.await().then(ignore, ignore)));
     const created = this.entryAt(id);
-    if (created) {
+    if (created && this.isStagedInGroup(group, id)) {
       await created.spec.ctx.fiber.await();
       await drainSpec(created.spec);
     }
@@ -328,21 +417,45 @@ export class PolLoader implements SpecHost {
   /** Applies a partial update to row `id` and waits for that row's transition to settle. */
   async update(id: string, options: UpdateRowInput): Promise<void> {
     const entry = this.resolve(id);
+    refuseExpressions(options, "update");
     const base = entry.spec.config;
-    const next: SpecConfig = { name: base.name, ...(base.id !== undefined ? { id: base.id } : {}) };
-    const rawConfigVal = "config" in options ? options.config : base.config;
-    const configVal =
-      isGroupName(base.name) && Array.isArray(rawConfigVal)
-        ? { __rawValue: rawConfigVal.map((child) => toSpecConfig(child as CreateRowInput & { readonly id: string })) }
-        : rawConfigVal;
-    if (configVal !== undefined && configVal !== null) next.config = configVal;
-    for (const k of ["disabled", "inject", "intercept", "isolate"] as const) {
-      const val = k in options ? options[k] : base[k];
-      if (val !== undefined && val !== null) Reflect.set(next, k, val);
-    }
-    const issues = validateSpecConfig(next);
+    const isGroup = isGroupName(base.name);
+    const plainConfig = "config" in options ? options.config : unwrapGroupRows(base.config);
+    const disabledVal = "disabled" in options ? options.disabled : base.disabled;
+    const injectVal = "inject" in options ? options.inject : base.inject;
+    const interceptVal = "intercept" in options ? options.intercept : base.intercept;
+    const isolateVal = "isolate" in options ? options.isolate : base.isolate;
+    const candidate: SpecRowInput = {
+      id: base.id ?? id,
+      name: base.name,
+      ...(isGroup ? { group: true } : {}),
+      ...(plainConfig !== undefined && plainConfig !== null ? { config: plainConfig } : {}),
+      ...(disabledVal !== undefined && disabledVal !== null ? { disabled: disabledVal } : {}),
+      ...(injectVal !== undefined && injectVal !== null ? { inject: injectVal } : {}),
+      ...(interceptVal !== undefined && interceptVal !== null ? { intercept: interceptVal } : {}),
+      ...(isolateVal !== undefined && isolateVal !== null ? { isolate: isolateVal } : {}),
+    };
+    const issues = validateRow(candidate, true);
     if (issues.length > 0) {
       throw new ConfigError(`invalid entry options:\n${issues.map((i) => `  - ${i.message}`).join("\n")}`);
+    }
+    if (isGroup) {
+      const owned = this.subtreeIds(entry.spec);
+      const existing = this.existingIds();
+      for (const cid of collectRowIds(candidate)) {
+        if (cid === id) continue;
+        if (existing.has(cid) && !owned.has(cid)) {
+          throw new ConfigError(`entry ${cid} already exists`);
+        }
+      }
+    }
+    const next = toSpecConfig(candidate);
+    if (isGroup) {
+      const rawChildren = isRawValue(next.config) ? next.config.__rawValue : next.config;
+      const groupCheck = Group.Config["~standard"].validate(rawChildren);
+      if ("issues" in groupCheck && groupCheck.issues && groupCheck.issues.length > 0) {
+        throw new ConfigError(`invalid entry options:\n${groupCheck.issues.map((i) => `  - ${i.message}`).join("\n")}`);
+      }
     }
     const parentGroup = entry.spec.ctx.fiber.parent[Group.key];
     if (parentGroup) {
@@ -351,30 +464,56 @@ export class PolLoader implements SpecHost {
         this.rowsOfGroup(parentGroup).map((item) => (item.id === id ? next : item)),
       );
     }
+    const ownGroup = ownGroupOf(entry.innerFiber?.ctx);
+    if (ownGroup && isRawValue(next.config) && Array.isArray(next.config.__rawValue)) {
+      this.groupRows.set(ownGroup, next.config.__rawValue as SpecConfig[]);
+    }
     await entry.spec.update(next);
     await drainSpec(entry.spec);
   }
 
   /** Removes row `id` from its owning group and waits until its subtree finishes unloading. */
   remove(id: string): Promise<void> {
-    const entry = this.resolve(id);
-    const parentGroup = entry.spec.ctx.fiber.parent[Group.key];
-    if (!parentGroup) throw new Error(`entry ${id} has no owning group`);
-    const inner = entry.innerFiber;
-    const outer = entry.outerFiber;
-    this.unregisterSubtree(entry.spec);
-    const next = this.rowsOfGroup(parentGroup).filter((item) => item.id !== id);
-    this.groupRows.set(parentGroup, next);
-    const unload = this.pushGroupUpdate(parentGroup, next)
-      .then(() => parentGroup.ctx.fiber.await().then(ignore, ignore))
-      .then(() => drainSpec(entry.spec))
-      .then(() =>
-        Promise.all([
-          entry.spec.ctx.fiber.await().then(ignore, ignore),
-          outer?.await().then(ignore, ignore),
-          inner?.await().then(ignore, ignore),
-        ]),
-      )
+    const entry = this.store[id];
+    if (entry) {
+      const parentGroup = entry.spec.ctx.fiber.parent[Group.key];
+      if (!parentGroup) throw new Error(`entry ${id} has no owning group`);
+      const inner = entry.innerFiber;
+      const outer = entry.outerFiber;
+      this.unregisterSubtree(entry.spec);
+      const next = this.rowsOfGroup(parentGroup).filter((item) => item.id !== id);
+      this.groupRows.set(parentGroup, next);
+      const unload = this.pushGroupUpdate(parentGroup, next)
+        .then(() => parentGroup.ctx.fiber.await().then(ignore, ignore))
+        .then(() => drainSpec(entry.spec))
+        .then(() =>
+          Promise.all([
+            entry.spec.ctx.fiber.await().then(ignore, ignore),
+            outer?.await().then(ignore, ignore),
+            inner?.await().then(ignore, ignore),
+          ]),
+        )
+        .then(ignore, ignore);
+      this.detaching.add(unload);
+      void unload.finally(() => this.detaching.delete(unload));
+      return unload;
+    }
+    const staged = this.findStagedOwner(id);
+    if (!staged) throw new Error(`cannot resolve entry ${id}`);
+    const { group, next } = staged;
+    const pendingFibers = this.specFibersFor(id);
+    const pendingSet = new Set(pendingFibers);
+    this.groupRows.set(group, next);
+    const unload = this.pushGroupUpdate(group, next)
+      .then(() => group.ctx.fiber.await().then(ignore, ignore))
+      .then(() => Promise.all(pendingFibers.map((fiber) => fiber.await().then(ignore, ignore))))
+      .then(() => {
+        const attached = this.store[id];
+        if (attached && pendingSet.has(attached.spec.ctx.fiber)) {
+          this.unregisterSubtree(attached.spec);
+          return drainSpec(attached.spec);
+        }
+      })
       .then(ignore, ignore);
     this.detaching.add(unload);
     void unload.finally(() => this.detaching.delete(unload));
@@ -461,12 +600,82 @@ export class PolLoader implements SpecHost {
     return this.store[id];
   }
 
+  private walkGroups(visit: (group: Group, rows: SpecConfig[]) => boolean | undefined): void {
+    const root = this.rootFiber.ctx[Group.key];
+    if (!root) return;
+    const queue: Group[] = [root];
+    const seen = new Set<Group>();
+    while (queue.length > 0) {
+      const group = queue.shift();
+      if (!group || seen.has(group)) continue;
+      seen.add(group);
+      const rows = this.rowsOfGroup(group);
+      if (visit(group, rows) === true) return;
+      for (const item of rows) {
+        if (!item.id) continue;
+        const childGroup = ownGroupOf(this.store[item.id]?.innerFiber?.ctx);
+        if (childGroup) queue.push(childGroup);
+      }
+    }
+  }
+
+  private existingIds(): Set<string> {
+    const ids = new Set<string>(Object.keys(this.store));
+    this.walkGroups((_group, rows) => {
+      for (const item of rows) collectSpecIds(item, ids);
+      return undefined;
+    });
+    return ids;
+  }
+
+  private subtreeIds(rootSpec: Spec, out = new Set<string>()): Set<string> {
+    collectSpecIds(rootSpec.config, out);
+    const childGroup = ownGroupOf(rootSpec.innerFiber?.ctx);
+    if (childGroup) {
+      for (const item of this.rowsOfGroup(childGroup)) {
+        collectSpecIds(item, out);
+        const sub = item.id ? this.store[item.id] : undefined;
+        if (sub) this.subtreeIds(sub.spec, out);
+      }
+    }
+    return out;
+  }
+
+  private findStagedOwner(id: string): { readonly group: Group; readonly next: SpecConfig[] } | undefined {
+    let found: { readonly group: Group; readonly next: SpecConfig[] } | undefined;
+    this.walkGroups((group, rows) => {
+      const res = removeFromSpecList(rows, id);
+      if (res.changed) {
+        found = { group, next: res.next };
+        return true;
+      }
+      return undefined;
+    });
+    return found;
+  }
+
+  private isStagedInGroup(group: Group, id: string): boolean {
+    return this.rowsOfGroup(group).some((item) => item.id === id);
+  }
+
+  private specFibersFor(id: string): Fiber[] {
+    const runtime = this.ctx.registry.get(Spec);
+    if (!runtime) return [];
+    const out: Fiber[] = [];
+    for (const fiber of runtime.fibers) {
+      const cfg = fiber.rawConfig as SpecConfig | undefined;
+      if (cfg?.id === id) out.push(fiber);
+    }
+    return out;
+  }
+
   private nextId(): string {
+    const existing = this.existingIds();
     let candidate = "";
     do {
       this.idCounter += 1;
       candidate = `row-${this.idCounter}`;
-    } while (this.store[candidate]);
+    } while (existing.has(candidate));
     return candidate;
   }
 }

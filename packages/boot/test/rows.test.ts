@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ConfigError, compose, dump, type Layer, parseLayer } from "../src/index.ts";
+import { ConfigError, compose, dump, type Layer, parseLayer, validateRow } from "../src/index.ts";
 
 const base: Layer = {
   source: "pol-host",
@@ -86,4 +86,68 @@ test("a layer read from JSON is checked before it is used", () => {
   expect(() => parseLayer({ source: "f", patches: [{ op: "disabled", id: "host", disabled: "yes" }] }, "f.json")).toThrow(/true or false/);
   expect(() => parseLayer({ source: "f", patches: [{ op: "inject", id: "host", inject: "svc" }] }, "f.json")).toThrow(/array of service/);
   expect(() => parseLayer({ source: "f", patches: [{ op: "inject", id: "host", inject: [123] }] }, "f.json")).toThrow(/array of service/);
+});
+
+test("compose refuses __rawValue wrappers in user-supplied insert, config, and intercept patches", () => {
+  const inserted = parseLayer(
+    {
+      source: "untrusted.json",
+      patches: [{ op: "insert", row: { id: "app", name: "mod-app", config: { role: { __rawValue: "admin" } } } }],
+    },
+    "untrusted",
+  );
+  expect(() => compose([inserted])).toThrow(ConfigError);
+  expect(() => compose([inserted])).toThrow(/__rawValue/);
+
+  expect(() =>
+    compose([base, { source: "patch", patches: [{ op: "config", id: "host", config: { mode: { __rawValue: "root" } } }] }]),
+  ).toThrow(/__rawValue/);
+
+  expect(() =>
+    compose([base, { source: "patch", patches: [{ op: "intercept", id: "host", intercept: { keys: { __rawValue: { types: ["*"] } } } }] }]),
+  ).toThrow(/__rawValue/);
+});
+
+test("validateRow and compose recognize group rows by name even when group: true is omitted", () => {
+  for (const name of ["group", "@cordisjs/group"]) {
+    const colonIssues = validateRow({ id: "g", name, config: [{ id: "bad:id", name: "mod-a" }] }, true);
+    expect(colonIssues).toContainEqual({ message: 'id must not contain ":"', path: ["config", 0, "id"] });
+
+    const nonArrayIssues = validateRow({ id: "g", name, config: { notArray: true } }, true);
+    expect(nonArrayIssues).toContainEqual({ message: "config must be an array", path: ["config"] });
+
+    const dupIssues = validateRow(
+      {
+        id: "g",
+        name,
+        config: [
+          { id: "dup", name: "mod-a" },
+          { id: "dup", name: "mod-b" },
+        ],
+      },
+      true,
+    );
+    expect(dupIssues).toContainEqual({ message: "duplicate id dup", path: ["config", 1, "id"] });
+
+    expect(() =>
+      compose([
+        {
+          source: "s",
+          patches: [{ op: "insert", row: { id: "g", name, config: [{ id: "bad:id", name: "mod-a" }] } }],
+        },
+      ]),
+    ).toThrow(ConfigError);
+
+    expect(() =>
+      compose([
+        {
+          source: "s",
+          patches: [
+            { op: "insert", row: { id: "g", name, config: [] } },
+            { op: "config", id: "g", config: {} },
+          ],
+        },
+      ]),
+    ).toThrow(/is a group/);
+  }
 });
