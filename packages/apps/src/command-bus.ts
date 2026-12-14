@@ -366,6 +366,7 @@ export class DeviceCommandBus implements AppCommandBus, AppFacing {
     }
     for (const app of this.apps.list()) {
       if (!app.enabled || app.waiting) continue;
+      if (this.apps.resolveCommandApp(app.id).kind !== "ok") continue;
       const byName = this.apps.resolveCommandApp(app.name);
       names.add(byName.kind === "ok" && byName.app.id === app.id ? app.name : app.id);
     }

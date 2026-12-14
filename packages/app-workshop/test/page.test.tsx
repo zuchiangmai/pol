@@ -383,3 +383,72 @@ test("a type of the app's own is said by the word it declares, the city's 回声
     "echo",
   ]);
 });
+
+test("install, disable, and uninstall buttons disable with pending labels while async actions are in flight", async () => {
+  let finishInstall!: () => void;
+  const installGate = new Promise<void>((resolve) => {
+    finishInstall = resolve;
+  });
+  let installCalls = 0;
+  const sources = {
+    market: cell(MARKET),
+    device: cell(DEVICE),
+    cities: cell(CITIES),
+    at: cell(at(`app/${data.NOTES.id}`)),
+    keys: cell<KeyPress>({ n: 0, key: "" }),
+    city: cell<CityNow>(HOME),
+  };
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  roots.push(root);
+  await act(async () =>
+    root.render(
+      <WorkshopPage
+        {...standardKit()}
+        sub=""
+        useCity={hookOf(sources.city)}
+        useAt={hookOf(sources.at)}
+        useCities={hookOf(sources.cities)}
+        useMarket={hookOf(sources.market)}
+        useDevice={hookOf(sources.device)}
+        say={domain}
+        t={domain("pol-workshop")}
+        move={() => {}}
+        select={() => {}}
+        useKeys={hookOf(sources.keys)}
+        visit={async () => {}}
+        install={async () => {
+          installCalls += 1;
+          await installGate;
+        }}
+        uninstall={async () => {}}
+        setEnabled={async () => {}}
+        update={async () => {}}
+      />,
+    ),
+  );
+
+  const button = () => detail(box)?.querySelector<HTMLButtonElement>(".hero .acts button");
+  expect(button()?.disabled).toBe(false);
+  expect(button()?.textContent).toBe("安装");
+
+  await act(async () => {
+    button()?.click();
+    button()?.click();
+  });
+
+  expect(installCalls).toBe(1);
+  expect(button()?.disabled).toBe(true);
+  expect(button()?.getAttribute("aria-busy")).toBe("true");
+  expect(button()?.textContent).toBe("安装…");
+
+  await act(async () => {
+    finishInstall();
+    await installGate;
+  });
+
+  expect(button()?.disabled).toBe(false);
+  expect(button()?.getAttribute("aria-busy")).toBeNull();
+  expect(button()?.textContent).toBe("安装");
+});

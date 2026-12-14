@@ -4,7 +4,7 @@ import type { AppStatus } from "@pol/apps";
 import type { Listing } from "@pol/contract/market";
 import { fmt } from "@pol/ui/helpers";
 import { Icon } from "@pol/ui-kit/figures";
-import type { ReactNode, Ref } from "react";
+import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { addressOf, pageOf } from "./address.ts";
 import { AppIcon, Err, type Parts, useByDefault, useDown, useMayUse, useMissing } from "./parts.tsx";
 import { CATEGORY_ORDER, categoryOf, categoryTitle, serviceTitle, summaryOf, titleOf } from "./words.tsx";
@@ -252,13 +252,33 @@ function RowButton({
   readonly t: Parts["t"];
   readonly tKiln: ReturnType<Parts["say"]>;
 }): ReactNode {
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const onInstall = (): void => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    void install(e.id).finally(() => {
+      busyRef.current = false;
+      if (alive.current) setBusy(false);
+    });
+  };
   switch (e.act) {
-    case "install":
+    case "install": {
+      const label = tKiln("Install", { $ctx: "Button: install this app" });
       return (
-        <button type="button" className="btn accent" onClick={() => void install(e.id)}>
-          {tKiln("Install", { $ctx: "Button: install this app" })}
+        <button type="button" className="btn accent" disabled={busy} aria-busy={busy || undefined} onClick={onInstall}>
+          {busy ? `${label}…` : label}
         </button>
       );
+    }
     case "open":
       return (
         <a className="btn soft" href={`/app/${e.id}`}>

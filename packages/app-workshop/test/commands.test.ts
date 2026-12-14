@@ -314,3 +314,51 @@ test("workshop commands declare ret schemas, enforce runtime ret validation, and
   expect(rejected.ok).toBe(false);
   if (!rejected.ok) expect(rejected.error.code).toBe("invalid");
 });
+
+test("install waits for an in-flight market read and returns not_found instead of succeeding silently when missing", async () => {
+  const { model } = await setup();
+  let marketRead = false;
+  let marketLoading = true;
+  let listings: readonly Listing[] = [];
+  let opened = 0;
+  let installArg: string | undefined;
+
+  const cmds = workshopCommands({
+    cities: () => model.sources.cities.getSnapshot(),
+    market: () => ({
+      ...model.sources.market.getSnapshot(),
+      read: marketRead,
+      loading: marketLoading,
+      listings,
+    }),
+    device: () => model.sources.device.getSnapshot(),
+    open: async () => {
+      opened += 1;
+      marketRead = true;
+      marketLoading = false;
+      listings = [data.NOTES];
+    },
+    visit: async () => {},
+    install: async (id) => {
+      installArg = id;
+      return undefined;
+    },
+    uninstall: async () => undefined,
+    setEnabled: async () => undefined,
+    update: async () => undefined,
+    setDefault: async () => {},
+    setDesk: async () => {},
+    setDown: async () => {},
+  });
+
+  const installed = await cmds.install.run({ app: data.NOTES.id });
+  expect(opened).toBe(1);
+  expect(installArg).toBe(data.NOTES.id);
+  expect(installed).toEqual({ ok: true, data: { id: data.NOTES.id, name: "notes", installed: true } });
+
+  const missing = await cmds.install.run({ app: "missing-app" });
+  expect(missing.ok).toBe(false);
+  if (!missing.ok) {
+    expect(missing.error.code).toBe("not_found");
+  }
+});

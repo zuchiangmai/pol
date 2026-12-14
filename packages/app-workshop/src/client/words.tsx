@@ -83,6 +83,8 @@ function partTitle(say: Say, id: string): string | undefined {
       return tW("Upgrade", PLUGIN);
     case "app-vault":
       return say("pol-vault")("Data Vault");
+    case "apps":
+      return tW("App list", PLUGIN);
     case "roster":
       return tW("App Roster", PLUGIN);
     case "uiIdentity":

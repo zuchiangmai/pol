@@ -34,7 +34,18 @@ function clientSlots(ctx: Context, name: string, id: string): Slots {
       if (typeof options.id !== "string" || !options.id.startsWith(`${name}/`)) {
         throw new Error(`Use ${name}/<entry> in ${options.name}`);
       }
-      return slots.register({ ...options, id: id + options.id.slice(name.length) }, component);
+      if (options.key !== undefined && typeof options.key !== "string") {
+        throw new Error(`Use a string key in ${options.name}`);
+      }
+      const scopedKey = options.key === undefined ? undefined : `${id}/${options.key}`;
+      return slots.register(
+        {
+          ...options,
+          id: id + options.id.slice(name.length),
+          ...(scopedKey === undefined ? {} : { key: scopedKey }),
+        },
+        component,
+      );
     },
   });
 }

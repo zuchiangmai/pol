@@ -525,7 +525,11 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
 
   const openAction = async (): Promise<void> => {
     looked();
-    if (nowMs() - openedAt <= FRESH_MS) return;
+    if (readPromise) {
+      await readPromise;
+      if (market.getSnapshot().read) return;
+    }
+    if (openedAt > 0 && market.getSnapshot().read && nowMs() - openedAt <= FRESH_MS) return;
     await read(true);
   };
   const visitAction = async (city: string): Promise<void> => {
@@ -542,8 +546,15 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
   };
   const installCmd = (id: string): Promise<string | undefined> =>
     act(async () => {
-      const l = listing(id);
-      if (!l) return undefined;
+      let l = listing(id);
+      if (!l) {
+        await read(true);
+        l = listing(id);
+      }
+      if (!l && citiesCell.getSnapshot().shown === home) {
+        l = shipped.listings.find((x) => x.id === id && !market.getSnapshot().takenDown.has(x.id));
+      }
+      if (!l) return "This app isn’t in the Workshop.";
       await ctx.apps.install(l, citiesCell.getSnapshot().shown, l.grants);
       return ctx.apps.installed(l.id)?.error;
     });
