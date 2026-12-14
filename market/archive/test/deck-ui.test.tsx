@@ -21,6 +21,11 @@ const prefOf = (pref: ArchivePref = {}) => ({
 
 let root: Root | null = null;
 const t = appWords("archive");
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const flushFocusScope = (): Promise<void> =>
+  act(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  });
 beforeAll(async () => {
   await applyLanguages(["zh-Hans"]);
 });
@@ -31,6 +36,7 @@ afterEach(async () => {
     root = null;
   }
   document.body.replaceChildren();
+  await flushFocusScope();
 });
 
 function mount(node: React.ReactNode): HTMLElement {
@@ -1756,13 +1762,17 @@ test("DeckRead falls back to the complete spoken transcript and lets any reader 
   await act(async () => box.querySelector<HTMLButtonElement>('button[aria-label="下载"]')?.click());
   const textDl = [...document.body.querySelectorAll<HTMLButtonElement>(".ar-dl-item")].find((el) => el.textContent?.includes("下载转写稿"));
   await act(async () => textDl?.click());
+  await flushFocusScope();
   expect(saveText).toHaveBeenCalledTimes(1);
   expect(saveText.mock.calls[0]?.[0]).toContain("Posture shapes the spine.");
   expect(saveText.mock.calls[0]?.[0]).toContain("Ergonomics reduces daily strain.");
   expect(saveText.mock.calls[0]?.[0]).not.toContain("…");
 
   await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
-  await act(async () => document.body.querySelector<HTMLButtonElement>('.ar-lang-opt[lang="zh-Hans"]')?.click());
+  const zhOpt = document.body.querySelector<HTMLButtonElement>('.ar-lang-opt[lang="zh-Hans"]');
+  expect(zhOpt).not.toBeNull();
+  await act(async () => zhOpt?.click());
+  await flushFocusScope();
   expect([...box.querySelectorAll(".ar-dk-sent")].map((x) => x.textContent)).toEqual(["体态塑造脊柱。", "…", "人体工学减少日常劳损。"]);
 
   await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
