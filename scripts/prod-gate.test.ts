@@ -194,4 +194,20 @@ test("production deploy.sh and rollback.sh pass bash syntax check and reject mal
   const badRelease = spawnSync("bash", [join(ROOT, "deploy/zuchiangmai.com/rollback.sh"), "--release", "../etc"], { encoding: "utf8" });
   expect(badRelease.status).toBe(2);
   expect(badRelease.stderr).toContain("12-char lowercase hex");
+
+  const provision = readFileSync(join(ROOT, "deploy/agent-vm/provision.sh"), "utf8");
+  for (const required of [
+    "libreoffice-calc-nogui",
+    "libheif-examples",
+    "qpdf",
+    "pillow-heif",
+    "pandas",
+    "tabulate",
+    "xlrd",
+    "reportlab",
+    "apt-get clean",
+    "--no-cache",
+  ]) {
+    expect(provision).toContain(required);
+  }
 });

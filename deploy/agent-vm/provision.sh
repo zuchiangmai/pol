@@ -3,29 +3,35 @@ set -euo pipefail
 trap 'echo "PROVISION FAILED (line $LINENO)"' ERR
 
 SRC="${1:?usage: provision.sh <source dir> [full|cli] [content-sha]}"
+MODE="${2:-full}"
 CONTENT_SHA="${3:-}"
 PI_VERSION="1.6.0"
 PY=/opt/pol-agent/py
 
-if [ "${2:-full}" = full ]; then
+if [ "$MODE" = full ]; then
   export DEBIAN_FRONTEND=noninteractive
   sudo apt-get update -q
   sudo apt-get install -y -q --no-install-recommends \
-    libreoffice-impress-nogui libreoffice-writer-nogui \
+    libreoffice-impress-nogui libreoffice-writer-nogui libreoffice-calc-nogui \
     fonts-noto-cjk fonts-noto-color-emoji \
-    poppler-utils librsvg2-bin imagemagick pandoc ffmpeg \
-    ripgrep fd-find jq zstd sqlite3
+    poppler-utils qpdf librsvg2-bin imagemagick libheif-examples pandoc ffmpeg \
+    ripgrep fd-find jq zstd zip unzip sqlite3
+  sudo apt-get clean
+  sudo rm -rf /var/lib/apt/lists/*
 
   if [ "$(pi --version 2>/dev/null | head -1)" != "$PI_VERSION" ]; then
-    sudo npm install -g "@earendil-works/pi-coding-agent@$PI_VERSION"
+    sudo npm install -g --no-audit --no-fund "@earendil-works/pi-coding-agent@$PI_VERSION"
   fi
 
   sudo mkdir -p /opt/pol-agent
   sudo chown "$(id -un)":"$(id -gn)" /opt/pol-agent
   [ -x "$PY/bin/python" ] || uv venv "$PY"
-  uv pip install --python "$PY/bin/python" -q \
-    python-pptx pymupdf python-docx openpyxl pypdf markdown \
-    pillow numpy matplotlib beautifulsoup4 requests
+  uv pip install --python "$PY/bin/python" -q --no-cache \
+    python-pptx pymupdf python-docx openpyxl xlrd pypdf reportlab markdown \
+    pillow pillow-heif numpy pandas tabulate matplotlib seaborn \
+    beautifulsoup4 lxml pyyaml requests
+  uv cache clean >/dev/null 2>&1 || true
+  rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/uv"
 
   if [ ! -x /usr/local/bin/pol-py ]; then
     printf '#!/bin/sh\nexec %s/bin/python "$@"\n' "$PY" | sudo tee /usr/local/bin/pol-py >/dev/null
@@ -35,6 +41,7 @@ if [ "${2:-full}" = full ]; then
 fi
 
 sudo npm install -g --offline --no-audit --no-fund --ignore-scripts "$SRC/pol.tgz"
+sudo npm cache clean --force >/dev/null 2>&1 || true
 sudo install -m 755 "$SRC/bin/pol-media-prep" /usr/local/bin/pol-media-prep
 
 rm -rf /opt/pol-agent/skills.new
@@ -47,6 +54,12 @@ for b in pi pol node python3 pol-py pol-media-prep soffice pdftoppm pdftotext rs
   command -v "$b" >/dev/null || { echo "missing: $b"; fail=1; }
 done
 pol-py -c 'import pptx, pymupdf, docx, openpyxl, pypdf, markdown, PIL, numpy, matplotlib, bs4, requests' || fail=1
+if [ "$MODE" = full ]; then
+  for b in heif-convert qpdf zip unzip; do
+    command -v "$b" >/dev/null || { echo "missing: $b"; fail=1; }
+  done
+  pol-py -c 'import pandas, tabulate, xlrd, pillow_heif, seaborn, reportlab, lxml, yaml; pillow_heif.register_heif_opener(); assert "| a |" in pandas.DataFrame({"a": [1]}).to_markdown()' || fail=1
+fi
 pol-media-prep --help >/dev/null || { echo "broken: pol-media-prep"; fail=1; }
 fc-list :lang=zh family | grep -q "Noto Sans CJK" || { echo "missing: Noto Sans CJK"; fail=1; }
 for s in archive-curator archive-manuscript careful-translation community-clerk illustrated-article post-and-zupost recording-materials; do
