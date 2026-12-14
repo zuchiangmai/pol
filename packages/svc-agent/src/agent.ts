@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
+import { ConfigIssue, field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/agent";
 import type { Services, Storage } from "@pol/host";
 import type {} from "@pol/host/quota";
@@ -61,6 +61,7 @@ import {
   type ExeEgressPolicy,
   exeDevSandbox,
   type IronProxyConfig,
+  MAX_EXE_POOL_SESSIONS,
   parseProxyTokens,
   type SandboxBackend,
 } from "./sandbox.ts";
@@ -92,11 +93,14 @@ const EGRESS_VALUES: readonly ExeEgressPolicy[] = ["integrations", "none", "all"
 const AGENT_BLOB_SWEEP_MS = 3_600_000;
 const AGENT_BLOB_KEEP_MS = 7 * 86_400_000;
 
-function egressField(fallback: ExeEgressPolicy): (value: unknown) => ExeEgressPolicy {
+function isExeEgressPolicy(value: unknown): value is ExeEgressPolicy {
+  return value === "integrations" || value === "none" || value === "all";
+}
+
+function egressField(): (value: unknown) => ExeEgressPolicy {
   return (value: unknown) => {
-    if (value === undefined) return fallback;
-    if (typeof value === "string" && (EGRESS_VALUES as readonly string[]).includes(value)) return value as ExeEgressPolicy;
-    throw new Error(`sandboxEgress must be one of ${EGRESS_VALUES.join(", ")}`);
+    if (isExeEgressPolicy(value)) return value;
+    throw new ConfigIssue(`sandboxEgress must be one of ${EGRESS_VALUES.join(", ")}`);
   };
 }
 
@@ -127,9 +131,10 @@ export interface Config {
   readonly timeoutMs: Volatile<number>;
   readonly imageTimeoutMs: Volatile<number>;
   readonly probeMs: Volatile<number>;
-  readonly sandboxEgress: Volatile<ExeEgressPolicy>;
+  readonly sandboxEgress: Volatile<ExeEgressPolicy | undefined>;
   readonly sandboxTimeoutMs: Volatile<number>;
   readonly sandboxIdleTtlMs: Volatile<number>;
+  readonly sandboxMaxSessions: Volatile<number>;
   readonly exeIntegrations: Volatile<string>;
 }
 
@@ -150,8 +155,8 @@ export const Config = fields<Config>({
   tokensPerDay: field.volatile(field.integer(0, 1_000_000_000, 1_000_000)),
   cityTokensPerDay: field.volatile(field.integer(0, 10_000_000_000, 10_000_000)),
   microsPerMillionTokens: field.volatile(field.integer(0, 1_000_000_000, 420_000)),
-  running: field.volatile(field.integer(1, 256, 2)),
-  maxPerPerson: field.volatile(field.integer(1, 32, 4)),
+  running: field.volatile(field.integer(1, MAX_EXE_POOL_SESSIONS, 8)),
+  maxPerPerson: field.volatile(field.integer(1, MAX_EXE_POOL_SESSIONS, 4)),
   maxSteps: field.volatile(field.integer(1, 100, 36)),
   maxTokensPerJob: field.volatile(field.integer(0, 2_000_000, 0)),
   defaultStepTokens: field.volatile(field.integer(256, 64_000, 8_000)),
@@ -160,9 +165,10 @@ export const Config = fields<Config>({
   timeoutMs: field.volatile(field.integer(1_000, 600_000, 60_000)),
   imageTimeoutMs: field.volatile(field.integer(1_000, 1_800_000, 120_000)),
   probeMs: field.volatile(probeMsField()),
-  sandboxEgress: field.volatile(egressField("integrations")),
+  sandboxEgress: field.volatile(field.optional(egressField())),
   sandboxTimeoutMs: field.volatile(field.integer(1_000, 600_000, 120_000)),
   sandboxIdleTtlMs: field.volatile(field.integer(5_000, 3_600_000, 600_000)),
+  sandboxMaxSessions: field.volatile(field.integer(1, MAX_EXE_POOL_SESSIONS, MAX_EXE_POOL_SESSIONS)),
   exeIntegrations: field.volatile(field.string("")),
 });
 
@@ -1123,7 +1129,7 @@ function createHostSandbox(
     pool: () => resolveExeSandboxPool(root),
     egress: egressLive,
     sessionIdleTtlMs: config.sandboxIdleTtlMs,
-    maxSessions: config.running,
+    maxSessions: config.sandboxMaxSessions,
     ...lifecycle,
     integrations: () => {
       const configured = parseIntegrationList(readLive(config.exeIntegrations));
@@ -1195,9 +1201,8 @@ export function apply(ctx: Context, config: Config): void {
     return () => clearInterval(timer);
   }, "agent blob sweep");
 
-  const rawCfg = asObject(ctx.fiber.rawConfig);
   const hasExeKey = (): boolean => resolveExeSandboxToken(config, root, city) !== undefined;
-  const egressFor = (): ExeEgressPolicy => (rawCfg?.sandboxEgress === undefined && hasExeKey() ? "all" : readLive(config.sandboxEgress));
+  const egressFor = (): ExeEgressPolicy => readLive(config.sandboxEgress) ?? (hasExeKey() ? "all" : "integrations");
   const sandboxEgressLive = createVolatile<ExeEgressPolicy>(egressFor());
   const syncSandboxEgress = (): void => {
     updateVolatile(sandboxEgressLive, createVolatile<ExeEgressPolicy>(egressFor()));
@@ -1210,8 +1215,8 @@ export function apply(ctx: Context, config: Config): void {
   const defaultSandbox = createHostSandbox(config, root, city, sandboxEgressLive, {
     leases: store.sandboxLeases(city),
     onCleanupError: (vmName, err) => log.warn("sandbox cleanup failed for %s: %s", vmName, err instanceof Error ? err.message : "unknown"),
-    onProviderFailure: (phase, category, status, exit) =>
-      log.warn("exe.dev shared pool %s failed (%s, HTTP %d, exit %d)", phase, category, status, exit),
+    onProviderFailure: (phase, category, status, exit, detail) =>
+      log.warn("exe.dev shared pool %s failed (%s, HTTP %d, exit %d)%s", phase, category, status, exit, detail ? `: ${detail}` : ""),
   });
   const taint = new SessionTaintTracker();
   const attachments = new HostAttachmentStore(root);
@@ -1302,9 +1307,9 @@ export function apply(ctx: Context, config: Config): void {
 
   ctx.svc.provide(city, svc);
   ctx.effect(
-    () => () => {
+    () => async () => {
       runner.dispose();
-      void defaultSandbox.dispose?.().catch(() => undefined);
+      await Promise.allSettled([runner.drain(), manuscripts.drain(), defaultSandbox.dispose?.()]);
       store.close();
     },
     "agent store and runner",

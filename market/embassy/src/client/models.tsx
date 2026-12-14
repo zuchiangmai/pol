@@ -152,6 +152,24 @@ function pluginDomainLabel(t: T, plugin: AiQueryablePlugin): string {
       return t("Embassy");
     case "role":
       return t("Roles");
+    case "garden":
+      return t("Garden");
+    case "podcast":
+      return t("Podcast");
+    case "poap":
+      return t("POAP");
+    case "curate":
+      return t("Curate");
+    case "plaza":
+      return t("Plaza");
+    case "card":
+      return t("Card");
+    case "echo":
+      return t("Echo");
+    case "sola":
+      return t("Social Layer");
+    case "zutalk":
+      return t("ZuTalk");
   }
 }
 function standingLabel(t: T, who: AiAccessStanding): string {

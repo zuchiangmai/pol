@@ -41,6 +41,7 @@ interface WhoopDeps {
   redirect: string;
   now(): number;
   tz(): number;
+  lock?<T>(name: string, fn: () => Promise<T>): Promise<T>;
 }
 
 export interface Whoop {
@@ -256,7 +257,8 @@ export function createWhoop(d: WhoopDeps): Whoop {
       if (running && o.force && !runningForced) return running.catch(() => null).then(() => api.sync(o));
       if (!running) {
         runningForced = !!o.force;
-        running = runSync(!!o.force).finally(() => (running = null));
+        const f = !!o.force;
+        running = (d.lock ? d.lock("health:oauth:whoop", () => runSync(f)) : runSync(f)).finally(() => (running = null));
       }
       return running;
     },

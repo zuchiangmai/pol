@@ -23,9 +23,28 @@ const articleTitle =
   /((?:标题|题目)\s*(?:用|为|是|[:：])?|\b(?:title|headline)\s*:)\s*(?:《[^《》\r\n]{1,300}》|“[^“”\r\n]{1,300}”|"[^"\r\n]{1,300}")/giu;
 const titleOnly =
   /(?:只|仅|单独|修改|调整|更改|改写|润色|优化|更换|重拟)[^。？！？，,；;\n]{0,24}(?:标题|题目)|(?:改|起|取|拟|写|换)(?:个|一个|一下|好|两个)?(?:标题|题目)|\b(?:(?:only|just|edit|change|replace|rewrite|suggest|update)\b[^.?!,;\n]{0,30}\b(?:titles?|headlines?)|(?:titles?|headlines?) (?:only|for (?:the )?(?:two|both)))\b/iu;
-const holdDrafts = /(?:不|别|勿|无需|不用|不要|不必)(?:再|先|开始)?(?:出稿|动笔|成文|开写)/u;
+const holdDrafts = /(?:不|别|勿|无需|不用|不要|不必)(?:再|先|开始)?(?:出稿|动笔|成文|开写|合成\s*[图圖]文稿)/u;
 const reviewOnlyClause =
   /(^|[，。；！,;!\n])\s*(?:(?:先|暂时)?(?:不要|不用|不必|别|不)(?:对外|公开)?(?:发布|發[佈布]|外发|发帖|发出去)|(?:仅|只)(?:保留|留|存为|存|保存)草稿)\s*(?=$|[，。；！,;!\n])/gu;
+const noSyntheticImages =
+  /(^|[，。；！,;!.\n])\s*(?:[请請]?(?:不要|不用|不必|别|別|勿|不)(?:生成|合成)(?:[或和、](?:生成|合成))?(?:[图圖]片|配[图圖]|照片|插[图圖])|(?:please )?(?:do not|don['’]t|never) (?:generate|synthesize)(?: or (?:generate|synthesize))? (?:images|pictures|photos))\s*(?=$|[，。；！,;!.\n])/giu;
+const archiveInquiry =
+  /请问|[吗么呢谁哪]|能否|能不能|可否|是否|有无|已经|何时|多少|(?:能|可以)(?:在|用|合成|生成)|盘点|列出|看看|查一下|检查|只[查列看问]|讨论|说明|解释|暂停|取消|停止|算了|(?:不|没|别|勿|无需)[^，。；！,;!\n]{0,24}(?:合成|生成|整理|写|制作|动笔|出稿)|\b(?:how|what|when|where|which|who|can|could|would|should|does|did|check|list|show|find|explain|stop|cancel|without|only one|just one)\b/iu;
+const composeAction =
+  /(?:合成|生成)\s*(?:中文|英文)?[图圖]文稿|\b(?:create|prepare|make|generate|compose) (?:a |the )?slide transcript\b/iu;
+const archiveStory =
+  /(?:整理成|制作|做成|写成)\s*(?:中文|英文)?[图圖]文稿|\b(?:create|prepare|make|generate|compose) (?:an? |the )?illustrated article\b/iu;
+
+function composeInArchive(text: string, linked: boolean) {
+  if (archiveInquiry.test(text) || noStory.test(text)) return false;
+  if (linked && composeAction.test(text)) return true;
+  return (
+    /档案馆|檔案館|\barchive\b/iu.test(text) &&
+    /[录錄]音|音[频頻]|\b(?:recording|audio)\b/iu.test(text) &&
+    /[课課]件|幻[灯燈]片|演示文稿|\b(?:slides?|pptx?|deck|presentation)\b/iu.test(text) &&
+    (composeAction.test(text) || archiveStory.test(text))
+  );
+}
 
 export function recentEvent(events: readonly { kind: string; data: string }[]) {
   const rows = new Map<string, string>();
@@ -65,11 +84,11 @@ export function eventRequest(ask: string) {
   const withoutTitle = text.replace(articleTitle, "$1 ");
   const links = new Set([...withoutTitle.matchAll(linkPattern)].map((m) => m[1]));
   const slug = links.size === 1 ? [...links][0] : undefined;
-  const intent = withoutTitle
+  const instruction = withoutTitle
     .replace(/https?:\/\/[^\s，。！？、；：）】」》,;)]+|\/archive\/e\/[a-zA-Z0-9_-]+(?:[?#][^\s，。！？、；：）】」》,;)]+)?/giu, " ")
     .replace(reviewOnlyClause, "$1")
-    .replace(/^[\s，。！？、；：,;:]+|[\s，。！？、；：,;:]+$/gu, "")
-    .trim();
+    .replace(noSyntheticImages, "$1");
+  const intent = instruction.replace(/^[\s，。！？、；：,;:]+|[\s，。！？、；：,;:]+$/gu, "").trim();
   const article = withoutTitle !== text || editedArticle.test(intent);
   const source = slidesAndTranscript.exec(intent);
   const before = source ? intent.slice(0, source.index) : "";
@@ -80,7 +99,6 @@ export function eventRequest(ask: string) {
       (/^(?:[，,]\s*)?(?:[＋+&]|和|及|与|以及|再|另|and\b)/iu.test(after) ||
         /^[、，,]\s*(?:整理稿|图文|文章|成稿|(?:an? )?(?:edited |illustrated )?article\b)/iu.test(after)));
   const both = pair.test(intent) || listedTogether || (/\bboth\b/iu.test(intent) && !/\bboth\b/iu.test(before));
-  const followup = reference.test(intent) || shortRequest.test(intent) || both;
   const missingOnly = noStory.test(intent) && (!!slug || eventNoun.test(intent) || materialNoun.test(intent));
   const inventory = missingOnly || ((!!slug || eventNoun.test(intent)) && materialNoun.test(intent));
   const organize = intent.split(/[，。；！,;!\n]/u).some((part) => shortRequest.test(part.trim()));
@@ -104,14 +122,16 @@ export function eventRequest(ask: string) {
     .replaceAll("沒", "没")
     .replaceAll("別", "别")
     .replaceAll("暫", "暂");
+  const archive = !/[?？]/u.test(instruction) && composeInArchive(guard, !!slug);
+  const followup = reference.test(intent) || shortRequest.test(intent) || both || archive;
+  const writing = (!article || both) && (action || ((both || /\brecap\b/iu.test(intent)) && request.test(intent)));
   const draft =
     links.size <= 1 &&
     !titleOnly.test(guard) &&
     !holdDrafts.test(guard) &&
     !readOnly.test(guard) &&
     !statusQuestion.test(guard) &&
-    (!article || both) &&
-    (action || ((both || /\brecap\b/iu.test(intent)) && request.test(intent))) &&
+    (archive || writing) &&
     (!!slug || followup || (inventory && (missingOnly || /录音|音频|recording|audio/iu.test(intent))));
   const period = /昨天|昨晚|昨日|\b(?:yesterday|last night)\b/iu.test(intent)
     ? "yesterday"

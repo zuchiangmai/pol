@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { pathToFileURL } from "node:url";
-import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
+import { gunzipSync, zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { asArray, asObject } from "@pol/svc-kit";
 import { BOT_SKILL_DIR, CLEAR_BOT_SKILLS } from "./bot-skills.ts";
 import { buildPolPiBridgeSource } from "./gate.ts";
@@ -122,7 +122,7 @@ const ENSURE_WORKSPACE_SH =
 const EXPORT_WORKSPACE_SH =
   "test -d /workspace && test -n \"$(ls -A /workspace)\" && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then tar -cf - -C /workspace . | zstd -q -c | base64; else tar --zstd -cf - -C /workspace . | base64; fi'";
 
-const STAGE_SETUP_PREFIX = `${ENSURE_WORKSPACE_SH} && mkdir -p `;
+const STAGE_ENSURE_PREFIX = `${ENSURE_WORKSPACE_SH} && `;
 const STAGE_SETUP_MID = " && umask 077 && set -C && ";
 const VERIFY_PREFIX = "digest=$(if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi < ";
 const VERIFY_MID = [') && test "$', '{digest%% *}" = "'].join("");
@@ -485,7 +485,10 @@ function parseVerifyClause(src: string): { readonly path: string; readonly expec
   return { path: pathQuoted.value, expectedHex: hex, end: hexStart + 65 };
 }
 
-function runStageCommit(dirs: VmDirs, src: string): FastSshReply | undefined {
+function parseStageCommitClause(
+  dirs: VmDirs,
+  src: string,
+): { readonly stageLocal: string; readonly destLocal: string; readonly expectedHex: string; readonly end: number } | undefined {
   const verify = parseVerifyClause(src);
   if (!verify) return undefined;
   const dirCheckPrefix = " && test ! -d ";
@@ -496,19 +499,28 @@ function runStageCommit(dirs: VmDirs, src: string): FastSshReply | undefined {
   const temp = parseShellQuoted(src, dest1.end + mvPrefix.length);
   if (src[temp.end] !== " ") return undefined;
   const dest2 = parseShellQuoted(src, temp.end + 1);
-  if (dest2.end !== src.length || temp.value !== verify.path || dest1.value !== dest2.value) return undefined;
-
+  if (temp.value !== verify.path || dest1.value !== dest2.value) return undefined;
   const stageLocal = resolveVmTarget(dirs, verify.path);
   const destLocal = resolveVmTarget(dirs, dest1.value);
   if (!stageLocal || !destLocal) return undefined;
+  return { stageLocal, destLocal, expectedHex: verify.expectedHex, end: dest2.end };
+}
+
+function commitStagedFile(stageLocal: string, destLocal: string, expectedHex: string): FastSshReply {
   if (!existsSync(stageLocal)) return { stdout: "", stderr: "missing staged file", exitCode: 1 };
   const actualHex = createHash("sha256").update(readFileSync(stageLocal)).digest("hex");
-  if (actualHex !== verify.expectedHex) return { stdout: "", stderr: "digest mismatch", exitCode: 1 };
+  if (actualHex !== expectedHex) return { stdout: "", stderr: "digest mismatch", exitCode: 1 };
   if (lstatSync(destLocal, { throwIfNoEntry: false })?.isDirectory()) {
     return { stdout: "", stderr: "destination is a directory", exitCode: 1 };
   }
   renameSync(stageLocal, destLocal);
   return { stdout: "", stderr: "", exitCode: 0 };
+}
+
+function runStageCommit(dirs: VmDirs, src: string): FastSshReply | undefined {
+  const parsed = parseStageCommitClause(dirs, src);
+  if (!parsed || parsed.end !== src.length) return undefined;
+  return commitStagedFile(parsed.stageLocal, parsed.destLocal, parsed.expectedHex);
 }
 
 function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
@@ -525,19 +537,68 @@ function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
     return { stdout: `${Buffer.from(archive).toString("base64")}\n`, stderr: "", exitCode: 0 };
   }
 
-  if (raw.startsWith(STAGE_SETUP_PREFIX)) {
-    const dirQuoted = parseShellQuoted(raw, STAGE_SETUP_PREFIX.length);
-    if (!raw.startsWith(STAGE_SETUP_MID, dirQuoted.end)) return undefined;
-    const dirLocal = resolveVmTarget(dirs, dirQuoted.value);
-    if (!dirLocal) return undefined;
-    const rest = raw.slice(dirQuoted.end + STAGE_SETUP_MID.length);
+  if (raw.startsWith(STAGE_ENSURE_PREFIX)) {
+    let pos = STAGE_ENSURE_PREFIX.length;
+    const noSymlinkLocals: string[] = [];
+    while (raw.startsWith("test ! -L '", pos)) {
+      const q = parseShellQuoted(raw, pos + 10);
+      const local = resolveVmTarget(dirs, q.value);
+      if (!local) return undefined;
+      noSymlinkLocals.push(local);
+      pos = q.end;
+      if (raw.startsWith(" && ", pos)) pos += 4;
+      else break;
+    }
+    const clearLocals: string[] = [];
+    if (raw.startsWith("rm -rf -- '", pos)) {
+      pos += 10;
+      while (raw[pos] === "'") {
+        const q = parseShellQuoted(raw, pos);
+        const local = resolveVmTarget(dirs, q.value);
+        if (!local) return undefined;
+        clearLocals.push(local);
+        pos = q.end;
+        if (raw[pos] === " " && raw[pos + 1] === "'") pos += 1;
+        else break;
+      }
+      if (pos === raw.length) {
+        mkdirSync(dirs.workspace, { recursive: true });
+        for (const anc of noSymlinkLocals) {
+          if (lstatSync(anc, { throwIfNoEntry: false })?.isSymbolicLink()) {
+            return { stdout: "", stderr: "", exitCode: 1 };
+          }
+        }
+        for (const target of clearLocals) rmSync(target, { recursive: true, force: true });
+        return { stdout: "", stderr: "", exitCode: 0 };
+      }
+      if (!raw.startsWith(" && ", pos)) return undefined;
+      pos += 4;
+    } else if (noSymlinkLocals.length > 0) {
+      return undefined;
+    }
+
+    if (!raw.startsWith("mkdir -p '", pos)) return undefined;
+    pos += 9;
+    const mkdirLocals: string[] = [];
+    while (raw[pos] === "'") {
+      const q = parseShellQuoted(raw, pos);
+      const dirLocal = resolveVmTarget(dirs, q.value);
+      if (!dirLocal) return undefined;
+      mkdirLocals.push(dirLocal);
+      pos = q.end;
+      if (raw[pos] === " " && raw[pos + 1] === "'") pos += 1;
+      else break;
+    }
+    if (!raw.startsWith(STAGE_SETUP_MID, pos)) return undefined;
+    const rest = raw.slice(pos + STAGE_SETUP_MID.length);
     if (rest.startsWith(": > '")) {
+      if (mkdirLocals.length !== 1 || clearLocals.length > 0) return undefined;
       const stageQuoted = parseShellQuoted(rest, 4);
       if (stageQuoted.end !== rest.length) return undefined;
       const stageLocal = resolveVmTarget(dirs, stageQuoted.value);
       if (!stageLocal) return undefined;
       mkdirSync(dirs.workspace, { recursive: true });
-      mkdirSync(dirLocal, { recursive: true });
+      for (const dirLocal of mkdirLocals) mkdirSync(dirLocal, { recursive: true });
       try {
         writeFileSync(stageLocal, new Uint8Array(), { mode: 0o600, flag: "wx" });
         return { stdout: "", stderr: "", exitCode: 0 };
@@ -546,21 +607,73 @@ function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
       }
     }
     if (rest.startsWith("printf %s '")) {
-      const chunkQuoted = parseShellQuoted(rest, 10);
-      const pipeMid = " | base64 -d > ";
-      if (!rest.startsWith(pipeMid, chunkQuoted.end)) return undefined;
-      const stageQuoted = parseShellQuoted(rest, chunkQuoted.end + pipeMid.length);
-      if (!rest.startsWith(" && ", stageQuoted.end)) return undefined;
-      const stageLocal = resolveVmTarget(dirs, stageQuoted.value);
-      if (!stageLocal) return undefined;
-      mkdirSync(dirs.workspace, { recursive: true });
-      mkdirSync(dirLocal, { recursive: true });
-      try {
-        writeFileSync(stageLocal, Buffer.from(chunkQuoted.value, "base64"), { mode: 0o600, flag: "wx" });
-      } catch (err) {
-        return { stdout: "", stderr: err instanceof Error ? err.message : String(err), exitCode: 1 };
+      type BatchWriteStep = {
+        readonly b64: string;
+        readonly gzipped: boolean;
+        readonly stageLocal: string;
+        readonly destLocal: string;
+        readonly expectedHex: string;
+      };
+      const steps: BatchWriteStep[] = [];
+      let stepPos = 0;
+      while (stepPos < rest.length) {
+        if (!rest.startsWith("printf %s '", stepPos)) return undefined;
+        const chunkQuoted = parseShellQuoted(rest, stepPos + 10);
+        const rawPipe = " | base64 -d > ";
+        const gzPipe = " | base64 -d | gzip -dc > ";
+        let gzipped = false;
+        let stageStart = -1;
+        if (rest.startsWith(rawPipe, chunkQuoted.end)) {
+          stageStart = chunkQuoted.end + rawPipe.length;
+        } else if (rest.startsWith(gzPipe, chunkQuoted.end)) {
+          gzipped = true;
+          stageStart = chunkQuoted.end + gzPipe.length;
+        } else {
+          return undefined;
+        }
+        const stageQuoted = parseShellQuoted(rest, stageStart);
+        if (!rest.startsWith(" && ", stageQuoted.end)) return undefined;
+        const stageLocal = resolveVmTarget(dirs, stageQuoted.value);
+        if (!stageLocal) return undefined;
+        const commitStart = stageQuoted.end + 4;
+        const commit = parseStageCommitClause(dirs, rest.slice(commitStart));
+        if (!commit || commit.stageLocal !== stageLocal) return undefined;
+        steps.push({
+          b64: chunkQuoted.value,
+          gzipped,
+          stageLocal,
+          destLocal: commit.destLocal,
+          expectedHex: commit.expectedHex,
+        });
+        const nextPos = commitStart + commit.end;
+        if (nextPos === rest.length) {
+          stepPos = nextPos;
+          break;
+        }
+        if (!rest.startsWith(" && ", nextPos)) return undefined;
+        stepPos = nextPos + 4;
       }
-      return runStageCommit(dirs, rest.slice(stageQuoted.end + 4));
+      if (steps.length === 0) return undefined;
+      mkdirSync(dirs.workspace, { recursive: true });
+      for (const anc of noSymlinkLocals) {
+        if (lstatSync(anc, { throwIfNoEntry: false })?.isSymbolicLink()) {
+          return { stdout: "", stderr: "", exitCode: 1 };
+        }
+      }
+      for (const target of clearLocals) rmSync(target, { recursive: true, force: true });
+      for (const dirLocal of mkdirLocals) mkdirSync(dirLocal, { recursive: true });
+      for (const step of steps) {
+        try {
+          const decoded = Buffer.from(step.b64, "base64");
+          const bytes = step.gzipped ? gunzipSync(decoded) : decoded;
+          writeFileSync(step.stageLocal, bytes, { mode: 0o600, flag: "wx" });
+        } catch (err) {
+          return { stdout: "", stderr: err instanceof Error ? err.message : String(err), exitCode: 1 };
+        }
+        const committed = commitStagedFile(step.stageLocal, step.destLocal, step.expectedHex);
+        if (committed.exitCode !== 0) return committed;
+      }
+      return { stdout: "", stderr: "", exitCode: 0 };
     }
     return undefined;
   }
@@ -633,13 +746,20 @@ function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
   }
 
   if (raw.startsWith("rm -f '")) {
-    const targetQuoted = parseShellQuoted(raw, 6);
-    if (targetQuoted.end === raw.length) {
+    let pos = 6;
+    const targets: string[] = [];
+    while (raw[pos] === "'") {
+      const targetQuoted = parseShellQuoted(raw, pos);
       const targetLocal = resolveVmTarget(dirs, targetQuoted.value);
-      if (targetLocal) {
-        rmSync(targetLocal, { force: true });
-        return { stdout: "", stderr: "", exitCode: 0 };
-      }
+      if (!targetLocal) return undefined;
+      targets.push(targetLocal);
+      pos = targetQuoted.end;
+      if (raw[pos] === " " && raw[pos + 1] === "'") pos += 1;
+      else break;
+    }
+    if (pos === raw.length) {
+      for (const targetLocal of targets) rmSync(targetLocal, { force: true });
+      return { stdout: "", stderr: "", exitCode: 0 };
     }
   }
   const rmCkpt = /^rm -f (\/tmp\/pol-ckpt\.tar\.zst\.[0-9a-f-]+)$/.exec(raw);

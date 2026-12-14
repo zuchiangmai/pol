@@ -3,7 +3,7 @@ import { field, fields, type LiveFields, readLive } from "@pol/boot/config";
 import type { CityService, CityView, DataService, HeldRecord, LinkService, RecordClient, RequestOptions } from "@pol/device";
 import { bodyCid, type Cid, heldAt, orderChain, parseRoleBody, ROLE_TYPE, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import { claimsOf, type Found } from "./continuity.ts";
+import { claimsOf, type Found, type OldResolution, resolveOld } from "./continuity.ts";
 import { type Conversion, type ConvertContext, convert } from "./convert.ts";
 import { type AtPath, BY_OFFICE, settled } from "./convert-sola.ts";
 import { collect, type Line, withheld } from "./corpus.ts";
@@ -554,6 +554,13 @@ export class UpgradeService extends Service {
 
   listOld(idb?: IDBFactory): Promise<OldEntry[]> {
     return listOld(idb);
+  }
+
+  resolveOld(cityDid: string, old: OldIdentity, isCurrentKey: (did: string, pub: string) => Promise<boolean>): Promise<OldResolution> {
+    return resolveOld(old, {
+      find: (oldId, pub) => this.find(cityDid, oldId, pub),
+      isCurrentKey,
+    });
   }
 
   oldApps(lines: Iterable<Line>, oldId: string): OldApps {

@@ -83,18 +83,17 @@ export interface RoutedChatRequest {
   readonly onDelta?: (delta: string) => void;
 }
 
+const COMPLEX_PROMPT_BYTES = 16_384;
+
 function complexStep(req: RoutedChatRequest): boolean {
   if (req.think) return true;
-  let results = 0;
   let bytes = 0;
-  for (let i = req.messages.length - 1; i >= 0; i--) {
-    const message = req.messages[i];
-    if (!message) continue;
+  for (const message of req.messages) {
     if (message.images?.length) return true;
-    if (message.role === "tool" && ++results >= 2) return true;
-    if (message.role !== "system") bytes += Buffer.byteLength(message.content);
-    if (bytes >= 32_768) return true;
-    if (message.role === "user") break;
+    if (message.role === "user") {
+      bytes += Buffer.byteLength(message.content);
+      if (bytes >= COMPLEX_PROMPT_BYTES) return true;
+    }
   }
   return false;
 }
@@ -854,7 +853,7 @@ export class CityServiceHub {
         }
         state?.worked();
         if (answer.cut) req.turnRoutes?.delete(slot);
-        else if (!automatic || lastErr) req.turnRoutes?.set(slot, target);
+        else req.turnRoutes?.set(slot, target);
         if (isolateStream && answer.text) isolateStream(answer.text);
         return answer;
       } catch (err) {
@@ -1311,20 +1310,42 @@ export async function callOpenAiCompatible(opts: {
   };
 
   const isDeepSeek = opts.providerLabel === "DeepSeek" || opts.baseUrl.includes("deepseek.com");
+  const openRouterAnthropic = provider === "openrouter" && /^anthropic\//i.test(opts.model);
+  let lastUserIndex = -1;
+  const systemIndices: number[] = [];
+  if (openRouterAnthropic) {
+    for (let i = 0; i < opts.req.messages.length; i++) {
+      const m = opts.req.messages[i];
+      if (!m) continue;
+      if (m.role === "user" && m.content.trim() !== "") lastUserIndex = i;
+      else if (m.role === "system" && m.content.trim() !== "") systemIndices.push(i);
+    }
+  }
+  const cachedSystemIndices = new Set(systemIndices.slice(-2));
   const detail = useHighDetail({ provider, model: opts.model }) ? "high" : undefined;
   const baseBody: Record<string, unknown> = {
     model: opts.model,
-    messages: opts.req.messages.map(({ images, ...message }) =>
-      images?.length
-        ? {
-            ...message,
-            content: [
-              ...(message.content ? [{ type: "text", text: message.content }] : []),
-              ...images.map((url) => ({ type: "image_url", image_url: { url, detail } })),
-            ],
-          }
-        : message,
-    ),
+    messages: opts.req.messages.map(({ images, ...message }, index) => {
+      const cacheText = openRouterAnthropic && message.content.trim() !== "" && (cachedSystemIndices.has(index) || index === lastUserIndex);
+      if (images?.length) {
+        return {
+          ...message,
+          content: [
+            ...(message.content
+              ? [{ type: "text", text: message.content, ...(cacheText ? { cache_control: { type: "ephemeral" } } : {}) }]
+              : []),
+            ...images.map((imgUrl) => ({ type: "image_url", image_url: { url: imgUrl, detail } })),
+          ],
+        };
+      }
+      if (cacheText) {
+        return {
+          ...message,
+          content: [{ type: "text", text: message.content, cache_control: { type: "ephemeral" } }],
+        };
+      }
+      return message;
+    }),
     ...(wantStream ? { stream: true } : {}),
     ...(wantStream && provider === "openai" ? { stream_options: { include_usage: true } } : {}),
     ...chatParameters({ provider, model: opts.model }, opts.req),
@@ -1392,7 +1413,7 @@ async function callAnthropic(opts: {
   const messages: Array<{ role: "user" | "assistant"; content: string | Array<Record<string, unknown>> }> = [];
   for (const m of opts.req.messages) {
     if (m.role === "system") {
-      systemParts.push(m.content);
+      if (m.content.trim() !== "") systemParts.push(m.content);
       continue;
     }
     if (m.role === "assistant") {
@@ -1450,7 +1471,7 @@ async function callAnthropic(opts: {
     messages.push({ role: "user", content });
   }
   if (opts.req.json) systemParts.push("Respond strictly with a single valid JSON object and no surrounding prose.");
-  const anthropicTools = (opts.req.tools ?? []).flatMap((rawTool) => {
+  const anthropicTools: Array<Record<string, unknown>> = (opts.req.tools ?? []).flatMap((rawTool) => {
     const tObj = asObject(rawTool);
     const fn = asObject(tObj?.function);
     const name = typeof fn?.name === "string" ? fn.name.trim() : "";
@@ -1464,6 +1485,30 @@ async function callAnthropic(opts: {
       },
     ];
   });
+  const lastTool = anthropicTools.at(-1);
+  if (lastTool) {
+    anthropicTools[anthropicTools.length - 1] = { ...lastTool, cache_control: { type: "ephemeral" } };
+  }
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (msg?.role !== "user") continue;
+    if (typeof msg.content === "string") {
+      if (msg.content.trim() === "") continue;
+      msg.content = [{ type: "text", text: msg.content, cache_control: { type: "ephemeral" } }];
+      break;
+    }
+    let attached = false;
+    for (let j = msg.content.length - 1; j >= 0; j--) {
+      const block = msg.content[j];
+      if (!block) continue;
+      if (block.type === "text" && (typeof block.text !== "string" || block.text.trim() === "")) continue;
+      msg.content[j] = { ...block, cache_control: { type: "ephemeral" } };
+      attached = true;
+      break;
+    }
+    if (attached) break;
+  }
+  const systemText = systemParts.join("\n\n");
   const maxTokens = opts.req.maxTokens ?? 4_096;
   const adaptive = /^claude-(sonnet|haiku|opus)-5-5$/.test(opts.model);
   const thinkingBudget = !adaptive && opts.req.think && maxTokens >= 4_096 ? Math.min(8_192, Math.floor(maxTokens / 2)) : 0;
@@ -1471,7 +1516,7 @@ async function callAnthropic(opts: {
     model: opts.model,
     max_tokens: opts.req.turnRoutes ? maxTokens : maxTokens + thinkingBudget,
     ...(wantStream ? { stream: true } : {}),
-    ...(systemParts.length > 0 ? { system: systemParts.join("\n\n") } : {}),
+    ...(systemText !== "" ? { system: [{ type: "text", text: systemText, cache_control: { type: "ephemeral" } }] } : {}),
     ...(anthropicTools.length > 0 ? { tools: anthropicTools } : {}),
     ...(thinkingBudget >= 1_024 ? { thinking: { type: "enabled", budget_tokens: thinkingBudget } } : {}),
     ...(adaptive && !opts.req.think ? { output_config: { effort: "low" } } : {}),

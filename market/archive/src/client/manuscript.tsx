@@ -1,14 +1,19 @@
 import type { Manuscript, ManuscriptPara } from "@pol/app-kit";
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
+import type { Archive, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import { manuscriptGroups, textRuns } from "./lib/edited.ts";
 import { clock } from "./lib/tape.ts";
-import type { T } from "./store.ts";
+import { Pic } from "./parts.tsx";
+import type { ArchiveProps, T } from "./store.ts";
 
 export type SlideView = (props: { readonly d: Deck | null; readonly i: number; readonly label: string; readonly t: T }) => ReactNode;
 
 interface SheetProps {
   readonly article: Manuscript;
+  readonly deck: Block;
+  readonly blocks: Archive["blocks"];
+  readonly useFile: ArchiveProps["useFile"];
   readonly credits?: ReactNode;
   readonly title: string;
   readonly lang: string;
@@ -25,8 +30,55 @@ interface SheetProps {
   readonly t: T;
 }
 
+function articlePhotos(article: Manuscript, deck: Block, blocks: Archive["blocks"]) {
+  const photo = (id: string) => {
+    const b = blocks.get(id);
+    if (!deck.event || b?.event !== deck.event || b.kind !== "image" || !b.pic || !b.picType.startsWith("image/")) return;
+    if (!b.inCity || !b.may.see || b.state !== "open" || b.private || b.pending || b.waiting || b.archived) return;
+    return b;
+  };
+
+  const inline = new Map<ManuscriptPara, Block>();
+  const seen = new Set<string>();
+  for (const section of article.sections) {
+    for (const p of section.paragraphs) {
+      if (p.kind !== "figure" || !p.photo) continue;
+      const image = photo(p.photo);
+      if (!image || seen.has(image.pic)) continue;
+      seen.add(image.pic);
+      inline.set(p, image);
+    }
+  }
+  const covers = deck.pic && !seen.has(deck.pic) ? deck.from.map(photo).filter((b) => b?.pic === deck.pic) : [];
+  return { inline, cover: covers.length === 1 ? covers[0] : undefined };
+}
+
+function EventPhoto({
+  image,
+  caption,
+  useFile,
+}: {
+  readonly image: Block;
+  readonly caption: string;
+  readonly useFile: ArchiveProps["useFile"];
+}): ReactNode {
+  const url = useFile(image.pic, image.picType);
+  const [failed, setFailed] = useState<string>();
+  if (!url || url === failed) return null;
+  return (
+    <figure onErrorCapture={() => setFailed(url)}>
+      <div className="ar-post-media">
+        <Pic useFile={() => url} b={image} className="ar-post-img" alt={caption} loading="lazy" />
+      </div>
+      {caption ? <figcaption>{caption}</figcaption> : null}
+    </figure>
+  );
+}
+
 export function ManuscriptSheet(props: SheetProps): ReactNode {
-  const { article, title, lang, top, now, active, d, Slide, pageName, onPlay, onOpen, sectionRef, nowRef, t } = props;
+  const { article, deck, blocks, useFile, title, lang, top, now, active, d, Slide, pageName, onPlay, onOpen, sectionRef, nowRef, t } =
+    props;
+  const { inline, cover } = useMemo(() => articlePhotos(article, deck, blocks), [article, deck, blocks]);
   const name = (i: number): string => article.sections[i]?.title ?? pageName(article.sections[i]?.slide ?? 0);
 
   const held = (p: ManuscriptPara): { readonly className: string; readonly ref?: (el: HTMLElement | null) => void } =>
@@ -46,13 +98,18 @@ export function ManuscriptSheet(props: SheetProps): ReactNode {
             {p.cite ? <cite>{p.cite}</cite> : null}
           </blockquote>
         );
-      case "figure":
-        return d ? (
+      case "figure": {
+        if (p.photo !== undefined) {
+          const image = inline.get(p);
+          return image ? <EventPhoto image={image} caption={p.text} useFile={useFile} /> : null;
+        }
+        return d && p.slide !== undefined ? (
           <figure>
-            <Slide d={d} i={(p.slide ?? 1) - 1} label={p.text} t={t} />
+            <Slide d={d} i={p.slide - 1} label={p.text} t={t} />
             <figcaption>{p.text}</figcaption>
           </figure>
         ) : null;
+      }
       case "note":
         return <p className="note">{words(p)}</p>;
       default:
@@ -80,6 +137,7 @@ export function ManuscriptSheet(props: SheetProps): ReactNode {
         <article className="ar-ms-text" lang={lang || undefined}>
           <h2>{article.title ?? title}</h2>
           {props.credits}
+          {cover ? <EventPhoto image={cover} caption={cover.title} useFile={useFile} /> : null}
           {article.lead ? <p className="lead">{article.lead}</p> : null}
           {article.sections.map((sec, i) => (
             <section key={`${sec.t}-${sec.slide}`} ref={sectionRef(sec.t)} data-t={sec.t}>

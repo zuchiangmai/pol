@@ -187,6 +187,7 @@ test("native Claude keeps images in the tool result they came from", async () =>
     {
       type: "tool_result",
       tool_use_id: "read",
+      cache_control: { type: "ephemeral" },
       content: [
         { type: "text", text: "chart.png" },
         { type: "image", source: { type: "base64", media_type: "image/png", data: "QUJD" } },

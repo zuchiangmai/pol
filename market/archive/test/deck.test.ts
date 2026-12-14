@@ -1,4 +1,4 @@
-import { textMark, transcriptBytes, translationBytes } from "@pol/app-kit";
+import { archiveMaterialsUnit, checkUnit, textMark, transcriptBytes, translationBytes } from "@pol/app-kit";
 import { type FakeService, start } from "@pol/app-kit/testing";
 import { applyLanguages, appWords } from "@pol/locale/words";
 import { describe, expect, test } from "vitest";
@@ -123,6 +123,67 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
       end: 120_000,
       src: "auto",
     });
+  });
+
+  test.each([
+    { reason: "another deck and file", turns: [{ deck: `${ALICE}~other`, src: "bafy-other" }], use: false },
+    { reason: "another deck reusing the same file", turns: [{ deck: `${ALICE}~other`, src: "bafy-slides" }], use: false },
+    { reason: "another file only", turns: [{ src: "bafy-other" }], use: false },
+    { reason: "multiple unassigned groups", turns: [{}, {}], use: false },
+    { reason: "one unassigned group", turns: [{}], use: true },
+    { reason: "manual source", turns: [{ src: "hand" }], use: true },
+    { reason: "live source", turns: [{ src: "live" }], use: true },
+    { reason: "automatic source", turns: [{ src: "auto" }], use: true },
+    { reason: "matching file only", turns: [{ src: "bafy-slides" }], use: true },
+    { reason: "matching deck with a legacy file id", turns: [{ deck: `${ALICE}~slides`, src: "old-id" }], use: true },
+  ])("legacy page turns in Archive and shared materials with $reason", async ({ turns, use }) => {
+    const { device, read } = open();
+    const event = `${HOST}~ev1`;
+    const deckRef = `${ALICE}~slides`;
+    const flips = [
+      { t: 90_000, page: 1 },
+      { t: 120_000, page: 2 },
+    ];
+    const end = 150_000;
+    device.seed(ALICE, {
+      type: "tape/take",
+      key: "talk",
+      to: CITY,
+      at: NOW - 50_000,
+      body: {
+        event,
+        title: "Talk",
+        start: NOW - 86_400_000,
+        end: NOW - 86_160_000,
+        parts: [{ n: 0, file: "bafy-audio", size: 100, t0: 0, dur: 240_000, mime: "audio/webm", lv: "445566" }],
+        turns: turns.map((source) => ({ ...source, flips, end })),
+      },
+    });
+    device.seed(ALICE, {
+      type: "arc/deck",
+      key: "slides",
+      to: CITY,
+      at: NOW - 40_000,
+      body: {
+        event,
+        title: "Slides",
+        pages: 2,
+        files: [{ cid: "bafy-slides", type: "application/pdf", size: 2048 }],
+        take: `${ALICE}~talk`,
+      },
+    });
+    const deck = (await read()).blocks.get(idOf(deckRef));
+    const materials = checkUnit(archiveMaterialsUnit(CITY), await device.ctx.store.query({ to: CITY })).resolve(
+      device.ctx.city.now(),
+    ).archiveMaterials;
+    const shared = materials.find((m) => m.ref === deckRef)?.deck;
+    expect(deck?.dur).toBe(240_000);
+    expect(shared).toBeDefined();
+    expect.soft(deck?.flip?.flips).toEqual(use ? flips : undefined);
+    expect.soft(deck?.flip?.end).toBe(use ? end : undefined);
+    expect.soft(shared?.flips).toEqual(use ? flips : undefined);
+    expect.soft(shared?.flipEnd).toBe(use ? end : undefined);
+    device.dispose();
   });
 
   test("collaborative arc/flip accepts coordinator/author edits and rejects unauthorized visitors", async () => {

@@ -120,6 +120,9 @@ export class UiIdentityService extends Service {
     disposed: boolean;
     bootDid: string | undefined;
     olds: boolean;
+    resolvingOlds?: Promise<void> | undefined;
+    isCurrentZuKey?: ((did: string, pub: string) => Promise<boolean>) | undefined;
+    commitActiveIdentity?: ((held: Held) => Promise<void>) | undefined;
     upgrading: UpgradeModel | undefined;
     handedCode?: string | undefined;
     postRecords?: ((body: Uint8Array) => Promise<Uint8Array>) | undefined;
@@ -377,6 +380,8 @@ export class UiIdentityService extends Service {
         .catch(() => undefined);
       return fresh ? fresh.keys.includes(pub) : false;
     };
+    this.m.isCurrentZuKey = isCurrentZuKey;
+    this.m.commitActiveIdentity = commitActiveIdentity;
 
     const acceptKeyBytes = async (bytes: Uint8Array, expectedDid?: string): Promise<string | undefined> => {
       const msg = readKeyMessage(bytes, expectedDid);
@@ -549,6 +554,21 @@ export class UiIdentityService extends Service {
 
     this.m.upgrading = upgradeSteps(ctx, { city: city.did, directory, resolver, commit: commitActiveIdentity });
     lendRecoveryKey(ctx, load, get);
+    ctx.on("link/state", (state) => {
+      if (
+        state === "up" &&
+        !this.m.disposed &&
+        this.m.keysReady &&
+        this.m.keyringHint !== "active" &&
+        this.m.keyringHint !== "signed-out" &&
+        this.person.person.getSnapshot() === undefined &&
+        this.person.accounts.getSnapshot().length === 0
+      ) {
+        void this.readOlds().then(() => {
+          if (!this.m.disposed) this.toUpgrade();
+        });
+      }
+    });
   }
 
   private localStore(): Storage | undefined {
@@ -655,17 +675,21 @@ export class UiIdentityService extends Service {
     }
     void this.m.upgrading?.resume().catch((err: unknown) => this.ctx.logger("upgrade").debug(err));
     let readOk = false;
-    await Promise.all([
-      this.person.readKeys().then(
-        () => {
-          readOk = true;
-        },
-        () => undefined,
-      ),
-      this.readOlds(),
-    ]);
+    await this.person.readKeys().then(
+      () => {
+        readOk = true;
+      },
+      () => undefined,
+    );
     if (this.m.disposed) return;
     if (unlocked) {
+      this.m.olds = false;
+      this.m.keysReady = true;
+      return;
+    }
+    await this.readOlds();
+    if (this.m.disposed) return;
+    if (this.person.person.getSnapshot() !== undefined) {
       this.m.keysReady = true;
       return;
     }
@@ -955,9 +979,71 @@ export class UiIdentityService extends Service {
     return true;
   }
 
-  private async readOlds(): Promise<void> {
+  private readOlds(): Promise<void> {
+    this.m.resolvingOlds ??= this.runReadOlds().finally(() => {
+      this.m.resolvingOlds = undefined;
+    });
+    return this.m.resolvingOlds;
+  }
+
+  private async runReadOlds(): Promise<void> {
     const upgrade = this.ctx.get("upgrade");
-    this.m.olds = upgrade ? (await upgrade.listOld().catch(() => [])).length > 0 : false;
+    if (!upgrade) {
+      this.m.olds = false;
+      return;
+    }
+    const olds = await upgrade.listOld().catch(() => []);
+    if (this.m.disposed) return;
+    if (olds.length === 0) {
+      this.m.olds = false;
+      return;
+    }
+    if (typeof upgrade.resolveOld !== "function") {
+      this.m.olds = true;
+      return;
+    }
+    if (
+      this.m.keyringHint === "signed-out" ||
+      this.person.person.getSnapshot() !== undefined ||
+      this.person.accounts.getSnapshot().length > 0
+    ) {
+      this.m.olds = false;
+      return;
+    }
+    const checkKey = this.m.isCurrentZuKey;
+    const commit = this.m.commitActiveIdentity;
+    if (!checkKey || !commit) {
+      this.m.olds = false;
+      return;
+    }
+    const cityDid = this.m.cityDid ?? "";
+    let hasUnupgraded = false;
+    for (const old of olds) {
+      const verdict = await upgrade.resolveOld(cityDid, old, checkKey).catch(() => ({ state: "unknown" as const }));
+      if (this.m.disposed) return;
+      if (verdict.state === "restore") {
+        this.m.olds = false;
+        await commit({ did: verdict.did, secret: verdict.secret });
+        if (this.m.disposed) return;
+        void this.m.upgrading?.resume().catch((err: unknown) => this.ctx.logger("upgrade").debug(err));
+        if (
+          this.m.bootDid !== verdict.did &&
+          typeof indexedDB !== "undefined" &&
+          typeof indexedDB.open === "function" &&
+          globalThis.location
+        ) {
+          const at = this.ctx.get("layout")?.panelInfo.getSnapshot();
+          if (at?.path === "/upgrade" && typeof history !== "undefined") {
+            history.replaceState(null, "", "/");
+          }
+          markQuietBoot();
+          globalThis.location.reload();
+        }
+        return;
+      }
+      if (verdict.state === "unupgraded") hasUnupgraded = true;
+    }
+    this.m.olds = hasUnupgraded;
   }
 }
 

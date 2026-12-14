@@ -693,3 +693,68 @@ test("activeAccount never poisons keyring hint on transient errors or degraded f
   expect(await activeAccount({ storage: degradedBareStorage, kv: degradedEmptyKv })).toBe("did:zu:ernest");
   expect(degradedBareStorage.getItem("pol.keyring.hint")).toBe("active");
 });
+
+test("purgeAccountStorage deletes standalone >16KB blob directories in pol-files-blobs and retries transient busy handles", async () => {
+  const storage = memStorage({
+    "pol.keyring.hint": "active",
+    "pol.keyring.did": "did:zu:alice",
+  });
+  const recordDirs = new Set(["pol-records_3adid_3azu_3aalice", "pol-records_3adid_3azu_3abob"]);
+  const auxDirs = new Set(["pol-files_3adid_3azu_3aalice", "pol-files_3adid_3azu_3abob"]);
+  const blobDirs = new Set(["pol-files_3adid_3azu_3aalice", "pol-files_3adid_3azu_3abob"]);
+  let busyAttempts = 0;
+
+  await purgeAccountStorage("did:zu:alice", {
+    storage,
+    opfs: {
+      locks: {
+        async request(_name, _options, callback) {
+          await callback();
+        },
+      },
+      async getDirectory() {
+        return {
+          async getDirectoryHandle(name: string) {
+            if (name === "pol-records") {
+              return {
+                async removeEntry(sub: string) {
+                  recordDirs.delete(sub);
+                },
+              };
+            }
+            if (name === "pol-sqlite") {
+              return {
+                async *entries(): AsyncIterable<[string, unknown]> {
+                  for (const sub of [...auxDirs]) yield [sub, {}];
+                },
+                async removeEntry(sub: string) {
+                  if (busyAttempts < 2) {
+                    busyAttempts += 1;
+                    throw new DOMException("Handle still closing", "NoModificationAllowedError");
+                  }
+                  auxDirs.delete(sub);
+                },
+              };
+            }
+            if (name === "pol-files-blobs") {
+              return {
+                async *entries(): AsyncIterable<[string, unknown]> {
+                  for (const sub of [...blobDirs]) yield [sub, {}];
+                },
+                async removeEntry(sub: string) {
+                  blobDirs.delete(sub);
+                },
+              };
+            }
+            throw new DOMException("Not found", "NotFoundError");
+          },
+        };
+      },
+    },
+  });
+
+  expect([...recordDirs]).toEqual(["pol-records_3adid_3azu_3abob"]);
+  expect([...auxDirs]).toEqual(["pol-files_3adid_3azu_3abob"]);
+  expect([...blobDirs]).toEqual(["pol-files_3adid_3azu_3abob"]);
+  expect(busyAttempts).toBe(2);
+});

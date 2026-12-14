@@ -19,6 +19,7 @@ import {
   archiveReading,
   BOT_SKILL_DIR,
   type BotSkill,
+  buildBotMemoryFiles,
   CLEAR_BOT_SKILLS,
   skillProposal,
   skillSaveParameters,
@@ -33,7 +34,7 @@ import { PI_OUTPUT_FILTER, PI_TOOL_PREVIEW } from "./pi-output.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { toolProgress } from "./progress.ts";
 import { PublicationApproval } from "./receipts.ts";
-import type { SandboxBackend } from "./sandbox.ts";
+import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
 import type { AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem, StoredMessage } from "./store.ts";
 import type { SubagentRequest } from "./subagents.ts";
 import { type SessionTaintTracker, TaintFlowError } from "./taint.ts";
@@ -89,7 +90,8 @@ export interface GateRunSession {
   toolInterruption?: AgentInterruption;
   offeredInput?: LiveInput;
   previousReply?: string;
-  readonly onInput?: (prompt: string, reply?: string) => void;
+  readonly verifyReply?: (reply: string) => boolean;
+  readonly onInput?: (prompt: string, reply?: string, verified?: boolean) => void;
   parkedApproval?: {
     readonly pending: PendingApproval;
     readonly question?: OwnerQuestion;
@@ -470,6 +472,65 @@ export class AgentGate {
     }
   }
 
+  async stagePiWorkspace(
+    sandbox: SandboxBackend,
+    session: Pick<GateRunSession, "jobId" | "owner" | "bot" | "signal" | "allowedTools" | "plugins">,
+    bridgeFiles: readonly SandboxStagedFile[],
+    timeoutMs: number,
+    allowNet?: boolean,
+  ): Promise<boolean> {
+    const stageFiles = sandbox.stageFiles?.bind(sandbox);
+    if (!sandbox.supportsClearDirs || !stageFiles) {
+      const hasBotSkills = await this.stageBotMemory(sandbox, session, timeoutMs, allowNet);
+      if (stageFiles) {
+        await stageFiles(session.jobId, bridgeFiles, timeoutMs, session.signal, allowNet);
+      } else {
+        for (const file of bridgeFiles) {
+          const b64 = Buffer.from(file.bytes).toString("base64");
+          await sandbox.exec({
+            language: "sh",
+            code: `mkdir -p "/workspace/$(dirname '${file.path}')" && printf %s '${b64}' | base64 -d > "/workspace/${file.path}"`,
+            timeoutMs,
+            signal: session.signal,
+            sessionId: session.jobId,
+            cwd: "/workspace",
+            ...(allowNet === false ? { allowNet: false } : {}),
+          });
+        }
+      }
+      return hasBotSkills;
+    }
+
+    const { jobId, owner, bot, signal } = session;
+    if (!bot) {
+      const [first, ...rest] = bridgeFiles;
+      const tagged = first ? [{ ...first, clearDirs: [BOT_SKILL_DIR] }, ...rest] : [];
+      await stageFiles(jobId, tagged, timeoutMs, signal, allowNet);
+      return false;
+    }
+
+    const write = async (): Promise<boolean> => {
+      const recap = this.opts.store.recap(jobId);
+      const skills = recap ? editorialSkills : this.sharedSkills(session);
+      const archive = !recap && session.allowedTools?.has("search_records") && (!session.plugins || session.plugins.includes("archive"));
+      const memoryStage = buildBotMemoryFiles(
+        recap ? [] : this.opts.store.listMemories(this.opts.city, owner, bot),
+        archive ? [...skills, archiveReading] : skills,
+      );
+      await stageFiles(jobId, [...memoryStage.files, ...bridgeFiles], timeoutMs, signal, allowNet);
+      return memoryStage.hasBotSkills;
+    };
+
+    const previous = this.memoryWrites.get(jobId);
+    const pending = previous ? previous.then(write, write) : write();
+    this.memoryWrites.set(jobId, pending);
+    try {
+      return await pending;
+    } finally {
+      if (this.memoryWrites.get(jobId) === pending) this.memoryWrites.delete(jobId);
+    }
+  }
+
   checkBudget(asker: string): void {
     try {
       this.opts.meter.check(asker, 1);
@@ -685,9 +746,12 @@ export class AgentGate {
     const offered = session.offeredInput;
     const latest = messages.at(-1);
     if (offered && session.lease && latest?.role === "user" && latest.content === offered.prompt) {
+      const prev = session.previousReply;
+      const verified = Boolean(prev?.trim() && session.verifyReply?.(prev));
       this.opts.store.inbox.dispatchLive(session.lease, session.asker, offered);
       delete session.offeredInput;
-      session.onInput?.(offered.prompt, session.previousReply);
+      delete session.previousReply;
+      session.onInput?.(offered.prompt, prev, verified);
     }
     const uiLang = session.lease && !session.routine ? this.opts.store.inbox.uiLanguage(session.jobId, session.asker) : undefined;
     const hints: string[] = [];
@@ -1500,8 +1564,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
           description: "Read public city data. Search by app and command in English, for example archive index or events list.",
         }
       : undefined;
-  const hasBotSkills = await opts.gate.stageBotMemory(opts.sandbox, opts.session, opts.timeoutMs, opts.allowNet);
-  const bridgeFiles = [
+  const bridgeFiles: readonly SandboxStagedFile[] = [
     { path: ".pol/pi-output.mjs", bytes: new Uint8Array(Buffer.from(PI_OUTPUT_FILTER, "utf8")) },
     {
       path: ".pol/pol-bridge.mjs",
@@ -1547,24 +1610,9 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
           },
         ]
       : []),
-  ] as const;
+  ];
 
-  if (opts.sandbox.stageFiles) {
-    await opts.sandbox.stageFiles(opts.session.jobId, bridgeFiles, opts.timeoutMs, opts.session.signal, opts.allowNet);
-  } else {
-    for (const file of bridgeFiles) {
-      const b64 = Buffer.from(file.bytes).toString("base64");
-      await opts.sandbox.exec({
-        language: "sh",
-        code: `mkdir -p "/workspace/$(dirname '${file.path}')" && printf %s '${b64}' | base64 -d > "/workspace/${file.path}"`,
-        timeoutMs: opts.timeoutMs,
-        signal: opts.session.signal,
-        sessionId: opts.session.jobId,
-        cwd: "/workspace",
-        ...(opts.allowNet === false ? { allowNet: false } : {}),
-      });
-    }
-  }
+  const hasBotSkills = await opts.gate.stagePiWorkspace(opts.sandbox, opts.session, bridgeFiles, opts.timeoutMs, opts.allowNet);
 
   const webAllowed =
     !opts.session.allowedTools || opts.session.allowedTools.has("web_search") || opts.session.allowedTools.has("web_fetch");
@@ -1584,7 +1632,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
   const jobToken = opts.gate.issueToken(opts.session);
   try {
     const sessionArgs = opts.session.greeting
-      ? "--no-session --no-tools --no-skills --no-extensions --no-mcp --no-context-files"
+      ? "--no-session --no-tools --no-skills --no-extensions --no-mcp --no-context-files --thinking off"
       : `--session ./.pi/session.jsonl -e ./.pol/pol-bridge.mjs --skill /opt/pol-agent/skills${hasBotSkills ? ` --skill ./${BOT_SKILL_DIR}` : ""}`;
     const execRes = await opts.sandbox.exec({
       language: "sh",

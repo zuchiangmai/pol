@@ -123,7 +123,7 @@ const profilePolicySchema = s.object({
   who: s.optional(s.oneOf(...AI_ACCESS_STANDINGS)),
   think: s.optional(s.boolean()),
   capabilities: s.optional(s.array(s.oneOf(...AI_SUB_CAPABILITIES), 8)),
-  plugins: s.optional(s.array(s.oneOf(...AI_QUERYABLE_PLUGINS), 16)),
+  plugins: s.optional(s.array(s.oneOf(...AI_QUERYABLE_PLUGINS), 24)),
 });
 
 const profilesMapSchema = s.object({

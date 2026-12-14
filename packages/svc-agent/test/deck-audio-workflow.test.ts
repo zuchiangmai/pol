@@ -300,10 +300,22 @@ test("full 2-turn conversational workflow in the cloud computer: binary .pptx + 
 
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
     const hasTools = Array.isArray(body.tools) && body.tools.length > 0;
-    const messages = (body.messages as Array<{ role: string; content: string; tool_call_id?: string }>) ?? [];
+    const messages = (body.messages as Array<{ role: string; content: unknown; tool_call_id?: string }>) ?? [];
+    const textOf = (content: unknown): string =>
+      typeof content === "string"
+        ? content
+        : Array.isArray(content)
+          ? content
+              .map((part) =>
+                part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string"
+                  ? (part as { text: string }).text
+                  : "",
+              )
+              .join("\n")
+          : "";
 
     if (!hasTools) {
-      const promptText = messages.map((m) => m.content).join("\n");
+      const promptText = messages.map((m) => textOf(m.content)).join("\n");
       sawSynthesisDirection = promptText;
       return new Response(
         JSON.stringify({
@@ -431,7 +443,7 @@ test("full 2-turn conversational workflow in the cloud computer: binary .pptx + 
     }
 
     if (agentTurnStep === 3) {
-      const ownerDirection = (messages.at(-1)?.content ?? "").replace("Owner answered your question: ", "");
+      const ownerDirection = textOf(messages.at(-1)?.content).replace("Owner answered your question: ", "");
       return new Response(
         JSON.stringify({
           model: "anthropic/claude-opus-4.6",

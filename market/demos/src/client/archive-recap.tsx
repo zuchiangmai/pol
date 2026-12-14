@@ -1,0 +1,118 @@
+import { recapProse } from "@pol/app-kit";
+import { Button } from "@pol/ui-kit/button";
+import { Field } from "@pol/ui-kit/field";
+import "@pol/ui-kit/select.css";
+import { Sheet } from "@pol/ui-kit/sheet";
+import { useRef, useState } from "react";
+import type { previewDeliverable } from "../model.ts";
+import { type DemosFace, type DemosProps, outcomeErrorMessage } from "./shared.ts";
+
+type Article = Extract<ReturnType<typeof previewDeliverable>, { kind: "post_article" }>;
+type Props = Pick<DemosProps, "go" | "t"> & {
+  readonly job: string;
+  readonly deliverableId: string;
+  readonly article: Article;
+  readonly archiveRecap: NonNullable<DemosFace["archiveRecap"]>;
+  readonly busy: boolean;
+};
+
+type Publication =
+  | { kind: "closed" }
+  | { kind: "review"; lang: string; error?: string }
+  | { kind: "adding"; lang: string }
+  | { kind: "added"; href: string; syncing: boolean };
+
+function articleLanguage(article: Article) {
+  const body = article.blocks
+    .filter((block) => block.kind === "paragraph" || block.kind === "quote")
+    .map((block) => recapProse(block.text))
+    .join(" ");
+  const han = body.match(/\p{Script=Han}/gu)?.length ?? 0;
+  const words = body.match(/\p{Script=Latin}+/gu)?.length ?? 0;
+  return han > words ? "zh-Hans" : "en";
+}
+
+function articleRoute(href: string, lang: string) {
+  const route = /^\/archive\/b\/[a-zA-Z0-9_-]+(?:\?article=([a-zA-Z0-9-]+))?$/.exec(href);
+  return route && (!route[1] || route[1] === lang);
+}
+
+export function ArchiveRecap({ job, deliverableId, article, archiveRecap, busy, go, t }: Props) {
+  const [state, set] = useState<Publication>({ kind: "closed" });
+  const pending = useRef(false);
+  if (state.kind === "added")
+    return <Button onClick={() => go(state.href)}>{state.syncing ? t("View on this device") : t("Open Archive")}</Button>;
+
+  const publish = async () => {
+    if (state.kind !== "review" || busy || pending.current) return;
+    pending.current = true;
+    const { lang } = state;
+    set({ kind: "adding", lang });
+    const fallback = t("Couldn’t add to Archive. Try again.");
+    try {
+      const result = await archiveRecap({ job, deliverableId, lang });
+      if (!result.ok) {
+        set({ kind: "review", lang, error: outcomeErrorMessage(result, fallback) });
+      } else if (result.data.lang === lang && articleRoute(result.data.href, lang)) {
+        set({ kind: "added", href: result.data.href, syncing: result.data.pending });
+      } else {
+        set({ kind: "review", lang, error: fallback });
+      }
+    } catch {
+      set({ kind: "review", lang, error: fallback });
+    } finally {
+      pending.current = false;
+    }
+  };
+
+  const adding = state.kind === "adding";
+  const close = () => {
+    if (!pending.current) set({ kind: "closed" });
+  };
+  return (
+    <>
+      <Button disabled={busy || adding} onClick={() => set({ kind: "review", lang: articleLanguage(article) })}>
+        {t("Add to Archive")}
+      </Button>
+      {state.kind !== "closed" && (
+        <Sheet
+          open
+          title={t("Add to Archive")}
+          description={t("The article, slides, photos, recording, and transcript will be public.")}
+          closeLabel={t("Close")}
+          closable={!adding}
+          onOpenChange={close}
+          error={state.kind === "review" ? (state.error ?? "") : ""}
+          actions={
+            <>
+              <Button variant="ghost" disabled={adding} onClick={close}>
+                {t("Cancel")}
+              </Button>
+              <Button variant="primary" disabled={adding || busy} onClick={() => void publish()}>
+                {adding ? t("Adding…") : t("Publish")}
+              </Button>
+            </>
+          }
+        >
+          <strong className="dm-archive-title" dir="auto">
+            {article.title}
+          </strong>
+          <Field label={t("Language")}>
+            <select
+              className="ui-select"
+              disabled={adding}
+              value={state.lang}
+              onChange={(e) => set({ kind: "review", lang: e.currentTarget.value })}
+            >
+              {["zh-Hans", "en"].map((lang) => (
+                <option key={lang} value={lang} lang={lang}>
+                  {new Intl.DisplayNames([lang], { type: "language" }).of(lang)}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </Sheet>
+      )}
+    </>
+  );
+}

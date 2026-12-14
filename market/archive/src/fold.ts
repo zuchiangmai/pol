@@ -30,6 +30,7 @@ import {
   type TranscriptFile,
   type TranslationFile,
   translationLang,
+  turnsForDeck,
 } from "@pol/app-kit";
 import type { ArticleFile } from "./article.ts";
 import type {
@@ -254,6 +255,7 @@ export function tapesOf(
     const dur = list.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);
     const tape: ArcTape = {
       id: ref,
+      source: take.cid,
       revision: addedTrs.length === 0 ? take.cid : sha256([take.cid, ...addedTrs.map((tr) => tr.cid)].join(":")),
       by: take.by,
       event: here(b.event),
@@ -891,11 +893,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     b.take = tape?.id ?? takeRef;
     b.dur = tape?.dur ?? 0;
     const rawTake = takeRef !== "" ? rawTakesByRef.get(takeRef) : undefined;
-    const turns = rawTake?.body.turns ?? [];
-    const matchedTurn =
-      turns.find((tr) => tr.deck !== undefined && here(tr.deck) === b.ref) ??
-      (files[0] ? turns.find((tr) => tr.src !== undefined && tr.src === files[0]?.file) : undefined) ??
-      (turns.length === 1 ? turns[0] : undefined);
+    const matchedTurn = turnsForDeck(rawTake?.body.turns, files[0]?.file, (ref) => here(ref) === b.ref);
     if (matchedTurn) {
       const end = matchedTurn.end ?? (tape && tape.dur > 0 ? tape.dur : (matchedTurn.flips.at(-1)?.t ?? 0) + 1000);
       const src = matchedTurn.src === "hand" || matchedTurn.src === "live" ? matchedTurn.src : "auto";
@@ -1178,8 +1176,11 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (update) b.revision = sha256(`${b.revision}:${update.cid}`);
     const credits = update?.credits ?? archiveCreditsOf(a.body);
     b.articleCredits = new Map([...(b.articleCredits ?? []), [lang, { by: a.by, key: a.key, lang, ...credits }]]);
-    if (file) b.articles = new Map([...(b.articles ?? []), [lang, file]]);
-    else if (had) {
+    if (file) {
+      const { supplement, ...text } = file;
+      const content = supplement && (a.by === city.did || canFlip(w, b, a.by)) ? file : text;
+      b.articles = new Map([...(b.articles ?? []), [lang, content]]);
+    } else if (had) {
       const loaded = new Map(b.articles);
       loaded.delete(lang);
       b.articles = loaded;

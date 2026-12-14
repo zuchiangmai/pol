@@ -1,5 +1,17 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readLive } from "@pol/boot/config";
+import { Storage } from "@pol/host";
+import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { expect, test, vi } from "vitest";
-import { exeDevSandbox } from "../src/sandbox.ts";
+import { agentMeter, agentProvider, Config } from "../src/agent.ts";
+import { BOT_SKILL_DIR, botSkill, skillCard } from "../src/bot-skills.ts";
+import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
+import { exeDevSandbox, MAX_EXE_POOL_SESSIONS } from "../src/sandbox.ts";
+import { AgentStore, agentDbPath } from "../src/store.ts";
+import { createPiVm } from "../src/testing.ts";
+import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 
 function setup(calls: string[], handle: (s: string) => Promise<Response> | Response, maximum = 4, pool?: string) {
   return exeDevSandbox({
@@ -246,5 +258,256 @@ test("a confirmed successful allocation is removed exactly once when it is close
   } finally {
     release();
     await backend.dispose?.();
+  }
+});
+
+test("default pool config supports 1000 warm sessions, reuses the live VM across turns, and bundles .pol setup into one ssh call", async () => {
+  const cfg = Config({});
+  expect(MAX_EXE_POOL_SESSIONS).toBe(1_000);
+  expect(readLive(cfg.sandboxMaxSessions)).toBe(1_000);
+  expect(readLive(cfg.running)).toBeGreaterThanOrEqual(8);
+
+  const root = mkdtempSync(join(tmpdir(), "pol-pool-warm-"));
+  const storage = new Storage(root);
+  const store = new AgentStore(agentDbPath(root));
+  const vm = createPiVm(join(root, "vms"));
+  const sandbox = vm.sandbox();
+  const checkpoints = new LocalDiskCheckpointStore(root);
+  const { meter } = memoryQuota(() => 50_000).register(agentMeter(cfg));
+  const city = "did:zu:cccccccccccccccccccccccc";
+  const owner = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+
+  const approvedSkill = botSkill({
+    name: "Weekly format",
+    summary: "Lead with conclusion",
+    steps: ["State the conclusion first", "List next actions"],
+  });
+  store.saveMemory({ city, owner, bot: "pol", id: "mem_skill_1", ...skillCard(approvedSkill), skill: approvedSkill, now: 1 });
+  store.saveMemory({ city, owner, bot: "pol", topic: "Style", text: "Keep replies concise", now: 2 });
+
+  const { provider, runner, gate } = agentProvider({
+    city,
+    config: cfg,
+    store,
+    storage,
+    meter,
+    checkpoints,
+    tools: new ToolRegistry(createBuiltinTools({ store, storage, getSandbox: () => sandbox, sandboxTimeoutMs: cfg.sandboxTimeoutMs })),
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
+    keys: new KeyState("mock-pool"),
+    completer: {
+      provider: "Mock",
+      model: "mock-pool",
+      async chat(req) {
+        const last = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+        return { model: "mock-pool", tokens: 12, cut: false, text: `Ack: ${last}` };
+      },
+    },
+    is: () => true,
+  });
+  vm.attach(gate);
+
+  try {
+    const ctx = { asker: owner, to: city };
+    const started = await provider.call("start", { bot: "pol", ask: "First question" }, ctx);
+    const job = String(started.job);
+    await runner.drain();
+
+    expect(vm.createdVms).toHaveLength(1);
+    expect(vm.removedVms).toHaveLength(0);
+    const workspace = vm.vmDirs.get(vm.createdVms[0] ?? "")?.workspace;
+    if (!workspace) throw new Error("Expected live VM workspace");
+    const staleDir = join(workspace, BOT_SKILL_DIR, "stale-skill");
+    mkdirSync(staleDir, { recursive: true });
+    writeFileSync(join(staleDir, "SKILL.md"), "stale");
+
+    const beforeTurn2 = vm.rawCommands.length;
+    await provider.call("say", { job, text: "Second question" }, ctx);
+    await runner.drain();
+
+    expect(vm.createdVms).toHaveLength(1);
+    expect(vm.removedVms).toHaveLength(0);
+    expect(existsSync(join(staleDir, "SKILL.md"))).toBe(false);
+    expect(readFileSync(join(workspace, ".pol", "MEMORY.md"), "utf8")).toContain("Keep replies concise");
+
+    const turn2Cmds = vm.rawCommands.slice(beforeTurn2);
+    expect(turn2Cmds.filter((c) => c.startsWith("cp ") || c.startsWith("new "))).toHaveLength(0);
+    expect(turn2Cmds.filter((c) => c.includes("pol-ckpt.tar.zst"))).toHaveLength(0);
+    const preExportSsh = turn2Cmds.filter((c) => c.startsWith("ssh ") && !c.includes("tar -cf - -C"));
+    expect(preExportSsh.length).toBeLessThanOrEqual(2);
+    expect(vm.shellCommands).toEqual([]);
+
+    const shellVm = createPiVm(join(root, "shell-vms"), { piBinDir: root });
+    const shellSandbox = shellVm.sandbox();
+    try {
+      await shellSandbox.stageFiles?.(
+        "shell-job",
+        [{ path: `${BOT_SKILL_DIR}/old/SKILL.md`, bytes: Buffer.from("old-skill", "utf8") }],
+        10_000,
+      );
+      const shellWs = shellVm.vmDirs.values().next().value?.workspace;
+      if (!shellWs) throw new Error("Expected shell workspace");
+      expect(existsSync(join(shellWs, BOT_SKILL_DIR, "old", "SKILL.md"))).toBe(true);
+
+      const gzText = "Repeated memory line for gzip packing verification.\n".repeat(12);
+      const sshBefore = shellVm.shellCommands.length;
+      await shellSandbox.stageFiles?.(
+        "shell-job",
+        [
+          { path: ".pol/MEMORY.md", bytes: Buffer.from(gzText, "utf8"), clearDirs: [BOT_SKILL_DIR] },
+          { path: `${BOT_SKILL_DIR}/fresh/SKILL.md`, bytes: Buffer.from("fresh-skill", "utf8") },
+        ],
+        10_000,
+      );
+      expect(shellVm.shellCommands.length - sshBefore).toBe(1);
+      expect(existsSync(join(shellWs, BOT_SKILL_DIR, "old", "SKILL.md"))).toBe(false);
+      expect(readFileSync(join(shellWs, BOT_SKILL_DIR, "fresh", "SKILL.md"), "utf8")).toBe("fresh-skill");
+      expect(readFileSync(join(shellWs, ".pol", "MEMORY.md"), "utf8")).toBe(gzText);
+
+      rmSync(join(shellWs, ".pol"), { recursive: true, force: true });
+      symlinkSync(root, join(shellWs, ".pol"));
+      await expect(
+        shellSandbox.stageFiles?.(
+          "shell-job",
+          [{ path: ".pol/MEMORY.md", bytes: Buffer.from("blocked", "utf8"), clearDirs: [BOT_SKILL_DIR] }],
+          10_000,
+        ),
+      ).rejects.toThrow();
+    } finally {
+      await shellSandbox.dispose?.();
+    }
+
+    const view = await provider.call("get", { job }, ctx);
+    expect(view).toMatchObject({ state: "done", text: "Ack: Second question" });
+  } finally {
+    runner.dispose();
+    await sandbox.dispose?.();
+    store.close();
+    storage.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("concurrent cp calls on the same baseVm serialize cleanly without colliding", async () => {
+  const calls: string[] = [];
+  let inFlightCp = 0;
+  let maxConcurrentCp = 0;
+
+  const backend = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_lock_tok",
+    baseVm: "pol-agent-base",
+    image: "exeuntu",
+    egress: "none",
+    async fetcher(_url, init) {
+      const cmd = String(init?.body ?? "");
+      calls.push(cmd);
+      if (cmd.startsWith("cp ")) {
+        inFlightCp++;
+        maxConcurrentCp = Math.max(maxConcurrentCp, inFlightCp);
+        await new Promise((r) => setTimeout(r, 15));
+        const collided = inFlightCp > 1;
+        inFlightCp--;
+        if (collided) return new Response("base VM is busy copying", { status: 422 });
+      }
+      return new Response("ok");
+    },
+  });
+
+  try {
+    await Promise.all([
+      backend.ensureSession?.("s-1", 5_000),
+      backend.ensureSession?.("s-2", 5_000),
+      backend.ensureSession?.("s-3", 5_000),
+    ]);
+    expect(maxConcurrentCp).toBe(1);
+    expect(calls.filter((c) => c.startsWith("cp "))).toHaveLength(3);
+  } finally {
+    await backend.dispose?.();
+  }
+});
+
+test("transient HTTP 422 during baseVm copy logs redacted detail and defers job for automatic retry instead of failing", async () => {
+  vi.useFakeTimers();
+  const root = mkdtempSync(join(tmpdir(), "pol-422-retry-"));
+  const storage = new Storage(root);
+  const store = new AgentStore(agentDbPath(root));
+  const vm = createPiVm(join(root, "vms"));
+  const cfg = Config({});
+  const { meter } = memoryQuota(() => 50_000).register(agentMeter(cfg));
+  const failures: Array<{ phase: string; category: string; status: number; exit: number; detail?: string }> = [];
+  let rejectNextCp = true;
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_retry_tok",
+    baseVm: "pol-agent-base",
+    image: "exeuntu",
+    egress: "all",
+    onProviderFailure(phase, category, status, exit, detail) {
+      failures.push({ phase, category, status, exit, ...(detail !== undefined ? { detail } : {}) });
+    },
+    async fetcher(input, init) {
+      const cmd = String(init?.body ?? "");
+      if (cmd.startsWith("cp ") && rejectNextCp) {
+        rejectNextCp = false;
+        return new Response("source VM state locked (token exe1_super_secret_value)", { status: 422, headers: { "x-exe-exit": "1" } });
+      }
+      return vm.fetcher(input, init);
+    },
+  });
+
+  const city = "did:zu:cccccccccccccccccccccccc";
+  const owner = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const { provider, runner, gate } = agentProvider({
+    city,
+    config: cfg,
+    store,
+    storage,
+    meter,
+    checkpoints: new LocalDiskCheckpointStore(root),
+    tools: new ToolRegistry(createBuiltinTools({ store, storage, getSandbox: () => sandbox, sandboxTimeoutMs: cfg.sandboxTimeoutMs })),
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
+    keys: new KeyState("mock-422"),
+    completer: {
+      provider: "Mock",
+      model: "mock-422",
+      async chat() {
+        return { model: "mock-422", tokens: 8, cut: false, text: "Recovered after 422" };
+      },
+    },
+    is: () => true,
+  });
+  vm.attach(gate);
+
+  try {
+    const ctx = { asker: owner, to: city };
+    const started = await provider.call("start", { ask: "Run task" }, ctx);
+    const job = String(started.job);
+    await runner.drain();
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatchObject({ phase: "copy", category: "capacity", status: 422, exit: 1 });
+    expect(failures[0]?.detail).toContain("source VM state locked");
+    expect(failures[0]?.detail).not.toContain("exe1_super_secret_value");
+
+    const queued = await provider.call("get", { job, after: 0 }, ctx);
+    expect(queued.state).toBe("queued");
+    expect(JSON.stringify(queued)).not.toContain("source VM state locked");
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    await runner.drain();
+
+    const finished = await provider.call("get", { job }, ctx);
+    expect(finished).toMatchObject({ state: "done", text: "Recovered after 422" });
+  } finally {
+    runner.dispose();
+    await sandbox.dispose?.();
+    store.close();
+    storage.close();
+    rmSync(root, { recursive: true, force: true });
+    vi.useRealTimers();
   }
 });

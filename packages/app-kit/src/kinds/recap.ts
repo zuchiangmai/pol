@@ -6,8 +6,12 @@ export const RECAP_TASK_PREFIX = "[Event recap ";
 export const RECAP_DEFAULT_DELAY = 30;
 export const RECAP_BOT = "pol";
 
+export function recapBlockId(ref: string): string {
+  return toHex(sha256(utf8(ref)));
+}
+
 export function recapSlidesHref(ref: string): string {
-  return `/archive/b/${recordSlug(toHex(sha256(utf8(ref))), "")}`;
+  return `/archive/b/${recordSlug(recapBlockId(ref), "")}`;
 }
 
 export function recapDelay(schedule: string | undefined): number | undefined {
@@ -29,6 +33,7 @@ const RecapSource = s.object({
   event: s.text(600),
   from: s.array(s.text(600), 40),
   pictures: s.array(RecapPicture, 200),
+  presentation: s.optional(s.text(200)),
   slideCount: s.optional(s.int()),
   flips: s.optional(s.array(s.object({ t: s.int(), page: s.int() }), 5000)),
   flipEnd: s.optional(s.int()),
@@ -36,6 +41,7 @@ const RecapSource = s.object({
   audio: s.optional(s.text(200)),
   durationMs: s.optional(s.int()),
   reviewOnly: s.optional(s.boolean()),
+  recordingParts: s.optional(s.array(s.object({ cid: s.text(200), offset: s.int() }), 2000)),
   parts: s.optional(s.array(s.object({ cid: s.text(200), mime: s.text(80), offset: s.int() }), 2000)),
 });
 export type RecapSource = Infer<typeof RecapSource>;
@@ -70,6 +76,7 @@ const RecapBlock = s.object({
 export const RecapEdition = s.object({
   edition: s.oneOf("story", "manuscript"),
   verbatim: s.optional(s.boolean()),
+  cueTimes: s.optional(s.array(s.int(), 24_000)),
   slideCount: s.optional(s.int()),
   lead: s.optional(s.string(1000)),
   blocks: s.array(RecapBlock, 360),

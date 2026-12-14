@@ -788,6 +788,21 @@
     },
     {
       "s": "This text is too long. Shorten it and try again."
+    },
+    {
+      "s": "This recording and presentation already have a different article. Open it to review."
+    },
+    {
+      "s": "The event materials changed. Review them again."
+    },
+    {
+      "s": "Check the language, article, page numbers and times."
+    },
+    {
+      "s": "Choose public slides, a recording and any photos from the same event."
+    },
+    {
+      "s": "This presentation has more than one matching transcript. Select one explicitly."
     }
   ],
   "card": [
