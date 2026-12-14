@@ -1635,3 +1635,108 @@ test("7) skill_save and routine_save tools crystallize conversational workflows 
     storage.close();
   }
 });
+
+test("slow routine on one bot does not block due routines on other bots across concurrent or overlapping ticks", async () => {
+  const dir = makeTempDir("pol-parallel-routines-");
+  const storage = new Storage(dir);
+  const store = new AgentStore(agentDbPath(dir));
+  const cfg = Config({});
+  const vmMock = createPiVm(join(dir, "vms"));
+  const sandbox = vmMock.sandbox();
+  const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
+  const tools = new ToolRegistry(
+    createBuiltinTools({
+      storage,
+      store,
+      getSandbox: () => sandbox,
+      sandboxTimeoutMs: cfg.sandboxTimeoutMs,
+    }),
+  );
+
+  let releaseSlow: (() => void) | undefined;
+  const slowStarted = new Promise<void>((resolve) => {
+    releaseSlow = undefined;
+    void resolve;
+  });
+  void slowStarted;
+  let notifySlowStarted: (() => void) | undefined;
+  const slowInFlight = new Promise<void>((resolve) => {
+    notifySlowStarted = resolve;
+  });
+  const slowGate = new Promise<void>((resolve) => {
+    releaseSlow = resolve;
+  });
+  const finishedOrder: string[] = [];
+  const nowClock = Date.UTC(2026, 4, 4, 9, 0, 0);
+
+  const { provider, runner, routines, gate } = agentProvider({
+    config: cfg,
+    city: CITY,
+    store,
+    storage,
+    tools,
+    keys: new KeyState("sk-parallel-routines"),
+    completer: {
+      provider: "Mock",
+      model: "mock-parallel",
+      async chat(req) {
+        const userMsg = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+        if (userMsg.includes("Slow Archive Audit")) {
+          notifySlowStarted?.();
+          await slowGate;
+          finishedOrder.push("slow-bot");
+          return { text: "Slow audit finished.", model: "mock-parallel", tokens: 20, cut: false };
+        }
+        finishedOrder.push("fast-bot");
+        return { text: "Fast digest finished.", model: "mock-parallel", tokens: 20, cut: false };
+      },
+    },
+    meter,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vmMock.getPublicGateUrl,
+    is: (asker) => asker === ALICE || asker === BOB,
+    now: () => nowClock,
+  });
+  vmMock.attach(gate);
+
+  try {
+    await provider.call(
+      "routine-save",
+      {
+        bot: "slow-bot",
+        name: "Slow Archive Audit",
+        prompt: "Audit every item deeply.",
+        schedule: "daily:09:00",
+        timezone: "UTC",
+      },
+      { asker: ALICE, to: CITY },
+    );
+
+    const firstTick = routines.tick(nowClock);
+    await slowInFlight;
+
+    await provider.call(
+      "routine-save",
+      {
+        bot: "fast-bot",
+        name: "Fast Morning Brief",
+        prompt: "Summarize today quickly.",
+        schedule: "daily:09:00",
+        timezone: "UTC",
+      },
+      { asker: BOB, to: CITY },
+    );
+
+    const secondTickOutcomes = await routines.tick(nowClock);
+    expect(secondTickOutcomes).toMatchObject([{ bot: "fast-bot", triggered: true }]);
+    expect(finishedOrder).toEqual(["fast-bot"]);
+
+    releaseSlow?.();
+    await firstTick;
+    expect(finishedOrder).toEqual(["fast-bot", "slow-bot"]);
+  } finally {
+    runner.dispose();
+    store.close();
+    storage.close();
+  }
+});

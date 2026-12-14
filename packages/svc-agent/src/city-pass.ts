@@ -1,14 +1,10 @@
 import { ARCHIVE_TEXT_LIMIT, isArchiveText } from "@pol/app-kit";
 import type { Storage } from "@pol/host";
-import { SvcFailure } from "@pol/svc-kit";
+import { SvcFailure, verifyStoredPass } from "@pol/svc-kit";
 import {
   base64urlEncode,
-  CAP_GRANT_TYPE,
   Cid,
-  DRISL,
-  decode,
   fromHex,
-  isHeldBack,
   isKey,
   multikeyToDidKey,
   type PassGrant,
@@ -18,7 +14,6 @@ import {
   randomSecretKey,
   secretKeySigner,
   toHex,
-  type Value,
   type ValueMap,
 } from "@pol/zu";
 import type { AgentCityPassRow } from "./store.ts";
@@ -120,35 +115,10 @@ export function verifyLiveCityPass(
   } catch {
     return { active: false, reason: "invalid cap CID" };
   }
-  const nowInt = Math.trunc(nowMs);
-  storage.releaseHeldBack(nowInt);
-  const found = storage.find(capCid);
-  if (!found) return { active: false, reason: "cap/grant record not found" };
-  const { store, header } = found;
-  if (isHeldBack(header.at, nowInt)) return { active: false, reason: "cap/grant record held back" };
-  if (header.type !== CAP_GRANT_TYPE || header.body === null) return { active: false, reason: "cap/grant removed" };
-  if (header.by !== city || header.to !== city) return { active: false, reason: "cap/grant issuer or city mismatch" };
-  const active = store.current(CAP_GRANT_TYPE, header.key);
-  if (!active?.cid.equals(capCid) || store.isGone(capCid)) {
-    return { active: false, reason: "cap/grant superseded or revoked" };
-  }
-  const bodyBytes = store.getBody(header.body) ?? storage.catalog.anyBody(header.body);
-  if (!bodyBytes || header.body.codec !== DRISL || !header.body.matches(bodyBytes)) {
-    return { active: false, reason: "cap/grant body missing" };
-  }
-  let decoded: Value;
-  try {
-    decoded = decode(bodyBytes);
-  } catch {
-    return { active: false, reason: "cap/grant body malformed" };
-  }
-  const parsed = parsePassGrant(decoded);
-  if (typeof parsed === "string") return { active: false, reason: parsed };
-  if (parsed.who !== pass.who) return { active: false, reason: "cap/grant holder mismatch" };
-  if (parsed.end !== undefined && BigInt(parsed.end) <= BigInt(nowInt)) {
-    return { active: false, reason: "cap/grant expired" };
-  }
-  return { active: true, grant: parsed };
+  const checked = verifyStoredPass(storage, city, pass.who, capCid, nowMs);
+  if (!checked.ok) return { active: false, reason: checked.reason };
+  if (checked.giver !== city) return { active: false, reason: "cap/grant issuer or city mismatch" };
+  return { active: true, grant: checked.grant };
 }
 
 export function verifyLivePassCall(

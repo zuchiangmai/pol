@@ -6,6 +6,7 @@ export * from "./catalog.ts";
 export { chatReceipt, runChatAdapter } from "./chat-billing.ts";
 export * from "./model-metadata.ts";
 export { type ModelUsage, meterChat } from "./model-usage.ts";
+export * from "./pass-verify.ts";
 export * from "./provider.ts";
 export * from "./quota.ts";
 export * from "./router.ts";
