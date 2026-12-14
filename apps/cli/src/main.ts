@@ -1,5 +1,5 @@
 import "./suppress-sqlite-warning.ts";
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { APP_CATALOG, type AppCatalogMeta, type AppSchemaEntry, loadAllAppSchemas, loadAppSchema } from "@pol/bundle-cli/catalog";
@@ -54,11 +54,24 @@ function resolveFastDataDir(explicitDir?: string): string {
   return resolve(join(base, "pol"));
 }
 
+function mayHaveMarketplaceFiles(dataDir: string): boolean {
+  try {
+    for (const name of readdirSync(dataDir)) {
+      if ((name.startsWith("cli-apps-") && name.endsWith(".json")) || (name.startsWith("records-") && name.endsWith(".sqlite"))) {
+        return true;
+      }
+    }
+  } catch {}
+  return false;
+}
+
 async function discoveryScope(dir: string | undefined, requested?: string) {
   const dataDir = resolveFastDataDir(dir);
-  if (!lstatSync(dataDir, { throwIfNoEntry: false })?.isDirectory()) return { dataDir, city: requested, hasDynamic: false };
+  if (!lstatSync(dataDir, { throwIfNoEntry: false })?.isDirectory() || !mayHaveMarketplaceFiles(dataDir)) {
+    return { dataDir, city: requested, hasDynamic: false };
+  }
   const [{ hasMarketplaceStateOnDisk }, { resolveCliDefaults }] = await Promise.all([
-    import("@pol/command/service"),
+    import("@pol/command/disk-discovery"),
     import("@pol/command/config-store"),
   ]);
   const { city } = resolveCliDefaults({ dir: dataDir, city: requested });

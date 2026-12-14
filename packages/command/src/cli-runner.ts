@@ -1384,7 +1384,7 @@ export class CliRunnerService extends Service {
   async executePreparedCommand(
     prepared: Extract<PreparedCliCommand, { readonly kind: "execute" }>,
     io: CliIo = this.ctx.get("cliIo", false) ?? DEFAULT_CLI_IO,
-    options?: { readonly signal?: AbortSignal; readonly warm?: boolean; readonly brokerPass?: ScopedPass },
+    options?: { readonly signal?: AbortSignal; readonly warm?: boolean; readonly skipCatchUp?: boolean; readonly brokerPass?: ScopedPass },
   ): Promise<number> {
     const { flags, appName, cmdName, parsedArgs, pass, effectiveCity, expectedDid } = prepared;
     const brokerPass = options?.brokerPass;
@@ -1413,7 +1413,7 @@ export class CliRunnerService extends Service {
     const { signal, cleanup: cleanupSignal } = createCommandSignal(options?.signal);
     const emit = createProgressEmitter(flags.json, io);
     try {
-      if (warm) await commands.catchUp();
+      if (warm && !options?.skipCatchUp) await commands.catchUp();
       if (accountChanged()) return rejectChange();
       const cmds = await commands.commandsOf(appName);
       if (!cmds) return emitOutcome(missingAppOutcome(appName), flags.json, io);
@@ -1598,6 +1598,7 @@ export class CliRunnerService extends Service {
     options?: {
       readonly signal?: AbortSignal;
       readonly warm?: boolean;
+      readonly skipCatchUp?: boolean;
       readonly brokerPass?: ScopedPass;
       readonly expectedDid?: string | null;
     },

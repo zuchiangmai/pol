@@ -107,6 +107,7 @@ export class DaemonServerService extends Service {
   private metaPath = "";
   private server: Server | undefined;
   private readonly activeSockets = new Set<Socket>();
+  private readonly activeTasks = new Set<Promise<void>>();
   private readonly rwlock = new ReadWriteLock();
   private classifyQueue: Promise<void> = Promise.resolve();
   private activeExecs = 0;
@@ -145,7 +146,14 @@ export class DaemonServerService extends Service {
     }, this.config.idleMs);
   }
 
-  private async classifyOperation(op: "exec" | "resume", argv: readonly string[]): Promise<"read" | "write"> {
+  private trackTask(task: Promise<void>): void {
+    this.activeTasks.add(task);
+    void task.finally(() => {
+      this.activeTasks.delete(task);
+    });
+  }
+
+  private async classifyOperation(op: "exec" | "resume", argv: readonly string[], allowDynamicLookup: boolean): Promise<"read" | "write"> {
     if (op === "resume") return "write";
     let flags: ReturnType<typeof extractGlobalFlags>;
     try {
@@ -162,10 +170,10 @@ export class DaemonServerService extends Service {
     if (staticDesc) {
       return staticDesc.effect === "read" ? "read" : "write";
     }
-    const cmds = await this.ctx.commands.commandsOf(appName).catch(() => undefined);
-    const spec = cmds?.[cmdName];
-    if (spec) {
-      return spec.effect === "read" ? "read" : "write";
+    if (!allowDynamicLookup) return "write";
+    const dynamicDesc = this.ctx.commands.peekCommandDescriptor(appName, cmdName);
+    if (dynamicDesc) {
+      return dynamicDesc.effect === "read" ? "read" : "write";
     }
     return "write";
   }
@@ -185,6 +193,7 @@ export class DaemonServerService extends Service {
           })
         : Promise.resolve();
       await this.classifyQueue.catch(() => undefined);
+      await Promise.allSettled([...this.activeTasks]);
       await this.rwlock.drain();
       for (const sock of [...this.activeSockets]) {
         if (!sock.destroyed) sock.end();
@@ -352,7 +361,7 @@ export class DaemonServerService extends Service {
           const stdinText = op === "exec" && typeof req.stdin === "string" ? req.stdin : "";
           this.activeExecs += 1;
           this.clearIdleTimer();
-          const runTask = async (): Promise<void> => {
+          const runTask = async (skipCatchUp: boolean): Promise<void> => {
             try {
               const stdoutLines: string[] = [];
               const stderrLines: string[] = [];
@@ -369,6 +378,7 @@ export class DaemonServerService extends Service {
                     ? await cliRunner.runResume(execArgv, capturedIo, { warm: true })
                     : await cliRunner.runCommand(execArgv, capturedIo, {
                         warm: true,
+                        ...(skipCatchUp ? { skipCatchUp: true } : {}),
                         ...(brokerPass ? { brokerPass } : {}),
                       });
               } catch (err) {
@@ -382,9 +392,29 @@ export class DaemonServerService extends Service {
             }
           };
           this.classifyQueue = this.classifyQueue.then(async () => {
-            const effect = await this.classifyOperation(op, execArgv).catch(() => "write" as const);
-            const task = effect === "read" ? this.rwlock.runRead(runTask) : this.rwlock.runWrite(runTask);
-            void task.catch(() => undefined);
+            const effect = await this.classifyOperation(op, execArgv, !this.rwlock.hasPendingWrite).catch(() => "write" as const);
+            if (effect === "write") {
+              this.trackTask(this.rwlock.runWrite(() => runTask(false)).catch(() => undefined));
+              return;
+            }
+            const readTask = (async () => {
+              let needsUpgrade = false;
+              await this.rwlock.runRead(async () => {
+                if (await commands.needsCatchUp()) {
+                  needsUpgrade = true;
+                  return;
+                }
+                if ((await this.classifyOperation(op, execArgv, true).catch(() => "write" as const)) !== "read") {
+                  needsUpgrade = true;
+                  return;
+                }
+                await runTask(true);
+              });
+              if (needsUpgrade) {
+                await this.rwlock.runWrite(() => runTask(false));
+              }
+            })().catch(() => undefined);
+            this.trackTask(readTask);
           });
           return;
         }

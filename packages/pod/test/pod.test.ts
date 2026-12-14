@@ -1039,4 +1039,46 @@ describe("@pol/pod unified kernel service", () => {
       { timeout: 4_000 },
     );
   });
+
+  it("does not invent an initial anchor from a visited CLI city when nodeStorage is present and places is not mounted yet", async () => {
+    const profile: Profile = {
+      name: "test-pod-node-no-places-anchor",
+      kind: "device",
+      layers: [
+        {
+          source: "test",
+          patches: [
+            { op: "insert", row: { id: "node-storage-stub", name: "test/node-storage" } },
+            { op: "insert", row: { id: "keys", name: "@pol/device/keys", config: { sensitive: [] } } },
+            { op: "insert", row: { id: "link", name: "@pol/device/link", config: { origin: NOWHERE } } },
+            { op: "insert", row: { id: "store", name: "@pol/device/store", config: { directory: NOWHERE, dev: true, keep: "memory" } } },
+            { op: "insert", row: { id: "files", name: "@pol/device/files", config: { keep: "memory" } } },
+            { op: "insert", row: { id: "city", name: "@pol/device/city", config: { city: CITY_B, label: "Visited City" } } },
+            { op: "insert", row: { id: "pod", name: "@pol/pod", intercept: { keys: { types: ["me/box"] } } } },
+          ],
+        },
+      ],
+    };
+
+    const app = await boot(profile, [], {
+      modules: {
+        ...deviceModules,
+        "@pol/pod": async () => PodService,
+        "test/node-storage": async () => ({
+          name: "node-storage-stub",
+          apply(ctx: Context) {
+            ctx.provide("nodeStorage", { dir: "" });
+          },
+        }),
+      },
+    });
+    running.push(() => app.dispose());
+
+    const anchoredEvents: string[] = [];
+    app.ctx.on("pod/anchor", (a) => anchoredEvents.push(a));
+    app.ctx.keys.load(aliceId);
+
+    expect(anchoredEvents).toEqual([]);
+    expect(app.ctx.pod.anchor()).toBe("");
+  });
 });

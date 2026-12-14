@@ -5,9 +5,12 @@ import { PassThrough } from "node:stream";
 import { type CommandMap, type CommandRunContext, defineCommands, s } from "@pol/app-kit";
 import { type App, boot, type Layer, type ModuleTable } from "@pol/boot";
 import { buildCliModules } from "@pol/bundle-cli/modules";
+import { LISTING_TYPE, type Listing, listingBody, parseListing } from "@pol/contract/market";
+import { openNodeKeyringKv } from "@pol/device/node-storage";
 import { profiles } from "@pol/profiles";
+import { bodyCid, createGenesis, encode, rotationKey, secretKeySigner, signRecord, verifyRecord } from "@pol/zu";
 import type { Context } from "cordis";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { probeActiveDaemon, tryExecViaDaemon } from "../src/daemon-client.ts";
 import type { McpIo } from "../src/mcp.ts";
 import { ReadWriteLock } from "../src/rwlock.ts";
@@ -477,6 +480,396 @@ describe("MCP progress, cancellation, and concurrency", () => {
     await waitFor(() => (messages().filter((m) => typeof m.id === "number").length >= 4 ? true : undefined));
     expect(maxConcurrentReads).toBe(2);
     expect(overlapViolation).toBe(false);
+  }, 15_000);
+
+  async function makeSignedListing(seed: number, city: string, name: string, grants: Listing["grants"] = {}): Promise<Listing> {
+    const signer = secretKeySigner(new Uint8Array(32).fill(seed));
+    const rotation = rotationKey("p256", new Uint8Array(32).fill(seed + 1));
+    const { did } = await createGenesis({ rotation, zuKeys: [signer.pub] });
+    const body = listingBody({
+      name,
+      version: "1.0.0",
+      title: name,
+      summary: "Test plugin",
+      code: `() => ({ apply() {}, commands: { ping: { doc: "Ping", effect: "read", args: { type: "map" }, run() { return { ok: true, data: "pong" }; } } } })`,
+      grants,
+      category: "Tools",
+    });
+    const header = await signRecord({ by: did, to: city, type: LISTING_TYPE, key: name, at: 1, body: bodyCid(body) }, signer);
+    const verdict = await verifyRecord(header, { isKeyOf: (by, pub) => by === did && pub === signer.pub });
+    if (!verdict.ok) throw new Error(verdict.detail);
+    const listing = parseListing({ header, cid: verdict.cid, body });
+    if (!listing) throw new Error("Invalid test listing");
+    return listing;
+  }
+
+  function createRpcHarness(stdin: PassThrough, stdout: PassThrough) {
+    const notifications: string[] = [];
+    const replies = new Map<number, Record<string, unknown>>();
+    let buffer = "";
+    stdout.on("data", (chunk) => {
+      buffer += String(chunk);
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const msg = JSON.parse(line) as Record<string, unknown>;
+        if (typeof msg.method === "string") notifications.push(msg.method);
+        else if (typeof msg.id === "number") replies.set(msg.id, msg);
+      }
+    });
+    let seq = 0;
+    const send = (method: string, params?: Record<string, unknown>): number => {
+      const id = ++seq;
+      stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) })}\n`);
+      return id;
+    };
+    const waitReply = async (id: number) =>
+      waitFor(() => replies.get(id) as { result?: Record<string, unknown>; error?: Record<string, unknown> } | undefined);
+    const call = async (method: string, params?: Record<string, unknown>) => waitReply(send(method, params));
+    return { notifications, send, waitReply, call };
+  }
+
+  function cityDeviceOverlay(dir: string, city: string): Layer {
+    return {
+      source: "test-city-mcp",
+      patches: [
+        { op: "disabled", id: "sync", disabled: true },
+        { op: "disabled", id: "host", disabled: true },
+        { op: "config", id: "node-storage", config: { dir } },
+        { op: "config", id: "city", config: { city, label: "Test City" } },
+        { op: "config", id: "commands", config: { dir, city, local: true, target: "" } },
+        { op: "config", id: "app-identity", config: { city, local: true, registerUpgrade: true } },
+        { op: "insert", row: { id: "mcp-io", name: "@pol/test-mcp-io" } },
+        { op: "inject", id: "mcp", inject: ["mcpIo"] },
+        { op: "config", id: "mcp", config: { apps: [], compact: false, pass: "", version: "0.9.9-test", autoStart: false } },
+      ],
+    };
+  }
+
+  test("MCP tools/list and resources/list racing a concurrent catalog change emit list_changed instead of dropping the update", async () => {
+    const city = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
+    const dir = makeTempDir("pol-mcp-catalog-race-");
+    const listingA = await makeSignedListing(34, city, "ledger");
+    const listingB = await makeSignedListing(35, city, "atlas");
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    const modules: ModuleTable = {
+      ...buildCliModules(),
+      "@pol/test-mcp-io": async () => ({
+        name: "test-mcp-io",
+        apply(ctx: Context): void {
+          ctx.provide("mcpIo", { stdin, stdout, stderr });
+        },
+      }),
+      [`@pol-market/${listingA.id}/${listingA.cid}`]: async () => ({
+        name: "ledger",
+        version: "1.0.0",
+        apply(ctx: Context): void {
+          (ctx as unknown as { provide: (key: string, val: unknown) => void }).provide("model.ledger", {
+            sources: {},
+            commands: {
+              ping: { doc: "Ping ledger", effect: "read", args: { type: "map" }, run: async () => ({ ok: true, data: "pong" }) },
+            },
+          });
+        },
+      }),
+      [`@pol-market/${listingB.id}/${listingB.cid}`]: async () => ({
+        name: "atlas",
+        version: "1.0.0",
+        apply(ctx: Context): void {
+          (ctx as unknown as { provide: (key: string, val: unknown) => void }).provide("model.atlas", {
+            sources: {},
+            commands: {
+              ping: { doc: "Ping atlas", effect: "read", args: { type: "map" }, run: async () => ({ ok: true, data: "pong" }) },
+            },
+          });
+        },
+      }),
+    };
+
+    app = await boot(profiles.mcp, [cityDeviceOverlay(dir, city)], { modules });
+    await app.ctx.identity.commands.create.run({ submitPlc: false });
+
+    const origSchemas = app.ctx.commands.schemas.bind(app.ctx.commands);
+    let pauseNext = false;
+    let onSnapshot!: () => void;
+    let resumeSnapshot!: () => void;
+    let snapshotTaken = Promise.resolve();
+    let releaseSnapshot = Promise.resolve();
+    const armPause = (): void => {
+      pauseNext = true;
+      snapshotTaken = new Promise<void>((res) => {
+        onSnapshot = res;
+      });
+      releaseSnapshot = new Promise<void>((res) => {
+        resumeSnapshot = res;
+      });
+    };
+    const spy = vi.spyOn(app.ctx.commands, "schemas").mockImplementation(async () => {
+      const result = await origSchemas();
+      if (pauseNext) {
+        pauseNext = false;
+        onSnapshot();
+        await releaseSnapshot;
+      }
+      return result;
+    });
+
+    try {
+      const h = createRpcHarness(stdin, stdout);
+      await app.ctx.mcp.start({ stdin, stdout, stderr });
+      await h.call("initialize");
+      stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+
+      armPause();
+      const toolsReqId = h.send("tools/list");
+      await snapshotTaken;
+      await app.ctx.apps.install(listingA, city, {});
+      resumeSnapshot();
+      const toolsReply = await h.waitReply(toolsReqId);
+      await waitFor(() =>
+        JSON.stringify(toolsReply.result).includes("ledger.ping") || h.notifications.includes("notifications/tools/list_changed")
+          ? true
+          : undefined,
+      );
+
+      armPause();
+      const resourcesReqId = h.send("resources/list");
+      await snapshotTaken;
+      await app.ctx.apps.install(listingB, city, {});
+      resumeSnapshot();
+      const resourcesReply = await h.waitReply(resourcesReqId);
+      await waitFor(() =>
+        JSON.stringify(resourcesReply.result).includes("atlas") || h.notifications.includes("notifications/resources/list_changed")
+          ? true
+          : undefined,
+      );
+
+      stdin.end();
+      expect(await app.ctx.mcp.done).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
+  }, 15_000);
+
+  test("MCP defers pod-switching catchUp to an exclusive write lock so concurrent tools/list cannot tear down an in-flight read", async () => {
+    const city = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
+    const dir = makeTempDir("pol-mcp-read-pod-");
+    const listing = await makeSignedListing(36, city, "reader", {
+      data: { read: ["secret/note"], write: ["secret/note"] },
+    });
+
+    let enteredRead!: () => void;
+    const readStarted = new Promise<void>((res) => {
+      enteredRead = res;
+    });
+    let finishRead!: () => void;
+    const readResume = new Promise<void>((res) => {
+      finishRead = res;
+    });
+
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    const modules: ModuleTable = {
+      ...buildCliModules(),
+      "@pol/test-mcp-io": async () => ({
+        name: "test-mcp-io",
+        apply(ctx: Context): void {
+          ctx.provide("mcpIo", { stdin, stdout, stderr });
+        },
+      }),
+      [`@pol-market/${listing.id}/${listing.cid}`]: async () => ({
+        name: "reader",
+        version: "1.0.0",
+        inject: ["data"],
+        grants: { data: { read: ["secret/note"], write: ["secret/note"] } },
+        apply(ctx: Context): void {
+          (ctx as unknown as { provide: (key: string, val: unknown) => void }).provide("model.reader", {
+            sources: {},
+            commands: {
+              save: {
+                doc: "Save secret",
+                effect: "write",
+                args: { type: "map", fields: { text: { type: "string" } }, req: ["text"] },
+                run: async ({ text }: { text: string }) => {
+                  await ctx.data.write("secret/note", "k1", { text });
+                  return { ok: true, data: { saved: text } };
+                },
+              },
+              slowRead: {
+                doc: "Read secret across async yield",
+                effect: "read",
+                args: { type: "map" },
+                run: async (_args: Record<string, unknown>, env?: CommandRunContext) => {
+                  const before = await ctx.data.read("secret/note");
+                  enteredRead();
+                  await Promise.race([
+                    readResume,
+                    new Promise<void>((resolveAbort) => {
+                      if (env?.signal?.aborted) resolveAbort();
+                      else env?.signal?.addEventListener("abort", () => resolveAbort(), { once: true });
+                    }),
+                  ]);
+                  const after = await ctx.data.read("secret/note");
+                  return {
+                    ok: true,
+                    data: {
+                      before: (before[0]?.value as { text?: string } | undefined)?.text ?? null,
+                      after: (after[0]?.value as { text?: string } | undefined)?.text ?? null,
+                    },
+                  };
+                },
+              },
+            },
+          });
+        },
+      }),
+    };
+
+    app = await boot(profiles.mcp, [cityDeviceOverlay(dir, city)], { modules });
+    const identity = app.ctx.identity.commands;
+
+    await identity.create.run({ submitPlc: false });
+    const didA = app.ctx.keys.did() as string;
+    await app.ctx.apps.install(listing, city, listing.grants);
+
+    await identity.create.run({ submitPlc: false });
+    const didB = app.ctx.keys.did() as string;
+    await app.ctx.apps.install(listing, city, listing.grants);
+
+    const h = createRpcHarness(stdin, stdout);
+    await app.ctx.mcp.start({ stdin, stdout, stderr });
+    await h.call("initialize");
+    stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+
+    expect((await h.call("tools/call", { name: "reader.save", arguments: { text: "SECRET_OF_B" } })).result?.isError).toBe(false);
+    await identity.unlock.run({ did: didA });
+    expect((await h.call("tools/call", { name: "reader.save", arguments: { text: "SECRET_OF_A" } })).result?.isError).toBe(false);
+
+    const slowCallId = h.send("tools/call", { name: "reader.slowRead", arguments: {} });
+    await readStarted;
+
+    const kv = openNodeKeyringKv(join(dir, "keys-pol-keys.sqlite"));
+    await kv.put("current", encode(didB));
+    kv.close();
+
+    const listId = h.send("tools/list");
+    await sleep(60);
+    expect(app.ctx.activePod.did).toBe(didA);
+
+    finishRead();
+    const [slowReply, listReply] = await Promise.all([h.waitReply(slowCallId), h.waitReply(listId)]);
+    expect(slowReply.result).toMatchObject({
+      isError: false,
+      structuredContent: {
+        ok: true,
+        data: {
+          before: "SECRET_OF_A",
+          after: "SECRET_OF_A",
+        },
+      },
+    });
+    expect(listReply.error).toBeUndefined();
+    expect(app.ctx.keys.did()).toBe(didB);
+
+    stdin.end();
+    expect(await app.ctx.mcp.done).toBe(0);
+  }, 15_000);
+
+  test("MCP classifies unknown or unmounted tool calls conservatively as writes so pipelined writes never run in parallel", async () => {
+    const city = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
+    const dir = makeTempDir("pol-mcp-classify-write-");
+    const listing = await makeSignedListing(38, city, "counter");
+
+    let activeWriters = 0;
+    let maxConcurrentWriters = 0;
+    let releaseInstall!: () => void;
+    const installGate = new Promise<void>((res) => {
+      releaseInstall = res;
+    });
+
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    const modules: ModuleTable = {
+      ...buildCliModules(),
+      "@pol/test-mcp-io": async () => ({
+        name: "test-mcp-io",
+        apply(ctx: Context): void {
+          ctx.provide("mcpIo", { stdin, stdout, stderr });
+        },
+      }),
+      [`@pol-market/${listing.id}/${listing.cid}`]: async () => ({
+        name: "counter",
+        version: "1.0.0",
+        apply(ctx: Context): void {
+          (ctx as unknown as { provide: (key: string, val: unknown) => void }).provide("model.counter", {
+            sources: {},
+            commands: {
+              bump: {
+                doc: "Write command requiring exclusive write lock",
+                effect: "write",
+                args: { type: "map" },
+                run: async () => {
+                  activeWriters += 1;
+                  maxConcurrentWriters = Math.max(maxConcurrentWriters, activeWriters);
+                  await sleep(40);
+                  activeWriters -= 1;
+                  return { ok: true, data: { bumped: true } };
+                },
+              },
+            },
+          });
+        },
+      }),
+    };
+
+    app = await boot(profiles.mcp, [cityDeviceOverlay(dir, city)], { modules });
+    await app.ctx.identity.commands.create.run({ submitPlc: false });
+
+    app.ctx.cliTools.register({
+      name: "installer",
+      title: "Installer",
+      summary: "Test installer",
+      deviceOnly: true,
+      run: async () => 0,
+      commands: {
+        put: {
+          doc: "Install counter",
+          effect: "write",
+          args: { type: "map" },
+          run: async () => {
+            await installGate;
+            await app?.ctx.apps.install(listing, city, {});
+            return { ok: true, data: { installed: true } };
+          },
+        },
+      },
+    });
+
+    const h = createRpcHarness(stdin, stdout);
+    await app.ctx.mcp.start({ stdin, stdout, stderr });
+    await h.call("initialize");
+    stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+
+    const id1 = h.send("tools/call", { name: "installer.put", arguments: {} });
+    await sleep(20);
+    const id2 = h.send("tools/call", { name: "counter.bump", arguments: {} });
+    const id3 = h.send("tools/call", { name: "counter.bump", arguments: {} });
+    await sleep(20);
+
+    releaseInstall();
+    const [r1, r2, r3] = await Promise.all([h.waitReply(id1), h.waitReply(id2), h.waitReply(id3)]);
+    expect(r1.result?.isError).toBe(false);
+    expect(r2.result?.isError).toBe(false);
+    expect(r3.result?.isError).toBe(false);
+    expect(maxConcurrentWriters).toBe(1);
+
+    stdin.end();
+    expect(await app.ctx.mcp.done).toBe(0);
   }, 15_000);
 });
 

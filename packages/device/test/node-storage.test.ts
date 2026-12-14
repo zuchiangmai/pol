@@ -431,3 +431,47 @@ test("a Node Pod finishes its last encrypted write before disposal and cannot re
     await reopened.ctx.fiber.dispose();
   }
 });
+
+test("NodeStorageService closeIdempotencyStores closes evicted account handles while preserving persisted entries", async () => {
+  const dir = makeTempDir();
+  const root = new Context();
+  try {
+    await root.use(NodeStorageService, { dir });
+    const storeA = root.nodeStorage.idempotencyStore(`pol.apps:${ALICE}`);
+    const storeB = root.nodeStorage.idempotencyStore(`pol.apps:${BOB}`);
+    storeA.set({
+      app: "memo",
+      command: "write",
+      key: "k-a",
+      requestHash: "hash-a",
+      outcome: { ok: true, data: { who: "alice" } },
+      createdAt: 1_700_000_000_000,
+    });
+    storeB.set({
+      app: "memo",
+      command: "write",
+      key: "k-b",
+      requestHash: "hash-b",
+      outcome: { ok: true, data: { who: "bob" } },
+      createdAt: 1_700_000_000_001,
+    });
+
+    const handles = (root.nodeStorage as unknown as { m: { idempotencyStores: Map<string, unknown> } }).m.idempotencyStores;
+    expect(handles.size).toBe(2);
+
+    root.nodeStorage.closeIdempotencyStores(`pol.apps:${BOB}`);
+    expect([...handles.keys()]).toEqual([`pol.apps:${BOB}`]);
+
+    root.nodeStorage.closeIdempotencyStores();
+    expect(handles.size).toBe(0);
+
+    const reopenedA = root.nodeStorage.idempotencyStore(`pol.apps:${ALICE}`);
+    expect(reopenedA.get("memo", "write", "k-a")).toEqual({
+      requestHash: "hash-a",
+      outcome: { ok: true, data: { who: "alice" } },
+      createdAt: 1_700_000_000_000,
+    });
+  } finally {
+    await root.fiber.dispose();
+  }
+});

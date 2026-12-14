@@ -18,10 +18,9 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
-import { decode } from "@pol/zu";
+import type { ResolvedCityInfo } from "./disk-discovery.ts";
 import { DEFAULT_READ_TIMEOUT_MS, READ_TIMEOUT_HINT, readTimeoutValue } from "./flags.ts";
 import { formatHumanData } from "./format.ts";
-import type { ResolvedCityInfo } from "./service.ts";
 import { containsControlChar } from "./shaping.ts";
 import { suggestClosest } from "./suggest.ts";
 
@@ -265,6 +264,32 @@ interface ConfigFile {
   readonly accounts: Map<string, CliConfig>;
 }
 
+function decodeCborText(bytes: Uint8Array): string | undefined {
+  if (bytes.length === 0) return undefined;
+  const head = bytes[0] ?? 0;
+  if ((head & 0xe0) !== 0x60) return undefined;
+  const info = head & 0x1f;
+  let offset = 1;
+  let len = info;
+  if (info === 24) {
+    if (bytes.length < 2) return undefined;
+    len = bytes[1] ?? 0;
+    offset = 2;
+  } else if (info === 25) {
+    if (bytes.length < 3) return undefined;
+    len = ((bytes[1] ?? 0) << 8) | (bytes[2] ?? 0);
+    offset = 3;
+  } else if (info > 25) {
+    return undefined;
+  }
+  if (offset + len !== bytes.length) return undefined;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(offset, offset + len));
+  } catch {
+    return undefined;
+  }
+}
+
 export function readActiveDid(dir: string): string | undefined {
   const file = join(dir, "keys-pol-keys.sqlite");
   const st = lstatSync(file, { throwIfNoEntry: false });
@@ -275,7 +300,7 @@ export function readActiveDid(dir: string): string | undefined {
     try {
       const raw = db.prepare("SELECT v FROM kv WHERE k = 'current'").get()?.v;
       if (raw instanceof Uint8Array) {
-        const current = decode(raw);
+        const current = decodeCborText(raw);
         if (typeof current === "string" && current) did = current;
       }
     } finally {

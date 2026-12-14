@@ -13,13 +13,13 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import type { CommandProgressEvent, CommandRunContext } from "@pol/app-kit";
 import type { AppStatus, AppsService } from "@pol/apps";
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
 import { appSurface, inspectBundleInWorker, type WorkerCommandDescriptor } from "@pol/boot/sandbox";
 import { readCityLocal } from "@pol/contract/city";
+import { decodeHeld } from "@pol/contract/identity";
 import { codeCid, marketOf } from "@pol/contract/market";
 import {
   type ActionError,
@@ -30,24 +30,27 @@ import {
   type CommandEnv,
   type CommandMap,
   type CommandSpec,
+  commandDescriptorOf,
   commandDescriptorsOf,
   type IdempotencyEntry,
   type IdempotencyStore,
   isCommandMap,
   type MapFieldDescription,
 } from "@pol/contract/outcome";
-import { podRecordFileName, podScope } from "@pol/contract/pod";
 import type { RecordQuery } from "@pol/contract/records";
 import type {} from "@pol/device";
 import type {} from "@pol/device/node-storage";
-import { Cid, sha256, toHex, utf8, type Value, valueProblem } from "@pol/zu";
+import { Cid, decode, sha256, toHex, utf8, type Value, valueProblem } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { buildToolSchemas } from "./args.ts";
 import { settingsMetadata } from "./catalog-format.ts";
 import type { CliToolEntry } from "./cli-tools.ts";
-import { cacheCityResolution, cliAppsFile, readActiveDid } from "./config-store.ts";
+import { cliAppsFile } from "./config-store.ts";
+import { hasMarketplaceStateOnDisk, isRegularFile, localCity, type ResolvedCityInfo, readSavedCity } from "./disk-discovery.ts";
 import type { ScopedPass } from "./pass.ts";
 import type { AppSchemaEntry, CommandCatalog } from "./types.ts";
+
+export { hasMarketplaceStateOnDisk, type ResolvedCityInfo, readSavedCity };
 
 declare module "cordis" {
   interface Context {
@@ -97,12 +100,6 @@ export interface RuntimeFlushResult {
   readonly offline: boolean;
 }
 
-export interface ResolvedCityInfo {
-  readonly did: string;
-  readonly label: string;
-  readonly origin?: string;
-}
-
 const CITY_CONFIGURED_ROWS = ["app-passport", "app-workshop", "app-push"] as const;
 const INSPECTED_COMMANDS_CACHE = new Map<string, CommandDescriptorMap>();
 
@@ -119,40 +116,28 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-function isRegularFile(path: string): boolean {
-  const st = lstatSync(path, { throwIfNoEntry: false });
-  return Boolean(st && !st.isSymbolicLink() && st.isFile());
-}
-
 function rosterStamp(path: string) {
   const stat = lstatSync(path, { throwIfNoEntry: false, bigint: true });
   return stat?.isFile() ? `${stat.ino}:${stat.mtimeNs}:${stat.size}` : "";
 }
 
-export function readSavedCity(dataDir: string): ResolvedCityInfo | undefined {
-  const file = join(dataDir, "cli-city.json");
-  const st = lstatSync(file, { throwIfNoEntry: false });
-  if (!st || st.isSymbolicLink() || !st.isFile()) return undefined;
+function equalBytes(a: Uint8Array | undefined, b: Uint8Array | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function decodeCurrentDid(raw: Uint8Array | undefined): string | undefined {
+  if (!raw) return undefined;
   try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as { did?: unknown; label?: unknown; origin?: unknown };
-    if (typeof raw.did !== "string" || raw.did === "") return undefined;
-    return {
-      did: raw.did,
-      label: typeof raw.label === "string" && raw.label !== "" ? raw.label : raw.did,
-      ...(typeof raw.origin === "string" && raw.origin !== "" ? { origin: raw.origin } : {}),
-    };
+    const value = decode(raw);
+    return typeof value === "string" && value !== "" ? value : undefined;
   } catch {
     return undefined;
   }
-}
-
-function localCity(candidate: string, dataDir: string): ResolvedCityInfo {
-  if (!candidate) return readSavedCity(dataDir) ?? { did: "", label: "Polis" };
-  if (!candidate.startsWith("http://") && !candidate.startsWith("https://")) return { did: candidate, label: candidate };
-  const origin = new URL(candidate).origin;
-  const saved = readSavedCity(dataDir);
-  if (saved?.origin === origin) return saved;
-  return cacheCityResolution(dataDir, { did: "", label: origin, origin });
 }
 
 /** Resolves `--city`, `POL_CITY`, or `cli-city.json` into a `{ did, label, origin }` descriptor. */
@@ -395,43 +380,6 @@ export function missingAppOutcome(appName: string): ActionOutcome<never> {
   };
 }
 
-/** Checks whether `dataDir` contains persisted third-party apps or `app/listing` records on disk. */
-export function hasMarketplaceStateOnDisk(dataDir: string, rawCity?: string): boolean {
-  const city = localCity(rawCity?.trim() || process.env.POL_CITY?.trim() || "", dataDir).did;
-  const scope = podScope(readActiveDid(dataDir), city, false);
-  for (const key of new Set([scope.appsKey, podScope(scope.did, city, true).appsKey])) {
-    if (!key) continue;
-    const cliAppsPath = join(dataDir, cliAppsFile(key));
-    if (!isRegularFile(cliAppsPath)) continue;
-    try {
-      const parsed = JSON.parse(readFileSync(cliAppsPath, "utf8")) as { apps?: unknown };
-      if (
-        Array.isArray(parsed.apps) &&
-        parsed.apps.some((entry) => isPlainRecord(entry) && typeof entry.publisher === "string" && entry.publisher !== "pol")
-      ) {
-        return true;
-      }
-    } catch {}
-  }
-  return hasListing(join(dataDir, podRecordFileName(scope.store.name))) || hasListing(join(dataDir, podRecordFileName("pol-records")));
-}
-
-function hasListing(recordsDbPath: string): boolean {
-  if (!isRegularFile(recordsDbPath)) return false;
-  let db: DatabaseSync | undefined;
-  try {
-    db = new DatabaseSync(recordsDbPath, { readOnly: true });
-    const row = db.prepare("SELECT 1 AS ok FROM records WHERE type = 'app/listing' LIMIT 1").get();
-    return row !== undefined;
-  } catch {
-    return false;
-  } finally {
-    try {
-      db?.close();
-    } catch {}
-  }
-}
-
 export class CommandService extends Service {
   static readonly inject = ["loader"];
   static readonly about = {
@@ -462,6 +410,7 @@ export class CommandService extends Service {
   private readonly listingSummaries = new Map<string, string>();
   private persistedRoster: string | undefined;
   private rosterStamp = "";
+  private lastEnvSaved: { readonly did: string | undefined; readonly bytes: Uint8Array | undefined } | undefined;
   private readonly handleResolver: (handle: string) => string | undefined;
 
   constructor(ctx: Context, config: CommandServiceConfig) {
@@ -494,6 +443,10 @@ export class CommandService extends Service {
       this.listingSummaries.clear();
       this.persistedRoster = undefined;
       this.rosterStamp = "";
+      this.lastEnvSaved = undefined;
+    });
+    ctx.on("env/changed", () => {
+      this.lastEnvSaved = undefined;
     });
     ctx.on("apps/changed", () => {
       this.activated.clear();
@@ -571,6 +524,7 @@ export class CommandService extends Service {
       if (target !== "") {
         await this.commandsOf(target);
       }
+      await this.snapshotEnvSaved();
     } finally {
       this.initializing = false;
     }
@@ -1067,6 +1021,100 @@ export class CommandService extends Service {
     return env;
   }
 
+  peekCommandDescriptor(appName: string, cmdName: string): CommandDescriptor | undefined {
+    const cliTool = this.ctx.get("cliTools", false)?.get(appName)?.commands?.[cmdName];
+    if (cliTool) return commandDescriptorOf(cliTool);
+
+    const cached = this.activated.get(appName)?.[cmdName];
+    if (cached) return commandDescriptorOf(cached);
+
+    const existing = modelCommandsOf(getUntyped(this.ctx, `model.${appName}`))?.[cmdName];
+    if (existing) return commandDescriptorOf(existing);
+
+    const apps = this.ctx.get("apps", false) as AppsService | undefined;
+    if (!apps) return undefined;
+    const tpRes = apps.resolveThirdPartyApp(appName, this.handleResolver);
+    if (tpRes.kind !== "ok") return undefined;
+    const mounted = modelCommandsOf(apps.modelOf(tpRes.app.id))?.[cmdName];
+    if (mounted) return commandDescriptorOf(mounted);
+    return this.lastKnownDescriptors.get(tpRes.app.id)?.[cmdName];
+  }
+
+  private async snapshotEnvSaved(): Promise<void> {
+    const keys = this.ctx.get("keys", false);
+    const did = keys?.did();
+    if (!did) {
+      this.lastEnvSaved = { did: undefined, bytes: undefined };
+      return;
+    }
+    const kv = keys?.keyring();
+    if (!kv) {
+      this.lastEnvSaved = { did, bytes: undefined };
+      return;
+    }
+    try {
+      const saved = await kv.get(`services:${did}`);
+      if (this.ctx.get("keys", false)?.did() === did) {
+        this.lastEnvSaved = { did, bytes: saved ? saved.slice() : undefined };
+      }
+    } catch {
+      this.lastEnvSaved = undefined;
+    }
+  }
+
+  async needsCatchUp(): Promise<boolean> {
+    if (this.ctx.get("podSession", false) && !this.ctx.get("activePod", false)) return true;
+    const store = this.ctx.get("store", false);
+    if (!store) return true;
+
+    const keys = this.ctx.get("keys", false);
+    const loadedDid = keys?.did();
+    const kv = keys?.keyring();
+    if (kv) {
+      let diskDid: string | undefined;
+      try {
+        const current = decodeCurrentDid(await kv.get("current"));
+        if (current !== undefined) {
+          const rawHeld = await kv.get(`account:${current}`);
+          diskDid = rawHeld ? decodeHeld(rawHeld)?.did : undefined;
+        }
+      } catch {
+        return true;
+      }
+      if (diskDid !== loadedDid) return true;
+      if (loadedDid !== undefined && this.ctx.get("env", false)) {
+        if (!this.lastEnvSaved || this.lastEnvSaved.did !== loadedDid) return true;
+        try {
+          const saved = await kv.get(`services:${loadedDid}`);
+          if (!equalBytes(saved, this.lastEnvSaved.bytes)) return true;
+        } catch {
+          return true;
+        }
+      }
+    } else if (getUntyped<IdentityMirror>(this.ctx, "identity") && loadedDid !== undefined) {
+      return true;
+    }
+
+    const path = this.rosterPath;
+    if (path && rosterStamp(path) !== this.rosterStamp) return true;
+
+    if (typeof store.currentWatermark === "function" && typeof store.deltaSince === "function") {
+      try {
+        if (typeof store.ready === "function") await store.ready();
+        const wm = store.currentWatermark();
+        const delta = await store.deltaSince(wm.seq);
+        if (delta) {
+          const epochChanged = wm.epoch !== undefined && delta.dbEpoch !== wm.epoch;
+          if (epochChanged || delta.gap || delta.currentSeq > wm.seq) return true;
+        }
+      } catch {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   async catchUp(): Promise<number> {
     const identity = getUntyped<IdentityMirror>(this.ctx, "identity");
     await identity?.syncFromDisk?.();
@@ -1077,6 +1125,8 @@ export class CommandService extends Service {
       .get("env", false)
       ?.syncFromDisk()
       .catch(() => undefined);
+    await this.snapshotEnvSaved();
+    await this.refreshCliApps();
     if (caughtUp > 0) {
       if (this.resolvedCityDid !== "") {
         await this.ctx
