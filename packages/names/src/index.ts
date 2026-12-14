@@ -139,8 +139,8 @@ function foldCardbook(held: readonly HeldRecord[], city: string): Cardbook {
     const key = n.key.trim().toLowerCase();
     if (key === "") continue;
     const holder = seats.did(v02.links.did(n.by));
-    const rev = revoked.get(holder);
-    if (rev !== undefined && n.at <= rev) continue;
+    const rev = Math.max(revoked.get(holder) ?? -1, revoked.get(n.by) ?? -1);
+    if (rev >= 0 && n.at <= rev) continue;
     if (n.at <= (left.get(holder)?.at ?? Number.NEGATIVE_INFINITY)) continue;
     const prev = taken.get(key);
     if (prev !== undefined && prev !== holder) continue;

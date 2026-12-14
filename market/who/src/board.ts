@@ -7,6 +7,7 @@ import {
   GARDEN_REVOKE_TYPE,
   handlesOf,
   isSeatDid,
+  LINK_TYPE,
   localReady,
   newInviteSecret,
   type PAGE_SERVICES,
@@ -397,9 +398,17 @@ export function whoOf(ctx: Ctx): WhoModel {
   const revokeGarden = async (did: string, reason?: string): Promise<void> => {
     const to = coordinator();
     const target = did.trim();
-    if (!assignable(target)) throw refusal("This is not someone's identity.");
+    if (!assignable(target) && !V02.test(target)) throw refusal("This is not someone's identity.");
     if (ctx.city.source.getSnapshot().residents.includes(target))
       throw refusal("Residents cannot be revoked here; remove them from the city in Embassy.");
+    if (V02.test(target)) {
+      const oldId = target.slice("did:v02:".length);
+      const from = await localReady(slice);
+      const claimed = from.held.some(
+        (r) => r.header.type === LINK_TYPE && r.header.by === to && r.header.key === oldId && r.header.body !== null,
+      );
+      if (claimed) throw refusal("This person has already claimed their identity.");
+    }
     const trimmed = (reason ?? "").trim().slice(0, 160);
     await ctx.store.write({
       type: GARDEN_REVOKE_TYPE,

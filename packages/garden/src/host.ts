@@ -144,8 +144,12 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     reading = out;
     return out;
   };
-  const v02Of = (n: string): string | undefined =>
-    read().names.get(n) ?? (V02_SHORT.test(n) ? (read().shorts.get(n) ?? undefined) : undefined);
+  const isV02StandIn = (did: string): boolean => did.startsWith(STAND_IN) && V02_ID.test(did.slice(STAND_IN.length));
+  const v02Revoked = (old: string): boolean => revokedAt(`${STAND_IN}${old}`) !== undefined;
+  const v02Of = (n: string): string | undefined => {
+    const old = read().names.get(n) ?? (V02_SHORT.test(n) ? (read().shorts.get(n) ?? undefined) : undefined);
+    return old !== undefined && v02Revoked(old) ? undefined : old;
+  };
   const oldIdOf = (did: string): string | undefined => {
     const id = did.startsWith(STAND_IN) ? did.slice(STAND_IN.length) : undefined;
     return id !== undefined && V02_ID.test(id) ? id : read().olds.get(did);
@@ -189,7 +193,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         const keys = new Set<string>();
         for (const { header } of store.select({ type: GARDEN_REVOKE_TYPE, to: c })) keys.add(header.key);
         for (const key of keys) {
-          if (!assignable(key)) continue;
+          if (!assignable(key) && !isV02StandIn(key)) continue;
           const top = resolvePath(store.atPath(GARDEN_REVOKE_TYPE, key), storage.lookup).current[0];
           if (!top || top.header.to !== c || top.header.body === null) continue;
           const at = Number(top.header.at);
@@ -253,7 +257,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     if (row !== undefined) return row;
     const old = oldIdOf(did);
     if (old !== undefined) {
-      if (leftAt(did) !== undefined) return undefined;
+      if (leftAt(did) !== undefined || v02Revoked(old)) return undefined;
       for (const [n, o] of read().names) if (o === old && taken(n) === undefined) return n;
       return undefined;
     }
@@ -338,8 +342,10 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     if (header.type === GARDEN_REVOKE_TYPE) {
       const c = city();
       if (c === undefined || header.to !== c) return "deny";
-      if (!assignable(header.key)) return "bad";
+      const old = isV02StandIn(header.key) ? header.key.slice(STAND_IN.length) : undefined;
+      if (old === undefined && !assignable(header.key)) return "bad";
       if (!coordinatorNow(c, header.by) || resident(header.key)) return "deny";
+      if (old !== undefined && read().links.has(old)) return "deny";
       return undefined;
     }
     if (used(header.by) > quotaOf(header.by)) return "full";
@@ -427,7 +433,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     }
     if (field === "card") return undefined;
     const old = oldIdOf(did);
-    return old === undefined ? undefined : read().sites.get(old);
+    return old === undefined || v02Revoked(old) ? undefined : read().sites.get(old);
   };
 
   const cidOf = (file: unknown) => {
