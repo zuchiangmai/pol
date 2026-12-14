@@ -2,7 +2,8 @@
 set -euo pipefail
 trap 'echo "PROVISION FAILED (line $LINENO)"' ERR
 
-SRC="${1:?usage: provision.sh <source dir>}"
+SRC="${1:?usage: provision.sh <source dir> [full|cli] [content-sha]}"
+CONTENT_SHA="${3:-}"
 PI_VERSION="1.6.0"
 PY=/opt/pol-agent/py
 
@@ -62,4 +63,7 @@ done
 )
 echo "$(pol --version) · pi $(pi --version | head -1) · node $(node -v) · $(soffice --version | head -1)"
 if [ "$fail" != 0 ]; then echo "PROVISION FAILED"; exit 1; fi
+if [ -n "$CONTENT_SHA" ]; then
+  printf '%s\n' "$CONTENT_SHA" > /opt/pol-agent/content.sha256
+fi
 echo "PROVISION OK"

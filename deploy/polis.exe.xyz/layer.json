@@ -117,6 +117,13 @@
       "disabled": false
     },
     {
+      "op": "config",
+      "id": "agent",
+      "config": {
+        "exeBaseVm": "pol-agent-base-preview"
+      }
+    },
+    {
       "op": "disabled",
       "id": "agent",
       "disabled": false

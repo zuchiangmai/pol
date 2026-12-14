@@ -1,6 +1,11 @@
-# Agent cloud VM (`pol-agent-base`)
+# Agent cloud VM (`pol-agent-base` / `pol-agent-base-preview`)
 
-Every agent job runs `pi` inside an exe.dev VM. The sandbox backend clones each job VM from `pol-agent-base` (`exeBaseVm` in `packages/svc-agent/src/agent.ts`), so whatever is installed here is what every job can use.
+Every agent job runs `pi` inside an exe.dev VM. The sandbox backend clones each job VM from `exeBaseVm` (`packages/svc-agent/src/agent.ts`), split by environment so preview changes never leak into production:
+
+| Environment | Site | Base VM (`exeBaseVm`) | Refresh trigger |
+|---|---|---|---|
+| Preview | `https://polis.exe.xyz` | `pol-agent-base-preview` (`deploy/polis.exe.xyz/layer.json`) | Automatic on `main` CI success via `.github/workflows/refresh-agent-vm.yml` (`--cli-only --if-changed`) |
+| Production | `https://zuchiangmai.com` | `pol-agent-base` (default in `packages/svc-agent/src/agent.ts`) | Approval-gated inside `.github/workflows/deploy-production.yml` (`--cli-only --if-changed`) or manual `refresh-agent-vm.yml` (`target=production`) |
 
 ## What the base VM holds
 
@@ -38,9 +43,19 @@ Every agent job runs `pi` inside an exe.dev VM. The sandbox backend clones each 
 
 ## Changing it
 
+### Automatic CI / Release refresh
+
+Add the `EXE_TOKEN` secret to GitHub Environments `preview` and `production`:
+
+- **Preview (`pol-agent-base-preview`)**: `.github/workflows/refresh-agent-vm.yml` runs after `CI` succeeds on `main`. When a commit touches `deploy/agent-vm/`, `apps/cli/`, `market/`, `packages/{zu,contract,app-kit,device}/`, `scripts/pack-cli.ts`, or `package-lock.json`, it runs `deploy/agent-vm/apply.sh --cli-only --if-changed pol-agent-base-preview`.
+- **Production (`pol-agent-base`)**: `.github/workflows/deploy-production.yml` runs `deploy/agent-vm/apply.sh --cli-only --if-changed pol-agent-base` right after deploying `zuchiangmai.com` (under the same `production` approval gate).
+- **Full rebuilds** (when `provision.sh` changes system packages or `PI_VERSION`): dispatch `.github/workflows/refresh-agent-vm.yml` manually with `mode=full` on `preview` first, then `production`.
+
+### Manual refresh
+
 1. Check out the Pol revision you want `pi` to use. Install the repository dependencies with `npm ci`.
-2. Back up the VM: `cp pol-agent-base pol-agent-base-bak-YYYYMMDD` (exe.dev), then `pause` the copy.
-3. With `EXE_TOKEN` set for the agent account, run `deploy/agent-vm/apply.sh --cli-only [vm-name]` on an existing base VM to refresh `pol` CLI, `pol-media-prep`, and all 7 skills atomically without changing egress. For a full provision, omit `--cli-only`. The script builds a standalone CLI tarball locally and sends it with `provision.sh`, `bin/`, and `skills/` in chunks. It checks SHA-256 on the VM before installation. It resumes a paused VM and opens egress to `all` only during a full provision. On exit it restores the egress policy and pause state.
+2. Back up the VM: `cp <vm-name> <vm-name>-bak-YYYYMMDD` (exe.dev), then `pause` the copy.
+3. With `EXE_TOKEN` set for the agent account, run `deploy/agent-vm/apply.sh --cli-only [--if-changed] [vm-name]` on an existing base VM (`pol-agent-base-preview` or `pol-agent-base`) to refresh `pol` CLI, `pol-media-prep`, and all 7 skills atomically without changing egress. For a full provision, omit `--cli-only`. `--if-changed` compares a deterministic SHA-256 of `provision.sh`, `bin/`, `skills/`, and staged CLI files against `/opt/pol-agent/content.sha256` on the VM and exits immediately when unchanged. `apply.sh` retries exe.dev `422 host is busy` responses automatically, verifies SHA-256 on the VM before installation, opens egress to `all` only during a full provision, and restores egress policy and pause state on exit.
 
 `provision.sh` installs the local CLI tarball with npm, installs `/usr/local/bin/pol-media-prep` (`chmod 755`), atomically swaps `/opt/pol-agent/skills`, checks binaries, Python modules, `pol-media-prep --help`, fonts, and all 7 `SKILL.md` files, then runs `pol --list --json`, `pol poap --schema`, and `pol poap list --local --json` with a disposable home directory. These checks verify offline discovery and execution without requiring a user identity or city data.
 
