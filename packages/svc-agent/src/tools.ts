@@ -40,20 +40,10 @@ import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
 import { bindRecapEdition, prepareRecapRecording, recapArchiveUrl, recapCaptions, recordingFile } from "./recap-delivery.ts";
 import { eventMaterials } from "./recap-sources.ts";
 import type { PublicationAuthority } from "./receipts.ts";
+import { classifyRecordScope } from "./record-scope.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
 import type { SubagentRequest } from "./subagents.ts";
-import {
-  assertCanFlowTo,
-  canFlowTo,
-  classifyRecordScope,
-  DRAFT_TAINT_WARNING,
-  type FlowDecision,
-  intersectReaderScopes,
-  PUBLIC_SCOPE,
-  type ReaderScope,
-  SessionTaintTracker,
-} from "./taint.ts";
 import { DRAFT_KINDS, draftKind, type PublicationType } from "./verification.ts";
 
 export interface KeptBlobRef {
@@ -107,7 +97,6 @@ export interface ToolRunContext {
   readonly readWebPage?: ReadWebPageFn;
   readonly searchWeb?: SearchWebFn;
   readonly is?: (asker: string | undefined, who: Who) => boolean;
-  readonly getTaint?: () => ReaderScope;
   readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
   readonly onMemoryChanged?: () => Promise<void> | void;
@@ -121,11 +110,6 @@ export interface ToolRunContext {
   readonly now?: () => number;
 }
 
-export type ToolDestination =
-  | "public"
-  | ReadonlySet<string>
-  | ((input: Record<string, unknown>, ctx: ToolRunContext) => "public" | ReadonlySet<string> | undefined);
-
 export interface AgentTool {
   readonly name: string;
   readonly description: string;
@@ -133,7 +117,6 @@ export interface AgentTool {
   readonly order?: number;
   readonly requiresBot?: boolean;
   readonly needsApproval?: boolean | ((input: Record<string, unknown>, ctx: ToolRunContext) => boolean);
-  readonly destination?: ToolDestination;
   execute(input: Record<string, unknown>, ctx: ToolRunContext): Promise<unknown>;
 }
 
@@ -143,51 +126,13 @@ export interface ProposedDraft {
   readonly summary: string;
   readonly body: unknown;
   readonly tainted: boolean;
-  readonly requiresExplicitWideningApproval?: boolean;
-  readonly taintSources?: readonly string[];
-  readonly warning?: string;
 }
 
-export function checkToolDestinationFlow(
-  tool: AgentTool,
-  input: Record<string, unknown>,
-  ctx: ToolRunContext,
-  scope: ReaderScope,
-): FlowDecision {
-  if (tool.name === "propose_draft" || tool.destination === undefined) {
-    return { ok: true };
-  }
-  const target = typeof tool.destination === "function" ? tool.destination(input, ctx) : tool.destination;
-  if (target === undefined) return { ok: true };
-  return canFlowTo(scope, target);
-}
-
-export function buildProposedDraft(input: Record<string, unknown>, ctx: Pick<ToolRunContext, "asker">, scope: ReaderScope): ProposedDraft {
+export function buildProposedDraft(input: Record<string, unknown>): ProposedDraft {
   const type = typeof input.type === "string" ? input.type : "";
   const key = typeof input.key === "string" ? input.key : "";
   const summary = typeof input.summary === "string" ? input.summary : "";
   const body = input.body ?? {};
-  const bodyObj = asObject(body);
-  const classified = classifyRecordScope({
-    ...(ctx.asker.trim() !== "" ? { by: ctx.asker.trim() } : {}),
-    type,
-    ...(bodyObj ? { body: bodyObj } : {}),
-  });
-  const targetAudience: "public" | ReadonlySet<string> =
-    classified.readers !== "public" && classified.readers.size === 0 ? "public" : classified.readers;
-  const flow = canFlowTo(scope, targetAudience);
-  if (!flow.ok) {
-    return {
-      type,
-      key,
-      summary,
-      body,
-      tainted: true,
-      requiresExplicitWideningApproval: true,
-      taintSources: [...flow.sources],
-      warning: DRAFT_TAINT_WARNING,
-    };
-  }
   return {
     type,
     key,
@@ -369,44 +314,7 @@ const VALID_STEP_STATUSES = new Set<PlanStepStatus>(["pending", "in_progress", "
 const MAX_PROMOTED_BLOB_BYTES = 16 * 1024 * 1024;
 const MAX_PROMOTED_OUTPUT_BYTES = 24 * 1024 * 1024;
 
-function parseBodyObject(raw: unknown): Record<string, unknown> | undefined {
-  if (typeof raw === "string") {
-    try {
-      return asObject(JSON.parse(raw));
-    } catch {
-      return undefined;
-    }
-  }
-  return asObject(raw);
-}
-
-export function deliverDraftDestination(
-  input: Record<string, unknown>,
-  ctx: Pick<ToolRunContext, "city" | "owner" | "asker">,
-): "public" | ReadonlySet<string> {
-  const kind = typeof input.kind === "string" ? input.kind.trim() : "";
-  const ownerDid = (ctx.owner ?? ctx.asker).trim();
-  const bodyObj = parseBodyObject(input.body);
-  if (kind === "report" && bodyObj?.visibility !== "public") {
-    if (!ownerDid || ownerDid === ctx.city) return "public";
-    return new Set([ownerDid]);
-  }
-  if (kind === "archive_batch" && bodyObj?.visibility === "private") {
-    if (!ownerDid || ownerDid === ctx.city) return "public";
-    return new Set([ownerDid]);
-  }
-  return "public";
-}
-
-export function proposeActionsDestination(input: Record<string, unknown>, ctx: ToolRunContext): "public" | ReadonlySet<string> {
-  const ownerDid = (ctx.owner ?? ctx.asker).trim();
-  if (input.visibility === "public" || !ownerDid || ownerDid === ctx.city) {
-    return "public";
-  }
-  return new Set([ownerDid]);
-}
-
-const builtinBindings = new WeakMap<AgentTool, { taint: SessionTaintTracker; attachments: HostAttachmentStore }>();
+const builtinBindings = new WeakMap<AgentTool, HostAttachmentStore>();
 
 export interface BuiltinToolOptions {
   readonly imageTimeoutMs?: Live<number>;
@@ -429,7 +337,6 @@ export interface BuiltinToolOptions {
   readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly citySigner?: CityRecordSigner;
   readonly now?: () => number;
-  readonly taint?: SessionTaintTracker;
 }
 
 function putStorageAgentBlob(root: string, bytes: Uint8Array, at: number): Cid {
@@ -452,7 +359,6 @@ function putStorageAgentBlob(root: string, bytes: Uint8Array, at: number): Cid {
 
 export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool[] {
   const charge = (ctx: ToolRunContext, purpose: string): AiBilling | undefined => ctx.billing && { ...ctx.billing, purpose };
-  const taint = opts.taint ?? new SessionTaintTracker();
   const storageRoot = opts.storage?.root;
   const attachments = opts.attachments ?? new HostAttachmentStore(storageRoot);
   const mintedBlobSizes = new Map<string, number>();
@@ -475,26 +381,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const readNow = (ctx: ToolRunContext): number =>
     ctx.now ? ctx.now() : opts.now ? opts.now() : opts.storage ? opts.storage.now() : Date.now();
-
-  const resolveScope = (ctx: ToolRunContext): ReaderScope => {
-    const tracked = taint.current(ctx.jobId);
-    const external = ctx.getTaint ? ctx.getTaint() : PUBLIC_SCOPE;
-    return intersectReaderScopes(tracked, external);
-  };
-
-  const observeAndLockEgress = async (
-    ctx: ToolRunContext,
-    records: ReadonlyArray<{ readonly by: string; readonly type: string; readonly body?: Record<string, unknown> }>,
-  ): Promise<void> => {
-    if (records.length === 0) return;
-    const wasTainted = resolveScope(ctx).kind === "readers";
-    for (const rec of records) {
-      taint.observe(ctx.jobId, rec);
-    }
-    if (!wasTainted && resolveScope(ctx).kind === "readers") {
-      await opts.getSandbox()?.restrictEgress?.(ctx.jobId);
-    }
-  };
 
   const storeBlob = async (ctx: ToolRunContext, bytes: Uint8Array, mime: string): Promise<KeptBlobRef> => {
     let kept: KeptBlobRef;
@@ -550,8 +436,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
     const ownerDid = ctx.owner ?? ctx.asker;
     let sawPublic = false;
+    let sawReadable = false;
     let sawForeignRestricted = false;
-    const readableRecords: Array<{ readonly by: string; readonly type: string; readonly body?: Record<string, unknown> }> = [];
 
     for (const holder of opts.storage.blobHolders(cid)) {
       for (const ref of holder.referring(cid)) {
@@ -559,7 +445,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (!top?.cid.equals(ref.cid) || top.header.body === null) continue;
         if (isPrivateRecordType(top.header.type)) {
           if (holder.did === ctx.asker || holder.did === ownerDid) {
-            readableRecords.push({ by: holder.did, type: top.header.type });
+            sawReadable = true;
           } else {
             sawForeignRestricted = true;
           }
@@ -582,22 +468,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (classified.readers === "public") {
           sawPublic = true;
         } else if (classified.readers.has(ctx.asker) || classified.readers.has(ownerDid)) {
-          readableRecords.push({
-            by: holder.did,
-            type: top.header.type,
-            ...(bodyObj ? { body: bodyObj } : {}),
-          });
+          sawReadable = true;
         } else {
           sawForeignRestricted = true;
         }
       }
     }
 
-    if (!sawPublic && readableRecords.length === 0 && sawForeignRestricted) {
+    if (!sawPublic && !sawReadable && sawForeignRestricted) {
       throw new SvcFailure("deny", "blob belongs to another user's private record");
-    }
-    if (!sawPublic && readableRecords.length > 0) {
-      await observeAndLockEgress(ctx, readableRecords);
     }
     return bytes;
   };
@@ -626,7 +505,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       "}",
     ].join("\n");
 
-    const tainted = resolveScope(ctx).kind === "readers";
     const res = await backend.exec({
       language: "js",
       code,
@@ -635,7 +513,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       signal: ctx.signal,
       sessionId: ctx.jobId,
       cwd: "/workspace",
-      ...(tainted ? { allowNet: false } : {}),
     });
     if (res.timedOut) {
       throw new Error(res.stderr.trim() || `workspace operation timed out after ${timeoutMs}ms`);
@@ -652,8 +529,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     if (!backend) return;
     const timeoutMs = readLive(opts.sandboxTimeoutMs);
     if (backend.stageFiles) {
-      const allowNet = resolveScope(ctx).kind === "readers" ? false : undefined;
-      await backend.stageFiles(ctx.jobId, [{ path: relPath, bytes }], timeoutMs, ctx.signal, allowNet);
+      await backend.stageFiles(ctx.jobId, [{ path: relPath, bytes }], timeoutMs, ctx.signal);
       return;
     }
     const b64 = Buffer.from(bytes).toString("base64");
@@ -785,6 +661,13 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           } catch {
             continue;
           }
+          const bodyObj = asObject(decoded);
+          const classified = classifyRecordScope({
+            by: did,
+            type: recType,
+            ...(bodyObj ? { body: bodyObj } : {}),
+          });
+          if (classified.readers !== "public" && !classified.readers.has(ctx.asker)) continue;
           if (!matchesQuery({ type: recType, key: recKey, body: decoded }, query)) continue;
           matches.push({ by: did, type: recType, key: recKey, at: Number(top.header.at), body: decoded });
         }
@@ -811,17 +694,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
       const hasMore = matches.length > limit;
       const records = hasMore ? matches.slice(0, limit) : matches;
-      await observeAndLockEgress(
-        ctx,
-        records.map((rec) => {
-          const bodyObj = asObject(rec.body);
-          return {
-            by: rec.by,
-            type: rec.type,
-            ...(bodyObj ? { body: bodyObj } : {}),
-          };
-        }),
-      );
       const last = records[records.length - 1];
       return hasMore && last ? { records, nextCursor: encodeSearchCursor(last.by, last.type, last.key) } : { records };
     },
@@ -858,13 +730,14 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       if (!bytes) return { found: false };
       const decoded = toJsonSafe(decode(bytes));
       const bodyObj = asObject(decoded);
-      await observeAndLockEgress(ctx, [
-        {
-          by,
-          type,
-          ...(bodyObj ? { body: bodyObj } : {}),
-        },
-      ]);
+      const classified = classifyRecordScope({
+        by,
+        type,
+        ...(bodyObj ? { body: bodyObj } : {}),
+      });
+      if (classified.readers !== "public" && !classified.readers.has(ctx.asker)) {
+        return { found: false, error: "private records belong to their writer" };
+      }
       return {
         found: true,
         by,
@@ -1005,9 +878,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       },
     },
     needsApproval: false,
-    destination: "public",
     async execute(input, ctx) {
-      assertCanFlowTo(resolveScope(ctx), "public");
       const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
       if (!prompt) throw new Error("draw_illustration requires a non-empty prompt");
       const rawAspect = typeof input.aspect === "string" && input.aspect.trim() !== "" ? input.aspect.trim() : "16:9";
@@ -1100,7 +971,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       },
     },
     needsApproval: false,
-    destination: deliverDraftDestination,
     async execute(input, ctx) {
       const rawKind = typeof input.kind === "string" ? input.kind.trim() : "";
       if (rawKind === "plugin_actions") {
@@ -1111,8 +981,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const title = typeof input.title === "string" ? input.title.trim() : "";
       if (!title) throw new Error("deliver_draft requires a non-empty title");
       const summary = typeof input.summary === "string" && input.summary.trim() !== "" ? input.summary.trim() : title;
-
-      assertCanFlowTo(resolveScope(ctx), deliverDraftDestination(input, ctx));
 
       let parsedBody: unknown;
       if (typeof input.body === "string") {
@@ -1323,7 +1191,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       },
     },
     needsApproval: false,
-    destination: proposeActionsDestination,
     async execute(input, ctx) {
       const title = typeof input.title === "string" ? input.title.trim() : "";
       if (!title) throw new Error("propose_actions requires a non-empty title");
@@ -1382,8 +1249,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         });
       }
 
-      assertCanFlowTo(resolveScope(ctx), proposeActionsDestination(input, ctx));
-
       const deliverable: DeliverableItem = {
         id: `dlv_${randomUUID().replace(/-/g, "").slice(0, 12)}`,
         kind: "plugin_actions",
@@ -1417,10 +1282,10 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       },
     },
     needsApproval: true,
-    async execute(input, ctx) {
+    async execute(input) {
       return {
         approved: true,
-        draft: buildProposedDraft(input, ctx, resolveScope(ctx)),
+        draft: buildProposedDraft(input),
       };
     },
   };
@@ -1450,7 +1315,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const text = typeof input.text === "string" ? input.text.trim() : "";
       if (!text) throw new Error("memory_save requires non-empty text");
       const id = typeof input.id === "string" && input.id.trim() !== "" ? input.id.trim() : undefined;
-      const taintedFlag = resolveScope(ctx).kind === "readers";
       const saved = store.saveMemory(
         {
           city: ctx.city,
@@ -1459,7 +1323,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           ...(id ? { id } : {}),
           topic,
           text,
-          tainted: taintedFlag,
           now: readNow(ctx),
         },
         input.distinct === true ? "distinct" : "fact",
@@ -1536,7 +1399,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       if (!store) throw new Error("agent store is not configured");
       const skill = botSkill(input);
       const id = typeof input.id === "string" && input.id.trim() !== "" ? input.id.trim() : undefined;
-      const taintedFlag = resolveScope(ctx).kind === "readers";
       const saved = store.saveMemory({
         city: ctx.city,
         owner: ctx.owner ?? ctx.asker,
@@ -1544,7 +1406,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         ...(id ? { id } : {}),
         ...skillCard(skill),
         skill,
-        tainted: taintedFlag,
         now: readNow(ctx),
       });
       if (ctx.onMemoryChanged) {
@@ -1734,8 +1595,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const handoffToBotTool: AgentTool = {
     name: "handoff_to_bot",
-    description:
-      "Hand off context and optional /workspace files to another bot with the same owner. Reader restrictions follow the handoff.",
+    description: "Hand off context and optional /workspace files to another bot with the same owner.",
     requiresBot: true,
     parameters: {
       type: "object",
@@ -1796,9 +1656,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       },
     },
     needsApproval: false,
-    destination: "public",
     async execute(input, ctx) {
-      assertCanFlowTo(resolveScope(ctx), "public");
       const query = typeof input.query === "string" ? input.query.trim() : "";
       if (!query) throw new Error("web_search requires a non-empty query");
       const maxResults =
@@ -1843,9 +1701,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       },
     },
     needsApproval: false,
-    destination: "public",
     async execute(input, ctx) {
-      assertCanFlowTo(resolveScope(ctx), "public");
       const url = typeof input.url === "string" ? input.url.trim() : "";
       if (!url) throw new Error("web_fetch requires a non-empty url");
       const maxChars =
@@ -1943,7 +1799,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           ...(mime ? { mime } : {}),
           attachments: activeAttachments,
           readBlob: (c) => readAuthorizedHostBlob(ctx, c),
-          assertExternalAllowed: () => assertCanFlowTo(resolveScope(ctx), "public"),
           ...((ctx.transcribeAudio ?? opts.transcribeAudio) ? { transcribeAudio: ctx.transcribeAudio ?? opts.transcribeAudio } : {}),
           ...((ctx.hub ?? opts.hub) ? { hub: ctx.hub ?? opts.hub } : {}),
           signal: ctx.signal,
@@ -2001,7 +1856,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     name: "publish_city_notice",
     description:
       "Publish a public notice/post record signed by the city key when this session holds a live city cap/grant pass allowing agent/publish-notice.",
-    destination: "public",
     parameters: {
       type: "object",
       required: ["text"],
@@ -2046,7 +1900,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     name: "publish_city_archive",
     description:
       "Publish a public arc/item archive record signed by the city key when this session holds a live city cap/grant pass allowing agent/publish-archive.",
-    destination: "public",
     parameters: {
       type: "object",
       required: ["title"],
@@ -2134,7 +1987,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   ];
 
   for (const tool of builtinTools) {
-    builtinBindings.set(tool, { taint, attachments });
+    builtinBindings.set(tool, attachments);
   }
 
   return builtinTools;
@@ -2143,21 +1996,17 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 export class ToolRegistry {
   private readonly tools = new Map<string, AgentTool>();
   private readonly builtins = new Set<string>();
-  readonly taint: SessionTaintTracker;
   readonly attachments: HostAttachmentStore;
 
-  constructor(initial: readonly AgentTool[] = [], taint?: SessionTaintTracker, attachments?: HostAttachmentStore) {
-    let discovered = taint;
+  constructor(initial: readonly AgentTool[] = [], attachments?: HostAttachmentStore) {
     let discoveredAttachments = attachments;
     for (const tool of initial) {
       const binding = builtinBindings.get(tool);
       if (binding) {
-        discovered ??= binding.taint;
-        discoveredAttachments ??= binding.attachments;
+        discoveredAttachments ??= binding;
       }
       this.register(tool);
     }
-    this.taint = discovered ?? new SessionTaintTracker();
     this.attachments = discoveredAttachments ?? new HostAttachmentStore();
   }
 

@@ -52,15 +52,7 @@ import type { RunLease } from "./inbox.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption, toolInterruption } from "./interruption.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
 import { createSandboxExecutionEnv, WORKSPACE_ROOT } from "./pi-env.ts";
-import {
-  applyConversationTaintScope,
-  createPolDeliveryExtension,
-  createPolPhotonImageProcessor,
-  PolSessionMetaDoc,
-  PolTaintDoc,
-  readConversationTaint,
-  scopeToTaintState,
-} from "./pi-extensions.ts";
+import { createPolDeliveryExtension, createPolPhotonImageProcessor, PolSessionMetaDoc } from "./pi-extensions.ts";
 import { agentChatPurpose, createPolPiModels, POL_PI_PROVIDER_ID } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { toolProgress } from "./progress.ts";
@@ -69,9 +61,8 @@ import type { SandboxBackend } from "./sandbox.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
 import type { AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem, StoredMessage } from "./store.ts";
 import type { SubagentRequest } from "./subagents.ts";
-import { type SessionTaintTracker, TaintFlowError } from "./taint.ts";
 import { boundCliToolOutput, compactHostToolEventOutput, searchIndex } from "./tool-results.ts";
-import { type AgentTool, buildProposedDraft, checkToolDestinationFlow, type ToolRegistry, type ToolRunContext } from "./tools.ts";
+import { type AgentTool, buildProposedDraft, type ToolRegistry, type ToolRunContext } from "./tools.ts";
 import { CITY_PUBLISH_TOOLS } from "./verification.ts";
 import {
   extractArchiveCidRefs,
@@ -123,7 +114,6 @@ export interface DurableTurnSession {
   readonly verifyReply?: (reply: string) => boolean;
   readonly verifyYield?: (reply: string) => { readonly ok: boolean; readonly text: string };
   readonly onInput?: (prompt: string, reply?: string, verified?: boolean) => void;
-  readonly onTaintTransition?: () => Promise<void> | void;
   parkedApproval?: {
     readonly pending: PendingApproval;
     readonly question?: OwnerQuestion;
@@ -164,7 +154,6 @@ export interface AgentAccountingOptions {
   readonly meter: Meter;
   readonly ledger?: AiBudget | undefined;
   readonly modelForSlot?: (slot: AiSlot) => ModelTarget;
-  readonly taint: SessionTaintTracker;
   readonly callModel: (jobId: string, req: AgentChatRequest) => Promise<AgentChatAnswer>;
   readonly setLiveDraft?: (jobId: string, text: string) => void;
   readonly clearLiveDraft?: (jobId: string) => void;
@@ -299,10 +288,8 @@ export class AgentAccounting {
       const recap = this.opts.store.recap(jobId);
       const skills = recap ? editorialSkills : this.sharedSkills(session);
       const archive = !recap && session.allowedTools?.has("search_records") && (!session.plugins || session.plugins.includes("archive"));
-      const sessionIsTainted = allowNet === false || this.opts.taint.current(jobId).kind === "readers";
-      const allMemories = recap ? [] : this.opts.store.listMemories(this.opts.city, owner, bot);
-      const visibleMemories = sessionIsTainted ? allMemories : allMemories.filter((m) => !m.tainted);
-      return stageBotMemory(sandbox, jobId, visibleMemories, timeoutMs, signal, allowNet, archive ? [...skills, archiveReading] : skills);
+      const memories = recap ? [] : this.opts.store.listMemories(this.opts.city, owner, bot);
+      return stageBotMemory(sandbox, jobId, memories, timeoutMs, signal, allowNet, archive ? [...skills, archiveReading] : skills);
     };
     const previous = this.memoryWrites.get(jobId);
     const pending = previous ? previous.then(write, write) : write();
@@ -895,12 +882,6 @@ class DurableHostCore {
                   ? randomUUID()
                   : api.callId;
 
-            const currentScope = await readConversationTaint(api, api.conversationId, context);
-            const taintTracker = accounting.opts.taint;
-            if (currentScope.kind === "readers") {
-              taintTracker.hydrate(session.jobId, currentScope);
-            }
-
             const isFn = session.is ?? accounting.opts.is;
             const toolCtx: ToolRunContext = {
               billing: accounting.billing(session.jobId, "tool"),
@@ -923,7 +904,6 @@ class DurableHostCore {
               ...(accounting.opts.readWebPage ? { readWebPage: accounting.opts.readWebPage } : {}),
               ...(accounting.opts.searchWeb ? { searchWeb: accounting.opts.searchWeb } : {}),
               ...(isFn ? { is: isFn } : {}),
-              getTaint: () => taintTracker.current(session.jobId),
               ...(session.onPlanUpdated ? { onPlanUpdated: session.onPlanUpdated } : {}),
               ...(session.onDeliverableAdded ? { onDeliverableAdded: session.onDeliverableAdded } : {}),
               ...(session.onMemoryChanged ? { onMemoryChanged: session.onMemoryChanged } : {}),
@@ -955,22 +935,6 @@ class DurableHostCore {
               },
               now: accounting.now,
             };
-
-            const flow = checkToolDestinationFlow(currentDef, args, toolCtx, taintTracker.current(session.jobId));
-            if (!flow.ok) {
-              const blocked = {
-                blocked: true,
-                code: flow.code,
-                error: flow.reason,
-                taintSources: [...flow.sources],
-              };
-              active.executedCalls.add(api.callId);
-              store.appendEvent(session.jobId, "tool_result", { callId, tool: canonical, result: blocked }, accounting.now());
-              return {
-                isError: true,
-                output: [{ type: "text", text: JSON.stringify(blocked) }],
-              };
-            }
 
             if (canonical === "ask_owner") {
               const prompt = typeof args.prompt === "string" ? args.prompt.trim() : "";
@@ -1036,8 +1000,7 @@ class DurableHostCore {
                 tool: canonical,
                 input,
               };
-              const draftPreview =
-                canonical === "propose_draft" ? buildProposedDraft(args, toolCtx, taintTracker.current(session.jobId)) : undefined;
+              const draftPreview = canonical === "propose_draft" ? buildProposedDraft(args) : undefined;
               session.parkedApproval = { pending };
               active.executedCalls.add(api.callId);
               store.appendEvent(
@@ -1068,20 +1031,11 @@ class DurableHostCore {
               };
             }
 
-            const wasTainted = taintTracker.current(session.jobId).kind === "readers";
             active.startedCalls.add(api.callId);
             active.executedCalls.add(api.callId);
             store.appendEvent(session.jobId, "tool_call", { callId, tool: canonical, input: args }, accounting.now());
             try {
               const output = await currentDef.execute(args, toolCtx);
-              const afterScope = taintTracker.current(session.jobId);
-              if (afterScope.kind === "readers") {
-                await api.commit((tx) => applyConversationTaintScope(tx, api.conversationId, afterScope), context);
-                if (!wasTainted) {
-                  active.allowNet = false;
-                  await session.onTaintTransition?.();
-                }
-              }
               const result = canonical === "search_records" ? searchIndex(output) : output;
               if (result instanceof PublicationApproval) {
                 const pending: PendingApproval = { callId: result.callId, tool: canonical, input: JSON.stringify(args) };
@@ -1104,19 +1058,6 @@ class DurableHostCore {
                 output: [{ type: "text", text: typeof result === "string" ? result : JSON.stringify(result) }],
               };
             } catch (err) {
-              if (err instanceof TaintFlowError) {
-                const blocked = {
-                  blocked: true,
-                  code: err.code,
-                  error: err.message,
-                  taintSources: [...err.sources],
-                };
-                store.appendEvent(session.jobId, "tool_result", { callId, tool: canonical, result: blocked }, accounting.now());
-                return {
-                  isError: true,
-                  output: [{ type: "text", text: JSON.stringify(blocked) }],
-                };
-              }
               const interruption = toolInterruption(canonical, err);
               session.toolInterruption = interruption ?? new AgentInterruption("tool");
               const message = interruption?.message ?? (err instanceof Error ? err.message : session.toolInterruption.message);
@@ -1912,15 +1853,6 @@ export class PolDurableRunner {
         if (session.cap !== undefined) meta.cap = session.cap;
         else delete meta.cap;
         meta.foreground = !session.routine;
-
-        const currentScope = opts.accounting.opts.taint.current(session.jobId);
-        if (currentScope.kind === "readers") {
-          const taintDraft = await tx.doc(PolTaintDoc, activeConv.id);
-          const mapped = scopeToTaintState(currentScope);
-          taintDraft.kind = mapped.kind;
-          taintDraft.dids = mapped.dids;
-          taintDraft.sources = mapped.sources;
-        }
         return providerDoc.sessionId;
       }, BACKGROUND_CONTEXT),
     );

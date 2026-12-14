@@ -18,7 +18,7 @@ import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import type { Storage } from "@pol/host";
 import { asArray, asObject } from "@pol/svc-kit";
 import { Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
-import { classifyRecordScope } from "./taint.ts";
+import { classifyRecordScope } from "./record-scope.ts";
 import { isPrivateRecordType, type KeptBlobRef } from "./tools.ts";
 
 const WORKSPACE_CID_MIN_BYTES = 65_536;

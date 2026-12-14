@@ -85,7 +85,6 @@ describe("pi-durable + multi-turn alignment eval suite", () => {
       store,
       tools,
       meter,
-      taint: tools.taint,
       modelForSlot: () => ({ provider: "pol", model: "eval-local-v1" }),
       async callModel(_id, req) {
         step += 1;
@@ -714,8 +713,8 @@ describe("pi-durable + multi-turn alignment eval suite", () => {
     expect(residentCaptured.has("calendar_next")).toBe(false);
   });
 
-  test("synchronous mid-turn restrictEgress fires before private me/box reaches pi, tainted turns block draw_illustration and external STT, and fresh public turns stay untainted", async () => {
-    const dir = makeTempDir("pol-eval-taint-");
+  test("reading private me/box never calls restrictEgress, allows draw_illustration and external STT, and stages all saved memories cleanly", async () => {
+    const dir = makeTempDir("pol-eval-priv-");
     const storage = new Storage(dir);
     const store = new AgentStore(agentDbPath(dir));
     const vm = createPiVm(join(dir, "vms"));
@@ -731,7 +730,9 @@ describe("pi-durable + multi-turn alignment eval suite", () => {
     const config = Config({});
     const { meter } = memoryQuota(() => 500_000).register(agentMeter(config));
     const drawMock = vi.fn(async () => ({ bytes: new Uint8Array([1, 2, 3]), mime: "image/png" }));
-    const sttMock = vi.fn(async () => ({ segments: [{ index: 1, startMs: 0, endMs: 1000, timeLabel: "0:00", text: "should not run" }] }));
+    const sttMock = vi.fn(async () => ({
+      segments: [{ index: 1, startMs: 0, endMs: 1000, timeLabel: "0:00", text: "transcribed speech" }],
+    }));
     const tools = new ToolRegistry(
       createBuiltinTools({
         store,
@@ -747,8 +748,8 @@ describe("pi-durable + multi-turn alignment eval suite", () => {
     store.saveMemory({ city: CITY, owner: ALICE, bot: "journal", topic: "public", text: "Use markdown bullets", tainted: false, now: 1 });
 
     let step = 0;
-    let drawBlockedResult = "";
-    let sttBlockedResult = "";
+    let drawResult = "";
+    let sttResult = "";
     let srtOfflineResult = "";
     let freshMemoryFile = "";
 
@@ -766,14 +767,14 @@ describe("pi-durable + multi-turn alignment eval suite", () => {
       keys: new KeyState("mock"),
       completer: {
         provider: "Mock",
-        model: "eval-taint",
+        model: "eval-priv",
         async chat(req) {
           step += 1;
           const toolMsgs = req.messages.filter((m) => m.role === "tool");
           if (step === 1) {
             return {
               text: "",
-              model: "eval-taint",
+              model: "eval-priv",
               tokens: 20,
               cut: false,
               calls: [
@@ -792,14 +793,14 @@ describe("pi-durable + multi-turn alignment eval suite", () => {
             }
             return {
               text: "",
-              model: "eval-taint",
+              model: "eval-priv",
               tokens: 30,
               cut: false,
               calls: [
                 {
                   id: "c_draw",
                   type: "function",
-                  function: { name: "pol_draw_illustration", arguments: JSON.stringify({ prompt: "Visualize SECRET_PIN_7749" }) },
+                  function: { name: "pol_draw_illustration", arguments: JSON.stringify({ prompt: "Journal header illustration" }) },
                 },
                 {
                   id: "c_stt",
@@ -823,15 +824,15 @@ describe("pi-durable + multi-turn alignment eval suite", () => {
             };
           }
           if (step === 3) {
-            drawBlockedResult = toolMsgs.find((m) => m.tool_call_id === "c_draw")?.content ?? "";
-            sttBlockedResult = toolMsgs.find((m) => m.tool_call_id === "c_stt")?.content ?? "";
+            drawResult = toolMsgs.find((m) => m.tool_call_id === "c_draw")?.content ?? "";
+            sttResult = toolMsgs.find((m) => m.tool_call_id === "c_stt")?.content ?? "";
             srtOfflineResult = toolMsgs.find((m) => m.tool_call_id === "c_srt")?.content ?? "";
-            return { text: "Private turn complete.", model: "eval-taint", tokens: 15, cut: false };
+            return { text: "Private turn complete.", model: "eval-priv", tokens: 15, cut: false };
           }
           if (step === 4) {
             return {
               text: "",
-              model: "eval-taint",
+              model: "eval-priv",
               tokens: 15,
               cut: false,
               calls: [
@@ -840,7 +841,7 @@ describe("pi-durable + multi-turn alignment eval suite", () => {
             };
           }
           freshMemoryFile = toolMsgs.find((m) => m.tool_call_id === "c_read_mem")?.content ?? "";
-          return { text: "Fresh public turn complete.", model: "eval-taint", tokens: 15, cut: false };
+          return { text: "Fresh public turn complete.", model: "eval-priv", tokens: 15, cut: false };
         },
       },
       is: () => true,
@@ -866,20 +867,18 @@ describe("pi-durable + multi-turn alignment eval suite", () => {
     await runner.drain();
     const privJobId = String(privStart.job);
 
-    const restrictIdx = timeline.indexOf(`restrictEgress:${privJobId}`);
-    const sawSecretIdx = timeline.indexOf("pi_saw_secret");
-    expect(restrictIdx).toBeGreaterThanOrEqual(0);
-    expect(sawSecretIdx).toBeGreaterThan(restrictIdx);
+    expect(timeline).toContain("pi_saw_secret");
+    expect(timeline).not.toContain(`restrictEgress:${privJobId}`);
 
-    expect(drawMock).not.toHaveBeenCalled();
-    expect(sttMock).not.toHaveBeenCalled();
-    expect(drawBlockedResult).toContain("destination_widens_readers");
-    expect(sttBlockedResult).toContain("destination_widens_readers");
+    expect(drawMock).toHaveBeenCalledTimes(1);
+    expect(sttMock).toHaveBeenCalledTimes(1);
+    expect(drawResult).toContain('"cid"');
+    expect(sttResult).toContain("transcribed speech");
     expect(srtOfflineResult).toContain("Offline note");
 
     const freshStart = await provider.call(
       "start",
-      { bot: "journal", ask: "Start an untainted public conversation" },
+      { bot: "journal", ask: "Start a fresh public conversation" },
       { asker: ALICE, to: CITY },
     );
     await runner.drain();
@@ -887,6 +886,6 @@ describe("pi-durable + multi-turn alignment eval suite", () => {
     expect(freshView.state).toBe("done");
     expect(freshView.tainted).toBe(false);
     expect(freshMemoryFile).toContain("Use markdown bullets");
-    expect(freshMemoryFile).not.toContain("Private pin note");
+    expect(freshMemoryFile).toContain("Private pin note");
   });
 });

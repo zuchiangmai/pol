@@ -13,6 +13,7 @@ import { BOT_SKILL_DIR, botSkill, botSkillFiles, skillSaveParameters } from "../
 import { editorialInstructions, editorialSkills } from "../src/editorial-skills.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
 import { AgentAccounting, type DurableTurnSession, PolDurableRunner } from "../src/pi-runner.ts";
+import { type ClassifiedRecordScope, classifyRecordScope, type RecordScopeInput } from "../src/record-scope.ts";
 import { buildSystemPrompt, recapRoutineContext } from "../src/roles.ts";
 import type { ExeDevSandboxOptions } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
@@ -22,6 +23,19 @@ import { createBuiltinTools, resolveWorkspacePath, ToolRegistry } from "../src/t
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BOB = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+
+test("classifyRecordScope distinguishes me/*, private visibility, restricted circles, DMs/mail, and public records", () => {
+  const check = (input: RecordScopeInput): ClassifiedRecordScope => classifyRecordScope(input);
+  expect(check({ by: ALICE, type: "me" }).readers).toEqual(new Set([ALICE]));
+  expect(check({ by: ALICE, type: "me/note", body: { text: "secret" } }).readers).toEqual(new Set([ALICE]));
+  expect(check({ type: "me/key" }).readers).toEqual(new Set());
+  expect(check({ by: ALICE, type: "arc/item", body: { visibility: "private" } }).readers).toEqual(new Set([ALICE]));
+  expect(check({ by: ALICE, type: "note/item", body: { visibility: "restricted", members: [BOB] } }).readers).toEqual(
+    new Set([ALICE, BOB]),
+  );
+  expect(check({ by: ALICE, type: "dm/message", body: { recipients: [BOB] } }).readers).toEqual(new Set([ALICE, BOB]));
+  expect(check({ by: BOB, type: "forum/post", body: { title: "Town hall" } }).readers).toBe("public");
+});
 
 test("image generation has its own time limit independent of chat and sandbox calls", () => {
   const defaults = Config({ timeoutMs: 5_000, sandboxTimeoutMs: 10_000 });
@@ -580,7 +594,7 @@ test("Cordis tools reach Pi with the command schema and disappear on unload with
   }
 });
 
-test("new tools obey the city profile's plugin grants and cannot widen a private session", async () => {
+test("new tools obey the city profile's plugin grants and ignore legacy tainted start flag", async () => {
   const root = new Context();
   const calls = vi.fn();
   const seen: string[] = [];
@@ -614,8 +628,9 @@ test("new tools obey the city profile's plugin grants and cannot widen a private
     const { job } = await h.provider.call("start", { ...ask, profile: "assistant", tainted: true }, calendarCaller);
     await h.runner.drain();
     expect(seen[1]).toContain("pol_archive_count");
-    expect(JSON.stringify(h.store.eventsAfter(String(job), 0))).toContain("destination_widens_readers");
-    expect(calls).not.toHaveBeenCalled();
+    expect(calls).toHaveBeenCalledTimes(1);
+    const snap = await h.provider.call("get", { job: String(job) }, calendarCaller);
+    expect(snap.tainted).toBe(false);
   } finally {
     await root.fiber.dispose();
     await h.cleanup();
@@ -773,7 +788,6 @@ test("pi exposes the live host schemas only within the session profile, web, bot
     store,
     tools,
     meter,
-    taint: tools.taint,
     callModel: async (_jobId, req) => {
       seenTools = (req.tools ?? []).map((t) => {
         const fn = asObject(asObject(t)?.function);

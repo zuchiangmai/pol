@@ -18,7 +18,6 @@ import { type CreatedApproval, createApprovalToken } from "./resume.ts";
 import { ReadWriteLock } from "./rwlock.ts";
 import { type CommandService, missingAppOutcome, missingCommandOutcome } from "./service.ts";
 import { containsControlChar, parseCursorFlag, parseFieldsFlag, parseMaxItemsFlag, shapeOutputData } from "./shaping.ts";
-import { McpSessionTaint } from "./taint.ts";
 import type { AppSchemaEntry } from "./types.ts";
 
 declare module "cordis" {
@@ -1038,7 +1037,6 @@ export class McpServerService extends Service {
     parsedArgs: Record<string, unknown>,
     pass: ScopedPass | undefined,
     allowedApps: ReadonlySet<string> | undefined,
-    sessionTaint: McpSessionTaint,
     execCtx?: ToolCallExecutionContext,
   ): Promise<McpToolResult | undefined> {
     if (typeof parsedArgs.tool !== "string" || parsedArgs.tool.trim() === "") {
@@ -1073,14 +1071,13 @@ export class McpServerService extends Service {
     ) {
       mergedArgs._idempotencyKey = parsedArgs._idempotencyKey;
     }
-    return this.handleToolCall({ name: targetTool, arguments: mergedArgs }, pass, allowedApps, sessionTaint, execCtx);
+    return this.handleToolCall({ name: targetTool, arguments: mergedArgs }, pass, allowedApps, execCtx);
   }
 
   private async handleToolCall(
     params: unknown,
     pass: ScopedPass | undefined,
     allowedApps: ReadonlySet<string> | undefined,
-    sessionTaint: McpSessionTaint,
     execCtx?: ToolCallExecutionContext,
   ): Promise<McpToolResult | undefined> {
     const signal = execCtx?.signal;
@@ -1104,7 +1101,7 @@ export class McpServerService extends Service {
     if (appName === "pol") {
       if (cmdName === "apps") return this.handlePolApps(parsedArgs, pass, allowedApps);
       if (cmdName === "describe") return this.handlePolDescribe(parsedArgs, pass, allowedApps);
-      if (cmdName === "call") return this.handlePolCall(parsedArgs, pass, allowedApps, sessionTaint, execCtx);
+      if (cmdName === "call") return this.handlePolCall(parsedArgs, pass, allowedApps, execCtx);
       return toolResult(outcomeToRecord(missingCommandOutcome("pol", cmdName)), true);
     }
 
@@ -1179,22 +1176,8 @@ export class McpServerService extends Service {
       );
     }
 
-    const taintEscalated = sessionTaint.requiresWriteEscalation(appName, cmdName, descriptor.effect, { dryRun });
-    if (descriptor.confirm || taintEscalated) {
-      const taintSources = taintEscalated ? [...sessionTaint.sources()] : undefined;
-      const basePrompt = typeof spec.confirm === "function" ? spec.confirm(args) : undefined;
-      const prompt =
-        basePrompt ??
-        (taintSources
-          ? {
-              title: `Approve ${appName}.${cmdName} after private data access`,
-              rows: [
-                ["Tool", `${appName}.${cmdName}`],
-                ["Private sources", taintSources.join(", ")],
-              ] as [string, string][],
-              yes: "Approve",
-            }
-          : undefined);
+    if (descriptor.confirm) {
+      const prompt = typeof spec.confirm === "function" ? spec.confirm(args) : undefined;
       const approval = createApprovalToken(commands.dataDir, {
         app: appName,
         command: cmdName,
@@ -1205,26 +1188,13 @@ export class McpServerService extends Service {
         ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
         ...(prompt ? { prompt } : {}),
       });
-      const messageKey = taintSources
-        ? `Session read private data (${taintSources.join(", ")}); human approval is required before executing ${appName}.${cmdName}.`
-        : "This action needs confirmation.";
       return toolResult(
         {
           ok: false,
-          ...(taintSources
-            ? {
-                tainted: true,
-                taintSources,
-                meta: {
-                  tainted: true,
-                  taintSources,
-                },
-              }
-            : {}),
           error: {
             code: "needs_approval",
             retryable: false,
-            messageKey,
+            messageKey: "This action needs confirmation.",
             nextStep: `Run "pol resume ${approval.token}" to approve and execute ${appName}.${cmdName}.`,
           },
           approval,
@@ -1295,7 +1265,6 @@ export class McpServerService extends Service {
     if (!outcome.ok) {
       return toolResult({ ok: false, error: outcome.error }, true);
     }
-    sessionTaint.recordAccess(appName, cmdName, args, outcome.data);
     if (fieldsOpt !== undefined || maxItems !== undefined || cursor !== undefined) {
       const shaped = shapeOutputData(outcome.data, {
         ...(fieldsOpt !== undefined ? { fields: fieldsOpt } : {}),
@@ -1364,7 +1333,6 @@ export class McpServerService extends Service {
       allowedApps = new Set(normalizedApps);
     }
 
-    const sessionTaint = new McpSessionTaint();
     const exposed = new Map<"tools" | "resources", { readonly digest: string; readonly version: number }>();
     const visible = () => scopedSchemas(commands, pass, allowedApps);
     let initialized = false;
@@ -1429,7 +1397,7 @@ export class McpServerService extends Service {
         return;
       }
       if (req.method === "tools/call") {
-        const result = await this.handleToolCall(req.params, pass, allowedApps, sessionTaint, execCtx);
+        const result = await this.handleToolCall(req.params, pass, allowedApps, execCtx);
         if (result !== undefined && !signal?.aborted) {
           writeJsonRpc(stdout, rpcOk(id, result));
         }

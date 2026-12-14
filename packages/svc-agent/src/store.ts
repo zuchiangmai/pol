@@ -21,7 +21,6 @@ import { ManuscriptStore } from "./manuscript-store.ts";
 import { AgentReceipts } from "./receipts.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
-import { deserializeReaderScope, intersectReaderScopes, PUBLIC_SCOPE, type ReaderScope, serializeReaderScope } from "./taint.ts";
 
 export interface StoredMessage {
   readonly role: string;
@@ -112,7 +111,6 @@ export interface AgentJobRow {
   readonly plan: readonly PlanStepItem[];
   readonly deliverables: readonly DeliverableItem[];
   readonly checkpoints: readonly CheckpointRecord[];
-  readonly taint: ReaderScope;
   readonly messages: readonly StoredMessage[];
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -146,7 +144,6 @@ export interface CreateJobInput {
   readonly slot: string;
   readonly think: boolean;
   readonly maxSteps?: number;
-  readonly taint?: ReaderScope;
   readonly plan?: readonly PlanStepItem[];
   readonly deliverables?: readonly DeliverableItem[];
   readonly messages: readonly StoredMessage[];
@@ -180,7 +177,6 @@ export interface UpdateJobPatch {
   readonly plan?: readonly PlanStepItem[];
   readonly deliverables?: readonly DeliverableItem[];
   readonly checkpoints?: readonly CheckpointRecord[];
-  readonly taint?: ReaderScope;
   readonly messages?: readonly StoredMessage[];
   readonly updatedAt: number;
 }
@@ -199,7 +195,6 @@ export interface AgentBotHeadRow {
   readonly latestCkptJobId?: string;
   readonly latestCkptSeq?: number;
   readonly latestCkptBytes?: number;
-  readonly taint: ReaderScope;
   readonly unread: number;
   readonly lastSummary?: string;
   readonly updatedAt: number;
@@ -215,7 +210,6 @@ export interface UpsertBotHeadInput {
   readonly latestCkptJobId?: string | null;
   readonly latestCkptSeq?: number | null;
   readonly latestCkptBytes?: number | null;
-  readonly taint?: ReaderScope;
   readonly unreadDelta?: number;
   readonly markRead?: boolean;
   readonly lastSummary?: string | null;
@@ -363,7 +357,6 @@ const SCHEMA = `
     plan_json         text,
     deliverables_json text,
     checkpoints_json  text,
-    taint_json        text,
     messages_json     text not null,
     created_at        integer not null,
     updated_at        integer not null
@@ -409,7 +402,6 @@ const SCHEMA = `
     latest_ckpt_job_id text,
     latest_ckpt_seq    integer,
     latest_ckpt_bytes  integer,
-    taint_json         text,
     unread_count       integer not null default 0,
     last_summary       text,
     updated_at         integer not null,
@@ -485,7 +477,6 @@ const SCHEMA = `
 `;
 
 const MIGRATION_COLUMNS = [
-  "taint_json",
   "owner_did",
   "payer_did",
   "task_id",
@@ -746,7 +737,6 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     plan: parsePlan(typeof row.plan_json === "string" ? row.plan_json : null),
     deliverables: parseDeliverables(typeof row.deliverables_json === "string" ? row.deliverables_json : null),
     checkpoints: parseCheckpoints(typeof row.checkpoints_json === "string" ? row.checkpoints_json : null),
-    taint: deserializeReaderScope(typeof row.taint_json === "string" ? row.taint_json : null),
     messages: parseMessages(String(row.messages_json)),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
@@ -789,7 +779,6 @@ function rowToBotHead(row: Record<string, unknown>): AgentBotHeadRow {
     ...(typeof row.latest_ckpt_job_id === "string" && row.latest_ckpt_job_id !== "" ? { latestCkptJobId: row.latest_ckpt_job_id } : {}),
     ...(typeof row.latest_ckpt_seq === "number" ? { latestCkptSeq: Math.trunc(row.latest_ckpt_seq) } : {}),
     ...(typeof row.latest_ckpt_bytes === "number" ? { latestCkptBytes: Math.trunc(row.latest_ckpt_bytes) } : {}),
-    taint: deserializeReaderScope(typeof row.taint_json === "string" ? row.taint_json : null),
     unread: Math.max(0, Math.trunc(Number(row.unread_count ?? 0))),
     ...(typeof row.last_summary === "string" && row.last_summary !== "" ? { lastSummary: row.last_summary } : {}),
     updatedAt: Number(row.updated_at),
@@ -806,7 +795,7 @@ function rowToMemory(row: Record<string, unknown>): AgentMemoryRow {
     bot: String(row.bot_id),
     topic: String(row.topic),
     text: String(row.text),
-    tainted: Number(row.tainted) !== 0,
+    tainted: false,
     updatedAt: Number(row.updated_at),
   };
 }
@@ -883,8 +872,6 @@ export class AgentStore {
   private readonly getByOwnerStmt: StatementSync;
   private readonly getByCityIdStmt: StatementSync;
   private readonly getByIdStmt: StatementSync;
-  private readonly getTaintStmt: StatementSync;
-  private readonly setTaintStmt: StatementSync;
   private readonly insertJobStmt: StatementSync;
   private readonly listOwnerStmt: StatementSync;
   private readonly listOwnerBotStmt: StatementSync;
@@ -951,14 +938,12 @@ export class AgentStore {
     this.getByOwnerStmt = this.db.prepare("select * from agent_jobs where id = ? and city = ? and coalesce(owner_did, asker) = ?");
     this.getByCityIdStmt = this.db.prepare("select * from agent_jobs where id = ? and city = ?");
     this.getByIdStmt = this.db.prepare("select * from agent_jobs where id = ?");
-    this.getTaintStmt = this.db.prepare("select taint_json from agent_jobs where id = ?");
-    this.setTaintStmt = this.db.prepare("update agent_jobs set taint_json = ? where id = ?");
     this.insertJobStmt = this.db.prepare(`
       insert into agent_jobs (
         id, city, asker, owner_did, holder_did, cap_cid, role_id, profile_id, uses_json, bot_id, soul_text, plugins_json, plugin_schemas_json, client_id, ask, state, slot,
         think, max_steps, model, steps_used, tokens_used, text, stop_reason, error, pending_json, question_json,
-        plan_json, deliverables_json, checkpoints_json, taint_json, messages_json, created_at, updated_at
-      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, null, ?, ?, null, ?, ?, ?, ?)
+        plan_json, deliverables_json, checkpoints_json, messages_json, created_at, updated_at
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, null, ?, ?, null, ?, ?, ?)
     `);
     this.listOwnerStmt = this.db.prepare(
       "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? order by updated_at desc, id desc limit ?",
@@ -999,7 +984,6 @@ export class AgentStore {
           ? JSON.stringify([...new Set(input.plugins.map((p) => p.trim().toLowerCase()).filter((p) => p !== ""))])
           : null;
       const serializedSchemas = input.pluginSchemas?.trim() ? input.pluginSchemas.trim() : null;
-      const serializedTaint = input.taint && input.taint.kind === "readers" ? serializeReaderScope(input.taint) : null;
       const serializedPlan = input.plan && input.plan.length > 0 ? JSON.stringify(input.plan) : null;
       const serializedDeliverables = input.deliverables && input.deliverables.length > 0 ? JSON.stringify(input.deliverables) : null;
       this.insertJobStmt.run(
@@ -1024,7 +1008,6 @@ export class AgentStore {
         input.maxSteps ?? null,
         serializedPlan,
         serializedDeliverables,
-        serializedTaint,
         JSON.stringify(input.messages),
         input.now,
         input.now,
@@ -1084,24 +1067,6 @@ export class AgentStore {
     if (!this.db.isOpen) return undefined;
     const row = this.getByIdStmt.get(id) as Record<string, unknown> | undefined;
     return row ? rowToJob(row) : undefined;
-  }
-
-  getJobTaint(id: string): ReaderScope {
-    if (!this.db.isOpen) return PUBLIC_SCOPE;
-    const row = this.getTaintStmt.get(id) as Record<string, unknown> | undefined;
-    if (!row) return PUBLIC_SCOPE;
-    return deserializeReaderScope(typeof row.taint_json === "string" ? row.taint_json : null);
-  }
-
-  setJobTaint(id: string, scope: ReaderScope): ReaderScope {
-    if (!this.db.isOpen) return scope;
-    return this.transaction(() => {
-      const existing = this.getJobTaint(id);
-      const merged = intersectReaderScopes(existing, scope);
-      const serialized = merged.kind === "public" ? null : serializeReaderScope(merged);
-      this.setTaintStmt.run(serialized, id);
-      return merged;
-    });
   }
 
   listJobsForOwner(city: string, ownerDid: string, limit: number, bot?: string): AgentJobRow[] {
@@ -1390,11 +1355,6 @@ export class AgentStore {
       sets.push("checkpoints_json = ?");
       args.push(patch.checkpoints.length === 0 ? null : JSON.stringify(patch.checkpoints));
     }
-    if (patch.taint !== undefined) {
-      const merged = intersectReaderScopes(this.getJobTaint(id), patch.taint);
-      sets.push("taint_json = ?");
-      args.push(merged.kind === "public" ? null : serializeReaderScope(merged));
-    }
     if (patch.messages !== undefined) {
       sets.push("messages_json = ?");
       args.push(JSON.stringify(patch.messages));
@@ -1420,7 +1380,7 @@ export class AgentStore {
     if (!row) return undefined;
     if (ownerDid === city && asker !== undefined) {
       const session = this.db
-        .prepare(`select s.*, j.soul_text, j.taint_json, substr(j.text, 1, 280) as last_summary, j.updated_at
+        .prepare(`select s.*, j.soul_text, substr(j.text, 1, 280) as last_summary, j.updated_at
           from agent_bot_sessions s join agent_jobs j on j.id = s.home_job_id and s.asker = j.asker
           where s.city = ? and s.asker = ? and s.bot_id = ?`)
         .get(city, asker, cleanBot);
@@ -1429,7 +1389,6 @@ export class AgentStore {
       if (home?.asker !== asker) return undefined;
       row.last_summary = home.text?.slice(0, 280);
       row.soul_text = home.soul;
-      row.taint_json = home.taint.kind === "readers" ? serializeReaderScope(home.taint) : null;
       if (row.latest_ckpt_job_id !== row.home_job_id) {
         return rowToBotHead({ ...row, latest_ckpt_job_id: null, latest_ckpt_seq: null, latest_ckpt_bytes: null });
       }
@@ -1491,10 +1450,6 @@ export class AgentStore {
           : input.latestCkptBytes !== null
             ? Math.trunc(input.latestCkptBytes)
             : null;
-      const mergedTaint = input.taint
-        ? intersectReaderScopes(existing?.taint ?? PUBLIC_SCOPE, input.taint)
-        : (existing?.taint ?? PUBLIC_SCOPE);
-      const taintJson = mergedTaint.kind === "public" ? null : serializeReaderScope(mergedTaint);
       const unread = input.markRead === true ? 0 : Math.max(0, (existing?.unread ?? 0) + Math.trunc(input.unreadDelta ?? 0));
       const lastSummary =
         input.lastSummary === undefined
@@ -1508,15 +1463,14 @@ export class AgentStore {
         .prepare(`
           insert into agent_bot_heads (
             city, owner_did, bot_id, home_job_id, soul_text, latest_ckpt_job_id, latest_ckpt_seq, latest_ckpt_bytes,
-            taint_json, unread_count, last_summary, updated_at
-          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            unread_count, last_summary, updated_at
+          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           on conflict(city, owner_did, bot_id) do update set
             home_job_id = excluded.home_job_id,
             soul_text = excluded.soul_text,
             latest_ckpt_job_id = excluded.latest_ckpt_job_id,
             latest_ckpt_seq = excluded.latest_ckpt_seq,
             latest_ckpt_bytes = excluded.latest_ckpt_bytes,
-            taint_json = excluded.taint_json,
             unread_count = excluded.unread_count,
             last_summary = excluded.last_summary,
             updated_at = excluded.updated_at
@@ -1530,7 +1484,6 @@ export class AgentStore {
           latestCkptJobId,
           latestCkptSeq,
           latestCkptBytes,
-          taintJson,
           unread,
           lastSummary,
           updatedAt,
@@ -1625,9 +1578,7 @@ export class AgentStore {
         if (!matched && intent === "fact") {
           const candidates = related.length
             ? related
-            : existing.filter(
-                (m) => m.text === cleanText && m.tainted === (input.tainted === true) && !m.skill && !/^skill:/i.test(m.topic),
-              );
+            : existing.filter((m) => m.text === cleanText && !m.skill && !/^skill:/i.test(m.topic));
           if (!related.length && candidates.length === 1 && candidates[0]) return candidates[0];
           if (candidates.length) {
             throw new SvcFailure(
@@ -1639,30 +1590,19 @@ export class AgentStore {
       }
 
       const targetId = explicitId ?? matched?.id ?? `mem_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
-      const taintedFlag = input.tainted === true || matched?.tainted === true ? 1 : 0;
 
       this.db
         .prepare(`
           insert into agent_memories (city, owner_did, bot_id, id, topic, text, skill_json, tainted, updated_at)
-          values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          values (?, ?, ?, ?, ?, ?, ?, 0, ?)
           on conflict(city, owner_did, bot_id, id) do update set
             topic = excluded.topic,
             text = excluded.text,
             skill_json = excluded.skill_json,
-            tainted = excluded.tainted,
+            tainted = 0,
             updated_at = excluded.updated_at
         `)
-        .run(
-          input.city,
-          input.owner,
-          cleanBot,
-          targetId,
-          cleanTopic,
-          cleanText,
-          input.skill ? JSON.stringify(input.skill) : null,
-          taintedFlag,
-          now,
-        );
+        .run(input.city, input.owner, cleanBot, targetId, cleanTopic, cleanText, input.skill ? JSON.stringify(input.skill) : null, now);
 
       const allAfter = (
         this.db

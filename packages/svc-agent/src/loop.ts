@@ -51,6 +51,7 @@ import { AgentInterruption, toolInterruption } from "./interruption.ts";
 import { type AgentAccounting, agentChatPurpose, type DurableTurnSession, PolDurableRunner } from "./pi-runner.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { nextRecap, recapStillPublic, recapVersion } from "./recap-sources.ts";
+import { classifyRecordScope } from "./record-scope.ts";
 import { resumeSequence } from "./resume.ts";
 import { buildSystemPrompt, canAccessJob, parseAgentRole, recapRoutineContext, resolveJobOwner } from "./roles.ts";
 import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
@@ -67,25 +68,7 @@ import type {
   PlanStepItem,
   StoredMessage,
 } from "./store.ts";
-import {
-  canFlowTo,
-  classifyRecordScope,
-  intersectReaderScopes,
-  observeRecord,
-  PUBLIC_SCOPE,
-  type ReaderScope,
-  type SessionTaintTracker,
-  TaintFlowError,
-} from "./taint.ts";
-import {
-  type AgentTool,
-  checkToolDestinationFlow,
-  deliverDraftDestination,
-  detectMediaMime,
-  isPrivateRecordType,
-  type ToolRegistry,
-  type ToolRunContext,
-} from "./tools.ts";
+import { type AgentTool, detectMediaMime, isPrivateRecordType, type ToolRegistry, type ToolRunContext } from "./tools.ts";
 import { CITY_PUBLISH_TOOLS, verifyDelivery } from "./verification.ts";
 
 export interface AgentChatRequest {
@@ -193,7 +176,6 @@ export interface HandoffBotInput {
 export interface BackgroundBotTrigger {
   readonly kind: "routine" | "handoff";
   readonly eventPayload: Record<string, unknown>;
-  readonly extraTaint?: ReaderScope;
   readonly branchArchive?: Uint8Array;
   readonly copyAttachmentsFromJobId?: string;
   readonly incrementUnreadOnStart?: boolean;
@@ -237,7 +219,6 @@ export interface AgentRunnerOptions {
   readonly transcribeAudio?: TranscribeAudioFn;
   readonly readWebPage?: ToolRunContext["readWebPage"];
   readonly searchWeb?: ToolRunContext["searchWeb"];
-  readonly taint?: SessionTaintTracker;
   readonly onJobClosed?: (jobId: string) => void;
   readonly now?: () => number;
 }
@@ -397,7 +378,6 @@ export class AgentRunner {
   private readonly transcribeAudio?: TranscribeAudioFn;
   private readonly readWebPage?: ToolRunContext["readWebPage"];
   private readonly searchWeb?: ToolRunContext["searchWeb"];
-  private readonly taint: SessionTaintTracker;
   private readonly onJobClosed?: (jobId: string) => void;
   private readonly now: () => number;
   private readonly active = new Map<string, ActiveRun>();
@@ -443,13 +423,6 @@ export class AgentRunner {
     if (opts.transcribeAudio) this.transcribeAudio = opts.transcribeAudio;
     if (opts.readWebPage) this.readWebPage = opts.readWebPage;
     if (opts.searchWeb) this.searchWeb = opts.searchWeb;
-    this.taint = opts.taint ?? opts.tools.taint;
-    this.taint.bindPersistence({
-      load: (jobId) => this.store.getJobTaint(jobId),
-      save: (jobId, scope) => {
-        this.store.setJobTaint(jobId, scope);
-      },
-    });
     if (opts.onJobClosed) this.onJobClosed = opts.onJobClosed;
     this.now = opts.now ?? Date.now;
     this.recover();
@@ -481,10 +454,6 @@ export class AgentRunner {
       }
     }
     this.wakeQueue();
-  }
-
-  getSessionTaint(jobId: string): ReaderScope {
-    return this.taint.current(jobId);
   }
 
   setLiveDraft(jobId: string, text: string): void {
@@ -567,7 +536,7 @@ export class AgentRunner {
     }
   }
 
-  private resolveCidAttachment(asker: string, owner: string, rawCid: string): { readonly bytes: Uint8Array; readonly taint: ReaderScope } {
+  private resolveCidAttachment(asker: string, owner: string, rawCid: string): { readonly bytes: Uint8Array; readonly isPublic: boolean } {
     if (!this.storage) {
       throw new SvcFailure("bad", "host blob storage is not available for CID attachments");
     }
@@ -593,8 +562,8 @@ export class AgentRunner {
     }
 
     let sawPublic = false;
+    let sawReadable = false;
     let sawForeignRestricted = false;
-    const readableScopes: ReaderScope[] = [];
 
     for (const holder of this.storage.blobHolders(cid)) {
       for (const ref of holder.referring(cid)) {
@@ -602,7 +571,7 @@ export class AgentRunner {
         if (!top?.cid.equals(ref.cid) || top.header.body === null) continue;
         if (isPrivateRecordType(top.header.type)) {
           if (holder.did === asker || holder.did === owner) {
-            readableScopes.push(observeRecord(PUBLIC_SCOPE, { by: holder.did, type: top.header.type }));
+            sawReadable = true;
           } else {
             sawForeignRestricted = true;
           }
@@ -625,30 +594,18 @@ export class AgentRunner {
         if (classified.readers === "public") {
           sawPublic = true;
         } else if (classified.readers.has(asker) || classified.readers.has(owner)) {
-          readableScopes.push(
-            observeRecord(PUBLIC_SCOPE, {
-              by: holder.did,
-              type: top.header.type,
-              ...(bodyObj ? { body: bodyObj } : {}),
-            }),
-          );
+          sawReadable = true;
         } else {
           sawForeignRestricted = true;
         }
       }
     }
 
-    if (!sawPublic && readableScopes.length === 0 && sawForeignRestricted) {
+    if (!sawPublic && !sawReadable && sawForeignRestricted) {
       throw new SvcFailure("deny", "attachment blob belongs to another user's private record");
     }
 
-    let scope: ReaderScope = PUBLIC_SCOPE;
-    if (!sawPublic && readableScopes.length > 0) {
-      for (const item of readableScopes) {
-        scope = intersectReaderScopes(scope, item);
-      }
-    }
-    return { bytes, taint: scope };
+    return { bytes, isPublic: sawPublic || !sawReadable };
   }
 
   async startChat(asker: string, input: StartJobInput) {
@@ -778,15 +735,6 @@ export class AgentRunner {
     const explicitSoul = input.soul !== undefined ? input.soul.trim() || undefined : undefined;
     const effectiveSoul = input.soul !== undefined ? explicitSoul : botHead?.soul;
 
-    let initialTaint: ReaderScope =
-      input.tainted === true ? observeRecord(PUBLIC_SCOPE, { by: asker, type: "me/device-plugin" }) : PUBLIC_SCOPE;
-    if (input.continueBot === true && botHead && botHead.taint.kind === "readers") {
-      initialTaint = intersectReaderScopes(initialTaint, botHead.taint);
-    }
-    if (bgTrigger?.extraTaint && bgTrigger.extraTaint.kind === "readers") {
-      initialTaint = intersectReaderScopes(initialTaint, bgTrigger.extraTaint);
-    }
-
     let branchArchive: Uint8Array | undefined = bgTrigger?.branchArchive;
     let branchedFromJobId: string | undefined;
     let branchedHistory: readonly StoredMessage[] | undefined;
@@ -816,7 +764,6 @@ export class AgentRunner {
         throw new SvcFailure("none", `no checkpoint ${targetSeq} on job ${srcJob.id}`);
       }
       const snap = this.store.getCheckpointState(srcJob.id, targetSeq) ?? parseFallbackSnapshot(archive);
-      initialTaint = intersectReaderScopes(initialTaint, srcJob.taint);
       if (snap) {
         branchedHistory = snap.messages;
         branchedPlan = snap.plan;
@@ -829,13 +776,10 @@ export class AgentRunner {
 
     const blobsAllowed = effectiveUses === undefined || effectiveUses.includes("blobs");
     const preparedAtts = this.prepareAttachments(asker, owner, input.attachments, blobsAllowed);
-    if (preparedAtts.attachmentTaint.kind === "readers") {
-      initialTaint = intersectReaderScopes(initialTaint, preparedAtts.attachmentTaint);
-    }
 
     const stagedFiles: SandboxStagedFile[] = [...preparedAtts.stagedFiles];
     const attachmentPaths = preparedAtts.attachmentPaths;
-    if (editorial && initialTaint.kind === "readers") throw new SvcFailure("deny", "Event drafts require public materials.");
+    if (editorial && !preparedAtts.allPublic) throw new SvcFailure("deny", "Event drafts require public materials.");
     const activeCityPass =
       owner === this.city && bot !== undefined && !editorial
         ? (() => {
@@ -854,21 +798,14 @@ export class AgentRunner {
         const now = this.now();
         const steering = isActiveTask(homeJob);
         if (!steering) this.assertCapacity(asker);
-        const live =
-          !bgTrigger && !input.tainted && resolvedHolder === homeJob.holder && resolvedCap === homeJob.cap && samePiContext(homeJob, input);
+        const live = !bgTrigger && resolvedHolder === homeJob.holder && resolvedCap === homeJob.cap && samePiContext(homeJob, input);
         this.store.inbox.enqueue({ jobId: homeJob.id, asker, prompt: ask, at: now, live, ...receipt }, steering ? "steer" : "start");
-        const mergedJobTaint = intersectReaderScopes(homeJob.taint, initialTaint);
-        if (mergedJobTaint.kind === "readers") {
-          this.taint.hydrate(homeJob.id, mergedJobTaint);
-          this.store.setJobTaint(homeJob.id, mergedJobTaint);
-        }
         this.store.upsertBotHead({
           city: this.city,
           owner,
           asker,
           bot,
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
-          taint: mergedJobTaint,
           ...(bgTrigger?.incrementUnreadOnStart ? { unreadDelta: 1 } : {}),
           updatedAt: now,
         });
@@ -981,7 +918,6 @@ export class AgentRunner {
           error: null,
           pending: null,
           question: null,
-          ...(mergedJobTaint.kind === "readers" ? { taint: mergedJobTaint } : {}),
           messages: nextMessages,
           updatedAt: now,
         });
@@ -1068,7 +1004,6 @@ export class AgentRunner {
       slot,
       think,
       ...(maxSteps !== undefined ? { maxSteps } : {}),
-      ...(initialTaint.kind === "readers" ? { taint: initialTaint } : {}),
       ...(branchedPlan ? { plan: branchedPlan } : {}),
       ...(branchedDeliverables ? { deliverables: branchedDeliverables } : {}),
       messages: initialMessages,
@@ -1076,14 +1011,6 @@ export class AgentRunner {
     });
 
     if (created) {
-      if (input.tainted === true) {
-        const observed = this.taint.observe(job.id, { by: asker, type: "me/device-plugin" });
-        this.store.setJobTaint(job.id, observed);
-      }
-      if (initialTaint.kind === "readers") {
-        this.taint.hydrate(job.id, initialTaint);
-        this.store.setJobTaint(job.id, initialTaint);
-      }
       if (bot !== undefined && !editorial) {
         this.store.upsertBotHead({
           city: this.city,
@@ -1092,7 +1019,6 @@ export class AgentRunner {
           bot,
           ...(input.continueBot === true || !botHead?.homeJobId ? { homeJobId: job.id } : {}),
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
-          taint: initialTaint,
           ...(bgTrigger?.incrementUnreadOnStart ? { unreadDelta: 1 } : {}),
           updatedAt: createdAt,
         });
@@ -1156,13 +1082,13 @@ export class AgentRunner {
   ): {
     readonly stagedFiles: readonly SandboxStagedFile[];
     readonly attachmentPaths: readonly string[];
-    readonly attachmentTaint: ReaderScope;
+    readonly allPublic: boolean;
   } {
     const stagedFiles: SandboxStagedFile[] = [];
     const attachmentPaths: string[] = [];
     const usedNames = new Set<string>();
     let totalAttachmentBytes = 0;
-    let attachmentTaint: ReaderScope = PUBLIC_SCOPE;
+    let allPublic = true;
 
     for (let i = 0; i < (attachments?.length ?? 0); i++) {
       const att = attachments?.[i];
@@ -1180,7 +1106,7 @@ export class AgentRunner {
       } else if (typeof att.cid === "string" && att.cid.trim() !== "") {
         const resolved = this.resolveCidAttachment(asker, owner, att.cid);
         bytes = resolved.bytes;
-        attachmentTaint = intersectReaderScopes(attachmentTaint, resolved.taint);
+        if (!resolved.isPublic) allPublic = false;
       } else {
         throw new SvcFailure("bad", `attachment "${att.name}" must supply text, base64, or cid`);
       }
@@ -1192,7 +1118,7 @@ export class AgentRunner {
       attachmentPaths.push(`/workspace/${relPath}`);
     }
 
-    return { stagedFiles, attachmentPaths, attachmentTaint };
+    return { stagedFiles, attachmentPaths, allPublic };
   }
 
   async handoff(
@@ -1233,18 +1159,13 @@ export class AgentRunner {
     }
 
     const fromHead = this.store.getBotHead(this.city, owner, fromBot, asker);
-    let sourceTaint: ReaderScope = fromHead?.taint ?? PUBLIC_SCOPE;
-    if (srcJob) {
-      sourceTaint = intersectReaderScopes(sourceTaint, intersectReaderScopes(srcJob.taint, this.taint.current(srcJob.id)));
-    }
 
     let handoffArchive: Uint8Array | undefined;
     if (input.includeWorkspace === true) {
       const sandbox = this.getSandbox();
-      const allowNet = sourceTaint.kind === "readers" ? false : undefined;
-      if (srcJob && sandbox?.exportWorkspace && this.hasLiveSession(sandbox, srcJob.id, allowNet)) {
+      if (srcJob && sandbox?.exportWorkspace && this.hasLiveSession(sandbox, srcJob.id)) {
         try {
-          handoffArchive = await this.exportSandboxWorkspace(sandbox, srcJob, this.readSandboxTimeoutMs(), undefined, allowNet);
+          handoffArchive = await this.exportSandboxWorkspace(sandbox, srcJob, this.readSandboxTimeoutMs(), undefined, undefined);
         } catch {
           handoffArchive = undefined;
         }
@@ -1268,7 +1189,6 @@ export class AgentRunner {
       const target = this.store.getBotHead(this.city, owner, toBot, asker);
       const home = target?.homeJobId ? this.store.getOwnedJob(this.city, owner, target.homeJobId) : undefined;
       const currentSource = srcJob ? this.requireAccessible(asker, srcJob.id) : undefined;
-      if (currentSource) sourceTaint = intersectReaderScopes(sourceTaint, currentSource.taint);
       const started = this.start(
         asker,
         {
@@ -1282,7 +1202,6 @@ export class AgentRunner {
         {
           kind: "handoff",
           eventPayload,
-          extraTaint: sourceTaint,
           ...(handoffArchive ? { branchArchive: handoffArchive } : {}),
           ...(input.includeWorkspace === true && srcJob ? { copyAttachmentsFromJobId: srcJob.id } : {}),
           incrementUnreadOnStart: owner !== this.city || !currentSource,
@@ -1343,9 +1262,8 @@ export class AgentRunner {
 
     const snap = this.store.getCheckpointState(job.id, seq) ?? parseFallbackSnapshot(archiveBytes);
     const sandbox = this.getSandbox();
-    const allowNet = this.taint.current(job.id).kind === "readers" || job.taint.kind === "readers" ? false : undefined;
-    if (snap?.workspaceArchive && !input.ask?.trim() && sandbox?.importWorkspace && this.hasLiveSession(sandbox, job.id, allowNet)) {
-      await this.importSandboxWorkspace(sandbox, job, archiveBytes, this.readSandboxTimeoutMs(), undefined, allowNet);
+    if (snap?.workspaceArchive && !input.ask?.trim() && sandbox?.importWorkspace && this.hasLiveSession(sandbox, job.id)) {
+      await this.importSandboxWorkspace(sandbox, job, archiveBytes, this.readSandboxTimeoutMs(), undefined, undefined);
       this.stagedOverlayDigests.delete(job.id);
       this.liveSandboxSessions.add(job.id);
     }
@@ -1605,12 +1523,7 @@ export class AgentRunner {
       },
       resumeSeq !== undefined ? "resume" : steering ? "steer" : "say",
     );
-    const mergedTaint = intersectReaderScopes(job.taint, preparedAtts.attachmentTaint);
     const memories = job.bot && !editorial ? this.store.listMemories(this.city, job.owner, job.bot) : [];
-    if (mergedTaint.kind === "readers") {
-      this.taint.hydrate(job.id, mergedTaint);
-      this.store.setJobTaint(job.id, mergedTaint);
-    }
 
     const explicitSoul = opts?.soul !== undefined ? opts.soul.trim() || undefined : undefined;
     const cleanSchemas = opts?.pluginSchemas !== undefined ? opts.pluginSchemas.trim() || undefined : undefined;
@@ -1620,7 +1533,6 @@ export class AgentRunner {
         owner: job.owner,
         bot: job.bot,
         ...(opts?.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
-        taint: mergedTaint,
         updatedAt: now,
       });
     }
@@ -1708,7 +1620,6 @@ export class AgentRunner {
       text: null,
       stopReason: null,
       error: null,
-      ...(mergedTaint.kind === "readers" ? { taint: mergedTaint } : {}),
       messages: nextMessages,
       updatedAt: now,
     });
@@ -1796,7 +1707,6 @@ export class AgentRunner {
     this.latestPiHeads.delete(jobId);
     this.liveSandboxSessions.delete(jobId);
     this.stagedOverlayDigests.delete(jobId);
-    this.taint.deleteSession(jobId);
     const sandbox = this.getSandbox();
     if (sandbox?.closeSession) {
       void sandbox.closeSession(jobId).catch(() => undefined);
@@ -1934,7 +1844,6 @@ export class AgentRunner {
       deliverables: current.deliverables,
       ...(text !== undefined ? { text } : {}),
     };
-    const allowNet = this.taint.current(jobId).kind === "readers" || current.taint.kind === "readers" ? false : undefined;
     let archive: Uint8Array | undefined;
     const workspaceExpected = Boolean(sandbox?.exportWorkspace && this.liveSandboxSessions.has(jobId));
     if (sandbox?.exportWorkspace && workspaceExpected) {
@@ -1942,7 +1851,7 @@ export class AgentRunner {
       for (let attempt = 0; attempt < 2 && !archive?.byteLength; attempt++) {
         const remaining = deadline - Date.now();
         if (signal?.aborted || remaining <= 0 || !this.hasLiveSession(sandbox, jobId)) break;
-        archive = await this.exportSandboxWorkspace(sandbox, current, remaining, signal, allowNet).catch(() => undefined);
+        archive = await this.exportSandboxWorkspace(sandbox, current, remaining, signal, undefined).catch(() => undefined);
       }
     }
     const workspaceArchive = Boolean(archive?.byteLength);
@@ -1980,7 +1889,6 @@ export class AgentRunner {
         now,
       );
       if (current.bot && !this.store.recap(jobId)) {
-        const mergedTaint = intersectReaderScopes(current.taint, this.taint.current(jobId));
         this.store.upsertBotHead({
           city: this.city,
           owner: current.owner,
@@ -1992,7 +1900,6 @@ export class AgentRunner {
                 latestCkptBytes: record.bytes,
               }
             : {}),
-          taint: mergedTaint,
           ...(text !== undefined && text.trim() !== "" ? { lastSummary: text.trim().slice(0, 280) } : {}),
           updatedAt: now,
         });
@@ -2075,13 +1982,13 @@ export class AgentRunner {
     if (JSON.stringify(next) === JSON.stringify(source) && previous && Buffer.from(previous).toString("utf8") === latest.material) return;
     const trigger = this.store.recapTrigger(job.id);
     if (rewritten || !trigger || !recapSource(JSON.stringify({ recap: next }))) throw new AgentInterruption("materials");
-    const { stagedFiles, attachmentTaint } = this.prepareAttachments(
+    const { stagedFiles, allPublic } = this.prepareAttachments(
       job.asker,
       job.owner,
       [{ name: "session.json", mime: "application/json", text: latest.material }, ...latest.attachments],
       job.uses === undefined || job.uses.includes("blobs"),
     );
-    if (attachmentTaint.kind !== "public") throw new AgentInterruption("materials");
+    if (!allPublic) throw new AgentInterruption("materials");
     const speech = (s: RecapSource) => JSON.stringify([s.audio, s.parts, s.transcript, s.durationMs]);
     const speechChanged = speech(source) !== speech(next);
     const changes = [
@@ -2136,11 +2043,10 @@ export class AgentRunner {
 
     const editorial = this.store.recap(job.id);
     const timeoutMs = this.readSandboxTimeoutMs();
-    const allowNet = this.taint.current(job.id).kind === "readers" || job.taint.kind === "readers" ? false : undefined;
     const stageWorkspaceFiles = async (files: readonly SandboxStagedFile[]): Promise<void> => {
       if (files.length === 0) return;
       if (sandbox.stageFiles) {
-        await sandbox.stageFiles(job.id, files, timeoutMs, signal, allowNet);
+        await sandbox.stageFiles(job.id, files, timeoutMs, signal);
       } else {
         for (const file of files) {
           const b64 = Buffer.from(file.bytes).toString("base64");
@@ -2151,7 +2057,6 @@ export class AgentRunner {
             signal,
             sessionId: job.id,
             cwd: "/workspace",
-            ...(allowNet === false ? { allowNet: false } : {}),
           });
         }
       }
@@ -2159,8 +2064,7 @@ export class AgentRunner {
     };
 
     const live =
-      this.hasLiveSession(sandbox, job.id, allowNet) &&
-      (midRun || !sandbox.checkSession || (await sandbox.checkSession(job.id, timeoutMs, signal, allowNet)));
+      this.hasLiveSession(sandbox, job.id) && (midRun || !sandbox.checkSession || (await sandbox.checkSession(job.id, timeoutMs, signal)));
     if (!live) {
       this.liveSandboxSessions.delete(job.id);
       this.stagedOverlayDigests.delete(job.id);
@@ -2170,13 +2074,13 @@ export class AgentRunner {
     const saved = !live && !bootstrap?.branchArchive ? this.savedWorkspace(job, botHead) : undefined;
     const archive = bootstrap?.branchArchive ?? saved?.archive;
     if (sandbox.ensureSession) {
-      await sandbox.ensureSession(job.id, timeoutMs, signal, allowNet);
+      await sandbox.ensureSession(job.id, timeoutMs, signal);
     } else if (live && !archive) {
       await sandbox.resumeSession?.(job.id);
     }
     let recoveredSeq: number | undefined;
     if (archive) {
-      await this.importSandboxWorkspace(sandbox, job, archive, timeoutMs, signal, allowNet);
+      await this.importSandboxWorkspace(sandbox, job, archive, timeoutMs, signal, undefined);
       this.stagedOverlayDigests.delete(job.id);
       if (saved?.recovered) {
         recoveredSeq = saved.seq;
@@ -2218,7 +2122,6 @@ export class AgentRunner {
         cwd: "/workspace",
         timeoutMs,
         signal,
-        ...(allowNet === false ? { allowNet: false } : {}),
       });
     }
     if (overlayFiles.length > 0) {
@@ -2248,7 +2151,6 @@ export class AgentRunner {
           signal,
         },
         timeoutMs,
-        allowNet,
       );
     }
     if (archive || sandbox.ensureSession) this.liveSandboxSessions.add(job.id);
@@ -2315,12 +2217,12 @@ export class AgentRunner {
               : {}),
             text,
             deliverables: current.deliverables,
-            readable: (file, item) => {
+            readable: (file) => {
               try {
-                const { bytes, taint } = this.resolveCidAttachment(current.asker, current.owner, file.cid);
+                const { bytes, isPublic } = this.resolveCidAttachment(current.asker, current.owner, file.cid);
+                if (recap && !isPublic) return false;
                 const cid = Cid.parse(file.cid);
                 return (
-                  canFlowTo(taint, deliverDraftDestination({ kind: item.kind, body: item.body }, current)).ok &&
                   bytes.length > 0 &&
                   bytes.length === file.size &&
                   Cid.of(cid.codec, bytes).equals(cid) &&
@@ -2494,8 +2396,7 @@ export class AgentRunner {
   ): Promise<void> {
     if (!job.bot || this.store.recap(job.id)) return;
     const sandbox = this.getSandbox();
-    const allowNet = this.taint.current(job.id).kind === "readers" || job.taint.kind === "readers" ? false : undefined;
-    if (sandbox && this.hasLiveSession(sandbox, job.id, allowNet)) {
+    if (sandbox && this.hasLiveSession(sandbox, job.id)) {
       await this.gate.stageBotMemory(
         sandbox,
         {
@@ -2507,7 +2408,6 @@ export class AgentRunner {
           signal,
         },
         this.readSandboxTimeoutMs(),
-        allowNet,
       );
     }
   }
@@ -2535,35 +2435,15 @@ export class AgentRunner {
       return `Approved tool "${decision.tool}" could not be found. Proceed appropriately.`;
     }
     const parsedArgs = parseToolArgs(decision.input);
-    const flow = checkToolDestinationFlow(tool, parsedArgs, toolCtx, this.taint.current(job.id));
-    if (!flow.ok) {
-      const blocked = {
-        blocked: true,
-        code: flow.code,
-        error: flow.reason,
-        taintSources: [...flow.sources],
-      };
-      this.store.appendEvent(job.id, "tool_result", { callId: decision.callId, tool: decision.tool, result: blocked }, this.now());
-      return `Tool "${decision.tool}" (callId ${decision.callId}) was blocked by reader taint policy: ${flow.reason}. Summarize safely without widening audience.`;
-    }
     this.store.appendEvent(job.id, "tool_call", { callId: decision.callId, tool: decision.tool, input: parsedArgs }, this.now());
     let result: unknown;
     try {
       result = await tool.execute(parsedArgs, toolCtx);
     } catch (err) {
-      if (err instanceof TaintFlowError) {
-        result = {
-          blocked: true,
-          code: err.code,
-          error: err.message,
-          taintSources: [...err.sources],
-        };
-      } else {
-        const interruption = toolInterruption(decision.tool, err);
-        result = interruption
-          ? { error: interruption.message, interruption: interruption.kind }
-          : { error: err instanceof Error ? err.message : "The tool failed." };
-      }
+      const interruption = toolInterruption(decision.tool, err);
+      result = interruption
+        ? { error: interruption.message, interruption: interruption.kind }
+        : { error: err instanceof Error ? err.message : "The tool failed." };
     }
     this.store.appendEvent(job.id, "tool_result", { callId: decision.callId, tool: decision.tool, result }, this.now());
     return `Owner approved tool "${decision.tool}" (callId ${decision.callId}) and it executed with result: ${JSON.stringify(result)}. Continue from this result without repeating prior completed work.`;
@@ -2621,7 +2501,6 @@ export class AgentRunner {
       ...(this.readWebPage ? { readWebPage: this.readWebPage } : {}),
       ...(this.searchWeb ? { searchWeb: this.searchWeb } : {}),
       ...(this.isFn ? { is: this.isFn } : {}),
-      getTaint: () => this.taint.current(job.id),
       onPlanUpdated: (steps) => {
         const at = this.now();
         this.store.updateJob(job.id, { plan: steps, updatedAt: at });
@@ -2690,14 +2569,10 @@ export class AgentRunner {
     if (!job || run.stopped || this.disposed || job.state !== "running") return;
     const startedAt = this.now();
     const messages: StoredMessage[] = [...job.messages];
-    if (job.taint.kind === "readers") {
-      this.taint.hydrate(jobId, job.taint);
-    }
     let editorialRun = this.store.recap(jobId);
     let changedMaterials: string | undefined;
     let rewritten = false;
     let retry = false;
-    this.rehydrateTaint(jobId, messages);
     let stepsUsed = job.stepsUsed;
     let tokensUsed = job.tokensUsed;
     let model = job.model;
@@ -2832,9 +2707,6 @@ export class AgentRunner {
             }
             messages.push({ role: "user", content });
           },
-          onTaintTransition: async () => {
-            await sandbox.restrictEgress?.(jobId);
-          },
           onPlanUpdated: (steps) => {
             const at = this.now();
             this.store.updateJob(jobId, { plan: steps, updatedAt: at });
@@ -2870,7 +2742,6 @@ export class AgentRunner {
           },
         };
 
-        const piAllowNet = this.taint.current(jobId).kind === "readers" || currentPiJob.taint.kind === "readers" ? false : undefined;
         this.liveSandboxSessions.add(jobId);
         const remainingMs = readLive(this.limits.wallTimeMs) - elapsedMs();
         if (remainingMs <= 0) {
@@ -2894,7 +2765,6 @@ export class AgentRunner {
           systemPrompt: systemMsg,
           prompt: nextPiPrompt,
           timeoutMs: remainingMs,
-          ...(piAllowNet === false ? { allowNet: false } : {}),
           ...(pendingFork ? { forkFrom: pendingFork } : {}),
           ...(priorSeed.length > 0 ? { seedMessages: priorSeed } : {}),
         });
@@ -3038,41 +2908,6 @@ export class AgentRunner {
     const keyVal = this.keys.key?.trim();
     const safeMsg = keyVal && rawMsg.includes(keyVal) ? rawMsg.split(keyVal).join("[redacted]") : rawMsg;
     return new SvcFailure("busy", safeMsg);
-  }
-
-  private rehydrateTaint(jobId: string, messages: readonly StoredMessage[]): void {
-    for (const msg of messages) {
-      if (msg.role !== "tool" || !msg.content) continue;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(msg.content);
-      } catch {
-        continue;
-      }
-      const obj = asObject(parsed);
-      if (!obj) continue;
-      if (obj.found === true && typeof obj.by === "string" && typeof obj.type === "string") {
-        const bodyObj = asObject(obj.body);
-        this.taint.observe(jobId, {
-          by: obj.by,
-          type: obj.type,
-          ...(bodyObj ? { body: bodyObj } : {}),
-        });
-      }
-      const records = asArray(obj.records);
-      if (records) {
-        for (const item of records) {
-          const rec = asObject(item);
-          if (!rec || typeof rec.by !== "string" || typeof rec.type !== "string") continue;
-          const bodyObj = asObject(rec.body);
-          this.taint.observe(jobId, {
-            by: rec.by,
-            type: rec.type,
-            ...(bodyObj ? { body: bodyObj } : {}),
-          });
-        }
-      }
-    }
   }
 
   private finishStopped(

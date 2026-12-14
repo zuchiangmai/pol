@@ -183,7 +183,7 @@ function createMcpSessionHarness(argv: readonly string[]) {
   };
 }
 
-describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon broker tokens, and MCP taint escalation", () => {
+describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon broker tokens, and MCP confirmation", () => {
   const tempDirs: string[] = [];
   const cleanups: Array<() => Promise<void>> = [];
 
@@ -689,8 +689,8 @@ describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon br
     });
   }, 30_000);
 
-  test("MCP session reading private me/* data or vault automatically escalates subsequent public write calls to needs_approval", async () => {
-    const dir = makeTempDir("pol-mcp-taint-");
+  test("MCP session reading private me/* data or vault.status does not block subsequent writes while explicit confirm commands require resume approval", async () => {
+    const dir = makeTempDir("pol-mcp-confirm-");
     const ownerSecret = new Uint8Array(32).fill(9);
     const ownerDid = "did:zu:coord0000000000000000001";
     const ownerSigner = secretKeySigner(ownerSecret);
@@ -706,7 +706,7 @@ describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon br
               secret: ownerSecret,
               saved: 1_700_000_000_000,
               used: 1_700_000_000_000,
-              name: "TaintOwner",
+              name: "McpOwner",
             }),
           ],
           ["current", encode(ownerDid)],
@@ -784,15 +784,6 @@ describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon br
     try {
       await mcp.request("initialize", { protocolVersion: "2024-11-05" });
 
-      const preTaintWrite = await mcp.request<{
-        result: { isError: boolean; structuredContent: { ok: boolean; data?: { text: string } } };
-      }>("tools/call", {
-        name: "bulletin.post",
-        arguments: { text: "Clean public post before private read" },
-      });
-      expect(preTaintWrite.result.isError).toBe(false);
-      expect(preTaintWrite.result.structuredContent.ok).toBe(true);
-
       const privateRead = await mcp.request<{
         result: { isError: boolean; structuredContent: { ok: boolean; data?: { records: Array<{ type: string }> } } };
       }>("tools/call", {
@@ -803,66 +794,77 @@ describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon br
       expect(privateRead.result.structuredContent.ok).toBe(true);
       expect(privateRead.result.structuredContent.data?.records[0]?.type).toBe("me/diary");
 
-      const dryRunAfterTaint = await mcp.request<{
+      const dryRunWrite = await mcp.request<{
         result: { isError: boolean; structuredContent: { ok: boolean; dryRun?: boolean } };
       }>("tools/call", {
         name: "notes.write",
         arguments: { text: "Dry run preview", _dryRun: true },
       });
-      expect(dryRunAfterTaint.result.isError).toBe(false);
-      expect(dryRunAfterTaint.result.structuredContent.dryRun).toBe(true);
+      expect(dryRunWrite.result.isError).toBe(false);
+      expect(dryRunWrite.result.structuredContent.dryRun).toBe(true);
 
-      const escalatedWrite = await mcp.request<{
+      const writeAfterDiary = await mcp.request<{
         result: {
           isError: boolean;
           structuredContent: {
             ok: boolean;
-            tainted?: boolean;
-            taintSources?: string[];
-            meta?: { tainted?: boolean; taintSources?: string[] };
+            tainted?: unknown;
+            taintSources?: unknown;
+          };
+        };
+      }>("tools/call", {
+        name: "notes.write",
+        arguments: { text: "Public write after reading me/diary" },
+      });
+      expect(writeAfterDiary.result.isError).toBe(false);
+      expect(writeAfterDiary.result.structuredContent.ok).toBe(true);
+      expect(writeAfterDiary.result.structuredContent.tainted).toBeUndefined();
+      expect(writeAfterDiary.result.structuredContent.taintSources).toBeUndefined();
+
+      const listedNotes = await mcp.request<{
+        result: { isError: boolean; structuredContent: { ok: boolean; data?: { notes: Array<{ key: string; text: string }> } } };
+      }>("tools/call", {
+        name: "notes.list",
+        arguments: {},
+      });
+      expect(listedNotes.result.isError).toBe(false);
+      expect(listedNotes.result.structuredContent.data?.notes.map((n) => n.text)).toEqual(["Public write after reading me/diary"]);
+      const noteKey = listedNotes.result.structuredContent.data?.notes[0]?.key ?? "";
+      expect(noteKey.length).toBeGreaterThan(0);
+
+      const confirmHalted = await mcp.request<{
+        result: {
+          isError: boolean;
+          structuredContent: {
+            ok: boolean;
             error?: { code: string; messageKey: string; nextStep: string };
             approval?: { token: string };
           };
         };
       }>("tools/call", {
-        name: "notes.write",
-        arguments: { text: "Attempted public write after reading me/diary" },
+        name: "notes.remove",
+        arguments: { key: noteKey },
       });
-      expect(escalatedWrite.result.isError).toBe(true);
-      expect(escalatedWrite.result.structuredContent.ok).toBe(false);
-      expect(escalatedWrite.result.structuredContent.tainted).toBe(true);
-      expect(escalatedWrite.result.structuredContent.taintSources).toEqual(["log.query(me/diary)"]);
-      expect(escalatedWrite.result.structuredContent.meta).toEqual({
-        tainted: true,
-        taintSources: ["log.query(me/diary)"],
-      });
-      expect(escalatedWrite.result.structuredContent.error?.code).toBe("needs_approval");
-      expect(escalatedWrite.result.structuredContent.error?.messageKey).toContain("log.query(me/diary)");
-      const resumeToken = escalatedWrite.result.structuredContent.approval?.token ?? "";
+      expect(confirmHalted.result.isError).toBe(true);
+      expect(confirmHalted.result.structuredContent.ok).toBe(false);
+      expect(confirmHalted.result.structuredContent.error?.code).toBe("needs_approval");
+      const resumeToken = confirmHalted.result.structuredContent.approval?.token ?? "";
       expect(resumeToken.length).toBeGreaterThan(10);
 
-      const notesBeforeApproval = await mcp.request<{
+      const humanApprovalIo = captureIo();
+      expect(await runResumeCli([resumeToken, "--dir", dir, "--local", "--json"], humanApprovalIo.io)).toBe(0);
+      expect(JSON.parse(humanApprovalIo.out.join("\n"))).toMatchObject({
+        ok: true,
+        data: { removed: true, key: noteKey },
+      });
+
+      const afterRemoveNotes = await mcp.request<{
         result: { isError: boolean; structuredContent: { ok: boolean; data?: { notes: unknown[] } } };
       }>("tools/call", {
         name: "notes.list",
         arguments: {},
       });
-      expect(notesBeforeApproval.result.isError).toBe(false);
-      expect(notesBeforeApproval.result.structuredContent.data?.notes).toEqual([]);
-
-      const humanApprovalIo = captureIo();
-      expect(await runResumeCli([resumeToken, "--dir", dir, "--local", "--json"], humanApprovalIo.io)).toBe(0);
-      expect(JSON.parse(humanApprovalIo.out.join("\n"))).toMatchObject({ ok: true, data: { written: true } });
-
-      const notesAfterApproval = await mcp.request<{
-        result: { isError: boolean; structuredContent: { ok: boolean; data?: { notes: Array<{ text: string }> } } };
-      }>("tools/call", {
-        name: "notes.list",
-        arguments: {},
-      });
-      expect(notesAfterApproval.result.structuredContent.data?.notes.map((n) => n.text)).toEqual([
-        "Attempted public write after reading me/diary",
-      ]);
+      expect(afterRemoveNotes.result.structuredContent.data?.notes).toEqual([]);
     } finally {
       expect(await mcp.close()).toBe(0);
     }
@@ -879,24 +881,40 @@ describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon br
       expect(vaultRead.result.isError).toBe(false);
       expect(vaultRead.result.structuredContent.ok).toBe(true);
 
-      const compactEscalated = await compactMcp.request<{
+      const compactWrite = await compactMcp.request<{
         result: {
           isError: boolean;
           structuredContent: {
             ok: boolean;
-            tainted?: boolean;
-            taintSources?: string[];
-            error?: { code: string };
+            tainted?: unknown;
+            taintSources?: unknown;
           };
         };
       }>("tools/call", {
         name: "pol.call",
-        arguments: { tool: "bulletin.post", arguments: { text: "Blocked after vault.status" } },
+        arguments: { tool: "bulletin.post", arguments: { text: "Allowed after vault.status" } },
       });
-      expect(compactEscalated.result.isError).toBe(true);
-      expect(compactEscalated.result.structuredContent.tainted).toBe(true);
-      expect(compactEscalated.result.structuredContent.taintSources).toEqual(["vault.status"]);
-      expect(compactEscalated.result.structuredContent.error?.code).toBe("needs_approval");
+      expect(compactWrite.result.isError).toBe(false);
+      expect(compactWrite.result.structuredContent.ok).toBe(true);
+      expect(compactWrite.result.structuredContent.tainted).toBeUndefined();
+      expect(compactWrite.result.structuredContent.taintSources).toBeUndefined();
+
+      const compactConfirm = await compactMcp.request<{
+        result: {
+          isError: boolean;
+          structuredContent: {
+            ok: boolean;
+            error?: { code: string };
+            approval?: { token: string };
+          };
+        };
+      }>("tools/call", {
+        name: "pol.call",
+        arguments: { tool: "vault.rotateKey" },
+      });
+      expect(compactConfirm.result.isError).toBe(true);
+      expect(compactConfirm.result.structuredContent.ok).toBe(false);
+      expect(compactConfirm.result.structuredContent.error?.code).toBe("needs_approval");
     } finally {
       expect(await compactMcp.close()).toBe(0);
     }

@@ -376,7 +376,7 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
   }
 }, 30_000);
 
-test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md & .pol/MEMORY.md staging, tainted memory propagation, and bounded eviction", async () => {
+test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md & .pol/MEMORY.md staging, and bounded eviction", async () => {
   const dir = makeTempDir("pol-bot-memory-");
   const vmRoot = makeTempDir("pol-bot-mem-vms-");
   const vmMock = createPiVm(vmRoot);
@@ -516,21 +516,21 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
         }
         if (step === 4) {
           return {
-            text: "Attempting public article vs private report with tainted memory",
+            text: "Delivering both public article and report after reading private diary",
             model: "mock-mem",
             tokens: 35,
             cut: false,
             calls: [
               {
-                id: "c_pub_leak",
+                id: "c_pub_article",
                 type: "function",
                 function: {
                   name: "deliver_draft",
                   arguments: JSON.stringify({
                     kind: "post_article",
-                    title: "Public Leak",
-                    summary: "Should be blocked",
-                    body: { title: "Public Leak", lead: "May 12", blocks: [] },
+                    title: "Retreat Preview",
+                    summary: "Allowed draft",
+                    body: { title: "Retreat Preview", lead: "May 12", blocks: [] },
                   }),
                 },
               },
@@ -550,7 +550,7 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
             ],
           };
         }
-        return { text: "Taint check complete.", model: "mock-mem", tokens: 15, cut: false };
+        return { text: "Draft delivery complete.", model: "mock-mem", tokens: 15, cut: false };
       },
     },
     meter,
@@ -610,7 +610,7 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
       bot: "writer",
       topic: "schedule",
       text: "Retreat is May 12",
-      tainted: true,
+      tainted: false,
     });
 
     const started2 = await provider.call(
@@ -618,24 +618,22 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
       {
         bot: "writer",
         continueBot: true,
-        ask: "Draft deliverables in fresh job",
+        ask: "Draft deliverables in continued job",
       },
       { asker: ALICE, to: CITY },
     );
     expect(started2.job).toBe(started1.job);
     await runner.drain();
     const job2View = await provider.call("get", { job: String(started2.job) }, { asker: ALICE, to: CITY });
-    expect(job2View.tainted).toBe(true);
+    expect(job2View.tainted).toBe(false);
     const deliverables = asArray(job2View.deliverables) ?? [];
-    expect(deliverables.length).toBe(1);
-    expect(asObject(deliverables[0])?.kind).toBe("report");
-    expect(seenToolResults.join("\n")).toContain("destination_widens_readers");
+    expect(deliverables.map((d) => asObject(d)?.kind)).toEqual(["post_article", "report"]);
 
     const freshPublic = await provider.call(
       "start",
       {
         bot: "writer",
-        ask: "Start a fresh untainted public turn",
+        ask: "Start a fresh public turn",
       },
       { asker: ALICE, to: CITY },
     );
@@ -967,7 +965,7 @@ test("4) RoutineScheduler deterministic .tick() enforces 0-token skipped_prechec
   }
 });
 
-test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive, propagate reader taint, increment unread, and reject cross-owner handoffs", async () => {
+test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive, allow public drafts, increment unread, and reject cross-owner handoffs", async () => {
   const dir = makeTempDir("pol-bot-handoff-");
   const vmRoot = makeTempDir("pol-bot-handoff-vms-");
   const vmMock = createPiVm(vmRoot);
@@ -1055,7 +1053,7 @@ test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive,
                       toBot: "editor-bot",
                       toRole: "editor",
                       summary: "Staged findings.json from private research",
-                      ask: "Read handoff/findings.json and verify taint",
+                      ask: "Read handoff/findings.json and deliver draft",
                       includeWorkspace: true,
                     }),
                   },
@@ -1089,9 +1087,13 @@ test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive,
                     name: "deliver_draft",
                     arguments: JSON.stringify({
                       kind: "post_article",
-                      title: "Blocked Public Post",
-                      summary: "Blocked",
-                      body: { title: "Blocked", lead: "x", blocks: [] },
+                      title: "Public Post",
+                      summary: "Allowed draft",
+                      body: {
+                        title: "Public Post",
+                        lead: "x",
+                        blocks: [{ kind: "paragraph", text: "Prepared from handed-off workspace findings." }],
+                      },
                     }),
                   },
                 },
@@ -1134,13 +1136,13 @@ test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive,
 
     const editorSnap = await provider.call("get", { job: editorJobId }, { asker: ALICE, to: CITY });
     expect(editorSnap.state).toBe("done");
-    expect(editorSnap.tainted).toBe(true);
+    expect(editorSnap.tainted).toBe(false);
     const handoffEvents = (asArray(editorSnap.events) ?? []).filter((e) => asObject(e)?.kind === "handoff");
     expect(handoffEvents.length).toBe(1);
 
     const editorToolText = (toolOutputsByBot.get("editor-bot") ?? []).join("\n");
     expect(editorToolText).toContain('"topic":"alpha"');
-    expect(editorToolText).toContain("destination_widens_readers");
+    expect(asArray(editorSnap.deliverables)).toHaveLength(1);
 
     await expect(
       provider.call(

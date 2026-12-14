@@ -629,8 +629,8 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
   }
 }, 30_000);
 
-test("private CID attachment and private record reads block public deliver_draft while permitting owner-only report", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pol-agent-deliver-taint-"));
+test("cross-user private CID attachment is denied while owner private CID attachment allows both post_article and report deliver_draft", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-agent-deliver-priv-cid-"));
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
   const cfg = Config({});
@@ -666,7 +666,7 @@ test("private CID attachment and private record reads block public deliver_draft
     store,
     storage,
     tools,
-    keys: new KeyState("sk-taint-dlv"),
+    keys: new KeyState("sk-priv-dlv"),
     completer: {
       provider: "Mock",
       model: "mock-dlv",
@@ -674,7 +674,7 @@ test("private CID attachment and private record reads block public deliver_draft
         step += 1;
         if (step === 1) {
           return {
-            text: "Trying public post_article and private report",
+            text: "Delivering post_article and report drafts",
             model: "mock-dlv",
             tokens: 40,
             cut: false,
@@ -686,9 +686,13 @@ test("private CID attachment and private record reads block public deliver_draft
                   name: "deliver_draft",
                   arguments: JSON.stringify({
                     kind: "post_article",
-                    title: "Leaked Public Post",
-                    summary: "Should be blocked",
-                    body: { title: "Leaked", lead: "x", blocks: [] },
+                    title: "Draft Article",
+                    summary: "Allowed draft",
+                    body: {
+                      title: "Draft Article",
+                      lead: "x",
+                      blocks: [{ kind: "paragraph", text: "Summary prepared from owner attachment." }],
+                    },
                   }),
                 },
               },
@@ -743,18 +747,9 @@ test("private CID attachment and private record reads block public deliver_draft
 
     const finished = await provider.call("get", { job: String(started.job), after: 0 }, { asker: ALICE, to: CITY });
     expect(finished.state).toBe("done");
+    expect(finished.tainted).toBe(false);
     const deliverables = (asArray(finished.deliverables) ?? []).map((d) => asObject(d));
-    expect(deliverables.map((d) => d?.kind)).toEqual(["report"]);
-
-    const toolResults = (asArray(finished.events) ?? [])
-      .map((e) => asObject(e))
-      .filter((e) => e?.kind === "tool_result")
-      .map((e) => JSON.parse(String(e?.data ?? "{}")) as Record<string, unknown>);
-    const blockedPublic = asObject(toolResults.find((r) => r.callId === "c_pub_article")?.result);
-    expect(blockedPublic).toMatchObject({
-      blocked: true,
-      code: "destination_widens_readers",
-    });
+    expect(deliverables.map((d) => d?.kind)).toEqual(["post_article", "report"]);
   } finally {
     runner.dispose();
     store.close();
@@ -838,7 +833,6 @@ test("PolDurableRunner executes update_plan, deliver_draft SVG promotion, ask_ow
     store,
     tools,
     meter,
-    taint: tools.taint,
     callModel: async (_jobId, req) => {
       modelTurn += 1;
       for (const m of req.messages) {
@@ -995,7 +989,7 @@ test("PolDurableRunner executes update_plan, deliver_draft SVG promotion, ask_ow
   }
 }, 30_000);
 
-test("propose_actions emits plugin_actions deliverables with automatic checkpoints, stages /workspace/.pol/plugins.json, and tainted: true locks VM egress from boot", async () => {
+test("propose_actions emits plugin_actions deliverables with automatic checkpoints, stages /workspace/.pol/plugins.json, and ignores legacy tainted: true without locking VM egress", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-actions-"));
   const vmRoot = mkdtempSync(join(tmpdir(), "pol-agent-actions-vm-"));
   const vmMock = createPiVm(vmRoot);
@@ -1205,22 +1199,16 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
     )) as unknown as { job: string; state: string; bot?: string };
 
     expect(started.bot).toBe("demos-scheduler");
-    expect(runner.getSessionTaint(started.job)).toMatchObject({
-      kind: "readers",
-    });
-    expect(store.getJobTaint(started.job).kind).toBe("readers");
 
     await runner.drain();
 
     expect(vmMock.createdVms.length).toBe(1);
-    expect(vmMock.rawCommands).toContain(`cp pol-agent-base ${vmMock.createdVms[0]} --pool=default --egress=integrations`);
-    expect(vmMock.rawCommands.some((cmd) => cmd.startsWith("egress ") && cmd.endsWith(" all"))).toBe(false);
+    expect(vmMock.rawCommands).toContain(`cp pol-agent-base ${vmMock.createdVms[0]} --pool=default --egress=all`);
 
     expect(capturedSystemPrompt).toContain("pol --list --json");
     expect(capturedSystemPrompt).toContain("pol <app> --schema");
     expect(capturedSystemPrompt).not.toContain("query_plugin");
-    expect(String(toolResultsByCallId.tainted_env)).toContain("POL_LOCAL=1");
-    expect(String(toolResultsByCallId.tainted_env)).not.toContain("POL_CITY=");
+    expect(String(toolResultsByCallId.tainted_env)).toContain("POL_CITY=https://city.example");
     expect(capturedSystemPrompt).not.toContain("events.createEvent");
     expect(capturedSystemPrompt).toContain("/workspace/.pol/plugins.json");
 
@@ -1231,21 +1219,20 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
       error: "plugin bulletin is not granted to this Demos bot",
     });
 
-    expect(JSON.stringify(toolResultsByCallId.blocked_public_taint)).toContain("destination_widens_readers");
-
     const jobView = (await provider.call("get", { job: started.job }, { asker: ALICE, to: CITY })) as unknown as {
       job: string;
       bot?: string;
       state: string;
+      tainted: boolean;
       checkpoints?: Array<{ seq: number; label: string }>;
       deliverables?: Array<{ id: string; kind: string; title: string; body: string }>;
       events: Array<{ kind: string }>;
     };
     expect(valueProblem(retOf(description, "get"), jobView as unknown as ValueMap)).toBeUndefined();
     expect(jobView.state).toBe("done");
+    expect(jobView.tainted).toBe(false);
     expect(jobView.bot).toBe("demos-scheduler");
-    expect(jobView.deliverables?.length).toBe(1);
-    expect(jobView.deliverables?.[0]?.kind).toBe("plugin_actions");
+    expect(jobView.deliverables?.map((d) => d.kind)).toEqual(["plugin_actions", "bulletin_notice"]);
     expect(jobView.deliverables?.[0]?.title).toBe("Book Main Hall & Announce Salon");
 
     const parsedActionBody = JSON.parse(jobView.deliverables?.[0]?.body ?? "{}") as {

@@ -37,7 +37,6 @@ import { createStorageCityReader, loadFoldedCityView } from "./city-reader.ts";
 import { composeManuscript, formatClock, type ManuscriptModel, sha256Hex } from "./manuscript-compose.ts";
 import type { ManuscriptClaim } from "./manuscript-store.ts";
 import type { AgentStore } from "./store.ts";
-import { SessionTaintTracker } from "./taint.ts";
 import type { KeptBlobRef } from "./tools.ts";
 
 export type { ManuscriptModelMessage } from "./manuscript-compose.ts";
@@ -317,13 +316,7 @@ export class ManuscriptWriterScheduler {
     if (this.disposed || !storage || !citySigner || !keepBlob || !this.hasModelBackend()) return 0;
     const sourceVersion = this.sourceVersion(storage);
     let articleVersion = storage.catalog.version(this.city, "arc/article");
-    const { reader, queryMany } = createStorageCityReader(
-      storage,
-      this.city,
-      "city-manuscript-writer",
-      new SessionTaintTracker(),
-      this.now(),
-    );
+    const { reader, queryMany } = createStorageCityReader(storage, this.city, this.now());
     const { view } = await loadFoldedCityView(storage, reader, this.city, this.city, this.city, this.is);
     if (this.disposed || view.closed) return 0;
     const held = await queryMany([

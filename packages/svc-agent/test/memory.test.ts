@@ -22,7 +22,7 @@ test("a Bot repeating a complete fact under a translated topic keeps one correct
   }
 });
 
-test("equal text does not collapse explicit facts, unrelated scopes, protected notes or skills", () => {
+test("equal text does not collapse explicit facts, unrelated scopes or skills", () => {
   const store = new AgentStore(":memory:");
   try {
     const a = { ...scope, text: "English", topic: "Slides", now: 1 };
@@ -36,7 +36,10 @@ test("equal text does not collapse explicit facts, unrelated scopes, protected n
     const separate = store.saveMemory(third, "distinct");
     store.saveMemory({ ...third, id: separate.id, text: "French", now: 4 }, "fact");
     expect(store.listMemories(scope.city, scope.owner, scope.bot)).toContainEqual(second);
-    expect(store.saveMemory({ ...b, topic: "Private", tainted: true }, "fact")).toMatchObject({ topic: "Private", tainted: true });
+    expect(store.saveMemory({ ...b, topic: "Private", text: "Spanish", tainted: true }, "fact")).toMatchObject({
+      topic: "Private",
+      tainted: false,
+    });
     expect(store.saveMemory({ ...b, topic: "Manual" }).topic).toBe("Manual");
     expect(store.saveMemory({ ...b, bot: "another" }, "fact").bot).toBe("another");
     const card = store.saveMemory({ ...scope, ...skillCard(skill), skill, now: 3 });
@@ -56,7 +59,7 @@ test("a correction must identify the preference, a second fact can be explicitly
     expect(() => store.saveMemory(next, "fact")).toThrow(first.id);
     expect(read()).toEqual([first]);
     const updated = store.saveMemory({ ...next, id: first.id }, "fact");
-    expect(updated).toMatchObject({ id: first.id, text: next.text, tainted: true });
+    expect(updated).toMatchObject({ id: first.id, text: next.text, tainted: false });
     expect(store.saveMemory(next, "fact").id).toBe(first.id);
     expect(read()).toHaveLength(1);
     store.saveMemory({ ...next, text: "摘要另附英文版" }, "distinct");

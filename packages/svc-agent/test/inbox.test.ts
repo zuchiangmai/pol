@@ -1446,14 +1446,13 @@ test("a waiting handoff cannot be resumed, skipped or completed by a second requ
   expect(rows.at(-1)).toMatchObject({ state: "stopped", toJob: a.job, handoffSeq: rows[1].handoffSeq, summary: "" });
 });
 
-test("a handoff does not return private text or drafts to a wider source", async () => {
-  const h = mount(workspace(), () => ({ text: "Only for this Bot" }));
+test("a same-owner handoff returns completed summary to the source bot", async () => {
+  const h = mount(workspace(), () => ({ text: "Returned from target Bot" }));
   const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Start" });
   await h.runner.drain();
-  const target = await h.runner.handoff(asker, { fromBot: "pol", fromJob: job, toBot: "content", summary: "Context", ask: "Check" });
-  h.store.setJobTaint(target.job, { kind: "readers", dids: new Set([asker]), sources: ["me/private"] });
+  await h.runner.handoff(asker, { fromBot: "pol", fromJob: job, toBot: "content", summary: "Context", ask: "Check" });
   await h.runner.drain();
-  expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done", summary: "", deliverableIds: [] });
+  expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done", summary: "Returned from target Bot", deliverableIds: [] });
 });
 
 test("a handoff approval stays with the target and completes once the owner answers", async () => {

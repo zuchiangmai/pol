@@ -19,7 +19,6 @@ import {
   type ToolHookCall,
   type ToolRegistration,
   ToolTask,
-  type Tx,
   UsageDoc,
 } from "@earendil-works/pi-durable";
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
@@ -30,32 +29,7 @@ import { bool, obj, opt, str } from "@earendil-works/pi-schema";
 import type { Storage } from "@pol/host";
 import { type AiBudget, asObject, type Meter, verifyStoredPass } from "@pol/svc-kit";
 import { Cid, passAllowsCall } from "@pol/zu";
-import {
-  canFlowTo,
-  intersectReaderScopes,
-  observeRecord,
-  PUBLIC_SCOPE,
-  type ReaderScope,
-  type RecordScopeInput,
-  type SessionTaintTracker,
-} from "./taint.ts";
 import type { AgentTool, ToolRunContext } from "./tools.ts";
-
-export type PolTaintDocState = {
-  kind: "public" | "readers";
-  dids: string[];
-  sources: string[];
-};
-
-export const PolTaintDoc = defineDoc<PolTaintDocState>({
-  kind: "pol.taint",
-  version: 1,
-  scope: "conversation",
-  history: "rewindable",
-  fork: "asOf",
-  initial: () => ({ kind: "public", dids: [], sources: [] }),
-  checkpointWhen: (_v, _ops, info) => info.deltasSinceBase >= 16,
-});
 
 export type PolWorkspaceDocState = {
   checkpointSeq?: number;
@@ -111,114 +85,6 @@ export const PolApprovalSignal: SignalToken<PolApprovalDecision> = defineSignal(
   version: 1,
   schema: approvalDecisionSchema,
 });
-
-export function taintStateToScope(state: Readonly<PolTaintDocState> | undefined): ReaderScope {
-  if (!state || state.kind === "public") return PUBLIC_SCOPE;
-  return {
-    kind: "readers",
-    dids: new Set(state.dids),
-    sources: [...state.sources],
-  };
-}
-
-export function scopeToTaintState(scope: ReaderScope): PolTaintDocState {
-  if (scope.kind === "public") {
-    return { kind: "public", dids: [], sources: [] };
-  }
-  return {
-    kind: "readers",
-    dids: [...scope.dids].sort(),
-    sources: [...scope.sources],
-  };
-}
-
-export async function readConversationTaint(
-  reader: DocumentReader,
-  conversationId: ConversationId,
-  context: Context,
-): Promise<ReaderScope> {
-  const snap = await reader.snapshot(PolTaintDoc, conversationId, context);
-  return taintStateToScope(snap);
-}
-
-export async function applyConversationTaintScope(
-  tx: Tx,
-  conversationId: ConversationId,
-  observedScope: ReaderScope,
-): Promise<{ readonly previous: ReaderScope; readonly current: ReaderScope; readonly narrowedFromPublic: boolean }> {
-  const draft = await tx.doc(PolTaintDoc, conversationId);
-  const previous = taintStateToScope(draft);
-  const current = intersectReaderScopes(previous, observedScope);
-  const next = scopeToTaintState(current);
-  draft.kind = next.kind;
-  draft.dids = next.dids;
-  draft.sources = next.sources;
-  return {
-    previous,
-    current,
-    narrowedFromPublic: previous.kind === "public" && current.kind === "readers",
-  };
-}
-
-export async function observeRecordsInTx(
-  tx: Tx,
-  conversationId: ConversationId,
-  records: readonly RecordScopeInput[],
-): Promise<{ readonly previous: ReaderScope; readonly current: ReaderScope; readonly narrowedFromPublic: boolean }> {
-  const draft = await tx.doc(PolTaintDoc, conversationId);
-  const previous = taintStateToScope(draft);
-  let current = previous;
-  for (const record of records) {
-    current = observeRecord(current, record);
-  }
-  const next = scopeToTaintState(current);
-  draft.kind = next.kind;
-  draft.dids = next.dids;
-  draft.sources = next.sources;
-  return {
-    previous,
-    current,
-    narrowedFromPublic: previous.kind === "public" && current.kind === "readers",
-  };
-}
-
-const DEFAULT_PUBLIC_EGRESS_TOOLS: ReadonlySet<string> = new Set([
-  "web_search",
-  "read_web_page",
-  "fetch_url",
-  "publish_city_notice",
-  "publish_city_archive",
-]);
-
-export interface PolTaintExtensionOptions {
-  readonly destinationOf?: (toolName: string, args: ToolHookCall["arguments"]) => "public" | ReadonlySet<string> | undefined;
-  readonly tracker?: SessionTaintTracker;
-}
-
-export function createPolTaintExtension(options: PolTaintExtensionOptions = {}): Extension {
-  return defineExtension({
-    name: "pol.taint",
-    hooks: [
-      hook(ToolTask, {
-        async beforeTool(call, api, context) {
-          const scope = await readConversationTaint(api, api.conversationId, context);
-          if (options.tracker) {
-            options.tracker.hydrate(String(api.conversationId), scope);
-          }
-          if (scope.kind === "public") return undefined;
-          const destination =
-            options.destinationOf?.(call.name, call.arguments) ?? (DEFAULT_PUBLIC_EGRESS_TOOLS.has(call.name) ? "public" : undefined);
-          if (!destination) return undefined;
-          const decision = canFlowTo(scope, destination);
-          if (!decision.ok) {
-            return { block: decision.reason };
-          }
-          return undefined;
-        },
-      }),
-    ],
-  });
-}
 
 export interface PolQuotaExtensionOptions {
   readonly meter?: Meter;
@@ -429,8 +295,6 @@ export interface BridgePolToolsOptions {
     nowMs: number,
     signal?: AbortSignal,
   ) => ToolRunContext;
-  readonly tracker?: SessionTaintTracker;
-  readonly onRestrictEgress?: (conversationId: ConversationId, sessionKey: string) => void | Promise<void>;
   readonly deferPredicate?: (tool: AgentTool) => boolean;
 }
 
@@ -444,25 +308,9 @@ export function bridgePolToolsToDurable(options: BridgePolToolsOptions): ToolReg
       async execute(args, api, context) {
         const sessionKey = String(api.conversationId);
         const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
-        const currentScope = await readConversationTaint(api, api.conversationId, context);
-        if (options.tracker) {
-          options.tracker.deleteSession(sessionKey);
-          if (currentScope.kind === "readers") {
-            options.tracker.hydrate(sessionKey, currentScope);
-          }
-        }
         const toolCtx = options.buildContext(sessionKey, api.conversationId, meta, api.now(), context.abortSignal);
         const rawArgs = (asObject(args) ?? {}) as Record<string, unknown>;
         const out = await agentTool.execute(rawArgs, toolCtx);
-        if (options.tracker) {
-          const afterScope = options.tracker.current(sessionKey);
-          if (afterScope.kind === "readers") {
-            const transition = await api.commit((tx) => applyConversationTaintScope(tx, api.conversationId, afterScope), context);
-            if (transition.narrowedFromPublic) {
-              await options.onRestrictEgress?.(api.conversationId, sessionKey);
-            }
-          }
-        }
         const text = typeof out === "string" ? out : JSON.stringify(out);
         return {
           output: [{ type: "text", text }],
@@ -478,7 +326,6 @@ export interface InstallPolDurableSuiteOptions {
   readonly codemodeSandbox?: CodemodeSandboxBase;
   readonly enableCodemode?: boolean;
   readonly enableToolSearch?: boolean;
-  readonly taint?: PolTaintExtensionOptions;
   readonly quota?: PolQuotaExtensionOptions;
   readonly governance?: PolGovernanceExtensionOptions;
   readonly delivery?: PolDeliveryExtensionOptions;
@@ -501,7 +348,6 @@ export function installPolDurableSuite(options: InstallPolDurableSuiteOptions): 
     codemodeSandbox = options.codemodeSandbox ?? new CodemodeSandbox();
     options.registry.install(createCodemodeExtension({ sandbox: codemodeSandbox }));
   }
-  options.registry.install(createPolTaintExtension(options.taint));
   options.registry.install(createPolQuotaExtension(options.quota));
   options.registry.install(createPolGovernanceExtension(options.governance));
   if (options.delivery) {

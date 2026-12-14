@@ -216,7 +216,6 @@ test("deliver_draft promotion and bot handoff attachment forwarding", async () =
       getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
     }),
-    undefined,
     attachments,
   );
 

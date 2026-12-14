@@ -13,5 +13,4 @@ export * from "./roles.ts";
 export * from "./routines.ts";
 export * from "./sandbox.ts";
 export * from "./store.ts";
-export * from "./taint.ts";
 export * from "./tools.ts";

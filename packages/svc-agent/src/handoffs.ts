@@ -2,7 +2,6 @@ import type { DatabaseSync } from "node:sqlite";
 import type { AgentJobState } from "@pol/contract/svc/agent";
 import { asObject, SvcFailure } from "@pol/svc-kit";
 import type { AgentEventRow, AgentJobRow, AgentStore, DeliverableItem } from "./store.ts";
-import { canFlowTo } from "./taint.ts";
 
 const MAX_RETURN_CHARS = 1_200;
 const MAX_DRAFT_CHARS = 2400;
@@ -76,13 +75,7 @@ export class AgentHandoffs {
       if (data.state !== "done") continue;
       requested.delete(data.handoffSeq);
       const target = this.store.getOwnedJob(source.city, source.owner, data.toJob);
-      if (
-        !target ||
-        target.asker !== source.asker ||
-        target.bot !== data.toBot ||
-        !canFlowTo(target.taint, source.taint.kind === "public" ? "public" : source.taint.dids).ok
-      )
-        continue;
+      if (!target || target.asker !== source.asker || target.bot !== data.toBot) continue;
       const ids = new Set(Array.isArray(data.deliverableIds) ? data.deliverableIds : []);
       items.push(...target.deliverables.filter((item) => ids.has(item.id)));
     }
@@ -130,7 +123,7 @@ export class AgentHandoffs {
     const source = this.store.getOwnedJob(target.city, target.owner, String(row.source_job));
     if (!source?.bot || source.asker !== target.asker) return;
 
-    const readable = state === "done" && canFlowTo(target.taint, source.taint.kind === "public" ? "public" : source.taint.dids).ok;
+    const readable = state === "done";
     const ids = new Set<string>();
     if (readable) {
       const entries = this.db

@@ -581,7 +581,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
     }
   });
 
-  test("publish_city_notice denies mid-run when pass is revoked or lacks scope, and blocks tainted sessions", async () => {
+  test("publish_city_notice denies mid-run when pass is revoked or lacks scope", async () => {
     const h = await makeHarness();
     try {
       await h.provider.call("pass-grant", { bot: "pol", can: ["ai/*"] }, { asker: h.COORD, to: h.CITY });

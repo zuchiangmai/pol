@@ -29,7 +29,6 @@
     "./shaping": "./src/shaping.ts",
     "./suggest": "./src/suggest.ts",
     "./svc": "./src/svc.ts",
-    "./taint": "./src/taint.ts",
     "./terminal": "./src/terminal.ts"
   },
   "dependencies": {
