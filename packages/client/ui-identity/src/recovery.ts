@@ -1,3 +1,4 @@
+import { planSigningKeyAddition } from "@pol/app-kit/recovery";
 import { domain } from "@pol/locale/words";
 import {
   type AuditEntry,
@@ -6,15 +7,12 @@ import {
   checkLog,
   deriveInitialVault,
   deriveRecoveryAgeIdentity,
-  fromMultikey,
   normalizeOperation,
   type PlcOperation,
   publicKeyOf,
   randomSecretKey,
   rotationKey,
-  toMultikey,
-  updateOperation,
-  ZU_FRAGMENT,
+  signOperation,
 } from "@pol/zu";
 import type { Held } from "./keys.ts";
 
@@ -78,12 +76,16 @@ export async function removeFromDevice(
   return undefined;
 }
 
-export function latestOperation(log: readonly AuditEntry[]): PlcOperation {
-  const entry = [...log].reverse().find((e) => !e.nullified);
+function currentOperation(log: readonly AuditEntry[]) {
+  const entry = log.findLast((e) => !e.nullified);
   if (!entry) throw new Error(tId("The directory doesn’t have this identity"));
   const op = normalizeOperation(entry.operation as PlcOperation);
   if (op.type !== "plc_operation") throw new Error(tId("This identity has been deactivated"));
-  return op as PlcOperation;
+  return { op, cid: entry.cid };
+}
+
+export function latestOperation(log: readonly AuditEntry[]): PlcOperation {
+  return currentOperation(log).op;
 }
 
 export interface RecoverEnv {
@@ -92,48 +94,21 @@ export interface RecoverEnv {
   newSecret?: () => Uint8Array;
 }
 
-const MAX_VERIFICATION_METHODS = 10;
-
-function validEd25519Multikey(didKey: string): string | undefined {
-  if (!didKey.startsWith("did:key:")) return undefined;
-  const mk = didKey.slice("did:key:".length);
-  try {
-    fromMultikey(mk);
-    return mk;
-  } catch {
-    return undefined;
-  }
-}
-
-function appendedZuKeys(latest: PlcOperation, nextMultikey: string): string[] {
-  const existing: string[] = [];
-  let nonZuCount = 0;
-  for (const [name, value] of Object.entries(latest.verificationMethods)) {
-    if (!ZU_FRAGMENT.test(name)) {
-      nonZuCount += 1;
-      continue;
-    }
-    const mk = validEd25519Multikey(value);
-    if (mk && mk !== nextMultikey && !existing.includes(mk)) existing.push(mk);
-  }
-  const maxExisting = Math.max(0, MAX_VERIFICATION_METHODS - 1 - nonZuCount);
-  const kept = existing.length > maxExisting ? existing.slice(existing.length - maxExisting) : existing;
-  return [...kept, nextMultikey];
-}
-
 export async function recover(did: string, key: Rotation, env: RecoverEnv): Promise<Held> {
-  const log = await env.log(did);
+  const log = (await env.log(did)).filter((entry) => entry.did === did);
   const check = checkLog(did, log);
   if (!check.ok) throw new Error(tId("The directory’s records for this identity don’t match ({why})", { why: check.why }));
-  const latest = latestOperation(log);
+  const { op: latest, cid } = currentOperation(log);
   const signer = rotationKey(key.curve, key.secret);
   if (!latest.rotationKeys.includes(signer.didKey)) throw new Error(tKernel(NO_MATCH));
 
   const secret = (env.newSecret ?? randomSecretKey)();
-  const nextMultikey = toMultikey(publicKeyOf(secret));
-  const alreadyPresent = Object.values(latest.verificationMethods).includes(`did:key:${nextMultikey}`);
-  if (!alreadyPresent) {
-    const op = await updateOperation(latest, { zuKeys: appendedZuKeys(latest, nextMultikey) }, signer);
+  const addition = planSigningKeyAddition(latest.verificationMethods, publicKeyOf(secret));
+  if (addition.kind === "conflict") {
+    throw new Error(tId("The directory’s records for this identity don’t match ({why})", { why: addition.name }));
+  }
+  if (addition.kind === "append") {
+    const op = await signOperation({ ...latest, verificationMethods: addition.methods, prev: cid }, signer);
     await env.submit(did, op);
   }
   const vault = await deriveInitialVault(did, key.secret);

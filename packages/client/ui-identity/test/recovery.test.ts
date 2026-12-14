@@ -2,15 +2,16 @@ import { rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { recoverWithKey } from "@pol/app-identity";
 import { type App, boot } from "@pol/boot";
 import { profiles } from "@pol/profiles";
 import {
   type AuditEntry,
+  checkLog,
   createGenesis,
   DidResolver,
   deriveInitialVault,
   deriveRecoveryAgeIdentity,
-  fromMultikey,
   operationCid,
   type PlcOperation,
   publicKeyOf,
@@ -20,14 +21,13 @@ import {
   secretKeySigner,
   signOperation,
   submitOperation,
-  toMultikey,
   zuFragment,
 } from "@pol/zu";
-import * as fc from "fast-check";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { claimed, claimHandle } from "../src/handle.ts";
 import { accountOf } from "../src/recover.ts";
 import {
+  latestOperation,
   NOT_SAVED,
   type Rotation,
   readRecoveryKey,
@@ -147,94 +147,105 @@ test("with the recovery key a new device appends its own key while keeping exist
   expect(await resolver.isCurrentKey(did, secretKeySigner(third).pub)).toBe(true);
 });
 
-test("when verificationMethods already holds 10 Zu keys, recovery evicts the oldest to append the new key", async () => {
-  const initialSecrets = Array.from({ length: 10 }, () => randomSecretKey());
-  const initialPubs = initialSecrets.map((s) => secretKeySigner(s).pub);
-  const { did, op } = await createGenesis({
-    rotation: rotationKey("p256", rotation.secret),
-    zuKeys: initialPubs,
-  });
-  await submitOperation(directory, did, op);
+const recoveryPaths = [
+  { client: "browser", run: recover },
+  { client: "headless", run: recoverWithKey },
+];
 
-  const eleventh = randomSecretKey();
-  const eleventhPub = secretKeySigner(eleventh).pub;
-  await recover(did, rotation, { ...env, newSecret: () => eleventh });
-
-  const resolver = new DidResolver({ directory, refreshMs: 0, ttlMs: 0 });
-  expect(await resolver.isCurrentKey(did, initialPubs[0] as string)).toBe(false);
-  for (const pub of initialPubs.slice(1)) {
-    expect(await resolver.isCurrentKey(did, pub)).toBe(true);
+test.each(recoveryPaths)("$client recovery adds a signer without dropping earlier methods on an expanded directory", async ({ run }) => {
+  for (const size of [10, 16, 32]) {
+    const { did, op } = await createGenesis({
+      rotation: rotationKey("p256", rotation.secret),
+      zuKeys: Array.from({ length: size }, () => secretKeySigner(randomSecretKey()).pub),
+      handles: ["name.one.test"],
+      services: { c0: { type: "exchange", endpoint: "did:zu:ewvi7nxzyoun6zhxrhs64oiz" } },
+    });
+    await submitOperation(directory, did, op);
+    const next = randomSecretKey();
+    const request = { ...env, newSecret: () => next };
+    await run(did, rotation, request);
+    await run(did, rotation, request);
+    const history = await env.log(did);
+    expect(history).toHaveLength(2);
+    expect(checkLog(did, history).ok).toBe(true);
+    const latest = latestOperation(history);
+    expect(latest.verificationMethods).toEqual({
+      ...op.verificationMethods,
+      [zuFragment(publicKeyOf(next))]: `did:key:${secretKeySigner(next).pub}`,
+    });
+    expect(latest.alsoKnownAs).toEqual(op.alsoKnownAs);
+    expect(latest.services).toEqual(op.services);
+    expect(latest.rotationKeys).toEqual(op.rotationKeys);
   }
-  expect(await resolver.isCurrentKey(did, eleventhPub)).toBe(true);
 });
 
-test("property: recovery login preserves non-Zu verificationMethods, keeps newest Zu keys within the 10-method cap, and always appends this device's key", async () => {
-  await fc.assert(
-    fc.asyncProperty(fc.integer({ min: 1, max: 12 }), fc.integer({ min: 0, max: 2 }), async (zuCount, nonZuCount) => {
-      const rot: Rotation = { curve: "p256", secret: randomRotationSecret("p256") };
-      const rotSigner = rotationKey("p256", rot.secret);
-      const existingPubs = Array.from({ length: zuCount }, () => toMultikey(publicKeyOf(randomSecretKey())));
-      const cappedInit = [...new Set(existingPubs)].slice(0, Math.max(1, 10 - nonZuCount));
-      const { did, op: genesis } = await createGenesis({ rotation: rotSigner, zuKeys: [cappedInit[0] as string] });
-      const customLatest: PlcOperation = {
-        ...genesis,
-        verificationMethods: Object.fromEntries([
-          ...Array.from({ length: nonZuCount }, (_, i) => [`ext-${i}`, `did:key:${toMultikey(publicKeyOf(randomSecretKey()))}`]),
-          ...cappedInit.map((mk) => [zuFragment(fromMultikey(mk)), `did:key:${mk}`]),
-        ]),
-      };
-      let submitted: PlcOperation | undefined;
-      const freshSecret = randomSecretKey();
-      const freshPub = toMultikey(publicKeyOf(freshSecret));
-      await recover(did, rot, {
-        log: async () => [
-          {
-            did,
-            operation: genesis,
-            cid: operationCid(genesis),
-            nullified: false,
-            createdAt: new Date(1_700_000_000_000).toISOString(),
-          },
-          ...(nonZuCount > 0 || cappedInit.length > 1
-            ? await (async () => {
-                const { sig: _sig, ...unsigned } = {
-                  ...customLatest,
-                  prev: operationCid(genesis),
-                };
-                const signed = (await signOperation(unsigned, rotSigner)) as PlcOperation;
-                return [
-                  {
-                    did,
-                    operation: signed,
-                    cid: operationCid(signed),
-                    nullified: false,
-                    createdAt: new Date(1_700_000_001_000).toISOString(),
-                  },
-                ];
-              })()
-            : []),
-        ],
-        submit: async (_d, op) => {
-          submitted = op;
-        },
-        newSecret: () => freshSecret,
-      });
-
-      expect(submitted).toBeDefined();
-      if (!submitted) return;
-      const methodEntries = Object.entries(submitted.verificationMethods);
-      expect(methodEntries.length).toBeLessThanOrEqual(10);
-      for (let i = 0; i < nonZuCount; i++) {
-        expect(submitted.verificationMethods[`ext-${i}`]).toBeDefined();
-      }
-      expect(Object.values(submitted.verificationMethods)).toContain(`did:key:${freshPub}`);
-      const expectedKept = cappedInit.slice(Math.max(0, cappedInit.length - (9 - nonZuCount)));
-      for (const keptMk of expectedKept) {
-        expect(Object.values(submitted.verificationMethods)).toContain(`did:key:${keptMk}`);
-      }
+test.each(recoveryPaths)("$client recovery never retries a rejected addition with fewer keys", async ({ run }) => {
+  const { did, op } = await createGenesis({
+    rotation: rotationKey("p256", rotation.secret),
+    zuKeys: Array.from({ length: 10 }, () => secretKeySigner(randomSecretKey()).pub),
+  });
+  await submitOperation(directory, did, op);
+  const attempts: PlcOperation[] = [];
+  await expect(
+    run(did, rotation, {
+      log: env.log,
+      async submit(target, update) {
+        attempts.push(update);
+        if (Object.keys(update.verificationMethods).length > 10) throw new Error("directory limit");
+        await env.submit(target, update);
+      },
     }),
-    { numRuns: 20 },
-  );
+  ).rejects.toThrow("directory limit");
+  expect(attempts).toHaveLength(1);
+  expect(attempts[0]?.verificationMethods).toMatchObject(op.verificationMethods);
+  expect(await env.log(did)).toHaveLength(1);
+});
+
+async function withMethods(methods: Record<string, string>, fresh: Uint8Array) {
+  const signer = rotationKey("p256", rotation.secret);
+  const { did, op } = await createGenesis({ rotation: signer, zuKeys: [secretKeySigner(randomSecretKey()).pub] });
+  const latest = await signOperation({ ...op, verificationMethods: methods, prev: operationCid(op) }, signer);
+  const operations = [op, latest];
+  const request = {
+    log: async () =>
+      operations.map((operation, i) => ({
+        did,
+        operation,
+        cid: operationCid(operation),
+        nullified: false,
+        createdAt: new Date(1000 + i).toISOString(),
+      })),
+    async submit(_did: string, update: PlcOperation) {
+      operations.push(update);
+    },
+    newSecret: () => fresh,
+  };
+  return { did, operations, request };
+}
+
+test.each(recoveryPaths)("$client recovery keeps legacy and non-Zu entries, even with the same public key", async ({ run }) => {
+  const next = randomSecretKey();
+  const value = `did:key:${secretKeySigner(next).pub}`;
+  const methods = { other: value, zu: `did:key:${secretKeySigner(randomSecretKey()).pub}` };
+  const { did, operations, request } = await withMethods(methods, next);
+  await run(did, rotation, request);
+  expect(operations[2]?.verificationMethods).toEqual({ ...methods, [zuFragment(publicKeyOf(next))]: value });
+  expect(checkLog(did, await request.log()).ok).toBe(true);
+});
+
+test.each(recoveryPaths)("$client recovery accepts an existing legacy Zu signer without changing the log", async ({ run }) => {
+  const next = randomSecretKey();
+  const { did, operations, request } = await withMethods({ zu: `did:key:${secretKeySigner(next).pub}` }, next);
+  await run(did, rotation, request);
+  expect(operations).toHaveLength(2);
+});
+
+test.each(recoveryPaths)("$client recovery stops before submission when a name is taken", async ({ run }) => {
+  const next = randomSecretKey();
+  const name = zuFragment(publicKeyOf(next));
+  const { did, operations, request } = await withMethods({ [name]: `did:key:${secretKeySigner(randomSecretKey()).pub}` }, next);
+  await expect(run(did, rotation, request)).rejects.toThrow(name);
+  expect(operations).toHaveLength(2);
 });
 
 test("a key that is not the identity's recovery key changes nothing", async () => {
@@ -353,8 +364,7 @@ test("retrying recovery after a dropped directory response reuses the pending de
   expect(submits).toBe(1);
 
   const resolver = new DidResolver({ directory, refreshMs: 0, ttlMs: 0 });
-  expect(await resolver.isCurrentKey(did, initialPubs[0] as string)).toBe(false);
-  for (const pub of initialPubs.slice(1)) {
+  for (const pub of initialPubs) {
     expect(await resolver.isCurrentKey(did, pub)).toBe(true);
   }
   expect(await resolver.isCurrentKey(did, secretKeySigner((kept as { secret: Uint8Array }).secret).pub)).toBe(true);
