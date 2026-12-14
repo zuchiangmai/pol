@@ -43,7 +43,7 @@ async function setupDock() {
   return { device, model, box, button, root, frame };
 }
 
-test("a name starts a general conversation without role or instruction fields in settings", async () => {
+test("a name starts a general conversation and settings exposes editable Instructions without role jargon", async () => {
   const { model, box, button, device } = await setupDock();
   const active = () => model.sources.state.getSnapshot().activeBot;
   await button('[data-bot-id="pol"]');
@@ -51,7 +51,8 @@ test("a name starts a general conversation without role or instruction fields in
   (await button('.dm-dock [aria-label="New Bot"]')).click();
   const create = await button(".dm-creator-submit");
   expect(box.querySelectorAll(".dm-creator-sheet input")).toHaveLength(1);
-  expect(box.querySelector(".dm-creator-sheet select, .dm-creator-sheet textarea, .dm-bot-connectors-box")).toBeNull();
+  expect(box.querySelector(".dm-creator-sheet select, .dm-bot-connectors-box")).toBeNull();
+  expect(box.querySelector('.dm-creator-sheet textarea[aria-label="Instructions"]')).not.toBeNull();
   expect(create.disabled).toBe(true);
   const field = box.querySelector(".dm-creator-input");
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "Reader");
@@ -64,11 +65,16 @@ test("a name starts a general conversation without role or instruction fields in
   expect(box.querySelector(".dm-greeting")?.textContent).toBe("How can I help?");
   (await button(".dm-agent-capsule")).click();
   (await button('.dm-drawer [aria-label="Settings"]')).click();
-  await button(".dm-creator-submit");
-  expect(box.querySelector(".dm-creator-sheet select, .dm-creator-sheet textarea, .dm-creator-sheet [aria-label=SOUL]")).toBeNull();
+  const saveBtn = await button(".dm-creator-submit");
+  expect(box.querySelector(".dm-creator-sheet select, .dm-creator-sheet [aria-label=SOUL]")).toBeNull();
   expect(box.querySelector(".dm-creator-sheet")?.textContent).not.toMatch(/SOUL|Standing Instructions|Choose a Role/i);
   expect(box.querySelectorAll(".dm-creator-sheet input[type=text], .dm-creator-sheet input:not([type])")).toHaveLength(1);
-  expect(active().id).toBe(id);
+  const promptField = box.querySelector('.dm-creator-sheet textarea[aria-label="Instructions"]') as HTMLTextAreaElement;
+  expect(promptField).not.toBeNull();
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(promptField, "Summarize in 3 bullets.");
+  promptField.dispatchEvent(new Event("input", { bubbles: true }));
+  saveBtn.click();
+  await vi.waitFor(() => expect(active()).toMatchObject({ id, name: "Reader", prompt: "Summarize in 3 bullets." }));
 });
 
 test("dock menus keep the current conversation, require confirmation and recover the last Bot", async () => {

@@ -50,30 +50,41 @@ export function createBrainOperations(deps: {
   readonly getLocal: () => BrainStateSlice;
   readonly selectionRevision: () => number;
   readonly updateLocal: (patch: BrainPatch) => void;
+  readonly resolveScopeOwner: () => { readonly ok: true; readonly owner: string; readonly scope: DemosScope } | { readonly ok: false };
   readonly resolveBotAndOwner: (
     requestedBotId?: string,
   ) =>
-    | { readonly ok: true; readonly bot: DemosBot; readonly owner: string }
+    | { readonly ok: true; readonly bot: DemosBot; readonly owner: string; readonly scope: DemosScope }
     | { readonly ok: false; readonly outcome: ActionOutcome<never> };
   readonly openTask: (jobId: string, activate: boolean) => Promise<DemosTaskDetail | undefined>;
   readonly followJob: (jobId: string) => void;
   readonly dispatch: (options: DispatchOptions) => Promise<ActionOutcome<DispatchResult>>;
 }) {
-  const { ctx, isDisposed, getLocal, updateLocal, resolveBotAndOwner, openTask, dispatch } = deps;
+  const { ctx, isDisposed, getLocal, updateLocal, resolveScopeOwner, resolveBotAndOwner, openTask, dispatch } = deps;
 
   const memoryReads = new Map<string, symbol>();
   let memoryWrites = Promise.resolve();
+
+  const ownerFromScope = (scope: string): string => {
+    try {
+      const parsed: unknown = JSON.parse(scope);
+      return Array.isArray(parsed) && typeof parsed[0] === "string" ? parsed[0] : "";
+    } catch {
+      return "";
+    }
+  };
 
   const commitMemories = (scope: string, next: Map<string, CachedMemory>, forgotten?: string): Promise<void> => {
     memoryReads.delete(scope);
     const previous = getLocal().memories.get(scope);
     const changed = [...next.values()].filter((entry) => previous?.get(entry.item.id) !== entry);
     if (previous?.size === next.size && !changed.length) return memoryWrites;
+    const owner = ownerFromScope(scope);
     updateLocal({ memories: new Map(getLocal().memories).set(scope, next) });
     memoryWrites = memoryWrites
       .then(async () => {
         for (const { key, item, localOnly } of changed) {
-          await ctx.data.write(MEMORIES_STORE_TYPE, key, { ...item, ...(localOnly && { localOnly }) });
+          await ctx.data.write(MEMORIES_STORE_TYPE, key, { ...item, ...(owner ? { owner } : {}), ...(localOnly && { localOnly }) });
         }
         if (previous) {
           for (const [id, entry] of previous) {
@@ -126,19 +137,19 @@ export function createBrainOperations(deps: {
   const syncBotsStatus = async (): Promise<void> => {
     const agent = ctx["svc.agent"];
     if (!agent || isDisposed()) return;
-    const view = ctx.city.source.getSnapshot();
-    const me = view.me ?? "";
-    const cityDid = view.did;
-    const canManageCity = me !== "" && cityDid !== "" && view.holders.coordinator.includes(me);
-    if (!canManageCity) return;
+    const active = resolveScopeOwner();
+    if (!active.ok) return;
     try {
-      const res = await agent.call("bots-status", { owner: cityDid }).catch(() => ({ bots: [] }));
+      const res = await agent.call("bots-status", { owner: active.owner }).catch(() => ({ bots: [] }));
       if (isDisposed()) return;
       const nextStatuses = new Map(getLocal().botStatuses);
       if (isPlainRecord(res) && Array.isArray(res.bots)) {
         for (const row of res.bots) {
           const parsed = parseBotStatusItem(row);
-          if (parsed) nextStatuses.set(parsed.bot, parsed);
+          if (parsed) {
+            const owner = parsed.owner || active.owner;
+            nextStatuses.set(memoryScope(owner, parsed.bot), { ...parsed, owner });
+          }
         }
       }
       updateLocal({ botStatuses: nextStatuses });
@@ -164,10 +175,12 @@ export function createBrainOperations(deps: {
       if (isPlainRecord(homeRes)) {
         const parsedHome = parseBotStatusItem(homeRes);
         if (parsedHome) {
-          const prevStatus = getLocal().botStatuses.get(botId);
+          const statusKey = memoryScope(resolved.owner, botId);
+          const prevStatus = getLocal().botStatuses.get(statusKey);
           const nextStatuses = new Map(getLocal().botStatuses);
-          nextStatuses.set(botId, {
+          nextStatuses.set(statusKey, {
             ...parsedHome,
+            owner: parsedHome.owner || resolved.owner,
             ...(prevStatus?.tainted === true ? { tainted: true } : {}),
             ...(markRead ? { unread: 0 } : {}),
           });
@@ -181,13 +194,16 @@ export function createBrainOperations(deps: {
       if (isPlainRecord(routRes) && Array.isArray(routRes.routines)) {
         const nextRoutines = new Map(getLocal().routines);
         for (const [id, r] of nextRoutines) {
-          if (r.bot === botId) nextRoutines.delete(id);
+          if (r.bot === botId && (r.owner === resolved.owner || (resolved.scope === "city" && r.owner === ""))) {
+            nextRoutines.delete(id);
+          }
         }
         for (const rawRout of routRes.routines) {
           const parsed = parseRoutineItem(rawRout);
           if (parsed) {
-            nextRoutines.set(parsed.id, parsed);
-            void ctx.data.write(ROUTINES_STORE_TYPE, parsed.id, serializeRoutineItem(parsed)).catch(() => {});
+            const withOwner = parsed.owner ? parsed : { ...parsed, owner: resolved.owner };
+            nextRoutines.set(withOwner.id, withOwner);
+            void ctx.data.write(ROUTINES_STORE_TYPE, withOwner.id, serializeRoutineItem(withOwner)).catch(() => {});
           }
         }
         updateLocal({ routines: nextRoutines });
@@ -394,7 +410,7 @@ export function createBrainOperations(deps: {
         const job = typeof res.job === "string" && res.job.trim() ? res.job.trim() : undefined;
         if (!isDisposed() && job) {
           if (revision === deps.selectionRevision() && resolveBotAndOwner(resolved.bot.id).ok) {
-            updateLocal({ activeJobId: job, activeBotId: resolved.bot.id, scope: "city" });
+            updateLocal({ activeJobId: job, activeBotId: resolved.bot.id, scope: resolved.scope });
           }
           await openTask(job, false);
         }
@@ -427,7 +443,7 @@ export function createBrainOperations(deps: {
     const dispatched = await dispatch({
       ask: existing.prompt,
       bot: existing.bot,
-      scope: "city",
+      scope: resolved.scope,
     });
     if (!dispatched.ok) return dispatched;
     return { ok: true, data: { state: dispatched.data.state, job: dispatched.data.job } };
@@ -477,7 +493,7 @@ export function createBrainOperations(deps: {
           if (!srcJobId && deps.selectionRevision() === revision && resolveBotAndOwner(dstResolved.bot.id).ok)
             updateLocal({
               activeBotId: dstResolved.bot.id,
-              scope: "city",
+              scope: dstResolved.scope,
               activeJobId: res.job,
             });
           if (srcJobId) {
@@ -507,7 +523,7 @@ export function createBrainOperations(deps: {
       ask: `[Handoff from ${srcResolved.bot.name}]\nSummary: ${input.summary}\n\nTask: ${input.ask}`,
       bot: dstResolved.bot.id,
       ...(input.uiLang && { uiLang: input.uiLang }),
-      scope: "city",
+      scope: dstResolved.scope,
     });
     if (!dispatched.ok) return dispatched;
     return {

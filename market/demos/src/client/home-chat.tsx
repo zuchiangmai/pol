@@ -743,12 +743,13 @@ export function HomeChatStage({
   };
 
   const isRunning = activeForCurrentBot?.state === "queued" || activeForCurrentBot?.state === "running";
+  const hasStreamingAssistant = turns.some((turn) => turn.kind === "assistant" && turn.streaming);
   const liveActivity = useMemo(
     () =>
-      isRunning && (activeForCurrentBot.state === "queued" || !activeForCurrentBot.draftText)
+      isRunning && (activeForCurrentBot.state === "queued" || (!activeForCurrentBot.draftText && !hasStreamingAssistant))
         ? resolveLiveActivityStatus(activeForCurrentBot, turns, activityNowMs)
         : undefined,
-    [isRunning, activeForCurrentBot, turns, activityNowMs],
+    [isRunning, activeForCurrentBot, hasStreamingAssistant, turns, activityNowMs],
   );
 
   const progress = liveActivity ? (

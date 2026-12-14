@@ -217,16 +217,134 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
     expect(deliverableToMarkdown(deliverable)).toContain("![Slide 1: City DID Architecture](/.well-known/rasl/bafkreislide1svg)");
   });
 
-  test("blocks non-coordinators from seeing bots/tasks or running any operational command with code forbidden", async () => {
-    let agentCalled = false;
-    const resident = start(demosApp, {
-      me: "did:zu:bob",
+  test("blocks signed-out visitors while opening personal Assistant scope to signed-in residents and keeping city governance coordinator-only", async () => {
+    let visitorAgentCalled = false;
+    const visitor = start(demosApp, {
+      me: "",
       city: "did:zu:city",
       residents: ["did:zu:bob"],
       now: NOW,
       services: {
         agent: async () => {
-          agentCalled = true;
+          visitorAgentCalled = true;
+          return {};
+        },
+      },
+    });
+    await visitor.settle();
+    await settle();
+
+    const visModel = visitor.model<DemosModel>("demos");
+    const visSnap = visModel.sources.state.getSnapshot();
+    expect(visSnap.me).toBe("");
+    expect(visSnap.canManageCity).toBe(false);
+    expect(visSnap.bots).toEqual([]);
+    expect(visSnap.tasks).toEqual([]);
+    expect(visitorAgentCalled).toBe(false);
+
+    const visitorOutcomes = await Promise.all([
+      visModel.commands.dispatch.run({ ask: "Run unauthorized task" }),
+      visModel.commands.steer.run({ text: "Steer" }),
+      visModel.commands.answer.run({ choice: "Yes" }),
+      visModel.commands.saveBot.run({ name: "Rogue Bot" }),
+      visModel.commands.configure.run({ bot: "pol" }),
+      visModel.commands.saveMemory.run({ text: "Fact" }),
+      visModel.commands.deleteMemory.run({ id: "mem_1" }),
+      visModel.commands.saveRoutine.run({ name: "Daily", prompt: "Check", schedule: "daily:08:00" }),
+      visModel.commands.deleteRoutine.run({ id: "rt_1" }),
+      visModel.commands.runRoutine.run({ id: "rt_1" }),
+      visModel.commands.handoffBot.run({ toBot: "content", ask: "Write" }),
+      visModel.commands.adopt.run({ deliverableId: "d_1" }),
+      visModel.commands.runAction.run({ app: "spaces", command: "book" }),
+      visModel.commands.restore.run({ seq: 1 }),
+      visModel.commands.branchCheckpoint.run({ seq: 1, ask: "Branch" }),
+    ]);
+
+    for (const out of visitorOutcomes) {
+      expect(out.ok).toBe(false);
+      if (!out.ok) {
+        expect(out.error.code).toBe("forbidden");
+        expect(out.error.messageKey).toBe("Sign in to use Assistant.");
+      }
+    }
+    visitor.dispose();
+
+    const residentInvoked: Array<{ readonly app: string; readonly command: string; readonly args: Readonly<Record<string, unknown>> }> = [];
+    const residentOwners: unknown[] = [];
+    const residentBus = {
+      async listApps() {
+        return [
+          {
+            app: "spaces",
+            title: "Spaces",
+            summary: "Public rooms",
+            commands: {
+              book: {
+                doc: "Book a room.",
+                effect: "write" as const,
+                confirm: true,
+                args: { type: "map" as const, req: ["room"], fields: { room: { type: "string" as const } } },
+              },
+            },
+          },
+        ];
+      },
+      async describeApp(app: string) {
+        return (await this.listApps()).find((item) => item.app === app);
+      },
+      async invoke(app: string, command: string, args: Readonly<Record<string, unknown>> = {}) {
+        residentInvoked.push({ app, command, args });
+        return { ok: true as const, data: { bookingId: "bk_bob_1" } };
+      },
+    };
+    const resident = start(demosApp, {
+      me: "did:zu:bob",
+      city: "did:zu:city",
+      residents: ["did:zu:bob"],
+      now: NOW,
+      commandBus: residentBus,
+      services: {
+        agent: async (call, input) => {
+          if (call === "state") return { key: "ok" };
+          if (call === "bots-status") return { bots: [] };
+          if (call === "memory-list") return { memories: [] };
+          if (call === "routine-list") return { routines: [] };
+          if (call === "list") return { jobs: [] };
+          if (call === "start") {
+            residentOwners.push(input.owner);
+            return { job: "dm_bob_1", state: "done", bot: "pol", owner: String(input.owner), role: "general" };
+          }
+          if (call === "get") {
+            return {
+              job: "dm_bob_1",
+              bot: "pol",
+              owner: "did:zu:bob",
+              role: "general",
+              state: "done",
+              ask: "Book Studio A",
+              steps: 1,
+              tokens: 20,
+              plan: [],
+              checkpoints: [],
+              deliverables: [
+                {
+                  id: "d_act_bob",
+                  kind: "plugin_actions",
+                  title: "Room Booking",
+                  summary: "Book Studio A",
+                  body: JSON.stringify({
+                    actions: [{ id: "act_bob_1", app: "spaces", command: "book", label: "Book Studio A", args: { room: "Studio A" } }],
+                  }),
+                  createdAt: NOW,
+                  blobs: [],
+                },
+              ],
+              events: [
+                { seq: 1, kind: "user", at: NOW, data: '{"text":"Book Studio A"}' },
+                { seq: 2, kind: "assistant", at: NOW + 5, data: '{"text":"Prepared your booking action."}' },
+              ],
+            };
+          }
           return {};
         },
       },
@@ -237,34 +355,39 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
     const resModel = resident.model<DemosModel>("demos");
     const snap = resModel.sources.state.getSnapshot();
     expect(snap.canManageCity).toBe(false);
-    expect(snap.bots).toEqual([]);
-    expect(snap.tasks).toEqual([]);
-    expect(agentCalled).toBe(false);
+    expect(snap.scope).toBe("self");
+    expect(snap.bots.map((b) => ({ id: b.id, scope: b.scope }))).toEqual([{ id: "pol", scope: "self" }]);
 
-    const outcomes = await Promise.all([
-      resModel.commands.dispatch.run({ ask: "Run unauthorized task" }),
-      resModel.commands.steer.run({ text: "Steer" }),
-      resModel.commands.answer.run({ choice: "Yes" }),
-      resModel.commands.saveBot.run({ name: "Rogue Bot" }),
-      resModel.commands.configure.run({ bot: "pol" }),
-      resModel.commands.saveMemory.run({ text: "Fact" }),
-      resModel.commands.deleteMemory.run({ id: "mem_1" }),
-      resModel.commands.saveRoutine.run({ name: "Daily", prompt: "Check", schedule: "daily:08:00" }),
-      resModel.commands.deleteRoutine.run({ id: "rt_1" }),
-      resModel.commands.runRoutine.run({ id: "rt_1" }),
-      resModel.commands.handoffBot.run({ toBot: "content", ask: "Write" }),
-      resModel.commands.adopt.run({ deliverableId: "d_1" }),
-      resModel.commands.runAction.run({ app: "spaces", command: "book" }),
-      resModel.commands.restore.run({ seq: 1 }),
-      resModel.commands.branchCheckpoint.run({ seq: 1, ask: "Branch" }),
+    const personalChat = await resModel.commands.dispatch.run({ ask: "Book Studio A", bot: "pol" });
+    expect(personalChat.ok).toBe(true);
+    if (personalChat.ok) {
+      expect(personalChat.data.owner).toBe("did:zu:bob");
+      expect(personalChat.data.scope).toBe("self");
+    }
+    expect(residentOwners).toEqual(["did:zu:bob"]);
+    await settle();
+
+    const actionRes = await resModel.commands.runAction.run({
+      job: "dm_bob_1",
+      deliverableId: "d_act_bob",
+      actionId: "act_bob_1",
+      app: "spaces",
+      command: "book",
+      argsJson: JSON.stringify({ room: "Studio A" }),
+    });
+    expect(actionRes.ok).toBe(true);
+    expect(residentInvoked).toEqual([{ app: "spaces", command: "book", args: { room: "Studio A" } }]);
+
+    const deniedCityOps = await Promise.all([
+      resModel.commands.dispatch.run({ ask: "Run as city", scope: "city" }),
+      resModel.commands.saveBot.run({ name: "City Bot", scope: "city" }),
+      resModel.commands.grantPass.run({ bot: "pol", can: ["post/note"] }),
+      resModel.commands.revokePass.run({ bot: "pol" }),
+      resModel.commands.adopt.run({ job: "dm_bob_1", deliverableId: "d_act_bob", target: "bulletin_notice" }),
     ]);
-
-    for (const out of outcomes) {
+    for (const out of deniedCityOps) {
       expect(out.ok).toBe(false);
-      if (!out.ok) {
-        expect(out.error.code).toBe("forbidden");
-        expect(out.error.messageKey).toBe("Only coordinators can use Assistant.");
-      }
+      if (!out.ok) expect(out.error.code).toBe("forbidden");
     }
 
     resident.dispose();
@@ -893,12 +1016,16 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
     expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
     expect(model.sources.state.getSnapshot().bots.map((b) => b.id)).toEqual(["pol"]);
 
-    const rejectedSelfScope = await model.commands.dispatch.run({
-      ask: "Attempt personal scope",
+    const selfScoped = await model.commands.dispatch.run({
+      ask: "Run a quick personal check",
       scope: "self",
     });
-    expect(rejectedSelfScope.ok).toBe(false);
-    if (!rejectedSelfScope.ok) expect(rejectedSelfScope.error.code).toBe("invalid");
+    expect(selfScoped.ok).toBe(true);
+    if (selfScoped.ok) {
+      expect(selfScoped.data.owner).toBe("did:zu:ada");
+      expect(selfScoped.data.scope).toBe("self");
+    }
+    expect(model.sources.state.getSnapshot().scope).toBe("city");
 
     const largeBase64 = "A".repeat(2_500_000);
     const d1 = await model.commands.dispatch.run({
@@ -1007,8 +1134,10 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
     expect(adoptReport.ok).toBe(true);
     expect(coordDevice.records("arc/item")).toHaveLength(3);
 
-    expect(observedOwners.length).toBeGreaterThan(0);
-    expect(observedOwners.every((entry) => entry.owner === "did:zu:city")).toBe(true);
+    expect(observedOwners.length).toBeGreaterThan(1);
+    const selfStartEntries = observedOwners.filter((entry) => entry.call === "start" && entry.owner === "did:zu:ada");
+    expect(selfStartEntries).toHaveLength(1);
+    expect(observedOwners.filter((entry) => entry !== selfStartEntries[0]).every((entry) => entry.owner === "did:zu:city")).toBe(true);
 
     const stopped = await model.commands.stop.run({ job: d4.data.job });
     expect(stopped.ok).toBe(true);
@@ -2360,5 +2489,150 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(permTurn?.kind === "permission_card" && permTurn.app).toBe("spaces");
     const rtTurn = turns[3];
     expect(rtTurn?.kind === "routine_card" && rtTurn.schedule).toBe("daily:08:00");
+  });
+
+  test("caches describeApp plugin schemas across turns and invalidates cleanly when granted apps change", async () => {
+    const described: string[] = [];
+    const fakeBus = {
+      async listApps() {
+        return [
+          {
+            app: "spaces",
+            title: "Spaces",
+            summary: "Rooms",
+            commands: {
+              list: { doc: "List rooms.", effect: "read" as const, args: { type: "map" as const, fields: {} } },
+            },
+          },
+          {
+            app: "events",
+            title: "Events",
+            summary: "Calendar",
+            commands: {
+              list: { doc: "List events.", effect: "read" as const, args: { type: "map" as const, fields: {} } },
+            },
+          },
+        ];
+      },
+      async describeApp(app: string) {
+        described.push(app);
+        return (await this.listApps()).find((item) => item.app === app);
+      },
+      async invoke() {
+        return { ok: true as const, data: {} };
+      },
+    };
+
+    const startSchemas: unknown[] = [];
+    const saySchemas: unknown[] = [];
+    const device = start(demosApp, {
+      me: "did:zu:bob",
+      city: "did:zu:city",
+      residents: ["did:zu:bob"],
+      now: NOW,
+      commandBus: fakeBus,
+      services: {
+        agent: async (call, input) => {
+          if (call === "state") return { key: "ok" };
+          if (call === "bots-status") return { bots: [] };
+          if (call === "memory-list") return { memories: [] };
+          if (call === "routine-list") return { routines: [] };
+          if (call === "list") return { jobs: [] };
+          if (call === "start") {
+            startSchemas.push(input.pluginSchemas);
+            return { job: "dm_cache_1", state: "done", bot: "pol", owner: "did:zu:bob", role: "general" };
+          }
+          if (call === "say") {
+            saySchemas.push(input.pluginSchemas);
+            return { job: "dm_cache_1", state: "done" };
+          }
+          if (call === "get") {
+            return {
+              job: "dm_cache_1",
+              bot: "pol",
+              owner: "did:zu:bob",
+              role: "general",
+              state: "done",
+              ask: "Turn 1",
+              steps: 1,
+              tokens: 10,
+              plan: [],
+              checkpoints: [],
+              deliverables: [],
+              events: [
+                { seq: 1, kind: "user", at: NOW, data: '{"text":"Turn 1"}' },
+                { seq: 2, kind: "assistant", at: NOW + 1, data: '{"text":"Done"}' },
+              ],
+            };
+          }
+          return {};
+        },
+      },
+    });
+    await device.settle();
+    await settle();
+
+    const model = device.model<DemosModel>("demos");
+    const turn1 = await model.commands.dispatch.run({ ask: "Turn 1", bot: "pol" });
+    expect(turn1.ok).toBe(true);
+    const firstTurnCalls = described.length;
+    expect(firstTurnCalls).toBeGreaterThanOrEqual(2);
+    expect(described).toContain("events");
+    expect(described).toContain("spaces");
+    expect(typeof startSchemas[0]).toBe("string");
+
+    const turn2 = await model.commands.steer.run({ job: "dm_cache_1", text: "Turn 2" });
+    expect(turn2.ok).toBe(true);
+    expect(described).toHaveLength(firstTurnCalls);
+    expect(saySchemas[0]).toBe(startSchemas[0]);
+
+    const toggled = await model.commands.configure.run({ disabledPlugins: ["events"] });
+    expect(toggled.ok).toBe(true);
+
+    const turn3 = await model.commands.steer.run({ job: "dm_cache_1", text: "Turn 3" });
+    expect(turn3.ok).toBe(true);
+    expect(described.length).toBeGreaterThan(firstTurnCalls);
+    expect(described.slice(firstTurnCalls)).not.toContain("events");
+    expect(described.slice(firstTurnCalls)).toContain("spaces");
+    expect(String(saySchemas[1])).toContain("spaces");
+    expect(String(saySchemas[1])).not.toContain('"app":"events"');
+
+    device.dispose();
+  });
+
+  test("keeps awaitingVerification assistant text rendered while running during checkpoint export and hides it when stopped", () => {
+    const runningDetail: DemosTaskDetail = {
+      job: "dm_verify_1",
+      bot: "pol",
+      owner: "did:zu:bob",
+      scope: "self",
+      role: "general",
+      state: "running",
+      ask: "Summarize today",
+      steps: 2,
+      tokens: 120,
+      plan: [],
+      checkpoints: [],
+      deliverables: [],
+      createdAt: NOW,
+      updatedAt: NOW + 10,
+      events: [
+        { seq: 1, kind: "user", at: NOW, data: '{"text":"Summarize today"}' },
+        {
+          seq: 2,
+          kind: "assistant",
+          at: NOW + 10,
+          data: JSON.stringify({ text: "Here is your summary.", awaitingVerification: true }),
+        },
+      ],
+    };
+
+    const runningTurns = projectHomeTurns(runningDetail);
+    expect(runningTurns).toHaveLength(2);
+    expect(runningTurns[1]).toMatchObject({ kind: "assistant", text: "Here is your summary.", streaming: true });
+
+    const stoppedTurns = projectHomeTurns({ ...runningDetail, state: "stopped" });
+    expect(stoppedTurns.map((turn) => turn.kind)).toEqual(["user", "status"]);
+    expect(stoppedTurns.some((turn) => turn.kind === "assistant")).toBe(false);
   });
 });

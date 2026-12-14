@@ -1,5 +1,5 @@
 import { defineStore } from "@pol/ui/helpers";
-import type { DemosAttachment, DemosBot, DemosDraftRef } from "../model.ts";
+import type { DemosAttachment, DemosBot, DemosDraftRef, DemosScope } from "../model.ts";
 
 import { type EventInbox, respondToEvent } from "./event-rules.ts";
 
@@ -10,8 +10,10 @@ type RoutineTriggerPreset = "daily_08" | "weekly_fri_09" | "event_archive" | "ev
 export interface BotEditorDraft {
   readonly mode: "create" | "edit";
   readonly id?: string;
+  readonly scope?: DemosScope;
   readonly name: string;
   readonly icon: string;
+  readonly prompt: string;
   readonly replaceSourceBotId?: string;
   readonly choosingAvatar?: boolean;
   readonly plugins: readonly string[];
@@ -110,6 +112,7 @@ function makeBotEditorCreate(replaceSourceBotId?: string): BotEditorDraft {
     mode: "create",
     name: "",
     icon: "seal:aegean",
+    prompt: "",
     plugins: [],
     ...(replaceSourceBotId ? { replaceSourceBotId } : {}),
   };
@@ -119,8 +122,10 @@ function makeBotEditorEdit(bot: DemosBot, localizedName: string): BotEditorDraft
   return {
     mode: "edit",
     id: bot.id,
+    scope: bot.scope,
     name: localizedName,
     icon: bot.icon,
+    prompt: bot.prompt,
     plugins: bot.plugins,
   };
 }
@@ -193,6 +198,23 @@ export const demosUiStore = () =>
               };
         patchDraft(state, bot, patch);
         if (state.draftBotId === bot) state.plusOpen = false;
+      },
+      restoreDraft(state, bot: string, saved: BotDraft & { readonly draftRef?: DemosDraftRef | null }) {
+        const current = draftFor(state, bot);
+        const isEmpty =
+          !current.draft && !current.replyQuote && !current.eventRef && current.attachments.length === 0 && !current.includeLocalContext;
+        if (!isEmpty) return;
+        patchDraft(state, bot, {
+          eventRef: saved.eventRef,
+          eventQuestion: saved.eventQuestion,
+          draft: saved.draft,
+          replyQuote: saved.replyQuote,
+          attachments: saved.attachments,
+          includeLocalContext: saved.includeLocalContext,
+        });
+        if (state.draftBotId === bot && !state.draftRef && saved.draftRef) {
+          state.draftRef = saved.draftRef;
+        }
       },
       syncDraftBot(state, botId: string) {
         if (!botId || state.draftBotId === botId) return;

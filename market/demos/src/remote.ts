@@ -3,6 +3,7 @@ import {
   type AgentRoleId,
   type DemosEventItem,
   type DemosPending,
+  type DemosScope,
   type DemosTaskDetail,
   extractErrorEventText,
   isAgentRole,
@@ -82,6 +83,7 @@ export function mergeRemoteTaskSnapshot(params: {
 }): DemosTaskDetail {
   const { jobId, remote, existing, cityDid, now, appendEvents } = params;
   const owner = remote.owner || existing?.owner || cityDid;
+  const scope: DemosScope = owner !== "" && cityDid !== "" && owner !== cityDid ? "self" : (existing?.scope ?? "city");
   const role: AgentRoleId = isAgentRole(remote.role) ? remote.role : (existing?.role ?? "general");
   const bot = inferBotIdForTask(role, remote.bot ?? existing?.bot);
 
@@ -131,7 +133,7 @@ export function mergeRemoteTaskSnapshot(params: {
     job: jobId,
     bot,
     owner,
-    scope: "city",
+    scope,
     role,
     state: remote.state,
     ask: userEventAsk || existing?.ask || jobId,
@@ -166,6 +168,7 @@ export function mergeListedJobSummary(params: {
 }): DemosTaskDetail {
   const { summary: j, existing, cityDid } = params;
   const owner = j.owner || existing?.owner || cityDid;
+  const scope: DemosScope = owner !== "" && cityDid !== "" && owner !== cityDid ? "self" : (existing?.scope ?? "city");
   const role: AgentRoleId = isAgentRole(j.role) ? j.role : (existing?.role ?? "general");
   const bot = inferBotIdForTask(role, j.bot ?? existing?.bot);
   const cleanAsk = existing?.ask || stripStandingInstructionsPrefix(j.ask) || j.job;
@@ -174,7 +177,7 @@ export function mergeListedJobSummary(params: {
     job: j.job,
     bot,
     owner,
-    scope: "city",
+    scope,
     role,
     state: j.state,
     ask: cleanAsk,

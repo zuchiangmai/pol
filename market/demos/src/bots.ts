@@ -1,6 +1,7 @@
 import {
   type AgentRoleId,
   DEFAULT_CITY_BOTS,
+  DEFAULT_PERSONAL_BOTS,
   type DemosBot,
   type DemosCityBotRecord,
   type DemosSnapshot,
@@ -161,6 +162,74 @@ export function computeReplaceBotSidebarPatch(params: {
     hiddenBots: nextHidden,
     botOrder: nextOrder,
   };
+}
+
+export interface DemosPersonalBotRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly icon: string;
+  readonly role: AgentRoleId;
+  readonly prompt: string;
+  readonly plugins: readonly string[];
+  readonly removed: boolean;
+  readonly updatedAt: number;
+}
+
+export function projectPersonalBotRoster(
+  records: readonly DemosPersonalBotRecord[],
+  removedHere: (id: string) => boolean,
+): { bots: DemosBot[]; deletedBots: DemosBot[]; managedBotIds: string[] } {
+  const byId = new Map<string, DemosPersonalBotRecord>();
+  for (const rec of records) {
+    if (RETIRED_PRESET_BOT_IDS.has(rec.id)) continue;
+    const prev = byId.get(rec.id);
+    if (!prev || rec.updatedAt >= prev.updatedAt) byId.set(rec.id, rec);
+  }
+  const defaultIds = new Set(DEFAULT_PERSONAL_BOTS.map((b) => b.id));
+  const out: DemosBot[] = [];
+  const managedBotIds: string[] = [];
+  const deletedBots: DemosBot[] = [];
+  for (const def of DEFAULT_PERSONAL_BOTS) {
+    const override = byId.get(def.id);
+    if (override && !override.removed) {
+      out.push({
+        id: def.id,
+        name: override.name,
+        icon: override.icon,
+        scope: "self",
+        role: "general",
+        prompt: override.prompt,
+        plugins: cleanPluginsList(override.plugins),
+        updatedAt: override.updatedAt,
+        ...(override.name !== def.name ? { custom: true } : {}),
+      });
+    } else {
+      out.push(def);
+    }
+  }
+  const extras = [...byId.values()]
+    .filter((b) => !defaultIds.has(b.id))
+    .sort((a, b) => a.updatedAt - b.updatedAt || a.id.localeCompare(b.id));
+  for (const ext of extras) {
+    managedBotIds.push(ext.id);
+    (ext.removed ? deletedBots : out).push({
+      id: ext.id,
+      name: ext.name,
+      icon: ext.icon,
+      scope: "self",
+      role: "general",
+      prompt: ext.prompt,
+      plugins: cleanPluginsList(ext.plugins),
+      updatedAt: ext.updatedAt,
+      custom: true,
+    });
+  }
+  const bots = out.filter((bot) => {
+    if (!removedHere(bot.id)) return true;
+    deletedBots.push(bot);
+    return false;
+  });
+  return { bots, deletedBots, managedBotIds };
 }
 
 export function mergeCityBots(records: readonly DemosCityBotRecord[], coordinators: ReadonlySet<string>): DemosBot[] {

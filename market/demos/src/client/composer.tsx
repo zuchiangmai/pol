@@ -166,7 +166,7 @@ export function HomeComposer({
   );
 
   const [picker, showPicker] = useState<"upload" | "link">();
-  const toolsDisabled = snap.busy || ui.readingFiles || isPendingToolApproval || Boolean(review) || (isWaitingQuestion && !skipQuestion);
+  const toolsDisabled = snap.busy || ui.readingFiles || Boolean(review) || (isWaitingQuestion && !skipQuestion);
   const invalidEvent = Boolean(ui.eventRef && !event);
   const effectiveWebEnabled = snap.webEnabled && !isWebLocked;
 
@@ -233,7 +233,7 @@ export function HomeComposer({
   const submitComposer = async (): Promise<void> => {
     if (invalidEvent || (event && toolsDisabled)) return;
     const message = ui.draft.trim();
-    if (!message || ui.readingFiles || sending.current || snap.busy || snap.mode === "none" || isPendingToolApproval) return;
+    if (!message || ui.readingFiles || sending.current || snap.busy || snap.mode === "none") return;
     if (review && (ui.attachments.length || ui.includeLocalContext || quote)) {
       toast(t("Send the schedule change as a message without attachments or a quote."), true);
       return;
@@ -248,6 +248,18 @@ export function HomeComposer({
     }
     const attachments = ui.attachments.length > 0 ? { attachments: ui.attachments } : {};
     const local = ui.includeLocalContext ? { includeLocalPluginContext: true } : {};
+    const sentDraft = {
+      eventRef: ui.eventRef,
+      eventQuestion: ui.eventQuestion,
+      draft: ui.draft,
+      replyQuote: ui.replyQuote,
+      attachments: ui.attachments,
+      includeLocalContext: ui.includeLocalContext,
+      fileError: ui.fileError,
+      readingFiles: ui.readingFiles,
+      revision: ui.revision,
+      draftRef: ui.draftRef,
+    };
     sending.current = true;
     try {
       if (
@@ -265,16 +277,22 @@ export function HomeComposer({
             toast(t("The task paused at the daily limit."), true);
             return;
           }
+          uiActions.markSent(botId, sentDraft);
           const result = await resume({ job: activeForCurrentBot.job, seq: action.seq });
-          if (result.ok) uiActions.markSent(botId, ui);
-          else toast(outcomeErrorMessage(result, t("Couldn’t resume. Check the task and try again.")), true);
+          if (!result.ok) {
+            uiActions.restoreDraft(botId, sentDraft);
+            toast(outcomeErrorMessage(result, t("Couldn’t resume. Check the task and try again.")), true);
+          }
           return;
         }
       }
       if (review) {
+        uiActions.markSent(botId, sentDraft);
         const res = await answer({ job: review.job, callId: review.callId, choice: text, allow: false });
-        if (res.ok) uiActions.markSent(botId, ui);
-        else toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
+        if (!res.ok) {
+          uiActions.restoreDraft(botId, sentDraft);
+          toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
+        }
         return;
       }
       if (answerQuestion) {
@@ -283,22 +301,44 @@ export function HomeComposer({
         const options = activeForCurrentBot.question?.options ?? [];
         const letter = text.normalize("NFKC").toUpperCase();
         const choice = /^[A-Z]$/.test(letter) ? (options[letter.charCodeAt(0) - 65] ?? text) : text;
+        uiActions.markSent(botId, sentDraft);
         const res = await answer({ job: activeForCurrentBot.job, choice, callId, allow: true });
-        if (res.ok) uiActions.markSent(botId, ui);
-        else toast(outcomeErrorMessage(res, t("Couldn’t send answer. Try again.")), true);
+        if (!res.ok) {
+          uiActions.restoreDraft(botId, sentDraft);
+          toast(outcomeErrorMessage(res, t("Couldn’t send answer. Try again.")), true);
+        }
         return;
       }
 
       if (isWaitingQuestion && activeForCurrentBot && skipQuestion) {
         const callId = activeForCurrentBot.pending?.callId ?? activeForCurrentBot.question?.callId;
         if (!callId) return;
+        uiActions.markSent(botId, sentDraft);
         const skipped = await answer({ job: activeForCurrentBot.job, callId, allow: false, skip: true });
         if (!skipped.ok) {
+          uiActions.restoreDraft(botId, sentDraft);
           toast(outcomeErrorMessage(skipped, t("Couldn’t send message. Try again.")), true);
           return;
         }
+      } else {
+        uiActions.markSent(botId, sentDraft);
       }
+
       const continuing = activeForCurrentBot && snap.mode === "agent" && !ui.includeLocalContext;
+      if (isPendingToolApproval && activeForCurrentBot?.pending && !continuing) {
+        const declined = await answer({
+          job: activeForCurrentBot.job,
+          callId: activeForCurrentBot.pending.callId,
+          choice: "",
+          allow: false,
+        });
+        if (!declined.ok) {
+          uiActions.restoreDraft(botId, sentDraft);
+          toast(outcomeErrorMessage(declined, t("Couldn’t send message. Try again.")), true);
+          return;
+        }
+      }
+
       const res = continuing
         ? await steer({ job: activeForCurrentBot.job, text, ...attachments, ...local, ...(selected && draftRef ? { draftRef } : {}) })
         : await dispatch({
@@ -310,8 +350,10 @@ export function HomeComposer({
             ...attachments,
             ...local,
           });
-      if (res.ok) uiActions.markSent(botId, ui);
-      else toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
+      if (!res.ok) {
+        uiActions.restoreDraft(botId, sentDraft);
+        toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
+      }
     } finally {
       sending.current = false;
     }
@@ -652,7 +694,7 @@ export function HomeComposer({
           className="dm-plus-btn"
           aria-label={context ? t("Composer Options") : t("Attach Files")}
           aria-expanded={ui.plusOpen}
-          disabled={ui.readingFiles || isPendingToolApproval || !!review}
+          disabled={ui.readingFiles || !!review}
           onClick={(event) => {
             event.currentTarget.focus();
             uiActions.setPlusOpen(!ui.plusOpen);
@@ -670,7 +712,6 @@ export function HomeComposer({
           value={ui.draft}
           dir="auto"
           aria-label={t("Message {name}…", { name: activeBotTitle })}
-          disabled={isPendingToolApproval}
           onCompositionStart={() => {
             composing.current = true;
           }}
@@ -686,17 +727,15 @@ export function HomeComposer({
           }}
           onKeyDown={onComposerKeyDown}
           placeholder={
-            isPendingToolApproval
-              ? t("Approve or deny the pending action above…")
-              : review
-                ? t("What would you like to change?")
-                : quote
-                  ? t("Reply…")
-                  : isWaitingQuestion && !skipQuestion
-                    ? t("Answer or skip…")
-                    : isRunning
-                      ? t("Add an instruction…")
-                      : t("Message {name}…", { name: activeBotTitle })
+            review
+              ? t("What would you like to change?")
+              : quote
+                ? t("Reply…")
+                : isWaitingQuestion && !skipQuestion
+                  ? t("Answer or skip…")
+                  : isRunning || isPendingToolApproval
+                    ? t("Add an instruction…")
+                    : t("Message {name}…", { name: activeBotTitle })
           }
         />
 
@@ -724,7 +763,6 @@ export function HomeComposer({
               (Boolean(event) && toolsDisabled) ||
               snap.busy ||
               snap.mode === "none" ||
-              isPendingToolApproval ||
               ui.readingFiles ||
               ui.draft.trim() === ""
             }

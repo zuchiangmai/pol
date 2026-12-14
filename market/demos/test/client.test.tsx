@@ -134,16 +134,131 @@ test("converts browser File objects including .srt/.vtt transcripts, .m4a audio,
   expect(hugeRes).toEqual({ ok: false, fileName: "huge.txt" });
 });
 
-test("non-coordinator opening /demos sees Only coordinators can open Assistant. with zero dock, zero composer, and zero tasks", async () => {
+test("signed-out visitor sees Sign in to use Assistant. while signed-in resident opens personal Assistant and executes plugin actions", async () => {
   await applyLanguages(["en"]);
-  const device = start(demosApp, {
-    me: "did:zu:bob",
+  const visitorDevice = start(demosApp, {
+    me: "",
     city: "did:zu:city",
     residents: ["did:zu:bob"],
     now: NOW,
   });
-  await device.settle();
-  const model = device.model<DemosModel>("demos");
+  await visitorDevice.settle();
+  const visitorModel = visitorDevice.model<DemosModel>("demos");
+
+  const visitorRoot = new Context();
+  root = visitorRoot;
+  await visitorRoot.use(ViewService);
+  await visitorRoot.use(renderer);
+  await visitorRoot.use(locale);
+  const visitorFrame = await framed(visitorRoot);
+  await visitorRoot.use(client);
+  const visitorApp = visitorRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", visitorModel) }, "demos"));
+  await visitorApp;
+  await vi.waitFor(() => expect(hasMainEntry(visitorRoot, "demos")).toBe(true));
+
+  const goSpy = vi.spyOn(visitorRoot.layout, "go");
+
+  visitorFrame.open("demos");
+  const { box: visitorBox } = visitorFrame;
+
+  await vi.waitFor(() => expect(visitorBox.textContent).toContain("Sign in to use Assistant."));
+  expect(visitorBox.querySelector(".dm-dock")).toBeNull();
+  expect(visitorBox.querySelector(".dm-composer-wrap")).toBeNull();
+  expect(visitorBox.querySelector(".dm-capsule-input")).toBeNull();
+
+  const homeBtn = [...visitorBox.querySelectorAll(".dm-guard-wrap button")].find((b) => b.textContent === "Home") as
+    | HTMLButtonElement
+    | undefined;
+  expect(homeBtn).toBeDefined();
+
+  await applyLanguages(["zh-Hans"]);
+  await vi.waitFor(() => expect(visitorBox.textContent).toContain("请先登录以使用助手。"));
+
+  const zhHomeBtn = visitorBox.querySelector(".dm-guard-wrap button") as HTMLButtonElement | null;
+  expect(zhHomeBtn).not.toBeNull();
+  zhHomeBtn?.click();
+  expect(goSpy).toHaveBeenCalledWith("/");
+
+  await visitorApp.dispose();
+  await visitorRoot.fiber.dispose();
+  root = undefined;
+  visitorDevice.dispose();
+
+  await applyLanguages(["en"]);
+  const observedOwners: unknown[] = [];
+  const invokedActions: Array<{ readonly app: string; readonly command: string }> = [];
+  const residentDevice = start(demosApp, {
+    me: "did:zu:bob",
+    city: "did:zu:city",
+    residents: ["did:zu:bob"],
+    now: NOW,
+    commandBus: {
+      async listApps() {
+        return [
+          {
+            app: "spaces",
+            title: "Spaces",
+            summary: "Rooms",
+            commands: { book: { doc: "Book room.", effect: "write" as const, confirm: true, args: { type: "map" as const, fields: {} } } },
+          },
+        ];
+      },
+      async describeApp(app: string) {
+        return (await this.listApps()).find((item) => item.app === app);
+      },
+      async invoke(app: string, command: string) {
+        invokedActions.push({ app, command });
+        return { ok: true as const, data: { bookingId: "bk_b" } };
+      },
+    },
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "bots-status") return { bots: [] };
+        if (call === "memory-list") return { memories: [] };
+        if (call === "routine-list") return { routines: [] };
+        if (call === "list") return { jobs: [] };
+        if (call === "start") {
+          observedOwners.push(input.owner);
+          return { job: "dm_res_ui_1", state: "done", bot: "pol", owner: String(input.owner), role: "general" };
+        }
+        if (call === "get") {
+          return {
+            job: "dm_res_ui_1",
+            bot: "pol",
+            owner: "did:zu:bob",
+            role: "general",
+            state: "done",
+            ask: "Book Studio B",
+            steps: 1,
+            tokens: 20,
+            plan: [],
+            checkpoints: [],
+            deliverables: [
+              {
+                id: "d_res_act",
+                kind: "plugin_actions",
+                title: "Book Studio B",
+                summary: "Ready to book Studio B",
+                body: JSON.stringify({
+                  actions: [{ app: "spaces", command: "book", label: "Book Studio B", args: { room: "Studio B" } }],
+                }),
+                createdAt: NOW,
+                blobs: [],
+              },
+            ],
+            events: [
+              { seq: 1, kind: "user", at: NOW, data: '{"text":"Book Studio B"}' },
+              { seq: 2, kind: "assistant", at: NOW + 4, data: '{"text":"Tap below to confirm your room booking."}' },
+            ],
+          };
+        }
+        return {};
+      },
+    },
+  });
+  await residentDevice.settle();
+  const resModel = residentDevice.model<DemosModel>("demos");
 
   const activeRoot = new Context();
   root = activeRoot;
@@ -152,33 +267,36 @@ test("non-coordinator opening /demos sees Only coordinators can open Assistant. 
   await activeRoot.use(locale);
   const frame = await framed(activeRoot);
   await activeRoot.use(client);
-  const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", resModel) }, "demos"));
   await app;
   await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
-
-  const goSpy = vi.spyOn(activeRoot.layout, "go");
 
   frame.open("demos");
   const { box } = frame;
 
-  await vi.waitFor(() => expect(box.textContent).toContain("Only coordinators can open Assistant."));
-  expect(box.querySelector(".dm-dock")).toBeNull();
-  expect(box.querySelector(".dm-composer-wrap")).toBeNull();
-  expect(box.querySelector(".dm-capsule-input")).toBeNull();
+  await vi.waitFor(() => expect(box.querySelector(".dm-capsule-input")).not.toBeNull());
+  expect(box.querySelector(".dm-dock")).not.toBeNull();
+  await typeRequest(box, "Book Studio B");
+  (box.querySelector(".dm-send-btn") as HTMLButtonElement).click();
 
-  const homeBtn = [...box.querySelectorAll(".dm-guard-wrap button")].find((b) => b.textContent === "Home") as HTMLButtonElement | undefined;
-  expect(homeBtn).toBeDefined();
+  await vi.waitFor(() => expect(box.textContent).toContain("Tap below to confirm your room booking."));
+  expect(observedOwners).toEqual(["did:zu:bob"]);
 
-  await applyLanguages(["zh-Hans"]);
-  await vi.waitFor(() => expect(box.textContent).toContain("仅限本城运营协调者使用。"));
+  const runActionBtn = [...box.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Sign & Run") as
+    | HTMLButtonElement
+    | undefined;
+  expect(runActionBtn).toBeDefined();
+  runActionBtn?.click();
+  await vi.waitFor(() => expect(invokedActions).toEqual([{ app: "spaces", command: "book" }]));
 
-  const zhHomeBtn = box.querySelector(".dm-guard-wrap button") as HTMLButtonElement | null;
-  expect(zhHomeBtn).not.toBeNull();
-  zhHomeBtn?.click();
-  expect(goSpy).toHaveBeenCalledWith("/");
+  (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector('.dm-drawer [aria-label="Settings"]')).not.toBeNull());
+  (box.querySelector('.dm-drawer [aria-label="Settings"]') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="Bot Settings"]')).not.toBeNull());
+  expect(box.querySelector('[role="dialog"][aria-label="Bot Settings"]')?.textContent).not.toContain("City Pass");
 
   await app.dispose();
-  device.dispose();
+  residentDevice.dispose();
 });
 
 test("coordinator opens one illustrated article without a fabricated second edition, saves it to Post drafts and changes language", async () => {
@@ -464,7 +582,8 @@ test("coordinator opens one illustrated article without a fabricated second edit
   await vi.waitFor(() => expect(createModal.querySelectorAll("[data-shape-choice]")).toHaveLength(12));
   expect(createModal.querySelectorAll("[data-tone-choice]")).toHaveLength(12);
   expect(createModal.querySelector(".dm-plugin-grid")).toBeNull();
-  expect(createModal.querySelector("textarea")).toBeNull();
+  expect(createModal.querySelector('textarea[aria-label="Instructions"]')).not.toBeNull();
+  expect(createModal.querySelector("select")).toBeNull();
   (createModal.querySelector('[aria-label="Close"]') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="New Bot"]')).toBeNull());
 
@@ -1241,8 +1360,8 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   expect(box.textContent).not.toMatch(/sandbox_exec|\{"language"/);
   expect(box.querySelector('[data-control="permission"]')?.textContent).toContain("ls -la");
   const composerWhileTool = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
-  expect(composerWhileTool.disabled).toBe(true);
-  expect(composerWhileTool.getAttribute("placeholder")).toBe("Approve or deny the pending action above…");
+  expect(composerWhileTool.disabled).toBe(false);
+  expect(composerWhileTool.getAttribute("placeholder")).toBe("Add an instruction…");
 
   const approveToolBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "Approve") as HTMLButtonElement;
   approveToolBtn.click();
@@ -1260,7 +1379,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   const settingsDialog = box.querySelector('[role="dialog"][aria-label="Bot Settings"]') as HTMLElement;
   expect(settingsDialog.textContent).not.toContain("Personal Agents");
   expect(settingsDialog.textContent).not.toContain("Standing Instructions");
-  expect(settingsDialog.querySelector("textarea")).toBeNull();
+  expect(settingsDialog.querySelector('textarea[aria-label="Instructions"]')).not.toBeNull();
   expect(settingsDialog.querySelectorAll("input")).toHaveLength(1);
   expect(settingsDialog.querySelector('[aria-label="Description"], [data-shape-choice], [data-tone-choice]')).toBeNull();
   expect(settingsDialog.textContent).not.toContain("MCP");
@@ -2651,6 +2770,358 @@ test("waiting status is a single noninteractive line that clears when work stops
   expect(model.sources.state.getSnapshot().active?.error).toBeUndefined();
   expect(box.textContent).not.toContain(retrying);
   expect(box.querySelector('[role="alert"], .dm-thinking-row')).toBeNull();
+
+  await app.dispose();
+  device.dispose();
+});
+
+test("optimistically renders user bubble and clears input before start/say resolves, restores draft on error, and keeps awaitingVerification reply visible", async () => {
+  await applyLanguages(["en"]);
+  let releaseStart: (() => void) | undefined;
+  let rejectSay: ((err: Error) => void) | undefined;
+  let phase: "running_verify" | "done" = "running_verify";
+
+  const device = start(demosApp, {
+    me: "did:zu:bob",
+    city: "did:zu:city",
+    residents: ["did:zu:bob"],
+    now: NOW,
+    services: {
+      agent: async (call) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "botsStatus") return { bots: [] };
+        if (call === "memoryList") return { memories: [] };
+        if (call === "routineList") return { routines: [] };
+        if (call === "list") return { jobs: [] };
+        if (call === "start") {
+          await new Promise<void>((resolve) => {
+            releaseStart = resolve;
+          });
+          return { job: "dm_opt_1", state: "running", bot: "pol", owner: "did:zu:bob", role: "general" };
+        }
+        if (call === "say") {
+          return await new Promise<never>((_resolve, reject) => {
+            rejectSay = reject;
+          });
+        }
+        if (call === "get") {
+          if (phase === "running_verify") {
+            return {
+              job: "dm_opt_1",
+              bot: "pol",
+              owner: "did:zu:bob",
+              role: "general",
+              state: "running",
+              ask: "Draft today’s schedule",
+              steps: 2,
+              tokens: 90,
+              plan: [],
+              checkpoints: [],
+              deliverables: [],
+              events: [
+                { seq: 1, kind: "user", at: NOW, data: '{"text":"Draft today’s schedule"}' },
+                {
+                  seq: 2,
+                  kind: "assistant",
+                  at: NOW + 5,
+                  data: JSON.stringify({ text: "Today’s schedule is ready.", awaitingVerification: true }),
+                },
+              ],
+            };
+          }
+          return {
+            job: "dm_opt_1",
+            bot: "pol",
+            owner: "did:zu:bob",
+            role: "general",
+            state: "done",
+            ask: "Draft today’s schedule",
+            steps: 2,
+            tokens: 90,
+            text: "Today’s schedule is ready.",
+            plan: [],
+            checkpoints: [],
+            deliverables: [],
+            events: [
+              { seq: 1, kind: "user", at: NOW, data: '{"text":"Draft today’s schedule"}' },
+              { seq: 2, kind: "assistant", at: NOW + 5, data: '{"text":"Today’s schedule is ready."}' },
+            ],
+          };
+        }
+        return {};
+      },
+    },
+  });
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+
+  const activeRoot = new Context();
+  root = activeRoot;
+  await activeRoot.use(ViewService);
+  await activeRoot.use(renderer);
+  await activeRoot.use(locale);
+  const frame = await framed(activeRoot);
+  await activeRoot.use(client);
+  const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  await app;
+  await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
+
+  frame.open("demos");
+  const { box } = frame;
+
+  await typeRequest(box, "Draft today’s schedule");
+  const input = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+
+  await vi.waitFor(() => expect(input.value).toBe(""));
+  expect(box.querySelector(".dm-user-pill")?.textContent).toContain("Draft today’s schedule");
+  expect(releaseStart).toBeDefined();
+
+  releaseStart?.();
+  await vi.waitFor(() => expect(box.textContent).toContain("Today’s schedule is ready."));
+  expect(box.querySelector(".dm-thinking-row")).toBeNull();
+  expect(box.textContent).not.toContain("Thinking carefully");
+
+  phase = "done";
+  await model.commands.open.run({ job: "dm_opt_1" });
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.state).toBe("done"));
+
+  await typeRequest(box, "Add lunch details");
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+
+  await vi.waitFor(() => expect(input.value).toBe(""));
+  expect(box.textContent).toContain("Add lunch details");
+  await vi.waitFor(() => expect(rejectSay).toBeDefined());
+
+  rejectSay?.(new Error("Temporary network error"));
+  await vi.waitFor(() => expect(input.value).toBe("Add lunch details"));
+  expect(box.textContent).toContain("Temporary network error");
+
+  await app.dispose();
+  device.dispose();
+});
+
+test("composer supersedes pending tool approval naturally on Enter, edits bot Instructions, and adds/removes bot memories", async () => {
+  await applyLanguages(["en"]);
+  const approvePayloads: Array<Readonly<Record<string, unknown>>> = [];
+  const sayPayloads: Array<Readonly<Record<string, unknown>>> = [];
+  let memories: Array<{ id: string; bot: string; topic?: string; text: string; tainted?: boolean; updatedAt: number }> = [
+    { id: "mem_tainted_1", bot: "pol", topic: "Notes", text: "Private draft note", tainted: true, updatedAt: NOW - 5 },
+  ];
+  let phase: "pending_tool" | "done" = "pending_tool";
+
+  const device = start(demosApp, {
+    me: "did:zu:bob",
+    city: "did:zu:city",
+    residents: ["did:zu:bob"],
+    now: NOW,
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "bots-status") return { bots: [] };
+        if (call === "routine-list") return { routines: [] };
+        if (call === "memory-list") return { memories };
+        if (call === "memory-save") {
+          const item = {
+            id: `mem_${memories.length + 1}`,
+            bot: String(input.bot),
+            ...(typeof input.topic === "string" && input.topic ? { topic: input.topic } : {}),
+            text: String(input.text),
+            tainted: false,
+            updatedAt: NOW,
+          };
+          memories = [...memories, item];
+          return { memory: item };
+        }
+        if (call === "memory-delete") {
+          memories = memories.filter((item) => item.id !== String(input.id));
+          return { deleted: true };
+        }
+        if (call === "list") {
+          return {
+            jobs: [
+              {
+                job: "dm_wait_1",
+                bot: "pol",
+                owner: "did:zu:bob",
+                role: "general",
+                state: phase === "pending_tool" ? "waiting_approval" : "done",
+                ask: "Check workspace",
+                updatedAt: NOW,
+              },
+            ],
+          };
+        }
+        if (call === "get") {
+          if (phase === "pending_tool") {
+            return {
+              job: "dm_wait_1",
+              bot: "pol",
+              owner: "did:zu:bob",
+              role: "general",
+              state: "waiting_approval",
+              ask: "Check workspace",
+              steps: 1,
+              tokens: 40,
+              plan: [],
+              checkpoints: [],
+              deliverables: [],
+              pending: { callId: "call_tool_1", tool: "sandbox_exec", input: JSON.stringify({ command: "ls -la" }) },
+              events: [
+                { seq: 1, kind: "user", at: NOW, data: '{"text":"Check workspace"}' },
+                { seq: 2, kind: "approval_req", at: NOW + 1, data: '{"callId":"call_tool_1","tool":"sandbox_exec"}' },
+              ],
+            };
+          }
+          return {
+            job: "dm_wait_1",
+            bot: "pol",
+            owner: "did:zu:bob",
+            role: "general",
+            state: "done",
+            ask: "Check workspace",
+            steps: 2,
+            tokens: 60,
+            text: "Summarized without running the command.",
+            plan: [],
+            checkpoints: [],
+            deliverables: [],
+            events: [
+              { seq: 1, kind: "user", at: NOW, data: '{"text":"Check workspace"}' },
+              { seq: 2, kind: "user", at: NOW + 5, data: '{"text":"Skip the command and summarize"}' },
+              { seq: 3, kind: "assistant", at: NOW + 6, data: '{"text":"Summarized without running the command."}' },
+            ],
+          };
+        }
+        if (call === "approve") {
+          approvePayloads.push(input);
+          return { job: "dm_wait_1", state: "running" };
+        }
+        if (call === "say") {
+          sayPayloads.push(input);
+          phase = "done";
+          return { job: "dm_wait_1", state: "done" };
+        }
+        return {};
+      },
+    },
+  });
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+
+  const activeRoot = new Context();
+  root = activeRoot;
+  await activeRoot.use(ViewService);
+  await activeRoot.use(renderer);
+  await activeRoot.use(locale);
+  const frame = await framed(activeRoot);
+  await activeRoot.use(client);
+  const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  await app;
+  await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
+
+  frame.open("demos");
+  const { box } = frame;
+
+  await vi.waitFor(() => expect(box.querySelector('[data-control="permission"]')).not.toBeNull());
+  const composer = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
+  expect(composer.disabled).toBe(false);
+  await typeRequest(box, "Skip the command and summarize");
+  composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+
+  await vi.waitFor(() => expect(sayPayloads).toHaveLength(1));
+  expect(approvePayloads).toEqual([{ job: "dm_wait_1", callId: "call_tool_1", allow: false }]);
+  expect(sayPayloads[0]).toMatchObject({ job: "dm_wait_1", text: "Skip the command and summarize" });
+  await vi.waitFor(() => expect(box.textContent).toContain("Summarized without running the command."));
+
+  (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
+  await vi.waitFor(() => expect(box.querySelector('[data-memory-id="mem_tainted_1"]')).not.toBeNull());
+  expect(box.querySelector('[data-memory-id="mem_tainted_1"]')?.textContent).toContain("Private draft note");
+  expect(box.querySelector('[data-memory-id="mem_tainted_1"]')?.textContent).toContain("Private");
+
+  const addMemoryBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent === "Add") as HTMLButtonElement;
+  addMemoryBtn.click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-memory-form")).not.toBeNull());
+  const topicInput = box.querySelector('.dm-memory-form input[aria-label="Topic"]') as HTMLInputElement;
+  const textInput = box.querySelector('.dm-memory-form textarea[aria-label="Memory"]') as HTMLTextAreaElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(topicInput, "Style");
+  topicInput.dispatchEvent(new Event("input", { bubbles: true }));
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(textInput, "Keep replies under 3 bullets.");
+  textInput.dispatchEvent(new Event("input", { bubbles: true }));
+  const saveMemBtn = [...box.querySelectorAll(".dm-memory-form button")].find((b) => b.textContent === "Save") as HTMLButtonElement;
+  saveMemBtn.click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-drawer")?.textContent).toContain("Keep replies under 3 bullets."));
+
+  const removeTaintedBtn = box.querySelector('[data-memory-id="mem_tainted_1"] button') as HTMLButtonElement;
+  removeTaintedBtn.click();
+  await vi.waitFor(() => expect(box.querySelector('[data-memory-id="mem_tainted_1"]')).toBeNull());
+
+  (box.querySelector('.dm-drawer [aria-label="Settings"]') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="Bot Settings"]')).not.toBeNull());
+  const promptArea = box.querySelector(
+    '[role="dialog"][aria-label="Bot Settings"] textarea[aria-label="Instructions"]',
+  ) as HTMLTextAreaElement;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(promptArea, "Reply concisely in haiku.");
+  promptArea.dispatchEvent(new Event("input", { bubbles: true }));
+  (box.querySelector(".dm-creator-submit") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.prompt).toBe("Reply concisely in haiku."));
+
+  await app.dispose();
+  device.dispose();
+});
+
+test("signed-in resident manages local memories in AgentBrainDrawer even when svc-agent is offline", async () => {
+  await applyLanguages(["en"]);
+  const device = start(demosApp, {
+    me: "did:zu:resident_offline",
+    city: "did:zu:city",
+    residents: ["did:zu:resident_offline"],
+    now: NOW,
+  });
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+
+  const activeRoot = new Context();
+  root = activeRoot;
+  await activeRoot.use(ViewService);
+  await activeRoot.use(renderer);
+  await activeRoot.use(locale);
+  const frame = await framed(activeRoot);
+  await activeRoot.use(client);
+  const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  await app;
+  await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
+
+  frame.open("demos");
+  const { box } = frame;
+
+  await vi.waitFor(() => expect(box.querySelector(".dm-agent-capsule")).not.toBeNull());
+  expect(model.sources.state.getSnapshot().mode).toBe("none");
+
+  (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
+  expect(box.querySelector(".dm-drawer")?.textContent).toContain("Memories");
+
+  const addBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent === "Add") as HTMLButtonElement;
+  expect(addBtn).toBeDefined();
+  addBtn.click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-memory-form")).not.toBeNull());
+
+  const topicInput = box.querySelector('.dm-memory-form input[aria-label="Topic"]') as HTMLInputElement;
+  const textInput = box.querySelector('.dm-memory-form textarea[aria-label="Memory"]') as HTMLTextAreaElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(topicInput, "Local");
+  topicInput.dispatchEvent(new Event("input", { bubbles: true }));
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(textInput, "Save drafts locally first.");
+  textInput.dispatchEvent(new Event("input", { bubbles: true }));
+  const saveBtn = [...box.querySelectorAll(".dm-memory-form button")].find((b) => b.textContent === "Save") as HTMLButtonElement;
+  saveBtn.click();
+
+  await vi.waitFor(() => expect(box.querySelector("[data-memory-id]")?.textContent).toContain("Save drafts locally first."));
+  const removeBtn = box.querySelector("[data-memory-id] button") as HTMLButtonElement;
+  expect(removeBtn.disabled).toBe(false);
+  removeBtn.click();
+  await vi.waitFor(() => expect(box.querySelector("[data-memory-id]")).toBeNull());
 
   await app.dispose();
   device.dispose();

@@ -56,7 +56,7 @@ export function useBotLifecycle({
   }, [createdId, snap.activeBot.id]);
 
   const save = async (input: SaveBotInput): Promise<DemosBot | undefined> => {
-    if (inFlight.current || !snap.canManageCity || snap.busy || snap.cityClosed) return;
+    if (inFlight.current || !snap.me || snap.busy || snap.cityClosed) return;
     inFlight.current = true;
     setSaving(true);
     try {
@@ -79,7 +79,10 @@ export function useBotLifecycle({
   };
 
   const duplicate = (bot: DemosBot) => {
-    if (bot.scope !== "city" || !snap.bots.some((entry) => entry.id === bot.id && entry.updatedAt === bot.updatedAt)) {
+    if (
+      (bot.scope === "city" && !snap.canManageCity) ||
+      !snap.bots.some((entry) => entry.id === bot.id && entry.updatedAt === bot.updatedAt)
+    ) {
       toast(t("This Bot has changed. Reopen it and try again."), true);
       return;
     }
@@ -87,7 +90,7 @@ export function useBotLifecycle({
     void save({
       name: copyName(bot, snap, t),
       icon: encodeBotIconSpec(shape, tone),
-      scope: "city",
+      scope: bot.scope,
       prompt: bot.prompt,
       plugins: bot.plugins,
     });
@@ -143,7 +146,7 @@ export function useBotLifecycle({
             danger
             title={t("Delete “{name}”?", { name: botTitleOf(current.bot, t) })}
             description={
-              current.deviceOnly
+              current.deviceOnly || current.bot.scope === "self"
                 ? t("Only on this device. You can restore it in All Bots.")
                 : t("This deletes the Bot for all coordinators. Conversation and files are kept.")
             }

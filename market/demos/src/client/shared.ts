@@ -33,6 +33,8 @@ export interface DemosFace
     | "saveRoutine"
     | "deleteRoutine"
     | "runRoutine"
+    | "saveMemory"
+    | "deleteMemory"
     | "handoffBot"
     | "runAction"
     | "adopt"

@@ -6,7 +6,7 @@ import type { CalendarEntry } from "./event-calendar.ts";
 export type { AgentDeliverableKind, AgentRoleId };
 
 type DemosMode = "agent" | "none";
-export type DemosScope = "city";
+export type DemosScope = "self" | "city";
 export type AdoptTarget = "post_draft" | "post_note" | "archive_item" | "bulletin_notice";
 type DemosReceiptTarget = AdoptTarget | "plugin_command";
 export type DemosPlanStatus = "pending" | "in_progress" | "done" | "skipped";
@@ -241,6 +241,19 @@ export const DEFAULT_CITY_BOTS: readonly DemosBot[] = [
     name: "Pol",
     icon: "tholos:emerald",
     scope: "city",
+    role: "general",
+    prompt: "",
+    plugins: [],
+    updatedAt: 0,
+  },
+];
+
+export const DEFAULT_PERSONAL_BOTS: readonly DemosBot[] = [
+  {
+    id: "pol",
+    name: "Pol",
+    icon: "tholos:emerald",
+    scope: "self",
     role: "general",
     prompt: "",
     plugins: [],
