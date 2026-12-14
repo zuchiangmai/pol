@@ -9,6 +9,7 @@ import type {
   Echo,
   EchoAddLinkOptions,
   EchoEventReport,
+  EchoIdentityInput,
   EchoJudgeMeta,
   EchoMentionRole,
   EchoPref,
@@ -23,7 +24,7 @@ import type {
 import { echoCodeMap, WatchReportView } from "./event.tsx";
 import { SettingsSheet } from "./sheets-admin.tsx";
 import type { EchoStoreProps } from "./store.ts";
-import { EchoWorkbench, NewProfileSheet } from "./workbench.tsx";
+import { EchoWorkbench, EditProfileSheet, NewProfileSheet } from "./workbench.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./echo.css";
 
@@ -34,6 +35,8 @@ export interface EchoFace {
   setPref(key: "period" | "sort" | "intro", value: string | boolean): Promise<void>;
   saveSeed(eventId: string, patch: Partial<EchoSeed>): Promise<void>;
   saveWatch(input: EchoWatchInput, existingId?: string): Promise<string>;
+  deleteWatch(targetId: string): Promise<void>;
+  bindIdentity(input: EchoIdentityInput): Promise<{ readonly acct: string; readonly key: string }>;
   saveEventStructure(
     targetId: string,
     patch: { readonly steps?: readonly EchoProcessStep[]; readonly viewpoints?: readonly EchoViewpoint[] },
@@ -107,7 +110,8 @@ export function EchoPage(props: EchoProps): ReactNode {
   );
   const line = renderFactorySlot("city.line", {});
 
-  const routeKind: "" | "accounts" | "posts" = kind === "accounts" ? "accounts" : kind === "posts" ? "posts" : "";
+  const routeKind: "" | "accounts" | "posts" | "people" =
+    kind === "accounts" ? "accounts" : kind === "posts" ? "posts" : kind === "people" ? "people" : "";
 
   const body = !city ? (
     echoLoaded ? (
@@ -131,6 +135,7 @@ export function EchoPage(props: EchoProps): ReactNode {
       {line}
       {body}
       {city && kind === "new" && !closed && viewerRole !== "visitor" ? <NewProfileSheet {...props} /> : null}
+      {city && kind === "edit" && !closed && viewerRole !== "visitor" ? <EditProfileSheet {...props} targetId={id} /> : null}
       {city && steward && kind === "settings" && !closed ? <SettingsSheet {...props} /> : null}
     </div>
   );

@@ -93,6 +93,7 @@ const PLATFORM_NAMES: Readonly<Record<string, string>> = {
   tavily: "Tavily Web",
   exa: "Exa Web",
   ins: "Instagram",
+  telegram: "Telegram",
   web: "Web Article",
 };
 

@@ -6,6 +6,8 @@ import {
   type DomainCalendarSnap,
   derive,
   domainCalendarOf,
+  evalPersonCohort,
+  foldCohorts,
   type Happening,
   Hidden,
   hostsOf,
@@ -16,6 +18,7 @@ import {
   newKey,
   type PAGE_SERVICES,
   ref,
+  resolveCardContacts,
   resolveCityDid,
   reviewersOf,
   sameData,
@@ -23,7 +26,15 @@ import {
 } from "@pol/app-kit";
 import { ECHO_CHANNELS, type EchoChannelId, type EchoProviderId } from "@pol/contract/svc/echo";
 import { type EchoCommandOps, echoCommands } from "./commands.ts";
-import { deriveEchoFollowup, discoverUntrackedPostAccounts, EMPTY_SENTIMENT, liveSummaryOf, sentimentSummaryOf } from "./followup.ts";
+import {
+  deriveEchoFollowup,
+  derivePeopleGraph,
+  discoverUntrackedPostAccounts,
+  EMPTY_SENTIMENT,
+  liveSummaryOf,
+  sentimentSummaryOf,
+} from "./followup.ts";
+import { identityKeyOf, isPublicPlatformHost, normalizeAccountInput, normalizeStoredHandle, toAcctUri } from "./identity.ts";
 import {
   categoryBandOf,
   cityRipplesOf,
@@ -45,10 +56,13 @@ import {
   type EchoAddLinkOptions,
   type EchoChannelStatus,
   type EchoCover,
+  type EchoCreatorHandle,
   type EchoCreatorWatchView,
+  type EchoDomainSnapshot,
   type EchoEvent,
   type EchoEventReport,
   type EchoEventWatchView,
+  type EchoIdentityInput,
   type EchoJobView,
   type EchoJudgeMeta,
   type EchoMentionRole,
@@ -74,6 +88,8 @@ import {
 import { queriesOf, suggestPrompt, termsOf } from "./plan.ts";
 import {
   type CreatorHandleBody,
+  Identities,
+  type IdentityBody,
   Judges,
   type LocalNote,
   type MentionBody,
@@ -91,7 +107,10 @@ import {
 } from "./records.ts";
 import { echoUnit } from "./units.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data", "svc.echo" | "svc.link" | "svc.ai" | "domain.events">;
+type Ctx = AppContext<
+  (typeof PAGE_SERVICES)[number] | "data",
+  "svc.echo" | "svc.link" | "svc.ai" | "domain.events" | "domain.card" | "domain.who"
+>;
 
 interface LinkFacts {
   readonly at?: number;
@@ -164,6 +183,7 @@ const EMPTY: Echo = {
   myEvents: [],
   untrackedEvents: [],
   residents: [],
+  badgeOptions: [],
   reports: new Map(),
   watches: [],
   watchReports: new Map(),
@@ -179,6 +199,7 @@ const EMPTY: Echo = {
   accounts: [],
   contents: [],
   topics: [],
+  people: [],
   sentiment: EMPTY_SENTIMENT,
   discoveredAccounts: [],
 };
@@ -215,6 +236,7 @@ function kept(was: Echo, next: Echo): Echo {
     myEvents: keepRef(was.myEvents, next.myEvents),
     untrackedEvents: keepRef(was.untrackedEvents, next.untrackedEvents),
     residents: keepRef(was.residents, next.residents),
+    ...(next.badgeOptions !== undefined ? { badgeOptions: keepRef(was.badgeOptions ?? [], next.badgeOptions) } : {}),
     reports: keptMap(was.reports, next.reports),
     watches: keepRef(was.watches, next.watches),
     watchReports: keptMap(was.watchReports, next.watchReports),
@@ -226,6 +248,7 @@ function kept(was: Echo, next: Echo): Echo {
     ...(next.accounts !== undefined ? { accounts: keepRef(was.accounts ?? [], next.accounts) } : {}),
     ...(next.contents !== undefined ? { contents: keepRef(was.contents ?? [], next.contents) } : {}),
     ...(next.topics !== undefined ? { topics: keepRef(was.topics ?? [], next.topics) } : {}),
+    ...(next.people !== undefined ? { people: keepRef(was.people ?? [], next.people) } : {}),
     ...(next.sentiment !== undefined ? { sentiment: keepRef(was.sentiment ?? EMPTY_SENTIMENT, next.sentiment) } : {}),
     ...(next.discoveredAccounts !== undefined
       ? { discoveredAccounts: keepRef(was.discoveredAccounts ?? [], next.discoveredAccounts) }
@@ -392,14 +415,35 @@ function cleanViewpoints(vps: readonly EchoViewpoint[] | undefined): ViewpointBo
   return out;
 }
 
-function cleanHandles(handles: readonly CreatorHandleBody[] | undefined): CreatorHandleBody[] {
+function cleanHandles(handles: readonly EchoCreatorHandle[] | undefined): CreatorHandleBody[] {
   const out: CreatorHandleBody[] = [];
-  for (const h of (handles ?? []).slice(0, 16)) {
+  const seen = new Set<string>();
+  for (const h of (handles ?? []).slice(0, 24)) {
     const pf = h.pf.trim().slice(0, 24);
-    const handle = h.handle.trim().replace(/^@/, "").slice(0, 120);
-    const url = h.url?.trim().slice(0, 600);
-    if (!pf || !handle) continue;
-    out.push({ pf, handle, ...(url ? { url } : {}) });
+    const rawHandle = h.handle.trim().replace(/^@/, "").slice(0, 160);
+    if (!pf && !rawHandle && !h.url && !h.acct) continue;
+    const std = normalizeStoredHandle({
+      pf,
+      handle: rawHandle,
+      ...(h.acct ? { acct: h.acct.trim().slice(0, 260) } : {}),
+      ...(h.id ? { id: h.id.trim().slice(0, 160) } : {}),
+      ...(h.url ? { url: h.url.trim().slice(0, 600) } : {}),
+      ...(h.mode ? { mode: h.mode } : {}),
+      ...(h.trust ? { trust: h.trust } : {}),
+    });
+    if (!std.pf || !std.handle) continue;
+    const key = identityKeyOf(std.pf, std.handle);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      pf: std.pf,
+      handle: std.handle,
+      ...(std.acct ? { acct: std.acct } : {}),
+      ...(std.id ? { id: std.id } : {}),
+      ...(std.url ? { url: std.url } : {}),
+      ...(std.mode ? { mode: std.mode } : {}),
+      ...(std.trust ? { trust: std.trust } : {}),
+    });
   }
   return out;
 }
@@ -707,6 +751,129 @@ export function echoOf(ctx: Ctx): EchoModel {
       const watchSummaries: EchoWatchSummary[] = [];
       const coveredEventRefs = new Set<string>();
 
+      const cohortsFolded = foldCohorts(view, {
+        badges: data.badgeDefs,
+        grants: data.badgeGrants,
+        cohorts: data.cohortDefs,
+        events: allCalendar,
+        now,
+      });
+      const badgeOptions = cohortsFolded.badges.map((b) => ({ id: `badge:${b.slug}`, title: b.title }));
+
+      const cardNameByDid = new Map<string, string>();
+      const cardAccountsByDid = new Map<string, EchoCreatorHandle[]>();
+      const latestCardByDid = new Map<string, (typeof data.siteCards)[number]>();
+      for (const c of [...data.siteCards].sort((a, b) => a.at - b.at)) {
+        const by = resolveCityDid(view, c.by);
+        if (!residents.has(by) && !coordinators.has(by)) continue;
+        if (c.key === "main" || !latestCardByDid.has(by)) latestCardByDid.set(by, c);
+      }
+      for (const [did, c] of latestCardByDid) {
+        if (c.body.name?.trim()) cardNameByDid.set(did, c.body.name.trim());
+        const handles: EchoCreatorHandle[] = [];
+        const seenKeys = new Set<string>();
+        for (const contact of resolveCardContacts(c.body.links)) {
+          let norm: ReturnType<typeof normalizeAccountInput> | undefined;
+          if (contact.mode === "open") {
+            norm = normalizeAccountInput(contact.href);
+          } else if (contact.mode === "copy" && (contact.kind === "x" || contact.kind === "github" || contact.kind === "telegram")) {
+            norm = normalizeAccountInput(`${contact.kind}:${contact.value}`);
+          }
+          const nh = norm?.handle;
+          if (!nh || nh.pf === "web") continue;
+          const k = identityKeyOf(nh.pf, nh.handle);
+          if (seenKeys.has(k)) continue;
+          seenKeys.add(k);
+          handles.push({ ...nh, trust: "self" });
+        }
+        if (handles.length > 0) cardAccountsByDid.set(did, handles);
+      }
+
+      const identitiesByKey = new Map<string, Item<IdentityBody>[]>();
+      for (const idItem of data.identities) {
+        const by = resolveCityDid(view, idItem.by);
+        if (by !== to && !coordinators.has(by) && !residents.has(by)) continue;
+        const list = identitiesByKey.get(idItem.key) ?? [];
+        list.push(idItem);
+        identitiesByKey.set(idItem.key, list);
+      }
+      const explicitIdentities: {
+        readonly pf: string;
+        readonly handle: string;
+        readonly acct: string;
+        readonly id?: string;
+        readonly url?: string;
+        readonly actorDid?: string;
+        readonly actorName?: string;
+        readonly trust: "self" | "steward" | "observed";
+      }[] = [];
+      for (const records of identitiesByKey.values()) {
+        const sorted = [...records].sort((a, b) => a.at - b.at);
+        const hasAuthoritative = sorted.some((r) => {
+          const by = resolveCityDid(view, r.by);
+          const actor = r.body.actorDid ? resolveCityDid(view, r.body.actorDid) : undefined;
+          return by === to || coordinators.has(by) || (actor !== undefined && actor === by);
+        });
+        const candidates = hasAuthoritative
+          ? sorted.filter((r) => {
+              const by = resolveCityDid(view, r.by);
+              const actor = r.body.actorDid ? resolveCityDid(view, r.body.actorDid) : undefined;
+              return by === to || coordinators.has(by) || (actor !== undefined && actor === by);
+            })
+          : sorted;
+        const latestId = candidates.at(-1);
+        if (!latestId || latestId.body.off === true) continue;
+        const by = resolveCityDid(view, latestId.by);
+        const actorDid = latestId.body.actorDid ? resolveCityDid(view, latestId.body.actorDid) : undefined;
+        const std = normalizeStoredHandle(latestId.body);
+        explicitIdentities.push({
+          pf: std.pf,
+          handle: std.handle,
+          acct: std.acct ?? toAcctUri(std.pf, std.handle),
+          ...(std.id ? { id: std.id } : {}),
+          ...(std.url ? { url: std.url } : {}),
+          ...(actorDid ? { actorDid } : {}),
+          ...(latestId.body.actorName ? { actorName: latestId.body.actorName } : {}),
+          trust: actorDid !== undefined && actorDid === by ? "self" : "steward",
+        });
+      }
+
+      const curators = new Set(view.holders.curator);
+      const inviters = new Set(view.holders.inviter);
+      const allKnownPeopleDids = new Set([...residents, ...coordinators, ...curators, ...inviters]);
+      const rolesByDid = new Map<string, readonly string[]>();
+      for (const did of allKnownPeopleDids) {
+        const rs: string[] = [];
+        if (coordinators.has(did)) rs.push("coordinator");
+        if (curators.has(did)) rs.push("curator");
+        if (inviters.has(did)) rs.push("inviter");
+        if (residents.has(did)) rs.push("resident");
+        for (const b of cohortsFolded.badges) {
+          if (evalPersonCohort({ op: "atom", id: `badge:${b.slug}` }, cohortsFolded, did)) {
+            rs.push(`badge:${b.slug}`);
+          }
+        }
+        rolesByDid.set(did, rs);
+      }
+
+      const personMatchesRole = (did: string, roleToken: string): boolean => {
+        const trimmed = roleToken.trim();
+        if (!trimmed) return false;
+        const clean = trimmed.replace(/^city:/, "");
+        if (clean === "coordinator") return coordinators.has(did);
+        if (clean === "curator") return curators.has(did);
+        if (clean === "inviter") return inviters.has(did);
+        if (clean === "builder") return coordinators.has(did) || curators.has(did) || inviters.has(did);
+        if (clean === "resident") return residents.has(did);
+        if (trimmed.startsWith("badge:")) {
+          return evalPersonCohort({ op: "atom", id: `badge:${trimmed.slice(6)}` }, cohortsFolded, did);
+        }
+        if (trimmed.startsWith("cohort:")) {
+          return evalPersonCohort({ op: "ref", cohort: trimmed.slice(7) }, cohortsFolded, did);
+        }
+        return false;
+      };
+
       const watchesByKey = new Map<string, Item<WatchBody>[]>();
       for (const w of data.watches) {
         const list = watchesByKey.get(w.key) ?? [];
@@ -716,30 +883,34 @@ export function echoOf(ctx: Ctx): EchoModel {
 
       for (const [watchKey, rawRecords] of watchesByKey) {
         const isAuthorizedSigner = (item: Item<WatchBody>): boolean => {
-          if (coordinators.has(item.by)) return true;
+          const by = resolveCityDid(view, item.by);
+          if (coordinators.has(by)) return true;
           if (item.body.kind === "event") {
             const linkedHosts = item.body.eventRef ? (evHostsByRef.get(item.body.eventRef) ?? []) : [];
-            return linkedHosts.includes(item.by);
+            return linkedHosts.includes(by);
           }
           const targetDid = item.body.did ? resolveCityDid(view, item.body.did) : undefined;
-          return residents.has(item.by) && targetDid !== undefined && targetDid === item.by;
+          return residents.has(by) && (targetDid === undefined || targetDid === by);
         };
 
         const valid = rawRecords.filter(isAuthorizedSigner).sort((a, b) => a.at - b.at);
         const first = valid[0];
         if (!first) continue;
 
+        const ownerDid = resolveCityDid(view, first.by);
         const scoped = valid.filter((item) => {
-          if (coordinators.has(item.by)) return true;
+          const by = resolveCityDid(view, item.by);
+          if (coordinators.has(by)) return true;
           if (first.body.kind === "creator") {
             if (item.body.kind !== "creator") return false;
             const firstTarget = first.body.did ? resolveCityDid(view, first.body.did) : undefined;
             const itemTarget = item.body.did ? resolveCityDid(view, item.body.did) : undefined;
-            return itemTarget === firstTarget && item.by === firstTarget;
+            if (itemTarget !== undefined && itemTarget !== firstTarget && itemTarget !== by) return false;
+            return by === ownerDid || (firstTarget !== undefined && by === firstTarget);
           }
           const linkedRef = first.body.eventRef;
           const linkedHosts = linkedRef ? (evHostsByRef.get(linkedRef) ?? []) : [];
-          return linkedHosts.includes(item.by);
+          return linkedHosts.includes(by);
         });
 
         const latestWatch = scoped.at(-1);
@@ -841,9 +1012,52 @@ export function echoOf(ctx: Ctx): EchoModel {
           });
         } else {
           const creatorDid = body.did ? resolveCityDid(view, body.did) : undefined;
-          const managers = new Set([...coordinators, ...(creatorDid && residents.has(creatorDid) ? [creatorDid] : [])]);
-          const canManage = me !== undefined && (isSteward || managers.has(me));
+          const stewardDids = (body.stewards ?? []).map((d) => resolveCityDid(view, d)).filter((d) => allKnownPeopleDids.has(d));
+          const stewardRoles = body.stewardRoles ?? [];
+          const roleHolders: string[] = [];
+          if (stewardRoles.length > 0 || body.stewardCohort) {
+            for (const candDid of allKnownPeopleDids) {
+              if (
+                stewardRoles.some((rt) => personMatchesRole(candDid, rt)) ||
+                (body.stewardCohort !== undefined && evalPersonCohort(body.stewardCohort, cohortsFolded, candDid))
+              ) {
+                roleHolders.push(candDid);
+              }
+            }
+          }
+          const managers = new Set([
+            ...coordinators,
+            ...(allKnownPeopleDids.has(ownerDid) ? [ownerDid] : []),
+            ...(creatorDid && residents.has(creatorDid) ? [creatorDid] : []),
+            ...stewardDids,
+            ...roleHolders,
+          ]);
+          const canEditProfile = me !== undefined && (isSteward || me === ownerDid || (creatorDid !== undefined && me === creatorDid));
+          const canManage = me !== undefined && (canEditProfile || managers.has(me));
           const canAddLink = canManage;
+
+          const mergedHandles: EchoCreatorHandle[] = [];
+          const seenHandleKeys = new Set<string>();
+          const pushHandle = (rawH: EchoCreatorHandle) => {
+            if (mergedHandles.length >= 24) return;
+            const std = normalizeStoredHandle(rawH);
+            if (!std.pf || !std.handle) return;
+            const hk = identityKeyOf(std.pf, std.handle);
+            if (seenHandleKeys.has(hk)) return;
+            seenHandleKeys.add(hk);
+            mergedHandles.push(std);
+          };
+          for (const h of body.handles) pushHandle(h);
+          if (body.memberCohort) {
+            for (const memberDid of allKnownPeopleDids) {
+              if (!evalPersonCohort(body.memberCohort, cohortsFolded, memberDid)) continue;
+              for (const ch of cardAccountsByDid.get(memberDid) ?? []) pushHandle(ch);
+              for (const ex of explicitIdentities) {
+                if (ex.actorDid === memberDid) pushHandle(ex);
+              }
+            }
+          }
+          const cleanDomains = (body.domains ?? []).filter((d) => !isPublicPlatformHost(d));
 
           const creatorPostReceipts = creatorDid
             ? postNotes.flatMap((n) => {
@@ -855,7 +1069,7 @@ export function echoOf(ctx: Ctx): EchoModel {
                   const handle = r.handle?.toLowerCase().replace(/^@/, "");
                   if (
                     !credited &&
-                    (!handle || !body.handles.some((h) => h.pf === r.platform && h.handle.toLowerCase().replace(/^@/, "") === handle))
+                    (!handle || !mergedHandles.some((h) => h.pf === r.platform && h.handle.toLowerCase().replace(/^@/, "") === handle))
                   )
                     return [];
                   return [
@@ -878,8 +1092,8 @@ export function echoOf(ctx: Ctx): EchoModel {
             targetId: watchKey,
             start: null,
             zone,
-            ownAccounts: body.handles.map((h) => h.handle),
-            ownDomains: body.domains ?? [],
+            ownAccounts: mergedHandles.map((h) => h.handle),
+            ownDomains: cleanDomains,
             managers,
             mentions: data.mentions,
             judges: data.judges,
@@ -908,13 +1122,19 @@ export function echoOf(ctx: Ctx): EchoModel {
             kind: "creator",
             id: watchKey,
             polis: to,
+            ownerDid,
             title: body.title,
             about: body.about ?? "",
             roleLabel: body.roleLabel ?? "创作者",
             ...(creatorDid ? { did: creatorDid } : {}),
-            handles: body.handles,
-            domains: body.domains ?? [],
+            handles: mergedHandles,
+            domains: cleanDomains,
+            ...(stewardDids.length > 0 ? { stewards: stewardDids } : {}),
+            ...(stewardRoles.length > 0 ? { stewardRoles } : {}),
+            ...(body.stewardCohort ? { stewardCohort: body.stewardCohort } : {}),
+            ...(body.memberCohort ? { memberCohort: body.memberCohort } : {}),
             canManage,
+            canEditProfile,
             canAddLink,
             terms: body.terms,
             exclude: body.exclude ?? [],
@@ -1060,7 +1280,7 @@ export function echoOf(ctx: Ctx): EchoModel {
         })
         .map((did) => {
           const handle = gardenHandleByDid.get(did);
-          const name = view.openSeats?.[did];
+          const name = cardNameByDid.get(did) || view.openSeats?.[did];
           return { did, ...(handle ? { handle } : {}), ...(name ? { name } : {}) };
         });
 
@@ -1074,6 +1294,14 @@ export function echoOf(ctx: Ctx): EchoModel {
 
       siblingTitles = new Map(allCalendar.map((h) => [h.ref, h.body.title]));
       const followup = deriveEchoFollowup(watchReports, reports);
+      const peopleGraph = derivePeopleGraph({
+        residents: residentOptions,
+        rolesByDid,
+        cardAccountsByDid,
+        explicitIdentities,
+        watchReports,
+        eventReports: reports,
+      });
       const visiblePostReceipts = postNotes
         .filter((n) => isSteward || (me !== undefined && resolveCityDid(view, n.by) === me))
         .flatMap((n) => (n.body.receipts ?? []).filter((r) => isCreditUrl(r.url)));
@@ -1091,6 +1319,7 @@ export function echoOf(ctx: Ctx): EchoModel {
         myEvents,
         untrackedEvents,
         residents: residentOptions,
+        badgeOptions,
         reports,
         watches: watchSummaries,
         watchReports,
@@ -1106,12 +1335,41 @@ export function echoOf(ctx: Ctx): EchoModel {
         accounts: followup.accounts,
         contents: followup.contents,
         topics: followup.topics,
+        people: peopleGraph.people,
         sentiment: followup.sentiment,
         discoveredAccounts,
       });
       return last;
     },
   );
+
+  let lastDomain: EchoDomainSnapshot = { accountsByDid: {}, people: [], eventEchoes: {}, workEchoes: {} };
+  const domainGraph = derive([echo], (snap): EchoDomainSnapshot => {
+    if (snap.loaded !== true) return lastDomain;
+    const people = snap.people ?? [];
+    const accountsByDid: Record<string, readonly EchoCreatorHandle[]> = {};
+    for (const p of people) {
+      if (p.did && p.identities.length > 0) accountsByDid[p.did] = p.identities;
+    }
+    const eventEchoes: Record<
+      string,
+      { readonly mentions: number; readonly authors: number; readonly eng: number; readonly views: number }
+    > = {};
+    for (const [id, r] of snap.reports) {
+      eventEchoes[id] = {
+        mentions: r.outward.mentions,
+        authors: r.outward.authors,
+        eng: r.outward.eng,
+        views: r.outward.views,
+      };
+    }
+    const workEchoes: Record<string, { readonly replies: number; readonly eng: number; readonly views: number }> = {};
+    for (const c of snap.contents ?? []) {
+      workEchoes[c.url] = { replies: c.replyCount, eng: c.eng + c.replyEng, views: c.views };
+    }
+    lastDomain = keepRef(lastDomain, { accountsByDid, people, eventEchoes, workEchoes });
+    return lastDomain;
+  });
 
   let lastRecap: EchoRecap = { loaded: false, rows: new Map() };
   const recap = derive([echo, slice, slice.status, ctx.city.source, calendarSource], (snap, data, status, view, cal): EchoRecap => {
@@ -1290,7 +1548,11 @@ export function echoOf(ctx: Ctx): EchoModel {
       if (!title) throw new Error(REFUSED.badTitle);
 
       if (existingId) {
-        requireWatchManager(existingId);
+        const existing = requireWatch(existingId);
+        const canEdit = existing.kind === "creator" ? Boolean(existing.canEditProfile ?? existing.canManage) : existing.canManage;
+        if (!me || !canEdit || existing.polis !== view.did) {
+          throw new Error(existing.kind === "creator" ? REFUSED.creatorOrCoord : REFUSED.hostOrCoord);
+        }
       }
 
       const terms = cleanStrings(input.terms.length > 0 ? input.terms : [title], 60, 12);
@@ -1332,19 +1594,22 @@ export function echoOf(ctx: Ctx): EchoModel {
         };
         await Watches.put(ctx.store, { key: watchKey, to: view.did, body });
       } else {
-        const targetDid = input.did?.trim().slice(0, 120);
+        const rawDid = input.did?.trim().slice(0, 120);
+        const targetDid = rawDid ? resolveCityDid(view, rawDid) : undefined;
         if (!isSteward) {
-          if (!isResident || !me || !targetDid || targetDid !== me) {
+          if (!isResident || !me || (targetDid !== undefined && targetDid !== me)) {
             throw new Error(REFUSED.creatorOrCoord);
           }
         }
         const handles = cleanHandles(input.handles);
-        const safeHandles = handles.length > 0 || targetDid ? handles : [{ pf: "web", handle: title.slice(0, 60) }];
+        const safeHandles = handles.length > 0 || targetDid || input.memberCohort ? handles : [{ pf: "web", handle: title.slice(0, 60) }];
         const creatorSources =
           input.sources && input.sources.length > 0
             ? sources
             : cleanStrings([...handleChannelsOf(safeHandles), ...DEFAULT_SOURCES], 24, 30);
-        const domains = cleanStrings(input.domains, 120, 8);
+        const domains = cleanStrings(input.domains, 120, 8).filter((d) => !isPublicPlatformHost(d));
+        const stewards = cleanStrings(input.stewards, 120, 16);
+        const stewardRoles = cleanStrings(input.stewardRoles, 64, 12);
         const body: WatchBody = {
           kind: "creator",
           title,
@@ -1353,6 +1618,10 @@ export function echoOf(ctx: Ctx): EchoModel {
           ...(targetDid ? { did: targetDid } : {}),
           handles: safeHandles,
           ...(domains.length > 0 ? { domains } : {}),
+          ...(stewards.length > 0 ? { stewards } : {}),
+          ...(stewardRoles.length > 0 ? { stewardRoles } : {}),
+          ...(input.stewardCohort ? { stewardCohort: input.stewardCohort } : {}),
+          ...(input.memberCohort ? { memberCohort: input.memberCohort } : {}),
           terms,
           ...(exclude.length > 0 ? { exclude } : {}),
           ...(queries.length > 0 ? { queries } : {}),
@@ -1363,6 +1632,62 @@ export function echoOf(ctx: Ctx): EchoModel {
 
       await unitReady(slice);
       return watchKey;
+    },
+
+    async deleteWatch(targetId) {
+      await unitReady(slice);
+      const view = ctx.city.source.getSnapshot();
+      const w = requireWatch(targetId);
+      const canDelete =
+        w.kind === "creator" ? Boolean(w.canEditProfile ?? w.canManage) : Boolean(view.me && view.roles.includes("coordinator"));
+      if (!view.me || !canDelete || w.polis !== view.did) {
+        throw new Error(w.kind === "creator" ? REFUSED.creatorOrCoord : REFUSED.coordinator);
+      }
+      const prev = slice
+        .getSnapshot()
+        .watches.filter((x) => x.key === targetId)
+        .sort((a, b) => a.at - b.at)
+        .at(-1);
+      if (!prev) throw new Error(REFUSED.unknownEvent);
+      await Watches.put(ctx.store, {
+        key: targetId,
+        to: w.polis,
+        body: { ...prev.body, off: true },
+      });
+      await unitReady(slice);
+    },
+
+    async bindIdentity(input: EchoIdentityInput) {
+      await unitReady(slice);
+      const view = ctx.city.source.getSnapshot();
+      const me = view.me;
+      if (!me) throw new Error(REFUSED.signIn);
+      const isSteward = view.roles.includes("coordinator");
+      if (!isSteward && !view.residents.includes(me)) throw new Error(REFUSED.resident);
+      const norm = normalizeAccountInput(input.acct || input.url || "");
+      const h = norm.handle;
+      if (!h) throw new Error(REFUSED.badUrl);
+      const acct = h.acct ?? toAcctUri(h.pf, h.handle);
+      const key = identityKeyOf(h.pf, h.handle);
+      const actorDid = input.actorDid?.trim() ? resolveCityDid(view, input.actorDid.trim()) : undefined;
+      const actorName = input.actorName?.trim().slice(0, 120);
+      const url = (input.url?.trim() || h.url || "").slice(0, 600);
+      const extId = (input.id?.trim() || h.id || "").slice(0, 160);
+      const body: IdentityBody = {
+        pf: h.pf,
+        handle: h.handle,
+        acct,
+        ...(extId ? { id: extId } : {}),
+        ...(url ? { url } : {}),
+        ...(actorDid ? { actorDid } : {}),
+        ...(actorName ? { actorName } : {}),
+        ...(h.mode ? { mode: h.mode } : {}),
+        trust: actorDid !== undefined && actorDid === me ? "self" : "steward",
+        ...(input.off ? { off: true } : {}),
+      };
+      await Identities.put(ctx.store, { key, to: view.did, body });
+      await unitReady(slice);
+      return { acct, key };
     },
 
     async saveEventStructure(targetId, patch) {
@@ -1400,9 +1725,7 @@ export function echoOf(ctx: Ctx): EchoModel {
       const w = requireWatch(targetId);
 
       if (w.kind === "creator") {
-        const creatorDid = w.did ? resolveCityDid(view, w.did) : undefined;
-        const isCreatorSelf = view.residents.includes(view.me) && creatorDid !== undefined && creatorDid === view.me;
-        if (!view.roles.includes("coordinator") && !isCreatorSelf) {
+        if (!w.canAddLink) {
           throw new Error(REFUSED.creatorOrCoord);
         }
       } else if (!view.residents.includes(view.me) && !view.roles.includes("coordinator")) {
@@ -1638,8 +1961,8 @@ export function echoOf(ctx: Ctx): EchoModel {
 
     async listenWatch(watchId, maxCalls) {
       await unitReady(slice);
-      requireCoordinator();
-      const w = requireWatch(watchId);
+      const view = ctx.city.source.getSnapshot();
+      const w = view.roles.includes("coordinator") ? requireWatch(watchId) : requireWatchManager(watchId);
       const linkedRef = w.kind === "event" ? (w.eventRef ?? w.id) : w.id;
       const linkedReport = echo.getSnapshot().reports.get(linkedRef);
       if (linkedReport?.event.scope === "link") throw new Error(REFUSED.privateEvent);
@@ -1675,7 +1998,10 @@ export function echoOf(ctx: Ctx): EchoModel {
               ...(w.exclude.length > 0 ? { exclude: [...w.exclude] } : {}),
               accounts: w.handles.map((h) => `${h.pf}:${h.handle}`),
               ...(w.domains.length > 0 ? { domains: [...w.domains] } : {}),
-              links: w.handles.map((h) => h.url ?? "").filter(Boolean),
+              links: w.handles
+                .filter((h) => h.mode !== "link_only")
+                .map((h) => h.url ?? "")
+                .filter(Boolean),
               queries: [...w.queries],
               channels: [...new Set([...handleChannelsOf(w.handles), ...sourcesOf(w.sources)])],
               max: Math.max(1, Math.min(200, Math.round(maxCalls))),
@@ -1685,7 +2011,10 @@ export function echoOf(ctx: Ctx): EchoModel {
     },
 
     async stop(targetId) {
-      requireCoordinator();
+      const view = ctx.city.source.getSnapshot();
+      if (!view.roles.includes("coordinator")) {
+        requireWatchManager(targetId);
+      }
       const svcEcho = ctx["svc.echo"];
       if (!svcEcho) throw new Error(REFUSED.noService);
       const res = await svcEcho.call("stop", { event: targetId });
@@ -1746,6 +2075,7 @@ export function echoOf(ctx: Ctx): EchoModel {
 
   return {
     sources: { echo, pref, recap },
+    domainGraph,
     commands,
     pollJob,
   };

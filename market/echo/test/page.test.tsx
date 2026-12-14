@@ -121,6 +121,11 @@ async function draw(sub: string, echoState: Echo = makeCoordinatorEcho(), overri
       asked.push(["saveWatch", ...args]);
       return "did:zu:coord~new-watch";
     },
+    deleteWatch: async (...args: unknown[]) => void asked.push(["deleteWatch", ...args]),
+    bindIdentity: async (...args: unknown[]) => {
+      asked.push(["bindIdentity", ...args]);
+      return { acct: "acct:test@x.com", key: "x:test" };
+    },
     saveEventStructure: async (...args: unknown[]) => void asked.push(["saveEventStructure", ...args]),
     addLink: async (...args: unknown[]) => void asked.push(["addLink", ...args]),
     judge: async (...args: unknown[]) => void asked.push(["judge", ...args]),
@@ -299,12 +304,116 @@ test("first-open empty state imports discovered Post accounts in one tap and cre
   expect(savedInput?.kind).toBe("creator");
   expect(savedInput?.title).toBe("林玛雅 Maya Lin");
   expect(savedInput?.roleLabel).toBe("Person");
-  expect(savedInput?.handles).toContainEqual({
-    pf: "xhs",
-    handle: "mayalin",
-    url: "https://www.xiaohongshu.com/user/profile/mayalin",
-  });
+  expect(savedInput?.handles).toContainEqual(
+    expect.objectContaining({
+      pf: "xhs",
+      handle: "mayalin",
+      acct: "acct:mayalin@xiaohongshu.com",
+      url: "https://www.xiaohongshu.com/user/profile/mayalin",
+    }),
+  );
   expect(went).toContain("/echo");
+});
+
+test("ProfileForm normalizes Instagram & WeChat __biz URLs, delegates stewards/roles, edits & deletes profiles, and renders People graph", async () => {
+  const base = makeCoordinatorEcho();
+  const stateWithPeople: Echo = {
+    ...base,
+    residents: [
+      { did: "did:zu:alice", name: "Alice Chen", handle: "alice" },
+      { did: "did:zu:bob", name: "Bob Builder", handle: "bob" },
+    ],
+    people: [
+      {
+        id: "did:zu:bob",
+        did: "did:zu:bob",
+        name: "Bob Builder",
+        handle: "bob",
+        resident: true,
+        roles: ["resident"],
+        identities: [{ pf: "github", handle: "bobbuilder", acct: "acct:bobbuilder@github.com", trust: "self" }],
+        ownPostCount: 3,
+        replyCount: 5,
+        views: 4200,
+        eng: 180,
+      },
+      {
+        id: "ext:acct:guest_writer@x.com",
+        name: "guest_writer",
+        resident: false,
+        roles: [],
+        identities: [{ pf: "x", handle: "guest_writer", acct: "acct:guest_writer@x.com", trust: "observed" }],
+        ownPostCount: 0,
+        replyCount: 2,
+        views: 0,
+        eng: 24,
+      },
+    ],
+  };
+
+  const { asked: createAsked } = await draw("new", stateWithPeople);
+  const createSheet = document.body.querySelector("[role='dialog']") ?? document.body;
+  const nameIn = createSheet.querySelector<HTMLInputElement>('input[placeholder="ZuChiangMai"]');
+  const accIn = createSheet.querySelector<HTMLInputElement>('input[placeholder="主页链接或 @账号名"]');
+  const addBtns = () => [...createSheet.querySelectorAll<HTMLButtonElement>("button.ec-btn")].filter((b) => b.textContent === "添加");
+
+  if (nameIn) await fillInput(nameIn, "Longevity Chiang Mai");
+  if (accIn) await fillInput(accIn, "https://www.instagram.com/zuzalulongevitycnx/");
+  await press(addBtns()[0]);
+  if (accIn)
+    await fillInput(accIn, "https://mp.weixin.qq.com/s?__biz=Mzg4MDkxMDAyNg==&mid=2247486204&idx=1&sn=7f0534bb0d7eb6ba909633d51bc3ca06");
+  await press(addBtns()[0]);
+
+  expect(createSheet.textContent).toContain("@zuzalulongevitycnx");
+  expect(createSheet.textContent).toContain("@biz-3880910026");
+
+  const curatorChip = [...createSheet.querySelectorAll<HTMLButtonElement>("button.ec-chip")].find((b) => b.textContent !== "");
+  if (curatorChip) await press(curatorChip);
+
+  const saveCreate = [...createSheet.querySelectorAll<HTMLButtonElement>("button.ec-btn.primary")].find((b) => b.textContent === "保存");
+  await press(saveCreate);
+  const createdCall = createAsked.find((c) => c[0] === "saveWatch")?.[1] as {
+    handles?: { pf: string; handle: string; acct?: string; mode?: string }[];
+    stewardRoles?: string[];
+    domains?: string[];
+  };
+  expect(createdCall?.handles).toContainEqual(
+    expect.objectContaining({
+      pf: "ins",
+      handle: "zuzalulongevitycnx",
+      acct: "acct:zuzalulongevitycnx@instagram.com",
+      mode: "link_only",
+    }),
+  );
+  expect(createdCall?.handles).toContainEqual(
+    expect.objectContaining({
+      pf: "wx",
+      handle: "biz-3880910026",
+      acct: "acct:biz-3880910026@mp.weixin.qq.com",
+    }),
+  );
+  expect(createdCall?.domains).toBeUndefined();
+  expect(createdCall?.stewardRoles).toContain("curator");
+
+  const {
+    asked: editAsked,
+    went: editWent,
+    store: editStore,
+  } = await draw(`edit/${encodeURIComponent(CREATOR_WATCH.id)}`, stateWithPeople);
+  editStore.actions.setScopeId(CREATOR_WATCH.id);
+  const editSheet = document.body.querySelector("[role='dialog']") ?? document.body;
+  const delBtn1 = editSheet.querySelector<HTMLButtonElement>("button.ec-btn.warn");
+  expect(delBtn1).not.toBeNull();
+  await press(delBtn1);
+  const delBtn2 = editSheet.querySelector<HTMLButtonElement>("button.ec-btn.warn");
+  await press(delBtn2);
+  expect(editAsked).toContainEqual(["deleteWatch", CREATOR_WATCH.id]);
+  expect(editWent).toContain("/echo");
+
+  const { box: peopleBox } = await draw("people", stateWithPeople);
+  expect(peopleBox.textContent).toContain("Bob Builder");
+  expect(peopleBox.textContent).toContain("@bobbuilder");
+  expect(peopleBox.textContent).toContain("@guest_writer");
 });
 
 test("account detail hides inline 添加作品 for unlinked residents and allows linked creator or coordinator; closed city hides 渠道设置", async () => {

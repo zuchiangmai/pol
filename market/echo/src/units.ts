@@ -2,7 +2,15 @@ import {
   archiveFilesFromHeld,
   archiveFromHeld,
   archivePublicAccess,
+  type BadgeDefBody,
+  BadgeDefs,
+  type BadgeGrantBody,
+  BadgeGrants,
+  type Card,
+  Cards,
   type CityView,
+  type CohortDefBody,
+  CohortDefs,
   calendarFromHeld,
   EMPTY_PATHS,
   type EventBody,
@@ -41,6 +49,8 @@ import {
   Cats,
   type DraftBody,
   Drafts,
+  Identities,
+  type IdentityBody,
   type JudgeBody,
   Judges,
   type LegacyPlanBody,
@@ -77,10 +87,15 @@ interface EchoSlice {
   readonly liveHides: readonly Item<object>[];
   readonly takes: readonly Take[];
   readonly sitePages: readonly Item<SitePage>[];
+  readonly siteCards: readonly Item<Card>[];
   readonly gardenNames: readonly Item<object>[];
+  readonly badgeDefs: readonly Item<BadgeDefBody>[];
+  readonly badgeGrants: readonly Item<BadgeGrantBody>[];
+  readonly cohortDefs: readonly Item<CohortDefBody>[];
   readonly postNotes: readonly Item<PostNoteBody>[];
   readonly visiblePosts: (city: CityView, events: readonly Happening[]) => readonly Item<PostNoteBody>[];
   readonly watches: readonly Item<WatchBody>[];
+  readonly identities: readonly Item<IdentityBody>[];
   readonly drafts: readonly Item<DraftBody>[];
   readonly seeds: readonly Item<SeedBody>[];
   readonly mentions: readonly Item<MentionBody>[];
@@ -95,9 +110,11 @@ function isRelevant(type: string): boolean {
     type.startsWith("arc/") ||
     type.startsWith("live/") ||
     type.startsWith("echo/") ||
+    type.startsWith("id/") ||
     type === "tape/take" ||
     type === "post/note" ||
     type === "site/page" ||
+    type === "site/card" ||
     type === "garden/name" ||
     type === "sola/auto" ||
     type === "v02/link" ||
@@ -113,9 +130,11 @@ export function echoUnit(city: string): Unit<Paths<HeldRecord>, EchoSlice> {
       { to: city, type: "ev/*" },
       { to: city, type: "arc/*" },
       { to: city, type: "live/*" },
+      { to: city, type: "id/*" },
       { to: city, type: "tape/take" },
       { to: city, type: "post/note" },
       { to: city, type: "site/page" },
+      { to: city, type: "site/card" },
       { to: city, type: "garden/name" },
       { to: city, type: "echo/*" },
       { to: city, type: "sola/auto" },
@@ -123,7 +142,7 @@ export function echoUnit(city: string): Unit<Paths<HeldRecord>, EchoSlice> {
       { to: city, by: city, type: "ev/*" },
       { to: city, by: city, type: "arc/item" },
     ],
-    version: 2,
+    version: 3,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
@@ -157,12 +176,16 @@ export function echoUnit(city: string): Unit<Paths<HeldRecord>, EchoSlice> {
         liveHides: parseHeld(all, LiveHides, city),
         takes: parseHeld(all, Takes, city),
         sitePages: parseHeld(all, Pages, city),
+        siteCards: v02.with(Cards, parseHeld(all, Cards, city)),
         gardenNames: parseHeld(all, Names, city),
+        badgeDefs: parseHeld(all, BadgeDefs, city),
+        badgeGrants: parseHeld(all, BadgeGrants, city),
+        cohortDefs: parseHeld(all, CohortDefs, city),
         postNotes,
-        visiblePosts(view, events) {
-          const visible = archivePublicAccess(all, view, events, v02.here);
+        visiblePosts(view, happenings) {
+          const visible = archivePublicAccess(all, view, happenings, v02.here);
           const publicEvents = new Set(
-            events
+            happenings
               .filter(
                 (ev) => ev.standing === "on" && !ev.binned && ev.body.scope !== "link" && (ev.body.scope !== "polis" || view.resident),
               )
@@ -177,6 +200,7 @@ export function echoUnit(city: string): Unit<Paths<HeldRecord>, EchoSlice> {
           );
         },
         watches: parseHeld(all, Watches, city),
+        identities: parseHeld(all, Identities, city),
         drafts: parseHeld(all, Drafts, city),
         seeds: parseHeld(all, Seeds, city),
         mentions: parseHeld(all, Mentions, city),

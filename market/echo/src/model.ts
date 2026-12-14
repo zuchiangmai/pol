@@ -1,11 +1,13 @@
-import type { CreatorCredits } from "@pol/app-kit";
+import type { CohortExpr, CreatorCredits } from "@pol/app-kit";
 import type { Source } from "@pol/app-kit/source";
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
 import type { EchoCommands } from "./commands.ts";
+import type { EchoAccountMode, EchoIdentityTrust } from "./identity.ts";
 
 declare module "cordis" {
   interface Context {
     "model.echo": EchoModel;
+    "domain.echo": EchoDomain;
   }
 }
 
@@ -82,7 +84,11 @@ export interface EchoViewpoint {
 export interface EchoCreatorHandle {
   readonly pf: string;
   readonly handle: string;
+  readonly acct?: string;
+  readonly id?: string;
   readonly url?: string;
+  readonly mode?: EchoAccountMode;
+  readonly trust?: EchoIdentityTrust;
 }
 
 export interface EchoPlatformStat {
@@ -394,13 +400,19 @@ export interface EchoCreatorWatchView {
   readonly kind: "creator";
   readonly id: string;
   readonly polis: string;
+  readonly ownerDid?: string;
   readonly title: string;
   readonly about: string;
   readonly roleLabel: string;
   readonly did?: string;
   readonly handles: readonly EchoCreatorHandle[];
   readonly domains: readonly string[];
+  readonly stewards?: readonly string[];
+  readonly stewardRoles?: readonly string[];
+  readonly stewardCohort?: CohortExpr;
+  readonly memberCohort?: CohortExpr;
   readonly canManage: boolean;
+  readonly canEditProfile?: boolean;
   readonly canAddLink: boolean;
   readonly terms: readonly string[];
   readonly exclude: readonly string[];
@@ -518,6 +530,10 @@ export type EchoWatchInput =
       readonly did?: string;
       readonly handles: readonly EchoCreatorHandle[];
       readonly domains?: readonly string[];
+      readonly stewards?: readonly string[];
+      readonly stewardRoles?: readonly string[];
+      readonly stewardCohort?: CohortExpr;
+      readonly memberCohort?: CohortExpr;
       readonly terms: readonly string[];
       readonly exclude?: readonly string[];
       readonly queries?: readonly string[];
@@ -621,6 +637,43 @@ export interface EchoResidentOption {
   readonly handle?: string;
 }
 
+export interface EchoPersonNode {
+  readonly id: string;
+  readonly did?: string;
+  readonly name: string;
+  readonly handle?: string;
+  readonly resident: boolean;
+  readonly roles: readonly string[];
+  readonly identities: readonly EchoCreatorHandle[];
+  readonly ownPostCount: number;
+  readonly replyCount: number;
+  readonly views: number;
+  readonly eng: number;
+  readonly latestAt?: number;
+}
+
+export interface EchoIdentityInput {
+  readonly acct: string;
+  readonly actorDid?: string;
+  readonly actorName?: string;
+  readonly url?: string;
+  readonly id?: string;
+  readonly off?: boolean;
+}
+
+export interface EchoDomainSnapshot {
+  readonly accountsByDid: Readonly<Record<string, readonly EchoCreatorHandle[]>>;
+  readonly people: readonly EchoPersonNode[];
+  readonly eventEchoes: Readonly<
+    Record<string, { readonly mentions: number; readonly authors: number; readonly eng: number; readonly views: number }>
+  >;
+  readonly workEchoes: Readonly<Record<string, { readonly replies: number; readonly eng: number; readonly views: number }>>;
+}
+
+export interface EchoDomain {
+  readonly graph: Source<EchoDomainSnapshot>;
+}
+
 export interface Echo {
   readonly loaded?: boolean;
   readonly city: EchoCity | null;
@@ -633,6 +686,7 @@ export interface Echo {
   readonly myEvents: readonly EchoEvent[];
   readonly untrackedEvents: readonly EchoUntrackedEvent[];
   readonly residents: readonly EchoResidentOption[];
+  readonly badgeOptions?: readonly { readonly id: string; readonly title: string }[];
   readonly reports: ReadonlyMap<string, EchoEventReport>;
   readonly watches: readonly EchoWatchSummary[];
   readonly watchReports: ReadonlyMap<string, EchoWatchView>;
@@ -644,6 +698,7 @@ export interface Echo {
   readonly accounts?: readonly EchoAccountSummary[];
   readonly contents?: readonly EchoContentItem[];
   readonly topics?: readonly EchoTopicSummary[];
+  readonly people?: readonly EchoPersonNode[];
   readonly sentiment?: EchoSentimentSummary;
   readonly discoveredAccounts?: readonly EchoCreatorHandle[];
 }
@@ -662,6 +717,7 @@ export interface EchoRecap {
 
 export interface EchoModel {
   readonly sources: { readonly echo: Source<Echo>; readonly pref: Source<EchoPref>; readonly recap: Source<EchoRecap> };
+  readonly domainGraph: Source<EchoDomainSnapshot>;
   readonly commands: EchoCommands;
   pollJob(event: string): Promise<void>;
 }

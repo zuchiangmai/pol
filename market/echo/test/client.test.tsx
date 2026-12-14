@@ -43,6 +43,11 @@ function modelOf(state: Echo = makeEchoState()) {
       asked.push(["saveWatch", ...args]);
       return "w-new";
     },
+    deleteWatch: async (...args) => void asked.push(["deleteWatch", ...args]),
+    bindIdentity: async (...args) => {
+      asked.push(["bindIdentity", ...args]);
+      return { acct: "acct:test@x.com", key: "x:test" };
+    },
     saveEventStructure: async (...args) => void asked.push(["saveEventStructure", ...args]),
     addLink: async (targetId, url, opts) => {
       if (targetId === CREATOR_WATCH.id) throw new Error(REFUSED.creatorOrCoord);
@@ -67,6 +72,7 @@ function modelOf(state: Echo = makeEchoState()) {
       pref: prefCell,
       recap: cell({ loaded: true, rows: new Map() }),
     },
+    domainGraph: cell({ accountsByDid: {}, people: [], eventEchoes: {}, workEchoes: {} }),
     commands: echoCommands({
       refused: REFUSED,
       readEcho: async () => echoCell.getSnapshot(),

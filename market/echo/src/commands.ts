@@ -3,6 +3,7 @@ import {
   type ActionErrorCode,
   type ActionOutcome,
   actionErrorOf,
+  CohortExprSchema,
   type CommandConfirm,
   type CommandEffect,
   type CommandEnv,
@@ -22,6 +23,7 @@ import {
   CAT_MAX,
   type Echo,
   type EchoAddLinkOptions,
+  type EchoIdentityInput,
   type EchoJudgeMeta,
   type EchoMentionRole,
   type EchoMentionView,
@@ -61,6 +63,8 @@ export interface EchoCommandOps {
   setPref<K extends keyof EchoPref>(key: K, value: EchoPref[K]): Promise<void>;
   saveSeed(eventId: string, patch: Partial<EchoSeed>): Promise<void>;
   saveWatch(input: EchoWatchInput, existingId?: string): Promise<string>;
+  deleteWatch(targetId: string): Promise<void>;
+  bindIdentity(input: EchoIdentityInput): Promise<{ readonly acct: string; readonly key: string }>;
   saveEventStructure(
     targetId: string,
     patch: { readonly steps?: readonly EchoProcessStep[]; readonly viewpoints?: readonly EchoViewpoint[] },
@@ -212,8 +216,27 @@ const viewpointSchema = s.object({
 
 const creatorHandleSchema = s.object({
   pf: s.string(24),
-  handle: s.string(120),
+  handle: s.string(160),
+  acct: s.optional(s.string(260)),
+  id: s.optional(s.string(160)),
   url: s.optional(s.string(600)),
+  mode: s.optional(s.oneOf("auto", "link_only")),
+  trust: s.optional(s.oneOf("self", "steward", "observed")),
+});
+
+const personNodeSchema = s.object({
+  id: s.string(),
+  did: s.optional(s.string()),
+  name: s.string(),
+  handle: s.optional(s.string()),
+  resident: s.boolean(),
+  roles: s.array(s.string()),
+  identities: s.array(creatorHandleSchema),
+  ownPostCount: s.int(),
+  replyCount: s.int(),
+  views: s.int(),
+  eng: s.int(),
+  latestAt: s.optional(s.int()),
 });
 
 const summaryWatchSchema = s.object({
@@ -896,6 +919,56 @@ export function echoCommands(ops: EchoCommandOps) {
         };
       },
     }),
+    people: cmd({
+      doc: "List community members and external contributors in the Echo interaction graph.",
+      effect: "read",
+      args: s.object({
+        residentOnly: s.optional(s.doc(s.boolean(), "When true, return only city residents")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of people to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
+      ret: s.object({
+        total: s.int(),
+        items: s.array(personNodeSchema),
+        nextCursor: s.optional(s.string()),
+      }),
+      nextStep: "Check local device storage and retry echo.people.",
+      async run(args) {
+        const snap = await ops.readEcho();
+        const rawPeople = (snap.people ?? []).filter((p) => (args.residentOnly ? p.resident : true));
+        const mapped = rawPeople.map((p) => ({
+          id: p.id,
+          ...(p.did ? { did: p.did } : {}),
+          name: p.name,
+          ...(p.handle ? { handle: p.handle } : {}),
+          resident: p.resident,
+          roles: [...p.roles],
+          identities: p.identities.map((h) => ({
+            pf: h.pf,
+            handle: h.handle,
+            ...(h.acct ? { acct: h.acct } : {}),
+            ...(h.id ? { id: h.id } : {}),
+            ...(h.url ? { url: h.url } : {}),
+            ...(h.mode ? { mode: h.mode } : {}),
+            ...(h.trust ? { trust: h.trust } : {}),
+          })),
+          ownPostCount: p.ownPostCount,
+          replyCount: p.replyCount,
+          views: p.views,
+          eng: p.eng,
+          ...(p.latestAt !== undefined ? { latestAt: p.latestAt } : {}),
+        }));
+        const paged = paginateItems(mapped, args.limit, args.cursor);
+        return {
+          ok: true,
+          data: {
+            total: mapped.length,
+            items: paged.items,
+            ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
+          },
+        };
+      },
+    }),
     quota: cmd({
       doc: "Read Echo search channel status, provider readiness, and quota usage from local state.",
       effect: "read",
@@ -1005,8 +1078,14 @@ export function echoCommands(ops: EchoCommandOps) {
         cat: s.optional(s.doc(s.string(CAT_MAX), "Event category label")),
         roleLabel: s.optional(s.doc(s.string(40), "Creator role shown with the watch, up to 40 characters")),
         did: s.optional(s.doc(s.string(120), "Resident DID linked to the creator")),
-        handles: s.optional(s.doc(s.array(creatorHandleSchema, 16), "Up to 16 creator accounts with a platform, handle and optional URL")),
+        handles: s.optional(
+          s.doc(s.array(creatorHandleSchema, 24), "Up to 24 creator accounts with platform, handle, and optional acct/URL"),
+        ),
         domains: s.optional(s.doc(s.array(s.string(120), 8), "Up to 8 website domains associated with the creator")),
+        stewards: s.optional(s.doc(s.array(s.string(120), 16), "Up to 16 resident DIDs delegated to manage and sync this watch")),
+        stewardRoles: s.optional(s.doc(s.array(s.string(64), 12), "Up to 12 city role or badge tokens delegated to manage this watch")),
+        stewardCohort: s.optional(s.doc(CohortExprSchema, "Optional cohort expression granting watch steward access")),
+        memberCohort: s.optional(s.doc(CohortExprSchema, "Optional cohort expression whose members auto-populate watch handles")),
         terms: s.optional(s.doc(s.array(s.string(60), 12), "Up to 12 search terms associated with the creator")),
         exclude: s.optional(s.doc(s.array(s.string(60), 16), "Up to 16 words to exclude from search results")),
         queries: s.optional(s.doc(s.array(s.string(100), 8), "Up to 8 search queries for the watch or event")),
@@ -1054,12 +1133,69 @@ export function echoCommands(ops: EchoCommandOps) {
                   ...(args.did !== undefined ? { did: args.did } : {}),
                   handles: args.handles ?? [],
                   ...(args.domains !== undefined ? { domains: args.domains } : {}),
+                  ...(args.stewards !== undefined ? { stewards: args.stewards } : {}),
+                  ...(args.stewardRoles !== undefined ? { stewardRoles: args.stewardRoles } : {}),
+                  ...(args.stewardCohort !== undefined ? { stewardCohort: args.stewardCohort } : {}),
+                  ...(args.memberCohort !== undefined ? { memberCohort: args.memberCohort } : {}),
                 };
           const savedId = await ops.saveWatch(input, existingId);
           return {
             ok: true,
             data: { id: savedId, code: await codeAfter(savedId), kind: args.kind, title: args.title.trim() },
           };
+        }),
+    }),
+    deleteWatch: cmd({
+      doc: "Archive and remove a tracked Echo watch profile.",
+      effect: "write",
+      confirm: true,
+      args: s.object({
+        target: s.doc(s.text(600), "Watch ID, slug, or short code"),
+      }),
+      ret: s.object({
+        id: s.string(),
+        removed: s.boolean(),
+      }),
+      errs: {
+        forbidden: "Only the profile owner, linked creator, or city coordinators can remove this watch.",
+        not_found: "Couldn't find this watch.",
+      },
+      run: ({ target }) =>
+        withTarget(target, "Verify watch owner or coordinator permissions and retry echo.deleteWatch.", async (resolved) => {
+          await ops.deleteWatch(resolved);
+          return { id: resolved, removed: true };
+        }),
+    }),
+    bindIdentity: cmd({
+      doc: "Bind or merge an external social account identity to a resident or actor.",
+      effect: "write",
+      args: s.object({
+        acct: s.doc(s.text(600), "Standard acct:user@host URI, handle, or profile URL"),
+        actorDid: s.optional(s.doc(s.string(120), "Resident DID to bind this external account to")),
+        actorName: s.optional(s.doc(s.string(120), "Display name when binding to a non-resident actor")),
+        url: s.optional(s.doc(s.string(600), "Canonical profile URL (Schema.org sameAs)")),
+        id: s.optional(s.doc(s.string(160), "Immutable platform account ID (such as WeChat __biz or gh_)")),
+        off: s.optional(s.doc(s.boolean(), "When true, unbind this external account")),
+      }),
+      ret: s.object({
+        acct: s.string(),
+        key: s.string(),
+        bound: s.boolean(),
+      }),
+      errs: {
+        forbidden: "Sign in as a city resident to bind an external identity.",
+      },
+      run: (args) =>
+        guard("Sign in as a city resident and retry echo.bindIdentity.", async () => {
+          const res = await ops.bindIdentity({
+            acct: args.acct,
+            ...(args.actorDid !== undefined ? { actorDid: args.actorDid } : {}),
+            ...(args.actorName !== undefined ? { actorName: args.actorName } : {}),
+            ...(args.url !== undefined ? { url: args.url } : {}),
+            ...(args.id !== undefined ? { id: args.id } : {}),
+            ...(args.off !== undefined ? { off: args.off } : {}),
+          });
+          return { ok: true, data: { acct: res.acct, key: res.key, bound: args.off !== true } };
         }),
     }),
     saveStructure: cmd({

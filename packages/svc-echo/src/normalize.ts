@@ -8,13 +8,17 @@ export interface MetricEntry {
 
 export type CandidateStance = "support" | "extend" | "critique" | "question";
 
+export type CandidateActivityKind = "post" | "quote" | "reply" | "repost";
+
 export interface NormalizedCandidate {
   readonly key: string;
   readonly url: string;
   readonly pf: string;
+  readonly kind?: CandidateActivityKind;
   readonly id?: string;
   readonly at?: number;
   readonly author?: string;
+  readonly authorId?: string;
   readonly role?: "own" | "org" | "person";
   readonly title?: string;
   readonly text?: string;
@@ -54,7 +58,68 @@ const TRACKING_PARAMS: ReadonlySet<string> = new Set([
   "igshid",
   "ref_src",
   "ref_url",
+  "chksm",
+  "scene",
+  "sessionid",
+  "subscene",
+  "clicktime",
+  "enterid",
+  "ascene",
+  "pass_ticket",
+  "wx_header",
 ]);
+
+const PUBLIC_PLATFORM_DOMAINS: ReadonlySet<string> = new Set([
+  "x.com",
+  "twitter.com",
+  "mobile.twitter.com",
+  "instagram.com",
+  "threads.net",
+  "facebook.com",
+  "github.com",
+  "bsky.app",
+  "bsky.social",
+  "mp.weixin.qq.com",
+  "weixin.qq.com",
+  "xiaohongshu.com",
+  "xhslink.com",
+  "bilibili.com",
+  "space.bilibili.com",
+  "b23.tv",
+  "douyin.com",
+  "zhihu.com",
+  "zhuanlan.zhihu.com",
+  "weibo.com",
+  "youtube.com",
+  "youtu.be",
+  "reddit.com",
+  "news.ycombinator.com",
+  "warpcast.com",
+  "farcaster.xyz",
+  "t.me",
+  "telegram.me",
+  "linkedin.com",
+  "medium.com",
+  "substack.com",
+  "xiaoyuzhoufm.com",
+  "lu.ma",
+  "luma.com",
+]);
+
+export function isPublicPlatformDomain(rawDomain: string): boolean {
+  const clean = rawDomain
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/^www\./, "")
+    .replace(/\/.*$/, "");
+  if (!clean) return false;
+  if (PUBLIC_PLATFORM_DOMAINS.has(clean)) return true;
+  for (const known of PUBLIC_PLATFORM_DOMAINS) {
+    if (clean.endsWith(`.${known}`) && known !== "substack.com" && known !== "bsky.social") return true;
+  }
+  return false;
+}
 
 const BLOCKED_DOMAINS: readonly string[] = [
   "baijiahao.baidu.com",
@@ -201,6 +266,23 @@ export function parseExternalUrl(raw: string): ParsedTarget | undefined {
   }
 
   if (cleanHost === "mp.weixin.qq.com") {
+    const sn = u.searchParams.get("sn");
+    if (sn && /^[0-9a-f]{16,64}$/i.test(sn)) {
+      const biz = u.searchParams.get("__biz");
+      const mid = u.searchParams.get("mid");
+      const idx = u.searchParams.get("idx");
+      const parts: string[] = [];
+      if (biz) parts.push(`__biz=${encodeURIComponent(biz).replace(/%3D/gi, "=")}`);
+      if (mid) parts.push(`mid=${encodeURIComponent(mid)}`);
+      if (idx) parts.push(`idx=${encodeURIComponent(idx)}`);
+      parts.push(`sn=${sn.toLowerCase()}`);
+      const canonical = `https://mp.weixin.qq.com/s?${parts.join("&")}`;
+      return { url: canonical, pf: "wx", key: `wx:${sn.toLowerCase().slice(0, 24)}`, id: sn.toLowerCase() };
+    }
+    const sMatch = /^\/s\/([A-Za-z0-9_-]{8,40})/.exec(path);
+    if (sMatch?.[1]) {
+      return { url: `https://mp.weixin.qq.com/s/${sMatch[1]}`, pf: "wx", key: `wx:${sMatch[1]}`, id: sMatch[1] };
+    }
     return { url: u.href, pf: "wx", key: urlDigestKey("wx", u.href), id: u.href };
   }
 
@@ -429,6 +511,24 @@ function urlAccountHandleOf(rawUrl: string): string {
   return "";
 }
 
+function extractBareHandle(rawAcc: string): string {
+  const trimmed = rawAcc.trim().toLowerCase();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("acct:")) {
+    const body = trimmed.slice(5);
+    const at = body.lastIndexOf("@");
+    if (at > 0) {
+      const user = body.slice(0, at);
+      const host = body.slice(at + 1);
+      if (host === "bsky.social" && !user.includes(".")) return `${user}.bsky.social`;
+      return user;
+    }
+  }
+  const colon = /^([a-z]{1,12}):(.+)$/i.exec(trimmed);
+  const after = (colon?.[2] ?? trimmed).replace(/^@+/, "");
+  return after.includes("@") ? (after.split("@")[0] ?? after) : after;
+}
+
 export function evaluateCandidateEvidence(item: NormalizedCandidate, ev: EventContextForJudge): NormalizedCandidate {
   const DAY = 86_400_000;
   const full = [item.title ?? "", item.text ?? ""].filter(Boolean).join(" — ").trim();
@@ -444,13 +544,11 @@ export function evaluateCandidateEvidence(item: NormalizedCandidate, ev: EventCo
 
   const authorLower = (item.author ?? "").toLowerCase().replace(/^@/, "");
   const urlHandle = urlAccountHandleOf(item.url);
+  const normalizedAccounts = ev.accounts.map(extractBareHandle).filter(Boolean);
   const isOwnAccount =
     (authorLower !== "" || urlHandle !== "") &&
-    ev.accounts.some((acc) => {
-      const clean = acc.toLowerCase().replace(/^@/, "");
-      return clean !== "" && (clean === authorLower || clean === urlHandle);
-    });
-  const domains = (ev.domains ?? []).map((d) => d.trim()).filter(Boolean);
+    normalizedAccounts.some((clean) => clean !== "" && (clean === authorLower || clean === urlHandle));
+  const domains = (ev.domains ?? []).map((d) => d.trim()).filter((d) => Boolean(d) && !isPublicPlatformDomain(d));
   const stance = item.stance ?? inferStanceFromText(full);
 
   if (ev.kind === "creator") {
@@ -459,16 +557,16 @@ export function evaluateCandidateEvidence(item: NormalizedCandidate, ev: EventCo
       const quote = full.slice(0, 160);
       return { ...item, role: "own", ai: "y", stance, ...(quote ? { quote } : {}) };
     }
-    for (const link of [...ev.links, ...domains]) {
+    const cleanLinks = ev.links.map((l) => l.trim().replace(/\/+$/, "").toLowerCase()).filter((l) => l.length >= 12);
+    for (const link of [...cleanLinks, ...domains]) {
       const clean = link.trim().toLowerCase();
       if (clean && (urlLower.includes(clean) || lower.includes(clean))) {
         const quote = verifyVerbatimQuote(full, bestExcerptAround(full, clean)) ?? full.slice(0, 160);
         return { ...item, role: item.role ?? "person", ai: "y", stance, ...(quote ? { quote } : {}) };
       }
     }
-    for (const acc of ev.accounts) {
-      const cleanAcc = acc.trim().toLowerCase().replace(/^@/, "");
-      if (cleanAcc.length >= 3 && (lower.includes(`@${cleanAcc}`) || lower.includes(cleanAcc))) {
+    for (const cleanAcc of normalizedAccounts) {
+      if (cleanAcc.length >= 3 && !cleanAcc.startsWith("biz-") && (lower.includes(`@${cleanAcc}`) || lower.includes(cleanAcc))) {
         const quote = verifyVerbatimQuote(full, bestExcerptAround(full, cleanAcc)) ?? full.slice(0, 160);
         return { ...item, role: item.role ?? "person", ai: "y", stance, ...(quote ? { quote } : {}) };
       }
@@ -651,19 +749,20 @@ export function buildDeterministicEventDraft(
 }
 
 export function assignCreatorReplies(items: readonly NormalizedCandidate[]): readonly NormalizedCandidate[] {
-  const DAY = 86_400_000;
-  const owns = items.filter((it) => it.role === "own").sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  const owns = items.filter((it) => it.role === "own");
   if (owns.length === 0) return items;
+  const ownsByKey = new Map(owns.map((o) => [o.key, o]));
   return items.map((it) => {
-    if (it.role === "own" || it.replyTo) return it;
+    if (it.role === "own") return it;
+    if (it.replyTo) {
+      const parent = ownsByKey.get(it.replyTo);
+      if (parent && parent.pf === it.pf) return it;
+    }
     const textLower = `${it.title ?? ""} ${it.text ?? ""} ${it.url}`.toLowerCase();
     const direct = owns.find((o) => o.url && textLower.includes(o.url.toLowerCase()));
     if (direct) return { ...it, replyTo: direct.key };
-    const itAt = it.at;
-    if (itAt !== undefined) {
-      const prior = [...owns].reverse().find((o) => o.at !== undefined && o.at <= itAt && itAt - o.at <= 30 * DAY);
-      if (prior) return { ...it, replyTo: prior.key };
-    }
-    return { ...it, replyTo: owns.at(-1)?.key ?? "" };
+    if (!it.replyTo) return it;
+    const { replyTo: _dropped, ...clean } = it;
+    return clean;
   });
 }
