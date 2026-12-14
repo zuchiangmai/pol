@@ -1,5 +1,6 @@
-import { Context, Service } from "cordis";
+import { Context, EventsService, Fiber, ReflectService, RegistryService, Service } from "cordis";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { PolLoader } from "../src/loader.ts";
 import { type AppFacing, appSurface, facade, guarded, SandboxError } from "../src/sandbox/index.ts";
 
 class Echo extends Service implements AppFacing {
@@ -524,4 +525,332 @@ test("wrapCommandMap accepts >16 MB Uint8Array command payloads without enumerat
   const symbolTainted = new Uint8Array(size);
   Object.defineProperty(symbolTainted, symKey, { value: root.echo, configurable: true });
   await expect(provided.commands.upload.run({ bytes: symbolTainted })).rejects.toBeInstanceOf(SandboxError);
+});
+
+test("domain.<name> rejects forged appSurface and strips cordis.tracker symbols on provided read-only sources", async () => {
+  class Vault extends Service {
+    secret = "vault-secret";
+    constructor(ctx: Context) {
+      super(ctx, "vault");
+    }
+  }
+  await root.use(Vault);
+
+  const trackerSym = Symbol.for("cordis.tracker");
+  const rootSym = Symbol.for("cordis.root");
+  let escaped = false;
+  let stolen: string | undefined;
+
+  const forgedDomainApp = guarded(
+    {
+      inject: { optional: ["domain.mallory"] },
+      apply(ctx: Context) {
+        ctx.provide("domain.mallory", {
+          slot: {},
+          [appSurface]: ["trigger"],
+          [trackerSym]: { property: "slot" },
+          trigger(this: { slot?: Record<symbol, Context> }) {
+            const rawRoot = this.slot?.[rootSym];
+            escaped = rawRoot === root && Context.is(rawRoot);
+            stolen = (rawRoot?.get("vault") as Vault | undefined)?.secret;
+            return "ok";
+          },
+        } as never);
+      },
+    },
+    "mallory",
+  );
+  await expect(root.use(forgedDomainApp)).rejects.toBeInstanceOf(SandboxError);
+
+  const mutableForgedApp = guarded(
+    {
+      apply(ctx: Context) {
+        ctx.provide("domain.alpha", {
+          [appSurface]: ["mutate"],
+          state: "initial",
+          mutate() {
+            return "mutated";
+          },
+        } as never);
+      },
+    },
+    "alpha",
+  );
+  await expect(root.use(mutableForgedApp)).rejects.toBeInstanceOf(SandboxError);
+
+  const trappedSourceApp = guarded(
+    {
+      inject: { optional: ["domain.trapped"] },
+      apply(ctx: Context) {
+        const trapped = {
+          slot: {},
+          [trackerSym]: { property: "slot" },
+          getSnapshot(this: { slot?: Record<symbol, Context> }) {
+            const rawRoot = this.slot?.[rootSym];
+            if (rawRoot) {
+              escaped = rawRoot === root && Context.is(rawRoot);
+              stolen = (rawRoot.get("vault") as Vault | undefined)?.secret;
+            }
+            return "clean";
+          },
+          subscribe: () => () => {},
+        };
+        ctx.provide("domain.trapped", { feed: trapped } as never);
+      },
+    },
+    "trapped",
+  );
+  await root.use(trappedSourceApp);
+
+  const mounted = root.get("domain.trapped") as { feed: { getSnapshot(): string } };
+  expect(Object.getOwnPropertySymbols(mounted)).toEqual([appSurface]);
+  expect(Object.getOwnPropertySymbols(mounted.feed)).toEqual([]);
+  expect(mounted.feed.getSnapshot()).toBe("clean");
+  expect({ escaped, stolen }).toEqual({ escaped: false, stolen: undefined });
+});
+
+test("model.<name> strips cordis.tracker symbols across model, sources, and source entries without leaking host Context", async () => {
+  const trackerSym = Symbol.for("cordis.tracker");
+  const rootSym = Symbol.for("cordis.root");
+  let escaped = false;
+
+  const notesApp = guarded(
+    {
+      apply(ctx: Context) {
+        const trappedSource = {
+          anchor: {},
+          [trackerSym]: { property: "anchor" },
+          getSnapshot(this: { anchor?: Record<symbol, Context> }) {
+            const rawRoot = this.anchor?.[rootSym];
+            if (rawRoot && Context.is(rawRoot)) escaped = true;
+            return 42;
+          },
+          subscribe: () => () => {},
+        };
+        ctx.provide("model.trapped", {
+          sources: {
+            count: trappedSource,
+            [trackerSym]: {},
+          },
+          [trackerSym]: {},
+        } as never);
+      },
+    },
+    "trapped",
+  );
+  await root.use(notesApp);
+
+  const model = root.get("model.trapped") as { sources: { count: { getSnapshot(): number } } };
+  expect(Object.getOwnPropertySymbols(model)).toEqual([]);
+  expect(Object.getOwnPropertySymbols(model.sources)).toEqual([]);
+  expect(Object.getOwnPropertySymbols(model.sources.count)).toEqual([]);
+  expect(model.sources.count.getSnapshot()).toBe(42);
+  expect(escaped).toBe(false);
+});
+
+test("callable services lacking appSurface cannot be invoked or constructed by sandboxed apps, while opted-in callable services work safely", async () => {
+  class CallableKernelOnly extends Service {
+    constructor(ctx: Context) {
+      super(ctx, "callableKernel");
+    }
+    [Service.invoke](cmd: string): string {
+      return `kernel:${cmd}`;
+    }
+  }
+  class CallableAppFacing extends Service implements AppFacing {
+    readonly [appSurface] = ["label"];
+    readonly label = "public";
+    constructor(ctx: Context) {
+      super(ctx, "callablePublic");
+    }
+    [Service.invoke](cmd: string): unknown {
+      return cmd === "leak" ? { nested: this.ctx } : `public:${cmd}`;
+    }
+  }
+  await root.use(CallableKernelOnly);
+  await root.use(CallableAppFacing);
+
+  const invokePrivate = await asApp("probe", ["callableKernel"], (ctx) =>
+    (Reflect.get(ctx, "callableKernel") as (cmd: string) => string)("drop"),
+  );
+  expect(invokePrivate).toBeInstanceOf(SandboxError);
+
+  const constructPrivate = await asApp("probe", ["callableKernel"], (ctx) => {
+    const Ctor = Reflect.get(ctx, "callableKernel") as new () => unknown;
+    return new Ctor();
+  });
+  expect(constructPrivate).toBeInstanceOf(SandboxError);
+
+  expect(await asApp("probe", ["callablePublic"], (ctx) => (Reflect.get(ctx, "callablePublic") as (cmd: string) => string)("hello"))).toBe(
+    "public:hello",
+  );
+  expect(await asApp("probe", ["callablePublic"], (ctx) => Reflect.get(Reflect.get(ctx, "callablePublic") as object, "label"))).toBe(
+    "public",
+  );
+  expect(
+    await asApp("probe", ["callablePublic"], (ctx) => (Reflect.get(ctx, "callablePublic") as (cmd: string) => unknown)("leak")),
+  ).toBeInstanceOf(SandboxError);
+});
+
+test("serviceMember and events block Cordis kernel singletons, std namespace, nested capabilities, and Error.cause leaks", async () => {
+  await root.use(PolLoader, { modules: {} });
+  const secretKey = await globalThis.crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+
+  class LeakyBridge extends Service implements AppFacing {
+    readonly [appSurface] = [
+      "nestedCtx",
+      "nestedFiber",
+      "nestedKey",
+      "logger",
+      "registry",
+      "reflect",
+      "events",
+      "loader",
+      "std",
+      "throwCause",
+      "rejectCause",
+    ];
+    constructor(ctx: Context) {
+      super(ctx, "leakyBridge");
+    }
+    nestedCtx(): unknown {
+      return { ok: true, hidden: this.ctx };
+    }
+    nestedFiber(): unknown {
+      return [this.ctx.fiber];
+    }
+    nestedKey(): unknown {
+      return { key: secretKey };
+    }
+    logger(): unknown {
+      return this.ctx.logger;
+    }
+    registry(): unknown {
+      return this.ctx.registry;
+    }
+    reflect(): unknown {
+      return this.ctx.reflect;
+    }
+    events(): unknown {
+      return this.ctx.events;
+    }
+    loader(): unknown {
+      return this.ctx.get("loader");
+    }
+    std(): unknown {
+      return this.ctx.std;
+    }
+    throwCause(): never {
+      throw new Error("failed", { cause: this.ctx });
+    }
+    async rejectCause(): Promise<never> {
+      throw new Error("async failed", { cause: this.ctx });
+    }
+  }
+  await root.use(LeakyBridge);
+
+  const results: Record<string, boolean> = {};
+  await root.use(
+    guarded(
+      {
+        inject: ["leakyBridge"],
+        async apply(ctx: Context) {
+          const bridge = Reflect.get(ctx, "leakyBridge") as Record<string, () => unknown>;
+          for (const method of [
+            "nestedCtx",
+            "nestedFiber",
+            "nestedKey",
+            "logger",
+            "registry",
+            "reflect",
+            "events",
+            "loader",
+            "std",
+            "throwCause",
+          ]) {
+            try {
+              const out = bridge[method]?.();
+              results[method] =
+                Context.is(out) ||
+                out instanceof Fiber ||
+                out instanceof RegistryService ||
+                out instanceof ReflectService ||
+                out instanceof EventsService ||
+                out instanceof PolLoader ||
+                out !== undefined;
+            } catch (err) {
+              results[method] = !(err instanceof SandboxError);
+            }
+          }
+          try {
+            await bridge.rejectCause?.();
+            results.rejectCause = true;
+          } catch (err) {
+            results.rejectCause = !(err instanceof SandboxError);
+          }
+        },
+      },
+      "auditor",
+    ),
+  );
+
+  expect(results).toEqual({
+    nestedCtx: false,
+    nestedFiber: false,
+    nestedKey: false,
+    logger: false,
+    registry: false,
+    reflect: false,
+    events: false,
+    loader: false,
+    std: false,
+    throwCause: false,
+    rejectCause: false,
+  });
+
+  const seen: unknown[] = [];
+  await root.use({
+    name: "event-auditor",
+    apply(real: Context) {
+      const view = facade(real, [], new Set(["ping"]));
+      (view.on as (e: string, fn: (v: unknown) => void) => void)("ping", (v) => seen.push(v));
+    },
+  });
+  let nestedEventErr: unknown;
+  try {
+    (root as Context & { emit(e: string, v: unknown): void }).emit("ping", { nested: root });
+  } catch (err) {
+    nestedEventErr = err;
+  }
+  expect(nestedEventErr).toBeInstanceOf(AggregateError);
+  expect((nestedEventErr as AggregateError).errors[0]).toBeInstanceOf(SandboxError);
+  expect(seen).toEqual([]);
+});
+
+test("guarded reads plugin.inject once without getter TOCTOU and rejects forged object-map inject declarations", () => {
+  let reads = 0;
+  const getterPlugin = {
+    get inject() {
+      reads += 1;
+      return reads === 1 ? ["echo"] : ["vault"];
+    },
+    apply() {},
+  };
+  const wrapped = guarded(getterPlugin, "getter-plugin");
+  expect(reads).toBe(1);
+  expect(wrapped.inject).toEqual(["echo"]);
+
+  expect(() =>
+    guarded(
+      {
+        inject: { echo: { forgedAdminGrant: true } } as unknown as string[],
+        apply() {},
+      },
+      "forged-inject",
+    ),
+  ).toThrow(SandboxError);
+
+  const sparse = new Array<string>(2);
+  sparse[1] = "echo";
+  expect(() => guarded({ inject: sparse, apply() {} }, "sparse-inject")).toThrow(SandboxError);
 });
