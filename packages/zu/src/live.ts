@@ -89,15 +89,38 @@ export async function* liveEvents(
   const res = await fetchFn(url, { headers: { accept }, ...(signal ? { signal } : {}) });
   if (!res.ok || !res.body) throw new Error(`zu-live answered ${res.status}`);
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  const stop = Symbol("aborted");
+  let onAbort: (() => void) | undefined;
+  let cancelWork: Promise<void> | undefined;
+  const cancel = (): Promise<void> => {
+    cancelWork ??= reader.cancel(signal?.reason).catch(() => undefined);
+    return cancelWork;
+  };
+  const aborted = new Promise<typeof stop>((resolve) => {
+    if (!signal) return;
+    if (signal.aborted) return resolve(stop);
+    onAbort = () => {
+      resolve(stop);
+      void cancel();
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  let open = true;
   let buffer = "";
   let data: string[] = [];
   try {
     for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return;
-      buffer += value;
+      if (signal?.aborted) return;
+      const read = await Promise.race([reader.read(), aborted]);
+      if (read === stop) return;
+      if (read.done) {
+        open = false;
+        return;
+      }
+      buffer += read.value;
       let nl = buffer.search(/\r\n|\r|\n/);
       while (nl >= 0) {
+        if (signal?.aborted) return;
         const line = buffer.slice(0, nl);
         buffer = buffer.slice(buffer[nl] === "\r" && buffer[nl + 1] === "\n" ? nl + 2 : nl + 1);
         if (line === "") {
@@ -113,6 +136,8 @@ export async function* liveEvents(
       }
     }
   } finally {
+    if (onAbort) signal?.removeEventListener("abort", onAbort);
+    if (open || cancelWork !== undefined) await cancel();
     reader.releaseLock();
   }
 }

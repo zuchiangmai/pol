@@ -5,7 +5,9 @@ import {
   type ClEntry,
   type ClMap,
   compactAntichain,
+  compareBytes,
   deleteClEntry,
+  encode,
   isClAlive,
   joinVv,
   type LwwReg,
@@ -15,10 +17,19 @@ import {
   mergeLww,
   mergeMax,
   putClEntry,
+  type Value,
+  type ValueMap,
   type VersionVector,
   vvOrder,
   writeLww,
 } from "../src/index.ts";
+
+function expectExactBytes(a: Value, b: Value): void {
+  const ba = encode(a);
+  const bb = encode(b);
+  expect(ba).toEqual(bb);
+  expect(compareBytes(ba, bb)).toBe(0);
+}
 
 const ACTORS = ["z6MkA", "z6MkB", "z6MkC", "z6MkD"] as const;
 
@@ -138,6 +149,119 @@ describe("lattice version vectors and semilattices", () => {
     }
     const valued = { n: 1, v: "x" };
     expect(mergeClEntry(valued, { n: 1, at: 0, by: "" })).toStrictEqual(valued);
+  });
+
+  it("normalizes even-n tombstones identically across every branch of mergeClEntry and mergeClMap", () => {
+    const tombstoneWithMeta: ClEntry<string> = { n: 2, at: 10, by: "z6MkA", extra: "stale" };
+    const olderLive: ClEntry<string> = { n: 1, v: "hello", at: 5, by: "z6MkB" };
+    const normalized: ClEntry<string> = { n: 2 };
+
+    const fromEqual = mergeClEntry(tombstoneWithMeta, tombstoneWithMeta);
+    const fromOlderLeft = mergeClEntry(olderLive, tombstoneWithMeta);
+    const fromOlderRight = mergeClEntry(tombstoneWithMeta, olderLive);
+    expectExactBytes(fromEqual, normalized);
+    expectExactBytes(fromOlderLeft, normalized);
+    expectExactBytes(fromOlderRight, normalized);
+    expectExactBytes(mergeClEntry(fromEqual, fromEqual), fromEqual);
+    expectExactBytes(mergeClEntry(fromEqual, tombstoneWithMeta), fromEqual);
+
+    const mapFromEmptyLeft = mergeClMap({ k: tombstoneWithMeta }, {});
+    const mapFromEmptyRight = mergeClMap({}, { k: tombstoneWithMeta });
+    const mapFromSelf = mergeClMap({ k: tombstoneWithMeta }, { k: tombstoneWithMeta });
+    const mapFromOlder = mergeClMap({ k: olderLive }, { k: tombstoneWithMeta });
+    expectExactBytes(mapFromEmptyLeft, { k: normalized });
+    expectExactBytes(mapFromEmptyRight, { k: normalized });
+    expectExactBytes(mapFromSelf, { k: normalized });
+    expectExactBytes(mapFromOlder, { k: normalized });
+  });
+
+  it("breaks ties commutatively by canonical DRISL bytes when wire-decoded ClEntry or LwwReg carry extra fields", () => {
+    const entryA: ClEntry<string> = { n: 1, v: "same", at: 10, by: "z6MkA", extra: "from-A" };
+    const entryB: ClEntry<string> = { n: 1, v: "same", at: 10, by: "z6MkA", extra: "from-B" };
+    expectExactBytes(mergeClEntry(entryA, entryB), mergeClEntry(entryB, entryA));
+
+    const lwwA: LwwReg<string> = { v: "same", at: 10, by: "z6MkA", extra: "from-A" };
+    const lwwB: LwwReg<string> = { v: "same", at: 10, by: "z6MkA", extra: "from-B" };
+    expectExactBytes(mergeLww(lwwA, lwwB), mergeLww(lwwB, lwwA));
+
+    const entryWithUndef = { n: 1, v: "same", at: undefined } as unknown as ClEntry<string>;
+    const entryOmitted: ClEntry<string> = { n: 1, v: "same" };
+    expectExactBytes(mergeClEntry(entryWithUndef, entryOmitted), entryOmitted);
+    expectExactBytes(mergeClEntry(entryOmitted, entryWithUndef), entryOmitted);
+  });
+
+  it("satisfies exact DRISL byte commutativity, associativity, and idempotence with dirty tombstones and extra wire fields", () => {
+    const arbWireVal: fc.Arbitrary<Value> = fc.oneof(
+      fc.constantFrom(null, true, false, 0, 1, -1, "", "same", "alt"),
+      fc.constantFrom({ a: 1, b: 2 }, { b: 2, a: 1 }),
+    );
+    const arbExtra: fc.Arbitrary<ValueMap> = fc.oneof(
+      fc.constant({}),
+      fc.record({ extra: fc.constantFrom("from-A", "from-B", 1, 2) }),
+      fc.record({ tag: fc.constantFrom("x", "y"), flag: fc.boolean() }),
+    );
+    const arbWireClEntry: fc.Arbitrary<ClEntry<Value>> = fc
+      .record({
+        n: fc.integer({ min: 0, max: 6 }),
+        hasV: fc.boolean(),
+        v: arbWireVal,
+        at: fc.option(fc.constantFrom(-1, 0, 1, 2), { nil: undefined }),
+        by: fc.option(fc.constantFrom("", "z6MkA", "z6MkB"), { nil: undefined }),
+        extra: arbExtra,
+      })
+      .map((r) => {
+        const out: ValueMap = { ...r.extra, n: r.n };
+        if (r.hasV) out.v = r.v;
+        if (r.at !== undefined) out.at = r.at;
+        if (r.by !== undefined) out.by = r.by;
+        return out as ClEntry<Value>;
+      });
+    const arbWireClMap: fc.Arbitrary<ClMap<Value>> = fc.dictionary(fc.constantFrom("k1", "k2", "k3"), arbWireClEntry, {
+      maxKeys: 3,
+      noNullPrototype: true,
+    });
+    const arbWireLww: fc.Arbitrary<LwwReg<Value>> = fc
+      .record({
+        v: arbWireVal,
+        at: fc.constantFrom(0, 1, 2),
+        by: fc.constantFrom("", "z6MkA", "z6MkB"),
+        extra: arbExtra,
+      })
+      .map((r) => ({ ...r.extra, v: r.v, at: r.at, by: r.by }) as LwwReg<Value>);
+
+    fc.assert(
+      fc.property(arbWireClEntry, arbWireClEntry, arbWireClEntry, (a, b, c) => {
+        expectExactBytes(mergeClEntry(a, b), mergeClEntry(b, a));
+        expectExactBytes(mergeClEntry(mergeClEntry(a, b), c), mergeClEntry(a, mergeClEntry(b, c)));
+        const aa = mergeClEntry(a, a);
+        expectExactBytes(mergeClEntry(aa, aa), aa);
+        expectExactBytes(mergeClEntry(aa, a), aa);
+        if (a.n % 2 === 0) expectExactBytes(aa, { n: a.n });
+        else expectExactBytes(aa, a);
+      }),
+      { numRuns: 400 },
+    );
+
+    fc.assert(
+      fc.property(arbWireClMap, arbWireClMap, arbWireClMap, (a, b, c) => {
+        expectExactBytes(mergeClMap(a, b), mergeClMap(b, a));
+        expectExactBytes(mergeClMap(mergeClMap(a, b), c), mergeClMap(a, mergeClMap(b, c)));
+        const aa = mergeClMap(a, a);
+        expectExactBytes(mergeClMap(a, {}), aa);
+        expectExactBytes(mergeClMap({}, a), aa);
+        expectExactBytes(mergeClMap(aa, aa), aa);
+      }),
+      { numRuns: 300 },
+    );
+
+    fc.assert(
+      fc.property(arbWireLww, arbWireLww, arbWireLww, (a, b, c) => {
+        expectExactBytes(mergeLww(a, b), mergeLww(b, a));
+        expectExactBytes(mergeLww(mergeLww(a, b), c), mergeLww(a, mergeLww(b, c)));
+        expectExactBytes(mergeLww(a, a), a);
+      }),
+      { numRuns: 300 },
+    );
   });
 
   it("handles repeated put -> delete -> re-put cycles in ClMap without tombstones growing", () => {

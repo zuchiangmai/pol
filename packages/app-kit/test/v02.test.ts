@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import {
   type AppServices,
   archiveFilesFromHeld,
+  archiveFromHeld,
   Cards,
   Events,
   FileMaterials,
@@ -450,4 +451,131 @@ test("when a material author upgrades before the event host, v02.with restores c
     body: row.body,
   })) as unknown as Parameters<typeof archiveFilesFromHeld>[0];
   expect(archiveFilesFromHeld(held, city).map((f) => [f.by, f.body.event])).toEqual([[BOB, `${X}~talk`]]);
+});
+
+test("prefers complete V0.2 readings over cut readings regardless of arrival order or timestamps", () => {
+  const id = "d".repeat(64);
+  const key = `v02-${id}`;
+  const fullText = `Opening\n${"text".repeat(5_500)}Ending`;
+  const truncated = `${fullText.slice(0, 19_999)}…`;
+  const toHeld = (row: Row, cid: string) =>
+    ({
+      cid: { toString: () => cid },
+      header: {
+        $type: "record" as const,
+        v: 1 as const,
+        type: row.type,
+        by: row.by,
+        to: CITY,
+        key: row.key,
+        at: row.at ?? 1000,
+        prev: [],
+        body: undefined,
+        pub: "",
+        sig: new Uint8Array(),
+      },
+      body: row.body,
+    }) as unknown as Parameters<typeof archiveFromHeld>[0][number];
+
+  const link = toHeld(from(X, A), "cid-link");
+  const authorSigned = toHeld(
+    {
+      type: "arc/item",
+      by: X,
+      key,
+      at: 300,
+      body: { kind: "note", title: "Transcript · Group", text: truncated, v02: { id, at: 1, cut: ["body"] } },
+    },
+    "cid-author",
+  );
+  const legacyCut = toHeld(
+    {
+      type: "arc/item",
+      by: CITY,
+      key: "reading-legacy-cut",
+      at: 250,
+      body: {
+        kind: "note",
+        title: "Transcript · Group",
+        text: truncated,
+        v02: { id, by: A, at: 1, key, cut: ["body", "pic"] },
+      },
+    },
+    "cid-legacy",
+  );
+  const upgradedFull = toHeld(
+    {
+      type: "arc/item",
+      by: CITY,
+      key: "reading-upgraded-full",
+      at: 150,
+      body: {
+        kind: "transcript",
+        title: "Transcript · Group",
+        text: fullText,
+        v02: { id, by: A, at: 1, key, cut: ["pic"] },
+      },
+    },
+    "cid-upgraded",
+  );
+
+  const first = archiveFromHeld([link, legacyCut, upgradedFull, authorSigned], city);
+  const second = archiveFromHeld([link, upgradedFull, legacyCut, authorSigned], city);
+  expect(first[0]?.body.text).toBe(fullText);
+  expect(second[0]?.body.text).toBe(fullText);
+
+  const newerComplete = toHeld(
+    {
+      type: "arc/item",
+      by: CITY,
+      key: "reading-complete-2",
+      at: 220,
+      body: {
+        kind: "transcript",
+        title: "Transcript · Group",
+        text: `${fullText} v2`,
+        v02: { id, by: A, at: 1, key },
+      },
+    },
+    "cid-complete-2",
+  );
+  const olderComplete = toHeld(
+    {
+      type: "arc/item",
+      by: CITY,
+      key: "reading-complete-1",
+      at: 180,
+      body: {
+        kind: "transcript",
+        title: "Transcript · Group",
+        text: `${fullText} v1`,
+        v02: { id, by: A, at: 1, key },
+      },
+    },
+    "cid-complete-1",
+  );
+  const completeOrder1 = archiveFromHeld([link, olderComplete, newerComplete, authorSigned], city);
+  const completeOrder2 = archiveFromHeld([link, newerComplete, olderComplete, authorSigned], city);
+  expect(completeOrder1[0]?.body.text).toBe(`${fullText} v2`);
+  expect(completeOrder2[0]?.body.text).toBe(`${fullText} v2`);
+});
+
+test("falls back to a valid duplicate V0.2 reading when a higher-priority reading fails schema validation", async () => {
+  const invalidNewer: Row = {
+    type: "arc/item",
+    by: CITY,
+    key: "reading-invalid",
+    at: 200,
+    body: { kind: "transcript", title: "", text: "Broken empty title", v02: { id: "i-dup", by: A, at: 1, key: "v02-i-dup" } },
+  };
+  const validOlder: Row = {
+    type: "arc/item",
+    by: CITY,
+    key: "reading-valid",
+    at: 100,
+    body: { kind: "transcript", title: "Valid Title", text: "Recovered body", v02: { id: "i-dup", by: A, at: 1, key: "v02-i-dup" } },
+  };
+  const v02 = await readV02(storeOf([invalidNewer, validOlder]), CITY, ["arc/item"]);
+  expect(v02.of(Materials).map((item) => [item.body.title, item.body.text])).toEqual([["Valid Title", "Recovered body"]]);
+  expect(v02.dropped).toBe(1);
 });

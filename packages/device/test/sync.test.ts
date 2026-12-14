@@ -1,4 +1,5 @@
-import { ROLE_TYPE, recordCid } from "@pol/zu";
+import { deliver } from "@pol/host";
+import { bodyCid, decode, encode, ROLE_TYPE, recordCid } from "@pol/zu";
 import { afterEach, expect, test, vi } from "vitest";
 import type { RecordError } from "../src/index.ts";
 import { covers, idOf, mayHoldRecord, paramsOf, setOf, setsOverlap } from "../src/sync-set.ts";
@@ -628,4 +629,109 @@ test("compare falls back to GET rasl when a legacy host responds 404 or 405 to P
   await r.device.sync.now({ to: CITY, type: POST });
   expect(await texts()).toEqual(["three", "two", "one", "seed"]);
   expect(count("GET rasl") - raslBefore).toBe(2);
+});
+
+test("replays a live-watched set after HTTP 502 during Negentropy diff once link probe recovers", async () => {
+  let failNextDiff502 = false;
+  r = await rig({
+    intercept(call) {
+      if (call === "POST zu-diff" && failNextDiff502) {
+        failNextDiff502 = false;
+        return new Response("Bad Gateway", { status: 502, headers: { "content-type": "text/plain" } });
+      }
+      return undefined;
+    },
+    sync: { live: true, liveRetryMs: 15, liveRetryMaxMs: 40, liveSpreadMs: 0 },
+  });
+
+  const n1 = await make(alice, { by: ALICE, to: CITY, type: "pol/note", key: "n1", at: T - 2_000 }, { text: "first" });
+  await r.hostGets(n1);
+
+  const initial = await r.device.store.query({ to: CITY, type: "pol/note" });
+  expect(initial.map((x) => x.header.key)).toEqual(["n1"]);
+  await vi.waitFor(() => expect(r.device.sync.status().live).toBe(true));
+
+  const n2Body = { text: "second" };
+  const n2 = await make(alice, { by: ALICE, to: CITY, type: "pol/note", key: "n2", at: T - 1_000 }, n2Body);
+  await deliver(
+    { storage: r.storage, keys: r.opts.keys },
+    decode(encode({ recs: [n2.header], blocks: { [bodyCid(n2Body).toString()]: n2Body } })),
+  );
+
+  failNextDiff502 = true;
+  await r.device.sync.now({ to: CITY, type: "pol/note" });
+
+  await up();
+  await vi.waitFor(async () => {
+    const held = await r.device.store.localQuery({ to: CITY, type: "pol/note" });
+    expect(held.map((x) => x.header.key).sort()).toEqual(["n1", "n2"]);
+  }, SYNCED);
+});
+
+test("replays a live-watched set after HTTP 502 during zu-pack fetch once link probe recovers", async () => {
+  let failNextPack502 = false;
+  r = await rig({
+    intercept(call) {
+      if (call === "POST zu-pack" && failNextPack502) {
+        failNextPack502 = false;
+        return new Response("Bad Gateway", { status: 502, headers: { "content-type": "text/plain" } });
+      }
+      return undefined;
+    },
+    sync: { live: true, liveRetryMs: 15, liveRetryMaxMs: 40, liveSpreadMs: 0 },
+  });
+
+  const n1 = await make(alice, { by: ALICE, to: CITY, type: "pol/note", key: "n1", at: T - 2_000 }, { text: "first" });
+  await r.hostGets(n1);
+
+  expect((await r.device.store.query({ to: CITY, type: "pol/note" })).map((x) => x.header.key)).toEqual(["n1"]);
+  await settled();
+
+  const n2Body = { text: "second" };
+  const n2 = await make(alice, { by: ALICE, to: CITY, type: "pol/note", key: "n2", at: T - 1_000 }, n2Body);
+  await deliver(
+    { storage: r.storage, keys: r.opts.keys },
+    decode(encode({ recs: [n2.header], blocks: { [bodyCid(n2Body).toString()]: n2Body } })),
+  );
+
+  failNextPack502 = true;
+  await r.device.sync.now({ to: CITY, type: "pol/note" });
+
+  await up();
+  await vi.waitFor(async () => {
+    const held = await r.device.store.localQuery({ to: CITY, type: "pol/note" });
+    expect(held.map((x) => x.header.key).sort()).toEqual(["n1", "n2"]);
+  }, SYNCED);
+});
+
+test("reconciles the affected set after HTTP 502 on a zu-live hinted RASL fetch once link recovers", async () => {
+  let failNextRasl502 = false;
+  r = await rig({
+    intercept(call) {
+      if (call === "GET rasl" && failNextRasl502) {
+        failNextRasl502 = false;
+        return new Response("Bad Gateway", { status: 502, headers: { "content-type": "text/plain" } });
+      }
+      return undefined;
+    },
+    sync: { live: true, liveCarry: false, liveJitterMs: 1, liveRetryMs: 15, liveRetryMaxMs: 40, liveSpreadMs: 0 },
+  });
+
+  const n1 = await make(alice, { by: ALICE, to: CITY, type: "pol/note", key: "n1", at: T - 2_000 }, { text: "seed" });
+  await r.hostGets(n1);
+
+  expect((await r.device.store.query({ to: CITY, type: "pol/note" })).map((x) => x.header.key)).toEqual(["n1"]);
+  await vi.waitFor(() => expect(r.device.sync.status().live).toBe(true));
+
+  failNextRasl502 = true;
+  const n2 = await make(alice, { by: ALICE, to: CITY, type: "pol/note", key: "n2", at: T - 1_000 }, { text: "live-hint" });
+  await r.hostGets(n2);
+  r.opts.live?.publish(recordCid(n2.header), n2.header);
+
+  await vi.waitFor(() => expect(failNextRasl502).toBe(false), SYNCED);
+  await up();
+  await vi.waitFor(async () => {
+    const held = await r.device.store.localQuery({ to: CITY, type: "pol/note" });
+    expect(held.map((x) => x.header.key).sort()).toEqual(["n1", "n2"]);
+  }, SYNCED);
 });

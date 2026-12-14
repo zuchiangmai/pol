@@ -260,8 +260,22 @@ export interface PodPlacesState {
   readonly cities: Readonly<Record<string, PodPlaceChoice>>;
 }
 
+function normalizePlaceChoice(c: PodPlaceChoice, since = c.since): PodPlaceChoice {
+  return {
+    at: c.at,
+    on: c.on,
+    since,
+    ...(c.standing == null ? {} : { standing: c.standing }),
+    ...(c.quiet == null ? {} : { quiet: c.quiet }),
+    ...(c.host == null ? {} : { host: c.host }),
+    ...(c.handle == null ? {} : { handle: c.handle }),
+    ...(c.name == null ? {} : { name: c.name }),
+    ...(c.about == null ? {} : { about: c.about }),
+  };
+}
+
 function choiceTieBreaker(c: PodPlaceChoice): string {
-  return JSON.stringify([c.on, c.standing, c.quiet, c.host, c.handle, c.name, c.about]);
+  return JSON.stringify([c.on, c.standing ?? null, c.quiet ?? null, c.host ?? null, c.handle ?? null, c.name ?? null, c.about ?? null]);
 }
 
 export function laterPlaceChoice(a: PodPlaceChoice, b: PodPlaceChoice): boolean {
@@ -273,18 +287,23 @@ export function mergePodPlaceChoices(
   a: Readonly<Record<string, PodPlaceChoice>>,
   b: Readonly<Record<string, PodPlaceChoice>>,
 ): Record<string, PodPlaceChoice> {
-  const out: Record<string, PodPlaceChoice> = { ...a };
-  for (const [did, choice] of Object.entries(b)) {
-    const held = out[did];
-    if (!held) {
-      out[did] = choice;
-      continue;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  const out: Record<string, PodPlaceChoice> = {};
+  for (const did of [...keys].sort()) {
+    const left = Object.hasOwn(a, did) ? a[did] : undefined;
+    const right = Object.hasOwn(b, did) ? b[did] : undefined;
+    let next: PodPlaceChoice | undefined;
+    if (left && right) {
+      const winner = laterPlaceChoice(right, left) ? right : left;
+      next = normalizePlaceChoice(winner, Math.min(left.since, right.since));
+    } else if (left) {
+      next = normalizePlaceChoice(left);
+    } else if (right) {
+      next = normalizePlaceChoice(right);
     }
-    const winner = laterPlaceChoice(choice, held) ? choice : held;
-    out[did] = {
-      ...winner,
-      since: Math.min(held.since, choice.since),
-    };
+    if (next) {
+      Object.defineProperty(out, did, { value: next, enumerable: true, writable: true, configurable: true });
+    }
   }
   return out;
 }
@@ -324,6 +343,11 @@ export interface PodFolderController {
 
 const CITY_DATA_PREFIX = "@city:";
 const ESCAPED_LOCAL_KEY = "@city::";
+const LENGTH_PREFIXED_CITY = /^@city:[1-9]\d*:/;
+
+function encodedCityPrefix(city: string): string {
+  return `${CITY_DATA_PREFIX}${city.length}:${city}:`;
+}
 
 export function isCompartmentApp(caller: string | undefined): boolean {
   return typeof caller === "string" && caller.startsWith("@app/");
@@ -405,7 +429,7 @@ export function encodePodDataKey(caller: string | undefined, space: string, acti
   if (activeCity === "" || ownCity === "" || activeCity === ownCity) {
     return key.startsWith(CITY_DATA_PREFIX) ? ESCAPED_LOCAL_KEY + key : key;
   }
-  return `${CITY_DATA_PREFIX}${activeCity}:${key}`;
+  return `${encodedCityPrefix(activeCity)}${key}`;
 }
 
 /** Filters and unwraps `ctx.data` items for `caller` in `activeCity` (`ownCity` keeps unprefixed keys for backward compatibility). */
@@ -420,13 +444,35 @@ export function filterPodDataItems(
     return items.map((item) => ({ key: item.key, value: item.value }));
   }
   const local = activeCity === "" || ownCity === "" || activeCity === ownCity;
-  const prefix = local ? ESCAPED_LOCAL_KEY : `${CITY_DATA_PREFIX}${activeCity}:`;
   const out: { key: string; value: ValueMap }[] = [];
+  if (local) {
+    for (const item of items) {
+      if (!item.key.startsWith(CITY_DATA_PREFIX)) {
+        out.push({ key: item.key, value: item.value });
+      } else if (item.key.startsWith(ESCAPED_LOCAL_KEY)) {
+        out.push({ key: item.key.slice(ESCAPED_LOCAL_KEY.length), value: item.value });
+      }
+    }
+    return out;
+  }
+  const encodedPrefix = encodedCityPrefix(activeCity);
+  const legacyPrefix = `${CITY_DATA_PREFIX}${activeCity}:`;
+  const encodedKeys = new Set<string>();
   for (const item of items) {
-    if (local && !item.key.startsWith(CITY_DATA_PREFIX)) {
-      out.push({ key: item.key, value: item.value });
-    } else if (item.key.startsWith(prefix)) {
-      out.push({ key: item.key.slice(prefix.length), value: item.value });
+    if (item.key.startsWith(encodedPrefix)) {
+      encodedKeys.add(item.key.slice(encodedPrefix.length));
+    }
+  }
+  for (const item of items) {
+    if (LENGTH_PREFIXED_CITY.test(item.key)) {
+      if (item.key.startsWith(encodedPrefix)) {
+        out.push({ key: item.key.slice(encodedPrefix.length), value: item.value });
+      }
+    } else if (!item.key.startsWith(ESCAPED_LOCAL_KEY) && item.key.startsWith(legacyPrefix)) {
+      const unwrapped = item.key.slice(legacyPrefix.length);
+      if (!encodedKeys.has(unwrapped)) {
+        out.push({ key: unwrapped, value: item.value });
+      }
     }
   }
   return out;

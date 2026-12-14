@@ -142,3 +142,26 @@ test.each(["text", "transcript", "questions"] as const)("adds and edits a long %
   const list = await commands.index.run({ channel: target, kind });
   expect(list.ok && list.data.items.map((row) => row.kind)).toEqual([kind]);
 });
+
+test("recovers full text when the city holds both an older cut reading and a newer complete reading under different keys", async () => {
+  const { device, signed, commands } = setup();
+  device.seed(city, {
+    type: "arc/item",
+    key: "reading-legacy-cut",
+    to: city,
+    at: 100,
+    body: { kind: "note", title, text: preview, v02: { id, by: old, at: 1, key, cut: ["body"] } },
+  });
+  device.seed(city, {
+    type: "arc/item",
+    key: "reading-upgraded-full",
+    to: city,
+    at: 200,
+    body: { kind: "transcript", title, text: content, v02: { id, by: old, at: 1, key } },
+  });
+  signed(preview);
+  await device.settle();
+  const shown = await commands.show.run({ id: ref });
+  expect(shown.ok && shown.data.block?.body).toBe(content);
+  expect(shown.ok && shown.data.block?.incomplete).toBeUndefined();
+});

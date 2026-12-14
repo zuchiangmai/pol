@@ -148,7 +148,7 @@ export class SyncService extends Service {
     liveRetryTimer: undefined as ReturnType<typeof setTimeout> | undefined,
     busyFailures: 0,
     busyTimer: undefined as ReturnType<typeof setTimeout> | undefined,
-    busyRuns: new Set<Run>(),
+    busyRuns: new Map<Run, number>(),
     due: new Set<ReturnType<typeof setTimeout>>(),
     sorted: new Map<string, NegentropyView>(),
     sortedItems: 0,
@@ -181,6 +181,7 @@ export class SyncService extends Service {
           const filter = this.streamOf(run.set);
           if (!config.live || !filter || this.s.unwatched.has(idOf(filter))) run.again = true;
         }
+        this.resumeBusy();
         this.kick();
       } else if (state === "down") {
         this.release("pending");
@@ -614,7 +615,7 @@ export class SyncService extends Service {
   }
 
   private scheduleBusyRetry(run?: Run): void {
-    if (run) this.s.busyRuns.add(run);
+    if (run) this.s.busyRuns.set(run, ++this.s.seq);
     if (this.s.stopped || this.s.pageHidden || this.isPageHidden() || this.home.link.state !== "up") return;
     if (this.s.busyTimer !== undefined) return;
     this.s.busyFailures += 1;
@@ -622,14 +623,24 @@ export class SyncService extends Service {
     const timer = setTimeout(() => {
       this.s.due.delete(timer);
       if (this.s.busyTimer === timer) this.s.busyTimer = undefined;
-      for (const pendingRun of this.s.busyRuns) {
-        if (!pendingRun.declined) pendingRun.again = true;
-      }
-      this.s.busyRuns.clear();
+      this.resumeBusy();
       this.kick();
     }, delay);
     this.s.busyTimer = timer;
     this.s.due.add(timer);
+  }
+
+  private resumeBusy(): void {
+    const timer = this.s.busyTimer;
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.s.due.delete(timer);
+      this.s.busyTimer = undefined;
+    }
+    for (const pendingRun of this.s.busyRuns.keys()) {
+      if (!pendingRun.declined) pendingRun.again = true;
+    }
+    this.s.busyRuns.clear();
   }
 
   private closeStream(id: string, stream: Stream): void {
@@ -676,6 +687,7 @@ export class SyncService extends Service {
         run.again = true;
       }
     }
+    this.resumeBusy();
     this.kick(true);
   }
 
@@ -841,6 +853,7 @@ export class SyncService extends Service {
   }
 
   async now(q?: RecordQuery): Promise<void> {
+    const requestedSeq = ++this.s.seq;
     if (this.s.syncElectDone) await this.s.syncElectDone;
     if (this.s.stopped) return;
     if (!this.leads()) {
@@ -850,7 +863,12 @@ export class SyncService extends Service {
     const set = q && setOf(q);
     const runs = [...this.s.runs.values()].filter((run) => !set || setsOverlap(run.set, set));
     this.drain();
-    await Promise.all(runs.map((run) => this.run(run)));
+    await Promise.all(
+      runs.map(async (run) => {
+        if (run.running && (run.begunSeq ?? 0) < requestedSeq) await run.running;
+        if (!this.s.stopped) await this.run(run);
+      }),
+    );
   }
 
   private async raceBarrier(work: Promise<unknown>, timeoutMs: number, signal?: AbortSignal): Promise<"done" | "timeout" | "aborted"> {
@@ -1046,7 +1064,8 @@ export class SyncService extends Service {
     run.from = undefined;
     run.syncedAt = Date.now();
     run.agreedSeq = begunSeq;
-    this.s.busyRuns.delete(run);
+    const busySeq = this.s.busyRuns.get(run);
+    if (busySeq !== undefined && busySeq < begunSeq) this.s.busyRuns.delete(run);
     if (this.s.busyRuns.size === 0) this.s.busyFailures = 0;
     await this.keep(run);
   }
@@ -1713,12 +1732,20 @@ export class SyncService extends Service {
       }
       taken += round.length;
       const missed: RecordHint[] = [];
-      for (const [cid, record] of round) if ((await this.fetchHinted(cid)) === "missed") missed.push(record);
+      const left: RecordHint[] = [];
+      for (const [cid, record] of round) {
+        const fetched = await this.fetchHinted(cid);
+        if (fetched === "missed") missed.push(record);
+        else if (fetched === "busy") left.push(record);
+      }
       if (missed.length > 0) await this.compareNow(missed);
+      for (const run of this.covering(left)) {
+        if (!run.declined) this.scheduleBusyRetry(run);
+      }
     }
   }
 
-  private async fetchHinted(id: string): Promise<"kept" | "missed" | "left"> {
+  private async fetchHinted(id: string): Promise<"kept" | "missed" | "busy" | "left"> {
     let cid: Cid;
     try {
       cid = Cid.parse(id);
@@ -1728,10 +1755,9 @@ export class SyncService extends Service {
     try {
       return (await this.fetch(cid)) === true ? "kept" : "missed";
     } catch (err) {
-      if (!(err instanceof LinkError && err.step === "wait")) {
-        const detail = err instanceof LinkError ? err.detail : err instanceof Error ? err.message : String(err);
-        this.home.logger("sync").warn("the record %s that the stream told of was not fetched: %s", id, detail);
-      }
+      if (err instanceof LinkError && err.step === "wait") return "busy";
+      const detail = err instanceof LinkError ? err.detail : err instanceof Error ? err.message : String(err);
+      this.home.logger("sync").warn("the record %s that the stream told of was not fetched: %s", id, detail);
       return "left";
     }
   }

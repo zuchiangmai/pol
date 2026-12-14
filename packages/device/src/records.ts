@@ -577,7 +577,9 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     pagedReleaseAt: undefined as number | undefined,
     cancelHeldBackAlarm: undefined as (() => void) | undefined,
     armedReleaseAt: undefined as number | undefined,
+    closing: false,
     disposed: false,
+    activeWrites: new Set<Promise<unknown>>(),
   };
 
   constructor(ctx: Context, config: LiveFields<RecordsConfig>) {
@@ -598,7 +600,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     };
     this.primaryResolver = deviceResolver(this.resolverConfig, didStore);
     const resetResolvers = (): void => {
-      if (this.m.disposed || !this.didStore) return;
+      if (this.m.closing || this.m.disposed || !this.didStore) return;
       this.primaryResolver = deviceResolver(this.resolverConfig, this.didStore);
       this.m.extraResolvers.clear();
     };
@@ -670,7 +672,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       if (state === "up") resetResolvers();
     });
     ctx.on("places/changed", () => {
-      if (this.m.disposed || this.m.wantedQueries.size === 0) return;
+      if (this.m.closing || this.m.disposed || this.m.wantedQueries.size === 0) return;
       for (const [key, wanted] of this.m.wantedQueries) {
         for (const s of this.syncsForRead(wanted)) {
           let seen = this.m.wantedPlacedSyncs.get(s);
@@ -700,7 +702,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       let stopPageCatchUp: (() => void) | undefined;
       let stopped = false;
       const enqueueCatchUp = (): void => {
-        if (stopped || this.m.disposed) return;
+        if (stopped || this.m.closing || this.m.disposed) return;
         this.rereadQueue = this.rereadQueue
           .then(() => this.catchUpExternal())
           .then(
@@ -744,27 +746,29 @@ export class RecordClient extends Service implements AppFacing, AppStore {
         },
         () => undefined,
       );
-      return () => {
+      return async () => {
         target.removeEventListener?.("online", onOnline);
         target.removeEventListener?.("visibilitychange", onVisibility);
         stopped = true;
-        this.m.disposed = true;
-        this.m.pathWinners.clear();
+        this.m.closing = true;
         this.m.cancelHeldBackAlarm?.();
         this.m.cancelHeldBackAlarm = undefined;
         this.m.armedReleaseAt = undefined;
         stopPurge?.();
-        this.checkpointStore?.close();
         stopPageCatchUp?.();
         unwatch?.();
         stopLeads?.();
+        await Promise.allSettled([...this.m.activeWrites, this.rereadQueue]);
+        this.m.disposed = true;
+        this.m.pathWinners.clear();
+        this.checkpointStore?.close();
         this.pool.close();
         const closeDid = didStore?.closeAsync ? didStore.closeAsync() : Promise.resolve(didStore?.close());
         const closeRecords = this.chosen.then(
           ({ db }) => (db.closeAsync ? db.closeAsync() : db.close()),
           () => undefined,
         );
-        return Promise.all([closeDid, closeRecords]).then(() => undefined);
+        await Promise.all([closeDid, closeRecords]);
       };
     }, "store");
   }
@@ -857,17 +861,17 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   async catchUpExternal(): Promise<number> {
     await this.ready();
-    if (this.m.disposed) return 0;
+    if (this.m.closing || this.m.disposed) return 0;
     const paged = this.pagedDb;
     if (!paged || typeof paged.deltaSince !== "function") return 0;
     const fromSeq = this.m.lastSeq ?? 0;
     const delta = await paged.deltaSince(fromSeq);
-    if (this.m.disposed) return 0;
+    if (this.m.closing || this.m.disposed) return 0;
     const epochChanged = this.m.dbEpoch !== undefined && delta.dbEpoch !== this.m.dbEpoch;
     if (!epochChanged && !delta.gap && delta.currentSeq <= fromSeq) return 0;
     if (epochChanged || delta.gap) {
       const reopened = await this.db.open();
-      if (this.m.disposed) return 0;
+      if (this.m.closing || this.m.disposed) return 0;
       this.m.dbEpoch = reopened.dbEpoch;
       this.m.lastSeq = reopened.seq;
       this.m.ids.clear();
@@ -905,7 +909,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       delta.truncated === true,
     );
     await this.refreshSets().catch(() => undefined);
-    if (this.m.disposed || (this.m.dbEpoch !== undefined && this.m.dbEpoch !== delta.dbEpoch)) return 0;
+    if (this.m.closing || this.m.disposed || (this.m.dbEpoch !== undefined && this.m.dbEpoch !== delta.dbEpoch)) return 0;
     if ((this.m.lastSeq ?? 0) < delta.currentSeq) {
       this.m.dbEpoch = delta.dbEpoch;
       this.m.lastSeq = delta.currentSeq;
@@ -1113,15 +1117,30 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     }
   }
 
+  private async withWrite<T>(run: () => Promise<T>): Promise<T> {
+    if (this.m.closing || this.m.disposed || !this.home.fiber.isRunning) {
+      throw new RecordError("closed", "this record store has closed", "This record store has closed.");
+    }
+    const operation = run();
+    this.m.activeWrites.add(operation);
+    try {
+      return await operation;
+    } finally {
+      this.m.activeWrites.delete(operation);
+    }
+  }
+
   /**
    * Signs a record as the calling app, with its grant, and keeps it here; the
    * host gets it now if it can be reached, later if not. Fails when the host
    * refuses it at once, with the host's word.
    */
-  async write(input: WriteInput): Promise<Header> {
-    const header = await this.sign(input, input.body);
-    await this.commit(header, input.body, input.confirmed === true);
-    return header;
+  write(input: WriteInput): Promise<Header> {
+    return this.withWrite(async () => {
+      const header = await this.sign(input, input.body);
+      await this.commit(header, input.body, input.confirmed === true);
+      return header;
+    });
   }
 
   /**
@@ -1133,40 +1152,49 @@ export class RecordClient extends Service implements AppFacing, AppStore {
    * only with the host's word (`confirmed`, a city's governance record) is written with `write`, and two records of
    * one path are not given in one batch. Resolves once they are kept here; with no identity, fails as `write` does.
    */
-  async writeAll(inputs: readonly WriteInput[]): Promise<Header[]> {
-    await this.opened;
-    if (inputs.length === 0) return [];
-    const paths = new Set<string>();
-    for (const input of inputs) {
-      if (input.confirmed === true || input.type === ROLE_TYPE)
-        throw new RecordError("bad", `a ${input.type} record that needs the host's word is written alone`);
-      const path = `${input.type}\u0000${input.key}`;
-      if (paths.has(path)) throw new RecordError("bad", `two records of ${input.type} ${input.key} in one batch`);
-      paths.add(path);
-    }
-    const signed: Staged[] = [];
-    let floor: number | undefined;
-    for (const input of inputs) {
-      const at = input.at ?? (floor !== undefined && floor >= this.now() ? floor + 1 : undefined);
-      const header = await this.sign(at === undefined ? input : { ...input, at }, input.body);
-      floor = Number(header.at);
-      signed.push(staged(header, input.body));
-    }
-    await this.keepAll(signed, [], "pending");
-    for (const s of signed) this.home.emit("store/written", s.header);
-    const tos = new Set(signed.map((s) => s.header.to));
-    for (const to of tos) {
-      const sync = this.syncFor(to, true);
-      if (to !== undefined) void sync?.now({ to }).catch((err: unknown) => this.home.logger("store").debug(err));
-    }
-    return signed.map((s) => s.header);
+  writeAll(inputs: readonly WriteInput[]): Promise<Header[]> {
+    return this.withWrite(async () => {
+      await this.opened;
+      if (inputs.length === 0) return [];
+      const paths = new Set<string>();
+      for (const input of inputs) {
+        if (input.confirmed === true || input.type === ROLE_TYPE)
+          throw new RecordError("bad", `a ${input.type} record that needs the host's word is written alone`);
+        const path = `${input.type}\u0000${input.key}`;
+        if (paths.has(path)) throw new RecordError("bad", `two records of ${input.type} ${input.key} in one batch`);
+        paths.add(path);
+      }
+      const signed: Staged[] = [];
+      let floor: number | undefined;
+      for (const input of inputs) {
+        const at = input.at ?? (floor !== undefined && floor >= this.now() ? floor + 1 : undefined);
+        const header = await this.sign(at === undefined ? input : { ...input, at }, input.body);
+        floor = Number(header.at);
+        signed.push(staged(header, input.body));
+      }
+      if (this.m.disposed) {
+        throw new RecordError("closed", "this record store has closed", "This record store has closed.");
+      }
+      await this.keepAll(signed, [], "pending", undefined, true);
+      for (const s of signed) this.home.emit("store/written", s.header);
+      if (!this.m.closing && this.home.fiber.isRunning) {
+        const tos = new Set(signed.map((s) => s.header.to));
+        for (const to of tos) {
+          const sync = this.syncFor(to, true);
+          if (to !== undefined) void sync?.now({ to }).catch((err: unknown) => this.home.logger("store").debug(err));
+        }
+      }
+      return signed.map((s) => s.header);
+    });
   }
 
   /** Removes the person's own record at a path: signs a header with no body (specs/record.md), as the calling app. */
-  async remove(input: Pick<WriteInput, "type" | "key" | "to" | "at" | "confirmed">): Promise<Header> {
-    const header = await this.sign(input, undefined);
-    await this.commit(header, undefined, input.confirmed === true);
-    return header;
+  remove(input: Pick<WriteInput, "type" | "key" | "to" | "at" | "confirmed">): Promise<Header> {
+    return this.withWrite(async () => {
+      const header = await this.sign(input, undefined);
+      await this.commit(header, undefined, input.confirmed === true);
+      return header;
+    });
   }
 
   /** Checks a header as anyone would: its signature against the signer's DID document. A record held here was checked already. */
@@ -2145,7 +2173,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   private async reread(ids: readonly string[], removed?: ReadonlyMap<string, StoredRecord>, delta?: DeltaEnvelope): Promise<void> {
     await this.opened;
-    if (this.m.disposed) return;
+    if (this.m.closing || this.m.disposed) return;
     const paged = this.pagedDb;
     if (paged) {
       if (delta) {
@@ -2156,7 +2184,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
         const hasGap = !epochChanged && this.m.lastSeq !== undefined && delta.seqFrom > this.m.lastSeq + 1;
         if (hasGap && typeof paged.deltaSince === "function") {
           const healed = await paged.deltaSince(this.m.lastSeq as number);
-          if (this.m.disposed) return;
+          if (this.m.closing || this.m.disposed) return;
           this.m.dbEpoch = healed.dbEpoch;
           this.m.lastSeq = healed.currentSeq;
           this.m.pagedReleaseAt = healed.nextHeldBackAt;
@@ -2586,8 +2614,25 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     late: readonly Staged[],
     delivery: string | undefined,
     local?: boolean,
+    admitted = false,
   ): Promise<Set<string>> {
-    if (this.m.disposed) return new Set();
+    if (this.m.disposed || (!admitted && this.m.closing)) return new Set();
+    if (admitted) return this.keepAllNow(checked, late, delivery, local);
+    const operation = this.keepAllNow(checked, late, delivery, local);
+    this.m.activeWrites.add(operation);
+    try {
+      return await operation;
+    } finally {
+      this.m.activeWrites.delete(operation);
+    }
+  }
+
+  private async keepAllNow(
+    checked: readonly Staged[],
+    late: readonly Staged[],
+    delivery: string | undefined,
+    local?: boolean,
+  ): Promise<Set<string>> {
     if (this.pagedDb) return this.keepAllPaged(this.pagedDb, checked, late, delivery, local);
     const given = [...checked, ...late];
     await this.fetch(given.map((g) => g.id));
@@ -2666,10 +2711,19 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
   private async commit(header: Header, body: ValueMap | undefined, confirmed: boolean): Promise<void> {
     await this.opened;
+    if (this.m.disposed) {
+      throw new RecordError("closed", "this record store has closed", "This record store has closed.");
+    }
     const mine = staged(header, body);
-    await this.keepAll([mine], [], "pending", true);
-    const entry = this.m.held.get(mine.id) as Entry;
+    await this.keepAll([mine], [], "pending", true, true);
     this.home.emit("store/written", header);
+    if (this.m.closing || !this.home.fiber.isRunning) {
+      if (confirmed || header.type === ROLE_TYPE) {
+        await this.discard(mine.id);
+        throw new RecordError("closed", "this record store has closed", "This record store has closed.");
+      }
+      return;
+    }
     const sync = this.syncFor(header.to, true);
     if (header.to === undefined && !isPrivateRecordType(header.type)) {
       const places = this.home.get("places");
@@ -2689,15 +2743,15 @@ export class RecordClient extends Service implements AppFacing, AppStore {
           shownPlace?.closed === undefined &&
           (shownPlace?.standing === "coordinator" || shownPlace?.standing === "curator" || shownPlace?.standing === "resident")
         ) {
-          shownSync.mirror(entry.id);
+          shownSync.mirror(mine.id);
         }
       }
     }
     if (!sync) return;
-    const word = await sync.send(entry.id, confirmed || header.type === ROLE_TYPE);
+    const word = await sync.send(mine.id, confirmed || header.type === ROLE_TYPE);
     if (word === "ok" || word === "pending") return;
     this.home.emit("store/refused", header, word);
-    await this.discard(entry.id);
+    await this.discard(mine.id);
     if (word === "stale") {
       await sync.now(header.to === undefined ? { by: header.by, type: header.type } : { to: header.to, type: header.type });
     }
@@ -2953,7 +3007,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   }
 
   private syncHeldBackAlarm(): void {
-    const earliest = this.m.disposed ? undefined : this.earliestHeldBackMs();
+    const earliest = this.m.closing || this.m.disposed ? undefined : this.earliestHeldBackMs();
     if (earliest === undefined) {
       this.m.cancelHeldBackAlarm?.();
       this.m.cancelHeldBackAlarm = undefined;
@@ -2980,13 +3034,13 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   }
 
   private async flushHeldBack(): Promise<void> {
-    if (this.m.disposed) return;
+    if (this.m.closing || this.m.disposed) return;
     await this.opened;
-    if (this.m.disposed) return;
+    if (this.m.closing || this.m.disposed) return;
     const paged = this.pagedDb;
     if (paged) {
       const { released, nextReleaseAt } = await paged.releaseHeldBack(this.now());
-      if (this.m.disposed) return;
+      if (this.m.closing || this.m.disposed) return;
       const entriesByCid = new Map<string, Entry>();
       const headers: Header[] = [];
       for (const r of released) {

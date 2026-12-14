@@ -12,6 +12,7 @@ import {
   materialDayKey,
   PAGE_SERVICES,
   readDeckArticle,
+  standIn,
   type Take,
   utf8,
 } from "../src/index.ts";
@@ -1315,5 +1316,101 @@ test("a change of coordinator preserves placements, credits and authorized edits
     creator: [{ did: "did:web:writer.example" }],
     topicTitles: ["Library"],
   });
+  device.dispose();
+});
+
+test("preserves the author's edited body when a coordinator edits title or an unauthorized resident writes arc/edit", async () => {
+  const STRANGER = "did:zu:stranger";
+  const old = "a".repeat(64);
+  const id = "b".repeat(64);
+  const key = `v02-${id}`;
+  const itemRef = `${ADA}~${key}`;
+  const fullText = `Opening\n${"word ".repeat(4_500)}Final line`;
+  const truncated = `${fullText.slice(0, 19_999)}…`;
+  const device = start(dummyApp, { me: ADA, residents: [ADA, COORD, STRANGER], now: NOW });
+  device.office("coordinator", [COORD]);
+  device.seed(CITY, { type: "v02/link", key: old, to: CITY, at: NOW - 500, body: { id: old, did: ADA } });
+  device.seed(CITY, {
+    type: "arc/item",
+    key,
+    to: CITY,
+    at: NOW - 400,
+    body: { kind: "transcript", title: "Transcript · Session", text: fullText, v02: { id, by: old, at: 1, key } },
+  });
+  device.seed(ADA, {
+    type: "arc/item",
+    key,
+    to: CITY,
+    at: NOW - 300,
+    body: { kind: "note", title: "Transcript · Session", text: truncated, v02: { id, at: 1, cut: ["body"] } },
+  });
+  device.seed(ADA, {
+    type: "arc/edit",
+    key: itemRef,
+    to: CITY,
+    at: NOW - 200,
+    body: { body: "Author's concise summary" },
+  });
+  device.seed(COORD, {
+    type: "arc/edit",
+    key: itemRef,
+    to: CITY,
+    at: NOW - 100,
+    body: { title: "Coordinator Renamed Title", body: "Ignored coordinator body" },
+  });
+  device.seed(STRANGER, {
+    type: "arc/edit",
+    key: itemRef,
+    to: CITY,
+    at: NOW - 50,
+    body: { title: "Unauthorized Title", body: "Unauthorized body" },
+  });
+  await device.settle();
+
+  const resolved = checkUnit(archiveMaterialsUnit(CITY), device.records()).resolve(device.ctx.city.now());
+  const item = resolved.archiveMaterials.find((m) => m.ref === itemRef);
+  expect(item).toMatchObject({
+    title: "Coordinator Renamed Title",
+    fullText: "Author's concise summary",
+  });
+  device.dispose();
+});
+
+test("preserves an author's arc/edit keyed by a pre-link V0.2 stand-in ref", async () => {
+  const old = "c".repeat(64);
+  const id = "d".repeat(64);
+  const key = `v02-${id}`;
+  const itemRef = `${ADA}~${key}`;
+  const standInRef = `${standIn(old)}~${key}`;
+  const fullText = `Opening\n${"word ".repeat(4_500)}Final line`;
+  const truncated = `${fullText.slice(0, 19_999)}…`;
+  const device = start(dummyApp, { me: ADA, residents: [ADA], now: NOW });
+  device.seed(CITY, { type: "v02/link", key: old, to: CITY, at: NOW - 500, body: { id: old, did: ADA } });
+  device.seed(CITY, {
+    type: "arc/item",
+    key,
+    to: CITY,
+    at: NOW - 400,
+    body: { kind: "transcript", title: "Transcript · Stand-In", text: fullText, v02: { id, by: old, at: 1, key } },
+  });
+  device.seed(ADA, {
+    type: "arc/item",
+    key,
+    to: CITY,
+    at: NOW - 300,
+    body: { kind: "note", title: "Transcript · Stand-In", text: truncated, v02: { id, at: 1, cut: ["body"] } },
+  });
+  device.seed(ADA, {
+    type: "arc/edit",
+    key: standInRef,
+    to: CITY,
+    at: NOW - 200,
+    body: { body: "Edited before stand-in ref rewrite" },
+  });
+  await device.settle();
+
+  const resolved = checkUnit(archiveMaterialsUnit(CITY), device.records()).resolve(device.ctx.city.now());
+  const item = resolved.archiveMaterials.find((m) => m.ref === itemRef);
+  expect(item?.fullText).toBe("Edited before stand-in ref rewrite");
   device.dispose();
 });

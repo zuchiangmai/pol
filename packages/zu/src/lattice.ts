@@ -158,6 +158,20 @@ function compareCanonicalValue(a: Value | undefined, b: Value | undefined): numb
   return compareBytes(encode(a), encode(b));
 }
 
+function cleanEntry<T extends ValueMap>(entry: Readonly<T>): T {
+  const out: ValueMap = {};
+  for (const key of Object.keys(entry)) {
+    const val = entry[key];
+    if (val !== undefined) setOwn(out, key, val);
+  }
+  return out as T;
+}
+
+function normalizeClEntry<T extends Value>(entry: Readonly<ClEntry<T>>): ClEntry<T> {
+  if (entry.n % 2 === 0) return { n: entry.n };
+  return cleanEntry(entry);
+}
+
 /** Produces a new `LwwReg` whose timestamp strictly advances past `prev` when present. */
 export function writeLww<T extends Value>(value: T, at: number, by: string, prev?: Readonly<LwwReg<T>>): LwwReg<T> {
   const nextAt = prev !== undefined && at <= prev.at ? prev.at + 1 : at;
@@ -166,9 +180,13 @@ export function writeLww<T extends Value>(value: T, at: number, by: string, prev
 
 /** Commutative, associative, idempotent merge of two `LwwReg` values. */
 export function mergeLww<T extends Value>(a: Readonly<LwwReg<T>>, b: Readonly<LwwReg<T>>): LwwReg<T> {
-  if (a.at !== b.at) return a.at > b.at ? { ...a } : { ...b };
-  if (a.by !== b.by) return a.by > b.by ? { ...a } : { ...b };
-  return compareCanonicalValue(a.v, b.v) >= 0 ? { ...a } : { ...b };
+  if (a.at !== b.at) return cleanEntry(a.at > b.at ? a : b);
+  if (a.by !== b.by) return cleanEntry(a.by > b.by ? a : b);
+  const order = compareCanonicalValue(a.v, b.v);
+  if (order !== 0) return cleanEntry(order > 0 ? a : b);
+  const left = cleanEntry(a);
+  const right = cleanEntry(b);
+  return compareBytes(encode(left), encode(right)) >= 0 ? left : right;
 }
 
 /** Whether a causal-length entry is currently present (odd `n`). */
@@ -194,18 +212,21 @@ export function deleteClEntry<T extends Value>(prev: Readonly<ClEntry<T>> | unde
 
 /** Commutative, associative, idempotent merge of two causal-length entries. */
 export function mergeClEntry<T extends Value>(a: Readonly<ClEntry<T>>, b: Readonly<ClEntry<T>>): ClEntry<T> {
-  if (a.n !== b.n) return a.n > b.n ? { ...a } : { ...b };
+  if (a.n !== b.n) return normalizeClEntry(a.n > b.n ? a : b);
   if (a.n % 2 === 0) return { n: a.n };
   const aAt = a.at ?? 0;
   const bAt = b.at ?? 0;
-  if (aAt !== bAt) return aAt > bAt ? { ...a } : { ...b };
+  if (aAt !== bAt) return cleanEntry(aAt > bAt ? a : b);
   const aBy = a.by ?? "";
   const bBy = b.by ?? "";
-  if (aBy !== bBy) return aBy > bBy ? { ...a } : { ...b };
+  if (aBy !== bBy) return cleanEntry(aBy > bBy ? a : b);
   const order = compareCanonicalValue(a.v, b.v);
-  if (order !== 0) return order > 0 ? { ...a } : { ...b };
-  if (a.at !== b.at) return a.at !== undefined ? { ...a } : { ...b };
-  return a.by !== undefined ? { ...a } : { ...b };
+  if (order !== 0) return cleanEntry(order > 0 ? a : b);
+  if (a.at !== b.at) return cleanEntry(a.at !== undefined ? a : b);
+  if (a.by !== b.by) return cleanEntry(a.by !== undefined ? a : b);
+  const left = cleanEntry(a);
+  const right = cleanEntry(b);
+  return compareBytes(encode(left), encode(right)) >= 0 ? left : right;
 }
 
 /** Pointwise join-semilattice merge of two causal-length maps. */
@@ -216,8 +237,8 @@ export function mergeClMap<T extends Value>(a: Readonly<ClMap<T>>, b: Readonly<C
     const ae = getOwn(a, key);
     const be = getOwn(b, key);
     if (ae !== undefined && be !== undefined) setOwn(out, key, mergeClEntry(ae, be));
-    else if (ae !== undefined) setOwn(out, key, { ...ae });
-    else if (be !== undefined) setOwn(out, key, { ...be });
+    else if (ae !== undefined) setOwn(out, key, normalizeClEntry(ae));
+    else if (be !== undefined) setOwn(out, key, normalizeClEntry(be));
   }
   return out;
 }

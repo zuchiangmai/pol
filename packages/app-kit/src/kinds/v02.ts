@@ -290,15 +290,44 @@ export function v02ArchiveOf(
   if (city === "") return emptyArchive();
   const links = linksOf(held, city);
   let dropped = 0;
-  const byType = new Map<string, V02Entry[]>();
+  const grouped = new Map<string, Reading[]>();
   for (const h of held) {
     if (!isReading({ by: h.header.by, body: h.body }, city)) continue;
-    const e = readEntry(h, city);
-    if (!e) {
+    const entry = readEntry(h, city);
+    if (!entry) {
       dropped++;
       continue;
     }
-    byType.set(e.type, [...(byType.get(e.type) ?? []), e]);
+    const cut = cutFieldsOf(entry.body);
+    const reading: Reading = {
+      entry,
+      bodyCut: cut?.has("body") === true,
+      cutCount: cut?.size ?? 0,
+      signed: Number(h.header.at),
+      headerKey: h.header.key,
+    };
+    const slot = `${entry.type}\n${entry.id}`;
+    const list = grouped.get(slot);
+    if (list) list.push(reading);
+    else grouped.set(slot, [reading]);
+  }
+  const orderedSlots: { readonly best: Reading; readonly list: readonly Reading[] }[] = [];
+  for (const list of grouped.values()) {
+    list.sort(compareReading);
+    const best = list[0];
+    if (best) orderedSlots.push({ best, list });
+  }
+  orderedSlots.sort((a, b) => a.best.entry.at - b.best.entry.at || compareCid(a.best.entry.cid, b.best.entry.cid));
+  const slotsByType = new Map<string, (readonly Reading[])[]>();
+  const byType = new Map<string, V02Entry[]>();
+  for (const { best, list } of orderedSlots) {
+    const type = best.entry.type;
+    const slots = slotsByType.get(type);
+    if (slots) slots.push(list);
+    else slotsByType.set(type, [list]);
+    const entries = byType.get(type);
+    if (entries) entries.push(best.entry);
+    else byType.set(type, [best.entry]);
   }
 
   const again = (type: string, all: readonly RealRecord[]): Stands => {
@@ -363,23 +392,27 @@ export function v02ArchiveOf(
     const had = parsed.get(kind.type);
     if (had) return had as Item<T>[];
     const out: Item<T>[] = [];
-    for (const e of byType.get(kind.type) ?? []) {
-      if (!kind.fits(e.body)) {
-        dropped++;
-        continue;
+    for (const candidates of slotsByType.get(kind.type) ?? []) {
+      for (const candidate of candidates) {
+        const e = candidate.entry;
+        if (!kind.fits(e.body)) {
+          dropped++;
+          continue;
+        }
+        const at = moveRefs(kind.type, e.key, e.body, here);
+        out.push({
+          cid: e.cid,
+          by: standIn(e.author),
+          key: at.key,
+          at: e.at,
+          to: city,
+          body: at.body as T,
+          pending: false,
+          archived: true,
+          ...(e.listed === undefined ? {} : { listed: e.listed }),
+        });
+        break;
       }
-      const at = moveRefs(kind.type, e.key, e.body, here);
-      out.push({
-        cid: e.cid,
-        by: standIn(e.author),
-        key: at.key,
-        at: e.at,
-        to: city,
-        body: at.body as T,
-        pending: false,
-        archived: true,
-        ...(e.listed === undefined ? {} : { listed: e.listed }),
-      });
     }
     parsed.set(kind.type, out as Item<unknown>[]);
     return out;
@@ -472,6 +505,23 @@ export function v02FromHeld(held: readonly HeldRecord[], city: string): V02Archi
     realByType.set(h.header.type, list);
   }
   return v02ArchiveOf(v02Held, realByType, city);
+}
+
+interface Reading {
+  readonly entry: V02Entry;
+  readonly bodyCut: boolean;
+  readonly cutCount: number;
+  readonly signed: number;
+  readonly headerKey: string;
+}
+
+function compareReading(a: Reading, b: Reading): number {
+  if (a.bodyCut !== b.bodyCut) return a.bodyCut ? 1 : -1;
+  if (a.cutCount !== b.cutCount) return a.cutCount - b.cutCount;
+  if (a.signed !== b.signed) return b.signed - a.signed;
+  const cid = compareCid(b.entry.cid, a.entry.cid);
+  if (cid !== 0) return cid;
+  return a.headerKey < b.headerKey ? 1 : a.headerKey > b.headerKey ? -1 : 0;
 }
 
 function emptyArchive(): V02Archive {
