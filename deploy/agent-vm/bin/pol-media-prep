@@ -1,0 +1,1424 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from typing import Any
+import xml.etree.ElementTree as ET
+import zipfile
+
+_VENV_DIR = "/opt/pol-agent/py"
+_VENV_PY = "/opt/pol-agent/py/bin/python"
+if (
+    os.path.isfile(_VENV_PY)
+    and os.access(_VENV_PY, os.X_OK)
+    and os.path.normpath(sys.prefix) != _VENV_DIR
+    and os.environ.get("_POL_MEDIA_PREP_VENV") != "1"
+):
+    _env = dict(os.environ)
+    _env["_POL_MEDIA_PREP_VENV"] = "1"
+    os.execve(_VENV_PY, [_VENV_PY, *sys.argv], _env)
+
+
+CAPTION_EXTS = {".srt", ".vtt", ".json", ".txt", ".md"}
+MEDIA_EXTS = {".m4a", ".mp3", ".wav", ".webm", ".mp4", ".ogg", ".aac", ".flac", ".mkv", ".mov", ".opus"}
+STOPWORDS = {
+    "the",
+    "and",
+    "for",
+    "that",
+    "this",
+    "with",
+    "from",
+    "are",
+    "was",
+    "were",
+    "have",
+    "has",
+    "had",
+    "not",
+    "but",
+    "you",
+    "your",
+    "our",
+    "can",
+    "will",
+    "into",
+    "about",
+    "what",
+    "when",
+    "where",
+    "which",
+    "how",
+    "why",
+    "who",
+    "all",
+    "any",
+    "each",
+    "more",
+    "some",
+    "than",
+    "then",
+    "them",
+    "they",
+    "their",
+    "there",
+    "here",
+    "just",
+    "like",
+    "also",
+    "very",
+    "over",
+    "only",
+}
+CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+LATIN_WORD_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{1,}")
+HTML_TAG_RE = re.compile(r"</?[A-Za-z][^>\n]*>|<\d{1,2}:\d{2}(?::\d{2})?[.,]\d{1,3}>")
+BULLET_PREFIX_RE = re.compile(r"^[\s•●○◦▪▫▸▹►▻\-–—*]+")
+TIMECODE_LINE_RE = re.compile(
+    r"^\s*((?:\d{1,3}:)?\d{1,2}:\d{2}(?:[.,]\d{1,3})?)\s*-->\s*((?:\d{1,3}:)?\d{1,2}:\d{2}(?:[.,]\d{1,3})?)(?:\s+.*)?$",
+    re.MULTILINE,
+)
+BRACKET_LINE_RE = re.compile(r"^\s*\[(\d{1,3}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?)\]\s*(.+?)\s*$")
+VOICE_TAG_RE = re.compile(r"^\s*<v(?:\.[^>\s]+)*\s+([^>]+)>\s*(.*?)(?:</v>)?\s*$", re.DOTALL)
+BRACKET_SPEAKER_RE = re.compile(r"^\s*\[([^\[\]\n]{1,40})\]:\s+(.+)$", re.DOTALL)
+COLON_SPEAKER_RE = re.compile(
+    r"^\s*([A-Za-z\u4e00-\u9fff][A-Za-z0-9\u4e00-\u9fff ._-]{0,28}):\s+(.+)$",
+    re.DOTALL,
+)
+
+
+class PrepError(Exception):
+    def __init__(self, code: str, message: str, exit_code: int = 1) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.exit_code = exit_code
+
+
+class JsonArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        raise PrepError("invalid_args", message, exit_code=2)
+
+
+def emit_json(payload: dict[str, Any]) -> None:
+    sys.stdout.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    sys.stdout.flush()
+
+
+def write_json_file(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    tmp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp_path.replace(path)
+
+
+def format_clock(ms: int) -> str:
+    total_sec = max(0, int(ms) // 1000)
+    return f"{total_sec // 60}:{total_sec % 60:02d}"
+
+
+def clean_ws(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def clean_multiline(text: str) -> str:
+    lines = [clean_ws(line) for line in text.splitlines()]
+    return "\n".join(line for line in lines if line)
+
+
+def detect_primary_lang(texts: list[str]) -> str:
+    joined = " ".join(texts)
+    cjk_count = len(CJK_RE.findall(joined))
+    latin_words = len(LATIN_WORD_RE.findall(joined))
+    if cjk_count > 0 and cjk_count * 2 >= latin_words:
+        return "zh-Hans"
+    return "en"
+
+
+def parse_timestamp_ms(raw: str) -> int:
+    cleaned = raw.strip().replace(",", ".")
+    if "." in cleaned:
+        hms, frac = cleaned.split(".", 1)
+        frac_ms = int((frac + "000")[:3])
+    else:
+        hms = cleaned
+        frac_ms = 0
+    parts = [int(p) for p in hms.split(":")]
+    if len(parts) == 2:
+        seconds = parts[0] * 60 + parts[1]
+    elif len(parts) == 3:
+        seconds = parts[0] * 3600 + parts[1] * 60 + parts[2]
+    else:
+        raise PrepError("invalid_timecode", f"Malformed timestamp: {raw}")
+    return seconds * 1000 + frac_ms
+
+
+def split_speaker_and_text(raw_text: str) -> tuple[str, str]:
+    text = raw_text.strip()
+    m_voice = VOICE_TAG_RE.match(text)
+    if m_voice:
+        speaker = clean_ws(html.unescape(m_voice.group(1)))
+        body = clean_ws(html.unescape(HTML_TAG_RE.sub(" ", m_voice.group(2))))
+        return speaker, body
+
+    stripped = clean_ws(html.unescape(HTML_TAG_RE.sub(" ", text)))
+    m_bracket = BRACKET_SPEAKER_RE.match(stripped)
+    if m_bracket:
+        cand = clean_ws(m_bracket.group(1))
+        if not re.fullmatch(r"[\d:.,\s]+", cand):
+            return cand, clean_ws(m_bracket.group(2))
+
+    m_colon = COLON_SPEAKER_RE.match(stripped)
+    if m_colon:
+        cand = clean_ws(m_colon.group(1))
+        lower = cand.lower()
+        if lower not in {"http", "https", "note", "slide", "figure", "url"} and len(cand.split()) <= 4:
+            return cand, clean_ws(m_colon.group(2))
+
+    return "", stripped
+
+
+def read_png_dimensions(png_path: Path) -> tuple[int, int]:
+    header = png_path.read_bytes()[:24]
+    if len(header) >= 24 and header[:8] == b"\x89PNG\r\n\x1a\n" and header[12:16] == b"IHDR":
+        width, height = struct.unpack(">II", header[16:24])
+        return int(width), int(height)
+    try:
+        from PIL import Image
+
+        with Image.open(png_path) as img:
+            return int(img.width), int(img.height)
+    except Exception:
+        return 0, 0
+
+
+def _collect_pptx_shape_lines_python_pptx(shape: Any, skip_shape: Any) -> list[str]:
+    if skip_shape is not None and shape == skip_shape:
+        return []
+    out: list[str] = []
+    if getattr(shape, "shape_type", None) == 6 and hasattr(shape, "shapes"):
+        ordered = sorted(
+            list(shape.shapes),
+            key=lambda s: (int(getattr(s, "top", 0) or 0), int(getattr(s, "left", 0) or 0)),
+        )
+        for child in ordered:
+            out.extend(_collect_pptx_shape_lines_python_pptx(child, skip_shape))
+        return out
+    if getattr(shape, "has_text_frame", False):
+        for para in shape.text_frame.paragraphs:
+            line = clean_ws(BULLET_PREFIX_RE.sub("", para.text or ""))
+            if line:
+                out.append(line)
+    if getattr(shape, "has_table", False):
+        for row in shape.table.rows:
+            cells = [clean_ws(cell.text or "") for cell in row.cells]
+            cells = [c for c in cells if c]
+            if cells:
+                out.append(" | ".join(cells))
+    return out
+
+
+def extract_pptx_slides_python_pptx(pptx_path: Path) -> list[dict[str, Any]]:
+    import pptx
+
+    prs = pptx.Presentation(str(pptx_path))
+    slides_out: list[dict[str, Any]] = []
+    for idx, slide in enumerate(prs.slides, start=1):
+        title_shape = slide.shapes.title
+        title = clean_ws(title_shape.text) if title_shape is not None and getattr(title_shape, "text", None) else ""
+        if not title:
+            for shape in slide.shapes:
+                if getattr(shape, "is_placeholder", False):
+                    ph_type = int(getattr(shape.placeholder_format, "type", 0) or 0)
+                    if ph_type in (1, 3) and getattr(shape, "has_text_frame", False):
+                        cand = clean_ws(shape.text_frame.text)
+                        if cand:
+                            title = cand
+                            title_shape = shape
+                            break
+
+        ordered_shapes = sorted(
+            list(slide.shapes),
+            key=lambda s: (int(getattr(s, "top", 0) or 0), int(getattr(s, "left", 0) or 0)),
+        )
+        bullets: list[str] = []
+        for shape in ordered_shapes:
+            if getattr(shape, "is_placeholder", False):
+                ph_type = int(getattr(shape.placeholder_format, "type", 0) or 0)
+                if ph_type == 13:
+                    continue
+            bullets.extend(_collect_pptx_shape_lines_python_pptx(shape, title_shape))
+
+        if not title and bullets:
+            title = bullets[0]
+            bullets = bullets[1:]
+
+        notes = ""
+        if getattr(slide, "has_notes_slide", False):
+            try:
+                notes_slide = slide.notes_slide
+                note_lines: list[str] = []
+                for shape in notes_slide.shapes:
+                    if getattr(shape, "is_placeholder", False):
+                        ph_type = int(getattr(shape.placeholder_format, "type", 0) or 0)
+                        if ph_type in (12, 13):
+                            continue
+                    if getattr(shape, "has_text_frame", False):
+                        cleaned = clean_multiline(shape.text_frame.text or "")
+                        if cleaned:
+                            note_lines.append(cleaned)
+                notes = "\n".join(note_lines).strip()
+            except Exception:
+                notes = ""
+
+        all_lines = ([title] if title else []) + bullets
+        slides_out.append(
+            {
+                "slide": idx,
+                "title": title,
+                "text": "\n".join(all_lines),
+                "bullets": bullets,
+                "notes": notes,
+            }
+        )
+    return slides_out
+
+
+def _xml_local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1] if "}" in tag else tag
+
+
+def _resolve_zip_rel(base_entry: str, target: str) -> str:
+    if target.startswith("/"):
+        return target.lstrip("/")
+    base_dir = os.path.dirname(base_entry)
+    parts: list[str] = [p for p in base_dir.split("/") if p]
+    for seg in target.split("/"):
+        if not seg or seg == ".":
+            continue
+        if seg == "..":
+            if parts:
+                parts.pop()
+        else:
+            parts.append(seg)
+    return "/".join(parts)
+
+
+def _extract_xml_shape_paragraphs(sp_elem: ET.Element) -> tuple[str, list[str]]:
+    ph_type = ""
+    for el in sp_elem.iter():
+        if _xml_local(el.tag) == "ph":
+            ph_type = el.attrib.get("type", "body")
+            break
+    lines: list[str] = []
+    for elem in sp_elem.iter():
+        if _xml_local(elem.tag) == "p":
+            chunks = [t.text or "" for t in elem.iter() if _xml_local(t.tag) == "t"]
+            cleaned = clean_ws(BULLET_PREFIX_RE.sub("", "".join(chunks)))
+            if cleaned:
+                lines.append(cleaned)
+    return ph_type, lines
+
+
+def extract_pptx_slides_stdlib(pptx_path: Path) -> list[dict[str, Any]]:
+    try:
+        zf = zipfile.ZipFile(pptx_path, "r")
+    except zipfile.BadZipFile as exc:
+        raise PrepError("invalid_pptx", f"Invalid PPTX archive: {exc}") from exc
+
+    with zf:
+        names = set(zf.namelist())
+        slide_entries: list[str] = []
+        if "ppt/presentation.xml" in names and "ppt/_rels/presentation.xml.rels" in names:
+            rels_root = ET.fromstring(zf.read("ppt/_rels/presentation.xml.rels"))
+            rid_to_target: dict[str, str] = {}
+            for rel in rels_root:
+                if _xml_local(rel.tag) == "Relationship":
+                    rid = rel.attrib.get("Id", "")
+                    target = rel.attrib.get("Target", "")
+                    if rid and target:
+                        rid_to_target[rid] = _resolve_zip_rel("ppt/presentation.xml", target)
+            pres_root = ET.fromstring(zf.read("ppt/presentation.xml"))
+            for el in pres_root.iter():
+                if _xml_local(el.tag) == "sldId":
+                    for attr_k, attr_v in el.attrib.items():
+                        if attr_k.endswith("id") and attr_v in rid_to_target:
+                            target_entry = rid_to_target[attr_v]
+                            if target_entry in names:
+                                slide_entries.append(target_entry)
+                            break
+
+        if not slide_entries:
+            def _slide_entry_num(name: str) -> int:
+                m = re.search(r"(\d+)\.xml$", name)
+                return int(m.group(1)) if m else 0
+
+            slide_entries = sorted(
+                (n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
+                key=_slide_entry_num,
+            )
+
+        slides_out: list[dict[str, Any]] = []
+        for idx, slide_entry in enumerate(slide_entries, start=1):
+            root = ET.fromstring(zf.read(slide_entry))
+            title = ""
+            bullets: list[str] = []
+            for el in root.iter():
+                local = _xml_local(el.tag)
+                if local == "sp":
+                    ph_type, lines = _extract_xml_shape_paragraphs(el)
+                    if ph_type == "sldNum" or not lines:
+                        continue
+                    if ph_type in ("title", "ctrTitle") and not title:
+                        title = " ".join(lines)
+                    else:
+                        bullets.extend(lines)
+                elif local == "tbl":
+                    for tr in el:
+                        if _xml_local(tr.tag) != "tr":
+                            continue
+                        row_cells: list[str] = []
+                        for tc in tr:
+                            if _xml_local(tc.tag) != "tc":
+                                continue
+                            txt = clean_ws("".join(t.text or "" for t in tc.iter() if _xml_local(t.tag) == "t"))
+                            if txt:
+                                row_cells.append(txt)
+                        if row_cells:
+                            bullets.append(" | ".join(row_cells))
+
+            if not title and bullets:
+                title = bullets[0]
+                bullets = bullets[1:]
+
+            notes = ""
+            slide_name = os.path.basename(slide_entry)
+            slide_rels_entry = f"ppt/slides/_rels/{slide_name}.rels"
+            if slide_rels_entry in names:
+                srels_root = ET.fromstring(zf.read(slide_rels_entry))
+                for rel in srels_root:
+                    if _xml_local(rel.tag) == "Relationship" and "notesSlide" in rel.attrib.get("Type", ""):
+                        notes_entry = _resolve_zip_rel(slide_entry, rel.attrib.get("Target", ""))
+                        if notes_entry in names:
+                            nroot = ET.fromstring(zf.read(notes_entry))
+                            note_lines: list[str] = []
+                            for sp in nroot.iter():
+                                if _xml_local(sp.tag) == "sp":
+                                    ph_type, lines = _extract_xml_shape_paragraphs(sp)
+                                    if ph_type in ("sldImg", "sldNum", "hdr", "ftr", "dt"):
+                                        continue
+                                    note_lines.extend(lines)
+                            notes = "\n".join(note_lines).strip()
+                        break
+
+            all_lines = ([title] if title else []) + bullets
+            slides_out.append(
+                {
+                    "slide": idx,
+                    "title": title,
+                    "text": "\n".join(all_lines),
+                    "bullets": bullets,
+                    "notes": notes,
+                }
+            )
+        return slides_out
+
+
+def extract_pptx_slides(pptx_path: Path) -> list[dict[str, Any]]:
+    try:
+        return extract_pptx_slides_python_pptx(pptx_path)
+    except ImportError:
+        return extract_pptx_slides_stdlib(pptx_path)
+
+
+def convert_pptx_to_pdf(input_path: Path, temp_root: Path, timeout_sec: int) -> Path:
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    if not soffice:
+        raise PrepError(
+            "missing_binary",
+            "LibreOffice headless binary 'soffice' is required to convert .pptx/.ppt decks to PDF.",
+        )
+    profile_dir = temp_root / "lo-profile"
+    pdf_dir = temp_root / "pdf-out"
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    pdf_dir.mkdir(parents=True, exist_ok=True)
+    user_install = f"-env:UserInstallation={profile_dir.resolve().as_uri()}"
+    cmd = [
+        soffice,
+        "--headless",
+        "--norestore",
+        "--nolockcheck",
+        "--nodefault",
+        "--nofirststartwizard",
+        user_install,
+        "--convert-to",
+        "pdf",
+        "--outdir",
+        str(pdf_dir),
+        str(input_path),
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_sec, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise PrepError("soffice_timeout", f"soffice timed out after {timeout_sec}s converting {input_path.name}") from exc
+
+    pdf_candidates = sorted(pdf_dir.glob("*.pdf"))
+    if proc.returncode != 0 or not pdf_candidates:
+        detail = clean_ws((proc.stderr or "") + " " + (proc.stdout or ""))
+        raise PrepError("soffice_failed", f"soffice failed to convert {input_path.name}: {detail or f'exit {proc.returncode}'}")
+    return pdf_candidates[0]
+
+
+def _split_pdf_page_lines(raw_text: str) -> tuple[str, list[str], str]:
+    lines: list[str] = []
+    for raw_line in raw_text.splitlines():
+        cleaned = clean_ws(BULLET_PREFIX_RE.sub("", raw_line))
+        if cleaned:
+            lines.append(cleaned)
+    if not lines:
+        return "", [], ""
+    title = lines[0]
+    bullets = lines[1:]
+    return title, bullets, "\n".join(lines)
+
+
+def render_pdf_pymupdf(
+    pdf_path: Path,
+    out_dir: Path,
+    dpi: int,
+    pptx_slides: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    try:
+        import pymupdf as fitz_mod
+    except ImportError:
+        import fitz as fitz_mod
+
+    doc = fitz_mod.open(str(pdf_path))
+    try:
+        pages = len(doc)
+        if pages == 0:
+            raise PrepError("empty_deck", f"Deck contains zero pages: {pdf_path.name}")
+        pad = max(3, len(str(pages)))
+        zoom = dpi / 72.0
+        matrix = fitz_mod.Matrix(zoom, zoom)
+        slides: list[dict[str, Any]] = []
+        for idx in range(pages):
+            page = doc[idx]
+            pix = page.get_pixmap(matrix=matrix, alpha=False)
+            img_path = out_dir / f"slide-{idx + 1:0{pad}d}.png"
+            pix.save(str(img_path))
+
+            blocks = page.get_text("blocks") or []
+            text_blocks = [b for b in blocks if len(b) >= 5 and (len(b) < 7 or b[6] == 0)]
+            text_blocks.sort(key=lambda b: (float(b[1]), float(b[0])))
+            raw_page_text = "\n".join(str(b[4]) for b in text_blocks if str(b[4]).strip())
+            pdf_title, pdf_bullets, pdf_text = _split_pdf_page_lines(raw_page_text)
+
+            if pptx_slides is not None and idx < len(pptx_slides):
+                src = pptx_slides[idx]
+                title = src["title"] or pdf_title
+                bullets = src["bullets"] if src["bullets"] else pdf_bullets
+                text = src["text"] or pdf_text
+                notes = src["notes"]
+            else:
+                title, bullets, text, notes = pdf_title, pdf_bullets, pdf_text, ""
+
+            slides.append(
+                {
+                    "slide": idx + 1,
+                    "title": title,
+                    "text": text,
+                    "bullets": bullets,
+                    "notes": notes,
+                    "imagePath": str(img_path.resolve()),
+                    "width": int(pix.width),
+                    "height": int(pix.height),
+                }
+            )
+        return slides
+    finally:
+        doc.close()
+
+
+def render_pdf_poppler(
+    pdf_path: Path,
+    out_dir: Path,
+    dpi: int,
+    pptx_slides: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    pdftoppm = shutil.which("pdftoppm")
+    if not pdftoppm:
+        raise PrepError(
+            "missing_renderer",
+            "Neither PyMuPDF ('pymupdf') nor 'pdftoppm' is available to render PDF pages to PNG.",
+        )
+
+    with tempfile.TemporaryDirectory(prefix="pol-ppm-", dir=str(out_dir)) as ppm_dir:
+        prefix = Path(ppm_dir) / "page"
+        proc = subprocess.run(
+            [pdftoppm, "-png", "-r", str(dpi), str(pdf_path), str(prefix)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        def _page_png_num(path_item: Path) -> int:
+            m = re.search(r"(\d+)\.png$", path_item.name)
+            return int(m.group(1)) if m else 0
+
+        rendered = sorted(
+            Path(ppm_dir).glob("page-*.png"),
+            key=_page_png_num,
+        )
+        if proc.returncode != 0 or not rendered:
+            detail = clean_ws((proc.stderr or "") + " " + (proc.stdout or ""))
+            raise PrepError("pdftoppm_failed", f"pdftoppm failed on {pdf_path.name}: {detail or f'exit {proc.returncode}'}")
+
+        pages = len(rendered)
+        pad = max(3, len(str(pages)))
+        final_images: list[Path] = []
+        for idx, src_png in enumerate(rendered, start=1):
+            dst_png = out_dir / f"slide-{idx:0{pad}d}.png"
+            if dst_png.exists():
+                dst_png.unlink()
+            src_png.replace(dst_png)
+            final_images.append(dst_png)
+
+    page_texts: list[str] = []
+    pdftotext = shutil.which("pdftotext")
+    if pdftotext:
+        txt_proc = subprocess.run(
+            [pdftotext, str(pdf_path), "-"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if txt_proc.returncode == 0 and txt_proc.stdout:
+            page_texts = txt_proc.stdout.split("\f")
+
+    slides: list[dict[str, Any]] = []
+    for idx, img_path in enumerate(final_images):
+        width, height = read_png_dimensions(img_path)
+        raw_page_text = page_texts[idx] if idx < len(page_texts) else ""
+        pdf_title, pdf_bullets, pdf_text = _split_pdf_page_lines(raw_page_text)
+        if pptx_slides is not None and idx < len(pptx_slides):
+            src = pptx_slides[idx]
+            title = src["title"] or pdf_title
+            bullets = src["bullets"] if src["bullets"] else pdf_bullets
+            text = src["text"] or pdf_text
+            notes = src["notes"]
+        else:
+            title, bullets, text, notes = pdf_title, pdf_bullets, pdf_text, ""
+
+        slides.append(
+            {
+                "slide": idx + 1,
+                "title": title,
+                "text": text,
+                "bullets": bullets,
+                "notes": notes,
+                "imagePath": str(img_path.resolve()),
+                "width": width,
+                "height": height,
+            }
+        )
+    return slides
+
+
+def detect_deck_format(input_path: Path) -> str:
+    ext = input_path.suffix.lower()
+    if ext in {".pptx", ".ppt"}:
+        return ext.lstrip(".")
+    if ext == ".pdf":
+        return "pdf"
+    head = input_path.read_bytes()[:8]
+    if head.startswith(b"%PDF-"):
+        return "pdf"
+    if head.startswith(b"PK\x03\x04"):
+        return "pptx"
+    raise PrepError("unsupported_deck", f"Unsupported deck format '{input_path.name}'; expected .pptx or .pdf.")
+
+
+def cmd_deck(args: argparse.Namespace) -> dict[str, Any]:
+    input_path = Path(args.input).expanduser().resolve()
+    if not input_path.is_file():
+        raise PrepError("not_found", f"Deck file not found: {args.input}")
+    if input_path.stat().st_size == 0:
+        raise PrepError("empty_file", f"Deck file is empty: {input_path}")
+    dpi = int(args.dpi)
+    if dpi < 36 or dpi > 600:
+        raise PrepError("invalid_dpi", f"--dpi must be between 36 and 600 (got {dpi}).")
+
+    deck_format = detect_deck_format(input_path)
+    out_dir = Path(args.out).expanduser().resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    pptx_slides: list[dict[str, Any]] | None = None
+    with tempfile.TemporaryDirectory(prefix="pol-deck-") as temp_str:
+        temp_root = Path(temp_str)
+        if deck_format in {"pptx", "ppt"}:
+            if deck_format == "pptx":
+                pptx_slides = extract_pptx_slides(input_path)
+            pdf_path = convert_pptx_to_pdf(input_path, temp_root, int(args.soffice_timeout))
+        else:
+            pdf_path = input_path
+
+        try:
+            slides = render_pdf_pymupdf(pdf_path, out_dir, dpi, pptx_slides)
+            renderer = "pymupdf"
+        except ImportError:
+            slides = render_pdf_poppler(pdf_path, out_dir, dpi, pptx_slides)
+            renderer = "pdftoppm"
+
+    manifest_path = out_dir / "deck-manifest.json"
+    manifest: dict[str, Any] = {
+        "ok": True,
+        "source": str(input_path),
+        "manifestPath": str(manifest_path),
+        "format": deck_format,
+        "renderer": renderer,
+        "dpi": dpi,
+        "pages": len(slides),
+        "slides": slides,
+    }
+    write_json_file(manifest_path, manifest)
+    return manifest
+
+
+def parse_srt_or_vtt(raw: str, is_vtt: bool) -> list[dict[str, Any]]:
+    text = raw.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    blocks = re.split(r"\n\s*\n+", text.strip())
+    cues: list[dict[str, Any]] = []
+
+    for block in blocks:
+        lines = [line.strip() for line in block.split("\n") if line.strip()]
+        if not lines:
+            continue
+        first_upper = lines[0].upper()
+        if is_vtt and (
+            first_upper == "WEBVTT"
+            or first_upper.startswith("WEBVTT ")
+            or first_upper.startswith("NOTE")
+            or first_upper.startswith("STYLE")
+            or first_upper.startswith("REGION")
+        ):
+            continue
+
+        tc_idx = -1
+        tc_match = None
+        for idx, line in enumerate(lines[:3]):
+            m = TIMECODE_LINE_RE.match(line)
+            if m:
+                tc_idx = idx
+                tc_match = m
+                break
+        if tc_match is None:
+            continue
+
+        start_ms = parse_timestamp_ms(tc_match.group(1))
+        end_ms = max(start_ms, parse_timestamp_ms(tc_match.group(2)))
+        body_raw = " ".join(lines[tc_idx + 1 :])
+        if not body_raw.strip():
+            continue
+        speaker, cue_text = split_speaker_and_text(body_raw)
+        if not cue_text:
+            continue
+
+        if cues and cues[-1]["text"] == cue_text and cues[-1]["speaker"] == speaker and start_ms <= cues[-1]["endMs"] + 250:
+            cues[-1]["endMs"] = max(cues[-1]["endMs"], end_ms)
+            continue
+
+        cues.append(
+            {
+                "index": len(cues) + 1,
+                "startMs": start_ms,
+                "endMs": end_ms,
+                "timeLabel": format_clock(start_ms),
+                "speaker": speaker,
+                "text": cue_text,
+            }
+        )
+    return cues
+
+
+def parse_bracketed_text_cues(raw: str) -> list[dict[str, Any]]:
+    text = raw.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    staged: list[tuple[int, str, str]] = []
+    for line in text.split("\n"):
+        m = BRACKET_LINE_RE.match(line)
+        if not m:
+            if staged and line.strip() and not line.strip().startswith("#"):
+                prev_t, prev_s, prev_txt = staged[-1]
+                staged[-1] = (prev_t, prev_s, clean_ws(f"{prev_txt} {line.strip()}"))
+            continue
+        start_ms = parse_timestamp_ms(m.group(1))
+        speaker, body = split_speaker_and_text(m.group(2))
+        if body:
+            staged.append((start_ms, speaker, body))
+
+    cues: list[dict[str, Any]] = []
+    for i, (start_ms, speaker, body) in enumerate(staged):
+        next_start = staged[i + 1][0] if i + 1 < len(staged) else start_ms + 4000
+        end_ms = max(start_ms + 500, next_start)
+        cues.append(
+            {
+                "index": i + 1,
+                "startMs": start_ms,
+                "endMs": end_ms,
+                "timeLabel": format_clock(start_ms),
+                "speaker": speaker,
+                "text": body,
+            }
+        )
+    return cues
+
+
+def parse_json_cues(raw: str) -> list[dict[str, Any]]:
+    try:
+        data = json.loads(raw.lstrip("\ufeff"))
+    except json.JSONDecodeError as exc:
+        raise PrepError("invalid_json", f"Invalid transcript JSON: {exc}") from exc
+
+    if isinstance(data, list):
+        items = data
+    elif isinstance(data, dict):
+        items = None
+        for key in ("cues", "segments", "segs", "items", "utterances"):
+            cand = data.get(key)
+            if isinstance(cand, list):
+                items = cand
+                break
+        if items is None:
+            raise PrepError("invalid_json", "JSON transcript must contain a list under cues, segments, or segs.")
+    else:
+        raise PrepError("invalid_json", "JSON transcript root must be an object or array.")
+
+    cues: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        raw_text = item.get("text") if item.get("text") is not None else item.get("x")
+        if not isinstance(raw_text, str) or not raw_text.strip():
+            continue
+
+        if "startMs" in item:
+            start_ms = int(round(float(item["startMs"])))
+        elif "t" in item:
+            start_ms = int(round(float(item["t"])))
+        elif "offsetMs" in item:
+            start_ms = int(round(float(item["offsetMs"])))
+        elif "start" in item:
+            start_ms = int(round(float(item["start"]) * 1000.0))
+        else:
+            start_ms = cues[-1]["endMs"] if cues else 0
+
+        if "endMs" in item:
+            end_ms = int(round(float(item["endMs"])))
+        elif "durMs" in item:
+            end_ms = start_ms + int(round(float(item["durMs"])))
+        elif "d" in item:
+            end_ms = start_ms + int(round(float(item["d"])))
+        elif "end" in item:
+            end_ms = int(round(float(item["end"]) * 1000.0))
+        elif "duration" in item:
+            end_ms = start_ms + int(round(float(item["duration"]) * 1000.0))
+        else:
+            end_ms = start_ms + 3000
+
+        start_ms = max(0, start_ms)
+        end_ms = max(start_ms, end_ms)
+        explicit_speaker = clean_ws(str(item.get("speaker") or item.get("s") or ""))
+        parsed_speaker, cleaned_text = split_speaker_and_text(raw_text)
+        speaker = explicit_speaker or parsed_speaker
+        text_val = clean_ws(html.unescape(HTML_TAG_RE.sub(" ", raw_text))) if explicit_speaker else cleaned_text
+        if not text_val:
+            continue
+
+        cues.append(
+            {
+                "index": len(cues) + 1,
+                "startMs": start_ms,
+                "endMs": end_ms,
+                "timeLabel": format_clock(start_ms),
+                "speaker": speaker,
+                "text": text_val,
+            }
+        )
+
+    cues.sort(key=lambda c: (c["startMs"], c["index"]))
+    for idx, cue in enumerate(cues, start=1):
+        cue["index"] = idx
+        cue["timeLabel"] = format_clock(cue["startMs"])
+    return cues
+
+
+def prepare_captions(input_path: Path, out_dir: Path) -> dict[str, Any]:
+    raw = input_path.read_text(encoding="utf-8", errors="replace")
+    ext = input_path.suffix.lower()
+    stripped = raw.lstrip("\ufeff").lstrip()
+
+    first_line = stripped.splitlines()[0] if stripped else ""
+    looks_like_json = ext == ".json" or stripped.startswith("{") or (
+        stripped.startswith("[") and not BRACKET_LINE_RE.match(first_line)
+    )
+    if looks_like_json:
+        fmt = "json"
+        cues = parse_json_cues(raw)
+    elif ext == ".vtt" or stripped.upper().startswith("WEBVTT"):
+        fmt = "vtt"
+        cues = parse_srt_or_vtt(raw, is_vtt=True)
+    elif ext == ".srt" or TIMECODE_LINE_RE.search(raw):
+        fmt = "srt"
+        cues = parse_srt_or_vtt(raw, is_vtt=False)
+    else:
+        fmt = "txt"
+        cues = parse_bracketed_text_cues(raw)
+
+    if not cues:
+        raise PrepError("empty_captions", f"No timed transcript cues found in {input_path.name}.")
+
+    duration_ms = max(int(c["endMs"]) for c in cues)
+    primary_lang = detect_primary_lang([str(c["text"]) for c in cues])
+    out_file = out_dir / "transcript-cues.json"
+    payload: dict[str, Any] = {
+        "ok": True,
+        "kind": "captions",
+        "source": str(input_path),
+        "manifestPath": str(out_file),
+        "format": fmt,
+        "cueCount": len(cues),
+        "durationMs": duration_ms,
+        "primaryLang": primary_lang,
+        "cues": cues,
+    }
+    write_json_file(out_file, payload)
+    return payload
+
+
+def probe_media_file(media_path: Path) -> dict[str, Any]:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        raise PrepError("missing_binary", "ffprobe is required to inspect audio and video recordings.")
+    proc = subprocess.run(
+        [ffprobe, "-v", "error", "-show_format", "-show_streams", "-of", "json", str(media_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        detail = clean_ws((proc.stderr or "") + " " + (proc.stdout or ""))
+        raise PrepError("ffprobe_failed", f"ffprobe could not inspect {media_path.name}: {detail or f'exit {proc.returncode}'}")
+    try:
+        info = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise PrepError("ffprobe_invalid", f"ffprobe returned invalid JSON: {exc}") from exc
+
+    streams = info.get("streams") or []
+    audio_streams = [s for s in streams if isinstance(s, dict) and s.get("codec_type") == "audio"]
+    if not audio_streams:
+        raise PrepError("no_audio_stream", f"Media file contains no audio stream: {media_path.name}")
+
+    a0 = audio_streams[0]
+    fmt = info.get("format") or {}
+    dur_raw = fmt.get("duration") or a0.get("duration") or "0"
+    try:
+        dur_sec = max(0.0, float(dur_raw))
+    except (TypeError, ValueError):
+        dur_sec = 0.0
+    duration_ms = int(round(dur_sec * 1000.0))
+
+    return {
+        "durationMs": duration_ms,
+        "container": str(fmt.get("format_name") or media_path.suffix.lstrip(".")),
+        "sizeBytes": int(media_path.stat().st_size),
+        "codec": str(a0.get("codec_name") or "unknown"),
+        "sampleRate": int(a0.get("sample_rate") or 0),
+        "channels": int(a0.get("channels") or 0),
+        "hasVideo": any(isinstance(s, dict) and s.get("codec_type") == "video" for s in streams),
+    }
+
+
+def prepare_media_audio(input_path: Path, out_dir: Path, chunk_sec: int, audio_format: str, probe_only: bool) -> dict[str, Any]:
+    meta = probe_media_file(input_path)
+    duration_ms = int(meta["durationMs"])
+    chunks: list[dict[str, Any]] = []
+
+    if not probe_only:
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            raise PrepError("missing_binary", "ffmpeg is required to transcode and split recordings.")
+        chunks_dir = out_dir / "chunks"
+        chunks_dir.mkdir(parents=True, exist_ok=True)
+        for old in chunks_dir.glob("chunk-*"):
+            old.unlink()
+
+        chunk_ms = chunk_sec * 1000
+        total_chunks = max(1, math.ceil(max(duration_ms, 1) / chunk_ms))
+        pad = max(3, len(str(total_chunks)))
+        ext = "mp3" if audio_format == "mp3" else "m4a"
+        mime = "audio/mpeg" if ext == "mp3" else "audio/mp4"
+        codec_args = ["-c:a", "libmp3lame", "-b:a", "64k"] if ext == "mp3" else ["-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart"]
+
+        for idx in range(total_chunks):
+            req_start_ms = idx * chunk_ms
+            req_start_sec = req_start_ms / 1000.0
+            out_chunk = chunks_dir / f"chunk-{idx + 1:0{pad}d}.{ext}"
+            cmd = [
+                ffmpeg,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-ss",
+                f"{req_start_sec:.3f}",
+                "-i",
+                str(input_path),
+            ]
+            if idx + 1 < total_chunks:
+                cmd.extend(["-t", f"{chunk_sec:.3f}"])
+            cmd.extend(["-vn", "-ac", "1", "-ar", "16000", *codec_args, str(out_chunk)])
+
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            if proc.returncode != 0 or not out_chunk.is_file() or out_chunk.stat().st_size == 0:
+                detail = clean_ws((proc.stderr or "") + " " + (proc.stdout or ""))
+                raise PrepError("ffmpeg_failed", f"ffmpeg failed producing chunk {idx + 1}: {detail or f'exit {proc.returncode}'}")
+
+            chunk_meta = probe_media_file(out_chunk)
+            c_dur = int(chunk_meta["durationMs"])
+            start_ms = req_start_ms
+            end_ms = start_ms + c_dur
+            chunks.append(
+                {
+                    "index": idx + 1,
+                    "path": str(out_chunk.resolve()),
+                    "mime": mime,
+                    "startMs": start_ms,
+                    "endMs": end_ms,
+                    "durationMs": c_dur,
+                    "timeLabel": format_clock(start_ms),
+                    "sizeBytes": int(out_chunk.stat().st_size),
+                    "sampleRate": 16000,
+                    "channels": 1,
+                }
+            )
+
+    manifest_path = out_dir / "audio-manifest.json"
+    payload: dict[str, Any] = {
+        "ok": True,
+        "kind": "media",
+        "source": str(input_path),
+        "manifestPath": str(manifest_path),
+        "durationMs": duration_ms,
+        "chunkSec": chunk_sec,
+        "chunkCount": len(chunks),
+        "stream": {
+            "container": meta["container"],
+            "codec": meta["codec"],
+            "sampleRate": meta["sampleRate"],
+            "channels": meta["channels"],
+            "hasVideo": meta["hasVideo"],
+            "sizeBytes": meta["sizeBytes"],
+        },
+        "chunks": chunks,
+    }
+    write_json_file(manifest_path, payload)
+    return payload
+
+
+def cmd_audio(args: argparse.Namespace) -> dict[str, Any]:
+    input_path = Path(args.input).expanduser().resolve()
+    if not input_path.is_file():
+        raise PrepError("not_found", f"Input file not found: {args.input}")
+    if input_path.stat().st_size == 0:
+        raise PrepError("empty_file", f"Input file is empty: {input_path}")
+    chunk_sec = int(args.chunk_sec)
+    if chunk_sec < 10:
+        raise PrepError("invalid_chunk_sec", f"--chunk-sec must be >= 10 seconds (got {chunk_sec}).")
+
+    out_dir = Path(args.out).expanduser().resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ext = input_path.suffix.lower()
+
+    if ext in CAPTION_EXTS:
+        return prepare_captions(input_path, out_dir)
+    if ext in MEDIA_EXTS:
+        return prepare_media_audio(input_path, out_dir, chunk_sec, str(args.audio_format), bool(args.probe_only))
+
+    head = input_path.read_bytes()[:64]
+    if head.lstrip().startswith((b"WEBVTT", b"{", b"[", b"1\n", b"1\r\n", b"\xef\xbb\xbf")):
+        return prepare_captions(input_path, out_dir)
+    return prepare_media_audio(input_path, out_dir, chunk_sec, str(args.audio_format), bool(args.probe_only))
+
+
+def tokenize_for_alignment(text: str) -> set[str]:
+    tokens: set[str] = set()
+    for word in LATIN_WORD_RE.findall(text.lower()):
+        if word not in STOPWORDS:
+            tokens.add(word)
+    cjk_runs = re.findall(r"[\u4e00-\u9fff]+", text)
+    for run in cjk_runs:
+        if len(run) == 1:
+            tokens.add(run)
+        else:
+            for i in range(len(run) - 1):
+                tokens.add(run[i : i + 2])
+            for ch in run:
+                tokens.add(ch)
+    return tokens
+
+
+def load_flips(flips_path: Path, max_page: int) -> list[dict[str, int]]:
+    try:
+        raw = json.loads(flips_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise PrepError("invalid_flips", f"Invalid flips JSON: {exc}") from exc
+
+    items = raw.get("flips") if isinstance(raw, dict) else raw
+    if not isinstance(items, list) or not items:
+        raise PrepError("invalid_flips", "Flips JSON must be a non-empty array or an object with a non-empty 'flips' array.")
+
+    parsed: list[tuple[int, int]] = []
+    for entry in items:
+        if not isinstance(entry, dict):
+            continue
+        t_raw = entry.get("t") if entry.get("t") is not None else entry.get("startMs")
+        p_raw = entry.get("page") if entry.get("page") is not None else entry.get("slide")
+        if t_raw is None or p_raw is None:
+            continue
+        t_val = max(0, int(round(float(t_raw))))
+        p_val = min(max_page, max(1, int(p_raw)))
+        parsed.append((t_val, p_val))
+
+    if not parsed:
+        raise PrepError("invalid_flips", "No valid {t, page} entries found in flips file.")
+
+    parsed.sort(key=lambda pair: pair[0])
+    merged: list[dict[str, int]] = []
+    for t_val, p_val in parsed:
+        if merged and merged[-1]["t"] == t_val:
+            merged[-1]["page"] = p_val
+        elif merged and merged[-1]["page"] == p_val:
+            continue
+        else:
+            merged.append({"t": t_val, "page": p_val})
+    return merged
+
+
+def align_with_flips(cues: list[dict[str, Any]], flips: list[dict[str, int]]) -> list[int]:
+    assignments: list[int] = []
+    f_idx = 0
+    for cue in cues:
+        mid_ms = (int(cue["startMs"]) + int(cue["endMs"])) // 2
+        while f_idx + 1 < len(flips) and flips[f_idx + 1]["t"] <= mid_ms:
+            f_idx += 1
+        assignments.append(flips[f_idx]["page"])
+    return assignments
+
+
+def align_lexical_monotonic(slides: list[dict[str, Any]], cues: list[dict[str, Any]], duration_ms: int) -> list[int]:
+    num_slides = len(slides)
+    num_cues = len(cues)
+    if num_cues == 0:
+        return []
+    if num_slides == 1:
+        return [1] * num_cues
+
+    slide_title_tokens: list[set[str]] = []
+    slide_body_tokens: list[set[str]] = []
+    slide_notes_tokens: list[set[str]] = []
+    doc_freq: dict[str, int] = {}
+
+    for s in slides:
+        t_toks = tokenize_for_alignment(str(s.get("title") or ""))
+        b_toks = tokenize_for_alignment(str(s.get("text") or "") + " " + " ".join(s.get("bullets") or []))
+        n_toks = tokenize_for_alignment(str(s.get("notes") or ""))
+        slide_title_tokens.append(t_toks)
+        slide_body_tokens.append(b_toks)
+        slide_notes_tokens.append(n_toks)
+        for tok in t_toks | b_toks | n_toks:
+            doc_freq[tok] = doc_freq.get(tok, 0) + 1
+
+    idf: dict[str, float] = {
+        tok: math.log((num_slides + 1.0) / (df + 1.0)) + 1.0 for tok, df in doc_freq.items()
+    }
+
+    dur = max(1, duration_ms, int(cues[-1]["endMs"]))
+    cue_tokens = [tokenize_for_alignment(str(c.get("text") or "")) for c in cues]
+    cue_progress = [((int(c["startMs"]) + int(c["endMs"])) * 0.5) / dur for c in cues]
+    slide_progress = [s_idx / max(1, num_slides - 1) for s_idx in range(num_slides)]
+
+    raw_lex: list[list[float]] = []
+    for i in range(num_cues):
+        ctoks = cue_tokens[i]
+        row: list[float] = []
+        for s_idx in range(num_slides):
+            score = 0.0
+            for tok in ctoks:
+                w = idf.get(tok)
+                if w is None:
+                    continue
+                if tok in slide_title_tokens[s_idx]:
+                    score += 3.0 * w
+                elif tok in slide_body_tokens[s_idx]:
+                    score += 1.5 * w
+                elif tok in slide_notes_tokens[s_idx]:
+                    score += 1.0 * w
+            row.append(score)
+        raw_lex.append(row)
+
+    smoothed_lex: list[list[float]] = []
+    for i in range(num_cues):
+        row: list[float] = []
+        for s_idx in range(num_slides):
+            val = raw_lex[i][s_idx]
+            if i > 0:
+                val += 0.35 * raw_lex[i - 1][s_idx]
+            if i + 1 < num_cues:
+                val += 0.35 * raw_lex[i + 1][s_idx]
+            time_diff = cue_progress[i] - slide_progress[s_idx]
+            val -= 1.25 * (time_diff * time_diff)
+            row.append(val)
+        smoothed_lex.append(row)
+
+    neg_inf = -1e18
+    dp = [[neg_inf] * num_slides for _ in range(num_cues)]
+    back = [[0] * num_slides for _ in range(num_cues)]
+
+    for s_idx in range(num_slides):
+        start_penalty = -0.6 * s_idx
+        dp[0][s_idx] = smoothed_lex[0][s_idx] + start_penalty
+
+    step_penalty = 0.45
+    skip_penalty = 0.85
+
+    for i in range(1, num_cues):
+        prev_dp = dp[i - 1]
+        for s_idx in range(num_slides):
+            best_prev = s_idx
+            best_score = prev_dp[s_idx]
+            if s_idx > 0:
+                cand_step = prev_dp[s_idx - 1] - step_penalty
+                if cand_step > best_score:
+                    best_score = cand_step
+                    best_prev = s_idx - 1
+            for prev_s in range(max(0, s_idx - 6), max(0, s_idx - 1)):
+                jumped = s_idx - prev_s - 1
+                cand_skip = prev_dp[prev_s] - step_penalty - skip_penalty * jumped
+                if cand_skip > best_score:
+                    best_score = cand_skip
+                    best_prev = prev_s
+            dp[i][s_idx] = best_score + smoothed_lex[i][s_idx]
+            back[i][s_idx] = best_prev
+
+    best_end = 0
+    best_final = neg_inf
+    for s_idx in range(num_slides):
+        end_penalty = -0.35 * (num_slides - 1 - s_idx)
+        cand = dp[num_cues - 1][s_idx] + end_penalty
+        if cand > best_final:
+            best_final = cand
+            best_end = s_idx
+
+    path_indices = [0] * num_cues
+    curr = best_end
+    for i in range(num_cues - 1, -1, -1):
+        path_indices[i] = curr + 1
+        curr = back[i][curr]
+    return path_indices
+
+
+def cmd_align(args: argparse.Namespace) -> dict[str, Any]:
+    deck_path = Path(args.deck).expanduser().resolve()
+    transcript_path = Path(args.transcript).expanduser().resolve()
+    if not deck_path.is_file():
+        raise PrepError("not_found", f"Deck manifest not found: {args.deck}")
+    if not transcript_path.is_file():
+        raise PrepError("not_found", f"Transcript cues file not found: {args.transcript}")
+
+    try:
+        deck_data = json.loads(deck_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise PrepError("invalid_deck_manifest", f"Malformed deck manifest JSON: {exc}") from exc
+
+    slides = deck_data.get("slides") if isinstance(deck_data, dict) else None
+    if not isinstance(slides, list) or not slides:
+        raise PrepError("empty_deck", "Deck manifest contains zero slides.")
+
+    pages = len(slides)
+    slide_by_num: dict[int, dict[str, Any]] = {}
+    for idx, s in enumerate(slides, start=1):
+        num = int(s.get("slide") or idx)
+        slide_by_num[num] = s
+
+    raw_transcript = transcript_path.read_text(encoding="utf-8")
+    try:
+        tr_data = json.loads(raw_transcript)
+    except json.JSONDecodeError:
+        cues = parse_srt_or_vtt(raw_transcript, is_vtt=transcript_path.suffix.lower() == ".vtt")
+        tr_data = {"cues": cues}
+
+    if isinstance(tr_data, dict) and isinstance(tr_data.get("cues"), list):
+        cues = [dict(c) for c in tr_data["cues"] if isinstance(c, dict)]
+        primary_lang = str(tr_data.get("primaryLang") or detect_primary_lang([str(c.get("text") or "") for c in cues]))
+        duration_ms = int(tr_data.get("durationMs") or (max((int(c.get("endMs") or 0) for c in cues), default=0)))
+    else:
+        cues = parse_json_cues(raw_transcript)
+        primary_lang = detect_primary_lang([str(c["text"]) for c in cues])
+        duration_ms = max((int(c["endMs"]) for c in cues), default=0)
+
+    if not cues:
+        raise PrepError("empty_transcript", "Transcript contains zero cues.")
+
+    cues.sort(key=lambda c: (int(c.get("startMs") or 0), int(c.get("index") or 0)))
+    for idx, cue in enumerate(cues, start=1):
+        cue["index"] = idx
+        cue["startMs"] = int(cue.get("startMs") or 0)
+        cue["endMs"] = max(cue["startMs"], int(cue.get("endMs") or cue["startMs"]))
+        cue["timeLabel"] = str(cue.get("timeLabel") or format_clock(cue["startMs"]))
+        cue["speaker"] = str(cue.get("speaker") or "")
+        cue["text"] = str(cue.get("text") or "")
+
+    if args.flips:
+        flips_path = Path(args.flips).expanduser().resolve()
+        if not flips_path.is_file():
+            raise PrepError("not_found", f"Flips file not found: {args.flips}")
+        explicit_flips = load_flips(flips_path, pages)
+        assignments = align_with_flips(cues, explicit_flips)
+        alignment_mode = "flips"
+    else:
+        assignments = align_lexical_monotonic(slides, cues, duration_ms)
+        alignment_mode = "lexical_monotonic"
+        explicit_flips = []
+
+    if len(assignments) != len(cues):
+        raise PrepError("alignment_mismatch", f"Internal alignment mismatch: {len(assignments)} vs {len(cues)} cues.")
+
+    sections: list[dict[str, Any]] = []
+    for cue, slide_num in zip(cues, assignments):
+        if sections and sections[-1]["slide"] == slide_num:
+            sec = sections[-1]
+            sec["cues"].append(cue)
+            sec["endMs"] = max(int(sec["endMs"]), int(cue["endMs"]))
+            sec["cueCount"] = len(sec["cues"])
+        else:
+            s_info = slide_by_num.get(slide_num, {})
+            sections.append(
+                {
+                    "sectionIndex": len(sections) + 1,
+                    "slide": slide_num,
+                    "slideTitle": str(s_info.get("title") or ""),
+                    "slideText": str(s_info.get("text") or ""),
+                    "slideBullets": list(s_info.get("bullets") or []),
+                    "slideNotes": str(s_info.get("notes") or ""),
+                    "imagePath": str(s_info.get("imagePath") or ""),
+                    "startMs": int(cue["startMs"]),
+                    "endMs": int(cue["endMs"]),
+                    "timeLabel": format_clock(int(cue["startMs"])),
+                    "cueCount": 1,
+                    "cues": [cue],
+                }
+            )
+
+    inferred_flips = explicit_flips if explicit_flips else [{"t": int(sec["startMs"]), "page": int(sec["slide"])} for sec in sections]
+    assigned_cues = sum(len(sec["cues"]) for sec in sections)
+    total_cues = len(cues)
+    if assigned_cues != total_cues:
+        raise PrepError("coverage_error", f"Assigned cues ({assigned_cues}) did not match total cues ({total_cues}).")
+
+    covered_set = {int(sec["slide"]) for sec in sections}
+    covered_slides = sorted(covered_set)
+    missing_slides = [p for p in range(1, pages + 1) if p not in covered_set]
+
+    out_target = Path(args.out).expanduser().resolve()
+    out_file = (out_target / "aligned.json") if (out_target.is_dir() or out_target.suffix.lower() != ".json") else out_target
+
+    payload: dict[str, Any] = {
+        "ok": True,
+        "outputPath": str(out_file),
+        "alignmentMode": alignment_mode,
+        "primaryLang": primary_lang,
+        "pages": pages,
+        "durationMs": duration_ms,
+        "totalCues": total_cues,
+        "assignedCues": assigned_cues,
+        "missingSlides": missing_slides,
+        "coverage": {
+            "totalCues": total_cues,
+            "assignedCues": assigned_cues,
+            "unassignedCues": total_cues - assigned_cues,
+            "coveredSlides": covered_slides,
+            "missingSlides": missing_slides,
+            "complete": assigned_cues == total_cues,
+        },
+        "flips": inferred_flips,
+        "sections": sections,
+    }
+    write_json_file(out_file, payload)
+    return payload
+
+
+def build_parser() -> JsonArgumentParser:
+    parser = JsonArgumentParser(
+        prog="pol-media-prep",
+        description="Deterministic deck rendering, audio/caption preparation, and slide-transcript alignment for Pol agent VMs.",
+    )
+    sub = parser.add_subparsers(dest="subcommand")
+
+    p_deck = sub.add_parser("deck", help="Render .pptx/.pdf slides to PNG images and extract per-slide structured text.")
+    p_deck.add_argument("input", help="Path to input .pptx or .pdf presentation.")
+    p_deck.add_argument("--out", required=True, help="Output directory for slide-NNN.png and deck-manifest.json.")
+    p_deck.add_argument("--dpi", type=int, default=150, help="Slide render resolution in DPI (default: 150).")
+    p_deck.add_argument("--soffice-timeout", type=int, default=180, help="Timeout in seconds for headless soffice conversion.")
+
+    p_audio = sub.add_parser("audio", help="Normalize SRT/VTT/JSON captions or probe and chunk audio/video recordings.")
+    p_audio.add_argument("input", help="Path to input audio/video recording or .srt/.vtt/.json transcript.")
+    p_audio.add_argument("--out", required=True, help="Output directory for transcript-cues.json or audio-manifest.json.")
+    p_audio.add_argument("--chunk-sec", type=int, default=600, help="Maximum chunk duration in seconds for media splitting (default: 600).")
+    p_audio.add_argument("--audio-format", choices=["m4a", "mp3"], default="m4a", help="Target mono 16kHz chunk format (default: m4a).")
+    p_audio.add_argument("--probe-only", action="store_true", help="Probe media streams with ffprobe without transcoding audio chunks.")
+
+    p_align = sub.add_parser("align", help="Align transcript cues to slides using explicit flips or monotonic lexical+time DP.")
+    p_align.add_argument("--deck", required=True, help="Path to deck-manifest.json produced by 'pol-media-prep deck'.")
+    p_align.add_argument("--transcript", required=True, help="Path to transcript-cues.json produced by 'pol-media-prep audio'.")
+    p_align.add_argument("--flips", help="Optional path to flips JSON ([{t, page}] or {flips: [{t, page}]}).")
+    p_align.add_argument("--out", required=True, help="Output path for aligned.json.")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    try:
+        args = parser.parse_args(argv)
+        if not args.subcommand:
+            raise PrepError("missing_subcommand", "Specify a subcommand: deck, audio, or align. Run 'pol-media-prep --help' for usage.", 2)
+        if args.subcommand == "deck":
+            result = cmd_deck(args)
+        elif args.subcommand == "audio":
+            result = cmd_audio(args)
+        elif args.subcommand == "align":
+            result = cmd_align(args)
+        else:
+            raise PrepError("unknown_subcommand", f"Unknown subcommand: {args.subcommand}", 2)
+        emit_json(result)
+        return 0
+    except PrepError as err:
+        emit_json({"ok": False, "error": {"code": err.code, "message": err.message}})
+        return err.exit_code
+    except Exception as exc:
+        emit_json({"ok": False, "error": {"code": "internal_error", "message": str(exc)}})
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

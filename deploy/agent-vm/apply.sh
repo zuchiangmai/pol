@@ -32,9 +32,9 @@ restore() {
 trap restore EXIT
 
 node "$HERE/../../scripts/pack-cli.ts" --out-dir "$temp/cli" --tarball "$temp/pol.tgz"
-COPYFILE_DISABLE=1 tar --no-xattrs --format ustar -czf "$temp/bundle.tgz" -C "$HERE" provision.sh skills -C "$temp" pol.tgz
+COPYFILE_DISABLE=1 tar --no-xattrs --format ustar -czf "$temp/bundle.tgz" -C "$HERE" provision.sh bin skills -C "$temp" pol.tgz
 digest="$(shasum -a 256 "$temp/bundle.tgz" | cut -d' ' -f1)"
-echo "Uploading CLI and skills (SHA-256 $digest)"
+echo "Uploading CLI, tools, and skills (SHA-256 $digest)"
 split -b 27000 "$temp/bundle.tgz" "$temp/part-"
 
 state="$(exe ls | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=(JSON.parse(s).vms||[]).find(x=>x.vm_name===process.argv[1]);console.log(v?v.status:"absent")})' "$VM")"

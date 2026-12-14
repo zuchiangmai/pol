@@ -34,6 +34,7 @@ if [ "${2:-full}" = full ]; then
 fi
 
 sudo npm install -g --offline --no-audit --no-fund --ignore-scripts "$SRC/pol.tgz"
+sudo install -m 755 "$SRC/bin/pol-media-prep" /usr/local/bin/pol-media-prep
 
 rm -rf /opt/pol-agent/skills.new
 cp -R "$SRC/skills" /opt/pol-agent/skills.new
@@ -41,12 +42,13 @@ rm -rf /opt/pol-agent/skills
 mv /opt/pol-agent/skills.new /opt/pol-agent/skills
 
 fail=0
-for b in pi pol node python3 pol-py soffice pdftoppm pdftotext rsvg-convert convert pandoc ffmpeg ffprobe rg jq zstd sqlite3; do
+for b in pi pol node python3 pol-py pol-media-prep soffice pdftoppm pdftotext rsvg-convert convert pandoc ffmpeg ffprobe rg jq zstd sqlite3; do
   command -v "$b" >/dev/null || { echo "missing: $b"; fail=1; }
 done
 pol-py -c 'import pptx, pymupdf, docx, openpyxl, pypdf, markdown, PIL, numpy, matplotlib, bs4, requests' || fail=1
+pol-media-prep --help >/dev/null || { echo "broken: pol-media-prep"; fail=1; }
 fc-list :lang=zh family | grep -q "Noto Sans CJK" || { echo "missing: Noto Sans CJK"; fail=1; }
-for s in archive-curator community-clerk illustrated-article; do
+for s in archive-curator archive-manuscript careful-translation community-clerk illustrated-article post-and-zupost recording-materials; do
   [ -f "/opt/pol-agent/skills/$s/SKILL.md" ] || { echo "missing skill: $s"; fail=1; }
 done
 (
