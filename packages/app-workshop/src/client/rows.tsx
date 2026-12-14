@@ -4,7 +4,7 @@ import type { Waiting } from "@pol/apps";
 import type { Listing } from "@pol/contract/market";
 import { describe } from "@pol/locale/perm";
 import { Icon } from "@pol/ui-kit/figures";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AppIcon, type Parts, useMissing } from "./parts.tsx";
 import { type Say, serviceTitle } from "./words.tsx";
 
@@ -125,6 +125,25 @@ export function UpdateCard({ l, waiting, ...parts }: Parts & { readonly l: Listi
   const current = l.cid === waiting.listing;
   const grants = waiting.grants as Grants;
   const any = grantCount(grants) > 0 || waiting.services.length > 0;
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const onUpdate = (): void => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    void update(l.id).finally(() => {
+      busyRef.current = false;
+      if (alive.current) setBusy(false);
+    });
+  };
+  const label = t("Approve and Update");
   return (
     <div className="confirm">
       <div className="head">
@@ -141,8 +160,14 @@ export function UpdateCard({ l, waiting, ...parts }: Parts & { readonly l: Listi
         </div>
       ) : null}
       <div className="foot">
-        <button type="button" className="btn accent" disabled={current && missing.length > 0} onClick={() => void update(l.id)}>
-          {t("Approve and Update")}
+        <button
+          type="button"
+          className="btn accent"
+          disabled={(current && missing.length > 0) || busy}
+          aria-busy={busy || undefined}
+          onClick={onUpdate}
+        >
+          {busy ? `${label}…` : label}
         </button>
       </div>
     </div>

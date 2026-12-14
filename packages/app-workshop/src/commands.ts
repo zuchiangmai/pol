@@ -181,7 +181,7 @@ export function workshopCommands(ops: WorkshopCommandOps) {
     act: (id: string) => Promise<string | undefined>,
     ok: (id: string) => TRes,
   ): Promise<ActionOutcome<TRes>> => {
-    if (!ops.market().read) await ops.open();
+    if (!ops.market().read || ops.market().loading) await ops.open();
     const found = findBy(app, ops.device().apps);
     if (!found) return refused("not_found", "Not installed.", "app", step);
     const err = await act(found.id);
@@ -305,9 +305,13 @@ export function workshopCommands(ops: WorkshopCommandOps) {
         ret: s.object({ id: s.string(), name: s.string(), installed: B }),
         nextStep: "workshop.list",
         async run({ app }) {
-          if (!ops.market().read) await ops.open();
-          const target = findBy(app, ops.market().listings, true);
-          if (!target) return refused("not_found", "Not in Workshop.", "app", "workshop.list");
+          if (!ops.market().read || ops.market().loading) await ops.open();
+          let target = findBy(app, ops.market().listings, true);
+          if (!target) {
+            await ops.open();
+            target = findBy(app, ops.market().listings, true);
+          }
+          if (!target) return refused("not_found", "This app isn’t in the Workshop.", "app", "workshop.list");
           const err = await ops.install(target.id);
           return err
             ? refused("unavailable", err, "app", step)

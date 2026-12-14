@@ -18,7 +18,7 @@ export interface Config {
 
 export const Config = fields<Config>({
   city: field.string(""),
-  label: field.string("本城"),
+  label: field.string("This city"),
 });
 
 export function apply(ctx: Context, config: Config): void {

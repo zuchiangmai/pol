@@ -3,7 +3,7 @@
 import type { Listing } from "@pol/contract/market";
 import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { POL } from "../model.ts";
 import { AppIcon, Err, type Parts, useByDefault, useClosed, useDown, useLabel, useMissing, useWorkshopOf } from "./parts.tsx";
 import { Permissions } from "./perm.tsx";
@@ -23,6 +23,29 @@ export function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): React
   const down = useDown(useMarket, useCities);
   const tKiln = say("kiln");
   const versions = listings.filter((x) => x.id === l.id);
+  const [busy, setBusy] = useState<{ readonly id: string; readonly kind: "install" | "uninstall" | "toggle" } | null>(null);
+  const busyId = useRef<string | null>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const activeKind = busy?.id === l.id ? busy.kind : null;
+  const isBusy = activeKind !== null;
+  const run = (kind: "install" | "uninstall" | "toggle", fn: () => Promise<void>): void => {
+    if (busyId.current === l.id) return;
+    busyId.current = l.id;
+    setBusy({ id: l.id, kind });
+    void fn().finally(() => {
+      if (busyId.current === l.id) busyId.current = null;
+      if (alive.current) setBusy((prev) => (prev?.id === l.id ? null : prev));
+    });
+  };
+  const toggleLabel = installed?.enabled ? t("Turn Off") : t("Turn On");
+  const uninstallLabel = tKiln("Uninstall");
+  const installLabel = tKiln("Install", { $ctx: "Button: install this app" });
   return (
     <div className="ws-app">
       <div className="hero">
@@ -38,13 +61,25 @@ export function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): React
             </a>
           ) : null}
           {installed && !down(installed) ? (
-            <button type="button" className="btn lg" onClick={() => void setEnabled(l.id, !installed.enabled)}>
-              {installed.enabled ? t("Turn Off") : t("Turn On")}
+            <button
+              type="button"
+              className="btn lg"
+              disabled={isBusy}
+              aria-busy={activeKind === "toggle" || undefined}
+              onClick={() => run("toggle", () => setEnabled(l.id, !installed.enabled))}
+            >
+              {activeKind === "toggle" ? `${toggleLabel}…` : toggleLabel}
             </button>
           ) : null}
           {installed ? (
-            <button type="button" className="btn lg" onClick={() => void uninstall(l.id)}>
-              {tKiln("Uninstall")}
+            <button
+              type="button"
+              className="btn lg"
+              disabled={isBusy}
+              aria-busy={activeKind === "uninstall" || undefined}
+              onClick={() => run("uninstall", () => uninstall(l.id))}
+            >
+              {activeKind === "uninstall" ? `${uninstallLabel}…` : uninstallLabel}
             </button>
           ) : null}
           {installed ? (
@@ -52,8 +87,14 @@ export function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): React
               {tKiln("Open", { $ctx: "Button: open this app" })}
             </a>
           ) : (
-            <button type="button" className="btn accent lg" disabled={missing.length > 0} onClick={() => void install(l.id)}>
-              {tKiln("Install", { $ctx: "Button: install this app" })}
+            <button
+              type="button"
+              className="btn accent lg"
+              disabled={missing.length > 0 || isBusy}
+              aria-busy={activeKind === "install" || undefined}
+              onClick={() => run("install", () => install(l.id))}
+            >
+              {activeKind === "install" ? `${installLabel}…` : installLabel}
             </button>
           )}
         </div>

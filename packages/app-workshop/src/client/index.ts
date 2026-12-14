@@ -20,14 +20,27 @@ export function apply(ctx: Context): void {
   const model = ctx["model.workshop"];
   const { layout } = ctx;
   const say: Say = (domain) => ctx.locale.bind(domain) as T;
-  const rawCmds = bindCommands(model.commands, "app-workshop");
+  const rawCmds = bindCommands(model.commands, "pol-workshop", {
+    toast: (text, bad) => layout.toast?.(text, bad),
+  });
   const cmds = unwrapCommands(rawCmds);
+  const pending = new Map<string, Promise<void>>();
+  const oncePer = (key: string, fn: () => Promise<void>): Promise<void> => {
+    const existing = pending.get(key);
+    if (existing) return existing;
+    const task = fn().finally(() => {
+      if (pending.get(key) === task) pending.delete(key);
+    });
+    pending.set(key, task);
+    return task;
+  };
   const userActs = {
     visit: (city: string) => ignore(cmds.visit({ city })),
-    install: (app: string) => ignore(rawCmds.install({ app })),
-    uninstall: (app: string) => ignore(rawCmds.remove({ app })),
-    setEnabled: (app: string, on: boolean) => ignore(on ? rawCmds.enable({ app }) : rawCmds.disable({ app })),
-    update: (app: string) => ignore(rawCmds.update({ app })),
+    install: (app: string) => oncePer(`install:${app}`, () => ignore(rawCmds.install({ app }))),
+    uninstall: (app: string) => oncePer(`uninstall:${app}`, () => ignore(rawCmds.remove({ app }))),
+    setEnabled: (app: string, on: boolean) =>
+      oncePer(`toggle:${app}`, () => ignore(on ? rawCmds.enable({ app }) : rawCmds.disable({ app }))),
+    update: (app: string) => oncePer(`update:${app}`, () => ignore(rawCmds.update({ app }))),
   };
   const cityActs = {
     setDefault: (app: string, on: boolean) => ignore(cmds.setDefault({ app, on })),

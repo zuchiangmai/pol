@@ -3,7 +3,7 @@ import type { MainProps, Source } from "@pol/ui";
 import { backTitle, fmt, v02AppTitle } from "@pol/ui/helpers";
 import { PageBar, Picture, ShellPage } from "@pol/ui-kit/page-bar";
 import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { LinkOpen } from "../model.ts";
 import { addressOf, pageOf } from "./address.ts";
 import { AppIcon, Err } from "./parts.tsx";
@@ -48,6 +48,24 @@ export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactoryS
   );
   const line = renderFactorySlot("city.line", {});
 
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const onConfirmInstall = (id: string): void => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    void install(id).finally(() => {
+      busyRef.current = false;
+      if (alive.current) setBusy(false);
+    });
+  };
   if (view.status === "opening") {
     return (
       <ShellPage bar={bar} line={line}>
@@ -58,6 +76,7 @@ export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactoryS
 
   if (view.status === "confirm") {
     const { listing: l } = view;
+    const openLabel = tKiln("Open", { $ctx: "Button: open this app" });
     return (
       <ShellPage bar={bar} line={line}>
         <div className="ws-page">
@@ -68,8 +87,14 @@ export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactoryS
               <div className="tagline">{summaryOf(say, l)}</div>
             </div>
             <div className="acts">
-              <button type="button" className="btn accent lg" onClick={() => void install(l.id)}>
-                {tKiln("Open", { $ctx: "Button: open this app" })}
+              <button
+                type="button"
+                className="btn accent lg"
+                disabled={busy}
+                aria-busy={busy || undefined}
+                onClick={() => onConfirmInstall(l.id)}
+              >
+                {busy ? `${openLabel}…` : openLabel}
               </button>
               <a className="btn ghost lg" href={addressOf(pageOf(l))}>
                 {tOs("Go to Workshop")}
