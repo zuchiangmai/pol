@@ -1,5 +1,5 @@
-import { Materials } from "@pol/app-kit";
-import { bodyCid, randomSecretKey, secretKeySigner } from "@pol/zu";
+import { ARCHIVE_RECORD_TEXT_LIMIT, Materials } from "@pol/app-kit";
+import { bodyCid, encode, randomSecretKey, secretKeySigner } from "@pol/zu";
 import { expect, test } from "vitest";
 import { convert } from "../src/convert.ts";
 import { collect, withheld } from "../src/corpus.ts";
@@ -43,4 +43,56 @@ test.each([
     expect(Materials.fits(row.body)).toBe(true);
   }
   expect(bodyCid(asBody(read))).toEqual(bodyCid(asBody(own)));
+});
+
+test("truncates titles and names without splitting UTF-16 surrogate pairs so DRISL encoding succeeds", async () => {
+  const signer = secretKeySigner(randomSecretKey());
+  const key = `did:key:${signer.pub}`;
+  const author = identityOf(key);
+  const boundaryTitle = `${"T".repeat(118)}🌱ExtraTitleChars`;
+  const entry: Entry = {
+    v: 3,
+    type: "arc/block",
+    by: author,
+    key,
+    deps: [],
+    links: [],
+    at: 1_760_000_000_000,
+    body: { kind: "text", title: boundaryTitle, body: "Valid body", sharer: { who: `${"S".repeat(39)}🌱Extra` } },
+  };
+  const corpus = collect([{ tag: `polis:${city.slice(0, 16)}`, raw: JSON.stringify(await signV3(signer, entry)) }]);
+  const plan = convert(corpus, { city, cityDid, successor: standIn, withheld: withheld(corpus), reading: true });
+  const converted = plan.done.find((r) => r.key === `v02-${fingerprint(entry)}`);
+  expect(converted).toBeDefined();
+  if (!converted) throw new Error("Missing converted block");
+  expect(Materials.fits(converted.body)).toBe(true);
+  expect(() => encode(asBody(converted))).not.toThrow();
+  expect(converted.body.title).toBe(`${"T".repeat(118)}…`);
+  expect((converted.body.sharer as { who?: string } | undefined)?.who).toBe("S".repeat(39));
+});
+
+test("caps converted arc/item text bodies at ARCHIVE_RECORD_TEXT_LIMIT without splitting surrogates", async () => {
+  const signer = secretKeySigner(randomSecretKey());
+  const key = `did:key:${signer.pub}`;
+  const author = identityOf(key);
+  const oversizeBody = `${"x".repeat(ARCHIVE_RECORD_TEXT_LIMIT - 2)}🌱overflow`;
+  const entry: Entry = {
+    v: 3,
+    type: "arc/block",
+    by: author,
+    key,
+    deps: [],
+    links: [],
+    at: 1_760_000_001_000,
+    body: { kind: "text", title: "转录 · Oversize Transcript", body: oversizeBody },
+  };
+  const corpus = collect([{ tag: `polis:${city.slice(0, 16)}`, raw: JSON.stringify(await signV3(signer, entry)) }]);
+  const plan = convert(corpus, { city, cityDid, successor: standIn, withheld: withheld(corpus), reading: true });
+  const converted = plan.done.find((r) => r.key === `v02-${fingerprint(entry)}`);
+  expect(converted).toBeDefined();
+  if (!converted) throw new Error("Missing converted oversize block");
+  expect(Materials.fits(converted.body)).toBe(true);
+  expect(() => encode(asBody(converted))).not.toThrow();
+  expect((converted.body.text as string).length).toBeLessThanOrEqual(ARCHIVE_RECORD_TEXT_LIMIT);
+  expect((converted.body.v02 as { cut?: string[] }).cut).toContain("body");
 });

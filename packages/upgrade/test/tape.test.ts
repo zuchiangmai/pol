@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { readTranscript, readTranslation, stillTranslates, TAPE_FILE_TYPE, Takes, textMark } from "@pol/app-kit";
-import { base64Encode, randomSecretKey, secretKeySigner, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
+import { base64Encode, encode, randomSecretKey, secretKeySigner, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
 import { beforeAll, expect, test } from "vitest";
 import { type Conversion, type ConvertContext, convert } from "../src/convert.ts";
 import { inlinePictures } from "../src/convert-tape.ts";
@@ -290,4 +290,55 @@ test("the upgrade row on a device may sign every type these conversions give, an
   for (const type of new Set(plan.done.map((x) => x.type))) expect(WRITES).toContain(type);
   const bundle = readFileSync(new URL("../../bundle-device/src/index.ts", import.meta.url), "utf8");
   for (const type of WRITES) expect(bundle).toContain(`"${type}"`);
+});
+
+test("tape and file conversions truncate titles and filenames without splitting UTF-16 surrogate pairs", async () => {
+  const speaker = person();
+  const ev: Entry = {
+    v: 3,
+    type: "ev/event",
+    by: speaker.id,
+    key: `did:key:${speaker.signer.pub}`,
+    deps: [],
+    links: [],
+    body: { polis: CITY, title: `${"E".repeat(78)}🌱Overflow`, start: T0, end: T0 + 3_600_000, tz: "UTC" },
+    at: T0,
+  };
+  const evId = fingerprint(ev);
+  const take: Entry = {
+    v: 3,
+    type: "tape/take",
+    by: speaker.id,
+    key: `did:key:${speaker.signer.pub}`,
+    deps: [],
+    links: [evId],
+    body: { mime: "audio/webm", started: T0 + 1000 },
+    at: T0 + 1000,
+  };
+  const fileBlock: Entry = {
+    v: 3,
+    type: "arc/block",
+    by: speaker.id,
+    key: `did:key:${speaker.signer.pub}`,
+    deps: [],
+    links: [],
+    body: {
+      kind: "file",
+      title: `${"F".repeat(118)}🌱Overflow`,
+      files: [{ file: doc, type: "application/pdf", size: 123, name: `${"N".repeat(119)}🌱.pdf` }],
+    },
+    at: T0 + 2000,
+  };
+  const tag = `polis:${CITY.slice(0, 16)}`;
+  const corpus = collect([
+    { tag, raw: JSON.stringify(await signV3(speaker.signer, ev)) },
+    { tag: `ev:${evId.slice(0, 16)}`, raw: JSON.stringify(await signV3(speaker.signer, take)) },
+    { tag, raw: JSON.stringify(await signV3(speaker.signer, fileBlock)) },
+  ]);
+  const plan = convert(corpus, { city: CITY, cityDid: CITY_DID, successor: standIn, withheld: withheld(corpus), reading: true });
+  const convertedTake = plan.done.find((r) => r.type === "tape/take");
+  const convertedFile = plan.done.find((r) => r.type === "arc/file");
+  expect(convertedTake?.body.title).toBe(`${"E".repeat(78)}…`);
+  expect(convertedFile?.body.title).toBe(`${"F".repeat(118)}…`);
+  for (const row of plan.done) expect(() => encode(asBody(row))).not.toThrow();
 });

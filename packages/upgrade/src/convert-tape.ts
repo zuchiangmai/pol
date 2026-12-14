@@ -44,7 +44,17 @@ const HEX = /^[0-9a-f]{64}$/;
 const keyOf = (id: string): string => `v02-${id}`;
 const v3ref = (did: string, key: string): string => `${did}~${key}`;
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
-const str = (v: unknown, n: number): string => (typeof v === "string" ? v.slice(0, n) : "");
+export function sliceSafe(s: string, max: number): string {
+  if (s.length <= max) return s;
+  let end = Math.max(0, max);
+  if (end > 0) {
+    const code = s.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) end--;
+  }
+  return s.slice(0, end);
+}
+
+const str = (v: unknown, n: number): string => (typeof v === "string" ? sliceSafe(v, n) : "");
 const TR_LANGS = ["en", "zh", "ja", "ko", "th", "vi", "id", "hi", "es", "fr", "de", "pt", "ru"];
 const LANG_CODE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/;
 const IMAGE_TYPE = /^image\/(png|jpeg|webp|gif)$/;
@@ -52,12 +62,14 @@ const DATA = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/;
 const ATTACH_TYPES = ["application/pdf", "application/vnd.openxmlformats-officedocument.presentationml.presentation"];
 const ATTACH_MAX = 50 * 1024 * 1024;
 
-function text(value: unknown, max: number, field: string, cut: Set<string>): string {
+export function clipText(value: unknown, max: number, field: string, cut: Set<string>): string {
   const s = typeof value === "string" ? value.trim() : "";
   if (s.length <= max) return s;
   cut.add(field);
-  return `${s.slice(0, max - 1)}…`;
+  return `${sliceSafe(s, max - 1)}…`;
 }
+
+const text = clipText;
 
 function provenance(r: Kept, cut: ReadonlySet<string>): ValueMap {
   const v02: ValueMap = { id: r.id, at: Math.round(r.rec.e.at) };
@@ -149,7 +161,7 @@ export function carryTapesAndFiles(c: Carrying): void {
     if (sharer && typeof sharer.who === "string" && sharer.who.trim() !== "") {
       const url = typeof sharer.url === "string" ? sharer.url.trim() : "";
       return {
-        who: sharer.who.trim().slice(0, 40),
+        who: sliceSafe(sharer.who.trim(), 40),
         ...(url.length <= 500 && !/\s/.test(url) && /^https?:\/\//i.test(url) ? { url } : {}),
       };
     }
@@ -256,12 +268,13 @@ export function carryTapesAndFiles(c: Carrying): void {
           const x = (s ?? {}) as Record<string, unknown>;
           const t = num(x.t);
           if (t === undefined || typeof x.text !== "string" || x.text.trim() === "") continue;
-          (r.author === by ? segs : filled).set(t, { seg: { t, d: num(x.d) ?? 0, sp: str(x.sp, 8), text: x.text.slice(0, 2000) }, r });
+          (r.author === by ? segs : filled).set(t, { seg: { t, d: num(x.d) ?? 0, sp: str(x.sp, 8), text: sliceSafe(x.text, 2000) }, r });
         }
-        if (typeof b.tr === "string" && b.tr.trim() !== "") trOf.set(r.id, b.tr.slice(0, 20_000));
+        if (typeof b.tr === "string" && b.tr.trim() !== "") trOf.set(r.id, sliceSafe(b.tr, 20_000));
       } else if (type === "tape/fix" && num(b.t) !== undefined && typeof b.text === "string")
-        fixes.set(b.t as number, { text: b.text.slice(0, 2000), r });
-      else if (type === "tape/who" && typeof b.sp === "string" && b.sp !== "" && typeof b.name === "string") whos.set(b.sp.slice(0, 8), r);
+        fixes.set(b.t as number, { text: sliceSafe(b.text, 2000), r });
+      else if (type === "tape/who" && typeof b.sp === "string" && b.sp !== "" && typeof b.name === "string")
+        whos.set(sliceSafe(b.sp, 8), r);
     }
     for (const [k, s] of filled) if (!segs.has(k)) segs.set(k, s);
 
@@ -381,8 +394,8 @@ export function carryTapesAndFiles(c: Carrying): void {
         const seg = (x ?? {}) as Record<string, unknown>;
         const t = num(seg.t);
         if (t === undefined || typeof seg.text !== "string") continue;
-        const one: ValueMap = { t: Math.round(t), text: seg.text.slice(0, 4000) };
-        if (typeof seg.of === "string" && seg.of !== "") one.of = seg.of.slice(0, 4000);
+        const one: ValueMap = { t: Math.round(t), text: sliceSafe(seg.text, 4000) };
+        if (typeof seg.of === "string" && seg.of !== "") one.of = sliceSafe(seg.of, 4000);
         list.set(Math.round(t), one);
       }
       langs.set(lang, list);
@@ -406,7 +419,7 @@ export function carryTapesAndFiles(c: Carrying): void {
       const total = Math.max(dur, num(bodyOf(block).dur) ?? 0);
       const note: ValueMap = {
         kind: "audio",
-        title: text(f.title, 120, "title", noteCut) || `录音 · ${title}`.slice(0, 120),
+        title: text(f.title, 120, "title", noteCut) || sliceSafe(`录音 · ${title}`, 120),
         text: [`时长 ${mmss(total)}`, ...marks.map((m) => `${mmss(bodyOf(m).t as number)} 重点`)].join("\n\n"),
         event: evRef,
         tags: ["录制"],
@@ -442,7 +455,7 @@ export function carryTapesAndFiles(c: Carrying): void {
           const hash = x.file as string;
           const mime = str(x.type, 120) || "application/octet-stream";
           const file: ValueMap = { cid: cidOf(hash), type: mime, size: Math.round(num(x.size) ?? 0) };
-          const name = typeof x.name === "string" ? x.name.trim().slice(0, 120) : "";
+          const name = typeof x.name === "string" ? sliceSafe(x.name.trim(), 120) : "";
           if (name !== "") file.name = name;
           const blob = fileRef(hash, mime);
           if (blob) file.blob = blob;
@@ -543,7 +556,7 @@ export function carryTapesAndFiles(c: Carrying): void {
       if (!doc) continue;
       const hash = doc.file as string;
       const file: ValueMap = { cid: cidOf(hash), type: doc.type as string, size: doc.size as number };
-      const name = typeof doc.name === "string" ? doc.name.trim().slice(0, 120) : "";
+      const name = typeof doc.name === "string" ? sliceSafe(doc.name.trim(), 120) : "";
       if (name !== "") file.name = name;
       const blob = fileRef(hash, doc.type as string);
       if (blob) file.blob = blob;

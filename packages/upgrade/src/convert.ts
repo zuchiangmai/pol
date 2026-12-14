@@ -1,9 +1,9 @@
-import { importedTextKind } from "@pol/app-kit";
+import { ARCHIVE_RECORD_TEXT_LIMIT, importedTextKind } from "@pol/app-kit";
 import type { ValueMap } from "@pol/zu";
 import { carryMore, MORE_CONVERTED } from "./convert-more.ts";
 import { avatarOf, cardBlocksOf, carrySites, SITE_CONVERTED } from "./convert-site.ts";
 import { convertSola, SOLA_CONVERTED } from "./convert-sola.ts";
-import { carryTapesAndFiles, TAPE_TYPES, type TapeFile } from "./convert-tape.ts";
+import { carryTapesAndFiles, sliceSafe, TAPE_TYPES, type TapeFile, clipText as text } from "./convert-tape.ts";
 import { bodyOf, byTime, type Corpus, type Kept, linkOf, ofType, type Withheld } from "./corpus.ts";
 import type { Prepared } from "./prepared.ts";
 import type { ItemVerdict } from "./records.ts";
@@ -85,13 +85,6 @@ const HOUR = 3_600_000;
 const v3ref = (did: string, key: string): string => `${did}~${key}`;
 const keyOf = (id: string): string => `v02-${id}`;
 
-function text(value: unknown, max: number, field: string, cut: Set<string>): string {
-  const s = typeof value === "string" ? value.trim() : "";
-  if (s.length <= max) return s;
-  cut.add(field);
-  return `${s.slice(0, max - 1)}…`;
-}
-
 const whole = (n: unknown): number | undefined => (typeof n === "number" && Number.isFinite(n) ? Math.round(n) : undefined);
 
 function provenance(r: Kept, cut: ReadonlySet<string>): ValueMap {
@@ -122,12 +115,12 @@ const OFFICE_FIELDS = ["host"];
 const SRC_ID = /^[\w.:-]{1,80}$/;
 const HTTPS = /^https:\/\/[^\s]{1,500}$/;
 const https = (v: unknown): string => (typeof v === "string" && HTTPS.test(v) ? v : "");
-const cut120 = (v: unknown): string => (typeof v === "string" ? v.slice(0, 120) : "");
+const cut120 = (v: unknown): string => (typeof v === "string" ? sliceSafe(v, 120) : "");
 
 function cleanSrc(v: unknown): ValueMap | undefined {
   const x = v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
   if (!x || typeof x.from !== "string" || typeof x.id !== "string" || !SRC_ID.test(x.id)) return undefined;
-  const out: ValueMap = { from: x.from.slice(0, 40), id: x.id };
+  const out: ValueMap = { from: sliceSafe(x.from, 40), id: x.id };
   const sid = (y: unknown): string => (typeof y === "string" && SRC_ID.test(y) ? y : "");
   const fields: [string, string][] = [
     ["url", https(x.url)],
@@ -202,8 +195,8 @@ function cleanAgenda(list: unknown[]): AgendaPart[] {
     .slice(0, 50)
     .map((x) => ({
       at: whole(x.at) as number,
-      title: typeof x.title === "string" ? x.title.slice(0, 120) : "",
-      who: typeof x.who === "string" ? x.who.slice(0, 80) : "",
+      title: typeof x.title === "string" ? sliceSafe(x.title, 120) : "",
+      who: typeof x.who === "string" ? sliceSafe(x.who, 80) : "",
       ...(typeof x.by === "string" && HEX.test(x.by) ? { by: x.by } : {}),
       ...(typeof x.use === "string" && USES.includes(x.use) ? { use: x.use } : {}),
     }))
@@ -346,7 +339,7 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
       if (to === "removed") state = "removed";
       if (state !== "removed" && typeof to === "string" && ["live", "ended", "cancelled", "upcoming"].includes(to)) {
         state = to;
-        stateFrom = typeof bodyOf(st).from === "string" ? (bodyOf(st).from as string).slice(0, 40) : "";
+        stateFrom = typeof bodyOf(st).from === "string" ? sliceSafe(bodyOf(st).from as string, 40) : "";
       }
     }
     if (state === "removed") continue;
@@ -590,7 +583,7 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
       const given = text(f.title, 120, "title", cut);
       const [first = "", ...rest] = raw.split("\n");
       const title = given || text(first, 120, "title", cut);
-      const content = first.trim() === title ? rest.join("\n").trim() : raw;
+      const content = text(first.trim() === title ? rest.join("\n").trim() : raw, ARCHIVE_RECORD_TEXT_LIMIT, "body", cut);
       if (title === "" || (content === "" && raw === "")) continue;
       body = { kind: importedTextKind(title), title };
       if (content !== "") body.text = content;
@@ -605,7 +598,7 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     } else if (sharer && typeof sharer.who === "string" && sharer.who.trim() !== "") {
       const url = typeof sharer.url === "string" ? sharer.url.trim() : "";
       body.sharer = {
-        who: sharer.who.trim().slice(0, 40),
+        who: sliceSafe(sharer.who.trim(), 40),
         ...(url.length <= 500 && !/\s/.test(url) && /^https?:\/\//i.test(url) ? { url } : {}),
       };
     }
@@ -665,7 +658,7 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     const avatar = avatarOf(cb.avatar);
     if (cb.avatar !== undefined && avatar === undefined) cut.add("avatar");
     const blocks = cardBlocksOf(cb.blocks, cut);
-    const direction = typeof cb.direction === "string" ? cb.direction.trim().slice(0, 200) : "";
+    const direction = typeof cb.direction === "string" ? sliceSafe(cb.direction.trim(), 200) : "";
     const from = card ? [profile.id, card.id] : [profile.id];
     add(
       profile,
@@ -695,7 +688,7 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
     nameOf: (author) => {
       const p = profiles.get(author)?.at(-1);
       const n = p ? bodyOf(p).name : undefined;
-      return typeof n === "string" ? n.trim().slice(0, 40) : "";
+      return typeof n === "string" ? sliceSafe(n.trim(), 40) : "";
     },
   });
 
