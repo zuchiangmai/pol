@@ -6,9 +6,9 @@ import { decode, resolvePath } from "@pol/zu";
 import type { AgentRunner } from "./loop.ts";
 import { isRecapRoutine, type RecapRoutineContext, runRecapRoutine } from "./recap-routine.ts";
 import type { RecapOptions } from "./recap-sources.ts";
+import { classifyRecordScope } from "./record-scope.ts";
 import { parseAgentRole, resolveJobOwner } from "./roles.ts";
 import type { AgentRoutineRow, AgentStore } from "./store.ts";
-import { classifyRecordScope, observeRecord, PUBLIC_SCOPE, type ReaderScope } from "./taint.ts";
 import { isPrivateRecordType } from "./tools.ts";
 
 export const ROUTINE_TICK_INTERVAL_MS = 60_000;
@@ -468,15 +468,10 @@ export class RoutineScheduler {
   ) {
     const schedule = trigger.manual ? undefined : trigger.schedule;
     let ask = `[Routine: ${routine.name}]\n${routine.prompt}`;
-    let extraTaint: ReaderScope = PUBLIC_SCOPE;
     let nextCursor = schedule?.nextCursor;
     if (records.length) {
       nextCursor = computeWatermark(records, parseWatermark(routine.lastCursor));
-      const payload = records.map(({ by, type, key, at, body }) => {
-        const bodyObj = asObject(body);
-        extraTaint = observeRecord(extraTaint, { by, type, ...(bodyObj ? { body: bodyObj } : {}) });
-        return { by, type, key, at, body };
-      });
+      const payload = records.map(({ by, type, key, at, body }) => ({ by, type, key, at, body }));
       ask += `\n\n${wrapUntrustedRecordsFence(JSON.stringify(payload, null, 2))}`;
     }
     const started = this.runner.start(
@@ -500,7 +495,6 @@ export class RoutineScheduler {
           ...(schedule ? { timezone: routine.timezone || "UTC" } : {}),
           ...(routine.eventType ? { eventType: routine.eventType, matchedCount: records.length } : {}),
         },
-        extraTaint,
         incrementUnreadOnDone: true,
         onComplete: (jobId, finalState) => {
           this.runningRoutines.delete(routine.id);

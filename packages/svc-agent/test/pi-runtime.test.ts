@@ -6,7 +6,7 @@ import { memoryQuota, modelMetadata, ProviderError } from "@pol/svc-kit";
 import { expect, onTestFinished, test } from "vitest";
 import { agentMeter, Config } from "../src/agent.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "../src/loop.ts";
-import { agentChatPurpose, pruneEarlierImagesInContext } from "../src/pi-models.ts";
+import { pruneEarlierImagesInContext } from "../src/pi-models.ts";
 import { AgentAccounting, type AgentAccountingOptions, type DurableTurnSession, PolDurableRunner } from "../src/pi-runner.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
@@ -53,7 +53,6 @@ function fixture(
     store,
     tools,
     meter,
-    taint: tools.taint,
     callModel: (_id, req) => chat(req),
     ...options,
   });
@@ -274,7 +273,6 @@ test("An explicit continuation reads the interrupted subagent chain across a hos
     store,
     tools,
     meter,
-    taint: tools.taint,
     callModel: async (_id, req) => {
       if (req.purpose === "tool") {
         childCalls += 1;

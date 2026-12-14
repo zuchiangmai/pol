@@ -74,7 +74,6 @@ export interface TranscribeHostAudioOptions {
   readonly lang?: string;
   readonly attachments?: HostAttachmentStore;
   readonly readBlob?: (cid: string) => Promise<Uint8Array | undefined> | Uint8Array | undefined;
-  readonly assertExternalAllowed?: () => void;
   readonly billing?: AiBilling | undefined;
   readonly transcribeAudio?: TranscribeAudioFn;
   readonly hub?: CityServiceHub;
@@ -925,8 +924,6 @@ export async function transcribeHostAudio(opts: TranscribeHostAudioOptions): Pro
       };
     }
   }
-
-  opts.assertExternalAllowed?.();
 
   const mime = detectAudioMime(bytes, pathHint, opts.mime);
   const ext = audioExtensionForMime(mime, pathHint);

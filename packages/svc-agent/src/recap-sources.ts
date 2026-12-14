@@ -33,7 +33,6 @@ import { createStorageCityReader, loadFoldedCityView } from "./city-reader.ts";
 import { sha256Hex } from "./manuscript-compose.ts";
 import { buildTranscriptPromptLines, hasStoredBlob, publicRecordings, readStoredBlob } from "./manuscript-writer.ts";
 import { slideSample } from "./recap-transcript.ts";
-import { SessionTaintTracker } from "./taint.ts";
 import { detectMediaMime } from "./tools.ts";
 
 type FileEntry = FileMaterial["file"];
@@ -223,7 +222,7 @@ const MAX_SESSION_PHOTOS = 12;
 async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor: "current" | "schedule" | RecapSource = "current") {
   const { storage, city, now, delay, manual, since } = opts;
   const version = recapVersion(storage, city);
-  const { reader, queryMany } = createStorageCityReader(storage, city, "event-recap", new SessionTaintTracker(), now);
+  const { reader, queryMany } = createStorageCityReader(storage, city, now);
   const { view } = await loadFoldedCityView(storage, reader, city, city, city, opts.is);
   if (view.closed) return;
   const held = await queryMany([

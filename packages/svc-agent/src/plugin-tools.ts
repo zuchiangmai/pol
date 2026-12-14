@@ -36,7 +36,6 @@ export class PluginAgentTool implements AgentTool {
   readonly name: string;
   readonly description: string;
   readonly parameters: Record<string, unknown>;
-  readonly destination = "public";
   readonly needsApproval: boolean;
   readonly capability: AiSubCapability;
   readonly plugin: string;

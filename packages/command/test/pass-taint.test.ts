@@ -26,7 +26,6 @@ import {
   verifyDaemonBrokerToken,
   writeDaemonBrokerGrants,
 } from "../src/pass-ops.ts";
-import { extractPrivateScopeFromArgs, extractPrivateScopeFromOutput, isPrivateMeRecordType, McpSessionTaint } from "../src/taint.ts";
 
 function localDeviceOverlay(dir: string, cityDid: string): Layer {
   return {
@@ -57,7 +56,7 @@ function captureCliIo(isTTY = false): { readonly io: CliIo; readonly out: string
   };
 }
 
-describe("Canonical cap/grant passes, standalone credentials, broker registry, approval invariants, and MCP taint", () => {
+describe("Canonical cap/grant passes, standalone credentials, broker registry, and approval invariants", () => {
   const tempDirs: string[] = [];
   let app: App | undefined;
 
@@ -241,50 +240,6 @@ describe("Canonical cap/grant passes, standalone credentials, broker registry, a
     const afterRevoke = verifyDaemonBrokerToken(dir, parsedBrokerFile.token, 1_750_000_010_000);
     expect(afterRevoke.ok).toBe(false);
     chmodSync(regPath, 0o600);
-  });
-
-  test("McpSessionTaint detects me/* args, private apps, and me/* output records, escalating only public writes", () => {
-    expect(isPrivateMeRecordType("me")).toBe(true);
-    expect(isPrivateMeRecordType("me/box")).toBe(true);
-    expect(isPrivateMeRecordType("me/diary")).toBe(true);
-    expect(isPrivateMeRecordType("memo/item")).toBe(false);
-    expect(isPrivateMeRecordType("pol/note")).toBe(false);
-
-    expect(extractPrivateScopeFromArgs("vault", "status", {})).toEqual(["vault.status"]);
-    expect(extractPrivateScopeFromArgs("me", "read", {})).toEqual(["me.read"]);
-    expect(extractPrivateScopeFromArgs("keys", "list", {})).toEqual(["keys.list"]);
-    expect(extractPrivateScopeFromArgs("log", "query", { type: "me/diary" })).toEqual(["log.query(me/diary)"]);
-    expect(extractPrivateScopeFromArgs("bulletin", "list", {})).toEqual([]);
-
-    expect(
-      extractPrivateScopeFromOutput("log", "query", {
-        total: 1,
-        records: [{ id: "cid1", type: "me/box", key: "slot-0" }],
-      }),
-    ).toEqual(["log.query(me/box)"]);
-    expect(
-      extractPrivateScopeFromOutput("log", "inspect", {
-        id: "cid1",
-        json: JSON.stringify({ header: { type: "me/secret", key: "k1" } }),
-      }),
-    ).toEqual(["log.inspect(me/secret)"]);
-
-    const taint = new McpSessionTaint();
-    expect(taint.isTainted()).toBe(false);
-    expect(taint.requiresWriteEscalation("bulletin", "post", "write")).toBe(false);
-
-    taint.recordAccess("bulletin", "list", {}, { notices: [{ type: "pol/notice", text: "public" }] });
-    expect(taint.isTainted()).toBe(false);
-
-    taint.recordAccess("log", "query", {}, { records: [{ type: "me/diary", key: "d1" }] });
-    expect(taint.isTainted()).toBe(true);
-    expect(taint.sources()).toEqual(["log.query(me/diary)"]);
-
-    expect(taint.requiresWriteEscalation("bulletin", "post", "write")).toBe(true);
-    expect(taint.requiresWriteEscalation("bulletin", "post", "write", { dryRun: true })).toBe(false);
-    expect(taint.requiresWriteEscalation("bulletin", "list", "read")).toBe(false);
-    expect(taint.requiresWriteEscalation("pass", "inspect", "read")).toBe(false);
-    expect(taint.requiresWriteEscalation("vault", "rotateKey", "write")).toBe(false);
   });
 
   test("ScopedPass callers cannot bypass confirm: true with --yes or self-approve via pol resume, while owner resume succeeds", async () => {

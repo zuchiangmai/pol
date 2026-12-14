@@ -66,7 +66,6 @@ import {
   type SandboxBackend,
 } from "./sandbox.ts";
 import { type AgentRoutineRow, AgentStore, agentDbPath } from "./store.ts";
-import { type ReaderScope, SessionTaintTracker } from "./taint.ts";
 import {
   createBuiltinTools,
   type IllustrationPicture,
@@ -308,7 +307,6 @@ export interface AgentProviderOptions {
   readonly transcribeAudio?: TranscribeAudioFn;
   readonly readWebPage?: ReadWebPageFn;
   readonly searchWeb?: SearchWebFn;
-  readonly taint?: SessionTaintTracker;
   readonly onJobClosed?: (jobId: string) => void;
   readonly is: (asker: string | undefined, who: Who) => boolean;
   readonly storeKey?: KeyStore;
@@ -346,7 +344,6 @@ export function agentProvider(opts: AgentProviderOptions): {
   readonly routines: RoutineScheduler;
   readonly manuscripts: ManuscriptWriterScheduler;
 } {
-  const taint = opts.taint ?? opts.tools.taint;
   const readNow = opts.now ?? Date.now;
   const isCoordinator = (did: string): boolean => opts.is(did, "coordinator");
   let runnerRef: AgentRunner | undefined;
@@ -362,7 +359,6 @@ export function agentProvider(opts: AgentProviderOptions): {
       ledger: opts.ledger,
       modelForSlot: (slot) =>
         opts.hub?.aiChain(slot)[0] ?? { provider: opts.completer.provider.toLowerCase(), model: opts.completer.model },
-      taint,
       callModel: (jobId, req) => {
         if (!runnerRef) throw new Error("agent runner is not initialized");
         return runnerRef.callModelForJob(jobId, req);
@@ -415,7 +411,6 @@ export function agentProvider(opts: AgentProviderOptions): {
     ...(opts.transcribeAudio ? { transcribeAudio: opts.transcribeAudio } : {}),
     ...(opts.readWebPage ? { readWebPage: opts.readWebPage } : {}),
     ...(opts.searchWeb ? { searchWeb: opts.searchWeb } : {}),
-    taint,
     ...(opts.onJobClosed ? { onJobClosed: opts.onJobClosed } : {}),
     ...(opts.now ? { now: opts.now } : {}),
   });
@@ -546,7 +541,6 @@ export function agentProvider(opts: AgentProviderOptions): {
             )));
         const draftText = runner.getLiveDraft(job.id);
         const pollMs = job.state === "running" ? 150 : job.state === "queued" ? 400 : 0;
-        const isTainted = runner.getSessionTaint(job.id).kind === "readers" || job.taint.kind === "readers";
         const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot, job.asker) : undefined;
         return {
           job: job.id,
@@ -563,7 +557,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(job.text !== undefined ? { text: job.text } : {}),
           ...(draftText !== undefined ? { draftText } : {}),
           pollMs,
-          tainted: isTainted,
+          tainted: false,
           ...(job.stopReason !== undefined ? { stopReason: describeStop(job.stopReason) } : {}),
           ...(job.bot !== undefined ? { unread: botHead?.unread ?? 0 } : {}),
           ...(job.error !== undefined ? { error: job.error } : {}),
@@ -784,7 +778,7 @@ export function agentProvider(opts: AgentProviderOptions): {
             bot: m.bot,
             topic: m.topic,
             text: m.text,
-            tainted: m.tainted,
+            tainted: false,
             updatedAt: m.updatedAt,
           })),
         };
@@ -808,7 +802,7 @@ export function agentProvider(opts: AgentProviderOptions): {
             bot: saved.bot,
             topic: saved.topic,
             text: saved.text,
-            tainted: saved.tainted,
+            tainted: false,
             updatedAt: saved.updatedAt,
           },
         };
@@ -1082,15 +1076,8 @@ export class AgentToolsService extends Service {
 }
 
 export class AgentHostService extends Service {
-  private readonly tools: ToolRegistry;
-
-  constructor(ctx: Context, tools: ToolRegistry) {
+  constructor(ctx: Context) {
     super(ctx, "agent");
-    this.tools = tools;
-  }
-
-  getSessionTaint(jobId: string): ReaderScope {
-    return this.tools.taint.current(jobId);
   }
 
   listServices(city: string, asker: string): readonly ServiceSummary[] {
@@ -1225,7 +1212,6 @@ export function apply(ctx: Context, config: Config): void {
     onProviderFailure: (phase, category, status, exit, detail) =>
       log.warn("exe.dev shared pool %s failed (%s, HTTP %d, exit %d)%s", phase, category, status, exit, detail ? `: ${detail}` : ""),
   });
-  const taint = new SessionTaintTracker();
   const attachments = new HostAttachmentStore(root);
   let hostSvc: AgentHostService | undefined;
   const getSandbox = (): SandboxBackend | undefined => (hasExeKey() ? defaultSandbox : undefined);
@@ -1253,13 +1239,11 @@ export function apply(ctx: Context, config: Config): void {
       is: (asker, who) => isWho(ctx, city, asker, who),
       citySigner,
       now: storage.now,
-      taint,
     }),
-    taint,
     attachments,
   );
 
-  hostSvc = new AgentHostService(ctx, tools);
+  hostSvc = new AgentHostService(ctx);
   new AgentToolsService(ctx, tools, city);
 
   const {
@@ -1292,8 +1276,6 @@ export function apply(ctx: Context, config: Config): void {
     citySigner,
     keepBlob,
     attachments,
-    taint,
-    onJobClosed: (jobId) => taint.deleteSession(jobId),
     is: (asker, who) => isWho(ctx, city, asker, who),
     storeKey: keyStore,
     probe: () => probe.now(),

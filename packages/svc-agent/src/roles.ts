@@ -29,11 +29,10 @@ export interface BotPromptMemoryItem {
   readonly id: string;
   readonly topic: string;
   readonly text: string;
-  readonly tainted?: boolean;
 }
 
 function memoryLine(item: BotPromptMemoryItem): string {
-  return `- [${item.id}] (${item.topic})${item.tainted ? " [private]" : ""}: ${item.text}`;
+  return `- [${item.id}] (${item.topic}): ${item.text}`;
 }
 
 export function formatBotMemoryMarkdown(memories: readonly BotPromptMemoryItem[]): string {

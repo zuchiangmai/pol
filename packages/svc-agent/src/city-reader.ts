@@ -4,7 +4,6 @@ import type { HeldRecord, RecordQuery } from "@pol/contract/records";
 import type { Storage } from "@pol/host";
 import type { Who } from "@pol/svc-kit";
 import { decode, isHeldBack, isValueMap, type Role, resolvePath, type ValueMap } from "@pol/zu";
-import type { SessionTaintTracker } from "./taint.ts";
 
 function isPrivateType(type: string): boolean {
   return type === "me" || type.startsWith("me/");
@@ -13,8 +12,6 @@ function isPrivateType(type: string): boolean {
 export function createStorageCityReader(
   storage: Storage,
   asker: string,
-  jobId: string,
-  taint: SessionTaintTracker,
   nowMs: number,
 ): {
   readonly reader: CityReader;
@@ -35,14 +32,6 @@ export function createStorageCityReader(
     } catch {
       return undefined;
     }
-  };
-
-  const observeHeld = (rec: HeldRecord): void => {
-    taint.observe(jobId, {
-      by: rec.header.by,
-      type: rec.header.type,
-      ...(rec.body ? { body: rec.body as Record<string, unknown> } : {}),
-    });
   };
 
   const querySingle = async (filter: RecordQuery): Promise<HeldRecord[]> => {
@@ -85,9 +74,7 @@ export function createStorageCityReader(
           if (seenCids.has(cidStr)) continue;
           seenCids.add(cidStr);
           const body = decodeHeldBody(store.did, row.header.body);
-          const held: HeldRecord = { cid: row.cid, header: row.header, body };
-          observeHeld(held);
-          out.push(held);
+          out.push({ cid: row.cid, header: row.header, body });
         }
         continue;
       }
@@ -113,9 +100,7 @@ export function createStorageCityReader(
         if (seenCids.has(cidStr)) continue;
         seenCids.add(cidStr);
         const body = decodeHeldBody(store.did, winner.header.body);
-        const held: HeldRecord = { cid: winner.cid, header: winner.header, body };
-        observeHeld(held);
-        out.push(held);
+        out.push({ cid: winner.cid, header: winner.header, body });
       }
     }
 

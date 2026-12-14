@@ -37,12 +37,12 @@ test("migrating old Skill cards keeps them readable without activating them, and
     expect(formatBotMemoryMarkdown(memories())).toContain("Legacy step");
     expect(buildSystemPrompt({ ...scope, memories: memories() })).not.toContain("Legacy step");
     store.saveMemory({ ...scope, id: "old", ...skillCard(skill), skill, now: 2 });
-    expect(memories()[0]?.tainted).toBe(true);
+    expect(memories()[0]?.tainted).toBe(false);
     expect(botSkillFiles(memories())).toHaveLength(1);
     expect(buildSystemPrompt({ ...scope, memories: memories() })).not.toContain("Compare reports");
     store.saveMemory({ ...scope, id: "old", ...skillCard(skill), now: 3 });
     expect(botSkillFiles(memories())).toEqual([]);
-    expect(memories()[0]?.tainted).toBe(true);
+    expect(memories()[0]?.tainted).toBe(false);
   } finally {
     store.close();
     rmSync(dir, { recursive: true, force: true });
@@ -80,7 +80,6 @@ test("pi keeps bundled skills, loads only the current bot's approved Markdown, a
     store,
     tools,
     meter,
-    taint: tools.taint,
     callModel: async () => {
       step++;
       if (step === 1) {
@@ -176,7 +175,6 @@ test("an overlapping memory deletion wins over an earlier slow workspace write",
     store,
     tools,
     meter,
-    taint: tools.taint,
     callModel: async () => {
       throw new Error("No model call expected");
     },

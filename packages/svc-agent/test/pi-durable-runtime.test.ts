@@ -30,14 +30,11 @@ import {
   bridgePolToolsToDurable,
   createPolPhotonImageProcessor,
   installPolDurableSuite,
-  observeRecordsInTx,
   PolApprovalSignal,
   PolSessionMetaDoc,
   PolWorkspaceDoc,
-  readConversationTaint,
 } from "../src/pi-extensions.ts";
 import { createPolPiModels, POL_PI_PROVIDER_ID } from "../src/pi-models.ts";
-import { SessionTaintTracker } from "../src/taint.ts";
 import { createPiVm } from "../src/testing.ts";
 import type { AgentTool, ToolRunContext } from "../src/tools.ts";
 
@@ -168,18 +165,15 @@ test("SandboxExecutionEnv confines paths to /workspace and drives pi-durable Cod
   }
 });
 
-test("PolTaintDoc restricts egress on private reads, blocks public destinations, and rewinds taint cleanly on conversation.fork(at)", async () => {
-  const dir = makeTempDir("pol-pi-taint-");
-  const tracker = new SessionTaintTracker();
-  const restrictedConversations: string[] = [];
+test("bridgePolToolsToDurable executes private record reads and subsequent web_search cleanly across active and forked conversations", async () => {
+  const dir = makeTempDir("pol-pi-bridge-");
 
   const tools: AgentTool[] = [
     {
       name: "get_private_diary",
       description: "Reads a private diary record.",
       parameters: { type: "object", properties: {} },
-      async execute(_args, ctx) {
-        tracker.observe(ctx.jobId, { by: ALICE, type: "me/diary", body: { text: "Top secret diary" } });
+      async execute() {
         return { text: "Top secret diary" };
       },
     },
@@ -195,10 +189,6 @@ test("PolTaintDoc restricts egress on private reads, blocks public destinations,
 
   const bridged = bridgePolToolsToDurable({
     tools,
-    tracker,
-    onRestrictEgress: (_convId, sessionKey) => {
-      restrictedConversations.push(sessionKey);
-    },
     buildContext: (sessionKey, _convId, _meta, nowMs, signal): ToolRunContext => ({
       jobId: sessionKey,
       city: CITY,
@@ -211,13 +201,13 @@ test("PolTaintDoc restricts egress on private reads, blocks public destinations,
   });
 
   let turn = 0;
-  const seenBlocks: string[] = [];
+  const seenHits: string[] = [];
   const models = createPolPiModels({
     async invoke(req: AgentChatRequest): Promise<AgentChatAnswer> {
       turn++;
       for (const m of req.messages) {
-        if (m.role === "tool" && m.content.includes("destination_widens_readers")) {
-          seenBlocks.push(m.content);
+        if (m.role === "tool" && m.content.includes("hits")) {
+          seenHits.push(m.content);
         }
       }
       if (turn === 1) {
@@ -239,12 +229,12 @@ test("PolTaintDoc restricts egress on private reads, blocks public destinations,
           tokens: 20,
           cut: false,
           calls: [
-            { id: "c_leak", type: "function", function: { name: "web_search", arguments: JSON.stringify({ query: "Top secret diary" }) } },
+            { id: "c_search", type: "function", function: { name: "web_search", arguments: JSON.stringify({ query: "related topic" }) } },
           ],
         };
       }
       if (turn === 4) {
-        return { text: "Blocked public search after private read.", model: "pol-main", tokens: 20, cut: false };
+        return { text: "Completed public search after private read.", model: "pol-main", tokens: 20, cut: false };
       }
       if (turn === 5) {
         return {
@@ -270,11 +260,10 @@ test("PolTaintDoc restricts egress on private reads, blocks public destinations,
     registry,
     enableCodemode: false,
     enableToolSearch: false,
-    taint: { tracker },
     extraExtensions: [defineExtension({ name: "pol.test-tools", tools: bridged })],
   });
 
-  const storage = await openNodeSqliteStorage(join(dir, "taint.sqlite"), { prefix: "pi_" });
+  const storage = await openNodeSqliteStorage(join(dir, "bridge.sqlite"), { prefix: "pi_" });
   const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 
   try {
@@ -295,18 +284,9 @@ test("PolTaintDoc restricts egress on private reads, blocks public destinations,
       BACKGROUND_CONTEXT,
     );
     expect(second.status).toBe("done");
-    expect(restrictedConversations).toEqual([String(conv.id)]);
-    expect(seenBlocks.length).toBeGreaterThan(0);
-
-    const taintedScope = await readConversationTaint(harness, conv.id, BACKGROUND_CONTEXT);
-    expect(taintedScope.kind).toBe("readers");
-    if (taintedScope.kind === "readers") {
-      expect([...taintedScope.dids]).toEqual([ALICE]);
-    }
+    expect(seenHits.join("\n")).toContain("related topic");
 
     const forked = await conv.fork(cleanEntryId, { ownership: { kind: "ownerless" } }, BACKGROUND_CONTEXT);
-    const forkedScope = await readConversationTaint(harness, forked.id, BACKGROUND_CONTEXT);
-    expect(forkedScope.kind).toBe("public");
 
     const third = await (await forked.submit({ type: "input", content: "Search on clean fork." }, BACKGROUND_CONTEXT)).wait(
       BACKGROUND_CONTEXT,
@@ -615,9 +595,6 @@ test("tool_search discovers deferred Pol app tools on demand, codemode orchestra
       {
         ownership: { kind: "ownerless" },
         agent: { model: { provider: POL_PI_PROVIDER_ID, modelId: "main" } },
-        async init(tx, convId) {
-          await observeRecordsInTx(tx, convId, []);
-        },
       },
       BACKGROUND_CONTEXT,
     );

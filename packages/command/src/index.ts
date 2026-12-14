@@ -82,13 +82,6 @@ export {
   shapeOutputData,
 } from "./shaping.ts";
 export { suggestClosest } from "./suggest.ts";
-export {
-  extractPrivateScopeFromArgs,
-  extractPrivateScopeFromOutput,
-  isPrivateMeRecordType,
-  McpSessionTaint,
-  PRIVATE_PERSONAL_APPS,
-} from "./taint.ts";
 export type { AppCatalogMeta, AppGroup, AppSchemaEntry, CommandCatalog } from "./types.ts";
 
 export default CommandService;

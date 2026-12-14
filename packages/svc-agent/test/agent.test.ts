@@ -382,7 +382,7 @@ test("a writing bot can finish a large task and reuse an exhausted home job with
       state: "done",
       owner: CITY,
       profile: "writing",
-      tainted: true,
+      tainted: false,
       steps: 6,
       tokens: 496_710,
     });
