@@ -1037,6 +1037,16 @@ test("a coordinator can revoke an unclaimed V0.2 stand-in to free its handle for
     (await granted(SEAT_TYPES, (s) => s.query({ type: INVITE_TYPE, by: coord.did, to: city, key: invite.key })))[0]?.cid.toString() ?? "";
   expect(await garden?.find("ivanmorgunov")).toBe(seatDid(seatCid));
 
+  const redelivered = await deliver(
+    {
+      storage: host.ctx.get("records")?.storage as HostOptions["storage"],
+      keys: host.ctx.get("did")?.resolver as HostOptions["keys"],
+      check: (h, cid) => host.ctx.bail("records/check", h, cid),
+    },
+    { recs: [invite], blocks: {} },
+  );
+  expect(redelivered[seatCid]).toBe("ok");
+
   const newHtml = utf8("<!doctype html><title>Ivan V0.3</title><p>upgraded");
   const newCid = blobCid(newHtml);
   const newFile = {
