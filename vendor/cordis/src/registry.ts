@@ -1,7 +1,7 @@
 import { defineProperty, Dict } from './cosmokit.ts'
 import { StandardSchemaV1 } from './standard-schema.ts'
 import { Context } from './context.ts'
-import { ComponentFiber, Fiber, PluginFiber, PluginHandle } from './fiber.ts'
+import { ComponentFiber, Fiber, FiberError, FiberState, PluginFiber, PluginHandle } from './fiber.ts'
 import { buildStack, DisposableList, symbols, withProps } from './utils.ts'
 
 function isApplicable(object: Component) {
@@ -322,11 +322,16 @@ export class RegistryService {
 
   plugin<P extends Component>(component: P, config?: any, options: Fiber.Options | (() => string[]) = {}): PluginHandle {
     const opts = typeof options === 'function' ? { getStack: options } : options
-    const { inject, runtime } = this._prepare(component, 'plugin')
-    const fiber = new PluginFiber(this.ctx, config, inject, runtime, { ...opts, getStack: opts.getStack ?? buildStack() })
-    const handle: PluginHandle = Object.create(fiber)
-    handle.then = (onFulfilled, onRejected) => fiber.await().then(() => fiber).then(onFulfilled, onRejected)
-    return handle
+    const { inject, runtime, created } = this._prepare(component, 'plugin')
+    try {
+      const fiber = new PluginFiber(this.ctx, config, inject, runtime, { ...opts, getStack: opts.getStack ?? buildStack() })
+      const handle: PluginHandle = Object.create(fiber)
+      handle.then = (onFulfilled, onRejected) => fiber.await().then(() => fiber).then(onFulfilled, onRejected)
+      return handle
+    } catch (error) {
+      if (created && !runtime.fibers.length) this._unregister(runtime)
+      throw error
+    }
   }
 
   /**
@@ -334,18 +339,28 @@ export class RegistryService {
    * @see Context.use
    */
   use<P extends Component>(component: P, config?: any, options: Fiber.Options = {}): ComponentFiber<Component.Instance<P>> {
-    const { inject, runtime } = this._prepare(component, 'component')
-    return new ComponentFiber(this.ctx, config, inject, runtime, { ...options, getStack: options.getStack ?? buildStack() })
+    const { inject, runtime, created } = this._prepare(component, 'component')
+    try {
+      return new ComponentFiber(this.ctx, config, inject, runtime, { ...options, getStack: options.getStack ?? buildStack() })
+    } catch (error) {
+      if (created && !runtime.fibers.length) this._unregister(runtime)
+      throw error
+    }
   }
 
   private _prepare(component: Component, kind: 'plugin' | 'component') {
     const forwarded = this._forward(component)
     if (!forwarded) throw new Error('invalid ' + kind + ', expect function or object with an "apply" method, received ' + typeof component)
-    if (kind === 'plugin') this.ctx.fiber.assertActive()
-    else this.ctx.fiber.assertRunning()
+    if (kind === 'plugin') {
+      this.ctx.fiber.assertActive()
+      if (this.ctx.fiber.state === FiberState.UNLOADING) throw new FiberError('INACTIVE_EFFECT')
+    } else {
+      this.ctx.fiber.assertRunning()
+    }
 
     const [callback, target] = forwarded
-    const runtime = this._internal.get(callback) ?? this._create(callback, target)
-    return { inject: Inject.resolve(target.inject), runtime }
+    const existing = this._internal.get(callback)
+    const runtime = existing ?? this._create(callback, target)
+    return { inject: Inject.resolve(target.inject), runtime, created: !existing }
   }
 }

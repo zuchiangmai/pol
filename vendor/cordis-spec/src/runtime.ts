@@ -1,5 +1,5 @@
 import { Component, composeError, Context, Fiber, FiberState, ValidationError } from 'cordis'
-import { deepEqual, Dict, isNullable, noop, updateVolatile, volatileEntries, type Volatile } from './cosmokit.ts'
+import { deepEqual, Dict, isNullable, isVolatile, noop, updateVolatile, volatileEntries, type Volatile } from './cosmokit.ts'
 import { equalExceptVolatile } from './diff.ts'
 import { formatIssues, formatLocation, interpolate, relocate, swap } from './expression.ts'
 import { importModule, ModuleNotFoundError, unwrapExports } from './import.ts'
@@ -45,6 +45,7 @@ export class SpecRuntime {
   private _importTask?: PromiseWithResolvers<void>
   private _failure?: { error: unknown }
   private _updateTask?: { promise: Promise<void>, finish: () => void }
+  private _updateFailed = false
 
   constructor(public ctx: Context) {
     this.spec = ctx[Spec.key]!
@@ -67,7 +68,7 @@ export class SpecRuntime {
       this._stop()
       return
     }
-    if (!deepEqual(next.intercept, prev.intercept) || !this._intercept) {
+    if (!deepEqual(next.intercept, prev.intercept, true) || !this._intercept) {
       this._resolveIntercept(next.intercept)
     }
     if (!this._intercept) {
@@ -85,17 +86,29 @@ export class SpecRuntime {
     if (this._importTask) return
 
     // step 3: update live inner fiber
-    if (deepEqual(next.config, prev.config, true)) return
-    this._updateTask?.finish()
     const target = fiber!.ctx.fiber
+    const retry = this._updateFailed || target.state === FiberState.FAILED
+    if (!retry && deepEqual(next.config, prev.config, true)) return
+    this._updateTask?.finish()
+    this._updateFailed = false
     const sameEnvelope = deepEqual(next.disabled, prev.disabled)
-      && deepEqual(next.intercept, prev.intercept)
-      && deepEqual(next.inject, prev.inject)
+      && deepEqual(next.intercept, prev.intercept, true)
+      && deepEqual(next.inject, prev.inject, true)
       && deepEqual(next.isolate, prev.isolate)
-    if (sameEnvelope && target.state === FiberState.ACTIVE
+    if (!retry && sameEnvelope && target.state === FiberState.ACTIVE
       && equalExceptVolatile(prev.config, next.config, target.runtime?.Config)) {
-      target.rawConfig = next.config
-      if (this._commitVolatile(target, next.config)) return
+      let outcome: 'committed' | 'invalid' | 'remount'
+      try {
+        outcome = this._commitVolatile(target, next.config)
+      } catch (error) {
+        this.config = { ...this.config, config: prev.config }
+        throw error
+      }
+      if (outcome === 'committed') return
+      if (outcome === 'invalid') {
+        this.config = { ...this.config, config: prev.config }
+        return
+      }
     }
     this._report('reload', fiber!)
     const { promise, resolve } = Promise.withResolvers<void>()
@@ -111,32 +124,54 @@ export class SpecRuntime {
       const current = this._updateTask?.promise === promise
       finish()
       if (!current || this._getFiber() !== target) return
-      if (ValidationError.is(error)) this.spec.host.ctx.logger.error(error)
-      else if (target.state !== FiberState.FAILED) this._fail(error)
+      if (ValidationError.is(error)) {
+        this.spec.host.ctx.logger.error(error)
+      } else {
+        this._updateFailed = true
+        if (target.state !== FiberState.FAILED) this._fail(error)
+      }
     })
   }
 
-  private _commitVolatile(fiber: Fiber, raw: unknown): boolean {
+  private _commitVolatile(fiber: Fiber, raw: unknown): 'committed' | 'invalid' | 'remount' {
     const refs = volatileEntries(fiber.effectiveConfig)
-    if (!refs.length) return true
+    if (!refs.length) {
+      fiber.rawConfig = raw
+      return 'committed'
+    }
     let candidate: unknown
     try {
       candidate = fiber.resolveConfig(raw)
     } catch (error) {
       this.spec.host.ctx.logger.warn('volatile config update failed for %s', this.spec.config.id ?? this.spec.config.name)
       this.spec.host.ctx.logger.warn(error)
-      return true
+      return 'invalid'
     }
     if (!deepEqual(fiber.effectiveConfig, candidate, true)) {
-      return false
+      return 'remount'
     }
-    const paths = refs.flatMap(({ path, ref }) => {
-      const source = path.reduce<unknown>((value, key) => Reflect.get(value as object, key), candidate) as Volatile<unknown>
-      if (deepEqual(ref.get(), source.get(), true)) return []
+    const pending: Array<{ path: string[]; ref: Volatile<unknown>; source: Volatile<unknown> }> = []
+    for (const { path, ref } of refs) {
+      let current: unknown = candidate
+      for (const key of path) {
+        if (!current || typeof current !== 'object') {
+          throw new TypeError(`missing volatile config reference at ${path.join('.')}`)
+        }
+        current = Reflect.get(current, key)
+      }
+      if (!isVolatile(current)) {
+        throw new TypeError(`expected volatile config reference at ${path.join('.')}`)
+      }
+      if (!deepEqual(ref.get(), current.get(), true)) {
+        pending.push({ path, ref, source: current })
+      }
+    }
+    for (const { ref, source } of pending) {
       updateVolatile(ref, source)
-      return [path]
-    })
-    if (!paths.length) return true
+    }
+    fiber.rawConfig = raw
+    const paths = pending.map(({ path }) => path)
+    if (!paths.length) return 'committed'
     const self: Context = Object.create(fiber.ctx)
     self[Context.filter] = (owner: Context) => owner.fiber === fiber
     try {
@@ -144,7 +179,7 @@ export class SpecRuntime {
     } catch (error) {
       this.spec.host.ctx.logger.warn(error)
     }
-    return true
+    return 'committed'
   }
 
   dispose() {
@@ -184,6 +219,7 @@ export class SpecRuntime {
 
   private _commit(patch: Partial<SpecConfig>) {
     this._updateTask?.finish()
+    this._updateFailed = false
     this.config = { ...this.config, ...patch }
     const spec = this.spec
     const fiber = spec.ctx.fiber
@@ -240,6 +276,7 @@ export class SpecRuntime {
 
   private _stop() {
     this._updateTask?.finish()
+    this._updateFailed = false
     this._importTask?.resolve()
     this._importTask = undefined
     const fiber = this._getFiber()
@@ -276,6 +313,7 @@ export class SpecRuntime {
   }
 
   private _start(component: Component) {
+    this._updateFailed = false
     const self = this
     const spec = this.spec
     const evalCtx = this.ctx

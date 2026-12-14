@@ -23,9 +23,9 @@ export interface Volatile<T> {
  */
 export declare function createVolatile<T>(value: T): Volatile<T>;
 /**
- * Identify references across ESM/CJS copies of the shared library.
+ * Identify references created by this runtime's volatile protocol.
  * @param value - a parsed config value.
- * @returns whether the value implements the shared reference protocol.
+ * @returns whether the value is a kernel-created volatile reference.
  */
 export declare function isVolatile(value: unknown): value is Volatile<unknown>;
 /**

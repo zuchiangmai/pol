@@ -123,6 +123,7 @@ export class Fiber {
     _remove;
     _configRevision = 0;
     _effectiveConfig;
+    _draining = false;
     /** @experimental */
     constructor(parent, config, inject, runtime, options = {}) {
         this.parent = parent;
@@ -622,22 +623,24 @@ export class Fiber {
             await new Promise((resolve) => this._release = resolve);
         }
         this._release = undefined;
-        // Disposers are started in the reverse order of registration and run
-        // concurrently; the order does not make one teardown wait for another.
-        // Effects that depend on one another use an effect iterator or a service.
-        await Promise.all(this._disposables.drain().reverse().map(async (dispose) => {
-            try {
-                await composeError(async (info) => {
-                    // force async stack trace
-                    await Promise.resolve();
-                    info.error = new Error();
-                    await dispose();
-                }, this._runner.getStack);
-            }
-            catch (reason) {
-                this.ctx.logger.error(formatError(reason, this._runner.getStack));
-            }
-        }));
+        this._draining = true;
+        try {
+            await Promise.all(this._disposables.drain().reverse().map(async (dispose) => {
+                try {
+                    await composeError(async (info) => {
+                        await Promise.resolve();
+                        info.error = new Error();
+                        await dispose();
+                    }, this._runner.getStack);
+                }
+                catch (reason) {
+                    this.ctx.logger.error(formatError(reason, this._runner.getStack));
+                }
+            }));
+        }
+        finally {
+            this._draining = false;
+        }
         // release the providers waiting for this fiber to unload
         for (const impl of Object.values(this.committed ?? {})) {
             if (!impl.dependents.delete(this) || impl.dependents.size)
@@ -688,15 +691,27 @@ export class Fiber {
         const fiber = this.ctx.fiber;
         if (fiber.uid === null)
             throw new FiberError('DISPOSED');
-        const loaded = fiber._runner.epoch !== INACTIVE;
-        const resolved = loaded ? fiber.resolveConfig(config) : undefined;
-        const task = fiber._commitUpdate(config, noCommit, loaded, resolved);
+        const mode = fiber._state === FiberState.ACTIVE
+            ? 'active'
+            : fiber._state === FiberState.LOADING && fiber._hasUpdateHandlers()
+                ? 'loading'
+                : 'restart';
+        const resolved = mode === 'restart' ? undefined : fiber.resolveConfig(config);
+        const task = fiber._commitUpdate(config, noCommit, mode, resolved);
         task.catch(() => { });
         return task;
     }
-    async _commitUpdate(config, noCommit, loaded, resolved) {
+    _hasUpdateHandlers() {
+        return Boolean(this._hooks['internal/update']?.length);
+    }
+    async _commitUpdate(config, noCommit, mode, resolved) {
+        const beforeRevision = this._configRevision;
         if (!noCommit)
             this.ctx.emit('internal/commit', this, config);
+        if (this.uid === null)
+            return;
+        if (this._configRevision !== beforeRevision)
+            return this.await().then(() => { });
         this.config = config;
         this._failure = undefined;
         const revision = ++this._configRevision;
@@ -704,8 +719,29 @@ export class Fiber {
         const committed = this.committed;
         if (!noCommit)
             this._callback(this.options.commit, config);
-        if (!loaded)
+        if (this.uid === null)
+            return;
+        if (this._configRevision !== revision)
+            return this.await().then(() => { });
+        if (mode === 'restart')
             return this.restart();
+        if (mode === 'loading') {
+            const loading = this._inertia;
+            if (loading)
+                await loading;
+            if (this.uid === null)
+                return;
+            if (this._configRevision !== revision)
+                return this.await().then(() => { });
+            if (this._failure)
+                return this.restart();
+            if (!this.isReady || this._runner.epoch !== epoch || this.committed !== committed) {
+                return this.await().then(() => { });
+            }
+        }
+        else if (!this.isReady || this._runner.epoch !== epoch || this.committed !== committed) {
+            return this.await().then(() => { });
+        }
         let restarted = false;
         const restart = () => {
             restarted = true;
@@ -714,7 +750,7 @@ export class Fiber {
         const result = this.ctx.waterfall(this, 'internal/update', resolved, restart);
         if (result !== undefined)
             await result;
-        if (!restarted && this.uid !== null && this._configRevision === revision
+        if (!restarted && this.uid !== null && this.isReady && this._configRevision === revision
             && this._runner.epoch === epoch && this.committed === committed) {
             this._effectiveConfig = resolved;
         }

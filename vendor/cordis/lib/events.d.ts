@@ -111,6 +111,7 @@ export declare class EventsService {
     private ctx;
     private _hooks;
     constructor(ctx: Context);
+    private _isInactive;
     private _resolve;
     /**
      * Resolve bound listener callbacks for an event dispatch.

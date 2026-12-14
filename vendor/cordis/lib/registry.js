@@ -1,5 +1,5 @@
 import { defineProperty } from './cosmokit.js';
-import { ComponentFiber, PluginFiber } from './fiber.js';
+import { ComponentFiber, FiberError, FiberState, PluginFiber } from './fiber.js';
 import { buildStack, DisposableList, symbols, withProps } from './utils.js';
 function isApplicable(object) {
     return object && typeof object === 'object' && typeof object.apply === 'function';
@@ -214,30 +214,49 @@ export class RegistryService {
     }
     plugin(component, config, options = {}) {
         const opts = typeof options === 'function' ? { getStack: options } : options;
-        const { inject, runtime } = this._prepare(component, 'plugin');
-        const fiber = new PluginFiber(this.ctx, config, inject, runtime, { ...opts, getStack: opts.getStack ?? buildStack() });
-        const handle = Object.create(fiber);
-        handle.then = (onFulfilled, onRejected) => fiber.await().then(() => fiber).then(onFulfilled, onRejected);
-        return handle;
+        const { inject, runtime, created } = this._prepare(component, 'plugin');
+        try {
+            const fiber = new PluginFiber(this.ctx, config, inject, runtime, { ...opts, getStack: opts.getStack ?? buildStack() });
+            const handle = Object.create(fiber);
+            handle.then = (onFulfilled, onRejected) => fiber.await().then(() => fiber).then(onFulfilled, onRejected);
+            return handle;
+        }
+        catch (error) {
+            if (created && !runtime.fibers.length)
+                this._unregister(runtime);
+            throw error;
+        }
     }
     /**
      * @param options - lifecycle hooks and stack-capture options for the fiber.
      * @see Context.use
      */
     use(component, config, options = {}) {
-        const { inject, runtime } = this._prepare(component, 'component');
-        return new ComponentFiber(this.ctx, config, inject, runtime, { ...options, getStack: options.getStack ?? buildStack() });
+        const { inject, runtime, created } = this._prepare(component, 'component');
+        try {
+            return new ComponentFiber(this.ctx, config, inject, runtime, { ...options, getStack: options.getStack ?? buildStack() });
+        }
+        catch (error) {
+            if (created && !runtime.fibers.length)
+                this._unregister(runtime);
+            throw error;
+        }
     }
     _prepare(component, kind) {
         const forwarded = this._forward(component);
         if (!forwarded)
             throw new Error('invalid ' + kind + ', expect function or object with an "apply" method, received ' + typeof component);
-        if (kind === 'plugin')
+        if (kind === 'plugin') {
             this.ctx.fiber.assertActive();
-        else
+            if (this.ctx.fiber.state === FiberState.UNLOADING)
+                throw new FiberError('INACTIVE_EFFECT');
+        }
+        else {
             this.ctx.fiber.assertRunning();
+        }
         const [callback, target] = forwarded;
-        const runtime = this._internal.get(callback) ?? this._create(callback, target);
-        return { inject: Inject.resolve(target.inject), runtime };
+        const existing = this._internal.get(callback);
+        const runtime = existing ?? this._create(callback, target);
+        return { inject: Inject.resolve(target.inject), runtime, created: !existing };
     }
 }
