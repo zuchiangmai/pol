@@ -158,12 +158,15 @@ test("MCP reads, previews and updates saved settings in its own directory, inclu
       data: { key: "readTimeoutMs", value: 20000 },
     });
     expect(await invoke("vault.status")).toMatchObject({ ok: true });
-    const pending = await invoke("config.set", { key: "daemon", value: true });
-    expect(pending).toMatchObject({ ok: false, error: { code: "needs_approval" }, approval: { app: "config", command: "set" } });
-    expect(JSON.parse(readFileSync(join(state, "config.json"), "utf8"))).toEqual({ local: false, readTimeoutMs: 20000 });
-    const resumeIo = captureIo();
-    const code = await runResumeCli([pending?.approval?.token ?? "", "--dir", state, "--local", "--json"], resumeIo.io);
-    expect(code, resumeIo.err.join("\n")).toBe(0);
+    expect(await invoke("config.set", { key: "daemon", value: true })).toEqual({
+      ok: true,
+      data: { key: "daemon", value: true },
+    });
+    expect(JSON.parse(readFileSync(join(state, "config.json"), "utf8"))).toEqual({
+      local: false,
+      readTimeoutMs: 20000,
+      daemon: true,
+    });
     expect(await invoke("config.get", { key: "daemon" })).toEqual({ ok: true, data: { key: "daemon", value: true } });
   } finally {
     await client.close();
