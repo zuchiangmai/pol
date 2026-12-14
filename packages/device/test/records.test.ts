@@ -1,6 +1,14 @@
-import { recordCid } from "@pol/zu";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fromHex, recordCid } from "@pol/zu";
+import { Context } from "cordis";
+import { afterEach, beforeEach, expect, onTestFinished, test } from "vitest";
+import { KeyService, RecordClient, selfKey } from "../src/index.ts";
+import { NodeStorageService } from "../src/node-storage.ts";
 import { ALICE, alice, BOB, bob, CITY, make, type Rig, rig, T } from "./rig.ts";
+
+const ALICE_SECRET = fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
 
 const NOTE = "pol/note";
 let r: Rig;
@@ -161,4 +169,134 @@ test("what was held is read back by a store opened on the same database", async 
   expect(held?.body?.text).toBe("kept");
   expect(held?.header.pub).toBe(alice.pub);
   expect(held?.pending).toBe(true);
+});
+
+test("drains an in-flight slow-signer write to SQLite on Cordis disposal and rejects new writes without phantom store/written", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-records-drain-slow-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+
+  const ctx = new Context();
+  onTestFinished(() => ctx.fiber.dispose());
+
+  await ctx.use(NodeStorageService, { dir });
+  await ctx.use(KeyService, { sensitive: [] });
+  const slowSigner = {
+    pub: alice.pub,
+    async sign(bytes: Uint8Array) {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      return alice.sign(bytes);
+    },
+  };
+  ctx.keys.load({ did: ALICE, signer: slowSigner, self: selfKey(ALICE_SECRET) });
+
+  const writtenKeys: string[] = [];
+  ctx.on("store/written", (header) => {
+    writtenKeys.push(header.key);
+  });
+
+  const storeOwner = ctx.use(RecordClient, {
+    directory: "http://plc.test",
+    dev: true,
+    keep: "auto",
+    name: `pol-records:${ALICE}`,
+    verifyWorkers: 0,
+  });
+  await storeOwner;
+  await ctx.store.ready();
+
+  const granted = ctx.intercept("keys", { types: [NOTE] }).store;
+  const inflightWrite = granted.write({
+    type: NOTE,
+    key: "note-during-remount",
+    to: CITY,
+    body: { text: "persists before SQLite closes" },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const disposing = storeOwner.dispose();
+  await expect(
+    granted.write({
+      type: NOTE,
+      key: "after-closing",
+      to: CITY,
+      body: { text: "must reject while closing" },
+    }),
+  ).rejects.toThrow(/closed/);
+  await disposing;
+
+  const returnedHeader = await inflightWrite;
+  expect(returnedHeader.key).toBe("note-during-remount");
+  expect(writtenKeys).toEqual(["note-during-remount"]);
+
+  await expect(
+    granted.write({
+      type: NOTE,
+      key: "after-disposed",
+      to: CITY,
+      body: { text: "must reject after disposal" },
+    }),
+  ).rejects.toThrow(/closed/);
+  expect(writtenKeys).toEqual(["note-during-remount"]);
+
+  const reopenedOwner = ctx.use(RecordClient, {
+    directory: "http://plc.test",
+    dev: true,
+    keep: "auto",
+    name: `pol-records:${ALICE}`,
+    verifyWorkers: 0,
+  });
+  await reopenedOwner;
+  await ctx.store.ready();
+  const persisted = await ctx.store.localQuery({ to: CITY, type: NOTE });
+  expect(persisted.map((entry) => entry.header.key)).toContain("note-during-remount");
+});
+
+test("drains immediate in-flight SQLite write and writeAll on disposal without database-not-open errors", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-records-drain-immediate-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+
+  const ctx = new Context();
+  onTestFinished(() => ctx.fiber.dispose());
+
+  await ctx.use(NodeStorageService, { dir });
+  await ctx.use(KeyService, { sensitive: [] });
+  ctx.keys.load({ did: ALICE, signer: alice, self: selfKey(ALICE_SECRET) });
+
+  const storeOwner = ctx.use(RecordClient, {
+    directory: "http://plc.test",
+    dev: true,
+    keep: "auto",
+    name: `pol-records:${ALICE}`,
+    verifyWorkers: 0,
+  });
+  await storeOwner;
+  await ctx.store.ready();
+
+  const granted = ctx.intercept("keys", { types: [NOTE] }).store;
+  const inflightWrite = granted.write({
+    type: NOTE,
+    key: "undrained-write",
+    to: CITY,
+    body: { text: "drains cleanly" },
+  });
+  const inflightBatch = granted.writeAll([
+    { type: NOTE, key: "batch-1", to: CITY, body: { text: "one" } },
+    { type: NOTE, key: "batch-2", to: CITY, body: { text: "two" } },
+  ]);
+  await storeOwner.dispose();
+
+  await expect(inflightWrite).resolves.toMatchObject({ key: "undrained-write" });
+  await expect(inflightBatch).resolves.toHaveLength(2);
+  await expect(granted.writeAll([{ type: NOTE, key: "after", to: CITY, body: { text: "closed" } }])).rejects.toThrow(/closed/);
+
+  const reopenedOwner = ctx.use(RecordClient, {
+    directory: "http://plc.test",
+    dev: true,
+    keep: "auto",
+    name: `pol-records:${ALICE}`,
+    verifyWorkers: 0,
+  });
+  await reopenedOwner;
+  await ctx.store.ready();
+  const persisted = await ctx.store.localQuery({ to: CITY, type: NOTE });
+  expect(persisted.map((entry) => entry.header.key).sort()).toEqual(["batch-1", "batch-2", "undrained-write"]);
 });
