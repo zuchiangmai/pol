@@ -1,9 +1,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { PolLoader } from "@pol/boot";
 import { isVolatile } from "@pol/boot/config";
+import { Storage, SvcRegistry } from "@pol/host";
 import * as svcAgent from "@pol/svc-agent";
+import { createPiVm } from "@pol/svc-agent/testing";
 import * as svcAi from "@pol/svc-ai";
 import * as svcArt from "@pol/svc-art";
 import * as svcConfig from "@pol/svc-config";
@@ -18,7 +21,7 @@ import * as svcSola from "@pol/svc-sola";
 import * as svcStt from "@pol/svc-stt";
 import * as svcVenue from "@pol/svc-venue";
 import * as svcZutalk from "@pol/svc-zutalk";
-import { Context, createVolatile, updateVolatile } from "cordis";
+import { Context, createVolatile, Service, updateVolatile } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
@@ -353,5 +356,225 @@ test("PolLoader hot-updates svc-ai config in place without dropping in-flight ca
     expect(mounts).toBe(2);
   } finally {
     await root.fiber.dispose();
+  }
+});
+
+test("PolLoader hot-updates svc-agent sandboxEgress across undefined, integrations, and none and drains VM leases before closing SQLite on remount", async () => {
+  const badEgress = svcAgent.Config["~standard"].validate({ sandboxEgress: "bogus" });
+  expect("issues" in badEgress && badEgress.issues?.length).toBe(1);
+
+  const dir = mkdtempSync(join(tmpdir(), "pol-svc-agent-cordis-"));
+  const storage = new Storage(dir);
+  const vm = createPiVm(join(dir, "vms"));
+  const quota = memoryQuota(() => Date.UTC(2026, 11, 6, 12));
+  cityKeys(dir, CITY).write("exe", "exe1_live_tok");
+  cityKeys(dir, CITY).write("deepseek", "ds_live_tok");
+
+  let parkNext = false;
+  let rmDelayed = false;
+  let rmFinishedCount = 0;
+  vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes("api.deepseek.com")) {
+      if (parkNext) {
+        parkNext = false;
+        return Response.json({
+          model: "deepseek-flash",
+          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+          choices: [
+            {
+              finish_reason: "tool_calls",
+              message: {
+                content: "",
+                tool_calls: [
+                  {
+                    id: "park_1",
+                    type: "function",
+                    function: {
+                      name: "pol_ask_owner",
+                      arguments: JSON.stringify({ prompt: "Which format?", options: ["Short", "Long"] }),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        });
+      }
+      return Response.json({
+        model: "deepseek-flash",
+        usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+        choices: [{ finish_reason: "stop", message: { content: "ok" } }],
+      });
+    }
+    const body = typeof init?.body === "string" ? init.body : "";
+    if (rmDelayed && body.startsWith("rm ")) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      const res = await vm.fetcher(input, init);
+      rmFinishedCount++;
+      return res;
+    }
+    return vm.fetcher(input, init);
+  });
+
+  const root = new Context();
+  const svc = new SvcRegistry(root);
+  class TestRecords extends Service {
+    readonly storage = storage;
+    constructor(ctx: Context) {
+      super(ctx, "records");
+    }
+  }
+  class TestCities extends Service {
+    constructor(ctx: Context) {
+      super(ctx, "cities");
+    }
+    city() {
+      return CITY;
+    }
+    site() {
+      return "https://polis.exe.xyz";
+    }
+    state() {
+      return {
+        open: true,
+        closed: false,
+        name: "Test",
+        residents: new Set([ANA, COORD]),
+        roles: new Map([[COORD, ["coordinator"]]]),
+        seatDids: new Map(),
+        invites: new Map(),
+        apps: new Map(),
+        keys: [],
+      };
+    }
+    terms() {
+      return new Map();
+    }
+    async put() {
+      return { stat: "ok" };
+    }
+    async putRecord() {
+      return { stat: "ok" };
+    }
+    async remove() {
+      return { stat: "ok" };
+    }
+  }
+  class TestQuota extends Service {
+    readonly city = {};
+    constructor(ctx: Context) {
+      super(ctx, "quota");
+    }
+    meter(spec: Parameters<typeof quota.register>[0]) {
+      return quota.register(spec).meter;
+    }
+  }
+  class TestHttp extends Service {
+    constructor(ctx: Context) {
+      super(ctx, "http");
+    }
+    mount(route: { readonly handle: (req: Request, rest: string) => Promise<Response> }) {
+      vm.attach({
+        handle: (req) => {
+          const rest = new URL(req.url).pathname.replace(/^\/\.well-known\/pol-agent-gate\/?/, "");
+          return route.handle(req, rest);
+        },
+      });
+      return () => undefined;
+    }
+  }
+  new TestRecords(root);
+  new TestCities(root);
+  new TestQuota(root);
+  new TestHttp(root);
+
+  await root.use(PolLoader, { modules: { "@pol/svc-agent": async () => svcAgent } });
+  const loader = root.loader;
+  const baseCfg = {
+    base: "https://api.deepseek.com",
+    keyEnv: "POL_NONE_AI",
+    exeBase: "https://exe.example",
+    exeTokenEnv: "POL_NONE_EXE",
+  };
+
+  const runJobAndWait = async (ask: string): Promise<void> => {
+    const provider = svc.services.get(CITY, "agent");
+    if (!provider) throw new Error("missing agent provider");
+    const started = await provider.call("start", { ask, bot: "pol", continueBot: false }, { asker: ANA, to: CITY });
+    const jobId = String(started.job);
+    for (let i = 0; i < 60; i++) {
+      const snap = await provider.call("get", { job: jobId }, { asker: ANA, to: CITY });
+      if (snap.state === "done" || snap.state === "failed") {
+        expect(snap.state).toBe("done");
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error("job timed out");
+  };
+
+  try {
+    await loader.create({ id: "agent", name: "@pol/svc-agent", config: baseCfg });
+    const firstFiber = loader.resolve("agent").innerFiber;
+
+    await runJobAndWait("First with implicit all egress");
+    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=all");
+
+    await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "integrations" } });
+    expect(Object.is(loader.resolve("agent").innerFiber, firstFiber)).toBe(true);
+
+    await runJobAndWait("Second with explicit integrations egress");
+    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
+
+    await loader.update("agent", { config: baseCfg });
+    expect(Object.is(loader.resolve("agent").innerFiber, firstFiber)).toBe(true);
+
+    await runJobAndWait("Third restored from integrations to implicit all egress");
+    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=all");
+
+    await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "none", maxSteps: -1 } });
+    expect(Object.is(loader.resolve("agent").innerFiber, firstFiber)).toBe(true);
+
+    await runJobAndWait("Fourth after rejected volatile update preserves implicit all egress");
+    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=all");
+
+    await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "none" } });
+    expect(Object.is(loader.resolve("agent").innerFiber, firstFiber)).toBe(true);
+
+    await runJobAndWait("Fifth with hot-restricted none egress");
+    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
+
+    parkNext = true;
+    const provider = svc.services.get(CITY, "agent");
+    if (!provider) throw new Error("missing agent provider");
+    const parked = await provider.call("start", { ask: "Park with active leased VM" }, { asker: ANA, to: CITY });
+    const parkedId = String(parked.job);
+    for (let i = 0; i < 60; i++) {
+      const snap = await provider.call("get", { job: parkedId }, { asker: ANA, to: CITY });
+      if (snap.state === "waiting_approval") break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+
+    const countLeases = (): number => {
+      const db = new DatabaseSync(svcAgent.agentDbPath(dir));
+      try {
+        const row = db.prepare("select count(*) as n from agent_sandbox_leases").get();
+        return Number(row?.n ?? -1);
+      } finally {
+        db.close();
+      }
+    };
+    expect(countLeases()).toBe(6);
+
+    rmDelayed = true;
+    await loader.update("agent", { config: { ...baseCfg, exeBase: "https://exe2.example" } });
+    expect(rmFinishedCount).toBe(6);
+    expect(countLeases()).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+    await root.fiber.dispose();
+    storage.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
