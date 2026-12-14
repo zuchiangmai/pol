@@ -189,14 +189,14 @@ jobs:
           POL_VALUES: ${{ runner.temp }}/zuchiangmai.com.env
         run: deploy/zuchiangmai.com/deploy.sh --commit "$COMMIT" --skip-verify --auto-rollback
 
-      - name: Refresh production agent base VM if CLI or skills changed
+      - name: Refresh production agent base VM
         if: needs.plan.outputs.mode == 'deploy' || (needs.plan.outputs.mode == 'commit' && steps.kept.outputs.exists == 'false')
         env:
           HAS_EXE_TOKEN: ${{ secrets.EXE_TOKEN != '' }}
           EXE_TOKEN: ${{ secrets.EXE_TOKEN }}
         run: |
           if [ "$HAS_EXE_TOKEN" = "true" ]; then
-            deploy/agent-vm/apply.sh --cli-only --if-changed pol-agent-base
+            deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base
           else
             echo "Skipping pol-agent-base refresh: EXE_TOKEN secret is not configured in GitHub Environment 'production'."
           fi

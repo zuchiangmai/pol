@@ -5,10 +5,11 @@ mode=full
 if_changed=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --auto) mode=auto; shift ;;
     --cli-only) mode=cli; shift ;;
     --if-changed) if_changed=1; shift ;;
     --) shift; break ;;
-    -*) echo "usage: apply.sh [--cli-only] [--if-changed] [vm-name]" >&2; exit 2 ;;
+    -*) echo "usage: apply.sh [--auto|--cli-only] [--if-changed] [vm-name]" >&2; exit 2 ;;
     *) break ;;
   esac
 done
@@ -84,15 +85,30 @@ walk(process.argv[2], "cli");
 console.log(hash.digest("hex"));
 ' "$HERE" "$temp/cli")"
 
+provision_digest="$(node -p 'require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex")' "$HERE/provision.sh")"
 state="$(exe ls | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=(JSON.parse(s).vms||[]).find(x=>x.vm_name===process.argv[1]);console.log(v?v.status:"absent")})' "$VM")"
 [ "$state" = absent ] && { echo "no VM named $VM" >&2; exit 1; }
 [ "$state" = paused ] && exe "resume $VM" >/dev/null
 
-if [ "$if_changed" = 1 ] && [ "$mode" = cli ]; then
-  current_digest="$(exe "ssh $VM 'cat /opt/pol-agent/content.sha256 2>/dev/null || true'" | tail -n 1 | tr -d '\r\n ')"
-  if [ -n "$current_digest" ] && [ "$current_digest" = "$content_digest" ]; then
-    echo "up-to-date: $VM ($content_digest)"
-    exit 0
+if [ "$mode" = auto ] || [ "$if_changed" = 1 ]; then
+  stamps="$(exe "ssh $VM 'head -n 1 /opt/pol-agent/provision.sha256 2>/dev/null || echo none; head -n 1 /opt/pol-agent/content.sha256 2>/dev/null || echo none'" | tr -d '\r' | tail -n 2)"
+  remote_provision="$(printf '%s\n' "$stamps" | sed -n '1p' | tr -d ' ')"
+  remote_content="$(printf '%s\n' "$stamps" | sed -n '2p' | tr -d ' ')"
+
+  if [ "$mode" = auto ]; then
+    if [ -n "$remote_provision" ] && [ "$remote_provision" = "$provision_digest" ]; then
+      mode=cli
+    else
+      mode=full
+    fi
+    echo "auto mode selected: $mode on $VM (provision=${remote_provision:-none}, target=$provision_digest)"
+  fi
+
+  if [ "$if_changed" = 1 ] && [ -n "$remote_content" ] && [ "$remote_content" = "$content_digest" ]; then
+    if [ "$mode" = cli ] || { [ -n "$remote_provision" ] && [ "$remote_provision" = "$provision_digest" ]; }; then
+      echo "up-to-date: $VM ($content_digest)"
+      exit 0
+    fi
   fi
 fi
 
@@ -115,7 +131,7 @@ if [ "$mode" = full ]; then
   case "$egress" in all|integrations|none) ;; *) egress=""; echo "Cannot read VM egress policy" >&2; exit 1 ;; esac
   exe "egress $VM all" >/dev/null
 fi
-exe "ssh $VM 'nohup bash $STAGE/provision.sh $STAGE $mode $content_digest > $STAGE/log 2>&1 & echo started'"
+exe "ssh $VM 'nohup bash $STAGE/provision.sh $STAGE $mode $content_digest $provision_digest > $STAGE/log 2>&1 & echo started'"
 
 tail=""
 for _ in $(seq 1 120); do
