@@ -1981,6 +1981,7 @@
 
 .dm-drawer-item,
 .dm-drawer-routine-row,
+.dm-drawer-memory-row,
 .dm-lib-entry {
   width: 100%;
   min-height: 44px;
@@ -1993,6 +1994,54 @@
   gap: 11px;
   text-align: left;
   min-width: 0;
+}
+
+.dm-drawer-memory-row {
+  align-items: flex-start;
+}
+
+.dm-drawer-memory-row + .dm-drawer-memory-row {
+  border-top: 1px solid color-mix(in srgb, var(--ui-line) 72%, transparent);
+}
+
+.dm-memory-body {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ui-ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.dm-memory-form {
+  padding: 12px;
+  gap: 8px;
+}
+
+.dm-memory-input,
+.dm-memory-text {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ui-line) 88%, transparent);
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 13px;
+  padding: 8px 10px;
+}
+
+.dm-memory-text {
+  resize: vertical;
+  min-height: 58px;
+}
+
+.dm-memory-input:focus,
+.dm-memory-text:focus {
+  outline: 2px solid color-mix(in srgb, var(--ui-ink) 18%, transparent);
+  outline-offset: 1px;
+}
+
+.dm-memory-actions {
+  justify-content: flex-end;
 }
 
 .dm-drawer-item {
@@ -2876,6 +2925,38 @@
 }
 
 .dm-creator-input:focus {
+  outline: 2px solid color-mix(in srgb, var(--ui-ink) 18%, transparent);
+  outline-offset: 1px;
+}
+
+.dm-creator-field {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dm-creator-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ui-muted);
+}
+
+.dm-creator-prompt {
+  width: 100%;
+  min-height: 84px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--ui-line) 90%, transparent);
+  background: var(--ui-raised);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.dm-creator-prompt:focus {
   outline: 2px solid color-mix(in srgb, var(--ui-ink) 18%, transparent);
   outline-offset: 1px;
 }

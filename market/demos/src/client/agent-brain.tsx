@@ -12,6 +12,7 @@ import {
   type DemosBotShape,
   type DemosCityPass,
   type DemosDeliverable,
+  type DemosMemoryItem,
   type DemosRoutineItem,
   type DemosTaskDetail,
   encodeBotIconSpec,
@@ -45,6 +46,7 @@ const TONE_ROWS: readonly (readonly DemosAgentTone[])[] = [DEMOS_AGENT_TONES.sli
 
 export function BotEditorSheet({
   editor,
+  canManageCity = true,
   availablePlugins,
   disabledPlugins,
   cityPass,
@@ -58,6 +60,7 @@ export function BotEditorSheet({
   t,
 }: {
   readonly editor: BotEditorDraft;
+  readonly canManageCity?: boolean;
   readonly availablePlugins: readonly AppCommandSummary[];
   readonly disabledPlugins: readonly string[];
   readonly cityPass?: DemosCityPass;
@@ -214,6 +217,20 @@ export function BotEditorSheet({
             </>
           ) : null}
 
+          <label className="dm-creator-field">
+            <span className="dm-creator-label">{t("Instructions")}</span>
+            <textarea
+              className="dm-creator-prompt"
+              rows={3}
+              maxLength={4000}
+              dir="auto"
+              aria-label={t("Instructions")}
+              placeholder={t("Add an instruction…")}
+              value={editor.prompt}
+              onChange={(e) => onPatch({ prompt: e.target.value })}
+            />
+          </label>
+
           {editor.mode === "edit" && editor.id
             ? (() => {
                 const editorBotId = editor.id;
@@ -225,50 +242,57 @@ export function BotEditorSheet({
                       <span className="dm-work-sub">{t("{count} connected", { count: connectedCount })}</span>
                       <DrawerIcon icon="chevron" />
                     </button>
-                    <details>
-                      <summary className="dm-bot-setting">
-                        <DrawerIcon icon="pass" />
-                        <span>{t("City Pass")}</span>
-                        <span className="dm-work-sub">{cityPass?.active ? t("Active") : t("Not issued")}</span>
-                        <DrawerIcon icon="chevron" />
-                      </summary>
-                      <div className="dm-pass-options">
-                        {cityPass?.active ? (
-                          <div className="dm-pass-meta">
-                            <span className="dm-pass-id">{`${cityPass.who.slice(0, 18)}…`}</span>
-                            <span className="dm-pass-id">{`${cityPass.cap.slice(0, 14)}…`}</span>
-                          </div>
-                        ) : null}
-                        <div className="dm-lib-filters">
-                          {CITY_PASS_SCOPE_OPTIONS.map((item) => (
-                            <button
-                              key={item.scope}
-                              type="button"
-                              className="dm-lib-pill"
-                              aria-pressed={selectedScopes.includes(item.scope)}
-                              onClick={() => toggleScope(item.scope)}
-                            >
-                              {t(item.label)}
-                            </button>
-                          ))}
-                        </div>
-                        <div className="dm-acts dm-pass-actions">
-                          <button
-                            type="button"
-                            className="dm-pill-btn dm-pill-primary"
-                            disabled={busy || selectedScopes.length === 0}
-                            onClick={() => void onGrantPass?.(editorBotId, selectedScopes)}
-                          >
-                            {cityPass?.active ? t("Reissue") : t("Grant Pass")}
-                          </button>
+                    {canManageCity && editor.scope !== "self" ? (
+                      <details>
+                        <summary className="dm-bot-setting">
+                          <DrawerIcon icon="pass" />
+                          <span>{t("City Pass")}</span>
+                          <span className="dm-work-sub">{cityPass?.active ? t("Active") : t("Not issued")}</span>
+                          <DrawerIcon icon="chevron" />
+                        </summary>
+                        <div className="dm-pass-options">
                           {cityPass?.active ? (
-                            <button type="button" className="dm-pill-btn" disabled={busy} onClick={() => void onRevokePass?.(editorBotId)}>
-                              {t("Revoke")}
-                            </button>
+                            <div className="dm-pass-meta">
+                              <span className="dm-pass-id">{`${cityPass.who.slice(0, 18)}…`}</span>
+                              <span className="dm-pass-id">{`${cityPass.cap.slice(0, 14)}…`}</span>
+                            </div>
                           ) : null}
+                          <div className="dm-lib-filters">
+                            {CITY_PASS_SCOPE_OPTIONS.map((item) => (
+                              <button
+                                key={item.scope}
+                                type="button"
+                                className="dm-lib-pill"
+                                aria-pressed={selectedScopes.includes(item.scope)}
+                                onClick={() => toggleScope(item.scope)}
+                              >
+                                {t(item.label)}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="dm-acts dm-pass-actions">
+                            <button
+                              type="button"
+                              className="dm-pill-btn dm-pill-primary"
+                              disabled={busy || selectedScopes.length === 0}
+                              onClick={() => void onGrantPass?.(editorBotId, selectedScopes)}
+                            >
+                              {cityPass?.active ? t("Reissue") : t("Grant Pass")}
+                            </button>
+                            {cityPass?.active ? (
+                              <button
+                                type="button"
+                                className="dm-pill-btn"
+                                disabled={busy}
+                                onClick={() => void onRevokePass?.(editorBotId)}
+                              >
+                                {t("Revoke")}
+                              </button>
+                            ) : null}
+                          </div>
                         </div>
-                      </div>
-                    </details>
+                      </details>
+                    ) : null}
                   </div>
                 );
               })()
@@ -486,6 +510,7 @@ interface AgentBrainDrawerProps {
   readonly configure: DemosFace["configure"];
   readonly useFile: DemosProps["useFile"];
   readonly deliverables: readonly DemosDeliverable[];
+  readonly memories: readonly DemosMemoryItem[];
   readonly routines: readonly DemosRoutineItem[];
   readonly webLocked: boolean;
   readonly busy: boolean;
@@ -494,6 +519,8 @@ interface AgentBrainDrawerProps {
   readonly uiActions: DemosUiActions;
   readonly saveRoutine: DemosFace["saveRoutine"];
   readonly runRoutine: DemosFace["runRoutine"];
+  readonly saveMemory: DemosFace["saveMemory"];
+  readonly deleteMemory: DemosFace["deleteMemory"];
   readonly canManageCity: boolean;
   readonly go: DemosProps["go"];
   readonly toast: DemosProps["toast"];
@@ -512,6 +539,7 @@ export function AgentBrainDrawer({
   configure,
   useFile,
   deliverables,
+  memories,
   routines,
   webLocked,
   busy,
@@ -520,6 +548,8 @@ export function AgentBrainDrawer({
   uiActions,
   saveRoutine,
   runRoutine,
+  saveMemory,
+  deleteMemory,
   canManageCity,
   go,
   toast,
@@ -532,6 +562,48 @@ export function AgentBrainDrawer({
     activeBot.id === RECAP_BOT && activeBot.scope === "city" && mode === "agent" && canManageCity
       ? botRoutines.find((r) => recapDelay(r.schedule) !== undefined)
       : undefined;
+
+  const [memoryFormOpen, setMemoryFormOpen] = useState(false);
+  const [memoryTopic, setMemoryTopic] = useState("");
+  const [memoryText, setMemoryText] = useState("");
+  const [memorySaving, setMemorySaving] = useState(false);
+  const [removingMemoryId, setRemovingMemoryId] = useState<string | null>(null);
+
+  const handleSaveMemory = async (): Promise<void> => {
+    const text = memoryText.trim();
+    if (!text || memorySaving || busy || mode !== "agent") return;
+    setMemorySaving(true);
+    try {
+      const topic = memoryTopic.trim();
+      const res = await saveMemory({
+        bot: activeBot.id,
+        text,
+        ...(topic ? { topic } : {}),
+      });
+      if (!res.ok) {
+        toast(outcomeErrorMessage(res, t("Couldn’t save memory. Try again.")), true);
+        return;
+      }
+      setMemoryTopic("");
+      setMemoryText("");
+      setMemoryFormOpen(false);
+    } finally {
+      setMemorySaving(false);
+    }
+  };
+
+  const handleDeleteMemory = async (id: string): Promise<void> => {
+    if (removingMemoryId || busy || mode !== "agent") return;
+    setRemovingMemoryId(id);
+    try {
+      const res = await deleteMemory({ id, bot: activeBot.id });
+      if (!res.ok) {
+        toast(outcomeErrorMessage(res, t("Couldn’t remove memory. Try again.")), true);
+      }
+    } finally {
+      setRemovingMemoryId(null);
+    }
+  };
 
   const handleToggleRoutine = async (routine: DemosRoutineItem): Promise<void> => {
     const res = await saveRoutine({
@@ -732,10 +804,109 @@ export function AgentBrainDrawer({
               </section>
             ) : null}
 
+            {memories.length > 0 || mode === "agent" ? (
+              <section className="dm-brain-section">
+                <div className="dm-brain-head">
+                  <span>{t("Memories")}</span>
+                  {mode === "agent" ? (
+                    <button
+                      type="button"
+                      className="dm-mini-link"
+                      disabled={busy || memorySaving}
+                      onClick={() => setMemoryFormOpen((open) => !open)}
+                    >
+                      {memoryFormOpen ? t("Cancel") : t("Add")}
+                    </button>
+                  ) : null}
+                </div>
+                {memoryFormOpen ? (
+                  <form
+                    className="dm-drawer-card dm-memory-form"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleSaveMemory();
+                    }}
+                  >
+                    <input
+                      type="text"
+                      className="dm-memory-input"
+                      dir="auto"
+                      maxLength={120}
+                      aria-label={t("Topic")}
+                      placeholder={t("Topic")}
+                      value={memoryTopic}
+                      onChange={(e) => setMemoryTopic(e.target.value)}
+                    />
+                    <textarea
+                      className="dm-memory-text"
+                      rows={2}
+                      dir="auto"
+                      maxLength={2000}
+                      aria-label={t("Memory")}
+                      placeholder={t("Memory")}
+                      value={memoryText}
+                      onChange={(e) => setMemoryText(e.target.value)}
+                    />
+                    <div className="dm-acts dm-memory-actions">
+                      <button
+                        type="button"
+                        className="dm-pill-btn"
+                        onClick={() => {
+                          setMemoryTopic("");
+                          setMemoryText("");
+                          setMemoryFormOpen(false);
+                        }}
+                      >
+                        {t("Cancel")}
+                      </button>
+                      <button
+                        type="submit"
+                        className="dm-pill-btn dm-pill-primary"
+                        disabled={busy || memorySaving || memoryText.trim() === ""}
+                      >
+                        {t("Save")}
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
+                {memories.length > 0 ? (
+                  <div className="dm-drawer-card">
+                    {memories.map((mem) => (
+                      <div key={mem.id} className="dm-drawer-memory-row" data-memory-id={mem.id}>
+                        <div className="dm-work-main">
+                          {mem.topic ? (
+                            <strong className="dm-work-title" dir="auto">
+                              {mem.topic}
+                            </strong>
+                          ) : null}
+                          <span className="dm-memory-body" dir="auto">
+                            {mem.text}
+                          </span>
+                          {mem.tainted ? (
+                            <span className="dm-badge" data-tone="warn">
+                              {t("Private")}
+                            </span>
+                          ) : null}
+                        </div>
+                        <button
+                          type="button"
+                          className="dm-mini-link"
+                          disabled={busy || mode !== "agent" || removingMemoryId === mem.id}
+                          onClick={() => void handleDeleteMemory(mem.id)}
+                        >
+                          {t("Remove")}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
+
             {webLocked ? <p className="dm-activity-empty">{t("Private · Web Locked")}</p> : null}
             {mode === "none" || activeTask ? (
               <p className="dm-activity-empty">{taskStatus()}</p>
-            ) : !botRoutines.length && !deliverables.length && !webLocked ? (
+            ) : !botRoutines.length && !deliverables.length && !memories.length && !webLocked ? (
               <p className="dm-activity-empty">{t("No activity yet")}</p>
             ) : null}
           </>

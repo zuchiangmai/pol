@@ -69,6 +69,8 @@ export function apply(ctx: Context): void {
     saveRoutine: cmds.saveRoutine,
     deleteRoutine: cmds.deleteRoutine,
     runRoutine: cmds.runRoutine,
+    saveMemory: cmds.saveMemory,
+    deleteMemory: cmds.deleteMemory,
     handoffBot: (input) => cmds.handoffBot({ ...input, uiLang: uiLanguage() }),
     runAction: cmds.runAction,
     adopt: cmds.adopt,

@@ -16,25 +16,32 @@ function deferred() {
   return { send, value };
 }
 
-test("the connection check starts when coordinator access arrives after the service", async () => {
+test("the connection check starts when a signed-in member arrives and promotes cleanly to city coordinator scope", async () => {
   const device = start(demosApp, {
-    me: ME,
+    me: "",
     city: CITY,
     services: { agent: async (call) => (call === "state" ? { key: "ok" } : { jobs: [] }) },
   });
   try {
     await device.settle();
     const state = device.model<DemosModel>("demos").sources.state;
+    expect(state.getSnapshot().me).toBe("");
     expect(state.getSnapshot().canManageCity).toBe(false);
     expect(device.calls.some(({ call }) => call === "state")).toBe(false);
+    device.as(ME, []);
+    await device.settle();
+    expect(state.getSnapshot().canManageCity).toBe(false);
+    expect(state.getSnapshot().scope).toBe("self");
+    expect(state.getSnapshot().mode).toBe("agent");
+    expect(device.calls.filter(({ call }) => call === "state")).toHaveLength(1);
     device.as(ME, ["coordinator"]);
     await device.settle();
     expect(state.getSnapshot().canManageCity).toBe(true);
+    expect(state.getSnapshot().scope).toBe("city");
     expect(state.getSnapshot().mode).toBe("agent");
-    device.as(ME, []);
+    device.as("", []);
     await device.settle();
     expect(state.getSnapshot().mode).toBe("none");
-    expect(device.calls.filter(({ call }) => call === "state")).toHaveLength(1);
   } finally {
     device.dispose();
   }

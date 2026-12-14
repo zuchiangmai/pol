@@ -17,6 +17,7 @@ import {
   type DemosBlobItem,
   type DemosDeliverable,
   type DemosReceipt,
+  type DemosScope,
   type DemosTaskDetail,
   defaultTargetFor,
   deliverableToCleanArticleText,
@@ -63,6 +64,7 @@ export function parseStoredLocalReceipt(key: string, value: ValueMap): DemosRece
     ? value.targetKeys.filter((k): k is string => typeof k === "string" && k.trim() !== "").slice(0, 40)
     : [];
   const bot = typeof value.bot === "string" && value.bot.trim() ? value.bot.trim() : undefined;
+  const scope: DemosScope = value.scope === "self" ? "self" : "city";
   return {
     key: recKey,
     cid: typeof value.cid === "string" && value.cid.trim() ? value.cid.trim() : `local:${recKey}`,
@@ -73,7 +75,7 @@ export function parseStoredLocalReceipt(key: string, value: ValueMap): DemosRece
     deliverableId,
     ...(bot !== undefined ? { bot } : {}),
     role,
-    scope: "city",
+    scope,
     kind,
     target,
     title: typeof value.title === "string" && value.title.trim() ? value.title : "Deliverable",
@@ -428,7 +430,27 @@ export async function adoptDeliverable(input: {
   const cityClosed = city.closed !== undefined;
   const isCoordinator = me !== "" && city.holders.coordinator.includes(me);
 
-  if (!isCoordinator || !cityDid) {
+  if (!me || !cityDid) {
+    return {
+      ok: false,
+      error: {
+        code: "forbidden",
+        retryable: false,
+        messageKey: "Sign in to use Assistant.",
+      },
+    };
+  }
+  if (target === "bulletin_notice" && !isCoordinator) {
+    return {
+      ok: false,
+      error: {
+        code: "forbidden",
+        retryable: false,
+        messageKey: "Only coordinators can post to Notices.",
+      },
+    };
+  }
+  if (task.scope === "city" && !isCoordinator) {
     return {
       ok: false,
       error: {
@@ -531,7 +553,8 @@ export async function adoptDeliverable(input: {
 
       const receiptTitle = (deliverable.title || task.ask || "Deliverable").slice(0, 300);
       const receiptTargetKeys = keys.map((k) => k.slice(0, 200)).slice(0, 40);
-      const shouldPublishPublicReceipt = task.scope === "city" && target !== "post_draft" && me !== "" && cityDid !== "" && !cityClosed;
+      const shouldPublishPublicReceipt =
+        task.scope === "city" && target !== "post_draft" && isCoordinator && me !== "" && cityDid !== "" && !cityClosed;
 
       if (shouldPublishPublicReceipt) {
         if (input.stillAllowed?.() === false) return reviewWrite();

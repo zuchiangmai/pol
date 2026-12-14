@@ -15,6 +15,7 @@ import {
   type DemosPlanStep,
   type DemosQuestion,
   type DemosRoutineItem,
+  type DemosScope,
   type DemosTaskDetail,
   type DemosTaskSummary,
   isAgentRole,
@@ -216,8 +217,8 @@ export function parseStoredTask(key: string, value: ValueMap, cityDid: string): 
   const ask = stripStandingInstructionsPrefix(rawAsk);
   if (!job || !ask) return undefined;
   const rawOwner = typeof value.owner === "string" ? value.owner.trim() : "";
-  if (cityDid !== "" && rawOwner !== "" && rawOwner !== cityDid) return undefined;
   const owner = rawOwner || cityDid;
+  const scope: DemosScope = value.scope === "self" || (owner !== "" && cityDid !== "" && owner !== cityDid) ? "self" : "city";
   const role: AgentRoleId = isAgentRole(value.role) ? value.role : "general";
   const bot = inferBotIdForTask(role, typeof value.bot === "string" ? value.bot : undefined);
   const question = parseQuestion(value.question);
@@ -236,7 +237,7 @@ export function parseStoredTask(key: string, value: ValueMap, cityDid: string): 
     job,
     bot,
     owner,
-    scope: "city",
+    scope,
     role,
     state: typeof value.state === "string" ? value.state : "done",
     ask,
@@ -376,19 +377,38 @@ export function cacheMemory(scope: string, item: DemosMemoryItem, localOnly = fa
   return { key: `memory.${hashCommandInput({ scope, id: item.id })}`, item, localOnly };
 }
 
-export function readMemories(owner: string, rows: readonly { key: string; value: ValueMap }[]): MemoryCache {
+export function readMemories(ownerOrOwners: string | readonly string[], rows: readonly { key: string; value: ValueMap }[]): MemoryCache {
+  const owners = [...new Set((typeof ownerOrOwners === "string" ? [ownerOrOwners] : ownerOrOwners).filter(Boolean))];
+  const defaultOwner = owners[0] ?? "";
   const memories = new Map<string, Map<string, CachedMemory>>();
   for (const { key, value } of rows) {
     const item = parseMemoryItem(value, key);
     if (!item) continue;
-    const scope = memoryScope(owner, item.bot);
     const legacyOffline = key === item.id && /^mem_[0-9a-f]{10}$/.test(item.id);
-    const current = cacheMemory(scope, item, value.localOnly === true || legacyOffline);
-    const entries = memories.get(scope) ?? new Map<string, CachedMemory>();
-    if (key === current.key) entries.set(item.id, current);
-    else if (key === item.id && !entries.has(item.id)) entries.set(item.id, { ...current, key });
-    else continue;
-    memories.set(scope, entries);
+    const localOnly = value.localOnly === true || legacyOffline;
+    const rowOwner = typeof value.owner === "string" ? value.owner.trim() : "";
+    const candidateOwners = rowOwner !== "" ? [rowOwner, ...owners.filter((o) => o !== rowOwner)] : owners;
+    let matchedScope: string | undefined;
+    let matchedEntry: CachedMemory | undefined;
+    for (const owner of candidateOwners) {
+      const scope = memoryScope(owner, item.bot);
+      const current = cacheMemory(scope, item, localOnly);
+      if (key === current.key) {
+        matchedScope = scope;
+        matchedEntry = current;
+        break;
+      }
+    }
+    if (!matchedScope && key === item.id && defaultOwner !== "") {
+      const scope = memoryScope(defaultOwner, item.bot);
+      const current = cacheMemory(scope, item, localOnly);
+      matchedScope = scope;
+      matchedEntry = { ...current, key };
+    }
+    if (!matchedScope || !matchedEntry) continue;
+    const entries = memories.get(matchedScope) ?? new Map<string, CachedMemory>();
+    if (matchedEntry.key !== item.id || !entries.has(item.id)) entries.set(item.id, matchedEntry);
+    memories.set(matchedScope, entries);
   }
   return memories;
 }

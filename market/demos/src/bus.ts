@@ -4,6 +4,7 @@ import type { RunPluginActionInput, RunPluginActionResult } from "./commands.ts"
 import {
   cloudSetupIssue,
   DEFAULT_CITY_BOTS,
+  DEFAULT_PERSONAL_BOTS,
   type DemosAttachment,
   type DemosDeliverable,
   type DemosReceipt,
@@ -18,13 +19,24 @@ import { reviewWrite, runDeviceWrite, writeConflict } from "./operations.ts";
 
 export type DemosCtx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "random", "svc.agent" | "commandBus" | "domain.events">;
 
-export function coordinatorForbiddenOutcome(): ActionOutcome<never> {
+export function signInRequiredOutcome(): ActionOutcome<never> {
   return {
     ok: false,
     error: {
       code: "forbidden",
       retryable: false,
-      messageKey: "Only coordinators can use Assistant.",
+      messageKey: "Sign in to use Assistant.",
+    },
+  };
+}
+
+export function coordinatorForbiddenOutcome(messageKey = "Only coordinators can use Assistant."): ActionOutcome<never> {
+  return {
+    ok: false,
+    error: {
+      code: "forbidden",
+      retryable: false,
+      messageKey,
     },
   };
 }
@@ -119,10 +131,34 @@ export async function fetchMissingDeliverablePluginSummaries(
   return fetched;
 }
 
+const MAX_SCHEMA_CACHE_ITEMS = 16;
+
+interface CachedPluginSchemas {
+  readonly pluginSchemas?: string;
+  readonly updatedSummaries: readonly AppCommandSummary[];
+}
+
+const schemaCacheByBus = new WeakMap<NonNullable<DemosCtx["commandBus"]>, Map<string, CachedPluginSchemas>>();
+
+export function invalidatePluginSchemaCache(bus: DemosCtx["commandBus"], cityDid?: string): void {
+  if (!bus) return;
+  const entries = schemaCacheByBus.get(bus);
+  if (!entries) return;
+  if (cityDid === undefined) {
+    entries.clear();
+    return;
+  }
+  const prefix = `${cityDid}\u0000`;
+  for (const key of [...entries.keys()]) {
+    if (key.startsWith(prefix)) entries.delete(key);
+  }
+}
+
 export async function collectGrantedPluginSchemasFromBus(
   bus: DemosCtx["commandBus"],
   grantedPlugins: readonly string[],
   includeLocalContext: boolean,
+  cityDid = "",
 ): Promise<{
   readonly pluginSchemas?: string;
   readonly contextAttachments: readonly DemosAttachment[];
@@ -132,12 +168,31 @@ export async function collectGrantedPluginSchemasFromBus(
     return { contextAttachments: [], updatedSummaries: [] };
   }
 
+  const eligiblePlugins = [
+    ...new Set(grantedPlugins.map((name) => name.trim()).filter((name) => name !== "" && !SYSTEM_PLUGIN_APPS.has(name))),
+  ];
+  if (eligiblePlugins.length === 0) {
+    return { contextAttachments: [], updatedSummaries: [] };
+  }
+
+  const sortedAppsKey = [...eligiblePlugins].sort().join(",");
+  const cacheKey = `${cityDid}\u0000${sortedAppsKey}`;
+  if (!includeLocalContext) {
+    const cached = schemaCacheByBus.get(bus)?.get(cacheKey);
+    if (cached) {
+      return {
+        ...(cached.pluginSchemas !== undefined ? { pluginSchemas: cached.pluginSchemas } : {}),
+        contextAttachments: [],
+        updatedSummaries: cached.updatedSummaries,
+      };
+    }
+  }
+
   const schemaMap: Record<string, unknown> = {};
   const contextAttachments: DemosAttachment[] = [];
   const updatedSummaries: AppCommandSummary[] = [];
 
-  for (const pluginName of grantedPlugins) {
-    if (SYSTEM_PLUGIN_APPS.has(pluginName)) continue;
+  for (const pluginName of eligiblePlugins) {
     const desc = await bus.describeApp(pluginName).catch(() => undefined);
     if (!desc) continue;
     updatedSummaries.push(desc);
@@ -160,6 +215,20 @@ export async function collectGrantedPluginSchemasFromBus(
   }
 
   const pluginSchemas = Object.keys(schemaMap).length > 0 ? JSON.stringify(schemaMap) : undefined;
+  let busCache = schemaCacheByBus.get(bus);
+  if (!busCache) {
+    busCache = new Map<string, CachedPluginSchemas>();
+    schemaCacheByBus.set(bus, busCache);
+  }
+  if (busCache.size >= MAX_SCHEMA_CACHE_ITEMS && !busCache.has(cacheKey)) {
+    const oldest = busCache.keys().next().value;
+    if (oldest !== undefined) busCache.delete(oldest);
+  }
+  busCache.set(cacheKey, {
+    ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
+    updatedSummaries,
+  });
+
   return {
     ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
     contextAttachments,
@@ -176,8 +245,8 @@ export async function executeGrantedPluginAction(params: {
 }): Promise<ActionOutcome<RunPluginActionResult>> {
   const { ctx, input, resolveTargetTask, onLocalReceipt } = params;
   const snap = params.snapshot();
-  if (!snap.canManageCity || !snap.city) {
-    return coordinatorForbiddenOutcome();
+  if (!snap.me || !snap.city) {
+    return signInRequiredOutcome();
   }
   const targetApp = input.app.trim();
   if (targetApp === "demos") {
@@ -205,9 +274,13 @@ export async function executeGrantedPluginAction(params: {
       },
     };
   }
+  if (task && task.scope === "city" && !snap.canManageCity) {
+    return coordinatorForbiddenOutcome();
+  }
 
   const botId = task?.bot ?? snap.activeBot.id;
-  const targetBot = snap.bots.find((b) => b.id === botId) ?? DEFAULT_CITY_BOTS.find((b) => b.id === botId) ?? snap.activeBot;
+  const defaultBots = snap.canManageCity ? DEFAULT_CITY_BOTS : DEFAULT_PERSONAL_BOTS;
+  const targetBot = snap.bots.find((b) => b.id === botId) ?? defaultBots.find((b) => b.id === botId) ?? snap.activeBot;
 
   const effectivePlugins = resolveBotConnectedPlugins(targetBot, snap.plugins, snap.disabledPlugins);
   if (!effectivePlugins.includes(targetApp)) {
@@ -279,13 +352,22 @@ export async function executeGrantedPluginAction(params: {
     return writeConflict();
   const invoke = async (idempotencyKey?: string): Promise<ActionOutcome<RunPluginActionResult>> => {
     const live = ctx.city.source.getSnapshot();
-    if (live.me !== snap.me || live.did !== snap.city || !live.holders.coordinator.includes(snap.me)) return coordinatorForbiddenOutcome();
+    if (live.me !== snap.me || live.did !== snap.city) return signInRequiredOutcome();
+    if (task?.scope === "city" && !live.holders.coordinator.includes(snap.me)) return coordinatorForbiddenOutcome();
     if (proposal) {
       const latest = resolveTargetTask(task?.job);
       const current = params.snapshot();
       const bot = current.bots.find((entry) => entry.id === targetBot.id);
       if (!bot || !resolveBotConnectedPlugins(bot, current.plugins, current.disabledPlugins).includes(targetApp))
-        return coordinatorForbiddenOutcome();
+        return {
+          ok: false,
+          error: {
+            code: "forbidden",
+            field: "app",
+            retryable: false,
+            messageKey: `Plugin "${targetApp}" is not connected in Assistant.`,
+          },
+        };
       if (latest?.state !== "done" || latest.deliverables.find((item) => item.id === proposal.id)?.body !== proposal.body)
         return writeConflict();
     }
@@ -310,7 +392,7 @@ export async function executeGrantedPluginAction(params: {
         job: task?.job ?? "direct",
         bot: targetBot.id,
         role: task?.role ?? targetBot.role,
-        scope: "city",
+        scope: task?.scope ?? snap.scope,
         deliverableId,
         title: `${targetApp}.${input.command}`,
         targetKeys: [`${targetApp}.${input.command}`, ...(action ? [action.id] : [])],

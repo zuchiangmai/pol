@@ -299,6 +299,9 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   let sawAnyPromptOrTurn = false;
   let sawAssistantBubble = false;
   let fallbackText = detail.text?.trim();
+  let pendingAssistant:
+    | { readonly seq: number; readonly at: number; readonly text: string; readonly citations: readonly DemosWebCitation[] }
+    | undefined;
   const handoffs = handoffTurns(detail);
   let skipRoutinePrompt = false;
   const revisedSchedules = new Set<string>();
@@ -308,6 +311,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     if (!ev) continue;
 
     if (ev.kind === "question" || ev.kind === "approval_req") {
+      pendingAssistant = undefined;
       const payload = parseEventJson(ev.data);
       const question = ev.kind === "question" ? payload : payload?.question;
       if (isPlainRecord(question) && typeof question.callId === "string") {
@@ -346,6 +350,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     }
 
     if (ev.kind === "routine") {
+      pendingAssistant = undefined;
       segmentCitationUrls = new Set<string>();
       const payload = parseEventJson(ev.data);
       const name = typeof payload?.name === "string" && payload.name.trim() ? payload.name.trim() : "Scheduled Routine";
@@ -376,6 +381,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       const handoff = handoffs.get(ev.seq);
       if (!handoff) continue;
       if (handoff.direction === "incoming") {
+        pendingAssistant = undefined;
         segmentCitationUrls = new Set<string>();
       }
       turns.push(handoff);
@@ -394,6 +400,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
       const visibleText = botPreviewText(meta.text);
       if (!visibleText && meta.attachments.length === 0 && !meta.localContext) continue;
+      pendingAssistant = undefined;
       segmentCitationUrls = new Set<string>();
       turns.push({
         id: `${ev.kind}-${ev.seq}-${i}`,
@@ -413,6 +420,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     skipRoutinePrompt = false;
 
     if (ev.kind === "tool_call") {
+      pendingAssistant = undefined;
       const payload = parseEventJson(ev.data);
       const input = payload?.input ?? payload?.args;
       if (typeof payload?.callId === "string" && isPlainRecord(input)) {
@@ -544,12 +552,29 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       if (!text) continue;
       if (payload?.awaitingVerification === true || (ev.kind === "done" && payload?.verified !== true)) {
         if (detail.state !== "done" && fallbackText === text) fallbackText = undefined;
+        if (
+          ev.kind === "assistant" &&
+          payload?.awaitingVerification === true &&
+          detail.state === "running" &&
+          !(typeof payload?.calls === "number" && payload.calls > 0)
+        ) {
+          pendingAssistant = {
+            seq: ev.seq,
+            at: ev.at,
+            text,
+            citations: currentCitations(),
+          };
+        } else if (ev.kind === "done") {
+          pendingAssistant = undefined;
+        }
         continue;
       }
       if (ev.kind === "assistant" && typeof payload?.calls === "number" && payload.calls > 0) {
         if (fallbackText === text) fallbackText = undefined;
+        pendingAssistant = undefined;
         continue;
       }
+      pendingAssistant = undefined;
       turns.push({
         id: `assistant-${ev.seq}-${i}`,
         kind: "assistant",
@@ -636,6 +661,19 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
         text: liveDraft,
         streaming: true,
         citations: currentCitations(),
+      });
+    }
+  } else if (pendingAssistant && detail.state === "running") {
+    const lastAssistant = [...turns].reverse().find((t): t is DemosAssistantTurn => t.kind === "assistant");
+    if (!lastAssistant || lastAssistant.text !== pendingAssistant.text) {
+      turns.push({
+        id: `assistant-stream-${detail.job}`,
+        kind: "assistant",
+        seq: pendingAssistant.seq,
+        at: pendingAssistant.at,
+        text: pendingAssistant.text,
+        streaming: true,
+        citations: pendingAssistant.citations,
       });
     }
   }

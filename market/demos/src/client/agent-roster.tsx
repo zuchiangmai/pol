@@ -510,12 +510,14 @@ export function AgentRosterDock({
     });
   };
 
+  const sectionLabel = activeBot.scope === "city" ? t("City Agents") : t("Agents");
+
   return (
     <>
       <aside className="dm-dock" aria-label={t("Agents")} onPointerDownCapture={() => setContextMenu(null)}>
         <div className="dm-dock-scroll" onScroll={() => setHovered(null)}>
-          <nav className="dm-dock-group" aria-label={t("City Agents")}>
-            <span className="dm-sr-only">{t("City Agents")}</span>
+          <nav className="dm-dock-group" aria-label={sectionLabel}>
+            <span className="dm-sr-only">{sectionLabel}</span>
             {projected.pinned.map(renderDockButton)}
             {projected.pinned.length > 0 && projected.unpinned.length > 0 ? <div className="dm-dock-sep" aria-hidden="true" /> : null}
             {projected.unpinned.map(renderDockButton)}
@@ -812,7 +814,7 @@ export function AgentRosterDock({
             <div className="dm-sheet-body">
               {projected.orderedAll.length ? (
                 <div className="dm-roster-section">
-                  <div className="dm-section-label">{t("City Agents")}</div>
+                  <div className="dm-section-label">{sectionLabel}</div>
                   {projected.orderedAll.map(renderRosterCard)}
                 </div>
               ) : null}

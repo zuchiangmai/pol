@@ -45,6 +45,8 @@ export function DemosPage(props: DemosProps): ReactNode {
     branchCheckpoint,
     saveRoutine,
     runRoutine,
+    saveMemory,
+    deleteMemory,
     handoffBot,
     open,
     runAction,
@@ -79,7 +81,8 @@ export function DemosPage(props: DemosProps): ReactNode {
     const revision = ++visit.current;
     const res = await open(target.job, target.output);
     if (revision !== visit.current) return;
-    if (!res.ok || res.data.job !== target.job || res.data.bot !== target.bot || res.data.owner !== snap.city) {
+    const expectedOwner = snap.scope === "city" ? snap.city : snap.me;
+    if (!res.ok || res.data.job !== target.job || res.data.bot !== target.bot || res.data.owner !== expectedOwner) {
       toast(target.output ? t("This result is no longer available.") : t("Couldn’t open this chat."), true);
       return;
     }
@@ -93,15 +96,17 @@ export function DemosPage(props: DemosProps): ReactNode {
     uiActions.openCanvas({ job: target.job, deliverableId: item.id }, false);
   };
 
+  const signedIn = Boolean(snap.me);
+
   useEffect(() => {
-    if (!snap.ready || !snap.canManageCity) return;
+    if (!snap.ready || !signedIn) return;
     uiActions.syncDraftBot(snap.activeBot.id);
-  }, [snap.ready, snap.canManageCity, snap.activeBot.id, uiActions]);
+  }, [snap.ready, signedIn, snap.activeBot.id, uiActions]);
 
   const showingReturned =
     returned &&
     source === returned.source &&
-    snap.canManageCity &&
+    signedIn &&
     ui.drawerOpen &&
     ui.drawerTab === "canvas" &&
     returned.job === ui.canvasJobId &&
@@ -111,7 +116,7 @@ export function DemosPage(props: DemosProps): ReactNode {
   }, [returned, showingReturned]);
 
   useEffect(() => {
-    if (home || !snap.ready || !snap.canManageCity || urlBotSyncedRef.current) return;
+    if (home || !snap.ready || !signedIn || urlBotSyncedRef.current) return;
     urlBotSyncedRef.current = true;
     const rawSearch = typeof globalThis.location?.search === "string" ? globalThis.location.search : "";
     if (!rawSearch) return;
@@ -120,7 +125,7 @@ export function DemosPage(props: DemosProps): ReactNode {
       uiActions.syncDraftBot(requestedBot);
       void configure({ bot: requestedBot });
     }
-  }, [home, snap.ready, snap.canManageCity, snap.activeBot.id, snap.bots, configure, uiActions]);
+  }, [home, snap.ready, signedIn, snap.activeBot.id, snap.bots, configure, uiActions]);
 
   const returnTab = useRef<"activity" | "library">("activity");
   useEffect(() => {
@@ -151,7 +156,7 @@ export function DemosPage(props: DemosProps): ReactNode {
     return () => observer.disconnect();
   }, []);
   const header =
-    snap.ready && snap.canManageCity && snap.bots.length ? (
+    snap.ready && signedIn && snap.bots.length ? (
       <ChatHeader
         home={home}
         reminders={context?.reminders.open}
@@ -191,8 +196,10 @@ export function DemosPage(props: DemosProps): ReactNode {
     if (!name) return;
     const saved = await lifecycle.save({
       ...(ed.id ? { id: ed.id } : {}),
+      ...(ed.scope ? { scope: ed.scope } : {}),
       name,
       icon: ed.icon,
+      prompt: ed.prompt,
     });
     if (!saved) return;
     if (ed.mode === "create" && ed.replaceSourceBotId) {
@@ -246,10 +253,10 @@ export function DemosPage(props: DemosProps): ReactNode {
         <main className="dm-skeleton-wrap">
           <SectionSkeleton variant="cards" rows={2} label={title} />
         </main>
-      ) : !snap.canManageCity ? (
+      ) : !signedIn ? (
         <main className="dm-guard-wrap">
           <EmptyState
-            title={t("Only coordinators can open Assistant.")}
+            title={t("Sign in to use Assistant.")}
             action={
               <Button type="button" variant="primary" onClick={() => go(home ? "/?apps=1" : "/")}>
                 {home ? t("Apps") : t("Home")}
@@ -374,6 +381,7 @@ export function DemosPage(props: DemosProps): ReactNode {
                   renameDisabled={snap.busy || snap.cityClosed || lifecycle.saving}
                   {...(activeForCurrentBot ? { activeTask: activeForCurrentBot } : {})}
                   deliverables={activeDeliverables}
+                  memories={snap.memories.filter((item) => item.bot === snap.activeBot.id)}
                   routines={snap.routines}
                   webLocked={isWebLocked}
                   busy={snap.busy}
@@ -381,6 +389,8 @@ export function DemosPage(props: DemosProps): ReactNode {
                   ui={ui}
                   uiActions={uiActions}
                   saveRoutine={saveRoutine}
+                  saveMemory={saveMemory}
+                  deleteMemory={deleteMemory}
                   toast={toast}
                   t={t}
                 />
@@ -395,6 +405,7 @@ export function DemosPage(props: DemosProps): ReactNode {
                 return (
                   <BotEditorSheet
                     editor={ui.botEditor}
+                    canManageCity={snap.canManageCity}
                     availablePlugins={snap.plugins}
                     disabledPlugins={snap.disabledPlugins}
                     {...(matchedPass !== undefined ? { cityPass: matchedPass } : {})}
