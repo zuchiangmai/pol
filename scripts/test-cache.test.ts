@@ -159,6 +159,83 @@ describe("scripts/test-cache", () => {
     }
   });
 
+  it("isolates per-test file imports, workspace subpath exports, and URL worker imports", () => {
+    const root = writeFixtureRepo();
+    try {
+      mkdirSync(join(root, "packages/subkit/src"), { recursive: true });
+      writeFileSync(
+        join(root, "packages/subkit/package.json"),
+        JSON.stringify(
+          {
+            name: "@pol/subkit",
+            exports: {
+              ".": "./src/index.ts",
+              "./extra": "./src/extra.ts",
+            },
+          },
+          null,
+          2,
+        ),
+      );
+      writeFileSync(join(root, "packages/subkit/src/index.ts"), "export const MAIN = 1;\n");
+      writeFileSync(join(root, "packages/subkit/src/extra.ts"), "export const EXTRA = 1;\n");
+
+      mkdirSync(join(root, "market/isolated/src"), { recursive: true });
+      mkdirSync(join(root, "market/isolated/test"), { recursive: true });
+      writeFileSync(
+        join(root, "market/isolated/package.json"),
+        JSON.stringify({ name: "@pol-market/isolated", dependencies: { "@pol/kit": "*", "@pol/subkit": "*" } }, null, 2),
+      );
+      writeFileSync(join(root, "market/isolated/src/index.ts"), 'import { KIT } from "@pol/kit";\nexport const SHELL = KIT;\n');
+      writeFileSync(join(root, "market/isolated/src/db.ts"), "export const DB = 1;\n");
+      writeFileSync(join(root, "market/isolated/src/worker.ts"), 'import { EXTRA } from "@pol/subkit/extra";\nexport const W = EXTRA;\n');
+      writeFileSync(join(root, "market/isolated/test/unit.test.ts"), 'import { SHELL } from "../src/index.ts";\nexport const U = SHELL;\n');
+      writeFileSync(join(root, "market/isolated/test/db.test.ts"), 'import { DB } from "../src/db.ts";\nexport const D = DB;\n');
+      writeFileSync(join(root, "market/isolated/test/main-sub.test.ts"), 'import { MAIN } from "@pol/subkit";\nexport const M = MAIN;\n');
+      writeFileSync(
+        join(root, "market/isolated/test/worker.test.ts"),
+        'const u = new URL("../src/worker.ts", import.meta.url);\nexport const H = u.href;\n',
+      );
+
+      const base = computeAllTestDigests(root);
+
+      writeFileSync(join(root, "packages/kit/src/index.ts"), 'import { BASE } from "@pol/base";\nexport const KIT = BASE + 99;\n');
+      const afterKit = computeAllTestDigests(root);
+      expect(afterKit.get("market/isolated/test/unit.test.ts")).not.toBe(base.get("market/isolated/test/unit.test.ts"));
+      expect(afterKit.get("market/isolated/test/db.test.ts")).toBe(base.get("market/isolated/test/db.test.ts"));
+
+      writeFileSync(join(root, "packages/subkit/src/extra.ts"), "export const EXTRA = 2;\n");
+      const afterExtra = computeAllTestDigests(root);
+      expect(afterExtra.get("market/isolated/test/main-sub.test.ts")).toBe(afterKit.get("market/isolated/test/main-sub.test.ts"));
+      expect(afterExtra.get("market/isolated/test/worker.test.ts")).not.toBe(afterKit.get("market/isolated/test/worker.test.ts"));
+
+      writeFileSync(
+        join(root, "packages/subkit/package.json"),
+        JSON.stringify(
+          {
+            name: "@pol/subkit",
+            exports: {
+              ".": "./src/index.ts",
+              "./extra": "./src/extra.ts",
+              "./new": "./src/extra.ts",
+            },
+          },
+          null,
+          2,
+        ),
+      );
+      const afterNewExport = computeAllTestDigests(root);
+      expect(afterNewExport.get("market/isolated/test/main-sub.test.ts")).toBe(afterExtra.get("market/isolated/test/main-sub.test.ts"));
+
+      writeFileSync(join(root, "packages/subkit/src/index.ts"), "export const MAIN = 2;\n");
+      const afterMain = computeAllTestDigests(root);
+      expect(afterMain.get("market/isolated/test/main-sub.test.ts")).not.toBe(afterNewExport.get("market/isolated/test/main-sub.test.ts"));
+      expect(afterMain.get("market/isolated/test/db.test.ts")).toBe(afterNewExport.get("market/isolated/test/db.test.ts"));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("merges, deduplicates, bounds, and reloads pass cache files", () => {
     const dir = mkdtempSync(join(tmpdir(), "pol-pass-cache-"));
     try {
