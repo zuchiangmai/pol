@@ -196,6 +196,7 @@ export function createReplySyncer(opts: ReplySyncOptions): ReplySyncer {
         } else if (err instanceof ProviderError && (err.status === 0 || err.status >= 500)) {
           backoffUntil = failAt + TRANSIENT_BACKOFF_MS;
         }
+        backoffUntil ??= failAt + intervalFor(platform, cached, failAt);
         const msg = failureMessage(platform, err);
         const recorded = opts.inbox.recordFailure(platform, holder, accountId, msg, backoffUntil);
         if (cached?.syncedAt !== undefined) {

@@ -15,6 +15,7 @@ import {
   fileReplyInbox,
   insAdapter,
   PendingAuthTable,
+  REPLY_POLL_INTERVALS_MS,
   socialPlatformProvider,
   startReplyPoller,
   threadsAdapter,
@@ -468,4 +469,130 @@ test("suspended X account returning 403 is marked broken and stops repeated back
   clock += 30_000;
   await syncer.pollDue();
   expect(polls).toBe(1);
+});
+
+test("X OAuth2 400 invalid_request refresh failure marks credential broken on first failure and stops background polling", async () => {
+  const root = makeRoot();
+  let clock = T0;
+  let tokenCalls = 0;
+
+  const env: AdapterEnv = {
+    fetcher: async (input) => {
+      const url = String(input);
+      if (url === "https://api.x.com/2/oauth2/token") {
+        tokenCalls += 1;
+        return jsonResponse({ error: "invalid_request", error_description: "Value passed for the token was invalid." }, 400);
+      }
+      if (url.includes("/2/users/u-rot/mentions")) {
+        return jsonResponse({ detail: "expired" }, 401);
+      }
+      return jsonResponse({}, 404);
+    },
+    timeoutMs: 5_000,
+    publicOrigin: "https://zuchiangmai.com",
+    readBlob: () => undefined,
+    pending: new PendingAuthTable(() => clock),
+    now: () => clock,
+    xClientId: "x-client-id",
+    xClientSecret: "x-client-secret",
+    bskyDefaultPds: "https://bsky.social",
+    farcasterHub: "https://api.neynar.com",
+  };
+  const creds = fileAccountCreds(root, CITY);
+  const inbox = fileReplyInbox(root, CITY);
+  creds.write("x", ADA, {
+    token: "x-expired-tok",
+    refreshToken: "x-rotated-ref",
+    expiresAt: T0 - 1_000,
+    account: { id: "u-rot", handle: "rotated_x", name: "Rotated X" },
+    at: T0,
+    broken: false,
+  });
+  inbox.merge("x", ADA, "u-rot", [], { syncedAt: T0 - 600_000 });
+  inbox.touchRead("x", ADA, "u-rot", T0);
+
+  const syncer = createReplySyncer({
+    inbox,
+    creds,
+    adapters: {
+      bsky: bskyAdapter(env),
+      farcaster: farcasterAdapter(env),
+      x: xAdapter(env),
+      ins: insAdapter(env),
+      fb: fbAdapter(env),
+      threads: threadsAdapter(env),
+    },
+    now: () => clock,
+  });
+
+  await syncer.pollDue();
+  expect(tokenCalls).toBe(1);
+  expect(creds.read("x", ADA, "u-rot")?.broken).toBe(true);
+
+  clock += 15_000;
+  await syncer.pollDue();
+  clock += 300_000;
+  await syncer.pollDue();
+  expect(tokenCalls).toBe(1);
+});
+
+test("non-auth 400 reply sync failure with an old syncedAt backs off by intervalFor instead of re-firing every 15s pollDue tick", async () => {
+  const root = makeRoot();
+  let clock = T0;
+  let mentionCalls = 0;
+
+  const env: AdapterEnv = {
+    fetcher: async (input) => {
+      const url = String(input);
+      if (url.includes("/2/users/u-badq/mentions")) {
+        mentionCalls += 1;
+        return jsonResponse({ detail: "since_id is too old" }, 400);
+      }
+      return jsonResponse({}, 404);
+    },
+    timeoutMs: 5_000,
+    publicOrigin: "https://zuchiangmai.com",
+    readBlob: () => undefined,
+    pending: new PendingAuthTable(() => clock),
+    now: () => clock,
+    bskyDefaultPds: "https://bsky.social",
+    farcasterHub: "https://api.neynar.com",
+  };
+  const creds = fileAccountCreds(root, CITY);
+  const inbox = fileReplyInbox(root, CITY);
+  creds.write("x", ADA, {
+    token: "x-valid-tok",
+    account: { id: "u-badq", handle: "valid_x", name: "Valid X" },
+    at: T0,
+    broken: false,
+  });
+  inbox.merge("x", ADA, "u-badq", [], { syncedAt: T0 - 600_000, cursor: "100" });
+  inbox.touchRead("x", ADA, "u-badq", T0);
+
+  const syncer = createReplySyncer({
+    inbox,
+    creds,
+    adapters: {
+      bsky: bskyAdapter(env),
+      farcaster: farcasterAdapter(env),
+      x: xAdapter(env),
+      ins: insAdapter(env),
+      fb: fbAdapter(env),
+      threads: threadsAdapter(env),
+    },
+    now: () => clock,
+  });
+
+  await syncer.pollDue();
+  expect(mentionCalls).toBe(1);
+  expect(creds.read("x", ADA, "u-badq")?.broken).toBe(false);
+  expect(inbox.read("x", ADA, "u-badq")?.backoffUntil).toBe(T0 + REPLY_POLL_INTERVALS_MS.x.idle);
+
+  clock += 15_000;
+  await syncer.pollDue();
+  expect(mentionCalls).toBe(1);
+
+  clock = T0 + REPLY_POLL_INTERVALS_MS.x.idle;
+  await syncer.pollDue();
+  expect(mentionCalls).toBe(2);
 });

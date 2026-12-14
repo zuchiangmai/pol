@@ -639,14 +639,22 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
     } else {
       form.set("client_id", env.xClientId);
     }
-    const res = await timedFetch(
-      P,
-      env.fetcher,
-      `${base}/2/oauth2/token`,
-      { method: "POST", headers, body: form.toString() },
-      env.timeoutMs,
-    );
-    const tok = asObject(await providerJson(P, res));
+    let tok: Record<string, unknown> | undefined;
+    try {
+      const res = await timedFetch(
+        P,
+        env.fetcher,
+        `${base}/2/oauth2/token`,
+        { method: "POST", headers, body: form.toString() },
+        env.timeoutMs,
+      );
+      tok = asObject(await providerJson(P, res));
+    } catch (err) {
+      if (err instanceof ProviderError && (err.status === 400 || err.status === 401)) {
+        throw new ProviderError(P, 401, err.said || "failed to refresh X OAuth token");
+      }
+      throw err;
+    }
     const nextAccess = str(tok?.access_token);
     if (!nextAccess) throw new ProviderError(P, 401, "failed to refresh X OAuth token");
     const expiresInSec = Number(tok?.expires_in) || 7200;

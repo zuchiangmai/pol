@@ -52,8 +52,8 @@ location /.well-known/ {
     # DEFAULT_MAX_BLOB_BYTES); zu-recs up to 8 MiB.
     client_max_body_size 110m;
     # Writes and the login relay, per address (limits.conf): a burst well
-    # past what a person's devices send, then 20 a second.
-    limit_req zone=pol_write burst=200 nodelay;
+    # past what a person's devices send, then 50 a second.
+    limit_req zone=pol_write burst=400 nodelay;
     limit_req zone=pol_relay burst=100 nodelay;
 }
 

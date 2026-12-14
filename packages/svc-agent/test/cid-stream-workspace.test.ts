@@ -11,6 +11,7 @@ import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import { exeDevSandbox } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
+import { SessionTaintTracker } from "../src/taint.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 
@@ -386,4 +387,120 @@ test("exeDevSandbox pauses idle VMs to free pool compute before reaping them at 
 
   await new Promise((r) => setTimeout(r, 200));
   expect(removed).toEqual([created[0]]);
+});
+
+test("tainted job with restricted readers exports and restores its workspace checkpoint over SSH without issuing /transfer/* VM HTTP fetches", async () => {
+  const root = tempDir("pol-tainted-ssh-ws-");
+  const storage = new Storage(root);
+  const store = new AgentStore(agentDbPath(root));
+  cleanups.push(() => {
+    store.close();
+    storage.close();
+  });
+
+  const signer = secretKeySigner(randomSecretKey());
+  const noteBody: ValueMap = { text: "Private attendee reflection" };
+  const noteBytes = encode(noteBody);
+  const noteBodyCid = bodyCid(noteBody);
+  const noteHeader = await signRecord({ by: ALICE, type: "me/note", key: "priv-1", at: 1_000, prev: [], body: noteBodyCid }, signer);
+  storage.write(() => {
+    storage.catalog.add(recordCid(noteHeader), encode(noteHeader), noteHeader, false);
+    storage.catalog.putBody(ALICE, noteBodyCid, noteBytes);
+  }, 1_000);
+
+  const vm = createPiVm(join(root, "vms"));
+  const config = Config({});
+  const { meter } = memoryQuota(() => 100_000).register(agentMeter(config));
+  const checkpoints = new LocalDiskCheckpointStore(root);
+  const sandbox = vm.sandbox();
+  const taint = new SessionTaintTracker();
+  let step = 0;
+  let restoredContent = "";
+
+  const { runner, gate } = agentProvider({
+    city: CITY,
+    config,
+    store,
+    storage,
+    meter,
+    checkpoints,
+    taint,
+    closeSandboxOnDone: true,
+    tools: new ToolRegistry(
+      createBuiltinTools({
+        store,
+        storage,
+        taint,
+        getSandbox: () => sandbox,
+        sandboxTimeoutMs: config.sandboxTimeoutMs,
+      }),
+      taint,
+    ),
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
+    keys: new KeyState("mock"),
+    completer: {
+      provider: "Mock",
+      model: "mock-model",
+      async chat() {
+        step += 1;
+        const activeWs = [...vm.vmDirs.values()].at(-1)?.workspace;
+        if (!activeWs) throw new Error("missing active VM workspace");
+        if (step === 1) {
+          return {
+            model: "mock-model",
+            tokens: 10,
+            cut: false,
+            text: "Reading private note.",
+            calls: [
+              {
+                id: "c_priv",
+                type: "function",
+                function: {
+                  name: "get_record",
+                  arguments: JSON.stringify({ by: ALICE, type: "me/note", key: "priv-1" }),
+                },
+              },
+            ],
+          };
+        }
+        if (step === 2) {
+          mkdirSync(join(activeWs, "work"), { recursive: true });
+          writeFileSync(join(activeWs, "work", "private-summary.md"), "# Private Summary\nRestricted readers only.\n");
+          return { model: "mock-model", tokens: 10, cut: false, text: "Saved private summary." };
+        }
+        restoredContent = readFileSync(join(activeWs, "work", "private-summary.md"), "utf8");
+        return { model: "mock-model", tokens: 10, cut: false, text: "Restored private summary." };
+      },
+    },
+    is: (asker) => asker === ALICE,
+  });
+  cleanups.push(() => runner.dispose());
+
+  const transferUrls: string[] = [];
+  vm.attach({
+    async handle(req: Request): Promise<Response> {
+      const pathname = new URL(req.url).pathname;
+      if (pathname.includes("/transfer/")) {
+        transferUrls.push(pathname);
+        return new Response("egress blocked", { status: 502 });
+      }
+      return gate.handle(req);
+    },
+  });
+
+  const started = runner.start(ALICE, { ask: "Summarize my private note into a file" });
+  await runner.drain();
+  expect(store.getJob(started.job)?.state).toBe("done");
+  expect(store.getJob(started.job)?.taint.kind).toBe("readers");
+  expect(transferUrls).toEqual([]);
+  expect(store.getCheckpointState(started.job, 1)?.workspaceArchive).toBe(true);
+
+  const vmsAfterFirstTurn = vm.createdVms.length;
+  runner.say(ALICE, started.job, "Read back the private summary file");
+  await runner.drain();
+  expect(store.getJob(started.job)?.state).toBe("done");
+  expect(vm.createdVms.length).toBeGreaterThan(vmsAfterFirstTurn);
+  expect(transferUrls).toEqual([]);
+  expect(restoredContent).toBe("# Private Summary\nRestricted readers only.\n");
 });
