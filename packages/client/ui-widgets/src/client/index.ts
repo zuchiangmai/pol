@@ -80,21 +80,6 @@ export function apply(ctx: Context): void {
     };
   };
   const phone = withSheet(() => ctx.slots.register(paged, DeskPage));
-  const computer = withSheet(() =>
-    loadSlotPart(
-      ctx,
-      import("./wide.tsx"),
-      ({ WideDeskPage, listTurns }) => {
-        const page = ctx.slots.register(paged, WideDeskPage);
-        const keys = listTurns(onDesk, turns);
-        return () => {
-          keys();
-          page();
-        };
-      },
-      warn,
-    ),
-  );
 
   ctx.effect(
     () =>
@@ -122,29 +107,93 @@ export function apply(ctx: Context): void {
     "ui-widgets.theme",
   );
 
+  let mainOpen = false;
   let drawn: "" | "phone" | "computer" = "";
-  let undraw = (): void => {};
+  let pendingMode: "" | "computer" = "";
+  let stop: (() => void) | undefined;
+  let loading: (() => void) | undefined;
+  const cancelLoad = (): void => {
+    loading?.();
+    loading = undefined;
+    pendingMode = "";
+  };
+  const unmount = (): void => {
+    cancelLoad();
+    const dispose = stop;
+    stop = undefined;
+    drawn = "";
+    dispose?.();
+  };
+  const mountMode = (mode: "phone" | "computer", create: () => () => void): void => {
+    ctx.emit("theme/home-ready", CARDS);
+    const prev = stop;
+    stop = undefined;
+    drawn = "";
+    prev?.();
+    stop = create();
+    drawn = mode;
+  };
   const draw = (): void => {
-    const next = ctx.theme.chosen() !== CARDS ? "" : wide.getSnapshot() ? "computer" : "phone";
-    if (next === drawn) return;
-    undraw();
-    drawn = next;
-    if (next === "") {
-      undraw = () => {};
+    if (!mainOpen || !ctx.fiber.isRunning) return;
+    const chosen = ctx.theme.chosen();
+    if (chosen !== CARDS) {
+      cancelLoad();
+      if (chosen === "") unmount();
       return;
     }
-    undraw = ctx.slots.inject("main", next === "computer" ? computer : phone);
+    const want = wide.getSnapshot() ? "computer" : "phone";
+    if (want === drawn) {
+      cancelLoad();
+      return;
+    }
+    if (want === "phone") {
+      cancelLoad();
+      mountMode("phone", phone);
+      return;
+    }
+    if (pendingMode === "computer") return;
+    pendingMode = "computer";
+    const cancel = loadSlotPart(
+      ctx,
+      import("./wide.tsx"),
+      ({ WideDeskPage, listTurns }) => {
+        loading = undefined;
+        pendingMode = "";
+        if (!mainOpen || !ctx.fiber.isRunning || ctx.theme.chosen() !== CARDS || !wide.getSnapshot()) return () => {};
+        mountMode(
+          "computer",
+          withSheet(() => {
+            const page = ctx.slots.register(paged, WideDeskPage);
+            const keys = listTurns(onDesk, turns);
+            return () => {
+              keys();
+              page();
+            };
+          }),
+        );
+        return () => {};
+      },
+      (err) => {
+        loading = undefined;
+        pendingMode = "";
+        warn(err);
+      },
+    );
+    if (drawn !== "computer") loading = cancel;
   };
-  ctx.effect(() => {
-    draw();
-    return () => {
-      undraw();
-      undraw = () => {};
-      drawn = "";
-    };
-  }, "ui-widgets.home");
+  ctx.on("theme/home-ready", (nextId) => {
+    if (nextId !== CARDS) unmount();
+  });
   ctx.on("theme/chosen", draw);
   ctx.effect(() => wide.subscribe(draw), "ui-widgets.wide-home");
+  ctx.slots.inject("main", () => {
+    mainOpen = true;
+    draw();
+    return () => {
+      mainOpen = false;
+      unmount();
+    };
+  });
 }
 
 function watchWide(wide: Cell<boolean>): () => void {

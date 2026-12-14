@@ -489,6 +489,11 @@ test("the row offers the paged home, the classic one and 此刻, the pages first
   root.layout.go("/");
   await vi.waitFor(() => expect(frame.box.querySelector("#desk .pages")).not.toBeNull(), { timeout: 5000 });
 
+  const homeCounts: number[] = [];
+  const offHomeCounts = root.slots.subscribe("main", () => {
+    homeCounts.push(root.slots.entriesOfSlot("main").filter((entry) => entry.options.key === "shell.home").length);
+  });
+
   expect(themes?.choose(THEMES.classic)).toBe(true);
   await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic")).not.toBeNull(), { timeout: 5000 });
   expect(frame.box.querySelector("#desk")).toBeNull();
@@ -502,6 +507,8 @@ test("the row offers the paged home, the classic one and 此刻, the pages first
   themes?.choose(THEMES.pages);
   await vi.waitFor(() => expect(frame.box.querySelector("#desk .pages")).not.toBeNull(), { timeout: 5000 });
   expect(frame.box.querySelector("#desk-now")).toBeNull();
+  offHomeCounts();
+  expect(homeCounts.every((count) => count === 1)).toBe(true);
   localStorage.removeItem("pol.theme");
 });
 

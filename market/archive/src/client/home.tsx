@@ -72,6 +72,17 @@ export const PlayIcon = (): ReactNode => (
   </svg>
 );
 
+function excerptTitle(raw: string, max = 64): string {
+  const clean = raw.replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+  const chars = Array.from(clean);
+  if (chars.length <= max) return clean;
+  const head = chars.slice(0, max).join("");
+  const cut = head.lastIndexOf(" ");
+  const trimmed = (cut >= Math.floor(max * 0.6) ? head.slice(0, cut) : head).trimEnd();
+  return `${trimmed || head}…`;
+}
+
 export function nameOf(b: Block, c: Chan | null | undefined, t: T): string {
   if (b.reel) {
     const def = defaultVenueReelTitle(b.reel.spaceName);
@@ -84,7 +95,7 @@ export function nameOf(b: Block, c: Chan | null | undefined, t: T): string {
   if (n.whole) return t("Full recording");
   if (n.text) return b.kind === "link" ? linkParts({ ...b, title: n.text }).main : n.text;
   if (b.kind === "link") return linkParts(b).main;
-  if (isArchiveText(b.kind)) return (b.body || "").replace(/\s+/g, " ").trim().slice(0, 64) || t("No name");
+  if (isArchiveText(b.kind)) return excerptTitle(b.body || "") || t("No name");
   return b.kind === "image" ? t("Image") : kindName(b.kind, t);
 }
 const pagesOf = (n: number | undefined, t: T): string => t("{n, plural, one {# page} other {# pages}}", { n: n || 0 });

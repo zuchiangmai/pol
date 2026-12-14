@@ -5,7 +5,7 @@ import { localeHashId } from "./i18n-audit.ts";
 
 const L10N = "packages/locale/src/locale/l10n";
 const CODE = ["apps", "packages", "market"];
-const SKIP = new Set(["node_modules", "dist", "test", "l10n", "vendor", "fixtures", ".git"]);
+const SKIP = new Set(["node_modules", "dist", "test", "vendor", "fixtures", ".git"]);
 const MANIFEST = new Set(["manifest.name", "manifest.about"]);
 
 export interface Entry {
@@ -66,14 +66,16 @@ function writeBook(root: string, book: Book): void {
   for (const [loc, pack] of Object.entries(book.packs)) writeFileSync(join(dir, "packs", `${loc}.json`), json(pack, 1));
 }
 
-function files(dir: string, out: string[] = []): string[] {
+function files(dir: string, out: string[] = [], inL10n = false): string[] {
   if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return out;
   for (const name of readdirSync(dir)) {
     if (SKIP.has(name)) continue;
+    const isL10n = inL10n || name === "l10n";
+    if (isL10n && name === "packs") continue;
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) files(path, out);
+    if (statSync(path).isDirectory()) files(path, out, isL10n);
     else if (/\.(ts|tsx|html)$/.test(name) && !/\.(test|d)\.tsx?$/.test(name)) out.push(path);
-    else if (name.endsWith(".json") && name !== "package-lock.json") out.push(path);
+    else if (!isL10n && name.endsWith(".json") && name !== "package-lock.json") out.push(path);
   }
   return out;
 }

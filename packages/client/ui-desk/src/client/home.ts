@@ -19,18 +19,55 @@ export function homeFace(ctx: Context) {
 }
 
 export function showHome<T>(ctx: Context, id: string, load: () => Promise<T>, start: (loaded: T) => () => void): void {
+  let mainOpen = false;
   let stop: (() => void) | undefined;
-  const draw = () => {
-    if (ctx.theme.chosen() !== id) {
-      stop?.();
-      stop = undefined;
-    } else if (!stop) {
-      stop = ctx.slots.inject("main", () => loadSlotPart(ctx, load(), start, (error) => ctx.logger(id).warn(error)));
-    }
+  let loading: (() => void) | undefined;
+  const cancelLoad = (): void => {
+    loading?.();
+    loading = undefined;
   };
+  const unmount = (): void => {
+    cancelLoad();
+    const dispose = stop;
+    stop = undefined;
+    dispose?.();
+  };
+  const draw = (): void => {
+    if (!mainOpen || !ctx.fiber.isRunning) return;
+    const chosen = ctx.theme.chosen();
+    if (chosen !== id) {
+      cancelLoad();
+      if (chosen === "") unmount();
+      return;
+    }
+    if (stop || loading) return;
+    const cancel = loadSlotPart(
+      ctx,
+      load(),
+      (loaded) => {
+        loading = undefined;
+        if (!mainOpen || !ctx.fiber.isRunning || ctx.theme.chosen() !== id) return () => {};
+        ctx.emit("theme/home-ready", id);
+        stop = start(loaded);
+        return () => {};
+      },
+      (error) => {
+        loading = undefined;
+        ctx.logger(id).warn(error);
+      },
+    );
+    if (!stop) loading = cancel;
+  };
+  ctx.on("theme/home-ready", (nextId) => {
+    if (nextId !== id) unmount();
+  });
   ctx.on("theme/chosen", draw);
-  ctx.effect(() => {
+  ctx.slots.inject("main", () => {
+    mainOpen = true;
     draw();
-    return () => stop?.();
-  }, "ui-desk.home");
+    return () => {
+      mainOpen = false;
+      unmount();
+    };
+  });
 }

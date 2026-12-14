@@ -249,8 +249,8 @@ const bootCityPage = async (): Promise<App> => {
 
     const city = shown?.did ?? ownCity;
     const cityHost = shown?.host ?? HOST;
-    const ownLabel = typeof running?.name === "string" && running.name !== "" ? running.name : "本城";
-    const cityLabel = shown ? shown.name || "本城" : ownLabel;
+    const ownLabel = typeof running?.name === "string" && running.name !== "" ? running.name : "This city";
+    const cityLabel = shown ? shown.name || "This city" : ownLabel;
     const cityAbout = shown ? (shown.about ?? "") : typeof running?.about === "string" ? running.about : "";
     const scope = accountScope(account, city, shown !== undefined);
     const rawSavedAnchor = account

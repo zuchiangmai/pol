@@ -79,17 +79,25 @@ function NewChannel({ w, face, close, go, t, owner }: Common & { readonly owner:
   const [title, setTitle] = useState("");
   const [set, setSet] = useState(false);
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const yes = async (): Promise<void> => {
+    if (busyRef.current) return;
     const name = title.trim();
     if (!name) {
       setErr(t("Enter a name."));
       return;
     }
+    busyRef.current = true;
+    setBusy(true);
+    setErr("");
     try {
       const id = await face.newChannel(name, set, owner);
       close();
       go(`/archive/c/${recordSlug(id, name, [...w.chans.keys(), id])}`);
     } catch (x) {
+      busyRef.current = false;
+      setBusy(false);
       setErr(said(x));
     }
   };
@@ -97,7 +105,7 @@ function NewChannel({ w, face, close, go, t, owner }: Common & { readonly owner:
     <Sheet
       open
       onOpenChange={(on) => {
-        if (!on) close();
+        if (!on && !busyRef.current) close();
       }}
       title={t("New Collection")}
       closeLabel={t("Cancel")}
@@ -106,10 +114,10 @@ function NewChannel({ w, face, close, go, t, owner }: Common & { readonly owner:
       {...(err ? { error: err } : {})}
       actions={
         <div className="ar-sheet-acts">
-          <button type="button" className="ar-sbtn primary" data-yes onClick={() => void yes()}>
+          <button type="button" className="ar-sbtn primary" data-yes disabled={busy} onClick={() => void yes()}>
             {t("Create", { $ctx: "Button: create a new collection" })}
           </button>
-          <button type="button" className="ar-slink" onClick={close}>
+          <button type="button" className="ar-slink" disabled={busy} onClick={close}>
             {t("Cancel")}
           </button>
         </div>

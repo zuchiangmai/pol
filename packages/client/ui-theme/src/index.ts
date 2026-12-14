@@ -74,6 +74,7 @@ declare module "cordis" {
     "theme/change"(snapshot: ThemeSnapshot): void;
     "theme/themes"(themes: readonly Theme[]): void;
     "theme/chosen"(id: string): void;
+    "theme/home-ready"(id: string): void;
     "theme/dev-mode"(on: boolean): void;
   }
 }

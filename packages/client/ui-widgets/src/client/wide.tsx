@@ -95,7 +95,7 @@ function Shelves({
   useLayoutEffect(() => {
     if (count > 0) box.current?.children[kept.current]?.scrollIntoView?.({ behavior: "instant", inline: "start", block: "nearest" });
   }, [count, box]);
-  const named = (n: number, title: string): string => `${t("Page {n}", { n })}：${title}`;
+  const named = (n: number, title: string): string => t("Page {n}: {title}", { n, title });
   const press = useTurns((last) => last);
   const handled = useRef(press.n);
   useEffect(() => {

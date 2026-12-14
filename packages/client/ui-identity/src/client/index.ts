@@ -609,6 +609,7 @@ function register(ctx: Context): void {
   const sectionFace: SectionFace = {
     ...net,
     hooks: { person: person.person, ...netHooks },
+    bootedDid: () => identity.bootedDid(),
     recoveryKey: person.recoveryKey,
     confirm: person.confirm,
     signOut: person.signOut,

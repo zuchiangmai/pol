@@ -86,7 +86,11 @@ interface Held {
 const { integer: i, string: s, volatile: v } = field;
 
 export class NearService extends Service implements AppFacing, AppNear {
-  static readonly about = { title: "同网", summary: "发现同一网络或附近的设备，端到端加密传输", version: VERSION };
+  static readonly about = {
+    title: "Nearby",
+    summary: "Finds devices on the same network or nearby and transfers with end-to-end encryption",
+    version: VERSION,
+  };
 
   static readonly inject = ["link", "keys", "store", "city"];
 

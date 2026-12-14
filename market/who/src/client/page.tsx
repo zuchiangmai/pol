@@ -180,7 +180,7 @@ export function WhoPage(props: WhoProps): ReactNode {
   const can = useBoard((b) => b.can);
   const [sheet, setSheet] = useState<Open | null>(null);
   const selected = decodeURIComponent(sub ?? "");
-  const title = "who";
+  const title = "Who";
   const back = { label: t("Home"), go: () => go("/") };
   const plain = <PageBar title={title} picture={null} back={back} />;
   const bar = renderFactorySlot(
@@ -296,7 +296,7 @@ function List({ tools, selected }: { readonly tools: Tools; readonly selected: s
   return (
     <section className="who-list" aria-label={t("People")}>
       <header className="who-head">
-        <h2>who</h2>
+        <h2>Who</h2>
         {writable ? (
           <Button variant="primary" className="who-issue" onClick={() => open({ kind: "issue" })}>
             {t("Issue Reserved Visa")}

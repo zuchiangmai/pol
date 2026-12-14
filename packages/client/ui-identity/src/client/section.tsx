@@ -14,6 +14,7 @@ const HANDLE_CHECK_MS = 300;
 
 export interface SectionFace extends Net {
   readonly hooks: { readonly person: Source<Person | undefined> } & NetHooks;
+  readonly bootedDid?: () => string | undefined;
   readonly recoveryKey: () => string | undefined;
   readonly confirm: (typed: string) => Promise<RecoveryCheck>;
   readonly signOut: () => Promise<string | undefined>;
@@ -43,11 +44,14 @@ export type SectionProps = Omit<MainProps<SectionFace, "pol-identity">, "sub" | 
 type T = SectionProps["t"];
 
 export function IdentitySection(props: SectionProps): ReactNode {
-  const { usePerson, section, place, sub = "", home = "/settings/hall", t } = props;
+  const { usePerson, bootedDid, section, place, sub = "", home = "/settings/hall", t } = props;
   const person = usePerson((p) => p);
   if (place === "nav") return <IdentityNav {...props} />;
   if (section !== "me" || place !== "pane") return null;
-  if (!person) return <p className="meta">{t("There’s no identity on this device yet.")}</p>;
+  if (!person) {
+    if (bootedDid?.() !== undefined) return <p className="meta">{t("Loading…")}</p>;
+    return <p className="meta">{t("There’s no identity on this device yet.")}</p>;
+  }
   const base = `${home}/me`;
   if (sub === "key/check" && (person.recovery === "unsaved" || person.recovery === "kept"))
     return <CheckPage {...props} person={person} base={base} />;

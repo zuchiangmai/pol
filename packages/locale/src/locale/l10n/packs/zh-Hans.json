@@ -4334,7 +4334,8 @@
   "1ems0wopk24": "无法连接到本城，请联网后再试。",
   "29ljx7ureqq": "本城尚未启用转写",
   "1xa38h4gcku": "该时段已有安排",
-  "09qmylyowcz": "额度"
+  "09qmylyowcz": "额度",
+  "0anfbibv8gj": "跟随浏览器"
  },
  "pol-push": {
   "01586hzte0x": "AI",
@@ -5305,9 +5306,6 @@
   "1beu74yi6pn": "开放日程",
   "04pt5r4bs8g": "公共空间",
   "0r5sgkebsog": "运作方式 →",
-  "1wtjie7xmui": "{count} 个应用",
-  "1cu1h3bw18o": "{count} 场日程",
-  "0gu8luufa02": "{count} 处空间",
   "0bz6tnl2peq": "城邦指南",
   "18tpci2jt91": "概览",
   "1ocxc9lx3ng": "参与",
@@ -5335,7 +5333,6 @@
   "0vgtjmrbhm4": "花园",
   "07w7ttwjzs3": "申请加入",
   "1wryd0qy5p9": "打开{app}",
-  "0bhkgqkk1dk": "{count} 位居民",
   "1f6a89b05pb": "步行可达的各处场馆内，每日举行公开圆桌、长寿工作坊与开放茶叙。",
   "1op2kfbljq8": "图书馆展厅、公共客厅与播客录音室，均可按两小时时段预约。",
   "0coygf311ml": "活动现场照片、多语种录音转写与居民田野手札在此持续沉淀。",
@@ -5352,7 +5349,12 @@
   "01eifql9y39": "仅填写姓名",
   "1wlktuxi0dm": "添加附注",
   "0gf5w4vdxdt": "署名附注",
-  "2cojxkpd8l9": "对话"
+  "2cojxkpd8l9": "对话",
+  "1afkaachfto": "{count} 位居民",
+  "29l2joweli7": "{count} 场日程",
+  "0oowvnzvpzl": "{count} 处空间",
+  "0ve61ece5f2": "{count} 个应用",
+  "03l1j2h3t4e": "第 {n} 页：{title}"
  },
  "bulletin": {
   "08oko43n4uo": "仅协调者可张贴告示",
@@ -6674,7 +6676,8 @@
   "0jkdukic4sk": "我可以用已登录的设备",
   "1x2uasszx2n": "用已登录的设备扫描二维码，快速登录",
   "048pxnuz8ep": "我无法用已登录的设备",
-  "2gc5epyeiw1": "为你预留"
+  "2gc5epyeiw1": "为你预留",
+  "13wd9lemm83": "加载中…"
  },
  "log": {
   "1b0f876w67h": "日志",

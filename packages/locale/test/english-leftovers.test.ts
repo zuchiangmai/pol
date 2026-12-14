@@ -143,12 +143,12 @@ test("Kernel Service.about titles/summaries, object-layer errors, and Echo fallb
 
   const aboutStrings = [
     tOs("日志"),
-    tOs("数据树插槽"),
-    tOs("第三方插件把受检声明式视图树放进页面的位置"),
+    tOs("Slots"),
+    tOs("The places on a page where apps put their content"),
     tOs("Renderer"),
     tOs("Slot registry and React renderer."),
-    tOs("同网"),
-    tOs("发现同一网络或附近的设备，端到端加密传输"),
+    tOs("Nearby"),
+    tOs("Finds devices on the same network or nearby and transfers with end-to-end encryption"),
     tOs("App Roster"),
     tOs("Syncs which apps you installed, removed, or disabled across your devices."),
     tOs("Host Bridge"),

@@ -210,7 +210,7 @@ function avatarFromBook(book: Cardbook, did: string): CardAvatar | null {
 export { shortName } from "@pol/contract/names";
 
 export class NameService extends Service {
-  static readonly about = { title: "名字", summary: "本机知道的每个人叫什么", version: VERSION };
+  static readonly about = { title: "Names", summary: "Display names this device knows for people", version: VERSION };
 
   private readonly m: {
     readonly names: Map<string, string | null>;

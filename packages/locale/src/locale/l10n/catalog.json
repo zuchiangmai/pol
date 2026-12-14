@@ -7775,12 +7775,6 @@
     "src/apps/hall/view.jsx"
    ]
   },
-  "1kno315v7q3": {
-   "s": "语言",
-   "f": [
-    "src/apps/hall/view.jsx"
-   ]
-  },
   "1jno3i3hgfg": {
    "s": "连接",
    "f": [
@@ -12180,12 +12174,6 @@
     "src/apps/identity/index.js"
    ]
   },
-  "1kno315v7q3": {
-   "s": "语言",
-   "f": [
-    "src/apps/identity/index.js"
-   ]
-  },
   "27o2whgq2t2": {
    "s": "名字、账号与本机身份",
    "ctx": "manifest.about",
@@ -13403,12 +13391,6 @@
   }
  },
  "os": {
-  "1kno315v7q3": {
-   "s": "语言",
-   "f": [
-    "src/l10n/pick.js"
-   ]
-  },
   "1pcdt72i2tp": {
    "s": "下到{city}去",
    "prev": [
@@ -15315,12 +15297,6 @@
   },
   "1ciqs27j9eg": {
    "s": "简介",
-   "f": [
-    "src/apps/podcast/view.jsx"
-   ]
-  },
-  "1kno315v7q3": {
-   "s": "语言",
    "f": [
     "src/apps/podcast/view.jsx"
    ]

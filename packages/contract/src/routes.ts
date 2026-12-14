@@ -259,7 +259,7 @@ export const SHIPPED_APPS: ReadonlyMap<string, string> = new Map([
   ["post", "发布"],
   ["role", "身份组"],
   ["spaces", "空间"],
-  ["who", "who"],
+  ["who", "Who"],
   ["zutalk", "ZuTalk"],
 ]);
 

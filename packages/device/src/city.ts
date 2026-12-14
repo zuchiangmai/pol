@@ -78,7 +78,7 @@ export class CityService extends Service implements AppFacing, AppCity {
 
   static readonly Config = fields<CityConfig>({
     city: field.string(""),
-    label: field.string("本城"),
+    label: field.string("This city"),
     freshMs: field.volatile(field.integer(0, 3_600_000, 5_000)),
   });
 
