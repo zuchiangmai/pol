@@ -321,7 +321,7 @@ export async function opfsWorld(): Promise<World> {
     auxOpen: (name) => (name !== undefined ? (auxHeld.get(name) ?? 0) : [...auxHeld.values()].reduce((s, n) => s + n, 0)),
     env: (page = new Page()) => ({
       locks: world.locks,
-      createWorker,
+      createWorker: createWorkerFor(page),
       createChannel: makeChannelFor(page),
       page,
       startMs: 1_500,
@@ -329,7 +329,7 @@ export async function opfsWorld(): Promise<World> {
     }),
     auxEnv: (page = new Page()) => ({
       locks: world.locks,
-      createWorker: createAuxWorker,
+      createWorker: createAuxWorkerFor(page),
       createChannel: makeChannelFor(page),
       page,
       startMs: 1_500,
@@ -348,9 +348,15 @@ export async function opfsWorld(): Promise<World> {
     },
   };
 
-  const createWorker = (): OpfsWorkerLike => {
+  const createWorkerFor = (page: Page) => (): OpfsWorkerLike => {
     let holds = false;
     let gone = false;
+    const workerChannels = new Set<Channel>();
+    const makeWorkerChannel = (channel: string): OpfsChannelLike => {
+      const ch = makeChannelFor(page)(channel);
+      workerChannels.add(ch);
+      return ch;
+    };
     const scope: WorkerScopeLike = {
       onmessage: null,
       postMessage(message: OpfsWorkerResponse) {
@@ -374,6 +380,8 @@ export async function opfsWorld(): Promise<World> {
       terminate() {
         if (gone) return;
         gone = true;
+        for (const ch of workerChannels) ch.close();
+        workerChannels.clear();
         if (holds) world.open -= 1;
         holds = false;
       },
@@ -404,13 +412,20 @@ export async function opfsWorld(): Promise<World> {
         lot: 250,
       }),
       now: () => world.now,
+      createChannel: makeWorkerChannel,
     });
     return worker;
   };
 
-  const createAuxWorker = (): AuxWorkerLike => {
+  const createAuxWorkerFor = (page: Page) => (): AuxWorkerLike => {
     let heldName: string | undefined;
     let gone = false;
+    const workerChannels = new Set<Channel>();
+    const makeWorkerChannel = (channel: string): OpfsChannelLike => {
+      const ch = makeChannelFor(page)(channel);
+      workerChannels.add(ch);
+      return ch;
+    };
     const dropHold = (): void => {
       if (heldName === undefined) return;
       const next = (auxHeld.get(heldName) ?? 1) - 1;
@@ -441,6 +456,8 @@ export async function opfsWorld(): Promise<World> {
       terminate() {
         if (gone) return;
         gone = true;
+        for (const ch of workerChannels) ch.close();
+        workerChannels.clear();
         dropHold();
       },
     };
@@ -472,6 +489,7 @@ export async function opfsWorld(): Promise<World> {
       },
       idb: () => (typeof indexedDB === "undefined" ? undefined : indexedDB),
       now: () => world.now,
+      createChannel: makeWorkerChannel,
     });
     return worker;
   };

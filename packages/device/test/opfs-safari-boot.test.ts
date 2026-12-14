@@ -1399,7 +1399,7 @@ test("openKeyringKv recovers IndexedDB mirror when OPFS keyring opens empty with
               inner.onerror = fn;
             },
             postMessage(msg) {
-              if (failNextReplace && msg.kind === "rpc" && msg.op === "keys.replace") {
+              if (failNextReplace && msg.kind === "rpc" && (msg.op === "keys.replace" || msg.op === "keys.batch")) {
                 failNextReplace = false;
                 queueMicrotask(() => {
                   inner.onmessage?.(

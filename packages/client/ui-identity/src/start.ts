@@ -14,6 +14,7 @@ import { type Held, keysHere } from "./keys.ts";
 
 const OPFS_RECORDS_ROOT = "pol-records";
 const OPFS_AUX_ROOT = "pol-sqlite";
+const OPFS_FILE_BLOBS_ROOT = "pol-files-blobs";
 
 function opfsSubdir(dbName: string): string {
   let out = "";
@@ -59,6 +60,30 @@ export interface OpfsPurgeEnv {
   readonly waitMs?: number;
 }
 
+function isBusyOpfsError(err: unknown): boolean {
+  if (err !== null && typeof err === "object" && "name" in err) {
+    const name = String(err.name);
+    if (name === "NoModificationAllowedError" || name === "InvalidStateError") return true;
+  }
+  return err instanceof Error && /NoModificationAllowedError|InvalidStateError|access handle/i.test(err.message);
+}
+
+const PURGE_RETRY_DELAYS_MS = [2, 4, 8, 16] as const;
+
+async function removePurgeEntryWithRetry(dir: OpfsPurgeDirHandle | undefined, name: string): Promise<void> {
+  if (!dir) return;
+  for (let attempt = 0; attempt <= PURGE_RETRY_DELAYS_MS.length; attempt++) {
+    try {
+      await dir.removeEntry(name, { recursive: true });
+      return;
+    } catch (err) {
+      const delay = PURGE_RETRY_DELAYS_MS[attempt];
+      if (!isBusyOpfsError(err) || delay === undefined) return;
+      await new Promise<void>((resolve) => setTimeout(resolve, delay));
+    }
+  }
+}
+
 export async function purgeOpfsAccountRecords(did: string, env: OpfsPurgeEnv = {}): Promise<void> {
   const storage = globalThis.navigator?.storage;
   const getDir = env.getDirectory ?? (typeof storage?.getDirectory === "function" ? () => storage.getDirectory() : undefined);
@@ -67,7 +92,7 @@ export async function purgeOpfsAccountRecords(did: string, env: OpfsPurgeEnv = {
     try {
       const root = await getDir();
       const recordsRoot = await root.getDirectoryHandle(OPFS_RECORDS_ROOT);
-      await recordsRoot.removeEntry(opfsRecordSubdirForDid(did), { recursive: true });
+      await removePurgeEntryWithRetry(recordsRoot, opfsRecordSubdirForDid(did));
     } catch {}
   };
   const locks = env.locks ?? globalThis.navigator?.locks;
@@ -453,18 +478,31 @@ async function purgeOpfsAccountAux(did: string, env: OpfsPurgeEnv = {}): Promise
   const storage = globalThis.navigator?.storage;
   const getDir = env.getDirectory ?? (typeof storage?.getDirectory === "function" ? () => storage.getDirectory() : undefined);
   if (!getDir || did === "") return;
-  let auxRoot: OpfsPurgeDirHandle;
-  let auxNames: string[] = [];
+  let auxRoot: OpfsPurgeDirHandle | undefined;
+  let blobsRoot: OpfsPurgeDirHandle | undefined;
+  const foundNames = new Set<string>();
   try {
     const root = await getDir();
-    auxRoot = await root.getDirectoryHandle(OPFS_AUX_ROOT);
-    if (typeof auxRoot.entries === "function") {
+    auxRoot = await root.getDirectoryHandle(OPFS_AUX_ROOT).catch(() => undefined);
+    blobsRoot = await root.getDirectoryHandle(OPFS_FILE_BLOBS_ROOT).catch(() => undefined);
+    if (!auxRoot && !blobsRoot) return;
+    let scannedAny = false;
+    if (auxRoot && typeof auxRoot.entries === "function") {
+      scannedAny = true;
       for await (const [subdir] of auxRoot.entries()) {
         const dbName = decodeOpfsSubdir(subdir);
-        if (isAccountAuxDb(dbName, did)) auxNames.push(dbName);
+        if (isAccountAuxDb(dbName, did)) foundNames.add(dbName);
       }
-    } else {
-      auxNames = [`pol-files:${did}`, `pol-data:${did}`, `pol-data:${did}:personal`];
+    }
+    if (blobsRoot && typeof blobsRoot.entries === "function") {
+      scannedAny = true;
+      for await (const [subdir] of blobsRoot.entries()) {
+        const dbName = decodeOpfsSubdir(subdir);
+        if (isAccountAuxDb(dbName, did)) foundNames.add(dbName);
+      }
+    }
+    if (!scannedAny) {
+      for (const name of [`pol-files:${did}`, `pol-data:${did}`, `pol-data:${did}:personal`]) foundNames.add(name);
     }
   } catch {
     return;
@@ -472,11 +510,11 @@ async function purgeOpfsAccountAux(did: string, env: OpfsPurgeEnv = {}): Promise
   const locks = env.locks ?? globalThis.navigator?.locks;
   const waitMs = env.waitMs ?? 5_000;
   await Promise.all(
-    auxNames.map(async (dbName) => {
+    [...foundNames].map(async (dbName) => {
+      const sub = opfsSubdir(dbName);
       const remove = async (): Promise<void> => {
-        try {
-          await auxRoot.removeEntry(opfsSubdir(dbName), { recursive: true });
-        } catch {}
+        await removePurgeEntryWithRetry(auxRoot, sub);
+        await removePurgeEntryWithRetry(blobsRoot, sub);
       };
       if (!locks) return remove();
       const gaveUp = new AbortController();

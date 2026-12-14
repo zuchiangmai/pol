@@ -61,39 +61,51 @@ export interface OpfsSyncWriteResponse {
   readonly ok: boolean;
 }
 
+interface CheckpointLockManagerLike {
+  request(
+    name: string,
+    options: { readonly ifAvailable?: boolean; readonly signal?: AbortSignal },
+    callback: (lock: object | null) => Promise<unknown> | unknown,
+  ): Promise<unknown>;
+}
+
 interface CheckpointOpfsOptions {
   readonly getRoot?: (() => Promise<OpfsDirLike | undefined>) | undefined;
   readonly createSyncWorker?: (() => OpfsSyncWriteWorkerLike | undefined) | undefined;
+  readonly locks?: CheckpointLockManagerLike | undefined;
 }
 
 export const checkpointFileName = (key: string): string => `${toHex(sha256(utf8(key)))}.drisl`;
 
 const SYNC_WRITE_WORKER_SOURCE = `
-self.onmessage = async (event) => {
-  const { id, path, bytes } = event.data;
-  let handle;
-  try {
-    let dir = await navigator.storage.getDirectory();
-    for (let i = 0; i < path.length - 1; i++) {
-      dir = await dir.getDirectoryHandle(path[i], { create: true });
+let queue = Promise.resolve();
+self.onmessage = (event) => {
+  queue = queue.then(async () => {
+    const { id, path, bytes } = event.data;
+    let handle;
+    try {
+      let dir = await navigator.storage.getDirectory();
+      for (let i = 0; i < path.length - 1; i++) {
+        dir = await dir.getDirectoryHandle(path[i], { create: true });
+      }
+      const file = await dir.getFileHandle(path[path.length - 1], { create: true });
+      handle = await file.createSyncAccessHandle();
+      await handle.truncate(0);
+      const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      await handle.write(view, { at: 0 });
+      await handle.flush();
+      await handle.close();
+      handle = undefined;
+      self.postMessage({ id, ok: true });
+    } catch {
+      if (handle) {
+        try {
+          await handle.close();
+        } catch {}
+      }
+      self.postMessage({ id, ok: false });
     }
-    const file = await dir.getFileHandle(path[path.length - 1], { create: true });
-    handle = await file.createSyncAccessHandle();
-    await handle.truncate(0);
-    const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    await handle.write(view, { at: 0 });
-    await handle.flush();
-    await handle.close();
-    handle = undefined;
-    self.postMessage({ id, ok: true });
-  } catch {
-    if (handle) {
-      try {
-        await handle.close();
-      } catch {}
-    }
-    self.postMessage({ id, ok: false });
-  }
+  });
 };
 `;
 
@@ -268,6 +280,7 @@ export class CheckpointOpfs {
   private readonly getRootFn: () => Promise<OpfsDirLike | undefined>;
   private readonly customRoot: boolean;
   private readonly createSyncWorkerFn: (() => OpfsSyncWriteWorkerLike | undefined) | undefined;
+  private readonly locks: CheckpointLockManagerLike | undefined;
   private readonly keyQueues = new Map<string, Promise<void>>();
   private readonly pendingWorkerWrites = new Map<number, (ok: boolean) => void>();
   private clearGate: Promise<void> = Promise.resolve();
@@ -282,6 +295,13 @@ export class CheckpointOpfs {
     this.customRoot = typeof options.getRoot === "function";
     this.getRootFn = options.getRoot ?? defaultGetRoot;
     this.createSyncWorkerFn = options.createSyncWorker;
+    this.locks = options.locks ?? globalThis.navigator?.locks;
+  }
+
+  private withStoreLock<T>(run: () => Promise<T>): Promise<T> {
+    const locks = this.locks;
+    if (!locks) return run();
+    return locks.request(`pol-checkpoint:${this.storeSubdir}`, {}, () => run()) as Promise<T>;
   }
 
   private async root(): Promise<OpfsDirLike | undefined> {
@@ -317,7 +337,10 @@ export class CheckpointOpfs {
       .then(() => gate)
       .then(() => {
         if (this.closed || startEpoch !== this.epoch) return fallback;
-        return run(startEpoch);
+        return this.withStoreLock(() => {
+          if (this.closed || startEpoch !== this.epoch) return Promise.resolve(fallback);
+          return run(startEpoch);
+        });
       });
     const tail = task.then(
       () => undefined,
@@ -439,7 +462,23 @@ export class CheckpointOpfs {
     });
   }
 
-  private writeBytes(bucket: Bucket, key: string, bytes: Uint8Array): Promise<boolean> {
+  private async readExistingInDir(dir: OpfsDirLike, fileName: string): Promise<Uint8Array | undefined> {
+    try {
+      const existingHandle = await dir.getFileHandle(fileName);
+      const file = await existingHandle.getFile();
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      return bytes.byteLength > 0 ? bytes : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private writeBytes(
+    bucket: Bucket,
+    key: string,
+    bytes: Uint8Array,
+    shouldSkip?: (existingBytes: Uint8Array) => boolean,
+  ): Promise<boolean> {
     const fileName = checkpointFileName(key);
     return this.serializeKey(
       bucket,
@@ -448,6 +487,11 @@ export class CheckpointOpfs {
         if (this.closed || startEpoch !== this.epoch) return false;
         const dir = await this.bucketDir(bucket, true);
         if (!dir || this.closed || startEpoch !== this.epoch) return false;
+        if (shouldSkip) {
+          const existingBytes = await this.readExistingInDir(dir, fileName);
+          if (this.closed || startEpoch !== this.epoch) return false;
+          if (existingBytes && shouldSkip(existingBytes)) return false;
+        }
         let fileHandle: OpfsFileHandleLike;
         try {
           fileHandle = await dir.getFileHandle(fileName, { create: true });
@@ -514,7 +558,24 @@ export class CheckpointOpfs {
   putUnit(row: UnitSnapshotRow): Promise<boolean> {
     const bytes = encodeUnitRow(row);
     if (!bytes) return Promise.resolve(false);
-    return this.writeBytes(UNITS_DIR, row.unitId, bytes);
+    const nextVersion = Math.trunc(row.version);
+    const nextSeq = Math.trunc(row.watermarkSeq);
+    return this.writeBytes(UNITS_DIR, row.unitId, bytes, (existingBytes) => {
+      try {
+        const existing = parseUnitRow(decode(existingBytes));
+        return Boolean(
+          existing &&
+            existing.unitId === row.unitId &&
+            existing.dbEpoch === row.dbEpoch &&
+            existing.fingerprint === row.fingerprint &&
+            existing.version === nextVersion &&
+            existing.readsHash === row.readsHash &&
+            existing.watermarkSeq > nextSeq,
+        );
+      } catch {
+        return false;
+      }
+    });
   }
 
   async deleteUnit(unitId: string): Promise<void> {
@@ -537,7 +598,15 @@ export class CheckpointOpfs {
   async putCity(row: CityCheckpoint): Promise<void> {
     const bytes = encodeCityRow(row);
     if (!bytes) return;
-    await this.writeBytes(CITIES_DIR, row.did, bytes);
+    const nextUpdatedAt = Math.trunc(row.updatedAt);
+    await this.writeBytes(CITIES_DIR, row.did, bytes, (existingBytes) => {
+      try {
+        const existing = parseCityRow(decode(existingBytes));
+        return Boolean(existing && existing.did === row.did && existing.dbEpoch === row.dbEpoch && existing.updatedAt > nextUpdatedAt);
+      } catch {
+        return false;
+      }
+    });
   }
 
   async deleteCity(did: string): Promise<void> {
@@ -551,13 +620,16 @@ export class CheckpointOpfs {
     const next = this.clearGate.then(async () => {
       await Promise.allSettled(inflight);
       if (this.closed) return;
-      const root = await this.root();
-      if (!root || this.closed) return;
-      try {
-        const recordsRoot = await root.getDirectoryHandle(OPFS_RECORDS_ROOT);
-        const storeDir = await recordsRoot.getDirectoryHandle(this.storeSubdir);
-        await storeDir.removeEntry(CHECKPOINTS_DIR, { recursive: true });
-      } catch {}
+      await this.withStoreLock(async () => {
+        if (this.closed) return;
+        const root = await this.root();
+        if (!root || this.closed) return;
+        try {
+          const recordsRoot = await root.getDirectoryHandle(OPFS_RECORDS_ROOT);
+          const storeDir = await recordsRoot.getDirectoryHandle(this.storeSubdir);
+          await storeDir.removeEntry(CHECKPOINTS_DIR, { recursive: true });
+        } catch {}
+      });
     });
     this.clearGate = next;
     await next;

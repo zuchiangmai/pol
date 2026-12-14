@@ -1,10 +1,15 @@
 import { POD_ACCOUNT_CHANNEL } from "@pol/contract/pod";
 import { type Cell, cell, type Source } from "@pol/contract/source";
 import type { NegentropyItem } from "@pol/zu";
-import type { OpfsBusMessage, OpfsChannelLike, OpfsDbOp, OpfsWorkerRequest, OpfsWorkerResponse } from "./opfs-rpc.ts";
 import {
-  DELTA_INLINE_BODY_CAP_BYTES,
-  DELTA_INLINE_RECORD_CAP,
+  type OpfsBusMessage,
+  type OpfsChannelLike,
+  type OpfsDbOp,
+  type OpfsWorkerRequest,
+  type OpfsWorkerResponse,
+  packWatchPayload,
+} from "./opfs-rpc.ts";
+import {
   type DeltaEnvelope,
   type DeltaSinceResult,
   type HeldBackRelease,
@@ -111,11 +116,17 @@ export function browserOpfsPage(): OpfsPageLike | undefined {
 const DEFAULT_START_MS = 20_000;
 const DEFAULT_HELLO_MS = 1_500;
 const DEFAULT_RPC_MS = 30_000;
+const STOP_WORKER_SAFETY_MS = 5_000;
 let nextClientSerial = 1;
+
+class SuspendInterrupt extends Error {
+  override name = "SuspendInterrupt";
+}
 
 interface RpcOutcome {
   readonly value: unknown;
   readonly receipt?: MutationReceipt | undefined;
+  readonly watched?: boolean | undefined;
 }
 
 interface PendingRpc {
@@ -149,9 +160,11 @@ export class OpfsRecordDb implements PagedRecordDb {
   readonly coordEnv: MultiTabCoordEnv;
 
   private phase: Phase = "electing";
+  private lifecycleEpoch = 0;
   private started: Promise<void>;
+  private teardown: Promise<void> = Promise.resolve();
   private leaderWorker: OpfsWorkerLike | undefined;
-  private abortStarting: ((reason: Error) => void) | undefined;
+  private abortStarting: ((reason: Error, silent?: boolean) => void) | undefined;
   private workerHandlesBus = false;
   private releaseLeaderLock: (() => void) | undefined;
   private standby: AbortController | undefined;
@@ -161,9 +174,8 @@ export class OpfsRecordDb implements PagedRecordDb {
   private cachedHeldBackKnown = false;
   private cachedHeldBackAt: number | undefined;
   private knownLeader: string | undefined;
-  private heard: ((kind: "leader" | "starting" | "failed", message?: string) => void) | undefined;
+  private heard: ((kind: "leader" | "starting" | "failed" | "suspended", message?: string) => void) | undefined;
   private nextReqId = 1;
-  private suspending: Promise<void> | undefined;
   private closingWorker: Promise<void> | undefined;
   private readonly onBusMsg: (event: MessageEvent) => void;
   private readonly onPageHide: (event: { readonly persisted?: boolean }) => void;
@@ -201,16 +213,13 @@ export class OpfsRecordDb implements PagedRecordDb {
       else this.close();
     };
     this.onPageShow = (event) => {
-      if (event.persisted === true && this.phase === "suspended") this.started = this.elect();
+      if (event.persisted === true) this.resumeFromSuspend();
     };
     this.onFreeze = () => {
       this.suspend();
     };
     this.onResume = () => {
-      if (this.phase === "suspended") {
-        this.started = this.elect();
-        this.started.catch(() => undefined);
-      }
+      this.resumeFromSuspend();
     };
     this.onVisibility = () => {
       if (this.isClosed()) return;
@@ -218,10 +227,7 @@ export class OpfsRecordDb implements PagedRecordDb {
         this.suspend();
         return;
       }
-      if (this.phase === "suspended") {
-        this.started = this.elect();
-        this.started.catch(() => undefined);
-      }
+      this.resumeFromSuspend();
     };
     this.page?.addEventListener("pagehide", this.onPageHide);
     this.page?.addEventListener("pageshow", this.onPageShow);
@@ -229,7 +235,14 @@ export class OpfsRecordDb implements PagedRecordDb {
     this.page?.addEventListener("resume", this.onResume);
     this.page?.addEventListener("visibilitychange", this.onVisibility);
 
-    this.started = this.elect();
+    this.started = this.elect(this.lifecycleEpoch);
+    this.started.catch(() => undefined);
+  }
+
+  private resumeFromSuspend(): void {
+    if (this.phase !== "suspended") return;
+    const epoch = ++this.lifecycleEpoch;
+    this.started = this.elect(epoch);
     this.started.catch(() => undefined);
   }
 
@@ -241,29 +254,46 @@ export class OpfsRecordDb implements PagedRecordDb {
     return this.leaderWorker !== undefined;
   }
 
-  private async elect(): Promise<void> {
+  private staleEpoch(epoch: number): boolean {
+    return this.isClosed() || this.isSuspended() || epoch !== this.lifecycleEpoch;
+  }
+
+  private async elect(epoch: number): Promise<void> {
     this.phase = "electing";
     this.knownLeader = undefined;
-    if (this.suspending) await this.suspending;
-    if (this.isClosed() || this.isSuspended()) return;
+    await this.teardown;
+    if (this.staleEpoch(epoch)) return;
     if (!this.locks) {
-      await this.startLeaderWorker();
+      try {
+        await this.startLeaderWorker(epoch);
+      } catch (err) {
+        if (err instanceof SuspendInterrupt || this.isSuspended() || epoch !== this.lifecycleEpoch) return;
+        throw err;
+      }
       return;
     }
-    const acquired = await new Promise<boolean>((resolve, reject) => {
+    const outcome = await new Promise<"leader" | "busy" | "suspended">((resolve, reject) => {
       void this.locks
         ?.request(`pol-opfs-lock:${this.name}`, { ifAvailable: true }, (lock) => {
           if (!lock) {
-            resolve(false);
+            resolve("busy");
+            return undefined;
+          }
+          if (this.staleEpoch(epoch)) {
+            resolve("suspended");
             return undefined;
           }
           return new Promise<void>((release) => {
             this.releaseLeaderLock = release;
-            this.startLeaderWorker().then(
-              () => resolve(true),
+            this.startLeaderWorker(epoch).then(
+              () => resolve("leader"),
               (err: unknown) => {
                 if (this.releaseLeaderLock === release) this.releaseLeaderLock = undefined;
                 release();
+                if (err instanceof SuspendInterrupt || this.isSuspended() || epoch !== this.lifecycleEpoch) {
+                  resolve("suspended");
+                  return;
+                }
                 reject(err instanceof Error ? err : new Error(String(err)));
               },
             );
@@ -271,15 +301,20 @@ export class OpfsRecordDb implements PagedRecordDb {
         })
         .catch(reject);
     });
-    if (acquired) return;
+    if (outcome === "leader" || outcome === "suspended") return;
     if (this.isClosed()) throw new Error("OPFS RecordDb is closed");
+    if (this.staleEpoch(epoch)) return;
     this.phase = "follower";
-    this.queueStandbyPromotion();
-    await this.awaitLeader();
+    this.queueStandbyPromotion(epoch);
+    await this.awaitLeader(epoch);
   }
 
-  private awaitLeader(): Promise<void> {
+  private awaitLeader(epoch: number): Promise<void> {
     return new Promise<void>((resolve, reject) => {
+      if (this.staleEpoch(epoch)) {
+        resolve();
+        return;
+      }
       let timer: ReturnType<typeof setTimeout> | undefined;
       const finish = (err?: Error): void => {
         if (timer !== undefined) clearTimeout(timer);
@@ -289,10 +324,13 @@ export class OpfsRecordDb implements PagedRecordDb {
       };
       const arm = (ms: number): void => {
         if (timer !== undefined) clearTimeout(timer);
-        timer = setTimeout(() => finish(new Error("no OPFS leader answered")), ms);
+        timer = setTimeout(() => {
+          if (this.isSuspended() || epoch !== this.lifecycleEpoch) finish();
+          else finish(new Error("no OPFS leader answered"));
+        }, ms);
       };
       this.heard = (kind, message) => {
-        if (kind === "leader") finish();
+        if (kind === "leader" || kind === "suspended") finish();
         else if (kind === "starting") arm(this.startMs);
         else finish(new Error(`the OPFS leader could not open: ${message ?? ""}`));
       };
@@ -302,31 +340,31 @@ export class OpfsRecordDb implements PagedRecordDb {
     });
   }
 
-  private queueStandbyPromotion(): void {
-    if (!this.locks || this.isClosed()) return;
+  private queueStandbyPromotion(epoch: number): void {
+    if (!this.locks || this.staleEpoch(epoch)) return;
     const standby = new AbortController();
     this.standby = standby;
     void this.locks
       .request(`pol-opfs-lock:${this.name}`, { signal: standby.signal }, (lock) => {
-        if (!lock || this.isClosed() || standby.signal.aborted) return undefined;
+        if (!lock || standby.signal.aborted || this.staleEpoch(epoch)) return undefined;
+        this.heard?.("starting");
+        this.busChannel?.postMessage({ kind: "starting" } satisfies OpfsBusMessage);
         return new Promise<void>((release) => {
           this.releaseLeaderLock = release;
-          this.heard?.("starting");
-          const starting: OpfsBusMessage = { kind: "starting" };
-          this.busChannel?.postMessage(starting);
-          this.startLeaderWorker().then(
+          this.startLeaderWorker(epoch).then(
             () => {
               this.heard?.("leader");
             },
             (err: unknown) => {
               if (this.releaseLeaderLock === release) this.releaseLeaderLock = undefined;
               release();
+              if (err instanceof SuspendInterrupt || this.staleEpoch(epoch)) return;
               if (this.heard) {
                 this.heard("failed", err instanceof Error ? err.message : String(err));
                 return;
               }
-              if (!this.isClosed() && this.phase === "follower") {
-                setTimeout(() => this.queueStandbyPromotion(), 1_000);
+              if (this.phase === "follower") {
+                setTimeout(() => this.queueStandbyPromotion(epoch), 1_000);
               }
             },
           );
@@ -335,8 +373,9 @@ export class OpfsRecordDb implements PagedRecordDb {
       .catch(() => {});
   }
 
-  private startLeaderWorker(): Promise<void> {
+  private startLeaderWorker(epoch: number): Promise<void> {
     if (this.isClosed()) return Promise.reject(new Error("OPFS RecordDb is closed"));
+    if (this.isSuspended() || epoch !== this.lifecycleEpoch) return Promise.reject(new SuspendInterrupt());
     if (this.leaderWorker) return Promise.resolve();
 
     return new Promise<void>((resolve, reject) => {
@@ -349,13 +388,13 @@ export class OpfsRecordDb implements PagedRecordDb {
       }
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const fail = (err: Error): void => {
+      const fail = (err: Error, silent = false): void => {
         if (settled) return;
         settled = true;
         if (this.abortStarting === fail) this.abortStarting = undefined;
         if (timer !== undefined) clearTimeout(timer);
         worker.terminate();
-        if (!this.isClosed()) {
+        if (!silent && !this.isClosed() && !this.isSuspended()) {
           const message: OpfsBusMessage = { kind: "failed", message: err.message };
           this.busChannel?.postMessage(message);
         }
@@ -373,7 +412,7 @@ export class OpfsRecordDb implements PagedRecordDb {
         if (msg.kind === "progress") {
           if (!settled) {
             arm();
-            if (!this.isClosed()) {
+            if (!this.isClosed() && !this.isSuspended()) {
               const starting: OpfsBusMessage = { kind: "starting" };
               this.busChannel?.postMessage(starting);
             }
@@ -385,9 +424,14 @@ export class OpfsRecordDb implements PagedRecordDb {
           settled = true;
           if (this.abortStarting === fail) this.abortStarting = undefined;
           if (timer !== undefined) clearTimeout(timer);
-          if (this.isClosed() || this.phase === "suspended") {
+          if (this.isClosed()) {
             worker.terminate();
             reject(new Error("OPFS RecordDb is closed"));
+            return;
+          }
+          if (this.isSuspended() || epoch !== this.lifecycleEpoch) {
+            worker.terminate();
+            reject(new SuspendInterrupt());
             return;
           }
           this.leaderWorker = worker;
@@ -413,7 +457,7 @@ export class OpfsRecordDb implements PagedRecordDb {
           const waiter = this.workerPending.get(msg.id);
           if (!waiter) return;
           this.workerPending.delete(msg.id);
-          if (msg.ok) waiter.resolve({ value: msg.value, receipt: msg.receipt });
+          if (msg.ok) waiter.resolve({ value: msg.value, receipt: msg.receipt, watched: msg.watched });
           else waiter.reject(new Error(msg.message));
         }
       };
@@ -446,9 +490,9 @@ export class OpfsRecordDb implements PagedRecordDb {
     const release = this.releaseLeaderLock;
     this.releaseLeaderLock = undefined;
     release?.();
-    if (this.isClosed()) return;
+    if (this.isClosed() || this.isSuspended()) return;
     this.phase = "follower";
-    this.queueStandbyPromotion();
+    this.queueStandbyPromotion(this.lifecycleEpoch);
   }
 
   private handleBusMessage(raw: unknown): void {
@@ -457,6 +501,11 @@ export class OpfsRecordDb implements PagedRecordDb {
 
     if (msg.kind === "hello") {
       if (this.leaderWorker) {
+        if (this.page?.hidden === true) {
+          this.busChannel?.postMessage({ kind: "starting" } satisfies OpfsBusMessage);
+          this.suspend();
+          return;
+        }
         const leader: OpfsBusMessage = { kind: "leader", leaderId: this.clientId };
         this.busChannel?.postMessage(leader);
       } else if (this.releaseLeaderLock) {
@@ -501,7 +550,7 @@ export class OpfsRecordDb implements PagedRecordDb {
       const { clientId, reqId, op } = msg;
       const args = Array.isArray(msg.args) ? msg.args : [];
       void this.callWorkerWithReceipt(op, args).then(
-        ({ value, receipt }) => {
+        ({ value, receipt, watched }) => {
           const reply: OpfsBusMessage = {
             kind: "follower-res",
             clientId,
@@ -509,10 +558,12 @@ export class OpfsRecordDb implements PagedRecordDb {
             ok: true,
             value,
             ...(receipt === undefined ? {} : { receipt }),
+            ...(watched ? { watched: true } : {}),
           };
           this.busChannel?.postMessage(reply);
         },
         (err: unknown) => {
+          if (err instanceof SuspendInterrupt || !this.leaderWorker || this.isClosed() || this.isSuspended()) return;
           const reply: OpfsBusMessage = {
             kind: "follower-res",
             clientId,
@@ -533,7 +584,7 @@ export class OpfsRecordDb implements PagedRecordDb {
       this.followerPending.delete(msg.reqId);
       if (pending.timer !== undefined) clearTimeout(pending.timer);
       if (msg.ok === true) {
-        pending.resolve({ value: msg.value, receipt: msg.receipt });
+        pending.resolve({ value: msg.value, receipt: msg.receipt, watched: msg.watched });
       } else {
         const errText = (raw as { message?: unknown }).message;
         pending.reject(new Error(typeof errText === "string" ? errText : "Follower RPC failed"));
@@ -548,11 +599,11 @@ export class OpfsRecordDb implements PagedRecordDb {
 
   private callWorkerWithReceipt(op: OpfsDbOp, args: readonly unknown[]): Promise<RpcOutcome> {
     const worker = this.leaderWorker;
-    if (!worker) return Promise.reject(new Error("Leader Worker is not active"));
+    if (!worker) return Promise.reject(new SuspendInterrupt());
     const id = this.nextReqId++;
     return new Promise((resolve, reject) => {
       this.workerPending.set(id, { op, args, resolve, reject });
-      worker.postMessage({ kind: "rpc", id, op, args });
+      worker.postMessage({ kind: "rpc", id, op, args, clientId: this.clientId });
     });
   }
 
@@ -570,12 +621,33 @@ export class OpfsRecordDb implements PagedRecordDb {
     });
   }
 
-  private async callWithReceipt<T>(op: OpfsDbOp, ...args: unknown[]): Promise<{ readonly value: T; readonly receipt?: MutationReceipt }> {
-    await this.started;
-    if (this.isClosed()) throw new Error("OPFS RecordDb is closed");
-    if (this.phase === "suspended") await this.whenShown();
-    const outcome = this.leaderWorker ? await this.callWorkerWithReceipt(op, args) : await this.callLeaderOverBusWithReceipt(op, args);
-    return { value: outcome.value as T, ...(outcome.receipt === undefined ? {} : { receipt: outcome.receipt }) };
+  private async callWithReceipt<T>(
+    op: OpfsDbOp,
+    ...args: unknown[]
+  ): Promise<{ readonly value: T; readonly receipt?: MutationReceipt; readonly watched?: boolean }> {
+    for (;;) {
+      await this.started;
+      if (this.isClosed()) throw new Error("OPFS RecordDb is closed");
+      if (this.phase === "suspended") {
+        await this.whenShown();
+        continue;
+      }
+      if (this.phase === "electing") {
+        await this.started;
+        continue;
+      }
+      try {
+        const outcome = this.leaderWorker ? await this.callWorkerWithReceipt(op, args) : await this.callLeaderOverBusWithReceipt(op, args);
+        return {
+          value: outcome.value as T,
+          ...(outcome.receipt === undefined ? {} : { receipt: outcome.receipt }),
+          ...(outcome.watched ? { watched: true } : {}),
+        };
+      } catch (err) {
+        if (err instanceof SuspendInterrupt && !this.isClosed()) continue;
+        throw err;
+      }
+    }
   }
 
   private async call<T>(op: OpfsDbOp, ...args: unknown[]): Promise<T> {
@@ -583,6 +655,11 @@ export class OpfsRecordDb implements PagedRecordDb {
   }
 
   private whenShown(): Promise<void> {
+    if (this.phase !== "suspended")
+      return this.started.then(
+        () => undefined,
+        () => undefined,
+      );
     return new Promise<void>((resolve) => {
       const done = (): void => {
         this.page?.removeEventListener("pageshow", shown);
@@ -615,18 +692,9 @@ export class OpfsRecordDb implements PagedRecordDb {
     return this.phase === "suspended";
   }
 
-  private notifyPeers(cids: readonly string[], removed?: readonly (readonly [string, StoredRecord])[]): void {
-    if (cids.length === 0) return;
-    if (removed && removed.length > 0) {
-      this.watchChannel?.postMessage({ cids: [...cids], removed });
-      return;
-    }
-    if (cids.length === 1) this.watchChannel?.postMessage(cids[0]);
-    else this.watchChannel?.postMessage([...cids]);
-  }
-
   private broadcastDelta(
     receipt: MutationReceipt | undefined,
+    watched: boolean | undefined,
     cids: readonly string[],
     inlineRecords?: readonly StoredRecord[],
     inlineBodies?: readonly (readonly [cid: string, bytes: Uint8Array])[],
@@ -637,48 +705,9 @@ export class OpfsRecordDb implements PagedRecordDb {
       this.cachedHeldBackKnown = true;
       this.cachedHeldBackAt = receipt.nextHeldBackAt;
     }
-    if (cids.length === 0 || !this.watchChannel) return;
-    if (!receipt) {
-      this.notifyPeers(cids, removed);
-      return;
-    }
-    let truncated = receipt.truncated === true;
-    let records: readonly StoredRecord[] | undefined;
-    if (!truncated && inlineRecords && inlineRecords.length > 0) {
-      if (inlineRecords.length <= DELTA_INLINE_RECORD_CAP) {
-        records = inlineRecords;
-      } else {
-        truncated = true;
-      }
-    }
-    let bodies: (readonly [cid: string, bytes: Uint8Array])[] | undefined;
-    if (!truncated && inlineBodies && inlineBodies.length > 0) {
-      const fit: (readonly [cid: string, bytes: Uint8Array])[] = [];
-      let bytesSum = 0;
-      for (const pair of inlineBodies) {
-        if (bytesSum + pair[1].byteLength > DELTA_INLINE_BODY_CAP_BYTES) {
-          truncated = true;
-          break;
-        }
-        bytesSum += pair[1].byteLength;
-        fit.push(pair);
-      }
-      if (fit.length > 0) bodies = fit;
-    }
-    const envelope: DeltaEnvelope = {
-      kind: "delta",
-      dbEpoch: receipt.dbEpoch,
-      seqFrom: receipt.seqFrom,
-      seqTo: receipt.seqTo,
-      cids: [...cids],
-      ...(records ? { records } : {}),
-      ...(bodies ? { bodies } : {}),
-      ...(removed && removed.length > 0 ? { removed } : {}),
-      ...(!truncated && receipt.pathWinners && receipt.pathWinners.length > 0 ? { pathWinners: receipt.pathWinners } : {}),
-      nextHeldBackAt: receipt.nextHeldBackAt,
-      ...(truncated ? { truncated: true as const } : {}),
-    };
-    this.watchChannel.postMessage(envelope);
+    if (watched === true || cids.length === 0 || !this.watchChannel) return;
+    const payload = packWatchPayload(receipt, cids, inlineRecords, inlineBodies, removed);
+    if (payload !== undefined) this.watchChannel.postMessage(payload);
   }
 
   lastReceipt(): MutationReceipt | undefined {
@@ -749,12 +778,13 @@ export class OpfsRecordDb implements PagedRecordDb {
   }
 
   async releaseHeldBack(nowMs: number): Promise<HeldBackRelease> {
-    const { value: res, receipt } = await this.callWithReceipt<HeldBackRelease>("releaseHeldBack", nowMs);
+    const { value: res, receipt, watched } = await this.callWithReceipt<HeldBackRelease>("releaseHeldBack", nowMs);
     this.cachedHeldBackKnown = true;
     this.cachedHeldBackAt = res.nextReleaseAt;
     if (res.released.length > 0) {
       this.broadcastDelta(
         receipt,
+        watched,
         res.released.map((r) => r.cid),
         res.released,
       );
@@ -763,10 +793,11 @@ export class OpfsRecordDb implements PagedRecordDb {
   }
 
   async purgeForeign(cityDid: string, keepAuthorDid: string, nowMs?: number): Promise<PurgeForeignResult> {
-    const { value: res, receipt } = await this.callWithReceipt<PurgeForeignResult>("purgeForeign", cityDid, keepAuthorDid, nowMs);
+    const { value: res, receipt, watched } = await this.callWithReceipt<PurgeForeignResult>("purgeForeign", cityDid, keepAuthorDid, nowMs);
     if (res.removed.length > 0) {
       this.broadcastDelta(
         receipt,
+        watched,
         res.removed.map((r) => r.cid),
         undefined,
         undefined,
@@ -782,10 +813,11 @@ export class OpfsRecordDb implements PagedRecordDb {
     keepAuthorDid: string,
     nowMs?: number,
   ): Promise<PurgeForeignResult> {
-    const { value: res, receipt } = await this.callWithReceipt<PurgeForeignResult>("forgetSets", idle, kept, keepAuthorDid, nowMs);
+    const { value: res, receipt, watched } = await this.callWithReceipt<PurgeForeignResult>("forgetSets", idle, kept, keepAuthorDid, nowMs);
     if (res.removed.length > 0) {
       this.broadcastDelta(
         receipt,
+        watched,
         res.removed.map((r) => r.cid),
         undefined,
         undefined,
@@ -815,26 +847,26 @@ export class OpfsRecordDb implements PagedRecordDb {
   }
 
   async putRecord(record: StoredRecord, nowMs?: number): Promise<void> {
-    const { receipt } = await this.callWithReceipt<void>("putRecord", record, nowMs);
-    this.broadcastDelta(receipt, [record.cid], [record]);
+    const { receipt, watched } = await this.callWithReceipt<void>("putRecord", record, nowMs);
+    this.broadcastDelta(receipt, watched, [record.cid], [record]);
   }
 
   async putAll(batch: StoredBatch, nowMs?: number): Promise<void> {
-    const { receipt } = await this.callWithReceipt<void>("putAll", batch, nowMs);
+    const { receipt, watched } = await this.callWithReceipt<void>("putAll", batch, nowMs);
     const allRecords = receipt?.extraRecords ? [...batch.records, ...receipt.extraRecords] : batch.records;
     const cids = new Set(allRecords.map((r) => r.cid));
-    if (cids.size === 0 && batch.bodies.length > 0 && !receipt && this.watchChannel) {
+    if (cids.size === 0 && batch.bodies.length > 0 && !receipt && watched !== true && this.watchChannel) {
       const named = await this.naming(batch.bodies.map(([cid]) => cid));
       for (const list of named.values()) {
         for (const cid of list) cids.add(cid);
       }
     }
-    this.broadcastDelta(receipt, [...cids], allRecords, batch.bodies);
+    this.broadcastDelta(receipt, watched, [...cids], allRecords, batch.bodies);
   }
 
   async deleteRecord(cid: string, nowMs?: number): Promise<void> {
-    const { receipt } = await this.callWithReceipt<void>("deleteRecord", cid, nowMs);
-    this.broadcastDelta(receipt, [cid], undefined, undefined, receipt?.removed);
+    const { receipt, watched } = await this.callWithReceipt<void>("deleteRecord", cid, nowMs);
+    this.broadcastDelta(receipt, watched, [cid], undefined, undefined, receipt?.removed);
   }
 
   async record(cid: string): Promise<StoredRecord | undefined> {
@@ -895,7 +927,9 @@ export class OpfsRecordDb implements PagedRecordDb {
     const channel = this.watchChannel;
     if (!channel) return () => {};
     const heard = (event: MessageEvent): void => {
-      const parsed = parseWatchMessage(event.data);
+      const raw: unknown = event.data;
+      if (raw !== null && typeof raw === "object" && (raw as { origin?: unknown }).origin === this.clientId) return;
+      const parsed = parseWatchMessage(raw);
       if (!parsed) return;
       if (parsed.delta) {
         this.cachedHeldBackKnown = true;
@@ -909,21 +943,23 @@ export class OpfsRecordDb implements PagedRecordDb {
 
   private suspend(): void {
     if (this.isClosed() || this.phase === "suspended") return;
+    this.lifecycleEpoch += 1;
     this.phase = "suspended";
     this.cachedHeldBackKnown = false;
     this.leadsCell.set(false);
     this.standby?.abort();
     this.standby = undefined;
-    const work = this.stopWorker().finally(() => {
-      if (this.suspending === work) this.suspending = undefined;
-    });
-    this.suspending = work;
+    this.heard?.("suspended");
+    this.teardown = this.teardown.then(() => this.stopWorker("suspend"));
   }
 
-  private stopWorker(): Promise<void> {
+  private stopWorker(mode: "suspend" | "close"): Promise<void> {
     const abort = this.abortStarting;
     this.abortStarting = undefined;
-    if (abort) abort(new Error("OPFS RecordDb closed"));
+    if (abort) {
+      if (mode === "suspend") abort(new SuspendInterrupt(), true);
+      else abort(new Error("OPFS RecordDb closed"), false);
+    }
     const worker = this.leaderWorker;
     this.leaderWorker = undefined;
     this.workerHandlesBus = false;
@@ -935,17 +971,21 @@ export class OpfsRecordDb implements PagedRecordDb {
       return Promise.resolve();
     }
     return new Promise<void>((resolve) => {
+      let done = false;
       const prevHandler = worker.onmessage;
       const finish = (): void => {
+        if (done) return;
+        done = true;
         worker.terminate();
+        const reason = mode === "suspend" ? new SuspendInterrupt() : new Error("OPFS RecordDb closed");
         for (const [id, waiter] of this.workerPending) {
           this.workerPending.delete(id);
-          waiter.reject(new Error("OPFS RecordDb closed"));
+          waiter.reject(reason);
         }
         releaseLock?.();
         resolve();
       };
-      const safetyTimer = setTimeout(finish, 1_500);
+      const safetyTimer = setTimeout(finish, STOP_WORKER_SAFETY_MS);
       worker.onmessage = (event: MessageEvent<OpfsWorkerResponse>) => {
         prevHandler?.(event);
         if (event.data?.kind === "closed") {
@@ -964,6 +1004,7 @@ export class OpfsRecordDb implements PagedRecordDb {
 
   closeAsync(): Promise<void> {
     if (this.closingWorker) return this.closingWorker;
+    this.lifecycleEpoch += 1;
     this.phase = "closed";
     this.cachedHeldBackKnown = false;
     this.leadsCell.set(false);
@@ -985,7 +1026,8 @@ export class OpfsRecordDb implements PagedRecordDb {
       if (pending.timer !== undefined) clearTimeout(pending.timer);
       pending.reject(new Error("OPFS RecordDb closed"));
     }
-    this.closingWorker = this.stopWorker();
+    this.teardown = this.teardown.then(() => this.stopWorker("close"));
+    this.closingWorker = this.teardown;
     return this.closingWorker;
   }
 
