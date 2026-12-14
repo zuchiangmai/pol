@@ -28,6 +28,7 @@ export interface MaterialsFace {
   readonly setPref: ArchiveFace["setPref"];
   readonly add: ArchiveFace["add"];
   readonly addDeck?: ArchiveFace["addDeck"];
+  readonly composeArticle?: ArchiveFace["composeArticle"];
   readonly card: ArchiveFace["card"];
   readonly preview: ArchiveFace["preview"];
   readonly unpreview: ArchiveFace["unpreview"];
@@ -81,6 +82,7 @@ function Adding({
     setPref,
     add,
     addDeck,
+    composeArticle,
     card,
     preview,
     unpreview,
@@ -108,6 +110,7 @@ function Adding({
       card,
       addItem: add,
       ...(addDeck ? { addDeck } : {}),
+      ...(composeArticle ? { composeArticle } : {}),
       takes: (chanId) => deckTakesOf(w, chanId, t),
       slides: (chanId) => deckSlidesOf(w, chanId),
       readSlide: (sl) => readSlideFile(sl, readBytes),
@@ -123,7 +126,7 @@ function Adding({
       preview,
       unpreview,
     }),
-    [w, names, card, add, addDeck, readBytes, firstPage, loadTapes, transcribeTake, fileUrl, preview, unpreview, t],
+    [w, names, card, add, addDeck, composeArticle, readBytes, firstPage, loadTapes, transcribeTake, fileUrl, preview, unpreview, t],
   );
   const resident = w.residents.includes(w.me);
   return (
@@ -142,10 +145,10 @@ function Adding({
               }),
         );
       }}
-      onSee={(to) => {
+      onSee={(to, href) => {
         close();
         const x = w.chans.get(to);
-        go(x?.kind === "event" ? eventMatsHref(w, x) : chanHrefById(w, to));
+        go(href ?? (x?.kind === "event" ? eventMatsHref(w, x) : chanHrefById(w, to)));
       }}
       tidy={tidyOptions(w, pref, setPref)}
       t={t}

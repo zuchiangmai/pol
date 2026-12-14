@@ -44,6 +44,7 @@ export interface DemosFace
     readonly materials: Source<EventMaterials>;
   };
   readonly grantCityPass: Commands["grantPass"];
+  readonly archiveRecap?: Commands["archiveRecap"];
   revokeCityPass(bot: string): ReturnType<Commands["revokePass"]>;
   open(job: string, output?: string): ReturnType<Commands["open"]>;
   stop(job?: string): ReturnType<Commands["stop"]>;

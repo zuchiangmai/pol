@@ -14,6 +14,10 @@ import { noonInZone, openDay, wall } from "./lib/ev.ts";
 import { clock } from "./lib/tape.ts";
 import type { Shown, T } from "./store.ts";
 
+function publicSource(b: Block | undefined): b is Block {
+  return !!b && b.may.see && b.state === "open" && !b.private && !b.waiting;
+}
+
 export function deckTakesOf(w: Archive, chanId: string, t: T): readonly DeckTakeOption[] {
   const res = queryRecordingOptions(w, {
     ...(chanId ? { channel: chanId } : {}),
@@ -21,7 +25,8 @@ export function deckTakesOf(w: Archive, chanId: string, t: T): readonly DeckTake
     lang: lang(),
     fallbackName: t("Recording"),
   });
-  return res.items.map((item) => ({
+  const recordings = res.items.filter((item) => publicSource(w.blocks.get(item.blockId)));
+  return recordings.map((item) => ({
     id: item.takeId,
     title: item.rawTitle || item.ownName,
     ownName: item.ownName,
@@ -50,7 +55,7 @@ export function deckSlidesOf(w: Archive, chanId: string): readonly ExistingSlide
   const seen = new Set<string>();
   for (const conn of chan.list) {
     const b: Block | undefined = conn.block !== undefined ? w.blocks.get(conn.block) : undefined;
-    if (b?.kind !== "file" || !b.may.see || b.state !== "open") continue;
+    if (!publicSource(b) || b.kind !== "file" || (chan.kind === "event" && b.event !== chanId)) continue;
     const f = b.files?.[0];
     if (!f || seen.has(f.file)) continue;
     const format = presentationFile(f);

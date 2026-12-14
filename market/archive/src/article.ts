@@ -1,12 +1,41 @@
-import { cleanManuscript, fromUtf8, type Manuscript, type ManuscriptPara, utf8 } from "@pol/app-kit";
+import {
+  cleanManuscript,
+  fillTranscriptGaps,
+  fromUtf8,
+  type Infer,
+  type Manuscript,
+  type ManuscriptPara,
+  s,
+  transcriptGaps,
+  utf8,
+} from "@pol/app-kit";
+import type { ArcBlock, ArcTape } from "./model.ts";
 
-export interface ArticleFile extends Manuscript {
+export const captionLines = s.array(s.object({ t: s.int(), d: s.int(), text: s.text(5000), sp: s.string(200) }), 12000);
+
+const Supplement = s.object({ source: s.text(200), segs: captionLines });
+export interface LinkedArticle extends Manuscript {
+  readonly supplement?: Infer<typeof Supplement>;
+}
+
+export interface ArticleFile extends LinkedArticle {
   readonly lang: string;
+}
+
+export function readingTape(deck: ArcBlock, tape: ArcTape | undefined): ArcTape | undefined {
+  if (!tape || tape.reel || !tape.source || tape.id !== deck.take || (tape.text && !tape.segs.length)) return tape;
+  for (const manuscript of deck.articles?.values() ?? []) {
+    const extra = manuscript.supplement;
+    if (!extra || extra.source !== tape.source) continue;
+    const segs = fillTranscriptGaps(tape.segs, extra.segs, transcriptGaps(tape.segs, tape.dur));
+    if (segs.length > tape.segs.length) return { ...tape, segs };
+  }
+  return tape;
 }
 
 const isMap = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
 
-export const articleBytes = (lang: string, article: Manuscript): Uint8Array => utf8(JSON.stringify({ lang, ...article }));
+export const articleBytes = (lang: string, article: LinkedArticle): Uint8Array => utf8(JSON.stringify({ lang, ...article }));
 
 export function readArticle(bytes: Uint8Array): ArticleFile | undefined {
   const text = fromUtf8(bytes);
@@ -19,7 +48,8 @@ export function readArticle(bytes: Uint8Array): ArticleFile | undefined {
   }
   if (!isMap(value) || typeof value.lang !== "string") return undefined;
   const article = cleanManuscript(value);
-  return article ? { lang: value.lang, ...article } : undefined;
+  const supplement = Supplement.is(value.supplement) ? value.supplement : undefined;
+  return article ? { lang: value.lang, ...article, ...(supplement ? { supplement } : {}) } : undefined;
 }
 
 function markedText({ marks, text }: ManuscriptPara): string {

@@ -46,7 +46,7 @@ import {
   verdict,
   withCard,
 } from "./lib/intake.ts";
-import type { DeckBuildInput, Shown, T } from "./store.ts";
+import type { ArchiveFace, ComposedArticle, Shown, T } from "./store.ts";
 import { type DeckTakeOption, TakePick } from "./take-pick.tsx";
 import { TidyFooter, type TidyOptions } from "./tidy.tsx";
 
@@ -65,7 +65,8 @@ export type AddApi = {
   readonly have: (chanId: string) => readonly string[];
   readonly card: (url: string) => Promise<Card | null>;
   readonly addItem: (chanId: string, item: IntakeItem, priv: boolean, credits: CreatorCredits | null) => Promise<unknown>;
-  readonly addDeck?: (chanId: string, input: DeckBuildInput, priv: boolean, credits: CreatorCredits | null) => Promise<string>;
+  readonly addDeck?: ArchiveFace["addDeck"];
+  readonly composeArticle?: ArchiveFace["composeArticle"];
   readonly takes?: (chanId: string) => readonly DeckTakeOption[];
   readonly slides?: (chanId: string) => readonly ExistingSlideOption[];
   readonly readSlide?: (slide: ExistingSlideOption) => Promise<File | null>;
@@ -84,7 +85,7 @@ type AddSheetProps = {
   readonly locked?: boolean;
   readonly onClose: () => void;
   readonly onAdded?: (added: number) => void;
-  readonly onSee: (dest: string) => void;
+  readonly onSee: (dest: string, href?: string) => void;
   readonly initial?: IntakeItem[];
   readonly tidy?: TidyOptions;
   readonly t: T;
@@ -151,15 +152,14 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
   const [quit, setQuit] = useState(false);
   const [mode, setMode] = useState<"items" | "deck">("items");
   const [pasteKind, setPasteKind] = useState<ArchiveTextKind>();
-  const [deckDoc, setDeckDoc] = useState<File | null>(null);
-  const [pickedSlideId, setPickedSlideId] = useState("");
+  const [presentation, setPresentation] = useState<File | string | null>(null);
   const [slideTerms, setSlideTerms] = useState<readonly string[]>([]);
-  const [deckTake, setDeckTake] = useState("");
+  const [chosenTake, setChosenTake] = useState("");
   const [deckAudio, setDeckAudio] = useState<File | null>(null);
-  const [deckTitle, setDeckTitle] = useState("");
+  const [deckTitle, setDeckTitle] = useState<string>();
   const [deckBusy, setDeckBusy] = useState(false);
   const [deckErr, setDeckErr] = useState("");
-  const [deckDone, setDeckDone] = useState(false);
+  const [deckDone, setDeckDone] = useState<ComposedArticle | "uploaded" | null>(null);
   const deckDocPicker = useRef<HTMLInputElement>(null);
   const seq = useRef(0);
   const newId = useCallback(() => `t${seq.current++}`, []);
@@ -174,36 +174,41 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
   const target = options.find((o) => o.id === dest) || null;
   const defaultTake = useMemo(() => {
     if (!dest) return "";
-    const direct = takeOptions.find((tk) => !tk.short && (tk.eventId === dest || tk.inDest === true));
-    if (direct) return direct.id;
-    const targetTitle = target?.title;
-    if (targetTitle) {
-      const byTitle = takeOptions.find((tk) => !tk.short && tk.event === targetTitle);
-      if (byTitle) return byTitle.id;
-    }
-    return "";
-  }, [dest, target, takeOptions]);
+    const candidates = takeOptions.filter((tk) => !tk.short && (tk.eventId ? tk.eventId === dest : tk.inDest));
+    return candidates.length === 1 ? (candidates[0]?.id ?? "") : "";
+  }, [dest, takeOptions]);
+  const deckTake = deckAudio ? "" : chosenTake || defaultTake;
+  const selectedTake = takeOptions.find((tk) => tk.id === deckTake);
+  const pickedSlide = typeof presentation === "string" ? slideOptions.find((sl) => sl.id === presentation) : undefined;
+  const localDoc = typeof presentation === "string" ? null : presentation;
+  const docName = pickedSlide?.name ?? localDoc?.name ?? "";
+  const defaultTitle = pickedSlide?.title || docName.replace(/\.[^.]+$/, "");
+  const composeSlide = mode === "deck" && deckTake && target?.kind !== "topic" ? pickedSlide : undefined;
+  const customCredits = !!(credits?.creator?.length || credits?.creditText);
+  let deckIssue = "";
+  if (typeof presentation === "string" && !pickedSlide) deckIssue = t("Choose a presentation first.");
+  else if (composeSlide) {
+    if (!api.composeArticle || !target?.files || !target.open) deckIssue = t("Files can’t be added to this event.");
+    else if (selectedTake?.eventId !== dest) deckIssue = t("Choose a recording from this event.");
+    else if (!selectedTake.audioPart) deckIssue = t("Choose a recording with audio.");
+    else if (priv) deckIssue = t("Turn off Private to reuse these items.");
+    else if (customCredits) deckIssue = t("Clear custom credits to keep the original creators.");
+  }
 
   useEffect(() => {
-    if (mode !== "deck" || deckTake || deckAudio) return;
-    if (defaultTake) setDeckTake(defaultTake);
-  }, [mode, defaultTake, deckTake, deckAudio]);
-
-  useEffect(() => {
-    if (!deckDoc) {
-      setSlideTerms([]);
-      return;
-    }
     let cancelled = false;
-    const stem = deckDoc.name.replace(/\.[^.]+$/, "");
-    const read = api.firstPage ? api.firstPage(deckDoc).catch(() => "") : Promise.resolve("");
-    void read.then((firstText) => {
-      if (!cancelled) setSlideTerms(extractSlideTerms(`${stem} ${firstText}`));
-    });
+    const match = async () => {
+      const stem = docName.replace(/\.[^.]+$/, "");
+      const file = localDoc ?? (api.firstPage && pickedSlide ? await api.readSlide?.(pickedSlide).catch(() => null) : null);
+      if (cancelled) return;
+      const first = file ? await api.firstPage?.(file).catch(() => "") : "";
+      if (!cancelled) setSlideTerms(extractSlideTerms([stem, first].join(" ")));
+    };
+    void match();
     return () => {
       cancelled = true;
     };
-  }, [deckDoc, api]);
+  }, [docName, localDoc, pickedSlide, api]);
   const ctx = {
     files: target ? target.files : null,
     have: dest ? api.have(dest) : [],
@@ -392,47 +397,58 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
     previewAsked.current.clear();
     setRaw([]);
     setRun(null);
-    setDeckDoc(null);
-    setPickedSlideId("");
+    setPresentation(null);
     setSlideTerms([]);
     setDeckAudio(null);
-    setDeckTake(defaultTake);
-    setDeckTitle("");
+    setChosenTake("");
+    setDeckTitle(undefined);
     setDeckErr("");
-    setDeckDone(false);
+    setDeckDone(null);
   };
 
   const buildDeck = async (): Promise<void> => {
-    if (!api.addDeck || deckBusy) return;
+    if (!api.addDeck || deckBusy || deckIssue) return;
     if (!dest) {
       setWarn(true);
       destBox.current?.focus();
       return;
     }
-    if (!deckDoc) {
+    if (!localDoc && !pickedSlide) {
       setDeckErr(t("Choose a presentation first."));
       return;
     }
-    if (!deckTake && !deckAudio) {
+    if (!selectedTake && !deckAudio) {
       setDeckErr(t("Choose an existing recording or upload a local audio file."));
       return;
     }
     setDeckErr("");
     setDeckBusy(true);
     try {
+      const title = deckTitle?.trim();
+      if (composeSlide) {
+        if (!api.composeArticle) return;
+        const result = await api.composeArticle({
+          channel: dest,
+          slides: composeSlide.id,
+          recording: deckTake,
+          ...(title ? { title } : {}),
+        });
+        if (!alive.current) return;
+        setDeckDone(result);
+        if (locked && result.created) onAdded?.(1);
+        return;
+      }
+      const doc = localDoc ?? (pickedSlide ? await api.readSlide?.(pickedSlide) : null);
+      if (!doc) throw new Error(t("Can’t read this file."));
+      if (!alive.current) return;
       await api.addDeck(
         dest,
-        {
-          title: deckTitle.trim() || deckDoc.name.replace(/\.[^.]+$/, ""),
-          doc: deckDoc,
-          ...(deckTake ? { take: deckTake } : {}),
-          ...(!deckTake && deckAudio ? { audio: deckAudio } : {}),
-        },
+        { title: title || defaultTitle, doc, ...(deckAudio ? { audio: deckAudio } : { take: deckTake }) },
         priv,
         credits,
       );
       if (!alive.current) return;
-      setDeckDone(true);
+      setDeckDone("uploaded");
       if (locked) onAdded?.(1);
     } catch (e) {
       if (alive.current) setDeckErr(errText(e));
@@ -464,7 +480,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
     : null;
   const count = typed ? addable(typed).length : c.add;
   const offerTidy = mode === "items" && tidy?.able(dest) && (typed ?? items).some(canTidy);
-  const done = (!!run && !run.busy) || deckDone;
+  const done = (!!run && !run.busy) || !!deckDone;
 
   const thumbOf = (it: IntakeItem, Fallback: typeof FileText): ReactNode =>
     it.src ? (
@@ -577,10 +593,14 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
     </div>
   ) : (
     <div className="aa-foot">
-      <span className="aa-opt" title={t("Only you and coordinators can see this.")}>
-        <Switch id="aa-priv" checked={priv} onCheckedChange={setPriv} />
-        <label htmlFor="aa-priv">{t("Private")}</label>
-      </span>
+      {composeSlide && !priv ? (
+        <span className="aa-opt">{t("Public")}</span>
+      ) : (
+        <span className="aa-opt" title={t("Only you and coordinators can see this.")}>
+          <Switch id="aa-priv" checked={priv} onCheckedChange={setPriv} disabled={deckBusy} />
+          <label htmlFor="aa-priv">{t("Private")}</label>
+        </span>
+      )}
       {offerTidy && tidy ? (
         <TidyFooter
           on={tidyOn}
@@ -597,7 +617,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
         <Button
           variant="primary"
           className="aa-go"
-          disabled={deckBusy || !deckDoc || (!deckTake && !deckAudio)}
+          disabled={deckBusy || !!deckIssue || (!localDoc && !pickedSlide) || (!selectedTake && !deckAudio)}
           onClick={() => void buildDeck()}
         >
           {deckBusy ? t("Creating…") : t("Create slide transcript")}
@@ -639,13 +659,13 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
                 setDest(v);
                 setScopedDest(v);
                 setWarn(false);
-                if (!deckAudio) {
-                  const nextTakes = api.takes?.(v) ?? [];
-                  const evTake = nextTakes.find((tk) => !tk.short && (tk.eventId === v || tk.inDest === true));
-                  if (evTake) setDeckTake(evTake.id);
+                if (v !== dest) {
+                  setChosenTake("");
+                  setDeckErr("");
+                  if (typeof presentation === "string") setPresentation(null);
                 }
               }}
-              disabled={!!run}
+              disabled={!!run || deckBusy}
               invalid={warn && !dest}
               labelledBy="aa-dest-l"
               t={t}
@@ -657,18 +677,20 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
             ) : null}
           </div>
         )}
-        <div className="aa-who" hidden={done}>
+        <div className="aa-who" hidden={done || (!!composeSlide && !customCredits)}>
           <CreatorEditor value={credits ?? {}} onChange={setCredits} people={people} disabled={!!run || deckBusy} />
         </div>
 
         {done && deckDone ? (
           <div className="aa-done">
             <div className="aa-done-n" role="status">
-              {t("Slide transcript created")}
+              {deckDone === "uploaded" || deckDone.created || deckDone.articleCreated
+                ? t("Slide transcript created")
+                : t("Already in the Archive", { $ctx: "Add items: group title in the tray" })}
             </div>
             {target ? <p className="aa-done-to">{target.title}</p> : null}
             <div className="aa-done-a">
-              <Button variant="primary" onClick={() => onSee(dest)}>
+              <Button variant="primary" onClick={() => (deckDone === "uploaded" ? onSee(dest) : onSee(dest, deckDone.href))}>
                 {t("View", {
                   $ctx: "Button: go to the event or collection just added to",
                 })}
@@ -755,7 +777,8 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
                     audioFile={deckAudio}
                     slideTerms={slideTerms}
                     onPickTake={(tk) => {
-                      setDeckTake(tk.id);
+                      setDeckErr("");
+                      setChosenTake(tk.id);
                       setDeckAudio(null);
                       if (!dest && !locked && tk.eventId && options.some((o) => o.id === tk.eventId)) {
                         setDest(tk.eventId);
@@ -763,8 +786,9 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
                       }
                     }}
                     onPickAudio={(f) => {
+                      setDeckErr("");
                       setDeckAudio(f);
-                      if (f) setDeckTake("");
+                      if (f) setChosenTake("");
                     }}
                     {...(api.loadTapes ? { loadTapes: api.loadTapes } : {})}
                     {...(api.transcribeTake ? { transcribeTake: api.transcribeTake } : {})}
@@ -776,20 +800,16 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
                   <span className="aa-dest-l">{t("Slides (PDF, PPT, PPTX, or Keynote)")}</span>
                   <div className="aa-deck-pick aa-slide-chips">
                     {slideOptions.map((sl) => {
-                      const activeSlide = pickedSlideId === sl.id;
+                      const activeSlide = presentation === sl.id;
                       return (
                         <button
                           key={sl.id}
                           type="button"
                           className={`aa-slide-chip${activeSlide ? " on" : ""}`}
                           aria-pressed={activeSlide}
-                          onClick={async () => {
-                            if (!api.readSlide) return;
-                            const loaded = await api.readSlide(sl);
-                            if (!loaded || !alive.current) return;
-                            setPickedSlideId(sl.id);
-                            setDeckDoc(loaded);
-                            if (!deckTitle.trim()) setDeckTitle(sl.title || sl.name.replace(/\.[^.]+$/, ""));
+                          onClick={() => {
+                            setDeckErr("");
+                            setPresentation(activeSlide ? null : sl.id);
                           }}
                         >
                           <FileText size={15} aria-hidden="true" />
@@ -801,7 +821,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
                     })}
                     <Button onClick={() => deckDocPicker.current?.click()}>
                       <FileText aria-hidden />
-                      {deckDoc && !pickedSlideId ? `${deckDoc.name} (${fileLine(deckDoc)})` : t("Choose Presentation")}
+                      {localDoc ? `${localDoc.name} (${fileLine(localDoc)})` : t("Choose Presentation")}
                     </Button>
                     <input
                       ref={deckDocPicker}
@@ -810,9 +830,10 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
                       accept={SLIDE_FILE_ACCEPT}
                       onChange={(e) => {
                         const f = e.currentTarget.files?.[0] ?? null;
-                        setPickedSlideId("");
-                        setDeckDoc(f);
-                        if (f && !deckTitle.trim()) setDeckTitle(f.name.replace(/\.[^.]+$/, ""));
+                        if (f) {
+                          setDeckErr("");
+                          setPresentation(f);
+                        }
                         e.currentTarget.value = "";
                       }}
                     />
@@ -827,14 +848,17 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
                     type="text"
                     className="ar-sheet-in"
                     maxLength={120}
-                    value={deckTitle}
-                    placeholder={t("Leave blank to use the slides file name")}
-                    onChange={(e) => setDeckTitle(e.target.value)}
+                    value={deckTitle ?? defaultTitle}
+                    placeholder={pickedSlide ? defaultTitle : t("Leave blank to use the slides file name")}
+                    onChange={(e) => {
+                      setDeckTitle(e.target.value);
+                      setDeckErr("");
+                    }}
                   />
                 </div>
-                {deckErr ? (
+                {deckIssue || deckErr ? (
                   <p className="aa-warn" role="alert">
-                    {deckErr}
+                    {deckIssue || deckErr}
                   </p>
                 ) : null}
               </div>
