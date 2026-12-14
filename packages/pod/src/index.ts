@@ -646,7 +646,7 @@ export class PodService extends Service implements AppFacing, AppPod {
 
   private pickInitialAnchor(): string | undefined {
     const places = this.home.get("places") as PlacesService | undefined;
-    if (places && !places.own && !places.shown && this.home.get("nodeStorage", false)) return undefined;
+    if (!places?.own && !places?.shown && this.home.get("nodeStorage", false)) return undefined;
     const candidate = this.ownCity() || this.activeCity();
     if (!places || typeof places.list !== "function") return isDid(candidate) ? candidate : undefined;
     const list = places.list();
