@@ -341,25 +341,86 @@ export async function fetchAccountPosts(
   if (channel === "x") {
     const twKey = env.keyOf("twitterapi");
     if (twKey) {
-      const res = await timedFetch(
-        "TwitterAPI",
-        paid(env, "twitterapi"),
-        `https://api.twitterapi.io/twitter/user/last_tweets?${new URLSearchParams({ userName: handle.replace(/^@/, "") }).toString()}`,
-        { headers: { accept: "application/json", "X-API-Key": twKey } },
-        env.timeoutMs,
-      );
-      const data = asObject(await providerJson("TwitterAPI", res));
-      const list = asArray(asObject(data?.data)?.tweets) ?? asArray(data?.tweets) ?? [];
-      const own = handle.replace(/^@/, "").toLowerCase();
-      return list
-        .map((t) => twitterTweetToCandidate(asObject(t)))
-        .filter((x): x is NormalizedCandidate => x !== undefined)
-        .filter((x) => (x.at === undefined || (x.at >= win.fromMs && x.at <= win.toMs)) && (x.author ?? "").toLowerCase() === own)
-        .map((x) => ({ ...x, role: "own" as const }));
+      const cleanUser = handle.replace(/^@/, "");
+      const own = cleanUser.toLowerCase();
+      const collected: NormalizedCandidate[] = [];
+      let cursor = "";
+      for (let page = 0; page < 3; page++) {
+        const params = new URLSearchParams({ userName: cleanUser, ...(cursor ? { cursor } : {}) });
+        const res = await timedFetch(
+          "TwitterAPI",
+          paid(env, "twitterapi"),
+          `https://api.twitterapi.io/twitter/user/last_tweets?${params.toString()}`,
+          { headers: { accept: "application/json", "X-API-Key": twKey } },
+          env.timeoutMs,
+        );
+        const data = asObject(await providerJson("TwitterAPI", res));
+        const inner = asObject(data?.data);
+        const list = asArray(inner?.tweets) ?? asArray(data?.tweets) ?? [];
+        if (list.length === 0) break;
+        let oldestAt = Number.POSITIVE_INFINITY;
+        for (const raw of list) {
+          const cand = twitterTweetToCandidate(asObject(raw));
+          if (!cand) continue;
+          if (cand.at !== undefined && cand.at < oldestAt) oldestAt = cand.at;
+          if (cand.kind === "repost") continue;
+          if ((cand.at === undefined || (cand.at >= win.fromMs && cand.at <= win.toMs)) && (cand.author ?? "").toLowerCase() === own) {
+            collected.push({ ...cand, role: "own" as const });
+          }
+        }
+        const hasNext = inner?.has_next_page === true || data?.has_next_page === true;
+        const nextCursor = str(inner?.next_cursor || data?.next_cursor);
+        if (!hasNext || !nextCursor || nextCursor === cursor || oldestAt < win.fromMs) break;
+        cursor = nextCursor;
+      }
+      return collected;
     }
     if (joaKey) return accountPostsJustOne("x", handle, win, joaKey, paid(env, "justoneapi"), env.timeoutMs);
   }
   return [];
+}
+
+export async function fetchAccountPostReplies(
+  channel: EchoChannelId,
+  posts: readonly NormalizedCandidate[],
+  maxPosts: number,
+  env: EchoAdapterEnv,
+): Promise<{ readonly replies: NormalizedCandidate[]; readonly calls: number }> {
+  if (channel !== "x" || maxPosts <= 0) return { replies: [], calls: 0 };
+  const twKey = env.keyOf("twitterapi");
+  if (!twKey) return { replies: [], calls: 0 };
+  const eligible = [...posts]
+    .filter((p) => p.key.startsWith("x:") && (p.metrics?.find((m) => m.kind === "reply")?.count ?? 0) > 0)
+    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
+    .slice(0, maxPosts);
+  const replies: NormalizedCandidate[] = [];
+  let calls = 0;
+  for (const post of eligible) {
+    const tweetId = post.key.slice(2);
+    if (!tweetId) continue;
+    calls += 1;
+    const res = await timedFetch(
+      "TwitterAPI",
+      paid(env, "twitterapi"),
+      `https://api.twitterapi.io/twitter/tweet/replies?${new URLSearchParams({ tweetId }).toString()}`,
+      { headers: { accept: "application/json", "X-API-Key": twKey } },
+      env.timeoutMs,
+    );
+    const data = asObject(await providerJson("TwitterAPI", res));
+    const list = asArray(data?.tweets) ?? asArray(asObject(data?.data)?.tweets) ?? [];
+    const ownAuthor = (post.author ?? "").toLowerCase();
+    for (const raw of list) {
+      const cand = twitterTweetToCandidate(asObject(raw));
+      if (!cand || cand.kind === "repost") continue;
+      if (ownAuthor && (cand.author ?? "").toLowerCase() === ownAuthor) continue;
+      replies.push({
+        ...cand,
+        kind: "reply",
+        replyTo: cand.replyTo ?? post.key,
+      });
+    }
+  }
+  return { replies, calls };
 }
 
 export async function searchChannel(channel: EchoChannelId, win: SearchWindow, env: EchoAdapterEnv): Promise<NormalizedCandidate[]> {

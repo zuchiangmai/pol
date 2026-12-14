@@ -1,4 +1,5 @@
 import {
+  CohortExprSchema,
   creatorFields,
   type Infer,
   local,
@@ -14,6 +15,9 @@ import { CAT_MAX, NOTE_MAX } from "./model.ts";
 const words = (max: number, count: number) => s.array(s.string(max), count);
 
 const StanceSchema = s.oneOf("support", "extend", "critique", "question");
+const AccountModeSchema = s.oneOf("auto", "link_only");
+const IdentityTrustSchema = s.oneOf("self", "steward", "observed");
+const ActivityKindSchema = s.oneOf("post", "quote", "reply", "repost");
 
 const ProcessStepSchema = s.object({
   id: s.string(32),
@@ -33,10 +37,29 @@ export type ViewpointBody = Infer<typeof ViewpointSchema>;
 
 const CreatorHandleSchema = s.object({
   pf: s.string(24),
-  handle: s.string(120),
+  handle: s.string(160),
+  acct: s.optional(s.string(260)),
+  id: s.optional(s.string(160)),
   url: s.optional(s.string(600)),
+  mode: s.optional(AccountModeSchema),
+  trust: s.optional(IdentityTrustSchema),
 });
 export type CreatorHandleBody = Infer<typeof CreatorHandleSchema>;
+
+const IdentitySchema = s.object({
+  pf: s.string(24),
+  handle: s.string(160),
+  acct: s.string(260),
+  id: s.optional(s.string(160)),
+  url: s.optional(s.string(600)),
+  actorDid: s.optional(s.string(256)),
+  actorName: s.optional(s.string(120)),
+  mode: s.optional(AccountModeSchema),
+  trust: s.optional(IdentityTrustSchema),
+  off: s.optional(s.boolean()),
+});
+export type IdentityBody = Infer<typeof IdentitySchema>;
+export const Identities = record("echo/identity", IdentitySchema);
 
 const WatchCommon = {
   title: s.text(120),
@@ -45,6 +68,9 @@ const WatchCommon = {
   exclude: s.optional(words(60, 16)),
   queries: s.optional(words(100, 8)),
   sources: s.optional(words(24, 30)),
+  stewards: s.optional(words(256, 24)),
+  stewardRoles: s.optional(words(80, 12)),
+  stewardCohort: s.optional(CohortExprSchema),
   off: s.optional(s.boolean()),
 };
 
@@ -65,9 +91,10 @@ const CreatorWatchSchema = s.object({
   ...WatchCommon,
   kind: s.oneOf("creator"),
   roleLabel: s.optional(s.string(40)),
-  did: s.optional(s.string(120)),
-  handles: s.array(CreatorHandleSchema, 16),
+  did: s.optional(s.string(256)),
+  handles: s.array(CreatorHandleSchema, 24),
   domains: s.optional(words(120, 8)),
+  memberCohort: s.optional(CohortExprSchema),
 });
 
 export type WatchBody = Infer<typeof EventWatchSchema> | Infer<typeof CreatorWatchSchema>;
@@ -87,7 +114,7 @@ const SeedSchema = s.object({
   cat: s.optional(s.string(CAT_MAX)),
   tags: s.optional(words(60, 8)),
   exclude: s.optional(words(60, 16)),
-  accounts: s.optional(words(60, 8)),
+  accounts: s.optional(words(120, 16)),
   links: s.optional(words(600, 8)),
   queries: s.optional(words(80, 8)),
   sources: s.optional(words(24, 30)),
@@ -117,10 +144,13 @@ export type SnapBody = Infer<typeof SnapEntry>;
 
 const MentionSchema = s.object({
   of: s.string(600),
+  targets: s.optional(words(600, 32)),
   url: s.string(2000),
   pf: s.string(24),
+  kind: s.optional(ActivityKindSchema),
   at: s.optional(s.int()),
   author: s.optional(s.string(120)),
+  authorId: s.optional(s.string(160)),
   role: s.optional(s.oneOf("own", "org", "person")),
   title: s.optional(s.string(200)),
   quote: s.optional(s.string(300)),
@@ -131,6 +161,9 @@ const MentionSchema = s.object({
   step: s.optional(s.string(32)),
   topic: s.optional(s.string(32)),
   replyTo: s.optional(s.string(200)),
+  workRef: s.optional(s.string(600)),
+  event: s.optional(s.string(600)),
+  from: s.optional(words(600, 16)),
   snaps: s.optional(s.array(SnapEntry, 12)),
 });
 export const Mentions = record("echo/mention", MentionSchema);
@@ -324,6 +357,15 @@ const TRACKING = new Set([
   "igshid",
   "ref",
   "ref_src",
+  "chksm",
+  "scene",
+  "sessionid",
+  "subscene",
+  "clicktime",
+  "enterid",
+  "ascene",
+  "pass_ticket",
+  "wx_header",
 ]);
 
 interface ParsedLocalUrl {
@@ -406,7 +448,18 @@ export function parseUrlLocally(rawUrl: string): ParsedLocalUrl | undefined {
   }
   if (host === "mp.weixin.qq.com") {
     const sn = u.searchParams.get("sn");
-    if (sn && /^[0-9a-f]{16,64}$/i.test(sn)) return { key: `wx:${sn.toLowerCase().slice(0, 24)}`, url: u.href, pf: "wx" };
+    if (sn && /^[0-9a-f]{16,64}$/i.test(sn)) {
+      const biz = u.searchParams.get("__biz");
+      const mid = u.searchParams.get("mid");
+      const idx = u.searchParams.get("idx");
+      const parts: string[] = [];
+      if (biz) parts.push(`__biz=${encodeURIComponent(biz).replace(/%3D/gi, "=")}`);
+      if (mid) parts.push(`mid=${encodeURIComponent(mid)}`);
+      if (idx) parts.push(`idx=${encodeURIComponent(idx)}`);
+      parts.push(`sn=${sn.toLowerCase()}`);
+      const canonical = `https://mp.weixin.qq.com/s?${parts.join("&")}`;
+      return { key: `wx:${sn.toLowerCase().slice(0, 24)}`, url: canonical, pf: "wx" };
+    }
     const sMatch = /^\/s\/([A-Za-z0-9_-]{8,40})/.exec(path);
     if (sMatch?.[1]) return { key: `wx:${sMatch[1]}`, url: `https://mp.weixin.qq.com/s/${sMatch[1]}`, pf: "wx" };
     return { key: `wx:${sha256Hex20(u.href)}`, url: u.href, pf: "wx" };

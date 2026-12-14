@@ -35,13 +35,20 @@ import {
   activeProviderFor,
   CHANNEL_CATALOG,
   type EchoAdapterEnv,
+  fetchAccountPostReplies,
   fetchAccountPosts,
   inspectExternalUrl,
   refineUncertainWithAi,
   searchChannel,
   synthesizeEventDraft,
 } from "./adapters.ts";
-import { assignCreatorReplies, deduplicateCandidates, evaluateCandidateEvidence, type NormalizedCandidate } from "./normalize.ts";
+import {
+  assignCreatorReplies,
+  deduplicateCandidates,
+  evaluateCandidateEvidence,
+  isPublicPlatformDomain,
+  type NormalizedCandidate,
+} from "./normalize.ts";
 import { type EchoJobChannelState, type EchoJobRecord, type EchoStateStore, fileEchoStateStore } from "./store.ts";
 
 export const name = "echo";
@@ -114,13 +121,55 @@ const isChannel = (x: string): x is EchoChannelId => (ECHO_CHANNELS as readonly 
 interface AccountRef {
   readonly pf?: EchoChannelId;
   readonly handle: string;
+  readonly linkOnly?: boolean;
 }
 
 function parseAccountRef(raw: string): AccountRef {
-  const m = /^([a-z]{1,10}):(.+)$/i.exec(raw);
+  const trimmed = raw.trim();
+  if (/^acct:/i.test(trimmed)) {
+    const body = trimmed.slice(5);
+    const at = body.lastIndexOf("@");
+    if (at > 0 && at < body.length - 1) {
+      const user = body.slice(0, at);
+      const host = body
+        .slice(at + 1)
+        .toLowerCase()
+        .replace(/^www\./, "");
+      if (host === "x.com" || host === "twitter.com") return { pf: "x", handle: user };
+      if (host === "github.com") return { pf: "github", handle: user };
+      if (host === "mp.weixin.qq.com" || host === "weixin.qq.com") return { pf: "wx", handle: user };
+      if (host === "bsky.social" || host === "bsky.app") {
+        return { pf: "bsky", handle: user.includes(".") ? user : `${user}.bsky.social` };
+      }
+      if (host === "xiaohongshu.com") return { pf: "xhs", handle: user };
+      if (host === "bilibili.com" || host === "space.bilibili.com") return { pf: "bili", handle: user };
+      if (host === "douyin.com") return { pf: "douyin", handle: user };
+      if (host === "zhihu.com") return { pf: "zhihu", handle: user };
+      if (host === "weibo.com") return { pf: "weibo", handle: user };
+      if (host === "youtube.com") return { pf: "youtube", handle: user };
+      if (host === "farcaster.xyz" || host === "warpcast.com") return { pf: "farcaster", handle: user };
+      if (host === "reddit.com") return { pf: "reddit", handle: user };
+      if (host === "news.ycombinator.com") return { pf: "hn", handle: user };
+      if (
+        host === "instagram.com" ||
+        host === "t.me" ||
+        host === "telegram.me" ||
+        host === "substack.com" ||
+        host.endsWith(".substack.com")
+      ) {
+        return { handle: user, linkOnly: true };
+      }
+      return { pf: "mastodon", handle: `${user}@${host}` };
+    }
+  }
+  const m = /^([a-z]{1,12}):(.+)$/i.exec(trimmed);
   const pf = m?.[1]?.toLowerCase();
-  if (m && pf && isChannel(pf)) return { pf, handle: (m[2] as string).replace(/^@/, "") };
-  return { handle: raw };
+  if (m && pf) {
+    const cleanHandle = (m[2] as string).replace(/^@/, "");
+    if (isChannel(pf)) return { pf, handle: cleanHandle };
+    return { handle: cleanHandle, linkOnly: true };
+  }
+  return { handle: trimmed.replace(/^@/, "") };
 }
 const isProvider = (x: string): x is EchoProviderId => (ECHO_PROVIDERS as readonly string[]).includes(x);
 
@@ -234,6 +283,53 @@ export function mergeSnapshots(existing: readonly StoredSnap[], fresh: StoredSna
   }));
 }
 
+function readTargetAuthorized(
+  ctx: Context,
+  storage: Storage | undefined,
+  city: string,
+  asker: string | undefined,
+  targetId: string,
+): boolean {
+  if (!asker) return false;
+  if (isWho(ctx, city, asker, "coordinator")) return true;
+  const store = storage?.existing(city);
+  if (!store) return false;
+  const watchHeads = store.atPath("echo/watch", targetId);
+  const topWatch = resolvePath(watchHeads, storage?.lookup ?? (() => undefined)).refersTo;
+  if (topWatch && topWatch.header.to === city && topWatch.header.body !== null) {
+    if (topWatch.header.by === asker) return true;
+    const bytes = store.getBody(topWatch.header.body);
+    const decoded = bytes && decode(bytes);
+    if (decoded && typeof decoded === "object" && !Array.isArray(decoded)) {
+      const body = decoded as Record<string, unknown>;
+      if (body.off === true) return false;
+      if (typeof body.did === "string" && body.did === asker) return true;
+      if (Array.isArray(body.stewards) && body.stewards.includes(asker)) return true;
+      if (Array.isArray(body.stewardRoles)) {
+        for (const role of body.stewardRoles) {
+          if (typeof role !== "string") continue;
+          const clean = role.replace(/^city:/, "");
+          if (
+            (clean === "coordinator" || clean === "curator" || clean === "inviter" || clean === "resident") &&
+            isWho(ctx, city, asker, clean)
+          ) {
+            return true;
+          }
+          if (clean.startsWith("badge:")) {
+            const badgeSlug = clean.slice(6);
+            const grantHead = resolvePath(store.atPath("id/grant", `${badgeSlug}~${asker}`), storage?.lookup ?? (() => undefined)).refersTo;
+            if (grantHead && grantHead.header.to === city && grantHead.header.body !== null) {
+              const gBytes = store.getBody(grantHead.header.body);
+              const gBody = gBytes && decode(gBytes);
+              if (gBody && typeof gBody === "object" && !Array.isArray(gBody) && (gBody as { off?: unknown }).off !== true) return true;
+            }
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
 function readExistingCityMention(storage: Storage | undefined, city: string, key: string): Record<string, unknown> | undefined {
   const store = storage?.existing(city);
   if (!store) return undefined;
@@ -280,6 +376,7 @@ export interface EchoProviderOptions {
   readonly keyStore: KeyStore;
   readonly stateStore: EchoStateStore;
   readonly is: (asker: string | undefined, who: Who) => boolean;
+  readonly canManageTarget?: (asker: string | undefined, targetId: string) => boolean;
   readonly signCityMention?: (key: string, body: ValueMap) => Promise<void>;
   readonly signCityDraft?: (watchKey: string, body: ValueMap) => Promise<void>;
   readonly readCityMention?: (key: string) => Record<string, unknown> | undefined;
@@ -396,12 +493,18 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
       ...(item.gone ? { gone: true } : {}),
     };
     const snaps = mergeSnapshots(prevSnaps, snap);
+    const prevOf = typeof prev?.of === "string" && prev.of ? prev.of : undefined;
+    const prevTargets = Array.isArray(prev?.targets) ? prev.targets.filter((t): t is string => typeof t === "string" && t.length > 0) : [];
+    const mergedTargets = [...new Set([...(prevOf ? [prevOf] : []), ...prevTargets, eventRef])].slice(0, 32);
     const body: ValueMap = {
-      of: eventRef,
+      of: prevOf ?? eventRef,
+      ...(mergedTargets.length > 0 ? { targets: mergedTargets } : {}),
       url: item.url,
       pf: item.pf,
+      ...(item.kind ? { kind: item.kind } : {}),
       ...(item.at !== undefined ? { at: Math.round(item.at) } : prev?.at !== undefined ? { at: Number(prev.at) } : {}),
       ...(item.author ? { author: item.author.slice(0, 80) } : {}),
+      ...(item.authorId ? { authorId: item.authorId.slice(0, 120) } : {}),
       ...(item.role ? { role: item.role } : {}),
       ...(item.title ? { title: item.title.slice(0, 160) } : {}),
       ...(item.quote ? { quote: item.quote.slice(0, 200) } : item.text ? { quote: item.text.slice(0, 200) } : {}),
@@ -494,6 +597,9 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
         const eventRef = String(input.event).trim();
         const title = String(input.title).trim();
         if (!eventRef || !title) throw new SvcFailure("bad", "event and title are required");
+        if (!is(callCtx.asker, "coordinator") && !opts.canManageTarget?.(callCtx.asker, eventRef)) {
+          throw new SvcFailure("deny", "not authorized to run discovery for this target");
+        }
         if (activeStops.has(eventRef)) throw new SvcFailure("busy", "a discovery run for this event is already in progress");
 
         const cur = stateStore.read();
@@ -528,14 +634,15 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
           .filter(Boolean)
           .slice(0, 16);
         const accountRefs = input.accounts
-          .map((a) => String(a).trim().replace(/^@/, ""))
+          .map((a) => String(a).trim())
           .filter(Boolean)
-          .slice(0, 16)
+          .slice(0, 24)
           .map(parseAccountRef);
+        const searchableRefs = accountRefs.filter((r) => !r.linkOnly);
         const accounts = accountRefs.map((r) => r.handle);
         const domains = (input.domains ?? [])
           .map((d) => String(d).trim())
-          .filter(Boolean)
+          .filter((d) => Boolean(d) && !isPublicPlatformDomain(d))
           .slice(0, 8);
         const links = input.links
           .map((l) => String(l).trim())
@@ -581,11 +688,12 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
             stateStore.putJob(jobRecord);
           };
 
+          const searchAccounts = searchableRefs.map((r) => r.handle).filter((h) => !h.startsWith("biz-"));
           const searchTerms =
             queries.length > 0
               ? queries
               : watchKind === "creator"
-                ? [...terms, ...domains, ...accounts.map((a) => `@${a}`)].filter(Boolean)
+                ? [...terms, ...domains, ...searchAccounts.map((a) => `@${a}`)].filter(Boolean)
                 : terms.length > 0
                   ? terms
                   : [title];
@@ -629,24 +737,52 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
 
               let chFound = 0;
               try {
-                const chAccounts = accountRefs.filter((r) => r.pf === undefined || r.pf === ch).map((r) => r.handle);
+                const chAccounts = searchableRefs
+                  .filter((r) => (r.pf === undefined || r.pf === ch) && !r.handle.startsWith("biz-"))
+                  .map((r) => r.handle);
                 const chQueries =
                   ch === "bocha" || ch === "brave" || ch === "tavily" || ch === "exa" || ch === "sogou"
                     ? searchTerms.slice(0, 3)
                     : watchKind === "creator"
                       ? [...new Set([...chAccounts.slice(0, 4), ...terms.slice(0, 2)])].filter(Boolean)
-                      : [...terms.slice(0, 2), ...accounts.slice(0, 1)].filter(Boolean);
+                      : [...terms.slice(0, 2), ...searchAccounts.slice(0, 1)].filter(Boolean);
                 const effectiveQueries = chQueries.length > 0 ? chQueries : [title];
 
                 if (watchKind === "creator" && accountFetchSupported(ch, adapterEnv.keyOf)) {
-                  for (const ref of accountRefs.filter((r) => r.pf === ch)) {
+                  for (const ref of searchableRefs.filter((r) => r.pf === ch)) {
                     if (token.cancelled || callsUsed + 2 > hardCap) break;
                     callsUsed += 2;
 
-                    const own = await fetchAccountPosts(ch, ref.handle, { fromMs, toMs }, adapterEnv);
-                    for (const post of own) accountKeys.add(post.key);
+                    const cursorKey = `${ch}:${ref.handle.toLowerCase()}`;
+                    const cursor = stateStore.getCursor?.(cursorKey);
+                    const accountFromMs = cursor && cursor.sinceAt > fromMs ? Math.max(fromMs, cursor.sinceAt - DAY) : fromMs;
+                    const fetchHandle = ch === "wx" && cursor?.sourceId ? cursor.sourceId : ref.handle;
+                    const own = await fetchAccountPosts(ch, fetchHandle, { fromMs: accountFromMs, toMs }, adapterEnv);
+                    let newestAt = cursor?.sinceAt ?? 0;
+                    let discoveredSourceId = cursor?.sourceId;
+                    for (const post of own) {
+                      accountKeys.add(post.key);
+                      if (post.at !== undefined && post.at > newestAt) newestAt = post.at;
+                      if (post.authorId) discoveredSourceId = post.authorId;
+                    }
+                    if (newestAt > 0 || own.length > 0) {
+                      stateStore.putCursor?.(cursorKey, {
+                        sinceAt: newestAt > 0 ? newestAt : now(),
+                        lastFetchedAt: now(),
+                        ...(discoveredSourceId ? { sourceId: discoveredSourceId } : {}),
+                      });
+                    }
                     chFound += own.length;
                     collected.push(...own);
+                    if (own.length > 0 && callsUsed < hardCap) {
+                      const replyBudget = Math.min(3, hardCap - callsUsed);
+                      const fetched = await fetchAccountPostReplies(ch, own, replyBudget, adapterEnv);
+                      if (fetched.calls > 0) {
+                        callsUsed += fetched.calls;
+                        chFound += fetched.replies.length;
+                        collected.push(...fetched.replies);
+                      }
+                    }
                     updateJob({ calls: callsUsed, found: collected.length });
                   }
                 }
@@ -685,7 +821,15 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
             const preJudged = deduped.map((c) =>
               accountKeys.has(c.key)
                 ? { ...c, role: "own" as const, ai: "y" as const, stance: c.stance ?? ("support" as const) }
-                : evaluateCandidateEvidence(c, evCtx),
+                : c.replyTo && accountKeys.has(c.replyTo)
+                  ? {
+                      ...c,
+                      role: c.role ?? ("person" as const),
+                      ai: "y" as const,
+                      stance: c.stance ?? ("support" as const),
+                      ...((c.quote ?? c.text) ? { quote: (c.quote ?? c.text ?? "").slice(0, 160) } : {}),
+                    }
+                  : evaluateCandidateEvidence(c, evCtx),
             );
 
             const yes = preJudged.filter((c) => c.ai === "y");
@@ -747,6 +891,9 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
             const survivors = [...finalYes, ...finalUnsure];
 
             const capturedAt = now();
+            if (finalUnsure.length > 0) {
+              stateStore.putStaging?.(eventRef, finalUnsure, capturedAt);
+            }
             for (const item of survivors) {
               await persistCityMention(eventRef, item, capturedAt);
             }
@@ -782,8 +929,11 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
         return found ? { job: jobToValue(found) } : {};
       },
 
-      async stop(input) {
+      async stop(input, callCtx) {
         const eventRef = String(input.event).trim();
+        if (!is(callCtx.asker, "coordinator") && !opts.canManageTarget?.(callCtx.asker, eventRef)) {
+          throw new SvcFailure("deny", "not authorized to stop discovery for this target");
+        }
         const active = activeStops.get(eventRef);
         if (active) active.cancelled = true;
         const found = stateStore.getJob(eventRef);
@@ -798,8 +948,8 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
       job: residentWard,
       key: coordWard,
       caps: coordWard,
-      start: coordWard,
-      stop: coordWard,
+      start: residentWard,
+      stop: residentWard,
     },
   );
 
@@ -835,6 +985,7 @@ export function apply(ctx: Context, config: Config): void {
     ledger,
     onKeyChanged: (keyName) => ctx.emit("svc/key", keyName),
     is: (asker, who) => isWho(ctx, city, asker, who),
+    canManageTarget: (asker, targetId) => readTargetAuthorized(ctx, ctx.records.storage, city, asker, targetId),
     signCityMention: async (key, body) => {
       await ctx.cities.put("echo/mention", key, body);
     },

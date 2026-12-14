@@ -9634,6 +9634,39 @@
     },
     {
       "s": "Account post"
+    },
+    {
+      "s": "Telegram"
+    },
+    {
+      "s": "Inviter"
+    },
+    {
+      "s": "Stewards"
+    },
+    {
+      "s": "Choose resident"
+    },
+    {
+      "s": "Confirm Delete"
+    },
+    {
+      "s": "Edit Profile"
+    },
+    {
+      "s": "People"
+    },
+    {
+      "s": "Edit"
+    },
+    {
+      "s": "No members yet."
+    },
+    {
+      "s": "Comments"
+    },
+    {
+      "s": "Link resident"
     }
   ],
   "health-desk": [

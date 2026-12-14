@@ -129,6 +129,7 @@ function modelOf(state: Echo, recap: EchoRecap) {
   const recapCell = cell(recap);
   const model: EchoModel = {
     sources: { echo: echoCell, pref: prefCell, recap: recapCell },
+    domainGraph: cell({ accountsByDid: {}, people: [], eventEchoes: {}, workEchoes: {} }),
     commands: echoCommands({
       refused: REFUSED,
       readEcho: async () => echoCell.getSnapshot(),
@@ -136,6 +137,8 @@ function modelOf(state: Echo, recap: EchoRecap) {
       setPref: nope,
       saveSeed: nope,
       saveWatch: nope,
+      deleteWatch: nope,
+      bindIdentity: nope,
       saveEventStructure: nope,
       addLink: nope,
       judge: nope,

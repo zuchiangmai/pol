@@ -99,6 +99,7 @@ export function twitterTweetToCandidate(tweet: Record<string, unknown> | undefin
   if (!id) return undefined;
   const authorObj = asObject(tweet.author) ?? asObject(tweet.user_info);
   const rawHandle = str(authorObj?.userName || authorObj?.screen_name);
+  const authorId = str(authorObj?.id || authorObj?.rest_id);
   const screenName = rawHandle || "i";
   const authorLabel = rawHandle || str(authorObj?.name);
   const url = str(tweet.url) || `https://x.com/${screenName}/status/${id}`;
@@ -111,13 +112,25 @@ export function twitterTweetToCandidate(tweet: Record<string, unknown> | undefin
   ]);
   const viewsParsed = parseMetricCount(tweet.viewCount ?? tweet.views);
   const at = parseEpochMs(tweet.createdAt ?? tweet.created_at);
-  const text = str(tweet.text).slice(0, 360);
+  const rawText = str(tweet.text);
+  const text = rawText.slice(0, 360);
+  const isRetweet =
+    tweet.isRetweet === true ||
+    tweet.retweeted_tweet !== undefined ||
+    tweet.retweeted_status !== undefined ||
+    /^RT\s+@[A-Za-z0-9_]+:/i.test(rawText);
+  const parentId = str(tweet.inReplyToId || tweet.in_reply_to_status_id_str || tweet.in_reply_to_status_id);
+  const isQuote = Boolean(tweet.quoted_tweet || tweet.quoted_status || tweet.isQuote === true);
+  const kind = isRetweet ? ("repost" as const) : parentId ? ("reply" as const) : isQuote ? ("quote" as const) : ("post" as const);
   return {
     key: `x:${id}`,
     url,
     pf: "x",
+    kind,
     ...(at !== undefined ? { at } : {}),
     ...(authorLabel ? { author: authorLabel } : {}),
+    ...(authorId ? { authorId } : {}),
+    ...(parentId ? { replyTo: `x:${parentId}` } : {}),
     ...(text ? { text } : {}),
     ...(q ? { q } : {}),
     metrics,
@@ -443,7 +456,7 @@ async function accountPostsJustOneOnce(
     const pick =
       list.find(
         (a) => str(a.wx_id).toLowerCase() === lower || str(a.wx_name).toLowerCase() === lower || str(a.wx_user).toLowerCase() === lower,
-      ) ?? list[0];
+      ) ?? (list.length === 1 ? list[0] : undefined);
     wxUser = str(pick?.wx_user);
     accountName = str(pick?.wx_name) || wanted;
   }

@@ -1,3 +1,4 @@
+import { identityKeyOf, normalizePlatformId, normalizeStoredHandle, toAcctUri } from "./identity.ts";
 import type {
   EchoAccountSourceKind,
   EchoAccountSummary,
@@ -7,7 +8,9 @@ import type {
   EchoLiveSummary,
   EchoLiveViewpoint,
   EchoMentionView,
+  EchoPersonNode,
   EchoProfileKind,
+  EchoResidentOption,
   EchoSentiment,
   EchoSentimentSummary,
   EchoSnapPoint,
@@ -393,22 +396,25 @@ function inferHandleFromUrl(url: string): string {
 
 function topicKeyAndLabelOf(
   post: EchoMentionView,
-  watchTitle: string,
+  _watchTitle: string,
   watchCat: string,
   watchTerms: readonly string[],
+  selfNames: ReadonlySet<string>,
 ): { readonly key: string; readonly label: string } {
   const hay = `${post.title} ${post.quote}`.toLowerCase();
   for (const term of watchTerms) {
     const clean = term.trim();
-    if (clean.length >= 2 && hay.includes(clean.toLowerCase())) {
-      return { key: `topic:${clean.toLowerCase()}`, label: clean };
+    const low = clean.toLowerCase();
+    if (clean.length >= 2 && !selfNames.has(low) && hay.includes(low)) {
+      return { key: `topic:${low}`, label: clean };
     }
   }
-  if (watchCat.trim()) {
+  if (watchCat.trim() && !selfNames.has(watchCat.trim().toLowerCase())) {
     const c = watchCat.trim();
     return { key: `topic:${c.toLowerCase()}`, label: c };
   }
-  const heading = (post.title || watchTitle).split(/[：:|｜—–-]/)[0]?.trim() || watchTitle || post.pf;
+  const rawHeading = (post.title || post.quote).split(/[：:|｜—–\-.\n]/)[0]?.trim() ?? "";
+  const heading = rawHeading && !selfNames.has(rawHeading.toLowerCase()) ? rawHeading : post.pf.toUpperCase();
   const label = cleanSnippet(heading, 28);
   return { key: `topic:${label.toLowerCase()}`, label };
 }
@@ -490,6 +496,7 @@ export function deriveEchoFollowup(
     readonly accountKey: string;
     readonly cat: string;
     readonly terms: readonly string[];
+    readonly selfNames: ReadonlySet<string>;
     readonly explicitViewpoints: readonly EchoViewpoint[];
     readonly post: EchoMentionView;
     readonly replies: EchoMentionView[];
@@ -502,7 +509,13 @@ export function deriveEchoFollowup(
 
   for (const w of watchReports.values()) {
     const ownPosts = w.confirmed.filter((m) => m.role === "own");
-    const extPosts = w.confirmed.filter((m) => m.role !== "own");
+    const selfHandles = new Set<string>(
+      w.kind === "creator"
+        ? w.handles.map((h) => normalizeHandle(h.handle)).filter(Boolean)
+        : w.accounts.map((a) => normalizeHandle(a)).filter(Boolean),
+    );
+    const selfNames = new Set<string>([w.title.trim().toLowerCase(), ...selfHandles]);
+    const extPosts = w.confirmed.filter((m) => m.role !== "own" && !selfHandles.has(normalizeHandle(m.author)));
     const cat = w.kind === "event" ? w.cat : "";
     const explicitVps = w.kind === "event" ? w.viewpoints : [];
 
@@ -534,9 +547,9 @@ export function deriveEchoFollowup(
         authorHandle ||
         (w.kind === "creator" ? (w.handles.find((h) => h.pf === own.pf)?.handle ?? w.title) : w.title);
       const linkedReplies = extPosts.filter(
-        (e) => e.replyTo === own.key || (own.url && `${e.title} ${e.quote} ${e.url}`.includes(own.url)),
+        (e) => e.replyTo === own.key || Boolean(own.url && `${e.title} ${e.quote} ${e.url}`.includes(own.url)),
       );
-      const effectiveReplies = linkedReplies.length > 0 ? linkedReplies : ownPosts.length === 1 ? extPosts : [];
+      const effectiveReplies = linkedReplies;
       const pKind = w.kind === "creator" ? profileKindOfRoleLabel(w.roleLabel) : "org";
       const bucket = ensureAccount(own.pf, handleLabel, w.title, w.id, undefined, pKind);
       if (bucket) {
@@ -553,6 +566,7 @@ export function deriveEchoFollowup(
         accountKey: resolvedAccKey,
         cat,
         terms: w.terms,
+        selfNames,
         explicitViewpoints: explicitVps,
         post: own,
         replies: effectiveReplies,
@@ -623,11 +637,11 @@ export function deriveEchoFollowup(
   accounts.sort((a, b) => b.eng - a.eng || b.views - a.views || b.postCount - a.postCount || a.key.localeCompare(b.key));
 
   const contents: EchoContentItem[] = rawContents.map((entry) => {
-    const { post, replies, watchId, ownerTitle, accountHandle, accountKey, cat, terms, explicitViewpoints } = entry;
+    const { post, replies, watchId, ownerTitle, accountHandle, accountKey, cat, terms, selfNames, explicitViewpoints } = entry;
     const accMed = accountBaselineMap.get(accountKey) ?? 0;
     const score = post.eng + Math.round((post.views ?? 0) * 0.02);
     const baselineMultiple = roundMultiple(score, accMed);
-    const { key: topicKey, label: topicLabel } = topicKeyAndLabelOf(post, ownerTitle, cat, terms);
+    const { key: topicKey, label: topicLabel } = topicKeyAndLabelOf(post, ownerTitle, cat, terms, selfNames);
     const snaps: readonly EchoSnapPoint[] =
       post.snaps && post.snaps.length > 0
         ? post.snaps
@@ -714,7 +728,10 @@ export function deriveEchoFollowup(
   for (const w of watchReports.values()) {
     const extOnly = w.confirmed.filter((m) => m.role !== "own");
     if (extOnly.length === 0) continue;
-    const label = w.kind === "event" && w.cat ? w.cat : cleanSnippet(w.title, 28);
+    const selfNameLower = w.title.trim().toLowerCase();
+    const nonSelfTerm = w.terms.map((t) => t.trim()).find((t) => t.length >= 2 && t.toLowerCase() !== selfNameLower);
+    const fallbackLabel = w.kind === "event" && w.cat ? w.cat : (nonSelfTerm ?? "Community Discussion");
+    const label = cleanSnippet(fallbackLabel, 28);
     const key = `topic:${label.toLowerCase()}`;
     const matchedExisting = [...topicMap.values()].find((tp) => extOnly.some((m) => tp.mentionsMap.has(m.key)));
     const bucket = matchedExisting ?? ensureTopic(key, label);
@@ -765,13 +782,201 @@ export function discoverUntrackedPostAccounts(
   const seen = new Set<string>();
   const out: EchoCreatorHandle[] = [];
   for (const r of receipts) {
-    const pf = r.platform.trim().toLowerCase();
+    const pf = normalizePlatformId(r.platform);
     const handle = (r.handle?.trim().replace(/^@/, "") || inferHandleFromUrl(r.url)).trim();
     if (!pf || !handle) continue;
-    const key = `${pf}:${normalizeHandle(handle)}`;
+    const key = identityKeyOf(pf, handle);
     if (trackedKeys.has(key) || seen.has(key)) continue;
     seen.add(key);
     out.push({ pf, handle, ...(r.url ? { url: r.url } : {}) });
   }
   return out;
+}
+
+interface DerivePeopleGraphInput {
+  readonly residents: readonly EchoResidentOption[];
+  readonly rolesByDid: ReadonlyMap<string, readonly string[]>;
+  readonly cardAccountsByDid: ReadonlyMap<string, readonly EchoCreatorHandle[]>;
+  readonly explicitIdentities: readonly {
+    readonly pf: string;
+    readonly handle: string;
+    readonly acct: string;
+    readonly id?: string;
+    readonly url?: string;
+    readonly actorDid?: string;
+    readonly actorName?: string;
+    readonly trust?: "self" | "steward" | "observed";
+  }[];
+  readonly watchReports: ReadonlyMap<string, EchoWatchView>;
+  readonly eventReports: ReadonlyMap<string, EchoEventReport>;
+}
+
+export function derivePeopleGraph(input: DerivePeopleGraphInput): {
+  readonly people: readonly EchoPersonNode[];
+  readonly accountsByDid: Readonly<Record<string, readonly EchoCreatorHandle[]>>;
+} {
+  interface MutablePerson {
+    readonly id: string;
+    did?: string;
+    name: string;
+    handle?: string;
+    resident: boolean;
+    roles: Set<string>;
+    identities: Map<string, EchoCreatorHandle>;
+    ownPosts: Set<string>;
+    replies: Set<string>;
+    views: number;
+    eng: number;
+    latestAt?: number;
+  }
+
+  const peopleById = new Map<string, MutablePerson>();
+  const actorIdByAcct = new Map<string, string>();
+  const actorIdByPfHandle = new Map<string, string>();
+  const residentByDid = new Map(input.residents.map((r) => [r.did, r]));
+
+  const ensurePerson = (id: string, seed: { did?: string; name?: string; handle?: string; resident?: boolean }): MutablePerson => {
+    const existing = peopleById.get(id);
+    if (!existing) {
+      const res = seed.did ? residentByDid.get(seed.did) : undefined;
+      const roles = new Set<string>(seed.did ? (input.rolesByDid.get(seed.did) ?? []) : []);
+      const resolvedHandle = seed.handle ?? res?.handle;
+      const created: MutablePerson = {
+        id,
+        ...(seed.did ? { did: seed.did } : {}),
+        name: seed.name || res?.name || res?.handle || seed.handle || id,
+        ...(resolvedHandle ? { handle: resolvedHandle } : {}),
+        resident: Boolean(seed.resident || res),
+        roles,
+        identities: new Map(),
+        ownPosts: new Set(),
+        replies: new Set(),
+        views: 0,
+        eng: 0,
+      };
+      peopleById.set(id, created);
+      return created;
+    }
+    if (!existing.did && seed.did) existing.did = seed.did;
+    if (seed.resident) existing.resident = true;
+    if (seed.name && (existing.name === existing.id || existing.name.startsWith("acct:"))) existing.name = seed.name;
+    if (!existing.handle && seed.handle) existing.handle = seed.handle;
+    return existing;
+  };
+
+  const attachIdentity = (person: MutablePerson, raw: EchoCreatorHandle): void => {
+    const std = normalizeStoredHandle(raw);
+    const acct = std.acct ?? toAcctUri(std.pf, std.handle);
+    const pfKey = identityKeyOf(std.pf, std.handle);
+    const prev = person.identities.get(acct);
+    if (!prev || (std.trust === "self" && prev.trust !== "self")) {
+      person.identities.set(acct, { ...std, acct });
+    }
+    actorIdByAcct.set(acct.toLowerCase(), person.id);
+    actorIdByPfHandle.set(pfKey, person.id);
+  };
+
+  for (const [did, handles] of input.cardAccountsByDid) {
+    if (handles.length === 0) continue;
+    const p = ensurePerson(did, { did, resident: residentByDid.has(did) });
+    for (const h of handles) attachIdentity(p, { ...h, trust: "self" });
+  }
+
+  for (const idRec of input.explicitIdentities) {
+    const actorId = idRec.actorDid || `actor:${idRec.acct.toLowerCase()}`;
+    const p = ensurePerson(actorId, {
+      ...(idRec.actorDid ? { did: idRec.actorDid, resident: residentByDid.has(idRec.actorDid) } : {}),
+      ...(idRec.actorName ? { name: idRec.actorName } : { name: idRec.handle }),
+    });
+    attachIdentity(p, {
+      pf: idRec.pf,
+      handle: idRec.handle,
+      acct: idRec.acct,
+      ...(idRec.id ? { id: idRec.id } : {}),
+      ...(idRec.url ? { url: idRec.url } : {}),
+      trust: idRec.trust ?? "steward",
+    });
+  }
+
+  for (const w of input.watchReports.values()) {
+    if (w.kind !== "creator") continue;
+    const actorId = w.did || `watch:${w.id}`;
+    const p = ensurePerson(actorId, {
+      ...(w.did ? { did: w.did, resident: residentByDid.has(w.did) } : {}),
+      name: w.title,
+    });
+    for (const h of w.handles) {
+      attachIdentity(p, { ...h, trust: h.trust ?? (w.did ? "self" : "steward") });
+    }
+  }
+
+  const recordActivity = (m: EchoMentionView): void => {
+    const handle = (m.author.trim().replace(/^@/, "") || inferHandleFromUrl(m.url)).trim();
+    if (!handle) return;
+    const pf = normalizePlatformId(m.pf);
+    const pfKey = identityKeyOf(pf, handle);
+    const acct = toAcctUri(pf, handle);
+    const existingId = actorIdByAcct.get(acct.toLowerCase()) ?? actorIdByPfHandle.get(pfKey);
+    const actorId = existingId ?? `ext:${acct.toLowerCase()}`;
+    const person = ensurePerson(actorId, { name: handle });
+    if (!existingId) {
+      attachIdentity(person, { pf, handle, acct, trust: "observed" });
+    }
+    if (m.role === "own") {
+      if (!person.ownPosts.has(m.key)) {
+        person.ownPosts.add(m.key);
+        person.views += m.views ?? 0;
+        person.eng += m.eng;
+      }
+    } else if (!person.replies.has(m.key)) {
+      person.replies.add(m.key);
+      person.eng += m.eng;
+    }
+    if (m.at !== undefined && (person.latestAt === undefined || m.at > person.latestAt)) {
+      person.latestAt = m.at;
+    }
+  };
+
+  for (const w of input.watchReports.values()) {
+    for (const m of w.confirmed) recordActivity(m);
+  }
+  for (const r of input.eventReports.values()) {
+    for (const m of r.confirmed) recordActivity(m);
+  }
+
+  const accountsByDidObj: Record<string, readonly EchoCreatorHandle[]> = Object.create(null) as Record<
+    string,
+    readonly EchoCreatorHandle[]
+  >;
+  const people: EchoPersonNode[] = [];
+  for (const p of peopleById.values()) {
+    const identities = [...p.identities.values()];
+    if (p.did) {
+      accountsByDidObj[p.did] = identities;
+    }
+    people.push({
+      id: p.id,
+      ...(p.did ? { did: p.did } : {}),
+      name: p.name,
+      ...(p.handle ? { handle: p.handle } : {}),
+      resident: p.resident,
+      roles: [...p.roles],
+      identities,
+      ownPostCount: p.ownPosts.size,
+      replyCount: p.replies.size,
+      views: p.views,
+      eng: p.eng,
+      ...(p.latestAt !== undefined ? { latestAt: p.latestAt } : {}),
+    });
+  }
+
+  people.sort(
+    (a, b) =>
+      Number(b.resident) - Number(a.resident) ||
+      b.ownPostCount + b.replyCount - (a.ownPostCount + a.replyCount) ||
+      b.eng - a.eng ||
+      a.name.localeCompare(b.name),
+  );
+
+  return { people, accountsByDid: accountsByDidObj };
 }

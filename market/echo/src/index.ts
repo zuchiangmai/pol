@@ -6,12 +6,12 @@ export { types } from "./types.ts";
 export const name = "echo";
 export const inject = {
   required: [...PAGE_SERVICES, "data"],
-  optional: ["svc.echo", "svc.link", "svc.ai", "domain.events"],
+  optional: ["svc.echo", "svc.link", "svc.ai", "domain.events", "domain.card", "domain.who"],
 } as const;
 
 export const grants: Grants = {
   keys: {
-    types: ["echo/watch", "echo/seed", "echo/mention", "echo/judge", "echo/cat", "echo/plan", "arc/item", "arc/hide"],
+    types: ["echo/watch", "echo/identity", "echo/seed", "echo/mention", "echo/judge", "echo/cat", "echo/plan", "arc/item", "arc/hide"],
   },
   data: {
     read: ["echo/pref", "echo/note"],
@@ -20,5 +20,7 @@ export const grants: Grants = {
 };
 
 export function apply(ctx: AppContext<(typeof inject.required)[number], (typeof inject.optional)[number]>): void {
-  ctx.provide("model.echo", echoOf(ctx));
+  const model = echoOf(ctx);
+  ctx.provide("model.echo", model);
+  ctx.provide("domain.echo", { graph: model.domainGraph });
 }

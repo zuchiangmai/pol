@@ -372,7 +372,9 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
 
   const grouped = new Map<string, Item<MentionBody>[]>();
   for (const m of ctx.mentions) {
-    if (m.body.of !== targetId) continue;
+    if (m.body.kind === "repost") continue;
+    const matchesTarget = m.body.of === targetId || (m.body.targets?.includes(targetId) ?? false);
+    if (!matchesTarget) continue;
     const list = grouped.get(m.key) ?? [];
     list.push(m);
     grouped.set(m.key, list);

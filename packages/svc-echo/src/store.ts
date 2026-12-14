@@ -1,4 +1,6 @@
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { type Live, readLive } from "@pol/boot/config";
 import type { EchoProviderId } from "@pol/contract/svc/echo";
 import { StateFile } from "@pol/svc-kit";
@@ -39,6 +41,12 @@ export interface EchoCityStateData {
   readonly jobs: Readonly<Record<string, EchoJobRecord>>;
 }
 
+export interface EchoAccountCursor {
+  readonly sinceAt: number;
+  readonly lastFetchedAt: number;
+  readonly sourceId?: string;
+}
+
 export interface EchoStateStore {
   read(): EchoCityStateData;
   writeSettings(settings: EchoHostSettings): EchoHostSettings;
@@ -48,12 +56,20 @@ export interface EchoStateStore {
   isProviderInvalid(provider: EchoProviderId): boolean;
   putJob(job: EchoJobRecord): void;
   getJob(event: string): EchoJobRecord | undefined;
+  getCursor?(accountKey: string): EchoAccountCursor | undefined;
+  putCursor?(accountKey: string, cursor: EchoAccountCursor): void;
+  putStaging?(targetId: string, items: readonly NormalizedCandidate[], at: number): void;
+  getStaging?(targetId: string): readonly NormalizedCandidate[];
 }
 
 const DEFAULT_SETTINGS: EchoHostSettings = { perEvent: 40, perMonth: 400 };
 
+function safeCitySlug(city: string): string {
+  return city.replace(/[^a-zA-Z0-9_-]/g, "_");
+}
+
 function safeCityFile(city: string): string {
-  return `${city.replace(/[^a-zA-Z0-9_-]/g, "_")}.json`;
+  return `${safeCitySlug(city)}.json`;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -88,13 +104,43 @@ export function fileEchoStateStore(
       jobs: parsed.jobs && typeof parsed.jobs === "object" ? parsed.jobs : {},
     };
   };
-  const file = new StateFile<EchoCityStateData>(join(root, "echo", safeCityFile(city)), {
+  const echoDir = join(root, "echo");
+  const file = new StateFile<EchoCityStateData>(join(echoDir, safeCityFile(city)), {
     read: readState,
     empty: () => ({ settings: currentDefaults(), usage: {}, invalidProviders: {}, jobs: {} }),
     ...(warn ? { warn } : {}),
   });
   const load = (): EchoCityStateData => file.load();
   const save = (next: EchoCityStateData): void => file.save(next);
+
+  let db: DatabaseSync | undefined;
+  const openDb = (): DatabaseSync | undefined => {
+    if (db) return db;
+    try {
+      mkdirSync(echoDir, { recursive: true });
+      const opened = new DatabaseSync(join(echoDir, `${safeCitySlug(city)}-graph.sqlite`));
+      opened.exec(`
+        CREATE TABLE IF NOT EXISTS cursors (
+          account_key TEXT PRIMARY KEY,
+          since_at INTEGER NOT NULL,
+          last_fetched_at INTEGER NOT NULL,
+          source_id TEXT
+        );
+        CREATE TABLE IF NOT EXISTS staging (
+          target_id TEXT NOT NULL,
+          item_key TEXT NOT NULL,
+          payload TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (target_id, item_key)
+        );
+      `);
+      db = opened;
+      return opened;
+    } catch (err) {
+      warn?.(err instanceof Error ? err.message : String(err));
+      return undefined;
+    }
+  };
 
   return {
     read: load,
@@ -134,6 +180,69 @@ export function fileEchoStateStore(
     },
     getJob(event) {
       return load().jobs[event];
+    },
+    getCursor(accountKey) {
+      const conn = openDb();
+      if (!conn) return undefined;
+      const row = conn
+        .prepare("SELECT since_at, last_fetched_at, source_id FROM cursors WHERE account_key = ?")
+        .get(accountKey.trim().toLowerCase()) as
+        | { since_at?: number | bigint; last_fetched_at?: number | bigint; source_id?: string | null }
+        | undefined;
+      if (!row || row.since_at === undefined || row.last_fetched_at === undefined) return undefined;
+      return {
+        sinceAt: Number(row.since_at),
+        lastFetchedAt: Number(row.last_fetched_at),
+        ...(typeof row.source_id === "string" && row.source_id ? { sourceId: row.source_id } : {}),
+      };
+    },
+    putCursor(accountKey, cursor) {
+      const conn = openDb();
+      if (!conn) return;
+      const cleanKey = accountKey.trim().toLowerCase();
+      const prev = this.getCursor?.(cleanKey);
+      const sinceAt = Math.max(prev?.sinceAt ?? 0, Math.round(cursor.sinceAt));
+      const sourceId = cursor.sourceId ?? prev?.sourceId ?? null;
+      conn
+        .prepare(
+          `INSERT INTO cursors (account_key, since_at, last_fetched_at, source_id)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(account_key) DO UPDATE SET
+             since_at = excluded.since_at,
+             last_fetched_at = excluded.last_fetched_at,
+             source_id = COALESCE(excluded.source_id, cursors.source_id)`,
+        )
+        .run(cleanKey, sinceAt, Math.round(cursor.lastFetchedAt), sourceId);
+    },
+    putStaging(targetId, items, at) {
+      const conn = openDb();
+      if (!conn) return;
+      const stmt = conn.prepare(
+        `INSERT INTO staging (target_id, item_key, payload, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(target_id, item_key) DO UPDATE SET
+           payload = excluded.payload,
+           updated_at = excluded.updated_at`,
+      );
+      for (const it of items.slice(0, 100)) {
+        stmt.run(targetId, it.key, JSON.stringify(it), Math.round(at));
+      }
+    },
+    getStaging(targetId) {
+      const conn = openDb();
+      if (!conn) return [];
+      const rows = conn.prepare("SELECT payload FROM staging WHERE target_id = ? ORDER BY updated_at DESC LIMIT 100").all(targetId) as {
+        payload?: string;
+      }[];
+      const out: NormalizedCandidate[] = [];
+      for (const r of rows) {
+        if (typeof r.payload !== "string") continue;
+        try {
+          const parsed = JSON.parse(r.payload) as NormalizedCandidate;
+          if (parsed && typeof parsed.key === "string" && typeof parsed.url === "string") out.push(parsed);
+        } catch {}
+      }
+      return out;
     },
   };
 }
