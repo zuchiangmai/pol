@@ -387,6 +387,19 @@ const SCHEMA = `
     primary key (job_id, seq)
   ) strict;
 
+  create table if not exists agent_pi_sessions (
+    job_id          text primary key,
+    conversation_id integer not null
+  ) strict;
+
+  create table if not exists agent_pi_checkpoints (
+    job_id          text not null,
+    seq             integer not null,
+    conversation_id integer not null,
+    entry_id        integer not null,
+    primary key (job_id, seq)
+  ) strict;
+
   create table if not exists agent_bot_heads (
     city               text not null,
     owner_did          text not null,
@@ -1123,12 +1136,54 @@ export class AgentStore {
     if (!this.db.isOpen) return;
     if (keptSeqs.length === 0) {
       this.db.prepare("delete from agent_checkpoint_states where job_id = ?").run(jobId);
+      this.db.prepare("delete from agent_pi_checkpoints where job_id = ?").run(jobId);
       return;
     }
     const placeholders = keptSeqs.map(() => "?").join(", ");
+    const cleanSeqs = keptSeqs.map((s) => Math.trunc(s));
+    this.db.prepare(`delete from agent_checkpoint_states where job_id = ? and seq not in (${placeholders})`).run(jobId, ...cleanSeqs);
+    this.db.prepare(`delete from agent_pi_checkpoints where job_id = ? and seq not in (${placeholders})`).run(jobId, ...cleanSeqs);
+  }
+
+  getPiConversation(jobId: string): number | undefined {
+    if (!this.db.isOpen) return undefined;
+    const row = this.db.prepare("select conversation_id from agent_pi_sessions where job_id = ?").get(jobId);
+    return typeof row?.conversation_id === "number" ? Math.trunc(row.conversation_id) : undefined;
+  }
+
+  setPiConversation(jobId: string, conversationId: number): void {
+    if (!this.db.isOpen) return;
     this.db
-      .prepare(`delete from agent_checkpoint_states where job_id = ? and seq not in (${placeholders})`)
-      .run(jobId, ...keptSeqs.map((s) => Math.trunc(s)));
+      .prepare(
+        "insert into agent_pi_sessions(job_id, conversation_id) values (?, ?) on conflict(job_id) do update set conversation_id = excluded.conversation_id",
+      )
+      .run(jobId, Math.trunc(conversationId));
+  }
+
+  clearPiConversation(jobId: string): void {
+    if (!this.db.isOpen) return;
+    this.db.prepare("delete from agent_pi_sessions where job_id = ?").run(jobId);
+  }
+
+  savePiCheckpoint(jobId: string, seq: number, conversationId: number, entryId: number): void {
+    if (!this.db.isOpen) return;
+    this.db
+      .prepare(
+        "insert into agent_pi_checkpoints(job_id, seq, conversation_id, entry_id) values (?, ?, ?, ?) on conflict(job_id, seq) do update set conversation_id = excluded.conversation_id, entry_id = excluded.entry_id",
+      )
+      .run(jobId, Math.trunc(seq), Math.trunc(conversationId), Math.trunc(entryId));
+  }
+
+  getPiCheckpoint(jobId: string, seq: number): { readonly conversationId: number; readonly entryId: number } | undefined {
+    if (!this.db.isOpen) return undefined;
+    const row = this.db
+      .prepare("select conversation_id, entry_id from agent_pi_checkpoints where job_id = ? and seq = ?")
+      .get(jobId, Math.trunc(seq));
+    if (typeof row?.conversation_id !== "number" || typeof row?.entry_id !== "number") return undefined;
+    return {
+      conversationId: Math.trunc(row.conversation_id),
+      entryId: Math.trunc(row.entry_id),
+    };
   }
 
   getCheckpointState(jobId: string, seq: number): CheckpointStateSnapshot | undefined {

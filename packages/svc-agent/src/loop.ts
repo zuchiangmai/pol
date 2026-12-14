@@ -35,6 +35,7 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { Cid, DRISL, decode, resolvePath, toHex } from "@pol/zu";
+import { BOT_SKILL_DIR, CLEAR_BOT_SKILLS } from "./bot-skills.ts";
 import {
   type CheckpointRecord,
   type CheckpointStore,
@@ -42,17 +43,17 @@ import {
   LocalDiskCheckpointStore,
   MemoryCheckpointStore,
 } from "./checkpoints.ts";
-import { formatAssistantCredentialJson, verifyLiveCityPass } from "./city-pass.ts";
+import { verifyLiveCityPass } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { editorialInstructions } from "./editorial-skills.ts";
-import { type AgentGate, agentChatPurpose, type GateRunSession, runPiInSandbox } from "./gate.ts";
 import { type ClaimedJob, inputDigest, LEASE_MS } from "./inbox.ts";
 import { AgentInterruption, toolInterruption } from "./interruption.ts";
+import { type AgentAccounting, agentChatPurpose, type DurableTurnSession, PolDurableRunner } from "./pi-runner.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { nextRecap, recapStillPublic, recapVersion } from "./recap-sources.ts";
 import { resumeSequence } from "./resume.ts";
 import { buildSystemPrompt, canAccessJob, parseAgentRole, recapRoutineContext, resolveJobOwner } from "./roles.ts";
-import { isBlockedHost, type SandboxBackend, type SandboxStagedFile } from "./sandbox.ts";
+import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
 import type {
   AgentBotHeadRow,
@@ -225,8 +226,8 @@ export interface AgentRunnerOptions {
   readonly completer: AgentCompleter;
   readonly hub?: CityServiceHub;
   readonly getSandbox: () => SandboxBackend | undefined;
-  readonly gate: AgentGate;
-  readonly getPublicGateUrl: () => string | undefined;
+  readonly gate: AgentAccounting;
+  readonly getPublicGateUrl?: () => string | undefined;
   readonly getCitySite?: () => string | undefined;
   readonly isCoordinator?: (asker: string) => boolean;
   readonly is?: (asker: string | undefined, who: Who) => boolean;
@@ -358,17 +359,6 @@ function parseFallbackSnapshot(bytes: Uint8Array): CheckpointStateSnapshot | und
   }
 }
 
-function isReachablePublicHttpsGate(urlRaw: string | undefined): urlRaw is string {
-  if (!urlRaw) return false;
-  try {
-    const parsed = new URL(urlRaw);
-    if (parsed.protocol !== "https:") return false;
-    return !isBlockedHost(parsed.hostname);
-  } catch {
-    return false;
-  }
-}
-
 function isActiveTask(job: AgentJobRow): boolean {
   return job.state === "queued" || job.state === "running" || job.state === "waiting_approval";
 }
@@ -395,8 +385,9 @@ export class AgentRunner {
   private readonly completer: AgentCompleter;
   private readonly hub?: CityServiceHub;
   private readonly getSandbox: () => SandboxBackend | undefined;
-  private readonly gate: AgentGate;
-  private readonly getPublicGateUrl: () => string | undefined;
+  private readonly gate: AgentAccounting;
+  readonly durableRunner: PolDurableRunner;
+  private readonly getPublicGateUrl?: () => string | undefined;
   private readonly getCitySite?: () => string | undefined;
   private readonly isCoordinator: (asker: string) => boolean;
   private readonly isFn?: (asker: string | undefined, who: Who) => boolean;
@@ -416,7 +407,10 @@ export class AgentRunner {
   private readonly liveSandboxSessions = new Set<string>();
   private readonly stagedOverlayDigests = new Map<string, string>();
   private readonly liveDrafts = new Map<string, { readonly text: string; readonly updatedAt: number }>();
+  private readonly pendingForks = new Map<string, { readonly jobId: string; readonly seq: number }>();
+  private readonly latestPiHeads = new Map<string, { readonly conversationId: number; readonly entryId: number }>();
   private readonly disposeCallbacks: Array<() => void> = [];
+  private closePromise: Promise<void> | undefined;
   private disposed = false;
 
   constructor(opts: AgentRunnerOptions) {
@@ -432,7 +426,8 @@ export class AgentRunner {
     if (opts.hub) this.hub = opts.hub;
     this.getSandbox = opts.getSandbox;
     this.gate = opts.gate;
-    this.getPublicGateUrl = opts.getPublicGateUrl;
+    this.durableRunner = new PolDurableRunner(opts.gate);
+    if (opts.getPublicGateUrl) this.getPublicGateUrl = opts.getPublicGateUrl;
     if (opts.getCitySite) this.getCitySite = opts.getCitySite;
     this.isCoordinator = opts.isCoordinator ?? (opts.is ? (asker) => opts.is?.(asker, "coordinator") === true : () => false);
     if (opts.is) this.isFn = opts.is;
@@ -521,20 +516,14 @@ export class AgentRunner {
 
   cloudComputerProblem(): string | undefined {
     if (!this.getSandbox()) return "The assistant needs a cloud computer: this city has no exe.dev key.";
-    const gateUrl = this.getPublicGateUrl();
-    if (!gateUrl) return "The assistant needs a cloud computer: this city has no public site URL.";
-    if (!isReachablePublicHttpsGate(gateUrl)) {
-      return "The assistant needs a cloud computer: this city's site URL is not a public https address.";
-    }
     return undefined;
   }
 
-  private cloudComputer(): { readonly sandbox: SandboxBackend; readonly gateUrl: string } {
+  private cloudComputer(): { readonly sandbox: SandboxBackend } {
     const sandbox = this.getSandbox();
-    const gateUrl = this.getPublicGateUrl();
     const problem = this.cloudComputerProblem();
-    if (problem !== undefined || !sandbox || !gateUrl) throw new SvcFailure("busy", problem);
-    return { sandbox, gateUrl };
+    if (problem !== undefined || !sandbox) throw new SvcFailure("busy", problem);
+    return { sandbox };
   }
 
   private readSandboxTimeoutMs(): number {
@@ -549,7 +538,7 @@ export class AgentRunner {
     allowNet: boolean | undefined,
   ): Promise<Uint8Array | undefined> {
     if (!sandbox.exportWorkspace) return undefined;
-    const gateUrl = allowNet === false ? undefined : this.getPublicGateUrl();
+    const gateUrl = allowNet === false ? undefined : this.getPublicGateUrl?.();
     const ticket = gateUrl ? this.gate.issueWorkspacePush({ jobId: job.id, asker: job.asker, owner: job.owner, gateUrl }) : undefined;
     try {
       return await sandbox.exportWorkspace(job.id, timeoutMs, signal, allowNet, ticket);
@@ -567,7 +556,7 @@ export class AgentRunner {
     allowNet: boolean | undefined,
   ): Promise<void> {
     if (!sandbox.importWorkspace) throw new SvcFailure("busy", "This computer can’t restore the saved workspace.");
-    const gateUrl = allowNet === false ? undefined : this.getPublicGateUrl();
+    const gateUrl = allowNet === false ? undefined : this.getPublicGateUrl?.();
     const ticket = gateUrl
       ? this.gate.issueWorkspacePull({ jobId: job.id, asker: job.asker, owner: job.owner, archive, gateUrl })
       : undefined;
@@ -1123,6 +1112,15 @@ export class AgentRunner {
         this.attachments.stageFiles(job.id, preparedAtts.stagedFiles);
       }
       if (branchArchive) this.seedWorkspace(job, branchArchive, initialMessages.slice(0, -1), createdAt);
+      if (branchedFromJobId && input.fromCheckpoint !== undefined) {
+        this.pendingForks.set(job.id, { jobId: branchedFromJobId, seq: Math.trunc(input.fromCheckpoint) });
+      } else if (branchedFromJobId) {
+        const srcJob = this.store.getJob(branchedFromJobId);
+        const targetSeq = srcJob ? (this.store.selectedWorkspace(srcJob.id) ?? srcJob.checkpoints.at(-1)?.seq) : undefined;
+        if (targetSeq !== undefined) {
+          this.pendingForks.set(job.id, { jobId: branchedFromJobId, seq: targetSeq });
+        }
+      }
       if (stagedFiles.length > 0) {
         this.pendingBootstraps.set(job.id, { stagedFiles });
       }
@@ -1365,6 +1363,8 @@ export class AgentRunner {
         throw new SvcFailure("big", `ask has more than ${maxChars} characters`);
       }
       this.gate.checkBudget(asker);
+      await this.durableRunner.forkCheckpoint(job.id, job.id, seq, baseMessages);
+      this.pendingForks.delete(job.id);
       const nextMessages: StoredMessage[] = [...baseMessages, { role: "user", content: followUpAsk }];
       this.store.transaction(() => {
         const current = this.requireAccessible(asker, job.id);
@@ -1394,6 +1394,8 @@ export class AgentRunner {
       return { job: job.id, state: "queued", restoredSeq: seq };
     }
 
+    await this.durableRunner.forkCheckpoint(job.id, job.id, seq, baseMessages);
+    this.pendingForks.delete(job.id);
     const completed = Boolean(snap?.text?.trim());
     const state = completed ? "done" : "stopped";
     this.store.transaction(() => {
@@ -1754,6 +1756,9 @@ export class AgentRunner {
       await this.pump;
       await Promise.allSettled([...this.active.values()].map((run) => run.promise));
     }
+    if (this.closePromise) {
+      await this.closePromise;
+    }
   }
 
   onDispose(cb: () => void): void {
@@ -1776,6 +1781,7 @@ export class AgentRunner {
       run.controller.abort(new Error("host shutting down"));
       this.gate.revokeJob(jobId);
     }
+    this.closePromise = this.durableRunner.close();
     const sandbox = this.getSandbox();
     if (sandbox?.dispose) {
       void sandbox.dispose().catch(() => undefined);
@@ -1786,6 +1792,8 @@ export class AgentRunner {
     this.clearLiveDraft(jobId);
     this.queuedHooks.delete(jobId);
     this.pendingBootstraps.delete(jobId);
+    this.pendingForks.delete(jobId);
+    this.latestPiHeads.delete(jobId);
     this.liveSandboxSessions.delete(jobId);
     this.stagedOverlayDigests.delete(jobId);
     this.taint.deleteSession(jobId);
@@ -1947,6 +1955,7 @@ export class AgentRunner {
         : this.savedWorkspace(current, undefined, true)?.seq;
 
     const now = this.now();
+    const piHead = this.latestPiHeads.get(jobId);
     return this.store.transaction(() => {
       const record = this.checkpoints.save(this.city, current.owner, jobId, label, archiveBytes, now);
       this.store.saveCheckpointState(jobId, record.seq, {
@@ -1954,6 +1963,9 @@ export class AgentRunner {
         workspaceArchive,
         ...(workspaceExpected && !workspaceArchive ? { workspaceUnavailable: true } : {}),
       });
+      if (piHead) {
+        this.store.savePiCheckpoint(jobId, record.seq, piHead.conversationId, piHead.entryId);
+      }
       if (workspaceArchive && !incoming) this.store.selectWorkspace(jobId, 0);
       const keptCheckpoints = this.checkpoints.prune(this.city, current.owner, jobId, DEFAULT_CHECKPOINT_KEEP_COUNT, protectedSeq);
       this.store.pruneCheckpointStates(
@@ -2110,15 +2122,17 @@ export class AgentRunner {
           : job.ask;
       this.store.appendEvent(job.id, "routine", { ...asObject(JSON.parse(trigger)), recap: next }, at);
       this.store.selectWorkspace(job.id, 0);
+      this.store.clearPiConversation(job.id);
       this.store.updateJob(job.id, { ask, deliverables: [], plan: [], updatedAt: at });
       this.pendingBootstraps.delete(job.id);
+      this.latestPiHeads.delete(job.id);
     });
     return { source: next, changes: changes.join(", ") || "event or source details" };
   }
 
-  private async prepareWorkspaceSession(job: AgentJobRow, signal: AbortSignal, midRun = false): Promise<void> {
+  private async prepareWorkspaceSession(job: AgentJobRow, signal: AbortSignal, midRun = false): Promise<number | undefined> {
     const sandbox = this.getSandbox();
-    if (!sandbox) return;
+    if (!sandbox) return undefined;
 
     const editorial = this.store.recap(job.id);
     const timeoutMs = this.readSandboxTimeoutMs();
@@ -2160,10 +2174,14 @@ export class AgentRunner {
     } else if (live && !archive) {
       await sandbox.resumeSession?.(job.id);
     }
+    let recoveredSeq: number | undefined;
     if (archive) {
       await this.importSandboxWorkspace(sandbox, job, archive, timeoutMs, signal, allowNet);
       this.stagedOverlayDigests.delete(job.id);
-      if (saved?.recovered) this.store.appendEvent(job.id, "checkpoint", { restoredSeq: saved.seq }, this.now());
+      if (saved?.recovered) {
+        recoveredSeq = saved.seq;
+        this.store.appendEvent(job.id, "checkpoint", { restoredSeq: saved.seq }, this.now());
+      }
     }
     const overlayFiles: SandboxStagedFile[] = [];
     if (!live || archive) {
@@ -2187,14 +2205,21 @@ export class AgentRunner {
         bytes: new Uint8Array(Buffer.from(job.soul ?? "", "utf8")),
       });
     }
-    if (job.owner === this.city && job.bot !== undefined && !editorial) {
-      const cityPass = this.store.getCityPass(this.city, job.bot);
-      if (cityPass && verifyLiveCityPass(this.storage, this.city, cityPass, this.now()).active) {
-        overlayFiles.push({
-          path: ".pol/pass.json",
-          bytes: new Uint8Array(Buffer.from(formatAssistantCredentialJson(cityPass), "utf8")),
-        });
-      }
+    overlayFiles.push({
+      path: ".pol/session.json",
+      bytes: new Uint8Array(Buffer.from(JSON.stringify({ city: this.city, job: job.id, ...(job.bot ? { bot: job.bot } : {}) }), "utf8")),
+      ...(!job.bot && sandbox.supportsClearDirs ? { clearDirs: [BOT_SKILL_DIR] } : {}),
+    });
+    if (!job.bot && !sandbox.supportsClearDirs && (!live || archive)) {
+      await sandbox.exec({
+        language: "sh",
+        code: CLEAR_BOT_SKILLS,
+        sessionId: job.id,
+        cwd: "/workspace",
+        timeoutMs,
+        signal,
+        ...(allowNet === false ? { allowNet: false } : {}),
+      });
     }
     if (overlayFiles.length > 0) {
       const hash = createHash("sha256");
@@ -2211,8 +2236,24 @@ export class AgentRunner {
         this.stagedOverlayDigests.set(job.id, digest);
       }
     }
+    if (job.bot && !midRun) {
+      await this.gate.stageBotMemory(
+        sandbox,
+        {
+          jobId: job.id,
+          owner: job.owner,
+          bot: job.bot,
+          ...(job.plugins ? { plugins: job.plugins } : {}),
+          allowedTools: this.offeredTools(job),
+          signal,
+        },
+        timeoutMs,
+        allowNet,
+      );
+    }
     if (archive || sandbox.ensureSession) this.liveSandboxSessions.add(job.id);
     if (bootstrap && this.pendingBootstraps.get(job.id) === bootstrap) this.pendingBootstraps.delete(job.id);
+    return recoveredSeq;
   }
 
   private async parkJobForApproval(
@@ -2457,11 +2498,6 @@ export class AgentRunner {
     }
   }
 
-  private async flushMidRunBootstrapFiles(job: AgentJobRow, signal: AbortSignal): Promise<void> {
-    if (!this.pendingBootstraps.has(job.id)) return;
-    await this.prepareWorkspaceSession(job, signal, true);
-  }
-
   private async executeApprovedPiTool(
     job: AgentJobRow,
     run: ActiveRun,
@@ -2660,18 +2696,19 @@ export class AgentRunner {
       }
       if (job.profile) this.allowedProfile(job.payer, job.profile);
       this.gate.checkBudget(job.payer);
-      const { sandbox, gateUrl } = this.cloudComputer();
+      const { sandbox } = this.cloudComputer();
       const profileSpec = job.profile ? AI_CAPABILITY_PROFILES[job.profile] : undefined;
       if (editorialRun) {
         const fresh = await this.refreshRecap(job, editorialRun, run, false);
         if (fresh) {
           editorialRun = fresh.source;
           changedMaterials = fresh.changes;
+          messages.splice(messages[0]?.role === "system" ? 1 : 0);
           job = this.requireAccessible(run.asker, jobId);
         }
       }
       preparingWorkspace = true;
-      await this.prepareWorkspaceSession(job, run.controller.signal);
+      let recoveredSeq = await this.prepareWorkspaceSession(job, run.controller.signal);
       preparingWorkspace = false;
       const hostStepCap = readLive(this.limits.maxSteps);
       const stepCap = job.turnStartSteps + Math.min(job.maxSteps ?? hostStepCap, hostStepCap);
@@ -2683,7 +2720,6 @@ export class AgentRunner {
         ? Math.max(readLive(this.limits.defaultStepTokens), profileSpec.budget.stepTokens)
         : readLive(this.limits.defaultStepTokens);
       while (true) {
-        await this.flushMidRunBootstrapFiles(job, run.controller.signal);
         const input: ReturnType<typeof this.store.inbox.dispatch> = retry
           ? { prompt: "", steers: [] }
           : this.store.inbox.dispatch(run.lease, this.now());
@@ -2691,6 +2727,7 @@ export class AgentRunner {
         if (!input) throw new SvcFailure("busy", "No pending input for this job.");
         const { approval, steers } = input;
         const currentPiJob: AgentJobRow = steers.length ? (this.store.getJob(jobId) ?? job) : job;
+        await this.prepareWorkspaceSession(currentPiJob, run.controller.signal, true);
         let prompt = input.prompt;
         if (approval && approval.decision.tool !== "ask_owner") {
           prompt = await this.executeApprovedPiTool(job, run, messages, approval.decision, approval.allow);
@@ -2723,19 +2760,20 @@ export class AgentRunner {
             ]
               .filter(Boolean)
               .join("\n");
+        if (recoveredSeq !== undefined) {
+          const recSnap = this.store.getCheckpointState(jobId, recoveredSeq);
+          if (recSnap) {
+            const sysMsg = messages[0]?.role === "system" ? [messages[0]] : [];
+            const priorRec = recSnap.messages.filter((m, idx) => !(idx === 0 && m.role === "system"));
+            messages.splice(0, messages.length, ...sysMsg, ...priorRec, { role: "user", content: nextPiPrompt });
+          }
+        }
+        const hadChangedMaterials = changedMaterials !== undefined;
         changedMaterials = undefined;
-        const liveCityPass =
-          currentPiJob.owner === this.city && currentPiJob.bot !== undefined && !editorialRun
-            ? (() => {
-                const candidate = this.store.getCityPass(this.city, currentPiJob.bot);
-                if (!candidate) return undefined;
-                return verifyLiveCityPass(this.storage, this.city, candidate, this.now()).active ? candidate : undefined;
-              })()
-            : undefined;
         const citySite = this.getCitySite?.()?.trim();
         const hasAttachments = this.attachments.listFiles(jobId).some((p) => !p.startsWith(".pol/"));
         const offeredTools = () => this.offeredTools(currentPiJob);
-        const gateSession: GateRunSession = {
+        const turnSession: DurableTurnSession = {
           routine: run.routine && !approval && steers.length === 0,
           hasAttachments,
           jobId,
@@ -2747,7 +2785,6 @@ export class AgentRunner {
           owner: currentPiJob.owner,
           ...(currentPiJob.holder !== undefined ? { holder: currentPiJob.holder } : {}),
           ...(currentPiJob.cap !== undefined ? { cap: currentPiJob.cap } : {}),
-          ...(liveCityPass ? { passCredentialJson: formatAssistantCredentialJson(liveCityPass) } : {}),
           ...(currentPiJob.bot !== undefined ? { bot: currentPiJob.bot } : {}),
           ...(currentPiJob.soul !== undefined || steers.length ? { soul: currentPiJob.soul ?? "" } : {}),
           ...(currentPiJob.plugins !== undefined ? { plugins: currentPiJob.plugins } : {}),
@@ -2780,7 +2817,7 @@ export class AgentRunner {
                 this.store.appendEvent(
                   jobId,
                   "assistant",
-                  { text: reply, steps: gateSession.stepsUsed, tokens: gateSession.tokensUsed, calls: 0, verified: true },
+                  { text: reply, steps: turnSession.stepsUsed, tokens: turnSession.tokensUsed, calls: 0, verified: true },
                   this.now(),
                 );
               }
@@ -2831,23 +2868,34 @@ export class AgentRunner {
         if (remainingMs <= 0) {
           throw new AgentInterruption("turn_time");
         }
-        const piRes = await runPiInSandbox({
-          gate: this.gate,
-          gateUrl,
+        const pendingFork = recoveredSeq !== undefined ? { jobId, seq: recoveredSeq } : this.pendingForks.get(jobId);
+        recoveredSeq = undefined;
+        this.pendingForks.delete(jobId);
+        const priorSeed = hadChangedMaterials
+          ? []
+          : messages.at(-1)?.role === "user"
+            ? messages.slice(0, -1).filter((m) => m.role !== "system")
+            : messages.filter((m) => m.role !== "system");
+
+        const piRes = await this.durableRunner.runTurn({
+          accounting: this.gate,
           sandbox,
+          sandboxTimeoutMs: this.readSandboxTimeoutMs(),
           store: this.store,
-          session: gateSession,
+          session: turnSession,
           systemPrompt: systemMsg,
           prompt: nextPiPrompt,
           timeoutMs: remainingMs,
           ...(piAllowNet === false ? { allowNet: false } : {}),
-          now: this.now,
+          ...(pendingFork ? { forkFrom: pendingFork } : {}),
+          ...(priorSeed.length > 0 ? { seedMessages: priorSeed } : {}),
         });
 
-        this.store.inbox.assertCurrent();
-        if (piRes.missingPiBinary) {
-          throw new SvcFailure("busy", "The assistant's cloud computer has no pi agent installed.");
+        if (piRes.conversationId !== undefined && piRes.latestEntryId !== undefined) {
+          this.latestPiHeads.set(jobId, { conversationId: piRes.conversationId, entryId: piRes.latestEntryId });
         }
+
+        this.store.inbox.assertCurrent();
 
         stepsUsed = piRes.stepsUsed;
         tokensUsed = piRes.tokensUsed;
@@ -2876,10 +2924,11 @@ export class AgentRunner {
           if (fresh) {
             editorialRun = fresh.source;
             changedMaterials = fresh.changes;
+            messages.splice(messages[0]?.role === "system" ? 1 : 0);
             rewritten = true;
             retry = true;
             job = this.requireAccessible(run.asker, jobId);
-            await this.prepareWorkspaceSession(job, run.controller.signal);
+            recoveredSeq = await this.prepareWorkspaceSession(job, run.controller.signal);
             continue;
           }
         }

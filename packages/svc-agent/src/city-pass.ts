@@ -2,9 +2,7 @@ import { ARCHIVE_TEXT_LIMIT, isArchiveText } from "@pol/app-kit";
 import type { Storage } from "@pol/host";
 import { SvcFailure, verifyStoredPass } from "@pol/svc-kit";
 import {
-  base64urlEncode,
   Cid,
-  fromHex,
   isKey,
   multikeyToDidKey,
   type PassGrant,
@@ -139,26 +137,6 @@ export function verifyLivePassCall(
     return { active: false, reason: `city cap/grant pass does not allow ${service}/${call}` };
   }
   return check;
-}
-
-export function formatAssistantCredentialJson(pass: AgentCityPassRow): string {
-  const secretBytes = fromHex(pass.secretHex);
-  return `${JSON.stringify(
-    {
-      $type: "pol/assistant-credential",
-      v: 1,
-      city: pass.city,
-      giver: pass.city,
-      key: pass.key,
-      cap: pass.cap,
-      who: pass.who,
-      secret: base64urlEncode(secretBytes),
-      can: [...pass.can],
-      ...(pass.end !== undefined ? { end: pass.end } : {}),
-    },
-    null,
-    2,
-  )}\n`;
 }
 
 export interface PublishNoticeInput {

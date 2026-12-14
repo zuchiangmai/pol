@@ -548,16 +548,15 @@ test("a pi follow-up after reading a private record runs with network egress cut
     const job = String((await h.provider.call("start", { ask: "Read my note" }, { asker: ALICE, to: CITY })).job);
     await h.runner.drain();
     expect(h.store.getJob(job)?.taint.kind).toBe("readers");
-    expect(h.vm.piRuns.length).toBe(1);
-    const firstVm = h.vm.piRuns[0]?.vm;
+    expect(h.vm.createdVms.length).toBe(1);
+    const firstVm = h.vm.createdVms[0];
     expect(hasFullEgress(h.vm, firstVm)).toBe(true);
     expect(h.vm.rawCommands).toContain(`egress ${firstVm} integrations`);
 
     await h.provider.call("say", { job, text: "Now run a script" }, { asker: ALICE, to: CITY });
     await h.runner.drain();
 
-    expect(h.vm.piRuns.length).toBe(2);
-    const followUpVm = h.vm.piRuns[1]?.vm;
+    const followUpVm = h.vm.createdVms.at(-1);
     expect(followUpVm === firstVm || !hasFullEgress(h.vm, followUpVm)).toBe(true);
   } finally {
     await h.cleanup();
@@ -743,8 +742,8 @@ test("pi job taint survives SessionTaintTracker LRU eviction, legacy SQLite migr
 
       await host2.provider.call("say", { job: jobId, text: "Continue after cold restart" }, { asker: ALICE, to: CITY });
       await host2.runner.drain();
-      expect(vm.piRuns.length).toBe(2);
-      expect(hasFullEgress(vm, vm.piRuns[1]?.vm)).toBe(false);
+      expect(vm.createdVms.length).toBe(2);
+      expect(hasFullEgress(vm, vm.createdVms[1])).toBe(false);
 
       const pausedCold = await host2.provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
       expect(pausedCold.state).toBe("waiting_approval");

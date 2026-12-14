@@ -47,10 +47,10 @@ import {
   verifyLiveCityPass,
 } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
-import { AgentGate, agentBilling } from "./gate.ts";
 import { describeStop } from "./interruption.ts";
 import { type AgentChatRequest, type AgentCompleter, AgentRunner, type StartAttachmentInput } from "./loop.ts";
 import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
+import { AgentAccounting, agentBilling } from "./pi-runner.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { recapStillPublic } from "./recap-sources.ts";
 import { resolveJobOwner } from "./roles.ts";
@@ -298,8 +298,8 @@ export interface AgentProviderOptions {
   readonly meter: Meter;
   readonly ledger?: AiBudget | undefined;
   readonly getSandbox: () => SandboxBackend | undefined;
-  readonly gate?: AgentGate;
-  readonly getPublicGateUrl: () => string | undefined;
+  readonly gate?: AgentAccounting;
+  readonly getPublicGateUrl?: () => string | undefined;
   readonly getCitySite?: () => string | undefined;
   readonly citySigner?: CityRecordSigner;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
@@ -342,7 +342,7 @@ function formatRoutineForRpc(r: AgentRoutineRow) {
 export function agentProvider(opts: AgentProviderOptions): {
   readonly provider: Provider;
   readonly runner: AgentRunner;
-  readonly gate: AgentGate;
+  readonly gate: AgentAccounting;
   readonly routines: RoutineScheduler;
   readonly manuscripts: ManuscriptWriterScheduler;
 } {
@@ -353,7 +353,7 @@ export function agentProvider(opts: AgentProviderOptions): {
 
   const gate =
     opts.gate ??
-    new AgentGate({
+    new AgentAccounting({
       city: opts.city,
       store: opts.store,
       ...(opts.storage ? { storage: opts.storage } : {}),
@@ -405,7 +405,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     ...(opts.hub ? { hub: opts.hub } : {}),
     getSandbox: opts.getSandbox,
     gate,
-    getPublicGateUrl: opts.getPublicGateUrl,
+    ...(opts.getPublicGateUrl ? { getPublicGateUrl: opts.getPublicGateUrl } : {}),
     ...(opts.getCitySite ? { getCitySite: opts.getCitySite } : {}),
     isCoordinator: (asker) => opts.is(asker, "coordinator"),
     is: opts.is,

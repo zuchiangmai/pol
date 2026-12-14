@@ -1,6 +1,7 @@
-import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import {
+  appendFileSync,
   closeSync,
   existsSync,
   lstatSync,
@@ -10,112 +11,70 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   renameSync,
   rmSync,
+  type Stats,
+  statSync,
   symlinkSync,
+  truncateSync,
   writeFileSync,
   writeSync,
 } from "node:fs";
-import { dirname, join, posix } from "node:path";
-import { pathToFileURL } from "node:url";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { gunzipSync, zstdCompressSync, zstdDecompressSync } from "node:zlib";
-import { asArray, asObject } from "@pol/svc-kit";
+import { asObject } from "@pol/svc-kit";
 import { BOT_SKILL_DIR, CLEAR_BOT_SKILLS } from "./bot-skills.ts";
-import { buildPolPiBridgeSource } from "./gate.ts";
 import { type ExeDevSandboxOptions, exeDevSandbox, type SandboxBackend } from "./sandbox.ts";
+import { boundCliToolOutput, type CliToolResultEvent } from "./tool-results.ts";
 import { executeWorkspacePull, executeWorkspacePush, parseVmTransferCommand } from "./workspace-transfer.ts";
 
 export const GATE_URL = "https://polis.exe.xyz/.well-known/pol-agent-gate";
 
 export interface GateLike {
-  handle(req: Request): Promise<Response>;
+  readonly now?: () => number;
+  handle?(req: Request): Promise<Response>;
 }
 
-export interface FakePiRun {
-  readonly vm: string;
-  readonly prompt: string;
-  readonly env: Readonly<Record<string, string>>;
-  readonly tools: readonly string[];
-}
-
-interface ChatMessage {
-  readonly role: string;
-  readonly content: string;
-  readonly tool_calls?: readonly ToolCall[];
-  readonly tool_call_id?: string;
-}
-
-interface ToolCall {
-  readonly id: string;
-  readonly type: "function";
-  readonly function: { readonly name: string; readonly arguments: string };
-}
-
-interface ToolSpec {
-  readonly type: "function";
-  readonly function: { readonly name: string; readonly description: string; readonly parameters: unknown };
-}
-
-export async function createPiToolResultHook(dir: string) {
-  const bridge = join(dir, "bridge.mjs");
-  writeFileSync(bridge, buildPolPiBridgeSource());
-  const plugin = await import(pathToFileURL(bridge).href);
-  type Hook = (event: unknown, ctx: { cwd: string }) => Promise<{ content: { text: string }[] } | undefined>;
-  const hooks = new Map<string, Hook>();
-  plugin.default({ registerTool() {}, on: (key: string, hook: Hook) => hooks.set(key, hook) });
-  const handle = hooks.get("tool_result");
-  if (!handle) throw new Error("missing tool_result handler");
-  return handle;
-}
-
-const PI_BUILTIN_TOOLS: readonly ToolSpec[] = [
-  {
-    type: "function",
-    function: {
-      name: "read",
-      description: "Read a file.",
-      parameters: { type: "object", required: ["path"], properties: { path: { type: "string" } } },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "write",
-      description: "Write a file.",
-      parameters: { type: "object", required: ["path", "content"], properties: { path: { type: "string" }, content: { type: "string" } } },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "edit",
-      description: "Replace text in a file.",
-      parameters: {
-        type: "object",
-        required: ["path", "oldText", "newText"],
-        properties: { path: { type: "string" }, oldText: { type: "string" }, newText: { type: "string" } },
+export async function createPiToolResultHook(_dir: string) {
+  return async (event: unknown, ctx: { cwd: string }) => {
+    const ev = asObject(event);
+    if (!ev || typeof ev.toolName !== "string") return undefined;
+    const inputObj = asObject(ev.input);
+    const detailsObj = asObject(ev.details);
+    const rawContent = Array.isArray(ev.content)
+      ? ev.content
+          .map((item) => {
+            const obj = asObject(item);
+            if (!obj || typeof obj.type !== "string") return undefined;
+            return {
+              type: obj.type,
+              ...(typeof obj.text === "string" ? { text: obj.text } : {}),
+            };
+          })
+          .filter((item): item is { type: string; text?: string } => item !== undefined)
+      : undefined;
+    const typedEvent: CliToolResultEvent = {
+      toolName: ev.toolName,
+      ...(typeof inputObj?.command === "string" ? { input: { command: inputObj.command } } : {}),
+      ...(rawContent ? { content: rawContent } : {}),
+      ...(typeof detailsObj?.fullOutputPath === "string" ? { details: { fullOutputPath: detailsObj.fullOutputPath } } : {}),
+      ...(typeof ev.isError === "boolean" ? { isError: ev.isError } : {}),
+    };
+    return boundCliToolOutput(typedEvent, {
+      statSize: async (filePath) => (await stat(filePath)).size,
+      readText: (filePath) => readFile(filePath, "utf8"),
+      writeSpill: async (raw) => {
+        const outDir = join(ctx.cwd, ".pol", "results");
+        await mkdir(outDir, { recursive: true });
+        const target = join(outDir, `${randomUUID()}.txt`);
+        await writeFile(target, raw, { flag: "wx", mode: 0o600 });
+        return target;
       },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "bash",
-      description: "Run a shell command.",
-      parameters: { type: "object", required: ["command"], properties: { command: { type: "string" } } },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "ls",
-      description: "List a directory.",
-      parameters: { type: "object", properties: { path: { type: "string" } } },
-    },
-  },
-];
-
-const PI_COMMAND = "exec pi --mode json";
+    });
+  };
+}
 
 const ENSURE_WORKSPACE_SH =
   "if [ ! -d /workspace ]; then (mkdir -p /workspace 2>/dev/null || (sudo -n mkdir -p /workspace && sudo -n chown $(id -u):$(id -g) /workspace)); fi";
@@ -127,10 +86,6 @@ const STAGE_ENSURE_PREFIX = `${ENSURE_WORKSPACE_SH} && `;
 const STAGE_SETUP_MID = " && umask 077 && set -C && ";
 const VERIFY_PREFIX = "digest=$(if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi < ";
 const VERIFY_MID = [') && test "$', '{digest%% *}" = "'].join("");
-
-function invokesPi(code: string, env: Readonly<Record<string, string>>): boolean {
-  return code.includes(PI_COMMAND) || (Boolean(env.POL_BRIEF) && code.includes("exec pi --provider pol-gate"));
-}
 
 function parseShellQuoted(src: string, start: number): { readonly value: string; readonly end: number } {
   let pos = start;
@@ -192,6 +147,145 @@ interface FastSshReply {
   readonly stdout: string;
   readonly stderr: string;
   readonly exitCode: number;
+}
+
+function runFastRemoteFs(dirs: VmDirs, env: Readonly<Record<string, string>>): FastSshReply {
+  mkdirSync(dirs.workspace, { recursive: true });
+  const ws = existsSync(dirs.workspace) ? realpathSync(dirs.workspace) : resolve(dirs.workspace);
+  const op = env.POL_OP ?? "";
+  const rel = env.POL_REL ?? ".";
+  const rel2 = env.POL_REL2 ?? ".";
+  const arg = env.POL_ARG ?? "";
+
+  const targetOf = (r: string): string => {
+    const full = r === "." ? ws : resolve(ws, r);
+    if (full !== ws && !full.startsWith(`${ws}${sep}`)) {
+      const e = Object.assign(new Error("Path escapes workspace"), { code: "EPERM" });
+      throw e;
+    }
+    return full;
+  };
+
+  const virtualOf = (full: string): string => {
+    if (full === ws) return "/workspace";
+    const sub = relative(ws, full).split(sep).join("/");
+    return `/workspace/${sub}`;
+  };
+
+  const kindOf = (st: Stats): "file" | "directory" | "symlink" | null => {
+    if (st.isFile()) return "file";
+    if (st.isDirectory()) return "directory";
+    if (st.isSymbolicLink()) return "symlink";
+    return null;
+  };
+
+  const infoOf = (full: string, st: Stats) => {
+    const kind = kindOf(st);
+    if (!kind) {
+      throw Object.assign(new Error("Unsupported file type"), { code: "EINVAL" });
+    }
+    const v = virtualOf(full);
+    return {
+      name: posix.basename(v),
+      path: v,
+      kind,
+      size: Number(st.size),
+      mtimeMs: Number(st.mtimeMs),
+    };
+  };
+
+  try {
+    const full = targetOf(rel);
+    let value: unknown;
+    if (op === "exists") {
+      value = existsSync(full);
+    } else if (op === "info") {
+      const st = arg === "nofollow" ? lstatSync(full) : statSync(full);
+      value = infoOf(full, st);
+    } else if (op === "canonical") {
+      const real = realpathSync(full);
+      if (real !== ws && !real.startsWith(`${ws}${sep}`)) {
+        throw Object.assign(new Error("Symlink target escapes workspace"), { code: "EPERM" });
+      }
+      value = virtualOf(real);
+    } else if (op === "read") {
+      const st = arg === "nofollow" ? lstatSync(full) : statSync(full);
+      if (st.isDirectory()) throw Object.assign(new Error("Is a directory"), { code: "EISDIR" });
+      if (arg === "nofollow" && st.isSymbolicLink()) {
+        throw Object.assign(new Error("Symbolic link not allowed"), { code: "EINVAL" });
+      }
+      if (!st.isFile()) throw Object.assign(new Error("Not a regular file"), { code: "EINVAL" });
+      const bytes = readFileSync(full);
+      value = {
+        info: infoOf(full, st),
+        base64: bytes.toString("base64"),
+      };
+    } else if (op === "write") {
+      mkdirSync(dirname(full), { recursive: true });
+      writeFileSync(full, Buffer.from(arg, "base64"));
+      value = null;
+    } else if (op === "append") {
+      mkdirSync(dirname(full), { recursive: true });
+      appendFileSync(full, Buffer.from(arg, "base64"));
+      value = null;
+    } else if (op === "truncate") {
+      truncateSync(full, Number(arg));
+      value = null;
+    } else if (op === "rename") {
+      const dst = targetOf(rel2);
+      mkdirSync(dirname(dst), { recursive: true });
+      renameSync(full, dst);
+      value = null;
+    } else if (op === "listdir") {
+      const names = readdirSync(full);
+      const entries: Array<{ name: string; path: string; kind: string; size: number; mtimeMs: number }> = [];
+      for (const name of names) {
+        const child = join(full, name);
+        let st: Stats;
+        try {
+          st = lstatSync(child);
+        } catch {
+          continue;
+        }
+        const kind = kindOf(st);
+        if (!kind) continue;
+        entries.push({
+          name,
+          path: virtualOf(child),
+          kind,
+          size: Number(st.size),
+          mtimeMs: Number(st.mtimeMs),
+        });
+      }
+      value = entries;
+    } else if (op === "mkdir") {
+      mkdirSync(full, { recursive: arg === "recursive" });
+      value = null;
+    } else if (op === "remove") {
+      const flags = asObject(JSON.parse(arg || "{}")) ?? {};
+      rmSync(full, { recursive: Boolean(flags.recursive), force: Boolean(flags.force) });
+      value = null;
+    } else if (op === "mkdtemp") {
+      mkdirSync(full, { recursive: true });
+      const created = mkdtempSync(join(full, arg || "tmp-"));
+      value = virtualOf(created);
+    } else if (op === "mktemp") {
+      const opts = asObject(JSON.parse(arg || "{}")) ?? {};
+      mkdirSync(full, { recursive: true });
+      const prefix = typeof opts.prefix === "string" && opts.prefix ? opts.prefix : "tmp-";
+      const suffix = typeof opts.suffix === "string" ? opts.suffix : "";
+      const file = join(full, `${prefix}${Math.random().toString(36).slice(2, 10)}${suffix}`);
+      writeFileSync(file, new Uint8Array(), { flag: "wx" });
+      value = virtualOf(file);
+    } else {
+      throw new Error(`Unknown op: ${op}`);
+    }
+    return { stdout: JSON.stringify({ ok: true, value }), stderr: "", exitCode: 0 };
+  } catch (err) {
+    const code = err && typeof err === "object" && "code" in err ? String((err as { code?: unknown }).code) : "UNKNOWN";
+    const message = err instanceof Error ? err.message : String(err);
+    return { stdout: JSON.stringify({ ok: false, code, message }), stderr: "", exitCode: 0 };
+  }
 }
 
 function resolveVmTarget(dirs: VmDirs, remotePath: string): string | undefined {
@@ -280,15 +374,15 @@ function packTarDirectory(rootDir: string): Buffer {
     for (const entry of entries) {
       const full = join(absDir, entry.name);
       const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
-      const stat = lstatSync(full);
-      const mtimeSec = Math.floor(stat.mtimeMs / 1000);
-      if (stat.isDirectory()) {
-        appendTarEntry(chunks, `./${rel}/`, stat.mode || 0o755, mtimeSec, "5");
+      const st = lstatSync(full);
+      const mtimeSec = Math.floor(st.mtimeMs / 1000);
+      if (st.isDirectory()) {
+        appendTarEntry(chunks, `./${rel}/`, st.mode || 0o755, mtimeSec, "5");
         walk(full, rel);
-      } else if (stat.isSymbolicLink()) {
+      } else if (st.isSymbolicLink()) {
         appendTarEntry(chunks, `./${rel}`, 0o777, mtimeSec, "2", undefined, readlinkSync(full));
-      } else if (stat.isFile()) {
-        appendTarEntry(chunks, `./${rel}`, stat.mode || 0o644, mtimeSec, "0", readFileSync(full));
+      } else if (st.isFile()) {
+        appendTarEntry(chunks, `./${rel}`, st.mode || 0o644, mtimeSec, "0", readFileSync(full));
       }
     }
   };
@@ -775,239 +869,13 @@ function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
   return undefined;
 }
 
-function bridgeSession(workspace: string, env: Readonly<Record<string, string>>, gate: GateLike) {
-  const source = readFileSync(join(workspace, ".pol", "pol-bridge.mjs"), "utf8").replace(
-    "export default function polBridge(pi)",
-    "return function polBridge(pi)",
-  );
-  const factory = new Function("process", "fetch", source);
-  const register = factory({ env }, (url: string, init: RequestInit) => gate.handle(new Request(url, init)));
-  const out: ToolSpec[] = [];
-  const queue: Record<"steer" | "followUp", string[]> = { steer: [], followUp: [] };
-  const handlers = new Map<string, Array<(event: unknown) => Promise<void>>>();
-  register({
-    registerTool(tool: { name: string; description: string; parameters: unknown }) {
-      out.push({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters } });
-    },
-    on(name: string, handler: (event: unknown) => Promise<void>) {
-      const list = handlers.get(name) ?? [];
-      list.push(handler);
-      handlers.set(name, list);
-    },
-    sendUserMessage(text: string, opts: { deliverAs: "steer" | "followUp" }) {
-      queue[opts.deliverAs].push(text);
-    },
-  });
-  const fire = async (name: string, event: unknown) => {
-    for (const handler of handlers.get(name) ?? []) {
-      await handler(event);
-    }
-  };
-  return {
-    tools: out,
-    fire,
-    async nextInput(hasCalls: boolean) {
-      await fire("turn_end", { message: { stopReason: hasCalls ? "toolUse" : "stop" } });
-      return queue.steer.shift() ?? (hasCalls ? undefined : queue.followUp.shift());
-    },
-  };
-}
-
-function parseSse(raw: string): { readonly text: string; readonly calls: ToolCall[]; readonly error?: string } {
-  let text = "";
-  const calls: ToolCall[] = [];
-  let error: string | undefined;
-  for (const frame of raw.split("\n\n")) {
-    const line = frame.trim();
-    if (!line.startsWith("data: ")) continue;
-    const payload = line.slice(6);
-    if (payload === "[DONE]") break;
-    const obj = asObject(JSON.parse(payload));
-    const errObj = asObject(obj?.error);
-    if (errObj && typeof errObj.message === "string") {
-      error = errObj.message;
-      continue;
-    }
-    const delta = asObject(asObject(asArray(obj?.choices)?.[0])?.delta);
-    if (typeof delta?.content === "string") text += delta.content;
-    for (const raw of asArray(delta?.tool_calls) ?? []) {
-      const tc = asObject(raw);
-      const fn = asObject(tc?.function);
-      if (typeof tc?.id === "string" && typeof fn?.name === "string") {
-        calls.push({
-          id: tc.id,
-          type: "function",
-          function: { name: fn.name, arguments: typeof fn.arguments === "string" ? fn.arguments : "{}" },
-        });
-      }
-    }
-  }
-  return { text, calls, ...(error !== undefined ? { error } : {}) };
-}
-
-function workspacePath(workspace: string, raw: unknown): string {
-  if (typeof raw !== "string" || raw.trim() === "") throw new Error("path is required");
-  const clean = raw.trim();
-  const rel = clean.startsWith("/workspace") ? posix.relative("/workspace", clean) : clean;
-  const full = join(workspace, rel);
-  if (full !== workspace && !full.startsWith(`${workspace}/`)) throw new Error(`path ${clean} escapes /workspace`);
-  return full;
-}
-
-function runBuiltin(name: string, args: Record<string, unknown>, workspace: string, pathEnv: string): string {
-  if (name === "read") return readFileSync(workspacePath(workspace, args.path), "utf8");
-  if (name === "write") {
-    const full = workspacePath(workspace, args.path);
-    const content = typeof args.content === "string" ? args.content : "";
-    mkdirSync(dirname(full), { recursive: true });
-    writeFileSync(full, content, "utf8");
-    return `Successfully wrote ${Buffer.byteLength(content, "utf8")} bytes to ${String(args.path)}`;
-  }
-  if (name === "edit") {
-    const full = workspacePath(workspace, args.path);
-    const before = readFileSync(full, "utf8");
-    const oldText = typeof args.oldText === "string" ? args.oldText : "";
-    if (!oldText || !before.includes(oldText)) throw new Error(`Could not find the text in ${String(args.path)}`);
-    writeFileSync(
-      full,
-      before.replace(oldText, () => (typeof args.newText === "string" ? args.newText : "")),
-      "utf8",
-    );
-    return `Successfully replaced text in ${String(args.path)}`;
-  }
-  if (name === "ls") {
-    const full = args.path === undefined ? workspace : workspacePath(workspace, args.path);
-    return readdirSync(full).sort().join("\n");
-  }
-  const proc = spawnSync("sh", ["-c", typeof args.command === "string" ? args.command : ""], {
-    cwd: workspace,
-    env: { PATH: pathEnv, HOME: workspace },
-    encoding: "utf8",
-    timeout: 15_000,
-  });
-  const output = `${proc.stdout ?? ""}${proc.stderr ?? ""}`;
-  if (proc.status !== 0) throw new Error(`${output}\nCommand exited with code ${proc.status ?? 1}`);
-  return output;
-}
-
-async function runFakePi(
-  gate: GateLike,
-  env: Readonly<Record<string, string>>,
-  workspace: string,
-  pathEnv: string,
-  runs: FakePiRun[],
-  vm: string,
-  code: string,
-): Promise<{ readonly stdout: string; readonly exitCode: number }> {
-  const gateUrl = (env.POL_GATE_URL ?? GATE_URL).replace(/\/+$/, "");
-  const auth = { authorization: `Bearer ${env.POL_GATE_TOKEN ?? ""}`, "content-type": "application/json" };
-  const system = env.POL_BRIEF ? "Analyze the supplied brief independently." : readFileSync(join(workspace, ".pol", "SYSTEM.md"), "utf8");
-  const sessionFile = join(workspace, ".pi", "session.jsonl");
-  const persist = !code.includes("--no-session");
-  const history: ChatMessage[] =
-    persist && existsSync(sessionFile)
-      ? readFileSync(sessionFile, "utf8")
-          .split("\n")
-          .filter((l) => l.trim() !== "")
-          .map((l) => JSON.parse(l) as ChatMessage)
-      : [];
-  const prompt = env.POL_BRIEF ? "Brief: " + env.POL_BRIEF : (env.POL_PROMPT ?? "");
-  const fresh: ChatMessage[] = [{ role: "user", content: prompt }];
-  const bridge = bridgeSession(workspace, env, gate);
-  const bridgeNames = new Set(bridge.tools.map((t) => t.function.name));
-  const tools = code.includes("--no-tools") ? [] : [...PI_BUILTIN_TOOLS, ...bridge.tools];
-  runs.push({ vm, prompt, env, tools: tools.map((t) => t.function.name) });
-  const lines: string[] = [];
-  const emit = (ev: Record<string, unknown>): void => {
-    lines.push(JSON.stringify(ev));
-  };
-  let failed: string | undefined;
-
-  for (let step = 0; step < 100; step++) {
-    const res = await gate.handle(
-      new Request(`${gateUrl}/v1/chat/completions`, {
-        method: "POST",
-        headers: auth,
-        body: JSON.stringify({
-          model: "pol-routed",
-          stream: true,
-          messages: [{ role: "system", content: system }, ...history, ...fresh],
-          tools,
-        }),
-      }),
-    );
-    const parsed = res.ok
-      ? parseSse(await res.text())
-      : { text: "", calls: [], error: String(asObject(asObject(await res.json())?.error)?.message ?? `status ${res.status}`) };
-    if (parsed.error !== undefined) {
-      failed = parsed.error;
-      emit({ type: "message_end", message: { role: "assistant", content: [], stopReason: "error", errorMessage: parsed.error } });
-      break;
-    }
-    fresh.push({ role: "assistant", content: parsed.text, ...(parsed.calls.length > 0 ? { tool_calls: parsed.calls } : {}) });
-    emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: parsed.text }] } });
-    for (const call of parsed.calls) {
-      const rawName = call.function.name;
-      const bridged = bridgeNames.has(rawName) ? rawName : bridgeNames.has(`pol_${rawName}`) ? `pol_${rawName}` : undefined;
-      const toolName = bridged ?? rawName;
-      let args: Record<string, unknown> = {};
-      try {
-        args = asObject(JSON.parse(call.function.arguments || "{}")) ?? {};
-      } catch {
-        args = {};
-      }
-      const startEv = { type: "tool_execution_start", toolCallId: call.id, toolName, args };
-      emit(startEv);
-      await bridge.fire("tool_execution_start", startEv);
-      let text: string;
-      let isError = false;
-      try {
-        if (bridged) {
-          const rpc = await gate.handle(
-            new Request(`${gateUrl}/rpc`, {
-              method: "POST",
-              headers: auth,
-              body: JSON.stringify({ tool: bridged, args, callId: call.id }),
-            }),
-          );
-          const data = asObject(await rpc.json()) ?? {};
-          if (!rpc.ok || data.ok === false) {
-            throw new Error(typeof data.error === "string" ? data.error : `gate rpc ${bridged} failed with status ${rpc.status}`);
-          }
-          const out = data.parked ? data : data.result;
-          text = typeof out === "string" ? out : JSON.stringify(out);
-        } else if (PI_BUILTIN_TOOLS.some((t) => t.function.name === rawName)) {
-          text = runBuiltin(rawName, args, workspace, pathEnv);
-        } else {
-          throw new Error(`Tool ${rawName} not found`);
-        }
-      } catch (err) {
-        text = err instanceof Error ? err.message : String(err);
-        isError = true;
-      }
-      const endEv = { type: "tool_execution_end", toolCallId: call.id, toolName, result: { content: [{ type: "text", text }] }, isError };
-      emit(endEv);
-      await bridge.fire("tool_execution_end", endEv);
-      fresh.push({ role: "tool", tool_call_id: call.id, content: text });
-    }
-    const next = await bridge.nextInput(parsed.calls.length > 0);
-    if (next) fresh.push({ role: "user", content: next });
-    else if (parsed.calls.length === 0) break;
-  }
-
-  if (persist) {
-    mkdirSync(dirname(sessionFile), { recursive: true });
-    writeFileSync(sessionFile, [...history, ...fresh].map((m) => JSON.stringify(m)).join("\n"), "utf8");
-  }
-  return { stdout: `${lines.join("\n")}\n`, exitCode: failed === undefined ? 0 : 1 };
-}
-
 export interface FakePiVmOptions {
   readonly piInstalled?: boolean;
   readonly piBinDir?: string;
 }
 
 export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
+  let gate: GateLike | undefined;
   const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string; readonly pool: string }>();
   const createdVms: string[] = [];
   const createdAt = new Map<string, string>();
@@ -1016,8 +884,6 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
   const resumedVms: string[] = [];
   const rawCommands: string[] = [];
   const shellCommands: string[] = [];
-  const piRuns: FakePiRun[] = [];
-  let gate: GateLike | undefined;
   const pathEnv = [...(opts.piBinDir ? [opts.piBinDir] : []), dirname(process.execPath), process.env.PATH ?? "/usr/bin:/bin"].join(":");
 
   const unquote = (raw: string): string => {
@@ -1052,11 +918,11 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
     const signal = init?.signal;
     if (!signal) return handle(input, init);
     if (signal.aborted) return Promise.reject(signal.reason);
-    return new Promise<Response>((resolve, reject) => {
+    return new Promise<Response>((resolvePromise, reject) => {
       const onAbort = (): void => reject(signal.reason);
       signal.addEventListener("abort", onAbort, { once: true });
       handle(input, init)
-        .then(resolve, reject)
+        .then(resolvePromise, reject)
         .finally(() => signal.removeEventListener("abort", onAbort));
     });
   };
@@ -1113,8 +979,9 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
       if (opts.piBinDir === undefined) {
         const xfer = parseVmTransferCommand(raw);
         const activeGate = gate;
-        if (xfer && activeGate) {
-          const gateFetch: typeof fetch = (url, reqInit) => activeGate.handle(new Request(String(url), reqInit));
+        if (xfer && activeGate?.handle) {
+          const handleReq = activeGate.handle.bind(activeGate);
+          const gateFetch: typeof fetch = (url, reqInit) => handleReq(new Request(String(url), reqInit));
           try {
             if (xfer.mode === "pull") {
               await executeWorkspacePull(dirs.workspace, dirs.tmp, xfer, gateFetch);
@@ -1130,22 +997,11 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
         if (fast) return ndjson(fast.stdout, fast.stderr, fast.exitCode);
       }
       const remote = parseRemoteCommand(raw);
+      if (remote.bin === "node" && remote.env.POL_OP && remote.code.includes("process.env.POL_OP")) {
+        const res = runFastRemoteFs(dirs, remote.env);
+        return ndjson(res.stdout, res.stderr, res.exitCode);
+      }
       if (opts.piBinDir === undefined) {
-        if (invokesPi(remote.code, remote.env)) {
-          if (opts.piInstalled === false) return ndjson("", "", 127);
-          if (!gate) throw new Error("fake pi has no gate attached");
-          if (remote.code.includes(CLEAR_BOT_SKILLS)) {
-            if (lstatSync(join(dirs.workspace, ".pol"), { throwIfNoEntry: false })?.isSymbolicLink()) {
-              return ndjson("", "", 1);
-            }
-            rmSync(join(dirs.workspace, BOT_SKILL_DIR), { recursive: true, force: true });
-          }
-          if (remote.code.includes("mkdir -p ./.pi")) {
-            mkdirSync(join(dirs.workspace, ".pi"), { recursive: true });
-          }
-          const res = await runFakePi(gate, remote.env, dirs.workspace, pathEnv, piRuns, vm, remote.code);
-          return ndjson(res.stdout, "", res.exitCode);
-        }
         if (remote.bin === "sh" && (remote.cwd === undefined || remote.cwd === "/workspace") && remote.code === CLEAR_BOT_SKILLS) {
           if (lstatSync(join(dirs.workspace, ".pol"), { throwIfNoEntry: false })?.isSymbolicLink()) {
             return ndjson("", "", 1);
@@ -1195,10 +1051,9 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
     resumedVms,
     rawCommands,
     shellCommands,
-    piRuns,
     getPublicGateUrl: (): string => GATE_URL,
-    attach(next: GateLike): void {
-      gate = next;
+    attach(next?: GateLike | object): void {
+      gate = next && "handle" in next && typeof next.handle === "function" ? (next as GateLike) : undefined;
     },
     sandbox(extra: Partial<ExeDevSandboxOptions> = {}): SandboxBackend {
       return exeDevSandbox({

@@ -55,6 +55,10 @@ export interface PolPiModelEntry {
 export interface PolPiModelsOptions {
   readonly invoke: (req: AgentChatRequest & { readonly sessionId?: string; readonly signal?: AbortSignal }) => Promise<AgentChatAnswer>;
   readonly beforeInvoke?: (req: { readonly slot: AiSlot; readonly sessionId?: string }) => void | Promise<void>;
+  readonly resolveToolParameters?: (req: { readonly sessionId?: string; readonly toolName: string }) => Record<string, unknown> | undefined;
+  readonly resolveModelMetadata?: (
+    slot: AiSlot,
+  ) => { readonly reasoning?: boolean; readonly contextWindow?: number; readonly maxTokens?: number } | undefined;
   readonly isConfigured?: () => boolean;
   readonly entries?: readonly PolPiModelEntry[];
   readonly defaultCostPerMillionMicros?: () => number;
@@ -66,7 +70,7 @@ function defaultEntries(defaultCostMicros: () => number): readonly PolPiModelEnt
     const r = rate();
     return { input: r, output: r, cacheRead: r * 0.1, cacheWrite: r };
   };
-  const slots: readonly AiSlot[] = ["main", "fast", "vision", "writing"];
+  const slots: readonly AiSlot[] = ["main", "fast", "vision", "writing", "assistant", "curation", "operations"];
   return slots.map((slot) => ({
     id: slot,
     slot,
@@ -78,7 +82,10 @@ function defaultEntries(defaultCostMicros: () => number): readonly PolPiModelEnt
   }));
 }
 
-function replaySystemAndTools(messages: readonly Message[]): {
+function replaySystemAndTools(
+  messages: readonly Message[],
+  resolveParams?: (toolName: string) => Record<string, unknown> | undefined,
+): {
   readonly systemText: string;
   readonly tools: readonly PolPiToolDefinitionWire[];
 } {
@@ -140,7 +147,8 @@ function replaySystemAndTools(messages: readonly Message[]): {
     function: {
       name: tool.name,
       description: tool.description,
-      parameters: (asObject(tool.parameters) ?? { type: "object", properties: {} }) as Record<string, unknown>,
+      parameters:
+        resolveParams?.(tool.name) ?? ((asObject(tool.parameters) ?? { type: "object", properties: {} }) as Record<string, unknown>),
     },
   }));
 
@@ -150,11 +158,73 @@ function replaySystemAndTools(messages: readonly Message[]): {
   };
 }
 
-function convertTranscriptToStoredMessages(messages: readonly Message[]): {
+export function agentChatPurpose(req: AgentChatRequest): string {
+  const system = req.messages.find((m) => m.role === "system")?.content;
+  if (
+    !req.tools?.length &&
+    (system?.startsWith("You are a context summarization assistant.") || system?.includes("context summarization"))
+  ) {
+    return "compression";
+  }
+  if (req.messages.some((m) => m.images?.length)) return "vision";
+  return req.slot === "writing" ? "writing" : "chat";
+}
+
+export function pruneEarlierImagesInContext(messages: readonly Message[], supportsImages = true): readonly Message[] {
+  if (!supportsImages) return messages;
+  const hasImage = (m: Message): boolean =>
+    (m.role === "toolResult" || m.role === "user") && Array.isArray(m.content) && m.content.some((part) => part.type === "image");
+  const latestImage = messages.findLastIndex(hasImage);
+  if (latestImage < 0) return messages;
+  const hasText = (m: AssistantMessage): boolean => m.content.some((part) => part.type === "text" && part.text.trim() !== "");
+  const answered = (m: Message): m is AssistantMessage =>
+    m.role === "assistant" &&
+    ((m.stopReason === "stop" && hasText(m)) || (m.stopReason === "toolUse" && m.content.some((part) => part.type === "toolCall")));
+  const last = messages.findLastIndex(answered);
+  if (last < 1) return messages;
+  const reply = messages[last] as AssistantMessage;
+  const batchStart = (index: number): number => messages.findLastIndex((m, i) => i < index && answered(m)) + 1;
+  let keepFrom = last + 1;
+  if (reply.stopReason === "toolUse" && !hasText(reply)) {
+    keepFrom = batchStart(last);
+  } else if (reply.stopReason === "stop" && latestImage < last && messages.slice(last + 1).some((m) => m.role === "user")) {
+    const sinceImage = messages.slice(latestImage + 1, last);
+    if (!sinceImage.some((m) => answered(m) && m.stopReason === "stop")) keepFrom = batchStart(latestImage);
+  }
+  const references = new Map<string, number>();
+  return messages.map((m, i): Message => {
+    if (i >= keepFrom || !hasImage(m)) return m;
+    if (m.role === "user" && Array.isArray(m.content)) {
+      const content = m.content.map((part) => {
+        if (part.type !== "image") return part;
+        if (!references.has(part.data)) references.set(part.data, references.size + 1);
+        return { type: "text" as const, text: `[Earlier image ${references.get(part.data)} omitted.]` };
+      });
+      return { ...m, content };
+    }
+    if (m.role === "toolResult") {
+      const content = m.content.map((part) => {
+        if (part.type !== "image") return part;
+        if (!references.has(part.data)) references.set(part.data, references.size + 1);
+        return { type: "text" as const, text: `[Earlier image ${references.get(part.data)} omitted. Read the source again for details.]` };
+      });
+      return { ...m, content };
+    }
+    return m;
+  });
+}
+
+function convertTranscriptToStoredMessages(
+  rawMessages: readonly Message[],
+  resolveParams?: (toolName: string) => Record<string, unknown> | undefined,
+): {
   readonly stored: readonly RoutedChatMessage[];
   readonly tools: readonly PolPiToolDefinitionWire[];
+  readonly activeToolNames: ReadonlySet<string>;
 } {
-  const { systemText, tools } = replaySystemAndTools(messages);
+  const messages = pruneEarlierImagesInContext(rawMessages);
+  const { systemText, tools } = replaySystemAndTools(messages, resolveParams);
+  const activeToolNames = new Set(tools.map((t) => t.function.name));
   const out: RoutedChatMessage[] = [];
   if (systemText.length > 0) {
     out.push({ role: "system", content: systemText });
@@ -209,19 +279,21 @@ function convertTranscriptToStoredMessages(messages: readonly Message[]): {
     }
     if (msg.role === "toolResult") {
       const texts: string[] = [];
+      const images: string[] = [];
       for (const block of msg.content) {
         if (block.type === "text") texts.push(block.text);
-        else if (block.type === "image") texts.push(`[image:${block.mimeType}]`);
+        else if (block.type === "image") images.push(`data:${block.mimeType};base64,${block.data}`);
       }
       out.push({
         role: "tool",
         tool_call_id: msg.toolCallId,
         content: texts.join("\n"),
+        ...(images.length > 0 ? { images } : {}),
       });
     }
   }
 
-  return { stored: out, tools };
+  return { stored: out, tools, activeToolNames };
 }
 
 function parseToolCallArgs(raw: string): Record<string, unknown> {
@@ -267,7 +339,16 @@ function buildUsage(model: Model<string>, answer: AgentChatAnswer): Usage {
 function resolveSlot(modelId: string, entries: readonly PolPiModelEntry[]): AiSlot {
   const matched = entries.find((e) => e.id === modelId);
   if (matched) return matched.slot;
-  if (modelId === "fast" || modelId === "vision" || modelId === "writing") return modelId;
+  if (
+    modelId === "fast" ||
+    modelId === "vision" ||
+    modelId === "writing" ||
+    modelId === "assistant" ||
+    modelId === "curation" ||
+    modelId === "operations"
+  ) {
+    return modelId;
+  }
   return "main";
 }
 
@@ -276,18 +357,21 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
   const buildCatalog = (): readonly Model<string>[] => {
     const fallbackMicros = options.defaultCostPerMillionMicros ? options.defaultCostPerMillionMicros() : 420_000;
     const rate = Math.max(0, fallbackMicros) / 1_000_000;
-    return entries.map((entry) => ({
-      id: entry.id,
-      name: entry.name ?? entry.id,
-      api: POL_PI_API_ID,
-      provider: POL_PI_PROVIDER_ID,
-      baseUrl: "https://pol.local",
-      reasoning: entry.reasoning ?? true,
-      input: ["text", "image"],
-      cost: entry.cost ?? { input: rate, output: rate, cacheRead: rate * 0.1, cacheWrite: rate },
-      contextWindow: entry.contextWindow ?? 128_000,
-      maxTokens: entry.maxTokens ?? 16_384,
-    }));
+    return entries.map((entry) => {
+      const dynamic = options.resolveModelMetadata?.(entry.slot);
+      return {
+        id: entry.id,
+        name: entry.name ?? entry.id,
+        api: POL_PI_API_ID,
+        provider: POL_PI_PROVIDER_ID,
+        baseUrl: "https://pol.local",
+        reasoning: dynamic?.reasoning ?? entry.reasoning ?? true,
+        input: ["text", "image"],
+        cost: entry.cost ?? { input: rate, output: rate, cacheRead: rate * 0.1, cacheWrite: rate },
+        contextWindow: dynamic?.contextWindow ?? entry.contextWindow ?? 128_000,
+        maxTokens: dynamic?.maxTokens ?? entry.maxTokens ?? 16_384,
+      };
+    });
   };
 
   const runStream = (model: Model<string>, context: TranscriptContext, streamOptions?: StreamOptions): AssistantMessageEventStream => {
@@ -323,10 +407,19 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
         return;
       }
 
-      const { stored, tools } = convertTranscriptToStoredMessages(context.messages);
+      const { stored, tools, activeToolNames } = convertTranscriptToStoredMessages(
+        context.messages,
+        options.resolveToolParameters
+          ? (toolName) =>
+              options.resolveToolParameters?.({
+                ...(streamOptions?.sessionId ? { sessionId: streamOptions.sessionId } : {}),
+                toolName,
+              })
+          : undefined,
+      );
       const slot = resolveSlot(model.id, entries);
       const reasoningOpt = streamOptions && "reasoning" in streamOptions ? streamOptions.reasoning : undefined;
-      const think = reasoningOpt !== undefined && reasoningOpt !== "minimal";
+      const think = reasoningOpt !== undefined && reasoningOpt !== "off" && reasoningOpt !== "minimal";
       const maxTokens = streamOptions?.maxTokens ?? model.maxTokens ?? 8_000;
 
       let textStarted = false;
@@ -412,8 +505,15 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
           const callObj = asObject(rawCall);
           const fnObj = asObject(callObj?.function);
           const callId = typeof callObj?.id === "string" ? callObj.id : `call_${finalBlocks.length}`;
-          const callName = typeof fnObj?.name === "string" ? fnObj.name : "";
-          if (!callName) continue;
+          const rawName = typeof fnObj?.name === "string" ? fnObj.name : "";
+          if (!rawName) continue;
+          const callName = activeToolNames.has(rawName)
+            ? rawName
+            : activeToolNames.has(`pol_${rawName}`)
+              ? `pol_${rawName}`
+              : rawName.startsWith("pol_") && activeToolNames.has(rawName.slice(4))
+                ? rawName.slice(4)
+                : rawName;
           const rawArgStr = typeof fnObj?.arguments === "string" ? fnObj.arguments : "{}";
           const contentIndex = finalBlocks.length;
           const parsedArgs = parseToolCallArgs(rawArgStr) as ToolCall["arguments"];

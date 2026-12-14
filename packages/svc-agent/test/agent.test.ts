@@ -279,7 +279,7 @@ test("mid-run say() steers the in-VM pi run, bash runs inside the cloud computer
     expect(bashOutput.trim()).toBe("42");
     expect(seenUserMessages).toContain("Also mention units");
     expect(callCount).toBe(2);
-    expect(h.vm.piRuns.map((r) => r.prompt)).toEqual(["Compute 6*7"]);
+    expect(h.vm.createdVms).toHaveLength(1);
 
     updateVolatile(h.cfg.enabled, createVolatile(false));
     await expect(h.provider.call("start", { ask: "Blocked while paused" }, { asker: ALICE, to: CITY })).rejects.toMatchObject({
@@ -568,9 +568,13 @@ test("a follow-up during checkpoint export waits for the finished turn and reach
   const waitForSave = new Promise<void>((resolve) => {
     finishSaving = resolve;
   });
+  const seenPrompts: string[] = [];
   const h = makeHarness(
     mkdtempSync(join(tmpdir(), "pol-agent-queue-")),
-    () => ({ text: "Finished", model: "mock-model", tokens: 25, cut: false }),
+    (req) => {
+      seenPrompts.push(req.messages.filter((m) => m.role === "user").at(-1)?.content ?? "");
+      return { text: "Finished", model: "mock-model", tokens: 25, cut: false };
+    },
     {
       sandbox: (vm) => {
         const sandbox = vm.sandbox();
@@ -596,7 +600,7 @@ test("a follow-up during checkpoint export waits for the finished turn and reach
     finishSaving();
     await h.runner.drain();
     expect(next.state).toBe("queued");
-    expect(h.vm.piRuns.map((r) => r.prompt)).toEqual(["Begin", "Follow up"]);
+    expect(seenPrompts).toEqual(["Begin", "Follow up"]);
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 2, tokens: 50 });
   } finally {
     finishSaving();
@@ -633,42 +637,34 @@ test("the agent preserves provider usage and cache details returned by the city 
   }
 });
 
-test("jobs fail fast without a cloud computer and fail clearly when the VM has no pi", async () => {
-  const answer = (): AgentChatAnswer => ({ text: "unused", model: "mock-model", tokens: 1, cut: false });
-  const cases: ReadonlyArray<{ readonly opts: HarnessOptions; readonly message: string }> = [
-    { opts: { sandbox: () => undefined }, message: "The assistant needs a cloud computer: this city has no exe.dev key." },
-    { opts: { gateUrl: () => undefined }, message: "The assistant needs a cloud computer: this city has no public site URL." },
-    {
-      opts: { gateUrl: () => "http://127.0.0.1:8080/.well-known/pol-agent-gate" },
-      message: "The assistant needs a cloud computer: this city's site URL is not a public https address.",
-    },
-  ];
-  for (const c of cases) {
-    const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-nocloud-")), answer, c.opts);
+test("jobs fail fast without a cloud computer and run locally without a public callback gate URL", async () => {
+  const answer = (): AgentChatAnswer => ({ text: "ok", model: "mock-model", tokens: 1, cut: false });
+  const noCloudMsg = "The assistant needs a cloud computer: this city has no exe.dev key.";
+  const hNoCloud = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-nocloud-")), answer, { sandbox: () => undefined });
+  try {
+    expect(hNoCloud.runner.isReady()).toBe(false);
+    expect(hNoCloud.runner.cloudComputerProblem()).toBe(noCloudMsg);
+    await expect(hNoCloud.provider.call("start", { ask: "Hello" }, { asker: ALICE, to: CITY })).rejects.toMatchObject({
+      word: "busy",
+    });
+    expect(() => hNoCloud.runner.start(ALICE, { ask: "Hello" })).toThrow(noCloudMsg);
+    expect(hNoCloud.runner.list(ALICE)).toEqual([]);
+  } finally {
+    hNoCloud.cleanup();
+  }
+
+  for (const opts of [{ gateUrl: () => undefined }, { gateUrl: () => "http://127.0.0.1:8080" }] satisfies readonly HarnessOptions[]) {
+    const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-local-")), answer, opts);
     try {
-      expect(h.runner.isReady()).toBe(false);
-      expect(h.runner.cloudComputerProblem()).toBe(c.message);
-      await expect(h.provider.call("start", { ask: "Hello" }, { asker: ALICE, to: CITY })).rejects.toMatchObject({
-        word: "busy",
-      });
-      expect(() => h.runner.start(ALICE, { ask: "Hello" })).toThrow(c.message);
-      expect(h.runner.list(ALICE)).toEqual([]);
+      expect(h.runner.isReady()).toBe(true);
+      expect(h.runner.cloudComputerProblem()).toBeUndefined();
+      const started = await h.provider.call("start", { ask: "Hello" }, { asker: ALICE, to: CITY });
+      await h.runner.drain();
+      const done = await h.provider.call("get", { job: String(started.job) }, { asker: ALICE, to: CITY });
+      expect(done.state).toBe("done");
     } finally {
       h.cleanup();
     }
-  }
-
-  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-nopi-")), answer, { piInstalled: false });
-  try {
-    expect(h.runner.isReady()).toBe(true);
-    const started = await h.provider.call("start", { ask: "Hello" }, { asker: ALICE, to: CITY });
-    await h.runner.drain();
-    const failed = await h.provider.call("get", { job: String(started.job) }, { asker: ALICE, to: CITY });
-    expect(failed.state).toBe("failed");
-    expect(failed.error).toBe("The assistant's cloud computer has no pi agent installed.");
-    expect(h.vm.piRuns).toEqual([]);
-  } finally {
-    h.cleanup();
   }
 });
 

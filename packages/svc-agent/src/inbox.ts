@@ -47,7 +47,7 @@ interface Incoming extends StartReceipt {
   readonly live?: boolean;
 }
 
-export interface LiveInput {
+interface LiveInput {
   readonly seq: number;
   readonly prompt: string;
   readonly deliverAs: "steer" | "followUp";

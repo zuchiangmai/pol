@@ -147,7 +147,7 @@ test.each(["local", "provider"])("a %s eviction restores the Pi session even whe
     h.faults.missing = true;
     const dir = h.vm.vmDirs.values().next().value?.workspace;
     if (!dir) throw new Error("Expected the original workspace");
-    rmSync(join(dir, ".pi"), { recursive: true });
+    rmSync(join(dir, ".pol"), { recursive: true, force: true });
   }
   h.runner.say(asker, job, "Next");
   await h.runner.drain();
@@ -159,7 +159,7 @@ test("a plain task acquires a computer before dispatching a prompt", async () =>
   h.faults.refuseBoot = true;
   const { job } = h.runner.start(asker, { ask: "First" });
   await h.runner.drain();
-  expect(h.vm.piRuns).toHaveLength(0);
+  expect(h.history).toHaveLength(0);
   expect(h.store.getJob(job)?.state).toBe("failed");
 });
 
@@ -180,7 +180,7 @@ test("a damaged archive falls back to the newest verified one and an unreadable 
   writeFileSync(join(dir, "manifest.json"), "[]");
   h.runner.say(asker, job, "Fourth");
   await h.runner.drain();
-  expect(h.vm.piRuns).toHaveLength(3);
+  expect(h.history).toHaveLength(3);
   expect(h.store.getJob(job)).toMatchObject({ state: "failed", error: expect.stringMatching(/workspace/i) });
 });
 

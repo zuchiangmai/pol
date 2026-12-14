@@ -1,7 +1,6 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { defineCommands, s } from "@pol/app-kit";
 import { readLive } from "@pol/boot/config";
 import { Services, Storage } from "@pol/host";
@@ -10,15 +9,15 @@ import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, service, 
 import { Context } from "cordis";
 import { expect, test, vi } from "vitest";
 import { AgentToolsService, agentMeter, agentProvider, Config, summarizeCityServices } from "../src/agent.ts";
-import { BOT_SKILL_DIR, botSkill, botSkillFiles } from "../src/bot-skills.ts";
+import { BOT_SKILL_DIR, botSkill, botSkillFiles, skillSaveParameters } from "../src/bot-skills.ts";
 import { editorialInstructions, editorialSkills } from "../src/editorial-skills.ts";
-import { buildPolPiBridgeSource, type GateRunSession } from "../src/gate.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
+import { AgentAccounting, type DurableTurnSession, PolDurableRunner } from "../src/pi-runner.ts";
 import { buildSystemPrompt, recapRoutineContext } from "../src/roles.ts";
 import type { ExeDevSandboxOptions } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
-import { type AgentTool, createBuiltinTools, resolveWorkspacePath, ToolRegistry } from "../src/tools.ts";
+import { createBuiltinTools, resolveWorkspacePath, ToolRegistry } from "../src/tools.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -623,12 +622,21 @@ test("new tools obey the city profile's plugin grants and cannot widen a private
   }
 });
 
-test("the Pi gate rechecks caller access and the staged tool instance on every step and RPC", async () => {
+test("PolDurableRunner rechecks caller access and the active tool instance on every step and call", async () => {
   const root = new Context();
   const calls = vi.fn();
   const requests: AgentChatRequest[] = [];
+  let nextAction: { readonly day?: unknown } | undefined;
   const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-reload-")), (req) => {
     requests.push(req);
+    if (nextAction) {
+      const arg = nextAction;
+      nextAction = undefined;
+      return {
+        ...complete,
+        calls: [{ id: "cal_1", type: "function", function: { name: "pol_calendar_count", arguments: JSON.stringify(arg) } }],
+      };
+    }
     return complete;
   });
   try {
@@ -638,8 +646,8 @@ test("the Pi gate rechecks caller access and the staged tool instance on every s
     const { job } = await h.provider.call("start", calendarJob, calendarCaller);
     await h.runner.drain();
     let resident = true;
-    const session = (): GateRunSession => ({
-      jobId: String(job),
+    const session = (jobSuffix: string): DurableTurnSession => ({
+      jobId: `${String(job)}_${jobSuffix}`,
       city: CITY,
       asker: ALICE,
       owner: ALICE,
@@ -655,49 +663,64 @@ test("the Pi gate rechecks caller access and the staged tool instance on every s
       stepsUsed: 0,
       tokensUsed: 0,
     });
-    const post = (token: string, endpoint: string, body: object) =>
-      h.gate.handle(
-        new Request(`https://agent.test/.well-known/pol-agent-gate/${endpoint}`, {
-          method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-          body: JSON.stringify(body),
-        }),
-      );
-    const invoke = (token: string, day: unknown = "Monday") => post(token, "rpc", { tool: "pol_calendar_count", args: { day } });
+    const runWith = async (scope: DurableTurnSession, day: unknown = "Monday") => {
+      nextAction = { day };
+      return h.runner.durableRunner.runTurn({
+        accounting: h.gate,
+        sandbox: h.vm.sandbox(),
+        sandboxTimeoutMs: 5_000,
+        store: h.store,
+        session: scope,
+        systemPrompt: "Test",
+        prompt: "Check calendar",
+        timeoutMs: 10_000,
+      });
+    };
+    let idx = 0;
     for (const denied of [
       { city: BOB },
       { owner: BOB },
       { asker: BOB, owner: BOB },
-      { plugins: [] },
+      { plugins: [] as readonly string[] },
       { allowedTools: new Set<string>() },
     ]) {
-      const scope = { ...session(), ...denied };
-      expect(h.gate.bridgeSource(scope)).not.toContain("pol_calendar_count");
-      expect((await invoke(h.gate.issueToken(scope))).status).toBe(403);
+      idx += 1;
+      const scope = { ...session(`denied_${idx}`), ...denied };
+      await runWith(scope);
+      const offered = (requests.at(-2)?.tools ?? []).map((t) => asObject(asObject(t)?.function)?.name);
+      expect(offered).not.toContain("pol_calendar_count");
+      expect(calls).not.toHaveBeenCalled();
     }
-    const scope = session();
-    expect(h.gate.bridgeSource(scope)).toContain("pol_calendar_count");
-    const token = h.gate.issueToken(scope);
-    expect(await (await invoke(token, 5)).json()).toMatchObject({ ok: false });
+
+    await runWith(session("bad_arg"), 5);
+    expect(calls).not.toHaveBeenCalled();
+    const badArgToolMsg =
+      requests
+        .at(-1)
+        ?.messages.filter((m) => m.role === "tool")
+        .at(-1)?.content ?? "";
+    expect(badArgToolMsg.length).toBeGreaterThan(0);
+
     resident = false;
-    expect((await invoke(token)).status).toBe(403);
+    await runWith(session("not_resident"));
+    expect(calls).not.toHaveBeenCalled();
+
     resident = true;
     await first.dispose();
-    expect((await invoke(token)).status).toBe(403);
+    await runWith(session("unmounted"));
+    expect((requests.at(-2)?.tools ?? []).map((t) => asObject(asObject(t)?.function)?.name)).not.toContain("pol_calendar_count");
+    expect(calls).not.toHaveBeenCalled();
+
     const next = mountCalendar(root, calls);
     await next;
-    expect((await invoke(token)).status).toBe(403);
-    expect(calls).not.toHaveBeenCalled();
-    const before = requests.length;
-    const result = await post(token, "v1/chat/completions", {
-      messages: [{ role: "user", content: "Check again." }],
-      tools: requests[0]?.tools,
-    });
-    expect(result.status).toBe(200);
-    expect(requests).toHaveLength(before + 1);
-    expect(requests.at(-1)?.tools?.some((t) => asObject(asObject(t)?.function)?.name === "pol_calendar_count")).not.toBe(true);
-    expect(await (await invoke(h.gate.issueToken(session()))).json()).toEqual({ ok: true, result: { count: 42 } });
+    await runWith(session("remounted_ok"), "Monday");
     expect(calls).toHaveBeenCalledTimes(1);
+    const okToolMsg =
+      requests
+        .at(-1)
+        ?.messages.filter((m) => m.role === "tool")
+        .at(-1)?.content ?? "";
+    expect(JSON.parse(okToolMsg)).toEqual({ count: 42 });
   } finally {
     await root.fiber.dispose();
     await h.cleanup();
@@ -735,43 +758,118 @@ test.each([false, true])("approval authorizes only the original Cordis command (
 });
 
 test("pi exposes the live host schemas only within the session profile, web, bot and pass gates", async () => {
-  const tools = new ToolRegistry(createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000 }));
+  const dir = mkdtempSync(join(tmpdir(), "pi-tool-schemas-"));
+  const store = new AgentStore(":memory:");
+  const vm = createPiVm(join(dir, "vms"));
+  const sandbox = vm.sandbox();
+  const tools = new ToolRegistry(createBuiltinTools({ getSandbox: () => sandbox, sandboxTimeoutMs: 1000 }));
   const plan = tools.get("update_plan");
   if (!plan) throw new Error("Missing plan tool");
   tools.register({ ...plan, description: "Host's version", parameters: { type: "object", properties: { revision: { type: "integer" } } } });
-  tools.register({ ...plan, name: "private_host_tool" });
-  type Spec = Pick<AgentTool, "name" | "description" | "parameters">;
-  const dir = mkdtempSync(join(tmpdir(), "pi-tool-schemas-"));
+  const { meter } = memoryQuota(() => 10_000).register(agentMeter(Config({})));
+  let seenTools: ReadonlyArray<{ readonly name: string; readonly description: string; readonly parameters: unknown }> = [];
+  const accounting = new AgentAccounting({
+    city: CITY,
+    store,
+    tools,
+    meter,
+    taint: tools.taint,
+    callModel: async (_jobId, req) => {
+      seenTools = (req.tools ?? []).map((t) => {
+        const fn = asObject(asObject(t)?.function);
+        return {
+          name: String(fn?.name ?? ""),
+          description: String(fn?.description ?? ""),
+          parameters: fn?.parameters,
+        };
+      });
+      return { text: "ok", model: "mock", tokens: 5, cut: false };
+    },
+  });
+  const runner = new PolDurableRunner(accounting);
   try {
-    const file = join(dir, "bridge.mjs");
-    const allowedTools = new Set(tools.list(true).map((tool) => tool.name));
-    allowedTools.delete("search_records");
-    writeFileSync(file, buildPolPiBridgeSource({ tools, allowedTools }));
-    const bridge: { default(pi: { registerTool(tool: Spec): void }): void } = await import(pathToFileURL(file).href);
-    const registered = new Map<string, Spec>();
-    const registerTool = (tool: Spec) => registered.set(tool.name, tool);
-    vi.stubEnv("POL_WEB", undefined).stubEnv("POL_BOT", undefined).stubEnv("POL_CAP_CID", undefined);
-    bridge.default({ registerTool });
+    const restrictedAllowed = new Set(
+      tools
+        .list(true)
+        .map((tool) => tool.name)
+        .filter((name) => !["web_search", "web_fetch", "publish_city_notice", "publish_city_archive", "search_records"].includes(name)),
+    );
+    await runner.runTurn({
+      accounting,
+      sandbox,
+      sandboxTimeoutMs: 5_000,
+      store,
+      session: {
+        jobId: "schema_no_bot",
+        city: CITY,
+        asker: ALICE,
+        owner: ALICE,
+        allowedTools: restrictedAllowed,
+        slot: "main",
+        think: false,
+        stepCap: 4,
+        tokenCap: 10_000,
+        defaultStepTokens: 1_000,
+        signal: new AbortController().signal,
+        stepsUsed: 0,
+        tokensUsed: 0,
+      },
+      systemPrompt: "Test",
+      prompt: "Inspect",
+      timeoutMs: 10_000,
+    });
+    const restrictedNames = new Set(seenTools.map((t) => t.name));
     for (const name of ["web_search", "web_fetch", "publish_city_notice", "publish_city_archive", ...BOT_TOOLS]) {
-      expect(registered.has(`pol_${name}`)).toBe(false);
+      expect(restrictedNames.has(`pol_${name}`)).toBe(false);
     }
-    vi.stubEnv("POL_WEB", "1").stubEnv("POL_BOT", "bot").stubEnv("POL_CAP_CID", "cap");
-    registered.clear();
-    bridge.default({ registerTool });
-    expect(registered.has("pol_private_host_tool")).toBe(false);
-    expect(registered.has("pol_search_records")).toBe(false);
-    for (const name of [...HOST_TOOLS, ...BOT_TOOLS].filter((name) => allowedTools.has(name))) {
+
+    const fullAllowed = new Set(tools.list(true).map((tool) => tool.name));
+    fullAllowed.delete("search_records");
+    await runner.runTurn({
+      accounting,
+      sandbox,
+      sandboxTimeoutMs: 5_000,
+      store,
+      session: {
+        jobId: "schema_with_bot",
+        city: CITY,
+        asker: ALICE,
+        owner: CITY,
+        bot: "bot",
+        holder: "did:key:z6Mktest",
+        cap: "cap",
+        allowedTools: fullAllowed,
+        slot: "main",
+        think: false,
+        stepCap: 4,
+        tokenCap: 10_000,
+        defaultStepTokens: 1_000,
+        signal: new AbortController().signal,
+        stepsUsed: 0,
+        tokensUsed: 0,
+      },
+      systemPrompt: "Test",
+      prompt: "Inspect full",
+      timeoutMs: 10_000,
+    });
+    const byName = new Map(seenTools.map((t) => [t.name, t]));
+    expect(byName.has("pol_search_records")).toBe(false);
+    for (const name of [...HOST_TOOLS, ...BOT_TOOLS].filter((n) => fullAllowed.has(n))) {
       const host = tools.get(name);
-      expect(registered.get(`pol_${name}`)).toMatchObject({ description: host?.description });
-      expect(registered.get(`pol_${name}`)?.parameters).toEqual(host?.parameters);
+      expect(byName.get(`pol_${name}`)).toMatchObject({ description: host?.description });
+      expect(byName.get(`pol_${name}`)?.parameters).toEqual(
+        name === "skill_save" ? skillSaveParameters(editorialSkills) : host?.parameters,
+      );
     }
   } finally {
-    vi.unstubAllEnvs();
+    await runner.close();
+    await sandbox.dispose?.();
+    store.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("every builtin host tool is bridged into pi, and /workspace path boundaries hold", () => {
+test("every builtin host tool is registered in ToolRegistry, and /workspace path boundaries hold", () => {
   const cfg = Config({});
   const registry = new ToolRegistry(
     createBuiltinTools({
@@ -782,10 +880,6 @@ test("every builtin host tool is bridged into pi, and /workspace path boundaries
 
   expect(registry.list(false).map((t) => t.name)).toEqual(HOST_TOOLS);
   expect(registry.list(true).map((t) => t.name)).toEqual([...HOST_TOOLS, ...BOT_TOOLS]);
-  const bridge = buildPolPiBridgeSource({ web: true });
-  for (const name of [...HOST_TOOLS, ...BOT_TOOLS]) {
-    expect(bridge).toContain(`'pol_${name}'`);
-  }
   expect(resolveWorkspacePath("src/app.ts", false)).toEqual({ relPath: "src/app.ts", absPath: "/workspace/src/app.ts" });
   expect(resolveWorkspacePath("/workspace/notes/a.md", false)).toEqual({
     relPath: "notes/a.md",
@@ -1156,11 +1250,17 @@ test("plugin tool names belong to one plugin and reject prefix squatting or pol_
   }
 });
 
-test("gate RPC and completions accept pol-* host plugin tools by both canonical and prefixed names", async () => {
+test("PolDurableRunner accepts pol-* host plugin tools by both canonical and prefixed names and unloads cleanly", async () => {
   const root = new Context();
   const requests: AgentChatRequest[] = [];
+  let pendingCallName: string | undefined;
   const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-pol-prefix-")), (req) => {
     requests.push(req);
+    if (pendingCallName) {
+      const name = pendingCallName;
+      pendingCallName = undefined;
+      return { ...complete, calls: [{ id: "ops_1", type: "function", function: { name, arguments: "{}" } }] };
+    }
     return complete;
   });
   try {
@@ -1177,58 +1277,33 @@ test("gate RPC and completions accept pol-* host plugin tools by both canonical 
         run: async () => ({ ok: true, data: { healthy: true } }),
       },
     });
-    const { job } = await h.provider.call("start", { ask: "status", plugins: ["pol-ops"], uses: ["records"] }, calendarCaller);
-    await h.runner.drain();
-    const session: GateRunSession = {
-      jobId: String(job),
-      city: CITY,
-      asker: ALICE,
-      owner: ALICE,
-      plugins: ["pol-ops"],
-      allowedTools: new Set(["pol_ops_status"]),
-      is: (asker, who) => asker === ALICE && (who === "resident" || who === "anyone"),
-      slot: "assistant",
-      stepCap: 8,
-      tokenCap: 20_000,
-      defaultStepTokens: 2_000,
-      think: false,
-      signal: new AbortController().signal,
-      stepsUsed: 0,
-      tokensUsed: 0,
-    };
-    const token = h.gate.issueToken(session);
-    const post = (endpoint: string, body: object) =>
-      h.gate.handle(
-        new Request(`https://agent.test/.well-known/pol-agent-gate/${endpoint}`, {
-          method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-          body: JSON.stringify(body),
-        }),
-      );
 
-    const prefixed = await post("rpc", { tool: "pol_pol_ops_status", args: {} });
-    expect(prefixed.status).toBe(200);
-    expect(asObject(await prefixed.json())).toEqual({ ok: true, result: { healthy: true } });
-
-    const canonical = await post("rpc", { tool: "pol_ops_status", args: {} });
-    expect(canonical.status).toBe(200);
-    expect(asObject(await canonical.json())).toEqual({ ok: true, result: { healthy: true } });
-
-    const offered = [
-      { type: "function", function: { name: "pol_pol_ops_status" } },
-      { type: "function", function: { name: "pol_ops_status" } },
-    ];
-    const activeChat = await post("v1/chat/completions", { messages: [{ role: "user", content: "Check" }], tools: offered });
-    expect(activeChat.status).toBe(200);
-    const activeNames = (requests.at(-1)?.tools ?? []).map((t) => asObject(asObject(t)?.function)?.name);
-    expect(activeNames).toEqual(["pol_pol_ops_status", "pol_ops_status"]);
+    for (const callName of ["pol_pol_ops_status", "pol_ops_status"]) {
+      pendingCallName = callName;
+      await h.provider.call("start", { ask: `status via ${callName}`, plugins: ["pol-ops"], uses: ["records"] }, calendarCaller);
+      await h.runner.drain();
+      const offeredNames = (requests.at(-2)?.tools ?? []).map((t) => asObject(asObject(t)?.function)?.name);
+      expect(offeredNames).toContain("pol_ops_status");
+      const toolOut =
+        requests
+          .at(-1)
+          ?.messages.filter((m) => m.role === "tool")
+          .at(-1)?.content ?? "";
+      expect(JSON.parse(toolOut)).toEqual({ healthy: true });
+    }
 
     remove();
-    expect((await post("rpc", { tool: "pol_ops_status", args: {} })).status).toBe(403);
-    expect((await post("rpc", { tool: "pol_pol_ops_status", args: {} })).status).toBe(403);
-    const afterUnloadChat = await post("v1/chat/completions", { messages: [{ role: "user", content: "Check again" }], tools: offered });
-    expect(afterUnloadChat.status).toBe(200);
-    expect(requests.at(-1)?.tools).toBeUndefined();
+    pendingCallName = "pol_ops_status";
+    await h.provider.call("start", { ask: "after unload", plugins: ["pol-ops"], uses: ["records"] }, calendarCaller);
+    await h.runner.drain();
+    const afterUnloadNames = (requests.at(-2)?.tools ?? []).map((t) => asObject(asObject(t)?.function)?.name);
+    expect(afterUnloadNames).not.toContain("pol_ops_status");
+    const unloadedOut =
+      requests
+        .at(-1)
+        ?.messages.filter((m) => m.role === "tool")
+        .at(-1)?.content ?? "";
+    expect(unloadedOut).toContain("Tool pol_ops_status not found");
   } finally {
     await root.fiber.dispose();
     await h.cleanup();
