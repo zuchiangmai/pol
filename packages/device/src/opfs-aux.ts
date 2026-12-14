@@ -1,5 +1,6 @@
 import { type KeyringKv, mergeHeld, normalizeHeld } from "@pol/contract/identity";
 import { onPodAccountPurge, POD_ACCOUNT_CHANNEL } from "@pol/contract/pod";
+import { equalBytes } from "@pol/zu";
 import { browserOpfsPage, mayKeepOpfs, type OpfsChannelLike, type OpfsLockManagerLike, type OpfsPageLike } from "./opfs-db.ts";
 import { OpfsUnsupported } from "./opfs-serve.ts";
 import {
@@ -9,30 +10,42 @@ import {
   belongsToAccount,
   collectAuxTransfers,
   decodeForLegacyIdb,
+  dirtyFlagsEqual,
   encodeLegacyKeyringValue,
   executeAuxRpc,
+  extractDirtyKeyringDelta,
   IDB_DIRTY_KEY,
   idbKeyringName,
+  isDirtyKeyLog,
+  isKeyringDirtyFlag,
   KEYRING_DB,
   LEGACY_KEYRING_IDB,
   moveAuxIndexedDb,
   normalizeIdbKeyringEntries,
   openExistingIdb,
+  recordDirtyKeyOps,
+  rewriteIdbKeysStore,
   type SqliteAuxStore,
 } from "./sqlite-aux.ts";
 import { isPermanentOpfsError } from "./wasm-sqlite.ts";
 
 export type AuxWorkerRequest =
   | { readonly kind: "init"; readonly init: AuxInit }
-  | { readonly kind: "rpc"; readonly id: number; readonly op: AuxOp; readonly args: readonly unknown[] }
+  | {
+      readonly kind: "rpc";
+      readonly id: number;
+      readonly op: AuxOp;
+      readonly args: readonly unknown[];
+      readonly clientId?: string | undefined;
+    }
   | { readonly kind: "close" };
 
 /** Message sent from the auxiliary OPFS SQLite Worker back to the main thread. */
 export type AuxWorkerResponse =
   | { readonly kind: "progress"; readonly copied: number }
-  | { readonly kind: "ready"; readonly copied: number }
+  | { readonly kind: "ready"; readonly copied: number; readonly workerBus?: boolean | undefined }
   | { readonly kind: "init-error"; readonly reason: "unsupported" | "failed"; readonly message: string }
-  | { readonly kind: "reply"; readonly id: number; readonly ok: true; readonly value: unknown }
+  | { readonly kind: "reply"; readonly id: number; readonly ok: true; readonly value: unknown; readonly watched?: boolean | undefined }
   | { readonly kind: "reply"; readonly id: number; readonly ok: false; readonly message: string }
   | { readonly kind: "closed" };
 
@@ -50,6 +63,7 @@ export type AuxBusMessage =
       readonly reqId: number;
       readonly ok: true;
       readonly value: unknown;
+      readonly watched?: boolean | undefined;
     }
   | {
       readonly kind: "follower-res";
@@ -84,22 +98,112 @@ export interface ServeAuxDeps {
   open(init: AuxInit): Promise<OpenedAuxStore>;
   idb(): IDBFactory | undefined;
   now(): number;
+  createChannel?: ((name: string) => OpfsChannelLike | undefined) | undefined;
 }
 
 const errorMessageOf = (err: unknown): string => (err instanceof Error ? `${err.name}: ${err.message}` : String(err));
 
+function emitAuxWatch(
+  watchChannel: OpfsChannelLike | undefined,
+  kind: AuxInit["kind"],
+  op: AuxOp,
+  args: readonly unknown[],
+  value: unknown,
+  origin?: string,
+): boolean {
+  if (!watchChannel) return false;
+  if (kind === "files") {
+    if (op === "files.put" || op === "files.update") {
+      const cid = (args[0] as { cid?: unknown } | null)?.cid;
+      if (typeof cid === "string") {
+        watchChannel.postMessage({ cid, ...(origin ? { origin } : {}) });
+        return true;
+      }
+      return false;
+    }
+    if (op === "files.remove") {
+      if (typeof args[0] === "string") {
+        watchChannel.postMessage({ cid: args[0], ...(origin ? { origin } : {}) });
+        return true;
+      }
+      return false;
+    }
+    if (op === "files.clear" || op === "files.reconcile") {
+      if (Array.isArray(value)) {
+        for (const cid of value) {
+          if (typeof cid === "string") watchChannel.postMessage({ cid, ...(origin ? { origin } : {}) });
+        }
+        return true;
+      }
+      return false;
+    }
+    return false;
+  }
+  if (kind === "data") {
+    if (op === "data.put" || op === "data.remove" || op === "data.replace" || op === "data.batch") {
+      watchChannel.postMessage({ kind: "changed", ...(origin ? { origin } : {}) });
+      return true;
+    }
+  }
+  return false;
+}
+
 export function serveAux(scope: AuxWorkerScopeLike, deps: ServeAuxDeps): void {
   let opened: OpenedAuxStore | undefined;
+  let activeKind: AuxInit["kind"] | undefined;
+  let busChannel: OpfsChannelLike | undefined;
+  let watchChannel: OpfsChannelLike | undefined;
+  let onBusMsg: ((event: MessageEvent) => void) | undefined;
   let started = false;
   let queue: Promise<void> = Promise.resolve();
   const post = (msg: AuxWorkerResponse, transfer?: Transferable[]): void => scope.postMessage(msg, transfer);
 
   const release = (): void => {
+    if (busChannel && onBusMsg) busChannel.removeEventListener("message", onBusMsg);
+    onBusMsg = undefined;
+    try {
+      busChannel?.close();
+    } catch {}
+    busChannel = undefined;
+    try {
+      watchChannel?.close();
+    } catch {}
+    watchChannel = undefined;
     const was = opened;
     opened = undefined;
     try {
       was?.release();
     } catch {}
+  };
+
+  const handleFollowerBus = (raw: unknown): void => {
+    if (raw === null || typeof raw !== "object") return;
+    const msg = raw as Partial<AuxBusMessage> & { kind?: unknown };
+    if (msg.kind !== "follower-req") return;
+    if (typeof msg.clientId !== "string" || typeof msg.reqId !== "number" || typeof msg.op !== "string") return;
+    const { clientId, reqId, op } = msg;
+    const args = Array.isArray(msg.args) ? msg.args : [];
+    queue = queue.then(async () => {
+      const store = opened?.store;
+      const channel = busChannel;
+      if (!store || !channel) return;
+      try {
+        const value = await executeAuxRpc(store, op, args);
+        const watched = activeKind ? emitAuxWatch(watchChannel, activeKind, op, args, value, clientId) : false;
+        const reply: AuxBusMessage = {
+          kind: "follower-res",
+          clientId,
+          reqId,
+          ok: true,
+          value,
+          ...(watched ? { watched: true } : {}),
+        };
+        channel.postMessage(reply);
+      } catch (err) {
+        const reply: AuxBusMessage = { kind: "follower-res", clientId, reqId, ok: false, message: errorMessageOf(err) };
+        channel.postMessage(reply);
+      }
+    });
   };
 
   const start = async (init: AuxInit): Promise<void> => {
@@ -114,7 +218,16 @@ export function serveAux(scope: AuxWorkerScopeLike, deps: ServeAuxDeps): void {
         progress: (n) => post({ kind: "progress", copied: n }),
       });
       opened = have;
-      post({ kind: "ready", copied });
+      activeKind = init.kind;
+      const channel = deps.createChannel?.(`pol-opfs-bus:${init.dbName}`);
+      if (channel) {
+        onBusMsg = (ev: MessageEvent) => handleFollowerBus(ev.data);
+        channel.addEventListener("message", onBusMsg);
+        busChannel = channel;
+      }
+      if (init.kind === "files") watchChannel = deps.createChannel?.(`pol-files:${init.dbName}`);
+      else if (init.kind === "data") watchChannel = deps.createChannel?.(`pol-data-watch:${init.dbName}`);
+      post({ kind: "ready", copied, ...(busChannel ? { workerBus: true } : {}) });
     } catch (err) {
       try {
         have?.release();
@@ -147,7 +260,8 @@ export function serveAux(scope: AuxWorkerScopeLike, deps: ServeAuxDeps): void {
         }
         try {
           const value = await executeAuxRpc(store, msg.op, msg.args);
-          post({ kind: "reply", id: msg.id, ok: true, value }, collectAuxTransfers(value));
+          const watched = activeKind ? emitAuxWatch(watchChannel, activeKind, msg.op, msg.args, value, msg.clientId) : false;
+          post({ kind: "reply", id: msg.id, ok: true, value, ...(watched ? { watched: true } : {}) }, collectAuxTransfers(value));
         } catch (err) {
           post({ kind: "reply", id: msg.id, ok: false, message: errorMessageOf(err) });
         }
@@ -171,12 +285,22 @@ const windowPage = browserOpfsPage;
 const DEFAULT_START_MS = 20_000;
 const DEFAULT_HELLO_MS = 1_500;
 const DEFAULT_RPC_MS = 30_000;
+const STOP_AUX_WORKER_SAFETY_MS = 5_000;
 let nextAuxClientSerial = 1;
+
+class AuxSuspendInterrupt extends Error {
+  override name = "AuxSuspendInterrupt";
+}
+
+interface AuxRpcOutcome {
+  readonly value: unknown;
+  readonly watched?: boolean | undefined;
+}
 
 interface PendingAuxRpc {
   readonly op: AuxOp;
   readonly args: readonly unknown[];
-  readonly resolve: (value: unknown) => void;
+  readonly resolve: (outcome: AuxRpcOutcome) => void;
   readonly reject: (reason: Error) => void;
   timer?: ReturnType<typeof setTimeout> | undefined;
 }
@@ -199,17 +323,19 @@ export class OpfsAuxClient {
   private readonly rpcMs: number;
 
   private phase: Phase = "electing";
+  private lifecycleEpoch = 0;
   private started: Promise<void>;
+  private teardown: Promise<void> = Promise.resolve();
   private leaderWorker: AuxWorkerLike | undefined;
-  private abortStarting: ((reason: Error) => void) | undefined;
+  private workerHandlesBus = false;
+  private abortStarting: ((reason: Error, silent?: boolean) => void) | undefined;
   private releaseLeaderLock: (() => void) | undefined;
   private standby: AbortController | undefined;
   private readonly workerPending = new Map<number, PendingAuxRpc>();
   private readonly followerPending = new Map<number, PendingAuxRpc>();
   private knownLeader: string | undefined;
-  private heard: ((kind: "leader" | "starting" | "failed", message?: string) => void) | undefined;
+  private heard: ((kind: "leader" | "starting" | "failed" | "suspended", message?: string) => void) | undefined;
   private nextReqId = 1;
-  private suspending: Promise<void> | undefined;
   private closingWorker: Promise<void> | undefined;
   private readonly onBusMsg: (event: MessageEvent) => void;
   private readonly onPageHide: (event: { readonly persisted?: boolean }) => void;
@@ -246,16 +372,13 @@ export class OpfsAuxClient {
       else this.close();
     };
     this.onPageShow = (event) => {
-      if (event.persisted === true && this.phase === "suspended") this.started = this.elect();
+      if (event.persisted === true) this.resumeFromSuspend();
     };
     this.onFreeze = () => {
       this.suspend();
     };
     this.onResume = () => {
-      if (this.phase === "suspended") {
-        this.started = this.elect();
-        this.started.catch(() => undefined);
-      }
+      this.resumeFromSuspend();
     };
     this.onVisibility = () => {
       if (this.isClosed()) return;
@@ -263,10 +386,7 @@ export class OpfsAuxClient {
         this.suspend();
         return;
       }
-      if (this.phase === "suspended") {
-        this.started = this.elect();
-        this.started.catch(() => undefined);
-      }
+      this.resumeFromSuspend();
     };
     this.page?.addEventListener("pagehide", this.onPageHide);
     this.page?.addEventListener("pageshow", this.onPageShow);
@@ -274,8 +394,19 @@ export class OpfsAuxClient {
     this.page?.addEventListener("resume", this.onResume);
     this.page?.addEventListener("visibilitychange", this.onVisibility);
 
-    this.started = this.elect();
+    this.started = this.elect(this.lifecycleEpoch);
     this.started.catch(() => undefined);
+  }
+
+  private resumeFromSuspend(): void {
+    if (this.phase !== "suspended") return;
+    const epoch = ++this.lifecycleEpoch;
+    this.started = this.elect(epoch);
+    this.started.catch(() => undefined);
+  }
+
+  id(): string {
+    return this.clientId;
   }
 
   openChannel(name: string): OpfsChannelLike | undefined {
@@ -290,29 +421,46 @@ export class OpfsAuxClient {
     return this.leaderWorker !== undefined;
   }
 
-  private async elect(): Promise<void> {
+  private staleEpoch(epoch: number): boolean {
+    return this.isClosed() || this.isSuspended() || epoch !== this.lifecycleEpoch;
+  }
+
+  private async elect(epoch: number): Promise<void> {
     this.phase = "electing";
     this.knownLeader = undefined;
-    if (this.suspending) await this.suspending;
-    if (this.isClosed() || this.isSuspended()) return;
+    await this.teardown;
+    if (this.staleEpoch(epoch)) return;
     if (!this.locks) {
-      await this.startLeaderWorker();
+      try {
+        await this.startLeaderWorker(epoch);
+      } catch (err) {
+        if (err instanceof AuxSuspendInterrupt || this.isSuspended() || epoch !== this.lifecycleEpoch) return;
+        throw err;
+      }
       return;
     }
-    const acquired = await new Promise<boolean>((resolve, reject) => {
+    const outcome = await new Promise<"leader" | "busy" | "suspended">((resolve, reject) => {
       void this.locks
         ?.request(`pol-opfs-lock:${this.init.dbName}`, { ifAvailable: true }, (lock) => {
           if (!lock) {
-            resolve(false);
+            resolve("busy");
+            return undefined;
+          }
+          if (this.staleEpoch(epoch)) {
+            resolve("suspended");
             return undefined;
           }
           return new Promise<void>((release) => {
             this.releaseLeaderLock = release;
-            this.startLeaderWorker().then(
-              () => resolve(true),
+            this.startLeaderWorker(epoch).then(
+              () => resolve("leader"),
               (err: unknown) => {
                 if (this.releaseLeaderLock === release) this.releaseLeaderLock = undefined;
                 release();
+                if (err instanceof AuxSuspendInterrupt || this.isSuspended() || epoch !== this.lifecycleEpoch) {
+                  resolve("suspended");
+                  return;
+                }
                 reject(err instanceof Error ? err : new Error(String(err)));
               },
             );
@@ -320,15 +468,20 @@ export class OpfsAuxClient {
         })
         .catch(reject);
     });
-    if (acquired) return;
+    if (outcome === "leader" || outcome === "suspended") return;
     if (this.isClosed()) throw new Error(`OPFS store ${this.init.dbName} is closed`);
+    if (this.staleEpoch(epoch)) return;
     this.phase = "follower";
-    this.queueStandbyPromotion();
-    await this.awaitLeader();
+    this.queueStandbyPromotion(epoch);
+    await this.awaitLeader(epoch);
   }
 
-  private awaitLeader(): Promise<void> {
+  private awaitLeader(epoch: number): Promise<void> {
     return new Promise<void>((resolve, reject) => {
+      if (this.staleEpoch(epoch)) {
+        resolve();
+        return;
+      }
       let timer: ReturnType<typeof setTimeout> | undefined;
       const finish = (err?: Error): void => {
         if (timer !== undefined) clearTimeout(timer);
@@ -338,10 +491,13 @@ export class OpfsAuxClient {
       };
       const arm = (ms: number): void => {
         if (timer !== undefined) clearTimeout(timer);
-        timer = setTimeout(() => finish(new Error(`no OPFS leader answered for ${this.init.dbName}`)), ms);
+        timer = setTimeout(() => {
+          if (this.isSuspended() || epoch !== this.lifecycleEpoch) finish();
+          else finish(new Error(`no OPFS leader answered for ${this.init.dbName}`));
+        }, ms);
       };
       this.heard = (kind, message) => {
-        if (kind === "leader") finish();
+        if (kind === "leader" || kind === "suspended") finish();
         else if (kind === "starting") arm(this.startMs);
         else finish(new Error(`the OPFS leader could not open: ${message ?? ""}`));
       };
@@ -351,31 +507,31 @@ export class OpfsAuxClient {
     });
   }
 
-  private queueStandbyPromotion(): void {
-    if (!this.locks || this.isClosed()) return;
+  private queueStandbyPromotion(epoch: number): void {
+    if (!this.locks || this.staleEpoch(epoch)) return;
     const standby = new AbortController();
     this.standby = standby;
     void this.locks
       .request(`pol-opfs-lock:${this.init.dbName}`, { signal: standby.signal }, (lock) => {
-        if (!lock || this.isClosed() || standby.signal.aborted) return undefined;
+        if (!lock || standby.signal.aborted || this.staleEpoch(epoch)) return undefined;
+        this.heard?.("starting");
+        this.busChannel?.postMessage({ kind: "starting" } satisfies AuxBusMessage);
         return new Promise<void>((release) => {
           this.releaseLeaderLock = release;
-          this.heard?.("starting");
-          const starting: AuxBusMessage = { kind: "starting" };
-          this.busChannel?.postMessage(starting);
-          this.startLeaderWorker().then(
+          this.startLeaderWorker(epoch).then(
             () => {
               this.heard?.("leader");
             },
             (err: unknown) => {
               if (this.releaseLeaderLock === release) this.releaseLeaderLock = undefined;
               release();
+              if (err instanceof AuxSuspendInterrupt || this.staleEpoch(epoch)) return;
               if (this.heard) {
                 this.heard("failed", err instanceof Error ? err.message : String(err));
                 return;
               }
-              if (!this.isClosed() && this.phase === "follower") {
-                setTimeout(() => this.queueStandbyPromotion(), 1_000);
+              if (this.phase === "follower") {
+                setTimeout(() => this.queueStandbyPromotion(epoch), 1_000);
               }
             },
           );
@@ -384,8 +540,9 @@ export class OpfsAuxClient {
       .catch(() => {});
   }
 
-  private startLeaderWorker(): Promise<void> {
+  private startLeaderWorker(epoch: number): Promise<void> {
     if (this.isClosed()) return Promise.reject(new Error(`OPFS store ${this.init.dbName} is closed`));
+    if (this.isSuspended() || epoch !== this.lifecycleEpoch) return Promise.reject(new AuxSuspendInterrupt());
     if (this.leaderWorker) return Promise.resolve();
 
     return new Promise<void>((resolve, reject) => {
@@ -398,13 +555,13 @@ export class OpfsAuxClient {
       }
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const fail = (err: Error): void => {
+      const fail = (err: Error, silent = false): void => {
         if (settled) return;
         settled = true;
         if (this.abortStarting === fail) this.abortStarting = undefined;
         if (timer !== undefined) clearTimeout(timer);
         worker.terminate();
-        if (!this.isClosed()) {
+        if (!silent && !this.isClosed() && !this.isSuspended()) {
           const message: AuxBusMessage = { kind: "failed", message: err.message };
           this.busChannel?.postMessage(message);
         }
@@ -422,7 +579,7 @@ export class OpfsAuxClient {
         if (msg.kind === "progress") {
           if (!settled) {
             arm();
-            if (!this.isClosed()) {
+            if (!this.isClosed() && !this.isSuspended()) {
               const starting: AuxBusMessage = { kind: "starting" };
               this.busChannel?.postMessage(starting);
             }
@@ -434,12 +591,18 @@ export class OpfsAuxClient {
           settled = true;
           if (this.abortStarting === fail) this.abortStarting = undefined;
           if (timer !== undefined) clearTimeout(timer);
-          if (this.isClosed() || this.phase === "suspended") {
+          if (this.isClosed()) {
             worker.terminate();
             reject(new Error(`OPFS store ${this.init.dbName} is closed`));
             return;
           }
+          if (this.isSuspended() || epoch !== this.lifecycleEpoch) {
+            worker.terminate();
+            reject(new AuxSuspendInterrupt());
+            return;
+          }
           this.leaderWorker = worker;
+          this.workerHandlesBus = msg.workerBus === true;
           this.phase = "leader";
           for (const [reqId, pending] of this.followerPending) {
             this.followerPending.delete(reqId);
@@ -459,7 +622,7 @@ export class OpfsAuxClient {
           const waiter = this.workerPending.get(msg.id);
           if (!waiter) return;
           this.workerPending.delete(msg.id);
-          if (msg.ok) waiter.resolve(msg.value);
+          if (msg.ok) waiter.resolve({ value: msg.value, watched: msg.watched });
           else waiter.reject(new Error(msg.message));
         }
       };
@@ -481,6 +644,7 @@ export class OpfsAuxClient {
   private lostWorker(err: Error): void {
     const worker = this.leaderWorker;
     this.leaderWorker = undefined;
+    this.workerHandlesBus = false;
     worker?.terminate();
     for (const [id, waiter] of this.workerPending) {
       this.workerPending.delete(id);
@@ -489,9 +653,9 @@ export class OpfsAuxClient {
     const release = this.releaseLeaderLock;
     this.releaseLeaderLock = undefined;
     release?.();
-    if (this.isClosed()) return;
+    if (this.isClosed() || this.isSuspended()) return;
     this.phase = "follower";
-    this.queueStandbyPromotion();
+    this.queueStandbyPromotion(this.lifecycleEpoch);
   }
 
   private handleBusMessage(raw: unknown): void {
@@ -500,6 +664,11 @@ export class OpfsAuxClient {
 
     if (msg.kind === "hello") {
       if (this.leaderWorker) {
+        if (this.page?.hidden === true) {
+          this.busChannel?.postMessage({ kind: "starting" } satisfies AuxBusMessage);
+          this.suspend();
+          return;
+        }
         const leader: AuxBusMessage = { kind: "leader", leaderId: this.clientId };
         this.busChannel?.postMessage(leader);
       } else if (this.releaseLeaderLock) {
@@ -531,17 +700,31 @@ export class OpfsAuxClient {
     }
 
     if (msg.kind === "follower-req") {
-      if (!this.leaderWorker || typeof msg.clientId !== "string" || typeof msg.reqId !== "number" || typeof msg.op !== "string") {
+      if (
+        !this.leaderWorker ||
+        this.workerHandlesBus ||
+        typeof msg.clientId !== "string" ||
+        typeof msg.reqId !== "number" ||
+        typeof msg.op !== "string"
+      ) {
         return;
       }
       const { clientId, reqId, op } = msg;
       const args = Array.isArray(msg.args) ? msg.args : [];
       void this.callWorker(op, args).then(
-        (value) => {
-          const reply: AuxBusMessage = { kind: "follower-res", clientId, reqId, ok: true, value };
+        ({ value, watched }) => {
+          const reply: AuxBusMessage = {
+            kind: "follower-res",
+            clientId,
+            reqId,
+            ok: true,
+            value,
+            ...(watched ? { watched: true } : {}),
+          };
           this.busChannel?.postMessage(reply);
         },
         (err: unknown) => {
+          if (err instanceof AuxSuspendInterrupt || !this.leaderWorker || this.isClosed() || this.isSuspended()) return;
           const reply: AuxBusMessage = {
             kind: "follower-res",
             clientId,
@@ -562,7 +745,7 @@ export class OpfsAuxClient {
       this.followerPending.delete(msg.reqId);
       if (pending.timer !== undefined) clearTimeout(pending.timer);
       if (msg.ok === true) {
-        pending.resolve(msg.value);
+        pending.resolve({ value: msg.value, watched: msg.watched });
       } else {
         const errText = (raw as { message?: unknown }).message;
         pending.reject(new Error(typeof errText === "string" ? errText : "Follower RPC failed"));
@@ -575,17 +758,17 @@ export class OpfsAuxClient {
     this.busChannel?.postMessage(req);
   }
 
-  private callWorker(op: AuxOp, args: readonly unknown[]): Promise<unknown> {
+  private callWorker(op: AuxOp, args: readonly unknown[]): Promise<AuxRpcOutcome> {
     const worker = this.leaderWorker;
-    if (!worker) return Promise.reject(new Error("Leader Worker is not active"));
+    if (!worker) return Promise.reject(new AuxSuspendInterrupt());
     const id = this.nextReqId++;
     return new Promise((resolve, reject) => {
       this.workerPending.set(id, { op, args, resolve, reject });
-      worker.postMessage({ kind: "rpc", id, op, args });
+      worker.postMessage({ kind: "rpc", id, op, args, clientId: this.clientId });
     });
   }
 
-  private callLeaderOverBus(op: AuxOp, args: readonly unknown[]): Promise<unknown> {
+  private callLeaderOverBus(op: AuxOp, args: readonly unknown[]): Promise<AuxRpcOutcome> {
     if (!this.busChannel) return Promise.reject(new Error("BroadcastChannel is required to coordinate multi-tab OPFS access"));
     const reqId = this.nextReqId++;
     return new Promise((resolve, reject) => {
@@ -599,15 +782,42 @@ export class OpfsAuxClient {
     });
   }
 
+  async callWithMeta<T>(op: AuxOp, ...args: unknown[]): Promise<{ readonly value: T; readonly watched?: boolean }> {
+    for (;;) {
+      await this.started;
+      if (this.isClosed()) throw new Error(`OPFS store ${this.init.dbName} is closed`);
+      if (this.phase === "suspended") {
+        await this.whenShown();
+        continue;
+      }
+      if (this.phase === "electing") {
+        await this.started;
+        continue;
+      }
+      try {
+        const outcome = this.leaderWorker ? await this.callWorker(op, args) : await this.callLeaderOverBus(op, args);
+        return {
+          value: outcome.value as T,
+          ...(outcome.watched ? { watched: true } : {}),
+        };
+      } catch (err) {
+        if (err instanceof AuxSuspendInterrupt && !this.isClosed()) continue;
+        throw err;
+      }
+    }
+  }
+
   async call<T>(op: AuxOp, ...args: unknown[]): Promise<T> {
-    await this.started;
-    if (this.isClosed()) throw new Error(`OPFS store ${this.init.dbName} is closed`);
-    if (this.phase === "suspended") await this.whenShown();
-    if (this.leaderWorker) return (await this.callWorker(op, args)) as T;
-    return (await this.callLeaderOverBus(op, args)) as T;
+    return (await this.callWithMeta<T>(op, ...args)).value;
   }
 
   private whenShown(): Promise<void> {
+    if (this.phase !== "suspended") {
+      return this.started.then(
+        () => undefined,
+        () => undefined,
+      );
+    }
     return new Promise<void>((resolve) => {
       const done = (): void => {
         this.page?.removeEventListener("pageshow", shown);
@@ -642,21 +852,24 @@ export class OpfsAuxClient {
 
   private suspend(): void {
     if (this.isClosed() || this.phase === "suspended") return;
+    this.lifecycleEpoch += 1;
     this.phase = "suspended";
     this.standby?.abort();
     this.standby = undefined;
-    const work = this.stopWorker().finally(() => {
-      if (this.suspending === work) this.suspending = undefined;
-    });
-    this.suspending = work;
+    this.heard?.("suspended");
+    this.teardown = this.teardown.then(() => this.stopWorker("suspend"));
   }
 
-  private stopWorker(): Promise<void> {
+  private stopWorker(mode: "suspend" | "close"): Promise<void> {
     const abort = this.abortStarting;
     this.abortStarting = undefined;
-    if (abort) abort(new Error(`OPFS store ${this.init.dbName} closed`));
+    if (abort) {
+      if (mode === "suspend") abort(new AuxSuspendInterrupt(), true);
+      else abort(new Error(`OPFS store ${this.init.dbName} closed`), false);
+    }
     const worker = this.leaderWorker;
     this.leaderWorker = undefined;
+    this.workerHandlesBus = false;
     const releaseLock = this.releaseLeaderLock;
     this.releaseLeaderLock = undefined;
     if (!worker) {
@@ -664,17 +877,21 @@ export class OpfsAuxClient {
       return Promise.resolve();
     }
     return new Promise<void>((resolve) => {
+      let done = false;
       const prevHandler = worker.onmessage;
       const finish = (): void => {
+        if (done) return;
+        done = true;
         worker.terminate();
+        const reason = mode === "suspend" ? new AuxSuspendInterrupt() : new Error(`OPFS store ${this.init.dbName} closed`);
         for (const [id, waiter] of this.workerPending) {
           this.workerPending.delete(id);
-          waiter.reject(new Error(`OPFS store ${this.init.dbName} closed`));
+          waiter.reject(reason);
         }
         releaseLock?.();
         resolve();
       };
-      const safetyTimer = setTimeout(finish, 1_500);
+      const safetyTimer = setTimeout(finish, STOP_AUX_WORKER_SAFETY_MS);
       worker.onmessage = (event: MessageEvent<AuxWorkerResponse>) => {
         prevHandler?.(event);
         if (event.data?.kind === "closed") {
@@ -693,6 +910,7 @@ export class OpfsAuxClient {
 
   closeAsync(): Promise<void> {
     if (this.closingWorker) return this.closingWorker;
+    this.lifecycleEpoch += 1;
     this.phase = "closed";
     this.standby?.abort();
     this.standby = undefined;
@@ -712,7 +930,8 @@ export class OpfsAuxClient {
       if (pending.timer !== undefined) clearTimeout(pending.timer);
       pending.reject(new Error(`OPFS store ${this.init.dbName} closed`));
     }
-    this.closingWorker = this.stopWorker();
+    this.teardown = this.teardown.then(() => this.stopWorker("close"));
+    this.closingWorker = this.teardown;
     return this.closingWorker;
   }
 
@@ -764,15 +983,19 @@ function idbTx(tx: IDBTransaction): Promise<void> {
   });
 }
 
-let nextKeyringDirtySeq = 1;
-
-function nextDirtyToken(): string {
-  return `1:${nextKeyringDirtySeq++}`;
-}
-
 export interface IndexedKeyringOptions {
   readonly dirtyOnWrite?: boolean | undefined;
   readonly now?: (() => number) | undefined;
+}
+
+function keyringEntriesEqual(a: readonly (readonly [string, Uint8Array])[], b: readonly (readonly [string, Uint8Array])[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i];
+    const right = b[i];
+    if (!left || !right || left[0] !== right[0] || !equalBytes(left[1], right[1])) return false;
+  }
+  return true;
 }
 
 export class IndexedKeyringKv implements KeyringKv {
@@ -918,8 +1141,9 @@ export class IndexedKeyringKv implements KeyringKv {
     const tx = db.transaction("keys", "readwrite");
     const done = idbTx(tx);
     const s = tx.objectStore("keys");
+    const prev = this.dirtyOnWrite ? await idbReq<unknown>(s.get(IDB_DIRTY_KEY)) : undefined;
     s.put(decodeForLegacyIdb(key, value), key);
-    if (this.dirtyOnWrite) s.put(nextDirtyToken(), IDB_DIRTY_KEY);
+    if (this.dirtyOnWrite) s.put(recordDirtyKeyOps(prev, [key], []), IDB_DIRTY_KEY);
     await done;
   }
 
@@ -928,8 +1152,9 @@ export class IndexedKeyringKv implements KeyringKv {
     const tx = db.transaction("keys", "readwrite");
     const done = idbTx(tx);
     const s = tx.objectStore("keys");
+    const prev = this.dirtyOnWrite ? await idbReq<unknown>(s.get(IDB_DIRTY_KEY)) : undefined;
     s.delete(key);
-    if (this.dirtyOnWrite) s.put(nextDirtyToken(), IDB_DIRTY_KEY);
+    if (this.dirtyOnWrite) s.put(recordDirtyKeyOps(prev, [], [key]), IDB_DIRTY_KEY);
     await done;
   }
 
@@ -938,39 +1163,94 @@ export class IndexedKeyringKv implements KeyringKv {
     const tx = db.transaction("keys", "readwrite");
     const done = idbTx(tx);
     const s = tx.objectStore("keys");
+    const prev = this.dirtyOnWrite ? await idbReq<unknown>(s.get(IDB_DIRTY_KEY)) : undefined;
     for (const k of deletes) s.delete(k);
     for (const [k, v] of puts) s.put(decodeForLegacyIdb(k, v), k);
-    if (this.dirtyOnWrite) s.put(nextDirtyToken(), IDB_DIRTY_KEY);
+    if (this.dirtyOnWrite) {
+      s.put(
+        recordDirtyKeyOps(
+          prev,
+          puts.map(([k]) => k),
+          deletes,
+        ),
+        IDB_DIRTY_KEY,
+      );
+    }
     await done;
   }
 
-  async readDirtyIfPresent(): Promise<
-    { readonly token: string; readonly entries: readonly (readonly [string, Uint8Array])[] } | undefined
-  > {
-    const db = await this.getExistingDb();
-    if (!db) return undefined;
-    const rtx = db.transaction("keys", "readonly");
-    const rdone = idbTx(rtx);
-    const rs = rtx.objectStore("keys");
-    const [flag, rawKeys, rawValues] = await Promise.all([
-      idbReq<unknown>(rs.get(IDB_DIRTY_KEY)),
-      idbReq<IDBValidKey[]>(rs.getAllKeys()),
-      idbReq<unknown[]>(rs.getAll()),
-    ]);
-    await rdone;
-    if (typeof flag !== "string" || flag === "") return undefined;
-    return { token: flag, entries: normalizeIdbKeyringEntries(rawKeys, rawValues, this.now()) };
-  }
+  async reconcileDirtyToOpfs(
+    applyDelta: (
+      puts: readonly (readonly [string, Uint8Array])[],
+      deletes: readonly string[],
+    ) => Promise<readonly (readonly [string, Uint8Array])[]>,
+    applyReplace: (entries: readonly (readonly [string, Uint8Array])[]) => Promise<readonly (readonly [string, Uint8Array])[]>,
+  ): Promise<void> {
+    let db: IDBDatabase | undefined;
+    try {
+      db = await this.getExistingDb();
+      if (!db) return;
+      const probeTx = db.transaction("keys", "readonly");
+      const probeDone = idbTx(probeTx);
+      const probeFlag = await idbReq<unknown>(probeTx.objectStore("keys").get(IDB_DIRTY_KEY));
+      await probeDone;
+      if (!isKeyringDirtyFlag(probeFlag)) return;
+    } catch {
+      return;
+    }
 
-  async clearDirtyIfToken(token: string): Promise<void> {
-    const db = await this.getExistingDb();
-    if (!db) return;
-    const wtx = db.transaction("keys", "readwrite");
-    const wdone = idbTx(wtx);
-    const ws = wtx.objectStore("keys");
-    const recheck = await idbReq<unknown>(ws.get(IDB_DIRTY_KEY));
-    if (recheck === token) ws.delete(IDB_DIRTY_KEY);
-    await wdone;
+    for (;;) {
+      let flag: unknown;
+      let rawKeys: IDBValidKey[];
+      let rawValues: unknown[];
+      try {
+        const rtx = db.transaction("keys", "readonly");
+        const rdone = idbTx(rtx);
+        const rs = rtx.objectStore("keys");
+        [flag, rawKeys, rawValues] = await Promise.all([
+          idbReq<unknown>(rs.get(IDB_DIRTY_KEY)),
+          idbReq<IDBValidKey[]>(rs.getAllKeys()),
+          idbReq<unknown[]>(rs.getAll()),
+        ]);
+        await rdone;
+      } catch {
+        return;
+      }
+      if (!isKeyringDirtyFlag(flag)) return;
+      const snapNow = this.now();
+      const normalized = normalizeIdbKeyringEntries(rawKeys, rawValues, snapNow);
+      let merged: readonly (readonly [string, Uint8Array])[];
+      if (isDirtyKeyLog(flag)) {
+        const delta = extractDirtyKeyringDelta(flag, normalized);
+        merged = await applyDelta(delta.puts, delta.deletes);
+      } else {
+        merged = await applyReplace(normalized);
+      }
+
+      try {
+        const wtx = db.transaction("keys", "readwrite");
+        const wdone = idbTx(wtx);
+        const ws = wtx.objectStore("keys");
+        const [recheck, checkKeys, checkValues] = await Promise.all([
+          idbReq<unknown>(ws.get(IDB_DIRTY_KEY)),
+          idbReq<IDBValidKey[]>(ws.getAllKeys()),
+          idbReq<unknown[]>(ws.getAll()),
+        ]);
+        if (!isKeyringDirtyFlag(recheck)) {
+          await wdone;
+          return;
+        }
+        const checkNormalized = normalizeIdbKeyringEntries(checkKeys, checkValues, snapNow);
+        if (!dirtyFlagsEqual(recheck, flag) || !keyringEntriesEqual(checkNormalized, normalized)) {
+          await wdone;
+          continue;
+        }
+        rewriteIdbKeysStore(ws, checkKeys, merged);
+        ws.delete(IDB_DIRTY_KEY);
+        await wdone;
+      } catch {}
+      return;
+    }
   }
 
   async mirrorMutation(puts: readonly (readonly [string, Uint8Array])[], deletes: readonly string[]): Promise<{ readonly dirty: boolean }> {
@@ -981,7 +1261,7 @@ export class IndexedKeyringKv implements KeyringKv {
     const done = idbTx(tx);
     const s = tx.objectStore("keys");
     const flag = await idbReq<unknown>(s.get(IDB_DIRTY_KEY));
-    if (typeof flag === "string" && flag !== "") {
+    if (isKeyringDirtyFlag(flag)) {
       await done;
       return { dirty: true };
     }
@@ -1167,12 +1447,19 @@ export function openKeyringKv(
       const store = await ensure();
       if (closed) throw new Error("KeyringKv is closed");
       if (store === activeOpfs && mirror) {
-        const dirty = await mirror.readDirtyIfPresent().catch(() => undefined);
-        if (dirty) {
-          if (closed) throw new Error("KeyringKv is closed");
-          await activeOpfs.replace(dirty.entries);
-          await mirror.clearDirtyIfToken(dirty.token).catch(() => undefined);
-        }
+        const target = activeOpfs;
+        await mirror.reconcileDirtyToOpfs(
+          async (puts, deletes) => {
+            if (closed) throw new Error("KeyringKv is closed");
+            await target.batch(puts, deletes);
+            return target.entries();
+          },
+          async (entries) => {
+            if (closed) throw new Error("KeyringKv is closed");
+            await target.replace(entries);
+            return entries;
+          },
+        );
       }
       if (closed) throw new Error("KeyringKv is closed");
       return await fn(store);

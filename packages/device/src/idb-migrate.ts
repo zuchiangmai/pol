@@ -1,3 +1,4 @@
+import { removeEntryWithRetry } from "./opfs-entry.ts";
 import { idbLockName, readColumns, type StoredRecord, type StoredSet } from "./record-db.ts";
 import type { SqliteCore } from "./sqlite-core.ts";
 
@@ -38,13 +39,15 @@ export async function purgeOpfsRecordDb(dbName: string, waitMs = 5_000): Promise
   }
 }
 
+export { removeEntryWithRetry };
+
 export async function removeOpfsRecordDir(dbName: string): Promise<void> {
   const getDir = globalThis.navigator?.storage?.getDirectory;
   if (typeof getDir !== "function") return;
   try {
     const root = await getDir.call(globalThis.navigator.storage);
     const recordsRoot = await root.getDirectoryHandle(OPFS_RECORDS_ROOT);
-    await recordsRoot.removeEntry(opfsRecordSubdir(dbName), { recursive: true });
+    await removeEntryWithRetry(recordsRoot, opfsRecordSubdir(dbName), { recursive: true });
   } catch {}
 }
 

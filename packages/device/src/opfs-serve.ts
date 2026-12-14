@@ -1,5 +1,6 @@
 import { type MoveOptions, moveIndexedDb } from "./idb-migrate.ts";
 import {
+  buildWorkerWatchPayload,
   collectReplyTransfers,
   executeCoreRpc,
   type OpfsBusMessage,
@@ -37,10 +38,25 @@ const messageOf = (err: unknown): string => (err instanceof Error ? `${err.name}
 export function serveRecords(scope: WorkerScopeLike, deps: ServeDeps): void {
   let opened: OpenedCore | undefined;
   let busChannel: OpfsChannelLike | undefined;
+  let watchChannel: OpfsChannelLike | undefined;
   let onBusMessage: ((event: MessageEvent) => void) | undefined;
   let started = false;
   let queue: Promise<void> = Promise.resolve();
   const post = (msg: OpfsWorkerResponse, transfer?: Transferable[]): void => scope.postMessage(msg, transfer);
+
+  const emitWatch = (
+    core: SqliteCore,
+    op: OpfsDbOp,
+    args: readonly unknown[],
+    value: unknown,
+    receipt: ReturnType<SqliteCore["takeLastReceipt"]>,
+    origin?: string,
+  ): boolean => {
+    if (!watchChannel) return false;
+    const payload = buildWorkerWatchPayload(core, op, args, value, receipt, origin);
+    if (payload !== undefined) watchChannel.postMessage(payload);
+    return true;
+  };
 
   const release = (): void => {
     if (busChannel && onBusMessage) {
@@ -49,7 +65,11 @@ export function serveRecords(scope: WorkerScopeLike, deps: ServeDeps): void {
     try {
       busChannel?.close();
     } catch {}
+    try {
+      watchChannel?.close();
+    } catch {}
     busChannel = undefined;
+    watchChannel = undefined;
     onBusMessage = undefined;
     const was = opened;
     opened = undefined;
@@ -58,9 +78,10 @@ export function serveRecords(scope: WorkerScopeLike, deps: ServeDeps): void {
     } catch {}
   };
 
-  const bindBus = (dbName: string): boolean => {
+  const bindBus = (dbName: string): { readonly workerBus: boolean; readonly workerWatch: boolean } => {
+    watchChannel = deps.createChannel?.(`pol-records:${dbName}`);
     const channel = deps.createChannel?.(`pol-opfs-bus:${dbName}`);
-    if (!channel) return false;
+    if (!channel) return { workerBus: false, workerWatch: watchChannel !== undefined };
     busChannel = channel;
     onBusMessage = (event: MessageEvent) => {
       const raw = event.data;
@@ -75,14 +96,11 @@ export function serveRecords(scope: WorkerScopeLike, deps: ServeDeps): void {
       const args = Array.isArray(req.args) ? req.args : [];
       queue = queue.then(() => {
         const core = opened?.core;
-        if (!core) {
-          const reply: OpfsBusMessage = { kind: "follower-res", clientId, reqId, ok: false, message: "OPFS SQLite Worker is not ready" };
-          busChannel?.postMessage(reply);
-          return;
-        }
+        if (!core) return;
         try {
           const value = executeCoreRpc(core, op, args);
           const receipt = core.takeLastReceipt();
+          const watched = emitWatch(core, op, args, value, receipt, clientId);
           const reply: OpfsBusMessage = {
             kind: "follower-res",
             clientId,
@@ -90,6 +108,7 @@ export function serveRecords(scope: WorkerScopeLike, deps: ServeDeps): void {
             ok: true,
             value,
             ...(receipt === undefined ? {} : { receipt }),
+            ...(watched ? { watched: true } : {}),
           };
           busChannel?.postMessage(reply);
         } catch (err) {
@@ -99,7 +118,7 @@ export function serveRecords(scope: WorkerScopeLike, deps: ServeDeps): void {
       });
     };
     channel.addEventListener("message", onBusMessage);
-    return true;
+    return { workerBus: true, workerWatch: watchChannel !== undefined };
   };
 
   const start = async (init: OpfsInit): Promise<void> => {
@@ -115,8 +134,14 @@ export function serveRecords(scope: WorkerScopeLike, deps: ServeDeps): void {
         progress: (copied) => post({ kind: "progress", copied }),
       });
       opened = have;
-      const workerBus = bindBus(init.dbName);
-      post({ kind: "ready", copied: moved.copied, swept: moved.swept, ...(workerBus ? { workerBus: true } : {}) });
+      const { workerBus, workerWatch } = bindBus(init.dbName);
+      post({
+        kind: "ready",
+        copied: moved.copied,
+        swept: moved.swept,
+        ...(workerBus ? { workerBus: true } : {}),
+        ...(workerWatch ? { workerWatch: true } : {}),
+      });
     } catch (err) {
       try {
         have?.release();
@@ -150,8 +175,16 @@ export function serveRecords(scope: WorkerScopeLike, deps: ServeDeps): void {
         try {
           const value = executeCoreRpc(core, msg.op, msg.args);
           const receipt = core.takeLastReceipt();
+          const watched = emitWatch(core, msg.op, msg.args, value, receipt, msg.clientId);
           post(
-            { kind: "reply", id: msg.id, ok: true, value, ...(receipt === undefined ? {} : { receipt }) },
+            {
+              kind: "reply",
+              id: msg.id,
+              ok: true,
+              value,
+              ...(receipt === undefined ? {} : { receipt }),
+              ...(watched ? { watched: true } : {}),
+            },
             collectReplyTransfers(value, receipt),
           );
         } catch (err) {

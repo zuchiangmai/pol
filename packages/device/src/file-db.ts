@@ -238,7 +238,12 @@ export class IndexedFileDb implements FileDb {
     const channel = this.channel;
     if (!channel) return () => {};
     const heard = (event: MessageEvent): void => {
-      if (typeof event.data === "string") changed(event.data);
+      const raw: unknown = event.data;
+      if (typeof raw === "string") {
+        changed(raw);
+      } else if (raw !== null && typeof raw === "object" && typeof (raw as { cid?: unknown }).cid === "string") {
+        changed((raw as { cid: string }).cid);
+      }
     };
     channel.addEventListener("message", heard);
     return () => channel.removeEventListener("message", heard);
@@ -285,13 +290,13 @@ export class OpfsFileDb implements FileDb {
   }
 
   async put(file: StoredFile, bytes: Uint8Array): Promise<void> {
-    await this.client.call("files.put", file, bytes.slice());
-    this.channel?.postMessage(file.cid);
+    const { watched } = await this.client.callWithMeta<void>("files.put", file, bytes.slice());
+    if (watched !== true) this.channel?.postMessage(file.cid);
   }
 
   async update(file: StoredFile): Promise<void> {
-    await this.client.call("files.update", file);
-    this.channel?.postMessage(file.cid);
+    const { watched } = await this.client.callWithMeta<void>("files.update", file);
+    if (watched !== true) this.channel?.postMessage(file.cid);
   }
 
   file(cid: string): Promise<StoredFile | undefined> {
@@ -303,32 +308,46 @@ export class OpfsFileDb implements FileDb {
   }
 
   async remove(cid: string): Promise<void> {
-    await this.client.call("files.remove", cid);
-    this.channel?.postMessage(cid);
+    const { watched } = await this.client.callWithMeta<void>("files.remove", cid);
+    if (watched !== true) this.channel?.postMessage(cid);
   }
 
   async clear(): Promise<void> {
-    const removed = await this.client.call<string[]>("files.clear");
-    for (const cid of removed) this.channel?.postMessage(cid);
+    const { value: removed, watched } = await this.client.callWithMeta<string[]>("files.clear");
+    if (watched !== true) {
+      for (const cid of removed) this.channel?.postMessage(cid);
+    }
   }
 
   async reconcile(entries: readonly ReconcileFileInput[]): Promise<string[]> {
-    const changed = await this.client.call<string[]>(
+    const { value: changed, watched } = await this.client.callWithMeta<string[]>(
       "files.reconcile",
       entries.map((entry) => ({
         file: entry.file,
         ...(entry.bytes ? { bytes: entry.bytes.slice() } : {}),
       })),
     );
-    for (const cid of changed) this.channel?.postMessage(cid);
+    if (watched !== true) {
+      for (const cid of changed) this.channel?.postMessage(cid);
+    }
     return changed;
   }
 
   watch(changed: (cid: string) => void): () => void {
     const channel = this.channel;
     if (!channel) return () => {};
+    const myId = this.client.id();
     const heard = (event: MessageEvent): void => {
-      if (typeof event.data === "string") changed(event.data);
+      const raw: unknown = event.data;
+      if (typeof raw === "string") {
+        changed(raw);
+        return;
+      }
+      if (raw !== null && typeof raw === "object") {
+        const msg = raw as { cid?: unknown; origin?: unknown };
+        if (msg.origin === myId) return;
+        if (typeof msg.cid === "string") changed(msg.cid);
+      }
     };
     channel.addEventListener("message", heard);
     return () => channel.removeEventListener("message", heard);

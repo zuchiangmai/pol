@@ -18,6 +18,7 @@ export interface DeltaEnvelope {
   readonly pathWinners?: readonly (readonly [path: string, winnerCid: string | null])[];
   readonly nextHeldBackAt: number | undefined;
   readonly truncated?: true;
+  readonly origin?: string;
 }
 
 export interface DeltaSinceResult {
@@ -365,11 +366,11 @@ function upgrade(db: IDBDatabase, tx: IDBTransaction | null, from: number): void
 
 const FILL_LOT = 200;
 
-async function connect(name: string): Promise<IDBDatabase> {
-  const kept = await done(indexedDB.open(name));
+async function connect(idb: IDBFactory, name: string): Promise<IDBDatabase> {
+  const kept = await done(idb.open(name));
   if (kept.version >= SCHEMA) return kept;
   kept.close();
-  const open = indexedDB.open(name, SCHEMA);
+  const open = idb.open(name, SCHEMA);
   open.onupgradeneeded = (event) => upgrade(open.result, open.transaction, event.oldVersion);
   return done(open);
 }
@@ -389,15 +390,17 @@ export class IndexedDb implements RecordDb {
   private releaseLock: (() => void) | undefined;
 
   constructor(name: string) {
+    const idb = indexedDB;
     if (typeof navigator !== "undefined" && navigator.locks) {
       void navigator.locks
         .request(idbLockName(name), { mode: "shared" }, () => new Promise<void>((release) => (this.releaseLock = release)))
         .catch(() => undefined);
     }
-    this.db = connect(name).then((db) => {
+    this.db = connect(idb, name).then((db) => {
       db.onversionchange = () => db.close();
       return db;
     });
+    this.db.catch(() => undefined);
     this.channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(`pol-records:${name}`) : undefined;
   }
 

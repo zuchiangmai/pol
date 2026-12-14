@@ -169,6 +169,8 @@ export class OpfsDidStore implements DidStore {
   private readonly client: OpfsAuxClient;
   private readonly pending = new Map<string, KeptDid | null>();
   private flushing: Promise<void> | undefined;
+  private flushTimer: ReturnType<typeof setTimeout> | undefined;
+  private triggerFlush: (() => void) | undefined;
 
   constructor(name: string = DID_DB, env: OpfsAuxEnv = {}) {
     this.client = new OpfsAuxClient({ kind: "did", dbName: name }, env);
@@ -199,10 +201,28 @@ export class OpfsDidStore implements DidStore {
   }
 
   private flush(): Promise<void> {
-    this.flushing ??= new Promise<void>((resolve) => setTimeout(resolve, 0)).then(async () => {
-      this.flushing = undefined;
+    this.flushing ??= new Promise<void>((resolve) => {
+      this.triggerFlush = () => {
+        if (this.flushTimer !== undefined) {
+          clearTimeout(this.flushTimer);
+          this.flushTimer = undefined;
+        }
+        this.triggerFlush = undefined;
+        resolve();
+      };
+      this.flushTimer = setTimeout(() => {
+        this.flushTimer = undefined;
+        this.triggerFlush = undefined;
+        resolve();
+      }, 0);
+    }).then(() => this.drainPending());
+    return this.flushing;
+  }
+
+  private async drainPending(): Promise<void> {
+    this.flushing = undefined;
+    while (this.pending.size > 0) {
       const batch = [...this.pending];
-      if (batch.length === 0) return;
       try {
         await this.client.call("did.flush", batch);
       } finally {
@@ -210,16 +230,21 @@ export class OpfsDidStore implements DidStore {
           if (this.pending.get(did) === kept) this.pending.delete(did);
         }
       }
-    });
-    return this.flushing;
+    }
   }
 
-  closeAsync(): Promise<void> {
-    return this.client.closeAsync();
+  async closeAsync(): Promise<void> {
+    this.triggerFlush?.();
+    if (this.flushing) {
+      await this.flushing.catch(() => undefined);
+    } else if (this.pending.size > 0) {
+      await this.drainPending().catch(() => undefined);
+    }
+    await this.client.closeAsync();
   }
 
   close(): void {
-    this.client.close();
+    void this.closeAsync();
   }
 }
 
