@@ -533,6 +533,7 @@ function checkedBytes(value: Uint8Array, name: string, seen: Map<object, unknown
 function checkedDeep(value: unknown, name: string, seen = new Map<object, unknown>()): unknown {
   checked(value, name);
   if (value === null || (typeof value !== "object" && typeof value !== "function")) return value;
+  if (ALLOWED_PROTOTYPES.has(value)) return value;
   if (seen.has(value)) return seen.get(value);
   seen.set(value, value);
   if (value instanceof WeakMap || value instanceof WeakSet) {

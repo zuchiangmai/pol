@@ -854,3 +854,45 @@ test("guarded reads plugin.inject once without getter TOCTOU and rejects forged 
   sparse[1] = "echo";
   expect(() => guarded({ inject: sparse, apply() {} }, "sparse-inject")).toThrow(SandboxError);
 });
+
+test("facade permits allowed built-in prototypes without failing on Object.prototype.__proto__ while rejecting custom accessor prototypes", async () => {
+  const root = new Context();
+  try {
+    const customProto = {};
+    Object.defineProperty(customProto, "trap", {
+      get: () => root,
+      enumerable: true,
+      configurable: true,
+    });
+    const bridged = {
+      [appSurface]: ["__proto__", "custom"],
+      custom: () => Object.create(customProto) as unknown,
+    };
+    root.provide("bridged", bridged);
+
+    let seenProto: unknown;
+    let customRejected = false;
+    await root.use(
+      guarded(
+        {
+          inject: ["bridged"],
+          apply(ctx: Context) {
+            const svc = (ctx as unknown as { bridged: { __proto__: unknown; custom: () => unknown } }).bridged;
+            seenProto = svc.__proto__;
+            try {
+              svc.custom();
+            } catch (err) {
+              customRejected = err instanceof SandboxError;
+            }
+          },
+        },
+        "proto-auditor",
+      ),
+    );
+
+    expect(seenProto).toBe(Object.prototype);
+    expect(customRejected).toBe(true);
+  } finally {
+    await root.fiber.dispose();
+  }
+});
