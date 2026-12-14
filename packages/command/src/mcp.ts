@@ -986,7 +986,11 @@ export class McpServerService extends Service {
     );
   }
 
-  private async classifyToolCall(params: unknown, allowedApps: ReadonlySet<string> | undefined): Promise<"read" | "write"> {
+  private async classifyToolCall(
+    params: unknown,
+    allowedApps: ReadonlySet<string> | undefined,
+    allowDynamicLookup: boolean,
+  ): Promise<"read" | "write"> {
     const rec = isObject(params) ? params : {};
     let rawName = typeof rec.name === "string" ? rec.name.trim() : "";
     let parsedArgs = isObject(rec.arguments) ? rec.arguments : {};
@@ -1021,12 +1025,13 @@ export class McpServerService extends Service {
       return staticDesc.effect === "read" ? "read" : "write";
     }
 
-    const cmds = await this.ctx.commands.commandsOf(appName).catch(() => undefined);
-    const spec = cmds?.[cmdName];
-    if (!spec) return "read";
-    const specFields = spec.args.fields ?? {};
+    if (!allowDynamicLookup) return "write";
+
+    const dynamicDesc = this.ctx.commands.peekCommandDescriptor(appName, cmdName);
+    if (!dynamicDesc) return "write";
+    const specFields = dynamicDesc.args.fields ?? {};
     if (!Object.hasOwn(specFields, "_dryRun") && parsedArgs._dryRun === true) return "read";
-    return spec.effect === "read" ? "read" : "write";
+    return dynamicDesc.effect === "read" ? "read" : "write";
   }
 
   private async handlePolCall(
@@ -1360,12 +1365,14 @@ export class McpServerService extends Service {
     }
 
     const sessionTaint = new McpSessionTaint();
-    const exposed = new Map<"tools" | "resources", string>();
+    const exposed = new Map<"tools" | "resources", { readonly digest: string; readonly version: number }>();
     const visible = () => scopedSchemas(commands, pass, allowedApps);
     let initialized = false;
     let ready = false;
+    let catalogVersion = 0;
+    let scheduleCatalogCheck = (): void => {};
 
-    const handleRequest = async (req: JsonRpcRequest, execCtx?: ToolCallExecutionContext): Promise<void> => {
+    const handleRequest = async (req: JsonRpcRequest, execCtx: ToolCallExecutionContext | undefined, exclusive: boolean): Promise<void> => {
       const signal = execCtx?.signal;
       if (signal?.aborted) return;
       const hasId = req.id !== undefined;
@@ -1375,7 +1382,15 @@ export class McpServerService extends Service {
         return;
       }
       if (req.method.startsWith("notifications/")) {
-        if (req.method === "notifications/initialized" && initialized) ready = true;
+        if (req.method === "notifications/initialized" && initialized) {
+          ready = true;
+          for (const entry of exposed.values()) {
+            if (entry.version < catalogVersion) {
+              scheduleCatalogCheck();
+              break;
+            }
+          }
+        }
         return;
       }
       if (req.method === "initialize") {
@@ -1399,15 +1414,17 @@ export class McpServerService extends Service {
         writeJsonRpc(stdout, rpcOk(id, {}));
         return;
       }
-      if (req.method.startsWith("tools/") || req.method.startsWith("resources/")) {
+      if (exclusive && (req.method.startsWith("tools/") || req.method.startsWith("resources/"))) {
         await commands.catchUp();
         if (signal?.aborted) return;
       }
       if (req.method === "tools/list") {
+        const versionBefore = catalogVersion;
         const tools = compact ? COMPACT_META_TOOLS : listMcpTools(await visible());
         if (!signal?.aborted) {
-          if (!compact) exposed.set("tools", listDigest(tools));
+          if (!compact) exposed.set("tools", { digest: listDigest(tools), version: versionBefore });
           writeJsonRpc(stdout, rpcOk(id, { tools }));
+          if (!compact && catalogVersion !== versionBefore) scheduleCatalogCheck();
         }
         return;
       }
@@ -1419,10 +1436,12 @@ export class McpServerService extends Service {
         return;
       }
       if (req.method === "resources/list") {
+        const versionBefore = catalogVersion;
         const resources = listMcpResources(await visible());
         if (hasId && !signal?.aborted) {
-          exposed.set("resources", listDigest(resources));
+          exposed.set("resources", { digest: listDigest(resources), version: versionBefore });
           writeJsonRpc(stdout, rpcOk(id, { resources }));
+          if (catalogVersion !== versionBefore) scheduleCatalogCheck();
         }
         return;
       }
@@ -1454,7 +1473,7 @@ export class McpServerService extends Service {
       };
 
       let queued = false;
-      const stopWatching = commands.watchCatalog(() => {
+      scheduleCatalogCheck = () => {
         if (!ready || disposed || this.finished || queued || !exposed.size) return;
         queued = true;
         trackTask(
@@ -1462,21 +1481,34 @@ export class McpServerService extends Service {
             .runWrite(async () => {
               queued = false;
               if (!ready || disposed || !exposed.size) return;
+              const checkVersion = catalogVersion;
               await this.ctx.get("podSession", false)?.settle();
               if (!ready || disposed || !exposed.size) return;
               const entries = await visible();
               if (!ready || disposed) return;
-              for (const [kind, previous] of exposed) {
+              for (const [kind, previous] of [...exposed.entries()]) {
                 const items = kind === "tools" ? listMcpTools(entries) : listMcpResources(entries);
-                if (previous === listDigest(items)) continue;
+                const nextDigest = listDigest(items);
+                if (previous.digest === nextDigest) {
+                  exposed.set(kind, { digest: nextDigest, version: checkVersion });
+                  continue;
+                }
                 exposed.delete(kind);
                 writeJsonRpc(stdout, { jsonrpc: "2.0", method: `notifications/${kind}/list_changed` });
+              }
+              if (catalogVersion !== checkVersion && exposed.size > 0) {
+                scheduleCatalogCheck();
               }
             })
             .catch(() => {
               if (!disposed) stderr.write("pol mcp: Could not refresh the app catalog.\n");
             }),
         );
+      };
+
+      const stopWatching = commands.watchCatalog(() => {
+        catalogVersion += 1;
+        scheduleCatalogCheck();
       });
 
       rl.on("line", (line) => {
@@ -1524,7 +1556,12 @@ export class McpServerService extends Service {
           }
         };
 
-        const runRequest = async (): Promise<void> => {
+        const needsDiskCheck =
+          req.jsonrpc === "2.0" &&
+          typeof req.method === "string" &&
+          (req.method.startsWith("tools/") || req.method.startsWith("resources/"));
+
+        const executeRequest = async (exclusive: boolean): Promise<void> => {
           let completed = false;
           let progress = 0;
           const progressToken = req.method === "tools/call" ? extractProgressToken(req.params) : undefined;
@@ -1546,10 +1583,14 @@ export class McpServerService extends Service {
               : undefined;
           try {
             if (controller.signal.aborted || disposed) return;
-            await handleRequest(req, {
-              signal: controller.signal,
-              ...(emit !== undefined ? { emit } : {}),
-            });
+            await handleRequest(
+              req,
+              {
+                signal: controller.signal,
+                ...(emit !== undefined ? { emit } : {}),
+              },
+              exclusive,
+            );
           } catch (err) {
             if (!controller.signal.aborted && !disposed && req.id !== undefined) {
               writeJsonRpc(stdout, rpcErr(req.id, -32603, err instanceof Error ? err.message : "Internal error"));
@@ -1565,14 +1606,52 @@ export class McpServerService extends Service {
             releaseTrackedId();
             return;
           }
-          const effect =
-            req.jsonrpc === "2.0" && req.method === "tools/call" ? await this.classifyToolCall(req.params, allowedApps) : "read";
+          let effect: "read" | "write" = "read";
+          if (req.jsonrpc === "2.0") {
+            if (req.method === "initialize" || req.method === "notifications/initialized") {
+              effect = "write";
+            } else if (req.method === "tools/call") {
+              effect = await this.classifyToolCall(req.params, allowedApps, !rwlock.hasPendingWrite);
+            }
+          }
           if (controller.signal.aborted || disposed) {
             releaseTrackedId();
             return;
           }
-          const task = effect === "write" ? rwlock.runWrite(runRequest) : rwlock.runRead(runRequest);
-          trackTask(task);
+          if (effect === "write") {
+            trackTask(rwlock.runWrite(() => executeRequest(true)));
+            return;
+          }
+          const readTask = (async () => {
+            let executed = false;
+            try {
+              let needsUpgrade = false;
+              await rwlock.runRead(async () => {
+                if (controller.signal.aborted || disposed) return;
+                if (needsDiskCheck && (await commands.needsCatchUp())) {
+                  needsUpgrade = true;
+                  return;
+                }
+                if (
+                  req.jsonrpc === "2.0" &&
+                  req.method === "tools/call" &&
+                  (await this.classifyToolCall(req.params, allowedApps, true)) !== "read"
+                ) {
+                  needsUpgrade = true;
+                  return;
+                }
+                executed = true;
+                await executeRequest(false);
+              });
+              if (!needsUpgrade) return;
+              if (controller.signal.aborted || disposed) return;
+              executed = true;
+              await rwlock.runWrite(() => executeRequest(true));
+            } finally {
+              if (!executed) releaseTrackedId();
+            }
+          })();
+          trackTask(readTask);
         });
       });
 

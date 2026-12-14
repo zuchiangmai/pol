@@ -88,6 +88,10 @@ export class ReadWriteLock {
     }
   }
 
+  get hasPendingWrite(): boolean {
+    return this.writerActive || this.waitingWriters.length > 0;
+  }
+
   drain(): Promise<void> {
     if (this.isIdle()) return Promise.resolve();
     return new Promise<void>((resolve) => {
