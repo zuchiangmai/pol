@@ -1166,9 +1166,10 @@ export class AgentGate {
     this.opts.store.inbox.assertCurrent();
     if (session.parkedApproval) return jsonResponse(409, { ok: false, error: "A decision is pending." });
     const rawTool = typeof body.tool === "string" ? body.tool.trim() : "";
-    const canonical = rawTool.startsWith("pol_") ? rawTool.slice(4) : rawTool;
     const { allowedTools } = session;
-    const toolDef = this.availableTools(session, allowedTools).get(canonical);
+    const available = this.availableTools(session, allowedTools);
+    const canonical = available.has(rawTool) || !rawTool.startsWith("pol_") ? rawTool : rawTool.slice(4);
+    const toolDef = available.get(canonical);
     if (!toolDef) {
       return jsonResponse(403, { ok: false, error: `tool "${rawTool}" is not exposed via pol-agent-gate` });
     }
@@ -1433,7 +1434,7 @@ function renderPiBridge(tools: ReadonlyMap<string, AgentTool>, opts: PiBridgeOpt
 
 function isToolOfferedToSession(tool: unknown, available: ReadonlyMap<string, AgentTool>): boolean {
   const name = asObject(asObject(tool)?.function)?.name;
-  return typeof name !== "string" || !name.startsWith("pol_") || available.has(name.slice(4));
+  return typeof name !== "string" || !name.startsWith("pol_") || available.has(name) || available.has(name.slice(4));
 }
 
 function buildPiModelsJson(gateUrl: string, target: ModelTarget, session: GateRunSession): string {
