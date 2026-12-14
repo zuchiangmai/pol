@@ -2,13 +2,16 @@ import { decodeHeld, encodeHeld } from "@pol/contract/identity";
 import { blobRef, decode, encode, randomSecretKey, utf8 } from "@pol/zu";
 import { Context } from "cordis";
 import { expect, test, vi } from "vitest";
+import { DataService } from "../src/data.ts";
 import { openDataDb, type Sealed } from "../src/data-db.ts";
 import { IndexedFileDb, openFileDb, type StoredFile } from "../src/file-db.ts";
+import { FileService } from "../src/files.ts";
 import { keyServiceWithKeyring } from "../src/keys.ts";
 import { type AuxWorkerResponse, OpfsAuxClient, openKeyringKv } from "../src/opfs-aux.ts";
 import { OpfsRecordDb } from "../src/opfs-db.ts";
 import { OpfsUnsupported } from "../src/opfs-serve.ts";
 import { chooseRecordDb } from "../src/record-db.ts";
+import { RecordClient } from "../src/records.ts";
 import { KEYRING_DB } from "../src/sqlite-aux.ts";
 import { installOpfsSahPool, type WasmOpfsPool, type WasmSqlite3Module } from "../src/wasm-sqlite.ts";
 import type { FakeIndexedDb } from "./fake-idb.ts";
@@ -1447,6 +1450,248 @@ test("openKeyringKv recovers IndexedDB mirror when OPFS keyring opens empty with
     const afterAbort = await nextBoot.get("current");
     expect(afterAbort ? decode(afterAbort) : undefined).toBe(bobDid);
     await nextBoot.closeAsync();
+  } finally {
+    vi.unstubAllGlobals();
+    world.dispose();
+  }
+});
+
+test("standby promotion during outgoing lock handoff extends awaitLeader past helloMs and Cordis fiber.dispose awaits OPFS worker release", async () => {
+  const world = await opfsWorld();
+  vi.stubGlobal("indexedDB", world.idb);
+  try {
+    const recName = "pol-records:standby-handoff";
+    const auxName = "pol-keys-standby-handoff";
+    const baseRecEnv = world.env(new Page());
+    const baseAuxEnv = world.auxEnv(new Page());
+    const makeRecWorker = baseRecEnv.createWorker;
+    const makeAuxWorker = baseAuxEnv.createWorker;
+    if (!makeRecWorker || !makeAuxWorker) throw new Error("missing worker factory");
+
+    let releaseOutgoingRec!: () => void;
+    void world.locks.request(
+      `pol-opfs-lock:${recName}`,
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseOutgoingRec = r;
+        }),
+    );
+    let releaseOutgoingAux!: () => void;
+    void world.locks.request(
+      `pol-opfs-lock:${auxName}`,
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseOutgoingAux = r;
+        }),
+    );
+    await vi.waitFor(() => {
+      expect(world.locks.held(`pol-opfs-lock:${recName}`)).toBe(true);
+      expect(world.locks.held(`pol-opfs-lock:${auxName}`)).toBe(true);
+    });
+
+    setTimeout(() => {
+      releaseOutgoingRec();
+      releaseOutgoingAux();
+    }, 20);
+
+    const slowBootRecEnv = {
+      ...baseRecEnv,
+      helloMs: 60,
+      startMs: 3_000,
+      createWorker: () => {
+        const inner = makeRecWorker();
+        const origPost = inner.postMessage.bind(inner);
+        inner.postMessage = (msg) => {
+          if (msg.kind === "init") {
+            setTimeout(() => origPost(msg), 180);
+            return;
+          }
+          origPost(msg);
+        };
+        return inner;
+      },
+    };
+    const slowBootAuxEnv = {
+      ...baseAuxEnv,
+      helloMs: 60,
+      startMs: 3_000,
+      createWorker: () => {
+        const inner = makeAuxWorker();
+        const origPost = inner.postMessage.bind(inner);
+        inner.postMessage = (msg) => {
+          if (msg.kind === "init") {
+            setTimeout(() => origPost(msg), 180);
+            return;
+          }
+          origPost(msg);
+        };
+        return inner;
+      },
+    };
+
+    const [chosenRec, promotedKv] = await Promise.all([
+      chooseRecordDb("auto", recName, { startMs: 3_000, keepIndexedDbDays: 30, opfs: slowBootRecEnv }),
+      (async () => {
+        const kv = openKeyringKv("auto", auxName, { opfs: slowBootAuxEnv });
+        await kv.put("probe", new Uint8Array([42]));
+        return kv;
+      })(),
+    ]);
+
+    expect(chosenRec.backend).toBe("opfs");
+    expect(promotedKv.degraded()).toBe(false);
+    expect(await promotedKv.get("probe")).toEqual(new Uint8Array([42]));
+    await (chosenRec.db as OpfsRecordDb).closeAsync();
+    await promotedKv.closeAsync();
+
+    const slowCloseAuxEnv = {
+      ...baseAuxEnv,
+      createWorker: () => {
+        const inner = makeAuxWorker();
+        const origPost = inner.postMessage.bind(inner);
+        inner.postMessage = (msg) => {
+          if (msg.kind === "close") {
+            setTimeout(() => origPost(msg), 120);
+            return;
+          }
+          origPost(msg);
+        };
+        return inner;
+      },
+    };
+    const slowCloseRecEnv = {
+      ...baseRecEnv,
+      createWorker: () => {
+        const inner = makeRecWorker();
+        const origPost = inner.postMessage.bind(inner);
+        inner.postMessage = (msg) => {
+          if (msg.kind === "close") {
+            setTimeout(() => origPost(msg), 120);
+            return;
+          }
+          origPost(msg);
+        };
+        return inner;
+      },
+    };
+
+    const root = new Context();
+    const didName = "pol-records:did:zu:cordis-reload";
+    const dataName = "pol-data:did:zu:cordis-reload";
+    const filesName = "pol-files:did:zu:cordis-reload";
+
+    root.provide("link", {
+      origin: "",
+      state: () => "down",
+      send: async () => new Response(null, { status: 503 }),
+    });
+    root.on("keys/keyring", () => undefined);
+    root.on("store/db", (name) => new OpfsRecordDb(name, slowCloseRecEnv));
+    root.on("data/db", (name) => openDataDb("auto", name, { space: "personal", opfs: slowCloseAuxEnv }));
+    root.on("files/db", (name) => openFileDb("auto", name, { opfs: slowCloseAuxEnv }));
+
+    const kvForKeys = openKeyringKv("auto", "pol-keys-cordis-reload", { opfs: slowCloseAuxEnv });
+    const BoundKeys = keyServiceWithKeyring(kvForKeys);
+    const keysFiber = await root.plugin(BoundKeys, { sensitive: [] });
+    await kvForKeys.put("current", new Uint8Array([7]));
+
+    const storeFiber = await root.plugin(RecordClient, {
+      directory: "http://127.0.0.1:0",
+      dev: true,
+      keep: "auto",
+      name: didName,
+    });
+    const dataFiber = await root.plugin(DataService, {
+      keep: "auto",
+      name: dataName,
+      space: "personal",
+      attachToPod: false,
+    });
+    const filesFiber = await root.plugin(FileService, {
+      keep: "auto",
+      name: filesName,
+    });
+
+    await root.get("store")?.ready();
+    const granted = root.intercept("data", { read: ["draft"], write: ["draft"] }).intercept("files", {
+      read: ["text/plain"],
+      write: ["text/plain"],
+    });
+    await granted.get("data")?.write("draft", "k1", { ok: true });
+    const sampleBytes = utf8("cordis-file");
+    const kept = await granted.get("files")?.put(sampleBytes, "text/plain");
+    expect(kept?.ref).toBeDefined();
+
+    expect(world.locks.held("pol-opfs-lock:pol-keys-cordis-reload")).toBe(true);
+    expect(world.locks.held(`pol-opfs-lock:${didName}`)).toBe(true);
+    expect(world.locks.held(`pol-opfs-lock:${dataName}:personal`)).toBe(true);
+    expect(world.locks.held(`pol-opfs-lock:${filesName}`)).toBe(true);
+
+    await Promise.all([filesFiber.dispose(), dataFiber.dispose(), storeFiber.dispose(), keysFiber.dispose()]);
+
+    expect(world.locks.held("pol-opfs-lock:pol-keys-cordis-reload")).toBe(false);
+    expect(world.locks.held(`pol-opfs-lock:${didName}`)).toBe(false);
+    expect(world.locks.held(`pol-opfs-lock:${dataName}:personal`)).toBe(false);
+    expect(world.locks.held(`pol-opfs-lock:${filesName}`)).toBe(false);
+
+    const kvReload = openKeyringKv("auto", "pol-keys-cordis-reload", { opfs: slowCloseAuxEnv });
+    const keysReload = await root.plugin(keyServiceWithKeyring(kvReload), { sensitive: [] });
+    const dataReload = await root.plugin(DataService, {
+      keep: "auto",
+      name: dataName,
+      space: "personal",
+      attachToPod: false,
+    });
+    const filesReload = await root.plugin(FileService, {
+      keep: "auto",
+      name: filesName,
+    });
+    expect(await kvReload.get("current")).toEqual(new Uint8Array([7]));
+    expect(kvReload.degraded()).toBe(false);
+    expect(await granted.get("data")?.read("draft")).toEqual([{ key: "k1", value: { ok: true } }]);
+    expect(kept ? await granted.get("files")?.read(kept.ref.ref.toString()) : undefined).toEqual(sampleBytes);
+    await Promise.all([filesReload.dispose(), dataReload.dispose(), keysReload.dispose()]);
+    await root.fiber.dispose();
+
+    let releaseFailRec!: () => void;
+    void world.locks.request(
+      "pol-opfs-lock:pol-records:standby-fail",
+      {},
+      () =>
+        new Promise<void>((r) => {
+          releaseFailRec = r;
+        }),
+    );
+    await vi.waitFor(() => expect(world.locks.held("pol-opfs-lock:pol-records:standby-fail")).toBe(true));
+    setTimeout(() => releaseFailRec(), 20);
+    const tFail = Date.now();
+    const failChoice = await chooseRecordDb("auto", "pol-records:standby-fail", {
+      startMs: 10_000,
+      keepIndexedDbDays: 30,
+      opfs: {
+        ...baseRecEnv,
+        helloMs: 80,
+        createWorker: () => ({
+          onmessage: null,
+          onerror: null,
+          postMessage() {
+            queueMicrotask(() => {
+              this.onmessage?.(
+                new MessageEvent("message", {
+                  data: { kind: "init-error", reason: "unsupported", message: "SecurityError: The operation is insecure." },
+                }),
+              );
+            });
+          },
+          terminate() {},
+        }),
+      },
+    });
+    expect(failChoice.backend).toBe("indexeddb");
+    expect(Date.now() - tFail).toBeLessThan(2_000);
+    failChoice.db.close();
   } finally {
     vi.unstubAllGlobals();
     world.dispose();

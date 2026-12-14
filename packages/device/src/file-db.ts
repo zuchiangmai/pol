@@ -49,6 +49,7 @@ export interface FileDb {
   clear?(): Promise<void>;
   watch(changed: (cid: string) => void): () => void;
   close(): void;
+  closeAsync?(): Promise<void>;
 }
 
 export class MemoryFileDb implements FileDb {

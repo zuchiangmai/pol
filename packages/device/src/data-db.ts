@@ -27,6 +27,7 @@ export interface DataDb {
   put(item: Sealed): Promise<void>;
   remove(type: string, key: string): Promise<void>;
   close(): void;
+  closeAsync?(): Promise<void>;
 }
 
 const idOf = (item: { readonly type: string; readonly key: string }): string => `${item.type}\u0000${item.key}`;
