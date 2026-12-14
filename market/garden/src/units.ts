@@ -131,8 +131,8 @@ export function gardenSlice({ held, every }: GardenHeld, city: string, office: S
   const seated = (by: string): boolean => seatOfDid(by) !== undefined;
   const active = <T>(item: Item<T>): boolean => {
     if (seated(item.by)) return true;
-    const rev = revoked.get(seats.did(v02.links.did(item.by)));
-    return rev === undefined || item.at > rev;
+    const rev = Math.max(revoked.get(seats.did(v02.links.did(item.by))) ?? -1, revoked.get(item.by) ?? -1);
+    return rev < 0 || item.at > rev;
   };
   const cards = v02
     .with(

@@ -95,7 +95,10 @@ export const GARDEN_REVOKE_TYPE = "garden/revoke";
 
 export const GardenRevokes = record(GARDEN_REVOKE_TYPE, s.object({ reason: s.optional(s.string(160)) }));
 
-/** Latest valid coordinator revocation timestamp (ms) per visitor DID in `city`. */
+const V02_STAND_IN = /^did:v02:[0-9a-f]{64}$/;
+const revocable = (did: string): boolean => assignable(did) || V02_STAND_IN.test(did);
+
+/** Latest valid coordinator revocation timestamp (ms) per visitor or unclaimed V0.2 DID in `city`. */
 export function revokedAtOf(held: readonly HeldRecord[], city: string, office?: SeatOffice): Map<string, number> {
   const out = new Map<string, number>();
   if (!office) return out;
@@ -103,7 +106,7 @@ export function revokedAtOf(held: readonly HeldRecord[], city: string, office?: 
     const { header } = r;
     if (header.type !== GARDEN_REVOKE_TYPE || header.to !== city || header.body === null) continue;
     const at = Number(header.at);
-    if (!assignable(header.key) || !office(header.by, at)) continue;
+    if (!revocable(header.key) || !office(header.by, at)) continue;
     const prev = out.get(header.key);
     if (prev === undefined || at > prev) out.set(header.key, at);
   }
@@ -122,8 +125,8 @@ export function handlesOf(held: readonly HeldRecord[], city: string, seats: Seat
   const namedAt = new Map<string, number>();
   for (const n of v02.with(Names, parseHeld(held, Names, city))) {
     const did = v02.links.did(n.by);
-    const rev = revoked.get(did);
-    if (rev !== undefined && n.at <= rev) continue;
+    const rev = Math.max(revoked.get(did) ?? -1, revoked.get(n.by) ?? -1);
+    if (rev >= 0 && n.at <= rev) continue;
     const had = namedAt.get(did);
     if (had !== undefined && had >= n.at) continue;
     namedAt.set(did, n.at);

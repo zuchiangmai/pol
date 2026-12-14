@@ -22,6 +22,7 @@ import type { WhoBoard, WhoGuest, WhoOld, WhoResident, WhoRole, WhoSeat, WhoSpac
 
 const FOREVER = 8.64e15;
 const DAY_MS = 86_400_000;
+const V02 = /^did:v02:[0-9a-f]{64}$/;
 
 export type WhoListKind = "all" | "residents" | "guests" | "seats" | "old";
 
@@ -120,7 +121,7 @@ function errorCodeOfMessage(msg: string): ActionErrorCode | undefined {
   if (msg.includes("Only coordinators")) return "forbidden";
   if (msg.includes("already reserved")) return "conflict";
   if (msg.includes("no longer open")) return "not_found";
-  if (msg.includes("Residents cannot be revoked")) return "invalid";
+  if (msg.includes("Residents cannot be revoked") || msg.includes("already claimed")) return "invalid";
   return undefined;
 }
 
@@ -695,10 +696,10 @@ export function whoCommands(ops: WhoCommandOps) {
         }, "Verify the reserved visa is open via who.list and retry who.withdraw."),
     }),
     revokeGarden: cmd({
-      doc: "Take down a non-resident visitor's public garden and release their handle (coordinators only).",
+      doc: "Take down a non-resident visitor's or unclaimed V0.2 stand-in's public garden and release their handle (coordinators only).",
       effect: "write",
       args: s.object({
-        person: s.doc(s.text(256), "Visitor @handle, u-code, or DID"),
+        person: s.doc(s.text(256), "Visitor or unclaimed V0.2 @handle, u-code, or DID"),
         reason: s.optional(s.doc(s.string(160), "Optional revocation reason")),
       }),
       ret: s.object({
@@ -707,26 +708,26 @@ export function whoCommands(ops: WhoCommandOps) {
         reason: s.optional(s.string()),
       }),
       errs: {
-        invalid: "Target is not a valid identity or is a city resident.",
+        invalid: "Target is not a valid identity, is a city resident, or has already claimed their V0.2 identity.",
         forbidden: "Only coordinators can manage reserved visas.",
       },
-      nextStep: "Confirm the target is a non-resident visitor via who.list --kind guests, then retry.",
+      nextStep: "Confirm the target is a non-resident visitor or unclaimed V0.2 account via who.list, then retry.",
       async run({ person, reason }) {
         const board = await ops.readBoard();
         const resolved = resolvePersonTarget(person, board) ?? person.trim();
-        if (!assignable(resolved)) {
+        if (!assignable(resolved) && !V02.test(resolved)) {
           return refused(
             "invalid",
             "This is not someone's identity.",
             "person",
-            "Pass a visitor's @handle, u-code, or DID (inspect via who.list --kind guests).",
+            "Pass a visitor or unclaimed V0.2 @handle, u-code, or DID (inspect via who.list).",
           );
         }
         return runMapped(async () => {
           await ops.revokeGarden(resolved, reason);
           const trimmed = (reason ?? "").trim().slice(0, 160);
           return { revoked: true, did: resolved, ...(trimmed === "" ? {} : { reason: trimmed }) };
-        }, "Confirm the target is a non-resident visitor via who.list --kind guests, then retry.");
+        }, "Confirm the target is a non-resident visitor or unclaimed V0.2 account via who.list, then retry.");
       },
     }),
   };

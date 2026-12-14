@@ -964,3 +964,97 @@ test("WebP cover images and public /events and /archive/e pages emit rich Twitte
   const secretHtml = await page(`/events/${encodeURIComponent(`${issuer.did}~secret-talk`)}`);
   expect(secretHtml).not.toContain("Link-Only Secret Session");
 });
+
+test("a coordinator can revoke an unclaimed V0.2 stand-in to free its handle for a V0.3 reserved visa, but cannot revoke a claimed V0.2 identity", async () => {
+  await start();
+  const coord = await person();
+  await signIn(coord);
+  await appoint(coord.did);
+
+  const oldUnclaimed = "d".repeat(64);
+  const oldClaimed = "e".repeat(64);
+  const oldHtml = utf8("<!doctype html><title>Old V0.2</title><p>legacy");
+  const oldCid = blobCid(oldHtml);
+  const oldFile = {
+    hash: oldCid.toString(),
+    mime: "text/html",
+    size: oldHtml.length,
+    blob: { $type: "blob", ref: oldCid, mime: "text/html", size: oldHtml.length },
+  };
+  const entry = (old: string, type: string, key: string, body: ValueMap): { type: string; key: string; body: ValueMap } => ({
+    type,
+    key: toHex(sha256(utf8(`${old}\n${type}\n${key}`))),
+    body: { ...body, v02: { id: "f".repeat(64), at: 1, by: old, key } },
+  });
+  const claimedPerson = await person();
+  await asCity(
+    [
+      entry(oldUnclaimed, "garden/name", "ivanmorgunov", {}),
+      entry(oldUnclaimed, "site/index", "site", { kind: "static", files: { "/index.html": oldFile } }),
+      entry(oldClaimed, "garden/name", "claimedold", {}),
+      { type: "v02/link", key: oldClaimed, body: { id: oldClaimed, did: claimedPerson.did } },
+    ],
+    [oldHtml],
+  );
+
+  const garden = device.ctx.get("garden");
+  expect(await garden?.find("ivanmorgunov")).toBe(`did:v02:${oldUnclaimed}`);
+  expect((await fetch(`${origin}/.well-known/pol-garden/site/ivanmorgunov/`)).status).toBe(200);
+
+  await signIn(coord, false);
+  await expect(
+    granted([GARDEN_REVOKE_TYPE], (s) => s.write({ type: GARDEN_REVOKE_TYPE, key: `did:v02:${oldClaimed}`, to: city, body: {} })),
+  ).rejects.toMatchObject({ word: "deny" });
+
+  await expect(
+    granted(SEAT_TYPES, (s) =>
+      s.write({
+        type: INVITE_TYPE,
+        key: seatInviteKey("ivanmorgunov"),
+        to: city,
+        body: { hash: sha256(new Uint8Array(32).fill(7)), seat: seatLock(new Uint8Array(32).fill(7)), until: Date.now() + 86_400_000 },
+      }),
+    ),
+  ).rejects.toMatchObject({ word: "deny" });
+
+  await granted([GARDEN_REVOKE_TYPE], (s) =>
+    s.write({ type: GARDEN_REVOKE_TYPE, key: `did:v02:${oldUnclaimed}`, to: city, body: { reason: "re-issue as V0.3 reserved visa" } }),
+  );
+  expect(await garden?.find("ivanmorgunov")).toBeUndefined();
+  expect(await garden?.of(`did:v02:${oldUnclaimed}`)).toMatchObject({ name: null });
+  expect((await fetch(`${origin}/.well-known/pol-garden/site/ivanmorgunov/`)).status).toBe(404);
+
+  const secret = new Uint8Array(32).fill(9);
+  const invite = await granted(SEAT_TYPES, (s) =>
+    s.write({
+      type: INVITE_TYPE,
+      key: seatInviteKey("ivanmorgunov"),
+      to: city,
+      body: { hash: sha256(secret), seat: seatLock(secret), until: Date.now() + 86_400_000 },
+    }),
+  );
+  const seatCid =
+    (await granted(SEAT_TYPES, (s) => s.query({ type: INVITE_TYPE, by: coord.did, to: city, key: invite.key })))[0]?.cid.toString() ?? "";
+  expect(await garden?.find("ivanmorgunov")).toBe(seatDid(seatCid));
+
+  const newHtml = utf8("<!doctype html><title>Ivan V0.3</title><p>upgraded");
+  const newCid = blobCid(newHtml);
+  const newFile = {
+    hash: newCid.toString(),
+    mime: "text/html",
+    size: newHtml.length,
+    blob: { $type: "blob", ref: newCid, mime: "text/html", size: newHtml.length },
+  };
+  await granted(SEAT_TYPES, (s) =>
+    s.write({ type: "site/index", key: seatKey(seatCid, "site"), to: city, body: { kind: "static", files: { "/index.html": newFile } } }),
+  );
+  const opts: HostOptions = {
+    storage: host.ctx.get("records")?.storage as HostOptions["storage"],
+    keys: host.ctx.get("did")?.resolver as HostOptions["keys"],
+    maxBlobTotalBytes: Number.MAX_SAFE_INTEGER,
+  };
+  await vi.waitFor(async () => expect(await putBlob(opts, newCid, new Blob([newHtml.slice()]).stream(), newHtml.length)).toBe("stored"));
+  const live = await fetch(`${origin}/.well-known/pol-garden/site/ivanmorgunov/`);
+  expect(live.status).toBe(200);
+  expect(await live.text()).toContain("Ivan V0.3");
+});

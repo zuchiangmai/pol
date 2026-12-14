@@ -1,6 +1,7 @@
 import {
   claimCode,
   GARDEN_REVOKE_TYPE,
+  LINK_TYPE,
   SEAT_ASSIGN_TYPE,
   SEAT_CLAIM_TYPE,
   SEAT_WITHDRAW_TYPE,
@@ -361,4 +362,33 @@ test("an open reserved visa appointed as curator appears only in board.seats wit
   expect(api.board().seats[0]).toMatchObject({ cid: opened.cid, state: "claimed", claim: { by: CY } });
   expect(api.board().seats[0]?.roles).toBeUndefined();
   expect(api.board().residents.find((r) => r.did === CY)).toMatchObject({ did: CY, roles: ["curator"], handle: "lin" });
+});
+
+test("coordinators can revoke an unclaimed V0.2 stand-in to remove it from who.old and issue a V0.3 reserved visa, but cannot revoke a claimed V0.2 identity", async () => {
+  const device = start(who, { me: ADA, roles: ["coordinator"], residents: [ADA, BOB] });
+  const oldHex = "cd".repeat(32);
+  const old = `did:v02:${oldHex}`;
+  const claimedHex = "ef".repeat(32);
+  const claimed = `did:v02:${claimedHex}`;
+  device.seed(old, { type: "garden/name", key: "ivanmorgunov", to: CITY, body: {} });
+  device.seed(claimed, { type: "garden/name", key: "claimeduser", to: CITY, body: {} });
+  device.seed(CITY, { type: LINK_TYPE, key: claimedHex, to: CITY, body: { id: claimedHex, did: BOB } });
+
+  const api = await modelOf(device);
+  expect(api.board().old).toEqual([{ did: old, handle: "ivanmorgunov" }]);
+
+  await expect(unwrapOutcome(api.commands.revokeGarden.run({ person: claimed }))).rejects.toThrow(
+    "This person has already claimed their identity.",
+  );
+
+  device.tick(1000);
+  const res = await unwrapOutcome(api.commands.revokeGarden.run({ person: "@ivanmorgunov", reason: "replace with V0.3 reserved visa" }));
+  expect(res).toEqual({ revoked: true, did: old, reason: "replace with V0.3 reserved visa" });
+  await device.settle();
+  expect(api.board().old).toEqual([]);
+
+  const issued = await unwrapOutcome(api.commands.issue.run({ name: "ivanmorgunov", until: device.ctx.clock.now() + DAY }));
+  expect(issued.name).toBe("ivanmorgunov");
+  await device.settle();
+  expect(api.board().seats).toMatchObject([{ cid: issued.cid, name: "ivanmorgunov", state: "open" }]);
 });

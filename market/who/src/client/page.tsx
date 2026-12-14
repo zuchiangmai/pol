@@ -499,6 +499,16 @@ function Person({ tools, row, board }: { readonly tools: Tools; readonly row: Ro
             ) : null}
           </div>
         ) : null}
+        {row.old && writable ? (
+          <div className="who-acts">
+            <Button
+              className="who-danger"
+              onClick={() => tools.open({ kind: "revokeGarden", did: row.did, name: displayName, handle: row.handle })}
+            >
+              {t("Take Down Garden")}
+            </Button>
+          </div>
+        ) : null}
         {seat && seat.state === "open" && writable ? (
           <div className="who-acts">
             <Button onClick={() => void tools.showLink(`@${seat.name}`, seat.cid, seat.name)}>
@@ -854,7 +864,7 @@ function RevokeGardenSheet({
   readonly target: { readonly did: string; readonly name: string; readonly handle: string };
   readonly close: () => void;
 }): ReactNode {
-  const { t, revokeGarden, toast } = tools;
+  const { t, revokeGarden, toast, go } = tools;
   const [reason, setReason] = useState("");
   const { busy, err, run } = useRun(close);
   return (
@@ -875,6 +885,7 @@ function RevokeGardenSheet({
                 const res = await revokeGarden(target.did, reason);
                 if (!res.ok) throw new Error(res.error.messageKey);
                 toast(t("Garden taken down and handle released."));
+                if (target.did.startsWith("did:v02:")) go("/who");
               })
             }
           >
