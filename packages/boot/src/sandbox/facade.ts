@@ -178,6 +178,31 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
   }
 }
 
+function isEffectDisposer(value: unknown): value is () => unknown {
+  if (typeof value !== "function") return false;
+  try {
+    const desc = Object.getOwnPropertyDescriptor(value, symbols.effect);
+    return desc !== undefined && desc.get === undefined && desc.set === undefined && desc.value !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+function wrapEffectDisposer(fn: () => unknown, name: string): () => void {
+  return (): void => {
+    let res: unknown;
+    try {
+      res = Reflect.apply(fn, undefined, []);
+    } catch (err) {
+      checkedDeep(err, name);
+      throw err;
+    }
+    if (res instanceof Promise || isThenable(res)) {
+      void Promise.resolve(res).catch(() => undefined);
+    }
+  };
+}
+
 function invokeChecked(fn: (...a: unknown[]) => unknown, receiver: unknown, args: unknown[], name: string): unknown {
   let out: unknown;
   try {
@@ -187,7 +212,7 @@ function invokeChecked(fn: (...a: unknown[]) => unknown, receiver: unknown, args
     throw err;
   }
   checked(out, name);
-  if (out instanceof Promise || isThenable(out)) {
+  if (!isEffectDisposer(out) && (out instanceof Promise || isThenable(out))) {
     return Promise.resolve(out).then(
       (v: unknown) => checkedDeep(v, name),
       (err: unknown) => {
@@ -541,6 +566,11 @@ function checkedDeep(value: unknown, name: string, seen = new Map<object, unknow
   }
   if (value instanceof Uint8Array) {
     return checkedBytes(value, name, seen);
+  }
+  if (isEffectDisposer(value)) {
+    const cleanDisposer = wrapEffectDisposer(value, name);
+    seen.set(value, cleanDisposer);
+    return cleanDisposer;
   }
   if (typeof value === "function") {
     let fnKeys: (string | symbol)[];
