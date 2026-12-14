@@ -238,6 +238,11 @@ const ArcEditBody = s.object({
   site: s.optional(s.string(80)),
 });
 type ArcEditVal = Infer<typeof ArcEditBody>;
+interface ItemEdit {
+  readonly title?: string;
+  readonly body?: string;
+  readonly desc?: string;
+}
 const ArcEdits = record("arc/edit", ArcEditBody);
 
 const ArcSharerBody = s.object({
@@ -954,9 +959,12 @@ export function archiveMaterialsUnit(
       const chronoEdits = [...arcEdits].sort(byChrono);
       const chronoSharers = [...arcSharers].sort(byChrono);
 
-      const editByRef = new Map<string, Item<ArcEditVal>>();
-      for (const ed of [...arcEdits].sort((a, b) => b.at - a.at || (a.cid < b.cid ? 1 : -1))) {
-        if (!editByRef.has(ed.key)) editByRef.set(ed.key, ed);
+      const editsByRef = new Map<string, Item<ArcEditVal>[]>();
+      for (const ed of chronoEdits) {
+        const target = v02.here(ed.key);
+        const list = editsByRef.get(target);
+        if (list) list.push(ed);
+        else editsByRef.set(target, [ed]);
       }
 
       const sharerByRef = new Map<string, { by?: string | undefined; who?: string | undefined }>();
@@ -1118,6 +1126,26 @@ export function archiveMaterialsUnit(
           const residents = new Set(cityView.residents);
           const inOffice = new Set([...cityView.holders.curator, ...cityView.holders.coordinator]);
           const coordinators = new Set(cityView.holders.coordinator);
+          const editOf = (refs: readonly string[], owner: string, allowCoordinator: boolean): ItemEdit => {
+            const list =
+              refs.length === 1 ? (editsByRef.get(refs[0] ?? "") ?? []) : refs.flatMap((r) => editsByRef.get(r) ?? []).sort(byChrono);
+            let title: string | undefined;
+            let body: string | undefined;
+            let desc: string | undefined;
+            for (const e of list) {
+              const own = e.by === owner;
+              if (!own && (!allowCoordinator || !coordinators.has(e.by))) continue;
+              if (e.body.title !== undefined && e.body.title.trim() !== "") title = e.body.title;
+              if (!own) continue;
+              if (e.body.body !== undefined) body = e.body.body;
+              if (e.body.desc !== undefined) desc = e.body.desc;
+            }
+            return {
+              ...(title !== undefined ? { title } : {}),
+              ...(body !== undefined ? { body } : {}),
+              ...(desc !== undefined ? { desc } : {}),
+            };
+          };
           const cityChannels = new Map(
             arcChannels.filter((ch) => ch.body.owner === city || ch.body.set || residents.has(ch.by)).map((ch) => [ref(ch.by, ch.key), ch]),
           );
@@ -1251,15 +1279,7 @@ export function archiveMaterialsUnit(
               return isDeckEventHost(signerDid);
             };
 
-            let editedTitle: string | undefined;
-            let editedAbout: string | undefined;
-            for (const ed of chronoEdits) {
-              if (mergedV02.here(ed.key) !== deckRef && ed.key !== deckRef) continue;
-              const own = ed.by === deck.by;
-              if (!own && (deck.archived === true || !coordinators.has(ed.by))) continue;
-              if (ed.body.title !== undefined && ed.body.title.trim() !== "") editedTitle = ed.body.title.trim();
-              if (own && ed.body.body !== undefined) editedAbout = ed.body.body.trim();
-            }
+            const deckEdit = editOf([deckRef], deck.by, source === "archive" && deck.archived !== true);
 
             const pages = Math.min(Math.max(deck.body.pages, 0), 2000);
             const slideFiles: DeckSlideFile[] = deck.body.files.map((f) => ({
@@ -1330,8 +1350,8 @@ export function archiveMaterialsUnit(
               articles: [...articleByLang.values()],
             };
 
-            const resolvedTitle = editedTitle ?? (deck.body.title.trim() || slideFiles[0]?.name || "Illustrated Deck");
-            const about = editedAbout !== undefined ? editedAbout : (deck.body.about ?? "").trim();
+            const resolvedTitle = deckEdit.title?.trim() ?? (deck.body.title.trim() || slideFiles[0]?.name || "Illustrated Deck");
+            const about = (deckEdit.body ?? deck.body.about ?? "").trim();
             const excerpt = about || inlineQuotes[0]?.text || "";
             const auth =
               source === "archive"
@@ -1390,9 +1410,9 @@ export function archiveMaterialsUnit(
           const visibleFiles = archiveFilesFromHeld(all, cityView, mergedV02);
           for (const f of visibleFiles) {
             const itemRef = ref(f.by, f.key);
-            const ed = editByRef.get(itemRef);
-            const title = (ed && ed.by === f.by && ed.body.title !== undefined ? ed.body.title : f.body.title).trim();
-            const about = (ed && ed.by === f.by && ed.body.body !== undefined ? ed.body.body : (f.body.about ?? "")).trim();
+            const ed = editOf([itemRef], f.by, f.archived !== true);
+            const title = (ed.title ?? f.body.title).trim();
+            const about = (ed.body ?? f.body.about ?? "").trim();
             const ctxInfo = resolveContext(itemRef, f.body.event);
             const isImg = f.body.kind === "image";
             const isVid = f.body.kind === "video";
@@ -1478,9 +1498,7 @@ export function archiveMaterialsUnit(
 
             const spaceName = (reel.body.spaceName ?? "").trim() || spaceNameByRef.get(reel.body.space) || "";
             const defaultTitle = defaultVenueReelTitle(spaceName);
-            const ed = editByRef.get(synthRef) ?? editByRef.get(reelRef);
-            const canEdit = ed !== undefined && (ed.by === reel.by || coordinators.has(ed.by));
-            const title = canEdit && ed?.body.title !== undefined && ed.body.title.trim() !== "" ? ed.body.title.trim() : defaultTitle;
+            const title = editOf([synthRef, reelRef], reel.by, true).title?.trim() ?? defaultTitle;
 
             const ctxInfo = resolveContext(synthRef, undefined, ["Venue", "Recording"], reelRef);
             const orderedParts = [...reel.body.parts].sort((a, b) => a.n - b.n || a.t0 - b.t0);
@@ -1547,9 +1565,9 @@ export function archiveMaterialsUnit(
             const companionItem = companions.get(companionRef);
             if (companionItem?.body.private === true || hiddenRefs.has(companionRef)) continue;
             publicCompanions.add(companionRef);
-            const ed = editByRef.get(companionRef);
-            const title = (ed && ed.by === rep.by && ed.body.title !== undefined ? ed.body.title : rep.body.title).trim();
-            const about = ed && ed.by === rep.by && ed.body.body !== undefined ? ed.body.body : rep.body.about;
+            const ed = editOf([companionRef], rep.by, true);
+            const title = (ed.title ?? rep.body.title).trim();
+            const about = ed.body ?? rep.body.about;
             const fullText = formatLiveReportSummary({ ...rep.body, ...(about !== undefined ? { about } : {}) });
             const ctxInfo = resolveContext(companionRef, evRef, companionItem?.body.tags);
             const auth = resolveAuthor(rep.by, companionRef, companionItem?.body.sharer);
@@ -1578,8 +1596,8 @@ export function archiveMaterialsUnit(
           for (const item of visibleItems) {
             const itemRef = ref(item.by, item.key);
             if (publicCompanions.has(itemRef)) continue;
-            const ed = editByRef.get(itemRef);
-            const title = (ed && ed.by === item.by && ed.body.title !== undefined ? ed.body.title : item.body.title).trim();
+            const ed = editOf([itemRef], item.by, item.archived !== true);
+            const title = (ed.title ?? item.body.title).trim();
             const ctxInfo = resolveContext(itemRef, item.body.event, item.body.tags);
             const auth = {
               ...resolveAuthor(item.by, itemRef, item.body.sharer),
@@ -1587,9 +1605,7 @@ export function archiveMaterialsUnit(
             };
 
             if (item.body.kind === "link") {
-              const desc = (
-                ed && ed.by === item.by && ed.body.desc !== undefined ? ed.body.desc : (item.body.about ?? item.body.desc ?? "")
-              ).trim();
+              const desc = (ed.desc ?? item.body.about ?? item.body.desc ?? "").trim();
               archiveMaterials.push({
                 id: `arc:${itemRef}`,
                 ref: itemRef,
@@ -1604,7 +1620,7 @@ export function archiveMaterialsUnit(
                 at: item.at,
               });
             } else {
-              const fullText = (ed && ed.by === item.by && ed.body.body !== undefined ? ed.body.body : (item.body.text ?? "")).trim();
+              const fullText = (ed.body ?? item.body.text ?? "").trim();
               archiveMaterials.push({
                 id: `arc:${itemRef}`,
                 ref: itemRef,
@@ -1646,9 +1662,9 @@ export function archiveMaterialsUnit(
               const markState = latestOwnMark.get(itemRef);
               if (markState === "drop") continue;
               if (!((f.body.private === true && markState !== "open") || markState === "mine")) continue;
-              const ed = editByRef.get(itemRef);
-              const title = (ed && ed.by === f.by && ed.body.title !== undefined ? ed.body.title : f.body.title).trim();
-              const about = (ed && ed.by === f.by && ed.body.body !== undefined ? ed.body.body : (f.body.about ?? "")).trim();
+              const ed = editOf([itemRef], f.by, false);
+              const title = (ed.title ?? f.body.title).trim();
+              const about = (ed.body ?? f.body.about ?? "").trim();
               const ctxInfo = resolveContext(itemRef, f.body.event);
               const isImg = f.body.kind === "image";
               const isVid = f.body.kind === "video";
@@ -1684,11 +1700,9 @@ export function archiveMaterialsUnit(
               const markState = latestOwnMark.get(itemRef);
               if (markState === "drop") continue;
               if (!((item.body.private === true && markState !== "open") || markState === "mine")) continue;
-              const ed = editByRef.get(itemRef);
-              const title = (ed && ed.by === item.by && ed.body.title !== undefined ? ed.body.title : item.body.title).trim();
-              const fullText = (
-                ed && ed.by === item.by && ed.body.body !== undefined ? ed.body.body : (item.body.text ?? item.body.about ?? "")
-              ).trim();
+              const ed = editOf([itemRef], item.by, false);
+              const title = (ed.title ?? item.body.title).trim();
+              const fullText = (ed.body ?? item.body.text ?? item.body.about ?? "").trim();
               const ctxInfo = resolveContext(itemRef, item.body.event, item.body.tags);
               ownPrivateMaterials.push({
                 id: `priv:${itemRef}`,
