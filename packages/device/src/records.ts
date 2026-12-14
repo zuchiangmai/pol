@@ -759,11 +759,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
         unwatch?.();
         stopLeads?.();
         this.pool.close();
-        didStore?.close();
-        void this.chosen.then(
-          ({ db }) => db.close(),
+        const closeDid = didStore?.closeAsync ? didStore.closeAsync() : Promise.resolve(didStore?.close());
+        const closeRecords = this.chosen.then(
+          ({ db }) => (db.closeAsync ? db.closeAsync() : db.close()),
           () => undefined,
         );
+        return Promise.all([closeDid, closeRecords]).then(() => undefined);
       };
     }, "store");
   }

@@ -18,6 +18,7 @@ export function createLibrarySync(o: {
   onReady(fn: () => void): () => void;
   autoOff(): Promise<string[]>;
   online(fn: () => void): () => void;
+  lock?<T>(name: string, fn: () => Promise<T>): Promise<T>;
 }): LibrarySync {
   let busy: Promise<SyncReport | null> | null = null;
   let next: Promise<SyncReport | null> | null = null;
@@ -30,7 +31,10 @@ export function createLibrarySync(o: {
     busy = o
       .autoOff()
       .catch((): string[] => [])
-      .then((off) => syncLibrary(o.rpc, o.net, at, { force, autoOff: new Set(off), hold: new Set(failed.keys()) }))
+      .then((off) => {
+        const run = () => syncLibrary(o.rpc, o.net, at, { force, autoOff: new Set(off), hold: new Set(failed.keys()) });
+        return o.lock ? o.lock("health:job:library", run) : run();
+      })
       .then(
         (r) => {
           for (const f of r.failed) failed.set(f.id, at);

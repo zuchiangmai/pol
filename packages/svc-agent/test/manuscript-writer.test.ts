@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { cleanManuscript, fromUtf8, isManuscript, shortCodeOfId, transcriptBytes, utf8 } from "@pol/app-kit";
+import { cleanManuscript, fromUtf8, isManuscript, recapSource, shortCodeOfId, transcriptBytes, utf8 } from "@pol/app-kit";
 import { deliver, Storage as HostStorage, type Stat, staticKeys } from "@pol/host";
 import { KeyState, memoryLimits, memoryQuota, Quota, QuotaLedger } from "@pol/svc-kit";
 import {
@@ -804,6 +804,98 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect((await eventMaterials({ ...opts, now: now() }, { missingOnly: true })).items).toHaveLength(0);
   });
 
+  test.each([60_000, 180_000])("recap freshness includes audio already transcribed through %i ms", async (covered) => {
+    const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
+    const start = now();
+    const end = start + 180_000;
+    const event = `${RESIDENT}~talk`;
+    const audio = (n: number) => writeRawBlob(dir, new Uint8Array([...SAMPLE_M4A, n]));
+    const first = audio(1);
+    const middle = audio(2);
+    const tail = audio(3);
+    const tx = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 0, d: covered, sp: "", text: "Opening remarks." }] }));
+    const slide = writeRawBlob(dir, SAMPLE_PNG);
+    const record = (opening: typeof first, split = 30_000) => {
+      const part = (file: typeof first, n: number, t0: number, dur: number) => ({
+        n,
+        t0,
+        dur,
+        file: file.cid,
+        size: file.size,
+        mime: "audio/mp4",
+        lv: "12",
+      });
+      return put("tape/take", "speech", {
+        event,
+        start,
+        end,
+        title: "Talk",
+        text: { file: tx.cid, size: tx.size },
+        parts: [part(tail, 2, 60_000, 120_000), part(opening, 0, 0, split), part(middle, 1, split, 60_000 - split)],
+      });
+    };
+    await put("ev/event", "talk", { title: "Talk", start, end, place: "Hall", about: "Reading" });
+    await put("arc/deck", "slides", { event, title: "Slides", pages: 1, files: [{ ...slide, type: "image/png" }] });
+    await record(first);
+    advance(200_000);
+    const opts = () => ({
+      city: CITY,
+      storage,
+      now: now(),
+      delay: 0,
+      since: 0,
+      manual: false,
+      history: [],
+      is: (who: string | undefined) => who === RESIDENT,
+    });
+    const input = await nextRecap(opts());
+    if (!input) throw new Error("Missing initial recording");
+    const { source } = input;
+    expect(await recapStillPublic(opts(), source, "delivery")).toBe(true);
+    expect(await recapStillPublic(opts(), { ...source, recordingParts: [] }, "delivery")).toBe(false);
+    const legacyId = createHash("sha256")
+      .update(
+        JSON.stringify([
+          CITY,
+          event,
+          source.from[0],
+          tx.cid,
+          ...(source.parts ? [source.parts, 180_000] : []),
+          source.from[1],
+          [slide.cid],
+          [],
+        ]),
+      )
+      .digest("hex")
+      .slice(0, 32);
+    const legacy = { id: legacyId, event, from: source.from, pictures: source.pictures, transcript: tx.cid };
+    expect(await recapStillPublic(opts(), legacy)).toBe(true);
+    expect(await recapStillPublic(opts(), legacy, "delivery")).toBe(false);
+    expect(await nextRecap({ ...opts(), history: [{ id: legacyId, from: source.from, state: "done" }] })).toBeUndefined();
+    const history = [{ id: source.id, state: "done", from: source.from }];
+    expect(await nextRecap({ ...opts(), history })).toBeUndefined();
+    await record(audio(4));
+    expect(await recapStillPublic(opts(), source, "delivery")).toBe(false);
+    expect(await recapStillPublic(opts(), source)).toBe(false);
+    const changed = await nextRecap({ ...opts(), history });
+    expect(changed?.source.id).toBeDefined();
+    expect(changed?.source.id).not.toBe(source.id);
+    expect((await eventMaterials(opts())).items[0]?.session).toBe(changed?.source.id);
+    await record(first, 29_000);
+    expect(await recapStillPublic(opts(), source, "delivery")).toBe(false);
+    await record(first);
+    expect(await recapStillPublic(opts(), source)).toBe(true);
+    expect(recapSource(JSON.stringify({ recap: source }))?.recordingParts).toEqual([
+      { cid: first.cid, offset: 0 },
+      { cid: middle.cid, offset: 30_000 },
+      { cid: tail.cid, offset: 60_000 },
+    ]);
+    expect(source.parts?.map((p) => p.cid) ?? []).toEqual(covered === 60_000 ? [tail.cid] : []);
+    expect(input.material).not.toContain(first.cid);
+    expect(input.material).not.toContain(middle.cid);
+    expect(input.attachments.some((a) => a.cid === first.cid || a.cid === middle.cid)).toBe(false);
+  });
+
   test("recognizes a presentation link without fetching it during discovery", async () => {
     const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
     const start = now(),
@@ -1001,12 +1093,12 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
               };
             if (calls !== 3 && calls !== 6) return answer;
             const draft = (edition: string, title: string, blocks: object[]) =>
-              run("deliver_draft", edition, { kind: "post_article", title, body: { edition, title, blocks } });
+              run("deliver_draft", edition, { kind: "post_article", title, body: { edition, title, lead: "A new approach.", blocks } });
             return {
               ...answer,
               calls: [
                 draft("story", "The approach", [
-                  { kind: "paragraph", text: "The speaker introduced an approach to scaling." },
+                  { kind: "paragraph", text: "The speaker introduced an approach to scaling.", timeLabel: "0:01" },
                   { kind: "image", asset: 1, caption: "The venue" },
                   { kind: "image", asset: 2, caption: "The opening slide" },
                 ]),
@@ -1075,6 +1167,14 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         "done",
       );
       expect(speechCalls).toBe(split || replacing ? 2 : 1);
+      expect(store.recap(job.id)?.recordingParts).toEqual(
+        split
+          ? [
+              { cid: audio.cid, offset: 0 },
+              { cid: tail.cid, offset: 60_000 },
+            ]
+          : [{ cid: replacing ? tail.cid : audio.cid, offset: 0 }],
+      );
       expect(job.deliverables).toHaveLength(2);
       expect(job.deliverables[0]?.blobs?.map((b) => b.mime)).toEqual(["image/png", "image/jpeg"]);
       const source = job.deliverables[1];

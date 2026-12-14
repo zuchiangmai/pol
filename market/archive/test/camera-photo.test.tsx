@@ -350,6 +350,9 @@ test("dropping IMG_0042.CR3 and IMG_0043.HIF with empty MIME onto an archive eve
       return "9".repeat(64);
     },
     addDeck: async () => "9".repeat(64),
+    composeArticle: async () => {
+      throw new Error("Unexpected slide transcript");
+    },
     connect: async () => {},
     autoCollect: async () => {},
     reorder: async () => {},

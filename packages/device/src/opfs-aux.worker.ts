@@ -49,4 +49,5 @@ serveAux(workerSelf, {
   },
   idb: () => (typeof indexedDB === "undefined" ? undefined : indexedDB),
   now: () => Date.now(),
+  createChannel: (name) => (typeof BroadcastChannel === "function" ? new BroadcastChannel(name) : undefined),
 });

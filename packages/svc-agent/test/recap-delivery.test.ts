@@ -263,4 +263,15 @@ describe("scheduled event draft evidence", () => {
     expect(body).toContain("[65:00] 1 · The doors open at ten.");
     expect(body).toContain("[116:40] 2 · How do I join?");
   });
+  test("a publishable paired delivery needs an introduction and real recording times independent of the source link", () => {
+    const bound = { ...source, recordingParts: [{ cid: "audio", offset: 0 }], presentation: "slides" };
+    const deliver = (body: unknown) => bindRecapEdition(bound, body, [], segs, undefined, "https://example.org/archive/e/test");
+    const heading = { kind: "heading", text: "Opening hours" };
+    expect(() => deliver(article([intro]))).toThrow(/introduction/);
+    expect(() => deliver({ ...story, lead: "A short introduction." })).toThrow(/timeLabel/);
+    expect(() => deliver({ ...article([intro, heading, { kind: "paragraph", text: "Unknown" }]), lead: "A short introduction." })).toThrow(
+      /timeLabel/,
+    );
+    expect(deliver({ ...article([heading, intro]), lead: "A short introduction." })).toMatchObject({ lead: "A short introduction." });
+  });
 });

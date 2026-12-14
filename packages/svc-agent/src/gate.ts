@@ -91,7 +91,8 @@ export interface GateRunSession {
   toolInterruption?: AgentInterruption;
   offeredInput?: LiveInput;
   previousReply?: string;
-  readonly onInput?: (prompt: string, reply?: string) => void;
+  readonly verifyReply?: (reply: string) => boolean;
+  readonly onInput?: (prompt: string, reply?: string, verified?: boolean) => void;
   readonly onTaintTransition?: () => Promise<void> | void;
   parkedApproval?: {
     readonly pending: PendingApproval;
@@ -743,9 +744,12 @@ export class AgentGate {
     const offered = session.offeredInput;
     const latest = messages.at(-1);
     if (offered && session.lease && latest?.role === "user" && latest.content === offered.prompt) {
+      const prev = session.previousReply;
+      const verified = Boolean(prev?.trim() && session.verifyReply?.(prev));
       this.opts.store.inbox.dispatchLive(session.lease, session.asker, offered);
       delete session.offeredInput;
-      session.onInput?.(offered.prompt, session.previousReply);
+      delete session.previousReply;
+      session.onInput?.(offered.prompt, prev, verified);
     }
     const uiLang = session.lease && !session.routine ? this.opts.store.inbox.uiLanguage(session.jobId, session.asker) : undefined;
     const hints: string[] = [];
@@ -781,7 +785,10 @@ export class AgentGate {
         else delete session.previousReply;
       }
       const now = this.now();
-      const awaitingVerification = Boolean(session.lease && toolCalls.length === 0 && this.opts.store.recap(session.jobId));
+      const explicitGoal = session.lease ? this.opts.store.receipts.evidence(session.lease).goal.kind !== "answer" : false;
+      const awaitingVerification = Boolean(
+        session.lease && toolCalls.length === 0 && (this.opts.store.recap(session.jobId) || explicitGoal),
+      );
       this.opts.store.appendEvent(
         session.jobId,
         "assistant",

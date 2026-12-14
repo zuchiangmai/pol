@@ -1,7 +1,14 @@
+interface From {
+  tab: string;
+  seq: number;
+  at: number;
+}
+
 export interface Wire {
   id: number;
   op: string;
   args?: unknown;
+  from?: From;
 }
 
 export type Reply = { id: number; ok: true; value: unknown } | { id: number; ok: false; code: string; detail?: string };
@@ -20,7 +27,7 @@ export const isReply = (m: unknown): m is Reply => !!m && typeof m === "object" 
 export const isEvent = (m: unknown): m is WorkerEvent => !!m && typeof m === "object" && "evt" in m;
 export const isWire = (m: unknown): m is Wire => !!m && typeof m === "object" && "id" in m && "op" in m && !("ok" in m);
 
-function errorCode(e: unknown): { code: string; detail?: string } {
+export function errorCode(e: unknown): { code: string; detail?: string } {
   const code = (e as { code?: unknown } | null)?.code;
   const detail = e instanceof Error ? e.message : String(e);
   return { code: typeof code === "string" && /^[a-z_]{1,32}$/.test(code) ? code : "internal", detail };

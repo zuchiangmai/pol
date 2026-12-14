@@ -3,6 +3,7 @@ import { decode, encode, equalBytes, type KeptDid, utf8 } from "@pol/zu";
 import type { Sealed } from "./data-db.ts";
 import type { BlobRetry, StoredFile } from "./file-db.ts";
 import { opfsRecordSubdir, purgeOpfsRecordDb } from "./idb-migrate.ts";
+import { removeEntryWithRetry } from "./opfs-entry.ts";
 import type { SqlDriver, SqlStatement } from "./sqlite-core.ts";
 
 export const OPFS_AUX_ROOT = "pol-sqlite";
@@ -31,6 +32,7 @@ export const DID_DROP_AFTER_MS = 30 * 24 * 60 * 60_000;
 
 const MOVED_KEY = "idb_moved";
 const MOVED_TEXT = "1";
+const KEYS_CLEARED_KEY = "keys_cleared";
 const MOVED_BLOB = Uint8Array.of(49);
 const FILE_LOT = 250;
 
@@ -56,6 +58,7 @@ export type AuxOp =
   | "data.put"
   | "data.remove"
   | "data.replace"
+  | "data.batch"
   | "did.get"
   | "did.flush"
   | "keys.get"
@@ -247,11 +250,11 @@ export async function removeOpfsAuxDir(dbName: string): Promise<void> {
   }
   try {
     const auxRoot = await root.getDirectoryHandle(OPFS_AUX_ROOT);
-    await auxRoot.removeEntry(sub, { recursive: true });
+    await removeEntryWithRetry(auxRoot, sub, { recursive: true });
   } catch {}
   try {
     const blobsRoot = await root.getDirectoryHandle(OPFS_FILE_BLOBS_ROOT);
-    await blobsRoot.removeEntry(sub, { recursive: true });
+    await removeEntryWithRetry(blobsRoot, sub, { recursive: true });
   } catch {}
 }
 
@@ -539,6 +542,23 @@ export class SqliteDataCore {
     });
   }
 
+  batch(puts: readonly Sealed[], deletes: readonly (readonly [string, string])[]): number {
+    return this.sql.tx(() => {
+      const del = this.sql.stmt("delete from items where id = ?");
+      const ins = this.sql.stmt(
+        "insert into items (id, type, item_key, iv, ciphertext) values (?, ?, ?, ?, ?) on conflict (id) do update set type = excluded.type, item_key = excluded.item_key, iv = excluded.iv, ciphertext = excluded.ciphertext",
+      );
+      for (const [type, key] of deletes) del.run(dataItemId(type, key));
+      let count = 0;
+      for (const item of puts) {
+        ins.run(dataItemId(item.type, item.key), item.type, item.key, item.iv, item.ciphertext);
+        count += 1;
+      }
+      this.setMeta(MOVED_KEY, MOVED_BLOB);
+      return count;
+    });
+  }
+
   remove(type: string, key: string): void {
     this.sql.stmt("delete from items where id = ?").run(dataItemId(type, key));
   }
@@ -649,12 +669,26 @@ export class SqliteKeysCore {
     return rows.map((row) => [String(row.k), asBytes(row.v)] as const);
   }
 
+  private hasEntries(): boolean {
+    return this.sql.stmt("select 1 as ok from kv limit 1").get() !== undefined;
+  }
+
+  isIntentionallyCleared(): boolean {
+    return this.getMeta(KEYS_CLEARED_KEY) === MOVED_TEXT;
+  }
+
   put(key: string, value: Uint8Array): void {
-    this.sql.stmt("insert into kv (k, v) values (?, ?) on conflict (k) do update set v = excluded.v").run(key, value);
+    this.sql.tx(() => {
+      this.sql.stmt("insert into kv (k, v) values (?, ?) on conflict (k) do update set v = excluded.v").run(key, value);
+      this.setMeta(KEYS_CLEARED_KEY, "0");
+    });
   }
 
   delete(key: string): void {
-    this.sql.stmt("delete from kv where k = ?").run(key);
+    this.sql.tx(() => {
+      this.sql.stmt("delete from kv where k = ?").run(key);
+      if (!this.hasEntries()) this.setMeta(KEYS_CLEARED_KEY, MOVED_TEXT);
+    });
   }
 
   batch(puts: readonly (readonly [string, Uint8Array])[], deletes: readonly string[]): void {
@@ -663,6 +697,8 @@ export class SqliteKeysCore {
       const put = this.sql.stmt("insert into kv (k, v) values (?, ?) on conflict (k) do update set v = excluded.v");
       for (const k of deletes) del.run(k);
       for (const [k, v] of puts) put.run(k, v);
+      if (puts.length > 0 || this.hasEntries()) this.setMeta(KEYS_CLEARED_KEY, "0");
+      else if (deletes.length > 0) this.setMeta(KEYS_CLEARED_KEY, MOVED_TEXT);
     });
   }
 
@@ -676,6 +712,7 @@ export class SqliteKeysCore {
         ins.run(k, v);
         copied += 1;
       }
+      if (entries.length > 0 || this.hasEntries()) this.setMeta(KEYS_CLEARED_KEY, "0");
       this.setMeta(MOVED_KEY, MOVED_TEXT);
       return copied;
     });
@@ -690,6 +727,7 @@ export class SqliteKeysCore {
         ins.run(k, v);
         copied += 1;
       }
+      this.setMeta(KEYS_CLEARED_KEY, entries.length === 0 ? MOVED_TEXT : "0");
       this.setMeta(MOVED_KEY, MOVED_TEXT);
       return copied;
     });
@@ -822,6 +860,10 @@ export async function executeAuxRpc(store: SqliteAuxStore, op: AuxOp, args: read
     case "data.replace":
       if (store.kind !== "data") throw new Error(`wrong store kind ${store.kind} for ${op}`);
       store.core.replaceAllDataBatch(args[0] as readonly Sealed[]);
+      return undefined;
+    case "data.batch":
+      if (store.kind !== "data") throw new Error(`wrong store kind ${store.kind} for ${op}`);
+      store.core.batch(args[0] as readonly Sealed[], args[1] as readonly (readonly [string, string])[]);
       return undefined;
     case "did.get":
       if (store.kind !== "did") throw new Error(`wrong store kind ${store.kind} for ${op}`);
@@ -1036,7 +1078,7 @@ function openOrCreateKeyringIdb(idb: IDBFactory, name: string): Promise<IDBDatab
   return idbDone(open);
 }
 
-function rewriteIdbKeysStore(
+export function rewriteIdbKeysStore(
   store: IDBObjectStore,
   existingKeys: readonly IDBValidKey[],
   entries: readonly (readonly [string, Uint8Array])[],
@@ -1047,6 +1089,36 @@ function rewriteIdbKeysStore(
   for (const [k, v] of entries) {
     if (k !== IDB_DIRTY_KEY) store.put(decodeForLegacyIdb(k, v), k);
   }
+}
+
+export function extractDirtyKeyringDelta(
+  log: DirtyKeyLog,
+  normalized: readonly (readonly [string, Uint8Array])[],
+): { readonly puts: [string, Uint8Array][]; readonly deletes: string[] } {
+  const byKey = new Map(normalized);
+  const putMap = new Map<string, Uint8Array>();
+  const delSet = new Set<string>(log.deletes);
+  for (const k of log.puts) {
+    if (k === "me") {
+      for (const [nk, nv] of normalized) {
+        if (nk === "current" || nk.startsWith("account:")) {
+          delSet.delete(nk);
+          putMap.set(nk, nv);
+        }
+      }
+      delSet.add("me");
+      continue;
+    }
+    const val = byKey.get(k);
+    if (val) {
+      delSet.delete(k);
+      putMap.set(k, val);
+    } else {
+      putMap.delete(k);
+      delSet.add(k);
+    }
+  }
+  return { puts: [...putMap.entries()], deletes: [...delSet] };
 }
 
 async function reconcileKeyringIdb(
@@ -1065,13 +1137,35 @@ async function reconcileKeyringIdb(
       idbDone<IDBValidKey[]>(s.getAllKeys()),
       idbDone<unknown[]>(s.getAll()),
     ]);
-    if (flag === "1") {
-      const toInsert = normalizeIdbKeyringEntries(rawKeys, rawValues, options.now);
+    if (isDirtyKeyLog(flag)) {
+      const normalized = normalizeIdbKeyringEntries(rawKeys, rawValues, options.now);
+      const delta = extractDirtyKeyringDelta(flag, normalized);
+      core.batch(delta.puts, delta.deletes);
+      core.setMeta(MOVED_KEY, MOVED_TEXT);
+      rewriteIdbKeysStore(s, rawKeys, core.entries());
       s.delete(IDB_DIRTY_KEY);
       await done;
+      if (delta.puts.length > 0) options.progress?.(delta.puts.length);
+      return delta.puts.length;
+    }
+    if (typeof flag === "string" && flag !== "") {
+      const toInsert = normalizeIdbKeyringEntries(rawKeys, rawValues, options.now);
       const copied = core.replaceAllBatch(toInsert);
+      rewriteIdbKeysStore(s, rawKeys, toInsert);
+      s.delete(IDB_DIRTY_KEY);
+      await done;
       if (copied > 0) options.progress?.(copied);
       return copied;
+    }
+    if (opfsEntries.length === 0 && !core.isIntentionallyCleared()) {
+      const toInsert = normalizeIdbKeyringEntries(rawKeys, rawValues, options.now);
+      if (toInsert.length > 0) {
+        const copied = core.putMigratedBatch(toInsert);
+        rewriteIdbKeysStore(s, rawKeys, core.entries());
+        await done;
+        if (copied > 0) options.progress?.(copied);
+        return copied;
+      }
     }
     rewriteIdbKeysStore(s, rawKeys, opfsEntries);
     await done;
@@ -1223,8 +1317,94 @@ export function isFileDirtyEntry(val: unknown): boolean {
   return val === "1" || (val !== null && typeof val === "object" && (val as { cid?: unknown }).cid === IDB_FILE_DIRTY_CID);
 }
 
+let nextDirtyLogSeq = 1;
+
+export interface DirtyKeyLog {
+  readonly dirty: "1";
+  readonly token?: string | undefined;
+  readonly puts: readonly string[];
+  readonly deletes: readonly string[];
+}
+
+export function isDirtyKeyLog(val: unknown): val is DirtyKeyLog {
+  if (val === null || typeof val !== "object") return false;
+  const obj = val as Record<string, unknown>;
+  return (
+    obj.dirty === "1" &&
+    (obj.token === undefined || typeof obj.token === "string") &&
+    Array.isArray(obj.puts) &&
+    obj.puts.every((x) => typeof x === "string") &&
+    Array.isArray(obj.deletes) &&
+    obj.deletes.every((x) => typeof x === "string")
+  );
+}
+
+export function isKeyringDirtyFlag(val: unknown): boolean {
+  return (typeof val === "string" && val !== "") || isDirtyKeyLog(val);
+}
+
 export function isDataDirtyFlag(val: unknown): boolean {
-  return val === "1";
+  return (typeof val === "string" && val !== "") || isDirtyKeyLog(val);
+}
+
+export function recordDirtyKeyOps(prev: unknown, puts: readonly string[], deletes: readonly string[]): DirtyKeyLog | string {
+  if (typeof prev === "string" && prev !== "") return prev;
+  const putSet = new Set<string>(isDirtyKeyLog(prev) ? prev.puts : []);
+  const delSet = new Set<string>(isDirtyKeyLog(prev) ? prev.deletes : []);
+  for (const k of deletes) {
+    if (k === IDB_DIRTY_KEY) continue;
+    putSet.delete(k);
+    delSet.add(k);
+  }
+  for (const k of puts) {
+    if (k === IDB_DIRTY_KEY) continue;
+    delSet.delete(k);
+    putSet.add(k);
+  }
+  return { dirty: "1", token: `1:${nextDirtyLogSeq++}`, puts: [...putSet], deletes: [...delSet] };
+}
+
+export function dirtyFlagsEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!isDirtyKeyLog(a) || !isDirtyKeyLog(b)) return false;
+  return (
+    a.token === b.token &&
+    a.puts.length === b.puts.length &&
+    a.deletes.length === b.deletes.length &&
+    a.puts.every((v, i) => v === b.puts[i]) &&
+    a.deletes.every((v, i) => v === b.deletes[i])
+  );
+}
+
+export function parseDataItemId(id: string): readonly [string, string] | undefined {
+  const sep = id.indexOf("\u0000");
+  if (sep < 0) return undefined;
+  return [id.slice(0, sep), id.slice(sep + 1)] as const;
+}
+
+export function extractDirtyDataDelta(
+  log: DirtyKeyLog,
+  items: readonly Sealed[],
+): { readonly puts: Sealed[]; readonly deletes: [string, string][] } {
+  const byId = new Map<string, Sealed>();
+  for (const item of items) byId.set(dataItemId(item.type, item.key), item);
+  const puts: Sealed[] = [];
+  const delMap = new Map<string, [string, string]>();
+  for (const id of log.deletes) {
+    const parsed = parseDataItemId(id);
+    if (parsed) delMap.set(id, [parsed[0], parsed[1]]);
+  }
+  for (const id of log.puts) {
+    const item = byId.get(id);
+    if (item) {
+      delMap.delete(id);
+      puts.push(item);
+    } else {
+      const parsed = parseDataItemId(id);
+      if (parsed) delMap.set(id, [parsed[0], parsed[1]]);
+    }
+  }
+  return { puts, deletes: [...delMap.values()] };
 }
 
 export function resolveDataSpace(dbName: string, space?: string): string {
@@ -1433,10 +1613,18 @@ async function reconcileDataIdb(
   if (alreadyMoved && isDataDirtyFlag(flag) && (idbKeyFp === targetFp || idbItems.length === 0)) {
     let copied: number;
     try {
-      copied = core.replaceAllDataBatch(idbItems);
-      if (idbKeyFp !== targetFp) {
+      if (isDirtyKeyLog(flag)) {
+        const delta = extractDirtyDataDelta(flag, idbItems);
+        copied = core.batch(delta.puts, delta.deletes);
+        rewriteIdbDataItems(itemsStore, rawKeys, core.load());
         metaStore.put(targetKey, "key");
         metaStore.put(targetFp, IDB_DATA_KEY_FP);
+      } else {
+        copied = core.replaceAllDataBatch(idbItems);
+        if (idbKeyFp !== targetFp) {
+          metaStore.put(targetKey, "key");
+          metaStore.put(targetFp, IDB_DATA_KEY_FP);
+        }
       }
       metaStore.delete(IDB_DIRTY_KEY);
     } catch (err) {
@@ -1462,7 +1650,8 @@ async function reconcileDataIdb(
   }
 
   await done;
-  let curDirty = isDataDirtyFlag(flag);
+  let curFlag: unknown = flag;
+  let curDirty = isDataDirtyFlag(curFlag);
   let curKey = idbKey;
   let curKeyFp = idbKeyFp;
   let curItems = idbItems;
@@ -1485,6 +1674,7 @@ async function reconcileDataIdb(
       ]);
       const cItems = cRaw.map(normalizeSealed).filter((x): x is Sealed => x !== undefined);
       if (isDataDirtyFlag(cFlag) && cItems.length > 0) {
+        curFlag = cFlag;
         curDirty = true;
         curKey = await idbDone<unknown>(cleanMeta.get("key"));
         curKeyFp = await idbDone<unknown>(cleanMeta.get(IDB_DATA_KEY_FP));
@@ -1492,8 +1682,15 @@ async function reconcileDataIdb(
         await cleanDone;
         continue;
       }
-      const copied = core.replaceAllDataBatch([]);
-      rewriteIdbDataItems(cleanItemsStore, cKeys, []);
+      let copied = 0;
+      if (isDirtyKeyLog(cFlag)) {
+        const delta = extractDirtyDataDelta(cFlag, []);
+        copied = core.batch([], delta.deletes);
+        rewriteIdbDataItems(cleanItemsStore, cKeys, core.load());
+      } else {
+        copied = core.replaceAllDataBatch([]);
+        rewriteIdbDataItems(cleanItemsStore, cKeys, []);
+      }
       cleanMeta.put(targetKey, "key");
       cleanMeta.put(targetFp, IDB_DATA_KEY_FP);
       cleanMeta.delete(IDB_DIRTY_KEY);
@@ -1502,18 +1699,12 @@ async function reconcileDataIdb(
       return copied;
     }
 
-    const prepared = curDirty
-      ? curKeyFp === targetFp
-        ? curItems
-        : await reencryptDataItems(curItems, space, curKey as CryptoKey, targetKey)
-      : curKeyFp === targetFp
-        ? curItems.filter((item) => !core.hasItem(item.type, item.key))
-        : await reencryptDataItems(
-            curItems.filter((item) => !core.hasItem(item.type, item.key)),
-            space,
-            curKey as CryptoKey,
-            targetKey,
-          );
+    const logDelta = alreadyMoved && isDirtyKeyLog(curFlag) ? extractDirtyDataDelta(curFlag, curItems) : undefined;
+    const rawToEncrypt = logDelta ? logDelta.puts : curDirty ? curItems : curItems.filter((item) => !core.hasItem(item.type, item.key));
+    const prepared =
+      curKeyFp === targetFp || rawToEncrypt.length === 0
+        ? rawToEncrypt
+        : await reencryptDataItems(rawToEncrypt, space, curKey as CryptoKey, targetKey);
 
     const checkTx = db.transaction(["meta", "items"], "readwrite");
     const checkDone = idbTxComplete(checkTx);
@@ -1527,8 +1718,9 @@ async function reconcileDataIdb(
       idbDone<unknown[]>(checkItemsStore.getAll()),
     ]);
     const checkItems = checkRaw.map(normalizeSealed).filter((x): x is Sealed => x !== undefined);
-    const changed = isDataDirtyFlag(checkFlag) !== curDirty || checkFp !== curKeyFp || !sealedListsEqual(checkItems, curItems);
+    const changed = !dirtyFlagsEqual(checkFlag, curFlag) || checkFp !== curKeyFp || !sealedListsEqual(checkItems, curItems);
     if (changed) {
+      curFlag = checkFlag;
       curDirty = isDataDirtyFlag(checkFlag);
       curKey = checkKey;
       curKeyFp = checkFp;
@@ -1539,9 +1731,14 @@ async function reconcileDataIdb(
 
     let copied: number;
     try {
-      copied = curDirty ? core.replaceAllDataBatch(prepared) : core.putMigratedBatch(prepared);
-      const nextMirrorItems = curDirty ? prepared : core.load();
-      rewriteIdbDataItems(checkItemsStore, checkKeys, nextMirrorItems);
+      if (logDelta) {
+        copied = core.batch(prepared, logDelta.deletes);
+        rewriteIdbDataItems(checkItemsStore, checkKeys, core.load());
+      } else {
+        copied = curDirty ? core.replaceAllDataBatch(prepared) : core.putMigratedBatch(prepared);
+        const nextMirrorItems = curDirty ? prepared : core.load();
+        rewriteIdbDataItems(checkItemsStore, checkKeys, nextMirrorItems);
+      }
       checkMeta.put(targetKey, "key");
       checkMeta.put(targetFp, IDB_DATA_KEY_FP);
       checkMeta.delete(IDB_DIRTY_KEY);
@@ -1600,7 +1797,7 @@ export async function moveAuxIndexedDb(store: SqliteAuxStore, init: AuxInit, opt
     const targetKey = await importDataCryptoKey(rawKey);
     const targetFp = await aesKeyFingerprint(rawKey);
     const existingDb = await openExistingIdb(options.idb, init.dbName, "items");
-    const usableDb = existingDb && existingDb.objectStoreNames.contains("meta") ? existingDb : undefined;
+    const usableDb = existingDb?.objectStoreNames.contains("meta") ? existingDb : undefined;
     if (existingDb && !usableDb) existingDb.close();
     if (!usableDb) {
       if (opfsItems.length === 0) {

@@ -36,7 +36,7 @@ const task: DemosTaskDetail = {
   updatedAt: now,
 };
 
-test("Open in Post follows refreshed sources without falling back to a withdrawn photograph", () => {
+function pairedTask() {
   const trigger = (seq: number, cid: string) => ({
     seq,
     at: now + seq,
@@ -73,9 +73,55 @@ test("Open in Post follows refreshed sources without falling back to a withdrawn
       },
     ],
   };
+  return { updated, trigger };
+}
+
+test("Open in Post follows refreshed sources without falling back to a withdrawn photograph", () => {
+  const { updated, trigger } = pairedTask();
   expect(recapPath(updated)).toBe("/post/recap/job");
   expect(recapPath({ ...updated, events: [...updated.events, trigger(3, "replacement")] })).toBeUndefined();
   expect(recapPath({ ...updated, tainted: true })).toBeUndefined();
+});
+
+test("paired delivery keeps the drafts actionable without presenting a cached model reply as an Archive receipt", () => {
+  const { updated } = pairedTask();
+  const text = "已经写入档案馆并公开发布。";
+  const done = { seq: 6, kind: "done", at: now, data: JSON.stringify({ text, verified: true }) };
+  const prior = { seq: 0, kind: "done", at: now, data: JSON.stringify({ text: "The recording is available.", verified: true }) };
+  const events = [
+    prior,
+    ...updated.events,
+    ...updated.deliverables.map(({ id }, i) => ({
+      seq: i + 3,
+      kind: "deliverable",
+      at: now,
+      data: JSON.stringify({ id }),
+    })),
+    done,
+  ];
+  const current = { ...updated, events, text };
+  const turns = projectHomeTurns(current);
+  expect(turns.filter((turn) => turn.kind === "assistant").map((turn) => turn.text)).toEqual(["The recording is available."]);
+  expect(turns.filter((turn) => turn.kind === "deliverable").map((turn) => turn.deliverable)).toEqual(updated.deliverables);
+  expect(recapPath(current)).toBe("/post/recap/job");
+  for (const snapshot of [
+    { ...updated, text },
+    { ...updated, text, events: [...updated.events, done] },
+    { ...updated, text, events: [done] },
+    { ...updated, text, events: [] },
+    { ...updated, state: "running", deliverables: [], draftText: "It’s live for everyone." },
+  ]) {
+    expect(projectHomeTurns(snapshot).some((turn) => turn.kind === "assistant")).toBe(false);
+  }
+});
+
+test("ordinary article batches keep their verified answers", () => {
+  const { updated } = pairedTask();
+  const deliverables = updated.deliverables.map((item) => ({ ...item, body: JSON.stringify({ text: item.title }) }));
+  const text = "The first draft covers the workshop. The second covers the panel.";
+  const done = { seq: 6, kind: "done", at: now, data: JSON.stringify({ text, verified: true }) };
+  const turns = projectHomeTurns({ ...task, deliverables, events: [done], text });
+  expect(turns.filter((turn) => turn.kind === "assistant")).toMatchObject([{ text }]);
 });
 
 async function device() {

@@ -667,6 +667,37 @@ test.each(["writing", "assistant", "curation", "operations"])("%s exposes access
   expect(asked).toEqual([]);
 });
 
+test("assistant profile sheet lists all 18 queryable city data sources with labels", async () => {
+  const { box } = await draw({ sub: "models", config: data.modelConfig() });
+  await click(box.querySelector('[data-model-slot="assistant"]'));
+  const open = await sheet();
+  const boxes = [...open.querySelectorAll<HTMLInputElement>('input[data-profile-plugin^="assistant:"]')];
+  expect(boxes).toHaveLength(18);
+  expect(boxes.map((input) => input.dataset.profilePlugin?.slice("assistant:".length))).toEqual([
+    "events",
+    "spaces",
+    "archive",
+    "bulletin",
+    "who",
+    "embassy",
+    "post",
+    "role",
+    "live",
+    "garden",
+    "podcast",
+    "poap",
+    "curate",
+    "plaza",
+    "card",
+    "echo",
+    "sola",
+    "zutalk",
+  ]);
+  for (const input of boxes) {
+    expect(input.closest("label")?.textContent?.trim()).toBeTruthy();
+  }
+});
+
 test("role, thinking and source labels change only the selected task and save together", async () => {
   const { box, asked } = await draw({ sub: "models", config: data.modelConfig() });
   await click(box.querySelector('[data-model-slot="writing"]'));

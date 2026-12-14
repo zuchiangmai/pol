@@ -75,6 +75,12 @@ export interface DeckBuildInput {
   readonly audio?: File;
 }
 
+export interface ComposedArticle {
+  readonly href: string;
+  readonly created: boolean;
+  readonly articleCreated: boolean;
+}
+
 export interface Names {
   of(did: string): string;
   handle?(did: string): string | undefined;
@@ -123,6 +129,12 @@ export interface ArchiveFace {
 
   add(chanId: string, item: IntakeItem, priv: boolean, credits: CreatorCredits | null): Promise<string>;
   addDeck?: (chanId: string, input: DeckBuildInput, priv: boolean, credits: CreatorCredits | null) => Promise<string>;
+  composeArticle?: (sources: {
+    readonly channel: string;
+    readonly slides: string;
+    readonly recording: string;
+    readonly title?: string;
+  }) => Promise<ComposedArticle>;
   saveFlips?: (blockId: string, flips: readonly ArcFlip[], end: number) => Promise<void>;
   translateTake?: (
     takeId: string,

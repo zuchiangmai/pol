@@ -322,12 +322,19 @@ const EDITED = {
 
 const deckWith = (
   b: Block,
-  extra: { readonly tr?: string; readonly article?: string; readonly ai?: string; readonly saveText?: () => void } = {},
+  extra: {
+    readonly tr?: string;
+    readonly article?: string;
+    readonly ai?: string;
+    readonly saveText?: () => void;
+    readonly sources?: readonly Block[];
+    readonly useFile?: (cid: string, type: string) => string | undefined;
+  } = {},
 ): HTMLElement =>
   mount(
     <DeckRead
       b={b}
-      w={{ ...WORLD, ai: extra.ai ?? WORLD.ai }}
+      w={{ ...WORLD, ai: extra.ai ?? WORLD.ai, blocks: new Map([b, ...(extra.sources ?? [])].map((x) => [x.id, x])) }}
       face={{
         openDeck: async () => STAND_IN_DECK,
         saveFlips: vi.fn(),
@@ -337,7 +344,7 @@ const deckWith = (
         ...prefOf({ tr: extra.tr ?? "" }),
       }}
       toast={vi.fn()}
-      useFile={() => "blob:mock"}
+      useFile={extra.useFile ?? (() => "blob:mock")}
       Slide={({ label }) => <div className="mock-slide">{label}</div>}
       t={t}
     />,
@@ -349,6 +356,136 @@ const openEdited = async (box: HTMLElement): Promise<void> => {
     modeButton(box, "整理稿")?.click();
   });
 };
+
+const photo: Block = {
+  ...DECK_BLOCK,
+  kind: "image",
+  id: "a1".repeat(32),
+  ref: "did:zu:host~photo",
+  pic: "bafy-event-photo",
+  picType: "image/jpeg",
+  title: "A question from the audience",
+};
+
+function illustrated(photos: readonly Block[], cover?: Block): Block {
+  const article = {
+    ...EDITED,
+    sections: [
+      ...EDITED.sections,
+      {
+        title: "After the talk",
+        t: 50_000,
+        slide: 2,
+        paragraphs: photos.map((item, index) => ({ t: 50_000 + index, text: `Photo ${index}`, kind: "figure" as const, photo: item.id })),
+      },
+    ],
+  };
+  return {
+    ...DECK_BLOCK,
+    ...(cover ? { pic: cover.pic, picType: cover.picType, from: [cover.id] } : {}),
+    articles: new Map([["en", article]]),
+  };
+}
+
+test("the reader uses each event photo once, keeps the original slide and puts a sourced cover before the body", async () => {
+  const cover = { ...photo, id: "a2".repeat(32), pic: "bafy-room", title: "The room" };
+  const copy = { ...photo, id: "a3".repeat(32) };
+  const box = deckWith(illustrated([photo, photo, copy], cover), {
+    sources: [photo, cover, copy],
+    article: "en",
+    useFile: (cid) => `blob:${cid}`,
+  });
+  await act(async () => {});
+  const images = [...box.querySelectorAll<HTMLImageElement>(".ar-ms-text figure img")];
+  expect(images.map((img) => [img.src, img.alt])).toEqual([
+    ["blob:bafy-room", cover.title],
+    ["blob:bafy-event-photo", "Photo 0"],
+  ]);
+  expect(box.querySelector(".ar-ms-text > figure img")).toBe(images[0]);
+  expect(box.querySelector(".ar-ms-text section figure img")).toBe(images[1]);
+  expect([...box.querySelectorAll(".ar-ms-text figcaption")].map((x) => x.textContent)).toEqual([
+    cover.title,
+    "The second slide",
+    "Photo 0",
+  ]);
+  expect(box.querySelectorAll(".ar-ms-text .mock-slide")).toHaveLength(1);
+  await act(async () => images[1]?.dispatchEvent(new Event("error")));
+  expect(box.querySelector(".ar-ms-text section figure img")).toBeNull();
+  expect(box.querySelector(".ar-ms-text")?.textContent).not.toContain("Photo 0");
+});
+
+test("a photo already placed in the article stays inline even if it was also selected as cover", async () => {
+  const box = deckWith(illustrated([photo], photo), { sources: [photo], article: "en" });
+  await act(async () => {});
+  expect(box.querySelectorAll(".ar-ms-text img")).toHaveLength(1);
+  expect(box.querySelector(".ar-ms-text section img")?.getAttribute("alt")).toBe("Photo 0");
+  expect(box.querySelector(".ar-ms-text > figure")).toBeNull();
+});
+
+test("an open article drops both the picture and its caption once a source becomes private", async () => {
+  const deck = illustrated([photo]);
+  const useFile = vi.fn((cid: string) => `blob:${cid}`);
+  const face = { openDeck: async () => STAND_IN_DECK, at: () => 0, articleLanguage: () => "en", ...prefOf() };
+  const show = (image: Block) => (
+    <DeckRead
+      b={deck}
+      w={{ ...WORLD, blocks: new Map([deck, image].map((b) => [b.id, b])) }}
+      face={face}
+      toast={vi.fn()}
+      useFile={useFile}
+      Slide={() => null}
+      t={t}
+    />
+  );
+  const box = mount(show(photo));
+  await act(async () => {});
+  expect(box.querySelector(".ar-ms-text img")?.getAttribute("alt")).toBe("Photo 0");
+  useFile.mockClear();
+  await act(async () => root?.render(show({ ...photo, private: true })));
+  expect(box.querySelector(".ar-ms-text img")).toBeNull();
+  expect(box.querySelector(".ar-ms-text")?.textContent).not.toContain("Photo 0");
+  expect(useFile.mock.calls.some(([cid]) => cid === photo.pic)).toBe(false);
+});
+
+const unavailable: readonly [string, Partial<Block>][] = [
+  ["private", { private: true }],
+  ["hidden", { state: "hide" }],
+  ["removed", { state: "drop" }],
+  ["waiting for review", { waiting: true }],
+  ["pending upload", { pending: true }],
+  ["archived", { archived: true }],
+  ["another event", { event: "ev2" }],
+  ["not in the city", { inCity: false }],
+  ["not visible", { may: { ...photo.may, see: false } }],
+  ["a slide file", { kind: "file" }],
+  ["a different file type", { picType: "audio/webm" }],
+];
+
+test.each(unavailable)("a coordinator never loads a photo that is %s, even as a cover", async (_, changes) => {
+  const useFile = vi.fn((cid: string) => `blob:${cid}`);
+  const box = deckWith(illustrated([photo], photo), { sources: [{ ...photo, ...changes }], article: "en", useFile });
+  await act(async () => {});
+  expect(box.querySelectorAll(".ar-ms-text figure")).toHaveLength(1);
+  expect(box.querySelector(".ar-ms-text figure")?.textContent).toContain("The second slide");
+  expect(box.querySelector(".ar-ms-text")?.textContent).not.toContain("Photo 0");
+  expect(useFile.mock.calls.some(([cid]) => cid === photo.pic)).toBe(false);
+});
+
+test.each(["missing", "unlinked", "ambiguous", "missing bytes"])(
+  "cover does not turn into a slide or broken image when %s",
+  async (reason) => {
+    const copy = { ...photo, id: "b1".repeat(32) };
+    const deck = illustrated(reason === "missing" || reason === "missing bytes" ? [photo] : [], photo);
+    const from = reason === "unlinked" ? [] : reason === "ambiguous" ? [photo.id, copy.id] : [photo.id];
+    const useFile = vi.fn((cid: string) => (cid === photo.pic && reason === "missing bytes" ? undefined : `blob:${cid}`));
+    const box = deckWith({ ...deck, from }, { sources: reason === "missing" ? [] : [photo, copy], article: "en", useFile });
+    await act(async () => {});
+    expect(box.querySelectorAll(".ar-ms-text figure")).toHaveLength(1);
+    expect(box.querySelector(".ar-ms-text img")).toBeNull();
+    expect(box.querySelector(".ar-ms-text")?.textContent).not.toContain("Photo 0");
+    if (reason !== "missing bytes") expect(useFile.mock.calls.some(([cid]) => cid === photo.pic)).toBe(false);
+  },
+);
 
 test.each([
   ["", "Original writer"],
@@ -489,6 +626,122 @@ test("DeckRead says page turn times are estimated when they were not set by hand
   const none = rangeOf(bare);
   await act(async () => {});
   expect(none.querySelector(".ar-dk-guess")).toBeTruthy();
+});
+
+function estimatedReader(text: (index: number) => Promise<string>, count = 2) {
+  const { flip, ...bare } = DECK_BLOCK;
+  const saveFlips = vi.fn();
+  const design = vi.fn();
+  const draw = vi.fn();
+  const face = {
+    openDeck: async () => ({ ...STAND_IN_DECK, kind: "pptx" as const, count, text, draw }),
+    saveFlips,
+    design,
+    at: () => 0,
+    ...prefOf(),
+  };
+  const read = (tape: ArcTape = TAPE, turns?: ArcFlipSet) => (
+    <DeckRead
+      b={{ ...bare, pages: count, ...(turns ? { flip: turns } : {}) }}
+      w={{ ...WORLD, tapes: new Map([[tape.id, tape]]) }}
+      face={face}
+      toast={vi.fn()}
+      useFile={() => "blob:mock"}
+      Slide={({ label }) => <div>{label}</div>}
+      t={t}
+    />
+  );
+  return { read, draw, saveFlips, design, flip };
+}
+
+test("DeckRead estimates page turns from local slide text and speech without saving, rendering, or asking for a design", async () => {
+  const text = vi.fn(async (index: number) => (index === 0 ? "Prediction markets" : "Synced transcript"));
+  const { read, draw, saveFlips, design } = estimatedReader(text);
+  const box = mount(read());
+  await act(async () => {});
+  const times = () => [...box.querySelectorAll<HTMLElement>(".ar-dk-sec")].map((s) => Number(s.dataset.t));
+  expect(times()).toEqual([0, 45_000]);
+  expect(box.querySelector(".ar-dk-guess")).toBeTruthy();
+  expect(box.querySelector(".ar-dk-range")?.getAttribute("max")).toBe("120000");
+  const revised = { ...TAPE, segs: TAPE.segs.map((s) => (s.t ? { ...s, t: 80_000 } : s)) };
+  await act(async () => root?.render(read(revised)));
+  expect(times()).toEqual([0, 80_000]);
+  expect(text.mock.calls).toEqual([
+    [0, false],
+    [1, false],
+  ]);
+  expect(draw).not.toHaveBeenCalled();
+  expect(saveFlips).not.toHaveBeenCalled();
+  expect(design).not.toHaveBeenCalled();
+});
+
+test("DeckRead skips saved turns, missing audio and absent transcripts, and cancels a read when live turns arrive", async () => {
+  let release = (_text: string) => {};
+  const pending = new Promise<string>((resolve) => {
+    release = resolve;
+  });
+  const text = vi.fn(() => pending);
+  const { read, flip } = estimatedReader(text);
+  const box = mount(read(TAPE, flip));
+  await act(async () => {});
+  await act(async () => root?.render(read({ ...TAPE, parts: [] })));
+  await act(async () => root?.render(read({ ...TAPE, segs: [] })));
+  expect(text).not.toHaveBeenCalled();
+  await act(async () => root?.render(read()));
+  expect(text).toHaveBeenCalledTimes(1);
+  await act(async () => root?.render(read(TAPE, { ...TURNS, src: "live" })));
+  await act(async () => release("Prediction markets"));
+  expect(text).toHaveBeenCalledTimes(1);
+  expect(box.querySelector(".ar-dk-guess")).toBeNull();
+  expect(box.querySelectorAll<HTMLElement>(".ar-dk-sec")[1]?.dataset.t).toBe("45000");
+});
+
+test("DeckRead bounds text reads on long decks and keeps every page and the full audio range for a partial transcript", async () => {
+  const text = vi.fn(async (index: number) => (index === 0 ? "Prediction markets" : index === 1 ? "Synced transcript" : ""));
+  const { read } = estimatedReader(text, 79);
+  const dur = 8_388_600;
+  const partial = {
+    ...LONG_TAPE,
+    dur,
+    parts: LONG_TAPE.parts.map((part) => ({ ...part, dur })),
+    segs: [...TAPE.segs, { t: 3_739_000, d: 800, sp: "1", text: "End of excerpt." }],
+  };
+  const box = mount(read(partial));
+  await act(async () => {});
+  const starts = [...box.querySelectorAll<HTMLElement>(".ar-dk-sec")].map((s) => Number(s.dataset.t));
+  expect(starts).toHaveLength(79);
+  expect(starts[1]).toBe(45_000);
+  expect(starts.at(-1)).toBe(78 * Math.floor(partial.dur / 79));
+  expect(box.querySelector(".ar-dk-range")?.getAttribute("max")).toBe(String(partial.dur));
+  expect(text.mock.calls.length).toBeLessThanOrEqual(24);
+  expect(text.mock.calls.every(([i]) => i < 36)).toBe(true);
+  expect(box.querySelectorAll(".ar-dk-sent")).toHaveLength(partial.segs.length);
+  const complete = { ...partial, segs: [...partial.segs, { t: dur - 1_000, d: 1_000, sp: "2", text: "End of recording." }] };
+  await act(async () => root?.render(read(complete)));
+  const readPages = text.mock.calls.map(([i]) => i);
+  expect(readPages.some((i) => i >= 36)).toBe(true);
+  expect(readPages.length).toBeLessThanOrEqual(24);
+  expect(new Set(readPages).size).toBe(readPages.length);
+});
+
+test("DeckRead does not treat fragments of different spoken words as matching slide terms", async () => {
+  const { read } = estimatedReader(async (index) => (index === 0 ? "Prediction markets" : "Sync script"));
+  const box = mount(read());
+  await act(async () => {});
+  expect(box.querySelectorAll<HTMLElement>(".ar-dk-sec")[1]?.dataset.t).toBe("60000");
+});
+
+test("DeckRead keeps the original estimate for repeated headers and missing page text", async () => {
+  const text = vi.fn(async (index: number) => {
+    if (index === 2) throw new Error("No text");
+    return "Prediction markets synced transcript";
+  });
+  const { read } = estimatedReader(text, 3);
+  const box = mount(read({ ...TAPE, segs: [...TAPE.segs, { t: 115_000, d: 1_000, sp: "1", text: "Closing." }] }));
+  await act(async () => {});
+  expect(text).toHaveBeenCalledTimes(3);
+  expect([...box.querySelectorAll<HTMLElement>(".ar-dk-sec")].map((s) => Number(s.dataset.t))).toEqual([0, 40_000, 80_000]);
+  expect(box.querySelector(".ar-dk-guess")).toBeTruthy();
 });
 
 test("DeckRead with its file not yet on this device reads the transcript without slide boxes, then opens the deck by itself once the file arrives", async () => {

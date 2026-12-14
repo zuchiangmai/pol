@@ -42,6 +42,7 @@ import {
   type TranscriptFile,
   type TranscriptSeg,
   translationLang,
+  turnsForDeck,
 } from "./tape.ts";
 import { parseHeld, type V02Archive, v02FromHeld } from "./v02.ts";
 
@@ -693,7 +694,7 @@ export function readDeckArticle(bytes: Uint8Array): DeckArticleContent | undefin
     }
     if (paragraphs.length === 0) continue;
     sections.push({
-      slide: slide >= 0 ? slide : 0,
+      slide: Math.max(slide, 0),
       t: secTitle !== "" ? at : (paragraphs[0]?.t ?? at),
       ...(secTitle !== "" ? { title: secTitle } : {}),
       paragraphs,
@@ -1284,17 +1285,10 @@ export function archiveMaterialsUnit(
             const inlineQuotes = matchedTake ? extractTapeQuotes(matchedTake) : [];
 
             let flipState: { readonly flips: readonly DeckFlipPoint[]; readonly flipEnd: number } | undefined;
-            if (matchedTake) {
-              const turns = matchedTake.body.turns ?? [];
-              const matchedTurn =
-                turns.find((tr) => tr.deck !== undefined && mergedV02.here(tr.deck) === deckRef) ??
-                (slideFiles[0] ? turns.find((tr) => tr.src !== undefined && tr.src === slideFiles[0]?.cid) : undefined) ??
-                (turns.length === 1 ? turns[0] : undefined);
-              if (matchedTurn) {
-                const fallbackEnd =
-                  matchedTurn.end ?? (durMs > 0 ? durMs : (matchedTurn.flips[matchedTurn.flips.length - 1]?.t ?? 0) + 1000);
-                flipState = cleanDeckFlips(matchedTurn.flips, pages, fallbackEnd);
-              }
+            const matchedTurn = turnsForDeck(matchedTake?.body.turns, slideFiles[0]?.cid, (ref) => mergedV02.here(ref) === deckRef);
+            if (matchedTurn) {
+              const fallbackEnd = matchedTurn.end ?? (durMs > 0 ? durMs : (matchedTurn.flips[matchedTurn.flips.length - 1]?.t ?? 0) + 1000);
+              flipState = cleanDeckFlips(matchedTurn.flips, pages, fallbackEnd);
             }
             for (const fl of chronoFlips) {
               if (mergedV02.here(fl.key) !== deckRef) continue;

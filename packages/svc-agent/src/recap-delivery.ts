@@ -230,7 +230,7 @@ export function bindRecapEdition(
       throw new Error("Use the slide number of a supplied picture.");
     if (b.kind === "image" || b.kind === "figure") {
       const p = typeof b.asset === "number" ? source.pictures[b.asset - 1] : source.pictures.find((p) => p.cid === b.cid);
-      if (!p) throw new Error("Choose the asset number of a picture listed in session.json.");
+      if (!p) throw new Error("Choose the asset number of an original event photo or slide picture in session.json.");
       if (b.slide !== undefined && b.slide !== p.slide) throw new Error("Match the slide number to the selected image.");
       return {
         kind: "image",
@@ -263,8 +263,26 @@ export function bindRecapEdition(
   const draft = readRecapEdition(JSON.stringify(result), source);
   if (!draft)
     throw new Error(
-      "Use manuscript for the slide transcript. For story, include prose, an inline picture and accurate quote times. Choose at most one separate cover.",
+      "Use manuscript for the slide transcript. For story, include prose and an inline picture from this event. Copy timeLabel from the recording for each section and quote. Choose at most one separate cover.",
     );
+  if (source.recordingParts?.length && source.presentation) {
+    const proseBlocks = draft.blocks.filter(
+      (b) => (b.kind === "paragraph" || b.kind === "quote") && (!archiveUrl || !b.text?.includes(archiveUrl)),
+    );
+    const openingProse = proseBlocks[0];
+    if (!draft.lead?.trim() && (!openingProse || proseBlocks.length < 2)) {
+      throw new Error("Add a short introduction in lead before the sections.");
+    }
+    const bodyBlocks = draft.lead?.trim() || !openingProse ? draft.blocks : draft.blocks.slice(draft.blocks.indexOf(openingProse) + 1);
+    const missingSectionTime = bodyBlocks.some((b, i) => {
+      if (b.kind !== "heading" || b.timeLabel) return false;
+      const next = bodyBlocks.slice(i + 1).find((item) => item.kind !== "image" && item.kind !== "divider");
+      return !next?.timeLabel && !(b.slide && source.flips?.some((f) => f.page === b.slide));
+    });
+    if (missingSectionTime || !bodyBlocks.some((b) => (b.kind === "paragraph" || b.kind === "quote") && Boolean(b.timeLabel))) {
+      throw new Error("Copy a real timeLabel from the recording onto the first paragraph of every section.");
+    }
+  }
   const prose = draft.blocks
     .filter((b) => b.kind === "paragraph" || b.kind === "quote")
     .map((b) => recapProse(b.text))

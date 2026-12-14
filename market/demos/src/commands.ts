@@ -13,6 +13,7 @@ import {
   s,
 } from "@pol/app-kit";
 import type { AdoptResult } from "./adopt.ts";
+import { type ArchiveRecapInput, type ArchiveRecapResult, archivedRecap, archiveRecapArgs } from "./archive-recap.ts";
 import { coordinatorForbiddenOutcome } from "./bus.ts";
 import {
   type AdoptTarget,
@@ -238,6 +239,7 @@ export interface DemosCommandOps {
     readonly bot?: string;
   }): Promise<ActionOutcome<{ readonly state: string; readonly job?: string; readonly skipped?: boolean; readonly reason?: string }>>;
   handoffBot(input: HandoffBotOptions): Promise<ActionOutcome<{ readonly job: string; readonly state: string; readonly toBot: string }>>;
+  archiveRecap(input: ArchiveRecapInput): Promise<ActionOutcome<ArchiveRecapResult>>;
   runAction(input: RunPluginActionInput): Promise<ActionOutcome<RunPluginActionResult>>;
   adopt(input: {
     readonly deliverableId: string;
@@ -1387,6 +1389,25 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
     }),
 
+    archiveRecap: cmd({
+      doc: "Add a verified event article to its public recording and slides in Archive. Preview the article and confirm first.",
+      effect: "write",
+      confirm: true,
+      args: archiveRecapArgs,
+      ret: archivedRecap,
+      errs: {
+        conflict: "Review the latest draft and source files.",
+        forbidden: "Archive access is required.",
+        invalid: "Choose a finished event article.",
+        offline: "Connect to the city and try again.",
+      },
+      async run(input) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        return ops.archiveRecap(input);
+      },
+    }),
     runAction: cmd({
       doc: "Sign and execute a proposed cross-plugin command action locally on this device via commandBus.",
       effect: "write",

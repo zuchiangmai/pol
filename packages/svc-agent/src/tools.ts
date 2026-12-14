@@ -1136,9 +1136,13 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         const raw = !source.audio && source.transcript ? await readAuthorizedHostBlob(ctx, source.transcript) : undefined;
         const segs = raw ? readTranscript(raw)?.segs : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
         const archiveUrl = recapArchiveUrl(ctx.citySite, (ctx.attachments ?? attachments).readFile(ctx.jobId, "inputs/session.json"));
+        const withSummary =
+          asObject(parsedBody) && asObject(parsedBody)?.lead === undefined && summary !== title
+            ? { ...(parsedBody as Record<string, unknown>), lead: summary }
+            : parsedBody;
         parsedBody = bindRecapEdition(
           source,
-          parsedBody,
+          withSummary,
           ctx.store?.getJob(ctx.jobId)?.deliverables ?? [],
           segs,
           () => ctx.store?.eventsAfter(ctx.jobId, 0) ?? [],

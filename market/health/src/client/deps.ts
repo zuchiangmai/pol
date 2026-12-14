@@ -9,6 +9,7 @@ import { type ReportTerms, reportTerms } from "./chat/report-terms.ts";
 import { COUNT_HOSTS, COUNT_LIVE, type Counter, createCounter, platformOf } from "./count.ts";
 import { createDbClient, type DbClient } from "./db/client.ts";
 import type { Channel } from "./db/handoff.ts";
+import { browserLock, browserTabs } from "./db/tabs.ts";
 import { type BikeSelf, createBikeSelf, type LiveHandlers, openLive } from "./devices/bike/bike-flow.ts";
 import { createDynamoSelf, type DynamoLive, type DynamoSelf, openDynamoLive } from "./devices/dynamo/dynamo-flow.ts";
 import { createFdSelf, type FdSelf } from "./devices/forcedecks/fd-self-flow.ts";
@@ -58,7 +59,22 @@ interface Draft {
 
 export interface Deps {
   shell: HealthShell;
-  db: Pick<DbClient, "rpc" | "status" | "subscribe" | "open" | "close" | "longOp" | "onProgress" | "pin" | "working" | "yieldTo">;
+  db: Pick<
+    DbClient,
+    | "rpc"
+    | "status"
+    | "subscribe"
+    | "open"
+    | "close"
+    | "longOp"
+    | "onProgress"
+    | "pin"
+    | "working"
+    | "yieldTo"
+    | "onChanged"
+    | "shared"
+    | "leading"
+  >;
   channel(): Channel | null;
   keys: Pick<KeyStore, "registeredPk" | "register" | "post" | "identityCode" | "drops">;
   account: HealthAccount;
@@ -80,6 +96,7 @@ export interface Deps {
   canRegister: boolean;
   receiving: boolean;
   now(): number;
+  lock?<T>(name: string, fn: () => Promise<T>): Promise<T>;
   qr(text: string): Promise<string>;
   scan(title: string, hint: string, onCode: (code: string) => true | string | Promise<true | string>): void;
   closeScan(): void;
@@ -162,13 +179,14 @@ export function createDeps(
   };
   const keys = accountKeyStore({ scratch: own, detach: os.detach }, account, backend);
   const links = createLinkLog({ scratch: own, box });
-  const db = createDbClient({ os });
+  const db = createDbClient({ os, tabs: browserTabs() });
   const ingest = async (doc: Record<string, unknown>) =>
     (await db.rpc.ingest({ doc })).outcome === "seen" ? ("seen" as const) : ("saved" as const);
   const uids = async (): Promise<string[]> => {
     const a = await account.get(false);
     return a ? [a.id] : [];
   };
+  const lock = browserLock();
   const inbox = createInbox({
     os,
     keys,
@@ -187,6 +205,7 @@ export function createDeps(
     redirect: whoopRedirect,
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
+    lock,
   });
   const ouraRedirect = publicUrl("/health/oura");
   const oura = createLink(OURA, {
@@ -197,6 +216,7 @@ export function createDeps(
     redirect: ouraRedirect,
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
+    lock,
   });
   const withingsRedirect = publicUrl("/health/withings");
   const withings = createLink(WITHINGS, {
@@ -207,6 +227,7 @@ export function createDeps(
     redirect: withingsRedirect,
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
+    lock,
   });
   const polarRedirect = publicUrl("/health/polar");
   const polar = createLink(POLAR, {
@@ -217,6 +238,7 @@ export function createDeps(
     redirect: polarRedirect,
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
+    lock,
   });
   const wahooRedirect = publicUrl("/health/wahoo");
   const wahoo = createLink(WAHOO, {
@@ -227,6 +249,7 @@ export function createDeps(
     redirect: wahooRedirect,
     now: () => Date.now(),
     tz: () => -new Date().getTimezoneOffset(),
+    lock,
   });
   const profile = createProfile({
     scratch,
@@ -345,6 +368,7 @@ export function createDeps(
       addEventListener("online", fn);
       return () => removeEventListener("online", fn);
     },
+    lock,
   });
   lanSynced.add(() => void library.sync());
   return {
@@ -405,7 +429,12 @@ export function createDeps(
       await dynamo.forget();
       await room.forget();
     },
-    inbox,
+    inbox: {
+      pollOnce: () => lock("health:job:inbox", () => inbox.pollOnce()),
+      state: () => inbox.state(),
+      subscribe: (fn) => inbox.subscribe(fn),
+    },
+    lock,
     seca,
     fd,
     bike,
@@ -433,7 +462,11 @@ export function createDeps(
     },
     onPageShow(fn) {
       addEventListener("pageshow", fn);
-      return () => removeEventListener("pageshow", fn);
+      document.addEventListener("resume", fn);
+      return () => {
+        removeEventListener("pageshow", fn);
+        document.removeEventListener("resume", fn);
+      };
     },
     onPageHide(fn) {
       addEventListener("pagehide", fn);
@@ -466,7 +499,7 @@ export function createDeps(
     runLan: () =>
       runLan({
         lan,
-        ready: () => db.status().state === "ready",
+        ready: () => db.status().state === "ready" && db.leading(),
         onReady: (fn) => db.subscribe(fn),
         visible: () => document.visibilityState !== "hidden",
         onVisibility(fn) {

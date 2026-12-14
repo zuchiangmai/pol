@@ -77,7 +77,7 @@ export interface ExeDevSandboxOptions {
   readonly image: string;
   readonly baseVm?: Live<string> | (() => string);
   readonly pool?: string | (() => string);
-  readonly egress: Live<ExeEgressPolicy>;
+  readonly egress: Live<ExeEgressPolicy | undefined>;
   readonly leases?: SandboxLeases;
   readonly onProviderFailure?: (phase: string, category: string, status: number, exit: number, detail?: string) => void;
   readonly integrations?: Live<readonly string[]> | (() => readonly string[]);
@@ -711,7 +711,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   const readVmConfig = (allowNet?: boolean) => {
     const token = readToken();
     if (!token) throw new Error("exe.dev sandbox token is not configured");
-    const configuredEgress = readLive(opts.egress);
+    const configuredEgress = readLive(opts.egress) ?? "integrations";
     if (configuredEgress !== "integrations" && configuredEgress !== "none" && configuredEgress !== "all") {
       throw new Error(`unsupported exe.dev egress policy: ${String(configuredEgress)}`);
     }
@@ -1062,7 +1062,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
 
   const hasSession = (sessionId: string, allowNet?: boolean): boolean => {
     const entry = sessions.get(sessionId.trim());
-    const egress = allowNet === false ? "none" : readLive(opts.egress);
+    const egress = allowNet === false ? "none" : (readLive(opts.egress) ?? "integrations");
     return !!entry && !entry.closed && !disposed && (entry.egress === egress || entry.egress === "none");
   };
   return {

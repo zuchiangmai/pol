@@ -47,11 +47,12 @@ import {
   translationBytes,
   translationLang,
 } from "@pol/app-kit";
-import { type ArticleFile, articleBytes, readArticle } from "./article.ts";
+import { type ArticleFile, articleBytes, type LinkedArticle, readArticle } from "./article.ts";
 import { readCaptions } from "./captions.ts";
 import { CATALOG_TEXT, type CatalogSource, catalogLanguages } from "./catalog.ts";
 import { type CatalogTarget, catalogQueue, retryableCatalogError } from "./catalog-jobs.ts";
 import { archiveCommands } from "./commands.ts";
+import { type Composition, type CompositionResult, composeChanged, composeConflict, composeInvalid, composition } from "./composition.ts";
 import { recordingEditions } from "./editions.ts";
 import { type ArchiveFiles, filesOf, type KeptFile } from "./files.ts";
 import {
@@ -1393,17 +1394,22 @@ export function archiveOf(
     };
   }, "archive.catalog");
 
-  const saveArticle = async (blockId: string, asked: string, article: Manuscript, credits?: CreatorCredits, check?: () => void) => {
+  const articleWrites = new Set<string>();
+  const withArticleWrite = async <T>(id: string, lang: string, write: () => Promise<T>) => {
+    const target = `${id}-${translationLang(lang).toLowerCase()}`;
+    if (articleWrites.has(target)) throw new Error(composeConflict);
+    articleWrites.add(target);
+    try {
+      return await write();
+    } finally {
+      articleWrites.delete(target);
+    }
+  };
+  const persistArticle = async (blockId: string, lang: string, kept: LinkedArticle, file: KeptFile, credits?: CreatorCredits) => {
     const w = currentWorld();
     const b = blockOf(blockId);
     if (b.kind !== "deck") throw new Error(NO.gone);
-    const lang = asked === "" ? "" : translationLang(asked);
-    const may = canFlip(w, b, me()) || (!b.articleCredits?.has(lang) && w.city.residents.includes(me()));
-    if (!may) throw new Error(NO.mark);
-    const kept = cleanManuscript(article, b.pages ?? 0);
-    if (!kept) throw new Error(NO.made);
-    const file = await files.keep(articleBytes(lang, kept), TAPE_FILE_TYPE);
-    check?.();
+    if (!canFlip(w, b, me()) && (b.articleCredits?.has(lang) || !w.city.residents.includes(me()))) throw new Error(NO.mark);
     articles.set(file.cid, { lang, ...kept });
     const key = `${idOf(b.ref).slice(0, 32)}-${lang || "orig"}`;
     const previous = b.articleCredits?.get(lang);
@@ -1421,6 +1427,24 @@ export function archiveOf(
     });
     await load(false);
   };
+
+  const saveArticle = (blockId: string, asked: string, article: Manuscript, credits?: CreatorCredits, check?: () => void) =>
+    withArticleWrite(blockId, asked, async () => {
+      const w = currentWorld();
+      const b = blockOf(blockId);
+      if (b.kind !== "deck") throw new Error(NO.gone);
+      const lang = asked === "" ? "" : translationLang(asked);
+      const may = canFlip(w, b, me()) || (!b.articleCredits?.has(lang) && w.city.residents.includes(me()));
+      if (!may) throw new Error(NO.mark);
+      const manuscript = cleanManuscript(article, b.pages ?? 0);
+      if (!manuscript) throw new Error(NO.made);
+      const supplement = b.articles?.get(lang)?.supplement;
+      const kept: LinkedArticle =
+        supplement && supplement.source === w.tapes.get(b.take)?.source ? { ...manuscript, supplement } : manuscript;
+      const file = await files.keep(articleBytes(lang, kept), TAPE_FILE_TYPE);
+      check?.();
+      await persistArticle(blockId, lang, kept, file, credits);
+    });
 
   const editions = recordingEditions({
     services,
@@ -1489,7 +1513,97 @@ export function archiveOf(
     }
   };
 
+  let composing = Promise.resolve();
+  const composeArticle = (input: Composition): Promise<CompositionResult> => {
+    const author = me();
+    const run = async (): Promise<CompositionResult> => {
+      const inspect = () => {
+        if (stopped || author !== me() || !author || cityDid !== to() || ctx.city.now().closed !== undefined || !fileOk(input.channel))
+          throw new Error(NO.add);
+        const plan = composition(currentWorld(), slice.getSnapshot(), input, ctx.city.source.getSnapshot(), author);
+        if (!publicTake(plan.tape.id)) throw new Error(NO.add);
+        return plan;
+      };
+      let initial = inspect();
+      if (input.article && initial.tape.text && !initial.tape.segs.length) {
+        await loadTapes([initial.tape.id]);
+        initial = inspect();
+        if (!initial.tape.segs.length) throw new Error(composeChanged);
+      }
+      const { id, body, key, lang, arts } = initial;
+      const check = () => {
+        const latest = inspect();
+        if (
+          latest.id !== id ||
+          latest.slides.revision !== initial.slides.revision ||
+          latest.tape.revision !== initial.tape.revision ||
+          latest.arts.length
+        )
+          throw new Error(composeChanged);
+      };
+      const tape = initial.tape;
+      const gaps = input.captions?.length ? transcriptGaps(tape.segs, tape.dur) : [];
+      const missing = gaps.length && input.captions ? fillTranscriptGaps([], input.captions, gaps) : [];
+      if (input.article && !tape.segs.length && !missing.length) throw new Error(composeInvalid);
+      const article: LinkedArticle | undefined =
+        input.article && tape.source && missing.length
+          ? { ...input.article, supplement: { source: tape.source, segs: missing } }
+          : input.article;
+      const result = {
+        id,
+        created: !!body,
+        articleCreated: false,
+        pending: initial.pending,
+        lang,
+        sections: article?.sections.length ?? 0,
+      };
+      if (article && arts.length) {
+        if (arts.length !== 1 || !initial.existing || !initial.existing.articleCredits?.has(lang)) throw new Error(composeConflict);
+        await readArticleFiles(arts);
+        const prior = arts[0];
+        const current = inspect();
+        if (
+          !prior ||
+          current.arts.length !== 1 ||
+          current.arts[0]?.cid !== prior.cid ||
+          !same(articles.get(prior.body.file), { lang, ...article })
+        )
+          throw new Error(composeConflict);
+        return { ...result, pending: current.pending || (await files.state(prior.body.file)) === "pending" };
+      }
+      return withArticleWrite(id, lang, async () => {
+        const file = article ? await files.keep(articleBytes(lang, article), TAPE_FILE_TYPE) : undefined;
+        check();
+        if (body) {
+          await Decks.put(ctx.store, { key, to: cityDid, body });
+          await load(false);
+        }
+        if (!article || !file) return { ...result, pending: inspect().pending };
+        check();
+        await persistArticle(id, lang, article, file);
+        const final = inspect();
+        const saved = final.existing?.articles?.get(lang);
+        if (
+          !saved ||
+          !same(cleanManuscript(saved), input.article) ||
+          !same(saved.supplement, article.supplement) ||
+          final.arts.length !== 1 ||
+          final.arts[0]?.body.file !== file.cid
+        )
+          throw new Error(composeChanged);
+        return { ...result, articleCreated: true, pending: final.pending || (await files.state(file.cid)) === "pending" };
+      });
+    };
+    const result = composing.then(run);
+    composing = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  };
+
   const commands = archiveCommands({
+    composeArticle,
     async readArchive(target) {
       await localReady(slice);
       if (target === undefined) await syncFiles();
@@ -1504,6 +1618,10 @@ export function archiveOf(
       } else if ("take" in target) {
         const matching = data.takes.filter((t) => `${t.by}~${t.key}` === target.take);
         loaded = await readTapeFiles(matching, data.trs, readBytes, target.lang);
+        if (target.articleRef) {
+          const related = data.arts.filter((a) => data.v02.here(a.body.deck) === target.articleRef);
+          loaded = (await readArticleFiles(related)) || loaded;
+        }
       } else {
         loaded = await readLinkCacheFiles([target.link]);
       }

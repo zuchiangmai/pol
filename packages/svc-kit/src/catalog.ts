@@ -24,7 +24,25 @@ export type AiSubCapability = "records" | "blobs" | "vision" | "web" | "art";
 export const AI_SUB_CAPABILITIES: readonly AiSubCapability[] = ["records", "blobs", "vision", "web", "art"];
 
 /** City app domains governed by Embassy capability profiles. */
-export type AiQueryablePlugin = "events" | "spaces" | "archive" | "bulletin" | "who" | "embassy" | "post" | "role" | "live";
+export type AiQueryablePlugin =
+  | "events"
+  | "spaces"
+  | "archive"
+  | "bulletin"
+  | "who"
+  | "embassy"
+  | "post"
+  | "role"
+  | "live"
+  | "garden"
+  | "podcast"
+  | "poap"
+  | "curate"
+  | "plaza"
+  | "card"
+  | "echo"
+  | "sola"
+  | "zutalk";
 
 /** Ordered catalog of semantic city plugin domains. */
 export const AI_QUERYABLE_PLUGINS: readonly AiQueryablePlugin[] = [
@@ -37,6 +55,15 @@ export const AI_QUERYABLE_PLUGINS: readonly AiQueryablePlugin[] = [
   "post",
   "role",
   "live",
+  "garden",
+  "podcast",
+  "poap",
+  "curate",
+  "plaza",
+  "card",
+  "echo",
+  "sola",
+  "zutalk",
 ];
 
 /** Minimum city standing required to invoke a capability profile on city-funded keys. */
@@ -724,7 +751,7 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
       capabilities: ["records", "blobs", "vision", "web", "art"],
       maxCapabilities: ["records", "blobs", "vision", "web", "art"],
       plugins: ["events", "archive", "who", "post"],
-      maxPlugins: ["events", "archive", "who", "post", "bulletin", "live"],
+      maxPlugins: ["events", "archive", "who", "post", "bulletin", "live", "garden", "podcast", "curate", "plaza", "echo", "zutalk"],
     },
     budget: {
       stepTokens: 16_384,
@@ -762,7 +789,7 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
       capabilities: ["records", "blobs", "vision", "web"],
       maxCapabilities: ["records", "blobs", "vision", "web"],
       plugins: ["archive", "events", "who", "post"],
-      maxPlugins: ["archive", "events", "who", "post", "bulletin"],
+      maxPlugins: ["archive", "events", "who", "post", "bulletin", "garden", "podcast", "curate", "plaza", "card", "echo", "zutalk"],
     },
     budget: {
       stepTokens: 8_000,

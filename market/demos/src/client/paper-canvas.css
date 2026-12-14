@@ -123,6 +123,12 @@
   padding-block: 6px calc(6px + env(safe-area-inset-bottom, 0px));
 }
 
+.dm-archive-title {
+  display: block;
+  margin-block-end: var(--ui-space-4);
+  overflow-wrap: anywhere;
+}
+
 .dm-canvas-pane[data-reader] .dm-canvas-foot .ui-button {
   height: 38px;
   font-size: 14px;
