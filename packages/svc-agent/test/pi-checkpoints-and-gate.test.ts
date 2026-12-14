@@ -1,8 +1,6 @@
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { description } from "@pol/contract/svc/agent";
 import { blobSize, Storage } from "@pol/host";
 import { asArray, asObject, cityKeys, KeyState, memoryLimits, memoryQuota, Quota, QuotaLedger } from "@pol/svc-kit";
@@ -23,8 +21,8 @@ import { createVolatile, updateVolatile } from "cordis";
 import { expect, onTestFinished, test } from "vitest";
 import { agentMeter, agentProvider, Config, resolveExeSandboxPool, resolveExeSandboxToken } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
-import { AgentGate, buildPolPiBridgeSource, type GateRunSession, runPiInSandbox } from "../src/gate.ts";
 import type { AgentCompleter } from "../src/loop.ts";
+import { AgentAccounting, type DurableTurnSession, PolDurableRunner } from "../src/pi-runner.ts";
 import { canAccessJob, parseAgentRole, resolveJobOwner } from "../src/roles.ts";
 import { exeDevSandbox } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
@@ -791,10 +789,9 @@ test("the host reads its shared pool for launches and checks without restarting 
   }
 });
 
-test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/completions + /rpc, runs in-VM pi bridge, and resolves exe tokens", async () => {
+test("PolDurableRunner executes update_plan, deliver_draft SVG promotion, ask_owner parking, and exe token resolution", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-gate-"));
   const vmRoot = mkdtempSync(join(tmpdir(), "pol-agent-gate-vm-"));
-  const fakeBin = mkdtempSync(join(tmpdir(), "pol-fake-pi-bin-"));
 
   const prevEnv = process.env.EXE_TOKEN;
   delete process.env.EXE_TOKEN;
@@ -810,31 +807,7 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
   if (prevEnv === undefined) delete process.env.EXE_TOKEN;
   else process.env.EXE_TOKEN = prevEnv;
 
-  const tokenAuditFile = join(fakeBin, "issued-token.txt");
-  const fakePiScript = [
-    "#!/usr/bin/env node",
-    'const fs = require("node:fs");',
-    "if (process.env.POL_CITY !== 'https://city.example' || process.env.POL_LOCAL) process.exit(4);",
-    "const args = process.argv.slice(2);",
-    'const extIdx = args.indexOf("-e");',
-    "const extPath = extIdx >= 0 ? args[extIdx + 1] : '';",
-    "const sysIdx = args.indexOf('--append-system-prompt');",
-    "const sysPath = sysIdx >= 0 ? args[sysIdx + 1] : '';",
-    "const modelsRaw = fs.readFileSync(process.env.PI_CODING_AGENT_DIR + '/models.json', 'utf8');",
-    "const models = JSON.parse(modelsRaw);",
-    "if (!models.providers['pol-gate']?.baseUrl?.endsWith('/v1')) { process.exit(2); }",
-    "if (!fs.existsSync(extPath) || !fs.existsSync(sysPath)) { process.exit(3); }",
-    `fs.writeFileSync(${JSON.stringify(tokenAuditFile)}, process.env.POL_GATE_TOKEN || '', 'utf8');`,
-    "process.stdout.write(JSON.stringify({ type: 'tool_execution_start', toolCallId: 'b1', toolName: 'bash', args: { command: 'ls' } }) + '\\n');",
-    "process.stdout.write(JSON.stringify({ type: 'tool_execution_end', toolCallId: 'b1', toolName: 'bash', result: { content: [{ type: 'text', text: 'figure.svg' }] } }) + '\\n');",
-    "process.stdout.write(JSON.stringify({ type: 'message_update', partial: 'x'.repeat(750000) }) + '\\n');",
-    "process.stdout.write(JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'Completed inside MIT pi.' }] } }) + '\\n');",
-  ].join("\n");
-  const piBinPath = join(fakeBin, "pi");
-  writeFileSync(piBinPath, fakePiScript, { mode: 0o755 });
-  chmodSync(piBinPath, 0o755);
-
-  const vmMock = createPiVm(vmRoot, { piBinDir: fakeBin });
+  const vmMock = createPiVm(vmRoot);
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
   const cfg = Config({});
@@ -858,34 +831,75 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
     }),
   );
 
-  const gate = new AgentGate({
+  let modelTurn = 0;
+  let lastEnvOut = "";
+  const accounting = new AgentAccounting({
     city: CITY,
     store,
     tools,
     meter,
     taint: tools.taint,
-    callModel: async (_jobId, req) => ({
-      text: `Routed reply to: ${req.messages[req.messages.length - 1]?.content ?? ""}`,
-      model: "routed-deepseek",
-      tokens: 95,
-      cut: false,
-      ...(req.messages.some((m) => m.content === "trigger-tool")
-        ? { calls: [{ id: "tc_1", type: "function", function: { name: "pol_list_services", arguments: "{}" } }] }
-        : {}),
-    }),
+    callModel: async (_jobId, req) => {
+      modelTurn += 1;
+      for (const m of req.messages) {
+        if (m.role === "tool" && m.tool_call_id === "b_env") {
+          lastEnvOut = m.content;
+        }
+      }
+      if (modelTurn === 1) {
+        return {
+          text: "",
+          model: "routed-deepseek",
+          tokens: 95,
+          cut: false,
+          calls: [
+            { id: "b_env", type: "function", function: { name: "bash", arguments: JSON.stringify({ command: "env" }) } },
+            {
+              id: "call_p1",
+              type: "function",
+              function: {
+                name: "pol_update_plan",
+                arguments: JSON.stringify({ steps: [{ title: "Draft via pi-durable", status: "done" }] }),
+              },
+            },
+            {
+              id: "call_d1",
+              type: "function",
+              function: {
+                name: "pol_deliver_draft",
+                arguments: JSON.stringify({
+                  kind: "bulletin_notice",
+                  title: "Pi Bridge Notice",
+                  summary: "Delivered from pi-durable",
+                  body: { title: "Pi Bridge Notice", text: "All systems green." },
+                  files: [{ path: "figure.svg", alt: "Circle icon" }],
+                }),
+              },
+            },
+            {
+              id: "call_q1",
+              type: "function",
+              function: {
+                name: "pol_ask_owner",
+                arguments: JSON.stringify({ prompt: "Pin notice?", options: ["Pin", "Unpinned"] }),
+              },
+            },
+          ],
+        };
+      }
+      return {
+        text: "Completed inside pi-durable.",
+        model: "routed-deepseek",
+        tokens: 95,
+        cut: false,
+      };
+    },
     now: () => 40_000,
   });
 
-  const gateUrl = "https://polis.exe.xyz/.well-known/pol-agent-gate";
-  const prevFetch = globalThis.fetch;
+  const durableRunner = new PolDurableRunner(accounting);
 
   try {
-    const bridgeCode = buildPolPiBridgeSource();
-    expect(bridgeCode).not.toContain("//");
-
-    const unauth = await gate.handle(new Request(`${gateUrl}/v1/models`));
-    expect(unauth.status).toBe(401);
-
     const { job } = store.createJob({
       city: CITY,
       asker: COORD_1,
@@ -906,144 +920,7 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
 
     let savedPlans = 0;
     let savedDeliverables = 0;
-    const directSession: GateRunSession = {
-      jobId: job.id,
-      city: CITY,
-      asker: COORD_1,
-      owner: CITY,
-      slot: "main",
-      think: false,
-      stepCap: 10,
-      tokenCap: 10_000,
-      defaultStepTokens: 2_000,
-      signal: new AbortController().signal,
-      stepsUsed: 0,
-      tokensUsed: 0,
-      onPlanUpdated: (steps) => {
-        savedPlans += steps.length;
-        store.updateJob(job.id, { plan: steps, updatedAt: 40_100 });
-      },
-      onDeliverableAdded: (dlv) => {
-        savedDeliverables += 1;
-        store.updateJob(job.id, { deliverables: [dlv], updatedAt: 40_200 });
-      },
-    };
-
-    const tempTok = gate.issueToken(directSession);
-    const jsonChat = await gate.handle(
-      new Request(`${gateUrl}/v1/chat/completions`, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${tempTok}` },
-        body: JSON.stringify({
-          model: "pol-routed",
-          stream: false,
-          messages: [{ role: "user", content: "trigger-tool" }],
-        }),
-      }),
-    );
-    expect(jsonChat.status).toBe(200);
-    const jsonBody = (await jsonChat.json()) as {
-      choices: Array<{ finish_reason: string; message: { tool_calls?: Array<{ function: { name: string } }> } }>;
-    };
-    expect(jsonBody.choices[0]?.finish_reason).toBe("tool_calls");
-    expect(jsonBody.choices[0]?.message.tool_calls?.[0]?.function.name).toBe("pol_list_services");
-
-    const sseChat = await gate.handle(
-      new Request(`${gateUrl}/v1/chat/completions`, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${tempTok}` },
-        body: JSON.stringify({
-          model: "pol-routed",
-          stream: true,
-          messages: [{ role: "user", content: "stream-hello" }],
-        }),
-      }),
-    );
-    expect(sseChat.status).toBe(200);
-    expect(sseChat.headers.get("content-type")).toContain("text/event-stream");
-    const sseBody = await sseChat.text();
-    expect(sseBody).toContain("Routed reply to: stream-hello");
-    expect(sseBody).toContain("data: [DONE]");
-
-    const forbiddenRpc = await gate.handle(
-      new Request(`${gateUrl}/rpc`, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${tempTok}` },
-        body: JSON.stringify({ tool: "sandbox_exec", args: { language: "sh", code: "id" } }),
-      }),
-    );
-    expect(forbiddenRpc.status).toBe(403);
-
-    const bridgePath = join(fakeBin, "pol-bridge-test.mjs");
-    writeFileSync(bridgePath, bridgeCode, "utf8");
-    process.env.POL_GATE_URL = gateUrl;
-    process.env.POL_GATE_TOKEN = tempTok;
-    globalThis.fetch = async (input, init) => {
-      const req = input instanceof Request ? input : new Request(String(input), init);
-      return gate.handle(req);
-    };
-    const bridgeMod = (await import(pathToFileURL(bridgePath).href)) as {
-      default: (pi: { registerTool: (t: { name: string; execute: (id: string, args: unknown) => Promise<unknown> }) => void }) => void;
-    };
-    const registered = new Map<string, { execute: (id: string, args: unknown) => Promise<unknown> }>();
-    bridgeMod.default({
-      registerTool(t) {
-        registered.set(t.name, t);
-      },
-    });
-    expect([...registered.keys()]).toEqual([
-      "pol_update_plan",
-      "pol_search_records",
-      "pol_event_materials",
-      "pol_get_record",
-      "pol_list_services",
-      "pol_transcribe_audio",
-      "pol_draw_illustration",
-      "pol_declare_goal",
-      "pol_deliver_draft",
-      "pol_propose_actions",
-      "pol_propose_draft",
-      "pol_ask_owner",
-      "pol_subagents",
-    ]);
-
-    await registered.get("pol_update_plan")?.execute("call_p1", {
-      steps: [{ title: "Draft via pi bridge", status: "done" }],
-    });
-    await registered.get("pol_deliver_draft")?.execute("call_d1", {
-      kind: "bulletin_notice",
-      title: "Pi Bridge Notice",
-      summary: "Delivered from inside sandbox pi",
-      body: { title: "Pi Bridge Notice", text: "All systems green." },
-      files: [{ path: "figure.svg", alt: "Circle icon" }],
-    });
-    const parkedOut = await registered.get("pol_ask_owner")?.execute("call_q1", {
-      prompt: "Pin notice?",
-      options: ["Pin", "Unpinned"],
-    });
-    expect(asObject(asObject(parkedOut)?.details)).toMatchObject({
-      parked: true,
-      status: "waiting_approval",
-    });
-    expect(directSession.parkedApproval?.question).toEqual({
-      callId: "call_q1",
-      prompt: "Pin notice?",
-      options: ["Pin", "Unpinned"],
-    });
-
-    globalThis.fetch = prevFetch;
-    delete process.env.POL_GATE_URL;
-    delete process.env.POL_GATE_TOKEN;
-
-    gate.revokeToken(tempTok);
-    const afterRevoke = await gate.handle(
-      new Request(`${gateUrl}/v1/models`, {
-        headers: { authorization: `Bearer ${tempTok}` },
-      }),
-    );
-    expect(afterRevoke.status).toBe(401);
-
-    const piSession: GateRunSession = {
+    const turnSession: DurableTurnSession = {
       citySite: "https://city.example",
       jobId: job.id,
       city: CITY,
@@ -1057,32 +934,49 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
       signal: new AbortController().signal,
       stepsUsed: 0,
       tokensUsed: 0,
+      onPlanUpdated: (steps) => {
+        savedPlans += steps.length;
+        store.updateJob(job.id, { plan: steps, updatedAt: 40_100 });
+      },
+      onDeliverableAdded: (dlv) => {
+        savedDeliverables += 1;
+        store.updateJob(job.id, { deliverables: [dlv], updatedAt: 40_200 });
+      },
     };
 
-    const piResult = await runPiInSandbox({
-      gate,
-      gateUrl,
+    const parkedRes = await durableRunner.runTurn({
+      accounting,
       sandbox,
+      sandboxTimeoutMs: 10_000,
       store,
-      session: piSession,
+      session: turnSession,
       systemPrompt: "You are the Operations Clerk.",
       prompt: "Publish pi notice",
       timeoutMs: 15_000,
-      now: () => 40_300,
     });
 
-    expect(piResult.error).toBeUndefined();
-    expect(piResult.text).toBe("Completed inside MIT pi.");
+    expect(parkedRes.parkedApproval?.question).toEqual({
+      callId: "call_q1",
+      prompt: "Pin notice?",
+      options: ["Pin", "Unpinned"],
+    });
 
-    const auditedToken = spawnSync("cat", [tokenAuditFile], { encoding: "utf8" }).stdout.trim();
-    expect(auditedToken).toMatch(/^pgt_/);
-    const revokedCheck = await gate.handle(
-      new Request(`${gateUrl}/v1/models`, {
-        headers: { authorization: `Bearer ${auditedToken}` },
-      }),
-    );
-    expect(revokedCheck.status).toBe(401);
+    delete turnSession.parkedApproval;
+    const resumedRes = await durableRunner.runTurn({
+      accounting,
+      sandbox,
+      sandboxTimeoutMs: 10_000,
+      store,
+      session: turnSession,
+      systemPrompt: "You are the Operations Clerk.",
+      prompt: "Owner answered your question: Pin",
+      timeoutMs: 15_000,
+    });
 
+    expect(resumedRes.error).toBeUndefined();
+    expect(resumedRes.text).toBe("Completed inside pi-durable.");
+    expect(lastEnvOut).toContain("POL_CITY=https://city.example");
+    expect(lastEnvOut).not.toContain("POL_LOCAL=");
     expect(savedPlans).toBe(1);
     expect(savedDeliverables).toBe(1);
     expect(meter.used(CITY)).toBe(0);
@@ -1092,15 +986,12 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
     expect(updatedJob?.deliverables.length).toBe(1);
     expect(updatedJob?.deliverables[0]?.blobs?.[0]?.mime).toBe("image/svg+xml");
   } finally {
-    globalThis.fetch = prevFetch;
-    delete process.env.POL_GATE_URL;
-    delete process.env.POL_GATE_TOKEN;
+    await durableRunner.close();
     await sandbox.dispose?.();
     store.close();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
     rmSync(vmRoot, { recursive: true, force: true });
-    rmSync(fakeBin, { recursive: true, force: true });
   }
 }, 30_000);
 
@@ -1179,6 +1070,14 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
           tokens: 60,
           cut: false,
           calls: [
+            {
+              id: "tainted_env",
+              type: "function",
+              function: {
+                name: "bash",
+                arguments: JSON.stringify({ command: "env" }),
+              },
+            },
             {
               id: "read_schemas",
               type: "function",
@@ -1320,7 +1219,8 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
     expect(capturedSystemPrompt).toContain("pol --list --json");
     expect(capturedSystemPrompt).toContain("pol <app> --schema");
     expect(capturedSystemPrompt).not.toContain("query_plugin");
-    expect(vmMock.piRuns.at(-1)?.env.POL_LOCAL).toBe("1");
+    expect(String(toolResultsByCallId.tainted_env)).toContain("POL_LOCAL=1");
+    expect(String(toolResultsByCallId.tainted_env)).not.toContain("POL_CITY=");
     expect(capturedSystemPrompt).not.toContain("events.createEvent");
     expect(capturedSystemPrompt).toContain("/workspace/.pol/plugins.json");
 
@@ -1331,7 +1231,7 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
       error: "plugin bulletin is not granted to this Demos bot",
     });
 
-    expect(String(toolResultsByCallId.blocked_public_taint)).toContain("destination_widens_readers");
+    expect(JSON.stringify(toolResultsByCallId.blocked_public_taint)).toContain("destination_widens_readers");
 
     const jobView = (await provider.call("get", { job: started.job }, { asker: ALICE, to: CITY })) as unknown as {
       job: string;
@@ -1451,6 +1351,11 @@ test("security regressions: deliver_draft rejects plugin_actions bypass and empt
           cut: false,
           calls: [
             {
+              id: "untainted_env",
+              type: "function",
+              function: { name: "bash", arguments: JSON.stringify({ command: "env" }) },
+            },
+            {
               id: "bypass_untainted_deliver_draft",
               type: "function",
               function: {
@@ -1484,6 +1389,11 @@ test("security regressions: deliver_draft rejects plugin_actions bypass and empt
           tokens: 30,
           cut: false,
           calls: [
+            {
+              id: "empty_plugins_env",
+              type: "function",
+              function: { name: "bash", arguments: JSON.stringify({ command: "env" }) },
+            },
             {
               id: "empty_propose_bul",
               type: "function",
@@ -1535,7 +1445,9 @@ test("security regressions: deliver_draft rejects plugin_actions bypass and empt
   vmMock.attach(gate);
 
   try {
-    expect(buildPolPiBridgeSource()).not.toContain("'post_article', 'archive_batch', 'bulletin_notice', 'report', 'plugin_actions'");
+    const deliverDraftSchema = asObject(tools.get("deliver_draft")?.parameters);
+    const kindEnum = asArray(asObject(asObject(deliverDraftSchema?.properties)?.kind)?.enum) ?? [];
+    expect(kindEnum).not.toContain("plugin_actions");
 
     const job1 = (await provider.call(
       "start",
@@ -1584,7 +1496,7 @@ test("security regressions: deliver_draft rejects plugin_actions bypass and empt
     expect(filteredBotJobs.jobs.length).toBe(1);
     expect(filteredBotJobs.jobs[0]?.bot).toBe("demos-concierge");
 
-    expect(vmMock.piRuns.at(-1)?.env.POL_CITY).toBe("https://city.example");
+    expect(String(toolResults.untainted_env?.error ?? "")).toContain("POL_CITY=https://city.example");
     const job3 = (await provider.call(
       "start",
       {
@@ -1596,8 +1508,8 @@ test("security regressions: deliver_draft rejects plugin_actions bypass and empt
     await runner.drain();
 
     expect(store.getJob(job3.job)?.plugins).toEqual([]);
-    expect(vmMock.piRuns.at(-1)?.env.POL_LOCAL).toBe("1");
-    expect(vmMock.piRuns.at(-1)?.env.POL_CITY).toBeUndefined();
+    expect(String(toolResults.empty_plugins_env?.error ?? "")).toContain("POL_LOCAL=1");
+    expect(String(toolResults.empty_plugins_env?.error ?? "")).not.toContain("POL_CITY=");
     expect(toolResults.empty_propose_bul).toEqual({
       blocked: true,
       error: "plugin bulletin is not granted to this Demos bot",
@@ -1606,50 +1518,6 @@ test("security regressions: deliver_draft rejects plugin_actions bypass and empt
       deliverables?: unknown[];
     };
     expect(view3.deliverables).toBeUndefined();
-
-    const gateSession: GateRunSession = {
-      jobId: job3.job,
-      city: CITY,
-      asker: ALICE,
-      owner: ALICE,
-      plugins: [],
-      slot: "main",
-      think: false,
-      stepCap: 10,
-      tokenCap: 10_000,
-      defaultStepTokens: 2_000,
-      signal: new AbortController().signal,
-      stepsUsed: 0,
-      tokensUsed: 0,
-    };
-    const gateTok = gate.issueToken(gateSession);
-    const gateUrl = "https://polis.exe.xyz/.well-known/pol-agent-gate";
-    const gateQueryRes = await gate.handle(
-      new Request(`${gateUrl}/rpc`, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${gateTok}` },
-        body: JSON.stringify({ tool: "pol_query_plugin", args: { plugin: "bulletin" } }),
-      }),
-    );
-    expect(gateQueryRes.status).toBe(403);
-
-    const gateActionRes = await gate.handle(
-      new Request(`${gateUrl}/rpc`, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${gateTok}` },
-        body: JSON.stringify({
-          tool: "pol_propose_actions",
-          args: {
-            title: "Blocked via Gate",
-            summary: "Blocked",
-            actions: [{ app: "bulletin", command: "postNotice", args: { text: "Nope" } }],
-          },
-        }),
-      }),
-    );
-    const gateActionJson = (await gateActionRes.json()) as { ok: boolean; result?: { blocked?: boolean } };
-    expect(gateActionJson.result?.blocked).toBe(true);
-    gate.revokeToken(gateTok);
   } finally {
     runner.dispose();
     store.close();

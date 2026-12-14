@@ -669,6 +669,7 @@ function eventRoutines() {
   const config = Config({});
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(config));
   let clock = 10_000;
+  const prompts: string[] = [];
   const { runner, routines, gate } = agentProvider({
     config,
     city: CITY,
@@ -680,7 +681,8 @@ function eventRoutines() {
     completer: {
       provider: "Mock",
       model: "routine",
-      async chat() {
+      async chat(req) {
+        prompts.push([...req.messages].reverse().find((m) => m.role === "user")?.content ?? "");
         return { text: "Handled.", model: "routine", tokens: 10, cut: false };
       },
     },
@@ -699,7 +701,7 @@ function eventRoutines() {
     storage.close();
     store.close();
   };
-  return { runner, routines, store, vm, save, put, close };
+  return { runner, routines, store, vm, prompts, save, put, close };
 }
 
 test("event routines share an ordered batch cursor across manual and automatic runs with timestamp ties", async () => {
@@ -714,7 +716,7 @@ test("event routines share an ordered batch cursor across manual and automatic r
     await h.routines.tick();
     await h.routines.tick();
     const skipped = await h.routines.tick();
-    const batches = h.vm.piRuns.map(({ prompt }) => {
+    const batches = h.prompts.map((prompt) => {
       const fenced = prompt.split("\n<<<\n")[1]?.split("\n>>>")[0] ?? "[]";
       return (asArray(JSON.parse(fenced)) ?? []).map((row) => asObject(row));
     });
@@ -745,11 +747,12 @@ test("an event cursor and its queued work commit together, including after a fai
     });
     await expect(h.routines.runNow(ALICE, routine.id)).rejects.toThrow("Cannot commit");
     await h.runner.drain();
-    expect(h.vm.piRuns).toHaveLength(0);
+    expect(h.prompts).toHaveLength(0);
     expect(h.store.getRoutine(CITY, routine.id)?.lastCursor).toBe(routine.lastCursor);
     await h.routines.tick();
-    expect(h.vm.piRuns).toHaveLength(1);
-    expect(h.vm.piRuns[0]?.prompt).toContain("Entry 1");
+    await h.runner.drain();
+    expect(h.prompts).toHaveLength(1);
+    expect(h.prompts[0]).toContain("Entry 1");
   } finally {
     h.close();
   }
@@ -766,7 +769,7 @@ test("a manual event run during another routine does not cause the scheduler to 
     await h.routines.runNow(ALICE, second.id);
     await scan;
     await h.runner.drain();
-    expect(h.vm.piRuns.filter(({ prompt }) => prompt.includes("[Routine: second]"))).toHaveLength(1);
+    expect(h.prompts.filter((prompt) => prompt.includes("[Routine: second]"))).toHaveLength(1);
   } finally {
     h.close();
   }
@@ -780,8 +783,9 @@ test("event routines retain a numeric timestamp cursor without replaying older r
     await h.put(1, 198);
     await h.put(2, 200);
     await h.routines.tick();
-    expect(h.vm.piRuns[0]?.prompt).toContain("Entry 2");
-    expect(h.vm.piRuns[0]?.prompt).not.toContain("Entry 1");
+    await h.runner.drain();
+    expect(h.prompts[0]).toContain("Entry 2");
+    expect(h.prompts[0]).not.toContain("Entry 1");
   } finally {
     h.close();
   }
@@ -1361,54 +1365,13 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
     return fn;
   }
 
-  let piHarnessRef: ReturnType<typeof agentProvider> | undefined;
   const inProcessPiSandbox: SandboxBackend = {
     name: "in-process-pi-sandbox",
     async stageFiles(_sessionId, files) {
       for (const f of files) stagedPiPaths.add(f.path);
     },
-    async exec(req) {
-      if (!req.env?.POL_GATE_TOKEN) return { stdout: "", stderr: "", exitCode: 0 };
-      const prompt = req.env?.POL_PROMPT ?? "";
-      const token = req.env?.POL_GATE_TOKEN ?? "";
-      const gateBase = req.env?.POL_GATE_URL ?? "";
-      recordedPiPrompts.push(prompt);
-      if (recordedPiPrompts.length === 1) {
-        await piHarnessRef?.gate.handle(
-          new Request(`${gateBase}/rpc`, {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-              tool: "propose_draft",
-              callId: "pi_draft_1",
-              args: { type: "note/item", key: "k1", summary: "Pi Draft", body: { ok: true } },
-            }),
-          }),
-          "rpc",
-        );
-        return {
-          stdout: `${JSON.stringify({ type: "message_end", message: { role: "assistant", content: "Proposed draft, pausing." } })}\n`,
-          stderr: "",
-          exitCode: 0,
-        };
-      }
-      if (recordedPiPrompts.length === 2) {
-        notifyPiTurn2Started();
-        await piTurn2Gate;
-        return {
-          stdout: `${JSON.stringify({ type: "message_end", message: { role: "assistant", content: `Approved turn finished: ${prompt}` } })}\n`,
-          stderr: "",
-          exitCode: 0,
-        };
-      }
-      return {
-        stdout: `${JSON.stringify({ type: "message_end", message: { role: "assistant", content: `Steer turn finished: ${prompt}` } })}\n`,
-        stderr: "",
-        exitCode: 0,
-      };
+    async exec() {
+      return { stdout: "", stderr: "", exitCode: 0 };
     },
   };
 
@@ -1421,7 +1384,6 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
     }),
   );
 
-  const gateUrl = "https://city.example.test/.well-known/pol-agent-gate";
   const piHarness = agentProvider({
     config: piCfg,
     city: CITY,
@@ -1432,15 +1394,40 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
     completer: {
       provider: "Mock",
       model: "mock-pi",
-      chat: async () => ({ text: "ok", model: "mock-pi", tokens: 10, cut: false }),
+      chat: async (req) => {
+        const prompt = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+        recordedPiPrompts.push(prompt);
+        if (recordedPiPrompts.length === 1) {
+          return {
+            text: "Proposed draft, pausing.",
+            model: "mock-pi",
+            tokens: 10,
+            cut: false,
+            calls: [
+              {
+                id: "pi_draft_1",
+                type: "function",
+                function: {
+                  name: "propose_draft",
+                  arguments: JSON.stringify({ type: "note/item", key: "k1", summary: "Pi Draft", body: { ok: true } }),
+                },
+              },
+            ],
+          };
+        }
+        if (recordedPiPrompts.length === 2) {
+          notifyPiTurn2Started();
+          await piTurn2Gate;
+          return { text: `Approved turn finished: ${prompt}`, model: "mock-pi", tokens: 10, cut: false };
+        }
+        return { text: `Steer turn finished: ${prompt}`, model: "mock-pi", tokens: 10, cut: false };
+      },
     },
     meter: piMeter,
     getSandbox: () => inProcessPiSandbox,
-    getPublicGateUrl: () => gateUrl,
     is: (asker) => asker === ALICE,
     now: () => 200_000,
   });
-  piHarnessRef = piHarness;
 
   try {
     const startedPi = await piHarness.provider.call(

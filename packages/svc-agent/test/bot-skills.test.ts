@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -6,7 +6,7 @@ import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { expect, test } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { BOT_SKILL_DIR, botSkill, botSkillFiles, skillCard } from "../src/bot-skills.ts";
-import { AgentGate, runPiInSandbox } from "../src/gate.ts";
+import { AgentAccounting, PolDurableRunner } from "../src/pi-runner.ts";
 import { buildSystemPrompt, formatBotMemoryMarkdown } from "../src/roles.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
@@ -70,30 +70,32 @@ test("SYSTEM.md stays cache-stable across memory updates while .pol/MEMORY.md ho
 test("pi keeps bundled skills, loads only the current bot's approved Markdown, and clears restored or deleted files", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-pi-skills-"));
   const store = new AgentStore(agentDbPath(dir));
-  const vm = createPiVm(join(dir, "vms"), { piBinDir: dir });
+  const vm = createPiVm(join(dir, "vms"));
   const sandbox = vm.sandbox();
   const tools = new ToolRegistry();
   const { meter } = memoryQuota(() => 10_000).register(agentMeter(Config({})));
-  const gate = new AgentGate({
+  let step = 0;
+  const gate = new AgentAccounting({
     city: scope.city,
     store,
     tools,
     meter,
     taint: tools.taint,
     callModel: async () => {
-      throw new Error("No model call expected");
+      step++;
+      if (step === 1) {
+        return {
+          text: "",
+          model: "mock",
+          tokens: 10,
+          cut: false,
+          calls: [{ id: "ls_skills", type: "function", function: { name: "ls", arguments: JSON.stringify({ path: BOT_SKILL_DIR }) } }],
+        };
+      }
+      return { text: "Checked skills.", model: "mock", tokens: 10, cut: false };
     },
   });
-  writeFileSync(
-    join(dir, "pi"),
-    [
-      "#!/usr/bin/env node",
-      "const args = process.argv.slice(2);",
-      "const skills = args.flatMap((arg, i) => arg === '--skill' ? [args[i + 1]] : []);",
-      "console.log(JSON.stringify({type:'message_end', message:{role:'assistant', content:JSON.stringify(skills)}}));",
-    ].join("\n"),
-    { mode: 0o755 },
-  );
+  const runner = new PolDurableRunner(gate);
   const { job } = store.createJob({
     ...scope,
     asker: scope.owner,
@@ -104,31 +106,34 @@ test("pi keeps bundled skills, loads only the current bot's approved Markdown, a
     messages: [],
     now: 1,
   });
-  const run = async () => {
-    const result = await runPiInSandbox({
-      gate,
-      gateUrl: vm.getPublicGateUrl(),
+  const session = () => ({
+    ...scope,
+    jobId: job.id,
+    asker: scope.owner,
+    slot: "main" as const,
+    think: false,
+    stepCap: 10,
+    tokenCap: 10_000,
+    defaultStepTokens: 2_000,
+    signal: new AbortController().signal,
+    stepsUsed: 0,
+    tokensUsed: 0,
+  });
+  const stageAndRun = async () => {
+    const hasSkills = await gate.stageBotMemory(sandbox, session(), 10_000);
+    step = 0;
+    const result = await runner.runTurn({
+      accounting: gate,
       sandbox,
+      sandboxTimeoutMs: 10_000,
       store,
-      session: {
-        ...scope,
-        jobId: job.id,
-        asker: scope.owner,
-        slot: "main",
-        think: false,
-        stepCap: 10,
-        tokenCap: 10_000,
-        defaultStepTokens: 2_000,
-        signal: new AbortController().signal,
-        stepsUsed: 0,
-        tokensUsed: 0,
-      },
-      systemPrompt: "Use relevant skills.",
+      session: session(),
+      systemPrompt: buildSystemPrompt(scope),
       prompt: "Brief",
       timeoutMs: 10_000,
     });
     expect(result.error).toBeUndefined();
-    return JSON.parse(result.text);
+    return hasSkills;
   };
   try {
     const saved = store.saveMemory({ ...scope, id: "../unsafe", ...skillCard(skill), skill, now: 2 });
@@ -136,7 +141,7 @@ test("pi keeps bundled skills, loads only the current bot's approved Markdown, a
     for (const override of [{ city: "elsewhere" }, { owner: "other" }, { bot: "other" }]) {
       store.saveMemory({ ...scope, ...override, ...skillCard(other), skill: other, now: 3 });
     }
-    expect(await run()).toEqual(["/opt/pol-agent/skills", `./${BOT_SKILL_DIR}`]);
+    expect(await stageAndRun()).toBe(true);
     const workspace = vm.vmDirs.values().next().value?.workspace;
     if (!workspace) throw new Error("No test workspace");
     expect(readdirSync(join(workspace, BOT_SKILL_DIR))).toHaveLength(1);
@@ -152,9 +157,10 @@ test("pi keeps bundled skills, loads only the current bot's approved Markdown, a
     store.deleteMemory(scope.city, scope.owner, scope.bot, saved.id);
     await sandbox.importWorkspace?.(job.id, archive, 10_000);
     expect(existsSync(join(workspace, file.path))).toBe(true);
-    expect(await run()).toEqual(["/opt/pol-agent/skills"]);
+    expect(await stageAndRun()).toBe(false);
     expect(existsSync(join(workspace, file.path))).toBe(false);
   } finally {
+    await runner.close();
     await sandbox.dispose?.();
     store.close();
     rmSync(dir, { recursive: true, force: true });
@@ -165,7 +171,7 @@ test("an overlapping memory deletion wins over an earlier slow workspace write",
   const store = new AgentStore(":memory:");
   const tools = new ToolRegistry();
   const { meter } = memoryQuota(() => 10_000).register(agentMeter(Config({})));
-  const gate = new AgentGate({
+  const gate = new AgentAccounting({
     city: scope.city,
     store,
     tools,
@@ -240,7 +246,8 @@ test("Demos memory updates and deletions revoke only the matching bot's files, i
     const seq = store.getJob(job)?.checkpoints.at(-1)?.seq;
     const workspace = vm.vmDirs.values().next().value?.workspace;
     if (!workspace || !seq) throw new Error("Expected a live bot workspace and checkpoint");
-    expect(existsSync(join(workspace, ".pi/session.jsonl"))).toBe(true);
+    expect(store.getPiConversation(job)).toBeDefined();
+    expect(existsSync(join(dir, "agent", "durable.sqlite"))).toBe(true);
     const present = () => files.map((file) => existsSync(join(workspace, file.path)));
     expect(present()).toEqual([true, true]);
     await expect(provider.call("memory-delete", { bot, id: "remove", owner }, { asker: other, to: city })).rejects.toMatchObject({

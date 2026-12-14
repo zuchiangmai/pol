@@ -32,6 +32,7 @@ export interface SandboxExecutionEnvOptions {
   readonly defaultTimeoutMs?: number | (() => number);
   readonly maxOutputBytes?: number;
   readonly allowNet?: () => boolean;
+  readonly defaultEnv?: () => Readonly<Record<string, string>>;
 }
 
 function readTimeoutMs(raw: number | (() => number) | undefined): number {
@@ -642,11 +643,10 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
         timeoutMs = Math.trunc(execOpts.timeout * 1_000);
       }
       const cleanEnv: Record<string, string> = {};
-      if (execOpts?.env) {
-        for (const [k, v] of Object.entries(execOpts.env)) {
-          if (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k) && typeof v === "string") {
-            cleanEnv[k] = v;
-          }
+      const mergedEnv = { ...(options.defaultEnv ? options.defaultEnv() : {}), ...(execOpts?.env ?? {}) };
+      for (const [k, v] of Object.entries(mergedEnv)) {
+        if (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k) && typeof v === "string") {
+          cleanEnv[k] = v;
         }
       }
       try {

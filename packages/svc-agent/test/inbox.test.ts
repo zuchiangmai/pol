@@ -48,6 +48,7 @@ function mount(
   const { meter } = quota.register(agentMeter(config));
   const prompts: string[] = [];
   const toolCounts: number[] = [];
+  const offeredTools: string[][] = [];
   const systems: string[] = [];
   const systemHeads: string[] = [];
   const userTurns: string[][] = [];
@@ -68,6 +69,7 @@ function mount(
       model: "inbox-v1",
       async chat(req) {
         toolCounts.push(req.tools?.length ?? 0);
+        offeredTools.push((req.tools ?? []).map((t) => String(asObject(asObject(t)?.function)?.name ?? "")));
         systemHeads.push(req.messages[0]?.role === "system" ? req.messages[0].content : "");
         systems.push(
           req.messages
@@ -93,7 +95,7 @@ function mount(
     storage.close();
   }
   cleanup.push(close);
-  return { provider, runner, store, meter, prompts, systems, systemHeads, close, vm, gate, userTurns, sandbox, toolCounts };
+  return { provider, runner, store, meter, prompts, systems, systemHeads, close, vm, gate, userTurns, sandbox, toolCounts, offeredTools };
 }
 
 test("old bot roles share one voice and keep persona + memory on short greetings", async () => {
@@ -266,9 +268,9 @@ test("a deferred routine retains its restrictions and notifies the scheduler onc
   expect(onComplete).not.toHaveBeenCalled();
   vi.setSystemTime(Date.now() + 15_000);
   const second = mount(root);
-  const issue = vi.spyOn(second.gate, "issueToken");
+  const runTurn = vi.spyOn(second.runner.durableRunner, "runTurn");
   await second.runner.drain();
-  expect(issue.mock.calls[0]?.[0].routine).toBe(true);
+  expect(runTurn.mock.calls[0]?.[0].session.routine).toBe(true);
   expect(second.store.getJob(job)?.state).toBe("done");
   await vi.advanceTimersByTimeAsync(30_000);
   expect(onComplete).toHaveBeenCalledExactlyOnceWith(job, "done");
@@ -278,12 +280,12 @@ test("a deferred routine retains its restrictions and notifies the scheduler onc
 test("an uncertain dispatch never returns to the capacity queue", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   const h = mount(workspace());
-  const exec = vi.spyOn(h.sandbox, "exec").mockRejectedValueOnce(new SandboxCapacityError());
+  const invoke = vi.spyOn(h.runner, "callModelForJob").mockRejectedValueOnce(new SandboxCapacityError());
   const { job } = h.runner.start(asker, { ...home, ask: "Only once" });
   await h.runner.drain();
   await vi.advanceTimersByTimeAsync(60_000);
   await h.runner.drain();
-  expect(exec).toHaveBeenCalledTimes(1);
+  expect(invoke).toHaveBeenCalledTimes(1);
   expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: expect.stringMatching(/review/i) });
   expect(h.prompts).toEqual([]);
 });
@@ -445,7 +447,7 @@ test("Pi steers at a tool boundary and waits for the final answer before a follo
   await h.runner.drain();
   expect(h.prompts).toEqual(["Draft it", "Change the title", "Change the title", "Change the title", "Summarize it"]);
   expect(h.systems.map((system) => /UI language: (\S+)/.exec(system)?.[1])).toEqual(["zh-Hans", "en", "en", "en", "th"]);
-  expect(h.vm.piRuns).toHaveLength(1);
+  expect(h.vm.createdVms).toHaveLength(1);
   const saved = h.store.getJob(job);
   expect(saved?.state).toBe("done");
   expect(saved?.messages.filter((m) => m.role !== "system").map((m) => m.content)).toEqual([
@@ -457,7 +459,7 @@ test("Pi steers at a tool boundary and waits for the final answer before a follo
   ]);
 });
 
-test("the gate only offers the active requester's input and an unconfirmed offer survives interruption", async () => {
+test("the inbox only offers the active requester's input and an unconfirmed offer survives interruption", async () => {
   const root = workspace();
   const h = mount(root);
   const { job } = h.runner.start(asker, { ask: "First" });
@@ -465,38 +467,13 @@ test("the gate only offers the active requester's input and an unconfirmed offer
   if (!lease) throw new Error("Expected a run");
   h.store.inbox.dispatch(lease, 101);
   h.runner.say(asker, job, "/followup Deliver later");
-  const issue = (actor: string) =>
-    h.gate.issueToken({
-      lease,
-      jobId: job,
-      city,
-      asker: actor,
-      owner: asker,
-      slot: "main",
-      think: false,
-      stepCap: 5,
-      tokenCap: 10_000,
-      defaultStepTokens: 500,
-      stepsUsed: 1,
-      tokensUsed: 1,
-      previousReply: "Ready",
-      signal: new AbortController().signal,
-    });
-  const read = (token: string) =>
-    h.gate.handle(
-      new Request("https://gate/.well-known/pol-agent-gate/inputs", {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}` },
-      }),
-    );
-  const token = issue(asker);
-  expect(await (await read(issue(other))).json()).toEqual({ input: null });
-  const offered = await (await read(token)).json();
-  expect(offered).toMatchObject({ input: { prompt: "Deliver later", deliverAs: "followUp" } });
-  expect(await (await read(token)).json()).toEqual(offered);
+  expect(h.store.inbox.nextLive(lease, other)).toBeUndefined();
+  const offered = h.store.inbox.nextLive(lease, asker);
+  expect(offered).toMatchObject({ prompt: "Deliver later", deliverAs: "followUp" });
+  expect(h.store.inbox.nextLive(lease, asker)).toEqual(offered);
   expect(h.store.inbox.hasPending(lease)).toBe(true);
   h.store.inbox.relinquish(lease);
-  expect((await read(token)).status).toBe(401);
+  expect(() => h.store.inbox.assertCurrent(lease)).toThrow();
   h.close();
   const next = mount(root);
   const seq = next.store.eventsAfter(job, 0).at(-1)?.seq ?? 0;
@@ -508,7 +485,7 @@ test("the gate only offers the active requester's input and an unconfirmed offer
 });
 
 function currentSoul(vm: ReturnType<typeof createPiVm>): string {
-  const dir = vm.vmDirs.get(vm.piRuns.at(-1)?.vm ?? "");
+  const dir = Array.from(vm.vmDirs.values()).at(-1);
   if (!dir) throw new Error("Expected an active Pi workspace");
   return readFileSync(join(dir.workspace, ".pol/SOUL.md"), "utf8");
 }
@@ -528,7 +505,7 @@ test("a new soul waits for the next Pi invocation and does not bypass queued wor
   });
   job = h.runner.start(asker, { ask: "Old context", soul: "Answer in German." }).job;
   await h.runner.drain();
-  expect(h.vm.piRuns.map((run) => run.prompt)).toEqual(["Old context", "New context\n\nInclude an example"]);
+  expect(h.prompts).toEqual(["Old context", "New context\n\nInclude an example"]);
   expect(files).toEqual(["Answer in German.", "Answer in French."]);
   expect(h.systems[0]).toContain(files[0]);
   expect(h.systems[0]).not.toContain(files[1]);
@@ -580,7 +557,7 @@ test("repeated text keeps separate queue positions even when the client resends 
   });
   job = h.runner.start(asker, { ...context, ask: "Again" }).job;
   await h.runner.drain();
-  expect(h.vm.piRuns).toHaveLength(1);
+  expect(h.vm.createdVms).toHaveLength(1);
   expect(h.userTurns.at(-1)).toEqual(["Again", "Again", "Again"]);
 });
 

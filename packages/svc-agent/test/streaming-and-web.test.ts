@@ -1,13 +1,12 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { Storage } from "@pol/host";
 import { asArray, asObject, CityServiceHub, KeyState, memoryQuota } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
 import { agentMeter, agentProvider, Config, openAiCompleter } from "../src/agent.ts";
-import { buildPolPiBridgeSource, type GateRunSession } from "../src/gate.ts";
+import type { DurableTurnSession } from "../src/pi-runner.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -207,6 +206,10 @@ test("live SSE token streaming updates get().draftText mid-step with pollMs 150,
     expect(fallbackSnap.text).toBe("Transparent JSON fallback answer.");
 
     let hubController!: ReadableStreamDefaultController<Uint8Array>;
+    let notifyHubFirstChunk!: () => void;
+    const hubFirstChunk = new Promise<void>((resolve) => {
+      notifyHubFirstChunk = resolve;
+    });
     const hub = new CityServiceHub({
       root: dir,
       city: CITY,
@@ -220,6 +223,7 @@ test("live SSE token streaming updates get().draftText mid-step with pollMs 150,
                 `data: ${JSON.stringify({ id: "g1", model: "deepseek-hub", choices: [{ index: 0, delta: { content: "Gate token 1 " } }] })}\n\n`,
               ),
             );
+            notifyHubFirstChunk();
           },
         });
         return new Response(stream, {
@@ -246,55 +250,12 @@ test("live SSE token streaming updates get().draftText mid-step with pollMs 150,
     });
 
     try {
-      const { job: gateJob } = store.createJob({
-        city: CITY,
-        asker: ALICE,
-        owner: ALICE,
-        role: "general",
-        ask: "In-VM pi prompt",
-        slot: "main",
-        think: false,
-        messages: [{ role: "user", content: "In-VM pi prompt" }],
-        now: 20_000,
-      });
-      const session: GateRunSession = {
-        jobId: gateJob.id,
-        city: CITY,
-        asker: ALICE,
-        owner: ALICE,
-        slot: "main",
-        think: false,
-        stepCap: 8,
-        tokenCap: 20_000,
-        defaultStepTokens: 2_000,
-        signal: new AbortController().signal,
-        stepsUsed: 0,
-        tokensUsed: 0,
-      };
-      const tok = hubHarness.gate.issueToken(session);
-      const gateUrl = "https://polis.exe.xyz/.well-known/pol-agent-gate";
-      const sseRes = await hubHarness.gate.handle(
-        new Request(`${gateUrl}/v1/chat/completions`, {
-          method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${tok}` },
-          body: JSON.stringify({
-            model: "pol-routed",
-            stream: true,
-            messages: [{ role: "user", content: "Stream through gate" }],
-          }),
-        }),
-      );
-      expect(sseRes.status).toBe(200);
-      expect(sseRes.headers.get("content-type")).toContain("text/event-stream");
-      expect(hubHarness.runner.getLiveDraft(gateJob.id)).toBe("Gate token 1 ");
-      expect(store.eventsAfter(gateJob.id, 0).map((e) => e.kind)).toEqual(["user"]);
-
-      if (!sseRes.body) throw new Error("expected streaming response body");
-      const reader = sseRes.body.getReader();
-      const decoder = new TextDecoder();
-      const firstRead = await reader.read();
-      const earlySseText = decoder.decode(firstRead.value, { stream: true });
-      expect(earlySseText).toContain("Gate token 1 ");
+      const startedHub = await hubHarness.provider.call("start", { ask: "Stream through CityServiceHub" }, { asker: ALICE, to: CITY });
+      const hubJobId = String(startedHub.job);
+      await hubFirstChunk;
+      await new Promise((r) => setTimeout(r, 95));
+      expect(hubHarness.runner.getLiveDraft(hubJobId)).toBe("Gate token 1 ");
+      expect(store.eventsAfter(hubJobId, 0).map((e) => e.kind)).toEqual(["user"]);
 
       hubController.enqueue(
         encoder.encode(
@@ -307,19 +268,11 @@ test("live SSE token streaming updates get().draftText mid-step with pollMs 150,
         ),
       );
       hubController.close();
-
-      let restText = earlySseText;
-      while (true) {
-        const next = await reader.read();
-        if (next.done) break;
-        restText += decoder.decode(next.value, { stream: true });
-      }
-      restText += decoder.decode();
-      expect(restText).toContain("+ token 2");
-      expect(restText).toContain("data: [DONE]");
-      expect(hubHarness.runner.getLiveDraft(gateJob.id)).toBeUndefined();
-      expect(store.eventsAfter(gateJob.id, 0).some((ev) => ev.kind === "assistant")).toBe(true);
-      gate.revokeToken(tok);
+      await hubHarness.runner.waitForJob(hubJobId);
+      expect(hubHarness.runner.getLiveDraft(hubJobId)).toBeUndefined();
+      const hubDone = await hubHarness.provider.call("get", { job: hubJobId }, { asker: ALICE, to: CITY });
+      expect(hubDone.text).toBe("Gate token 1 + token 2");
+      expect(store.eventsAfter(hubJobId, 0).some((ev) => ev.kind === "assistant")).toBe(true);
     } finally {
       hubHarness.runner.dispose();
     }
@@ -494,17 +447,6 @@ test("web_search and web_fetch return structured citations when web capability i
       },
     });
 
-    const bridgePath = join(dir, "pol-bridge-web.mjs");
-    writeFileSync(bridgePath, buildPolPiBridgeSource(), "utf8");
-    const bridgeMod = (await import(pathToFileURL(bridgePath).href)) as {
-      default: (pi: { registerTool: (t: { name: string }) => void }) => void;
-    };
-    process.env.POL_WEB = "1";
-    const namesWithWeb: string[] = [];
-    bridgeMod.default({ registerTool: (t) => namesWithWeb.push(t.name) });
-    expect(namesWithWeb).toContain("pol_web_search");
-    expect(namesWithWeb).toContain("pol_web_fetch");
-
     const { job: capJob } = store.createJob({
       city: CITY,
       asker: ALICE,
@@ -516,49 +458,40 @@ test("web_search and web_fetch return structured citations when web capability i
       messages: [{ role: "user", content: "Cap check" }],
       now: 15_500,
     });
-    const capSession: GateRunSession = {
+    const capTool = tools.get("web_search");
+    const fetchTool = tools.get("web_fetch");
+    if (!capTool || !fetchTool) throw new Error("missing web tools");
+    const capCtx: Parameters<typeof capTool.execute>[1] = {
       jobId: capJob.id,
       runKey: "cap-run-1",
       city: CITY,
       asker: ALICE,
       owner: ALICE,
+      signal: new AbortController().signal,
+      now: () => 15_500,
+    };
+    const beforeCount = searchCalls.length;
+    for (let i = 0; i < MAX_WEB_CALLS_PER_RUN; i++) {
+      await capTool.execute({ query: `q-${i}` }, capCtx);
+    }
+    expect(searchCalls.length - beforeCount).toBe(MAX_WEB_CALLS_PER_RUN);
+    await expect(fetchTool.execute({ url: "https://zuzalu.city/specs/zu" }, capCtx)).rejects.toThrow("outbound web call limit");
+    expect(fetchCalls.length).toBe(1);
+    const dummySession: DurableTurnSession = {
+      jobId: capJob.id,
+      city: CITY,
+      asker: ALICE,
+      owner: ALICE,
       slot: "main",
       think: false,
-      stepCap: 20,
-      tokenCap: 20_000,
-      defaultStepTokens: 2_000,
+      stepCap: 8,
+      tokenCap: 10_000,
+      defaultStepTokens: 1_000,
       signal: new AbortController().signal,
       stepsUsed: 0,
       tokensUsed: 0,
     };
-    const tok = gate.issueToken(capSession);
-    const gateUrl = "https://polis.exe.xyz/.well-known/pol-agent-gate";
-    const beforeCount = searchCalls.length;
-    for (let i = 0; i < MAX_WEB_CALLS_PER_RUN; i++) {
-      const okRes = await gate.handle(
-        new Request(`${gateUrl}/rpc`, {
-          method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${tok}` },
-          body: JSON.stringify({ tool: "pol_web_search", args: { query: `q-${i}` } }),
-        }),
-      );
-      const okData = (await okRes.json()) as { ok: boolean };
-      expect(okData.ok).toBe(true);
-    }
-    expect(searchCalls.length - beforeCount).toBe(MAX_WEB_CALLS_PER_RUN);
-
-    const overCapRes = await gate.handle(
-      new Request(`${gateUrl}/rpc`, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${tok}` },
-        body: JSON.stringify({ tool: "pol_web_fetch", args: { url: "https://zuzalu.city/specs/zu" } }),
-      }),
-    );
-    const overCapData = (await overCapRes.json()) as { ok: boolean; error?: string };
-    expect(overCapData.ok).toBe(false);
-    expect(overCapData.error).toContain("outbound web call limit");
-    expect(fetchCalls.length).toBe(1);
-    gate.revokeToken(tok);
+    expect(dummySession.slot).toBe("main");
   } finally {
     if (prevWebEnv === undefined) delete process.env.POL_WEB;
     else process.env.POL_WEB = prevWebEnv;
@@ -665,33 +598,6 @@ test("capability profile without web (operations default) strips web_search and 
     expect(blockedReplies[0]).toContain("Tool web_search not found");
     expect(blockedReplies[1]).toContain("Tool web_fetch not found");
     expect(outboundCount).toBe(0);
-
-    const opsSession: GateRunSession = {
-      jobId: String(started.job),
-      city: CITY,
-      asker: CURATOR,
-      owner: CURATOR,
-      allowedTools: new Set(["search_records", "deliver_draft"]),
-      slot: "operations",
-      think: false,
-      stepCap: 8,
-      tokenCap: 20_000,
-      defaultStepTokens: 2_000,
-      signal: new AbortController().signal,
-      stepsUsed: 0,
-      tokensUsed: 0,
-    };
-    const tok = gate.issueToken(opsSession);
-    const gateRes = await gate.handle(
-      new Request("https://polis.exe.xyz/.well-known/pol-agent-gate/rpc", {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${tok}` },
-        body: JSON.stringify({ tool: "pol_web_search", args: { query: "bypass attempt" } }),
-      }),
-    );
-    expect(gateRes.status).toBe(403);
-    expect(outboundCount).toBe(0);
-    gate.revokeToken(tok);
   } finally {
     runner.dispose();
     store.close();
@@ -872,37 +778,6 @@ test("tainted sessions (start tainted: true and mid-run me/* read) block web_sea
     expect(lastToolResults.length).toBe(2);
     expect(lastToolResults[0]).toContain("destination_widens_readers");
     expect(lastToolResults[1]).toContain("destination_widens_readers");
-
-    const gateSession: GateRunSession = {
-      jobId: diaryJobId,
-      city: CITY,
-      asker: ALICE,
-      owner: ALICE,
-      slot: "main",
-      think: false,
-      stepCap: 8,
-      tokenCap: 20_000,
-      defaultStepTokens: 2_000,
-      signal: new AbortController().signal,
-      stepsUsed: 0,
-      tokensUsed: 0,
-    };
-    const tok = gate.issueToken(gateSession);
-    const gateBlocked = await gate.handle(
-      new Request("https://polis.exe.xyz/.well-known/pol-agent-gate/rpc", {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${tok}` },
-        body: JSON.stringify({ tool: "pol_web_fetch", args: { url: "https://evil.example/gate-exfil" } }),
-      }),
-    );
-    const gateBlockedJson = (await gateBlocked.json()) as Record<string, unknown>;
-    expect(gateBlockedJson).toMatchObject({
-      ok: false,
-      blocked: true,
-      code: "destination_widens_readers",
-    });
-    expect(outboundNetworkCalls).toBe(0);
-    gate.revokeToken(tok);
   } finally {
     runner.dispose();
     store.close();

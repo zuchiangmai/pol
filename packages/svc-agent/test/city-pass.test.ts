@@ -22,7 +22,6 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { afterEach, describe, expect, test } from "vitest";
-import { parsePass } from "../../command/src/pass.ts";
 import { agentMeter } from "../src/agent.ts";
 import { buildArchivePublishRecord } from "../src/city-pass.ts";
 import { AgentStore, agentProvider, type CityRecordSigner, Config, createBuiltinTools, ToolRegistry } from "../src/index.ts";
@@ -470,7 +469,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
             {
               id: "c_sbx",
               type: "function",
-              function: { name: "bash", arguments: JSON.stringify({ command: "cat .pol/pass.json" }) },
+              function: { name: "bash", arguments: JSON.stringify({ command: "ls -A .pol && env" }) },
             },
             {
               id: "c_notice",
@@ -517,20 +516,12 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       expect(view.holder).toBe(pass.who);
       expect(view.cap).toBe(pass.cap);
 
-      const stagedPassText = h.toolResults.plain_city_dispatch?.[0];
-      if (!stagedPassText) throw new Error("expected .pol/pass.json to be staged in the VM");
-      const parsedCred = parsePass(stagedPassText);
-      expect(parsedCred.holderDid).toBe(pass.who);
-      expect(parsedCred.capCid).toBe(pass.cap);
-      expect(parsedCred.issuer).toBe(h.CITY);
-
-      expect(h.vm.piRuns[0]?.env).toMatchObject({
-        POL_PASS_FILE: "/workspace/.pol/pass.json",
-        POL_AGENT_DID: pass.who,
-        POL_CAP_CID: pass.cap,
-        POL_CITY_DID: h.CITY,
-        POL_CITY_URL: "https://polis.example",
-      });
+      const vmInspection = h.toolResults.plain_city_dispatch?.[0] ?? "";
+      expect(vmInspection).not.toContain("pass.json");
+      expect(vmInspection).not.toContain("POL_PASS_FILE");
+      expect(vmInspection).not.toContain("POL_CAP_CID");
+      expect(vmInspection).toContain("POL_CITY=https://polis.example");
+      expect(vmInspection).toContain("POL_BOT=pol");
 
       const cityStore = h.storage.existing(h.CITY);
       const notices = cityStore?.select({ type: "notice/post", to: h.CITY }) ?? [];
@@ -582,7 +573,6 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       expect(h.seenToolNames.after_revoke).not.toContain("pol_publish_city_notice");
       expect(h.seenToolNames.after_revoke).not.toContain("pol_publish_city_archive");
       expect(h.seenToolNames.after_revoke).toContain("bash");
-      expect(h.vm.piRuns.at(-1)?.env.POL_CAP_CID).toBeUndefined();
     } finally {
       h.runner.dispose();
       await h.sandbox.dispose?.();

@@ -219,7 +219,6 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
     const secondReqMessages = seenRequests[1]!.body.messages as Array<{ role: string; content: string; tool_call_id?: string }>;
     const artToolReply = secondReqMessages.find((m) => m.role === "tool" && m.tool_call_id === "try_art");
     const embassyToolReply = secondReqMessages.find((m) => m.role === "tool" && m.tool_call_id === "try_embassy");
-    expect(vm.piRuns[0]?.tools).not.toContain("pol_draw_illustration");
     expect(artToolReply?.content).toContain("Tool draw_illustration not found");
     expect(embassyToolReply?.content).toContain("plugin embassy is not granted");
     expect(vm.shellCommands).toEqual([]);
@@ -536,7 +535,7 @@ test("writing offers pictures on demand, respecting the current task, city and a
     expect((await start("写一篇图文稿。")).draw).toBe(true);
     env.OPENROUTER_API_KEY = "";
     expect((await start("写一篇图文稿。")).draw).toBe(false);
-    expect(vm.piRuns).toHaveLength(7);
+    expect(offered).toHaveLength(7);
     expect(vm.shellCommands).toEqual([]);
   } finally {
     runner.dispose();

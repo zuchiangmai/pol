@@ -1,19 +1,16 @@
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { Storage } from "@pol/host";
 import { asArray, asObject, KeyState, memoryQuota } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { botSkill, botSkillFiles, skillCard } from "../src/bot-skills.ts";
-import { AgentGate, type GateRunSession, runPiInSandbox } from "../src/gate.ts";
 import type { AgentChatRequest } from "../src/loop.ts";
+import { AgentAccounting, type DurableTurnSession, PolDurableRunner } from "../src/pi-runner.ts";
 import { PluginAgentTool } from "../src/plugin-tools.ts";
-import { exeDevSandbox, type SandboxBackend, type SandboxExecRequest, type SandboxStagedFile } from "../src/sandbox.ts";
+import { exeDevSandbox, type SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
@@ -39,17 +36,6 @@ function makeTempDir(prefix = "pol-real-pi-eval-"): string {
   return dir;
 }
 
-function findPiBinary(): string | undefined {
-  const candidates = ["/opt/homebrew/bin/pi", "/usr/local/bin/pi"];
-  for (const dir of (process.env.PATH ?? "").split(":")) {
-    if (dir) candidates.push(join(dir, "pi"));
-  }
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
-  }
-  return undefined;
-}
-
 async function seedRecord(storage: Storage, by: string, to: string | undefined, type: string, key: string, body: ValueMap) {
   const signer = secretKeySigner(randomSecretKey());
   const cid = bodyCid(body);
@@ -60,69 +46,18 @@ async function seedRecord(storage: Storage, by: string, to: string | undefined, 
   }, 1_000);
 }
 
-async function startGateHttpServer(gate: AgentGate): Promise<{ readonly url: string; readonly close: () => Promise<void> }> {
-  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    try {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) {
-        chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
-      }
-      const body = Buffer.concat(chunks);
-      const addr = server.address() as AddressInfo;
-      const fullUrl = `http://127.0.0.1:${addr.port}${req.url ?? "/"}`;
-      const headers = new Headers();
-      for (const [k, v] of Object.entries(req.headers)) {
-        if (typeof v === "string") headers.set(k, v);
-        else if (Array.isArray(v)) headers.set(k, v.join(", "));
-      }
-      const method = req.method ?? "GET";
-      const webReq = new Request(fullUrl, {
-        method,
-        headers,
-        ...(method !== "GET" && method !== "HEAD" ? { body } : {}),
-      });
-      const webRes = await gate.handle(webReq);
-      res.statusCode = webRes.status;
-      webRes.headers.forEach((value, key) => {
-        res.setHeader(key, value);
-      });
-      const out = Buffer.from(await webRes.arrayBuffer());
-      res.end(out);
-    } catch (err) {
-      res.statusCode = 500;
-      res.end(JSON.stringify({ error: { message: err instanceof Error ? err.message : String(err) } }));
-    }
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve());
-  });
-  const addr = server.address() as AddressInfo;
-  return {
-    url: `http://127.0.0.1:${addr.port}/.well-known/pol-agent-gate`,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
-}
-
-describe("real pi CLI + multi-turn alignment eval suite", () => {
-  test("real installed pi CLI executes against local HTTP AgentGate with pol-bridge.mjs, on-demand SKILL.md, live /progress streaming, and zero duplicate events", async () => {
-    const piBin = findPiBinary();
-    if (!piBin) {
-      expect(existsSync("/opt/homebrew/bin/pi")).toBe(false);
-      return;
-    }
-
+describe("pi-durable + multi-turn alignment eval suite", () => {
+  test("PolDurableRunner executes CodingTools against isolated workspace with on-demand SKILL.md, live event streaming, and zero duplicate events", async () => {
     const dir = makeTempDir("pol-real-pi-bin-");
-    const workspaceDir = join(dir, "workspace");
-    const homeDir = join(dir, "home");
-    mkdirSync(workspaceDir, { recursive: true });
-    mkdirSync(homeDir, { recursive: true });
+    const vm = createPiVm(join(dir, "vms"));
+    const localSandbox = vm.sandbox();
+    cleanup.push(() => localSandbox.dispose?.());
 
     const store = new AgentStore(agentDbPath(dir));
     cleanup.push(() => store.close());
     const config = Config({});
     const { meter } = memoryQuota(() => 500_000).register(agentMeter(config));
-    const tools = new ToolRegistry(createBuiltinTools({ store, getSandbox: () => undefined, sandboxTimeoutMs: 10_000 }));
+    const tools = new ToolRegistry(createBuiltinTools({ store, getSandbox: () => localSandbox, sandboxTimeoutMs: 10_000 }));
 
     const skill = botSkill({
       name: "sleep-coach",
@@ -143,17 +78,15 @@ describe("real pi CLI + multi-turn alignment eval suite", () => {
     let step = 0;
     const liveEventsSeenMidRun: Array<{ readonly kind: string; readonly tool: string }> = [];
     const stepToolTexts: string[] = [];
-    let lastExecStderr = "";
-    let lastExecStdout = "";
     let jobId = "";
 
-    const gate = new AgentGate({
+    const accounting = new AgentAccounting({
       city: CITY,
       store,
       tools,
       meter,
       taint: tools.taint,
-      modelForSlot: () => ({ provider: "pol-gate", model: "eval-local-v1" }),
+      modelForSlot: () => ({ provider: "pol", model: "eval-local-v1" }),
       async callModel(_id, req) {
         step += 1;
         if (step === 1) {
@@ -215,9 +148,8 @@ describe("real pi CLI + multi-turn alignment eval suite", () => {
         };
       },
     });
-
-    const server = await startGateHttpServer(gate);
-    cleanup.push(() => server.close());
+    const durableRunner = new PolDurableRunner(accounting);
+    cleanup.push(() => durableRunner.close());
 
     const { job } = store.createJob({
       city: CITY,
@@ -233,65 +165,7 @@ describe("real pi CLI + multi-turn alignment eval suite", () => {
     });
     jobId = job.id;
 
-    const localSandbox: SandboxBackend = {
-      name: "real-local-pi",
-      async stageFiles(_sid, files: readonly SandboxStagedFile[]) {
-        for (const f of files) {
-          const dest = join(workspaceDir, f.path);
-          mkdirSync(dirname(dest), { recursive: true });
-          writeFileSync(dest, f.bytes);
-        }
-      },
-      async exec(req: SandboxExecRequest) {
-        const procPath = [dirname(piBin), dirname(process.execPath), process.env.PATH ?? "/usr/bin:/bin"].join(":");
-        const patchedCode = req.code.replace(
-          'PI_CODING_AGENT_DIR="$PWD/.pol/agent-dir"',
-          `PI_CODING_AGENT_DIR="${join(workspaceDir, ".pol/agent-dir")}"`,
-        );
-        return await new Promise((resolve) => {
-          const child = spawn("sh", ["-c", patchedCode], {
-            cwd: workspaceDir,
-            stdio: ["ignore", "pipe", "pipe"],
-            env: {
-              ...process.env,
-              ...(req.env ?? {}),
-              HOME: homeDir,
-              PATH: procPath,
-              PI_CODING_AGENT_DIR: join(workspaceDir, ".pol/agent-dir"),
-            },
-          });
-          let stdout = "";
-          let stderr = "";
-          let done = false;
-          const timer = setTimeout(
-            () => {
-              if (done) return;
-              done = true;
-              child.kill("SIGKILL");
-              resolve({ stdout, stderr: `${stderr}\nchild timed out`, exitCode: 124, timedOut: true });
-            },
-            Math.min(req.timeoutMs, 25_000),
-          );
-          timer.unref?.();
-          child.stdout.on("data", (chunk: Buffer) => {
-            stdout += chunk.toString("utf8");
-          });
-          child.stderr.on("data", (chunk: Buffer) => {
-            stderr += chunk.toString("utf8");
-          });
-          child.on("close", (code) => {
-            if (done) return;
-            done = true;
-            clearTimeout(timer);
-            lastExecStdout = stdout;
-            lastExecStderr = stderr;
-            resolve({ stdout, stderr, exitCode: code ?? 1 });
-          });
-        });
-      },
-    };
-
-    const session: GateRunSession = {
+    const session: DurableTurnSession = {
       jobId,
       city: CITY,
       asker: ALICE,
@@ -307,10 +181,12 @@ describe("real pi CLI + multi-turn alignment eval suite", () => {
       tokensUsed: 0,
     };
 
-    const result = await runPiInSandbox({
-      gate,
-      gateUrl: server.url,
+    await accounting.stageBotMemory(localSandbox, session, 10_000);
+
+    const result = await durableRunner.runTurn({
+      accounting,
       sandbox: localSandbox,
+      sandboxTimeoutMs: 10_000,
       store,
       session,
       systemPrompt: "Read matching SKILL.md files on demand and use pol_memory_save when asked.",
@@ -318,12 +194,11 @@ describe("real pi CLI + multi-turn alignment eval suite", () => {
       timeoutMs: 30_000,
     });
 
-    expect(result.error, `error=${result.error} stderr=${lastExecStderr} stdout=${lastExecStdout}`).toBeUndefined();
-    expect(result.missingPiBinary).toBeUndefined();
+    expect(result.error).toBeUndefined();
     expect(result.text).toBe("已经读取睡眠指南并记住你的偏好。");
     expect(stepToolTexts.join("\n")).toContain("sleep regularity first");
     expect(stepToolTexts.join("\n")).toContain("real-pi-ok");
-    expect(existsSync(join(workspaceDir, ".pi", "session.jsonl"))).toBe(true);
+    expect(existsSync(join(dir, "agent", "durable.sqlite"))).toBe(true);
 
     expect(liveEventsSeenMidRun).toEqual(
       expect.arrayContaining([
@@ -652,12 +527,7 @@ describe("real pi CLI + multi-turn alignment eval suite", () => {
 
     const workspace = vm.vmDirs.values().next().value?.workspace;
     expect(workspace).toBeTruthy();
-    if (workspace) {
-      const mcp = JSON.parse(readFileSync(join(workspace, ".pol/agent-dir/mcp.json"), "utf8"));
-      expect(mcp.mcpServers.pol.args.slice(0, 2)).toEqual(["mcp", "--compact"]);
-      const shortSettings = JSON.parse(readFileSync(join(workspace, ".pol/agent-dir/settings.json"), "utf8"));
-      expect(shortSettings.defaultThinkingLevel).toBe("low");
-    }
+    expect(seenRequests[0]?.think).toBe(true);
 
     await provider.call(
       "say",
@@ -669,48 +539,45 @@ describe("real pi CLI + multi-turn alignment eval suite", () => {
       { asker: COORD, to: CITY },
     );
     await runner.drain();
-    if (workspace) {
-      const heavySettings = JSON.parse(readFileSync(join(workspace, ".pol/agent-dir/settings.json"), "utf8"));
-      expect(heavySettings.defaultThinkingLevel).toBe("high");
-    }
+    expect(seenRequests.at(-1)?.think).toBe(true);
 
-    const coordSession: GateRunSession = {
-      jobId: String(started.job),
+    const isCheck = (did: string | undefined, who: string) => (did === COORD ? true : did === BOB && who === "resident");
+    const coordCaptured = tools.capture({
       city: CITY,
       asker: COORD,
       owner: CITY,
-      plugins: ["calendar"],
+      allowedPlugins: ["calendar"],
       allowedTools: new Set(["calendar_next"]),
-      is: (did, who) => (did === COORD ? true : did === BOB && who === "resident"),
-      slot: "main",
-      think: false,
-      stepCap: 5,
-      tokenCap: 10_000,
-      defaultStepTokens: 1_000,
-      signal: new AbortController().signal,
-      stepsUsed: 0,
-      tokensUsed: 0,
-    };
-    expect(gate.bridgeSource(coordSession)).toContain("pol_calendar_next");
-    const coordRpc = await gate.handle(
-      new Request("https://gate.test/.well-known/pol-agent-gate/rpc", {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${gate.issueToken(coordSession)}` },
-        body: JSON.stringify({ tool: "pol_calendar_next", args: {} }),
-      }),
+      is: isCheck,
+      isCoordinator: isCheck(COORD, "coordinator"),
+    });
+    expect(coordCaptured.has("calendar_next")).toBe(true);
+    const coordOut = await coordCaptured.get("calendar_next")?.execute(
+      {},
+      {
+        jobId: String(started.job),
+        city: CITY,
+        asker: COORD,
+        owner: CITY,
+        allowedPlugins: ["calendar"],
+        allowedTools: new Set(["calendar_next"]),
+        is: isCheck,
+        signal: new AbortController().signal,
+        now: () => 30_000,
+      },
     );
-    expect(await coordRpc.json()).toEqual({ ok: true, result: { next: "Town hall Friday" } });
+    expect(coordOut).toEqual({ next: "Town hall Friday" });
 
-    const residentCitySession: GateRunSession = { ...coordSession, asker: BOB };
-    expect(gate.bridgeSource(residentCitySession)).not.toContain("pol_calendar_next");
-    const deniedRpc = await gate.handle(
-      new Request("https://gate.test/.well-known/pol-agent-gate/rpc", {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${gate.issueToken(residentCitySession)}` },
-        body: JSON.stringify({ tool: "pol_calendar_next", args: {} }),
-      }),
-    );
-    expect(deniedRpc.status).toBe(403);
+    const residentCaptured = tools.capture({
+      city: CITY,
+      asker: BOB,
+      owner: CITY,
+      allowedPlugins: ["calendar"],
+      allowedTools: new Set(["calendar_next"]),
+      is: isCheck,
+      isCoordinator: isCheck(BOB, "coordinator"),
+    });
+    expect(residentCaptured.has("calendar_next")).toBe(false);
   });
 
   test("synchronous mid-turn restrictEgress fires before private me/box reaches pi, tainted turns block draw_illustration and external STT, and fresh public turns stay untainted", async () => {
