@@ -133,6 +133,7 @@ export interface RecordDb {
   deleteSet(id: string): Promise<void>;
   watch(changed: (cids: readonly string[], removed?: ReadonlyMap<string, StoredRecord>, delta?: DeltaEnvelope) => void): () => void;
   close(): void;
+  closeAsync?(): Promise<void>;
 }
 
 export function parseWatchMessage(data: unknown):

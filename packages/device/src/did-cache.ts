@@ -232,7 +232,7 @@ export function openDidStore(
   keep: string,
   name: string = DID_DB,
   options: OpenDidStoreOptions = {},
-): (DidStore & { close(): void }) | undefined {
+): (DidStore & { close(): void; closeAsync?(): Promise<void> }) | undefined {
   if (keep === "memory") return new MemoryDidStore();
   const indexed = (): (DidStore & { close(): void }) | undefined =>
     options.indexedDb?.(name) ?? (typeof indexedDB === "undefined" ? new MemoryDidStore() : new IndexedDidStore(name));
@@ -274,6 +274,20 @@ export function openDidStore(
     return chosen;
   };
 
+  const closeAsync = async (): Promise<void> => {
+    closed = true;
+    if (activeOpfs) {
+      const target = activeOpfs;
+      activeOpfs = undefined;
+      await target.closeAsync();
+      return;
+    }
+    if (!chosen) return;
+    const store = await chosen.catch(() => undefined);
+    if (store instanceof OpfsDidStore) await store.closeAsync();
+    else store?.close();
+  };
+
   return {
     get: async (did) => {
       const store = await ensure();
@@ -288,18 +302,9 @@ export function openDidStore(
       if (store) await store.delete(did);
     },
     close: () => {
-      closed = true;
-      if (activeOpfs) {
-        const target = activeOpfs;
-        activeOpfs = undefined;
-        target.close();
-        return;
-      }
-      void chosen?.then(
-        (store) => store?.close(),
-        () => undefined,
-      );
+      void closeAsync();
     },
+    closeAsync,
   };
 }
 

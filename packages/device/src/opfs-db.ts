@@ -311,13 +311,20 @@ export class OpfsRecordDb implements PagedRecordDb {
         if (!lock || this.isClosed() || standby.signal.aborted) return undefined;
         return new Promise<void>((release) => {
           this.releaseLeaderLock = release;
+          this.heard?.("starting");
+          const starting: OpfsBusMessage = { kind: "starting" };
+          this.busChannel?.postMessage(starting);
           this.startLeaderWorker().then(
             () => {
               this.heard?.("leader");
             },
-            () => {
+            (err: unknown) => {
               if (this.releaseLeaderLock === release) this.releaseLeaderLock = undefined;
               release();
+              if (this.heard) {
+                this.heard("failed", err instanceof Error ? err.message : String(err));
+                return;
+              }
               if (!this.isClosed() && this.phase === "follower") {
                 setTimeout(() => this.queueStandbyPromotion(), 1_000);
               }

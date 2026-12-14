@@ -107,11 +107,13 @@ export class DataService extends Service implements AppFacing, AppData {
         unregister?.();
         unregister = undefined;
         await Promise.allSettled([this.key, this.loaded, ...this.active]);
-        this.db?.close();
+        const db = this.db;
         this.items.clear();
         this.db = undefined;
         this.key = undefined;
         this.loaded = undefined;
+        if (db?.closeAsync) await db.closeAsync();
+        else db?.close();
       },
       "data.db",
     );

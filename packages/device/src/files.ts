@@ -191,6 +191,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
         unwatch();
         for (const shown of this.m.shown.values()) URL.revokeObjectURL(shown.url);
         this.m.shown.clear();
+        if (this.db.closeAsync) return this.db.closeAsync();
         this.db.close();
       };
     }, "files");
