@@ -6,7 +6,11 @@ import { type Arranged, arrangedOf, type Choice, laterArranged, mergeChoices } f
 import { VERSION } from "./version.ts";
 
 export const name = "roster";
-export const about = { title: "应用跟着人走", summary: "本人装了、卸了、停了哪些应用，带到本人的每台设备", version: VERSION };
+export const about = {
+  title: "App Roster",
+  summary: "Syncs which apps you installed, removed, or disabled across your devices.",
+  version: VERSION,
+};
 export const inject = ["apps", "store", "keys"];
 
 export interface Config {
