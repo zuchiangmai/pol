@@ -14,11 +14,11 @@ Every agent job runs `pi` inside an exe.dev VM. The sandbox backend clones each 
 | Agent | `pi` (`@earendil-works/pi-coding-agent`, pinned in `provision.sh`), Node 22 |
 | Pol CLI & MCP | `pol` built from the applying checkout with `scripts/pack-cli.ts` (`pol mcp --compact` exposes `pol.apps`, `pol.describe`, `pol.call`) |
 | Media & deck CLI | `/usr/local/bin/pol-media-prep` (`bin/pol-media-prep`): deterministic JSON subcommands `deck`, `audio`, and `align` |
-| Python | venv `/opt/pol-agent/py`, run as `pol-py`: python-pptx, PyMuPDF, python-docx, openpyxl, pypdf, markdown, Pillow, NumPy, Matplotlib, Beautiful Soup, requests |
-| Documents | LibreOffice Impress and Writer (headless `soffice`), poppler (`pdftoppm`, `pdftotext`), pandoc |
-| Images and media | `rsvg-convert`, ImageMagick, `ffmpeg`, `ffprobe` |
+| Python | venv `/opt/pol-agent/py`, run as `pol-py`: python-pptx, PyMuPDF, python-docx, openpyxl, xlrd, pypdf, reportlab, markdown, Pillow, pillow-heif, NumPy, pandas, tabulate, Matplotlib, seaborn, Beautiful Soup, lxml, PyYAML, requests |
+| Documents | LibreOffice Impress, Writer, and Calc (headless `soffice`), poppler (`pdftoppm`, `pdftotext`), `qpdf`, pandoc |
+| Images and media | `rsvg-convert`, ImageMagick, `heif-convert` (`libheif-examples`), `ffmpeg`, `ffprobe` |
 | Fonts | Noto Sans CJK, Noto Color Emoji |
-| Search and data | ripgrep, fd, jq, sqlite3, zstd |
+| Search and data | ripgrep, fd, jq, sqlite3, zstd, zip, unzip |
 | Skills | `/opt/pol-agent/skills/*`, copied from `skills/` here; `pi` indexes frontmatter with `--skill` and reads full `SKILL.md` bodies on demand |
 
 ## Built-in `pol-media-prep` CLI
