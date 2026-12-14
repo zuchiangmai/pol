@@ -197,3 +197,33 @@ test("a direct personal link keeps its author title without relabelling the city
     meta.remove();
   }
 });
+
+test("a stale personal head from another /@handle never labels a different /@handle or the city home", async () => {
+  filled("Kit Mah");
+  document.title = "Kit Mah — Functional Medicine";
+  const author = document.createElement("meta");
+  author.name = "author";
+  author.content = "Kit Mah";
+  const ogUrl = document.createElement("meta");
+  ogUrl.setAttribute("property", "og:url");
+  ogUrl.content = "https://zuchiangmai.com/@kitmah";
+  document.head.append(author, ogUrl);
+  history.replaceState(null, "", "/@ivanmorgunov");
+  const root = new Context();
+  try {
+    await root.use(ViewService);
+    await root.use(renderer);
+    await root.use(locale);
+    await framed(root, { label: "ZuChiangMai" });
+    root.layout.page({ key: "test.author", prefixes: ["/@"], title: (path) => path.slice(1), draws: () => [{ key: "", sub: "" }] });
+    root.layout.go("/@ivanmorgunov");
+    await vi.waitFor(() => expect(document.title).toBe("@ivanmorgunov"));
+    expect(document.title).not.toContain("Kit Mah");
+    root.layout.go("/");
+    await vi.waitFor(() => expect(document.title).toBe("ZuChiangMai"));
+  } finally {
+    await root.fiber.dispose();
+    author.remove();
+    ogUrl.remove();
+  }
+});

@@ -18,13 +18,24 @@ function ready(): void {
   } catch {}
 }
 
+function pathnameOf(href: string | undefined): string | undefined {
+  if (!href) return undefined;
+  try {
+    return new URL(href, location.origin).pathname;
+  } catch {
+    return undefined;
+  }
+}
+
 function siteOf(prefix: string, siteName?: string): FrameFace["site"] {
   const read = (selector: string): string | undefined => document.querySelector(selector)?.getAttribute("content")?.trim() || undefined;
   const fallback = siteName?.trim() || undefined;
-  if (prefix === "" && location.pathname.startsWith("/@") && read('meta[name="author"]')) {
+  const author = read('meta[name="author"]');
+  const headPath = pathnameOf(read('meta[property="og:url"]'));
+  if (prefix === "" && location.pathname.startsWith("/@") && author && (headPath === undefined || headPath === location.pathname)) {
     return { name: fallback, tagline: undefined, author: { path: location.pathname, title: document.title } };
   }
-  const name = prefix === "" ? (read('meta[property="og:site_name"]') ?? fallback) : undefined;
+  const name = prefix === "" ? ((author ? undefined : read('meta[property="og:site_name"]')) ?? fallback) : undefined;
   return { name, tagline: name === undefined ? undefined : (read('meta[name="pol:tagline"]') ?? "") };
 }
 

@@ -1299,3 +1299,87 @@ test("site icons and the install manifest refresh immediately, including direct 
   stored.clear();
   expect((await read("/favicon.ico", true)).ok).toBe(false);
 });
+
+test("personal /@handle and route preview pages keep their own head, never poison '/', and evict a poisoned '/' cache", async () => {
+  const origin = "https://zuchiangmai.com";
+  const listeners = new Map<string, (event: unknown) => void>();
+  const htmlRes = (body: string, status = 200) => new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
+  const cityShell =
+    '<!doctype html><head><title>ZuChiangMai</title><meta property="og:site_name" content="ZuChiangMai"><link rel="canonical" href="https://zuchiangmai.com/"></head><body><main id="app"></main></body>';
+  const kitHtml =
+    '<!doctype html><head><title>Kit Mah</title><meta name="author" content="Kit Mah"><meta property="og:site_name" content="Kit Mah"><meta property="og:url" content="https://zuchiangmai.com/@kitmah"><link rel="canonical" href="https://zuchiangmai.com/@kitmah"></head><body><main id="app"></main></body>';
+  const ivanHtml =
+    '<!doctype html><head><title>Ivan Morgunov</title><meta name="author" content="Ivan Morgunov"><meta property="og:site_name" content="Ivan Morgunov"><meta property="og:url" content="https://zuchiangmai.com/@ivanmorgunov"><link rel="canonical" href="https://zuchiangmai.com/@ivanmorgunov"></head><body><main id="app"></main></body>';
+  const eventPreviewHtml =
+    '<!doctype html><head><title>Longevity Talk · ZuChiangMai</title><meta property="og:site_name" content="ZuChiangMai"><meta property="og:title" content="Longevity Talk"><link rel="canonical" href="https://zuchiangmai.com/events/longevity-talk"></head><body><main id="app"></main></body>';
+
+  class SwRequest {
+    readonly url: string;
+    readonly method = "GET";
+    readonly mode: string;
+    readonly cache: RequestCache;
+    constructor(input: string, init?: { mode?: string; cache?: RequestCache }) {
+      this.url = new URL(input, origin).href;
+      this.mode = init?.mode ?? "cors";
+      this.cache = init?.cache ?? "default";
+    }
+  }
+  const stored = new Map<string, Response>([[`${origin}/`, htmlRes(kitHtml)]]);
+  const href = (key: SwRequest | string) => new URL(typeof key === "string" ? key : key.url, origin).href;
+  const cache = {
+    add: async () => {},
+    match: async (key: SwRequest | string) => stored.get(href(key))?.clone(),
+    put: async (key: SwRequest | string, value: Response) => void stored.set(href(key), value),
+    keys: async () => [...stored.keys()].map((url) => ({ url })),
+    delete: async (key: SwRequest | string) => stored.delete(href(key)),
+  };
+  let offline = false;
+  runInNewContext(SOURCE, {
+    self: { location: { origin }, addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener) },
+    caches: { open: async () => cache },
+    fetch: async (input: SwRequest | string) => {
+      if (offline) throw new TypeError("offline");
+      const url = new URL(typeof input === "string" ? input : input.url, origin);
+      if (url.pathname === "/precache.json") return new Response("[]", { headers: { "content-type": "application/json" } });
+      if (url.pathname === "/@kitmah") return htmlRes(kitHtml);
+      if (url.pathname === "/@ivanmorgunov") return htmlRes(ivanHtml);
+      if (url.pathname === "/events/longevity-talk") return htmlRes(eventPreviewHtml);
+      return htmlRes(cityShell);
+    },
+    Request: SwRequest,
+    Response,
+    URL,
+    Promise,
+    Set,
+    Map,
+    Math,
+    setTimeout,
+    clearTimeout,
+  });
+
+  const navigate = async (path: string, reqCache: RequestCache = "default") => {
+    const waits: Promise<unknown>[] = [];
+    let result: Promise<Response> = Promise.resolve(Response.error());
+    listeners.get("fetch")?.({
+      request: new SwRequest(`${origin}${path}`, { mode: "navigate", cache: reqCache }),
+      respondWith: (value: Promise<Response>) => (result = value),
+      waitUntil: (work: Promise<unknown>) => waits.push(work),
+    });
+    const res = await result;
+    await Promise.all(waits);
+    return res.text();
+  };
+
+  expect(await navigate("/@ivanmorgunov")).toBe(ivanHtml);
+  expect(await stored.get(`${origin}/`)?.clone().text()).toBe(cityShell);
+
+  expect(await navigate("/@kitmah")).toBe(kitHtml);
+  expect(await stored.get(`${origin}/`)?.clone().text()).toBe(cityShell);
+
+  expect(await navigate("/")).toBe(cityShell);
+  expect(await navigate("/events/longevity-talk", "reload")).toBe(eventPreviewHtml);
+  expect(await stored.get(`${origin}/`)?.clone().text()).toBe(cityShell);
+
+  offline = true;
+  expect(await navigate("/@ivanmorgunov")).toBe(cityShell);
+});

@@ -28,6 +28,7 @@ import type {} from "@pol/host/quota";
 import { Cid, decode, type Header, hasRole, heldAt, INVITE_TYPE, isDid, ROLE_TYPE, resolvePath } from "@pol/zu";
 import type { Context } from "cordis";
 import { gardenPreview, type Preview, sitePath } from "./preview.ts";
+import { buildPublicIndex, isPublicPreviewRecordType, publicRoutePreview } from "./public-preview.ts";
 
 export const name = "garden";
 export const inject = ["http", "records", "cities", "did", "quota"];
@@ -362,6 +363,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   });
 
   ctx.on("records/kept", (header) => {
+    if (header.to === city() && isPublicPreviewRecordType(header.type)) publicIndex = undefined;
     if ((header.type === NAME_TYPE || header.type === SITE_TYPE || header.type === LINK_TYPE) && header.by === city()) reading = undefined;
     if ((header.type === INVITE_TYPE || header.type === ROLE_TYPE || header.type.startsWith("seat/")) && header.to === city())
       seated = undefined;
@@ -469,7 +471,32 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       return undefined;
     }
   };
-  ctx.on("head/preview", async (path) => (await preview(path))?.page);
+  let publicIndex: ReturnType<typeof buildPublicIndex> | undefined;
+  const readPublicIndex = () => {
+    const c = city();
+    if (c === undefined) return undefined;
+    if (!publicIndex) publicIndex = buildPublicIndex(storage, c, ctx.cities.state(c), ctx.cities.terms(c));
+    return publicIndex;
+  };
+  const readBlobBytes = async (cid: Cid, limit: number): Promise<Uint8Array | undefined> => {
+    const blob = await ctx.records.openBlob(cid);
+    if (!blob) return undefined;
+    try {
+      if (blob.size > limit) return undefined;
+      return await blob.file.readFile();
+    } finally {
+      await blob.file.close();
+    }
+  };
+  const publicPreview = async (path: string): Promise<Preview | undefined> => {
+    try {
+      const idx = readPublicIndex();
+      return idx ? await publicRoutePreview(path, idx, readBlobBytes) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  ctx.on("head/preview", async (path) => (path.startsWith("/@") ? await preview(path) : await publicPreview(path))?.page);
   const site = async ([name = "", ...path]: string[]): Promise<Response> => {
     const did = holder(name.toLowerCase());
     const index = did === undefined ? undefined : siteRecord(did, "site");
@@ -503,8 +530,10 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     path: "pol-garden/",
     methods: ["GET", "HEAD"],
     async handle(req, rest) {
-      if (rest.startsWith("preview/") || rest.startsWith("icon/")) {
-        const data = await preview(`/@${rest.slice(rest.indexOf("/") + 1)}`);
+      if (rest.startsWith("preview/") || rest.startsWith("icon/") || rest.startsWith("public-preview/")) {
+        const data = rest.startsWith("public-preview/")
+          ? await publicPreview(`/${rest.slice("public-preview/".length)}`)
+          : await preview(`/@${rest.slice(rest.indexOf("/") + 1)}`);
         const image = rest.startsWith("icon/") ? data?.icon : data?.image;
         if (!image || new URL(req.url).searchParams.get("v") !== image.version) return problem(404, "Picture not found");
         return new Response(req.method === "HEAD" ? null : image.bytes.slice(), {

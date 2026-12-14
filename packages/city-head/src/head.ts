@@ -14,10 +14,11 @@ export interface Logo {
 }
 
 export interface PagePreview {
-  readonly author: string;
+  readonly author?: string;
   readonly title: string;
   readonly description: string;
   readonly article: boolean;
+  readonly personal?: boolean;
   readonly image?: { readonly path: string; readonly wide: boolean };
   readonly icon?: { readonly href: string; readonly type: IconType };
 }
@@ -89,8 +90,8 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
   const tags: string[] = [];
   const meta = (attr: "name" | "property", key: string, content: string) =>
     tags.push(`<meta ${attr}="${key}" content="${escapeHtml(content)}">`);
-  if (preview) {
-    const { author, title, description, article, image, icon } = preview;
+  if (preview && preview.personal !== false) {
+    const { author = "", title, description, article, image, icon } = preview;
     meta("name", "author", author);
     if (!indexed) meta("name", "robots", "noindex");
     meta("property", "og:site_name", author);
@@ -113,6 +114,33 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
     }
     meta("name", "twitter:card", image?.wide && place.site ? "summary_large_image" : "summary");
     return { title, tags, icon, indexed, personal: true };
+  }
+  if (preview) {
+    const pageTitle = name === "" ? preview.title : `${preview.title} · ${name}`;
+    if (!indexed) meta("name", "robots", "noindex");
+    if (name !== "") meta("property", "og:site_name", name);
+    if (tagline !== "") meta("name", "pol:tagline", tagline);
+    meta("property", "og:type", preview.article ? "article" : "website");
+    meta("property", "og:title", preview.title);
+    meta("name", "twitter:title", preview.title);
+    if (preview.description) {
+      meta("name", "description", preview.description);
+      meta("property", "og:description", preview.description);
+      meta("name", "twitter:description", preview.description);
+    }
+    if (place.site && place.path) {
+      const url = place.site + place.path;
+      meta("property", "og:url", url);
+      tags.push(`<link rel="canonical" href="${escapeHtml(url)}">`);
+    }
+    const img = preview.image ?? (place.logo ? { path: place.logo.path, wide: false } : undefined);
+    if (place.site && img) {
+      meta("property", "og:image", place.site + img.path);
+      meta("name", "twitter:image", place.site + img.path);
+    }
+    meta("name", "twitter:card", preview.image?.wide && place.site ? "summary_large_image" : "summary");
+    const icon = place.logo?.icon === undefined ? undefined : { href: place.logo.path, type: place.logo.icon };
+    return { title: pageTitle, tags, icon, indexed };
   }
   if (about !== "") meta("name", "description", about);
   if (!indexed) meta("name", "robots", "noindex");

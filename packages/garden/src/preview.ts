@@ -17,6 +17,7 @@ function tags(html: string) {
   const meta = new Map<string, string>();
   let icon = "",
     portrait = "",
+    anyImage = "",
     title = "",
     heading = "";
   walkSync(parse(html), (node) => {
@@ -28,15 +29,18 @@ function tags(html: string) {
       if (key && attrs.content && !meta.has(key)) meta.set(key, decodeHTMLAttribute(attrs.content));
     }
     if (tag === "link" && !icon && attrs.href && /(?:^|\s)icon(?:$|\s)/i.test(attrs.rel ?? "")) icon = decodeHTMLAttribute(attrs.href);
-    if (tag === "img" && !portrait && attrs.src) {
+    if (tag === "img" && attrs.src) {
+      const src = decodeHTMLAttribute(attrs.src);
+      if (!anyImage) anyImage = src;
       const parent = node.parent;
       if (
-        Object.hasOwn(attrs, "data-share-image") ||
-        Object.hasOwn(attrs, "data-owner") ||
-        /(?:^|\s)portrait(?:$|\s)/.test(attrs.class ?? "") ||
-        (parent?.type === ELEMENT_NODE && /(?:^|\s)portrait(?:$|\s)/.test(parent.attributes.class ?? ""))
+        !portrait &&
+        (Object.hasOwn(attrs, "data-share-image") ||
+          Object.hasOwn(attrs, "data-owner") ||
+          /(?:^|\s)portrait(?:$|\s)/.test(attrs.class ?? "") ||
+          (parent?.type === ELEMENT_NODE && /(?:^|\s)portrait(?:$|\s)/.test(parent.attributes.class ?? "")))
       )
-        portrait = decodeHTMLAttribute(attrs.src);
+        portrait = src;
     }
     if ((tag === "title" && !title) || (tag === "h1" && !heading)) {
       const label = text(decodeHTML(node.children.map((c) => (c.type === TEXT_NODE ? c.value : "")).join(" ")));
@@ -54,24 +58,53 @@ function tags(html: string) {
     image: meta.get("og:image") || meta.get("twitter:image"),
     icon,
     portrait,
+    anyImage,
     heading,
   };
 }
 
 type Read = (file: unknown, limit: number, prefix?: boolean) => Promise<Uint8Array | undefined>;
-interface Picture {
+type PictureType = IconType | "image/webp";
+export interface Picture {
   readonly bytes: Uint8Array;
-  readonly type: IconType;
+  readonly type: PictureType;
+  readonly w: number;
+  readonly h: number;
   readonly wide: boolean;
   readonly version: string;
 }
 
-function picture(bytes: Uint8Array | undefined): Picture | undefined {
+function webpSize(bytes: Uint8Array): { readonly w: number; readonly h: number } | undefined {
+  if (bytes.length < 30) return undefined;
+  const tag = (i: number) => String.fromCharCode(bytes[i] ?? 0, bytes[i + 1] ?? 0, bytes[i + 2] ?? 0, bytes[i + 3] ?? 0);
+  if (tag(0) !== "RIFF" || tag(8) !== "WEBP") return undefined;
+  const u16 = (i: number) => (bytes[i] ?? 0) | ((bytes[i + 1] ?? 0) << 8);
+  const u24 = (i: number) => u16(i) | ((bytes[i + 2] ?? 0) << 16);
+  const chunk = tag(12);
+  if (chunk === "VP8X") return { w: u24(24) + 1, h: u24(27) + 1 };
+  if (chunk === "VP8L" && bytes[20] === 0x2f) {
+    const bits = (u16(21) | (u16(23) << 16)) >>> 0;
+    return { w: (bits & 0x3fff) + 1, h: ((bits >>> 14) & 0x3fff) + 1 };
+  }
+  if (chunk === "VP8 " && ((bytes[20] ?? 1) & 1) === 0 && bytes[23] === 0x9d && bytes[24] === 0x01 && bytes[25] === 0x2a) {
+    return { w: u16(26) & 0x3fff, h: u16(28) & 0x3fff };
+  }
+  return undefined;
+}
+
+export function pictureOf(bytes: Uint8Array | undefined): Picture | undefined {
   if (!bytes || bytes.length > MAX_PICTURE_BYTES) return undefined;
-  for (const type of ["image/jpeg", "image/png"] as const) {
-    const size = pictureSize(type, bytes);
+  for (const type of ["image/jpeg", "image/png", "image/webp"] as const) {
+    const size = type === "image/webp" ? webpSize(bytes) : pictureSize(type, bytes);
     if (!size || size.w <= 0 || size.h <= 0 || size.w > 8192 || size.h > 8192) continue;
-    return { bytes, type, wide: size.w / size.h >= 1.5, version: createHash("sha256").update(bytes).digest("hex").slice(0, 16) };
+    return {
+      bytes,
+      type,
+      w: size.w,
+      h: size.h,
+      wide: size.w / size.h >= 1.5,
+      version: createHash("sha256").update(bytes).digest("hex").slice(0, 16),
+    };
   }
   return undefined;
 }
@@ -122,25 +155,33 @@ export async function gardenPreview(
   const description = current?.description || root?.description || text(snap.subline, 400) || text(card?.bio, 400);
   const load = async (src: string | undefined, base = home) => {
     if (!src) return undefined;
-    if (/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(src))
-      return picture(Buffer.from(src.slice(src.indexOf(",") + 1), "base64"));
+    if (/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(src))
+      return pictureOf(Buffer.from(src.slice(src.indexOf(",") + 1), "base64"));
     const file = localPath(base, src, name, site);
-    return file ? picture(await read(files[file], MAX_PICTURE_BYTES)) : undefined;
+    return file ? pictureOf(await read(files[file], MAX_PICTURE_BYTES)) : undefined;
   };
   const cover = typeof snap.coverCid === "string" ? Object.values(files).find((f) => map(f) && f.hash === snap.coverCid) : undefined;
   const avatar = map(card?.avatar) ? card.avatar.file : undefined;
+  const fallbackImg = root?.anyImage && root.anyImage !== root.portrait ? await load(root.anyImage) : undefined;
   const image =
     (current !== root ? await load(current?.image, leaf) : undefined) ??
     (await load(root?.image)) ??
     (await load("/cover.jpg")) ??
     (await load("/cover.png")) ??
+    (await load("/cover.webp")) ??
     (await load(root?.portrait)) ??
     (await load("/poster.jpg")) ??
-    picture(await read(cover, MAX_PICTURE_BYTES)) ??
-    picture(await read(avatar, MAX_PICTURE_BYTES));
+    (await load("/poster.webp")) ??
+    (fallbackImg && fallbackImg.w >= 200 && fallbackImg.h >= 200 ? fallbackImg : undefined) ??
+    pictureOf(await read(cover, MAX_PICTURE_BYTES)) ??
+    pictureOf(await read(avatar, MAX_PICTURE_BYTES));
   const candidate = await load(root?.icon);
   const icon =
-    candidate && iconType(candidate.type, candidate.bytes) ? candidate : image && iconType(image.type, image.bytes) ? image : undefined;
+    candidate && candidate.type !== "image/webp" && iconType(candidate.type, candidate.bytes)
+      ? { ...candidate, type: candidate.type }
+      : image && image.type !== "image/webp" && iconType(image.type, image.bytes)
+        ? { ...image, type: image.type }
+        : undefined;
   const suffix = path.split("/").map(encodeURIComponent).join("/");
   const href = (kind: string, p: Picture) => `/.well-known/pol-garden/${kind}/${name}${suffix}?v=${p.version}`;
   return {
