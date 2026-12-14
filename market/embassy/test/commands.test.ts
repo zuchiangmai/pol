@@ -1,6 +1,7 @@
 import { seatDid, seatInviteKey, seatLock } from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
 import { CARD_LIMITS } from "@pol/contract/city";
+import { AI_QUERYABLE_PLUGINS } from "@pol/svc-kit/catalog";
 import { INVITE_TYPE, sha256 } from "@pol/zu";
 import { expect, test } from "vitest";
 import * as embassy from "../src/index.ts";
@@ -357,5 +358,32 @@ test("embassy.appoint and embassy.vote resolve @reserved-handle and did:seat:<ci
   if (motions.ok) {
     expect(motions.data.items[0]).toMatchObject({ kind: "coord", who: standIn, handle: "reserved-alice", need: 2 });
   }
+  device.dispose();
+});
+
+test("embassy.setRoutes schema accepts all 18 queryable plugins in profile policies", async () => {
+  const device = start(embassy, { me: ADA, offline: true });
+  chained(device).resident(ADA, "coordinator");
+  const model = device.model<EmbassyModel>("embassy");
+  const accepted = await model.commands.setRoutes.run({
+    profiles: {
+      assistant: { plugins: [...AI_QUERYABLE_PLUGINS] },
+      operations: { plugins: [...AI_QUERYABLE_PLUGINS] },
+    },
+  });
+  expect(accepted.ok).toBe(false);
+  if (!accepted.ok) expect(accepted.error.code).not.toBe("invalid");
+
+  const unknownPlugin = await model.commands.setRoutes.run({
+    profiles: { assistant: { plugins: ["unknown-app"] as never } },
+  });
+  expect(unknownPlugin.ok).toBe(false);
+  if (!unknownPlugin.ok) expect(unknownPlugin.error.code).toBe("invalid");
+
+  const tooMany = await model.commands.setRoutes.run({
+    profiles: { assistant: { plugins: Array.from({ length: 25 }, () => "events" as const) } },
+  });
+  expect(tooMany.ok).toBe(false);
+  if (!tooMany.ok) expect(tooMany.error.code).toBe("invalid");
   device.dispose();
 });

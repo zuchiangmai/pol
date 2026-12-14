@@ -5,6 +5,7 @@ import fc from "fast-check";
 import { afterEach, describe, expect, test } from "vitest";
 import {
   AI_CAPABILITY_PROFILES,
+  AI_QUERYABLE_PLUGINS,
   AI_SUB_CAPABILITIES,
   type AiSlot,
   CityServiceHub,
@@ -16,6 +17,7 @@ import {
   modelMetadata,
   narrowAiCapabilityUses,
   PROVIDER_CATALOG,
+  parseCityRoutes,
   resolveAiCapabilityProfile,
   resolveAiChain,
   resolveArtChain,
@@ -903,7 +905,7 @@ describe("automatic agent model selection", () => {
     expect(calls).toBe(2);
   });
 
-  test("automatic agent work can change complexity without overriding a dedicated model or the fast lane", async () => {
+  test("automatic agent work pins the step-1 route across a turn without overriding dedicated slots or the fast lane", async () => {
     const neon = { provider: "openrouter", model: "google/gemini-4-neon", zdr: true };
     const calls: string[] = [];
     const hub = routed(async (_, init) => {
@@ -919,8 +921,8 @@ describe("automatic agent model selection", () => {
     const simple = { ...req, slot: "operations" as const };
     await hub.chat(simple);
     await hub.chat({ ...simple, messages: [...messages, ...tools] });
-    await hub.chat({ ...simple, messages: [...messages, ...tools, ...messages] });
-    await hub.chat({ ...simple, messages: [{ role: "user", content: "a".repeat(40_000) }] });
+    await hub.chat({ ...simple, messages: [...messages, ...tools, { role: "tool", content: "x".repeat(40_000) }] });
+    await hub.chat({ ...simple, turnRoutes: new Map(), messages: [{ role: "user", content: "a".repeat(20_000) }] });
     await hub.chat({ ...req, slot: "curation", think: true });
     await hub.chat({ ...req, slot: "assistant" });
     await hub.chat({ ...req, slot: "writing" });
@@ -928,7 +930,7 @@ describe("automatic agent model selection", () => {
     await hub.chat({ messages, slot: "operations", think: true });
     expect(calls).toEqual([
       primary.model,
-      neon.model,
+      primary.model,
       primary.model,
       neon.model,
       neon.model,
@@ -938,6 +940,72 @@ describe("automatic agent model selection", () => {
       primary.model,
     ]);
     expect(hub.aiChain("operations")).toEqual([primary, neon]);
+  });
+
+  test("turnRoutes pins the selected model on step 1 and only switches mid-turn on actual provider failure", async () => {
+    const neon = { provider: "openrouter", model: "google/gemini-4-neon", zdr: true };
+    const calls: string[] = [];
+    let failPrimary = false;
+    const hub = routed(async (_, init) => {
+      const model = JSON.parse(String(init?.body)).model;
+      calls.push(model);
+      if (failPrimary && model === primary.model) {
+        return Response.json({ error: { message: "Overloaded" } }, { status: 503 });
+      }
+      return success();
+    });
+    hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: primary, fallbacks: [neon] } });
+
+    const turn = new Map<AiSlot, ModelTarget>();
+    await hub.chat({ slot: "operations", messages, turnRoutes: turn, maxTokens: 1024, think: false });
+    expect(turn.get("operations")).toEqual(primary);
+    await hub.chat({
+      slot: "operations",
+      messages: [
+        ...messages,
+        { role: "assistant", content: "", tool_calls: [{ id: "t1", type: "function", function: { name: "q", arguments: "{}" } }] },
+        { role: "tool", tool_call_id: "t1", content: "y".repeat(40_000) },
+      ],
+      turnRoutes: turn,
+      maxTokens: 1024,
+      think: true,
+    });
+    expect(turn.get("operations")).toEqual(primary);
+
+    failPrimary = true;
+    await hub.chat({ slot: "operations", messages, turnRoutes: turn, maxTokens: 1024, think: false });
+    expect(turn.get("operations")).toEqual(neon);
+    failPrimary = false;
+    await hub.chat({ slot: "operations", messages, turnRoutes: turn, maxTokens: 1024, think: false });
+    expect(calls).toEqual([primary.model, primary.model, primary.model, neon.model, neon.model]);
+  });
+
+  test("complex step 1 pins the upgraded model across subsequent steps of the same turn", async () => {
+    const neon = { provider: "openrouter", model: "google/gemini-4-neon", zdr: true };
+    const calls: string[] = [];
+    const hub = routed(async (_, init) => {
+      calls.push(JSON.parse(String(init?.body)).model);
+      return success();
+    });
+    hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: primary, fallbacks: [neon] } });
+
+    const turn = new Map<AiSlot, ModelTarget>();
+    await hub.chat({
+      slot: "curation",
+      messages: [{ role: "user", content: "a".repeat(16_384) }],
+      turnRoutes: turn,
+      maxTokens: 1024,
+      think: false,
+    });
+    expect(turn.get("curation")).toEqual(neon);
+    await hub.chat({
+      slot: "curation",
+      messages: [{ role: "user", content: "short follow-up" }],
+      turnRoutes: turn,
+      maxTokens: 1024,
+      think: false,
+    });
+    expect(calls).toEqual([neon.model, neon.model]);
   });
 
   test("an unavailable automatic upgrade is attempted only once per job and true pins keep their priority", async () => {
@@ -1082,5 +1150,245 @@ describe("automatic agent model selection", () => {
     const result = await hub.chat({ messages, turnRoutes: new Map(), onDelta: (text) => deltas.push(text) });
     expect(result.text).toBe("Done");
     expect(deltas.join("")).toBe("Done");
+  });
+});
+
+function countCacheControls(value: unknown): number {
+  if (!value || typeof value !== "object") return 0;
+  if (Array.isArray(value)) return value.reduce((sum, item) => sum + countCacheControls(item), 0);
+  let total = 0;
+  for (const [key, nested] of Object.entries(value)) {
+    if (key === "cache_control") total += 1;
+    else total += countCacheControls(nested);
+  }
+  return total;
+}
+
+describe("Prompt caching breakpoints", () => {
+  test("native Anthropic attaches up to 3 ephemeral cache_control breakpoints on system, last tool, and latest user/tool_result block", async () => {
+    const seenBodies: Array<Record<string, unknown>> = [];
+    const hub = new CityServiceHub({
+      root: makeTempDir(),
+      city: "did:zu:testcity",
+      env: { ANTHROPIC_API_KEY: "ant-key" },
+      fetcher: async (_input, init) => {
+        seenBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+        return Response.json({
+          model: "claude-sonnet-4-6",
+          stop_reason: "end_turn",
+          usage: { input_tokens: 50, output_tokens: 10 },
+          content: [{ type: "text", text: "ok" }],
+        });
+      },
+    });
+    hub.saveRoutes({
+      ...defaultCityRoutes(),
+      ai: { main: { provider: "anthropic", model: "claude-sonnet-4-6" }, fallbacks: [] },
+    });
+
+    await hub.chat({
+      messages: [
+        { role: "system", content: "You are a city assistant." },
+        { role: "user", content: "First question" },
+        {
+          role: "assistant",
+          content: "",
+          tool_calls: [
+            { id: "call_1", type: "function", function: { name: "search_records", arguments: "{}" } },
+            { id: "call_2", type: "function", function: { name: "read_record", arguments: "{}" } },
+          ],
+        },
+        { role: "tool", tool_call_id: "call_1", content: "result one" },
+        { role: "tool", tool_call_id: "call_2", content: "result two" },
+      ],
+      tools: [
+        { type: "function", function: { name: "search_records", parameters: { type: "object", properties: {} } } },
+        { type: "function", function: { name: "read_record", parameters: { type: "object", properties: {} } } },
+      ],
+    });
+
+    const first = seenBodies[0];
+    expect(first).toBeDefined();
+    expect(countCacheControls(first)).toBe(3);
+    expect(first?.system).toEqual([{ type: "text", text: "You are a city assistant.", cache_control: { type: "ephemeral" } }]);
+    const tools = first?.tools as Array<Record<string, unknown>>;
+    expect(tools[0]?.cache_control).toBeUndefined();
+    expect(tools[1]?.cache_control).toEqual({ type: "ephemeral" });
+    const sentMessages = first?.messages as Array<{ role: string; content: unknown }>;
+    expect(sentMessages[0]).toEqual({ role: "user", content: "First question" });
+    expect(sentMessages[2]).toEqual({
+      role: "user",
+      content: [
+        { type: "tool_result", tool_use_id: "call_1", content: "result one" },
+        { type: "tool_result", tool_use_id: "call_2", content: "result two", cache_control: { type: "ephemeral" } },
+      ],
+    });
+
+    await hub.chat({
+      messages: [
+        { role: "system", content: "   " },
+        { role: "user", content: "" },
+      ],
+    });
+    const emptyReq = seenBodies[1];
+    expect(emptyReq?.system).toBeUndefined();
+    expect(emptyReq?.messages).toEqual([{ role: "user", content: "" }]);
+    expect(countCacheControls(emptyReq)).toBe(0);
+
+    await hub.chat({
+      messages: [
+        { role: "user", content: "Summarize" },
+        { role: "assistant", content: "Sure:" },
+      ],
+    });
+    const prefillReq = seenBodies[2];
+    expect(countCacheControls(prefillReq)).toBe(1);
+    expect(prefillReq?.messages).toEqual([
+      { role: "user", content: [{ type: "text", text: "Summarize", cache_control: { type: "ephemeral" } }] },
+      { role: "assistant", content: "Sure:" },
+    ]);
+  });
+
+  test("OpenRouter Anthropic models attach cache_control on system and latest user blocks while non-Anthropic routes stay plain strings", async () => {
+    const seen: Array<{ model: string; body: Record<string, unknown> }> = [];
+    const fakeFetch: typeof fetch = async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      seen.push({ model: String(body.model), body });
+      return Response.json({
+        model: body.model,
+        choices: [{ message: { content: "ok" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 20, completion_tokens: 5 },
+      });
+    };
+
+    await callOpenAiCompatible({
+      providerId: "openrouter",
+      providerLabel: "OpenRouter",
+      baseUrl: "https://openrouter.ai/api/v1",
+      model: "Anthropic/claude-sonnet-4.6",
+      key: "or-key",
+      timeoutMs: 1000,
+      fetcher: fakeFetch,
+      req: {
+        messages: [
+          { role: "system", content: "Sys A" },
+          { role: "system", content: "Sys B" },
+          { role: "system", content: "Sys C" },
+          { role: "user", content: "Earlier prompt" },
+          { role: "assistant", content: "Earlier answer" },
+          { role: "user", content: "Latest prompt" },
+          { role: "tool", tool_call_id: "c1", content: "Tool text" },
+          { role: "user", content: "   " },
+        ],
+      },
+    });
+
+    const orClaude = seen[0]?.body;
+    expect(orClaude).toBeDefined();
+    expect(countCacheControls(orClaude)).toBe(3);
+    const orMessages = orClaude?.messages as Array<{ role: string; content: unknown }>;
+    expect(orMessages[0]).toEqual({ role: "system", content: "Sys A" });
+    expect(orMessages[1]).toEqual({
+      role: "system",
+      content: [{ type: "text", text: "Sys B", cache_control: { type: "ephemeral" } }],
+    });
+    expect(orMessages[2]).toEqual({
+      role: "system",
+      content: [{ type: "text", text: "Sys C", cache_control: { type: "ephemeral" } }],
+    });
+    expect(orMessages[3]).toEqual({ role: "user", content: "Earlier prompt" });
+    expect(orMessages[4]).toEqual({ role: "assistant", content: "Earlier answer" });
+    expect(orMessages[5]).toEqual({
+      role: "user",
+      content: [{ type: "text", text: "Latest prompt", cache_control: { type: "ephemeral" } }],
+    });
+    expect(orMessages[6]).toEqual({ role: "tool", tool_call_id: "c1", content: "Tool text" });
+    expect(orMessages[7]).toEqual({ role: "user", content: "   " });
+
+    for (const [providerId, providerLabel, baseUrl, model] of [
+      ["openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-5.4"],
+      ["openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "google/gemini-4-neon"],
+      ["deepseek", "DeepSeek", "https://api.deepseek.com", "deepseek-flash"],
+      ["openai", "OpenAI", "https://api.openai.com/v1", "gpt-5.4-mini"],
+      ["gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-4-neon"],
+      ["groq", "Groq", "https://api.groq.com/openai/v1", "openai/gpt-oss-20b"],
+    ] as const) {
+      await callOpenAiCompatible({
+        providerId,
+        providerLabel,
+        baseUrl,
+        model,
+        key: "k",
+        timeoutMs: 1000,
+        fetcher: fakeFetch,
+        req: {
+          messages: [
+            { role: "system", content: "System" },
+            { role: "user", content: "Hello" },
+          ],
+        },
+      });
+      const latest = seen.at(-1)?.body;
+      expect(countCacheControls(latest)).toBe(0);
+      expect(latest?.messages).toEqual([
+        { role: "system", content: "System" },
+        { role: "user", content: "Hello" },
+      ]);
+    }
+  });
+});
+
+describe("Queryable city plugin catalog & capability profiles", () => {
+  test("includes all 18 semantic market plugins across catalog, profile ceilings, and persisted routes", () => {
+    const expected = [
+      "events",
+      "spaces",
+      "archive",
+      "bulletin",
+      "who",
+      "embassy",
+      "post",
+      "role",
+      "live",
+      "garden",
+      "podcast",
+      "poap",
+      "curate",
+      "plaza",
+      "card",
+      "echo",
+      "sola",
+      "zutalk",
+    ];
+    expect(AI_QUERYABLE_PLUGINS).toEqual(expected);
+    expect(new Set(AI_QUERYABLE_PLUGINS).size).toBe(18);
+    expect(AI_CAPABILITY_PROFILES.assistant.defaultUses.plugins).toEqual(expected);
+    expect(AI_CAPABILITY_PROFILES.assistant.defaultUses.maxPlugins).toEqual(expected);
+    expect(AI_CAPABILITY_PROFILES.operations.defaultUses.maxPlugins).toEqual(expected);
+    for (const id of ["writing", "assistant", "curation", "operations"] as const) {
+      const { plugins, maxPlugins } = AI_CAPABILITY_PROFILES[id].defaultUses;
+      expect(new Set(maxPlugins).size).toBe(maxPlugins.length);
+      for (const p of plugins) expect(maxPlugins).toContain(p);
+    }
+    expect(AI_CAPABILITY_PROFILES.writing.defaultUses.maxPlugins).toEqual(
+      expect.arrayContaining(["garden", "podcast", "curate", "plaza", "echo", "zutalk"]),
+    );
+    expect(AI_CAPABILITY_PROFILES.curation.defaultUses.maxPlugins).toEqual(
+      expect.arrayContaining(["garden", "podcast", "curate", "plaza", "card", "echo", "zutalk"]),
+    );
+
+    const parsed = parseCityRoutes({
+      ...defaultCityRoutes(),
+      profiles: {
+        assistant: { plugins: [...AI_QUERYABLE_PLUGINS] },
+        operations: { plugins: [...AI_QUERYABLE_PLUGINS] },
+      },
+    });
+    expect(parsed).toBeDefined();
+    if (!parsed) return;
+    expect(parsed.profiles?.assistant?.plugins).toEqual(expected);
+    expect(parsed.profiles?.operations?.plugins).toEqual(expected);
+    expect(resolveAiCapabilityProfile(parsed, "assistant", () => true).plugins).toEqual(expected);
+    expect(resolveAiCapabilityProfile(parsed, "operations", () => true).plugins).toEqual(expected);
   });
 });
