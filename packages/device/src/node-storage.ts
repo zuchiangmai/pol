@@ -605,6 +605,13 @@ export class NodeStorageService extends Service {
     return store;
   }
 
+  closeIdempotencyStores(keep?: string): void {
+    for (const [name, store] of [...this.m.idempotencyStores.entries()]) {
+      if (keep !== undefined && name === keep) continue;
+      store.close();
+    }
+  }
+
   async flush(): Promise<void> {
     if (this.m.flushTimer !== undefined) {
       clearTimeout(this.m.flushTimer);
