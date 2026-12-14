@@ -58,7 +58,7 @@ if [ "$MODE" = full ]; then
   for b in heif-convert qpdf zip unzip; do
     command -v "$b" >/dev/null || { echo "missing: $b"; fail=1; }
   done
-  pol-py -c 'import pandas, tabulate, xlrd, pillow_heif, seaborn, reportlab, lxml, yaml; pillow_heif.register_heif_opener(); assert "| a |" in pandas.DataFrame({"a": [1]}).to_markdown()' || fail=1
+  pol-py -c 'import pandas, tabulate, xlrd, pillow_heif, seaborn, reportlab, lxml, yaml; pillow_heif.register_heif_opener(); md = pandas.DataFrame({"col_x": [42]}).to_markdown(index=False); assert "col_x" in md and "42" in md and "|" in md' || fail=1
 fi
 pol-media-prep --help >/dev/null || { echo "broken: pol-media-prep"; fail=1; }
 fc-list :lang=zh family | grep -q "Noto Sans CJK" || { echo "missing: Noto Sans CJK"; fail=1; }
@@ -74,7 +74,7 @@ done
   pol poap --schema | jq -e '.commands.list.effect == "read"' >/dev/null
   pol poap list --local --json | jq -e '.ok == true' >/dev/null
 )
-echo "$(pol --version) · pi $(pi --version | head -1) · node $(node -v) · $(soffice --version | head -1)"
+echo "$(pol --version) · pi $(pi --version | head -1) · node $(node -v) · $(soffice --version | head -1) · disk $(df -h / | awk 'NR==2{print $3"/"$2}')"
 if [ "$fail" != 0 ]; then echo "PROVISION FAILED"; exit 1; fi
 if [ -n "$CONTENT_SHA" ]; then
   printf '%s\n' "$CONTENT_SHA" > /opt/pol-agent/content.sha256
