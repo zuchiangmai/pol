@@ -1508,6 +1508,27 @@ export class SyncService extends Service {
     }
     const taken = await store.acceptAll(arrivals);
     for (const [k, i] of from.entries()) settled[i] = taken[k] !== "later";
+    const waiting = new Set<string>();
+    for (const { entry } of store.refused()) if (this.carries(entry.header.to, true)) waiting.add(entry.id);
+    for (const entry of store.pending()) if (this.carries(entry.header.to, true)) waiting.add(entry.id);
+    if (waiting.size > 0) {
+      const confirmed: [string, string][] = [];
+      const confirmedHeaders: Header[] = [];
+      for (const [k, { header }] of arrivals.entries()) {
+        if (taken[k] !== "held") continue;
+        const id = recordCid(header).toString();
+        if (!waiting.has(id)) continue;
+        waiting.delete(id);
+        confirmed.push([id, "ok"]);
+        confirmedHeaders.push(header);
+      }
+      if (confirmed.length > 0) {
+        await store.settleAll(confirmed);
+        for (const [id] of confirmed) this.s.waiting.get(id)?.("ok");
+        this.delivered(confirmedHeaders);
+        this.emitStatus();
+      }
+    }
     const bare: Header[] = [];
     const named = new Set<string>();
     for (const [k, { header, body }] of arrivals.entries()) {

@@ -169,6 +169,31 @@ test("a record the host refuses later answers no query and is listed for the per
   expect(r.device.sync.status().refused).toEqual([]);
 });
 
+test("a locally refused record is settled and visible once the host confirms it holds that exact record", async () => {
+  let allow = false;
+  r = await rig({ accepts: (h) => h.key !== "no" || allow, offline: true });
+  expect(await texts()).toEqual([]);
+  await down();
+  const header = await r.granted([POST], (store) =>
+    store.write({ type: POST, key: "no", to: CITY, body: { text: "kept on host" }, at: T }),
+  );
+  expect(await texts()).toEqual(["kept on host"]);
+
+  r.online(true);
+  await vi.waitFor(() => expect(r.device.sync.status().refused).toHaveLength(1));
+  expect(await texts()).toEqual([]);
+
+  allow = true;
+  const body = { text: "kept on host" };
+  await r.hostGets({ id: recordCid(header).toString(), header, body });
+
+  r.online(false);
+  await down();
+  r.online(true);
+  await vi.waitFor(() => expect(r.device.sync.status().refused).toEqual([]), SYNCED);
+  expect(await texts()).toEqual(["kept on host"]);
+});
+
 test("a city's governance record needs the host's word: with no network the write fails and nothing is kept", async () => {
   r = await rig({ offline: true });
   expect(await r.device.store.query({ type: ROLE_TYPE, to: CITY })).toEqual([]);
