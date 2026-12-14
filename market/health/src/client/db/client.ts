@@ -60,6 +60,7 @@ const GATHER_MS = 200;
 const LEASE_MS = 8_000;
 const CLAIM_EVERY_MS = 2_000;
 const CHANGED_MS = 300;
+const CLAIM_WAIT_MS = 30_000;
 
 const realWorker = (): WorkerLike => {
   const w = new Worker(new URL("../db.worker.ts", import.meta.url), { type: "module" });
@@ -134,6 +135,7 @@ export function createDbClient(deps: DbDeps): DbClient {
   let helloTimer: ReturnType<typeof setTimeout> | undefined;
   let changedTimer: ReturnType<typeof setTimeout> | undefined;
   let claimTimer: ReturnType<typeof setInterval> | undefined;
+  let claimDeadline: ReturnType<typeof setTimeout> | undefined;
   let claiming: { id: string; at: number } | null = null;
   const claims = new Map<string, { tab: string; at: number; seen: number }>();
   const passed = new Set<string>();
@@ -209,8 +211,13 @@ export function createDbClient(deps: DbDeps): DbClient {
       worker.postMessage(m, transfer);
       return;
     }
+    if (stopped && !joined) throw new RpcError("closed");
     const heavy = opSpec(m.op)?.kind === "heavy";
-    const s: Sent = { m: heavy ? m : { ...m, from: { tab: tabs.id, seq: m.id, at: tabs.now() } }, transfer: transfer ?? [], heavy };
+    const s: Sent = {
+      m: heavy ? m : { ...m, from: { tab: tabs.id, seq: m.id, at: tabs.now() } },
+      transfer: heavy ? (transfer ?? []) : [],
+      heavy,
+    };
     own.set(m.id, s);
     if (role === "leader") {
       if (serving) toWorker(s);
@@ -325,7 +332,7 @@ export function createDbClient(deps: DbDeps): DbClient {
           return;
         }
         if (data.evt === "fail") {
-          if (status.state === "ready" && worker === w && role === "leader") return lost(data.code, data.detail);
+          if (status.state === "ready" && worker === w && role === "leader" && serving) return lost(data.code, data.detail);
           return end({ state: "fail", code: data.code, ...(data.detail ? { detail: data.detail } : {}) });
         }
         if (data.evt === "checked") {
@@ -470,6 +477,12 @@ export function createDbClient(deps: DbDeps): DbClient {
     const say = () => bus?.post({ t: "claim", tab: tabs.id, claimId: c.id, at: c.at });
     say();
     claimTimer = setInterval(say, CLAIM_EVERY_MS);
+    claimDeadline = setTimeout(() => {
+      if (claiming !== c || role === "leader") return;
+      unclaim();
+      for (const [id, x] of [...own]) if (x.heavy) reply({ id, ok: false, code: "busy" });
+      settled();
+    }, CLAIM_WAIT_MS);
     ensureQueue();
   };
 
@@ -478,6 +491,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     bus?.post({ t: "unclaim", claimId: claiming.id });
     claiming = null;
     clearInterval(claimTimer);
+    clearTimeout(claimDeadline);
   };
 
   const wantLock = () => !stopped && (tabs?.visible() || own.size > 0 || claiming !== null);
@@ -544,6 +558,7 @@ export function createDbClient(deps: DbDeps): DbClient {
       serving = true;
       bus?.serve(true);
       bus?.post({ t: "leader", tab: tabs.id });
+      set(status);
       for (const x of [...own.values()].sort((a, b) => a.m.id - b.m.id)) {
         try {
           toWorker(x);
@@ -583,6 +598,13 @@ export function createDbClient(deps: DbDeps): DbClient {
     if (code === "damaged" || code === "nostore") {
       bus?.post({ t: "failed", code, ...(detail ? { detail } : {}) });
       return giveUp({ state: "fail", code, ...(detail ? { detail } : {}) });
+    }
+    if (code === "crash") {
+      for (const [id, f] of [...forwarded]) {
+        forwarded.delete(id);
+        bus?.to(f.tab, { t: "res", id: f.id, ok: false, code: "crash" });
+      }
+      for (const [id] of [...own]) reply({ id, ok: false, code: "crash" });
     }
     void stepDown({ keep: true, now: true }).then(() => ensureQueue());
   };
@@ -626,11 +648,23 @@ export function createDbClient(deps: DbDeps): DbClient {
     });
   };
 
+  const outcome = (): Promise<DbStatus> =>
+    status.state !== "opening"
+      ? Promise.resolve(status)
+      : new Promise<DbStatus>((resolve) => {
+          const fn = (s: DbStatus) => {
+            if (s.state === "opening") return;
+            subs.delete(fn);
+            resolve(s);
+          };
+          subs.add(fn);
+        });
+
   const tabOpen = async (): Promise<DbStatus> => {
     if (!tabs) return doOpen();
     stopped = false;
     join();
-    if (role === "leader") return status;
+    if (role === "leader") return outcome();
     if (status.state !== "ready") set({ state: "opening" });
     const got = await new Promise<(() => void) | null>((resolve) => {
       tabs.locks
@@ -647,7 +681,7 @@ export function createDbClient(deps: DbDeps): DbClient {
       }
       await lead(got);
       opening = null;
-      return status;
+      return outcome();
     }
     role = "follower";
     ensureQueue();
@@ -666,7 +700,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     opening = null;
     if (waited === "none" && role === "follower" && status.state !== "ready" && status.state !== "fail")
       set({ state: "fail", code: "busy" });
-    return status;
+    return outcome();
   };
 
   const client: DbClient = {

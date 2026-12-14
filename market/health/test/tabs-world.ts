@@ -111,7 +111,8 @@ export interface Tab {
   spawned(): number;
 }
 
-export function world(o: { freezes?: boolean; fail?: "damaged" } = {}) {
+export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string } = {}) {
+  let openFails = 0;
   const locks = fifoLocks();
   const channel = channels();
   const main: Db = nodeDb();
@@ -155,7 +156,11 @@ export function world(o: { freezes?: boolean; fail?: "damaged" } = {}) {
         spawned++;
         live++;
         most = Math.max(most, live);
-        const w = loopback({ db: main, ...(o.fail ? { fail: { evt: "fail", code: o.fail } } : {}) }).w;
+        const w = loopback({
+          db: main,
+          ...(o.fail ? { fail: { evt: "fail", code: o.fail } } : openFails-- > 0 ? { fail: { evt: "fail", code: "open" } } : {}),
+          ...(o.poison ? { poison: o.poison } : {}),
+        }).w;
         const end = w.terminate.bind(w);
         let over = false;
         w.terminate = () => {
@@ -177,5 +182,13 @@ export function world(o: { freezes?: boolean; fail?: "damaged" } = {}) {
       spawned: () => spawned,
     };
   };
-  return { tab, locks, main, most: () => most };
+  return {
+    tab,
+    locks,
+    main,
+    most: () => most,
+    failOpens(n: number) {
+      openFails = n;
+    },
+  };
 }

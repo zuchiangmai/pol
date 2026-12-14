@@ -152,6 +152,101 @@ describe("a tab closed and opened again while it is still opening", () => {
   });
 });
 
+describe("when things go wrong", () => {
+  it("a request that brings the worker down is answered with an error, not sent again and again", async () => {
+    const w = world({ poison: "chatEraseAll" });
+    const a = w.tab();
+    const b = w.tab();
+    await ready(a.db.open());
+    await ready(b.db.open());
+    const bad = b.db.rpc.chatEraseAll().then(
+      () => "ok",
+      (e: { code?: string }) => e.code,
+    );
+    await tick(20_000);
+    expect(await bad).toBe("crash");
+    expect(a.spawned() + b.spawned()).toBeLessThanOrEqual(3);
+    const read = b.db.rpc.counts();
+    await tick(3_000);
+    expect((await read).observations).toBe(0);
+  });
+
+  it("heavy work in a tab stops waiting with busy when the tab holding the database stays busy", async () => {
+    const w = world();
+    const a = w.tab();
+    const b = w.tab();
+    await ready(a.db.open());
+    await ready(b.db.open());
+    const unpin = a.db.pin();
+    const heavy = b.db.rpc.libMine({ cap: 1 }).then(
+      () => "ok",
+      (e: { code?: string }) => e.code,
+    );
+    await tick(31_000);
+    expect(await heavy).toBe("busy");
+    expect(a.db.leading()).toBe(true);
+    unpin();
+    const again = b.db.rpc.libMine({ cap: 1 });
+    await tick(5_000);
+    await again;
+    expect(b.db.leading()).toBe(true);
+  });
+
+  it("a tab taking over retries when the database does not open at first, and then answers", async () => {
+    const w = world();
+    const a = w.tab();
+    const b = w.tab();
+    await ready(a.db.open());
+    await ready(b.db.open());
+    w.failOpens(2);
+    await a.db.close();
+    const read = b.db.rpc.counts();
+    await tick(10_000);
+    expect((await read).observations).toBe(0);
+    expect(b.db.leading()).toBe(true);
+    expect(b.spawned()).toBe(3);
+  });
+
+  it("a tab taking over gives up after a few rounds when the database never opens, instead of trying without end", async () => {
+    const w = world();
+    const a = w.tab();
+    const b = w.tab();
+    await ready(a.db.open());
+    await ready(b.db.open());
+    w.failOpens(1_000);
+    await a.db.close();
+    const read = b.db.rpc.counts().then(
+      () => "ok",
+      (e: { code?: string }) => e.code,
+    );
+    await tick(70_000);
+    expect(b.db.status()).toMatchObject({ state: "fail", code: "open" });
+    expect(await read).toBe("closed");
+    expect(b.spawned()).toBeLessThanOrEqual(18);
+  });
+
+  it("a call made after the tab let go of the database fails at once", async () => {
+    const w = world();
+    const a = w.tab();
+    await ready(a.db.open());
+    await a.db.close();
+    await expect(a.db.rpc.counts()).rejects.toMatchObject({ code: "closed" });
+  });
+
+  it("tells whoever listens once the tab really holds the database, and open waits until it is ready", async () => {
+    const w = world();
+    const a = w.tab();
+    const seen: boolean[] = [];
+    a.db.subscribe(() => seen.push(a.db.leading()));
+    const opened = a.db.open();
+    const again = a.db.open();
+    await tick(3_000);
+    expect(await opened).toMatchObject({ state: "ready" });
+    expect(await again).toMatchObject({ state: "ready" });
+    expect(seen.at(-1)).toBe(true);
+  });
+});
+
 describe("a tab that is hidden", () => {
   it("lets the database go in browsers that never freeze a page, and takes it back when shown", async () => {
     const w = world({ freezes: false });

@@ -10,7 +10,9 @@ export interface Loopback extends WorkerLike {
   inits: { uid: string; hexkey: string }[];
 }
 
-export function loopback(opts: { fail?: WorkerEvent; crash?: boolean; files?: PlainFiles; now?: () => number; db?: Db; lib?: Db } = {}): {
+export function loopback(
+  opts: { fail?: WorkerEvent; crash?: boolean; poison?: string; files?: PlainFiles; now?: () => number; db?: Db; lib?: Db } = {},
+): {
   w: Loopback;
   log: unknown[];
 } {
@@ -50,6 +52,7 @@ export function loopback(opts: { fail?: WorkerEvent; crash?: boolean; files?: Pl
         }) as unknown as HandlerMap;
         return reply({ evt: "ready" });
       }
+      if (isWire(m) && opts.poison === m.op) return queueMicrotask(() => w.onerror?.(new Error("x")));
       if (isWire(m) && handlers && main) {
         const h = handlers;
         const dbs = { main, lib: opts.lib };
