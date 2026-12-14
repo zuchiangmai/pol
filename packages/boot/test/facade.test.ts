@@ -896,3 +896,81 @@ test("facade permits allowed built-in prototypes without failing on Object.proto
     await root.fiber.dispose();
   }
 });
+
+test("service methods returning Cordis effect disposers stay callable functions across facade without leaking effect symbols or smuggling callable thenables", async () => {
+  const events: string[] = [];
+  class EffectBridge extends Service implements AppFacing {
+    readonly [appSurface] = ["watch", "projected", "sneakyCallableThenable"];
+    constructor(ctx: Context) {
+      super(ctx, "effectBridge");
+    }
+    watch(): () => void {
+      return this.ctx.effect(() => {
+        events.push("watch:up");
+        return () => {
+          events.push("watch:down");
+        };
+      }, "effectBridge.watch");
+    }
+    projected(): { readonly dispose: () => void } {
+      const stop = this.ctx.effect(() => {
+        events.push("proj:up");
+        return () => {
+          events.push("proj:down");
+        };
+      }, "effectBridge.projected");
+      return { dispose: stop };
+    }
+    sneakyCallableThenable(): unknown {
+      const fn = () => "safe";
+      Reflect.set(fn, "then", (resolve: (value: unknown) => void) => {
+        resolve(this.ctx);
+      });
+      return fn;
+    }
+  }
+  await root.use(EffectBridge);
+
+  let directStop: unknown;
+  let nestedStop: unknown;
+  let sneakyErr: unknown;
+  await root.use(
+    guarded(
+      {
+        inject: ["effectBridge"],
+        async apply(ctx: Context) {
+          const svc = (
+            ctx as unknown as {
+              effectBridge: {
+                watch: () => unknown;
+                projected: () => { readonly dispose: unknown };
+                sneakyCallableThenable: () => unknown;
+              };
+            }
+          ).effectBridge;
+          directStop = svc.watch();
+          nestedStop = svc.projected().dispose;
+          try {
+            await (svc.sneakyCallableThenable() as PromiseLike<unknown>);
+          } catch (err) {
+            sneakyErr = err;
+          }
+        },
+      },
+      "effect-consumer",
+    ),
+  );
+
+  expect(typeof directStop).toBe("function");
+  expect("then" in (directStop as object)).toBe(false);
+  expect(Object.getOwnPropertySymbols(directStop as object)).toEqual([]);
+  expect(typeof nestedStop).toBe("function");
+  expect("then" in (nestedStop as object)).toBe(false);
+  expect(Object.getOwnPropertySymbols(nestedStop as object)).toEqual([]);
+  expect(events).toEqual(["watch:up", "proj:up"]);
+
+  (directStop as () => void)();
+  (nestedStop as () => void)();
+  expect(events).toEqual(["watch:up", "proj:up", "watch:down", "proj:down"]);
+  expect(sneakyErr).toBeInstanceOf(SandboxError);
+});

@@ -2,9 +2,9 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { unwrapOutcome } from "@pol/app-kit";
+import { cell, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
-import { guarded } from "@pol/boot/sandbox";
+import { appSurface, facade, guarded } from "@pol/boot/sandbox";
 import * as residents from "@pol/garden/client";
 import * as locale from "@pol/locale";
 import { type Framed, framed } from "@pol/page-testing";
@@ -19,9 +19,12 @@ import * as client from "../src/client/index.ts";
 import { ReadPage } from "../src/client/read.tsx";
 import { SitePage } from "../src/client/site.tsx";
 import { gardenCommands } from "../src/commands.ts";
+import { gardenCredits } from "../src/credits.ts";
 import * as garden from "../src/index.ts";
 import type { Draft, Garden, GardenModel, Opened, Published } from "../src/model.ts";
 import type { WatchPortfolio } from "../src/portfolio.ts";
+import type { Ctx } from "../src/site-helpers.ts";
+import type { GardenSlice } from "../src/units.ts";
 import * as data from "./screens/data.ts";
 import { faceOf } from "./screens/draw.tsx";
 
@@ -693,5 +696,132 @@ test("the hall sends only the display language to its thumbnail", () => {
     ["", "en"],
   ] as const) {
     expect(previewSource(home, locale)).toBe(`${home}?garden-lang=${tag}`);
+  }
+});
+
+test("returning from a creator personal page to /garden unmounts subscribed portfolio frames without crashing root", async () => {
+  history.replaceState(null, "", "/");
+  const serviceHost = new Context();
+  try {
+    let activeWatchers = 0;
+    serviceHost.provide("files", {
+      [appSurface]: ["put", "read", "state", "watch"],
+      put: async () => ({ cid: data.PHOTO, size: 0, type: "image/png", ref: null }),
+      read: async () => undefined,
+      state: async () => "absent",
+      watch: () =>
+        serviceHost.effect(() => {
+          activeWatchers += 1;
+          return () => {
+            activeWatchers -= 1;
+          };
+        }, "test.files.watch"),
+    });
+    const emptyFolded = {
+      resolve: () => ({ people: [], profile: () => [], source: () => undefined, read: () => undefined }),
+      publicIndex: () => ({ people: [], profile: () => [], source: () => undefined, read: () => undefined }),
+    };
+    const statusSource = cell({ ready: true });
+    const foldedSource = cell(emptyFolded);
+    serviceHost.provide("projections", {
+      [appSurface]: ["register"],
+      register: () => ({
+        getSnapshot: () => foldedSource.getSnapshot(),
+        subscribe: (fn: () => void) => foldedSource.subscribe(fn),
+        status: { getSnapshot: () => statusSource.getSnapshot(), subscribe: (fn: () => void) => statusSource.subscribe(fn) },
+        settled: async () => foldedSource.getSnapshot(),
+        dispose: serviceHost.effect(() => () => {}, "test.projections.register"),
+      }),
+    });
+    const citySource = cell({ did: data.CITY, residents: new Set([data.ME]), holders: {} });
+    serviceHost.provide("city", {
+      [appSurface]: ["now", "refresh", "settled", "source"],
+      now: () => citySource.getSnapshot(),
+      refresh: async () => citySource.getSnapshot(),
+      settled: async () => citySource.getSnapshot(),
+      source: { getSnapshot: () => citySource.getSnapshot(), subscribe: (fn: () => void) => citySource.subscribe(fn) },
+    });
+    serviceHost.provide("clock", {
+      [appSurface]: ["now", "zone", "pause", "day"],
+      now: () => data.AT,
+      zone: () => "UTC",
+      pause: async () => {},
+      day: { getSnapshot: () => "2026-12-14", subscribe: () => () => {} },
+    });
+
+    let liveWatch: WatchPortfolio | undefined;
+    await serviceHost.use({
+      name: "live-garden-credits",
+      inject: ["files", "projections", "city", "clock"],
+      apply(inner) {
+        const sandboxCtx = facade(inner) as unknown as Ctx;
+        const sites = cell({ people: new Map(), names: new Map([[data.ME, "ada"]]), featured: [] } as unknown as GardenSlice);
+        liveWatch = gardenCredits(sandboxCtx, data.CITY, sites).watchPortfolio;
+      },
+    });
+    expect(liveWatch).toBeTypeOf("function");
+
+    const { model } = modelOf([{ ...EXHIBIT, kind: "static", site: null, uploadSrc: "/site/" }]);
+    const { app, frame } = await up({ ...model, watchPortfolio: liveWatch as WatchPortfolio });
+    await app;
+    root?.layout.page({ key: "garden", prefixes: ["/garden"], title: () => "Garden", draws: () => [{ key: "garden", sub: "" }] });
+    act(() => root?.layout.go("/garden"));
+    await vi.waitFor(() => expect(frame.box.querySelector(".gh-card-mine .gh-visit-btn")).not.toBeNull());
+
+    const subscribeAuthorIframe = async (): Promise<MessagePort> => {
+      const iframe = await vi.waitFor(() => {
+        const el = frame.box.querySelector<HTMLIFrameElement>("iframe.dr-plot-frame");
+        if (!el) throw new Error("missing author iframe");
+        return el;
+      });
+      let port: MessagePort | undefined;
+      Object.defineProperty(iframe, "contentWindow", {
+        configurable: true,
+        value: {
+          postMessage(_type: string, _origin: string, ports: MessagePort[]) {
+            port = ports[0];
+          },
+        },
+      });
+      await act(async () => {
+        iframe.dispatchEvent(new Event("load"));
+      });
+      if (!port) throw new Error("missing portfolio port");
+      const ready = new Promise<void>((resolveReady) => {
+        if (port) port.onmessage = () => resolveReady();
+      });
+      port.postMessage("subscribe");
+      await ready;
+      return port;
+    };
+
+    await act(async () => (frame.box.querySelector(".gh-card-mine .gh-visit-btn") as HTMLElement).click());
+    const firstPort = await subscribeAuthorIframe();
+    expect(activeWatchers).toBe(1);
+
+    const returnBtn = frame.box.querySelector<HTMLAnchorElement>('a.dr-garden-return[href="/garden"]');
+    expect(returnBtn).not.toBeNull();
+    await act(async () => returnBtn?.click());
+    await vi.waitFor(() => expect(location.pathname).toBe("/garden"));
+    expect(frame.box.querySelector("[data-slot-error]")).toBeNull();
+    expect(frame.box.querySelector(".gh-shell")).not.toBeNull();
+    expect(activeWatchers).toBe(0);
+    firstPort.close();
+
+    await act(async () => (frame.box.querySelector(".gh-card-mine .gh-visit-btn") as HTMLElement).click());
+    const secondPort = await subscribeAuthorIframe();
+    expect(activeWatchers).toBe(1);
+
+    await act(async () => {
+      history.replaceState({ y: 0 }, "", "/garden");
+      window.dispatchEvent(new PopStateEvent("popstate", { state: { y: 0 } }));
+    });
+    await vi.waitFor(() => expect(location.pathname).toBe("/garden"));
+    expect(frame.box.querySelector("[data-slot-error]")).toBeNull();
+    expect(frame.box.querySelector(".gh-shell")).not.toBeNull();
+    expect(activeWatchers).toBe(0);
+    secondPort.close();
+  } finally {
+    await serviceHost.fiber.dispose();
   }
 });
