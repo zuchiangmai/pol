@@ -5,6 +5,15 @@ type Json = null | boolean | number | string | readonly Json[] | { readonly [key
 /** Separator forbidden inside row IDs. */
 export const ROW_ID_SEP = ":";
 
+/** Whether `name` identifies the built-in group component. */
+export function isGroupName(name: unknown): boolean {
+  return name === "group" || name === "@cordisjs/group";
+}
+
+function isGroupRow(row: { readonly group?: unknown; readonly name?: unknown }): boolean {
+  return row.group === true || isGroupName(row.name);
+}
+
 /** One row of a tree, in the shape the Cordis spec host takes. A group's config is its rows. */
 export interface Row {
   readonly id: string;
@@ -27,26 +36,41 @@ export interface RowIssue {
 
 /** Validates one row (and its nested group rows when `deep` is true). */
 export function validateRow(options: unknown, deep = false): RowIssue[] {
+  return validateRowWithIds(options, deep, new Set<string>());
+}
+
+function validateRowWithIds(options: unknown, deep: boolean, seenIds: Set<string>): RowIssue[] {
   if (!isObject(options)) return [{ message: "entry must be an object", path: [] }];
   const issues: RowIssue[] = validateSpecConfig(options).map((issue) => ({
     message: issue.message,
     path: (issue.path ?? []).map((seg) => (typeof seg === "object" && seg !== null && "key" in seg ? seg.key : seg)),
   }));
-  if (typeof options.id === "string" && options.id.includes(ROW_ID_SEP)) {
-    issues.push({ message: `id must not contain "${ROW_ID_SEP}"`, path: ["id"] });
+  if (typeof options.id === "string" && options.id !== "") {
+    if (options.id.includes(ROW_ID_SEP)) {
+      issues.push({ message: `id must not contain "${ROW_ID_SEP}"`, path: ["id"] });
+    }
+    if (seenIds.has(options.id)) {
+      issues.push({ message: `duplicate id ${options.id}`, path: ["id"] });
+    } else {
+      seenIds.add(options.id);
+    }
   }
   if (options.group !== undefined && options.group !== null && typeof options.group !== "boolean") {
     issues.push({ message: "group must be a boolean", path: ["group"] });
   }
-  if (options.group === true) {
+  if (isGroupRow(options)) {
     if (!Array.isArray(options.config)) {
       issues.push({ message: "config must be an array", path: ["config"] });
     } else if (deep) {
-      options.config.forEach((child, index) => {
-        for (const sub of validateRow(child, true)) {
+      for (let index = 0; index < options.config.length; index += 1) {
+        const child: unknown = options.config[index];
+        for (const sub of validateRowWithIds(child, true, seenIds)) {
           issues.push({ message: sub.message, path: ["config", index, ...sub.path] });
         }
-      });
+        if (isObject(child) && (child.id === undefined || child.id === null)) {
+          issues.push({ message: "id is required", path: ["config", index, "id"] });
+        }
+      }
     }
   }
   return issues;
@@ -106,14 +130,14 @@ export function compose(layers: readonly Layer[]): Composition {
       switch (patch.op) {
         case "config":
           refuseExpressions(patch.config, where);
-          if (slot.row.group) throw new ConfigError(`${where}: ${patch.id} is a group; insert or change its rows instead`);
+          if (isGroupRow(slot.row)) throw new ConfigError(`${where}: ${patch.id} is a group; insert or change its rows instead`);
           slot.row.config = structuredClone(patch.config);
           break;
         case "disabled":
           slot.row.disabled = patch.disabled;
           break;
         case "inject":
-          if (slot.row.group) throw new ConfigError(`${where}: ${patch.id} is a group; insert or change its rows instead`);
+          if (isGroupRow(slot.row)) throw new ConfigError(`${where}: ${patch.id} is a group; insert or change its rows instead`);
           slot.row.inject = [...patch.inject];
           break;
         case "intercept":
@@ -141,7 +165,9 @@ export function compose(layers: readonly Layer[]): Composition {
     let siblings = root;
     if (parent !== undefined) {
       const group = index.get(parent)?.row;
-      if (!group?.group || !Array.isArray(group.config)) throw new ConfigError(`row ${row.id} goes into ${parent}, which is not a group`);
+      if (!group || !isGroupRow(group) || !Array.isArray(group.config)) {
+        throw new ConfigError(`row ${row.id} goes into ${parent}, which is not a group`);
+      }
       siblings = group.config as Mutable<Row>[];
     }
     const copy: Mutable<Row> = structuredClone(row) as Mutable<Row>;
@@ -151,7 +177,7 @@ export function compose(layers: readonly Layer[]): Composition {
 
   function remember(row: Mutable<Row>): void {
     index.set(row.id, { row });
-    if (!row.group || !Array.isArray(row.config)) return;
+    if (!isGroupRow(row) || !Array.isArray(row.config)) return;
     for (const child of row.config as Mutable<Row>[]) {
       if (!isObject(child)) throw new ConfigError(`invalid row in ${row.id}: entry must be an object`);
       if (index.has(child.id)) throw new ConfigError(`row ${child.id} is inserted twice`);
@@ -170,7 +196,7 @@ export function dump(composition: Composition): string {
       const from = composition.sources.get(row.id)?.join(" → ") ?? "?";
       const flags = row.disabled ? " (disabled)" : "";
       lines.push(`${pad}${row.id}  ${row.name}${flags}  ← ${from}`);
-      if (row.group && Array.isArray(row.config)) {
+      if (isGroupRow(row) && Array.isArray(row.config)) {
         walk(row.config as Row[], depth + 1);
       } else if (row.config !== undefined) {
         lines.push(`${pad}  config ${JSON.stringify(row.config)}`);
@@ -225,15 +251,20 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function refuseExpressions(value: unknown, where: string): void {
+/** Rejects Cordis expression or raw-value wrappers in user-supplied configuration data. */
+export function refuseExpressions(value: unknown, where: string, seen = new WeakSet<object>()): void {
   if (value === null || typeof value !== "object") return;
+  if (seen.has(value)) return;
+  seen.add(value);
   if (Array.isArray(value)) {
-    for (const item of value) refuseExpressions(item, where);
+    for (const item of value) refuseExpressions(item, where, seen);
     return;
   }
   for (const [key, item] of Object.entries(value)) {
-    if (key === "__jsExpr") throw new ConfigError(`${where}: config holds data, not expressions (__jsExpr)`);
-    refuseExpressions(item, where);
+    if (key === "__jsExpr" || key === "__rawValue") {
+      throw new ConfigError(`${where}: config holds data, not expressions (${key})`);
+    }
+    refuseExpressions(item, where, seen);
   }
 }
 
