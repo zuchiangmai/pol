@@ -54,6 +54,7 @@ import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
 import { createSandboxExecutionEnv, WORKSPACE_ROOT } from "./pi-env.ts";
 import {
   applyConversationTaintScope,
+  createPolDeliveryExtension,
   createPolPhotonImageProcessor,
   PolSessionMetaDoc,
   PolTaintDoc,
@@ -120,6 +121,7 @@ export interface DurableTurnSession {
   outputRecovery?: "reduced" | "stopped";
   toolInterruption?: AgentInterruption;
   readonly verifyReply?: (reply: string) => boolean;
+  readonly verifyYield?: (reply: string) => { readonly ok: boolean; readonly text: string };
   readonly onInput?: (prompt: string, reply?: string, verified?: boolean) => void;
   readonly onTaintTransition?: () => Promise<void> | void;
   parkedApproval?: {
@@ -744,6 +746,18 @@ interface ActiveConversationContext {
   readonly startedCalls: Set<string>;
   readonly availablePolTools: ReadonlyMap<string, AgentTool>;
   previousReply?: string;
+  pendingStepMeta?: {
+    readonly step: number;
+    readonly model: string;
+    readonly tokens: number;
+    readonly usage: ReturnType<AgentAccounting["recordUsage"]>["usage"];
+    readonly cut: boolean;
+  };
+  pendingYieldOutcome?: {
+    readonly ok: boolean;
+    readonly text: string;
+  };
+  verifiedEntryId?: number;
 }
 
 export interface RunDurableTurnOptions {
@@ -773,6 +787,7 @@ export interface DurableTurnResult {
   readonly error?: string;
   readonly conversationId?: number;
   readonly latestEntryId?: number;
+  readonly verifiedEntryId?: number;
 }
 
 const CORE_CODING_TOOL_NAMES = ["read", "write", "edit", "bash", "ls", "tool_search", "codemode"] as const;
@@ -1151,6 +1166,32 @@ class DurableHostCore {
       registry.install(createCodemodeExtension({ sandbox: codemodeSandbox }));
 
       registry.install(
+        createPolDeliveryExtension({
+          verify: (answer, api) => {
+            const active = core.activeConversations.get(api.conversationId);
+            if (!active) return undefined;
+            const { accounting, session } = active;
+            const store = accounting.opts.store;
+            return store.inbox.withRun(session.lease, () => {
+              const reply = extractAssistantText(answer);
+              if (answer.stopReason === "length" || active.pendingStepMeta?.cut) {
+                active.pendingYieldOutcome = { ok: false, text: reply };
+                return undefined;
+              }
+              if (session.verifyYield) {
+                active.pendingYieldOutcome = session.verifyYield(reply);
+              } else if (session.verifyReply) {
+                active.pendingYieldOutcome = { ok: Boolean(reply && session.verifyReply(reply)), text: reply };
+              } else {
+                active.pendingYieldOutcome = { ok: reply.length > 0, text: reply };
+              }
+              return undefined;
+            });
+          },
+        }),
+      );
+
+      registry.install(
         defineExtension({
           name: "pol.runtime",
           tasks: [TerminateAfterApprovalTask, LiveSteerTask],
@@ -1319,8 +1360,10 @@ class DurableHostCore {
                   if (!session.lease || session.lease.jobId !== session.jobId) return undefined;
                   const live = store.inbox.nextLive(session.lease, session.asker);
                   if (!live) return undefined;
-                  const reply = extractAssistantText(answer);
-                  const verified = Boolean(reply && session.verifyReply?.(reply));
+                  const reply = active.pendingYieldOutcome?.text || extractAssistantText(answer);
+                  const verified = active.pendingYieldOutcome
+                    ? active.pendingYieldOutcome.ok
+                    : Boolean(reply && session.verifyReply?.(reply));
                   store.inbox.dispatchLive(session.lease, session.asker, live);
                   delete active.previousReply;
                   session.onInput?.(live.prompt, reply || undefined, verified);
@@ -1447,7 +1490,7 @@ class DurableHostCore {
             };
             const compression = agentChatPurpose(chatReq) === "compression";
 
-            const commitAnswer = (answer: AgentChatAnswer): void => {
+            const commitAnswer = (answer: AgentChatAnswer, willRetry = false): void => {
               if (answer.cut) session.interruption = new AgentInterruption("output");
               else if (!compression) delete session.interruption;
               session.stepsUsed += 1;
@@ -1456,26 +1499,20 @@ class DurableHostCore {
               session.tokensUsed += used;
               const toolCalls = answer.cut ? [] : normalizeAnswerToolCalls(answer.calls);
               if (!compression) {
+                delete active.verifiedEntryId;
+                if (!willRetry) {
+                  active.pendingStepMeta = {
+                    step: session.stepsUsed,
+                    model: answer.model,
+                    tokens: used,
+                    usage,
+                    cut: Boolean(answer.cut),
+                  };
+                }
                 if (!answer.cut && toolCalls.length === 0) active.previousReply = answer.text;
                 else delete active.previousReply;
               }
               const now = accounting.now();
-              const explicitGoal = session.lease ? store.receipts.evidence(session.lease).goal.kind !== "answer" : false;
-              const awaitingVerification = Boolean(session.lease && toolCalls.length === 0 && (store.recap(session.jobId) || explicitGoal));
-              store.appendEvent(
-                session.jobId,
-                "assistant",
-                {
-                  step: session.stepsUsed,
-                  text: answer.text,
-                  model: answer.model,
-                  tokens: used,
-                  usage,
-                  calls: toolCalls.length,
-                  ...(awaitingVerification ? { awaitingVerification: true } : {}),
-                },
-                now,
-              );
               store.updateJob(session.jobId, {
                 model: answer.model,
                 stepsUsed: session.stepsUsed,
@@ -1509,7 +1546,7 @@ class DurableHostCore {
                 if (!canRetry) {
                   session.outputRecovery = "stopped";
                 } else {
-                  commitAnswer(answer);
+                  commitAnswer(answer, true);
                   store.inbox.assertCurrent(session.lease);
                   accounting.checkBudget(session.asker);
                   session.outputRecovery = "reduced";
@@ -1940,7 +1977,82 @@ export class PolDurableRunner {
       }
     };
 
+    let observation: Awaited<ReturnType<Harness["observeConversation"]>> | undefined;
     try {
+      observation = await store.inbox.withRun(undefined, () => {
+        let maxProjectedEntryId = 0;
+        return harness
+          .observeConversation(
+            activeConv.id,
+            {
+              advance(call) {
+                if (call.kind !== "value") return;
+                for (const entry of call.value.entries) {
+                  const numericId = Number(entry.id);
+                  if (numericId <= maxProjectedEntryId) continue;
+                  maxProjectedEntryId = numericId;
+                  if (!AssistantEntry.is(entry)) continue;
+                  const msg = entry.model?.[0];
+                  if (msg?.role !== "assistant") continue;
+                  store.inbox.withRun(session.lease, () => {
+                    if (session.lease && !store.inbox.isCurrent(session.lease)) return;
+                    const stepMeta = activeCtx.pendingStepMeta;
+                    delete activeCtx.pendingStepMeta;
+                    const yieldOutcome = activeCtx.pendingYieldOutcome;
+                    delete activeCtx.pendingYieldOutcome;
+                    const calls = msg.content.filter((block) => block.type === "toolCall");
+                    const rawText = extractAssistantText(msg);
+                    const basePayload = {
+                      entryId: numericId,
+                      step: stepMeta?.step ?? session.stepsUsed,
+                      model: stepMeta?.model ?? msg.model,
+                      tokens: stepMeta?.tokens ?? 0,
+                      ...(stepMeta?.usage ? { usage: stepMeta.usage } : {}),
+                    };
+                    if (calls.length > 0) {
+                      delete activeCtx.verifiedEntryId;
+                      store.appendEvent(
+                        session.jobId,
+                        "assistant",
+                        { ...basePayload, text: rawText, calls: calls.length },
+                        opts.accounting.now(),
+                      );
+                      return;
+                    }
+                    if (msg.stopReason === "length" || stepMeta?.cut) {
+                      delete activeCtx.verifiedEntryId;
+                      store.appendEvent(
+                        session.jobId,
+                        "assistant",
+                        { ...basePayload, text: rawText, calls: 0, awaitingVerification: true },
+                        opts.accounting.now(),
+                      );
+                      return;
+                    }
+                    if (yieldOutcome?.ok) {
+                      activeCtx.verifiedEntryId = numericId;
+                      store.appendEvent(
+                        session.jobId,
+                        "assistant",
+                        { ...basePayload, text: yieldOutcome.text, calls: 0, verified: true },
+                        opts.accounting.now(),
+                      );
+                      return;
+                    }
+                    delete activeCtx.verifiedEntryId;
+                  });
+                }
+              },
+              end() {},
+            },
+            BACKGROUND_CONTEXT,
+          )
+          .then((obs) => {
+            maxProjectedEntryId = Number(obs.value.entries.at(-1)?.id ?? 0);
+            return obs;
+          });
+      });
+
       const submission = await store.inbox.withRun(undefined, () =>
         activeConv.submit(
           {
@@ -2013,8 +2125,10 @@ export class PolDurableRunner {
         ...(failure ? { interruption: failure, error: failure.message } : {}),
         conversationId: Number(activeConv.id),
         ...(latestEntryId !== undefined ? { latestEntryId: Number(latestEntryId) } : {}),
+        ...(activeCtx.verifiedEntryId !== undefined ? { verifiedEntryId: activeCtx.verifiedEntryId } : {}),
       };
     } finally {
+      observation?.detach();
       clearTimeout(timer);
       delete session.onSubagents;
       children.abort();

@@ -306,6 +306,8 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   let sawAnyPromptOrTurn = false;
   let sawAssistantBubble = false;
   let fallbackText = detail.text?.trim();
+  const assistantTurnIndexByEntryId = new Map<string, number>();
+  let lastTurnAssistantText: string | undefined;
   let pendingAssistant:
     | { readonly seq: number; readonly at: number; readonly text: string; readonly citations: readonly DemosWebCitation[] }
     | undefined;
@@ -330,6 +332,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
     if (ev.kind === "question" || ev.kind === "approval_req") {
       pendingAssistant = undefined;
+      lastTurnAssistantText = undefined;
       const payload = parseEventJson(ev.data);
       const question = ev.kind === "question" ? payload : payload?.question;
       if (isPlainRecord(question) && typeof question.callId === "string") {
@@ -352,6 +355,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       const answer = typeof payload.answer === "string" ? payload.answer : "";
       if (!answer && payload.allow !== false) continue;
       completedQuestions.add(callId);
+      lastTurnAssistantText = undefined;
       turns.push({
         id: `question-${ev.seq}`,
         kind: "ask_card",
@@ -369,6 +373,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
     if (ev.kind === "routine") {
       pendingAssistant = undefined;
+      lastTurnAssistantText = undefined;
       segmentCitationUrls = new Set<string>();
       const payload = parseEventJson(ev.data);
       draftingRecap = isPlainRecord(payload?.recap);
@@ -401,6 +406,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       if (!handoff) continue;
       if (handoff.direction === "incoming") {
         pendingAssistant = undefined;
+        lastTurnAssistantText = undefined;
         segmentCitationUrls = new Set<string>();
       }
       turns.push(handoff);
@@ -420,6 +426,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       const visibleText = botPreviewText(meta.text);
       if (!visibleText && meta.attachments.length === 0 && !meta.localContext) continue;
       pendingAssistant = undefined;
+      lastTurnAssistantText = undefined;
       segmentCitationUrls = new Set<string>();
       turns.push({
         id: `${ev.kind}-${ev.seq}-${i}`,
@@ -440,6 +447,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
     if (ev.kind === "tool_call") {
       pendingAssistant = undefined;
+      lastTurnAssistantText = undefined;
       const payload = parseEventJson(ev.data);
       const input = payload?.input ?? payload?.args;
       if (typeof payload?.callId === "string" && isPlainRecord(input)) {
@@ -565,45 +573,89 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       continue;
     }
 
-    if (ev.kind === "assistant" || ev.kind === "done") {
+    if (ev.kind === "done") {
+      const payload = parseEventJson(ev.data);
+      const text = typeof payload?.text === "string" ? payload.text.trim() : "";
+      if (draftingRecap) {
+        pendingAssistant = undefined;
+        lastTurnAssistantText = undefined;
+        continue;
+      }
+      if (payload?.verified !== true) {
+        if (detail.state !== "done" && text && fallbackText === text) fallbackText = undefined;
+        pendingAssistant = undefined;
+        continue;
+      }
+      const settledText = text || pendingAssistant?.text || "";
+      pendingAssistant = undefined;
+      if (!settledText || settledText === lastTurnAssistantText) {
+        lastTurnAssistantText = undefined;
+        continue;
+      }
+      lastTurnAssistantText = undefined;
+      turns.push({
+        id: `assistant-${ev.seq}-${i}`,
+        kind: "assistant",
+        seq: ev.seq,
+        at: ev.at,
+        text: settledText,
+        streaming: false,
+        citations: currentCitations(),
+      });
+      sawAssistantBubble = true;
+      sawAnyPromptOrTurn = true;
+      continue;
+    }
+
+    if (ev.kind === "assistant") {
       const payload = parseEventJson(ev.data);
       const text = typeof payload?.text === "string" ? payload.text.trim() : "";
       if (!text) continue;
-      if (draftingRecap && (ev.kind === "done" || text === fallbackText)) continue;
-      if (payload?.awaitingVerification === true || (ev.kind === "done" && payload?.verified !== true)) {
+      if (draftingRecap) continue;
+      if (payload?.awaitingVerification === true) {
         if (detail.state !== "done" && fallbackText === text) fallbackText = undefined;
-        if (
-          ev.kind === "assistant" &&
-          payload?.awaitingVerification === true &&
-          detail.state === "running" &&
-          !(typeof payload?.calls === "number" && payload.calls > 0)
-        ) {
+        if (detail.state === "running" && !(typeof payload?.calls === "number" && payload.calls > 0)) {
           pendingAssistant = {
             seq: ev.seq,
             at: ev.at,
             text,
             citations: currentCitations(),
           };
-        } else if (ev.kind === "done") {
-          pendingAssistant = undefined;
         }
         continue;
       }
-      if (ev.kind === "assistant" && typeof payload?.calls === "number" && payload.calls > 0) {
+      if (typeof payload?.calls === "number" && payload.calls > 0) {
         if (fallbackText === text) fallbackText = undefined;
         pendingAssistant = undefined;
         continue;
       }
       pendingAssistant = undefined;
-      turns.push({
-        id: `assistant-${ev.seq}-${i}`,
+      const rawEntryId = payload?.entryId;
+      const entryIdKey =
+        typeof rawEntryId === "number" && Number.isFinite(rawEntryId)
+          ? String(Math.trunc(rawEntryId))
+          : typeof rawEntryId === "string" && rawEntryId.trim() !== ""
+            ? rawEntryId.trim()
+            : undefined;
+      const nextTurn: DemosAssistantTurn = {
+        id: entryIdKey ? `assistant-entry-${entryIdKey}` : `assistant-${ev.seq}-${i}`,
         kind: "assistant",
         seq: ev.seq,
         at: ev.at,
         text,
         streaming: false,
         citations: currentCitations(),
-      });
+      };
+      const existingIndex = entryIdKey !== undefined ? assistantTurnIndexByEntryId.get(entryIdKey) : undefined;
+      if (existingIndex !== undefined) {
+        turns[existingIndex] = nextTurn;
+      } else {
+        if (entryIdKey !== undefined) {
+          assistantTurnIndexByEntryId.set(entryIdKey, turns.length);
+        }
+        turns.push(nextTurn);
+      }
+      lastTurnAssistantText = text;
       sawAssistantBubble = true;
       sawAnyPromptOrTurn = true;
       continue;
@@ -645,6 +697,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
     if (ev.kind === "error" && ev.seq !== terminalFailedSeq && !resumedSeqs.has(ev.seq)) {
       pendingAssistant = undefined;
+      lastTurnAssistantText = undefined;
       const payload = parseEventJson(ev.data);
       const errMsg =
         (typeof payload?.error === "string" && payload.error.trim()) ||

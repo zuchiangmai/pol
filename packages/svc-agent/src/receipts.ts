@@ -307,7 +307,8 @@ export class AgentReceipts {
           .prepare("update agent_checks set result = ? where version = ?")
           .run(JSON.stringify({ ok: true, references: [cid] }), Number(row.version));
         this.store.updateJob(jobId, { state: "done", text, stopReason: null, pending: null, question: null, updatedAt: now });
-        this.store.appendEvent(jobId, "done", { text, verified: true }, now);
+        this.store.appendEvent(jobId, "assistant", { text, calls: 0, verified: true }, now);
+        this.store.appendEvent(jobId, "done", { verified: true }, now);
       });
     }
   }

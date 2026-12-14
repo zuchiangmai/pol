@@ -297,9 +297,18 @@ describe("pi-durable + multi-turn alignment eval suite", () => {
       expect(view.state, ask).toBe("done");
       expect(view.text, ask).toBe(answers.get(ask));
       expect(view.stopReason, ask).toBeUndefined();
-      const assistantEvents = (asArray(view.events) ?? []).map((e) => asObject(e)).filter((e) => e?.kind === "assistant");
-      expect(assistantEvents.length).toBeGreaterThan(0);
-      expect(asObject(JSON.parse(String(assistantEvents.at(-1)?.data ?? "{}")))?.awaitingVerification).toBeUndefined();
+      const rawEvents = (asArray(view.events) ?? []).map((e) => asObject(e));
+      const assistantEvents = rawEvents.filter((e) => e?.kind === "assistant");
+      expect(assistantEvents).toHaveLength(1);
+      const assistantData = asObject(JSON.parse(String(assistantEvents[0]?.data ?? "{}")));
+      expect(typeof assistantData?.entryId).toBe("number");
+      expect(assistantData?.verified).toBe(true);
+      expect(assistantData?.awaitingVerification).toBeUndefined();
+      const doneEvents = rawEvents.filter((e) => e?.kind === "done");
+      expect(doneEvents).toHaveLength(1);
+      const doneData = asObject(JSON.parse(String(doneEvents[0]?.data ?? "{}")));
+      expect(doneData?.verified).toBe(true);
+      expect(doneData?.text).toBeUndefined();
     }
 
     const turn1 = await provider.call("start", { bot: "writer", role: "editor", ask: "写一篇关于早睡的简短草稿", continueBot: true }, ctx);
@@ -312,6 +321,131 @@ describe("pi-durable + multi-turn alignment eval suite", () => {
     expect(turn2.state).toBe("done");
     expect(turn2.text).toBe("推荐《为什么要睡觉》和《昼夜节律密码》。");
     expect(turn2.stopReason).toBeUndefined();
+    const turn2Events = (asArray(turn2.events) ?? []).map((e) => asObject(e));
+    expect(turn2Events.filter((e) => e?.kind === "user")).toHaveLength(3);
+    expect(turn2Events.filter((e) => e?.kind === "assistant")).toHaveLength(3);
+    for (const doneEv of turn2Events.filter((e) => e?.kind === "done")) {
+      expect(asObject(JSON.parse(String(doneEv?.data ?? "{}")))?.text).toBeUndefined();
+    }
+  });
+
+  test("pol.delivery onYield projects one verified AssistantEntry on draft delivery and suppresses unverified draft claims", async () => {
+    const dir = makeTempDir("pol-eval-onyield-");
+    const storage = new Storage(dir);
+    const store = new AgentStore(agentDbPath(dir));
+    const vm = createPiVm(join(dir, "vms"));
+    const sandbox = vm.sandbox();
+    const config = Config({});
+    const { meter } = memoryQuota(() => 500_000).register(agentMeter(config));
+    const tools = new ToolRegistry(
+      createBuiltinTools({ store, storage, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }),
+    );
+    let mode: "unverified" | "verified" = "unverified";
+    let step = 0;
+
+    const { provider, runner, gate } = agentProvider({
+      city: CITY,
+      config,
+      store,
+      storage,
+      meter,
+      tools,
+      getSandbox: () => sandbox,
+      getPublicGateUrl: vm.getPublicGateUrl,
+      keys: new KeyState("mock"),
+      completer: {
+        provider: "Mock",
+        model: "eval-yield",
+        async chat() {
+          step += 1;
+          if (step === 1) {
+            return {
+              text: "",
+              calls: [
+                {
+                  id: `goal_${mode}`,
+                  type: "function",
+                  function: {
+                    name: "pol_declare_goal",
+                    arguments: JSON.stringify({ kind: "draft", expected: "post_article", count: 1 }),
+                  },
+                },
+              ],
+              model: "eval-yield",
+              tokens: 20,
+              cut: false,
+            };
+          }
+          if (mode === "verified" && step === 2) {
+            return {
+              text: "",
+              calls: [
+                {
+                  id: "deliver_1",
+                  type: "function",
+                  function: {
+                    name: "pol_deliver_draft",
+                    arguments: JSON.stringify({
+                      kind: "post_article",
+                      title: "Sleep Rhythm",
+                      summary: "Bedtime consistency notes",
+                      body: JSON.stringify({ text: "Regular bedtime anchors circadian rhythm." }),
+                    }),
+                  },
+                },
+              ],
+              model: "eval-yield",
+              tokens: 30,
+              cut: false,
+            };
+          }
+          return {
+            text: mode === "verified" ? "草稿已生成并可审阅。" : "我已经写好了草稿。",
+            model: "eval-yield",
+            tokens: 20,
+            cut: false,
+          };
+        },
+      },
+      is: () => true,
+      now: () => 30_000,
+    });
+    vm.attach(gate);
+    cleanup.push(async () => {
+      runner.dispose();
+      await sandbox.dispose?.();
+      store.close();
+      storage.close();
+    });
+
+    const ctx = { asker: ALICE, to: CITY };
+    const failedDraft = await provider.call("start", { bot: "writer", role: "editor", ask: "帮我交一篇睡眠草稿" }, ctx);
+    await runner.drain();
+    const failedView = await provider.call("get", { job: String(failedDraft.job), after: 0 }, ctx);
+    expect(failedView.state).toBe("stopped");
+    const failedFinalAssistants = (asArray(failedView.events) ?? [])
+      .map((e) => asObject(e))
+      .filter((e) => e?.kind === "assistant" && asObject(JSON.parse(String(e.data ?? "{}")))?.calls === 0);
+    expect(failedFinalAssistants).toHaveLength(0);
+
+    mode = "verified";
+    step = 0;
+    const okDraft = await provider.call("start", { bot: "writer-ok", role: "editor", ask: "帮我交一篇睡眠草稿" }, ctx);
+    await runner.drain();
+    const okView = await provider.call("get", { job: String(okDraft.job), after: 0 }, ctx);
+    expect(okView.state).toBe("done");
+    const okEvents = (asArray(okView.events) ?? []).map((e) => asObject(e));
+    const okFinalAssistants = okEvents.filter((e) => e?.kind === "assistant" && asObject(JSON.parse(String(e.data ?? "{}")))?.calls === 0);
+    expect(okFinalAssistants).toHaveLength(1);
+    expect(JSON.parse(String(okFinalAssistants[0]?.data ?? "{}"))).toMatchObject({
+      text: "草稿已生成并可审阅。",
+      calls: 0,
+      verified: true,
+      entryId: expect.any(Number),
+    });
+    const okDone = okEvents.filter((e) => e?.kind === "done");
+    expect(okDone).toHaveLength(1);
+    expect(asObject(JSON.parse(String(okDone[0]?.data ?? "{}")))?.text).toBeUndefined();
   });
 
   test("warm standby VM pool claims instantaneously, replenishes cleanly, leaks zero VMs on dispose, and boot timeouts preserve retry message", async () => {

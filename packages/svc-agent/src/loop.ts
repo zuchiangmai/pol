@@ -2350,7 +2350,7 @@ export class AgentRunner {
     if (!verdict.ok) return;
     this.store.receipts.record({ taskId: source.taskId }, verdict);
     this.store.updateJob(source.id, { state: "done", stopReason: null, text: "", updatedAt: at });
-    this.store.appendEvent(source.id, "done", { text: "", verified: true }, at);
+    this.store.appendEvent(source.id, "done", { verified: true }, at);
   }
 
   private async completeJobDone(
@@ -2362,13 +2362,15 @@ export class AgentRunner {
     tokensUsed: number,
     model: string | undefined,
     signal: AbortSignal,
+    alreadyProjected = false,
+    entryId?: number,
   ): Promise<boolean> {
     const saving = this.store.inbox.beginSave(run.lease);
     const current = this.requireAccessible(run.asker, jobId);
     const recap = this.store.recap(jobId);
     let verdict = this.checkDelivery(current, run.lease.taskId, reply);
     const text = recap && verdict.ok ? "Both drafts are ready for review." : reply;
-    if (text.trim() !== "") this.setLiveDraft(jobId, text);
+    if (!alreadyProjected && text.trim() !== "") this.setLiveDraft(jobId, text);
     messages.push({ role: "assistant", content: text });
     const complete = saving && verdict.ok;
     const finalCheckpoint = await this.saveJobCheckpoint(
@@ -2412,8 +2414,20 @@ export class AgentRunner {
         updatedAt: now,
         ...(!pending ? { state: "done", text, stopReason: null, pending: null, question: null } : {}),
       });
-      if (pending && verdict.ok && text.trim() !== "") {
-        this.store.appendEvent(jobId, "assistant", { text, steps: stepsUsed, tokens: tokensUsed, calls: 0, verified: true }, now);
+      if (!alreadyProjected && verdict.ok && text.trim() !== "") {
+        this.store.appendEvent(
+          jobId,
+          "assistant",
+          {
+            ...(entryId !== undefined ? { entryId } : {}),
+            text,
+            steps: stepsUsed,
+            tokens: tokensUsed,
+            calls: 0,
+            verified: true,
+          },
+          now,
+        );
       }
       if (pending && !saving) return "continue";
       this.store.inbox.finish(jobId, "done", now);
@@ -2424,7 +2438,7 @@ export class AgentRunner {
         this.schedule(jobId);
         return "queued";
       }
-      this.store.appendEvent(jobId, "done", { text, steps: stepsUsed, tokens: tokensUsed, verified: true }, now);
+      this.store.appendEvent(jobId, "done", { steps: stepsUsed, tokens: tokensUsed, verified: true }, now);
       this.settleDelegation(jobId, now, text);
       return "done";
     });
@@ -2803,24 +2817,18 @@ export class AgentRunner {
           stepsUsed,
           tokensUsed,
           ...(model !== undefined ? { model } : {}),
-          verifyReply: (reply) => {
+          verifyYield: (reply) => {
             const cur = this.requireAccessible(run.asker, jobId);
             if (editorialRun && (!this.storage || (cur.owner === this.city ? !this.isCoordinator(run.asker) : cur.owner !== run.asker))) {
-              return false;
+              return { ok: false, text: reply };
             }
-            return this.checkDelivery(cur, run.lease.taskId, reply).ok;
+            const verdict = this.checkDelivery(cur, run.lease.taskId, reply);
+            const text = editorialRun && verdict.ok ? "Both drafts are ready for review." : reply;
+            return { ok: verdict.ok, text };
           },
-          onInput: (content, reply, verified) => {
+          onInput: (content, reply) => {
             if (reply) {
               messages.push({ role: "assistant", content: reply });
-              if (verified) {
-                this.store.appendEvent(
-                  jobId,
-                  "assistant",
-                  { text: reply, steps: turnSession.stepsUsed, tokens: turnSession.tokensUsed, calls: 0, verified: true },
-                  this.now(),
-                );
-              }
             }
             messages.push({ role: "user", content });
           },
@@ -2932,7 +2940,21 @@ export class AgentRunner {
             continue;
           }
         }
-        if (await this.completeJobDone(jobId, run, piRes.text, messages, stepsUsed, tokensUsed, model, run.controller.signal)) return;
+        if (
+          await this.completeJobDone(
+            jobId,
+            run,
+            piRes.text,
+            messages,
+            stepsUsed,
+            tokensUsed,
+            model,
+            run.controller.signal,
+            piRes.verifiedEntryId !== undefined,
+            piRes.latestEntryId,
+          )
+        )
+          return;
         job = this.store.getJob(jobId) ?? currentPiJob;
       }
     } catch (err) {
