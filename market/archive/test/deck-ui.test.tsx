@@ -1714,3 +1714,64 @@ test("a default edition received while the retry dialog is open cannot be charge
   await act(async () => buttonNamed(t("Translate"))?.click());
   expect(translateTake).not.toHaveBeenCalled();
 });
+
+test("DeckRead falls back to the complete spoken transcript and lets any reader return to it when every translation track is incomplete", async () => {
+  const saveText = vi.fn();
+  const partialTape: ArcTape = {
+    ...TAPE,
+    segs: [
+      { t: 0, d: 2000, sp: "1", text: "Posture shapes the spine." },
+      { t: 5000, d: 2000, sp: "2", text: "大家能听到吗？" },
+      { t: 45_000, d: 4000, sp: "1", text: "Ergonomics reduces daily strain." },
+    ],
+    langs: new Map([
+      ["en", new Map([[5000, { text: "Can everyone hear me?", of: "大家能听到吗？" }]])],
+      [
+        "zh-Hans",
+        new Map([
+          [0, { text: "体态塑造脊柱。", of: "Posture shapes the spine." }],
+          [45_000, { text: "人体工学减少日常劳损。", of: "Ergonomics reduces daily strain." }],
+        ]),
+      ],
+    ]),
+  };
+  const box = mount(
+    <DeckRead
+      b={{ ...DECK_BLOCK, may: { ...DECK_BLOCK.may, mine: false, flip: false } }}
+      w={{ ...WORLD, me: "did:zu:reader", tapes: new Map([[partialTape.id, partialTape]]) }}
+      face={{ openDeck: async () => STAND_IN_DECK, saveText, at: () => 0, ...prefOf({ tr: "en" }) }}
+      toast={vi.fn()}
+      useFile={() => "blob:mock"}
+      Slide={() => null}
+      t={t}
+    />,
+  );
+  await act(async () => {});
+  expect([...box.querySelectorAll(".ar-dk-sent")].map((x) => x.textContent)).toEqual([
+    "Posture shapes the spine.",
+    "大家能听到吗？",
+    "Ergonomics reduces daily strain.",
+  ]);
+
+  await act(async () => box.querySelector<HTMLButtonElement>('button[aria-label="下载"]')?.click());
+  const textDl = [...document.body.querySelectorAll<HTMLButtonElement>(".ar-dl-item")].find((el) => el.textContent?.includes("下载转写稿"));
+  await act(async () => textDl?.click());
+  expect(saveText).toHaveBeenCalledTimes(1);
+  expect(saveText.mock.calls[0]?.[0]).toContain("Posture shapes the spine.");
+  expect(saveText.mock.calls[0]?.[0]).toContain("Ergonomics reduces daily strain.");
+  expect(saveText.mock.calls[0]?.[0]).not.toContain("…");
+
+  await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+  await act(async () => document.body.querySelector<HTMLButtonElement>('.ar-lang-opt[lang="zh-Hans"]')?.click());
+  expect([...box.querySelectorAll(".ar-dk-sent")].map((x) => x.textContent)).toEqual(["体态塑造脊柱。", "…", "人体工学减少日常劳损。"]);
+
+  await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+  const rawOpt = document.body.querySelector<HTMLButtonElement>(".ar-lang-opt:not([lang])");
+  expect(rawOpt).not.toBeNull();
+  await act(async () => rawOpt?.click());
+  expect([...box.querySelectorAll(".ar-dk-sent")].map((x) => x.textContent)).toEqual([
+    "Posture shapes the spine.",
+    "大家能听到吗？",
+    "Ergonomics reduces daily strain.",
+  ]);
+});

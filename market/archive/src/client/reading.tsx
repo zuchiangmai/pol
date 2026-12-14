@@ -39,7 +39,7 @@ export function useReading(tp: ArcTape | undefined, face: TrPref, deck?: Block, 
   const timed =
     active?.mode === "sync" && (!active.code || versions.has(active.code))
       ? active.code
-      : firstLang(complete.size ? complete : versions, preferred, uiLang()) || translating?.lang || "";
+      : firstLang(complete, preferred, uiLang()) || translating?.lang || "";
   const article =
     active?.mode === "article" && manuscripts.has(active.code) ? active.code : (target ?? firstLang(manuscripts, preferred, uiLang()));
   const choose =
@@ -91,9 +91,10 @@ export function TranslateBar(props: LanguageProps & LanguageTarget): ReactNode {
     w.ai === w.here.id &&
     !!translateTake &&
     (manuscripts ? !block.archived && manuscripts.size > 0 : tp.segs.length > 0 && !tp.reel);
+  const hasComplete = useMemo(() => [...versions.values()].includes(true), [versions]);
   const canInspect = manuscripts
     ? manuscripts.has("") && (block.may.creditArticle?.includes("") || block.by === w.me || block.may.flip)
-    : tp.by === w.me || block?.may.flip;
+    : !hasComplete || tp.by === w.me || block?.may.flip;
   const awaitingOriginal = manuscripts && !block.articles?.has("") && legacyCityPair(block, w.here?.id);
   const needsTranslation = (code: string): boolean =>
     manuscripts

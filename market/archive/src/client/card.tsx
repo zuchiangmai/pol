@@ -228,13 +228,15 @@ export function waveformBars(seed: string, count = 30, tape?: ArcTape): readonly
 export function tracksOf(b: Block, tape: ArcTape | undefined, city?: string): readonly TapeTrack[] {
   const tracks: TapeTrack[] = [];
   const seen = new Set<string>();
-  const push = (rawCode: string, lines: readonly TapeLine[]): void => {
+  const complete = new Set<string>();
+  const push = (rawCode: string, lines: readonly TapeLine[], full: boolean): void => {
     if (!rawCode.trim()) return;
     const clean = lines.filter((l) => l.text.trim() !== "");
     if (clean.length === 0) return;
     const code = normLangCode(rawCode);
     if (seen.has(code)) return;
     seen.add(code);
+    if (full) complete.add(code);
     tracks.push({ code, label: pillLabel(code), lines: clean });
   };
 
@@ -243,12 +245,13 @@ export function tracksOf(b: Block, tape: ArcTape | undefined, city?: string): re
       const translated = trLines(tape, langKey)
         .filter((l) => l.state === "ok" && l.tr.trim() !== "")
         .map((l) => ({ t: l.t, sp: l.sp, text: l.tr.trim() }));
-      push(langKey, translated);
+      push(langKey, translated, translated.length === tape.segs.length);
     }
     if (tape.tr && tape.trText.length > 0 && !tape.langs.has(tape.tr)) {
       push(
         tape.tr,
         tape.trText.map((x) => ({ t: x.t, sp: "", text: x.text.trim() })),
+        false,
       );
     }
   }
@@ -257,11 +260,11 @@ export function tracksOf(b: Block, tape: ArcTape | undefined, city?: string): re
     for (const [langKey, art] of b.articles) {
       if (!isManuscript(art)) continue;
       const paras = art.sections.flatMap((sec) => sec.paragraphs.map((p) => ({ t: p.t, sp: "", text: p.text.trim() })));
-      push(manuscriptLang(b, langKey, city), paras);
+      push(manuscriptLang(b, langKey, city), paras, true);
     }
   }
 
-  const preferred = firstLang(seen, undefined, uiLang());
+  const preferred = firstLang(complete.size ? complete : seen, undefined, uiLang());
   const index = tracks.findIndex((track) => track.code === preferred);
   if (index > 0) tracks.unshift(...tracks.splice(index, 1));
   return tracks;

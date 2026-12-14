@@ -196,6 +196,24 @@ test("the recording preview uses published languages and never guesses the trans
     ]),
   };
   expect(tracksOf(audio, tape).map((track) => track.lines[0]?.text)).toEqual(["Welcome.", "大家好。"]);
+  const partialEnTape = {
+    ...tape,
+    segs: [
+      { t: 0, d: 1000, sp: "", text: "Posture shapes the spine." },
+      { t: 2000, d: 1000, sp: "", text: "大家能听到吗？" },
+    ],
+    langs: new Map([
+      ["en", new Map([[2000, { text: "Can you hear me?", of: "大家能听到吗？" }]])],
+      [
+        "zh-Hans",
+        new Map([
+          [0, { text: "体态塑造脊柱。", of: "Posture shapes the spine." }],
+          [2000, { text: "大家能听到吗？", of: "大家能听到吗？" }],
+        ]),
+      ],
+    ]),
+  };
+  expect(tracksOf(audio, partialEnTape).map((track) => track.code)).toEqual(["zh-Hans", "en"]);
   expect(tracksOf(audio, { ...tape, langs: new Map() })).toEqual([]);
 });
 
