@@ -2,6 +2,7 @@ import init from "@aztec/sqlite3mc-wasm";
 import { type CheckGate, checkGate } from "./db/check-gate.ts";
 import { createHandlers, openPrepared, type PlainFiles, quickCheck } from "./db/handlers.ts";
 import { dirOf, opfsUsable } from "./db/key.ts";
+import { type LockApi, trackReservedLock } from "./db/reserved-lock.ts";
 import { dispatch, type FailCode, type HandlerMap, type InitMsg, isWire, type Reply, transfersOf, type WorkerEvent } from "./db/rpc.ts";
 import { initLibrary, markCleared, rebuildStale } from "./lib/health/db/library.ts";
 import { openWasm, type Sqlite3Like } from "./lib/health/db/wasm.ts";
@@ -16,9 +17,10 @@ interface Pool {
   getFileNames(): string[];
   pauseVfs(): unknown;
 }
-type WithPool = Sqlite3Like & {
-  installOpfsSAHPoolVfs(o: { name: string; directory: string; initialCapacity: number; clearOnInit: boolean }): Promise<Pool>;
-};
+type WithPool = Sqlite3Like &
+  LockApi & {
+    installOpfsSAHPoolVfs(o: { name: string; directory: string; initialCapacity: number; clearOnInit: boolean }): Promise<Pool>;
+  };
 
 const post = (m: WorkerEvent | Reply, transfer: Transferable[] = []) => self.postMessage(m, { transfer });
 const fail = (code: FailCode, detail?: string) => post({ evt: "fail", code, ...(detail === undefined ? {} : { detail }) });
@@ -114,6 +116,7 @@ async function start(uid: string, hexkey: string, check: boolean) {
       clearOnInit: false,
     });
     openPool = pool;
+    trackReservedLock(sqlite3, "health", (n) => pool.unlink(n));
     lap("storage");
     const db = openWasm(sqlite3, { filename: "file:/health.db", hexkey, baseVfs: "health" });
     openDb = db;
