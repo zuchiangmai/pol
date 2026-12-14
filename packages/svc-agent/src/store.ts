@@ -1213,7 +1213,10 @@ export class AgentStore {
       this.insertEventStmt.run(jobId, seq, kind, data, at);
       if (kind === "done") {
         const result = asObject(payload);
-        if (result?.verified === true && typeof result.text === "string") this.handoffs.report(jobId, "done", at, result.text);
+        if (result?.verified === true) {
+          const summary = typeof result.text === "string" ? result.text : (this.getJob(jobId)?.text ?? "");
+          this.handoffs.report(jobId, "done", at, summary);
+        }
       }
       return { seq, kind, data, at };
     });

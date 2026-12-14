@@ -170,3 +170,78 @@ test("historical error events stay visible beneath their user turn when a follow
   expect(failedTurns[3]).toMatchObject({ kind: "status" });
   expect(failedTurns[3]?.kind === "status" ? failedTurns[3].historical : undefined).toBeUndefined();
 });
+
+test("single AssistantEntry projection upserts by entryId, accepts text-free done events, and deduplicates legacy dual-event transcripts", () => {
+  const cityDid = "did:zu:city";
+
+  const singleEntrySnapshot = mergeRemoteTaskSnapshot({
+    jobId: "ag_durable_1",
+    cityDid,
+    now: 2_000,
+    appendEvents: false,
+    remote: {
+      state: "done",
+      steps: 2,
+      tokens: 64,
+      text: "在，有什么需要处理的？",
+      checkpoints: [{ seq: 1, label: "Turn complete", bytes: 312, createdAt: 1_800 }],
+      events: [
+        { seq: 1, kind: "user", at: 1_000, data: JSON.stringify({ text: "在吗" }) },
+        {
+          seq: 2,
+          kind: "assistant",
+          at: 1_500,
+          data: JSON.stringify({ entryId: 12, text: "在，有什么需要", calls: 0, verified: true }),
+        },
+        {
+          seq: 3,
+          kind: "assistant",
+          at: 1_600,
+          data: JSON.stringify({ entryId: 12, text: "在，有什么需要处理的？", calls: 0, verified: true }),
+        },
+        { seq: 4, kind: "checkpoint", at: 1_800, data: JSON.stringify({ seq: 1, label: "Turn complete" }) },
+        { seq: 5, kind: "done", at: 1_900, data: JSON.stringify({ steps: 2, tokens: 64, verified: true }) },
+      ],
+    },
+  });
+  const singleEntryTurns = projectHomeTurns(singleEntrySnapshot);
+  const singleEntryAssistants = singleEntryTurns.filter((turn) => turn.kind === "assistant");
+  expect(singleEntryAssistants).toHaveLength(1);
+  expect(singleEntryAssistants[0]).toMatchObject({
+    id: "assistant-entry-12",
+    text: "在，有什么需要处理的？",
+    streaming: false,
+  });
+
+  const legacyDualSnapshot = mergeRemoteTaskSnapshot({
+    jobId: "ag_93ae552133ec4ff2",
+    cityDid,
+    now: 5_000,
+    appendEvents: false,
+    remote: {
+      state: "done",
+      steps: 2,
+      tokens: 80,
+      text: "在，有什么需要处理的？",
+      checkpoints: [
+        { seq: 4, label: "Turn complete", bytes: 420, createdAt: 1_700 },
+        { seq: 5, label: "Turn complete", bytes: 420, createdAt: 3_700 },
+      ],
+      events: [
+        { seq: 165, kind: "user", at: 1_000, data: JSON.stringify({ text: "在吗" }) },
+        { seq: 166, kind: "assistant", at: 1_500, data: JSON.stringify({ text: "在，有什么需要处理的？", calls: 0 }) },
+        { seq: 167, kind: "checkpoint", at: 1_700, data: JSON.stringify({ seq: 4, label: "Turn complete" }) },
+        { seq: 168, kind: "done", at: 1_900, data: JSON.stringify({ text: "在，有什么需要处理的？", verified: true }) },
+        { seq: 178, kind: "user", at: 3_000, data: JSON.stringify({ text: "在吗" }) },
+        { seq: 179, kind: "assistant", at: 3_500, data: JSON.stringify({ text: "在，有什么需要处理的？", calls: 0 }) },
+        { seq: 180, kind: "checkpoint", at: 3_700, data: JSON.stringify({ seq: 5, label: "Turn complete" }) },
+        { seq: 181, kind: "done", at: 3_900, data: JSON.stringify({ text: "在，有什么需要处理的？", verified: true }) },
+      ],
+    },
+  });
+  const legacyTurns = projectHomeTurns(legacyDualSnapshot);
+  expect(legacyTurns.filter((turn) => turn.kind === "assistant").map((turn) => turn.text)).toEqual([
+    "在，有什么需要处理的？",
+    "在，有什么需要处理的？",
+  ]);
+});
