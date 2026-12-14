@@ -10,7 +10,7 @@ SITE=https://devplc.zuzalu.ink
 NODE_VERSION=v22.23.4
 PNPM_VERSION=11.11.0
 PLC_REPO=https://github.com/zuchiangmai/did-method-zu.git
-PLC_COMMIT=6e06ac43cd02c26e4a1909d32437babdb19aeebf
+PLC_COMMIT=f4b8254203bc8bd492bdb675210e4b88ffdf198a
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 cd "$root"
