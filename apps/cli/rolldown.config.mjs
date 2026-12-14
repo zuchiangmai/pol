@@ -5,6 +5,8 @@ const TREE_SHAKEABLE = /[\\/](?:packages[\\/](?:app-kit|command|contract|zu|boot
 const ENTRY_MAIN = /[\\/](?:apps[\\/]cli[\\/]src[\\/](?:main|suppress-sqlite-warning)|packages[\\/]command[\\/]src[\\/]suggest)\.ts$/;
 const ENTRY_CATALOG = /[\\/](?:packages[\\/]command[\\/]src[\\/]catalog-format|packages[\\/]bundle-cli[\\/]src[\\/]catalog)\.ts$/;
 const DAEMON_CLIENT = /[\\/]packages[\\/]command[\\/]src[\\/]daemon-client\.ts$/;
+const FAST_DISCOVERY =
+  /[\\/](?:packages[\\/]command[\\/]src[\\/](?:disk-discovery|config-store|flags|format|terminal|shaping)\.ts|packages[\\/]contract[\\/]src[\\/]pod\.ts)$/;
 const LAZY_PLUGIN = /[\\/](?:market[\\/][^\\/]+[\\/]src[\\/]|packages[\\/](?:app-[^\\/]+|upgrade)[\\/]src[\\/]commands\.ts$)/;
 const STRICTLY_COLD =
   /[\\/](?:apps[\\/]cli[\\/]src[\\/](?:mcp|daemon|runtime)\.ts|packages[\\/]command[\\/]src[\\/](?:pass|pass-ops|taint|mcp|daemon|agent|svc|host-ops|plugin-dev|completion|keyring-auth|cli-tools)\.ts|packages[\\/]bundle-(?:cli|device)[\\/]src[\\/]modules\.ts|packages[\\/]bundle-cli[\\/]src[\\/]market-bundle\.ts|packages[\\/]profiles[\\/]|packages[\\/]apps[\\/]src[\\/]roster\.ts|packages[\\/]boot[\\/]src[\\/]sandbox[\\/]worker-(?:host|guest)\.ts|packages[\\/](?:app-(?:identity|notes|passport|hall|workshop|push|services|vault|log)|upgrade|places|garden|names|near|pod|views|locale|bundle-(?:host|dev|page))|packages[\\/]app-kit[\\/]src[\\/](?:platform\.ts|kinds[\\/](?:spaces|cohorts|materials|forms|site)\.ts)|packages[\\/]device[\\/]src[\\/](?:node-storage|keys|sync|files|data|link|host-link|confirm|services|env|random|registration|index)\.ts|packages[\\/]zu[\\/]src[\\/](?:vault|login|plc)\.ts|node_modules[\\/](?:@noble[\\/]post-quantum|age-encryption))/;
@@ -123,6 +125,12 @@ export default {
           minSize: 0,
         },
         {
+          name: "fast-discovery",
+          test: (id) => FAST_DISCOVERY.test(id),
+          priority: 36,
+          minSize: 0,
+        },
+        {
           name: "daemon-client",
           test: (id) => DAEMON_CLIENT.test(id),
           priority: 35,
@@ -131,7 +139,12 @@ export default {
         {
           name: "cli-core",
           test: (id) =>
-            !ENTRY_MAIN.test(id) && !ENTRY_CATALOG.test(id) && !DAEMON_CLIENT.test(id) && !LAZY_PLUGIN.test(id) && !STRICTLY_COLD.test(id),
+            !ENTRY_MAIN.test(id) &&
+            !ENTRY_CATALOG.test(id) &&
+            !FAST_DISCOVERY.test(id) &&
+            !DAEMON_CLIENT.test(id) &&
+            !LAZY_PLUGIN.test(id) &&
+            !STRICTLY_COLD.test(id),
           priority: 30,
           minSize: 0,
         },
