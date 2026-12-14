@@ -115,6 +115,27 @@ export async function settle(old: OldIdentity, env: IdentitySide & Pick<Continue
   return { state: "kept", did: held.did, made: choice.kind === "new" };
 }
 
+export type OldResolution =
+  | { readonly state: "restore"; readonly did: string; readonly secret: Uint8Array }
+  | { readonly state: "upgraded"; readonly did: string }
+  | { readonly state: "unupgraded" }
+  | { readonly state: "unknown" };
+
+export async function resolveOld(old: OldIdentity, env: Pick<ContinueEnv, "find" | "isCurrentKey">): Promise<OldResolution> {
+  const pub = await zuPubOf(old);
+  const found = await env.find(old.id, pub);
+  const choice = choose(old.id, pub, found);
+  if (choice.kind === "wait") return { state: "unknown" };
+  if (choice.kind === "taken") return { state: "upgraded", did: choice.did };
+  if (choice.kind === "new") return { state: "unupgraded" };
+  const c = await continueAs(
+    old,
+    found.verified.filter((r) => r.header.by === choice.did),
+  );
+  if (await env.isCurrentKey(c.did, pub)) return { state: "restore", did: c.did, secret: c.secret };
+  return { state: "upgraded", did: c.did };
+}
+
 export async function continueOld(old: OldIdentity, env: ContinueEnv): Promise<Outcome> {
   const settled = await settle(old, env);
   if (settled.state !== "kept") return settled;

@@ -72,7 +72,14 @@ function memStorage(initial: Record<string, string> = {}): WebStorage {
   };
 }
 
-async function page(over: { upgrade?: boolean; keyring?: KeyringKv; onUpgradeKeep?: (fn: (h: unknown) => Promise<void>) => void } = {}) {
+async function page(
+  over: {
+    upgrade?: boolean;
+    keyring?: KeyringKv;
+    onUpgradeKeep?: (fn: (h: unknown) => Promise<void>) => void;
+    resolveOld?: (cityDid: string, old: { readonly id: string }) => Promise<unknown>;
+  } = {},
+) {
   root = new Context();
   if (over.keyring) {
     const kv = over.keyring;
@@ -90,6 +97,7 @@ async function page(over: { upgrade?: boolean; keyring?: KeyringKv; onUpgradeKee
     root.provide("upgrade");
     root.set("upgrade", {
       listOld: async () => olds.list,
+      ...(over.resolveOld ? { resolveOld: over.resolveOld } : {}),
       model: (side: { keep: (h: unknown) => Promise<void> }) => {
         over.onUpgradeKeep?.(side.keep);
         return undefined;
@@ -1298,6 +1306,86 @@ test("create, /receive/city (acceptKeyBytes), and recover all persist pod anchor
     expect(reloads).not.toHaveBeenCalled();
   } finally {
     channel.close();
+    globalThis.localStorage.clear();
+    for (const [k, v] of prevStorage) globalThis.localStorage.setItem(k, v);
+  }
+});
+
+test("already-upgraded V0.2 sibian-os-keys silently restores same-key identity or stays on / instead of popping up /upgrade", async () => {
+  const reloads = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+  vi.stubGlobal("indexedDB", {});
+  const prevStorage = Object.entries(globalThis.localStorage);
+  globalThis.localStorage.clear();
+  try {
+    const secret = randomSecretKey();
+    const did = "did:zu:restored";
+    olds.list = [{ id: "old-restored" }];
+
+    const kvMap = new Map<string, Uint8Array>();
+    const kv: KeyringKv = {
+      get: async (k) => kvMap.get(k),
+      entries: async () => [...kvMap.entries()],
+      put: async (k, v) => void kvMap.set(k, new Uint8Array(v)),
+      delete: async (k) => void kvMap.delete(k),
+      close: () => {},
+    };
+
+    history.replaceState(null, "", "/");
+    globalThis.localStorage.setItem("pol.keyring.hint", "active");
+    globalThis.localStorage.setItem("pol.keyring.did", did);
+    const sameKeyBoot = await page({
+      upgrade: true,
+      keyring: kv,
+      resolveOld: async () => ({ state: "restore", did, secret }),
+    });
+    await vi.waitFor(() => expect(sameKeyBoot.identity().person.person.getSnapshot()?.did).toBe(did));
+    expect(sameKeyBoot.at().path).toBe("/");
+    expect(globalThis.localStorage.getItem("pol.keyring.hint")).toBe("active");
+    expect(globalThis.localStorage.getItem("pol.keyring.did")).toBe(did);
+    expect(reloads).not.toHaveBeenCalled();
+
+    await sameKeyBoot.root.fiber.dispose();
+    root = undefined;
+    document.body.replaceChildren();
+    kvMap.clear();
+    globalThis.localStorage.setItem("pol.keyring.hint", "none");
+    globalThis.localStorage.removeItem("pol.keyring.did");
+
+    const takenKv: KeyringKv = {
+      get: async (k) => kvMap.get(k),
+      entries: async () => [...kvMap.entries()],
+      put: async (k, v) => void kvMap.set(k, new Uint8Array(v)),
+      delete: async (k) => void kvMap.delete(k),
+      close: () => {},
+    };
+    const takenBoot = await page({
+      upgrade: true,
+      keyring: takenKv,
+      resolveOld: async () => ({ state: "upgraded", did: "did:zu:elsewhere" }),
+    });
+    await new Promise<void>((r) => setTimeout(r, 30));
+    expect(takenBoot.at().path).toBe("/");
+    expect(takenBoot.identity().person.person.getSnapshot()).toBeUndefined();
+
+    await takenBoot.root.fiber.dispose();
+    root = undefined;
+    document.body.replaceChildren();
+    globalThis.localStorage.setItem("pol.keyring.hint", "none");
+
+    let online = false;
+    const offlineThenUp = await page({
+      upgrade: true,
+      keyring: takenKv,
+      resolveOld: async () => (online ? { state: "restore", did, secret } : { state: "unknown" }),
+    });
+    await new Promise<void>((r) => setTimeout(r, 30));
+    expect(offlineThenUp.at().path).toBe("/");
+    online = true;
+    offlineThenUp.root.emit("link/state", "up", "down", "https://example.test");
+    await vi.waitFor(() => expect(offlineThenUp.identity().person.person.getSnapshot()?.did).toBe(did));
+    expect(offlineThenUp.at().path).toBe("/");
+  } finally {
+    history.replaceState(null, "", "/");
     globalThis.localStorage.clear();
     for (const [k, v] of prevStorage) globalThis.localStorage.setItem(k, v);
   }

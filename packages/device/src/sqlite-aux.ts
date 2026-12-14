@@ -31,6 +31,7 @@ export const DID_DROP_AFTER_MS = 30 * 24 * 60 * 60_000;
 
 const MOVED_KEY = "idb_moved";
 const MOVED_TEXT = "1";
+const KEYS_CLEARED_KEY = "keys_cleared";
 const MOVED_BLOB = Uint8Array.of(49);
 const FILE_LOT = 250;
 
@@ -649,12 +650,26 @@ export class SqliteKeysCore {
     return rows.map((row) => [String(row.k), asBytes(row.v)] as const);
   }
 
+  private hasEntries(): boolean {
+    return this.sql.stmt("select 1 as ok from kv limit 1").get() !== undefined;
+  }
+
+  isIntentionallyCleared(): boolean {
+    return this.getMeta(KEYS_CLEARED_KEY) === MOVED_TEXT;
+  }
+
   put(key: string, value: Uint8Array): void {
-    this.sql.stmt("insert into kv (k, v) values (?, ?) on conflict (k) do update set v = excluded.v").run(key, value);
+    this.sql.tx(() => {
+      this.sql.stmt("insert into kv (k, v) values (?, ?) on conflict (k) do update set v = excluded.v").run(key, value);
+      this.setMeta(KEYS_CLEARED_KEY, "0");
+    });
   }
 
   delete(key: string): void {
-    this.sql.stmt("delete from kv where k = ?").run(key);
+    this.sql.tx(() => {
+      this.sql.stmt("delete from kv where k = ?").run(key);
+      if (!this.hasEntries()) this.setMeta(KEYS_CLEARED_KEY, MOVED_TEXT);
+    });
   }
 
   batch(puts: readonly (readonly [string, Uint8Array])[], deletes: readonly string[]): void {
@@ -663,6 +678,8 @@ export class SqliteKeysCore {
       const put = this.sql.stmt("insert into kv (k, v) values (?, ?) on conflict (k) do update set v = excluded.v");
       for (const k of deletes) del.run(k);
       for (const [k, v] of puts) put.run(k, v);
+      if (puts.length > 0 || this.hasEntries()) this.setMeta(KEYS_CLEARED_KEY, "0");
+      else if (deletes.length > 0) this.setMeta(KEYS_CLEARED_KEY, MOVED_TEXT);
     });
   }
 
@@ -676,6 +693,7 @@ export class SqliteKeysCore {
         ins.run(k, v);
         copied += 1;
       }
+      if (entries.length > 0 || this.hasEntries()) this.setMeta(KEYS_CLEARED_KEY, "0");
       this.setMeta(MOVED_KEY, MOVED_TEXT);
       return copied;
     });
@@ -690,6 +708,7 @@ export class SqliteKeysCore {
         ins.run(k, v);
         copied += 1;
       }
+      this.setMeta(KEYS_CLEARED_KEY, entries.length === 0 ? MOVED_TEXT : "0");
       this.setMeta(MOVED_KEY, MOVED_TEXT);
       return copied;
     });
@@ -1049,6 +1068,10 @@ function rewriteIdbKeysStore(
   }
 }
 
+function isKeyringDirtyFlag(val: unknown): val is string {
+  return typeof val === "string" && val !== "";
+}
+
 async function reconcileKeyringIdb(
   db: IDBDatabase,
   core: SqliteKeysCore,
@@ -1065,13 +1088,23 @@ async function reconcileKeyringIdb(
       idbDone<IDBValidKey[]>(s.getAllKeys()),
       idbDone<unknown[]>(s.getAll()),
     ]);
-    if (flag === "1") {
+    if (isKeyringDirtyFlag(flag)) {
       const toInsert = normalizeIdbKeyringEntries(rawKeys, rawValues, options.now);
+      const copied = core.replaceAllBatch(toInsert);
       s.delete(IDB_DIRTY_KEY);
       await done;
-      const copied = core.replaceAllBatch(toInsert);
       if (copied > 0) options.progress?.(copied);
       return copied;
+    }
+    if (opfsEntries.length === 0 && !core.isIntentionallyCleared()) {
+      const toInsert = normalizeIdbKeyringEntries(rawKeys, rawValues, options.now);
+      if (toInsert.length > 0) {
+        const copied = core.putMigratedBatch(toInsert);
+        rewriteIdbKeysStore(s, rawKeys, core.entries());
+        await done;
+        if (copied > 0) options.progress?.(copied);
+        return copied;
+      }
     }
     rewriteIdbKeysStore(s, rawKeys, opfsEntries);
     await done;
@@ -1600,7 +1633,7 @@ export async function moveAuxIndexedDb(store: SqliteAuxStore, init: AuxInit, opt
     const targetKey = await importDataCryptoKey(rawKey);
     const targetFp = await aesKeyFingerprint(rawKey);
     const existingDb = await openExistingIdb(options.idb, init.dbName, "items");
-    const usableDb = existingDb && existingDb.objectStoreNames.contains("meta") ? existingDb : undefined;
+    const usableDb = existingDb?.objectStoreNames.contains("meta") ? existingDb : undefined;
     if (existingDb && !usableDb) existingDb.close();
     if (!usableDb) {
       if (opfsItems.length === 0) {

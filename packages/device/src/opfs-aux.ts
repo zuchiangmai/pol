@@ -757,6 +757,12 @@ function idbTx(tx: IDBTransaction): Promise<void> {
   });
 }
 
+let nextKeyringDirtySeq = 1;
+
+function nextDirtyToken(): string {
+  return `1:${nextKeyringDirtySeq++}`;
+}
+
 export interface IndexedKeyringOptions {
   readonly dirtyOnWrite?: boolean | undefined;
   readonly now?: (() => number) | undefined;
@@ -906,7 +912,7 @@ export class IndexedKeyringKv implements KeyringKv {
     const done = idbTx(tx);
     const s = tx.objectStore("keys");
     s.put(decodeForLegacyIdb(key, value), key);
-    if (this.dirtyOnWrite) s.put("1", IDB_DIRTY_KEY);
+    if (this.dirtyOnWrite) s.put(nextDirtyToken(), IDB_DIRTY_KEY);
     await done;
   }
 
@@ -916,7 +922,7 @@ export class IndexedKeyringKv implements KeyringKv {
     const done = idbTx(tx);
     const s = tx.objectStore("keys");
     s.delete(key);
-    if (this.dirtyOnWrite) s.put("1", IDB_DIRTY_KEY);
+    if (this.dirtyOnWrite) s.put(nextDirtyToken(), IDB_DIRTY_KEY);
     await done;
   }
 
@@ -927,34 +933,37 @@ export class IndexedKeyringKv implements KeyringKv {
     const s = tx.objectStore("keys");
     for (const k of deletes) s.delete(k);
     for (const [k, v] of puts) s.put(decodeForLegacyIdb(k, v), k);
-    if (this.dirtyOnWrite) s.put("1", IDB_DIRTY_KEY);
+    if (this.dirtyOnWrite) s.put(nextDirtyToken(), IDB_DIRTY_KEY);
     await done;
   }
 
-  async takeDirtyIfPresent(): Promise<readonly (readonly [string, Uint8Array])[] | undefined> {
+  async readDirtyIfPresent(): Promise<
+    { readonly token: string; readonly entries: readonly (readonly [string, Uint8Array])[] } | undefined
+  > {
     const db = await this.getExistingDb();
     if (!db) return undefined;
     const rtx = db.transaction("keys", "readonly");
     const rdone = idbTx(rtx);
-    const flag = await idbReq<unknown>(rtx.objectStore("keys").get(IDB_DIRTY_KEY));
+    const rs = rtx.objectStore("keys");
+    const [flag, rawKeys, rawValues] = await Promise.all([
+      idbReq<unknown>(rs.get(IDB_DIRTY_KEY)),
+      idbReq<IDBValidKey[]>(rs.getAllKeys()),
+      idbReq<unknown[]>(rs.getAll()),
+    ]);
     await rdone;
-    if (flag !== "1") return undefined;
+    if (typeof flag !== "string" || flag === "") return undefined;
+    return { token: flag, entries: normalizeIdbKeyringEntries(rawKeys, rawValues, this.now()) };
+  }
+
+  async clearDirtyIfToken(token: string): Promise<void> {
+    const db = await this.getExistingDb();
+    if (!db) return;
     const wtx = db.transaction("keys", "readwrite");
     const wdone = idbTx(wtx);
     const ws = wtx.objectStore("keys");
-    const [recheck, rawKeys, rawValues] = await Promise.all([
-      idbReq<unknown>(ws.get(IDB_DIRTY_KEY)),
-      idbReq<IDBValidKey[]>(ws.getAllKeys()),
-      idbReq<unknown[]>(ws.getAll()),
-    ]);
-    if (recheck !== "1") {
-      await wdone;
-      return undefined;
-    }
-    const normalized = normalizeIdbKeyringEntries(rawKeys, rawValues, this.now());
-    ws.delete(IDB_DIRTY_KEY);
+    const recheck = await idbReq<unknown>(ws.get(IDB_DIRTY_KEY));
+    if (recheck === token) ws.delete(IDB_DIRTY_KEY);
     await wdone;
-    return normalized;
   }
 
   async mirrorMutation(puts: readonly (readonly [string, Uint8Array])[], deletes: readonly string[]): Promise<{ readonly dirty: boolean }> {
@@ -965,7 +974,7 @@ export class IndexedKeyringKv implements KeyringKv {
     const done = idbTx(tx);
     const s = tx.objectStore("keys");
     const flag = await idbReq<unknown>(s.get(IDB_DIRTY_KEY));
-    if (flag === "1") {
+    if (typeof flag === "string" && flag !== "") {
       await done;
       return { dirty: true };
     }
@@ -1091,7 +1100,7 @@ export function openKeyringKv(
   const canTryOpfs = options.opfs?.createWorker !== undefined || mayKeepOpfs();
   if (!canTryOpfs) {
     if (keep === "opfs") throw new RangeError("this page has no OPFS Worker storage to keep keys in");
-    const fallback: KeyringKv = idb ? new IndexedKeyringKv(idb, mirrorName) : new MemoryKeyringKv();
+    const fallback: KeyringKv = idb ? new IndexedKeyringKv(idb, mirrorName, { dirtyOnWrite: true }) : new MemoryKeyringKv();
     return {
       get: (k) => fallback.get(k),
       entries: () => fallback.entries(),
@@ -1151,10 +1160,11 @@ export function openKeyringKv(
       const store = await ensure();
       if (closed) throw new Error("KeyringKv is closed");
       if (store === activeOpfs && mirror) {
-        const dirtyEntries = await mirror.takeDirtyIfPresent().catch(() => undefined);
-        if (dirtyEntries) {
+        const dirty = await mirror.readDirtyIfPresent().catch(() => undefined);
+        if (dirty) {
           if (closed) throw new Error("KeyringKv is closed");
-          await activeOpfs.replace(dirtyEntries);
+          await activeOpfs.replace(dirty.entries);
+          await mirror.clearDirtyIfToken(dirty.token).catch(() => undefined);
         }
       }
       if (closed) throw new Error("KeyringKv is closed");

@@ -1298,3 +1298,157 @@ test("openFileDb('auto') reconciles degraded pending-blob writes into OpfsFileDb
     world.dispose();
   }
 });
+
+test("openKeyringKv marks wrapped worker busy-handle ('not allowed') and transient chunk TypeError failures as degraded", async () => {
+  const world = await opfsWorld();
+  vi.stubGlobal("indexedDB", world.idb);
+  try {
+    const base = world.auxEnv(new Page());
+    for (const [idx, message] of [
+      "NoModificationAllowedError: Modifications are not allowed for this document",
+      "InvalidStateError: The object is in an invalid state.",
+      "TypeError: Failed to fetch dynamically imported module",
+    ].entries()) {
+      const kv = openKeyringKv("auto", `pol-keys-busy-${idx}`, {
+        opfs: {
+          ...base,
+          createWorker: () => ({
+            onmessage: null,
+            onerror: null,
+            postMessage() {
+              queueMicrotask(() => {
+                this.onmessage?.(
+                  new MessageEvent<AuxWorkerResponse>("message", {
+                    data: { kind: "init-error", reason: "failed", message },
+                  }),
+                );
+              });
+            },
+            terminate() {},
+          }),
+        },
+      });
+      expect(await kv.entries()).toEqual([]);
+      expect(kv.degraded()).toBe(true);
+      await kv.closeAsync();
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    world.dispose();
+  }
+});
+
+test("openKeyringKv recovers IndexedDB mirror when OPFS keyring opens empty without explicit clear and retains idb_dirty across aborted replace", async () => {
+  const world = await opfsWorld();
+  vi.stubGlobal("indexedDB", world.idb);
+  try {
+    const dbName = "pol-keys-recover-mirror";
+    const ernestDid = "did:zu:ernest";
+    const ernestHeld = { did: ernestDid, secret: randomSecretKey(), saved: 100, used: 100 };
+
+    const emptyFirst = openKeyringKv("auto", dbName, { opfs: world.auxEnv(new Page()) });
+    expect(await emptyFirst.entries()).toEqual([]);
+    await emptyFirst.closeAsync();
+    await vi.waitFor(() => expect(world.auxOpen(dbName)).toBe(0));
+
+    const directIdb = openKeyringKv("indexeddb", dbName);
+    await directIdb.batch?.(
+      [
+        [`account:${ernestDid}`, encodeHeld(ernestHeld)],
+        ["current", encode(ernestDid)],
+      ],
+      [],
+    );
+    await directIdb.closeAsync();
+
+    const reopened = openKeyringKv("auto", dbName, { opfs: world.auxEnv(new Page()) });
+    const cur = await reopened.get("current");
+    expect(cur ? decode(cur) : undefined).toBe(ernestDid);
+    const acc = await reopened.get(`account:${ernestDid}`);
+    expect(acc ? decodeHeld(acc) : undefined).toEqual(ernestHeld);
+    await reopened.closeAsync();
+    await vi.waitFor(() => expect(world.auxOpen(dbName)).toBe(0));
+
+    const dbDirty = "pol-keys-dirty-abort";
+    const bobDid = "did:zu:bob";
+    const bobHeld = { did: bobDid, secret: randomSecretKey(), saved: 200, used: 200 };
+    const tab1Page = new Page();
+    const baseEnv = world.auxEnv(tab1Page);
+    const makeBaseWorker = baseEnv.createWorker;
+    if (!makeBaseWorker) throw new Error("missing worker factory");
+    let failNextReplace = false;
+    const tab1 = openKeyringKv("auto", dbDirty, {
+      opfs: {
+        ...baseEnv,
+        createWorker: () => {
+          const inner = makeBaseWorker();
+          return {
+            get onmessage() {
+              return inner.onmessage;
+            },
+            set onmessage(fn) {
+              inner.onmessage = fn;
+            },
+            get onerror() {
+              return inner.onerror;
+            },
+            set onerror(fn) {
+              inner.onerror = fn;
+            },
+            postMessage(msg) {
+              if (failNextReplace && msg.kind === "rpc" && msg.op === "keys.replace") {
+                failNextReplace = false;
+                queueMicrotask(() => {
+                  inner.onmessage?.(
+                    new MessageEvent<AuxWorkerResponse>("message", {
+                      data: { kind: "reply", id: msg.id, ok: false, message: "simulated reload abort" },
+                    }),
+                  );
+                });
+                return;
+              }
+              inner.postMessage(msg);
+            },
+            terminate() {
+              inner.terminate();
+            },
+          };
+        },
+      },
+    });
+    await tab1.batch?.(
+      [
+        [`account:${ernestDid}`, encodeHeld(ernestHeld)],
+        ["current", encode(ernestDid)],
+      ],
+      [],
+    );
+
+    tab1Page.hidden = true;
+    const degraded = openKeyringKv("auto", dbDirty, {
+      opfs: { ...world.auxEnv(new Page()), startMs: 10_000, helloMs: 60 },
+    });
+    await degraded.batch?.(
+      [
+        [`account:${bobDid}`, encodeHeld(bobHeld)],
+        ["current", encode(bobDid)],
+      ],
+      [],
+    );
+    await degraded.closeAsync();
+
+    tab1Page.hidden = false;
+    failNextReplace = true;
+    await expect(tab1.get("current")).rejects.toThrow(/simulated reload abort/);
+    await tab1.closeAsync();
+    await vi.waitFor(() => expect(world.auxOpen(dbDirty)).toBe(0));
+
+    const nextBoot = openKeyringKv("auto", dbDirty, { opfs: world.auxEnv(new Page()) });
+    const afterAbort = await nextBoot.get("current");
+    expect(afterAbort ? decode(afterAbort) : undefined).toBe(bobDid);
+    await nextBoot.closeAsync();
+  } finally {
+    vi.unstubAllGlobals();
+    world.dispose();
+  }
+});
