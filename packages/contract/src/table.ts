@@ -706,9 +706,28 @@ export function deleteCausalRow(prev: CausalRow | undefined, key: string, at: nu
   return { key, cl: prev.cl + 1, at: Math.max(at, prev.at + 1), cols: {}, body: {} };
 }
 
+function normalizeCausalRow(row: CausalRow): CausalRow {
+  if (!isCausalRowAlive(row)) {
+    return { key: row.key, cl: row.cl, at: row.at, cols: {}, body: {} };
+  }
+  let needsCols = false;
+  for (const col of Object.keys(row.body)) {
+    if (!Object.hasOwn(row.cols, col)) {
+      needsCols = true;
+      break;
+    }
+  }
+  if (!needsCols) return row;
+  const cols: Record<string, number> = { ...row.cols };
+  for (const col of Object.keys(row.body)) {
+    if (!Object.hasOwn(cols, col)) cols[col] = 1;
+  }
+  return { key: row.key, cl: row.cl, at: row.at, cols, body: row.body };
+}
+
 /** Deterministic associative, commutative, idempotent merge of two `CausalRow` states for the same `key`. */
 export function mergeCausalRow(a: CausalRow, b: CausalRow): CausalRow {
-  if (a.cl !== b.cl) return a.cl > b.cl ? a : b;
+  if (a.cl !== b.cl) return normalizeCausalRow(a.cl > b.cl ? a : b);
   if (!isCausalRowAlive(a)) {
     return { key: a.key, cl: a.cl, at: Math.max(a.at, b.at), cols: {}, body: {} };
   }
@@ -733,10 +752,13 @@ export function mergeCausalTables(
   a: Readonly<Record<string, CausalRow>>,
   b: Readonly<Record<string, CausalRow>>,
 ): Record<string, CausalRow> {
-  const out: Record<string, CausalRow> = { ...a };
+  const out: Record<string, CausalRow> = {};
+  for (const [key, row] of Object.entries(a)) {
+    out[key] = normalizeCausalRow(row);
+  }
   for (const [key, row] of Object.entries(b)) {
     const held = out[key];
-    out[key] = held ? mergeCausalRow(held, row) : row;
+    out[key] = held ? mergeCausalRow(held, row) : normalizeCausalRow(row);
   }
   return out;
 }
