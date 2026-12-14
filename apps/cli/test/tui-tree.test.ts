@@ -211,3 +211,131 @@ test("unloading a pending page cancels its work before a replacement opens", asy
   expect(session.current.page.title).toBe("New");
   await replacement.dispose();
 }, 30000);
+
+test("concurrent tuiPages.sync calls serialize cleanly without duplicate page errors or orphaned fibers", async () => {
+  const pages = tree.runtime?.app.ctx.tuiPages;
+  if (!pages) throw new Error("Missing terminal pages");
+  const makeEntry = (listing: string, command: string) => ({
+    app: "ledger",
+    group: "market" as const,
+    title: "Ledger",
+    summary: "Ledger summary",
+    commands: { [command]: { doc: "Run", effect: "read" as const, args: { type: "map" as const } } },
+    installed: { id: "dfbmtmog3yrdofxtudb6tcyzyx", version: "1.0.0", listing },
+    tools: [],
+  });
+  await Promise.all([pages.sync([makeEntry("cid-v1", "one")]), pages.sync([makeEntry("cid-v2", "two")])]);
+  const matching = pages.pages.getSnapshot().filter((page) => page.id === "app:dfbmtmog3yrdofxtudb6tcyzyx");
+  expect(matching).toHaveLength(1);
+  session.menu = session.menuLabels.indexOf("+ Ledger");
+  await session.key("return");
+  expect(session.items.map((item) => item.title)).toEqual(["pol ledger two"]);
+  await pages.sync([]);
+  expect(pages.pages.getSnapshot().filter((page) => page.id === "app:dfbmtmog3yrdofxtudb6tcyzyx")).toHaveLength(0);
+}, 30000);
+
+test("pressing escape or left while a nested item open is pending cancels the open without popping parent history", async () => {
+  const ctx = tree.runtime?.app.ctx;
+  if (!ctx) throw new Error("Missing terminal tree");
+  let started!: () => void;
+  let release!: () => void;
+  const resetGate = () => {
+    const waitStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { waitStarted, gate };
+  };
+  let current = resetGate();
+  const pageFiber = ctx.use(
+    terminalPage({
+      id: "Explorer",
+      order: 15,
+      load: () => ({
+        kind: "list",
+        title: "Level 1 Root",
+        items: [
+          {
+            title: "Enter Level 2",
+            meta: "folder",
+            open: async () => ({
+              kind: "list",
+              title: "Level 2 Folder",
+              items: [
+                {
+                  title: "Slow Level 3 Detail",
+                  meta: "detail",
+                  open: async (signal) => {
+                    started();
+                    await current.gate;
+                    signal.throwIfAborted();
+                    return { kind: "detail", title: "Level 3 Detail", lines: ["Loaded"] };
+                  },
+                },
+              ],
+            }),
+          },
+        ],
+      }),
+    }),
+  );
+  await pageFiber;
+  session.menu = session.menuLabels.indexOf("Explorer");
+  await session.key("return");
+  expect(session.current.page.title).toBe("Level 1 Root");
+  await session.key("return");
+  expect(session.current.page.title).toBe("Level 2 Folder");
+  expect(session.history).toHaveLength(1);
+
+  for (const cancelKey of ["escape", "left"] as const) {
+    current = resetGate();
+    const opening = session.key("return");
+    await current.waitStarted;
+    expect(session.pending).toBeDefined();
+    await session.key(cancelKey);
+    release();
+    await opening;
+    expect(session.inMenu).toBe(false);
+    expect(session.current.page.title).toBe("Level 2 Folder");
+    expect(session.history).toHaveLength(1);
+  }
+  await pageFiber.dispose();
+}, 30000);
+
+test("TerminalTree.subscribe notifies all active subscribers and isolates unsubscription", async () => {
+  const callsA = vi.fn();
+  const callsB = vi.fn();
+  const unsubA = tree.subscribe(callsA);
+  const unsubB = tree.subscribe(callsB);
+  const ctx = tree.runtime?.app.ctx;
+  if (!ctx) throw new Error("Missing terminal tree");
+  const extra = ctx.use(
+    terminalPage({
+      id: "Extra",
+      order: 25,
+      load: () => ({ kind: "detail", title: "Extra", lines: [] }),
+    }),
+  );
+  await extra;
+  await extra.dispose();
+  expect(callsA).toHaveBeenCalled();
+  expect(callsB).toHaveBeenCalled();
+
+  callsA.mockClear();
+  callsB.mockClear();
+  unsubA();
+  const second = ctx.use(
+    terminalPage({
+      id: "ExtraTwo",
+      order: 26,
+      load: () => ({ kind: "detail", title: "ExtraTwo", lines: [] }),
+    }),
+  );
+  await second;
+  await second.dispose();
+  expect(callsA).not.toHaveBeenCalled();
+  expect(callsB).toHaveBeenCalled();
+  unsubB();
+}, 30000);

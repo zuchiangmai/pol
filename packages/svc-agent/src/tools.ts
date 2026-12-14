@@ -2162,8 +2162,11 @@ export class ToolRegistry {
   }
 
   register(tool: AgentTool): () => void {
-    const previous = this.tools.get(tool.name);
-    if (previous instanceof PluginAgentTool || (tool instanceof PluginAgentTool && (previous || this.builtins.has(tool.name)))) {
+    const names = [tool.name, `pol_${tool.name}`, ...(tool.name.startsWith("pol_") ? [tool.name.slice(4)] : [])];
+    if (
+      names.some((name) => this.tools.get(name) instanceof PluginAgentTool) ||
+      (tool instanceof PluginAgentTool && names.some((name) => this.tools.has(name) || this.builtins.has(name)))
+    ) {
       throw new Error(`Agent tool "${tool.name}" is already registered.`);
     }
     if (builtinBindings.has(tool)) this.builtins.add(tool.name);

@@ -633,7 +633,9 @@ export class Session {
         if (this.loadingHome) this.cancel();
         return;
       }
+      const opening = this.pending !== undefined && this.loaded;
       this.cancel();
+      if (opening) return;
       if (this.current.filter) {
         this.current.filter = "";
         this.current.selection = 0;

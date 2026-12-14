@@ -48,8 +48,13 @@ export class PluginAgentTool implements AgentTool {
 
   constructor(city: string, spec: AgentToolRegistration) {
     const { name, plugin, command, capability, who } = spec;
-    if (!isServiceName(plugin) || !/^[a-z][a-z0-9_]{0,58}[a-z0-9]$/.test(name) || !name.startsWith(`${plugin.replaceAll("-", "_")}_`)) {
-      throw new Error("Agent tool names must start with their plugin name and contain only lowercase letters, digits and underscores.");
+    if (
+      !isServiceName(plugin) ||
+      name.length > 60 ||
+      !/^[a-z0-9]+$/.test(name.slice(plugin.length + 1)) ||
+      !name.startsWith(`${plugin.replaceAll("-", "_")}_`)
+    ) {
+      throw new Error("Agent tool names must be the plugin name, an underscore and one word of lowercase letters and digits.");
     }
     if (!WHO.includes(who) || !AI_SUB_CAPABILITIES.includes(capability)) throw new Error("Missing agent tool access policy.");
     if (!isCommandSpec(command) || !command.doc.trim()) throw new Error("A documented command is required.");

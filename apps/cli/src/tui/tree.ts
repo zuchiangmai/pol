@@ -33,6 +33,42 @@ const provider = {
   apply(ctx: Context) {
     const pages = cell<readonly TerminalPage[]>([]);
     const installed = new Map<string, { revision: string; fiber: Fiber }>();
+    let queue: Promise<void> = Promise.resolve();
+    ctx.effect(
+      () => async () => {
+        await queue;
+        installed.clear();
+      },
+      "tui-pages.queue",
+    );
+    const apply = async (entries: readonly AppSchemaEntry[]) => {
+      if (!ctx.fiber.isRunning) return;
+      const next = new Map(entries.flatMap((entry) => (entry.installed ? [[entry.installed.id, entry] as const] : [])));
+      for (const [id, current] of installed) {
+        if (!ctx.fiber.isRunning) return;
+        if (installedRevision(next.get(id)) === current.revision) continue;
+        installed.delete(id);
+        await current.fiber.dispose();
+      }
+      for (const [id, entry] of next) {
+        if (!ctx.fiber.isRunning) return;
+        if (installed.has(id)) continue;
+        const revision = installedRevision(entry);
+        if (!revision) continue;
+        const fiber = ctx.use(terminalPage(installedPage(entry)));
+        try {
+          await fiber;
+        } catch (err) {
+          await fiber.dispose();
+          throw err;
+        }
+        if (!ctx.fiber.isRunning) {
+          await fiber.dispose();
+          return;
+        }
+        installed.set(id, { revision, fiber });
+      }
+    };
     ctx.provide("tuiPages", {
       pages,
       register(page) {
@@ -41,21 +77,10 @@ const provider = {
         pages.set(orderPages([...current, page]));
         return () => pages.set(pages.getSnapshot().filter((other) => other !== page));
       },
-      async sync(entries) {
-        const next = new Map(entries.flatMap((entry) => (entry.installed ? [[entry.installed.id, entry] as const] : [])));
-        for (const [id, current] of installed) {
-          if (installedRevision(next.get(id)) === current.revision) continue;
-          installed.delete(id);
-          await current.fiber.dispose();
-        }
-        for (const [id, entry] of next) {
-          if (installed.has(id)) continue;
-          const revision = installedRevision(entry);
-          if (!revision) continue;
-          const fiber = ctx.use(terminalPage(installedPage(entry)));
-          await fiber;
-          installed.set(id, { revision, fiber });
-        }
+      sync(entries) {
+        const run = queue.then(() => apply(entries));
+        queue = run.catch(() => {});
+        return run;
       },
     } satisfies TerminalPages);
   },
@@ -80,7 +105,7 @@ export class TerminalTree {
   private profile: Device | undefined;
   private tail: Promise<void> = Promise.resolve();
   private stop: (() => void) | undefined;
-  private listener: (() => void) | undefined;
+  private readonly listeners = new Set<() => void>();
   private closed = false;
 
   get runtime() {
@@ -92,10 +117,17 @@ export class TerminalTree {
   }
 
   subscribe(listener: () => void) {
-    this.listener = listener;
+    const entry = () => listener();
+    this.listeners.add(entry);
     return () => {
-      if (this.listener === listener) this.listener = undefined;
+      this.listeners.delete(entry);
     };
+  }
+
+  private notify() {
+    for (const listener of [...this.listeners]) {
+      if (this.listeners.has(listener)) listener();
+    }
   }
 
   private async release() {
@@ -121,8 +153,8 @@ export class TerminalTree {
     });
     this.live = runtime;
     this.profile = options;
-    this.stop = runtime.app.ctx.tuiPages.pages.subscribe(() => this.listener?.());
-    this.listener?.();
+    this.stop = runtime.app.ctx.tuiPages.pages.subscribe(() => this.notify());
+    this.notify();
     return runtime;
   }
 
@@ -146,5 +178,6 @@ export class TerminalTree {
     this.closed = true;
     await this.tail;
     await this.release();
+    this.listeners.clear();
   }
 }

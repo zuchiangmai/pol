@@ -1075,3 +1075,162 @@ test("finished pi job keeps its cloud computer alive briefly for follow-ups, the
     await h.cleanup();
   }
 });
+
+test("plugin tool names belong to one plugin and reject prefix squatting or pol_ alias collisions", async () => {
+  const root = new Context();
+  const registry = new ToolRegistry(createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000 }));
+  const service = new AgentToolsService(root, registry, CITY);
+  const readCommand = (from: string) => ({
+    doc: `Read state from ${from}.`,
+    effect: "read" as const,
+    args: { type: "map" as const },
+    run: async () => ({ ok: true as const, data: { from } }),
+  });
+  try {
+    expect(() =>
+      service.register({
+        plugin: "foo",
+        name: "foo_bar_sync",
+        who: "resident",
+        capability: "records",
+        command: readCommand("foo"),
+      }),
+    ).toThrow("Agent tool names");
+    const removeFooBar = service.register({
+      plugin: "foo-bar",
+      name: "foo_bar_sync",
+      who: "resident",
+      capability: "records",
+      command: readCommand("foo-bar"),
+    });
+    expect(registry.get("foo_bar_sync")).toBeDefined();
+    removeFooBar();
+
+    expect(() =>
+      service.register({
+        plugin: "pol-update",
+        name: "pol_update_plan",
+        who: "resident",
+        capability: "records",
+        command: readCommand("pol-update"),
+      }),
+    ).toThrow("already registered");
+
+    const removePolOps = service.register({
+      plugin: "pol-ops",
+      name: "pol_ops_status",
+      who: "resident",
+      capability: "records",
+      command: readCommand("pol-ops"),
+    });
+    expect(() =>
+      service.register({
+        plugin: "ops",
+        name: "ops_status",
+        who: "resident",
+        capability: "records",
+        command: readCommand("ops"),
+      }),
+    ).toThrow("already registered");
+    removePolOps();
+
+    const removeOps = service.register({
+      plugin: "ops",
+      name: "ops_status",
+      who: "resident",
+      capability: "records",
+      command: readCommand("ops"),
+    });
+    expect(() =>
+      service.register({
+        plugin: "pol-ops",
+        name: "pol_ops_status",
+        who: "resident",
+        capability: "records",
+        command: readCommand("pol-ops"),
+      }),
+    ).toThrow("already registered");
+    removeOps();
+  } finally {
+    await root.fiber.dispose();
+  }
+});
+
+test("gate RPC and completions accept pol-* host plugin tools by both canonical and prefixed names", async () => {
+  const root = new Context();
+  const requests: AgentChatRequest[] = [];
+  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-pol-prefix-")), (req) => {
+    requests.push(req);
+    return complete;
+  });
+  try {
+    const service = new AgentToolsService(root, h.tools, CITY);
+    const remove = service.register({
+      plugin: "pol-ops",
+      name: "pol_ops_status",
+      who: "resident",
+      capability: "records",
+      command: {
+        doc: "Read pol-ops status.",
+        effect: "read",
+        args: { type: "map" },
+        run: async () => ({ ok: true, data: { healthy: true } }),
+      },
+    });
+    const { job } = await h.provider.call("start", { ask: "status", plugins: ["pol-ops"], uses: ["records"] }, calendarCaller);
+    await h.runner.drain();
+    const session: GateRunSession = {
+      jobId: String(job),
+      city: CITY,
+      asker: ALICE,
+      owner: ALICE,
+      plugins: ["pol-ops"],
+      allowedTools: new Set(["pol_ops_status"]),
+      is: (asker, who) => asker === ALICE && (who === "resident" || who === "anyone"),
+      slot: "assistant",
+      stepCap: 8,
+      tokenCap: 20_000,
+      defaultStepTokens: 2_000,
+      think: false,
+      signal: new AbortController().signal,
+      stepsUsed: 0,
+      tokensUsed: 0,
+    };
+    const token = h.gate.issueToken(session);
+    const post = (endpoint: string, body: object) =>
+      h.gate.handle(
+        new Request(`https://agent.test/.well-known/pol-agent-gate/${endpoint}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+          body: JSON.stringify(body),
+        }),
+      );
+
+    const prefixed = await post("rpc", { tool: "pol_pol_ops_status", args: {} });
+    expect(prefixed.status).toBe(200);
+    expect(asObject(await prefixed.json())).toEqual({ ok: true, result: { healthy: true } });
+
+    const canonical = await post("rpc", { tool: "pol_ops_status", args: {} });
+    expect(canonical.status).toBe(200);
+    expect(asObject(await canonical.json())).toEqual({ ok: true, result: { healthy: true } });
+
+    const offered = [
+      { type: "function", function: { name: "pol_pol_ops_status" } },
+      { type: "function", function: { name: "pol_ops_status" } },
+    ];
+    const activeChat = await post("v1/chat/completions", { messages: [{ role: "user", content: "Check" }], tools: offered });
+    expect(activeChat.status).toBe(200);
+    const activeNames = (requests.at(-1)?.tools ?? []).map((t) => asObject(asObject(t)?.function)?.name);
+    expect(activeNames).toEqual(["pol_pol_ops_status", "pol_ops_status"]);
+
+    remove();
+    expect((await post("rpc", { tool: "pol_ops_status", args: {} })).status).toBe(403);
+    expect((await post("rpc", { tool: "pol_pol_ops_status", args: {} })).status).toBe(403);
+    const afterUnloadChat = await post("v1/chat/completions", { messages: [{ role: "user", content: "Check again" }], tools: offered });
+    expect(afterUnloadChat.status).toBe(200);
+    expect(requests.at(-1)?.tools).toBeUndefined();
+  } finally {
+    await root.fiber.dispose();
+    await h.cleanup();
+  }
+});
