@@ -21,7 +21,7 @@ Use this skill whenever a task involves raw event audio/video recordings, ZuTalk
 
 When a `.pptx` or `.pdf` presentation accompanies the recording:
 
-1. Run `pol-media-prep deck <path> --out /workspace/work/deck --dpi 150` (or `pol_inspect_deck` for a host CID).
+1. Run `pol-media-prep deck <path> --out /workspace/work/deck --dpi 150`.
 2. Read `/workspace/work/deck/deck-manifest.json` (`slides[].title`, `bullets`, `text`, `notes`) and inspect key `slide-NNN.png` renders with `read`.
 3. Use slide titles, diagrams, proper nouns, and speaker credits as authoritative spelling ground truth when repairing phonetic ASR errors in the transcript.
 

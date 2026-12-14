@@ -10,7 +10,7 @@ Use this skill to turn talks, slide decks, research notes, or multi-file Archive
 
 1. Call `pol_update_plan` first with 4-6 clear editorial steps.
 2. Read all staged files in `/workspace/inputs/` through the final line — never draft from a truncated preview:
-   - For `.pptx` or `.pdf` decks, run `pol-media-prep deck <path> --out /workspace/work/deck --dpi 150` (or `pol_inspect_deck` for host CIDs) to produce crisp `slide-001.png..slide-NNN.png` renders and `deck-manifest.json`.
+   - For `.pptx` or `.pdf` decks, run `pol-media-prep deck <path> --out /workspace/work/deck --dpi 150` to produce crisp `slide-001.png..slide-NNN.png` renders and `deck-manifest.json`.
    - For recordings or `.srt`/`.vtt`/JSON transcripts, follow `recording-materials` (`pol-media-prep audio` + `pol_transcribe_audio` if untranscribed).
    - For `.docx`, `.xlsx`, `.md`, or `.pdf` papers, extract full text via `pol-py` (`docx`, `openpyxl`, `pymupdf`, `pypdf`, `markdown`) or `rg`.
 3. Ground every date, speaker title, handle, venue, and `/archive/...` reference in city records via `pol mcp --compact` (`pol.apps`, `pol.describe`, `pol.call` on `archive.index`, `archive.readRange`, `archive.show`, `events.*`) and gate reads (`pol_event_materials`, `pol_search_records`, `pol_get_record`). Never infer an event date from a filename or invent external links.

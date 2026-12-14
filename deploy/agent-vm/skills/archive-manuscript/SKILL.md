@@ -84,7 +84,7 @@ Inspect exact Archive schemas via `pol mcp --compact` (`pol.describe` with `app:
 1. **Resident Owner Signing (`pol_propose_actions` — preferred for deck blocks & manuscripts)**:
    - Query `pol.call` `archive.channels` / `archive.index` (`kind: "deck"`) to find the existing deck block `id` or target `channel`.
    - Call `pol_propose_actions` with ordered actions:
-     - `archive.addDeck` (if the deck block is not yet in Archive; or use `pol_synthesize_deck_article` when one-shot host blob minting + deck synthesis is desired);
+     - `archive.addDeck` (if the deck block is not yet in Archive);
      - `archive.saveFlips` (`{ "id": "<deckBlockId>", "flips": [...aligned.flips], "end": <durationMs> }`);
      - `archive.saveArticle` (`{ "id": "<deckBlockId>", "lang": "", "markdown": "<full verified markdown>" }`, plus a second `archive.saveArticle` action with `lang: "zh-Hans"` or `"en"` when delivering a bilingual pair).
 2. **Delegated City Pass (`POL_CAP_CID` granting `agent/publish-archive`)**:
