@@ -77,3 +77,26 @@
     font-size: 16px;
   }
 }
+.dm-learning-dot {
+  display: inline-block;
+  margin-inline-start: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-accent);
+  vertical-align: middle;
+}
+.dm-learning .dm-review-options,
+.dm-review-options .dm-drawer-routine-row {
+  padding-inline: 0;
+}
+.dm-review-options summary {
+  font-size: 14px;
+  font-weight: 500;
+}
+.dm-review-options p {
+  font-size: 14px;
+}
+.dm-learning-source .dm-mini-link {
+  flex-shrink: 0;
+}

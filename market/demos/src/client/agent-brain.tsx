@@ -669,6 +669,9 @@ export function AgentBrainDrawer({
           {learning ? (
             <button type="button" className="dm-seg-btn" aria-pressed={!!panel} onClick={() => uiActions.setDrawerTab("learning")}>
               {t("Learning")}
+              {learning.view.suggestions.length > 0 && (
+                <span className="dm-learning-dot" role="img" aria-label={t("Writing Suggestions")} />
+              )}
             </button>
           ) : null}
         </nav>

@@ -14,11 +14,11 @@ import type { LearningView } from "../src/learning-types.ts";
 import type { DemosModel, DemosSnapshot } from "../src/model.ts";
 
 const project = { id: "series", title: "Reading Club", brief: "Share notes", jobs: [] };
-const source = { job: "sample", title: "Reading Notes", linked: false, included: false, example: false, available: true };
+const source = { job: "sample", title: "Reading Notes", linked: false, included: true, example: false, available: true };
 const base: LearningView = {
   bot: "pol",
   revision: "first",
-  enabled: false,
+  enabled: true,
   projects: [project],
   sources: [source],
   suggestions: [],
@@ -192,25 +192,52 @@ test("project edits require a name, preserve a conflicting change and confirm re
   expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "second", type: "remove", id: project.id });
 });
 
-test("review is opt-in, names its sources and separates individual drafts, trials and saved rules", async () => {
+test("reviews are automatic, can be paused for this Bot and allow individual exclusions", async () => {
   const { render, open, click, button, learning, host } = await setup();
   render();
+  await vi.waitFor(() => expect(learning).toHaveBeenCalledExactlyOnceWith({ bot: "pol", revision: "first", type: "refresh" }));
   open();
   await click("Learning");
-  expect(button("Review Edits")?.getAttribute("aria-checked")).toBe("false");
-  await click("Review Edits");
+  const control = button("Pause Review");
+  const info = control?.closest("details");
+  expect(info?.open).toBe(false);
+  expect(info?.parentElement?.lastElementChild).toBe(info);
+  expect(control?.getAttribute("aria-checked")).toBe("false");
+  expect(info?.textContent).toContain("this device");
+  expect(info?.textContent).toContain("two drafts");
+  expect(info?.textContent).toContain("your approval");
+  expect(host.querySelector(".dm-learning-source summary")?.textContent).toBe(source.title);
+  info?.querySelector("summary")?.click();
+  await click("Pause Review");
+  expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "first", type: "review", enabled: false });
+  render({ ...base, enabled: false });
+  expect(control?.getAttribute("aria-checked")).toBe("true");
+  await click("Pause Review");
   expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "first", type: "review", enabled: true });
-  const view = { ...base, enabled: true, revision: "second", current: project.id };
+  render({ ...base, sources: [{ ...source, included: false }] });
+  expect(host.querySelector(".dm-learning-source summary")?.textContent).toContain("Excluded");
+  host.querySelector<HTMLElement>(".dm-learning-source summary")?.click();
+  await click("Restore");
+  expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "first", type: "include", job: source.job });
+});
+
+test("a single link includes a draft in project review and the Learning tab flags suggestions", async () => {
+  const { render, open, click, button, learning, host } = await setup();
+  const view = { ...base, revision: "second", current: project.id, sources: [{ ...source, included: false }] };
   render(view);
-  host.querySelector<HTMLElement>(".dm-learning-source summary bdi")?.closest("summary")?.click();
-  expect(host.querySelector("details[open]")?.textContent).toContain("Link Draft");
+  open();
+  expect(button("Pause Review")?.closest("details")?.textContent).toContain("this project");
+  expect(button("Learning")?.querySelector(".dm-learning-dot")).toBeNull();
+  expect(button("Link Draft")?.closest("details")).toBeNull();
+  expect(button("Set Example")).toBeUndefined();
   await click("Link Draft");
   expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "second", type: "link", job: source.job });
   const linked = { ...source, linked: true };
   render({ ...view, sources: [linked] });
+  expect(host.querySelector(".dm-learning-source summary")?.textContent).toBe(source.title);
+  host.querySelector<HTMLElement>(".dm-learning-source summary")?.click();
   for (const [text, type] of [
     ["Unlink Draft", "unlink"],
-    ["Include", "include"],
     ["Set Example", "example"],
   ] as const) {
     await click(text);
@@ -218,9 +245,10 @@ test("review is opt-in, names its sources and separates individual drafts, trial
   }
   render({
     ...view,
-    sources: [{ ...linked, included: true, example: true }],
+    sources: [{ ...linked, example: true }],
     suggestions: [{ id: "learn", rule: "question", example: false, titles: ["First essay", "Second essay"] }],
   });
+  expect(button("Learning")?.querySelector(".dm-learning-dot")).not.toBeNull();
   expect(host.textContent).toContain("First essay");
   expect(host.textContent).toContain("Second essay");
   expect(host.textContent).toContain("Open with a question.");
@@ -235,6 +263,7 @@ test("review is opt-in, names its sources and separates individual drafts, trial
   await click("Exclude");
   expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "second", type: "exclude", job: source.job });
   render({ ...view, rules: ["quotes"], trial: "idea", undo: true });
+  expect(button("Learning")?.querySelector(".dm-learning-dot")).toBeNull();
   await click("Cancel Trial");
   expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "second", type: "cancel-trial" });
   await click("Disable");
@@ -243,12 +272,12 @@ test("review is opt-in, names its sources and separates individual drafts, trial
   expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "second", type: "undo" });
 });
 
-test("automatic review only checks selected drafts on return, using the latest revision", async () => {
+test("automatic review skips excluded drafts and rechecks on return with the latest revision", async () => {
   const { render, learning } = await setup();
-  render({ ...base, enabled: true });
+  render({ ...base, sources: [{ ...source, included: false }] });
   window.dispatchEvent(new Event("focus"));
   expect(learning).not.toHaveBeenCalled();
-  const selected = { ...base, sources: [{ ...source, included: true }] };
+  const selected = { ...base, enabled: false };
   render(selected);
   document.dispatchEvent(new Event("visibilitychange"));
   expect(learning).not.toHaveBeenCalled();

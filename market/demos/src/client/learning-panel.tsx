@@ -17,7 +17,9 @@ export function useDraftReview(
   panelOpen: boolean,
 ) {
   const active =
-    change && view?.enabled && view.sources.some((source) => source.included) ? JSON.stringify([view.bot, view.current]) : undefined;
+    change && view?.enabled && view.sources.some((source) => source.included && source.available)
+      ? JSON.stringify([view.bot, view.current])
+      : undefined;
   const refresh = useEffectEvent((entering: boolean) => {
     if (!active || !view || (entering && panelOpen)) return;
     return change?.({ type: "refresh", bot: view.bot, revision: view.revision });
@@ -210,19 +212,25 @@ function DraftRow({
 }) {
   const { job, available, included, linked, example } = source;
   const title = source.title !== job && source.title.trim() ? source.title : undefined;
+  if (project && !linked) {
+    return (
+      <div className="dm-learning-source dm-drawer-routine-row">
+        <bdi className="dm-work-main">{title ?? t("Unavailable")}</bdi>
+        {available ? button(t("Link Draft"), { type: "link", job }) : title && <span>{t("Unavailable")}</span>}
+      </div>
+    );
+  }
   return (
     <details className="dm-learning-source">
       <summary>
         <bdi>{title ?? t("Unavailable")}</bdi>
-        {project && linked && <span>{t("Linked")}</span>}
-        {example ? <span>{t("Example")}</span> : included && <span>{t("Included")}</span>}
+        {example ? <span>{t("Example")}</span> : !included && <span>{t("Excluded")}</span>}
         {!available && title && <span>{t("Unavailable")}</span>}
       </summary>
       <div className="dm-acts">
-        {project &&
-          (linked ? button(t("Unlink Draft"), { type: "unlink", job }) : available && button(t("Link Draft"), { type: "link", job }))}
+        {project && button(t("Unlink Draft"), { type: "unlink", job })}
         {available && !example && button(t("Set Example"), { type: "example", job })}
-        {included ? button(t("Exclude"), { type: "exclude", job }) : available && button(t("Include"), { type: "include", job })}
+        {included ? button(t("Exclude"), { type: "exclude", job }) : available && button(t("Restore"), { type: "include", job })}
       </div>
     </details>
   );
@@ -267,35 +275,6 @@ export function LearningPanel({ view, change, disabled, t }: LearningPanelProps)
     <div className="dm-learning" aria-busy={saving}>
       {error && <div role="alert">{error}</div>}
       <ProjectPicker view={view} t={t} disabled={locked} save={save} />
-      <section className="dm-brain-section">
-        <div className="dm-brain-head">
-          <span>{t("This Bot")}</span>
-        </div>
-        <div className="dm-drawer-card">
-          <div className="dm-drawer-routine-row">
-            <span className="dm-work-main">{t("Review Edits")}</span>
-            <button
-              type="button"
-              role="switch"
-              className="dm-switch"
-              aria-checked={view.enabled}
-              aria-label={t("Review Edits")}
-              disabled={locked}
-              onClick={() => void save({ type: "review", enabled: !view.enabled })}
-            >
-              <span className="dm-switch-thumb" />
-            </button>
-          </div>
-          <details className="dm-learning-source">
-            <summary>{t("How It Works")}</summary>
-            <p>
-              {t(
-                "Selected drafts are reviewed on this device. This Bot suggests a style after similar edits to two drafts or a single example you choose.",
-              )}
-            </p>
-          </details>
-        </div>
-      </section>
       {(view.trial || view.rules.length > 0 || view.undo) && (
         <section className="dm-brain-section">
           <div className="dm-brain-head">
@@ -359,6 +338,32 @@ export function LearningPanel({ view, change, disabled, t }: LearningPanelProps)
           <span>{t("No event drafts in Post.")}</span>
         )}
       </section>
+      <details className="dm-learning-source dm-review-options">
+        <summary>
+          {t("How It Works")}
+          {!view.enabled && <span>{t("Paused")}</span>}
+        </summary>
+        <p>
+          {view.current
+            ? t("This Bot reviews event drafts linked to this project on this device.")
+            : t("This Bot reviews your event drafts delivered to Post on this device.")}
+        </p>
+        <p>{t("Similar edits in two drafts or one example can suggest a style. It’s used only with your approval.")}</p>
+        <div className="dm-drawer-routine-row">
+          <span className="dm-work-main">{t("Pause Review")}</span>
+          <button
+            type="button"
+            role="switch"
+            className="dm-switch"
+            aria-checked={!view.enabled}
+            aria-label={t("Pause Review")}
+            disabled={locked}
+            onClick={() => void save({ type: "review", enabled: !view.enabled })}
+          >
+            <span className="dm-switch-thumb" />
+          </button>
+        </div>
+      </details>
     </div>
   );
 }

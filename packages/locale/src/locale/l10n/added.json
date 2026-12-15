@@ -20476,13 +20476,7 @@
       "s": "No Project"
     },
     {
-      "s": "Linked"
-    },
-    {
       "s": "Example"
-    },
-    {
-      "s": "Included"
     },
     {
       "s": "Unlink Draft"
@@ -20497,9 +20491,6 @@
       "s": "Exclude"
     },
     {
-      "s": "Include"
-    },
-    {
       "s": "Settings changed. Check them and try again."
     },
     {
@@ -20509,16 +20500,7 @@
       "s": "Couldn’t save changes. Try again."
     },
     {
-      "s": "This Bot"
-    },
-    {
-      "s": "Review Edits"
-    },
-    {
       "s": "How It Works"
-    },
-    {
-      "s": "Selected drafts are reviewed on this device. This Bot suggests a style after similar edits to two drafts or a single example you choose."
     },
     {
       "s": "Project Style"
@@ -20561,6 +20543,24 @@
     },
     {
       "s": "No event drafts in Post."
+    },
+    {
+      "s": "Excluded"
+    },
+    {
+      "s": "Pause Review"
+    },
+    {
+      "s": "Writing Suggestions"
+    },
+    {
+      "s": "This Bot reviews event drafts linked to this project on this device."
+    },
+    {
+      "s": "This Bot reviews your event drafts delivered to Post on this device."
+    },
+    {
+      "s": "Similar edits in two drafts or one example can suggest a style. It’s used only with your approval."
     }
   ]
 }
