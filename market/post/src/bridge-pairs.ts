@@ -4,11 +4,13 @@ import { type MaterialItem, materialEvent, type PostDraft, type SocialPlatform }
 export const ARTICLE_TARGET_ERROR = "Choose a platform that supports articles.";
 
 export function supportsDraft(draft: PostDraft, platform: SocialPlatform): boolean {
-  return platform === "x" || !recapEdition(draft).edition;
+  const info = recapEdition(draft);
+  return platform === "x" || (!info.edition && !info.lang);
 }
 
 export interface RecapEdition {
   readonly edition?: "story" | "manuscript";
+  readonly lang?: string;
   readonly pairedDraftId?: string;
 }
 
@@ -27,20 +29,40 @@ export function availableDrafts(drafts: readonly PostDraft[]): Map<string, PostD
 }
 
 export function recapEdition(draft: PostDraft, drafts?: ReadonlyMap<string, PostDraft>): RecapEdition {
-  const match = /^(recap-[0-9a-fA-F]+)-(story|manuscript)$/.exec(draft.id);
-  if (!match || draft.format !== "article") return {};
-  const edition = match[2] === "story" ? "story" : "manuscript";
-  const peer = drafts?.get(`${match[1]}-${edition === "story" ? "manuscript" : "story"}`);
-  if (
-    peer?.format !== "article" ||
-    !draft.event ||
-    draft.event !== peer.event ||
-    !draft.from?.length ||
-    draft.from.length !== peer.from?.length ||
-    !draft.from.every((ref, i) => ref && ref === peer.from?.[i])
-  )
-    return { edition };
-  return { edition, pairedDraftId: peer.id };
+  if (draft.format !== "article") return {};
+  const legacy = /^(recap-[0-9a-fA-F]+)-(story|manuscript)$/.exec(draft.id);
+  if (legacy) {
+    const edition = legacy[2] === "story" ? "story" : "manuscript";
+    const peer = drafts?.get(`${legacy[1]}-${edition === "story" ? "manuscript" : "story"}`);
+    if (
+      peer?.format !== "article" ||
+      !draft.event ||
+      draft.event !== peer.event ||
+      !draft.from?.length ||
+      draft.from.length !== peer.from?.length ||
+      !draft.from.every((r, i) => r && r === peer.from?.[i])
+    )
+      return { edition, ...(draft.lang ? { lang: draft.lang } : {}) };
+    return { edition, ...(draft.lang ? { lang: draft.lang } : {}), pairedDraftId: peer.id };
+  }
+  const byLang = /^(recap-[0-9a-fA-F]+)-([A-Za-z][A-Za-z0-9-]*)$/.exec(draft.id);
+  if (!byLang) return draft.lang ? { lang: draft.lang } : {};
+  const prefix = `${byLang[1]}-`;
+  const lang = draft.lang || byLang[2] || "";
+  if (!drafts) return { lang };
+  for (const peer of drafts.values()) {
+    if (peer.id === draft.id || peer.format !== "article" || !peer.id.startsWith(prefix)) continue;
+    if (
+      !draft.event ||
+      draft.event !== peer.event ||
+      !draft.from?.length ||
+      draft.from.length !== peer.from?.length ||
+      !draft.from.every((r, i) => r && r === peer.from?.[i])
+    )
+      continue;
+    return { lang, pairedDraftId: peer.id };
+  }
+  return { lang };
 }
 
 export function archivePairs(materials: readonly MaterialItem[], articleIds: ReadonlySet<string>): ReadonlyMap<string, string> {

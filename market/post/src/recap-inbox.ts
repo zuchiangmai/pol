@@ -3,10 +3,10 @@ import {
   local,
   RECAP_BOT,
   RECAP_TASK_PREFIX,
-  type RecapEdition,
+  type RecapArticleItem,
   type RecapSource,
+  recapArticles,
   recapDelay,
-  recapEditions,
   recapSource,
   s,
 } from "@pol/app-kit";
@@ -45,7 +45,7 @@ function visible(r: Receipt, view: View): boolean {
 
 export function visibleDrafts(drafts: readonly PostDraft[], receipts: ReadonlyMap<string, Receipt>, view: View) {
   const allowed = drafts.filter((d) => {
-    const id = /^recap-([0-9a-f]{32})-(?:story|manuscript)$/.exec(d.id)?.[1];
+    const id = /^recap-([0-9a-f]{32})(?:-[A-Za-z0-9-]+)?$/.exec(d.id)?.[1];
     if (!id) return true;
     const receipt = receipts.get(id);
     return !!receipt && visible(receipt, view);
@@ -67,14 +67,39 @@ interface Expected {
   readonly at?: number;
 }
 
-function recapDraft(source: RecapSource, edition: RecapEdition & { title: string }, seed: PostDraft, at: number): PostDraft {
-  const id = `recap-${source.id}-${edition.edition}`;
-  const blocks = edition.blocks.map((b, i): ArticleBlock => {
+function recapDraft(source: RecapSource, article: RecapArticleItem, seed: PostDraft, at: number): PostDraft {
+  const suffix = article.lang || article.edition || "article";
+  const id = `recap-${source.id}-${suffix}`;
+  const slideRef = source.from[1] ?? source.from[0];
+  const blocks = article.blocks.map((b, i): ArticleBlock => {
     const p =
       b.kind === "image"
-        ? (source.pictures.find((p) => p.cid === b.cid && (b.slide === undefined || p.slide === b.slide)) ??
-          source.pictures.find((p) => p.cid === b.cid))
+        ? (source.pictures.find((item) => item.cid === b.cid && (b.slide === undefined || item.slide === b.slide)) ??
+          source.pictures.find((item) => item.cid === b.cid))
         : undefined;
+    const promoted = b.kind === "image" && !p && b.cid ? article.blobs?.find((item) => item.cid === b.cid) : undefined;
+    const promotedAlt = b.caption || promoted?.alt;
+    const media = p
+      ? { cid: p.cid, mime: p.mime, size: p.size, origin: "archive" as const, fromRef: p.ref, ...(b.caption ? { alt: b.caption } : {}) }
+      : promoted
+        ? {
+            cid: promoted.cid,
+            mime: promoted.mime,
+            ...(promoted.size !== undefined ? { size: Number(promoted.size) } : {}),
+            origin: "archive" as const,
+            ...(slideRef ? { fromRef: slideRef } : {}),
+            ...(promotedAlt ? { alt: promotedAlt } : {}),
+          }
+        : b.kind === "image" && b.cid && b.mime
+          ? {
+              cid: b.cid,
+              mime: b.mime,
+              ...(b.size !== undefined ? { size: b.size } : {}),
+              origin: "archive" as const,
+              ...(slideRef ? { fromRef: slideRef } : {}),
+              ...(b.caption ? { alt: b.caption } : {}),
+            }
+          : undefined;
     return {
       id: `block-${i}`,
       kind: b.kind,
@@ -85,18 +110,16 @@ function recapDraft(source: RecapSource, edition: RecapEdition & { title: string
       ...(b.level ? { level: b.level } : {}),
       ...(b.cite ? { cite: b.cite } : {}),
       ...(p?.slide ? { slide: p.slide } : b.slide ? { slide: b.slide } : {}),
-      ...(p
-        ? { media: { cid: p.cid, mime: p.mime, size: p.size, origin: "archive", fromRef: p.ref, ...(b.caption ? { alt: b.caption } : {}) } }
-        : {}),
+      ...(media ? { media } : {}),
     };
   });
   const draft: PostDraft = {
     ...seed,
     id,
     format: "article",
-    title: edition.title,
-    ...(edition.lead ? { lead: edition.lead } : {}),
-    ...(edition.verbatim && edition.slideCount ? { transcriptSlides: edition.slideCount } : {}),
+    lang: article.lang,
+    title: article.title,
+    ...(article.lead ? { lead: article.lead } : {}),
     blocks,
     event: source.event,
     from: source.from,
@@ -172,7 +195,8 @@ export function recapInbox(
             !summary.bot ||
             summary.state !== "done" ||
             summary.profile !== "writing" ||
-            summary.deliverableCount !== 2 ||
+            !summary.deliverableCount ||
+            summary.deliverableCount < 1 ||
             wanted.get(summary.job)?.id ||
             known.has(summary.job)
           )
@@ -215,8 +239,8 @@ export function recapInbox(
       );
       if (!source && expected.at !== undefined) unrelated.set(job, expected.at);
       if (!source || (expected.id && source.id !== expected.id)) continue;
-      const pair = recapEditions(result.deliverables ?? [], source);
-      if (!pair) continue;
+      const articles = recapArticles(result.deliverables ?? [], source);
+      if (!articles?.length) continue;
       const slot = `recap-${source.id}`;
       const previous = opts.receipts().get(source.id);
       if (previous && (previous.viewer !== viewer || previous.city !== city || (previous.pending && previous.job !== job))) continue;
@@ -236,9 +260,9 @@ export function recapInbox(
       if (!current()) return;
       opts.accept([], staging);
       const fresh: PostDraft[] = [];
-      for (const edition of [pair.story, pair.manuscript]) {
+      for (const article of articles) {
         if (!current()) return;
-        const draft = recapDraft(source, edition, opts.seed(at), at);
+        const draft = recapDraft(source, article, opts.seed(at), at);
         const stored = existing.get(draft.id);
         if (!stored) await DraftStore.put(ctx.data, draft.id, storedDraft(draft));
         fresh.push(stored ? hydrateDraft(stored) : draft);
@@ -269,15 +293,17 @@ export function recapInbox(
         start(next);
       });
   };
-  return async (job?: string, edition?: RecapEdition["edition"]): Promise<{ draftId?: string }> => {
+  return async (job?: string, edition?: string): Promise<{ draftId?: string }> => {
     await opts.ready;
     if (!opts.active()) return {};
     const view = ctx.city.now();
     const match = job && [...opts.receipts().values()].find((r) => visible(r, view) && (r.job === job || r.retries?.includes(job)));
     start(match ? undefined : job);
     if (!match) return {};
-    const draft = (kind: RecapEdition["edition"]) => opts.drafts().find((d) => d.id === `recap-${match.recap}-${kind}` && !d.withdrawn);
-    const draftId = (edition ? draft(edition) : (draft("story") ?? draft("manuscript")))?.id;
+    const prefix = `recap-${match.recap}-`;
+    const draft = (suffix: string) => opts.drafts().find((d) => d.id === `${prefix}${suffix}` && !d.withdrawn);
+    const anyMatch = opts.drafts().find((d) => d.id.startsWith(prefix) && !d.withdrawn);
+    const draftId = (edition ? draft(edition) : (draft("zh-Hans") ?? draft("en") ?? draft("story") ?? anyMatch))?.id;
     return draftId ? { draftId } : {};
   };
 }

@@ -45,21 +45,22 @@ Every illustrated article requires purposeful, verified visuals placed right bes
 
 ## 4. Deliver via `pol_deliver_draft`
 
-- **Staged event-recap sessions** (`/workspace/inputs/session.json`): follow the paired recap contract — deliver Slides + Transcript first (`kind: "post_article"`, `body: {"edition": "manuscript"}`), then the Edited Article (`kind: "post_article"`, `body: {"edition": "story", "lead": "...", "blocks": [...]}` referencing the session's numeric `asset` IDs).
+- **Staged event-recap sessions** (`/workspace/inputs/session.json`): deliver one full-depth, illustrated Edited Article per language edition (`en` and `zh-Hans` on scheduled runs) via `pol_deliver_draft` (`kind: "post_article"`, `body: {"lang": "en" | "zh-Hans", "lead": "...", "blocks": [...]}` and `files` for rendered `work/deck/slide-NNN.png` PNGs). Never submit a raw `edition: "manuscript"` shell or put editorial process notes inside `title` or `lead`.
 - **Standalone illustrated articles**: call `pol_deliver_draft` with:
   - `kind`: `"post_article"`
-  - `title`: specific headline (`<= 300` chars, zero process labels like `"Draft:"`)
+  - `title`: specific headline (`<= 300` chars, zero process labels like `"Draft:"` or `"待审草稿"`)
   - `summary`: 1-2 sentence review summary (`<= 1000` chars)
   - `body`:
     ```json
     {
+      "lang": "en",
       "lead": "Concise 2-4 sentence opening framing the core finding and stakes.",
       "blocks": [
-        { "kind": "image", "mediaPath": "work/deck/slide-003.png", "cover": true, "caption": "..." },
+        { "kind": "image", "mediaPath": "work/deck/slide-003.png", "slide": 3, "cover": true, "caption": "..." },
         { "kind": "heading", "level": 2, "text": "Specific Section Heading" },
-        { "kind": "paragraph", "timeLabel": "4:18", "text": "..." },
+        { "kind": "paragraph", "text": "..." },
         { "kind": "image", "mediaPath": "output/images/architecture.png", "caption": "..." },
-        { "kind": "quote", "timeLabel": "19:42", "text": "Exact verbatim quote.", "cite": "Speaker Name" }
+        { "kind": "quote", "text": "Exact verbatim quote.", "cite": "Speaker Name" }
       ]
     }
     ```

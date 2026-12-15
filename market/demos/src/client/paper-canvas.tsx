@@ -1,4 +1,4 @@
-import { type RecapSource, recapSlidesHref } from "@pol/app-kit";
+import { detectArticleLang, type RecapSource, recapSlidesHref } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
@@ -49,12 +49,27 @@ interface PaperCanvasProps {
   readonly t: DemosTranslator;
 }
 
-function editionsOf(drafts: readonly DemosDeliverable[]) {
-  const editions = drafts.map(({ id, body }) => ({ id, data: parseBodyJson(body) }));
-  const manuscript = editions.find(({ data }) => data?.edition === "manuscript");
-  const article = editions.find(({ data }) => data?.edition === "story");
-  if (!manuscript || !article) return;
-  return { manuscript: manuscript.id, article: article.id, verbatim: manuscript.data?.verbatim === true };
+function languageEditionsOf(drafts: readonly DemosDeliverable[]) {
+  const articles = drafts
+    .filter((d) => d.kind === "post_article")
+    .map((d) => {
+      const data = parseBodyJson(d.body);
+      if (data?.edition === "manuscript" || data?.verbatim === true) return undefined;
+      const blocks = Array.isArray(data?.blocks)
+        ? data.blocks.flatMap((b) => {
+            if (!b || typeof b !== "object" || !("kind" in b) || typeof b.kind !== "string") return [];
+            const text = "text" in b && typeof b.text === "string" ? b.text : undefined;
+            return [{ kind: b.kind, ...(text !== undefined ? { text } : {}) }];
+          })
+        : [];
+      const lead = typeof data?.lead === "string" ? data.lead : undefined;
+      const explicitLang = typeof data?.lang === "string" && data.lang.trim() ? data.lang.trim() : undefined;
+      const lang = detectArticleLang(blocks, lead, explicitLang);
+      const label = lang === "zh-Hans" || lang === "zh" ? "中文" : lang === "en" ? "English" : lang || d.title;
+      return { id: d.id, lang, label };
+    })
+    .filter((item): item is { id: string; lang: string; label: string } => item !== undefined);
+  return articles.length > 1 ? articles : undefined;
 }
 
 function Transcript({ text, timeLabel }: { readonly text: string; readonly timeLabel?: string | undefined }) {
@@ -91,8 +106,8 @@ export function PaperCanvasPane({
   onClose,
   t,
 }: PaperCanvasProps): ReactNode {
-  const editions = useMemo(() => (pair ? editionsOf(deliverables) : undefined), [pair, deliverables]);
-  const edition = editions && (deliverable.id === editions.manuscript ? "manuscript" : "story");
+  const editions = useMemo(() => (pair ? languageEditionsOf(deliverables) : undefined), [pair, deliverables]);
+  const edition = editions?.find((item) => item.id === deliverable.id)?.lang;
   const [copied, setCopied] = useState<{ id: string; format: "text" | "markdown" }>();
   const preview = useMemo(() => previewDeliverable(deliverable), [deliverable]);
   const matchingReceipts = receipts.filter((r) => r.job === job && r.deliverableId === deliverable.id);
@@ -119,8 +134,16 @@ export function PaperCanvasPane({
   const slides = article ? preview.transcriptSlides : undefined;
   const deck = slides ? source?.pictures.find((p) => p.slide)?.ref : undefined;
   const partial = slides && preview.kind === "post_article" && preview.blocks.filter((b) => b.kind === "image").length < slides;
+  const rawBody = parseBodyJson(deliverable.body);
+  const isRecapArticle = Boolean(
+    pair && preview.kind === "post_article" && rawBody?.edition !== "manuscript" && rawBody?.verbatim !== true,
+  );
   const hasRecording = source && source.from.length >= 2 && (source.audio || source.transcript || source.parts?.length);
-  const canArchive = canManageCity && !cityClosed && hasRecording && source.pictures.some((p) => p.slide && p.slide > 0);
+  const canArchive =
+    canManageCity &&
+    !cityClosed &&
+    hasRecording &&
+    (source.pictures.some((p) => p.slide && p.slide > 0) || Boolean(source.presentationFile));
 
   return (
     <aside
@@ -148,25 +171,19 @@ export function PaperCanvasPane({
         </div>
 
         {editions ? (
-          <nav className="dm-seg-bar dm-canvas-editions" aria-label={t("Article Edition")}>
-            <button
-              type="button"
-              className="dm-seg-btn"
-              data-edition="manuscript"
-              aria-pressed={edition === "manuscript"}
-              onClick={() => onSelectDeliverable(editions.manuscript)}
-            >
-              {editions.verbatim ? t("Slides + Transcript") : t("Edited Transcript")}
-            </button>
-            <button
-              type="button"
-              className="dm-seg-btn"
-              data-edition="illustrated"
-              aria-pressed={edition === "story"}
-              onClick={() => onSelectDeliverable(editions.article)}
-            >
-              {t("Edited Article")}
-            </button>
+          <nav className="dm-seg-bar dm-canvas-editions" aria-label={t("Language")}>
+            {editions.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="dm-seg-btn"
+                data-lang={item.lang}
+                aria-pressed={item.id === deliverable.id}
+                onClick={() => onSelectDeliverable(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
           </nav>
         ) : article ? (
           <span className="dm-paper-kind">{deliverableKindLabel(deliverable.kind, t)}</span>
@@ -404,9 +421,9 @@ export function PaperCanvasPane({
               </Button>
             ) : null}
 
-            {canArchive && archiveRecap && editions?.article === deliverable.id && preview.kind === "post_article" ? (
+            {canArchive && archiveRecap && isRecapArticle && preview.kind === "post_article" ? (
               <ArchiveRecap
-                key={source.id}
+                key={`${source.id}:${deliverable.id}`}
                 job={job}
                 deliverableId={deliverable.id}
                 article={preview}

@@ -17,20 +17,20 @@ const event = `${me}~session`;
 const from = [`${me}~take`, `${me}~slides`];
 const cid = "bafkreic2zcke23h2mxslnzz5rmr45nwuxvzify5kw6pqw4eh7dujqsp4ju";
 const recap = { id, event, from, transcript: "text", pictures: [{ cid, ref: from[1], mime: "image/png", size: 64, slide: 3 }] };
-const story = [
+const storyEn = [
   { kind: "paragraph", text: "Why the library matters." },
   { kind: "image", cid, caption: "At the door" },
 ];
-const manuscript = [
-  { kind: "paragraph", text: "The speaker opened with a question.", timeLabel: "0:03" },
-  { kind: "quote", text: "Can everyone get in?", timeLabel: "65:45" },
+const storyZh = [
+  { kind: "paragraph", text: "社区图书馆为何重要。" },
+  { kind: "image", cid, caption: "图书馆入口" },
 ];
-const draft = (edition: string, blocks: object[]) => ({
-  id: edition,
-  title: edition,
+const draft = (lang: string, blocks: object[]) => ({
+  id: lang,
+  title: lang,
   kind: "post_article",
-  body: JSON.stringify({ edition, lead: "Introduction", blocks }),
-  summary: edition,
+  body: JSON.stringify({ lang, lead: lang === "zh-Hans" ? "引言" : "Introduction", blocks }),
+  summary: lang,
   createdAt: now,
 });
 const summary = {
@@ -52,7 +52,7 @@ const complete = {
   ...summary,
   tainted: false,
   events: [{ kind: "routine", at: now, seq: 1, data: JSON.stringify({ routineId: "r1", recap }) }],
-  deliverables: [draft("manuscript", manuscript), draft("story", story)],
+  deliverables: [draft("en", storyEn), draft("zh-Hans", storyZh)],
 };
 
 const comms = {
@@ -76,14 +76,14 @@ function editorial(agent: FakeService, coordinator = false) {
 }
 
 function checkBridge(snapshot: PostSnapshot) {
-  const lead = `recap-${id}-story`;
-  const edited = `recap-${id}-manuscript`;
+  const lead = `recap-${id}-zh-Hans`;
+  const edited = `recap-${id}-en`;
   const payload = buildZuPostCityPayload(snapshot);
   expect(payload.drafts).toHaveLength(2);
   expect(payload.drafts).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ id: lead, edition: "story", pairedDraftId: edited, eventId: event, fromRefs: from }),
-      expect.objectContaining({ id: edited, edition: "manuscript", pairedDraftId: lead, eventId: event, fromRefs: from }),
+      expect.objectContaining({ id: lead, lang: "zh-Hans", pairedDraftId: edited, eventId: event, fromRefs: from }),
+      expect.objectContaining({ id: edited, lang: "en", pairedDraftId: lead, eventId: event, fromRefs: from }),
     ]),
   );
   return { lead, edited };
@@ -95,27 +95,27 @@ test("an older recap with a distinct opening photo arrives with a cover, preserv
   const delivery = {
     ...finished,
     events: [{ kind: "routine", at: now, seq: 1, data: JSON.stringify({ manual: true, recap: source }) }],
-    deliverables: [draft("story", [hero, ...story]), draft("manuscript", [{ ...hero, cover: false }, ...manuscript, ...story.slice(-1)])],
+    deliverables: [draft("en", [hero, ...storyEn]), draft("zh-Hans", [{ ...hero, cover: false }, ...storyZh])],
   };
   const { device, snapshot } = editorial(async (method) => (method === "list" ? { jobs: [comms] } : delivery));
   await device.settle();
   const { drafts } = buildZuPostCityPayload(snapshot());
-  const illustrated = drafts.find((d) => d.edition === "story");
-  const talk = drafts.find((d) => d.edition === "manuscript");
-  expect(illustrated?.articleBlocks?.[0]).toMatchObject({ kind: "image", cover: true, assetCids: ["portrait"] });
-  expect(illustrated?.articleBlocks?.at(-1)).toMatchObject({ kind: "image", assetCids: [cid] });
-  expect(talk?.articleBlocks?.some((b) => b.cover)).toBe(false);
+  const english = drafts.find((d) => d.lang === "en");
+  const chinese = drafts.find((d) => d.lang === "zh-Hans");
+  expect(english?.articleBlocks?.[0]).toMatchObject({ kind: "image", cover: true, assetCids: ["portrait"] });
+  expect(english?.articleBlocks?.at(-1)).toMatchObject({ kind: "image", assetCids: [cid] });
+  expect(chinese?.articleBlocks?.some((b) => b.cover)).toBe(false);
   device.dispose();
 });
 
-test("both recap editions keep a distinct cover and full source text from the inbox through an editor save and ZuPost", async () => {
+test("both bilingual recap editions keep a distinct cover and full source text from the inbox through an editor save and ZuPost", async () => {
   const cover = { kind: "image", cid: "banner", cover: true, caption: "Cover by Artist" };
   const opening = { kind: "image", cid, caption: "Opening photo", timeLabel: "0:02" };
   const source = { ...recap, pictures: [...recap.pictures, { cid: cover.cid, ref: from[0], mime: "image/jpeg", size: 500 }] };
   const link = "https://example.org/archive?session=2";
   const chapters = Array.from({ length: 357 }, (_, i) => ({
     kind: "paragraph",
-    text: `Section ${i}. ${"A paragraph of the transcript. ".repeat(3)}`,
+    text: `Section ${i}. ${"A paragraph of the talk. ".repeat(3)}`,
     timeLabel: `${i}:15`,
   }));
   const closing = { kind: "quote", text: `The last question. ${link}`, cite: "Speaker", timeLabel: "357:15" };
@@ -123,26 +123,26 @@ test("both recap editions keep a distinct cover and full source text from the in
     ...finished,
     events: [{ kind: "routine", at: now, seq: 1, data: JSON.stringify({ manual: true, recap: source }) }],
     deliverables: [
-      draft("story", [opening, cover, { kind: "paragraph", text: `Illustrated story. ${link}` }]),
-      draft("manuscript", [cover, opening, ...chapters, closing]),
+      draft("zh-Hans", [opening, cover, { kind: "paragraph", text: `中文精编长文。 ${link}` }]),
+      draft("en", [cover, opening, ...chapters, closing]),
     ],
   };
   const { device, model, drafts, snapshot } = editorial(async (method) => (method === "list" ? { jobs: [comms] } : delivery));
   await device.settle();
   await vi.waitFor(() => expect(drafts()).toHaveLength(2));
   const { edited } = checkBridge(snapshot());
-  const transcript = drafts().find((d) => d.id === edited);
-  if (!transcript) throw new Error("Missing manuscript");
-  expect(transcript.blocks).toHaveLength(360);
-  const doc = blocksToTiptapDoc(transcript.blocks);
-  const blocks = tiptapDocToBlocks(doc, now, transcript.blocks);
+  const english = drafts().find((d) => d.id === edited);
+  if (!english) throw new Error("Missing English edition");
+  expect(english.blocks).toHaveLength(360);
+  const doc = blocksToTiptapDoc(english.blocks);
+  const blocks = tiptapDocToBlocks(doc, now, english.blocks);
   const credits = { creator: [{ name: "Speaker" }], creditText: "Photos by Artist" };
-  await model.saveDraft({ ...transcript, ...credits, title: "Reviewed", blocks });
+  await model.saveDraft({ ...english, ...credits, title: "Reviewed", blocks });
   doc.content?.unshift({ type: "paragraph", content: [{ type: "text", text: "New introduction" }] });
   const oversize = tiptapDocToBlocks(doc, now, blocks);
   expect(await model.commands.update.run({ id: edited, blocks: oversize })).toMatchObject({ ok: false });
   const saved = (await DraftStore.list(device.ctx.data)).find((item) => item.key === edited);
-  if (!saved) throw new Error("Missing saved manuscript");
+  if (!saved) throw new Error("Missing saved edition");
   const local = hydrateDraft(saved.value);
   expect(local.blocks).toHaveLength(360);
   expect(local.blocks?.at(-1)).toMatchObject(closing);
@@ -162,7 +162,7 @@ test("both recap editions keep a distinct cover and full source text from the in
     expect(article.plainText).toContain(link);
   }
   const outgoing = payload.drafts.find((d) => d.id === edited);
-  expect(outgoing).toMatchObject({ ...credits, title: "Reviewed", edition: "manuscript" });
+  expect(outgoing).toMatchObject({ ...credits, title: "Reviewed", lang: "en" });
   expect(outgoing?.articleBlocks).toHaveLength(360);
   expect(outgoing?.articleBlocks?.at(-1)).toEqual(closing);
   expect(drafts().every((d) => !d.segments.length && !d.targets.length)).toBe(true);
@@ -217,7 +217,7 @@ test("only the last routine snapshot can authorize the source references and ima
   await vi.waitFor(() => expect(drafts()).toHaveLength(2));
   for (const draft of buildZuPostCityPayload(snapshot()).drafts) {
     expect(draft.fromRefs).toEqual([latestRef]);
-    if (draft.edition === "story") expect(draft.assets).toMatchObject([{ cid, fromRef: latestRef, mime: "image/webp", size: 123 }]);
+    expect(draft.assets).toMatchObject([{ cid, fromRef: latestRef, mime: "image/webp", size: 123 }]);
   }
 });
 
@@ -250,8 +250,8 @@ test("short-post destinations cannot publish or schedule an article recap as a t
   const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   await model.refreshConnections();
-  const edition = model.sources.studio.getSnapshot().drafts.find((draft) => draft.id.endsWith("-manuscript"));
-  if (!edition) throw new Error("Missing manuscript");
+  const edition = model.sources.studio.getSnapshot().drafts.find((draft) => draft.id.endsWith("-en"));
+  if (!edition) throw new Error("Missing English edition");
   await model.saveDraft({ ...edition, targets: [{ platform: "bsky", owner: "me", account: "writer" }] });
   const invalid = { ok: false, error: { code: "invalid", field: "targets", messageKey: "Choose a platform that supports articles." } };
   expect(await model.commands.publish.run({ id: edition.id })).toMatchObject(invalid);
@@ -295,70 +295,73 @@ function setup(detail: ValueMap, coordinator = true, older = false) {
   return { device, model, calls, drafts: () => model.sources.studio.getSnapshot().drafts.filter((d) => d.id.startsWith("recap-")) };
 }
 
-test("a new recap opens the edited article first and preserves its slides, spoken lines and explicit edition choices", async () => {
-  const spoken = "[0:02] A · Hello!\n[0:06] B · How does it work?";
+test("a new bilingual recap opens the Chinese edition first and preserves slides and explicit language choices", async () => {
   const pictures = [1, 2].map((slide) => ({ ...recap.pictures[0], slide }));
-  const body = {
-    edition: "manuscript",
-    verbatim: true,
-    slideCount: 160,
-    blocks: [
-      { kind: "image", cid, slide: 1 },
-      { kind: "paragraph", text: spoken, timeLabel: "0:02", slide: 1 },
-      { kind: "image", cid, slide: 2 },
-      { kind: "paragraph", text: "[0:15] A · Let’s find out.", timeLabel: "0:15", slide: 2 },
-    ],
-  };
+  const zhBlocks = [
+    { kind: "image", cid, slide: 1, caption: "开场幻灯片" },
+    { kind: "paragraph", text: "第一部分介绍原理。", timeLabel: "0:02", slide: 1 },
+    { kind: "image", cid, slide: 2, caption: "实验数据" },
+    { kind: "paragraph", text: "第二部分展示数据。", timeLabel: "0:15", slide: 2 },
+  ];
   const { model, device, drafts } = setup({
     ...complete,
-    events: [{ kind: "routine", at: now, seq: 1, data: JSON.stringify({ recap: { ...recap, pictures, slideCount: body.slideCount } }) }],
-    deliverables: [draft("story", story), { ...draft("manuscript", []), body: JSON.stringify(body) }],
+    events: [{ kind: "routine", at: now, seq: 1, data: JSON.stringify({ recap: { ...recap, pictures, slideCount: 160 } }) }],
+    deliverables: [draft("en", storyEn), draft("zh-Hans", zhBlocks)],
   });
   await device.settle();
   await vi.waitFor(() => expect(drafts()).toHaveLength(2));
-  const [source, article] = drafts();
-  if (!source || !article) throw new Error("Missing pair");
-  expect(source).toMatchObject({ id: `recap-${id}-manuscript`, transcriptSlides: 160, targets: [] });
-  expect(article).toMatchObject({ id: `recap-${id}-story`, targets: [] });
-  expect(source.blocks?.map((b) => b.slide)).toEqual([1, 1, 2, 2]);
-  expect(source.blocks?.[2]?.media).toMatchObject({ cid, fromRef: from[1] });
-  const roundtrip = tiptapDocToBlocks(blocksToTiptapDoc(source.blocks), now, source.blocks);
-  expect(roundtrip[1]).toMatchObject({ text: spoken, timeLabel: "0:02", slide: 1 });
-  await model.saveDraft({ ...source, title: "Original recording", blocks: roundtrip });
-  const saved = drafts().find((d) => d.id === source.id);
-  if (!saved) throw new Error("Missing source draft");
-  expect(hydrateDraft(storedDraft(saved))).toMatchObject({ transcriptSlides: 160, title: "Original recording" });
-  const select = (edition?: "story" | "manuscript") => model.commands.syncRecaps.run({ job: summary.job, ...(edition ? { edition } : {}) });
-  expect(await select()).toEqual({ ok: true, data: { draftId: article.id } });
-  expect(await select("story")).toEqual({ ok: true, data: { draftId: article.id } });
-  expect(await select("manuscript")).toEqual({ ok: true, data: { draftId: source.id } });
-  await model.deleteDraft(source.id);
-  expect(await select("manuscript")).toEqual({ ok: true, data: {} });
-  expect(await select()).toEqual({ ok: true, data: { draftId: article.id } });
+  const zh = drafts().find((d) => d.id === `recap-${id}-zh-Hans`);
+  const en = drafts().find((d) => d.id === `recap-${id}-en`);
+  if (!zh || !en) throw new Error("Missing bilingual pair");
+  expect(zh).toMatchObject({ id: `recap-${id}-zh-Hans`, lang: "zh-Hans", targets: [] });
+  expect(en).toMatchObject({ id: `recap-${id}-en`, lang: "en", targets: [] });
+  expect(zh.blocks?.map((b) => b.slide)).toEqual([1, 1, 2, 2]);
+  expect(zh.blocks?.[2]?.media).toMatchObject({ cid, fromRef: from[1] });
+  const roundtrip = tiptapDocToBlocks(blocksToTiptapDoc(zh.blocks), now, zh.blocks);
+  expect(roundtrip[1]).toMatchObject({ text: "第一部分介绍原理。", timeLabel: "0:02", slide: 1 });
+  await model.saveDraft({ ...zh, title: "修订版中文稿", blocks: roundtrip });
+  const saved = drafts().find((d) => d.id === zh.id);
+  if (!saved) throw new Error("Missing saved draft");
+  expect(hydrateDraft(storedDraft(saved))).toMatchObject({ lang: "zh-Hans", title: "修订版中文稿" });
+  const select = (edition?: string) => model.commands.syncRecaps.run({ job: summary.job, ...(edition ? { edition } : {}) });
+  expect(await select()).toEqual({ ok: true, data: { draftId: zh.id } });
+  expect(await select("zh-Hans")).toEqual({ ok: true, data: { draftId: zh.id } });
+  expect(await select("en")).toEqual({ ok: true, data: { draftId: en.id } });
+  await model.deleteDraft(en.id);
+  expect(await select("en")).toEqual({ ok: true, data: {} });
+  expect(await select()).toEqual({ ok: true, data: { draftId: zh.id } });
   expect(drafts()).toHaveLength(1);
 });
 
-test("imports a completed city recap once as two editable, unscheduled drafts without replacing human changes", async () => {
+test("imports a completed city recap once as two editable, unscheduled bilingual drafts without replacing human changes", async () => {
   const { device, model, calls, drafts } = setup(complete);
   await device.settle();
   await Promise.all([model.refreshConnections(), model.refreshConnections()]);
   await vi.waitFor(() => expect(drafts()).toHaveLength(2));
-  const lead = drafts().find((d) => d.id.endsWith("-story"));
-  const transcript = drafts().find((d) => d.id.endsWith("-manuscript"));
+  const lead = drafts().find((d) => d.id.endsWith("-zh-Hans"));
+  const english = drafts().find((d) => d.id.endsWith("-en"));
   expect(lead).toMatchObject({
-    id: `recap-${id}-story`,
+    id: `recap-${id}-zh-Hans`,
+    lang: "zh-Hans",
     event,
     from,
     targets: [],
     format: "article",
-    blocks: [story[0], { kind: "image", caption: "At the door", media: { cid, origin: "archive", fromRef: from[1], mime: "image/png" } }],
+    blocks: [storyZh[0], { kind: "image", caption: "图书馆入口", media: { cid, origin: "archive", fromRef: from[1], mime: "image/png" } }],
   });
-  expect(transcript).toMatchObject({ id: `recap-${id}-manuscript`, event, from, targets: [], blocks: manuscript });
+  expect(english).toMatchObject({
+    id: `recap-${id}-en`,
+    lang: "en",
+    event,
+    from,
+    targets: [],
+    blocks: [storyEn[0], { kind: "image", caption: "At the door", media: { cid, origin: "archive", fromRef: from[1], mime: "image/png" } }],
+  });
   expect(drafts().some((d) => d.scheduledAt || d.submitted)).toBe(false);
   expect(calls.filter((c) => c === "get")).toHaveLength(1);
-  if (!lead || !transcript) throw new Error("Missing pair");
+  if (!lead || !english) throw new Error("Missing pair");
   await model.saveDraft({ ...lead, title: "Reviewed by the coordinator" });
-  await model.deleteDraft(transcript.id);
+  await model.deleteDraft(english.id);
   await model.refreshConnections();
   expect(drafts().map((d) => d.title)).toEqual(["Reviewed by the coordinator"]);
   expect(calls.every((c) => ["list", "get", "routine-list"].includes(c))).toBe(true);
@@ -379,16 +382,16 @@ test.each([
   { ...complete, tainted: true },
   { ...complete, state: "stopped" },
   { ...complete, events: [] },
-  { ...complete, deliverables: [draft("story", story)] },
-  { ...complete, deliverables: [draft("story", story), draft("manuscript", [{ ...story[0], timeLabel: "1:02" }])] },
+  { ...complete, deliverables: [] },
+  { ...complete, deliverables: [draft("en", storyEn), draft("en", storyEn)] },
   {
     ...complete,
     deliverables: [
-      draft("story", [
+      draft("en", [
         { kind: "paragraph", text: "Unrelated" },
         { kind: "image", cid: "foreign" },
       ]),
-      draft("manuscript", manuscript),
+      draft("zh-Hans", storyZh),
     ],
   },
 ])("ignores invalid, incomplete and unverified deliveries (%#)", async (snapshot) => {
@@ -405,12 +408,12 @@ test("opens the exact result of an older routine outside the recent chat window"
   await vi.waitFor(() => expect(drafts()).toHaveLength(2));
   expect(await model.commands.syncRecaps.run({ job: summary.job })).toMatchObject({
     ok: true,
-    data: { draftId: `recap-${id}-story` },
+    data: { draftId: `recap-${id}-zh-Hans` },
   });
-  await model.deleteDraft(`recap-${id}-story`);
+  await model.deleteDraft(`recap-${id}-zh-Hans`);
   expect(await model.commands.syncRecaps.run({ job: summary.job })).toMatchObject({
     ok: true,
-    data: { draftId: `recap-${id}-manuscript` },
+    data: { draftId: `recap-${id}-en` },
   });
   expect(await model.commands.syncRecaps.run({ job: "other" })).toEqual({ ok: true, data: {} });
 });
@@ -472,7 +475,7 @@ test("a job link outside the latest 100 works despite an empty previous scan", a
   await Promise.all([model.commands.syncRecaps.run({ job: comms.job }), model.commands.syncRecaps.run({ job: comms.job })]);
   await vi.waitFor(() => expect(drafts()).toHaveLength(2));
   expect(device.calls.filter((c) => c.call === "get")).toHaveLength(1);
-  expect(await model.commands.syncRecaps.run({ job: comms.job })).toMatchObject({ data: { draftId: `recap-${id}-story` } });
+  expect(await model.commands.syncRecaps.run({ job: comms.job })).toMatchObject({ data: { draftId: `recap-${id}-zh-Hans` } });
   device.as("did:zu:other", []);
   expect(drafts()).toEqual([]);
 });
@@ -489,10 +492,10 @@ test("new completions become visible and a retried job cannot replace edits or r
   device.tick(60_000);
   await model.refreshConnections();
   await vi.waitFor(() => expect(drafts()).toHaveLength(2));
-  const lead = drafts().find((d) => d.id.endsWith("-story"));
-  if (!lead) throw new Error("Missing story");
+  const lead = drafts().find((d) => d.id.endsWith("-zh-Hans"));
+  if (!lead) throw new Error("Missing zh-Hans edition");
   await model.saveDraft({ ...lead, title: "Cut by the editor" });
-  await model.deleteDraft(`recap-${id}-manuscript`);
+  await model.deleteDraft(`recap-${id}-en`);
   job = "another-attempt";
   device.tick(60_000);
   await model.refreshConnections();
@@ -511,12 +514,21 @@ test.each([
   { tainted: true },
   { events: [{ kind: "user", at: now, seq: 1, data: JSON.stringify({ manual: true, recap }) }] },
   { events: complete.events },
-  { deliverables: [draft("story", story)] },
+  { deliverables: [] },
 ])("keeps unrelated, hidden or incomplete results out of personal Post (%#)", async (patch) => {
   const { device, drafts } = editorial(async (method) => (method === "list" ? { jobs: [comms] } : { ...finished, ...patch }));
   await device.settle();
   expect(device.calls.some((c) => c.call === "get")).toBe(true);
   expect(drafts()).toHaveLength(0);
+});
+
+test("a single-language ad hoc recap imports cleanly into Post", async () => {
+  const single = { ...finished, deliverableCount: 1, deliverables: [draft("en", storyEn)] };
+  const { device, drafts } = editorial(async (method) => (method === "list" ? { jobs: [{ ...comms, deliverableCount: 1 }] } : single));
+  await device.settle();
+  await vi.waitFor(() => expect(drafts()).toHaveLength(1));
+  expect(drafts()[0]).toMatchObject({ id: `recap-${id}-en`, lang: "en" });
+  device.dispose();
 });
 
 test("does not import across an account change while waiting for a result", async () => {
@@ -546,11 +558,11 @@ test("an interrupted local import stays out of ZuPost and resumes after the job 
   });
   const persist = device.ctx.data.write;
   const write = vi.spyOn(device.ctx.data, "write").mockImplementation(async (type, key, value) => {
-    if (type === "post/draft" && key.endsWith("-manuscript")) throw new Error("Storage unavailable");
+    if (type === "post/draft" && key.endsWith("-zh-Hans")) throw new Error("Storage unavailable");
     await persist(type, key, value);
   });
   await device.settle();
-  expect((await device.ctx.data.read("post/draft")).some((d) => d.key.endsWith("-story"))).toBe(true);
+  expect((await device.ctx.data.read("post/draft")).some((d) => d.key.endsWith("-en"))).toBe(true);
   expect(buildZuPostCityPayload(snapshot()).drafts).toHaveLength(0);
   recent = false;
   write.mockRestore();

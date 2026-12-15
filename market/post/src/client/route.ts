@@ -1,15 +1,14 @@
-import type { RecapEdition } from "@pol/app-kit";
 import type { InternalRoute } from "@pol/contract/routes";
 
 export type EventDraftMode = "promote" | "recap";
 
-export function recapRouteOf(sub?: string): { job: string; edition?: RecapEdition["edition"] } | undefined {
+export function recapRouteOf(sub?: string): { job: string; edition?: string } | undefined {
   const parts = sub?.trim().split("/");
   if (parts?.[0] !== "recap" || !parts[1]?.trim() || parts.length > 3) return;
   const job = parts[1].trim();
-  const edition = parts[2];
+  const edition = parts[2]?.trim();
   if (edition === undefined) return { job };
-  if (edition === "story" || edition === "manuscript") return { job, edition };
+  if (edition === "story" || edition === "manuscript" || /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/i.test(edition)) return { job, edition };
   return;
 }
 

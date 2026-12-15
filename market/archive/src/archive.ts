@@ -1525,10 +1525,10 @@ export function archiveOf(
         return plan;
       };
       let initial = inspect();
-      if (input.article && initial.tape.text && !initial.tape.segs.length) {
+      if (initial.tape.text && !initial.tape.segs.length) {
         await loadTapes([initial.tape.id]);
         initial = inspect();
-        if (!initial.tape.segs.length) throw new Error(composeChanged);
+        if (input.article && !initial.tape.segs.length) throw new Error(composeChanged);
       }
       const { id, body, key, lang, arts } = initial;
       const check = () => {
@@ -1577,6 +1577,7 @@ export function archiveOf(
         if (body) {
           await Decks.put(ctx.store, { key, to: cityDid, body });
           await load(false);
+          if (!article) fillLinkedTake(initial.tape.event, initial.tape.id);
         }
         if (!article || !file) return { ...result, pending: inspect().pending };
         check();

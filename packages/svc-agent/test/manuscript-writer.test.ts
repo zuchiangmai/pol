@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { cleanManuscript, fromUtf8, isManuscript, recapSource, shortCodeOfId, transcriptBytes, utf8 } from "@pol/app-kit";
 import { deliver, Storage as HostStorage, type Stat, staticKeys } from "@pol/host";
-import { KeyState, memoryLimits, memoryQuota, Quota, QuotaLedger } from "@pol/svc-kit";
+import { asObject, KeyState, memoryLimits, memoryQuota, Quota, QuotaLedger } from "@pol/svc-kit";
 import {
   bodyCid,
   Cid,
@@ -173,28 +173,28 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
               if (withdrawn) await put("arc/mark", `${RESIDENT}~take`, { to: "hide" });
               return answer;
             }
-            const draft = (edition: string, title: string, blocks: object[]) => ({
+            const draft = (lang: "en" | "zh-Hans", title: string, blocks: object[]) => ({
               type: "function",
-              id: edition,
+              id: lang,
               function: {
                 name: "deliver_draft",
                 arguments: JSON.stringify({
                   kind: "post_article",
                   title,
-                  body: { edition, title, lead: title, blocks },
+                  body: { lang, title, lead: title, blocks },
                 }),
               },
             });
             return {
               ...answer,
               calls: [
-                draft("story", "The idea in one picture", [
+                draft("en", "The idea in one picture", [
                   { kind: "paragraph", text: "Organizers opened a new library to residents." },
                   { kind: "image", asset: 1, caption: "The library slide" },
                 ]),
-                draft("manuscript", "An edited conversation", [
-                  { kind: "paragraph", text: "The organizers began with library access.", timeLabel: "00:01" },
-                  { kind: "quote", text: "Will this service be available tomorrow?", timeLabel: "02:00" },
+                draft("zh-Hans", "一图读懂新图书馆", [
+                  { kind: "paragraph", text: "组织者向居民开放了一座新的社区图书馆。" },
+                  { kind: "image", asset: 1, caption: "图书馆幻灯片" },
                 ]),
               ],
             };
@@ -260,29 +260,14 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       expect(store.getBotHead(CITY, CITY, "pol", RESIDENT)?.homeJobId).toBeUndefined();
       expect(store.getBotHead(CITY, CITY, "pol")?.latestCkptJobId).toBeUndefined();
       expect(JSON.stringify(events)).not.toContain("Private editorial note");
-      expect(job.deliverables.map((d) => JSON.parse(d.body).edition)).toEqual(["story", "manuscript"]);
+      expect(job.deliverables.map((d) => JSON.parse(d.body).lang)).toEqual(["en", "zh-Hans"]);
       expect(job.deliverables[0]?.blobs?.[0]?.cid).toBe(pic.cid);
-      const original = JSON.parse(job.deliverables[1]?.body ?? "{}");
-      expect(original).toMatchObject({
-        edition: "manuscript",
-        verbatim: true,
-        slideCount: 1,
-        blocks: [
-          { kind: "image", cid: pic.cid, slide: 1, timeLabel: "0:00" },
-          { kind: "paragraph", slide: 1, text: "[0:01] Today we opened the library." },
-          { kind: "paragraph", text: "[2:00] Will this service be available tomorrow?" },
-        ],
-      });
-      expect(original.blocks[2]).not.toHaveProperty("slide");
       expect(job.deliverables[1]?.blobs?.[0]?.cid).toBe(pic.cid);
-      const receipts = events.filter((e) => e.kind === "tool_result").map((e) => JSON.parse(e.data).result?.deliverable);
-      const sourceReceipt = receipts.find((item) => item?.id === job.deliverables[1]?.id);
-      expect(sourceReceipt).toMatchObject({ edition: "manuscript", verbatim: true, slideCount: 1, slidesShown: 1 });
-      expect(sourceReceipt).not.toHaveProperty("body");
       const article = JSON.parse(job.deliverables[0]?.body ?? "{}");
       expect(article.blocks.at(-1)?.text).toMatch(/^https:\/\/city\.example\.org\/archive\/e\/library-[a-z0-9]+$/);
       expect(article.blocks.filter((b: { text?: string }) => b.text?.includes("/archive/e/"))).toHaveLength(1);
-      expect(job.deliverables[1]?.body).not.toContain("/archive/e/");
+      const zhArticle = JSON.parse(job.deliverables[1]?.body ?? "{}");
+      expect(zhArticle.blocks.at(-1)?.text).toMatch(/^https:\/\/city\.example\.org\/archive\/e\/library-[a-z0-9]+$/);
       expect(JSON.parse(events.find((e) => e.kind === "routine")?.data ?? "{}").recap).toMatchObject({
         event,
         from: expect.arrayContaining([`${RESIDENT}~take`, `${RESIDENT}~slides`]),
@@ -297,7 +282,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       expect(packet.transcript).toEqual(["[0:01](#1) Today we opened the library.", "[2:00] Will this service be available tomorrow?"]);
       expect(packet.pictures[0].path).toBe("/workspace/inputs/visual-1.jpg");
       expect(readFileSync(join(workspace, "inputs", "visual-1.jpg")).length).toBe(pic.size);
-      for (const name of ["event-recap", "talk-manuscript", "editorial-review", "post-distribution"]) {
+      for (const name of ["event-recap", "editorial-review", "post-distribution"]) {
         const skill = readFileSync(join(workspace, ".pol", "bot-skills", name, "SKILL.md"), "utf8");
         expect(skill).toContain(`name: ${name}\n`);
         expect(skill).toContain("description: ");
@@ -371,24 +356,29 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
             packets.push(packet);
             prompts.push(JSON.stringify(req.messages));
             const day = packet.includes("Tuesday") ? "Tuesday" : "Monday";
-            const draft = (edition: string, blocks: object[]) => ({
+            const draft = (lang: "en" | "zh-Hans", blocks: object[]) => ({
               type: "function",
-              id: `${edition}-${calls}`,
+              id: `${lang}-${calls}`,
               function: {
                 name: "deliver_draft",
-                arguments: JSON.stringify({ kind: "post_article", title: day, body: { edition, blocks } }),
+                arguments: JSON.stringify({ kind: "post_article", title: day, body: { lang, blocks } }),
               },
             });
             return {
               ...answer,
               calls: [
-                draft("story", [
+                draft("en", [
                   { kind: "paragraph", text: `A new library opens on ${day}.` },
                   { kind: "image", asset: 1, caption: "Library" },
                 ]),
                 ...(resumed && calls === 1
                   ? []
-                  : [draft("manuscript", [{ kind: "paragraph", text: `The reading room opens on ${day}.`, timeLabel: "0:01" }])]),
+                  : [
+                      draft("zh-Hans", [
+                        { kind: "paragraph", text: `新图书馆将在 ${day} 开放。` },
+                        { kind: "image", asset: 1, caption: "图书馆" },
+                      ]),
+                    ]),
               ],
             };
           },
@@ -631,10 +621,10 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect((await nextRecap({ ...opts(), history: firstHistory, manual: true, review: true }))?.source.from).toContain(
       `${RESIDENT}~picture-2`,
     );
-    for (let n = 3; n <= 12; n++) await add(n);
+    for (let n = 3; n <= 36; n++) await add(n);
     const old = await nextRecap(opts());
     if (!old) throw new Error("No gallery session");
-    await add(13);
+    await add(37);
     await add(99, true);
     const history = [{ id: old.source.id, state: "done" }];
     expect(await nextRecap({ ...opts(), history })).toBeUndefined();
@@ -644,18 +634,18 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     if (!explicit || !live) throw new Error("No refreshed session");
     expect(explicit.source.id).not.toBe(old.source.id);
     expect(explicit.source.id).toBe(live.source.id);
-    expect(live.source.from).toContain(`${RESIDENT}~picture-13`);
+    expect(live.source.from).toContain(`${RESIDENT}~picture-37`);
     expect(live.source.from).not.toContain(`${RESIDENT}~picture-1`);
     expect(live.source.from).not.toContain(`${RESIDENT}~picture-99`);
-    expect(live.source.pictures).toHaveLength(13);
+    expect(live.source.pictures).toHaveLength(37);
     expect(await recapStillPublic(opts(), old.source, "delivery")).toBe(false);
     expect(await recapStillPublic(opts(), live.source, "delivery")).toBe(true);
-    await add(14);
+    await add(38);
     expect(await recapStillPublic(opts(), old.source)).toBe(true);
     expect(await recapStillPublic(opts(), live.source)).toBe(true);
     expect(await recapStillPublic(opts(), explicit.source)).toBe(true);
     expect(await recapStillPublic(opts(), live.source, "delivery")).toBe(false);
-    await put("arc/mark", `${RESIDENT}~picture-13`, { to: "hide" });
+    await put("arc/mark", `${RESIDENT}~picture-37`, { to: "hide" });
     expect(await recapStillPublic(opts(), live.source)).toBe(false);
     expect(await recapStillPublic(opts(), old.source)).toBe(true);
   });
@@ -1091,19 +1081,20 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
                 calls: [run("transcribe_audio", `audio-${calls}`, { cid: calls === 5 ? tail.cid : audio.cid, mime: "audio/mp4" })],
               };
             if (calls !== 3 && calls !== 6) return answer;
-            const draft = (edition: string, title: string, blocks: object[]) =>
-              run("deliver_draft", edition, { kind: "post_article", title, body: { edition, title, lead: "A new approach.", blocks } });
+            const draft = (lang: "en" | "zh-Hans", title: string, blocks: object[]) =>
+              run("deliver_draft", lang, { kind: "post_article", title, body: { lang, title, lead: "A new approach.", blocks } });
             return {
               ...answer,
               calls: [
-                draft("story", "The approach", [
+                draft("en", "The approach", [
                   { kind: "paragraph", text: "The speaker introduced an approach to scaling.", timeLabel: "0:01" },
                   { kind: "image", asset: 1, caption: "The venue" },
                   { kind: "image", asset: 2, caption: "The opening slide" },
                 ]),
-                draft("manuscript", "Full talk", [
-                  { kind: "paragraph", text: "The proposal introduced a different starting point.", timeLabel: "0:01" },
-                  { kind: "quote", text: calls === 6 ? "What about latency?" : "How does it scale?", timeLabel: "1:00" },
+                draft("zh-Hans", "扩展方案详解", [
+                  { kind: "paragraph", text: "讲者介绍了一种面向扩展的新方法。", timeLabel: "0:01" },
+                  { kind: "image", asset: 1, caption: "活动现场" },
+                  { kind: "image", asset: 2, caption: "开场幻灯片" },
                 ]),
               ],
             };
@@ -1176,12 +1167,15 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       );
       expect(job.deliverables).toHaveLength(2);
       expect(job.deliverables[0]?.blobs?.map((b) => b.mime)).toEqual(["image/png", "image/jpeg"]);
-      const source = job.deliverables[1];
-      expect(source?.blobs?.map((b) => b.mime)).toEqual(["image/png", "image/jpeg"]);
-      expect(source?.body).toContain("[0:01] The proposal starts with a new approach.");
-      expect(source?.body).toContain(replacing ? "[1:00] What about latency?" : "[1:00] How does it scale?");
-      if (replacing) expect(source?.body).not.toContain("How does it scale?");
-      expect(source?.body).not.toContain("The proposal introduced a different starting point.");
+      const enBody = JSON.parse(job.deliverables[0]?.body ?? "{}");
+      expect(enBody.lang).toBe("en");
+      expect(enBody.captions?.map((c: { text: string }) => c.text)).toEqual([
+        "The proposal starts with a new approach.",
+        replacing ? "What about latency?" : "How does it scale?",
+      ]);
+      const zhDraft = job.deliverables[1];
+      expect(zhDraft?.blobs?.map((b) => b.mime)).toEqual(["image/png", "image/jpeg"]);
+      expect(JSON.parse(zhDraft?.body ?? "{}").lang).toBe("zh-Hans");
       const workspace = vm.vmDirs.values().next().value?.workspace;
       if (!workspace) throw new Error("No workspace");
       const packet = JSON.parse(readFileSync(join(workspace, "inputs", "session.json"), "utf8"));
@@ -2087,4 +2081,199 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       expect(fixture.articles()).toHaveLength(2);
     },
   );
+
+  test("ManuscriptWriterScheduler skips event-linked decks when an enabled after-event recap routine exists", async () => {
+    const fixture = await lectureFixture();
+    const { dir, CITY, RESIDENT, put, now } = fixture;
+    const store = fixture.openStore();
+    const event = `${RESIDENT}~posture`;
+    await put("ev/event", "posture", { title: "Posture Workshop", start: now() - 600_000, end: now() - 60_000 });
+    const slide = writeRawBlob(dir, SAMPLE_PNG);
+    const tx = writeRawBlob(dir, transcriptBytes({ segs: fixture.segs }));
+    await put("tape/take", "take-ev", {
+      event,
+      title: "Posture",
+      start: now() - 600_000,
+      end: now() - 60_000,
+      parts: [],
+      text: { file: tx.cid, size: tx.size },
+    });
+    await put("arc/deck", "deck-ev", {
+      event,
+      title: "Posture Slides",
+      pages: 1,
+      files: [{ ...slide, type: "image/png" }],
+      take: `${RESIDENT}~take-ev`,
+    });
+    store.saveRoutine({
+      id: "recap-after-event",
+      city: CITY,
+      owner: CITY,
+      bot: "pol",
+      role: "editor",
+      asker: RESIDENT,
+      name: "After-event recap",
+      prompt: "Write illustrated article",
+      triggerKind: "schedule",
+      schedule: "after-event:30",
+      enabled: true,
+      now: now(),
+    });
+    const called: number[] = [];
+    const { writer } = fixture.start({
+      store,
+      callModel: async (messages) => {
+        called.push(messages.length);
+        return fixture.reply(messages);
+      },
+    });
+    await writer.runOnce();
+    const decksWritten = fixture.articles().map((record) => {
+      const data = record.header.body && fixture.storage.existing(CITY)?.getBody(record.header.body);
+      return data ? asObject(decode(data))?.deck : undefined;
+    });
+    expect(decksWritten).not.toContain(`${RESIDENT}~deck-ev`);
+  });
+
+  test("nextRecap stages a valid .pptx presentation deck with presentationFile and deckPath", async () => {
+    const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
+    const start = now();
+    const end = start + 60_000;
+    const event = `${RESIDENT}~pptx-talk`;
+    const tx = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 1000, d: 3000, sp: "0", text: "Posture changes matter." }] }));
+    const pptx = writeRawBlob(dir, new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]));
+    await put("ev/event", "pptx-talk", { title: "CMU Posture", start, end, place: "Hall", about: "Ergonomics" });
+    await put("tape/take", "pptx-rec", { event, title: "CMU Posture", start, end, text: { file: tx.cid, size: tx.size } });
+    await put("arc/deck", "pptx-deck", {
+      event,
+      title: "Day 1 Posture & Ergonomics",
+      pages: 27,
+      files: [
+        {
+          cid: pptx.cid,
+          size: pptx.size,
+          type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          name: "Day1.pptx",
+        },
+      ],
+    });
+    advance(120_000);
+    const prepared = await nextRecap({
+      storage,
+      city: CITY,
+      now: now(),
+      delay: 0,
+      since: start,
+      manual: false,
+      history: [],
+      is: (who) => who === RESIDENT,
+    });
+    expect(prepared).toBeDefined();
+    expect(prepared?.source.presentationFile).toMatchObject({
+      cid: pptx.cid,
+      mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      name: "Day1.pptx",
+    });
+    expect(JSON.parse(prepared?.material ?? "{}").deckPath).toBe("/workspace/inputs/deck.pptx");
+    expect(prepared?.attachments.some((a) => a.name === "deck.pptx" && a.cid === pptx.cid)).toBe(true);
+  });
+
+  test("event_materials with stage=true stages pptx deck, event photos and transcript into workspace inputs", async () => {
+    const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
+    const start = now();
+    const end = start + 60_000;
+    const event = `${RESIDENT}~stage-talk`;
+    const tx = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 1000, d: 3000, sp: "0", text: "The best posture is the next posture." }] }));
+    const pptx = writeRawBlob(dir, new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]));
+    const photo = writeRawBlob(dir, SAMPLE_PNG);
+    await put("ev/event", "stage-talk", { title: "CMU Posture Workshop", start, end, place: "Hall", about: "Ergonomics" });
+    await put("tape/take", "stage-rec", { event, title: "CMU Recording", start, end, text: { file: tx.cid, size: tx.size } });
+    await put("arc/deck", "stage-deck", {
+      event,
+      title: "Day 1 Posture & Ergonomics",
+      pages: 27,
+      files: [
+        {
+          cid: pptx.cid,
+          size: pptx.size,
+          type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          name: "Day1.pptx",
+        },
+      ],
+    });
+    await put("arc/file", "stage-photo", {
+      event,
+      kind: "image",
+      title: "Workshop photo",
+      file: { cid: photo.cid, size: photo.size, type: "image/png" },
+    });
+    advance(120_000);
+    const channel = createHash("sha256").update(event).digest("hex").slice(0, 10);
+    const vm = createPiVm(join(dir, "vm-stage"));
+    const sandbox = vm.sandbox();
+    const store = openStore();
+    const config = Config({});
+    const { meter } = memoryQuota(() => 800_000).register(agentMeter(config));
+    const tools = new ToolRegistry(
+      createBuiltinTools({ storage, store, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }),
+    );
+    let step = 0;
+    const { runner, provider, gate } = agentProvider({
+      config,
+      city: CITY,
+      store,
+      storage,
+      meter,
+      tools,
+      keys: new KeyState("mock"),
+      completer: {
+        provider: "Mock",
+        model: "editor",
+        async chat() {
+          step += 1;
+          if (step === 1) {
+            return {
+              text: "Staging materials",
+              tokens: 50,
+              model: "editor",
+              cut: false,
+              calls: [
+                {
+                  id: "c_stage",
+                  type: "function",
+                  function: {
+                    name: "event_materials",
+                    arguments: JSON.stringify({ event: `/archive/e/cmu-posture-workshop-${channel}`, stage: true }),
+                  },
+                },
+              ],
+            };
+          }
+          return { text: "Staged.", tokens: 20, model: "editor", cut: false };
+        },
+      },
+      getSandbox: () => sandbox,
+      getPublicGateUrl: vm.getPublicGateUrl,
+      is: (who) => who === RESIDENT,
+      now,
+    });
+    vm.attach(gate);
+    onTestFinished(async () => {
+      runner.dispose();
+      await sandbox.dispose?.();
+    });
+    const { job } = await provider.call(
+      "start",
+      { ask: "Stage materials", role: "editor", profile: "writing", plugins: ["archive"], uses: ["blobs", "vision"] },
+      { asker: RESIDENT, to: CITY },
+    );
+    await runner.drain();
+    const res = store
+      .eventsAfter(String(job), 0)
+      .filter((e) => e.kind === "tool_result")
+      .map((e) => JSON.parse(e.data))[0];
+    expect(res?.result?.staged?.deckPath).toBe("/workspace/inputs/deck.pptx");
+    expect(res?.result?.staged?.photoCount).toBe(1);
+    expect(res?.result?.staged?.transcriptPath).toBe("/workspace/inputs/transcript.txt");
+  });
 });

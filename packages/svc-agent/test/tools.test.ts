@@ -185,7 +185,7 @@ function writeToolHarness(...writes: Array<{ readonly path: string; readonly con
   return { ...h, requests };
 }
 
-test("the article brief controls presentation without changing the shared skills or the transcript", () => {
+test("the article brief controls presentation without changing the shared skills or emitting manuscript shells", () => {
   const before = JSON.stringify(editorialSkills);
   const review = editorialSkills.find((skill) => skill.name === "editorial-review");
   expect(buildSystemPrompt()).not.toContain("article brief");
@@ -197,8 +197,8 @@ test("the article brief controls presentation without changing the shared skills
   }
   for (const audio of [true, false]) {
     const prompt = editorialInstructions(audio);
-    expect(prompt).toContain("Never write, summarize, translate or edit this body");
-    expect(prompt).toContain("exact original words");
+    expect(prompt).toContain("bilingual editions (en and zh-Hans)");
+    expect(prompt).toContain("Never submit an empty or raw manuscript shell");
     expect(prompt).toContain("No public actions");
   }
   expect(JSON.stringify(editorialSkills)).toBe(before);
@@ -1251,6 +1251,95 @@ test("pi-models and pi-durable accept pol-* host plugin tools by both canonical 
     expect(afterNames).not.toContain("pol_pol_ops_status");
   } finally {
     await root.fiber.dispose();
+    await h.cleanup();
+  }
+});
+
+test("deliver_draft rejects empty shells, manuscript dumps and meta-memo leads, and parses markdown fallback", async () => {
+  let step = 0;
+  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-deliver-guard-")), () => {
+    step += 1;
+    if (step === 1) {
+      return {
+        ...complete,
+        calls: [
+          {
+            id: "c_empty",
+            type: "function",
+            function: {
+              name: "deliver_draft",
+              arguments: JSON.stringify({ kind: "post_article", title: "Empty", summary: "Empty summary", body: { blocks: [] } }),
+            },
+          },
+          {
+            id: "c_ms",
+            type: "function",
+            function: {
+              name: "deliver_draft",
+              arguments: JSON.stringify({ kind: "post_article", title: "Raw", summary: "Raw", body: { edition: "manuscript" } }),
+            },
+          },
+          {
+            id: "c_memo",
+            type: "function",
+            function: {
+              name: "deliver_draft",
+              arguments: JSON.stringify({
+                kind: "post_article",
+                title: "姿势与人体工学",
+                summary: "含素材完整性核查说明的待审草稿",
+                body: {
+                  lang: "zh-Hans",
+                  lead: "待审草稿（含素材完整性核查说明）",
+                  blocks: [{ kind: "paragraph", text: "正文内容。" }],
+                },
+              }),
+            },
+          },
+          {
+            id: "c_md",
+            type: "function",
+            function: {
+              name: "deliver_draft",
+              arguments: JSON.stringify({
+                kind: "post_article",
+                title: "Posture Principles",
+                summary: "Core ergonomics mechanisms.",
+                body: {
+                  lang: "en",
+                  lead: "Movement matters more than any static sitting position.",
+                  markdown:
+                    "## Why Static Posture Fails\n\nSustained loading reduces disc hydration.\n\n> The best posture is the next posture.",
+                },
+              }),
+            },
+          },
+        ],
+      };
+    }
+    return complete;
+  });
+  try {
+    const { job } = await h.provider.call("start", { ask: "Write article", role: "editor", profile: "writing" }, calendarCaller);
+    await h.runner.drain();
+    const results = h.store
+      .eventsAfter(String(job), 0)
+      .filter((e) => e.kind === "tool_result")
+      .map((e) => JSON.parse(e.data));
+    expect(results[0]).toMatchObject({ callId: "c_empty", isError: true });
+    expect(results[1]).toMatchObject({ callId: "c_ms", isError: true });
+    expect(results[2]).toMatchObject({ callId: "c_memo", isError: true });
+    expect(results[3]).toMatchObject({ callId: "c_md", result: { ok: true } });
+    const deliverables = h.store.getJob(String(job))?.deliverables ?? [];
+    expect(deliverables).toHaveLength(1);
+    const parsed = JSON.parse(deliverables[0]!.body);
+    expect(parsed.lang).toBe("en");
+    expect(parsed.blocks).toMatchObject([
+      { kind: "heading", level: 2, text: "Why Static Posture Fails" },
+      { kind: "paragraph", text: "Sustained loading reduces disc hydration." },
+      { kind: "quote", text: "The best posture is the next posture." },
+    ]);
+  } finally {
     await h.cleanup();
   }
 });

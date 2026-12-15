@@ -581,18 +581,26 @@ export function PostPage(props: PostPageProps): ReactNode {
     [activeDraft, snap.drafts],
   );
   const peer = recap?.pairedDraftId ? snap.drafts.find((d) => d.id === recap.pairedDraftId) : undefined;
-  const editions = activeDraft && peer ? (recap?.edition === "manuscript" ? [activeDraft, peer] : [peer, activeDraft]) : undefined;
-  const editionName = (draft: PostDraft) =>
-    recapEdition(draft).edition === "story"
-      ? t("Edited Article")
-      : draft.transcriptSlides
-        ? t("Slides + Transcript")
-        : t("Edited Transcript");
+  const editions =
+    activeDraft && peer
+      ? recap?.edition === "manuscript" || activeDraft.lang === "zh-Hans"
+        ? [activeDraft, peer]
+        : [peer, activeDraft]
+      : undefined;
+  const editionName = (draft: PostDraft) => {
+    const info = recapEdition(draft);
+    if (info.lang) {
+      if (info.lang === "zh-Hans" || info.lang === "zh") return "中文";
+      if (info.lang === "en") return "English";
+      return info.lang;
+    }
+    return info.edition === "story" ? t("Edited Article") : draft.transcriptSlides ? t("Slides + Transcript") : t("Edited Transcript");
+  };
   const deck =
     activeDraft?.transcriptSlides && recap?.edition === "manuscript"
       ? activeDraft.blocks?.find((b) => b.kind === "image" && b.slide && b.media?.fromRef)?.media?.fromRef
       : undefined;
-  const proofTab = recap?.edition && selectedProofTab !== "substack" ? "x-article" : selectedProofTab;
+  const proofTab = (recap?.edition || recap?.lang) && selectedProofTab !== "substack" ? "x-article" : selectedProofTab;
 
   useEffect(() => {
     if (!syncRecaps) return;
@@ -967,7 +975,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         {
           ...activeDraft,
           blocks,
-          segments: recap?.edition ? [] : articleToThreadSegments({ ...activeDraft, blocks }, now + 50),
+          segments: recap?.edition || recap?.lang ? [] : articleToThreadSegments({ ...activeDraft, blocks }, now + 50),
           from: nextFrom,
         },
         t("Merged {n} sources", { n: items.length }),
@@ -1301,7 +1309,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         {
           ...activeDraft,
           blocks: nextBlocks,
-          segments: recap?.edition ? [] : articleToThreadSegments({ ...activeDraft, blocks: nextBlocks }, now + 200),
+          segments: recap?.edition || recap?.lang ? [] : articleToThreadSegments({ ...activeDraft, blocks: nextBlocks }, now + 200),
         },
         t("Polished article"),
       );
@@ -2292,7 +2300,8 @@ export function PostPage(props: PostPageProps): ReactNode {
                     )
                   ) : (
                     (threadPinnedOnly ? unscheduledDrafts.filter((d) => d.pinned) : unscheduledDrafts).map((d) => {
-                      const edition = recapEdition(d).edition;
+                      const recapInfo = recapEdition(d);
+                      const edition = recapInfo.edition || recapInfo.lang;
                       const summary =
                         d.format === "article"
                           ? d.title || d.lead || t("Untitled Article")
@@ -2545,7 +2554,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                         t={t}
                         useFile={useFile}
                         onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-                        {...(recap?.edition ? {} : { onSwitchToThread: () => switchFormat("short") })}
+                        {...(recap?.edition || recap?.lang ? {} : { onSwitchToThread: () => switchFormat("short") })}
                         onToggleSidebar={() => setArticleSidebarOpen((v) => !v)}
                         onToggleDistribute={() => setArticleDistributeOpen((v) => !v)}
                         {...(hasZuPost && !articleDistributeOpen
@@ -2972,7 +2981,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                         ["fb", "Facebook"],
                       ] as const)
                   )
-                    .filter(([id]) => !recap?.edition || id === "x-article" || id === "substack")
+                    .filter(([id]) => (!recap?.edition && !recap?.lang) || id === "x-article" || id === "substack")
                     .map(([id, label]) => (
                       <button
                         key={id}

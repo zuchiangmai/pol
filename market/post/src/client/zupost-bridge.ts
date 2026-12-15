@@ -517,7 +517,7 @@ function parseUpsertPayload(raw: unknown, snap: PostSnapshot): UpsertExternalRec
             },
           ];
         })
-        .slice(0, 20)
+        .slice(0, 80)
     : undefined;
   const event = typeof obj.event === "string" ? obj.event : typeof obj.eventId === "string" ? obj.eventId : undefined;
   const refs = obj.from ?? obj.fromRefs;
@@ -623,7 +623,7 @@ function mapMaterialForZuPost(item: MaterialItem, pool: "archive" | "private"): 
 
 export function mapDraftForZuPost(draft: PostDraft, drafts?: ReadonlyMap<string, PostDraft>): CityDraftSummary {
   const recap = recapEdition(draft, drafts);
-  const segments = recap.edition ? [] : draft.segments;
+  const segments = recap.edition || recap.lang ? [] : draft.segments;
   const { body, ordered } = articleParts(draft.blocks);
   const segText = segments
     .map((s) => s.text.trim())
@@ -683,6 +683,7 @@ export function mapDraftForZuPost(draft: PostDraft, drafts?: ReadonlyMap<string,
     id: draft.id,
     ...creditsOf(draft),
     ...recap,
+    ...(draft.lang ? { lang: draft.lang } : {}),
     ...(recap.edition === "manuscript" && draft.transcriptSlides ? { transcriptSlides: draft.transcriptSlides } : {}),
     format: draft.format === "article" ? "article" : "short",
     title,

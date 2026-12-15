@@ -1185,21 +1185,27 @@ export function HomeChatStage({
 
                 if (turn.kind === "deliverable") {
                   if (recapPath(task)) {
-                    const article = turn.deliverable;
-                    if (parseBodyJson(article.body)?.edition !== "story") return null;
-                    const original = task.deliverables.find((entry) => entry.id !== article.id);
-                    const sourceLabel =
-                      original && parseBodyJson(original.body)?.verbatim === true ? t("Slides + Transcript") : t("Edited Transcript");
+                    const articles = task.deliverables.filter(
+                      (entry) => entry.kind === "post_article" && parseBodyJson(entry.body)?.edition !== "manuscript",
+                    );
+                    const primary = articles[0];
+                    if (!primary || turn.deliverable.id !== primary.id) return null;
+                    const langLabels = articles.flatMap((entry) => {
+                      const lang = parseBodyJson(entry.body)?.lang;
+                      return lang === "zh-Hans" || lang === "zh" ? ["中文"] : lang === "en" ? ["English"] : [];
+                    });
+                    const meta =
+                      langLabels.length > 0 ? `${langLabels.join(" · ")} · ${t("Draft")}` : `${t("Edited Article")} · ${t("Draft")}`;
                     return (
-                      <Message kind="file" key={messageKey} fileName={article.title} text={deliverableToMarkdown(article)} {...actions}>
+                      <Message kind="file" key={messageKey} fileName={primary.title} text={deliverableToMarkdown(primary)} {...actions}>
                         <ArticleCard
-                          draft={article}
+                          draft={primary}
                           useFile={useFile}
                           pair
                           label={t("Open Article")}
-                          open={() => uiActions.openCanvas({ job: task.job, deliverableId: article.id })}
+                          open={() => uiActions.openCanvas({ job: task.job, deliverableId: primary.id })}
                         >
-                          {sourceLabel} · {t("Edited Article")} · {t("Draft")}
+                          {meta}
                         </ArticleCard>
                       </Message>
                     );

@@ -119,3 +119,17 @@ test("changing the document or disposing its archive releases the previous worke
   recent.dispose();
   expect(terminate).toHaveBeenCalledTimes(2);
 });
+
+test("reading 30 slides concurrently resolves every batch without rejecting queued readers", async () => {
+  const { requests, terminate } = instrument();
+  const recent = recentPresentation();
+  const deck = await recent.open("long-deck", async () => new Uint8Array([1]));
+  const texts = await Promise.all(Array.from({ length: 30 }, (_, i) => deck.text(i)));
+  expect(texts).toHaveLength(30);
+  expect(texts[0]).toContain("Sleep Regularity 1");
+  expect(texts[29]).toContain("Sleep Regularity 30");
+  expect(requests).toEqual([0, 3, 6, 9, 12, 15, 18, 21, 24, 27]);
+  deck.close();
+  recent.dispose();
+  expect(terminate).toHaveBeenCalledTimes(1);
+});

@@ -172,7 +172,8 @@ export function DeckRead({
   const rawAudioUrl = useFile(part?.file ?? "", part?.mime || "audio/webm");
   const audioUrl = usePlayableAudioUrl(rawAudioUrl, part?.mime);
   const pages = d ? d.count : Math.max(1, b.pages ?? 1);
-  const rec = Math.max(tp?.dur ?? 0, b.dur, 1000);
+  const lastSegEnd = tp?.segs.reduce((m, s) => Math.max(m, s.t + Math.max(1000, s.d || 0)), 0) ?? 0;
+  const rec = Math.max(tp?.dur ?? 0, b.dur, lastSegEnd, 1000);
   const total = Math.max(rec, b.flip?.end ?? 0);
   const from = !editing && b.flip ? (b.flip.flips[0]?.t ?? 0) : 0;
   const to = !editing && b.flip ? Math.max(from + 1000, b.flip.end) : total;
@@ -279,12 +280,12 @@ export function DeckRead({
       let aligned: readonly ArcFlip[] | null = null;
       if (w.ai !== "" && face.design) {
         try {
-          const got = await face.design(buildAlignPayload(texts, tp.segs));
+          const got = await face.design(buildAlignPayload(texts, tp.segs, tp));
           aligned = parseAlignResult(got);
         } catch {}
       }
       if (!aligned) {
-        const local = draftFlips(texts, tp.segs);
+        const local = draftFlips(texts, tp.segs, tp);
         aligned = local?.flips ?? null;
       }
       if (!aligned || aligned.length === 0) {
@@ -968,11 +969,22 @@ export function DeckRead({
           </div>
         </div>
       ) : fail ? null : (
-        <div className="ar-fread">
-          {Array.from({ length: pages }, (_, i) => i + 1).map((pageNum) => (
-            <Slide key={`page-${pageNum}`} d={d} i={pageNum - 1} label={pageName(pageNum, t)} t={t} />
-          ))}
-        </div>
+        <>
+          {tp ? (
+            <p className="ar-fill-why" role="status">
+              {w.stt?.get(tp.id) === ""
+                ? t("Transcribing…")
+                : tp.text
+                  ? t("This file hasn’t synced to this device yet. It opens once synced.")
+                  : w.stt?.get(tp.id) || t("No transcript of a linked recording yet.")}
+            </p>
+          ) : null}
+          <div className="ar-fread">
+            {Array.from({ length: pages }, (_, i) => i + 1).map((pageNum) => (
+              <Slide key={`page-${pageNum}`} d={d} i={pageNum - 1} label={pageName(pageNum, t)} t={t} />
+            ))}
+          </div>
+        </>
       )}
 
       {mode === "sync" && !fail && missing.length > 0 && secs.length > 0 ? (

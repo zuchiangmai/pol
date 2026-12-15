@@ -3,13 +3,16 @@ import type { Archive, ArchiveModel, ArcTape, ArcTapePart, Block } from "../../m
 
 export function useRecordingFiles(w: Archive, b: Block | undefined, load: ArchiveModel["loadTapes"]): void {
   const id = !b || b.state === "drop" || !b.may.see ? "" : b.kind === "deck" ? b.id : b.take;
+  const tape = b?.take ? w.tapes.get(b.take) : undefined;
+  const retryDeck = b?.kind === "deck" && Boolean(tape?.text && tape.segs.length === 0);
   const revision = JSON.stringify([
     w.here?.id,
     w.me,
     id,
     b?.kind === "deck" ? b.revision : "",
     b?.take,
-    b?.take && w.tapes.get(b.take)?.revision,
+    tape?.revision,
+    w.syncing ?? false,
   ]);
   const fetched = useRef("");
   useEffect(() => {
@@ -19,8 +22,21 @@ export function useRecordingFiles(w: Archive, b: Block | undefined, load: Archiv
     }
     if (fetched.current === revision) return;
     fetched.current = revision;
-    void load([id]).catch(() => undefined);
-  }, [id, revision, load]);
+    let active = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    void load([id])
+      .catch(() => undefined)
+      .then(() => {
+        if (!active || !retryDeck) return;
+        retry = setTimeout(() => {
+          if (active) void load([id]).catch(() => undefined);
+        }, 1500);
+      });
+    return () => {
+      active = false;
+      clearTimeout(retry);
+    };
+  }, [id, revision, retryDeck, load]);
 }
 
 type T = (s: string, v?: Record<string, unknown>) => string;

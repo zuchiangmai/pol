@@ -17,7 +17,13 @@ const read = (blocks: object[], extra = {}) => readRecapEdition(JSON.stringify({
 
 test("a source edition can retain a full deck beyond the article image limit", () => {
   expect(read([...slides, cue])).toMatchObject({ verbatim: true, slideCount: 32 });
-  expect(read([...slides, cue], { edition: "story", verbatim: undefined })).toBeUndefined();
+  expect(read([...slides, cue], { edition: "story", verbatim: undefined })).toMatchObject({ edition: "story" });
+  const tooMany = Array.from({ length: 81 }, (_, i) => ({
+    kind: "image",
+    cid: `slide-${(i % pages.length) + 1}`,
+    slide: (i % pages.length) + 1,
+  }));
+  expect(read([...tooMany, cue], { edition: "story", verbatim: undefined })).toBeUndefined();
   expect(read([...slides.slice(0, 1), cue], { edition: "story" })).toBeUndefined();
   expect(read([cue])).toBeUndefined();
   expect(read([{ kind: "image", cid: "photo" }, cue])).toBeUndefined();

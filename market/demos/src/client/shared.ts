@@ -1,4 +1,4 @@
-import { presentationFile, presentationLabel, RECAP_BOT, recapDelay, recapEditions, recapSource } from "@pol/app-kit";
+import { presentationFile, presentationLabel, RECAP_BOT, recapArticles, recapDelay, recapSource } from "@pol/app-kit";
 import type { BoundCommands, FactoryProps, Source } from "@pol/ui";
 import type { CalendarEntry } from "../event-calendar.ts";
 import type {
@@ -175,7 +175,7 @@ export function recapSourceFor(task: DemosTaskDetail | undefined) {
 export function recapPath(task: DemosTaskDetail | undefined) {
   if (!task) return;
   const source = recapSourceFor(task);
-  if (source && recapEditions(task.deliverables, source)) return `/post/recap/${encodeURIComponent(task.job)}`;
+  if (source && recapArticles(task.deliverables, source)) return `/post/recap/${encodeURIComponent(task.job)}`;
   return;
 }
 
@@ -185,11 +185,15 @@ export function draftActions(task: DemosTaskDetail | undefined, selected?: strin
   const deliverable = selected
     ? task.deliverables.find((item) => item.id === selected)
     : pair
-      ? task.deliverables.find((item) => parseEventJson(item.body)?.edition === "story")
+      ? (task.deliverables.find((item) => item.kind === "post_article" && parseEventJson(item.body)?.edition !== "manuscript") ??
+        task.deliverables.at(-1))
       : task.deliverables.at(-1);
   if (!deliverable) return;
-  const edition = pair && parseEventJson(deliverable.body)?.edition;
-  return { job: task.job, deliverable, post: pair && (edition === "story" || edition === "manuscript") ? `${pair}/${edition}` : undefined };
+  const body = pair ? parseEventJson(deliverable.body) : undefined;
+  const lang = typeof body?.lang === "string" && body.lang.trim() ? body.lang.trim() : undefined;
+  const edition = body?.edition;
+  const suffix = lang ?? (edition === "story" || edition === "manuscript" ? edition : undefined);
+  return { job: task.job, deliverable, post: pair && suffix ? `${pair}/${encodeURIComponent(suffix)}` : pair };
 }
 
 export function adoptNavButtonOf(target: AdoptTarget, t: DemosTranslator): { readonly label: string; readonly route: string } {

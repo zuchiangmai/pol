@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 
-import { type RecapSource, recapSlidesHref } from "@pol/app-kit";
+import type { RecapSource } from "@pol/app-kit";
 import type { ComponentProps } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
 import { PaperCanvasPane } from "../src/client/paper-canvas.tsx";
-import { type DemosDeliverable, deliverableToCleanArticleText, deliverableToMarkdown } from "../src/model.ts";
+import { type DemosDeliverable, deliverableToCleanArticleText, deliverableToMarkdown, previewDeliverable } from "../src/model.ts";
 
 const ref = "did:zu:host~slides";
 const source: RecapSource = {
@@ -87,41 +87,66 @@ function open(drafts: DemosDeliverable[], paired: boolean, options: Options = {}
   return { box, button, select, go, toast, close: () => root.unmount() };
 }
 
+const storyZh: DemosDeliverable = {
+  ...manuscript,
+  id: "edited-zh",
+  title: "社区一起分享种子",
+  body: JSON.stringify({
+    lang: "zh-Hans",
+    lead: "一场从厨房餐桌开始的种子交换。",
+    blocks: [
+      { kind: "image", cid: "page-2", caption: "分享种子" },
+      { kind: "paragraph", text: "花园最初是从一张厨房餐桌开始的。" },
+    ],
+  }),
+};
+
 test("a single illustrated draft keeps its images and offers no fabricated second edition", () => {
   const paper = open([story], false);
   try {
     paper.select(story.id);
     expect(paper.box.querySelector("figure")).not.toBeNull();
-    expect(paper.box.querySelector("[data-edition]")).toBeNull();
+    expect(paper.box.querySelector("[data-lang]")).toBeNull();
     expect(paper.button("Save Draft")).toBeDefined();
   } finally {
     paper.close();
   }
 });
 
-test("the paired reader shows original lines, opens the full deck and hands the selected edition to Post", () => {
-  const paper = open([story, manuscript], true);
+test("previewDeliverable does not duplicate summary as both lead and body paragraph", () => {
+  const emptyShell: DemosDeliverable = {
+    id: "empty-shell",
+    kind: "post_article",
+    title: "Posture Notes",
+    summary: "Single summary line",
+    createdAt: 1,
+    blobs: [],
+    body: JSON.stringify({ title: "Posture Notes", blocks: [] }),
+  };
+  const preview = previewDeliverable(emptyShell);
+  expect(preview.kind).toBe("post_article");
+  if (preview.kind === "post_article") {
+    expect(preview.lead).toBe("Single summary line");
+    expect(preview.blocks).toEqual([]);
+  }
+});
+
+test("the bilingual reader switches between English and Chinese and hands the selected language to Post", () => {
+  const paper = open([story, storyZh], true);
   const { box, go, button } = paper;
   try {
-    paper.select(manuscript.id);
-    expect([...box.querySelectorAll("[data-edition]")].map((el) => el.textContent)).toEqual(["Slides + Transcript", "Edited Article"]);
-    expect(button("Slides + Transcript")?.getAttribute("aria-pressed")).toBe("true");
-    expect([...box.querySelectorAll("figure img")].map((el) => el.getAttribute("src"))).toEqual(["/file/page-1", "/file/page-2"]);
-    expect([...box.querySelectorAll("time")].map((el) => el.textContent)).toEqual(["0:01", "0:04", "0:09", "1:02"]);
-    expect(box.querySelectorAll("figcaption time")).toHaveLength(1);
-    expect(box.textContent).toContain("A · **Hello**");
-    expect(box.textContent).not.toContain("Editorial summary");
-    expect(box.querySelector("a")?.getAttribute("href")).toBe(recapSlidesHref(ref));
-    expect(box.querySelector("a")?.textContent).toContain("150");
-    button("Open in Post")?.click();
-    expect(go).toHaveBeenLastCalledWith("/post/recap/garden/manuscript");
-    button("Edited Article")?.click();
+    paper.select(story.id);
+    expect([...box.querySelectorAll("[data-lang]")].map((el) => el.textContent)).toEqual(["English", "中文"]);
+    expect(button("English")?.getAttribute("aria-pressed")).toBe("true");
     expect(box.textContent).toContain("The garden began at one kitchen table.");
-    expect(box.textContent).not.toContain("A · **Hello**");
     expect(box.querySelectorAll("figure")).toHaveLength(1);
-    expect(box.querySelector("a")).toBeNull();
     button("Open in Post")?.click();
-    expect(go).toHaveBeenLastCalledWith("/post/recap/garden/story");
+    expect(go).toHaveBeenLastCalledWith("/post/recap/garden/en");
+    button("中文")?.click();
+    expect(box.textContent).toContain("花园最初是从一张厨房餐桌开始的。");
+    expect(box.textContent).not.toContain("The garden began at one kitchen table.");
+    button("Open in Post")?.click();
+    expect(go).toHaveBeenLastCalledWith("/post/recap/garden/zh-Hans");
   } finally {
     paper.close();
   }
@@ -225,7 +250,7 @@ test("only the story offers public addition, confirms its language, submits once
     paper.button("Open Archive")?.click();
     expect(paper.go).toHaveBeenLastCalledWith(archived.href);
     paper.button("Open in Post")?.click();
-    expect(paper.go).toHaveBeenLastCalledWith("/post/recap/garden/story");
+    expect(paper.go).toHaveBeenLastCalledWith("/post/recap/garden");
   } finally {
     paper.close();
   }

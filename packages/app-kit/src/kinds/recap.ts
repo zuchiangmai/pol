@@ -28,12 +28,21 @@ const RecapPicture = s.object({
 });
 export type RecapPicture = Infer<typeof RecapPicture>;
 
+const RecapPresentationFile = s.object({
+  cid: s.text(200),
+  mime: s.text(120),
+  size: s.int(),
+  name: s.optional(s.text(200)),
+});
+export type RecapPresentationFile = Infer<typeof RecapPresentationFile>;
+
 const RecapSource = s.object({
   id: s.text(64),
   event: s.text(600),
-  from: s.array(s.text(600), 40),
-  pictures: s.array(RecapPicture, 200),
+  from: s.array(s.text(600), 60),
+  pictures: s.array(RecapPicture, 240),
   presentation: s.optional(s.text(200)),
+  presentationFile: s.optional(RecapPresentationFile),
   slideCount: s.optional(s.int()),
   flips: s.optional(s.array(s.object({ t: s.int(), page: s.int() }), 5000)),
   flipEnd: s.optional(s.int()),
@@ -55,39 +64,96 @@ export function recapSource(data: string): RecapSource | undefined {
   }
   if (!payload || typeof payload !== "object" || !("recap" in payload)) return;
   const source = payload.recap;
-  if (!RecapSource.is(source) || !/^[0-9a-f]{32}$/.test(source.id) || !source.from.length || !source.pictures.length) return;
+  if (
+    !RecapSource.is(source) ||
+    !/^[0-9a-f]{32}$/.test(source.id) ||
+    !source.from.length ||
+    (!source.pictures.length && !source.presentationFile)
+  )
+    return;
   if (source.durationMs !== undefined && source.durationMs <= 0) return;
   if (source.parts && (!source.audio || source.parts[0]?.cid !== source.audio || source.parts.some((part) => part.offset < 0))) return;
   if (source.pictures.some((p) => !source.from.includes(p.ref) || !p.mime.startsWith("image/") || p.size <= 0)) return;
+  if (source.presentationFile && source.presentationFile.size <= 0) return;
   return source;
 }
 
 const RecapBlock = s.object({
   kind: s.oneOf("heading", "paragraph", "quote", "image", "divider"),
-  text: s.optional(s.string(5000)),
+  text: s.optional(s.string(8000)),
   caption: s.optional(s.string(400)),
   cite: s.optional(s.string(200)),
   timeLabel: s.optional(s.string(32)),
   level: s.optional(s.int()),
   slide: s.optional(s.int()),
   cid: s.optional(s.string(200)),
+  mime: s.optional(s.string(80)),
+  size: s.optional(s.int()),
   cover: s.optional(s.boolean()),
 });
+export const RecapCaptionLine = s.object({
+  t: s.int(),
+  d: s.optional(s.int()),
+  sp: s.optional(s.string(120)),
+  text: s.string(4000),
+});
 export const RecapEdition = s.object({
-  edition: s.oneOf("story", "manuscript"),
+  edition: s.optional(s.oneOf("story", "manuscript")),
+  lang: s.optional(s.string(35)),
   verbatim: s.optional(s.boolean()),
   cueTimes: s.optional(s.array(s.int(), 24_000)),
+  captions: s.optional(s.array(RecapCaptionLine, 12_000)),
   slideCount: s.optional(s.int()),
-  lead: s.optional(s.string(1000)),
+  lead: s.optional(s.string(2000)),
   blocks: s.array(RecapBlock, 360),
 });
 export type RecapEdition = Infer<typeof RecapEdition>;
+
+export interface RecapBlobRef {
+  readonly cid: string;
+  readonly mime: string;
+  readonly size?: number | bigint | undefined;
+  readonly alt?: string | undefined;
+}
+
+export interface RecapArticleItem extends RecapEdition {
+  readonly title: string;
+  readonly lang: string;
+  readonly deliverableId?: string;
+  readonly blobs?: readonly RecapBlobRef[];
+}
 
 export function recapProse(text: unknown): string {
   return typeof text === "string" ? text.replace(/https?:\/\/\S+/giu, "").trim() : "";
 }
 
-export function readRecapEdition(raw: string, source: RecapSource): RecapEdition | undefined {
+export function normalizeArticleLang(raw?: string): string | undefined {
+  const clean = raw?.trim();
+  if (!clean) return undefined;
+  const low = clean.toLowerCase();
+  if (low === "zh" || low === "zh-cn" || low === "zh-hans" || low === "zh-sg") return "zh-Hans";
+  if (low === "zh-tw" || low === "zh-hk" || low === "zh-hant") return "zh-Hant";
+  if (low === "en" || low.startsWith("en-")) return "en";
+  return clean;
+}
+
+export function detectArticleLang(
+  blocks: readonly { readonly kind: string; readonly text?: string }[],
+  lead?: string,
+  explicit?: string,
+): string {
+  const normalized = normalizeArticleLang(explicit);
+  if (normalized) return normalized;
+  const sample = [
+    lead ?? "",
+    ...blocks.filter((b) => b.kind === "paragraph" || b.kind === "quote" || b.kind === "heading").map((b) => recapProse(b.text)),
+  ].join(" ");
+  const han = sample.match(/\p{Script=Han}/gu)?.length ?? 0;
+  const words = sample.match(/\p{Script=Latin}+/gu)?.length ?? 0;
+  return han > words ? "zh-Hans" : "en";
+}
+
+export function readRecapEdition(raw: string, source: RecapSource, extraBlobs: readonly RecapBlobRef[] = []): RecapEdition | undefined {
   let draft: unknown;
   try {
     draft = JSON.parse(raw);
@@ -98,12 +164,25 @@ export function readRecapEdition(raw: string, source: RecapSource): RecapEdition
   const { blocks, edition } = draft;
   if (!blocks.some((b) => b.kind === "paragraph" && (draft.verbatim ? b.text?.trim() : recapProse(b.text)))) return;
   const images = blocks.filter((b) => b.kind === "image");
+  const validExtraCids = new Set(extraBlobs.filter((b) => b.mime.startsWith("image/")).map((b) => b.cid));
   if (draft.verbatim) {
     const pages = source.pictures.filter((p) => p.slide && p.slide > 0);
     if (edition !== "manuscript" || !images.length || draft.slideCount !== (source.slideCount ?? pages.length)) return;
     if (images.some((b) => !pages.some((p) => p.cid === b.cid && p.slide === b.slide))) return;
     if (blocks.some((b) => b.kind !== "image" && (b.kind !== "paragraph" || !b.timeLabel))) return;
-  } else if (images.length > 20 || images.some((b) => !source.pictures.some((p) => p.cid === b.cid))) return;
+  } else if (
+    images.length > 80 ||
+    images.some((b) => {
+      if (!b.cid) return true;
+      const inSource = source.pictures.some((p) => p.cid === b.cid);
+      const inBlobs = validExtraCids.has(b.cid);
+      if (!inSource && !inBlobs) return true;
+      if (b.slide !== undefined && (b.slide < 1 || b.slide > Math.max(2000, source.slideCount ?? 2000))) return true;
+      return false;
+    })
+  ) {
+    return;
+  }
   const covers = blocks.filter((b) => b.cover);
   if (
     (draft.verbatim && covers.length) ||
@@ -111,15 +190,63 @@ export function readRecapEdition(raw: string, source: RecapSource): RecapEdition
     covers.some((b) => b.kind !== "image" || images.some((i) => i !== b && i.cid === b.cid))
   )
     return;
-  if (edition === "story" && !images.some((b) => !b.cover)) return;
+  const hasVisuals = source.pictures.length > 0 || validExtraCids.size > 0 || source.presentationFile !== undefined;
+  if (edition !== "manuscript" && hasVisuals && !images.some((b) => !b.cover)) return;
   if (edition === "manuscript" && !blocks.some((b) => b.timeLabel && (b.kind === "paragraph" || b.kind === "quote"))) return;
-  if (blocks.some((b) => (b.kind !== "divider" && b.kind !== "image" && !b.text?.trim()) || (b.kind === "quote" && !b.timeLabel))) return;
+  if (blocks.some((b) => b.kind !== "divider" && b.kind !== "image" && !b.text?.trim())) return;
+  if (draft.captions) {
+    let prevT = 0;
+    for (const line of draft.captions) {
+      if (line.t < prevT || (line.d !== undefined && line.d < 0) || !line.text.trim()) return;
+      prevT = line.t;
+    }
+  }
   return draft;
 }
 
-export function recapEditions(items: readonly { kind: string; body: string; title: string }[], source: RecapSource) {
+export function recapArticles(
+  items: readonly {
+    readonly id?: string;
+    readonly kind: string;
+    readonly body: string;
+    readonly title: string;
+    readonly blobs?: readonly RecapBlobRef[];
+  }[],
+  source: RecapSource,
+): readonly RecapArticleItem[] | undefined {
+  const out: RecapArticleItem[] = [];
+  const langs = new Set<string>();
+  for (const item of items) {
+    if (item.kind !== "post_article") continue;
+    const draft = readRecapEdition(item.body, source, item.blobs);
+    if (!draft) return;
+    if (draft.edition === "manuscript" || draft.verbatim) continue;
+    const lang = detectArticleLang(draft.blocks, draft.lead, draft.lang);
+    if (langs.has(lang)) return;
+    langs.add(lang);
+    out.push({
+      ...draft,
+      lang,
+      title: item.title,
+      ...(item.id ? { deliverableId: item.id } : {}),
+      ...(item.blobs ? { blobs: item.blobs } : {}),
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+export function recapEditions(
+  items: readonly {
+    readonly id?: string;
+    readonly kind: string;
+    readonly body: string;
+    readonly title: string;
+    readonly blobs?: readonly RecapBlobRef[];
+  }[],
+  source: RecapSource,
+) {
   const editions = items.flatMap((item) => {
-    const draft = item.kind === "post_article" ? readRecapEdition(item.body, source) : undefined;
+    const draft = item.kind === "post_article" ? readRecapEdition(item.body, source, item.blobs) : undefined;
     return draft ? [{ ...draft, title: item.title }] : [];
   });
   const story = editions.find((d) => d.edition === "story");

@@ -14,10 +14,10 @@ import { bindUnwrappedCommands, createObjectUrlPool, namesCell, sayError, senten
 import type {} from "@pol/ui-layout";
 import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
-import { type ArcNewItem, type ArcSharer, type ArcTapePart, PREVIEW_PAGES } from "../model.ts";
+import { type ArcFlip, type ArcNewItem, type ArcSharer, type ArcTape, type ArcTapePart, PREVIEW_PAGES } from "../model.ts";
 import { ArchiveCard, type ArchiveCardFace, ArchiveRecapsCard, ArchiveRecordingsCard, topicOptions } from "./card.tsx";
 import { openDeck, recentPresentation } from "./lib/deck.ts";
-import { draftFlips } from "./lib/flip.ts";
+import { buildAlignPayload, draftFlips, parseAlignResult } from "./lib/flip.ts";
 import { bytesOf, shrink } from "./lib/image.ts";
 import { ATTACH_MAX, audioType, type Card, type IntakeItem, videoType } from "./lib/intake.ts";
 import { linkParts } from "./lib/link.ts";
@@ -376,6 +376,31 @@ export function apply(ctx: Context): void {
     }
   };
 
+  const design = async (payload: unknown): Promise<unknown> => {
+    const map = payload !== null && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+    return (await cmds.design({ payload: map })).result;
+  };
+
+  const alignSlidesToTape = async (
+    texts: readonly string[],
+    tp: ArcTape,
+  ): Promise<{ readonly flips: readonly ArcFlip[]; readonly end: number } | null> => {
+    if (tp.segs.length === 0 || texts.every((s) => !s.trim())) return null;
+    const lastSegEnd = tp.segs.reduce((m, s) => Math.max(m, s.t + Math.max(1000, s.d || 0)), 0);
+    const end = Math.max(tp.dur, lastSegEnd, 1000);
+    if (archive.getSnapshot().ai !== "") {
+      try {
+        const got = await design(buildAlignPayload(texts, tp.segs, tp));
+        const aiFlips = parseAlignResult(got);
+        if (aiFlips && aiFlips.length > 0) {
+          return { flips: aiFlips, end: Math.max(end, (aiFlips.at(-1)?.t ?? 0) + 1000) };
+        }
+      } catch {}
+    }
+    const local = draftFlips(texts, tp.segs, tp);
+    return local ? { flips: local.flips, end: Math.max(end, local.end) } : null;
+  };
+
   const addDeck: NonNullable<ArchiveFace["addDeck"]> = async (chanId, input: DeckBuildInput, priv, credits) => {
     try {
       const { bytes, type, native } = await readDeckFile(input.doc);
@@ -404,8 +429,9 @@ export function apply(ctx: Context): void {
       if (!input.take && input.audio) {
         audioParts = await prepareDeckAudioParts(input.audio, ATTACH_MAX);
       }
+      if (input.take) await model.loadTapes?.([input.take]).catch(() => undefined);
       const existingTake = input.take ? archive.getSnapshot().tapes.get(input.take) : undefined;
-      const auto = existingTake && existingTake.segs.length > 0 && texts.length > 0 ? draftFlips(texts, existingTake.segs) : null;
+      const auto = existingTake && existingTake.segs.length > 0 && texts.length > 0 ? await alignSlidesToTape(texts, existingTake) : null;
       const title = (input.title || input.doc.name.replace(/\.[^.]+$/, "")).trim().slice(0, 120) || "Slide transcripts";
       const res = await cmds.addDeck({
         channel: chanId,
@@ -417,7 +443,7 @@ export function apply(ctx: Context): void {
         ...(cover ? { picture: cover } : {}),
         ...(input.take ? { take: input.take } : {}),
         ...(audioParts ? { audioParts } : {}),
-        ...(auto ? { flips: auto.flips, end: auto.end } : {}),
+        ...(auto ? { flips: [...auto.flips], end: auto.end } : {}),
         ...(priv ? { private: true } : {}),
         ...credits,
       });
@@ -427,9 +453,53 @@ export function apply(ctx: Context): void {
     }
   };
 
-  const design = async (payload: unknown): Promise<unknown> => {
-    const map = payload !== null && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
-    return (await cmds.design({ payload: map })).result;
+  const composeArticle: NonNullable<ArchiveFace["composeArticle"]> = async (input) => {
+    let nextInput: Parameters<typeof cmds.composeArticle>[0] = input;
+    const slideBlock = archive.getSnapshot().blocks.get(input.slides);
+    const slideFile = slideBlock?.files?.[0];
+    if (slideBlock?.kind === "file" && !slideBlock.pages && slideFile?.file) {
+      try {
+        const readRes = await model.commands.readFile.run({ cid: slideFile.file });
+        if (readRes.ok) {
+          const d = await openDeck(readRes.data.bytes, slideFile.type);
+          try {
+            nextInput = {
+              ...input,
+              expect: { slides: slideFile.file, pages: Math.max(1, d.count) },
+            };
+          } finally {
+            d.close();
+          }
+        }
+      } catch {}
+    }
+    const res = await cmds.composeArticle(nextInput);
+    try {
+      await model.loadTapes?.([res.id]).catch(() => undefined);
+      const deckBlock = archive.getSnapshot().blocks.get(res.id);
+      const tp = deckBlock?.take ? archive.getSnapshot().tapes.get(deckBlock.take) : undefined;
+      const deckFile = deckBlock?.files?.[0];
+      if (deckBlock && !deckBlock.flip && deckBlock.may.flip && tp && tp.segs.length > 0 && deckFile?.file) {
+        const readRes = await model.commands.readFile.run({ cid: deckFile.file });
+        if (readRes.ok) {
+          const d = await openDeck(readRes.data.bytes, deckFile.type);
+          const texts: string[] = [];
+          try {
+            const pageCount = Math.min(Math.max(1, d.count), 120);
+            for (let i = 0; i < pageCount; i++) {
+              texts.push((await d.text(i).catch(() => "")) || "");
+            }
+          } finally {
+            d.close();
+          }
+          const aligned = await alignSlidesToTape(texts, tp);
+          if (aligned) {
+            await cmds.saveFlips({ id: res.id, flips: [...aligned.flips], end: aligned.end }).catch(() => undefined);
+          }
+        }
+      }
+    } catch {}
+    return res;
   };
 
   const edit: ArchiveFace["edit"] = async (kind, id, key, value) => {
@@ -487,7 +557,7 @@ export function apply(ctx: Context): void {
     design,
     add,
     addDeck,
-    composeArticle: cmds.composeArticle,
+    composeArticle,
     saveFlips: async (id, flips, end) => void (await cmds.saveFlips({ id, flips, end })),
     translateTake: async (takeId, trLang, onProgress, stop, part) => {
       const progress = model.sources.translateProgress;
