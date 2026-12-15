@@ -233,6 +233,7 @@ export function CommandPaletteView({
       });
     }
   }
+  const showSync = receiving && choices.length > 0;
   const filters = [
     { value: "", label: t("All") },
     { value: "apps", label: t("Apps") },
@@ -402,11 +403,11 @@ export function CommandPaletteView({
           })
         )}
       </div>
-      <div className="city-cmd-foot" data-idle={!pending && !failed.length ? "" : undefined}>
+      <div className="city-cmd-foot" data-idle={!pending && !failed.length && !showSync ? "" : undefined}>
         <span role="status">
           {pending
             ? t("Searching…")
-            : receiving && choices.length
+            : showSync
               ? t("Syncing…")
               : failed.length
                 ? t("Unavailable: {apps}", { apps: failed.join(", ") })
