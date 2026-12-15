@@ -47,6 +47,7 @@ import {
   verifyLiveCityPass,
 } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
+import { isArticleOpening } from "./editorial-preferences.ts";
 import { describeStop, serviceInterruption } from "./interruption.ts";
 import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
 import { type AgentChatRequest, type AgentCompleter, agentBilling } from "./pi-models.ts";
@@ -65,7 +66,7 @@ import {
   parseProxyTokens,
   type SandboxBackend,
 } from "./sandbox.ts";
-import { type AgentRoutineRow, AgentStore, agentDbPath } from "./store.ts";
+import { type AgentMemoryRow, type AgentRoutineRow, AgentStore, agentDbPath } from "./store.ts";
 import {
   createBuiltinTools,
   type IllustrationPicture,
@@ -335,6 +336,19 @@ function formatRoutineForRpc(r: AgentRoutineRow) {
     ...(r.lastJob !== undefined ? { lastJob: r.lastJob } : {}),
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
+  };
+}
+
+function publicMemory(m: AgentMemoryRow) {
+  return {
+    id: m.id,
+    bot: m.bot,
+    topic: m.topic,
+    text: m.text,
+    ...(m.origin && { origin: m.origin }),
+    ...(m.kind && { kind: m.kind }),
+    tainted: false,
+    updatedAt: m.updatedAt,
   };
 }
 
@@ -751,40 +765,40 @@ export function agentProvider(opts: AgentProviderOptions): {
         if (!bot) throw new SvcFailure("bad", "give a non-empty bot identifier");
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
         const items = opts.store.listMemories(opts.city, owner, bot);
-        return {
-          memories: items.map((m) => ({
-            id: m.id,
-            bot: m.bot,
-            topic: m.topic,
-            text: m.text,
-            tainted: false,
-            updatedAt: m.updatedAt,
-          })),
-        };
+        return { memories: items.map(publicMemory) };
       },
       async "memory-save"(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
+        const direct = ctx.holder === undefined && ctx.cap === undefined;
+        const kind = input.kind ?? "general";
+        if (kind !== "general" && kind !== "profile" && kind !== "project" && kind !== "article") {
+          throw new SvcFailure("bad", "Unknown memory category.");
+        }
+        if (!direct && kind !== "general") throw new SvcFailure("deny", "Only the owner can set personal preferences.");
+        if (kind === "article") {
+          if (!isArticleOpening(input.text)) throw new SvcFailure("bad", "Choose an article opening.");
+          if (
+            input.id !== undefined &&
+            !opts.store
+              .listMemories(opts.city, owner, input.bot)
+              .some((m) => m.id === input.id && m.origin === "owner" && m.kind === "article")
+          )
+            throw new SvcFailure("bad", "Choose the current article preference.");
+        }
+        const topic = kind === "article" ? "Article opening" : input.topic;
         const saved = opts.store.saveMemory({
           city: opts.city,
           owner,
           bot: input.bot,
+          ...(direct ? { origin: "owner", kind } : {}),
           ...(input.id !== undefined ? { id: input.id } : {}),
-          ...(input.topic !== undefined ? { topic: input.topic } : {}),
+          ...(topic !== undefined ? { topic } : {}),
           text: input.text,
           now: readNow(),
         });
         await runner.refreshBotWorkspaces(owner, saved.bot);
-        return {
-          memory: {
-            id: saved.id,
-            bot: saved.bot,
-            topic: saved.topic,
-            text: saved.text,
-            tainted: false,
-            updatedAt: saved.updatedAt,
-          },
-        };
+        return { memory: publicMemory(saved) };
       },
       async "memory-delete"(input, ctx) {
         const asker = requireAsker(ctx.asker);

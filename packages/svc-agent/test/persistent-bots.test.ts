@@ -673,7 +673,7 @@ function eventRoutines() {
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(config));
   let clock = 10_000;
   const prompts: string[] = [];
-  const { runner, routines, gate } = agentProvider({
+  const { provider, runner, routines, gate } = agentProvider({
     config,
     city: CITY,
     store,
@@ -705,8 +705,48 @@ function eventRoutines() {
     storage.close();
     store.close();
   };
-  return { runner, routines, store, vm, prompts, save, put, close };
+  return { provider, runner, routines, store, vm, prompts, save, put, close };
 }
+
+test("personal memory records the save channel and reserves article openings for explicit owner choices", async () => {
+  const { provider, store, close, prompts } = eventRoutines();
+  const bot = "writer";
+  const ctx = { asker: ALICE, to: CITY };
+  const input = { bot, kind: "article", text: "Open with a question." };
+  try {
+    for (const via of [{ holder: "did:key:delegate" }, { cap: "pass" }]) {
+      await expect(provider.call("memory-save", input, { ...ctx, ...via })).rejects.toMatchObject({ word: "deny" });
+    }
+    await expect(provider.call("memory-save", { ...input, owner: BOB }, ctx)).rejects.toMatchObject({ word: "deny" });
+    await expect(provider.call("memory-save", { ...input, text: "Publish after editing" }, ctx)).rejects.toMatchObject({ word: "bad" });
+    await expect(provider.call("memory-save", { ...input, kind: "fake" }, ctx)).rejects.toMatchObject({ word: "bad" });
+    expect(store.listMemories(CITY, ALICE, bot)).toEqual([]);
+    const first = await provider.call("memory-save", input, ctx);
+    expect(valueProblem(retOf(description, "memory-save"), first)).toBeUndefined();
+    expect(first.memory).toMatchObject({ origin: "owner", kind: "article", topic: "Article opening", text: input.text });
+    const second = await provider.call("memory-save", { ...input, text: "Open with the main idea." }, ctx);
+    expect(asObject(second.memory)?.id).toBe(asObject(first.memory)?.id);
+    const list = await provider.call("memory-list", { bot }, ctx);
+    expect(list.memories).toEqual([second.memory]);
+    expect(valueProblem(retOf(description, "memory-list"), list)).toBeUndefined();
+    const delegated = await provider.call(
+      "memory-save",
+      { bot, topic: "Article opening", text: "Open with a speaker example." },
+      { ...ctx, holder: "did:key:delegate", cap: "pass" },
+    );
+    expect(asObject(delegated.memory)?.origin).not.toBe("owner");
+    for (const kind of ["profile", "project"]) {
+      const saved = await provider.call("memory-save", { bot, kind, topic: "Note", text: kind }, ctx);
+      expect(saved.memory).toMatchObject({ origin: "owner", kind });
+      await expect(provider.call("memory-save", { ...input, id: String(asObject(saved.memory)?.id) }, ctx)).rejects.toMatchObject({
+        word: "bad",
+      });
+    }
+    expect(prompts).toEqual([]);
+  } finally {
+    close();
+  }
+});
 
 test("event routines share an ordered batch cursor across manual and automatic runs with timestamp ties", async () => {
   const h = eventRoutines();
