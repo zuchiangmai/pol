@@ -68,7 +68,7 @@ cli_version="$(node -p 'require(process.argv[1]).version' "$temp/cli/package.jso
 
 check_install() {
   local versions
-  versions="$(exe "ssh $VM '(cd \$(dirname \$(readlink -f \$(command -v pol))) && sha256sum --quiet -c /opt/pol-agent/pol.sha256) && pi-env --version && pol-mcp-read --check'" | tr -d '\r')" || return 1
+  versions="$(exe "ssh $VM '(cd \$(dirname \$(readlink -f \$(command -v pol))) && sha256sum --quiet -c /opt/pol-agent/pol.sha256) && pi-env --version && pol-mcp-read --check && sync'" | tr -d '\r')" || return 1
   [ "$versions" = "$(printf 'pi-env %s\npol %s' "$pi_env_version" "$cli_version")" ]
 }
 
