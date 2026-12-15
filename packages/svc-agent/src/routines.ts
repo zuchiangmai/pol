@@ -723,8 +723,8 @@ export class RoutineScheduler {
     for (const routine of this.store.listEnabledRoutinesInCity(this.city)) {
       if (!isPersonalBotOwner(this.city, routine.asker, routine.owner, this.isCoordinator)) {
         if (draftSchedule(routine.schedule)) {
-          this.stopDraft(routine);
           this.store.updateRoutineRun(this.city, routine.id, { enabled: false, lastStatus: "unavailable", updatedAt: nowMs });
+          this.runner.cancelRevokedDraft(routine.id);
         }
         continue;
       }

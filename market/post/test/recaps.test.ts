@@ -630,6 +630,39 @@ test.each([true, false])("only verified automatic drafts reach the owner's Post 
   device.dispose();
 });
 
+test("different personal rules for one event cannot overwrite another assistant's draft", async () => {
+  const jobs = [comms, { ...comms, job: "another", bot: "another-bot" }];
+  const { device, drafts } = editorial(async (method, input) => {
+    if (method === "list") return { jobs };
+    const job = jobs.find((j) => j.job === input.job);
+    return {
+      ...finished,
+      ...job,
+      events: [
+        {
+          kind: "routine",
+          seq: 1,
+          at: now,
+          data: JSON.stringify({
+            manual: false,
+            draftRule: job?.job,
+            draftFilter: "*",
+            schedule: "draft-event:0:zh-Hans:-:3",
+            recap: { ...recap, reviewOnly: true },
+          }),
+        },
+        { kind: "done", seq: 2, at: now, data: JSON.stringify({ verified: true }) },
+      ],
+      deliverables: [draft("zh-Hans", storyZh)],
+    };
+  }, true);
+  device.files.set(cid, { bytes: new Uint8Array(64), type: "image/png", state: "sent" });
+  await device.settle();
+  expect(drafts()).toHaveLength(2);
+  expect(new Set(drafts().map((d) => d.id)).size).toBe(2);
+  device.dispose();
+});
+
 test("rechecks the saved personal article, updates its photos and retains an edited title across source revisions", async () => {
   const { device, model, drafts } = editorial(async (method, input) => {
     if (method === "list") return { jobs: [] };

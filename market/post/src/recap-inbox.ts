@@ -406,6 +406,7 @@ export function recapInbox(
               viewer,
               city,
               event: source.event,
+              ...(auto ? { bot: result.bot, rule: auto.signature } : {}),
               recording: source.replacement?.original ?? source.from[0],
               lang: articles[0]?.lang,
             })

@@ -3918,6 +3918,15 @@ export class AgentRunner {
     return { job: job.id, state: "queued" };
   }
 
+  cancelRevokedDraft(id: string): void {
+    const row = this.store.getRoutine(this.city, id);
+    if (!row?.lastJob || row.enabled || row.asker !== row.owner || row.owner === this.city || this.isCoordinator(row.owner)) return;
+    const job = this.store.getOwnedJob(this.city, row.owner, row.lastJob);
+    if (!job || job.bot !== row.bot || job.asker !== row.owner || !["running", "queued", "waiting_approval"].includes(job.state)) return;
+    const trigger = this.store.recapTrigger(job.id);
+    if (trigger && automaticArticle(trigger)?.id === row.id) this.cancelJob(job);
+  }
+
   stop(asker: string, jobId: string): { readonly job: string; readonly state: AgentJobState } {
     const job = this.requireAccessible(asker, jobId);
     if (job.owner === this.city && job.asker !== asker && !this.isCoordinator(asker)) {
@@ -3926,6 +3935,10 @@ export class AgentRunner {
     for (const child of this.store.handoffs.assignments(job)) {
       if (child.state === "running" || child.state === "waiting_approval") this.stop(asker, child.target);
     }
+    return this.cancelJob(job);
+  }
+
+  private cancelJob(job: AgentJobRow): { readonly job: string; readonly state: AgentJobState } {
     const idx = this.queue.findIndex((q) => q.jobId === job.id);
     let queuedBg: BackgroundBotTrigger | undefined;
     if (idx >= 0) {

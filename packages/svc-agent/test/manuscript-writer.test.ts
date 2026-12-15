@@ -173,6 +173,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     const prompts: string[] = [];
     const started = new Set<string>();
     let active = true;
+    let interrupt: (() => Promise<void>) | undefined;
     const { runner, routines, gate, provider } = agentProvider({
       config,
       city: CITY,
@@ -188,6 +189,10 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           const answer = { text: "Done", tokens: 40, model: "editor", cut: false };
           if (started.has(req.user)) return answer;
           started.add(req.user);
+          if (interrupt) {
+            await interrupt();
+            return answer;
+          }
           prompts.push(JSON.stringify(req.messages));
           return {
             ...answer,
@@ -326,6 +331,21 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     active = true;
     expect(await routines.tick()).toEqual([]);
     expect(prompts).toHaveLength(3);
+    await provider.call("routine-run", { id: row.id }, who);
+    routines.save(RESIDENT, { ...update, enabled: true });
+    await talk("interrupt", "Workshop");
+    await deck("interrupt");
+    interrupt = async () => {
+      active = false;
+      await routines.tick();
+    };
+    const [interrupted] = await routines.tick();
+    expect(interrupted?.job).toBeDefined();
+    const stopped = store.getRoutine(CITY, row.id);
+    expect(stopped).toMatchObject({ enabled: false, lastStatus: "unavailable" });
+    if (!stopped?.lastJob) throw new Error("Missing draft job");
+    expect(store.getOwnedJob(CITY, RESIDENT, stopped.lastJob)).toMatchObject({ state: "stopped" });
+    expect(() => runner.stop(RESIDENT, stopped.lastJob ?? "")).toThrow();
   }, 30000);
 
   test.each([false, true])(
