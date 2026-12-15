@@ -860,3 +860,48 @@ test("receipt retries preserve the source event, both editions and the external 
   expect(device.records("post/note")).toHaveLength(1);
   expect(drafts()).toHaveLength(2);
 });
+
+test("only an untouched personal automatic draft can authorize an extension fill", async () => {
+  const source = { ...recap, reviewOnly: true };
+  const { device, drafts, snapshot, model } = editorial(
+    async (method) =>
+      method === "list"
+        ? { jobs: [comms] }
+        : {
+            ...finished,
+            events: [
+              {
+                kind: "routine",
+                seq: 1,
+                at: now,
+                data: JSON.stringify({
+                  manual: false,
+                  draftRule: "rtn_test",
+                  draftFilter: "*",
+                  schedule: "draft-event:0:zh-Hans:-:3",
+                  recap: source,
+                }),
+              },
+              { kind: "done", seq: 2, at: now, data: JSON.stringify({ verified: true }) },
+            ],
+            deliverables: [draft("zh-Hans", storyZh)],
+          },
+    true,
+  );
+  device.files.set(cid, { bytes: new Uint8Array(64), type: "image/png", state: "sent" });
+  try {
+    await device.settle();
+    const saved = drafts()[0];
+    if (!saved) throw new Error("Missing automatic draft");
+    const mapped = () => buildZuPostCityPayload(snapshot()).drafts.find((item) => item.id === saved.id);
+    expect(mapped()).toMatchObject({
+      autoFill: { bot: comms.bot, source: expect.any(String), received: now, revision: expect.stringMatching(/^[a-f0-9]{64}$/) },
+      owner: "me",
+      entityId: "me:" + me,
+    });
+    await model.saveDraft({ ...saved, title: "Edited by hand" });
+    expect(mapped()).not.toHaveProperty("autoFill");
+  } finally {
+    device.dispose();
+  }
+});

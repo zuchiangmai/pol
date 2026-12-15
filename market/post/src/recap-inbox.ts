@@ -133,6 +133,48 @@ function fingerprint(draft: PostDraft) {
   };
 }
 
+export function readyForFill(drafts: readonly PostDraft[], receipts: ReadonlyMap<string, Receipt>, view: View) {
+  if (!view.me || !view.did || !view.roles.includes("coordinator")) return [];
+  return drafts.flatMap((draft) => {
+    const id = /^recap-([0-9a-f]{32})-/.exec(draft.id)?.[1];
+    const r = id && receipts.get(id);
+    if (
+      !r ||
+      !r.autoBot ||
+      !r.autoRule ||
+      !r.version ||
+      !r.received ||
+      !r.original ||
+      !r.identity ||
+      !draft.event ||
+      !draft.from?.[0] ||
+      !draft.title?.trim() ||
+      draft.submitted ||
+      draft.scheduledAt !== undefined ||
+      draft.outcomes?.length ||
+      !matchesPersonalRecap(draft, receipts, view, r.job, r.version) ||
+      hashCommandInput(fingerprint(draft)) !== hashCommandInput(r.original)
+    )
+      return [];
+    return [
+      {
+        id: draft.id,
+        bot: r.autoBot,
+        source: r.autoRule,
+        received: r.received,
+        revision: hashCommandInput({
+          job: r.job,
+          version: r.version,
+          original: r.original,
+          updatedAt: draft.updatedAt,
+          event: draft.event,
+          from: draft.from,
+        }),
+      },
+    ];
+  });
+}
+
 function mergeArticle(current: PostDraft, next: PostDraft, original: Infer<typeof Fingerprint>) {
   const before = fingerprint(current);
   const incoming = fingerprint(next);

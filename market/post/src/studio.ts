@@ -109,6 +109,7 @@ import {
 import {
   clearOldDeliveries,
   matchesPersonalRecap,
+  readyForFill,
   recapInbox,
   recapReceipts,
   visibleDrafts,
@@ -1005,6 +1006,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         slotTimes: loc.slotTimes,
         drafts: visibleDrafts(loc.drafts, loc.recaps, cityView),
         recordings: visibleRecordings(loc.recaps, cityView),
+        readyForFill: readyForFill(loc.drafts, loc.recaps, cityView),
         revisions: visibleRevisions(loc.drafts, loc.recaps, cityView),
         posted,
         replies: loc.replies,
