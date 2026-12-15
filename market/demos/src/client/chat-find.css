@@ -1,0 +1,99 @@
+.dm-share-menu kbd {
+  font: inherit;
+  font-size: var(--ui-text-xs);
+  color: var(--ui-muted);
+}
+.dm-stage:has(.dm-find) {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.dm-stage:has(.dm-find) :is(.dm-chat-scroll, .dm-jump) {
+  grid-area: 2 / 1;
+}
+.dm-find {
+  grid-area: 1 / 1;
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  width: min(420px, calc(100% - 24px));
+  margin: 4px 0 8px;
+  padding-inline: 13px 4px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-raised);
+  box-shadow: var(--ui-shadow-1);
+  color: var(--ui-muted);
+}
+.dm-find:focus-within {
+  border-color: color-mix(in srgb, var(--ui-accent) 55%, var(--ui-line));
+}
+.dm-find input {
+  color: var(--ui-ink);
+  flex: 1;
+  min-width: 0;
+  padding-inline: 8px;
+  height: var(--ui-control-h);
+  font: inherit;
+  font-size: 16px;
+  border: 0;
+  background: transparent;
+  outline: none;
+}
+.dm-find input::placeholder {
+  color: var(--ui-muted);
+}
+.dm-find output {
+  margin-inline-end: 4px;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--ui-text-xs);
+  white-space: nowrap;
+}
+.dm-find button {
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--ui-ink);
+  border-radius: var(--ui-radius-full);
+  width: 36px;
+  height: 36px;
+  cursor: pointer;
+}
+.dm-find button:hover:enabled {
+  background: var(--ui-hover);
+}
+.dm-find button:disabled {
+  cursor: default;
+  color: var(--ui-muted);
+  opacity: 0.45;
+}
+.dm-find button:first-of-type svg {
+  transform: rotate(-90deg);
+}
+.dm-find button:nth-of-type(2) svg {
+  transform: rotate(90deg);
+}
+.dm-stage:not(:has(.dm-find)) [data-arrival],
+.dm-stage [data-find="current"] {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+.dm-stage ::highlight(dm-find) {
+  background-color: color-mix(in srgb, var(--ui-clay) 32%, var(--ui-bg));
+  color: var(--ui-ink);
+}
+.dm-stage ::highlight(dm-find-current) {
+  background-color: var(--ui-accent);
+  color: var(--ui-on-accent);
+}
+@supports not selector(::highlight(dm-find)) {
+  .dm-stage [data-find="match"] {
+    outline: 1px solid var(--ui-clay);
+    outline-offset: 2px;
+  }
+}
+@media (pointer: coarse) {
+  .dm-find button {
+    width: var(--ui-control-h);
+    height: var(--ui-control-h);
+  }
+}
