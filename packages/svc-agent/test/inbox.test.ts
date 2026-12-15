@@ -121,12 +121,12 @@ function mount(
   };
 }
 
-function memoryChat() {
+function memoryChat(root = workspace()) {
   const owner = { asker, to: city };
   const pass = { ...owner, holder: "guest", cap: "guest-pass" };
   let call = 0;
   let next: Record<string, string> | undefined;
-  const h = mount(workspace(), () => {
+  const h = mount(root, () => {
     if (!next) return {};
     const fn = { name: "personal_memory", arguments: JSON.stringify(next) };
     next = undefined;
@@ -212,6 +212,25 @@ test("personal memory in chat needs owner confirmation, explains its source and 
   expect(h.store.listMemories(city, asker, "other")).toMatchObject([{ text: request.text }]);
   await h.send("Do I still have an opening?", { action: "recall", kind: "article" });
   expect(h.result()).toMatchObject({ memories: [] });
+});
+
+test("a memory review survives a restart and delivers the owner's decision back to the assistant exactly once", async () => {
+  const root = workspace();
+  const first = memoryChat(root);
+  const request = { action: "save", kind: "article", text: "Open with a question." };
+  const review = await first.propose("Start with a question", request);
+  first.close();
+
+  const resumed = memoryChat(root);
+  const approval = { job: review.job, callId: review.callId, allow: true };
+  await expect(resumed.provider.call("approve", approval, resumed.pass)).rejects.toMatchObject({ word: "deny" });
+  expect(resumed.memories()).toEqual([]);
+  await resumed.answer(review, true);
+  expect(resumed.result()).toMatchObject({ ok: true, action: "save" });
+  expect(resumed.store.getJob(review.job)?.state).toBe("done");
+  expect(resumed.memories()).toMatchObject([{ id: review.proposal.id, text: request.text, origin: "owner" }]);
+  await expect(resumed.provider.call("approve", approval, resumed.owner)).rejects.toThrow();
+  expect(resumed.store.eventsAfter(review.job, 0).filter((event) => event.kind === "approval_res")).toHaveLength(1);
 });
 
 test.each(["save", "forget"])("a stale chat %s cannot overwrite a newer preference from the panel", async (action) => {
