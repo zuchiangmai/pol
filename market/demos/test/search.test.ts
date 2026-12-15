@@ -133,12 +133,17 @@ test("search respects the current city, account, coordinator access, private his
     const another = { ...mine, key: "another:user-1-0", bot: "review", botName: "Review" };
     const personal = { ok: true, data: { items: [mine], nextCursor: null } };
     expect(await find()).toEqual(personal);
+    const { searchStatus } = model.sources;
+    const beforeSave = searchStatus.getSnapshot().revision;
     expect((await saveBot.run({ id: "review", name: "Review" })).ok).toBe(true);
+    expect(searchStatus.getSnapshot().revision).toBeGreaterThan(beforeSave);
     expect((await configure.run({ bot: "pol" })).ok).toBe(true);
     expect(await find("review")).toEqual({ ok: true, data: { items: [another], nextCursor: null } });
     expect(await find()).toEqual({ ok: true, data: { items: [another, mine], nextCursor: null } });
     expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
+    const beforeHide = searchStatus.getSnapshot().revision;
     expect((await configure.run({ hiddenBots: ["review"] })).ok).toBe(true);
+    expect(searchStatus.getSnapshot().revision).toBeGreaterThan(beforeHide);
     expect(await find()).toEqual(personal);
     expect(await find("review")).toEqual(empty);
     expect((await configure.run({ hiddenBots: [] })).ok).toBe(true);
@@ -174,6 +179,108 @@ test("search uses the selected personal chat, keeps visible older messages, and 
     const pending = find();
     device.as(other, ["coordinator"]);
     expect(await pending).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  } finally {
+    device.dispose();
+  }
+});
+
+function delayedHistory(count: number) {
+  let release: () => void = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const jobs = Array.from({ length: count }, (_, i) => ({
+    bot: "pol",
+    state: "done",
+    owner: me,
+    job: String(i),
+    role: "general",
+    ask: "Ignored summary",
+    steps: 1,
+    tokens: 11,
+    createdAt: 200 - i,
+    updatedAt: 200 - i,
+  }));
+  const device = start(demos, {
+    city,
+    me,
+    roles: ["coordinator"],
+    services: {
+      agent: async (call, args) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs };
+        if (call === "get") {
+          await pending;
+          const job = String(args.job);
+          return { ...jobs[Number(job)], text: "Reply", events: [event(1, "user", { text: `Needle ${job}`, inChat: true })] };
+        }
+        return { bots: [], passes: [], routines: [], memories: [] };
+      },
+    },
+  });
+  const model = device.model<DemosModel>("demos");
+  const search = () => model.commands.search.run({ query: "Needle" });
+  return { device, model, release, search };
+}
+
+test("delayed history becomes searchable after the initial local read and covers more than the first batch", async () => {
+  const { device, model, release, search } = delayedHistory(16);
+  try {
+    await device.settle();
+    await device.settle();
+    expect(model.sources.state.getSnapshot().ready).toBe(true);
+    expect(await search()).toEqual(empty);
+    const { searchStatus } = model.sources;
+    const initial = searchStatus.getSnapshot();
+    expect(initial.syncing).toBe(true);
+    expect(model.sources.state.getSnapshot().syncingHistory).toBe(true);
+    const getCount = () => device.calls.filter(({ call }) => call === "get").length;
+    expect(getCount()).toBeGreaterThan(0);
+    expect(getCount()).toBeLessThan(16);
+    const changes: number[] = [];
+    const stop = searchStatus.subscribe(() => changes.push(searchStatus.getSnapshot().revision));
+    release();
+    await device.settle();
+    stop();
+    expect(changes.at(-1)).toBeGreaterThan(initial.revision);
+    expect(searchStatus.getSnapshot().syncing).toBe(false);
+    expect(model.sources.state.getSnapshot().syncingHistory).toBe(false);
+    const found = await search();
+    expect(found.ok && found.data.items).toHaveLength(16);
+    expect(getCount()).toBe(16);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("a late response cannot add messages after switching to a different account", async () => {
+  const { device, model, release, search } = delayedHistory(1);
+  try {
+    await device.settle();
+    expect(device.calls.some(({ call }) => call === "get")).toBe(true);
+    device.as(other, ["coordinator"]);
+    await device.settle();
+    release();
+    await device.settle();
+    expect(model.sources.state.getSnapshot().libraryTasks).toEqual([]);
+    expect(await search()).toEqual(empty);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("opening a cached summary returns promptly and a late detail cannot restore removed messages", async () => {
+  const { device, model, release, search } = delayedHistory(1);
+  try {
+    await device.settle();
+    const { open, remove } = model.commands;
+    expect((await open.run({ job: "0" })).ok).toBe(true);
+    expect((await remove.run({ job: "0" })).ok).toBe(true);
+    release();
+    await device.settle();
+    expect(model.sources.state.getSnapshot().libraryTasks).toEqual([]);
+    expect(await search()).toEqual(empty);
+    expect(await device.ctx.data.read("demos/tasks")).toEqual([]);
   } finally {
     device.dispose();
   }

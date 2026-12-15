@@ -903,6 +903,7 @@ export function HomeChatStage({
         composer={composerInputRef}
         finding={finding}
         following={following}
+        syncing={snap.syncingHistory === true}
         rows={rows}
         target={target}
         t={t}
