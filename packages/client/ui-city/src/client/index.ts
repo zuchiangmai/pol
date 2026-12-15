@@ -1,5 +1,6 @@
 import { cell, type Source } from "@pol/app-kit/source";
 import type { PolLoader } from "@pol/boot";
+import type { AppCommandBus } from "@pol/contract/app";
 import { appTitle, domain } from "@pol/locale/words";
 import { defineStore } from "@pol/ui/helpers";
 import type { LayoutService } from "@pol/ui-layout";
@@ -37,6 +38,8 @@ const sameApps = (a: readonly SwitchApp[], b: readonly SwitchApp[]): boolean =>
   a.every(
     (x, i) =>
       x.id === b[i]?.id &&
+      x.name === b[i]?.name &&
+      x.publisher === b[i]?.publisher &&
       x.title === b[i]?.title &&
       x.icon === b[i]?.icon &&
       x.color === b[i]?.color &&
@@ -56,6 +59,7 @@ function switchAppsOf(ctx: Context, layout: LayoutService): Source<readonly Swit
       next.push({
         id: app.id,
         name: app.name,
+        ...(app.publisher ? { publisher: app.publisher } : {}),
         title: publisher === "pol" ? appTitle(app.name, app.title) : app.title,
         icon: app.icon,
         color: app.color,
@@ -179,6 +183,7 @@ export function apply(ctx: Context): void {
     },
   });
   const commandFace: CommandPaletteFace = {
+    searchBus: () => ctx.get("commandBus", false) as AppCommandBus | undefined,
     hooks: { commandOpen, switchApps, navigation: ctx.layout.navigation },
     close: () => commandOpen.set(false),
     shortcut,

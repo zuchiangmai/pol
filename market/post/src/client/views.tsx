@@ -483,6 +483,7 @@ export function InboxModule(props: InboxModuleProps): ReactNode {
 }
 
 interface SentModuleProps {
+  readonly target?: { readonly key: string; readonly by: string; readonly move: number } | undefined;
   readonly people: CreatorEditorProps["people"];
   readonly city: PostSnapshot;
   readonly setCredits: ((key: string, credits: CreatorCredits) => Promise<void>) | undefined;
@@ -495,7 +496,12 @@ interface SentModuleProps {
 }
 
 export function SentModule(props: SentModuleProps): ReactNode {
-  const { notes, closed = false, t, onRepurposeToThread, onDeleteNote } = props;
+  const { notes, closed = false, t, onRepurposeToThread, onDeleteNote, target } = props;
+  const selected = notes.find((note) => note.key === target?.key && note.by === target.by);
+  const selectedRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selected && target?.move !== undefined) selectedRef.current?.scrollIntoView?.({ block: "center" });
+  }, [selected, target?.move]);
   const [confirmDeleteKey, setConfirmDeleteKey] = useState("");
   const { city, people, setCredits } = props;
   const [editing, setEditing] = useState<{ key: string; value: CreatorCredits }>();
@@ -528,7 +534,12 @@ export function SentModule(props: SentModuleProps): ReactNode {
         </div>
       ) : (
         notes.map((n) => (
-          <div key={n.key} className="ps-sent-card">
+          <div
+            key={n.key}
+            ref={n === selected ? selectedRef : undefined}
+            aria-current={n === selected ? "true" : undefined}
+            className="ps-sent-card"
+          >
             {editing?.key === n.key && !closed && city.me === n.by ? (
               <>
                 <CreatorEditor

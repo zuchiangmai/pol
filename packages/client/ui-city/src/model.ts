@@ -1,4 +1,5 @@
 import type { Source } from "@pol/app-kit/source";
+import type { AppCommandBus } from "@pol/contract/app";
 import type { LinkState } from "@pol/device";
 import type { PageLink } from "@pol/ui-layout";
 import type { ArtName } from "@pol/ui-theme/art";
@@ -90,6 +91,7 @@ export interface CityModel {
 export type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
 export interface SwitchApp {
+  readonly publisher?: string;
   readonly id: string;
   readonly name: string;
   readonly title: string;
@@ -155,6 +157,7 @@ export interface CitySheetUi {
 }
 
 export interface CommandPaletteFace {
+  readonly searchBus: () => AppCommandBus | undefined;
   readonly hooks: {
     readonly commandOpen: Source<boolean>;
     readonly switchApps: Source<readonly SwitchApp[]>;
