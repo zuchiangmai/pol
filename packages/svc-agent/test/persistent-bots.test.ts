@@ -451,9 +451,8 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
           if (m.role === "tool") seenToolResults.push(m.content);
         }
         if (step === 1) {
-          const oldMemId = store.listMemories(CITY, ALICE, "writer")[0]?.id ?? "";
           return {
-            text: "Inspecting staged soul/memory, reading private diary, and updating memories",
+            text: "Inspecting staged soul/memory, reading private diary, and updating MEMORY.md",
             model: "mock-mem",
             tokens: 40,
             cut: false,
@@ -463,7 +462,9 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
                 type: "function",
                 function: {
                   name: "bash",
-                  arguments: JSON.stringify({ command: "cat .pol/SOUL.md && echo '===' && cat .pol/MEMORY.md" }),
+                  arguments: JSON.stringify({
+                    command: "cat .pol/SOUL.md && echo '===' && cat MEMORY.md && echo '===' && cat .pol/MEMORY.md",
+                  }),
                 },
               },
               {
@@ -475,19 +476,14 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
                 },
               },
               {
-                id: "c_mem_save",
+                id: "c_mem_write",
                 type: "function",
                 function: {
-                  name: "memory_save",
-                  arguments: JSON.stringify({ topic: "schedule", text: "Retreat is May 12" }),
-                },
-              },
-              {
-                id: "c_mem_rm",
-                type: "function",
-                function: {
-                  name: "memory_remove",
-                  arguments: JSON.stringify({ id: oldMemId }),
+                  name: "write",
+                  arguments: JSON.stringify({
+                    path: "MEMORY.md",
+                    content: "# MEMORY.md\n\n## schedule\n- Retreat is May 12\n",
+                  }),
                 },
               },
             ],
@@ -598,9 +594,14 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
     );
     await runner.drain();
     expect(seenSystemPrompts[0]).toContain("Always write in inverted-pyramid paragraphs.");
+    expect(seenSystemPrompts[0]).toContain("MEMORY.md");
     expect(seenSystemPrompts[0]).toContain(".pol/MEMORY.md");
     expect(seenToolResults.join("\n")).toContain("Always write in inverted-pyramid paragraphs.");
     expect(seenToolResults.join("\n")).toContain("Retreat is May 12");
+    const syncToolEvents = store
+      .eventsAfter(String(started1.job), 0)
+      .filter((ev) => ev.kind === "tool_result" && asObject(JSON.parse(ev.data))?.memorySynced === true);
+    expect(syncToolEvents).toHaveLength(1);
 
     const memListRes = await provider.call("memory-list", { bot: "writer" }, { asker: ALICE, to: CITY });
     expect(valueProblem(retOf(description, "memory-list"), memListRes)).toBeUndefined();
@@ -1519,15 +1520,21 @@ test("7) skill_save and routine_save tools crystallize conversational workflows 
                 id: "call_skill_1",
                 type: "function",
                 function: {
-                  name: "skill_save",
+                  name: "write",
                   arguments: JSON.stringify({
-                    name: "Talk to Illustrated Essay",
-                    summary: "Align timestamped speech with slides and strip filler.",
-                    steps: [
-                      "Inspect PPTX slides on host",
-                      "Align editorial angle via ask_owner",
-                      "Synthesize clean prose and slide figures",
-                    ],
+                    path: ".pol/bot-skills/talk-to-illustrated-essay/SKILL.md",
+                    content: [
+                      "---",
+                      "name: talk-to-illustrated-essay",
+                      "description: Align timestamped speech with slides and strip filler.",
+                      "---",
+                      "",
+                      "# Talk to Illustrated Essay",
+                      "",
+                      "1. Inspect PPTX slides on host",
+                      "2. Align editorial angle via ask_owner",
+                      "3. Synthesize clean prose and slide figures",
+                    ].join("\n"),
                   }),
                 },
               },
@@ -1587,21 +1594,15 @@ test("7) skill_save and routine_save tools crystallize conversational workflows 
       { asker: ALICE, to: CITY },
     );
     await harness.runner.drain();
-    const pending = await harness.provider.call("get", { job: String(started.job) }, { asker: ALICE, to: CITY });
-    expect(pending.state).toBe("waiting_approval");
-    expect(asObject(pending.pending)?.tool).toBe("skill_save");
-    expect(store.listMemories(CITY, CITY, "pol")).toEqual([]);
-    await harness.provider.call("approve", { job: String(started.job), callId: "call_skill_1", allow: true }, { asker: ALICE, to: CITY });
-    await harness.runner.drain();
-
     const snap = await harness.provider.call("get", { job: String(started.job) }, { asker: ALICE, to: CITY });
     expect(snap.state).toBe("done");
 
     const memoriesRes = await harness.provider.call("memory-list", { bot: "pol", owner: CITY }, { asker: ALICE, to: CITY });
     const memories = asArray(memoriesRes.memories) ?? [];
     expect(memories).toHaveLength(1);
-    expect(asObject(memories[0])?.topic).toBe("Skill: Talk to Illustrated Essay");
+    expect(asObject(memories[0])?.topic).toBe("Skill: talk-to-illustrated-essay");
     expect(String(asObject(memories[0])?.text)).toContain("Align timestamped speech with slides");
+    expect(store.listBotSkillFiles(CITY, CITY, "pol")).toMatchObject([{ slug: "talk-to-illustrated-essay" }]);
     expect(store.listMemories(CITY, CITY, "pol")[0]?.skill?.steps).toHaveLength(3);
     expect(store.listMemories(CITY, ALICE, "pol")).toHaveLength(0);
     expect(store.listMemories(CITY, CITY, "other")).toHaveLength(0);
