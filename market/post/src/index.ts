@@ -1,4 +1,4 @@
-import { cell, type Grants, PAGE_SERVICES } from "@pol/app-kit";
+import { cell, derive, type Grants, PAGE_SERVICES } from "@pol/app-kit";
 import { type PostCtx, postStudio } from "./studio.ts";
 
 export { types } from "./types.ts";
@@ -18,7 +18,7 @@ export const grants: Grants = {
 
 export function apply(ctx: PostCtx): void {
   const edits = cell(0);
-  ctx.provide("domain.post", { edits });
+  ctx.provide("domain.post", { edits: derive([edits], (value) => value) });
   ctx.provide(
     "model.post",
     postStudio(ctx, () => edits.set(edits.getSnapshot() + 1)),

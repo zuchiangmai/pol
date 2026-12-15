@@ -179,6 +179,9 @@ test("Demos starts separate project conversations, reopens the first and never s
     expect(b?.projectContext).not.toContain(first.brief);
     expect(b?.id).not.toEqual(a?.id);
     expect((await commands.steer.run({ job: "work-1", text: "Wrong project" })).ok).toBe(false);
+    expect((await commands.open.run({ job: "work-1" })).ok).toBe(false);
+    expect((await commands.restore.run({ job: "work-1", seq: 1, ask: "Continue" })).ok).toBe(false);
+    expect(dev.calls.some((call) => call.call === "restore")).toBe(false);
     expect((await commands.dispatch.run({ ask: "Do not fork", fromJob: "work-1", fromCheckpoint: 1 })).ok).toBe(false);
     expect(dev.calls.some((call) => call.call === "say")).toBe(false);
     await change({ type: "select", id });

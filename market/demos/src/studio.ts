@@ -2341,6 +2341,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const agent = ctx["svc.agent"];
     const cached = resolveTargetTask(targetId) ?? (await openTask(targetId, false));
     if (!cached) return { ok: false, error: { code: "not_found", retryable: false, messageKey: "No task matches that job identifier." } };
+    if (!canContinueTask(cached)) return changedTask();
     const revision = revisionId;
     if (agent) {
       try {
@@ -2918,7 +2919,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         })
         .catch(() => {});
     };
+    let stopEdits: (() => void) | undefined;
     const watch = () => {
+      const post = ctx["domain.post"];
+      if (!stopEdits && post && "edits" in post) stopEdits = post.edits?.subscribe(schedule);
       const snap = state.getSnapshot(),
         study = snap.learning;
       const key = study
@@ -2938,8 +2942,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       previous = key;
       schedule();
     };
-    const post = ctx["domain.post"];
-    const stopEdits = post && "edits" in post ? post.edits?.subscribe(schedule) : undefined;
+
     const stop = state.subscribe(watch);
     watch();
     return () => {

@@ -1,4 +1,4 @@
-import { compileManuscript, recapBlockId } from "@pol/app-kit";
+import { cell, compileManuscript, derive, recapBlockId } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import { projectChat, selectedDraft } from "../src/chat.ts";
@@ -410,17 +410,26 @@ test("a conversation opens its writing job in the background and only a confirme
     await device.settle();
     expect(article()).toBeUndefined();
     readback = true;
+    const edits = cell(0);
+    device.ctx.provide("domain.post", { edits: derive([edits], (x) => x) });
     device.as(me, ["coordinator"]);
     await device.settle();
     expect(article()?.postDraftId).toBe("my-draft");
     await ops.configure.run({ refresh: true });
     await device.settle();
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(4);
+    expect(calls[3]).toEqual(["post", "show", { id: "my-draft", recapJob: remote.job, recapVersion: source.id }]);
     expect(article()?.postDraftId).toBe("my-draft");
+    edits.set(1);
+    edits.set(2);
+    await device.settle();
+    expect(calls).toHaveLength(5);
+    expect(calls[4]).toEqual(calls[3]);
     await ops.configure.run({ disabledPlugins: ["post"] });
+    edits.set(3);
     await ops.open.run({ job: remote.job });
     await device.settle();
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(5);
     expect(device.records("demos/receipt")).toHaveLength(0);
   } finally {
     device.dispose();
