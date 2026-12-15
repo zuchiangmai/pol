@@ -73,6 +73,7 @@ import {
 import { canReceiveInPost, childDrafts, sameArticle, verifiedArticle } from "./recap-delivery.ts";
 import { recoveryFor } from "./recovery.ts";
 import { mergeListedJobSummary, mergeRemoteTaskSnapshot, type RemoteAgentGetPayload } from "./remote.ts";
+import { searchMessages } from "./search.ts";
 import {
   computeAdaptivePollDelayMs,
   DELETED_TASKS_STORE_TYPE,
@@ -177,6 +178,14 @@ interface LocalDemosState {
   readonly routines: ReadonlyMap<string, DemosRoutineItem>;
   readonly plugins: readonly AppCommandSummary[];
   readonly error?: string;
+}
+
+function visibleTasks(local: LocalDemosState, me: string) {
+  return [...local.byJob.values()]
+    .filter(
+      (task) => !RETIRED_PRESET_BOT_IDS.has(task.bot) && task.scope === "self" && task.owner === me && !local.deletedJobs.has(task.job),
+    )
+    .sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || a.job.localeCompare(b.job));
 }
 
 const FALLBACK_BOT: DemosBot = DEFAULT_PERSONAL_BOTS[0] ?? {
@@ -612,9 +621,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const activeOwner = me;
 
     const eventReminders = local.reminders.get(reminderKey(cityDid, me));
-    const visibleDetails = [...local.byJob.values()]
-      .filter((task) => !RETIRED_PRESET_BOT_IDS.has(task.bot) && task.scope === "self" && task.owner === me)
-      .sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || a.job.localeCompare(b.job));
+    const visibleDetails = visibleTasks(local, me);
     const removedHere = (id: string) => local.deviceRemovals.size > 0 && local.deviceRemovals.has(botRemovalKey(cityDid, me, id));
     const { bots, deletedBots, managedBotIds } = projectPersonalBotRoster(
       [...(local.personalBots.get(personalBotScopeKey(cityDid, me))?.values() ?? [])],
@@ -2655,6 +2662,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     {
       ensureReady,
       snapshot: () => state.getSnapshot(),
+      search(query, bot) {
+        const snap = state.getSnapshot();
+        return searchMessages(snap, visibleTasks(localState.getSnapshot(), snap.me), query, bot);
+      },
       listPlugins,
       saveBot,
       configure,

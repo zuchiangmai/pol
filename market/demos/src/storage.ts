@@ -220,7 +220,8 @@ export function parseStoredTask(key: string, value: ValueMap, cityDid: string): 
   if (!job || !ask) return undefined;
   const rawOwner = typeof value.owner === "string" ? value.owner.trim() : "";
   const owner = rawOwner || cityDid;
-  const scope: DemosScope = value.scope === "self" || (owner !== "" && cityDid !== "" && owner !== cityDid) ? "self" : "city";
+  const personal = value.scope === "self" || (value.scope === undefined && owner !== "" && cityDid !== "" && owner !== cityDid);
+  const scope: DemosScope = personal ? "self" : "city";
   const role: AgentRoleId = isAgentRole(value.role) ? value.role : "general";
   const bot = inferBotIdForTask(role, typeof value.bot === "string" ? value.bot : undefined);
   const question = parseQuestion(value.question);

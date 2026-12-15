@@ -34,6 +34,7 @@ import {
   MEMORY_KINDS,
 } from "./model.ts";
 import { recoveryFor } from "./recovery.ts";
+import type { MessageHit } from "./search.ts";
 
 function cmd<A = Record<never, never>, R = never>(spec: {
   readonly doc: string;
@@ -176,6 +177,7 @@ export interface RunPluginActionResult {
 export interface DemosCommandOps {
   ensureReady(): Promise<void>;
   snapshot(): DemosSnapshot;
+  search(query: string, bot?: string): readonly MessageHit[];
   listPlugins(): Promise<readonly AppCommandSummary[]>;
   saveBot(input: SaveBotInput): Promise<ActionOutcome<{ readonly bot: DemosBot; readonly removed?: boolean; readonly dryRun?: boolean }>>;
   configure(input: ConfigureInput): Promise<
@@ -393,6 +395,11 @@ const pluginSummarySchema = s.object({
   commands: s.array(s.string(64), 64),
 });
 
+const searchCursor: Schema<string | null> = {
+  is: (value: unknown): value is string | null => value === null || typeof value === "string",
+  field: { type: "any" },
+};
+
 const taskSummarySchema = s.object({
   job: s.doc(s.string(120), "Job identifier"),
   bot: s.doc(s.string(80), "Agent identifier"),
@@ -498,6 +505,29 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
             ...(snap.error !== undefined ? { error: snap.error } : {}),
           },
         };
+      },
+    }),
+
+    search: cmd({
+      doc: "Find messages in your visible Bot chats loaded on this device.",
+      effect: "read",
+      args: s.object({
+        query: s.doc(s.string(256), "Literal text to find"),
+        bot: s.optional(s.doc(s.string(80), "Search only this Bot")),
+        limit: s.optional(s.doc(s.int(), "Maximum matches to return, up to 50")),
+        cursor: s.optional(s.doc(s.string(), "Message key from the previous page")),
+      }),
+      ret: s.object({
+        items: s.array(s.object({ key: s.string(), bot: s.string(80), at: s.int(), text: s.string(400) }), 50),
+        nextCursor: searchCursor,
+      }),
+      async run({ query, bot, limit = 20, cursor }) {
+        const owner = cacheOwner();
+        await ops.ensureReady();
+        const denied = ensureCoordinator() ?? (owner !== cacheOwner() ? signInRequiredOutcome() : undefined);
+        if (denied && !denied.ok) return denied;
+        const page = paginateByKey(ops.search(query, bot), (item) => item.key, Math.min(limit, 50), cursor);
+        return { ok: true, data: { items: page.items, nextCursor: page.nextCursor ?? null } };
       },
     }),
 
