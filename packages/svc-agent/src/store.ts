@@ -1303,6 +1303,17 @@ export class AgentStore {
     return [job.ask, edits].filter(Boolean).join("\n\n");
   }
 
+  hasBackgroundOrigin(jobId: string): boolean {
+    const first = this.db
+      .prepare(
+        `select kind, json_extract(payload_json, '$.phase') as phase, json_extract(payload_json, '$.toJob') as target
+         from agent_events where job_id = ? and kind not in ('user', 'steer', 'checkpoint')
+         order by seq limit 1`,
+      )
+      .get(jobId);
+    return first?.kind === "routine" || (first?.kind === "handoff" && first.phase === null && first.target === null);
+  }
+
   eventsAfter(jobId: string, after: number): AgentEventRow[] {
     const rows = this.eventsAfterStmt.all(jobId, after) as Record<string, unknown>[];
     return rows.map((row) => ({

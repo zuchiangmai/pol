@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PolLoader } from "@pol/boot";
-import { Storage, SvcRegistry } from "@pol/host";
-import { CityServiceHub, cityKeys, KeyState, memoryQuota } from "@pol/svc-kit";
+import { type CallContext, Storage, SvcRegistry } from "@pol/host";
+import { asArray, asObject, CityServiceHub, cityKeys, KeyState, memoryQuota } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { Context, createVolatile, Service, updateVolatile } from "cordis";
 import { expect, test, vi } from "vitest";
@@ -335,6 +335,56 @@ test.each(["create", "init", "network"])("a cloud computer %s failure hides prov
   } finally {
     h.cleanup();
     await sandbox.dispose?.();
+  }
+});
+
+test("only the owner's personal chat carries draft selection across messages", async () => {
+  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-chat-")), () => ({
+    text: "Done.",
+    model: "mock-model",
+    tokens: 10,
+    cut: false,
+  }));
+  const ctx = { asker: ALICE, to: CITY };
+  const read = async (job: string, after = 0, caller: CallContext = ctx) => {
+    const result = await h.provider.call("get", { job, after }, caller);
+    return (asArray(result.events) ?? [])
+      .map(asObject)
+      .filter((ev) => ev?.kind === "user")
+      .map((ev) => asObject(JSON.parse(String(ev?.data)))?.inChat);
+  };
+  try {
+    const request = { bot: "pol", owner: ALICE, ask: "Build a personal site." };
+    const job = String((await h.provider.call("start", request, ctx)).job);
+    await h.runner.drain();
+    expect(await read(job)).toEqual([true]);
+    const cursor = h.store.maxEventSeq(job);
+    await h.provider.call("say", { job, text: "Update the title." }, ctx);
+    await h.runner.drain();
+    expect(await read(job, cursor)).toEqual([true]);
+    expect(await read(job, cursor, { ...ctx, holder: BOB, cap: "delegated" })).toEqual([false]);
+    await expect(h.provider.call("get", { job }, { asker: BOB, to: CITY })).rejects.toMatchObject({ word: "none" });
+    h.store.appendEvent(job, "user", { text: "Excluded", inChat: false }, 10_000);
+    expect(await read(job)).toEqual([true, true, false]);
+    const stored = { ...request, city: CITY, asker: ALICE, slot: "main", think: false, now: 10_000 };
+    for (const source of [{ asker: BOB }, { holder: BOB }, { cap: "delegated" }]) {
+      const { job: other } = h.store.createJob({ ...stored, ...source });
+      expect(await read(other.id)).toEqual([false]);
+    }
+    const { job: outgoing } = h.store.createJob(stored);
+    h.store.appendEvent(outgoing.id, "handoff", { phase: "sent", toJob: "another" }, 10_000);
+    expect(await read(outgoing.id)).toEqual([true]);
+    const { job: incoming } = h.store.createJob(stored);
+    h.store.appendEvent(incoming.id, "checkpoint", { label: "Initial workspace" }, 10_000);
+    h.store.appendEvent(incoming.id, "handoff", { fromBot: "another", toBot: "pol" }, 10_000);
+    expect(await read(incoming.id)).not.toContain(true);
+    for (const kind of ["routine", "handoff"] as const) {
+      const background = h.runner.start(ALICE, request, { kind, eventPayload: {} });
+      await h.runner.drain();
+      expect(await read(background.job)).not.toContain(true);
+    }
+  } finally {
+    h.cleanup();
   }
 });
 
