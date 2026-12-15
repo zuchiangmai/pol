@@ -16,6 +16,7 @@ import {
   type Registry,
   type SignalToken,
   type TaskId,
+  type ToolExecutionResult,
   type ToolHookCall,
   type ToolRegistration,
   ToolTask,
@@ -29,6 +30,7 @@ import { bool, obj, opt, str } from "@earendil-works/pi-schema";
 import type { Storage } from "@pol/host";
 import { type AiBudget, asObject, type Meter, verifyStoredPass } from "@pol/svc-kit";
 import { Cid, passAllowsCall } from "@pol/zu";
+import { boundCliToolOutput, searchIndex } from "./tool-results.ts";
 import type { AgentTool, ToolRunContext } from "./tools.ts";
 
 export type PolWorkspaceDocState = {
@@ -48,14 +50,17 @@ export const PolWorkspaceDoc = defineDoc<PolWorkspaceDocState>({
 });
 
 export type PolSessionMetaState = {
+  jobId?: string;
   city: string;
   asker: string;
   owner: string;
+  payer?: string;
   bot?: string;
   holder?: string;
   cap?: string;
   foreground?: boolean;
   maxTokensPerJob?: number;
+  subagentIds?: number[];
 };
 
 export const PolSessionMetaDoc = defineDoc<PolSessionMetaState>({
@@ -72,12 +77,16 @@ const approvalDecisionSchema = obj({
   allow: bool(),
   inputJson: opt(str()),
   reason: opt(str()),
+  approver: opt(str()),
+  approvalId: opt(str()),
 });
 
 export type PolApprovalDecision = {
   readonly allow: boolean;
   readonly inputJson?: string | undefined;
   readonly reason?: string | undefined;
+  readonly approver?: string | undefined;
+  readonly approvalId?: string | undefined;
 };
 
 export const PolApprovalSignal: SignalToken<PolApprovalDecision> = defineSignal({
@@ -91,6 +100,19 @@ export interface PolQuotaExtensionOptions {
   readonly ledger?: AiBudget;
   readonly payerOf?: (conversationId: ConversationId, meta: Readonly<PolSessionMetaState> | undefined) => string;
   readonly maxTokensPerJob?: number | (() => number);
+  readonly onAssistantResponse?: (
+    message: AssistantMessage,
+    api: HookApi,
+    meta: Readonly<PolSessionMetaState> | undefined,
+    context: Context,
+  ) => void | Promise<void>;
+  readonly onToolResult?: (
+    call: ToolHookCall,
+    result: ToolExecutionResult,
+    api: HookApi,
+    meta: Readonly<PolSessionMetaState> | undefined,
+    context: Context,
+  ) => ToolExecutionResult | undefined | Promise<ToolExecutionResult | undefined>;
 }
 
 function sumConversationTokens(usage: Awaited<ReturnType<DocumentReader["snapshot"]>>): number {
@@ -106,7 +128,7 @@ function sumConversationTokens(usage: Awaited<ReturnType<DocumentReader["snapsho
 export function createPolQuotaExtension(options: PolQuotaExtensionOptions = {}): Extension {
   const checkLimits = async (api: HookApi, context: Context): Promise<string | undefined> => {
     const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
-    const payer = options.payerOf ? options.payerOf(api.conversationId, meta) : meta?.owner || meta?.asker || "anonymous";
+    const payer = options.payerOf ? options.payerOf(api.conversationId, meta) : meta?.payer || meta?.owner || meta?.asker || "anonymous";
     try {
       if (options.meter) {
         options.meter.check(payer);
@@ -137,16 +159,30 @@ export function createPolQuotaExtension(options: PolQuotaExtensionOptions = {}):
           const denied = await checkLimits(api, context);
           return denied ? { block: denied } : undefined;
         },
+        async afterTool(call, result, api, context) {
+          const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
+          if (options.onToolResult) {
+            return options.onToolResult(call, result, api, meta, context);
+          }
+          return undefined;
+        },
       }),
       hook(GenerationTask, {
         async afterResponse(message, api, context) {
-          if (!options.meter) return;
-          const total = Math.max(0, Math.trunc(message.usage.totalTokens || 0));
-          if (total <= 0) return;
           const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
-          const payer = options.payerOf ? options.payerOf(api.conversationId, meta) : meta?.owner || meta?.asker || "anonymous";
-          const costMicros = Math.max(0, Math.round((message.usage.cost?.total ?? 0) * 1_000_000));
-          options.meter.add(payer, total, costMicros);
+          if (options.meter) {
+            const total = Math.max(0, Math.trunc(message.usage.totalTokens || 0));
+            if (total > 0) {
+              const payer = options.payerOf
+                ? options.payerOf(api.conversationId, meta)
+                : meta?.payer || meta?.owner || meta?.asker || "anonymous";
+              const costMicros = options.ledger ? 0 : Math.max(0, Math.round((message.usage.cost?.total ?? 0) * 1_000_000));
+              options.meter.add(payer, total, costMicros);
+            }
+          }
+          if (options.onAssistantResponse) {
+            await options.onAssistantResponse(message, api, meta, context);
+          }
         },
       }),
     ],
@@ -155,7 +191,7 @@ export function createPolQuotaExtension(options: PolQuotaExtensionOptions = {}):
 
 export interface PolGovernanceExtensionOptions {
   readonly storage?: Storage;
-  readonly requiresApproval?: (call: ToolHookCall, meta: Readonly<PolSessionMetaState> | undefined) => boolean;
+  readonly requiresApproval?: (call: ToolHookCall, meta: Readonly<PolSessionMetaState> | undefined) => boolean | { readonly block: string };
   readonly approvalTimeoutMs?: number;
   readonly onApprovalPark?: (info: {
     readonly conversationId: ConversationId;
@@ -163,12 +199,15 @@ export interface PolGovernanceExtensionOptions {
     readonly callId: string;
     readonly toolName: string;
     readonly args: ToolHookCall["arguments"];
-  }) => void | Promise<void>;
+    readonly meta: Readonly<PolSessionMetaState> | undefined;
+  }) => { readonly block?: string } | undefined | Promise<{ readonly block?: string } | undefined>;
   readonly onApprovalWake?: (info: {
     readonly conversationId: ConversationId;
     readonly taskId: TaskId;
     readonly callId: string;
+    readonly toolName: string;
     readonly decision: PolApprovalDecision;
+    readonly meta: Readonly<PolSessionMetaState> | undefined;
   }) => void | Promise<void>;
 }
 
@@ -199,33 +238,47 @@ export function createPolGovernanceExtension(options: PolGovernanceExtensionOpti
               try {
                 capCid = Cid.parse(meta.cap);
               } catch {
-                return { block: "invalid cap CID" };
+                return { block: JSON.stringify({ published: false, denied: true, error: "invalid cap CID" }) };
               }
             }
             const verified = verifyStoredPass(options.storage, meta.city, meta.holder ?? "", capCid, api.now());
             if (!verified.ok || verified.giver !== meta.city) {
-              return { block: verified.ok ? "cap/grant issuer or city mismatch" : verified.reason };
+              const reason = verified.ok ? "cap/grant issuer or city mismatch" : verified.reason;
+              return { block: JSON.stringify({ published: false, denied: true, error: reason }) };
             }
             if (!passAllowsCall(verified.grant, passRequirement.service, passRequirement.call)) {
-              return { block: `city cap/grant pass does not allow ${passRequirement.service}/${passRequirement.call}` };
+              return {
+                block: JSON.stringify({
+                  published: false,
+                  denied: true,
+                  error: `city cap/grant pass does not allow ${passRequirement.service}/${passRequirement.call}`,
+                }),
+              };
             }
           }
 
-          const needsApproval = options.requiresApproval
+          const check = options.requiresApproval
             ? options.requiresApproval(call, meta)
             : call.name === "ask_owner" || (meta?.foreground !== false && DEFAULT_FOREGROUND_APPROVAL_TOOLS.has(call.name));
 
-          if (!needsApproval) return undefined;
+          if (typeof check === "object" && "block" in check) {
+            return { block: check.block };
+          }
+          if (!check) return undefined;
 
           const signalState = await api.readSignal(PolApprovalSignal, call.id, context);
           if (!signalState) {
-            await options.onApprovalPark?.({
+            const parkOutcome = await options.onApprovalPark?.({
               conversationId: api.conversationId,
               taskId: api.taskId,
               callId: call.id,
               toolName: call.name,
               args: call.arguments,
+              meta,
             });
+            if (parkOutcome?.block) {
+              return { block: parkOutcome.block };
+            }
             const until =
               options.approvalTimeoutMs && options.approvalTimeoutMs > 0 ? api.now() + Math.trunc(options.approvalTimeoutMs) : undefined;
             return {
@@ -236,7 +289,7 @@ export function createPolGovernanceExtension(options: PolGovernanceExtensionOpti
             };
           }
 
-          if (!("value" in signalState)) {
+          if (signalState.kind !== "value") {
             return { block: "Approval request expired before receiving a decision" };
           }
 
@@ -245,11 +298,25 @@ export function createPolGovernanceExtension(options: PolGovernanceExtensionOpti
             conversationId: api.conversationId,
             taskId: api.taskId,
             callId: call.id,
+            toolName: call.name,
             decision,
+            meta,
           });
 
           if (!decision.allow) {
-            return { block: decision.reason ?? `Owner rejected ${call.name}` };
+            const reason =
+              call.name === "ask_owner"
+                ? JSON.stringify({
+                    answered: false,
+                    declined: true,
+                    message: "Owner declined the question; proceed with the safest default.",
+                  })
+                : JSON.stringify({
+                    approved: false,
+                    denied: true,
+                    reason: decision.reason ?? "rejected by user",
+                  });
+            return { block: reason };
           }
 
           if (decision.inputJson) {
@@ -277,7 +344,7 @@ export function createPolDeliveryExtension(options: PolDeliveryExtensionOptions)
         async onYield(answer, api, context) {
           const continuation = await options.verify(answer, api, context);
           if (continuation && continuation.trim().length > 0) {
-            return { continue: continuation };
+            return { kind: "continue", continue: continuation };
           }
           return undefined;
         },
@@ -288,9 +355,12 @@ export function createPolDeliveryExtension(options: PolDeliveryExtensionOptions)
 
 export interface BridgePolToolsOptions {
   readonly tools: readonly AgentTool[];
+  readonly resolveTool?: (toolName: string) => AgentTool | undefined;
   readonly buildContext: (
     sessionKey: string,
     conversationId: ConversationId,
+    callId: string,
+    approvedDecision: PolApprovalDecision | undefined,
     meta: Readonly<PolSessionMetaState> | undefined,
     nowMs: number,
     signal?: AbortSignal,
@@ -298,26 +368,108 @@ export interface BridgePolToolsOptions {
   readonly deferPredicate?: (tool: AgentTool) => boolean;
 }
 
+function createWorkspaceLsTool(): ToolRegistration {
+  return defineTool({
+    name: "ls",
+    description: "List files and directories inside a workspace directory.",
+    parameters: obj({
+      path: opt(str()),
+    }),
+    replay: "safe",
+    async execute(args, api, context) {
+      if (!api.env) {
+        return { isError: true, output: [{ type: "text", text: "No execution environment available" }] };
+      }
+      const target = typeof args.path === "string" && args.path.trim() !== "" ? args.path.trim() : ".";
+      const res = await api.env.listDir(target, context);
+      if (!res.ok) {
+        return { isError: true, output: [{ type: "text", text: res.error.message }] };
+      }
+      const lines = res.value
+        .map((item) => (item.kind === "directory" ? `${item.name}/` : item.name))
+        .sort()
+        .join("\n");
+      return { output: [{ type: "text", text: lines }] };
+    },
+  });
+}
+
+const SKILL_SAVE_DURABLE_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    template: { type: "string" },
+    name: { type: "string" },
+    summary: { type: "string" },
+    steps: { type: "array", items: { type: "string" } },
+    id: { type: "string" },
+  },
+};
+
 export function bridgePolToolsToDurable(options: BridgePolToolsOptions): ToolRegistration[] {
-  return options.tools.map((agentTool) =>
+  const bridged = options.tools.map((agentTool) =>
     defineTool({
       name: agentTool.name,
       description: agentTool.description,
-      parameters: agentTool.parameters as Record<string, unknown>,
+      parameters:
+        agentTool.name === "skill_save"
+          ? SKILL_SAVE_DURABLE_SCHEMA
+          : {
+              type: "object",
+              additionalProperties: true,
+            },
       ...(options.deferPredicate?.(agentTool) ? { deferred: true } : {}),
       async execute(args, api, context) {
-        const sessionKey = String(api.conversationId);
         const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
-        const toolCtx = options.buildContext(sessionKey, api.conversationId, meta, api.now(), context.abortSignal);
+        const sessionKey = meta?.jobId ?? String(api.conversationId);
+        const sigState = await api.readSignal(PolApprovalSignal, api.callId, context);
+        const approvedDecision = sigState?.kind === "value" && sigState.value.allow ? sigState.value : undefined;
+        const liveTool = options.resolveTool ? options.resolveTool(agentTool.name) : agentTool;
+        if (!liveTool) {
+          return {
+            isError: true,
+            output: [{ type: "text", text: JSON.stringify({ ok: false, error: "This agent tool is no longer available." }) }],
+          };
+        }
+        const effectiveCallId = approvedDecision?.approvalId ?? api.callId;
+        const toolCtx = options.buildContext(
+          sessionKey,
+          api.conversationId,
+          effectiveCallId,
+          approvedDecision,
+          meta,
+          api.now(),
+          context.abortSignal,
+        );
         const rawArgs = (asObject(args) ?? {}) as Record<string, unknown>;
-        const out = await agentTool.execute(rawArgs, toolCtx);
-        const text = typeof out === "string" ? out : JSON.stringify(out);
+        let rawOut: unknown;
+        try {
+          rawOut = await liveTool.execute(rawArgs, toolCtx);
+        } catch (err) {
+          const obj = asObject(err);
+          const message =
+            err instanceof Error
+              ? err.message
+              : typeof obj?.text === "string"
+                ? obj.text
+                : typeof obj?.message === "string"
+                  ? obj.message
+                  : String(err);
+          return {
+            isError: true,
+            output: [{ type: "text", text: JSON.stringify({ ok: false, error: message }) }],
+          };
+        }
+        const out = agentTool.name === "search_records" ? searchIndex(rawOut) : rawOut;
+        const rawText = typeof out === "string" ? out : JSON.stringify(out);
+        const bounded = boundCliToolOutput({ toolName: agentTool.name, text: rawText });
         return {
-          output: [{ type: "text", text }],
+          output: [{ type: "text", text: bounded ? bounded.text : rawText }],
         };
       },
     }),
   );
+  return [createWorkspaceLsTool(), ...bridged];
 }
 
 export interface InstallPolDurableSuiteOptions {

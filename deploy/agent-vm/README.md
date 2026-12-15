@@ -1,6 +1,6 @@
 # Agent cloud VM (`pol-agent-base` / `pol-agent-base-preview`)
 
-Every agent job runs `pi` inside an exe.dev VM. The sandbox backend clones each job VM from `exeBaseVm` (`packages/svc-agent/src/agent.ts`), split by environment so preview changes never leak into production:
+Every agent job runs its durable harness on the host (`@earendil-works/pi-durable`) while executing files, shell commands, and `pol` CLI workflows inside an exe.dev VM backed by `/usr/local/bin/pi-env` (`@earendil-works/pi-env`). The sandbox backend clones each job VM from `exeBaseVm` (`packages/svc-agent/src/agent.ts`), split by environment so preview changes never leak into production:
 
 | Environment | Site | Base VM (`exeBaseVm`) | Refresh trigger |
 |---|---|---|---|
@@ -11,7 +11,7 @@ Every agent job runs `pi` inside an exe.dev VM. The sandbox backend clones each 
 
 | Area | Contents |
 |---|---|
-| Agent | `pi` (`@earendil-works/pi-coding-agent`, pinned in `provision.sh`), Node 22 |
+| Execution daemon | `/usr/local/bin/pi-env` (`@earendil-works/pi-env` prebuilt Rust daemon), Node 22 |
 | Pol CLI & MCP | `pol` built from the applying checkout with `scripts/pack-cli.ts` (`pol mcp --compact` exposes `pol.apps`, `pol.describe`, `pol.call`) |
 | Media & deck CLI | `/usr/local/bin/pol-media-prep` (`bin/pol-media-prep`): deterministic JSON subcommands `deck`, `audio`, and `align` |
 | Python | venv `/opt/pol-agent/py`, run as `pol-py`: python-pptx, PyMuPDF, python-docx, openpyxl, xlrd, pypdf, reportlab, markdown, Pillow, pillow-heif, NumPy, pandas, tabulate, Matplotlib, seaborn, Beautiful Soup, lxml, PyYAML, requests |
@@ -19,7 +19,7 @@ Every agent job runs `pi` inside an exe.dev VM. The sandbox backend clones each 
 | Images and media | `rsvg-convert`, ImageMagick, `heif-convert` (`libheif-examples`), `ffmpeg`, `ffprobe` |
 | Fonts | Noto Sans CJK, Noto Color Emoji |
 | Search and data | ripgrep, fd, jq, sqlite3, zstd, zip, unzip |
-| Skills | `/opt/pol-agent/skills/*`, copied from `skills/` here; `pi` indexes frontmatter with `--skill` and reads full `SKILL.md` bodies on demand |
+| Skills | `/opt/pol-agent/skills/*`, copied from `skills/` here; the host runtime indexes frontmatter and reads `SKILL.md` bodies on demand |
 
 ## Built-in `pol-media-prep` CLI
 
@@ -57,8 +57,8 @@ Add the `EXE_TOKEN` secret to GitHub Environments `preview` and `production`:
 2. Back up the VM: `cp <vm-name> <vm-name>-bak-YYYYMMDD` (exe.dev), then `pause` the copy.
 3. With `EXE_TOKEN` set for the agent account, run `deploy/agent-vm/apply.sh --auto --if-changed [vm-name]` (or `--cli-only` / no flags to force `cli` or `full`) on `pol-agent-base-preview` or `pol-agent-base`. `apply.sh` retries exe.dev `422 host is busy` responses automatically, verifies SHA-256 on the VM before installation, opens egress to `all` only during a `full` provision, and restores egress policy and pause state on exit.
 
-`provision.sh` installs the local CLI tarball with npm, installs `/usr/local/bin/pol-media-prep` (`chmod 755`), atomically swaps `/opt/pol-agent/skills`, checks binaries, Python modules, `pol-media-prep --help`, fonts, and all 7 `SKILL.md` files, then runs `pol --list --json`, `pol poap --schema`, and `pol poap list --local --json` with a disposable home directory. These checks verify offline discovery and execution without requiring a user identity or city data.
+`provision.sh` installs the local CLI tarball with npm, installs `/usr/local/bin/pol-media-prep` and `/usr/local/bin/pi-env` (`chmod 755`), atomically swaps `/opt/pol-agent/skills`, checks binaries, Python modules, `pol-media-prep --help`, `pi-env --version`, fonts, and all 7 `SKILL.md` files, then runs `pol --list --json`, `pol poap --schema`, and `pol poap list --local --json` with a disposable home directory. These checks verify offline discovery and execution without requiring a user identity or city data.
 
-For public reads `pi` inherits `POL_CITY` when the job permits online record access. The CLI returns `sync.settled=false` on incomplete synchronization. Offline jobs use `POL_LOCAL=1`. Keep owner credentials on the device and use `pol_propose_actions` for device commands.
+For public reads the VM environment inherits `POL_CITY` when the job permits online record access. The CLI returns `sync.settled=false` on incomplete synchronization. Offline jobs use `POL_LOCAL=1`. Keep owner credentials on the device and use `propose_actions` for device commands.
 
-Skill files name pol tools as the `pi` bridge registers them: `pol_` plus the gate tool name (`buildPolPiBridgeSource` in `packages/svc-agent/src/gate.ts`), for example `pol_search_records` and `pol_deliver_draft`.
+Host city tools run inside the durable harness (`packages/svc-agent/src/pi-extensions.ts`) alongside the remote `ExecutionEnv` (`packages/svc-agent/src/pi-env.ts`).

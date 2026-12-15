@@ -19,6 +19,9 @@ VM="${1:-pol-agent-base}"
 exe_token="$EXE_TOKEN"
 unset EXE_TOKEN
 HERE="$(cd "$(dirname "$0")" && pwd)"
+PI_ENV_DIR="$HERE/../../node_modules/@earendil-works/pi-env"
+[ -f "$PI_ENV_DIR/package.json" ] || { echo "missing @earendil-works/pi-env in node_modules (run npm ci)" >&2; exit 1; }
+pi_env_version="$(node -p 'require(process.argv[1]).version' "$PI_ENV_DIR/package.json")"
 STAGE="/tmp/pol-agent-vm.$(node -p 'crypto.randomUUID()')"
 temp="$(mktemp -d)"
 state=""
@@ -82,8 +85,9 @@ walk(path.join(process.argv[1], "provision.sh"), "provision.sh");
 walk(path.join(process.argv[1], "bin"), "bin");
 walk(path.join(process.argv[1], "skills"), "skills");
 walk(process.argv[2], "cli");
+walk(path.join(process.argv[3], "package.json"), "pi-env/package.json");
 console.log(hash.digest("hex"));
-' "$HERE" "$temp/cli")"
+' "$HERE" "$temp/cli" "$PI_ENV_DIR")"
 
 provision_digest="$(node -p 'require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex")' "$HERE/provision.sh")"
 state="$(exe ls | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=(JSON.parse(s).vms||[]).find(x=>x.vm_name===process.argv[1]);console.log(v?v.status:"absent")})' "$VM")"
@@ -112,7 +116,23 @@ if [ "$mode" = auto ] || [ "$if_changed" = 1 ]; then
   fi
 fi
 
-COPYFILE_DISABLE=1 tar --no-xattrs --format ustar -czf "$temp/bundle.tgz" -C "$HERE" provision.sh bin skills -C "$temp" pol.tgz
+remote_meta="$(exe "ssh $VM 'uname -m; /usr/local/bin/pi-env --version 2>/dev/null || echo none'" | tr -d '\r' | tail -n 2)"
+vm_arch="$(printf '%s\n' "$remote_meta" | sed -n '1p' | tr -d ' ')"
+remote_pi_env="$(printf '%s\n' "$remote_meta" | sed -n '2p')"
+bundle_extra=(pol.tgz)
+if [ "$mode" = full ] || [ "$remote_pi_env" != "pi-env $pi_env_version" ]; then
+  case "$vm_arch" in
+    x86_64|amd64) pi_env_bin="$PI_ENV_DIR/bin/pi-env-linux-x64/pi-env" ;;
+    aarch64|arm64) pi_env_bin="$PI_ENV_DIR/bin/pi-env-linux-arm64/pi-env" ;;
+    *) echo "unsupported VM architecture for pi-env: $vm_arch" >&2; exit 1 ;;
+  esac
+  [ -f "$pi_env_bin" ] || { echo "missing prebuilt pi-env binary: $pi_env_bin" >&2; exit 1; }
+  cp "$pi_env_bin" "$temp/pi-env"
+  chmod 755 "$temp/pi-env"
+  bundle_extra+=(pi-env)
+fi
+
+COPYFILE_DISABLE=1 tar --no-xattrs --format ustar -czf "$temp/bundle.tgz" -C "$HERE" provision.sh bin skills -C "$temp" "${bundle_extra[@]}"
 digest="$(shasum -a 256 "$temp/bundle.tgz" | cut -d' ' -f1)"
 echo "Uploading CLI, tools, and skills (bundle $digest, content $content_digest)"
 split -b 27000 "$temp/bundle.tgz" "$temp/part-"

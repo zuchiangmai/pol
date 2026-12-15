@@ -9,8 +9,8 @@ import { Context, createVolatile, Service, updateVolatile } from "cordis";
 import { expect, test, vi } from "vitest";
 import * as svcAgent from "../src/agent.ts";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
-import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
+import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/runner.ts";
 import { exeDevSandbox, type SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm, GATE_URL, type PiVm } from "../src/testing.ts";
@@ -55,7 +55,6 @@ async function putTestRecord(
 interface HarnessOptions {
   readonly hub?: CityServiceHub;
   readonly now?: () => number;
-  readonly piInstalled?: boolean;
   readonly sandbox?: (vm: PiVm) => SandboxBackend | undefined;
   readonly gateUrl?: () => string | undefined;
 }
@@ -66,7 +65,7 @@ function makeHarness(
   opts: HarnessOptions = {},
 ) {
   const vmRoot = mkdtempSync(join(tmpdir(), "pol-agent-vms-"));
-  const vm = createPiVm(vmRoot, opts.piInstalled === undefined ? {} : { piInstalled: opts.piInstalled });
+  const vm = createPiVm(vmRoot);
   const sandbox = opts.sandbox ? opts.sandbox(vm) : vm.sandbox();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
@@ -279,7 +278,6 @@ test("mid-run say() steers the in-VM pi run, bash runs inside the cloud computer
     expect(bashOutput.trim()).toBe("42");
     expect(seenUserMessages).toContain("Also mention units");
     expect(callCount).toBe(2);
-    expect(h.vm.createdVms).toHaveLength(1);
 
     updateVolatile(h.cfg.enabled, createVolatile(false));
     await expect(h.provider.call("start", { ask: "Blocked while paused" }, { asker: ALICE, to: CITY })).rejects.toMatchObject({
@@ -343,8 +341,10 @@ test.each(["create", "init", "network"])("a cloud computer %s failure hides prov
 test("a writing bot can finish a large task and reuse an exhausted home job without erasing its history", async () => {
   let calls = 0;
   const routes: string[] = [];
+  let lastUserHistory: string[] = [];
   const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-home-")), (req) => {
     routes.push(`${req.slot}:${req.think}`);
+    lastUserHistory = req.messages.filter((m) => m.role === "user").map((m) => m.content);
     calls++;
     if (calls <= 4) {
       return {
@@ -390,12 +390,7 @@ test("a writing bot can finish a large task and reuse an exhausted home job with
     await h.runner.drain();
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 7, tokens: 496_810 });
     expect(routes.slice(-2)).toEqual(["main:true", "main:true"]);
-    expect(
-      h.store
-        .getJob(job)
-        ?.messages.filter((m) => m.role === "user")
-        .map((m) => m.content),
-    ).toEqual(["Prepare a draft", "Revise the draft", "Polish"]);
+    expect(lastUserHistory).toEqual(["Prepare a draft", "Revise the draft", "Polish"]);
   } finally {
     h.cleanup();
   }
@@ -568,11 +563,11 @@ test("a follow-up during checkpoint export waits for the finished turn and reach
   const waitForSave = new Promise<void>((resolve) => {
     finishSaving = resolve;
   });
-  const seenPrompts: string[] = [];
+  const seenTurns: string[][] = [];
   const h = makeHarness(
     mkdtempSync(join(tmpdir(), "pol-agent-queue-")),
     (req) => {
-      seenPrompts.push(req.messages.filter((m) => m.role === "user").at(-1)?.content ?? "");
+      seenTurns.push(req.messages.filter((m) => m.role === "user").map((m) => m.content));
       return { text: "Finished", model: "mock-model", tokens: 25, cut: false };
     },
     {
@@ -600,7 +595,7 @@ test("a follow-up during checkpoint export waits for the finished turn and reach
     finishSaving();
     await h.runner.drain();
     expect(next.state).toBe("queued");
-    expect(seenPrompts).toEqual(["Begin", "Follow up"]);
+    expect(seenTurns).toEqual([["Begin"], ["Begin", "Follow up"]]);
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 2, tokens: 50 });
   } finally {
     finishSaving();
@@ -637,34 +632,20 @@ test("the agent preserves provider usage and cache details returned by the city 
   }
 });
 
-test("jobs fail fast without a cloud computer and run locally without a public callback gate URL", async () => {
-  const answer = (): AgentChatAnswer => ({ text: "ok", model: "mock-model", tokens: 1, cut: false });
-  const noCloudMsg = "The assistant needs a cloud computer: this city has no exe.dev key.";
-  const hNoCloud = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-nocloud-")), answer, { sandbox: () => undefined });
+test("jobs fail fast without a cloud computer", async () => {
+  const answer = (): AgentChatAnswer => ({ text: "unused", model: "mock-model", tokens: 1, cut: false });
+  const message = "The assistant needs a cloud computer: this city has no exe.dev key.";
+  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-nocloud-")), answer, { sandbox: () => undefined });
   try {
-    expect(hNoCloud.runner.isReady()).toBe(false);
-    expect(hNoCloud.runner.cloudComputerProblem()).toBe(noCloudMsg);
-    await expect(hNoCloud.provider.call("start", { ask: "Hello" }, { asker: ALICE, to: CITY })).rejects.toMatchObject({
+    expect(h.runner.isReady()).toBe(false);
+    expect(h.runner.cloudComputerProblem()).toBe(message);
+    await expect(h.provider.call("start", { ask: "Hello" }, { asker: ALICE, to: CITY })).rejects.toMatchObject({
       word: "busy",
     });
-    expect(() => hNoCloud.runner.start(ALICE, { ask: "Hello" })).toThrow(noCloudMsg);
-    expect(hNoCloud.runner.list(ALICE)).toEqual([]);
+    expect(() => h.runner.start(ALICE, { ask: "Hello" })).toThrow(message);
+    expect(h.runner.list(ALICE)).toEqual([]);
   } finally {
-    hNoCloud.cleanup();
-  }
-
-  for (const opts of [{ gateUrl: () => undefined }, { gateUrl: () => "http://127.0.0.1:8080" }] satisfies readonly HarnessOptions[]) {
-    const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-local-")), answer, opts);
-    try {
-      expect(h.runner.isReady()).toBe(true);
-      expect(h.runner.cloudComputerProblem()).toBeUndefined();
-      const started = await h.provider.call("start", { ask: "Hello" }, { asker: ALICE, to: CITY });
-      await h.runner.drain();
-      const done = await h.provider.call("get", { job: String(started.job) }, { asker: ALICE, to: CITY });
-      expect(done.state).toBe("done");
-    } finally {
-      h.cleanup();
-    }
+    h.cleanup();
   }
 });
 

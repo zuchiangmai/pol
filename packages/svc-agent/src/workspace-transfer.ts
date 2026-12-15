@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -691,7 +691,7 @@ export async function executeWorkspacePush(
 }
 
 const VM_TRANSFER_SCRIPT = `
-import { createHash } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
@@ -1034,5 +1034,330 @@ export function parseVmTransferCommand(raw: string): SandboxTransferEndpoint | u
     };
   } catch {
     return undefined;
+  }
+}
+
+export const AGENT_GATE_MOUNT_PATH = "pol-agent-gate/";
+export const AGENT_GATE_METHODS = ["GET", "POST"] as const;
+
+const MAX_TRANSFER_JSON_BYTES = 4 * 1024 * 1024;
+
+interface TransferTicketEntry {
+  readonly tokenDigest: Buffer;
+  readonly tokenLength: number;
+  readonly mode: "pull" | "push";
+  readonly jobId: string;
+  readonly asker: string;
+  readonly owner: string;
+  readonly allowedPullCids: ReadonlySet<string>;
+  archive?: Uint8Array;
+  readonly expectedSha256?: string;
+}
+
+class TransferHttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function transferJsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+    },
+  });
+}
+
+function transferErrorResponse(status: number, message: string, type = "invalid_request_error"): Response {
+  return transferJsonResponse(status, {
+    error: {
+      message,
+      type,
+    },
+  });
+}
+
+function extractTransferBearer(header: string | null): string | undefined {
+  if (!header) return undefined;
+  const m = /^Bearer\s+(\S+)$/i.exec(header.trim());
+  return m?.[1];
+}
+
+function normalizeTransferPath(reqUrl: string, rest?: string): string {
+  if (rest !== undefined) {
+    return rest.replace(/^\/+|\/+$/g, "");
+  }
+  const pathname = new URL(reqUrl).pathname;
+  const wellKnownPrefix = "/.well-known/pol-agent-gate/";
+  if (pathname.startsWith(wellKnownPrefix)) {
+    return pathname.slice(wellKnownPrefix.length).replace(/^\/+|\/+$/g, "");
+  }
+  const shortPrefix = "/pol-agent-gate/";
+  if (pathname.startsWith(shortPrefix)) {
+    return pathname.slice(shortPrefix.length).replace(/^\/+|\/+$/g, "");
+  }
+  return pathname.replace(/^\/+|\/+$/g, "");
+}
+
+async function readTransferJson(req: Request): Promise<Record<string, unknown>> {
+  const text = await req.text();
+  if (Buffer.byteLength(text, "utf8") > MAX_TRANSFER_JSON_BYTES) {
+    throw new TransferHttpError(413, "request payload exceeds transfer limit");
+  }
+  if (!text.trim()) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new TransferHttpError(400, "request body must be valid JSON");
+  }
+  const obj = asObject(parsed);
+  if (!obj) throw new TransferHttpError(400, "request body must be a JSON object");
+  return obj;
+}
+
+async function readTransferBinary(req: Request, maxBytes: number): Promise<Uint8Array> {
+  const buf = new Uint8Array(await req.arrayBuffer());
+  if (buf.byteLength > maxBytes) {
+    throw new TransferHttpError(413, "binary payload exceeds workspace transfer limit");
+  }
+  return buf;
+}
+
+export interface WorkspaceTransferServerOptions {
+  readonly storage?: Storage;
+  readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
+}
+
+export class WorkspaceTransferServer {
+  private readonly opts: WorkspaceTransferServerOptions;
+  private readonly transfers = new Map<string, TransferTicketEntry>();
+  private readonly ownerExternalizedCids = new Map<string, Set<string>>();
+
+  constructor(opts: WorkspaceTransferServerOptions = {}) {
+    this.opts = opts;
+  }
+
+  private rememberOwnerCid(owner: string, cid: string): void {
+    let set = this.ownerExternalizedCids.get(owner);
+    if (!set) {
+      set = new Set();
+      this.ownerExternalizedCids.set(owner, set);
+    }
+    set.add(cid);
+  }
+
+  issueWorkspacePull(opts: {
+    readonly jobId: string;
+    readonly asker: string;
+    readonly owner: string;
+    readonly archive: Uint8Array;
+    readonly gateUrl: string;
+  }): SandboxTransferEndpoint {
+    const token = `pgx_${randomBytes(32).toString("base64url")}`;
+    const expectedSha256 = sha256HexOf(opts.archive);
+    const allowedPullCids = extractArchiveCidRefs(opts.archive);
+    for (const cid of allowedPullCids) this.rememberOwnerCid(opts.owner, cid);
+    this.transfers.set(randomUUID(), {
+      tokenDigest: createHash("sha256").update(token).digest(),
+      tokenLength: token.length,
+      mode: "pull",
+      jobId: opts.jobId,
+      asker: opts.asker,
+      owner: opts.owner,
+      allowedPullCids,
+      archive: opts.archive,
+      expectedSha256,
+    });
+    return {
+      mode: "pull",
+      url: `${opts.gateUrl.replace(/\/+$/, "")}/transfer`,
+      token,
+      expectedSha256,
+    };
+  }
+
+  issueWorkspacePush(opts: {
+    readonly jobId: string;
+    readonly asker: string;
+    readonly owner: string;
+    readonly gateUrl: string;
+  }): SandboxTransferEndpoint & { takeArchive(): Uint8Array | undefined } {
+    const token = `pgx_${randomBytes(32).toString("base64url")}`;
+    const entry: TransferTicketEntry = {
+      tokenDigest: createHash("sha256").update(token).digest(),
+      tokenLength: token.length,
+      mode: "push",
+      jobId: opts.jobId,
+      asker: opts.asker,
+      owner: opts.owner,
+      allowedPullCids: new Set(),
+    };
+    this.transfers.set(randomUUID(), entry);
+    return {
+      mode: "push",
+      url: `${opts.gateUrl.replace(/\/+$/, "")}/transfer`,
+      token,
+      takeArchive: () => entry.archive,
+    };
+  }
+
+  revokeToken(token: string): void {
+    const digest = createHash("sha256").update(token).digest();
+    for (const [entryId, entry] of this.transfers) {
+      if (timingSafeEqual(digest, entry.tokenDigest) && token.length === entry.tokenLength) {
+        this.transfers.delete(entryId);
+      }
+    }
+  }
+
+  revokeJob(jobId: string): void {
+    for (const [entryId, entry] of this.transfers) {
+      if (entry.jobId === jobId) {
+        this.transfers.delete(entryId);
+      }
+    }
+  }
+
+  route(): {
+    readonly path: string;
+    readonly methods: readonly string[];
+    handle(req: Request, rest: string): Promise<Response>;
+  } {
+    return {
+      path: AGENT_GATE_MOUNT_PATH,
+      methods: AGENT_GATE_METHODS,
+      handle: (req, rest) => this.handle(req, rest),
+    };
+  }
+
+  private authenticate(req: Request): TransferTicketEntry | undefined {
+    const candidate = extractTransferBearer(req.headers.get("authorization"));
+    if (!candidate?.startsWith("pgx_")) return undefined;
+    const candidateDigest = createHash("sha256").update(candidate).digest();
+    let matched: TransferTicketEntry | undefined;
+    for (const entry of this.transfers.values()) {
+      const digestEqual = timingSafeEqual(candidateDigest, entry.tokenDigest);
+      if (digestEqual && candidate.length === entry.tokenLength) {
+        matched = entry;
+      }
+    }
+    return matched;
+  }
+
+  private async handleTransfer(req: Request, subpath: string, entry: TransferTicketEntry): Promise<Response> {
+    if (entry.mode === "pull") {
+      if (req.method === "GET" && subpath === "transfer/archive") {
+        if (!entry.archive) return transferErrorResponse(404, "workspace archive is unavailable", "not_found_error");
+        return new Response(Buffer.from(entry.archive), {
+          status: 200,
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-length": String(entry.archive.byteLength),
+            "cache-control": "no-store",
+            ...(entry.expectedSha256 ? { "x-pol-sha256": entry.expectedSha256 } : {}),
+          },
+        });
+      }
+      if (req.method === "GET" && subpath.startsWith("transfer/blob/")) {
+        const rawCid = decodeURIComponent(subpath.slice("transfer/blob/".length)).trim();
+        if (!entry.allowedPullCids.has(rawCid)) {
+          return transferErrorResponse(403, "blob is not referenced by this checkpoint", "permission_error");
+        }
+        let cid: Cid;
+        try {
+          cid = Cid.parse(rawCid);
+        } catch {
+          return transferErrorResponse(400, "invalid blob cid");
+        }
+        const access = inspectHostBlobAccess(this.opts.storage, entry.asker, entry.owner, cid);
+        if (access.deniedByForeignRecord) {
+          return transferErrorResponse(403, "blob belongs to another user's private record", "permission_error");
+        }
+        const bytes = readHostBlobBytes(this.opts.storage, cid);
+        if (!bytes) {
+          return transferErrorResponse(404, "blob not found", "not_found_error");
+        }
+        return new Response(Buffer.from(bytes), {
+          status: 200,
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-length": String(bytes.byteLength),
+            "cache-control": "no-store",
+          },
+        });
+      }
+      return transferErrorResponse(404, `unknown pull endpoint: ${subpath}`, "not_found_error");
+    }
+
+    if (req.method === "POST" && subpath === "transfer/check") {
+      const body = await readTransferJson(req);
+      const rawFiles = asArray(body.files) ?? [];
+      const out: Array<{ readonly path: string; readonly cid: string; readonly needUpload: boolean }> = [];
+      for (const item of rawFiles) {
+        const rec = asObject(item);
+        if (!rec || typeof rec.path !== "string" || typeof rec.sha256 !== "string") continue;
+        const cleanPath = normalizeWorkspaceRelPath(rec.path);
+        const cid = rawCidFromSha256Hex(rec.sha256);
+        const cidStr = cid.toString();
+        const access = inspectHostBlobAccess(this.opts.storage, entry.asker, entry.owner, cid);
+        const knownForOwner = this.ownerExternalizedCids.get(entry.owner)?.has(cidStr) === true;
+        const alreadyHeld = access.exists && !access.deniedByForeignRecord && (access.authorizedByRecord || knownForOwner);
+        if (alreadyHeld) this.rememberOwnerCid(entry.owner, cidStr);
+        out.push({ path: cleanPath, cid: cidStr, needUpload: !alreadyHeld });
+      }
+      return transferJsonResponse(200, { ok: true, files: out });
+    }
+
+    if (req.method === "POST" && subpath === "transfer/blob") {
+      const bytes = await readTransferBinary(req, MAX_WORKSPACE_TRANSFER_BYTES);
+      const expectedSha = req.headers.get("x-pol-sha256")?.trim().toLowerCase();
+      const actualSha = sha256HexOf(bytes);
+      if (!expectedSha || actualSha !== expectedSha) {
+        return transferErrorResponse(400, "uploaded blob SHA-256 mismatch");
+      }
+      const kept = this.opts.keepBlob
+        ? await this.opts.keepBlob(bytes, "application/octet-stream")
+        : this.opts.storage
+          ? writeFallbackHostBlob(this.opts.storage, bytes)
+          : { cid: rawCidFromSha256Hex(actualSha).toString(), size: bytes.byteLength };
+      this.rememberOwnerCid(entry.owner, kept.cid);
+      return transferJsonResponse(200, { ok: true, cid: kept.cid, size: kept.size });
+    }
+
+    if (req.method === "POST" && subpath === "transfer/archive") {
+      const bytes = await readTransferBinary(req, MAX_WORKSPACE_TRANSFER_BYTES);
+      const expectedSha = req.headers.get("x-pol-sha256")?.trim().toLowerCase();
+      const actualSha = sha256HexOf(bytes);
+      if (!expectedSha || actualSha !== expectedSha) {
+        return transferErrorResponse(400, "uploaded archive SHA-256 mismatch");
+      }
+      entry.archive = bytes;
+      return transferJsonResponse(200, { ok: true, bytes: bytes.byteLength });
+    }
+
+    return transferErrorResponse(404, `unknown push endpoint: ${subpath}`, "not_found_error");
+  }
+
+  async handle(req: Request, rest?: string): Promise<Response> {
+    const subpath = normalizeTransferPath(req.url, rest);
+    if (subpath === "transfer" || subpath.startsWith("transfer/")) {
+      const transfer = this.authenticate(req);
+      if (!transfer) {
+        return transferErrorResponse(401, "invalid or expired workspace transfer token", "authentication_error");
+      }
+      try {
+        return await this.handleTransfer(req, subpath, transfer);
+      } catch (err) {
+        if (err instanceof TransferHttpError) return transferErrorResponse(err.status, err.message);
+        return transferErrorResponse(400, err instanceof Error ? err.message : "workspace transfer failed");
+      }
+    }
+    return transferErrorResponse(404, "not found", "not_found_error");
   }
 }

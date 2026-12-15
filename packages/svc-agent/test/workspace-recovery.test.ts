@@ -147,7 +147,7 @@ test.each(["local", "provider"])("a %s eviction restores the Pi session even whe
     h.faults.missing = true;
     const dir = h.vm.vmDirs.values().next().value?.workspace;
     if (!dir) throw new Error("Expected the original workspace");
-    rmSync(join(dir, ".pol"), { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
   }
   h.runner.say(asker, job, "Next");
   await h.runner.drain();

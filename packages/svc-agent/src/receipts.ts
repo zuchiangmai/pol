@@ -2,9 +2,17 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Storage } from "@pol/host";
 import { bodyCid, type ValueMap } from "@pol/zu";
 import type { CityRecordSigner } from "./city-pass.ts";
-import { inputDigest, type RunLease } from "./inbox.ts";
 import type { AgentStore } from "./store.ts";
-import { declaredGoal, draftKind, type Goal, type PublicationType, type Published, requestedGoal, type Verdict } from "./verification.ts";
+import {
+  declaredGoal,
+  draftKind,
+  type Goal,
+  inputDigest,
+  type PublicationType,
+  type Published,
+  requestedGoal,
+  type Verdict,
+} from "./verification.ts";
 
 const SCHEMA = `
 create table if not exists agent_writes (
@@ -39,9 +47,16 @@ create table if not exists agent_checks (
 create index if not exists agent_check_task on agent_checks(task_id, version);
 `;
 
+export interface TaskReceiptScope {
+  readonly jobId: string;
+  readonly taskId: string;
+  readonly version?: number;
+}
+
 export interface PublicationAuthority {
   readonly kind: "foreground" | "routine" | "approved";
   readonly callId: string;
+  readonly approver?: string;
 }
 
 export class PublicationApproval {
@@ -52,7 +67,7 @@ export class PublicationApproval {
   }
 }
 
-interface Publication {
+interface PublicationInput {
   readonly authority: PublicationAuthority;
   readonly jobId: string;
   readonly city: string;
@@ -119,65 +134,78 @@ export class AgentReceipts {
     return { goal, after: Number(row?.after_seq ?? 0), version: Number(row?.version ?? 0) };
   }
 
-  private instructions({ jobId, taskId }: RunLease, previous?: { version: number; goal: Goal }) {
-    const inputs = this.db
-      .prepare(`select seq, kind, coalesce(goal_prompt,prompt) as prompt from agent_inputs
-      where job_id = ? and task_id = ? and seq > ? and state in ('delivering','consumed') and kind != 'approval' order by seq`)
-      .all(jobId, taskId, previous?.version ?? 0);
-    const last = inputs.at(-1);
-    if (!last) return;
-    let goal: Goal = previous?.goal ?? { kind: "answer" };
-    for (const input of inputs) {
-      if (input.kind !== "resume") goal = requestedGoal(String(input.prompt), goal);
-      else if (!previous?.version) {
-        const original = this.db
-          .prepare(`select coalesce(goal_prompt,prompt) as prompt from agent_inputs where job_id = ? and task_id = ?
-          and kind in ('start','say','steer') order by seq limit 1`)
-          .get(jobId, taskId);
-        if (typeof original?.prompt === "string") goal = requestedGoal(original.prompt, goal);
-      }
-    }
-    return { goal, version: Number(last.seq), resume: inputs.every((input) => input.kind === "resume") };
-  }
-
-  consume(lease: RunLease): void {
-    const { jobId, taskId } = lease;
-    const previous = this.latest(taskId);
-    const check = this.instructions(lease, previous);
-    if (!check) return;
-    this.db
-      .prepare(`insert into agent_checks (task_id, version, job_id, after_seq, kind, count, expected, illustrated, sourced, target)
-      values (?, ?, ?, coalesce(?, (select coalesce(max(seq), 0) from agent_events where job_id = ?)), ?, ?, ?, ?, ?, ?)`)
-      .run(taskId, check.version, jobId, check.resume && previous.version ? previous.after : null, jobId, ...goalFields(check.goal));
-  }
-
-  declare(lease: RunLease, input: Record<string, unknown>) {
+  beginTurn(input: { readonly jobId: string; readonly taskId: string; readonly prompt?: string; readonly resume?: boolean }): number {
     return this.store.transaction(() => {
-      const { jobId, taskId } = lease;
-      this.store.inbox.assertCurrent(lease);
-      if (this.store.inbox.hasPending(lease) || this.store.inbox.saving(jobId)) {
+      const previous = this.latest(input.taskId);
+      const nextVersion =
+        Number((this.db.prepare("select coalesce(max(version), 0) as m from agent_checks").get() as { m?: unknown } | undefined)?.m ?? 0) +
+        1;
+      const goal = input.resume && previous.version > 0 ? previous.goal : requestedGoal(input.prompt, previous.goal);
+      const afterSeq =
+        input.resume && previous.version > 0
+          ? previous.after
+          : Number(
+              (
+                this.db.prepare("select coalesce(max(seq), 0) as m from agent_events where job_id = ?").get(input.jobId) as
+                  | { m?: unknown }
+                  | undefined
+              )?.m ?? 0,
+            );
+      this.db
+        .prepare(
+          `insert into agent_checks (task_id, version, job_id, after_seq, kind, count, expected, illustrated, sourced, target)
+           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(input.taskId, nextVersion, input.jobId, afterSeq, ...goalFields(goal));
+      this.db.prepare("update agent_jobs set task_id = ?, task_version = ? where id = ?").run(input.taskId, nextVersion, input.jobId);
+      return nextVersion;
+    });
+  }
+
+  declare(scope: TaskReceiptScope, input: Record<string, unknown>) {
+    return this.store.transaction(() => {
+      const { jobId, taskId } = scope;
+      const jobRow = this.db.prepare("select task_id, task_version, state from agent_jobs where id = ?").get(jobId);
+      if (!jobRow || jobRow.state !== "running" || String(jobRow.task_id ?? "") !== taskId) {
+        throw new Error("A delivery goal requires an active task.");
+      }
+      if (scope.version !== undefined && Number(jobRow.task_version ?? 0) !== scope.version) {
         throw new Error("The task has changed. Review the latest instructions.");
       }
       const { version, goal: current } = this.latest(taskId);
+      if (!version) throw new Error("This task is no longer accepting a delivery goal.");
       const goal = declaredGoal(input, current);
       const updated = this.db
-        .prepare(`update agent_checks set kind = ?, count = ?, expected = ?, illustrated = ?, sourced = ?, target = ?
-        where version = ? and task_id = ? and job_id = ? and result is null`)
+        .prepare(
+          `update agent_checks set kind = ?, count = ?, expected = ?, illustrated = ?, sourced = ?, target = ?
+           where version = ? and task_id = ? and job_id = ? and result is null`,
+        )
         .run(...goalFields(goal), version, taskId, jobId);
       if (!updated.changes) throw new Error("This task is no longer accepting a delivery goal.");
       return { version, goal };
     });
   }
 
-  private prepare(input: Publication): { id: string; key: string; body: string } | Declined | Published | PublicationApproval {
+  stageReview(input: Omit<PublicationInput, "signer">): PublicationApproval | Declined {
+    return this.store.transaction(() => {
+      const res = this.prepare({ ...input, authority: { kind: "foreground", callId: input.authority.callId } });
+      if (res instanceof PublicationApproval) return res;
+      if ("published" in res && !res.published) return res;
+      return denied("This operation has already been reviewed.");
+    });
+  }
+
+  private prepare(
+    input: Omit<PublicationInput, "signer">,
+  ): { id: string; key: string; body: string } | Declined | Published | PublicationApproval {
     const { jobId, city, type, authority, coordinator } = input;
     const state = this.db
-      .prepare("select task_id, payer_did, owner_did from agent_jobs where id = ? and city = ? and state = 'running'")
+      .prepare("select task_id, task_version, payer_did, owner_did from agent_jobs where id = ? and city = ? and state = 'running'")
       .get(jobId, city);
     if (!state || state.owner_did !== city || !coordinator(String(state.payer_did))) {
       return denied("The requester no longer has permission to publish.");
     }
-    const taskId = String(state.task_id);
+    const taskId = String(state.task_id ?? "");
     const { goal, version } = this.latest(taskId);
     if (
       !version ||
@@ -187,10 +215,9 @@ export class AgentReceipts {
     ) {
       return denied("This task does not request publication at that destination.");
     }
-    const changed = this.db
-      .prepare("select 1 from agent_inputs where job_id = ? and task_id = ? and kind != 'approval' and seq > ? limit 1")
-      .get(jobId, taskId, version);
-    if (changed) return denied("The task has changed. Review the new instructions before publishing.");
+    if (Number(state.task_version ?? 0) > version) {
+      return denied("The task has changed. Review the new instructions before publishing.");
+    }
     const body = bodyCid(input.built.body).toString();
     const id = inputDigest({ taskId, city, type, key: input.requestedKey?.trim() || undefined, body });
     const previous = this.db.prepare("select * from agent_writes where operation_id = ?").get(id);
@@ -203,18 +230,24 @@ export class AgentReceipts {
     }
     const prior = input.storage.existing(city)?.current(type, key)?.cid.toString() ?? null;
     if (authority.kind === "approved") {
-      const approval = this.db
-        .prepare(
-          "select asker from agent_inputs where job_id = ? and task_id = ? and kind = 'approval' and call_id = ? and allowed = 1 and state = 'delivering'",
-        )
-        .get(jobId, taskId, authority.callId);
+      const approver =
+        authority.approver ??
+        (
+          this.db
+            .prepare(
+              `select json_extract(payload_json, '$.approver') as approver from agent_events
+               where job_id = ? and kind = 'approval_res' and json_extract(payload_json, '$.callId') = ?
+               and json_extract(payload_json, '$.allow') = 1 order by seq desc limit 1`,
+            )
+            .get(jobId, authority.callId) as { approver?: unknown } | undefined
+        )?.approver;
       if (
         previous?.state !== "review" ||
         previous.call_id !== authority.callId ||
         previous.version !== version ||
         previous.previous_cid !== prior ||
-        !approval ||
-        !coordinator(String(approval.asker))
+        typeof approver !== "string" ||
+        !coordinator(approver)
       ) {
         return denied("The task or its approval has changed. Review it again.");
       }
@@ -223,9 +256,11 @@ export class AgentReceipts {
       if (previous) return denied("This operation has already been reviewed.");
       const approval = new PublicationApproval(authority.callId);
       this.db
-        .prepare(`insert into agent_writes
-        (operation_id, city, job_id, task_id, version, call_id, type, target_key, body_cid, previous_cid, state)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .prepare(
+          `insert into agent_writes
+           (operation_id, city, job_id, task_id, version, call_id, type, target_key, body_cid, previous_cid, state)
+           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
         .run(
           id,
           city,
@@ -244,7 +279,7 @@ export class AgentReceipts {
     return { id, key, body };
   }
 
-  async publish(input: Publication): Promise<Published | Declined | PublicationApproval> {
+  async publish(input: PublicationInput): Promise<Published | Declined | PublicationApproval> {
     const action = this.store.transaction(() => this.prepare(input));
     if (!("id" in action)) return action;
     const { id, key, body } = action;
@@ -276,8 +311,10 @@ export class AgentReceipts {
 
   reconcile(city: string, storage: Storage, now: number): void {
     const rows = this.db
-      .prepare(`select w.* from agent_writes w join agent_jobs j on j.id = w.job_id
-      where w.city = ? and w.state = 'pending' and j.state != 'running'`)
+      .prepare(
+        `select w.* from agent_writes w join agent_jobs j on j.id = w.job_id
+         where w.city = ? and w.state = 'pending' and j.state != 'running'`,
+      )
       .all(city);
     for (const row of rows) {
       const type = String(row.type);
@@ -293,13 +330,18 @@ export class AgentReceipts {
         const tool = type === "notice/post" ? "publish_city_notice" : "publish_city_archive";
         this.store.appendEvent(jobId, "tool_result", { callId: row.call_id, tool, result: { published: true, type, key, cid } }, now);
         const current = this.db
-          .prepare(`select 1 from agent_jobs j join agent_checks c on c.task_id = j.task_id
-          where j.id = ? and j.state = 'stopped' and c.version = ? and c.kind in ('publish', 'answer')
-          and (c.target is null or c.target = ?) and (c.result is null or json_extract(c.result,'$.pending') = 1)
-          and exists (select 1 from agent_inputs where task_id = j.task_id and kind = 'approval' and call_id = ?
-            and allowed = 1 and state in ('consumed','interrupted'))
-          and not exists (select 1 from agent_inputs where task_id = j.task_id and kind != 'approval' and seq > c.version)
-          and not exists (select 1 from agent_writes where version = c.version and state = 'pending')`)
+          .prepare(
+            `select 1 from agent_jobs j join agent_checks c on c.task_id = j.task_id
+             where j.id = ? and j.state = 'stopped' and c.version = ? and j.task_version = c.version and c.kind in ('publish', 'answer')
+             and (c.target is null or c.target = ?) and (c.result is null or json_extract(c.result,'$.pending') = 1)
+             and exists (
+               select 1 from agent_events e
+               where e.job_id = j.id and e.kind = 'approval_res'
+               and json_extract(e.payload_json, '$.callId') = ?
+               and json_extract(e.payload_json, '$.allow') = 1
+             )
+             and not exists (select 1 from agent_writes where version = c.version and state = 'pending')`,
+          )
           .get(jobId, Number(row.version), type, String(row.call_id));
         if (!current) return;
         const text = "Published.";
@@ -313,7 +355,7 @@ export class AgentReceipts {
     }
   }
 
-  evidence({ jobId, taskId }: Pick<RunLease, "taskId" | "jobId">) {
+  evidence({ jobId, taskId }: Pick<TaskReceiptScope, "taskId" | "jobId">) {
     const { goal, after, version } = this.latest(taskId);
     const published: Published[] = [];
     const events = this.store.eventsAfter(jobId, after);
@@ -327,7 +369,7 @@ export class AgentReceipts {
     return { goal, events, published, pending };
   }
 
-  record({ taskId }: Pick<RunLease, "taskId">, result: Verdict): void {
+  record({ taskId }: Pick<TaskReceiptScope, "taskId">, result: Verdict): void {
     const { version } = this.latest(taskId);
     this.db.prepare("update agent_checks set result = ? where version = ? and task_id = ?").run(JSON.stringify(result), version, taskId);
   }

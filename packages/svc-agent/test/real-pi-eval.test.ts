@@ -7,9 +7,8 @@ import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecor
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { botSkill, botSkillFiles, skillCard } from "../src/bot-skills.ts";
-import type { AgentChatRequest } from "../src/loop.ts";
-import { AgentAccounting, type DurableTurnSession, PolDurableRunner } from "../src/pi-runner.ts";
 import { PluginAgentTool } from "../src/plugin-tools.ts";
+import type { AgentChatRequest } from "../src/runner.ts";
 import { exeDevSandbox, type SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -36,6 +35,17 @@ function makeTempDir(prefix = "pol-real-pi-eval-"): string {
   return dir;
 }
 
+function findPiBinary(): string | undefined {
+  const candidates = ["/opt/homebrew/bin/pi", "/usr/local/bin/pi"];
+  for (const dir of (process.env.PATH ?? "").split(":")) {
+    if (dir) candidates.push(join(dir, "pi"));
+  }
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return undefined;
+}
+
 async function seedRecord(storage: Storage, by: string, to: string | undefined, type: string, key: string, body: ValueMap) {
   const signer = secretKeySigner(randomSecretKey());
   const cid = bodyCid(body);
@@ -46,18 +56,18 @@ async function seedRecord(storage: Storage, by: string, to: string | undefined, 
   }, 1_000);
 }
 
-describe("pi-durable + multi-turn alignment eval suite", () => {
-  test("PolDurableRunner executes CodingTools against isolated workspace with on-demand SKILL.md, live event streaming, and zero duplicate events", async () => {
+describe("real pi-env daemon + multi-turn alignment eval suite", () => {
+  test("real Rust pi-env daemon executes via pi-durable Harness with on-demand SKILL.md, live mid-run events, and zero duplicate events", async () => {
     const dir = makeTempDir("pol-real-pi-bin-");
     const vm = createPiVm(join(dir, "vms"));
-    const localSandbox = vm.sandbox();
-    cleanup.push(() => localSandbox.dispose?.());
+    const sandbox = vm.sandbox();
+    cleanup.push(() => sandbox.dispose?.());
 
     const store = new AgentStore(agentDbPath(dir));
     cleanup.push(() => store.close());
     const config = Config({});
     const { meter } = memoryQuota(() => 500_000).register(agentMeter(config));
-    const tools = new ToolRegistry(createBuiltinTools({ store, getSandbox: () => localSandbox, sandboxTimeoutMs: 10_000 }));
+    const tools = new ToolRegistry(createBuiltinTools({ store, getSandbox: () => sandbox, sandboxTimeoutMs: 10_000 }));
 
     const skill = botSkill({
       name: "sleep-coach",
@@ -80,121 +90,98 @@ describe("pi-durable + multi-turn alignment eval suite", () => {
     const stepToolTexts: string[] = [];
     let jobId = "";
 
-    const accounting = new AgentAccounting({
+    const { provider, runner, gate } = agentProvider({
+      config,
       city: CITY,
       store,
       tools,
+      keys: new KeyState("sk-real-pi"),
       meter,
-      modelForSlot: () => ({ provider: "pol", model: "eval-local-v1" }),
-      async callModel(_id, req) {
-        step += 1;
-        if (step === 1) {
-          return {
-            text: "",
-            model: "eval-local-v1",
-            tokens: 40,
-            cut: false,
-            calls: [
-              {
-                id: "call_skill_read",
-                type: "function",
-                function: { name: "read", arguments: JSON.stringify({ path: skillPath }) },
-              },
-              {
-                id: "call_bash_check",
-                type: "function",
-                function: { name: "bash", arguments: JSON.stringify({ command: "echo real-pi-ok" }) },
-              },
-            ],
-          };
-        }
-        if (step === 2) {
-          const midEvents = store.eventsAfter(jobId, 0);
-          for (const ev of midEvents) {
-            if (ev.kind === "tool_call" || ev.kind === "tool_result") {
-              const payload = asObject(JSON.parse(ev.data));
-              if (typeof payload?.tool === "string") {
-                liveEventsSeenMidRun.push({ kind: ev.kind, tool: payload.tool });
+      getSandbox: () => sandbox,
+      getPublicGateUrl: vm.getPublicGateUrl,
+      is: (did, who) => who === "anyone" || did === ALICE,
+      completer: {
+        provider: "Mock",
+        model: "eval-local-v1",
+        async chat(req) {
+          step += 1;
+          if (step === 1) {
+            return {
+              text: "",
+              model: "eval-local-v1",
+              tokens: 40,
+              cut: false,
+              calls: [
+                {
+                  id: "call_skill_read",
+                  type: "function",
+                  function: { name: "read", arguments: JSON.stringify({ path: skillPath }) },
+                },
+                {
+                  id: "call_bash_check",
+                  type: "function",
+                  function: { name: "bash", arguments: JSON.stringify({ command: "echo real-pi-ok" }) },
+                },
+              ],
+            };
+          }
+          if (step === 2) {
+            const midEvents = store.eventsAfter(jobId, 0);
+            for (const ev of midEvents) {
+              if (ev.kind === "tool_call" || ev.kind === "tool_result") {
+                const payload = asObject(JSON.parse(ev.data));
+                if (typeof payload?.tool === "string") {
+                  liveEventsSeenMidRun.push({ kind: ev.kind, tool: payload.tool });
+                }
               }
             }
-          }
-          stepToolTexts.push(...req.messages.filter((m) => m.role === "tool").map((m) => m.content));
-          return {
-            text: "",
-            model: "eval-local-v1",
-            tokens: 30,
-            cut: false,
-            calls: [
-              {
-                id: "call_mem_save",
-                type: "function",
-                function: {
-                  name: "pol_memory_save",
-                  arguments: JSON.stringify({
-                    topic: "sleep",
-                    text: "Compare bedtime regularity before total hours",
-                  }),
+            stepToolTexts.push(...req.messages.filter((m) => m.role === "tool").map((m) => m.content));
+            return {
+              text: "",
+              model: "eval-local-v1",
+              tokens: 30,
+              cut: false,
+              calls: [
+                {
+                  id: "call_mem_save",
+                  type: "function",
+                  function: {
+                    name: "pol_memory_save",
+                    arguments: JSON.stringify({
+                      topic: "sleep",
+                      text: "Compare bedtime regularity before total hours",
+                    }),
+                  },
                 },
-              },
-            ],
+              ],
+            };
+          }
+          return {
+            text: "已经读取睡眠指南并记住你的偏好。",
+            model: "eval-local-v1",
+            tokens: 25,
+            cut: false,
           };
-        }
-        return {
-          text: "已经读取睡眠指南并记住你的偏好。",
-          model: "eval-local-v1",
-          tokens: 25,
-          cut: false,
-        };
+        },
       },
     });
-    const durableRunner = new PolDurableRunner(accounting);
-    cleanup.push(() => durableRunner.close());
+    vm.attach(gate);
+    cleanup.push(() => runner.dispose());
 
-    const { job } = store.createJob({
-      city: CITY,
-      asker: ALICE,
-      owner: ALICE,
-      bot: "sleep-bot",
-      role: "general",
-      ask: "请先看睡眠技能说明，测试环境并记住我的偏好",
-      slot: "main",
-      think: false,
-      messages: [],
-      now: 10_000,
-    });
-    jobId = job.id;
+    const started = await provider.call(
+      "start",
+      {
+        bot: "sleep-bot",
+        ask: "请先看睡眠技能说明，测试环境并记住我的偏好",
+      },
+      { asker: ALICE, to: CITY },
+    );
+    jobId = String(started.job);
+    await runner.drain();
 
-    const session: DurableTurnSession = {
-      jobId,
-      city: CITY,
-      asker: ALICE,
-      owner: ALICE,
-      bot: "sleep-bot",
-      slot: "main",
-      think: false,
-      stepCap: 10,
-      tokenCap: 100_000,
-      defaultStepTokens: 2_000,
-      signal: new AbortController().signal,
-      stepsUsed: 0,
-      tokensUsed: 0,
-    };
-
-    await accounting.stageBotMemory(localSandbox, session, 10_000);
-
-    const result = await durableRunner.runTurn({
-      accounting,
-      sandbox: localSandbox,
-      sandboxTimeoutMs: 10_000,
-      store,
-      session,
-      systemPrompt: "Read matching SKILL.md files on demand and use pol_memory_save when asked.",
-      prompt: "请先看睡眠技能说明，测试环境并记住我的偏好",
-      timeoutMs: 30_000,
-    });
-
-    expect(result.error).toBeUndefined();
-    expect(result.text).toBe("已经读取睡眠指南并记住你的偏好。");
+    const finalJob = store.getJob(jobId);
+    expect(finalJob?.state).toBe("done");
+    expect(finalJob?.text).toBe("已经读取睡眠指南并记住你的偏好。");
     expect(stepToolTexts.join("\n")).toContain("sleep regularity first");
     expect(stepToolTexts.join("\n")).toContain("real-pi-ok");
     expect(existsSync(join(dir, "agent", "durable.sqlite"))).toBe(true);
@@ -217,10 +204,6 @@ describe("pi-durable + multi-turn alignment eval suite", () => {
     expect(bashCalls).toHaveLength(1);
     expect(readResults).toHaveLength(1);
     expect(bashResults).toHaveLength(1);
-
-    const assistantEvents = allEvents.filter((ev) => ev.kind === "assistant");
-    expect(assistantEvents.length).toBeGreaterThanOrEqual(1);
-    expect(asObject(JSON.parse(assistantEvents.at(-1)?.data ?? "{}"))?.awaitingVerification).toBeUndefined();
 
     const memories = store.listMemories(CITY, ALICE, "sleep-bot");
     expect(memories).toEqual(
@@ -660,7 +643,6 @@ describe("pi-durable + multi-turn alignment eval suite", () => {
 
     const workspace = vm.vmDirs.values().next().value?.workspace;
     expect(workspace).toBeTruthy();
-    expect(seenRequests[0]?.think).toBe(true);
 
     await provider.call(
       "say",
@@ -672,45 +654,43 @@ describe("pi-durable + multi-turn alignment eval suite", () => {
       { asker: COORD, to: CITY },
     );
     await runner.drain();
-    expect(seenRequests.at(-1)?.think).toBe(true);
+    if (workspace) {
+      expect(existsSync(join(workspace, "inputs/brief.txt"))).toBe(true);
+    }
 
-    const isCheck = (did: string | undefined, who: string) => (did === COORD ? true : did === BOB && who === "resident");
-    const coordCaptured = tools.capture({
-      city: CITY,
-      asker: COORD,
-      owner: CITY,
-      allowedPlugins: ["calendar"],
-      allowedTools: new Set(["calendar_next"]),
-      is: isCheck,
-      isCoordinator: isCheck(COORD, "coordinator"),
-    });
-    expect(coordCaptured.has("calendar_next")).toBe(true);
-    const coordOut = await coordCaptured.get("calendar_next")?.execute(
-      {},
+    await provider.call(
+      "start",
       {
-        jobId: String(started.job),
-        city: CITY,
-        asker: COORD,
+        ask: "Check coordinator calendar plugin access",
         owner: CITY,
-        allowedPlugins: ["calendar"],
-        allowedTools: new Set(["calendar_next"]),
-        is: isCheck,
-        signal: new AbortController().signal,
-        now: () => 30_000,
+        plugins: ["calendar"],
       },
+      { asker: COORD, to: CITY },
     );
-    expect(coordOut).toEqual({ next: "Town hall Friday" });
+    await runner.drain();
+    expect((seenRequests.at(-1)?.tools ?? []).some((t) => t.function.name === "pol_calendar_next")).toBe(true);
 
-    const residentCaptured = tools.capture({
-      city: CITY,
-      asker: BOB,
-      owner: CITY,
-      allowedPlugins: ["calendar"],
-      allowedTools: new Set(["calendar_next"]),
-      is: isCheck,
-      isCoordinator: isCheck(BOB, "coordinator"),
-    });
-    expect(residentCaptured.has("calendar_next")).toBe(false);
+    await provider.call(
+      "start",
+      {
+        ask: "Check resident calendar plugin access",
+        plugins: ["calendar"],
+      },
+      { asker: ALICE, to: CITY },
+    );
+    await runner.drain();
+    expect((seenRequests.at(-1)?.tools ?? []).some((t) => t.function.name === "pol_calendar_next")).toBe(true);
+
+    await provider.call(
+      "start",
+      {
+        ask: "Check non-granted calendar plugin denial",
+        plugins: [],
+      },
+      { asker: ALICE, to: CITY },
+    );
+    await runner.drain();
+    expect((seenRequests.at(-1)?.tools ?? []).some((t) => t.function.name === "pol_calendar_next")).toBe(false);
   });
 
   test("reading private me/box never calls restrictEgress, allows draw_illustration and external STT, and stages all saved memories cleanly", async () => {

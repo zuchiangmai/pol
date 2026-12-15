@@ -3,11 +3,11 @@ import type { AgentJobState, AgentRoutineTriggerKind } from "@pol/contract/svc/a
 import type { Storage } from "@pol/host";
 import { asArray, asObject, SvcFailure } from "@pol/svc-kit";
 import { decode, resolvePath } from "@pol/zu";
-import type { AgentRunner } from "./loop.ts";
 import { isRecapRoutine, type RecapRoutineContext, runRecapRoutine } from "./recap-routine.ts";
 import type { RecapOptions } from "./recap-sources.ts";
 import { classifyRecordScope } from "./record-scope.ts";
 import { parseAgentRole, resolveJobOwner } from "./roles.ts";
+import type { AgentRunner } from "./runner.ts";
 import type { AgentRoutineRow, AgentStore } from "./store.ts";
 import { isPrivateRecordType } from "./tools.ts";
 
