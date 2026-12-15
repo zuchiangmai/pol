@@ -451,7 +451,7 @@ export async function adoptDeliverable(input: {
       },
     };
   }
-  if (task.scope === "city" && !isCoordinator) {
+  if (!isCoordinator || task.scope !== "self" || task.owner !== me) {
     return {
       ok: false,
       error: {
@@ -545,6 +545,7 @@ export async function adoptDeliverable(input: {
           existing.length &&
           (!prior ||
             existing.length > 1 ||
+            prior.scope !== "self" ||
             prior.job !== task.job ||
             prior.deliverableId !== deliverable.id ||
             prior.kind !== deliverable.kind ||
@@ -569,46 +570,25 @@ export async function adoptDeliverable(input: {
 
       const receiptTitle = (deliverable.title || task.ask || "Deliverable").slice(0, 300);
       const receiptTargetKeys = keys.map((k) => k.slice(0, 200)).slice(0, 40);
-      const shouldPublishPublicReceipt =
-        task.scope === "city" && target !== "post_draft" && isCoordinator && me !== "" && cityDid !== "" && !cityClosed;
-
-      if (shouldPublishPublicReceipt) {
-        if (input.stillAllowed?.() === false) return reviewWrite();
-        await Receipts.put(store, {
-          key: receiptKey,
-          to: cityDid,
-          body: {
-            job: task.job.slice(0, 120),
-            deliverableId: deliverable.id.slice(0, 120),
-            ...(task.bot ? { bot: task.bot.slice(0, 80) } : {}),
-            role: task.role,
-            scope: task.scope,
-            kind: deliverable.kind,
-            target,
-            title: receiptTitle,
-            targetKeys: receiptTargetKeys,
-          },
-        });
-      } else {
-        const localReceipt: DemosReceipt = {
-          key: receiptKey,
-          cid: `local:${receiptKey}`,
-          by: me,
-          at: now,
-          pending: false,
-          job: task.job.slice(0, 120),
-          deliverableId: deliverable.id.slice(0, 120),
-          ...(task.bot ? { bot: task.bot.slice(0, 80) } : {}),
-          role: task.role,
-          scope: task.scope,
-          kind: deliverable.kind,
-          target,
-          title: receiptTitle,
-          targetKeys: receiptTargetKeys,
-        };
-        await data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt));
-        input.onLocalReceipt?.(localReceipt);
-      }
+      if (input.stillAllowed?.() === false) return reviewWrite();
+      const localReceipt: DemosReceipt = {
+        key: receiptKey,
+        cid: `local:${receiptKey}`,
+        by: me,
+        at: now,
+        pending: false,
+        job: task.job.slice(0, 120),
+        deliverableId: deliverable.id.slice(0, 120),
+        ...(task.bot ? { bot: task.bot.slice(0, 80) } : {}),
+        role: task.role,
+        scope: task.scope,
+        kind: deliverable.kind,
+        target,
+        title: receiptTitle,
+        targetKeys: receiptTargetKeys,
+      };
+      await data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt));
+      input.onLocalReceipt?.(localReceipt);
 
       return success(keys);
     },

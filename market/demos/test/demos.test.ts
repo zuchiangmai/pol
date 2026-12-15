@@ -356,8 +356,20 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
     const snap = resModel.sources.state.getSnapshot();
     expect(snap.canManageCity).toBe(false);
     expect(snap.scope).toBe("self");
-    expect(snap.bots.map((b) => ({ id: b.id, scope: b.scope }))).toEqual([{ id: "pol", scope: "self" }]);
-
+    expect(snap.bots).toEqual([]);
+    for (const denied of await Promise.all([
+      resModel.commands.bots.run({}),
+      resModel.commands.dispatch.run({ ask: "test" }),
+      resModel.commands.saveBot.run({ name: "Someone" }),
+      resModel.commands.configure.run({ scope: "self" }),
+      resModel.commands.memories.run({}),
+      resModel.commands.list.run({}),
+    ]))
+      expect(denied).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(residentOwners).toEqual([]);
+    resident.as("did:zu:bob", ["coordinator"]);
+    await resident.settle();
+    expect(resModel.sources.state.getSnapshot().bots.map((b) => b.id)).toEqual(["pol"]);
     const personalChat = await resModel.commands.dispatch.run({ ask: "Book Studio A", bot: "pol" });
     expect(personalChat.ok).toBe(true);
     if (personalChat.ok) {
@@ -381,9 +393,7 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
     const deniedCityOps = await Promise.all([
       resModel.commands.dispatch.run({ ask: "Run as city", scope: "city" }),
       resModel.commands.saveBot.run({ name: "City Bot", scope: "city" }),
-      resModel.commands.grantPass.run({ bot: "pol", can: ["post/note"] }),
-      resModel.commands.revokePass.run({ bot: "pol" }),
-      resModel.commands.adopt.run({ job: "dm_bob_1", deliverableId: "d_act_bob", target: "bulletin_notice" }),
+      resModel.commands.configure.run({ scope: "city" }),
     ]);
     for (const out of deniedCityOps) {
       expect(out.ok).toBe(false);
@@ -418,9 +428,9 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
                 await ctx.data.write("demos/tasks", "ag_legacy_editor", {
                   job: "ag_legacy_editor",
                   bot: "city-editor",
-                  owner: "did:zu:city",
+                  owner: "did:zu:ada",
                   role: "editor",
-                  scope: "city",
+                  scope: "self",
                   state: "failed",
                   ask: "Legacy editor check",
                   error: "the provider failed",
@@ -455,7 +465,7 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
                 {
                   job: "ag_legacy_curator",
                   bot: "city-curator",
-                  owner: "did:zu:city",
+                  owner: "did:zu:ada",
                   role: "curator",
                   state: "failed",
                   ask: "Legacy curator ping",
@@ -523,9 +533,9 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
     await settle();
 
     const snap = model.sources.state.getSnapshot();
-    expect(snap.bots.map((b) => b.id)).toEqual(["pol", "content", "city-fellowship"]);
+    expect(snap.bots.map((b) => b.id)).toEqual(["pol"]);
     expect(snap.pinnedBots).toEqual(["pol"]);
-    expect(snap.botOrder).toEqual(["pol", "content"]);
+    expect(snap.botOrder).toEqual([]);
     expect(snap.unreadBots).toEqual([]);
     expect(snap.tasks).toEqual([]);
 
@@ -546,15 +556,15 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
 });
 
 describe("dead-host offline cold read and local sign-off", () => {
-  test("passes command schemas and offline probes, reads cached city tasks on dead host, and signs deliverables with block + blob SVG/PNG media offline", async () => {
+  test("passes command schemas and offline probes, reads cached personal tasks on dead host, and signs deliverables with block + blob SVG/PNG media offline", async () => {
     const seededDataRows: { key: string; value: ValueMap }[] = [
       {
         key: "job_offline_1",
         value: {
           job: "job_offline_1",
           bot: "content",
-          owner: "did:zu:city",
-          scope: "city",
+          owner: "did:zu:ada",
+          scope: "self",
           role: "editor",
           state: "done",
           ask: "Compile winter residency recap",
@@ -664,7 +674,7 @@ describe("dead-host offline cold read and local sign-off", () => {
     if (status.ok) {
       expect(status.data.canManageCity).toBe(true);
       expect(status.data.activeBot).toBe("pol");
-      expect(status.data.scope).toBe("city");
+      expect(status.data.scope).toBe("self");
       expect(status.data.totalTasks).toBe(1);
     }
 
@@ -749,8 +759,8 @@ describe("dead-host offline cold read and local sign-off", () => {
   });
 });
 
-describe("100% city-identity execution (owner = cityDid), large binary attachments, and local sign-off", () => {
-  test("uses one Bot for editing, cataloging and notices under cityDid ownership, large base64 attachments, question answer, steer, restore, and signing post/note, arc/item, and notice/post", async () => {
+describe("Personal assistant execution, large binary attachments, and local sign-off", () => {
+  test("uses one Bot for editing, cataloging and notices under the signed-in coordinator, large base64 attachments, question answer, steer, restore, and signing post/note, arc/item, and notice/post", async () => {
     const coordDevice = start(demosApp, {
       me: "did:zu:ada",
       city: "did:zu:city",
@@ -1025,7 +1035,7 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
       expect(selfScoped.data.owner).toBe("did:zu:ada");
       expect(selfScoped.data.scope).toBe("self");
     }
-    expect(model.sources.state.getSnapshot().scope).toBe("city");
+    expect(model.sources.state.getSnapshot().scope).toBe("self");
 
     const largeBase64 = "A".repeat(2_500_000);
     const d1 = await model.commands.dispatch.run({
@@ -1043,8 +1053,8 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
     });
     expect(d1.ok).toBe(true);
     if (!d1.ok) return;
-    expect(d1.data.owner).toBe("did:zu:city");
-    expect(d1.data.scope).toBe("city");
+    expect(d1.data.owner).toBe("did:zu:ada");
+    expect(d1.data.scope).toBe("self");
     expect(d1.data.bot).toBe("pol");
     expect(d1.data.role).toBe("general");
 
@@ -1088,14 +1098,14 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
         { cid: "bafkreichartcid002", mime: "image/png" },
       ],
     });
-    expect(coordDevice.records("demos/receipt")).toHaveLength(1);
+    expect(coordDevice.records("demos/receipt")).toHaveLength(0);
 
     const d2 = await model.commands.dispatch.run({
       ask: "Curate seminar links and notes",
     });
     expect(d2.ok).toBe(true);
     if (!d2.ok) return;
-    expect(d2.data.owner).toBe("did:zu:city");
+    expect(d2.data.owner).toBe("did:zu:ada");
     await settle();
 
     const adoptArc = await model.commands.adopt.run({ deliverableId: `d_${d2.data.job}` });
@@ -1108,7 +1118,7 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
     });
     expect(d3.ok).toBe(true);
     if (!d3.ok) return;
-    expect(d3.data.owner).toBe("did:zu:city");
+    expect(d3.data.owner).toBe("did:zu:ada");
     await settle();
 
     const adoptNotice = await model.commands.adopt.run({ deliverableId: `d_${d3.data.job}` });
@@ -1127,7 +1137,7 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
     });
     expect(d4.ok).toBe(true);
     if (!d4.ok) return;
-    expect(d4.data.owner).toBe("did:zu:city");
+    expect(d4.data.owner).toBe("did:zu:ada");
     await settle();
 
     const adoptReport = await model.commands.adopt.run({ deliverableId: `d_${d4.data.job}` });
@@ -1136,8 +1146,8 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
 
     expect(observedOwners.length).toBeGreaterThan(1);
     const selfStartEntries = observedOwners.filter((entry) => entry.call === "start" && entry.owner === "did:zu:ada");
-    expect(selfStartEntries).toHaveLength(1);
-    expect(observedOwners.filter((entry) => entry !== selfStartEntries[0]).every((entry) => entry.owner === "did:zu:city")).toBe(true);
+    expect(selfStartEntries.length).toBeGreaterThan(1);
+    expect(observedOwners.filter((entry) => entry !== selfStartEntries[0]).every((entry) => entry.owner === "did:zu:ada")).toBe(true);
 
     const stopped = await model.commands.stop.run({ job: d4.data.job });
     expect(stopped.ok).toBe(true);
@@ -1146,7 +1156,7 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
     coordDevice.dispose();
   });
 
-  test("manages custom City Agents, rejects non-coordinator forged records, attaches local plugin context, and executes cross-plugin actions via commandBus", async () => {
+  test("manages private Bots, rejects non-coordinator forged records, attaches local plugin context, and executes cross-plugin actions via commandBus", async () => {
     const invoked: Array<{
       readonly app: string;
       readonly command: string;
@@ -1242,8 +1252,8 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
           if (call === "get") {
             return {
               job: "job_bus_1",
-              bot: "content",
-              owner: "did:zu:city",
+              bot: String(lastStartPayload?.bot),
+              owner: "did:zu:ada",
               role: "editor",
               state: "done",
               steps: 2,
@@ -1310,7 +1320,7 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
     });
     expect(savedSalonBot.ok).toBe(true);
     const salonBotId = savedSalonBot.ok ? savedSalonBot.data.bot.id : "city-salon-host";
-    expect(coord.records("demos/bot")).toHaveLength(2);
+    expect(coord.records("demos/bot")).toHaveLength(1);
 
     const dispatched = await coordModel.commands.dispatch.run({
       ask: "Turn notes into a workshop booking",
@@ -1319,7 +1329,7 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
     });
     expect(dispatched.ok).toBe(true);
     expect(lastStartPayload?.bot).toBe(salonBotId);
-    expect(lastStartPayload?.owner).toBe("did:zu:city");
+    expect(lastStartPayload?.owner).toBe("did:zu:ada");
     expect(String(lastStartPayload?.soul)).toContain("Coordinate evening salons.");
     expect(lastStartPayload?.continueBot).toBe(true);
     expect(typeof lastStartPayload?.pluginSchemas).toBe("string");
@@ -1415,7 +1425,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
           if (call === "get" || call === "start")
             return {
               job: "delayed-content",
-              owner: "did:zu:city",
+              owner: "did:zu:ada",
               bot: "content",
               role: "editor",
               state: "done",
@@ -1433,7 +1443,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
     });
     try {
       seedCoordinatorRole(device);
-      seedContent(device, "did:zu:ada", "did:zu:city");
+      await seedContent(device);
       await device.settle();
       const model = device.model<DemosModel>("demos");
       await model.commands.configure.run({ bot: "content" });
@@ -1551,7 +1561,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
                     {
                       job: "job_backoff_1",
                       bot: "content",
-                      owner: "did:zu:city",
+                      owner: "did:zu:ada",
                       role: "editor",
                       state: "done",
                       ask: "[Standing instructions: Synthesize talks.]\n\nWrite spring recap",
@@ -1567,7 +1577,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
               {
                 job: "job_deleted_1",
                 bot: "pol",
-                owner: "did:zu:city",
+                owner: "did:zu:ada",
                 role: "general",
                 state: "done",
                 ask: "Old task to delete",
@@ -1581,7 +1591,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
               {
                 job: "job_reload_finished",
                 bot: "pol",
-                owner: "did:zu:city",
+                owner: "did:zu:ada",
                 role: "general",
                 state: "done",
                 ask: "[Standing instructions: Coordinate city.]\n\nFinished while tab closed",
@@ -1599,9 +1609,9 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
           const bot = typeof input.bot === "string" ? input.bot : "content";
           if (bot === "content") {
             job1Started = true;
-            return { job: "job_backoff_1", bot, owner: "did:zu:city", role: "editor", state: "running" };
+            return { job: "job_backoff_1", bot, owner: "did:zu:ada", role: "editor", state: "running" };
           }
-          return { job: "job_other_bot", bot, owner: "did:zu:city", role: "general", state: "running" };
+          return { job: "job_other_bot", bot, owner: "did:zu:ada", role: "general", state: "running" };
         }
         if (call === "get") {
           const jobId = String(input.job);
@@ -1616,7 +1626,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
             return {
               job: "job_backoff_1",
               bot: "content",
-              owner: "did:zu:city",
+              owner: "did:zu:ada",
               role: "editor",
               state: "done",
               steps: 2,
@@ -1639,7 +1649,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
             return {
               job: "job_other_bot",
               bot: "pol",
-              owner: "did:zu:city",
+              owner: "did:zu:ada",
               role: "general",
               state: job2State,
               steps: 1,
@@ -1652,7 +1662,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
             return {
               job: "job_reload_finished",
               bot: "pol",
-              owner: "did:zu:city",
+              owner: "did:zu:ada",
               role: "general",
               state: "done",
               steps: 2,
@@ -1681,7 +1691,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
           return {
             job: jobId,
             bot: "pol",
-            owner: "did:zu:city",
+            owner: "did:zu:ada",
             role: "general",
             state: "done",
             steps: 1,
@@ -1702,7 +1712,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
       now: NOW,
     });
     seedCoordinatorRole(dev1);
-    seedContent(dev1, "did:zu:ada", "did:zu:city");
+    await seedContent(dev1);
     serveAgent(dev1);
     await dev1.settle();
     await settle();
@@ -1758,7 +1768,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
       now: NOW + 1000,
     });
     seedCoordinatorRole(dev2);
-    seedContent(dev2, "did:zu:ada", "did:zu:city");
+    await seedContent(dev2);
     serveAgent(dev2);
     await dev2.settle();
     await settle();
@@ -1786,7 +1796,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
             return {
               job: "job_tool_1",
               bot: typeof input.bot === "string" ? input.bot : "content",
-              owner: "did:zu:city",
+              owner: "did:zu:ada",
               role: "editor",
               state: "queued",
             };
@@ -1796,7 +1806,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
               return {
                 job: "job_tool_1",
                 bot: "content",
-                owner: "did:zu:city",
+                owner: "did:zu:ada",
                 role: "editor",
                 state: "waiting_approval",
                 steps: 1,
@@ -1814,7 +1824,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
               return {
                 job: "job_tool_1",
                 bot: "content",
-                owner: "did:zu:city",
+                owner: "did:zu:ada",
                 role: "editor",
                 state: "done",
                 steps: 2,
@@ -1848,7 +1858,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
             return {
               job: "job_tool_1",
               bot: "content",
-              owner: "did:zu:city",
+              owner: "did:zu:ada",
               role: "editor",
               state: "done",
               steps: 1,
@@ -1874,7 +1884,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
       },
     });
     seedCoordinatorRole(device);
-    seedContent(device, "did:zu:ada", "did:zu:city");
+    await seedContent(device);
     await device.settle();
     await settle();
 
@@ -1908,13 +1918,13 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
   });
 });
 
-describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive poller, memories, routines, and handoff under cityDid", () => {
+describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive poller, memories, routines, and handoff under personal ownership", () => {
   test("projects chronological multi-turn events with attachments, steer, routine, handoff, web citations, and live draftText", () => {
     const detail: DemosTaskDetail = {
       job: "job_turns_1",
       bot: "content",
-      owner: "did:zu:city",
-      scope: "city",
+      owner: "did:zu:ada",
+      scope: "self",
       role: "editor",
       state: "running",
       ask: "Summarize community energy notes",
@@ -2114,7 +2124,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(salon?.custom).toBe(true);
   });
 
-  test("drives Memory CRUD, Routine schedule/event CRUD & Run Now, Bot Handoff, Checkpoint Branching, follow-up Steer with attachments, and Web taint locking with owner = did:zu:city", async () => {
+  test("drives Memory CRUD, Routine schedule/event CRUD & Run Now, Bot Handoff, Checkpoint Branching, follow-up Steer with attachments, and Web taint locking with owner = did:zu:ada", async () => {
     const startCalls: ValueMap[] = [];
     const sayCalls: ValueMap[] = [];
     const handoffCalls: ValueMap[] = [];
@@ -2166,7 +2176,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
               bots: [
                 {
                   bot: "content",
-                  owner: "did:zu:city",
+                  owner: "did:zu:ada",
                   latestJob: "job_home_1",
                   state: "done",
                   unread: 2,
@@ -2258,7 +2268,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
             return {
               job: jobId,
               bot,
-              owner: "did:zu:city",
+              owner: "did:zu:ada",
               role: bot === "pol" ? "general" : "editor",
               state: "done",
               steps: 2,
@@ -2282,6 +2292,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     await settle();
 
     const model = device.model<DemosModel>("demos");
+    await seedContent(device);
     expect(model.sources.state.getSnapshot().botStatuses.content?.unread).toBe(2);
 
     const savedMem = await model.commands.saveMemory.run({
@@ -2354,13 +2365,13 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(handedOff.ok).toBe(true);
     expect(handoffCalls).toHaveLength(1);
     expect(handoffCalls[0]?.toBot).toBe("pol");
-    expect(handoffCalls[0]?.owner).toBe("did:zu:city");
+    expect(handoffCalls[0]?.owner).toBe("did:zu:ada");
     expect(handoffCalls[0]?.fromJob).toBe(sourceTask?.job);
     expect(model.sources.state.getSnapshot().activeBot.id).toBe("content");
     expect(model.sources.state.getSnapshot().active?.job).toBe(sourceTask?.job);
 
     expect(ownerCheckedCalls.length).toBeGreaterThanOrEqual(10);
-    expect(ownerCheckedCalls.every((c) => c.owner === "did:zu:city")).toBe(true);
+    expect(ownerCheckedCalls.every((c) => c.owner === "did:zu:ada")).toBe(true);
 
     device.dispose();
   });
@@ -2369,8 +2380,8 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     const detail: DemosTaskDetail = {
       job: "job_controls_1",
       bot: "pol",
-      owner: "did:zu:city",
-      scope: "city",
+      owner: "did:zu:ada",
+      scope: "self",
       role: "general",
       state: "done",
       ask: "Set up daily routine and save skill",
@@ -2524,11 +2535,13 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     };
 
     const startSchemas: unknown[] = [];
+    const grants: unknown[] = [];
     const saySchemas: unknown[] = [];
     const device = start(demosApp, {
       me: "did:zu:bob",
       city: "did:zu:city",
       residents: ["did:zu:bob"],
+      roles: ["coordinator"],
       now: NOW,
       commandBus: fakeBus,
       services: {
@@ -2539,6 +2552,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
           if (call === "routine-list") return { routines: [] };
           if (call === "list") return { jobs: [] };
           if (call === "start") {
+            grants.push(input.plugins);
             startSchemas.push(input.pluginSchemas);
             return { job: "dm_cache_1", state: "done", bot: "pol", owner: "did:zu:bob", role: "general" };
           }
@@ -2594,8 +2608,15 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(described.length).toBeGreaterThan(firstTurnCalls);
     expect(described.slice(firstTurnCalls)).not.toContain("events");
     expect(described.slice(firstTurnCalls)).toContain("spaces");
-    expect(String(saySchemas[1])).toContain("spaces");
-    expect(String(saySchemas[1])).not.toContain('"app":"events"');
+    expect(saySchemas).toHaveLength(1);
+    expect(grants[0]).toEqual(expect.arrayContaining(["archive", "events", "post"]));
+    expect(grants[1]).not.toContain("events");
+    expect(String(startSchemas[1])).toContain("spaces");
+    expect(String(startSchemas[1])).not.toContain('"app":"events"');
+    await model.commands.saveBot.run({ id: "pol", name: "Pol", plugins: ["events"] });
+    expect((await model.commands.steer.run({ job: "dm_cache_1", text: "Turn 4" })).ok).toBe(true);
+    expect(saySchemas).toHaveLength(1);
+    expect(grants[2]).toEqual([]);
 
     device.dispose();
   });

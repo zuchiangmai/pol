@@ -21,8 +21,8 @@ const notice: DemosDeliverable = {
 const task: DemosTaskDetail = {
   job: "job",
   bot: "pol",
-  owner: city,
-  scope: "city",
+  owner: me,
+  scope: "self",
   role: "clerk",
   state: "done",
   ask: "Draft a notice.",
@@ -159,7 +159,8 @@ test("concurrent submissions share the same intent even before either caller has
     expect(first.ok).toBe(true);
     expect(second).toEqual(first);
     expect(dev.records("notice/post")).toHaveLength(1);
-    expect(dev.records("demos/receipt")).toHaveLength(1);
+    expect(dev.records("demos/receipt")).toHaveLength(0);
+    expect((await dev.ctx.data.read("demos/local-receipts")).some((row) => row.value.target === "bulletin_notice")).toBe(true);
   } finally {
     dev.dispose();
   }
@@ -170,7 +171,7 @@ test("the original signed destination is checked before issuing a new operation 
   try {
     const key = "old-notice";
     await input.store.write({ type: "notice/post", key, to: city, body: { title: "Meeting", text: "Doors open at noon." } });
-    await input.store.write({
+    dev.seed(me, {
       type: "demos/receipt",
       key: "job~notice~bulletin_notice",
       to: city,
@@ -186,6 +187,7 @@ test("the original signed destination is checked before issuing a new operation 
         targetKeys: [key],
       },
     });
+    await dev.settle();
     expect(await adoptDeliverable(input)).toMatchObject({ ok: true, data: { keys: [key] } });
     expect(dev.records("notice/post")).toHaveLength(1);
     expect(dev.records("demos/receipt")).toHaveLength(1);
@@ -227,7 +229,8 @@ test("a lost response after the signed destination write is reconciled before wr
     expect(dev.records("demos/receipt")).toHaveLength(0);
     expect(await adoptDeliverable({ ...input, store, now: now + 1 })).toMatchObject({ ok: true });
     expect(writes).toBe(1);
-    expect(dev.records("demos/receipt")).toHaveLength(1);
+    expect(dev.records("demos/receipt")).toHaveLength(0);
+    expect((await dev.ctx.data.read("demos/local-receipts")).some((row) => row.value.target === "bulletin_notice")).toBe(true);
   } finally {
     dev.dispose();
   }

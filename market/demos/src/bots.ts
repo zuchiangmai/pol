@@ -321,7 +321,6 @@ export function botRemovalBlock(snap: DemosSnapshot, id: string): string | undef
   const routines = snap.routines.filter((routine) => routine.bot === id);
   if (routines.some((routine) => routine.enabled)) return "Pause this Bot’s routines first.";
   if ((status?.routineCount ?? 0) > routines.length) return "Open this Bot to check its routines first.";
-  if (snap.cityPasses.some((pass) => pass.bot === id && pass.active)) return "Revoke this Bot’s city pass first.";
   return undefined;
 }
 

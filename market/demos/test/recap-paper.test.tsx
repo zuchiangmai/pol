@@ -63,6 +63,8 @@ function open(drafts: DemosDeliverable[], paired: boolean, options: Options = {}
       root.render(
         <PaperCanvasPane
           job="garden"
+          imported
+          canReceive
           pair={paired ? "/post/recap/garden" : undefined}
           source={paired ? source : undefined}
           deliverable={deliverable}

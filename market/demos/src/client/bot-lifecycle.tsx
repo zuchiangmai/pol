@@ -80,7 +80,8 @@ export function useBotLifecycle({
 
   const duplicate = (bot: DemosBot) => {
     if (
-      (bot.scope === "city" && !snap.canManageCity) ||
+      bot.scope !== "self" ||
+      !snap.canManageCity ||
       !snap.bots.some((entry) => entry.id === bot.id && entry.updatedAt === bot.updatedAt)
     ) {
       toast(t("This Bot has changed. Reopen it and try again."), true);
@@ -145,11 +146,7 @@ export function useBotLifecycle({
             open
             danger
             title={t("Delete “{name}”?", { name: botTitleOf(current.bot, t) })}
-            description={
-              current.deviceOnly || current.bot.scope === "self"
-                ? t("Only on this device. You can restore it in All Bots.")
-                : t("This deletes the Bot for all coordinators. Conversation and files are kept.")
-            }
+            description={t("Only on this device. You can restore it in All Bots.")}
             cancelLabel={t("Cancel")}
             actionLabel={t("Delete Bot")}
             onOpenChange={(open) => {

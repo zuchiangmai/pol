@@ -80,12 +80,8 @@ test("a name starts a general conversation and settings exposes editable Instruc
 test("dock menus keep the current conversation, require confirmation and recover the last Bot", async () => {
   const { device, model, box, button } = await setupDock();
   device.office("coordinator", ["did:zu:writer", "did:zu:other"]);
-  device.seed("did:zu:other", {
-    type: "demos/bot",
-    key: "content",
-    to: "did:zu:city",
-    body: { id: "content", name: "Content", icon: "stylus:terracotta", role: "general", prompt: "", plugins: [] },
-  });
+  await model.commands.saveBot.run({ id: "content", name: "Content" });
+  await model.commands.configure.run({ bot: "pol" });
   await device.settle();
   const records = device.records("demos/bot");
   const current = () => model.sources.state.getSnapshot().activeBot.id;
@@ -167,7 +163,7 @@ test("duplicate opens a clean conversation immediately and leaves the original B
     return {};
   });
   await device.settle();
-  expect((await model.commands.grantPass.run({ bot: source.id, can: ["link/*"] })).ok).toBe(true);
+  expect(model.commands).not.toHaveProperty("grantPass");
   const active = () => model.sources.state.getSnapshot().activeBot;
   const input = () => box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
   const original = await button('[data-bot-id="city-reading"][aria-current="true"]');
@@ -190,17 +186,17 @@ test("duplicate opens a clean conversation immediately and leaves the original B
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"], .dm-drawer, [data-dock-menu]')).toBeNull());
   expect(input()?.value).toBe("");
   expect(box.textContent).not.toContain(source.prompt);
-  expect(device.records("demos/bot")).toHaveLength(2);
-  expect(granted).toEqual([source.id]);
+  expect(device.records("demos/bot")).toHaveLength(0);
+  expect(granted).toEqual([]);
   const copied = model.sources.state.getSnapshot();
-  expect(copied.cityPasses.map((pass) => pass.bot)).toEqual([source.id]);
+  expect(model.commands).not.toHaveProperty("grantPass");
   expect(copied.routines.map((routine) => [routine.bot, routine.enabled])).toEqual([[source.id, true]]);
   expect(copied.memories.map((memory) => memory.bot)).toEqual([source.id]);
   await duplicate();
   await vi.waitFor(() => expect(active().name).toBe("Copy of Reading 2"));
   expect(active().id).not.toBe(first);
   expect(active().prompt).toBe(source.prompt);
-  expect(device.records("demos/bot")).toHaveLength(3);
+  expect(device.records("demos/bot")).toHaveLength(0);
   original.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
   await vi.waitFor(() => expect(box.querySelector('[data-dock-preview="city-reading"]')?.textContent).toContain("Keep my draft"));
   original.click();
@@ -231,11 +227,11 @@ test("a Bot can be renamed in details without opening a form or overwriting inst
   };
   enter("Cancel", "Escape");
   await vi.waitFor(() => expect(name.value).toBe(source.name));
-  expect(device.records("demos/bot")).toHaveLength(1);
+  expect(device.records("demos/bot")).toHaveLength(0);
   enter("Morning reader", "Enter");
   await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot).toMatchObject({ ...source, name: "Morning reader" }));
   await device.settle();
-  expect(device.records("demos/bot")).toHaveLength(1);
+  expect(device.records("demos/bot")).toHaveLength(0);
   expect(model.sources.state.getSnapshot().bots.filter((bot) => bot.id === source.id)).toHaveLength(1);
 });
 
@@ -254,7 +250,7 @@ test("duplicate keeps the suffix within the Bot name limit even across emoji and
     await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.name).toBe(expected));
     await device.settle();
   }
-  expect(device.records("demos/bot")).toHaveLength(3);
+  expect(device.records("demos/bot")).toHaveLength(0);
 });
 
 async function eventChat(muted = false) {

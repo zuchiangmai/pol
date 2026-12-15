@@ -8,15 +8,7 @@ import { agentToneOf, botPreviewText, type DemosAttachment, type DemosBot, type 
 import { recoveryFor } from "../recovery.ts";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { EventPicker, type HomeContext } from "./event-home.tsx";
-import {
-  attachmentMediaBadge,
-  botTitleOf,
-  type DemosFace,
-  type DemosProps,
-  type DemosTranslator,
-  eventReview,
-  outcomeErrorMessage,
-} from "./shared.ts";
+import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
 import type { ChatUiState, DemosUiActions } from "./store.ts";
 
 const MAX_TEXT_FILE_BYTES = 180_000;
@@ -146,7 +138,6 @@ export function HomeComposer({
       activeForCurrentBot.state === "waiting_approval" &&
       (activeForCurrentBot.pending ? activeForCurrentBot.pending.tool === "ask_owner" : activeForCurrentBot.question !== undefined),
   );
-  const review = eventReview(activeForCurrentBot);
   const event = context?.calendar.events.find((e) => e.ref === ui.eventRef);
   const quote = event && ui.eventQuestion ? ui.eventQuestion : ui.replyQuote;
   const draftRef = snap.mode === "agent" && activeForCurrentBot?.bot === botId && !quote && !ui.includeLocalContext ? ui.draftRef : null;
@@ -158,15 +149,14 @@ export function HomeComposer({
       )
     : undefined;
   const isPendingToolApproval = Boolean(
-    !review &&
-      activeForCurrentBot &&
+    activeForCurrentBot &&
       activeForCurrentBot.state === "waiting_approval" &&
       !isWaitingQuestion &&
       activeForCurrentBot.pending !== undefined,
   );
 
   const [picker, showPicker] = useState<"upload" | "link">();
-  const toolsDisabled = snap.busy || ui.readingFiles || Boolean(review) || (isWaitingQuestion && !skipQuestion);
+  const toolsDisabled = snap.busy || ui.readingFiles || (isWaitingQuestion && !skipQuestion);
   const invalidEvent = Boolean(ui.eventRef && !event);
   const effectiveWebEnabled = snap.webEnabled && !isWebLocked;
 
@@ -234,14 +224,10 @@ export function HomeComposer({
     if (invalidEvent || (event && toolsDisabled)) return;
     const message = ui.draft.trim();
     if (!message || ui.readingFiles || sending.current || snap.busy || snap.mode === "none") return;
-    if (review && (ui.attachments.length || ui.includeLocalContext || quote)) {
-      toast(t("Send the schedule change as a message without attachments or a quote."), true);
-      return;
-    }
     const content = quote ? `> ${quote.trim().replace(/\r?\n/g, "\n> ")}\n\n${message}` : message;
     const text = event ? [content, event.ended && event.archive ? event.archive : event.href].join("\n") : content;
     const answerQuestion = isWaitingQuestion && activeForCurrentBot && !skipQuestion;
-    const limit = answerQuestion || review ? 2000 : activeForCurrentBot ? 10_000 : 20_000;
+    const limit = answerQuestion ? 2000 : activeForCurrentBot ? 10_000 : 20_000;
     if (text.length > limit) {
       toast(t("Shorten the message to {limit} characters, including quotes.", { limit: String(limit) }), true);
       return;
@@ -285,15 +271,6 @@ export function HomeComposer({
           }
           return;
         }
-      }
-      if (review) {
-        uiActions.markSent(botId, sentDraft);
-        const res = await answer({ job: review.job, callId: review.callId, choice: text, allow: false });
-        if (!res.ok) {
-          uiActions.restoreDraft(botId, sentDraft);
-          toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
-        }
-        return;
       }
       if (answerQuestion) {
         const callId = activeForCurrentBot.question?.callId ?? activeForCurrentBot.pending?.callId;
@@ -694,7 +671,7 @@ export function HomeComposer({
           className="dm-plus-btn"
           aria-label={context ? t("Composer Options") : t("Attach Files")}
           aria-expanded={ui.plusOpen}
-          disabled={ui.readingFiles || !!review}
+          disabled={ui.readingFiles}
           onClick={(event) => {
             event.currentTarget.focus();
             uiActions.setPlusOpen(!ui.plusOpen);
@@ -727,15 +704,13 @@ export function HomeComposer({
           }}
           onKeyDown={onComposerKeyDown}
           placeholder={
-            review
-              ? t("What would you like to change?")
-              : quote
-                ? t("Reply…")
-                : isWaitingQuestion && !skipQuestion
-                  ? t("Answer or skip…")
-                  : isRunning || isPendingToolApproval
-                    ? t("Add an instruction…")
-                    : t("Message {name}…", { name: activeBotTitle })
+            quote
+              ? t("Reply…")
+              : isWaitingQuestion && !skipQuestion
+                ? t("Answer or skip…")
+                : isRunning || isPendingToolApproval
+                  ? t("Add an instruction…")
+                  : t("Message {name}…", { name: activeBotTitle })
           }
         />
 

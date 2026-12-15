@@ -510,7 +510,7 @@ export function AgentRosterDock({
     });
   };
 
-  const sectionLabel = activeBot.scope === "city" ? t("City Agents") : t("Agents");
+  const sectionLabel = t("Agents");
 
   return (
     <>

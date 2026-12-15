@@ -141,7 +141,7 @@ function archiveArticle(source: RecapSource, story: RecapArticleItem, lang: stri
         : undefined;
     if (block.slide !== undefined && (block.slide < 1 || block.slide > Math.max(2000, source.slideCount ?? 2000))) return;
     if (block.kind === "image" && !picture && promotedSlide === undefined) return;
-    if (picture && picture.slide && picture.ref !== slides) return;
+    if (picture?.slide && picture.ref !== slides) return;
     if (picture && !picture.slide) {
       photos.set(recapBlockId(picture.ref), picture.cid);
       if (block.cover) {
@@ -258,7 +258,8 @@ export async function archiveVerifiedRecap(opts: {
   const agent = ctx["svc.agent"];
   const bus = ctx.commandBus;
   const { city, me } = opts.snapshot();
-  if (!task || task.job !== input.job || task.owner !== city || task.tainted || task.state !== "done") return writeConflict();
+  if (!task || task.job !== input.job || task.scope !== "self" || task.owner !== me || task.tainted || task.state !== "done")
+    return writeConflict();
   const allowed = () => {
     const state = opts.snapshot();
     const bot = state.bots.find((b) => b.id === task.bot);
@@ -268,7 +269,7 @@ export async function archiveVerifiedRecap(opts: {
       state.me === me &&
       state.city === city &&
       !!bot &&
-      bot.scope === "city" &&
+      bot.scope === "self" &&
       resolveBotConnectedPlugins(bot, state.plugins, state.disabledPlugins).includes("archive")
     );
   };
@@ -282,7 +283,7 @@ export async function archiveVerifiedRecap(opts: {
     opts.task() !== task ||
     remote.bot !== task.bot ||
     remote.job !== task.job ||
-    remote.owner !== city ||
+    remote.owner !== me ||
     remote.profile !== "writing" ||
     remote.tainted !== false ||
     remote.state !== "done"
@@ -371,7 +372,7 @@ export async function archiveVerifiedRecap(opts: {
     job: task.job,
     bot: task.bot,
     role: task.role,
-    scope: "city",
+    scope: "self",
     deliverableId: draft.id,
     title: preview.title,
     targetKeys: ["archive.composeArticle", saved.href],

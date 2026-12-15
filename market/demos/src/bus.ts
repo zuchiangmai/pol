@@ -3,8 +3,6 @@ import { recordPluginActionReceipt } from "./adopt.ts";
 import type { RunPluginActionInput, RunPluginActionResult } from "./commands.ts";
 import {
   cloudSetupIssue,
-  DEFAULT_CITY_BOTS,
-  DEFAULT_PERSONAL_BOTS,
   type DemosAttachment,
   type DemosDeliverable,
   type DemosReceipt,
@@ -274,13 +272,13 @@ export async function executeGrantedPluginAction(params: {
       },
     };
   }
-  if (task && task.scope === "city" && !snap.canManageCity) {
+  if (!snap.canManageCity || (task && (task.scope !== "self" || task.owner !== snap.me))) {
     return coordinatorForbiddenOutcome();
   }
 
   const botId = task?.bot ?? snap.activeBot.id;
-  const defaultBots = snap.canManageCity ? DEFAULT_CITY_BOTS : DEFAULT_PERSONAL_BOTS;
-  const targetBot = snap.bots.find((b) => b.id === botId) ?? defaultBots.find((b) => b.id === botId) ?? snap.activeBot;
+  const targetBot = snap.bots.find((b) => b.id === botId && b.scope === "self");
+  if (!targetBot) return coordinatorForbiddenOutcome();
 
   const effectivePlugins = resolveBotConnectedPlugins(targetBot, snap.plugins, snap.disabledPlugins);
   if (!effectivePlugins.includes(targetApp)) {
@@ -353,9 +351,8 @@ export async function executeGrantedPluginAction(params: {
   const invoke = async (idempotencyKey?: string): Promise<ActionOutcome<RunPluginActionResult>> => {
     const live = ctx.city.source.getSnapshot();
     if (live.me !== snap.me || live.did !== snap.city) return signInRequiredOutcome();
-    if (task?.scope === "city" && !live.holders.coordinator.includes(snap.me)) return coordinatorForbiddenOutcome();
-    if (proposal) {
-      const latest = resolveTargetTask(task?.job);
+    if (!live.holders.coordinator.includes(snap.me)) return coordinatorForbiddenOutcome();
+    {
       const current = params.snapshot();
       const bot = current.bots.find((entry) => entry.id === targetBot.id);
       if (!bot || !resolveBotConnectedPlugins(bot, current.plugins, current.disabledPlugins).includes(targetApp))
@@ -368,6 +365,9 @@ export async function executeGrantedPluginAction(params: {
             messageKey: `Plugin "${targetApp}" is not connected in Assistant.`,
           },
         };
+    }
+    if (proposal) {
+      const latest = resolveTargetTask(task?.job);
       if (latest?.state !== "done" || latest.deliverables.find((item) => item.id === proposal.id)?.body !== proposal.body)
         return writeConflict();
     }

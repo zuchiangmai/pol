@@ -303,10 +303,18 @@ test("a signed device can review three sourced articles offline, then sign each 
     expect(note?.body?.text).toContain(source.ref);
     expect(note?.body?.media).toMatchObject([{ cid: source.cid, size: source.bytes.length, mime: "image/svg+xml" }]);
     const [receipt] = await check.ctx.store.localQuery({ by: me, type: "demos/receipt", key: target.receipt });
-    expect(receipt?.body).toMatchObject({ job, deliverableId: item.id, target: "post_note", targetKeys: [target.key] });
+    expect(receipt).toBeUndefined();
+    expect(check.model.sources.state.getSnapshot().receipts.find((r) => r.key === target.receipt)).toMatchObject({
+      job,
+      deliverableId: item.id,
+      scope: "self",
+      by: me,
+      target: "post_note",
+      targetKeys: [target.key],
+    });
   }
   await check.ctx.sync.now({ to: city });
-  for (const type of ["post/note", "demos/receipt"]) {
+  for (const type of ["post/note"]) {
     const records = await check.ctx.store.localQuery({ by: me, type, all: true });
     expect(records).toHaveLength(3);
     for (const { header, body, cid } of records) {
@@ -404,7 +412,7 @@ test("retrying a lost notice response after reload reuses one draft without anot
   expect(retried).toMatchObject({ ok: true, data: { job: job.id, state: "done" } });
   await runner.drain();
   expect((await checkNotice(second.model, job.id)).id).toBe(job.deliverables[0]?.id);
-  expect(store.listJobsForOwner(city, city, 10)).toHaveLength(1);
+  expect(store.listJobsForOwner(city, me, 10)).toHaveLength(1);
   expect(store.getJob(job.id)?.deliverables).toEqual(job.deliverables);
   expect(store.eventsAfter(job.id, 0)).toEqual(events);
   expect(prompts).toHaveLength(2);

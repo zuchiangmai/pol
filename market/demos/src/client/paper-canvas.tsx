@@ -32,6 +32,8 @@ interface PaperCanvasProps {
   readonly job: string;
   readonly deliverable: DemosDeliverable;
   readonly deliverables: readonly DemosDeliverable[];
+  readonly imported?: boolean;
+  readonly canReceive?: boolean;
   readonly pair?: string | undefined;
   readonly source?: RecapSource | undefined;
   readonly receipts: readonly DemosReceipt[];
@@ -137,6 +139,8 @@ function Transcript({ text, timeLabel }: { readonly text: string; readonly timeL
 
 export function PaperCanvasPane({
   pair,
+  imported,
+  canReceive,
   source,
   useFile,
   job,
@@ -490,8 +494,8 @@ export function PaperCanvasPane({
             ) : null}
 
             {pair ? (
-              <Button type="button" variant="primary" onClick={() => go(edition ? `${pair}/${edition}` : pair)}>
-                {t("Open in Post")}
+              <Button type="button" variant="primary" disabled={!canReceive} onClick={() => go(edition ? `${pair}/${edition}` : pair)}>
+                {imported ? t("Open in Post") : t("Receive in Post")}
               </Button>
             ) : !article || !navSpec ? (
               <Button type="button" variant={article ? "primary" : "ghost"} disabled={busy} onClick={() => void handleAdopt("post_draft")}>

@@ -16,7 +16,7 @@ async function open(kept: readonly { key: string; value: ValueMap }[] = [], acco
         ...ctx,
         data: {
           ...ctx.data,
-          read: async (type) => (type === "demos/connectors" ? [...kept] : ctx.data.read(type)),
+          read: async (type) => (type === "demos/connectors" && kept.length > 0 ? [...kept] : ctx.data.read(type)),
           async write(type, key, value) {
             if (fail && type === "demos/connectors") throw new Error("Storage full");
             await ctx.data.write(type, key, value);

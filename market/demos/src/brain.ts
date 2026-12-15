@@ -1,6 +1,6 @@
-import { type ActionOutcome, recapDelay } from "@pol/app-kit";
+import { type ActionOutcome, hashCommandInput, recapDelay } from "@pol/app-kit";
 import { cleanPluginsList, hexId } from "./bots.ts";
-import { type DemosCtx, errorMessage } from "./bus.ts";
+import { coordinatorForbiddenOutcome, type DemosCtx, errorMessage } from "./bus.ts";
 import type { DispatchOptions, DispatchResult, HandoffBotOptions, SaveMemoryInput, SaveRoutineInput } from "./commands.ts";
 import {
   type DemosBot,
@@ -47,6 +47,8 @@ interface BrainPatch {
 export function createBrainOperations(deps: {
   readonly ctx: DemosCtx;
   readonly isDisposed: () => boolean;
+  readonly session: () => number;
+  readonly plugins: (bot: DemosBot) => readonly string[];
   readonly getLocal: () => BrainStateSlice;
   readonly selectionRevision: () => number;
   readonly updateLocal: (patch: BrainPatch) => void;
@@ -64,6 +66,14 @@ export function createBrainOperations(deps: {
 
   const memoryReads = new Map<string, symbol>();
   let memoryWrites = Promise.resolve();
+  const routineKey = (owner: string, id: string) => hashCommandInput({ cityDid: ctx.city.source.getSnapshot().did, owner, id });
+  const keepRoutine = (routine: DemosRoutineItem) =>
+    ctx.data
+      .write(ROUTINES_STORE_TYPE, routineKey(routine.owner, routine.id), {
+        ...serializeRoutineItem(routine),
+        cityDid: ctx.city.source.getSnapshot().did,
+      })
+      .catch(() => {});
 
   const ownerFromScope = (scope: string): string => {
     try {
@@ -80,11 +90,17 @@ export function createBrainOperations(deps: {
     const changed = [...next.values()].filter((entry) => previous?.get(entry.item.id) !== entry);
     if (previous?.size === next.size && !changed.length) return memoryWrites;
     const owner = ownerFromScope(scope);
+    const cityDid = ctx.city.source.getSnapshot().did;
     updateLocal({ memories: new Map(getLocal().memories).set(scope, next) });
     memoryWrites = memoryWrites
       .then(async () => {
         for (const { key, item, localOnly } of changed) {
-          await ctx.data.write(MEMORIES_STORE_TYPE, key, { ...item, ...(owner ? { owner } : {}), ...(localOnly && { localOnly }) });
+          await ctx.data.write(MEMORIES_STORE_TYPE, key, {
+            ...item,
+            cityDid,
+            ...(owner ? { owner } : {}),
+            ...(localOnly && { localOnly }),
+          });
         }
         if (previous) {
           for (const [id, entry] of previous) {
@@ -103,10 +119,11 @@ export function createBrainOperations(deps: {
     if (!agent || isDisposed() || !resolved.ok) return;
     const { owner } = resolved;
     const scope = memoryScope(owner, bot);
+    const session = deps.session();
     const read = Symbol();
     memoryReads.set(scope, read);
     const response = await agent.call("memory-list", { bot, owner }).catch(() => undefined);
-    if (isDisposed() || memoryReads.get(scope) !== read) return;
+    if (isDisposed() || session !== deps.session() || memoryReads.get(scope) !== read) return;
     memoryReads.delete(scope);
     const current = resolveBotAndOwner(bot);
     if (!current.ok || current.owner !== owner || !Array.isArray(response?.memories)) return;
@@ -137,17 +154,18 @@ export function createBrainOperations(deps: {
   const syncBotsStatus = async (): Promise<void> => {
     const agent = ctx["svc.agent"];
     if (!agent || isDisposed()) return;
+    const session = deps.session();
     const active = resolveScopeOwner();
     if (!active.ok) return;
     try {
       const res = await agent.call("bots-status", { owner: active.owner }).catch(() => ({ bots: [] }));
-      if (isDisposed()) return;
+      if (isDisposed() || session !== deps.session()) return;
       const nextStatuses = new Map(getLocal().botStatuses);
       if (isPlainRecord(res) && Array.isArray(res.bots)) {
         for (const row of res.bots) {
           const parsed = parseBotStatusItem(row);
-          if (parsed) {
-            const owner = parsed.owner || active.owner;
+          if (parsed && parsed.owner === active.owner) {
+            const owner = active.owner;
             nextStatuses.set(memoryScope(owner, parsed.bot), { ...parsed, owner });
           }
         }
@@ -159,6 +177,7 @@ export function createBrainOperations(deps: {
   };
 
   const syncBotBrain = async (botId: string, markRead = false, current: () => boolean = () => true): Promise<string | undefined> => {
+    const session = deps.session();
     const agent = ctx["svc.agent"];
     if (!agent || isDisposed()) return undefined;
     const resolved = resolveBotAndOwner(botId);
@@ -169,10 +188,10 @@ export function createBrainOperations(deps: {
         agent.call("routine-list", { bot: botId, owner: resolved.owner }).catch(() => undefined),
         syncMemories(botId),
       ]);
-      if (isDisposed() || !current()) return undefined;
+      if (isDisposed() || session !== deps.session() || !current()) return undefined;
       let homeJobId: string | undefined;
 
-      if (isPlainRecord(homeRes)) {
+      if (isPlainRecord(homeRes) && homeRes.owner === resolved.owner && homeRes.bot === botId) {
         const parsedHome = parseBotStatusItem(homeRes);
         if (parsedHome) {
           const statusKey = memoryScope(resolved.owner, botId);
@@ -194,16 +213,16 @@ export function createBrainOperations(deps: {
       if (isPlainRecord(routRes) && Array.isArray(routRes.routines)) {
         const nextRoutines = new Map(getLocal().routines);
         for (const [id, r] of nextRoutines) {
-          if (r.bot === botId && (r.owner === resolved.owner || (resolved.scope === "city" && r.owner === ""))) {
+          if (r.bot === botId && r.owner === resolved.owner) {
             nextRoutines.delete(id);
           }
         }
         for (const rawRout of routRes.routines) {
           const parsed = parseRoutineItem(rawRout);
-          if (parsed) {
-            const withOwner = parsed.owner ? parsed : { ...parsed, owner: resolved.owner };
+          if (parsed && parsed.owner === resolved.owner && parsed.bot === botId && recapDelay(parsed.schedule) === undefined) {
+            const withOwner = parsed;
             nextRoutines.set(withOwner.id, withOwner);
-            void ctx.data.write(ROUTINES_STORE_TYPE, withOwner.id, serializeRoutineItem(withOwner)).catch(() => {});
+            void keepRoutine(withOwner);
           }
         }
         updateLocal({ routines: nextRoutines });
@@ -218,6 +237,7 @@ export function createBrainOperations(deps: {
   const saveMemory = async (input: SaveMemoryInput): Promise<ActionOutcome<{ readonly memory: DemosMemoryItem }>> => {
     const resolved = resolveBotAndOwner(input.bot);
     if (!resolved.ok) return resolved.outcome;
+    const session = deps.session();
     const bot = resolved.bot.id;
     const scope = memoryScope(resolved.owner, bot);
     const topic = input.topic?.trim() || "General";
@@ -250,6 +270,7 @@ export function createBrainOperations(deps: {
         updatedAt: ctx.clock.now(),
       };
     }
+    if (session !== deps.session()) return coordinatorForbiddenOutcome();
     const next = new Map(getLocal().memories.get(scope));
     next.set(item.id, cacheMemory(scope, item, !agent));
     await commitMemories(scope, next);
@@ -290,11 +311,14 @@ export function createBrainOperations(deps: {
   const saveRoutine = async (input: SaveRoutineInput): Promise<ActionOutcome<{ readonly routine: DemosRoutineItem }>> => {
     const resolved = resolveBotAndOwner(input.bot);
     if (!resolved.ok) return resolved.outcome;
+    const session = deps.session();
+    const allowed = deps.plugins(resolved.bot);
+    const plugins = input.plugins ? cleanPluginsList(input.plugins).filter((p) => allowed.includes(p)) : [...allowed];
     const curRoutines = getLocal().routines;
     const existing = input.id !== undefined ? curRoutines.get(input.id) : undefined;
     const schedule = input.schedule?.trim() || existing?.schedule;
     const eventType = input.eventType?.trim() || (input.schedule ? undefined : existing?.eventType);
-    if (!schedule && !eventType) {
+    if (recapDelay(schedule) !== undefined || (!schedule && !eventType)) {
       return {
         ok: false,
         error: {
@@ -318,23 +342,21 @@ export function createBrainOperations(deps: {
           ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
           ...(eventType ? { eventType } : schedule ? { schedule } : {}),
           ...(input.timezone ? { timezone: input.timezone } : {}),
-          plugins: input.plugins ? [...cleanPluginsList(input.plugins)] : [...resolved.bot.plugins],
+          plugins,
         });
         const parsed = parseRoutineItem(isPlainRecord(res) ? res.routine : undefined);
-        if (parsed) {
-          const next = new Map(getLocal().routines);
-          next.set(parsed.id, parsed);
-          updateLocal({ routines: next });
-          await ctx.data.write(ROUTINES_STORE_TYPE, parsed.id, serializeRoutineItem(parsed)).catch(() => {});
-          return { ok: true, data: { routine: parsed } };
-        }
+        if (session !== deps.session() || !parsed || parsed.owner !== resolved.owner || parsed.bot !== resolved.bot.id)
+          return coordinatorForbiddenOutcome();
+        const next = new Map(getLocal().routines);
+        next.set(parsed.id, parsed);
+        updateLocal({ routines: next });
+        await keepRoutine(parsed);
+        return { ok: true, data: { routine: parsed } };
       } catch (err) {
         return { ok: false, error: { code: "external_failed", retryable: true, messageKey: errorMessage(err) } };
       }
     }
 
-    if (recapDelay(schedule) !== undefined)
-      return { ok: false, error: { code: "external_failed", retryable: true, messageKey: "Connect to the city to manage event recaps." } };
     const now = ctx.clock.now();
     const localRout: DemosRoutineItem = {
       id: input.id?.trim() || `rt_${hexId(ctx.random.bytes(5))}`,
@@ -348,14 +370,14 @@ export function createBrainOperations(deps: {
       ...(schedule && !eventType ? { schedule } : {}),
       ...(input.timezone ? { timezone: input.timezone } : existing?.timezone ? { timezone: existing.timezone } : {}),
       ...(eventType ? { eventType } : {}),
-      plugins: input.plugins ? cleanPluginsList(input.plugins) : resolved.bot.plugins,
+      plugins,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
     const next = new Map(getLocal().routines);
     next.set(localRout.id, localRout);
     updateLocal({ routines: next });
-    await ctx.data.write(ROUTINES_STORE_TYPE, localRout.id, serializeRoutineItem(localRout)).catch(() => {});
+    await keepRoutine(localRout);
     return { ok: true, data: { routine: localRout } };
   };
 
@@ -364,6 +386,7 @@ export function createBrainOperations(deps: {
     readonly bot?: string;
     readonly dryRun?: boolean;
   }): Promise<ActionOutcome<{ readonly deleted: boolean; readonly id: string; readonly dryRun?: boolean }>> => {
+    const session = deps.session();
     const existing = getLocal().routines.get(input.id);
     const resolved = resolveBotAndOwner(input.bot ?? existing?.bot);
     if (!resolved.ok) return resolved.outcome;
@@ -383,10 +406,11 @@ export function createBrainOperations(deps: {
         return { ok: false, error: { code: "external_failed", retryable: true, messageKey: errorMessage(err) } };
       }
     }
+    if (session !== deps.session()) return coordinatorForbiddenOutcome();
     const next = new Map(getLocal().routines);
     const localExisted = next.delete(input.id);
     updateLocal({ routines: next });
-    await ctx.data.remove(ROUTINES_STORE_TYPE, input.id).catch(() => {});
+    await ctx.data.remove(ROUTINES_STORE_TYPE, routineKey(resolved.owner, input.id)).catch(() => {});
     return { ok: true, data: { deleted: remoteDeleted || localExisted, id: input.id } };
   };
 
@@ -438,8 +462,7 @@ export function createBrainOperations(deps: {
         error: { code: "not_found", retryable: false, messageKey: "No routine matches that identifier." },
       };
     }
-    if (recapDelay(existing.schedule) !== undefined)
-      return { ok: false, error: { code: "external_failed", retryable: true, messageKey: "Connect to the city to manage event recaps." } };
+
     const dispatched = await dispatch({
       ask: existing.prompt,
       bot: existing.bot,

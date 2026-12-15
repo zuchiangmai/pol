@@ -50,6 +50,7 @@ const EMPTY_DRAFT: BotDraft = {
 };
 
 export interface DemosUiState {
+  account: string;
   eventInbox: EventInbox | null;
   draftBotId: string;
   draftsByBot: Readonly<Record<string, BotDraft>>;
@@ -82,6 +83,7 @@ const DEFAULT_ROUTINE_DRAFT: RoutineEditorDraft = {
 
 function createInitialDemosUiState(): DemosUiState {
   return {
+    account: "",
     eventInbox: null,
     draftBotId: "",
     draftsByBot: {},
@@ -145,6 +147,9 @@ export const demosUiStore = () =>
   defineStore({
     init: createInitialDemosUiState,
     actions: {
+      openAccount(state, account: string) {
+        if (state.account !== account) Object.assign(state, createInitialDemosUiState(), { account });
+      },
       setEventInbox(state, inbox: EventInbox) {
         state.eventInbox = inbox;
       },

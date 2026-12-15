@@ -16,7 +16,7 @@ function deferred() {
   return { send, value };
 }
 
-test("the connection check starts when a signed-in member arrives and promotes cleanly to city coordinator scope", async () => {
+test("only coordinators can connect and they always start in their own roster", async () => {
   const device = start(demosApp, {
     me: "",
     city: CITY,
@@ -32,13 +32,18 @@ test("the connection check starts when a signed-in member arrives and promotes c
     await device.settle();
     expect(state.getSnapshot().canManageCity).toBe(false);
     expect(state.getSnapshot().scope).toBe("self");
-    expect(state.getSnapshot().mode).toBe("agent");
-    expect(device.calls.filter(({ call }) => call === "state")).toHaveLength(1);
+    expect(state.getSnapshot().mode).toBe("none");
+    expect(state.getSnapshot().bots).toHaveLength(0);
+    expect(device.calls.filter(({ call }) => call === "state")).toHaveLength(0);
     device.as(ME, ["coordinator"]);
     await device.settle();
     expect(state.getSnapshot().canManageCity).toBe(true);
-    expect(state.getSnapshot().scope).toBe("city");
+    expect(state.getSnapshot().scope).toBe("self");
     expect(state.getSnapshot().mode).toBe("agent");
+    device.as(ME, []);
+    await device.settle();
+    expect(state.getSnapshot().bots).toHaveLength(0);
+    expect(state.getSnapshot().mode).toBe("none");
     device.as("", []);
     await device.settle();
     expect(state.getSnapshot().mode).toBe("none");
@@ -93,7 +98,7 @@ function finished(job: string, bot: string): ValueMap {
   return {
     job,
     bot,
-    owner: CITY,
+    owner: ME,
     state: "done",
     role: bot === "pol" ? "general" : "editor",
     steps: 1,
@@ -115,13 +120,14 @@ async function session(agent: FakeService, jobs: ValueMap[] = []) {
         if (method === "bots-status") return { bots: [] };
         if (method === "pass-list") return { passes: [] };
         if (method === "bot-home" && !args.markRead) return {};
-        return agent(method, args);
+        const result = await agent(method, args);
+        return method === "bot-home" ? { owner: ME, bot: String(args.bot), ...result } : result;
       },
     },
   });
   device.seed(CITY, { type: "city/role", key: "coord", to: CITY, at: 1, body: { who: ME, kind: "coordinator", ok: true } });
-  seedContent(device, ME, CITY);
   await device.settle();
+  await seedContent(device);
   const model = device.model<DemosModel>("demos");
   await model.commands.configure.run({ refresh: true });
   return { device, state: () => model.sources.state.getSnapshot(), commands: model.commands };
@@ -176,7 +182,7 @@ test("a delayed remote task cannot replace a newly sent message", async () => {
   const { device, state, commands } = await session(async (method, args) => {
     if (method === "bot-home" && args.bot === "content") return { job: "earlier" };
     if (method === "get") return args.job === "earlier" ? old.value : finished("now", "content");
-    if (method === "start") return { job: "now", state: "running", bot: "content", owner: CITY, role: "editor" };
+    if (method === "start") return { job: "now", state: "running", bot: "content", owner: ME, role: "editor" };
     return {};
   });
   await commands.configure.run({ bot: "content" });
@@ -246,7 +252,7 @@ test("a new topic sent after a slow skip stays in the background when the coordi
           }
         : finished("next", "content");
     if (method === "approve") return approval.value;
-    if (method === "start") return { job: "next", bot: "content", role: "editor", owner: CITY, state: "done" };
+    if (method === "start") return { job: "next", bot: "content", role: "editor", owner: ME, state: "done" };
     return {};
   });
   await commands.configure.run({ bot: "content" });
@@ -293,7 +299,7 @@ test("a pending home task on another device takes precedence over a completed lo
   const { device, state, commands } = await session(
     async (method, args) => {
       if (method === "bot-home" && args.bot === "content")
-        return { bot: "content", owner: CITY, job: "remote", state: "waiting_approval", updatedAt: 800 };
+        return { bot: "content", owner: ME, job: "remote", state: "waiting_approval", updatedAt: 800 };
       if (method === "get") return args.job === "remote" ? fetched.value : old;
       return {};
     },
@@ -317,7 +323,7 @@ test("a second device can reopen a finished home session with a question on the 
   let resumed = false;
   const { device, state, commands } = await session(async (method, args) => {
     if (method === "bot-home" && args.bot === "content")
-      return { job: "permanent", bot: "content", owner: CITY, updatedAt: 800, state: resumed ? "waiting_approval" : "done" };
+      return { job: "permanent", bot: "content", owner: ME, updatedAt: 800, state: resumed ? "waiting_approval" : "done" };
     if (method === "get" && args.job === "permanent")
       return resumed
         ? {
@@ -360,7 +366,7 @@ test("a finished source receives a late handoff once and stops polling without m
     expect(state().activeBot.id).toBe("pol");
     expect(state().active?.events.map((e) => e.seq)).toEqual([1, 2, 3]);
     expect(reads).toBe(2);
-    expect(device.calls.filter((c) => c.call === "bot-home" && c.input.bot === "pol" && c.input.markRead)).toHaveLength(2);
+    expect(device.calls.filter((c) => c.call === "bot-home" && c.input.bot === "pol" && c.input.markRead)).toHaveLength(3);
   } finally {
     device.dispose();
   }
@@ -387,7 +393,7 @@ test("a delayed handoff finds the original Bot after leaving the chat", async ()
     await device.settle();
     expect(state().activeBot.id).toBe("content");
     expect(state().active?.job).toBe("other");
-    expect(device.calls.filter((c) => c.call === "bot-home" && c.input.bot === "pol" && c.input.markRead)).toHaveLength(1);
+    expect(device.calls.filter((c) => c.call === "bot-home" && c.input.bot === "pol" && c.input.markRead)).toHaveLength(2);
   } finally {
     device.dispose();
   }

@@ -2,6 +2,7 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useRef } from "react";
 import { projectChat } from "../chat.ts";
 import { agentToneOf, type DemosBot, type DemosSnapshot, type DemosTaskDetail, deliverableToMarkdown } from "../model.ts";
+import { canReceiveInPost } from "../recap-delivery.ts";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import {
@@ -173,7 +174,11 @@ export function ChatHeader({
             {draft ? (
               <>
                 {draft.post
-                  ? option(t("Open in Post"), () => draft.post && go(draft.post))
+                  ? option(
+                      target?.postDraftId ? t("Open in Post") : t("Receive in Post"),
+                      () => draft.post && go(draft.post),
+                      !target || !canReceiveInPost(snap, target),
+                    )
                   : option(t("Save Draft"), onShareSaveDraft, snap.busy || snap.cityClosed)}
                 {option(t("Open Canvas"), () => uiActions.openCanvas({ job: draft.job, deliverableId: draft.deliverable.id }))}
               </>
