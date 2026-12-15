@@ -2318,6 +2318,11 @@
   padding: 8px 0;
 }
 
+.dm-roster-edit code {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
 .dm-roster-edit label {
   margin-inline-end: auto;
   font-size: 14px;

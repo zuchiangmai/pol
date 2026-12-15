@@ -1952,12 +1952,140 @@ test("a handoff checks the actual request even when a quoted summary contains a 
   }
 });
 
+function assignTeam() {
+  return {
+    calls: ["author", "reviewer"].map((toBot, i) => ({
+      id: "assign-" + i,
+      type: "function",
+      function: { name: "handoff_to_bot", arguments: JSON.stringify({ toBot, summary: "Separate brief", ask: "Check " + toBot }) },
+    })),
+  };
+}
+
+test("two independent assignments return out of order and the lead answers once in four calls", async () => {
+  let release = () => {};
+  const barrier = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let sent = false;
+  const h = mount(workspace(), async (prompt) => {
+    if (prompt.includes("Check author")) {
+      await barrier;
+      return { text: "Report A." };
+    }
+    if (prompt.includes("Check reviewer")) return { text: "Report B." };
+    if (!sent) {
+      sent = true;
+      return assignTeam();
+    }
+    return { text: prompt.includes("Report A.") && prompt.includes("Report B.") ? "Combined." : "Incomplete." };
+  });
+  const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Private context" });
+  try {
+    await vi.waitFor(() => expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done", summary: "Report B." }), { timeout: 6000 });
+    expect(h.store.getJob(job)?.state).toBe("running");
+    expect(h.prompts.filter((m) => m.includes("[Handoff from")).every((m) => !m.includes("Private context"))).toBe(true);
+  } finally {
+    release();
+    await h.runner.drain();
+  }
+  expect(h.prompts).toHaveLength(4);
+  expect(h.store.getJob(job)).toMatchObject({ state: "done", text: "Combined." });
+  expect(h.store.eventsAfter(job, 0).filter((e) => e.kind === "done")).toHaveLength(1);
+  h.runner.say(asker, job, "Next topic");
+  await h.runner.drain();
+  expect(h.prompts.at(-1)).toBe("Next topic");
+});
+
+test("a restart between delegated reports resumes only the missing work and joins once", async () => {
+  const root = workspace();
+  const h = mount(root);
+  const make = (bot: string, ask: string) => {
+    const { job } = h.store.createJob({ city, owner: asker, asker, bot, ask, slot: "main", think: false, now: 100 });
+    return job;
+  };
+  const lead = make("pol", "Prepare a report.");
+  h.store.updateJob(lead.id, { state: "running", updatedAt: 110 });
+  const first = make("author", "Finish the article.");
+  const second = make("reviewer", "Review the article.");
+  for (const task of [first, second]) h.store.handoffs.link(lead, task.id, { toBot: task.bot }, 120, true);
+  h.store.appendEvent(second.id, "done", { verified: true, text: "Reviewed first." }, 130);
+  h.store.updateJob(second.id, { state: "done", updatedAt: 130 });
+  h.close();
+  const resumed = mount(
+    root,
+    (prompt) => ({ text: prompt === "Finish the article." ? "Written second." : "Complete." }),
+    undefined,
+    undefined,
+    undefined,
+    Config({ running: 1, maxPerPerson: 1 }),
+  );
+  await resumed.runner.drain();
+  expect(resumed.prompts).toHaveLength(2);
+  expect(resumed.prompts[0]).toBe("Finish the article.");
+  expect(resumed.prompts[1]).toContain("Reviewed first.");
+  expect(resumed.prompts[1]).toContain("Written second.");
+  expect(resumed.store.getJob(lead.id)).toMatchObject({ state: "done", text: "Complete." });
+  expect(returnsFor(resumed, lead.id).filter((row) => row.phase === "joined")).toHaveLength(1);
+  resumed.close();
+  const again = mount(root);
+  await again.runner.drain();
+  expect(again.prompts).toEqual([]);
+});
+
+test("stopping the lead cancels pending work and a late result cannot wake another topic", async () => {
+  let release = () => {};
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const h = mount(workspace(), async (prompt) => {
+    if (prompt.startsWith("[Handoff from")) {
+      await hold;
+      return { text: "Late answer" };
+    }
+    return prompt === "Delegate" ? assignArticle() : { text: "Next answer" };
+  });
+  const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Delegate" });
+  try {
+    await vi.waitFor(() => expect(h.prompts).toHaveLength(2));
+    h.runner.stop(asker, job);
+  } finally {
+    release();
+    await h.runner.drain();
+  }
+  expect(h.prompts).toHaveLength(2);
+  expect(h.store.getJob(job)?.state).toBe("stopped");
+  const target = returnsFor(h, job)[0].toJob;
+  expect(h.store.getJob(target)?.state).toBe("stopped");
+  h.runner.say(asker, job, "A new topic");
+  h.store.handoffs.report(target, "done", 500, "Late answer");
+  await h.runner.drain();
+  expect(h.prompts.slice(2)).toEqual(["A new topic"]);
+  expect(h.store.getJob(job)?.text).toBe("Next answer");
+});
+
+test("delegated work stays inside the originating project and carries only the brief", async () => {
+  const project = "ac".repeat(12);
+  const id = "dmp_" + project + "_" + "f".repeat(64);
+  const projectContext = JSON.stringify({ id: project, title: "Confidential summary", tasks: [] });
+  const h = mount(workspace(), () => (h.prompts.length === 1 ? assignArticle() : { text: "Ready." }));
+  const { job } = h.runner.start(asker, { bot: "pol", continueBot: false, id, ask: "Delegate", projectContext });
+  await h.runner.drain();
+  expect(h.prompts).toHaveLength(3);
+  expect(h.prompts[1]).not.toContain("Confidential summary");
+  const target = returnsFor(h, job)[0].toJob;
+  expect(await h.provider.call("get", { job: target }, { asker, to: city })).toMatchObject({ projectId: project });
+  expect(h.store.getBotHead(city, asker, "content")?.homeJobId).toBeUndefined();
+  expect(h.store.getBotHead(city, asker, "content")?.lastSummary).toBeUndefined();
+  await expect(h.provider.call("say", { job: target, text: "Continue" }, { asker, to: city })).rejects.toThrow();
+});
+
 function assignArticle() {
   const args = { toBot: "content", summary: "A short report", ask: "Write an article." };
   return { calls: [{ id: "delegate", type: "function", function: { name: "handoff_to_bot", arguments: JSON.stringify(args) } }] };
 }
 
-test.each(["before", "after"])("a requested draft can arrive %s the original Bot finishes delegating it", async (order) => {
+test.each(["before", "after"])("a requested draft can arrive %s the lead starts waiting for it", async (order) => {
   let finish = () => {};
   const barrier = new Promise<void>((resolve) => {
     finish = resolve;
@@ -1965,7 +2093,7 @@ test.each(["before", "after"])("a requested draft can arrive %s the original Bot
   let sent = false;
   let drafted = false;
   const h = mount(workspace(), async (prompt) => {
-    if (prompt.includes("[Handoff from")) {
+    if (prompt.startsWith("[Handoff from")) {
       if (order === "after") await barrier;
       if (!drafted) {
         drafted = true;
@@ -1982,16 +2110,27 @@ test.each(["before", "after"])("a requested draft can arrive %s the original Bot
   });
   const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Ask Content to write an article." });
   try {
-    if (order === "before") await vi.waitFor(() => expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done" }), { timeout: 5000 });
-    else await vi.waitFor(() => expect(["done", "stopped"]).toContain(h.store.getJob(job)?.state), { timeout: 5000 });
+    if (order === "before")
+      await vi.waitFor(() => expect(returnsFor(h, job).findLast((r) => r.phase === "result")).toMatchObject({ state: "done" }), {
+        timeout: 5000,
+      });
+    else
+      await vi.waitFor(
+        () => {
+          expect(h.prompts.some((m) => m.includes("[Handoff from"))).toBe(true);
+          expect(h.store.getJob(job)?.state).toBe("running");
+        },
+        { timeout: 5000 },
+      );
   } finally {
     finish();
     await h.runner.drain();
   }
-  expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done", summary: "Here is the article." });
+  expect(returnsFor(h, job).findLast((r) => r.phase === "result")).toMatchObject({ state: "done", summary: "Here is the article." });
   expect(h.store.getJob(job)).toMatchObject({ state: "done" });
   expect(h.store.eventsAfter(job, 0).filter((e) => e.kind === "done")).toHaveLength(1);
   expect(h.prompts).toHaveLength(4);
+  expect(h.prompts.at(-1)).toContain("The neighbors planted trees together.");
 });
 
 function demosTaskFor(runner: ReturnType<typeof mount>["runner"], jobId: string) {

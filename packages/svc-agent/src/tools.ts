@@ -1660,7 +1660,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const handoffToBotTool: AgentTool = {
     name: "handoff_to_bot",
-    description: "Hand off context and optional /workspace files to another bot with the same owner.",
+    description:
+      "Delegate a focused task to another personal Bot. Send only necessary context. Issue independent calls together. Results return automatically for one combined answer.",
     requiresBot: true,
     parameters: {
       type: "object",

@@ -473,6 +473,7 @@ export function AgentRosterDock({
               else toast(t("Couldn’t save Agent settings. Try again."), true);
             }}
           >
+            <code>@{bot.id}</code>
             <input
               className="dm-input"
               aria-label={t("Group")}

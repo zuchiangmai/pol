@@ -1506,6 +1506,11 @@ export class AgentStore {
       const recovered: string[] = [];
       for (const row of rows) {
         if (typeof row.id !== "string") continue;
+        const job = this.getJob(row.id);
+        if (job && this.handoffs.assignments(job).length) {
+          this.updateJob(row.id, { state: "queued", updatedAt: at });
+          continue;
+        }
         recovered.push(row.id);
         this.updateJob(row.id, {
           state: "stopped",
