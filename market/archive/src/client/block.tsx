@@ -25,11 +25,11 @@ import {
   bars,
   clock,
   formatTranscriptText,
-  locate,
   speaker,
   transcriptFileName,
   usePlayableAudioUrl,
   useRecordingFiles,
+  useRecordingPosition,
 } from "./lib/tape.ts";
 import { wallOf } from "./lib/wall.ts";
 import { openInZuPost, useZuPostExtension } from "./lib/zupost.ts";
@@ -157,13 +157,12 @@ interface BlockProps {
     | "saveText"
     | "saveRecording"
     | "online"
-    | "at"
     | "replace"
     | "setPref"
     | "setCredits"
     | "articleLanguage"
   > &
-    Pick<ArchiveProps, "useStore" | "actions" | "usePref" | "useTranslateProgress">;
+    Pick<ArchiveProps, "usePanelInfo" | "useStore" | "actions" | "usePref" | "useTranslateProgress">;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
   readonly t: T;
@@ -189,6 +188,11 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   const hasZuPost = useZuPostExtension();
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
   const blockCodes = useMemo(() => blockCodesOf(w), [w]);
+  const momentMs = face.usePanelInfo(({ search }) => {
+    const at = new URLSearchParams(search).get("t")?.trim();
+    const ms = Math.round(Number(at) * 1000);
+    return at && Number.isSafeInteger(ms) && ms >= 0 ? ms : undefined;
+  });
   const unsaidText = face.useStore((s) => s.unsaid[id] ?? "");
   const ctx = inChan ? w.chans.get(inChan) : undefined;
   const seq = seqOf(w, ctx);
@@ -261,9 +265,10 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     ) : b.kind === "post" ? (
       <PostNoteView key={b.id} b={b} online={face.online()} w={w} useFile={useFile} t={t} />
     ) : b.kind === "audio" ? (
-      <Player b={b} w={w} title={blockTitle} face={face} toast={toast} useFile={useFile} t={t} />
+      <Player momentMs={momentMs} b={b} w={w} title={blockTitle} face={face} toast={toast} useFile={useFile} t={t} />
     ) : b.kind === "deck" ? (
       <DeckRead
+        momentMs={momentMs}
         b={b}
         w={w}
         names={names}
@@ -570,6 +575,7 @@ const sizeOf = (n: number): string =>
   n >= 1048576 ? `${fmt.number(Math.round(n / 104857.6) / 10)} MB` : `${fmt.number(Math.max(1, Math.round(n / 1024)))} KB`;
 
 function Player({
+  momentMs,
   b,
   w,
   title,
@@ -581,27 +587,24 @@ function Player({
   readonly b: Block;
   readonly w: Archive;
   readonly title: string;
+  readonly momentMs: number | undefined;
   readonly face: BlockProps["face"];
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
   readonly t: T;
 }): ReactNode {
   const tp: ArcTape | undefined = w.tapes.get(b.take);
-  const audio = useRef<HTMLAudioElement | null>(null);
-  const after = useRef<{ at: number; play: boolean } | null>(null);
-  const [n, setN] = useState(-1);
-  const [cur, setCur] = useState(0);
+  const { audio, after, part, setN, cur, setCur, seek } = useRecordingPosition(tp, momentMs);
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1);
   const [savingAudio, setSavingAudio] = useState(false);
-  const shown = tp ? (tp.parts.find((p) => p.n === n) ?? tp.parts[0]) : undefined;
-  const url = useFile(shown?.file ?? "", shown?.mime || "application/octet-stream");
-  const playableUrl = usePlayableAudioUrl(url, shown?.mime);
+  const url = useFile(part?.file ?? "", part?.mime || "application/octet-stream");
+  const playableUrl = usePlayableAudioUrl(url, part?.mime);
   const [missingParts, setMissingParts] = useState<ReadonlySet<number>>(() => new Set());
-  const partsList = tp?.parts ?? [];
+  const partsList = tp?.parts;
   useEffect(() => {
     setMissingParts(new Set());
-    if (partsList.length === 0) return undefined;
+    if (!partsList?.length) return undefined;
     let gone = false;
     Promise.all(
       partsList.map(async (p) => [p.n, await face.missing(p.file, p.mime || "application/octet-stream").catch(() => true)] as const),
@@ -613,35 +616,12 @@ function Player({
       gone = true;
     };
   }, [face, partsList]);
-  const missing = shown ? missingParts.has(shown.n) : false;
-  const want = useRef(face.at() * 1000 || 0);
-  const jump = useRef(0);
+  const missing = part ? missingParts.has(part.n) : false;
   const onLine = useRef<HTMLLIElement | null>(null);
-  const nRef = useRef(n);
-  nRef.current = n;
+  const hasLines = Boolean(tp?.segs.length);
   useEffect(() => {
-    const ms = want.current;
-    if (!tp || !ms) return;
-    want.current = 0;
-    setCur(ms);
-    const L = locate(tp, ms);
-    if (L) {
-      after.current = { at: L.at, play: false };
-      if (L.part.n !== (tp.parts.find((p) => p.n === nRef.current) ?? tp.parts[0])?.n) setN(L.part.n);
-      else if ((audio.current?.readyState ?? 0) >= 1 && audio.current) {
-        audio.current.currentTime = L.at / 1000;
-        after.current = null;
-      }
-    }
-    jump.current = ms;
-  }, [tp]);
-  useEffect(() => {
-    const el = jump.current && cur === jump.current ? onLine.current : null;
-    if (el) {
-      jump.current = 0;
-      el.scrollIntoView({ block: "center" });
-    }
-  }, [cur]);
+    if (hasLines && momentMs !== undefined && cur === momentMs) onLine.current?.scrollIntoView({ block: "center" });
+  }, [cur, momentMs, hasLines]);
   const { sync } = useReading(tp, face);
   const trLang = sync.lang;
   const lines = useMemo(() => (tp ? trLines(tp, trLang) : []), [tp, trLang]);
@@ -652,7 +632,6 @@ function Player({
     [w.blocks, tp],
   );
   if (!tp) return <p className="ar-none">{t("This recording hasn’t synced yet.")}</p>;
-  const part = shown;
   const firstPart = tp.parts[0];
   const total = Math.max(tp.dur, b.dur);
   const totalSize = tp.parts.reduce((sum, p) => sum + p.size, 0);
@@ -698,19 +677,6 @@ function Player({
   ]
     .filter(Boolean)
     .join(" · ");
-  const seek = (ms: number, play = true): void => {
-    const L = locate(tp, ms);
-    if (!L || !part) return;
-    setCur(ms);
-    if (L.part.n !== part.n) {
-      after.current = { at: L.at, play };
-      setN(L.part.n);
-      return;
-    }
-    if (!audio.current) return;
-    audio.current.currentTime = L.at / 1000;
-    if (play) audio.current.play().catch(() => {});
-  };
   const loaded = (): void => {
     const a = audio.current;
     const go = after.current;

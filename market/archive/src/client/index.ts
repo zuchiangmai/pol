@@ -793,7 +793,6 @@ export function apply(ctx: Context): void {
         ...(credits.creator || credits.creditText ? credits : { clear: true }),
       });
     },
-    at: () => Number(new URLSearchParams(location.search).get("t")) || 0,
   };
   const store = archiveStore();
   ctx.slots.inject("main", () =>

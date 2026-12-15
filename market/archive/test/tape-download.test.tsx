@@ -309,6 +309,71 @@ test("recordings prefer a complete language and never mix raw or stale lines int
   expect(saved.mock.calls[1]?.[0]).not.toContain("先从迁移说起");
 });
 
+test.each(["audio", "deck"] as const)("%s follows successive search hits in place, including zero and another part", async (kind) => {
+  const base = screenArchiveOf({});
+  const id = kind === "deck" ? data.DOC : data.AUDIO;
+  const block = base.blocks.get(id);
+  if (!block) throw new Error("Missing recording");
+  const tape: ArcTape = {
+    ...data.TAPE,
+    parts: [
+      { n: 0, file: "first", size: 512, t0: 0, dur: 30_000, mime: "audio/webm", lv: "" },
+      { n: 1, file: "second", size: 512, t0: 30_000, dur: 30_000, mime: "audio/webm", lv: "" },
+    ],
+  };
+  const state = cell<Archive>({
+    ...base,
+    blocks: new Map(base.blocks).set(id, { ...block, kind, take: tape.id }),
+    tapes: new Map([[tape.id, tape]]),
+  });
+  const path = `/archive/b/${id}`;
+  const panel = cell({
+    activePanelId: "archive",
+    app: "archive",
+    rest: `b/${id}`,
+    path,
+    search: "?t=12.35",
+    hash: "",
+    from: undefined,
+    missing: null,
+    move: 1,
+    moved: true,
+    y: 0,
+  });
+  const go = async (search: string) => {
+    const info = panel.getSnapshot();
+    await act(async () => panel.set({ ...info, search, move: info.move + 1 }));
+  };
+  const box = await page(`b/${id}`, {}, undefined, [], { usePanelInfo: hookOf(panel), useArchive: hookOf(state) });
+  const audio = box.querySelector("audio");
+  if (!audio) throw new Error("Missing player");
+  const loaded = async () => {
+    Object.defineProperty(audio, "readyState", { configurable: true, value: 1 });
+    await act(async () => {
+      audio.dispatchEvent(new Event("loadedmetadata"));
+    });
+  };
+  await loaded();
+  expect(audio.currentTime).toBe(12.35);
+  await go("?t=23.5");
+  expect(box.querySelector("audio")).toBe(audio);
+  expect(audio.currentTime).toBe(23.5);
+  await go("?t=0");
+  expect(audio.currentTime).toBe(0);
+  await go("?t=42.35");
+  expect(audio.getAttribute("src")).toBe("blob:second");
+  Object.defineProperty(audio, "readyState", { configurable: true, value: 0 });
+  await go("?t=44.75");
+  await loaded();
+  expect(audio.currentTime).toBe(14.75);
+  expect(audio.paused).toBe(true);
+  audio.currentTime = 18;
+  await act(async () => state.set({ ...state.getSnapshot(), tapes: new Map([[tape.id, { ...tape }]]) }));
+  expect(audio.currentTime).toBe(18);
+  await go("?t=invalid");
+  expect(audio.currentTime).toBe(18);
+});
+
 test("an open recording fetches new translations only once per revision, including failed reads", async () => {
   const base = screenArchiveOf({});
   const withTape = (revision: string): Archive => ({
