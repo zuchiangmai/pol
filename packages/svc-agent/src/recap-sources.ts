@@ -15,6 +15,7 @@ import {
   presentationFile,
   presentationLink,
   type RecapPicture,
+  type RecapPresentationFile,
   type RecapSource,
   readDeckArticle,
   readTranscript,
@@ -36,7 +37,7 @@ import { slideSample } from "./recap-transcript.ts";
 import { detectMediaMime } from "./tools.ts";
 
 type FileEntry = FileMaterial["file"];
-type Slides = Pick<DeckMaterial, "files" | "title" | "event" | "take" | "sharer" | "from">;
+type Slides = Pick<DeckMaterial, "files" | "title" | "event" | "take" | "sharer" | "from"> & { readonly pages?: number };
 interface Recording {
   readonly ref: string;
   readonly at: number;
@@ -53,6 +54,8 @@ interface Candidate {
   readonly id: string;
   readonly event: string;
   readonly eventTitle: string;
+  readonly eventStart: number;
+  readonly eventEnd: number;
   readonly path: string;
   readonly recording: Recording;
   readonly deck: Item<Slides>;
@@ -154,18 +157,31 @@ function rasterExtension(mime: string) {
   }
 }
 
-async function preparePictures(opts: RecapOptions, candidate: Candidate) {
+async function preparePictures(
+  opts: Pick<RecapOptions, "storage">,
+  candidate: Candidate,
+): Promise<
+  | {
+      readonly pictures: RecapPicture[];
+      readonly visuals: object[];
+      readonly attachments: { name: string; cid: string; mime: string }[];
+      readonly slideCount: number;
+      readonly presentationFile?: RecapPresentationFile;
+      readonly deckPath?: string;
+    }
+  | undefined
+> {
   const { deck, deckRef, photos } = candidate;
   const pictures: RecapPicture[] = [];
-  const slideCount = deck.body.files.length;
+  const slideCount = Math.max(deck.body.pages ?? 0, deck.body.files.length);
   const visuals: object[] = [];
   const attachments: { name: string; cid: string; mime: string }[] = [];
-  let remaining = 12 * 1024 * 1024;
+  let remaining = 48 * 1024 * 1024;
   const add = (pic: RecapPicture, info: object) => {
-    if (pictures.length >= 200 || pictures.some((p) => p.cid === pic.cid && p.slide === pic.slide)) return;
+    if (pictures.length >= 240 || pictures.some((p) => p.cid === pic.cid && p.slide === pic.slide)) return;
     pictures.push(pic);
     const extension = rasterExtension(pic.mime);
-    if (extension && pic.size <= remaining && attachments.length < 12) {
+    if (extension && pic.size <= remaining && attachments.length < 64) {
       const name = `visual-${pictures.length}.${extension}`;
       attachments.push({ name, cid: pic.cid, mime: pic.mime });
       remaining -= pic.size;
@@ -176,10 +192,40 @@ async function preparePictures(opts: RecapOptions, candidate: Candidate) {
     const pic = photo(opts.storage, p.body.file, `${p.by}~${p.key}`);
     if (pic) add(pic, { photo: p.body.title, description: p.body.about });
   }
-  const remainingPages = 200 - pictures.length;
+  const remainingPages = 240 - pictures.length;
   const first = deck.body.files[0];
-  if (candidate.url || (first && isSlides(first))) {
+  if (candidate.url) {
     return;
+  }
+  if (first && isSlides(first)) {
+    const bytes = readStoredBlob(opts.storage, first.cid);
+    if (!bytes) return;
+    const format = presentationFile(first);
+    if (
+      format === "pdf" &&
+      (bytes.byteLength < 5 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46 || bytes[4] !== 0x2d)
+    ) {
+      return;
+    }
+    if (format === "pptx" && (bytes.byteLength < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 0x03 || bytes[3] !== 0x04)) {
+      return;
+    }
+    const ext = format === "pdf" ? "pdf" : "pptx";
+    const name = `deck.${ext}`;
+    attachments.push({ name, cid: first.cid, mime: first.type });
+    return {
+      pictures,
+      visuals,
+      attachments,
+      slideCount: Math.max(1, deck.body.pages ?? 0),
+      presentationFile: {
+        cid: first.cid,
+        mime: first.type,
+        size: bytes.byteLength,
+        ...(first.name ? { name: first.name } : {}),
+      },
+      deckPath: `/workspace/inputs/${name}`,
+    };
   }
   const pages = deck.body.files.map((file, i) => ({ file, slide: i + 1 }));
   for (const { file, slide } of slideSample(pages, remainingPages)) {
@@ -218,7 +264,7 @@ interface Search {
   readonly event?: string | undefined;
   readonly includeLinked?: boolean;
 }
-const MAX_SESSION_PHOTOS = 12;
+const MAX_SESSION_PHOTOS = 36;
 async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor: "current" | "schedule" | RecapSource = "current") {
   const { storage, city, now, delay, manual, since } = opts;
   const version = recapVersion(storage, city);
@@ -542,6 +588,8 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
           id,
           event,
           eventTitle: ev.body.title,
+          eventStart: ev.body.start,
+          eventEnd: ev.body.end,
           path: basics.path,
           recording,
           deck,
@@ -707,6 +755,7 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
       event,
       from: [...new Set([recording.ref, deckRef, ...media.pictures.map((p) => p.ref)])],
       ...(presentation ? { presentation } : {}),
+      ...(media.presentationFile ? { presentationFile: media.presentationFile } : {}),
       pictures: media.pictures,
       slideCount: media.slideCount,
       ...(turns?.length ? { flips: turns, ...(sync?.end !== undefined ? { flipEnd: sync.end } : {}) } : {}),
@@ -720,9 +769,13 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
     const material = JSON.stringify(
       {
         eventTitle: candidate.eventTitle,
+        eventStart: candidate.eventStart,
+        eventEnd: candidate.eventEnd,
         archivePath: candidate.path,
         session: recording.title,
         slides: candidate.deck.body.title,
+        ...(media.deckPath ? { deckPath: media.deckPath, slideCount: media.slideCount } : {}),
+        ...(recording.durationMs ? { recordingDurationMs: recording.durationMs } : {}),
         pictures: media.visuals,
         transcript: talk && !recording.audio ? buildTranscriptPromptLines(talk.segs, timeline, speakers) : undefined,
         ...(recording.audio && transcript ? { repair: true } : {}),
@@ -734,5 +787,125 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
     return { source, material, attachments: media.attachments, version, attempt: past.length + 1 };
   }
   if (deckFailure) throw deckFailure;
+  return;
+}
+
+export async function stageEventMaterialsForChat(opts: {
+  readonly storage: Storage;
+  readonly city: string;
+  readonly now: number;
+  readonly slug: string;
+  readonly is?: RecapOptions["is"];
+}): Promise<
+  | {
+      readonly source: RecapSource;
+      readonly files: readonly { readonly path: string; readonly bytes: Uint8Array }[];
+      readonly summary: {
+        readonly sessionPath: string;
+        readonly deckPath?: string;
+        readonly transcriptPath?: string;
+        readonly photoCount: number;
+        readonly slideCount: number;
+        readonly hasAudioToTranscribe: boolean;
+        readonly stagedFiles: readonly string[];
+      };
+    }
+  | undefined
+> {
+  const { storage, city } = opts;
+  const snapshot = await recapCandidates(
+    { storage, city, now: opts.now, ...(opts.is ? { is: opts.is } : {}), since: 0, delay: 0, manual: true, review: true },
+    { slug: opts.slug },
+    "current",
+  );
+  if (!snapshot) return;
+  const { candidates, held, office, here } = snapshot;
+  for (const candidate of candidates) {
+    if (candidate.url) continue;
+    const { id, recording, deckRef, event } = candidate;
+    const take = recording.take;
+    const transcript = recording.transcript;
+    const bytes = readStoredBlob(storage, transcript);
+    const talk = bytes && readTranscript(bytes);
+    if (!talk?.segs.length && !recording.audio) continue;
+    const media = await preparePictures({ storage }, candidate).catch(() => undefined);
+    if (!media) continue;
+    const flip = parseHeld(held, DeckFlips, city)
+      .filter((f) => here(f.key) === deckRef && (office.includes(f.by) || f.by === candidate.deck.by))
+      .sort((a, b) => b.at - a.at)[0];
+    const presentation = candidate.deck.body.files[0]?.cid;
+    const recorded = take?.body.turns?.find((t) => (t.deck ? here(t.deck) === deckRef : t.src && t.src === presentation));
+    const sync = flip?.body.src === "auto" ? recorded : (flip?.body ?? recorded);
+    const turns = sync?.flips
+      .filter((f) => f.t >= 0 && (sync.end === undefined || f.t < sync.end))
+      .map((f) => ({ t: f.t, page: f.page > 0 && f.page <= media.slideCount ? f.page : 0 }))
+      .sort((a, b) => a.t - b.t);
+    const timeline = turns?.length
+      ? [{ t: 0, page: 0 }, ...turns, ...(sync?.end !== undefined ? [{ t: sync.end, page: 0 }] : [])]
+      : undefined;
+    const speakers = new Map(take?.body.speakers?.map((s) => [s.sp, s.name]));
+    const source: RecapSource = {
+      id,
+      event,
+      from: [...new Set([recording.ref, deckRef, ...media.pictures.map((p) => p.ref)])],
+      ...(presentation ? { presentation } : {}),
+      ...(media.presentationFile ? { presentationFile: media.presentationFile } : {}),
+      pictures: media.pictures,
+      slideCount: media.slideCount,
+      ...(turns?.length ? { flips: turns, ...(sync?.end !== undefined ? { flipEnd: sync.end } : {}) } : {}),
+      ...(transcript ? { transcript } : {}),
+      ...(recording.durationMs ? { durationMs: recording.durationMs } : {}),
+      reviewOnly: true,
+      ...(recording.audio ? { audio: recording.audio.cid } : {}),
+      recordingParts: recording.recordingParts,
+      ...(recording.parts ? { parts: recording.parts } : {}),
+    };
+    const transcriptLines = talk?.segs.length ? buildTranscriptPromptLines(talk.segs, timeline, speakers) : undefined;
+    const encoder = new TextEncoder();
+    const files: { path: string; bytes: Uint8Array }[] = [];
+    const transcriptPath = transcriptLines?.length ? "/workspace/inputs/transcript.txt" : undefined;
+    if (transcriptLines?.length) {
+      files.push({ path: "inputs/transcript.txt", bytes: encoder.encode(transcriptLines.join("\n")) });
+    }
+    for (const att of media.attachments) {
+      const attBytes = readStoredBlob(storage, att.cid);
+      if (attBytes) files.push({ path: `inputs/${att.name}`, bytes: attBytes });
+    }
+    const sessionJson = JSON.stringify(
+      {
+        event: candidate.event,
+        eventTitle: candidate.eventTitle,
+        eventStart: candidate.eventStart,
+        eventEnd: candidate.eventEnd,
+        archivePath: candidate.path,
+        deckRef,
+        recordingRef: recording.ref,
+        session: recording.title,
+        slides: candidate.deck.body.title,
+        ...(media.deckPath ? { deckPath: media.deckPath, slideCount: media.slideCount } : { slideCount: media.slideCount }),
+        ...(recording.durationMs ? { recordingDurationMs: recording.durationMs } : {}),
+        ...(transcriptPath ? { transcriptPath } : {}),
+        pictures: media.visuals,
+        ...(recording.audio && transcript ? { repair: true } : {}),
+        audio: recording.audio ? { cid: recording.audio.cid, mime: recording.audio.type } : undefined,
+      },
+      null,
+      2,
+    );
+    files.unshift({ path: "inputs/session.json", bytes: encoder.encode(sessionJson) });
+    return {
+      source,
+      files,
+      summary: {
+        sessionPath: "/workspace/inputs/session.json",
+        ...(media.deckPath ? { deckPath: media.deckPath } : {}),
+        ...(transcriptPath ? { transcriptPath } : {}),
+        photoCount: media.pictures.filter((p) => !p.slide).length,
+        slideCount: media.slideCount,
+        hasAudioToTranscribe: Boolean(recording.audio),
+        stagedFiles: files.map((f) => `/workspace/${f.path}`),
+      },
+    };
+  }
   return;
 }

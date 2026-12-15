@@ -31,12 +31,12 @@ const PostNoteReceiptEntry = s.object({
 
 const PostNoteRecordBody = s.object({
   ...creatorFields,
-  text: s.optional(s.string(20_000)),
-  segments: s.array(s.string(5000), 25),
-  media: s.optional(s.array(PostNoteMediaEntry, 20)),
+  text: s.optional(s.string(100_000)),
+  segments: s.array(s.string(5000), 60),
+  media: s.optional(s.array(PostNoteMediaEntry, 80)),
   receipts: s.optional(s.array(PostNoteReceiptEntry, 30)),
   event: s.optional(s.string(600)),
-  from: s.optional(s.array(s.string(600), 40)),
+  from: s.optional(s.array(s.string(600), 60)),
 });
 
 export const PostNotes = record("post/note", PostNoteRecordBody);

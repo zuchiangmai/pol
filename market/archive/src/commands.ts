@@ -607,12 +607,16 @@ async function readRange(ops: ArchiveCommandOps, args: Infer<typeof rangeArgs>) 
   const { ref, chapter, page, fromMs, toMs, offset = 0, limit = MAX_RANGE_CHARS } = args;
   const article = chapter !== undefined || page !== undefined;
   const timed = fromMs !== undefined || toMs !== undefined;
-  const part = args.part ?? (article ? "article" : timed ? "transcript" : "body");
   let lang = translationLang(args.lang ?? "");
   const retry = "Check the selected part and range in archive.readRange.";
   if (offset < 0) return invalid("offset", "Choose a nonnegative offset.", retry);
   if (limit < 1) return invalid("limit", "Choose a positive limit.", retry);
-  if ((article && part !== "article") || (timed && part !== "transcript") || (lang && part !== "article" && part !== "transcript")) {
+  if (
+    (article && args.part !== undefined && args.part !== "article") ||
+    (timed && args.part !== undefined && args.part !== "transcript") ||
+    (article && timed) ||
+    (lang && args.part !== undefined && args.part !== "article" && args.part !== "transcript")
+  ) {
     return invalid("part", "Choose one source for the range.", retry);
   }
   if (chapter !== undefined && page !== undefined) return invalid("page", "Choose a chapter or a slide.", retry);
@@ -624,6 +628,26 @@ async function readRange(ops: ArchiveCommandOps, args: Infer<typeof rangeArgs>) 
   const b = snap.blocks.get(ref) ?? snap.blocks.get(sha256(ref));
   if (!b || (b.ref !== ref && b.id !== ref)) return notFound("ref", "Run archive.index and pass a full ref or ID.");
   if (!b.may.see) return cannotRead("ref");
+  const part =
+    args.part ??
+    (article
+      ? "article"
+      : timed
+        ? "transcript"
+        : b.kind === "audio" && !b.body.trim() && b.take
+          ? "transcript"
+          : b.kind === "deck" && !b.body.trim()
+            ? b.articleCredits?.size || b.articles?.size
+              ? "article"
+              : b.take
+                ? "transcript"
+                : "body"
+            : b.kind === "link" && !b.body.trim() && b.linkCache
+              ? "link"
+              : "body");
+  if (lang && part !== "article" && part !== "transcript") {
+    return invalid("part", "Choose one source for the range.", retry);
+  }
   const changed = () => errOutcome("conflict", "The item changed.", "Run archive.index and restart with the new version.", "version");
   const denied = restrictedRecordings(snap);
   if (part === "transcript" && denied.has(b.take)) return cannotRead("ref");
@@ -988,10 +1012,19 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             pool = [...snap.blocks.values()].filter((b) => b.may.see).sort((a, b) => b.at - a.at);
           }
           const denied = restrictedRecordings(snap);
+          const needsTapes = pool.some(
+            (b) => (b.kind === "audio" || b.kind === "deck") && b.take && !denied.has(b.take) && !snap.tapes.get(b.take)?.segs.length,
+          );
+          const view = needsTapes
+            ? await ops
+                .loadTapes()
+                .then(() => ops.readArchive("index"))
+                .catch(() => snap)
+            : snap;
           for (const b of pool) {
             const code = codes.get(b.id) ?? shortCodeOfId(b.id, codes);
             const firstChanId = b.in[0]?.chan;
-            const firstChan = firstChanId ? snap.chans.get(firstChanId) : undefined;
+            const firstChan = firstChanId ? view.chans.get(firstChanId) : undefined;
             const descriptions = [b.body, b.desc, ...catalogFields(b.catalog)];
             const fields = [b.title, ...descriptions, b.site, firstChan?.title ?? ""];
             if (fields.some((f) => f.toLowerCase().includes(needle))) {
@@ -1008,7 +1041,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
               });
             }
             if ((b.kind === "audio" || b.kind === "deck") && b.take && !denied.has(b.take)) {
-              const tape = snap.tapes.get(b.take);
+              const tape = view.tapes.get(b.take);
               if (tape) {
                 for (const seg of tape.segs) {
                   if (seg.text.toLowerCase().includes(needle)) {
@@ -1103,22 +1136,28 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           const b = resolveBlock(id, snap);
           if (b) {
             if (!b.may.see) return cannotRead("id");
-            const codes = blockCodeMap(snap);
-            const allComments = (snap.comments.get(b.id) ?? []).map((c) => ({
+            const denied = restrictedRecordings(snap);
+            const view =
+              b.take && !denied.has(b.take) && !snap.tapes.get(b.take)?.segs.length
+                ? await ops.readArchive({ take: b.take, lang: "" }).catch(() => snap)
+                : snap;
+            const current = view.blocks.get(b.id) ?? b;
+            const codes = blockCodeMap(view);
+            const allComments = (view.comments.get(current.id) ?? []).map((c) => ({
               id: c.id,
               by: c.by,
               at: c.at,
               text: c.body.text,
             }));
             const page = paginateItems(allComments, limit, cursor, (c) => c.id);
-            const tape = b.take && !restrictedRecordings(snap).has(b.take) ? snap.tapes.get(b.take) : undefined;
+            const tape = current.take && !restrictedRecordings(view).has(current.take) ? view.tapes.get(current.take) : undefined;
             return {
               ok: true,
               data: {
                 entity: "block" as const,
-                block: serializeBlock(b, codes, snap),
+                block: serializeBlock(current, codes, view),
                 comments: page.items,
-                ...(b.files ? { files: b.files } : {}),
+                ...(current.files ? { files: current.files } : {}),
                 ...(tape ? { tapeSegments: tape.segs.length } : {}),
                 ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
               },

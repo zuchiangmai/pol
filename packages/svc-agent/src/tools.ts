@@ -1,7 +1,15 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { ARCHIVE_TEXT_KINDS, ARCHIVE_TEXT_LIMIT, RECAP_BOT, RECAP_DEFAULT_DELAY, readTranscript, recapDelay } from "@pol/app-kit";
+import {
+  ARCHIVE_TEXT_KINDS,
+  ARCHIVE_TEXT_LIMIT,
+  detectArticleLang,
+  RECAP_BOT,
+  RECAP_DEFAULT_DELAY,
+  readTranscript,
+  recapDelay,
+} from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentDeliverableKind, AgentRoleId } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
@@ -36,7 +44,7 @@ import {
 import { AgentInterruption } from "./interruption.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
 import { bindRecapEdition, prepareRecapRecording, recapArchiveUrl, recapCaptions, recordingFile } from "./recap-delivery.ts";
-import { eventMaterials } from "./recap-sources.ts";
+import { eventMaterials, stageEventMaterialsForChat } from "./recap-sources.ts";
 import { classifyRecordScope } from "./record-scope.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
@@ -568,12 +576,17 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const eventMaterialsTool: AgentTool = {
     name: "event_materials",
     description:
-      "Check completed public Archive events and their recording, slides, photos and existing article together. Pass missingOnly for draft candidates. Use nextCursor until the page is complete. Show the event path and title, never internal IDs. Only ready rows have confirmed material and no article. Report accessChecks separately as links awaiting a check. Never count them as ready.",
+      "Check completed public Archive events and their recording, slides, photos and existing article together. Pass missingOnly for draft candidates, or pass event plus stage=true to stage the event's presentation deck, photos and transcript into /workspace/inputs/. Use nextCursor until the page is complete. Show the event path and title, never internal IDs.",
     needsApproval: false,
     parameters: {
       type: "object",
       properties: {
         event: { type: "string", description: "An Archive event URL or its slug." },
+        stage: {
+          type: "boolean",
+          description:
+            "When true with a specific event link or slug, stage session.json, the presentation deck, event photos and existing transcript into /workspace/inputs/.",
+        },
         missingOnly: { type: "boolean" },
         period: { type: "string", enum: ["today", "yesterday", "week", "lastWeek"] },
         cursor: { type: "string" },
@@ -587,7 +600,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const slug = candidate ? /\/archive\/e\/([a-zA-Z0-9_-]+)(?=$|[^a-zA-Z0-9_-])/i.exec(candidate)?.[1] : undefined;
       if (raw && !slug) throw new SvcFailure("bad", "Provide the Archive event link.");
       const is = ctx.is ?? opts.is;
-      return eventMaterials(
+      const list = await eventMaterials(
         { city: ctx.city, storage: opts.storage, now: readNow(ctx), ...(is ? { is } : {}) },
         {
           slug,
@@ -596,6 +609,26 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           ...(typeof input.cursor === "string" ? { cursor: input.cursor } : {}),
         },
       );
+      if (input.stage === true && slug) {
+        const staged = await stageEventMaterialsForChat({
+          city: ctx.city,
+          storage: opts.storage,
+          now: readNow(ctx),
+          slug,
+          ...(is ? { is } : {}),
+        });
+        if (staged) {
+          const activeAttachments = ctx.attachments ?? attachments;
+          activeAttachments.stageFiles(ctx.jobId, staged.files);
+          if (opts.getSandbox()) {
+            for (const file of staged.files) {
+              await stageBinaryToWorkspace(ctx, file.path, file.bytes);
+            }
+          }
+          return { ...list, staged: staged.summary };
+        }
+      }
+      return list;
     },
   };
 
@@ -929,6 +962,57 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
+  const parseMarkdownToArticleBlocks = (rawMarkdown: string): Record<string, unknown>[] => {
+    const out: Record<string, unknown>[] = [];
+    const lines = rawMarkdown.replace(/\r\n/g, "\n").split("\n");
+    let para: string[] = [];
+    const flushPara = (): void => {
+      const text = para.join("\n").trim();
+      para = [];
+      if (text) out.push({ kind: "paragraph", text });
+    };
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        flushPara();
+        continue;
+      }
+      if (/^---+$/.test(line)) {
+        flushPara();
+        out.push({ kind: "divider" });
+        continue;
+      }
+      const heading = /^(#{2,3})\s+(.+)$/.exec(line);
+      if (heading?.[1] && heading[2]) {
+        flushPara();
+        out.push({ kind: "heading", level: heading[1].length, text: heading[2].trim() });
+        continue;
+      }
+      const img = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(line);
+      if (img?.[2]) {
+        flushPara();
+        const target = img[2].trim();
+        const caption = img[1]?.trim() ?? "";
+        const slideMatch = /^slide:(\d+)$/i.exec(target);
+        if (slideMatch?.[1]) {
+          out.push({ kind: "image", slide: Number(slideMatch[1]), ...(caption ? { caption } : {}) });
+        } else {
+          out.push({ kind: "image", mediaPath: target, ...(caption ? { caption } : {}) });
+        }
+        continue;
+      }
+      const quote = /^>\s+(.+)$/.exec(line);
+      if (quote?.[1]) {
+        flushPara();
+        out.push({ kind: "quote", text: quote[1].trim() });
+        continue;
+      }
+      para.push(rawLine.trimEnd());
+    }
+    flushPara();
+    return out;
+  };
+
   const deliverDraft: AgentTool = {
     name: "deliver_draft",
     description:
@@ -942,15 +1026,42 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           enum: DRAFT_KINDS,
           description: "Structured deliverable kind.",
         },
-        title: { type: "string", description: "Human-readable deliverable title." },
+        title: { type: "string", description: "Reader-facing deliverable title (no process labels or draft memos)." },
         summary: { type: "string", description: "Concise review summary." },
         body: {
           type: "object",
-          description: "Structured deliverable payload matching the deliverable kind.",
+          description:
+            "For post_article, provide { lang?: 'en' | 'zh-Hans', lead: string, blocks: [{ kind: 'heading' | 'paragraph' | 'quote' | 'image' | 'divider', level?, text?, caption?, cite?, mediaPath?, asset?, cid?, slide?, cover?, width? }] }.",
+          properties: {
+            lang: { type: "string", description: "Article language code, e.g. 'en' or 'zh-Hans'." },
+            lead: { type: "string", description: "Reader-facing opening lead paragraph (never editorial work notes)." },
+            markdown: { type: "string", description: "Optional Markdown body converted into structured blocks if blocks is omitted." },
+            blocks: {
+              type: "array",
+              description: "Ordered article content blocks (headings, paragraphs, quotes, inline slide/photo images, dividers).",
+              items: {
+                type: "object",
+                properties: {
+                  kind: { type: "string", enum: ["heading", "paragraph", "quote", "image", "divider"] },
+                  level: { type: "integer" },
+                  text: { type: "string" },
+                  caption: { type: "string" },
+                  cite: { type: "string" },
+                  mediaPath: { type: "string" },
+                  asset: { type: "integer" },
+                  cid: { type: "string" },
+                  slide: { type: "integer" },
+                  cover: { type: "boolean" },
+                  width: { type: "string", enum: ["column", "wide"] },
+                  timeLabel: { type: "string" },
+                },
+              },
+            },
+          },
         },
         files: {
           type: "array",
-          description: "Optional `/workspace` files (such as charts or illustrations) to promote to host blobs.",
+          description: "Optional `/workspace` files (such as rendered slide PNGs, charts or illustrations) to promote to host blobs.",
           items: {
             type: "object",
             required: ["path"],
@@ -980,7 +1091,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         try {
           parsedBody = JSON.parse(input.body);
         } catch {
-          parsedBody = kind === "report" ? { title, markdown: input.body } : { text: input.body };
+          parsedBody = kind === "report" ? { title, markdown: input.body } : { markdown: input.body };
         }
       } else if (input.body !== undefined && input.body !== null && typeof input.body === "object") {
         parsedBody = input.body;
@@ -989,27 +1100,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       }
 
       const rawFiles = asArray(input.files) ?? [];
-      const source = ctx.store?.recap(ctx.jobId);
-      if (source) {
-        if (title.length > 300) throw new Error("Shorten your draft title to 300 characters.");
-        if (summary.length > 1000) throw new Error("Shorten your draft summary to 1000 characters.");
-        if (kind !== "post_article" || rawFiles.length) throw new Error("Use only the provided assets in two post_article editions.");
-        const raw = !source.audio && source.transcript ? await readAuthorizedHostBlob(ctx, source.transcript) : undefined;
-        const segs = raw ? readTranscript(raw)?.segs : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
-        const archiveUrl = recapArchiveUrl(ctx.citySite, (ctx.attachments ?? attachments).readFile(ctx.jobId, "inputs/session.json"));
-        const withSummary =
-          asObject(parsedBody) && asObject(parsedBody)?.lead === undefined && summary !== title
-            ? { ...(parsedBody as Record<string, unknown>), lead: summary }
-            : parsedBody;
-        parsedBody = bindRecapEdition(
-          source,
-          withSummary,
-          ctx.store?.getJob(ctx.jobId)?.deliverables ?? [],
-          segs,
-          () => ctx.store?.eventsAfter(ctx.jobId, 0) ?? [],
-          archiveUrl,
-        );
-      }
       const blobs: DeliverableBlobItem[] = [];
       if (rawFiles.length > 0) {
         const activeAttachments = ctx.attachments ?? attachments;
@@ -1072,7 +1162,81 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         }
       }
 
+      if (kind === "post_article") {
+        const obj = asObject(parsedBody);
+        if (obj) {
+          if (obj.edition === "manuscript" || obj.verbatim === true) {
+            throw new Error(
+              "Do not submit a raw manuscript edition. Deliver the complete illustrated Edited Article with full prose and figures in body.blocks.",
+            );
+          }
+          if (!Array.isArray(obj.blocks)) {
+            const md = typeof obj.markdown === "string" ? obj.markdown.trim() : "";
+            if (md) {
+              parsedBody = { ...obj, blocks: parseMarkdownToArticleBlocks(md) };
+            }
+          }
+        }
+        const checkedObj = asObject(parsedBody);
+        const leadText = typeof checkedObj?.lead === "string" ? checkedObj.lead.trim() : "";
+        if (/待审草稿|素材完整性核查|核查说明|^Draft:\s/iu.test(`${title}\n${leadText}`)) {
+          throw new Error(
+            "Keep editorial status and material completeness notes in your chat reply, never inside the article title or lead.",
+          );
+        }
+      }
+
+      const source = ctx.store?.recap(ctx.jobId);
+      if (source) {
+        if (title.length > 300) throw new Error("Shorten your draft title to 300 characters.");
+        if (summary.length > 1000) throw new Error("Shorten your draft summary to 1000 characters.");
+        if (kind !== "post_article") throw new Error("Deliver event articles using kind post_article.");
+        const raw = !source.audio && source.transcript ? await readAuthorizedHostBlob(ctx, source.transcript) : undefined;
+        const segs = raw ? readTranscript(raw)?.segs : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
+        const archiveUrl = recapArchiveUrl(ctx.citySite, (ctx.attachments ?? attachments).readFile(ctx.jobId, "inputs/session.json"));
+        const withSummary =
+          asObject(parsedBody) && asObject(parsedBody)?.lead === undefined && summary !== title
+            ? { ...(parsedBody as Record<string, unknown>), lead: summary }
+            : parsedBody;
+        parsedBody = bindRecapEdition(
+          source,
+          withSummary,
+          ctx.store?.getJob(ctx.jobId)?.deliverables ?? [],
+          segs,
+          () => ctx.store?.eventsAfter(ctx.jobId, 0) ?? [],
+          archiveUrl,
+          blobs,
+        );
+      }
+
       const bodyRecord = asObject(parsedBody);
+      if (kind === "post_article" && bodyRecord) {
+        if (Array.isArray(bodyRecord.blocks)) {
+          const hasProseBlock = bodyRecord.blocks.some((rawBlock) => {
+            const block = asObject(rawBlock);
+            if (!block) return false;
+            if (block.kind !== "paragraph" && block.kind !== "quote") return false;
+            return (
+              (typeof block.text === "string" && block.text.trim().length > 0) ||
+              (typeof block.html === "string" && block.html.trim().length > 0)
+            );
+          });
+          if (!hasProseBlock) {
+            throw new Error(
+              "deliver_draft post_article requires full article prose in body.blocks; never submit an empty or summary-only draft.",
+            );
+          }
+        } else {
+          const hasPlain =
+            (typeof bodyRecord.text === "string" && bodyRecord.text.trim().length > 0) ||
+            (typeof bodyRecord.html === "string" && bodyRecord.html.trim().length > 0);
+          if (!hasPlain) {
+            throw new Error(
+              "deliver_draft post_article requires full article prose in body.blocks; never submit an empty or summary-only draft.",
+            );
+          }
+        }
+      }
       if (kind === "post_article" && bodyRecord && Array.isArray(bodyRecord.blocks)) {
         const byPath = new Map<string, DeliverableBlobItem>();
         const seenBlobCids = new Set<string>();
@@ -1118,7 +1282,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           }
           return nextBlock;
         });
-        parsedBody = { ...bodyRecord, blocks: nextBlocks };
+        const lang = detectArticleLang(
+          nextBlocks.map((rawBlock) => {
+            const b = asObject(rawBlock);
+            return { kind: String(b?.kind ?? ""), ...(typeof b?.text === "string" ? { text: b.text } : {}) };
+          }),
+          typeof bodyRecord.lead === "string" ? bodyRecord.lead : undefined,
+          typeof bodyRecord.lang === "string" ? bodyRecord.lang : undefined,
+        );
+        parsedBody = { ...bodyRecord, lang, blocks: nextBlocks };
       }
 
       const deliverable: DeliverableItem = {
@@ -1137,21 +1309,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         await opts.onDeliverableAdded(ctx.jobId, deliverable);
       }
 
-      if (source && bodyRecord?.verbatim === true) {
-        const slidesShown = asArray(bodyRecord.blocks)?.filter((b) => asObject(b)?.kind === "image").length;
-        return {
-          ok: true,
-          deliverable: {
-            id: deliverable.id,
-            kind,
-            title,
-            edition: "manuscript",
-            verbatim: true,
-            slideCount: bodyRecord.slideCount,
-            slidesShown,
-          },
-        };
-      }
       return { ok: true, deliverable };
     },
   };
@@ -1391,7 +1548,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         prompt: { type: "string", description: "Required instructions except for after-event." },
         schedule: {
           type: "string",
-          description: `daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM, once:<epochMs>, or after-event:<minutes> (0–1440, default after-event:${RECAP_DEFAULT_DELAY}) for Slides + Transcript and an Edited Article in Post drafts. Enabling and changes require review.`,
+          description: `daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM, once:<epochMs>, or after-event:<minutes> (0–1440, default after-event:${RECAP_DEFAULT_DELAY}) for an illustrated Edited Article (bilingual en and zh-Hans) in Post drafts. Enabling and changes require review.`,
         },
         eventType: {
           type: "string",

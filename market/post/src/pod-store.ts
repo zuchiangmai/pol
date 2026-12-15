@@ -98,8 +98,9 @@ export const DraftSchema = s.object({
   ...creatorFields,
   id: s.string(64),
   format: s.optional(s.oneOf("short", "article")),
+  lang: s.optional(s.string(35)),
   title: s.optional(s.string(300)),
-  lead: s.optional(s.string(1000)),
+  lead: s.optional(s.string(2000)),
   transcriptSlides: s.optional(s.int()),
   blocks: s.optional(s.array(ArticleBlockLocal, ARTICLE_BLOCK_LIMIT)),
   segments: s.array(SegmentLocal, 25),
@@ -121,7 +122,7 @@ export const DraftSchema = s.object({
   updatedAt: s.int(),
   scheduledAt: s.optional(s.int()),
   event: s.optional(s.string(600)),
-  from: s.optional(s.array(s.string(600), 40)),
+  from: s.optional(s.array(s.string(600), 60)),
 });
 
 const SlotPrefsSchema = s.object({
@@ -370,7 +371,7 @@ function cleanArticleBlocks(list: readonly ArticleBlock[] | undefined, now: numb
   }
   const first = out[0];
   if (
-    /^recap-[a-f0-9]{32}-(story|manuscript)$/.test(draftId) &&
+    /^recap-[a-f0-9]{32}-[A-Za-z0-9-]+$/.test(draftId) &&
     first?.id === "block-0" &&
     first.kind === "image" &&
     first.media?.origin === "archive" &&
@@ -385,12 +386,13 @@ function cleanArticleBlocks(list: readonly ArticleBlock[] | undefined, now: numb
 }
 
 export function storedDraft(draft: PostDraft): Infer<typeof DraftSchema> {
-  const { targets, outcomes, blocks, format, title, lead, ...rest } = draft;
+  const { targets, outcomes, blocks, format, lang, title, lead, ...rest } = draft;
   return {
     ...rest,
     ...(format ? { format } : {}),
+    ...(lang ? { lang: lang.slice(0, 35) } : {}),
     ...(title !== undefined ? { title: title.slice(0, 300) } : {}),
-    ...(lead !== undefined ? { lead: lead.slice(0, 1000) } : {}),
+    ...(lead !== undefined ? { lead: lead.slice(0, 2000) } : {}),
     ...(blocks && blocks.length > 0
       ? {
           blocks: blocks.map((b) => ({
@@ -424,6 +426,7 @@ export function hydrateDraft(raw: Infer<typeof DraftSchema>): PostDraft {
   return {
     id: raw.id,
     ...(format ? { format } : {}),
+    ...(raw.lang?.trim() ? { lang: raw.lang.trim().slice(0, 35) } : {}),
     ...(raw.title !== undefined ? { title: raw.title } : {}),
     ...(raw.lead !== undefined ? { lead: raw.lead } : {}),
     ...(raw.transcriptSlides ? { transcriptSlides: raw.transcriptSlides } : {}),
@@ -458,7 +461,7 @@ export function cleanDraft(draft: PostDraft, now: number): PostDraft {
           text: seg.text.slice(0, 5000),
           media: seg.media.slice(0, 10).map(cleanMediaItem),
         }))
-      : recapEdition(draft).edition
+      : recapEdition(draft).edition || recapEdition(draft).lang
         ? []
         : [{ id: newKey(now, "seg0"), text: "", media: [] }];
   const blocks = cleanArticleBlocks(draft.blocks, now, draft.id);
@@ -466,12 +469,14 @@ export function cleanDraft(draft: PostDraft, now: number): PostDraft {
   const targets = cleanTargets(draft.targets);
   const outcomes = cleanOutcomes(draft.outcomes, targets);
   const insTheme: InsTheme = isInsTheme(draft.insTheme) ? draft.insTheme : draft.insDark ? "noir" : "paper";
-  const from = [...new Set((draft.from ?? []).map((r) => r.trim()).filter(Boolean))].slice(0, 40);
+  const from = [...new Set((draft.from ?? []).map((r) => r.trim()).filter(Boolean))].slice(0, 60);
+  const lang = draft.lang?.trim().slice(0, 35);
   return {
     id: draft.id,
     ...(format ? { format } : {}),
+    ...(lang ? { lang } : {}),
     ...(draft.title !== undefined ? { title: draft.title.slice(0, 300) } : {}),
-    ...(draft.lead !== undefined ? { lead: draft.lead.slice(0, 1000) } : {}),
+    ...(draft.lead !== undefined ? { lead: draft.lead.slice(0, 2000) } : {}),
     ...(draft.transcriptSlides ? { transcriptSlides: draft.transcriptSlides } : {}),
     ...(blocks ? { blocks } : {}),
     segments,

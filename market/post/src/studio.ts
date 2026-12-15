@@ -523,7 +523,12 @@ export function postStudio(ctx: PostCtx): PostModel {
       if (alive) {
         const added: DraftTarget = { platform, owner: "me", account: newlyConnected.id };
         for (const d of localCell.getSnapshot().drafts) {
-          if (!recapEdition(d).edition && d.scheduledAt === undefined && !d.targets.some((tg) => tg.platform === platform)) {
+          if (
+            !recapEdition(d).edition &&
+            !recapEdition(d).lang &&
+            d.scheduledAt === undefined &&
+            !d.targets.some((tg) => tg.platform === platform)
+          ) {
             await putDraft({ ...d, targets: [...d.targets, added] });
           }
         }
@@ -1059,7 +1064,7 @@ export function postStudio(ctx: PostCtx): PostModel {
   const contentOf = (draft: PostDraft): ThreadSegment[] => {
     if (draft.format === "article") {
       if (!draftHasArticleContent(draft)) return [];
-      if (recapEdition(draft).edition) return [{ id: draft.id, ...articleToLongPostText(draft) }];
+      if (recapEdition(draft).edition || recapEdition(draft).lang) return [{ id: draft.id, ...articleToLongPostText(draft) }];
       const built = articleToThreadSegments(draft, draft.updatedAt || ctx.clock.now());
       return built.filter((s) => s.text.trim().length > 0 || s.media.length > 0);
     }
@@ -1652,6 +1657,7 @@ export function postStudio(ctx: PostCtx): PostModel {
             const canFallbackThread =
               draft.format === "article" &&
               !recapEdition(draft).edition &&
+              !recapEdition(draft).lang &&
               target.platform === "x" &&
               skip === 0 &&
               activePosts.length === 1 &&

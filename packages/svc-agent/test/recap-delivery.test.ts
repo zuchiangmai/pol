@@ -1,4 +1,4 @@
-import { type RecapSource, recapEditions } from "@pol/app-kit";
+import { type RecapSource, recapArticles } from "@pol/app-kit";
 import { describe, expect, test } from "vitest";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
 import { bindRecapEdition, prepareRecapRecording, recapCaptions, recordingFile } from "../src/recap-delivery.ts";
@@ -28,7 +28,14 @@ const story = {
 };
 const article = (blocks: object[]) => ({ ...story, blocks: [...blocks, { kind: "image", asset: 1 }] });
 const submit = (body: unknown) => bindRecapEdition(source, body, [], segs);
-const receipt = (body: unknown) => ({ kind: "post_article", title: "Draft", body: JSON.stringify(body) });
+const receipt = (body: unknown) => ({
+  id: "d1",
+  kind: "post_article" as const,
+  title: "Draft",
+  summary: "Draft",
+  createdAt: 1,
+  body: JSON.stringify(body),
+});
 describe("scheduled event draft evidence", () => {
   test("the writer chooses a cover and the first inline visual independently while the host preserves the source transcript", () => {
     const material: RecapSource = {
@@ -47,9 +54,60 @@ describe("scheduled event draft evidence", () => {
     expect(() => bindRecapEdition(material, { ...body, blocks: [cover, { ...cover, cover: false }, intro, final] }, [], segs)).toThrow(
       /cover/i,
     );
-    const proof = bindRecapEdition(material, { ...body, edition: "manuscript" }, [], segs);
-    expect(proof.verbatim).toBe(true);
-    expect(proof.blocks.some((b) => b.cover)).toBe(false);
+    expect(() => bindRecapEdition(material, { ...body, edition: "manuscript" }, [], segs)).toThrow(/manuscript/i);
+    const zh = bindRecapEdition(
+      material,
+      {
+        lang: "zh-Hans",
+        lead: "社区图书馆正式开放。",
+        blocks: [cover, { kind: "paragraph", text: "活动开场介绍了社区图书馆的开放时间。" }, illustration],
+      },
+      [receipt(draft)],
+      segs,
+    );
+    expect(zh.lang).toBe("zh-Hans");
+    expect(recapArticles([receipt(draft), receipt(zh)], material)).toHaveLength(2);
+    expect(() => bindRecapEdition(material, body, [receipt(draft)], segs)).toThrow(/language en/i);
+  });
+
+  test("supports more than 20 inline images and promoted rendered slides from a pptx presentation", () => {
+    const pptxSource: RecapSource = {
+      ...source,
+      pictures: [],
+      slideCount: 40,
+      presentationFile: {
+        cid: "pptx-cid",
+        mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        size: 5000,
+        name: "slides.pptx",
+      },
+    };
+    const promoted = Array.from({ length: 35 }, (_, i) => ({
+      path: `work/deck/slide-${String(i + 1).padStart(3, "0")}.png`,
+      cid: `slide-blob-${i + 1}`,
+      mime: "image/png",
+      size: 120,
+    }));
+    const blocks = [
+      { kind: "paragraph", text: "Complete walkthrough of all thirty-five figures." },
+      ...promoted.map((blob, i) => ({
+        kind: "image",
+        mediaPath: blob.path,
+        slide: i + 1,
+        caption: `Figure ${i + 1}`,
+      })),
+    ];
+    const draft = bindRecapEdition(
+      pptxSource,
+      { lang: "en", lead: "Full deck walkthrough.", blocks },
+      [],
+      segs,
+      undefined,
+      undefined,
+      promoted,
+    );
+    expect(draft.blocks.filter((b) => b.kind === "image")).toHaveLength(35);
+    expect(draft.blocks[1]).toMatchObject({ kind: "image", cid: "slide-blob-1", slide: 1 });
   });
 
   test("a source link is neither original writing nor a difference between editions", () => {
@@ -64,7 +122,7 @@ describe("scheduled event draft evidence", () => {
     expect(() => publish(Array(360 - 1).fill(intro))).toThrow(/source/i);
     const good = publish([intro]);
     expect(good.blocks.at(-1)).toMatchObject(link);
-    expect(recapEditions([receipt(good), receipt({ edition: "manuscript", blocks: [intro] })], source)).toBeUndefined();
+    expect(recapArticles([receipt(good), receipt(good)], source)).toBeUndefined();
   });
 
   test("the editor catches a mismatched slide caption and a placeholder before delivery", () => {
@@ -218,13 +276,25 @@ describe("scheduled event draft evidence", () => {
   test("anchors a continuous verbatim quote to its first cue and keeps the public slide", () => {
     const a = submit(story);
     expect(a.blocks[1]).toMatchObject({ cid: "one", slide: 3, caption: "The library" });
-    const b = submit({ edition: "manuscript" });
     expect(
       submit(article([intro, { kind: "quote", timeLabel: "0:01", text: "Welcome to the neighborhood." }, middle, final])).blocks[1],
     ).toMatchObject({ kind: "quote", text: "Welcome to the neighborhood." });
-    expect(recapEditions([receipt(a), receipt(b)], source)).toBeDefined();
-    expect(recapEditions([receipt(a)], source)).toBeUndefined();
-    expect(recapEditions([receipt(a), receipt(a)], source)).toBeUndefined();
+    const zh = bindRecapEdition(
+      source,
+      {
+        lang: "zh-Hans",
+        lead: "新阅读空间开放介绍。",
+        blocks: [
+          { kind: "paragraph", text: "新的社区阅读空间正式面向居民开放。" },
+          { kind: "image", asset: 1, caption: "图书馆幻灯片" },
+        ],
+      },
+      [receipt(a)],
+      segs,
+    );
+    expect(recapArticles([receipt(a), receipt(zh)], source)).toHaveLength(2);
+    expect(recapArticles([receipt(a)], source)).toHaveLength(1);
+    expect(recapArticles([receipt(a), receipt(a)], source)).toBeUndefined();
   });
   test.each([
     { text: "How do I join?", timeLabel: "0:01" },
@@ -255,23 +325,25 @@ describe("scheduled event draft evidence", () => {
     expect(() => submit({ ...story, blocks: [intro, { kind: "image", cid: "unknown" }] })).toThrow(/picture|asset/);
     expect(() => submit({ ...story, blocks: [intro] })).toThrow();
   });
-  test("always includes the opening, middle and closing of longer recordings", () => {
+  test("embeds verified timed captions for raw-audio sessions without requiring a separate manuscript draft", () => {
     const long = segs.map((s) => ({ ...s, t: s.t * 100 }));
-    const result = bindRecapEdition(source, { edition: "manuscript" }, [], long);
-    const body = result.blocks.map((b) => b.text).join("\n");
-    expect(body).toContain("[2:00] 1 · Welcome to");
-    expect(body).toContain("[65:00] 1 · The doors open at ten.");
-    expect(body).toContain("[116:40] 2 · How do I join?");
+    const result = bindRecapEdition(source, { ...story, lead: "Library opening details." }, [], long);
+    expect(result.captions).toHaveLength(long.length);
+    expect(result.captions?.[0]).toMatchObject({ t: 120_000, text: "Welcome to" });
+    expect(result.captions?.at(-1)).toMatchObject({ t: 7_000_000, text: "How do I join?" });
   });
-  test("a publishable paired delivery needs an introduction and real recording times independent of the source link", () => {
+  test("a clean article does not require visible timestamps on headings or paragraphs, while still validating provided timestamps", () => {
     const bound = { ...source, recordingParts: [{ cid: "audio", offset: 0 }], presentation: "slides" };
     const deliver = (body: unknown) => bindRecapEdition(bound, body, [], segs, undefined, "https://example.org/archive/e/test");
     const heading = { kind: "heading", text: "Opening hours" };
-    expect(() => deliver(article([intro]))).toThrow(/introduction/);
-    expect(() => deliver({ ...story, lead: "A short introduction." })).toThrow(/timeLabel/);
-    expect(() => deliver({ ...article([intro, heading, { kind: "paragraph", text: "Unknown" }]), lead: "A short introduction." })).toThrow(
-      /timeLabel/,
-    );
-    expect(deliver({ ...article([heading, intro]), lead: "A short introduction." })).toMatchObject({ lead: "A short introduction." });
+    expect(deliver({ ...story, lead: "A short introduction." })).toMatchObject({ lead: "A short introduction." });
+    expect(
+      deliver({ ...article([heading, { kind: "paragraph", text: "The library opens at ten." }]), lead: "A short introduction." }),
+    ).toMatchObject({
+      lead: "A short introduction.",
+    });
+    expect(() =>
+      deliver({ ...article([intro, { kind: "paragraph", text: "Bad stamp", timeLabel: "1:02" }]), lead: "A short introduction." }),
+    ).toThrow(/timestamp|recording/i);
   });
 });

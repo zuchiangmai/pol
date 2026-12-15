@@ -962,7 +962,9 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
         ? parsed.slideCount
         : undefined;
     const summary = transcriptSlides || d.summary.trim() === title.trim() ? "" : d.summary;
-    const lead = (typeof parsed?.lead === "string" && parsed.lead.trim() ? parsed.lead.trim() : summary).slice(0, 1000);
+    const explicitLead = typeof parsed?.lead === "string" ? parsed.lead.trim() : "";
+    const usedSummaryAsLead = !explicitLead && Boolean(summary.trim());
+    const lead = (explicitLead || summary).slice(0, 1000);
     const blocks: DemosArticlePreviewBlock[] = [];
     const usedCids = new Set<string>();
 
@@ -1042,7 +1044,7 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
       }
     }
 
-    if (blocks.length === 0 && d.summary.trim()) {
+    if (blocks.length === 0 && !usedSummaryAsLead && d.summary.trim()) {
       blocks.push({ id: `${d.id}-b-0`, kind: "paragraph", text: d.summary.trim() });
     }
 

@@ -4,10 +4,12 @@ import {
   type Infer,
   type ManuscriptPara,
   manuscriptMarkdown,
+  type RecapArticleItem,
   type RecapEdition,
   type RecapSource,
+  readRecapEdition,
+  recapArticles,
   recapBlockId,
-  recapEditions,
   recapSource,
   s,
   translationLang,
@@ -84,17 +86,33 @@ function spokenLines(manuscript: RecapEdition) {
   return lines.length && (!times || i === times.length) ? lines : undefined;
 }
 
+function articleCaptions(articles: readonly RecapArticleItem[], maxMs: number | undefined) {
+  const withCaptions = articles.find((a) => a.captions?.length);
+  if (!withCaptions?.captions?.length) return;
+  let prev = 0;
+  const out: { t: number; d: number; sp: string; text: string }[] = [];
+  for (const line of withCaptions.captions) {
+    if (line.t < prev || (maxMs !== undefined && line.t > maxMs)) return null;
+    const d = line.d ?? 0;
+    if (d < 0 || !line.text.trim()) return null;
+    prev = line.t;
+    out.push({ t: line.t, d, sp: line.sp ?? "", text: line.text.trim() });
+  }
+  return out;
+}
+
 type Section = { title: string; slide: number; t: number; paragraphs: ManuscriptPara[] };
 
-function archiveArticle(source: RecapSource, story: RecapEdition & { title: string }, lang: string) {
+function archiveArticle(source: RecapSource, story: RecapArticleItem, lang: string) {
   const [recording, slides] = source.from;
   const title = story.title.trim().replace(/\s+/gu, " ");
+  const hasSlides = source.pictures.some((p) => p.ref === slides && p.slide) || Boolean(source.presentationFile);
   if (
     !source.recordingParts?.length ||
     !source.presentation ||
     !recording ||
     !slides ||
-    !source.pictures.some((p) => p.ref === slides && p.slide) ||
+    !hasSlides ||
     (!source.transcript && !source.audio) ||
     !title ||
     title.length > 200
@@ -105,6 +123,7 @@ function archiveArticle(source: RecapSource, story: RecapEdition & { title: stri
   let cover: string | undefined;
   let lead = story.lead?.trim().replace(/\s+/gu, " ");
   let time = 0;
+  const blobCids = new Set((story.blobs ?? []).filter((b) => b.mime.startsWith("image/")).map((b) => b.cid));
   const isSourceUrl = (value: string | undefined) => /^https?:\/\/\S+$/iu.test(value?.trim() ?? "");
   for (const [index, block] of story.blocks.entries()) {
     if (block.kind === "divider") continue;
@@ -116,8 +135,13 @@ function archiveArticle(source: RecapSource, story: RecapEdition & { title: stri
       block.kind === "image"
         ? source.pictures.find((p) => p.cid === block.cid && (block.slide === undefined || block.slide === p.slide))
         : undefined;
-    if (block.slide !== undefined && (block.slide < 1 || block.slide > (source.slideCount ?? 2000))) return;
-    if (block.kind === "image" && (!picture || (picture.slide && picture.ref !== slides))) return;
+    const promotedSlide =
+      block.kind === "image" && !picture && block.cid && blobCids.has(block.cid) && block.slide !== undefined && block.slide >= 1
+        ? block.slide
+        : undefined;
+    if (block.slide !== undefined && (block.slide < 1 || block.slide > Math.max(2000, source.slideCount ?? 2000))) return;
+    if (block.kind === "image" && !picture && promotedSlide === undefined) return;
+    if (picture && picture.slide && picture.ref !== slides) return;
     if (picture && !picture.slide) {
       photos.set(recapBlockId(picture.ref), picture.cid);
       if (block.cover) {
@@ -150,10 +174,13 @@ function archiveArticle(source: RecapSource, story: RecapEdition & { title: stri
         (slide ? source.flips?.find((f) => f.page === slide)?.t : undefined);
       const before =
         section && sections.length === 1 && section.paragraphs.every((p) => p.kind === "figure") ? sections.pop()?.paragraphs : undefined;
-      if (before || !section || (at !== undefined && at > section.t && section.paragraphs.some((p) => p.kind !== "figure"))) {
-        time = at ?? 0;
+      const isSub = block.level === 3 && Boolean(section);
+      if (!isSub && (before || !section || section.paragraphs.some((p) => p.kind !== "figure"))) {
+        time = at !== undefined && at >= time ? at : time;
         sections.push({ title: text, slide: slide ?? 0, t: time, paragraphs: before ?? [] });
-      } else section.paragraphs.push({ t: time, kind: "sub", text });
+      } else if (section) {
+        section.paragraphs.push({ t: time, kind: "sub", text });
+      }
       continue;
     }
     if (!section) {
@@ -161,17 +188,27 @@ function archiveArticle(source: RecapSource, story: RecapEdition & { title: stri
       section = { title: lang.startsWith("zh") ? "引言" : "Introduction", slide: block.slide ?? 0, t: time, paragraphs: [] };
       sections.push(section);
     }
-    if (stamp !== undefined) time = stamp;
+    if (stamp !== undefined && stamp >= time) time = stamp;
     if (!section.slide && block.slide) section.slide = block.slide;
-    if (picture) {
-      if (!section.slide && picture.slide) section.slide = picture.slide;
+    if (picture || promotedSlide !== undefined) {
+      const slideNum = picture?.slide ?? promotedSlide;
+      if (!section.slide && slideNum) section.slide = slideNum;
       const caption = block.caption?.trim().replace(/\s+/gu, " ") || title;
-      section.paragraphs.push({
-        kind: "figure",
-        text: caption,
-        t: time,
-        ...(picture.slide ? { slide: picture.slide } : { photo: recapBlockId(picture.ref) }),
-      });
+      if (slideNum) {
+        section.paragraphs.push({
+          kind: "figure",
+          text: caption,
+          t: time,
+          slide: slideNum,
+        });
+      } else if (picture) {
+        section.paragraphs.push({
+          kind: "figure",
+          text: caption,
+          t: time,
+          photo: recapBlockId(picture.ref),
+        });
+      }
     } else if (text) {
       section.paragraphs.push({
         text,
@@ -264,13 +301,13 @@ export async function archiveVerifiedRecap(opts: {
   const source = recapSource(trigger.data);
   const items = remote.deliverables ?? [];
   const draft = items.find((i) => i.id === input.deliverableId);
-  const pair = source && recapEditions(items, source);
+  const articles = source && recapArticles(items, source);
+  const matched = articles?.find((a) => a.deliverableId === input.deliverableId);
   if (
     !source ||
     !draft ||
-    !pair ||
-    parseBodyJson(draft.body)?.edition !== "story" ||
-    new Set(items.map((i) => i.id)).size !== 2 ||
+    !articles ||
+    !matched ||
     items.some(
       (d) =>
         !task.deliverables.some(
@@ -288,13 +325,28 @@ export async function archiveVerifiedRecap(opts: {
       ok: false,
       error: { code: "conflict", retryable: false, messageKey: "Refresh the event materials before adding this article." },
     };
-  const args = archiveArticle(source, { ...pair.story, title: preview.title, lead: preview.lead }, lang);
+  const args = archiveArticle(source, { ...matched, title: preview.title, lead: preview.lead }, lang);
   if (!args)
     return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Check the article, slide numbers and recording times." } };
-  const captions = source.audio ? spokenLines(pair.manuscript) : undefined;
-  if (source.audio && pair.manuscript.verbatim && !captions) return writeConflict();
+  const directCaptions = articleCaptions(articles, source.durationMs);
+  if (directCaptions === null)
+    return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Check the article, slide numbers and recording times." } };
+  let captions = directCaptions;
+  if (!captions) {
+    const legacyVerbatim = items
+      .map((item) => (item.kind === "post_article" ? readRecapEdition(item.body, source, item.blobs) : undefined))
+      .find((ed) => ed?.verbatim);
+    if (legacyVerbatim) {
+      captions = spokenLines(legacyVerbatim);
+      if (!captions)
+        return {
+          ok: false,
+          error: { code: "invalid", retryable: false, messageKey: "Check the article, slide numbers and recording times." },
+        };
+    }
+  }
   const outcome = await bus
-    .invoke("archive", "composeArticle", captions ? { ...args, captions } : args, { confirmed: true })
+    .invoke("archive", "composeArticle", { ...args, ...(captions ? { captions } : {}) }, { confirmed: true })
     .catch(() => undefined);
   if (!outcome) return reviewWrite();
   if (!outcome.ok) return outcome;

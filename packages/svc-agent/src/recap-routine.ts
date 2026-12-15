@@ -75,7 +75,7 @@ export async function runRecapRoutine(
     const ask = [
       `${RECAP_TASK_PREFIX + source.id}]`,
       editorialInstructions(!!source.audio),
-      `Apply compatible style preferences to the Edited Article only: ${routine.prompt}`,
+      `Apply compatible style preferences to the Edited Article: ${routine.prompt}`,
     ].join("\n");
     const started = ctx.runner.start(
       asker,

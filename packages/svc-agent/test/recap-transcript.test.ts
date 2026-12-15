@@ -1,7 +1,7 @@
 import { type RecapSource, readRecapEdition } from "@pol/app-kit";
 import { expect, test } from "vitest";
 import { bindRecapEdition } from "../src/recap-delivery.ts";
-import { slideSample } from "../src/recap-transcript.ts";
+import { slideSample, sourceTranscript } from "../src/recap-transcript.ts";
 
 const ref = "did:zu:editor~slides";
 const slide = (page: number) => ({ cid: `slide-${page}`, slide: page, size: 200, mime: "image/png", ref });
@@ -19,7 +19,7 @@ const cues = [
   { t: 66000, d: 600, sp: "2", text: "Why?" },
   { t: 100_000, d: 200, sp: "1", text: "Closing words." },
 ];
-const deliver = (input = source, speech = cues, extra = {}) => bindRecapEdition(input, { edition: "manuscript", ...extra }, [], speech);
+const deliver = (input = source, speech = cues) => sourceTranscript(input, speech);
 
 test("only the host can supply actual source lines, slide pages and times", () => {
   const result = deliver(
@@ -32,7 +32,6 @@ test("only the host can supply actual source lines, slide pages and times", () =
       flipEnd: 83_000,
     },
     cues,
-    { lead: "Invented", blocks: [{ kind: "paragraph", text: "Invented", timeLabel: "1:40" }] },
   );
   expect(result).toMatchObject({ edition: "manuscript", verbatim: true, slideCount: 2 });
   expect(result.blocks).toMatchObject([
@@ -45,7 +44,7 @@ test("only the host can supply actual source lines, slide pages and times", () =
   ]);
   expect(result.blocks[0]).not.toHaveProperty("slide");
   expect(result.blocks.at(-1)).not.toHaveProperty("slide");
-  expect(JSON.stringify(result)).not.toContain("Invented");
+  expect(() => bindRecapEdition(source, { edition: "manuscript" }, [], cues)).toThrow(/manuscript/i);
 });
 
 test("without recorded page changes, the deck stays in page order without synthetic timings", () => {
@@ -58,7 +57,20 @@ test("without recorded page changes, the deck stays in page order without synthe
     else expect(block).not.toHaveProperty("slide");
   }
   expect(() => deliver({ ...source, pictures: [photo] })).toThrow(/slide/i);
-  expect(() => deliver(source, [])).toThrow(/transcript|speech/i);
+  expect(() =>
+    bindRecapEdition(
+      source,
+      {
+        lang: "en",
+        blocks: [
+          { kind: "paragraph", text: "Edited." },
+          { kind: "image", asset: 1 },
+        ],
+      },
+      [],
+      [],
+    ),
+  ).toThrow(/transcript|speech/i);
 });
 
 test("long talks preserve every cue once across Post blocks and keep a linkable deck count", () => {

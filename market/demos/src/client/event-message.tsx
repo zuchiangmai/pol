@@ -159,13 +159,6 @@ function MaterialActions({
               {sources === "pair" ? (
                 <>
                   <div className="dm-edition">
-                    <DrawerIcon icon="page" />
-                    <span>
-                      <strong>{t("Slides + Transcript")}</strong>
-                      <small>{t("Match the speaker’s words to slides and timestamps.")}</small>
-                    </span>
-                  </div>
-                  <div className="dm-edition">
                     <DrawerIcon icon="edit" />
                     <span>
                       <strong>{t("Edited Article")}</strong>

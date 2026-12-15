@@ -3,7 +3,6 @@ import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
 import type { Archive, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import { manuscriptGroups, textRuns } from "./lib/edited.ts";
-import { clock } from "./lib/tape.ts";
 import { Pic } from "./parts.tsx";
 import type { ArchiveProps, T } from "./store.ts";
 
@@ -23,7 +22,7 @@ interface SheetProps {
   readonly d: Deck | null;
   readonly Slide: SlideView;
   readonly pageName: (page: number) => string;
-  readonly onPlay: (at: number) => void;
+  readonly onPlay?: (at: number) => void;
   readonly onOpen: (at: number) => void;
   readonly sectionRef: (at: number) => (el: HTMLElement | null) => void;
   readonly nowRef: (el: HTMLElement | null) => void;
@@ -76,8 +75,7 @@ function EventPhoto({
 }
 
 export function ManuscriptSheet(props: SheetProps): ReactNode {
-  const { article, deck, blocks, useFile, title, lang, top, now, active, d, Slide, pageName, onPlay, onOpen, sectionRef, nowRef, t } =
-    props;
+  const { article, deck, blocks, useFile, title, lang, top, now, active, d, Slide, pageName, onOpen, sectionRef, nowRef, t } = props;
   const { inline, cover } = useMemo(() => articlePhotos(article, deck, blocks), [article, deck, blocks]);
   const name = (i: number): string => article.sections[i]?.title ?? pageName(article.sections[i]?.slide ?? 0);
 
@@ -130,7 +128,6 @@ export function ManuscriptSheet(props: SheetProps): ReactNode {
               onClick={() => onOpen(sec.t)}
             >
               <span>{name(i)}</span>
-              <time>{clock(sec.t)}</time>
             </button>
           ))}
         </nav>
@@ -141,17 +138,7 @@ export function ManuscriptSheet(props: SheetProps): ReactNode {
           {article.lead ? <p className="lead">{article.lead}</p> : null}
           {article.sections.map((sec, i) => (
             <section key={`${sec.t}-${sec.slide}`} ref={sectionRef(sec.t)} data-t={sec.t}>
-              <h3>
-                {name(i)}
-                <button
-                  type="button"
-                  className="ar-art-t"
-                  aria-label={t("Play from {at}", { at: clock(sec.t) })}
-                  onClick={() => onPlay(sec.t)}
-                >
-                  {`▶ ${clock(sec.t)}`}
-                </button>
-              </h3>
+              <h3>{name(i)}</h3>
               {manuscriptGroups(sec.paragraphs).map((group) => {
                 const first = group.items[0];
                 if (!first) return null;

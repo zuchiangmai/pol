@@ -1504,19 +1504,19 @@ test("keeps a draft through service discovery and only opens setup for a confirm
   device.dispose();
 });
 
-test("a paired canvas opens the other document and keeps its recording times through copy and review", async () => {
+test("a paired bilingual canvas opens the other language edition and keeps its recording times through copy and review", async () => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const drafts: DemosDeliverable[] = ["story", "manuscript"].map((edition, i) => ({
-    id: edition,
+  const drafts: DemosDeliverable[] = (["en", "zh-Hans"] as const).map((lang, i) => ({
+    id: lang,
     kind: "post_article",
-    title: edition,
+    title: lang,
     summary: "",
     createdAt: i + 1,
     blobs: [],
     body: JSON.stringify({
-      edition,
+      lang,
       blocks: [{ kind: "paragraph", text: i ? "Talk sequence" : "Feature opening", ...(i ? { timeLabel: "77:16" } : {}) }],
     }),
   }));
@@ -1545,21 +1545,21 @@ test("a paired canvas opens the other document and keeps its recording times thr
     );
   }
   try {
-    render("story");
+    render("en");
     await vi.waitFor(() => expect(host.textContent).toContain("Feature opening"));
     expect(host.querySelector(".dm-canvas-tabs")).toBeNull();
-    host.querySelector<HTMLButtonElement>('[data-edition="manuscript"]')?.click();
+    host.querySelector<HTMLButtonElement>('[data-lang="zh-Hans"]')?.click();
     await vi.waitFor(() => expect(host.querySelector("article")?.textContent).toContain("Talk sequence"));
     expect(host.querySelector("article")?.textContent).not.toContain("Feature opening");
     expect(host.querySelector("time")?.textContent).toBe("77:16");
-    const manuscript = drafts[1];
-    if (!manuscript) throw new Error("Missing manuscript");
-    expect(deliverableToMarkdown(manuscript)).toContain("[77:16]");
-    expect(deliverableToCleanArticleText(manuscript)).toContain("[77:16]");
+    const zh = drafts[1];
+    if (!zh) throw new Error("Missing zh-Hans edition");
+    expect(deliverableToMarkdown(zh)).toContain("[77:16]");
+    expect(deliverableToCleanArticleText(zh)).toContain("[77:16]");
     expect(host.textContent).not.toMatch(/Save Draft|Publish/);
     [...host.querySelectorAll("button")].find((b) => b.textContent === "Open in Post")?.click();
-    expect(go).toHaveBeenCalledWith("/post/recap/talk/manuscript");
-    host.querySelector<HTMLButtonElement>('[data-edition="illustrated"]')?.click();
+    expect(go).toHaveBeenCalledWith("/post/recap/talk/zh-Hans");
+    host.querySelector<HTMLButtonElement>('[data-lang="en"]')?.click();
     await vi.waitFor(() => expect(host.textContent).toContain("Feature opening"));
   } finally {
     root.unmount();

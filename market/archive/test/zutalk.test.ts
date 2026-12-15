@@ -165,3 +165,29 @@ test("a public deck cannot reveal a private recording through a range, export, o
   expect(await api.commands.exportTranscript.run({ id: takeRef })).toMatchObject({ ok: false, error: { code: "forbidden" } });
   expect(await api.commands.search.run({ query: "Hello" })).toMatchObject({ ok: true, data: { lines: [] } });
 });
+
+test("audio readRange without part, show, and search hydrate the recording transcript automatically", async ({ onTestFinished }) => {
+  const { device, api } = open();
+  onTestFinished(() => device.dispose());
+  device.seed(ADA, { type: "tape/take", key: KEY, to: CITY, at: now - 50_000, body: take });
+  const ref = `${ADA}~tape-${KEY}`;
+  const index = await api.commands.index.run({ kind: "audio" });
+  if (!index.ok || !index.data.items[0]) throw new Error("Missing recording");
+  const { version } = index.data.items[0];
+  const ranged = await api.commands.readRange.run({ ref, version });
+  expect(ranged).toMatchObject({
+    ok: true,
+    data: { part: "transcript", content: expect.stringContaining("Hello") },
+  });
+  expect(ranged.ok && ranged.data.content).toContain("Thanks");
+  const fresh = open();
+  onTestFinished(() => fresh.device.dispose());
+  fresh.device.seed(ADA, { type: "tape/take", key: KEY, to: CITY, at: now - 50_000, body: take });
+  const shown = await fresh.api.commands.show.run({ id: ref });
+  expect(shown).toMatchObject({ ok: true, data: { entity: "block", tapeSegments: 2 } });
+  const searched = open();
+  onTestFinished(() => searched.device.dispose());
+  searched.device.seed(ADA, { type: "tape/take", key: KEY, to: CITY, at: now - 50_000, body: take });
+  const hits = await searched.api.commands.search.run({ query: "Thanks" });
+  expect(hits).toMatchObject({ ok: true, data: { lines: [{ text: "Thanks" }] } });
+});

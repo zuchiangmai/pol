@@ -1,4 +1,5 @@
 import {
+  detectArticleLang,
   fillTranscriptGaps,
   type RecapSource,
   readRecapEdition,
@@ -12,8 +13,7 @@ import { asArray, asObject } from "@pol/svc-kit";
 import type { HostAttachmentStore, HostTranscriptSegment } from "./deck-audio.ts";
 import { formatClock } from "./manuscript-compose.ts";
 import { readRanges } from "./recap-reading.ts";
-import { sourceTranscript } from "./recap-transcript.ts";
-import type { AgentEventRow, DeliverableItem } from "./store.ts";
+import type { AgentEventRow, DeliverableBlobItem, DeliverableItem } from "./store.ts";
 
 const captionPath = "inputs/recap-captions.json";
 
@@ -153,7 +153,7 @@ export function recapArchiveUrl(site: string | undefined, material: Uint8Array |
 
 type ReadAttempts = () => readonly Pick<AgentEventRow, "seq" | "kind" | "data">[];
 
-function submittedDraft(read: ReadAttempts, edition: unknown, seq?: number) {
+function submittedDraft(read: ReadAttempts, lang: unknown, seq?: number) {
   const events = read();
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
@@ -163,14 +163,16 @@ function submittedDraft(read: ReadAttempts, edition: unknown, seq?: number) {
     const input = asObject(call?.input);
     if (call?.tool !== "deliver_draft" || input?.kind !== "post_article") continue;
     const body = asObject(input.body);
-    if (body?.edition === edition && Array.isArray(body?.blocks)) return { seq: event.seq, body };
+    if (Array.isArray(body?.blocks) && (lang === undefined || body.lang === lang || body.edition === lang)) {
+      return { seq: event.seq, body };
+    }
   }
 }
 
 function correctedDraft(request: Record<string, unknown>, read: ReadAttempts): Record<string, unknown> {
-  const { edition, revise } = request;
-  const attempt = typeof revise === "number" && Number.isSafeInteger(revise) && submittedDraft(read, edition, revise);
-  if (!attempt) throw new Error("That draft version is unavailable for this edition and the current event materials.");
+  const { lang, edition, revise } = request;
+  const attempt = typeof revise === "number" && Number.isSafeInteger(revise) && submittedDraft(read, lang ?? edition, revise);
+  if (!attempt) throw new Error("That draft version is unavailable for this article and the current event materials.");
   const fixes = asArray(request.corrections);
   if (!fixes?.length || fixes.length > 360 || request.blocks !== undefined) throw new Error("Send corrections for specific blocks only.");
   const blocks = [...(asArray(attempt.body.blocks) ?? [])];
@@ -194,19 +196,28 @@ export function bindRecapEdition(
   segs: readonly TranscriptSeg[] | undefined,
   read: ReadAttempts = () => [],
   archiveUrl?: string,
+  promotedBlobs: readonly DeliverableBlobItem[] = [],
 ) {
   const request = asObject(raw);
   const body = request && request.revise !== undefined ? correctedDraft(request, read) : request;
-  if (!segs?.length || !body) throw new Error("Read the session transcript before delivering either edition.");
+  if (!segs?.length || !body) throw new Error("Read the session transcript before delivering the article.");
   const spoken = segs.filter((s) => s.text.trim()).sort((a, b) => a.t - b.t);
   if (!spoken.length) throw new Error("This recording contains no speech.");
-  if (previous.some((item) => readRecapEdition(item.body, source)?.edition === body.edition))
-    throw new Error("That edition has already been submitted. Deliver the other edition.");
-  if (body.edition === "manuscript") return sourceTranscript(source, spoken);
+  if (body.edition === "manuscript" || body.verbatim === true) {
+    throw new Error("Do not submit a raw manuscript edition. Deliver the complete illustrated Edited Article in body.blocks.");
+  }
   checkArticleText(body.lead);
   const issues: string[] = [];
   const inputBlocks = asArray(body.blocks) ?? [];
   if (inputBlocks.length > 360) throw new Error("Use up to 360 blocks per article.");
+  const blobByPath = new Map<string, DeliverableBlobItem>();
+  const blobByCid = new Map<string, DeliverableBlobItem>();
+  for (const blob of promotedBlobs) {
+    blobByPath.set(blob.path, blob);
+    blobByPath.set(`/workspace/${blob.path}`, blob);
+    blobByCid.set(blob.cid, blob);
+  }
+  const maxSlide = Math.max(2000, source.slideCount ?? 2000);
   const blocks = inputBlocks.map((rawBlock, index) => {
     const b = asObject(rawBlock);
     if (!b) throw new Error("Use a structured content block.");
@@ -215,7 +226,7 @@ export function bindRecapEdition(
     if (b.cover !== undefined && (typeof b.cover !== "boolean" || (b.kind !== "image" && b.kind !== "figure")))
       throw new Error("Use cover only on an image from this event.");
     const timeLabel = typeof b.timeLabel === "string" ? b.timeLabel.trim().replace(/^\[([\d:]+)\]$/, "$1") : b.timeLabel;
-    if (timeLabel !== undefined || b.kind === "quote") {
+    if (timeLabel !== undefined) {
       try {
         const time = seconds(timeLabel);
         if (!Number.isSafeInteger(time) || !spoken.some((cue) => covers(cue, time)))
@@ -226,63 +237,106 @@ export function bindRecapEdition(
         issues.push(`block ${index + 1}: ${error instanceof Error ? error.message : "Check this time."}`);
       }
     }
-    if (b.slide !== undefined && !source.pictures.some((p) => p.slide === b.slide))
-      throw new Error("Use the slide number of a supplied picture.");
+    if (b.slide !== undefined) {
+      const slideNum = typeof b.slide === "number" ? b.slide : -1;
+      const inPictures = source.pictures.some((p) => p.slide === slideNum);
+      const validSlideRange = Number.isSafeInteger(slideNum) && slideNum >= 1 && slideNum <= maxSlide;
+      if (!inPictures && !(source.presentationFile && validSlideRange)) {
+        throw new Error("Use the slide number of a supplied presentation page.");
+      }
+    }
     if (b.kind === "image" || b.kind === "figure") {
-      const p = typeof b.asset === "number" ? source.pictures[b.asset - 1] : source.pictures.find((p) => p.cid === b.cid);
-      if (!p) throw new Error("Choose the asset number of an original event photo or slide picture in session.json.");
-      if (b.slide !== undefined && b.slide !== p.slide) throw new Error("Match the slide number to the selected image.");
+      const mediaPath = typeof b.mediaPath === "string" ? b.mediaPath.trim() : "";
+      const matchedBlob =
+        (mediaPath ? blobByPath.get(mediaPath) : undefined) ?? (typeof b.cid === "string" ? blobByCid.get(b.cid) : undefined);
+      const p = typeof b.asset === "number" ? source.pictures[b.asset - 1] : source.pictures.find((item) => item.cid === b.cid);
+      if (!p && !matchedBlob) {
+        throw new Error("Choose an original event photo asset, supplied slide CID, or promoted rendered slide mediaPath.");
+      }
+      if (p) {
+        if (b.slide !== undefined && b.slide !== p.slide) throw new Error("Match the slide number to the selected image.");
+        return {
+          kind: "image" as const,
+          cid: p.cid,
+          ...(typeof b.cover === "boolean" ? { cover: b.cover } : {}),
+          mime: p.mime,
+          size: p.size,
+          ...(p.slide ? { slide: p.slide } : {}),
+          ...(typeof b.caption === "string" ? { caption: b.caption } : {}),
+          ...(typeof timeLabel === "string" ? { timeLabel } : {}),
+        };
+      }
+      const blob = matchedBlob!;
+      if (!blob.mime.startsWith("image/")) throw new Error("Only image files may be placed inline.");
+      const slide = typeof b.slide === "number" && Number.isSafeInteger(b.slide) && b.slide >= 1 ? b.slide : undefined;
       return {
-        kind: "image",
-        cid: p.cid,
+        kind: "image" as const,
+        cid: blob.cid,
         ...(typeof b.cover === "boolean" ? { cover: b.cover } : {}),
-        mime: p.mime,
-        size: p.size,
-        ...(p.slide ? { slide: p.slide } : {}),
+        mime: blob.mime,
+        size: blob.size,
+        ...(slide !== undefined ? { slide } : {}),
         ...(typeof b.caption === "string" ? { caption: b.caption } : {}),
         ...(typeof timeLabel === "string" ? { timeLabel } : {}),
       };
     }
-    return { kind: b.kind, text: b.text, level: b.level, timeLabel, cite: b.cite, slide: b.slide };
+    return {
+      kind: b.kind,
+      ...(typeof b.text === "string" ? { text: b.text } : {}),
+      ...(typeof b.level === "number" ? { level: b.level } : {}),
+      ...(typeof timeLabel === "string" ? { timeLabel } : {}),
+      ...(typeof b.cite === "string" ? { cite: b.cite } : {}),
+      ...(typeof b.slide === "number" ? { slide: b.slide } : {}),
+    };
   });
   if (issues.length) {
-    const base = submittedDraft(read, body.edition, typeof request?.revise === "number" ? request.revise : undefined);
+    const base = submittedDraft(read, body.lang ?? body.edition, typeof request?.revise === "number" ? request.revise : undefined);
     const hint = base
-      ? ` Resubmit this edition with body {edition:"${body.edition}",revise:${base.seq},corrections:[{block:NUMBER,timeLabel:"m:ss"}]}. Use original 1-based block numbers. Include all fixes against that version. Copy exact times from the recording. Change translated quotes to attributed paragraphs using kind and text.`
+      ? ` Resubmit with body {lang:"${String(body.lang ?? "")}",revise:${base.seq},corrections:[{block:NUMBER,timeLabel:"m:ss"}]}. Use original 1-based block numbers or omit timeLabel.`
       : "";
     throw new Error(issues.slice(0, 24).join(" ") + hint);
   }
-  const includeSource = archiveUrl && !blocks.some((b) => typeof b.text === "string" && b.text.includes(archiveUrl));
+  const lang = detectArticleLang(
+    blocks.map((item) => ({
+      kind: String(item.kind ?? ""),
+      ...("text" in item && typeof item.text === "string" ? { text: item.text } : {}),
+    })),
+    typeof body.lead === "string" ? body.lead : undefined,
+    typeof body.lang === "string" ? body.lang : undefined,
+  );
+  if (
+    previous.some((item) => {
+      const prior = readRecapEdition(item.body, source, item.blobs);
+      if (!prior || prior.edition === "manuscript" || prior.verbatim) return false;
+      return detectArticleLang(prior.blocks, prior.lead, prior.lang) === lang;
+    })
+  ) {
+    throw new Error(`An article for language ${lang} has already been submitted. Deliver the paired language edition instead.`);
+  }
+  const includeSource = archiveUrl && !blocks.some((b) => "text" in b && typeof b.text === "string" && b.text.includes(archiveUrl));
   if (includeSource && blocks.length >= 360) throw new Error("Leave one block for the event source link.");
+  const captions =
+    !source.transcript && spoken.length <= 12_000
+      ? spoken.map((seg) => ({
+          t: seg.t,
+          ...(seg.d !== undefined && seg.d >= 0 ? { d: seg.d } : {}),
+          ...(seg.sp ? { sp: seg.sp } : {}),
+          text: seg.text.trim(),
+        }))
+      : undefined;
   const result = {
-    edition: body.edition,
+    edition: "story" as const,
+    lang,
+    ...(captions?.length ? { captions } : {}),
     title: body.title,
     lead: body.lead,
     blocks,
   };
-  const draft = readRecapEdition(JSON.stringify(result), source);
+  const draft = readRecapEdition(JSON.stringify(result), source, promotedBlobs);
   if (!draft)
     throw new Error(
-      "Use manuscript for the slide transcript. For story, include prose and an inline picture from this event. Copy timeLabel from the recording for each section and quote. Choose at most one separate cover.",
+      "Deliver an illustrated Edited Article with prose blocks and at least one inline slide or event photo (up to 80 images, at most one separate cover).",
     );
-  if (source.recordingParts?.length && source.presentation) {
-    const proseBlocks = draft.blocks.filter(
-      (b) => (b.kind === "paragraph" || b.kind === "quote") && (!archiveUrl || !b.text?.includes(archiveUrl)),
-    );
-    const openingProse = proseBlocks[0];
-    if (!draft.lead?.trim() && (!openingProse || proseBlocks.length < 2)) {
-      throw new Error("Add a short introduction in lead before the sections.");
-    }
-    const bodyBlocks = draft.lead?.trim() || !openingProse ? draft.blocks : draft.blocks.slice(draft.blocks.indexOf(openingProse) + 1);
-    const missingSectionTime = bodyBlocks.some((b, i) => {
-      if (b.kind !== "heading" || b.timeLabel) return false;
-      const next = bodyBlocks.slice(i + 1).find((item) => item.kind !== "image" && item.kind !== "divider");
-      return !next?.timeLabel && !(b.slide && source.flips?.some((f) => f.page === b.slide));
-    });
-    if (missingSectionTime || !bodyBlocks.some((b) => (b.kind === "paragraph" || b.kind === "quote") && Boolean(b.timeLabel))) {
-      throw new Error("Copy a real timeLabel from the recording onto the first paragraph of every section.");
-    }
-  }
   const prose = draft.blocks
     .filter((b) => b.kind === "paragraph" || b.kind === "quote")
     .map((b) => recapProse(b.text))

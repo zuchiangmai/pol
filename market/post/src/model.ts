@@ -179,7 +179,7 @@ export function publicationRelations(draft: PostDraft): PostRelations {
   return {
     ...creditsOf(draft),
     ...(draft.event ? { event: draft.event } : {}),
-    ...(sources.size ? { from: [...sources].slice(0, 40) } : {}),
+    ...(sources.size ? { from: [...sources].slice(0, 60) } : {}),
   };
 }
 
@@ -202,6 +202,7 @@ export interface UpsertExternalReceiptInput extends PostRelations {
 export interface PostDraft extends PostRelations {
   readonly id: string;
   readonly format?: DraftFormat;
+  readonly lang?: string;
   readonly title?: string;
   readonly lead?: string;
   readonly transcriptSlides?: number;

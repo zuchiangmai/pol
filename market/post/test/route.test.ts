@@ -7,6 +7,8 @@ test("Post opens one specific recap edition or the original job address", () => 
   expect(recapRouteOf("recap/session")).toEqual({ job: "session" });
   expect(recapRouteOf("recap/session/story")).toEqual({ job: "session", edition: "story" });
   expect(recapRouteOf("recap/session/manuscript")).toEqual({ job: "session", edition: "manuscript" });
+  expect(recapRouteOf("recap/session/en")).toEqual({ job: "session", edition: "en" });
+  expect(recapRouteOf("recap/session/zh-Hans")).toEqual({ job: "session", edition: "zh-Hans" });
   for (const sub of ["", "from/session", "recap/", "recap//story", "recap/session/unknown", "recap/session/story/again"])
     expect(recapRouteOf(sub)).toBeUndefined();
 });

@@ -121,8 +121,9 @@ const PostArticleBlockSchema = s.object({
 const PostDraftSchema = s.object({
   id: s.string(64),
   format: s.optional(s.oneOf("short", "article")),
+  lang: s.optional(s.string(35)),
   title: s.optional(s.string(300)),
-  lead: s.optional(s.string(1000)),
+  lead: s.optional(s.string(2000)),
   transcriptSlides: s.optional(s.int()),
   blocks: s.optional(s.array(PostArticleBlockSchema, postBlockLimit)),
   segments: s.array(PostSegmentSchema, 25),
@@ -143,9 +144,9 @@ const PostDraftSchema = s.object({
 const PostDraftStore = local("post/draft", PostDraftSchema);
 
 const PostNoteBodySchema = s.object({
-  text: s.optional(s.string(20_000)),
-  segments: s.array(s.string(5000), 25),
-  media: s.optional(s.array(PostMediaSchema, 20)),
+  text: s.optional(s.string(100_000)),
+  segments: s.array(s.string(5000), 60),
+  media: s.optional(s.array(PostMediaSchema, 80)),
 });
 
 const PostNotes = record("post/note", PostNoteBodySchema);

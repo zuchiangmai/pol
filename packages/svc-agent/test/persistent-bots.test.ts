@@ -526,7 +526,11 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
                     kind: "post_article",
                     title: "Retreat Preview",
                     summary: "Allowed draft",
-                    body: { title: "Retreat Preview", lead: "May 12", blocks: [] },
+                    body: {
+                      title: "Retreat Preview",
+                      lead: "May 12",
+                      blocks: [{ kind: "paragraph", text: "Retreat opens May 12." }],
+                    },
                   }),
                 },
               },
