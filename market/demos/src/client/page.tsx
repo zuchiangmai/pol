@@ -15,7 +15,7 @@ import { useEventCalendar, useReminders } from "./event-home.tsx";
 import { GardenCanvas } from "./garden-canvas.tsx";
 import type { HandoffTarget } from "./handoff.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
-import { useDraftReview } from "./learning-panel.tsx";
+import { useDraftReview, WritingQuestion } from "./learning-panel.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
 import { type DemosFace, type DemosProps, recapPath, recapSourceFor } from "./shared.ts";
 import { draftFor, draftOwner, personalLearning } from "./store.ts";
@@ -370,6 +370,17 @@ function Workspace(props: DemosProps): ReactNode {
 
             {snap.bots.length ? (
               <HomeChatStage
+                writingQuestion={
+                  learning && props.learning && !snap.cityClosed ? (
+                    <WritingQuestion
+                      key={JSON.stringify([source, learning.bot, learning.current])}
+                      view={learning}
+                      change={props.learning}
+                      disabled={snap.busy}
+                      t={t}
+                    />
+                  ) : null
+                }
                 find={find}
                 target={target?.bot === snap.activeBot.id ? target : undefined}
                 context={context}

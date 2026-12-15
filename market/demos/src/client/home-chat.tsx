@@ -583,6 +583,7 @@ export function InlinePluginActionsCard({
 }
 
 interface HomeChatStageProps {
+  readonly writingQuestion?: ReactNode;
   readonly find: RefObject<(() => void) | null>;
   readonly target: { readonly key: string } | undefined;
   readonly gardenDraft?: DemosFace["gardenDraft"] | undefined;
@@ -613,6 +614,7 @@ interface HomeChatStageProps {
 }
 
 export function HomeChatStage({
+  writingQuestion,
   find,
   target,
   gardenDraft,
@@ -1420,6 +1422,11 @@ export function HomeChatStage({
                 </section>
               ) : null}
             </>
+          )}
+          {writingQuestion && (
+            <div hidden={!idle || !!question || !!activeForCurrentBot?.pending || ui.drawerOpen || !snap.learning?.suggestions.length}>
+              {writingQuestion}
+            </div>
           )}
         </div>
       </div>
