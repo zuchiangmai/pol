@@ -10,35 +10,22 @@ export interface LearningPanelProps {
   readonly t: DemosTranslator;
 }
 
-export function useDraftReview(view: LearningView | undefined, change: DemosFace["learning"], panelOpen: boolean) {
+export function useDraftReview(
+  view: LearningView | undefined,
+  change: DemosFace["learning"],
+  subscribe: DemosFace["onDraftReview"],
+  panelOpen: boolean,
+) {
   const active =
     change && view?.enabled && view.sources.some((source) => source.included) ? JSON.stringify([view.bot, view.current]) : undefined;
   const refresh = useEffectEvent((entering: boolean) => {
-    if (!active || !view || document.visibilityState === "hidden" || (entering && panelOpen)) return;
+    if (!active || !view || (entering && panelOpen)) return;
     return change?.({ type: "refresh", bot: view.bot, revision: view.revision });
   });
   useEffect(() => {
     if (!active) return;
-    let pending = false;
-    const read = (entering: boolean) => {
-      if (pending) return;
-      const task = refresh(entering);
-      if (!task) return;
-      pending = true;
-      const done = () => {
-        pending = false;
-      };
-      void task.then(done, done);
-    };
-    const wake = () => read(false);
-    read(true);
-    window.addEventListener("focus", wake);
-    document.addEventListener("visibilitychange", wake);
-    return () => {
-      window.removeEventListener("focus", wake);
-      document.removeEventListener("visibilitychange", wake);
-    };
-  }, [active]);
+    return subscribe?.(refresh);
+  }, [active, subscribe]);
 }
 
 function ruleLabel(rule: WritingRule, t: DemosTranslator) {
@@ -222,13 +209,14 @@ function DraftRow({
   readonly t: DemosTranslator;
 }) {
   const { job, available, included, linked, example } = source;
+  const title = source.title !== job && source.title.trim() ? source.title : undefined;
   return (
     <details className="dm-learning-source">
       <summary>
-        <bdi>{source.title}</bdi>
+        <bdi>{title ?? t("Unavailable")}</bdi>
         {project && linked && <span>{t("Linked")}</span>}
         {example ? <span>{t("Example")}</span> : included && <span>{t("Included")}</span>}
-        {!available && <span>{t("Unavailable")}</span>}
+        {!available && title && <span>{t("Unavailable")}</span>}
       </summary>
       <div className="dm-acts">
         {project &&
@@ -245,7 +233,7 @@ export function LearningPanel({ view, change, disabled, t }: LearningPanelProps)
   const [error, setError] = useState("");
   const pending = useRef(false);
   const refresh = useRef(false);
-  const save = async (action: LearningChange): Promise<boolean> => {
+  const save = async (action: LearningChange, automatic = false): Promise<boolean> => {
     if (disabled || pending.current) return false;
     pending.current = true;
     setSaving(true);
@@ -254,6 +242,7 @@ export function LearningPanel({ view, change, disabled, t }: LearningPanelProps)
     try {
       const result = await change({ ...action, bot: view.bot, revision: view.revision });
       if (result.ok) return true;
+      if (automatic && result.error.code === "conflict") return false;
       setError(result.error.code === "conflict" ? t("Settings changed. Check them and try again.") : fallback);
     } catch {
       setError(fallback);
@@ -266,7 +255,7 @@ export function LearningPanel({ view, change, disabled, t }: LearningPanelProps)
   useEffect(() => {
     if (refresh.current || disabled) return;
     refresh.current = true;
-    void save({ type: "refresh" });
+    void save({ type: "refresh" }, true);
   });
   const locked = disabled || saving;
   const button: ActionButton = (label, action) => (

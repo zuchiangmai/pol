@@ -121,6 +121,7 @@ function Workspace(props: DemosProps): ReactNode {
   useDraftReview(
     snap.ready && signedIn && !snap.cityClosed ? learning : undefined,
     props.learning,
+    props.onDraftReview,
     ui.drawerOpen && ui.drawerTab === "learning",
   );
   const activated = useRef(false);

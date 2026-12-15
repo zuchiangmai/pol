@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { onChatFind } from "../src/client/find-shortcut.ts";
 import { DemosPage } from "../src/client/page.tsx";
+import { onDraftReview } from "../src/client/review-events.ts";
 import { demosUiStore } from "../src/client/store.ts";
 import * as demos from "../src/index.ts";
 import type { LearningView } from "../src/learning-types.ts";
@@ -47,6 +48,7 @@ async function setup() {
           {...standardKit()}
           useFactorySlot={() => () => null}
           onChatFind={onChatFind}
+          onDraftReview={onDraftReview}
           usePanelInfo={(pick) =>
             pick({
               path: "/demos",
@@ -262,4 +264,27 @@ test("automatic review only checks selected drafts on return, using the latest r
   render(selected);
   window.dispatchEvent(new Event("focus"));
   expect(learning).toHaveBeenCalledTimes(3);
+});
+
+test("a stale refresh stays quiet and a missing source can be excluded without exposing its job", async () => {
+  const { render, open, click, learning, host } = await setup();
+  let release: (() => void) | undefined;
+  learning.mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { ok: false, error: { code: "conflict", retryable: true, messageKey: "private-error" } };
+  });
+  render({ ...base, sources: [{ ...source, title: source.job, available: false, included: true }] });
+  open();
+  await click("Learning");
+  await vi.waitFor(() => expect(host.querySelector(".dm-learning")?.getAttribute("aria-busy")).toBe("true"));
+  release?.();
+  await vi.waitFor(() => expect(host.querySelector(".dm-learning")?.getAttribute("aria-busy")).toBe("false"));
+  const panel = host.querySelector(".dm-learning");
+  expect(panel?.querySelector('[role="alert"]')).toBeNull();
+  expect(panel?.textContent).not.toContain(source.job);
+  expect(panel?.textContent).toContain("Unavailable");
+  await click("Exclude");
+  expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "first", type: "exclude", job: source.job });
 });

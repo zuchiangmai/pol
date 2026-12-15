@@ -5,6 +5,7 @@ import type { Context } from "cordis";
 import type { DemosModel } from "../model.ts";
 import { onChatFind } from "./find-shortcut.ts";
 import { type DemosFace, DemosPage } from "./page.tsx";
+import { onDraftReview } from "./review-events.ts";
 import type { EventMaterials } from "./shared.ts";
 import { demosUiStore } from "./store.ts";
 
@@ -57,6 +58,7 @@ export function apply(ctx: Context): void {
   const face = (): DemosFace => ({
     hooks: { demos: model.sources.state, calendar: model.sources.calendar, minute, materials },
     onChatFind,
+    onDraftReview,
     learning: raw.learning,
     configure: cmds.configure,
     saveBot: cmds.saveBot,
