@@ -1,11 +1,13 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PolLoader } from "@pol/boot";
 import { isVolatile } from "@pol/boot/config";
 import * as bootLog from "@pol/boot/log";
 import * as cityHead from "@pol/city-head";
-import { Relay } from "@pol/host";
+import { MemoryDirectory } from "@pol/devdir";
+import { listen, Relay } from "@pol/host";
 import AuthService from "@pol/host/auth";
 import CitiesService from "@pol/host/cities";
 import DidService from "@pol/host/did";
@@ -70,6 +72,9 @@ test("Relay reads Volatile maxRooms, maxBytes, and perClient limits dynamically"
 });
 
 test("PolLoader hot-updates log.level, http.origins, auth relay limits, and city-head.noindex without remounting", async () => {
+  const memory = new MemoryDirectory();
+  const server = await listen(memory.handler, 0);
+  const directory = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const dir = mkdtempSync(join(tmpdir(), "pol-sys-vol-"));
   const pageFile = join(dir, "index.html");
   writeFileSync(pageFile, "<!doctype html><html><head><title>x</title></head><body>ok</body></html>");
@@ -94,7 +99,7 @@ test("PolLoader hot-updates log.level, http.origins, auth relay limits, and city
     const loader = root.loader;
     await loader.create({ id: "log", name: "@pol/boot/log", config: { level: 1 } });
     await loader.create({ id: "http", name: "@pol/host/http", config: { port: 0, hostname: "127.0.0.1", origins: [] } });
-    await loader.create({ id: "did", name: "@pol/host/did", config: { data: dir, dev: true } });
+    await loader.create({ id: "did", name: "@pol/host/did", config: { data: dir, directory, dev: true } });
     await loader.create({ id: "records", name: "@pol/host/records", config: { data: dir } });
     await loader.create({
       id: "cities",
@@ -104,6 +109,7 @@ test("PolLoader hot-updates log.level, http.origins, auth relay limits, and city
     await loader.create({ id: "auth", name: "@pol/host/auth", config: { relayRooms: 2 } });
     await loader.create({ id: "head", name: "@pol/city-head", config: { page: pageFile, noindex: false } });
     await loader.await();
+    expect(memory.log(root.get("cities")?.city() ?? "")).toHaveLength(1);
 
     const httpBefore = root.get("http");
     const authBefore = root.get("auth");
@@ -135,6 +141,8 @@ test("PolLoader hot-updates log.level, http.origins, auth relay limits, and city
   } finally {
     spyLog.mockRestore();
     await root.fiber.dispose();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
     rmSync(dir, { recursive: true, force: true });
   }
 });
