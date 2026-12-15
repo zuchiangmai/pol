@@ -91,15 +91,12 @@ test("Agent opens Demos for coordinators, activates its companion apps and withd
   expect(output()).toBeUndefined();
 });
 
-test("Classic opens the global search from its header", async () => {
+test("Classic leaves the header clear and keeps the global search shortcut", async () => {
   root.layout.go("/");
-  const button = () => frame.box.querySelector<HTMLButtonElement>("#desk-classic .top .city-search");
-  await vi.waitFor(() => expect(button()).not.toBeNull());
-  const hint = button()?.querySelector("kbd")?.textContent;
-  expect(hint).toMatch(/^(⌘K|Ctrl\+K)$/);
-  expect(button()?.getAttribute("aria-keyshortcuts")).toBe(hint === "⌘K" ? "Meta+K" : "Control+K");
-  expect(button()?.getAttribute("aria-label")).toBeTruthy();
-  button()?.click();
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic .top .me-slot")).not.toBeNull());
+  expect(frame.box.querySelector("#desk-classic .top .city-search")).toBeNull();
+  expect(frame.box.querySelector("#desk-classic .top kbd")).toBeNull();
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(document.querySelector(".city-cmd-input")).not.toBeNull());
 });
 
@@ -108,7 +105,7 @@ test("Classic can receive a late identity control without remounting the desk", 
   await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic .me-slot")).not.toBeNull());
   const home = frame.box.querySelector("#desk-classic");
   const slot = () => home?.querySelector(".me-slot");
-  expect(slot()?.querySelector(".city-search")).not.toBeNull();
+  expect(slot()?.querySelector(".city-search")).toBeNull();
   const provider = root.use({
     inject: ["slots"],
     apply(ctx: Context) {
@@ -128,7 +125,7 @@ test("Classic can receive a late identity control without remounting the desk", 
   await vi.waitFor(() => expect(slot()?.textContent).toContain("Accounts"));
   await provider.dispose();
   await vi.waitFor(() => expect(slot()?.textContent).not.toContain("Accounts"));
-  expect(slot()?.querySelector(".city-search")).not.toBeNull();
+  expect(slot()?.querySelector(".city-search")).toBeNull();
   expect(frame.box.querySelector("#desk-classic")).toBe(home);
 });
 

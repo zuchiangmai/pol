@@ -184,10 +184,7 @@ export function DeskFrame({
               <Icon name="i-plus" className="add-widget-icon" />
             </button>
           ) : (
-            <>
-              {renderFactorySlot("city.search", {})}
-              {renderFactorySlot("identity.button", {})}
-            </>
+            <>{renderFactorySlot("identity.button", {})}</>
           )}
         </div>
       </header>

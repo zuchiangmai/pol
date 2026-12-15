@@ -88,8 +88,7 @@ async function screen({ me = true, apps = data.APPS, resident = true, roles = ["
   root.layout.go("/");
   const page = (): HTMLElement | null => frame.box.querySelector('.pol-page > [data-slot="main"]');
   await vi.waitFor(() => expect(page()?.querySelector("#desk .pages")).not.toBeNull(), { timeout: 5000 });
-  expect(page()?.querySelector(".me-slot button.city-search")).not.toBeNull();
-  expect(page()?.querySelector(".me-slot button:not(.city-search)")).toBeNull();
+  expect(page()?.querySelector(".me-slot button")).toBeNull();
   return lines((page() as HTMLElement).innerHTML);
 }
 
