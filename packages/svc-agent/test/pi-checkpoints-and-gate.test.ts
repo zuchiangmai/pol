@@ -21,13 +21,13 @@ import { createVolatile, updateVolatile } from "cordis";
 import { expect, onTestFinished, test } from "vitest";
 import { agentMeter, agentProvider, Config, resolveExeSandboxPool, resolveExeSandboxToken } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
-import type { AgentCompleter } from "../src/loop.ts";
-import { AgentAccounting, type DurableTurnSession, PolDurableRunner } from "../src/pi-runner.ts";
 import { canAccessJob, parseAgentRole, resolveJobOwner } from "../src/roles.ts";
+import type { AgentCompleter } from "../src/runner.ts";
 import { exeDevSandbox } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
+import { sha256HexOf, WorkspaceTransferServer } from "../src/workspace-transfer.ts";
 
 function toolContent(content: string): unknown {
   try {
@@ -342,7 +342,7 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
         };
       }
       if (turn === 2) {
-        observedAnswerJson = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+        observedAnswerJson = [...req.messages].reverse().find((m) => m.role === "tool")?.content ?? "";
         return {
           text: "Generating cover art, rendering SVG chart, and delivering article draft.",
           model: "mock-editor",
@@ -550,7 +550,7 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
     );
     await runner.drain();
 
-    expect(observedAnswerJson).toBe("Owner answered your question: Field dispatch");
+    expect(JSON.parse(observedAnswerJson)).toMatchObject({ answer: "Field dispatch" });
     expect(drawnPrompts).toEqual(["16:9:Chiang Mai lantern commons diagram"]);
     const receipts = ledger.history(ALICE).items;
     expect(receipts.filter((row) => row.purpose === "image")).toMatchObject([{ cost: 32_000, units: 1, step: "2" }]);
@@ -784,9 +784,8 @@ test("the host reads its shared pool for launches and checks without restarting 
   }
 });
 
-test("PolDurableRunner executes update_plan, deliver_draft SVG promotion, ask_owner parking, and exe token resolution", async () => {
+test("WorkspaceTransferServer authenticates single-use push/pull/blob tokens, revokes job tokens, and resolveExeSandboxToken follows precedence", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-gate-"));
-  const vmRoot = mkdtempSync(join(tmpdir(), "pol-agent-gate-vm-"));
 
   const prevEnv = process.env.EXE_TOKEN;
   delete process.env.EXE_TOKEN;
@@ -802,192 +801,68 @@ test("PolDurableRunner executes update_plan, deliver_draft SVG promotion, ask_ow
   if (prevEnv === undefined) delete process.env.EXE_TOKEN;
   else process.env.EXE_TOKEN = prevEnv;
 
-  const vmMock = createPiVm(vmRoot);
-  const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
-  const cfg = Config({});
-  const quota = memoryQuota(() => 10_000);
-  const { meter } = quota.register(agentMeter(cfg));
-
-  const sandbox = exeDevSandbox({
-    baseUrl: "https://exe.dev",
-    token: "exe1_pi_tok",
-    image: "exeuntu",
-    baseVm: "pol-agent-base",
-    egress: "all",
-    fetcher: vmMock.fetcher,
-  });
-
-  const tools = new ToolRegistry(
-    createBuiltinTools({
-      storage,
-      getSandbox: () => sandbox,
-      sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-    }),
-  );
-
-  let modelTurn = 0;
-  let lastEnvOut = "";
-  const accounting = new AgentAccounting({
-    city: CITY,
-    store,
-    tools,
-    meter,
-    callModel: async (_jobId, req) => {
-      modelTurn += 1;
-      for (const m of req.messages) {
-        if (m.role === "tool" && m.tool_call_id === "b_env") {
-          lastEnvOut = m.content;
-        }
-      }
-      if (modelTurn === 1) {
-        return {
-          text: "",
-          model: "routed-deepseek",
-          tokens: 95,
-          cut: false,
-          calls: [
-            { id: "b_env", type: "function", function: { name: "bash", arguments: JSON.stringify({ command: "env" }) } },
-            {
-              id: "call_p1",
-              type: "function",
-              function: {
-                name: "pol_update_plan",
-                arguments: JSON.stringify({ steps: [{ title: "Draft via pi-durable", status: "done" }] }),
-              },
-            },
-            {
-              id: "call_d1",
-              type: "function",
-              function: {
-                name: "pol_deliver_draft",
-                arguments: JSON.stringify({
-                  kind: "bulletin_notice",
-                  title: "Pi Bridge Notice",
-                  summary: "Delivered from pi-durable",
-                  body: { title: "Pi Bridge Notice", text: "All systems green." },
-                  files: [{ path: "figure.svg", alt: "Circle icon" }],
-                }),
-              },
-            },
-            {
-              id: "call_q1",
-              type: "function",
-              function: {
-                name: "pol_ask_owner",
-                arguments: JSON.stringify({ prompt: "Pin notice?", options: ["Pin", "Unpinned"] }),
-              },
-            },
-          ],
-        };
-      }
-      return {
-        text: "Completed inside pi-durable.",
-        model: "routed-deepseek",
-        tokens: 95,
-        cut: false,
-      };
-    },
-    now: () => 40_000,
-  });
-
-  const durableRunner = new PolDurableRunner(accounting);
+  const transfers = new WorkspaceTransferServer();
+  const gateUrl = "https://polis.exe.xyz/.well-known/pol-agent-gate";
 
   try {
-    const { job } = store.createJob({
-      city: CITY,
+    const unauth = await transfers.handle(new Request(`${gateUrl}/transfer/archive`));
+    expect(unauth.status).toBe(401);
+
+    const sampleArchive = new Uint8Array([1, 2, 3, 4, 5]);
+    const pullTicket = transfers.issueWorkspacePull({
+      jobId: "ag_xfer_1",
       asker: COORD_1,
       owner: CITY,
-      role: "clerk",
-      ask: "Publish pi notice",
-      slot: "main",
-      think: true,
-      messages: [{ role: "user", content: "Publish pi notice" }],
-      now: 40_000,
+      archive: sampleArchive,
+      gateUrl,
     });
-
-    await sandbox.stageFiles?.(
-      job.id,
-      [{ path: "figure.svg", bytes: new Uint8Array(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"/></svg>', "utf8")) }],
-      10_000,
+    const pullRes = await transfers.handle(
+      new Request(`${pullTicket.url}/archive`, {
+        headers: { authorization: `Bearer ${pullTicket.token}` },
+      }),
     );
+    expect(pullRes.status).toBe(200);
+    expect(new Uint8Array(await pullRes.arrayBuffer())).toEqual(sampleArchive);
 
-    let savedPlans = 0;
-    let savedDeliverables = 0;
-    const turnSession: DurableTurnSession = {
-      citySite: "https://city.example",
-      jobId: job.id,
-      city: CITY,
+    const pushTicket = transfers.issueWorkspacePush({
+      jobId: "ag_xfer_1",
       asker: COORD_1,
       owner: CITY,
-      slot: "main",
-      think: true,
-      stepCap: 10,
-      tokenCap: 20_000,
-      defaultStepTokens: 4_000,
-      signal: new AbortController().signal,
-      stepsUsed: 0,
-      tokensUsed: 0,
-      onPlanUpdated: (steps) => {
-        savedPlans += steps.length;
-        store.updateJob(job.id, { plan: steps, updatedAt: 40_100 });
-      },
-      onDeliverableAdded: (dlv) => {
-        savedDeliverables += 1;
-        store.updateJob(job.id, { deliverables: [dlv], updatedAt: 40_200 });
-      },
-    };
-
-    const parkedRes = await durableRunner.runTurn({
-      accounting,
-      sandbox,
-      sandboxTimeoutMs: 10_000,
-      store,
-      session: turnSession,
-      systemPrompt: "You are the Operations Clerk.",
-      prompt: "Publish pi notice",
-      timeoutMs: 15_000,
+      gateUrl,
     });
+    const pushedBytes = new Uint8Array([9, 8, 7]);
+    const pushRes = await transfers.handle(
+      new Request(`${pushTicket.url}/archive`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${pushTicket.token}`,
+          "content-type": "application/octet-stream",
+          "x-pol-sha256": sha256HexOf(pushedBytes),
+        },
+        body: pushedBytes,
+      }),
+    );
+    expect(pushRes.status).toBe(200);
+    expect(pushTicket.takeArchive()).toEqual(pushedBytes);
 
-    expect(parkedRes.parkedApproval?.question).toEqual({
-      callId: "call_q1",
-      prompt: "Pin notice?",
-      options: ["Pin", "Unpinned"],
+    const jobScoped = transfers.issueWorkspacePull({
+      jobId: "ag_xfer_2",
+      asker: COORD_1,
+      owner: CITY,
+      archive: sampleArchive,
+      gateUrl,
     });
-
-    delete turnSession.parkedApproval;
-    const resumedRes = await durableRunner.runTurn({
-      accounting,
-      sandbox,
-      sandboxTimeoutMs: 10_000,
-      store,
-      session: turnSession,
-      systemPrompt: "You are the Operations Clerk.",
-      prompt: "Owner answered your question: Pin",
-      timeoutMs: 15_000,
-    });
-
-    expect(resumedRes.error).toBeUndefined();
-    expect(resumedRes.text).toBe("Completed inside pi-durable.");
-    expect(lastEnvOut).toContain("POL_CITY=https://city.example");
-    expect(lastEnvOut).not.toContain("POL_LOCAL=");
-    expect(savedPlans).toBe(1);
-    expect(savedDeliverables).toBe(1);
-    expect(meter.used(CITY)).toBe(0);
-    expect(meter.used(COORD_1)).toBe(190);
-
-    const updatedJob = store.getJob(job.id);
-    expect(updatedJob?.deliverables.length).toBe(1);
-    expect(updatedJob?.deliverables[0]?.blobs?.[0]?.mime).toBe("image/svg+xml");
+    transfers.revokeJob("ag_xfer_2");
+    const afterRevoke = await transfers.handle(
+      new Request(`${jobScoped.url}/archive`, {
+        headers: { authorization: `Bearer ${jobScoped.token}` },
+      }),
+    );
+    expect(afterRevoke.status).toBe(401);
   } finally {
-    await durableRunner.close();
-    await sandbox.dispose?.();
-    store.close();
-    storage.close();
     rmSync(dir, { recursive: true, force: true });
-    rmSync(vmRoot, { recursive: true, force: true });
   }
-}, 30_000);
+});
 
 test("propose_actions emits plugin_actions deliverables with automatic checkpoints, stages /workspace/.pol/plugins.json, and ignores legacy tainted: true without locking VM egress", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-actions-"));

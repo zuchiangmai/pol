@@ -24,7 +24,6 @@ import {
 } from "@pol/zu";
 import { expect, onTestFinished, test } from "vitest";
 import { agentMeter, Config } from "../src/agent.ts";
-import type { AgentChatAnswer, AgentChatRequest } from "../src/loop.ts";
 import { createSandboxExecutionEnv } from "../src/pi-env.ts";
 import {
   bridgePolToolsToDurable,
@@ -35,6 +34,7 @@ import {
   PolWorkspaceDoc,
 } from "../src/pi-extensions.ts";
 import { createPolPiModels, POL_PI_PROVIDER_ID } from "../src/pi-models.ts";
+import type { AgentChatAnswer, AgentChatRequest } from "../src/runner.ts";
 import { createPiVm } from "../src/testing.ts";
 import type { AgentTool, ToolRunContext } from "../src/tools.ts";
 
@@ -189,7 +189,7 @@ test("bridgePolToolsToDurable executes private record reads and subsequent web_s
 
   const bridged = bridgePolToolsToDurable({
     tools,
-    buildContext: (sessionKey, _convId, _meta, nowMs, signal): ToolRunContext => ({
+    buildContext: (sessionKey, _convId, _callId, _approved, _meta, nowMs, signal): ToolRunContext => ({
       jobId: sessionKey,
       city: CITY,
       asker: ALICE,
@@ -384,7 +384,7 @@ test("PolGovernanceExtension parks approval-gated calls across process restart a
           name: "pol.publish",
           tools: bridgePolToolsToDurable({
             tools: [publishTool],
-            buildContext: (sessionKey, _convId, meta, at, signal): ToolRunContext => ({
+            buildContext: (sessionKey, _convId, _callId, _approved, meta, at, signal): ToolRunContext => ({
               jobId: sessionKey,
               city: meta?.city ?? liveCityDid,
               asker: meta?.asker ?? ALICE,
@@ -517,7 +517,7 @@ test("tool_search discovers deferred Pol app tools on demand, codemode orchestra
         tools: bridgePolToolsToDurable({
           tools: deferredTools,
           deferPredicate: () => true,
-          buildContext: (sessionKey, _convId, _meta, nowMs, signal): ToolRunContext => ({
+          buildContext: (sessionKey, _convId, _callId, _approved, _meta, nowMs, signal): ToolRunContext => ({
             jobId: sessionKey,
             city: CITY,
             asker: ALICE,
@@ -602,9 +602,9 @@ test("tool_search discovers deferred Pol app tools on demand, codemode orchestra
     const settled = await sub.wait(BACKGROUND_CONTEXT);
     expect(settled.status).toBe("done");
 
-    expect(offeredToolsPerTurn[0]).not.toContain("events_list_upcoming");
-    expect(offeredToolsPerTurn[1]).toContain("events_list_upcoming");
-    expect(offeredToolsPerTurn[1]).toContain("archive_count_notes");
+    expect(offeredToolsPerTurn[0]).not.toContain("pol_events_list_upcoming");
+    expect(offeredToolsPerTurn[1]).toContain("pol_events_list_upcoming");
+    expect(offeredToolsPerTurn[1]).toContain("pol_archive_count_notes");
     expect(yieldChecks).toBe(2);
     expect(meter.used(ALICE)).toBe(195);
 

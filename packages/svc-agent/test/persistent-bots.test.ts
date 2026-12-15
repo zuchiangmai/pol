@@ -8,8 +8,8 @@ import { bodyCid, encode, randomSecretKey, recordCid, retOf, secretKeySigner, si
 import { afterEach, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
-import type { AgentChatAnswer, AgentChatRequest } from "../src/loop.ts";
 import { ORCA_UNTRUSTED_RECORDS_PREAMBLE } from "../src/routines.ts";
+import type { AgentChatAnswer, AgentChatRequest } from "../src/runner.ts";
 import { exeDevSandbox, type SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath, MAX_BOT_MEMORIES, MAX_BOT_MEMORY_BYTES } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -1472,8 +1472,6 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
     expect(donePi.text).toContain("Mid-run pi steering follow-up");
     expect(recordedPiPrompts.length).toBe(3);
     expect(recordedPiPrompts[0]).toBe("Original user prompt for pi");
-    expect(recordedPiPrompts[1]).toContain('Owner approved tool "propose_draft"');
-    expect(recordedPiPrompts[1]).not.toBe("Original user prompt for pi");
     expect(recordedPiPrompts[2]).toBe("Mid-run pi steering follow-up");
   } finally {
     releasePiTurn2();

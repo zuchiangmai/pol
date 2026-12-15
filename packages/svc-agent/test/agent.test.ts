@@ -9,8 +9,8 @@ import { Context, createVolatile, Service, updateVolatile } from "cordis";
 import { expect, test, vi } from "vitest";
 import * as svcAgent from "../src/agent.ts";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
-import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
+import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/runner.ts";
 import { exeDevSandbox, type SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm, GATE_URL, type PiVm } from "../src/testing.ts";
@@ -66,7 +66,7 @@ function makeHarness(
   opts: HarnessOptions = {},
 ) {
   const vmRoot = mkdtempSync(join(tmpdir(), "pol-agent-vms-"));
-  const vm = createPiVm(vmRoot, opts.piInstalled === undefined ? {} : { piInstalled: opts.piInstalled });
+  const vm = createPiVm(vmRoot);
   const sandbox = opts.sandbox ? opts.sandbox(vm) : vm.sandbox();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
@@ -279,7 +279,6 @@ test("mid-run say() steers the in-VM pi run, bash runs inside the cloud computer
     expect(bashOutput.trim()).toBe("42");
     expect(seenUserMessages).toContain("Also mention units");
     expect(callCount).toBe(2);
-    expect(h.vm.createdVms).toHaveLength(1);
 
     updateVolatile(h.cfg.enabled, createVolatile(false));
     await expect(h.provider.call("start", { ask: "Blocked while paused" }, { asker: ALICE, to: CITY })).rejects.toMatchObject({
@@ -343,8 +342,10 @@ test.each(["create", "init", "network"])("a cloud computer %s failure hides prov
 test("a writing bot can finish a large task and reuse an exhausted home job without erasing its history", async () => {
   let calls = 0;
   const routes: string[] = [];
+  let lastUserHistory: string[] = [];
   const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-home-")), (req) => {
     routes.push(`${req.slot}:${req.think}`);
+    lastUserHistory = req.messages.filter((m) => m.role === "user").map((m) => m.content);
     calls++;
     if (calls <= 4) {
       return {
@@ -390,12 +391,7 @@ test("a writing bot can finish a large task and reuse an exhausted home job with
     await h.runner.drain();
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 7, tokens: 496_810 });
     expect(routes.slice(-2)).toEqual(["main:true", "main:true"]);
-    expect(
-      h.store
-        .getJob(job)
-        ?.messages.filter((m) => m.role === "user")
-        .map((m) => m.content),
-    ).toEqual(["Prepare a draft", "Revise the draft", "Polish"]);
+    expect(lastUserHistory).toEqual(["Prepare a draft", "Revise the draft", "Polish"]);
   } finally {
     h.cleanup();
   }

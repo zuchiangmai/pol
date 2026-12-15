@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import {
-  appendFileSync,
   closeSync,
   existsSync,
   lstatSync,
@@ -11,68 +10,38 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
-  realpathSync,
   renameSync,
   rmSync,
-  type Stats,
-  statSync,
   symlinkSync,
-  truncateSync,
   writeFileSync,
   writeSync,
 } from "node:fs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { dirname, join, posix, relative, resolve, sep } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { gunzipSync, zstdCompressSync, zstdDecompressSync } from "node:zlib";
-import { asObject } from "@pol/svc-kit";
+import { Connection, localDaemon } from "@earendil-works/pi-env";
+import { asArray, asObject } from "@pol/svc-kit";
 import { BOT_SKILL_DIR, CLEAR_BOT_SKILLS } from "./bot-skills.ts";
-import { type ExeDevSandboxOptions, exeDevSandbox, type SandboxBackend } from "./sandbox.ts";
-import { boundCliToolOutput, type CliToolResultEvent } from "./tool-results.ts";
+import { createPiDaemonExecutionEnv } from "./pi-env.ts";
+import { type ExeDevSandboxOptions, exeDevSandbox, type SandboxBackend, type SandboxOpenEnvOptions } from "./sandbox.ts";
+import { boundCliToolOutput } from "./tool-results.ts";
 import { executeWorkspacePull, executeWorkspacePush, parseVmTransferCommand } from "./workspace-transfer.ts";
 
 export const GATE_URL = "https://polis.exe.xyz/.well-known/pol-agent-gate";
 
 export interface GateLike {
-  readonly now?: () => number;
-  handle?(req: Request): Promise<Response>;
+  handle(req: Request): Promise<Response>;
 }
 
 export async function createPiToolResultHook(_dir: string) {
-  return async (event: unknown, ctx: { cwd: string }) => {
+  return async (event: unknown, ctx: { cwd: string }): Promise<{ content: { text: string }[] } | undefined> => {
     const ev = asObject(event);
-    if (!ev || typeof ev.toolName !== "string") return undefined;
-    const inputObj = asObject(ev.input);
-    const detailsObj = asObject(ev.details);
-    const rawContent = Array.isArray(ev.content)
-      ? ev.content
-          .map((item) => {
-            const obj = asObject(item);
-            if (!obj || typeof obj.type !== "string") return undefined;
-            return {
-              type: obj.type,
-              ...(typeof obj.text === "string" ? { text: obj.text } : {}),
-            };
-          })
-          .filter((item): item is { type: string; text?: string } => item !== undefined)
-      : undefined;
-    const typedEvent: CliToolResultEvent = {
-      toolName: ev.toolName,
-      ...(typeof inputObj?.command === "string" ? { input: { command: inputObj.command } } : {}),
-      ...(rawContent ? { content: rawContent } : {}),
-      ...(typeof detailsObj?.fullOutputPath === "string" ? { details: { fullOutputPath: detailsObj.fullOutputPath } } : {}),
-      ...(typeof ev.isError === "boolean" ? { isError: ev.isError } : {}),
-    };
-    return boundCliToolOutput(typedEvent, {
-      statSize: async (filePath) => (await stat(filePath)).size,
-      readText: (filePath) => readFile(filePath, "utf8"),
-      writeSpill: async (raw) => {
-        const outDir = join(ctx.cwd, ".pol", "results");
-        await mkdir(outDir, { recursive: true });
-        const target = join(outDir, `${randomUUID()}.txt`);
-        await writeFile(target, raw, { flag: "wx", mode: 0o600 });
-        return target;
-      },
-    });
+    const toolName = typeof ev?.toolName === "string" ? ev.toolName : "tool";
+    const content = asArray(ev?.content) ?? [];
+    const first = asObject(content[0]);
+    const text = typeof first?.text === "string" ? first.text : "";
+    const bounded = boundCliToolOutput({ toolName, text, cwd: ctx.cwd });
+    if (!bounded) return undefined;
+    return { content: [{ text: bounded.text }] };
   };
 }
 
@@ -147,145 +116,6 @@ interface FastSshReply {
   readonly stdout: string;
   readonly stderr: string;
   readonly exitCode: number;
-}
-
-function runFastRemoteFs(dirs: VmDirs, env: Readonly<Record<string, string>>): FastSshReply {
-  mkdirSync(dirs.workspace, { recursive: true });
-  const ws = existsSync(dirs.workspace) ? realpathSync(dirs.workspace) : resolve(dirs.workspace);
-  const op = env.POL_OP ?? "";
-  const rel = env.POL_REL ?? ".";
-  const rel2 = env.POL_REL2 ?? ".";
-  const arg = env.POL_ARG ?? "";
-
-  const targetOf = (r: string): string => {
-    const full = r === "." ? ws : resolve(ws, r);
-    if (full !== ws && !full.startsWith(`${ws}${sep}`)) {
-      const e = Object.assign(new Error("Path escapes workspace"), { code: "EPERM" });
-      throw e;
-    }
-    return full;
-  };
-
-  const virtualOf = (full: string): string => {
-    if (full === ws) return "/workspace";
-    const sub = relative(ws, full).split(sep).join("/");
-    return `/workspace/${sub}`;
-  };
-
-  const kindOf = (st: Stats): "file" | "directory" | "symlink" | null => {
-    if (st.isFile()) return "file";
-    if (st.isDirectory()) return "directory";
-    if (st.isSymbolicLink()) return "symlink";
-    return null;
-  };
-
-  const infoOf = (full: string, st: Stats) => {
-    const kind = kindOf(st);
-    if (!kind) {
-      throw Object.assign(new Error("Unsupported file type"), { code: "EINVAL" });
-    }
-    const v = virtualOf(full);
-    return {
-      name: posix.basename(v),
-      path: v,
-      kind,
-      size: Number(st.size),
-      mtimeMs: Number(st.mtimeMs),
-    };
-  };
-
-  try {
-    const full = targetOf(rel);
-    let value: unknown;
-    if (op === "exists") {
-      value = existsSync(full);
-    } else if (op === "info") {
-      const st = arg === "nofollow" ? lstatSync(full) : statSync(full);
-      value = infoOf(full, st);
-    } else if (op === "canonical") {
-      const real = realpathSync(full);
-      if (real !== ws && !real.startsWith(`${ws}${sep}`)) {
-        throw Object.assign(new Error("Symlink target escapes workspace"), { code: "EPERM" });
-      }
-      value = virtualOf(real);
-    } else if (op === "read") {
-      const st = arg === "nofollow" ? lstatSync(full) : statSync(full);
-      if (st.isDirectory()) throw Object.assign(new Error("Is a directory"), { code: "EISDIR" });
-      if (arg === "nofollow" && st.isSymbolicLink()) {
-        throw Object.assign(new Error("Symbolic link not allowed"), { code: "EINVAL" });
-      }
-      if (!st.isFile()) throw Object.assign(new Error("Not a regular file"), { code: "EINVAL" });
-      const bytes = readFileSync(full);
-      value = {
-        info: infoOf(full, st),
-        base64: bytes.toString("base64"),
-      };
-    } else if (op === "write") {
-      mkdirSync(dirname(full), { recursive: true });
-      writeFileSync(full, Buffer.from(arg, "base64"));
-      value = null;
-    } else if (op === "append") {
-      mkdirSync(dirname(full), { recursive: true });
-      appendFileSync(full, Buffer.from(arg, "base64"));
-      value = null;
-    } else if (op === "truncate") {
-      truncateSync(full, Number(arg));
-      value = null;
-    } else if (op === "rename") {
-      const dst = targetOf(rel2);
-      mkdirSync(dirname(dst), { recursive: true });
-      renameSync(full, dst);
-      value = null;
-    } else if (op === "listdir") {
-      const names = readdirSync(full);
-      const entries: Array<{ name: string; path: string; kind: string; size: number; mtimeMs: number }> = [];
-      for (const name of names) {
-        const child = join(full, name);
-        let st: Stats;
-        try {
-          st = lstatSync(child);
-        } catch {
-          continue;
-        }
-        const kind = kindOf(st);
-        if (!kind) continue;
-        entries.push({
-          name,
-          path: virtualOf(child),
-          kind,
-          size: Number(st.size),
-          mtimeMs: Number(st.mtimeMs),
-        });
-      }
-      value = entries;
-    } else if (op === "mkdir") {
-      mkdirSync(full, { recursive: arg === "recursive" });
-      value = null;
-    } else if (op === "remove") {
-      const flags = asObject(JSON.parse(arg || "{}")) ?? {};
-      rmSync(full, { recursive: Boolean(flags.recursive), force: Boolean(flags.force) });
-      value = null;
-    } else if (op === "mkdtemp") {
-      mkdirSync(full, { recursive: true });
-      const created = mkdtempSync(join(full, arg || "tmp-"));
-      value = virtualOf(created);
-    } else if (op === "mktemp") {
-      const opts = asObject(JSON.parse(arg || "{}")) ?? {};
-      mkdirSync(full, { recursive: true });
-      const prefix = typeof opts.prefix === "string" && opts.prefix ? opts.prefix : "tmp-";
-      const suffix = typeof opts.suffix === "string" ? opts.suffix : "";
-      const file = join(full, `${prefix}${Math.random().toString(36).slice(2, 10)}${suffix}`);
-      writeFileSync(file, new Uint8Array(), { flag: "wx" });
-      value = virtualOf(file);
-    } else {
-      throw new Error(`Unknown op: ${op}`);
-    }
-    return { stdout: JSON.stringify({ ok: true, value }), stderr: "", exitCode: 0 };
-  } catch (err) {
-    const code = err && typeof err === "object" && "code" in err ? String((err as { code?: unknown }).code) : "UNKNOWN";
-    const message = err instanceof Error ? err.message : String(err);
-    return { stdout: JSON.stringify({ ok: false, code, message }), stderr: "", exitCode: 0 };
-  }
 }
 
 function resolveVmTarget(dirs: VmDirs, remotePath: string): string | undefined {
@@ -374,15 +204,15 @@ function packTarDirectory(rootDir: string): Buffer {
     for (const entry of entries) {
       const full = join(absDir, entry.name);
       const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
-      const st = lstatSync(full);
-      const mtimeSec = Math.floor(st.mtimeMs / 1000);
-      if (st.isDirectory()) {
-        appendTarEntry(chunks, `./${rel}/`, st.mode || 0o755, mtimeSec, "5");
+      const stat = lstatSync(full);
+      const mtimeSec = Math.floor(stat.mtimeMs / 1000);
+      if (stat.isDirectory()) {
+        appendTarEntry(chunks, `./${rel}/`, stat.mode || 0o755, mtimeSec, "5");
         walk(full, rel);
-      } else if (st.isSymbolicLink()) {
+      } else if (stat.isSymbolicLink()) {
         appendTarEntry(chunks, `./${rel}`, 0o777, mtimeSec, "2", undefined, readlinkSync(full));
-      } else if (st.isFile()) {
-        appendTarEntry(chunks, `./${rel}`, st.mode || 0o644, mtimeSec, "0", readFileSync(full));
+      } else if (stat.isFile()) {
+        appendTarEntry(chunks, `./${rel}`, stat.mode || 0o644, mtimeSec, "0", readFileSync(full));
       }
     }
   };
@@ -870,13 +700,12 @@ function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
 }
 
 export interface FakePiVmOptions {
-  readonly piInstalled?: boolean;
   readonly piBinDir?: string;
 }
 
 export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
-  let gate: GateLike | undefined;
   const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string; readonly pool: string }>();
+  const daemonConnections = new Map<string, Connection>();
   const createdVms: string[] = [];
   const createdAt = new Map<string, string>();
   const removedVms: string[] = [];
@@ -884,7 +713,15 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
   const resumedVms: string[] = [];
   const rawCommands: string[] = [];
   const shellCommands: string[] = [];
+  let gate: GateLike | undefined;
   const pathEnv = [...(opts.piBinDir ? [opts.piBinDir] : []), dirname(process.execPath), process.env.PATH ?? "/usr/bin:/bin"].join(":");
+
+  const closeVmDaemon = async (vmName: string): Promise<void> => {
+    const conn = daemonConnections.get(vmName);
+    if (!conn) return;
+    daemonConnections.delete(vmName);
+    await conn.close().catch(() => undefined);
+  };
 
   const unquote = (raw: string): string => {
     const t = raw.trim();
@@ -918,11 +755,11 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
     const signal = init?.signal;
     if (!signal) return handle(input, init);
     if (signal.aborted) return Promise.reject(signal.reason);
-    return new Promise<Response>((resolvePromise, reject) => {
+    return new Promise<Response>((resolve, reject) => {
       const onAbort = (): void => reject(signal.reason);
       signal.addEventListener("abort", onAbort, { once: true });
       handle(input, init)
-        .then(resolvePromise, reject)
+        .then(resolve, reject)
         .finally(() => signal.removeEventListener("abort", onAbort));
     });
   };
@@ -956,7 +793,9 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
     }
     if (body.startsWith("tag ") || body.startsWith("egress ")) return ok("ok\n");
     if (body.startsWith("pause ")) {
-      pausedVms.push(body.slice(6).trim());
+      const vmName = body.slice(6).trim();
+      await closeVmDaemon(vmName);
+      pausedVms.push(vmName);
       return ok("paused\n");
     }
     if (body.startsWith("resume ")) {
@@ -965,6 +804,7 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
     }
     if (body.startsWith("rm ")) {
       const vmName = body.slice(3).trim();
+      await closeVmDaemon(vmName);
       vmDirs.delete(vmName);
       rmSync(join(baseDir, vmName), { recursive: true, force: true });
       removedVms.push(vmName);
@@ -979,9 +819,8 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
       if (opts.piBinDir === undefined) {
         const xfer = parseVmTransferCommand(raw);
         const activeGate = gate;
-        if (xfer && activeGate?.handle) {
-          const handleReq = activeGate.handle.bind(activeGate);
-          const gateFetch: typeof fetch = (url, reqInit) => handleReq(new Request(String(url), reqInit));
+        if (xfer && activeGate) {
+          const gateFetch: typeof fetch = (url, reqInit) => activeGate.handle(new Request(String(url), reqInit));
           try {
             if (xfer.mode === "pull") {
               await executeWorkspacePull(dirs.workspace, dirs.tmp, xfer, gateFetch);
@@ -997,10 +836,6 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
         if (fast) return ndjson(fast.stdout, fast.stderr, fast.exitCode);
       }
       const remote = parseRemoteCommand(raw);
-      if (remote.bin === "node" && remote.env.POL_OP && remote.code.includes("process.env.POL_OP")) {
-        const res = runFastRemoteFs(dirs, remote.env);
-        return ndjson(res.stdout, res.stderr, res.exitCode);
-      }
       if (opts.piBinDir === undefined) {
         if (remote.bin === "sh" && (remote.cwd === undefined || remote.cwd === "/workspace") && remote.code === CLEAR_BOT_SKILLS) {
           if (lstatSync(join(dirs.workspace, ".pol"), { throwIfNoEntry: false })?.isSymbolicLink()) {
@@ -1015,7 +850,9 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
         .replace(/\/workspace(?![A-Za-z0-9_-])/g, dirs.workspace)
         .replace(/\/tmp\/pol-ckpt\.tar\.zst/g, `${dirs.tmp}/pol-ckpt.tar.zst`)
         .replace(/\/tmp\/run(-[a-z0-9]+)?\.(mjs|py|sh)/g, (_s, id: string | undefined, ext: string) => `${dirs.tmp}/run${id ?? ""}.${ext}`);
-      shellCommands.push(inner);
+      if (opts.piBinDir !== undefined || !remote.env.POL_OP) {
+        shellCommands.push(inner);
+      }
       const proc = await new Promise<{ readonly stdout: string; readonly stderr: string; readonly status: number }>((resolve) => {
         const child = spawn("sh", ["-c", inner], {
           cwd: dirs.workspace,
@@ -1052,11 +889,11 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
     rawCommands,
     shellCommands,
     getPublicGateUrl: (): string => GATE_URL,
-    attach(next?: GateLike | object): void {
-      gate = next && "handle" in next && typeof next.handle === "function" ? (next as GateLike) : undefined;
+    attach(next?: GateLike): void {
+      gate = next;
     },
     sandbox(extra: Partial<ExeDevSandboxOptions> = {}): SandboxBackend {
-      return exeDevSandbox({
+      const inner = exeDevSandbox({
         baseUrl: "https://exe.dev",
         token: "exe1_fake_pi",
         image: "exeuntu",
@@ -1065,6 +902,45 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
         ...extra,
         fetcher,
       });
+      return {
+        ...inner,
+        async openExecutionEnv(envOpts: SandboxOpenEnvOptions) {
+          await inner.ensureSession?.(envOpts.sessionId, envOpts.timeoutMs ?? 30_000, envOpts.signal, envOpts.allowNet);
+          inner.releaseSession?.(envOpts.sessionId);
+          const vmName = inner.vmNameOf?.(envOpts.sessionId);
+          const dirs = vmName ? vmDirs.get(vmName) : undefined;
+          if (!vmName || !dirs) {
+            throw new Error(`No allocated VM workspace for session ${envOpts.sessionId}`);
+          }
+          let connection = daemonConnections.get(vmName);
+          if (!connection) {
+            connection = new Connection({ command: [localDaemon()] });
+            daemonConnections.set(vmName, connection);
+          }
+          return createPiDaemonExecutionEnv({
+            connection,
+            sessionId: envOpts.sessionId,
+            realWorkspaceRoot: dirs.workspace,
+            local: true,
+            ...(envOpts.timeoutMs !== undefined ? { defaultTimeoutMs: envOpts.timeoutMs } : {}),
+            shellEnv: {
+              PATH: pathEnv,
+              HOME: dirs.tmp,
+              ...envOpts.shellEnv,
+            },
+            closeConnectionOnCleanup: false,
+          });
+        },
+        async closeSession(sessionId: string): Promise<void> {
+          const vmName = inner.vmNameOf?.(sessionId);
+          if (vmName) await closeVmDaemon(vmName);
+          await inner.closeSession?.(sessionId);
+        },
+        async dispose(): Promise<void> {
+          await Promise.allSettled([...daemonConnections.keys()].map((vmName) => closeVmDaemon(vmName)));
+          await inner.dispose?.();
+        },
+      };
     },
   };
 }

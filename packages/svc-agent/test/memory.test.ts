@@ -94,8 +94,8 @@ test("two related requirements survive a common opening, with or without punctua
   try {
     for (const prefix of ["稿件：", "用户希望每场社群公开活动结束后都要单独交付"]) {
       const fact = { ...scope, bot: prefix, topic: "Report", now: 1 };
-      const one = store.saveMemory({ ...fact, text: prefix + "一份图文稿" });
-      const two = store.saveMemory({ ...fact, text: prefix + "一份 PPT 加转录" });
+      const one = store.saveMemory({ ...fact, text: `${prefix}一份图文稿` });
+      const two = store.saveMemory({ ...fact, text: `${prefix}一份 PPT 加转录` });
       expect(one.id).not.toBe(two.id);
       expect(store.saveMemory({ ...fact, topic: "report", text: two.text }).id).toBe(two.id);
       expect(store.countMemories(scope.city, scope.owner, prefix.trim())).toBe(2);
@@ -111,7 +111,7 @@ test("neither a full memory nor one oversized preference can displace approved s
   try {
     store.saveMemory({ ...scope, ...skillCard(skill), skill, now: 1 });
     for (let i = 0; i < MAX_BOT_MEMORIES; i++) {
-      store.saveMemory({ ...scope, topic: "Topic " + i, text: "Fact " + i, now: i + 2 });
+      store.saveMemory({ ...scope, topic: `Topic ${i}`, text: `Fact ${i}`, now: i + 2 });
     }
     expect(read()).toHaveLength(MAX_BOT_MEMORIES);
     expect(read().find((row) => row.skill)?.skill).toEqual(skill);

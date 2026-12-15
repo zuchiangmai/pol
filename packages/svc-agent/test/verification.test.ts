@@ -6,7 +6,7 @@ import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { bodyCid, Cid, encode, RAW, randomSecretKey, recordCid, secretKeySigner, signRecord } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
-import type { AgentChatAnswer } from "../src/loop.ts";
+import type { AgentChatAnswer } from "../src/pi-models.ts";
 import { type AgentEventRow, AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
@@ -282,17 +282,17 @@ test("a declared goal survives replay and rejects downgrades on the same run", (
     store.close();
     rmSync(root, { recursive: true, force: true });
   });
-  const { job } = store.createJob({ city, asker, ask: "Redacta tres artículos.", slot: "main", think: false, messages: [], now: 100 });
-  const lease = store.inbox.claim(job.id, 101, () => 102);
-  if (!lease) throw new Error("Missing lease");
-  store.inbox.dispatch(lease, 102);
+  const { job } = store.createJob({ city, asker, ask: "Redacta tres artículos.", slot: "main", think: false, now: 100 });
+  if (!job.taskId) throw new Error("Missing taskId");
+  store.updateJob(job.id, { state: "running", updatedAt: 102 });
+  const scope1 = { jobId: job.id, taskId: job.taskId, version: job.taskVersion };
   const goal = { kind: "draft", count: 3, expected: "post_article", illustrated: true, sourced: true };
-  const first = store.receipts.declare(lease, goal);
+  const first = store.receipts.declare(scope1, goal);
   store.appendEvent(job.id, "plan", { steps: [] }, 103);
-  expect(store.receipts.declare(lease, goal)).toEqual(first);
+  expect(store.receipts.declare(scope1, goal)).toEqual(first);
   const second = new AgentStore(path);
   try {
-    expect(second.receipts.evidence(lease)).toMatchObject({ goal, events: [{ kind: "plan" }] });
+    expect(second.receipts.evidence(scope1)).toMatchObject({ goal, events: [{ kind: "plan" }] });
   } finally {
     second.close();
   }
@@ -306,17 +306,16 @@ test("a declared goal survives replay and rejects downgrades on the same run", (
     { ...goal, sourced: false },
     { ...goal, version: 1 },
   ]) {
-    expect(() => store.receipts.declare(lease, invalid)).toThrow();
+    expect(() => store.receipts.declare(scope1, invalid)).toThrow();
   }
-  expect(store.receipts.evidence(lease).goal).toEqual(goal);
-  store.inbox.acknowledge(lease, 104);
-  store.inbox.enqueue({ jobId: job.id, asker, prompt: "改成一篇，纯文字。", at: 105 }, "steer");
-  expect(() => store.receipts.declare(lease, goal)).toThrow(/changed/);
-  store.inbox.dispatch(lease, 106);
+  expect(store.receipts.evidence(scope1).goal).toEqual(goal);
+  const v2 = store.receipts.beginTurn({ jobId: job.id, taskId: job.taskId, prompt: "改成一篇，纯文字。" });
+  expect(() => store.receipts.declare(scope1, goal)).toThrow(/changed/);
+  const scope2 = { jobId: job.id, taskId: job.taskId, version: v2 };
   const corrected = { ...goal, count: 1, illustrated: false };
-  expect(store.receipts.declare(lease, corrected).version).toBeGreaterThan(first.version);
-  store.inbox.relinquish(lease);
-  expect(() => store.receipts.declare(lease, corrected)).toThrow(/expired/);
+  expect(store.receipts.declare(scope2, corrected).version).toBeGreaterThan(first.version);
+  store.updateJob(job.id, { state: "done", updatedAt: 107 });
+  expect(() => store.receipts.declare(scope2, corrected)).toThrow(/active task/);
 });
 
 test("restoring a draft checkpoint without a verified final answer keeps it unfinished", async () => {

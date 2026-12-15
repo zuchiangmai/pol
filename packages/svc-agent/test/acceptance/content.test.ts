@@ -27,7 +27,7 @@ async function seed(storage: Storage) {
     const body = { title, text: "Volunteers tested a shift rota and invited feedback.", kind: "talk" };
     const cid = bodyCid(body);
     const header = await signRecord(
-      { by: asker, to: city, type: "arc/item", key: "session-" + i, at: 100 + i, prev: [], body: cid },
+      { by: asker, to: city, type: "arc/item", key: `session-${i}`, at: 100 + i, prev: [], body: cid },
       signer,
     );
     storage.write(() => {
@@ -38,7 +38,7 @@ async function seed(storage: Storage) {
 }
 
 function action(step: number, name: string, args: Record<string, unknown>) {
-  return { id: "call_" + step + "_" + name, type: "function", function: { name: "pol_" + name, arguments: JSON.stringify(args) } };
+  return { id: `call_${step}_${name}`, type: "function", function: { name: `pol_${name}`, arguments: JSON.stringify(args) } };
 }
 
 function plan(step: number) {
@@ -48,14 +48,14 @@ function plan(step: number) {
   const title = titles[i];
   const picture = pictures[i];
   if (!title || !picture) return [];
-  const key = "session-" + i;
+  const key = `session-${i}`;
   if (step % 2 === 1)
     return [
       action(step, "get_record", { by: asker, type: "arc/item", key }),
-      action(step, "draw_illustration", { prompt: "The people behind " + title, aspect: "16:9" }),
+      action(step, "draw_illustration", { prompt: `The people behind ${title}`, aspect: "16:9" }),
     ];
   const blocks = [
-    { kind: "paragraph", text: title + " volunteers tested a shift rota and invited feedback. Source " + asker + "/arc/item/" + key },
+    { kind: "paragraph", text: `${title} volunteers tested a shift rota and invited feedback. Source ${asker}/arc/item/${key}` },
     { kind: "image", cid: Cid.of(RAW, picture).toString(), mime: "image/png", caption: title },
   ];
   return [action(step, "deliver_draft", { kind: "post_article", title, summary: title, body: { title, blocks } })];
@@ -108,17 +108,17 @@ test("a city bot finishes three personal drafts after a fallback, a remount and 
       if (body?.prompt) {
         const picture = pictures[images++];
         if (!picture) throw new Error("Extra image request.");
-        const id = "img-" + images;
+        const id = `img-${images}`;
         invoice.push({ provider: "openrouter", receipt: id, micros: 12000 });
         return Response.json({ id, data: [{ b64_json: picture.toString("base64") }], usage: { cost: 0.012 } });
       }
       const calls = plan(++step);
       if (step === 3) {
-        const messages = (asArray(body?.messages) ?? []).filter((m) => asObject(m)?.role === "user");
+        const messages = (asArray(body?.messages) ?? []).filter((m) => asObject(m)?.role === "user" || asObject(m)?.role === "tool");
         expect(JSON.stringify(messages)).toContain("Use field notes");
       }
       const message = calls.length ? { content: "", tool_calls: calls } : { content: "Three illustrated articles are ready for review." };
-      const id = "step-" + step;
+      const id = `step-${step}`;
       invoice.push({ provider: body?.model === "deepseek-flash" ? "deepseek" : "openrouter", receipt: id, micros: 22 });
       return Response.json({
         id,
@@ -218,7 +218,7 @@ test("a city bot finishes three personal drafts after a fallback, a remount and 
     const draft = asObject(drafts[i]);
     expect(draft?.title).toBe(titles[i]);
     const blocks = asArray(asObject(JSON.parse(String(draft?.body)))?.blocks);
-    expect(asObject(blocks?.[0])?.text).toContain("session-" + i);
+    expect(asObject(blocks?.[0])?.text).toContain(`session-${i}`);
     const cid = Cid.of(RAW, picture);
     expect(asObject(blocks?.[1])?.cid).toBe(cid.toString());
     expect(blobSize(root, cid)).toBe(picture.length);

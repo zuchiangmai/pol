@@ -1,9 +1,9 @@
 import { RECAP_BOT, RECAP_TASK_PREFIX, recapDelay } from "@pol/app-kit";
 import type { Storage } from "@pol/host";
 import { editorialInstructions } from "./editorial-skills.ts";
-import type { AgentRunner } from "./loop.ts";
 import { nextRecap, type RecapOptions, recapVersion } from "./recap-sources.ts";
 import type { RoutineTickOutcome } from "./routines.ts";
+import type { AgentRunner } from "./runner.ts";
 import type { AgentRoutineRow, AgentStore } from "./store.ts";
 
 export interface RecapRoutineContext {

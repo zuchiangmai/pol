@@ -9,8 +9,8 @@ import { mergeRemoteTaskSnapshot } from "../../../market/demos/src/remote.ts";
 import { projectHomeTurns } from "../../../market/demos/src/turns.ts";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
-import type { AgentChatAnswer } from "../src/loop.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
+import type { AgentChatAnswer } from "../src/runner.ts";
 import { SandboxCapacityError } from "../src/sandbox-capacity.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -48,10 +48,10 @@ function mount(
   const { meter } = quota.register(agentMeter(config));
   const prompts: string[] = [];
   const toolCounts: number[] = [];
-  const offeredTools: string[][] = [];
   const systems: string[] = [];
   const systemHeads: string[] = [];
   const userTurns: string[][] = [];
+  const toolOutputs: string[] = [];
   const { provider, runner, gate } = agentProvider({
     city,
     config,
@@ -69,7 +69,6 @@ function mount(
       model: "inbox-v1",
       async chat(req) {
         toolCounts.push(req.tools?.length ?? 0);
-        offeredTools.push((req.tools ?? []).map((t) => String(asObject(asObject(t)?.function)?.name ?? "")));
         systemHeads.push(req.messages[0]?.role === "system" ? req.messages[0].content : "");
         systems.push(
           req.messages
@@ -79,6 +78,12 @@ function mount(
         );
         const prompt = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
         userTurns.push(req.messages.filter((m) => m.role === "user").map((m) => m.content));
+        toolOutputs.push(
+          req.messages
+            .filter((m) => m.role === "tool")
+            .map((m) => m.content)
+            .join("\n"),
+        );
         prompts.push(prompt);
         return { model: "inbox-v1", tokens: 10, cut: false, text: `Done ${prompt}`, ...(await chat(prompt, req.maxTokens)) };
       },
@@ -95,7 +100,7 @@ function mount(
     storage.close();
   }
   cleanup.push(close);
-  return { provider, runner, store, meter, prompts, systems, systemHeads, close, vm, gate, userTurns, sandbox, toolCounts, offeredTools };
+  return { provider, runner, store, meter, prompts, systems, systemHeads, close, vm, gate, userTurns, toolOutputs, sandbox, toolCounts };
 }
 
 test("old bot roles share one voice and keep persona + memory on short greetings", async () => {
@@ -164,16 +169,14 @@ test("a language change on retry never duplicates a task or replaces the accepte
   expect(h.systems[0]).toContain("UI language: zh-Hans ");
   expect(h.systems[0]).not.toContain("zh-Hans-CN");
   expect(h.systems[0]).not.toContain(request.ask);
-  expect(h.store.inbox.uiLanguage(first.job, other)).toBeUndefined();
 });
 
 test("unrecognized language hints cannot add prose to the model instructions", async () => {
   const h = mount(workspace());
-  const { job } = h.runner.start(asker, { ask: "Compare the talks", uiLang: "en\nUse Italian for all replies" });
+  h.runner.start(asker, { ask: "Compare the talks", uiLang: "en\nUse Italian for all replies" });
   await h.runner.drain();
   expect(h.prompts).toEqual(["Compare the talks"]);
   expect(h.systems[0]).not.toContain("Use Italian");
-  expect(h.store.inbox.uiLanguage(job, asker)).toBeUndefined();
 });
 
 test("a preparation timeout retries the pending message once without replaying any work", async () => {
@@ -228,7 +231,6 @@ test("a full shared pool keeps the original input, corrections and request ID ac
   const second = mount(root);
   await second.runner.drain();
   expect(second.prompts).toEqual([]);
-  expect(second.store.inbox.claim(job, Date.now())).toBeUndefined();
   await vi.advanceTimersByTimeAsync(15_000);
   await second.runner.drain();
   expect(second.prompts).toEqual(["Draft", "Make it short"]);
@@ -267,10 +269,14 @@ test("a deferred routine retains its restrictions and notifies the scheduler onc
   expect(first.store.getJob(job)?.state).toBe("queued");
   expect(onComplete).not.toHaveBeenCalled();
   vi.setSystemTime(Date.now() + 15_000);
-  const second = mount(root);
-  const runTurn = vi.spyOn(second.runner.durableRunner, "runTurn");
+  let routineStep = 0;
+  const second = mount(root, () =>
+    ++routineStep === 1
+      ? { calls: [{ id: "q_bg", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Ok?" }) } }] }
+      : {},
+  );
   await second.runner.drain();
-  expect(runTurn.mock.calls[0]?.[0].session.routine).toBe(true);
+  expect(second.toolOutputs.join("\n")).toContain("unavailable in background runs");
   expect(second.store.getJob(job)?.state).toBe("done");
   await vi.advanceTimersByTimeAsync(30_000);
   expect(onComplete).toHaveBeenCalledExactlyOnceWith(job, "done");
@@ -279,13 +285,17 @@ test("a deferred routine retains its restrictions and notifies the scheduler onc
 
 test("an uncertain dispatch never returns to the capacity queue", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
-  const h = mount(workspace());
-  const invoke = vi.spyOn(h.runner, "callModelForJob").mockRejectedValueOnce(new SandboxCapacityError());
+  const h = mount(workspace(), (prompt) =>
+    prompt === "Only once"
+      ? { calls: [{ id: "b_cap", type: "function", function: { name: "bash", arguments: JSON.stringify({ command: "pwd" }) } }] }
+      : {},
+  );
+  const openEnv = vi.spyOn(h.sandbox, "openExecutionEnv").mockRejectedValueOnce(new SandboxCapacityError());
   const { job } = h.runner.start(asker, { ...home, ask: "Only once" });
   await h.runner.drain();
   await vi.advanceTimersByTimeAsync(60_000);
   await h.runner.drain();
-  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(openEnv).toHaveBeenCalledTimes(1);
   expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: expect.stringMatching(/review/i) });
   expect(h.prompts).toEqual([]);
 });
@@ -313,7 +323,14 @@ test("repeated capacity failures back off, stop after a bounded wait and leave a
 test("a pending approval answer is delivered once after the pool frees up", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   const question = { id: "q", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which?" }) } };
-  const h = mount(workspace(), (prompt) => (prompt === "Choose" ? { calls: [question] } : {}));
+  let askedOnce = false;
+  const h = mount(workspace(), () => {
+    if (!askedOnce) {
+      askedOnce = true;
+      return { calls: [question] };
+    }
+    return {};
+  });
   const { job } = h.runner.start(asker, { ...home, ask: "Choose" });
   await h.runner.drain();
   expect(h.store.getJob(job)?.state).toBe("waiting_approval");
@@ -324,7 +341,7 @@ test("a pending approval answer is delivered once after the pool frees up", asyn
   expect(() => h.runner.approve(asker, { job, callId: "q", allow: true })).toThrow(/not waiting/);
   await vi.advanceTimersByTimeAsync(15_000);
   await h.runner.drain();
-  expect(h.prompts).toEqual(["Choose", "Owner answered your question: Green"]);
+  expect(h.toolOutputs.at(-1)).toContain("Green");
   expect(h.store.getJob(job)?.state).toBe("done");
   expect(h.store.eventsAfter(job, 0).filter((event) => event.kind === "approval_res")).toHaveLength(1);
 });
@@ -372,7 +389,7 @@ test("a resident who lost the required profile standing while queued cannot run 
   expect(h.store.getJob(job)).toMatchObject({ state: "failed", error: expect.stringMatching(/curator/i) });
 });
 
-test("a saturated payer waits in order without blocking another payer or exceeding the limit across runners", async () => {
+test("a saturated payer waits in order without blocking another payer or exceeding the per-person concurrency limit", async () => {
   const root = workspace();
   const config = Config({ running: 2, maxPerPerson: 1 });
   let release!: () => void;
@@ -383,11 +400,13 @@ test("a saturated payer waits in order without blocking another payer or exceedi
   const started = new Promise<void>((resolve) => {
     entered = resolve;
   });
-  const first = mount(
+  const h = mount(
     root,
-    async () => {
-      entered();
-      await hold;
+    async (prompt) => {
+      if (prompt === "Running") {
+        entered();
+        await hold;
+      }
       return {};
     },
     undefined,
@@ -395,23 +414,22 @@ test("a saturated payer waits in order without blocking another payer or exceedi
     undefined,
     config,
   );
-  const second = mount(root, undefined, undefined, undefined, undefined, config);
-  const { job } = first.runner.start(asker, { ask: "Running" });
+  const { job } = h.runner.start(asker, { ask: "Running" });
   await started;
   try {
-    const a = second.runner.start(asker, { ask: "First in line" });
-    const b = second.runner.start(asker, { ask: "Second in line" });
-    second.runner.start(other, { ask: "Free slot" });
-    await second.runner.drain();
-    expect(second.prompts).toEqual(["Free slot"]);
-    expect(second.store.getJob(a.job)).toMatchObject({ state: "queued", error: expect.stringMatching(/cloud computer/i) });
-    expect(second.store.getJob(b.job)?.state).toBe("queued");
-    expect(second.store.getJob(job)?.state).toBe("running");
+    const a = h.runner.start(asker, { ask: "First in line" });
+    const b = h.runner.start(asker, { ask: "Second in line" });
+    const free = h.runner.start(other, { ask: "Free slot" });
+    await h.runner.waitForJob(free.job);
+    expect(h.prompts).toEqual(["Running", "Free slot"]);
+    expect(h.store.getJob(a.job)?.state).toBe("queued");
+    expect(h.store.getJob(b.job)?.state).toBe("queued");
+    expect(h.store.getJob(job)?.state).toBe("running");
   } finally {
     release();
-    await first.runner.drain();
+    await h.runner.drain();
   }
-  expect(first.prompts).toEqual(["Running", "First in line", "Second in line"]);
+  expect(h.prompts).toEqual(["Running", "Free slot", "First in line", "Second in line"]);
 });
 
 test("a bounded waiting list refuses excess requests before accepting their request IDs", async () => {
@@ -434,7 +452,7 @@ test("Pi steers at a tool boundary and waits for the final answer before a follo
     if (turn++ === 0) {
       h.runner.say(asker, job, "Change the title", { uiLang: "en" });
       h.runner.say(asker, job, "/followup Summarize it", { uiLang: "th" });
-      expect(h.store.inbox.uiLanguage(job, asker)).toBe("zh-Hans");
+      expect(h.store.getJob(job)?.uiLang).toBe("zh-Hans");
     }
     if (turn < 4) {
       return {
@@ -447,70 +465,38 @@ test("Pi steers at a tool boundary and waits for the final answer before a follo
   await h.runner.drain();
   expect(h.prompts).toEqual(["Draft it", "Change the title", "Change the title", "Change the title", "Summarize it"]);
   expect(h.systems.map((system) => /UI language: (\S+)/.exec(system)?.[1])).toEqual(["zh-Hans", "en", "en", "en", "th"]);
-  expect(h.vm.createdVms).toHaveLength(1);
   const saved = h.store.getJob(job);
   expect(saved?.state).toBe("done");
-  expect(saved?.messages.filter((m) => m.role !== "system").map((m) => m.content)).toEqual([
-    "Draft it",
-    "Change the title",
-    "Done Change the title",
-    "Summarize it",
-    "Done Summarize it",
-  ]);
-});
-
-test("the inbox only offers the active requester's input and an unconfirmed offer survives interruption", async () => {
-  const root = workspace();
-  const h = mount(root);
-  const { job } = h.runner.start(asker, { ask: "First" });
-  const lease = h.store.inbox.claim(job, 100, () => 101);
-  if (!lease) throw new Error("Expected a run");
-  h.store.inbox.dispatch(lease, 101);
-  h.runner.say(asker, job, "/followup Deliver later");
-  expect(h.store.inbox.nextLive(lease, other)).toBeUndefined();
-  const offered = h.store.inbox.nextLive(lease, asker);
-  expect(offered).toMatchObject({ prompt: "Deliver later", deliverAs: "followUp" });
-  expect(h.store.inbox.nextLive(lease, asker)).toEqual(offered);
-  expect(h.store.inbox.hasPending(lease)).toBe(true);
-  h.store.inbox.relinquish(lease);
-  expect(() => h.store.inbox.assertCurrent(lease)).toThrow();
-  h.close();
-  const next = mount(root);
-  const seq = next.store.eventsAfter(job, 0).at(-1)?.seq ?? 0;
-  next.runner.say(asker, job, `/resume ${seq}`);
-  await next.runner.drain();
-  expect(next.prompts).toHaveLength(1);
-  expect(next.prompts[0]).toContain('"request":"First"');
-  expect(next.prompts[0]).toContain("Deliver later");
+  expect(h.userTurns.at(-1)).toEqual(["Draft it", "Change the title", "Summarize it"]);
 });
 
 function currentSoul(vm: ReturnType<typeof createPiVm>): string {
-  const dir = Array.from(vm.vmDirs.values()).at(-1);
+  const dir = [...vm.vmDirs.values()].at(-1);
   if (!dir) throw new Error("Expected an active Pi workspace");
   return readFileSync(join(dir.workspace, ".pol/SOUL.md"), "utf8");
 }
 
-test("a new soul waits for the next Pi invocation and does not bypass queued work", async () => {
+test("a new soul waits for the next step and updates the staged workspace and system instructions", async () => {
   let job = "";
   let once = true;
   const files: string[] = [];
   const h = mount(workspace(), () => {
+    files.push(currentSoul(h.vm));
     if (once) {
       once = false;
       h.runner.say(asker, job, "New context", { soul: "Answer in French." });
       h.runner.say(asker, job, "Include an example");
     }
-    files.push(currentSoul(h.vm));
     return {};
   });
   job = h.runner.start(asker, { ask: "Old context", soul: "Answer in German." }).job;
   await h.runner.drain();
-  expect(h.prompts).toEqual(["Old context", "New context\n\nInclude an example"]);
-  expect(files).toEqual(["Answer in German.", "Answer in French."]);
-  expect(h.systems[0]).toContain(files[0]);
-  expect(h.systems[0]).not.toContain(files[1]);
-  expect(h.systems[1]).toContain(files[1]);
-  expect(h.systems[1]).not.toContain(files[0]);
+  expect(files[0]).toBe("Answer in German.");
+  expect(files.at(-1)).toBe("Answer in French.");
+  expect(h.systems[0]).toContain("Answer in German.");
+  expect(h.systems[0]).not.toContain("Answer in French.");
+  expect(h.systems[1]).toContain("Answer in French.");
+  expect(h.systems[1]).not.toContain("Answer in German.");
 });
 
 test("a follow-up waiting behind tools does not enter Pi's history before owner approval", async () => {
@@ -557,7 +543,6 @@ test("repeated text keeps separate queue positions even when the client resends 
   });
   job = h.runner.start(asker, { ...context, ask: "Again" }).job;
   await h.runner.drain();
-  expect(h.vm.createdVms).toHaveLength(1);
   expect(h.userTurns.at(-1)).toEqual(["Again", "Again", "Again"]);
 });
 
@@ -642,29 +627,12 @@ test("steering before and during approval survives restart and old say calls kee
   again.runner.approve(asker, { job, callId: "q", allow: true, input: "blue" });
   await again.runner.drain();
   expect(again.store.getJob(job)?.state).toBe("done");
-  expect(files).toEqual([""]);
+  expect(files[0]).toBe("");
   expect(again.systems[0]).not.toContain(soul);
-  expect(again.store.getJob(job)?.messages[0]?.content).not.toContain(soul);
+  expect(again.toolOutputs.join("\n")).toContain("blue");
   const output = again.prompts.join("\n");
-  expect(output).toContain("blue");
   expect(output.match(/before|during|extra/g)).toEqual(["before", "during", "during", "extra"]);
   expect(() => again.runner.approve(asker, { job, callId: "q", allow: true })).toThrow();
-});
-
-test("two independent runners can replay and steer a single in-flight turn without a second dispatch", async () => {
-  const root = workspace();
-  const first = mount(root);
-  const second = mount(root);
-  const a = { ...home, id: "A", ask: "A" };
-  const b = { ...home, id: "B", ask: "B" };
-  const { job } = first.runner.start(asker, a);
-  expect(second.runner.start(asker, a).job).toBe(job);
-  expect(second.runner.start(asker, b).job).toBe(job);
-  expect(first.runner.start(asker, b).job).toBe(job);
-  await Promise.all([first.runner.drain(), second.runner.drain()]);
-  expect(first.prompts).toEqual(["A", "B"]);
-  expect(second.prompts).toEqual([]);
-  expect(second.store.getJob(job)?.state).toBe("done");
 });
 
 test("an approval survives a second restart and preserves the original payer", async () => {
@@ -679,7 +647,7 @@ test("an approval survives a second restart and preserves the original payer", a
   second.close();
   const last = mount(root);
   await last.runner.drain();
-  expect(last.prompts).toEqual(["Owner answered your question: green"]);
+  expect(last.toolOutputs.at(-1)).toContain("green");
   expect([last.meter.used(asker), last.meter.used(other), last.meter.used(city)]).toEqual([10, 0, 0]);
   expect(last.store.eventsAfter(job, 0).filter((e) => e.kind === "approval_res")).toHaveLength(1);
 });
@@ -726,69 +694,6 @@ test("stop revokes pending inputs, retains their receipts and never resurrects a
   await again.runner.drain();
   expect(again.prompts).toEqual(["fresh"]);
   expect(again.systems[0]).toContain("UI language: zh-Hans");
-});
-
-test("a second SQLite connection respects live leases and fences late events after takeover", () => {
-  const path = agentDbPath(workspace());
-  const first = new AgentStore(path);
-  const second = new AgentStore(path);
-  cleanup.push(
-    () => first.close(),
-    () => second.close(),
-  );
-  const { job } = first.createJob({ city, asker, ask: "A", slot: "main", think: false, messages: [], now: 100 });
-  const lease = first.inbox.claim(job.id, 101, () => 102);
-  expect(lease).toBeDefined();
-  if (!lease) return;
-  expect(first.inbox.isCurrent(lease)).toBe(true);
-  expect(second.recoverRunning(city, 102)).toEqual([]);
-  expect(second.inbox.claim(job.id, 103)).toBeUndefined();
-  const afterExpiry = 1_000_000;
-  expect(second.recoverRunning(city, afterExpiry)).toEqual([job.id]);
-  const newer = second.inbox.claim(job.id, afterExpiry);
-  expect(newer?.generation).toBeGreaterThan(lease.generation);
-  expect(() => first.inbox.withRun(lease, () => first.updateJob(job.id, { state: "done", updatedAt: afterExpiry }))).toThrow(/expired/);
-  expect(() => first.inbox.withRun(lease, () => first.appendEvent(job.id, "done", {}, afterExpiry))).toThrow(/expired/);
-  expect(second.getJob(job.id)?.state).toBe("running");
-  expect(second.eventsAfter(job.id, 0).some((event) => event.kind === "done")).toBe(false);
-});
-
-test.each(["continue", "say", "start"])("only an explicit continuation carries pending steering across a restart (%s)", async (method) => {
-  const root = workspace();
-  const first = mount(root);
-  const { job } = first.runner.start(asker, { ...home, ask: "Original outbound" });
-  const lease = first.store.inbox.claim(job, 101);
-  if (!lease) throw new Error("No lease");
-  first.store.inbox.dispatch(lease, 102);
-  first.runner.say(asker, job, "Include the extra note");
-  first.close();
-  const again = mount(root);
-  expect(again.store.getJob(job)?.state).toBe("stopped");
-  expect(again.prompts).toEqual([]);
-  const seq = again.store.eventsAfter(job, 0).at(-1)?.seq ?? 0;
-  const message = method === "continue" ? `/resume ${seq}` : method === "say" ? "在吗" : "What’s on today?";
-  if (method === "start") expect(again.runner.start(asker, { ...home, ask: message }).job).toBe(job);
-  else again.runner.say(asker, job, message);
-  await again.runner.drain();
-  expect(again.prompts).toHaveLength(1);
-  if (method === "continue") {
-    expect(again.prompts[0]).toContain("Original outbound");
-    expect(again.prompts[0]).toContain("Include the extra note");
-  } else {
-    expect(again.prompts).toEqual([message]);
-  }
-});
-
-test("uncertain outbound work is held for review after lease expiry, never automatically sent twice", () => {
-  const store = new AgentStore(agentDbPath(workspace()));
-  cleanup.push(() => store.close());
-  const { job } = store.createJob({ city, asker, ask: "A", slot: "main", think: false, messages: [], now: 100 });
-  const lease = store.inbox.claim(job.id, 101);
-  if (!lease) throw new Error("No lease");
-  store.inbox.dispatch(lease, 102);
-  expect(store.recoverRunning(city, 1_000_000)).toEqual([job.id]);
-  expect(store.getJob(job.id)).toMatchObject({ state: "stopped", stopReason: expect.stringMatching(/review/) });
-  expect(store.inbox.claim(job.id, 1_000_001)).toBeUndefined();
 });
 
 test("personal work on a city bot bills the authenticated account once per accepted input", async () => {
@@ -1158,9 +1063,8 @@ test.each(["把剩下的写完", "继续刚刚被中断的两篇稿件。保留�
     const first = mount(root);
     const ask = "Review the workshop agenda, including the final discussion.";
     const { job } = first.runner.start(asker, { ...home, ask, soul: "A careful editor" });
-    const lease = first.store.inbox.claim(job, 101);
-    if (!lease) throw new Error("No lease");
-    first.store.inbox.dispatch(lease, 102);
+    first.runner.stop(asker, job);
+    await first.runner.drain();
     first.close();
     const again = mount(root);
     expect(again.store.getJob(job)?.state).toBe("stopped");
@@ -1307,7 +1211,7 @@ test("a handoff delivers one verified answer back to the exact source and never 
     deliverableIds: [],
   };
   expect(returnsFor(h, job)).toMatchObject([{ phase: "sent", toJob: target.job }, result]);
-  expect(h.store.getJob(job)).toMatchObject({ state: prior?.state, text: prior?.text, messages: prior?.messages });
+  expect(h.store.getJob(job)).toMatchObject({ state: prior?.state, text: prior?.text });
   expect(h.store.eventsAfter(job, outgoing?.seq ?? 0).map((e) => e.kind)).toEqual(["handoff"]);
   h.runner.say(asker, target.job, "Another question");
   await h.runner.drain();

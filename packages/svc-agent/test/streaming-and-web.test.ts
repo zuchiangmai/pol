@@ -6,7 +6,6 @@ import { asArray, asObject, CityServiceHub, KeyState, memoryQuota } from "@pol/s
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
 import { agentMeter, agentProvider, Config, openAiCompleter } from "../src/agent.ts";
-import type { DurableTurnSession } from "../src/pi-runner.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -454,7 +453,6 @@ test("web_search and web_fetch return structured citations when web capability i
       ask: "Cap check",
       slot: "main",
       think: false,
-      messages: [{ role: "user", content: "Cap check" }],
       now: 15_500,
     });
     const capTool = tools.get("web_search");
@@ -476,21 +474,6 @@ test("web_search and web_fetch return structured citations when web capability i
     expect(searchCalls.length - beforeCount).toBe(MAX_WEB_CALLS_PER_RUN);
     await expect(fetchTool.execute({ url: "https://zuzalu.city/specs/zu" }, capCtx)).rejects.toThrow("outbound web call limit");
     expect(fetchCalls.length).toBe(1);
-    const dummySession: DurableTurnSession = {
-      jobId: capJob.id,
-      city: CITY,
-      asker: ALICE,
-      owner: ALICE,
-      slot: "main",
-      think: false,
-      stepCap: 8,
-      tokenCap: 10_000,
-      defaultStepTokens: 1_000,
-      signal: new AbortController().signal,
-      stepsUsed: 0,
-      tokensUsed: 0,
-    };
-    expect(dummySession.slot).toBe("main");
   } finally {
     if (prevWebEnv === undefined) delete process.env.POL_WEB;
     else process.env.POL_WEB = prevWebEnv;
@@ -544,7 +527,7 @@ test("capability profile without web (operations default) strips web_search and 
       async chat(req) {
         turn += 1;
         if (turn === 1) {
-          exposedToolNames = ((req.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name);
+          exposedToolNames = (req.tools ?? []).map((t) => t.function.name);
           return {
             text: "",
             model: "mock-ops",
@@ -594,8 +577,8 @@ test("capability profile without web (operations default) strips web_search and 
     expect(exposedToolNames).not.toContain("pol_web_fetch");
 
     expect(blockedReplies.length).toBe(2);
-    expect(blockedReplies[0]).toContain("Tool web_search not found");
-    expect(blockedReplies[1]).toContain("Tool web_fetch not found");
+    expect(blockedReplies[0]).toMatch(/Tool web_search (?:not found|is not available)/);
+    expect(blockedReplies[1]).toMatch(/Tool web_fetch (?:not found|is not available)/);
     expect(outboundCount).toBe(0);
   } finally {
     runner.dispose();

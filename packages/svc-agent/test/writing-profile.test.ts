@@ -216,10 +216,11 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
     const [workspace] = [...vm.vmDirs.values()].map((d) => d.workspace);
     expect(readFileSync(join(workspace ?? "", "inputs", "talk.md"), "utf8")).toContain("UNIQUE_TAIL_MARKER_53KB");
 
-    const secondReqMessages = seenRequests[1]!.body.messages as Array<{ role: string; content: string; tool_call_id?: string }>;
+    const secondReqMessages = seenRequests[1]?.body.messages as Array<{ role: string; content: string; tool_call_id?: string }>;
     const artToolReply = secondReqMessages.find((m) => m.role === "tool" && m.tool_call_id === "try_art");
     const embassyToolReply = secondReqMessages.find((m) => m.role === "tool" && m.tool_call_id === "try_embassy");
-    expect(artToolReply?.content).toContain("Tool draw_illustration not found");
+    expect(sentTools).not.toContain("pol_draw_illustration");
+    expect(artToolReply?.content).toMatch(/Tool draw_illustration (not found|is not available)/);
     expect(embassyToolReply?.content).toContain("plugin embassy is not granted");
     expect(vm.shellCommands).toEqual([]);
   } finally {
@@ -510,7 +511,7 @@ test("writing offers pictures on demand, respecting the current task, city and a
   async function start(ask: string, uses?: string[]) {
     const before = offered.length;
     const started = runner.start(COORD, {
-      id: "run-" + before,
+      id: `run-${before}`,
       bot: "content",
       continueBot: true,
       role: "editor",

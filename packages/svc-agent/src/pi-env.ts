@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { posix } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { posix, resolve } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import {
   type BinaryReader,
@@ -12,8 +13,12 @@ import {
   type FileErrorCode,
   type FileInfo,
   type FileKind,
+  type FileListing,
+  type FileSearch,
+  type FileSearchOptions,
   type FileWatcher,
   LineScanner,
+  type ListFilesOptions,
   ok,
   type Result,
   type ShellExecOptions,
@@ -21,6 +26,7 @@ import {
   type TextLineReader,
   type WatchTarget,
 } from "@earendil-works/pi-durable/env";
+import { Connection, localDaemon, RemoteExecutionEnv, type SshConnectOptions, sshConnection } from "@earendil-works/pi-env";
 import type { SandboxBackend } from "./sandbox.ts";
 
 export const WORKSPACE_ROOT = "/workspace";
@@ -32,7 +38,18 @@ export interface SandboxExecutionEnvOptions {
   readonly defaultTimeoutMs?: number | (() => number);
   readonly maxOutputBytes?: number;
   readonly allowNet?: () => boolean;
-  readonly defaultEnv?: () => Readonly<Record<string, string>>;
+  readonly shellEnv?: Readonly<Record<string, string>>;
+}
+
+export interface PiDaemonExecutionEnvOptions {
+  readonly connection: Connection;
+  readonly sessionId: string;
+  readonly realWorkspaceRoot: string;
+  readonly local?: boolean;
+  readonly cwd?: string;
+  readonly defaultTimeoutMs?: number | (() => number);
+  readonly shellEnv?: Readonly<Record<string, string>>;
+  readonly closeConnectionOnCleanup?: boolean;
 }
 
 function readTimeoutMs(raw: number | (() => number) | undefined): number {
@@ -57,6 +74,430 @@ function normalizeWorkspacePath(
   }
   const relPath = resolved === WORKSPACE_ROOT ? "." : resolved.slice(WORKSPACE_ROOT.length + 1);
   return ok({ virtualPath: resolved, relPath });
+}
+
+function normalizePosixRoot(root: string, local: boolean): string {
+  const clean = local ? resolve(existsSync(root) ? realpathSync(root) : root) : posix.normalize(root);
+  return clean.length > 1 ? clean.replace(/\/+$/, "") : clean;
+}
+
+export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions): ExecutionEnv {
+  const local = options.local === true;
+  const realRoot = normalizePosixRoot(options.realWorkspaceRoot, local);
+  let currentCwd = options.cwd?.startsWith(WORKSPACE_ROOT) ? posix.normalize(options.cwd) : WORKSPACE_ROOT;
+
+  const toReal = (relPath: string): string => (relPath === "." ? realRoot : `${realRoot}/${relPath}`);
+
+  const toVirtual = (realPath: string): string | undefined => {
+    const clean = realPath.length > 1 ? realPath.replace(/\/+$/, "") : realPath;
+    if (clean === realRoot) return WORKSPACE_ROOT;
+    if (clean.startsWith(`${realRoot}/`)) {
+      return `${WORKSPACE_ROOT}/${clean.slice(realRoot.length + 1)}`;
+    }
+    return undefined;
+  };
+
+  const mapInfo = (info: FileInfo): FileInfo => {
+    const v = toVirtual(info.path) ?? `${WORKSPACE_ROOT}/${info.name}`;
+    return {
+      ...info,
+      name: posix.basename(v),
+      path: v,
+    };
+  };
+
+  const remote = new RemoteExecutionEnv({
+    connection: options.connection,
+    id: `pi-env:${options.sessionId}`,
+    cwd: realRoot,
+    ...(options.shellEnv ? { shellEnv: { ...options.shellEnv } } : {}),
+  });
+
+  const checkCanonicalInside = async (realPath: string, virtualPath: string, context: Context): Promise<Result<string, FileError>> => {
+    const canon = await remote.canonicalPath(realPath, context);
+    if (!canon.ok) return canon;
+    const mapped = toVirtual(canon.value);
+    if (!mapped) {
+      return err(new FileError("permission_denied", "Symlink target escapes workspace", virtualPath));
+    }
+    return ok(mapped);
+  };
+
+  const env: ExecutionEnv = {
+    id: `pi-env:${options.sessionId}`,
+    get cwd() {
+      return currentCwd;
+    },
+    set cwd(next: string) {
+      const norm = normalizeWorkspacePath(currentCwd, next);
+      if (norm.ok) {
+        currentCwd = norm.value.virtualPath;
+        remote.cwd = toReal(norm.value.relPath);
+      }
+    },
+
+    async absolutePath(rawPath: string, context: Context): Promise<Result<string, FileError>> {
+      if (context.abortSignal?.aborted) return err(new FileError("aborted", "Operation aborted", rawPath));
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      return norm.ok ? ok(norm.value.virtualPath) : norm;
+    },
+
+    async joinPath(parts: string[], context: Context): Promise<Result<string, FileError>> {
+      if (context.abortSignal?.aborted) return err(new FileError("aborted", "Operation aborted"));
+      if (parts.length === 0) return ok(currentCwd);
+      const joined = parts[0]?.startsWith("/") ? posix.join(...parts) : posix.resolve(currentCwd, posix.join(...parts));
+      const norm = normalizeWorkspacePath(currentCwd, joined);
+      return norm.ok ? ok(norm.value.virtualPath) : err(new FileError("permission_denied", `Joined path escapes ${WORKSPACE_ROOT}`));
+    },
+
+    async readTextFile(rawPath: string, context: Context): Promise<Result<string, FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      const real = toReal(norm.value.relPath);
+      const checked = await checkCanonicalInside(real, norm.value.virtualPath, context);
+      if (!checked.ok) return checked;
+      return remote.readTextFile(real, context);
+    },
+
+    async readBinaryFile(rawPath: string, context: Context): Promise<Result<Uint8Array, FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      const real = toReal(norm.value.relPath);
+      const checked = await checkCanonicalInside(real, norm.value.virtualPath, context);
+      if (!checked.ok) return checked;
+      return remote.readBinaryFile(real, context);
+    },
+
+    async openBinaryReader(
+      rawPath: string,
+      readerOpts: { noFollow?: boolean } | undefined,
+      context: Context,
+    ): Promise<Result<BinaryReader, FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      const real = toReal(norm.value.relPath);
+      if (!readerOpts?.noFollow) {
+        const checked = await checkCanonicalInside(real, norm.value.virtualPath, context);
+        if (!checked.ok) return checked;
+      }
+      const opened = await remote.openBinaryReader(real, readerOpts, context);
+      if (!opened.ok) return opened;
+      const reader = opened.value;
+      return ok({
+        async info(ctx: Context) {
+          const infoRes = await reader.info(ctx);
+          return infoRes.ok ? ok(mapInfo(infoRes.value)) : infoRes;
+        },
+        read: (offset, length, ctx) => reader.read(offset, length, ctx),
+        scanLines: (scanOpts, ctx) => reader.scanLines(scanOpts, ctx),
+        close: (ctx) => reader.close(ctx),
+      });
+    },
+
+    async openTextLineReader(rawPath: string, context: Context): Promise<Result<TextLineReader, FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      const real = toReal(norm.value.relPath);
+      const checked = await checkCanonicalInside(real, norm.value.virtualPath, context);
+      if (!checked.ok) return checked;
+      return remote.openTextLineReader(real, context);
+    },
+
+    async readTextLines(
+      rawPath: string,
+      lineOpts: { maxLines?: number } | undefined,
+      context: Context,
+    ): Promise<Result<string[], FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      const real = toReal(norm.value.relPath);
+      const checked = await checkCanonicalInside(real, norm.value.virtualPath, context);
+      if (!checked.ok) return checked;
+      return remote.readTextLines(real, lineOpts, context);
+    },
+
+    async writeFile(rawPath: string, content: string | Uint8Array, context: Context): Promise<Result<void, FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      if (norm.value.relPath === ".") {
+        return err(new FileError("is_directory", "Cannot overwrite workspace root directory", norm.value.virtualPath));
+      }
+      const real = toReal(norm.value.relPath);
+      const parentVirtual = posix.dirname(norm.value.virtualPath);
+      const parentNorm = normalizeWorkspacePath(currentCwd, parentVirtual);
+      if (!parentNorm.ok) return parentNorm;
+      const parentReal = toReal(parentNorm.value.relPath);
+      const mkRes = await remote.createDir(parentReal, { recursive: true }, context);
+      if (!mkRes.ok) return mkRes;
+      const parentCheck = await checkCanonicalInside(parentReal, parentNorm.value.virtualPath, context);
+      if (!parentCheck.ok) return parentCheck;
+      return remote.writeFile(real, content, context);
+    },
+
+    async appendFile(rawPath: string, content: string | Uint8Array, context: Context): Promise<Result<void, FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      if (norm.value.relPath === ".") {
+        return err(new FileError("is_directory", "Cannot append to workspace root directory", norm.value.virtualPath));
+      }
+      const real = toReal(norm.value.relPath);
+      const parentReal = toReal(posix.dirname(norm.value.relPath));
+      const mkRes = await remote.createDir(parentReal, { recursive: true }, context);
+      if (!mkRes.ok) return mkRes;
+      return remote.appendFile(real, content, context);
+    },
+
+    async truncateFile(rawPath: string, size: number, context: Context): Promise<Result<void, FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      return remote.truncateFile(toReal(norm.value.relPath), size, context);
+    },
+
+    async flushFile(rawPath: string, context: Context): Promise<Result<void, FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      return remote.flushFile(toReal(norm.value.relPath), context);
+    },
+
+    async flushDir(rawPath: string, context: Context): Promise<Result<void, FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      return remote.flushDir(toReal(norm.value.relPath), context);
+    },
+
+    async renameFile(sourcePath: string, destinationPath: string, context: Context): Promise<Result<void, FileError>> {
+      const src = normalizeWorkspacePath(currentCwd, sourcePath);
+      if (!src.ok) return src;
+      const dst = normalizeWorkspacePath(currentCwd, destinationPath);
+      if (!dst.ok) return dst;
+      const dstParent = toReal(posix.dirname(dst.value.relPath));
+      const mkRes = await remote.createDir(dstParent, { recursive: true }, context);
+      if (!mkRes.ok) return mkRes;
+      return remote.renameFile(toReal(src.value.relPath), toReal(dst.value.relPath), context);
+    },
+
+    async fileInfo(rawPath: string, context: Context): Promise<Result<FileInfo, FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      const res = await remote.fileInfo(toReal(norm.value.relPath), context);
+      return res.ok ? ok(mapInfo(res.value)) : res;
+    },
+
+    async listDir(rawPath: string, context: Context): Promise<Result<FileInfo[], FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      const res = await remote.listDir(toReal(norm.value.relPath), context);
+      return res.ok ? ok(res.value.map(mapInfo)) : res;
+    },
+
+    async listFiles(rawPath: string, listOpts: ListFilesOptions | undefined, context: Context): Promise<Result<FileListing, FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      return remote.listFiles(toReal(norm.value.relPath), listOpts, context);
+    },
+
+    async openFileSearch(
+      rawPath: string,
+      searchOpts: FileSearchOptions | undefined,
+      context: Context,
+    ): Promise<Result<FileSearch, FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      return remote.openFileSearch(toReal(norm.value.relPath), searchOpts, context);
+    },
+
+    async openDirReader(rawPath: string, context: Context): Promise<Result<DirReader, FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      const opened = await remote.openDirReader(toReal(norm.value.relPath), context);
+      if (!opened.ok) return opened;
+      const reader = opened.value;
+      return ok({
+        async next(maxEntries: number, ctx: Context) {
+          const step = await reader.next(maxEntries, ctx);
+          return step.ok ? ok({ entries: step.value.entries.map(mapInfo), done: step.value.done }) : step;
+        },
+        close: (ctx) => reader.close(ctx),
+      });
+    },
+
+    async canonicalPath(rawPath: string, context: Context): Promise<Result<string, FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      return checkCanonicalInside(toReal(norm.value.relPath), norm.value.virtualPath, context);
+    },
+
+    async exists(rawPath: string, context: Context): Promise<Result<boolean, FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      return remote.exists(toReal(norm.value.relPath), context);
+    },
+
+    async createDir(rawPath: string, dirOpts: { recursive?: boolean } | undefined, context: Context): Promise<Result<void, FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      return remote.createDir(toReal(norm.value.relPath), dirOpts, context);
+    },
+
+    async remove(
+      rawPath: string,
+      rmOpts: { recursive?: boolean; force?: boolean } | undefined,
+      context: Context,
+    ): Promise<Result<void, FileError>> {
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      if (!norm.ok) return norm;
+      if (norm.value.relPath === ".") {
+        return err(new FileError("permission_denied", "Cannot remove workspace root directory", norm.value.virtualPath));
+      }
+      return remote.remove(toReal(norm.value.relPath), rmOpts, context);
+    },
+
+    async createTempDir(prefix: string | undefined, context: Context): Promise<Result<string, FileError>> {
+      const tmpRoot = toReal(".pol-tmp");
+      const mkRes = await remote.createDir(tmpRoot, { recursive: true }, context);
+      if (!mkRes.ok) return mkRes;
+      const sub = `${tmpRoot}/${prefix ?? "tmp-"}${randomUUID().slice(0, 8)}`;
+      const created = await remote.createDir(sub, { recursive: false }, context);
+      if (!created.ok) return created;
+      return ok(toVirtual(sub) ?? `${WORKSPACE_ROOT}/.pol-tmp`);
+    },
+
+    async createTempFile(fileOpts: { prefix?: string; suffix?: string } | undefined, context: Context): Promise<Result<string, FileError>> {
+      const tmpRoot = toReal(".pol-tmp");
+      const mkRes = await remote.createDir(tmpRoot, { recursive: true }, context);
+      if (!mkRes.ok) return mkRes;
+      const file = `${tmpRoot}/${fileOpts?.prefix ?? "tmp-"}${randomUUID().slice(0, 8)}${fileOpts?.suffix ?? ""}`;
+      const wrote = await remote.writeFile(file, new Uint8Array(0), context);
+      if (!wrote.ok) return wrote;
+      return ok(toVirtual(file) ?? `${WORKSPACE_ROOT}/.pol-tmp`);
+    },
+
+    async watch(
+      targets: readonly WatchTarget[],
+      onChange: (change: FileChange) => void,
+      context: Context,
+    ): Promise<Result<FileWatcher, FileError>> {
+      const mappedTargets: WatchTarget[] = [];
+      for (const target of targets) {
+        const norm = normalizeWorkspacePath(currentCwd, target.path);
+        if (!norm.ok) return norm;
+        mappedTargets.push({ ...target, path: toReal(norm.value.relPath) });
+      }
+      return remote.watch(
+        mappedTargets,
+        (change) => {
+          if (change.kind === "paths") {
+            const mappedPaths = change.paths.map((p) => toVirtual(p)).filter((p): p is string => p !== undefined);
+            if (mappedPaths.length > 0) onChange({ kind: "paths", paths: mappedPaths });
+            return;
+          }
+          onChange(change);
+        },
+        context,
+      );
+    },
+
+    async exec(
+      command: string | readonly string[],
+      execOpts: ShellExecOptions | undefined,
+      context: Context,
+    ): Promise<Result<ShellExecResult, ExecutionError>> {
+      if (context.abortSignal?.aborted) {
+        return err(new ExecutionError("aborted", "Command aborted"));
+      }
+      if (Array.isArray(command) && command.length === 0) {
+        return err(new ExecutionError("spawn_error", "Empty command array"));
+      }
+      const cwdNorm = execOpts?.cwd
+        ? normalizeWorkspacePath(currentCwd, execOpts.cwd)
+        : ok({ virtualPath: currentCwd, relPath: currentCwd === WORKSPACE_ROOT ? "." : currentCwd.slice(WORKSPACE_ROOT.length + 1) });
+      if (!cwdNorm.ok) {
+        const cause = cwdNorm.error instanceof Error ? cwdNorm.error : new Error(String(cwdNorm.error));
+        return err(new ExecutionError("spawn_error", cause.message, cause));
+      }
+      let timeoutSec: number | undefined = execOpts?.timeout;
+      if (timeoutSec !== undefined) {
+        if (!Number.isFinite(timeoutSec) || timeoutSec <= 0) {
+          return err(new ExecutionError("timeout", "Invalid timeout: must be a positive number of seconds"));
+        }
+      } else {
+        timeoutSec = Math.max(1, Math.round(readTimeoutMs(options.defaultTimeoutMs) / 1_000));
+      }
+      const rewrittenCmd =
+        local && realRoot !== WORKSPACE_ROOT && typeof command === "string"
+          ? command.replace(/\/workspace(?![A-Za-z0-9_-])/g, realRoot)
+          : command;
+      const res = await remote.exec(
+        rewrittenCmd,
+        {
+          ...execOpts,
+          cwd: toReal(cwdNorm.value.relPath),
+          timeout: timeoutSec,
+        },
+        context,
+      );
+      if (!res.ok) return res;
+      if (res.value.spillPath) {
+        const mappedSpill = toVirtual(res.value.spillPath);
+        if (mappedSpill) return ok({ ...res.value, spillPath: mappedSpill });
+      }
+      return res;
+    },
+
+    async cleanup(context: Context): Promise<void> {
+      await remote.cleanup(context);
+      if (options.closeConnectionOnCleanup) {
+        await options.connection.close();
+      }
+    },
+  };
+
+  return env;
+}
+
+export function createLocalPiDaemonEnv(options: {
+  readonly sessionId: string;
+  readonly workspaceDir: string;
+  readonly defaultTimeoutMs?: number | (() => number);
+  readonly shellEnv?: Readonly<Record<string, string>>;
+  readonly closeConnectionOnCleanup?: boolean;
+}): { readonly env: ExecutionEnv; readonly connection: Connection } {
+  const connection = new Connection({ command: [localDaemon()] });
+  const env = createPiDaemonExecutionEnv({
+    connection,
+    sessionId: options.sessionId,
+    realWorkspaceRoot: options.workspaceDir,
+    local: true,
+    ...(options.defaultTimeoutMs !== undefined ? { defaultTimeoutMs: options.defaultTimeoutMs } : {}),
+    ...(options.shellEnv ? { shellEnv: options.shellEnv } : {}),
+    closeConnectionOnCleanup: options.closeConnectionOnCleanup ?? false,
+  });
+  return { env, connection };
+}
+
+export function createSshPiDaemonEnv(
+  sshOpts: SshConnectOptions,
+  options: {
+    readonly sessionId: string;
+    readonly defaultTimeoutMs?: number | (() => number);
+    readonly shellEnv?: Readonly<Record<string, string>>;
+    readonly closeConnectionOnCleanup?: boolean;
+  },
+): { readonly env: ExecutionEnv; readonly connection: Connection } {
+  const { connection } = sshConnection({
+    binary: "/usr/local/bin/pi-env",
+    ...sshOpts,
+  });
+  const env = createPiDaemonExecutionEnv({
+    connection,
+    sessionId: options.sessionId,
+    realWorkspaceRoot: WORKSPACE_ROOT,
+    local: false,
+    ...(options.defaultTimeoutMs !== undefined ? { defaultTimeoutMs: options.defaultTimeoutMs } : {}),
+    ...(options.shellEnv ? { shellEnv: options.shellEnv } : {}),
+    closeConnectionOnCleanup: options.closeConnectionOnCleanup ?? false,
+  });
+  return { env, connection };
 }
 
 function mapNodeFsCode(code: string | undefined): FileErrorCode {
@@ -246,6 +687,18 @@ try {
   }));
 }
 `;
+
+export async function openSandboxExecutionEnv(options: SandboxExecutionEnvOptions): Promise<ExecutionEnv> {
+  if (options.sandbox.openExecutionEnv) {
+    return options.sandbox.openExecutionEnv({
+      sessionId: options.sessionId,
+      timeoutMs: readTimeoutMs(options.defaultTimeoutMs),
+      ...(options.allowNet ? { allowNet: options.allowNet() } : {}),
+      ...(options.shellEnv ? { shellEnv: options.shellEnv } : {}),
+    });
+  }
+  return createSandboxExecutionEnv(options);
+}
 
 export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): ExecutionEnv {
   const { sandbox, sessionId } = options;
@@ -508,6 +961,13 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
       return aborted ?? ok(undefined);
     },
 
+    async flushDir(rawPath: string, context: Context): Promise<Result<void, FileError>> {
+      const aborted = checkAbort(context, rawPath);
+      if (aborted) return aborted;
+      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      return norm.ok ? ok(undefined) : norm;
+    },
+
     async renameFile(sourcePath: string, destinationPath: string, context: Context): Promise<Result<void, FileError>> {
       const src = normalizeWorkspacePath(currentCwd, sourcePath);
       if (!src.ok) return src;
@@ -633,7 +1093,8 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
         ? normalizeWorkspacePath(currentCwd, execOpts.cwd)
         : ok({ virtualPath: currentCwd, relPath: "." });
       if (!cwdNorm.ok) {
-        return err(new ExecutionError("spawn_error", cwdNorm.error.message, cwdNorm.error));
+        const cause = cwdNorm.error instanceof Error ? cwdNorm.error : new Error(String(cwdNorm.error));
+        return err(new ExecutionError("spawn_error", cause.message, cause));
       }
       let timeoutMs = readTimeoutMs(options.defaultTimeoutMs);
       if (execOpts?.timeout !== undefined) {
@@ -643,10 +1104,18 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
         timeoutMs = Math.trunc(execOpts.timeout * 1_000);
       }
       const cleanEnv: Record<string, string> = {};
-      const mergedEnv = { ...(options.defaultEnv ? options.defaultEnv() : {}), ...(execOpts?.env ?? {}) };
-      for (const [k, v] of Object.entries(mergedEnv)) {
-        if (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k) && typeof v === "string") {
-          cleanEnv[k] = v;
+      if (options.shellEnv) {
+        for (const [k, v] of Object.entries(options.shellEnv)) {
+          if (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k) && typeof v === "string") {
+            cleanEnv[k] = v;
+          }
+        }
+      }
+      if (execOpts?.env) {
+        for (const [k, v] of Object.entries(execOpts.env)) {
+          if (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k) && typeof v === "string") {
+            cleanEnv[k] = v;
+          }
         }
       }
       try {

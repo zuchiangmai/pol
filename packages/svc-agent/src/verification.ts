@@ -1,10 +1,27 @@
+import { createHash } from "node:crypto";
 import { RECAP_BOT, recapDelay, recapProse } from "@pol/app-kit";
 import type { AgentDeliverableKind } from "@pol/contract/svc/agent";
 import { asArray, asObject } from "@pol/svc-kit";
-import { inputDigest } from "./inbox.ts";
 import { AgentInterruption } from "./interruption.ts";
 import type { AgentEventRow, DeliverableBlobItem, DeliverableItem } from "./store.ts";
 import { ARCHIVE_MCP_READ, ARCHIVE_READ, followsArchiveIndex, pageIsIntact } from "./tool-results.ts";
+
+function canonicalJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalJson);
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b));
+    return Object.fromEntries(entries.map(([k, v]) => [k, canonicalJson(v)]));
+  }
+  return value;
+}
+
+export function inputDigest(value: unknown): string {
+  return createHash("sha256")
+    .update(JSON.stringify(canonicalJson(value)))
+    .digest("hex");
+}
 
 export const CITY_PUBLISH_TOOLS: ReadonlySet<string> = new Set(["publish_city_notice", "publish_city_archive"]);
 

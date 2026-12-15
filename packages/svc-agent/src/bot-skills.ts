@@ -128,7 +128,7 @@ export function botSkillFiles(memories: readonly AgentMemoryRow[]): SandboxStage
   return files;
 }
 
-function buildBotMemoryFiles(
+export function buildBotMemoryFiles(
   memories: readonly AgentMemoryRow[],
   shared: readonly BotSkill[] = [],
 ): { readonly files: readonly SandboxStagedFile[]; readonly hasBotSkills: boolean } {

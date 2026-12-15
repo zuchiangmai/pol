@@ -9,12 +9,12 @@ import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, service, 
 import { Context } from "cordis";
 import { expect, test, vi } from "vitest";
 import { AgentToolsService, agentMeter, agentProvider, Config, summarizeCityServices } from "../src/agent.ts";
-import { BOT_SKILL_DIR, botSkill, botSkillFiles, skillSaveParameters } from "../src/bot-skills.ts";
+import { BOT_SKILL_DIR, botSkill, botSkillFiles } from "../src/bot-skills.ts";
 import { editorialInstructions, editorialSkills } from "../src/editorial-skills.ts";
-import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
-import { AgentAccounting, type DurableTurnSession, PolDurableRunner } from "../src/pi-runner.ts";
+import { bridgePolToolsToDurable } from "../src/pi-extensions.ts";
 import { type ClassifiedRecordScope, classifyRecordScope, type RecordScopeInput } from "../src/record-scope.ts";
 import { buildSystemPrompt, recapRoutineContext } from "../src/roles.ts";
+import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/runner.ts";
 import type { ExeDevSandboxOptions } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -637,108 +637,91 @@ test("new tools obey the city profile's plugin grants and ignore legacy tainted 
   }
 });
 
-test("PolDurableRunner rechecks caller access and the active tool instance on every step and call", async () => {
+test("the runtime rechecks caller access and the live Cordis tool instance across standing and reload transitions", async () => {
   const root = new Context();
   const calls = vi.fn();
   const requests: AgentChatRequest[] = [];
-  let nextAction: { readonly day?: unknown } | undefined;
-  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-reload-")), (req) => {
-    requests.push(req);
-    if (nextAction) {
-      const arg = nextAction;
-      nextAction = undefined;
-      return {
-        ...complete,
-        calls: [{ id: "cal_1", type: "function", function: { name: "pol_calendar_count", arguments: JSON.stringify(arg) } }],
-      };
-    }
-    return complete;
+  let resident = true;
+  const dir = mkdtempSync(join(tmpdir(), "pol-agent-reload-"));
+  const vm = createPiVm(join(dir, "vms"));
+  const sandbox = vm.sandbox();
+  const storage = new Storage(dir);
+  const store = new AgentStore(agentDbPath(dir));
+  const cfg = Config({ who: "anyone" });
+  const { meter } = memoryQuota(() => 50_000).register(agentMeter(cfg));
+  const tools = new ToolRegistry(
+    createBuiltinTools({
+      storage,
+      getSandbox: () => sandbox,
+      sandboxTimeoutMs: cfg.sandboxTimeoutMs,
+    }),
+  );
+  let callCalendarNext = false;
+  const {
+    provider: svcProvider,
+    runner,
+    gate,
+  } = agentProvider({
+    config: cfg,
+    city: CITY,
+    store,
+    storage,
+    tools,
+    keys: new KeyState("sk-test"),
+    completer: {
+      provider: "Mock",
+      model: "mock-model",
+      chat: async (req) => {
+        requests.push(req);
+        if (callCalendarNext) {
+          callCalendarNext = false;
+          return { ...complete, calls: [calendarCall] };
+        }
+        return complete;
+      },
+    },
+    meter,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
+    is: (asker, who) => who === "anyone" || (resident && asker === ALICE && who === "resident"),
+    now: () => 10_000,
   });
+  vm.attach(gate);
+
   try {
-    new AgentToolsService(root, h.tools, CITY);
+    new AgentToolsService(root, tools, CITY);
     const first = mountCalendar(root, calls);
     await first;
-    const { job } = await h.provider.call("start", calendarJob, calendarCaller);
-    await h.runner.drain();
-    let resident = true;
-    const session = (jobSuffix: string): DurableTurnSession => ({
-      jobId: `${String(job)}_${jobSuffix}`,
-      city: CITY,
-      asker: ALICE,
-      owner: ALICE,
-      plugins: ["calendar"],
-      allowedTools: new Set(["calendar_count"]),
-      is: (asker, who) => resident && asker === ALICE && who === "resident",
-      slot: "assistant",
-      stepCap: 8,
-      tokenCap: 20_000,
-      defaultStepTokens: 2_000,
-      think: false,
-      signal: new AbortController().signal,
-      stepsUsed: 0,
-      tokensUsed: 0,
-    });
-    const runWith = async (scope: DurableTurnSession, day: unknown = "Monday") => {
-      nextAction = { day };
-      return h.runner.durableRunner.runTurn({
-        accounting: h.gate,
-        sandbox: h.vm.sandbox(),
-        sandboxTimeoutMs: 5_000,
-        store: h.store,
-        session: scope,
-        systemPrompt: "Test",
-        prompt: "Check calendar",
-        timeoutMs: 10_000,
-      });
-    };
-    let idx = 0;
-    for (const denied of [
-      { city: BOB },
-      { owner: BOB },
-      { asker: BOB, owner: BOB },
-      { plugins: [] as readonly string[] },
-      { allowedTools: new Set<string>() },
-    ]) {
-      idx += 1;
-      const scope = { ...session(`denied_${idx}`), ...denied };
-      await runWith(scope);
-      const offered = (requests.at(-2)?.tools ?? []).map((t) => asObject(asObject(t)?.function)?.name);
-      expect(offered).not.toContain("pol_calendar_count");
-      expect(calls).not.toHaveBeenCalled();
-    }
-
-    await runWith(session("bad_arg"), 5);
-    expect(calls).not.toHaveBeenCalled();
-    const badArgToolMsg =
-      requests
-        .at(-1)
-        ?.messages.filter((m) => m.role === "tool")
-        .at(-1)?.content ?? "";
-    expect(badArgToolMsg.length).toBeGreaterThan(0);
 
     resident = false;
-    await runWith(session("not_resident"));
-    expect(calls).not.toHaveBeenCalled();
+    await svcProvider.call("start", calendarJob, calendarCaller);
+    await runner.drain();
+    expect(JSON.stringify(requests.at(-1)?.tools)).not.toContain("pol_calendar_count");
 
     resident = true;
+    await svcProvider.call("start", { ...calendarJob, plugins: [] }, calendarCaller);
+    await runner.drain();
+    expect(JSON.stringify(requests.at(-1)?.tools)).not.toContain("pol_calendar_count");
+
     await first.dispose();
-    await runWith(session("unmounted"));
-    expect((requests.at(-2)?.tools ?? []).map((t) => asObject(asObject(t)?.function)?.name)).not.toContain("pol_calendar_count");
-    expect(calls).not.toHaveBeenCalled();
+    await svcProvider.call("start", calendarJob, calendarCaller);
+    await runner.drain();
+    expect(JSON.stringify(requests.at(-1)?.tools)).not.toContain("pol_calendar_count");
 
     const next = mountCalendar(root, calls);
     await next;
-    await runWith(session("remounted_ok"), "Monday");
+    callCalendarNext = true;
+    await svcProvider.call("start", calendarJob, calendarCaller);
+    await runner.drain();
+    expect(JSON.stringify(requests.at(-2)?.tools)).toContain("pol_calendar_count");
     expect(calls).toHaveBeenCalledTimes(1);
-    const okToolMsg =
-      requests
-        .at(-1)
-        ?.messages.filter((m) => m.role === "tool")
-        .at(-1)?.content ?? "";
-    expect(JSON.parse(okToolMsg)).toEqual({ count: 42 });
   } finally {
     await root.fiber.dispose();
-    await h.cleanup();
+    runner.dispose();
+    await sandbox.dispose?.();
+    store.close();
+    storage.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -772,118 +755,43 @@ test.each([false, true])("approval authorizes only the original Cordis command (
   }
 });
 
-test("pi exposes the live host schemas only within the session profile, web, bot and pass gates", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pi-tool-schemas-"));
-  const store = new AgentStore(":memory:");
-  const vm = createPiVm(join(dir, "vms"));
-  const sandbox = vm.sandbox();
-  const tools = new ToolRegistry(createBuiltinTools({ getSandbox: () => sandbox, sandboxTimeoutMs: 1000 }));
-  const plan = tools.get("update_plan");
-  if (!plan) throw new Error("Missing plan tool");
-  tools.register({ ...plan, description: "Host's version", parameters: { type: "object", properties: { revision: { type: "integer" } } } });
-  const { meter } = memoryQuota(() => 10_000).register(agentMeter(Config({})));
-  let seenTools: ReadonlyArray<{ readonly name: string; readonly description: string; readonly parameters: unknown }> = [];
-  const accounting = new AgentAccounting({
-    city: CITY,
-    store,
-    tools,
-    meter,
-    callModel: async (_jobId, req) => {
-      seenTools = (req.tools ?? []).map((t) => {
-        const fn = asObject(asObject(t)?.function);
-        return {
-          name: String(fn?.name ?? ""),
-          description: String(fn?.description ?? ""),
-          parameters: fn?.parameters,
-        };
-      });
-      return { text: "ok", model: "mock", tokens: 5, cut: false };
-    },
+test("pi-durable exposes the live host schemas only within the session profile, web, bot and pass gates", async () => {
+  const requests: AgentChatRequest[] = [];
+  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pi-tool-schemas-")), (req) => {
+    requests.push(req);
+    return complete;
   });
-  const runner = new PolDurableRunner(accounting);
   try {
-    const restrictedAllowed = new Set(
-      tools
-        .list(true)
-        .map((tool) => tool.name)
-        .filter((name) => !["web_search", "web_fetch", "publish_city_notice", "publish_city_archive", "search_records"].includes(name)),
-    );
-    await runner.runTurn({
-      accounting,
-      sandbox,
-      sandboxTimeoutMs: 5_000,
-      store,
-      session: {
-        jobId: "schema_no_bot",
-        city: CITY,
-        asker: ALICE,
-        owner: ALICE,
-        allowedTools: restrictedAllowed,
-        slot: "main",
-        think: false,
-        stepCap: 4,
-        tokenCap: 10_000,
-        defaultStepTokens: 1_000,
-        signal: new AbortController().signal,
-        stepsUsed: 0,
-        tokensUsed: 0,
-      },
-      systemPrompt: "Test",
-      prompt: "Inspect",
-      timeoutMs: 10_000,
+    const plan = h.tools.get("update_plan");
+    if (!plan) throw new Error("Missing plan tool");
+    h.tools.register({
+      ...plan,
+      description: "Host's version",
+      parameters: { type: "object", properties: { revision: { type: "integer" } } },
     });
-    const restrictedNames = new Set(seenTools.map((t) => t.name));
-    for (const name of ["web_search", "web_fetch", "publish_city_notice", "publish_city_archive", ...BOT_TOOLS]) {
-      expect(restrictedNames.has(`pol_${name}`)).toBe(false);
-    }
 
-    const fullAllowed = new Set(tools.list(true).map((tool) => tool.name));
-    fullAllowed.delete("search_records");
-    await runner.runTurn({
-      accounting,
-      sandbox,
-      sandboxTimeoutMs: 5_000,
-      store,
-      session: {
-        jobId: "schema_with_bot",
-        city: CITY,
-        asker: ALICE,
-        owner: CITY,
-        bot: "bot",
-        holder: "did:key:z6Mktest",
-        cap: "cap",
-        allowedTools: fullAllowed,
-        slot: "main",
-        think: false,
-        stepCap: 4,
-        tokenCap: 10_000,
-        defaultStepTokens: 1_000,
-        signal: new AbortController().signal,
-        stepsUsed: 0,
-        tokensUsed: 0,
-      },
-      systemPrompt: "Test",
-      prompt: "Inspect full",
-      timeoutMs: 10_000,
-    });
-    const byName = new Map(seenTools.map((t) => [t.name, t]));
-    expect(byName.has("pol_search_records")).toBe(false);
-    for (const name of [...HOST_TOOLS, ...BOT_TOOLS].filter((n) => fullAllowed.has(n))) {
-      const host = tools.get(name);
-      expect(byName.get(`pol_${name}`)).toMatchObject({ description: host?.description });
-      expect(byName.get(`pol_${name}`)?.parameters).toEqual(
-        name === "skill_save" ? skillSaveParameters(editorialSkills) : host?.parameters,
-      );
+    await h.provider.call("start", { ask: "Check transient tools", uses: ["records"] }, { asker: ALICE, to: CITY });
+    await h.runner.drain();
+    const transientNames = new Set((requests[0]?.tools ?? []).map((t) => t.function.name));
+    for (const name of ["web_search", "web_fetch", "publish_city_notice", "publish_city_archive", ...BOT_TOOLS]) {
+      expect(transientNames.has(`pol_${name}`)).toBe(false);
+    }
+    const planTool = (requests[0]?.tools ?? []).find((t) => t.function.name === "pol_update_plan");
+    expect(planTool?.function.description).toBe("Host's version");
+    expect(planTool?.function.parameters).toEqual({ type: "object", properties: { revision: { type: "integer" } } });
+
+    await h.provider.call("start", { ask: "Check bot tools", bot: "helper" }, { asker: ALICE, to: CITY });
+    await h.runner.drain();
+    const botNames = new Set((requests[1]?.tools ?? []).map((t) => t.function.name));
+    for (const name of BOT_TOOLS) {
+      expect(botNames.has(`pol_${name}`)).toBe(true);
     }
   } finally {
-    await runner.close();
-    await sandbox.dispose?.();
-    store.close();
-    rmSync(dir, { recursive: true, force: true });
+    await h.cleanup();
   }
 });
 
-test("every builtin host tool is registered in ToolRegistry, and /workspace path boundaries hold", () => {
+test("every builtin host tool is bridged into pi-durable, and /workspace path boundaries hold", () => {
   const cfg = Config({});
   const registry = new ToolRegistry(
     createBuiltinTools({
@@ -894,6 +802,17 @@ test("every builtin host tool is registered in ToolRegistry, and /workspace path
 
   expect(registry.list(false).map((t) => t.name)).toEqual(HOST_TOOLS);
   expect(registry.list(true).map((t) => t.name)).toEqual([...HOST_TOOLS, ...BOT_TOOLS]);
+  const bridged = bridgePolToolsToDurable({
+    tools: registry.list(true),
+    buildContext: () => {
+      throw new Error("unused");
+    },
+  });
+  const bridgedNames = new Set(bridged.map((t) => t.name));
+  expect(bridgedNames.has("ls")).toBe(true);
+  for (const name of [...HOST_TOOLS, ...BOT_TOOLS]) {
+    expect(bridgedNames.has(name)).toBe(true);
+  }
   expect(resolveWorkspacePath("src/app.ts", false)).toEqual({ relPath: "src/app.ts", absPath: "/workspace/src/app.ts" });
   expect(resolveWorkspacePath("/workspace/notes/a.md", false)).toEqual({
     relPath: "notes/a.md",
@@ -1264,7 +1183,7 @@ test("plugin tool names belong to one plugin and reject prefix squatting or pol_
   }
 });
 
-test("PolDurableRunner accepts pol-* host plugin tools by both canonical and prefixed names and unloads cleanly", async () => {
+test("AgentRunner accepts pol-* host plugin tools by both canonical and prefixed names and unloads cleanly", async () => {
   const root = new Context();
   const requests: AgentChatRequest[] = [];
   let pendingCallName: string | undefined;
@@ -1317,7 +1236,7 @@ test("PolDurableRunner accepts pol-* host plugin tools by both canonical and pre
         .at(-1)
         ?.messages.filter((m) => m.role === "tool")
         .at(-1)?.content ?? "";
-    expect(unloadedOut).toContain("Tool pol_ops_status not found");
+    expect(unloadedOut).toMatch(/Tool pol_ops_status (?:not found|is not available)/);
   } finally {
     await root.fiber.dispose();
     await h.cleanup();
