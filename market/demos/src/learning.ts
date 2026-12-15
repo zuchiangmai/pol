@@ -143,11 +143,12 @@ function revise(book: Book, action: LearningAction, view: LearningView, newId: s
 }
 
 export function createLearning(
-  ctx: Pick<DemosCtx, "data" | "random" | "commandBus">,
+  ctx: Pick<DemosCtx, "data" | "random" | "commandBus" | "domain.post">,
   snapshot: () => DemosSnapshot,
   tasks: () => readonly DemosTaskDetail[],
   notify: (switched: boolean) => void,
 ) {
+  let reusable: (() => boolean) | undefined;
   const books = new Map<string, Book>();
   const samples = new Map<string, Map<string, WritingSample>>();
   const missing = new Map<string, Set<string>>();
@@ -160,6 +161,7 @@ export function createLearning(
   };
   const read = (scope: string) => books.get(scope) ?? empty;
   const load = (rows: readonly { key: string; value: ValueMap }[], city: string, owner: string) => {
+    reusable = undefined;
     books.clear();
     samples.clear();
     missing.clear();
@@ -276,7 +278,15 @@ export function createLearning(
     );
     return next;
   }
+  const postEdits = () => {
+    const post = ctx["domain.post"];
+    return post && "edits" in post ? post.edits : undefined;
+  };
   async function refresh(scope: string, book: Book) {
+    reusable = undefined;
+    const edits = postEdits();
+    const revision = edits?.getSnapshot();
+    const unchanged = () => postEdits() === edits && edits?.getSnapshot() === revision;
     const evidence = new Map<string, WritingSample>();
     const unavailable = new Set<string>();
     const inputs =
@@ -284,6 +294,8 @@ export function createLearning(
         .learning?.sources.filter((x) => x.included && book.enabled)
         .slice(0, 50)
         .map((x) => x.job) ?? [];
+    const details = tasks();
+    const originals = inputs.map((job) => details.find((task) => task.job === job));
     for (const job of inputs) {
       if (!live(scope)) return;
       const item = await sample(scope, job);
@@ -291,9 +303,27 @@ export function createLearning(
       else unavailable.add(job);
     }
     if (live(scope)) {
+      if (!unchanged()) {
+        samples.delete(scope);
+        missing.delete(scope);
+        return;
+      }
       samples.set(scope, evidence);
       missing.set(scope, unavailable);
+      if (edits && !unavailable.size) {
+        reusable = () => {
+          if (!live(scope) || samples.get(scope) !== evidence || read(scope) !== book || !unchanged()) return false;
+          const snap = snapshot();
+          const current = snap.learning?.sources.filter((s) => s.included).slice(0, 50);
+          const available = tasks();
+          return (
+            current?.length === originals.length &&
+            originals.every((task, i) => !!task && task.job === current[i]?.job && available.includes(task) && canReceiveInPost(snap, task))
+          );
+        };
+      }
     }
+    return unchanged;
   }
   async function synced(scope: string) {
     const row = (await ctx.data.read("demos/bots")).find((row) => row.key === scope);
@@ -380,8 +410,13 @@ export function createLearning(
       if (!(await synced(scope)) || !canUseStyles(scope) || snapshot().learning?.current !== project) return [];
       const book = read(scope);
       if (book.enabled && snapshot().learning?.sources.some((s) => s.included)) {
-        await refresh(scope, book);
+        if (reusable?.()) return snapshot().learning?.rules ?? [];
+        const unchanged = await refresh(scope, book);
         if (!canUseStyles(scope) || !(await synced(scope)) || read(scope) !== book) return [];
+        if (!unchanged?.()) {
+          samples.delete(scope);
+          missing.delete(scope);
+        }
         notify(false);
       }
       const view = snapshot().learning;

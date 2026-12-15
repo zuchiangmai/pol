@@ -1,4 +1,4 @@
-import { hashCommandInput } from "@pol/app-kit";
+import { cell, derive, hashCommandInput } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, onTestFinished, test } from "vitest";
 import * as demos from "../src/index.ts";
@@ -63,7 +63,7 @@ function article(job: string, topic = job) {
   };
 }
 
-async function setup() {
+async function setup(onRead?: (job: string) => void) {
   const one = article("first");
   const two = article("second");
   const items = [one, article("repeat", "first"), two];
@@ -79,11 +79,14 @@ async function setup() {
         const draft = items.find((x) => x.draft.id === input?.id)?.draft;
         if (app !== "post" || cmd !== "show" || !draft || input?.recapJob !== draft.recapJob || input.recapVersion !== draft.recapVersion)
           throw new Error("Missing receipt");
+        onRead?.(draft.recapJob);
         return { ok: true, data: draft };
       },
     },
   });
   onTestFinished(() => dev.dispose());
+  const edits = cell(0);
+  if (onRead) dev.ctx.provide("domain.post", { edits: derive([edits], (x) => x) });
   await dev.settle();
   const base = dev.model<DemosModel>("demos").sources.state.getSnapshot();
   const state = { bot, me, city, read: true, ownerOpening: false };
@@ -109,8 +112,45 @@ async function setup() {
   const run = (action: LearningChange) => learning.change({ ...action, bot: state.bot, revision: view().revision });
   const save = async (action: LearningChange) => expect(await run(action)).toMatchObject({ ok: true });
   const rows = () => dev.ctx.data.read("demos/bots");
-  return { learning, view, run, save, one, two, state, tasks, items, rows, data: dev.ctx.data };
+  return { edits, learning, view, run, save, one, two, state, tasks, items, rows, data: dev.ctx.data };
 }
+
+test("an earlier draft edited during a batch invalidates the entire inference", async () => {
+  let interrupt = false;
+  const { learning, view, edits, one, items, tasks } = await setup((job) => {
+    if (interrupt && job === "second") {
+      one.draft.lead = "A clock on a wall.";
+      edits.set(2);
+    }
+  });
+  items.splice(1, 1);
+  tasks.splice(1, 1);
+  expect(await learning.styles(bot)).toEqual(["question"]);
+  edits.set(1);
+  interrupt = true;
+  expect(await learning.styles(bot)).toEqual([]);
+  expect(view().learned).toEqual([]);
+  interrupt = false;
+  expect(await learning.styles(bot)).toEqual([]);
+});
+
+test("unchanged turns reuse verified drafts until the tasks or Post edits change", async () => {
+  const reads: string[] = [];
+  const { learning, tasks, edits, one, two, state } = await setup((job) => reads.push(job));
+  expect(await learning.styles(bot)).toEqual(["question"]);
+  expect(await learning.styles(bot)).toEqual(["question"]);
+  expect(reads).toEqual(["first", "repeat", "second"]);
+  state.read = false;
+  expect(await learning.styles(bot)).toEqual([]);
+  state.read = true;
+  tasks[0] = { ...one.task };
+  expect(await learning.styles(bot)).toEqual(["question"]);
+  expect(reads).toHaveLength(6);
+  two.draft.lead = "The session took place on June 4.";
+  edits.set(1);
+  expect(await learning.styles(bot)).toEqual([]);
+  expect(reads).toHaveLength(9);
+});
 
 test("two independent edits reach the next article without a question or a settings write", async () => {
   const { learning, rows, two, view } = await setup();
