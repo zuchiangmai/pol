@@ -763,6 +763,7 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
       ...(recording.durationMs ? { durationMs: recording.durationMs } : {}),
       ...(opts.review ? { reviewOnly: true } : {}),
       ...(recording.audio ? { audio: recording.audio.cid } : {}),
+      ...(recording.recordingParts.length ? { recording: take ? `${take.by}~tape-${take.key}` : recording.ref } : {}),
       recordingParts: recording.recordingParts,
       ...(recording.parts ? { parts: recording.parts } : {}),
     };
@@ -857,6 +858,7 @@ export async function stageEventMaterialsForChat(opts: {
       ...(recording.durationMs ? { durationMs: recording.durationMs } : {}),
       reviewOnly: true,
       ...(recording.audio ? { audio: recording.audio.cid } : {}),
+      ...(recording.recordingParts.length ? { recording: take ? `${take.by}~tape-${take.key}` : recording.ref } : {}),
       recordingParts: recording.recordingParts,
       ...(recording.parts ? { parts: recording.parts } : {}),
     };

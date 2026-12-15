@@ -337,6 +337,8 @@ export interface PostSnapshot {
   readonly platforms: readonly PlatformStatus[];
   readonly slotTimes: readonly string[];
   readonly drafts: readonly PostDraft[];
+  readonly recordings?: readonly { prefix: string; ref: string }[];
+  readonly revisions?: readonly { job: string; base: string; proposed: PostDraft }[];
   readonly posted: readonly PublishedNote[];
   readonly replies: readonly ReplyEntry[];
   readonly loadingReplies: boolean;

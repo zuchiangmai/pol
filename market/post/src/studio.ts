@@ -106,7 +106,7 @@ import {
   storedDraft,
   storedReplyCache,
 } from "./pod-store.ts";
-import { recapInbox, recapReceipts, visibleDrafts } from "./recap-inbox.ts";
+import { recapInbox, recapReceipts, visibleDrafts, visibleRecordings, visibleRevisions } from "./recap-inbox.ts";
 import {
   Grants,
   Notes,
@@ -646,7 +646,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     accept: (fresh, receipt) => {
       const { drafts, recaps } = localCell.getSnapshot();
       updateLocal({
-        drafts: fresh.length ? sortDrafts([...drafts, ...fresh.filter((d) => !drafts.some((prev) => prev.id === d.id))]) : drafts,
+        drafts: fresh.length ? sortDrafts([...fresh, ...drafts.filter((d) => !fresh.some((next) => next.id === d.id))]) : drafts,
         recaps: new Map(recaps).set(receipt.recap, receipt),
       });
     },
@@ -972,6 +972,8 @@ export function postStudio(ctx: PostCtx): PostModel {
         ),
         slotTimes: loc.slotTimes,
         drafts: visibleDrafts(loc.drafts, loc.recaps, cityView),
+        recordings: visibleRecordings(loc.recaps, cityView),
+        revisions: visibleRevisions(loc.drafts, loc.recaps, cityView),
         posted,
         replies: loc.replies,
         loadingReplies: loc.loadingReplies,

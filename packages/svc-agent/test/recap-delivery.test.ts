@@ -2,6 +2,7 @@ import { type RecapSource, recapArticles } from "@pol/app-kit";
 import { describe, expect, test } from "vitest";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
 import { bindRecapEdition, prepareRecapRecording, recapCaptions, recordingFile } from "../src/recap-delivery.ts";
+import { translateCaptions } from "../src/recap-tracks.ts";
 
 const source: RecapSource = {
   id: "b1".repeat(16),
@@ -36,6 +37,43 @@ const receipt = (body: unknown) => ({
   createdAt: 1,
   body: JSON.stringify(body),
 });
+test("time-aligned private tracks reuse verified cues, including after a single correction", async () => {
+  const attachments = new HostAttachmentStore();
+  let count = 0;
+  const ctx = {
+    attachments,
+    jobId: "example",
+    signal: new AbortController().signal,
+    callModel: async ({ messages }: import("../src/deck-audio.ts").HostModelCallInput) => {
+      const cues = [...String(messages[1]?.content).matchAll(/\[(\d+)\] /gu)];
+      count += cues.length;
+      return {
+        model: "fixture",
+        tokens: 1,
+        text: JSON.stringify({ segs: cues.map((c) => ({ t: Number(c[1]), text: "Translated " + c[1] })) }),
+      };
+    },
+  };
+  const tracks = await translateCaptions(ctx, segs, ["en", "th"]);
+  expect(tracks.map((t) => t.lines.length)).toEqual([4, 4]);
+  expect(count).toBe(8);
+  await translateCaptions(ctx, segs, ["en", "th"]);
+  expect(count).toBe(8);
+  await translateCaptions(
+    ctx,
+    segs.map((s) => (s.t === 39000 ? { ...s, text: "Changed." } : s)),
+    ["en", "th"],
+  );
+  expect(count).toBe(10);
+  await expect(
+    translateCaptions(
+      { ...ctx, callModel: async () => ({ model: "fixture", tokens: 1, text: '{"segs":[{"t":0,"text":"Wrong time"}]}' }) },
+      segs,
+      ["fr"],
+    ),
+  ).rejects.toThrow();
+});
+
 describe("scheduled event draft evidence", () => {
   test("the writer chooses a cover and the first inline visual independently while the host preserves the source transcript", () => {
     const material: RecapSource = {

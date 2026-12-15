@@ -4,6 +4,7 @@ import {
   type DeckChapter,
   isDeckMaterial,
   newKey,
+  recapCueHref,
   recapSlidesHref,
   ref,
   resolveCityDid,
@@ -176,6 +177,7 @@ export interface PostFace {
   readonly setCredits?: (key: string, credits: CreatorCredits) => Promise<void>;
   readonly takeDownNote: (key: string) => Promise<void>;
   readonly refreshConnections: () => Promise<void>;
+  readonly reviewRecap?: (job: string, base: string, choice: "apply" | "keep") => Promise<void>;
   readonly syncRecaps?: (request?: ReturnType<typeof recapRouteOf>) => Promise<string | undefined>;
   readonly startPlatformAuth: (platform: SocialPlatform, owner?: AccountOwner) => Promise<{ readonly kind: string; readonly url?: string }>;
   readonly connectPlatform: (platform: SocialPlatform, input: ConnectPlatformInput) => Promise<void>;
@@ -573,6 +575,8 @@ export function PostPage(props: PostPageProps): ReactNode {
     [scopedDrafts, selectedId, snap.drafts, unscheduledDrafts],
   );
 
+  const revision = snap.revisions?.find((r) => r.proposed.id === activeDraft?.id);
+  const recordingRef = snap.recordings?.find((r) => activeDraft?.id.startsWith(r.prefix))?.ref;
   const isArticle = activeDraft?.format === "article";
   const autoCredit = Boolean(snap.materialPrefs?.autoCredit);
   const hasZuPost = useZuPostExtension();
@@ -2410,6 +2414,54 @@ export function PostPage(props: PostPageProps): ReactNode {
                     </div>
                   ) : null}
 
+                  {revision && props.reviewRecap ? (
+                    <details className="ps-recap-changes" open>
+                      <summary>{t("Review overlapping edits")}</summary>
+                      {[activeDraft, revision.proposed].map((version, i) => (
+                        <section key={i === 0 ? "current" : "proposed"}>
+                          <strong>{i === 0 ? t("Your draft") : t("Suggested revision")}</strong>
+                          <h3>{version.title}</h3>
+                          <p>{version.lead}</p>
+                          {version.blocks?.map((b, n) =>
+                            JSON.stringify(b) === JSON.stringify((i === 0 ? revision.proposed : activeDraft).blocks?.[n]) ? null : (
+                              <p key={b.id}>{b.text ?? b.caption ?? b.media?.alt ?? b.media?.cid}</p>
+                            ),
+                          )}
+                        </section>
+                      ))}
+                      <div>
+                        {(["keep", "apply"] as const).map((choice) => (
+                          <button
+                            type="button"
+                            className="ps-meta-chip"
+                            key={choice}
+                            disabled={busy || closed}
+                            onClick={() =>
+                              void props
+                                .reviewRecap?.(revision.job, revision.base, choice)
+                                .catch(() => toast(t("The draft changed. Review it again.")))
+                            }
+                          >
+                            {choice === "keep" ? t("Keep My Draft") : t("Apply Revision")}
+                          </button>
+                        ))}
+                      </div>
+                    </details>
+                  ) : null}
+                  {recordingRef && activeDraft.blocks?.some((b) => b.kind === "quote" && b.timeLabel) ? (
+                    <details>
+                      <summary>{t("Listen to quotes")}</summary>
+                      {activeDraft.blocks?.map((b) =>
+                        b.kind === "quote" && b.timeLabel ? (
+                          <p key={b.id}>
+                            <a className="ps-link-inline" href={recapCueHref(recordingRef, b.timeLabel)}>
+                              {b.timeLabel} · {b.text}
+                            </a>
+                          </p>
+                        ) : null,
+                      )}
+                    </details>
+                  ) : null}
                   <div className="ps-draft-meta-bar">
                     {editions ? (
                       <span className="ps-linked-pill">

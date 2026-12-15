@@ -522,6 +522,70 @@ test.each([
   expect(drafts()).toHaveLength(0);
 });
 
+test("rechecks the saved personal article, updates its photos and retains an edited title across source revisions", async () => {
+  const { device, model, drafts } = editorial(async (method, input) => {
+    if (method === "list") return { jobs: [] };
+    if (method !== "get") return { routines: [] };
+    const revision = input.job === "revised";
+    const source = revision ? { ...recap, id: "be".repeat(16), from: [...from, me + "~photo"] } : recap;
+    return {
+      ...finished,
+      job: String(input.job),
+      updatedAt: now + (revision ? 500 : 0),
+      events: [{ kind: "routine", at: now, seq: 1, data: JSON.stringify({ manual: true, recap: source }) }],
+      deliverables: [draft("zh-Hans", revision ? [storyZh[0]!, { ...storyZh[1], caption: "补传的原图" }] : storyZh)],
+    };
+  }, true);
+  await device.settle();
+  const first = await model.commands.syncRecaps.run({ job: "first", wait: true });
+  expect(first).toMatchObject({ ok: true, data: { draftId: `recap-${id}-zh-Hans` } });
+  const original = drafts()[0];
+  if (!original) throw new Error("Missing draft");
+  await model.saveDraft({ ...original, title: "Edited locally" });
+  expect(await model.commands.syncRecaps.run({ job: "revised", wait: true })).toEqual(first);
+  expect(drafts()).toHaveLength(1);
+  expect(drafts()[0]).toMatchObject({ id: original.id, title: "Edited locally", blocks: [storyZh[0], { caption: "补传的原图" }] });
+  expect(await model.commands.syncRecaps.run({ job: "first", wait: true })).toEqual(first);
+  device.dispose();
+});
+
+test.each(["keep", "apply"] as const)("verifies actual images and resolves a personal revision only by choice (%s)", async (choice) => {
+  const { device, model, drafts, snapshot } = editorial(async (method, input) => {
+    if (method !== "get") return method === "list" ? { jobs: [] } : { routines: [] };
+    const changed = input.job === "updated";
+    const source = { ...recap, reviewOnly: true, id: changed ? "ab".repeat(16) : id };
+    return {
+      ...finished,
+      job: String(input.job),
+      events: [{ ...finished.events[0], data: JSON.stringify({ manual: true, recap: source }) }],
+      deliverables: [{ ...draft("zh-Hans", storyZh), title: changed ? "Revision" : "Original" }],
+    };
+  }, true);
+  await device.settle();
+  const receive = (job: string) => model.commands.syncRecaps.run({ job, wait: true });
+  expect(await receive("start")).toEqual({ ok: true, data: {} });
+  expect(drafts()).toHaveLength(0);
+  device.files.set(cid, { bytes: new Uint8Array(64), type: "image/png", state: "sent" });
+  const first = await receive("start");
+  const draft1 = drafts()[0];
+  if (!draft1) throw new Error("Missing saved article");
+  expect(first).toMatchObject({ data: { draftId: draft1.id } });
+  await model.saveDraft({ ...draft1, title: "My edit" });
+  expect(await receive("updated")).toEqual(first);
+  expect(drafts().map((d) => d.title)).toEqual(["My edit"]);
+  const proposal = snapshot().revisions?.[0];
+  if (!proposal) throw new Error("No revision to review");
+  expect(proposal.proposed.title).toBe("Revision");
+  const choose = (base: string) => model.commands.syncRecaps.run({ job: "updated", decision: { choice, base } });
+  expect((await choose("stale")).ok).toBe(false);
+  expect(await choose(proposal.base)).toEqual(first);
+  expect(snapshot().revisions).toHaveLength(0);
+  expect(drafts().map((d) => d.title)).toEqual([choice === "apply" ? "Revision" : "My edit"]);
+  expect(drafts()[0]?.targets).toEqual([]);
+  expect(drafts()[0]?.scheduledAt).toBeUndefined();
+  device.dispose();
+});
+
 test("a single-language ad hoc recap imports cleanly into Post", async () => {
   const single = { ...finished, deliverableCount: 1, deliverables: [draft("en", storyEn)] };
   const { device, drafts } = editorial(async (method) => (method === "list" ? { jobs: [{ ...comms, deliverableCount: 1 }] } : single));

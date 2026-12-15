@@ -87,7 +87,12 @@ interface PostCommandOps {
   takeDownNote(key: string): Promise<void>;
   setCredits(key: string, credits: CreatorCredits): Promise<void>;
   refreshConnections(): Promise<void>;
-  syncRecaps(job?: string, edition?: string): Promise<{ draftId?: string }>;
+  syncRecaps(
+    job?: string,
+    edition?: string,
+    wait?: boolean,
+    decision?: { choice: "keep" | "apply"; base: string },
+  ): Promise<{ draftId?: string }>;
   startPlatformAuth(
     platform: SocialPlatform,
     owner?: AccountOwner,
@@ -976,6 +981,8 @@ export function postCommands(ops: PostCommandOps) {
       effect: "write",
       args: s.object({
         job: s.optional(s.doc(s.text(160), "Completed event recap job to open")),
+        wait: s.optional(s.boolean()),
+        decision: s.optional(s.object({ choice: s.oneOf("keep", "apply"), base: s.text(64) })),
         edition: s.optional(
           s.doc(s.string(35), "Open a specific language edition (e.g. en, zh-Hans) or legacy edition (story, manuscript)"),
         ),
@@ -984,7 +991,7 @@ export function postCommands(ops: PostCommandOps) {
       run: (args) =>
         guard("Check city host connectivity and retry post.syncRecaps.", async () => ({
           ok: true,
-          data: await ops.syncRecaps(args.job, args.edition),
+          data: await ops.syncRecaps(args.job, args.edition, args.wait, args.decision),
         })),
     }),
     refreshConnections: cmd({

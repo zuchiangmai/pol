@@ -3235,3 +3235,19 @@
   line-height: 1.48;
   color: var(--ps-ink);
 }
+
+.ps-recap-changes {
+  padding: 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.ps-recap-changes summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.ps-recap-changes section {
+  margin-block: 1em;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid currentColor;
+}

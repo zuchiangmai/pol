@@ -236,6 +236,9 @@ export function apply(ctx: Context): void {
     takeDownNote: async (key) => {
       await cmds.takeDown({ id: key });
     },
+    reviewRecap: async (job, base, choice) => {
+      await cmds.syncRecaps({ job, decision: { choice, base } });
+    },
     syncRecaps: async (request) => (await cmds.syncRecaps(request ?? {})).draftId,
     refreshConnections: async () => {
       await cmds.refreshConnections();

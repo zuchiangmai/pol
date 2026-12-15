@@ -2178,102 +2178,180 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(prepared?.attachments.some((a) => a.name === "deck.pptx" && a.cid === pptx.cid)).toBe(true);
   });
 
-  test("event_materials with stage=true stages pptx deck, event photos and transcript into workspace inputs", async () => {
-    const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
-    const start = now();
-    const end = start + 60_000;
-    const event = `${RESIDENT}~stage-talk`;
-    const tx = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 1000, d: 3000, sp: "0", text: "The best posture is the next posture." }] }));
-    const pptx = writeRawBlob(dir, new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]));
-    const photo = writeRawBlob(dir, SAMPLE_PNG);
-    await put("ev/event", "stage-talk", { title: "CMU Posture Workshop", start, end, place: "Hall", about: "Ergonomics" });
-    await put("tape/take", "stage-rec", { event, title: "CMU Recording", start, end, text: { file: tx.cid, size: tx.size } });
-    await put("arc/deck", "stage-deck", {
-      event,
-      title: "Day 1 Posture & Ergonomics",
-      pages: 27,
-      files: [
-        {
-          cid: pptx.cid,
-          size: pptx.size,
-          type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-          name: "Day1.pptx",
-        },
-      ],
-    });
-    await put("arc/file", "stage-photo", {
-      event,
-      kind: "image",
-      title: "Workshop photo",
-      file: { cid: photo.cid, size: photo.size, type: "image/png" },
-    });
-    advance(120_000);
-    const channel = createHash("sha256").update(event).digest("hex").slice(0, 10);
-    const vm = createPiVm(join(dir, "vm-stage"));
-    const sandbox = vm.sandbox();
-    const store = openStore();
-    const config = Config({});
-    const { meter } = memoryQuota(() => 800_000).register(agentMeter(config));
-    const tools = new ToolRegistry(
-      createBuiltinTools({ storage, store, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }),
-    );
-    let step = 0;
-    const { runner, provider, gate } = agentProvider({
-      config,
-      city: CITY,
-      store,
-      storage,
-      meter,
-      tools,
-      keys: new KeyState("mock"),
-      completer: {
-        provider: "Mock",
-        model: "editor",
-        async chat() {
-          step += 1;
-          if (step === 1) {
-            return {
-              text: "Staging materials",
-              tokens: 50,
-              model: "editor",
-              cut: false,
-              calls: [
-                {
-                  id: "c_stage",
-                  type: "function",
-                  function: {
-                    name: "event_materials",
-                    arguments: JSON.stringify({ event: `/archive/e/cmu-posture-workshop-${channel}`, stage: true }),
+  test.each([false, true])(
+    "event_materials with stage=true stages pptx deck, event photos and transcript into workspace inputs, private draft %s",
+    async (personal) => {
+      const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
+      const start = now();
+      const end = start + 60_000;
+      const event = `${RESIDENT}~stage-talk`;
+      const tx = writeRawBlob(
+        dir,
+        transcriptBytes({ segs: [{ t: 1000, d: 3000, sp: "0", text: "The best posture is the next posture." }] }),
+      );
+      const pptx = writeRawBlob(dir, new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]));
+      const photo = writeRawBlob(dir, SAMPLE_PNG);
+      await put("ev/event", "stage-talk", { title: "CMU Posture Workshop", start, end, place: "Hall", about: "Ergonomics" });
+      await put("tape/take", "stage-rec", { event, title: "CMU Recording", start, end, text: { file: tx.cid, size: tx.size } });
+      await put("arc/deck", "stage-deck", {
+        event,
+        title: "Day 1 Posture & Ergonomics",
+        pages: 27,
+        files: [
+          {
+            cid: pptx.cid,
+            size: pptx.size,
+            type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            name: "Day1.pptx",
+          },
+        ],
+      });
+      await put("arc/file", "stage-photo", {
+        event,
+        kind: "image",
+        title: "Workshop photo",
+        file: { cid: photo.cid, size: photo.size, type: "image/png" },
+      });
+      advance(120_000);
+      const channel = createHash("sha256").update(event).digest("hex").slice(0, 10);
+      const vm = createPiVm(join(dir, "vm-stage"));
+      const sandbox = vm.sandbox();
+      const store = openStore();
+      const config = Config({});
+      const { meter } = memoryQuota(() => 800_000).register(agentMeter(config));
+      const tools = new ToolRegistry(
+        createBuiltinTools({ storage, store, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }),
+      );
+      let step = 0;
+      const { runner, provider, gate } = agentProvider({
+        config,
+        city: CITY,
+        store,
+        storage,
+        meter,
+        tools,
+        keys: new KeyState("mock"),
+        completer: {
+          provider: "Mock",
+          model: "editor",
+          async chat(req) {
+            const answer = { text: "Queued.", tokens: 20, model: "editor", cut: false };
+            if (req.slot === "fast") {
+              const thai = JSON.stringify(req.messages).includes("目标语言：th");
+              return {
+                ...answer,
+                text: JSON.stringify({ segs: [{ t: 1000, text: thai ? "เปลี่ยนท่านั่ง" : "The best posture is the next posture." }] }),
+              };
+            }
+            if (personal && req.messages.some((m) => m.role === "system" && String(m.content).includes("exactly one illustrated"))) {
+              if (store.recapHistory(CITY, RESIDENT).some((h) => store.getJob(h.job)?.deliverables.length)) return answer;
+              const blocks = [
+                { kind: "paragraph", text: "比起固定的坐姿，定时换个姿势更重要。" },
+                { kind: "quote", timeLabel: "0:01", text: "The best posture is the next posture." },
+                { kind: "image", asset: 1, caption: "现场示范" },
+              ];
+              return {
+                ...answer,
+                calls: [
+                  {
+                    id: "article",
+                    type: "function",
+                    function: {
+                      name: "deliver_draft",
+                      arguments: JSON.stringify({
+                        kind: "post_article",
+                        title: "下一种坐姿",
+                        body: { lang: "zh-Hans", lead: "为什么要换坐姿？", blocks },
+                      }),
+                    },
                   },
-                },
-              ],
-            };
-          }
-          return { text: "Staged.", tokens: 20, model: "editor", cut: false };
+                ],
+              };
+            }
+            step += 1;
+            if (step === 1) {
+              return {
+                text: "Staging materials",
+                tokens: 50,
+                model: "editor",
+                cut: false,
+                calls: [
+                  {
+                    id: "c_stage",
+                    type: "function",
+                    function: {
+                      name: "event_materials",
+                      arguments: JSON.stringify({
+                        event: `/archive/e/cmu-posture-workshop-${channel}`,
+                        ...(personal
+                          ? { draft: { language: "zh-Hans", subtitleLanguages: ["en", "th"], brief: "Explain the idea" } }
+                          : { stage: true }),
+                      }),
+                    },
+                  },
+                ],
+              };
+            }
+            return { text: "Staged.", tokens: 20, model: "editor", cut: false };
+          },
         },
-      },
-      getSandbox: () => sandbox,
-      getPublicGateUrl: vm.getPublicGateUrl,
-      is: (who) => who === RESIDENT,
-      now,
-    });
-    vm.attach(gate);
-    onTestFinished(async () => {
-      runner.dispose();
-      await sandbox.dispose?.();
-    });
-    const { job } = await provider.call(
-      "start",
-      { ask: "Stage materials", role: "editor", profile: "writing", plugins: ["archive"], uses: ["blobs", "vision"] },
-      { asker: RESIDENT, to: CITY },
-    );
-    await runner.drain();
-    const res = store
-      .eventsAfter(String(job), 0)
-      .filter((e) => e.kind === "tool_result")
-      .map((e) => JSON.parse(e.data))[0];
-    expect(res?.result?.staged?.deckPath).toBe("/workspace/inputs/deck.pptx");
-    expect(res?.result?.staged?.photoCount).toBe(1);
-    expect(res?.result?.staged?.transcriptPath).toBe("/workspace/inputs/transcript.txt");
-  });
+        getSandbox: () => sandbox,
+        getPublicGateUrl: vm.getPublicGateUrl,
+        is: (who) => who === RESIDENT,
+        now,
+      });
+      vm.attach(gate);
+      onTestFinished(async () => {
+        runner.dispose();
+        await sandbox.dispose?.();
+      });
+      const { job } = await provider.call(
+        "start",
+        {
+          ask: personal ? "写一篇中文稿，配上英文和泰文字幕，放进我的 Post，先别发。" : "Stage materials",
+          role: personal ? "general" : "editor",
+          profile: personal ? "assistant" : "writing",
+          plugins: ["archive", "post", "events"],
+          uses: ["blobs", "vision", "records"],
+          ...(personal ? { bot: "pol", owner: RESIDENT } : {}),
+        },
+        { asker: RESIDENT, to: CITY },
+      );
+      await runner.drain();
+      const res = store
+        .eventsAfter(String(job), 0)
+        .filter((e) => e.kind === "tool_result")
+        .map((e) => JSON.parse(e.data))[0];
+      if (personal) {
+        expect(res?.result?.draft?.job, JSON.stringify(res)).toBeTruthy();
+        const child = store.getJob(res.result.draft.job);
+        expect(
+          child,
+          JSON.stringify(
+            store
+              .eventsAfter(res.result.draft.job, 0)
+              .filter((e) => e.kind === "tool_result")
+              .slice(-2),
+          ).slice(-800),
+        ).toMatchObject({ owner: RESIDENT, bot: "pol", profile: "writing", state: "done" });
+        expect(child?.deliverables).toHaveLength(1);
+        expect(JSON.parse(child?.deliverables[0]?.body ?? "{}")).toMatchObject({
+          lang: "zh-Hans",
+          captions: [{ t: 1000 }],
+          captionTracks: [{ lang: "en" }, { lang: "th" }],
+        });
+        expect(JSON.parse(store.recapTrigger(res.result.draft.job) ?? "{}")).toMatchObject({
+          parentJob: job,
+          manual: true,
+          article: { language: "zh-Hans", subtitleLanguages: ["en", "th"] },
+          recap: { event, reviewOnly: true },
+        });
+        expect(store.getBotHead(CITY, RESIDENT, "pol", RESIDENT)?.homeJobId).toEqual(job);
+        return;
+      }
+      expect(res?.result?.staged?.deckPath).toBe("/workspace/inputs/deck.pptx");
+      expect(res?.result?.staged?.photoCount).toBe(1);
+      expect(res?.result?.staged?.transcriptPath).toBe("/workspace/inputs/transcript.txt");
+    },
+  );
 });

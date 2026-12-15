@@ -45,6 +45,7 @@ import { AgentInterruption } from "./interruption.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
 import { bindRecapEdition, prepareRecapRecording, recapArchiveUrl, recapCaptions, recordingFile } from "./recap-delivery.ts";
 import { eventMaterials, stageEventMaterialsForChat } from "./recap-sources.ts";
+import { articleRequest, personalArticle, translateCaptions } from "./recap-tracks.ts";
 import { classifyRecordScope } from "./record-scope.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
@@ -124,6 +125,7 @@ export interface ToolRunContext {
   readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
+  readonly onArticle?: (selection: string, request: ReturnType<typeof articleRequest>) => Promise<{ job: string; state: string }>;
   readonly onHandoff?: (req: HandoffToolRequest) => Promise<HandoffToolResult>;
   readonly onSubagents?: (batch: SubagentRequest) => Promise<unknown>;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
@@ -576,7 +578,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const eventMaterialsTool: AgentTool = {
     name: "event_materials",
     description:
-      "Check completed public Archive events and their recording, slides, photos and existing article together. Pass missingOnly for draft candidates, or pass event plus stage=true to stage the event's presentation deck, photos and transcript into /workspace/inputs/. Use nextCursor until the page is complete. Show the event path and title, never internal IDs.",
+      "After events.list and archive.materials, verify one exact public event. For an explicit request for a private Post article use draft once. Keep article language separate from subtitle languages. A queued draft is not a device receipt. Never publish. For inspection only use stage=true.",
     needsApproval: false,
     parameters: {
       type: "object",
@@ -586,6 +588,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           type: "boolean",
           description:
             "When true with a specific event link or slug, stage session.json, the presentation deck, event photos and existing transcript into /workspace/inputs/.",
+        },
+        draft: {
+          type: "object",
+          required: ["brief", "language"],
+          properties: {
+            brief: { type: "string", maxLength: 3000 },
+            language: { type: "string", description: "Single article language code e.g. zh-Hans" },
+            subtitleLanguages: { type: "array", items: { type: "string" }, maxItems: 8 },
+          },
         },
         missingOnly: { type: "boolean" },
         period: { type: "string", enum: ["today", "yesterday", "week", "lastWeek"] },
@@ -609,6 +620,26 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           ...(typeof input.cursor === "string" ? { cursor: input.cursor } : {}),
         },
       );
+      if (input.draft !== undefined) {
+        if (
+          !slug ||
+          !ctx.onArticle ||
+          !ctx.bot ||
+          ctx.owner !== ctx.asker ||
+          !ctx.allowedPlugins?.includes("post") ||
+          !ctx.allowedPlugins.includes("archive")
+        )
+          throw new SvcFailure("deny", "Connect Archive and Post to your personal assistant and select an exact event.");
+        const selected = list.items[0];
+        if (!selected || list.total !== 1 || !selected.ready || !selected.session || input.cursor || input.missingOnly || input.period)
+          throw new SvcFailure(
+            "bad",
+            list.total > 1
+              ? "Choose a single recording and deck."
+              : "Check the event materials before drafting: " + (selected?.status ?? "unavailable"),
+          );
+        return { draft: await ctx.onArticle(selected.session, articleRequest(input.draft)) };
+      }
       if (input.stage === true && slug) {
         const staged = await stageEventMaterialsForChat({
           city: ctx.city,
@@ -1198,7 +1229,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           asObject(parsedBody) && asObject(parsedBody)?.lead === undefined && summary !== title
             ? { ...(parsedBody as Record<string, unknown>), lead: summary }
             : parsedBody;
-        parsedBody = bindRecapEdition(
+        const bound = bindRecapEdition(
           source,
           withSummary,
           ctx.store?.getJob(ctx.jobId)?.deliverables ?? [],
@@ -1207,6 +1238,23 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           archiveUrl,
           blobs,
         );
+        const request = personalArticle(ctx.store?.recapTrigger(ctx.jobId));
+        if (request && bound.lang !== request.language) throw new Error("Deliver the requested article language only: " + request.language);
+        parsedBody = request?.subtitleLanguages.length
+          ? {
+              ...bound,
+              captionTracks: await translateCaptions(
+                {
+                  jobId: ctx.jobId,
+                  attachments: ctx.attachments ?? attachments,
+                  signal: ctx.signal,
+                  ...(ctx.callModel ? { callModel: ctx.callModel } : {}),
+                },
+                bound.captions ?? [],
+                request.subtitleLanguages,
+              ),
+            }
+          : bound;
       }
 
       const bodyRecord = asObject(parsedBody);

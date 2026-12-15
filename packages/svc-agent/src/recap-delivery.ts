@@ -226,6 +226,8 @@ export function bindRecapEdition(
     if (b.cover !== undefined && (typeof b.cover !== "boolean" || (b.kind !== "image" && b.kind !== "figure")))
       throw new Error("Use cover only on an image from this event.");
     const timeLabel = typeof b.timeLabel === "string" ? b.timeLabel.trim().replace(/^\[([\d:]+)\]$/, "$1") : b.timeLabel;
+    if (source.reviewOnly && b.kind === "quote" && !timeLabel)
+      throw new Error("Add the verified recording time to each direct quote or paraphrase it in a paragraph.");
     if (timeLabel !== undefined) {
       try {
         const time = seconds(timeLabel);
@@ -316,7 +318,7 @@ export function bindRecapEdition(
   const includeSource = archiveUrl && !blocks.some((b) => "text" in b && typeof b.text === "string" && b.text.includes(archiveUrl));
   if (includeSource && blocks.length >= 360) throw new Error("Leave one block for the event source link.");
   const captions =
-    !source.transcript && spoken.length <= 12_000
+    (!source.transcript || source.reviewOnly || source.audio) && spoken.length <= 12_000
       ? spoken.map((seg) => ({
           t: seg.t,
           ...(seg.d !== undefined && seg.d >= 0 ? { d: seg.d } : {}),
