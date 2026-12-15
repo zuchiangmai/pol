@@ -643,7 +643,7 @@ describe("dead-host offline cold read and local sign-off", () => {
               if (type === "demos/tasks" && firstRead) {
                 firstRead = false;
                 for (const row of seededDataRows) {
-                  await ctx.data.write("demos/tasks", row.key, row.value);
+                  await ctx.data.write("demos/tasks", row.key, { ...row.value, historyVersion: 1, cityDid: "did:zu:city" });
                 }
               }
               return origRead(type);
@@ -735,6 +735,13 @@ describe("dead-host offline cold read and local sign-off", () => {
     const afterList = await model.commands.list.run({});
     expect(afterList.ok).toBe(true);
     if (afterList.ok) expect(afterList.data.total).toBe(0);
+    deadHost.as("did:zu:other", ["coordinator"]);
+    await deadHost.settle();
+    expect(model.sources.state.getSnapshot().receipts).toEqual([]);
+    deadHost.as("did:zu:ada", ["coordinator"]);
+    await deadHost.settle();
+    expect(model.sources.state.getSnapshot().receipts).toHaveLength(1);
+    expect(await deadHost.ctx.data.read("post/draft")).toEqual(postDrafts);
 
     const disconnected = start(demosApp, {
       me: "did:zu:ada",

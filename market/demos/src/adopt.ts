@@ -29,12 +29,15 @@ import {
   previewDeliverable,
 } from "./model.ts";
 import { LOCAL_RECEIPTS_STORE_TYPE, reviewWrite, runDeviceWrite, writeConflict } from "./operations.ts";
+import { HISTORY_VERSION } from "./storage.ts";
 import { Receipts, receiptKeyOf } from "./units.ts";
 
 export { LOCAL_RECEIPTS_STORE_TYPE } from "./operations.ts";
 
-function serializeLocalReceipt(receipt: DemosReceipt): ValueMap {
+function serializeLocalReceipt(receipt: DemosReceipt, cityDid: string): ValueMap {
   return {
+    historyVersion: HISTORY_VERSION,
+    cityDid,
     key: receipt.key,
     cid: receipt.cid,
     by: receipt.by,
@@ -587,7 +590,7 @@ export async function adoptDeliverable(input: {
         title: receiptTitle,
         targetKeys: receiptTargetKeys,
       };
-      await data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt));
+      await data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt, cityDid));
       input.onLocalReceipt?.(localReceipt);
 
       return success(keys);
@@ -628,7 +631,7 @@ export async function recordPluginActionReceipt(input: {
     title: (input.title || "Plugin Action").slice(0, 300),
     targetKeys: input.targetKeys.map((k) => k.slice(0, 200)).slice(0, 40),
   };
-  await input.data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt));
+  await input.data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt, input.city.did));
   input.onLocalReceipt?.(localReceipt);
   return receiptKey;
 }

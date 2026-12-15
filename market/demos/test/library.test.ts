@@ -23,6 +23,8 @@ const ME = "did:zu:alex";
 function cachedTask(job: string, bot = "pol", owner = ME): ValueMap {
   const file = { text: job, attachments: ["archive/report.csv", "local-test.json"], localContext: true };
   return {
+    historyVersion: 1,
+    cityDid: CITY,
     job,
     bot,
     owner,

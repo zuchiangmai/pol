@@ -86,6 +86,8 @@ test("a local deletion survives device reload and restoration returns to the sam
       apply(ctx: DemosCtx) {
         for (const row of saved) void ctx.data.write("demos/bots", row.key, row.value);
         void ctx.data.write("demos/tasks", "reading-job", {
+          historyVersion: 1,
+          cityDid: city,
           owner: me,
           bot: bot.id,
           ask: "Create a reading list.",
@@ -149,7 +151,14 @@ test.each(["running", "queued", "waiting_approval"])("a Bot with %s work cannot 
     {
       ...demos,
       apply(ctx: DemosCtx) {
-        void ctx.data.write("demos/tasks", "draft", { owner: me, bot: "content", ask: "Draft a note", state });
+        void ctx.data.write("demos/tasks", "draft", {
+          historyVersion: 1,
+          cityDid: city,
+          owner: me,
+          bot: "content",
+          ask: "Draft a note",
+          state,
+        });
         demos.apply(ctx);
       },
     },

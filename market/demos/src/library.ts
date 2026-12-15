@@ -1,8 +1,13 @@
+import { hashCommandInput } from "@pol/app-kit";
 import { type DemosBlobItem, type DemosDeliverable, type DemosTaskDetail, previewDeliverable } from "./model.ts";
 import { parseUserEventPayload } from "./turns.ts";
 
 export const MAX_LIBRARY_STARS = 512;
 export const LIBRARY_KEY_PREFIX = "library:";
+
+export function libraryKey(city: string, me: string, bot: string): string {
+  return LIBRARY_KEY_PREFIX + hashCommandInput({ city, me, bot });
+}
 
 export function readStars(value: unknown): readonly string[] {
   if (!Array.isArray(value)) return [];

@@ -242,6 +242,6 @@ test("ownerless and public memories never move into an individual account", asyn
     { key: "shared", value: { ...memory("pol", "Shared", "shared"), owner: city } },
   ]);
   expect(app.texts()).toEqual([]);
-  expect(await app.rows()).toHaveLength(2);
+  expect((await app.rows()).map((row) => row.key)).toEqual(["old"]);
   app.device.dispose();
 });

@@ -40,7 +40,8 @@ import {
 } from "./commands.ts";
 import { eventSource } from "./event-calendar.ts";
 import { handoffTurns, hasPendingHandoff } from "./handoffs.ts";
-import { LIBRARY_KEY_PREFIX, libraryItems, MAX_LIBRARY_STARS, readStars } from "./library.ts";
+import { clearPreviousHistory, currentHistory } from "./history.ts";
+import { libraryItems, libraryKey, MAX_LIBRARY_STARS } from "./library.ts";
 import {
   type AdoptTarget,
   type AgentRoleId,
@@ -75,6 +76,7 @@ import { mergeListedJobSummary, mergeRemoteTaskSnapshot, type RemoteAgentGetPayl
 import {
   computeAdaptivePollDelayMs,
   DELETED_TASKS_STORE_TYPE,
+  HISTORY_VERSION,
   lastPositiveSeq,
   MAX_CACHED_TASKS_ITEMS,
   MAX_DELETED_TASKS_ITEMS,
@@ -148,10 +150,6 @@ function parsePersonalBotRecord(value: Record<string, unknown>):
 const REMINDERS_PREFIX = "reminders.";
 function reminderKey(city: string, me: string): string {
   return REMINDERS_PREFIX + hashCommandInput({ city, me });
-}
-
-function libraryKey(city: string, me: string, bot: string): string {
-  return LIBRARY_KEY_PREFIX + hashCommandInput({ city, me, bot });
 }
 
 interface LocalDemosState {
@@ -451,32 +449,24 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ctx.data.read(DEVICE_BOTS).catch(() => []),
     ]);
     if (disposed || revision !== revisionId) return;
-    const retired: Promise<unknown>[] = [];
-    const retiredJobs = new Set<string>();
-    for (const [type, rows] of [
-      [TASKS_STORE_TYPE, taskRows],
-      [ROUTINES_STORE_TYPE, routineRows],
-    ] as const) {
-      for (const { key, value } of rows) {
-        if (value.owner !== cityDid || value.owner === me) continue;
-        if (value.cityDid !== undefined && value.cityDid !== cityDid) continue;
-        if (value.scope !== undefined && value.scope !== "city") continue;
-        if (type === TASKS_STORE_TYPE) retiredJobs.add(typeof value.job === "string" ? value.job : key);
-        retired.push(ctx.data.remove(type, key));
-      }
-    }
-    for (const { key, value } of localReceiptRows) {
-      if (value.scope === "city" && typeof value.job === "string" && retiredJobs.has(value.job))
-        retired.push(ctx.data.remove(LOCAL_RECEIPTS_STORE_TYPE, key));
-    }
-    if (retired.length) {
-      await Promise.allSettled(retired);
-      if (disposed || revision !== revisionId) return;
-    }
+    const stars = await clearPreviousHistory({
+      data: ctx.data,
+      cityDid,
+      me,
+      taskRows,
+      deletedRows,
+      localReceiptRows,
+      routineRows,
+      memRows,
+      connectorRows,
+      active: () => !disposed && revision === revisionId,
+    });
+    if (disposed || revision !== revisionId) return;
     const cur = localState.getSnapshot();
 
     const parsedDeleted: { readonly job: string; readonly deletedAt: number }[] = [];
     for (const row of deletedRows) {
+      if (!currentHistory(row.value, cityDid)) continue;
       const job = typeof row.value.job === "string" && row.value.job.trim() ? row.value.job.trim() : row.key.trim();
       if (!job) continue;
       const deletedAt = Number(row.value.deletedAt ?? 0);
@@ -491,7 +481,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
     const nextTasks = new Map(cur.byJob);
     for (const row of taskRows) {
-      if (row.value.cityDid !== undefined && row.value.cityDid !== cityDid) continue;
+      if (!currentHistory(row.value, cityDid)) continue;
       const parsed = parseStoredTask(row.key, row.value, cityDid);
       if (
         parsed &&
@@ -508,6 +498,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
     const nextLocalReceipts = new Map(cur.localReceipts);
     for (const row of localReceiptRows) {
+      if (!currentHistory(row.value, cityDid)) continue;
       if (row.key.startsWith("start.") && typeof row.value.requestId === "string") {
         pendingStarts.set(row.key, row.value.requestId);
         continue;
@@ -519,22 +510,15 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
     const nextRoutines = new Map(cur.routines);
     for (const row of routineRows) {
+      if (!currentHistory(row.value, cityDid)) continue;
       const parsed = parseRoutineItem(row.value, row.key);
-      if (
-        parsed &&
-        parsed.owner === me &&
-        (row.value.cityDid === undefined || row.value.cityDid === cityDid) &&
-        !parsed.schedule?.startsWith("after-event:") &&
-        !nextRoutines.has(parsed.id)
-      ) {
+      if (parsed && parsed.owner === me && !parsed.schedule?.startsWith("after-event:") && !nextRoutines.has(parsed.id)) {
         nextRoutines.set(parsed.id, parsed);
       }
     }
 
-    const stars = new Map<string, readonly string[]>();
     const reminders = new Map<string, EventReminderSettings>();
     for (const row of connectorRows) {
-      if (row.key.startsWith(LIBRARY_KEY_PREFIX)) stars.set(row.key, readStars(row.value.items));
       if (row.key.startsWith(REMINDERS_PREFIX) && eventReminderSettings.is(row.value))
         reminders.set(row.key, { focus: row.value.focus, topic: row.value.topic });
     }
@@ -1468,7 +1452,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           throw new Error("Retry a pending request before sending more messages.");
         }
         pendingStarts.set(receiptKey, id);
-        await ctx.data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, { requestId: id });
+        await ctx.data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, {
+          historyVersion: HISTORY_VERSION,
+          cityDid: auth.cityDid,
+          requestId: id,
+        });
       }
       if (disposed) throw new Error("Assistant was unloaded.");
       const clearPending = async () => {
@@ -2397,7 +2385,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     });
     await Promise.all([
       ctx.data.remove(TASKS_STORE_TYPE, jobId).catch(() => {}),
-      ctx.data.write(DELETED_TASKS_STORE_TYPE, jobId, { job: jobId, deletedAt: now }).catch(() => {}),
+      ctx.data
+        .write(DELETED_TASKS_STORE_TYPE, jobId, { historyVersion: HISTORY_VERSION, cityDid: auth.cityDid, job: jobId, deletedAt: now })
+        .catch(() => {}),
       ...evictedDeleted.map((evictedId) => ctx.data.remove(DELETED_TASKS_STORE_TYPE, evictedId).catch(() => {})),
     ]);
     return { ok: true, data: { removed: true, job: jobId } };
