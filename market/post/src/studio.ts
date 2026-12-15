@@ -660,6 +660,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         drafts: fresh.length ? sortDrafts([...fresh, ...drafts.filter((d) => !fresh.some((next) => next.id === d.id))]) : drafts,
         recaps: new Map(recaps).set(receipt.recap, receipt),
       });
+      if (fresh.length) afterEdit?.();
     },
   });
   const syncRecaps: typeof receiveRecaps = async (...args) => {

@@ -850,6 +850,12 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "routine-save"(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        if (
+          (ctx.holder || ctx.cap) &&
+          (input.schedule?.trim().startsWith("draft-event:") ||
+            (input.id && opts.store.getRoutine(opts.city, input.id.trim())?.schedule?.startsWith("draft-event:")))
+        )
+          throw new SvcFailure("deny", "Only the owner can set automatic event drafts.");
         const saved = routines.save(asker, {
           ...(input.id !== undefined ? { id: input.id } : {}),
           bot: input.bot,

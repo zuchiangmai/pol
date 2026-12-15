@@ -545,6 +545,7 @@ function Workspace(props: DemosProps): ReactNode {
                   ui={ui}
                   uiActions={uiActions}
                   saveRoutine={saveRoutine}
+                  runRoutine={runRoutine}
                   saveMemory={saveMemory}
                   deleteMemory={deleteMemory}
                   toast={toast}

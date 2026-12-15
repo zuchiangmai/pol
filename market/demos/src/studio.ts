@@ -1,4 +1,4 @@
-import { type ActionOutcome, type AppCommandSummary, cell, deriveKept, hashCommandInput } from "@pol/app-kit";
+import { type ActionOutcome, type AppCommandSummary, cell, deriveKept, draftSchedule, hashCommandInput } from "@pol/app-kit";
 import { type AdoptResult, adoptDeliverable, LOCAL_RECEIPTS_STORE_TYPE, parseStoredLocalReceipt } from "./adopt.ts";
 import { archiveVerifiedRecap } from "./archive-recap.ts";
 import {
@@ -1325,6 +1325,23 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     void pending.then(apply);
   };
 
+  const draftsActive = async (owner: string, bot?: string) => {
+    const active = (r: DemosRoutineItem) => r.owner === owner && (!bot || bot === r.bot) && r.enabled && !!draftSchedule(r.schedule);
+    if ([...localState.getSnapshot().routines.values()].some(active)) return true;
+    const agent = ctx["svc.agent"];
+    if (!agent) return false;
+    const response = await agent.call("routine-list", { owner, ...(bot ? { bot } : {}) }).catch(() => undefined);
+    if (!response) return true;
+    return (
+      isPlainRecord(response) &&
+      Array.isArray(response.routines) &&
+      response.routines.some((raw) => {
+        const row = parseRoutineItem(raw);
+        return !!row && active(row);
+      })
+    );
+  };
+
   const saveBot = async (
     input: SaveBotInput,
   ): Promise<ActionOutcome<{ readonly bot: DemosBot; readonly removed?: boolean; readonly dryRun?: boolean }>> => {
@@ -1396,6 +1413,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             ...(!defaultBots.some((bot) => bot.id === id) ? { custom: true } : {}),
           };
     if (input.dryRun) return { ok: true, data: { bot: savedBot, dryRun: true } };
+    if (existing && (removed || input.plugins)) {
+      const allowed = resolveBotConnectedPlugins(savedBot, snap.plugins, snap.disabledPlugins);
+      if ((removed || !allowed.includes("post") || !allowed.includes("archive")) && (await draftsActive(auth.me, existing.id)))
+        return refused("Pause automatic drafts first.");
+      if (disposed || revision !== revisionId) return coordinatorForbiddenOutcome();
+    }
     if (input.deviceOnly) {
       const key = botRemovalKey(auth.cityDid, auth.me, id);
       if (removed) await ctx.data.write(DEVICE_BOTS, key, { removed: true });
@@ -2833,6 +2856,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
     const curPrefs = localState.getSnapshot();
     const nextDisabledPlugins = input.disabledPlugins !== undefined ? cleanPluginsList(input.disabledPlugins) : undefined;
+    if (
+      nextDisabledPlugins?.some((p) => (p === "post" || p === "archive") && !snap.disabledPlugins.includes(p)) &&
+      (await draftsActive(auth.me))
+    ) {
+      return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Pause automatic drafts first." } };
+    }
+    if (disposed || state.getSnapshot().me !== auth.me || state.getSnapshot().city !== auth.cityDid) return coordinatorForbiddenOutcome();
     const nextPinnedBots = input.pinnedBots !== undefined ? cleanBotIdList(input.pinnedBots) : undefined;
     const nextBotOrder = input.botOrder !== undefined ? cleanBotIdList(input.botOrder) : undefined;
     const nextHiddenBots =

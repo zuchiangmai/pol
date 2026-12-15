@@ -1544,6 +1544,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     const enabled = input.enabled !== false;
     const id = typeof input.id === "string" ? input.id.trim() || undefined : undefined;
     const name = typeof input.name === "string" ? input.name.trim().slice(0, 120) : "";
+    if (id && store.getRoutine(ctx.city, id)?.schedule?.startsWith("draft-event:"))
+      throw new Error("Manage automatic event drafts from the assistant settings.");
     if (!name) throw new Error("routine_save requires a non-empty name");
     const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4000) : "";
     if (!prompt) throw new Error("routine_save requires a non-empty prompt");

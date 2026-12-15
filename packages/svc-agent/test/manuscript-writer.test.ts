@@ -160,6 +160,174 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     );
   }
 
+  test("personal draft previews are free and new material versions run once under the owner's rule", async () => {
+    const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
+    const vm = createPiVm(join(dir, "vm-event-drafts"));
+    const sandbox = vm.sandbox();
+    const store = openStore();
+    const config = Config({});
+    const { meter } = memoryQuota(() => 800_000).register(agentMeter(config));
+    const tools = new ToolRegistry(
+      createBuiltinTools({ storage, store, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }),
+    );
+    const prompts: string[] = [];
+    const started = new Set<string>();
+    let active = true;
+    const { runner, routines, gate, provider } = agentProvider({
+      config,
+      city: CITY,
+      store,
+      storage,
+      meter,
+      tools,
+      keys: new KeyState("mock"),
+      completer: {
+        provider: "Mock",
+        model: "editor",
+        async chat(req) {
+          const answer = { text: "Done", tokens: 40, model: "editor", cut: false };
+          if (started.has(req.user)) return answer;
+          started.add(req.user);
+          prompts.push(JSON.stringify(req.messages));
+          return {
+            ...answer,
+            calls: [
+              {
+                id: "actual",
+                type: "function",
+                function: {
+                  name: "deliver_draft",
+                  arguments: JSON.stringify({
+                    kind: "post_article",
+                    title: "下一种坐姿",
+                    body: {
+                      lang: "zh-Hans",
+                      lead: "为什么要换坐姿？",
+                      blocks: [
+                        { kind: "paragraph", text: "比起固定的坐姿，定时换个姿势更重要。" },
+                        { kind: "image", asset: 1, caption: "现场示范" },
+                      ],
+                    },
+                  }),
+                },
+              },
+            ],
+          };
+        },
+      },
+      getSandbox: () => sandbox,
+      getPublicGateUrl: vm.getPublicGateUrl,
+      is: (asker) => active && asker === RESIDENT,
+      now,
+    });
+    vm.attach(gate);
+    onTestFinished(async () => {
+      routines.dispose();
+      runner.dispose();
+      await sandbox.dispose?.();
+    });
+    const prefs = {
+      name: "Event drafts",
+      bot: "pol",
+      prompt: "workshop",
+      schedule: "draft-event:0:zh-Hans:-:3",
+      plugins: ["archive", "post"],
+    };
+    expect(() => routines.save(RESIDENT, prefs)).toThrow();
+    expect(() => routines.save(RESIDENT, { ...prefs, owner: CITY, enabled: false })).toThrow();
+    const row = routines.save(RESIDENT, { ...prefs, enabled: false });
+    const update = { ...prefs, id: row.id };
+    expect(() => routines.save(RESIDENT, { ...update, enabled: true })).toThrow();
+    const audio = writeRawBlob(dir, SAMPLE_M4A);
+    const tx = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 1000, d: 3000, sp: "0", text: "The best posture is the next posture." }] }));
+    const pic = writeRawBlob(dir, SAMPLE_PNG);
+    const deck = (key: string, file = pic) =>
+      put("arc/deck", key, {
+        title: "Slides",
+        event: RESIDENT + "~" + key,
+        pages: 1,
+        files: [{ ...file, type: file === pic ? "image/png" : "image/jpeg" }],
+      });
+    const talk = async (key: string, title: string) => {
+      const start = now(),
+        end = start + 60000;
+      await put("ev/event", key, { title, start, end, place: "Hall", about: "Posture" });
+      await put("tape/take", key, {
+        event: RESIDENT + "~" + key,
+        title: "Recording",
+        start,
+        end,
+        text: { file: tx.cid, size: tx.size },
+        parts: [{ n: 0, t0: 0, dur: 60000, file: audio.cid, size: audio.size, mime: "audio/mp4", lv: "12" }],
+      });
+      advance(65000);
+    };
+    await talk("old", "Earlier workshop");
+    await deck("old");
+    const who = { asker: RESIDENT, to: CITY };
+    expect(await provider.call("routine-run", { id: row.id }, who)).toMatchObject({ skipped: true, reason: "match:Earlier workshop" });
+    expect(() => routines.save(RESIDENT, { ...update, enabled: true, prompt: "*" })).toThrow();
+    expect(() => routines.save(RESIDENT, { ...update, enabled: true, plugins: ["archive"] })).toThrow();
+    routines.save(RESIDENT, { ...update, enabled: true });
+    const memory = store.saveMemory({
+      city: CITY,
+      owner: RESIDENT,
+      bot: row.bot,
+      kind: "article",
+      origin: "owner",
+      text: "Open with a question.",
+      now: now(),
+    });
+    await talk("other", "Another talk");
+    await deck("other");
+    await talk("new", "New Workshop");
+    await routines.tick();
+    expect(prompts).toHaveLength(0);
+    await deck("new");
+    const [a] = await Promise.all([routines.tick(), routines.tick()]);
+    const id = a[0]?.job;
+    if (!id) throw new Error(JSON.stringify(a));
+    const job = runner.get(RESIDENT, id).job;
+    expect(
+      job.state,
+      JSON.stringify([job.error, job.stopReason, runner.get(RESIDENT, id).events.filter((e) => e.kind === "tool_result")]).slice(0, 600),
+    ).toBe("done");
+    expect(job).toMatchObject({ owner: RESIDENT, payer: RESIDENT, bot: row.bot });
+    expect(job.deliverables).toHaveLength(1);
+    expect(store.recap(id)).toMatchObject({ reviewOnly: true, event: RESIDENT + "~new" });
+    expect(store.recapHistory(CITY, CITY)).toHaveLength(0);
+    await routines.tick();
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("Preferred opening for this article: a question");
+    store.deleteMemory(CITY, RESIDENT, row.bot, memory.id);
+    const page = writeRawBlob(dir, new Uint8Array([255, 216, 255, 224, 0, 8, 74, 70, 73, 70, 0, 0, 255, 217]));
+    await deck("new", page);
+    await routines.tick();
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).not.toContain("Preferred opening");
+    await routines.tick();
+    expect(prompts).toHaveLength(2);
+    await talk("last", "Workshop");
+    await deck("last");
+    await routines.tick();
+    expect(prompts).toHaveLength(3);
+    expect(store.getRoutine(CITY, row.id)?.enabled).toBe(false);
+    await talk("over", "Workshop");
+    await deck("over");
+    expect(await routines.tick()).toEqual([]);
+    expect(prompts).toHaveLength(3);
+    await provider.call("routine-run", { id: row.id }, who);
+    routines.save(RESIDENT, { ...update, enabled: true });
+    await talk("retired", "Workshop");
+    await deck("retired");
+    active = false;
+    expect(await routines.tick()).toEqual([]);
+    expect(store.getRoutine(CITY, row.id)?.enabled).toBe(false);
+    active = true;
+    expect(await routines.tick()).toEqual([]);
+    expect(prompts).toHaveLength(3);
+  }, 30000);
+
   test.each([false, true])(
     "a personal writer can wait for a late deck and requires its sources to stay public until delivery (withdrawn: %s)",
     async (withdrawn) => {

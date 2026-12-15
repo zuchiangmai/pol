@@ -1,4 +1,5 @@
 import {
+  automaticArticle,
   hashCommandInput,
   type Infer,
   local,
@@ -19,6 +20,8 @@ const Verified = s.object({ verified: s.boolean() });
 const Trigger = s.object({ manual: s.boolean() });
 const Fingerprint = s.object({ title: s.text(64), lead: s.text(64), blocks: s.array(s.text(64), 360) });
 const Receipt = s.object({
+  autoBot: s.optional(s.text(100)),
+  autoRule: s.optional(s.text(80)),
   identity: s.optional(s.text(64)),
   version: s.optional(s.text(64)),
   recording: s.optional(s.text(600)),
@@ -343,17 +346,18 @@ export function recapInbox(
       )
         continue;
       const trigger = result.events.findLast((e) => e.kind === "routine");
-      const source = manualSource(trigger?.data ?? "");
+      const auto = trigger && automaticArticle(trigger.data);
+      const source = auto && trigger ? recapSource(trigger.data) : manualSource(trigger?.data ?? "");
       if (source?.reviewOnly) {
         const done = result.events.findLast((e) => e.kind === "done");
-        if (!coordinator || requested !== job || !done || !trigger || Number(done.seq) <= Number(trigger.seq)) continue;
+        if (!coordinator || (!auto && requested !== job) || !done || !trigger || Number(done.seq) <= Number(trigger.seq)) continue;
         const proof: unknown = JSON.parse(done.data);
         if (!Verified.is(proof) || !proof.verified) continue;
       }
       if (!source && expected.at !== undefined) unrelated.set(job, expected.at);
       if (!source || (expected.id && source.id !== expected.id)) continue;
       const articles = recapArticles(result.deliverables ?? [], source);
-      if (!articles?.length) continue;
+      if (!articles?.length || (auto && (articles.length !== 1 || articles[0]?.lang !== auto.language))) continue;
       const identity: string | undefined =
         articles.length === 1
           ? hashCommandInput({
@@ -406,6 +410,7 @@ export function recapInbox(
         job,
         owner,
         version: source.id,
+        ...(auto ? { autoBot: result.bot, autoRule: auto.signature } : {}),
         received: at,
         ...(source.recording ? { recording: source.recording } : {}),
         ...(identity ? { identity } : {}),

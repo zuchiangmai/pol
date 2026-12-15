@@ -23,6 +23,7 @@ import {
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import {
   ARCHIVE_TEXT_LIMIT,
+  automaticArticle,
   hashCommandInput,
   RECAP_TASK_PREFIX,
   type RecapSource,
@@ -2586,6 +2587,33 @@ export class AgentRunner {
     });
   }
 
+  async findDraftSource(row: { owner: string; id: string; prompt: string }, delay: number, since: number, now: number, preview: boolean) {
+    if (!this.storage) throw new SvcFailure("busy", "Archive is unavailable.");
+    this.assertEnabled();
+    this.checkBudget(row.owner);
+    const history = preview
+      ? []
+      : this.store.recapHistory(this.city, row.owner).filter(({ job }) => {
+          const trigger = this.store.recapTrigger(job);
+          return trigger && automaticArticle(trigger)?.id === row.id;
+        });
+    const result = await nextRecap({
+      storage: this.storage,
+      city: this.city,
+      manual: false,
+      review: true,
+      personalRule: row.prompt,
+      now,
+      delay,
+      since,
+      history,
+      ...(this.isFn ? { is: this.isFn } : {}),
+    });
+    if (!result) return;
+    const title = asObject(JSON.parse(result.material))?.eventTitle;
+    return { ...result, title: typeof title === "string" ? title : "" };
+  }
+
   private async refreshRecap(
     job: AgentJobRow,
     source: RecapSource,
@@ -2595,6 +2623,10 @@ export class AgentRunner {
     const storage = this.storage;
     const authorized = () => isPersonalBotOwner(this.city, asker, job.owner, this.isCoordinator);
     if (!storage || !authorized()) throw new AgentInterruption("materials");
+    const originalTrigger = this.store.recapTrigger(job.id);
+    const auto = originalTrigger && automaticArticle(originalTrigger);
+    const rule = auto ? this.store.getRoutine(this.city, auto.id) : undefined;
+    if (auto && (!rule?.enabled || rule.lastJob !== job.id)) throw new AgentInterruption("aborted");
     const latest = await nextRecap(
       {
         city: this.city,
@@ -2605,6 +2637,7 @@ export class AgentRunner {
         since: 0,
         history: [],
         review: source.reviewOnly === true,
+        ...(rule ? { personalRule: rule.prompt } : {}),
         ...(this.isFn ? { is: this.isFn } : {}),
         ...(this.keepBlob ? { keepBlob: this.keepBlob } : {}),
       },
@@ -2618,8 +2651,8 @@ export class AgentRunner {
     if (JSON.stringify(next) === JSON.stringify(source) && previous && Buffer.from(previous).toString("utf8") === latest.material) {
       return undefined;
     }
-    const trigger = this.store.recapTrigger(job.id);
-    if (rewritten || !trigger || !recapSource(JSON.stringify({ recap: next }))) {
+    const trigger = originalTrigger;
+    if (auto || rewritten || !trigger || !recapSource(JSON.stringify({ recap: next }))) {
       throw new AgentInterruption("materials");
     }
     const { stagedFiles, allPublic } = this.prepareAttachments(

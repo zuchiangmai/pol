@@ -1,4 +1,5 @@
 import {
+  automaticArticle,
   hashCommandInput,
   normalizeArticleLang,
   parseCueTranslations,
@@ -29,7 +30,7 @@ const Request = s.object({
 export function personalArticle(trigger?: string) {
   if (!trigger) return;
   const event: unknown = JSON.parse(trigger);
-  return Trigger.is(event) && event.manual ? event.article : undefined;
+  return Trigger.is(event) && (event.manual || automaticArticle(trigger)) ? event.article : undefined;
 }
 function language(code: string) {
   const lang = normalizeArticleLang(code);

@@ -1,4 +1,4 @@
-import { recapArticles, recapSource } from "@pol/app-kit";
+import { automaticArticle, recapArticles, recapSource } from "@pol/app-kit";
 import { type DemosSnapshot, type DemosTaskDetail, isPlainRecord, parseBodyJson, resolveBotConnectedPlugins } from "./model.ts";
 
 export function childDrafts(task: DemosTaskDetail): ReadonlySet<string> {
@@ -28,7 +28,7 @@ export function verifiedArticle(task: DemosTaskDetail): boolean {
     !trigger ||
     !done ||
     trigger.seq >= done.seq ||
-    parseBodyJson(trigger.data)?.manual !== true ||
+    (parseBodyJson(trigger.data)?.manual !== true && !automaticArticle(trigger.data)) ||
     parseBodyJson(done.data)?.verified !== true
   )
     return false;

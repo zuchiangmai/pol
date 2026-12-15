@@ -385,12 +385,18 @@ export function apply(ctx: Context): void {
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisible);
     const timer = window.setInterval(() => pull(15_000), 15_000);
+    const drafts = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      const view = model.sources.studio.getSnapshot();
+      if (view.me && view.aiAvailable && view.holders?.coordinator.includes(view.me)) void cmds.syncRecaps({}).catch(() => {});
+    }, 60_000);
 
     return () => {
       unsubStudio();
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisible);
       window.clearInterval(timer);
+      window.clearInterval(drafts);
     };
   }, "post.replies.poll");
 
