@@ -332,3 +332,44 @@ test("a single received language opens its personal Post receipt and disabled Po
     pending.close();
   }
 });
+
+test("one private article keeps the same cue and recording link when switching subtitle languages", () => {
+  const article = {
+    ...storyZh,
+    body: JSON.stringify({
+      lang: "zh-Hans",
+      blocks: [
+        { kind: "paragraph", text: "花园从一张餐桌开始。" },
+        { kind: "quote", text: "带上种子来。", timeLabel: "0:14" },
+        { kind: "image", cid: "page-2", slide: 2 },
+      ],
+      captions: [{ t: 14000, d: 3000, text: "带上种子来。" }],
+      captionTracks: [
+        { lang: "en", lines: ["Bring seeds."] },
+        { lang: "th", lines: ["นำเมล็ดพันธุ์มา"] },
+      ],
+    }),
+  };
+  const panel = open([article], true, {
+    source: { ...source, reviewOnly: true, recording: "did:zu:host~tape-talk", from: ["did:zu:host~talk", ref] },
+  });
+  try {
+    panel.select(article.id);
+    const cue = () => panel.box.querySelector(".dm-recording-line a")?.getAttribute("href");
+    expect(cue()).toMatch(/^\/archive\/b\/.+\?t=14$/);
+    expect(panel.box.querySelector(".dm-quote a")?.getAttribute("href")).toBe(cue());
+    const link = cue();
+    for (const [lang, text] of [
+      ["en", "Bring seeds."],
+      ["th", "นำเมล็ดพันธุ์มา"],
+      ["Original", "带上种子来。"],
+    ] as const) {
+      flushSync(() => panel.button(lang)?.click());
+      expect(panel.box.querySelector(".dm-recording-line p")?.textContent).toBe(text);
+      expect(cue()).toBe(link);
+    }
+    expect(panel.box.querySelectorAll(".dm-article-title")).toHaveLength(1);
+  } finally {
+    panel.close();
+  }
+});
