@@ -60,6 +60,7 @@ import {
 } from "@pol/svc-kit";
 import { Cid, DRISL, decode, resolvePath, toHex } from "@pol/zu";
 import { archiveReading, BOT_SKILL_DIR, type BotSkill, buildBotMemoryFiles, stageBotMemory } from "./bot-skills.ts";
+import { applyMemoryChange, prepareMemoryChange } from "./chat-memory.ts";
 import {
   type CheckpointRecord,
   type CheckpointStore,
@@ -276,7 +277,7 @@ interface QueuedSteerItem {
 }
 
 interface QueuedTurn {
-  allowOpening?: boolean;
+  directOwnerTurn?: boolean;
   readonly jobId: string;
   readonly payer: string;
   readonly prompt: string;
@@ -789,6 +790,19 @@ export class AgentRunner {
     return base;
   }
 
+  private canUseChatMemory(job: AgentJobRow): boolean {
+    const turn = this.active.get(job.id);
+    return Boolean(
+      job.bot &&
+        !job.holder &&
+        !job.cap &&
+        !job.queuedRoutine &&
+        turn?.source.directOwnerTurn &&
+        !turn.bgTriggers.length &&
+        isPersonalBotOwner(this.city, job.asker, job.owner, this.isCoordinator),
+    );
+  }
+
   private allowedPolToolsForJob(job: AgentJobRow): ReadonlySet<string> {
     const recap = this.store.recap(job.id);
     const hasWeb =
@@ -804,6 +818,12 @@ export class AgentRunner {
     const out = new Set<string>();
     for (const tool of this.tools.list(Boolean(job.bot))) {
       if (tool.requiresBot && !job.bot) continue;
+      if (
+        tool.name === "personal_memory" &&
+        !this.canUseChatMemory(job) &&
+        this.active.get(job.id)?.source.approvalWake?.toolName !== tool.name
+      )
+        continue;
       if (
         (tool.name === "web_search" || tool.name === "read_web_page" || tool.name === "fetch_url" || tool.name === "web_fetch") &&
         !hasWeb
@@ -978,7 +998,7 @@ export class AgentRunner {
         if (previous && previous.owner === job.owner && previous.bot === bot && this.store.recap(previous.id)?.id === selection)
           return { job: previous.id, state: previous.state };
         const turn = this.active.get(job.id);
-        const useOpening = foreground && !job.holder && !job.cap && turn?.source.allowOpening === true && turn.bgTriggers.length === 0;
+        const useOpening = foreground && !job.holder && !job.cap && turn?.source.directOwnerTurn === true && turn.bgTriggers.length === 0;
         const started = this.start(
           job.asker,
           {
@@ -1275,7 +1295,8 @@ export class AgentRunner {
             }
             const at = this.now();
             let effectiveResult: ToolExecutionResult = result;
-            let memorySynced = false;
+            const recall = call.name === "personal_memory" && asObject(call.arguments)?.action === "recall";
+            let memorySynced = call.name === "personal_memory" && !recall && !result.isError;
             const unavailable = result.diagnostics?.some((d) => d.code === "tool_unavailable") === true;
             const bot = currentJob.bot?.trim();
             const sandbox = this.getSandbox();
@@ -1481,7 +1502,7 @@ export class AgentRunner {
                 tool: call.name,
                 ...(effectiveResult.isError ? { isError: true } : {}),
                 ...(memorySynced ? { memorySynced: true } : {}),
-                result: parsedPayload,
+                result: recall && !effectiveResult.isError ? { ok: true } : parsedPayload,
               },
               at,
             );
@@ -1497,6 +1518,11 @@ export class AgentRunner {
               return { block: "This assistant is no longer available." };
             const foreground = meta?.foreground !== false;
             const argsObj = (asObject(call.arguments) ?? {}) as Record<string, unknown>;
+            if (
+              call.name === "personal_memory" &&
+              (!foreground || !job || this.store.recap(job.id) || (argsObj.action === "recall" && !this.canUseChatMemory(job)))
+            )
+              return { block: "Memory is available in a personal chat only." };
             if (call.name === "ask_owner") {
               if (!foreground) return { block: "ask_owner is unavailable in background runs" };
               return true;
@@ -1611,7 +1637,16 @@ export class AgentRunner {
                 return { block: JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }) };
               }
             }
-            const approvalCallId = liveAgentTool instanceof PluginAgentTool ? liveAgentTool.approvalId() : info.callId;
+            let approvalCallId = liveAgentTool instanceof PluginAgentTool ? liveAgentTool.approvalId() : info.callId;
+            if (info.toolName === "personal_memory") {
+              if (!job.bot || !this.canUseChatMemory(job)) return { block: "Only the owner can change this assistant’s memory." };
+              try {
+                pendingInputObj = prepareMemoryChange(this.store, { city: this.city, owner: job.owner, bot: job.bot }, argsObj);
+                approvalCallId = randomUUID();
+              } catch (err) {
+                return { block: err instanceof Error ? err.message : "Review this memory first." };
+              }
+            }
             if (info.toolName === "propose_draft") {
               draftObj = buildProposedDraft(argsObj);
               pendingInputObj = {
@@ -1690,6 +1725,12 @@ export class AgentRunner {
               pendingTaskId: null,
               updatedAt: at,
             });
+            const resumed = this.store.getJob(jobId);
+            if (resumed?.bot) {
+              if (info.toolName === "personal_memory" && info.decision.allow) await this.refreshBotWorkspaces(resumed.owner, resumed.bot);
+              else if (this.liveSandboxSessions.has(jobId))
+                await this.stageJobMemoryOverlay(resumed, activeTurn?.controller.signal).catch(() => undefined);
+            }
           },
         },
       });
@@ -1883,7 +1924,7 @@ export class AgentRunner {
       const messagesWithOpening = () => {
         const system = messages[0];
         if (
-          !activeTurn?.source.allowOpening ||
+          !activeTurn?.source.directOwnerTurn ||
           !job?.bot ||
           job.profile !== "writing" ||
           job.cap ||
@@ -2910,7 +2951,7 @@ export class AgentRunner {
     const preparedAtts = this.prepareAttachments(asker, owner, input.attachments, blobsAllowed);
     if (editorial && !preparedAtts.allPublic) throw new SvcFailure("deny", "Event drafts require public materials.");
 
-    const allowOpening = input.holder === undefined && input.cap === undefined;
+    const directOwnerTurn = input.holder === undefined && input.cap === undefined;
     const resolvedHolder = input.holder?.trim() || undefined;
     const resolvedCap = input.cap?.trim() || undefined;
     const cleanUiLang = normalizeUiLang(input.uiLang);
@@ -2968,7 +3009,7 @@ export class AgentRunner {
       const nextSoul = input.soul !== undefined ? explicitSoul : (homeJob.soul ?? botHead.soul);
 
       if (isBusy) {
-        if (!allowOpening || bgTrigger) this.suppressOpening(homeJob.id);
+        if (!directOwnerTurn || bgTrigger) this.suppressPersonalChoices(homeJob.id);
         if (bgTrigger) {
           this.store.appendEvent(homeJob.id, bgTrigger.kind, bgTrigger.eventPayload, now);
           const act = this.active.get(homeJob.id);
@@ -3067,7 +3108,7 @@ export class AgentRunner {
         jobId: homeJob.id,
         payer: asker,
         prompt: ask,
-        allowOpening,
+        directOwnerTurn,
         promptSeq: userEv.seq,
         isResume: false,
         isApprovalWake: false,
@@ -3164,7 +3205,7 @@ export class AgentRunner {
         jobId: job.id,
         payer: asker,
         prompt: ask,
-        allowOpening,
+        directOwnerTurn,
         promptSeq: 1,
         isResume: false,
         isApprovalWake: false,
@@ -3269,7 +3310,7 @@ export class AgentRunner {
     });
 
     if (isBusy) {
-      if (opts?.delegated) this.suppressOpening(job.id);
+      if (opts?.delegated) this.suppressPersonalChoices(job.id);
       this.queuePendingSteerUiLang(job.id, parsedInput.text, cleanUiLang);
       this.store.updateJob(job.id, {
         ...(opts?.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
@@ -3344,7 +3385,7 @@ export class AgentRunner {
       jobId: job.id,
       payer: asker,
       prompt: resumeSeq !== undefined ? job.ask : parsedInput.text,
-      allowOpening: !opts?.delegated && resumeSeq === undefined,
+      directOwnerTurn: !opts?.delegated && resumeSeq === undefined,
       promptSeq: userEv.seq,
       isResume: resumeSeq !== undefined,
       isApprovalWake: false,
@@ -3434,6 +3475,12 @@ export class AgentRunner {
     }
     if (job.pending.callId !== input.callId) {
       throw new SvcFailure("bad", `callId ${input.callId} does not match pending approval ${job.pending.callId}`);
+    }
+
+    if (job.pending.tool === "personal_memory") {
+      if (input.delegated || job.holder || job.cap || !job.bot || !isPersonalBotOwner(this.city, asker, job.owner, this.isCoordinator))
+        throw new SvcFailure("deny", "Only the owner can review this memory.");
+      if (input.input !== undefined) throw new SvcFailure("bad", "Review the original memory change.");
     }
 
     let skip = false;
@@ -3556,7 +3603,7 @@ export class AgentRunner {
       this.store.appendEvent(job.id, "user", { text: revision }, now);
     }
 
-    if (input.delegated) this.suppressOpening(job.id);
+    if (input.delegated) this.suppressPersonalChoices(job.id);
     const pendingToolName = job.pending.tool;
     const activeBeforeApprove = this.active.get(job.id);
     const hadSteerWhileWaiting =
@@ -3573,6 +3620,10 @@ export class AgentRunner {
         return lastReqIdx >= 0 && evs.slice(lastReqIdx + 1).some((e) => e.kind === "user" || e.kind === "steer");
       })();
 
+    if (pendingToolName === "personal_memory" && input.allow && job.bot) {
+      if (hadSteerWhileWaiting) throw new SvcFailure("conflict", "The conversation changed. Review this memory again.");
+      applyMemoryChange(this.store, { city: this.city, owner: job.owner, bot: job.bot }, parseToolArgs(job.pending.input), job.id, now);
+    }
     const signalCallId = job.pending.signalCallId ?? input.callId;
     const approvalWake: QueuedApprovalWake = {
       ...(pendingTaskId !== undefined ? { taskId: pendingTaskId } : {}),
@@ -3801,7 +3852,7 @@ export class AgentRunner {
         jobId: job.id,
         payer: asker,
         prompt: followUpAsk,
-        allowOpening: !input.delegated,
+        directOwnerTurn: !input.delegated,
         isResume: false,
         isApprovalWake: false,
       });
@@ -3929,10 +3980,10 @@ export class AgentRunner {
     }
   }
 
-  private suppressOpening(jobId: string): void {
+  private suppressPersonalChoices(jobId: string): void {
     const queued = this.queue.find((item) => item.jobId === jobId);
     for (const turn of [this.active.get(jobId)?.source, queued, this.deferredTurns.get(jobId)]) {
-      if (turn) turn.allowOpening = false;
+      if (turn) turn.directOwnerTurn = false;
     }
   }
 

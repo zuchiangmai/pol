@@ -2107,6 +2107,8 @@ test("personal instructions distinguish chat notes and confirmed article prefere
   });
   expect(prompt).toContain("tests, quotes");
   expect(prompt).toContain("Article opening");
+  expect(prompt).toContain("pol_personal_memory");
+  expect(prompt).not.toContain("Memories > Add");
   expect(prompt).toContain("one-off");
   expect(prompt).not.toContain("Unrelated private example");
   expect(prompt.length).toBeLessThanOrEqual(3200);

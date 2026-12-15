@@ -32,6 +32,7 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { bodyCid, Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
+import { personalMemoryTool } from "./chat-memory.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
 import {
   HostAttachmentStore,
@@ -2120,6 +2121,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     proposeDraft,
     ...createSandboxReads(opts),
     subagents,
+    personalMemoryTool,
     routineSaveTool,
     handoffToBotTool,
   ];

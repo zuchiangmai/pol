@@ -242,6 +242,7 @@ export type MemoryOrigin = "owner" | "agent" | "unknown";
 export type MemoryKind = "general" | "profile" | "project" | "article";
 
 interface MemorySource {
+  readonly confirmedIn?: string;
   readonly origin?: MemoryOrigin;
   readonly kind?: MemoryKind;
 }
@@ -478,6 +479,7 @@ const SCHEMA = `
     topic      text not null,
     text       text not null,
     skill_json text,
+    confirmed_in text,
     origin     text,
     kind       text,
     tainted    integer not null default 0,
@@ -883,16 +885,20 @@ function rowToBotSkill(row: Record<string, unknown>): AgentBotSkillRow {
   };
 }
 
-function memorySource(origin: unknown, kind: unknown): MemorySource {
+function memorySource(origin: unknown, kind: unknown, confirmedIn: unknown): MemorySource {
   if (origin === "agent") return { origin };
   if (origin !== "owner") return {};
-  return { origin, kind: kind === "article" || kind === "profile" || kind === "project" ? kind : "general" };
+  return {
+    origin,
+    ...(typeof confirmedIn === "string" && { confirmedIn }),
+    kind: kind === "article" || kind === "profile" || kind === "project" ? kind : "general",
+  };
 }
 
 function rowToMemory(row: Record<string, unknown>): AgentMemoryRow {
   const skill = readBotSkill(row);
   return {
-    ...(skill ? { skill } : memorySource(row.origin, row.kind)),
+    ...(skill ? { skill } : memorySource(row.origin, row.kind, row.confirmed_in)),
     id: String(row.id),
     city: String(row.city),
     owner: String(row.owner_did),
@@ -964,7 +970,7 @@ export class AgentStore {
     this.db.exec(SCHEMA);
     this.manuscripts = new ManuscriptStore(this.db);
     const memoryColumns = this.db.prepare("pragma table_info(agent_memories)").all();
-    for (const name of ["skill_json", "origin", "kind"]) {
+    for (const name of ["skill_json", "origin", "kind", "confirmed_in"]) {
       if (!memoryColumns.some((column) => column.name === name)) {
         this.db.exec(`alter table agent_memories add column ${name} text`);
       }
@@ -1723,7 +1729,7 @@ export class AgentStore {
       const id = skillIds.has(entry.id) ? `${deterministicMemoryId(entry.topic, entry.text)}_${idx}` : entry.id;
       const source = typeof change === "object" && change.target.id === id ? change.target : previousById.get(id);
       if (source && source.topic === entry.topic && source.text === entry.text) {
-        return { ...entry, id, ...memorySource(source.origin, source.kind) };
+        return { ...entry, id, ...memorySource(source.origin, source.kind, source.confirmedIn) };
       }
       return change === "workspace" ? { ...entry, id, origin: "agent" } : { ...entry, id };
     });
@@ -1743,8 +1749,8 @@ export class AgentStore {
       .run(city, ownerDid, cleanBot);
 
     const insertFactStmt = this.db.prepare(`
-      insert into agent_memories (city, owner_did, bot_id, id, topic, text, skill_json, tainted, updated_at, origin, kind)
-      values (?, ?, ?, ?, ?, ?, null, 0, ?, ?, ?)
+      insert into agent_memories (city, owner_did, bot_id, id, topic, text, skill_json, tainted, updated_at, origin, kind, confirmed_in)
+      values (?, ?, ?, ?, ?, ?, null, 0, ?, ?, ?, ?)
     `);
     for (const entry of entries) {
       insertFactStmt.run(
@@ -1757,6 +1763,7 @@ export class AgentStore {
         entry.updatedAt,
         entry.origin ?? null,
         entry.kind ?? null,
+        entry.confirmedIn ?? null,
       );
     }
     return entries;
@@ -2173,7 +2180,7 @@ export class AgentStore {
 
       const persisted = this.persistMemoryDoc(input.city, input.owner, cleanBot, renderMemoryMarkdown(entries), now, factRows, {
         entries,
-        target: { id: targetId, topic: cleanTopic, text: cleanText, ...memorySource(input.origin, input.kind) },
+        target: { id: targetId, topic: cleanTopic, text: cleanText, ...memorySource(input.origin, input.kind, input.confirmedIn) },
       });
       const saved = persisted.find((e) => e.id === targetId && e.topic === cleanTopic && e.text === cleanText);
       if (!saved || persisted.length !== entries.length) throw new SvcFailure("bad", "Use plain text for this memory.");

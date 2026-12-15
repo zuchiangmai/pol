@@ -6,6 +6,8 @@ const openings = new Map([
   ["Open with the main idea.", "the main idea"],
 ]);
 
+export const articleOpenings = [...openings.keys()];
+
 export function isArticleOpening(text: string): boolean {
   return openings.has(text);
 }
