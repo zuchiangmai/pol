@@ -1,4 +1,4 @@
-import { CAMERA_IMAGE_ACCEPT, formatMaterialClock, isDeckMaterial, isImageFileLike, newKey } from "@pol/app-kit";
+import { CAMERA_IMAGE_ACCEPT, formatMaterialClock, isDeckMaterial, isImageFileLike, newKey, recapCueHref } from "@pol/app-kit";
 import { type OpenedDeckSlides, openDeckSlides } from "@pol/ui-kit/deck-slides";
 import Placeholder from "@tiptap/extension-placeholder";
 import {
@@ -380,6 +380,28 @@ const CitedBlockquote =
       })
     : undefined;
 
+function recordedQuotes(quote: Node, recording: string, label: string) {
+  return quote.extend({
+    addNodeView() {
+      return ({ node }) => {
+        const dom = document.createElement("blockquote");
+        if (node.attrs.cite) dom.dataset.cite = node.attrs.cite;
+        const time = node.attrs.timeLabel;
+        if (!time) return { dom, contentDOM: dom };
+        const cue = document.createElement("a");
+        cue.href = recapCueHref(recording, time);
+        cue.textContent = time;
+        cue.title = label;
+        cue.className = "ps-quote-time";
+        cue.setAttribute("contenteditable", "false");
+        const contentDOM = document.createElement("div");
+        dom.append(cue, contentDOM);
+        return { dom, contentDOM };
+      };
+    },
+  });
+}
+
 function blocksSignature(blocks: readonly ArticleBlock[] | undefined): string {
   if (!blocks || blocks.length === 0) return "empty";
   return blocks
@@ -398,6 +420,7 @@ interface BubbleToolbarState {
 }
 
 interface SubstackArticleEditorProps {
+  readonly recordingRef?: string;
   readonly editorRef?: { current: ArticleEditorHandle | null };
   readonly draft: PostDraft;
   readonly now: number;
@@ -603,14 +626,16 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
         ...(CitedBlockquote ? { blockquote: false } : {}),
         link: { openOnClick: false },
       }),
-      ...(CitedBlockquote ? [CitedBlockquote] : []),
+      ...(CitedBlockquote
+        ? [props.recordingRef ? recordedQuotes(CitedBlockquote, props.recordingRef, t("Listen to quotes")) : CitedBlockquote]
+        : []),
       ArticleFigureExtension,
       RecordingAnchor,
       Placeholder.configure({
         placeholder: t("Start writing, or press / to insert from Archive…"),
       }),
     ],
-    [t],
+    [t, props.recordingRef],
   );
 
   const editor = useEditor({

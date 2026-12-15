@@ -4,7 +4,6 @@ import {
   type DeckChapter,
   isDeckMaterial,
   newKey,
-  recapCueHref,
   recapSlidesHref,
   ref,
   resolveCityDid,
@@ -2448,20 +2447,6 @@ export function PostPage(props: PostPageProps): ReactNode {
                       </div>
                     </details>
                   ) : null}
-                  {recordingRef && activeDraft.blocks?.some((b) => b.kind === "quote" && b.timeLabel) ? (
-                    <details>
-                      <summary>{t("Listen to quotes")}</summary>
-                      {activeDraft.blocks?.map((b) =>
-                        b.kind === "quote" && b.timeLabel ? (
-                          <p key={b.id}>
-                            <a className="ps-link-inline" href={recapCueHref(recordingRef, b.timeLabel)}>
-                              {b.timeLabel} · {b.text}
-                            </a>
-                          </p>
-                        ) : null,
-                      )}
-                    </details>
-                  ) : null}
                   <div className="ps-draft-meta-bar">
                     {editions ? (
                       <span className="ps-linked-pill">
@@ -2589,6 +2574,8 @@ export function PostPage(props: PostPageProps): ReactNode {
                   {isArticle ? (
                     <>
                       <SubstackArticleEditor
+                        key={recordingRef}
+                        {...(recordingRef ? { recordingRef } : {})}
                         editorRef={articleEditorRef}
                         draft={activeDraft}
                         now={snap.now || Date.now()}

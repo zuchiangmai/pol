@@ -185,16 +185,21 @@ test("post interface plugin registers into main when model arrives and unregiste
     blocks: [
       { id: "banner", kind: "image" as const, media: { cid: "banner", mime: "image/jpeg" }, cover: true, caption: `${edition} cover` },
       { id: "photo", kind: "image" as const, media: { cid: "photo", mime: "image/jpeg" }, caption: "Opening scene" },
+      { id: "source", kind: "quote" as const, text: "Listen here.", timeLabel: "0:14", cite: "Speaker" },
       ...Array.from({ length: 132 }, (_, i) => ({ id: `p${i}`, kind: "paragraph" as const, text: `${edition} paragraph ${i}` })),
     ],
   }));
-  studioCell.set({ ...SNAP, drafts: [...SNAP.drafts, ...pair] });
+  studioCell.set({ ...SNAP, recordings: [{ prefix: recapId, ref: "did:zu:ada~take" }], drafts: [...SNAP.drafts, ...pair] });
   frame.open("post", "recap/recap-1");
   await vi.waitFor(() => expect(syncRecaps).toHaveBeenCalledWith("recap-1", undefined, undefined, undefined));
   const partner = () => [...frame.box.querySelectorAll<HTMLButtonElement>(".ps-linked-pill .ps-link-inline")][0];
   await vi.waitFor(() => expect(partner()?.textContent).toBe("Edited Transcript"));
   const sheet = () => frame.box.querySelector(".ps-substack-sheet");
   await vi.waitFor(() => expect(sheet()?.querySelector(".ps-substack-prose")?.textContent).toContain("story paragraph 131"));
+  const cue = sheet()?.querySelector('blockquote[data-cite="Speaker"] a');
+  expect(cue?.getAttribute("href")).toMatch(/^\/archive\/b\/[^?]+\?t=14$/);
+  expect(cue?.textContent).toContain("0:14");
+  expect(cue?.getAttribute("contenteditable")).toBe("false");
   expect(sheet()?.querySelector("figure")?.textContent).toContain("story cover");
   expect(sheet()?.querySelector(".ps-substack-prose")?.textContent).not.toContain("story cover");
   expect(frame.box.querySelector(".ps-substack-bar")?.textContent).not.toContain("Thread");
