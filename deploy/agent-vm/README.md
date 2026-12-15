@@ -61,6 +61,8 @@ Add the `EXE_TOKEN` secret to GitHub Environments `preview` and `production`:
 
 The model tools `pol_apps`, `pol_describe` and `pol_call` use `pol-mcp-read` in the job VM. It checks the CLI version on each request and keeps one compact MCP process behind a private Unix socket for up to two idle minutes. A change to the CLI, city or grant list replaces the process. Discovery intersects installed market apps with the grant list. The CLI receives a temporary device directory and a read-only scope, with no owner identity or signing keys.
 
+Older job VMs can predate the helper. If the program is absent but the CLI and Python are present, the host sends the same helper source for temporary execution inside that VM. This leaves the VM installation and workspace intact. An installed helper failure, a broken CLI or a denied command never triggers a retry through a different tool. Commands introduced by a newer CLI require a refreshed VM.
+
 For public reads the VM environment inherits `POL_CITY` when the job permits online record access. The CLI returns `sync.settled=false` on incomplete synchronization. Offline jobs use `POL_LOCAL=1`. Keep owner credentials on the device and use `propose_actions` for device commands.
 
 Host city tools run inside the durable harness (`packages/svc-agent/src/pi-extensions.ts`) alongside the remote `ExecutionEnv` (`packages/svc-agent/src/pi-env.ts`).

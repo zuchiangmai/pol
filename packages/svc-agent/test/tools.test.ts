@@ -570,6 +570,46 @@ test("Pi runs compact MCP in the job VM and rechecks the installed CLI and read 
   }
 }, 40_000);
 
+test("a legacy VM without the helper can reuse its existing CLI for scoped public reads", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-legacy-mcp-"));
+  const repo = join(import.meta.dirname, "../../..");
+  const helper = join(repo, "deploy/agent-vm/bin/pol-mcp-read");
+  const log = join(dir, "processes");
+  const cli = join(dir, "pol");
+  writeFileSync(cli, `#!/bin/sh\necho "$1" >> "${log}"\nexec node "${repo}/apps/cli/bin/pol.mjs" "$@"\n`, { mode: 0o755 });
+  const vm = createPiVm(join(dir, "vms"), { piBinDir: dir });
+  const sandbox = vm.sandbox();
+  const call = createBuiltinTools({ getSandbox: () => sandbox, sandboxTimeoutMs: Config({}).sandboxTimeoutMs }).find(
+    (entry) => entry.name === "call",
+  );
+  if (!call) throw new Error("Missing compact call tool");
+  const ctx = { city: CITY, asker: ALICE, jobId: "legacy", allowedPlugins: ["events"], signal: new AbortController().signal };
+  try {
+    expect(await call.execute({ tool: "events.list" }, ctx)).toMatchObject({ ok: true, data: { items: [] } });
+    for (const tool of ["events.create", "post.list"]) {
+      expect(await call.execute({ tool }, ctx)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    }
+    expect(
+      readFileSync(log, "utf8")
+        .split("\n")
+        .filter((name) => name === "mcp"),
+    ).toHaveLength(1);
+    expect(vm.createdVms).toHaveLength(1);
+    const installed = join(dir, "pol-mcp-read");
+    writeFileSync(installed, "#!/bin/sh\nexit 127\n", { mode: 0o755 });
+    await expect(call.execute({ tool: "events.list" }, ctx)).rejects.toThrow(/CLI.+unavailable/);
+    rmSync(installed);
+    writeFileSync(cli, "#!/bin/sh\nexit 0\n");
+    await expect(call.execute({ tool: "events.list" }, ctx)).rejects.toThrow(/CLI.+unavailable/);
+  } finally {
+    for (const { tmp } of vm.vmDirs.values()) {
+      execFileSync(helper, ["--stop"], { env: { PATH: process.env.PATH, HOME: tmp } });
+    }
+    await sandbox.dispose?.();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
+
 test("a live plugin refresh removes access immediately even when the job is still running", async () => {
   let release: (() => void) | undefined;
   const pending = new Promise<void>((resolve) => {

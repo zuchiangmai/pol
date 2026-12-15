@@ -1,6 +1,12 @@
+import { readFile } from "node:fs/promises";
 import { readLive } from "@pol/boot/config";
 import { AI_QUERYABLE_PLUGINS, asArray, asObject } from "@pol/svc-kit";
 import type { AgentTool, BuiltinToolOptions } from "./tools.ts";
+
+const MISSING_HELPER = "pol-mcp-read missing";
+const RUN_HELPER = `if command -v pol-mcp-read >/dev/null 2>&1; then exec pol-mcp-read; fi
+if [ -s "$(command -v pol)" ] && command -v python3 >/dev/null 2>&1; then echo "${MISSING_HELPER}"; fi
+exit 127`;
 
 const reads: readonly Omit<AgentTool, "execute">[] = [
   {
@@ -64,15 +70,19 @@ export function createSandboxReads(opts: BuiltinToolOptions): readonly AgentTool
       if (!sandbox) throw new Error("The Pol CLI is unavailable.");
       const request = JSON.stringify({ scope: { apps, site: ctx.citySite }, params: { name: `pol.${read.name}`, arguments: input } });
       if (Buffer.byteLength(request) > 32 * 1024) throw new Error("Narrow the app query.");
-      const result = await sandbox.exec({
+      const options = {
         sessionId: ctx.jobId,
-        language: "sh",
-        code: "exec pol-mcp-read",
         env: { POL_MCP_REQUEST: request },
         signal: ctx.signal,
         timeoutMs: readLive(opts.sandboxTimeoutMs),
         maxOutputBytes: 4 * 1024 * 1024,
-      });
+      };
+      let result = await sandbox.exec({ ...options, language: "sh", code: RUN_HELPER });
+      if (!result.timedOut && result.exitCode === 127 && result.stdout.trim() === MISSING_HELPER) {
+        const source = new URL("../../../deploy/agent-vm/bin/pol-mcp-read", import.meta.url);
+        const code = await readFile(source, "utf8").catch(() => "");
+        if (code) result = await sandbox.exec({ ...options, language: "py", code });
+      }
       if (result.timedOut) throw new Error("The Pol app read timed out.");
       if (result.exitCode !== 0 || !result.stdout.trim()) throw new Error("The Pol CLI is unavailable. No app data was retrieved.");
       return readResult(read.name, result.stdout);
