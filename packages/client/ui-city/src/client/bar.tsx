@@ -6,24 +6,6 @@ import { type ReactNode, useState } from "react";
 import { buildSwitchItems, isSwitchItemCurrent } from "./command.tsx";
 import { BarImage, BarWord, ClosedNote, Line, useWordPress, Word } from "./parts.tsx";
 
-export function CitySearch({ openCommand, shortcut, shortcutKeys, t }: FactoryProps<"city.search">): ReactNode {
-  const label = t("Search Pol");
-  return (
-    <button
-      type="button"
-      className="city-search"
-      aria-label={label}
-      aria-haspopup="dialog"
-      aria-keyshortcuts={shortcutKeys}
-      title={label}
-      onClick={openCommand}
-    >
-      <Icon name="i-search" />
-      <kbd className="city-cmd-kbd">{shortcut}</kbd>
-    </button>
-  );
-}
-
 function CitySwitcher({
   title,
   picture,
