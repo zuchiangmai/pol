@@ -17,7 +17,7 @@ export interface LearningSource {
   readonly available: boolean;
 }
 
-export interface WritingSuggestion {
+export interface LearnedStyle {
   readonly id: string;
   readonly rule: WritingRule;
   readonly titles: readonly string[];
@@ -31,9 +31,9 @@ export interface LearningView {
   readonly current?: string;
   readonly enabled: boolean;
   readonly sources: readonly LearningSource[];
-  readonly suggestions: readonly WritingSuggestion[];
+  readonly learned: readonly LearnedStyle[];
   readonly rules: readonly WritingRule[];
-  readonly trial?: WritingRule;
+  readonly disabled: readonly WritingRule[];
   readonly undo: boolean;
 }
 
@@ -44,8 +44,7 @@ export type LearningChange =
   | { type: "select"; id?: string }
   | { type: "review"; enabled: boolean }
   | { type: "link" | "unlink" | "include" | "exclude" | "example"; job: string }
-  | { type: "try" | "accept" | "dismiss"; id: string }
-  | { type: "disable"; rule: WritingRule }
-  | { type: "undo" | "cancel-trial" | "refresh" };
+  | { type: "disable" | "restore" | "enable"; rule: WritingRule }
+  | { type: "undo" | "refresh" };
 
 export type LearningAction = LearningChange & { readonly bot: string; readonly revision: string };

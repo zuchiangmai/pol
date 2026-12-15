@@ -41,31 +41,25 @@
 .dm-learning .dm-drawer-routine-row + * {
   border-top: 1px solid var(--ui-line);
 }
-.dm-learning-source summary {
-  cursor: pointer;
+.dm-source-title {
   padding-block: 12px;
 }
-.dm-learning-source summary::marker {
-  color: var(--ui-muted);
-}
-.dm-learning-source summary span {
+.dm-source-title span {
   display: inline-block;
   margin-inline-start: 6px;
   color: var(--ui-accent);
   font-size: 13px;
 }
-.dm-learning-source p,
 .dm-learning-source .dm-acts {
   margin: 0 0 10px;
 }
 .dm-learning-titles {
   font-size: 13px;
   color: var(--ui-muted);
-}
-.dm-learning-titles div {
   margin-block-start: 4px;
-  white-space: pre-line;
-  color: var(--ui-ink);
+  overflow-wrap: anywhere;
+  max-height: 20dvh;
+  overflow-y: auto;
 }
 @media (pointer: coarse) {
   .dm-learning .dm-mini-link {
@@ -77,69 +71,6 @@
     font-size: 16px;
   }
 }
-.dm-learning-dot {
-  display: inline-block;
-  margin-inline-start: 5px;
-  width: 7px;
-  height: 7px;
-  border-radius: var(--ui-radius-full);
-  background: var(--ui-accent);
-  vertical-align: middle;
-}
-.dm-learning .dm-review-options,
-.dm-review-options .dm-drawer-routine-row {
-  padding-inline: 0;
-}
-.dm-review-options summary {
-  font-size: 14px;
-  font-weight: 500;
-}
-.dm-review-options p {
-  font-size: 14px;
-}
 .dm-learning-source .dm-mini-link {
   flex-shrink: 0;
-}
-.dm-learning-drafts > summary,
-.dm-writing-details > summary {
-  cursor: pointer;
-  padding-block: 12px;
-  font-weight: 500;
-  font-size: 14px;
-}
-.dm-learning-drafts > summary::marker,
-.dm-writing-details > summary::marker {
-  color: var(--ui-muted);
-}
-.dm-writing-question {
-  min-width: 0;
-  font-size: 15px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-  color: var(--ui-ink);
-}
-.dm-writing-question + .dm-writing-question {
-  border-top: 1px solid var(--ui-line);
-  padding-block-start: 14px;
-}
-.dm-writing-question .dm-mini-link {
-  min-height: var(--ui-control-h);
-  font-size: 14px;
-}
-.dm-writing-question .dm-mini-link:first-child {
-  padding-inline-start: 0;
-}
-.dm-writing-details {
-  min-width: 0;
-  color: var(--ui-muted);
-}
-.dm-writing-details[open] {
-  flex-basis: 100%;
-}
-.dm-writing-details .dm-learning-titles {
-  max-height: min(25dvh, 160px);
-  overflow-y: auto;
-}
-.dm-chat-question [role="alert"] {
-  color: var(--ui-danger);
 }

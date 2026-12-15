@@ -20500,9 +20500,6 @@
       "s": "Couldn’t save changes. Try again."
     },
     {
-      "s": "How It Works"
-    },
-    {
       "s": "Project Style"
     },
     {
@@ -20512,19 +20509,10 @@
       "s": "Undo"
     },
     {
-      "s": "Next Draft"
-    },
-    {
-      "s": "Cancel Trial"
-    },
-    {
       "s": "Disable"
     },
     {
       "s": "Sources"
-    },
-    {
-      "s": "Try Once"
     },
     {
       "s": "Post Drafts"
@@ -20542,61 +20530,7 @@
       "s": "Pause Review"
     },
     {
-      "s": "Writing Suggestions"
-    },
-    {
-      "s": "This Bot reviews event drafts linked to this project on this device."
-    },
-    {
-      "s": "This Bot reviews your event drafts delivered to Post on this device."
-    },
-    {
-      "s": "Similar edits in two drafts or one example can suggest a style. It’s used only with your approval."
-    },
-    {
-      "s": "Remember"
-    },
-    {
-      "s": "No Thanks"
-    },
-    {
       "s": "Details"
-    },
-    {
-      "s": "Should I open future event recaps with a question?"
-    },
-    {
-      "s": "Should I open this project’s recaps with a question?"
-    },
-    {
-      "s": "Should I start future event recaps with an example from the speaker?"
-    },
-    {
-      "s": "Should I start this project’s recaps with an example from the speaker?"
-    },
-    {
-      "s": "Should I lead with the main idea in future event recaps?"
-    },
-    {
-      "s": "Should I lead with the main idea in this project’s recaps?"
-    },
-    {
-      "s": "Should I use headings in future event recaps?"
-    },
-    {
-      "s": "Should I use headings in this project’s recaps?"
-    },
-    {
-      "s": "Should I use shorter paragraphs in future event recaps?"
-    },
-    {
-      "s": "Should I use shorter paragraphs in this project’s recaps?"
-    },
-    {
-      "s": "Should I quote the speaker in future event recaps?"
-    },
-    {
-      "s": "Should I quote the speaker in this project’s recaps?"
     }
   ]
 }
