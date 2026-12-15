@@ -22,6 +22,7 @@ import {
   isDeliverableKind,
   isPlainRecord,
   isRoutineTriggerKind,
+  MEMORY_KINDS,
   stripStandingInstructionsPrefix,
 } from "./model.ts";
 
@@ -353,11 +354,15 @@ export function parseMemoryItem(raw: unknown, fallbackKey?: string): DemosMemory
   const text = typeof raw.text === "string" ? raw.text.trim() : "";
   if (!id || !bot || !text) return undefined;
   const topic = typeof raw.topic === "string" && raw.topic.trim() ? raw.topic.trim() : "General";
+  const kind = MEMORY_KINDS.find((item) => item === raw.kind);
+  const origin = raw.origin;
   return {
     id,
     bot,
     topic,
     text,
+    ...(kind && { kind }),
+    ...(origin === "owner" || origin === "agent" || origin === "unknown" ? { origin } : {}),
     tainted: raw.tainted === true,
     updatedAt: Number(raw.updatedAt ?? 0),
   };

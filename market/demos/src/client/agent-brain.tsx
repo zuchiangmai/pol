@@ -2,6 +2,7 @@ import { type AppCommandSummary, recapDelay } from "@pol/app-kit";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
+  ARTICLE_OPENINGS,
   agentToneOf,
   CORE_CITY_MCP_PLUGINS,
   DEMOS_AGENT_TONES,
@@ -11,9 +12,11 @@ import {
   type DemosBotShape,
   type DemosDeliverable,
   type DemosMemoryItem,
+  type DemosMemoryKind,
   type DemosRoutineItem,
   type DemosTaskDetail,
   encodeBotIconSpec,
+  MEMORY_KINDS,
   parseBotIconSpec,
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
@@ -416,6 +419,54 @@ export function ConnectorsSheet({
   );
 }
 
+function memoryKindLabel(kind: DemosMemoryKind, t: DemosTranslator): string {
+  switch (kind) {
+    case "general":
+      return t("General");
+    case "profile":
+      return t("Personal preference");
+    case "project":
+      return t("Project");
+    case "article":
+      return t("Article opening");
+  }
+}
+
+function openingLabel(opening: string, t: DemosTranslator): string {
+  switch (opening) {
+    case "Open with a speaker example.":
+      return t("Open with a speaker example.");
+    case "Open with a question.":
+      return t("Open with a question.");
+    case "Open with the main idea.":
+      return t("Open with the main idea.");
+    default:
+      return opening;
+  }
+}
+
+function MemoryContent({ item, t }: { readonly item: DemosMemoryItem; readonly t: DemosTranslator }): ReactNode {
+  const kind = memoryKindLabel(item.kind ?? "general", t);
+  const source = item.origin === "owner" ? t("Via your account") : item.origin === "agent" ? t("From Bot") : t("Unknown source");
+  const hasTopic = item.kind !== "article" && item.topic !== "General" && item.topic !== "";
+  return (
+    <div className="dm-work-main">
+      <strong className="dm-work-title" dir="auto">
+        {hasTopic ? item.topic : kind}
+      </strong>
+      <span className="dm-memory-body" dir="auto">
+        {item.kind === "article" ? openingLabel(item.text, t) : item.text}
+      </span>
+      <span className="dm-work-sub">{hasTopic ? [kind, source].join(" · ") : source}</span>
+      {item.tainted ? (
+        <span className="dm-badge" data-tone="warn">
+          {t("Private")}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 interface AgentBrainDrawerProps {
   readonly onRename: (name: string) => Promise<boolean>;
   readonly renameDisabled: boolean;
@@ -476,41 +527,49 @@ export function AgentBrainDrawer({
   const canEditMemories = activeBot.scope === "self" && canManageCity;
 
   const [memoryFormOpen, setMemoryFormOpen] = useState(false);
+  const [kind, setKind] = useState<DemosMemoryKind>("general");
+  const [opening, setOpening] = useState("");
   const [memoryTopic, setMemoryTopic] = useState("");
   const [memoryText, setMemoryText] = useState("");
   const [memorySaving, setMemorySaving] = useState(false);
   const [removingMemoryId, setRemovingMemoryId] = useState<string | null>(null);
 
+  const closeMemoryForm = () => {
+    setKind("general");
+    setOpening("");
+    setMemoryTopic("");
+    setMemoryText("");
+    setMemoryFormOpen(false);
+  };
+  const text = kind === "article" ? opening : memoryText.trim();
   const handleSaveMemory = async (): Promise<void> => {
-    const text = memoryText.trim();
-    if (!text || memorySaving || busy || !canEditMemories) return;
+    if (!text || memorySaving || removingMemoryId !== null || busy || !canEditMemories) return;
     setMemorySaving(true);
     try {
-      const topic = memoryTopic.trim();
+      const topic = kind === "article" ? "" : memoryTopic.trim();
       const res = await saveMemory({
         bot: activeBot.id,
         text,
+        ...(kind !== "general" ? { kind } : {}),
         ...(topic ? { topic } : {}),
       });
       if (!res.ok) {
-        toast(outcomeErrorMessage(res, t("Couldn’t save memory. Try again.")), true);
+        toast(t(outcomeErrorMessage(res, "Couldn’t save memory. Try again.")), true);
         return;
       }
-      setMemoryTopic("");
-      setMemoryText("");
-      setMemoryFormOpen(false);
+      closeMemoryForm();
     } finally {
       setMemorySaving(false);
     }
   };
 
   const handleDeleteMemory = async (id: string): Promise<void> => {
-    if (removingMemoryId || busy || !canEditMemories) return;
+    if (removingMemoryId || memorySaving || busy || !canEditMemories) return;
     setRemovingMemoryId(id);
     try {
       const res = await deleteMemory({ id, bot: activeBot.id });
       if (!res.ok) {
-        toast(outcomeErrorMessage(res, t("Couldn’t remove memory. Try again.")), true);
+        toast(t(outcomeErrorMessage(res, "Couldn’t remove memory. Try again.")), true);
       }
     } finally {
       setRemovingMemoryId(null);
@@ -719,8 +778,8 @@ export function AgentBrainDrawer({
                     <button
                       type="button"
                       className="dm-mini-link"
-                      disabled={busy || memorySaving}
-                      onClick={() => setMemoryFormOpen((open) => !open)}
+                      disabled={busy || memorySaving || removingMemoryId !== null}
+                      onClick={() => (memoryFormOpen ? closeMemoryForm() : setMemoryFormOpen(true))}
                     >
                       {memoryFormOpen ? t("Cancel") : t("Add")}
                     </button>
@@ -734,42 +793,70 @@ export function AgentBrainDrawer({
                       void handleSaveMemory();
                     }}
                   >
-                    <input
-                      type="text"
+                    <select
                       className="dm-memory-input"
-                      dir="auto"
-                      maxLength={120}
-                      aria-label={t("Topic")}
-                      placeholder={t("Topic")}
-                      value={memoryTopic}
-                      onChange={(e) => setMemoryTopic(e.target.value)}
-                    />
-                    <textarea
-                      className="dm-memory-text"
-                      rows={2}
-                      dir="auto"
-                      maxLength={2000}
-                      aria-label={t("Memory")}
-                      placeholder={t("Memory")}
-                      value={memoryText}
-                      onChange={(e) => setMemoryText(e.target.value)}
-                    />
-                    <div className="dm-acts dm-memory-actions">
-                      <button
-                        type="button"
-                        className="dm-pill-btn"
-                        onClick={() => {
-                          setMemoryTopic("");
-                          setMemoryText("");
-                          setMemoryFormOpen(false);
-                        }}
+                      aria-label={t("Memory type")}
+                      value={kind}
+                      disabled={memorySaving}
+                      onChange={(event) => setKind(MEMORY_KINDS.find((value) => value === event.target.value) ?? "general")}
+                    >
+                      {MEMORY_KINDS.map((value) => (
+                        <option key={value} value={value}>
+                          {memoryKindLabel(value, t)}
+                        </option>
+                      ))}
+                    </select>
+                    {kind === "article" ? (
+                      <select
+                        className="dm-memory-input"
+                        aria-label={t("Article opening")}
+                        value={opening}
+                        disabled={memorySaving}
+                        onChange={(event) => setOpening(event.target.value)}
                       >
+                        <option value="" disabled>
+                          {t("Choose an opening")}
+                        </option>
+                        {ARTICLE_OPENINGS.map((value) => (
+                          <option key={value} value={value}>
+                            {openingLabel(value, t)}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <>
+                        <input
+                          type="text"
+                          className="dm-memory-input"
+                          dir="auto"
+                          disabled={memorySaving}
+                          maxLength={80}
+                          aria-label={t("Topic")}
+                          placeholder={t("Topic")}
+                          value={memoryTopic}
+                          onChange={(e) => setMemoryTopic(e.target.value)}
+                        />
+                        <textarea
+                          className="dm-memory-text"
+                          rows={2}
+                          dir="auto"
+                          disabled={memorySaving}
+                          maxLength={2000}
+                          aria-label={t("Memory")}
+                          placeholder={t("Memory")}
+                          value={memoryText}
+                          onChange={(e) => setMemoryText(e.target.value)}
+                        />
+                      </>
+                    )}
+                    <div className="dm-acts dm-memory-actions">
+                      <button type="button" className="dm-pill-btn" disabled={memorySaving} onClick={closeMemoryForm}>
                         {t("Cancel")}
                       </button>
                       <button
                         type="submit"
                         className="dm-pill-btn dm-pill-primary"
-                        disabled={busy || memorySaving || memoryText.trim() === ""}
+                        disabled={busy || memorySaving || removingMemoryId !== null || !text}
                       >
                         {t("Save")}
                       </button>
@@ -780,25 +867,11 @@ export function AgentBrainDrawer({
                   <div className="dm-drawer-card">
                     {memories.map((mem) => (
                       <div key={mem.id} className="dm-drawer-memory-row" data-memory-id={mem.id}>
-                        <div className="dm-work-main">
-                          {mem.topic ? (
-                            <strong className="dm-work-title" dir="auto">
-                              {mem.topic}
-                            </strong>
-                          ) : null}
-                          <span className="dm-memory-body" dir="auto">
-                            {mem.text}
-                          </span>
-                          {mem.tainted ? (
-                            <span className="dm-badge" data-tone="warn">
-                              {t("Private")}
-                            </span>
-                          ) : null}
-                        </div>
+                        <MemoryContent item={mem} t={t} />
                         <button
                           type="button"
                           className="dm-mini-link"
-                          disabled={busy || !canEditMemories || removingMemoryId === mem.id}
+                          disabled={busy || memorySaving || !canEditMemories || removingMemoryId !== null}
                           onClick={() => void handleDeleteMemory(mem.id)}
                         >
                           {t("Remove")}
