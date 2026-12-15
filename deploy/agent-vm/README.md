@@ -4,8 +4,8 @@ Every agent job runs its durable harness on the host (`@earendil-works/pi-durabl
 
 | Environment | Site | Base VM (`exeBaseVm`) | Refresh trigger |
 |---|---|---|---|
-| Preview | `https://polis.exe.xyz` | `pol-agent-base-preview` (`deploy/polis.exe.xyz/layer.json`) | Automatic on `main` CI success via `.github/workflows/refresh-agent-vm.yml` (`--cli-only --if-changed`) |
-| Production | `https://zuchiangmai.com` | `pol-agent-base` (default in `packages/svc-agent/src/agent.ts`) | Approval-gated inside `.github/workflows/deploy-production.yml` (`--cli-only --if-changed`) or manual `refresh-agent-vm.yml` (`target=production`) |
+| Preview | `https://polis.exe.xyz` | `pol-agent-base-preview` (`deploy/polis.exe.xyz/layer.json`) | Automatic on `main` CI success via `.github/workflows/refresh-agent-vm.yml` (`--auto --if-changed`) |
+| Production | `https://zuchiangmai.com` | `pol-agent-base` (default in `packages/svc-agent/src/agent.ts`) | Approval-gated inside `.github/workflows/deploy-production.yml` (`--auto --if-changed`) or manual `refresh-agent-vm.yml` (`target=production`) |
 
 ## What the base VM holds
 
@@ -19,7 +19,7 @@ Every agent job runs its durable harness on the host (`@earendil-works/pi-durabl
 | Images and media | `rsvg-convert`, ImageMagick, `heif-convert` (`libheif-examples`), `ffmpeg`, `ffprobe` |
 | Fonts | Noto Sans CJK, Noto Color Emoji |
 | Search and data | ripgrep, fd, jq, sqlite3, zstd, zip, unzip |
-| Skills | `/opt/pol-agent/skills/*`, copied from `skills/` here; the host runtime indexes frontmatter and reads `SKILL.md` bodies on demand |
+| Skills | `/opt/pol-agent/skills/*`, staged by `pack-skills.mjs`. The Agent reads matching guides on demand with `bash`. |
 
 ## Built-in `pol-media-prep` CLI
 
@@ -37,9 +37,12 @@ Every agent job runs its durable harness on the host (`@earendil-works/pi-durabl
 | `careful-translation` | Zero-omission bilingual translation (`zh-Hans` <-> `en`) with upfront glossary/tone lock, batched translation, 1:1 anchor & paragraph count audit, and idiomatic prose polish |
 | `archive-manuscript` | Slide-aligned Archive `Manuscript` (`arc/article`) synthesis and verification, delivered via `archive.addDeck`/`saveFlips`/`saveArticle` (`pol_propose_actions`), `pol_publish_city_archive`, or `archive_batch` |
 | `illustrated-article` | Thesis-driven illustrated articles combining rendered slide PNGs, `pol_draw_illustration`, or `Noto Sans CJK SC` vector figures, delivered via `pol_deliver_draft` (`post_article`) |
+| `garden-creator-site` | Personal sites and revisions of `Selected-Garden.html`, delivered as unpublished `report` drafts with the complete site files |
 | `post-and-zupost` | Sync articles, threads, and staged media to Pol `Post`, coordinate direct API channels or `ZuPost` browser-extension draft filling (`zupost-city-bridge`), and verify `post/note` publication receipts |
 | `archive-curator` | Deduplicate and tag event transcripts, decks, photos, and links into Archive collections via `pol mcp --compact` and `archive_batch` deliverables |
 | `community-clerk` | Grounded operational briefings, weekly digests, and bulletin notices via `pol mcp --compact`, `pol_search_records`, and `pol_deliver_draft` |
+
+The Garden kit reuses the repository’s `.agents/skills/garden-creator-site/` scripts and preview with a standalone build of the same renderer as Garden Studio. The packed files count toward the VM content digest. Building and checking a delivery needs Node only. Browser checks require an environment with Playwright and Chromium. Refresh the base VM before starting a new task to pick up the new kit. Existing VM clones keep their previous tools until replaced.
 
 ## Changing it
 
@@ -47,7 +50,7 @@ Every agent job runs its durable harness on the host (`@earendil-works/pi-durabl
 
 Add the `EXE_TOKEN` secret to GitHub Environments `preview` and `production`:
 
-- **Preview (`pol-agent-base-preview`)**: `.github/workflows/refresh-agent-vm.yml` runs after `CI` succeeds on `main`. When a commit touches `deploy/agent-vm/`, `apps/cli/`, `market/`, `packages/{zu,contract,app-kit,device}/`, `scripts/pack-cli.ts`, or `package-lock.json`, it runs `deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base-preview`.
+- **Preview (`pol-agent-base-preview`)**: `.github/workflows/refresh-agent-vm.yml` runs after `CI` succeeds on `main`. When a commit touches `deploy/agent-vm/`, the scripts or assets under `.agents/skills/garden-creator-site/`, `apps/cli/`, `market/`, `packages/{zu,contract,app-kit,device}/`, `scripts/pack-cli.ts`, or `package-lock.json`, it runs `deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base-preview`.
 - **Production (`pol-agent-base`)**: `.github/workflows/deploy-production.yml` runs `deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base` right after deploying `zuchiangmai.com` (under the same `production` approval gate).
 - **Automatic `full` vs `cli` detection (`--auto --if-changed`)**: `provision.sh` writes `/opt/pol-agent/provision.sha256` (SHA-256 of `provision.sh`) on successful `full` builds and `/opt/pol-agent/content.sha256` (SHA-256 across `provision.sh`, `bin/`, `skills/`, and staged CLI files) on all builds. With `--auto`, `apply.sh` automatically runs a `full` rebuild whenever `provision.sha256` is missing or differs from `provision.sh`, falls back to a fast `cli`-only refresh when only CLI/tools/skills changed, and checks the installed bundle, versions and offline MCP output before skipping an unchanged VM.
 
@@ -57,7 +60,7 @@ Add the `EXE_TOKEN` secret to GitHub Environments `preview` and `production`:
 2. Back up the VM: `cp <vm-name> <vm-name>-bak-YYYYMMDD` (exe.dev), then `pause` the copy.
 3. With `EXE_TOKEN` set for the agent account, run `deploy/agent-vm/apply.sh --auto --if-changed [vm-name]` (or `--cli-only` / no flags to force `cli` or `full`) on `pol-agent-base-preview` or `pol-agent-base`. `apply.sh` retries exe.dev `422 host is busy` responses automatically, verifies SHA-256 on the VM before installation, opens egress to `all` only during a `full` provision, and restores egress policy and pause state on exit.
 
-`provision.sh` installs the local CLI tarball with npm, installs `/usr/local/bin/pol-media-prep`, `/usr/local/bin/pol-mcp-read` and `/usr/local/bin/pi-env` (`chmod 755`), atomically swaps `/opt/pol-agent/skills`, checks binaries, Python modules, `pol-media-prep --help`, `pi-env --version`, fonts, and all 7 `SKILL.md` files, then runs `pol --list --json`, `pol poap --schema`, and `pol poap list --local --json` with a disposable home directory. It verifies the installed entry point and chunks against the tarball and checks `pol-mcp-read --check` against the packaged version. That probe reads the permitted apps, the Events list schema and an offline event list without a user identity or city data.
+`provision.sh` installs the local CLI tarball with npm, installs `/usr/local/bin/pol-media-prep`, `/usr/local/bin/pol-mcp-read` and `/usr/local/bin/pi-env` (`chmod 755`), atomically swaps `/opt/pol-agent/skills`, checks binaries, Python modules, `pol-media-prep --help`, `pi-env --version`, fonts, and all eight `SKILL.md` files. It builds and checks a disposable Garden homepage, then runs `pol --list --json`, `pol poap --schema`, and `pol poap list --local --json` with a disposable home directory. It verifies the installed entry point and chunks against the tarball and checks `pol-mcp-read --check` against the packaged version. That probe reads the permitted apps, the Events list schema and an offline event list without a user identity or city data.
 
 The model tools `pol_apps`, `pol_describe` and `pol_call` use `pol-mcp-read` in the job VM. It checks the CLI version on each request and keeps one compact MCP process behind a private Unix socket for up to two idle minutes. A change to the CLI, city or grant list replaces the process. Discovery intersects installed market apps with the grant list. The CLI receives a temporary device directory and a read-only scope, with no owner identity or signing keys.
 

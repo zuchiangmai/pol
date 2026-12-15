@@ -1,7 +1,7 @@
 import { compileManuscript, recapBlockId } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
-import { projectChat, selectedArticle } from "../src/chat.ts";
+import { projectChat, selectedDraft } from "../src/chat.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 
@@ -394,7 +394,7 @@ test("a conversation opens its writing job in the background and only a confirme
         .rows.filter((row) => row.turn.kind === "deliverable")
         .map((row) => row.task.job),
     ).toEqual([remote.job]);
-    expect(selectedArticle(current.active, article(), { job: remote.job, deliverableId: story.id })?.title).toBe(story.title);
+    expect(selectedDraft(current.active, article(), { job: remote.job, deliverableId: story.id })?.title).toBe(story.title);
     await ops.configure.run({ disabledPlugins: ["post"] });
     await ops.configure.run({ refresh: true });
     await device.settle();

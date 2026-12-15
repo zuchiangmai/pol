@@ -15,6 +15,7 @@ import {
 import type { AdoptResult } from "./adopt.ts";
 import { type ArchiveRecapInput, type ArchiveRecapResult, archivedRecap, archiveRecapArgs } from "./archive-recap.ts";
 import { coordinatorForbiddenOutcome, signInRequiredOutcome } from "./bus.ts";
+import { type GardenActions, gardenPreview, gardenRef, studioFiles } from "./garden.ts";
 import {
   type AdoptTarget,
   type AgentRoleId,
@@ -174,7 +175,7 @@ export interface RunPluginActionResult {
   readonly dryRun?: boolean;
 }
 
-export interface DemosCommandOps {
+export interface DemosCommandOps extends GardenActions {
   ensureReady(): Promise<void>;
   snapshot(): DemosSnapshot;
   search(query: string, bot?: string): readonly MessageHit[];
@@ -1486,6 +1487,48 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         const denied = ensureCoordinator();
         if (denied) return denied;
         return ops.archiveRecap(input);
+      },
+    }),
+    gardenDraft: cmd({
+      doc: "Prepare the current Studio draft for a personal chat on this device.",
+      effect: "read",
+      confirm: true,
+      args: s.object({ bot: s.doc(s.text(80), "Personal assistant selected to receive this draft") }),
+      ret: studioFiles,
+      async run({ bot }) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        return ops.gardenDraft(bot);
+      },
+    }),
+    previewGarden: cmd({
+      doc: "Preview a website from this chat without saving it.",
+      effect: "read",
+      args: s.object(gardenRef),
+      ret: gardenPreview,
+      async run(ref) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        return ops.previewGarden(ref);
+      },
+    }),
+    saveGarden: cmd({
+      doc: "Save a reviewed website to the current Garden draft without publishing.",
+      effect: "write",
+      confirm: true,
+      args: s.object({
+        ...gardenRef,
+        expectedRev: s.doc(s.int(), "Studio revision at the time of preview"),
+        version: s.doc(s.text(64), "Website version returned by previewGarden"),
+      }),
+      ret: s.object({ rev: s.int() }),
+      async run(input) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        return ops.saveGarden(input);
       },
     }),
     runAction: cmd({

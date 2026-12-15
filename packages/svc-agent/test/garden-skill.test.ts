@@ -1,0 +1,85 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "vitest";
+import { buildSystemPrompt } from "../src/roles.ts";
+
+test("the general assistant discovers the Garden kit and edits the selected version only on request", () => {
+  const prompt = buildSystemPrompt({ plugins: ["garden"] });
+  expect(prompt).toContain("/opt/pol-agent/skills/garden-creator-site/SKILL.md");
+  expect(prompt).not.toContain("Selected-Garden.html");
+  const attachmentPaths = ["/workspace/inputs/Selected-Garden.html", "/workspace/inputs/Selected-Garden.json"];
+  const revision = buildSystemPrompt({ attachmentPaths, turnAttachments: attachmentPaths });
+  const later = buildSystemPrompt({ attachmentPaths, turnAttachments: [] });
+  expect(later).not.toContain("Use Selected-Garden.json");
+  expect(later).toContain("previous selection");
+  expect(revision).toContain("Use Selected-Garden.json");
+  expect(revision).toContain("pol_deliver_draft");
+  expect(revision).toContain('"garden":true');
+});
+
+test("the staged Garden kit builds and checks a portable site outside a checkout", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "pol-garden-kit-"));
+  const node = (...args: string[]) =>
+    execFileSync(process.execPath, args, {
+      cwd,
+      env: { ...process.env, POL_ROOT: "", PLAYWRIGHT_MODULE: "" },
+      encoding: "utf8",
+      stdio: "pipe",
+    });
+  try {
+    node(join(import.meta.dirname, "../../../deploy/agent-vm/pack-skills.mjs"), "skills");
+    const kit = "skills/garden-creator-site";
+    expect(readFileSync(join(cwd, kit, "SKILL.md"), "utf8")).toContain("pol_deliver_draft");
+    const script = join(kit, "scripts/site.mjs");
+    node(script, "init", "site");
+    const site = join(cwd, "site");
+    writeFileSync(join(site, "profile.json"), JSON.stringify({ name: "Proof", tagline: "Hello", zh: "你好", th: "สวัสดี" }));
+    writeFileSync(join(site, "public/cover.jpg"), Buffer.from([255, 216, 255, 217]));
+    writeFileSync(
+      join(site, "home.html"),
+      '<!doctype html><html><head><title>Proof</title></head><body><a data-garden-home>{{profile.name}}</a><span data-locale></span><p data-intro>Hello</p><section data-garden-portfolio="events" hidden></section><button data-garden-portfolio="articles" hidden>Articles</button></body></html>',
+    );
+    node(script, "build", "site");
+    const index = join(site, "dist/index.html");
+    const html = readFileSync(index, "utf8");
+    expect(html).toContain("garden:portfolio:v1");
+    expect(html).toContain("สวัสดี");
+    expect(html).toContain("./cover.jpg");
+    expect(readFileSync(join(site, "preview.html"), "utf8")).toContain("<iframe");
+    const files = () => JSON.parse(node(join(kit, "files.mjs"), "site/dist"));
+    expect(files()).toEqual([{ path: "site/dist/index.html" }, { path: "site/dist/cover.jpg" }]);
+    const inputs = join(cwd, "inputs");
+    mkdirSync(inputs);
+    writeFileSync(join(inputs, "Selected-Garden.html"), html);
+    writeFileSync(join(inputs, "garden-file-1-cover.jpg"), "selected image");
+    writeFileSync(join(inputs, "private.jpg"), "unrelated attachment");
+    const select = (path: string) => {
+      writeFileSync(
+        join(inputs, "Selected-Garden.json"),
+        JSON.stringify([
+          { name: "Selected-Garden.html", path: "/index.html" },
+          { name: "garden-file-1-cover.jpg", path },
+        ]),
+      );
+      return node(join(kit, "files.mjs"), "--restore").trim();
+    };
+    const dir = select("/photos/cover.jpg");
+    const revision = join(cwd, dir, "index.html");
+    expect(readFileSync(revision, "utf8")).toBe(html);
+    expect(readFileSync(join(cwd, dir, "photos/cover.jpg"), "utf8")).toBe("selected image");
+    writeFileSync(revision, html.replace("Hello", "New text"));
+    expect(JSON.parse(node(join(kit, "files.mjs"), dir))).toEqual([{ path: `${dir}/index.html` }, { path: `${dir}/photos/cover.jpg` }]);
+    expect(readFileSync(join(inputs, "Selected-Garden.html"), "utf8")).toBe(html);
+    expect(() => select("/../outside.jpg")).toThrow("Unexpected file");
+
+    writeFileSync(index, html.replace("</head>", '<script src="https://example.test/x.js"></script></head>'));
+    expect(files).toThrow("external-script");
+    writeFileSync(index, html);
+    writeFileSync(join(site, "dist/sources.md"), "Working notes");
+    expect(files).toThrow("sources.md");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}, 20_000);

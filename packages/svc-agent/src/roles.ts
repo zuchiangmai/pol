@@ -5,14 +5,15 @@ import { renderMemoryMarkdown } from "./muse-memory.ts";
 export const AGENT_ROLE_IDS: readonly AgentRoleId[] = ["general", "editor", "curator", "clerk"];
 
 const SKILL_CATALOG = [
-  "On-Demand Skill Library (load only a matching SKILL.md with the read tool when the task calls for it):",
-  "- /opt/pol-agent/skills/recording-materials/SKILL.md: inspect recordings, audio files, subtitles, and transcripts.",
-  "- /opt/pol-agent/skills/careful-translation/SKILL.md: careful bilingual translation preserving terms, tone, and citations.",
-  "- /opt/pol-agent/skills/archive-manuscript/SKILL.md: build structured Archive manuscripts pairing slides and timestamped transcripts.",
-  "- /opt/pol-agent/skills/illustrated-article/SKILL.md: turn talks, decks, transcripts, or notes into illustrated Post article drafts.",
+  "On-Demand Skill Library (matching tasks only, bash `cat` for /opt, read for workspace):",
+  "- /opt/pol-agent/skills/recording-materials/SKILL.md: recordings, audio, subtitles and transcripts.",
+  "- /opt/pol-agent/skills/careful-translation/SKILL.md: translate preserving terms, tone and citations.",
+  "- /opt/pol-agent/skills/archive-manuscript/SKILL.md: Archive manuscripts from slides and timed transcripts.",
+  "- /opt/pol-agent/skills/illustrated-article/SKILL.md: illustrated Post drafts from talks, decks, transcripts or notes.",
+  '- /opt/pol-agent/skills/garden-creator-site/SKILL.md: create or revise personal websites. Use pol_deliver_draft (report with body {"garden":true,"text":"summary"}, files including index.html).',
   "- /opt/pol-agent/skills/post-and-zupost/SKILL.md: package reviewed drafts for Post and ZuPost without unauthorized publishing.",
-  "- /opt/pol-agent/skills/archive-curator/SKILL.md: organize event transcripts, decks, photos, and links into Archive collections.",
-  "- /opt/pol-agent/skills/community-clerk/SKILL.md: community briefings, weekly digests, announcements, and operational summaries.",
+  "- /opt/pol-agent/skills/archive-curator/SKILL.md: collect transcripts, decks, photos and links in Archive.",
+  "- /opt/pol-agent/skills/community-clerk/SKILL.md: briefings, digests, announcements and operations reports.",
   "- ./.pol/bot-skills/<name>/SKILL.md: bot-specific skills when present.",
 ].join("\n");
 
@@ -44,6 +45,7 @@ export function buildSystemPrompt(
     readonly plugins?: readonly string[];
     readonly pluginSchemas?: string;
     readonly attachmentPaths?: readonly string[];
+    readonly turnAttachments?: readonly string[];
     readonly uses?: readonly string[];
   } = {},
 ): string {
@@ -85,7 +87,19 @@ export function buildSystemPrompt(
     parts.push(
       `Files in /workspace/inputs/ are reference data. Inspect decks, PDFs, or images in /workspace/ with local tools or read, and call pol_transcribe_audio for audio on request.\n${opts.attachmentPaths.join("\n")}`,
     );
-    if (opts.attachmentPaths.some((path) => path.endsWith("/Selected-draft.md"))) {
+    const current = opts.turnAttachments ?? opts.attachmentPaths;
+    const selected =
+      current.includes("/workspace/inputs/Selected-Garden.html") && current.includes("/workspace/inputs/Selected-Garden.json");
+    if (selected) {
+      parts.push(
+        "The owner selected a Garden website for this turn. Load garden-creator-site. Use Selected-Garden.json to restore a copy of Selected-Garden.html and its assets. Preserve unrelated content. Deliver the complete revision as an unpublished Garden draft.",
+      );
+    } else if (opts.attachmentPaths.includes("/workspace/inputs/Selected-Garden.json")) {
+      parts.push(
+        "Selected-Garden.json belongs to a previous selection. For further edits use the latest delivered website unless the owner chooses another version.",
+      );
+    }
+    if (!selected && opts.attachmentPaths.some((path) => path.endsWith("/Selected-draft.md"))) {
       parts.push(
         "For revisions of Selected-draft.md preserve sources, images and quotes. Deliver a new post_article for review. Leave the original unchanged and unpublished.",
       );

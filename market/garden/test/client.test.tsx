@@ -85,7 +85,12 @@ function modelOf(exhibits: Garden["exhibits"] = [EXHIBIT]): { model: GardenModel
     showForm: face.showForm,
     uploadSite: face.uploadSite,
     seatSite: async () => {},
-    importStudioFiles: face.importStudioFiles,
+    studioDraft: async () => ({ owner: data.ME, rev: studios.getSnapshot().rev, files: [] }),
+    previewStudio: () => "",
+    importStudioFiles: async (files) => {
+      await face.importStudioFiles(files);
+      return studios.getSnapshot().rev;
+    },
     setFeatured: face.setFeatured,
     keepFile: async (bytes, mime) => ({ cid: data.PHOTO, size: bytes.byteLength, mime }),
     readFile: async () => undefined,

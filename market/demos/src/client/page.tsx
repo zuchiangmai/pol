@@ -3,6 +3,8 @@ import { PageBar } from "@pol/ui-kit/page-bar";
 import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { computeReplaceBotSidebarPatch } from "../bots.ts";
+import { selectedDraft } from "../chat.ts";
+import { isGardenSite } from "../garden.ts";
 import { type DemosDeliverable, previewDeliverable, resolveBotConnectedPlugins } from "../model.ts";
 import { canReceiveInPost, verifiedArticle } from "../recap-delivery.ts";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
@@ -10,6 +12,7 @@ import { AgentRosterDock } from "./agent-roster.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
 import { ChatHeader } from "./chat-header.tsx";
 import { useEventCalendar, useReminders } from "./event-home.tsx";
+import { GardenCanvas } from "./garden-canvas.tsx";
 import type { HandoffTarget } from "./handoff.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
@@ -74,6 +77,8 @@ function Workspace(props: DemosProps): ReactNode {
   const reminders = useReminders(snap, state.eventInbox, uiActions.setEventInbox, props);
   const installed = (name: string) => allShellApps.some((app) => app.enabled && app.name === name && app.publisher === "pol");
   const archive = installed("archive");
+  const garden = installed("garden");
+  const fromGarden = !home && props.sub === "garden";
   const materials = props.useMaterials((s) => s);
   const calendar = useEventCalendar(props, installed("events") && snap.canManageCity && !snap.cityClosed, archive);
   const context = calendar ? { archive, calendar, materials, renderSlot: props.renderSlot, reminders } : undefined;
@@ -88,7 +93,7 @@ function Workspace(props: DemosProps): ReactNode {
   const urlBotSyncedRef = useRef<string | undefined>(undefined);
   const [target, setTarget] = useState<{ bot: string; key: string }>();
   const visit = useRef(0);
-  const source = JSON.stringify([snap.city, snap.me, snap.activeBot.id]);
+  const source = JSON.stringify([snap.city, snap.me, snap.scope, snap.activeBot.id]);
   const [returned, setReturned] = useState<{ source: string; job: string; bot: string; deliverables: readonly DemosDeliverable[] }>();
   const openHandoff = async (target: HandoffTarget) => {
     const revision = ++visit.current;
@@ -175,6 +180,11 @@ function Workspace(props: DemosProps): ReactNode {
   const recapBot = archive && recapTask && snap.bots.find((bot) => bot.id === recapTask.bot);
   const canArchive = recapBot && resolveBotConnectedPlugins(recapBot, snap.plugins, snap.disabledPlugins).includes("archive");
 
+  const gardenRef =
+    canvasTask && canvasDeliverable && isGardenSite(canvasDeliverable)
+      ? { job: canvasTask.job, deliverableId: canvasDeliverable.id }
+      : undefined;
+  const canRevise = gardenRef && selectedDraft(activeForCurrentBot, recapTask, gardenRef);
   const actionPreview = canvasDeliverable?.kind === "plugin_actions" ? previewDeliverable(canvasDeliverable) : undefined;
 
   const backTarget = { label: t("Home"), go: () => go("/") };
@@ -354,6 +364,8 @@ function Workspace(props: DemosProps): ReactNode {
                 find={find}
                 target={target?.bot === snap.activeBot.id ? target : undefined}
                 context={context}
+                gardenDraft={garden ? props.gardenDraft : undefined}
+                fromGarden={fromGarden}
                 isWebLocked={isWebLocked}
                 key={`chat-${source}`}
                 composerInputRef={lifecycle.composerInputRef}
@@ -381,7 +393,29 @@ function Workspace(props: DemosProps): ReactNode {
             ) : null}
 
             {ui.drawerOpen && snap.bots.length > 0 ? (
-              canvasDeliverable && canvasTask ? (
+              gardenRef && canvasDeliverable ? (
+                <GardenCanvas
+                  key={JSON.stringify([source, gardenRef, canvasDeliverable.blobs])}
+                  {...gardenRef}
+                  title={canvasDeliverable.title}
+                  previewGarden={props.previewGarden}
+                  saveGarden={props.saveGarden}
+                  go={go}
+                  toast={toast}
+                  t={t}
+                  renderSlot={props.renderSlot}
+                  close={() => uiActions.setDrawerOpen(false)}
+                  revise={
+                    canRevise
+                      ? () => {
+                          uiActions.openCanvas(gardenRef);
+                          uiActions.setDrawerOpen(false);
+                          lifecycle.composerInputRef.current?.focus();
+                        }
+                      : undefined
+                  }
+                />
+              ) : canvasDeliverable && canvasTask ? (
                 <PaperCanvasPane
                   pair={recapPath(recapTask)}
                   canReceive={Boolean(recapTask && canReceiveInPost(snap, recapTask))}

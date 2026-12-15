@@ -22,7 +22,7 @@ import {
 import { type BlobRef, isValueMap, type ValueMap } from "@pol/zu";
 import { applyPatches, enablePatches, type Patch, produceWithPatches } from "immer";
 import { bytesToDataUrl, dataUrlBytes } from "./bytes.ts";
-import { gardenCommands } from "./commands.ts";
+import { gardenCommands, MEDIA_CONFLICT, STUDIO_CONFLICT } from "./commands.ts";
 import { gardenCredits } from "./credits.ts";
 import {
   bare,
@@ -72,6 +72,7 @@ import type {
   Where,
 } from "./model.ts";
 import { type CardRecord, Cards, Curations, Featured, fileRef, Indexes, type IndexRecord, type PageRecord, Pages } from "./records.ts";
+import { linkedFiles, previewDocument, studioDependencies } from "./site-assets.ts";
 import {
   ALPHA,
   bytesOf,
@@ -108,6 +109,7 @@ import {
   parseStudioAiResponse,
   studioFrom,
   styleById,
+  transformStaticPageHtml,
   validateStaticHtml,
 } from "./static-baker.ts";
 import { type GardenSlice, gardenEventsUnit, gardenMaterialsUnit, gardenSlice, gardenUnit, type Person } from "./units.ts";
@@ -164,6 +166,22 @@ function normalizeSitePath(raw: string): string | null {
   const parts = cleaned.split("/");
   if (parts.some((p) => p === "" || p === "." || p === "..")) return null;
   return `/${parts.join("/")}`;
+}
+
+function studioSource(list: readonly SiteFile[]) {
+  const assets: SiteFile[] = [];
+  let home: string | undefined;
+  for (const file of list) {
+    const path = normalizeSitePath(file.path);
+    if (!path) continue;
+    if (path === "/index.html") {
+      home ??= validateStaticHtml(new TextDecoder().decode(file.bytes)).cleanHtml;
+    } else {
+      assets.push({ path, bytes: file.bytes, type: mimeForFile(path, file.type) });
+    }
+  }
+  if (!home?.trim()) throw refusal("The top folder needs an index.html file.");
+  return { home, assets };
 }
 
 function cleanCardLinks(raw: readonly CardLink[] | undefined): CardLink[] {
@@ -570,6 +588,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     const [produced, patches, inversePatches] = produceWithPatches(studio, (draftState) => {
       const updated = fn(draftState as StudioDraft);
       if (updated !== (draftState as StudioDraft)) {
+        if (updated.externalHtml === undefined) delete draftState.externalHtml;
         Object.assign(draftState, { ...updated, rev: studio.rev + 1 });
       }
     });
@@ -597,26 +616,31 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     say();
   };
 
+  const restoreStudio = async (patches: Patch[]): Promise<boolean> => {
+    const before = studio;
+    studio = { ...applyPatches(studio, patches), rev: studio.rev + 1 };
+    lastStudioKey = "";
+    if (before.mediaFiles !== studio.mediaFiles) {
+      studioMediaUrls = {};
+      await hydrateStudioMediaUrls();
+    }
+    void persistStudio();
+    say();
+    return true;
+  };
+
   const studioUndo = async (): Promise<boolean> => {
     const step = studioPast.pop();
     if (!step) return false;
     studioFuture.push(step);
-    studio = applyPatches(studio, step.inversePatches);
-    lastStudioKey = "";
-    void persistStudio();
-    say();
-    return true;
+    return restoreStudio(step.inversePatches);
   };
 
   const studioRedo = async (): Promise<boolean> => {
     const step = studioFuture.pop();
     if (!step) return false;
     studioPast.push(step);
-    studio = applyPatches(studio, step.patches);
-    lastStudioKey = "";
-    void persistStudio();
-    say();
-    return true;
+    return restoreStudio(step.patches);
   };
 
   let pref: Readonly<Record<string, unknown>> = { open: {} };
@@ -1277,7 +1301,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   };
 
   const hydrateStudioMediaUrls = async (): Promise<void> => {
-    const entries = Object.entries(studio.mediaFiles);
+    const media = studio.mediaFiles;
+    const entries = Object.entries(media);
     if (entries.length === 0) return;
     let changed = false;
     const next: Record<string, string> = { ...studioMediaUrls };
@@ -1289,7 +1314,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         changed = true;
       }
     }
-    if (changed) {
+    if (changed && media === studio.mediaFiles) {
       studioMediaUrls = next;
       say();
     }
@@ -1346,10 +1371,17 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     throw new Error("agent job timed out");
   };
 
+  const checkStudio = (rev: number, owner: string) => {
+    if (rev !== studio.rev || owner !== me()) throw refusal(STUDIO_CONFLICT);
+  };
+
   const generateStudioSite = async (input: StudioGenerateInput): Promise<void> => {
     await loaded;
     const prompt = input.prompt.trim();
-    if (!prompt && !input.inspireDna) return;
+    if (studio.externalHtml) throw refusal("Open this webpage in Assistant to make changes.");
+    if (!prompt && !input.inspireDna) throw refusal("Couldn’t update this design.");
+    const { rev } = studio;
+    const owner = me();
     const now = ctx.clock.now();
     const userText = prompt || (input.inspireAuthor ? `参考 @${input.inspireAuthor} 的排版氛围更新我的主页设计` : "更新主页设计风格");
     const agent = ctx["svc.agent"];
@@ -1358,11 +1390,10 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       const picked = pickLocalFallbackStyle(userText, input.inspireDna);
       const dnaToKeep = input.inspireDna?.trim() || picked.dna;
       applyStudioUpdate((cur) => {
-        const { externalHtml: _ext, ...rest } = cur;
         const introPatch = extractIntroFallback(cur, prompt);
         const updatedIntro = Boolean(introPatch.name || introPatch.tagline);
         return {
-          ...rest,
+          ...cur,
           profile: { ...cur.profile, ...introPatch },
           styleId: picked.id,
           styleLabel: picked.label,
@@ -1409,34 +1440,10 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
               })
             ).text
           : "";
+      checkStudio(rev, owner);
       const parsed = parseStudioAiResponse(rawText);
-      if (!parsed) {
-        const picked = pickLocalFallbackStyle(userText, input.inspireDna);
-        applyStudioUpdate((cur) => {
-          const { externalHtml: _ext, ...rest } = cur;
-          const introPatch = extractIntroFallback(cur, prompt);
-          return {
-            ...rest,
-            profile: { ...cur.profile, ...introPatch },
-            styleId: picked.id,
-            styleLabel: picked.label,
-            styleDna: input.inspireDna?.trim() || picked.dna,
-            bg: picked.bg,
-            ink: picked.ink,
-            accent: picked.accent,
-            homeTemplate: picked.homeTemplate,
-            postTemplate: picked.postTemplate,
-            turns: [
-              ...cur.turns,
-              { id: newId(6), role: "user", text: userText, at: now },
-              { id: newId(6), role: "ai", text: `已为你切换至「${picked.label}」设计风格。`, at: now + 1, canUndo: true },
-            ],
-          };
-        }, `ai:${now}`);
-        return;
-      }
+      if (!parsed) throw refusal("Couldn’t update this design.");
       applyStudioUpdate((cur) => {
-        const { externalHtml: _ext, ...rest } = cur;
         const canFillName = cur.profile.name === "我的花园" || cur.profile.name.trim() === "";
         const canFillTagline = DEFAULT_TAGLINES.has(cur.profile.tagline.trim());
         const nextProfile = {
@@ -1446,8 +1453,9 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
           ...(canFillTagline && parsed.suggestedTagline ? { tagline: parsed.suggestedTagline } : {}),
         };
         return {
-          ...rest,
+          ...cur,
           profile: nextProfile,
+          textOverrides: {},
           styleId: "custom",
           styleLabel: parsed.styleLabel,
           styleDna: parsed.styleDna,
@@ -1469,6 +1477,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }
   };
 
+  const bakeStudio = () => bakeStaticSite(studio, hostedEventsNow(), draft.card.links ?? personOf(me()).card?.body.links ?? []);
+
   const publishStudioSite = async (): Promise<PublishResult> => {
     if (publishing) return { status: "refused", reason: "busy" };
     if (handle() === "") throw new Error(NO_NAME);
@@ -1479,9 +1489,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     say();
     try {
       const p = personOf(me());
-      const fallbackLinks = draft.card.links ?? p.card?.body.links ?? [];
-      const effectiveLinks = studio.links && studio.links.length > 0 ? studio.links : fallbackLinks;
-      const baked = bakeStaticSite(studio, hostedEventsNow(), effectiveLinks, { preview: false });
+      const baked = bakeStudio();
       const allFiles: { readonly path: string; readonly bytes: Uint8Array; readonly mime: string }[] = [];
       let totalBytes = 0;
       for (const f of baked.files) {
@@ -1594,51 +1602,63 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }
   };
 
-  const importStudioFiles = async (list: readonly SiteFile[]): Promise<void> => {
-    await loaded;
-    const clean: { readonly path: string; readonly bytes: Uint8Array; readonly mime: string }[] = [];
-    for (const f of list) {
-      const path = normalizeSitePath(f.path);
-      if (!path) continue;
-      clean.push({ path, bytes: f.bytes, mime: mimeForFile(path, f.type) });
+  const studioDraft = async (includeFiles: boolean) => {
+    const owner = me();
+    if (includeFiles) {
+      await ensureStudioSlices();
+      follow(reads.getSnapshot());
     }
-    const indexEntry = clean.find((f) => f.path === "/index.html");
-    if (!indexEntry) throw refusal("The top folder needs an index.html file.");
-    const extraMedia: Record<string, FileRef> = {};
-    const nextUrls: Record<string, string> = { ...studioMediaUrls };
-    for (const f of clean) {
-      if (f.path === "/index.html") continue;
-      const keptRef = remember(await files.keep(f.bytes, f.mime));
-      extraMedia[f.path] = keptRef;
-      if (f.mime.startsWith("image/")) {
-        nextUrls[f.path] = bytesToDataUrl(f.bytes, f.mime);
+    const { rev } = studio;
+    checkStudio(rev, owner);
+    const selected = includeFiles ? await linkedFiles(bakeStudio().homeHtml, studio.mediaFiles, (cid) => files.read(cid)) : [];
+    checkStudio(rev, owner);
+    return { owner, rev, files: selected };
+  };
+
+  const previewStudio = (list: readonly SiteFile[]): string => {
+    const { home, assets } = studioSource(list);
+    const html = transformStaticPageHtml(home, {}, { preview: false, subpage: false });
+    return previewDocument(html, assets);
+  };
+
+  const importStudioFiles = async (list: readonly SiteFile[], expectedRev = studio.rev, expectedOwner = me()): Promise<number> => {
+    checkStudio(expectedRev, expectedOwner);
+    const { home, assets } = studioSource(list);
+    const mediaFiles = studioDependencies(studio);
+    const nextUrls = Object.fromEntries(Object.entries(studioMediaUrls).filter(([path]) => mediaFiles[path]));
+    for (const f of assets) {
+      const keptFile = await files.keep(f.bytes, f.type);
+      checkStudio(expectedRev, expectedOwner);
+      const retained = mediaFiles[f.path];
+      if (retained && retained.hash !== keptFile.cid) throw refusal(MEDIA_CONFLICT);
+      mediaFiles[f.path] = remember(keptFile);
+      if (f.type.startsWith("image/")) {
+        nextUrls[f.path] = bytesToDataUrl(f.bytes, f.type);
       }
     }
     studioMediaUrls = nextUrls;
-    const rawHtml = new TextDecoder().decode(indexEntry.bytes);
-    const checked = validateStaticHtml(rawHtml);
     const now = ctx.clock.now();
-    applyStudioUpdate(
-      (cur) => ({
-        ...cur,
-        styleId: "imported",
-        styleLabel: "自定义上传网页",
-        externalHtml: checked.cleanHtml,
-        textOverrides: {},
-        mediaFiles: { ...cur.mediaFiles, ...extraMedia },
-        turns: [
-          ...cur.turns,
-          {
-            id: newId(6),
-            role: "ai",
-            text: `已导入你的网页文件（共 ${clean.length} 个文件）。右侧文字点一下就能直接修改，确认无误即可点右上角发布。`,
-            at: now,
-            canUndo: true,
-          },
-        ],
-      }),
-      `import:${now}`,
-    );
+    applyStudioUpdate((cur) => ({
+      ...cur,
+      styleId: "imported",
+      styleLabel: "自定义上传网页",
+      externalHtml: home,
+      textOverrides: {},
+      mediaFiles,
+      turns: [
+        ...cur.turns,
+        {
+          id: newId(6),
+          role: "ai",
+          text: `已导入你的网页文件（共 ${assets.length + 1} 个文件）。右侧文字点一下就能直接修改，确认无误即可点右上角发布。`,
+          at: now,
+          canUndo: true,
+        },
+      ],
+    }));
+    const { rev } = studio;
+    await studioWriting;
+    return rev;
   };
 
   const setFeatured = async (handles: readonly string[]): Promise<void> => {
@@ -1975,6 +1995,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     showForm,
     uploadSite,
     seatSite,
+    studioDraft,
+    previewStudio,
     importStudioFiles,
     setFeatured,
     async keepFile(bytes, mime, isStudio) {

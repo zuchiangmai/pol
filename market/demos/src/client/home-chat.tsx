@@ -4,6 +4,7 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import type { FieldDescription } from "@pol/zu";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { projectChat } from "../chat.ts";
+import { isGardenSite } from "../garden.ts";
 import {
   type AdoptTarget,
   agentToneOf,
@@ -177,6 +178,32 @@ function DeliverableAttachmentCard({
     );
   }
   const firstImage = deliverable.blobs.find((b) => b.mime.startsWith("image/"));
+  if (isGardenSite(deliverable)) {
+    const cover =
+      deliverable.blobs.find((b) => /(^|\/)cover\.(jpe?g|png|webp)$/i.test(b.path) && b.mime.startsWith("image/")) ?? firstImage;
+    return (
+      <button
+        type="button"
+        className="dm-att-card dm-site-card"
+        aria-label={t("Preview Website")}
+        data-deliverable-id={deliverable.id}
+        onClick={onOpenCanvas}
+      >
+        {cover ? (
+          <ArticleImage className="dm-img dm-att-hero-img" blob={cover} alt={cover.alt ?? deliverable.title} useFile={useFile} />
+        ) : null}
+        <span className="dm-att-hit">
+          <span className="dm-att-body">
+            <strong className="dm-att-title" dir="auto">
+              {deliverable.title}
+            </strong>
+            <span className="dm-att-sub">{t("Preview Website")}</span>
+          </span>
+          <DrawerIcon icon="open" />
+        </span>
+      </button>
+    );
+  }
   const subtitle = preview.kind === "bulletin_notice" || preview.kind === "report" ? preview.text.slice(0, 140) : deliverable.summary;
 
   const navSpec = latestReceipt && latestReceipt.target !== "plugin_command" ? adoptNavButtonOf(latestReceipt.target, t) : undefined;
@@ -557,6 +584,8 @@ export function InlinePluginActionsCard({
 interface HomeChatStageProps {
   readonly find: RefObject<(() => void) | null>;
   readonly target: { readonly key: string } | undefined;
+  readonly gardenDraft?: DemosFace["gardenDraft"] | undefined;
+  readonly fromGarden?: boolean | undefined;
   readonly context: HomeContext | undefined;
   readonly isWebLocked: boolean;
   readonly composerInputRef: RefObject<HTMLTextAreaElement | null>;
@@ -585,6 +614,8 @@ interface HomeChatStageProps {
 export function HomeChatStage({
   find,
   target,
+  gardenDraft,
+  fromGarden,
   context,
   isWebLocked,
   composerInputRef,
@@ -1423,6 +1454,8 @@ export function HomeChatStage({
       ) : null}
       {!snap.cityClosed ? (
         <HomeComposer
+          gardenDraft={gardenDraft}
+          fromGarden={fromGarden}
           context={context}
           rows={rows}
           skipQuestion={skipQuestion}

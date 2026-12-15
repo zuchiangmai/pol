@@ -11192,6 +11192,21 @@
     },
     {
       "s": "No public credit record found."
+    },
+    {
+      "s": "Edit in Assistant"
+    },
+    {
+      "s": "This draft changed. Open it again."
+    },
+    {
+      "s": "Open this webpage in Assistant to make changes."
+    },
+    {
+      "s": "Couldn’t update this design."
+    },
+    {
+      "s": "This file is used by your profile or an article. Rename it and try again."
     }
   ],
   "clock": [
@@ -20350,6 +20365,55 @@
     },
     {
       "s": "No matches"
+    },
+    {
+      "s": "Couldn’t attach Garden."
+    },
+    {
+      "s": "Send the website separately."
+    },
+    {
+      "s": "Attach Garden"
+    },
+    {
+      "s": "Garden draft · {version}"
+    },
+    {
+      "s": "Couldn’t save draft."
+    },
+    {
+      "s": "Draft saved"
+    },
+    {
+      "s": "Preparing preview…"
+    },
+    {
+      "s": "Couldn’t open preview."
+    },
+    {
+      "s": "Replace Draft"
+    },
+    {
+      "s": "Revise"
+    },
+    {
+      "s": "Open Garden"
+    },
+    {
+      "s": "Preview Website"
+    },
+    {
+      "s": "This website is unavailable. Reopen it to continue."
+    },
+    {
+      "s": "Choose a personal assistant connected to Garden."
+    },
+    {
+      "s": "Check your Garden draft and its files."
+    },
+    {
+      "s": "Save Draft",
+      "ctx": "Garden"
     }
   ]
 }

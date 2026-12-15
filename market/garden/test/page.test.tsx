@@ -6,6 +6,7 @@ import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Published } from "../src/model.ts";
+import { defaultStudioDraft } from "../src/static-baker.ts";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => {
@@ -273,4 +274,21 @@ test("an editor that goes while a blur waits to settle takes its waits with it",
   await unmount();
   const gone = new Set<unknown>(cleared.mock.calls.map((call) => call[0]));
   expect(pending.every((timer) => gone.has(timer))).toBe(true);
+});
+
+test("an imported homepage continues in the enabled personal assistant only for a coordinator", async () => {
+  const city = cell<CityNow>({ did: data.CITY, loaded: true, name: "City", resident: true, roles: [] });
+  const app = { id: "demos", name: "demos", title: "Assistant", publisher: "pol", enabled: true };
+  const apps = cell([app]);
+  const go = vi.fn();
+  const studio = { ...defaultStudioDraft({ now: data.AT }), externalHtml: "<html><body><p>Home</p></body></html>" };
+  const box = await page("upload", { studio }, undefined, undefined, { go, useCity: hookOf(city), useApps: hookOf(apps) });
+  expect(box.querySelector(".gs-composer")).toBeNull();
+  const action = ".gs-card-sec button.gs-mini-btn.on";
+  expect(box.querySelector(action)).toBeNull();
+  act(() => city.set({ ...city.getSnapshot(), roles: ["coordinator"] }));
+  await click(box, action);
+  expect(go).toHaveBeenCalledWith("/demos/garden");
+  act(() => apps.set([{ ...app, enabled: false }]));
+  expect(box.querySelector(action)).toBeNull();
 });

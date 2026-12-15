@@ -15,7 +15,7 @@ import { strip } from "./lib/strip.ts";
 import { buildStaticPreview, guessMime, readZip } from "./lib/zip.ts";
 import { GardenPage } from "./page.tsx";
 import { GardenFacesQuick, GardenPagesQuick } from "./quick.tsx";
-import { type ReadFace, ReadPage } from "./read.tsx";
+import { AssistantPreview, type ReadFace, ReadPage } from "./read.tsx";
 import { type GardenFace, gardenUiStore, type Imported, type SvgNode } from "./store.ts";
 import { type WhoGardenFace, WhoGardenHosted, WhoGardenPage } from "./who.tsx";
 
@@ -165,12 +165,12 @@ export function apply(ctx: Context): void {
     };
   }, "garden.keyboard");
 
-  const previewListeners = new Set<(data: Readonly<Record<string, unknown>>) => void>();
+  const previewListeners = new Set<Parameters<GardenFace["onPreviewMessage"]>[0]>();
   ctx.effect(() => {
     const onMsg = (event: MessageEvent): void => {
       const d = event.data;
       if (d !== null && typeof d === "object" && !Array.isArray(d)) {
-        for (const fn of previewListeners) fn(d as Readonly<Record<string, unknown>>);
+        for (const fn of previewListeners) fn(d, event.source);
       }
     };
     window.addEventListener("message", onMsg);
@@ -438,6 +438,17 @@ export function apply(ctx: Context): void {
     versionParam: () => (typeof location === "undefined" ? "" : new URLSearchParams(location.search).get("v") || ""),
     replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
   };
+  ctx.slots.inject("demos.garden", () =>
+    ctx.slots.register(
+      {
+        name: "demos.garden",
+        key: "garden",
+        locale: "garden",
+        inject: () => ({ hooks: { garden: model.sources.garden }, watchPortfolio: model.watchPortfolio }),
+      },
+      AssistantPreview,
+    ),
+  );
   ctx.slots.inject("garden.reader", () =>
     ctx.slots.register(
       {

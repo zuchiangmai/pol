@@ -420,6 +420,8 @@
     var bind=el.getAttribute(&quot;data-bind&quot;)||&quot;&quot;;
     var editId=el.getAttribute(&quot;data-edit-id&quot;)||&quot;&quot;;
     if(!bind&amp;&amp;!editId)return;
+    var lang=document.documentElement.lang.split(&quot;-&quot;)[0].toLowerCase();
+    if(editId&amp;&amp;el.hasAttribute(&quot;data-i&quot;)&amp;&amp;(lang===&quot;zh&quot;||lang===&quot;th&quot;))editId+=&quot;:&quot;+lang;
     parent.postMessage({type:&quot;garden:text&quot;,bind:bind,editId:editId,value:(el.textContent||&quot;&quot;).trim(),done:!!done},&quot;*&quot;);
   }
   document.addEventListener(&quot;compositionstart&quot;,function(){composing=true;},true);

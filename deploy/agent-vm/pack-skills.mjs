@@ -1,0 +1,20 @@
+import { cpSync, mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { rolldown } from "rolldown";
+
+const output = process.argv[2];
+if (!output) throw Error("Usage: node pack-skills.mjs <new directory>");
+const root = resolve(import.meta.dirname, "../..");
+const source = join(root, ".agents/skills/garden-creator-site");
+const kit = resolve(output, "garden-creator-site");
+mkdirSync(output);
+cpSync(join(import.meta.dirname, "skills"), output, { recursive: true });
+for (const file of ["scripts/site.mjs", "scripts/check.mjs", "assets/preview.html"]) cpSync(join(source, file), join(kit, file));
+const bundle = await rolldown({
+  cwd: root,
+  input: "market/garden/src/static-baker.ts",
+  platform: "node",
+  treeshake: { moduleSideEffects: false },
+});
+await bundle.write({ file: join(kit, "scripts/baker.mjs"), format: "esm", minify: true });
+await bundle.close();

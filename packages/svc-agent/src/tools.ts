@@ -1068,6 +1068,10 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           description:
             "For post_article, provide { lang?: 'en' | 'zh-Hans', lead: string, blocks: [{ kind: 'heading' | 'paragraph' | 'quote' | 'image' | 'divider', level?, text?, caption?, cite?, mediaPath?, asset?, cid?, slide?, cover?, width? }] }.",
           properties: {
+            garden: {
+              type: "boolean",
+              description: "For a Garden website report, set true and attach index.html plus its assets in files.",
+            },
             lang: { type: "string", description: "Article language code, e.g. 'en' or 'zh-Hans'." },
             lead: { type: "string", description: "Reader-facing opening lead paragraph (never editorial work notes)." },
             markdown: { type: "string", description: "Optional Markdown body converted into structured blocks if blocks is omitted." },

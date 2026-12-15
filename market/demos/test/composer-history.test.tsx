@@ -263,6 +263,9 @@ test("Find stays inside the visible Bot chat, holds a match through updates and 
             t={(key) => key}
             configure={send}
             saveBot={send}
+            gardenDraft={send}
+            previewGarden={send}
+            saveGarden={send}
             open={send}
             dispatch={send}
             answer={send}
