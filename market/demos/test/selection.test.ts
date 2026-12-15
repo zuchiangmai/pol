@@ -52,6 +52,46 @@ test("only coordinators can connect and they always start in their own roster", 
   }
 });
 
+test("only tasks and routines explicitly owned by this city are removed on local hydration", async () => {
+  const device = start(demosApp, { me: ME, city: CITY, roles: [], offline: true });
+  try {
+    const second = "did:zu:second";
+    const elsewhere = "did:zu:elsewhere";
+    const keep: Record<string, ValueMap> = {
+      mine: { owner: ME, scope: "self", cityDid: CITY },
+      theirs: { owner: second },
+      unknown: {},
+      ambiguous: { scope: "city", cityDid: CITY },
+      conflicting: { owner: CITY, scope: "self" },
+      otherCity: { owner: elsewhere, scope: "city", cityDid: elsewhere },
+      wrongCity: { owner: CITY, scope: "city", cityDid: elsewhere },
+    };
+    const seeded = { ...keep, shared: { owner: CITY, scope: "city", cityDid: CITY }, legacy: { owner: CITY } };
+    const stores = ["demos/tasks", "demos/routines"];
+    const keys = async (type: string) => (await device.ctx.data.read(type)).map((row) => row.key).sort();
+    for (const [key, value] of Object.entries(seeded)) {
+      await device.ctx.data.write("demos/tasks", key, { ...value, bot: "pol", ask: key, text: key });
+      await device.ctx.data.write("demos/routines", key, { ...value, bot: "pol", name: key, prompt: key });
+    }
+    await device.settle();
+    for (const type of stores) expect(await keys(type)).toEqual(Object.keys(seeded).sort());
+    const state = device.model<DemosModel>("demos").sources.state;
+    for (const [viewer, persisted] of [
+      [ME, "mine"],
+      [second, "theirs"],
+      [ME, "mine"],
+    ] as const) {
+      device.as(viewer, ["coordinator"]);
+      await device.settle();
+      for (const type of stores) expect(await keys(type)).toEqual(Object.keys(keep).sort());
+      expect(state.getSnapshot().libraryTasks.map((t) => t.job)).toEqual([persisted]);
+      expect(state.getSnapshot().routines.map((t) => t.id)).toEqual([persisted]);
+    }
+  } finally {
+    device.dispose();
+  }
+});
+
 test("a registered service must answer before sending, even when its first reply is slow", async () => {
   const slow = deferred();
   const device = start(demosApp, {

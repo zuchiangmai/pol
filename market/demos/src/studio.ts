@@ -451,6 +451,22 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ctx.data.read(DEVICE_BOTS).catch(() => []),
     ]);
     if (disposed || revision !== revisionId) return;
+    const retired: Promise<unknown>[] = [];
+    for (const [type, rows] of [
+      [TASKS_STORE_TYPE, taskRows],
+      [ROUTINES_STORE_TYPE, routineRows],
+    ] as const) {
+      for (const { key, value } of rows) {
+        if (value.owner !== cityDid || value.owner === me) continue;
+        if (value.cityDid !== undefined && value.cityDid !== cityDid) continue;
+        if (value.scope !== undefined && value.scope !== "city") continue;
+        retired.push(ctx.data.remove(type, key));
+      }
+    }
+    if (retired.length) {
+      await Promise.allSettled(retired);
+      if (disposed || revision !== revisionId) return;
+    }
     const cur = localState.getSnapshot();
 
     const parsedDeleted: { readonly job: string; readonly deletedAt: number }[] = [];
