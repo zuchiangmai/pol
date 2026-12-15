@@ -243,3 +243,25 @@ test.each(["ignored", "trial"])("an old %s is not silently adopted on upgrade", 
   await save({ type: "undo" });
   expect(await learning.styles(bot)).toEqual(["quotes"]);
 });
+
+test("a legacy disabled style stays off after a title edit and undo restores the manual choice", async () => {
+  const { save, learning, view, rows, data, one } = await setup();
+  await save({ type: "example", job: "first" });
+  const row = (await rows()).find((row) => row.value.kind === "learning");
+  if (!row) throw new Error("No device book");
+  const saved = JSON.parse(String(row.value.state));
+  const area = saved.areas[0];
+  area.ignored = [view().learned[0]?.id];
+  area.previous = ["quotes", "question"];
+  area.rules = ["quotes"];
+  await data.write("demos/bots", row.key, { ...row.value, state: JSON.stringify(saved) });
+  learning.load(await rows(), city, me);
+  one.draft.title = "New title";
+  expect(await learning.styles(bot)).toEqual(["quotes"]);
+  expect(view().disabled).toEqual(["question"]);
+  await save({ type: "undo" });
+  learning.load(await rows(), city, me);
+  expect(await learning.styles(bot)).toEqual(["quotes", "question"]);
+  expect(view().disabled).toEqual([]);
+  expect(view().learned).toEqual([]);
+});

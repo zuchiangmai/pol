@@ -181,7 +181,13 @@ export function createLearning(
       if (!bookSchema.is(book) || book.areas[0]?.id !== "" || !book.areas.some((x) => x.id === book.current)) return;
       return {
         ...book,
-        areas: book.areas.map(({ trial, ...area }) => (trial ? { ...area, ignored: add(area.ignored, trial.id).slice(-128) } : area)),
+        areas: book.areas.map(({ trial, ...area }) => {
+          const { previous, rules } = area;
+          if (!area.disabled && previous?.length === rules.length + 1 && rules.every((rule) => previous.includes(rule))) {
+            area.disabled = previous.filter((rule) => !rules.includes(rule));
+          }
+          return trial ? { ...area, ignored: add(area.ignored, trial.id).slice(-128) } : area;
+        }),
       };
     } catch {
       return;
