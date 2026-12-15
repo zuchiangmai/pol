@@ -11,7 +11,11 @@ import {
 } from "@pol/app-kit";
 import type { HostAttachmentStore, HostModelCallInput, HostModelCallOutput } from "./deck-audio.ts";
 
-const LanguageRequest = s.object({ language: s.text(35), subtitleLanguages: s.array(s.text(35), 8) });
+const LanguageRequest = s.object({
+  language: s.text(35),
+  subtitleLanguages: s.array(s.text(35), 8),
+  useOpening: s.optional(s.boolean()),
+});
 const Trigger = s.object({ manual: s.boolean(), article: LanguageRequest });
 const Request = s.object({
   allowTranscriptOnly: s.optional(s.boolean()),

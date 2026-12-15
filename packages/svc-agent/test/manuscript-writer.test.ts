@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { cleanManuscript, fromUtf8, isManuscript, recapSource, shortCodeOfId, transcriptBytes, utf8 } from "@pol/app-kit";
@@ -173,6 +173,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         createBuiltinTools({ storage, store, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }),
       );
       let calls = 0;
+      const legacyPrompts: string[] = [];
       const prefs = { name: "After events", bot: "pol", prompt: "Write in English.", schedule: "after-event:30" };
       const routine = store.saveRoutine({
         ...prefs,
@@ -198,6 +199,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           model: "editor",
           async chat(req) {
             expect(req.slot).toBe("writing");
+            legacyPrompts.push(JSON.stringify(req.messages));
             const answer = { text: "Two drafts ready for review.", tokens: 100, model: "editor", cut: false };
             if (++calls > 1) {
               if (withdrawn) await put("arc/mark", `${RESIDENT}~take`, { to: "hide" });
@@ -242,6 +244,15 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         await sandbox.dispose?.();
       });
       store.saveMemory({ city: CITY, owner: CITY, bot: "pol", text: "Private editorial note", tainted: true, now: now() });
+      store.saveMemory({
+        city: CITY,
+        owner: RESIDENT,
+        bot: "pol",
+        kind: "article",
+        origin: "owner",
+        text: "Open with a question.",
+        now: now(),
+      });
       expect(() => routines.save(RESIDENT, prefs)).toThrow();
       expect(() => routines.save(RESIDENT, { ...prefs, owner: CITY, schedule: "after-event:99999" })).toThrow();
       const select = () =>
@@ -291,6 +302,8 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       await runner.drain();
       const { job, events } = runner.get(RESIDENT, launched.job);
       expect(job.owner).toBe(RESIDENT);
+      expect(legacyPrompts.length).toBeGreaterThan(0);
+      expect(legacyPrompts.join("")).not.toContain("Preferred opening");
       if (withdrawn) {
         expect(job.state).toBe("stopped");
         expect(job.stopReason).toMatch(/source/i);
@@ -2329,9 +2342,10 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(prepared?.attachments.some((a) => a.name === "deck.pptx" && a.cid === pptx.cid)).toBe(true);
   });
 
-  test.each([false, true])(
-    "event_materials with stage=true stages pptx deck, event photos and transcript into workspace inputs, private draft %s",
-    async (personal) => {
+  test.each(["stage", "private", "revoked", "pass"])(
+    "event_materials stages deck, photos and transcript, applying only the current owner's approved article opening (%s)",
+    async (mode) => {
+      const personal = mode !== "stage";
       const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
       const start = now();
       const end = start + 60_000;
@@ -2381,6 +2395,35 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       const tools = new ToolRegistry(
         createBuiltinTools({ storage, store, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }),
       );
+      const articlePrompts: string[] = [];
+      const brief = "Explain the idea. For this draft, begin with a question.";
+      if (personal) {
+        const scope = { city: CITY, owner: RESIDENT, bot: "pol" };
+        const opening = store.saveMemory({
+          ...scope,
+          origin: "owner",
+          kind: "article",
+          text: "Open with a speaker example.",
+          topic: "Private title",
+          now: now(),
+        });
+        advance(1);
+        store.saveMemory({ ...scope, origin: "owner", kind: "profile", text: "Private user fact", now: now() });
+        store.setMemoryMarkdown({
+          ...scope,
+          markdown: store.getMemoryMarkdown(CITY, RESIDENT, "pol") + "\n## Article\n- Open with a question.\n",
+          now: now(),
+        });
+        store.saveMemory({
+          ...scope,
+          text: "Private skill",
+          skill: { name: "secret", summary: "Private skill", steps: ["Do not share"] },
+          now: now(),
+        });
+        store.saveMemory({ ...scope, origin: "owner", kind: "article", bot: "second", text: "Open with a question.", now: now() });
+        store.saveMemory({ ...scope, origin: "owner", kind: "article", owner: CITY, text: "Open with the main idea.", now: now() });
+        if (mode === "revoked") expect(store.deleteMemory(CITY, RESIDENT, "pol", opening.id)).toBe(true);
+      }
       let step = 0;
       const { runner, provider, gate } = agentProvider({
         config,
@@ -2396,6 +2439,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           async chat(req) {
             const answer = { text: "Queued.", tokens: 20, model: "editor", cut: false };
             if (req.slot === "fast") {
+              expect(JSON.stringify(req.messages)).not.toMatch(/Preferred opening|Private user fact|Private title/);
               const thai = JSON.stringify(req.messages).includes("目标语言：th");
               return {
                 ...answer,
@@ -2403,6 +2447,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
               };
             }
             if (personal && req.messages.some((m) => m.role === "system" && String(m.content).includes("exactly one illustrated"))) {
+              articlePrompts.push(JSON.stringify(req.messages));
               if (store.recapHistory(CITY, RESIDENT).some((h) => store.getJob(h.job)?.deliverables.length)) return answer;
               const blocks = [
                 { kind: "paragraph", text: "比起固定的坐姿，定时换个姿势更重要。" },
@@ -2443,7 +2488,14 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
                       arguments: JSON.stringify({
                         event: `/archive/e/cmu-posture-workshop-${channel}`,
                         ...(personal
-                          ? { draft: { language: "zh-Hans", subtitleLanguages: ["en", "th"], brief: "Explain the idea" } }
+                          ? {
+                              draft: {
+                                language: "zh-Hans",
+                                subtitleLanguages: ["en", "th"],
+                                brief,
+                                ...(mode === "pass" && { useOpening: true }),
+                              },
+                            }
                           : { stage: true }),
                       }),
                     },
@@ -2474,7 +2526,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           uses: ["blobs", "vision", "records"],
           ...(personal ? { bot: "pol", owner: RESIDENT } : {}),
         },
-        { asker: RESIDENT, to: CITY },
+        { asker: RESIDENT, to: CITY, ...(mode === "pass" && { holder: "guest", cap: "guest-pass" }) },
       );
       await runner.drain();
       const res = store
@@ -2494,6 +2546,23 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           ).slice(-800),
         ).toMatchObject({ owner: RESIDENT, bot: "pol", profile: "writing", state: "done" });
         expect(child?.deliverables).toHaveLength(1);
+        const articleVm = [...vm.vmDirs.values()].find(({ workspace }) => existsSync(join(workspace, "inputs", "session.json")));
+        if (!articleVm) throw new Error("No article workspace");
+        expect(readFileSync(join(articleVm.workspace, "MEMORY.md"), "utf8")).toBe("# MEMORY.md\n");
+        expect(readFileSync(join(articleVm.workspace, ".pol", "MEMORY.md"), "utf8")).toBe("# MEMORY.md\n");
+        expect(existsSync(join(articleVm.workspace, ".pol", "bot-skills", "secret", "SKILL.md"))).toBe(false);
+        expect(articlePrompts.length).toBeGreaterThan(0);
+        expect(articlePrompts[0]).toContain(brief);
+        for (const prompt of articlePrompts) {
+          expect(prompt).not.toMatch(/Private user fact|Private title|Private skill|Open with a speaker example/);
+          if (mode === "private") {
+            expect(prompt).toContain("Preferred opening");
+            expect(prompt).toContain("an example from the speaker");
+            expect(prompt).toContain("current brief takes precedence");
+          } else {
+            expect(prompt).not.toContain("Preferred opening");
+          }
+        }
         expect(JSON.parse(child?.deliverables[0]?.body ?? "{}")).toMatchObject({
           lang: "zh-Hans",
           captions: [{ t: 1000 }],
