@@ -329,6 +329,8 @@ test("default pool config supports 1000 warm sessions, reuses the live VM across
     expect(vm.createdVms).toHaveLength(1);
     expect(vm.removedVms).toHaveLength(0);
     expect(existsSync(join(staleDir, "SKILL.md"))).toBe(false);
+    expect(existsSync(join(workspace, BOT_SKILL_DIR, "weekly-format", "SKILL.md"))).toBe(true);
+    expect(readFileSync(join(workspace, "MEMORY.md"), "utf8")).toContain("Keep replies concise");
     expect(readFileSync(join(workspace, ".pol", "MEMORY.md"), "utf8")).toContain("Keep replies concise");
 
     const turn2Cmds = vm.rawCommands.slice(beforeTurn2);

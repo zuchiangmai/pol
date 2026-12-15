@@ -22,7 +22,7 @@ function memory(bot: string, text: string, id = "style") {
   return { id, bot, topic: "Style", text, updatedAt: 1, tainted: false };
 }
 
-function task(state: string) {
+function task(state: string, eventData = '{"tool":"write","memorySynced":true,"result":{"output":"ok"}}') {
   return {
     job: "job",
     bot: "pol",
@@ -33,7 +33,7 @@ function task(state: string) {
     tokens: 1,
     events: [
       { seq: 1, kind: "user", at: 1, data: '{"text":"Use short headings"}' },
-      { seq: 2, kind: "tool_result", at: 2, data: '{"tool":"memory_save","result":{"ok":true}}' },
+      { seq: 2, kind: "tool_result", at: 2, data: eventData },
     ],
   };
 }

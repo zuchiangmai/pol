@@ -218,7 +218,6 @@ const CITY_PASS_CALL_BY_TOOL: Readonly<Record<string, { readonly service: string
 
 const DEFAULT_FOREGROUND_APPROVAL_TOOLS: ReadonlySet<string> = new Set([
   "ask_owner",
-  "skill_save",
   "routine_save",
   "publish_city_notice",
   "publish_city_archive",
@@ -394,30 +393,15 @@ function createWorkspaceLsTool(): ToolRegistration {
   });
 }
 
-const SKILL_SAVE_DURABLE_SCHEMA: Record<string, unknown> = {
-  type: "object",
-  additionalProperties: false,
-  properties: {
-    template: { type: "string" },
-    name: { type: "string" },
-    summary: { type: "string" },
-    steps: { type: "array", items: { type: "string" } },
-    id: { type: "string" },
-  },
-};
-
 export function bridgePolToolsToDurable(options: BridgePolToolsOptions): ToolRegistration[] {
   const bridged = options.tools.map((agentTool) =>
     defineTool({
       name: agentTool.name,
       description: agentTool.description,
-      parameters:
-        agentTool.name === "skill_save"
-          ? SKILL_SAVE_DURABLE_SCHEMA
-          : {
-              type: "object",
-              additionalProperties: true,
-            },
+      parameters: {
+        type: "object",
+        additionalProperties: true,
+      },
       ...(options.deferPredicate?.(agentTool) ? { deferred: true } : {}),
       async execute(args, api, context) {
         const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);

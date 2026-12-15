@@ -3,6 +3,7 @@ export * from "./checkpoints.ts";
 export * from "./city-pass.ts";
 export * from "./city-reader.ts";
 export * from "./deck-audio.ts";
+export * from "./muse-memory.ts";
 export * from "./pi-env.ts";
 export * from "./pi-extensions.ts";
 export * from "./pi-models.ts";

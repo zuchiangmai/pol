@@ -25,7 +25,6 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
-import { botSkill, skillCard, skillSaveParameters } from "./bot-skills.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
 import {
   HostAttachmentStore,
@@ -100,7 +99,6 @@ export interface ToolRunContext {
   readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
-  readonly onMemoryChanged?: () => Promise<void> | void;
   readonly onHandoff?: (req: HandoffToolRequest) => Promise<HandoffToolResult>;
   readonly onSubagents?: (batch: SubagentRequest) => Promise<unknown>;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
@@ -1291,87 +1289,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
-  const memorySaveTool: AgentTool = {
-    name: "memory_save",
-    description:
-      "Save an explicit lasting responsibility, preference or fact. Update the matching id in .pol/MEMORY.md for corrections. Skip one-off tasks and sensitive data.",
-    requiresBot: true,
-    parameters: {
-      type: "object",
-      required: ["topic", "text"],
-      properties: {
-        topic: { type: "string", description: "Short topic category for this memory entry." },
-        text: { type: "string", description: "Durable user preference, standing rule, or project fact." },
-        id: { type: "string", description: "Existing memory to correct, including when the wording changes." },
-        distinct: { type: "boolean", description: "Only for an independent fact that shares a topic or wording with another fact." },
-      },
-    },
-    needsApproval: false,
-    async execute(input, ctx) {
-      const bot = ctx.bot?.trim();
-      if (!bot) throw new Error("memory_save requires an active persistent bot session");
-      const store = ctx.store ?? opts.store;
-      if (!store) throw new Error("agent store is not configured");
-      const topic = typeof input.topic === "string" && input.topic.trim() !== "" ? input.topic.trim() : "general";
-      const text = typeof input.text === "string" ? input.text.trim() : "";
-      if (!text) throw new Error("memory_save requires non-empty text");
-      const id = typeof input.id === "string" && input.id.trim() !== "" ? input.id.trim() : undefined;
-      const saved = store.saveMemory(
-        {
-          city: ctx.city,
-          owner: ctx.owner ?? ctx.asker,
-          bot,
-          ...(id ? { id } : {}),
-          topic,
-          text,
-          now: readNow(ctx),
-        },
-        input.distinct === true ? "distinct" : "fact",
-      );
-      if (ctx.onMemoryChanged) {
-        await ctx.onMemoryChanged();
-      }
-      return {
-        ok: true,
-        memory: {
-          id: saved.id,
-          bot: saved.bot,
-          topic: saved.topic,
-          text: saved.text,
-          tainted: saved.tainted,
-          updatedAt: saved.updatedAt,
-        },
-      };
-    },
-  };
-
-  const memoryRemoveTool: AgentTool = {
-    name: "memory_remove",
-    description: "Delete a persistent memory entry by identifier from the active bot.",
-    requiresBot: true,
-    parameters: {
-      type: "object",
-      required: ["id"],
-      properties: {
-        id: { type: "string", description: "Memory entry identifier to remove." },
-      },
-    },
-    needsApproval: false,
-    async execute(input, ctx) {
-      const bot = ctx.bot?.trim();
-      if (!bot) throw new Error("memory_remove requires an active persistent bot session");
-      const store = ctx.store ?? opts.store;
-      if (!store) throw new Error("agent store is not configured");
-      const id = typeof input.id === "string" ? input.id.trim() : "";
-      if (!id) throw new Error("memory_remove requires a non-empty id");
-      const deleted = store.deleteMemory(ctx.city, ctx.owner ?? ctx.asker, bot, id);
-      if (deleted && ctx.onMemoryChanged) {
-        await ctx.onMemoryChanged();
-      }
-      return { ok: true, id, deleted };
-    },
-  };
-
   const VALID_ROUTINE_EVENTS = new Set(["ev/event", "arc/item", "bulletin/notice", "tape/take", "tape/reel", "post/page"]);
 
   const isValidRoutineScheduleString = (raw: string): boolean => {
@@ -1383,47 +1300,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     if (/^weekdays:([01]?\d|2[0-3]):([0-5]\d)$/.test(raw)) return true;
     if (/^weekly:([0-6]):([01]?\d|2[0-3]):([0-5]\d)$/.test(raw)) return true;
     return false;
-  };
-
-  const skillSaveTool: AgentTool = {
-    name: "skill_save",
-    description:
-      "Ask the owner to save a reusable skill for this bot. Supply name, summary and steps for a custom skill. Use its memory ID to revise it.",
-    requiresBot: true,
-    parameters: skillSaveParameters(),
-    needsApproval: true,
-    async execute(input, ctx) {
-      const bot = ctx.bot?.trim();
-      if (!bot) throw new Error("skill_save requires an active persistent bot session");
-      if (ctx.publication?.kind !== "approved") throw new Error("skill_save requires owner approval");
-      const store = ctx.store ?? opts.store;
-      if (!store) throw new Error("agent store is not configured");
-      const skill = botSkill(input);
-      const id = typeof input.id === "string" && input.id.trim() !== "" ? input.id.trim() : undefined;
-      const saved = store.saveMemory({
-        city: ctx.city,
-        owner: ctx.owner ?? ctx.asker,
-        bot,
-        ...(id ? { id } : {}),
-        ...skillCard(skill),
-        skill,
-        now: readNow(ctx),
-      });
-      if (ctx.onMemoryChanged) {
-        await ctx.onMemoryChanged();
-      }
-      return {
-        ok: true,
-        widget: "skill",
-        skill: {
-          id: saved.id,
-          bot: saved.bot,
-          ...skill,
-          tainted: saved.tainted,
-          updatedAt: saved.updatedAt,
-        },
-      };
-    },
   };
 
   const canManageRecaps = (ctx: ToolRunContext) =>
@@ -1980,9 +1856,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     proposeActionsTool,
     proposeDraft,
     subagents,
-    memorySaveTool,
-    memoryRemoveTool,
-    skillSaveTool,
     routineSaveTool,
     handoffToBotTool,
   ];

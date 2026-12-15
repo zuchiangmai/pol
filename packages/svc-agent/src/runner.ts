@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, posix } from "node:path";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import type { AssistantMessage, ImageContent, TextContent, UserMessage } from "@earendil-works/pi-ai";
 import type { CodemodeSandboxBase } from "@earendil-works/pi-codemode";
@@ -17,6 +17,7 @@ import {
   ProviderDoc,
   type Registry,
   type TaskId,
+  type ToolExecutionResult,
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
@@ -50,15 +51,7 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { Cid, DRISL, decode, resolvePath, toHex } from "@pol/zu";
-import {
-  archiveReading,
-  BOT_SKILL_DIR,
-  type BotSkill,
-  buildBotMemoryFiles,
-  skillProposal,
-  skillSaveParameters,
-  stageBotMemory,
-} from "./bot-skills.ts";
+import { archiveReading, BOT_SKILL_DIR, type BotSkill, buildBotMemoryFiles, stageBotMemory } from "./bot-skills.ts";
 import {
   type CheckpointRecord,
   type CheckpointStore,
@@ -70,7 +63,14 @@ import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSig
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { editorialInstructions, editorialSkills } from "./editorial-skills.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption } from "./interruption.ts";
-import { openSandboxExecutionEnv } from "./pi-env.ts";
+import {
+  EMPTY_MEMORY_MARKDOWN,
+  isValidSkillSlug,
+  normalizeMemoryMarkdown,
+  normalizeSkillSlug,
+  renderBotSkillMarkdown,
+} from "./muse-memory.ts";
+import { openSandboxExecutionEnv, WORKSPACE_ROOT } from "./pi-env.ts";
 import {
   bridgePolToolsToDurable,
   installPolDurableSuite,
@@ -400,6 +400,17 @@ function isPublicHttpsUrl(raw: string | undefined): string | undefined {
   }
 }
 
+function normalizeToolWorkspaceRelPath(rawPath: unknown): string | undefined {
+  if (typeof rawPath !== "string" || !rawPath.trim()) return undefined;
+  let clean = rawPath.trim();
+  if (clean === "~") clean = WORKSPACE_ROOT;
+  else if (clean.startsWith("~/")) clean = posix.join(WORKSPACE_ROOT, clean.slice(2));
+  const abs = clean.startsWith("/") ? posix.normalize(clean) : posix.resolve(WORKSPACE_ROOT, clean);
+  if (abs === WORKSPACE_ROOT) return ".";
+  if (!abs.startsWith(`${WORKSPACE_ROOT}/`)) return undefined;
+  return abs.slice(WORKSPACE_ROOT.length + 1);
+}
+
 export class AgentRunner {
   private readonly city: string;
   private readonly store: AgentStore;
@@ -440,6 +451,7 @@ export class AgentRunner {
   private readonly lastJobInterruptions = new Map<string, AgentInterruption>();
   private readonly pendingBootstraps = new Map<string, PendingBootstrap>();
   private readonly liveSandboxSessions = new Set<string>();
+  private readonly memoryWrites = new Map<string, Promise<void>>();
   private readonly queue: QueuedTurn[] = [];
   private readonly active = new Map<string, ActiveTurn>();
   private readonly pendingAborts = new Map<string, Promise<void>>();
@@ -865,12 +877,6 @@ export class AgentRunner {
         this.store.appendEvent(job.id, "deliverable", deliverable, at);
         await this.saveJobCheckpoint(job.id, `Deliverable: ${deliverable.title}`, undefined, signal);
       },
-      onMemoryChanged: async () => {
-        const latest = this.store.getJob(job.id);
-        if (latest) {
-          await this.stageJobMemoryOverlay(latest, signal);
-        }
-      },
       onHandoff: async (req) => {
         if (!job.bot) throw new Error("handoff_to_bot requires an active persistent bot session");
         return this.handoff(
@@ -1121,7 +1127,7 @@ export class AgentRunner {
               }
             }
           },
-          onToolResult: async (call, result, api, meta) => {
+          onToolResult: async (call, result, api, meta, context) => {
             const jobId = this.resolveJobIdForConversation(api.conversationId, meta);
             if (!jobId) return undefined;
             const currentJob = this.store.getJob(jobId);
@@ -1129,21 +1135,186 @@ export class AgentRunner {
               return undefined;
             }
             const at = this.now();
-            const textBlocks = (result.output ?? [])
+            let effectiveResult: ToolExecutionResult = result;
+            let memorySynced = false;
+            const unavailable = result.diagnostics?.some((d) => d.code === "tool_unavailable") === true;
+            const bot = currentJob.bot?.trim();
+            const sandbox = this.getSandbox();
+
+            if (bot && sandbox && !unavailable && !result.isError && !this.store.recap(jobId)) {
+              const argsObj = asObject(call.arguments);
+              const relTarget = call.name === "write" || call.name === "edit" ? normalizeToolWorkspaceRelPath(argsObj?.path) : undefined;
+              const bashCmd = call.name === "bash" && typeof argsObj?.command === "string" ? argsObj.command : undefined;
+              const touchesMemory =
+                relTarget === "MEMORY.md" || relTarget === ".pol/MEMORY.md" || (bashCmd !== undefined && /MEMORY\.md/.test(bashCmd));
+              const touchesSkills =
+                (relTarget !== undefined && (relTarget === BOT_SKILL_DIR || relTarget.startsWith(`${BOT_SKILL_DIR}/`))) ||
+                (bashCmd !== undefined && /bot-skills/.test(bashCmd));
+
+              if (touchesMemory || touchesSkills) {
+                const restageSelf = async () => {
+                  const latestJob = this.store.getJob(jobId) ?? currentJob;
+                  await this.stageJobMemoryOverlay(latestJob, context.abortSignal);
+                };
+                let env: Awaited<ReturnType<typeof openSandboxExecutionEnv>> | undefined;
+                try {
+                  env = await openSandboxExecutionEnv({
+                    sandbox,
+                    sessionId: jobId,
+                    cwd: WORKSPACE_ROOT,
+                    defaultTimeoutMs: () => this.readSandboxTimeoutMs(),
+                  });
+                  let needsRestage = false;
+
+                  if (touchesMemory) {
+                    const prevDoc = this.store.getMemoryMarkdown(this.city, currentJob.owner, bot);
+                    if (relTarget === "MEMORY.md" || relTarget === ".pol/MEMORY.md") {
+                      const readRes = await env.readTextFile(`${WORKSPACE_ROOT}/${relTarget}`, context);
+                      if (readRes.ok) {
+                        const nextDoc = normalizeMemoryMarkdown(readRes.value);
+                        if (nextDoc !== prevDoc) {
+                          this.store.setMemoryMarkdown({
+                            city: this.city,
+                            owner: currentJob.owner,
+                            bot,
+                            markdown: nextDoc,
+                            now: at,
+                          });
+                          memorySynced = true;
+                        }
+                        needsRestage = true;
+                      }
+                    } else {
+                      const rootRes = await env.readTextFile(`${WORKSPACE_ROOT}/MEMORY.md`, context);
+                      const dotRes = await env.readTextFile(`${WORKSPACE_ROOT}/.pol/MEMORY.md`, context);
+                      const rootDoc = rootRes.ok ? normalizeMemoryMarkdown(rootRes.value) : undefined;
+                      const dotDoc = dotRes.ok ? normalizeMemoryMarkdown(dotRes.value) : undefined;
+                      let nextDoc: string | undefined;
+                      if (dotDoc !== undefined && dotDoc !== prevDoc) nextDoc = dotDoc;
+                      else if (rootDoc !== undefined && rootDoc !== prevDoc) nextDoc = rootDoc;
+                      else if (rootDoc === undefined && dotDoc === undefined && prevDoc !== EMPTY_MEMORY_MARKDOWN) {
+                        nextDoc = EMPTY_MEMORY_MARKDOWN;
+                      }
+                      if (nextDoc !== undefined) {
+                        this.store.setMemoryMarkdown({
+                          city: this.city,
+                          owner: currentJob.owner,
+                          bot,
+                          markdown: nextDoc,
+                          now: at,
+                        });
+                        memorySynced = true;
+                        needsRestage = true;
+                      } else if (rootDoc !== dotDoc) {
+                        needsRestage = true;
+                      }
+                    }
+                  }
+
+                  if (touchesSkills) {
+                    if (relTarget !== undefined && (relTarget === BOT_SKILL_DIR || relTarget.startsWith(`${BOT_SKILL_DIR}/`))) {
+                      const match = /^\.pol\/bot-skills\/([^/]+)\/SKILL\.md$/.exec(relTarget);
+                      if (!match || !isValidSkillSlug(match[1] ?? "")) {
+                        throw new Error(
+                          "Reusable bot skills must live at .pol/bot-skills/<slug>/SKILL.md using lowercase letters, digits, and single hyphens.",
+                        );
+                      }
+                    }
+                    const allowed = this.allowedPolToolsForJob(currentJob);
+                    const sharedBySlug = new Map<string, string>();
+                    for (const sharedSkill of this.sharedSkillsForJob(currentJob, allowed)) {
+                      const sharedSlug = normalizeSkillSlug(sharedSkill.name);
+                      sharedBySlug.set(sharedSlug, renderBotSkillMarkdown(sharedSlug, sharedSkill));
+                    }
+                    const existingCustom = this.store.listBotSkillFiles(this.city, currentJob.owner, bot);
+                    const existingCustomSlugs = new Set(existingCustom.map((item) => item.slug));
+                    const dirRes = await env.listDir(`${WORKSPACE_ROOT}/${BOT_SKILL_DIR}`, context);
+                    const workspaceSkills: Array<{ readonly slug: string; readonly content: string }> = [];
+                    if (dirRes.ok) {
+                      const sortedEntries = [...dirRes.value].sort((a, b) => a.name.localeCompare(b.name));
+                      for (const entry of sortedEntries) {
+                        if (entry.kind !== "directory") continue;
+                        const slug = entry.name;
+                        const fileRes = await env.readTextFile(`${WORKSPACE_ROOT}/${BOT_SKILL_DIR}/${slug}/SKILL.md`, context);
+                        if (!fileRes.ok) continue;
+                        if (!isValidSkillSlug(slug)) {
+                          throw new Error(
+                            `Invalid skill directory "${slug}": use lowercase letters, digits, and single hyphens (max 64 chars).`,
+                          );
+                        }
+                        const rawContent = fileRes.value.replace(/\r\n?/g, "\n");
+                        const sharedContent = sharedBySlug.get(slug);
+                        if (sharedContent !== undefined && !existingCustomSlugs.has(slug) && rawContent.trim() === sharedContent.trim()) {
+                          continue;
+                        }
+                        workspaceSkills.push({ slug, content: rawContent });
+                      }
+                    }
+                    const differsFromStored =
+                      relTarget !== undefined ||
+                      workspaceSkills.length !== existingCustom.length ||
+                      workspaceSkills.some(
+                        (item, idx) =>
+                          existingCustom[idx]?.slug !== item.slug || existingCustom[idx]?.content.trim() !== item.content.trim(),
+                      );
+                    if (differsFromStored) {
+                      const synced = this.store.syncWorkspaceBotSkills({
+                        city: this.city,
+                        owner: currentJob.owner,
+                        bot,
+                        files: workspaceSkills,
+                        now: at,
+                      });
+                      const persistedChange =
+                        synced.length !== existingCustom.length ||
+                        synced.some(
+                          (item, idx) => existingCustom[idx]?.slug !== item.slug || existingCustom[idx]?.content !== item.content,
+                        );
+                      if (persistedChange) {
+                        memorySynced = true;
+                        needsRestage = true;
+                      } else if (relTarget !== undefined) {
+                        needsRestage = true;
+                      }
+                    }
+                  }
+
+                  if (needsRestage) {
+                    await restageSelf();
+                  }
+                  if (memorySynced) {
+                    await this.refreshSiblingBotWorkspaces(currentJob.owner, bot, jobId);
+                  }
+                } catch (syncErr) {
+                  await restageSelf().catch(() => undefined);
+                  const errMsg = syncErr instanceof Error ? syncErr.message : String(syncErr);
+                  effectiveResult = {
+                    ...result,
+                    isError: true,
+                    output: [{ type: "text", text: errMsg }],
+                  };
+                  memorySynced = false;
+                } finally {
+                  await env?.cleanup?.(context).catch(() => undefined);
+                }
+              }
+            }
+
+            const textBlocks = (effectiveResult.output ?? [])
               .filter((b): b is TextContent => b.type === "text")
               .map((b) => b.text)
               .join("\n");
-            const diagBlocks = (result.diagnostics ?? [])
+            const diagBlocks = (effectiveResult.diagnostics ?? [])
               .map((d) => d.message)
               .filter(Boolean)
               .join("\n");
             const rawResultText = textBlocks || diagBlocks;
             const activeTurn = this.active.get(jobId);
-            if (result.isError && rawResultText.includes("All cloud computers are busy")) {
+            if (effectiveResult.isError && rawResultText.includes("All cloud computers are busy")) {
               const intr = new AgentInterruption("turn_time", MID_RUN_CAPACITY_STOP);
               this.lastJobInterruptions.set(jobId, intr);
               activeTurn?.controller.abort(intr);
-              return undefined;
+              return effectiveResult !== result ? effectiveResult : undefined;
             }
             if (activeTurn) {
               const sig = `${call.name}:${inputDigest(call.arguments ?? {})}:${inputDigest(rawResultText)}`;
@@ -1158,7 +1329,7 @@ export class AgentRunner {
             try {
               parsedPayload = JSON.parse(cleanResultText);
             } catch {
-              parsedPayload = result.isError ? { error: rawResultText } : { output: rawResultText };
+              parsedPayload = effectiveResult.isError ? { error: rawResultText } : { output: rawResultText };
             }
             this.store.appendEvent(
               jobId,
@@ -1166,12 +1337,13 @@ export class AgentRunner {
               {
                 callId: call.id,
                 tool: call.name,
-                ...(result.isError ? { isError: true } : {}),
+                ...(effectiveResult.isError ? { isError: true } : {}),
+                ...(memorySynced ? { memorySynced: true } : {}),
                 result: parsedPayload,
               },
               at,
             );
-            return undefined;
+            return effectiveResult !== result ? effectiveResult : undefined;
           },
         },
         governance: {
@@ -1189,14 +1361,6 @@ export class AgentRunner {
             if (CITY_PUBLISH_TOOLS.has(call.name)) return true;
             const agentTool = this.tools.get(call.name);
             if (!agentTool) return false;
-            if (call.name === "skill_save" && job) {
-              try {
-                const allowed = this.allowedPolToolsForJob(job);
-                skillProposal(argsObj, this.sharedSkillsForJob(job, allowed));
-              } catch (err) {
-                return { block: err instanceof Error ? err.message : String(err) };
-              }
-            }
             if (typeof agentTool.needsApproval === "function") {
               if (!job) return false;
               const ctx = this.buildToolRunContext(job, call.id, undefined, meta, this.now());
@@ -1299,10 +1463,7 @@ export class AgentRunner {
               }
             }
             const approvalCallId = liveAgentTool instanceof PluginAgentTool ? liveAgentTool.approvalId() : info.callId;
-            if (info.toolName === "skill_save") {
-              const allowed = this.allowedPolToolsForJob(job);
-              pendingInputObj = skillProposal(argsObj, this.sharedSkillsForJob(job, allowed));
-            } else if (info.toolName === "propose_draft") {
+            if (info.toolName === "propose_draft") {
               draftObj = buildProposedDraft(argsObj);
               pendingInputObj = {
                 ...argsObj,
@@ -1385,18 +1546,7 @@ export class AgentRunner {
       this.syncDynamicTools(registry);
 
       const models = createPolPiModels({
-        resolveWireToolSchema: (toolName, sessionId) => {
-          if (toolName === "skill_save" && sessionId) {
-            const convNum = Number(sessionId);
-            const resolvedJobId = Number.isFinite(convNum) ? this.convToJob.get(convNum) : sessionId;
-            const targetJob = resolvedJobId ? this.store.getJob(resolvedJobId) : undefined;
-            if (targetJob) {
-              const allowed = this.allowedPolToolsForJob(targetJob);
-              return skillSaveParameters(this.sharedSkillsForJob(targetJob, allowed));
-            }
-          }
-          return this.tools.get(toolName)?.parameters;
-        },
+        resolveWireToolSchema: (toolName) => this.tools.get(toolName)?.parameters,
         defaultCostPerMillionMicros: () => {
           const rawCost = this.meter.spec.costMicrosPerUnit;
           const unitCost = typeof rawCost === "function" ? rawCost() : typeof rawCost === "number" ? rawCost : undefined;
@@ -1817,24 +1967,37 @@ export class AgentRunner {
   private async stageJobMemoryOverlay(job: AgentJobRow, signal?: AbortSignal): Promise<void> {
     const sandbox = this.getSandbox();
     if (!sandbox) return;
-    const timeoutMs = this.readSandboxTimeoutMs();
-    const activeSignal = signal ?? new AbortController().signal;
-    if (!job.bot) {
-      if (sandbox.supportsClearDirs && sandbox.stageFiles) {
-        await sandbox.stageFiles(
-          job.id,
-          [{ path: ".pol/SESSION.txt", bytes: Buffer.from(job.id, "utf8"), clearDirs: [BOT_SKILL_DIR] }],
-          timeoutMs,
-          activeSignal,
-        );
+    const write = async () => {
+      const timeoutMs = this.readSandboxTimeoutMs();
+      const activeSignal = signal ?? new AbortController().signal;
+      if (!job.bot) {
+        if (sandbox.supportsClearDirs && sandbox.stageFiles) {
+          await sandbox.stageFiles(
+            job.id,
+            [{ path: ".pol/SESSION.txt", bytes: Buffer.from(job.id, "utf8"), clearDirs: [BOT_SKILL_DIR] }],
+            timeoutMs,
+            activeSignal,
+          );
+        }
+        return;
       }
-      return;
+      const recap = this.store.recap(job.id);
+      const allowed = this.allowedPolToolsForJob(job);
+      const shared = this.sharedSkillsForJob(job, allowed);
+      const markdown = recap ? EMPTY_MEMORY_MARKDOWN : this.store.getMemoryMarkdown(this.city, job.owner, job.bot);
+      const customSkills = recap ? [] : this.store.listBotSkillFiles(this.city, job.owner, job.bot);
+      await stageBotMemory(sandbox, job.id, markdown, timeoutMs, activeSignal, undefined, shared, customSkills);
+    };
+    const previous = this.memoryWrites.get(job.id);
+    const pending = previous ? previous.then(write, write) : write();
+    this.memoryWrites.set(job.id, pending);
+    try {
+      await pending;
+    } finally {
+      if (this.memoryWrites.get(job.id) === pending) {
+        this.memoryWrites.delete(job.id);
+      }
     }
-    const recap = this.store.recap(job.id);
-    const allowed = this.allowedPolToolsForJob(job);
-    const shared = this.sharedSkillsForJob(job, allowed);
-    const allMemories = recap ? [] : this.store.listMemories(this.city, job.owner, job.bot);
-    await stageBotMemory(sandbox, job.id, allMemories, timeoutMs, activeSignal, undefined, shared);
   }
 
   private resolveSavedWorkspace(job: AgentJobRow):
@@ -1979,8 +2142,9 @@ export class AgentRunner {
       const recap = this.store.recap(job.id);
       const allowed = this.allowedPolToolsForJob(job);
       const shared = this.sharedSkillsForJob(job, allowed);
-      const allMemories = recap ? [] : this.store.listMemories(this.city, job.owner, job.bot);
-      const memFiles = buildBotMemoryFiles(allMemories, shared).files;
+      const markdown = recap ? EMPTY_MEMORY_MARKDOWN : this.store.getMemoryMarkdown(this.city, job.owner, job.bot);
+      const customSkills = recap ? [] : this.store.listBotSkillFiles(this.city, job.owner, job.bot);
+      const memFiles = buildBotMemoryFiles(markdown, shared, customSkills).files;
       await sandbox.stageFiles(job.id, [...memFiles, ...extraFiles], timeoutMs, signal);
     } else {
       await this.stageJobMemoryOverlay(job, signal);
@@ -3589,7 +3753,12 @@ export class AgentRunner {
   }
 
   async refreshBotWorkspaces(owner: string, bot: string): Promise<void> {
+    await this.refreshSiblingBotWorkspaces(owner, bot);
+  }
+
+  private async refreshSiblingBotWorkspaces(owner: string, bot: string, excludeJobId?: string): Promise<void> {
     for (const jobId of this.liveSandboxSessions) {
+      if (jobId === excludeJobId) continue;
       const job = this.store.getOwnedJob(this.city, owner, jobId);
       if (job?.bot !== bot || job.state === "waiting_approval") continue;
       await this.stageJobMemoryOverlay(job, this.active.get(jobId)?.controller.signal).catch(() => undefined);

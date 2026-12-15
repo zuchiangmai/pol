@@ -6,7 +6,7 @@ import { asArray, asObject, KeyState, memoryQuota } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
-import { botSkill, botSkillFiles, skillCard } from "../src/bot-skills.ts";
+import { BOT_SKILL_DIR, botSkill, skillCard } from "../src/bot-skills.ts";
 import { PluginAgentTool } from "../src/plugin-tools.ts";
 import type { AgentChatRequest } from "../src/runner.ts";
 import { exeDevSandbox, type SandboxBackend } from "../src/sandbox.ts";
@@ -74,7 +74,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
       summary: "Sleep coaching checklist",
       steps: ["Always check sleep regularity first before total duration."],
     });
-    const savedSkill = store.saveMemory({
+    store.saveMemory({
       city: CITY,
       owner: ALICE,
       bot: "sleep-bot",
@@ -82,8 +82,8 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
       skill,
       now: 9_000,
     });
-    const skillPath = botSkillFiles([savedSkill])[0]?.path ?? "";
-    expect(skillPath).toMatch(/^\.pol\/bot-skills\/bot-[a-f0-9]{16}\/SKILL\.md$/);
+    const skillPath = `${BOT_SKILL_DIR}/${store.listBotSkillFiles(CITY, ALICE, "sleep-bot")[0]?.slug ?? ""}/SKILL.md`;
+    expect(skillPath).toBe(".pol/bot-skills/sleep-coach/SKILL.md");
 
     let step = 0;
     const liveEventsSeenMidRun: Array<{ readonly kind: string; readonly tool: string }> = [];
@@ -146,10 +146,10 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
                   id: "call_mem_save",
                   type: "function",
                   function: {
-                    name: "pol_memory_save",
+                    name: "write",
                     arguments: JSON.stringify({
-                      topic: "sleep",
-                      text: "Compare bedtime regularity before total hours",
+                      path: "MEMORY.md",
+                      content: "# MEMORY.md\n\n## sleep\n- Compare bedtime regularity before total hours\n",
                     }),
                   },
                 },
@@ -593,7 +593,13 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
                 {
                   id: "m1",
                   type: "function",
-                  function: { name: "pol_memory_save", arguments: JSON.stringify({ topic: "tone", text: "Keep replies concise" }) },
+                  function: {
+                    name: "write",
+                    arguments: JSON.stringify({
+                      path: "MEMORY.md",
+                      content: "# MEMORY.md\n\n## tone\n- Keep replies concise\n",
+                    }),
+                  },
                 },
               ],
             };
@@ -639,7 +645,8 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     expect(seenRequests[2]?.messages[0]?.content).toBe(seenRequests[0]?.messages[0]?.content);
     expect(seenRequests[0]?.messages.at(-1)).toEqual({ role: "system", content: "UI language: zh-Hans (fallback only)." });
     expect(seenRequests[2]?.messages.at(-1)).toEqual({ role: "system", content: "UI language: en (fallback only)." });
-    expect(JSON.stringify(seenRequests[2]?.messages)).toContain("pol_memory_save");
+    expect(JSON.stringify(seenRequests[2]?.messages)).toContain("MEMORY.md");
+    expect(store.listMemories(CITY, CITY, "city-helper")).toMatchObject([{ topic: "tone", text: "Keep replies concise" }]);
 
     const workspace = vm.vmDirs.values().next().value?.workspace;
     expect(workspace).toBeTruthy();
@@ -798,7 +805,14 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
                 {
                   id: "c_mem",
                   type: "function",
-                  function: { name: "pol_memory_save", arguments: JSON.stringify({ topic: "vault", text: "Private pin note" }) },
+                  function: {
+                    name: "edit",
+                    arguments: JSON.stringify({
+                      path: "MEMORY.md",
+                      oldText: "- Use markdown bullets",
+                      newText: "- Use markdown bullets\n\n## vault\n- Private pin note",
+                    }),
+                  },
                 },
               ],
             };

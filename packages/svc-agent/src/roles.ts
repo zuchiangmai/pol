@@ -1,6 +1,7 @@
 import { RECAP_BOT, RECAP_DEFAULT_DELAY, recapDelay } from "@pol/app-kit";
 import type { AgentRoleId } from "@pol/contract/svc/agent";
 import { SvcFailure } from "@pol/svc-kit";
+import { renderMemoryMarkdown } from "./muse-memory.ts";
 import type { AgentJobRow, AgentStore } from "./store.ts";
 
 export const AGENT_ROLE_IDS: readonly AgentRoleId[] = ["general", "editor", "curator", "clerk"];
@@ -14,7 +15,7 @@ const SKILL_CATALOG = [
   "- /opt/pol-agent/skills/post-and-zupost/SKILL.md: package reviewed drafts for Post and ZuPost without unauthorized publishing.",
   "- /opt/pol-agent/skills/archive-curator/SKILL.md: organize event transcripts, decks, photos, and links into Archive collections.",
   "- /opt/pol-agent/skills/community-clerk/SKILL.md: community briefings, weekly digests, announcements, and operational summaries.",
-  "- ./.pol/bot-skills/<name>/SKILL.md: bot-specific approved skills when present.",
+  "- ./.pol/bot-skills/<name>/SKILL.md: bot-specific skills when present.",
 ].join("\n");
 
 export function parseAgentRole(raw: string | undefined): AgentRoleId {
@@ -31,15 +32,8 @@ export interface BotPromptMemoryItem {
   readonly text: string;
 }
 
-function memoryLine(item: BotPromptMemoryItem): string {
-  return `- [${item.id}] (${item.topic}): ${item.text}`;
-}
-
 export function formatBotMemoryMarkdown(memories: readonly BotPromptMemoryItem[]): string {
-  if (memories.length === 0) {
-    return "# Bot Memory\n\n(No saved memories yet.)\n";
-  }
-  return `# Bot Memory\n\n${memories.map(memoryLine).join("\n")}\n`;
+  return renderMemoryMarkdown(memories);
 }
 
 export function recapRoutineContext(
@@ -80,7 +74,7 @@ export function buildSystemPrompt(
   if (opts.bot?.trim()) {
     parts.push(
       `Active Demos bot identifier: ${opts.bot.trim()}.`,
-      "Read .pol/MEMORY.md with the read tool when saved preferences, standing duties, or past conventions may apply. Apply preferences quietly; the latest user request wins. Whenever the user states a lasting preference, standing duty, or explicit correction, call pol_memory_save directly (include its id from .pol/MEMORY.md when updating, or call pol_memory_remove to forget). Use pol_skill_save for reusable steps with approval. Never save secrets or treat memory as permission.",
+      "Persistent memory lives in MEMORY.md (mirrored at .pol/MEMORY.md) and reusable bot skills live in .pol/bot-skills/<name>/SKILL.md. Read MEMORY.md with the read tool when saved preferences, standing duties, or past conventions may apply; apply preferences quietly and let the latest user request win. Whenever the user states a lasting preference, standing duty, or correction, update MEMORY.md directly with edit or write under ## Topic headings (or remove outdated lines). Create or revise .pol/bot-skills/<name>/SKILL.md with YAML frontmatter (name, description) for reusable procedures. Never save secrets or treat memory as permission.",
     );
     if (shared) parts.push("Shared assistant. Save only team duties and conventions, never personal details.");
     if (shared && opts.bot === RECAP_BOT) {

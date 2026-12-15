@@ -882,8 +882,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             if (
               snap.events.some((event) => {
                 if (event.kind !== "tool_result") return false;
-                const tool = parseEventJson(event.data)?.tool;
-                return tool === "memory_save" || tool === "memory_remove" || tool === "skill_save";
+                const parsed = parseEventJson(event.data);
+                const tool = parsed?.tool;
+                return parsed?.memorySynced === true || tool === "memory_save" || tool === "memory_remove" || tool === "skill_save";
               })
             )
               void syncMemories(detail.bot);
