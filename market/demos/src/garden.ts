@@ -1,0 +1,175 @@
+import { type ActionOutcome, hashCommandInput, type Infer, s } from "@pol/app-kit";
+import type { DemosCtx } from "./bus.ts";
+import {
+  type DemosAttachment,
+  type DemosDeliverable,
+  type DemosDraftRef,
+  type DemosSnapshot,
+  type DemosTaskDetail,
+  isPlainRecord,
+  parseBodyJson,
+  resolveBotConnectedPlugins,
+} from "./model.ts";
+
+const MAX_BYTES = 24 * 1024 * 1024;
+const MAX_FILES = 19;
+const fileSchema = s.object({ path: s.text(512), type: s.string(120), bytes: s.bytes(MAX_BYTES) });
+export const studioFiles = s.object({ owner: s.string(), rev: s.int(), files: s.array(fileSchema, MAX_FILES) });
+export const gardenPreview = s.object({ html: s.string(64 * 1024 * 1024), rev: s.int(), version: s.string() });
+export const gardenRef = { job: s.text(120), deliverableId: s.text(200) };
+type StudioFile = Infer<typeof fileSchema>;
+type Save = DemosDraftRef & { readonly expectedRev: number; readonly version: string };
+
+export function isGardenSite(d: DemosDeliverable): boolean {
+  return d.kind === "report" && parseBodyJson(d.body)?.garden === true;
+}
+
+function sitePaths(paths: readonly string[]) {
+  if (paths.length > MAX_FILES || paths.some((path) => path.length > 512 || /[\\?#%:\p{Cc}]/u.test(path))) return;
+  const list = paths.map((path) => path.replace(/^\//, ""));
+  const indexes = list.filter((path) => /(^|\/)index\.html$/.test(path));
+  if (indexes.length !== 1 || !indexes[0]) return;
+  const prefix = indexes[0].slice(0, -"index.html".length);
+  if (list.some((path) => !path.startsWith(prefix) || path.split("/").some((part) => !part || part.startsWith(".")))) return;
+  const normalized = list.map((path) => `/${path.slice(prefix.length)}`);
+  if (new Set(normalized).size !== list.length) return;
+  return normalized;
+}
+
+export function gardenBlobs(d: DemosDeliverable) {
+  if (!isGardenSite(d) || d.blobs.some((b) => b.size <= 0) || d.blobs.reduce((n, b) => n + b.size, 0) > MAX_BYTES) return;
+  const paths = sitePaths(d.blobs.map((b) => b.path));
+  if (!paths) return;
+  return d.blobs.map((blob, i) => ({ ...blob, path: paths[i] ?? "" }));
+}
+
+export function gardenAttachments(files: readonly (Omit<DemosAttachment, "name"> & { path: string })[]): DemosAttachment[] {
+  const mapping: { name: string; path: string }[] = [];
+  const attachments = files.map(({ path, ...attachment }, i) => {
+    const direct = /^\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,120}$/.test(path);
+    const name =
+      path === "/index.html"
+        ? "Selected-Garden.html"
+        : direct && !/^\/(Selected-Garden\.|garden-file-)/i.test(path)
+          ? path.slice(1)
+          : "garden-file-" +
+            i +
+            "-" +
+            path
+              .split("/")
+              .at(-1)
+              ?.replace(/[^a-zA-Z0-9._-]+/g, "_")
+              .slice(-120);
+    mapping.push({ path, name });
+    return { ...attachment, name };
+  });
+  attachments.push({ name: "Selected-Garden.json", mime: "application/json", text: JSON.stringify(mapping) });
+  return attachments;
+}
+
+export interface GardenActions {
+  gardenDraft(): Promise<ActionOutcome<Infer<typeof studioFiles>>>;
+  previewGarden(ref: DemosDraftRef): Promise<ActionOutcome<Infer<typeof gardenPreview>>>;
+  saveGarden(input: Save): Promise<ActionOutcome<{ rev: number }>>;
+}
+
+function unavailable(messageKey = "This website is unavailable. Reopen it to continue."): ActionOutcome<never> {
+  return { ok: false, error: { code: "invalid", retryable: false, messageKey } };
+}
+
+export function gardenActions(
+  ctx: DemosCtx,
+  snapshot: () => DemosSnapshot,
+  taskFor: (job: string) => DemosTaskDetail | undefined,
+): GardenActions {
+  const bus = ctx.commandBus;
+  const connected = (snap: DemosSnapshot) =>
+    snap.me && snap.city && resolveBotConnectedPlugins(snap.activeBot, snap.plugins, snap.disabledPlugins).includes("garden");
+  function site(ref: DemosDraftRef) {
+    const snap = snapshot();
+    const task = taskFor(ref.job);
+    if (
+      !connected(snap) ||
+      !task ||
+      task.bot !== snap.activeBot.id ||
+      task.scope !== snap.scope ||
+      task.state !== "done" ||
+      task.scope !== "self" || task.owner !== snap.me
+    )
+      return;
+    const draft = task.deliverables.find((item) => item.id === ref.deliverableId);
+    const blobs = draft && gardenBlobs(draft);
+    if (!blobs) return;
+    return {
+      owner: snap.me,
+      blobs,
+      version: hashCommandInput({ me: snap.me, city: snap.city, job: ref.job, id: ref.deliverableId, blobs }),
+    };
+  }
+  async function read(ref: DemosDraftRef, expected?: string) {
+    const candidate = site(ref);
+    if (!candidate || !bus || (expected !== undefined && candidate.version !== expected)) return;
+    const files: StudioFile[] = [];
+    for (const blob of candidate.blobs) {
+      const result = await bus.invoke("garden", "readFile", { cid: blob.cid });
+      if (!result.ok || !isPlainRecord(result.data) || !(result.data.bytes instanceof Uint8Array) || result.data.bytes.length !== blob.size)
+        return;
+      files.push({ path: blob.path, bytes: result.data.bytes, type: blob.mime });
+    }
+    if (site(ref)?.version !== candidate.version) return;
+    return { files, owner: candidate.owner, version: candidate.version };
+  }
+  return {
+    async gardenDraft() {
+      const snap = snapshot();
+      if (!bus || !connected(snap) || snap.scope !== "self") return unavailable("Choose a personal assistant connected to Garden.");
+      const result = await bus.invoke("garden", "studioDraft", { includeFiles: true }, { confirmed: true });
+      if (!result.ok) return result;
+      const current = snapshot();
+      const data = result.data;
+      if (
+        !studioFiles.is(data) ||
+        data.owner !== snap.me ||
+        current.me !== snap.me ||
+        current.city !== snap.city ||
+        current.scope !== "self" ||
+        current.activeBot.id !== snap.activeBot.id ||
+        !connected(current) ||
+        !sitePaths(data.files.map((f) => f.path)) ||
+        data.files.reduce((n, f) => n + f.bytes.length, 0) > MAX_BYTES
+      )
+        return unavailable("Check your Garden draft and its files.");
+      return { ok: true, data };
+    },
+    async previewGarden(ref) {
+      const content = await read(ref);
+      if (!bus || !content) return unavailable();
+      const res = await bus.invoke("garden", "previewStudio", { files: content.files });
+      if (!res.ok) return res;
+      const data = res.data;
+      if (
+        !isPlainRecord(data) ||
+        data.owner !== content.owner ||
+        typeof data.html !== "string" ||
+        typeof data.rev !== "number" ||
+        site(ref)?.version !== content.version
+      )
+        return unavailable();
+      return { ok: true, data: { html: data.html, rev: data.rev, version: content.version } };
+    },
+    async saveGarden(input) {
+      const content = await read(input, input.version);
+      if (!bus || !content) return unavailable();
+      const res = await bus.invoke(
+        "garden",
+        "import",
+        { format: "studio", files: content.files, expectedRev: input.expectedRev, expectedOwner: content.owner },
+        { confirmed: true },
+      );
+      if (!res.ok) return res;
+      const data = res.data;
+      if (!isPlainRecord(data) || data.format !== "studio" || typeof data.rev !== "number") return unavailable();
+      return { ok: true, data: { rev: data.rev } };
+    },
+  };
+}

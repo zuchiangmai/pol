@@ -38,6 +38,9 @@ export interface DemosFace
     | "handoffBot"
     | "runAction"
     | "adopt"
+    | "previewGarden"
+    | "saveGarden"
+    | "gardenDraft"
   > {
   readonly hooks: {
     readonly demos: Source<DemosSnapshot>;
@@ -54,6 +57,7 @@ export interface DemosFace
 
 declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
+    "demos.garden": { kind: "keyed"; scope: "root"; owner: { readonly html: string; readonly title: string } };
     "demos.materials": {
       kind: "keyed";
       scope: "root";
@@ -70,7 +74,7 @@ declare module "@pol/ui" {
       store: ReturnType<typeof demosUiStore>;
       inject: DemosFace;
       locale: "demos";
-      children: { "demos.materials": { kind: "keyed"; scope: "root" } };
+      children: { "demos.garden": { kind: "keyed"; scope: "root" }; "demos.materials": { kind: "keyed"; scope: "root" } };
     };
   }
 }

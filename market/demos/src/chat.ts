@@ -1,4 +1,5 @@
 import { recapSource } from "@pol/app-kit";
+import { isGardenSite } from "./garden.ts";
 import { type DemosDraftRef, type DemosTaskDetail, parseBodyJson } from "./model.ts";
 import { childDrafts } from "./recap-delivery.ts";
 import { type DemosHomeTurn, projectHomeTurns } from "./turns.ts";
@@ -22,7 +23,7 @@ export function inChat(task: DemosTaskDetail): boolean | undefined {
   if (task.scope === "self" && task.owner && childDrafts(task).size > 0) return true;
 }
 
-export function selectedArticle(active: DemosTaskDetail | undefined, source: DemosTaskDetail | undefined, ref: DemosDraftRef) {
+export function selectedDraft(active: DemosTaskDetail | undefined, source: DemosTaskDetail | undefined, ref: DemosDraftRef) {
   if (
     !active ||
     !source ||
@@ -38,7 +39,7 @@ export function selectedArticle(active: DemosTaskDetail | undefined, source: Dem
     inChat(source) !== true
   )
     return;
-  return source.deliverables.find((item) => item.id === ref.deliverableId && item.kind === "post_article");
+  return source.deliverables.find((item) => item.id === ref.deliverableId && (item.kind === "post_article" || isGardenSite(item)));
 }
 
 export function projectChat(active: DemosTaskDetail | undefined, tasks: readonly DemosTaskDetail[]) {

@@ -3,7 +3,8 @@ import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
-import { type projectChat, selectedArticle } from "../chat.ts";
+import { type projectChat, selectedDraft } from "../chat.ts";
+import { gardenAttachments } from "../garden.ts";
 import { agentToneOf, botPreviewText, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
 import { DrawerIcon } from "./drawer-icon.tsx";
@@ -83,6 +84,8 @@ export async function readBrowserFileAttachment(
 }
 
 interface HomeComposerProps {
+  readonly gardenDraft?: DemosFace["gardenDraft"] | undefined;
+  readonly fromGarden?: boolean | undefined;
   readonly context?: HomeContext | undefined;
   readonly rows: ReturnType<typeof projectChat>["rows"];
   readonly snap: DemosSnapshot;
@@ -104,6 +107,8 @@ interface HomeComposerProps {
 }
 
 export function HomeComposer({
+  gardenDraft,
+  fromGarden,
   context,
   rows,
   snap,
@@ -140,9 +145,13 @@ export function HomeComposer({
   );
   const event = context?.calendar.events.find((e) => e.ref === ui.eventRef);
   const quote = event && ui.eventQuestion ? ui.eventQuestion : ui.replyQuote;
-  const draftRef = snap.mode === "agent" && activeForCurrentBot?.bot === botId && !quote && !ui.includeLocalContext ? ui.draftRef : null;
+  const [garden, setGarden] = useState<{ rev: number; attachments: readonly DemosAttachment[] }>();
+  const [gardenPrompt, setGardenPrompt] = useState(fromGarden);
+  const [readingGarden, setReadingGarden] = useState(false);
+  const draftRef =
+    !garden && snap.mode === "agent" && activeForCurrentBot?.bot === botId && !quote && !ui.includeLocalContext ? ui.draftRef : null;
   const selected = draftRef
-    ? selectedArticle(
+    ? selectedDraft(
         activeForCurrentBot,
         draftRef.job === activeForCurrentBot?.job ? activeForCurrentBot : snap.libraryTasks.find((task) => task.job === draftRef.job),
         draftRef,
@@ -156,7 +165,7 @@ export function HomeComposer({
   );
 
   const [picker, showPicker] = useState<"upload" | "link">();
-  const toolsDisabled = snap.busy || ui.readingFiles || (isWaitingQuestion && !skipQuestion);
+  const toolsDisabled = readingGarden || snap.busy || ui.readingFiles || (isWaitingQuestion && !skipQuestion);
   const invalidEvent = Boolean(ui.eventRef && !event);
   const effectiveWebEnabled = snap.webEnabled && !isWebLocked;
 
@@ -220,8 +229,28 @@ export function HomeComposer({
     }
   };
 
+  const attachGarden = async () => {
+    if (!gardenDraft || toolsDisabled) return;
+    uiActions.setPlusOpen(false);
+    setReadingGarden(true);
+    try {
+      const draft = await gardenDraft({});
+      if (!draft.ok) {
+        toast(outcomeErrorMessage(draft, t("Couldn’t attach Garden.")), true);
+        return;
+      }
+      const attachments = gardenAttachments(draft.data.files.map((f) => ({ path: f.path, mime: f.type, base64: bytesToBase64(f.bytes) })));
+      uiActions.removeDraftReference();
+      setGarden({ rev: draft.data.rev, attachments });
+      setGardenPrompt(false);
+      textareaRef.current?.focus();
+    } finally {
+      setReadingGarden(false);
+    }
+  };
+
   const submitComposer = async (): Promise<void> => {
-    if (invalidEvent || (event && toolsDisabled)) return;
+    if (readingGarden || invalidEvent || (event && toolsDisabled)) return;
     const message = ui.draft.trim();
     if (!message || ui.readingFiles || sending.current || snap.busy || snap.mode === "none") return;
     const content = quote ? `> ${quote.trim().replace(/\r?\n/g, "\n> ")}\n\n${message}` : message;
@@ -232,7 +261,19 @@ export function HomeComposer({
       toast(t("Shorten the message to {limit} characters, including quotes.", { limit: String(limit) }), true);
       return;
     }
-    const attachments = ui.attachments.length > 0 ? { attachments: ui.attachments } : {};
+    if (
+      garden &&
+      (snap.scope !== "self" ||
+        answerQuestion ||
+        ui.includeLocalContext ||
+        garden.attachments.length + ui.attachments.length > 20 ||
+        ui.draftRef)
+    ) {
+      toast(t("Send the website separately."), true);
+      return;
+    }
+    const files = garden ? [...garden.attachments, ...ui.attachments] : ui.attachments;
+    const attachments = files.length > 0 ? { attachments: files } : {};
     const local = ui.includeLocalContext ? { includeLocalPluginContext: true } : {};
     const sentDraft = {
       eventRef: ui.eventRef,
@@ -251,6 +292,7 @@ export function HomeComposer({
       if (
         activeForCurrentBot &&
         !selected &&
+        !garden &&
         !event &&
         !ui.attachments.length &&
         !quote &&
@@ -330,7 +372,7 @@ export function HomeComposer({
       if (!res.ok) {
         uiActions.restoreDraft(botId, sentDraft);
         toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
-      }
+      } else if (garden) setGarden(undefined);
     } finally {
       sending.current = false;
     }
@@ -454,6 +496,16 @@ export function HomeComposer({
         onChange={(e) => void onFilesSelected(e)}
       />
 
+      {gardenDraft && gardenPrompt && !garden && !ui.plusOpen ? (
+        <div className="dm-linked-event">
+          <button className="dm-linked-name" type="button" disabled={toolsDisabled} onClick={() => void attachGarden()}>
+            {t("Attach Garden")}
+          </button>
+          <button type="button" className="dm-unlink" aria-label={t("Close")} onClick={() => setGardenPrompt(false)}>
+            <DrawerIcon icon="close" />
+          </button>
+        </div>
+      ) : null}
       {ui.plusOpen ? (
         <div className="dm-plus-popover" role="menu" aria-label={t("Composer Options")}>
           <button
@@ -467,6 +519,16 @@ export function HomeComposer({
             {context && <DrawerIcon icon="attachment" />}
             <span>{context ? t("Attach to Chat") : t("Attach Files")}</span>
           </button>
+          {gardenDraft && !garden && snap.scope === "self" ? (
+            <button
+              type="button"
+              className="dm-popover-item"
+              disabled={toolsDisabled || ui.includeLocalContext}
+              onClick={() => void attachGarden()}
+            >
+              {t("Attach Garden")}
+            </button>
+          ) : null}
           {context && (
             <>
               {context.archive && (
@@ -631,6 +693,14 @@ export function HomeComposer({
         </div>
       ) : null}
 
+      {garden ? (
+        <div className="dm-composer-quote" title={t("Send with this draft")}>
+          <blockquote dir="auto">{t("Garden draft · {version}", { version: String(garden.rev) })}</blockquote>
+          <button type="button" className="dm-file-rm" aria-label={t("Remove Draft Reference")} onClick={() => setGarden(undefined)}>
+            ×
+          </button>
+        </div>
+      ) : null}
       {selected ? (
         <div className="dm-composer-quote" title={t("Send with this draft")}>
           <blockquote dir="auto">{selected.title}</blockquote>

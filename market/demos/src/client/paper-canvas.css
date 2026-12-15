@@ -191,3 +191,28 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.dm-garden-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: var(--ui-raised);
+}
+
+.dm-garden-title {
+  max-width: 52cqw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+
+.dm-garden-status {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--ui-space-3);
+  flex: 1;
+  padding: var(--ui-space-4);
+}

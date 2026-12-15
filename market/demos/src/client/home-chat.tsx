@@ -4,6 +4,7 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import type { FieldDescription } from "@pol/zu";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { projectChat } from "../chat.ts";
+import { isGardenSite } from "../garden.ts";
 import {
   type AdoptTarget,
   agentToneOf,
@@ -176,11 +177,16 @@ function DeliverableAttachmentCard({
       </ArticleCard>
     );
   }
+  const website = isGardenSite(deliverable);
   const firstImage = deliverable.blobs.find((b) => b.mime.startsWith("image/"));
-  const subtitle = preview.kind === "bulletin_notice" || preview.kind === "report" ? preview.text.slice(0, 140) : deliverable.summary;
+  const subtitle = website
+    ? deliverable.summary
+    : preview.kind === "bulletin_notice" || preview.kind === "report"
+      ? preview.text.slice(0, 140)
+      : deliverable.summary;
 
   const navSpec = latestReceipt && latestReceipt.target !== "plugin_command" ? adoptNavButtonOf(latestReceipt.target, t) : undefined;
-  const openLabel = t("Open Canvas");
+  const openLabel = website ? t("Preview Website") : t("Open Canvas");
 
   return (
     <article className="dm-att-card" data-deliverable-id={deliverable.id}>
@@ -199,7 +205,7 @@ function DeliverableAttachmentCard({
             {deliverable.title}
           </span>
           <span className="dm-att-meta">
-            <span>{deliverableKindLabel(deliverable.kind, t)}</span>
+            <span>{website ? t("Garden") : deliverableKindLabel(deliverable.kind, t)}</span>
             {latestReceipt ? (
               <>
                 <span>·</span>
@@ -239,7 +245,7 @@ function DeliverableAttachmentCard({
             </button>
           ) : null}
 
-          {(deliverable.kind === "archive_batch" || deliverable.kind === "report") && !cityClosed ? (
+          {!website && (deliverable.kind === "archive_batch" || deliverable.kind === "report") && !cityClosed ? (
             <button type="button" className="dm-pill-btn dm-pill-primary" disabled={busy} onClick={() => void handleAdopt("archive_item")}>
               {t("Sign to Archive")}
             </button>
@@ -557,6 +563,8 @@ export function InlinePluginActionsCard({
 interface HomeChatStageProps {
   readonly find: RefObject<(() => void) | null>;
   readonly target: { readonly key: string } | undefined;
+  readonly gardenDraft?: DemosFace["gardenDraft"] | undefined;
+  readonly fromGarden?: boolean | undefined;
   readonly context: HomeContext | undefined;
   readonly isWebLocked: boolean;
   readonly composerInputRef: RefObject<HTMLTextAreaElement | null>;
@@ -585,6 +593,8 @@ interface HomeChatStageProps {
 export function HomeChatStage({
   find,
   target,
+  gardenDraft,
+  fromGarden,
   context,
   isWebLocked,
   composerInputRef,
@@ -1423,6 +1433,8 @@ export function HomeChatStage({
       ) : null}
       {!snap.cityClosed ? (
         <HomeComposer
+          gardenDraft={gardenDraft}
+          fromGarden={fromGarden}
           context={context}
           rows={rows}
           skipQuestion={skipQuestion}

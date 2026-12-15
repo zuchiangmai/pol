@@ -26,7 +26,7 @@ import {
   isAgentStateUnconfigured,
   signInRequiredOutcome,
 } from "./bus.ts";
-import { inChat, selectedArticle } from "./chat.ts";
+import { inChat, selectedDraft } from "./chat.ts";
 import {
   type ConfigureInput,
   type DispatchOptions,
@@ -39,6 +39,7 @@ import {
   type SaveBotInput,
 } from "./commands.ts";
 import { eventSource } from "./event-calendar.ts";
+import { gardenActions, gardenAttachments, gardenBlobs, isGardenSite } from "./garden.ts";
 import { handoffTurns, hasPendingHandoff } from "./handoffs.ts";
 import { clearPreviousHistory, currentHistory } from "./history.ts";
 import { libraryItems, libraryKey, MAX_LIBRARY_STARS } from "./library.ts";
@@ -1865,7 +1866,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (
         input.includeLocalPluginContext ||
         target.owner !== expectedOwner ||
-        !selectedArticle(target, resolveTargetTask(input.draftRef.job), input.draftRef)
+        !selectedDraft(target, resolveTargetTask(input.draftRef.job), input.draftRef)
       )
         return draftUnavailable;
       if ((input.attachments?.length ?? 0) >= 20)
@@ -1955,24 +1956,34 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           return draftUnavailable;
         }
         const fresh = mergeRemoteTaskSnapshot({ jobId: ref.job, remote, cityDid: auth.cityDid, now: ctx.clock.now(), appendEvents: false });
-        const draft = selectedArticle(target, fresh, ref);
+        const draft = selectedDraft(target, fresh, ref);
         if (!draft) {
           rollbackOptimistic();
           return draftUnavailable;
         }
-        const text = deliverableToMarkdown(draft);
-        if (text.length > 200_000) {
-          rollbackOptimistic();
-          return {
-            ok: false,
-            error: {
-              code: "invalid",
-              retryable: false,
-              messageKey: "This draft is too long to attach. Quote the passage you want to edit.",
-            },
-          };
+        if (isGardenSite(draft)) {
+          const blobs = gardenBlobs(draft);
+          const files = blobs && gardenAttachments(blobs.map((b) => ({ path: b.path, mime: b.mime, cid: b.cid })));
+          if (!files || files.length + allAttachments.length > 20) {
+            rollbackOptimistic();
+            return draftUnavailable;
+          }
+          allAttachments.unshift(...files);
+        } else {
+          const text = deliverableToMarkdown(draft);
+          if (text.length > 200_000) {
+            rollbackOptimistic();
+            return {
+              ok: false,
+              error: {
+                code: "invalid",
+                retryable: false,
+                messageKey: "This draft is too long to attach. Quote the passage you want to edit.",
+              },
+            };
+          }
+          allAttachments.unshift({ name: "Selected-draft.md", mime: "text/plain", text });
         }
-        allAttachments.unshift({ name: "Selected-draft.md", mime: "text/plain", text });
       }
 
       if (grantsNarrowed(target)) {
@@ -2661,6 +2672,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const commands = demosCommands(
     {
       ensureReady,
+      ...gardenActions(
+        ctx,
+        () => state.getSnapshot(),
+        (job) => (disposed ? undefined : resolveTargetTask(job)),
+      ),
       snapshot: () => state.getSnapshot(),
       search(query, bot) {
         const snap = state.getSnapshot();
