@@ -1936,7 +1936,7 @@ export class AgentStore {
       throw new SvcFailure("big", `memory text exceeds ${MAX_BOT_MEMORY_BYTES} byte limit`);
     }
     const cleanTopic = input.topic?.trim() || "General";
-    const explicitId = input.id?.trim() || undefined;
+    const requestedId = input.id?.trim() || undefined;
     const now = Math.trunc(input.now);
 
     return this.transaction(() => {
@@ -1965,6 +1965,25 @@ export class AgentStore {
         now,
         previous: factRows,
       });
+
+      const article = !input.skill && input.origin === "owner" && input.kind === "article";
+      const current = article ? factRows.find((row) => row.origin === "owner" && row.kind === "article") : undefined;
+      if (current && requestedId && current.id !== requestedId) {
+        throw new SvcFailure("conflict", "The article preference has changed.");
+      }
+      const explicitId = requestedId ?? current?.id;
+      if (
+        article &&
+        factRows.some(
+          (row) =>
+            row.origin === "owner" &&
+            row.id !== explicitId &&
+            row.topic.toLowerCase() === cleanTopic.toLowerCase() &&
+            row.text === cleanText,
+        )
+      ) {
+        throw new SvcFailure("conflict", "A personal memory already contains this preference.");
+      }
 
       if (input.skill) {
         const matchedSkill = explicitId
@@ -2090,10 +2109,11 @@ export class AgentStore {
           targetId = current.id;
           entries[exactIdx] = {
             ...current,
+            topic: cleanTopic,
             updatedAt: now,
           };
         } else {
-          const field = /^[\p{L}][\p{L} _-]{0,31}:/u.exec(cleanText)?.[0].toLowerCase();
+          const field = !article && /^[\p{L}][\p{L} _-]{0,31}:/u.exec(cleanText)?.[0].toLowerCase();
           const fieldMatches = field
             ? entries
                 .map((e, idx) => ({ e, idx }))
@@ -2111,7 +2131,10 @@ export class AgentStore {
               updatedAt: now,
             };
           } else {
-            targetId = deterministicMemoryId(cleanTopic, cleanText);
+            const base = deterministicMemoryId(cleanTopic, cleanText);
+            const reserved = new Set(rawExisting.map((row) => row.id));
+            targetId = base;
+            for (let n = 1; reserved.has(targetId); n++) targetId = `${base}_${n}`;
             entries.push({
               id: targetId,
               city: input.city,
@@ -2126,15 +2149,7 @@ export class AgentStore {
         }
       }
 
-      const deduped: AgentMemoryRow[] = [];
-      const seenPairs = new Set<string>();
-      for (const item of entries) {
-        const key = `${item.topic}\0${item.text}`;
-        if (seenPairs.has(key)) continue;
-        seenPairs.add(key);
-        deduped.push(item);
-      }
-      entries = deduped;
+      entries = entries.filter((row) => row.id === targetId || row.topic !== cleanTopic || row.text !== cleanText);
 
       const remainingSkillCount = skillMemRows.filter((s) => s.row.id !== explicitId).length;
       while (
