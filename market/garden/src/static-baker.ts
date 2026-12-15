@@ -13,7 +13,7 @@ import type {
   StudioProfile,
   StudioTurn,
 } from "./model.ts";
-import { PORTFOLIO_BRIDGE } from "./portfolio-bridge.ts";
+import { PORTFOLIO_BRIDGE, refreshPortfolioStyle } from "./portfolio-bridge.ts";
 import { fileRef } from "./records.ts";
 
 interface FoundationStyle {
@@ -915,6 +915,11 @@ export function transformStaticPageHtml(
     const attrs = node.attributes ?? {};
     if (Object.hasOwn(attrs, "data-garden-portfolio")) portfolio = true;
     if (tag === "script" && Object.hasOwn(attrs, "data-portfolio-bridge")) bridged = true;
+    if (tag === "style" && Object.hasOwn(attrs, "data-portfolio-style")) {
+      for (const child of node.children) {
+        if (child.type === TEXT_NODE) child.value = refreshPortfolioStyle(child.value);
+      }
+    }
     delete attrs.contenteditable;
     delete attrs.spellcheck;
     delete attrs["data-edit-id"];

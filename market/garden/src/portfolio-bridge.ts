@@ -1,6 +1,20 @@
-export const PORTFOLIO_BRIDGE = String.raw`<style data-portfolio-style>
-:where(body){--lib-bg:var(--paper,#f7f6f1);--lib-ink:var(--ink,#141718);--lib-accent:var(--tint,#1e4885);--lib-rule:color-mix(in srgb,var(--lib-ink) 22%,transparent);--lib-head:inherit;--lib-font:"Helvetica Neue",Arial,sans-serif}
-body:has(#reading[open]){overflow:hidden}
+const LEGACY_DEFAULTS =
+  ':where(body){--lib-bg:var(--paper,#f7f6f1);--lib-ink:var(--ink,#141718);--lib-accent:var(--tint,#1e4885);--lib-rule:color-mix(in srgb,var(--lib-ink) 22%,transparent);--lib-head:inherit;--lib-font:"Helvetica Neue",Arial,sans-serif}';
+
+function readerStyle(css: string): string {
+  return css
+    .replaceAll("var(--lib-bg)", "var(--lib-bg,var(--paper,#f7f6f1))")
+    .replaceAll("var(--lib-rule)", "var(--lib-rule,color-mix(in srgb,var(--lib-ink) 22%,transparent))")
+    .replaceAll("var(--lib-ink)", "var(--lib-ink,var(--ink,#141718))")
+    .replaceAll("var(--lib-accent)", "var(--lib-accent,var(--tint,#1e4885))")
+    .replaceAll("var(--lib-font)", 'var(--lib-font,"Helvetica Neue",Arial,sans-serif)');
+}
+
+export function refreshPortfolioStyle(css: string): string {
+  return css.trimStart().startsWith(LEGACY_DEFAULTS) ? readerStyle(css.replace(LEGACY_DEFAULTS, "")) : css;
+}
+
+const READER_CSS = `body:has(#reading[open]){overflow:hidden}
 [data-view],[data-open]{cursor:pointer}
 #reading{position:fixed;inset:0;z-index:215;margin:0;border:0;padding:0;width:100%;max-width:none;max-height:none;height:100dvh;background:var(--lib-bg);color:var(--lib-ink);font:400 17px/1.48 var(--lib-font);overscroll-behavior:contain;overflow:auto;scroll-padding-block-start:0;overflow-anchor:none}
 #reading::backdrop{background:var(--lib-bg)}
@@ -209,7 +223,10 @@ header:has(.loc){z-index:20}
 #reading :focus-visible,[data-locale] :focus-visible{outline:2px solid currentColor;outline-offset:2px}
 #reading .lb-close,#reading .lb-back{min-height:44px;min-width:40px}
 #reading button[data-view]{min-height:44px}
-</style>
+`;
+
+export const PORTFOLIO_BRIDGE = String.raw`<style data-portfolio-style>
+${readerStyle(READER_CSS)}</style>
 <script data-portfolio-bridge>
 (() => {
   "use strict";
