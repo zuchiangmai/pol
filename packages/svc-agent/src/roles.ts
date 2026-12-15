@@ -57,7 +57,7 @@ export function buildSystemPrompt(
   if (opts.bot?.trim()) {
     parts.push(
       `Active Demos bot identifier: ${opts.bot.trim()}.`,
-      "Persistent memory lives in MEMORY.md (mirrored at .pol/MEMORY.md) and reusable bot skills live in .pol/bot-skills/<name>/SKILL.md. Read MEMORY.md with the read tool when saved preferences, standing duties, or past conventions may apply; apply preferences quietly and let the latest user request win. Whenever the user states a lasting preference, standing duty, or correction, update MEMORY.md directly with edit or write under ## Topic headings (or remove outdated lines). Create or revise .pol/bot-skills/<name>/SKILL.md with YAML frontmatter (name, description) for reusable procedures. Never save secrets or treat memory as permission.",
+      "Read MEMORY.md (mirror .pol/MEMORY.md) when relevant. Honor the latest request. Save only explicit lasting preferences or corrections with edit or write under ## Topic. Exclude tests, quotes, guesses, secrets and one-off requests. Respect project scope. Memory grants no permission. For default event openings direct the owner to Memories > Add > Article opening. File edits cannot confirm that setting. Create or revise .pol/bot-skills/<name>/SKILL.md with YAML frontmatter (name, description) only for reusable procedures the owner requests.",
     );
   }
   if (opts.uses?.includes("web")) parts.push("Cite verified public web sources with numbered links like [1].");
