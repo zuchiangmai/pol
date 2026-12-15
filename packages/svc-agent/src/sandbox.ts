@@ -1,9 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { gzipSync } from "node:zlib";
+import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import { type Connection, sshConnection } from "@earendil-works/pi-env";
 import { type Live, readLive } from "@pol/boot/config";
 import { asObject } from "@pol/svc-kit";
-
+import { createPiDaemonExecutionEnv, WORKSPACE_ROOT } from "./pi-env.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
 import type { SandboxLeases } from "./sandbox-leases.ts";
 import { buildVmTransferCommand, type SandboxTransferEndpoint } from "./workspace-transfer.ts";
@@ -38,10 +40,20 @@ export interface SandboxStagedFile {
   readonly clearDirs?: readonly string[];
 }
 
+export interface SandboxOpenEnvOptions {
+  readonly sessionId: string;
+  readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
+  readonly allowNet?: boolean;
+  readonly shellEnv?: Readonly<Record<string, string>>;
+}
+
 export interface SandboxBackend {
   readonly name: string;
   readonly supportsClearDirs?: boolean;
   exec(req: SandboxExecRequest): Promise<SandboxExecResult>;
+  openExecutionEnv?(opts: SandboxOpenEnvOptions): Promise<ExecutionEnv> | ExecutionEnv;
+  vmNameOf?(sessionId: string): string | undefined;
   hasSession?(sessionId: string, allowNet?: boolean): boolean;
   checkSession?(sessionId: string, timeoutMs: number, signal?: AbortSignal, allowNet?: boolean): Promise<boolean>;
   ensureSession?(sessionId: string, timeoutMs: number, signal?: AbortSignal, allowNet?: boolean): Promise<void>;
@@ -102,6 +114,10 @@ export interface ExeDevSandboxOptions {
   readonly sessionIdleTtlMs?: Live<number> | (() => number);
   readonly maxSessions?: Live<number> | (() => number);
   readonly warmStandby?: Live<number> | (() => number);
+  readonly sshIdentityFile?: string | (() => string | undefined);
+  readonly sshKnownHostsFile?: string;
+  readonly sshUser?: string;
+  readonly sshDomain?: string;
   readonly onCleanupError?: (vmName: string, err: unknown) => void;
 }
 
@@ -1631,6 +1647,51 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     warmStandby(): Promise<void> {
       return replenishStandby();
     },
+
+    vmNameOf(sessionId: string): string | undefined {
+      const entry = sessions.get(sessionId.trim());
+      return entry && !entry.closed ? entry.vmName : undefined;
+    },
+
+    ...(opts.sshIdentityFile && opts.sshKnownHostsFile
+      ? (() => {
+          const sshDaemonConnections = new Map<string, Connection>();
+          return {
+            async openExecutionEnv(envOpts: SandboxOpenEnvOptions): Promise<ExecutionEnv> {
+              const identityFile = typeof opts.sshIdentityFile === "function" ? opts.sshIdentityFile() : opts.sshIdentityFile;
+              const knownHostsFile = opts.sshKnownHostsFile;
+              if (!identityFile || !knownHostsFile) {
+                throw new Error("SSH identity and known_hosts files are required for pi-env SSH transport");
+              }
+              const cfg = readVmConfig(envOpts.allowNet);
+              const entry = await acquireSession(envOpts.sessionId, cfg, envOpts.timeoutMs ?? LIFECYCLE_TIMEOUT_MS, envOpts.signal);
+              endUse(entry);
+              let connection = sshDaemonConnections.get(entry.vmName);
+              if (!connection) {
+                const domain = opts.sshDomain ?? "exe.xyz";
+                connection = sshConnection({
+                  host: `${entry.vmName}.${domain}`,
+                  user: opts.sshUser ?? "exedev",
+                  identityFile,
+                  knownHostsFile,
+                  hostKeyAlias: `pol-sbx-${entry.vmName}`,
+                  binary: "/usr/local/bin/pi-env",
+                }).connection;
+                sshDaemonConnections.set(entry.vmName, connection);
+              }
+              return createPiDaemonExecutionEnv({
+                connection,
+                sessionId: envOpts.sessionId,
+                realWorkspaceRoot: WORKSPACE_ROOT,
+                local: false,
+                ...(envOpts.timeoutMs !== undefined ? { defaultTimeoutMs: envOpts.timeoutMs } : {}),
+                ...(envOpts.shellEnv ? { shellEnv: envOpts.shellEnv } : {}),
+                closeConnectionOnCleanup: false,
+              });
+            },
+          };
+        })()
+      : {}),
 
     async closeSession(sessionId: string): Promise<void> {
       const key = sessionId.trim();

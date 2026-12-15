@@ -111,30 +111,43 @@ function quantiles(values: number[]) {
 function cohort(host: DatabaseSync, db: DatabaseSync, city: string, start: number, end: number) {
   const tasks = host
     .prepare(`
-    with inputs as (
-      select task_id,min(accepted_at) firstAt,max(seq) lastInput,
-        max(case when kind!='approval' then seq end) goalInput
-      from agent_inputs where city=? group by task_id having min(accepted_at)>=? and min(accepted_at)<?
-    ), runs as (
-      select r.task_id,max(generation) latest,count(*) n from agent_runs r join inputs i using(task_id) group by r.task_id
+    with latest_checks as (
+      select task_id, max(version) as max_version, count(*) as check_count
+      from agent_checks
+      group by task_id
     )
-    select i.task_id,i.firstAt,latest.n,r.result,r.finished_at,
-      x.state,c.kind,coalesce(json_extract(c.result,'$.ok'),0) ok,
-      coalesce(json_array_length(c.result,'$.references'),0) outputs,
+    select j.id as job_id, j.task_id, j.created_at as firstAt, j.state as job_state, j.updated_at,
+      coalesce(lc.check_count, 1) + (
+        select count(*) from agent_events e where e.job_id = j.id and e.kind = 'approval_res'
+      ) as n,
+      case
+        when j.state in ('done', 'stopped', 'failed', 'waiting_approval') then j.state
+        else null
+      end as result,
+      coalesce(
+        (select max(e.at) from agent_events e where e.job_id = j.id and e.kind in ('done', 'stopped', 'error')),
+        j.updated_at
+      ) as finished_at,
+      j.state as state,
+      c.kind,
+      coalesce(json_extract(c.result, '$.ok'), 0) as ok,
+      coalesce(json_array_length(c.result, '$.references'), 0) as outputs,
       case when c.result is not null then
-      (select min(e.at) from agent_events e
-        where e.job_id=c.job_id and e.seq>c.after_seq and e.kind='deliverable' and e.at<=r.finished_at
-        and json_extract(e.payload_json,'$.id') in (select value from json_each(c.result,'$.references'))) end firstDraft
-    from inputs i join agent_inputs x on x.seq=i.lastInput
-    left join runs latest on latest.task_id=i.task_id
-    left join agent_runs r on r.generation=latest.latest
-    left join agent_checks c on c.version=i.goalInput and c.task_id=i.task_id
+        (select min(e.at) from agent_events e
+          where e.job_id = j.id and e.seq > c.after_seq and e.kind = 'deliverable'
+          and json_extract(e.payload_json, '$.id') in (select value from json_each(c.result, '$.references')))
+      end as firstDraft
+    from agent_jobs j
+    left join latest_checks lc on lc.task_id = j.task_id
+    left join agent_checks c on c.task_id = j.task_id and c.version = lc.max_version
+    where j.city = ? and j.task_id is not null and j.created_at >= ? and j.created_at < ?
   `)
     .all(city, start, end);
   const states: Record<string, number> = {};
   const finished: number[] = [],
     first: number[] = [];
   const ids: string[] = [],
+    jobIds: string[] = [],
     draftIds: string[] = [];
   let verified = 0,
     drafts = 0,
@@ -142,13 +155,14 @@ function cohort(host: DatabaseSync, db: DatabaseSync, city: string, start: numbe
     resumedVerified = 0;
   for (const task of tasks) {
     ids.push(String(task.task_id));
+    jobIds.push(String(task.job_id));
     const isDraftTask = task.kind === "draft" || (task.kind === "answer" && task.firstDraft !== null);
     if (isDraftTask) draftIds.push(String(task.task_id));
     const success = task.result === "done" && task.ok === 1;
     const state = success
       ? "verified"
-      : task.state === "cancelled"
-        ? "cancelled"
+      : task.state === "stopped" && task.ok === 0 && task.result !== "done"
+        ? "stopped"
         : task.result === "done"
           ? "unverified"
           : String(task.result ?? task.state);
@@ -170,12 +184,12 @@ function cohort(host: DatabaseSync, db: DatabaseSync, city: string, start: numbe
   const cohortIds = JSON.stringify(ids);
   const waits = host
     .prepare(`
-    select a.accepted_at-max(r.finished_at) delay from agent_inputs a
-    join agent_runs r on r.job_id=a.job_id and r.task_id=a.task_id and r.result='waiting_approval'
-      and r.finished_at<=a.accepted_at and (a.generation is null or r.generation<a.generation)
-    where a.kind='approval' and a.task_id in (select value from json_each(?))
-    group by a.seq`)
-    .all(cohortIds);
+    select res.at - max(req.at) as delay
+    from agent_events res
+    join agent_events req on req.job_id = res.job_id and req.kind = 'approval_req' and req.seq < res.seq
+    where res.kind = 'approval_res' and res.job_id in (select value from json_each(?))
+    group by res.job_id, res.seq`)
+    .all(JSON.stringify(jobIds));
   const totals = costs.get(cohortIds);
   const writing = costs.get(JSON.stringify(draftIds));
   if (!totals || !writing) throw new Error("Missing task cost aggregate.");

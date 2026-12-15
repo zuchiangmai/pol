@@ -259,7 +259,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       expect(job.state, JSON.stringify([job.error, job.stopReason, events.filter((e) => e.kind === "tool_result")])).toBe("done");
       expect(store.getBotHead(CITY, CITY, "pol", RESIDENT)?.homeJobId).toBeUndefined();
       expect(store.getBotHead(CITY, CITY, "pol")?.latestCkptJobId).toBeUndefined();
-      expect(JSON.stringify(job.messages)).not.toContain("Private editorial note");
+      expect(JSON.stringify(events)).not.toContain("Private editorial note");
       expect(job.deliverables.map((d) => JSON.parse(d.body).edition)).toEqual(["story", "manuscript"]);
       expect(job.deliverables[0]?.blobs?.[0]?.cid).toBe(pic.cid);
       const original = JSON.parse(job.deliverables[1]?.body ?? "{}");

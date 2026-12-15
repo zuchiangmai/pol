@@ -6,7 +6,6 @@ SRC="${1:?usage: provision.sh <source dir> [full|cli] [content-sha] [provision-s
 MODE="${2:-full}"
 CONTENT_SHA="${3:-}"
 PROVISION_SHA="${4:-}"
-PI_VERSION="1.6.0"
 PY=/opt/pol-agent/py
 
 if [ "$MODE" = full ]; then
@@ -20,8 +19,8 @@ if [ "$MODE" = full ]; then
   sudo apt-get clean
   sudo rm -rf /var/lib/apt/lists/*
 
-  if [ "$(pi --version 2>/dev/null | head -1)" != "$PI_VERSION" ]; then
-    sudo npm install -g --no-audit --no-fund "@earendil-works/pi-coding-agent@$PI_VERSION"
+  if command -v pi >/dev/null 2>&1; then
+    sudo npm uninstall -g @earendil-works/pi-coding-agent >/dev/null 2>&1 || true
   fi
 
   sudo mkdir -p /opt/pol-agent
@@ -44,6 +43,9 @@ fi
 sudo npm install -g --offline --no-audit --no-fund --ignore-scripts "$SRC/pol.tgz"
 sudo npm cache clean --force >/dev/null 2>&1 || true
 sudo install -m 755 "$SRC/bin/pol-media-prep" /usr/local/bin/pol-media-prep
+if [ -f "$SRC/pi-env" ]; then
+  sudo install -m 755 "$SRC/pi-env" /usr/local/bin/pi-env
+fi
 
 rm -rf /opt/pol-agent/skills.new
 cp -R "$SRC/skills" /opt/pol-agent/skills.new
@@ -51,9 +53,10 @@ rm -rf /opt/pol-agent/skills
 mv /opt/pol-agent/skills.new /opt/pol-agent/skills
 
 fail=0
-for b in pi pol node python3 pol-py pol-media-prep soffice pdftoppm pdftotext rsvg-convert convert pandoc ffmpeg ffprobe rg jq zstd sqlite3; do
+for b in pi-env pol node python3 pol-py pol-media-prep soffice pdftoppm pdftotext rsvg-convert convert pandoc ffmpeg ffprobe rg jq zstd sqlite3; do
   command -v "$b" >/dev/null || { echo "missing: $b"; fail=1; }
 done
+pi-env --version >/dev/null || { echo "broken: pi-env"; fail=1; }
 pol-py -c 'import pptx, pymupdf, docx, openpyxl, pypdf, markdown, PIL, numpy, matplotlib, bs4, requests' || fail=1
 if [ "$MODE" = full ]; then
   for b in heif-convert qpdf zip unzip; do
@@ -75,7 +78,7 @@ done
   pol poap --schema | jq -e '.commands.list.effect == "read"' >/dev/null
   pol poap list --local --json | jq -e '.ok == true' >/dev/null
 )
-echo "$(pol --version) · pi $(pi --version | head -1) · node $(node -v) · $(soffice --version | head -1) · disk $(df -h / | awk 'NR==2{print $3"/"$2}')"
+echo "$(pol --version) · $(pi-env --version | head -1) · node $(node -v) · $(soffice --version | head -1) · disk $(df -h / | awk 'NR==2{print $3"/"$2}')"
 if [ "$fail" != 0 ]; then echo "PROVISION FAILED"; exit 1; fi
 if [ "$MODE" = full ] && [ -n "$PROVISION_SHA" ]; then
   printf '%s\n' "$PROVISION_SHA" > /opt/pol-agent/provision.sha256

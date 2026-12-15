@@ -23,6 +23,7 @@ import {
   ProviderError,
   providerJson,
   type ReportTranscription,
+  type RoutedChatMessage,
   resolveSttChain,
   retryMedia,
   runTranscription,
@@ -31,7 +32,6 @@ import {
   timedFetch,
   transcriptionJson,
 } from "@pol/svc-kit";
-import type { StoredMessage } from "./store.ts";
 
 export interface StagedAttachmentFile {
   readonly path: string;
@@ -91,7 +91,7 @@ export interface TranscribeHostAudioResult {
 }
 
 export interface HostModelCallInput {
-  readonly messages: readonly StoredMessage[];
+  readonly messages: readonly RoutedChatMessage[];
   readonly slot: AiSlot;
   readonly maxTokens: number;
   readonly think: boolean;

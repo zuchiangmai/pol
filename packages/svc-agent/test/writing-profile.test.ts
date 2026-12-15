@@ -219,7 +219,8 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
     const secondReqMessages = seenRequests[1]!.body.messages as Array<{ role: string; content: string; tool_call_id?: string }>;
     const artToolReply = secondReqMessages.find((m) => m.role === "tool" && m.tool_call_id === "try_art");
     const embassyToolReply = secondReqMessages.find((m) => m.role === "tool" && m.tool_call_id === "try_embassy");
-    expect(artToolReply?.content).toContain("Tool draw_illustration not found");
+    expect(sentTools).not.toContain("pol_draw_illustration");
+    expect(artToolReply?.content).toMatch(/Tool draw_illustration (not found|is not available)/);
     expect(embassyToolReply?.content).toContain("plugin embassy is not granted");
     expect(vm.shellCommands).toEqual([]);
   } finally {

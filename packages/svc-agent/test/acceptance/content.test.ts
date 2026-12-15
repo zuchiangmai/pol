@@ -114,7 +114,7 @@ test("a city bot finishes three personal drafts after a fallback, a remount and 
       }
       const calls = plan(++step);
       if (step === 3) {
-        const messages = (asArray(body?.messages) ?? []).filter((m) => asObject(m)?.role === "user");
+        const messages = (asArray(body?.messages) ?? []).filter((m) => asObject(m)?.role === "user" || asObject(m)?.role === "tool");
         expect(JSON.stringify(messages)).toContain("Use field notes");
       }
       const message = calls.length ? { content: "", tool_calls: calls } : { content: "Three illustrated articles are ready for review." };

@@ -34,17 +34,18 @@ import {
   type TranscribeAudioFn,
   transcribeHostAudio,
 } from "./deck-audio.ts";
-import type { RunLease } from "./inbox.ts";
 import { AgentInterruption } from "./interruption.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
 import { bindRecapEdition, prepareRecapRecording, recapArchiveUrl, recapCaptions, recordingFile } from "./recap-delivery.ts";
 import { eventMaterials } from "./recap-sources.ts";
-import type { PublicationAuthority } from "./receipts.ts";
+import type { PublicationAuthority, TaskReceiptScope } from "./receipts.ts";
 import { classifyRecordScope } from "./record-scope.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
-import type { SubagentRequest } from "./subagents.ts";
 import { DRAFT_KINDS, draftKind, type PublicationType } from "./verification.ts";
+
+export type SubagentBatch = { readonly mode: "parallel" | "chain"; readonly tasks: readonly string[] };
+export type SubagentRequest = SubagentBatch | { readonly mode: "recover" };
 
 export interface KeptBlobRef {
   readonly cid: string;
@@ -77,7 +78,7 @@ const MAX_TRACKED_WEB_RUNS = 4_096;
 
 export interface ToolRunContext {
   readonly billing?: AiBilling | undefined;
-  readonly lease?: RunLease;
+  readonly taskScope?: TaskReceiptScope;
   readonly publication?: PublicationAuthority;
   readonly city: string;
   readonly citySite?: string;
@@ -314,7 +315,7 @@ const VALID_STEP_STATUSES = new Set<PlanStepStatus>(["pending", "in_progress", "
 const MAX_PROMOTED_BLOB_BYTES = 16 * 1024 * 1024;
 const MAX_PROMOTED_OUTPUT_BYTES = 24 * 1024 * 1024;
 
-const builtinBindings = new WeakMap<AgentTool, HostAttachmentStore>();
+const builtinBindings = new WeakMap<AgentTool, { attachments: HostAttachmentStore; hasCustomWeb: boolean }>();
 
 export interface BuiltinToolOptions {
   readonly imageTimeoutMs?: Live<number>;
@@ -931,8 +932,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       },
     },
     async execute(input, ctx) {
-      if (!ctx.store || ctx.lease?.jobId !== ctx.jobId) throw new Error("A delivery goal requires an active task.");
-      return ctx.store.receipts.declare(ctx.lease, input);
+      if (!ctx.store || ctx.taskScope?.jobId !== ctx.jobId) throw new Error("A delivery goal requires an active task.");
+      return ctx.store.receipts.declare(ctx.taskScope, input);
     },
   };
 
@@ -1986,8 +1987,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     handoffToBotTool,
   ];
 
+  const hasCustomWeb = Boolean(opts.searchWeb || opts.readWebPage);
   for (const tool of builtinTools) {
-    builtinBindings.set(tool, attachments);
+    builtinBindings.set(tool, { attachments, hasCustomWeb });
   }
 
   return builtinTools;
@@ -1997,17 +1999,21 @@ export class ToolRegistry {
   private readonly tools = new Map<string, AgentTool>();
   private readonly builtins = new Set<string>();
   readonly attachments: HostAttachmentStore;
+  readonly hasCustomWeb: boolean;
 
   constructor(initial: readonly AgentTool[] = [], attachments?: HostAttachmentStore) {
     let discoveredAttachments = attachments;
+    let discoveredCustomWeb = false;
     for (const tool of initial) {
       const binding = builtinBindings.get(tool);
       if (binding) {
-        discoveredAttachments ??= binding;
+        discoveredAttachments ??= binding.attachments;
+        if (binding.hasCustomWeb) discoveredCustomWeb = true;
       }
       this.register(tool);
     }
     this.attachments = discoveredAttachments ?? new HostAttachmentStore();
+    this.hasCustomWeb = discoveredCustomWeb;
   }
 
   register(tool: AgentTool): () => void {

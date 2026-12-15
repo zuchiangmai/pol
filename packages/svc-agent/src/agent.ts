@@ -47,14 +47,14 @@ import {
   verifyLiveCityPass,
 } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
-import { describeStop } from "./interruption.ts";
-import { type AgentChatRequest, type AgentCompleter, AgentRunner, type StartAttachmentInput } from "./loop.ts";
+import { describeStop, serviceInterruption } from "./interruption.ts";
 import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
-import { AgentAccounting, agentBilling } from "./pi-runner.ts";
+import { type AgentChatRequest, type AgentCompleter, agentBilling } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { recapStillPublic } from "./recap-sources.ts";
 import { resolveJobOwner } from "./roles.ts";
 import { RoutineScheduler } from "./routines.ts";
+import { AgentRunner, type StartAttachmentInput } from "./runner.ts";
 import {
   DEFAULT_EXE_POOL,
   type ExeDevSandboxOptions,
@@ -77,6 +77,7 @@ import {
   type ServiceSummary,
   ToolRegistry,
 } from "./tools.ts";
+import { WorkspaceTransferServer } from "./workspace-transfer.ts";
 
 declare module "cordis" {
   interface Context {
@@ -297,7 +298,7 @@ export interface AgentProviderOptions {
   readonly meter: Meter;
   readonly ledger?: AiBudget | undefined;
   readonly getSandbox: () => SandboxBackend | undefined;
-  readonly gate?: AgentAccounting;
+  readonly gate?: WorkspaceTransferServer;
   readonly getPublicGateUrl?: () => string | undefined;
   readonly getCitySite?: () => string | undefined;
   readonly citySigner?: CityRecordSigner;
@@ -340,40 +341,18 @@ function formatRoutineForRpc(r: AgentRoutineRow) {
 export function agentProvider(opts: AgentProviderOptions): {
   readonly provider: Provider;
   readonly runner: AgentRunner;
-  readonly gate: AgentAccounting;
+  readonly gate: WorkspaceTransferServer;
   readonly routines: RoutineScheduler;
   readonly manuscripts: ManuscriptWriterScheduler;
 } {
   const readNow = opts.now ?? Date.now;
   const isCoordinator = (did: string): boolean => opts.is(did, "coordinator");
-  let runnerRef: AgentRunner | undefined;
 
   const gate =
     opts.gate ??
-    new AgentAccounting({
-      city: opts.city,
-      store: opts.store,
+    new WorkspaceTransferServer({
       ...(opts.storage ? { storage: opts.storage } : {}),
-      tools: opts.tools,
-      meter: opts.meter,
-      ledger: opts.ledger,
-      modelForSlot: (slot) =>
-        opts.hub?.aiChain(slot)[0] ?? { provider: opts.completer.provider.toLowerCase(), model: opts.completer.model },
-      callModel: (jobId, req) => {
-        if (!runnerRef) throw new Error("agent runner is not initialized");
-        return runnerRef.callModelForJob(jobId, req);
-      },
-      setLiveDraft: (jobId, text) => runnerRef?.setLiveDraft(jobId, text),
-      clearLiveDraft: (jobId) => runnerRef?.clearLiveDraft(jobId),
-      is: opts.is,
-      ...(opts.hub ? { hub: opts.hub } : {}),
-      ...(opts.readWebPage ? { readWebPage: opts.readWebPage } : {}),
-      ...(opts.searchWeb ? { searchWeb: opts.searchWeb } : {}),
       ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
-      ...(opts.drawIllustration ? { drawIllustration: opts.drawIllustration } : {}),
-      ...(opts.attachments ? { attachments: opts.attachments } : {}),
-      ...(opts.transcribeAudio ? { transcribeAudio: opts.transcribeAudio } : {}),
-      ...(opts.now ? { now: opts.now } : {}),
     });
 
   const runner = new AgentRunner({
@@ -399,10 +378,13 @@ export function agentProvider(opts: AgentProviderOptions): {
     keys: opts.keys,
     completer: opts.completer,
     ...(opts.hub ? { hub: opts.hub } : {}),
+    meter: opts.meter,
+    ledger: opts.ledger,
     getSandbox: opts.getSandbox,
-    gate,
+    transfers: gate,
     ...(opts.getPublicGateUrl ? { getPublicGateUrl: opts.getPublicGateUrl } : {}),
     ...(opts.getCitySite ? { getCitySite: opts.getCitySite } : {}),
+    ...(opts.citySigner ? { citySigner: opts.citySigner } : {}),
     isCoordinator: (asker) => opts.is(asker, "coordinator"),
     is: opts.is,
     ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
@@ -414,7 +396,6 @@ export function agentProvider(opts: AgentProviderOptions): {
     ...(opts.onJobClosed ? { onJobClosed: opts.onJobClosed } : {}),
     ...(opts.now ? { now: opts.now } : {}),
   });
-  runnerRef = runner;
 
   const routines = new RoutineScheduler({
     is: opts.is,
@@ -441,7 +422,12 @@ export function agentProvider(opts: AgentProviderOptions): {
       return routed || opts.keys.key !== undefined;
     },
     callModel: async (messages, maxTokens, purpose, task, step) => {
-      gate.checkBudget(opts.city);
+      try {
+        opts.meter.check(opts.city, 1);
+        opts.ledger?.check(opts.city);
+      } catch (err) {
+        throw serviceInterruption(err) ?? err;
+      }
       const billing = agentBilling(opts, opts.city, purpose, task, step);
       const request: AgentChatRequest = { messages, slot: "writing", maxTokens, think: false, user: opts.city };
       const routedRequest = { ...request, ...(billing ? { billing } : {}) };
@@ -1113,6 +1099,9 @@ function createHostSandbox(
   egressLive: Live<ExeEgressPolicy>,
   lifecycle: Pick<ExeDevSandboxOptions, "leases" | "onCleanupError" | "onProviderFailure">,
 ): SandboxBackend {
+  const sshKeyPath = join(root, "exe-agent.key");
+  const sshKnownHostsPath = join(root, "exe-agent.known_hosts");
+  const hasSshDaemonCreds = existsSync(sshKeyPath) && existsSync(sshKnownHostsPath);
   return exeDevSandbox({
     baseUrl: config.exeBase,
     token: () => resolveExeSandboxToken(config, root, city),
@@ -1124,6 +1113,7 @@ function createHostSandbox(
     sessionIdleTtlMs: config.sandboxIdleTtlMs,
     maxSessions: config.sandboxMaxSessions,
     warmStandby: config.sandboxWarmStandby,
+    ...(hasSshDaemonCreds ? { sshIdentityFile: sshKeyPath, sshKnownHostsFile: sshKnownHostsPath } : {}),
     ...lifecycle,
     integrations: () => {
       const configured = parseIntegrationList(readLive(config.exeIntegrations));

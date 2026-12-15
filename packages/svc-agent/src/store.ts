@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { RECAP_BOT, recapDelay, recapSource } from "@pol/app-kit";
@@ -16,21 +16,15 @@ import {
 import { type BotSkill, readBotSkill } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
 import { AgentHandoffs } from "./handoffs.ts";
-import { AgentInbox, inputDigest, type RunLease } from "./inbox.ts";
 import { ManuscriptStore } from "./manuscript-store.ts";
 import { AgentReceipts } from "./receipts.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
-
-export interface StoredMessage {
-  readonly role: string;
-  readonly content: string;
-  readonly tool_calls?: unknown;
-  readonly tool_call_id?: string;
-}
+import { inputDigest } from "./verification.ts";
 
 export interface PendingApproval {
   readonly callId: string;
+  readonly signalCallId?: string;
   readonly tool: string;
   readonly input: string;
 }
@@ -67,7 +61,8 @@ export interface OwnerQuestion {
 }
 
 export interface CheckpointStateSnapshot {
-  readonly messages: readonly StoredMessage[];
+  readonly conversationId?: number;
+  readonly entryId?: number;
   readonly plan: readonly PlanStepItem[];
   readonly deliverables: readonly DeliverableItem[];
   readonly text?: string;
@@ -82,6 +77,10 @@ export interface AgentJobRow {
   readonly owner: string;
   readonly payer: string;
   readonly taskId?: string;
+  readonly taskVersion: number;
+  readonly conversationId?: number;
+  readonly pendingTaskId?: number;
+  readonly uiLang?: string;
   readonly holder?: string;
   readonly cap?: string;
   readonly role: AgentRoleId;
@@ -92,6 +91,7 @@ export interface AgentJobRow {
   readonly plugins?: readonly string[];
   readonly pluginSchemas?: string;
   readonly clientId?: string;
+  readonly clientDigest?: string;
   readonly ask: string;
   readonly state: AgentJobState;
   readonly slot: string;
@@ -103,6 +103,10 @@ export interface AgentJobRow {
   readonly turnStartSteps: number;
   readonly turnStartTokens: number;
   readonly turnElapsedMs: number;
+  readonly capacityAttempts: number;
+  readonly retryAt: number;
+  readonly queuedRoutine: boolean;
+  readonly submittedEventSeq: number;
   readonly text?: string;
   readonly stopReason?: string;
   readonly error?: string;
@@ -111,7 +115,6 @@ export interface AgentJobRow {
   readonly plan: readonly PlanStepItem[];
   readonly deliverables: readonly DeliverableItem[];
   readonly checkpoints: readonly CheckpointRecord[];
-  readonly messages: readonly StoredMessage[];
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -146,12 +149,20 @@ export interface CreateJobInput {
   readonly maxSteps?: number;
   readonly plan?: readonly PlanStepItem[];
   readonly deliverables?: readonly DeliverableItem[];
-  readonly messages: readonly StoredMessage[];
+  readonly conversationId?: number;
+  readonly taskId?: string;
+  readonly payer?: string;
   readonly now: number;
 }
 
 export interface UpdateJobPatch {
   readonly state?: AgentJobState;
+  readonly payer?: string;
+  readonly taskId?: string | null;
+  readonly taskVersion?: number;
+  readonly conversationId?: number | null;
+  readonly pendingTaskId?: number | null;
+  readonly uiLang?: string | null;
   readonly role?: AgentRoleId;
   readonly profile?: AiCapabilityProfileId;
   readonly uses?: readonly AiSubCapability[];
@@ -166,6 +177,10 @@ export interface UpdateJobPatch {
   readonly tokensUsed?: number;
   readonly beginTurn?: boolean;
   readonly turnElapsedMs?: number;
+  readonly capacityAttempts?: number;
+  readonly retryAt?: number;
+  readonly queuedRoutine?: boolean;
+  readonly submittedEventSeq?: number;
   readonly slot?: string;
   readonly think?: boolean;
   readonly maxSteps?: number;
@@ -177,7 +192,6 @@ export interface UpdateJobPatch {
   readonly plan?: readonly PlanStepItem[];
   readonly deliverables?: readonly DeliverableItem[];
   readonly checkpoints?: readonly CheckpointRecord[];
-  readonly messages?: readonly StoredMessage[];
   readonly updatedAt: number;
 }
 
@@ -324,6 +338,10 @@ const SCHEMA = `
     owner_did         text,
     payer_did         text,
     task_id           text,
+    task_version      integer not null default 0,
+    conversation_id   integer,
+    pending_task_id   integer,
+    ui_lang           text,
     holder_did        text,
     cap_cid           text,
     role_id           text,
@@ -334,6 +352,7 @@ const SCHEMA = `
     plugins_json      text,
     plugin_schemas_json text,
     client_id         text,
+    client_digest     text,
     ask               text not null,
     state             text not null,
     slot              text not null,
@@ -349,6 +368,7 @@ const SCHEMA = `
     retry_at          integer not null default 0,
     queued_routine    integer not null default 0,
     restore_seq       integer not null default 0,
+    submitted_event_seq integer not null default 0,
     text              text,
     stop_reason       text,
     error             text,
@@ -357,12 +377,22 @@ const SCHEMA = `
     plan_json         text,
     deliverables_json text,
     checkpoints_json  text,
-    messages_json     text not null,
+    messages_json     text not null default '[]',
     created_at        integer not null,
     updated_at        integer not null
   ) strict;
   create index if not exists agent_jobs_owner on agent_jobs(city, asker, updated_at desc);
   create unique index if not exists agent_jobs_client on agent_jobs(city, asker, client_id) where client_id is not null;
+
+  create table if not exists agent_client_requests (
+    city          text not null,
+    asker         text not null,
+    client_id     text not null,
+    client_digest text not null,
+    job_id        text not null,
+    created_at    integer not null,
+    primary key (city, asker, client_id)
+  ) strict;
 
   create table if not exists agent_events (
     job_id       text not null,
@@ -377,19 +407,6 @@ const SCHEMA = `
     job_id        text not null,
     seq           integer not null,
     snapshot_json text not null,
-    primary key (job_id, seq)
-  ) strict;
-
-  create table if not exists agent_pi_sessions (
-    job_id          text primary key,
-    conversation_id integer not null
-  ) strict;
-
-  create table if not exists agent_pi_checkpoints (
-    job_id          text not null,
-    seq             integer not null,
-    conversation_id integer not null,
-    entry_id        integer not null,
     primary key (job_id, seq)
   ) strict;
 
@@ -480,6 +497,8 @@ const MIGRATION_COLUMNS = [
   "owner_did",
   "payer_did",
   "task_id",
+  "ui_lang",
+  "client_digest",
   "holder_did",
   "cap_cid",
   "role_id",
@@ -499,15 +518,6 @@ const MIGRATION_COLUMNS = [
 const VALID_PLAN_STATUSES = new Set<string>(["pending", "in_progress", "done", "skipped"]);
 const VALID_DELIVERABLE_KINDS = new Set<string>(["post_article", "archive_batch", "bulletin_notice", "report", "plugin_actions"]);
 
-function parseMessages(raw: string): StoredMessage[] {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as StoredMessage[]) : [];
-  } catch {
-    return [];
-  }
-}
-
 function parsePending(raw: string | null): PendingApproval | undefined {
   if (!raw) return undefined;
   try {
@@ -515,6 +525,7 @@ function parsePending(raw: string | null): PendingApproval | undefined {
     if (parsed && typeof parsed.callId === "string" && typeof parsed.tool === "string" && typeof parsed.input === "string") {
       return {
         callId: parsed.callId,
+        ...(typeof parsed.signalCallId === "string" && parsed.signalCallId !== "" ? { signalCallId: parsed.signalCallId } : {}),
         tool: parsed.tool,
         input: parsed.input,
       };
@@ -706,8 +717,12 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     city: String(row.city),
     asker,
     owner,
-    payer: typeof row.payer_did === "string" ? row.payer_did : asker,
-    ...(typeof row.task_id === "string" ? { taskId: row.task_id } : {}),
+    payer: typeof row.payer_did === "string" && row.payer_did.trim() !== "" ? row.payer_did : asker,
+    ...(typeof row.task_id === "string" && row.task_id !== "" ? { taskId: row.task_id } : {}),
+    taskVersion: Number(row.task_version ?? 0),
+    ...(typeof row.conversation_id === "number" ? { conversationId: Math.trunc(row.conversation_id) } : {}),
+    ...(typeof row.pending_task_id === "number" ? { pendingTaskId: Math.trunc(row.pending_task_id) } : {}),
+    ...(typeof row.ui_lang === "string" && row.ui_lang !== "" ? { uiLang: row.ui_lang } : {}),
     ...(holder !== undefined ? { holder } : {}),
     ...(cap !== undefined ? { cap } : {}),
     role: parseRoleOrGeneral(row.role_id),
@@ -718,6 +733,7 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     ...(plugins !== undefined ? { plugins } : {}),
     ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
     ...(typeof row.client_id === "string" ? { clientId: row.client_id } : {}),
+    ...(typeof row.client_digest === "string" ? { clientDigest: row.client_digest } : {}),
     ask: String(row.ask),
     state: String(row.state) as AgentJobState,
     slot: String(row.slot),
@@ -729,6 +745,10 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     turnStartSteps: Number(row.turn_start_steps),
     turnStartTokens: Number(row.turn_start_tokens),
     turnElapsedMs: Number(row.turn_elapsed_ms),
+    capacityAttempts: Number(row.capacity_attempts ?? 0),
+    retryAt: Number(row.retry_at ?? 0),
+    queuedRoutine: Number(row.queued_routine ?? 0) !== 0,
+    submittedEventSeq: Number(row.submitted_event_seq ?? 0),
     ...(typeof row.text === "string" ? { text: row.text } : {}),
     ...(stopReason !== undefined ? { stopReason } : {}),
     ...(typeof row.error === "string" ? { error: row.error } : {}),
@@ -737,7 +757,6 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     plan: parsePlan(typeof row.plan_json === "string" ? row.plan_json : null),
     deliverables: parseDeliverables(typeof row.deliverables_json === "string" ? row.deliverables_json : null),
     checkpoints: parseCheckpoints(typeof row.checkpoints_json === "string" ? row.checkpoints_json : null),
-    messages: parseMessages(String(row.messages_json)),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   };
@@ -833,42 +852,11 @@ export function agentDbPath(root: string): string {
 
 export class AgentStore {
   readonly root: string | undefined;
-  private readonly workflows: string | undefined;
-
-  workflowPath(job: string, task: string, batch: unknown, lease?: RunLease): string {
-    if (!this.workflows) return ":memory:";
-    mkdirSync(this.workflows, { recursive: true, mode: 0o700 });
-    const key = inputDigest({ job, task, batch });
-    if (lease) {
-      this.inbox.assertCurrent(lease);
-      this.db
-        .prepare("update agent_runs set workflow_key = ? where generation = ? and job_id = ? and task_id = ? and finished_at is null")
-        .run(key, lease.generation, job, task);
-    }
-    return join(this.workflows, `${key}.sqlite`);
-  }
-
-  previousWorkflow(lease: RunLease, asker: string): string | undefined {
-    this.inbox.assertCurrent(lease);
-    if (!this.workflows) return;
-    const prior = this.db
-      .prepare(`select workflow_key,payer,result from agent_runs
-      where job_id = ? and generation < ? and result is not 'capacity' order by generation desc limit 1`)
-      .get(lease.jobId, lease.generation);
-    if (
-      prior?.payer !== asker ||
-      prior.result !== "interrupted" ||
-      typeof prior.workflow_key !== "string" ||
-      !/^[0-9a-f]{64}$/.test(prior.workflow_key)
-    )
-      return;
-    const path = join(this.workflows, `${prior.workflow_key}.sqlite`);
-    return existsSync(path) ? path : undefined;
-  }
-
   readonly manuscripts: ManuscriptStore;
   private readonly db: DatabaseSync;
   private readonly getByClientStmt: StatementSync;
+  private readonly getClientReqStmt: StatementSync;
+  private readonly insertClientReqStmt: StatementSync;
   private readonly getByOwnerStmt: StatementSync;
   private readonly getByCityIdStmt: StatementSync;
   private readonly getByIdStmt: StatementSync;
@@ -878,7 +866,6 @@ export class AgentStore {
   private readonly maxSeqStmt: StatementSync;
   private readonly insertEventStmt: StatementSync;
   private readonly eventsAfterStmt: StatementSync;
-  readonly inbox: AgentInbox;
   readonly handoffs: AgentHandoffs;
   readonly receipts: AgentReceipts;
   private readonly saveCkptStateStmt: StatementSync;
@@ -886,7 +873,6 @@ export class AgentStore {
 
   constructor(dbPath: string) {
     this.root = dbPath === ":memory:" ? undefined : dirname(dbPath);
-    this.workflows = this.root ? join(this.root, "agent", "workflows") : undefined;
     if (this.root) mkdirSync(this.root, { recursive: true });
     this.db = new DatabaseSync(dbPath);
     if (dbPath !== ":memory:") this.db.exec("pragma journal_mode = WAL;");
@@ -926,24 +912,38 @@ export class AgentStore {
       "retry_at",
       "queued_routine",
       "restore_seq",
+      "submitted_event_seq",
+      "task_version",
     ]) {
       if (!existingCols.has(col)) {
         this.db.exec(`alter table agent_jobs add column ${col} integer not null default 0`);
+      }
+    }
+    for (const col of ["conversation_id", "pending_task_id"]) {
+      if (!existingCols.has(col)) {
+        this.db.exec(`alter table agent_jobs add column ${col} integer`);
       }
     }
     this.db.exec("create index if not exists agent_jobs_owner_did on agent_jobs(city, owner_did, updated_at desc)");
     this.db.exec("create index if not exists agent_jobs_bot on agent_jobs(city, bot_id, updated_at desc)");
 
     this.getByClientStmt = this.db.prepare("select * from agent_jobs where city = ? and asker = ? and client_id = ?");
+    this.getClientReqStmt = this.db.prepare(
+      "select job_id, client_digest from agent_client_requests where city = ? and asker = ? and client_id = ?",
+    );
+    this.insertClientReqStmt = this.db.prepare(
+      "insert or replace into agent_client_requests (city, asker, client_id, client_digest, job_id, created_at) values (?, ?, ?, ?, ?, ?)",
+    );
     this.getByOwnerStmt = this.db.prepare("select * from agent_jobs where id = ? and city = ? and coalesce(owner_did, asker) = ?");
     this.getByCityIdStmt = this.db.prepare("select * from agent_jobs where id = ? and city = ?");
     this.getByIdStmt = this.db.prepare("select * from agent_jobs where id = ?");
     this.insertJobStmt = this.db.prepare(`
       insert into agent_jobs (
-        id, city, asker, owner_did, holder_did, cap_cid, role_id, profile_id, uses_json, bot_id, soul_text, plugins_json, plugin_schemas_json, client_id, ask, state, slot,
+        id, city, asker, owner_did, payer_did, task_id, conversation_id, ui_lang, holder_did, cap_cid, role_id, profile_id, uses_json,
+        bot_id, soul_text, plugins_json, plugin_schemas_json, client_id, client_digest, ask, state, slot,
         think, max_steps, model, steps_used, tokens_used, text, stop_reason, error, pending_json, question_json,
         plan_json, deliverables_json, checkpoints_json, messages_json, created_at, updated_at
-      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, null, ?, ?, null, ?, ?, ?)
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, null, ?, ?, null, '[]', ?, ?)
     `);
     this.listOwnerStmt = this.db.prepare(
       "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? order by updated_at desc, id desc limit ?",
@@ -956,7 +956,6 @@ export class AgentStore {
     this.eventsAfterStmt = this.db.prepare(
       "select seq, kind, payload_json, at from agent_events where job_id = ? and seq > ? order by seq asc",
     );
-    this.inbox = new AgentInbox(this.db, this);
     this.handoffs = new AgentHandoffs(this.db, this);
     this.receipts = new AgentReceipts(this.db, this);
     this.saveCkptStateStmt = this.db.prepare(
@@ -973,7 +972,9 @@ export class AgentStore {
         if (existing) return { job: existing, created: false };
       }
       const id = `ag_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+      const taskId = input.taskId ?? `tsk_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
       const ownerDid = input.owner?.trim() || input.asker;
+      const payerDid = input.payer?.trim() || input.asker;
       const roleId: AgentRoleId = input.role ?? "general";
       const profileId = input.profile ?? null;
       const serializedUses = input.uses !== undefined ? JSON.stringify([...new Set(input.uses)]) : null;
@@ -991,6 +992,10 @@ export class AgentStore {
         input.city,
         input.asker,
         ownerDid,
+        payerDid,
+        taskId,
+        input.conversationId ?? null,
+        input.uiLang?.trim() || null,
         input.holder?.trim() || null,
         input.cap?.trim() || null,
         roleId,
@@ -1001,6 +1006,7 @@ export class AgentStore {
         serializedPlugins,
         serializedSchemas,
         input.clientId ?? null,
+        input.clientId !== undefined ? digest : null,
         input.ask,
         "queued",
         input.slot,
@@ -1008,10 +1014,12 @@ export class AgentStore {
         input.maxSteps ?? null,
         serializedPlan,
         serializedDeliverables,
-        JSON.stringify(input.messages),
         input.now,
         input.now,
       );
+      if (input.clientId !== undefined) {
+        this.insertClientReqStmt.run(input.city, input.asker, input.clientId, digest, id, input.now);
+      }
       this.insertEventStmt.run(
         id,
         1,
@@ -1025,30 +1033,42 @@ export class AgentStore {
         }),
         input.now,
       );
-      this.inbox.enqueue(
-        {
-          jobId: id,
-          asker: input.asker,
-          prompt: input.ask,
-          ...(input.uiLang && { uiLang: input.uiLang }),
-          ...(input.goalPrompt !== undefined ? { goalPrompt: input.goalPrompt } : {}),
-          at: input.now,
-          digest,
-          ...(input.clientId !== undefined ? { clientId: input.clientId } : {}),
-        },
-        "start",
-      );
+      this.receipts.beginTurn({
+        jobId: id,
+        taskId,
+        prompt: input.goalPrompt ?? input.ask,
+      });
       const created = this.getByIdStmt.get(id) as Record<string, unknown>;
       return { job: rowToJob(created), created: true };
     });
   }
 
+  recordClientRequest(city: string, asker: string, clientId: string, digest: string, jobId: string, now: number): void {
+    if (!this.db.isOpen) return;
+    this.insertClientReqStmt.run(city, asker, clientId, digest, jobId, Math.trunc(now));
+  }
+
   findJobByClientId(city: string, asker: string, clientId: string, digest?: string): AgentJobRow | undefined {
     if (!this.db.isOpen) return undefined;
-    const jobId = this.inbox.receipt(city, asker, clientId, digest);
-    if (jobId) return this.getJobInCity(city, jobId);
+    const reqRow = this.getClientReqStmt.get(city, asker, clientId) as { job_id?: unknown; client_digest?: unknown } | undefined;
+    if (reqRow && typeof reqRow.job_id === "string") {
+      if (digest !== undefined && typeof reqRow.client_digest === "string" && reqRow.client_digest !== digest) {
+        throw new SvcFailure("conflict", "Request ID conflict.");
+      }
+      return this.getJobInCity(city, reqRow.job_id);
+    }
     const row = this.getByClientStmt.get(city, asker, clientId) as Record<string, unknown> | undefined;
-    return row ? rowToJob(row) : undefined;
+    if (!row) return undefined;
+    const job = rowToJob(row);
+    if (digest !== undefined && job.clientDigest !== undefined && job.clientDigest !== digest) {
+      throw new SvcFailure("conflict", "Request ID conflict.");
+    }
+    return job;
+  }
+
+  maxEventSeq(jobId: string): number {
+    if (!this.db.isOpen) return 0;
+    return Number((this.maxSeqStmt.get(jobId) as { m?: number } | undefined)?.m ?? 0);
   }
 
   getOwnedJob(city: string, ownerDid: string, id: string): AgentJobRow | undefined {
@@ -1084,7 +1104,16 @@ export class AgentStore {
   }
 
   saveCheckpointState(jobId: string, seq: number, snapshot: CheckpointStateSnapshot): void {
-    this.saveCkptStateStmt.run(jobId, seq, JSON.stringify(snapshot));
+    const payload = {
+      ...(snapshot.conversationId !== undefined ? { conversationId: snapshot.conversationId } : {}),
+      ...(snapshot.entryId !== undefined ? { entryId: snapshot.entryId } : {}),
+      plan: snapshot.plan,
+      deliverables: snapshot.deliverables,
+      ...(snapshot.text !== undefined ? { text: snapshot.text } : {}),
+      workspaceArchive: snapshot.workspaceArchive,
+      ...(snapshot.workspaceUnavailable === true ? { workspaceUnavailable: true } : {}),
+    };
+    this.saveCkptStateStmt.run(jobId, seq, JSON.stringify(payload));
   }
 
   selectWorkspace(jobId: string, seq: number): void {
@@ -1101,54 +1130,12 @@ export class AgentStore {
     if (!this.db.isOpen) return;
     if (keptSeqs.length === 0) {
       this.db.prepare("delete from agent_checkpoint_states where job_id = ?").run(jobId);
-      this.db.prepare("delete from agent_pi_checkpoints where job_id = ?").run(jobId);
       return;
     }
     const placeholders = keptSeqs.map(() => "?").join(", ");
-    const cleanSeqs = keptSeqs.map((s) => Math.trunc(s));
-    this.db.prepare(`delete from agent_checkpoint_states where job_id = ? and seq not in (${placeholders})`).run(jobId, ...cleanSeqs);
-    this.db.prepare(`delete from agent_pi_checkpoints where job_id = ? and seq not in (${placeholders})`).run(jobId, ...cleanSeqs);
-  }
-
-  getPiConversation(jobId: string): number | undefined {
-    if (!this.db.isOpen) return undefined;
-    const row = this.db.prepare("select conversation_id from agent_pi_sessions where job_id = ?").get(jobId);
-    return typeof row?.conversation_id === "number" ? Math.trunc(row.conversation_id) : undefined;
-  }
-
-  setPiConversation(jobId: string, conversationId: number): void {
-    if (!this.db.isOpen) return;
     this.db
-      .prepare(
-        "insert into agent_pi_sessions(job_id, conversation_id) values (?, ?) on conflict(job_id) do update set conversation_id = excluded.conversation_id",
-      )
-      .run(jobId, Math.trunc(conversationId));
-  }
-
-  clearPiConversation(jobId: string): void {
-    if (!this.db.isOpen) return;
-    this.db.prepare("delete from agent_pi_sessions where job_id = ?").run(jobId);
-  }
-
-  savePiCheckpoint(jobId: string, seq: number, conversationId: number, entryId: number): void {
-    if (!this.db.isOpen) return;
-    this.db
-      .prepare(
-        "insert into agent_pi_checkpoints(job_id, seq, conversation_id, entry_id) values (?, ?, ?, ?) on conflict(job_id, seq) do update set conversation_id = excluded.conversation_id, entry_id = excluded.entry_id",
-      )
-      .run(jobId, Math.trunc(seq), Math.trunc(conversationId), Math.trunc(entryId));
-  }
-
-  getPiCheckpoint(jobId: string, seq: number): { readonly conversationId: number; readonly entryId: number } | undefined {
-    if (!this.db.isOpen) return undefined;
-    const row = this.db
-      .prepare("select conversation_id, entry_id from agent_pi_checkpoints where job_id = ? and seq = ?")
-      .get(jobId, Math.trunc(seq));
-    if (typeof row?.conversation_id !== "number" || typeof row?.entry_id !== "number") return undefined;
-    return {
-      conversationId: Math.trunc(row.conversation_id),
-      entryId: Math.trunc(row.entry_id),
-    };
+      .prepare(`delete from agent_checkpoint_states where job_id = ? and seq not in (${placeholders})`)
+      .run(jobId, ...keptSeqs.map((s) => Math.trunc(s)));
   }
 
   getCheckpointState(jobId: string, seq: number): CheckpointStateSnapshot | undefined {
@@ -1158,7 +1145,8 @@ export class AgentStore {
       const obj = asObject(JSON.parse(row.snapshot_json));
       if (!obj) return undefined;
       return {
-        messages: parseMessages(JSON.stringify(obj.messages ?? [])),
+        ...(typeof obj.conversationId === "number" ? { conversationId: Math.trunc(obj.conversationId) } : {}),
+        ...(typeof obj.entryId === "number" ? { entryId: Math.trunc(obj.entryId) } : {}),
         plan: parsePlan(JSON.stringify(obj.plan ?? [])),
         deliverables: parseDeliverables(JSON.stringify(obj.deliverables ?? [])),
         ...(typeof obj.text === "string" ? { text: obj.text } : {}),
@@ -1228,12 +1216,16 @@ export class AgentStore {
 
   recapPrompt(job: AgentJobRow) {
     const edits = this.db
-      .prepare(`select case when kind = 'resume' then goal_prompt else prompt end as prompt from agent_inputs
-        where job_id = ? and (kind in ('say','steer') or (kind = 'resume' and goal_prompt is not null))
-        and state in ('consumed','delivering','interrupted') order by seq desc limit 16`)
+      .prepare(
+        `select json_extract(payload_json, '$.text') as prompt from agent_events
+         where job_id = ? and kind in ('user', 'steer') and seq > 1
+         and json_extract(payload_json, '$.resumeSeq') is null
+         order by seq desc limit 16`,
+      )
       .all(job.id)
       .reverse()
-      .map((row) => row.prompt)
+      .map((row) => (typeof row.prompt === "string" ? row.prompt : ""))
+      .filter(Boolean)
       .join("\n")
       .slice(-32_000);
     return [job.ask, edits].filter(Boolean).join("\n\n");
@@ -1256,6 +1248,30 @@ export class AgentStore {
     if (patch.state !== undefined) {
       sets.push("state = ?");
       args.push(patch.state);
+    }
+    if (patch.payer !== undefined) {
+      sets.push("payer_did = ?");
+      args.push(patch.payer);
+    }
+    if (patch.taskId !== undefined) {
+      sets.push("task_id = ?");
+      args.push(patch.taskId);
+    }
+    if (patch.taskVersion !== undefined) {
+      sets.push("task_version = ?");
+      args.push(Math.trunc(patch.taskVersion));
+    }
+    if (patch.conversationId !== undefined) {
+      sets.push("conversation_id = ?");
+      args.push(patch.conversationId === null ? null : Math.trunc(patch.conversationId));
+    }
+    if (patch.pendingTaskId !== undefined) {
+      sets.push("pending_task_id = ?");
+      args.push(patch.pendingTaskId === null ? null : Math.trunc(patch.pendingTaskId));
+    }
+    if (patch.uiLang !== undefined) {
+      sets.push("ui_lang = ?");
+      args.push(patch.uiLang && patch.uiLang.trim() !== "" ? patch.uiLang.trim() : null);
     }
     if (patch.role !== undefined) {
       sets.push("role_id = ?");
@@ -1302,6 +1318,22 @@ export class AgentStore {
     } else if (patch.turnElapsedMs !== undefined) {
       sets.push("turn_elapsed_ms = ?");
       args.push(patch.turnElapsedMs);
+    }
+    if (patch.capacityAttempts !== undefined) {
+      sets.push("capacity_attempts = ?");
+      args.push(Math.max(0, Math.trunc(patch.capacityAttempts)));
+    }
+    if (patch.retryAt !== undefined) {
+      sets.push("retry_at = ?");
+      args.push(Math.max(0, Math.trunc(patch.retryAt)));
+    }
+    if (patch.queuedRoutine !== undefined) {
+      sets.push("queued_routine = ?");
+      args.push(patch.queuedRoutine ? 1 : 0);
+    }
+    if (patch.submittedEventSeq !== undefined) {
+      sets.push("submitted_event_seq = ?");
+      args.push(Math.max(0, Math.trunc(patch.submittedEventSeq)));
     }
     if (patch.slot !== undefined) {
       sets.push("slot = ?");
@@ -1355,10 +1387,6 @@ export class AgentStore {
       sets.push("checkpoints_json = ?");
       args.push(patch.checkpoints.length === 0 ? null : JSON.stringify(patch.checkpoints));
     }
-    if (patch.messages !== undefined) {
-      sets.push("messages_json = ?");
-      args.push(JSON.stringify(patch.messages));
-    }
     args.push(id);
     this.transaction(() => {
       this.db.prepare(`update agent_jobs set ${sets.join(", ")} where id = ?`).run(...args);
@@ -1367,7 +1395,35 @@ export class AgentStore {
   }
 
   recoverRunning(city: string, at: number): string[] {
-    return this.transaction(() => this.inbox.recover(city, at));
+    if (!this.db.isOpen) return [];
+    return this.transaction(() => {
+      const rows = this.db
+        .prepare("select id from agent_jobs where city = ? and state = 'running' order by updated_at asc")
+        .all(city) as Array<{ id?: unknown }>;
+      const recovered: string[] = [];
+      for (const row of rows) {
+        if (typeof row.id !== "string") continue;
+        recovered.push(row.id);
+        this.updateJob(row.id, {
+          state: "stopped",
+          stopReason: "interrupted",
+          pending: null,
+          question: null,
+          pendingTaskId: null,
+          updatedAt: at,
+        });
+        this.appendEvent(row.id, "stopped", { reason: "interrupted" }, at);
+      }
+      return recovered;
+    });
+  }
+
+  listQueuedJobs(city: string): AgentJobRow[] {
+    if (!this.db.isOpen) return [];
+    const rows = this.db
+      .prepare("select * from agent_jobs where city = ? and state = 'queued' order by updated_at asc")
+      .all(city) as Record<string, unknown>[];
+    return rows.map(rowToJob);
   }
 
   getBotHead(city: string, ownerDid: string, botId: string, asker?: string): AgentBotHeadRow | undefined {
@@ -1904,7 +1960,6 @@ export class AgentStore {
     if (this.db.isTransaction) return work();
     this.db.exec("begin immediate");
     try {
-      this.inbox.assertCurrent();
       const out = work();
       this.db.exec("commit");
       return out;
