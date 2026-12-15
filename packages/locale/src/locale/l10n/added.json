@@ -270,9 +270,6 @@
       "s": "Play from {page}"
     },
     {
-      "s": "Play from {at}"
-    },
-    {
       "s": "No transcript lines for this slide."
     },
     {
@@ -20221,9 +20218,6 @@
     },
     {
       "s": "Check Materials"
-    },
-    {
-      "s": "Match the speaker’s words to slides and timestamps."
     },
     {
       "s": "Write an illustrated article with sources for readers who missed the event."

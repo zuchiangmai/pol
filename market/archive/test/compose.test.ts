@@ -344,3 +344,12 @@ test("a ready recording with no transcript needs actual timed speech before an a
   expect(count()).toEqual([0, 0]);
   device.dispose();
 });
+
+test("composing a slide transcript without markdown hydrates existing speech and triggers STT when untranscribed", async () => {
+  const { device, compose, speech } = await setup(writer, false);
+  const created = await compose.run({ channel: event, slides, recording: take });
+  expect(created.ok).toBe(true);
+  await device.settle();
+  expect(speech).toHaveBeenCalled();
+  device.dispose();
+});

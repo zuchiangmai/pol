@@ -1,8 +1,7 @@
 import type { PptxPart, PptxReply, PptxRequest } from "./pptx.worker.ts";
 
 const PAGES_PER_BATCH = 3;
-const MAX_BATCHES = 3;
-const MAX_WAITING = 4;
+const MAX_BATCHES = 16;
 const OPEN_TIMEOUT_MS = 5000;
 const BATCH_TIMEOUT_MS = 10000;
 const unavailable = () => new Error("Can’t preview this file.");
@@ -11,6 +10,7 @@ type Batch = { start: number; resolve: (part: PptxPart) => void; reject: (error:
 export async function readPptx(bytes: Uint8Array) {
   const worker = new Worker(new URL("./pptx.worker.ts", import.meta.url), { type: "module" });
   const cache = new Map<number, Promise<PptxPart>>();
+  const inFlight = new Map<number, Promise<PptxPart>>();
   const waiting: Batch[] = [];
   let current: Batch | undefined;
   let closed = false;
@@ -34,6 +34,7 @@ export async function readPptx(bytes: Uint8Array) {
     current = undefined;
     for (const batch of waiting) batch.reject(unavailable());
     waiting.length = 0;
+    inFlight.clear();
     cache.clear();
   };
   const send = (req: PptxRequest, transfer: Transferable[] = []) => {
@@ -72,11 +73,16 @@ export async function readPptx(bytes: Uint8Array) {
   const page = async (index: number) => {
     if (closed || index < 0 || index >= count) throw unavailable();
     const start = index - (index % PAGES_PER_BATCH);
-    let active = cache.get(start);
-    if (active) cache.delete(start);
-    else {
+    let active = cache.get(start) ?? inFlight.get(start);
+    if (active) {
+      if (cache.has(start)) cache.delete(start);
+    } else {
       active = new Promise<PptxPart>((resolve, reject) => waiting.push({ start, resolve, reject }));
-      if (waiting.length > MAX_WAITING) waiting.shift()?.reject(unavailable());
+      inFlight.set(start, active);
+      void active.then(
+        () => inFlight.delete(start),
+        () => inFlight.delete(start),
+      );
       pump();
     }
     cache.set(start, active);

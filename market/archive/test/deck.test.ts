@@ -725,3 +725,41 @@ test("translation batches end where a sentence ends, so a sentence split by spee
   expect(sentenceBatches(lines, 2, 2).map((b) => b.length)).toEqual([2, 2, 2, 1]);
   expect(sentenceBatches([{ text: "我们先讲这个。" }, { text: "然后" }, { text: "再讲那个」" }], 1, 40)).toHaveLength(2);
 });
+
+test("sections keeps pre-first-flip speech and trailing auto-aligned speech visible", () => {
+  const segs = [
+    { t: 0, d: 2000, sp: "1", text: "Opening welcome before slide one." },
+    { t: 10_000, d: 3000, sp: "1", text: "Slide one content." },
+    { t: 65_000, d: 4000, sp: "1", text: "Closing remarks past flip end." },
+  ];
+  const grouped = sections(segs, { flips: [{ t: 10_000, page: 1 }], end: 60_000, src: "auto" }, 2);
+  expect(grouped.secs.map((s) => [s.n, s.idx])).toEqual([
+    [0, [0]],
+    [1, [1, 2]],
+  ]);
+});
+
+test("draftFlips and buildAlignPayload align English slides to Chinese speech using tape translations", () => {
+  const segs = [
+    { t: 0, d: 4000, sp: "1", text: "大家好，今天我们讨论体态与脊柱生物力学。" },
+    { t: 30_000, d: 4000, sp: "1", text: "接下来我们看办公室人体工学与坐姿调整。" },
+  ];
+  const langs: ArcTape["langs"] = new Map([
+    [
+      "en",
+      new Map([
+        [0, { text: "Hello everyone, today we discuss posture and spine biomechanics.", of: segs[0]?.text ?? "" }],
+        [30_000, { text: "Next we examine office ergonomics and seated alignment.", of: segs[1]?.text ?? "" }],
+      ]),
+    ],
+  ]);
+  const slides = ["Posture and Spine Biomechanics", "Office Ergonomics Seated Alignment"];
+  const aligned = draftFlips(slides, segs, { langs });
+  expect(aligned?.flips).toEqual([
+    { t: 0, page: 1 },
+    { t: 30_000, page: 2 },
+  ]);
+  const payload = buildAlignPayload(slides, segs, { langs });
+  expect(payload.segs[0]?.text).toContain("posture and spine biomechanics");
+  expect(payload.segs[1]?.text).toContain("office ergonomics");
+});

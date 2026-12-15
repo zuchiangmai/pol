@@ -1785,3 +1785,75 @@ test("DeckRead falls back to the complete spoken transcript and lets any reader 
     "Ergonomics reduces daily strain.",
   ]);
 });
+
+test("DeckRead aligns cross-language English slides to Chinese speech and handles non-uniform slide pacing", async () => {
+  const segs = [
+    { t: 0, d: 4000, sp: "1", text: "欢迎来到清迈的体态与脊柱力学分享。" },
+    { t: 75_000, d: 4000, sp: "1", text: "现在讲办公室人体工学和腰椎支撑。" },
+    { t: 110_000, d: 4000, sp: "1", text: "最后演示拉伸动作。" },
+  ];
+  const bilingualTape: ArcTape = {
+    ...TAPE,
+    dur: 120_000,
+    segs,
+    langs: new Map([
+      [
+        "en",
+        new Map([
+          [0, { text: "Welcome to posture and spine biomechanics in Chiang Mai.", of: segs[0]?.text ?? "" }],
+          [75_000, { text: "Now we cover office ergonomics and lumbar support.", of: segs[1]?.text ?? "" }],
+          [110_000, { text: "Finally we show daily stretching exercises.", of: segs[2]?.text ?? "" }],
+        ]),
+      ],
+    ]),
+  };
+  const texts = [
+    "Posture Spine Biomechanics",
+    "Office Ergonomics Lumbar Support",
+    "Daily Mobility Checklist",
+    "Standing Desk Setup",
+    "Daily Stretching Exercises",
+  ];
+  const { read } = estimatedReader(async (index) => texts[index] ?? "", 5);
+  const box = mount(read(bilingualTape));
+  await act(async () => {});
+  const starts = [...box.querySelectorAll<HTMLElement>(".ar-dk-sec")].map((s) => Number(s.dataset.t));
+  expect(starts).toHaveLength(5);
+  expect(starts[0]).toBe(0);
+  expect(starts[1]).toBe(75_000);
+  expect(starts[4]).toBe(110_000);
+});
+
+test("DeckRead shows transcript status above slides when a linked recording has no transcript segments yet", async () => {
+  const { text: _text, ...tapeNoText } = TAPE;
+  const { flip: _flip, ...deckNoFlip } = DECK_BLOCK;
+  const emptyTape: ArcTape = { ...tapeNoText, segs: [] };
+  const box = mount(
+    <DeckRead
+      b={deckNoFlip}
+      w={{ ...WORLD, tapes: new Map([[emptyTape.id, emptyTape]]), stt: new Map([[emptyTape.id, ""]]) }}
+      face={{ openDeck: async () => STAND_IN_DECK, saveFlips: async () => undefined, at: () => 0, ...prefOf({}) }}
+      toast={vi.fn()}
+      useFile={() => "blob:mock"}
+      Slide={() => null}
+      t={t}
+    />,
+  );
+  await act(async () => {});
+  expect(box.querySelector(".ar-fill-why")?.textContent).toBe(t("Transcribing…"));
+
+  await act(async () =>
+    root?.render(
+      <DeckRead
+        b={deckNoFlip}
+        w={{ ...WORLD, tapes: new Map([[emptyTape.id, emptyTape]]) }}
+        face={{ openDeck: async () => STAND_IN_DECK, saveFlips: async () => undefined, at: () => 0, ...prefOf({}) }}
+        toast={vi.fn()}
+        useFile={() => "blob:mock"}
+        Slide={() => null}
+        t={t}
+      />,
+    ),
+  );
+  expect(box.querySelector(".ar-fill-why")?.textContent).toBe(t("No transcript of a linked recording yet."));
+});

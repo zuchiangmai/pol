@@ -55,21 +55,33 @@ export function sections(
     return { secs: [], missing };
   }
   const fs = flip.flips;
-  const secs: { k: number; n: number; t0: number; t1: number; idx: number[]; again: boolean }[] = fs.map((f, k) => ({
-    k,
-    n: f.page,
-    t0: f.t,
-    t1: k + 1 < fs.length ? (fs[k + 1]?.t ?? flip.end) : flip.end,
-    idx: [],
-    again: false,
-  }));
+  const lastSegEnd = segs.reduce((m, s) => Math.max(m, s.t + Math.max(1000, s.d || 0)), 0);
+  const secs: { k: number; n: number; t0: number; t1: number; idx: number[]; again: boolean }[] = [];
+  const firstT = fs[0]?.t ?? 0;
+  if (segs.length > 0 && firstT > 0 && (segs[0]?.t ?? 0) < firstT) {
+    secs.push({ k: -1, n: 0, t0: 0, t1: firstT, idx: [], again: false });
+  }
+  const endBound = flip.src === "auto" ? Math.max(flip.end, lastSegEnd) : flip.end;
+  for (let k = 0; k < fs.length; k++) {
+    const f = fs[k];
+    if (!f) continue;
+    secs.push({
+      k,
+      n: f.page,
+      t0: f.t,
+      t1: k + 1 < fs.length ? (fs[k + 1]?.t ?? endBound) : endBound,
+      idx: [],
+      again: false,
+    });
+  }
   let j = 0;
   for (let i = 0; i < segs.length; i++) {
     const s = segs[i];
     if (!s) continue;
     while (j + 1 < secs.length && s.t >= (secs[j + 1]?.t0 ?? Number.POSITIVE_INFINITY)) j++;
     const cur = secs[j];
-    if (cur && s.t >= cur.t0 && s.t < cur.t1) cur.idx.push(i);
+    const inRange = cur && s.t >= cur.t0 && (flip.src === "auto" && j === secs.length - 1 ? s.t <= cur.t1 : s.t < cur.t1);
+    if (inRange) cur.idx.push(i);
   }
   const seen = new Set<number>();
   for (const s of secs) {
@@ -140,6 +152,16 @@ type Translations = NonNullable<ReturnType<ArcTape["langs"]["get"]>>;
 function translated(map: Translations, s: ArcTapeSeg): string {
   const hit = map.get(s.t);
   return hit?.text.trim() && stillTranslates(hit.of, s.text) ? hit.text : "";
+}
+
+export function segMatchText(s: ArcTapeSeg, tp?: Pick<ArcTape, "langs">): string {
+  if (!tp || tp.langs.size === 0) return s.text;
+  const parts = [s.text];
+  for (const map of tp.langs.values()) {
+    const tr = translated(map, s);
+    if (tr && !parts.includes(tr)) parts.push(tr);
+  }
+  return parts.join(" ");
 }
 
 export function transcriptLanguages(tp: ArcTape | undefined): ReadonlyMap<string, boolean> {
@@ -220,6 +242,7 @@ const dot = (a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): nu
 export function draftFlips(
   texts: readonly string[],
   segs: readonly ArcTapeSeg[],
+  tp?: Pick<ArcTape, "langs">,
 ): { readonly flips: readonly ArcFlip[]; readonly end: number } | null {
   const m = texts.length;
   const n = segs.length;
@@ -228,7 +251,7 @@ export function draftFlips(
   if (!lastSeg) return null;
   const end = lastSeg.t + Math.max(1000, lastSeg.d || 0);
   const docs = texts.map(words);
-  const sent = segs.map((s) => words(s.text));
+  const sent = segs.map((s) => words(segMatchText(s, tp)));
   const df = new Map<string, number>();
   const nDocs = m + n;
   for (const d of [...docs, ...sent]) {
@@ -302,6 +325,7 @@ export function evenFlips(pages: number, totalMs: number): ArcFlipSet | undefine
 export function buildAlignPayload(
   slideTexts: readonly string[],
   segs: readonly ArcTapeSeg[],
+  tp?: Pick<ArcTape, "langs">,
 ): {
   readonly mode: "align";
   readonly slides: readonly { readonly page: number; readonly text: string }[];
@@ -317,9 +341,9 @@ export function buildAlignPayload(
     sampled.push({
       t: first.t,
       text: chunk
-        .map((s) => s.text)
+        .map((s) => segMatchText(s, tp))
         .join(" ")
-        .slice(0, 240),
+        .slice(0, 280),
     });
   }
   return { mode: "align", slides, segs: sampled };
