@@ -2299,7 +2299,13 @@ export class AgentRunner {
       },
       at,
     );
-    if (job.bot && !groupTurn(job.clientId) && !job.clientId?.startsWith("handoff_") && !projectId(job.clientId) && !this.store.recap(job.id)) {
+    if (
+      job.bot &&
+      !groupTurn(job.clientId) &&
+      !job.clientId?.startsWith("handoff_") &&
+      !projectId(job.clientId) &&
+      !this.store.recap(job.id)
+    ) {
       this.store.upsertBotHead({
         city: this.city,
         owner: job.owner,
@@ -2405,7 +2411,13 @@ export class AgentRunner {
         throw unavailable();
       }
     }
-    if (job.bot && !groupTurn(job.clientId) && !job.clientId?.startsWith("handoff_") && !projectId(job.clientId) && !this.store.recap(job.id)) {
+    if (
+      job.bot &&
+      !groupTurn(job.clientId) &&
+      !job.clientId?.startsWith("handoff_") &&
+      !projectId(job.clientId) &&
+      !this.store.recap(job.id)
+    ) {
       const head = this.store.getBotHead(this.city, job.owner, job.bot);
       if (head?.latestCkptJobId && head.latestCkptSeq !== undefined) {
         const snap = this.store.getCheckpointState(head.latestCkptJobId, head.latestCkptSeq);
