@@ -800,12 +800,19 @@ test.each([
     button: "Remove",
   },
   {
+    label: "Update Memory",
+    values: { kind: "profile", topic: "Length", previous: "One page.", text: "Two pages." },
+    visible: ["One page.", "Two pages."],
+    button: "Save",
+    refusal: true,
+  },
+  {
     label: "Malformed opening",
     values: { kind: "article", topic: "Article opening", text: "Unrecognized choice" },
     visible: ["This action couldn’t be displayed."],
     button: "Cancel",
   },
-])("chat reviews a personal memory without exposing internal fields ($label)", async ({ label, values, visible, button }) => {
+])("chat reviews a personal memory without exposing internal fields ($label)", async ({ label, values, visible, button, refusal }) => {
   await applyLanguages(["en"]);
   const base = { job: "chat", bot: "pol", owner: "did:zu:ada", role: "general" };
   const approvals: Array<Readonly<Record<string, unknown>>> = [];
@@ -826,6 +833,7 @@ test.each([
         if (call === "start") return { ...base, state: "queued" };
         if (call === "approve") {
           approvals.push(input);
+          if (refusal) throw new Error("The city doesn’t accept this entry.");
           return { job: base.job, state: "queued" };
         }
         if (call !== "get") return {};
@@ -855,6 +863,10 @@ test.each([
   await vi.waitFor(() => expect(approvals).toHaveLength(1));
   expect(approvals[0]).toMatchObject({ callId: pending.callId, allow: button !== "Cancel" });
   expect(approvals[0]?.input).toBeUndefined();
+  if (refusal) {
+    await vi.waitFor(() => expect(frame.box.querySelector(".dm-alert")?.textContent).toContain("check Memories"));
+    expect(card.querySelector("button:last-child")?.textContent).toBe("Cancel");
+  }
   device.dispose();
 });
 

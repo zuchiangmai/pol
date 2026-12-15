@@ -20429,6 +20429,9 @@
     },
     {
       "s": "Proposed"
+    },
+    {
+      "s": "Couldn’t confirm the change. If this request is still pending, cancel it and check Memories."
     }
   ]
 }

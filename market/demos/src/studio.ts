@@ -1722,7 +1722,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       return { ok: true, data: { job: target.job, callId, allow, state: res.state } };
     } catch (err) {
-      const msg = errorMessage(err);
+      const msg =
+        target.pending?.tool === "personal_memory"
+          ? "Couldn’t confirm the change. If this request is still pending, cancel it and check Memories."
+          : errorMessage(err);
       if (!disposed) updateLocal({ error: msg });
       return { ok: false, error: { code: "external_failed", retryable: !agentLimitMessage(err), messageKey: msg } };
     } finally {
