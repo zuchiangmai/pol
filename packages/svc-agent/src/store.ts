@@ -238,7 +238,15 @@ export interface UpsertBotHeadInput {
   readonly updatedAt: number;
 }
 
-export interface AgentMemoryRow {
+export type MemoryOrigin = "owner" | "agent" | "unknown";
+export type MemoryKind = "general" | "profile" | "project" | "article";
+
+interface MemorySource {
+  readonly origin?: MemoryOrigin;
+  readonly kind?: MemoryKind;
+}
+
+export interface AgentMemoryRow extends MemorySource {
   readonly skill?: BotSkill;
   readonly id: string;
   readonly city: string;
@@ -250,7 +258,7 @@ export interface AgentMemoryRow {
   readonly updatedAt: number;
 }
 
-export interface SaveMemoryInput {
+export interface SaveMemoryInput extends MemorySource {
   readonly skill?: BotSkill;
   readonly city: string;
   readonly owner: string;
@@ -470,6 +478,8 @@ const SCHEMA = `
     topic      text not null,
     text       text not null,
     skill_json text,
+    origin     text,
+    kind       text,
     tainted    integer not null default 0,
     updated_at integer not null,
     primary key (city, owner_did, bot_id, id)
@@ -873,10 +883,16 @@ function rowToBotSkill(row: Record<string, unknown>): AgentBotSkillRow {
   };
 }
 
+function memorySource(origin: unknown, kind: unknown): MemorySource {
+  if (origin === "agent") return { origin };
+  if (origin !== "owner") return {};
+  return { origin, kind: kind === "article" || kind === "profile" || kind === "project" ? kind : "general" };
+}
+
 function rowToMemory(row: Record<string, unknown>): AgentMemoryRow {
   const skill = readBotSkill(row);
   return {
-    ...(skill ? { skill } : {}),
+    ...(skill ? { skill } : memorySource(row.origin, row.kind)),
     id: String(row.id),
     city: String(row.city),
     owner: String(row.owner_did),
@@ -947,13 +963,11 @@ export class AgentStore {
     this.db.exec("pragma busy_timeout = 5000;");
     this.db.exec(SCHEMA);
     this.manuscripts = new ManuscriptStore(this.db);
-    if (
-      !this.db
-        .prepare("pragma table_info(agent_memories)")
-        .all()
-        .some((column) => column.name === "skill_json")
-    ) {
-      this.db.exec("alter table agent_memories add column skill_json text");
+    const memoryColumns = this.db.prepare("pragma table_info(agent_memories)").all();
+    for (const name of ["skill_json", "origin", "kind"]) {
+      if (!memoryColumns.some((column) => column.name === name)) {
+        this.db.exec(`alter table agent_memories add column ${name} text`);
+      }
     }
     const cols = this.db.prepare("pragma table_info(agent_jobs)").all() as Array<{ name?: unknown }>;
     const existingCols = new Set(cols.map((c) => (typeof c.name === "string" ? c.name : "")));
@@ -1668,7 +1682,7 @@ export class AgentStore {
       }
 
       const rendered = renderMemoryMarkdown(factRows);
-      this.persistMemoryDoc(city, ownerDid, cleanBot, rendered, latestAt, factRows, false);
+      this.persistMemoryDoc(city, ownerDid, cleanBot, rendered, latestAt, factRows, "rebuild");
     });
   }
 
@@ -1679,8 +1693,12 @@ export class AgentStore {
     markdown: string,
     now: number,
     previousFacts: readonly AgentMemoryRow[],
-    enforceBounds: boolean,
+    change:
+      | "workspace"
+      | "rebuild"
+      | { entries: readonly AgentMemoryRow[]; target: MemorySource & { id: string; topic: string; text: string } },
   ): AgentMemoryRow[] {
+    const enforceBounds = change !== "rebuild";
     const normalized = normalizeMemoryMarkdown(markdown);
     if (enforceBounds && Buffer.byteLength(normalized, "utf8") > MAX_BOT_MEMORY_BYTES) {
       throw new SvcFailure("big", `MEMORY.md exceeds ${MAX_BOT_MEMORY_BYTES} byte limit`);
@@ -1690,7 +1708,7 @@ export class AgentStore {
       owner: ownerDid,
       bot: cleanBot,
       now,
-      previous: previousFacts,
+      previous: typeof change === "object" ? change.entries : previousFacts,
     });
     if (enforceBounds && parsed.length > MAX_BOT_MEMORIES) {
       throw new SvcFailure("big", `MEMORY.md exceeds ${MAX_BOT_MEMORIES} entries`);
@@ -1700,9 +1718,15 @@ export class AgentStore {
       .prepare("select id from agent_memories where city = ? and owner_did = ? and bot_id = ? and skill_json is not null")
       .all(city, ownerDid, cleanBot) as Array<{ id?: unknown }>;
     const skillIds = new Set<string>(skillIdRows.map((r) => String(r.id ?? "")).filter(Boolean));
-    const entries = parsed.map((entry, idx) =>
-      skillIds.has(entry.id) ? { ...entry, id: `${deterministicMemoryId(entry.topic, entry.text)}_${idx}` } : entry,
-    );
+    const previousById = new Map(previousFacts.map((row) => [row.id, row]));
+    const entries = parsed.map((entry, idx): AgentMemoryRow => {
+      const id = skillIds.has(entry.id) ? `${deterministicMemoryId(entry.topic, entry.text)}_${idx}` : entry.id;
+      const source = typeof change === "object" && change.target.id === id ? change.target : previousById.get(id);
+      if (source && source.topic === entry.topic && source.text === entry.text) {
+        return { ...entry, id, ...memorySource(source.origin, source.kind) };
+      }
+      return change === "workspace" ? { ...entry, id, origin: "agent" } : { ...entry, id };
+    });
 
     this.db
       .prepare(`
@@ -1719,17 +1743,21 @@ export class AgentStore {
       .run(city, ownerDid, cleanBot);
 
     const insertFactStmt = this.db.prepare(`
-      insert into agent_memories (city, owner_did, bot_id, id, topic, text, skill_json, tainted, updated_at)
-      values (?, ?, ?, ?, ?, ?, null, 0, ?)
-      on conflict(city, owner_did, bot_id, id) do update set
-        topic = excluded.topic,
-        text = excluded.text,
-        skill_json = null,
-        tainted = 0,
-        updated_at = excluded.updated_at
+      insert into agent_memories (city, owner_did, bot_id, id, topic, text, skill_json, tainted, updated_at, origin, kind)
+      values (?, ?, ?, ?, ?, ?, null, 0, ?, ?, ?)
     `);
     for (const entry of entries) {
-      insertFactStmt.run(city, ownerDid, cleanBot, entry.id, entry.topic, entry.text, entry.updatedAt);
+      insertFactStmt.run(
+        city,
+        ownerDid,
+        cleanBot,
+        entry.id,
+        entry.topic,
+        entry.text,
+        entry.updatedAt,
+        entry.origin ?? null,
+        entry.kind ?? null,
+      );
     }
     return entries;
   }
@@ -1758,7 +1786,7 @@ export class AgentStore {
           )
           .all(input.city, input.owner, cleanBot) as Record<string, unknown>[]
       ).map(rowToMemory);
-      return this.persistMemoryDoc(input.city, input.owner, cleanBot, input.markdown, now, factRows, true);
+      return this.persistMemoryDoc(input.city, input.owner, cleanBot, input.markdown, now, factRows, "workspace");
     });
   }
 
@@ -1844,6 +1872,8 @@ export class AgentStore {
           topic = excluded.topic,
           text = excluded.text,
           skill_json = excluded.skill_json,
+          origin = null,
+          kind = null,
           tainted = 0,
           updated_at = excluded.updated_at
       `);
@@ -1943,7 +1973,7 @@ export class AgentStore {
 
         if (explicitId && entries.some((e) => e.id === explicitId)) {
           entries = entries.filter((e) => e.id !== explicitId);
-          this.persistMemoryDoc(input.city, input.owner, cleanBot, renderMemoryMarkdown(entries), now, entries, false);
+          this.persistMemoryDoc(input.city, input.owner, cleanBot, renderMemoryMarkdown(entries), now, factRows, "rebuild");
         }
 
         const otherSlugs = new Set<string>(
@@ -1967,7 +1997,7 @@ export class AgentStore {
             if ((entries[i]?.updatedAt ?? 0) < (entries[oldestIdx]?.updatedAt ?? 0)) oldestIdx = i;
           }
           entries.splice(oldestIdx, 1);
-          this.persistMemoryDoc(input.city, input.owner, cleanBot, renderMemoryMarkdown(entries), now, entries, false);
+          this.persistMemoryDoc(input.city, input.owner, cleanBot, renderMemoryMarkdown(entries), now, factRows, "rebuild");
         }
         if (entries.length + otherSkillCount + 1 > MAX_BOT_MEMORIES) {
           throw new SvcFailure("big", "Memory is full. Keep approved skills and revise an existing fact instead.");
@@ -1997,6 +2027,8 @@ export class AgentStore {
               topic = excluded.topic,
               text = excluded.text,
               skill_json = excluded.skill_json,
+              origin = null,
+              kind = null,
               tainted = 0,
               updated_at = excluded.updated_at
           `)
@@ -2123,7 +2155,10 @@ export class AgentStore {
         entries.splice(evictIdx, 1);
       }
 
-      const persisted = this.persistMemoryDoc(input.city, input.owner, cleanBot, renderMemoryMarkdown(entries), now, entries, true);
+      const persisted = this.persistMemoryDoc(input.city, input.owner, cleanBot, renderMemoryMarkdown(entries), now, factRows, {
+        entries,
+        target: { id: targetId, topic: cleanTopic, text: cleanText, ...memorySource(input.origin, input.kind) },
+      });
       const saved =
         persisted.find((e) => e.id === targetId) ??
         persisted.find((e) => e.topic === cleanTopic && e.text === cleanText) ??
@@ -2190,7 +2225,7 @@ export class AgentStore {
         .prepare("select updated_at from agent_memory_docs where city = ? and owner_did = ? and bot_id = ?")
         .get(city, ownerDid, cleanBot) as { updated_at?: unknown } | undefined;
       const docAt = typeof docRow?.updated_at === "number" ? Math.trunc(docRow.updated_at) : Number(existing.updated_at);
-      this.persistMemoryDoc(city, ownerDid, cleanBot, renderMemoryMarkdown(remaining), docAt, remaining, false);
+      this.persistMemoryDoc(city, ownerDid, cleanBot, renderMemoryMarkdown(remaining), docAt, factRows, "rebuild");
       return true;
     });
   }
