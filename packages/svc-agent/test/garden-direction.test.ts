@@ -1,0 +1,178 @@
+import { createHash } from "node:crypto";
+import { expect, test, vi } from "vitest";
+import { beginGardenTurn, type GardenTurn } from "../src/garden-direction.ts";
+import type { SandboxBackend } from "../src/sandbox.ts";
+import { createBuiltinTools, type ToolRunContext } from "../src/tools.ts";
+
+const bytes = Buffer.from("<!doctype html><h1>This site</h1>");
+const desktop = "data:image/jpeg;base64,/9j/AA==";
+const mobile = "data:image/jpeg;base64,/9j/AQ==";
+const pass = JSON.stringify({
+  verdict: "pass",
+  substitution: "Portrait silhouette doubles as the artist’s initial.",
+  composition: "specific",
+  desktop: "A photograph forms the title.",
+  mobile: "The portrait and name interlock.",
+  findings: "",
+});
+
+function setup(revision = false) {
+  const garden: GardenTurn = { request: "Owner request", revision };
+  let html = bytes;
+  const capture = { desktop, mobile, hashes: [createHash("sha256").update(bytes).digest("hex")] };
+  const backend: SandboxBackend = {
+    name: "vm",
+    async exec(req) {
+      const data = req.code.includes("captureGarden")
+        ? capture
+        : req.code.includes("commission.md")
+          ? { commission: "Independent commission", images: [] }
+          : { b64: html.toString("base64") };
+      return { stdout: JSON.stringify(data), stderr: "", exitCode: 0 };
+    },
+  };
+  const tools = createBuiltinTools({ getSandbox: () => backend, sandboxTimeoutMs: 10000 });
+  const tool = (name: string) => tools.find((t) => t.name === name)!;
+  const onDeliverableAdded = vi.fn();
+  const keepBlob = vi.fn(() => ({ cid: "cid", size: bytes.length }));
+  const callModel = vi.fn<NonNullable<ToolRunContext["callModel"]>>();
+  const ctx: ToolRunContext = {
+    city: "city",
+    asker: "self",
+    jobId: "job",
+    signal: new AbortController().signal,
+    onDeliverableAdded,
+    keepBlob,
+    callModel,
+    garden,
+  };
+  const request = {
+    kind: "report",
+    title: "Website",
+    summary: "Author's sales pitch",
+    body: { garden: true },
+    files: [{ path: "out/index.html" }],
+  };
+  return {
+    garden,
+    ctx,
+    capture,
+    keepBlob,
+    onDeliverableAdded,
+    callModel,
+    design: () => tool("garden_design").execute({ brief: "One person", materials: "Verified work" }, ctx),
+    deliver: () => tool("deliver_draft").execute(request, ctx),
+    change: () => {
+      html = Buffer.from("changed");
+    },
+    tool,
+  };
+}
+function result(text: string) {
+  return { text, model: "test", tokens: 42 };
+}
+
+test("Garden requires an isolated designer and returns a failed visual review to the builder before issuing any receipt", async () => {
+  const s = setup();
+  await expect(s.deliver()).rejects.toThrow("pol_garden_design");
+  s.callModel.mockResolvedValueOnce(result("Unique designer rationale and <main>composition</main>"));
+  await s.design();
+  expect(s.garden.pending).toContain("reviewed delivery");
+  const design = s.callModel.mock.calls[0]![0];
+  expect(design.messages.map((m) => m.role)).toEqual(["system", "user"]);
+  expect(design.messages[0]?.content).toContain("Independent commission");
+  expect(design.messages[1]?.content).toContain("Verified work");
+  s.callModel.mockResolvedValueOnce(
+    result(
+      JSON.stringify({
+        verdict: "pass",
+        substitution: "The same grid fits any product.",
+        composition: "interchangeable",
+        desktop: "Generic layout",
+        mobile: "The name is cut",
+        findings: "Give the artist a distinctive opening.",
+      }),
+    ),
+  );
+  await expect(s.deliver()).rejects.toThrow("distinctive opening");
+  expect(s.onDeliverableAdded).not.toHaveBeenCalled();
+  expect(s.keepBlob).not.toHaveBeenCalled();
+  const review = s.callModel.mock.calls[1]![0];
+  expect(review.messages.map((m) => m.role)).toEqual(["system", "user"]);
+  expect(review.messages[1]?.images).toEqual([desktop, mobile]);
+  expect(JSON.stringify(review)).not.toMatch(/sales pitch|designer rationale|doctype/);
+  expect(review.slot).toBe("vision");
+  s.callModel.mockResolvedValueOnce(result(pass));
+  s.change();
+  s.capture.hashes = [createHash("sha256").update("changed").digest("hex")];
+  await expect(s.deliver()).resolves.toMatchObject({ ok: true });
+  expect(s.onDeliverableAdded).toHaveBeenCalledTimes(1);
+});
+test("Garden focused revisions still require two rendered views and an explicit, evidenced verdict on exactly the delivered bytes", async () => {
+  const s = setup(true);
+  s.capture.mobile = "";
+  await expect(s.deliver()).rejects.toThrow(/screenshot/);
+  expect(s.callModel).not.toHaveBeenCalled();
+  s.capture.mobile = mobile;
+  s.callModel.mockResolvedValueOnce(result('{"verdict":"pass"}'));
+  await expect(s.deliver()).rejects.toThrow(/review/i);
+  const review = s.callModel.mock.calls[0]![0];
+  expect(review.messages[1]?.content).toContain("Owner request");
+  s.callModel.mockResolvedValueOnce(result(pass));
+  s.change();
+  await expect(s.deliver()).rejects.toThrow(/changed/);
+  expect(s.onDeliverableAdded).not.toHaveBeenCalled();
+  expect(s.keepBlob).not.toHaveBeenCalled();
+});
+test("unrelated reports never invoke Garden or a model", async () => {
+  const s = setup();
+  await expect(s.tool("deliver_draft").execute({ kind: "report", title: "Report", body: { text: "note" } }, s.ctx)).resolves.toMatchObject({
+    ok: true,
+  });
+  expect(s.callModel).not.toHaveBeenCalled();
+});
+
+test("only the current selection can bypass commissioning a new design", () => {
+  const both = ["/workspace/inputs/Selected-Garden.html", "/workspace/inputs/Selected-Garden.json"];
+  expect(beginGardenTurn("Edit", both).revision).toBe(true);
+  expect(beginGardenTurn("New creator").revision).toBe(false);
+  expect(beginGardenTurn("New creator", both.slice(0, 1)).revision).toBe(false);
+});
+test("a reviewer cannot pass a new design as an existing edit, or reuse the same desktop screenshot twice", async () => {
+  const s = setup();
+  s.callModel.mockResolvedValueOnce(result("Opening design"));
+  await s.design();
+  s.capture.mobile = desktop;
+  await expect(s.deliver()).rejects.toThrow(/screenshot/);
+  s.capture.mobile = mobile;
+  s.callModel.mockResolvedValueOnce(result(pass.replace("specific", "retained")));
+  await expect(s.deliver()).rejects.toThrow(/unavailable/);
+  expect(s.onDeliverableAdded).not.toHaveBeenCalled();
+});
+test("an accepted revision still needs a fresh review on subsequent delivery", async () => {
+  const s = setup(true);
+  s.callModel.mockResolvedValueOnce(result(pass.replace("specific", "retained")));
+  await expect(s.deliver()).resolves.toMatchObject({ ok: true });
+  expect(s.garden.pending).toBeUndefined();
+  s.callModel.mockResolvedValueOnce(result(pass.replace('"pass"', '"fix"')));
+  await expect(s.deliver()).rejects.toThrow(/Garden fix/);
+  await expect(s.deliver()).rejects.toThrow(/Revise the rejected/);
+  expect(s.callModel).toHaveBeenCalledTimes(2);
+  expect(s.onDeliverableAdded).toHaveBeenCalledTimes(1);
+});
+
+test("bypassing the CLI manifest cannot attach private source notes or HTML pages", async () => {
+  const s = setup(true);
+  for (const name of ["sources.md", "draft.html", "metadata.json", ".hidden.jpg", "nested/index.html"]) {
+    await expect(
+      s
+        .tool("deliver_draft")
+        .execute(
+          { kind: "report", title: "Site", body: { garden: true }, files: [{ path: "out/index.html" }, { path: "out/" + name }] },
+          s.ctx,
+        ),
+    ).rejects.toThrow(/public assets/);
+  }
+  expect(s.callModel).not.toHaveBeenCalled();
+  expect(s.keepBlob).not.toHaveBeenCalled();
+});

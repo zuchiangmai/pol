@@ -156,6 +156,7 @@ const HOST_TOOLS = [
   "ask_owner",
   "transcribe_audio",
   "draw_illustration",
+  "garden_design",
   "deliver_draft",
   "publish_city_notice",
   "publish_city_archive",
@@ -856,7 +857,7 @@ test("pi-durable exposes the live host schemas only within the session profile, 
     await h.provider.call("start", { ask: "Check transient tools", uses: ["records"] }, { asker: ALICE, to: CITY });
     await h.runner.drain();
     const transientNames = new Set((requests[0]?.tools ?? []).map((t) => t.function.name));
-    for (const name of ["web_search", "web_fetch", "publish_city_notice", "publish_city_archive", ...BOT_TOOLS]) {
+    for (const name of ["garden_design", "web_search", "web_fetch", "publish_city_notice", "publish_city_archive", ...BOT_TOOLS]) {
       expect(transientNames.has(`pol_${name}`)).toBe(false);
     }
     const planTool = (requests[0]?.tools ?? []).find((t) => t.function.name === "pol_update_plan");
@@ -1411,6 +1412,51 @@ test("deliver_draft rejects empty shells, manuscript dumps and meta-memo leads, 
       { kind: "paragraph", text: "Sustained loading reduces disc hydration." },
       { kind: "quote", text: "The best posture is the next posture." },
     ]);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test("a personal bot cannot claim a new site is ready after skipping the designer and receiving a refused Garden receipt", async () => {
+  const requests: AgentChatRequest[] = [];
+  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-garden-review-")), (req) => {
+    requests.push(req);
+    const result = { model: "mock-model", tokens: 20, cut: false };
+    if (requests.length > 1) return { ...result, text: "The new site is ready." };
+    return {
+      ...result,
+      text: "",
+      calls: [
+        {
+          id: "no-design",
+          type: "function",
+          function: {
+            name: "pol_deliver_draft",
+            arguments: JSON.stringify({
+              kind: "report",
+              title: "New site",
+              summary: "Here",
+              body: { garden: true },
+              files: [{ path: "work/index.html" }],
+            }),
+          },
+        },
+      ],
+    };
+  });
+  try {
+    const { job } = await h.provider.call(
+      "start",
+      { ask: "Create a website.", bot: "studio", owner: ALICE, plugins: ["garden"], uses: ["blobs", "vision"] },
+      { asker: ALICE, to: CITY },
+    );
+    await h.runner.drain();
+    expect(requests[0]?.tools?.map((tool) => tool.function.name)).toContain("pol_garden_design");
+    expect(JSON.stringify(requests.at(-1)?.messages.filter((m) => m.role === "tool"))).toContain("pol_garden_design");
+    const task = h.store.getJob(String(job));
+    expect(task?.state).toBe("stopped");
+    expect(task?.deliverables).toEqual([]);
+    expect(task?.stopReason).toMatch(/visual review/i);
   } finally {
     await h.cleanup();
   }

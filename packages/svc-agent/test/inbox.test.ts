@@ -2161,6 +2161,27 @@ test("personal instructions distinguish chat notes and confirmed article prefere
   expect(prompt.length).toBeLessThanOrEqual(3200);
 });
 
+test("a private Garden call sees only its commission even inside a project with a UI language", async () => {
+  const project = "ac".repeat(12);
+  const projectContext = JSON.stringify({ id: project, title: "Private course", brief: "Reader level 1", tasks: [] });
+  const h = mount(workspace(), async (prompt) => {
+    if (prompt.includes("Reader level 1") && h.prompts.length === 1) {
+      await h.runner.callModelForJob(
+        job,
+        { messages: [{ role: "user", content: "One commission" }], slot: "main", maxTokens: 200, think: false, user: asker },
+        true,
+      );
+    }
+    return { text: "Ready." };
+  });
+  const id = "dmp_" + project + "_" + "f".repeat(64);
+  const { job } = h.runner.start(asker, { bot: home.bot, continueBot: false, id, ask: "Continue", projectContext, uiLang: "th" });
+  await h.runner.drain();
+  expect(h.prompts[0]).toContain("Reader level 1");
+  expect(h.prompts[1]).toBe("One commission");
+  expect(h.systems[1]).toBe("");
+});
+
 test("a project summary is scoped to the current owner request, outside Home, memory, checkpoints and later turns", async () => {
   const h = mount(workspace(), () => ({ text: "Ready." }));
   const owner = { asker, to: city };

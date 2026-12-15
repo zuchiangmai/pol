@@ -72,6 +72,7 @@ import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSig
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { articleDirections } from "./editorial-preferences.ts";
 import { editorialInstructions, editorialSkills } from "./editorial-skills.ts";
+import { beginGardenTurn, type GardenTurn } from "./garden-direction.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption } from "./interruption.ts";
 import {
   EMPTY_MEMORY_MARKDOWN,
@@ -293,6 +294,7 @@ interface QueuedTurn {
 
 interface ActiveTurn {
   styledArticle?: string;
+  garden?: GardenTurn;
   memoryQueries?: Map<string, Record<string, unknown>>;
   readonly source: QueuedTurn;
   readonly jobId: string;
@@ -835,6 +837,8 @@ export class AgentRunner {
         continue;
       }
       if (tool.name === "draw_illustration" && !hasArt) continue;
+      if (tool.name === "garden_design" && (!job.plugins?.includes("garden") || !hasBlobs || (job.uses && !job.uses.includes("vision"))))
+        continue;
       if ((tool.name === "event_materials" || tool.name === "transcribe_audio") && !hasBlobs) continue;
       if ((tool.name === "search_records" || tool.name === "get_record" || tool.name === "list_services") && !hasRecords) continue;
       if (MCP_READ_TOOLS.has(tool.name) && (!hasRecords || job.plugins?.length === 0)) continue;
@@ -904,7 +908,9 @@ export class AgentRunner {
         ? { kind: "foreground" as const, callId }
         : { kind: "routine" as const, callId };
     const site = this.getCitySite?.()?.trim();
+    const garden = allowedTools.has("garden_design") ? this.active.get(job.id)?.garden : undefined;
     return {
+      ...(garden ? { garden } : {}),
       ...(billing ? { billing } : {}),
       publication,
       city: this.city,
@@ -1082,14 +1088,31 @@ export class AgentRunner {
       ...(this.drawIllustration ? { drawIllustration: this.drawIllustration } : {}),
       attachments: this.attachments,
       ...(this.transcribeAudio ? { transcribeAudio: this.transcribeAudio } : {}),
-      callModel: async (req) => {
-        const ans = await this.callModelForJob(job.id, {
-          messages: req.messages,
-          slot: req.slot,
-          maxTokens: req.maxTokens,
-          think: req.think,
-          user: job.id,
-        });
+      callModel: async (req, purpose) => {
+        const isGarden = purpose === "garden";
+        const ans = await this.callModelForJob(
+          job.id,
+          {
+            messages: req.messages,
+            slot: req.slot,
+            maxTokens: req.maxTokens,
+            think: req.think,
+            user: job.id,
+            ...(signal ? { signal } : {}),
+          },
+          isGarden,
+        );
+        if (isGarden) {
+          const current = this.store.getJob(job.id);
+          const tokens = Math.max(0, Math.trunc(ans.tokens || 0));
+          if (tokens > 0) this.meter.add(job.payer, tokens, this.ledger ? 0 : undefined);
+          if (current)
+            this.store.updateJob(job.id, {
+              stepsUsed: current.stepsUsed + 1,
+              tokensUsed: current.tokensUsed + tokens,
+              updatedAt: this.now(),
+            });
+        }
         return { text: ans.text, model: ans.model, tokens: ans.tokens };
       },
       now: () => nowMs,
@@ -1889,7 +1912,7 @@ export class AgentRunner {
     );
   }
 
-  async callModelForJob(jobId: string, req: AgentChatRequest): Promise<AgentChatAnswer> {
+  async callModelForJob(jobId: string, req: AgentChatRequest, privateCall = false): Promise<AgentChatAnswer> {
     this.lastJobInterruptions.delete(jobId);
     try {
       let job = this.store.getJob(jobId);
@@ -1915,7 +1938,7 @@ export class AgentRunner {
       this.checkBudget(payer);
 
       const pendingLangs = this.pendingSteerUiLangs.get(jobId);
-      if (job && pendingLangs && pendingLangs.length > 0) {
+      if (!privateCall && job && pendingLangs && pendingLangs.length > 0) {
         let promotedLang: string | undefined;
         while (pendingLangs.length > 0) {
           const head = pendingLangs[0]!;
@@ -1943,10 +1966,15 @@ export class AgentRunner {
         throw new AgentInterruption("turn_tokens", "token limit reached");
       }
       const remaining = jobCap > 0 && job ? Math.max(1, jobCap - turnTokensUsed) : Number.POSITIVE_INFINITY;
-      const maxTokens = Math.max(1, Math.min(profileBudget ? stepTokenCap : req.maxTokens || stepTokenCap, stepTokenCap, remaining));
+      const maxTokens = Math.max(
+        1,
+        Math.min(profileBudget && !privateCall ? stepTokenCap : req.maxTokens || stepTokenCap, stepTokenCap, remaining),
+      );
 
       const project =
-        job && this.canUseChatMemory(job) && !this.store.recap(job.id) ? activeTurn?.source.context?.projectContext : undefined;
+        !privateCall && job && this.canUseChatMemory(job) && !this.store.recap(job.id)
+          ? activeTurn?.source.context?.projectContext
+          : undefined;
       const userIndex = project ? req.messages.findLastIndex((message) => message.role === "user") : -1;
       const baseMessages = project
         ? req.messages.map((message, index) =>
@@ -1962,11 +1990,12 @@ export class AgentRunner {
           )
         : req.messages;
       const messages =
-        job?.uiLang && !baseMessages.some((m) => m.role === "system" && m.content.includes("UI language:"))
+        !privateCall && job?.uiLang && !baseMessages.some((m) => m.role === "system" && m.content.includes("UI language:"))
           ? [...baseMessages, { role: "system" as const, content: `UI language: ${job.uiLang} (fallback only).` }]
           : baseMessages;
 
       const modelMessages = () => {
+        if (privateCall) return req.messages;
         const queries = activeTurn?.memoryQueries;
         if (queries && job?.bot && this.canUseChatMemory(job)) {
           const scope = { city: this.city, owner: job.owner, bot: job.bot };
@@ -2021,7 +2050,7 @@ export class AgentRunner {
           user: jobId,
           onDelta: (delta) => {
             draftBuffer += delta;
-            this.setLiveDraft(jobId, draftBuffer);
+            if (!privateCall) this.setLiveDraft(jobId, draftBuffer);
             req.onDelta?.(delta);
           },
         },
@@ -2044,7 +2073,7 @@ export class AgentRunner {
               ),
             )
           : Math.max(0, Math.trunc(answer.tokens || 0));
-        if (firstTokens > 0) this.meter.add(payer, firstTokens);
+        if (firstTokens > 0) this.meter.add(payer, firstTokens, firstBilling ? 0 : undefined);
         if (job) {
           this.store.updateJob(jobId, {
             stepsUsed: job.stepsUsed + 1,
@@ -2066,7 +2095,7 @@ export class AgentRunner {
             user: jobId,
             onDelta: (delta) => {
               retryBuffer += delta;
-              this.setLiveDraft(jobId, retryBuffer);
+              if (!privateCall) this.setLiveDraft(jobId, retryBuffer);
               req.onDelta?.(delta);
             },
           },
@@ -4204,6 +4233,8 @@ export class AgentRunner {
     targetJob: AgentJobRow,
     candidateText: string,
   ): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
+    const pending = this.active.get(targetJob.id)?.garden?.pending;
+    if (pending) return { ok: false, reason: pending };
     const tRecap = this.store.recap(targetJob.id);
     if (tRecap) {
       const articles = recapArticles(targetJob.deliverables, tRecap);
@@ -4356,6 +4387,9 @@ export class AgentRunner {
         activeTurn.wakingApprovalCallId = item.approvalWake.signalCallId;
       }
       let latestJob = this.store.getJob(job.id) ?? job;
+      if (latestJob.plugins?.includes("garden")) {
+        activeTurn.garden = beginGardenTurn(item.prompt, this.pendingBootstraps.get(job.id)?.turnAttachments);
+      }
       let conv = await this.ensureJobConversation(harness, latestJob, foreground, prepRes.fallbackFork, changedMaterials);
       activeTurn.conv = conv;
       const ctx = withAbortSignal(activeTurn.controller.signal, BACKGROUND_CONTEXT);
