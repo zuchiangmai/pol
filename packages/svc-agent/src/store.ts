@@ -28,6 +28,7 @@ import {
   renderBotSkillMarkdown,
   renderMemoryMarkdown,
 } from "./muse-memory.ts";
+import { removeAgentJobs } from "./reset-agent-history.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
 
@@ -224,7 +225,6 @@ export interface AgentBotHeadRow {
 
 export interface UpsertBotHeadInput {
   readonly city: string;
-  readonly asker?: string;
   readonly owner: string;
   readonly bot: string;
   readonly homeJobId?: string | null;
@@ -366,6 +366,8 @@ export interface UpsertCityPassInput {
 }
 
 const SCHEMA = `
+  create table if not exists agent_history_reset (city text primary key, exclude_event_decks integer not null) strict;
+
   create table if not exists agent_jobs (
     id                text primary key,
     city              text not null,
@@ -459,18 +461,6 @@ const SCHEMA = `
     primary key (city, owner_did, bot_id)
   ) strict;
   create index if not exists agent_bot_heads_owner on agent_bot_heads(city, owner_did, updated_at desc);
-
-  create table if not exists agent_bot_sessions (
-    city text not null,
-    asker text not null,
-    bot_id text not null,
-    home_job_id text,
-    latest_ckpt_job_id text,
-    latest_ckpt_seq integer,
-    latest_ckpt_bytes integer,
-    unread_count integer not null default 0,
-    primary key(city, asker, bot_id)
-  ) strict;
 
   create table if not exists agent_memories (
     city       text not null,
@@ -957,16 +947,6 @@ export class AgentStore {
     this.db.exec("pragma busy_timeout = 5000;");
     this.db.exec(SCHEMA);
     this.manuscripts = new ManuscriptStore(this.db);
-    if (
-      !this.db
-        .prepare("pragma table_info(agent_bot_sessions)")
-        .all()
-        .some((col) => col.name === "unread_count")
-    ) {
-      this.db.exec("alter table agent_bot_sessions add column unread_count integer not null default 0");
-      this.db.exec(`update agent_bot_sessions as s set unread_count = h.unread_count
-        from agent_bot_heads as h where h.city = s.city and h.owner_did = s.city and h.bot_id = s.bot_id and h.home_job_id = s.home_job_id`);
-    }
     if (
       !this.db
         .prepare("pragma table_info(agent_memories)")
@@ -1462,14 +1442,33 @@ export class AgentStore {
     });
   }
 
+  resetAgentHistory(city: string, removeFiles: (job: string, owner: string) => void): void {
+    this.transaction(() => {
+      if (this.db.prepare("select 1 from agent_history_reset where city=?").get(city)) return;
+      const exclude = this.listRoutines(city, city).some((r) => r.enabled && recapDelay(r.schedule) !== undefined);
+      this.db.prepare("delete from agent_routines where city=?").run(city);
+      for (const table of ["agent_bot_heads", "agent_memories", "agent_memory_docs", "agent_bot_skills"]) {
+        this.db.prepare(`delete from ${table} where city=? and owner_did=?`).run(city, city);
+      }
+      this.db
+        .prepare(`update agent_bot_heads set home_job_id=null,latest_ckpt_job_id=null,
+        latest_ckpt_seq=null,latest_ckpt_bytes=null,last_summary=null,unread_count=0 where city=?`)
+        .run(city);
+      removeAgentJobs(this.db, this.root, city, removeFiles);
+      this.db.prepare("insert into agent_history_reset(city,exclude_event_decks) values (?,?)").run(city, Number(exclude));
+    });
+  }
+
+  excludesEventDecks(city: string): boolean {
+    return Boolean(this.db.prepare("select 1 from agent_history_reset where city=? and exclude_event_decks=1").get(city));
+  }
+
   recoverRunning(city: string, at: number): string[] {
     if (!this.db.isOpen) return [];
     return this.transaction(() => {
       const rows = this.db
-        .prepare(
-          "select id from agent_jobs where city = ? and (state = 'running' or (state = 'queued' and bot_id is not null and owner_did = ?)) order by updated_at asc",
-        )
-        .all(city, city) as Array<{ id?: unknown }>;
+        .prepare("select id from agent_jobs where city = ? and state = 'running' order by updated_at asc")
+        .all(city) as Array<{ id?: unknown }>;
       const recovered: string[] = [];
       for (const row of rows) {
         if (typeof row.id !== "string") continue;
@@ -1496,7 +1495,7 @@ export class AgentStore {
     return rows.map(rowToJob);
   }
 
-  getBotHead(city: string, ownerDid: string, botId: string, asker?: string): AgentBotHeadRow | undefined {
+  getBotHead(city: string, ownerDid: string, botId: string): AgentBotHeadRow | undefined {
     if (!this.db.isOpen) return undefined;
     const cleanBot = botId.trim();
     if (!cleanBot) return undefined;
@@ -1504,21 +1503,6 @@ export class AgentStore {
       .prepare("select * from agent_bot_heads where city = ? and owner_did = ? and bot_id = ?")
       .get(city, ownerDid, cleanBot) as Record<string, unknown> | undefined;
     if (!row) return undefined;
-    if (ownerDid === city && asker !== undefined) {
-      const session = this.db
-        .prepare(`select s.*, j.soul_text, substr(j.text, 1, 280) as last_summary, j.updated_at
-          from agent_bot_sessions s join agent_jobs j on j.id = s.home_job_id and s.asker = j.asker
-          where s.city = ? and s.asker = ? and s.bot_id = ?`)
-        .get(city, asker, cleanBot);
-      if (session) return rowToBotHead({ ...row, ...session });
-      const home = typeof row.home_job_id === "string" ? this.getJob(row.home_job_id) : undefined;
-      if (home?.asker !== asker) return undefined;
-      row.last_summary = home.text?.slice(0, 280);
-      row.soul_text = home.soul;
-      if (row.latest_ckpt_job_id !== row.home_job_id) {
-        return rowToBotHead({ ...row, latest_ckpt_job_id: null, latest_ckpt_seq: null, latest_ckpt_bytes: null });
-      }
-    }
     return rowToBotHead(row);
   }
 
@@ -1619,35 +1603,6 @@ export class AgentStore {
           updatedAt,
         );
 
-      if (input.owner === input.city && (input.homeJobId || input.latestCkptJobId)) {
-        const job = this.getJob(input.homeJobId || input.latestCkptJobId || "");
-        if (job) {
-          this.db
-            .prepare(`insert into agent_bot_sessions(city, asker, bot_id, home_job_id, latest_ckpt_job_id, latest_ckpt_seq, latest_ckpt_bytes)
-            values (?, ?, ?, ?, ?, ?, ?)
-            on conflict(city, asker, bot_id) do update set
-              home_job_id = coalesce(excluded.home_job_id, agent_bot_sessions.home_job_id),
-              latest_ckpt_job_id = coalesce(excluded.latest_ckpt_job_id, agent_bot_sessions.latest_ckpt_job_id),
-              latest_ckpt_seq = coalesce(excluded.latest_ckpt_seq, agent_bot_sessions.latest_ckpt_seq),
-              latest_ckpt_bytes = coalesce(excluded.latest_ckpt_bytes, agent_bot_sessions.latest_ckpt_bytes)`)
-            .run(
-              input.city,
-              job.asker,
-              cleanBot,
-              input.homeJobId ?? null,
-              input.latestCkptJobId ?? null,
-              input.latestCkptSeq ?? null,
-              input.latestCkptBytes ?? null,
-            );
-        }
-      }
-      if (input.owner === input.city && input.asker && (input.markRead || input.unreadDelta)) {
-        this.db
-          .prepare(`update agent_bot_sessions set unread_count =
-            case when ? then 0 else max(0, unread_count + ?) end
-            where city = ? and asker = ? and bot_id = ?`)
-          .run(input.markRead ? 1 : 0, Math.trunc(input.unreadDelta ?? 0), input.city, input.asker, cleanBot);
-      }
       const saved = this.getBotHead(input.city, input.owner, cleanBot);
       if (!saved) throw new Error("failed to persist agent_bot_heads entry");
       return saved;

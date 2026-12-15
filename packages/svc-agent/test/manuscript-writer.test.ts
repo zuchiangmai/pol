@@ -173,6 +173,17 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         createBuiltinTools({ storage, store, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }),
       );
       let calls = 0;
+      const prefs = { name: "After events", bot: "pol", prompt: "Write in English.", schedule: "after-event:30" };
+      const routine = store.saveRoutine({
+        ...prefs,
+        city: CITY,
+        owner: CITY,
+        asker: RESIDENT,
+        role: "editor",
+        triggerKind: "schedule",
+        enabled: true,
+        now: now(),
+      });
       const { runner, routines, gate, provider } = agentProvider({
         config,
         city: CITY,
@@ -231,19 +242,8 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         await sandbox.dispose?.();
       });
       store.saveMemory({ city: CITY, owner: CITY, bot: "pol", text: "Private editorial note", tainted: true, now: now() });
-      const prefs = { name: "After events", bot: "pol", prompt: "Write in English.", schedule: "after-event:30" };
       expect(() => routines.save(RESIDENT, prefs)).toThrow();
       expect(() => routines.save(RESIDENT, { ...prefs, owner: CITY, schedule: "after-event:99999" })).toThrow();
-      const routine = store.saveRoutine({
-        ...prefs,
-        city: CITY,
-        owner: CITY,
-        asker: RESIDENT,
-        role: "editor",
-        triggerKind: "schedule",
-        enabled: true,
-        now: now(),
-      });
       const select = () =>
         nextRecap({
           storage,
@@ -300,7 +300,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         return;
       }
       expect(job.state, JSON.stringify([job.error, job.stopReason, events.filter((e) => e.kind === "tool_result")])).toBe("done");
-      expect(store.getBotHead(CITY, RESIDENT, "pol", RESIDENT)?.homeJobId).toBeUndefined();
+      expect(store.getBotHead(CITY, RESIDENT, "pol")?.homeJobId).toBeUndefined();
       expect(store.getBotHead(CITY, RESIDENT, "pol")?.latestCkptJobId).toBeUndefined();
       expect(JSON.stringify(events)).not.toContain("Private editorial note");
       expect(job.deliverables.map((d) => JSON.parse(d.body).lang)).toEqual(["en", "zh-Hans"]);
@@ -691,7 +691,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(await recapStillPublic(opts(), old.source)).toBe(true);
   });
 
-  test("paused city drafts stay archived after attempts to resume or change the delay", async () => {
+  test("removed paused city routines cannot be resumed and do not change public deck scope", async () => {
     const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
     const store = openStore();
     const config = Config({});
@@ -699,6 +699,16 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     const is = (who: string | undefined) => who === RESIDENT;
     const getSandbox = () => undefined;
     const tools = new ToolRegistry(createBuiltinTools({ storage, store, getSandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }));
+    const settings = { owner: CITY, bot: "pol", prompt: "Write in English.", name: "Talks", schedule: "after-event:30" };
+    const initial = store.saveRoutine({
+      ...settings,
+      city: CITY,
+      asker: RESIDENT,
+      role: "editor",
+      triggerKind: "schedule",
+      enabled: false,
+      now: now(),
+    });
     const { runner, routines } = agentProvider({
       city: CITY,
       config,
@@ -720,16 +730,6 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       },
     });
     onTestFinished(() => runner.dispose());
-    const settings = { owner: CITY, bot: "pol", prompt: "Write in English.", name: "Talks", schedule: "after-event:30" };
-    const initial = store.saveRoutine({
-      ...settings,
-      city: CITY,
-      asker: RESIDENT,
-      role: "editor",
-      triggerKind: "schedule",
-      enabled: false,
-      now: now(),
-    });
     const id = initial.id;
     const start = now();
     const event = `${RESIDENT}~break`;
@@ -750,7 +750,8 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(() => routines.save(RESIDENT, { ...settings, id, schedule: "after-event:60" })).toThrow();
     advance(20 * 60_000);
     expect(await routines.tick()).toEqual([]);
-    expect(store.getRoutine(CITY, id)).toEqual(initial);
+    expect(store.getRoutine(CITY, id)).toBeUndefined();
+    expect(store.excludesEventDecks(CITY)).toBe(false);
     expect(store.recapHistory(CITY)).toEqual([]);
     const current = { storage, city: CITY, delay: 60, since: pausedAt, history: [], is };
     expect((await nextRecap({ ...current, now: now(), manual: true }))?.source.event).toBe(event);
@@ -2142,7 +2143,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     },
   );
 
-  test("ManuscriptWriterScheduler skips event-linked decks when an enabled after-event recap routine exists", async () => {
+  test("ManuscriptWriterScheduler keeps the same deck scope after removing an enabled city recap routine", async () => {
     const fixture = await lectureFixture();
     const { dir, CITY, RESIDENT, put, now } = fixture;
     const store = fixture.openStore();
@@ -2179,6 +2180,11 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       enabled: true,
       now: now(),
     });
+    store.resetAgentHistory(CITY, () => {
+      throw new Error("Unexpected job");
+    });
+    expect(store.listRoutines(CITY, CITY)).toEqual([]);
+    expect(store.excludesEventDecks(RESIDENT)).toBe(false);
     const called: number[] = [];
     const callModel = async (messages: readonly ManuscriptModelMessage[]) => {
       called.push(messages.length);

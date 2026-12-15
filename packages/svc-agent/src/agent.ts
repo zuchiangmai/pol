@@ -525,7 +525,7 @@ export function agentProvider(opts: AgentProviderOptions): {
             )));
         const draftText = runner.getLiveDraft(job.id);
         const pollMs = job.state === "running" ? 150 : job.state === "queued" ? 400 : 0;
-        const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot, job.asker) : undefined;
+        const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot) : undefined;
         return {
           job: job.id,
           ...(job.bot !== undefined ? { bot: job.bot } : {}),
@@ -690,17 +690,16 @@ export function agentProvider(opts: AgentProviderOptions): {
         const bot = input.bot.trim();
         if (!bot) throw new SvcFailure("bad", "give a non-empty bot identifier");
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
-        let head = opts.store.getBotHead(opts.city, owner, bot, asker);
+        let head = opts.store.getBotHead(opts.city, owner, bot);
         if (input.markRead === true && head && head.unread > 0) {
           opts.store.upsertBotHead({
             city: opts.city,
             owner,
-            asker,
             bot,
             markRead: true,
             updatedAt: readNow(),
           });
-          head = opts.store.getBotHead(opts.city, owner, bot, asker);
+          head = opts.store.getBotHead(opts.city, owner, bot);
         }
         const homeJob = head?.homeJobId
           ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
@@ -725,7 +724,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
         const botIds = opts.store.listKnownBotsForOwner(opts.city, owner);
         const bots = botIds.map((bot) => {
-          const head = opts.store.getBotHead(opts.city, owner, bot, asker);
+          const head = opts.store.getBotHead(opts.city, owner, bot);
           const homeJob = head?.homeJobId
             ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
             : opts.store.listJobsForOwner(opts.city, owner, 1, bot)[0];
@@ -796,10 +795,6 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "routine-list"(input, ctx) {
         const asker = requireAsker(ctx.asker);
-        if (input.owner?.trim() === opts.city) {
-          requirePersonalBotOwner(opts.city, asker, undefined, isCoordinator);
-          return { routines: routines.list(opts.city, input.bot).map((row) => formatRoutineForRpc({ ...row, enabled: false })) };
-        }
         return {
           routines: routines
             .list(requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator), input.bot)

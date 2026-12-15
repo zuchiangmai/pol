@@ -508,6 +508,10 @@ export class AgentRunner {
     this.now = opts.now ?? Date.now;
 
     const bootNow = this.now();
+    this.store.resetAgentHistory(this.city, (job, owner) => {
+      this.checkpoints.deleteJob(this.city, owner, job);
+      this.attachments.deleteJob(job);
+    });
     this.store.recoverRunning(this.city, bootNow);
     const queuedOnDisk = this.store.listQueuedJobs(this.city);
     for (const q of queuedOnDisk) {
@@ -746,17 +750,11 @@ export class AgentRunner {
   }
 
   private requireAccessible(asker: string, jobId: string): AgentJobRow {
-    const job = this.readableJob(asker, jobId);
-    if (job.bot && job.owner === this.city) throw new SvcFailure("deny", "Archived city assistants are read-only.");
-    return job;
-  }
-
-  private readableJob(asker: string, jobId: string): AgentJobRow {
     const job = this.store.getJobInCity(this.city, jobId);
     if (!job || !canAccessJob(this.city, asker, job.owner, this.isCoordinator)) {
       throw new SvcFailure("none", `no agent job ${jobId}`);
     }
-    if (job.bot) requirePersonalBotOwner(this.city, asker, undefined, this.isCoordinator);
+    if (job.bot) requirePersonalBotOwner(this.city, asker, job.owner, this.isCoordinator);
     return job;
   }
 
@@ -2089,7 +2087,6 @@ export class AgentRunner {
       this.store.upsertBotHead({
         city: this.city,
         owner: job.owner,
-        asker: job.asker,
         bot: job.bot,
         latestCkptJobId: job.id,
         latestCkptSeq: record.seq,
@@ -2192,7 +2189,7 @@ export class AgentRunner {
       }
     }
     if (job.bot && !this.store.recap(job.id)) {
-      const head = this.store.getBotHead(this.city, job.owner, job.bot, job.asker);
+      const head = this.store.getBotHead(this.city, job.owner, job.bot);
       if (head?.latestCkptJobId && head.latestCkptSeq !== undefined) {
         const snap = this.store.getCheckpointState(head.latestCkptJobId, head.latestCkptSeq);
         if (!snap || snap.workspaceArchive) {
@@ -2742,7 +2739,7 @@ export class AgentRunner {
         : resolveJobOwner(this.city, asker, input.owner, this.isCoordinator);
     const editorial = bgTrigger?.kind === "routine" && bgTrigger.eventPayload.recap !== undefined;
     if (editorial && !recapSource(JSON.stringify(bgTrigger.eventPayload))) throw new SvcFailure("bad", "Invalid event source.");
-    const botHead = bot && !editorial ? this.store.getBotHead(this.city, owner, bot, asker) : undefined;
+    const botHead = bot && !editorial ? this.store.getBotHead(this.city, owner, bot) : undefined;
     const home =
       botHead?.homeJobId && input.continueBot === true && !input.fromJob?.trim()
         ? this.store.getOwnedJob(this.city, owner, botHead.homeJobId)
@@ -2893,7 +2890,6 @@ export class AgentRunner {
       this.store.upsertBotHead({
         city: this.city,
         owner,
-        asker,
         bot,
         ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
         ...(bgTrigger?.incrementUnreadOnStart ? { unreadDelta: 1 } : {}),
@@ -3080,7 +3076,6 @@ export class AgentRunner {
         this.store.upsertBotHead({
           city: this.city,
           owner,
-          asker,
           bot,
           ...(input.continueBot === true || !botHead?.homeJobId ? { homeJobId: job.id } : {}),
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
@@ -3210,11 +3205,10 @@ export class AgentRunner {
     const explicitSoul = opts?.soul !== undefined ? opts.soul.trim() || undefined : undefined;
     const cleanSchemas = opts?.pluginSchemas !== undefined ? opts.pluginSchemas.trim() || undefined : undefined;
     if (job.bot && !editorial) {
-      const botHead = this.store.getBotHead(this.city, job.owner, job.bot, job.asker);
+      const botHead = this.store.getBotHead(this.city, job.owner, job.bot);
       this.store.upsertBotHead({
         city: this.city,
         owner: job.owner,
-        asker: job.asker,
         bot: job.bot,
         ...(opts?.soul !== undefined && botHead?.homeJobId === job.id ? { soul: explicitSoul ?? null } : {}),
         updatedAt: now,
@@ -3662,7 +3656,7 @@ export class AgentRunner {
   }
 
   get(asker: string, jobId: string, after = 0): { readonly job: AgentJobRow; readonly events: readonly AgentEventRow[] } {
-    const job = this.readableJob(asker, jobId);
+    const job = this.requireAccessible(asker, jobId);
     const events = this.store.eventsAfter(job.id, Math.max(0, Math.trunc(after)));
     return { job, events };
   }
@@ -3670,7 +3664,13 @@ export class AgentRunner {
   list(asker: string, limit = 20, requestedOwner?: string, bot?: string): readonly AgentJobRow[] {
     const ownerDid = resolveJobOwner(this.city, asker, requestedOwner, this.isCoordinator);
     const clamped = Math.max(1, Math.min(100, Math.trunc(limit)));
-    return this.store.listJobsForOwner(this.city, ownerDid, clamped, bot, isPersonalBotOwner(this.city, asker, asker, this.isCoordinator));
+    return this.store.listJobsForOwner(
+      this.city,
+      ownerDid,
+      clamped,
+      bot,
+      isPersonalBotOwner(this.city, asker, ownerDid, this.isCoordinator),
+    );
   }
 
   checkpointsList(asker: string, jobId: string): { readonly job: string; readonly checkpoints: readonly CheckpointRecord[] } {
@@ -3808,7 +3808,7 @@ export class AgentRunner {
       if (candidate.bot !== fromBot) throw new SvcFailure("bad", "Choose a task from the current Bot.");
       srcJob = candidate;
     } else {
-      const fromHead = this.store.getBotHead(this.city, owner, fromBot, asker);
+      const fromHead = this.store.getBotHead(this.city, owner, fromBot);
       if (fromHead?.homeJobId) {
         srcJob = this.store.getOwnedJob(this.city, owner, fromHead.homeJobId);
       }
@@ -3841,7 +3841,7 @@ export class AgentRunner {
     };
 
     return this.store.transaction(() => {
-      const target = this.store.getBotHead(this.city, owner, toBot, asker);
+      const target = this.store.getBotHead(this.city, owner, toBot);
       const home = target?.homeJobId ? this.store.getOwnedJob(this.city, owner, target.homeJobId) : undefined;
       const currentSource = srcJob ? this.requireAccessible(asker, srcJob.id) : undefined;
       const started = this.start(
@@ -4608,7 +4608,6 @@ export class AgentRunner {
           this.store.upsertBotHead({
             city: this.city,
             owner: postCkptJob.owner,
-            asker: postCkptJob.asker,
             bot: postCkptJob.bot,
             ...(finalText ? { lastSummary: finalText.slice(0, 280) } : {}),
             ...(unreadInc > 0 ? { unreadDelta: unreadInc } : {}),

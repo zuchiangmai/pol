@@ -123,15 +123,5 @@ export class AgentHandoffs {
       at,
     );
     this.touch(source.id, at);
-    if (state !== "running" && source.owner === source.city && this.store.getBotHead(source.city, source.owner, source.bot, source.asker)) {
-      this.store.upsertBotHead({
-        city: source.city,
-        owner: source.owner,
-        asker: source.asker,
-        bot: source.bot,
-        unreadDelta: 1,
-        updatedAt: at,
-      });
-    }
   }
 }

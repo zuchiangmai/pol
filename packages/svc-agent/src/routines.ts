@@ -430,7 +430,7 @@ export class RoutineScheduler {
   }
 
   private waitingJob(routine: AgentRoutineRow, asker: string): string | undefined {
-    const head = this.store.getBotHead(this.city, routine.owner, routine.bot, asker);
+    const head = this.store.getBotHead(this.city, routine.owner, routine.bot);
     const job = head?.homeJobId ? this.store.getOwnedJob(this.city, routine.owner, head.homeJobId) : undefined;
     return job?.state === "waiting_approval" ? job.id : undefined;
   }
