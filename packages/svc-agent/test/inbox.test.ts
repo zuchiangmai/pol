@@ -121,6 +121,174 @@ function mount(
   };
 }
 
+function memoryChat(root = workspace()) {
+  const owner = { asker, to: city };
+  const pass = { ...owner, holder: "guest", cap: "guest-pass" };
+  let call = 0;
+  let next: Record<string, string> | undefined;
+  const h = mount(root, () => {
+    if (!next) return {};
+    const fn = { name: "personal_memory", arguments: JSON.stringify(next) };
+    next = undefined;
+    return { calls: [{ id: `request-${++call}`, type: "function", function: fn }] };
+  });
+  const send = async (ask: string, input: Record<string, string>, ctx = owner) => {
+    next = input;
+    const job = String((await h.provider.call("start", { ...home, ask }, ctx)).job);
+    await h.runner.drain();
+    return job;
+  };
+  const propose = async (ask: string, input: Record<string, string>) => {
+    const job = await send(ask, input);
+    const reply = await h.provider.call("get", { job }, owner);
+    expect(reply).toMatchObject({ state: "waiting_approval", pending: { tool: "personal_memory" } });
+    const pending = h.store.getJob(job)?.pending;
+    if (!pending) throw new Error("Expected memory review");
+    return { job, callId: pending.callId, proposal: JSON.parse(pending.input) };
+  };
+  const answer = async ({ job, callId }: { job: string; callId: string }, allow: boolean) => {
+    await h.provider.call("approve", { job, callId, allow }, owner);
+    await h.runner.drain();
+  };
+  return {
+    ...h,
+    owner,
+    pass,
+    send,
+    propose,
+    answer,
+    memories: () => h.store.listMemories(city, asker, home.bot),
+    result: () => JSON.parse(h.toolOutputs.at(-1)?.split("\n").at(-1) ?? "null"),
+  };
+}
+
+test("personal memory in chat needs owner confirmation, explains its source and forgets only the reviewed opening", async () => {
+  const h = memoryChat();
+  const request = { action: "save", kind: "article", text: "Open with a question." };
+  const first = await h.propose("Start future articles with a question", request);
+  expect(first.proposal).toMatchObject(request);
+  expect(h.memories()).toEqual([]);
+  const approval = { job: first.job, callId: first.callId, allow: true };
+  await expect(h.provider.call("approve", approval, h.pass)).rejects.toMatchObject({ word: "deny" });
+  const input = JSON.stringify({ ...first.proposal, text: "Open with the main idea." });
+  await expect(h.provider.call("approve", { ...approval, input }, h.owner)).rejects.toMatchObject({ word: "bad" });
+  expect(h.memories()).toEqual([]);
+  await h.answer(first, true);
+  expect(h.result()).toMatchObject({ ok: true, action: "save" });
+  expect(h.memories()).toMatchObject([{ origin: "owner", kind: "article", text: request.text }]);
+  await expect(h.provider.call("approve", approval, h.owner)).rejects.toThrow();
+
+  const replacement = { ...request, text: "Open with a speaker example." };
+  const change = await h.propose("Use a speaker example instead", replacement);
+  expect(change.proposal).toMatchObject({ ...replacement, previous: request.text });
+  await h.answer(change, true);
+  expect(h.memories()).toMatchObject([{ id: first.proposal.id, kind: "article", text: replacement.text }]);
+
+  await h.provider.call("memory-save", { bot: "other", kind: "article", text: request.text }, h.owner);
+  await h.provider.call("memory-save", { bot: home.bot, kind: "profile", text: "Short replies" }, h.owner);
+  const before = h.memories();
+  await h.send("Why did you start that way?", { action: "recall", kind: "article" });
+  expect(h.result()).toMatchObject({
+    memories: [
+      {
+        id: first.proposal.id,
+        origin: "owner",
+        source: "confirmed in this chat",
+        text: replacement.text,
+        kind: "article",
+        updatedAt: expect.any(Number),
+      },
+    ],
+  });
+  expect(h.memories()).toEqual(before);
+  const forget = { action: "forget", kind: "article" };
+  const remove = await h.propose("Forget that opening", forget);
+  expect(remove.proposal).toMatchObject({ ...forget, text: replacement.text });
+  await h.answer(remove, false);
+  expect(h.memories()).toEqual(before);
+  await h.answer(await h.propose("Remove the opening now", forget), true);
+  expect(h.result()).toMatchObject({ ok: true, action: "forget" });
+  expect(h.memories()).toMatchObject([{ kind: "profile", text: "Short replies" }]);
+  expect(h.store.listMemories(city, asker, "other")).toMatchObject([{ text: request.text }]);
+  await h.send("Do I still have an opening?", { action: "recall", kind: "article" });
+  expect(h.result()).toMatchObject({ memories: [] });
+});
+
+test("memory results are private to the requesting turn and never copied into the approval history", async () => {
+  const h = memoryChat();
+  const note = { bot: home.bot, kind: "profile", topic: "Private", text: "A single-use lookup marker" };
+  const result = await h.provider.call("memory-save", note, h.owner);
+  const job = await h.send("What is my preference?", { action: "recall" });
+  expect(h.result().memories[0].text).toBe(note.text);
+  await h.send("Read preferences", { action: "recall" }, h.pass);
+  expect(h.toolOutputs.at(-1)).not.toContain(note.text);
+  const pending = await h.propose("Forget the note", { action: "forget", id: String(asObject(result.memory)?.id) });
+  expect(JSON.stringify(await h.provider.call("get", { job }, h.pass))).not.toContain(note.text);
+  await h.answer(pending, false);
+  expect(JSON.stringify(await h.provider.call("get", { job }, h.pass))).not.toContain(note.text);
+  await h.answer(await h.propose("Remove the note", { action: "forget", id: pending.proposal.id }), true);
+  await h.send("Is anything still there?", { action: "recall" });
+  expect(h.result().memories).toEqual([]);
+  expect(h.toolOutputs.at(-1)).not.toContain(note.text);
+});
+
+test("a proposal to create an opening expires if another client saves then removes it", async () => {
+  const h = memoryChat();
+  const pending = await h.propose("Use a question", { action: "save", kind: "article", text: "Open with a question." });
+  const entry = await h.provider.call("memory-save", { bot: home.bot, kind: "article", text: "Open with the main idea." }, h.owner);
+  await h.provider.call("memory-delete", { bot: home.bot, id: String(asObject(entry.memory)?.id) }, h.owner);
+  await expect(h.answer(pending, true)).rejects.toMatchObject({ word: "conflict" });
+  expect(h.memories()).toEqual([]);
+  await h.answer(pending, false);
+});
+
+test("a memory review survives a restart and delivers the owner's decision back to the assistant exactly once", async () => {
+  const root = workspace();
+  const first = memoryChat(root);
+  const request = { action: "save", kind: "article", text: "Open with a question." };
+  const review = await first.propose("Start with a question", request);
+  first.close();
+
+  const resumed = memoryChat(root);
+  const approval = { job: review.job, callId: review.callId, allow: true };
+  await expect(resumed.provider.call("approve", approval, resumed.pass)).rejects.toMatchObject({ word: "deny" });
+  expect(resumed.memories()).toEqual([]);
+  await resumed.answer(review, true);
+  expect(resumed.result()).toMatchObject({ ok: true, action: "save" });
+  expect(resumed.store.getJob(review.job)?.state).toBe("done");
+  expect(resumed.memories()).toMatchObject([{ id: review.proposal.id, text: request.text, origin: "owner" }]);
+  await expect(resumed.provider.call("approve", approval, resumed.owner)).rejects.toThrow();
+  expect(resumed.store.eventsAfter(review.job, 0).filter((event) => event.kind === "approval_res")).toHaveLength(1);
+});
+
+test.each(["save", "forget"])("a stale chat %s cannot overwrite a newer preference from the panel", async (action) => {
+  const h = memoryChat();
+  const entry = { bot: home.bot, kind: "article", text: "Open with a question." };
+  await h.provider.call("memory-save", entry, h.owner);
+  const pending = await h.propose("Change my opening", {
+    action,
+    kind: "article",
+    ...(action === "save" && { text: "Open with the main idea." }),
+  });
+  await h.provider.call("memory-save", { ...entry, text: "Open with a speaker example." }, h.owner);
+  const newer = h.memories();
+  await expect(h.answer(pending, true)).rejects.toMatchObject({ word: "conflict" });
+  await h.answer(pending, false);
+  expect(h.memories()).toEqual(newer);
+});
+
+test("a delegated turn cannot recall private preferences or request approval to change them", async () => {
+  const h = memoryChat();
+  const note = { bot: home.bot, kind: "profile", topic: "Style", text: "Private style example" };
+  await h.provider.call("memory-save", note, h.owner);
+  const before = h.memories();
+  await h.send("List preferences", { action: "recall" }, h.pass);
+  expect(h.toolOutputs.join("\n")).not.toContain(note.text);
+  const job = await h.send("Change style", { action: "save", kind: "profile", topic: "Style", text: "Override" }, h.pass);
+  expect(h.store.getJob(job)?.state).not.toBe("waiting_approval");
+  expect(h.memories()).toEqual(before);
+});
+
 test("personal bots require current coordinator standing while independent app jobs remain available", async () => {
   let coordinator = true;
   const h = mount(
@@ -1986,6 +2154,8 @@ test("personal instructions distinguish chat notes and confirmed article prefere
   });
   expect(prompt).toContain("tests, quotes");
   expect(prompt).toContain("Article opening");
+  expect(prompt).toContain("pol_personal_memory");
+  expect(prompt).not.toContain("Memories > Add");
   expect(prompt).toContain("one-off");
   expect(prompt).not.toContain("Unrelated private example");
   expect(prompt.length).toBeLessThanOrEqual(3200);

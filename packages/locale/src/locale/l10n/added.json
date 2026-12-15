@@ -20414,6 +20414,24 @@
     {
       "s": "Save Draft",
       "ctx": "Garden"
+    },
+    {
+      "s": "Save Memory"
+    },
+    {
+      "s": "Update Memory"
+    },
+    {
+      "s": "Remove Memory"
+    },
+    {
+      "s": "Current"
+    },
+    {
+      "s": "Proposed"
+    },
+    {
+      "s": "Couldn’t confirm the change. If this request is still pending, cancel it and check Memories."
     }
   ]
 }

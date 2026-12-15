@@ -21,6 +21,8 @@ export function actionName(tool: string, t: DemosTranslator): string {
     case "pol_skill_save":
     case "skill_save":
       return t("Use this approach next time?");
+    case "personal_memory":
+      return t("Memory");
     case "routine_save":
       return t("Save a routine");
     case "sandbox_exec":

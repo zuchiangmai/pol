@@ -32,6 +32,7 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { bodyCid, Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
+import { personalMemoryTool } from "./chat-memory.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
 import {
   HostAttachmentStore,
@@ -124,6 +125,7 @@ export interface ToolRunContext {
   readonly readWebPage?: ReadWebPageFn;
   readonly searchWeb?: SearchWebFn;
   readonly is?: (asker: string | undefined, who: Who) => boolean;
+  readonly onRecall?: (input: Record<string, unknown>) => void;
   readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
   readonly onArticle?: (selection: string, request: ReturnType<typeof articleRequest>) => Promise<{ job: string; state: string }>;
@@ -358,6 +360,7 @@ export interface BuiltinToolOptions {
   readonly listServices?: (asker: string) => readonly ServiceSummary[];
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
+  readonly onRecall?: (input: Record<string, unknown>) => void;
   readonly onPlanUpdated?: (jobId: string, steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (jobId: string, deliverable: DeliverableItem) => Promise<void> | void;
   readonly onHandoff?: (req: HandoffToolRequest, ctx: ToolRunContext) => Promise<HandoffToolResult>;
@@ -2120,6 +2123,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     proposeDraft,
     ...createSandboxReads(opts),
     subagents,
+    personalMemoryTool,
     routineSaveTool,
     handoffToBotTool,
   ];

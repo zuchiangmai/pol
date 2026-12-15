@@ -477,7 +477,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       const resRec = parsedRes;
       if (tool !== "handoff_to_bot") collectCitationsFromResult(tool, resVal, citationByUrl, segmentCitationUrls);
 
-      const recordedInput = callId ? toolInputByCallId.get(callId) : undefined;
+      const recordedInput = callId && tool !== "personal_memory" ? toolInputByCallId.get(callId) : undefined;
 
       if (tool === "ask_owner" && resRec && typeof resRec.answer === "string" && resRec.answer.trim() !== "") {
         if (callId && completedQuestions.has(callId)) continue;
@@ -852,6 +852,7 @@ function pendingActivityLabel(events: DemosTaskDetail["events"], after: number):
       tool === "ask_owner" ||
       tool === "routine_save" ||
       tool === "skill_save" ||
+      tool === "personal_memory" ||
       tool === "memory_save" ||
       tool === "memory_remove" ||
       tool === "handoff_to_bot"

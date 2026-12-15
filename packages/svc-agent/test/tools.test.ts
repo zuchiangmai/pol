@@ -166,7 +166,7 @@ const HOST_TOOLS = [
   "call",
   "subagents",
 ];
-const BOT_TOOLS = ["routine_save", "handoff_to_bot"];
+const BOT_TOOLS = ["personal_memory", "routine_save", "handoff_to_bot"];
 
 function writeToolHarness(...writes: Array<{ readonly path: string; readonly content: string }>) {
   const requests: AgentChatRequest[] = [];

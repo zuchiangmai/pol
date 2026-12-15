@@ -24,6 +24,7 @@ import {
 import { BotAvatar } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { BotLibrary } from "./library.tsx";
+import { memoryKindLabel, openingLabel } from "./memory-review.tsx";
 import {
   botTitleOf,
   type DemosFace,
@@ -417,32 +418,6 @@ export function ConnectorsSheet({
       </div>
     </div>
   );
-}
-
-function memoryKindLabel(kind: DemosMemoryKind, t: DemosTranslator): string {
-  switch (kind) {
-    case "general":
-      return t("General");
-    case "profile":
-      return t("Personal preference");
-    case "project":
-      return t("Project");
-    case "article":
-      return t("Article opening");
-  }
-}
-
-function openingLabel(opening: string, t: DemosTranslator): string {
-  switch (opening) {
-    case "Open with a speaker example.":
-      return t("Open with a speaker example.");
-    case "Open with a question.":
-      return t("Open with a question.");
-    case "Open with the main idea.":
-      return t("Open with the main idea.");
-    default:
-      return opening;
-  }
 }
 
 function MemoryContent({ item, t }: { readonly item: DemosMemoryItem; readonly t: DemosTranslator }): ReactNode {
