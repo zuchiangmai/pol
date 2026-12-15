@@ -121,6 +121,127 @@ function mount(
   };
 }
 
+function memoryChat() {
+  const owner = { asker, to: city };
+  const pass = { ...owner, holder: "guest", cap: "guest-pass" };
+  let call = 0;
+  let next: Record<string, string> | undefined;
+  const h = mount(workspace(), () => {
+    if (!next) return {};
+    const fn = { name: "personal_memory", arguments: JSON.stringify(next) };
+    next = undefined;
+    return { calls: [{ id: `request-${++call}`, type: "function", function: fn }] };
+  });
+  const send = async (ask: string, input: Record<string, string>, ctx = owner) => {
+    next = input;
+    const job = String((await h.provider.call("start", { ...home, ask }, ctx)).job);
+    await h.runner.drain();
+    return job;
+  };
+  const propose = async (ask: string, input: Record<string, string>) => {
+    const job = await send(ask, input);
+    const reply = await h.provider.call("get", { job }, owner);
+    expect(reply).toMatchObject({ state: "waiting_approval", pending: { tool: "personal_memory" } });
+    const pending = h.store.getJob(job)?.pending;
+    if (!pending) throw new Error("Expected memory review");
+    return { job, callId: pending.callId, proposal: JSON.parse(pending.input) };
+  };
+  const answer = async ({ job, callId }: { job: string; callId: string }, allow: boolean) => {
+    await h.provider.call("approve", { job, callId, allow }, owner);
+    await h.runner.drain();
+  };
+  return {
+    ...h,
+    owner,
+    pass,
+    send,
+    propose,
+    answer,
+    memories: () => h.store.listMemories(city, asker, home.bot),
+    result: () => JSON.parse(h.toolOutputs.at(-1)?.split("\n").at(-1) ?? "null"),
+  };
+}
+
+test("personal memory in chat needs owner confirmation, explains its source and forgets only the reviewed opening", async () => {
+  const h = memoryChat();
+  const request = { action: "save", kind: "article", text: "Open with a question." };
+  const first = await h.propose("Start future articles with a question", request);
+  expect(first.proposal).toMatchObject(request);
+  expect(h.memories()).toEqual([]);
+  const approval = { job: first.job, callId: first.callId, allow: true };
+  await expect(h.provider.call("approve", approval, h.pass)).rejects.toMatchObject({ word: "deny" });
+  const input = JSON.stringify({ ...first.proposal, text: "Open with the main idea." });
+  await expect(h.provider.call("approve", { ...approval, input }, h.owner)).rejects.toMatchObject({ word: "bad" });
+  expect(h.memories()).toEqual([]);
+  await h.answer(first, true);
+  expect(h.result()).toMatchObject({ ok: true, action: "save" });
+  expect(h.memories()).toMatchObject([{ origin: "owner", kind: "article", text: request.text }]);
+  await expect(h.provider.call("approve", approval, h.owner)).rejects.toThrow();
+
+  const replacement = { ...request, text: "Open with a speaker example." };
+  const change = await h.propose("Use a speaker example instead", replacement);
+  expect(change.proposal).toMatchObject({ ...replacement, previous: request.text });
+  await h.answer(change, true);
+  expect(h.memories()).toMatchObject([{ id: first.proposal.id, kind: "article", text: replacement.text }]);
+
+  await h.provider.call("memory-save", { bot: "other", kind: "article", text: request.text }, h.owner);
+  await h.provider.call("memory-save", { bot: home.bot, kind: "profile", text: "Short replies" }, h.owner);
+  const before = h.memories();
+  await h.send("Why did you start that way?", { action: "recall", kind: "article" });
+  expect(h.result()).toMatchObject({
+    memories: [
+      {
+        id: first.proposal.id,
+        origin: "owner",
+        source: "confirmed in this chat",
+        text: replacement.text,
+        kind: "article",
+        updatedAt: expect.any(Number),
+      },
+    ],
+  });
+  expect(h.memories()).toEqual(before);
+  const forget = { action: "forget", kind: "article" };
+  const remove = await h.propose("Forget that opening", forget);
+  expect(remove.proposal).toMatchObject({ ...forget, text: replacement.text });
+  await h.answer(remove, false);
+  expect(h.memories()).toEqual(before);
+  await h.answer(await h.propose("Remove the opening now", forget), true);
+  expect(h.result()).toMatchObject({ ok: true, action: "forget" });
+  expect(h.memories()).toMatchObject([{ kind: "profile", text: "Short replies" }]);
+  expect(h.store.listMemories(city, asker, "other")).toMatchObject([{ text: request.text }]);
+  await h.send("Do I still have an opening?", { action: "recall", kind: "article" });
+  expect(h.result()).toMatchObject({ memories: [] });
+});
+
+test.each(["save", "forget"])("a stale chat %s cannot overwrite a newer preference from the panel", async (action) => {
+  const h = memoryChat();
+  const entry = { bot: home.bot, kind: "article", text: "Open with a question." };
+  await h.provider.call("memory-save", entry, h.owner);
+  const pending = await h.propose("Change my opening", {
+    action,
+    kind: "article",
+    ...(action === "save" && { text: "Open with the main idea." }),
+  });
+  await h.provider.call("memory-save", { ...entry, text: "Open with a speaker example." }, h.owner);
+  const newer = h.memories();
+  await expect(h.answer(pending, true)).rejects.toMatchObject({ word: "conflict" });
+  await h.answer(pending, false);
+  expect(h.memories()).toEqual(newer);
+});
+
+test("a delegated turn cannot recall private preferences or request approval to change them", async () => {
+  const h = memoryChat();
+  const note = { bot: home.bot, kind: "profile", topic: "Style", text: "Private style example" };
+  await h.provider.call("memory-save", note, h.owner);
+  const before = h.memories();
+  await h.send("List preferences", { action: "recall" }, h.pass);
+  expect(h.toolOutputs.join("\n")).not.toContain(note.text);
+  const job = await h.send("Change style", { action: "save", kind: "profile", topic: "Style", text: "Override" }, h.pass);
+  expect(h.store.getJob(job)?.state).not.toBe("waiting_approval");
+  expect(h.memories()).toEqual(before);
+});
+
 test("personal bots require current coordinator standing while independent app jobs remain available", async () => {
   let coordinator = true;
   const h = mount(
