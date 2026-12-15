@@ -2,12 +2,10 @@ import {
   hashCommandInput,
   type Infer,
   local,
-  RECAP_BOT,
   RECAP_TASK_PREFIX,
   type RecapArticleItem,
   type RecapSource,
   recapArticles,
-  recapDelay,
   recapSource,
   s,
 } from "@pol/app-kit";
@@ -118,15 +116,14 @@ export function visibleRevisions(drafts: readonly PostDraft[], receipts: Readonl
   });
 }
 
-function manualSource(data: string, pol: boolean) {
+function manualSource(data: string) {
   const source = recapSource(data);
-  if (!source || pol) return source;
+  if (!source) return undefined;
   const payload: unknown = JSON.parse(data);
   return Trigger.is(payload) && payload.manual ? source : undefined;
 }
 
 interface Expected {
-  readonly owner?: string;
   readonly bot?: string;
   readonly id?: string;
   readonly at?: number;
@@ -228,8 +225,8 @@ export function recapInbox(
     const known = new Set<string>();
     const wanted = new Map<string, Expected>();
     for (const r of opts.receipts().values()) {
-      if (r.city !== city || r.viewer !== viewer) continue;
-      if (r.pending && (r.owner === viewer || coordinator)) wanted.set(r.job, { id: r.version ?? r.recap, owner: r.owner ?? city });
+      if (r.city !== city || r.viewer !== viewer || r.owner !== viewer) continue;
+      if (r.pending) wanted.set(r.job, { id: r.version ?? r.recap });
       else {
         known.add(r.job);
         for (const job of r.retries ?? []) known.add(job);
@@ -238,45 +235,31 @@ export function recapInbox(
     if (requested && !known.has(requested) && !wanted.has(requested)) wanted.set(requested, {});
 
     if (scan && !requested) {
-      const scopes = coordinator ? [viewer, city] : [viewer];
-      const [lists, state] = await Promise.all([
-        Promise.all(
-          scopes.map(async (owner) => ({
-            owner,
-            result: await agent.call("list", { owner, limit: JOB_LIMIT }).catch(() => undefined),
-          })),
-        ),
-        coordinator ? agent.call("routine-list", { owner: city, bot: RECAP_BOT }).catch(() => undefined) : undefined,
-      ]);
+      const result = await agent.call("list", { owner: viewer, limit: JOB_LIMIT }).catch(() => undefined);
       if (!current()) return;
       const unchanged = new Map<string, number>();
-      const routine = state?.routines?.find((r) => r.owner === city && r.bot === RECAP_BOT && recapDelay(r.schedule) !== undefined);
-      const last = routine?.lastStatus === "done" ? routine.lastJob : undefined;
-      if (last && !known.has(last)) wanted.set(last, { owner: city, bot: RECAP_BOT, at: Number(routine?.lastRunAt ?? ctx.clock.now()) });
-      for (const { owner, result } of lists) {
-        for (const summary of result?.jobs ?? []) {
-          if (
-            summary.owner !== owner ||
-            !summary.bot ||
-            summary.state !== "done" ||
-            summary.profile !== "writing" ||
-            !summary.deliverableCount ||
-            summary.deliverableCount < 1 ||
-            wanted.get(summary.job)?.id ||
-            known.has(summary.job)
-          )
-            continue;
-          const at = Number(summary.updatedAt);
-          if (checked?.key === key && unrelated.get(summary.job) === at) {
-            unchanged.set(summary.job, at);
-            continue;
-          }
-          const id = summary.ask.startsWith(RECAP_TASK_PREFIX) ? summary.ask.slice(RECAP_TASK_PREFIX.length).split("]", 1)[0] : undefined;
-          wanted.set(summary.job, { owner, bot: summary.bot, at, ...(id ? { id } : {}) });
+      for (const summary of result?.jobs ?? []) {
+        if (
+          summary.owner !== viewer ||
+          !summary.bot ||
+          summary.state !== "done" ||
+          summary.profile !== "writing" ||
+          !summary.deliverableCount ||
+          summary.deliverableCount < 1 ||
+          wanted.get(summary.job)?.id ||
+          known.has(summary.job)
+        )
+          continue;
+        const at = Number(summary.updatedAt);
+        if (checked?.key === key && unrelated.get(summary.job) === at) {
+          unchanged.set(summary.job, at);
+          continue;
         }
+        const id = summary.ask.startsWith(RECAP_TASK_PREFIX) ? summary.ask.slice(RECAP_TASK_PREFIX.length).split("]", 1)[0] : undefined;
+        wanted.set(summary.job, { bot: summary.bot, at, ...(id ? { id } : {}) });
       }
       unrelated = unchanged;
-      if (lists.every(({ result }) => result)) checked = { key, until: ctx.clock.now() + REFRESH_MS };
+      if (result) checked = { key, until: ctx.clock.now() + REFRESH_MS };
     }
     for (const [job, expected] of wanted) {
       if (!current()) return;
@@ -290,8 +273,7 @@ export function recapInbox(
       if (
         result.job !== job ||
         !result.bot ||
-        (owner !== viewer && !(owner === city && coordinator)) ||
-        (expected.owner && owner !== expected.owner) ||
+        owner !== viewer ||
         (expected.bot && result.bot !== expected.bot) ||
         result.state !== "done" ||
         result.tainted !== false ||
@@ -299,8 +281,8 @@ export function recapInbox(
       )
         continue;
       const trigger = result.events.findLast((e) => e.kind === "routine");
-      const source = manualSource(trigger?.data ?? "", owner === city && result.bot === RECAP_BOT);
-      if (source?.reviewOnly && owner === viewer) {
+      const source = manualSource(trigger?.data ?? "");
+      if (source?.reviewOnly) {
         const done = result.events.findLast((e) => e.kind === "done");
         if (!coordinator || requested !== job || !done || !trigger || Number(done.seq) <= Number(trigger.seq)) continue;
         const proof: unknown = JSON.parse(done.data);
@@ -311,7 +293,7 @@ export function recapInbox(
       const articles = recapArticles(result.deliverables ?? [], source);
       if (!articles?.length) continue;
       const identity: string | undefined =
-        owner === viewer && articles.length === 1
+        articles.length === 1
           ? hashCommandInput({
               viewer,
               city,
