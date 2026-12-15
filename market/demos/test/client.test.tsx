@@ -764,6 +764,100 @@ test("coordinator opens one illustrated article without a fabricated second edit
   device.dispose();
 });
 
+async function openApprovalChat(device: ReturnType<typeof start>) {
+  seedCoordinatorRole(device);
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  const host = new Context();
+  root = host;
+  await host.use(ViewService);
+  await host.use(renderer);
+  await host.use(locale);
+  const frame = await framed(host);
+  await host.use(client);
+  await host.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  frame.open("demos");
+  return { model, frame };
+}
+
+test.each([
+  {
+    label: "Save Memory",
+    values: { kind: "profile", topic: "Replies", text: "Keep replies short." },
+    visible: ["Personal preference", "Replies", "Keep replies short."],
+    button: "Save",
+  },
+  {
+    label: "Update Memory",
+    values: { kind: "article", topic: "Article opening", previous: "Open with a question.", text: "Open with the main idea." },
+    visible: ["Article opening", "Current", "Open with a question.", "Proposed", "Open with the main idea."],
+    button: "Save",
+  },
+  {
+    label: "Remove Memory",
+    values: { action: "forget", kind: "project", topic: "Book", text: "Cite sources." },
+    visible: ["Project", "Book", "Cite sources."],
+    button: "Remove",
+  },
+  {
+    label: "Malformed opening",
+    values: { kind: "article", topic: "Article opening", text: "Unrecognized choice" },
+    visible: ["This action couldn’t be displayed."],
+    button: "Cancel",
+  },
+])("chat reviews a personal memory without exposing internal fields ($label)", async ({ label, values, visible, button }) => {
+  await applyLanguages(["en"]);
+  const base = { job: "chat", bot: "pol", owner: "did:zu:ada", role: "general" };
+  const approvals: Array<Readonly<Record<string, unknown>>> = [];
+  const pending = {
+    tool: "personal_memory",
+    callId: "memory-call",
+    input: JSON.stringify({ action: "save", id: "row-private", version: "hash-private", ...values }),
+  };
+  const device = start(demosApp, {
+    me: base.owner,
+    city: base.owner,
+    roles: ["coordinator"],
+    now: NOW,
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: [] };
+        if (call === "start") return { ...base, state: "queued" };
+        if (call === "approve") {
+          approvals.push(input);
+          return { job: base.job, state: "queued" };
+        }
+        if (call !== "get") return {};
+        return {
+          ...base,
+          steps: 1,
+          tokens: 20,
+          events: [{ seq: 1, at: NOW, kind: "user", data: '{"text":"Change the preference."}' }],
+          ...(approvals.length ? { state: "done", text: "Done." } : { state: "waiting_approval", pending }),
+        };
+      },
+    },
+  });
+  const { model, frame } = await openApprovalChat(device);
+  await model.commands.dispatch.run({ ask: "Change the preference." });
+  const card = await vi.waitFor(() => {
+    const review = frame.box.querySelector(".dm-action-box[data-control=permission]");
+    if (!review) throw new Error("Missing review");
+    return review;
+  });
+  expect(card.textContent).not.toMatch(/row-private|hash-private|personal_memory|Unrecognized choice/);
+  for (const text of visible) expect(card.textContent).toContain(text);
+  const buttons = [...card.querySelectorAll("button")].filter((el) => !el.disabled);
+  if (button !== "Cancel") expect(card.textContent).toContain(label);
+  expect(buttons.map((el) => el.textContent)).toEqual(button === "Cancel" ? ["Cancel"] : [button, "Cancel"]);
+  buttons[0]?.click();
+  await vi.waitFor(() => expect(approvals).toHaveLength(1));
+  expect(approvals[0]).toMatchObject({ callId: pending.callId, allow: button !== "Cancel" });
+  expect(approvals[0]?.input).toBeUndefined();
+  device.dispose();
+});
+
 test("publication review shows the destination and complete content and a partial sign-off keeps other actions available", async () => {
   await applyLanguages(["en"]);
   const approvals: Array<Readonly<Record<string, unknown>>> = [];
@@ -851,18 +945,7 @@ test("publication review shows the destination and complete content and a partia
       },
     },
   });
-  seedCoordinatorRole(device);
-  await device.settle();
-  const model = device.model<DemosModel>("demos");
-  const host = new Context();
-  root = host;
-  await host.use(ViewService);
-  await host.use(renderer);
-  await host.use(locale);
-  const frame = await framed(host);
-  await host.use(client);
-  await host.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
-  frame.open("demos");
+  const { model, frame } = await openApprovalChat(device);
   const { box } = frame;
   const permission = () => box.querySelector('[data-control="permission"]');
   const committed = () => box.querySelector('[data-control="actions"]')?.getAttribute("data-committed");

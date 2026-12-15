@@ -156,3 +156,15 @@ test("a replaced schedule never displays as a rejection, but an actual refusal i
     expect(kinds.includes("permission_card")).toBe(!revised);
   }
 });
+
+test("a declined memory change keeps its status without repeating private text or raw tool arguments", () => {
+  const task = chat("memory", 1, true);
+  const call = { tool: "personal_memory", callId: "suggestion" };
+  const events = [
+    ...task.events.slice(0, 1),
+    message(2, 2, "tool_call", { ...call, input: { action: "save", text: "Private note", title: "Internal title" } }),
+    message(3, 3, "tool_result", { ...call, result: { denied: true } }),
+  ];
+  const { turns } = projectChat({ ...task, events }, []);
+  expect(turns.at(-1)).toMatchObject({ kind: "permission_card", status: "denied", summary: "", title: "" });
+});

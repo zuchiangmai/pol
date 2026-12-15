@@ -36,6 +36,7 @@ import { chatTime, EventMessage, type MaterialAction, materialRequest } from "./
 import { chatWithEvents, deliverEvent, type EventNotice, type EventRow, linkedMessage } from "./event-rules.ts";
 import { Handoff, type HandoffTarget } from "./handoff.tsx";
 import { Markdown } from "./markdown.tsx";
+import { memoryReview } from "./memory-review.tsx";
 import { Message, UserText } from "./message-actions.tsx";
 
 import { RecoveryCard } from "./recovery-card.tsx";
@@ -714,6 +715,9 @@ export function HomeChatStage({
 
   const pendingTool = activeForCurrentBot?.pending?.tool;
   const pendingReview = activeForCurrentBot?.pending && parseEventJson(activeForCurrentBot.pending.input);
+  const isMemory = pendingTool === "personal_memory";
+  const memory = isMemory ? memoryReview(pendingReview, t) : undefined;
+  const review = isMemory ? memory?.content : pendingReview && <ReviewValue value={pendingReview} t={t} />;
   const publishes = pendingTool === "publish_city_notice" || pendingTool === "publish_city_archive";
   const { turns, rows } = useMemo(() => projectChat(activeForCurrentBot, snap.libraryTasks), [activeForCurrentBot, snap.libraryTasks]);
   const primary =
@@ -1368,10 +1372,10 @@ export function HomeChatStage({
               !question &&
               activeForCurrentBot.pending &&
               pendingTool !== "ask_owner" ? (
-                <section className="dm-action-box" data-control="permission" aria-label={t("Needs Your Input")}>
+                <section className="dm-action-box" data-control="permission" aria-label={memory?.title ?? t("Needs Your Input")}>
                   <div className="dm-action-head">
-                    <h3 className="dm-action-title">{t("Needs Your Input")}</h3>
-                    <span className="dm-badge">{actionName(pendingTool ?? "", t)}</span>
+                    <h3 className="dm-action-title">{memory?.title ?? t("Needs Your Input")}</h3>
+                    <span className="dm-badge">{memory?.badge ?? actionName(pendingTool ?? "", t)}</span>
                   </div>
                   {publishes ? (
                     <details>
@@ -1379,16 +1383,12 @@ export function HomeChatStage({
                       <span dir="auto">{snap.city}</span>
                     </details>
                   ) : null}
-                  {pendingReview ? (
-                    <ReviewValue value={pendingReview} t={t} />
-                  ) : (
-                    <p role="alert">{t("This action couldn’t be displayed. Ask the Bot to prepare it again.")}</p>
-                  )}
+                  {review ?? <p role="alert">{t("This action couldn’t be displayed. Ask the Bot to prepare it again.")}</p>}
                   <div className="dm-acts">
                     <Button
                       type="button"
-                      variant="primary"
-                      disabled={snap.busy || snap.mode !== "agent" || !pendingReview}
+                      variant={memory?.remove ? "danger" : "primary"}
+                      disabled={snap.busy || snap.mode !== "agent" || !review}
                       onClick={() =>
                         void answer({
                           job: activeForCurrentBot.job,
@@ -1398,7 +1398,7 @@ export function HomeChatStage({
                         })
                       }
                     >
-                      {t("Approve")}
+                      {isMemory ? (memory?.remove ? t("Remove") : t("Save")) : t("Approve")}
                     </Button>
                     <Button
                       type="button"
@@ -1413,7 +1413,7 @@ export function HomeChatStage({
                         })
                       }
                     >
-                      {t("Deny")}
+                      {isMemory ? t("Cancel") : t("Deny")}
                     </Button>
                   </div>
                 </section>

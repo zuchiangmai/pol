@@ -20414,6 +20414,21 @@
     {
       "s": "Save Draft",
       "ctx": "Garden"
+    },
+    {
+      "s": "Save Memory"
+    },
+    {
+      "s": "Update Memory"
+    },
+    {
+      "s": "Remove Memory"
+    },
+    {
+      "s": "Current"
+    },
+    {
+      "s": "Proposed"
     }
   ]
 }
