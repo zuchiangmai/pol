@@ -439,7 +439,7 @@ interface LocalState {
   readonly replyErrors: Readonly<Record<string, string>>;
 }
 
-export function postStudio(ctx: PostCtx): PostModel {
+export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
   const initialCity = ctx.city.now().did;
   const sharedCalendar = domainCalendarOf(ctx["domain.events"]);
   const calendarSource = sharedCalendar ?? cell<DomainCalendarSnap>({ ready: true, happenings: [] });
@@ -1078,6 +1078,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     const rest = localCell.getSnapshot().drafts.filter((d) => d.id !== cleaned.id);
     updateLocal({ drafts: sortDrafts([cleaned, ...rest]) });
     await DraftStore.put(ctx.data, cleaned.id, storedDraft(cleaned));
+    if (cleaned.id.startsWith("recap-")) afterEdit?.();
   };
 
   const removeDraftLocal = async (draftId: string): Promise<void> => {
@@ -1089,6 +1090,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     }
     updateLocal({ drafts: sortDrafts(next) });
     await ctx.data.remove("post/draft", draftId);
+    if (draftId.startsWith("recap-")) afterEdit?.();
     if (freshSeed) {
       await DraftStore.put(ctx.data, freshSeed.id, storedDraft(freshSeed));
     }

@@ -80,6 +80,10 @@ test("follow-ups load recent event and draft titles afresh without copying conve
   const deleted = await projectContext(first, deps);
   expect(deleted).toContain("unknown");
   expect(deleted).not.toMatch(/Opening workshop|New workshop|Renamed|Outdated/);
+  deps.draft.mockClear().mockResolvedValue("Revoked draft");
+  deps.get.mockResolvedValueOnce({ ...remote, deliverables: [] });
+  expect(await projectContext(first, deps)).not.toContain("Revoked draft");
+  expect(deps.draft).not.toHaveBeenCalled();
 });
 
 test("removed, revoked, foreign, unavailable and tainted tasks cannot reveal a title or fall back to cached results", async () => {

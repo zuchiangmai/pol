@@ -2349,6 +2349,8 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     "pass",
     "say-pass",
     "say-private",
+    "say-styles",
+    "styles",
     "approve-pass",
     "steer-pass",
     "start-pass",
@@ -2551,6 +2553,9 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           plugins: ["archive", "post", "events"],
           uses: ["blobs", "vision", "records"],
           ...(personal ? { bot: "pol", owner: RESIDENT } : {}),
+          ...(["styles", "pass", "steer-pass", "start-pass", "approve-pass"].includes(mode)
+            ? { articleStyles: ["question", "headings", "quotes"] }
+            : {}),
         },
         mode === "pass" ? pass : owner,
       );
@@ -2566,7 +2571,11 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         await provider.call("restore", { job, seq: snapshot.seq, ask: "New private Post" }, pass);
         await runner.drain();
       } else if (followUp) {
-        await provider.call("say", { job, text: "New private Post" }, mode === "say-pass" ? pass : owner);
+        await provider.call(
+          "say",
+          { job, text: "New private Post", ...(mode !== "say-private" ? { articleStyles: ["idea", "short-paragraphs"] } : {}) },
+          mode === "say-pass" ? pass : owner,
+        );
         await runner.drain();
       }
       if (confirm) {
@@ -2607,12 +2616,16 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         if (mode === "child-pass") expect(articlePrompts.length).toBeGreaterThan(1);
         for (const [index, prompt] of articlePrompts.entries()) {
           expect(prompt).not.toMatch(/Private user fact|Private title|Private skill|Open with a speaker example/);
-          if (mode === "private" || mode === "say-private" || (mode === "child-pass" && index === 0)) {
+          if (mode === "styles" || mode === "say-styles") {
+            expect(prompt).toContain(mode === "styles" ? "a question" : "the main idea");
+            expect(prompt).toContain(mode === "styles" ? "section headings" : "short paragraphs");
+            expect(prompt).not.toContain("an example from the speaker");
+          } else if (mode === "private" || mode === "say-private" || (mode === "child-pass" && index === 0)) {
             expect(prompt).toContain("Preferred opening");
             expect(prompt).toContain("an example from the speaker");
             expect(prompt).toContain("current brief takes precedence");
           } else {
-            expect(prompt).not.toContain("Preferred opening");
+            expect(prompt).not.toMatch(/Preferred opening|section headings|Prefer short paragraphs/);
           }
         }
         expect(JSON.parse(child?.deliverables[0]?.body ?? "{}")).toMatchObject({

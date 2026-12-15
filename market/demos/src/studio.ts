@@ -42,6 +42,7 @@ import { eventSource } from "./event-calendar.ts";
 import { gardenActions, gardenAttachments, gardenBlobs, isGardenSite } from "./garden.ts";
 import { handoffTurns, hasPendingHandoff } from "./handoffs.ts";
 import { clearPreviousHistory, currentHistory } from "./history.ts";
+import { createLearning } from "./learning.ts";
 import type { StudyProject } from "./learning-types.ts";
 import { libraryItems, libraryKey, MAX_LIBRARY_STARS } from "./library.ts";
 import {
@@ -439,6 +440,31 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     return filtered;
   };
 
+  const allTasks = () => visibleTasks(localState.getSnapshot(), state.getSnapshot().me);
+  const learning = createLearning(
+    ctx,
+    (): DemosSnapshot => state.getSnapshot(),
+    allTasks,
+    (switched) => {
+      if (disposed) return;
+      if (!switched) {
+        updateLocal({});
+        return;
+      }
+      const snap = state.getSnapshot();
+      const active = allTasks().find((t) => t.bot === snap.activeBot.id && inChat(t) !== false && matches(t, snap.city ?? "", snap.me));
+      updateLocal(active ? { activeJobId: active.job, clearError: true } : { clearActiveJob: true, clearError: true });
+    },
+  );
+  function matches(task: DemosTaskDetail, city: string, owner: string) {
+    const id = learning.current(city, owner, task.bot);
+    return jobGrants.get(task.job)?.projectId === id;
+  }
+  function rememberProject(job: string, projectId?: string) {
+    if (!projectId || !/^[a-f0-9]{24}$/.test(projectId)) return;
+    const previous = jobGrants.get(job);
+    jobGrants.set(job, { plugins: previous?.plugins ?? [], home: false, projectId });
+  }
   const taskRecord = (task: DemosTaskDetail, cityDid: string) => {
     const grants = jobGrants.get(task.job);
     return {
@@ -472,6 +498,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (persist) {
       await ctx.data.write(TASKS_STORE_TYPE, task.job, taskRecord(task, auth.cityDid)).catch(() => {});
     }
+    learning.observed(task);
     void ensureDeliverablePluginsDescribed(task.deliverables);
   };
 
@@ -577,6 +604,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const loadedBotOrder =
       savedConnectors && Array.isArray(savedConnectors.botOrder) ? cleanBotIdList(savedConnectors.botOrder) : cur.botOrder;
 
+    learning.load(deviceBotRows, cityDid, me);
     const nextDeviceRemovals = new Set<string>();
     const nextPersonalBots = new Map<string, Map<string, DemosPersonalBotRecord>>();
     for (const row of deviceBotRows) {
@@ -658,7 +686,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const activeOwner = me;
 
     const eventReminders = local.reminders.get(reminderKey(cityDid, me));
-    const visibleDetails = visibleTasks(local, me);
+    const allDetails = visibleTasks(local, me);
+    const visibleDetails = allDetails.filter((task) => matches(task, cityDid, me));
     const removedHere = (id: string) => local.deviceRemovals.size > 0 && local.deviceRemovals.has(botRemovalKey(cityDid, me, id));
     const { bots, deletedBots, managedBotIds } = projectPersonalBotRoster(
       [...(local.personalBots.get(personalBotScopeKey(cityDid, me))?.values() ?? [])],
@@ -677,11 +706,24 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const matchedBot = local.activeBotId !== undefined ? bots.find((b) => b.id === local.activeBotId) : (defaultVisibleBot ?? bots[0]);
     const activeBot: DemosBot = matchedBot ?? defaultVisibleBot ?? bots[0] ?? FALLBACK_BOT;
 
+    const grants = resolveBotConnectedPlugins(activeBot, local.plugins, local.disabledPlugins);
+    const study = learning.view(
+      cityDid,
+      me,
+      activeBot.id,
+      allDetails.filter((task) => !jobGrants.get(task.job)?.projectId || matches(task, cityDid, me)),
+      grants.includes("archive") && grants.includes("post"),
+    );
     const chatDetails = visibleDetails.filter((task) => inChat(task) !== false);
     const tasks = chatDetails.map(toSummary);
     const selected = local.activeJobId !== undefined ? visibleDetails.find((t) => t.job === local.activeJobId) : undefined;
+    const currentChat = chatDetails.find((task) => task.bot === activeBot.id && !task.events.some((e) => e.kind === "routine"));
     const active =
-      selected && inChat(selected) === false ? chatDetails.find((task) => task.bot === activeBot.id && inChat(task) === true) : selected;
+      selected && inChat(selected) === false
+        ? chatDetails.find((task) => task.bot === activeBot.id && inChat(task) === true)
+        : study.current && (!selected || selected.events.some((e) => e.kind === "routine"))
+          ? (currentChat ?? selected)
+          : selected;
 
     const statusRecord: Record<string, DemosBotStatus> = Object.create(null);
     const memories: DemosMemoryItem[] = [];
@@ -690,7 +732,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const botJobs = chatDetails.filter((t) => t.bot === bot.id);
       const latestJob = botJobs[0];
       const useRemote =
+        !learning.current(cityDid, me, bot.id) &&
         remoteStatus?.job &&
+        !jobGrants.get(remoteStatus.job)?.projectId &&
         !local.deletedJobs.has(remoteStatus.job) &&
         (hasOpenTask(remoteStatus.state) || !latestJob || (!hasOpenTask(latestJob.state) && remoteStatus.updatedAt > latestJob.updatedAt));
       const head = useRemote ? remoteStatus : latestJob;
@@ -746,6 +790,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       canManageCity,
       scope: "self",
       activeBot,
+      ...(bots.includes(activeBot) ? { learning: study } : {}),
       bots,
       deletedBots,
       managedBotIds,
@@ -848,7 +893,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const current = localState.getSnapshot().byJob;
       const latest = current.get(task.job);
       if (!latest || !verifiedArticle(latest) || !canReceiveInPost(state.getSnapshot(), latest) || !sameArticle(task, latest)) return;
-      updateLocal({ byJob: new Map(current).set(task.job, { ...latest, postDraftId: result.data.draftId }) });
+      const delivered = { ...latest, postDraftId: result.data.draftId };
+      await upsertTask(delivered);
     } finally {
       pendingDrafts.delete(key);
     }
@@ -878,6 +924,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         ? { ...fresh, postDraftId: existing.postDraftId }
         : fresh;
     const revision = revisionId;
+    rememberProject(jobId, remote.projectId);
+    const project = jobGrants.get(jobId)?.projectId;
+    if (project) for (const child of childDrafts(detail)) rememberProject(child, project);
     await upsertTask(detail, true);
     if (revision !== revisionId || disposed) return detail;
     if (remote.profile === "writing") void receiveInPost(detail);
@@ -1058,7 +1107,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (disposed || session !== revisionId || !current() || localState.getSnapshot().deletedJobs.has(jobId)) return undefined;
       const newer = localState.getSnapshot().byJob.get(jobId);
       const detail = newer ?? (await applyRemoteSnapshot(jobId, snap, false));
-      if (activate && revision === selectionRevision) {
+      if (activate && revision === selectionRevision && matches(detail, state.getSnapshot().city ?? "", detail.owner)) {
         updateLocal({ activeJobId: detail.job, activeBotId: detail.bot, scope: detail.scope });
       }
       const lastSeq = lastPositiveSeq(detail.events);
@@ -1078,16 +1127,19 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const open = async (jobId: string, output?: string): Promise<DemosTaskDetail | undefined> => {
     const auth = requireMember();
     if (!auth.ok) return undefined;
-    const allowedOwner = (owner: string): boolean => owner === auth.me;
+    const allowed = (task: DemosTaskDetail) => task.owner === auth.me && matches(task, auth.cityDid, auth.me);
+    const known = localState.getSnapshot().byJob.get(jobId);
+    if (known && !allowed(known)) return;
     if (output === undefined) {
       const detail = await openTask(jobId, true);
-      if (detail && allowedOwner(detail.owner)) void syncMemories(detail.bot);
+      if (!detail || !allowed(detail)) return;
+      void syncMemories(detail.bot);
       return detail;
     }
     if (!output || localState.getSnapshot().deletedJobs.has(jobId)) return undefined;
     const cached = localState.getSnapshot().byJob.get(jobId);
     if (cached?.deliverables.some((item) => item.id === output)) {
-      return allowedOwner(cached.owner) && inChat(cached) !== false ? cached : undefined;
+      return allowed(cached) && inChat(cached) !== false ? cached : undefined;
     }
     const agent = ctx["svc.agent"];
     if (!agent) return undefined;
@@ -1104,7 +1156,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         return undefined;
       const updated = localState.getSnapshot().byJob.get(jobId);
       const task = updated && updated !== cached ? updated : await applyRemoteSnapshot(jobId, remote, false);
-      return task.owner === current.me && task.scope === "self" && inChat(task) !== false ? task : undefined;
+      return allowed(task) && task.scope === "self" && inChat(task) !== false ? task : undefined;
     } catch {
       return undefined;
     }
@@ -1138,6 +1190,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
       for (const j of res.jobs) {
         if (j.owner !== owner || deletedSet.has(j.job) || (typeof j.bot === "string" && RETIRED_PRESET_BOT_IDS.has(j.bot))) continue;
+        rememberProject(j.job, j.projectId);
         const merged = mergeListedJobSummary({
           summary: j,
           existing: curMap.get(j.job),
@@ -1161,7 +1214,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const nextActiveJob =
         curSnap.activeJobId === undefined
           ? [...curMap.values()]
-              .filter((t) => t.bot === state.getSnapshot().activeBot.id && t.owner === owner && (t.summaryOnly || inChat(t) !== false))
+              .filter(
+                (t) =>
+                  t.bot === state.getSnapshot().activeBot.id &&
+                  t.owner === owner &&
+                  matches(t, cityDid, owner) &&
+                  (t.summaryOnly || inChat(t) !== false),
+              )
               .sort((a, b) => b.updatedAt - a.updatedAt)[0]?.job
           : undefined;
       updateLocal({
@@ -1409,9 +1468,17 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             readJobs.add(job);
             return agent.call("get", { job, after: 0 });
           },
-          draft: async (job) => {
+          draft: async (job, remote) => {
             const task = localState.getSnapshot().byJob.get(job);
-            if (task && canReceiveInPost(state.getSnapshot(), task)) return learning.draftTitle(job);
+            if (!task?.postDraftId || !canReceiveInPost(state.getSnapshot(), task)) return;
+            const live = mergeRemoteTaskSnapshot({ jobId: job, remote, cityDid: city, now: ctx.clock.now(), appendEvents: false });
+            if (
+              verifiedArticle(live) &&
+              sameArticle(task, live) &&
+              task.events.findLast((item) => item.kind === "routine")?.data ===
+                live.events.findLast((item) => item.kind === "routine")?.data
+            )
+              return learning.draftTitle(job);
           },
           event: (ref) => {
             const view = state.getSnapshot();
@@ -1470,7 +1537,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const existingForBot =
       options.fromJob === undefined && continueBotFlag
         ? [...curLocal.byJob.values()]
-            .filter((t) => t.bot === botId && t.owner === owner && !t.job.startsWith("__optimistic_"))
+            .filter((t) => t.bot === botId && t.owner === owner && !jobGrants.get(t.job)?.projectId && !t.job.startsWith("__optimistic_"))
             .sort((a, b) => b.updatedAt - a.updatedAt)[0]
         : undefined;
     const isBotTainted =
@@ -1517,6 +1584,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       };
       const nextByJob = new Map(curLocal.byJob);
       nextByJob.set(optimisticJobId, optimisticTask);
+      if (project) jobGrants.set(optimisticJobId, { home: false, plugins: [], projectId: project.id });
       updateLocal({ busy: true, byJob: nextByJob, activeBotId: botId, activeJobId: optimisticJobId, clearError: true });
     } else {
       updateLocal({ busy: true, ...(selected ? { activeBotId: botId, clearError: true } : {}) });
@@ -1527,6 +1595,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const nowLocal = localState.getSnapshot();
       const nextByJob = new Map(nowLocal.byJob);
       const had = nextByJob.delete(optimisticJobId);
+      jobGrants.delete(optimisticJobId);
       const wasActive = nowLocal.activeJobId === optimisticJobId;
       if (!had && !wasActive) return;
       updateLocal({
@@ -1644,7 +1713,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       cleanupOptimistic(false);
       jobGrants.set(started.job, { plugins: effectivePlugins, home: continueBotFlag, ...(project ? { projectId: project.id } : {}) });
       if (project) await learning.linkTask(project.id, started.job);
-      if (settings.articleStyles.length && identity === personalBotScopeKey(auth.cityDid, auth.me))
+      if (settings.articleStyles.length && sameProject() && identity === personalBotScopeKey(auth.cityDid, auth.me))
         await learning.sent(botId, started.job, settings.articleStyles);
       if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) throw new Error("This conversation is unavailable.");
       const existingSameJob = localState.getSnapshot().byJob.get(started.job);
@@ -2197,7 +2266,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             }
           : {}),
       });
-      if (!disposed && settings.articleStyles.length && identity === personalBotScopeKey(auth.cityDid, auth.me))
+      if (!disposed && settings.articleStyles.length && canContinueTask(target) && identity === personalBotScopeKey(auth.cityDid, auth.me))
         await learning.sent(target.bot, target.job, settings.articleStyles);
       if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) return changedTask();
       if (!disposed && res.job !== target.job) {
@@ -2333,6 +2402,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
     const task = resolveTargetTask(targetId) ?? (await openTask(targetId, false));
     if (!task || grantsNarrowed(task)) return changedGrants();
+    if (!canContinueTask(task)) return changedTask();
     const revision = selectionRevision;
     updateLocal({ busy: true, clearError: true });
     try {
@@ -2832,6 +2902,52 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     };
   }, "demos.lifecycle");
 
+  ctx.effect(() => {
+    let generation = 0;
+    let previous = "";
+    const schedule = () => {
+      const pending = ++generation;
+      const view = state.getSnapshot().learning;
+      if (!view?.enabled || !view.sources.some((source) => source.included)) return;
+      void (ctx.clock.pause?.(800) ?? Promise.resolve())
+        .then(() => {
+          if (disposed || pending !== generation) return;
+          const current = state.getSnapshot().learning;
+          if (current?.enabled && current.bot === view.bot && current.current === view.current)
+            return learning.change({ bot: current.bot, revision: current.revision, type: "refresh" });
+        })
+        .catch(() => {});
+    };
+    const watch = () => {
+      const snap = state.getSnapshot(),
+        study = snap.learning;
+      const key = study
+        ? JSON.stringify([
+            snap.city,
+            snap.me,
+            study.bot,
+            study.current,
+            study.enabled,
+            study.sources
+              .filter((s) => s.included)
+              .map((s) => s.job)
+              .sort(),
+          ])
+        : "";
+      if (key === previous) return;
+      previous = key;
+      schedule();
+    };
+    const post = ctx["domain.post"];
+    const stopEdits = post && "edits" in post ? post.edits?.subscribe(schedule) : undefined;
+    const stop = state.subscribe(watch);
+    watch();
+    return () => {
+      generation++;
+      stopEdits?.();
+      stop();
+    };
+  }, "demos.review");
   const commands = demosCommands(
     {
       ensureReady,
@@ -2843,7 +2959,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       snapshot: () => state.getSnapshot(),
       search(query, bot) {
         const snap = state.getSnapshot();
-        return searchMessages(snap, visibleTasks(localState.getSnapshot(), snap.me), query, bot);
+        return searchMessages(
+          snap,
+          allTasks().filter((t) => matches(t, snap.city ?? "", snap.me)),
+          query,
+          bot,
+        );
       },
       listPlugins,
       saveBot,
@@ -2885,6 +3006,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   return {
     sources: { state, searchStatus, calendar },
+    learning: learning.change,
     commands,
   };
 }

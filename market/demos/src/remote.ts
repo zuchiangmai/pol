@@ -13,6 +13,7 @@ import {
 import { parseCheckpointList, parseDeliverableList, parsePending, parsePlanList, parseQuestion } from "./storage.ts";
 
 export interface RemoteAgentGetPayload {
+  readonly projectId?: string;
   readonly profile?: string;
   readonly job?: string;
   readonly bot?: string;

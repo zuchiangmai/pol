@@ -16,7 +16,7 @@ interface ProjectSources {
   readonly bot: string;
   readonly readable: (job: string) => boolean;
   readonly get: (job: string) => Promise<RemoteAgentGetPayload | undefined>;
-  readonly draft: (job: string) => Promise<string | undefined>;
+  readonly draft: (job: string, live: RemoteAgentGetPayload) => Promise<string | undefined>;
   readonly event: (ref: string) => string | undefined;
 }
 
@@ -35,9 +35,20 @@ export async function projectContext(project: StudyProject, sources: ProjectSour
     recent.map(async (job) => {
       if (!sources.readable(job)) return "unknown";
       const live = await sources.get(job).catch(() => undefined);
-      if (!live || live.job !== job || live.owner !== sources.owner || live.bot !== sources.bot || live.tainted || !sources.readable(job))
+      if (
+        !live ||
+        live.job !== job ||
+        (live.projectId && live.projectId !== project.id) ||
+        live.owner !== sources.owner ||
+        live.bot !== sources.bot ||
+        live.tainted ||
+        !sources.readable(job)
+      )
         return "unknown";
-      const draft = live.state === "done" ? await sources.draft(job).catch(() => undefined) : undefined;
+      const draft =
+        live.state === "done" && live.deliverables?.some((item) => item.kind === "post_article")
+          ? await sources.draft(job, live).catch(() => undefined)
+          : undefined;
       if (!sources.readable(job)) return "unknown";
       const trigger = live.events.findLast((event) => event.kind === "routine");
       const ref = trigger && recapSource(trigger.data)?.event;
@@ -52,7 +63,8 @@ export async function projectContext(project: StudyProject, sources: ProjectSour
       };
     }),
   );
-  const payload = { id: limit(project.id, 64), title: limit(project.title, 80), brief: limit(project.brief, 320), tasks };
+  const payload = { id: limit(project.id, 64), title: limit(project.title, 80), brief: limit(project.brief, 600), tasks };
   while (tasks.length && utf8(JSON.stringify(payload)).byteLength > 4096) tasks.pop();
+  if (utf8(JSON.stringify(payload)).byteLength > 4096) payload.brief = limit(project.brief, 320);
   return JSON.stringify(payload);
 }

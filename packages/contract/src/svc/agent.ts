@@ -129,6 +129,7 @@ const SUMMARY_SHAPE = {
   req: ["job", "state", "ask", "steps", "tokens", "createdAt", "updatedAt"],
   fields: {
     job: { type: "string" },
+    projectId: { type: "string", doc: "Opaque project identifier for routing personal conversations and drafts." },
     bot: { type: "string" },
     owner: { type: "string" },
     holder: { type: "string" },
@@ -218,6 +219,11 @@ const BOT_STATUS_SHAPE = {
   },
 } as const satisfies FieldShape;
 
+const TURN_CONTEXT = {
+  articleStyles: { type: "list", items: { type: "string" }, doc: "Optional owner-selected writing styles for a personal article." },
+  projectContext: { type: "string", doc: "Optional selected project summary for this request only, up to 4096 UTF-8 bytes." },
+} as const;
+
 const UI_LANG = { type: "string", doc: "Optional UI language tag for replies when no conversation language is available." } as const;
 
 export const description = service({
@@ -235,6 +241,7 @@ export const description = service({
           id: { type: "string", doc: "Optional client-chosen idempotency key." },
           bot: { type: "string", doc: "Optional persistent Demos bot identifier." },
           soul: { type: "string", doc: "Optional system-layer bot persona and standing rules." },
+          ...TURN_CONTEXT,
           continueBot: { type: "boolean", doc: "Continue or seed workspace and history from this bot's persistent Home Session." },
           owner: { type: "string", doc: "Optional owner DID (defaults to caller; city DID requires coordinator role)." },
           role: { type: "string", doc: "Optional specialist role: general, editor, curator, or clerk." },
@@ -292,6 +299,7 @@ export const description = service({
         req: ["job", "state", "steps", "tokens", "events"],
         fields: {
           job: { type: "string" },
+          projectId: { type: "string", doc: "Opaque project identifier for routing personal conversations and drafts." },
           bot: { type: "string" },
           owner: { type: "string" },
           holder: { type: "string" },
@@ -350,6 +358,7 @@ export const description = service({
         fields: {
           job: { type: "string" },
           text: { type: "string" },
+          ...TURN_CONTEXT,
           uiLang: UI_LANG,
           attachments: { type: "list", items: ATTACHMENT_SHAPE, doc: "Optional follow-up files staged into /workspace/inputs/." },
           soul: { type: "string", doc: "Optional updated system-layer bot persona." },

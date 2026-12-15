@@ -1,8 +1,7 @@
 import { hashCommandInput, type Infer, recapArticles, recapProse, recapSource, s } from "@pol/app-kit";
+import type { WritingRule } from "./learning-types.ts";
 import type { DemosTaskDetail } from "./model.ts";
 import { verifiedArticle } from "./recap-delivery.ts";
-
-export type WritingRule = "question" | "example" | "idea" | "headings" | "short-paragraphs" | "quotes";
 
 export interface WritingSample {
   readonly event: string;
