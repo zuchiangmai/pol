@@ -2505,7 +2505,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           article: { language: "zh-Hans", subtitleLanguages: ["en", "th"] },
           recap: { event, reviewOnly: true },
         });
-        expect(store.getBotHead(CITY, RESIDENT, "pol", RESIDENT)?.homeJobId).toEqual(job);
+        expect(store.getBotHead(CITY, RESIDENT, "pol")?.homeJobId).toEqual(job);
         return;
       }
       expect(res?.result?.staged?.deckPath).toBe("/workspace/inputs/deck.pptx");
