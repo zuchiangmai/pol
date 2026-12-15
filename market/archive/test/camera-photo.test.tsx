@@ -371,6 +371,7 @@ test("dropping IMG_0042.CR3 and IMG_0043.HIF with empty MIME onto an archive eve
     card: async () => ({}),
     readFile: async () => undefined,
     loadTapes: async () => {},
+    loadSearchTranscripts: () => {},
     loadReports: async () => {},
     design: async () => ({ items: [] }),
   });

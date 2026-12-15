@@ -160,10 +160,45 @@ test("a public deck cannot reveal a private recording through a range, export, o
   device.seed(ADA, { type: "arc/deck", key: "deck", to: CITY, body: { title: "Slides", pages: 1, files: [], take: takeRef } });
   expect(await api.commands.index.run({})).toMatchObject({ ok: true, data: { count: 1, items: [{ ref: deck }] } });
   expect(await api.commands.readRange.run({ ref: deck, part: "transcript" })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(await api.commands.search.run({ query: "Hello", quick: true })).toMatchObject({ ok: true, data: { lines: [] } });
+  await device.settle();
   expect(reads).toEqual([]);
   await api.loadTapes([takeRef]);
   expect(await api.commands.exportTranscript.run({ id: takeRef })).toMatchObject({ ok: false, error: { code: "forbidden" } });
   expect(await api.commands.search.run({ query: "Hello" })).toMatchObject({ ok: true, data: { lines: [] } });
+});
+
+test("quick search returns titles while a transcript is pending and publishes the lines when it arrives", async ({ onTestFinished }) => {
+  const { device, api, reads, settle } = open();
+  onTestFinished(() => device.dispose());
+  device.seed(ADA, { type: "tape/take", key: KEY, to: CITY, body: take });
+  await settle();
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  onTestFinished(release);
+  const read = device.ctx.files.read;
+  device.ctx.files.read = async (cid) => {
+    const bytes = read(cid);
+    if (cid === text.cid) await gate;
+    return bytes;
+  };
+  const source = api.sources.archive;
+  const snapshots: Archive[] = [];
+  onTestFinished(source.subscribe(() => snapshots.push(source.getSnapshot())));
+  const first = api.commands.search.run({ query: "review", quick: true });
+  await device.settle();
+  expect(await Promise.race([first, "pending"])).toMatchObject({ ok: true, data: { items: [{ title: take.title }], lines: [] } });
+  expect(source.getSnapshot().loadingTranscripts).toBe(true);
+  expect(await api.commands.search.run({ query: "Hello", quick: true })).toMatchObject({ ok: true, data: { lines: [] } });
+  expect(reads).toEqual([text.cid]);
+  release();
+  await device.settle();
+  expect(snapshots.at(-1)?.loadingTranscripts).toBeFalsy();
+  expect(snapshots.at(-1)?.tapes.get(`${ADA}~${KEY}`)?.segs).toHaveLength(2);
+  expect(await api.commands.search.run({ query: "Hello", quick: true })).toMatchObject({ ok: true, data: { lines: [{ text: "Hello" }] } });
+  expect(reads).toEqual([text.cid]);
 });
 
 test("audio readRange without part, show, and search hydrate the recording transcript automatically", async ({ onTestFinished }) => {
