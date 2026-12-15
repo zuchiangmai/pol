@@ -20594,6 +20594,72 @@
     },
     {
       "s": "Ungrouped"
+    },
+    {
+      "s": "Event Drafts"
+    },
+    {
+      "s": "Chinese"
+    },
+    {
+      "s": "English"
+    },
+    {
+      "s": "Thai"
+    },
+    {
+      "s": "Couldn’t preview drafts."
+    },
+    {
+      "s": "Pause"
+    },
+    {
+      "s": "Set Up"
+    },
+    {
+      "s": "Public Events"
+    },
+    {
+      "s": "After {minutes} min · Up to {limit} drafts"
+    },
+    {
+      "s": "Event title contains"
+    },
+    {
+      "s": "All public events"
+    },
+    {
+      "s": "After Event"
+    },
+    {
+      "s": "{minutes} min after the event"
+    },
+    {
+      "s": "When the event ends"
+    },
+    {
+      "s": "Article Language"
+    },
+    {
+      "s": "Draft Limit"
+    },
+    {
+      "s": "One draft"
+    },
+    {
+      "s": "Up to {count} drafts"
+    },
+    {
+      "s": "Waiting for recordings and slides"
+    },
+    {
+      "s": "Sample event · {name}"
+    },
+    {
+      "s": "New events only. Each revision counts toward the limit and uses your AI budget."
+    },
+    {
+      "s": "Preview"
     }
   ]
 }
