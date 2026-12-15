@@ -1,5 +1,6 @@
-export const WRITING_RULES = ["question", "example", "idea", "headings", "short-paragraphs", "quotes"] as const;
-export type WritingRule = (typeof WRITING_RULES)[number];
+import type { WritingRule } from "@pol/app-kit";
+
+export { WRITING_RULES, type WritingRule } from "@pol/app-kit";
 
 export interface StudyProject {
   readonly id: string;
@@ -30,6 +31,7 @@ export interface LearningView {
   readonly projects: readonly StudyProject[];
   readonly current?: string;
   readonly enabled: boolean;
+  readonly unsent?: boolean;
   readonly sources: readonly LearningSource[];
   readonly learned: readonly LearnedStyle[];
   readonly rules: readonly WritingRule[];

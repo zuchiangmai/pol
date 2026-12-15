@@ -203,11 +203,24 @@ const ROUTINE_SHAPE = {
   },
 } as const satisfies FieldShape;
 
+const STUDY_SHAPE = {
+  type: "map",
+  req: ["revision", "state", "learned", "pending", "conflict"],
+  fields: {
+    revision: { type: "string" },
+    state: { type: "string" },
+    learned: { type: "string" },
+    pending: { type: "boolean" },
+    conflict: { type: "boolean" },
+  },
+} as const satisfies FieldShape;
+
 const BOT_STATUS_SHAPE = {
   type: "map",
   req: ["bot", "owner", "unread", "memoryCount", "routineCount", "updatedAt"],
   fields: {
     bot: { type: "string" },
+    hasStudy: { type: "boolean", doc: "The owner has private projects or learning settings for this assistant." },
     owner: { type: "string" },
     job: { type: "string" },
     state: { type: "string" },
@@ -492,6 +505,24 @@ export const description = service({
           bots: { type: "list", items: BOT_STATUS_SHAPE },
         },
       },
+    },
+    "study-read": {
+      doc: "Read the signed-in owner's private projects and writing preferences for one personal assistant.",
+      args: { type: "map", req: ["bot"], fields: { bot: { type: "string" } } },
+      ret: STUDY_SHAPE,
+    },
+    "study-save": {
+      doc: "Save private projects and writing signals at a known revision. Draft bodies are never accepted.",
+      args: {
+        type: "map",
+        req: ["bot", "base", "state"],
+        fields: {
+          bot: { type: "string" },
+          base: { type: "string", doc: "Last revision read by this owner. Empty for a new assistant." },
+          state: { type: "string", doc: "Validated projects, writing choices and fixed style signals as JSON." },
+        },
+      },
+      ret: STUDY_SHAPE,
     },
     "memory-list": {
       doc: "Lists transparent persistent memories for a bot.",

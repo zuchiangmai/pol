@@ -201,6 +201,7 @@ export function createBrainOperations(deps: {
           const nextStatuses = new Map(getLocal().botStatuses);
           nextStatuses.set(statusKey, {
             ...parsedHome,
+            ...(prevStatus?.hasStudy ? { hasStudy: true } : {}),
             owner: parsedHome.owner || resolved.owner,
             ...(prevStatus?.tainted === true ? { tainted: true } : {}),
             ...(markRead ? { unread: 0 } : {}),

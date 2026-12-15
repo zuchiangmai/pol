@@ -146,6 +146,7 @@ function parsePersonalBotRecord(value: Record<string, unknown>):
       role: "general",
       prompt: typeof value.prompt === "string" ? value.prompt.slice(0, 4000) : "",
       plugins: cleanPluginsList(value.plugins),
+      ...(value.restored === true ? { restored: true } : {}),
       removed: value.removed === true,
       updatedAt: Number(value.updatedAt ?? 0),
     },
@@ -693,6 +694,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const { bots, deletedBots, managedBotIds } = projectPersonalBotRoster(
       [...(local.personalBots.get(personalBotScopeKey(cityDid, me))?.values() ?? [])],
       removedHere,
+      [...local.botStatuses.values()].filter((s) => s.owner === me && s.hasStudy).map((s) => s.bot),
     );
     const defaultVisibleBot =
       bots.length > 0
@@ -722,11 +724,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const tasks = chatDetails.map(toSummary);
     const selected = local.activeJobId !== undefined ? visibleDetails.find((t) => t.job === local.activeJobId) : undefined;
     const currentChat = chatDetails.find((task) => task.bot === activeBot.id && !task.events.some((e) => e.kind === "routine"));
+    const restoring = local.syncingHistory && !!study.current;
     const active =
       selected && inChat(selected) === false
-        ? chatDetails.find((task) => task.bot === activeBot.id && inChat(task) === true)
+        ? (currentChat ?? (restoring ? undefined : chatDetails.find((task) => task.bot === activeBot.id && inChat(task) === true)))
         : (study.current && !selected) || selected?.events.some((e) => e.kind === "routine")
-          ? (currentChat ?? selected)
+          ? (currentChat ?? (restoring ? undefined : selected))
           : selected;
 
     const statusRecord: Record<string, DemosBotStatus> = Object.create(null);
@@ -1177,10 +1180,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
   };
 
+  let historyLoad: Promise<void> | undefined;
   const syncTasks = async (agent: NonNullable<DemosCtx["svc.agent"]>, owner: string, cityDid: string, check: number): Promise<void> => {
     resumeCachedRunningWatches();
     const curActiveBotId = state.getSnapshot().activeBot.id;
-    await Promise.all([syncBotsStatusRef(), syncBotBrainRef(curActiveBotId, false)]);
+    await Promise.all([syncBotsStatusRef(), syncBotBrainRef(curActiveBotId, false), learning.sync()]);
     if (disposed || check !== agentCheck) return;
 
     try {
@@ -1284,6 +1288,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const sync = syncTasks(agent, owner, auth.cityDid, check).finally(() => {
         if (!disposed && check === agentCheck) updateLocal({ syncingHistory: false });
       });
+      historyLoad = sync;
+      void sync
+        .finally(() => {
+          if (historyLoad === sync) historyLoad = undefined;
+        })
+        .catch(() => {});
       await raceClockPause(sync, ctx.clock.pause);
     };
     const timeout = ctx.clock.pause?.(3_000).then(() => "timeout" as const);
@@ -1340,10 +1350,15 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const defaultBots = DEFAULT_PERSONAL_BOTS;
     const personalGroup = localState.getSnapshot().personalBots.get(personalBotScopeKey(auth.cityDid, auth.me));
     const base = `self-${slugBotId(input.name, hexId(ctx.random.bytes(3)))}`;
-    const reserved = (id: string) => RETIRED_PRESET_BOT_IDS.has(id) || personalGroup?.has(id) === true;
+    const reserved = (id: string) =>
+      RETIRED_PRESET_BOT_IDS.has(id) ||
+      personalGroup?.has(id) === true ||
+      snap.bots.some((item) => item.id === id) ||
+      snap.deletedBots.some((item) => item.id === id);
     const generated = reserved(base) ? `${base}-${hexId(ctx.random.bytes(4))}` : base;
     const id = target?.id ?? (requested ? slugBotId(requested, generated) : generated);
     if (!target && (reserved(id) || defaultBots.some((bot) => bot.id === id))) return refused("This Bot ID is already in use.");
+    const plugins = input.plugins !== undefined ? cleanPluginsList(input.plugins) : (existing?.plugins ?? []);
     const savedBot: DemosBot =
       changingRoster && target
         ? target
@@ -1354,7 +1369,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             scope: targetScope,
             role: "general",
             prompt: (input.prompt ?? existing?.prompt ?? "").slice(0, 4000),
-            plugins: input.plugins !== undefined ? cleanPluginsList(input.plugins) : (existing?.plugins ?? []),
+            plugins,
+            ...(existing?.restored && !plugins.length ? { restored: true } : {}),
             updatedAt: now,
             ...(!defaultBots.some((bot) => bot.id === id) ? { custom: true } : {}),
           };
@@ -1376,6 +1392,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         role: savedBot.role,
         prompt: savedBot.prompt,
         plugins: savedBot.plugins,
+        ...(savedBot.restored ? { restored: true } : {}),
         removed,
         updatedAt: now,
       };
@@ -1389,6 +1406,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         role: record.role,
         prompt: record.prompt,
         plugins: [...record.plugins],
+        ...(record.restored ? { restored: true } : {}),
         ...(removed ? { removed: true } : {}),
         updatedAt: record.updatedAt,
       });
@@ -1447,6 +1465,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             selected.jobs.every((id, i) => id === project.jobs[i])
         : !selected;
     };
+    const verified = await learning.beforeTurn(bot);
     const readJobs = new Set<string>();
     const readable = (job: string) => {
       const task = localState.getSnapshot().byJob.get(job);
@@ -1492,7 +1511,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           },
         })
       : undefined;
-    const articleStyles = current() ? await learning.styles(bot) : [];
+    const articleStyles = current() && verified ? await learning.styles(bot) : [];
     return {
       current: () => current() && [...readJobs].every(readable),
       fields: {
@@ -1535,6 +1554,24 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const project = selectedProject(snap.learning, botId);
     const sameProject = () => selectedProject(state.getSnapshot().learning, botId)?.id === project?.id;
     if (options.fromJob && !canContinueProject(project, jobGrants.get(options.fromJob)?.projectId, options.fromJob)) return changedTask();
+    if (project && historyLoad && options.keepSelection && options.continueBot && !options.fromJob && !options.includeLocalPluginContext) {
+      await historyLoad;
+      const restored = state.getSnapshot();
+      if (!sameProject() || disposed || restored.me !== owner || restored.city !== auth.cityDid || restored.activeBot.id !== botId) {
+        return changedTask();
+      }
+      const parent = restored.active;
+      if (parent && parent.bot === botId && canContinueTask(parent) && !parent.events.some((e) => e.kind === "routine")) {
+        const sent = await steer({
+          job: parent.job,
+          text: options.ask,
+          ...(options.uiLang ? { uiLang: options.uiLang } : {}),
+          ...(options.attachments ? { attachments: options.attachments } : {}),
+        });
+        if (!sent.ok) return sent;
+        return { ok: true, data: { job: sent.data.job, state: sent.data.state, bot: botId, owner, scope: "self", role, mode: "agent" } };
+      }
+    }
     const continueBotFlag = !project && (options.continueBot ?? true);
     const curLocal = localState.getSnapshot();
     const existingForBot =
@@ -2896,6 +2933,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     activate();
     return () => {
       disposed = true;
+      learning.dispose();
       cancelAllWatches();
       stopServices?.();
       stopCity();
@@ -2905,6 +2943,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   ctx.effect(() => {
     let generation = 0;
     let previous = "";
+    let studyScope = "";
     const schedule = () => {
       const pending = ++generation;
       const view = state.getSnapshot().learning;
@@ -2924,6 +2963,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!stopEdits && post && "edits" in post) stopEdits = post.edits?.subscribe(schedule);
       const snap = state.getSnapshot(),
         study = snap.learning;
+      const selected = study ? JSON.stringify([snap.city, snap.me, study.bot]) : "";
+      if (selected !== studyScope) {
+        const switched = !!studyScope;
+        studyScope = selected;
+        if (switched && selected) void learning.sync();
+      }
       const key = study
         ? JSON.stringify([
             snap.city,

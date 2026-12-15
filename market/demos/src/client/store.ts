@@ -8,6 +8,7 @@ export type LibraryFilter = "all" | "pages" | "files";
 type RoutineTriggerPreset = "daily_08" | "weekly_fri_09" | "event_archive" | "event_events";
 
 export interface BotEditorDraft {
+  readonly restored?: boolean;
   readonly mode: "create" | "edit";
   readonly id?: string;
   readonly scope?: DemosScope;
@@ -131,6 +132,7 @@ function makeBotEditorEdit(bot: DemosBot, localizedName: string): BotEditorDraft
     icon: bot.icon,
     prompt: bot.prompt,
     plugins: bot.plugins,
+    ...(bot.restored ? { restored: true } : {}),
   };
 }
 

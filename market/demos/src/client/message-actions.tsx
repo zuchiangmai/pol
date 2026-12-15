@@ -56,7 +56,7 @@ function nativeMenu(target: EventTarget, root: HTMLElement): boolean {
   );
 }
 
-function moveFocus(event: KeyboardEvent<HTMLElement>): void {
+export function moveFocus(event: KeyboardEvent<HTMLElement>): void {
   const { key } = event;
   if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
   event.preventDefault();

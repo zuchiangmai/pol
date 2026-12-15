@@ -132,10 +132,34 @@ function Workspace(props: DemosProps): ReactNode {
       void configure({ refresh: true });
   }, [snap, signedIn, configure]);
 
+  const switching = useRef<{ bot: string; id: string } | null>(null);
+  const { composerInputRef } = lifecycle;
+  const switchProject = async (id: string) => {
+    if (!props.learning || !learning || switching.current) return;
+    if ((learning.current ?? "") === id) {
+      composerInputRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    const pending = { bot: learning.bot, id };
+    switching.current = pending;
+    const fallback = t("Couldn’t save changes. Try again.");
+    try {
+      const result = await props.learning({ type: "select", ...(id ? { id } : {}), bot: learning.bot, revision: learning.revision });
+      if (result.ok || switching.current !== pending) return;
+      toast(result.error.code === "conflict" ? t("Settings changed. Check them and try again.") : fallback, true);
+    } catch {
+      if (switching.current === pending) toast(fallback, true);
+    }
+    if (switching.current === pending) switching.current = null;
+  };
   useLayoutEffect(() => {
     if (!snap.ready || !signedIn) return;
     uiActions.syncDraftBot(snap.activeBot.id, learning?.current);
-  }, [snap.ready, signedIn, snap.activeBot.id, learning?.current, uiActions]);
+    const pending = switching.current;
+    switching.current = null;
+    if (pending && pending.bot === learning?.bot && pending.id === (learning.current ?? ""))
+      composerInputRef.current?.focus({ preventScroll: true });
+  }, [snap.ready, signedIn, snap.activeBot.id, learning?.bot, learning?.current, uiActions, composerInputRef]);
 
   const showingReturned =
     returned &&
@@ -225,6 +249,7 @@ function Workspace(props: DemosProps): ReactNode {
       <ChatHeader
         home={home}
         reminders={context?.reminders.open}
+        onProject={props.learning ? switchProject : undefined}
         onFind={() => {
           uiActions.setDrawerOpen(false);
           find.current?.();

@@ -67,6 +67,7 @@ import {
   type SandboxBackend,
 } from "./sandbox.ts";
 import { type AgentMemoryRow, type AgentRoutineRow, AgentStore, agentDbPath } from "./store.ts";
+import { studyScope } from "./study.ts";
 import {
   createBuiltinTools,
   type IllustrationPicture,
@@ -311,6 +312,7 @@ export interface AgentProviderOptions {
   readonly readWebPage?: ReadWebPageFn;
   readonly searchWeb?: SearchWebFn;
   readonly onJobClosed?: (jobId: string) => void;
+  readonly onStudyError?: () => void;
   readonly is: (asker: string | undefined, who: Who) => boolean;
   readonly storeKey?: KeyStore;
   readonly probe?: () => Promise<void>;
@@ -421,6 +423,8 @@ export function agentProvider(opts: AgentProviderOptions): {
     now: readNow,
   });
   routines.startTimer();
+  const reviews = opts.store.studies.start({ ...opts, now: readNow });
+  runner.onDispose(reviews.dispose);
   runner.onDispose(() => routines.dispose());
 
   const manuscripts = new ManuscriptWriterScheduler({
@@ -747,7 +751,9 @@ export function agentProvider(opts: AgentProviderOptions): {
       async "bots-status"(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
-        const botIds = opts.store.listKnownBotsForOwner(opts.city, owner);
+        const direct = ctx.to === opts.city && ctx.holder === undefined && ctx.cap === undefined;
+        const studies = direct ? opts.store.studies.bots(opts.city, owner) : undefined;
+        const botIds = [...new Set([...opts.store.listKnownBotsForOwner(opts.city, owner), ...(studies ?? [])])];
         const bots = botIds.map((bot) => {
           const head = opts.store.getBotHead(opts.city, owner, bot);
           const homeJob = head?.homeJobId
@@ -760,6 +766,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           return {
             bot,
             owner,
+            ...(studies?.has(bot) ? { hasStudy: true } : {}),
             ...(homeJob ? { job: homeJob.id, state: homeJob.state } : {}),
             unread: head?.unread ?? 0,
             memoryCount,
@@ -769,6 +776,16 @@ export function agentProvider(opts: AgentProviderOptions): {
           };
         });
         return { bots };
+      },
+      async "study-read"(input, ctx) {
+        const scope = studyScope(opts.city, ctx, input.bot, isCoordinator);
+        reviews.checkVersion();
+        return opts.store.studies.read(scope);
+      },
+      async "study-save"(input, ctx) {
+        const scope = studyScope(opts.city, ctx, input.bot, isCoordinator);
+        reviews.checkVersion();
+        return opts.store.studies.save(scope, input.base, input.state, readNow());
       },
       async "memory-list"(input, ctx) {
         const asker = requireAsker(ctx.asker);
@@ -1289,6 +1306,7 @@ export function apply(ctx: Context, config: Config): void {
     storeKey: keyStore,
     probe: () => probe.now(),
     noted: (by, on) => void ctx.cities.put("pol/keys", name, { by, on }),
+    onStudyError: () => log.warn("Could not finish a writing review. Retrying later."),
     now: storage.now,
   });
 

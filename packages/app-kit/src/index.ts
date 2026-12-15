@@ -14,6 +14,7 @@ export * from "./record.ts";
 export * from "./refusal.ts";
 export * from "./schema.ts";
 export * from "./source.ts";
+export * from "./study.ts";
 export * from "./table.ts";
 export * from "./time.ts";
 export * from "./tree.ts";

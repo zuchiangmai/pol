@@ -31,6 +31,7 @@ import {
 import { removeAgentJobs } from "./reset-agent-history.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
+import { StudyStore } from "./study.ts";
 
 export interface PendingApproval {
   readonly callId: string;
@@ -944,6 +945,7 @@ export function agentDbPath(root: string): string {
 export class AgentStore {
   readonly root: string | undefined;
   readonly manuscripts: ManuscriptStore;
+  readonly studies: StudyStore;
   private readonly db: DatabaseSync;
   private readonly getByClientStmt: StatementSync;
   private readonly getClientReqStmt: StatementSync;
@@ -1034,6 +1036,7 @@ export class AgentStore {
       "select seq, kind, payload_json, at from agent_events where job_id = ? and seq > ? order by seq asc",
     );
     this.handoffs = new AgentHandoffs(this.db, this);
+    this.studies = new StudyStore(this.db, this);
     this.saveCkptStateStmt = this.db.prepare(
       "insert or replace into agent_checkpoint_states (job_id, seq, snapshot_json) values (?, ?, ?)",
     );
