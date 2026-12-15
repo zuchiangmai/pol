@@ -48,7 +48,12 @@ const story: DemosDeliverable = {
   }),
 };
 
-type Options = Partial<Pick<ComponentProps<typeof PaperCanvasPane>, "source" | "archiveRecap" | "cityClosed" | "canManageCity" | "busy">>;
+type Options = Partial<
+  Pick<
+    ComponentProps<typeof PaperCanvasPane>,
+    "source" | "archiveRecap" | "cityClosed" | "canManageCity" | "busy" | "canReceive" | "imported"
+  >
+>;
 type ArchiveRecap = NonNullable<Options["archiveRecap"]>;
 
 function open(drafts: DemosDeliverable[], paired: boolean, options: Options = {}) {
@@ -305,5 +310,25 @@ test("the reader only confirms copying when clipboard access succeeds", async ()
   } finally {
     write.mockRestore();
     paper.close();
+  }
+});
+
+test("a single received language opens its personal Post receipt and disabled Post blocks navigation", () => {
+  const confirmed = open([storyZh], true);
+  const pending = open([storyZh], true, { imported: false, canReceive: false });
+  try {
+    confirmed.select(storyZh.id);
+    expect(confirmed.box.querySelector("[data-lang]")).toBeNull();
+    expect(confirmed.box.querySelector("figure")).not.toBeNull();
+    confirmed.button("Open in Post")?.click();
+    expect(confirmed.go).toHaveBeenCalledWith("/post/recap/garden");
+    pending.select(storyZh.id);
+    expect(pending.button("Open in Post")).toBeUndefined();
+    expect(pending.button("Receive in Post")?.disabled).toBe(true);
+    pending.button("Receive in Post")?.click();
+    expect(pending.go).not.toHaveBeenCalled();
+  } finally {
+    confirmed.close();
+    pending.close();
   }
 });

@@ -236,7 +236,7 @@ export function mergeCityBots(records: readonly DemosCityBotRecord[], coordinato
   return projectBotRoster(records, coordinators, "", () => false).bots;
 }
 
-export function projectBotRoster(
+function projectBotRoster(
   records: readonly DemosCityBotRecord[],
   coordinators: ReadonlySet<string>,
   me: string,

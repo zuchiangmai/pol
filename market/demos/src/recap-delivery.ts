@@ -15,13 +15,9 @@ export function childDrafts(task: DemosTaskDetail): ReadonlySet<string> {
 
 export function canReceiveInPost(view: DemosSnapshot, task: DemosTaskDetail): boolean {
   const bot = view.bots.find((b) => b.id === task.bot);
-  return Boolean(
-    view.canManageCity &&
-      task.owner === view.me &&
-      task.scope === "self" &&
-      bot &&
-      resolveBotConnectedPlugins(bot, view.plugins, view.disabledPlugins).includes("post"),
-  );
+  if (!bot || !view.canManageCity || task.owner !== view.me || task.scope !== "self") return false;
+  const granted = resolveBotConnectedPlugins(bot, view.plugins, view.disabledPlugins);
+  return granted.includes("post") && granted.includes("archive");
 }
 
 export function verifiedArticle(task: DemosTaskDetail): boolean {
@@ -38,4 +34,20 @@ export function verifiedArticle(task: DemosTaskDetail): boolean {
     return false;
   const source = recapSource(trigger.data);
   return Boolean(source && recapArticles(task.deliverables, source));
+}
+
+export function sameArticle(a: DemosTaskDetail, b: DemosTaskDetail): boolean {
+  if (a === b) return true;
+  return (
+    a.job === b.job &&
+    a.owner === b.owner &&
+    a.bot === b.bot &&
+    a.state === "done" &&
+    b.state === "done" &&
+    a.events.findLast((e) => e.kind === "done")?.seq === b.events.findLast((e) => e.kind === "done")?.seq &&
+    a.deliverables.length === b.deliverables.length &&
+    a.deliverables.every(
+      (d, i) => d.id === b.deliverables[i]?.id && d.body === b.deliverables[i]?.body && d.title === b.deliverables[i]?.title,
+    )
+  );
 }

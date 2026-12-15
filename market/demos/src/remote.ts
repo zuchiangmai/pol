@@ -177,6 +177,7 @@ export function mergeListedJobSummary(params: {
 
   return {
     job: j.job,
+    ...(j.state === "done" && existing?.postDraftId ? { postDraftId: existing.postDraftId } : {}),
     bot,
     owner,
     scope,

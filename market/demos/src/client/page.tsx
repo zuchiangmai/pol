@@ -4,7 +4,7 @@ import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { computeReplaceBotSidebarPatch } from "../bots.ts";
 import { type DemosDeliverable, previewDeliverable, resolveBotConnectedPlugins } from "../model.ts";
-import { canReceiveInPost } from "../recap-delivery.ts";
+import { canReceiveInPost, verifiedArticle } from "../recap-delivery.ts";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
 import { AgentRosterDock } from "./agent-roster.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
@@ -106,6 +106,13 @@ function Workspace(props: DemosProps): ReactNode {
   };
 
   const signedIn = Boolean(snap.me) && snap.canManageCity;
+  const activated = useRef(false);
+  useEffect(() => {
+    if (!snap.ready || !signedIn || activated.current) return;
+    activated.current = true;
+    if (snap.libraryTasks.some((task) => !task.postDraftId && canReceiveInPost(snap, task) && verifiedArticle(task)))
+      void configure({ refresh: true });
+  }, [snap, signedIn, configure]);
 
   useEffect(() => {
     if (!snap.ready || !signedIn) return;

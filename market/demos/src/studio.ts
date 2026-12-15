@@ -69,7 +69,7 @@ import {
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
-import { canReceiveInPost, childDrafts, verifiedArticle } from "./recap-delivery.ts";
+import { canReceiveInPost, childDrafts, sameArticle, verifiedArticle } from "./recap-delivery.ts";
 import { recoveryFor } from "./recovery.ts";
 import { mergeListedJobSummary, mergeRemoteTaskSnapshot, type RemoteAgentGetPayload } from "./remote.ts";
 import {
@@ -770,7 +770,15 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const bus = ctx.commandBus;
     const revision = revisionId;
     const key = JSON.stringify([revision, task.job]);
-    if (!bus || disposed || pendingDrafts.has(key) || !verifiedArticle(task) || !canReceiveInPost(state.getSnapshot(), task)) return;
+    if (
+      !bus ||
+      disposed ||
+      task.postDraftId ||
+      pendingDrafts.has(key) ||
+      !verifiedArticle(task) ||
+      !canReceiveInPost(state.getSnapshot(), task)
+    )
+      return;
     pendingDrafts.add(key);
     try {
       const result = await bus.invoke("post", "syncRecaps", { job: task.job, wait: true }).catch(() => undefined);
@@ -785,17 +793,16 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         return;
       const current = localState.getSnapshot().byJob;
       const latest = current.get(task.job);
-      if (
-        !latest ||
-        !verifiedArticle(latest) ||
-        !canReceiveInPost(state.getSnapshot(), latest) ||
-        latest.bot !== task.bot ||
-        latest.updatedAt !== task.updatedAt
-      )
-        return;
+      if (!latest || !verifiedArticle(latest) || !canReceiveInPost(state.getSnapshot(), latest) || !sameArticle(task, latest)) return;
       updateLocal({ byJob: new Map(current).set(task.job, { ...latest, postDraftId: result.data.draftId }) });
     } finally {
       pendingDrafts.delete(key);
+    }
+  };
+
+  const retryDrafts = () => {
+    for (const task of localState.getSnapshot().byJob.values()) {
+      if (!task.postDraftId && task.state === "done" && task.events.some((e) => e.kind === "routine")) void receiveInPost(task);
     }
   };
 
@@ -803,14 +810,19 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const view = ctx.city.source.getSnapshot();
     if (!requireMember().ok || !remote.owner || remote.owner !== view.me || remote.job !== jobId)
       throw new Error("This conversation is unavailable.");
-    const detail = mergeRemoteTaskSnapshot({
+    const existing = localState.getSnapshot().byJob.get(jobId);
+    const fresh = mergeRemoteTaskSnapshot({
       jobId,
       remote,
-      existing: localState.getSnapshot().byJob.get(jobId),
+      existing,
       cityDid: view.did,
       now: ctx.clock.now(),
       appendEvents,
     });
+    const detail =
+      existing?.postDraftId && remote.profile === "writing" && verifiedArticle(fresh) && sameArticle(existing, fresh)
+        ? { ...fresh, postDraftId: existing.postDraftId }
+        : fresh;
     const revision = revisionId;
     await upsertTask(detail, true);
     if (revision !== revisionId || disposed) return detail;
@@ -1252,6 +1264,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     } else if ((localState.getSnapshot().activeBotId ?? snap.activeBot.id) === id) {
       updateLocal({ clearActiveBot: true, clearActiveJob: true });
     }
+    if (!removed) retryDrafts();
     return { ok: true, data: { bot: savedBot, ...(removed ? { removed: true } : {}) } };
   };
 
@@ -2560,6 +2573,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         }
       }
     }
+    if (input.bot !== undefined || input.disabledPlugins !== undefined || input.refresh === true) retryDrafts();
     if (input.refresh === true) {
       await refresh();
     }
@@ -2596,6 +2610,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       updateLocal({ connection: "checking" });
       resumeCachedRunningWatches();
+      retryDrafts();
       void refresh();
     };
     const activate = () => {

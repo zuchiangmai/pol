@@ -1,6 +1,7 @@
 import { compileManuscript, recapBlockId } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
+import { projectChat, selectedArticle } from "../src/chat.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 
@@ -202,7 +203,7 @@ test("a cached draft, withdrawn or unverified work, changed body, mismatched own
 test("a Bot without Archive cannot send a validated pair to the command bus", async () => {
   const { ops, calls, device } = await setup(["post"]);
   expect((await ops.archiveRecap.run(request)).ok).toBe(false);
-  expect(calls.map((c) => [c.app, c.command])).toEqual([["post", "syncRecaps"]]);
+  expect(calls).toEqual([]);
   device.dispose();
 });
 
@@ -331,7 +332,7 @@ test("a conversation opens its writing job in the background and only a confirme
     profile: "assistant",
     deliverables: [],
     events: [
-      { seq: 1, kind: "user", at: now - 10, data: JSON.stringify({ inChat: true, text: "Write it" }) },
+      { seq: 1, kind: "user", at: now - 10, data: JSON.stringify({ text: "Write it" }) },
       {
         seq: 2,
         kind: "tool_result",
@@ -348,7 +349,19 @@ test("a conversation opens its writing job in the background and only a confirme
     now,
     services: {
       agent: async (call, args) => {
-        if (call === "get") return args.job === "parent" ? parent : { ...remote, bot: "pol" };
+        if (call === "get")
+          return args.job === "parent"
+            ? parent
+            : {
+                ...remote,
+                bot: "pol",
+                deliverables: [story],
+                events: [
+                  { seq: 1, at: now - 5, kind: "routine", data: JSON.stringify({ parentJob: "parent", manual: true, recap: source }) },
+                  { seq: 2, at: now - 4, kind: "user", data: JSON.stringify({ text: "Private editorial brief" }) },
+                  { seq: 3, at: now - 1, kind: "done", data: JSON.stringify({ verified: true }) },
+                ],
+              };
         if (call === "list") return { jobs: [] };
         return {};
       },
@@ -375,14 +388,39 @@ test("a conversation opens its writing job in the background and only a confirme
     expect(calls).toEqual([["post", "syncRecaps", { job: remote.job, wait: true }]]);
     expect(article()?.postDraftId).toBeUndefined();
     expect(model.sources.state.getSnapshot().active?.job).toBe("parent");
-    readback = true;
-    await ops.open.run({ job: remote.job });
+    const current = model.sources.state.getSnapshot();
+    expect(
+      projectChat(current.active, current.libraryTasks)
+        .rows.filter((row) => row.turn.kind === "deliverable")
+        .map((row) => row.task.job),
+    ).toEqual([remote.job]);
+    expect(selectedArticle(current.active, article(), { job: remote.job, deliverableId: story.id })?.title).toBe(story.title);
+    await ops.configure.run({ disabledPlugins: ["post"] });
+    await ops.configure.run({ refresh: true });
     await device.settle();
+    expect(calls).toHaveLength(1);
+    await ops.configure.run({ disabledPlugins: ["archive"] });
+    await device.settle();
+    expect(calls).toHaveLength(1);
+    await ops.configure.run({ disabledPlugins: [] });
+    await device.settle();
+    expect(calls).toHaveLength(2);
+    expect(article()?.postDraftId).toBeUndefined();
+    device.as(me, []);
+    await device.settle();
+    expect(article()).toBeUndefined();
+    readback = true;
+    device.as(me, ["coordinator"]);
+    await device.settle();
+    expect(article()?.postDraftId).toBe("my-draft");
+    await ops.configure.run({ refresh: true });
+    await device.settle();
+    expect(calls).toHaveLength(3);
     expect(article()?.postDraftId).toBe("my-draft");
     await ops.configure.run({ disabledPlugins: ["post"] });
     await ops.open.run({ job: remote.job });
     await device.settle();
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
     expect(device.records("demos/receipt")).toHaveLength(0);
   } finally {
     device.dispose();
