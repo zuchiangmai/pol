@@ -445,7 +445,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     return filtered;
   };
 
-  const groups = createGroups(
+  const groupChats = createGroups(
     ctx,
     (): DemosSnapshot => state.getSnapshot(),
     () => updateLocal({}),
@@ -622,7 +622,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const loadedBotOrder =
       savedConnectors && Array.isArray(savedConnectors.botOrder) ? cleanBotIdList(savedConnectors.botOrder) : cur.botOrder;
 
-    groups.load(connectorRows, cityDid, me);
+    groupChats.load(connectorRows, cityDid, me);
     learning.load(deviceBotRows, cityDid, me);
     const nextDeviceRemovals = new Set<string>();
     const nextPersonalBots = new Map<string, Map<string, DemosPersonalBotRecord>>();
@@ -815,7 +815,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       canManageCity,
       scope: "self",
       activeBot,
-      groups: groups.view(cityDid, me),
+      groups: groupChats.view(cityDid, me),
       ...(bots.includes(activeBot) ? { learning: study } : {}),
       bots,
       deletedBots,
@@ -3110,7 +3110,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   return {
     sources: { state, searchStatus, calendar },
-    groupChat: groups.change,
+    groupChat: groupChats.change,
     learning: learning.change,
     commands,
   };
