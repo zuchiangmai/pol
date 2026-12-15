@@ -2224,6 +2224,8 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       since: 0,
       history: [],
     };
+    expect((await eventMaterials(opts)).items[0]).toMatchObject({ ready: false, status: "transcript_only" });
+    expect((await eventMaterials(opts, { allowTranscriptOnly: true })).items[0]?.ready).toBe(true);
     const found = await nextRecap({ ...opts, review: true });
     expect(found?.source).toMatchObject({ event, pictures: [], transcript: text.cid, from: [`${RESIDENT}~voice`] });
     expect(recapSource(JSON.stringify({ recap: found?.source }))).toEqual(found?.source);

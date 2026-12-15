@@ -613,10 +613,13 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const slug = candidate ? /\/archive\/e\/([a-zA-Z0-9_-]+)(?=$|[^a-zA-Z0-9_-])/i.exec(candidate)?.[1] : undefined;
       if (!slug) throw new SvcFailure("bad", "Provide the Archive event link.");
       const is = ctx.is ?? opts.is;
-      const list = await eventMaterials({ city: ctx.city, storage: opts.storage, now: readNow(ctx), ...(is ? { is } : {}) }, { slug });
-      if (input.draft !== undefined) {
+      const request = input.draft === undefined ? undefined : articleRequest(input.draft);
+      const list = await eventMaterials(
+        { city: ctx.city, storage: opts.storage, now: readNow(ctx), ...(is ? { is } : {}) },
+        { slug, allowTranscriptOnly: request?.allowTranscriptOnly === true },
+      );
+      if (request) {
         if (
-          !slug ||
           !ctx.onArticle ||
           !ctx.bot ||
           ctx.owner !== ctx.asker ||
@@ -631,13 +634,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (!selected || matches.length !== 1 || !selected.ready || !selected.session || list.nextCursor)
           throw new SvcFailure(
             "bad",
-            matches.length > 1
-              ? "Choose a single recording and deck."
-              : selected?.breaks?.length
-                ? `No verified audio at ${selected.breaks.map((g) => g.startMs + "–" + g.endMs + " ms").join(", ")}. Ask for a complete recording before quoting.`
-                : "Check the event materials before drafting: " + (selected?.status ?? "unavailable"),
+            selected?.status === "transcript_only"
+              ? "Only a transcript is available. Ask the editor before drafting without audio."
+              : matches.length > 1
+                ? "Choose a single recording and deck."
+                : selected?.breaks?.length
+                  ? `No verified audio at ${selected.breaks.map((g) => g.startMs + "–" + g.endMs + " ms").join(", ")}. Ask for a complete recording before quoting.`
+                  : "Check the event materials before drafting: " + (selected?.status ?? "unavailable"),
           );
-        return { draft: await ctx.onArticle(selected.session, articleRequest(input.draft)) };
+        return { draft: await ctx.onArticle(selected.session, request) };
       }
       if (input.stage === true && slug) {
         const staged = await stageEventMaterialsForChat({

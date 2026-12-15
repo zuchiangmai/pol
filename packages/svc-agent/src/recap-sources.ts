@@ -272,6 +272,7 @@ interface Search {
   readonly cursor?: string;
   readonly event?: string | undefined;
   readonly includeLinked?: boolean;
+  readonly allowTranscriptOnly?: boolean;
 }
 const MAX_SESSION_PHOTOS = 36;
 async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor: "current" | "schedule" | RecapSource = "current") {
@@ -594,24 +595,27 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
           ? recording.parts.some((p) => !hasStoredBlob(storage, p.cid))
           : !!recording.audio && !hasStoredBlob(storage, recording.audio.cid, recording.audio.size));
       const reviewOnly = !trusted(deck) || !trusted({ by: recording.ref.split("~")[0] ?? "" }) || attached.some((p) => !trusted(p));
-      const status = missingMedia
-        ? "missing_files"
-        : recording.incomplete
-          ? "incomplete_audio"
-          : article === "published"
-            ? "published"
-            : article === "unavailable"
-              ? "check_article"
-              : url
-                ? "check_access"
-                : recording.parts && transcript
-                  ? "repair"
-                  : recording.audio
-                    ? "transcribe"
-                    : "ready";
+      const needsConfirmation = deckRef === recording.ref && !recording.recordingParts.length && !filter.allowTranscriptOnly;
+      const status = needsConfirmation
+        ? "transcript_only"
+        : missingMedia
+          ? "missing_files"
+          : recording.incomplete
+            ? "incomplete_audio"
+            : article === "published"
+              ? "published"
+              : article === "unavailable"
+                ? "check_article"
+                : url
+                  ? "check_access"
+                  : recording.parts && transcript
+                    ? "repair"
+                    : recording.audio
+                      ? "transcribe"
+                      : "ready";
       items.push({
         ...basics,
-        session: id,
+        ...(!needsConfirmation ? { session: id } : {}),
         recording: recording.title,
         recordingRef: recording.ref,
         deckRef,
@@ -619,7 +623,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
         slides: deck.body.title,
         article,
         reviewOnly,
-        ready: !url && !missingMedia && !recording.incomplete && article === "missing",
+        ready: !needsConfirmation && !url && !missingMedia && !recording.incomplete && article === "missing",
         status,
       });
       if (!missingMedia && !recording.incomplete)
