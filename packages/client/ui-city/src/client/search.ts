@@ -1,10 +1,8 @@
 import type { AppCommandBus } from "@pol/contract/app";
 import { appId } from "@pol/contract/market";
-import type { SwitchApp } from "../model.ts";
+import { type SearchName, type SwitchApp, searchNames } from "../model.ts";
 
-const sources = ["events", "who", "archive", "bulletin", "post", "demos"] as const;
-type SourceName = (typeof sources)[number];
-export type SearchApp = SwitchApp & { readonly name: SourceName };
+export type SearchApp = SwitchApp & { readonly name: SearchName };
 export interface Match {
   readonly path: string;
   readonly title: string;
@@ -18,7 +16,7 @@ export interface Match {
 export function canSearch(app: SwitchApp, me: string | undefined): app is SearchApp {
   return (
     app.publisher === "pol" &&
-    sources.some((name) => app.name === name) &&
+    searchNames.some((name) => app.name === name) &&
     app.id === appId("pol", app.name) &&
     (!!me || (app.name !== "post" && app.name !== "demos"))
   );
@@ -145,7 +143,13 @@ export async function searchApp(
   if (!query.trim() || !canSearch(app, me)) return [];
   const command = app.name === "archive" || app.name === "demos" || app.name === "who" ? "search" : "list";
   const args =
-    app.name === "bulletin" ? { search: query, limit } : app.name === "who" ? { query, kind: "residents", limit } : { query, limit };
+    app.name === "archive"
+      ? { query, limit, quick: true }
+      : app.name === "bulletin"
+        ? { search: query, limit }
+        : app.name === "who"
+          ? { query, kind: "residents", limit }
+          : { query, limit };
   const outcome = await bus.invoke(app.id, command, args);
   return outcome.ok && isRow(outcome.data) ? matches(app, query, outcome.data, me) : undefined;
 }

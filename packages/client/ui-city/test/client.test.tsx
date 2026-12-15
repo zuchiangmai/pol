@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { cell } from "@pol/app-kit";
+import { appId } from "@pol/contract/market";
 import type { SyncStatus } from "@pol/device";
 import * as locale from "@pol/locale";
 import { applyLanguages, domain } from "@pol/locale/words";
@@ -519,4 +520,52 @@ test("pointerdown on a city switcher item calls apps.activateByName before click
   expect(activated).toEqual([]);
   eventsBtn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
   expect(activated).toEqual(["events"]);
+});
+
+test("a late archive mounts, fills an open query and preserves the selected result when earlier items arrive", async () => {
+  await start();
+  root.provide("apps");
+  root.set("apps", {
+    list: () => [
+      {
+        id: appId("pol", "archive"),
+        name: "archive",
+        publisher: "pol",
+        byDefault: true,
+        title: "Archive",
+        icon: "p-shelves",
+        color: "clay",
+        enabled: true,
+      },
+    ],
+  });
+  root.emit("apps/changed");
+  const archive = cell({ syncing: true, loadingTranscripts: false, blocks: [] as string[] });
+  const invoke = vi.fn(async () => ({ ok: true, data: { items: archive.getSnapshot().blocks.map((code) => ({ title: code, code })) } }));
+  root.provide("commandBus");
+  root.set("commandBus", { invoke });
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(document.querySelector(".city-cmd-input")).not.toBeNull());
+  const input = document.querySelector<HTMLInputElement>(".city-cmd-input");
+  if (!input) throw new Error("Search input missing");
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "needle");
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+  root.provide("model.archive");
+  root.set("model.archive", { sources: { archive } });
+  await vi.waitFor(() => expect(document.querySelector(".city-cmd-empty")?.textContent).toBe("同步中"));
+  archive.set({ ...archive.getSnapshot(), blocks: ["needle1", "needle2"] });
+  const selected = () => document.querySelector(".city-cmd-item.active .city-cmd-item-title")?.textContent;
+  await vi.waitFor(() => expect(selected()).toBe("needle1"));
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(selected()).toBe("needle2"));
+  archive.set({ syncing: false, loadingTranscripts: true, blocks: ["needle0", "needle1", "needle2"] });
+  await vi.waitFor(() => expect(document.querySelectorAll(".city-cmd-item")).toHaveLength(3));
+  expect(selected()).toBe("needle2");
+  const calls = invoke.mock.calls.length;
+  archive.set({ ...archive.getSnapshot(), loadingTranscripts: false });
+  await vi.waitFor(() => expect(document.querySelector(".city-cmd-list")?.getAttribute("aria-busy")).toBe("false"));
+  expect(invoke).toHaveBeenCalledTimes(calls);
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(root.layout.panelInfo.getSnapshot().path).toBe("/archive/b/needle2"));
 });

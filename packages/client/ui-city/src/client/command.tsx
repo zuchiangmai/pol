@@ -102,7 +102,7 @@ interface CommandStoreProps {
   readonly useStore: SourceHook<CommandPaletteUi>;
   readonly actions: {
     readonly setQuery: (query: string) => void;
-    readonly setActive: (index: number) => void;
+    readonly setActive: (key: string) => void;
     readonly reset: () => void;
   };
 }
@@ -138,6 +138,8 @@ export function CommandPaletteView({
   useCommandOpen,
   useMe,
   searchBus,
+  watchSearch,
+  useMark,
   chatHome,
   useSwitchApps,
   useCity,
@@ -199,14 +201,23 @@ export function CommandPaletteView({
 
   const term = open && !changed ? query.trim() : "";
   const needle = term.toLowerCase();
-  const { sources, scope, batches, pending, failed } = useCitySearch(searchBus, composing ? "" : term, filter, {
-    apps: installed,
-    loaded,
-    did,
-    me,
-    resident,
-    roles,
-  });
+  const offline = useMark((m) => m.link === "down");
+  const firstSync = useMark((m) => m.line?.flow === "both");
+  const { sources, scope, batches, pending, failed, syncing } = useCitySearch(
+    searchBus,
+    composing ? "" : term,
+    filter,
+    {
+      apps: installed,
+      loaded,
+      did,
+      me,
+      resident,
+      roles,
+    },
+    watchSearch,
+  );
+  const receiving = !!term && scope !== "apps" && !offline && (firstSync || syncing || !loaded);
   const choices = !scope || scope === "apps" ? allChoices.filter((c) => c.terms.includes(needle)) : [];
   for (const { app, matches } of batches) {
     for (const item of matches ?? []) {
@@ -229,7 +240,13 @@ export function CommandPaletteView({
       .map((app) => ({ value: app.name, label: app.title }))
       .sort((a, b) => Number(b.value === "demos") - Number(a.value === "demos")),
   ];
-  const safeIndex = choices.length === 0 ? -1 : Math.min(Math.max(0, active), choices.length - 1);
+  const safeIndex =
+    choices.length === 0
+      ? -1
+      : Math.max(
+          0,
+          choices.findIndex((item) => item.key === active),
+        );
 
   useEffect(() => {
     if (!open || safeIndex < 0) return;
@@ -247,12 +264,11 @@ export function CommandPaletteView({
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === "ArrowDown") {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      if (choices.length > 0) actions.setActive((safeIndex + 1) % choices.length);
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      if (choices.length > 0) actions.setActive((safeIndex - 1 + choices.length) % choices.length);
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      const next = choices[(safeIndex + step + choices.length) % choices.length];
+      if (next) actions.setActive(next.key);
     } else if (event.key === "Enter") {
       event.preventDefault();
       const target = safeIndex >= 0 ? choices[safeIndex] : undefined;
@@ -314,7 +330,7 @@ export function CommandPaletteView({
               aria-pressed={scope === value}
               onClick={() => {
                 setFilter(value);
-                actions.setActive(0);
+                actions.setActive("");
                 inputRef.current?.focus();
               }}
             >
@@ -323,10 +339,18 @@ export function CommandPaletteView({
           ))}
         </fieldset>
       ) : null}
-      <div ref={listRef} id={listId} className="city-cmd-list" role="listbox" aria-label={t("Search Pol")} aria-busy={pending}>
+      <div ref={listRef} id={listId} className="city-cmd-list" role="listbox" aria-label={t("Search Pol")} aria-busy={pending || receiving}>
         {choices.length === 0 ? (
           <p className="city-cmd-empty">
-            {pending || composing ? t("Searching…") : failed.length ? t("Search incomplete") : t("No results")}
+            {pending || composing
+              ? t("Searching…")
+              : failed.length
+                ? t("Search incomplete")
+                : receiving
+                  ? t("Syncing…")
+                  : offline && scope !== "apps"
+                    ? t("No results on this device")
+                    : t("No results")}
           </p>
         ) : (
           choices.map((item, idx) => {
@@ -345,7 +369,7 @@ export function CommandPaletteView({
                 data-cmd-idx={idx}
                 className={`city-cmd-item${selected ? " active" : ""}${current ? " current" : ""}`}
                 onPointerEnter={() => {
-                  actions.setActive(idx);
+                  actions.setActive(item.key);
                   warm?.();
                 }}
                 onFocus={warm}
@@ -382,9 +406,11 @@ export function CommandPaletteView({
         <span role="status">
           {pending
             ? t("Searching…")
-            : failed.length
-              ? t("Unavailable: {apps}", { apps: failed.join(", ") })
-              : t("↑↓ Navigate · ↵ Open · Esc Close")}
+            : receiving && choices.length
+              ? t("Syncing…")
+              : failed.length
+                ? t("Unavailable: {apps}", { apps: failed.join(", ") })
+                : t("↑↓ Navigate · ↵ Open · Esc Close")}
         </span>
         <kbd className="city-cmd-kbd">{shortcut}</kbd>
       </div>

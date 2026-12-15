@@ -163,11 +163,17 @@ export interface CitySheetUi {
   joinNote?: string;
 }
 
+export const searchNames = ["events", "who", "archive", "bulletin", "post", "demos"] as const;
+export type SearchName = (typeof searchNames)[number];
+export type WatchSearch = (name: SearchName, notify: (dirty: boolean, syncing: boolean) => void) => () => void;
+
 export interface CommandPaletteFace {
+  readonly watchSearch: WatchSearch;
   readonly chatHome?: () => boolean;
   readonly searchBus: () => AppCommandBus | undefined;
   readonly hooks: {
     readonly commandOpen: Source<boolean>;
+    readonly mark: Source<CityMark>;
     readonly switchApps: Source<readonly SwitchApp[]>;
     readonly navigation: Source<readonly PageLink[]>;
   };
@@ -178,5 +184,5 @@ export interface CommandPaletteFace {
 
 export interface CommandPaletteUi {
   query: string;
-  active: number;
+  active: string;
 }

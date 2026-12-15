@@ -14887,6 +14887,9 @@
   ],
   "pol-shell": [
     {
+      "s": "No results on this device"
+    },
+    {
       "s": "数据舱",
       "en": "Vault"
     },
@@ -19399,6 +19402,9 @@
     }
   ],
   "demos": [
+    {
+      "s": "Syncing…"
+    },
     {
       "s": "Couldn’t save memory. Try again."
     },
