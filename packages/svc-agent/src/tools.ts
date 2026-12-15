@@ -41,6 +41,7 @@ import {
   type TranscribeAudioFn,
   transcribeHostAudio,
 } from "./deck-audio.ts";
+import { type GardenTurn, gardenDesign, reviewGarden } from "./garden-direction.ts";
 import { AgentInterruption } from "./interruption.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
 import { bindRecapEdition, prepareRecapRecording, recapArchiveUrl, recapCaptions, recordingFile } from "./recap-delivery.ts";
@@ -104,6 +105,7 @@ export const MAX_WEB_CALLS_PER_RUN = 12;
 const MAX_TRACKED_WEB_RUNS = 4_096;
 
 export interface ToolRunContext {
+  readonly garden?: GardenTurn;
   readonly billing?: AiBilling | undefined;
   readonly publication?: PublicationAuthority;
   readonly city: string;
@@ -135,7 +137,7 @@ export interface ToolRunContext {
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
   readonly attachments?: HostAttachmentStore;
   readonly transcribeAudio?: TranscribeAudioFn;
-  readonly callModel?: (req: HostModelCallInput) => Promise<HostModelCallOutput>;
+  readonly callModel?: (req: HostModelCallInput, purpose?: "garden") => Promise<HostModelCallOutput>;
   readonly now?: () => number;
 }
 
@@ -1143,6 +1145,10 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
       const rawFiles = asArray(input.files) ?? [];
       const blobs: DeliverableBlobItem[] = [];
+      const reviewed =
+        kind === "report" && asObject(parsedBody)?.garden === true
+          ? await reviewGarden(ctx, rawFiles, runWorkspaceJs, resolveWorkspacePath)
+          : undefined;
       if (rawFiles.length > 0) {
         const activeAttachments = ctx.attachments ?? attachments;
         const hasLiveSandbox = opts.getSandbox() !== undefined;
@@ -1190,6 +1196,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             }
             bytes = stagedBytes;
           }
+          reviewed?.(relPath, bytes);
           const explicitMime = typeof fileObj.mime === "string" ? fileObj.mime : undefined;
           const mime = detectMediaMime(bytes, relPath, explicitMime);
           const kept = await storeBlob(ctx, bytes, mime);
@@ -1373,6 +1380,11 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         await opts.onDeliverableAdded(ctx.jobId, deliverable);
       }
 
+      if (reviewed && ctx.garden) {
+        delete ctx.garden.pending;
+        delete ctx.garden.commission;
+        delete ctx.garden.rejected;
+      }
       return { ok: true, deliverable };
     },
   };
@@ -2116,6 +2128,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     askOwner,
     transcribeAudioTool,
     drawIllustrationTool,
+    gardenDesign(runWorkspaceJs, resolveWorkspacePath),
     deliverDraft,
     publishCityNoticeTool,
     publishCityArchiveTool,

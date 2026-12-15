@@ -17,7 +17,7 @@ Work in `/workspace`. Deliver an unpublished draft. Never import, upload, publis
 
 Restore this turn's `inputs/Selected-Garden.html` and assets using [the build guide](build.md). They take priority over earlier drafts and summaries. With no selection, use the latest delivery for this site in the workspace. Ask the owner to select it if unavailable or ambiguous.
 
-For a focused edit, skip `pol_garden_design`. Read the current structure, translations, styles, scripts and assets. Edit a copy of the HTML directly. Preserve unrelated hand edits, layout, links, image bytes and live collections. Compare with the selected version and verify the requested change.
+For a focused edit with a current selection, skip `pol_garden_design`. With only a previous delivery, ask `pol_garden_design` for a narrow edit of the specified work and give it only the requested change and the relevant source excerpt. Read the current structure, translations, styles, scripts and assets. Edit a copy of the HTML directly. Preserve unrelated hand edits, layout, links, image bytes and live collections. Compare with the selected version and verify the requested change.
 
 ## Review and delivery
 

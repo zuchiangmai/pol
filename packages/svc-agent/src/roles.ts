@@ -10,7 +10,7 @@ const SKILL_CATALOG = [
   "- /opt/pol-agent/skills/careful-translation/SKILL.md: translate preserving terms, tone and citations.",
   "- /opt/pol-agent/skills/archive-manuscript/SKILL.md: Archive manuscripts from slides and timed transcripts.",
   "- /opt/pol-agent/skills/illustrated-article/SKILL.md: illustrated Post drafts from talks, decks, transcripts or notes.",
-  '- /opt/pol-agent/skills/garden-creator-site/SKILL.md: create or revise personal websites. Use pol_deliver_draft (report with body {"garden":true,"text":"summary"}, files including index.html).',
+  '- /opt/pol-agent/skills/garden-creator-site/SKILL.md: personal sites. New: pol_garden_design. Deliver via pol_deliver_draft (report, {"garden":true}, index.html and assets).',
   "- /opt/pol-agent/skills/post-and-zupost/SKILL.md: package reviewed drafts for Post and ZuPost without unauthorized publishing.",
   "- /opt/pol-agent/skills/archive-curator/SKILL.md: collect transcripts, decks, photos and links in Archive.",
   "- /opt/pol-agent/skills/community-clerk/SKILL.md: briefings, digests, announcements and operations reports.",
