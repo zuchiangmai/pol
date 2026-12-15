@@ -36,7 +36,11 @@ test("search returns small excerpts of visible messages with the same anchors as
     const model = device.model<DemosModel>("demos");
     const { search } = model.commands;
     const events = [
-      event(1, "user", { text: "[Standing instructions: hidden]\n\nFind me [a+b].", attachments: ["hidden.pdf"] }),
+      event(1, "user", {
+        text: "[Standing instructions: hidden]\n\nFind me [a+b].",
+        attachments: ["hidden/plan.pdf", "hidden\\receipt.pdf", "local-hidden.json", "Selected-draft.md"],
+        localContext: true,
+      }),
       event(2, "tool_call", { tool: "read", input: { path: "hidden" } }),
       event(3, "tool_result", { tool: "read", result: { text: "hidden" } }),
       event(4, "checkpoint", { seq: 1, label: "hidden" }),
@@ -60,16 +64,36 @@ test("search returns small excerpts of visible messages with the same anchors as
       ok: true,
       data: {
         items: [
-          { key: keys[2], bot: "pol", at: 109, text: expect.stringMatching(/^…早{1,65}FIND ME，好的晚{1,65}…$/) },
-          { key: keys[1], bot: "pol", at: 107, text: "See Find me today" },
+          {
+            key: keys[2],
+            bot: "pol",
+            botName: "Pol",
+            sender: "user",
+            at: 109,
+            text: expect.stringMatching(/^…早{1,65}FIND ME，好的晚{1,65}…$/),
+          },
+          { key: keys[1], bot: "pol", botName: "Pol", sender: "assistant", at: 107, text: "See Find me today" },
         ],
         nextCursor: keys[1],
       },
     });
     if (!first.ok || !first.data.nextCursor) throw new Error("Missing next page");
-    const last = { ok: true, data: { items: [{ key: keys[0], bot: "pol", at: 101, text: "Find me [a+b]." }], nextCursor: null } };
+    const last = {
+      ok: true,
+      data: { items: [{ key: keys[0], bot: "pol", botName: "Pol", sender: "user", at: 101, text: "Find me [a+b]." }], nextCursor: null },
+    };
     expect(await search.run({ query: "find me", cursor: first.data.nextCursor })).toEqual(last);
     expect(await search.run({ query: "[a+b]." })).toEqual(last);
+    expect(await search.run({ query: "plan.pdf" })).toEqual({
+      ok: true,
+      data: { items: [{ key: keys[0], bot: "pol", botName: "Pol", sender: "user", at: 101, text: "plan.pdf" }], nextCursor: null },
+    });
+    expect(await search.run({ query: "receipt" })).toMatchObject({
+      ok: true,
+      data: { items: [{ key: keys[0], text: "receipt.pdf" }] },
+    });
+    expect(await search.run({ query: ".pdf" })).toMatchObject({ ok: true, data: { items: [{ key: keys[0] }] } });
+    expect(await search.run({ query: "Selected-draft.md" })).toEqual(empty);
     expect(await search.run({ query: "hidden" })).toEqual(empty);
     expect(await search.run({ query: "  " })).toEqual(empty);
     expect(await search.run({ query: "find me", cursor: "missing" })).toEqual(empty);
@@ -105,8 +129,8 @@ test("search respects the current city, account, coordinator access, private his
     const find = (bot?: string) => search.run({ query: "find", ...(bot ? { bot } : {}) });
     expect(await find()).toMatchObject({ ok: false, error: { code: "forbidden" } });
     device.as(me, ["coordinator"]);
-    const mine = { key: "mine:user-1-0", bot: "pol", at: 101, text: "Find me" };
-    const another = { ...mine, key: "another:user-1-0", bot: "review" };
+    const mine = { key: "mine:user-1-0", bot: "pol", botName: "Pol", sender: "user", at: 101, text: "Find me" };
+    const another = { ...mine, key: "another:user-1-0", bot: "review", botName: "Review" };
     const personal = { ok: true, data: { items: [mine], nextCursor: null } };
     expect(await find()).toEqual(personal);
     expect((await saveBot.run({ id: "review", name: "Review" })).ok).toBe(true);

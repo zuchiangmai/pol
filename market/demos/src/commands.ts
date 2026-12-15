@@ -518,7 +518,17 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         cursor: s.optional(s.doc(s.string(), "Message key from the previous page")),
       }),
       ret: s.object({
-        items: s.array(s.object({ key: s.string(), bot: s.string(80), at: s.int(), text: s.string(400) }), 50),
+        items: s.array(
+          s.object({
+            key: s.string(),
+            bot: s.string(80),
+            botName: s.string(120),
+            sender: s.oneOf("user", "assistant"),
+            at: s.int(),
+            text: s.string(400),
+          }),
+          50,
+        ),
         nextCursor: searchCursor,
       }),
       async run({ query, bot, limit = 20, cursor }) {
