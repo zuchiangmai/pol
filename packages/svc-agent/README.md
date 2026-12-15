@@ -23,3 +23,11 @@ A Pi run snapshots the available tools at launch. New registrations appear on th
 The host reads `exe-agent.pool` from its records data directory. Store the name of the team's default exe.dev shared pool as a single line, for example `pol`. A missing file selects the pool named `default`. An empty, unreadable or invalid setting blocks new launches. The host explicitly selects the same pool when cloning the base VM and when starting from an image.
 
 Before renaming a pool, let active tasks finish and check for outstanding leases. Update the file atomically when the team changes the name. The next launch, session check and cleanup sweep read the new value without a service restart. Verify the new VM's pool in the provider inventory and check that the test VM disappears after release. A failed lookup never selects a different pool or a standalone VM.
+
+## Private Garden preview
+
+Only the host with the exact site origin `https://polis.exe.xyz` can use this opt-in transport. Reserve up to three new personal Bots for one consenting test coordinator. Turn off Web Search, connect Garden and start each draft in the normal Assistant UI. An operator must have an active connection to that tester's private model worker. Never put a Codex login or token on the host.
+
+The service account owns a mode 0700 directory `~/.pol-garden-preview`. Forward its Unix socket `model.sock` privately to the worker. Put a temporary `scope.json` beside it with the coordinator DID in `owner`, an array of personal Bot IDs in `bots`, and an expiry in Unix milliseconds in `expires` within four hours. Remove both files and the directory on disconnect. The Assistant status is per identity. Other Bots still require their own normal model route.
+
+The worker accepts HTTP `POST /complete` over that socket only. The JSON body contains `bot`, `slot`, `messages` (including images), optional `tools`, `think` and `maxTokens`. The worker returns an AgentChatAnswer for `gpt-6.3-astra`. Use a fresh context for each invocation, disable local tools, and discard temporary inputs. Pi on the host still executes the tools, enforces approvals and meters usage. Disconnecting interrupts the task. An existing preview conversation requires the private connection to continue.

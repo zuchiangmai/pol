@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PolLoader } from "@pol/boot";
@@ -53,6 +54,7 @@ async function putTestRecord(
 }
 
 interface HarnessOptions {
+  readonly preview?: boolean;
   readonly hub?: CityServiceHub;
   readonly now?: () => number;
   readonly sandbox?: (vm: PiVm) => SandboxBackend | undefined;
@@ -72,7 +74,7 @@ function makeHarness(
   const cfg = Config({});
   const quota = memoryQuota(() => 10_000);
   const { meter } = quota.register(agentMeter(cfg));
-  const keys = new KeyState("sk-test");
+  const keys = new KeyState(opts.preview ? undefined : "sk-test");
   const completer: AgentCompleter = {
     provider: "Mock",
     model: "mock-model",
@@ -93,6 +95,7 @@ function makeHarness(
     keys,
     completer,
     ...(opts.hub ? { hub: opts.hub } : {}),
+    ...(opts.preview ? { getCitySite: () => "https://polis.exe.xyz" } : {}),
     meter,
     getSandbox: () => sandbox,
     getPublicGateUrl: opts.gateUrl ?? vm.getPublicGateUrl,
@@ -884,5 +887,68 @@ test("apply defaults exe.dev VM egress to all when an exe token is configured an
     await root.fiber.dispose();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an unconfigured city can run only the selected coordinator's offline Garden Bot on the preview socket", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pc-"));
+  const scope = join(dir, ".pol-garden-preview");
+  mkdirSync(scope, { mode: 0o700 });
+  writeFileSync(join(scope, "scope.json"), JSON.stringify({ owner: ALICE, bots: ["self-new"], expires: Date.now() + 60_000 }));
+  const seen: string[] = [];
+  const server = createServer(async (req, res) => {
+    let text = "";
+    for await (const chunk of req) text += chunk;
+    const { bot, slot } = JSON.parse(text);
+    seen.push(bot + "/" + slot);
+    res.end(JSON.stringify({ model: "gpt-6.3-astra", text: "Hi.", tokens: 8, cut: false }));
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(join(scope, "model.sock"), resolve);
+  });
+  vi.stubEnv("HOME", dir);
+  const hub = new CityServiceHub({ root: dir, city: CITY, env: {} });
+  const h = makeHarness(
+    dir,
+    () => {
+      throw Error("Unexpected fallback");
+    },
+    { hub, preview: true },
+  );
+  const ctx = { asker: ALICE, to: CITY };
+  try {
+    expect((await h.provider.call("state", {}, ctx)).provider).toBe("Codex");
+    expect((await h.provider.call("state", {}, { ...ctx, asker: BOB })).key).toBe("missing");
+    const fields = {
+      bot: "self-new",
+      owner: ALICE,
+      role: "general",
+      continueBot: true,
+      uses: ["records", "blobs", "vision", "art"],
+      plugins: ["garden"],
+    };
+    const job = String((await h.provider.call("start", { ...fields, ask: "A personal site" }, ctx)).job);
+    await h.runner.drain();
+    expect(seen).toEqual(["self-new/assistant"]);
+    expect(h.store.getJob(String(job))?.model).toBe("codex-preview/gpt-6.3-astra");
+    await h.provider.call("say", { job, text: "Change its name" }, ctx);
+    await h.runner.drain();
+    expect(seen).toHaveLength(2);
+    await h.provider.call("start", { ...fields, bot: "self-other", ask: "Elsewhere" }, ctx);
+    await h.runner.drain();
+    expect(seen).toHaveLength(2);
+    cityKeys(dir, CITY).write("ai", "sk-fixture");
+    hub.reloadKeys();
+    const cityCall = vi.spyOn(hub, "chat").mockRejectedValue(new Error("Unexpected paid call"));
+    writeFileSync(join(scope, "scope.json"), "{}");
+    await h.provider.call("say", { job, text: "Another edit" }, ctx);
+    await h.runner.drain();
+    expect(cityCall).not.toHaveBeenCalled();
+    expect(h.store.getJob(String(job))?.state).toBe("failed");
+  } finally {
+    vi.unstubAllEnvs();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    h.cleanup();
   }
 });

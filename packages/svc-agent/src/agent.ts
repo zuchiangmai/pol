@@ -52,6 +52,7 @@ import { describeStop, serviceInterruption } from "./interruption.ts";
 import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
 import { type AgentChatRequest, type AgentCompleter, agentBilling } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
+import { previewCodex } from "./preview-codex.ts";
 import { recapStillPublic } from "./recap-sources.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
 import { RoutineScheduler } from "./routines.ts";
@@ -480,6 +481,10 @@ export function agentProvider(opts: AgentProviderOptions): {
       ...baseKeyCalls,
       async state(input, ctx) {
         const direct = await baseKeyCalls.state(input, ctx);
+        const preview = previewCodex(opts.getCitySite?.());
+        if (preview && preview.owner === ctx.asker && !ctx.holder && !ctx.cap && !runner.cloudComputerProblem()) {
+          return { key: "ok" as const, at: Date.now(), probed: 0, from: "host" as const, provider: preview.provider, model: preview.model };
+        }
         if (direct.key !== "missing" || !opts.hub) return direct;
         const activeTarget = opts.hub.aiChain("assistant")[0] ?? opts.hub.aiChain("main")[0];
         const fallbackTarget = opts.hub.routes().ai.assistant ?? opts.hub.routes().ai.main;

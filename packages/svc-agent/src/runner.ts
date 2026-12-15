@@ -101,6 +101,7 @@ import {
   POL_PI_PROVIDER_ID,
 } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
+import { previewCodex, previewGardenBot, previewResponseModel } from "./preview-codex.ts";
 import { nextRecap, recapStillPublic, recapVersion } from "./recap-sources.ts";
 import { personalArticle, trackPath } from "./recap-tracks.ts";
 import { classifyRecordScope } from "./record-scope.ts";
@@ -295,6 +296,7 @@ interface QueuedTurn {
 interface ActiveTurn {
   styledArticle?: string;
   garden?: GardenTurn;
+  previewSocket?: number;
   memoryQueries?: Map<string, Record<string, unknown>>;
   readonly source: QueuedTurn;
   readonly jobId: string;
@@ -1799,7 +1801,7 @@ export class AgentRunner {
         },
         isConfigured: () => {
           const routed = this.hub !== undefined && this.hub.aiChain("main").length > 0;
-          return routed || this.keys.key !== undefined;
+          return routed || this.keys.key !== undefined || Array.from(this.active.values()).some((turn) => turn.previewSocket !== undefined);
         },
         invoke: async (req) => {
           const convNum = req.sessionId ? Number(req.sessionId) : Number.NaN;
@@ -2041,8 +2043,29 @@ export class AgentRunner {
           : undefined;
       const firstBilling = baseBilling ? billingAttempt(baseBilling) : undefined;
 
+      const link = activeTurn?.previewSocket !== undefined ? previewCodex(this.getCitySite?.()) : undefined;
+      const bot =
+        link &&
+        job &&
+        activeTurn?.payer === job.asker &&
+        activeTurn.garden &&
+        activeTurn.source.directOwnerTurn &&
+        !activeTurn.bgTriggers.length &&
+        this.isCoordinator(job.asker)
+          ? previewGardenBot(link, job)
+          : undefined;
+      if (
+        (job?.model === previewResponseModel || activeTurn?.previewSocket !== undefined) &&
+        (!bot || link?.socket !== activeTurn?.previewSocket)
+      ) {
+        throw new SvcFailure("busy", "Reconnect the private preview model to continue this Garden task.");
+      }
+      const invoke = (input: AgentChatRequest, billing: typeof firstBilling) =>
+        link && bot
+          ? runChatAdapter(link, { ...input, ...(billing ? { billing } : {}) }, () => link.complete(bot, input))
+          : this.invokeRawModel(input, billing);
       let draftBuffer = "";
-      const answer = await this.invokeRawModel(
+      const answer = await invoke(
         {
           ...req,
           messages: modelMessages(),
@@ -2086,7 +2109,7 @@ export class AgentRunner {
         this.checkBudget(payer);
         let retryBuffer = "";
         const retryBilling = firstBilling ? billingAttempt(firstBilling, "retry") : undefined;
-        const retried = await this.invokeRawModel(
+        const retried = await invoke(
           {
             ...req,
             messages: modelMessages(),
@@ -4298,6 +4321,10 @@ export class AgentRunner {
     const job = this.store.getJob(item.jobId);
     if (!job || activeTurn.stopped || this.disposed) return;
 
+    const preview = previewCodex(this.getCitySite?.());
+    if (preview && job.owner === preview.owner && job.bot && preview.bots.includes(job.bot)) {
+      activeTurn.previewSocket = preview.socket;
+    }
     const wallMs = Math.max(1_000, readLive(this.limits.wallTimeMs));
     const wallTimer = setTimeout(() => {
       if (!activeTurn.parkedForApproval) {
