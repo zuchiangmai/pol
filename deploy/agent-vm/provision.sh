@@ -91,6 +91,8 @@ import assert from "node:assert/strict";
 const { captureGarden } = await import(process.argv[2] + "/capture.mjs");
 const bytes = Buffer.from('<!doctype html><div style="width:600px">Mobile overflow</div>');
 await assert.rejects(captureGarden([{ path: "/index.html", type: "text/html", bytes }]), /390px Garden preview: horizontal overflow/);
+const faint = new TextEncoder().encode('<!doctype html><body style="background:#15294a"><p data-intro style="color:#182c48">About this artist</p></body>');
+await assert.rejects(captureGarden([{ path: "/index.html", type: "text/html", bytes: faint }]), /intro contrast/);
 JS
   tar -xzf "$SRC/pol.tgz"
   (cd package && sha256sum pol.mjs chunks/*.mjs) > pol.sha256

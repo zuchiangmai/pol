@@ -41,7 +41,7 @@ node "$kit/capture.mjs" "$site" work/screens
 node "$kit/files.mjs" "$site"
 ```
 
-Use `read` to view `work/screens/desktop.jpg` and `work/screens/mobile.jpg`. Inspect the opening composition, text contrast, image crops, line breaks and spacing in each. The file check validates static HTML and limits, then prints a files array. Verify all local references. Include one root `index.html` and only its public assets under the same directory, up to 19 files, 16 MiB each and 24 MiB total. Exclude working notes, sources, screenshots, test previews and archives.
+Use `read` to view `work/screens/desktop.jpg` and `work/screens/mobile.jpg`. Inspect the opening composition, text contrast, image crops, line breaks and spacing in each. Check the language button against its own background. On a contrasting header, scope its color locally and keep the open menu readable. The file check validates static HTML and limits, then prints a files array. Verify all local references. Include one root `index.html` and only its public assets under the same directory, up to 19 files, 16 MiB each and 24 MiB total. Exclude working notes, sources, screenshots, test previews and archives.
 
 Call `pol_deliver_draft` with the actual printed files, a specific title and a short summary of the work and outstanding checks. Use the same format for every revision.
 

@@ -45,6 +45,36 @@ async function capture(browser, html, width, height) {
     await document.fonts.ready;
     await new Promise((ready) => requestAnimationFrame(() => requestAnimationFrame(ready)));
     const issues = [];
+    const luminance = (rgb) => {
+      const channels = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(rgb);
+      if (!channels) return;
+      const [r, g, b] = channels.slice(1).map((n) => {
+        const v = Number(n) / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    for (const el of document.querySelectorAll("[data-locale] .loc-trigger, [data-intro]")) {
+      if (!el.getClientRects().length || !el.innerText?.trim()) continue;
+      const style = getComputedStyle(el);
+      const ink = luminance(style.color);
+      if (ink === undefined) continue;
+      for (let surface = el; surface; surface = surface.parentElement) {
+        const fill = getComputedStyle(surface);
+        if (fill.backgroundImage !== "none" || fill.mixBlendMode !== "normal" || fill.textShadow !== "none") break;
+        if (fill.backgroundColor === "rgba(0, 0, 0, 0)") continue;
+        const bg = luminance(fill.backgroundColor);
+        if (bg === undefined) break;
+        const size = Number.parseFloat(style.fontSize);
+        const minimum = size >= 24 || (Number(style.fontWeight) >= 700 && size >= 18.67) ? 3 : 4.5;
+        const contrast = (Math.max(ink, bg) + 0.05) / (Math.min(ink, bg) + 0.05);
+        if (contrast < minimum)
+          issues.push(
+            (el.matches("[data-intro]") ? "intro" : "language button") + " contrast " + contrast.toFixed(2) + " below " + minimum,
+          );
+        break;
+      }
+    }
     if (document.documentElement.scrollWidth > innerWidth + 1) issues.push("horizontal overflow");
     if (Array.from(document.images).some((image) => image.getClientRects().length && image.complete && !image.naturalWidth))
       issues.push("broken image");
