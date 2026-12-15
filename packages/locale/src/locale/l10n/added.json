@@ -14891,9 +14891,6 @@
       "s": "Back to {name} Home"
     },
     {
-      "s": "Search or jump to…"
-    },
-    {
       "s": "Switch to another app"
     },
     {
@@ -14903,16 +14900,7 @@
       "s": "Signed Records"
     },
     {
-      "s": "Quick Jump"
-    },
-    {
       "s": "Cancel"
-    },
-    {
-      "s": "Search apps or pages…"
-    },
-    {
-      "s": "No matching apps or pages"
     },
     {
       "s": "Current"
