@@ -1,4 +1,5 @@
 import type { Source } from "@pol/app-kit/source";
+import type { AppCommandBus } from "@pol/contract/app";
 import type { LinkState } from "@pol/device";
 import type { PageLink } from "@pol/ui-layout";
 import type { ArtName } from "@pol/ui-theme/art";
@@ -8,6 +9,7 @@ declare module "@pol/ui" {
   interface ShellFactories {
     "city.bar": { scope: "root"; props: CityBarProps; inject: CityMarkFace; locale: "pol-shell" };
     "city.switcher": { scope: "root"; props: CitySwitcherProps; inject: CityMarkFace; locale: "pol-shell" };
+    "city.search": { scope: "root"; inject: CitySearchFace; locale: "pol-shell" };
     "city.line": { scope: "root"; inject: CityMarkFace };
     "city.button": { scope: "root"; inject: CityMarkFace; locale: "pol-shell" };
   }
@@ -90,6 +92,7 @@ export interface CityModel {
 export type Say = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
 export interface SwitchApp {
+  readonly publisher?: string;
   readonly id: string;
   readonly name: string;
   readonly title: string;
@@ -104,6 +107,12 @@ export interface CityWords {
   readonly kernel: Say;
   readonly passport: Say;
   readonly "pol-passport": Say;
+}
+
+export interface CitySearchFace {
+  readonly openCommand: () => void;
+  readonly shortcut: string;
+  readonly shortcutKeys: string;
 }
 
 export interface CityMarkFace {
@@ -155,6 +164,8 @@ export interface CitySheetUi {
 }
 
 export interface CommandPaletteFace {
+  readonly chatHome?: () => boolean;
+  readonly searchBus: () => AppCommandBus | undefined;
   readonly hooks: {
     readonly commandOpen: Source<boolean>;
     readonly switchApps: Source<readonly SwitchApp[]>;

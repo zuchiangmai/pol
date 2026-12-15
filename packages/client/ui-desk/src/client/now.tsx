@@ -117,7 +117,10 @@ export function NowPage(props: NowProps): ReactNode {
             </span>
           ) : null}
         </div>
-        <div className="nw-me">{renderFactorySlot("identity.button", { avatarClass: "nw-avatar", size: 40 })}</div>
+        <div className="nw-me">
+          {renderFactorySlot("city.search", {})}
+          {renderFactorySlot("identity.button", { avatarClass: "nw-avatar", size: 40 })}
+        </div>
       </header>
       <div className="nw-pages" ref={hold} onScroll={turned}>
         <section className="nw-page nw-main" aria-label={pages[0]}>

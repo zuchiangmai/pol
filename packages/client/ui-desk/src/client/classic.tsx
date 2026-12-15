@@ -40,7 +40,10 @@ export function ClassicPage({
           </button>
         ) : null}
         {renderFactorySlot("city.button", {})}
-        <div className="me-slot">{renderFactorySlot("identity.button", {})}</div>
+        <div className="me-slot">
+          {renderFactorySlot("city.search", {})}
+          {renderFactorySlot("identity.button", {})}
+        </div>
       </header>
       <Grid
         useApps={useApps}

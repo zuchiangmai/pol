@@ -1,16 +1,18 @@
 import { cell, type Source } from "@pol/app-kit/source";
 import type { PolLoader } from "@pol/boot";
+import type { AppCommandBus } from "@pol/contract/app";
 import { appTitle, domain } from "@pol/locale/words";
 import { defineStore } from "@pol/ui/helpers";
 import type { LayoutService } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { UiCityService } from "../index.ts";
 import type { CityMarkFace, CitySheetFace, CitySheetUi, CityWords, CommandPaletteFace, CommandPaletteUi, SwitchApp } from "../model.ts";
-import { CityBar, CityButton, CityLine, CitySwitcherPart } from "./bar.tsx";
+import { CityBar, CityButton, CityLine, CitySearch, CitySwitcherPart } from "./bar.tsx";
 import { CommandPaletteView, isAppleShortcutPlatform, matchesCommandShortcut, shortcutHint } from "./command.tsx";
 import { CitySheetView } from "./sheet.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./city.css";
+import "./search.css";
 
 export const inject = ["slots", "layout", "uiCity"];
 
@@ -37,6 +39,8 @@ const sameApps = (a: readonly SwitchApp[], b: readonly SwitchApp[]): boolean =>
   a.every(
     (x, i) =>
       x.id === b[i]?.id &&
+      x.name === b[i]?.name &&
+      x.publisher === b[i]?.publisher &&
       x.title === b[i]?.title &&
       x.icon === b[i]?.icon &&
       x.color === b[i]?.color &&
@@ -56,6 +60,7 @@ function switchAppsOf(ctx: Context, layout: LayoutService): Source<readonly Swit
       next.push({
         id: app.id,
         name: app.name,
+        ...(app.publisher ? { publisher: app.publisher } : {}),
         title: publisher === "pol" ? appTitle(app.name, app.title) : app.title,
         icon: app.icon,
         color: app.color,
@@ -138,6 +143,7 @@ export function apply(ctx: Context): void {
     };
   }, "ui-city.command-shortcut");
 
+  const search = { openCommand: () => commandOpen.set(true), shortcut, shortcutKeys: apple ? "Meta+K" : "Control+K" };
   const mark: CityMarkFace = {
     hooks: { mark: model.sources.mark, switchApps, navigation: ctx.layout.navigation, sheet: model.sources.sheet, viewportWidth },
     words,
@@ -146,11 +152,12 @@ export function apply(ctx: Context): void {
     back: () => ctx.layout.back(),
     preload,
     activate,
-    openCommand: () => commandOpen.set(true),
+    openCommand: search.openCommand,
     shortcut,
   };
   ctx.slots.registerFactory({ name: "city.bar", scope: "root", locale: "pol-shell", inject: () => mark }, CityBar);
   ctx.slots.registerFactory({ name: "city.switcher", scope: "root", locale: "pol-shell", inject: () => mark }, CitySwitcherPart);
+  ctx.slots.registerFactory({ name: "city.search", scope: "root", locale: "pol-shell", inject: () => search }, CitySearch);
   ctx.slots.registerFactory({ name: "city.line", scope: "root", inject: () => mark }, CityLine);
   ctx.slots.registerFactory({ name: "city.button", scope: "root", locale: "pol-shell", inject: () => mark }, CityButton);
 
@@ -179,6 +186,8 @@ export function apply(ctx: Context): void {
     },
   });
   const commandFace: CommandPaletteFace = {
+    chatHome: () => ctx.get("theme", false)?.chosen() === "pol.agent",
+    searchBus: () => ctx.get("commandBus", false) as AppCommandBus | undefined,
     hooks: { commandOpen, switchApps, navigation: ctx.layout.navigation },
     close: () => commandOpen.set(false),
     shortcut,

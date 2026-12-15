@@ -3,6 +3,7 @@ import { lang } from "@pol/locale/words";
 import { bindCommands, withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { DemosModel } from "../model.ts";
+import { onChatFind } from "./find-shortcut.ts";
 import { type DemosFace, DemosPage } from "./page.tsx";
 import type { EventMaterials } from "./shared.ts";
 import { demosUiStore } from "./store.ts";
@@ -55,6 +56,7 @@ export function apply(ctx: Context): void {
   const cmds = bindCommands(raw.commands, "demos");
   const face = (): DemosFace => ({
     hooks: { demos: model.sources.state, calendar: model.sources.calendar, minute, materials },
+    onChatFind,
     configure: cmds.configure,
     saveBot: cmds.saveBot,
     open: (job, output) => cmds.open({ job, ...(output !== undefined ? { output } : {}) }),

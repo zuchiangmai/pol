@@ -5157,14 +5157,10 @@
   "0n8y1xw5oy3": "本城",
   "1tg35mu8qv2": "切换应用",
   "1s2qopnmrns": "回到 {name} 桌面",
-  "1paro94ix02": "搜索或快速跳转…",
   "0oiaxaap6g3": "直接切换到其他应用",
   "2ew39ys6tn0": "数据舱",
   "08xp1h4zeeg": "签名记录",
-  "1r1qbk32pmx": "快速跳转",
   "1bm5zscauco": "取消",
-  "0whitwsyx1y": "搜索应用或前往页面…",
-  "1nihyypl2mf": "没有匹配的应用或页面",
   "1hirvem2i9i": "当前",
   "1p8aj5uk8sn": "↑↓ 选择 · ↵ 前往 · Esc 关闭",
   "1mhkvpvulnt": "这座城已于 {date}关闭，只能查看。",
@@ -5373,7 +5369,16 @@
   "29l2joweli7": "{count} 场日程",
   "0oowvnzvpzl": "{count} 处空间",
   "0ve61ece5f2": "{count} 个应用",
-  "03l1j2h3t4e": "第 {n} 页：{title}"
+  "03l1j2h3t4e": "第 {n} 页：{title}",
+  "0js82n52653": "搜索 Pol",
+  "1s3bgxbwlkh": "全部",
+  "1jaraasa6f2": "草稿",
+  "07b7p6b21q6": "搜索范围",
+  "0w1gq0z0lu9": "正在搜索…",
+  "1p0l2oinoh3": "部分来源未能完成搜索",
+  "0yhw4l1o6rm": "没有找到结果",
+  "19le8wrv41h": "暂时无法搜索 {apps}",
+  "2e3flmlh6fe": "你"
  },
  "bulletin": {
   "08oko43n4uo": "仅协调者可张贴告示",
@@ -9471,6 +9476,11 @@
   "0jkyfzp28v0": "记忆类型",
   "170esr7i2dx": "选择开头方式",
   "26nqkan11jp": "请选择文章开头方式。",
-  "249qbty5fo3": "连接后即可更改文章开头。"
+  "249qbty5fo3": "连接后即可更改文章开头。",
+  "0v4ak27lrvu": "在对话中查找",
+  "2fmn1799s6l": "在对话中查找",
+  "0qqnx8mjxif": "上一条",
+  "12eq6usvxr0": "下一条",
+  "1z4i9yt6n0l": "没有匹配的消息"
  }
 }

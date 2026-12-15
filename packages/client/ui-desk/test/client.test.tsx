@@ -91,12 +91,24 @@ test("Agent opens Demos for coordinators, activates its companion apps and withd
   expect(output()).toBeUndefined();
 });
 
+test("Classic opens the global search from its header", async () => {
+  root.layout.go("/");
+  const button = () => frame.box.querySelector<HTMLButtonElement>("#desk-classic .top .city-search");
+  await vi.waitFor(() => expect(button()).not.toBeNull());
+  const hint = button()?.querySelector("kbd")?.textContent;
+  expect(hint).toMatch(/^(⌘K|Ctrl\+K)$/);
+  expect(button()?.getAttribute("aria-keyshortcuts")).toBe(hint === "⌘K" ? "Meta+K" : "Control+K");
+  expect(button()?.getAttribute("aria-label")).toBeTruthy();
+  button()?.click();
+  await vi.waitFor(() => expect(document.querySelector(".city-cmd-input")).not.toBeNull());
+});
+
 test("Classic can receive a late identity control without remounting the desk", async () => {
   root.layout.go("/");
   await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic .me-slot")).not.toBeNull());
   const home = frame.box.querySelector("#desk-classic");
   const slot = () => home?.querySelector(".me-slot");
-  expect(slot()?.childElementCount).toBe(0);
+  expect(slot()?.querySelector(".city-search")).not.toBeNull();
   const provider = root.use({
     inject: ["slots"],
     apply(ctx: Context) {
@@ -113,9 +125,10 @@ test("Classic can receive a late identity control without remounting the desk", 
     },
   });
   await provider;
-  await vi.waitFor(() => expect(slot()?.textContent).toBe("Accounts"));
+  await vi.waitFor(() => expect(slot()?.textContent).toContain("Accounts"));
   await provider.dispose();
-  await vi.waitFor(() => expect(slot()?.childElementCount).toBe(0));
+  await vi.waitFor(() => expect(slot()?.textContent).not.toContain("Accounts"));
+  expect(slot()?.querySelector(".city-search")).not.toBeNull();
   expect(frame.box.querySelector("#desk-classic")).toBe(home);
 });
 

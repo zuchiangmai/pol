@@ -16,7 +16,17 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { readingTape } from "../article.ts";
 import type { ArcFlip, ArcFlipSet, Archive, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
@@ -35,7 +45,7 @@ import {
   trLines,
 } from "./lib/flip.ts";
 import { useReaderFlips } from "./lib/reader-flips.ts";
-import { clock, locate, speaker, transcriptFileName, usePlayableAudioUrl } from "./lib/tape.ts";
+import { clock, speaker, transcriptFileName, usePlayableAudioUrl, useRecordingPosition } from "./lib/tape.ts";
 import { ManuscriptSheet, type SlideView } from "./manuscript.tsx";
 import { TranslateBar, type TrPref, useReading } from "./reading.tsx";
 import { MaterialCredits } from "./sharer.tsx";
@@ -54,6 +64,7 @@ const momentHref = (ms: number): string => `?t=${(ms / 1000).toFixed(1).replace(
 const SCROLL_KEYS = new Set(["PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End"]);
 
 export function DeckRead({
+  momentMs,
   b,
   w,
   names = { of: (did) => did },
@@ -68,9 +79,10 @@ export function DeckRead({
   readonly b: Block;
   readonly w: Archive;
   readonly title?: string;
+  readonly momentMs?: number | undefined;
   readonly names?: Names;
   readonly closed?: boolean;
-  readonly face: Pick<ArchiveFace, "articleLanguage" | "setCredits" | "openDeck" | "saveFlips" | "translateTake" | "at"> &
+  readonly face: Pick<ArchiveFace, "articleLanguage" | "setCredits" | "openDeck" | "saveFlips" | "translateTake"> &
     Partial<
       Pick<
         ArchiveFace,
@@ -136,8 +148,7 @@ export function DeckRead({
     if (href && failRef.current === "absent") setTries((n) => n + 1);
   }, [href]);
 
-  const audio = useRef<HTMLAudioElement | null>(null);
-  const after = useRef<{ at: number; play: boolean } | null>(null);
+  const { audio, after, part, setN, cur, setCur, seek: seekAudio } = useRecordingPosition(tp, momentMs);
   const rootRef = useRef<HTMLElement | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
   const nowRef = useRef<HTMLElement | null>(null);
@@ -149,9 +160,6 @@ export function DeckRead({
   const [barH, setBarH] = useState(0);
   const [readT, setReadT] = useState<number | null>(null);
   const [jump, setJump] = useState(0);
-  const startMs = Math.max(0, Math.round(face.at() * 1000));
-  const [n, setN] = useState(() => (tp ? (locate(tp, startMs)?.part.n ?? tp.parts[0]?.n ?? 0) : 0));
-  const [cur, setCur] = useState(startMs);
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1);
   const [follow, setFollow] = useState(true);
@@ -168,7 +176,6 @@ export function DeckRead({
   const [dlOpen, setDlOpen] = useState(false);
   const [savingAudio, setSavingAudio] = useState(false);
 
-  const part = tp ? (tp.parts.find((p) => p.n === n) ?? tp.parts[0]) : undefined;
   const rawAudioUrl = useFile(part?.file ?? "", part?.mime || "audio/webm");
   const audioUrl = usePlayableAudioUrl(rawAudioUrl, part?.mime);
   const pages = d ? d.count : Math.max(1, b.pages ?? 1);
@@ -204,26 +211,19 @@ export function DeckRead({
   const shownSec = follow ? nowSec : readSec;
   const stage = secs[shownSec];
 
-  const rejoin = (): void => {
+  const rejoin = useCallback(() => {
     setFollow(true);
     setJump((j) => j + 1);
-  };
+  }, []);
+
+  const hasLines = Boolean(tp?.segs.length);
+  useEffect(() => {
+    if (momentMs !== undefined && hasLines) rejoin();
+  }, [momentMs, hasLines, rejoin]);
 
   const seek = (ms: number, play = true): void => {
-    setCur(ms);
+    seekAudio(ms, play);
     rejoin();
-    if (!tp || !part) return;
-    const hit = locate(tp, ms);
-    if (!hit) return;
-    if (hit.part.n !== part.n) {
-      after.current = { at: hit.at, play };
-      setN(hit.part.n);
-      return;
-    }
-    const a = audio.current;
-    if (!a) return;
-    a.currentTime = hit.at / 1000;
-    if (play) a.play().catch(() => {});
   };
 
   const toggle = (): void => {

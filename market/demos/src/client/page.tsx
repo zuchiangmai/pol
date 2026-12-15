@@ -45,6 +45,7 @@ function Workspace(props: DemosProps): ReactNode {
     toast,
     t,
     configure,
+    onChatFind,
     saveBot,
     dispatch,
     answer,
@@ -82,7 +83,10 @@ function Workspace(props: DemosProps): ReactNode {
   const activeForCurrentBot = active && active.bot === snap.activeBot.id ? active : undefined;
   const activeDeliverables = activeForCurrentBot ? activeForCurrentBot.deliverables : [];
   const isWebLocked = Boolean(activeForCurrentBot?.tainted || snap.botStatuses[snap.activeBot.id]?.tainted) || ui.includeLocalContext;
-  const urlBotSyncedRef = useRef(false);
+  const find = useRef<(() => void) | null>(null);
+  const { search, move } = props.usePanelInfo((info) => info);
+  const urlBotSyncedRef = useRef<string | undefined>(undefined);
+  const [target, setTarget] = useState<{ bot: string; key: string }>();
   const visit = useRef(0);
   const source = JSON.stringify([snap.city, snap.me, snap.activeBot.id]);
   const [returned, setReturned] = useState<{ source: string; job: string; bot: string; deliverables: readonly DemosDeliverable[] }>();
@@ -132,16 +136,26 @@ function Workspace(props: DemosProps): ReactNode {
   }, [returned, showingReturned]);
 
   useEffect(() => {
-    if (home || !snap.ready || !signedIn || urlBotSyncedRef.current) return;
-    urlBotSyncedRef.current = true;
-    const rawSearch = typeof globalThis.location?.search === "string" ? globalThis.location.search : "";
-    if (!rawSearch) return;
-    const requestedBot = new URLSearchParams(rawSearch).get("bot")?.trim();
-    if (requestedBot && requestedBot !== snap.activeBot.id && snap.bots.some((b) => b.id === requestedBot)) {
-      uiActions.syncDraftBot(requestedBot);
-      void configure({ bot: requestedBot });
+    const route = `${move}:${search}`;
+    if (!snap.ready || !signedIn || urlBotSyncedRef.current === route) return;
+    urlBotSyncedRef.current = route;
+    const params = new URLSearchParams(search);
+    const bot = params.get("bot")?.trim();
+    const key = params.get("message");
+    if (!bot || !snap.bots.some((b) => b.id === bot)) {
+      setTarget(undefined);
+      return;
     }
-  }, [home, snap.ready, signedIn, snap.activeBot.id, snap.bots, configure, uiActions]);
+    if (key) {
+      uiActions.setDrawerOpen(false);
+      uiActions.setAllAgentsOpen(false);
+    }
+    setTarget(key ? { bot, key } : undefined);
+    if (bot !== snap.activeBot.id || (key && !activeForCurrentBot)) {
+      uiActions.syncDraftBot(bot);
+      void configure({ bot });
+    }
+  }, [move, search, snap.ready, signedIn, snap.activeBot.id, activeForCurrentBot, snap.bots, configure, uiActions]);
 
   const returnTab = useRef<"activity" | "library">("activity");
   useEffect(() => {
@@ -166,6 +180,19 @@ function Workspace(props: DemosProps): ReactNode {
   const backTarget = { label: t("Home"), go: () => go("/") };
   const mast = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
+  const allowFind =
+    snap.ready &&
+    signedIn &&
+    snap.bots.length > 0 &&
+    !ui.drawerOpen &&
+    !ui.allAgentsOpen &&
+    !ui.botEditor &&
+    !ui.connectorsOpen &&
+    !context?.reminders.opened;
+  useEffect(() => {
+    const root = mast.current?.closest(".dm-root");
+    if (allowFind && root) return onChatFind(root, () => find.current?.());
+  }, [allowFind, onChatFind]);
   useEffect(() => {
     if (!mast.current || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
@@ -179,6 +206,10 @@ function Workspace(props: DemosProps): ReactNode {
       <ChatHeader
         home={home}
         reminders={context?.reminders.open}
+        onFind={() => {
+          uiActions.setDrawerOpen(false);
+          find.current?.();
+        }}
         key={snap.activeBot.id}
         snap={snap}
         activeForCurrentBot={activeForCurrentBot}
@@ -261,6 +292,7 @@ function Workspace(props: DemosProps): ReactNode {
                 <path d="M19 12H5m7-7-7 7 7 7" />
               </svg>
             </button>
+            {renderFactorySlot("city.search", {})}
             {header}
           </header>
         ) : (
@@ -305,6 +337,7 @@ function Workspace(props: DemosProps): ReactNode {
               configure={configure}
               onSelectBot={(botId) => {
                 visit.current += 1;
+                setTarget(undefined);
                 uiActions.setShareMenuOpen(false);
                 uiActions.syncDraftBot(botId);
                 void configure({ bot: botId });
@@ -318,6 +351,8 @@ function Workspace(props: DemosProps): ReactNode {
 
             {snap.bots.length ? (
               <HomeChatStage
+                find={find}
+                target={target?.bot === snap.activeBot.id ? target : undefined}
                 context={context}
                 isWebLocked={isWebLocked}
                 key={`chat-${source}`}

@@ -4,7 +4,7 @@ import { fmt } from "@pol/ui/helpers";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { type FormEvent, type ReactNode, useMemo, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { PostNoticeOutput, TakeDownNoticeOutput } from "../commands.ts";
 import { type Board, type BoardCity, type BoardNotice, type BoardProgram, NOTICE_MAX } from "../model.ts";
 import "./bulletin.css";
@@ -24,6 +24,7 @@ export function BulletinPage({
   useBoard,
   useStore,
   actions,
+  usePanelInfo,
   useCity,
   useApps,
   useName,
@@ -49,6 +50,7 @@ export function BulletinPage({
         {city ? (
           <BoardPart
             city={city}
+            usePanelInfo={usePanelInfo}
             useBoard={useBoard}
             useStore={useStore}
             actions={actions}
@@ -71,10 +73,14 @@ export function BulletinPage({
   );
 }
 
-type Parts = Pick<BulletinProps, "useBoard" | "useStore" | "actions" | "useCity" | "useName" | "post" | "takeDown" | "toast" | "t">;
+type Parts = Pick<
+  BulletinProps,
+  "usePanelInfo" | "useBoard" | "useStore" | "actions" | "useCity" | "useName" | "post" | "takeDown" | "toast" | "t"
+>;
 
 function BoardPart({
   city,
+  usePanelInfo,
   useBoard,
   useStore,
   actions,
@@ -85,6 +91,9 @@ function BoardPart({
   toast,
   t,
 }: Parts & { readonly city: BoardCity }): ReactNode {
+  const search = usePanelInfo((panel) => panel.search);
+  const move = usePanelInfo((panel) => panel.move);
+  const notice = new URLSearchParams(search).get("notice");
   const day = useBoard((b) => b.today);
   const evCodes = useMemo(() => recordCodeMap(day.events.map((e) => e.id)), [day.events]);
   const list = useBoard((b) => b.notices);
@@ -125,7 +134,18 @@ function BoardPart({
       {can ? <Compose useStore={useStore} actions={actions} post={post} toast={toast} t={t} /> : null}
       <section className="bb-notes" aria-label={t("Notices")}>
         {list.length ? (
-          list.map((r) => <Note key={r.id} r={r} can={can} useName={useName} takeDown={takeDown} toast={toast} t={t} />)
+          list.map((r) => (
+            <Note
+              key={r.id}
+              target={notice === r.id ? move : undefined}
+              r={r}
+              can={can}
+              useName={useName}
+              takeDown={takeDown}
+              toast={toast}
+              t={t}
+            />
+          ))
         ) : (
           <p className="bb-empty">{t("No notices yet")}</p>
         )}
@@ -217,13 +237,22 @@ function Compose({ useStore, actions, post, toast, t }: Pick<Parts, "useStore" |
 }
 
 function Note({
+  target,
   r,
   can,
   useName,
   takeDown,
   toast,
   t,
-}: Pick<Parts, "useName" | "takeDown" | "toast" | "t"> & { readonly r: BoardNotice; readonly can: boolean }): ReactNode {
+}: Pick<Parts, "useName" | "takeDown" | "toast" | "t"> & {
+  readonly r: BoardNotice;
+  readonly can: boolean;
+  readonly target: number | undefined;
+}): ReactNode {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (target !== undefined) ref.current?.scrollIntoView?.({ block: "center" });
+  }, [target]);
   const [asking, setAsking] = useState(false);
   const name = useName(r.by);
   const off = async (): Promise<void> => {
@@ -232,7 +261,7 @@ function Note({
     setAsking(false);
   };
   return (
-    <article className="bb-note">
+    <article ref={ref} className="bb-note" aria-current={target !== undefined ? "true" : undefined}>
       <p dir="auto">{r.body.text}</p>
       <footer>
         <span>

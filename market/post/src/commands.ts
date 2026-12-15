@@ -278,7 +278,15 @@ function resolveDraft(target: string, drafts: readonly PostDraft[], codes: Reado
   return trimmed ? resolveRecordSlug(trimmed, drafts, (d) => d.id, undefined, codes) : undefined;
 }
 
-function summarizeDraft(draft: PostDraft, codes: ReadonlyMap<string, string>) {
+function preview(text: string, query: string): string {
+  if (!query) return text.slice(0, 500);
+  const at = text.toLowerCase().indexOf(query);
+  if (at < 0) return "";
+  const start = Math.max(0, at - 48);
+  return text.slice(start, start + 500);
+}
+
+function summarizeDraft(draft: PostDraft, codes: ReadonlyMap<string, string>, query = "") {
   const articlePreview =
     draft.format === "article"
       ? [draft.title?.trim(), draft.lead?.trim(), ...(draft.blocks ?? []).map((b) => b.text?.trim())].filter(Boolean).join("\n\n")
@@ -286,13 +294,14 @@ function summarizeDraft(draft: PostDraft, codes: ReadonlyMap<string, string>) {
   return {
     id: draft.id,
     code: codes.get(draft.id) ?? shortCodeOfId(draft.id, codes),
-    text: (
+    text: preview(
       articlePreview ||
-      draft.segments
-        .map((seg) => seg.text.trim())
-        .filter(Boolean)
-        .join("\n\n")
-    ).slice(0, 500),
+        draft.segments
+          .map((seg) => seg.text.trim())
+          .filter(Boolean)
+          .join("\n\n"),
+      query,
+    ),
     segmentCount: draft.format === "article" ? Math.max(1, draft.blocks?.length ?? 1) : draft.segments.length,
     targets: draft.targets,
     pinned: draft.pinned,
@@ -465,6 +474,7 @@ export function postCommands(ops: PostCommandOps) {
       doc: "List local post drafts, published post receipts, and scheduling slot times.",
       effect: "read",
       args: s.object({
+        query: s.optional(s.doc(s.string(256), "Filter by draft or published post text")),
         scheduledOnly: s.optional(s.doc(s.boolean(), "Only include scheduled drafts")),
         limit: s.optional(s.doc(s.int(), "Maximum number of drafts and published notes to return")),
         cursor: CURSOR_ARG,
@@ -505,17 +515,20 @@ export function postCommands(ops: PostCommandOps) {
           const draftCodes = recordCodeMap(snap.drafts.map((d) => d.id));
           const noteCodes = recordCodeMap(snap.posted.map((n) => n.key));
           const rawDrafts = args.scheduledOnly ? snap.drafts.filter((d) => d.scheduledAt !== undefined) : snap.drafts;
-          const allDrafts = rawDrafts.map((d) => summarizeDraft(d, draftCodes));
-          const allPosted = snap.posted.map((n) => ({
-            key: n.key,
-            code: noteCodes.get(n.key) ?? shortCodeOfId(n.key, noteCodes),
-            by: n.by,
-            at: n.at,
-            pending: n.pending,
-            text: n.segments.join("\n\n").slice(0, 500),
-            receiptCount: n.receipts.length,
-            ...relationsOf(n),
-          }));
+          const query = args.query?.trim().toLowerCase() ?? "";
+          const allDrafts = rawDrafts.map((d) => summarizeDraft(d, draftCodes, query)).filter((d) => !query || d.text);
+          const allPosted = snap.posted
+            .map((n) => ({
+              key: n.key,
+              code: noteCodes.get(n.key) ?? shortCodeOfId(n.key, noteCodes),
+              by: n.by,
+              at: n.at,
+              pending: n.pending,
+              text: preview(n.segments.join("\n\n"), query),
+              receiptCount: n.receipts.length,
+              ...relationsOf(n),
+            }))
+            .filter((n) => !query || n.text);
           const win = multiPageWindow([allDrafts.length, allPosted.length], args.limit, args.cursor);
           return {
             ok: true,

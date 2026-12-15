@@ -18,6 +18,7 @@ import type { ChatUiState, DemosUiActions } from "./store.ts";
 
 interface HeaderProps {
   readonly home: boolean;
+  readonly onFind: () => void;
   readonly reminders: (() => void) | undefined;
   readonly snap: DemosSnapshot;
   readonly activeForCurrentBot: DemosTaskDetail | undefined;
@@ -34,6 +35,7 @@ interface HeaderProps {
 
 export function ChatHeader({
   home,
+  onFind,
   reminders,
   snap,
   activeForCurrentBot,
@@ -170,6 +172,18 @@ export function ChatHeader({
               </button>
             )}
             {reminders && option(t("Event Reminders"), reminders)}
+            <button
+              className="dm-popover-item"
+              type="button"
+              aria-keyshortcuts="Meta+f Control+f"
+              onClick={() => {
+                close();
+                onFind();
+              }}
+            >
+              {t("Find in Chat")}
+              <kbd>{/Mac|iPhone|iPad|iPod/i.test(navigator.platform) ? "⌘F" : "Ctrl+F"}</kbd>
+            </button>
             {draft || (activeForCurrentBot && !reference) ? option(t("Copy Markdown"), onShareCopyMarkdown) : null}
             {draft ? (
               <>

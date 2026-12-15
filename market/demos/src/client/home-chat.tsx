@@ -27,6 +27,7 @@ import { parseEventJson, resolveLiveActivityStatus } from "../turns.ts";
 import { actionName, fieldNameOf, ReviewValue } from "./action-review.tsx";
 import { ArticleImage } from "./article-image.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
+import { ChatFind } from "./chat-find.tsx";
 import { HomeComposer } from "./composer.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { type HomeContext, ReminderOptions } from "./event-home.tsx";
@@ -554,6 +555,8 @@ export function InlinePluginActionsCard({
 }
 
 interface HomeChatStageProps {
+  readonly find: RefObject<(() => void) | null>;
+  readonly target: { readonly key: string } | undefined;
   readonly context: HomeContext | undefined;
   readonly isWebLocked: boolean;
   readonly composerInputRef: RefObject<HTMLTextAreaElement | null>;
@@ -580,6 +583,8 @@ interface HomeChatStageProps {
 }
 
 export function HomeChatStage({
+  find,
+  target,
   context,
   isWebLocked,
   composerInputRef,
@@ -608,6 +613,7 @@ export function HomeChatStage({
   const content = useRef<HTMLDivElement>(null);
   const [seenReplies, setSeenReplies] = useState<number>();
   const following = useRef(true);
+  const finding = useRef(false);
   const lastSent = activeForCurrentBot?.events.findLast(
     (event) =>
       event.kind === "user" || event.kind === "steer" || (event.kind === "handoff" && parseEventJson(event.data)?.phase === "sent"),
@@ -618,11 +624,13 @@ export function HomeChatStage({
   useLayoutEffect(() => {
     const el = feed.current;
     const list = content.current;
-    following.current = true;
-    setSeenReplies(undefined);
+    if (!finding.current) {
+      following.current = true;
+      setSeenReplies(undefined);
+    }
     if (!el || !list || !followKey) return;
     const follow = () => {
-      if (!following.current || !el.clientHeight) return;
+      if (finding.current || !following.current || !el.clientHeight) return;
       const selection = globalThis.getSelection?.();
       if (selection && !selection.isCollapsed && list.contains(selection.anchorNode)) return;
       el.scrollTop = el.scrollHeight;
@@ -694,7 +702,7 @@ export function HomeChatStage({
       previousPrefs.current && prefs && (previousPrefs.current.focus !== prefs.focus || previousPrefs.current.topic !== prefs.topic);
     previousPrefs.current = prefs;
     const el = feed.current;
-    if (!el || !newest || (!newest.after && !requested) || (!requested && !following.current)) return;
+    if (finding.current || !el || !newest || (!newest.after && !requested) || (!requested && !following.current)) return;
     if (requested) {
       following.current = true;
       setSeenReplies(undefined);
@@ -854,6 +862,16 @@ export function HomeChatStage({
   };
   return (
     <main className="dm-stage">
+      <ChatFind
+        opener={find}
+        feed={feed}
+        composer={composerInputRef}
+        finding={finding}
+        following={following}
+        rows={rows}
+        target={target}
+        t={t}
+      />
       <div
         className="dm-chat-scroll"
         ref={feed}
@@ -944,7 +962,7 @@ export function HomeChatStage({
                     <div key={messageKey} className="dm-user-wrap" data-user-seq={turn.seq}>
                       {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
                       <Message kind="user" text={userText || turn.attachments.join("\n") || t("Local Plugin Data")} {...actions}>
-                        <div className="dm-user-pill" dir="auto">
+                        <div className="dm-user-pill" data-chat-message={messageKey} dir="auto">
                           {linked.text ? <UserText text={linked.text} /> : null}
                           {linked.event && (
                             <button type="button" className="dm-event-source" onClick={() => linked.event && go(linked.event.href)}>
@@ -1147,7 +1165,7 @@ export function HomeChatStage({
                     <div key={messageKey} className="dm-turn-group">
                       {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
                       <Message kind="assistant" text={turn.text} {...actions} {...(taskActions ? { taskActions } : {})}>
-                        <div className="dm-bot-bubble">
+                        <div className="dm-bot-bubble" data-chat-message={messageKey}>
                           <Markdown text={turn.text} citations={turn.citations} streaming={turn.streaming} t={t} />
                         </div>
                       </Message>

@@ -75,7 +75,6 @@ export function faceOf(shape: Shape & { readonly pref?: ArchivePref }, asked: un
     came: () => undefined,
     back: () => {},
     replace: said("replace"),
-    at: () => 0,
   };
 }
 

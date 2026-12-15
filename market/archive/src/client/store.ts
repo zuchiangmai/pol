@@ -167,7 +167,6 @@ export interface ArchiveFace {
   came(): string | undefined;
   back(): void;
   replace(address: string): void;
-  at(): number;
   articleLanguage?(): string | null;
   setCredits?(id: string, credits: CreatorCredits, articleLanguage?: string): Promise<void>;
 }

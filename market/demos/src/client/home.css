@@ -1,14 +1,14 @@
 .dm-home-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 4px;
   padding: calc(12px + env(safe-area-inset-top, 0px)) clamp(10px, 2vw, 28px) 12px;
 }
 .dm-root[data-home-chat] .dm-mast {
   border-bottom: 0;
 }
 .dm-home-bar .dm-agent-capsule {
-  max-width: min(48vw, 320px);
+  max-width: min(calc(100% - var(--dm-rail) - 330px), 320px);
   min-height: var(--ui-control-h);
   padding: 0 10px;
 }
@@ -229,6 +229,7 @@
 }
 .dm-home-apps {
   width: var(--dm-rail);
+  margin-inline-end: auto;
 }
 .dm-home-apps .dm-back {
   display: none;
@@ -606,7 +607,7 @@
     box-shadow: none;
     padding-inline: 0;
     gap: 6px;
-    max-width: calc(100% - 122px);
+    max-width: calc(100% - 204px);
   }
   .dm-home-bar .dm-agent-capsule .dm-capsule-bot-svg {
     display: block;

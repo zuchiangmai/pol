@@ -537,6 +537,11 @@ export function PostPage(props: PostPageProps): ReactNode {
   const mediaUrlsRef = useRef<Map<string, string>>(new Map());
   const handledSubRef = useRef("");
   const handledDraftParamRef = useRef("");
+  const search = props.usePanelInfo((panel) => panel.search);
+  const move = props.usePanelInfo((panel) => panel.move);
+  const searchParams = useMemo(() => new URLSearchParams(search), [search]);
+  const sentKey = searchParams.get("sent");
+  const sentBy = searchParams.get("by");
   const lastProofSyncedDraftRef = useRef("");
   const [recapTarget, setRecapTarget] = useState("");
 
@@ -636,16 +641,25 @@ export function PostPage(props: PostPageProps): ReactNode {
   }, [activeDraft, proofTab, uiActions]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const wanted = new URLSearchParams(window.location.search).get("draft")?.trim() || recapTarget;
-    if (!wanted || handledDraftParamRef.current === wanted) return;
+    if (sentKey && sentBy) {
+      const key = JSON.stringify([move, sentBy, sentKey]);
+      if (handledDraftParamRef.current === key || !snap.posted.some((n) => n.by === sentBy && n.key === sentKey)) return;
+      handledDraftParamRef.current = key;
+      uiActions.setScope("all");
+      uiActions.setModule("sent");
+      return;
+    }
+    const wanted = searchParams.get("draft")?.trim() || recapTarget;
+    const key = JSON.stringify([move, wanted]);
+    if (!wanted || handledDraftParamRef.current === key) return;
     if (snap.drafts.some((d) => d.id === wanted)) {
-      handledDraftParamRef.current = wanted;
-      if (wanted === recapTarget) uiActions.setScope("all");
+      handledDraftParamRef.current = key;
+      uiActions.setScope("all");
+      uiActions.setMobilePane("write");
       uiActions.setSelectedId(wanted);
       uiActions.setModule("write");
     }
-  }, [snap.drafts, uiActions, recapTarget]);
+  }, [snap.drafts, snap.posted, uiActions, recapTarget, move, searchParams, sentBy, sentKey]);
 
   const backFrom = backTo("/");
   const goBack = (): void => (backFrom === "/" || !props.up ? go(backFrom) : props.up(backFrom));
@@ -3336,6 +3350,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         />
       ) : (
         <SentModule
+          target={sentKey && sentBy ? { key: sentKey, by: sentBy, move } : undefined}
           notes={scopedNotes}
           people={people}
           city={snap}

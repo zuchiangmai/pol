@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
 
 import { start } from "@pol/app-kit/testing";
+import { hookOf, standardKit } from "@pol/ui/testing";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
 import { projectChat } from "../src/chat.ts";
 import { HomeComposer } from "../src/client/composer.tsx";
+import { onChatFind } from "../src/client/find-shortcut.ts";
+import { DemosPage } from "../src/client/page.tsx";
 import { demosUiStore, draftFor } from "../src/client/store.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel, DemosTaskDetail } from "../src/model.ts";
@@ -186,4 +189,175 @@ test("one visible draft follows the reader out of the drawer and clears after a 
     box.remove();
     device.dispose();
   }
+});
+
+test("Find stays inside the visible Bot chat, holds a match through updates and preserves the draft", async () => {
+  const device = start(demos, { me: "did:zu:writer", city: "did:zu:city", roles: ["coordinator"] });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const key = (target: EventTarget, key: string, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+    flushSync(() => target.dispatchEvent(event));
+    return event.defaultPrevented;
+  };
+  try {
+    await device.settle();
+    const snap = device.model<DemosModel>("demos").sources.state.getSnapshot();
+    const store = demosUiStore().create();
+    const { id } = snap.activeBot;
+    const send = vi.fn();
+    const task = (job: string, at: number, text: string, answer: string) =>
+      mergeRemoteTaskSnapshot({
+        jobId: job,
+        cityDid: "did:zu:city",
+        now: at,
+        appendEvents: false,
+        remote: {
+          bot: id,
+          owner: snap.me,
+          state: "done",
+          steps: 2,
+          tokens: 10,
+          events: [
+            { seq: 1, kind: "user", at, data: JSON.stringify({ text, inChat: true }) },
+            { seq: 2, kind: "done", at: at + 1, data: JSON.stringify({ verified: true, text: answer }) },
+          ],
+        },
+      });
+    const earlier = task("early", 10, "早上 A+B", "OK");
+    const now = task("late", 20, "Today", "下午 **a**+b [link](https://example.org/private)");
+    const excluded = task("hidden", 15, "A+B", "private");
+    const libraryTasks = [earlier, now, { ...excluded, bot: "different" }, { ...excluded, job: "other", owner: "different" }];
+    const render = (active = now, search = "", home = true) =>
+      flushSync(() =>
+        root.render(
+          <DemosPage
+            {...standardKit()}
+            useFactorySlot={() => () => null}
+            onChatFind={onChatFind}
+            usePanelInfo={(pick) =>
+              pick({
+                path: home ? "/" : "/demos",
+                activePanelId: home ? "shell.home" : "demos",
+                app: null,
+                rest: "",
+                missing: null,
+                from: undefined,
+                hash: "",
+                search,
+                move: 1,
+                moved: false,
+                y: 0,
+              })
+            }
+            useDemos={hookOf({ ...snap, mode: "agent", active, libraryTasks })}
+            useStore={hookOf(store)}
+            actions={store.actions}
+            home={home}
+            sub=""
+            useMinute={hookOf(100)}
+            useCalendar={hookOf(null)}
+            useMaterials={hookOf(new Map())}
+            renderSlot={() => null}
+            t={(key) => key}
+            configure={send}
+            saveBot={send}
+            open={send}
+            dispatch={send}
+            answer={send}
+            resume={send}
+            steer={send}
+            restore={send}
+            branchCheckpoint={send}
+            saveRoutine={send}
+            deleteRoutine={send}
+            runRoutine={send}
+            saveMemory={send}
+            deleteMemory={send}
+            handoffBot={send}
+            runAction={send}
+            adopt={send}
+            stop={send}
+            remove={send}
+          />,
+        ),
+      );
+    render();
+    const input = host.querySelector("textarea");
+    const feed = host.querySelector<HTMLElement>(".dm-chat-scroll");
+    if (!input || !feed) throw new Error("Missing chat");
+    Object.defineProperties(feed, { clientHeight: { value: 300 }, scrollHeight: { value: 900 } });
+    flushSync(() => store.actions.setDraft(id, "Draft A+B"));
+    input.focus();
+    input.setSelectionRange(1, 4);
+    const cmd = { metaKey: true };
+    expect(key(input, "f", { ...cmd, isComposing: true })).toBe(false);
+    expect(key(input, "f", { ...cmd, shiftKey: true })).toBe(false);
+    expect(key(input, "k", cmd)).toBe(false);
+    const dialog = document.createElement("dialog");
+    document.body.append(dialog);
+    dialog.setAttribute("open", "");
+    expect(key(dialog, "f", cmd)).toBe(false);
+    dialog.remove();
+    expect(key(input, "f", cmd)).toBe(true);
+    const search = host.querySelector<HTMLInputElement>(".dm-find input");
+    if (!search) throw new Error("Missing Find");
+    expect(document.activeElement).toBe(search);
+    const find = (text: string) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(search, text);
+      flushSync(() => search.dispatchEvent(new Event("input", { bubbles: true })));
+    };
+    const highlights = new Map<string, Set<Range>>();
+    vi.stubGlobal("CSS", { ...CSS, highlights });
+    vi.stubGlobal("Highlight", Set);
+    const hit = () => host.querySelector('[data-find="current"]')?.textContent;
+    find("private");
+    expect(host.textContent).toContain("No matches");
+    find("A+B");
+    expect(host.querySelector(".dm-find")?.textContent).toContain("2 / 2");
+    expect(hit()).toContain("下午");
+    expect(Array.from(highlights.get("dm-find-current") ?? [], (range) => range.toString())).toEqual(["a+b"]);
+    expect(key(search, "Enter", { isComposing: true })).toBe(false);
+    expect(hit()).toContain("下午");
+    expect(key(search, "Enter")).toBe(true);
+    expect(hit()).toContain("早上");
+    key(search, "Enter", { shiftKey: true });
+    expect(hit()).toContain("下午");
+    feed.scrollTop = 120;
+    render(task("incoming", 25, "A+B", "OK"));
+    expect(feed.scrollTop).toBe(120);
+    expect(hit()).toContain("下午");
+    expect(key(search, "Escape", { isComposing: true })).toBe(false);
+    expect(key(search, "Escape")).toBe(true);
+    expect(host.querySelector(".dm-find")).toBeNull();
+    expect(hit()).toBeUndefined();
+    expect(highlights.size).toBe(0);
+    expect(document.activeElement).toBe(input);
+    expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(["Draft A+B", 1, 4]);
+    flushSync(() => host.querySelector<HTMLButtonElement>(".dm-share-pill")?.click());
+    flushSync(() => [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Find in Chat"))?.click());
+    expect(host.querySelector(".dm-find")).not.toBeNull();
+    const link = (job: string) => {
+      const row = projectChat(now, libraryTasks).rows.find((row) => row.task.job === job && row.turn.kind === "user");
+      if (!row) throw new Error("Missing message");
+      return `?bot=${id}&message=${encodeURIComponent(row.key)}`;
+    };
+    render(now, link("early"));
+    const arrival = () => host.querySelector("[data-arrival]")?.textContent;
+    await vi.waitFor(() => expect(host.querySelector(".dm-find")).toBeNull());
+    expect(arrival()).toContain("早上");
+    render(now, link("late"));
+    await vi.waitFor(() => expect(arrival()).toContain("Today"));
+    render(now, link("early"), false);
+    await vi.waitFor(() => expect(arrival()).toContain("早上"));
+    expect(key(document.body, "f", { ctrlKey: true })).toBe(true);
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    root.unmount();
+    host.remove();
+    vi.unstubAllGlobals();
+    device.dispose();
+  }
+  expect(key(document.body, "f", { metaKey: true })).toBe(false);
 });

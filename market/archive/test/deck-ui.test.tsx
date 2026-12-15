@@ -183,7 +183,6 @@ test("DeckRead opens on the translation in the reader's interface language, lets
         }),
         saveFlips,
         translateTake,
-        at: () => 0,
         ...pref,
       }}
       toast={vi.fn()}
@@ -254,7 +253,7 @@ const rangeOf = (b: Block, saveFlips = vi.fn(async () => undefined)): HTMLElemen
     <DeckRead
       b={b}
       w={{ ...WORLD, tapes: new Map([[LONG_TAPE.id, LONG_TAPE]]) }}
-      face={{ openDeck: async () => STAND_IN_DECK, saveFlips, at: () => 0, ...prefOf({ tr: "" }) }}
+      face={{ openDeck: async () => STAND_IN_DECK, saveFlips, ...prefOf({ tr: "" }) }}
       toast={vi.fn()}
       useFile={() => "blob:mock"}
       Slide={({ label }) => <div className="mock-slide">{label}</div>}
@@ -345,7 +344,6 @@ const deckWith = (
         openDeck: async () => STAND_IN_DECK,
         saveFlips: vi.fn(),
         ...(extra.saveText ? { saveText: extra.saveText } : {}),
-        at: () => 0,
         articleLanguage: () => extra.article ?? null,
         ...prefOf({ tr: extra.tr ?? "" }),
       }}
@@ -431,7 +429,7 @@ test("a photo already placed in the article stays inline even if it was also sel
 test("an open article drops both the picture and its caption once a source becomes private", async () => {
   const deck = illustrated([photo]);
   const useFile = vi.fn((cid: string) => `blob:${cid}`);
-  const face = { openDeck: async () => STAND_IN_DECK, at: () => 0, articleLanguage: () => "en", ...prefOf() };
+  const face = { openDeck: async () => STAND_IN_DECK, articleLanguage: () => "en", ...prefOf() };
   const show = (image: Block) => (
     <DeckRead
       b={deck}
@@ -585,7 +583,6 @@ test("DeckRead exposes manuscript languages in the language switcher even when t
       face={{
         openDeck: async () => STAND_IN_DECK,
         saveFlips: vi.fn(),
-        at: () => 0,
         ...prefOf(),
       }}
       toast={vi.fn()}
@@ -643,7 +640,6 @@ function estimatedReader(text: (index: number) => Promise<string>, count = 2) {
     openDeck: async () => ({ ...STAND_IN_DECK, kind: "pptx" as const, count, text, draw }),
     saveFlips,
     design,
-    at: () => 0,
     ...prefOf(),
   };
   const read = (tape: ArcTape = TAPE, turns?: ArcFlipSet) => (
@@ -757,7 +753,7 @@ test("DeckRead with its file not yet on this device reads the transcript without
     return STAND_IN_DECK;
   });
   const missing = vi.fn(async () => !arrived);
-  const face = { openDeck, missing, at: () => 0, ...prefOf({ tr: "" }) };
+  const face = { openDeck, missing, ...prefOf({ tr: "" }) };
   const render = (): React.ReactNode => (
     <DeckRead
       b={DECK_BLOCK}
@@ -795,7 +791,6 @@ test("DeckRead with a file on this device that will not parse says so and shows 
           throw new Error("Can’t preview this file.");
         },
         missing: async () => false,
-        at: () => 0,
         ...prefOf({ tr: "" }),
       }}
       toast={vi.fn()}
@@ -818,7 +813,7 @@ test("DeckRead keeps one slide beside the text, turns it with playback, lets a r
     <DeckRead
       b={DECK_BLOCK}
       w={WORLD}
-      face={{ openDeck: async () => STAND_IN_DECK, at: () => 0, ...prefOf({ tr: "" }) }}
+      face={{ openDeck: async () => STAND_IN_DECK, ...prefOf({ tr: "" }) }}
       toast={vi.fn()}
       useFile={() => "blob:mock"}
       Slide={({ label }) => <div className="mock-slide">{label}</div>}
@@ -866,7 +861,7 @@ const readDeck = (deck = STAND_IN_DECK): HTMLElement =>
     <DeckRead
       b={DECK_BLOCK}
       w={WORLD}
-      face={{ openDeck: async () => deck, at: () => 0, ...prefOf({ tr: "" }) }}
+      face={{ openDeck: async () => deck, ...prefOf({ tr: "" }) }}
       toast={vi.fn()}
       useFile={() => "blob:mock"}
       Slide={({ label }) => <div className="mock-slide">{label}</div>}
@@ -1128,7 +1123,6 @@ test("a stale translation retains its timestamp and omits both raw and outdated 
           cover: async () => null,
           close: () => undefined,
         }),
-        at: () => 0,
         ...prefOf(),
       }}
       toast={vi.fn()}
@@ -1396,7 +1390,6 @@ test("DeckRead downloads slides, translated transcript, and recording, aligns pa
         saveText,
         saveRecording,
         online: () => true,
-        at: () => 0,
         ...prefOf(),
       }}
       toast={vi.fn()}
@@ -1485,7 +1478,7 @@ test("a reader never gets a raw transcript choice when a published language exis
     <DeckRead
       b={{ ...DECK_BLOCK, may: { ...DECK_BLOCK.may, mine: false, flip: false } }}
       w={{ ...WORLD, me: "did:zu:reader" }}
-      face={{ openDeck: async () => STAND_IN_DECK, at: () => 0, ...prefOf({ tr: "" }) }}
+      face={{ openDeck: async () => STAND_IN_DECK, ...prefOf({ tr: "" }) }}
       toast={vi.fn()}
       useFile={() => "blob:mock"}
       Slide={() => null}
@@ -1507,7 +1500,7 @@ test("another edited language requires confirmation and targets the deck without
     <DeckRead
       b={{ ...DECK_BLOCK, articles: new Map([["en", EDITED]]) }}
       w={WORLD}
-      face={{ openDeck: async () => STAND_IN_DECK, at: () => 0, translateTake, ...prefOf() }}
+      face={{ openDeck: async () => STAND_IN_DECK, translateTake, ...prefOf() }}
       toast={toast}
       useFile={() => "blob:mock"}
       Slide={() => null}
@@ -1560,7 +1553,7 @@ test("an automatic language pass shows progress without exposing the rough words
     <DeckRead
       b={DECK_BLOCK}
       w={{ ...WORLD, tapes: new Map([[tp.id, tp]]) }}
-      face={{ openDeck: async () => STAND_IN_DECK, at: () => 0, ...prefOf(), useTranslateProgress: hookOf(progress), translateTake }}
+      face={{ openDeck: async () => STAND_IN_DECK, ...prefOf(), useTranslateProgress: hookOf(progress), translateTake }}
       toast={vi.fn()}
       useFile={() => "blob:mock"}
       Slide={() => null}
@@ -1586,7 +1579,7 @@ test("published manuscripts remain readable without the recording and without ge
         ]),
       }}
       w={{ ...WORLD, closed: true, tapes: new Map() }}
-      face={{ openDeck: async () => STAND_IN_DECK, at: () => 0, ...prefOf(), translateTake: vi.fn() }}
+      face={{ openDeck: async () => STAND_IN_DECK, ...prefOf(), translateTake: vi.fn() }}
       toast={vi.fn()}
       useFile={() => "blob:mock"}
       Slide={() => null}
@@ -1629,7 +1622,6 @@ test.each([null, "", "en"])(
         w={{ ...WORLD, me: "did:zu:reader" }}
         face={{
           openDeck: async () => STAND_IN_DECK,
-          at: () => 0,
           articleLanguage: () => request,
           ...prefOf({ tr: request === null ? "en" : "zh-Hans" }),
           translateTake,
@@ -1671,7 +1663,7 @@ test("the uploader may confirm a retry for the missing default edition while ano
     <DeckRead
       b={DECK_BLOCK}
       w={w}
-      face={{ openDeck: async () => STAND_IN_DECK, at: () => 0, ...prefOf(), translateTake }}
+      face={{ openDeck: async () => STAND_IN_DECK, ...prefOf(), translateTake }}
       toast={vi.fn()}
       useFile={() => "blob:mock"}
       Slide={() => null}
@@ -1694,7 +1686,7 @@ test("the English label keeps the original city record key for creator edits", a
     <DeckRead
       b={{ ...deck, may: { ...deck.may, creditArticle: [""] } }}
       w={WORLD}
-      face={{ openDeck: async () => STAND_IN_DECK, at: () => 0, articleLanguage: () => "en", ...prefOf(), setCredits }}
+      face={{ openDeck: async () => STAND_IN_DECK, articleLanguage: () => "en", ...prefOf(), setCredits }}
       toast={vi.fn()}
       useFile={() => "blob:mock"}
       Slide={() => null}
@@ -1745,7 +1737,7 @@ test("DeckRead falls back to the complete spoken transcript and lets any reader 
     <DeckRead
       b={{ ...DECK_BLOCK, may: { ...DECK_BLOCK.may, mine: false, flip: false } }}
       w={{ ...WORLD, me: "did:zu:reader", tapes: new Map([[partialTape.id, partialTape]]) }}
-      face={{ openDeck: async () => STAND_IN_DECK, saveText, at: () => 0, ...prefOf({ tr: "en" }) }}
+      face={{ openDeck: async () => STAND_IN_DECK, saveText, ...prefOf({ tr: "en" }) }}
       toast={vi.fn()}
       useFile={() => "blob:mock"}
       Slide={() => null}
@@ -1832,7 +1824,7 @@ test("DeckRead shows transcript status above slides when a linked recording has 
     <DeckRead
       b={deckNoFlip}
       w={{ ...WORLD, tapes: new Map([[emptyTape.id, emptyTape]]), stt: new Map([[emptyTape.id, ""]]) }}
-      face={{ openDeck: async () => STAND_IN_DECK, saveFlips: async () => undefined, at: () => 0, ...prefOf({}) }}
+      face={{ openDeck: async () => STAND_IN_DECK, saveFlips: async () => undefined, ...prefOf({}) }}
       toast={vi.fn()}
       useFile={() => "blob:mock"}
       Slide={() => null}
@@ -1847,7 +1839,7 @@ test("DeckRead shows transcript status above slides when a linked recording has 
       <DeckRead
         b={deckNoFlip}
         w={{ ...WORLD, tapes: new Map([[emptyTape.id, emptyTape]]) }}
-        face={{ openDeck: async () => STAND_IN_DECK, saveFlips: async () => undefined, at: () => 0, ...prefOf({}) }}
+        face={{ openDeck: async () => STAND_IN_DECK, saveFlips: async () => undefined, ...prefOf({}) }}
         toast={vi.fn()}
         useFile={() => "blob:mock"}
         Slide={() => null}

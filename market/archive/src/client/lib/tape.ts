@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Archive, ArchiveModel, ArcTape, ArcTapePart, Block } from "../../model.ts";
 
 export function useRecordingFiles(w: Archive, b: Block | undefined, load: ArchiveModel["loadTapes"]): void {
@@ -161,10 +161,46 @@ export function transcriptFileName(title: string): string {
 
 export const speaker = (tp: ArcTape, sp: string, t: T): string => (sp ? (tp.names.get(sp) ?? t("Speaker {sp}", { sp })) : "");
 
-export function locate(tp: ArcTape, ms: number): { readonly part: ArcTapePart; readonly at: number } | null {
+function locate(tp: ArcTape, ms: number): { readonly part: ArcTapePart; readonly at: number } | null {
   for (const p of tp.parts) if (ms < p.t0 + p.dur) return { part: p, at: Math.max(0, ms - p.t0) };
   const last = tp.parts[tp.parts.length - 1];
   return last ? { part: last, at: last.dur } : null;
+}
+
+export function useRecordingPosition(tp: ArcTape | undefined, momentMs: number | undefined) {
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const after = useRef<{ at: number; play: boolean } | null>(null);
+  const [n, setN] = useState(() => (tp && momentMs !== undefined ? locate(tp, momentMs)?.part.n : undefined));
+  const [cur, setCur] = useState(momentMs ?? 0);
+  const part = tp?.parts.find((p) => p.n === n) ?? tp?.parts[0];
+  const seek = useCallback(
+    (ms: number, play = true): void => {
+      setCur(ms);
+      const hit = tp && locate(tp, ms);
+      if (!hit) return;
+      const el = audio.current;
+      if (hit.part.n !== part?.n || !el || (!play && el.readyState < 1)) {
+        after.current = { at: hit.at, play };
+        setN(hit.part.n);
+        return;
+      }
+      after.current = null;
+      el.currentTime = hit.at / 1000;
+      if (play) el.play().catch(() => {});
+    },
+    [tp, part],
+  );
+  const applied = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (momentMs === undefined) {
+      applied.current = undefined;
+      return;
+    }
+    if (applied.current === momentMs) return;
+    seek(momentMs, false);
+    if (part) applied.current = momentMs;
+  }, [momentMs, part, seek]);
+  return { audio, after, part, setN, cur, setCur, seek };
 }
 
 export function clock(ms: number): string {

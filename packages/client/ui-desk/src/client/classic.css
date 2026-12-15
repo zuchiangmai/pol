@@ -37,7 +37,8 @@
 }
 
 #desk-classic .top {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) minmax(min-content, 1fr);
   align-items: center;
   gap: 8px;
   width: min(1160px, 100% - 32px);
@@ -47,43 +48,34 @@
 
 #desk-classic .top .back-chat {
   display: inline-flex;
+  justify-self: start;
   align-items: center;
   gap: var(--ui-space-1);
   min-height: var(--ui-control-h);
   color: var(--ui-accent);
-  flex: none;
 }
 #desk-classic .back-chat svg {
   width: 18px;
   height: 18px;
 }
-#desk-classic .top:not(:has(.back-chat))::before {
-  content: "";
-  flex: 0 1000 44px;
-}
 #desk-classic .top .city-btn {
-  flex: 0 1 auto;
+  grid-column: 2;
+  max-width: 100%;
   margin-inline: auto;
 }
 #desk-classic .top .me-slot {
+  grid-column: 3;
+  min-width: max-content;
   display: flex;
-  flex: none;
   align-items: center;
   gap: 8px;
   justify-content: flex-end;
-  min-width: 44px;
-}
-
-#desk-classic .top:not(:has(.city-btn)) .me-slot {
-  margin-inline-start: auto;
 }
 
 @media (max-width: 520px) {
   #desk-classic .top:has(.login-btn) {
+    display: flex;
     flex-wrap: wrap;
-  }
-  #desk-classic .top:has(.login-btn)::before {
-    display: none;
   }
   #desk-classic .top:has(.login-btn) .city-btn {
     flex: 1 1 152px;
@@ -91,6 +83,7 @@
   }
   #desk-classic .top:has(.login-btn) .me-slot {
     flex: 1 0 auto;
+    min-width: 0;
     max-width: 100%;
   }
 }

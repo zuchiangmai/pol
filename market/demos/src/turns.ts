@@ -143,7 +143,7 @@ export function parseEventJson(raw: string): Record<string, unknown> | undefined
 
 function cleanAttachmentName(raw: string): string {
   const trimmed = raw.trim();
-  const slash = trimmed.lastIndexOf("/");
+  const slash = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
   return slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
 }
 

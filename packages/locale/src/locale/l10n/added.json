@@ -14891,9 +14891,6 @@
       "s": "Back to {name} Home"
     },
     {
-      "s": "Search or jump to…"
-    },
-    {
       "s": "Switch to another app"
     },
     {
@@ -14903,16 +14900,7 @@
       "s": "Signed Records"
     },
     {
-      "s": "Quick Jump"
-    },
-    {
       "s": "Cancel"
-    },
-    {
-      "s": "Search apps or pages…"
-    },
-    {
-      "s": "No matching apps or pages"
     },
     {
       "s": "Current"
@@ -15110,6 +15098,33 @@
     },
     {
       "s": "Page {n}: {title}"
+    },
+    {
+      "s": "Search Pol"
+    },
+    {
+      "s": "All"
+    },
+    {
+      "s": "Draft"
+    },
+    {
+      "s": "Search in"
+    },
+    {
+      "s": "Searching…"
+    },
+    {
+      "s": "Search incomplete"
+    },
+    {
+      "s": "No results"
+    },
+    {
+      "s": "Unavailable: {apps}"
+    },
+    {
+      "s": "You"
     }
   ],
   "pol-passport": [
@@ -20320,6 +20335,21 @@
     },
     {
       "s": "Connect to change the article opening."
+    },
+    {
+      "s": "Find in Chat"
+    },
+    {
+      "s": "Find in chat"
+    },
+    {
+      "s": "Previous Match"
+    },
+    {
+      "s": "Next Match"
+    },
+    {
+      "s": "No matches"
     }
   ]
 }
