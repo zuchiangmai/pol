@@ -53,6 +53,8 @@ const RecapSource = s.object({
   flipEnd: s.optional(s.int()),
   transcript: s.optional(s.text(200)),
   recording: s.optional(s.text(600)),
+  replacement: s.optional(s.object({ original: s.text(600), offsetMs: s.int() })),
+  translations: s.optional(s.array(s.object({ lang: s.string(40), file: s.string(200) }), 20)),
   audio: s.optional(s.text(200)),
   durationMs: s.optional(s.int()),
   reviewOnly: s.optional(s.boolean()),
@@ -74,7 +76,7 @@ export function recapSource(data: string): RecapSource | undefined {
     !RecapSource.is(source) ||
     !/^[0-9a-f]{32}$/.test(source.id) ||
     !source.from.length ||
-    (!source.pictures.length && !source.presentationFile)
+    (!source.pictures.length && !source.presentationFile && !(source.reviewOnly && (source.transcript || source.audio)))
   )
     return;
   if (source.durationMs !== undefined && source.durationMs <= 0) return;

@@ -268,6 +268,14 @@ export function bindRecapEdition(
           ...(typeof timeLabel === "string" ? { timeLabel } : {}),
         };
       }
+      if (
+        source.reviewOnly &&
+        (!source.presentationFile ||
+          typeof b.slide !== "number" ||
+          !mediaPath ||
+          !/^\/?(?:workspace\/)?work\/deck\/[^/]+\.png$/i.test(mediaPath))
+      )
+        throw new Error("Use the supplied photo asset or a rendered slide from this event’s deck.");
       const blob = matchedBlob!;
       if (!blob.mime.startsWith("image/")) throw new Error("Only image files may be placed inline.");
       const slide = typeof b.slide === "number" && Number.isSafeInteger(b.slide) && b.slide >= 1 ? b.slide : undefined;

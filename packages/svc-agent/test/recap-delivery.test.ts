@@ -1,4 +1,4 @@
-import { type RecapSource, recapArticles } from "@pol/app-kit";
+import { alignmentOffset, type RecapSource, recapArticles, recordingBreaks } from "@pol/app-kit";
 import { describe, expect, test } from "vitest";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
 import { bindRecapEdition, prepareRecapRecording, recapCaptions, recordingFile } from "../src/recap-delivery.ts";
@@ -37,6 +37,24 @@ const receipt = (body: unknown) => ({
   createdAt: 1,
   body: JSON.stringify(body),
 });
+test("recording gaps require unique matching speech on both sides before using another take", () => {
+  const gaps = recordingBreaks([
+    { t0: 0, dur: 10000 },
+    { t0: 32000, dur: 50000 },
+  ]);
+  expect(gaps).toEqual([{ startMs: 10000, endMs: 32000 }]);
+  const backup = segs.map((s) => ({ ...s, t: s.t + 3000 }));
+  expect(alignmentOffset(segs, backup, gaps)).toBe(3000);
+  expect(alignmentOffset(segs, backup.slice(2), gaps)).toBeUndefined();
+  expect(
+    alignmentOffset(
+      segs,
+      backup.map((s) => (s.t < 40000 ? s : { ...s, t: s.t + 5000 })),
+      gaps,
+    ),
+  ).toBeUndefined();
+});
+
 test("time-aligned private tracks reuse verified cues, including after a single correction", async () => {
   const attachments = new HostAttachmentStore();
   let count = 0;

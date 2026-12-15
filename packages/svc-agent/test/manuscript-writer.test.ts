@@ -2205,6 +2205,79 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(decksWritten).not.toContain(`${RESIDENT}~deck-ev`);
   });
 
+  test("a personal recording without slides keeps its transcript and never requires an invented illustration", async () => {
+    const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
+    const start = now(),
+      end = start + 60000;
+    const event = `${RESIDENT}~discussion`;
+    const text = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 0, d: 3000, sp: "1", text: "Our public library is open." }] }));
+    await put("ev/event", "discussion", { title: "Discussion", start, end, place: "Hall", about: "Questions" });
+    await put("tape/take", "voice", { event, title: "Discussion", start, end, text: { file: text.cid, size: text.size } });
+    advance(120000);
+    const opts = {
+      city: CITY,
+      storage,
+      is: (who: string | undefined) => who === RESIDENT,
+      now: now(),
+      manual: true,
+      delay: 0,
+      since: 0,
+      history: [],
+    };
+    const found = await nextRecap({ ...opts, review: true });
+    expect(found?.source).toMatchObject({ event, pictures: [], transcript: text.cid, from: [`${RESIDENT}~voice`] });
+    expect(recapSource(JSON.stringify({ recap: found?.source }))).toEqual(found?.source);
+    expect(await nextRecap(opts)).toBeUndefined();
+  });
+
+  test("a broken take waits for an aligned backup and preserves the original reference", async () => {
+    const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
+    const start = now(),
+      end = start + 90000;
+    const event = RESIDENT + "~workshop",
+      original = RESIDENT + "~cut";
+    await put("ev/event", "workshop", { title: "Workshop", start, end, place: "Hall", about: "Test" });
+    const image = writeRawBlob(dir, SAMPLE_PNG);
+    await put("arc/deck", "visuals", { event, take: original, title: "Slides", pages: 1, files: [{ ...image, type: "image/png" }] });
+    const lines = [
+      { t: 1200, d: 4000, sp: "1", text: "How do we get started?" },
+      { t: 50000, d: 3000, sp: "1", text: "Here is the second example." },
+    ];
+    const putTake = async (key: string, cut: boolean, offset: number) => {
+      const audio = writeRawBlob(dir, new Uint8Array([2, 3, offset / 1000]));
+      const transcript = writeRawBlob(dir, transcriptBytes({ segs: lines.map((line) => ({ ...line, t: line.t + offset })) }));
+      const part = (n: number, t0: number, dur: number) => ({ n, t0, dur, file: audio.cid, size: audio.size, mime: "audio/mp4", lv: "12" });
+      await put("tape/take", key, {
+        event,
+        title: key,
+        start,
+        end: end + offset,
+        text: { file: transcript.cid, size: transcript.size },
+        parts: cut ? [part(0, 0, 10000), part(1, 32000, 58000)] : [part(0, 0, 90000 + offset)],
+      });
+    };
+    await putTake("cut", true, 0);
+    advance(150000);
+    const opts = {
+      city: CITY,
+      storage,
+      is: (who: string | undefined) => who === RESIDENT,
+      now: now(),
+      review: true,
+      manual: true,
+      delay: 0,
+      since: 0,
+      history: [],
+    };
+    expect((await eventMaterials(opts)).items[0]).toMatchObject({ status: "incomplete_audio", breaks: [{ startMs: 10000, endMs: 32000 }] });
+    expect(await nextRecap(opts)).toBeUndefined();
+    await putTake("backup", false, 3000);
+    expect((await nextRecap({ ...opts, now: now() }))?.source).toMatchObject({
+      recording: RESIDENT + "~tape-backup",
+      replacement: { original, offsetMs: 3000 },
+    });
+  });
+
   test("nextRecap stages a valid .pptx presentation deck with presentationFile and deckPath", async () => {
     const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
     const start = now();
@@ -2262,7 +2335,15 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       const pptx = writeRawBlob(dir, new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]));
       const photo = writeRawBlob(dir, SAMPLE_PNG);
       await put("ev/event", "stage-talk", { title: "CMU Posture Workshop", start, end, place: "Hall", about: "Ergonomics" });
-      await put("tape/take", "stage-rec", { event, title: "CMU Recording", start, end, text: { file: tx.cid, size: tx.size } });
+      const audio = writeRawBlob(dir, new Uint8Array([1, 2, 3, 4]));
+      await put("tape/take", "stage-rec", {
+        event,
+        title: "CMU Recording",
+        start,
+        end,
+        text: { file: tx.cid, size: tx.size },
+        parts: [{ n: 0, t0: 0, dur: end - start, file: audio.cid, size: audio.size, mime: "audio/mp4", lv: "12" }],
+      });
       await put("arc/deck", "stage-deck", {
         event,
         title: "Day 1 Posture & Ergonomics",

@@ -13996,6 +13996,36 @@
     },
     {
       "s": "Open Slides"
+    },
+    {
+      "s": "Review overlapping edits"
+    },
+    {
+      "s": "Your draft"
+    },
+    {
+      "s": "Suggested revision"
+    },
+    {
+      "s": "The draft changed. Review it again."
+    },
+    {
+      "s": "Keep My Draft"
+    },
+    {
+      "s": "Apply Revision"
+    },
+    {
+      "s": "Listen to quotes"
+    },
+    {
+      "s": "Draft changed. Try again."
+    },
+    {
+      "s": "Draft readback failed."
+    },
+    {
+      "s": "Review the current draft first."
     }
   ],
   "spaces": [
@@ -20281,6 +20311,30 @@
     },
     {
       "s": "Write a short article with sources introducing the original public article for this event. Ask me if you can’t find it. Don’t edit the original or publish anything."
+    },
+    {
+      "s": "Subtitles"
+    },
+    {
+      "s": "Original"
+    },
+    {
+      "s": "Previous"
+    },
+    {
+      "s": "Next"
+    },
+    {
+      "s": "Receive in Post"
+    },
+    {
+      "s": "Only coordinators can use Assistant."
+    },
+    {
+      "s": "This conversation is unavailable."
+    },
+    {
+      "s": "Backup recording · {offset} ms offset"
     }
   ]
 }

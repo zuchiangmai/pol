@@ -4,14 +4,21 @@ import {
   parseCueTranslations,
   s,
   sentenceBatches,
+  stillTranslates,
   TRANSLATE_PROMPT,
+  type TranslationFile,
   translationInput,
 } from "@pol/app-kit";
 import type { HostAttachmentStore, HostModelCallInput, HostModelCallOutput } from "./deck-audio.ts";
 
 const LanguageRequest = s.object({ language: s.text(35), subtitleLanguages: s.array(s.text(35), 8) });
 const Trigger = s.object({ manual: s.boolean(), article: LanguageRequest });
-const Request = s.object({ brief: s.text(3000), language: s.text(35), subtitleLanguages: s.optional(s.array(s.text(35), 8)) });
+const Request = s.object({
+  allowTranscriptOnly: s.optional(s.boolean()),
+  brief: s.text(3000),
+  language: s.text(35),
+  subtitleLanguages: s.optional(s.array(s.text(35), 8)),
+});
 export function personalArticle(trigger?: string) {
   if (!trigger) return;
   const event: unknown = JSON.parse(trigger);
@@ -26,6 +33,7 @@ export function articleRequest(input: unknown) {
   if (!Request.is(input)) throw new Error("Provide a brief, one article language and optional subtitle languages.");
   return {
     brief: input.brief,
+    allowTranscriptOnly: input.allowTranscriptOnly === true,
     language: language(input.language),
     subtitleLanguages: [...new Set(input.subtitleLanguages?.map(language))],
   };
@@ -39,6 +47,7 @@ export function trackPath(lang: string) {
 }
 export async function translateCaptions(
   ctx: {
+    readonly archived?: (lang: string) => Promise<TranslationFile | undefined>;
     readonly jobId: string;
     readonly attachments: HostAttachmentStore;
     readonly signal: AbortSignal;
@@ -56,6 +65,15 @@ export async function translateCaptions(
     const raw: unknown = cached ? JSON.parse(Buffer.from(cached).toString("utf8")) : undefined;
     const values = new Map(Cached.is(raw) ? raw.items.map((v) => [v.key, v.text]) : []);
     const items = cues.map((c) => ({ ...c, key: hashCommandInput({ lang, t: c.t, text: c.text }) }));
+    const existing = await ctx.archived?.(lang);
+    if (existing && normalizeArticleLang(existing.lang) === lang) {
+      const byTime = new Map(existing.segs.map((line) => [line.t, line]));
+      for (const item of items) {
+        const archived = byTime.get(item.t);
+        if (archived?.text.trim() && archived.text.length <= 4000 && stillTranslates(archived.of, item.text))
+          values.set(item.key, archived.text);
+      }
+    }
     const missing = items.filter((c) => !values.has(c.key));
     for (const batch of sentenceBatches(missing)) {
       ctx.signal.throwIfAborted();

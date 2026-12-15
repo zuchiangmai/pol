@@ -4812,7 +4812,17 @@
   "1o0uciqmchj": "PPT＋转录",
   "05x8vjfo6pn": "整理稿",
   "0m6jbgbmsao": "查看全部 {count} 页",
-  "0ddkt98bhx8": "打开课件"
+  "0ddkt98bhx8": "打开课件",
+  "2banz8qg8c6": "核对双方修改",
+  "0pu3bzbmugn": "我的草稿",
+  "0zvbq2nsnau": "助手建议稿",
+  "0lofsspj146": "草稿有更新，请重新核对。",
+  "1amic71w35l": "保留我的草稿",
+  "0k5doghefms": "采用修改",
+  "0qea1edr267": "回听引语",
+  "1dwui1sqqfe": "草稿有更新，请重试。",
+  "00ajph3rmj7": "未能读回草稿。",
+  "1ahhf8tmqmm": "请先核对当前草稿。"
  },
  "sola": {
   "1xu1om2fkis": "Social Layer",
@@ -9224,7 +9234,7 @@
   "28pctppb173": "城邦助理",
   "29whjlb5lab": "发布",
   "29wuszv2c20": "已批准",
-  "2a3bbqa8cq7": "仅限本城运营协调者使用。",
+  "2a3bbqa8cq7": "只有协调者能使用助手。",
   "2a69opxoa7m": "正在联网搜索",
   "2ahm6bfsngj": "本地插件数据",
   "2aikje1z5ll": "发布动态",
@@ -9468,6 +9478,13 @@
   "0xms63yi6cb": "无法加入档案馆，请重试。",
   "08xwsc7qalo": "加入档案馆",
   "1fzfqk19ccl": "文章、课件、照片、录音和转录将公开显示。",
-  "1v94bpqpv7r": "正在加入…"
+  "1v94bpqpv7r": "正在加入…",
+  "17ucli71qpr": "字幕",
+  "0pgi5hi0jgt": "原文",
+  "0vjxiut1gq9": "上一页",
+  "0o54cnfr1fb": "下一页",
+  "2c70g7fa11m": "接收到 Post",
+  "0d30ao84mh6": "这段对话暂时无法打开。",
+  "2aupmceka5i": "备用录音 · 已对齐 {offset} 毫秒"
  }
 }

@@ -86,6 +86,7 @@ function Captions({ source, deliverable, t }: { source: RecapSource; deliverable
       <summary>
         {t("Subtitles")} · {edition.captions.length}
       </summary>
+      {source.replacement ? <p>{t("Backup recording · {offset} ms offset", { offset: source.replacement.offsetMs })}</p> : null}
       <div className="dm-acts">
         {["", ...(edition.captionTracks ?? []).map((track) => track.lang)].map((code) => (
           <button key={code} type="button" className="dm-seg-btn" aria-pressed={code === lang} onClick={() => setLang(code)}>

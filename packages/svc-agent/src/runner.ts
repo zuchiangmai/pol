@@ -959,10 +959,15 @@ export class AgentRunner {
         if (!latest || !allowed() || recapVersion(storage, this.city) !== latest.version)
           throw new SvcFailure("bad", "The event materials changed. Check them again.");
         const { material, source } = latest;
+        if (!source.recording && !request.allowTranscriptOnly)
+          throw new SvcFailure("bad", "Only a transcript is available. Ask whether to write from text without audio verification.");
         const { brief, ...article } = request;
         const key = hashCommandInput({ bot, selection, request });
         const history = this.store.recapHistory(this.city, job.owner);
-        const retries = history.filter((h) => h.id === selection && (h.state === "failed" || h.state === "stopped")).length;
+        const attempts = history.filter(
+          (h) => h.id === selection && this.store.getJob(h.job)?.clientId?.startsWith("personal-" + key + "-"),
+        );
+        const retries = attempts.filter((h) => h.state === "failed" || h.state === "stopped").length;
         const id = "personal-" + key + "-" + retries;
         const previous = this.store.findJobByClientId(this.city, job.asker, id);
         if (previous && previous.owner === job.owner && previous.bot === bot && this.store.recap(previous.id)?.id === selection)
@@ -992,6 +997,21 @@ export class AgentRunner {
             const bytes = this.attachments.readFile(prior.job, path);
             return bytes ? [{ path, bytes }] : [];
           });
+          const previousSource = this.store.recap(prior.job);
+          if (
+            previousSource?.audio &&
+            source.audio &&
+            source.transcript === previousSource.transcript &&
+            source.durationMs === previousSource.durationMs &&
+            source.audio === previousSource.audio &&
+            JSON.stringify(source.parts) === JSON.stringify(previousSource.parts)
+          ) {
+            for (const path of this.attachments.listFiles(prior.job)) {
+              if (!/^inputs\/(recap-audio-\d+-\d+|recap-captions)\.json$/.test(path)) continue;
+              const bytes = this.attachments.readFile(prior.job, path);
+              if (bytes) cached.push({ path, bytes });
+            }
+          }
           this.attachments.stageFiles(started.job, cached);
         }
         return { job: started.job, state: started.state };

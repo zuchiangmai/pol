@@ -557,7 +557,10 @@ test.each(["keep", "apply"] as const)("verifies actual images and resolves a per
     return {
       ...finished,
       job: String(input.job),
-      events: [{ ...finished.events[0], data: JSON.stringify({ manual: true, recap: source }) }],
+      events: [
+        { ...finished.events[0], data: JSON.stringify({ manual: true, recap: source }) },
+        { kind: "done", seq: 2, at: now, data: JSON.stringify({ verified: input.job !== "unverified" }) },
+      ],
       deliverables: [{ ...draft("zh-Hans", storyZh), title: changed ? "Revision" : "Original" }],
     };
   }, true);
@@ -566,6 +569,7 @@ test.each(["keep", "apply"] as const)("verifies actual images and resolves a per
   expect(await receive("start")).toEqual({ ok: true, data: {} });
   expect(drafts()).toHaveLength(0);
   device.files.set(cid, { bytes: new Uint8Array(64), type: "image/png", state: "sent" });
+  expect(await receive("unverified")).toEqual({ ok: true, data: {} });
   const first = await receive("start");
   const draft1 = drafts()[0];
   if (!draft1) throw new Error("Missing saved article");

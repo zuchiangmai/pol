@@ -7435,7 +7435,17 @@
   "1o0uciqmchj": "PPT＋轉錄",
   "05x8vjfo6pn": "整理稿",
   "0m6jbgbmsao": "查看全部 {count} 頁",
-  "0ddkt98bhx8": "打開課件"
+  "0ddkt98bhx8": "打開課件",
+  "2banz8qg8c6": "核對雙方修改",
+  "0pu3bzbmugn": "我的草稿",
+  "0zvbq2nsnau": "助手建議稿",
+  "0lofsspj146": "草稿有更新，請重新核對。",
+  "1amic71w35l": "保留我的草稿",
+  "0k5doghefms": "採用修改",
+  "0qea1edr267": "回聽引語",
+  "1dwui1sqqfe": "草稿有更新，請重試。",
+  "00ajph3rmj7": "未能讀回草稿。",
+  "1ahhf8tmqmm": "請先核對當前草稿。"
  },
  "spaces": {
   "13ifropim7h": "空間",
@@ -8379,7 +8389,7 @@
   "28pctppb173": "城邦助理",
   "29whjlb5lab": "發佈",
   "29wuszv2c20": "已批准",
-  "2a3bbqa8cq7": "僅限本城運營協調者使用。",
+  "2a3bbqa8cq7": "只有協調者能使用助手。",
   "2ahm6bfsngj": "本地插件數據",
   "2aikje1z5ll": "發佈動態",
   "2aqc9zywrjr": "已轉交給",
@@ -8724,7 +8734,14 @@
   "0xms63yi6cb": "無法加入檔案館，請重試。",
   "08xwsc7qalo": "加入檔案館",
   "1fzfqk19ccl": "文章、課件、照片、錄音和轉錄將公開顯示。",
-  "1v94bpqpv7r": "正在加入…"
+  "1v94bpqpv7r": "正在加入…",
+  "17ucli71qpr": "字幕",
+  "0pgi5hi0jgt": "原文",
+  "0vjxiut1gq9": "上一頁",
+  "0o54cnfr1fb": "下一頁",
+  "2c70g7fa11m": "接收到 Post",
+  "0d30ao84mh6": "這段對話暫時無法打開。",
+  "2aupmceka5i": "備用錄音 · 已對齊 {offset} 毫秒"
  },
  "pol-identity": {
   "0000cc15qdv": "你已登錄的其他設備照常可以用。",

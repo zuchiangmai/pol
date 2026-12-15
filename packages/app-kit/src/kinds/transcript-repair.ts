@@ -42,3 +42,38 @@ export function fillTranscriptGaps(
   }
   return merged.sort(byTime);
 }
+
+export function recordingBreaks(parts: readonly { t0: number; dur: number }[]): TranscriptGap[] {
+  const gaps: TranscriptGap[] = [];
+  let end = 0;
+  for (const part of [...parts].sort((a, b) => a.t0 - b.t0)) {
+    if (Math.abs(part.t0 - end) > 1000) gaps.push({ startMs: Math.min(part.t0, end), endMs: Math.max(part.t0, end) });
+    end = Math.max(end, part.t0 + part.dur);
+  }
+  return gaps;
+}
+
+export function alignmentOffset(original: readonly TranscriptSeg[], backup: readonly TranscriptSeg[], gaps: readonly TranscriptGap[]) {
+  if (!gaps.length) return;
+  const unique = (lines: readonly TranscriptSeg[]) => {
+    const times = new Map<string, number>();
+    for (const line of lines) {
+      const text = line.text.trim().toLowerCase().replace(/\s+/gu, " ");
+      if (text.length >= 10) times.set(text, times.has(text) ? -1 : line.t);
+    }
+    return times;
+  };
+  const other = unique(backup);
+  const offsets: number[] = [];
+  let before = false,
+    after = false;
+  for (const [line, t] of unique(original)) {
+    const matched = other.get(line);
+    if (t < 0 || matched === undefined || matched < 0) continue;
+    if (t < (gaps[0]?.startMs ?? 0)) before = true;
+    if (t >= (gaps.at(-1)?.endMs ?? Infinity)) after = true;
+    offsets.push(matched - t);
+  }
+  if (!before || !after || Math.max(...offsets) - Math.min(...offsets) > 1000) return;
+  return offsets.sort((a, b) => a - b)[Math.floor(offsets.length / 2)];
+}

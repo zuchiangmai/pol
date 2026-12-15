@@ -981,8 +981,13 @@ export function postCommands(ops: PostCommandOps) {
       effect: "write",
       args: s.object({
         job: s.optional(s.doc(s.text(160), "Completed event recap job to open")),
-        wait: s.optional(s.boolean()),
-        decision: s.optional(s.object({ choice: s.oneOf("keep", "apply"), base: s.text(64) })),
+        wait: s.optional(s.doc(s.boolean(), "Wait for the selected draft and its original pictures to be read back on this device")),
+        decision: s.optional(
+          s.doc(
+            s.object({ choice: s.oneOf("keep", "apply"), base: s.text(64) }),
+            "Resolve a conflicting revision after comparing both drafts, using the current base hash",
+          ),
+        ),
         edition: s.optional(
           s.doc(s.string(35), "Open a specific language edition (e.g. en, zh-Hans) or legacy edition (story, manuscript)"),
         ),

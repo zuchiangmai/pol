@@ -1,4 +1,5 @@
 import {
+  alignmentOffset,
   archiveDecksFromHeld,
   archiveFilesFromHeld,
   archiveFromHeld,
@@ -20,11 +21,13 @@ import {
   readDeckArticle,
   readTranscript,
   recordCodeMap,
+  recordingBreaks,
   recordSlug,
   resolveCityDid,
   resolveCityRef,
   resolveRecordSlug,
   type Take,
+  type TranscriptGap,
   transcriptGaps,
   v02FromHeld,
 } from "@pol/app-kit";
@@ -49,6 +52,8 @@ interface Recording {
   readonly durationMs?: number;
   readonly transcript?: string;
   readonly incomplete?: boolean;
+  readonly breaks?: readonly TranscriptGap[];
+  readonly replacement?: RecapSource["replacement"];
 }
 interface Candidate {
   readonly id: string;
@@ -72,7 +77,7 @@ interface RecapInput {
   readonly version: string;
   readonly attempt: number;
 }
-export interface RecapOptions {
+interface RecapOptions {
   readonly storage: Storage;
   readonly city: string;
   readonly is?: (asker: string | undefined, who: Who) => boolean;
@@ -227,6 +232,7 @@ async function preparePictures(
       deckPath: `/workspace/inputs/${name}`,
     };
   }
+  if (!deck.body.files.length && deckRef === candidate.recording.ref) return { pictures, visuals, attachments, slideCount: 0 };
   const pages = deck.body.files.map((file, i) => ({ file, slide: i + 1 }));
   for (const { file, slide } of slideSample(pages, remainingPages)) {
     const pic = photo(opts.storage, file, deckRef, slide);
@@ -253,6 +259,9 @@ interface EventEntry {
   readonly reviewOnly?: boolean;
   readonly recording?: string;
   readonly slides?: string;
+  readonly recordingRef?: string;
+  readonly deckRef?: string;
+  readonly breaks?: readonly TranscriptGap[];
 }
 type ScanOptions = Pick<RecapOptions, "storage" | "city" | "now" | "delay" | "manual" | "since" | "is" | "review"> &
   Partial<Pick<RecapOptions, "history">>;
@@ -404,17 +413,15 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
       const parts = allParts.filter((p) => gaps.some((g) => p.t0 < g.endMs && p.t0 + p.dur > g.startMs));
       const first = parts[0];
       if (!transcript && !first) continue;
-      const incomplete = allParts.some(
-        (part, index) =>
-          part.dur <= 0 || part.t0 < 0 || Math.abs(part.t0 - ((allParts[index - 1]?.t0 ?? 0) + (allParts[index - 1]?.dur ?? 0))) > 1000,
-      );
+      const breaks = recordingBreaks(allParts);
+      const incomplete = breaks.length > 0 || allParts.some((part) => part.dur <= 0 || part.t0 < 0);
       recordings.push({
         ref: key,
         at: take.at,
         title: take.body.title,
         take,
         recordingParts: ordered.map((p) => ({ cid: p.file, offset: p.t0 })),
-        ...(incomplete ? { incomplete: true } : {}),
+        ...(incomplete ? { incomplete: true, breaks } : {}),
         ...(transcript ? { transcript } : {}),
         ...(durationMs > 0 ? { durationMs } : {}),
         ...(first
@@ -484,7 +491,11 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
       documents,
     };
     const before = items.length;
-    for (const deck of eventDecks) {
+    const sessions: Item<Slides>[] =
+      opts.review && !eventDecks.length
+        ? recordings.flatMap((r) => (r.take ? [{ ...r.take, body: { event, title: "", files: [], take: r.ref } }] : []))
+        : eventDecks;
+    for (const deck of sessions) {
       const deckRef = ref(deck);
       const explicit = deck.body.take ? here(deck.body.take) : undefined;
       const matches = recordings.filter((r) =>
@@ -492,15 +503,40 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
           ? r.ref === explicit
           : r.take?.body.turns?.some((t) => (t.deck ? here(t.deck) === deckRef : t.src && t.src === deck.body.files[0]?.cid)),
       );
-      const recording =
+      let recording =
         matches.length === 1 ? matches[0] : !explicit && recordings.length === 1 && eventDecks.length === 1 ? recordings[0] : undefined;
       const url = linksById.get(deckRef);
-      if (!recording || (!deck.body.files.length && !url)) continue;
+      if (!recording || (!deck.body.files.length && !url && deckRef !== recording.ref)) continue;
+      if (opts.review && recording.incomplete && recording.breaks?.length && recording.transcript) {
+        const original = recording;
+        const raw = readStoredBlob(storage, recording.transcript);
+        const segs = raw && readTranscript(raw)?.segs;
+        if (segs) {
+          const aligned = recordings.flatMap((other) => {
+            if (
+              other.incomplete ||
+              !other.take ||
+              !other.durationMs ||
+              !other.transcript ||
+              !other.recordingParts.length ||
+              !other.recordingParts.every((p) => hasStoredBlob(storage, p.cid))
+            )
+              return [];
+            const bytes = readStoredBlob(storage, other.transcript);
+            const lines = bytes && readTranscript(bytes)?.segs;
+            if (!lines) return [];
+            const offsetMs = alignmentOffset(segs, lines, original.breaks ?? []);
+            if (offsetMs === undefined || offsetMs < -1000 || other.durationMs + 1000 < (original.durationMs ?? 0) + offsetMs) return [];
+            return [{ ...other, replacement: { original: original.ref, offsetMs } }];
+          });
+          if (aligned.length === 1 && aligned[0]) recording = aligned[0];
+        }
+      }
       const transcript = recording.transcript;
       if (!transcript && !recording.audio) continue;
       const eligible = photos.filter(
         (p) =>
-          ((recordings.length === 1 && eventDecks.length === 1) ||
+          ((recordings.length === 1 && sessions.length === 1) ||
             p.body.from?.some((r) => here(r) === recording.ref || here(r) === deckRef)) &&
           !deck.body.files.some((f) => f.cid === p.body.file.cid),
       );
@@ -577,6 +613,9 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
         ...basics,
         session: id,
         recording: recording.title,
+        recordingRef: recording.ref,
+        deckRef,
+        ...(recording.breaks?.length ? { breaks: recording.breaks } : {}),
         slides: deck.body.title,
         article,
         reviewOnly,
@@ -715,7 +754,13 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
   let deckFailure: Error | undefined;
   for (const candidate of candidates) {
     const { id, recording, deckRef, event } = candidate;
-    if (previous && id !== previous.id && (recording.ref !== previous.from[0] || deckRef !== previous.from[1])) continue;
+    if (
+      previous &&
+      id !== previous.id &&
+      (recording.ref !== previous.from[0] ||
+        (deckRef !== previous.from[1] && (previous.presentation || previous.pictures.some((p) => p.slide))))
+    )
+      continue;
     if (opts.selection && id !== opts.selection) continue;
     if (candidate.article !== "missing" || candidate.url) continue;
     const past = opts.history.filter((h) => h.id === id);
@@ -762,6 +807,10 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
       ...(transcript ? { transcript } : {}),
       ...(recording.durationMs ? { durationMs: recording.durationMs } : {}),
       ...(opts.review ? { reviewOnly: true } : {}),
+      ...(recording.replacement ? { replacement: recording.replacement } : {}),
+      ...(opts.review && take?.body.translations?.length
+        ? { translations: take.body.translations.map(({ lang, file }) => ({ lang, file })) }
+        : {}),
       ...(recording.audio ? { audio: recording.audio.cid } : {}),
       ...(recording.recordingParts.length ? { recording: take ? `${take.by}~tape-${take.key}` : recording.ref } : {}),
       recordingParts: recording.recordingParts,
@@ -775,6 +824,7 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
         archivePath: candidate.path,
         session: recording.title,
         slides: candidate.deck.body.title,
+        ...(recording.replacement ? { replacement: recording.replacement } : {}),
         ...(media.deckPath ? { deckPath: media.deckPath, slideCount: media.slideCount } : {}),
         ...(recording.durationMs ? { recordingDurationMs: recording.durationMs } : {}),
         pictures: media.visuals,

@@ -24,6 +24,7 @@ import {
   manuscriptProblems,
   type NextStepResolver,
   recordCodeMap,
+  recordingBreaks,
   resolveRecordSlug,
   type Schema,
   s,
@@ -1925,8 +1926,8 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       effect: "read",
       args: s.object({
         event: s.doc(s.text(600), "Exact event reference from events.list, Archive event ID, or Archive event slug"),
-        limit: s.optional(s.int()),
-        cursor: s.optional(s.string(256)),
+        limit: s.optional(s.doc(s.int(), "Maximum number of event materials to return")),
+        cursor: s.optional(s.doc(s.string(256), "Continue from nextCursor for this event")),
       }),
       ret: s.object({
         event: s.string(),
@@ -1942,6 +1943,9 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             ref: s.string(),
             updated: s.int(),
             recording: s.optional(s.string()),
+            audio: s.optional(s.boolean()),
+            transcript: s.optional(s.boolean()),
+            breaks: s.optional(s.array(s.object({ startMs: s.int(), endMs: s.int() }))),
             hasArticle: s.boolean(),
             incomplete: s.boolean(),
           }),
@@ -1962,7 +1966,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             (channel.ref !== key && channel.id !== key && !eventMatsHref(snap, channel).endsWith(`/${key}`))
           )
             return notFound("event", "Use an exact public event reference or Archive slug.", "Event not found.");
-          const blocks = eventBlocks(snap, channel).items.filter((b) => !b.archived);
+          const blocks = eventBlocks(snap, channel).items.filter((b) => !b.archived && !b.private);
           const codes = blockCodeMap(snap);
           const page = paginateItems(blocks, args.limit, args.cursor, (b) => b.id);
           return {
@@ -1973,16 +1977,21 @@ export function archiveCommands(ops: ArchiveCommandOps) {
               href: eventMatsHref(snap, channel),
               count: blocks.length,
               ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
-              items: page.items.map((b) => ({
-                kind: materialKind(b),
-                title: b.title,
-                href: blockHrefOf(snap, b.id, undefined, undefined, codes),
-                ref: b.ref,
-                updated: b.at,
-                ...(b.take ? { recording: b.take } : {}),
-                hasArticle: hasArticle(b),
-                incomplete: b.incomplete === true || b.reel?.state === "recording",
-              })),
+              items: page.items.map((b) => {
+                const tape = b.take ? snap.tapes.get(b.take) : undefined;
+                const breaks = tape ? recordingBreaks(tape.parts) : [];
+                return {
+                  kind: materialKind(b),
+                  title: b.title,
+                  href: blockHrefOf(snap, b.id, undefined, undefined, codes),
+                  ref: b.ref,
+                  updated: b.at,
+                  ...(b.take ? { recording: b.take } : {}),
+                  hasArticle: hasArticle(b),
+                  ...(tape ? { audio: !!tape.parts.length, transcript: !!(tape.text || tape.segs.length), breaks } : {}),
+                  incomplete: b.incomplete === true || b.reel?.state === "recording" || breaks.length > 0,
+                };
+              }),
             },
           };
         }),

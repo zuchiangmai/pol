@@ -67,12 +67,12 @@ export function buildSystemPrompt(
     if (opts.plugins) parts.push(`Granted apps: ${opts.plugins.join(", ")}.`);
     if (!opts.uses || opts.uses.includes("records")) {
       parts.push(
-        "Discover granted public reads with pol_apps, inspect one command with pol_describe, then call pol_call. Never bypass a denial. pol --list --json only checks installation.",
-        "Use exact href values returned by apps. If sync is incomplete, keep verified links, flag partial results and never claim missing records.",
+        "Reads via pol_apps → pol_describe → pol_call. pol --list --json checks installation only.",
+        "Use returned hrefs. Flag incomplete sync before inferring absence.",
       );
       if (!opts.plugins || (opts.plugins.includes("events") && opts.plugins.includes("archive"))) {
         parts.push(
-          "Pass the event id from events.list or events.show to archive.materials. Link to the returned Archive and archive.recordings href values.",
+          "events.list id → archive.materials. For private Post requests use pol_event_materials with event=href and draft {brief,language,subtitleLanguages}. Await device receipt.",
         );
       }
     } else {

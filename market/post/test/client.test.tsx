@@ -190,7 +190,7 @@ test("post interface plugin registers into main when model arrives and unregiste
   }));
   studioCell.set({ ...SNAP, drafts: [...SNAP.drafts, ...pair] });
   frame.open("post", "recap/recap-1");
-  await vi.waitFor(() => expect(syncRecaps).toHaveBeenCalledWith("recap-1", undefined));
+  await vi.waitFor(() => expect(syncRecaps).toHaveBeenCalledWith("recap-1", undefined, undefined, undefined));
   const partner = () => [...frame.box.querySelectorAll<HTMLButtonElement>(".ps-linked-pill .ps-link-inline")][0];
   await vi.waitFor(() => expect(partner()?.textContent).toBe("Edited Transcript"));
   const sheet = () => frame.box.querySelector(".ps-substack-sheet");
@@ -231,7 +231,7 @@ test("post interface plugin registers into main when model arrives and unregiste
   );
   studioCell.set({ ...SNAP, drafts: [...SNAP.drafts, ...cards] });
   frame.open("post", "recap/recap-1/manuscript");
-  await vi.waitFor(() => expect(syncRecaps).toHaveBeenCalledWith("recap-1", "manuscript"));
+  await vi.waitFor(() => expect(syncRecaps).toHaveBeenCalledWith("recap-1", "manuscript", undefined, undefined));
   const selectedEdition = () => frame.box.querySelector('.ps-linked-pill [aria-current="true"]')?.textContent;
   await vi.waitFor(() => expect(selectedEdition()).toBe("Slides + Transcript"));
   expect(partner()?.textContent).toBe("Edited Article");

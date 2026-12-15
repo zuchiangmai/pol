@@ -17,6 +17,7 @@ import type { PostCtx } from "./studio.ts";
 
 const JOB_LIMIT = 100;
 const REFRESH_MS = 30_000;
+const Verified = s.object({ verified: s.boolean() });
 const Trigger = s.object({ manual: s.boolean() });
 const Fingerprint = s.object({ title: s.text(64), lead: s.text(64), blocks: s.array(s.text(64), 360) });
 const Receipt = s.object({
@@ -236,7 +237,7 @@ export function recapInbox(
     }
     if (requested && !known.has(requested) && !wanted.has(requested)) wanted.set(requested, {});
 
-    if (scan) {
+    if (scan && !requested) {
       const scopes = coordinator ? [viewer, city] : [viewer];
       const [lists, state] = await Promise.all([
         Promise.all(
@@ -297,19 +298,29 @@ export function recapInbox(
         result.profile !== "writing"
       )
         continue;
-      const source = manualSource(
-        result.events.findLast((e) => e.kind === "routine")?.data ?? "",
-        owner === city && result.bot === RECAP_BOT,
-      );
+      const trigger = result.events.findLast((e) => e.kind === "routine");
+      const source = manualSource(trigger?.data ?? "", owner === city && result.bot === RECAP_BOT);
+      if (source?.reviewOnly && owner === viewer) {
+        const done = result.events.findLast((e) => e.kind === "done");
+        if (!coordinator || requested !== job || !done || !trigger || Number(done.seq) <= Number(trigger.seq)) continue;
+        const proof: unknown = JSON.parse(done.data);
+        if (!Verified.is(proof) || !proof.verified) continue;
+      }
       if (!source && expected.at !== undefined) unrelated.set(job, expected.at);
       if (!source || (expected.id && source.id !== expected.id)) continue;
       const articles = recapArticles(result.deliverables ?? [], source);
       if (!articles?.length) continue;
       const identity: string | undefined =
         owner === viewer && articles.length === 1
-          ? hashCommandInput({ viewer, city, event: source.event, recording: source.from[0], lang: articles[0]?.lang })
+          ? hashCommandInput({
+              viewer,
+              city,
+              event: source.event,
+              recording: source.replacement?.original ?? source.from[0],
+              lang: articles[0]?.lang,
+            })
           : undefined;
-      const firstKey = identity && source.reviewOnly ? identity.slice(0, 32) : source.id;
+      const firstKey: string = identity && source.reviewOnly ? identity.slice(0, 32) : source.id;
       const previous: Receipt | undefined =
         (identity && [...opts.receipts().values()].find((r) => r.identity === identity)) || opts.receipts().get(firstKey);
       const at = Number(result.deliverables?.at(-1)?.createdAt ?? expected.at ?? ctx.clock.now());
@@ -323,13 +334,19 @@ export function recapInbox(
           (previous.pending && previous.job !== job))
       )
         continue;
+      const candidate = identity && articles[0] ? recapDraft({ ...source, id: recap }, articles[0], opts.seed(at), at) : undefined;
+      const changedRequest =
+        source.reviewOnly &&
+        candidate &&
+        previous?.original &&
+        hashCommandInput(fingerprint(candidate)) !== hashCommandInput(previous.original);
       const revising =
         previous &&
         !previous.pending &&
         identity &&
         previous.identity === identity &&
         previous.original &&
-        previous.version !== source.id &&
+        (previous.version !== source.id || changedRequest) &&
         (previous.received ?? 0) <= at;
       if (previous && !previous.pending && !revising) {
         if (!visible(previous, view)) continue;
@@ -381,7 +398,7 @@ export function recapInbox(
       const fresh: PostDraft[] = [];
       let confirmed = receipt;
       for (const article of articles) {
-        const draft = recapDraft({ ...source, id: recap }, article, opts.seed(at), at);
+        const draft = candidate ?? recapDraft({ ...source, id: recap }, article, opts.seed(at), at);
         if (identity) confirmed = { ...confirmed, original: fingerprint(draft) };
         const stored = existing.get(draft.id);
         let next = stored ?? draft;
@@ -435,7 +452,7 @@ export function recapInbox(
     const lookup = () => job && [...opts.receipts().values()].find((r) => visible(r, view) && (r.job === job || r.retries?.includes(job)));
     let match = lookup();
     if (!decision) {
-      const pending = start(match ? undefined : job);
+      const pending = match ? undefined : start(job);
       if (wait && job && !match) {
         await pending;
         match = lookup();

@@ -1,7 +1,14 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { ARCHIVE_TEXT_KINDS, ARCHIVE_TEXT_LIMIT, detectArticleLang, readTranscript } from "@pol/app-kit";
+import {
+  ARCHIVE_TEXT_KINDS,
+  ARCHIVE_TEXT_LIMIT,
+  detectArticleLang,
+  normalizeArticleLang,
+  readTranscript,
+  readTranslation,
+} from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentDeliverableKind, AgentRoleId } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
@@ -577,7 +584,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     parameters: {
       type: "object",
       properties: {
-        event: { type: "string", description: "An Archive event URL or its slug." },
+        event: { type: "string", description: "An exact Archive href from archive.materials." },
+        recording: { type: "string", description: "Exact recording from archive.materials for a multi-session event." },
+        deck: { type: "string", description: "Exact slide deck ref from archive.materials for a multi-session event." },
         stage: {
           type: "boolean",
           description:
@@ -587,15 +596,14 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           type: "object",
           required: ["brief", "language"],
           properties: {
+            allowTranscriptOnly: { type: "boolean", description: "Only after explicit approval to work without audio." },
             brief: { type: "string", maxLength: 3000 },
             language: { type: "string", description: "Single article language code e.g. zh-Hans" },
             subtitleLanguages: { type: "array", items: { type: "string" }, maxItems: 8 },
           },
         },
-        missingOnly: { type: "boolean" },
-        period: { type: "string", enum: ["today", "yesterday", "week", "lastWeek"] },
-        cursor: { type: "string" },
       },
+      required: ["event"],
     },
     async execute(input, ctx) {
       if (!opts.storage || (ctx.allowedPlugins && !ctx.allowedPlugins.includes("archive")))
@@ -603,17 +611,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const raw = typeof input.event === "string" ? input.event.trim() : "";
       const candidate = raw.includes("/") ? raw : raw ? `/archive/e/${raw}` : "";
       const slug = candidate ? /\/archive\/e\/([a-zA-Z0-9_-]+)(?=$|[^a-zA-Z0-9_-])/i.exec(candidate)?.[1] : undefined;
-      if (raw && !slug) throw new SvcFailure("bad", "Provide the Archive event link.");
+      if (!slug) throw new SvcFailure("bad", "Provide the Archive event link.");
       const is = ctx.is ?? opts.is;
-      const list = await eventMaterials(
-        { city: ctx.city, storage: opts.storage, now: readNow(ctx), ...(is ? { is } : {}) },
-        {
-          slug,
-          period: typeof input.period === "string" ? input.period : undefined,
-          missingOnly: input.missingOnly === true,
-          ...(typeof input.cursor === "string" ? { cursor: input.cursor } : {}),
-        },
-      );
+      const list = await eventMaterials({ city: ctx.city, storage: opts.storage, now: readNow(ctx), ...(is ? { is } : {}) }, { slug });
       if (input.draft !== undefined) {
         if (
           !slug ||
@@ -624,13 +624,18 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           !ctx.allowedPlugins.includes("archive")
         )
           throw new SvcFailure("deny", "Connect Archive and Post to your personal assistant and select an exact event.");
-        const selected = list.items[0];
-        if (!selected || list.total !== 1 || !selected.ready || !selected.session || input.cursor || input.missingOnly || input.period)
+        const matches = list.items.filter(
+          (row) => (!input.recording || row.recordingRef === input.recording) && (!input.deck || row.deckRef === input.deck),
+        );
+        const selected = matches[0];
+        if (!selected || matches.length !== 1 || !selected.ready || !selected.session || list.nextCursor)
           throw new SvcFailure(
             "bad",
-            list.total > 1
+            matches.length > 1
               ? "Choose a single recording and deck."
-              : "Check the event materials before drafting: " + (selected?.status ?? "unavailable"),
+              : selected?.breaks?.length
+                ? `No verified audio at ${selected.breaks.map((g) => g.startMs + "–" + g.endMs + " ms").join(", ")}. Ask for a complete recording before quoting.`
+                : "Check the event materials before drafting: " + (selected?.status ?? "unavailable"),
           );
         return { draft: await ctx.onArticle(selected.session, articleRequest(input.draft)) };
       }
@@ -1240,6 +1245,11 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
               captionTracks: await translateCaptions(
                 {
                   jobId: ctx.jobId,
+                  archived: async (lang) => {
+                    const tr = source.translations?.find((item) => normalizeArticleLang(item.lang) === lang);
+                    const bytes = tr && (await readAuthorizedHostBlob(ctx, tr.file));
+                    return bytes ? readTranslation(bytes) : undefined;
+                  },
                   attachments: ctx.attachments ?? attachments,
                   signal: ctx.signal,
                   ...(ctx.callModel ? { callModel: ctx.callModel } : {}),

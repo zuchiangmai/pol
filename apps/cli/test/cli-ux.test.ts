@@ -256,20 +256,14 @@ test("identity create --local defaults submitPlc to false and standalone events 
   expect(Object.keys(hostAgentSchemaJson.commands).sort()).toEqual(["approve", "get", "list", "say", "start", "stop", "watch"]);
 
   const demosStatus = runPol(["demos", "status", "--local", "--json", "--dir", dir]);
-  expect(demosStatus.status, demosStatus.stderr).toBe(0);
-  expect(JSON.parse(demosStatus.stdout)).toMatchObject({
-    ok: true,
-    data: { mode: "none", busy: false, totalTasks: 0 },
-  });
+  expect(demosStatus.status, demosStatus.stderr).toBe(1);
+  expect(JSON.parse(demosStatus.stdout)).toMatchObject({ ok: false, error: { code: "forbidden", retryable: false } });
 
   const demosListWithPolHost = runPol(["demos", "list", "--local", "--json", "--dir", dir], {
     POL_HOST: "https://remote.polis.example",
   });
-  expect(demosListWithPolHost.status, demosListWithPolHost.stderr).toBe(0);
-  expect(JSON.parse(demosListWithPolHost.stdout)).toEqual({
-    ok: true,
-    data: { total: 0, tasks: [] },
-  });
+  expect(demosListWithPolHost.status, demosListWithPolHost.stderr).toBe(1);
+  expect(JSON.parse(demosListWithPolHost.stdout)).toMatchObject({ ok: false, error: { code: "forbidden", retryable: false } });
 }, 30_000);
 
 test("vault rotateKey --local -> pol resume works end-to-end on built pol.mjs", () => {
