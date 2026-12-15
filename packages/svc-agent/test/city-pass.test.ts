@@ -239,7 +239,10 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       ],
     });
     h.scriptedReplies.push(post, () => ({ text: "Published." }));
-    const { job } = await h.provider.call("start", { bot: "pol", owner: h.CITY, ask }, ctx);
+    const pass = h.store.getCityPass(h.CITY, "pol");
+    if (!pass) throw new Error("Missing city pass");
+    await expect(h.provider.call("start", { bot: "pol", owner: h.CITY, ask }, ctx)).rejects.toMatchObject({ word: "deny" });
+    const { job } = await h.provider.call("start", { owner: h.CITY, ask }, { ...ctx, holder: pass.who, cap: pass.cap });
     if (typeof job !== "string") throw new Error("The city did not accept the task.");
     await h.runner.drain();
     const pending = h.store.getJob(job)?.pending;
@@ -260,7 +263,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
     return { ...h, ctx, job, pending, post, notices, approve, close };
   }
 
-  test("plain city dispatch retains its pass and only signs the reviewed notice", async () => {
+  test("standalone city dispatch retains an explicit pass and only signs the reviewed notice", async () => {
     const h = await publication("plain_city_dispatch");
     try {
       expect(h.seenToolNames.plain_city_dispatch).toContain("pol_publish_city_notice");
@@ -386,7 +389,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
     }
   });
 
-  test("pass-grant signs city cap/grant record, stages parseable @pol/cli credential into the pi VM, auto-publishes allowlisted records with provenance, and revokes immediately", async () => {
+  test("a signed pass permits standalone dispatch, never transfers to a personal bot, and revokes immediately", async () => {
     const h = await makeHarness();
     try {
       await expect(h.provider.call("pass-grant", { bot: "pol", can: ["ai/*"] }, { asker: h.RESIDENT, to: h.CITY })).rejects.toMatchObject({
@@ -467,9 +470,16 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
         () => ({ text: "Published notice and archive item." }),
       );
 
+      expect(() =>
+        h.runner.start(
+          h.COORD,
+          { bot: "pol", owner: h.CITY, ask: "blocked_city_dispatch" },
+          { kind: "routine", eventPayload: { routineId: "scheduled-bulletin", triggerKind: "schedule" } },
+        ),
+      ).toThrow();
       const started = h.runner.start(
         h.COORD,
-        { bot: "pol", owner: h.CITY, ask: "plain_city_dispatch" },
+        { owner: h.CITY, holder: pass.who, cap: pass.cap, ask: "plain_city_dispatch" },
         { kind: "routine", eventPayload: { routineId: "scheduled-bulletin", triggerKind: "schedule" } },
       );
       await h.runner.drain();
@@ -488,7 +498,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       expect(vmInspection).not.toContain("POL_PASS_FILE");
       expect(vmInspection).not.toContain("POL_CAP_CID");
       expect(vmInspection).toContain("POL_CITY=https://polis.example");
-      expect(vmInspection).toContain("POL_BOT=pol");
+      expect(vmInspection).not.toContain("POL_BOT=pol");
 
       const cityStore = h.storage.existing(h.CITY);
       const notices = cityStore?.select({ type: "notice/post", to: h.CITY }) ?? [];
@@ -500,7 +510,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       const noticeBody = decode(noticeBodyBytes) as ValueMap;
       expect(noticeBody.title).toBe("Town Hall");
       expect(noticeBody.text).toBe("Starts at 7 PM.");
-      expect(noticeBody.via).toMatchObject({ agent: pass.who, cap: pass.cap, bot: "pol", job: String(started.job) });
+      expect(noticeBody.via).toMatchObject({ agent: pass.who, cap: pass.cap, job: String(started.job) });
 
       const archives = cityStore?.select({ type: "arc/item", to: h.CITY }) ?? [];
       expect(archives).toHaveLength(1);
@@ -509,8 +519,15 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       if (!archiveBodyBytes) throw new Error("expected archive body");
       const archiveBody = decode(archiveBodyBytes) as ValueMap;
       expect(archiveBody.title).toBe("Keynote Notes");
-      expect(archiveBody.via).toMatchObject({ agent: pass.who, cap: pass.cap, bot: "pol", job: String(started.job) });
+      expect(archiveBody.via).toMatchObject({ agent: pass.who, cap: pass.cap, job: String(started.job) });
 
+      const personal = h.runner.start(h.COORD, { bot: "pol", ask: "personal" });
+      await h.runner.drain();
+      expect(h.seenToolNames.personal).toContain("bash");
+      expect(h.seenToolNames.personal).not.toContain("pol_publish_city_notice");
+      expect(h.seenToolNames.personal).not.toContain("pol_publish_city_archive");
+      expect(h.store.getJob(personal.job)?.cap).toBeUndefined();
+      expect(h.store.getJob(personal.job)?.holder).toBeUndefined();
       const revoked = await h.provider.call("pass-revoke", { bot: "pol" }, { asker: h.COORD, to: h.CITY });
       expect(revoked.revoked).toBe(true);
       expect(typeof revoked.cid).toBe("string");
@@ -531,11 +548,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       const listed = await h.provider.call("pass-list", {}, { asker: h.COORD, to: h.CITY });
       expect(listed.passes).toEqual([]);
 
-      await h.provider.call(
-        "start",
-        { bot: "pol", owner: h.CITY, continueBot: false, ask: "after_revoke" },
-        { asker: h.COORD, to: h.CITY },
-      );
+      await h.provider.call("start", { bot: "pol", continueBot: false, ask: "after_revoke" }, { asker: h.COORD, to: h.CITY });
       await h.runner.drain();
       expect(h.seenToolNames.after_revoke).not.toContain("pol_publish_city_notice");
       expect(h.seenToolNames.after_revoke).not.toContain("pol_publish_city_archive");
@@ -567,7 +580,13 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
         () => ({ text: "Could not publish." }),
       );
 
-      const started = await h.provider.call("start", { bot: "pol", owner: h.CITY, ask: "scope_denied" }, { asker: h.COORD, to: h.CITY });
+      const pass = h.store.getCityPass(h.CITY, "pol");
+      if (!pass) throw new Error("Missing city pass");
+      const started = await h.provider.call(
+        "start",
+        { owner: h.CITY, ask: "scope_denied" },
+        { asker: h.COORD, to: h.CITY, holder: pass.who, cap: pass.cap },
+      );
       await h.runner.drain();
 
       const notices = h.storage.existing(h.CITY)?.select({ type: "notice/post", to: h.CITY }) ?? [];

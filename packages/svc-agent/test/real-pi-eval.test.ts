@@ -518,7 +518,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     expect(store.getJob(started.job)?.state).toBe("queued");
   });
 
-  test("prompt-prefix stays immutable across memory_save and withHint, adaptive thinking scales by prompt, pol mcp uses --compact, and city bot allows coordinator PluginAgentTool", async () => {
+  test("prompt-prefix stays immutable across memory_save and withHint, adaptive thinking scales by prompt, pol mcp uses --compact, and personal bot allows coordinator PluginAgentTool", async () => {
     const dir = makeTempDir("pol-eval-cache-mcp-");
     const storage = new Storage(dir);
     const store = new AgentStore(agentDbPath(dir));
@@ -607,7 +607,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
       "start",
       {
         bot: "city-helper",
-        owner: CITY,
+        owner: COORD,
         continueBot: true,
         ask: "请记住回复要简短",
         think: true,
@@ -628,7 +628,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     expect(seenRequests[0]?.messages.at(-1)).toEqual({ role: "system", content: "UI language: zh-Hans (fallback only)." });
     expect(seenRequests[2]?.messages.at(-1)).toEqual({ role: "system", content: "UI language: en (fallback only)." });
     expect(JSON.stringify(seenRequests[2]?.messages)).toContain("MEMORY.md");
-    expect(store.listMemories(CITY, CITY, "city-helper")).toMatchObject([{ topic: "tone", text: "Keep replies concise" }]);
+    expect(store.listMemories(CITY, COORD, "city-helper")).toMatchObject([{ topic: "tone", text: "Keep replies concise" }]);
 
     const workspace = vm.vmDirs.values().next().value?.workspace;
     expect(workspace).toBeTruthy();

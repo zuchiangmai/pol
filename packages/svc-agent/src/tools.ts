@@ -1,15 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import {
-  ARCHIVE_TEXT_KINDS,
-  ARCHIVE_TEXT_LIMIT,
-  detectArticleLang,
-  RECAP_BOT,
-  RECAP_DEFAULT_DELAY,
-  readTranscript,
-  recapDelay,
-} from "@pol/app-kit";
+import { ARCHIVE_TEXT_KINDS, ARCHIVE_TEXT_LIMIT, detectArticleLang, readTranscript } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentDeliverableKind, AgentRoleId } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
@@ -47,6 +39,7 @@ import { bindRecapEdition, prepareRecapRecording, recapArchiveUrl, recapCaptions
 import { eventMaterials, stageEventMaterialsForChat } from "./recap-sources.ts";
 import { articleRequest, personalArticle, translateCaptions } from "./recap-tracks.ts";
 import { classifyRecordScope } from "./record-scope.ts";
+import { requirePersonalBotOwner } from "./roles.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
 
@@ -1501,52 +1494,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     return false;
   };
 
-  const canManageRecaps = (ctx: ToolRunContext) =>
-    ctx.bot?.trim() === RECAP_BOT &&
-    ctx.owner === ctx.city &&
-    ctx.publication?.kind !== "routine" &&
-    ctx.is?.(ctx.asker, "coordinator") === true;
-  const recapSettings = (input: Record<string, unknown>) =>
-    Object.keys(input).every((key) => key === "schedule" || key === "enabled" || key === "id") &&
-    (input.enabled === undefined || typeof input.enabled === "boolean") &&
-    (input.id === undefined || (typeof input.id === "string" && input.id.trim() !== ""));
   const saveChatRoutine = (input: Record<string, unknown>, ctx: ToolRunContext) => {
     const bot = ctx.bot?.trim();
     if (!bot) throw new Error("routine_save requires an active persistent bot session");
+    requirePersonalBotOwner(ctx.city, ctx.asker, ctx.owner, (who) => ctx.is?.(who, "coordinator") === true);
     const store = ctx.store ?? opts.store;
     if (!store) throw new Error("agent store is not configured");
     const rawSchedule = typeof input.schedule === "string" ? input.schedule.trim() || undefined : undefined;
     const enabled = input.enabled !== false;
     const id = typeof input.id === "string" ? input.id.trim() || undefined : undefined;
-    if (rawSchedule?.startsWith("after-event:")) {
-      if (!canManageRecaps(ctx)) throw new SvcFailure("deny", "Only a city coordinator can manage event recaps in a chat with Pol.");
-      if (recapDelay(rawSchedule) === undefined) throw new Error("Use after-event:<minutes> with a whole number from 0 to 1440.");
-      if (!recapSettings(input))
-        throw new Error("Event recaps cover all eligible public events. Only send schedule and enabled. Never broaden a narrower request.");
-      const existing = store.listRoutines(ctx.city, ctx.city, RECAP_BOT).find((item) => recapDelay(item.schedule) !== undefined);
-      if (id && id !== existing?.id) throw new Error("That event recap routine has changed. Check it again.");
-      if (!enabled) return existing?.enabled ? store.saveRoutine({ ...existing, enabled, now: readNow(ctx) }) : existing;
-      if (ctx.publication?.kind !== "approved") throw new SvcFailure("deny", "Event recaps require approval.");
-      return store.saveRoutine({
-        ...(existing ?? {
-          city: ctx.city,
-          owner: ctx.city,
-          bot,
-          role: ctx.role ?? "general",
-          name: "Event Recaps",
-          prompt: "Use the original language.",
-          triggerKind: "schedule",
-          timezone: "UTC",
-          plugins: [],
-        }),
-        asker: ctx.asker,
-        enabled,
-        schedule: rawSchedule,
-        now: readNow(ctx),
-      });
-    }
-    if (id && recapDelay(store.getRoutine(ctx.city, id)?.schedule) !== undefined)
-      throw new Error("Use after-event:<minutes> to change or pause event recaps.");
     const name = typeof input.name === "string" ? input.name.trim().slice(0, 120) : "";
     if (!name) throw new Error("routine_save requires a non-empty name");
     const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4000) : "";
@@ -1557,7 +1513,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     }
     const schedule = rawEvent === undefined ? (rawSchedule ?? "daily:08:00") : undefined;
     if (schedule !== undefined && !isValidRoutineScheduleString(schedule)) {
-      throw new Error("schedule must match daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM, once:<epochMs>, or after-event:<0-1440>");
+      throw new Error("schedule must match daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM or once:<epochMs>");
     }
     const rawTz = typeof input.timezone === "string" && input.timezone.trim() !== "" ? input.timezone.trim() : "UTC";
     try {
@@ -1585,18 +1541,17 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const routineSaveTool: AgentTool = {
     name: "routine_save",
-    description:
-      "Schedule or pause recurring work. For city Pol event drafts use only schedule and optional enabled. The single routine covers all eligible public events. Never widen a request for a subset. For other routines supply name and prompt.",
+    description: "Schedule or pause recurring work for this personal assistant.",
     requiresBot: true,
     parameters: {
       type: "object",
       additionalProperties: false,
       properties: {
-        name: { type: "string", description: "Required title except for after-event." },
-        prompt: { type: "string", description: "Required instructions except for after-event." },
+        name: { type: "string", description: "Required title." },
+        prompt: { type: "string", description: "Required instructions." },
         schedule: {
           type: "string",
-          description: `daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM, once:<epochMs>, or after-event:<minutes> (0–1440, default after-event:${RECAP_DEFAULT_DELAY}) for an illustrated Edited Article (bilingual en and zh-Hans) in Post drafts. Enabling and changes require review.`,
+          description: "daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM or once:<epochMs>.",
         },
         eventType: {
           type: "string",
@@ -1608,15 +1563,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         id: { type: "string", description: "Optional existing Routine identifier to update or toggle." },
       },
     },
-    needsApproval: (input, ctx) =>
-      typeof input.schedule === "string" &&
-      recapDelay(input.schedule.trim()) !== undefined &&
-      input.enabled !== false &&
-      recapSettings(input) &&
-      canManageRecaps(ctx),
+    needsApproval: false,
     async execute(input, ctx) {
       const saved = saveChatRoutine(input, ctx);
-      if (!saved) return { ok: true, enabled: false };
       return {
         ok: true,
         widget: "routine",

@@ -1116,7 +1116,7 @@ test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive,
     getSandbox: () => sandbox,
     getPublicGateUrl: vmMock.getPublicGateUrl,
     is: (asker, who) => {
-      if (who === "coordinator") return asker === COORD;
+      if (who === "coordinator") return asker === COORD || asker === ALICE || asker === BOB;
       return asker === ALICE || asker === BOB || asker === COORD;
     },
     now: () => 50_000,
@@ -1592,7 +1592,7 @@ test("7) skill_save and routine_save tools crystallize conversational workflows 
       "start",
       {
         bot: "pol",
-        owner: CITY,
+        owner: ALICE,
         ask: "Save our talk-to-essay recipe as a Skill and run venue conflict checks daily at 08:00",
       },
       { asker: ALICE, to: CITY },
@@ -1601,22 +1601,22 @@ test("7) skill_save and routine_save tools crystallize conversational workflows 
     const snap = await harness.provider.call("get", { job: String(started.job) }, { asker: ALICE, to: CITY });
     expect(snap.state).toBe("done");
 
-    const memoriesRes = await harness.provider.call("memory-list", { bot: "pol", owner: CITY }, { asker: ALICE, to: CITY });
+    const memoriesRes = await harness.provider.call("memory-list", { bot: "pol", owner: ALICE }, { asker: ALICE, to: CITY });
     const memories = asArray(memoriesRes.memories) ?? [];
     expect(memories).toHaveLength(1);
     expect(asObject(memories[0])?.topic).toBe("Skill: talk-to-illustrated-essay");
     expect(String(asObject(memories[0])?.text)).toContain("Align timestamped speech with slides");
-    expect(store.listBotSkillFiles(CITY, CITY, "pol")).toMatchObject([{ slug: "talk-to-illustrated-essay" }]);
-    expect(store.listMemories(CITY, CITY, "pol")[0]?.skill?.steps).toHaveLength(3);
-    expect(store.listMemories(CITY, ALICE, "pol")).toHaveLength(0);
-    expect(store.listMemories(CITY, CITY, "other")).toHaveLength(0);
+    expect(store.listBotSkillFiles(CITY, ALICE, "pol")).toMatchObject([{ slug: "talk-to-illustrated-essay" }]);
+    expect(store.listMemories(CITY, ALICE, "pol")[0]?.skill?.steps).toHaveLength(3);
+    expect(store.listMemories(CITY, CITY, "pol")).toHaveLength(0);
+    expect(store.listMemories(CITY, ALICE, "other")).toHaveLength(0);
 
-    const routinesRes = await harness.provider.call("routine-list", { bot: "pol", owner: CITY }, { asker: ALICE, to: CITY });
+    const routinesRes = await harness.provider.call("routine-list", { bot: "pol", owner: ALICE }, { asker: ALICE, to: CITY });
     const routines = asArray(routinesRes.routines) ?? [];
     expect(routines).toHaveLength(1);
     expect(asObject(routines[0])).toMatchObject({
       bot: "pol",
-      owner: CITY,
+      owner: ALICE,
       name: "Daily Venue Conflict Check",
       schedule: "daily:08:00",
       enabled: true,

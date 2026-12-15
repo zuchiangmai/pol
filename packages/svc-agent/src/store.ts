@@ -1023,7 +1023,7 @@ export class AgentStore {
       ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, null, ?, ?, null, '[]', ?, ?)
     `);
     this.listOwnerStmt = this.db.prepare(
-      "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? order by updated_at desc, id desc limit ?",
+      "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? and (? or bot_id is null) order by updated_at desc, id desc limit ?",
     );
     this.listOwnerBotStmt = this.db.prepare(
       "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? and bot_id = ? order by updated_at desc, id desc limit ?",
@@ -1160,13 +1160,14 @@ export class AgentStore {
     return row ? rowToJob(row) : undefined;
   }
 
-  listJobsForOwner(city: string, ownerDid: string, limit: number, bot?: string): AgentJobRow[] {
+  listJobsForOwner(city: string, ownerDid: string, limit: number, bot?: string, includeBots = true): AgentJobRow[] {
     const cleanBot = bot?.trim();
     if (cleanBot) {
+      if (!includeBots) return [];
       const rows = this.listOwnerBotStmt.all(city, ownerDid, cleanBot, limit) as Record<string, unknown>[];
       return rows.map(rowToJob);
     }
-    const rows = this.listOwnerStmt.all(city, ownerDid, limit) as Record<string, unknown>[];
+    const rows = this.listOwnerStmt.all(city, ownerDid, includeBots ? 1 : 0, limit) as Record<string, unknown>[];
     return rows.map(rowToJob);
   }
 
@@ -1465,8 +1466,10 @@ export class AgentStore {
     if (!this.db.isOpen) return [];
     return this.transaction(() => {
       const rows = this.db
-        .prepare("select id from agent_jobs where city = ? and state = 'running' order by updated_at asc")
-        .all(city) as Array<{ id?: unknown }>;
+        .prepare(
+          "select id from agent_jobs where city = ? and (state = 'running' or (state = 'queued' and bot_id is not null and owner_did = ?)) order by updated_at asc",
+        )
+        .all(city, city) as Array<{ id?: unknown }>;
       const recovered: string[] = [];
       for (const row of rows) {
         if (typeof row.id !== "string") continue;

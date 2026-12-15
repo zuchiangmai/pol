@@ -1,8 +1,6 @@
-import { RECAP_BOT, RECAP_DEFAULT_DELAY, recapDelay } from "@pol/app-kit";
 import type { AgentRoleId } from "@pol/contract/svc/agent";
 import { SvcFailure } from "@pol/svc-kit";
 import { renderMemoryMarkdown } from "./muse-memory.ts";
-import type { AgentJobRow, AgentStore } from "./store.ts";
 
 export const AGENT_ROLE_IDS: readonly AgentRoleId[] = ["general", "editor", "curator", "clerk"];
 
@@ -36,20 +34,6 @@ export function formatBotMemoryMarkdown(memories: readonly BotPromptMemoryItem[]
   return renderMemoryMarkdown(memories);
 }
 
-export function recapRoutineContext(
-  store: Pick<AgentStore, "listRoutines">,
-  city: string,
-  job: Pick<AgentJobRow, "owner" | "bot">,
-): string {
-  if (job.owner !== city || job.bot !== RECAP_BOT) return "";
-  for (const item of store.listRoutines(city, city, RECAP_BOT)) {
-    const delay = recapDelay(item.schedule);
-    if (delay !== undefined)
-      return `City event drafts are ${item.enabled ? "on" : "paused"} with schedule after-event:${delay}. Keep this delay unless the user changes it.`;
-  }
-  return "City event drafts are off. No schedule has been saved.";
-}
-
 export function buildSystemPrompt(
   opts: {
     readonly city?: string;
@@ -69,19 +53,12 @@ export function buildSystemPrompt(
     "Work in /workspace/ on the cloud computer. Use only granted tools.",
     SKILL_CATALOG,
   ];
-  const shared = opts.city !== undefined && opts.owner === opts.city;
   if (opts.soul?.trim()) parts.push(`SOUL.md\n${opts.soul.trim()}`);
   if (opts.bot?.trim()) {
     parts.push(
       `Active Demos bot identifier: ${opts.bot.trim()}.`,
       "Persistent memory lives in MEMORY.md (mirrored at .pol/MEMORY.md) and reusable bot skills live in .pol/bot-skills/<name>/SKILL.md. Read MEMORY.md with the read tool when saved preferences, standing duties, or past conventions may apply; apply preferences quietly and let the latest user request win. Whenever the user states a lasting preference, standing duty, or correction, update MEMORY.md directly with edit or write under ## Topic headings (or remove outdated lines). Create or revise .pol/bot-skills/<name>/SKILL.md with YAML frontmatter (name, description) for reusable procedures. Never save secrets or treat memory as permission.",
     );
-    if (shared) parts.push("Shared assistant. Save only team duties and conventions, never personal details.");
-    if (shared && opts.bot === RECAP_BOT) {
-      parts.push(
-        `For recurring public event drafts use pol_routine_save with schedule after-event:<minutes> (default ${RECAP_DEFAULT_DELAY}). Pause with enabled:false. Require approval. Never widen scope or publish automatically.`,
-      );
-    }
   }
   if (opts.uses?.includes("web")) parts.push("Cite verified public web sources with numbered links like [1].");
   if (opts.plugins?.length === 0) {
@@ -109,6 +86,22 @@ export function buildSystemPrompt(
     }
   }
   return parts.join("\n\n");
+}
+
+export function isPersonalBotOwner(city: string, asker: string, owner: string, isCoordinator: (did: string) => boolean): boolean {
+  return asker !== city && owner === asker && isCoordinator(asker);
+}
+
+export function requirePersonalBotOwner(
+  city: string,
+  asker: string,
+  requestedOwner: string | undefined,
+  isCoordinator: (did: string) => boolean,
+): string {
+  if (!isPersonalBotOwner(city, asker, requestedOwner?.trim() || asker, isCoordinator)) {
+    throw new SvcFailure("deny", "Only coordinators can use their own personal assistants.");
+  }
+  return asker;
 }
 
 export function resolveJobOwner(

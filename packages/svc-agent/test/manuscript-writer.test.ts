@@ -26,8 +26,10 @@ import {
 import { describe, expect, onTestFinished, test } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import type { CityRecordSigner } from "../src/city-pass.ts";
+import { editorialInstructions } from "../src/editorial-skills.ts";
 import { type ManuscriptModelMessage, ManuscriptWriterScheduler } from "../src/manuscript-writer.ts";
 import { eventMaterials, nextRecap, recapStillPublic } from "../src/recap-sources.ts";
+import type { AgentRunner } from "../src/runner.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
@@ -141,8 +143,25 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     };
   }
 
+  function startPersonalRecap(runner: AgentRunner, asker: string, input: Awaited<ReturnType<typeof nextRecap>>, preference: string) {
+    if (!input) throw new Error("Expected public event materials");
+    return runner.start(
+      asker,
+      {
+        bot: "pol",
+        role: "editor",
+        profile: "writing",
+        uses: ["blobs", "vision"],
+        plugins: [],
+        ask: [`[Event recap ${input.source.id}]`, editorialInstructions(Boolean(input.source.audio)), preference].join("\n"),
+        attachments: [{ name: "session.json", mime: "application/json", text: input.material }, ...input.attachments],
+      },
+      { kind: "routine", eventPayload: { manual: true, recap: input.source } },
+    );
+  }
+
   test.each([false, true])(
-    "a city can wait for a late deck and requires its sources to stay public until delivery (withdrawn: %s)",
+    "a personal writer can wait for a late deck and requires its sources to stay public until delivery (withdrawn: %s)",
     async (withdrawn) => {
       const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
       const vm = createPiVm(join(dir, "vm"));
@@ -213,9 +232,29 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       });
       store.saveMemory({ city: CITY, owner: CITY, bot: "pol", text: "Private editorial note", tainted: true, now: now() });
       const prefs = { name: "After events", bot: "pol", prompt: "Write in English.", schedule: "after-event:30" };
-      expect(() => routines.save(RESIDENT, prefs)).toThrow(/city/i);
+      expect(() => routines.save(RESIDENT, prefs)).toThrow();
       expect(() => routines.save(RESIDENT, { ...prefs, owner: CITY, schedule: "after-event:99999" })).toThrow();
-      const routine = routines.save(RESIDENT, { ...prefs, owner: CITY });
+      const routine = store.saveRoutine({
+        ...prefs,
+        city: CITY,
+        owner: CITY,
+        asker: RESIDENT,
+        role: "editor",
+        triggerKind: "schedule",
+        enabled: true,
+        now: now(),
+      });
+      const select = () =>
+        nextRecap({
+          storage,
+          city: CITY,
+          now: now(),
+          manual: true,
+          delay: 30,
+          since: routine.createdAt,
+          history: store.recapHistory(CITY, RESIDENT),
+          is: (who) => who === RESIDENT,
+        });
       expect(() => routines.save(RESIDENT, { ...prefs, owner: CITY })).toThrow();
       const event = `${RESIDENT}~library`;
       const start = now();
@@ -240,25 +279,29 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       const pic = writeRawBlob(dir, new Uint8Array([255, 216, 255, 224, 0, 8, 74, 70, 73, 70, 0, 0, 255, 217]));
       const deck = { title: "Library", event, take: `${RESIDENT}~take`, pages: 1, files: [{ ...pic, type: "image/jpeg" }] };
       await put("arc/deck", "slides", { ...deck, private: true });
-      expect((await routines.tick())[0]?.triggered).toBe(false);
+      expect(await routines.tick()).toEqual([]);
       advance(2_000_000);
-      expect((await routines.tick())[0]?.triggered).toBe(false);
+      expect(await select()).toBeUndefined();
+      expect(await routines.tick()).toEqual([]);
       expect(calls).toBe(0);
       await put("arc/deck", "slides", deck);
       await put("arc/flip", `${RESIDENT}~slides`, { flips: [{ t: 0, page: 1 }], end: 150_000, src: "auto" });
-      const launched = (await routines.tick())[0];
-      expect(launched).toMatchObject({ triggered: true });
-      const { job, events } = runner.get(RESIDENT, launched?.job ?? "");
+      expect(await routines.tick()).toEqual([]);
+      const launched = startPersonalRecap(runner, RESIDENT, await select(), prefs.prompt);
+      await runner.drain();
+      const { job, events } = runner.get(RESIDENT, launched.job);
+      expect(job.owner).toBe(RESIDENT);
       if (withdrawn) {
         expect(job.state).toBe("stopped");
         expect(job.stopReason).toMatch(/source/i);
         expect((await provider.call("get", { job: job.id }, { asker: RESIDENT, to: CITY })).deliverables).toBeUndefined();
-        expect((await routines.tick())[0]?.triggered).toBe(false);
+        expect(await routines.tick()).toEqual([]);
+        expect(await select()).toBeUndefined();
         return;
       }
       expect(job.state, JSON.stringify([job.error, job.stopReason, events.filter((e) => e.kind === "tool_result")])).toBe("done");
-      expect(store.getBotHead(CITY, CITY, "pol", RESIDENT)?.homeJobId).toBeUndefined();
-      expect(store.getBotHead(CITY, CITY, "pol")?.latestCkptJobId).toBeUndefined();
+      expect(store.getBotHead(CITY, RESIDENT, "pol", RESIDENT)?.homeJobId).toBeUndefined();
+      expect(store.getBotHead(CITY, RESIDENT, "pol")?.latestCkptJobId).toBeUndefined();
       expect(JSON.stringify(events)).not.toContain("Private editorial note");
       expect(job.deliverables.map((d) => JSON.parse(d.body).lang)).toEqual(["en", "zh-Hans"]);
       expect(job.deliverables[0]?.blobs?.[0]?.cid).toBe(pic.cid);
@@ -272,8 +315,9 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         event,
         from: expect.arrayContaining([`${RESIDENT}~take`, `${RESIDENT}~slides`]),
       });
-      expect((await routines.tick())[0]?.triggered).toBe(false);
-      expect((await routines.runNow(RESIDENT, routine.id, CITY)).skipped).toBe(true);
+      expect(await routines.tick()).toEqual([]);
+      await expect(routines.runNow(RESIDENT, routine.id, CITY)).rejects.toMatchObject({ word: "deny" });
+      expect(await select()).toBeUndefined();
       expect(calls).toBe(2);
       const workspace = vm.vmDirs.values().next().value?.workspace;
       if (!workspace) throw new Error("No Pi workspace");
@@ -297,7 +341,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     30_000,
   );
 
-  test.each(["queued", "scheduled"])(
+  test.each(["queued", "manual"])(
     "Pi rechecks the same public event and replaces only its unverified drafts on changes (%s)",
     async (when) => {
       const resumed = false;
@@ -396,23 +440,13 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       });
       const ctx = { asker: RESIDENT, to: CITY };
       const ask = `Write both drafts /archive/e/opening-${shortCodeOfId(createHash("sha256").update(event).digest("hex"))}`;
-      const input = { bot: "editor", role: "editor", profile: "writing", ask };
-      const scheduled =
-        when === "scheduled"
-          ? routines.save(RESIDENT, {
-              name: "Editorial",
-              owner: CITY,
-              bot: "pol",
-              schedule: "after-event:0",
-              prompt: "Keep the original preference.",
-            })
-          : undefined;
+      const manual = when === "manual";
       const startQueued = async () => {
         const before = await nextRecap({
           storage,
           city: CITY,
           now: now(),
-          review: true,
+          review: !manual,
           manual: true,
           delay: 0,
           since: 0,
@@ -420,6 +454,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           is: (who) => who === RESIDENT,
         });
         if (!before) throw new Error("No event source");
+        if (manual) return startPersonalRecap(runner, RESIDENT, before, "Keep the original preference.");
         latest = await changed();
         return runner.start(
           RESIDENT,
@@ -433,12 +468,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           { kind: "routine", eventPayload: { direct: true, manual: true, recap: before.source } },
         );
       };
-      const { job } = scheduled
-        ? await routines.runNow(RESIDENT, scheduled.id, CITY)
-        : when === "queued"
-          ? await startQueued()
-          : await provider.call("start", input, ctx);
-      if (typeof job !== "string") throw new Error("Missing event job");
+      const { job } = await startQueued();
       await runner.drain();
       if (resumed) {
         expect(store.getJob(job)?.state).toBe("stopped");
@@ -477,11 +507,22 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       expect(JSON.parse(triggers.at(-1)?.data ?? "{}").recap).toEqual(source);
       expect(runner.get(RESIDENT, job, triggers[0]?.seq).events.filter((e) => e.kind === "routine")).toEqual(triggers.slice(1));
       if (when !== "queued") await expect(runner.restore(RESIDENT, { job, seq: 1 })).rejects.toThrow(/earlier event materials/);
-      if (scheduled) {
+      if (manual) {
         expect(source?.reviewOnly).toBeUndefined();
         expect(done.ask).toContain(`[Event recap ${source?.id}]`);
         expect(prompts[1]).toContain("Keep the original preference.");
-        expect((await routines.runNow(RESIDENT, scheduled.id, CITY)).skipped).toBe(true);
+        expect(
+          await nextRecap({
+            storage,
+            city: CITY,
+            now: now(),
+            manual: true,
+            delay: 0,
+            since: 0,
+            history: store.recapHistory(CITY, RESIDENT),
+            is: (who) => who === RESIDENT,
+          }),
+        ).toBeUndefined();
       } else {
         expect(source?.reviewOnly).toBe(true);
         expect(done.ask).toBe(ask);
@@ -650,7 +691,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(await recapStillPublic(opts(), old.source)).toBe(true);
   });
 
-  test("resuming event drafts skips work ready during the pause, even after changing the delay", async () => {
+  test("paused city drafts stay archived after attempts to resume or change the delay", async () => {
     const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
     const store = openStore();
     const config = Config({});
@@ -680,9 +721,16 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     });
     onTestFinished(() => runner.dispose());
     const settings = { owner: CITY, bot: "pol", prompt: "Write in English.", name: "Talks", schedule: "after-event:30" };
-    const initial = routines.save(RESIDENT, settings);
+    const initial = store.saveRoutine({
+      ...settings,
+      city: CITY,
+      asker: RESIDENT,
+      role: "editor",
+      triggerKind: "schedule",
+      enabled: false,
+      now: now(),
+    });
     const id = initial.id;
-    routines.save(RESIDENT, { ...settings, id, enabled: false });
     const start = now();
     const event = `${RESIDENT}~break`;
     const title = "A talk";
@@ -695,15 +743,16 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     advance(45 * 60_000);
     const input = await nextRecap({ storage, city: CITY, now: now(), delay: 30, since: initial.createdAt, manual: false, history: [], is });
     expect(input?.source.event).toBe(event);
-    const resumed = routines.save(RESIDENT, { ...settings, id, enabled: true });
-    expect(resumed.createdAt).toBe(initial.createdAt);
-    expect(await routines.tick()).toMatchObject([{ id, triggered: false, status: "no_new_materials" }]);
+    const pausedAt = now();
+    expect(() => routines.save(RESIDENT, { ...settings, id, enabled: true })).toThrow();
+    expect(await routines.tick()).toEqual([]);
     advance(10_000);
-    routines.save(RESIDENT, { ...settings, id, schedule: "after-event:60" });
+    expect(() => routines.save(RESIDENT, { ...settings, id, schedule: "after-event:60" })).toThrow();
     advance(20 * 60_000);
-    expect(await routines.tick()).toMatchObject([{ id, triggered: false, status: "no_new_materials" }]);
+    expect(await routines.tick()).toEqual([]);
+    expect(store.getRoutine(CITY, id)).toEqual(initial);
     expect(store.recapHistory(CITY)).toEqual([]);
-    const current = { storage, city: CITY, delay: 60, since: resumed.updatedAt, history: [], is };
+    const current = { storage, city: CITY, delay: 60, since: pausedAt, history: [], is };
     expect((await nextRecap({ ...current, now: now(), manual: true }))?.source.event).toBe(event);
     const update = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 0, d: 1400, text: "The doors open at noon.", sp: "1" }] }));
     await put("tape/take", "talk", { event, title, start, end, text: { file: update.cid, size: update.size } });
@@ -989,7 +1038,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
   });
 
   test.each(["tape", "replacement audio"])(
-    "the city processes a raw recording with a real %s attachment, caches speech once and registers both drafts",
+    "a personal writer processes a raw recording with a real %s attachment, caches speech once and registers both drafts",
     async (format) => {
       const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
       const vm = createPiVm(join(dir, "pi-vm"));
@@ -1111,7 +1160,18 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         runner.dispose();
         await sandbox.dispose?.();
       });
-      const routine = routines.save(RESIDENT, { name: "Recaps", bot: "pol", owner: CITY, prompt: "Summarize.", schedule: "after-event:0" });
+      const select = () =>
+        nextRecap({
+          storage,
+          city: CITY,
+          now: now(),
+          keepBlob,
+          manual: true,
+          delay: 0,
+          since: 0,
+          history: store.recapHistory(CITY, RESIDENT),
+          is: (who) => who === RESIDENT,
+        });
       const event = `${RESIDENT}~example`;
       const start = now();
       await put("ev/event", "example", { title: "A presentation", start, end: start + 90_000, place: "Hall", about: "Talk" });
@@ -1148,11 +1208,11 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           { ...slide2, type: "image/jpeg" },
         ],
       });
-      expect((await routines.tick())[0]?.triggered).toBe(false);
+      expect(await select()).toBeUndefined();
       advance(91_000);
-      const [started] = await routines.tick();
-      expect(started).toMatchObject({ triggered: true });
-      const { job, events } = runner.get(RESIDENT, started?.job ?? "");
+      const started = startPersonalRecap(runner, RESIDENT, await select(), "Summarize.");
+      await runner.drain();
+      const { job, events } = runner.get(RESIDENT, started.job);
       expect(job.state, JSON.stringify([job.error, job.stopReason, events.filter((e) => e.kind === "tool_result")]).slice(0, 1100)).toBe(
         "done",
       );
@@ -1183,7 +1243,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       expect(readFileSync(join(workspace, "inputs", "recording.txt"), "utf8")).toContain(
         replacing ? "What about latency?" : "How does it scale?",
       );
-      expect((await routines.runNow(RESIDENT, routine.id, CITY)).skipped).toBe(true);
+      expect(await select()).toBeUndefined();
       expect(calls).toBe(replacing ? 7 : 4);
     },
     30_000,
@@ -2120,18 +2180,28 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       now: now(),
     });
     const called: number[] = [];
-    const { writer } = fixture.start({
-      store,
-      callModel: async (messages) => {
-        called.push(messages.length);
-        return fixture.reply(messages);
-      },
-    });
-    await writer.runOnce();
+    const callModel = async (messages: readonly ManuscriptModelMessage[]) => {
+      called.push(messages.length);
+      return fixture.reply(messages);
+    };
+    const first = fixture.start({ callModel });
+    expect(await first.writer.runOnce()).toBe(1);
+    first.dispose();
+    expect(called).toHaveLength(4);
+    const ids = fixture.articles().map((row) => row.cid.toString());
+    expect(ids).toHaveLength(2);
+    for (let reboot = 0; reboot < 2; reboot++) {
+      const again = fixture.start({ callModel });
+      expect(await again.writer.runOnce()).toBe(0);
+      again.dispose();
+      expect(called).toHaveLength(4);
+      expect(fixture.articles().map((row) => row.cid.toString())).toEqual(ids);
+    }
     const decksWritten = fixture.articles().map((record) => {
       const data = record.header.body && fixture.storage.existing(CITY)?.getBody(record.header.body);
       return data ? asObject(decode(data))?.deck : undefined;
     });
+    expect(decksWritten).toEqual([fixture.deck, fixture.deck]);
     expect(decksWritten).not.toContain(`${RESIDENT}~deck-ev`);
   });
 
