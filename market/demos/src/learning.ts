@@ -2,7 +2,7 @@ import { type ActionOutcome, hashCommandInput, type Infer, recapSource, s } from
 import type { ValueMap } from "@pol/zu";
 import { hexId } from "./bots.ts";
 import type { DemosCtx } from "./bus.ts";
-import { type LearningAction, type LearningView, WRITING_RULES, type WritingRule, type WritingSuggestion } from "./learning-types.ts";
+import { type LearnedStyle, type LearningAction, type LearningView, WRITING_RULES, type WritingRule } from "./learning-types.ts";
 import { type DemosSnapshot, type DemosTaskDetail, isPlainRecord, resolveBotConnectedPlugins } from "./model.ts";
 import { writeConflict } from "./operations.ts";
 import { canReceiveInPost, childDrafts, verifiedArticle } from "./recap-delivery.ts";
@@ -19,7 +19,9 @@ const area = s.object({
   examples: jobs,
   ignored: s.array(s.text(64), 128),
   rules: s.array(rule, 6),
+  disabled: s.optional(s.array(rule, 6)),
   previous: s.optional(s.array(rule, 6)),
+  previousDisabled: s.optional(s.array(rule, 6)),
   trial: s.optional(s.object({ id: s.text(64), rule, requests: s.array(s.object({ job: s.text(200), before: jobs }), 8) })),
 });
 const bookSchema = s.object({ revision: s.string(32), enabled: s.boolean(), current: s.string(24), areas: s.array(area, 25) });
@@ -41,16 +43,15 @@ const apply = (rules: readonly WritingRule[], value: WritingRule) => [
 function included(local: Area, job: string) {
   return (!local.id || local.jobs.includes(job)) && !local.excluded.includes(job);
 }
-function proposals(local: Area, samples: ReadonlyMap<string, WritingSample>, enabled: boolean) {
-  const result: WritingSuggestion[] = [];
+function inferStyles(local: Area, samples: ReadonlyMap<string, WritingSample>, explicitOpening: boolean) {
+  const result: LearnedStyle[] = [];
   for (const rule of WRITING_RULES) {
-    if (local.rules.includes(rule)) continue;
+    if (local.rules.includes(rule) || local.disabled?.includes(rule) || (opening(rule) && explicitOpening)) continue;
     const demonstrations: WritingSample[] = [];
     const edits: WritingSample[] = [];
     for (const [job, sample] of samples) {
       if (local.examples.includes(job) && sample.example.includes(rule)) demonstrations.push(sample);
       if (
-        enabled &&
         included(local, job) &&
         sample.changed.includes(rule) &&
         !edits.some((s) => s.event === sample.event || s.draftId === sample.draftId)
@@ -63,14 +64,17 @@ function proposals(local: Area, samples: ReadonlyMap<string, WritingSample>, ena
     const id = hashCommandInput({ rule, versions: evidence.map((s) => s.version).sort() });
     if (!local.ignored.includes(id)) result.push({ id, rule, example, titles: evidence.map((s) => s.title) });
   }
-  return result;
+  const choices = result.filter((item) => opening(item.rule));
+  if (choices.length <= 1) return result;
+  const examples = choices.filter((item) => item.example);
+  return result.filter((item) => !opening(item.rule) || (examples.length === 1 && item.example));
 }
 
 function revise(book: Book, action: LearningAction, view: LearningView, newId: string): Book | undefined {
   const current = selected(book);
   const replace = (item: Area) => changed(book, item);
   const exists = (id: string) => book.areas.some((x) => x.id === id);
-  const { trial, previous, ...base } = current;
+  const { previous, previousDisabled, ...base } = current;
   switch (action.type) {
     case "refresh":
       return book;
@@ -99,8 +103,7 @@ function revise(book: Book, action: LearningAction, view: LearningView, newId: s
       const job = action.job;
       if (action.type === "exclude" || action.type === "unlink")
         return replace({
-          ...base,
-          ...(previous ? { previous } : {}),
+          ...current,
           jobs: action.type === "unlink" ? omit(current.jobs, job) : current.jobs,
           excluded: add(current.excluded, job).slice(-50),
           examples: omit(current.examples, job),
@@ -117,26 +120,25 @@ function revise(book: Book, action: LearningAction, view: LearningView, newId: s
         examples: action.type === "example" ? add(current.examples, job) : current.examples,
       });
     }
-    case "accept":
-    case "try":
-    case "dismiss": {
-      const suggestion = view.suggestions.find((x) => x.id === action.id);
-      if (!suggestion) return;
-      const { id, rule } = suggestion;
-      if (action.type === "try") return replace({ ...current, trial: { id, rule, requests: [] } });
-      const ignored = add(current.ignored, id).slice(-128);
-      if (action.type === "dismiss")
-        return replace({ ...base, ignored, ...(previous ? { previous } : {}), ...(trial && trial.id !== id ? { trial } : {}) });
-      return replace({ ...base, ignored, previous: base.rules, rules: apply(base.rules, rule) });
-    }
     case "disable":
-      return base.rules.includes(action.rule)
-        ? replace({ ...base, previous: base.rules, rules: base.rules.filter((x) => x !== action.rule) })
-        : undefined;
+    case "restore":
+    case "enable": {
+      const { rule, type } = action;
+      const disabled = current.disabled ?? [];
+      const active = view.rules.includes(rule);
+      if (type === "disable" && !active) return;
+      if (type === "restore" && !disabled.includes(rule)) return;
+      if (type === "enable" && (active || disabled.includes(rule))) return;
+      return replace({
+        ...base,
+        previous: current.rules,
+        previousDisabled: disabled,
+        rules: type === "enable" ? apply(current.rules, rule) : current.rules,
+        disabled: type === "disable" ? [...disabled, rule] : disabled.filter((x) => x !== rule),
+      });
+    }
     case "undo":
-      return previous ? replace({ ...base, rules: previous }) : undefined;
-    case "cancel-trial":
-      return replace({ ...base, ...(previous ? { previous } : {}) });
+      return previous ? replace({ ...base, rules: previous, disabled: previousDisabled ?? [] }) : undefined;
   }
 }
 
@@ -176,12 +178,23 @@ export function createLearning(
   function parse(text: string) {
     try {
       const book: unknown = JSON.parse(text);
-      if (bookSchema.is(book) && book.areas[0]?.id === "" && book.areas.some((x) => x.id === book.current)) return book;
+      if (!bookSchema.is(book) || book.areas[0]?.id !== "" || !book.areas.some((x) => x.id === book.current)) return;
+      return {
+        ...book,
+        areas: book.areas.map(({ trial, ...area }) => (trial ? { ...area, ignored: add(area.ignored, trial.id).slice(-128) } : area)),
+      };
     } catch {
       return;
     }
   }
-  function view(city: string, owner: string, bot: string, details: readonly DemosTaskDetail[], canRead: boolean): LearningView {
+  function view(
+    city: string,
+    owner: string,
+    bot: string,
+    details: readonly DemosTaskDetail[],
+    canRead: boolean,
+    ownerOpening = false,
+  ): LearningView {
     const scope = keyFor(city, owner, bot);
     const book = read(scope);
     const local = selected(book);
@@ -203,17 +216,19 @@ export function createLearning(
         available: canRead && !!task && !missing.get(scope)?.has(job),
       };
     });
-    const suggestions = proposals(local, currentSamples, book.enabled);
+    const disabled = local.disabled ?? [];
+    const manual = local.rules.filter((rule) => !disabled.includes(rule));
+    const learned = book.enabled && canRead ? inferStyles(local, currentSamples, ownerOpening || manual.some(opening)) : [];
     return {
       bot,
-      revision: hashCommandInput({ scope, version: book.revision, evidence: suggestions.map((x) => x.id) }),
+      revision: hashCommandInput({ scope, version: book.revision, evidence: learned.map((x) => x.id) }),
       projects: book.areas.filter((x) => x.id).map(({ id, title, brief, jobs }) => ({ id, title, brief, jobs })),
       ...(book.current ? { current: book.current } : {}),
       enabled: book.enabled,
       sources,
-      suggestions,
-      rules: local.rules,
-      ...(local.trial && suggestions.some((item) => item.id === local.trial?.id) ? { trial: local.trial.rule } : {}),
+      learned,
+      disabled,
+      rules: [...manual, ...learned.map((item) => item.rule)],
       undo: !!local.previous,
     };
   }
@@ -256,12 +271,11 @@ export function createLearning(
     return next;
   }
   async function refresh(scope: string, book: Book) {
-    const local = selected(book);
     const evidence = new Map<string, WritingSample>();
     const unavailable = new Set<string>();
     const inputs =
       snapshot()
-        .learning?.sources.filter((x) => x.included && (book.enabled || x.example))
+        .learning?.sources.filter((x) => x.included && book.enabled)
         .slice(0, 50)
         .map((x) => x.job) ?? [];
     for (const job of inputs) {
@@ -316,7 +330,7 @@ export function createLearning(
       )
         return writeConflict();
       const book = read(scope);
-      if (["accept", "try", "dismiss", "refresh"].includes(action.type)) {
+      if (action.type === "refresh" || action.type === "disable") {
         await refresh(scope, book);
         if (!live(scope)) return writeConflict();
         notify(false);
@@ -329,7 +343,7 @@ export function createLearning(
       if (!next) return writeConflict();
       if (next !== book) {
         if (!(await save(scope, next))) return writeConflict();
-        if (["create", "select", "remove", "review", "exclude", "include", "unlink", "example", "edit"].includes(action.type)) {
+        if (["create", "select", "remove", "review", "exclude", "include", "link", "unlink", "example", "edit"].includes(action.type)) {
           await refresh(scope, next);
           if (live(scope)) notify(false);
         }
@@ -345,56 +359,28 @@ export function createLearning(
       if (item && !item.jobs.includes(job)) await save(scope, changed(book, { ...item, jobs: add(item.jobs, job).slice(-50) }));
     });
   }
-  async function styles(bot: string, previous?: DemosTaskDetail) {
+  function canUseStyles(scope: string) {
+    const snap = snapshot();
+    if (!live(scope) || snap.cityClosed) return false;
+    const grants = resolveBotConnectedPlugins(snap.activeBot, snap.plugins, snap.disabledPlugins);
+    return grants.includes("archive") && grants.includes("post");
+  }
+  async function styles(bot: string) {
     const snap = snapshot(),
       scope = key(snap);
-    if (!live(scope) || bot !== snap.activeBot.id) return [];
-    const grants = resolveBotConnectedPlugins(snap.activeBot, snap.plugins, snap.disabledPlugins);
-    if (!grants.includes("archive") || !grants.includes("post")) return [];
+    if (bot !== snap.activeBot.id || !canUseStyles(scope)) return [];
+    const project = snap.learning?.current;
     return serialize(async () => {
-      if (!(await synced(scope))) return [];
-      const book = read(scope),
-        local = selected(book);
-      if (!local.trial) return local.rules;
-      for (const prior of local.trial.requests) {
-        const parent = tasks().find((t) => t.job === prior.job);
-        if (!parent || [...childDrafts(parent)].some((id) => !prior.before.includes(id))) {
-          const { trial, ...rest } = local;
-          await save(scope, changed(book, rest));
-          return local.rules;
-        }
-        const state =
-          parent.job === previous?.job && parent.events.at(-1)?.kind === "user" && (parent.events.at(-1)?.seq ?? 0) < 0
-            ? previous.state
-            : parent.state;
-        if (state !== "done" && state !== "failed" && state !== "stopped") return local.rules;
+      if (!(await synced(scope)) || !canUseStyles(scope) || snapshot().learning?.current !== project) return [];
+      const book = read(scope);
+      if (book.enabled && snapshot().learning?.sources.some((s) => s.included)) {
+        await refresh(scope, book);
+        if (!canUseStyles(scope) || !(await synced(scope)) || read(scope) !== book) return [];
+        notify(false);
       }
-      await refresh(scope, book);
-      if (!live(scope)) return [];
-      notify(false);
-      const trial = local.trial;
-      if (!snapshot().learning?.suggestions.some((s) => s.id === trial.id)) {
-        const { trial: stale, ...rest } = local;
-        await save(scope, changed(book, rest));
-        return local.rules;
-      }
-      return apply(local.rules, trial.rule);
-    });
-  }
-  function sent(bot: string, job: string, styles: readonly string[]) {
-    const scope = key(snapshot());
-    return serialize(async () => {
-      if (!live(scope) || snapshot().activeBot.id !== bot) return;
-      const book = read(scope),
-        item = selected(book);
-      if (!item.trial || !styles.includes(item.trial.rule) || item.trial.requests.some((p) => p.job === job)) return;
-      const parent = tasks().find((t) => t.job === job);
-      const before = parent ? [...childDrafts(parent)].slice(-50) : [];
-      await save(
-        scope,
-        changed(book, { ...item, trial: { ...item.trial, requests: [...item.trial.requests, { job, before }].slice(-8) } }),
-      );
-    }).catch(() => {});
+      const view = snapshot().learning;
+      return canUseStyles(scope) && view?.bot === bot && view.current === project ? view.rules : [];
+    }).catch(() => []);
   }
   function observed(task: DemosTaskDetail) {
     const snap = snapshot(),
@@ -402,27 +388,13 @@ export function createLearning(
     if (!live(scope) || task.bot !== snap.activeBot.id || task.owner !== snap.me || task.scope !== "self") return;
     const children = [...childDrafts(task)];
     if (!children.length) return;
-    const current = read(scope);
-    if (
-      !current.areas.some(
-        (x) =>
-          x.trial?.requests.some((r) => r.job === task.job) ||
-          (x.id && x.jobs.includes(task.job) && children.some((job) => !x.jobs.includes(job))),
-      )
-    )
-      return;
+    if (!read(scope).areas.some((x) => x.id && x.jobs.includes(task.job) && children.some((job) => !x.jobs.includes(job)))) return;
     void serialize(async () => {
       const book = read(scope);
       let next = book;
       for (const item of book.areas) {
-        const { trial, ...base } = item;
-        const linked = item.id && item.jobs.includes(task.job) ? [...new Set([...item.jobs, ...children])].slice(-50) : item.jobs;
-        const request = trial?.requests.find((r) => r.job === task.job);
-        const consumed = request && children.some((job) => !request.before.includes(job));
-        if (consumed || linked.some((job, i) => item.jobs[i] !== job)) {
-          const kept = consumed ? base : item;
-          next = changed(next, { ...kept, jobs: linked });
-        }
+        if (!item.id || !item.jobs.includes(task.job) || children.every((job) => item.jobs.includes(job))) continue;
+        next = changed(next, { ...item, jobs: [...new Set([...item.jobs, ...children])].slice(-50) });
       }
       if (next !== book) await save(scope, next);
     }).catch(() => {});
@@ -433,7 +405,6 @@ export function createLearning(
     change,
     linkTask,
     styles,
-    sent,
     observed,
     draftTitle: async (job: string) => (await sample(key(snapshot()), job))?.title,
     current: (city: string, owner: string, bot: string) => read(keyFor(city, owner, bot)).current || undefined,

@@ -86,14 +86,14 @@ async function setup() {
   onTestFinished(() => dev.dispose());
   await dev.settle();
   const base = dev.model<DemosModel>("demos").sources.state.getSnapshot();
-  const state = { bot, me, city, read: true };
+  const state = { bot, me, city, read: true, ownerOpening: false };
   const learning = createLearning(
     dev.ctx,
     snapshot,
     () => tasks,
     () => {},
   );
-  const view = () => learning.view(state.city, state.me, state.bot, tasks, state.read);
+  const view = () => learning.view(state.city, state.me, state.bot, tasks, state.read, state.ownerOpening);
   function snapshot(): DemosSnapshot {
     const activeBot = { ...base.activeBot, id: state.bot };
     return {
@@ -108,75 +108,84 @@ async function setup() {
   }
   const run = (action: LearningChange) => learning.change({ ...action, bot: state.bot, revision: view().revision });
   const save = async (action: LearningChange) => expect(await run(action)).toMatchObject({ ok: true });
-  function suggestion() {
-    const [item] = view().suggestions;
-    if (!item) throw new Error("Expected a suggestion");
-    return item;
-  }
   const rows = () => dev.ctx.data.read("demos/bots");
-  return { learning, view, run, save, one, two, state, tasks, suggestion, rows };
+  return { learning, view, run, save, one, two, state, tasks, items, rows, data: dev.ctx.data };
 }
 
-test("review requires independent events, ignores date fixes and remembers a dismissal across reload", async () => {
-  const { save, view, two, learning, rows, suggestion } = await setup();
-  expect(view().enabled).toBe(true);
+test("two independent edits reach the next article without a question or a settings write", async () => {
+  const { learning, rows, two, view } = await setup();
+  const initial = await rows();
   two.draft.lead = "The session took place on June 4.";
-  await save({ type: "refresh" });
-  expect(view().sources.filter((row) => row.included)).toHaveLength(3);
-  expect(view().suggestions).toEqual([]);
-  two.draft.lead = question;
-  await save({ type: "refresh" });
-  expect(view().suggestions).toEqual([expect.objectContaining({ rule: "question", example: false, titles: ["first", "second"] })]);
   expect(await learning.styles(bot)).toEqual([]);
-  await save({ type: "exclude", job: "second" });
+  two.draft.lead = question;
+  expect(await learning.styles(bot)).toEqual(["question"]);
+  expect(view().rules).toEqual(["question"]);
+  expect(await rows()).toEqual(initial);
+});
+
+test("the drawer shows only verified sources and a retracted edit stops applying before the next turn", async () => {
+  const { save, view, two, learning, run, state } = await setup();
+  expect(view().enabled).toBe(true);
   await save({ type: "refresh" });
-  expect(view().suggestions).toEqual([]);
-  await save({ type: "include", job: "second" });
-  await save({ type: "dismiss", id: suggestion().id });
+  expect(view().learned).toEqual([expect.objectContaining({ rule: "question", example: false, titles: ["first", "second"] })]);
+  two.draft.lead = "A leading sentence about the session.";
+  expect((await run({ type: "disable", rule: "question" })).ok).toBe(false);
+  expect(view().rules).toEqual([]);
+  two.draft.lead = question;
+  expect(await learning.styles(bot)).toEqual(["question"]);
+  two.draft.recapVersion = "revoked";
+  expect(await learning.styles(bot)).toEqual([]);
+  await save({ type: "example", job: "first" });
+  expect(view().rules).toEqual(["question"]);
+  state.read = false;
+  expect(view().learned).toEqual([]);
+  expect(await learning.styles(bot)).toEqual([]);
+});
+
+test("disabling a learned style survives reload and new evidence, and restoring it still needs live sources", async () => {
+  const { save, learning, view, rows, two } = await setup();
+  await save({ type: "refresh" });
+  await save({ type: "disable", rule: "question" });
   const saved = await rows();
   expect(JSON.stringify(saved)).not.toContain(question);
   learning.load(saved, city, me);
-  await save({ type: "refresh" });
-  expect(view().suggestions).toEqual([]);
+  two.draft.lead = "How does the clock work?";
+  expect(await learning.styles(bot)).toEqual([]);
+  expect(view().disabled).toEqual(["question"]);
+  await save({ type: "restore", rule: "question" });
+  expect(await learning.styles(bot)).toEqual(["question"]);
+  await save({ type: "undo" });
+  expect(await learning.styles(bot)).toEqual([]);
+  await save({ type: "exclude", job: "second" });
+  await save({ type: "restore", rule: "question" });
+  expect(await learning.styles(bot)).toEqual([]);
+  await save({ type: "include", job: "second" });
+  expect(await learning.styles(bot)).toEqual(["question"]);
 });
 
-test("project review uses only linked drafts and respects explicit exclusions", async () => {
-  const { save, view, learning, suggestion } = await setup();
+test("a project learns only from linked drafts and respects explicit exclusions", async () => {
+  const { save, view, learning } = await setup();
   await save({ type: "create", title: "Course", brief: "For beginners" });
   const id = view().current;
   if (!id) throw new Error("Missing project");
   await learning.linkTask(id, "first");
-  await save({ type: "refresh" });
-  expect(view().suggestions).toEqual([]);
+  expect(await learning.styles(bot)).toEqual([]);
   await save({ type: "link", job: "second" });
-  await save({ type: "refresh" });
-  expect(suggestion().titles).toEqual(["first", "second"]);
+  expect(view().learned[0]?.titles).toEqual(["first", "second"]);
+  expect(await learning.styles(bot)).toEqual(["question"]);
   await save({ type: "exclude", job: "second" });
-  await save({ type: "refresh" });
-  expect(view().suggestions).toEqual([]);
+  expect(await learning.styles(bot)).toEqual([]);
   expect(view().projects[0]?.jobs).toContain("second");
 });
 
-test("stale confirmation and revoked access cannot activate writing styles", async () => {
-  const { one, state, save, run, learning, suggestion, view } = await setup();
+test("a chosen example is private to the account, assistant, city and project, and pausing suspends it", async () => {
+  const { save, view, learning, state, two } = await setup();
+  two.draft.lead = "";
   await save({ type: "example", job: "first" });
-  const id = suggestion().id;
-  one.draft.lead = "What changes a clock's speed?";
-  expect(await run({ type: "accept", id })).toMatchObject({ ok: false, error: { code: "conflict" } });
-  const latest = suggestion().id;
-  expect(latest).not.toBe(id);
-  state.read = false;
-  expect((await run({ type: "accept", id: latest })).ok).toBe(false);
-  expect(view().suggestions).toEqual([]);
-  expect(await learning.styles(bot)).toEqual([]);
-});
-
-test("a single example is opt-in, undoable and private to the account, assistant, city and project", async () => {
-  const { save, view, learning, state, suggestion } = await setup();
+  expect(view().learned[0]).toMatchObject({ example: true, rule: "question" });
   await save({ type: "review", enabled: false });
-  await save({ type: "example", job: "first" });
-  expect(suggestion()).toMatchObject({ example: true, rule: "question" });
-  await save({ type: "accept", id: suggestion().id });
+  expect(await learning.styles(bot)).toEqual([]);
+  await save({ type: "review", enabled: true });
   await save({ type: "disable", rule: "question" });
   expect(await learning.styles(bot)).toEqual([]);
   await save({ type: "undo" });
@@ -194,24 +203,43 @@ test("a single example is opt-in, undoable and private to the account, assistant
   expect(await learning.styles(bot)).toEqual(["question"]);
 });
 
-test("a trial survives ordinary chat but is spent when the next personal article starts, even after a bot switch", async () => {
-  const { save, learning, one, state, tasks, suggestion } = await setup();
+test("incompatible openings are skipped unless an example or manual choice resolves them", async () => {
+  const { save, learning, items, tasks, state } = await setup();
+  for (const id of ["third", "fourth"]) {
+    const extra = article(id);
+    extra.draft.lead = "The main idea is to practice.";
+    items.push(extra);
+    tasks.push(extra.task);
+  }
+  expect(await learning.styles(bot)).toEqual([]);
+  await save({ type: "example", job: "third" });
+  expect(await learning.styles(bot)).toEqual(["idea"]);
+  state.ownerOpening = true;
+  expect(await learning.styles(bot)).toEqual([]);
+  state.ownerOpening = false;
+  await save({ type: "enable", rule: "example" });
+  expect(await learning.styles(bot)).toEqual(["example"]);
+  await save({ type: "undo" });
+  expect(await learning.styles(bot)).toEqual(["idea"]);
+});
+
+test.each(["ignored", "trial"])("an old %s is not silently adopted on upgrade", async (kind) => {
+  const { save, learning, view, rows, data } = await setup();
   await save({ type: "example", job: "first" });
-  await save({ type: "try", id: suggestion().id });
-  const parent = { ...one.task, job: "chat", events: [], deliverables: [] };
-  tasks.push(parent);
-  await learning.sent(bot, parent.job, await learning.styles(bot));
-  learning.observed(parent);
-  expect(await learning.styles(bot)).toEqual(["question"]);
-  tasks.splice(tasks.indexOf(parent), 1, { ...parent, state: "queued", events: [{ seq: -1, at: 3, kind: "user", data: "{}" }] });
+  const id = view().learned[0]?.id;
+  expect(id).toBeTruthy();
+  const row = (await rows()).find((row) => row.value.kind === "learning");
+  if (!row) throw new Error("No device book");
+  const saved = JSON.parse(String(row.value.state));
+  const area = saved.areas[0];
+  if (kind === "ignored") area.ignored = [id];
+  else area.trial = { rule: "question", id, requests: [] };
+  area.rules = ["quotes"];
+  await data.write("demos/bots", row.key, { ...row.value, state: JSON.stringify(saved) });
+  learning.load(await rows(), city, me);
+  expect(await learning.styles(bot)).toEqual(["quotes"]);
+  await save({ type: "disable", rule: "quotes" });
   expect(await learning.styles(bot)).toEqual([]);
-  expect(await learning.styles(bot, parent)).toEqual(["question"]);
-  tasks.splice(-1, 1, parent);
-  state.bot = "other";
-  const data = JSON.stringify({ tool: "event_materials", result: { draft: { job: "article" } } });
-  const done = { ...parent, events: [{ seq: 3, at: 3, kind: "tool_result", data }] };
-  tasks.splice(tasks.indexOf(parent), 1, done);
-  learning.observed(done);
-  state.bot = bot;
-  expect(await learning.styles(bot)).toEqual([]);
+  await save({ type: "undo" });
+  expect(await learning.styles(bot)).toEqual(["quotes"]);
 });

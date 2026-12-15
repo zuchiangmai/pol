@@ -714,6 +714,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       activeBot.id,
       allDetails.filter((task) => !jobGrants.get(task.job)?.projectId || matches(task, cityDid, me)),
       grants.includes("archive") && grants.includes("post"),
+      [...(local.memories.get(memoryScope(activeOwner, activeBot.id))?.values() ?? [])].some(
+        ({ item }) => item.kind === "article" && item.origin === "owner",
+      ),
     );
     const chatDetails = visibleDetails.filter((task) => inChat(task) !== false);
     const tasks = chatDetails.map(toSummary);
@@ -1429,7 +1432,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     city: string,
     project: StudyProject | undefined,
     agent: NonNullable<DemosCtx["svc.agent"]>,
-    previous?: DemosTaskDetail,
   ) => {
     const revision = revisionId;
     const current = () => {
@@ -1490,9 +1492,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           },
         })
       : undefined;
-    const articleStyles = current() ? await learning.styles(bot, previous) : [];
+    const articleStyles = current() ? await learning.styles(bot) : [];
     return {
-      articleStyles,
       current: () => current() && [...readJobs].every(readable),
       fields: {
         ...(context ? { projectContext: context } : {}),
@@ -1715,8 +1716,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       cleanupOptimistic(false);
       jobGrants.set(started.job, { plugins: effectivePlugins, home: continueBotFlag, ...(project ? { projectId: project.id } : {}) });
       if (project) await learning.linkTask(project.id, started.job);
-      if (settings.articleStyles.length && sameProject() && identity === personalBotScopeKey(auth.cityDid, auth.me))
-        await learning.sent(botId, started.job, settings.articleStyles);
       if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) throw new Error("This conversation is unavailable.");
       const existingSameJob = localState.getSnapshot().byJob.get(started.job);
       if (started.state === "done") {
@@ -2244,7 +2243,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         approvalDeclined = true;
       }
 
-      const settings = await turnSettings(target.bot, auth.me, auth.cityDid, project, agent, target);
+      const settings = await turnSettings(target.bot, auth.me, auth.cityDid, project, agent);
       if (grantsNarrowed(target) || !canContinueTask(target) || !settings.current()) {
         rollbackOptimistic();
         return canContinueTask(target) ? changedGrants() : changedTask();
@@ -2268,8 +2267,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             }
           : {}),
       });
-      if (!disposed && settings.articleStyles.length && canContinueTask(target) && identity === personalBotScopeKey(auth.cityDid, auth.me))
-        await learning.sent(target.bot, target.job, settings.articleStyles);
       if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) return changedTask();
       if (!disposed && res.job !== target.job) {
         rollbackOptimistic();

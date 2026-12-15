@@ -1,5 +1,12 @@
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
-import type { LearningChange, LearningSource, LearningView, StudyProject, WritingRule, WritingSuggestion } from "../learning-types.ts";
+import {
+  type LearningChange,
+  type LearningSource,
+  type LearningView,
+  type StudyProject,
+  WRITING_RULES,
+  type WritingRule,
+} from "../learning-types.ts";
 import type { DemosFace, DemosTranslator } from "./shared.ts";
 import "./learning-panel.css";
 
@@ -225,18 +232,18 @@ function DraftRow({
     );
   }
   return (
-    <details className="dm-learning-source">
-      <summary>
+    <div className="dm-learning-source">
+      <div className="dm-source-title">
         <bdi>{title ?? t("Unavailable")}</bdi>
         {example ? <span>{t("Example")}</span> : !included && <span>{t("Excluded")}</span>}
         {!available && title && <span>{t("Unavailable")}</span>}
-      </summary>
+      </div>
       <div className="dm-acts">
         {project && button(t("Unlink Draft"), { type: "unlink", job })}
         {available && !example && button(t("Set Example"), { type: "example", job })}
         {included ? button(t("Exclude"), { type: "exclude", job }) : available && button(t("Restore"), { type: "include", job })}
       </div>
-    </details>
+    </div>
   );
 }
 
@@ -267,80 +274,12 @@ function useLearningChange({ view, change, disabled, t }: LearningPanelProps) {
   return { save, saving, error, locked: disabled || saving };
 }
 
-function ruleQuestion(rule: WritingRule, project: boolean, t: DemosTranslator) {
-  switch (rule) {
-    case "question":
-      return project ? t("Should I open this project’s recaps with a question?") : t("Should I open future event recaps with a question?");
-    case "example":
-      return project
-        ? t("Should I start this project’s recaps with an example from the speaker?")
-        : t("Should I start future event recaps with an example from the speaker?");
-    case "idea":
-      return project
-        ? t("Should I lead with the main idea in this project’s recaps?")
-        : t("Should I lead with the main idea in future event recaps?");
-    case "headings":
-      return project ? t("Should I use headings in this project’s recaps?") : t("Should I use headings in future event recaps?");
-    case "short-paragraphs":
-      return project
-        ? t("Should I use shorter paragraphs in this project’s recaps?")
-        : t("Should I use shorter paragraphs in future event recaps?");
-    case "quotes":
-      return project ? t("Should I quote the speaker in this project’s recaps?") : t("Should I quote the speaker in future event recaps?");
-  }
-}
-
-function Suggestion({ item, view, disabled, t, save }: Controls & { readonly view: LearningView; readonly item: WritingSuggestion }) {
-  const choose = (type: "try" | "accept" | "dismiss") => void save({ type, id: item.id });
-  return (
-    <div className="dm-writing-question">
-      <div>{ruleQuestion(item.rule, !!view.current, t)}</div>
-      <div className="dm-acts">
-        <button type="button" className="dm-mini-link" disabled={disabled} onClick={() => choose("accept")}>
-          {t("Remember")}
-        </button>
-        <button type="button" className="dm-mini-link" disabled={disabled} onClick={() => choose("dismiss")}>
-          {t("No Thanks")}
-        </button>
-        <details className="dm-writing-details">
-          <summary>{t("Details")}</summary>
-          <div className="dm-learning-titles">
-            {item.example ? t("Example") : t("Sources")}
-            <div dir="auto">{item.titles.join("\n")}</div>
-          </div>
-          {item.rule !== view.trial && (
-            <button type="button" className="dm-mini-link" disabled={disabled} onClick={() => choose("try")}>
-              {t("Try Once")}
-            </button>
-          )}
-        </details>
-      </div>
-    </div>
-  );
-}
-
-export function WritingQuestion(props: LearningPanelProps): ReactNode {
-  const { view, t } = props;
-  const { save, locked, error } = useLearningChange(props);
-  const [answered, setAnswered] = useState(false);
-  const item = view.suggestions.find((suggestion) => suggestion.rule !== view.trial);
-  if (answered || !item) return null;
-  const respond = async (action: LearningChange) => {
-    const ok = await save(action);
-    if (ok) setAnswered(true);
-    return ok;
-  };
-  return (
-    <div className="dm-chat-question">
-      <Suggestion key={item.id} item={item} view={view} disabled={locked} t={t} save={respond} />
-      {error && <div role="alert">{error}</div>}
-    </div>
-  );
-}
-
 export function LearningPanel(props: LearningPanelProps): ReactNode {
   const { view, disabled, t } = props;
   const { save, saving, error, locked } = useLearningChange(props);
+  const [editing, setEditing] = useState(false);
+  const [drafts, setDrafts] = useState(false);
+  const rules = editing ? WRITING_RULES : [...view.rules, ...view.disabled];
   const refresh = useRef(false);
   useEffect(() => {
     if (refresh.current || disabled) return;
@@ -356,75 +295,79 @@ export function LearningPanel(props: LearningPanelProps): ReactNode {
     <div className="dm-learning" aria-busy={saving}>
       {error && <div role="alert">{error}</div>}
       <ProjectPicker view={view} t={t} disabled={locked} save={save} />
-      {(view.trial || view.rules.length > 0 || view.undo) && (
+      {(rules.length > 0 || view.undo) && (
         <section className="dm-brain-section">
           <div className="dm-brain-head">
             <span>{view.current ? t("Project Style") : t("Personal Style")}</span>
-            {view.undo && button(t("Undo"), { type: "undo" })}
-          </div>
-          {(view.trial || view.rules.length > 0) && (
-            <div className="dm-drawer-card">
-              {view.trial && (
-                <div className="dm-drawer-routine-row">
-                  <span className="dm-work-main">
-                    <span className="dm-work-sub">{t("Next Draft")}</span>
-                    {ruleLabel(view.trial, t)}
-                  </span>
-                  {button(t("Cancel Trial"), { type: "cancel-trial" })}
-                </div>
-              )}
-              {view.rules.map((rule) => (
-                <div key={rule} className="dm-drawer-routine-row">
-                  <span className="dm-work-main">{ruleLabel(rule, t)}</span>
-                  {button(t("Disable"), { type: "disable", rule })}
-                </div>
-              ))}
+            <div className="dm-acts">
+              {view.undo && button(t("Undo"), { type: "undo" })}
+              <button
+                type="button"
+                className="dm-mini-link"
+                aria-label={editing ? t("Done") : `${t("Edit")} ${view.current ? t("Project Style") : t("Personal Style")}`}
+                disabled={locked}
+                onClick={() => setEditing(!editing)}
+              >
+                {editing ? t("Done") : t("Edit")}
+              </button>
             </div>
-          )}
+          </div>
+          <div className="dm-drawer-card">
+            {rules.map((rule) => {
+              const titles = view.learned.find((item) => item.rule === rule)?.titles;
+              return (
+                <div key={rule} className="dm-drawer-routine-row">
+                  <div className="dm-work-main">
+                    <div>{ruleLabel(rule, t)}</div>
+                    {titles && (
+                      <div className="dm-learning-titles" dir="auto">
+                        {titles.join(" · ")}
+                      </div>
+                    )}
+                  </div>
+                  {view.disabled.includes(rule)
+                    ? button(t("Restore"), { type: "restore", rule })
+                    : view.rules.includes(rule)
+                      ? button(t("Disable"), { type: "disable", rule })
+                      : button(t("Enable"), { type: "enable", rule })}
+                </div>
+              );
+            })}
+          </div>
         </section>
       )}
-      {view.suggestions.map((item) => (
-        <Suggestion key={item.id} item={item} view={view} disabled={locked} t={t} save={save} />
-      ))}
-      <details className="dm-learning-drafts">
-        <summary>{t("Post Drafts")}</summary>
-        {view.sources.length ? (
-          <div className="dm-drawer-card">
-            {view.sources.map((source) => (
-              <DraftRow key={source.job} source={source} project={!!view.current} button={button} t={t} />
-            ))}
-          </div>
-        ) : (
-          <span>{t("No event drafts in Post.")}</span>
-        )}
-        <div className="dm-acts dm-memory-actions">{button(t("Refresh"), { type: "refresh" })}</div>
-      </details>
-      <details className="dm-learning-source dm-review-options">
-        <summary>
-          {t("How It Works")}
-          {!view.enabled && <span>{t("Paused")}</span>}
-        </summary>
-        <p>
-          {view.current
-            ? t("This Bot reviews event drafts linked to this project on this device.")
-            : t("This Bot reviews your event drafts delivered to Post on this device.")}
-        </p>
-        <p>{t("Similar edits in two drafts or one example can suggest a style. It’s used only with your approval.")}</p>
-        <div className="dm-drawer-routine-row">
-          <span className="dm-work-main">{t("Pause Review")}</span>
-          <button
-            type="button"
-            role="switch"
-            className="dm-switch"
-            aria-checked={!view.enabled}
-            aria-label={t("Pause Review")}
-            disabled={locked}
-            onClick={() => void save({ type: "review", enabled: !view.enabled })}
-          >
-            <span className="dm-switch-thumb" />
+      <section className="dm-brain-section">
+        <div className="dm-acts">
+          <button type="button" className="dm-mini-link" aria-expanded={drafts} onClick={() => setDrafts(!drafts)}>
+            {t("Post Drafts")}
           </button>
+          {drafts && button(t("Refresh"), { type: "refresh" })}
         </div>
-      </details>
+        {drafts &&
+          (view.sources.length ? (
+            <div className="dm-drawer-card">
+              {view.sources.map((source) => (
+                <DraftRow key={source.job} source={source} project={!!view.current} button={button} t={t} />
+              ))}
+            </div>
+          ) : (
+            <span>{t("No event drafts in Post.")}</span>
+          ))}
+      </section>
+      <div className="dm-drawer-routine-row">
+        <span className="dm-work-main">{t("Pause Review")}</span>
+        <button
+          type="button"
+          role="switch"
+          className="dm-switch"
+          aria-checked={!view.enabled}
+          aria-label={t("Pause Review")}
+          disabled={locked}
+          onClick={() => void save({ type: "review", enabled: !view.enabled })}
+        >
+          <span className="dm-switch-thumb" />
+        </button>
+      </div>
     </div>
   );
 }
