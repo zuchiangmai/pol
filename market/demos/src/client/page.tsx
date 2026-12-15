@@ -392,6 +392,8 @@ function Workspace(props: DemosProps): ReactNode {
               hiddenBots={snap.hiddenBots}
               unreadBots={snap.unreadBots}
               botOrder={snap.botOrder}
+              mainBot={snap.mainBot ?? ""}
+              botGroups={snap.botGroups ?? {}}
               currentDraft={ui.draft}
               draftsByBot={Object.fromEntries(Object.entries(ui.draftsByBot).map(([id, draft]) => [id, draft.draft]))}
               botStatuses={snap.botStatuses}

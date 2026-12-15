@@ -173,6 +173,7 @@ interface LocalDemosState {
   readonly hiddenBots: readonly string[];
   readonly unreadBots: readonly string[];
   readonly botOrder: readonly string[];
+  readonly roster: { readonly main: string; readonly groups: Readonly<Record<string, string>> };
   readonly scope: DemosScope;
   readonly activeBotId?: string;
   readonly activeJobId?: string;
@@ -252,6 +253,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     hiddenBots: [],
     unreadBots: [],
     botOrder: [],
+    roster: { main: "", groups: {} },
     scope: "self",
     byJob: new Map(),
     stars: new Map(),
@@ -378,6 +380,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       hiddenBots: patch.hiddenBots ?? cur.hiddenBots,
       unreadBots: patch.unreadBots ?? cur.unreadBots,
       botOrder: patch.botOrder ?? cur.botOrder,
+      roster: patch.roster ?? cur.roster,
       scope: patch.scope ?? cur.scope,
       byJob: patch.byJob ?? cur.byJob,
       stars: patch.stars ?? cur.stars,
@@ -599,6 +602,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (row.key.startsWith(REMINDERS_PREFIX) && eventReminderSettings.is(row.value))
         reminders.set(row.key, { focus: row.value.focus, topic: row.value.topic });
     }
+    const roster = connectorRows.find((row) => row.key === `roster.${prefsKey(cityDid, me)}`)?.value;
+    const groups = Object.fromEntries(
+      Object.entries(isPlainRecord(roster?.groups) ? roster.groups : {}).flatMap(([id, name]) =>
+        typeof name === "string" && name.trim() && name.length <= 48 ? [[id, name]] : [],
+      ),
+    );
     const savedConnectors = connectorRows.find((r) => r.key === prefsKey(cityDid, me))?.value;
     const loadedDisabledPlugins =
       savedConnectors && Array.isArray(savedConnectors.disabledPlugins)
@@ -654,6 +663,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       hiddenBots: loadedHiddenBots,
       unreadBots: loadedUnreadBots,
       botOrder: loadedBotOrder,
+      roster: { main: typeof roster?.main === "string" ? roster.main : "", groups },
     });
     for (const item of nextTasks.values()) {
       void ensureDeliverablePluginsDescribed(item.deliverables);
@@ -714,8 +724,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             activeBotId: "",
           }).visible[0]
         : undefined;
-    const matchedBot = local.activeBotId !== undefined ? bots.find((b) => b.id === local.activeBotId) : (defaultVisibleBot ?? bots[0]);
-    const activeBot: DemosBot = matchedBot ?? defaultVisibleBot ?? bots[0] ?? FALLBACK_BOT;
+    const main = bots.find((bot) => bot.id === local.roster.main) ?? defaultVisibleBot ?? bots[0];
+    const activeBot = bots.find((bot) => bot.id === local.activeBotId) ?? main ?? FALLBACK_BOT;
 
     const grants = resolveBotConnectedPlugins(activeBot, local.plugins, local.disabledPlugins);
     const study = learning.view(
@@ -819,6 +829,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       hiddenBots: local.hiddenBots,
       unreadBots: local.unreadBots,
       botOrder: local.botOrder,
+      ...(main ? { mainBot: main.id } : {}),
+      botGroups: Object.fromEntries(Object.entries(local.roster.groups).filter(([id]) => visibleBotIds.has(id))),
       tasks,
       libraryTasks: visibleBotIds.has(activeBot.id)
         ? visibleDetails.filter((task) => task.bot === activeBot.id).slice(0, MAX_CACHED_TASKS_ITEMS)
@@ -2690,6 +2702,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     return { ok: true, data: { removed: true, job: jobId } };
   };
 
+  let rosterWrites = Promise.resolve();
   const configure = async (
     input: ConfigureInput,
   ): Promise<
@@ -2731,6 +2744,41 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
     }
 
+    if (input.mainBot !== undefined || input.botGroup) {
+      const { mainBot, botGroup } = input;
+      const revision = revisionId;
+      const save = async (): Promise<ActionOutcome<never> | undefined> => {
+        const current = state.getSnapshot();
+        if (disposed || revisionId !== revision || !current.canManageCity || current.cityClosed) return coordinatorForbiddenOutcome();
+        if ([mainBot, botGroup?.bot].some((id) => id !== undefined && !current.bots.some((bot) => bot.id === id)))
+          return { ok: false, error: { code: "not_found", retryable: false, messageKey: "No Agent matches that identifier." } };
+        const { roster, activeBotId } = localState.getSnapshot();
+        const groups = { ...roster.groups };
+        if (botGroup) {
+          const name = botGroup.name.trim();
+          if (name) groups[botGroup.bot] = name;
+          else delete groups[botGroup.bot];
+        }
+        const next = { main: mainBot ?? roster.main, groups };
+        try {
+          await ctx.data.write(CONNECTORS_STORE_TYPE, `roster.${prefsKey(auth.cityDid, auth.me)}`, next);
+        } catch {
+          return { ok: false, error: { code: "external_failed", retryable: true, messageKey: "Couldn’t save Agent settings. Try again." } };
+        }
+        if (disposed || revisionId !== revision) return coordinatorForbiddenOutcome();
+        updateLocal({
+          roster: next,
+          ...(mainBot && !activeBotId && !localState.getSnapshot().activeBotId ? { activeBotId: current.activeBot.id } : {}),
+        });
+      };
+      const pending = rosterWrites.then(save);
+      rosterWrites = pending.then(
+        () => {},
+        () => {},
+      );
+      const failure = await pending;
+      if (failure) return failure;
+    }
     if (input.eventReminders) {
       const { city, me, focus, topic } = input.eventReminders;
       const save = async (): Promise<ActionOutcome<never> | undefined> => {
