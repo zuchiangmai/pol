@@ -3,6 +3,7 @@ import {
   cell,
   isManuscript,
   type Manuscript,
+  sentenceBatches,
   stillTranslates,
   type TranslationFile,
   translationLang,
@@ -12,43 +13,15 @@ import { manuscriptKeys, manuscriptStatus } from "./article-languages.ts";
 import type { Archive, TranslateProgress } from "./model.ts";
 import type { ArchiveServices } from "./services.ts";
 
-const TRANSLATE_LINES_PER_REQUEST = 24;
-const TRANSLATE_LINES_MOST = 40;
-const TRANSLATE_CHARS_PER_REQUEST = 3600;
 const TRANSLATE_REQUESTS_PER_SAVE = 4;
 const MAX_LANGUAGES_PER_ITEM = 8;
 const MAX_DRAFTS = 8;
-const SENTENCE_END = /[.!?。！？…;；][\s"'”’」』）)]*$/;
 const DENIED = "You don’t have permission.";
 const CHANGED = "The recording changed. Try again.";
 const MISSING = "Item not found";
 const FAILED = "Couldn’t generate. Try again.";
 
-export function sentenceBatches<S extends { readonly text: string }>(
-  lines: readonly S[],
-  size = TRANSLATE_LINES_PER_REQUEST,
-  most = TRANSLATE_LINES_MOST,
-): S[][] {
-  const out: S[][] = [];
-  let cur: S[] = [];
-  let chars = 0;
-  for (const line of lines) {
-    if (cur.length && chars + line.text.length > TRANSLATE_CHARS_PER_REQUEST) {
-      out.push(cur);
-      cur = [];
-      chars = 0;
-    }
-    cur.push(line);
-    chars += line.text.length;
-    if (cur.length >= most || (cur.length >= size && SENTENCE_END.test(line.text.trim()))) {
-      out.push(cur);
-      cur = [];
-      chars = 0;
-    }
-  }
-  if (cur.length > 0) out.push(cur);
-  return out;
-}
+export { sentenceBatches };
 
 interface EditionOptions {
   readonly services: ArchiveServices;

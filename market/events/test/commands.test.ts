@@ -68,6 +68,7 @@ test("cold-start CLI commands succeed immediately on a freshly seeded offline de
   expect(shown.ok).toBe(true);
   if (!shown.ok) throw new Error(shown.error.messageKey);
   const { code, slug } = shown.data;
+  expect(shown.data).toMatchObject({ href: `/events/${slug}` });
   expect(shown.data.id).toBe(`${HOST}~dinner-01`);
   expect(shown.data.counts?.pending).toBe(1);
 
@@ -81,6 +82,7 @@ test("cold-start CLI commands succeed immediately on a freshly seeded offline de
 
   const listed = await model.commands.list.run({});
   expect(listed.ok).toBe(true);
+  if (listed.ok) expect(listed.data.items[0]).toMatchObject({ href: `/events/${slug}` });
   if (listed.ok) expect(listed.data.items.map((x) => x.id)).toEqual([`${HOST}~dinner-01`]);
 
   const seasons = await model.commands.seasons.run({ includeEvents: true });

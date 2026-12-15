@@ -45,9 +45,11 @@ import {
   composeMissing,
   compositionArgs,
 } from "./composition.ts";
+import { eventBlocks, hasArticle, materialKind } from "./event-materials.ts";
 import type { ArcCard, ArcFlip, Archive, ArcKind, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan, TranscriptMode } from "./model.ts";
 import { PREVIEW_PAGES } from "./model.ts";
 import { formatTranscriptExport, orderedChannelBlocks, parseIntakeText, queryRecordingOptions, wallKindOf } from "./query.ts";
+import { blockHrefOf, chanHref, eventMatsHref } from "./routes.ts";
 import { sha256 } from "./sha.ts";
 import { visibleSources } from "./sources.ts";
 import { transcriptChanges } from "./transcript-edit.ts";
@@ -184,6 +186,7 @@ const flipSchema = s.object({
 const channelSummarySchema = s.object({
   id: s.string(),
   code: s.string(),
+  href: s.string(),
   ref: s.string(),
   kind: s.oneOf("channel", "set", "event"),
   title: s.string(),
@@ -204,6 +207,7 @@ const blockSummarySchema = s.object({
   from: s.optional(s.array(s.string())),
   id: s.string(),
   code: s.string(),
+  href: s.string(),
   ref: s.string(),
   kind: s.oneOf(...ARCHIVE_TEXT_KINDS, "link", "image", "video", "file", "audio", "deck", "report", "post"),
   wallKind: s.string(),
@@ -374,6 +378,7 @@ function serializeChannel(c: Chan, snap: Archive, codes: ReadonlyMap<string, str
   return {
     id: c.id,
     code: codes.get(c.id) ?? shortCodeOfId(c.id, codes),
+    href: c.kind === "event" ? eventMatsHref(snap, c, codes) : chanHref(snap, c, codes),
     ref: c.ref,
     kind: c.kind,
     title: c.title,
@@ -398,6 +403,7 @@ function serializeBlock(b: Block, codes: ReadonlyMap<string, string>, snap: Arch
     ...(from.length ? { from } : {}),
     id: b.id,
     code: codes.get(b.id) ?? shortCodeOfId(b.id, codes),
+    href: blockHrefOf(snap, b.id, undefined, undefined, codes),
     ref: b.ref,
     kind: b.kind,
     wallKind: wallKindOf(b),
@@ -1914,6 +1920,73 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           },
         ),
     }),
+    materials: cmd({
+      doc: "Inspect one public event’s recordings, slides, original pictures and existing articles. Use the returned Archive link to prepare a private draft.",
+      effect: "read",
+      args: s.object({
+        event: s.doc(s.text(600), "Exact event reference from events.list, Archive event ID, or Archive event slug"),
+        limit: s.optional(s.int()),
+        cursor: s.optional(s.string(256)),
+      }),
+      ret: s.object({
+        event: s.string(),
+        title: s.string(),
+        href: s.string(),
+        count: s.int(),
+        nextCursor: s.optional(s.string()),
+        items: s.array(
+          s.object({
+            kind: s.string(),
+            title: s.string(),
+            href: s.string(),
+            ref: s.string(),
+            updated: s.int(),
+            recording: s.optional(s.string()),
+            hasArticle: s.boolean(),
+            incomplete: s.boolean(),
+          }),
+        ),
+      }),
+      errs: { not_found: "Event not found." },
+      run: (args) =>
+        guard("Run archive.channels to find this event.", async () => {
+          const snap = await ops.readArchive("index");
+          const key = args.event.trim();
+          const channel = resolveChannel(key, snap);
+          if (
+            !channel?.ev ||
+            channel.kind !== "event" ||
+            channel.ev.state === "cancelled" ||
+            channel.ev.review !== "ok" ||
+            (channel.ev.scope && channel.ev.scope !== "public") ||
+            (channel.ref !== key && channel.id !== key && !eventMatsHref(snap, channel).endsWith(`/${key}`))
+          )
+            return notFound("event", "Use an exact public event reference or Archive slug.", "Event not found.");
+          const blocks = eventBlocks(snap, channel).items.filter((b) => !b.archived);
+          const codes = blockCodeMap(snap);
+          const page = paginateItems(blocks, args.limit, args.cursor, (b) => b.id);
+          return {
+            ok: true,
+            data: {
+              event: channel.ref,
+              title: channel.title,
+              href: eventMatsHref(snap, channel),
+              count: blocks.length,
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+              items: page.items.map((b) => ({
+                kind: materialKind(b),
+                title: b.title,
+                href: blockHrefOf(snap, b.id, undefined, undefined, codes),
+                ref: b.ref,
+                updated: b.at,
+                ...(b.take ? { recording: b.take } : {}),
+                hasArticle: hasArticle(b),
+                incomplete: b.incomplete === true || b.reel?.state === "recording",
+              })),
+            },
+          };
+        }),
+    }),
     recordings: cmd({
       doc: "List and search archive recordings by own name, linked event, date, or transcript text.",
       effect: "read",
@@ -1935,6 +2008,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             takeId: s.string(),
             blockId: s.string(),
             code: s.string(),
+            href: s.string(),
             ownName: s.string(),
             eventId: s.string(),
             eventTitle: s.string(),
@@ -1985,6 +2059,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
               items: page.map((item) => ({
                 takeId: item.takeId,
                 blockId: item.blockId,
+                href: blockHrefOf(snap, item.blockId, undefined, undefined, codes),
                 code: codes.get(item.blockId) ?? shortCodeOfId(item.blockId, codes),
                 ownName: item.ownName,
                 eventId: item.eventId,
