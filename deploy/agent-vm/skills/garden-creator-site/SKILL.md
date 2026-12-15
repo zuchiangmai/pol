@@ -23,4 +23,6 @@ For a focused edit with a current selection, skip `pol_garden_design`. With only
 
 Read `/opt/pol-agent/skills/garden-creator-site/build.md` for the exact commands. Inspect both desktop and mobile screenshots of the built page. Correct visual issues before calling `pol_deliver_draft` with the complete site as a report with `body.garden` set to `true`.
 
+For a change below the opening or across translations, pass a unique element identifier such as `gardenFocus: "#notes"` at the top level of the delivery request. The reviewer receives six more views of that element in English, Chinese and Thai. If the reviewer asks to see an area, supply its focus and retry the same work.
+
 An independent art director reviews both views at delivery. If returned for revision, address the specific findings within the owner's scope, rebuild as needed, inspect both views again and resubmit. Keep the owner’s edits intact. Only a successful delivery receipt confirms a draft is available. Report any unresolved problems honestly.

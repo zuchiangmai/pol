@@ -125,22 +125,25 @@ function readReview(text: string, edit: boolean) {
     !review.substitution.trim() ||
     !(review.composition === "specific" || review.composition === "interchangeable" || (edit && review.composition === "retained")) ||
     typeof review.verdict !== "string" ||
-    !["pass", "fix", "rebuild"].includes(review.verdict)
+    !["pass", "fix", "rebuild", "unavailable"].includes(review.verdict)
   )
     throw Error("Visual review unavailable. Both screenshots need an independent assessment before delivery.");
   return {
+    missing: review.verdict === "unavailable" ? review.findings.trim() : undefined,
     verdict:
       review.composition === "interchangeable" ? "rebuild" : review.verdict === "pass" && review.findings.trim() ? "fix" : review.verdict,
     feedback: [review.desktop, review.mobile, review.substitution, review.findings].join(" "),
   };
 }
 
-export async function reviewGarden(ctx: ToolRunContext, rawFiles: unknown[], run: Workspace, resolve: Resolve) {
+export async function reviewGarden(ctx: ToolRunContext, rawFiles: unknown[], run: Workspace, resolve: Resolve, focus?: unknown) {
   const { turn, call } = requireGarden(ctx);
   turn.pending = "The Garden site has not passed visual review.";
   if (!turn.revision && !turn.commission)
     throw Error("Call pol_garden_design with the brief and verified materials before creating this Garden site.");
   if (rawFiles.length < 1 || rawFiles.length > 19) throw Error("Provide the complete site with at most 19 files.");
+  if (focus !== undefined && (typeof focus !== "string" || !/^[.#][A-Za-z_][A-Za-z0-9_-]{0,79}$/.test(focus)))
+    throw Error("Use one unique #id or .class as gardenFocus.");
   const paths = rawFiles.map((file) => resolve(asObject(file)?.path, false).relPath);
   const indexes = paths.filter((p) => /(^|\/)index\.html$/.test(p));
   const prefix = indexes[0]?.slice(0, -10);
@@ -161,7 +164,7 @@ export async function reviewGarden(ctx: ToolRunContext, rawFiles: unknown[], run
   const rendered = asObject(
     await run(
       ctx,
-      { paths, prefix },
+      { paths, prefix, focus },
       `
     const {captureGarden}=await import("/opt/pol-agent/skills/garden-creator-site/capture.mjs");
     const {createHash}=await import("node:crypto");
@@ -172,7 +175,7 @@ export async function reviewGarden(ctx: ToolRunContext, rawFiles: unknown[], run
       if(!stat.isFile()||stat.size===0||stat.size>16*1024*1024||(total+=stat.size)>24*1024*1024)throw Error("Check the Garden site file sizes.");
       return {path:"/"+name.slice(args.prefix.length),type:"",bytes:fs.readFileSync(real)};
     });
-    const views=await captureGarden(files);
+    const views=await captureGarden(files,args.focus);
     const hashes=files.map(f=>createHash("sha256").update(f.bytes).digest("hex"));
     process.stdout.write(JSON.stringify({...views,hashes}));
   `,
@@ -180,9 +183,8 @@ export async function reviewGarden(ctx: ToolRunContext, rawFiles: unknown[], run
     ),
   );
   const hashes = asArray(rendered?.hashes);
-  const views = [rendered?.desktop, rendered?.mobile].filter(
-    (x): x is string => typeof x === "string" && /^data:image\/jpeg;base64,\/9j\//.test(x),
-  );
+  const jpeg = (x: unknown): x is string => typeof x === "string" && /^data:image\/jpeg;base64,\/9j\//.test(x);
+  const views = [rendered?.desktop, rendered?.mobile].filter(jpeg);
   if (
     views.length !== 2 ||
     views[0] === views[1] ||
@@ -191,6 +193,12 @@ export async function reviewGarden(ctx: ToolRunContext, rawFiles: unknown[], run
     hashes.some((h) => typeof h !== "string" || !/^[0-9a-f]{64}$/.test(h))
   )
     throw Error("Missing Garden screenshots or file fingerprints. Render both views again.");
+  if (focus) {
+    const details = asArray(rendered?.details);
+    if (!details || details.length !== 6 || !details.every(jpeg))
+      throw Error("Missing Garden section screenshots. Verify the target on both devices in all three languages.");
+    views.push(...details);
+  }
   const fingerprint = JSON.stringify(paths.map((p, i) => [p.slice(prefix.length), hashes[i]]).sort());
   if (turn.rejected === fingerprint) throw Error("Revise the rejected website before requesting another review.");
   const result = await call({
@@ -198,12 +206,24 @@ export async function reviewGarden(ctx: ToolRunContext, rawFiles: unknown[], run
     think: true,
     maxTokens: 1400,
     messages: [
-      { role: "system", content: director },
+      {
+        role: "system",
+        content: focus
+          ? director +
+            "\nAfter the two opening views, inspect six screenshots of the edited section. Desktop first (English, Chinese, Thai), then mobile in the same order. Assess the requested changes in these views."
+          : director,
+      },
       { role: "user", content: JSON.stringify(turn.commission ?? { edit: turn.request.slice(0, 4000) }), images: views },
     ],
   });
   ctx.signal.throwIfAborted();
   const review = readReview(result.text, !turn.commission);
+  if (review.missing !== undefined) {
+    turn.pending = (
+      "Visual review unavailable. Supply a unique #id or .class in gardenFocus for the edited section. " + review.missing
+    ).slice(0, 1800);
+    throw Error(turn.pending);
+  }
   if (review.verdict !== "pass") {
     turn.rejected = fingerprint;
     turn.pending = `Garden ${review.verdict}. ${review.feedback}`.slice(0, 1800);

@@ -61,7 +61,7 @@ function setup(revision = false) {
     onDeliverableAdded,
     callModel,
     design: () => tool("garden_design").execute({ brief: "One person", materials: "Verified work" }, ctx),
-    deliver: () => tool("deliver_draft").execute(request, ctx),
+    deliver: (gardenFocus?: string) => tool("deliver_draft").execute({ ...request, gardenFocus }, ctx),
     change: () => {
       html = Buffer.from("changed");
     },
@@ -175,4 +175,41 @@ test("bypassing the CLI manifest cannot attach private source notes or HTML page
   }
   expect(s.callModel).not.toHaveBeenCalled();
   expect(s.keepBlob).not.toHaveBeenCalled();
+});
+
+test("a scoped review keeps both opening views and adds the real section in all three languages on each device", async () => {
+  const s = setup(true);
+  const details = Array.from({ length: 6 }, (_, i) => "data:image/jpeg;base64,/9j/AA" + i + "=");
+  Object.assign(s.capture, { details });
+  s.callModel.mockResolvedValueOnce(result(pass.replace("specific", "retained")));
+  await expect(s.deliver(".recordings")).resolves.toMatchObject({ ok: true });
+  const review = s.callModel.mock.calls[0]![0];
+  expect(review.messages[1]?.images).toEqual([desktop, mobile, ...details]);
+  expect(review.messages[0]?.content).toContain("English, Chinese, Thai");
+  expect(JSON.stringify(review)).not.toMatch(/\.recordings|sales pitch/);
+  expect(JSON.stringify(s.onDeliverableAdded.mock.calls)).not.toContain(".recordings");
+});
+
+test("a focus cannot inject a script or silently omit a requested device or language", async () => {
+  const s = setup(true);
+  for (const selector of ["*", ".other .note", "#a,#b", "script()", ""]) {
+    await expect(s.deliver(selector)).rejects.toThrow(/gardenFocus/);
+  }
+  await expect(s.deliver("#notes")).rejects.toThrow(/section/i);
+  Object.assign(s.capture, { details: [desktop, mobile, desktop, mobile, desktop, ""] });
+  await expect(s.deliver("#notes")).rejects.toThrow(/section/i);
+  expect(s.callModel).not.toHaveBeenCalled();
+  expect(s.keepBlob).not.toHaveBeenCalled();
+});
+
+test("a missing view returns the reviewer's request and permits more evidence for the same bytes", async () => {
+  const s = setup(true);
+  s.callModel.mockResolvedValueOnce(result(JSON.stringify({ ...JSON.parse(pass), verdict: "unavailable", findings: "Show the chart." })));
+  await expect(s.deliver()).rejects.toThrow(/Show the chart/);
+  expect(s.keepBlob).not.toHaveBeenCalled();
+  expect(s.garden.pending).toContain("gardenFocus");
+  Object.assign(s.capture, { details: Array.from({ length: 6 }, (_, i) => "data:image/jpeg;base64,/9j/AA" + i + "=") });
+  s.callModel.mockResolvedValueOnce(result(pass));
+  await expect(s.deliver("#notes")).resolves.toMatchObject({ ok: true });
+  expect(s.onDeliverableAdded).toHaveBeenCalledTimes(1);
 });

@@ -5,7 +5,37 @@ import { join, relative } from "node:path";
 import { transformStaticPageHtml, validateStaticHtml } from "./scripts/baker.mjs";
 import { previewDocument } from "./scripts/preview.mjs";
 
-async function capture(browser, html, width, height) {
+const languages = ["en", "zh", "th"];
+const maxImageBytes = 4 * 1024 * 1024 - 4096;
+
+async function focusSection(frame, focus, index) {
+  const locale = frame.locator("header [data-locale]");
+  await locale.locator(".loc-trigger").click({ timeout: 2500 });
+  await locale.locator(`[data-lang-index="${index}"]`).click({ timeout: 2500 });
+  await frame.evaluate(
+    async ({ selector, language }) => {
+      const matches = document.querySelectorAll(selector);
+      if (matches.length !== 1) throw Error(`Expected one ${selector} element, found ${matches.length}.`);
+      const target = matches[0];
+      await document.fonts.ready;
+      target.scrollIntoView({ block: "center", behavior: "instant" });
+      await new Promise((ready) => requestAnimationFrame(() => requestAnimationFrame(ready)));
+      if (document.documentElement.lang.split("-")[0].toLowerCase() !== language)
+        throw Error(`The language menu did not switch to ${language}.`);
+      const { left, top, width, height } = target.getBoundingClientRect();
+      if (
+        !width ||
+        !height ||
+        !target.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
+        !target.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+      )
+        throw Error(`${selector} is hidden or obscured after scrolling.`);
+    },
+    { selector: focus, language: languages[index] },
+  );
+}
+
+async function capture(browser, html, width, height, focus) {
   const page = await browser.newPage({
     viewport: { width, height },
     offline: true,
@@ -85,12 +115,29 @@ async function capture(browser, html, width, height) {
     !(await frame.locator("img:visible,svg:visible,canvas:visible,video:visible").count())
   )
     issues.push("empty page");
-  const jpeg = await page.screenshot({ type: "jpeg", quality: 86, animations: "disabled" });
-  if (issues.length || errors.size) throw Error(`Check ${width}px Garden preview: ${[...issues, ...errors].join(", ")}.`);
-  return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
+  const screenshot = async () => {
+    const jpeg = await page.screenshot({ type: "jpeg", quality: 86, animations: "disabled" });
+    if (issues.length || errors.size) throw Error(`Check ${width}px Garden preview: ${[...issues, ...errors].join(", ")}.`);
+    return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
+  };
+  const first = await screenshot();
+  const details = [];
+  if (focus) {
+    for (const [index, language] of languages.entries()) {
+      try {
+        await focusSection(frame, focus, index);
+        details.push(await screenshot());
+      } catch (error) {
+        throw Error(`Check ${width}px Garden focus ${focus} (${language}): ${error.message}`);
+      }
+    }
+  }
+  return { first, details };
 }
 
-export async function captureGarden(files) {
+export async function captureGarden(files, focus = "") {
+  if (typeof focus !== "string" || (focus && !/^(?:#|\.)[A-Za-z_][A-Za-z0-9_-]{0,79}$/.test(focus)))
+    throw Error("Use one simple #id or .class selector for Garden focus.");
   const home = files.find((file) => file.path === "/index.html");
   if (!home?.bytes.length) throw Error("Missing index.html");
   const { cleanHtml, issues } = validateStaticHtml(new TextDecoder().decode(home.bytes));
@@ -114,12 +161,17 @@ export async function captureGarden(files) {
   let timer;
   try {
     const [desktop, mobile] = await Promise.race([
-      Promise.all([capture(browser, html, 1280, 840), capture(browser, html, 390, 844)]),
+      Promise.all([capture(browser, html, 1280, 840, focus), capture(browser, html, 390, 844, focus)]),
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(Error("Garden preview timed out.")), 15000);
       }),
     ]);
-    return { desktop, mobile };
+    const views = { desktop: desktop.first, mobile: mobile.first };
+    if (!focus) return views;
+    const details = [...desktop.details, ...mobile.details];
+    if (details.reduce((bytes, image) => bytes + image.length, views.desktop.length + views.mobile.length) > maxImageBytes)
+      throw Error("Focused Garden screenshots exceed the review size limit.");
+    return { ...views, details };
   } finally {
     clearTimeout(timer);
     await browser.close();
@@ -127,12 +179,17 @@ export async function captureGarden(files) {
 }
 
 if (import.meta.main) {
-  const [site, out] = process.argv.slice(2);
-  if (!site || !out) throw Error("Usage: node capture.mjs <site-directory> <screenshot-directory>");
+  const [site, out, focus] = process.argv.slice(2);
+  if (!site || !out) throw Error("Usage: node capture.mjs <site-directory> <screenshot-directory> [#id|.class]");
   const manifest = execFileSync(process.execPath, [join(import.meta.dirname, "files.mjs"), site], { encoding: "utf8" });
-  const images = await captureGarden(
+  const { details, ...images } = await captureGarden(
     JSON.parse(manifest).map(({ path }) => ({ path: `/${relative(site, path)}`, bytes: readFileSync(path) })),
+    focus,
   );
   mkdirSync(out, { recursive: true });
+  if (details) {
+    const names = ["desktop", "mobile"].flatMap((view) => languages.map((lang) => `${view}-${lang}`));
+    for (const [index, data] of details.entries()) images[names[index]] = data;
+  }
   for (const [name, data] of Object.entries(images)) writeFileSync(join(out, `${name}.jpg`), Buffer.from(data.split(",")[1], "base64"));
 }

@@ -1068,6 +1068,11 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         },
         title: { type: "string", description: "Reader-facing deliverable title (no process labels or draft memos)." },
         summary: { type: "string", description: "Concise review summary." },
+        gardenFocus: {
+          type: "string",
+          description:
+            "For a Garden edit below the fold or across translations, supply one unique #id or .class of the edited element to review in all three languages.",
+        },
         body: {
           type: "object",
           description:
@@ -1147,7 +1152,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const blobs: DeliverableBlobItem[] = [];
       const reviewed =
         kind === "report" && asObject(parsedBody)?.garden === true
-          ? await reviewGarden(ctx, rawFiles, runWorkspaceJs, resolveWorkspacePath)
+          ? await reviewGarden(ctx, rawFiles, runWorkspaceJs, resolveWorkspacePath, input.gardenFocus)
           : undefined;
       if (rawFiles.length > 0) {
         const activeAttachments = ctx.attachments ?? attachments;
