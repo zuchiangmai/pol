@@ -15,9 +15,10 @@ import { useEventCalendar, useReminders } from "./event-home.tsx";
 import { GardenCanvas } from "./garden-canvas.tsx";
 import type { HandoffTarget } from "./handoff.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
+import { useDraftReview } from "./learning-panel.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
 import { type DemosFace, type DemosProps, recapPath, recapSourceFor } from "./shared.ts";
-import { draftFor } from "./store.ts";
+import { draftFor, draftOwner, personalLearning } from "./store.ts";
 import "@pol/ui-kit/kiln.css";
 import "./demos.css";
 import "./home.css";
@@ -72,7 +73,9 @@ function Workspace(props: DemosProps): ReactNode {
   const snap = useDemos((s) => s);
 
   const state = useStore((s) => s);
-  const ui = { ...state, ...draftFor(state, snap.activeBot.id) };
+  const learning = personalLearning(snap);
+  const owner = draftOwner(snap);
+  const ui = { ...state, ...draftFor(state, owner) };
   const uiActions = actions;
   const reminders = useReminders(snap, state.eventInbox, uiActions.setEventInbox, props);
   const installed = (name: string) => allShellApps.some((app) => app.enabled && app.name === name && app.publisher === "pol");
@@ -93,7 +96,7 @@ function Workspace(props: DemosProps): ReactNode {
   const urlBotSyncedRef = useRef<string | undefined>(undefined);
   const [target, setTarget] = useState<{ bot: string; key: string }>();
   const visit = useRef(0);
-  const source = JSON.stringify([snap.city, snap.me, snap.scope, snap.activeBot.id]);
+  const source = JSON.stringify([snap.city, snap.me, snap.scope, owner]);
   const [returned, setReturned] = useState<{ source: string; job: string; bot: string; deliverables: readonly DemosDeliverable[] }>();
   const openHandoff = async (target: HandoffTarget) => {
     const revision = ++visit.current;
@@ -115,6 +118,11 @@ function Workspace(props: DemosProps): ReactNode {
   };
 
   const signedIn = Boolean(snap.me) && snap.canManageCity;
+  useDraftReview(
+    snap.ready && signedIn && !snap.cityClosed ? learning : undefined,
+    props.learning,
+    ui.drawerOpen && ui.drawerTab === "learning",
+  );
   const activated = useRef(false);
   useEffect(() => {
     if (!snap.ready || !signedIn || activated.current) return;
@@ -123,10 +131,10 @@ function Workspace(props: DemosProps): ReactNode {
       void configure({ refresh: true });
   }, [snap, signedIn, configure]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!snap.ready || !signedIn) return;
-    uiActions.syncDraftBot(snap.activeBot.id);
-  }, [snap.ready, signedIn, snap.activeBot.id, uiActions]);
+    uiActions.syncDraftBot(snap.activeBot.id, learning?.current);
+  }, [snap.ready, signedIn, snap.activeBot.id, learning?.current, uiActions]);
 
   const showingReturned =
     returned &&
@@ -157,12 +165,12 @@ function Workspace(props: DemosProps): ReactNode {
     }
     setTarget(key ? { bot, key } : undefined);
     if (bot !== snap.activeBot.id || (key && !activeForCurrentBot)) {
-      uiActions.syncDraftBot(bot);
+      if (bot !== snap.activeBot.id) uiActions.syncDraftBot(bot);
       void configure({ bot });
     }
   }, [move, search, snap.ready, signedIn, snap.activeBot.id, activeForCurrentBot, snap.bots, configure, uiActions]);
 
-  const returnTab = useRef<"activity" | "library">("activity");
+  const returnTab = useRef<"activity" | "library" | "learning">("activity");
   useEffect(() => {
     if (!ui.drawerOpen) returnTab.current = "activity";
     else if (ui.drawerTab !== "canvas") returnTab.current = ui.drawerTab;
@@ -220,7 +228,7 @@ function Workspace(props: DemosProps): ReactNode {
           uiActions.setDrawerOpen(false);
           find.current?.();
         }}
-        key={snap.activeBot.id}
+        key={owner}
         snap={snap}
         activeForCurrentBot={activeForCurrentBot}
         ui={ui}
@@ -349,7 +357,7 @@ function Workspace(props: DemosProps): ReactNode {
                 visit.current += 1;
                 setTarget(undefined);
                 uiActions.setShareMenuOpen(false);
-                uiActions.syncDraftBot(botId);
+                if (botId !== snap.activeBot.id) uiActions.syncDraftBot(botId);
                 void configure({ bot: botId });
               }}
               onDuplicateBot={lifecycle.duplicate}
@@ -470,6 +478,7 @@ function Workspace(props: DemosProps): ReactNode {
                   renameDisabled={snap.busy || snap.cityClosed || lifecycle.saving}
                   {...(activeForCurrentBot ? { activeTask: activeForCurrentBot } : {})}
                   deliverables={activeDeliverables}
+                  learning={learning && props.learning ? { view: learning, change: props.learning, disabled: snap.cityClosed } : undefined}
                   memories={snap.memories.filter((item) => item.bot === snap.activeBot.id)}
                   routines={snap.routines}
                   webLocked={isWebLocked}

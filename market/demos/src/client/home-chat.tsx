@@ -53,7 +53,7 @@ import {
   pluginTitleOf,
   recapPath,
 } from "./shared.ts";
-import type { ChatUiState, DemosUiActions } from "./store.ts";
+import { type ChatUiState, type DemosUiActions, draftOwner } from "./store.ts";
 
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"] as const;
 
@@ -889,7 +889,7 @@ export function HomeChatStage({
         disabled={!idle || ui.readingFiles}
         send={(action) => void sendEvent(e, notice, action)}
         link={(question) => {
-          uiActions.selectEvent(snap.activeBot.id, e.ref, question);
+          uiActions.selectEvent(draftOwner(snap), e.ref, question);
           composerInputRef.current?.focus();
         }}
       />
@@ -964,7 +964,7 @@ export function HomeChatStage({
                   t,
                   toast,
                   onReply: (text: string) => {
-                    uiActions.setReplyQuote(snap.activeBot.id, text);
+                    uiActions.setReplyQuote(draftOwner(snap), text);
                     composerInputRef.current?.focus();
                   },
                 };

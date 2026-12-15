@@ -1,0 +1,79 @@
+.dm-capsule-project {
+  display: block;
+  font-weight: 500;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--ui-accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dm-drawer .dm-learning {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-4);
+  color: var(--ui-ink);
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.dm-learning .dm-mini-link {
+  min-height: 34px;
+}
+.dm-learning .dm-memory-input,
+.dm-learning .dm-memory-text {
+  box-sizing: border-box;
+  min-height: 40px;
+  font-size: 15px;
+}
+.dm-learning .dm-memory-body {
+  font-size: 15px;
+}
+.dm-learning .dm-learning-delete,
+.dm-learning [role="alert"] {
+  color: var(--ui-danger);
+}
+.dm-learning-source {
+  padding-inline: 14px;
+}
+.dm-learning-source + .dm-learning-source,
+.dm-learning .dm-drawer-routine-row + * {
+  border-top: 1px solid var(--ui-line);
+}
+.dm-learning-source summary {
+  cursor: pointer;
+  padding-block: 12px;
+}
+.dm-learning-source summary::marker {
+  color: var(--ui-muted);
+}
+.dm-learning-source summary span {
+  display: inline-block;
+  margin-inline-start: 6px;
+  color: var(--ui-accent);
+  font-size: 13px;
+}
+.dm-learning-source p,
+.dm-learning-source .dm-acts {
+  margin: 0 0 10px;
+}
+.dm-learning-titles {
+  font-size: 13px;
+  color: var(--ui-muted);
+}
+.dm-learning-titles div {
+  margin-block-start: 4px;
+  white-space: pre-line;
+  color: var(--ui-ink);
+}
+@media (pointer: coarse) {
+  .dm-learning .dm-mini-link {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .dm-learning .dm-memory-input,
+  .dm-learning .dm-memory-text {
+    font-size: 16px;
+  }
+}

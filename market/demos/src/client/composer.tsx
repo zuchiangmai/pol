@@ -10,7 +10,7 @@ import { recoveryFor } from "../recovery.ts";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { EventPicker, type HomeContext } from "./event-home.tsx";
 import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
-import type { ChatUiState, DemosUiActions } from "./store.ts";
+import { type ChatUiState, type DemosUiActions, draftOwner } from "./store.ts";
 
 const MAX_TEXT_FILE_BYTES = 180_000;
 const MAX_BINARY_FILE_BYTES = 24 * 1024 * 1024;
@@ -133,6 +133,7 @@ export function HomeComposer({
   const textareaRef = externalTextareaRef ?? localTextareaRef;
 
   const botId = snap.activeBot.id;
+  const owner = draftOwner(snap);
   const composing = useRef(false);
   const sending = useRef(false);
   const activeBotTitle = botTitleOf(snap.activeBot, t);
@@ -209,10 +210,10 @@ export function HomeComposer({
     uiActions.setPlusOpen(false);
     const names = new Set([...ui.attachments, ...files].map((file) => file.name.slice(0, 200)));
     if (names.size > 20) {
-      uiActions.setFileError(botId, t("Attach up to 20 files."));
+      uiActions.setFileError(owner, t("Attach up to 20 files."));
       return;
     }
-    uiActions.setReadingFiles(botId, true);
+    uiActions.setReadingFiles(owner, true);
     try {
       const parsed: DemosAttachment[] = [];
       for (const file of files) {
@@ -224,14 +225,14 @@ export function HomeComposer({
               : presentationFile(file) && file.size > MAX_BINARY_FILE_BYTES && file.size <= 50 * 1024 * 1024
                 ? t("{name} is too large for chat. Add it to the event in Archive, then paste the event link here.", { name: res.fileName })
                 : t("Couldn’t attach {name}. Choose a smaller file.", { name: res.fileName });
-          uiActions.setFileError(botId, message);
+          uiActions.setFileError(owner, message);
           return;
         }
         parsed.push(res.attachment);
       }
-      if (parsed.length > 0) uiActions.addAttachments(botId, parsed);
+      if (parsed.length > 0) uiActions.addAttachments(owner, parsed);
     } finally {
-      uiActions.setReadingFiles(botId, false);
+      uiActions.setReadingFiles(owner, false);
     }
   };
 
@@ -312,10 +313,10 @@ export function HomeComposer({
             toast(t("The task paused at the daily limit."), true);
             return;
           }
-          uiActions.markSent(botId, sentDraft);
+          uiActions.markSent(owner, sentDraft);
           const result = await resume({ job: activeForCurrentBot.job, seq: action.seq });
           if (!result.ok) {
-            uiActions.restoreDraft(botId, sentDraft);
+            uiActions.restoreDraft(owner, sentDraft);
             toast(outcomeErrorMessage(result, t("Couldn’t resume. Check the task and try again.")), true);
           }
           return;
@@ -327,10 +328,10 @@ export function HomeComposer({
         const options = activeForCurrentBot.question?.options ?? [];
         const letter = text.normalize("NFKC").toUpperCase();
         const choice = /^[A-Z]$/.test(letter) ? (options[letter.charCodeAt(0) - 65] ?? text) : text;
-        uiActions.markSent(botId, sentDraft);
+        uiActions.markSent(owner, sentDraft);
         const res = await answer({ job: activeForCurrentBot.job, choice, callId, allow: true });
         if (!res.ok) {
-          uiActions.restoreDraft(botId, sentDraft);
+          uiActions.restoreDraft(owner, sentDraft);
           toast(outcomeErrorMessage(res, t("Couldn’t send answer. Try again.")), true);
         }
         return;
@@ -339,15 +340,15 @@ export function HomeComposer({
       if (isWaitingQuestion && activeForCurrentBot && skipQuestion) {
         const callId = activeForCurrentBot.pending?.callId ?? activeForCurrentBot.question?.callId;
         if (!callId) return;
-        uiActions.markSent(botId, sentDraft);
+        uiActions.markSent(owner, sentDraft);
         const skipped = await answer({ job: activeForCurrentBot.job, callId, allow: false, skip: true });
         if (!skipped.ok) {
-          uiActions.restoreDraft(botId, sentDraft);
+          uiActions.restoreDraft(owner, sentDraft);
           toast(outcomeErrorMessage(skipped, t("Couldn’t send message. Try again.")), true);
           return;
         }
       } else {
-        uiActions.markSent(botId, sentDraft);
+        uiActions.markSent(owner, sentDraft);
       }
 
       const continuing = activeForCurrentBot && snap.mode === "agent" && !ui.includeLocalContext;
@@ -359,7 +360,7 @@ export function HomeComposer({
           allow: false,
         });
         if (!declined.ok) {
-          uiActions.restoreDraft(botId, sentDraft);
+          uiActions.restoreDraft(owner, sentDraft);
           toast(outcomeErrorMessage(declined, t("Couldn’t send message. Try again.")), true);
           return;
         }
@@ -377,7 +378,7 @@ export function HomeComposer({
             ...local,
           });
       if (!res.ok) {
-        uiActions.restoreDraft(botId, sentDraft);
+        uiActions.restoreDraft(owner, sentDraft);
         toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
       } else if (garden) setGarden(undefined);
     } finally {
@@ -401,7 +402,7 @@ export function HomeComposer({
       const previous = rows.findLast(({ turn }) => turn.kind === "user" && !turn.resumed && turn.text)?.turn;
       if (previous?.kind !== "user") return;
       e.preventDefault();
-      uiActions.setDraft(botId, previous.text);
+      uiActions.setDraft(owner, previous.text);
       return;
     }
     if (e.key === "Escape" && selected && !ui.plusOpen) {
@@ -409,7 +410,7 @@ export function HomeComposer({
       return;
     }
     if (e.key === "Escape" && quote && !ui.plusOpen) {
-      uiActions.setReplyQuote(botId, "");
+      uiActions.setReplyQuote(owner, "");
       return;
     }
     if (e.key === "Enter" && !e.shiftKey) {
@@ -471,7 +472,7 @@ export function HomeComposer({
           upload={picker === "upload"}
           selected={event}
           choose={(item) => {
-            uiActions.selectEvent(botId, item.ref);
+            uiActions.selectEvent(owner, item.ref);
             if (picker === "link") showPicker(undefined);
           }}
           close={() => showPicker(undefined)}
@@ -584,7 +585,7 @@ export function HomeComposer({
             type="button"
             className="dm-popover-item"
             aria-pressed={ui.includeLocalContext}
-            onClick={() => uiActions.setIncludeLocalContext(botId, !ui.includeLocalContext)}
+            onClick={() => uiActions.setIncludeLocalContext(owner, !ui.includeLocalContext)}
           >
             <span>{t("Include Local Plugin Data")}</span>
             {ui.includeLocalContext ? (
@@ -666,7 +667,7 @@ export function HomeComposer({
                   type="button"
                   className="dm-file-rm"
                   aria-label={t("Remove")}
-                  onClick={() => uiActions.removeAttachment(botId, att.name)}
+                  onClick={() => uiActions.removeAttachment(owner, att.name)}
                 >
                   ×
                 </button>
@@ -681,7 +682,7 @@ export function HomeComposer({
                 type="button"
                 className="dm-file-rm"
                 aria-label={t("Remove")}
-                onClick={() => uiActions.setIncludeLocalContext(botId, false)}
+                onClick={() => uiActions.setIncludeLocalContext(owner, false)}
               >
                 ×
               </button>
@@ -724,7 +725,7 @@ export function HomeComposer({
       {quote ? (
         <div className="dm-composer-quote">
           <blockquote dir="auto">{quote}</blockquote>
-          <button type="button" className="dm-file-rm" aria-label={t("Cancel Reply")} onClick={() => uiActions.setReplyQuote(botId, "")}>
+          <button type="button" className="dm-file-rm" aria-label={t("Cancel Reply")} onClick={() => uiActions.setReplyQuote(owner, "")}>
             ×
           </button>
         </div>
@@ -737,7 +738,7 @@ export function HomeComposer({
             <span dir="auto">{event?.title ?? t("Event unavailable")}</span>
           </button>
           {event && context?.archive && context.renderSlot("demos.materials", { sub: event.ref }, { entryKey: "archive" })}
-          <button type="button" className="dm-unlink" aria-label={t("Unlink Event")} onClick={() => uiActions.selectEvent(botId, "")}>
+          <button type="button" className="dm-unlink" aria-label={t("Unlink Event")} onClick={() => uiActions.selectEvent(owner, "")}>
             <DrawerIcon icon="close" />
           </button>
         </div>
@@ -776,7 +777,7 @@ export function HomeComposer({
             if (ui.plusOpen) uiActions.setPlusOpen(false);
           }}
           onChange={(e) => {
-            uiActions.setDraft(botId, e.target.value);
+            uiActions.setDraft(owner, e.target.value);
             syncTextareaHeight(e.currentTarget);
           }}
           onKeyDown={onComposerKeyDown}

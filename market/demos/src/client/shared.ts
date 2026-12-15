@@ -49,6 +49,7 @@ export interface DemosFace
     readonly materials: Source<EventMaterials>;
   };
   onChatFind(root: Element, open: () => void): () => void;
+  readonly learning?: DemosModel["learning"];
   readonly archiveRecap?: Commands["archiveRecap"];
   open(job: string, output?: string): ReturnType<Commands["open"]>;
   stop(job?: string): ReturnType<Commands["stop"]>;

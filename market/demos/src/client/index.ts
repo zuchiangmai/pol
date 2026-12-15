@@ -57,6 +57,7 @@ export function apply(ctx: Context): void {
   const face = (): DemosFace => ({
     hooks: { demos: model.sources.state, calendar: model.sources.calendar, minute, materials },
     onChatFind,
+    learning: raw.learning,
     configure: cmds.configure,
     saveBot: cmds.saveBot,
     open: (job, output) => cmds.open({ job, ...(output !== undefined ? { output } : {}) }),

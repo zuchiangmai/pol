@@ -1,9 +1,9 @@
 import { defineStore } from "@pol/ui/helpers";
-import type { DemosAttachment, DemosBot, DemosDraftRef, DemosScope } from "../model.ts";
+import type { DemosAttachment, DemosBot, DemosDraftRef, DemosScope, DemosSnapshot } from "../model.ts";
 
 import { type EventInbox, respondToEvent } from "./event-rules.ts";
 
-type DrawerTab = "activity" | "library" | "canvas";
+type DrawerTab = "activity" | "library" | "learning" | "canvas";
 export type LibraryFilter = "all" | "pages" | "files";
 type RoutineTriggerPreset = "daily_08" | "weekly_fri_09" | "event_archive" | "event_events";
 
@@ -53,6 +53,7 @@ export interface DemosUiState {
   account: string;
   eventInbox: EventInbox | null;
   draftBotId: string;
+  draftProject: string | undefined;
   draftsByBot: Readonly<Record<string, BotDraft>>;
   plusOpen: boolean;
   handoffJob: string;
@@ -86,6 +87,7 @@ function createInitialDemosUiState(): DemosUiState {
     account: "",
     eventInbox: null,
     draftBotId: "",
+    draftProject: undefined,
     draftsByBot: {},
     plusOpen: false,
     handoffJob: "",
@@ -134,6 +136,20 @@ function makeBotEditorEdit(bot: DemosBot, localizedName: string): BotEditorDraft
 
 export type ChatUiState = DemosUiState & BotDraft;
 
+export function personalLearning(snap: DemosSnapshot) {
+  return snap.me && snap.scope === "self" && snap.activeBot.scope === "self" && snap.learning?.bot === snap.activeBot.id
+    ? snap.learning
+    : undefined;
+}
+
+function draftKey(bot: string, project?: string): string {
+  return project ? JSON.stringify([bot, project]) : bot;
+}
+
+export function draftOwner(snap: DemosSnapshot): string {
+  return draftKey(snap.activeBot.id, personalLearning(snap)?.current);
+}
+
 export function draftFor(state: DemosUiState, bot: string): BotDraft {
   return Object.hasOwn(state.draftsByBot, bot) ? (state.draftsByBot[bot] ?? EMPTY_DRAFT) : EMPTY_DRAFT;
 }
@@ -173,7 +189,7 @@ export const demosUiStore = () =>
       },
       markSent(state, bot: string, sent: BotDraft & { readonly draftRef?: DemosDraftRef | null }) {
         if (
-          state.draftBotId === bot &&
+          draftKey(state.draftBotId, state.draftProject) === bot &&
           state.draftRef &&
           state.draftRef.job === sent.draftRef?.job &&
           state.draftRef.deliverableId === sent.draftRef.deliverableId
@@ -202,7 +218,7 @@ export const demosUiStore = () =>
                 includeLocalContext: current.includeLocalContext && !sent.includeLocalContext,
               };
         patchDraft(state, bot, patch);
-        if (state.draftBotId === bot) state.plusOpen = false;
+        if (draftKey(state.draftBotId, state.draftProject) === bot) state.plusOpen = false;
       },
       restoreDraft(state, bot: string, saved: BotDraft & { readonly draftRef?: DemosDraftRef | null }) {
         const current = draftFor(state, bot);
@@ -217,12 +233,14 @@ export const demosUiStore = () =>
           attachments: saved.attachments,
           includeLocalContext: saved.includeLocalContext,
         });
-        if (state.draftBotId === bot && !state.draftRef && saved.draftRef) {
+        if (draftKey(state.draftBotId, state.draftProject) === bot && !state.draftRef && saved.draftRef) {
           state.draftRef = saved.draftRef;
         }
       },
-      syncDraftBot(state, botId: string) {
-        if (!botId || state.draftBotId === botId) return;
+      syncDraftBot(state, botId: string, project?: string) {
+        if (!botId || (state.draftBotId === botId && state.draftProject === project)) return;
+        const stay = state.draftBotId === botId && state.drawerOpen && state.drawerTab === "learning";
+        state.draftProject = project;
         state.draftBotId = botId;
         state.plusOpen = false;
         state.shareMenuOpen = false;
@@ -236,8 +254,8 @@ export const demosUiStore = () =>
         state.canvasJobId = null;
         state.draftRef = null;
         state.canvasDeliverableId = null;
-        state.drawerOpen = false;
-        state.drawerTab = "activity";
+        state.drawerOpen = stay;
+        state.drawerTab = stay ? "learning" : "activity";
         state.libraryQuery = "";
         state.libraryFilter = "all";
       },
@@ -245,7 +263,7 @@ export const demosUiStore = () =>
         const byName = new Map(draftFor(state, bot).attachments.map((a) => [a.name, a]));
         for (const item of items) byName.set(item.name, item);
         patchDraft(state, bot, { attachments: [...byName.values()].slice(0, 20), fileError: "" });
-        if (state.draftBotId === bot) state.plusOpen = false;
+        if (draftKey(state.draftBotId, state.draftProject) === bot) state.plusOpen = false;
       },
       removeAttachment(state, bot: string, name: string) {
         patchDraft(state, bot, { attachments: draftFor(state, bot).attachments.filter((a) => a.name !== name) });

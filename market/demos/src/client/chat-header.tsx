@@ -14,7 +14,7 @@ import {
   draftActions,
   outcomeErrorMessage,
 } from "./shared.ts";
-import type { ChatUiState, DemosUiActions } from "./store.ts";
+import { type ChatUiState, type DemosUiActions, personalLearning } from "./store.ts";
 
 interface HeaderProps {
   readonly home: boolean;
@@ -51,6 +51,8 @@ export function ChatHeader({
 }: HeaderProps): ReactNode {
   const share = useRef<HTMLFieldSetElement>(null);
   const activeBotTitle = botTitleOf(snap.activeBot, t);
+  const learning = personalLearning(snap);
+  const project = learning?.projects.find((item) => item.id === learning.current);
   const reference =
     ui.drawerOpen && ui.drawerTab === "canvas" && ui.canvasJobId && ui.canvasDeliverableId
       ? { job: ui.canvasJobId, deliverableId: ui.canvasDeliverableId }
@@ -107,12 +109,20 @@ export function ChatHeader({
         data-tone={agentToneOf(snap.activeBot)}
         aria-expanded={ui.drawerOpen && ui.drawerTab !== "canvas"}
         onClick={() =>
-          uiActions.setDrawerOpen(!ui.drawerOpen || ui.drawerTab === "canvas", ui.drawerTab === "canvas" ? "activity" : ui.drawerTab)
+          uiActions.setDrawerOpen(
+            !ui.drawerOpen || ui.drawerTab === "canvas",
+            project ? "learning" : ui.drawerTab === "canvas" ? "activity" : ui.drawerTab,
+          )
         }
       >
         <BotAvatar bot={snap.activeBot} className="dm-capsule-bot-svg" />
         <span dir="auto" className="dm-capsule-name">
           {activeBotTitle}
+          {project ? (
+            <span className="dm-capsule-project" dir="auto">
+              {project.title}
+            </span>
+          ) : null}
         </span>
         <span className="dm-capsule-arrow">
           <DrawerIcon icon="chevron" />

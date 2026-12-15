@@ -20438,6 +20438,129 @@
     },
     {
       "s": "Couldn’t confirm the change. If this request is still pending, cancel it and check Memories."
+    },
+    {
+      "s": "Learning"
+    },
+    {
+      "s": "Use section headings."
+    },
+    {
+      "s": "Split long paragraphs into shorter ones."
+    },
+    {
+      "s": "Quote the speaker."
+    },
+    {
+      "s": "This removes project links. Drafts and chats will stay."
+    },
+    {
+      "s": "Project Name"
+    },
+    {
+      "s": "Description (Optional)"
+    },
+    {
+      "s": "Delete Project"
+    },
+    {
+      "s": "New Project"
+    },
+    {
+      "s": "Edit Project"
+    },
+    {
+      "s": "Edit"
+    },
+    {
+      "s": "No Project"
+    },
+    {
+      "s": "Linked"
+    },
+    {
+      "s": "Example"
+    },
+    {
+      "s": "Included"
+    },
+    {
+      "s": "Unlink Draft"
+    },
+    {
+      "s": "Link Draft"
+    },
+    {
+      "s": "Set Example"
+    },
+    {
+      "s": "Exclude"
+    },
+    {
+      "s": "Include"
+    },
+    {
+      "s": "Settings changed. Check them and try again."
+    },
+    {
+      "s": "Couldn’t refresh drafts."
+    },
+    {
+      "s": "Couldn’t save changes. Try again."
+    },
+    {
+      "s": "This Bot"
+    },
+    {
+      "s": "Review Edits"
+    },
+    {
+      "s": "How It Works"
+    },
+    {
+      "s": "Selected drafts are reviewed on this device. This Bot suggests a style after similar edits to two drafts or a single example you choose."
+    },
+    {
+      "s": "Project Style"
+    },
+    {
+      "s": "Personal Style"
+    },
+    {
+      "s": "Undo"
+    },
+    {
+      "s": "Next Draft"
+    },
+    {
+      "s": "Cancel Trial"
+    },
+    {
+      "s": "Disable"
+    },
+    {
+      "s": "Project Suggestions"
+    },
+    {
+      "s": "Personal Suggestions"
+    },
+    {
+      "s": "Sources"
+    },
+    {
+      "s": "Try Once"
+    },
+    {
+      "s": "Always Use"
+    },
+    {
+      "s": "Post Drafts"
+    },
+    {
+      "s": "Refresh"
+    },
+    {
+      "s": "No event drafts in Post."
     }
   ]
 }
