@@ -2350,6 +2350,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     "say-pass",
     "say-private",
     "say-styles",
+    "project-styles",
     "styles",
     "approve-pass",
     "steer-pass",
@@ -2410,6 +2411,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         createBuiltinTools({ storage, store, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }),
       );
       const articlePrompts: string[] = [];
+      let translations = 0;
       const brief = "Explain the idea. For this draft, begin with a question.";
       if (personal) {
         const scope = { city: CITY, owner: RESIDENT, bot: "pol" };
@@ -2457,7 +2459,10 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           async chat(req) {
             const answer = { text: "Queued.", tokens: 20, model: "editor", cut: false };
             if (req.slot === "fast") {
-              expect(JSON.stringify(req.messages)).not.toMatch(/Preferred opening|Private user fact|Private title/);
+              translations++;
+              expect(JSON.stringify(req.messages)).not.toMatch(
+                /Preferred opening|Private user fact|Private title|section headings|Prefer short paragraphs|exact, attributable|Private project/,
+              );
               const thai = JSON.stringify(req.messages).includes("目标语言：th");
               return {
                 ...answer,
@@ -2553,6 +2558,14 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           plugins: ["archive", "post", "events"],
           uses: ["blobs", "vision", "records"],
           ...(personal ? { bot: "pol", owner: RESIDENT } : {}),
+          ...(mode === "project-styles"
+            ? {
+                id: "dmp_" + "1".repeat(24) + "_" + "a".repeat(64),
+                continueBot: false,
+                projectContext: JSON.stringify({ id: "1".repeat(24), title: "Private project", tasks: [] }),
+                articleStyles: ["example", "quotes", "short-paragraphs"],
+              }
+            : {}),
           ...(["styles", "pass", "steer-pass", "start-pass", "approve-pass"].includes(mode)
             ? { articleStyles: ["question", "headings", "quotes"] }
             : {}),
@@ -2616,7 +2629,13 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         if (mode === "child-pass") expect(articlePrompts.length).toBeGreaterThan(1);
         for (const [index, prompt] of articlePrompts.entries()) {
           expect(prompt).not.toMatch(/Private user fact|Private title|Private skill|Open with a speaker example/);
-          if (mode === "styles" || mode === "say-styles") {
+          expect(prompt).not.toContain("Private project");
+          if (mode === "project-styles") {
+            expect(prompt).toContain("an example from the speaker");
+            expect(prompt).toContain("exact, attributable");
+            expect(prompt).toContain("short paragraphs");
+            expect(prompt).toContain("current brief takes precedence");
+          } else if (mode === "styles" || mode === "say-styles") {
             expect(prompt).toContain(mode === "styles" ? "a question" : "the main idea");
             expect(prompt).toContain(mode === "styles" ? "section headings" : "short paragraphs");
             expect(prompt).not.toContain("an example from the speaker");
@@ -2639,7 +2658,12 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           article: { language: "zh-Hans", subtitleLanguages: ["en", "th"] },
           recap: { event, reviewOnly: true },
         });
-        expect(store.getBotHead(CITY, RESIDENT, "pol")?.homeJobId).toEqual(job);
+        if (["styles", "project-styles", "private", "revoked"].includes(mode)) {
+          expect(articlePrompts).toHaveLength(2);
+          expect(translations).toBe(2);
+          expect(store.recapHistory(CITY, RESIDENT)).toHaveLength(1);
+        }
+        expect(store.getBotHead(CITY, RESIDENT, "pol")?.homeJobId).toEqual(mode === "project-styles" ? undefined : job);
         return;
       }
       expect(res?.result?.staged?.deckPath).toBe("/workspace/inputs/deck.pptx");

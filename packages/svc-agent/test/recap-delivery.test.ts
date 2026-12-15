@@ -37,6 +37,12 @@ const receipt = (body: unknown) => ({
   createdAt: 1,
   body: JSON.stringify(body),
 });
+test("a requested quotation cannot turn editorial paraphrase into a speaker quote", () => {
+  const quotation = { ...final, text: "How do I join and get a free ticket?" };
+  expect(() => submit(article([intro, middle, quotation]))).toThrow(/quote|quotation|verbatim|recording/i);
+  expect(submit(article([intro, middle, final])).blocks[2]).toMatchObject({ kind: "quote", text: final.text });
+});
+
 test("recording gaps require unique matching speech on both sides before using another take", () => {
   const gaps = recordingBreaks([
     { t0: 0, dur: 10000 },

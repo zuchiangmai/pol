@@ -724,6 +724,8 @@ test.each(["keep", "apply"] as const)("verifies actual images and resolves a per
     data: { id: draft1.id, recapJob: "updated", recapVersion: revisedId, lang: "zh-Hans" },
   });
   expect(snapshot().revisions).toHaveLength(0);
+  await receive("updated");
+  expect(snapshot().revisions).toHaveLength(0);
   expect(drafts().map((d) => d.title)).toEqual([choice === "apply" ? "Revision" : "My edit"]);
   expect(drafts()[0]?.targets).toEqual([]);
   expect(drafts()[0]?.scheduledAt).toBeUndefined();
