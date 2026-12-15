@@ -632,6 +632,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       async approve(input, ctx) {
         const asker = requireAsker(ctx.asker);
         return runner.approve(asker, {
+          delegated: ctx.holder !== undefined || ctx.cap !== undefined,
           job: input.job,
           callId: input.callId,
           allow: input.allow,
@@ -642,6 +643,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const asker = requireAsker(ctx.asker);
         const attachments = parseInputAttachments(input.attachments);
         return runner.sayChat(asker, input.job, input.text, {
+          delegated: ctx.holder !== undefined || ctx.cap !== undefined,
           ...(input.uiLang && { uiLang: input.uiLang }),
           ...(attachments ? { attachments } : {}),
           ...(input.soul !== undefined ? { soul: input.soul } : {}),
@@ -694,6 +696,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       async restore(input, ctx) {
         const asker = requireAsker(ctx.asker);
         return runner.restore(asker, {
+          delegated: ctx.holder !== undefined || ctx.cap !== undefined,
           job: input.job,
           seq: Number(input.seq),
           ...(input.ask !== undefined ? { ask: input.ask } : {}),

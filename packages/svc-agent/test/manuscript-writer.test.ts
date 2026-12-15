@@ -2342,7 +2342,19 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(prepared?.attachments.some((a) => a.name === "deck.pptx" && a.cid === pptx.cid)).toBe(true);
   });
 
-  test.each(["stage", "private", "revoked", "pass"])(
+  test.each([
+    "stage",
+    "private",
+    "revoked",
+    "pass",
+    "say-pass",
+    "say-private",
+    "approve-pass",
+    "steer-pass",
+    "start-pass",
+    "child-pass",
+    "restore-pass",
+  ])(
     "event_materials stages deck, photos and transcript, applying only the current owner's approved article opening (%s)",
     async (mode) => {
       const personal = mode !== "stage";
@@ -2424,6 +2436,10 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         store.saveMemory({ ...scope, origin: "owner", kind: "article", owner: CITY, text: "Open with the main idea.", now: now() });
         if (mode === "revoked") expect(store.deleteMemory(CITY, RESIDENT, "pol", opening.id)).toBe(true);
       }
+      const owner = { asker: RESIDENT, to: CITY };
+      const pass = { ...owner, holder: "guest", cap: "guest-pass" };
+      const followUp = mode.startsWith("say-") || mode === "restore-pass";
+      const confirm = mode === "approve-pass" || mode === "steer-pass" || mode === "start-pass";
       let step = 0;
       const { runner, provider, gate } = agentProvider({
         config,
@@ -2448,6 +2464,9 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
             }
             if (personal && req.messages.some((m) => m.role === "system" && String(m.content).includes("exactly one illustrated"))) {
               articlePrompts.push(JSON.stringify(req.messages));
+              if (mode === "child-pass" && articlePrompts.length === 1) {
+                await provider.call("say", { job: req.user, text: "Finish the article" }, pass);
+              }
               if (store.recapHistory(CITY, RESIDENT).some((h) => store.getJob(h.job)?.deliverables.length)) return answer;
               const blocks = [
                 { kind: "paragraph", text: "比起固定的坐姿，定时换个姿势更重要。" },
@@ -2472,8 +2491,15 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
                 ],
               };
             }
+            if (followUp && !req.messages.some((m) => String(m.content).includes("New private Post"))) return answer;
             step += 1;
-            if (step === 1) {
+            if (confirm && step === 1) {
+              return {
+                ...answer,
+                calls: [{ id: "ready", type: "function", function: { name: "ask_owner", arguments: '{"prompt":"Continue?"}' } }],
+              };
+            }
+            if (step === (confirm ? 2 : 1)) {
               return {
                 text: "Staging materials",
                 tokens: 50,
@@ -2526,13 +2552,38 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           uses: ["blobs", "vision", "records"],
           ...(personal ? { bot: "pol", owner: RESIDENT } : {}),
         },
-        { asker: RESIDENT, to: CITY, ...(mode === "pass" && { holder: "guest", cap: "guest-pass" }) },
+        mode === "pass" ? pass : owner,
       );
+      if (typeof job !== "string") throw new Error("Missing job");
       await runner.drain();
+      if (mode === "say-private") {
+        await provider.call("say", { job, text: "Summarize the event" }, pass);
+        await runner.drain();
+      }
+      if (mode === "restore-pass") {
+        const snapshot = runner.checkpointsList(RESIDENT, job).checkpoints.at(-1);
+        if (!snapshot) throw new Error("Missing checkpoint");
+        await provider.call("restore", { job, seq: snapshot.seq, ask: "New private Post" }, pass);
+        await runner.drain();
+      } else if (followUp) {
+        await provider.call("say", { job, text: "New private Post" }, mode === "say-pass" ? pass : owner);
+        await runner.drain();
+      }
+      if (confirm) {
+        if (mode === "steer-pass") await provider.call("say", { job, text: "Use the slides" }, pass);
+        if (mode === "start-pass") {
+          const home = { bot: "pol", owner: RESIDENT, continueBot: true };
+          expect(await provider.call("start", { ...home, ask: "Use the slides" }, pass)).toMatchObject({ job });
+          expect(await provider.call("start", { ...home, ask: "Check the facts" }, owner)).toMatchObject({ job });
+        }
+        await provider.call("approve", { job, callId: "ready", allow: true, input: "Yes" }, mode === "approve-pass" ? pass : owner);
+        await runner.drain();
+      }
       const res = store
         .eventsAfter(String(job), 0)
         .filter((e) => e.kind === "tool_result")
-        .map((e) => JSON.parse(e.data))[0];
+        .map((e) => JSON.parse(e.data))
+        .find((entry) => entry.tool === "event_materials");
       if (personal) {
         expect(res?.result?.draft?.job, JSON.stringify(res)).toBeTruthy();
         const child = store.getJob(res.result.draft.job);
@@ -2553,9 +2604,10 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         expect(existsSync(join(articleVm.workspace, ".pol", "bot-skills", "secret", "SKILL.md"))).toBe(false);
         expect(articlePrompts.length).toBeGreaterThan(0);
         expect(articlePrompts[0]).toContain(brief);
-        for (const prompt of articlePrompts) {
+        if (mode === "child-pass") expect(articlePrompts.length).toBeGreaterThan(1);
+        for (const [index, prompt] of articlePrompts.entries()) {
           expect(prompt).not.toMatch(/Private user fact|Private title|Private skill|Open with a speaker example/);
-          if (mode === "private") {
+          if (mode === "private" || mode === "say-private" || (mode === "child-pass" && index === 0)) {
             expect(prompt).toContain("Preferred opening");
             expect(prompt).toContain("an example from the speaker");
             expect(prompt).toContain("current brief takes precedence");
