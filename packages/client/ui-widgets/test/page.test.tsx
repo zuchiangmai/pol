@@ -273,6 +273,7 @@ test("Cards leaves the header to the city and identity plugins and shows persona
   const widgets: AppTree[] = [{ key: "weather#0", plugin: "weather", view: v("p", { class: "weather" }, "晴") }];
   const box = await draw({ widgets });
   expect(box.querySelector("#desk .top > [data-factory='city.button'] + .me-slot > [data-factory='identity.button']")).not.toBeNull();
+  expect(box.querySelector(".me-slot > [data-factory='city.search']")).not.toBeNull();
   expect(box.querySelector("#desk .widgets .weather")?.textContent).toBe("晴");
   act(() => root?.unmount());
   root = undefined;
@@ -280,6 +281,7 @@ test("Cards leaves the header to the city and identity plugins and shows persona
   const visitor = await draw({ me: undefined, widgets });
   expect(visitor.querySelector("#desk .widgets")).toBeNull();
   expect(visitor.querySelector(".me-slot > [data-factory='identity.button']")).not.toBeNull();
+  expect(visitor.querySelector(".me-slot > [data-factory='city.search']")).not.toBeNull();
   expect(visitor.querySelector(".me-slot button")).toBeNull();
 });
 
@@ -434,6 +436,7 @@ test("holding the home edits it: 完成 and ＋ stand in the top, a widget is ta
   expect(archive()?.hasAttribute("inert")).toBe(true);
   expect(box.querySelector(".card-place .card-face")?.hasAttribute("inert")).toBe(true);
   expect(box.querySelector("[data-factory='city.button']")).toBeNull();
+  expect(box.querySelector("[data-factory='city.search']")).toBeNull();
   expect(box.querySelector("[data-factory='identity.button']")).toBeNull();
   expect(box.querySelector(".top .done-btn")?.textContent).toBe("完成");
   expect(box.querySelector(".top .add-widget")?.getAttribute("aria-label")).toBe("添加小组件");
@@ -470,6 +473,7 @@ test("holding the home edits it: 完成 and ＋ stand in the top, a widget is ta
   await act(async () => (box.querySelector(".top .done-btn") as HTMLButtonElement).click());
   expect(ui.getSnapshot().editing).toBe(false);
   expect(box.querySelector("[data-factory='city.button']")).not.toBeNull();
+  expect(box.querySelector("[data-factory='city.search']")).not.toBeNull();
   expect(archive()?.hasAttribute("inert")).toBe(false);
 });
 
@@ -908,7 +912,7 @@ test("on a computer the menu of a page or a widget edits the home: a bar to add 
   expect(titles()).toEqual(["第 1 页：活动", "第 2 页：我的一页"]);
   expect(box.querySelector(".shelf-empty")?.textContent).toBe("这一页还空着在这里按右键，添加小组件");
   expect(box.querySelector(".edit-bar")).toBeNull();
-  expect(box.querySelector(".me-slot")?.childElementCount).toBe(1);
+  expect(box.querySelector(".me-slot > [data-factory='city.search'] + [data-factory='identity.button']")).not.toBeNull();
   expect(box.querySelector(".remove-page")).toBeNull();
 
   expect(await menuOf(box.querySelector(".shelf") as Element)).toEqual(["添加小组件", "编辑主页", "加一页"]);

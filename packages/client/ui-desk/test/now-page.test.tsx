@@ -113,8 +113,9 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
   return box;
 }
 
-test("Now leaves account controls to the mounted identity plugin", async () => {
+test("Now shows global search beside the account controls", async () => {
   const box = await draw({});
+  expect(box.querySelector(".nw-me > [data-factory='city.search']")).not.toBeNull();
   expect(box.querySelector(".nw-me > [data-factory='identity.button']")).not.toBeNull();
 });
 
