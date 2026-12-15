@@ -51,6 +51,7 @@ const relationFields = {
 
 interface PostCommandOps {
   readStudio(): Promise<PostSnapshot>;
+  matchesRecap?(draft: PostDraft, job: string, version: string): boolean;
   createDraft(
     initialText?: string | readonly string[],
     scheduledAt?: number,
@@ -172,6 +173,10 @@ const segmentSchema = s.object({
 });
 
 const draftFormatSchema = s.oneOf("short", "article");
+const recapCheck = {
+  recapJob: s.optional(s.doc(s.text(160), "Require the current personal delivery job and its recapVersion, with no unresolved revision")),
+  recapVersion: s.optional(s.doc(s.text(64), "Source recap ID paired with recapJob")),
+};
 
 const articleBlockSchema = s.object({
   id: s.string(120),
@@ -547,13 +552,16 @@ export function postCommands(ops: PostCommandOps) {
       effect: "read",
       args: s.object({
         id: s.doc(s.text(128), "Draft short code or ID"),
+        ...recapCheck,
         limit: LIMIT_ARG,
         cursor: CURSOR_ARG,
       }),
       ret: s.object({
         id: s.string(),
         code: s.string(),
+        ...recapCheck,
         format: s.optional(draftFormatSchema),
+        lang: s.optional(s.string(35)),
         title: s.optional(s.string()),
         lead: s.optional(s.string()),
         blocks: s.optional(s.array(articleBlockSchema)),
@@ -574,8 +582,13 @@ export function postCommands(ops: PostCommandOps) {
         nextCursor: s.optional(s.string()),
       }),
       errs: { not_found: "Couldn’t find this draft." },
-      run: ({ id, limit, cursor }) =>
+      run: ({ id, limit, cursor, recapJob, recapVersion }) =>
         withDraft(id, "Run post.list to inspect draft IDs, then retry post.show.", async (draft, code) => {
+          if (
+            (recapJob !== undefined || recapVersion !== undefined) &&
+            (!recapJob || !recapVersion || id !== draft.id || !ops.matchesRecap?.(draft, recapJob, recapVersion))
+          )
+            return notFoundDraft();
           const lengths = [
             draft.segments.length,
             draft.targets.length,
@@ -587,6 +600,7 @@ export function postCommands(ops: PostCommandOps) {
             ok: true,
             data: {
               ...draft,
+              ...(recapJob && recapVersion ? { recapJob, recapVersion } : {}),
               code,
               ...(win.active
                 ? {

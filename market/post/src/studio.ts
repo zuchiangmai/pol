@@ -106,7 +106,15 @@ import {
   storedDraft,
   storedReplyCache,
 } from "./pod-store.ts";
-import { clearOldDeliveries, recapInbox, recapReceipts, visibleDrafts, visibleRecordings, visibleRevisions } from "./recap-inbox.ts";
+import {
+  clearOldDeliveries,
+  matchesPersonalRecap,
+  recapInbox,
+  recapReceipts,
+  visibleDrafts,
+  visibleRecordings,
+  visibleRevisions,
+} from "./recap-inbox.ts";
 import {
   Grants,
   Notes,
@@ -1475,6 +1483,10 @@ export function postStudio(ctx: PostCtx): PostModel {
 
   const commands = postCommands({
     readStudio,
+    matchesRecap(draft, job, version) {
+      const { drafts, recaps } = localCell.getSnapshot();
+      return alive && drafts.includes(draft) && matchesPersonalRecap(draft, recaps, ctx.city.now(), job, version);
+    },
     async createDraft(initial = "", scheduledAt, targets, relations = {}) {
       await loaded;
       const snap = localCell.getSnapshot();

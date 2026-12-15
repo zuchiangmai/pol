@@ -626,6 +626,60 @@ test("rechecks the saved personal article, updates its photos and retains an edi
   device.dispose();
 });
 
+test("a guarded Post read requires the viewer’s own settled receipt even for a coordinator", async () => {
+  const personal = { owner: me, city, viewer: me, version: id, job: "current", retries: ["previous"] };
+  const receipts = [
+    personal,
+    { ...personal, owner: city },
+    { ...personal, city: "did:zu:elsewhere" },
+    { ...personal, viewer: "did:zu:elsewhere" },
+    { ...personal, pending: true },
+  ].map((receipt, i) => ({ ...receipt, recap: `a${i}`.repeat(16) }));
+  const key = (recap: string) => `recap-${recap}-en`;
+  const device = start(
+    {
+      ...postApp,
+      apply(ctx: PostCtx) {
+        for (const receipt of receipts) {
+          void ctx.data.write("post/slot", `recap-${receipt.recap}`, receipt);
+          void ctx.data.write("post/draft", key(receipt.recap), {
+            id: key(receipt.recap),
+            format: "article",
+            lang: "en",
+            title: "A title",
+            updatedAt: now,
+            caption: "",
+            tag: "",
+            channel: "",
+            insDark: false,
+            pinned: false,
+            segments: [],
+            targets: [],
+            from,
+          });
+        }
+        postApp.apply(ctx);
+      },
+    },
+    { city, me, now, roles: ["coordinator"], offline: true },
+  );
+  try {
+    await device.settle();
+    const { show } = device.model<PostModel>("post").commands;
+    const request = { id: key("a0".repeat(16)), recapJob: "current", recapVersion: id };
+    const missing = { ok: false, error: { code: "not_found" } };
+    expect(await show.run(request)).toMatchObject({ ok: true, data: { ...request, lang: "en" } });
+    expect(await show.run({ ...request, recapJob: "previous" })).toMatchObject(missing);
+    expect(await show.run({ ...request, recapVersion: "dd".repeat(16) })).toMatchObject(missing);
+    expect(await show.run({ id: request.id, recapJob: "current" })).toMatchObject(missing);
+    expect(await show.run({ id: request.id, recapVersion: id })).toMatchObject(missing);
+    expect(await show.run({ id: key("a1".repeat(16)) })).toMatchObject({ ok: true });
+    for (const r of receipts.slice(1)) expect(await show.run({ ...request, id: key(r.recap) })).toMatchObject(missing);
+  } finally {
+    device.dispose();
+  }
+});
+
 test.each(["keep", "apply"] as const)("verifies actual images and resolves a personal revision only by choice (%s)", async (choice) => {
   const { device, model, drafts, snapshot } = editorial(async (method, input) => {
     if (method !== "get") return method === "list" ? { jobs: [] } : { routines: [] };
@@ -657,9 +711,18 @@ test.each(["keep", "apply"] as const)("verifies actual images and resolves a per
   const proposal = snapshot().revisions?.[0];
   if (!proposal) throw new Error("No revision to review");
   expect(proposal.proposed.title).toBe("Revision");
+  const read = (recapJob: string, recapVersion: string) => model.commands.show.run({ id: draft1.id, recapJob, recapVersion });
+  const revisedId = "ab".repeat(16);
+  expect(await read("updated", revisedId)).toMatchObject({ ok: false, error: { code: "not_found" } });
+  expect(await read("start", id)).toMatchObject({ ok: false, error: { code: "not_found" } });
   const choose = (base: string) => model.commands.syncRecaps.run({ job: "updated", decision: { choice, base } });
   expect((await choose("stale")).ok).toBe(false);
   expect(await choose(proposal.base)).toEqual(first);
+  expect(await read("start", id)).toMatchObject({ ok: false, error: { code: "not_found" } });
+  expect(await read("updated", revisedId)).toMatchObject({
+    ok: true,
+    data: { id: draft1.id, recapJob: "updated", recapVersion: revisedId, lang: "zh-Hans" },
+  });
   expect(snapshot().revisions).toHaveLength(0);
   expect(drafts().map((d) => d.title)).toEqual([choice === "apply" ? "Revision" : "My edit"]);
   expect(drafts()[0]?.targets).toEqual([]);
