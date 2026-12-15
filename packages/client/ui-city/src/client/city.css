@@ -1339,6 +1339,9 @@ div.city-pick.on {
   font: 500 11px / 1.2 var(--ui-font-mono);
   cursor: pointer;
 }
+.city-cmd-esc span:last-child {
+  display: none;
+}
 .city-cmd-esc:hover {
   color: var(--ui-ink);
 }
@@ -1459,6 +1462,24 @@ div.city-pick.on {
   }
   .city-cmd-input {
     font-size: 16px;
+  }
+  .city-cmd-foot[data-idle],
+  .city-cmd-foot .city-cmd-kbd,
+  .city-cmd-esc span:first-child {
+    display: none;
+  }
+  .city-cmd-esc {
+    min-height: 42px;
+    border: 0;
+    background: transparent;
+    font: 500 14px / 1.4 var(--ui-font);
+    color: var(--ui-accent);
+  }
+  .city-cmd-esc span:last-child {
+    display: inline;
+  }
+  .city-cmd-head {
+    padding-block: 6px;
   }
   .city-cmd-filters button {
     min-height: 36px;

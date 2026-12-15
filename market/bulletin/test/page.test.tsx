@@ -141,3 +141,26 @@ test("new words come with a new t, and the page is not drawn anew: what is typed
   expect(area.value).toBe("写了一半");
   await applyLanguages(["zh-Hans"]);
 });
+
+test("notice links focus the matching item and react to a second search on the same board", () => {
+  const panel = cell({
+    activePanelId: null,
+    app: null,
+    rest: "",
+    missing: null,
+    path: "/bulletin",
+    search: "?notice=did%3Azu%3Aada~2",
+    hash: "",
+    from: undefined,
+    move: 1,
+    moved: true,
+    y: 0,
+  });
+  const { box } = draw(cell(board([notice(1), notice(2)])), { usePanelInfo: hookOf(panel) });
+  const target = () => box.querySelector('.bb-note[aria-current="true"] p')?.textContent;
+  expect(target()).toBe("告示2");
+  act(() => panel.set({ ...panel.getSnapshot(), search: "?notice=did%3Azu%3Aada~1", move: 2 }));
+  expect(target()).toBe("告示1");
+  act(() => panel.set({ ...panel.getSnapshot(), search: "?notice=removed", move: 3 }));
+  expect(target()).toBeUndefined();
+});

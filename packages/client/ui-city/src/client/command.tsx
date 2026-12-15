@@ -138,6 +138,7 @@ export function CommandPaletteView({
   useCommandOpen,
   useMe,
   searchBus,
+  chatHome,
   useSwitchApps,
   useCity,
   usePanelInfo,
@@ -213,9 +214,9 @@ export function CommandPaletteView({
       choices.push({
         key: app.id + ":" + item.path,
         title: item.title,
-        source: item.draft ? t("Draft") : app.title,
-        detail: [date, item.detail].filter(Boolean).join(" · "),
-        path: item.path,
+        source: item.draft ? t("Draft") : item.bot || app.title,
+        detail: [item.mine ? t("You") : "", date, item.detail].filter(Boolean).join(" · "),
+        path: app.name === "demos" && chatHome?.() && path === "/" ? "/" + item.path.slice(app.path.length) : item.path,
         picture: { app: { icon: app.icon, color: app.color } },
         terms: "",
       });
@@ -298,7 +299,8 @@ export function CommandPaletteView({
           onKeyDown={onKeyDown}
         />
         <button type="button" className="city-cmd-esc" onClick={close}>
-          Esc
+          <span>Esc</span>
+          <span>{t("Cancel")}</span>
         </button>
       </div>
       {(term || scope) && sources.length > 0 ? (
@@ -374,7 +376,7 @@ export function CommandPaletteView({
           })
         )}
       </div>
-      <div className="city-cmd-foot">
+      <div className="city-cmd-foot" data-idle={!pending && !failed.length ? "" : undefined}>
         <span role="status">
           {pending
             ? t("Searching…")

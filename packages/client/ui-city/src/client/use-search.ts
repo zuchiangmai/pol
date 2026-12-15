@@ -43,13 +43,15 @@ export function useCitySearch(
   const [response, setResponse] = useState<{ request: typeof request; batches: readonly Batch[] }>();
 
   useEffect(() => {
+    setResponse(undefined);
     if (!request.targets.length) return;
     let stopped = false;
+    const pending = new Set(request.targets);
     const timer = setTimeout(() => {
       const bus = searchBus();
       for (const app of request.targets) {
         const finish = (matches: Match[] | undefined): void => {
-          if (stopped) return;
+          if (stopped || !pending.delete(app)) return;
           setResponse((previous) => ({
             request,
             batches: [...(previous?.request === request ? previous.batches : []), { app, matches }],
@@ -59,8 +61,15 @@ export function useCitySearch(
         else finish(undefined);
       }
     }, 160);
+    const deadline = setTimeout(() => {
+      if (!pending.size) return;
+      const missing = [...pending].map((app) => ({ app, matches: undefined }));
+      pending.clear();
+      setResponse((previous) => ({ request, batches: [...(previous?.request === request ? previous.batches : []), ...missing] }));
+    }, 6000);
     return () => {
       stopped = true;
+      clearTimeout(deadline);
       clearTimeout(timer);
     };
   }, [request, searchBus]);

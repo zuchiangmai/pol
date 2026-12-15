@@ -164,6 +164,7 @@ export interface CitySheetUi {
 }
 
 export interface CommandPaletteFace {
+  readonly chatHome?: () => boolean;
   readonly searchBus: () => AppCommandBus | undefined;
   readonly hooks: {
     readonly commandOpen: Source<boolean>;

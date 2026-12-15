@@ -3,6 +3,7 @@ import { lang } from "@pol/locale/words";
 import { bindCommands, withSaid } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import type { DemosModel } from "../model.ts";
+import { onChatFind } from "./find-shortcut.ts";
 import { type DemosFace, DemosPage } from "./page.tsx";
 import type { EventMaterials } from "./shared.ts";
 import { demosUiStore } from "./store.ts";
@@ -45,27 +46,6 @@ function materialSource(ctx: Context) {
     }, "demos.archive");
   });
   return materials;
-}
-
-export function onChatFind(root: Element, open: () => void) {
-  const shortcut = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
-    if (event.key.toLowerCase() !== "f" || event.ctrlKey === event.metaKey || event.altKey || event.shiftKey) return;
-    if (
-      root.closest("[hidden], [inert], [aria-hidden=true]") ||
-      document.querySelector('dialog[open], [aria-modal="true"], [role="dialog"], [role="alertdialog"], [role="menu"]')
-    )
-      return;
-    const from = event.target instanceof Element ? event.target : document.activeElement;
-    if (from && from !== document.body) {
-      if (!root.contains(from)) return;
-      if (from.closest("input, textarea, select, [contenteditable]") && !from.matches(".dm-capsule-input, .dm-find input")) return;
-    }
-    event.preventDefault();
-    open();
-  };
-  window.addEventListener("keydown", shortcut);
-  return () => window.removeEventListener("keydown", shortcut);
 }
 
 export function apply(ctx: Context): void {

@@ -186,6 +186,7 @@ export function apply(ctx: Context): void {
     },
   });
   const commandFace: CommandPaletteFace = {
+    chatHome: () => ctx.get("theme", false)?.chosen() === "pol.agent",
     searchBus: () => ctx.get("commandBus", false) as AppCommandBus | undefined,
     hooks: { commandOpen, switchApps, navigation: ctx.layout.navigation },
     close: () => commandOpen.set(false),

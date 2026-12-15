@@ -171,6 +171,7 @@ export function ChatHeader({
                 {t("All Bots")}
               </button>
             )}
+            {reminders && option(t("Event Reminders"), reminders)}
             <button
               className="dm-popover-item"
               type="button"
@@ -183,7 +184,6 @@ export function ChatHeader({
               {t("Find in Chat")}
               <kbd>{/Mac|iPhone|iPad|iPod/i.test(navigator.platform) ? "⌘F" : "Ctrl+F"}</kbd>
             </button>
-            {reminders && option(t("Event Reminders"), reminders)}
             {draft || (activeForCurrentBot && !reference) ? option(t("Copy Markdown"), onShareCopyMarkdown) : null}
             {draft ? (
               <>

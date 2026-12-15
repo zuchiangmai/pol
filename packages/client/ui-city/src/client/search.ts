@@ -11,6 +11,8 @@ export interface Match {
   readonly detail?: string;
   readonly at?: number;
   readonly draft?: boolean;
+  readonly bot?: string;
+  readonly mine?: boolean;
 }
 
 export function canSearch(app: SwitchApp, me: string | undefined): app is SearchApp {
@@ -42,7 +44,7 @@ function segment(row: Row, key: string): string {
   return value === "." || value === ".." ? "" : encodeURIComponent(value);
 }
 
-export function excerpt(text: string, query: string): string {
+function excerpt(text: string, query: string): string {
   const start = Math.max(0, text.toLowerCase().indexOf(query.toLowerCase()) - 14);
   const end = start + Math.max(100, query.length + 20);
   return (start ? "…" : "") + text.slice(start, end).replace(/\s+/gu, " ").trim() + (end < text.length ? "…" : "");
@@ -86,7 +88,7 @@ function matches(app: SearchApp, query: string, data: Row, me: string | undefine
         if (code)
           hits.push({
             path: base + "/b/" + code,
-            title: field(r, "title") || text({ text: r.snippet }) || code,
+            title: field(r, "title") || excerpt(field(r, "snippet"), query) || code,
             detail: excerpt(field(r, "snippet") || field(r, "channelTitle"), query),
           });
       }
@@ -121,7 +123,13 @@ function matches(app: SearchApp, query: string, data: Row, me: string | undefine
         const key = segment(r, "key");
         const bot = segment(r, "bot");
         if (me && key && bot && text(r))
-          hits.push({ path: base + "?bot=" + bot + "&message=" + key, title: text(r), ...(typeof r.at === "number" ? { at: r.at } : {}) });
+          hits.push({
+            path: base + "?bot=" + bot + "&message=" + key,
+            title: text(r),
+            bot: field(r, "botName"),
+            mine: r.sender === "user",
+            ...(typeof r.at === "number" ? { at: r.at } : {}),
+          });
       }
   }
   return [...new Map(hits.map((hit) => [hit.path, hit])).values()];

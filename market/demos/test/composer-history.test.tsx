@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
 import { projectChat } from "../src/chat.ts";
 import { HomeComposer } from "../src/client/composer.tsx";
-import { onChatFind } from "../src/client/index.ts";
+import { onChatFind } from "../src/client/find-shortcut.ts";
 import { DemosPage } from "../src/client/page.tsx";
 import { demosUiStore, draftFor } from "../src/client/store.ts";
 import * as demos from "../src/index.ts";

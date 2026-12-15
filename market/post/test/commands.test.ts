@@ -156,6 +156,33 @@ test("cold-start headless post commands handle create, update, uploadMedia, sche
   dev.dispose();
 });
 
+test("local post search filters before pagination and finds text beyond the first draft preview", async () => {
+  const dev = start(postApp, {
+    me: "did:zu:writer",
+    city: "did:zu:city",
+    residents: ["did:zu:writer"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  try {
+    const { commands } = dev.model<PostModel>("post");
+    const long = await commands.create.run({ text: "A".repeat(640) + " Dinner 晚餐" });
+    expect(long.ok).toBe(true);
+    dev.tick(1000);
+    await commands.create.run({ text: "An unrelated note" });
+    const result = await commands.list.run({ query: " dinner 晚餐 ", limit: 1 });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.me).toBe("did:zu:writer");
+      expect(result.data.drafts.map((d) => d.text)).toEqual([expect.stringContaining("Dinner 晚餐")]);
+      expect(result.data.nextCursor).toBeUndefined();
+    }
+  } finally {
+    dev.dispose();
+  }
+});
+
 test("post read commands support cursor pagination across list, show, accounts, quotes, and deck chapters", async () => {
   const dev = start(postApp, {
     me: "did:zu:ada",
