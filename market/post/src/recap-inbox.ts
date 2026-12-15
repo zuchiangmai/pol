@@ -38,7 +38,49 @@ type Receipt = Infer<typeof Receipt>;
 type View = ReturnType<PostCtx["city"]["now"]>;
 
 export async function recapReceipts(data: PostCtx["data"]) {
-  return new Map((await Imports.list(data)).map(({ value }) => [value.recap, value]));
+  const receipts = await Imports.list(data);
+  return new Map(receipts.filter(({ key, value }) => key === `recap-${value.recap}`).map(({ value }) => [value.recap, value]));
+}
+
+export async function clearOldDeliveries(
+  ctx: PostCtx,
+  receipts: ReadonlyMap<string, Receipt>,
+  stored?: Awaited<ReturnType<typeof DraftStore.list>>,
+) {
+  const { me, did } = ctx.city.now();
+  let drafts = stored;
+  const removed = new Set<string>();
+  const cleared = new Set<string>();
+  if (!me || !did) return { removed, cleared };
+  const active = () => ctx.city.now().me === me && ctx.city.now().did === did;
+  for (const r of receipts.values()) {
+    if (r.version !== undefined || r.viewer !== me || r.city !== did || !/^[0-9a-f]{32}$/.test(r.recap)) continue;
+    if (r.owner && r.owner !== me && r.owner !== did) continue;
+    const prefix = `recap-${r.recap}-`;
+    let keep = false;
+    drafts ??= await DraftStore.list(ctx.data);
+    for (const { key, value: draft } of drafts) {
+      if (!key.startsWith(prefix) || key !== draft.id) continue;
+      if (draft.submitted || draft.withdrawn || draft.outcomes?.some((outcome) => outcome.state === "partial" || outcome.sent)) {
+        keep = true;
+        continue;
+      }
+      if (!active()) return { removed, cleared };
+      removed.add(draft.id);
+      try {
+        await ctx.data.remove(DraftStore.type, draft.id);
+      } catch {
+        keep = true;
+      }
+    }
+    if (!keep && active()) {
+      try {
+        await ctx.data.remove(Imports.type, `recap-${r.recap}`);
+        cleared.add(r.recap);
+      } catch {}
+    }
+  }
+  return { removed, cleared };
 }
 
 function visible(r: Receipt, view: View): boolean {

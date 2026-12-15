@@ -7,6 +7,7 @@ import { buildZuPostCityPayload } from "../src/client/zupost-bridge.ts";
 import * as postApp from "../src/index.ts";
 import type { PostModel, PostSnapshot } from "../src/model.ts";
 import { DraftStore, hydrateDraft, storedDraft } from "../src/pod-store.ts";
+import type { PostCtx } from "../src/studio.ts";
 import { drivePost } from "./cmd-driver.ts";
 
 const city = "did:zu:city";
@@ -74,6 +75,94 @@ function editorial(agent: FakeService, coordinator = false) {
   const snapshot = () => model.sources.studio.getSnapshot();
   return { device, model, snapshot, drafts: () => snapshot().drafts.filter((d) => d.id.startsWith("recap-")) };
 }
+
+test("reset removes only the viewer’s unpublished old deliveries, including edited and staged editions, offline", async () => {
+  const old = "a1".repeat(16);
+  const staged = "a2".repeat(16);
+  const fresh = "a3".repeat(16);
+  const foreign = "a4".repeat(16);
+  const elsewhere = "a5".repeat(16);
+  const delivered = "a6".repeat(16);
+  const unlinked = "a7".repeat(16);
+  const personal = "a8".repeat(16);
+  const legacy = { city, viewer: me, job: "old-job", owner: city };
+  const receipts = [
+    { ...legacy, recap: old },
+    { ...legacy, recap: staged, pending: true },
+    { ...legacy, recap: fresh, owner: me, version: fresh },
+    { ...legacy, recap: foreign, viewer: "did:zu:someone" },
+    { ...legacy, recap: elsewhere, city: "did:zu:elsewhere" },
+    { ...legacy, recap: delivered },
+    { ...legacy, recap: personal, owner: me },
+  ];
+  const key = (recap: string) => `recap-${recap}-en`;
+  const seed = (id: string, extra: ValueMap = {}) => ({
+    id,
+    format: "article",
+    title: "A title I edited by hand",
+    updatedAt: now,
+    caption: "",
+    tag: "",
+    channel: "",
+    insDark: false,
+    pinned: false,
+    segments: [],
+    targets: [],
+    from,
+    ...extra,
+  });
+  const direct = `demos-${"ab".repeat(16)}`;
+  const keep = [
+    seed("my-own"),
+    seed(key(fresh)),
+    seed(key(foreign)),
+    seed(key(elsewhere)),
+    seed(key(unlinked)),
+    seed(key(delivered), { submitted: true }),
+    seed(`recap-${delivered}-zh-Hans`, { outcomes: [{ state: "partial", sent: 1, platform: "x", account: "writer", owner: "me" }] }),
+  ];
+  const device = start(
+    {
+      ...postApp,
+      apply(ctx: PostCtx) {
+        for (const receipt of receipts) void ctx.data.write("post/slot", `recap-${receipt.recap}`, receipt);
+        void ctx.data.write("post/slot", "prefs", { times: ["16:00"] });
+        for (const item of [
+          ...keep,
+          seed(direct),
+          seed(key(personal)),
+          seed(key(old)),
+          seed(`recap-${old}-story`, { scheduledAt: now + 3000, submitted: false }),
+          seed(key(staged)),
+        ])
+          void ctx.data.write("post/draft", item.id, item);
+        postApp.apply(ctx);
+      },
+    },
+    { city, me, now, offline: true },
+  );
+  try {
+    const model = drivePost(device.model<PostModel>("post"));
+    await device.settle();
+    const drafts = async () => (await device.ctx.data.read("post/draft")).map((d) => d.key).sort();
+    const retained = keep.map((d) => d.id);
+    expect(await drafts()).toEqual([...retained, direct].sort());
+    expect((await device.ctx.data.read("post/slot")).map((r) => r.key).sort()).toEqual(
+      ["prefs", ...[fresh, foreign, elsewhere, delivered].map((k) => `recap-${k}`)].sort(),
+    );
+    const current = () => model.sources.studio.getSnapshot().drafts.map((d) => d.id);
+    expect(current()).toContain(key(fresh));
+    expect(current()).not.toContain(key(old));
+    expect(current()).toContain(direct);
+    await device.ctx.data.remove("post/draft", direct);
+    await model.commands.syncRecaps.run({});
+    expect(current()).not.toContain(direct);
+    expect(await drafts()).toEqual(retained.sort());
+    expect(device.records("post/note")).toEqual([]);
+  } finally {
+    device.dispose();
+  }
+});
 
 function checkBridge(snapshot: PostSnapshot) {
   const lead = `recap-${id}-zh-Hans`;
