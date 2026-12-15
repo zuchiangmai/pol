@@ -131,7 +131,7 @@ export function GardenCanvas({
                   </Button>
                 ) : (
                   <Button variant="primary" disabled={state.kind === "saving"} onClick={() => void save()}>
-                    {t("Save Draft")}
+                    {t("Save Draft", { $ctx: "Garden" })}
                   </Button>
                 )}
               </>

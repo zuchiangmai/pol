@@ -20410,6 +20410,10 @@
     },
     {
       "s": "Check your Garden draft and its files."
+    },
+    {
+      "s": "Save Draft",
+      "ctx": "Garden"
     }
   ]
 }
