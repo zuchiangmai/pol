@@ -1970,33 +1970,19 @@ export class AgentStore {
       });
 
       const article = !input.skill && input.origin === "owner" && input.kind === "article";
-      const opening = factRows.find((row) => row.origin === "owner" && row.kind === "article");
-      if (
-        !article &&
-        opening &&
-        opening.id !== requestedId &&
-        opening.topic.toLowerCase() === cleanTopic.toLowerCase() &&
-        opening.text === cleanText
-      ) {
-        throw new SvcFailure("conflict", "An article preference already uses this text.");
-      }
-      const current = article ? opening : undefined;
+      const pinned = new Map(factRows.filter((row) => row.origin === "owner" && row.kind !== "general").map((row) => [row.id, row.kind]));
+      const current = article ? factRows.find((row) => pinned.get(row.id) === "article") : undefined;
       if (current && requestedId && current.id !== requestedId) {
         throw new SvcFailure("conflict", "The article preference has changed.");
       }
       const explicitId = requestedId ?? current?.id;
-      if (
-        article &&
-        factRows.some(
-          (row) =>
-            row.origin === "owner" &&
-            row.id !== explicitId &&
-            row.topic.toLowerCase() === cleanTopic.toLowerCase() &&
-            row.text === cleanText,
-        )
-      ) {
-        throw new SvcFailure("conflict", "A personal memory already contains this preference.");
-      }
+      const canMatch = (id: string) => !pinned.has(id) || (input.origin === "owner" && pinned.get(id) === input.kind);
+      const conflict = factRows.some((row) => {
+        if (row.id === explicitId || row.topic.toLowerCase() !== cleanTopic.toLowerCase() || row.text !== cleanText) return false;
+        if (article) return row.origin === "owner";
+        return pinned.has(row.id) && (explicitId !== undefined || !canMatch(row.id));
+      });
+      if (conflict) throw new SvcFailure("conflict", "A personal memory already contains this preference.");
 
       if (input.skill) {
         const matchedSkill = explicitId
@@ -2091,7 +2077,6 @@ export class AgentStore {
         }
       }
 
-      const pinned = new Set(factRows.filter((row) => row.origin === "owner" && row.kind !== "general").map((row) => row.id));
       let targetId: string;
       const byExplicitIdx = explicitId ? entries.findIndex((e) => e.id === explicitId) : -1;
       if (byExplicitIdx >= 0) {
@@ -2131,7 +2116,9 @@ export class AgentStore {
           const fieldMatches = field
             ? entries
                 .map((e, idx) => ({ e, idx }))
-                .filter(({ e }) => e.topic.toLowerCase() === cleanTopic.toLowerCase() && e.text.toLowerCase().startsWith(field))
+                .filter(
+                  ({ e }) => canMatch(e.id) && e.topic.toLowerCase() === cleanTopic.toLowerCase() && e.text.toLowerCase().startsWith(field),
+                )
             : [];
           if (fieldMatches.length === 1 && fieldMatches[0]) {
             const matchIdx = fieldMatches[0].idx;

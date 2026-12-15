@@ -166,3 +166,21 @@ test("ordinary notes do not evict the confirmed opening when memory is full", ()
     store.close();
   }
 });
+
+test.each(["profile", "project"] as const)("plain saves cannot implicitly reclassify a %s entry by text or field name", (kind) => {
+  const store = new AgentStore(":memory:");
+  const note = { ...scope, topic: "Notes", text: "Name: Example", now: 1 };
+  try {
+    const first = store.saveMemory({ ...note, origin: "owner", kind });
+    for (const change of [{}, { id: "other" }, { topic: "NOTES" }]) {
+      expect(() => store.saveMemory({ ...note, ...change })).toThrow();
+      expect(() => store.saveMemory({ ...note, ...change, origin: "owner", kind: "general" })).toThrow();
+    }
+    const other = store.saveMemory({ ...note, text: "Name: Another", now: 2 });
+    expect(other.id).not.toBe(first.id);
+    expect(store.listMemories(scope.city, scope.owner, scope.bot)).toContainEqual(first);
+    expect(store.saveMemory({ ...note, origin: "owner", kind, now: 3 })).toMatchObject({ id: first.id, kind });
+  } finally {
+    store.close();
+  }
+});
