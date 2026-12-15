@@ -340,25 +340,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
         model: "eval-yield",
         async chat() {
           step += 1;
-          if (step === 1) {
-            return {
-              text: "",
-              calls: [
-                {
-                  id: `goal_${mode}`,
-                  type: "function",
-                  function: {
-                    name: "pol_declare_goal",
-                    arguments: JSON.stringify({ kind: "draft", expected: "post_article", count: 1 }),
-                  },
-                },
-              ],
-              model: "eval-yield",
-              tokens: 20,
-              cut: false,
-            };
-          }
-          if (mode === "verified" && step === 2) {
+          if (mode === "verified" && step === 1) {
             return {
               text: "",
               calls: [
@@ -382,7 +364,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
             };
           }
           return {
-            text: mode === "verified" ? "草稿已生成并可审阅。" : "我已经写好了草稿。",
+            text: mode === "verified" ? "草稿已生成并可审阅。" : "   ",
             model: "eval-yield",
             tokens: 20,
             cut: false,

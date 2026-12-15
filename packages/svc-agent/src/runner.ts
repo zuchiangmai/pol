@@ -21,7 +21,16 @@ import {
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { ARCHIVE_TEXT_LIMIT, RECAP_BOT, RECAP_TASK_PREFIX, type RecapSource, recapDelay, recapEditions, recapSource } from "@pol/app-kit";
+import {
+  ARCHIVE_TEXT_LIMIT,
+  hashCommandInput,
+  RECAP_BOT,
+  RECAP_TASK_PREFIX,
+  type RecapSource,
+  recapDelay,
+  recapEditions,
+  recapSource,
+} from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentJobState, AgentRoleId } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
@@ -91,7 +100,6 @@ import {
 } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { nextRecap, recapStillPublic, recapVersion } from "./recap-sources.ts";
-import { PublicationApproval } from "./receipts.ts";
 import { classifyRecordScope } from "./record-scope.ts";
 import { buildSystemPrompt, canAccessJob, parseAgentRole, recapRoutineContext, resolveJobOwner } from "./roles.ts";
 import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
@@ -100,13 +108,13 @@ import type { AgentEventRow, AgentJobRow, AgentStore, DeliverableItem, OwnerQues
 import {
   type AgentTool,
   buildProposedDraft,
+  CITY_PUBLISH_TOOLS,
   detectMediaMime,
   isPrivateRecordType,
   type SubagentRequest,
   type ToolRegistry,
   type ToolRunContext,
 } from "./tools.ts";
-import { CITY_PUBLISH_TOOLS, inputDigest, verifyDelivery } from "./verification.ts";
 import type { WorkspaceTransferServer } from "./workspace-transfer.ts";
 
 export type { AgentChatAnswer, AgentChatOptions, AgentChatRequest, AgentCompleter } from "./pi-models.ts";
@@ -116,7 +124,6 @@ const MAX_TOTAL_ATTACHMENT_BYTES = 32 * 1024 * 1024;
 const CAPACITY_BACKOFF_MS = [15_000, 30_000, 60_000, 120_000, 120_000] as const;
 const DEFERRED_CAPACITY_ERROR = "Waiting for a cloud computer. This task will start automatically.";
 const MID_RUN_CAPACITY_STOP = "The cloud computer stopped after work began. Review the task before continuing.";
-const AWAITING_DRAFT = "Waiting for a delegated draft.";
 
 const CODING_TOOL_NAMES = ["read", "write", "edit", "bash", "ls"] as const;
 
@@ -501,9 +508,6 @@ export class AgentRunner {
 
     const bootNow = this.now();
     this.store.recoverRunning(this.city, bootNow);
-    if (this.storage) {
-      this.store.receipts.reconcile(this.city, this.storage, bootNow);
-    }
     const queuedOnDisk = this.store.listQueuedJobs(this.city);
     for (const q of queuedOnDisk) {
       const current = this.store.getJob(q.id);
@@ -572,7 +576,19 @@ export class AgentRunner {
             callId,
             signalCallId,
             toolName,
-            decision: { allow, inputJson, approver, approvalId: callId },
+            decision: {
+              allow,
+              inputJson,
+              approver,
+              approvalId: callId,
+              ...(typeof reqData?.targetKey === "string" && reqData.targetKey !== "" ? { targetKey: reqData.targetKey } : {}),
+              ...(reqData?.priorCid === null
+                ? { priorCid: "" }
+                : typeof reqData?.priorCid === "string"
+                  ? { priorCid: reqData.priorCid }
+                  : {}),
+              ...(hadSteerWhileWaiting ? { stale: true } : {}),
+            },
             ...(typeof revText === "string" ? { revision: revText } : {}),
             ...(hadSteerWhileWaiting ? { hadSteerWhileWaiting: true } : {}),
           },
@@ -837,6 +853,9 @@ export class AgentRunner {
           kind: "approved" as const,
           callId,
           ...(approvedDecision.approver ? { approver: approvedDecision.approver } : {}),
+          ...(approvedDecision.targetKey ? { targetKey: approvedDecision.targetKey } : {}),
+          ...(approvedDecision.priorCid !== undefined ? { priorCid: approvedDecision.priorCid || null } : {}),
+          ...(approvedDecision.stale ? { stale: true } : {}),
         }
       : foreground
         ? { kind: "foreground" as const, callId }
@@ -844,11 +863,11 @@ export class AgentRunner {
     const site = this.getCitySite?.()?.trim();
     return {
       ...(billing ? { billing } : {}),
-      ...(job.taskId ? { taskScope: { jobId: job.id, taskId: job.taskId, version: job.taskVersion } } : {}),
       publication,
       city: this.city,
       ...(site ? { citySite: site } : {}),
       asker: job.asker,
+      payer: job.payer,
       owner: job.owner,
       ...(job.holder ? { holder: job.holder } : {}),
       ...(job.cap ? { cap: job.cap } : {}),
@@ -856,7 +875,7 @@ export class AgentRunner {
       role: job.role,
       store: this.store,
       jobId: job.id,
-      runKey: `${job.id}:${job.taskVersion}`,
+      runKey: `${job.id}:${job.taskId ?? ""}:${job.submittedEventSeq}`,
       signal: signal ?? new AbortController().signal,
       ...(job.plugins !== undefined ? { allowedPlugins: job.plugins } : {}),
       allowedTools,
@@ -1083,7 +1102,7 @@ export class AgentRunner {
               activeTurn.pendingYieldOutcome = { ok: false, text: reply };
               return undefined;
             }
-            const verdict = job.taskId ? this.checkDeliveryFor(job, job.taskId, reply) : { ok: true as const };
+            const verdict = this.checkDeliveryFor(job, reply);
             const text = recap && verdict.ok ? "Both drafts are ready for review." : reply;
             activeTurn.pendingYieldOutcome = { ok: verdict.ok, text };
             return undefined;
@@ -1317,7 +1336,7 @@ export class AgentRunner {
               return effectiveResult !== result ? effectiveResult : undefined;
             }
             if (activeTurn) {
-              const sig = `${call.name}:${inputDigest(call.arguments ?? {})}:${inputDigest(rawResultText)}`;
+              const sig = `${call.name}:${hashCommandInput({ args: call.arguments ?? {}, out: rawResultText })}`;
               if (activeTurn.toolRepeat?.sig === sig) {
                 activeTurn.toolRepeat.count += 1;
               } else {
@@ -1379,9 +1398,20 @@ export class AgentRunner {
             if (!job) return undefined;
             const argsObj = (asObject(info.args) ?? {}) as Record<string, unknown>;
 
+            let publishTargetKey: string | undefined;
+            let publishPriorCid: string | null | undefined;
             if (CITY_PUBLISH_TOOLS.has(info.toolName)) {
               if (!this.storage || !this.citySigner || !job.holder || !job.cap) {
                 return { block: JSON.stringify({ published: false, denied: true, error: "city signer or pass is unavailable" }) };
+              }
+              if (job.owner !== this.city || !this.isCoordinator(job.payer)) {
+                return {
+                  block: JSON.stringify({
+                    published: false,
+                    denied: true,
+                    error: "The requester no longer has permission to publish.",
+                  }),
+                };
               }
               const type = info.toolName === "publish_city_notice" ? "notice/post" : "arc/item";
               if (type === "notice/post") {
@@ -1409,47 +1439,41 @@ export class AgentRunner {
                   return { block: JSON.stringify({ published: false, error: "This item is too long. Review it before publishing." }) };
                 }
               }
-              const built =
-                type === "notice/post"
-                  ? buildNoticePublishRecord(
-                      {
-                        text: typeof argsObj.text === "string" ? argsObj.text : "",
-                        ...(typeof argsObj.title === "string" ? { title: argsObj.title } : {}),
-                        ...(argsObj.pinned === true ? { pinned: true } : {}),
-                        ...(typeof argsObj.key === "string" ? { key: argsObj.key } : {}),
-                        ...(job.bot ? { bot: job.bot } : {}),
-                        job: job.id,
-                      },
-                      { agent: job.holder, cap: job.cap },
-                    )
-                  : buildArchivePublishRecord(
-                      {
-                        title: typeof argsObj.title === "string" ? argsObj.title : "",
-                        ...(typeof argsObj.kind === "string" ? { kind: argsObj.kind } : {}),
-                        ...(typeof argsObj.text === "string" ? { text: argsObj.text } : {}),
-                        ...(typeof argsObj.url === "string" ? { url: argsObj.url } : {}),
-                        ...(typeof argsObj.about === "string" ? { about: argsObj.about } : {}),
-                        ...(typeof argsObj.desc === "string" ? { desc: argsObj.desc } : {}),
-                        ...(Array.isArray(argsObj.tags) ? { tags: argsObj.tags.filter((t): t is string => typeof t === "string") } : {}),
-                        ...(typeof argsObj.key === "string" ? { key: argsObj.key } : {}),
-                        ...(job.bot ? { bot: job.bot } : {}),
-                        job: job.id,
-                      },
-                      { agent: job.holder, cap: job.cap },
-                    );
-              const staged = this.store.receipts.stageReview({
-                jobId: job.id,
-                city: this.city,
-                authority: { kind: "foreground", callId: info.callId },
-                storage: this.storage,
-                type,
-                built,
-                requestedKey: typeof argsObj.key === "string" ? argsObj.key : undefined,
-                coordinator: this.isCoordinator,
-              });
-              if (!(staged instanceof PublicationApproval)) {
-                return { block: JSON.stringify(staged) };
+              let built: { readonly key: string };
+              try {
+                built =
+                  type === "notice/post"
+                    ? buildNoticePublishRecord(
+                        {
+                          text: typeof argsObj.text === "string" ? argsObj.text : "",
+                          ...(typeof argsObj.title === "string" ? { title: argsObj.title } : {}),
+                          ...(argsObj.pinned === true ? { pinned: true } : {}),
+                          ...(typeof argsObj.key === "string" ? { key: argsObj.key } : {}),
+                          ...(job.bot ? { bot: job.bot } : {}),
+                          job: job.id,
+                        },
+                        { agent: job.holder, cap: job.cap },
+                      )
+                    : buildArchivePublishRecord(
+                        {
+                          title: typeof argsObj.title === "string" ? argsObj.title : "",
+                          ...(typeof argsObj.kind === "string" ? { kind: argsObj.kind } : {}),
+                          ...(typeof argsObj.text === "string" ? { text: argsObj.text } : {}),
+                          ...(typeof argsObj.url === "string" ? { url: argsObj.url } : {}),
+                          ...(typeof argsObj.about === "string" ? { about: argsObj.about } : {}),
+                          ...(typeof argsObj.desc === "string" ? { desc: argsObj.desc } : {}),
+                          ...(Array.isArray(argsObj.tags) ? { tags: argsObj.tags.filter((t): t is string => typeof t === "string") } : {}),
+                          ...(typeof argsObj.key === "string" ? { key: argsObj.key } : {}),
+                          ...(job.bot ? { bot: job.bot } : {}),
+                          job: job.id,
+                        },
+                        { agent: job.holder, cap: job.cap },
+                      );
+              } catch (err) {
+                return { block: JSON.stringify({ published: false, error: err instanceof Error ? err.message : String(err) }) };
               }
+              publishTargetKey = built.key;
+              publishPriorCid = this.storage.existing(this.city)?.current(type, built.key)?.cid.toString() ?? null;
             }
 
             let pendingInputObj: unknown = argsObj;
@@ -1476,6 +1500,7 @@ export class AgentRunner {
               ...(approvalCallId !== info.callId ? { signalCallId: info.callId } : {}),
               tool: info.toolName,
               input: serializedInput,
+              ...(publishTargetKey !== undefined ? { targetKey: publishTargetKey, priorCid: publishPriorCid ?? null } : {}),
             };
             const question: OwnerQuestion | undefined =
               info.toolName === "ask_owner"
@@ -1510,6 +1535,7 @@ export class AgentRunner {
                 ...(approvalCallId !== info.callId ? { signalCallId: info.callId } : {}),
                 tool: info.toolName,
                 input: serializedInput,
+                ...(publishTargetKey !== undefined ? { targetKey: publishTargetKey, priorCid: publishPriorCid ?? null } : {}),
                 ...(question ? { question } : {}),
                 ...(draftObj !== undefined ? { draft: draftObj } : {}),
               },
@@ -2661,7 +2687,7 @@ export class AgentRunner {
     const plugins: readonly string[] | undefined = narrowed ? [...narrowed.plugins, ...nonCityDevicePlugins] : requestedPlugins;
     const pluginSchemas = input.pluginSchemas !== undefined && input.pluginSchemas.trim() !== "" ? input.pluginSchemas.trim() : undefined;
 
-    const digest = inputDigest({ ...input, id: undefined, uiLang: undefined, ask, owner });
+    const digest = hashCommandInput({ ...input, id: undefined, uiLang: undefined, ask, owner });
     if (cleanClientId !== undefined) {
       const existing = this.store.findJobByClientId(this.city, asker, cleanClientId, digest);
       if (existing) {
@@ -2879,7 +2905,6 @@ export class AgentRunner {
         question: null,
         updatedAt: now,
       });
-      this.store.receipts.beginTurn({ jobId: homeJob.id, taskId: freshTaskId, prompt: ask });
       if (bgTrigger) {
         this.store.appendEvent(homeJob.id, bgTrigger.kind, bgTrigger.eventPayload, now);
       }
@@ -2916,14 +2941,12 @@ export class AgentRunner {
 
     this.assertCapacity(asker);
     const createdAt = this.now();
-    const goalPrompt = bgTrigger?.kind === "handoff" && typeof bgTrigger.eventPayload.ask === "string" ? bgTrigger.eventPayload.ask : ask;
     const { job, created } = this.store.createJob({
       city: this.city,
       asker,
       owner,
       payer: asker,
       ...(cleanUiLang ? { uiLang: cleanUiLang } : {}),
-      goalPrompt,
       digest,
       ...(cleanClientId !== undefined ? { clientId: cleanClientId } : {}),
       ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
@@ -3064,10 +3087,6 @@ export class AgentRunner {
       ) {
         throw new SvcFailure("bad", "This task can’t be resumed.");
       }
-      if (job.stopReason === AWAITING_DRAFT && job.taskId) {
-        const { events: evs } = this.store.receipts.evidence({ jobId, taskId: job.taskId });
-        if (this.store.handoffs.drafts(job, evs).working) throw new SvcFailure("bad", "This task can’t be resumed.");
-      }
     }
 
     if (!isBusy) {
@@ -3111,9 +3130,6 @@ export class AgentRunner {
         ...(opts?.pluginSchemas !== undefined ? { pluginSchemas: cleanSchemas ?? null } : {}),
         updatedAt: now,
       });
-      if (job.state === "waiting_approval" && job.taskId) {
-        this.store.receipts.beginTurn({ jobId: job.id, taskId: job.taskId, prompt: parsedInput.text });
-      }
       const ev = this.store.appendEvent(job.id, job.state === "running" ? "steer" : "user", { text: parsedInput.text }, now);
       if (activeForJob?.parkedForApproval) {
         activeForJob.steeredWhileParked = true;
@@ -3168,12 +3184,6 @@ export class AgentRunner {
       pending: null,
       question: null,
       updatedAt: now,
-    });
-    this.store.receipts.beginTurn({
-      jobId: job.id,
-      taskId: nextTaskId,
-      prompt: resumeSeq !== undefined ? job.ask : parsedInput.text,
-      resume: resumeSeq !== undefined,
     });
     const userEv = this.store.appendEvent(
       job.id,
@@ -3356,10 +3366,13 @@ export class AgentRunner {
       } catch (err) {
         throw new SvcFailure("bad", err instanceof Error ? err.message : "invalid override input JSON");
       }
-      if (eventReview && proposed && inputDigest(parsedOverride) !== inputDigest(proposed)) {
+      if (eventReview && proposed && hashCommandInput(parsedOverride) !== hashCommandInput(proposed)) {
         throw new SvcFailure("bad", "The schedule has changed. Review the new time before approving.");
       }
-      if (CITY_PUBLISH_TOOLS.has(job.pending.tool) && inputDigest(parsedOverride) !== inputDigest(parseToolArgs(job.pending.input))) {
+      if (
+        CITY_PUBLISH_TOOLS.has(job.pending.tool) &&
+        hashCommandInput(parsedOverride) !== hashCommandInput(parseToolArgs(job.pending.input))
+      ) {
         throw new SvcFailure("bad", "The content has changed. Review the updated publication before approving.");
       }
       patchedInput = input.input;
@@ -3423,6 +3436,9 @@ export class AgentRunner {
         inputJson: patchedInput,
         approver: asker,
         approvalId: input.callId,
+        ...(job.pending.targetKey !== undefined ? { targetKey: job.pending.targetKey } : {}),
+        ...(job.pending.priorCid !== undefined ? { priorCid: job.pending.priorCid ?? "" } : {}),
+        ...(hadSteerWhileWaiting ? { stale: true } : {}),
       },
       ...(revision ? { revision } : {}),
       ...(hadSteerWhileWaiting ? { hadSteerWhileWaiting: true } : {}),
@@ -3624,9 +3640,6 @@ export class AgentRunner {
           deliverables: snap?.deliverables ?? job.deliverables,
           updatedAt: now,
         });
-        if (job.taskId) {
-          this.store.receipts.beginTurn({ jobId: job.id, taskId: job.taskId, prompt: followUpAsk });
-        }
         this.store.appendEvent(job.id, "checkpoint", { restoredSeq: seq }, now);
         this.store.appendEvent(job.id, "user", { text: followUpAsk, restoredSeq: seq }, now);
       });
@@ -3833,11 +3846,8 @@ export class AgentRunner {
       result = { published: false, error: err instanceof Error ? err.message : "The tool failed." };
     }
     const resObj = asObject(result);
-    if (resObj?.status !== "unknown") {
-      this.store.appendEvent(job.id, "tool_result", { callId: wake.callId, tool: wake.toolName, result }, this.now());
-    }
-    const evidence = job.taskId ? this.store.receipts.evidence({ jobId: job.id, taskId: job.taskId }) : undefined;
-    return evidence?.published.length ? "Published." : "Publication was not confirmed.";
+    this.store.appendEvent(job.id, "tool_result", { callId: wake.callId, tool: wake.toolName, result }, this.now());
+    return resObj?.published === true ? "Published." : "Publication was not confirmed.";
   }
 
   private normalizeRunFailure(err: unknown, slot: AiSlot = "main"): SvcFailure {
@@ -3885,53 +3895,54 @@ export class AgentRunner {
     this.active.set(item.jobId, activeTurn);
   }
 
-  private checkDeliveryFor(targetJob: AgentJobRow, taskId: string, candidateText: string) {
-    const tRecap = this.store.recap(targetJob.id);
-    const evidence = this.store.receipts.evidence({ jobId: targetJob.id, taskId });
-    const delegated = !tRecap && evidence.goal.kind === "draft" ? this.store.handoffs.drafts(targetJob, evidence.events) : undefined;
-    const v =
-      tRecap && !recapEditions(targetJob.deliverables, tRecap)
-        ? { ok: false as const, reason: "Both Slides + Transcript and a distinct Edited Article are required." }
-        : verifyDelivery({
-            ...evidence,
-            returned: delegated?.items ?? [],
-            ...(tRecap
-              ? { goal: { kind: "draft" as const, count: 2, expected: "post_article" as const, illustrated: false, sourced: false } }
-              : {}),
-            text: candidateText,
-            deliverables: targetJob.deliverables,
-            readable: (file) => {
-              if (!this.storage) return true;
-              try {
-                const { bytes } = this.resolveCidAttachment(targetJob.asker, targetJob.owner, file.cid);
-                const cid = Cid.parse(file.cid);
-                return (
-                  bytes.length > 0 &&
-                  bytes.length === file.size &&
-                  Cid.of(cid.codec, bytes).equals(cid) &&
-                  (!file.mime.startsWith("image/") || detectMediaMime(bytes) === file.mime)
-                );
-              } catch {
-                return false;
-              }
-            },
-          });
-    if (!v.ok && "missingDrafts" in v && delegated?.awaiting) {
-      return { ok: false as const, reason: AWAITING_DRAFT };
+  private turnEvents(jobId: string): readonly AgentEventRow[] {
+    const all = this.store.eventsAfter(jobId, 0);
+    for (let i = all.length - 1; i >= 0; i--) {
+      const ev = all[i]!;
+      if (ev.kind !== "user") continue;
+      const data = asObject(JSON.parse(ev.data));
+      if (typeof data?.resumeSeq === "number") continue;
+      return all.slice(i);
     }
-    return v;
+    return all;
+  }
+
+  private checkDeliveryFor(
+    targetJob: AgentJobRow,
+    candidateText: string,
+  ): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
+    const tRecap = this.store.recap(targetJob.id);
+    if (tRecap && !recapEditions(targetJob.deliverables, tRecap)) {
+      return { ok: false, reason: "Both Slides + Transcript and a distinct Edited Article are required." };
+    }
+    if (candidateText.trim().length === 0) {
+      return { ok: false, reason: "No final answer was delivered." };
+    }
+    let attemptedPublish = false;
+    let confirmedPublish = false;
+    for (const ev of this.turnEvents(targetJob.id)) {
+      if (ev.kind !== "tool_result") continue;
+      const data = asObject(JSON.parse(ev.data));
+      const tool = typeof data?.tool === "string" ? data.tool : "";
+      if (!CITY_PUBLISH_TOOLS.has(tool)) continue;
+      attemptedPublish = true;
+      if (asObject(data?.result)?.published === true) {
+        confirmedPublish = true;
+      }
+    }
+    if (attemptedPublish && !confirmedPublish) {
+      return { ok: false, reason: "Publication was not confirmed. Check the destination before trying again." };
+    }
+    return { ok: true };
   }
 
   private buildResumeContinuationPrompt(job: AgentJobRow): string {
     const confirmedTitles: string[] = [];
-    if (job.taskId) {
-      const { events } = this.store.receipts.evidence({ jobId: job.id, taskId: job.taskId });
-      for (const ev of events) {
-        if (ev.kind === "deliverable") {
-          const title = asObject(JSON.parse(ev.data))?.title;
-          if (typeof title === "string" && title.trim() !== "") {
-            confirmedTitles.push(title.trim());
-          }
+    for (const ev of this.turnEvents(job.id)) {
+      if (ev.kind === "deliverable") {
+        const title = asObject(JSON.parse(ev.data))?.title;
+        if (typeof title === "string" && title.trim() !== "") {
+          confirmedTitles.push(title.trim());
         }
       }
     }
@@ -4392,9 +4403,7 @@ export class AgentRunner {
         const recap = this.store.recap(job.id);
         const rawFinalText = activeTurn.directPublishText ?? (lastMsg ? extractAssistantText(lastMsg) : "");
         const postTurnJob = this.store.getJob(job.id) ?? currentAfter;
-        let verdict = postTurnJob.taskId
-          ? this.checkDeliveryFor(postTurnJob, postTurnJob.taskId, rawFinalText)
-          : { ok: true as const, references: [] };
+        let verdict = this.checkDeliveryFor(postTurnJob, rawFinalText);
         const finalText = recap && verdict.ok ? "Both drafts are ready for review." : rawFinalText;
 
         if (verdict.ok && finalText.trim() !== "") {
@@ -4418,13 +4427,6 @@ export class AgentRunner {
         }
 
         const hasQueuedFollowup = this.queue.some((q) => q.jobId === job.id);
-        if (postCkptJob.taskId && (!hasQueuedFollowup || verdict.ok)) {
-          if (!verdict.ok && verdict.reason === AWAITING_DRAFT) {
-            verdict = this.checkDeliveryFor(this.store.getJob(job.id) ?? postCkptJob, postCkptJob.taskId, finalText);
-          }
-          this.store.receipts.record({ taskId: postCkptJob.taskId }, verdict);
-        }
-
         const at = this.now();
         if (!hasQueuedFollowup) {
           this.store.handoffs.report(job.id, verdict.ok ? "done" : "stopped", at, verdict.ok ? finalText : undefined);
@@ -4441,21 +4443,6 @@ export class AgentRunner {
           this.store.appendEvent(job.id, "stopped", { reason: verdict.reason }, at);
           notifyComplete("stopped");
           return;
-        }
-
-        const source = this.store.handoffs.sourceOf(job.id);
-        if (
-          source?.state === "stopped" &&
-          source.stopReason === AWAITING_DRAFT &&
-          source.taskId &&
-          canAccessJob(this.city, source.asker, source.owner, this.isCoordinator)
-        ) {
-          const srcVerdict = this.checkDeliveryFor(source, source.taskId, finalText);
-          if (srcVerdict.ok) {
-            this.store.receipts.record({ taskId: source.taskId }, srcVerdict);
-            this.store.updateJob(source.id, { state: "done", stopReason: null, text: "", updatedAt: at });
-            this.store.appendEvent(source.id, "done", { verified: true }, at);
-          }
         }
 
         if (activeTurn.verifiedEntryId === undefined && finalText.trim() !== "") {

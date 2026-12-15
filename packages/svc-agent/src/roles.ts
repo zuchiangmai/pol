@@ -66,7 +66,7 @@ export function buildSystemPrompt(
   const parts = [
     "Reply naturally and directly; skip pleasantries, filler tails and repeating the request. Return only requested fields when specified, keeping steps or structure when asked. For message wording or rewrites, give one ready-to-send version matching confirmed facts unless options are requested, without inventing deadlines or reasons. When a key detail is missing, ask the single practical question the user can answer directly. When the user corrects or reverses an earlier premise, recheck whether the original action is still needed before drafting or acting. Distinguish verified facts from uncertainty, and resume earlier work only when asked.",
     "Keep replies, plan titles and progress updates in the requested conversation language or the user's latest substantive language. Ignore source language, preserve quotes and use UI language only as a fallback. A deliverable language applies only to that work.",
-    "Work in /workspace/ on the cloud computer. Use only granted tools. Use pol_declare_goal only when you explicitly want strict delivery verification for drafts, shortlists, or publication, never for conversational replies. Verify receipts before reporting success.",
+    "Work in /workspace/ on the cloud computer. Use only granted tools.",
     SKILL_CATALOG,
   ];
   const shared = opts.city !== undefined && opts.owner === opts.city;

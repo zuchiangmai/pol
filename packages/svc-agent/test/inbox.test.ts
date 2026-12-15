@@ -1139,33 +1139,6 @@ test.each([
   expect(h.store.getBotHead(city, city, home.bot, asker)?.soul).toBe(separate ? original : soul || undefined);
 });
 
-test("resume keeps an explicitly declared delivery goal even when the model only claims it finished", async () => {
-  let step = 0;
-  const h = mount(workspace(), () =>
-    ++step === 1
-      ? {
-          calls: [
-            {
-              id: "g1",
-              type: "function",
-              function: { name: "pol_declare_goal", arguments: JSON.stringify({ kind: "draft", expected: "post_article", count: 2 }) },
-            },
-          ],
-        }
-      : { text: "Finished." },
-  );
-  const { job } = h.runner.start(asker, { ...home, ask: "Write two articles for review." });
-  await h.runner.drain();
-  const before = h.store.getJob(job);
-  expect(before?.state).toBe("stopped");
-  expect(before?.stopReason).toMatch(/not all been delivered/);
-  const seq = h.store.eventsAfter(job, 0).at(-1)?.seq;
-  h.runner.say(asker, job, `/resume ${seq}`);
-  await h.runner.drain();
-  expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: before?.stopReason });
-  expect(h.prompts).toHaveLength(3);
-});
-
 test("resume rechecks quota before changing the interrupted job", async () => {
   const h = mount(workspace());
   const { job } = h.runner.start(asker, { ...home, ask: "Continue this review" });
@@ -1255,21 +1228,11 @@ function article(title: string, text: string) {
 }
 
 test("resume keeps the partial delivery from this request, never a previous draft on the same Bot", async () => {
-  const declareTwo = {
-    calls: [
-      {
-        id: "g2",
-        type: "function",
-        function: { name: "pol_declare_goal", arguments: JSON.stringify({ kind: "draft", expected: "post_article", count: 2 }) },
-      },
-    ],
-  };
   const answers = [
     article("Earlier", "Earlier separate announcement"),
     { text: "Earlier ready." },
-    declareTwo,
     article("First", "A live workshop"),
-    { text: "One ready." },
+    { text: "" },
     article("Second", "A walk around the grounds"),
     { text: "Both ready." },
   ];
@@ -1282,8 +1245,8 @@ test("resume keeps the partial delivery from this request, never a previous draf
   const seq = h.store.eventsAfter(job, 0).at(-1)?.seq;
   h.runner.say(asker, job, `/resume ${seq}`);
   await h.runner.drain();
-  expect(h.prompts[5]).toContain("First");
-  expect(h.prompts[5]).not.toContain("Earlier");
+  expect(h.prompts[4]).toContain("First");
+  expect(h.prompts[4]).not.toContain("Earlier");
   expect(h.store.getJob(job)).toMatchObject({
     state: "done",
     deliverables: [{ title: "Earlier" }, { title: "First" }, { title: "Second" }],
@@ -1493,50 +1456,6 @@ test("a handoff that returns while the first Bot is writing is still available o
   expect(h.prompts.at(-1)).toBe("New topic");
 });
 
-test.each([false, true])(
-  "a handoff cannot claim a declared publication without a receipt, including after resume (stop first %s)",
-  async (stopFirst) => {
-    let declared = false;
-    const h = mount(workspace(), (prompt) => {
-      if (prompt.includes("Publish the notice.") && !declared) {
-        declared = true;
-        return {
-          calls: [
-            {
-              id: "pub_goal",
-              type: "function",
-              function: { name: "pol_declare_goal", arguments: JSON.stringify({ kind: "publish", target: "notice/post" }) },
-            },
-          ],
-        };
-      }
-      return { text: "The notice is live." };
-    });
-    const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Plan for tomorrow" });
-    await h.runner.drain();
-    const target = await h.runner.handoff(asker, {
-      fromBot: "pol",
-      fromJob: job,
-      toBot: "content",
-      summary: "Planning notes",
-      ask: "Publish the notice.",
-    });
-    if (stopFirst) {
-      h.runner.stop(asker, target.job);
-      await h.runner.drain();
-      const seq = h.store.eventsAfter(target.job, 0).at(-1)?.seq;
-      h.runner.say(asker, target.job, `/resume ${seq}`);
-    }
-    await h.runner.drain();
-    expect(h.store.getJob(target.job)).toMatchObject({
-      state: "stopped",
-      stopReason: expect.stringMatching(/publication was not confirmed/i),
-    });
-    expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "stopped", summary: "" });
-    expect(returnsFor(h, job).some((event) => event.state === "done")).toBe(false);
-  },
-);
-
 test("a handoff checks the actual request even when a quoted summary contains a different task", async () => {
   const h = mount(workspace(), () => ({ text: "The main topic is the reading group." }));
   const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Plan" });
@@ -1590,85 +1509,6 @@ test.each(["before", "after"])("a requested draft can arrive %s the original Bot
   expect(h.store.getJob(job)).toMatchObject({ state: "done" });
   expect(h.store.eventsAfter(job, 0).filter((e) => e.kind === "done")).toHaveLength(1);
   expect(h.prompts).toHaveLength(4);
-});
-
-test("a handoff only counts the declared draft kind and quantity, and manual transfers cannot settle a paused task", async () => {
-  let step = 0;
-  let count = 0;
-  const h = mount(workspace(), (prompt) => {
-    if (prompt.includes("[Handoff from")) {
-      count++;
-      return count % 2 === 1 ? article(`Article ${count}`, `A new reading group ${count}`) : { text: "One delivered." };
-    }
-    step++;
-    if (step === 1) {
-      return {
-        calls: [
-          {
-            id: "g_two",
-            type: "function",
-            function: { name: "pol_declare_goal", arguments: JSON.stringify({ kind: "draft", expected: "post_article", count: 2 }) },
-          },
-        ],
-      };
-    }
-    if (step === 2) return assignArticle();
-    return { text: "Sent to Content." };
-  });
-  const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Ask Content to write two articles." });
-  await h.runner.drain();
-  expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done" });
-  expect(h.store.getJob(job)?.state).toBe("stopped");
-  await h.runner.handoff(asker, { fromJob: job, fromBot: "pol", toBot: "content", summary: "Separate work", ask: "Write an article." });
-  await h.runner.drain();
-  expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done" });
-  expect(h.store.getJob(job)?.state).toBe("stopped");
-});
-
-test("a late handoff never closes a different request and cannot be resumed while still working", async () => {
-  let finish = () => {};
-  const barrier = new Promise<void>((resolve) => {
-    finish = resolve;
-  });
-  let step = 0;
-  let drafted = false;
-  const h = mount(workspace(), async (prompt) => {
-    if (prompt.includes("[Handoff from")) {
-      await barrier;
-      if (!drafted) {
-        drafted = true;
-        return article("Trees", "A new garden.");
-      }
-      return { text: "Draft ready." };
-    }
-    step++;
-    if (step === 1 || step === 4) {
-      return {
-        calls: [
-          {
-            id: `g_one_${step}`,
-            type: "function",
-            function: { name: "pol_declare_goal", arguments: JSON.stringify({ kind: "draft", expected: "post_article", count: 1 }) },
-          },
-        ],
-      };
-    }
-    if (step === 2) return assignArticle();
-    return { text: "I will write the article." };
-  });
-  const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Ask Content to write an article." });
-  try {
-    await vi.waitFor(() => expect(h.store.getJob(job)?.state).toBe("stopped"), { timeout: 5000 });
-    const seq = h.store.eventsAfter(job, 0).at(-1)?.seq;
-    expect(() => h.runner.say(asker, job, `/resume ${seq}`)).toThrow();
-    h.runner.say(asker, job, "Write an article about the market.");
-    await vi.waitFor(() => expect(h.store.getJob(job)?.stopReason).toContain("not all been delivered"), { timeout: 5000 });
-  } finally {
-    finish();
-    await h.runner.drain();
-  }
-  expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done" });
-  expect(h.store.getJob(job)?.state).toBe("stopped");
 });
 
 function demosTaskFor(runner: ReturnType<typeof mount>["runner"], jobId: string) {
@@ -1766,21 +1606,7 @@ test.each(["queued", "live", "late"] as const)(
     let steered = false;
     const h = mount(workspace(), (prompt) => {
       step += 1;
-      if (step === 1) {
-        return {
-          calls: [
-            {
-              id: "goal_1",
-              type: "function",
-              function: {
-                name: "pol_declare_goal",
-                arguments: JSON.stringify({ kind: "draft", expected: "post_article", count: 1 }),
-              },
-            },
-          ],
-        };
-      }
-      if (step === 2 && !prompt.includes(steer)) {
+      if (step === 1 && !prompt.includes(steer)) {
         if (!steered && mode === "queued") {
           steered = true;
           h.runner.say(asker, job, steer, { soul: "Deliver the real draft." });
@@ -1788,9 +1614,9 @@ test.each(["queued", "live", "late"] as const)(
           steered = true;
           h.runner.say(asker, job, steer);
         }
-        return { text: bogusClaim };
+        return { text: bogusClaim, cut: true };
       }
-      if (step === 3) {
+      if (step === 2) {
         return article("Garden Workshop", "Notes from the morning garden session.");
       }
       return { text: verifiedCoda };

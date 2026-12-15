@@ -111,14 +111,13 @@ function quantiles(values: number[]) {
 function cohort(host: DatabaseSync, db: DatabaseSync, city: string, start: number, end: number) {
   const tasks = host
     .prepare(`
-    with latest_checks as (
-      select task_id, max(version) as max_version, count(*) as check_count
-      from agent_checks
-      group by task_id
-    )
     select j.id as job_id, j.task_id, j.created_at as firstAt, j.state as job_state, j.updated_at,
-      coalesce(lc.check_count, 1) + (
-        select count(*) from agent_events e where e.job_id = j.id and e.kind = 'approval_res'
+      1 + (
+        select count(*) from agent_events e where e.job_id = j.id and (
+          e.kind = 'approval_res'
+          or (e.kind = 'user' and json_extract(e.payload_json, '$.resumeSeq') is not null)
+          or (e.kind = 'user' and json_extract(e.payload_json, '$.restoredSeq') is not null)
+        )
       ) as n,
       case
         when j.state in ('done', 'stopped', 'failed', 'waiting_approval') then j.state
@@ -129,17 +128,10 @@ function cohort(host: DatabaseSync, db: DatabaseSync, city: string, start: numbe
         j.updated_at
       ) as finished_at,
       j.state as state,
-      c.kind,
-      coalesce(json_extract(c.result, '$.ok'), 0) as ok,
-      coalesce(json_array_length(c.result, '$.references'), 0) as outputs,
-      case when c.result is not null then
-        (select min(e.at) from agent_events e
-          where e.job_id = j.id and e.seq > c.after_seq and e.kind = 'deliverable'
-          and json_extract(e.payload_json, '$.id') in (select value from json_each(c.result, '$.references')))
-      end as firstDraft
+      case when j.state = 'done' then 1 else 0 end as ok,
+      (select count(*) from agent_events e where e.job_id = j.id and e.kind = 'deliverable') as outputs,
+      (select min(e.at) from agent_events e where e.job_id = j.id and e.kind = 'deliverable') as firstDraft
     from agent_jobs j
-    left join latest_checks lc on lc.task_id = j.task_id
-    left join agent_checks c on c.task_id = j.task_id and c.version = lc.max_version
     where j.city = ? and j.task_id is not null and j.created_at >= ? and j.created_at < ?
   `)
     .all(city, start, end);
@@ -156,7 +148,7 @@ function cohort(host: DatabaseSync, db: DatabaseSync, city: string, start: numbe
   for (const task of tasks) {
     ids.push(String(task.task_id));
     jobIds.push(String(task.job_id));
-    const isDraftTask = task.kind === "draft" || (task.kind === "answer" && task.firstDraft !== null);
+    const isDraftTask = task.firstDraft !== null;
     if (isDraftTask) draftIds.push(String(task.task_id));
     const success = task.result === "done" && task.ok === 1;
     const state = success
