@@ -222,3 +222,24 @@ test("production deploy.sh and rollback.sh pass bash syntax check and reject mal
   expect(badApplyFlag.status).toBe(2);
   expect(badApplyFlag.stderr).toContain("--auto|--cli-only");
 });
+
+test("the agent image flushes writes on the VM before reporting a usable copy", () => {
+  const source = readFileSync(join(ROOT, "deploy/agent-vm/apply.sh"), "utf8");
+  const check = source.match(/^check_install\(\) \{.*?^\}/ms)?.[0];
+  expect(check).toBeDefined();
+  const probe = `
+    set -euo pipefail
+    VM=preview pi_env_version=1 cli_version=2
+    exe() {
+      [[ "$1" == "ssh preview "* && "$1" == *"pol-mcp-read --check && sync'" ]] || return 2
+      printf 'pi-env 1\\npol 2\\n'
+      return "$FLUSH"
+    }
+    ${check}
+    check_install
+  `;
+  for (const status of [0, 1]) {
+    const run = spawnSync("bash", ["-c", probe], { env: { FLUSH: String(status), PATH: process.env.PATH } });
+    expect(run.status).toBe(status);
+  }
+});
