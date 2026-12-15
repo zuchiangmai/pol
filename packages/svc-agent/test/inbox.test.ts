@@ -2226,3 +2226,28 @@ test("a project summary is scoped to the current owner request, outside Home, me
     h.provider.call("say", { job: String(normal.job), text: "Hi", articleStyles: ["Use private material"] }, owner),
   ).rejects.toThrow();
 });
+
+test("group replies share neither a workspace nor a timeline with direct messages", async () => {
+  const { provider, runner, store, userTurns, toolCounts } = mount(workspace(), () => ({ text: "A group reply" }));
+  const owner = { asker, to: city };
+  const input = { bot: "writer", continueBot: false, ask: "Room only", id: "dmr_" + "1".repeat(24) + "_" + "2".repeat(24) + "_0" };
+  const { job } = await provider.call("start", input, owner);
+  await runner.drain();
+  if (typeof job !== "string") throw Error();
+  expect(store.getBotHead(city, asker, "writer")).toBeUndefined();
+  expect(runner.list(asker)).toEqual([]);
+  expect(await provider.call("start", input, owner)).toMatchObject({ job });
+  expect(toolCounts).toEqual([1]);
+  await expect(provider.call("start", { ...input, continueBot: true }, owner)).rejects.toThrow();
+  await expect(provider.call("start", { ...input, id: input.id + "1" }, { ...owner, holder: "pass", cap: "read" })).rejects.toThrow();
+  await expect(provider.call("say", { job, text: "Private" }, owner)).rejects.toThrow();
+  await expect(provider.call("get", { job }, { asker: other, to: city })).rejects.toThrow();
+  await provider.call("start", { bot: "writer", continueBot: true, ask: "Private question" }, owner);
+  await runner.drain();
+  expect(userTurns.at(-1)?.join(" ")).not.toContain("Room only");
+  const before = store.getBotHead(city, asker, "writer");
+  await provider.call("start", { ...input, id: input.id.replace(/0$/, "1"), ask: "Another room" }, owner);
+  await runner.drain();
+  expect(userTurns.at(-1)?.join(" ")).not.toMatch(/Private question|Room only/);
+  expect(store.getBotHead(city, asker, "writer")).toEqual(before);
+});

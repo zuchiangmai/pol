@@ -7,6 +7,7 @@ import { botTitleOf, copyToClipboardSafe, type DemosFace, type DemosProps, type 
 import "./bot-lifecycle.css";
 
 interface AgentRosterProps {
+  readonly groupChats?: ReactNode;
   readonly activeBot: DemosBot;
   readonly bots: readonly DemosBot[];
   readonly deletedBots: readonly DemosBot[];
@@ -183,6 +184,7 @@ function PinnedStarBadge(): ReactNode {
 }
 
 export function AgentRosterDock({
+  groupChats,
   activeBot,
   bots,
   deletedBots,
@@ -525,7 +527,7 @@ export function AgentRosterDock({
         </div>
 
         <div className="dm-dock-foot">
-          {projected.hidden.length > 0 || deletedBots.length > 0 ? (
+          {groupChats || projected.hidden.length > 0 || deletedBots.length > 0 ? (
             <button
               type="button"
               className="dm-dock-iconbtn"
@@ -812,6 +814,7 @@ export function AgentRosterDock({
               </button>
             </div>
             <div className="dm-sheet-body">
+              {groupChats}
               {projected.orderedAll.length ? (
                 <div className="dm-roster-section">
                   <div className="dm-section-label">{sectionLabel}</div>

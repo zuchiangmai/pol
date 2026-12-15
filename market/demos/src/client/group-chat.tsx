@@ -1,0 +1,313 @@
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type GroupChat, type GroupCommand, validGroup } from "../group-chat.ts";
+import type { DemosAttachment, DemosBot } from "../model.ts";
+import { BotAvatar } from "./bot-avatar.tsx";
+import { readBrowserFileAttachment } from "./composer.tsx";
+import { botTitleOf, type DemosTranslator } from "./shared.ts";
+import "./group-chat.css";
+
+type RoomProps = {
+  bots: readonly DemosBot[];
+  t: DemosTranslator;
+  change: GroupCommand;
+  open: (id: string) => void;
+  room?: GroupChat | undefined;
+  locked: boolean;
+};
+export function GroupList({
+  rooms,
+  open,
+  t,
+  locked,
+}: {
+  rooms: readonly GroupChat[];
+  open: RoomProps["open"];
+  t: DemosTranslator;
+  locked: boolean;
+}) {
+  return (
+    <div className="dm-groups">
+      <button type="button" disabled={locked} onClick={() => open("")}>
+        ＋ {t("New Group Chat")}
+      </button>
+      {rooms.map((g) => (
+        <button type="button" key={g.id} onClick={() => open(g.id)}>
+          <span>{g.title}</span>
+          <small>{g.status === "working" ? t("Working…") : g.members.length}</small>
+        </button>
+      ))}
+    </div>
+  );
+}
+function Members({ bots, room, t, change, open, close, locked }: RoomProps & { close: () => void }) {
+  const [ids, setIds] = useState(() => room?.members.map((m) => m.bot).filter((id) => bots.some((b) => b.id === id)) ?? []);
+  const [title, setTitle] = useState(room?.title ?? "");
+  const [failed, setFailed] = useState(false);
+  const [remove, setRemove] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const names = bots
+    .filter((b) => ids.includes(b.id))
+    .map((b) => botTitleOf(b, t))
+    .join(", ")
+    .slice(0, 80);
+  return (
+    <form
+      className="dm-members"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (locked || saving || !validGroup(ids, bots)) return;
+        setSaving(true);
+        const id = await change({ type: "save", ...(room ? { id: room.id } : {}), members: ids, title: title.trim() || names });
+        setSaving(false);
+        if (!id) setFailed(true);
+        else open(id);
+      }}
+    >
+      <div className="dm-group-row">
+        <button type="button" onClick={close}>
+          {t("Cancel")}
+        </button>
+        <strong>{room ? t("Edit Group") : t("New Group Chat")}</strong>
+        <button type="submit" disabled={locked || saving || !validGroup(ids, bots)}>
+          {room ? t("Save") : t("Create")}
+        </button>
+      </div>
+      <input
+        maxLength={80}
+        value={title}
+        aria-label={t("Group Name")}
+        placeholder={names || t("Group Name")}
+        onChange={(e) => setTitle(e.target.value)}
+      />
+      <div className="dm-group-row">
+        <span>{t("Choose 2–6 Bots")}</span>
+        <small>{ids.length} / 6</small>
+      </div>
+      {bots.map((b) => (
+        <label key={b.id}>
+          <BotAvatar bot={b} />
+          <span>{botTitleOf(b, t)}</span>
+          <input
+            type="checkbox"
+            checked={ids.includes(b.id)}
+            disabled={!ids.includes(b.id) && ids.length === 6}
+            onChange={(e) => setIds(e.target.checked ? [...ids, b.id] : ids.filter((id) => id !== b.id))}
+          />
+        </label>
+      ))}
+      {room && (
+        <button
+          type="button"
+          disabled={locked || saving}
+          onClick={async () => {
+            if (!remove) return setRemove(true);
+            if (await change({ type: "remove", id: room.id })) open("exit");
+            else setFailed(true);
+          }}
+        >
+          {remove ? t("Confirm Delete") : t("Delete Group")}
+        </button>
+      )}
+      {failed && <p role="alert">{t("Couldn’t save changes. Try again.")}</p>}
+    </form>
+  );
+}
+
+export function GroupStage(props: RoomProps): ReactNode {
+  const { room, bots, t, open, change, locked } = props;
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  const [reply, setReply] = useState("");
+  const [target, setTarget] = useState("");
+  const [file, setFile] = useState<DemosAttachment>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const upload = useRef<HTMLInputElement>(null);
+  const last = room?.messages.at(-1)?.id;
+  useEffect(() => {
+    if (last && list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [last]);
+  if (!room || editing)
+    return (
+      <main className="dm-stage dm-room">
+        <Members
+          {...props}
+          open={(id) => {
+            setEditing(false);
+            setTarget("");
+            setReply("");
+            open(id);
+          }}
+          close={() => (room ? setEditing(false) : open("exit"))}
+        />
+      </main>
+    );
+  const members = bots.filter((b) => room.members.some((m) => m.bot === b.id));
+  const missing = members.length !== room.members.length;
+  const active = room.status === "working";
+  const quoted = room.messages.find((m) => m.id === reply);
+  const send = async () => {
+    if (!text.trim() || busy || locked || missing) return;
+    setBusy(true);
+    const ok = await change({
+      id: room.id,
+      type: "send",
+      text,
+      ...(target ? { target } : {}),
+      ...(quoted ? { reply } : {}),
+      ...(file ? { file } : {}),
+    });
+    setBusy(false);
+    if (!ok) return setError(t("Check the recipient and try again."));
+    setTarget("");
+    setText("");
+    setReply("");
+    setFile(undefined);
+    setError("");
+  };
+  return (
+    <main className="dm-stage dm-room">
+      <div className="dm-room-log" ref={list}>
+        <div className="dm-room-thread">
+          <button type="button" className="dm-group-row" onClick={() => setEditing(true)}>
+            <strong>{room.title}</strong>
+            <span>{t("Edit Group")}</span>
+          </button>
+          <div className="dm-group-people">
+            {members.map((b) => (
+              <button
+                type="button"
+                key={b.id}
+                aria-pressed={target === b.id}
+                onClick={() => {
+                  setTarget(target === b.id ? "" : b.id);
+                  input.current?.focus();
+                }}
+              >
+                <BotAvatar bot={b} />
+                {botTitleOf(b, t)}
+              </button>
+            ))}
+          </div>
+          {missing && <p role="alert">{t("Update the group to continue.")}</p>}
+          {room.messages.map((m) => {
+            const bot = members.find((b) => b.id === m.author);
+            const ref = room.messages.find((entry) => entry.id === m.reply);
+            return (
+              <article key={m.id} data-human={!m.author}>
+                <header>
+                  {bot && <BotAvatar bot={bot} />}
+                  <strong>{bot ? botTitleOf(bot, t) : m.name || t("You")}</strong>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReply(m.id);
+                      setTarget(bot?.id ?? "");
+                      input.current?.focus();
+                    }}
+                  >
+                    {t("Reply")}
+                  </button>
+                </header>
+                {ref && <blockquote>{ref.text.slice(0, 180)}</blockquote>}
+                {m.file && <small>{m.file.name}</small>}
+                <div>{m.text}</div>
+              </article>
+            );
+          })}
+          {active && (
+            <p role="status">
+              {members.find((b) => b.id === room.speaker)?.name} · {t("Working…")}
+            </p>
+          )}
+          {!active && room.status !== "ready" && (
+            <div className="dm-group-row">
+              <span>
+                {room.status === "limit" ? t("Six replies reached.") : room.status === "stopped" ? t("Stopped") : t("Couldn’t finish.")}
+              </span>
+              <button
+                type="button"
+                disabled={locked || missing}
+                onClick={() => void change({ type: "continue", id: room.id, text: t("Continue") })}
+              >
+                {t("Continue")}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+      <form
+        className="dm-room-compose"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send();
+        }}
+      >
+        {error && <div role="alert">{error}</div>}
+        {quoted && (
+          <button type="button" onClick={() => setReply("")}>
+            {quoted.text.slice(0, 64)} ×
+          </button>
+        )}
+        {file && (
+          <button type="button" onClick={() => setFile(undefined)}>
+            {file.name} ×
+          </button>
+        )}
+        {target && (
+          <button type="button" onClick={() => setTarget("")}>
+            @{members.find((b) => b.id === target)?.name} ×
+          </button>
+        )}
+        <div className="dm-group-row">
+          <input
+            type="file"
+            hidden
+            ref={upload}
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (!f) return;
+              setBusy(true);
+              const result = f.size <= 1000000 && (await readBrowserFileAttachment(f).catch(() => undefined));
+              setBusy(false);
+              if (result && result.ok) {
+                setFile(result.attachment);
+                setError("");
+              } else setError(t("Choose a file under 1 MB."));
+            }}
+          />
+          <button type="button" aria-label={t("Attach File")} disabled={busy || locked} onClick={() => upload.current?.click()}>
+            ＋
+          </button>
+          <textarea
+            ref={input}
+            rows={2}
+            placeholder={t("Message group")}
+            value={text}
+            maxLength={8000}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+          />
+          {active && (
+            <button type="button" onClick={() => void change({ type: "stop", id: room.id })}>
+              {t("Stop")}
+            </button>
+          )}
+          {(!active || text.trim()) && (
+            <button type="submit" disabled={!text.trim() || busy || locked || missing}>
+              {t("Send")}
+            </button>
+          )}
+        </div>
+      </form>
+    </main>
+  );
+}

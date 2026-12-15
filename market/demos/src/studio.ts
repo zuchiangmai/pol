@@ -40,6 +40,7 @@ import {
 } from "./commands.ts";
 import { eventSource } from "./event-calendar.ts";
 import { gardenActions, gardenAttachments, gardenBlobs, isGardenSite } from "./garden.ts";
+import { createGroups } from "./group-chat.ts";
 import { handoffTurns, hasPendingHandoff } from "./handoffs.ts";
 import { clearPreviousHistory, currentHistory } from "./history.ts";
 import { createLearning } from "./learning.ts";
@@ -441,6 +442,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     return filtered;
   };
 
+  const groups = createGroups(
+    ctx,
+    (): DemosSnapshot => state.getSnapshot(),
+    () => updateLocal({}),
+    () => disposed,
+  );
   const allTasks = () => visibleTasks(localState.getSnapshot(), state.getSnapshot().me);
   const learning = createLearning(
     ctx,
@@ -606,6 +613,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const loadedBotOrder =
       savedConnectors && Array.isArray(savedConnectors.botOrder) ? cleanBotIdList(savedConnectors.botOrder) : cur.botOrder;
 
+    groups.load(connectorRows, cityDid, me);
     learning.load(deviceBotRows, cityDid, me);
     const nextDeviceRemovals = new Set<string>();
     const nextPersonalBots = new Map<string, Map<string, DemosPersonalBotRecord>>();
@@ -797,6 +805,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       canManageCity,
       scope: "self",
       activeBot,
+      groups: groups.view(cityDid, me),
       ...(bots.includes(activeBot) ? { learning: study } : {}),
       bots,
       deletedBots,
@@ -3053,6 +3062,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   return {
     sources: { state, searchStatus, calendar },
+    groupChat: groups.change,
     learning: learning.change,
     commands,
   };

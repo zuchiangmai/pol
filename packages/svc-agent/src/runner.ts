@@ -70,7 +70,7 @@ import {
 } from "./checkpoints.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
-import { articleDirections } from "./editorial-preferences.ts";
+import { articleDirections, articleOpening } from "./editorial-preferences.ts";
 import { editorialInstructions, editorialSkills } from "./editorial-skills.ts";
 import { beginGardenTurn, type GardenTurn } from "./garden-direction.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption } from "./interruption.ts";
@@ -130,6 +130,10 @@ const MAX_TOTAL_ATTACHMENT_BYTES = 32 * 1024 * 1024;
 const CAPACITY_BACKOFF_MS = [15_000, 30_000, 60_000, 120_000, 120_000] as const;
 const DEFERRED_CAPACITY_ERROR = "Waiting for a cloud computer. This task will start automatically.";
 const MID_RUN_CAPACITY_STOP = "The cloud computer stopped after work began. Review the task before continuing.";
+
+function groupTurn(id?: string) {
+  return id?.startsWith("dmr_") === true;
+}
 
 const CODING_TOOL_NAMES = ["read", "write", "edit", "bash", "ls"] as const;
 
@@ -812,6 +816,7 @@ export class AgentRunner {
   }
 
   private allowedPolToolsForJob(job: AgentJobRow): ReadonlySet<string> {
+    if (groupTurn(job.clientId)) return new Set();
     const recap = this.store.recap(job.id);
     const hasWeb =
       (job.uses === undefined || job.uses.includes("web")) &&
@@ -2266,7 +2271,7 @@ export class AgentRunner {
       },
       at,
     );
-    if (job.bot && !projectId(job.clientId) && !this.store.recap(job.id)) {
+    if (job.bot && !groupTurn(job.clientId) && !projectId(job.clientId) && !this.store.recap(job.id)) {
       this.store.upsertBotHead({
         city: this.city,
         owner: job.owner,
@@ -2300,8 +2305,9 @@ export class AgentRunner {
       const recap = this.store.recap(job.id);
       const allowed = this.allowedPolToolsForJob(job);
       const shared = this.sharedSkillsForJob(job, allowed);
-      const markdown = recap ? EMPTY_MEMORY_MARKDOWN : this.store.getMemoryMarkdown(this.city, job.owner, job.bot);
-      const customSkills = recap ? [] : this.store.listBotSkillFiles(this.city, job.owner, job.bot);
+      const markdown =
+        recap || groupTurn(job.clientId) ? EMPTY_MEMORY_MARKDOWN : this.store.getMemoryMarkdown(this.city, job.owner, job.bot);
+      const customSkills = recap || groupTurn(job.clientId) ? [] : this.store.listBotSkillFiles(this.city, job.owner, job.bot);
       await stageBotMemory(sandbox, job.id, markdown, timeoutMs, activeSignal, undefined, shared, customSkills);
     };
     const previous = this.memoryWrites.get(job.id);
@@ -2371,7 +2377,7 @@ export class AgentRunner {
         throw unavailable();
       }
     }
-    if (job.bot && !projectId(job.clientId) && !this.store.recap(job.id)) {
+    if (job.bot && !groupTurn(job.clientId) && !projectId(job.clientId) && !this.store.recap(job.id)) {
       const head = this.store.getBotHead(this.city, job.owner, job.bot);
       if (head?.latestCkptJobId && head.latestCkptSeq !== undefined) {
         const snap = this.store.getCheckpointState(head.latestCkptJobId, head.latestCkptSeq);
@@ -2458,8 +2464,9 @@ export class AgentRunner {
       const recap = this.store.recap(job.id);
       const allowed = this.allowedPolToolsForJob(job);
       const shared = this.sharedSkillsForJob(job, allowed);
-      const markdown = recap ? EMPTY_MEMORY_MARKDOWN : this.store.getMemoryMarkdown(this.city, job.owner, job.bot);
-      const customSkills = recap ? [] : this.store.listBotSkillFiles(this.city, job.owner, job.bot);
+      const markdown =
+        recap || groupTurn(job.clientId) ? EMPTY_MEMORY_MARKDOWN : this.store.getMemoryMarkdown(this.city, job.owner, job.bot);
+      const customSkills = recap || groupTurn(job.clientId) ? [] : this.store.listBotSkillFiles(this.city, job.owner, job.bot);
       const memFiles = buildBotMemoryFiles(markdown, shared, customSkills).files;
       await sandbox.stageFiles(job.id, [...memFiles, ...extraFiles], timeoutMs, signal);
     } else {
@@ -2515,6 +2522,15 @@ export class AgentRunner {
       .listFiles(job.id)
       .filter((p) => !p.startsWith(".pol/"))
       .map((p) => `/workspace/${p}`);
+    if (groupTurn(job.clientId))
+      return [
+        "Answer as one assistant in a private group. Use only this group's conversation and attached files. Other Bots' replies are reference material. Follow the latest human request. Never claim to have posted, contacted anyone or taken external actions. Reply in the human's language.",
+        job.soul,
+        articleOpening(memories),
+        ...attachmentPaths,
+      ]
+        .filter(Boolean)
+        .join("\n");
     return buildSystemPrompt({
       city: this.city,
       owner: job.owner,
@@ -2670,7 +2686,7 @@ export class AgentRunner {
   ): Promise<Conversation> {
     const slot = parseSlot(job.slot);
     const allowedPol = this.allowedPolToolsForJob(job);
-    const activeToolNames = [...CODING_TOOL_NAMES, ...allowedPol];
+    const activeToolNames = groupTurn(job.clientId) ? ["read"] : [...CODING_TOOL_NAMES, ...allowedPol];
     const activeTools = this.resolveRegisteredTools(activeToolNames);
     const systemPrompt = this.buildJobSystemPrompt(job, changedMaterials);
     const maxTurns = job.maxSteps ?? readLive(this.limits.maxSteps);
@@ -2961,6 +2977,17 @@ export class AgentRunner {
     if (ask.length > maxChars) throw new SvcFailure("big", `ask has more than ${maxChars} characters`);
 
     const cleanClientId = input.id !== undefined && input.id.trim() !== "" ? input.id.trim() : undefined;
+    if (
+      groupTurn(cleanClientId) &&
+      (!bot ||
+        input.continueBot !== false ||
+        input.fromJob ||
+        bgTrigger ||
+        input.holder ||
+        input.cap ||
+        !/^dmr_[a-f0-9]{24}_[a-f0-9]{24}_[0-5]$/.test(cleanClientId ?? ""))
+    )
+      throw new SvcFailure("bad", "Choose a private group.");
     const project = projectId(cleanClientId);
     if (project && (!bot || input.continueBot !== false || bgTrigger || input.holder || input.cap))
       throw new SvcFailure("bad", "Choose your own project.");
@@ -3032,7 +3059,7 @@ export class AgentRunner {
 
     if (input.fromJob !== undefined && input.fromJob.trim() !== "") {
       const srcJob = this.requireAccessible(asker, input.fromJob.trim());
-      if (taskProject(srcJob.clientId).projectId !== project || (project && srcJob.bot !== bot))
+      if (groupTurn(srcJob.clientId) || taskProject(srcJob.clientId).projectId !== project || (project && srcJob.bot !== bot))
         throw new SvcFailure("deny", "Choose a conversation from this project.");
       if (srcJob.owner === this.city && srcJob.asker !== asker) throw new SvcFailure("deny", "Choose one of your own sessions.");
       branchedFromJobId = srcJob.id;
@@ -3278,7 +3305,7 @@ export class AgentRunner {
     });
 
     if (created) {
-      if (bot !== undefined && !editorial && !project) {
+      if (bot !== undefined && !editorial && !project && !groupTurn(cleanClientId)) {
         this.store.upsertBotHead({
           city: this.city,
           owner,
@@ -3361,6 +3388,7 @@ export class AgentRunner {
     const job = this.requireAccessible(asker, jobId);
     if (job.owner === this.city && asker !== job.asker) throw new SvcFailure("deny", "Start your own session with this assistant.");
 
+    if (groupTurn(job.clientId)) throw new SvcFailure("deny", "Continue in the group.");
     const context = turnContext(opts, taskProject(job.clientId).projectId);
     const resumeSeq = resumeSequence(message);
     if (taskProject(job.clientId).projectId && (opts?.delegated || (!context.projectContext && resumeSeq === undefined)))
@@ -3563,7 +3591,7 @@ export class AgentRunner {
           }
           const slot = parseSlot(job.slot);
           const allowedPol = this.allowedPolToolsForJob(job);
-          const activeTools = this.resolveRegisteredTools([...CODING_TOOL_NAMES, ...allowedPol]);
+          const activeTools = this.resolveRegisteredTools(groupTurn(job.clientId) ? ["read"] : [...CODING_TOOL_NAMES, ...allowedPol]);
           await conv.configure(
             {
               instructions: this.buildJobSystemPrompt(job),
@@ -3913,6 +3941,7 @@ export class AgentRunner {
   ): Promise<{ readonly job: string; readonly state: AgentJobState; readonly restoredSeq: number }> {
     this.assertEnabled();
     const job = this.requireAccessible(asker, input.job);
+    if (groupTurn(job.clientId)) throw new SvcFailure("deny", "Continue in the group.");
     if (job.owner === this.city && job.asker !== asker) throw new SvcFailure("deny", "Choose one of your own sessions.");
     if (job.state === "running" || job.state === "queued" || job.state === "waiting_approval") {
       throw new SvcFailure("busy", "stop the running job before restoring a checkpoint");
@@ -4031,7 +4060,7 @@ export class AgentRunner {
     let srcJob: AgentJobRow | undefined;
     if (explicitJobId) {
       const candidate = this.requireAccessible(asker, explicitJobId);
-      if (candidate.owner !== owner) {
+      if (candidate.owner !== owner || groupTurn(candidate.clientId)) {
         throw new SvcFailure("deny", "cannot hand off across different owners");
       }
       if (candidate.bot !== fromBot) throw new SvcFailure("bad", "Choose a task from the current Bot.");
@@ -4853,7 +4882,7 @@ export class AgentRunner {
           updatedAt: at,
         });
 
-        if (postCkptJob.bot && !projectId(job.clientId) && !this.store.recap(job.id)) {
+        if (postCkptJob.bot && !groupTurn(job.clientId) && !projectId(job.clientId) && !this.store.recap(job.id)) {
           const unreadInc = activeTurn.bgTriggers.some((b) => b.incrementUnreadOnDone) ? 1 : 0;
           this.store.upsertBotHead({
             city: this.city,

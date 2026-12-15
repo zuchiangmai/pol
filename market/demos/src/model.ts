@@ -2,6 +2,7 @@ import { type ActionOutcome, type AppCommandSummary, type ArchiveTextKind, isArc
 import type { AgentDeliverableKind, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
 import type { DemosCommands, EventReminderSettings } from "./commands.ts";
 import type { CalendarEntry } from "./event-calendar.ts";
+import type { GroupChat, GroupCommand } from "./group-chat.ts";
 import type { LearningAction, LearningView } from "./learning-types.ts";
 
 export type { AgentDeliverableKind, AgentRoleId };
@@ -1167,6 +1168,7 @@ export function extractErrorEventText(events: readonly DemosEventItem[]): string
 
 export interface DemosSnapshot {
   readonly syncingHistory?: boolean;
+  readonly groups?: readonly GroupChat[];
   readonly learning?: LearningView;
   readonly ready: boolean;
   readonly mode: DemosMode;
@@ -1201,6 +1203,7 @@ export interface DemosSnapshot {
 }
 
 export interface DemosModel extends Model {
+  readonly groupChat?: GroupCommand;
   readonly learning?: (action: LearningAction) => Promise<ActionOutcome<{ readonly saved: boolean }>>;
   readonly sources: {
     readonly state: Source<DemosSnapshot>;

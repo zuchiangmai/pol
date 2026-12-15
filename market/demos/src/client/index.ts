@@ -59,6 +59,7 @@ export function apply(ctx: Context): void {
     hooks: { demos: model.sources.state, calendar: model.sources.calendar, minute, materials },
     onChatFind,
     onDraftReview,
+    groupChat: raw.groupChat,
     learning: raw.learning,
     configure: cmds.configure,
     saveBot: cmds.saveBot,
