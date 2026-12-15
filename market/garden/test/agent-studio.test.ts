@@ -59,3 +59,30 @@ test("Garden reacts to services/changed and prefers async svc.agent over sync sv
   expect(studio.styleLabel).toBe("Cloud Editorial");
   expect(studio.turns.at(-1)?.text).toBe("Generated via async cloud agent.");
 });
+
+test("template generation uses the previous home and preserves local edits when a response is stale or incomplete", async () => {
+  const device = start(garden, { me: "did:zu:owner" });
+  const model = device.model<GardenModel>("garden");
+  const requests: string[] = [];
+  device.serve("agent", async (call, input) => {
+    if (call === "start") {
+      requests.push(JSON.stringify(input));
+      return { job: "style", state: "queued" };
+    }
+    if (call === "get") {
+      if (requests.length === 2) await model.changeStudio((cur) => ({ ...cur, styleLabel: "Edited locally" }));
+      const text =
+        requests.length === 3 ? "Incomplete" : JSON.stringify({ homeTemplate: "<html><body><h1>First design</h1></body></html>" });
+      return { job: "style", state: "done", steps: 1, tokens: 20, text, events: [] };
+    }
+    return {};
+  });
+  await settle();
+  const generate = () => model.commands.generateStudio.run({ prompt: "Try a different accent color" });
+  expect((await generate()).ok).toBe(true);
+  expect(await generate()).toMatchObject({ ok: false, error: { code: "conflict" } });
+  expect(requests[1]).toContain("First design");
+  expect((await generate()).ok).toBe(false);
+  expect(model.sources.studio.getSnapshot()).toMatchObject({ styleLabel: "Edited locally", rev: 2 });
+  device.dispose();
+});

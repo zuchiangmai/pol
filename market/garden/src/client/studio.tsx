@@ -198,7 +198,8 @@ export function Studio({
   }, [bakedPreview.homeHtml, previewGen]);
 
   useEffect(() => {
-    return face.onPreviewMessage((data) => {
+    return face.onPreviewMessage((data, source) => {
+      if (!source || source !== iframeRef.current?.contentWindow) return;
       if (data.type === "garden:text" && typeof data.value === "string") {
         const bind = typeof data.bind === "string" ? data.bind : "";
         const editId = typeof data.editId === "string" ? data.editId : "";
@@ -628,6 +629,13 @@ export function Studio({
         ? bakedClean.homeHtml
         : (bakedClean.articleHtmlBySlug[visitorSlug] ?? bakedClean.homeHtml);
 
+  const editInAssistant = env.canEditInAssistant && (
+    <button type="button" className="gs-mini-btn on" onClick={() => go("/demos/garden")}>
+      <Sparkles size={13} aria-hidden="true" />
+      {t("Edit in Assistant")}
+    </button>
+  );
+
   const publishLabel = g.busy ? t("Publishing…") : !liveStatic ? t("Publish") : studioDirty ? t("Publish Update") : t("Share");
 
   return (
@@ -760,6 +768,7 @@ export function Studio({
           <div className="gs-left-body">
             {tab === "home" ? (
               <>
+                {editInAssistant}
                 {studio.externalHtml ? (
                   <div className="gs-import-banner">
                     <span>{t("Using an imported custom webpage. Click text on the right to edit, or switch back to a template.")}</span>
@@ -770,7 +779,7 @@ export function Studio({
                         onClick={() =>
                           void face.changeStudio((cur) => {
                             const { externalHtml: _ext, ...rest } = cur;
-                            return rest;
+                            return { ...rest, textOverrides: {} };
                           }, "reset:template")
                         }
                       >
@@ -1280,6 +1289,7 @@ export function Studio({
                               const { externalHtml: _ext, ...rest } = cur;
                               return {
                                 ...rest,
+                                textOverrides: {},
                                 styleId: st.id,
                                 styleLabel: st.label,
                                 styleDna: st.dna,
@@ -1310,12 +1320,14 @@ export function Studio({
                 </div>
 
                 <div className="gs-card-sec">
-                  <div className="gs-sec-row">
-                    <span className="gs-sec-title">{t("Customize Style with AI")}</span>
-                    <span className="gs-ai-status">{g.aiAvailable ? t("AI Ready") : t("Smart Presets")}</span>
-                  </div>
-
-                  {studio.turns.length === 0 ? (
+                  {editInAssistant}
+                  {!studio.externalHtml && (
+                    <div className="gs-sec-row">
+                      <span className="gs-sec-title">{t("Customize Style with AI")}</span>
+                      <span className="gs-ai-status">{g.aiAvailable ? t("AI Ready") : t("Smart Presets")}</span>
+                    </div>
+                  )}
+                  {!studio.externalHtml && studio.turns.length === 0 ? (
                     <div className="gs-turn ai">
                       <div className="gs-bubble">
                         {t("Share a short intro, attach a resume, or describe the mood you want — I’ll tailor your site’s look and feel.")}
@@ -1393,7 +1405,7 @@ export function Studio({
             ) : null}
           </div>
 
-          {!closed && tab === "style" ? (
+          {!closed && tab === "style" && !studio.externalHtml ? (
             <div className="gs-composer">
               {attachments.length > 0 ? (
                 <div className="gs-attach-strip">

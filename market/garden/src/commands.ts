@@ -10,6 +10,7 @@ import {
   CreatorReading,
   creatorReadingFields,
   defineCommands,
+  type Infer,
   type NextStepResolver,
   recordCodeMap,
   resolveRecordSlug,
@@ -63,7 +64,9 @@ interface GardenCommandOps {
   showForm(kind: "garden" | "static"): Promise<void>;
   uploadSite(files: readonly SiteFile[], plot?: string): Promise<void>;
   seatSite(seat: string, files: readonly SiteFile[]): Promise<void>;
-  importStudioFiles(files: readonly SiteFile[]): Promise<void>;
+  studioDraft(includeFiles: boolean): Promise<{ readonly owner: string; readonly rev: number; readonly files: readonly SiteFile[] }>;
+  previewStudio(files: readonly SiteFile[]): string;
+  importStudioFiles(files: readonly SiteFile[], expectedRev?: number, expectedOwner?: string): Promise<number>;
   setFeatured(handles: readonly string[]): Promise<void>;
   keepFile(
     bytes: Uint8Array,
@@ -121,6 +124,14 @@ const versionSummarySchema = s.object({
   kind: s.doc(s.oneOf("garden", "static"), "Version site kind"),
   off: s.doc(s.boolean(), "True when this version took the site offline"),
   title: s.doc(s.string(), "Version label"),
+});
+
+const importResult = s.object({
+  format: s.string(),
+  pageCount: s.int(),
+  fileCount: s.int(),
+  rev: s.optional(s.int()),
+  skipped: s.array(s.string()),
 });
 
 const siteFileSchema = s.object({
@@ -306,7 +317,9 @@ const INVALID_MESSAGES = new Set<string>([
   "The top folder needs an index.html file.",
 ]);
 
-const CONFLICT_MESSAGES = new Set<string>(["Set your name first."]);
+export const STUDIO_CONFLICT = "This draft changed. Open it again.";
+export const MEDIA_CONFLICT = "This file is used by your profile or an article. Rename it and try again.";
+const CONFLICT_MESSAGES = new Set<string>(["Set your name first.", STUDIO_CONFLICT, MEDIA_CONFLICT]);
 
 function defaultRetryable(code: ActionErrorCode): boolean {
   return code === "offline" || code === "unavailable" || code === "external_failed" || code === "outcome_unknown";
@@ -937,6 +950,29 @@ export function gardenCommands(ops: GardenCommandOps) {
           };
         }),
     }),
+    studioDraft: cmd({
+      doc: "Inspect the signed-in owner’s local Studio revision. Include the rendered home and linked files only for a draft the owner selected.",
+      effect: "read",
+      confirm: true,
+      args: s.object({ includeFiles: s.optional(s.doc(s.boolean(), "Include the selected private homepage and linked media")) }),
+      ret: s.object({ owner: s.string(), rev: s.int(), files: s.array(siteFileSchema, 500) }),
+      run: ({ includeFiles }) =>
+        withSignedIn("studioDraft", "Open the current draft in Garden and try again.", async () => ({
+          ok: true,
+          data: await ops.studioDraft(includeFiles === true),
+        })),
+    }),
+    previewStudio: cmd({
+      doc: "Render a Garden homepage for sandboxed preview without saving files, changing the draft or publishing.",
+      effect: "read",
+      args: s.object({ files: s.doc(s.array(siteFileSchema, 500), "Site files including a root index.html") }),
+      ret: s.object({ owner: s.string(), rev: s.int(), html: s.string(MAX_BYTES) }),
+      run: ({ files }) =>
+        withSignedIn("previewStudio", "Check the site files and try again.", async () => {
+          const { owner, rev } = await ops.studioDraft(false);
+          return { ok: true, data: { owner, rev, html: ops.previewStudio(files) } };
+        }),
+    }),
     import: cmd({
       doc: "Import Markdown, a Garden export, a ZIP archive, or static site files.",
       effect: "write",
@@ -950,19 +986,16 @@ export function gardenCommands(ops: GardenCommandOps) {
         seat: s.optional(s.doc(s.text(128), "Optional delegated seat identifier for static upload")),
         plot: s.optional(s.doc(s.string(64), "Optional plot name for static upload")),
         publish: s.optional(s.doc(s.boolean(), "Publish immediately after Markdown or Garden import")),
+        expectedRev: s.optional(s.doc(s.int(), "Studio draft revision reviewed by the owner")),
+        expectedOwner: s.optional(s.doc(s.text(512), "Studio draft owner who reviewed the preview")),
       }),
-      ret: s.object({
-        format: s.string(),
-        pageCount: s.int(),
-        fileCount: s.int(),
-        skipped: s.array(s.string()),
-      }),
+      ret: importResult,
       errs: {
         forbidden: "Sign in first.",
         invalid: "Import payload is missing or malformed.",
       },
       run: (args) =>
-        withSignedIn("import", "Verify the import payload format and retry garden.import.", async ({ draft }) => {
+        withSignedIn<Infer<typeof importResult>>("import", "Check the files and retry.", async ({ draft }) => {
           const fmt =
             args.format ??
             (args.files !== undefined
@@ -972,6 +1005,18 @@ export function gardenCommands(ops: GardenCommandOps) {
                 : args.filename && /\.zip$/i.test(args.filename)
                   ? "zip"
                   : "garden");
+          if (fmt !== "studio" && (args.expectedRev !== undefined || args.expectedOwner !== undefined)) {
+            return {
+              ok: false,
+              error: {
+                code: "invalid",
+                field: "format",
+                retryable: false,
+                messageKey: "This isn’t a valid Garden source file.",
+                nextStep: "Pass format studio when updating a reviewed draft.",
+              },
+            };
+          }
           if (fmt === "markdown") {
             const md = args.markdown ?? (args.bytes ? new TextDecoder().decode(args.bytes) : "");
             if (md.trim() === "") {
@@ -1030,8 +1075,11 @@ export function gardenCommands(ops: GardenCommandOps) {
               };
             }
             if (fmt === "studio") {
-              await ops.importStudioFiles(list);
-              return { ok: true, data: { format: "studio", pageCount: 1, fileCount: list.length, skipped: [] as readonly string[] } };
+              const rev = await ops.importStudioFiles(list, args.expectedRev, args.expectedOwner);
+              return {
+                ok: true,
+                data: { format: "studio", rev, pageCount: 1, fileCount: list.length, skipped: [] as readonly string[] },
+              };
             }
             if (args.seat !== undefined && args.seat.trim() !== "") await ops.seatSite(args.seat.trim(), list);
             else await ops.uploadSite(list, args.plot ?? "");

@@ -1,5 +1,5 @@
 import { type Source, shortName } from "@pol/app-kit";
-import type { RenderSlotOf } from "@pol/ui";
+import type { EntryProps, RenderSlotOf } from "@pol/ui";
 import { Icon } from "@pol/ui-kit/figures";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
@@ -26,6 +26,31 @@ export interface ReadFace {
   open(name: string, versionId?: string): Promise<Opened>;
   readonly versionParam?: () => string;
   readonly replace?: (address: string) => void;
+}
+
+interface PreviewFace {
+  readonly hooks: { readonly garden: Source<Garden> };
+  readonly watchPortfolio: WatchPortfolio;
+}
+
+export function AssistantPreview({
+  html,
+  title,
+  watchPortfolio,
+  useGarden,
+}: EntryProps<"demos.garden", PreviewFace, never, "garden">): ReactNode {
+  const owner = useGarden((g) => g.me);
+  const loaded = usePortfolioFrame(owner, watchPortfolio, html);
+  return (
+    <iframe
+      className="dm-garden-frame"
+      sandbox="allow-scripts"
+      referrerPolicy="no-referrer"
+      title={title}
+      srcDoc={html}
+      onLoad={(event) => loaded(event.currentTarget)}
+    />
+  );
 }
 
 type ReadGarden = Pick<Garden, "exhibits" | "me" | "read" | "people">;

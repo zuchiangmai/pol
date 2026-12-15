@@ -19,6 +19,7 @@ export function GardenPage(props: GardenProps): ReactNode {
   const studio = useStudio((s) => s);
   const g = useGarden((x) => x);
   const city = useCity((c) => c);
+  const assistantEnabled = useApps((apps) => apps.some((app) => app.name === "demos" && app.enabled));
   const appTitle = useApps(
     (apps) => apps.find((a) => a.name === "garden")?.title ?? t("Garden", { $ctx: "App name: Garden, a person's own website" }),
   );
@@ -56,6 +57,7 @@ export function GardenPage(props: GardenProps): ReactNode {
     draft,
     studio,
     appTitle,
+    canEditInAssistant: !closed && g.me !== "" && city.roles.includes("coordinator") && assistantEnabled,
     ui,
     uiActions,
     city: { did: city.did, name: city.name },

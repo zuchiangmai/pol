@@ -192,7 +192,7 @@ export interface GardenFace extends Actions {
   staticPreview(input: readonly SiteFile[] | Readonly<Record<string, FileRef>>): Promise<{ readonly document: string; close(): void }>;
   detectPortraitFocal(file: Blob): Promise<CoverFocal>;
   extractPdfText(file: File): Promise<string>;
-  onPreviewMessage(handler: (data: Readonly<Record<string, unknown>>) => void): () => void;
+  onPreviewMessage(handler: (data: Readonly<Record<string, unknown>>, source: MessageEventSource | null) => void): () => void;
 
   copy(text: string): Promise<void>;
   copyBlocks(text: string, html: string): Promise<void>;
@@ -230,6 +230,7 @@ export interface Env {
   readonly draft: Draft;
   readonly studio: StudioDraft;
   readonly appTitle: string;
+  readonly canEditInAssistant: boolean;
   readonly ui: GardenUiState;
   readonly uiActions: GardenUiActions;
   readonly city: { readonly did: string; readonly name: string };

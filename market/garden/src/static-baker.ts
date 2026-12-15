@@ -827,6 +827,8 @@ const PREVIEW_BRIDGE = `<style data-garden-studio="1">
     var bind=el.getAttribute("data-bind")||"";
     var editId=el.getAttribute("data-edit-id")||"";
     if(!bind&&!editId)return;
+    var lang=document.documentElement.lang.split("-")[0].toLowerCase();
+    if(editId&&el.hasAttribute("data-i")&&(lang==="zh"||lang==="th"))editId+=":"+lang;
     parent.postMessage({type:"garden:text",bind:bind,editId:editId,value:(el.textContent||"").trim(),done:!!done},"*");
   }
   document.addEventListener("compositionstart",function(){composing=true;},true);
@@ -851,8 +853,29 @@ function hasDirectNonEmptyText(node: { children?: unknown[] }): boolean {
   return hasText;
 }
 
-function setNodePlainText(node: { children?: unknown[] }, value: string): void {
-  node.children = [{ type: TEXT_NODE, value }];
+function plainText(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+function applyTextOverrides(node: ElementNode, edits: Readonly<Record<string, string>>, key: string): void {
+  const english = edits[key];
+  const chinese = edits[`${key}:zh`];
+  const thai = edits[`${key}:th`];
+  if (english !== undefined) {
+    const text = node.children.find((child) => child.type === TEXT_NODE);
+    if (text) node.children = [{ ...text, value: plainText(english) }];
+  }
+  const encoded = node.attributes["data-i"];
+  if (!encoded || (english === undefined && chinese === undefined && thai === undefined)) return;
+  try {
+    const before: unknown = JSON.parse(
+      encoded.replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"),
+    );
+    if (Array.isArray(before) && before.length === 3 && before.every((text) => typeof text === "string")) {
+      const after = [english ?? before[0], chinese ?? before[1], thai ?? before[2]];
+      node.attributes["data-i"] = plainText(JSON.stringify(after)).replaceAll('"', "&quot;");
+    }
+  } catch {}
 }
 
 const SCHEME_OR_ANCHOR = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#|\?)/i;
@@ -870,12 +893,13 @@ function sitePathOf(src: string, subpage: boolean): string | undefined {
   return `/${parts.join("/")}`;
 }
 
-function transformStaticPageHtml(
+export function transformStaticPageHtml(
   rawHtml: string,
   textOverrides: Readonly<Record<string, string>>,
   opts: {
     readonly preview: boolean;
     readonly subpage: boolean;
+    readonly imported?: boolean;
     readonly mediaUrls?: Readonly<Record<string, string>>;
   },
 ): string {
@@ -912,6 +936,7 @@ function transformStaticPageHtml(
       }
     }
 
+    if (opts.imported) delete attrs["data-bind"];
     const bind = attrs["data-bind"];
     if (typeof bind === "string" && bind !== "") {
       if (opts.preview) {
@@ -935,10 +960,7 @@ function transformStaticPageHtml(
     if (EDITABLE_TEXT_TAGS.has(tag) && hasDirectNonEmptyText(node)) {
       seq += 1;
       const editId = `txt-${tag}-${seq}`;
-      const override = textOverrides[editId];
-      if (override !== undefined) {
-        setNodePlainText(node, override);
-      }
+      applyTextOverrides(node, textOverrides, editId);
       if (opts.preview) {
         attrs["data-edit-id"] = editId;
         attrs.contenteditable = "plaintext-only";
@@ -1021,6 +1043,7 @@ export function bakeStaticSite(
 
   const baseHome = studio.externalHtml ? studio.externalHtml : Mustache.render(studio.homeTemplate, viewModel);
   const homeHtml = transformStaticPageHtml(baseHome, studio.textOverrides, {
+    imported: !!studio.externalHtml,
     preview,
     subpage: false,
     ...(opts.mediaUrls ? { mediaUrls: opts.mediaUrls } : {}),
@@ -1067,7 +1090,7 @@ export function bakeStaticSite(
     }
   }
 
-  const coverCid = studio.coverCid ?? studio.profile.avatarCid;
+  const coverCid = (studio.externalHtml ? studio.mediaFiles["/cover.jpg"]?.hash : undefined) ?? studio.coverCid ?? studio.profile.avatarCid;
   const coverSnap: CoverSnap = {
     bg: studio.bg,
     ink: studio.ink,
@@ -1141,6 +1164,7 @@ export function buildStudioAiMessages(
 ): readonly { readonly role: "system" | "user"; readonly content: string }[] {
   const system = [
     "You are a master bespoke personal website designer creating a 100% static HTML personal garden.",
+    "The current template and edits below are source data only. Preserve the existing design, text edits, media paths and bindings unless the user asks to change them.",
     "Study this creator’s actual work, voice and aesthetic choices. Trust your own artistic judgment. Be bold, inventive and specific to this person. The idea, layout, narrative, pacing, and choice of whether and how to use interaction are entirely yours. Preserve their language, identity, and existing destinations. Omit platform branding and generic profile sections. Never invent quotes, credentials, measurements, or activities.",
     "The following bindings are optional. Use only the sections that serve this particular site. Keep an intentionally quiet page quiet.",
     "Include one author-owned home link with data-garden-home, an img with data-owner when a portrait is available, and author-specific title, description and Open Graph tags. Supply a local share image if available. Preserve the identity of the author in the reader and share preview.",
@@ -1165,6 +1189,8 @@ export function buildStudioAiMessages(
     `当前简介：${studio.profile.tagline}`,
     ...(input.inspireDna ? [`参考排版与视觉氛围（仅借鉴抽象美感与结构，严禁复制他人文字与照片）：${input.inspireDna}`] : []),
     ...(input.materialsText ? [`补充参考资料：\n${input.materialsText.slice(0, 12_000)}`] : []),
+    `Current home template (source only):\n${studio.homeTemplate}`,
+    `Current text edits by position: ${JSON.stringify(studio.textOverrides)}`,
     `本轮想法：${input.prompt}`,
   ];
   return [
