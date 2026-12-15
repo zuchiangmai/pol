@@ -148,6 +148,12 @@ export function HomeComposer({
   const [garden, setGarden] = useState<{ rev: number; attachments: readonly DemosAttachment[] }>();
   const [gardenPrompt, setGardenPrompt] = useState(fromGarden);
   const [readingGarden, setReadingGarden] = useState(false);
+  useEffect(() => {
+    if (ui.draftRef) {
+      setGarden(undefined);
+      setGardenPrompt(false);
+    }
+  }, [ui.draftRef]);
   const draftRef =
     !garden && snap.mode === "agent" && activeForCurrentBot?.bot === botId && !quote && !ui.includeLocalContext ? ui.draftRef : null;
   const selected = draftRef
@@ -234,7 +240,7 @@ export function HomeComposer({
     uiActions.setPlusOpen(false);
     setReadingGarden(true);
     try {
-      const draft = await gardenDraft({});
+      const draft = await gardenDraft({ bot: botId });
       if (!draft.ok) {
         toast(outcomeErrorMessage(draft, t("Couldn’t attach Garden.")), true);
         return;
@@ -496,7 +502,7 @@ export function HomeComposer({
         onChange={(e) => void onFilesSelected(e)}
       />
 
-      {gardenDraft && gardenPrompt && !garden && !ui.plusOpen ? (
+      {gardenDraft && gardenPrompt && !garden && !ui.draftRef && !ui.plusOpen ? (
         <div className="dm-linked-event">
           <button className="dm-linked-name" type="button" disabled={toolsDisabled} onClick={() => void attachGarden()}>
             {t("Attach Garden")}

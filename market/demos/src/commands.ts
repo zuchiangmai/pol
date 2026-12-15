@@ -1493,11 +1493,13 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       doc: "Prepare the current Studio draft for a personal chat on this device.",
       effect: "read",
       confirm: true,
-      args: s.object({}),
+      args: s.object({ bot: s.doc(s.text(80), "Personal assistant selected to receive this draft") }),
       ret: studioFiles,
-      async run() {
+      async run({ bot }) {
         await ops.ensureReady();
-        return ops.gardenDraft();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        return ops.gardenDraft(bot);
       },
     }),
     previewGarden: cmd({
@@ -1507,6 +1509,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       ret: gardenPreview,
       async run(ref) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
         return ops.previewGarden(ref);
       },
     }),
@@ -1518,6 +1522,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       ret: s.object({ rev: s.int() }),
       async run(input) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
         return ops.saveGarden(input);
       },
     }),

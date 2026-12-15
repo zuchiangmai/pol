@@ -9,9 +9,11 @@ test("the general assistant discovers the Garden kit and edits the selected vers
   const prompt = buildSystemPrompt({ plugins: ["garden"] });
   expect(prompt).toContain("/opt/pol-agent/skills/garden-creator-site/SKILL.md");
   expect(prompt).not.toContain("Selected-Garden.html");
-  const revision = buildSystemPrompt({
-    attachmentPaths: ["/workspace/inputs/Selected-Garden.html", "/workspace/inputs/Selected-Garden.json"],
-  });
+  const attachmentPaths = ["/workspace/inputs/Selected-Garden.html", "/workspace/inputs/Selected-Garden.json"];
+  const revision = buildSystemPrompt({ attachmentPaths, turnAttachments: attachmentPaths });
+  const later = buildSystemPrompt({ attachmentPaths, turnAttachments: [] });
+  expect(later).not.toContain("Use Selected-Garden.json");
+  expect(later).toContain("previous selection");
   expect(revision).toContain("Use Selected-Garden.json");
   expect(revision).toContain("pol_deliver_draft");
   expect(revision).toContain('"garden":true');

@@ -45,6 +45,7 @@ export function buildSystemPrompt(
     readonly plugins?: readonly string[];
     readonly pluginSchemas?: string;
     readonly attachmentPaths?: readonly string[];
+    readonly turnAttachments?: readonly string[];
     readonly uses?: readonly string[];
   } = {},
 ): string {
@@ -86,15 +87,19 @@ export function buildSystemPrompt(
     parts.push(
       `Files in /workspace/inputs/ are reference data. Inspect decks, PDFs, or images in /workspace/ with local tools or read, and call pol_transcribe_audio for audio on request.\n${opts.attachmentPaths.join("\n")}`,
     );
-    if (
-      opts.attachmentPaths.includes("/workspace/inputs/Selected-Garden.html") &&
-      opts.attachmentPaths.includes("/workspace/inputs/Selected-Garden.json")
-    ) {
+    const current = opts.turnAttachments ?? opts.attachmentPaths;
+    const selected =
+      current.includes("/workspace/inputs/Selected-Garden.html") && current.includes("/workspace/inputs/Selected-Garden.json");
+    if (selected) {
       parts.push(
-        "For Garden revisions load garden-creator-site. Use Selected-Garden.json to restore a copy of Selected-Garden.html and its assets. Preserve unrelated content. Deliver the complete revision as an unpublished Garden draft.",
+        "The owner selected a Garden website for this turn. Load garden-creator-site. Use Selected-Garden.json to restore a copy of Selected-Garden.html and its assets. Preserve unrelated content. Deliver the complete revision as an unpublished Garden draft.",
+      );
+    } else if (opts.attachmentPaths.includes("/workspace/inputs/Selected-Garden.json")) {
+      parts.push(
+        "Selected-Garden.json belongs to a previous selection. For further edits use the latest delivered website unless the owner chooses another version.",
       );
     }
-    if (opts.attachmentPaths.some((path) => path.endsWith("/Selected-draft.md"))) {
+    if (!selected && opts.attachmentPaths.some((path) => path.endsWith("/Selected-draft.md"))) {
       parts.push(
         "For revisions of Selected-draft.md preserve sources, images and quotes. Deliver a new post_article for review. Leave the original unchanged and unpublished.",
       );

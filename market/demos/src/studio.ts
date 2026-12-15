@@ -1862,13 +1862,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ok: false,
       error: { code: "invalid", retryable: false, messageKey: "This draft is unavailable. Reopen it to continue." },
     } as const;
+    const selected = input.draftRef && selectedDraft(target, resolveTargetTask(input.draftRef.job), input.draftRef);
     if (input.draftRef) {
-      if (
-        input.includeLocalPluginContext ||
-        target.owner !== expectedOwner ||
-        !selectedDraft(target, resolveTargetTask(input.draftRef.job), input.draftRef)
-      )
-        return draftUnavailable;
+      if (input.includeLocalPluginContext || target.owner !== expectedOwner || !selected) return draftUnavailable;
       if ((input.attachments?.length ?? 0) >= 20)
         return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Remove a file to include this draft." } };
     }
@@ -1957,14 +1953,19 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         }
         const fresh = mergeRemoteTaskSnapshot({ jobId: ref.job, remote, cityDid: auth.cityDid, now: ctx.clock.now(), appendEvents: false });
         const draft = selectedDraft(target, fresh, ref);
-        if (!draft) {
+        if (!draft || !selected || draft.kind !== selected.kind || isGardenSite(selected) !== isGardenSite(draft)) {
           rollbackOptimistic();
           return draftUnavailable;
         }
         if (isGardenSite(draft)) {
           const blobs = gardenBlobs(draft);
           const files = blobs && gardenAttachments(blobs.map((b) => ({ path: b.path, mime: b.mime, cid: b.cid })));
-          if (!files || files.length + allAttachments.length > 20) {
+          if (
+            !files ||
+            !effectivePlugins.includes("garden") ||
+            files.length + allAttachments.length > 20 ||
+            hashCommandInput({ blobs: draft.blobs }) !== hashCommandInput({ blobs: selected.blobs })
+          ) {
             rollbackOptimistic();
             return draftUnavailable;
           }

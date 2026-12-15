@@ -32,7 +32,14 @@ function sitePaths(paths: readonly string[]) {
   const prefix = indexes[0].slice(0, -"index.html".length);
   if (list.some((path) => !path.startsWith(prefix) || path.split("/").some((part) => !part || part.startsWith(".")))) return;
   const normalized = list.map((path) => `/${path.slice(prefix.length)}`);
-  if (new Set(normalized).size !== list.length) return;
+  if (
+    new Set(normalized).size !== list.length ||
+    normalized.some(
+      (path) =>
+        path !== "/index.html" && !/\.(?:avif|gif|ico|jpe?g|png|svg|webp|woff2?|ttf|otf|css|m?js|mp4|webm|mp3|ogg|wav)$/i.test(path),
+    )
+  )
+    return;
   return normalized;
 }
 
@@ -46,20 +53,17 @@ export function gardenBlobs(d: DemosDeliverable) {
 export function gardenAttachments(files: readonly (Omit<DemosAttachment, "name"> & { path: string })[]): DemosAttachment[] {
   const mapping: { name: string; path: string }[] = [];
   const attachments = files.map(({ path, ...attachment }, i) => {
+    const filename = path
+      .slice(path.lastIndexOf("/") + 1)
+      .replace(/[^a-zA-Z0-9._-]+/g, "_")
+      .slice(-120);
     const direct = /^\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,120}$/.test(path);
     const name =
       path === "/index.html"
         ? "Selected-Garden.html"
         : direct && !/^\/(Selected-Garden\.|garden-file-)/i.test(path)
           ? path.slice(1)
-          : "garden-file-" +
-            i +
-            "-" +
-            path
-              .split("/")
-              .at(-1)
-              ?.replace(/[^a-zA-Z0-9._-]+/g, "_")
-              .slice(-120);
+          : `garden-file-${i}-${filename}`;
     mapping.push({ path, name });
     return { ...attachment, name };
   });
@@ -68,7 +72,7 @@ export function gardenAttachments(files: readonly (Omit<DemosAttachment, "name">
 }
 
 export interface GardenActions {
-  gardenDraft(): Promise<ActionOutcome<Infer<typeof studioFiles>>>;
+  gardenDraft(bot: string): Promise<ActionOutcome<Infer<typeof studioFiles>>>;
   previewGarden(ref: DemosDraftRef): Promise<ActionOutcome<Infer<typeof gardenPreview>>>;
   saveGarden(input: Save): Promise<ActionOutcome<{ rev: number }>>;
 }
@@ -84,7 +88,10 @@ export function gardenActions(
 ): GardenActions {
   const bus = ctx.commandBus;
   const connected = (snap: DemosSnapshot) =>
-    snap.me && snap.city && resolveBotConnectedPlugins(snap.activeBot, snap.plugins, snap.disabledPlugins).includes("garden");
+    snap.me &&
+    snap.city &&
+    snap.canManageCity &&
+    resolveBotConnectedPlugins(snap.activeBot, snap.plugins, snap.disabledPlugins).includes("garden");
   function site(ref: DemosDraftRef) {
     const snap = snapshot();
     const task = taskFor(ref.job);
@@ -92,9 +99,9 @@ export function gardenActions(
       !connected(snap) ||
       !task ||
       task.bot !== snap.activeBot.id ||
-      task.scope !== snap.scope ||
       task.state !== "done" ||
-      task.scope !== "self" || task.owner !== snap.me
+      task.scope !== "self" ||
+      task.owner !== snap.me
     )
       return;
     const draft = task.deliverables.find((item) => item.id === ref.deliverableId);
@@ -120,9 +127,10 @@ export function gardenActions(
     return { files, owner: candidate.owner, version: candidate.version };
   }
   return {
-    async gardenDraft() {
+    async gardenDraft(bot) {
       const snap = snapshot();
-      if (!bus || !connected(snap) || snap.scope !== "self") return unavailable("Choose a personal assistant connected to Garden.");
+      if (!bus || !connected(snap) || snap.scope !== "self" || snap.activeBot.id !== bot)
+        return unavailable("Choose a personal assistant connected to Garden.");
       const result = await bus.invoke("garden", "studioDraft", { includeFiles: true }, { confirmed: true });
       if (!result.ok) return result;
       const current = snapshot();

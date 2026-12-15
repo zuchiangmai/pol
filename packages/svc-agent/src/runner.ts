@@ -251,6 +251,7 @@ export interface AgentRunnerOptions {
 }
 
 interface PendingBootstrap {
+  readonly turnAttachments: readonly string[];
   readonly branchArchive?: Uint8Array;
   readonly forkSource?: { readonly conversationId: number; readonly entryId: number };
   readonly stagedFiles: readonly SandboxStagedFile[];
@@ -2335,6 +2336,7 @@ export class AgentRunner {
       this.pendingBootstraps.set(job.id, {
         ...(bootstrap.forkSource ? { forkSource: bootstrap.forkSource } : {}),
         stagedFiles: [],
+        turnAttachments: bootstrap.turnAttachments,
         inlineImages: bootstrap.inlineImages,
       });
     }
@@ -2372,7 +2374,9 @@ export class AgentRunner {
       ...(job.plugins !== undefined ? { plugins: job.plugins } : {}),
       ...(job.uses !== undefined ? { uses: job.uses } : {}),
       ...(job.pluginSchemas !== undefined ? { pluginSchemas: job.pluginSchemas } : {}),
-      ...(attachmentPaths.length > 0 ? { attachmentPaths } : {}),
+      ...(attachmentPaths.length > 0
+        ? { attachmentPaths, turnAttachments: this.pendingBootstraps.get(job.id)?.turnAttachments ?? [] }
+        : {}),
     });
   }
 
@@ -2955,6 +2959,7 @@ export class AgentRunner {
             ? { branchArchive: prevBoot.branchArchive }
             : {}),
         stagedFiles: [...(prevBoot?.stagedFiles ?? []), ...preparedAtts.stagedFiles],
+        turnAttachments: [...(prevBoot?.turnAttachments ?? []), ...preparedAtts.attachmentPaths],
         inlineImages: [...(prevBoot?.inlineImages ?? []), ...preparedAtts.inlineImages],
       });
 
@@ -3152,6 +3157,7 @@ export class AgentRunner {
         ...(branchArchive ? { branchArchive } : {}),
         ...(forkSource ? { forkSource } : {}),
         stagedFiles: preparedAtts.stagedFiles,
+        turnAttachments: preparedAtts.attachmentPaths,
         inlineImages: preparedAtts.inlineImages,
       });
       this.enqueueTurn({
@@ -3258,6 +3264,7 @@ export class AgentRunner {
     this.pendingBootstraps.set(job.id, {
       ...(prevBoot?.branchArchive ? { branchArchive: prevBoot.branchArchive } : {}),
       stagedFiles: [...(prevBoot?.stagedFiles ?? []), ...preparedAtts.stagedFiles],
+      turnAttachments: [...(prevBoot?.turnAttachments ?? []), ...preparedAtts.attachmentPaths],
       inlineImages: [...(prevBoot?.inlineImages ?? []), ...preparedAtts.inlineImages],
     });
 

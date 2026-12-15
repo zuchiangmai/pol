@@ -177,16 +177,37 @@ function DeliverableAttachmentCard({
       </ArticleCard>
     );
   }
-  const website = isGardenSite(deliverable);
   const firstImage = deliverable.blobs.find((b) => b.mime.startsWith("image/"));
-  const subtitle = website
-    ? deliverable.summary
-    : preview.kind === "bulletin_notice" || preview.kind === "report"
-      ? preview.text.slice(0, 140)
-      : deliverable.summary;
+  if (isGardenSite(deliverable)) {
+    const cover =
+      deliverable.blobs.find((b) => /(^|\/)cover\.(jpe?g|png|webp)$/i.test(b.path) && b.mime.startsWith("image/")) ?? firstImage;
+    return (
+      <button
+        type="button"
+        className="dm-att-card dm-site-card"
+        aria-label={t("Preview Website")}
+        data-deliverable-id={deliverable.id}
+        onClick={onOpenCanvas}
+      >
+        {cover ? (
+          <ArticleImage className="dm-img dm-att-hero-img" blob={cover} alt={cover.alt ?? deliverable.title} useFile={useFile} />
+        ) : null}
+        <span className="dm-att-hit">
+          <span className="dm-att-body">
+            <strong className="dm-att-title" dir="auto">
+              {deliverable.title}
+            </strong>
+            <span className="dm-att-sub">{t("Preview Website")}</span>
+          </span>
+          <DrawerIcon icon="open" />
+        </span>
+      </button>
+    );
+  }
+  const subtitle = preview.kind === "bulletin_notice" || preview.kind === "report" ? preview.text.slice(0, 140) : deliverable.summary;
 
   const navSpec = latestReceipt && latestReceipt.target !== "plugin_command" ? adoptNavButtonOf(latestReceipt.target, t) : undefined;
-  const openLabel = website ? t("Preview Website") : t("Open Canvas");
+  const openLabel = t("Open Canvas");
 
   return (
     <article className="dm-att-card" data-deliverable-id={deliverable.id}>
@@ -205,7 +226,7 @@ function DeliverableAttachmentCard({
             {deliverable.title}
           </span>
           <span className="dm-att-meta">
-            <span>{website ? t("Garden") : deliverableKindLabel(deliverable.kind, t)}</span>
+            <span>{deliverableKindLabel(deliverable.kind, t)}</span>
             {latestReceipt ? (
               <>
                 <span>·</span>
@@ -245,7 +266,7 @@ function DeliverableAttachmentCard({
             </button>
           ) : null}
 
-          {!website && (deliverable.kind === "archive_batch" || deliverable.kind === "report") && !cityClosed ? (
+          {(deliverable.kind === "archive_batch" || deliverable.kind === "report") && !cityClosed ? (
             <button type="button" className="dm-pill-btn dm-pill-primary" disabled={busy} onClick={() => void handleAdopt("archive_item")}>
               {t("Sign to Archive")}
             </button>

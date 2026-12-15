@@ -192,6 +192,20 @@
   text-underline-offset: 3px;
 }
 
+.dm-site-card {
+  padding: 0;
+  color: var(--ui-ink);
+  cursor: pointer;
+}
+
+.dm-site-card .dm-att-hit {
+  align-items: center;
+}
+
+.dm-site-card:hover {
+  box-shadow: var(--ui-shadow-2);
+}
+
 .dm-garden-frame {
   flex: 1;
   width: 100%;

@@ -35,7 +35,7 @@ export function GardenCanvas({
   revise,
 }: GardenCanvasProps): ReactNode {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [request, retry] = useState({job,deliverableId});
+  const [request, retry] = useState({ job, deliverableId });
   useEffect(() => {
     let current = true;
     setState({ kind: "loading" });
@@ -57,7 +57,11 @@ export function GardenCanvas({
       return;
     }
     setState({ ...state, kind: "saving" });
-    const res = await saveGarden({ job, deliverableId, expectedRev: state.rev, version: state.version });
+    const res = await saveGarden({ job, deliverableId, expectedRev: state.rev, version: state.version }).catch(() => undefined);
+    if (!res) {
+      setState({ kind: "error", message: t("Couldn’t save draft.") });
+      return;
+    }
     if (!res.ok) {
       toast(outcomeErrorMessage(res, t("Couldn’t save draft.")), true);
       setState({ kind: "error", message: res.error.messageKey });
@@ -69,7 +73,7 @@ export function GardenCanvas({
   return (
     <aside className="dm-canvas-pane" data-reader="" aria-label={t("Garden")}>
       <div className="dm-drawer-top">
-        <span className="dm-badge">{t("Garden")}</span>
+        <span className="dm-paper-kind">{t("Garden")}</span>
         <strong className="dm-garden-title" dir="auto">
           {title}
         </strong>
@@ -86,7 +90,7 @@ export function GardenCanvas({
       ) : state.kind === "error" ? (
         <div className="dm-garden-status" role="alert">
           {state.message || t("Couldn’t open preview.")}
-          <Button onClick={() => retry({job,deliverableId})}>{t("Retry")}</Button>
+          <Button onClick={() => retry({ job, deliverableId })}>{t("Retry")}</Button>
         </div>
       ) : (
         <>

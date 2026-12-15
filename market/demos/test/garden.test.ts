@@ -21,6 +21,7 @@ async function setup() {
     me,
     city: "did:zu:city",
     residents: [me],
+    roles: ["coordinator"],
     services: {
       agent: async (call) => {
         if (call === "state") return { key: "ok" };
@@ -73,6 +74,13 @@ async function setup() {
       },
     },
   });
+  device.seed("did:zu:city", {
+    type: "city/role",
+    key: "office",
+    to: "did:zu:city",
+    at: 1,
+    body: { who: me, kind: "coordinator", ok: true },
+  });
   await device.settle();
   const commands = device.model<DemosModel>("demos").commands;
   expect((await commands.open.run({ job: ref.job })).ok).toBe(true);
@@ -121,17 +129,20 @@ test("revisions recheck the original files and read private Studio files only on
   const { device, commands, writes, changeOwner, setPaths } = await setup();
   try {
     const revise = () => commands.steer.run({ job: ref.job, text: "Only the title", draftRef: ref });
-    setPaths(blobs.map(b => ({...b, path: "site/../"+b.path})));
+    setPaths(blobs.map((b) => ({ ...b, path: `site/../${b.path}` })));
+    expect((await revise()).ok).toBe(false);
+    setPaths(blobs.map((b) => ({ ...b, cid: "other" })));
     expect((await revise()).ok).toBe(false);
     setPaths(blobs);
     expect((await revise()).ok).toBe(true);
     expect(device.calls.filter((c) => c.call === "say").map((c) => c.input.attachments)).toMatchObject([
       [{ name: "Selected-Garden.html", cid: "index" }, { name: "cover.jpg", cid: "portrait" }, { name: "Selected-Garden.json" }],
     ]);
-    const local = await commands.gardenDraft.run({});
+    expect((await commands.gardenDraft.run({ bot: "different" })).ok).toBe(false);
+    const local = await commands.gardenDraft.run({ bot: "pol" });
     expect(local).toMatchObject({ ok: true, data: { rev: 4, files: [{ path: "/index.html", bytes: site }] } });
     changeOwner();
-    expect((await commands.gardenDraft.run({})).ok).toBe(false);
+    expect((await commands.gardenDraft.run({ bot: "pol" })).ok).toBe(false);
     expect((await revise()).ok).toBe(false);
     expect(writes).toEqual([]);
   } finally {
