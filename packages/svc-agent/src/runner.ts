@@ -104,6 +104,7 @@ import { classifyRecordScope } from "./record-scope.ts";
 import { buildSystemPrompt, canAccessJob, isPersonalBotOwner, parseAgentRole, requirePersonalBotOwner, resolveJobOwner } from "./roles.ts";
 import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
+import { MCP_READ_TOOLS } from "./sandbox-mcp.ts";
 import type { AgentEventRow, AgentJobRow, AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem } from "./store.ts";
 import {
   type AgentTool,
@@ -807,6 +808,7 @@ export class AgentRunner {
       if (tool.name === "draw_illustration" && !hasArt) continue;
       if ((tool.name === "event_materials" || tool.name === "transcribe_audio") && !hasBlobs) continue;
       if ((tool.name === "search_records" || tool.name === "get_record" || tool.name === "list_services") && !hasRecords) continue;
+      if (MCP_READ_TOOLS.has(tool.name) && (!hasRecords || job.plugins?.length === 0)) continue;
       if (CITY_PUBLISH_TOOLS.has(tool.name) && !hasPass) continue;
       if (tool instanceof PluginAgentTool) {
         if (job.uses !== undefined && !job.uses.includes(tool.capability)) continue;
@@ -2920,6 +2922,9 @@ export class AgentRunner {
         this.queuePendingSteerUiLang(homeJob.id, ask, cleanUiLang);
         this.store.updateJob(homeJob.id, {
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
+          ...(input.plugins !== undefined && plugins !== undefined
+            ? { plugins: homeJob.plugins?.filter((name) => plugins.includes(name)) ?? plugins }
+            : {}),
           ...(input.pluginSchemas !== undefined ? { pluginSchemas: pluginSchemas ?? null } : {}),
           holder: resolvedHolder ?? null,
           cap: resolvedCap ?? null,
@@ -2946,7 +2951,7 @@ export class AgentRunner {
             "steer",
             preparedAtts.inlineImages,
             steerEv.seq,
-            input.soul !== undefined || input.pluginSchemas !== undefined,
+            input.soul !== undefined || input.plugins !== undefined || input.pluginSchemas !== undefined,
           );
         }
         return {

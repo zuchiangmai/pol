@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineCommands, s } from "@pol/app-kit";
@@ -15,7 +16,7 @@ import { bridgePolToolsToDurable } from "../src/pi-extensions.ts";
 import { type ClassifiedRecordScope, classifyRecordScope, type RecordScopeInput } from "../src/record-scope.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/runner.ts";
-import type { ExeDevSandboxOptions } from "../src/sandbox.ts";
+import type { ExeDevSandboxOptions, SandboxExecRequest } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, resolveWorkspacePath, ToolRegistry } from "../src/tools.ts";
@@ -82,10 +83,11 @@ function makeFullHarness(
   script: (req: AgentChatRequest) => Promise<AgentChatAnswer> | AgentChatAnswer,
   opts?: {
     readonly sandbox?: Partial<ExeDevSandboxOptions>;
+    readonly piBinDir?: string;
     readonly services?: Services;
   },
 ) {
-  const vm = createPiVm(join(dir, "vms"));
+  const vm = createPiVm(join(dir, "vms"), opts?.piBinDir ? { piBinDir: opts.piBinDir } : {});
   const sandbox = vm.sandbox(opts?.sandbox ?? {});
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
@@ -119,7 +121,7 @@ function makeFullHarness(
     completer,
     meter,
     getSandbox: () => sandbox,
-    getPublicGateUrl: vm.getPublicGateUrl,
+    getPublicGateUrl: opts?.piBinDir ? () => undefined : vm.getPublicGateUrl,
     is: (asker, who) => who === "anyone" || asker === ALICE || asker === BOB,
     now: () => 10_000,
   });
@@ -159,6 +161,9 @@ const HOST_TOOLS = [
   "publish_city_archive",
   "propose_actions",
   "propose_draft",
+  "apps",
+  "describe",
+  "call",
   "subagents",
 ];
 const BOT_TOOLS = ["routine_save", "handoff_to_bot"];
@@ -444,6 +449,150 @@ test("registration accepts shared command contracts, rejects collisions and abor
   }
 });
 
+test("public reads pass only the granted app scope and keep incomplete sync and original links", async () => {
+  const requests: SandboxExecRequest[] = [];
+  const citySite = "https://city.test";
+  const result = { ok: true, data: { items: [{ href: "/events/one" }] }, sync: { settled: false } };
+  const call = createBuiltinTools({
+    getSandbox: () => ({
+      name: "test",
+      async exec(req) {
+        requests.push(req);
+        return { stdout: JSON.stringify(result), stderr: "", exitCode: 0 };
+      },
+    }),
+    sandboxTimeoutMs: Config({}).sandboxTimeoutMs,
+  }).find((entry) => entry.name === "call");
+  if (!call) throw new Error("Expected the compact call tool.");
+  const ctx = {
+    city: CITY,
+    citySite,
+    asker: ALICE,
+    owner: CITY,
+    holder: BOB,
+    cap: "test-cap",
+    jobId: "session",
+    allowedPlugins: ["events", "*", "events"],
+    signal: new AbortController().signal,
+  };
+  const args = { tool: "events.list" };
+  await expect(call.execute(args, ctx)).resolves.toEqual(result);
+  await expect(call.execute(args, { ...ctx, allowedTools: new Set<string>() })).rejects.toThrow("disabled");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.sessionId).toBe(ctx.jobId);
+  expect(requests[0]?.env).toEqual({
+    POL_MCP_REQUEST: JSON.stringify({ scope: { apps: ["events"], site: citySite }, params: { name: "pol.call", arguments: args } }),
+  });
+});
+
+test("Pi runs compact MCP in the job VM and rechecks the installed CLI and read grants on reuse", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-mcp-"));
+  const repo = join(import.meta.dirname, "../../..");
+  symlinkSync(join(repo, "deploy/agent-vm/bin/pol-mcp-read"), join(dir, "pol-mcp-read"));
+  const log = join(dir, "processes");
+  const cli = join(dir, "pol");
+  writeFileSync(cli, `#!/bin/sh\necho "$1" >> "${log}"\nexec node "${repo}/apps/cli/bin/pol.mjs" "$@"\n`, { mode: 0o755 });
+  const requests: AgentChatRequest[] = [];
+  const steps: [string, object][] = [];
+  const h = makeFullHarness(
+    dir,
+    (req) => {
+      requests.push(req);
+      const next = steps.shift();
+      if (!next) return complete;
+      const [name, args] = next;
+      return {
+        ...complete,
+        text: "",
+        calls: [{ id: `mcp-${requests.length}`, type: "function", function: { name: `pol_${name}`, arguments: JSON.stringify(args) } }],
+      };
+    },
+    { piBinDir: dir },
+  );
+  const run = async (plugins: string[], ...calls: [string, object][]) => {
+    steps.push(...calls);
+    const before = requests.length;
+    const { job } = await h.provider.call(
+      "start",
+      {
+        ask: "Look up public events",
+        bot: "helper",
+        continueBot: true,
+        uses: ["records"],
+        plugins,
+      },
+      calendarCaller,
+    );
+    await h.runner.drain();
+    expect(h.store.getJob(String(job))?.state).toBe("done");
+    return requests.slice(before);
+  };
+  const output = (req?: AgentChatRequest) => req?.messages.filter((m) => m.role === "tool").at(-1)?.content;
+  const calls = (flag: string) =>
+    readFileSync(log, "utf8")
+      .split("\n")
+      .filter((s) => s === flag).length;
+  try {
+    const first = await run(
+      ["events"],
+      ["apps", {}],
+      ["describe", { app: "events", command: "list" }],
+      ["call", { tool: "events.list" }],
+      ["call", { tool: "events.list" }],
+      ["call", { tool: "events.create" }],
+    );
+    expect(first[0]?.tools?.map((t) => t.function.name)).toEqual(expect.arrayContaining(["pol_apps", "pol_describe", "pol_call"]));
+    expect(output(first[1])).toContain('"app":"events"');
+    expect(output(first[1])).not.toContain('"app":"post"');
+    expect(output(first[2])).toContain('"name":"events.list"');
+    for (const result of first.slice(3, 5)) expect(output(result)).toContain('"items":[]');
+    expect(output(first[5])).toContain("forbidden");
+    expect(calls("mcp")).toBe(1);
+    const versions = calls("--version");
+    expect(versions).toBeGreaterThan(0);
+    const next = await run(["archive"], ["apps", {}], ["call", { tool: "events.list" }]);
+    expect(output(next[1])).toContain('"app":"archive"');
+    expect(output(next[1])).not.toContain('"app":"events"');
+    expect(output(next[2])).toContain("forbidden");
+    expect(calls("mcp")).toBe(2);
+    expect(calls("--version")).toBeGreaterThan(versions);
+    expect(h.vm.createdVms).toHaveLength(1);
+    const none = await run([]);
+    expect(JSON.stringify(none[0]?.tools)).not.toMatch(/"pol_(apps|describe|call)"/);
+    writeFileSync(cli, "#!/bin/sh\nexit 0\n");
+    const empty = await run(["archive"], ["apps", {}]);
+    expect(output(empty[1])).toMatch(/CLI.+unavailable/);
+  } finally {
+    for (const { tmp } of h.vm.vmDirs.values()) {
+      execFileSync(join(dir, "pol-mcp-read"), ["--stop"], { env: { PATH: process.env.PATH, HOME: tmp } });
+    }
+    await h.cleanup();
+  }
+}, 40_000);
+
+test("a live plugin refresh removes access immediately even when the job is still running", async () => {
+  let release: (() => void) | undefined;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-live-grants-")), async () => {
+    await pending;
+    return complete;
+  });
+  try {
+    const start = { ask: "Check events", bot: "helper", continueBot: true, plugins: ["events", "archive"] };
+    const { job } = await h.provider.call("start", start, calendarCaller);
+    await h.provider.call("start", { ...start, ask: "Check only events.", plugins: ["events", "post"] }, calendarCaller);
+    expect(h.store.getJob(String(job))?.plugins).toEqual(["events"]);
+    await h.provider.call("start", { ...start, ask: "Stop reading apps", plugins: [] }, calendarCaller);
+    expect(h.store.getJob(String(job))?.plugins).toEqual([]);
+  } finally {
+    release?.();
+    await h.runner.drain();
+    await h.cleanup();
+  }
+});
+
 test("Cordis tools reach Pi with the command schema and disappear on unload without widening city grants", async () => {
   const root = new Context();
   const calls = vi.fn();
@@ -477,6 +626,7 @@ test("Cordis tools reach Pi with the command schema and disappear on unload with
     };
     await hidden({ plugins: ["events"] });
     await hidden({ uses: ["web"] });
+    expect(JSON.stringify(requests.at(-1)?.tools)).not.toMatch(/"pol_(apps|describe|call)"/);
     await mounted.dispose();
     expect(h.tools.get("calendar_count")).toBeUndefined();
     await hidden({});

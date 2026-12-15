@@ -43,6 +43,7 @@ fi
 sudo npm install -g --offline --no-audit --no-fund --ignore-scripts "$SRC/pol.tgz"
 sudo npm cache clean --force >/dev/null 2>&1 || true
 sudo install -m 755 "$SRC/bin/pol-media-prep" /usr/local/bin/pol-media-prep
+sudo install -m 755 "$SRC/bin/pol-mcp-read" /usr/local/bin/pol-mcp-read
 if [ -f "$SRC/pi-env" ]; then
   sudo install -m 755 "$SRC/pi-env" /usr/local/bin/pi-env
 fi
@@ -53,10 +54,10 @@ rm -rf /opt/pol-agent/skills
 mv /opt/pol-agent/skills.new /opt/pol-agent/skills
 
 fail=0
-for b in pi-env pol node python3 pol-py pol-media-prep soffice pdftoppm pdftotext rsvg-convert convert pandoc ffmpeg ffprobe rg jq zstd sqlite3; do
+for b in pi-env pol pol-mcp-read node python3 pol-py pol-media-prep soffice pdftoppm pdftotext rsvg-convert convert pandoc ffmpeg ffprobe rg jq zstd sqlite3; do
   command -v "$b" >/dev/null || { echo "missing: $b"; fail=1; }
 done
-pi-env --version >/dev/null || { echo "broken: pi-env"; fail=1; }
+pi-env --version | grep -E '^pi-env [0-9]+\.[0-9]+\.[0-9]+' >/dev/null || { echo "broken: pi-env"; fail=1; }
 pol-py -c 'import pptx, pymupdf, docx, openpyxl, pypdf, markdown, PIL, numpy, matplotlib, bs4, requests' || fail=1
 if [ "$MODE" = full ]; then
   for b in heif-convert qpdf zip unzip; do
@@ -74,9 +75,15 @@ done
   trap 'rm -rf "$test_home"' EXIT
   export HOME="$test_home" XDG_DATA_HOME="$test_home"
   cd "$test_home"
-  pol --list --json | jq -e '.apps | length > 0' >/dev/null
-  pol poap --schema | jq -e '.commands.list.effect == "read"' >/dev/null
-  pol poap list --local --json | jq -e '.ok == true' >/dev/null
+  tar -xzf "$SRC/pol.tgz"
+  (cd package && sha256sum pol.mjs chunks/*.mjs) > pol.sha256
+  (cd "$(dirname "$(readlink -f "$(command -v pol)")")" && sha256sum --quiet -c "$test_home/pol.sha256")
+  pol --list --json | jq -se 'length == 1 and (.[0].apps | length > 0)' >/dev/null
+  pol poap --schema | jq -se 'length == 1 and .[0].commands.list.effect == "read"' >/dev/null
+  pol poap list --local --json | jq -se 'length == 1 and .[0].ok == true' >/dev/null
+  expected="$(jq -er '.version' package/package.json)"
+  test "$(pol-mcp-read --check)" = "pol $expected"
+  install -m 644 pol.sha256 /opt/pol-agent/pol.sha256
 )
 echo "$(pol --version) · $(pi-env --version | head -1) · node $(node -v) · $(soffice --version | head -1) · disk $(df -h / | awk 'NR==2{print $3"/"$2}')"
 if [ "$fail" != 0 ]; then echo "PROVISION FAILED"; exit 1; fi

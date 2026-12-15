@@ -41,6 +41,7 @@ import { articleRequest, personalArticle, translateCaptions } from "./recap-trac
 import { classifyRecordScope } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
 import type { SandboxBackend } from "./sandbox.ts";
+import { createSandboxReads } from "./sandbox-mcp.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
 
 export const CITY_PUBLISH_TOOLS: ReadonlySet<string> = new Set(["publish_city_notice", "publish_city_archive"]);
@@ -2098,6 +2099,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     publishCityArchiveTool,
     proposeActionsTool,
     proposeDraft,
+    ...createSandboxReads(opts),
     subagents,
     routineSaveTool,
     handoffToBotTool,
