@@ -559,7 +559,8 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(job.stopReason !== undefined ? { stopReason: describeStop(job.stopReason) } : {}),
           ...(job.bot !== undefined ? { unread: botHead?.unread ?? 0 } : {}),
           ...(job.error !== undefined ? { error: job.error } : {}),
-          ...(job.pending
+          ...(job.pending &&
+          (job.pending.tool !== "personal_memory" || (ctx.holder === undefined && ctx.cap === undefined && asker === job.owner))
             ? {
                 pending: {
                   callId: job.pending.callId,

@@ -249,9 +249,12 @@ function convertTranscriptToStoredMessages(
     out.push({ role: "system", content: systemText });
   }
 
+  const latestRequest = messages.findLast((message) => message.role === "user");
+  let current = false;
   for (const msg of messages) {
     if (msg.role === "system") continue;
     if (msg.role === "user") {
+      current = msg === latestRequest;
       if (typeof msg.content === "string") {
         out.push({ role: "user", content: msg.content });
       } else {
@@ -285,7 +288,7 @@ function convertTranscriptToStoredMessages(
             type: "function",
             function: {
               name: wireCallName,
-              arguments: JSON.stringify(block.arguments ?? {}),
+              arguments: !current && wireCallName === "pol_personal_memory" ? "{}" : JSON.stringify(block.arguments ?? {}),
             },
           });
         }

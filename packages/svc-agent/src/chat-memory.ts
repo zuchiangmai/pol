@@ -80,7 +80,7 @@ export function prepareMemoryChange(store: AgentStore, scope: Scope, input: Reco
     topic,
     text,
     id: current?.id ?? `mem_${randomUUID()}`,
-    version: current ? hashCommandInput({ current }) : "new",
+    version: current ? hashCommandInput({ current }) : store.memoryRevision(scope.city, scope.owner, scope.bot),
     ...(action === "save" && current && { previous: current.text }),
   };
 }
@@ -93,7 +93,9 @@ export function applyMemoryChange(store: AgentStore, scope: Scope, input: Record
     if (typeof id !== "string" || typeof text !== "string" || typeof topic !== "string" || !kind)
       throw new SvcFailure("bad", "Invalid memory change.");
     const current = before.find((row) => row.id === id);
-    const changed = current ? current.skill || hashCommandInput({ current }) !== input.version : input.version !== "new";
+    const changed = current
+      ? current.skill || hashCommandInput({ current }) !== input.version
+      : input.version !== store.memoryRevision(scope.city, scope.owner, scope.bot);
     if (changed || (!current && (action === "forget" || (kind === "article" && before.some((row) => row.kind === "article")))))
       throw new SvcFailure("conflict", "This memory changed. Ask again to review the latest version.");
     if (action === "forget") {
@@ -141,8 +143,10 @@ export const personalMemoryTool: AgentTool = {
       publication.kind === "routine"
     )
       throw new Error("Use your own assistant in a direct chat.");
-    if (input.action === "recall" && publication.kind === "foreground" && ctx.allowedTools?.has("personal_memory"))
-      return readChatMemories(store, { city, owner, bot }, input, ctx.jobId);
+    if (input.action === "recall" && publication.kind === "foreground" && ctx.allowedTools?.has("personal_memory") && ctx.onRecall) {
+      ctx.onRecall({ kind: category(input.kind), id: input.id });
+      return { ok: true };
+    }
     if (
       publication.kind !== "approved" ||
       publication.approver !== owner ||

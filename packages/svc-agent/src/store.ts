@@ -1740,7 +1740,7 @@ export class AgentStore {
         values (?, ?, ?, ?, ?)
         on conflict(city, owner_did, bot_id) do update set
           markdown = excluded.markdown,
-          updated_at = excluded.updated_at
+          updated_at = max(agent_memory_docs.updated_at + 1, excluded.updated_at)
       `)
       .run(city, ownerDid, cleanBot, normalized, Math.trunc(now));
 
@@ -1767,6 +1767,13 @@ export class AgentStore {
       );
     }
     return entries;
+  }
+
+  memoryRevision(city: string, owner: string, bot: string): string {
+    const doc = this.db
+      .prepare("select updated_at from agent_memory_docs where city = ? and owner_did = ? and bot_id = ?")
+      .get(city, owner, bot);
+    return "new:" + String(doc?.updated_at ?? 0);
   }
 
   getMemoryMarkdown(city: string, ownerDid: string, botId: string): string {

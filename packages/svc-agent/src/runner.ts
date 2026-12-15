@@ -60,7 +60,7 @@ import {
 } from "@pol/svc-kit";
 import { Cid, DRISL, decode, resolvePath, toHex } from "@pol/zu";
 import { archiveReading, BOT_SKILL_DIR, type BotSkill, buildBotMemoryFiles, stageBotMemory } from "./bot-skills.ts";
-import { applyMemoryChange, prepareMemoryChange } from "./chat-memory.ts";
+import { applyMemoryChange, prepareMemoryChange, readChatMemories } from "./chat-memory.ts";
 import {
   type CheckpointRecord,
   type CheckpointStore,
@@ -290,6 +290,7 @@ interface QueuedTurn {
 }
 
 interface ActiveTurn {
+  memoryQueries?: Map<string, Record<string, unknown>>;
   readonly source: QueuedTurn;
   readonly jobId: string;
   readonly payer: string;
@@ -922,6 +923,12 @@ export class AgentRunner {
       ...(this.readWebPage ? { readWebPage: this.readWebPage } : {}),
       ...(this.searchWeb ? { searchWeb: this.searchWeb } : {}),
       ...(this.isFn ? { is: this.isFn } : {}),
+      onRecall: (input) => {
+        const turn = this.active.get(job.id);
+        if (!turn || !this.canUseChatMemory(job)) throw new SvcFailure("deny", "Use your own assistant.");
+        turn.memoryQueries ??= new Map();
+        turn.memoryQueries.set(callId, input);
+      },
       onPlanUpdated: (steps) => {
         const at = this.now();
         this.store.updateJob(job.id, { plan: steps, updatedAt: at });
@@ -1502,7 +1509,7 @@ export class AgentRunner {
                 tool: call.name,
                 ...(effectiveResult.isError ? { isError: true } : {}),
                 ...(memorySynced ? { memorySynced: true } : {}),
-                result: recall && !effectiveResult.isError ? { ok: true } : parsedPayload,
+                result: parsedPayload,
               },
               at,
             );
@@ -1694,7 +1701,7 @@ export class AgentRunner {
                 callId: approvalCallId,
                 ...(approvalCallId !== info.callId ? { signalCallId: info.callId } : {}),
                 tool: info.toolName,
-                input: serializedInput,
+                input: info.toolName === "personal_memory" ? JSON.stringify({ action: argsObj.action }) : serializedInput,
                 ...(publishTargetKey !== undefined ? { targetKey: publishTargetKey, priorCid: publishPriorCid ?? null } : {}),
                 ...(question ? { question } : {}),
                 ...(draftObj !== undefined ? { draft: draftObj } : {}),
@@ -1921,7 +1928,18 @@ export class AgentRunner {
           ? [...baseMessages, { role: "system" as const, content: `UI language: ${job.uiLang} (fallback only).` }]
           : baseMessages;
 
-      const messagesWithOpening = () => {
+      const modelMessages = () => {
+        const queries = activeTurn?.memoryQueries;
+        if (queries && job?.bot && this.canUseChatMemory(job)) {
+          const scope = { city: this.city, owner: job.owner, bot: job.bot };
+          const lastUser = messages.findLastIndex((m) => m.role === "user");
+          return messages.map((message, index) => {
+            if (index <= lastUser || message.role !== "tool" || !message.tool_call_id) return message;
+            const query = queries.get(message.tool_call_id);
+            if (!query) return message;
+            return { ...message, content: JSON.stringify(readChatMemories(this.store, scope, query, jobId)) };
+          });
+        }
         const system = messages[0];
         if (
           !activeTurn?.source.directOwnerTurn ||
@@ -1959,7 +1977,7 @@ export class AgentRunner {
       const answer = await this.invokeRawModel(
         {
           ...req,
-          messages: messagesWithOpening(),
+          messages: modelMessages(),
           maxTokens,
           user: jobId,
           onDelta: (delta) => {
@@ -2003,7 +2021,7 @@ export class AgentRunner {
         const retried = await this.invokeRawModel(
           {
             ...req,
-            messages: messagesWithOpening(),
+            messages: modelMessages(),
             maxTokens,
             think: false,
             user: jobId,
@@ -4327,7 +4345,7 @@ export class AgentRunner {
                         step: basePayload.step,
                         callId: tc.id,
                         tool: tc.name,
-                        input: tc.arguments,
+                        input: tc.name === "personal_memory" ? {} : tc.arguments,
                       },
                       at,
                     );

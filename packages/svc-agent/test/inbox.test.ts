@@ -214,6 +214,34 @@ test("personal memory in chat needs owner confirmation, explains its source and 
   expect(h.result()).toMatchObject({ memories: [] });
 });
 
+test("memory results are private to the requesting turn and never copied into the approval history", async () => {
+  const h = memoryChat();
+  const note = { bot: home.bot, kind: "profile", topic: "Private", text: "A single-use lookup marker" };
+  const result = await h.provider.call("memory-save", note, h.owner);
+  const job = await h.send("What is my preference?", { action: "recall" });
+  expect(h.result().memories[0].text).toBe(note.text);
+  await h.send("Read preferences", { action: "recall" }, h.pass);
+  expect(h.toolOutputs.at(-1)).not.toContain(note.text);
+  const pending = await h.propose("Forget the note", { action: "forget", id: String(asObject(result.memory)?.id) });
+  expect(JSON.stringify(await h.provider.call("get", { job }, h.pass))).not.toContain(note.text);
+  await h.answer(pending, false);
+  expect(JSON.stringify(await h.provider.call("get", { job }, h.pass))).not.toContain(note.text);
+  await h.answer(await h.propose("Remove the note", { action: "forget", id: pending.proposal.id }), true);
+  await h.send("Is anything still there?", { action: "recall" });
+  expect(h.result().memories).toEqual([]);
+  expect(h.toolOutputs.at(-1)).not.toContain(note.text);
+});
+
+test("a proposal to create an opening expires if another client saves then removes it", async () => {
+  const h = memoryChat();
+  const pending = await h.propose("Use a question", { action: "save", kind: "article", text: "Open with a question." });
+  const entry = await h.provider.call("memory-save", { bot: home.bot, kind: "article", text: "Open with the main idea." }, h.owner);
+  await h.provider.call("memory-delete", { bot: home.bot, id: String(asObject(entry.memory)?.id) }, h.owner);
+  await expect(h.answer(pending, true)).rejects.toMatchObject({ word: "conflict" });
+  expect(h.memories()).toEqual([]);
+  await h.answer(pending, false);
+});
+
 test("a memory review survives a restart and delivers the owner's decision back to the assistant exactly once", async () => {
   const root = workspace();
   const first = memoryChat(root);
