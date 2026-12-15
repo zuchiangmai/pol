@@ -67,7 +67,7 @@ if [ "$MODE" = full ]; then
 fi
 pol-media-prep --help >/dev/null || { echo "broken: pol-media-prep"; fail=1; }
 fc-list :lang=zh family | grep -q "Noto Sans CJK" || { echo "missing: Noto Sans CJK"; fail=1; }
-for s in archive-curator archive-manuscript careful-translation community-clerk illustrated-article post-and-zupost recording-materials; do
+for s in archive-curator archive-manuscript careful-translation community-clerk garden-creator-site illustrated-article post-and-zupost recording-materials; do
   [ -f "/opt/pol-agent/skills/$s/SKILL.md" ] || { echo "missing skill: $s"; fail=1; }
 done
 (
@@ -75,6 +75,12 @@ done
   trap 'rm -rf "$test_home"' EXIT
   export HOME="$test_home" XDG_DATA_HOME="$test_home"
   cd "$test_home"
+  kit=/opt/pol-agent/skills/garden-creator-site
+  node "$kit/scripts/site.mjs" init site
+  printf '%s' '{"name":"Test","tagline":"Preview"}' > site/profile.json
+  printf '%s' '<html><head><title>Test</title></head><body><button data-garden-portfolio="events" hidden></button></body></html>' > site/home.html
+  node "$kit/scripts/site.mjs" build site
+  node "$kit/files.mjs" site/dist | jq -e '.[0].path == "site/dist/index.html"' >/dev/null
   tar -xzf "$SRC/pol.tgz"
   (cd package && sha256sum pol.mjs chunks/*.mjs) > pol.sha256
   (cd "$(dirname "$(readlink -f "$(command -v pol)")")" && sha256sum --quiet -c "$test_home/pol.sha256")

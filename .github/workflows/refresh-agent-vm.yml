@@ -95,7 +95,7 @@ jobs:
           git merge-base --is-ancestor "$commit" origin/main
           changed="$(git diff-tree --no-commit-id --name-only -r -m --first-parent "$commit" || true)"
           needed=false
-          if printf '%s\n' "$changed" | grep -Eq '^(deploy/agent-vm/|apps/cli/|market/|packages/(zu|contract|app-kit|device)/|scripts/pack-cli\.ts$|package-lock\.json$)'; then
+          if printf '%s\n' "$changed" | grep -Eq '^(deploy/agent-vm/|\.agents/skills/garden-creator-site/(scripts|assets)/|apps/cli/|market/|packages/(zu|contract|app-kit|device)/|scripts/pack-cli\.ts$|package-lock\.json$)'; then
             needed=true
           fi
           {

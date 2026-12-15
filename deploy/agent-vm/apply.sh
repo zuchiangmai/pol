@@ -72,6 +72,7 @@ check_install() {
   [ "$versions" = "$(printf 'pi-env %s\npol %s' "$pi_env_version" "$cli_version")" ]
 }
 
+node "$HERE/pack-skills.mjs" "$temp/skills"
 content_digest="$(node -e '
 const fs = require("node:fs");
 const path = require("node:path");
@@ -91,11 +92,11 @@ function walk(root, label) {
 }
 walk(path.join(process.argv[1], "provision.sh"), "provision.sh");
 walk(path.join(process.argv[1], "bin"), "bin");
-walk(path.join(process.argv[1], "skills"), "skills");
+walk(process.argv[4], "skills");
 walk(process.argv[2], "cli");
 walk(path.join(process.argv[3], "package.json"), "pi-env/package.json");
 console.log(hash.digest("hex"));
-' "$HERE" "$temp/cli" "$PI_ENV_DIR")"
+' "$HERE" "$temp/cli" "$PI_ENV_DIR" "$temp/skills")"
 
 provision_digest="$(node -p 'require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex")' "$HERE/provision.sh")"
 state="$(exe ls | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=(JSON.parse(s).vms||[]).find(x=>x.vm_name===process.argv[1]);console.log(v?v.status:"absent")})' "$VM")"
@@ -143,7 +144,7 @@ if [ "$mode" = full ] || [ "$remote_pi_env" != "pi-env $pi_env_version" ]; then
   bundle_extra+=(pi-env)
 fi
 
-COPYFILE_DISABLE=1 tar --no-xattrs --format ustar -czf "$temp/bundle.tgz" -C "$HERE" provision.sh bin skills -C "$temp" "${bundle_extra[@]}"
+COPYFILE_DISABLE=1 tar --no-xattrs --format ustar -czf "$temp/bundle.tgz" -C "$HERE" provision.sh bin -C "$temp" skills "${bundle_extra[@]}"
 digest="$(shasum -a 256 "$temp/bundle.tgz" | cut -d' ' -f1)"
 echo "Uploading CLI, tools, and skills (bundle $digest, content $content_digest)"
 split -b 27000 "$temp/bundle.tgz" "$temp/part-"
