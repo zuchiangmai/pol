@@ -20,6 +20,38 @@
 }
 .dm-learning .dm-mini-link {
   min-height: 34px;
+  font-size: 13px;
+}
+.dm-learning .dm-brain-head {
+  font-size: 13px;
+}
+.dm-learning .dm-brain-head .dm-acts {
+  justify-content: flex-end;
+}
+.dm-learning .dm-project-card select {
+  font-weight: 600;
+  border: none;
+  border-radius: 0;
+  background-color: var(--ui-raised);
+  min-height: 44px;
+  width: calc(100% - 24px);
+  margin-inline: 12px;
+  padding-inline: 0;
+}
+.dm-learning .dm-project-card select:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -2px;
+}
+.dm-project-card .dm-memory-body {
+  padding: 0 14px 12px;
+}
+.dm-learning .dm-review-switch {
+  border-radius: var(--ui-radius-md);
+  cursor: pointer;
+  font: inherit;
+}
+.dm-review-switch:hover:not(:disabled) {
+  background: var(--ui-hover);
 }
 .dm-learning .dm-memory-input,
 .dm-learning .dm-memory-text {
@@ -61,7 +93,7 @@
   max-height: 20dvh;
   overflow-y: auto;
 }
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 760px) {
   .dm-learning .dm-mini-link {
     min-width: 44px;
     min-height: 44px;

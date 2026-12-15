@@ -5,6 +5,8 @@ import { agentToneOf, type DemosBot, type DemosSnapshot, type DemosTaskDetail, d
 import { canReceiveInPost } from "../recap-delivery.ts";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
+import { projectTitle } from "./learning-panel.tsx";
+import { moveFocus } from "./message-actions.tsx";
 import {
   botTitleOf,
   copyToClipboardSafe,
@@ -19,6 +21,7 @@ import { type ChatUiState, type DemosUiActions, personalLearning } from "./store
 interface HeaderProps {
   readonly home: boolean;
   readonly onFind: () => void;
+  readonly onProject: ((id: string) => void) | undefined;
   readonly reminders: (() => void) | undefined;
   readonly snap: DemosSnapshot;
   readonly activeForCurrentBot: DemosTaskDetail | undefined;
@@ -36,6 +39,7 @@ interface HeaderProps {
 export function ChatHeader({
   home,
   onFind,
+  onProject,
   reminders,
   snap,
   activeForCurrentBot,
@@ -53,6 +57,7 @@ export function ChatHeader({
   const activeBotTitle = botTitleOf(snap.activeBot, t);
   const learning = personalLearning(snap);
   const project = learning?.projects.find((item) => item.id === learning.current);
+  const title = learning && project ? projectTitle(learning.projects, project, t) : undefined;
   const reference =
     ui.drawerOpen && ui.drawerTab === "canvas" && ui.canvasJobId && ui.canvasDeliverableId
       ? { job: ui.canvasJobId, deliverableId: ui.canvasDeliverableId }
@@ -118,9 +123,9 @@ export function ChatHeader({
         <BotAvatar bot={snap.activeBot} className="dm-capsule-bot-svg" />
         <span dir="auto" className="dm-capsule-name">
           {activeBotTitle}
-          {project ? (
-            <span className="dm-capsule-project" dir="auto">
-              {project.title}
+          {title ? (
+            <span className="dm-capsule-project" dir="auto" title={title}>
+              {title}
             </span>
           ) : null}
         </span>
@@ -149,10 +154,13 @@ export function ChatHeader({
           if (!event.currentTarget.contains(event.relatedTarget)) close();
         }}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && ui.shareMenuOpen) {
+          if (!ui.shareMenuOpen || event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
             close();
             share.current?.querySelector("button")?.focus();
-          }
+          } else moveFocus(event);
         }}
       >
         <button
@@ -169,6 +177,30 @@ export function ChatHeader({
         </button>
         {ui.shareMenuOpen ? (
           <div className="dm-share-menu">
+            {onProject && learning && learning.projects.length > 0 && !ui.drawerOpen && (
+              <section className="dm-project-list" aria-label={t("Project")}>
+                {[undefined, ...learning.projects].map((item) => {
+                  const id = item?.id ?? "";
+                  const current = (learning.current ?? "") === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      className="dm-popover-item"
+                      aria-pressed={current}
+                      disabled={snap.busy || snap.cityClosed}
+                      onClick={() => {
+                        close();
+                        onProject(id);
+                      }}
+                    >
+                      <bdi>{item ? projectTitle(learning.projects, item, t) : t("No Project")}</bdi>
+                      {current && <DrawerIcon icon="check" />}
+                    </button>
+                  );
+                })}
+              </section>
+            )}
             {home && (
               <button
                 className="dm-popover-item dm-switch-bot"

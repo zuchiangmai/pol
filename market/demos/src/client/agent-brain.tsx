@@ -76,7 +76,7 @@ export function BotEditorSheet({
       nameRef.current?.select();
     }
   }, []);
-  const connectedCount = resolveBotConnectedPlugins({ plugins: editor.plugins }, availablePlugins, disabledPlugins).length;
+  const connectedCount = resolveBotConnectedPlugins(editor, availablePlugins, disabledPlugins).length;
 
   const parsedIcon = parseBotIconSpec({
     id: editor.id ?? "new-bot",

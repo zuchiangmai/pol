@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Unsent } from "@pol/ui-kit/unsent";
+import { type KeyboardEvent, type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import {
   type LearningChange,
   type LearningSource,
@@ -23,12 +24,10 @@ export function useDraftReview(
   subscribe: DemosFace["onDraftReview"],
   panelOpen: boolean,
 ) {
-  const active =
-    change && view?.enabled && view.sources.some((source) => source.included && source.available)
-      ? JSON.stringify([view.bot, view.current])
-      : undefined;
+  const review = view?.enabled && view.sources.some((source) => source.included && source.available);
+  const active = change && view ? JSON.stringify([view.bot, view.current, review]) : undefined;
   const refresh = useEffectEvent((entering: boolean) => {
-    if (!active || !view || (entering && panelOpen)) return;
+    if (!active || !view || (entering && (panelOpen || !review))) return;
     return change?.({ type: "refresh", bot: view.bot, revision: view.revision });
   });
   useEffect(() => {
@@ -73,16 +72,31 @@ function ProjectEditor({
   const [title, setTitle] = useState(project?.title ?? "");
   const [brief, setBrief] = useState(project?.brief ?? "");
   const [removing, setRemoving] = useState(false);
+  const [original] = useState(project);
+  const stale = original?.title !== project?.title || original?.brief !== project?.brief;
+  const confirming = removing && !stale;
+  const name = useRef<HTMLInputElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    (confirming ? cancel : name).current?.focus();
+  }, [confirming]);
+  const onEscape = (event: KeyboardEvent<HTMLElement>) => {
+    if (disabled || event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    event.stopPropagation();
+    event.preventDefault();
+    if (confirming) setRemoving(false);
+    else close();
+  };
   const submit = async (action: LearningChange) => {
     if (await save(action)) close();
   };
-  if (project && removing) {
+  if (project && confirming) {
     return (
-      <div className="dm-drawer-card dm-memory-form">
+      <fieldset className="dm-drawer-card dm-memory-form" onKeyDown={onEscape}>
         <strong>{t("Delete “{name}”?", { name: project.title })}</strong>
         <span>{t("This removes project links. Drafts and chats will stay.")}</span>
         <div className="dm-acts dm-memory-actions">
-          <button type="button" className="dm-mini-link" disabled={disabled} onClick={() => setRemoving(false)}>
+          <button type="button" ref={cancel} className="dm-mini-link" disabled={disabled} onClick={() => setRemoving(false)}>
             {t("Cancel")}
           </button>
           <button
@@ -94,20 +108,22 @@ function ProjectEditor({
             {t("Delete")}
           </button>
         </div>
-      </div>
+      </fieldset>
     );
   }
   return (
     <form
       className="dm-drawer-card dm-memory-form"
+      onKeyDown={onEscape}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!title.trim() || disabled) return;
+        if (!title.trim() || disabled || stale) return;
         const fields = { title: title.trim(), brief: brief.trim() };
         void submit(project ? { type: "edit", id: project.id, ...fields } : { type: "create", ...fields });
       }}
     >
       <input
+        ref={name}
         className="dm-memory-input"
         dir="auto"
         aria-label={t("Project Name")}
@@ -128,16 +144,17 @@ function ProjectEditor({
         maxLength={600}
         disabled={disabled}
       />
+      {stale && <span role="alert">{t("Settings changed. Check them and try again.")}</span>}
       <div className="dm-acts dm-memory-actions">
         {project && (
-          <button type="button" className="dm-mini-link dm-learning-delete" disabled={disabled} onClick={() => setRemoving(true)}>
+          <button type="button" className="dm-mini-link dm-learning-delete" disabled={disabled || stale} onClick={() => setRemoving(true)}>
             {t("Delete Project")}
           </button>
         )}
         <button type="button" className="dm-mini-link" disabled={disabled} onClick={close}>
           {t("Cancel")}
         </button>
-        <button type="submit" className="dm-mini-link" disabled={disabled || !title.trim()}>
+        <button type="submit" className="dm-mini-link" disabled={disabled || stale || !title.trim()}>
           {project ? t("Save") : t("Create")}
         </button>
       </div>
@@ -145,26 +162,50 @@ function ProjectEditor({
   );
 }
 
+export function projectTitle(projects: readonly StudyProject[], project: StudyProject, t: DemosTranslator) {
+  const peers = projects.filter((other) => other.title === project.title);
+  return peers.length > 1 || project.title === t("No Project") ? `${peers.indexOf(project) + 1} · ${project.title}` : project.title;
+}
+
 function ProjectPicker({ view, ...controls }: Controls & { readonly view: LearningView }) {
   const { disabled, t, save } = controls;
   const project = view.projects.find((item) => item.id === view.current);
   const [editing, setEditing] = useState<"new" | "edit">();
+  const createButton = useRef<HTMLButtonElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<typeof editing>(undefined);
+  useLayoutEffect(() => {
+    if (editing || disabled || !returnFocus.current) return;
+    (returnFocus.current === "edit" ? editButton : createButton).current?.focus({ preventScroll: true });
+    returnFocus.current = undefined;
+  }, [editing, disabled]);
   const create = (
-    <button type="button" className="dm-mini-link" disabled={disabled} onClick={() => setEditing("new")}>
+    <button type="button" ref={createButton} className="dm-mini-link" disabled={disabled} onClick={() => setEditing("new")}>
       {t("New Project")}
     </button>
   );
-  if (!editing && !view.projects.length) return <div className="dm-acts">{create}</div>;
+  const status = <Unsent pending={!!view.unsent} />;
+  if (!editing && !view.projects.length)
+    return (
+      <div className="dm-acts">
+        {create}
+        {status}
+      </div>
+    );
   return (
     <section className="dm-brain-section">
       <div className="dm-brain-head">
-        <span>{editing === "new" ? t("New Project") : editing === "edit" ? t("Edit Project") : t("Project")}</span>
+        <span className="dm-acts">
+          {editing === "new" ? t("New Project") : editing === "edit" ? t("Edit Project") : t("Project")}
+          {status}
+        </span>
         {!editing && (
           <div className="dm-acts">
             {project && (
               <button
                 type="button"
                 className="dm-mini-link"
+                ref={editButton}
                 aria-label={t("Edit Project")}
                 disabled={disabled}
                 onClick={() => setEditing("edit")}
@@ -177,9 +218,16 @@ function ProjectPicker({ view, ...controls }: Controls & { readonly view: Learni
         )}
       </div>
       {editing ? (
-        <ProjectEditor {...controls} project={editing === "edit" ? project : undefined} close={() => setEditing(undefined)} />
+        <ProjectEditor
+          {...controls}
+          project={editing === "edit" ? project : undefined}
+          close={() => {
+            returnFocus.current = editing;
+            setEditing(undefined);
+          }}
+        />
       ) : (
-        <>
+        <div className="dm-drawer-card dm-project-card">
           <select
             aria-label={t("Project")}
             className="dm-memory-input"
@@ -193,7 +241,7 @@ function ProjectPicker({ view, ...controls }: Controls & { readonly view: Learni
             <option value="">{t("No Project")}</option>
             {view.projects.map((item) => (
               <option key={item.id} value={item.id} dir="auto">
-                {item.title}
+                {projectTitle(view.projects, item, t)}
               </option>
             ))}
           </select>
@@ -202,7 +250,7 @@ function ProjectPicker({ view, ...controls }: Controls & { readonly view: Learni
               {project.brief}
             </div>
           )}
-        </>
+        </div>
       )}
     </section>
   );
@@ -295,23 +343,23 @@ export function LearningPanel(props: LearningPanelProps): ReactNode {
     <div className="dm-learning" aria-busy={saving}>
       {error && <div role="alert">{error}</div>}
       <ProjectPicker view={view} t={t} disabled={locked} save={save} />
-      {(rules.length > 0 || view.undo) && (
-        <section className="dm-brain-section">
-          <div className="dm-brain-head">
-            <span>{view.current ? t("Project Style") : t("Personal Style")}</span>
-            <div className="dm-acts">
-              {view.undo && button(t("Undo"), { type: "undo" })}
-              <button
-                type="button"
-                className="dm-mini-link"
-                aria-label={editing ? t("Done") : `${t("Edit")} ${view.current ? t("Project Style") : t("Personal Style")}`}
-                disabled={locked}
-                onClick={() => setEditing(!editing)}
-              >
-                {editing ? t("Done") : t("Edit")}
-              </button>
-            </div>
+      <section className="dm-brain-section">
+        <div className="dm-brain-head">
+          <span>{view.current ? t("Project Style") : t("Personal Style")}</span>
+          <div className="dm-acts">
+            {view.undo && button(t("Undo"), { type: "undo" })}
+            <button
+              type="button"
+              className="dm-mini-link"
+              aria-label={editing ? t("Done") : `${t("Edit")} ${view.current ? t("Project Style") : t("Personal Style")}`}
+              disabled={locked}
+              onClick={() => setEditing(!editing)}
+            >
+              {editing ? t("Done") : t("Edit")}
+            </button>
           </div>
+        </div>
+        {rules.length > 0 && (
           <div className="dm-drawer-card">
             {rules.map((rule) => {
               const titles = view.learned.find((item) => item.rule === rule)?.titles;
@@ -319,7 +367,7 @@ export function LearningPanel(props: LearningPanelProps): ReactNode {
                 <div key={rule} className="dm-drawer-routine-row">
                   <div className="dm-work-main">
                     <div>{ruleLabel(rule, t)}</div>
-                    {titles && (
+                    {titles && titles.length > 0 && (
                       <div className="dm-learning-titles" dir="auto">
                         {titles.join(" · ")}
                       </div>
@@ -334,8 +382,8 @@ export function LearningPanel(props: LearningPanelProps): ReactNode {
               );
             })}
           </div>
-        </section>
-      )}
+        )}
+      </section>
       <section className="dm-brain-section">
         <div className="dm-acts">
           <button type="button" className="dm-mini-link" aria-expanded={drafts} onClick={() => setDrafts(!drafts)}>
@@ -354,20 +402,20 @@ export function LearningPanel(props: LearningPanelProps): ReactNode {
             <span>{t("No event drafts in Post.")}</span>
           ))}
       </section>
-      <div className="dm-drawer-routine-row">
+      <button
+        type="button"
+        role="switch"
+        className="dm-drawer-routine-row dm-review-switch"
+        aria-checked={!view.enabled}
+        aria-label={t("Pause Review")}
+        disabled={locked}
+        onClick={() => void save({ type: "review", enabled: !view.enabled })}
+      >
         <span className="dm-work-main">{t("Pause Review")}</span>
-        <button
-          type="button"
-          role="switch"
-          className="dm-switch"
-          aria-checked={!view.enabled}
-          aria-label={t("Pause Review")}
-          disabled={locked}
-          onClick={() => void save({ type: "review", enabled: !view.enabled })}
-        >
+        <span className="dm-switch">
           <span className="dm-switch-thumb" />
-        </button>
-      </div>
+        </span>
+      </button>
     </div>
   );
 }

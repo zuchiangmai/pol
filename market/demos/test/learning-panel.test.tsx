@@ -270,27 +270,33 @@ test("project styles can be inspected and adjusted only in the drawer, without a
   expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "second", type: "undo" });
 });
 
-test("automatic review skips excluded drafts and rechecks on return with the latest revision", async () => {
+test("returning to the window checks other devices even with review paused or no local evidence", async () => {
   const { render, learning } = await setup();
-  render({ ...base, sources: [{ ...source, included: false }] });
-  window.dispatchEvent(new Event("focus"));
-  expect(learning).not.toHaveBeenCalled();
-  const selected = { ...base, enabled: false };
-  render(selected);
-  document.dispatchEvent(new Event("visibilitychange"));
-  expect(learning).not.toHaveBeenCalled();
-  render({ ...selected, enabled: true });
+  const excluded = { ...base, sources: [{ ...source, included: false }] };
+  const paused = { ...base, enabled: false };
+  const fresh = { ...base, projects: [], sources: [] };
+  for (const view of [excluded, paused, fresh]) {
+    learning.mockClear();
+    render(view);
+    expect(learning).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(learning).toHaveBeenCalledExactlyOnceWith({ type: "refresh", bot: "pol", revision: "first" }));
+    render({ ...view, revision: "second" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.waitFor(() => expect(learning).toHaveBeenCalledTimes(2));
+    expect(learning).toHaveBeenLastCalledWith({ type: "refresh", bot: "pol", revision: "second" });
+  }
+  learning.mockClear();
+  render(base);
   await vi.waitFor(() => expect(learning).toHaveBeenCalledTimes(1));
-  render({ ...selected, enabled: true, revision: "second" });
+  render({ ...base, revision: "second" });
   expect(learning).toHaveBeenCalledTimes(1);
   window.dispatchEvent(new Event("focus"));
   await vi.waitFor(() => expect(learning).toHaveBeenCalledTimes(2));
   expect(learning).toHaveBeenLastCalledWith({ type: "refresh", bot: "pol", revision: "second" });
-  document.dispatchEvent(new Event("visibilitychange"));
-  await vi.waitFor(() => expect(learning).toHaveBeenCalledTimes(3));
-  render(selected);
+  render({ ...base, bot: "other" });
   window.dispatchEvent(new Event("focus"));
-  expect(learning).toHaveBeenCalledTimes(3);
+  expect(learning).toHaveBeenCalledTimes(2);
 });
 
 test("a stale refresh stays quiet and a missing source can be excluded without exposing its job", async () => {
@@ -330,4 +336,130 @@ test("a learned style leaves the chat alone and does not open the drawer", async
   expect(host.querySelector(".dm-learning-dot")).toBeNull();
   await click("Learning");
   expect(host.querySelector(".dm-learning")?.textContent).toContain("Open with a question.");
+});
+
+test("the chat menu switches personal projects directly and focuses the correct composer", async () => {
+  const { render, host, click, learning, store } = await setup();
+  const more = () => host.querySelector<HTMLButtonElement>(".dm-share-pill");
+  const menu = () => host.querySelector(".dm-project-list");
+  const show = () => flushSync(() => more()?.click());
+  const key = (name: string) =>
+    flushSync(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true })));
+  render({ ...base, projects: [] });
+  show();
+  expect(menu()).toBeNull();
+  key("Escape");
+  render({ ...base, bot: "other" });
+  show();
+  expect(menu()).toBeNull();
+  key("Escape");
+  render();
+  flushSync(() => store.actions.setDraft("pol", "Personal note"));
+  show();
+  expect(menu()?.querySelector('[aria-pressed="true"]')?.textContent).toBe("No Project");
+  key("ArrowDown");
+  expect(menu()?.contains(document.activeElement)).toBe(true);
+  key("Escape");
+  expect(document.activeElement).toBe(more());
+  expect(menu()).toBeNull();
+  show();
+  await click(project.title);
+  expect(learning).toHaveBeenLastCalledWith({ type: "select", id: project.id, bot: "pol", revision: "first" });
+  render({ ...base, current: project.id, revision: "second" });
+  const composer = () => host.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
+  expect(menu()).toBeNull();
+  expect(host.querySelector(".dm-learning")).toBeNull();
+  expect(composer()?.value).toBe("");
+  expect(document.activeElement).toBe(composer());
+  show();
+  expect(menu()?.querySelector('[aria-pressed="true"]')?.textContent).toBe(project.title);
+  await click("No Project");
+  expect(learning).toHaveBeenLastCalledWith({ type: "select", bot: "pol", revision: "second" });
+  render();
+  expect(composer()?.value).toBe("Personal note");
+  expect(document.activeElement).toBe(composer());
+});
+
+test("Escape backs out of project editing one step at a time and leaves composing text alone", async () => {
+  const { render, host, click, open, button, learning } = await setup();
+  const pressEscape = (isComposing = false) =>
+    flushSync(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing, bubbles: true })));
+  const title = () => host.querySelector('[aria-label="Project Name"]');
+  render({ ...base, current: project.id });
+  open();
+  await click("New Project");
+  expect(document.activeElement).toBe(title());
+  pressEscape(true);
+  expect(title()).not.toBeNull();
+  pressEscape();
+  expect(title()).toBeNull();
+  expect(document.activeElement).toBe(button("New Project"));
+  await click("Edit Project");
+  expect(document.activeElement).toBe(title());
+  await click("Delete Project");
+  expect(document.activeElement).toBe(button("Cancel"));
+  pressEscape();
+  expect(document.activeElement).toBe(title());
+  pressEscape();
+  expect(document.activeElement).toBe(button("Edit Project"));
+  expect(learning.mock.calls.some(([action]) => action.type !== "refresh")).toBe(false);
+});
+
+test("pending changes stay in Learning and a first writing style is editable before review", async () => {
+  const { render, host, open, click, learning } = await setup();
+  const view = { ...base, unsent: true, projects: [], sources: [] };
+  render(view);
+  expect(host.querySelector(".dm-agent-capsule .unsent")).toBeNull();
+  open();
+  await click("Learning");
+  const status = () => host.querySelector(".dm-learning .unsent");
+  expect(status()).not.toBeNull();
+  await click("Edit Personal Style");
+  await click("Enable");
+  expect(learning).toHaveBeenLastCalledWith({ type: "enable", bot: "pol", revision: "first", rule: "question" });
+  render({ ...view, unsent: false });
+  expect(status()).toBeNull();
+});
+
+test("projects that share a name stay distinguishable across the menu, header and learning drawer", async () => {
+  const { render, host, open, click, learning } = await setup();
+  const title = "P".repeat(80);
+  const projects = [
+    { ...project, title },
+    { ...project, title, id: "another" },
+  ];
+  const view = { ...base, current: project.id, projects };
+  render(view);
+  const active = () => host.querySelector(".dm-capsule-project")?.textContent;
+  expect(active()).toBe(`1 · ${title}`);
+  flushSync(() => host.querySelector<HTMLButtonElement>(".dm-share-pill")?.click());
+  await click(`2 · ${title}`);
+  expect(learning).toHaveBeenLastCalledWith({ type: "select", id: "another", bot: "pol", revision: "first" });
+  render({ ...view, current: "another" });
+  expect(active()).toBe(`2 · ${title}`);
+  open();
+  expect(Array.from(host.querySelectorAll(".dm-learning option"), (entry) => entry.textContent)).toEqual([
+    "No Project",
+    `1 · ${title}`,
+    `2 · ${title}`,
+  ]);
+});
+
+test("an open editor leaves a remote project edit intact and keeps unsaved text available", async () => {
+  const { render, host, open, click, button, change, learning } = await setup();
+  const first = { ...base, current: project.id };
+  render(first);
+  open();
+  await click("Edit Project");
+  change("Project Name", "My local change");
+  render({ ...first, revision: "remote", projects: [{ ...project, title: "Edited elsewhere" }] });
+  expect(host.querySelector<HTMLInputElement>('[aria-label="Project Name"]')?.value).toBe("My local change");
+  expect(host.querySelector(".dm-learning [role=alert]")?.textContent).toContain("Settings changed.");
+  expect(button("Save")?.disabled).toBe(true);
+  expect(button("Delete Project")?.disabled).toBe(true);
+  await click("Cancel");
+  const picker = host.querySelector<HTMLSelectElement>(".dm-learning select");
+  expect(picker?.value).toBe(project.id);
+  expect(picker?.options[picker.selectedIndex]?.textContent).toBe("Edited elsewhere");
+  expect(learning.mock.calls.some(([action]) => action.type !== "refresh")).toBe(false);
 });

@@ -510,6 +510,7 @@ export function parseBotStatusItem(raw: unknown): DemosBotStatus | undefined {
     unread: Math.max(0, Math.trunc(Number(raw.unread ?? 0))),
     memoryCount: Math.max(0, Math.trunc(Number(raw.memoryCount ?? 0))),
     routineCount: Math.max(0, Math.trunc(Number(raw.routineCount ?? 0))),
+    ...(raw.hasStudy === true ? { hasStudy: true } : {}),
     ...(lastSummary ? { lastSummary } : {}),
     ...(workspaceSeq !== undefined && Number.isFinite(workspaceSeq) ? { workspaceSeq: Math.trunc(workspaceSeq) } : {}),
     ...(workspaceBytes !== undefined && Number.isFinite(workspaceBytes) ? { workspaceBytes: Math.trunc(workspaceBytes) } : {}),

@@ -86,10 +86,11 @@ export const SYSTEM_PLUGIN_APPS: ReadonlySet<string> = new Set([
 export const CORE_CITY_MCP_PLUGINS = ["events", "spaces", "archive", "bulletin", "who", "embassy", "post", "role", "live"] as const;
 
 export function resolveBotConnectedPlugins(
-  bot: Pick<DemosBot, "plugins">,
+  bot: Pick<DemosBot, "plugins" | "restored">,
   availablePlugins: readonly AppCommandSummary[],
   disabledPlugins: readonly string[] = [],
 ): readonly string[] {
+  if (bot.restored) return [];
   const disabled = new Set(disabledPlugins);
   if (bot.plugins.length > 0) {
     return bot.plugins.filter((app) => !SYSTEM_PLUGIN_APPS.has(app) && !disabled.has(app));
@@ -106,6 +107,7 @@ export function resolveBotConnectedPlugins(
 }
 
 export interface DemosBot {
+  readonly restored?: boolean;
   readonly id: string;
   readonly name: string;
   readonly icon: string;
@@ -119,6 +121,7 @@ export interface DemosBot {
 }
 
 export interface DemosBotStatus {
+  readonly hasStudy?: boolean;
   readonly hasOpenWork?: boolean;
   readonly bot: string;
   readonly owner: string;
