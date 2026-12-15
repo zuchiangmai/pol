@@ -67,7 +67,7 @@ export function parseMemoryMarkdown(markdown: string, opts: ParseMemoryMarkdownO
         i += 1;
         while (i < lines.length) {
           const cont = lines[i] ?? "";
-          if (/^(?: {2,}|\t+)\S/.test(cont)) {
+          if (/^(?: {2}|\t)/.test(cont)) {
             parts.push(cont.replace(/^(?: {2}|\t)/, "").trimEnd());
             i += 1;
           } else {
@@ -91,7 +91,7 @@ export function parseMemoryMarkdown(markdown: string, opts: ParseMemoryMarkdownO
         i += 1;
         while (i < lines.length) {
           const cont = lines[i] ?? "";
-          if (/^(?: {2,}|\t+)\S/.test(cont)) {
+          if (/^(?: {2}|\t)/.test(cont)) {
             parts.push(cont.replace(/^(?: {2}|\t)/, "").trimEnd());
             i += 1;
           } else {

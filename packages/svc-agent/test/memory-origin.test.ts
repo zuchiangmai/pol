@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
-import { AgentStore, agentDbPath } from "../src/store.ts";
+import { AgentStore, agentDbPath, MAX_BOT_MEMORIES } from "../src/store.ts";
 
 const scope = { city: "city", owner: "owner", bot: "editor" };
 const article = { topic: "Style", text: "Lead with an example." };
@@ -119,6 +119,49 @@ test("only one confirmed opening survives a change, even when the workspace alre
     const ordinary = store.saveMemory({ ...scope, topic, text: first, origin: "owner", now: 4 });
     expect(() => store.saveMemory({ ...scope, topic, text: first, origin: "owner", kind: "article", now: 5 })).toThrow();
     expect(read()).toEqual([ordinary, changed]);
+  } finally {
+    store.close();
+  }
+});
+
+test("saving a multi-paragraph project note preserves the whole entry and rejects ambiguous legacy bullets atomically", () => {
+  const store = new AgentStore(":memory:");
+  try {
+    const save = (text: string) => store.saveMemory({ ...scope, origin: "owner", kind: "project", topic: "Course", text, now: 1 });
+    const first = save("Intro\r\n\r\nSecond paragraph\r\n  Indented detail");
+    expect(first).toMatchObject({ origin: "owner", kind: "project", text: "Intro\n\nSecond paragraph\n  Indented detail" });
+    expect(() => save("[test] (example): something else")).toThrow();
+    expect(store.listMemories(scope.city, scope.owner, scope.bot)).toEqual([first]);
+  } finally {
+    store.close();
+  }
+});
+
+test("a plain save cannot silently replace or declassify a confirmed opening with matching text", () => {
+  const store = new AgentStore(":memory:");
+  const note = { ...scope, topic: "Article opening", text: "Open with a question.", now: 7 };
+  try {
+    const first = store.saveMemory({ ...note, origin: "owner", kind: "article" });
+    for (const change of [{}, { id: "other" }, { topic: "article OPENING" }]) {
+      expect(() => store.saveMemory({ ...note, ...change })).toThrow();
+      expect(() => store.saveMemory({ ...note, ...change, origin: "owner" })).toThrow();
+    }
+    expect(store.listMemories(scope.city, scope.owner, scope.bot)).toEqual([first]);
+  } finally {
+    store.close();
+  }
+});
+
+test("ordinary notes do not evict the confirmed opening when memory is full", () => {
+  const store = new AgentStore(":memory:");
+  try {
+    const saved = store.saveMemory({ ...scope, ...article, origin: "owner", kind: "article", now: 1 });
+    for (let i = 1; i <= MAX_BOT_MEMORIES; i++) {
+      store.saveMemory({ ...scope, text: `Item ${i}`, now: i + 1 });
+    }
+    const all = store.listMemories(scope.city, scope.owner, scope.bot);
+    expect(all).toHaveLength(MAX_BOT_MEMORIES);
+    expect(all).toContainEqual(saved);
   } finally {
     store.close();
   }

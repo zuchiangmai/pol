@@ -1929,7 +1929,10 @@ export class AgentStore {
   saveMemory(input: SaveMemoryInput): AgentMemoryRow {
     const cleanBot = input.bot.trim();
     if (!cleanBot) throw new SvcFailure("bad", "give a non-empty bot identifier");
-    const cleanText = input.text.trim();
+    const cleanText = input.text
+      .replace(/\r\n?/g, "\n")
+      .replace(/[ \t]+\n/g, "\n")
+      .trim();
     if (!cleanText) throw new SvcFailure("bad", "give non-empty memory text");
     const byteLen = Buffer.byteLength(cleanText, "utf8");
     if (byteLen > MAX_BOT_MEMORY_BYTES) {
@@ -1967,7 +1970,17 @@ export class AgentStore {
       });
 
       const article = !input.skill && input.origin === "owner" && input.kind === "article";
-      const current = article ? factRows.find((row) => row.origin === "owner" && row.kind === "article") : undefined;
+      const opening = factRows.find((row) => row.origin === "owner" && row.kind === "article");
+      if (
+        !article &&
+        opening &&
+        opening.id !== requestedId &&
+        opening.topic.toLowerCase() === cleanTopic.toLowerCase() &&
+        opening.text === cleanText
+      ) {
+        throw new SvcFailure("conflict", "An article preference already uses this text.");
+      }
+      const current = article ? opening : undefined;
       if (current && requestedId && current.id !== requestedId) {
         throw new SvcFailure("conflict", "The article preference has changed.");
       }
@@ -2019,7 +2032,7 @@ export class AgentStore {
           this.persistMemoryDoc(input.city, input.owner, cleanBot, renderMemoryMarkdown(entries), now, factRows, "rebuild");
         }
         if (entries.length + otherSkillCount + 1 > MAX_BOT_MEMORIES) {
-          throw new SvcFailure("big", "Memory is full. Keep approved skills and revise an existing fact instead.");
+          throw new SvcFailure("big", "Memory is full. Update or remove a saved entry first.");
         }
 
         const targetId = explicitId ?? matchedSkill?.row.id ?? `skill:${slug}`;
@@ -2078,6 +2091,7 @@ export class AgentStore {
         }
       }
 
+      const pinned = new Set(factRows.filter((row) => row.origin === "owner" && row.kind !== "general").map((row) => row.id));
       let targetId: string;
       const byExplicitIdx = explicitId ? entries.findIndex((e) => e.id === explicitId) : -1;
       if (byExplicitIdx >= 0) {
@@ -2159,13 +2173,13 @@ export class AgentStore {
         let evictIdx = -1;
         for (let i = 0; i < entries.length; i++) {
           const candidate = entries[i]!;
-          if (candidate.id === targetId) continue;
+          if (candidate.id === targetId || pinned.has(candidate.id)) continue;
           if (evictIdx < 0 || candidate.updatedAt < entries[evictIdx]!.updatedAt) {
             evictIdx = i;
           }
         }
         if (evictIdx < 0) {
-          throw new SvcFailure("big", "Memory is full. Keep approved skills and revise an existing fact instead.");
+          throw new SvcFailure("big", "Memory is full. Update or remove a saved entry first.");
         }
         entries.splice(evictIdx, 1);
       }
@@ -2174,11 +2188,8 @@ export class AgentStore {
         entries,
         target: { id: targetId, topic: cleanTopic, text: cleanText, ...memorySource(input.origin, input.kind) },
       });
-      const saved =
-        persisted.find((e) => e.id === targetId) ??
-        persisted.find((e) => e.topic === cleanTopic && e.text === cleanText) ??
-        persisted.at(-1);
-      if (!saved) throw new Error("failed to save bot memory");
+      const saved = persisted.find((e) => e.id === targetId && e.topic === cleanTopic && e.text === cleanText);
+      if (!saved || persisted.length !== entries.length) throw new SvcFailure("bad", "Use plain text for this memory.");
       return saved;
     });
   }
