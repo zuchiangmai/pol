@@ -3,6 +3,50 @@
 import { runInNewContext } from "node:vm";
 import { expect, test, vi } from "vitest";
 import { PORTFOLIO_BRIDGE } from "../src/portfolio-bridge.ts";
+import { transformStaticPageHtml } from "../src/static-baker.ts";
+
+test.each([
+  [":root{--lib-bg:#0b191e;--lib-ink:#e4eee6;--lib-accent:#efb673}", "#0b191e", "#e4eee6", "#efb673"],
+  [":root{--lib-bg:black;--lib-ink:yellow}body{--lib-bg:green;--lib-accent:white}", "green", "yellow", "white"],
+  ["body{--paper:navy;--ink:white;--tint:red}", "navy", "white", "red"],
+  ["", "#f7f6f1", "#141718", "#1e4885"],
+])("the homepage and reader respect author colors and fallbacks for %s", (theme, bg, ink, accent) => {
+  const html = transformStaticPageHtml(
+    `<style>${theme}body{background:var(--lib-bg,var(--paper,#f7f6f1));color:var(--lib-ink,var(--ink,#141718))}</style><button data-garden-portfolio="events"></button>
+    <dialog id="reading"><span aria-current="true"></span></dialog><div class="loc"></div><section data-garden-agenda></section>`,
+    {},
+    { preview: false, subpage: false },
+  );
+  document.body.innerHTML = html;
+  const reader = document.querySelector("dialog");
+  const active = document.querySelector("span");
+  if (!reader || !active) throw new Error("Missing the reader");
+  for (const element of [document.body, reader]) {
+    expect(getComputedStyle(element).backgroundColor).toBe(bg);
+    expect(getComputedStyle(element).color).toBe(ink);
+  }
+  expect(getComputedStyle(active).color).toBe(accent);
+  for (const control of document.querySelectorAll(".loc, [data-garden-agenda]")) {
+    expect(getComputedStyle(control).color).toBe(ink);
+  }
+});
+
+test("Studio refreshes legacy portfolio defaults without replacing the creator's style or duplicating the bridge", () => {
+  const legacy = `<style>:root{--lib-bg:#0b191e;--lib-font:Georgia;--lib-head:serif}</style>
+    <button data-garden-portfolio="articles"></button>
+    <style data-portfolio-style>
+:where(body){--lib-bg:var(--paper,#f7f6f1);--lib-ink:var(--ink,#141718);--lib-accent:var(--tint,#1e4885);--lib-rule:color-mix(in srgb,var(--lib-ink) 22%,transparent);--lib-head:inherit;--lib-font:"Helvetica Neue",Arial,sans-serif}
+body{background:var(--lib-bg);font-family:var(--lib-font)}h1{font-family:var(--lib-head)}</style>
+    <h1>Title</h1><script data-portfolio-bridge></script>`;
+  const rebaked = transformStaticPageHtml(legacy, {}, { preview: true, subpage: false });
+  document.body.innerHTML = rebaked;
+  expect(document.querySelectorAll("[data-portfolio-bridge]")).toHaveLength(1);
+  expect(getComputedStyle(document.body).backgroundColor).toBe("#0b191e");
+  expect(getComputedStyle(document.body).fontFamily).toBe("Georgia");
+  const title = document.querySelector("h1");
+  if (!title) throw new Error("Missing the title");
+  expect(getComputedStyle(title).fontFamily).toBe("serif");
+});
 
 const click = (selector: string) => {
   const button = document.querySelector<HTMLElement>(selector);
