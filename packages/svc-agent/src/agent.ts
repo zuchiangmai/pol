@@ -527,6 +527,9 @@ export function agentProvider(opts: AgentProviderOptions): {
       async get(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const { job, events } = runner.get(asker, input.job, input.after === undefined ? 0 : Number(input.after));
+        const direct =
+          job.asker === asker && job.holder === undefined && job.cap === undefined && ctx.holder === undefined && ctx.cap === undefined;
+        const chat = job.bot && job.owner === asker && events.some((ev) => ev.kind === "user") && !opts.store.hasBackgroundOrigin(job.id);
         const recap = job.deliverables.length ? opts.store.recap(job.id) : undefined;
         const available =
           !recap ||
@@ -618,15 +621,12 @@ export function agentProvider(opts: AgentProviderOptions): {
                 })),
               }
             : {}),
-          events: events.map((ev) => ({
-            seq: ev.seq,
-            kind: ev.kind,
-            at: ev.at,
-            data:
-              job.bot && job.owner === opts.city && ev.kind === "user"
-                ? JSON.stringify({ ...asObject(JSON.parse(ev.data)), inChat: job.asker === asker })
-                : ev.data,
-          })),
+          events: events.map((ev) => {
+            const message = chat && ev.kind === "user" ? asObject(JSON.parse(ev.data)) : undefined;
+            if (!message) return { ...ev };
+            const inChat = direct && message.inChat !== false;
+            return { ...ev, data: JSON.stringify({ ...message, inChat }) };
+          }),
         };
       },
       async approve(input, ctx) {
