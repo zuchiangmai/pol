@@ -9,6 +9,7 @@ import type { UiCityService } from "../index.ts";
 import type { CityMarkFace, CitySheetFace, CitySheetUi, CityWords, CommandPaletteFace, CommandPaletteUi, SwitchApp } from "../model.ts";
 import { CityBar, CityButton, CityLine, CitySearch, CitySwitcherPart } from "./bar.tsx";
 import { CommandPaletteView, isAppleShortcutPlatform, matchesCommandShortcut, shortcutHint } from "./command.tsx";
+import { searchWatcher } from "./search-watch.ts";
 import { CitySheetView } from "./sheet.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./city.css";
@@ -188,24 +189,25 @@ export function apply(ctx: Context): void {
   const commandFace: CommandPaletteFace = {
     chatHome: () => ctx.get("theme", false)?.chosen() === "pol.agent",
     searchBus: () => ctx.get("commandBus", false) as AppCommandBus | undefined,
-    hooks: { commandOpen, switchApps, navigation: ctx.layout.navigation },
+    watchSearch: searchWatcher(ctx),
+    hooks: { commandOpen, mark: model.sources.mark, switchApps, navigation: ctx.layout.navigation },
     close: () => commandOpen.set(false),
     shortcut,
     preload,
   };
   const commandStore = defineStore({
-    init: (): CommandPaletteUi => ({ query: "", active: 0 }),
+    init: (): CommandPaletteUi => ({ query: "", active: "" }),
     actions: {
       setQuery(state: CommandPaletteUi, query: string) {
         state.query = query;
-        state.active = 0;
+        state.active = "";
       },
-      setActive(state: CommandPaletteUi, index: number) {
-        state.active = index;
+      setActive(state: CommandPaletteUi, key: string) {
+        state.active = key;
       },
       reset(state: CommandPaletteUi) {
         state.query = "";
-        state.active = 0;
+        state.active = "";
       },
     },
   });

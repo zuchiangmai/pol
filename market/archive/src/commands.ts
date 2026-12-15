@@ -123,6 +123,7 @@ interface ArchiveCommandOps {
   card(url: string): Promise<ArcCard | null>;
   readFile(cid: string): Promise<Uint8Array | undefined>;
   loadTapes(takeIds?: readonly string[]): Promise<void>;
+  loadSearchTranscripts(ids: ReadonlySet<string>): void;
   loadReports(reportIds?: readonly string[]): Promise<void>;
   design(payload: unknown): Promise<unknown>;
 }
@@ -960,6 +961,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       args: s.object({
         query: s.optional(s.doc(s.string(256), "Search query string")),
         channel: s.optional(s.doc(s.string(256), "Optional channel ID, short code, or slug to narrow search")),
+        quick: s.optional(s.doc(s.boolean(), "Return available matches while missing transcripts load in the background")),
         limit: s.optional(s.doc(s.int(), "Maximum hits per section")),
         cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
@@ -989,7 +991,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       }),
       run: (args) =>
         guard("Check local storage and retry archive.search.", async () => {
-          const snap = await ops.readArchive();
+          const snap = await ops.readArchive(args.quick ? "index" : undefined);
           const q = (args.query ?? "").trim();
           const allItems: {
             readonly id: string;
@@ -1019,15 +1021,19 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             pool = [...snap.blocks.values()].filter((b) => b.may.see).sort((a, b) => b.at - a.at);
           }
           const denied = restrictedRecordings(snap);
-          const needsTapes = pool.some(
-            (b) => (b.kind === "audio" || b.kind === "deck") && b.take && !denied.has(b.take) && !snap.tapes.get(b.take)?.segs.length,
-          );
-          const view = needsTapes
-            ? await ops
-                .loadTapes()
-                .then(() => ops.readArchive("index"))
-                .catch(() => snap)
-            : snap;
+          const missing = new Set<string>();
+          for (const b of pool) {
+            if ((b.kind === "audio" || b.kind === "deck") && b.take && !denied.has(b.take) && !snap.tapes.get(b.take)?.segs.length)
+              missing.add(b.take);
+          }
+          if (args.quick && missing.size) ops.loadSearchTranscripts(missing);
+          const view =
+            !args.quick && missing.size
+              ? await ops
+                  .loadTapes()
+                  .then(() => ops.readArchive("index"))
+                  .catch(() => snap)
+              : snap;
           for (const b of pool) {
             const code = codes.get(b.id) ?? shortCodeOfId(b.id, codes);
             const firstChanId = b.in[0]?.chan;

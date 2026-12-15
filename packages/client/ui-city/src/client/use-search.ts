@@ -4,6 +4,8 @@ import { canSearch, type Match, type SearchApp, searchApp } from "./search.ts";
 
 interface Batch {
   readonly app: SearchApp;
+  readonly pending: boolean;
+  readonly syncing: boolean;
   readonly matches: readonly Match[] | undefined;
 }
 
@@ -25,6 +27,7 @@ export function useCitySearch(
   query: string,
   filter: string,
   { apps, did, me, resident, loaded, roles }: Scope,
+  watch?: CommandPaletteFace["watchSearch"],
 ) {
   const sources = useMemo(() => {
     if (!did || !loaded) return [];
@@ -45,40 +48,67 @@ export function useCitySearch(
   useEffect(() => {
     setResponse(undefined);
     if (!request.targets.length) return;
-    let stopped = false;
-    const pending = new Set(request.targets);
-    const timer = setTimeout(() => {
-      const bus = searchBus();
-      for (const app of request.targets) {
-        const finish = (matches: Match[] | undefined): void => {
-          if (stopped || !pending.delete(app)) return;
-          setResponse((previous) => ({
-            request,
-            batches: [...(previous?.request === request ? previous.batches : []), { app, matches }],
-          }));
+    const results = new Map<SearchApp, Batch>();
+    const subscriptions = request.targets.map((app) => {
+      let stopped = false;
+      let running = false;
+      let dirty = false;
+      let syncing = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      let matches: Match[] | undefined;
+      let round = 0;
+      const publish = () => {
+        results.set(app, { app, matches, pending: running || timer !== undefined, syncing });
+        setResponse({ request, batches: [...results.values()] });
+      };
+      const start = () => {
+        timer = undefined;
+        running = true;
+        dirty = false;
+        const id = ++round;
+        const finish = (next: Match[] | undefined) => {
+          if (stopped || !running || id !== round) return;
+          clearTimeout(deadline);
+          running = false;
+          matches = next;
+          if (dirty) schedule();
+          publish();
         };
+        deadline = setTimeout(() => finish(undefined), 6000);
+        const bus = searchBus();
         if (bus) void searchApp(bus, app, request.query, request.me, request.limit).then(finish, () => finish(undefined));
         else finish(undefined);
+      };
+      function schedule() {
+        if (running) dirty = true;
+        else timer ??= setTimeout(start, 160);
       }
-    }, 160);
-    const deadline = setTimeout(() => {
-      if (!pending.size) return;
-      const missing = [...pending].map((app) => ({ app, matches: undefined }));
-      pending.clear();
-      setResponse((previous) => ({ request, batches: [...(previous?.request === request ? previous.batches : []), ...missing] }));
-    }, 6000);
+      schedule();
+      const off = watch?.(app.name, (changed, busy) => {
+        if (stopped) return;
+        if (changed) schedule();
+        syncing = busy;
+        publish();
+      });
+      return () => {
+        stopped = true;
+        clearTimeout(timer);
+        clearTimeout(deadline);
+        off?.();
+      };
+    });
     return () => {
-      stopped = true;
-      clearTimeout(deadline);
-      clearTimeout(timer);
+      for (const off of subscriptions) off();
     };
-  }, [request, searchBus]);
+  }, [request, searchBus, watch]);
   const batches = response?.request === request ? response.batches : [];
   return {
     sources,
     scope,
     batches,
-    pending: batches.length < request.targets.length,
-    failed: batches.filter((batch) => batch.matches === undefined).map(({ app }) => app.title),
+    pending: batches.length < request.targets.length || batches.some((b) => b.pending),
+    syncing: batches.some((b) => b.syncing),
+    failed: batches.filter((batch) => !batch.pending && batch.matches === undefined).map(({ app }) => app.title),
   };
 }

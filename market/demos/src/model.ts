@@ -1162,6 +1162,7 @@ export function extractErrorEventText(events: readonly DemosEventItem[]): string
 }
 
 export interface DemosSnapshot {
+  readonly syncingHistory?: boolean;
   readonly ready: boolean;
   readonly mode: DemosMode;
   readonly connection: "absent" | "checking" | "offline" | "setup" | "ready";
@@ -1197,6 +1198,7 @@ export interface DemosSnapshot {
 export interface DemosModel extends Model {
   readonly sources: {
     readonly state: Source<DemosSnapshot>;
+    readonly searchStatus: Source<{ readonly revision: number; readonly syncing: boolean }>;
     readonly calendar: Source<readonly CalendarEntry[] | null>;
   };
   readonly commands: DemosCommands;

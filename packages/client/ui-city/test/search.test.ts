@@ -77,6 +77,7 @@ test("each source resolves directly to a record, a transcript moment, or a messa
       [name === "bulletin" ? "search" : "query"]: "dinner",
       limit: 5,
       ...(name === "who" ? { kind: "residents" } : {}),
+      ...(name === "archive" ? { quick: true } : {}),
     });
     if (name === "demos") expect(hits?.[0]).toMatchObject({ bot: "Pol", mine: true });
     if (name === "archive") expect(hits?.[1]?.title).toContain("00:12");

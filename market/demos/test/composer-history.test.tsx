@@ -229,7 +229,7 @@ test("Find stays inside the visible Bot chat, holds a match through updates and 
     const now = task("late", 20, "Today", "下午 **a**+b [link](https://example.org/private)");
     const excluded = task("hidden", 15, "A+B", "private");
     const libraryTasks = [earlier, now, { ...excluded, bot: "different" }, { ...excluded, job: "other", owner: "different" }];
-    const render = (active = now, search = "", home = true) =>
+    const render = (active = now, search = "", home = true, syncingHistory = false) =>
       flushSync(() =>
         root.render(
           <DemosPage
@@ -251,7 +251,7 @@ test("Find stays inside the visible Bot chat, holds a match through updates and 
                 y: 0,
               })
             }
-            useDemos={hookOf({ ...snap, mode: "agent", active, libraryTasks })}
+            useDemos={hookOf({ ...snap, mode: "agent", active, libraryTasks, syncingHistory })}
             useStore={hookOf(store)}
             actions={store.actions}
             home={home}
@@ -317,6 +317,9 @@ test("Find stays inside the visible Bot chat, holds a match through updates and 
     const hit = () => host.querySelector('[data-find="current"]')?.textContent;
     find("private");
     expect(host.textContent).toContain("No matches");
+    render(now, "", true, true);
+    expect(host.querySelector(".dm-find output")?.textContent).toBe("Syncing…");
+    render();
     find("A+B");
     expect(host.querySelector(".dm-find")?.textContent).toContain("2 / 2");
     expect(hit()).toContain("下午");

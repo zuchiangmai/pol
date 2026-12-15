@@ -73,6 +73,7 @@ function modelOf(archive: Archive = archiveOf({})) {
     },
     readFile: async () => undefined,
     loadTapes: async () => {},
+    loadSearchTranscripts: () => {},
     loadReports: async () => {},
     async design(payload) {
       designed.push(payload);

@@ -154,7 +154,11 @@ function reminderKey(city: string, me: string): string {
   return REMINDERS_PREFIX + hashCommandInput({ city, me });
 }
 
+const HISTORY_CONCURRENCY = 4;
+
 interface LocalDemosState {
+  readonly syncingHistory: boolean;
+  readonly searchRevision: number;
   readonly hydrated: boolean;
   readonly connection: DemosSnapshot["connection"];
   readonly busy: boolean;
@@ -233,6 +237,8 @@ const EMPTY_SNAPSHOT: DemosSnapshot = {
 export function demosStudio(ctx: DemosCtx): DemosModel {
   const initialLocal = (): LocalDemosState => ({
     hydrated: false,
+    syncingHistory: Boolean(ctx["svc.agent"]),
+    searchRevision: 0,
     connection: ctx["svc.agent"] ? "checking" : "absent",
     busy: false,
     webEnabled: true,
@@ -343,7 +349,17 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const nextError = patch.clearError ? undefined : patch.error !== undefined ? patch.error : cur.error;
     const nextActiveJob = patch.clearActiveJob ? undefined : patch.activeJobId !== undefined ? patch.activeJobId : cur.activeJobId;
     const nextActiveBot = patch.clearActiveBot ? undefined : patch.activeBotId !== undefined ? patch.activeBotId : cur.activeBotId;
+    const changed =
+      patch.byJob ||
+      patch.deletedJobs ||
+      patch.personalBots ||
+      patch.hiddenBots ||
+      patch.deviceRemovals ||
+      nextActiveJob !== cur.activeJobId ||
+      patch.hydrated;
     localState.set({
+      syncingHistory: patch.syncingHistory ?? cur.syncingHistory,
+      searchRevision: changed ? cur.searchRevision + 1 : cur.searchRevision,
       hydrated: patch.hydrated ?? cur.hydrated,
       connection: patch.connection ?? cur.connection,
       busy: patch.busy ?? cur.busy,
@@ -611,6 +627,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     return hydratePromise;
   };
 
+  const searchStatus = deriveKept({ revision: 0, syncing: false }, [localState], (_, local) => ({
+    revision: local.searchRevision,
+    syncing: local.syncingHistory,
+  }));
+
   const state = deriveKept(EMPTY_SNAPSHOT, [localState, ctx.city.source], (_prev, local, view): DemosSnapshot => {
     const me = view.me ?? "";
     const cityDid = view.did;
@@ -699,6 +720,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
     return {
       ready: true,
+      syncingHistory: local.syncingHistory,
       mode: local.connection === "ready" ? "agent" : "none",
       connection: local.connection,
       busy: local.busy,
@@ -957,6 +979,30 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     void watch(jobId, task ? lastPositiveSeq(task.events) : 0);
   };
 
+  const refreshCachedTask = async (
+    agent: NonNullable<DemosCtx["svc.agent"]>,
+    cached: DemosTaskDetail,
+    current: () => boolean,
+  ): Promise<DemosTaskDetail | undefined> => {
+    const jobId = cached.job;
+    const revision = revisionId;
+    const check = agentCheck;
+    const remote = await agent.call("get", { job: jobId, after: 0 }).catch(() => undefined);
+    if (disposed || revision !== revisionId || check !== agentCheck) return undefined;
+    const local = localState.getSnapshot();
+    if (local.deletedJobs.has(jobId)) return undefined;
+    if (!current() || local.byJob.get(jobId) !== cached) return local.byJob.get(jobId);
+    if (!remote) {
+      if (needsWatch(cached) && !activeWatchers.has(jobId)) void watch(jobId, lastPositiveSeq(cached.events));
+      return cached;
+    }
+    const detail = await applyRemoteSnapshot(jobId, remote, false);
+    if (disposed || revision !== revisionId || check !== agentCheck) return undefined;
+    if (needsWatch(detail)) void watch(jobId, lastPositiveSeq(detail.events));
+    else cancelJobWatch(jobId);
+    return detail;
+  };
+
   const openTask = async (jobId: string, activate: boolean, current: () => boolean = () => true): Promise<DemosTaskDetail | undefined> => {
     const auth = requireMember();
     if (!auth.ok) return undefined;
@@ -976,29 +1022,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (activate) {
         updateLocal({ activeJobId: cached.job, activeBotId: cached.bot, scope: cached.scope, clearError: true });
       }
-      const raced = await raceClockPause(
-        agent.call("get", { job: jobId, after: 0 }).then(
-          (value) => ({ fetched: true as const, value }),
-          (err: unknown) => ({ fetched: false as const, err }),
-        ),
-        ctx.clock.pause,
-      );
-      if (session !== revisionId) return undefined;
-      if (!raced.ok || !raced.value.fetched || disposed) {
-        if (needsWatch(cached) && !activeWatchers.has(jobId)) {
-          void watch(jobId, lastPositiveSeq(cached.events));
-        }
-        return cached;
-      }
-      if (!current() || localState.getSnapshot().byJob.get(jobId) !== cached) return localState.getSnapshot().byJob.get(jobId);
-      const detail = await applyRemoteSnapshot(jobId, raced.value.value, false);
-      const lastSeq = lastPositiveSeq(detail.events);
-      if (needsWatch(detail)) {
-        void watch(jobId, lastSeq);
-      } else {
-        cancelJobWatch(jobId);
-      }
-      return detail;
+      const raced = await raceClockPause(refreshCachedTask(agent, cached, current), ctx.clock.pause);
+      if (disposed || session !== revisionId || localState.getSnapshot().deletedJobs.has(jobId)) return undefined;
+      if (raced.ok) return raced.value;
+      const latest = localState.getSnapshot().byJob.get(jobId);
+      if (latest && needsWatch(latest) && !activeWatchers.has(jobId)) void watch(jobId, lastPositiveSeq(latest.events));
+      return latest;
     }
 
     if (activate) {
@@ -1129,10 +1158,23 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (activeIdToRefresh && !activeWatchers.has(activeIdToRefresh) && !deletedSet.has(activeIdToRefresh)) {
         toHydrate.unshift(activeIdToRefresh);
       }
-      if (toHydrate.length > 0 && !disposed) {
-        const uniqueHydrate = [...new Set(toHydrate)].slice(0, 15);
-        await Promise.allSettled(uniqueHydrate.map((id) => openTask(id, false)));
-      }
+      const pending = new Set(toHydrate).values();
+      const current = () => !disposed && check === agentCheck;
+      const hydrate = async () => {
+        for (const id of pending) {
+          if (!current()) return;
+          const cached = curMap.get(id);
+          if (
+            cached?.scope !== "self" ||
+            cached.owner !== owner ||
+            localState.getSnapshot().byJob.get(id) !== cached ||
+            activeWatchers.has(id)
+          )
+            continue;
+          await refreshCachedTask(agent, cached, current).catch(() => undefined);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(toHydrate.length, HISTORY_CONCURRENCY) }, hydrate));
     } catch (err) {
       if (!disposed && check === agentCheck) updateLocal({ error: errorMessage(err) });
     }
@@ -1146,24 +1188,28 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const check = ++agentCheck;
     const agent = ctx["svc.agent"];
     if (!agent) {
-      updateLocal({ connection: "absent" });
+      updateLocal({ connection: "absent", syncingHistory: false });
       return;
     }
-    if (localState.getSnapshot().connection !== "ready") updateLocal({ connection: "checking" });
+    if (localState.getSnapshot().connection !== "ready") updateLocal({ connection: "checking", syncingHistory: true });
     const pending = agent.call("state", {}).then(
       (reply) => (isAgentStateUnconfigured(reply) ? ("setup" as const) : ("ready" as const)),
       () => "offline" as const,
     );
     const apply = async (connection: Awaited<typeof pending>) => {
       if (disposed || check !== agentCheck) return;
-      updateLocal({ connection });
-      if (connection !== "offline") await syncTasks(agent, owner, auth.cityDid, check);
+      updateLocal({ connection, syncingHistory: connection !== "offline" });
+      if (connection === "offline") return;
+      const sync = syncTasks(agent, owner, auth.cityDid, check).finally(() => {
+        if (!disposed && check === agentCheck) updateLocal({ syncingHistory: false });
+      });
+      await raceClockPause(sync, ctx.clock.pause);
     };
     const timeout = ctx.clock.pause?.(3_000).then(() => "timeout" as const);
     const result = timeout ? await Promise.race([pending, timeout]) : await pending;
     if (result !== "timeout") return apply(result);
     if (disposed || check !== agentCheck) return;
-    updateLocal({ connection: "offline" });
+    updateLocal({ connection: "offline", syncingHistory: false });
     void pending.then(apply);
   };
 
@@ -2639,10 +2685,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       sessionKey = next;
       agentCheck += 1;
       if (!auth.ok || !ctx["svc.agent"]) {
-        updateLocal({ connection: "absent" });
+        updateLocal({ connection: "absent", syncingHistory: false });
         return;
       }
-      updateLocal({ connection: "checking" });
+      updateLocal({ connection: "checking", syncingHistory: true });
       resumeCachedRunningWatches();
       retryDrafts();
       void refresh();
@@ -2725,7 +2771,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   );
 
   return {
-    sources: { state, calendar: eventSource(ctx) },
+    sources: { state, searchStatus, calendar: eventSource(ctx) },
     commands,
   };
 }

@@ -380,6 +380,7 @@ export interface Archive extends Pick<CityView, "seatDids"> {
   readonly read: boolean;
   readonly closed?: boolean;
   readonly syncing?: boolean;
+  readonly loadingTranscripts?: boolean;
   readonly me: string;
   readonly here: ArcHere | null;
   readonly residents: readonly string[];

@@ -740,10 +740,15 @@ export function archiveOf(
 
   let viewers = 0;
   const triggerSync = (): void => void syncFiles(false, readInBackground).catch(() => undefined);
+  const loadingTranscripts = cell(false);
+  const visibleArchive = derive(
+    [archive, loadingTranscripts] as const,
+    (snap, loading): Archive => (loading ? { ...snap, loadingTranscripts: true } : snap),
+  );
   const archiveSource: ArchiveModel["sources"]["archive"] = {
-    getSnapshot: () => archive.getSnapshot(),
+    getSnapshot: () => visibleArchive.getSnapshot(),
     subscribe(listener) {
-      const stop = archive.subscribe(listener);
+      const stop = visibleArchive.subscribe(listener);
       if (++viewers === 1) triggerSync();
       let watching = true;
       return () => {
@@ -1503,6 +1508,27 @@ export function archiveOf(
     }
   };
 
+  const pendingTranscripts = new Set<string>();
+  const loadSearchTranscripts = (ids: ReadonlySet<string>): void => {
+    for (const take of slice.getSnapshot().takes) {
+      const cid = take.body.text?.file;
+      if (!cid || transcripts.has(cid) || pendingTranscripts.has(cid) || !ids.has(`${take.by}~${take.key}`)) continue;
+      pendingTranscripts.add(cid);
+      loadingTranscripts.set(true);
+      void readTapeFiles([take], [], readInBackground, "")
+        .then((loaded) => {
+          if (disposed || !loaded) return;
+          const prev = fileExtras.getSnapshot();
+          fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          pendingTranscripts.delete(cid);
+          if (!disposed && !pendingTranscripts.size) loadingTranscripts.set(false);
+        });
+    }
+  };
+
   const loadReports = async (reportIds?: readonly string[]): Promise<void> => {
     const all = slice.getSnapshot().reports;
     const wanted = reportIds === undefined ? all : all.filter((r) => reportIds.includes(`${r.by}~${r.key}`));
@@ -2205,6 +2231,7 @@ export function archiveOf(
     },
     readFile: (cid) => files.read(cid),
     loadTapes,
+    loadSearchTranscripts,
     loadReports,
     design: (payload) => services.design(payload),
   });

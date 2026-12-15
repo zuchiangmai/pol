@@ -10,6 +10,7 @@ interface FindProps {
   readonly composer: RefObject<HTMLTextAreaElement | null>;
   readonly finding: RefObject<boolean>;
   readonly following: RefObject<boolean>;
+  readonly syncing: boolean;
   readonly rows: ReturnType<typeof projectChat>["rows"];
   readonly target: { readonly key: string } | undefined;
   readonly t: DemosTranslator;
@@ -60,7 +61,7 @@ function center(feed: HTMLElement, bubble: HTMLElement, range?: Range) {
   feed.scrollTop += offset - Math.max(8, (feed.clientHeight - rect.height) / 2);
 }
 
-export function ChatFind({ opener, feed, composer, finding, following, rows, target, t }: FindProps) {
+export function ChatFind({ opener, feed, composer, finding, following, rows, syncing, target, t }: FindProps) {
   const input = useRef<HTMLInputElement>(null);
   const restore = useRef<HTMLElement | null>(null);
   const [query, setQuery] = useState<string>();
@@ -205,7 +206,9 @@ export function ChatFind({ opener, feed, composer, finding, following, rows, tar
           setQuery(event.currentTarget.value);
         }}
       />
-      <output aria-live="polite">{needle ? (results && total ? `${results.index + 1} / ${total}` : t("No matches")) : ""}</output>
+      <output aria-live="polite" aria-busy={syncing && !total}>
+        {needle ? (results && total ? `${results.index + 1} / ${total}` : syncing ? t("Syncing…") : t("No matches")) : ""}
+      </output>
       <button type="button" aria-label={t("Previous Match")} disabled={total < 2} onClick={() => move(-1)}>
         <DrawerIcon icon="chevron" />
       </button>
