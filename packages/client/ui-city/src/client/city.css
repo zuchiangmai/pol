@@ -1481,6 +1481,11 @@ div.city-pick.on {
   .city-cmd-head {
     padding-block: 6px;
   }
+  .city-cmd-filters {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-block: 4px;
+  }
   .city-cmd-filters button {
     min-height: 36px;
   }

@@ -225,7 +225,9 @@ export function CommandPaletteView({
   const filters = [
     { value: "", label: t("All") },
     { value: "apps", label: t("Apps") },
-    ...sources.map((app) => ({ value: app.name, label: app.title })),
+    ...sources
+      .map((app) => ({ value: app.name, label: app.title }))
+      .sort((a, b) => Number(b.value === "demos") - Number(a.value === "demos")),
   ];
   const safeIndex = choices.length === 0 ? -1 : Math.min(Math.max(0, active), choices.length - 1);
 
