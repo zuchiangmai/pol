@@ -50,8 +50,8 @@ test("preview is isolated from the device, and the selected draft contains only 
   expect(saved.rev).toBe(1);
   await model.changeStudio((cur) => applyStudioTextEdit(cur, { editId: "txt-h1-1", value: "Local correction" }));
   expect(c.studioDraft.confirm).toBe(true);
-  expect(await unwrapOutcome(c.studioDraft.run({}))).toEqual({ owner: me, rev: 2, files: [] });
-  const edited = await unwrapOutcome(c.studioDraft.run({ includeFiles: true }));
+  expect(await unwrapOutcome(c.studioDraft.run({}))).toEqual({ draft: { owner: me, rev: 2, files: [] } });
+  const { draft: edited } = await unwrapOutcome(c.studioDraft.run({ includeFiles: true }));
   expect(edited.files.map((f) => f.path).sort()).toEqual(["/assets/portrait.png", "/cover.jpg", "/index.html"]);
   const html = new TextDecoder().decode(edited.files.find((f) => f.path === "/index.html")?.bytes);
   expect(html).toContain("Local correction");
@@ -105,7 +105,7 @@ test("a replacement never republishes the old site’s files or overwrites artic
   const replaced = await unwrapOutcome(c.import.run({ format: "studio", expectedRev: 2, files: [page("Next")] }));
   expect(Object.keys(model.sources.studio.getSnapshot().mediaFiles).sort()).toEqual(["/media/article.jpg", "/media/avatar.png"]);
   expect(Object.keys(model.sources.garden.getSnapshot().studioMediaUrls).sort()).toEqual(["/media/article.jpg", "/media/avatar.png"]);
-  expect((await unwrapOutcome(c.studioDraft.run({ includeFiles: true }))).files.map((f) => f.path)).toEqual(["/index.html"]);
+  expect((await unwrapOutcome(c.studioDraft.run({ includeFiles: true }))).draft.files.map((f) => f.path)).toEqual(["/index.html"]);
   expect(await c.import.run({ format: "studio", files: [page("Next"), { ...article, bytes: portrait.bytes }] })).toMatchObject({
     ok: false,
     error: { code: "conflict" },
@@ -125,7 +125,7 @@ test("the current draft preserves direct edits in their selected language across
   await unwrapOutcome(c.import.run({ format: "studio", files: [{ ...page(""), bytes: home }] }));
   await model.changeStudio((cur) => applyStudioTextEdit(cur, { editId: "txt-h1-1:zh", value: "已修改" }));
   await model.changeStudio((cur) => applyStudioTextEdit(cur, { editId: "txt-h1-1", value: "New <Title>" }));
-  const draft = await unwrapOutcome(c.studioDraft.run({ includeFiles: true }));
+  const { draft } = await unwrapOutcome(c.studioDraft.run({ includeFiles: true }));
   await unwrapOutcome(c.import.run({ format: "studio", files: draft.files }));
   const html = bakeStaticSite(model.sources.studio.getSnapshot(), []).homeHtml;
   expect(html).toContain('data-i="[&quot;New &lt;Title&gt;&quot;,&quot;已修改&quot;,&quot;เดิม&quot;]"');

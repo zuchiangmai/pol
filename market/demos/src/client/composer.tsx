@@ -240,14 +240,15 @@ export function HomeComposer({
     uiActions.setPlusOpen(false);
     setReadingGarden(true);
     try {
-      const draft = await gardenDraft({ bot: botId });
-      if (!draft.ok) {
-        toast(outcomeErrorMessage(draft, t("Couldn’t attach Garden.")), true);
+      const result = await gardenDraft({ bot: botId });
+      if (!result.ok) {
+        toast(outcomeErrorMessage(result, t("Couldn’t attach Garden.")), true);
         return;
       }
-      const attachments = gardenAttachments(draft.data.files.map((f) => ({ path: f.path, mime: f.type, base64: bytesToBase64(f.bytes) })));
+      const { draft } = result.data;
+      const attachments = gardenAttachments(draft.files.map((f) => ({ path: f.path, mime: f.type, base64: bytesToBase64(f.bytes) })));
       uiActions.removeDraftReference();
-      setGarden({ rev: draft.data.rev, attachments });
+      setGarden({ rev: draft.rev, attachments });
       setGardenPrompt(false);
       textareaRef.current?.focus();
     } finally {

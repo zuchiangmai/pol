@@ -14,9 +14,12 @@ import {
 const MAX_BYTES = 24 * 1024 * 1024;
 const MAX_FILES = 19;
 const fileSchema = s.object({ path: s.text(512), type: s.string(120), bytes: s.bytes(MAX_BYTES) });
-export const studioFiles = s.object({ owner: s.string(), rev: s.int(), files: s.array(fileSchema, MAX_FILES) });
+export const studioFiles = s.object({ draft: s.object({ owner: s.string(), rev: s.int(), files: s.array(fileSchema, MAX_FILES) }) });
 export const gardenPreview = s.object({ html: s.string(64 * 1024 * 1024), rev: s.int(), version: s.string() });
-export const gardenRef = { job: s.text(120), deliverableId: s.text(200) };
+export const gardenRef = {
+  job: s.doc(s.text(120), "Personal conversation containing the website"),
+  deliverableId: s.doc(s.text(200), "Website delivery selected in this conversation"),
+};
 type StudioFile = Infer<typeof fileSchema>;
 type Save = DemosDraftRef & { readonly expectedRev: number; readonly version: string };
 
@@ -137,14 +140,14 @@ export function gardenActions(
       const data = result.data;
       if (
         !studioFiles.is(data) ||
-        data.owner !== snap.me ||
+        data.draft.owner !== snap.me ||
         current.me !== snap.me ||
         current.city !== snap.city ||
         current.scope !== "self" ||
         current.activeBot.id !== snap.activeBot.id ||
         !connected(current) ||
-        !sitePaths(data.files.map((f) => f.path)) ||
-        data.files.reduce((n, f) => n + f.bytes.length, 0) > MAX_BYTES
+        !sitePaths(data.draft.files.map((f) => f.path)) ||
+        data.draft.files.reduce((n, f) => n + f.bytes.length, 0) > MAX_BYTES
       )
         return unavailable("Check your Garden draft and its files.");
       return { ok: true, data };

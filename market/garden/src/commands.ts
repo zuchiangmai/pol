@@ -955,11 +955,11 @@ export function gardenCommands(ops: GardenCommandOps) {
       effect: "read",
       confirm: true,
       args: s.object({ includeFiles: s.optional(s.doc(s.boolean(), "Include the selected private homepage and linked media")) }),
-      ret: s.object({ owner: s.string(), rev: s.int(), files: s.array(siteFileSchema, 500) }),
+      ret: s.object({ draft: s.object({ owner: s.string(), rev: s.int(), files: s.array(siteFileSchema, 500) }) }),
       run: ({ includeFiles }) =>
         withSignedIn("studioDraft", "Open the current draft in Garden and try again.", async () => ({
           ok: true,
-          data: await ops.studioDraft(includeFiles === true),
+          data: { draft: await ops.studioDraft(includeFiles === true) },
         })),
     }),
     previewStudio: cmd({

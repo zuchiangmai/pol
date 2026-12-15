@@ -1518,7 +1518,11 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       doc: "Save a reviewed website to the current Garden draft without publishing.",
       effect: "write",
       confirm: true,
-      args: s.object({ ...gardenRef, expectedRev: s.int(), version: s.text(64) }),
+      args: s.object({
+        ...gardenRef,
+        expectedRev: s.doc(s.int(), "Studio revision at the time of preview"),
+        version: s.doc(s.text(64), "Website version returned by previewGarden"),
+      }),
       ret: s.object({ rev: s.int() }),
       async run(input) {
         await ops.ensureReady();

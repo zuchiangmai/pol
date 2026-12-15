@@ -64,7 +64,7 @@ async function setup() {
         expect(app).toBe("garden");
         if (command === "readFile") return { ok: true, data: { bytes: args.cid === "index" ? site : cover } };
         if (command === "studioDraft")
-          return { ok: true, data: { owner, rev, files: [{ path: "/index.html", type: "text/html", bytes: site }] } };
+          return { ok: true, data: { draft: { owner, rev, files: [{ path: "/index.html", type: "text/html", bytes: site }] } } };
         if (command === "previewStudio") return { ok: true, data: { owner, rev, html: "<h1>Preview</h1>" } };
         if (command === "import" && opts?.confirmed && args.expectedRev === rev && args.expectedOwner === me) {
           writes.push(args);
@@ -140,7 +140,7 @@ test("revisions recheck the original files and read private Studio files only on
     ]);
     expect((await commands.gardenDraft.run({ bot: "different" })).ok).toBe(false);
     const local = await commands.gardenDraft.run({ bot: "pol" });
-    expect(local).toMatchObject({ ok: true, data: { rev: 4, files: [{ path: "/index.html", bytes: site }] } });
+    expect(local).toMatchObject({ ok: true, data: { draft: { rev: 4, files: [{ path: "/index.html", bytes: site }] } } });
     changeOwner();
     expect((await commands.gardenDraft.run({ bot: "pol" })).ok).toBe(false);
     expect((await revise()).ok).toBe(false);
