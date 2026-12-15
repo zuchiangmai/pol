@@ -112,9 +112,12 @@ test("six replies bound even a cycle; continue starts a fresh round", async () =
 });
 
 test.each(["stop", "correct", "remove"])("%s invalidates late replies and further assignments", async (mode) => {
-  const pending = Promise.withResolvers<string>();
+  let release: (v: string) => void = () => {};
+  const pending = new Promise<string>((resolve) => {
+    release = resolve;
+  });
   let waiting = true;
-  const { change, create, starts, view, stops, done } = await setup(async () => (waiting ? pending.promise : "Updated"));
+  const { change, create, starts, view, stops, done } = await setup(async () => (waiting ? pending : "Updated"));
   const id = await create();
   await change({ id, type: "send", text: "Discuss" });
   await vi.waitFor(() => expect(view()?.job).toBe("1"));
@@ -125,7 +128,7 @@ test.each(["stop", "correct", "remove"])("%s invalidates late replies and furthe
     await change({ id, type: "send", text: "Correct it" });
     await done();
   }
-  pending.resolve("Late\nNEXT: reviewer");
+  release("Late\nNEXT: reviewer");
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(stops).toEqual(["1"]);
   expect(starts).toHaveLength(mode === "correct" ? 2 : 1);

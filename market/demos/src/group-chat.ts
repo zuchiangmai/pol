@@ -226,7 +226,7 @@ export function createGroups(
       if (action.type === "save" && (!validGroup(action.members, snapshot().bots) || !action.title.trim())) return;
       const bots = old ? available(old) : [];
       const turn = action.type === "send" || action.type === "continue";
-      const text = action.type === "send" ? action.text.trim() : action.text || "Continue";
+      const text = action.type === "send" ? action.text.trim() : action.type === "continue" ? action.text || "Continue" : "";
       const reply = action.type === "send" ? old?.messages.find((m) => m.id === action.reply) : undefined;
       const { bot, direct } = groupSpeaker(
         text,
