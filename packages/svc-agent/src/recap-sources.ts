@@ -595,7 +595,8 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
           ? recording.parts.some((p) => !hasStoredBlob(storage, p.cid))
           : !!recording.audio && !hasStoredBlob(storage, recording.audio.cid, recording.audio.size));
       const reviewOnly = !trusted(deck) || !trusted({ by: recording.ref.split("~")[0] ?? "" }) || attached.some((p) => !trusted(p));
-      const needsConfirmation = deckRef === recording.ref && !recording.recordingParts.length && !filter.allowTranscriptOnly;
+      const needsConfirmation =
+        !url && !deck.body.files.length && deckRef === recording.ref && !recording.recordingParts.length && !filter.allowTranscriptOnly;
       const status = needsConfirmation
         ? "transcript_only"
         : missingMedia
