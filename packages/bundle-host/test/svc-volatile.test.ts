@@ -441,7 +441,7 @@ test("PolLoader hot-updates svc-agent sandboxEgress across undefined, integratio
         closed: false,
         name: "Test",
         residents: new Set([ANA, COORD]),
-        roles: new Map([[COORD, ["coordinator"]]]),
+        roles: new Map([[COORD, new Set(["coordinator"])]]),
         seatDids: new Map(),
         invites: new Map(),
         apps: new Map(),
@@ -501,10 +501,10 @@ test("PolLoader hot-updates svc-agent sandboxEgress across undefined, integratio
   const runJobAndWait = async (ask: string): Promise<void> => {
     const provider = svc.services.get(CITY, "agent");
     if (!provider) throw new Error("missing agent provider");
-    const started = await provider.call("start", { ask, bot: "pol", continueBot: false }, { asker: ANA, to: CITY });
+    const started = await provider.call("start", { ask, bot: "pol", continueBot: false }, { asker: COORD, to: CITY });
     const jobId = String(started.job);
     for (let i = 0; i < 60; i++) {
-      const snap = await provider.call("get", { job: jobId }, { asker: ANA, to: CITY });
+      const snap = await provider.call("get", { job: jobId }, { asker: COORD, to: CITY });
       if (snap.state === "done" || snap.state === "failed") {
         expect(snap.state).toBe("done");
         return;
@@ -517,6 +517,12 @@ test("PolLoader hot-updates svc-agent sandboxEgress across undefined, integratio
   try {
     await loader.create({ id: "agent", name: "@pol/svc-agent", config: baseCfg });
     const firstFiber = loader.resolve("agent").innerFiber;
+    const current = svc.services.get(CITY, "agent");
+    if (!current) throw new Error("missing agent provider");
+    await expect(current.call("start", { ask: "Private assistant", bot: "pol" }, { asker: ANA, to: CITY })).rejects.toMatchObject({
+      word: "deny",
+    });
+    expect(vm.rawCommands.some((cmd) => cmd.startsWith("cp "))).toBe(false);
 
     await runJobAndWait("First with implicit all egress");
     expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=all");

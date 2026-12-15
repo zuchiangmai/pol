@@ -19388,31 +19388,7 @@
       "s": "Not connected"
     },
     {
-      "s": "Connect to the city to manage event recaps."
-    },
-    {
       "s": "{minutes} min after"
-    },
-    {
-      "s": "Preparing drafts…"
-    },
-    {
-      "s": "Open Post"
-    },
-    {
-      "s": "No new recordings with slides yet."
-    },
-    {
-      "s": "Event Recaps"
-    },
-    {
-      "s": "Drafts incomplete"
-    },
-    {
-      "s": "Couldn’t check events."
-    },
-    {
-      "s": "Check Now"
     },
     {
       "s": "At Event End"
@@ -19458,9 +19434,6 @@
     },
     {
       "s": "Only on this device. You can restore it in All Bots."
-    },
-    {
-      "s": "This deletes the Bot for all coordinators. Conversation and files are kept."
     },
     {
       "s": "Delete Bot"
@@ -19620,9 +19593,6 @@
     },
     {
       "s": "Open this Bot to check its routines first."
-    },
-    {
-      "s": "Revoke this Bot’s city pass first."
     },
     {
       "s": "This Bot has changed. Reopen it and try again."
@@ -20013,43 +19983,16 @@
       "s": "No activity yet"
     },
     {
-      "s": "Art"
-    },
-    {
       "s": "Transcription"
     },
     {
       "s": "Links"
     },
     {
-      "s": "Publish Notices"
-    },
-    {
-      "s": "Publish Archive"
-    },
-    {
       "s": "More"
     },
     {
-      "s": "Send the schedule change as a message without attachments or a quote."
-    },
-    {
-      "s": "Event Recaps paused"
-    },
-    {
       "s": "Paused"
-    },
-    {
-      "s": "at the end"
-    },
-    {
-      "s": "an hour after the end"
-    },
-    {
-      "s": "{minutes} min after the end"
-    },
-    {
-      "s": "For every public city event with a recording and slides, prepare drafts {when}. Uses your assistant allowance. Nothing is published."
     },
     {
       "s": "Update"
