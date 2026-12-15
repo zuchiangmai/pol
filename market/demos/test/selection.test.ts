@@ -68,6 +68,14 @@ test("only tasks and routines explicitly owned by this city are removed on local
     };
     const seeded = { ...keep, shared: { owner: CITY, scope: "city", cityDid: CITY }, legacy: { owner: CITY } };
     const stores = ["demos/tasks", "demos/routines"];
+    const receipts = "demos/local-receipts";
+    for (const [key, job, scope] of [
+      ["old", "shared", "city"],
+      ["mine", "mine", "self"],
+      ["another", "otherCity", "city"],
+      ["ambiguous", "shared", "self"],
+    ] as const)
+      await device.ctx.data.write(receipts, key, { job, scope, title: "Private title" });
     const keys = async (type: string) => (await device.ctx.data.read(type)).map((row) => row.key).sort();
     for (const [key, value] of Object.entries(seeded)) {
       await device.ctx.data.write("demos/tasks", key, { ...value, bot: "pol", ask: key, text: key });
@@ -84,6 +92,7 @@ test("only tasks and routines explicitly owned by this city are removed on local
       device.as(viewer, ["coordinator"]);
       await device.settle();
       for (const type of stores) expect(await keys(type)).toEqual(Object.keys(keep).sort());
+      expect(await keys(receipts)).toEqual(["ambiguous", "another", "mine"]);
       expect(state.getSnapshot().libraryTasks.map((t) => t.job)).toEqual([persisted]);
       expect(state.getSnapshot().routines.map((t) => t.id)).toEqual([persisted]);
     }

@@ -452,6 +452,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     ]);
     if (disposed || revision !== revisionId) return;
     const retired: Promise<unknown>[] = [];
+    const retiredJobs = new Set<string>();
     for (const [type, rows] of [
       [TASKS_STORE_TYPE, taskRows],
       [ROUTINES_STORE_TYPE, routineRows],
@@ -460,8 +461,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         if (value.owner !== cityDid || value.owner === me) continue;
         if (value.cityDid !== undefined && value.cityDid !== cityDid) continue;
         if (value.scope !== undefined && value.scope !== "city") continue;
+        if (type === TASKS_STORE_TYPE) retiredJobs.add(typeof value.job === "string" ? value.job : key);
         retired.push(ctx.data.remove(type, key));
       }
+    }
+    for (const { key, value } of localReceiptRows) {
+      if (value.scope === "city" && typeof value.job === "string" && retiredJobs.has(value.job))
+        retired.push(ctx.data.remove(LOCAL_RECEIPTS_STORE_TYPE, key));
     }
     if (retired.length) {
       await Promise.allSettled(retired);
