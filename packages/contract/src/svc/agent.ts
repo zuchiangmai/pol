@@ -171,6 +171,8 @@ const MEMORY_SHAPE = {
     bot: { type: "string", doc: "Persistent bot identifier." },
     topic: { type: "string", doc: "Memory topic category." },
     text: { type: "string", doc: "Memory entry text." },
+    origin: { type: "string", doc: "Server-recorded save channel (owner or agent). Omitted for unknown sources." },
+    kind: { type: "string", doc: "Owner-selected use (general, profile, project or article)." },
     tainted: { type: "boolean", doc: "Whether this memory entry carries restricted reader taint." },
     updatedAt: { type: "integer", doc: "Last update timestamp in epoch milliseconds." },
   },
@@ -511,6 +513,7 @@ export const description = service({
           id: { type: "string", doc: "Optional existing memory identifier to update." },
           topic: { type: "string", doc: "Optional memory topic label." },
           text: { type: "string", doc: "Memory fact or standing preference." },
+          kind: { type: "string", doc: "Optional use (general, profile, project or article). Only the owner can select a special use." },
         },
       },
       ret: {

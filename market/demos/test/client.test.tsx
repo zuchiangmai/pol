@@ -2924,6 +2924,7 @@ test("composer supersedes pending tool approval naturally on Enter, edits bot In
           const item = {
             id: `mem_${memories.length + 1}`,
             bot: String(input.bot),
+            ...(input.kind === "article" ? { kind: input.kind, origin: "owner" } : {}),
             ...(typeof input.topic === "string" && input.topic ? { topic: input.topic } : {}),
             text: String(input.text),
             tainted: false,
@@ -3039,6 +3040,8 @@ test("composer supersedes pending tool approval naturally on Enter, edits bot In
   expect(box.querySelector('[data-memory-id="mem_tainted_1"]')?.textContent).toContain("Private draft note");
   expect(box.querySelector('[data-memory-id="mem_tainted_1"]')?.textContent).toContain("Private");
 
+  expect(box.querySelector('[data-memory-id="mem_tainted_1"]')?.textContent).toContain("Unknown source");
+
   const addMemoryBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent === "Add") as HTMLButtonElement;
   addMemoryBtn.click();
   await vi.waitFor(() => expect(box.querySelector(".dm-memory-form")).not.toBeNull());
@@ -3051,6 +3054,24 @@ test("composer supersedes pending tool approval naturally on Enter, edits bot In
   const saveMemBtn = [...box.querySelectorAll(".dm-memory-form button")].find((b) => b.textContent === "Save") as HTMLButtonElement;
   saveMemBtn.click();
   await vi.waitFor(() => expect(box.querySelector(".dm-drawer")?.textContent).toContain("Keep replies under 3 bullets."));
+
+  await vi.waitFor(() => expect(box.querySelector(".dm-memory-form")).toBeNull());
+  addMemoryBtn.click();
+  const select = (label: string, value: string) => {
+    const control = box.querySelector<HTMLSelectElement>(`.dm-memory-form select[aria-label="${label}"]`);
+    if (!control) throw new Error(`Missing ${label}`);
+    control.value = value;
+    control.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  await vi.waitFor(() => expect(box.querySelector(".dm-memory-form")).not.toBeNull());
+  select("Memory type", "article");
+  await vi.waitFor(() => expect(box.querySelector(".dm-memory-form textarea")).toBeNull());
+  expect(box.querySelector<HTMLButtonElement>('.dm-memory-form [type="submit"]')?.disabled).toBe(true);
+  select("Article opening", "Open with a question.");
+  await vi.waitFor(() => expect(box.querySelector<HTMLButtonElement>('.dm-memory-form [type="submit"]')?.disabled).toBe(false));
+  box.querySelector<HTMLButtonElement>('.dm-memory-form [type="submit"]')?.click();
+  await vi.waitFor(() => expect(box.querySelector('[data-memory-id="mem_3"]')?.textContent).toContain("Via your account"));
+  expect(box.querySelector('[data-memory-id="mem_3"]')?.textContent).toContain("Open with a question.");
 
   const removeTaintedBtn = box.querySelector('[data-memory-id="mem_tainted_1"] button') as HTMLButtonElement;
   removeTaintedBtn.click();

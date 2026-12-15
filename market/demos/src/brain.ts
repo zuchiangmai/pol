@@ -138,6 +138,8 @@ export function createBrainOperations(deps: {
         !saved.localOnly &&
         saved.key !== item.id &&
         saved.item.updatedAt === item.updatedAt &&
+        saved.item.kind === item.kind &&
+        saved.item.origin === item.origin &&
         saved.item.topic === item.topic &&
         saved.item.text === item.text &&
         saved.item.tainted === item.tainted;
@@ -240,13 +242,15 @@ export function createBrainOperations(deps: {
     const session = deps.session();
     const bot = resolved.bot.id;
     const scope = memoryScope(resolved.owner, bot);
-    const topic = input.topic?.trim() || "General";
+    const article = input.kind === "article";
+    const topic = article ? "Article opening" : input.topic?.trim() || "General";
     const agent = ctx["svc.agent"];
     let item: DemosMemoryItem;
 
     if (agent) {
       try {
         const res = await agent.call("memory-save", {
+          ...(input.kind && { kind: input.kind }),
           bot,
           owner: resolved.owner,
           ...(input.id !== undefined ? { id: input.id } : {}),
@@ -254,24 +258,42 @@ export function createBrainOperations(deps: {
           text: input.text,
         });
         const parsed = parseMemoryItem(isPlainRecord(res) ? res.memory : undefined);
-        if (!parsed || parsed.bot !== bot) throw new Error("Couldn’t save memory. Try again.");
+        if (
+          !parsed ||
+          parsed.bot !== bot ||
+          (input.kind && input.kind !== "general" && parsed.kind !== input.kind) ||
+          (article && (parsed.origin !== "owner" || parsed.text !== input.text))
+        )
+          throw new Error("Couldn’t save memory. Try again.");
         item = parsed;
       } catch (err) {
         return { ok: false, error: { code: "external_failed", retryable: true, messageKey: errorMessage(err) } };
       }
     } else {
+      const previous = getLocal()
+        .memories.get(scope)
+        ?.get(input.id?.trim() ?? "")?.item;
+      if (article || previous?.kind === "article") {
+        return { ok: false, error: { code: "external_failed", retryable: true, messageKey: "Connect to change the article opening." } };
+      }
       const id = input.id?.trim() || `mem_${hexId(ctx.random.bytes(5))}`;
       item = {
         id,
         bot,
         topic,
+        ...(input.kind && { kind: input.kind }),
         text: input.text,
-        tainted: getLocal().memories.get(scope)?.get(id)?.item.tainted ?? false,
+        tainted: previous?.tainted ?? false,
         updatedAt: ctx.clock.now(),
       };
     }
     if (session !== deps.session()) return coordinatorForbiddenOutcome();
     const next = new Map(getLocal().memories.get(scope));
+    if (article) {
+      for (const [id, entry] of next) {
+        if (entry.item.kind === "article" && entry.item.origin === "owner") next.delete(id);
+      }
+    }
     next.set(item.id, cacheMemory(scope, item, !agent));
     await commitMemories(scope, next);
     return { ok: true, data: { memory: item } };
@@ -288,6 +310,11 @@ export function createBrainOperations(deps: {
       return { ok: true, data: { deleted: false, id: input.id, dryRun: true } };
     }
     const agent = ctx["svc.agent"];
+    const scope = memoryScope(resolved.owner, resolved.bot.id);
+    const session = deps.session();
+    if (!agent && getLocal().memories.get(scope)?.get(input.id)?.item.kind === "article") {
+      return { ok: false, error: { code: "external_failed", retryable: true, messageKey: "Connect to change the article opening." } };
+    }
     let remoteDeleted = false;
     if (agent) {
       try {
@@ -301,7 +328,7 @@ export function createBrainOperations(deps: {
         return { ok: false, error: { code: "external_failed", retryable: true, messageKey: errorMessage(err) } };
       }
     }
-    const scope = memoryScope(resolved.owner, resolved.bot.id);
+    if (session !== deps.session()) return coordinatorForbiddenOutcome();
     const next = new Map(getLocal().memories.get(scope));
     const localExisted = next.delete(input.id);
     await commitMemories(scope, next, input.id);

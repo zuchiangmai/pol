@@ -69,6 +69,7 @@ import {
 } from "./checkpoints.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
+import { articleOpening } from "./editorial-preferences.ts";
 import { editorialInstructions, editorialSkills } from "./editorial-skills.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption } from "./interruption.ts";
 import {
@@ -175,6 +176,7 @@ export interface StartJobInput {
 }
 
 export interface SayJobOptions {
+  readonly delegated?: boolean;
   readonly uiLang?: string;
   readonly attachments?: readonly StartAttachmentInput[];
   readonly soul?: string;
@@ -204,6 +206,7 @@ export interface BackgroundBotTrigger {
 }
 
 export interface ApproveJobInput {
+  readonly delegated?: boolean;
   readonly job: string;
   readonly callId: string;
   readonly allow: boolean;
@@ -211,6 +214,7 @@ export interface ApproveJobInput {
 }
 
 export interface RestoreJobInput {
+  readonly delegated?: boolean;
   readonly job: string;
   readonly seq: number;
   readonly ask?: string;
@@ -271,6 +275,7 @@ interface QueuedSteerItem {
 }
 
 interface QueuedTurn {
+  allowOpening?: boolean;
   readonly jobId: string;
   readonly payer: string;
   readonly prompt: string;
@@ -283,6 +288,7 @@ interface QueuedTurn {
 }
 
 interface ActiveTurn {
+  readonly source: QueuedTurn;
   readonly jobId: string;
   readonly payer: string;
   readonly controller: AbortController;
@@ -970,6 +976,8 @@ export class AgentRunner {
         const previous = this.store.findJobByClientId(this.city, job.asker, id);
         if (previous && previous.owner === job.owner && previous.bot === bot && this.store.recap(previous.id)?.id === selection)
           return { job: previous.id, state: previous.state };
+        const turn = this.active.get(job.id);
+        const useOpening = foreground && !job.holder && !job.cap && turn?.source.allowOpening === true && turn.bgTriggers.length === 0;
         const started = this.start(
           job.asker,
           {
@@ -984,7 +992,11 @@ export class AgentRunner {
             ask: brief,
             attachments: [{ name: "session.json", mime: "application/json", text: material }, ...latest.attachments],
           },
-          { kind: "routine", eventPayload: { parentJob: job.id, manual: true, recap: source, article }, incrementUnreadOnDone: true },
+          {
+            kind: "routine",
+            eventPayload: { parentJob: job.id, manual: true, recap: source, article: { ...article, useOpening } },
+            incrementUnreadOnDone: true,
+          },
         );
         const prior = history.find(
           (h) => h.from[0] === source.from[0] && h.from[1] === source.from[1] && this.store.getJob(h.job)?.bot === bot,
@@ -1867,6 +1879,26 @@ export class AgentRunner {
           ? [...baseMessages, { role: "system" as const, content: `UI language: ${job.uiLang} (fallback only).` }]
           : baseMessages;
 
+      const messagesWithOpening = () => {
+        const system = messages[0];
+        if (
+          !activeTurn?.source.allowOpening ||
+          !job?.bot ||
+          job.profile !== "writing" ||
+          job.cap ||
+          job.holder ||
+          !req.sessionId ||
+          system?.role !== "system" ||
+          !req.tools?.some((tool) => tool.function.name === "pol_deliver_draft") ||
+          !isPersonalBotOwner(this.city, job.asker, job.owner, this.isCoordinator)
+        )
+          return messages;
+        const trigger = this.store.recapTrigger(job.id);
+        if (!trigger || !personalArticle(trigger)?.useOpening || !recapSource(trigger)?.reviewOnly) return messages;
+        const opening = articleOpening(this.store.listMemories(this.city, job.owner, job.bot));
+        return opening ? [{ ...system, content: system.content + opening }, ...messages.slice(1)] : messages;
+      };
+
       const purpose = agentChatPurpose({ messages, ...(req.tools ? { tools: req.tools } : {}), slot: req.slot });
       const baseBilling =
         job && this.ledger
@@ -1885,7 +1917,7 @@ export class AgentRunner {
       const answer = await this.invokeRawModel(
         {
           ...req,
-          messages,
+          messages: messagesWithOpening(),
           maxTokens,
           user: jobId,
           onDelta: (delta) => {
@@ -1929,7 +1961,7 @@ export class AgentRunner {
         const retried = await this.invokeRawModel(
           {
             ...req,
-            messages,
+            messages: messagesWithOpening(),
             maxTokens,
             think: false,
             user: jobId,
@@ -2874,6 +2906,7 @@ export class AgentRunner {
     const preparedAtts = this.prepareAttachments(asker, owner, input.attachments, blobsAllowed);
     if (editorial && !preparedAtts.allPublic) throw new SvcFailure("deny", "Event drafts require public materials.");
 
+    const allowOpening = input.holder === undefined && input.cap === undefined;
     const resolvedHolder = input.holder?.trim() || undefined;
     const resolvedCap = input.cap?.trim() || undefined;
     const cleanUiLang = normalizeUiLang(input.uiLang);
@@ -2930,6 +2963,7 @@ export class AgentRunner {
       const nextSoul = input.soul !== undefined ? explicitSoul : (homeJob.soul ?? botHead.soul);
 
       if (isBusy) {
+        if (!allowOpening || bgTrigger) this.suppressOpening(homeJob.id);
         if (bgTrigger) {
           this.store.appendEvent(homeJob.id, bgTrigger.kind, bgTrigger.eventPayload, now);
           const act = this.active.get(homeJob.id);
@@ -3028,6 +3062,7 @@ export class AgentRunner {
         jobId: homeJob.id,
         payer: asker,
         prompt: ask,
+        allowOpening,
         promptSeq: userEv.seq,
         isResume: false,
         isApprovalWake: false,
@@ -3123,6 +3158,7 @@ export class AgentRunner {
         jobId: job.id,
         payer: asker,
         prompt: ask,
+        allowOpening,
         promptSeq: 1,
         isResume: false,
         isApprovalWake: false,
@@ -3226,6 +3262,7 @@ export class AgentRunner {
     });
 
     if (isBusy) {
+      if (opts?.delegated) this.suppressOpening(job.id);
       this.queuePendingSteerUiLang(job.id, parsedInput.text, cleanUiLang);
       this.store.updateJob(job.id, {
         ...(opts?.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
@@ -3300,6 +3337,7 @@ export class AgentRunner {
       jobId: job.id,
       payer: asker,
       prompt: resumeSeq !== undefined ? job.ask : parsedInput.text,
+      allowOpening: !opts?.delegated && resumeSeq === undefined,
       promptSeq: userEv.seq,
       isResume: resumeSeq !== undefined,
       isApprovalWake: false,
@@ -3511,6 +3549,7 @@ export class AgentRunner {
       this.store.appendEvent(job.id, "user", { text: revision }, now);
     }
 
+    if (input.delegated) this.suppressOpening(job.id);
     const pendingToolName = job.pending.tool;
     const activeBeforeApprove = this.active.get(job.id);
     const hadSteerWhileWaiting =
@@ -3755,6 +3794,7 @@ export class AgentRunner {
         jobId: job.id,
         payer: asker,
         prompt: followUpAsk,
+        allowOpening: !input.delegated,
         isResume: false,
         isApprovalWake: false,
       });
@@ -3882,6 +3922,13 @@ export class AgentRunner {
     }
   }
 
+  private suppressOpening(jobId: string): void {
+    const queued = this.queue.find((item) => item.jobId === jobId);
+    for (const turn of [this.active.get(jobId)?.source, queued, this.deferredTurns.get(jobId)]) {
+      if (turn) turn.allowOpening = false;
+    }
+  }
+
   private enqueueTurn(item: QueuedTurn): void {
     this.queue.push(item);
     this.kickQueue();
@@ -3975,6 +4022,7 @@ export class AgentRunner {
       resolveParked = resolve;
     });
     const activeTurn: ActiveTurn = {
+      source: item,
       jobId: item.jobId,
       payer: item.payer,
       controller,

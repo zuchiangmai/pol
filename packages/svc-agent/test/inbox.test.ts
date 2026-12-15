@@ -1978,3 +1978,15 @@ test("buildSystemPrompt encodes natural human conversational judgment and on-dem
   expect(prompt).toContain("corrects or reverses an earlier premise");
   expect(prompt).toContain("On-Demand Skill Library");
 });
+
+test("personal instructions distinguish chat notes and confirmed article preferences without embedding private text", () => {
+  const prompt = buildSystemPrompt({
+    bot: "writer",
+    memories: [{ id: "private", topic: "Private topic", text: "Unrelated private example" }],
+  });
+  expect(prompt).toContain("tests, quotes");
+  expect(prompt).toContain("Article opening");
+  expect(prompt).toContain("one-off");
+  expect(prompt).not.toContain("Unrelated private example");
+  expect(prompt.length).toBeLessThanOrEqual(3200);
+});

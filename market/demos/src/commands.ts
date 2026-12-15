@@ -18,17 +18,20 @@ import { coordinatorForbiddenOutcome, signInRequiredOutcome } from "./bus.ts";
 import {
   type AdoptTarget,
   type AgentRoleId,
+  ARTICLE_OPENINGS,
   botPreviewText,
   type DemosAttachment,
   type DemosBot,
   type DemosCheckpoint,
   type DemosDraftRef,
   type DemosMemoryItem,
+  type DemosMemoryKind,
   type DemosRoutineItem,
   type DemosScope,
   type DemosSnapshot,
   type DemosTaskDetail,
   isAdoptTarget,
+  MEMORY_KINDS,
 } from "./model.ts";
 import { recoveryFor } from "./recovery.ts";
 
@@ -120,6 +123,7 @@ export interface ConfigureInput {
 }
 
 export interface SaveMemoryInput {
+  readonly kind?: DemosMemoryKind;
   readonly bot?: string;
   readonly id?: string;
   readonly topic?: string;
@@ -348,7 +352,11 @@ const botSchema = s.object({
   pending: s.optional(s.boolean()),
 });
 
+const memoryKind = s.oneOf(...MEMORY_KINDS);
+
 const memorySchema = s.object({
+  kind: s.optional(memoryKind),
+  origin: s.optional(s.oneOf("agent", "owner", "unknown")),
   id: s.doc(s.string(80), "Stable memory entry identifier"),
   bot: s.doc(s.string(80), "Persistent Agent identifier"),
   topic: s.doc(s.string(80), "Memory topic label"),
@@ -625,8 +633,9 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       args: s.object({
         bot: s.optional(s.doc(s.string(80), "Target Agent identifier (defaults to active Agent)")),
         id: s.optional(s.doc(s.string(80), "Optional existing memory identifier to update")),
+        kind: s.optional(s.doc(memoryKind, "Memory category. For article, choose one opening and omit the ID.")),
         topic: s.optional(s.doc(s.string(80), "Optional topic label such as Style or Schedule")),
-        text: s.doc(s.string(4000), "Memory fact or preference to persist"),
+        text: s.doc(s.string(4000), `Memory fact or preference. Article choices: ${ARTICLE_OPENINGS.join(" / ")}`),
       }),
       ret: s.object({
         memory: memorySchema,
@@ -651,7 +660,11 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
             },
           };
         }
+        if (args.kind === "article" && !ARTICLE_OPENINGS.some((opening) => opening === text)) {
+          return { ok: false, error: { code: "invalid", field: "text", retryable: false, messageKey: "Choose an article opening." } };
+        }
         return ops.saveMemory({
+          ...(args.kind !== undefined ? { kind: args.kind } : {}),
           ...(args.bot !== undefined ? { bot: args.bot } : {}),
           ...(args.id !== undefined ? { id: args.id } : {}),
           ...(args.topic !== undefined ? { topic: args.topic } : {}),

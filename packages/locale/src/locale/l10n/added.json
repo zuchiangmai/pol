@@ -20278,6 +20278,48 @@
     },
     {
       "s": "Backup recording · {offset} ms offset"
+    },
+    {
+      "s": "General"
+    },
+    {
+      "s": "Personal preference"
+    },
+    {
+      "s": "Project"
+    },
+    {
+      "s": "Article opening"
+    },
+    {
+      "s": "Open with a speaker example."
+    },
+    {
+      "s": "Open with a question."
+    },
+    {
+      "s": "Open with the main idea."
+    },
+    {
+      "s": "Via your account"
+    },
+    {
+      "s": "From Bot"
+    },
+    {
+      "s": "Unknown source"
+    },
+    {
+      "s": "Memory type"
+    },
+    {
+      "s": "Choose an opening"
+    },
+    {
+      "s": "Choose an article opening."
+    },
+    {
+      "s": "Connect to change the article opening."
     }
   ]
 }

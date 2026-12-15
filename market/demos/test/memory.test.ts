@@ -245,3 +245,86 @@ test("ownerless and public memories never move into an individual account", asyn
   expect((await app.rows()).map((row) => row.key)).toEqual(["old"]);
   app.device.dispose();
 });
+
+test("memory provenance survives reload and reclassification even without a change to the text or timestamp", async () => {
+  let record = { ...memory("pol", "Use short headings"), kind: "general", origin: "agent" };
+  const app = await setup(agent(async (call) => (call === "memory-list" ? { memories: [record] } : {})));
+  try {
+    expect(await app.commands.memories.run({})).toMatchObject({ data: { memories: [record] } });
+    record = { ...record, kind: "profile", origin: "owner" };
+    expect(await app.commands.memories.run({})).toMatchObject({ data: { memories: [record] } });
+    const offline = await setup(undefined, await app.rows());
+    try {
+      expect(offline.state().memories).toEqual([record]);
+    } finally {
+      offline.device.dispose();
+    }
+  } finally {
+    app.device.dispose();
+  }
+});
+
+test("the caller selects a category while the server decides the source", async () => {
+  const saves: ValueMap[] = [];
+  const app = await setup(async (call, args) => {
+    if (call === "memory-save") {
+      saves.push(args);
+      return { memory: { ...memory("pol", "Check sources"), kind: "project", origin: "owner" } };
+    }
+    return agent(async () => ({}))(call, args);
+  });
+  try {
+    const result = await app.commands.saveMemory.run({ bot: "pol", kind: "project", text: "Check sources" });
+    expect(result).toMatchObject({ ok: true, data: { memory: { kind: "project", origin: "owner" } } });
+    expect(saves).toMatchObject([{ owner: me, bot: "pol", kind: "project", text: "Check sources" }]);
+    expect(saves[0]).not.toHaveProperty("origin");
+  } finally {
+    app.device.dispose();
+  }
+});
+
+test("only a confirmed article opening can replace a matching Bot's previous choice", async () => {
+  const first = { ...memory("pol", "Open with the main idea.", "first"), topic: "Article opening", kind: "article", origin: "owner" };
+  const { device, commands, state, rows } = await setup(async (call, args) => {
+    if (call === "memory-list") return { memories: [{ ...first, bot: String(args.bot) }] };
+    if (call === "memory-save")
+      return { memory: { ...first, id: "second", bot: String(args.bot), text: String(args.text), kind: String(args.kind) } };
+    return agent(async () => ({}))(call, args);
+  });
+  try {
+    await commands.memories.run({ bot: "content" });
+    await commands.memories.run({ bot: "pol" });
+    const invalid = await commands.saveMemory.run({ bot: "pol", kind: "article", text: "Choose an unrelated opening." });
+    expect(invalid).toMatchObject({ ok: false, error: { field: "text", code: "invalid" } });
+    const result = await commands.saveMemory.run({ bot: "pol", kind: "article", text: "Open with a question." });
+    expect(result).toMatchObject({ ok: true, data: { memory: { id: "second", kind: "article", origin: "owner" } } });
+    expect(
+      state()
+        .memories.map((row) => row.id)
+        .sort(),
+    ).toEqual(["first", "second"]);
+    const offline = await setup(undefined, await rows());
+    try {
+      expect((await offline.commands.deleteMemory.run({ bot: "pol", id: "second" })).ok).toBe(false);
+      expect((await offline.commands.saveMemory.run({ bot: "pol", kind: "article", text: first.text })).ok).toBe(false);
+      expect((await offline.commands.saveMemory.run({ bot: "pol", id: " second ", text: "An offline edit." })).ok).toBe(false);
+      expect(offline.state().memories).toContainEqual({ ...first, id: "second", text: "Open with a question." });
+      expect(offline.state().memories).toContainEqual({ ...first, bot: "content" });
+    } finally {
+      offline.device.dispose();
+    }
+  } finally {
+    device.dispose();
+  }
+});
+
+test("a legacy save response cannot confirm a personal article opening", async () => {
+  const app = await setup(agent(async () => ({})));
+  try {
+    const output = await app.commands.saveMemory.run({ kind: "article", text: "Open with a question." });
+    expect(output.ok).toBe(false);
+    expect(app.state().memories).toEqual([]);
+  } finally {
+    app.device.dispose();
+  }
+});

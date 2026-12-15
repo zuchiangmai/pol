@@ -133,7 +133,14 @@ export interface DemosBotStatus {
   readonly updatedAt: number;
 }
 
+export const MEMORY_KINDS = ["general", "profile", "project", "article"] as const;
+export type DemosMemoryKind = (typeof MEMORY_KINDS)[number];
+
+export const ARTICLE_OPENINGS = ["Open with a speaker example.", "Open with a question.", "Open with the main idea."] as const;
+
 export interface DemosMemoryItem {
+  readonly kind?: DemosMemoryKind;
+  readonly origin?: "owner" | "agent" | "unknown";
   readonly id: string;
   readonly bot: string;
   readonly topic: string;
