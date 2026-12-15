@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { onChatFind } from "../src/client/find-shortcut.ts";
+import { WritingQuestion } from "../src/client/learning-panel.tsx";
 import { DemosPage } from "../src/client/page.tsx";
 import { onDraftReview } from "../src/client/review-events.ts";
 import { demosUiStore } from "../src/client/store.ts";
@@ -108,7 +109,9 @@ async function setup() {
       ),
     );
   const button = (text: string) =>
-    Array.from(host.querySelectorAll("button")).find((b) => b.textContent === text || b.getAttribute("aria-label") === text);
+    Array.from(host.querySelector(".dm-learning")?.querySelectorAll("button") ?? [])
+      .concat(Array.from(host.querySelectorAll("button")))
+      .find((b) => b.textContent === text || b.getAttribute("aria-label") === text);
   const click = async (text: string) => {
     await vi.waitFor(() => expect(button(text)?.disabled, text).toBe(false));
     flushSync(() => button(text)?.click());
@@ -120,7 +123,9 @@ async function setup() {
     flushSync(() => field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? "change" : "input", { bubbles: true })));
   };
   const open = () => flushSync(() => host.querySelector<HTMLButtonElement>(".dm-agent-capsule")?.click());
-  return { snap, host, render, click, change, open, button, learning, store };
+  const question = (view: LearningView) =>
+    flushSync(() => root.render(<WritingQuestion view={view} change={learning} disabled={false} t={(key) => key} />));
+  return { snap, host, render, click, change, open, button, learning, store, question };
 }
 
 test("only the current personal Bot can learn, and each project keeps its own unsent work", async () => {
@@ -194,10 +199,15 @@ test("project edits require a name, preserve a conflicting change and confirm re
 
 test("reviews are automatic, can be paused for this Bot and allow individual exclusions", async () => {
   const { render, open, click, button, learning, host } = await setup();
-  render();
+  render({ ...base, projects: [] });
   await vi.waitFor(() => expect(learning).toHaveBeenCalledExactlyOnceWith({ bot: "pol", revision: "first", type: "refresh" }));
   open();
   await click("Learning");
+  expect(host.querySelector(".dm-learning select")).toBeNull();
+  expect(button("New Project")).toBeDefined();
+  const drafts = button("Refresh")?.closest("details");
+  expect(drafts?.open).toBe(false);
+  drafts?.querySelector("summary")?.click();
   const control = button("Pause Review");
   const info = control?.closest("details");
   expect(info?.open).toBe(false);
@@ -228,7 +238,8 @@ test("a single link includes a draft in project review and the Learning tab flag
   open();
   expect(button("Pause Review")?.closest("details")?.textContent).toContain("this project");
   expect(button("Learning")?.querySelector(".dm-learning-dot")).toBeNull();
-  expect(button("Link Draft")?.closest("details")).toBeNull();
+  expect(button("Link Draft")?.closest("details")?.open).toBe(false);
+  host.querySelector<HTMLElement>(".dm-learning-drafts > summary")?.click();
   expect(button("Set Example")).toBeUndefined();
   await click("Link Draft");
   expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "second", type: "link", job: source.job });
@@ -251,11 +262,14 @@ test("a single link includes a draft in project review and the Learning tab flag
   expect(button("Learning")?.querySelector(".dm-learning-dot")).not.toBeNull();
   expect(host.textContent).toContain("First essay");
   expect(host.textContent).toContain("Second essay");
-  expect(host.textContent).toContain("Open with a question.");
+  expect(host.textContent).toContain("Should I open this project’s recaps with a question?");
+  expect(host.querySelector(".dm-learning .dm-writing-details")?.textContent).toContain("First essay");
+  expect(button("Try Once")?.closest("details")?.open).toBe(false);
+  host.querySelector<HTMLElement>(".dm-learning .dm-writing-details > summary")?.click();
   for (const [text, type] of [
     ["Try Once", "try"],
-    ["Always Use", "accept"],
-    ["Dismiss", "dismiss"],
+    ["Remember", "accept"],
+    ["No Thanks", "dismiss"],
   ] as const) {
     await click(text);
     expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "second", type, id: "learn" });
@@ -316,4 +330,37 @@ test("a stale refresh stays quiet and a missing source can be excluded without e
   expect(panel?.textContent).toContain("Unavailable");
   await click("Exclude");
   expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "first", type: "exclude", job: source.job });
+});
+
+test.each([
+  ["Remember", "accept"],
+  ["No Thanks", "dismiss"],
+  ["Try Once", "try"],
+] as const)("the chat asks once and stops after %s", async (label, type) => {
+  const { question, learning, host, click } = await setup();
+  const view: LearningView = {
+    ...base,
+    trial: "idea",
+    suggestions: [
+      { id: "trial", rule: "idea", titles: ["Trial"], example: true },
+      { id: "first", rule: "question", titles: ["Notes"], example: true },
+      { id: "next", rule: "quotes", titles: ["Article"], example: true },
+    ],
+  };
+  question(view);
+  expect(host.textContent).toContain("Should I open future event recaps with a question?");
+  expect(host.textContent).not.toMatch(/Article|Trial/);
+  const details = host.querySelector("details");
+  expect(details?.open).toBe(false);
+  expect(details?.textContent).toContain("Notes");
+  expect([...host.querySelectorAll("button")].filter((b) => !b.closest("details")).map((b) => b.textContent)).toEqual([
+    "Remember",
+    "No Thanks",
+  ]);
+  if (type === "try") details?.querySelector("summary")?.click();
+  await click(label);
+  expect(learning).toHaveBeenCalledExactlyOnceWith({ bot: "pol", revision: "first", type, id: "first" });
+  await vi.waitFor(() => expect(host.textContent).toBe(""));
+  question({ ...view, suggestions: view.suggestions.slice(2), revision: "second" });
+  expect(host.textContent).toBe("");
 });

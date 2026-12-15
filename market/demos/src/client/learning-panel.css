@@ -100,3 +100,46 @@
 .dm-learning-source .dm-mini-link {
   flex-shrink: 0;
 }
+.dm-learning-drafts > summary,
+.dm-writing-details > summary {
+  cursor: pointer;
+  padding-block: 12px;
+  font-weight: 500;
+  font-size: 14px;
+}
+.dm-learning-drafts > summary::marker,
+.dm-writing-details > summary::marker {
+  color: var(--ui-muted);
+}
+.dm-writing-question {
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  color: var(--ui-ink);
+}
+.dm-writing-question + .dm-writing-question {
+  border-top: 1px solid var(--ui-line);
+  padding-block-start: 14px;
+}
+.dm-writing-question .dm-mini-link {
+  min-height: var(--ui-control-h);
+  font-size: 14px;
+}
+.dm-writing-question .dm-mini-link:first-child {
+  padding-inline-start: 0;
+}
+.dm-writing-details {
+  min-width: 0;
+  color: var(--ui-muted);
+}
+.dm-writing-details[open] {
+  flex-basis: 100%;
+}
+.dm-writing-details .dm-learning-titles {
+  max-height: min(25dvh, 160px);
+  overflow-y: auto;
+}
+.dm-chat-question [role="alert"] {
+  color: var(--ui-danger);
+}
