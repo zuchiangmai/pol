@@ -1938,7 +1938,7 @@ export class AgentRunner {
       this.checkBudget(payer);
 
       const pendingLangs = this.pendingSteerUiLangs.get(jobId);
-      if (job && pendingLangs && pendingLangs.length > 0) {
+      if (!privateCall && job && pendingLangs && pendingLangs.length > 0) {
         let promotedLang: string | undefined;
         while (pendingLangs.length > 0) {
           const head = pendingLangs[0]!;
@@ -1972,7 +1972,9 @@ export class AgentRunner {
       );
 
       const project =
-        job && this.canUseChatMemory(job) && !this.store.recap(job.id) ? activeTurn?.source.context?.projectContext : undefined;
+        !privateCall && job && this.canUseChatMemory(job) && !this.store.recap(job.id)
+          ? activeTurn?.source.context?.projectContext
+          : undefined;
       const userIndex = project ? req.messages.findLastIndex((message) => message.role === "user") : -1;
       const baseMessages = project
         ? req.messages.map((message, index) =>
@@ -1988,11 +1990,12 @@ export class AgentRunner {
           )
         : req.messages;
       const messages =
-        job?.uiLang && !baseMessages.some((m) => m.role === "system" && m.content.includes("UI language:"))
+        !privateCall && job?.uiLang && !baseMessages.some((m) => m.role === "system" && m.content.includes("UI language:"))
           ? [...baseMessages, { role: "system" as const, content: `UI language: ${job.uiLang} (fallback only).` }]
           : baseMessages;
 
       const modelMessages = () => {
+        if (privateCall) return req.messages;
         const queries = activeTurn?.memoryQueries;
         if (queries && job?.bot && this.canUseChatMemory(job)) {
           const scope = { city: this.city, owner: job.owner, bot: job.bot };
