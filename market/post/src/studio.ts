@@ -106,7 +106,15 @@ import {
   storedDraft,
   storedReplyCache,
 } from "./pod-store.ts";
-import { clearOldDeliveries, recapInbox, recapReceipts, visibleDrafts, visibleRecordings, visibleRevisions } from "./recap-inbox.ts";
+import {
+  clearOldDeliveries,
+  matchesPersonalRecap,
+  recapInbox,
+  recapReceipts,
+  visibleDrafts,
+  visibleRecordings,
+  visibleRevisions,
+} from "./recap-inbox.ts";
 import {
   Grants,
   Notes,
@@ -431,7 +439,7 @@ interface LocalState {
   readonly replyErrors: Readonly<Record<string, string>>;
 }
 
-export function postStudio(ctx: PostCtx): PostModel {
+export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
   const initialCity = ctx.city.now().did;
   const sharedCalendar = domainCalendarOf(ctx["domain.events"]);
   const calendarSource = sharedCalendar ?? cell<DomainCalendarSnap>({ ready: true, happenings: [] });
@@ -1070,6 +1078,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     const rest = localCell.getSnapshot().drafts.filter((d) => d.id !== cleaned.id);
     updateLocal({ drafts: sortDrafts([cleaned, ...rest]) });
     await DraftStore.put(ctx.data, cleaned.id, storedDraft(cleaned));
+    if (cleaned.id.startsWith("recap-")) afterEdit?.();
   };
 
   const removeDraftLocal = async (draftId: string): Promise<void> => {
@@ -1081,6 +1090,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     }
     updateLocal({ drafts: sortDrafts(next) });
     await ctx.data.remove("post/draft", draftId);
+    if (draftId.startsWith("recap-")) afterEdit?.();
     if (freshSeed) {
       await DraftStore.put(ctx.data, freshSeed.id, storedDraft(freshSeed));
     }
@@ -1475,6 +1485,10 @@ export function postStudio(ctx: PostCtx): PostModel {
 
   const commands = postCommands({
     readStudio,
+    matchesRecap(draft, job, version) {
+      const { drafts, recaps } = localCell.getSnapshot();
+      return alive && drafts.includes(draft) && matchesPersonalRecap(draft, recaps, ctx.city.now(), job, version);
+    },
     async createDraft(initial = "", scheduledAt, targets, relations = {}) {
       await loaded;
       const snap = localCell.getSnapshot();

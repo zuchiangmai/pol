@@ -78,6 +78,7 @@ import {
   type ServiceSummary,
   ToolRegistry,
 } from "./tools.ts";
+import { taskProject } from "./turn-context.ts";
 import { WorkspaceTransferServer } from "./workspace-transfer.ts";
 
 declare module "cordis" {
@@ -501,6 +502,8 @@ export function agentProvider(opts: AgentProviderOptions): {
         const asker = requireAsker(ctx.asker);
         const attachments = parseInputAttachments(input.attachments);
         return runner.startChat(asker, {
+          ...(input.articleStyles !== undefined ? { articleStyles: input.articleStyles } : {}),
+          ...(input.projectContext !== undefined ? { projectContext: input.projectContext } : {}),
           ...(input.id !== undefined ? { id: input.id } : {}),
           ...(input.bot !== undefined ? { bot: input.bot } : {}),
           ...(input.soul !== undefined ? { soul: input.soul } : {}),
@@ -545,6 +548,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot) : undefined;
         return {
           job: job.id,
+          ...taskProject(job.clientId),
           ...(job.bot !== undefined ? { bot: job.bot } : {}),
           owner: job.owner,
           ...(job.holder !== undefined ? { holder: job.holder } : {}),
@@ -644,6 +648,8 @@ export function agentProvider(opts: AgentProviderOptions): {
         const asker = requireAsker(ctx.asker);
         const attachments = parseInputAttachments(input.attachments);
         return runner.sayChat(asker, input.job, input.text, {
+          ...(input.articleStyles !== undefined ? { articleStyles: input.articleStyles } : {}),
+          ...(input.projectContext !== undefined ? { projectContext: input.projectContext } : {}),
           delegated: ctx.holder !== undefined || ctx.cap !== undefined,
           ...(input.uiLang && { uiLang: input.uiLang }),
           ...(attachments ? { attachments } : {}),
@@ -663,6 +669,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         return {
           jobs: jobs.map((j) => ({
             job: j.id,
+            ...taskProject(j.clientId),
             ...(j.bot !== undefined ? { bot: j.bot } : {}),
             owner: j.owner,
             ...(j.holder !== undefined ? { holder: j.holder } : {}),
@@ -721,7 +728,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         }
         const homeJob = head?.homeJobId
           ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
-          : opts.store.listJobsForOwner(opts.city, owner, 1, bot)[0];
+          : opts.store.listJobsForOwner(opts.city, owner, 1, bot).find((job) => !taskProject(job.clientId).projectId);
         const memoryCount = opts.store.countMemories(opts.city, owner, bot);
         const routineCount = opts.store.countRoutines(opts.city, owner, bot);
         const updatedAt = head?.updatedAt ?? homeJob?.updatedAt;
@@ -745,7 +752,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           const head = opts.store.getBotHead(opts.city, owner, bot);
           const homeJob = head?.homeJobId
             ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
-            : opts.store.listJobsForOwner(opts.city, owner, 1, bot)[0];
+            : opts.store.listJobsForOwner(opts.city, owner, 1, bot).find((job) => !taskProject(job.clientId).projectId);
           const memoryCount = opts.store.countMemories(opts.city, owner, bot);
           const routineCount = opts.store.countRoutines(opts.city, owner, bot);
           const lastSummary = head?.lastSummary ?? (homeJob?.text?.trim() ? homeJob.text.trim().slice(0, 280) : undefined);

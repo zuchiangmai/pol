@@ -53,7 +53,7 @@ import {
   pluginTitleOf,
   recapPath,
 } from "./shared.ts";
-import type { ChatUiState, DemosUiActions } from "./store.ts";
+import { type ChatUiState, type DemosUiActions, draftOwner } from "./store.ts";
 
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"] as const;
 
@@ -583,6 +583,7 @@ export function InlinePluginActionsCard({
 }
 
 interface HomeChatStageProps {
+  readonly writingQuestion?: ReactNode;
   readonly find: RefObject<(() => void) | null>;
   readonly target: { readonly key: string } | undefined;
   readonly gardenDraft?: DemosFace["gardenDraft"] | undefined;
@@ -613,6 +614,7 @@ interface HomeChatStageProps {
 }
 
 export function HomeChatStage({
+  writingQuestion,
   find,
   target,
   gardenDraft,
@@ -889,7 +891,7 @@ export function HomeChatStage({
         disabled={!idle || ui.readingFiles}
         send={(action) => void sendEvent(e, notice, action)}
         link={(question) => {
-          uiActions.selectEvent(snap.activeBot.id, e.ref, question);
+          uiActions.selectEvent(draftOwner(snap), e.ref, question);
           composerInputRef.current?.focus();
         }}
       />
@@ -964,7 +966,7 @@ export function HomeChatStage({
                   t,
                   toast,
                   onReply: (text: string) => {
-                    uiActions.setReplyQuote(snap.activeBot.id, text);
+                    uiActions.setReplyQuote(draftOwner(snap), text);
                     composerInputRef.current?.focus();
                   },
                 };
@@ -1420,6 +1422,11 @@ export function HomeChatStage({
                 </section>
               ) : null}
             </>
+          )}
+          {writingQuestion && (
+            <div hidden={!idle || !!question || !!activeForCurrentBot?.pending || ui.drawerOpen || !snap.learning?.suggestions.length}>
+              {writingQuestion}
+            </div>
           )}
         </div>
       </div>

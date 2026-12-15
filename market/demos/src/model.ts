@@ -1,7 +1,8 @@
-import { type AppCommandSummary, type ArchiveTextKind, isArchiveText, type Model, type Source } from "@pol/app-kit";
+import { type ActionOutcome, type AppCommandSummary, type ArchiveTextKind, isArchiveText, type Model, type Source } from "@pol/app-kit";
 import type { AgentDeliverableKind, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
 import type { DemosCommands, EventReminderSettings } from "./commands.ts";
 import type { CalendarEntry } from "./event-calendar.ts";
+import type { LearningAction, LearningView } from "./learning-types.ts";
 
 export type { AgentDeliverableKind, AgentRoleId };
 
@@ -1163,6 +1164,7 @@ export function extractErrorEventText(events: readonly DemosEventItem[]): string
 
 export interface DemosSnapshot {
   readonly syncingHistory?: boolean;
+  readonly learning?: LearningView;
   readonly ready: boolean;
   readonly mode: DemosMode;
   readonly connection: "absent" | "checking" | "offline" | "setup" | "ready";
@@ -1196,6 +1198,7 @@ export interface DemosSnapshot {
 }
 
 export interface DemosModel extends Model {
+  readonly learning?: (action: LearningAction) => Promise<ActionOutcome<{ readonly saved: boolean }>>;
   readonly sources: {
     readonly state: Source<DemosSnapshot>;
     readonly searchStatus: Source<{ readonly revision: number; readonly syncing: boolean }>;

@@ -171,7 +171,12 @@ test("Library filters files, shows source messages and opens a previous page wit
       button.click();
     };
     await click(".dm-agent-capsule");
-    await click(".dm-drawer .dm-seg-btn:last-child");
+    const library = await vi.waitFor(() => {
+      const tab = [...box.querySelectorAll<HTMLButtonElement>(".dm-drawer .dm-seg-btn")].find((item) => item.textContent === "Library");
+      if (!tab) throw new Error("Library");
+      return tab;
+    });
+    library.click();
     await vi.waitFor(() => expect(box.querySelectorAll(".dm-library-entry")).toHaveLength(6));
     await click('.dm-file-star[aria-label="Star today"]');
     await vi.waitFor(() => expect(state().starredItems).toHaveLength(1));

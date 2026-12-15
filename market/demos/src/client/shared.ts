@@ -12,6 +12,7 @@ import type {
   DemosTaskDetail,
 } from "../model.ts";
 import { parseEventJson } from "../turns.ts";
+import type { onDraftReview } from "./review-events.ts";
 import type { demosUiStore } from "./store.ts";
 
 export type MaterialSources = "empty" | "other" | "slides" | "recording" | "pair" | "article";
@@ -49,6 +50,8 @@ export interface DemosFace
     readonly materials: Source<EventMaterials>;
   };
   onChatFind(root: Element, open: () => void): () => void;
+  readonly onDraftReview?: typeof onDraftReview;
+  readonly learning?: DemosModel["learning"];
   readonly archiveRecap?: Commands["archiveRecap"];
   open(job: string, output?: string): ReturnType<Commands["open"]>;
   stop(job?: string): ReturnType<Commands["stop"]>;

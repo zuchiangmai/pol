@@ -2160,3 +2160,48 @@ test("personal instructions distinguish chat notes and confirmed article prefere
   expect(prompt).not.toContain("Unrelated private example");
   expect(prompt.length).toBeLessThanOrEqual(3200);
 });
+
+test("a project summary is scoped to the current owner request, outside Home, memory, checkpoints and later turns", async () => {
+  const h = mount(workspace(), () => ({ text: "Ready." }));
+  const owner = { asker, to: city };
+  const project = "ac".repeat(12);
+  const id = "dmp_" + project + "_" + "f".repeat(64);
+  const data = {
+    id: project,
+    title: "Private course",
+    brief: "Reader level 1",
+    tasks: [{ job: "draft", state: "done", draft: "Light", body: "Unrelated draft prose" }],
+  };
+  const request = { bot: home.bot, continueBot: false, id, ask: "Continue", projectContext: JSON.stringify(data) };
+  const job = String((await h.provider.call("start", request, owner)).job);
+  await h.runner.drain();
+  expect(h.prompts.at(-1)).toContain(data.brief);
+  expect(await h.provider.call("get", { job }, owner)).toMatchObject({ projectId: project });
+  expect(await h.provider.call("list", {}, owner)).toMatchObject({ jobs: [{ projectId: project }] });
+  expect(h.prompts.at(-1)).not.toContain("Unrelated draft prose");
+  expect(h.systems.join(" ")).not.toContain(data.title);
+  expect(JSON.stringify(h.store.eventsAfter(job, 0))).not.toContain(data.brief);
+  expect(h.store.getBotHead(city, asker, home.bot)?.homeJobId).toBeUndefined();
+  expect(h.store.getBotHead(city, asker, home.bot)?.latestCkptJobId).toBeUndefined();
+  expect((await h.provider.call("bot-home", { bot: home.bot }, owner)).job).toBeUndefined();
+  await expect(h.provider.call("say", { job, text: "Continue" }, owner)).rejects.toThrow();
+  await expect(
+    h.provider.call("say", { job, text: "Continue", projectContext: JSON.stringify({ ...data, id: "ff".repeat(12) }) }, owner),
+  ).rejects.toThrow();
+  await expect(
+    h.provider.call("say", { job, text: "Continue", projectContext: JSON.stringify({ ...data, title: "a".repeat(5000) }) }, owner),
+  ).rejects.toThrow();
+  await h.provider.call("say", { job, text: "Continue", projectContext: JSON.stringify({ ...data, brief: "Reader level 2" }) }, owner);
+  await h.runner.drain();
+  expect(h.prompts.at(-1)).toContain("Reader level 2");
+  expect(JSON.stringify(h.userTurns.at(-1))).not.toContain("Reader level 1");
+  expect(h.store.getBotHead(city, asker, home.bot)?.lastSummary).toBeUndefined();
+  const normal = await h.provider.call("start", { ...home, ask: "Hi" }, owner);
+  await h.runner.drain();
+  expect(normal.job).not.toBe(job);
+  expect(JSON.stringify(h.userTurns.at(-1))).not.toContain(data.title);
+  await expect(h.provider.call("start", { ...home, ask: "Use", fromJob: job }, owner)).rejects.toThrow();
+  await expect(
+    h.provider.call("say", { job: String(normal.job), text: "Hi", articleStyles: ["Use private material"] }, owner),
+  ).rejects.toThrow();
+});

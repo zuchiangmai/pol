@@ -23,6 +23,7 @@ import {
 } from "../model.ts";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
+import { LearningPanel, type LearningPanelProps } from "./learning-panel.tsx";
 import { BotLibrary } from "./library.tsx";
 import { memoryKindLabel, openingLabel } from "./memory-review.tsx";
 import {
@@ -443,6 +444,7 @@ function MemoryContent({ item, t }: { readonly item: DemosMemoryItem; readonly t
 }
 
 interface AgentBrainDrawerProps {
+  readonly learning: Omit<LearningPanelProps, "t"> | undefined;
   readonly onRename: (name: string) => Promise<boolean>;
   readonly renameDisabled: boolean;
   readonly restore: DemosFace["restore"];
@@ -470,6 +472,7 @@ interface AgentBrainDrawerProps {
 }
 
 export function AgentBrainDrawer({
+  learning,
   onRename,
   renameDisabled,
   restore,
@@ -500,6 +503,7 @@ export function AgentBrainDrawer({
   const botRoutines = routines.filter((r) => r.bot === activeBot.id && recapDelay(r.schedule) === undefined);
 
   const canEditMemories = activeBot.scope === "self" && canManageCity;
+  const panel = ui.drawerTab === "learning" ? learning : undefined;
 
   const [memoryFormOpen, setMemoryFormOpen] = useState(false);
   const [kind, setKind] = useState<DemosMemoryKind>("general");
@@ -649,7 +653,7 @@ export function AgentBrainDrawer({
           <button
             type="button"
             className="dm-seg-btn"
-            aria-pressed={ui.drawerTab !== "library"}
+            aria-pressed={ui.drawerTab !== "library" && !panel}
             onClick={() => uiActions.setDrawerTab("activity")}
           >
             {t("Activity")}
@@ -662,11 +666,21 @@ export function AgentBrainDrawer({
           >
             {t("Library")}
           </button>
+          {learning ? (
+            <button type="button" className="dm-seg-btn" aria-pressed={!!panel} onClick={() => uiActions.setDrawerTab("learning")}>
+              {t("Learning")}
+              {learning.view.suggestions.length > 0 && (
+                <span className="dm-learning-dot" role="img" aria-label={t("Writing Suggestions")} />
+              )}
+            </button>
+          ) : null}
         </nav>
       </div>
 
       <div className="dm-drawer-scroll">
-        {ui.drawerTab !== "library" ? (
+        {panel ? (
+          <LearningPanel key={panel.view.current ?? ""} {...panel} t={t} />
+        ) : ui.drawerTab !== "library" ? (
           <>
             {deliverables.length > 0 && activeTask ? (
               <section className="dm-brain-section">

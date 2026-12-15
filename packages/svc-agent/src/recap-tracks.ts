@@ -11,10 +11,13 @@ import {
 } from "@pol/app-kit";
 import type { HostAttachmentStore, HostModelCallInput, HostModelCallOutput } from "./deck-audio.ts";
 
+import { articleStyles } from "./turn-context.ts";
+
 const LanguageRequest = s.object({
   language: s.text(35),
   subtitleLanguages: s.array(s.text(35), 8),
   useOpening: s.optional(s.boolean()),
+  articleStyles: s.optional(articleStyles),
 });
 const Trigger = s.object({ manual: s.boolean(), article: LanguageRequest });
 const Request = s.object({

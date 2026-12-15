@@ -92,6 +92,26 @@ function visible(r: Receipt, view: View): boolean {
   );
 }
 
+export function matchesPersonalRecap(
+  draft: PostDraft,
+  receipts: ReadonlyMap<string, Receipt>,
+  view: View,
+  job: string,
+  version: string,
+): boolean {
+  const key = /^recap-([0-9a-f]{32})-/.exec(draft.id)?.[1];
+  if (!key || !draft.lang || draft.id !== `recap-${key}-${draft.lang}` || draft.withdrawn || draft.format !== "article") return false;
+  const receipt = receipts.get(key);
+  return (
+    !!receipt &&
+    visible(receipt, view) &&
+    receipt.owner === view.me &&
+    receipt.job === job &&
+    receipt.version === version &&
+    !receipt.proposal
+  );
+}
+
 export function visibleDrafts(drafts: readonly PostDraft[], receipts: ReadonlyMap<string, Receipt>, view: View) {
   const allowed = drafts.filter((d) => {
     const id = /^recap-([0-9a-f]{32})(?:-[A-Za-z0-9-]+)?$/.exec(d.id)?.[1];

@@ -1,0 +1,56 @@
+import { s } from "@pol/app-kit";
+import { SvcFailure } from "@pol/svc-kit";
+
+export const articleStyles = s.array(s.oneOf("question", "example", "idea", "headings", "short-paragraphs", "quotes"), 6);
+export interface TurnContext {
+  readonly articleStyles?: readonly string[];
+  readonly projectContext?: string;
+}
+
+const project = s.object({
+  id: s.text(24),
+  title: s.text(160),
+  brief: s.optional(s.string(1200)),
+  tasks: s.array({ is: (_): _ is unknown => true }, 4),
+});
+const progress = s.object({
+  job: s.text(240),
+  state: s.text(48),
+  completedSteps: s.optional(s.int()),
+  totalSteps: s.optional(s.int()),
+  event: s.optional(s.string(128)),
+  draft: s.string(160),
+});
+
+export function projectId(clientId?: string) {
+  return /^dmp_([a-f0-9]{24})_[a-f0-9]{64}$/.exec(clientId ?? "")?.[1];
+}
+
+export function taskProject(clientId?: string) {
+  const id = projectId(clientId) ?? /^personal-[a-f0-9]{64}-[0-9]+-([a-f0-9]{24})$/.exec(clientId ?? "")?.[1];
+  return id ? { projectId: id } : {};
+}
+export function turnContext(input: TurnContext | undefined, id: string | undefined) {
+  const styles = input?.articleStyles;
+  if (styles && !articleStyles.is(styles)) throw new SvcFailure("bad", "Choose a supported writing style.");
+  const raw = input?.projectContext;
+  const choices: TurnContext = styles?.length ? { articleStyles: [...new Set(styles)] } : {};
+  if (raw === undefined) return choices;
+  const invalid = () => new SvcFailure("bad", "Refresh the selected project.");
+  if (!id || Buffer.byteLength(raw) > 4096) throw invalid();
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw invalid();
+  }
+  if (!project.is(value) || value.id !== id) throw invalid();
+  const tasks = value.tasks.map((item) => {
+    if (item === "unknown") return item;
+    if (!progress.is(item)) throw invalid();
+    const { job, state, completedSteps, totalSteps, event, draft } = item;
+    return { job, state, completedSteps, totalSteps, event, draft };
+  });
+  const { title, brief } = value;
+  return { ...choices, projectContext: JSON.stringify({ title, brief, tasks }) };
+}
