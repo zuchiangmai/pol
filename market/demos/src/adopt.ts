@@ -29,12 +29,15 @@ import {
   previewDeliverable,
 } from "./model.ts";
 import { LOCAL_RECEIPTS_STORE_TYPE, reviewWrite, runDeviceWrite, writeConflict } from "./operations.ts";
+import { HISTORY_VERSION } from "./storage.ts";
 import { Receipts, receiptKeyOf } from "./units.ts";
 
 export { LOCAL_RECEIPTS_STORE_TYPE } from "./operations.ts";
 
-function serializeLocalReceipt(receipt: DemosReceipt): ValueMap {
+function serializeLocalReceipt(receipt: DemosReceipt, cityDid: string): ValueMap {
   return {
+    historyVersion: HISTORY_VERSION,
+    cityDid,
     key: receipt.key,
     cid: receipt.cid,
     by: receipt.by,
@@ -451,7 +454,7 @@ export async function adoptDeliverable(input: {
       },
     };
   }
-  if (task.scope === "city" && !isCoordinator) {
+  if (!isCoordinator || task.scope !== "self" || task.owner !== me) {
     return {
       ok: false,
       error: {
@@ -545,6 +548,7 @@ export async function adoptDeliverable(input: {
           existing.length &&
           (!prior ||
             existing.length > 1 ||
+            prior.scope !== "self" ||
             prior.job !== task.job ||
             prior.deliverableId !== deliverable.id ||
             prior.kind !== deliverable.kind ||
@@ -569,46 +573,25 @@ export async function adoptDeliverable(input: {
 
       const receiptTitle = (deliverable.title || task.ask || "Deliverable").slice(0, 300);
       const receiptTargetKeys = keys.map((k) => k.slice(0, 200)).slice(0, 40);
-      const shouldPublishPublicReceipt =
-        task.scope === "city" && target !== "post_draft" && isCoordinator && me !== "" && cityDid !== "" && !cityClosed;
-
-      if (shouldPublishPublicReceipt) {
-        if (input.stillAllowed?.() === false) return reviewWrite();
-        await Receipts.put(store, {
-          key: receiptKey,
-          to: cityDid,
-          body: {
-            job: task.job.slice(0, 120),
-            deliverableId: deliverable.id.slice(0, 120),
-            ...(task.bot ? { bot: task.bot.slice(0, 80) } : {}),
-            role: task.role,
-            scope: task.scope,
-            kind: deliverable.kind,
-            target,
-            title: receiptTitle,
-            targetKeys: receiptTargetKeys,
-          },
-        });
-      } else {
-        const localReceipt: DemosReceipt = {
-          key: receiptKey,
-          cid: `local:${receiptKey}`,
-          by: me,
-          at: now,
-          pending: false,
-          job: task.job.slice(0, 120),
-          deliverableId: deliverable.id.slice(0, 120),
-          ...(task.bot ? { bot: task.bot.slice(0, 80) } : {}),
-          role: task.role,
-          scope: task.scope,
-          kind: deliverable.kind,
-          target,
-          title: receiptTitle,
-          targetKeys: receiptTargetKeys,
-        };
-        await data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt));
-        input.onLocalReceipt?.(localReceipt);
-      }
+      if (input.stillAllowed?.() === false) return reviewWrite();
+      const localReceipt: DemosReceipt = {
+        key: receiptKey,
+        cid: `local:${receiptKey}`,
+        by: me,
+        at: now,
+        pending: false,
+        job: task.job.slice(0, 120),
+        deliverableId: deliverable.id.slice(0, 120),
+        ...(task.bot ? { bot: task.bot.slice(0, 80) } : {}),
+        role: task.role,
+        scope: task.scope,
+        kind: deliverable.kind,
+        target,
+        title: receiptTitle,
+        targetKeys: receiptTargetKeys,
+      };
+      await data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt, cityDid));
+      input.onLocalReceipt?.(localReceipt);
 
       return success(keys);
     },
@@ -648,7 +631,7 @@ export async function recordPluginActionReceipt(input: {
     title: (input.title || "Plugin Action").slice(0, 300),
     targetKeys: input.targetKeys.map((k) => k.slice(0, 200)).slice(0, 40),
   };
-  await input.data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt));
+  await input.data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt, input.city.did));
   input.onLocalReceipt?.(localReceipt);
   return receiptKey;
 }

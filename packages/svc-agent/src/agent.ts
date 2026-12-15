@@ -52,7 +52,7 @@ import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
 import { type AgentChatRequest, type AgentCompleter, agentBilling } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { recapStillPublic } from "./recap-sources.ts";
-import { resolveJobOwner } from "./roles.ts";
+import { requirePersonalBotOwner } from "./roles.ts";
 import { RoutineScheduler } from "./routines.ts";
 import { AgentRunner, type StartAttachmentInput } from "./runner.ts";
 import {
@@ -398,8 +398,6 @@ export function agentProvider(opts: AgentProviderOptions): {
   });
 
   const routines = new RoutineScheduler({
-    is: opts.is,
-    ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
     city: opts.city,
     store: opts.store,
     ...(opts.storage ? { storage: opts.storage } : {}),
@@ -527,7 +525,7 @@ export function agentProvider(opts: AgentProviderOptions): {
             )));
         const draftText = runner.getLiveDraft(job.id);
         const pollMs = job.state === "running" ? 150 : job.state === "queued" ? 400 : 0;
-        const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot, job.asker) : undefined;
+        const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot) : undefined;
         return {
           job: job.id,
           ...(job.bot !== undefined ? { bot: job.bot } : {}),
@@ -691,24 +689,21 @@ export function agentProvider(opts: AgentProviderOptions): {
         const asker = requireAsker(ctx.asker);
         const bot = input.bot.trim();
         if (!bot) throw new SvcFailure("bad", "give a non-empty bot identifier");
-        const owner = resolveJobOwner(opts.city, asker, input.owner, isCoordinator);
-        let head = opts.store.getBotHead(opts.city, owner, bot, asker);
+        const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
+        let head = opts.store.getBotHead(opts.city, owner, bot);
         if (input.markRead === true && head && head.unread > 0) {
           opts.store.upsertBotHead({
             city: opts.city,
             owner,
-            asker,
             bot,
             markRead: true,
             updatedAt: readNow(),
           });
-          head = opts.store.getBotHead(opts.city, owner, bot, asker);
+          head = opts.store.getBotHead(opts.city, owner, bot);
         }
         const homeJob = head?.homeJobId
           ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
-          : owner === opts.city
-            ? undefined
-            : opts.store.listJobsForOwner(opts.city, owner, 1, bot)[0];
+          : opts.store.listJobsForOwner(opts.city, owner, 1, bot)[0];
         const memoryCount = opts.store.countMemories(opts.city, owner, bot);
         const routineCount = opts.store.countRoutines(opts.city, owner, bot);
         const updatedAt = head?.updatedAt ?? homeJob?.updatedAt;
@@ -726,15 +721,13 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "bots-status"(input, ctx) {
         const asker = requireAsker(ctx.asker);
-        const owner = resolveJobOwner(opts.city, asker, input.owner, isCoordinator);
+        const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
         const botIds = opts.store.listKnownBotsForOwner(opts.city, owner);
         const bots = botIds.map((bot) => {
-          const head = opts.store.getBotHead(opts.city, owner, bot, asker);
+          const head = opts.store.getBotHead(opts.city, owner, bot);
           const homeJob = head?.homeJobId
             ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
-            : owner === opts.city
-              ? undefined
-              : opts.store.listJobsForOwner(opts.city, owner, 1, bot)[0];
+            : opts.store.listJobsForOwner(opts.city, owner, 1, bot)[0];
           const memoryCount = opts.store.countMemories(opts.city, owner, bot);
           const routineCount = opts.store.countRoutines(opts.city, owner, bot);
           const lastSummary = head?.lastSummary ?? (homeJob?.text?.trim() ? homeJob.text.trim().slice(0, 280) : undefined);
@@ -756,7 +749,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const asker = requireAsker(ctx.asker);
         const bot = input.bot.trim();
         if (!bot) throw new SvcFailure("bad", "give a non-empty bot identifier");
-        const owner = resolveJobOwner(opts.city, asker, input.owner, isCoordinator);
+        const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
         const items = opts.store.listMemories(opts.city, owner, bot);
         return {
           memories: items.map((m) => ({
@@ -771,7 +764,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "memory-save"(input, ctx) {
         const asker = requireAsker(ctx.asker);
-        const owner = resolveJobOwner(opts.city, asker, input.owner, isCoordinator);
+        const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
         const saved = opts.store.saveMemory({
           city: opts.city,
           owner,
@@ -795,16 +788,17 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "memory-delete"(input, ctx) {
         const asker = requireAsker(ctx.asker);
-        const owner = resolveJobOwner(opts.city, asker, input.owner, isCoordinator);
+        const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
         const deleted = opts.store.deleteMemory(opts.city, owner, input.bot, input.id);
         if (deleted) await runner.refreshBotWorkspaces(owner, input.bot.trim());
         return { deleted };
       },
       async "routine-list"(input, ctx) {
         const asker = requireAsker(ctx.asker);
-        const owner = resolveJobOwner(opts.city, asker, input.owner, isCoordinator);
         return {
-          routines: routines.list(owner, input.bot).map(formatRoutineForRpc),
+          routines: routines
+            .list(requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator), input.bot)
+            .map(formatRoutineForRpc),
         };
       },
       async "routine-save"(input, ctx) {

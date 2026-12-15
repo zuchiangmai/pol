@@ -1,3 +1,4 @@
+import { hashCommandInput } from "@pol/app-kit";
 import { type FakeService, start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
@@ -16,7 +17,7 @@ function deferred() {
   return { send, value };
 }
 
-test("the connection check starts when a signed-in member arrives and promotes cleanly to city coordinator scope", async () => {
+test("only coordinators can connect and they always start in their own roster", async () => {
   const device = start(demosApp, {
     me: "",
     city: CITY,
@@ -32,16 +33,178 @@ test("the connection check starts when a signed-in member arrives and promotes c
     await device.settle();
     expect(state.getSnapshot().canManageCity).toBe(false);
     expect(state.getSnapshot().scope).toBe("self");
-    expect(state.getSnapshot().mode).toBe("agent");
-    expect(device.calls.filter(({ call }) => call === "state")).toHaveLength(1);
+    expect(state.getSnapshot().mode).toBe("none");
+    expect(state.getSnapshot().bots).toHaveLength(0);
+    expect(device.calls.filter(({ call }) => call === "state")).toHaveLength(0);
     device.as(ME, ["coordinator"]);
     await device.settle();
     expect(state.getSnapshot().canManageCity).toBe(true);
-    expect(state.getSnapshot().scope).toBe("city");
+    expect(state.getSnapshot().scope).toBe("self");
     expect(state.getSnapshot().mode).toBe("agent");
+    device.as(ME, []);
+    await device.settle();
+    expect(state.getSnapshot().bots).toHaveLength(0);
+    expect(state.getSnapshot().mode).toBe("none");
     device.as("", []);
     await device.settle();
     expect(state.getSnapshot().mode).toBe("none");
+  } finally {
+    device.dispose();
+  }
+});
+
+test("the personal history cutover clears local work once without touching another city or personal settings", async () => {
+  const device = start(demosApp, { me: ME, city: CITY, roles: [] });
+  try {
+    const second = "did:zu:second";
+    const elsewhere = "did:zu:elsewhere";
+    const data = device.ctx.data;
+    const rows: Record<string, ValueMap> = {
+      mine: { owner: ME, scope: "self", cityDid: CITY },
+      theirs: { owner: second },
+      shared: { owner: CITY, scope: "city", cityDid: CITY },
+      ownerless: {},
+      legacy: { owner: CITY },
+      otherCity: { owner: elsewhere, scope: "city", cityDid: elsewhere },
+      wrongCity: { owner: ME, scope: "self", cityDid: elsewhere },
+    };
+    const stores = ["demos/tasks", "demos/routines", "demos/deleted-tasks"];
+    const keys = async (type: string) => (await data.read(type)).map((row) => row.key).sort();
+    for (const [key, value] of Object.entries(rows)) {
+      await data.write("demos/tasks", key, {
+        ...value,
+        bot: "pol",
+        ask: key,
+        text: key,
+        state: "waiting_approval",
+        pending: { tool: "write", callId: key, input: key },
+        deliverables: [{ id: key, body: key }],
+        events: [{ kind: "user", seq: 1, data: JSON.stringify({ attachments: ["photo.jpg"] }) }],
+      });
+      await data.write("demos/routines", key, { ...value, bot: "pol", name: key, prompt: key });
+      await data.write("demos/deleted-tasks", key, { ...value, job: key });
+      await data.write("demos/memories", key, { ...value, bot: "pol", text: key });
+      await data.write("demos/local-receipts", key, { job: key, by: ME, target: "plugin_command", title: key });
+    }
+    const library = (city: string, me: string) => `library:${hashCommandInput({ city, me, bot: "pol" })}`;
+    const mine = JSON.stringify(["attachment", "mine", 1, 0]);
+    const unknown = JSON.stringify(["attachment", "unrelated", 1, 0]);
+    for (const key of [library(CITY, ME), library(elsewhere, ME), library(CITY, second)]) {
+      await data.write("demos/connectors", key, { items: [mine, unknown] });
+    }
+    await data.write("demos/local-receipts", "start.old", { requestId: "old" });
+    await data.write("demos/local-receipts", "operation.keep", { digest: "operation", confirmed: true });
+    await device.settle();
+    for (const type of stores) expect(await keys(type)).toEqual(Object.keys(rows).sort());
+    const model = device.model<DemosModel>("demos");
+    const state = () => model.sources.state.getSnapshot();
+    device.as(ME, ["coordinator"]);
+    await device.settle();
+    for (const type of stores) expect(await keys(type)).toEqual(["otherCity", "wrongCity"]);
+    expect(await keys("demos/memories")).toEqual(["mine", "otherCity", "ownerless", "theirs", "wrongCity"]);
+    expect(await keys("demos/local-receipts")).toEqual(["operation.keep", "otherCity", "wrongCity"]);
+    expect(state().libraryTasks).toEqual([]);
+    expect(state().routines).toEqual([]);
+    expect(state().starredItems).toEqual([unknown]);
+    for (const row of await data.read("demos/connectors"))
+      expect(row.value.items).toEqual(row.key === library(CITY, ME) ? [unknown] : [mine, unknown]);
+    expect((await model.commands.saveBot.run({ id: "review", name: "Review" })).ok).toBe(true);
+    expect((await model.commands.configure.run({ disabledPlugins: ["post"] })).ok).toBe(true);
+    expect(
+      (await model.commands.saveRoutine.run({ id: "daily", bot: "pol", name: "Daily", prompt: "Hello", schedule: "daily:08:00" })).ok,
+    ).toBe(true);
+    device.serve("agent", async (call) => (call === "get" ? finished("fresh", "pol") : { jobs: [] }));
+    expect((await model.commands.open.run({ job: "fresh" })).ok).toBe(true);
+    device.serve("agent", undefined);
+    device.as(second, ["coordinator"]);
+    await device.settle();
+    expect(state().libraryTasks).toEqual([]);
+    expect(state().routines).toEqual([]);
+    device.as(ME, ["coordinator"]);
+    await device.settle();
+    expect(state().bots.map((b) => b.id)).toContain("review");
+    expect(state().disabledPlugins).toEqual(["post"]);
+    expect(state().libraryTasks.map((t) => t.job)).toEqual(["fresh"]);
+    expect(state().routines.map((r) => r.id)).toEqual(["daily"]);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("old direct handoffs delete only matching unsent Post drafts and retry a failed removal", async () => {
+  let fail = true;
+  const app: typeof demosApp = {
+    ...demosApp,
+    apply(ctx) {
+      demosApp.apply({
+        ...ctx,
+        data: {
+          ...ctx.data,
+          async remove(type, key) {
+            if (type === "post/draft" && key === "retry" && fail) throw new Error("Unavailable");
+            await ctx.data.remove(type, key);
+          },
+        },
+      });
+    },
+  };
+  const device = start(app, { me: ME, city: CITY, roles: [], offline: true });
+  try {
+    const data = device.ctx.data;
+    const drafts: Record<string, ValueMap> = {
+      edited: { title: "Updated by hand" },
+      scheduled: { scheduledAt: 5000, submitted: false },
+      submitted: { submitted: true },
+      delivered: { state: "sent" },
+      sent: { outcomes: [{ state: "failed", sent: 1 }] },
+      partial: { outcomes: [{ state: "partial" }] },
+      manual: {},
+      current: {},
+      "recap-paired": {},
+      foreign: {},
+      other: {},
+      mismatch: { id: "different" },
+      archive: {},
+      retry: {},
+    };
+    const kept = Object.keys(drafts)
+      .filter((k) => !["edited", "scheduled", "retry"].includes(k))
+      .sort();
+    const keys = async (type: string) => (await data.read(type)).map((row) => row.key).sort();
+    for (const [key, draft] of Object.entries(drafts)) {
+      await data.write("post/draft", key, { id: key, ...draft });
+      if (key === "manual") continue;
+      await data.write("demos/local-receipts", key, {
+        key,
+        job: key,
+        by: key === "other" ? "did:zu:other" : ME,
+        scope: "self",
+        deliverableId: "article",
+        target: key === "archive" ? "archive_item" : "post_draft",
+        targetKeys: [key],
+        ...(key === "current" ? { historyVersion: 1, cityDid: CITY } : {}),
+        ...(key === "foreign" ? { cityDid: "did:zu:elsewhere" } : {}),
+      });
+    }
+    device.as(ME, ["coordinator"]);
+    await device.settle();
+    expect(await keys("post/draft")).toEqual([...kept, "retry"].sort());
+    expect(await keys("demos/local-receipts")).toEqual(["current", "foreign", "other", "retry"]);
+    expect(
+      device
+        .model<DemosModel>("demos")
+        .sources.state.getSnapshot()
+        .receipts.map((r) => r.key),
+    ).toEqual(["current"]);
+    fail = false;
+    device.as(ME, []);
+    await device.settle();
+    device.as(ME, ["coordinator"]);
+    await device.settle();
+    expect(await keys("post/draft")).toEqual(kept);
+    expect(await keys("demos/local-receipts")).toEqual(["current", "foreign", "other"]);
+    expect(device.records("arc/item")).toEqual([]);
+    expect(device.records("post/note")).toEqual([]);
   } finally {
     device.dispose();
   }
@@ -93,7 +256,7 @@ function finished(job: string, bot: string): ValueMap {
   return {
     job,
     bot,
-    owner: CITY,
+    owner: ME,
     state: "done",
     role: bot === "pol" ? "general" : "editor",
     steps: 1,
@@ -115,13 +278,14 @@ async function session(agent: FakeService, jobs: ValueMap[] = []) {
         if (method === "bots-status") return { bots: [] };
         if (method === "pass-list") return { passes: [] };
         if (method === "bot-home" && !args.markRead) return {};
-        return agent(method, args);
+        const result = await agent(method, args);
+        return method === "bot-home" ? { owner: ME, bot: String(args.bot), ...result } : result;
       },
     },
   });
   device.seed(CITY, { type: "city/role", key: "coord", to: CITY, at: 1, body: { who: ME, kind: "coordinator", ok: true } });
-  seedContent(device, ME, CITY);
   await device.settle();
+  await seedContent(device);
   const model = device.model<DemosModel>("demos");
   await model.commands.configure.run({ refresh: true });
   return { device, state: () => model.sources.state.getSnapshot(), commands: model.commands };
@@ -176,7 +340,7 @@ test("a delayed remote task cannot replace a newly sent message", async () => {
   const { device, state, commands } = await session(async (method, args) => {
     if (method === "bot-home" && args.bot === "content") return { job: "earlier" };
     if (method === "get") return args.job === "earlier" ? old.value : finished("now", "content");
-    if (method === "start") return { job: "now", state: "running", bot: "content", owner: CITY, role: "editor" };
+    if (method === "start") return { job: "now", state: "running", bot: "content", owner: ME, role: "editor" };
     return {};
   });
   await commands.configure.run({ bot: "content" });
@@ -246,7 +410,7 @@ test("a new topic sent after a slow skip stays in the background when the coordi
           }
         : finished("next", "content");
     if (method === "approve") return approval.value;
-    if (method === "start") return { job: "next", bot: "content", role: "editor", owner: CITY, state: "done" };
+    if (method === "start") return { job: "next", bot: "content", role: "editor", owner: ME, state: "done" };
     return {};
   });
   await commands.configure.run({ bot: "content" });
@@ -293,7 +457,7 @@ test("a pending home task on another device takes precedence over a completed lo
   const { device, state, commands } = await session(
     async (method, args) => {
       if (method === "bot-home" && args.bot === "content")
-        return { bot: "content", owner: CITY, job: "remote", state: "waiting_approval", updatedAt: 800 };
+        return { bot: "content", owner: ME, job: "remote", state: "waiting_approval", updatedAt: 800 };
       if (method === "get") return args.job === "remote" ? fetched.value : old;
       return {};
     },
@@ -317,7 +481,7 @@ test("a second device can reopen a finished home session with a question on the 
   let resumed = false;
   const { device, state, commands } = await session(async (method, args) => {
     if (method === "bot-home" && args.bot === "content")
-      return { job: "permanent", bot: "content", owner: CITY, updatedAt: 800, state: resumed ? "waiting_approval" : "done" };
+      return { job: "permanent", bot: "content", owner: ME, updatedAt: 800, state: resumed ? "waiting_approval" : "done" };
     if (method === "get" && args.job === "permanent")
       return resumed
         ? {
@@ -360,7 +524,7 @@ test("a finished source receives a late handoff once and stops polling without m
     expect(state().activeBot.id).toBe("pol");
     expect(state().active?.events.map((e) => e.seq)).toEqual([1, 2, 3]);
     expect(reads).toBe(2);
-    expect(device.calls.filter((c) => c.call === "bot-home" && c.input.bot === "pol" && c.input.markRead)).toHaveLength(2);
+    expect(device.calls.filter((c) => c.call === "bot-home" && c.input.bot === "pol" && c.input.markRead)).toHaveLength(3);
   } finally {
     device.dispose();
   }
@@ -387,7 +551,7 @@ test("a delayed handoff finds the original Bot after leaving the chat", async ()
     await device.settle();
     expect(state().activeBot.id).toBe("content");
     expect(state().active?.job).toBe("other");
-    expect(device.calls.filter((c) => c.call === "bot-home" && c.input.bot === "pol" && c.input.markRead)).toHaveLength(1);
+    expect(device.calls.filter((c) => c.call === "bot-home" && c.input.bot === "pol" && c.input.markRead)).toHaveLength(2);
   } finally {
     device.dispose();
   }

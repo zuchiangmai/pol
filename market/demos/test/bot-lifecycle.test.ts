@@ -47,24 +47,25 @@ test("a coordinator can remove and recover a custom Bot offline with its origina
   dev.dispose();
 });
 
-test("removing a built-in or another coordinator’s Bot is private to this account and never writes a city record", async () => {
+test("legacy shared profiles stay hidden and removing the built-in Bot is private to this account", async () => {
   const { dev, snapshot, save } = await setup();
   dev.seed(other, { type: "demos/bot", key: profile.id, to: city, body: { ...profile, plugins: [...profile.plugins] } });
   await dev.settle();
   const records = dev.records("demos/bot");
-  for (const { id, name } of [{ id: "pol", name: "Pol" }, profile]) {
+  expect(snapshot().bots.map((bot) => bot.id)).toEqual(["pol"]);
+  for (const { id, name } of [{ id: "pol", name: "Pol" }]) {
     expect((await save({ id, name, remove: true })).ok).toBe(false);
     expect((await save({ id, name, remove: true, deviceOnly: true })).ok).toBe(true);
     expect(snapshot().bots.some((bot) => bot.id === id)).toBe(false);
   }
-  expect(snapshot().deletedBots.map((bot) => bot.id)).toEqual(["pol", profile.id]);
+  expect(snapshot().deletedBots.map((bot) => bot.id)).toEqual(["pol"]);
   dev.as(other, ["coordinator"]);
   await dev.settle();
   expect(snapshot().deletedBots).toEqual([]);
   expect(snapshot().bots.some((bot) => bot.id === "pol")).toBe(true);
   dev.as(me, ["coordinator"]);
   await dev.settle();
-  expect(snapshot().deletedBots.map((bot) => bot.id)).toEqual(["pol", profile.id]);
+  expect(snapshot().deletedBots.map((bot) => bot.id)).toEqual(["pol"]);
   expect((await save({ id: "pol", name: "Pol", restore: true, deviceOnly: true })).ok).toBe(true);
   expect(snapshot().bots.some((bot) => bot.id === "pol")).toBe(true);
   expect(dev.records("demos/bot")).toEqual(records);
@@ -73,9 +74,7 @@ test("removing a built-in or another coordinator’s Bot is private to this acco
 
 test("a local deletion survives device reload and restoration returns to the same conversation", async () => {
   const { dev, save } = await setup();
-  seedContent(dev, me, city);
-  await dev.settle();
-  const bot = { id: "content", name: "Content", deviceOnly: true };
+  const bot = { id: "pol", name: "Pol", deviceOnly: true };
   expect(await save({ ...bot, remove: true, dryRun: true })).toMatchObject({ ok: true, data: { dryRun: true } });
   expect(await dev.ctx.data.read("demos/bots")).toEqual([]);
   expect((await save({ ...bot, remove: true })).ok).toBe(true);
@@ -87,7 +86,9 @@ test("a local deletion survives device reload and restoration returns to the sam
       apply(ctx: DemosCtx) {
         for (const row of saved) void ctx.data.write("demos/bots", row.key, row.value);
         void ctx.data.write("demos/tasks", "reading-job", {
-          owner: city,
+          historyVersion: 1,
+          cityDid: city,
+          owner: me,
           bot: bot.id,
           ask: "Create a reading list.",
           state: "done",
@@ -150,14 +151,22 @@ test.each(["running", "queued", "waiting_approval"])("a Bot with %s work cannot 
     {
       ...demos,
       apply(ctx: DemosCtx) {
-        void ctx.data.write("demos/tasks", "draft", { owner: city, bot: "content", ask: "Draft a note", state });
+        void ctx.data.write("demos/tasks", "draft", {
+          historyVersion: 1,
+          cityDid: city,
+          owner: me,
+          bot: "content",
+          ask: "Draft a note",
+          state,
+        });
         demos.apply(ctx);
       },
     },
     { me, city, roles: ["coordinator"], offline: true },
   );
   const model = dev.model<DemosModel>("demos");
-  expect((await model.commands.saveBot.run({ id: "content", name: "Content", remove: true, deviceOnly: true })).ok).toBe(false);
+  await seedContent(dev);
+  expect((await model.commands.saveBot.run({ id: "content", name: "Content", remove: true })).ok).toBe(false);
   expect(model.sources.state.getSnapshot().deletedBots).toEqual([]);
   dev.dispose();
 });
@@ -176,10 +185,10 @@ test("stale requests never start a job for a deleted Bot or silently fall back t
   try {
     await dev.settle();
     const model = dev.model<DemosModel>("demos");
-    seedContent(dev, me, city);
+    await seedContent(dev);
     await dev.settle();
     const { saveBot, dispatch } = model.commands;
-    expect((await saveBot.run({ id: "content", name: "Content", deviceOnly: true, remove: true })).ok).toBe(true);
+    expect((await saveBot.run({ id: "content", name: "Content", remove: true })).ok).toBe(true);
     expect((await dispatch.run({ bot: "content", ask: "Draft a note." })).ok).toBe(false);
     expect((await saveBot.run({ id: "pol", name: "Pol", deviceOnly: true, remove: true })).ok).toBe(true);
     expect(model.sources.state.getSnapshot().bots).toEqual([]);
@@ -204,13 +213,71 @@ test("a new city has one general assistant and a blank SOUL, with no specialist 
   }
 });
 
-test("existing specialty Bots keep their SOUL, links and identity when the role is retired", async () => {
-  const { dev, snapshot } = await setup();
+test("legacy public Bots cannot replace a private Bot with a matching identifier", async () => {
+  const { dev, snapshot, save } = await setup();
+  await save({ id: profile.id, name: "Private reader", prompt: "Keep private" });
   try {
     dev.seed(other, { type: "demos/bot", key: profile.id, to: city, body: { ...profile, role: "curator", plugins: [...profile.plugins] } });
     await dev.settle();
-    expect(snapshot().bots).toContainEqual(expect.objectContaining({ ...profile, role: "general" }));
+    expect(snapshot().bots).toContainEqual(
+      expect.objectContaining({ id: profile.id, name: "Private reader", prompt: "Keep private", plugins: [] }),
+    );
     expect(dev.records("demos/bot")).toHaveLength(1);
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("a never-used Bot and preferences reload for this account only, with no shared writes", async () => {
+  const { dev, model, snapshot, save } = await setup();
+  await save({ ...profile, plugins: [...profile.plugins] });
+  await model.commands.configure.run({ pinnedBots: [profile.id], disabledPlugins: ["post"], webEnabled: false });
+  expect(dev.records("demos/bot")).toEqual([]);
+  dev.as(other, ["coordinator"]);
+  expect(snapshot().bots.some((bot) => bot.id === profile.id)).toBe(false);
+  await dev.settle();
+  expect(snapshot()).toMatchObject({ webEnabled: true, disabledPlugins: [], pinnedBots: ["pol"] });
+  await save({ id: profile.id, name: "Someone else" });
+  dev.as(me, ["coordinator"]);
+  await dev.settle();
+  expect(snapshot().bots).toContainEqual(expect.objectContaining(profile));
+  expect(snapshot()).toMatchObject({ webEnabled: false, disabledPlugins: ["post"], pinnedBots: [profile.id] });
+  const rows = await dev.ctx.data.read("demos/bots");
+  dev.dispose();
+  const fresh = start(
+    {
+      ...demos,
+      apply(ctx: DemosCtx) {
+        for (const row of rows) void ctx.data.write("demos/bots", row.key, row.value);
+        demos.apply(ctx);
+      },
+    },
+    { me, city, roles: ["coordinator"], offline: true },
+  );
+  const next = fresh.model<DemosModel>("demos");
+  expect((await next.commands.configure.run({ bot: profile.id })).ok).toBe(true);
+  expect(next.sources.state.getSnapshot().activeBot).toMatchObject(profile);
+  expect(next.sources.state.getSnapshot().tasks).toEqual([]);
+  fresh.dispose();
+});
+
+test("revoking coordinator status invalidates cached write results and hides all personal details", async () => {
+  const { dev, model, snapshot } = await setup();
+  try {
+    const request = { name: "Quiet reader", prompt: "Private instructions" };
+    const env = { idempotencyKey: "same-write" };
+    expect(await model.commands.saveBot.run(request, env)).toMatchObject({ ok: true });
+    dev.office("coordinator", [other]);
+    dev.as(me, []);
+    expect(snapshot().bots).toEqual([]);
+    expect(await model.commands.saveBot.run(request, env)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    dev.as(other, ["coordinator"]);
+    await dev.settle();
+    expect(snapshot().bots.map((b) => b.id)).toEqual(["pol"]);
+    expect(await model.commands.saveBot.run({ name: "Other reader" }, env)).toMatchObject({
+      ok: true,
+      data: { bot: { name: "Other reader" } },
+    });
   } finally {
     dev.dispose();
   }

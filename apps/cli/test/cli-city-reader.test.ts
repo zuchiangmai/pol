@@ -130,6 +130,51 @@ test("POL_CITY lets a fresh unsigned CLI reader query public plugin data, includ
   expect(await read("bulletin", "list")).toMatchObject({ ok: true, data: { canPost: false, notices: [{ text: "Doors open soon." }] } });
 }, 30_000);
 
+test("signed event links lead to the same Archive materials and recording even when titles match", async () => {
+  const { readPage, publish, resident, event, now } = await startCity();
+  await publish(resident, "ev/event", "other", { title: "Demo", start: now - 200_000, end: now + 80_000, place: "Hall", about: "" });
+  for (const [key, ref] of [
+    ["recording", event],
+    ["other-recording", `${resident}~other`],
+  ] as const) {
+    await publish(resident, "tape/take", key, {
+      event: ref,
+      title: "Workshop recording",
+      start: now - 120_000,
+      end: now,
+      marks: [{ at: 46_000, text: "First successful run" }],
+    });
+  }
+
+  const events = await readPage("events", "list");
+  const list = s.object({ data: s.object({ items: s.array(s.object({ id: s.text(), href: s.text() })) }) });
+  if (!list.is(events)) throw new Error("Missing event links");
+  expect(new Set(events.data.items.map((e) => e.href)).size).toBe(2);
+  const selected = events.data.items.find((e) => e.id === event);
+  if (!selected) throw new Error("Missing event");
+  const slug = (href: string, prefix: string) => {
+    expect(href.startsWith(prefix)).toBe(true);
+    return href.slice(prefix.length);
+  };
+  expect(await readPage("events", "show", "--event", slug(selected.href, "/events/"))).toMatchObject({
+    data: { id: event, href: selected.href },
+  });
+
+  const materials = await readPage("archive", "materials", "--event", selected.id);
+  const page = s.object({ data: s.object({ href: s.text(), items: s.array(s.object({ href: s.text() })) }) });
+  if (!page.is(materials) || !materials.data.items[0]) throw new Error("Missing Archive links");
+  const take = `${resident}~recording`;
+  expect(materials).toMatchObject({ data: { event, count: 1, items: [{ recording: take }] } });
+  expect(await readPage("archive", "materials", "--event", slug(materials.data.href, "/archive/e/"))).toEqual(materials);
+  const href = materials.data.items[0].href;
+  expect(await readPage("archive", "recordings", "--channel", selected.id, "--only-channel")).toMatchObject({
+    data: { count: 1, items: [{ takeId: take, href }] },
+  });
+  expect(await readPage("archive", "show", "--id", slug(href, "/archive/b/"))).toMatchObject({
+    data: { block: { href } },
+  });
+}, 30_000);
+
 test("a fresh CLI reader can follow an Archive deck reference to the manuscript chapters and recording marks", async () => {
   const { read, readError, publish, resident, event, now, origin, blobReads } = await startCity();
   const take = `${resident}~recording`;
@@ -248,7 +293,7 @@ test("Archive index has a bounded eight-item response while list still returns t
     await publish(resident, "arc/item", `note0${i}`, { kind: "note", title: `Archive material 0${i}`, text });
   }
   const legacy = await readPage("archive", "list");
-  expect(Buffer.byteLength(JSON.stringify(legacy)) + 1).toBe(89_346);
+  expect(Buffer.byteLength(JSON.stringify(legacy)) + 1).toBe(89_754);
   const result = await readPage("archive", "index", "--local");
   if (!archivePage.is(result)) throw new Error("Invalid index response");
   expect(result.data.count).toBe(8);

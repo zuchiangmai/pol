@@ -1,3 +1,4 @@
+import { seedContent } from "./legacy-bot.ts";
 // @vitest-environment happy-dom
 
 import { failure, start } from "@pol/app-kit/testing";
@@ -60,14 +61,8 @@ function seedCoordinatorRole(device: ReturnType<typeof start>, who = "did:zu:ada
   });
 }
 
-function seedContentBot(device: ReturnType<typeof start>): void {
-  device.seed("did:zu:ada", {
-    type: "demos/bot",
-    key: "content",
-    to: "did:zu:city",
-    at: NOW - 9_000,
-    body: { id: "content", name: "Content", icon: "stylus:terracotta", role: "editor", prompt: "", plugins: [] },
-  });
+async function seedContentBot(device: ReturnType<typeof start>) {
+  await seedContent(device);
 }
 
 test("the composer recognizes presentation shortcuts and rejects unrelated key files instead of sending their contents", async () => {
@@ -134,7 +129,7 @@ test("converts browser File objects including .srt/.vtt transcripts, .m4a audio,
   expect(hugeRes).toEqual({ ok: false, fileName: "huge.txt" });
 });
 
-test("signed-out visitor sees Sign in to use Assistant. while signed-in resident opens personal Assistant and executes plugin actions", async () => {
+test("signed-out visitor sees Sign in to use Assistant. and a resident must be promoted before opening personal Assistant and executes plugin actions", async () => {
   await applyLanguages(["en"]);
   const visitorDevice = start(demosApp, {
     me: "",
@@ -273,9 +268,19 @@ test("signed-out visitor sees Sign in to use Assistant. while signed-in resident
 
   frame.open("demos");
   const { box } = frame;
-
+  await vi.waitFor(() => expect(box.textContent).toContain("Only coordinators can use Assistant."));
+  expect(box.querySelector(".dm-capsule-input")).toBeNull();
+  residentDevice.as("did:zu:bob", ["coordinator"]);
+  await residentDevice.settle();
   await vi.waitFor(() => expect(box.querySelector(".dm-capsule-input")).not.toBeNull());
   expect(box.querySelector(".dm-dock")).not.toBeNull();
+  await typeRequest(box, "Private first draft");
+  residentDevice.as("did:zu:writer", ["coordinator"]);
+  await residentDevice.settle();
+  await vi.waitFor(() => expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toBe(""));
+  residentDevice.as("did:zu:bob", ["coordinator"]);
+  await residentDevice.settle();
+  await vi.waitFor(() => expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toBe(""));
   await typeRequest(box, "Book Studio B");
   (box.querySelector(".dm-send-btn") as HTMLButtonElement).click();
 
@@ -360,7 +365,7 @@ test("coordinator opens one illustrated article without a fabricated second edit
     },
   });
   seedCoordinatorRole(device);
-  seedContentBot(device);
+  await seedContentBot(device);
 
   let phase: "question" | "done" = "question";
   let chosenAngle = "";
@@ -395,7 +400,7 @@ test("coordinator opens one illustrated article without a fabricated second edit
         return {
           job: "dm_content_1",
           bot: "content",
-          owner: "did:zu:city",
+          owner: "did:zu:ada",
           role: "editor",
           state: "waiting_approval",
           steps: 2,
@@ -427,7 +432,7 @@ test("coordinator opens one illustrated article without a fabricated second edit
       return {
         job: "dm_content_1",
         bot: "content",
-        owner: "did:zu:city",
+        owner: "did:zu:ada",
         role: "editor",
         state: "done",
         steps: 4,
@@ -649,7 +654,7 @@ test("coordinator opens one illustrated article without a fabricated second edit
   expect(box.querySelectorAll(".dm-stage textarea")).toHaveLength(1);
   expect(capturedStartInput?.bot).toBe("content");
   expect(capturedStartInput?.uiLang).toBe("en");
-  expect(capturedStartInput?.owner).toBe("did:zu:city");
+  expect(capturedStartInput?.owner).toBe("did:zu:ada");
   expect(Array.isArray(capturedStartInput?.attachments) && capturedStartInput.attachments).toHaveLength(2);
   expect(box.textContent).toContain("Which editorial angle should we take?");
   expectNoModelControls(box);
@@ -724,7 +729,7 @@ test("coordinator opens one illustrated article without a fabricated second edit
   await vi.waitFor(() => expect(box.querySelector('[data-control="actions"]')?.getAttribute("data-committed")).toBe("true"));
   expect(box.querySelector(".dm-committed-v")?.textContent).toContain("Garden Hall");
 
-  expect(observedAgentOwners.every((entry) => entry.owner === "did:zu:city")).toBe(true);
+  expect(observedAgentOwners.every((entry) => entry.owner === "did:zu:ada")).toBe(true);
 
   await applyLanguages(["zh-Hans"]);
   await vi.waitFor(() => expect(box.textContent).toContain("文章草稿"));
@@ -765,7 +770,7 @@ test("publication review shows the destination and complete content and a partia
   const bookings: string[] = [];
   const job = "publication";
   const notice = { title: "Town hall", text: "Doors open at noon." };
-  const base = { job, bot: "pol", owner: "did:zu:city", role: "general" };
+  const base = { job, bot: "pol", owner: "did:zu:ada", role: "general" };
   const actions = ["North room", "East room"].map((room) => ({
     id: room,
     app: "spaces",
@@ -914,7 +919,7 @@ test("cloud setup errors point to Embassy, while cloud computer failures keep th
           return {
             job: String(input.job),
             bot: "pol",
-            owner: "did:zu:city",
+            owner: "did:zu:ada",
             role: "general",
             state: "failed",
             steps: 0,
@@ -1033,7 +1038,7 @@ test.each(["button", "继续", "Resume"])(
           return {
             job: String(input.job),
             bot: "pol",
-            owner: "did:zu:city",
+            owner: "did:zu:ada",
             role: "general",
             steps: 1,
             tokens: 80,
@@ -1140,7 +1145,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
           return {
             job: nextJob,
             bot: typeof input.bot === "string" ? input.bot : "pol",
-            owner: "did:zu:city",
+            owner: "did:zu:ada",
             role: "general",
             state: "queued",
           };
@@ -1151,7 +1156,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
             return {
               job: jobId,
               bot: "pol",
-              owner: "did:zu:city",
+              owner: "did:zu:ada",
               role: "general",
               state: "failed",
               steps: 0,
@@ -1164,7 +1169,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
             return {
               job: jobId,
               bot: "pol",
-              owner: "did:zu:city",
+              owner: "did:zu:ada",
               role: "general",
               state: "stopped",
               steps: 12,
@@ -1181,7 +1186,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
             return {
               job: jobId,
               bot: "pol",
-              owner: "did:zu:city",
+              owner: "did:zu:ada",
               role: "general",
               state: "waiting_approval",
               steps: 1,
@@ -1198,7 +1203,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
             return {
               job: jobId,
               bot: "pol",
-              owner: "did:zu:city",
+              owner: "did:zu:ada",
               role: "general",
               state: "waiting_approval",
               steps: 2,
@@ -1214,7 +1219,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
           return {
             job: jobId,
             bot: "pol",
-            owner: "did:zu:city",
+            owner: "did:zu:ada",
             role: "general",
             state: "done",
             steps: 3,
@@ -1292,7 +1297,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
 
   composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: false, bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(startPayloads).toHaveLength(1));
-  expect(startPayloads[0]?.owner).toBe("did:zu:city");
+  expect(startPayloads[0]?.owner).toBe("did:zu:ada");
   await vi.waitFor(() => expect(box.querySelector(".dm-files")).toBeNull());
 
   await vi.waitFor(() => expect(box.querySelector('[data-status="failed"]')).not.toBeNull());
@@ -1383,9 +1388,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   expect(settingsDialog.querySelectorAll("input")).toHaveLength(1);
   expect(settingsDialog.querySelector('[aria-label="Description"], [data-shape-choice], [data-tone-choice]')).toBeNull();
   expect(settingsDialog.textContent).not.toContain("MCP");
-  expect(settingsDialog.querySelector("details")?.open).toBe(false);
-  expect(settingsDialog.querySelector("details summary")?.textContent).toContain("City Pass");
-
+  expect(settingsDialog.textContent).not.toContain("City Pass");
   const openConnectorsFromSettings = [...settingsDialog.querySelectorAll("button")].find((b) =>
     b.textContent?.includes("Connect Apps"),
   ) as HTMLButtonElement;
@@ -1526,6 +1529,7 @@ test("a paired bilingual canvas opens the other language edition and keeps its r
     if (!deliverable) throw new Error("Unknown edition");
     root.render(
       <PaperCanvasPane
+        canReceive
         pair="/post/recap/talk"
         useFile={vi.fn()}
         job="talk"
@@ -1557,7 +1561,7 @@ test("a paired bilingual canvas opens the other language edition and keeps its r
     expect(deliverableToMarkdown(zh)).toContain("[77:16]");
     expect(deliverableToCleanArticleText(zh)).toContain("[77:16]");
     expect(host.textContent).not.toMatch(/Save Draft|Publish/);
-    [...host.querySelectorAll("button")].find((b) => b.textContent === "Open in Post")?.click();
+    [...host.querySelectorAll("button")].find((b) => b.textContent === "Receive in Post")?.click();
     expect(go).toHaveBeenCalledWith("/post/recap/talk/zh-Hans");
     host.querySelector<HTMLButtonElement>('[data-lang="en"]')?.click();
     await vi.waitFor(() => expect(host.textContent).toContain("Feature opening"));
@@ -1685,7 +1689,7 @@ test("The drawer keeps background learning out of files and manages routines, ex
             bots: [
               {
                 bot: "pol",
-                owner: "did:zu:city",
+                owner: "did:zu:ada",
                 job: "job_brain_1",
                 state: "done",
                 unread: 0,
@@ -1758,7 +1762,7 @@ test("The drawer keeps background learning out of files and manages routines, ex
           return {
             job: "job_brain_1",
             bot: "pol",
-            owner: "did:zu:city",
+            owner: "did:zu:ada",
             role: "general",
             state: "done",
           };
@@ -1769,7 +1773,7 @@ test("The drawer keeps background learning out of files and manages routines, ex
             return {
               job: "job_handoff_ui",
               bot: "content",
-              owner: "did:zu:city",
+              owner: "did:zu:ada",
               role: "editor",
               state: "done",
               steps: 1,
@@ -1818,7 +1822,7 @@ test("The drawer keeps background learning out of files and manages routines, ex
           return {
             job: "job_brain_1",
             bot: "pol",
-            owner: "did:zu:city",
+            owner: "did:zu:ada",
             role: "general",
             state: "done",
             steps: 2,
@@ -1893,7 +1897,7 @@ test("The drawer keeps background learning out of files and manages routines, ex
     },
   });
   seedCoordinatorRole(device);
-  seedContentBot(device);
+  await seedContentBot(device);
   await device.settle();
   const model = device.model<DemosModel>("demos");
 
@@ -1996,22 +2000,15 @@ test("The drawer keeps background learning out of files and manages routines, ex
   expect(runRes.ok).toBe(true);
   expect(routineRunCount).toBe(1);
   expect(box.querySelector("[data-event-recap]")).toBeNull();
-  await model.commands.saveRoutine.run({
+  const retired = await model.commands.saveRoutine.run({
     bot: "pol",
     name: "Event Recaps",
     prompt: "Prepare event drafts.",
     schedule: "after-event:30",
     enabled: true,
   });
-  await vi.waitFor(() => expect(box.querySelector('[data-event-recap] [role="switch"]')?.getAttribute("aria-checked")).toBe("true"));
-  expect(box.querySelector("[data-event-recap] select")).toBeNull();
-  expect(box.querySelector("[data-run-recap]")).toBeNull();
-  box.querySelector<HTMLButtonElement>(".dm-recap-detail")?.click();
-  await vi.waitFor(() => expect(box.querySelector("[data-run-recap]")).not.toBeNull());
-  const runRecap = box.querySelector<HTMLButtonElement>("[data-run-recap]");
-  runRecap?.click();
-  await vi.waitFor(() => expect(routineRunCount).toBe(2));
-
+  expect(retired.ok).toBe(false);
+  expect(box.querySelector("[data-event-recap]")).toBeNull();
   const libraryTabBtn = [...box.querySelectorAll(".dm-drawer .dm-seg-btn")].find((b) => b.textContent === "Library") as HTMLButtonElement;
   memories.push({ id: "review", bot: "pol", text: "Verify sources.", topic: "Skill: Review", tainted: false, updatedAt: NOW - 1 });
   memories.push({ id: "later", bot: "pol", text: "Prefer short headings.", topic: "Style", tainted: false, updatedAt: NOW });
@@ -2071,7 +2068,7 @@ test("The drawer keeps background learning out of files and manages routines, ex
   sendHandoffBtn.click();
   await vi.waitFor(() => expect(handoffPayload?.toBot).toBe("content"));
   expect(handoffCount).toBe(2);
-  expect(handoffPayload?.owner).toBe("did:zu:city");
+  expect(handoffPayload?.owner).toBe("did:zu:ada");
   expect(handoffPayload?.fromJob).toBe("job_brain_1");
   expect(handoffPayload?.ask).toBe("Synthesize talk article");
   expect(handoffPayload?.uiLang).toBe("en");
@@ -2147,7 +2144,7 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
               {
                 id: "rtn_stream_1",
                 bot: "pol",
-                owner: "did:zu:city",
+                owner: "did:zu:ada",
                 role: "general",
                 name: "Daily Venue Check",
                 prompt: "Check venue overlaps",
@@ -2166,7 +2163,7 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
             routine: {
               id: "rtn_stream_1",
               bot: "pol",
-              owner: "did:zu:city",
+              owner: "did:zu:ada",
               role: "general",
               name: "Daily Venue Check",
               prompt: "Check venue overlaps",
@@ -2179,13 +2176,13 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
           };
         }
         if (call === "start") {
-          return { job: "job_5controls", bot: "pol", owner: "did:zu:city", role: "general", state: "done" };
+          return { job: "job_5controls", bot: "pol", owner: "did:zu:ada", role: "general", state: "done" };
         }
         if (call === "get") {
           return {
             job: "job_5controls",
             bot: "pol",
-            owner: "did:zu:city",
+            owner: "did:zu:ada",
             role: "general",
             state: "done",
             steps: 3,
@@ -2375,7 +2372,7 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
       now: NOW,
     });
     seedCoordinatorRole(device);
-    seedContentBot(device);
+    await seedContentBot(device);
     device.serve("agent", async (call) => {
       if (call === "state") return { key: "ok", provider: "DeepSeek" };
       if (call === "list") {
@@ -2384,7 +2381,7 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
             {
               job: "dm_pol_conv_99",
               bot: "pol",
-              owner: "did:zu:city",
+              owner: "did:zu:ada",
               role: "general",
               state: "done",
               ask: "Check venue schedule",
@@ -2400,7 +2397,7 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
         return {
           job: "dm_pol_conv_99",
           bot: "pol",
-          owner: "did:zu:city",
+          owner: "did:zu:ada",
           role: "general",
           state: "done",
           ask: "Check venue schedule",
@@ -2555,7 +2552,7 @@ test("waiting status is a single noninteractive line that clears when work stops
     if (call === "state") return { key: "ok", provider: "DeepSeek" };
     if (call === "list") return { jobs: [] };
     if (call === "start") {
-      return { job: "dm_shimmer_1", bot: "pol", owner: "did:zu:city", role: "general", state: "queued" };
+      return { job: "dm_shimmer_1", bot: "pol", owner: "did:zu:ada", role: "general", state: "queued" };
     }
     if (call === "stop") return { job: "dm_shimmer_1", state: "stopped" };
     if (call === "get") {
@@ -2563,7 +2560,7 @@ test("waiting status is a single noninteractive line that clears when work stops
         return {
           job: "dm_shimmer_1",
           bot: "pol",
-          owner: "did:zu:city",
+          owner: "did:zu:ada",
           role: "general",
           state: phase === "thinking" ? "running" : "queued",
           ...(phase === "thinking" ? {} : { error: phase === "retrying" ? retrying : waiting }),
@@ -2579,7 +2576,7 @@ test("waiting status is a single noninteractive line that clears when work stops
         return {
           job: "dm_shimmer_1",
           bot: "pol",
-          owner: "did:zu:city",
+          owner: "did:zu:ada",
           role: "general",
           state: "running",
           steps: 1,
@@ -2614,7 +2611,7 @@ test("waiting status is a single noninteractive line that clears when work stops
         return {
           job: "dm_shimmer_1",
           bot: "pol",
-          owner: "did:zu:city",
+          owner: "did:zu:ada",
           role: "general",
           state: "stopped",
           steps: 10,
@@ -2643,7 +2640,7 @@ test("waiting status is a single noninteractive line that clears when work stops
         return {
           job: "dm_shimmer_1",
           bot: "pol",
-          owner: "did:zu:city",
+          owner: "did:zu:ada",
           role: "general",
           state: "running",
           steps: 2,
@@ -2665,7 +2662,7 @@ test("waiting status is a single noninteractive line that clears when work stops
       return {
         job: "dm_shimmer_1",
         bot: "pol",
-        owner: "did:zu:city",
+        owner: "did:zu:ada",
         role: "general",
         state: "done",
         steps: 2,
@@ -2785,6 +2782,7 @@ test("optimistically renders user bubble and clears input before start/say resol
     me: "did:zu:bob",
     city: "did:zu:city",
     residents: ["did:zu:bob"],
+    roles: ["coordinator"],
     now: NOW,
     services: {
       agent: async (call) => {
@@ -2914,6 +2912,7 @@ test("composer supersedes pending tool approval naturally on Enter, edits bot In
     me: "did:zu:bob",
     city: "did:zu:city",
     residents: ["did:zu:bob"],
+    roles: ["coordinator"],
     now: NOW,
     services: {
       agent: async (call, input) => {
@@ -3071,12 +3070,13 @@ test("composer supersedes pending tool approval naturally on Enter, edits bot In
   device.dispose();
 });
 
-test("signed-in resident manages local memories in AgentBrainDrawer even when svc-agent is offline", async () => {
+test("coordinator manages local memories in AgentBrainDrawer even when svc-agent is offline", async () => {
   await applyLanguages(["en"]);
   const device = start(demosApp, {
     me: "did:zu:resident_offline",
     city: "did:zu:city",
     residents: ["did:zu:resident_offline"],
+    roles: ["coordinator"],
     now: NOW,
   });
   await device.settle();

@@ -515,7 +515,7 @@ test("writing offers pictures on demand, respecting the current task, city and a
       bot: "content",
       continueBot: true,
       role: "editor",
-      owner: CITY,
+      owner: COORD,
       ask,
       ...(uses ? { uses } : {}),
     });

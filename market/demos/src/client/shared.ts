@@ -1,4 +1,4 @@
-import { presentationFile, presentationLabel, RECAP_BOT, recapArticles, recapDelay, recapSource } from "@pol/app-kit";
+import { presentationFile, presentationLabel, recapArticles, recapDelay, recapSource } from "@pol/app-kit";
 import type { BoundCommands, FactoryProps, Source } from "@pol/ui";
 import type { CalendarEntry } from "../event-calendar.ts";
 import type {
@@ -45,9 +45,7 @@ export interface DemosFace
     readonly minute: Source<number>;
     readonly materials: Source<EventMaterials>;
   };
-  readonly grantCityPass: Commands["grantPass"];
   readonly archiveRecap?: Commands["archiveRecap"];
-  revokeCityPass(bot: string): ReturnType<Commands["revokePass"]>;
   open(job: string, output?: string): ReturnType<Commands["open"]>;
   stop(job?: string): ReturnType<Commands["stop"]>;
   remove(job: string): ReturnType<Commands["remove"]>;
@@ -154,16 +152,6 @@ export function deliverableKindLabel(kind: AgentDeliverableKind, t: DemosTransla
   if (kind === "bulletin_notice") return t("Notices");
   if (kind === "plugin_actions") return t("Actions");
   return t("Report");
-}
-
-export function eventReview(task: DemosTaskDetail | undefined) {
-  if (task?.state !== "waiting_approval" || task.bot !== RECAP_BOT || task.scope !== "city" || task.pending?.tool !== "routine_save")
-    return;
-  const data = parseEventJson(task.pending.input);
-  if (!data || data.enabled === false || typeof data.schedule !== "string") return;
-  const minutes = recapDelay(data.schedule.trim());
-  if (minutes === undefined) return;
-  return { job: task.job, callId: task.pending.callId, minutes };
 }
 
 export function recapSourceFor(task: DemosTaskDetail | undefined) {

@@ -20,9 +20,11 @@ const NOW = Date.UTC(2026, 11, 10, 12, 0);
 const CITY = "did:zu:city";
 const ME = "did:zu:alex";
 
-function cachedTask(job: string, bot = "pol", owner = CITY): ValueMap {
+function cachedTask(job: string, bot = "pol", owner = ME): ValueMap {
   const file = { text: job, attachments: ["archive/report.csv", "local-test.json"], localContext: true };
   return {
+    historyVersion: 1,
+    cityDid: CITY,
     job,
     bot,
     owner,
@@ -73,7 +75,8 @@ async function offlineLibrary(kept: readonly { key: string; value: ValueMap }[] 
   });
   await device.settle();
   const model = device.model<DemosModel>("demos");
-  await model.commands.status.run({});
+  await model.commands.saveBot.run({ id: "content", name: "Content" });
+  await model.commands.configure.run({ bot: "pol" });
   return { device, model, state: () => model.sources.state.getSnapshot() };
 }
 

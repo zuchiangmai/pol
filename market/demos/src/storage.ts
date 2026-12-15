@@ -25,6 +25,7 @@ import {
   stripStandingInstructionsPrefix,
 } from "./model.ts";
 
+export const HISTORY_VERSION = 1;
 export const TASKS_STORE_TYPE = "demos/tasks";
 export const DELETED_TASKS_STORE_TYPE = "demos/deleted-tasks";
 export const MEMORIES_STORE_TYPE = "demos/memories";
@@ -277,6 +278,7 @@ function recentEvents(events: readonly DemosEventItem[]): readonly DemosEventIte
 
 export function serializeTask(task: DemosTaskDetail): ValueMap {
   return {
+    historyVersion: HISTORY_VERSION,
     job: task.job,
     bot: task.bot,
     owner: task.owner,
@@ -457,6 +459,7 @@ export function parseRoutineItem(raw: unknown, fallbackKey?: string): DemosRouti
 
 export function serializeRoutineItem(routine: DemosRoutineItem): ValueMap {
   return {
+    historyVersion: HISTORY_VERSION,
     id: routine.id,
     bot: routine.bot,
     owner: routine.owner,

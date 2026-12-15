@@ -1,6 +1,7 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { Storage } from "@pol/host";
 import { asObject, KeyState, memoryLimits, memoryQuota, ProviderError, Quota, QuotaLedger, type Who } from "@pol/svc-kit";
 import { afterEach, expect, test, vi } from "vitest";
@@ -9,6 +10,7 @@ import { mergeRemoteTaskSnapshot } from "../../../market/demos/src/remote.ts";
 import { projectHomeTurns } from "../../../market/demos/src/turns.ts";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
+import { HostAttachmentStore } from "../src/deck-audio.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
 import type { AgentChatAnswer } from "../src/runner.ts";
 import { SandboxCapacityError } from "../src/sandbox-capacity.ts";
@@ -52,7 +54,7 @@ function mount(
   const systemHeads: string[] = [];
   const userTurns: string[][] = [];
   const toolOutputs: string[] = [];
-  const { provider, runner, gate } = agentProvider({
+  const { provider, runner, gate, routines } = agentProvider({
     city,
     config,
     store,
@@ -100,26 +102,339 @@ function mount(
     storage.close();
   }
   cleanup.push(close);
-  return { provider, runner, store, meter, prompts, systems, systemHeads, close, vm, gate, userTurns, toolOutputs, sandbox, toolCounts };
+  return {
+    provider,
+    runner,
+    routines,
+    store,
+    meter,
+    prompts,
+    systems,
+    systemHeads,
+    close,
+    vm,
+    gate,
+    userTurns,
+    toolOutputs,
+    sandbox,
+    toolCounts,
+  };
 }
+
+test("personal bots require current coordinator standing while independent app jobs remain available", async () => {
+  let coordinator = true;
+  const h = mount(
+    workspace(),
+    () => ({ calls: [{ id: "question", type: "function", function: { name: "ask_owner", arguments: '{"prompt":"Which?"}' } }] }),
+    () => coordinator,
+  );
+  const ctx = { asker, to: city };
+  const { job } = h.runner.start(asker, { ...home, ask: "Check" });
+  await h.runner.drain();
+  const pending = h.store.getJob(job)?.pending;
+  if (!pending) throw new Error("Expected approval");
+  const routine = h.routines.save(asker, { bot: home.bot, name: "Check", prompt: "Check", schedule: "once:1000" });
+  coordinator = false;
+  await expect(h.provider.call("start", { ...home, ask: "New" }, ctx)).rejects.toMatchObject({ word: "deny" });
+  await expect(h.provider.call("bot-home", { bot: home.bot }, ctx)).rejects.toMatchObject({ word: "deny" });
+  await expect(h.provider.call("bots-status", {}, ctx)).rejects.toMatchObject({ word: "deny" });
+  await expect(h.provider.call("memory-list", { bot: home.bot }, ctx)).rejects.toMatchObject({ word: "deny" });
+  await expect(h.provider.call("memory-save", { bot: home.bot, text: "content" }, ctx)).rejects.toMatchObject({ word: "deny" });
+  await expect(h.provider.call("routine-list", {}, ctx)).rejects.toMatchObject({ word: "deny" });
+  await expect(h.routines.runNow(asker, routine.id)).rejects.toMatchObject({ word: "deny" });
+  expect(() => h.routines.delete(asker, routine.id)).toThrow();
+  expect(await h.routines.tick()).toEqual([]);
+  expect(() => h.runner.get(asker, job)).toThrow();
+  expect(h.runner.list(asker)).toEqual([]);
+  expect(() => h.runner.say(asker, job, "Answer")).toThrow();
+  expect(() => h.runner.approve(asker, { job, callId: pending.callId, allow: true })).toThrow();
+  await expect(h.runner.restore(asker, { job, seq: 1 })).rejects.toMatchObject({ word: "deny" });
+  await expect(
+    h.runner.handoff(asker, { fromJob: job, fromBot: home.bot, toBot: "reader", summary: "Check", ask: "Check" }),
+  ).rejects.toMatchObject({ word: "deny" });
+  expect(() => h.runner.start(asker, { ask: "Fork", fromJob: job })).toThrow();
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["Check"]);
+  expect(h.store.getRoutine(city, routine.id)).toEqual(routine);
+  const ordinary = h.runner.start(asker, { ask: "App request" });
+  await h.runner.drain();
+  expect(h.runner.list(asker).map((j) => j.id)).toEqual([ordinary.job]);
+  expect(h.prompts).toEqual(["Check", "App request"]);
+  coordinator = true;
+  expect(h.runner.get(asker, job).job.pending?.callId).toBe(pending.callId);
+});
+
+test("a tool reply after the coordinator role expires cannot persist memory or request another model turn", async () => {
+  let allowed = true;
+  const h = mount(
+    workspace(),
+    () => {
+      allowed = false;
+      return {
+        calls: [
+          {
+            id: "save",
+            type: "function",
+            function: { name: "write", arguments: JSON.stringify({ path: "MEMORY.md", content: "# MEMORY\n\n## Tone\nKeep it short.\n" }) },
+          },
+        ],
+      };
+    },
+    () => allowed,
+  );
+  const { job } = h.runner.start(asker, { ...home, ask: "Save a preference" });
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["Save a preference"]);
+  expect(h.store.listMemories(city, asker, home.bot)).toEqual([]);
+  expect(h.store.getMemoryMarkdown(city, asker, home.bot)).not.toContain("Keep it short.");
+  expect(h.store.getJob(job)?.state).not.toBe("done");
+});
+
+function simulateUpgrade(root: string) {
+  const db = new DatabaseSync(agentDbPath(root));
+  try {
+    db.prepare("delete from agent_history_reset where city=?").run(city);
+  } finally {
+    db.close();
+  }
+}
+
+test("upgrading resets old Agent tasks, approvals, inputs, checkpoints and schedules once in this city", async () => {
+  const root = workspace();
+  const h = mount(root);
+  const ctx = { asker, to: city };
+  const old = { city, asker, owner: city, bot: "pol", ask: "City job", slot: "main", think: false, now: 100 };
+  const { job: done } = h.store.createJob(old);
+  h.store.updateJob(done.id, { state: "done", text: "Old draft", updatedAt: 101 });
+  const { job: queued } = h.store.createJob({ ...old, ask: "Pending" });
+  const { job: running } = h.store.createJob({ ...old, ask: "In flight" });
+  h.store.updateJob(running.id, { state: "running", updatedAt: 102 });
+  const { job: waiting } = h.store.createJob({ ...old, ask: "Awaiting review" });
+  const pending = { callId: "review", tool: "routine_save", input: JSON.stringify({ schedule: "after-event:30" }) };
+  h.store.updateJob(waiting.id, { state: "waiting_approval", pending, updatedAt: 103 });
+  const rec = h.store.saveRoutine({
+    city,
+    owner: city,
+    asker,
+    bot: "pol",
+    name: "Old recap",
+    prompt: "Check",
+    role: "general",
+    enabled: true,
+    triggerKind: "schedule",
+    schedule: "after-event:30",
+    now: 100,
+  });
+  h.store.saveRoutine({
+    city,
+    owner: city,
+    asker,
+    bot: "content",
+    name: "Old post",
+    prompt: "Publish",
+    role: "general",
+    enabled: true,
+    triggerKind: "schedule",
+    schedule: "once:1000",
+    now: 100,
+  });
+  await expect(h.provider.call("start", { owner: city, bot: "pol", ask: "City" }, ctx)).rejects.toMatchObject({ word: "deny" });
+  await expect(h.provider.call("memory-save", { owner: city, bot: "pol", text: "Shared" }, ctx)).rejects.toMatchObject({ word: "deny" });
+  const personal = h.store.createJob({ ...old, owner: asker, ask: "My own" }).job;
+  const another = h.store.createJob({ ...old, city: other, owner: other, ask: "Elsewhere" }).job;
+  const generic = h.store.createJob({ city, owner: city, asker, ask: "Independent", slot: "main", think: false, now: 100 }).job;
+  const keep = [another];
+  const inputs = new HostAttachmentStore(root);
+  const checkpoints = new LocalDiskCheckpointStore(root);
+  for (const job of [done, personal, generic, ...keep]) {
+    h.store.updateJob(job.id, { state: "done", updatedAt: 105 });
+    h.store.recordClientRequest(job.city, asker, job.id, "digest", job.id, 110);
+    h.store.appendEvent(job.id, "user", { text: job.ask }, 110);
+    inputs.stageFiles(job.id, [{ path: "inputs/event.md", bytes: new Uint8Array([1, 2, 3]) }]);
+    checkpoints.save(job.city, job.owner, job.id, "Work", new Uint8Array([1, 2, 3]), 120);
+    h.store.saveCheckpointState(job.id, 1, { plan: [], deliverables: [], workspaceArchive: true });
+    if (job.bot) h.store.upsertBotHead({ city: job.city, owner: job.owner, bot: job.bot, homeJobId: job.id, updatedAt: 120 });
+  }
+  const keptEvents = keep.map((job) => h.store.eventsAfter(job.id, 0));
+  h.store.upsertBotHead({ city, owner: asker, bot: old.bot, lastSummary: "Old draft", soul: "Be brief", unreadDelta: 2, updatedAt: 130 });
+  h.store.saveMemory({ city, owner: asker, bot: old.bot, text: "Keep this preference", tainted: false, now: 130 });
+  h.store.saveMemory({ city, owner: city, bot: old.bot, text: "Old shared context", tainted: true, now: 130 });
+  expect(h.store.getMemoryMarkdown(city, city, old.bot)).toContain("Old shared context");
+  const mine = h.routines.save(asker, { bot: "pol", name: "Personal", schedule: "daily:08:00", prompt: "Keep", enabled: false });
+  const foreign = h.store.saveRoutine({ ...rec, id: "another-city", city: other, owner: other, now: 130 });
+  h.close();
+  simulateUpgrade(root);
+  let newJob = "",
+    newSchedule = "";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const next = mount(root);
+    await next.runner.drain();
+    for (const job of [done, queued, running, waiting, personal, generic]) {
+      expect(next.store.getJob(job.id)).toBeUndefined();
+      expect(next.store.eventsAfter(job.id, 0)).toEqual([]);
+      expect(next.store.findJobByClientId(city, asker, job.id)).toBeUndefined();
+      expect(next.store.getCheckpointState(job.id, 1)).toBeUndefined();
+      expect(inputs.listFiles(job.id)).toEqual([]);
+      expect(checkpoints.list(city, job.owner, job.id)).toEqual([]);
+      expect(() => next.runner.get(asker, job.id)).toThrow();
+    }
+    expect(next.store.getMemoryMarkdown(city, asker, old.bot)).toContain("Keep this preference");
+    expect(next.store.getMemoryMarkdown(city, city, old.bot)).not.toContain("Old shared context");
+    expect(next.store.getBotHead(city, asker, old.bot)).toMatchObject({ soul: "Be brief", unread: 0 });
+    expect(next.store.getBotHead(city, asker, old.bot)?.homeJobId).toBeUndefined();
+    expect(next.store.getBotHead(city, asker, old.bot)?.lastSummary).toBeUndefined();
+    expect(next.store.excludesEventDecks(city)).toBe(true);
+    expect(next.store.getBotHead(city, city, old.bot)).toBeUndefined();
+    expect(next.store.listRoutines(city, city)).toEqual([]);
+    expect(next.store.getRoutine(city, mine.id)).toBeUndefined();
+    expect(next.store.getRoutine(other, foreign.id)).toEqual(foreign);
+    expect(() => next.runner.approve(asker, { job: waiting.id, callId: pending.callId, allow: true })).toThrow();
+    await expect(next.provider.call("routine-list", { owner: city, bot: "pol" }, ctx)).rejects.toMatchObject({ word: "deny" });
+    expect(await next.routines.tick()).toEqual([]);
+    for (const [index, job] of keep.entries()) {
+      expect(next.store.findJobByClientId(job.city, asker, job.id)?.id).toBe(job.id);
+      expect(next.store.getCheckpointState(job.id, 1)).toBeDefined();
+      expect(next.store.eventsAfter(job.id, 0)).toEqual(keptEvents[index]);
+      expect(inputs.listFiles(job.id)).toHaveLength(1);
+      expect(checkpoints.list(job.city, job.owner, job.id)).toHaveLength(1);
+      if (job.bot) expect(next.store.getBotHead(job.city, job.owner, job.bot)?.homeJobId).toBe(job.id);
+    }
+    expect(next.prompts).toEqual([]);
+    expect(next.meter.used(city)).toBe(0);
+    expect(next.meter.used(asker)).toBe(0);
+    if (attempt === 0) {
+      newJob = next.runner.start(asker, { ...home, ask: "After migration" }).job;
+      await next.runner.drain();
+      newSchedule = next.routines.save(asker, {
+        bot: home.bot,
+        name: "Keep this schedule",
+        schedule: "daily:08:00",
+        prompt: "Keep",
+        enabled: false,
+      }).id;
+    }
+    expect(next.store.getJob(newJob)?.ask).toBe("After migration");
+    expect(next.store.getRoutine(city, newSchedule)?.name).toBe("Keep this schedule");
+    next.close();
+  }
+});
+
+test("an interrupted history reset is retried before the next boot", () => {
+  const root = workspace();
+  const store = new AgentStore(agentDbPath(root));
+  const job = store.createJob({ city, owner: asker, asker, ask: "Old", slot: "main", think: false, now: 100 }).job;
+  expect(() =>
+    store.resetAgentHistory(city, () => {
+      throw new Error("File busy");
+    }),
+  ).toThrow("File busy");
+  expect(store.getJob(job.id)).toBeDefined();
+  store.close();
+  const next = mount(root);
+  expect(next.store.getJob(job.id)).toBeUndefined();
+});
+
+test("an upgraded host removes legacy task rows and only the unshared city workflow", () => {
+  const root = workspace();
+  const h = mount(root);
+  const old = { city, asker, owner: city, bot: "pol", ask: "Legacy", slot: "main", think: false, now: 100 };
+  const gone = h.store.createJob(old).job.id;
+  const keep = h.store.createJob({ ...old, city: other, owner: asker }).job.id;
+  h.store.updateJob(keep, { state: "done", updatedAt: 101 });
+  h.close();
+  simulateUpgrade(root);
+  const db = new DatabaseSync(agentDbPath(root));
+  try {
+    const tables = ["agent_runs", "agent_inputs", "agent_checks", "agent_writes", "agent_pi_sessions", "agent_pi_checkpoints"];
+    const directory = join(root, "agent", "workflows");
+    mkdirSync(directory, { recursive: true });
+    new DatabaseSync(join(root, "agent", "durable.sqlite")).close();
+    const unique = "a".repeat(64);
+    const shared = "b".repeat(64);
+    for (const table of tables) {
+      db.exec(`create table ${table}(job_id text,workflow_key text)`);
+      const insert = db.prepare(`insert into ${table} values (?,?)`);
+      insert.run(gone, unique);
+      insert.run(gone, shared);
+      insert.run(keep, shared);
+    }
+    db.exec("create table agent_bot_sessions(city text, home_job_id text)");
+    db.prepare("insert into agent_bot_sessions values (?,?),(?,?)").run(city, gone, other, "foreign");
+    db.prepare("insert into agent_handoffs values (?,'task',?,1,1,'done')").run(gone, gone);
+    for (const key of [unique, shared])
+      for (const suffix of [".sqlite", ".sqlite-wal", ".sqlite-shm"]) writeFileSync(join(directory, key + suffix), "fixture");
+    mount(root);
+    for (const table of tables) expect(db.prepare(`select * from ${table}`).all()).toEqual([{ job_id: keep, workflow_key: shared }]);
+    expect(db.prepare("select * from agent_handoffs").all()).toEqual([]);
+    expect(db.prepare("select * from agent_bot_sessions").all()).toEqual([{ city: other, home_job_id: "foreign" }]);
+    for (const suffix of [".sqlite", ".sqlite-wal", ".sqlite-shm"]) {
+      expect(existsSync(join(directory, unique + suffix))).toBe(false);
+      expect(existsSync(join(directory, shared + suffix))).toBe(true);
+    }
+  } finally {
+    db.close();
+  }
+});
+
+test("the upgrade removes historical Pi messages and generated documents but preserves the ledger", async () => {
+  const root = workspace();
+  const { quota, ai, set } = accounts(root);
+  set(asker, 1_000_000);
+  const h = mount(root, undefined, undefined, undefined, quota);
+  const first = h.runner.start(asker, { ...home, ask: "Legacy demo" }).job;
+  await h.runner.drain();
+  const second = h.runner.start(asker, { bot: "writer", ask: "My own draft", fromJob: first }).job;
+  await h.runner.drain();
+  const ids = [first, second].map((job) => h.store.getJob(job)?.conversationId);
+  const history = ai.history(asker).items;
+  expect(history).toHaveLength(2);
+  h.close();
+  simulateUpgrade(root);
+  const pi = new DatabaseSync(join(root, "agent", "durable.sqlite"));
+  try {
+    pi.prepare(`update document_revisions set content=json_remove(content,'$.jobId') where kind='base'
+      and document_id in (select id from documents where kind='pol.meta' and owner_id=?)`).run(ids[0] ?? 0);
+  } finally {
+    pi.close();
+  }
+  const reopened = accounts(root);
+  const again = mount(root, undefined, undefined, undefined, reopened.quota);
+  expect(reopened.ai.history(asker).items).toEqual(history);
+  const db = new DatabaseSync(join(root, "agent", "durable.sqlite"), { readOnly: true });
+  try {
+    for (const id of ids) {
+      if (!id) throw new Error("Missing historical Pi conversation");
+      for (const table of ["entries", "tasks", "submissions"])
+        expect(db.prepare(`select id from ${table} where conversation_id=?`).all(id)).toHaveLength(0);
+      expect(db.prepare("select id from documents where scope_kind='conversation' and owner_id=?").all(id)).toEqual([]);
+      expect(db.prepare("select id from conversations where id=?").get(id)).toBeUndefined();
+    }
+  } finally {
+    db.close();
+  }
+  const newJob = again.runner.start(asker, { ...home, ask: "Fresh" }).job;
+  await again.runner.drain();
+  expect(again.runner.get(asker, newJob).job.state).toBe("done");
+  expect(again.prompts).toEqual(["Fresh"]);
+});
 
 test("old bot roles share one voice and keep persona + memory on short greetings", async () => {
   const soul = "Answer in the language of the question.";
   const h = mount(workspace());
   const ctx = { asker, to: city };
   for (const role of ["editor", "clerk", "curator", "general"]) {
-    await h.provider.call("start", { ...home, owner: city, role, soul, ask: "What can you help with?" }, ctx);
+    await h.provider.call("start", { ...home, role, soul, ask: "What can you help with?" }, ctx);
     await h.runner.drain();
   }
   expect(h.systems).toHaveLength(4);
   expect(new Set(h.systems).size).toBe(1);
   expect(h.systems[0]).toContain(soul);
   expect(h.systems[0]).toContain(".pol/MEMORY.md");
-  await h.provider.call("start", { ...home, owner: city, ask: "在吗" }, ctx);
+  await h.provider.call("start", { ...home, ask: "在吗" }, ctx);
   await h.runner.drain();
   expect(h.toolCounts.at(-1)).toBeGreaterThan(0);
   expect(h.systems.at(-1)).toContain(soul);
-  expect(h.store.getBotHead(city, city, home.bot, asker)?.soul).toBe(soul);
+  expect(h.store.getBotHead(city, asker, home.bot)?.soul).toBe(soul);
 });
 
 test("the editor keeps conversation language separate from tools, source material and drafts", async () => {
@@ -135,16 +450,16 @@ test("the editor keeps conversation language separate from tools, source materia
   expect(h.store.getJob(job)?.ask).toBe(ask);
 });
 
-test("a UI language is a private fallback for this asker and never part of the request or the shared persona", async () => {
+test("a UI language is a private fallback for this asker and never part of the request or the Bot persona", async () => {
   const h = mount(workspace());
-  const input = { ...home, owner: city, ask: "👍", soul: "City editor" };
+  const input = { ...home, ask: "👍", soul: "City editor" };
   const first = await h.provider.call("start", { ...input, uiLang: "zh-Hant" }, { asker, to: city });
   if (typeof first.job !== "string") throw new Error("Missing job");
   await h.runner.drain();
   expect(h.systems.at(-1)).toContain("UI language: zh-Hant");
   expect(h.prompts).toEqual(["👍"]);
   expect(h.store.getJob(first.job)?.soul).toBe(input.soul);
-  expect(h.store.listMemories(city, city, home.bot)).toEqual([]);
+  expect(h.store.listMemories(city, asker, home.bot)).toEqual([]);
   await h.provider.call("start", { ...input, uiLang: "th" }, { asker: other, to: city });
   await h.runner.drain();
   expect(h.systems.at(-1)).toContain("UI language: th");
@@ -353,10 +668,10 @@ test("a retry rechecks access and never spends quota after the payer loses acces
     workspace(),
     undefined,
     () => authorized,
-    () => authorized,
+    () => true,
   );
   const stage = vi.spyOn(h.sandbox, "stageFiles").mockRejectedValueOnce(new SandboxCapacityError());
-  const { job } = h.runner.start(asker, { ...home, ask: "First", owner: city });
+  const { job } = h.runner.start(asker, { ...home, ask: "First" });
   await h.runner.drain();
   expect(h.store.getJob(job)?.state).toBe("queued");
   authorized = false;
@@ -378,7 +693,7 @@ test("a resident who lost the required profile standing while queued cannot run 
     (who) => who !== "curator" || curator,
   );
   const stage = vi.spyOn(h.sandbox, "stageFiles").mockRejectedValueOnce(new SandboxCapacityError());
-  const { job } = h.runner.start(asker, { ...home, profile: "operations", ask: "Check events" });
+  const { job } = h.runner.start(asker, { profile: "operations", ask: "Check events" });
   await h.runner.drain();
   expect(h.store.getJob(job)?.state).toBe("queued");
   curator = false;
@@ -570,7 +885,7 @@ test("A, A, B, B on one bot executes only A and B, including after remount", asy
 test("a replay requires current authorization, no fresh quota and an identical request", async () => {
   let authorized = true;
   const h = mount(workspace(), undefined, () => authorized);
-  const request = { ...home, id: "once", ask: "A", owner: city };
+  const request = { ...home, id: "once", ask: "A" };
   const { job } = h.runner.start(asker, request);
   await h.runner.drain();
   h.meter.add(city, h.meter.limit(city));
@@ -579,25 +894,25 @@ test("a replay requires current authorization, no fresh quota and an identical r
   expect(() => h.runner.start(asker, { ...request, ask: "different" })).toThrow(/conflict/i);
   authorized = false;
   expect(() => h.runner.start(asker, request)).toThrow(/coordinators/);
-  expect(() => h.runner.start(asker, { ...home, id: "once", ask: "A" })).toThrow();
+  expect(() => h.runner.start(asker, { ...home, owner: city, id: "once", ask: "A" })).toThrow();
   expect(h.prompts).toEqual(["A"]);
 });
 
-test("city bot continuations retain their authenticated payer and isolate caller workspaces", async () => {
+test("personal bot continuations retain their authenticated payer and isolate caller workspaces", async () => {
   const h = mount(workspace());
-  const request = { ...home, id: "once", ask: "A", owner: city };
+  const request = { ...home, id: "once", ask: "A" };
   const a = h.runner.start(asker, request);
   await h.runner.drain();
   const b = h.runner.start(other, { ...request, ask: "other workspace" });
   await h.runner.drain();
   expect(a.job).not.toBe(b.job);
-  const status = await h.provider.call("bots-status", { owner: city }, { asker, to: city });
+  const status = await h.provider.call("bots-status", {}, { asker, to: city });
   expect(status.bots).toMatchObject([{ bot: home.bot, job: a.job, lastSummary: "Done A" }]);
   const next = h.runner.start(asker, { ...request, id: "second" });
   await h.runner.drain();
   expect(next.job).toBe(a.job);
-  expect(h.store.getJob(next.job)).toMatchObject({ payer: asker, owner: city });
-  expect(h.store.getJob(b.job)).toMatchObject({ payer: other, owner: city });
+  expect(h.store.getJob(next.job)).toMatchObject({ payer: asker, owner: asker });
+  expect(h.store.getJob(b.job)).toMatchObject({ payer: other, owner: other });
   expect(h.prompts).toEqual(["A", "other workspace", "A"]);
   expect([h.meter.used(asker), h.meter.used(other), h.meter.used(city)]).toEqual([20, 10, 0]);
 });
@@ -639,11 +954,12 @@ test("an approval survives a second restart and preserves the original payer", a
   const root = workspace();
   const question = { id: "q", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which?" }) } };
   const first = mount(root, () => ({ calls: [question] }));
-  const { job } = first.runner.start(asker, { ...home, ask: "Choose", owner: city });
+  const { job } = first.runner.start(asker, { ...home, ask: "Choose" });
   await first.runner.drain();
   first.close();
   const second = mount(root);
-  second.runner.approve(other, { job, callId: "q", allow: true, input: "green" });
+  expect(() => second.runner.approve(other, { job, callId: "q", allow: true, input: "red" })).toThrow();
+  second.runner.approve(asker, { job, callId: "q", allow: true, input: "green" });
   second.close();
   const last = mount(root);
   await last.runner.drain();
@@ -696,7 +1012,7 @@ test("stop revokes pending inputs, retains their receipts and never resurrects a
   expect(again.systems[0]).toContain("UI language: zh-Hans");
 });
 
-test("personal work on a city bot bills the authenticated account once per accepted input", async () => {
+test("work on a personal bot bills the authenticated account once per accepted input", async () => {
   const root = workspace();
   const quota = new Quota({
     ledger: new QuotaLedger(join(root, "quota.db")),
@@ -709,7 +1025,7 @@ test("personal work on a city bot bills the authenticated account once per accep
   ai.configure({ key: "coordinator", amount: 1_000_000, revision: 0, by: city });
   ai.configure({ key: city, amount: 0, revision: 1, by: asker });
   const h = mount(root, undefined, undefined, undefined, quota);
-  const request = { ...home, id: "article-one", ask: "Summarize the talk", owner: city };
+  const request = { ...home, id: "article-one", ask: "Summarize the talk" };
   const first = h.runner.start(asker, request);
   await h.runner.drain();
   const repeat = h.runner.start(asker, request);
@@ -741,7 +1057,7 @@ test("Pi summaries and vision are charged separately to the same original task",
   const ai = quota.ai;
   if (!ai) throw new Error("Missing budget");
   const h = mount(root, undefined, undefined, undefined, quota);
-  const started = h.runner.start(asker, { ...home, owner: city, id: "original", ask: "List these sources" });
+  const started = h.runner.start(asker, { ...home, id: "original", ask: "List these sources" });
   await h.runner.drain();
   const request = { slot: "main" as const, maxTokens: 200, think: false, user: other };
   await h.runner.callModelForJob(started.job, {
@@ -802,7 +1118,7 @@ test("held and unsettled spending, a paused account and a city-wide budget each 
   const root = workspace();
   const { quota, ai, set } = accounts(root);
   const h = mount(root, undefined, undefined, undefined, quota);
-  const start = () => h.runner.start(asker, { ...home, owner: city, ask: "Work" });
+  const start = () => h.runner.start(asker, { ...home, ask: "Work" });
   set(asker, 0);
   expect(start).toThrow(/your.*AI budget.*paused.*coordinator/i);
   set(asker, 100);
@@ -823,7 +1139,7 @@ test("a request too large to reserve stays stopped after a top-up and a remount 
   const { quota, ai, set } = accounts(root);
   set(asker, 1);
   const h = mount(root, undefined, undefined, undefined, quota);
-  const request = { ...home, id: "too-large", owner: city, ask: "Work" };
+  const request = { ...home, id: "too-large", ask: "Work" };
   const { job } = h.runner.start(asker, request);
   await h.runner.drain();
   expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: expect.stringMatching(/remaining.*AI budget.*smaller/i) });
@@ -861,7 +1177,7 @@ test("an exhausted monthly account never replays a paid step when the payer adds
     undefined,
     quota,
   );
-  const request = { ...home, owner: city, id: "paid", ask: "Look up" };
+  const request = { ...home, id: "paid", ask: "Look up" };
   const { job } = h.runner.start(asker, request);
   await h.runner.drain();
   expect(ai.balance(asker).spent).toBe(4);
@@ -937,7 +1253,7 @@ test("a thinking-only cutoff and its successful recovery settle as two attempts 
     quota,
     Config({ defaultStepTokens: 16_384 }),
   );
-  const { job } = h.runner.start(asker, { ...home, owner: city, ask: "Write", think: true });
+  const { job } = h.runner.start(asker, { ...home, ask: "Write", think: true });
   await h.runner.drain();
   expect(h.store.getJob(job)).toMatchObject({ state: "done", stepsUsed: 2, tokensUsed: 16_796 });
   expect(sent).toBe(2);
@@ -975,7 +1291,7 @@ test("exhausting the account on the first attempt prevents recovery before a sec
     quota,
     Config({ defaultStepTokens: 16_384 }),
   );
-  const { job } = h.runner.start(asker, { ...home, owner: city, ask: "Write", think: true });
+  const { job } = h.runner.start(asker, { ...home, ask: "Write", think: true });
   await h.runner.drain();
   expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stepsUsed: 1, stopReason: expect.stringMatching(/AI budget.*used up/i) });
   expect(h.prompts).toHaveLength(1);
@@ -1080,7 +1396,7 @@ test("resume binds to one interruption across restarts without steering another 
   const h = mount(root);
   const ask = "Review the workshop agenda";
   const soul = "Write in the language of the agenda.";
-  const { job } = h.runner.start(asker, { ...home, ask, owner: city, soul });
+  const { job } = h.runner.start(asker, { ...home, ask, soul });
   h.runner.stop(asker, job);
   await h.runner.drain();
   const seq = h.store.eventsAfter(job, 0).at(-1)?.seq ?? 0;
@@ -1116,7 +1432,7 @@ test.each([
   });
   const original = "Use an elaborate introduction.";
   const ask = "Review the workshop agenda";
-  const request = { ...home, ask, owner: city, role: "editor", soul: original };
+  const request = { ...home, ask, role: "editor", soul: original };
   if (separate) {
     const first = h.runner.start(asker, request);
     h.runner.stop(asker, first.job);
@@ -1134,9 +1450,9 @@ test.each([
   expect(h.systems[0]).not.toContain(original);
   if (soul) expect(h.systems[0]).toContain(soul);
   expect(files).toEqual([soul]);
-  expect(h.store.getJob(job)).toMatchObject({ owner: city, role: "editor", bot: home.bot, state: "done" });
+  expect(h.store.getJob(job)).toMatchObject({ owner: asker, role: "editor", bot: home.bot, state: "done" });
   expect(h.store.getJob(job)?.soul).toBe(soul || undefined);
-  expect(h.store.getBotHead(city, city, home.bot, asker)?.soul).toBe(separate ? original : soul || undefined);
+  expect(h.store.getBotHead(city, asker, home.bot)?.soul).toBe(separate ? original : soul || undefined);
 });
 
 test("resume rechecks quota before changing the interrupted job", async () => {
@@ -1379,9 +1695,9 @@ test("a failed handoff saves available progress, reports no provider data and ca
   expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done", summary: "Ready now." });
 });
 
-test("the city Bot marks only the current coordinator’s own messages for a continuous chat", async () => {
+test("another coordinator cannot read a personal Bot conversation", async () => {
   const h = mount(workspace());
-  const { job } = h.runner.start(asker, { ...home, owner: city, ask: "My next step" });
+  const { job } = h.runner.start(asker, { ...home, ask: "My next step" });
   await h.runner.drain();
   const read = async (who: string) => {
     const view = await h.provider.call("get", { job }, { asker: who, to: city });
@@ -1391,15 +1707,14 @@ test("the city Bot marks only the current coordinator’s own messages for a con
       return event?.kind === "user" && typeof event.data === "string" ? [JSON.parse(event.data)] : [];
     });
   };
-  expect(await read(asker)).toMatchObject([{ text: "My next step", inChat: true }]);
-  expect(await read(other)).toMatchObject([{ inChat: false }]);
-  expect(JSON.stringify(await read(other))).not.toContain(asker);
+  expect(await read(asker)).toMatchObject([{ text: "My next step" }]);
+  await expect(read(other)).rejects.toMatchObject({ word: "none" });
 });
 
 test("resume cannot bypass an unanswered question by stopping the Bot", async () => {
   const question = { id: "q", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which?" }) } };
   const h = mount(workspace(), () => ({ calls: [question] }));
-  const { job } = h.runner.start(asker, { ...home, ask: "Plan a meeting", owner: city });
+  const { job } = h.runner.start(asker, { ...home, ask: "Plan a meeting" });
   await h.runner.drain();
   expect(h.store.getJob(job)?.state).toBe("waiting_approval");
   h.runner.stop(asker, job);
@@ -1410,23 +1725,23 @@ test("resume cannot bypass an unanswered question by stopping the Bot", async ()
   expect(h.store.getJob(job)?.state).toBe("stopped");
 });
 
-test("a city handoff alerts only its requesting coordinator and only on the originating Bot", async () => {
+test("a personal handoff alerts only its requesting coordinator on the receiving Bot", async () => {
   const root = workspace();
   const h = mount(root, () => ({ text: "Ready." }));
-  const { job } = h.runner.start(asker, { owner: city, bot: "pol", continueBot: true, ask: "Plan" });
-  h.runner.start(other, { owner: city, bot: "pol", continueBot: true, ask: "Unrelated" });
+  const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Plan" });
+  h.runner.start(other, { bot: "pol", continueBot: true, ask: "Unrelated" });
   await h.runner.drain();
-  await h.runner.handoff(asker, { owner: city, fromJob: job, fromBot: "pol", toBot: "content", summary: "Plan", ask: "Edit" });
+  await h.runner.handoff(asker, { fromJob: job, fromBot: "pol", toBot: "content", summary: "Plan", ask: "Edit" });
   await h.runner.drain();
   h.close();
   const again = mount(root);
   const inspect = async (who: string, bot: string, markRead = false) =>
-    again.provider.call("bot-home", { owner: city, bot, markRead }, { asker: who, to: city });
+    again.provider.call("bot-home", { bot, markRead }, { asker: who, to: city });
+  expect(await inspect(asker, "pol")).toMatchObject({ job, unread: 0 });
+  expect(await inspect(other, "content", true)).toMatchObject({ unread: 0 });
+  expect(await inspect(asker, "content")).toMatchObject({ unread: 1 });
+  expect(await inspect(asker, "content", true)).toMatchObject({ unread: 0 });
   expect(await inspect(asker, "content")).toMatchObject({ unread: 0 });
-  expect(await inspect(other, "pol", true)).toMatchObject({ unread: 0 });
-  expect(await inspect(asker, "pol")).toMatchObject({ job, unread: 1 });
-  expect(await inspect(asker, "pol", true)).toMatchObject({ job, unread: 0 });
-  expect(await inspect(asker, "pol")).toMatchObject({ unread: 0 });
 });
 
 test("a handoff that returns while the first Bot is writing is still available on the next turn", async () => {

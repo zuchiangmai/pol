@@ -104,27 +104,6 @@ export function resolveBotConnectedPlugins(
   return out;
 }
 
-export interface DemosCityPass {
-  readonly bot: string;
-  readonly key: string;
-  readonly who: string;
-  readonly cap: string;
-  readonly can: readonly string[];
-  readonly end?: number;
-  readonly active: boolean;
-  readonly createdAt: number;
-  readonly updatedAt: number;
-}
-
-export const CITY_PASS_SCOPE_OPTIONS: readonly { readonly scope: string; readonly label: string }[] = [
-  { scope: "ai/*", label: "AI" },
-  { scope: "art/*", label: "Art" },
-  { scope: "stt/*", label: "Transcription" },
-  { scope: "link/*", label: "Links" },
-  { scope: "agent/publish-notice", label: "Publish Notices" },
-  { scope: "agent/publish-archive", label: "Publish Archive" },
-] as const;
-
 export interface DemosBot {
   readonly id: string;
   readonly name: string;
@@ -454,6 +433,7 @@ export interface DemosTaskSummary {
 }
 
 export interface DemosTaskDetail {
+  readonly postDraftId?: string;
   readonly job: string;
   readonly bot: string;
   readonly owner: string;
@@ -1190,7 +1170,6 @@ export interface DemosSnapshot {
   readonly deletedBots: readonly DemosBot[];
   readonly managedBotIds: readonly string[];
   readonly botStatuses: Readonly<Record<string, DemosBotStatus>>;
-  readonly cityPasses: readonly DemosCityPass[];
   readonly memories: readonly DemosMemoryItem[];
   readonly routines: readonly DemosRoutineItem[];
   readonly plugins: readonly AppCommandSummary[];

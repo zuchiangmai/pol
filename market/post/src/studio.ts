@@ -106,7 +106,7 @@ import {
   storedDraft,
   storedReplyCache,
 } from "./pod-store.ts";
-import { recapInbox, recapReceipts, visibleDrafts } from "./recap-inbox.ts";
+import { clearOldDeliveries, recapInbox, recapReceipts, visibleDrafts, visibleRecordings, visibleRevisions } from "./recap-inbox.ts";
 import {
   Grants,
   Notes,
@@ -546,7 +546,10 @@ export function postStudio(ctx: PostCtx): PostModel {
       recapReceipts(ctx.data),
     ]);
     if (!alive) return;
-    let drafts = sortDrafts(storedDrafts.map((d) => hydrateDraft(d.value)));
+    const { removed, cleared } = await clearOldDeliveries(ctx, recaps, storedDrafts);
+    if (!alive) return;
+    for (const id of cleared) recaps.delete(id);
+    let drafts = sortDrafts(storedDrafts.filter(({ key }) => !removed.has(key)).map((d) => hydrateDraft(d.value)));
     if (drafts.length === 0) {
       const seed = defaultDraft(ctx.clock.now(), platformsNow());
       await DraftStore.put(ctx.data, seed.id, storedDraft(seed));
@@ -637,7 +640,7 @@ export function postStudio(ctx: PostCtx): PostModel {
   const loaded = loadLocal().catch((error: unknown) => {
     if (alive) throw error;
   });
-  const syncRecaps = recapInbox(ctx, {
+  const receiveRecaps = recapInbox(ctx, {
     active: () => alive,
     ready: loaded,
     seed: (at) => defaultDraft(at, []),
@@ -646,11 +649,31 @@ export function postStudio(ctx: PostCtx): PostModel {
     accept: (fresh, receipt) => {
       const { drafts, recaps } = localCell.getSnapshot();
       updateLocal({
-        drafts: fresh.length ? sortDrafts([...drafts, ...fresh.filter((d) => !drafts.some((prev) => prev.id === d.id))]) : drafts,
+        drafts: fresh.length ? sortDrafts([...fresh, ...drafts.filter((d) => !fresh.some((next) => next.id === d.id))]) : drafts,
         recaps: new Map(recaps).set(receipt.recap, receipt),
       });
     },
   });
+  const syncRecaps: typeof receiveRecaps = async (...args) => {
+    await loaded;
+    const before = localCell.getSnapshot();
+    if (alive && !args[0]) {
+      const { removed, cleared } = await clearOldDeliveries(ctx, before.recaps);
+      const direct = before.drafts.filter((d) => /^demos-[0-9a-f]{32}$/.test(d.id));
+      if (direct.length) {
+        const stored = new Set((await ctx.data.read(DraftStore.type)).map((row) => row.key));
+        for (const draft of direct) if (!stored.has(draft.id)) removed.add(draft.id);
+      }
+      if (alive && (removed.size || cleared.size)) {
+        const current = localCell.getSnapshot();
+        const recaps = new Map(current.recaps);
+        for (const id of cleared) if (recaps.get(id) === before.recaps.get(id)) recaps.delete(id);
+        const drafts = current.drafts.filter((d) => !removed.has(d.id) || !before.drafts.includes(d));
+        updateLocal({ drafts, recaps });
+      }
+    }
+    return receiveRecaps(...args);
+  };
   let reading: Promise<void> = Promise.resolve();
 
   const readQueues = async (): Promise<Map<SocialPlatform, ReadJob[]>> => {
@@ -972,6 +995,8 @@ export function postStudio(ctx: PostCtx): PostModel {
         ),
         slotTimes: loc.slotTimes,
         drafts: visibleDrafts(loc.drafts, loc.recaps, cityView),
+        recordings: visibleRecordings(loc.recaps, cityView),
+        revisions: visibleRevisions(loc.drafts, loc.recaps, cityView),
         posted,
         replies: loc.replies,
         loadingReplies: loc.loadingReplies,

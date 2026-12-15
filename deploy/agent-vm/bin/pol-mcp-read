@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+import fcntl
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+from contextlib import ExitStack
+from itertools import count
+from pathlib import Path
+
+SOCKET = "compact.sock"
+IDS = count(1)
+CLI_ENV = {k: os.environ[k] for k in ("PATH", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+                                       "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE") if k in os.environ}
+TOOLS = ("pol.apps", "pol.describe", "pol.call")
+
+
+def wire(value):
+    return (json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+
+
+def rpc(proc, method, params):
+    request_id = next(IDS)
+    proc.stdin.write(wire({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}))
+    proc.stdin.flush()
+    while True:
+        reply = json.loads(proc.stdout.readline(4 * 1024 * 1024))
+        if reply.get("id") == request_id:
+            return reply["result"]
+
+
+def launch(stack, scope):
+    home = stack.enter_context(tempfile.TemporaryDirectory(dir="."))
+    env = {**CLI_ENV, "HOME": os.path.abspath(home), "XDG_DATA_HOME": os.path.abspath(home)}
+    cli = scope["cli"]
+    catalog = json.loads(subprocess.check_output([cli, "--list", "--json"], env=env, timeout=10))
+    apps = [a["app"] for a in catalog["apps"] if a["group"] == "market" and a["app"] in scope["apps"]]
+    if not apps:
+        return None
+    argv = [cli, "mcp", "--compact", "--dir", home, "--apps", ",".join(apps),
+            "--pass", json.dumps({"allow": apps, "effects": ["read"]})]
+    argv += ["--city", scope["site"], "--no-local"] if scope.get("site") else ["--local"]
+    proc = stack.enter_context(subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env))
+    stack.callback(proc.kill)
+    rpc(proc, "initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
+                             "clientInfo": {"name": "pol-agent", "version": "1"}})
+    proc.stdin.write(wire({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+    return proc
+
+
+def call(proc, params):
+    if params["name"] not in TOOLS or proc is None:
+        return {"ok": False, "error": {"code": "forbidden", "message": "No matching public read is available."}}
+    return rpc(proc, "tools/call", params)["structuredContent"]
+
+
+def timeout(*_):
+    raise TimeoutError()
+
+
+def serve(listener):
+    signal.signal(signal.SIGALRM, timeout)
+    listener.settimeout(120)
+    scope = proc = None
+    with listener, ExitStack() as stack:
+        while True:
+            try:
+                conn, _ = listener.accept()
+            except TimeoutError:
+                return
+            with conn:
+                signal.alarm(30)
+                try:
+                    req = json.loads(conn.makefile("rb").readline(65536))
+                    if req.get("stop"):
+                        return
+                    if req["scope"] != scope or (proc and proc.poll() is not None):
+                        stack.close()
+                        scope = req["scope"]
+                        proc = launch(stack, scope)
+                    conn.sendall(wire(call(proc, req["params"])))
+                except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                    return
+                finally:
+                    signal.alarm(0)
+
+
+def request(body):
+    state = Path.home() / ".cache/pol-agent"
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chdir(state)
+    with open("compact.lock", "w") as lock, socket.socket(socket.AF_UNIX) as client:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        client.settimeout(32)
+        try:
+            client.connect(SOCKET)
+        except (ConnectionRefusedError, FileNotFoundError):
+            if body.get("stop"):
+                return
+            Path(SOCKET).unlink(missing_ok=True)
+            with socket.socket(socket.AF_UNIX) as listener:
+                listener.bind(SOCKET)
+                listener.listen()
+                fd = listener.fileno()
+                subprocess.Popen([sys.executable, __file__, "--serve", str(fd)], pass_fds=(fd,),
+                                 start_new_session=True, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            client.connect(SOCKET)
+        client.sendall(wire(body))
+        response = client.makefile("rb").readline()
+        if not body.get("stop"):
+            print(json.dumps(json.loads(response), ensure_ascii=False, separators=(",", ":")))
+
+
+def main():
+    os.umask(0o077)
+    if sys.argv[1:2] == ["--serve"]:
+        return serve(socket.socket(fileno=int(sys.argv[2])))
+    if sys.argv[1:] == ["--stop"]:
+        return request({"stop": True})
+    cli = shutil.which("pol")
+    if not cli or not os.stat(cli).st_size:
+        sys.exit("Missing Pol CLI")
+    version = subprocess.check_output([cli, "--version"], env=CLI_ENV, text=True, timeout=10).strip()
+    if not re.fullmatch(r"pol \d+\.\d+\.\d+[\w.+-]*", version):
+        sys.exit("Invalid Pol CLI version")
+    scope = {"version": version, "cli": cli, "modified": os.stat(cli).st_mtime_ns}
+    if sys.argv[1:] == ["--check"]:
+        signal.signal(signal.SIGALRM, timeout)
+        signal.alarm(30)
+        with ExitStack() as stack:
+            proc = launch(stack, {**scope, "apps": ["events"]})
+            apps = call(proc, {"name": "pol.apps", "arguments": {}})
+            schema = call(proc, {"name": "pol.describe", "arguments": {"app": "events", "command": "list"}})
+            result = call(proc, {"name": "pol.call", "arguments": {"tool": "events.list"}})
+            if ([a["app"] for a in apps["data"]["apps"]] != ["events"]
+                    or schema["data"]["tools"][0]["name"] != "events.list"
+                    or not isinstance(result["data"]["items"], list)):
+                sys.exit("Invalid compact MCP response")
+        print(version)
+        return
+    body = json.loads(os.environ.pop("POL_MCP_REQUEST"))
+    body["scope"].update(scope)
+    request(body)
+
+
+if __name__ == "__main__":
+    main()

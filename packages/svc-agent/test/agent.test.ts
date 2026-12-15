@@ -364,7 +364,7 @@ test("a writing bot can finish a large task and reuse an exhausted home job with
     return { text: `Draft ${calls}`, model: "mock-model", tokens: 100, cut: false };
   });
   const ctx = { asker: ALICE, to: CITY };
-  const bot = { bot: "content", continueBot: true, owner: CITY, profile: "writing", maxSteps: 5 };
+  const bot = { bot: "content", continueBot: true, owner: ALICE, profile: "writing", maxSteps: 5 };
   try {
     const started = await h.provider.call("start", { ...bot, ask: "Prepare a draft", tainted: true }, ctx);
     const job = String(started.job);
@@ -380,7 +380,7 @@ test("a writing bot can finish a large task and reuse an exhausted home job with
     await h.runner.drain();
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({
       state: "done",
-      owner: CITY,
+      owner: ALICE,
       profile: "writing",
       tainted: false,
       steps: 6,
@@ -414,7 +414,7 @@ test("a new message replaces a parked question without supplying an answer or re
   });
   const ctx = { asker: ALICE, to: CITY };
   try {
-    const conversation = { bot: "pol", owner: CITY, continueBot: true };
+    const conversation = { bot: "pol", owner: ALICE, continueBot: true };
     const initial = await h.provider.call("start", { ...conversation, ask: "Ask me which format to use" }, ctx);
     const job = String(initial.job);
     await h.runner.drain();
@@ -801,7 +801,10 @@ test("apply defaults exe.dev VM egress to all when an exe token is configured an
   const runJob = async (ask: string): Promise<void> => {
     const provider = svc.services.get(CITY, "agent");
     if (!provider) throw new Error("missing agent provider");
-    const started = await provider.call("start", { ask, bot: "pol", continueBot: false }, { asker: ALICE, to: CITY });
+    await expect(provider.call("start", { ask, bot: "pol", continueBot: false }, { asker: ALICE, to: CITY })).rejects.toMatchObject({
+      word: "deny",
+    });
+    const started = await provider.call("start", { ask }, { asker: ALICE, to: CITY });
     const jobId = String(started.job);
     for (let i = 0; i < 60; i++) {
       const snap = await provider.call("get", { job: jobId }, { asker: ALICE, to: CITY });

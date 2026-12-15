@@ -1,9 +1,10 @@
 import { Button } from "@pol/ui-kit/button";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { computeReplaceBotSidebarPatch } from "../bots.ts";
 import { type DemosDeliverable, previewDeliverable, resolveBotConnectedPlugins } from "../model.ts";
+import { canReceiveInPost, verifiedArticle } from "../recap-delivery.ts";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
 import { AgentRosterDock } from "./agent-roster.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
@@ -12,7 +13,7 @@ import { useEventCalendar, useReminders } from "./event-home.tsx";
 import type { HandoffTarget } from "./handoff.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
-import { type DemosFace, type DemosProps, outcomeErrorMessage, recapPath, recapSourceFor } from "./shared.ts";
+import { type DemosFace, type DemosProps, recapPath, recapSourceFor } from "./shared.ts";
 import { draftFor } from "./store.ts";
 import "@pol/ui-kit/kiln.css";
 import "./demos.css";
@@ -22,6 +23,16 @@ export { readBrowserFileAttachment } from "./composer.tsx";
 export type { DemosFace };
 
 export function DemosPage(props: DemosProps): ReactNode {
+  const account = props.useDemos((s) => JSON.stringify([s.city, s.me, s.canManageCity]));
+  const current = props.useStore((s) => s.account);
+  const { openAccount } = props.actions;
+  useLayoutEffect(() => {
+    openAccount(account);
+  }, [account, openAccount]);
+  return current === account ? <Workspace key={account} {...props} /> : null;
+}
+
+function Workspace(props: DemosProps): ReactNode {
   const home = props.home;
   const {
     useDemos,
@@ -35,8 +46,6 @@ export function DemosPage(props: DemosProps): ReactNode {
     t,
     configure,
     saveBot,
-    grantCityPass,
-    revokeCityPass,
     dispatch,
     answer,
     resume,
@@ -81,7 +90,7 @@ export function DemosPage(props: DemosProps): ReactNode {
     const revision = ++visit.current;
     const res = await open(target.job, target.output);
     if (revision !== visit.current) return;
-    const expectedOwner = snap.scope === "city" ? snap.city : snap.me;
+    const expectedOwner = snap.me;
     if (!res.ok || res.data.job !== target.job || res.data.bot !== target.bot || res.data.owner !== expectedOwner) {
       toast(target.output ? t("This result is no longer available.") : t("Couldn’t open this chat."), true);
       return;
@@ -96,7 +105,14 @@ export function DemosPage(props: DemosProps): ReactNode {
     uiActions.openCanvas({ job: target.job, deliverableId: item.id }, false);
   };
 
-  const signedIn = Boolean(snap.me);
+  const signedIn = Boolean(snap.me) && snap.canManageCity;
+  const activated = useRef(false);
+  useEffect(() => {
+    if (!snap.ready || !signedIn || activated.current) return;
+    activated.current = true;
+    if (snap.libraryTasks.some((task) => !task.postDraftId && canReceiveInPost(snap, task) && verifiedArticle(task)))
+      void configure({ refresh: true });
+  }, [snap, signedIn, configure]);
 
   useEffect(() => {
     if (!snap.ready || !signedIn) return;
@@ -259,7 +275,7 @@ export function DemosPage(props: DemosProps): ReactNode {
       ) : !signedIn ? (
         <main className="dm-guard-wrap">
           <EmptyState
-            title={t("Sign in to use Assistant.")}
+            title={snap.me ? t("Only coordinators can use Assistant.") : t("Sign in to use Assistant.")}
             action={
               <Button type="button" variant="primary" onClick={() => go(home ? "/?apps=1" : "/")}>
                 {home ? t("Apps") : t("Home")}
@@ -333,6 +349,8 @@ export function DemosPage(props: DemosProps): ReactNode {
               canvasDeliverable && canvasTask ? (
                 <PaperCanvasPane
                   pair={recapPath(recapTask)}
+                  canReceive={Boolean(recapTask && canReceiveInPost(snap, recapTask))}
+                  imported={Boolean(recapTask?.postDraftId)}
                   source={recapSourceFor(recapTask)}
                   archiveRecap={canArchive ? props.archiveRecap : undefined}
                   key={JSON.stringify([snap.city, snap.me, canvasTask.job, canvasDeliverable.id])}
@@ -372,9 +390,7 @@ export function DemosPage(props: DemosProps): ReactNode {
                 <AgentBrainDrawer
                   restore={restore}
                   branchCheckpoint={branchCheckpoint}
-                  runRoutine={runRoutine}
                   canManageCity={snap.canManageCity}
-                  go={go}
                   key={JSON.stringify([snap.city, snap.me, snap.activeBot.id])}
                   useFile={useFile}
                   configure={configure}
@@ -403,42 +419,19 @@ export function DemosPage(props: DemosProps): ReactNode {
           </div>
 
           {lifecycle.dialog}
-          {ui.botEditor
-            ? (() => {
-                const matchedPass = ui.botEditor.id ? snap.cityPasses.find((p) => p.bot === ui.botEditor?.id) : undefined;
-                return (
-                  <BotEditorSheet
-                    editor={ui.botEditor}
-                    canManageCity={snap.canManageCity}
-                    availablePlugins={snap.plugins}
-                    disabledPlugins={snap.disabledPlugins}
-                    {...(matchedPass !== undefined ? { cityPass: matchedPass } : {})}
-                    busy={snap.busy || lifecycle.saving || snap.cityClosed}
-                    onPatch={(patch) => uiActions.patchBotEditor(patch)}
-                    onOpenConnectors={() => uiActions.setConnectorsOpen(true)}
-                    onGrantPass={async (botId, can) => {
-                      const res = await grantCityPass({ bot: botId, can });
-                      if (!res.ok) {
-                        toast(outcomeErrorMessage(res, t("Couldn’t issue city pass.")), true);
-                      } else {
-                        toast(t("City pass issued."));
-                      }
-                    }}
-                    onRevokePass={async (botId) => {
-                      const res = await revokeCityPass(botId);
-                      if (!res.ok) {
-                        toast(outcomeErrorMessage(res, t("Couldn’t revoke city pass.")), true);
-                      } else {
-                        toast(t("City pass revoked."));
-                      }
-                    }}
-                    onSave={(removeBot) => void onSaveBotEditor(removeBot)}
-                    onClose={() => uiActions.closeBotEditor()}
-                    t={t}
-                  />
-                );
-              })()
-            : null}
+          {ui.botEditor ? (
+            <BotEditorSheet
+              editor={ui.botEditor}
+              availablePlugins={snap.plugins}
+              disabledPlugins={snap.disabledPlugins}
+              busy={snap.busy || lifecycle.saving || snap.cityClosed}
+              onPatch={(patch) => uiActions.patchBotEditor(patch)}
+              onOpenConnectors={() => uiActions.setConnectorsOpen(true)}
+              onSave={(removeBot) => void onSaveBotEditor(removeBot)}
+              onClose={() => uiActions.closeBotEditor()}
+              t={t}
+            />
+          ) : null}
 
           {ui.connectorsOpen ? (
             <ConnectorsSheet

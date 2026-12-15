@@ -1,4 +1,6 @@
+import { recapSource } from "@pol/app-kit";
 import { type DemosDraftRef, type DemosTaskDetail, parseBodyJson } from "./model.ts";
+import { childDrafts } from "./recap-delivery.ts";
 import { type DemosHomeTurn, projectHomeTurns } from "./turns.ts";
 
 interface ChatRow {
@@ -11,10 +13,13 @@ interface ChatRow {
 export function inChat(task: DemosTaskDetail): boolean | undefined {
   if (task.summaryOnly) return false;
   for (const event of task.events) {
+    if (event.kind === "routine" && task.scope === "self" && parseBodyJson(event.data)?.manual === true && recapSource(event.data))
+      return true;
     if (event.kind !== "user") continue;
     const mine = parseBodyJson(event.data)?.inChat;
     if (typeof mine === "boolean") return mine;
   }
+  if (task.scope === "self" && task.owner && childDrafts(task).size > 0) return true;
 }
 
 export function selectedArticle(active: DemosTaskDetail | undefined, source: DemosTaskDetail | undefined, ref: DemosDraftRef) {

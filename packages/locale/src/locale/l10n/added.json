@@ -13996,6 +13996,36 @@
     },
     {
       "s": "Open Slides"
+    },
+    {
+      "s": "Review overlapping edits"
+    },
+    {
+      "s": "Your draft"
+    },
+    {
+      "s": "Suggested revision"
+    },
+    {
+      "s": "The draft changed. Review it again."
+    },
+    {
+      "s": "Keep My Draft"
+    },
+    {
+      "s": "Apply Revision"
+    },
+    {
+      "s": "Listen to quotes"
+    },
+    {
+      "s": "Draft changed. Try again."
+    },
+    {
+      "s": "Draft readback failed."
+    },
+    {
+      "s": "Review the current draft first."
     }
   ],
   "spaces": [
@@ -19358,31 +19388,7 @@
       "s": "Not connected"
     },
     {
-      "s": "Connect to the city to manage event recaps."
-    },
-    {
       "s": "{minutes} min after"
-    },
-    {
-      "s": "Preparing drafts…"
-    },
-    {
-      "s": "Open Post"
-    },
-    {
-      "s": "No new recordings with slides yet."
-    },
-    {
-      "s": "Event Recaps"
-    },
-    {
-      "s": "Drafts incomplete"
-    },
-    {
-      "s": "Couldn’t check events."
-    },
-    {
-      "s": "Check Now"
     },
     {
       "s": "At Event End"
@@ -19428,9 +19434,6 @@
     },
     {
       "s": "Only on this device. You can restore it in All Bots."
-    },
-    {
-      "s": "This deletes the Bot for all coordinators. Conversation and files are kept."
     },
     {
       "s": "Delete Bot"
@@ -19590,9 +19593,6 @@
     },
     {
       "s": "Open this Bot to check its routines first."
-    },
-    {
-      "s": "Revoke this Bot’s city pass first."
     },
     {
       "s": "This Bot has changed. Reopen it and try again."
@@ -19983,43 +19983,16 @@
       "s": "No activity yet"
     },
     {
-      "s": "Art"
-    },
-    {
       "s": "Transcription"
     },
     {
       "s": "Links"
     },
     {
-      "s": "Publish Notices"
-    },
-    {
-      "s": "Publish Archive"
-    },
-    {
       "s": "More"
     },
     {
-      "s": "Send the schedule change as a message without attachments or a quote."
-    },
-    {
-      "s": "Event Recaps paused"
-    },
-    {
       "s": "Paused"
-    },
-    {
-      "s": "at the end"
-    },
-    {
-      "s": "an hour after the end"
-    },
-    {
-      "s": "{minutes} min after the end"
-    },
-    {
-      "s": "For every public city event with a recording and slides, prepare drafts {when}. Uses your assistant allowance. Nothing is published."
     },
     {
       "s": "Update"
@@ -20281,6 +20254,30 @@
     },
     {
       "s": "Write a short article with sources introducing the original public article for this event. Ask me if you can’t find it. Don’t edit the original or publish anything."
+    },
+    {
+      "s": "Subtitles"
+    },
+    {
+      "s": "Original"
+    },
+    {
+      "s": "Previous"
+    },
+    {
+      "s": "Next"
+    },
+    {
+      "s": "Receive in Post"
+    },
+    {
+      "s": "Only coordinators can use Assistant."
+    },
+    {
+      "s": "This conversation is unavailable."
+    },
+    {
+      "s": "Backup recording · {offset} ms offset"
     }
   ]
 }

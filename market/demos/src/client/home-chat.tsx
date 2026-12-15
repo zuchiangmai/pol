@@ -35,7 +35,7 @@ import { chatWithEvents, deliverEvent, type EventNotice, type EventRow, linkedMe
 import { Handoff, type HandoffTarget } from "./handoff.tsx";
 import { Markdown } from "./markdown.tsx";
 import { Message, UserText } from "./message-actions.tsx";
-import { EventReview } from "./recap-control.tsx";
+
 import { RecoveryCard } from "./recovery-card.tsx";
 import {
   adoptNavButtonOf,
@@ -43,7 +43,6 @@ import {
   type DemosProps,
   type DemosTranslator,
   deliverableKindLabel,
-  eventReview,
   formatRoutineSubtitle,
   formatTurnClock,
   liveActivityLabel,
@@ -673,7 +672,7 @@ export function HomeChatStage({
   const skipQuestion = Boolean(
     (callKey && skipped === callKey) || ui.attachments.length || ui.includeLocalContext || ui.replyQuote || ui.eventQuestion,
   );
-  const review = eventReview(activeForCurrentBot);
+
   const pendingTool = activeForCurrentBot?.pending?.tool;
   const pendingReview = activeForCurrentBot?.pending && parseEventJson(activeForCurrentBot.pending.input);
   const publishes = pendingTool === "publish_city_notice" || pendingTool === "publish_city_archive";
@@ -1081,22 +1080,7 @@ export function HomeChatStage({
 
                 if (turn.kind === "routine_card") {
                   const liveRt = snap.routines.find((r) => r.id === turn.routineId);
-                  if (recapDelay(turn.schedule) !== undefined) {
-                    return (
-                      <button
-                        key={messageKey}
-                        type="button"
-                        className="dm-event-status"
-                        data-control="routine"
-                        onClick={() => uiActions.setDrawerOpen(true, "activity")}
-                      >
-                        <DrawerIcon icon="routine" />
-                        {turn.enabled ? t("Event Recaps") : t("Event Recaps paused")}
-                        {turn.enabled && liveRt ? ` · ${formatRoutineSubtitle(liveRt, t)}` : null}
-                        <DrawerIcon icon="chevron" />
-                      </button>
-                    );
-                  }
+                  if (recapDelay(turn.schedule) !== undefined) return null;
                   const currentEnabled = liveRt ? liveRt.enabled : turn.enabled;
                   const subtitle = formatRoutineSubtitle(liveRt ?? turn, t);
                   return (
@@ -1331,22 +1315,10 @@ export function HomeChatStage({
                 </section>
               ) : null}
 
-              {review ? (
-                <EventReview
-                  key={review.callId}
-                  review={review}
-                  changing={snap.routines.some(
-                    (r) => r.bot === activeForCurrentBot.bot && r.enabled && recapDelay(r.schedule) !== undefined,
-                  )}
-                  busy={snap.busy || snap.mode !== "agent" || snap.cityClosed}
-                  answer={answer}
-                  toast={toast}
-                  t={t}
-                />
-              ) : activeForCurrentBot.state === "waiting_approval" &&
-                !question &&
-                activeForCurrentBot.pending &&
-                pendingTool !== "ask_owner" ? (
+              {activeForCurrentBot.state === "waiting_approval" &&
+              !question &&
+              activeForCurrentBot.pending &&
+              pendingTool !== "ask_owner" ? (
                 <section className="dm-action-box" data-control="permission" aria-label={t("Needs Your Input")}>
                   <div className="dm-action-head">
                     <h3 className="dm-action-title">{t("Needs Your Input")}</h3>

@@ -8,6 +8,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { type AddApi, AddSheet } from "../src/client/add.tsx";
+import { resolveBlockId } from "../src/client/lib/routes.ts";
 import { ArchiveRecap } from "../src/client/materials.tsx";
 import { deckSlidesOf, deckTakesOf } from "../src/client/take-pick.tsx";
 import { idOf } from "../src/fold.ts";
@@ -173,6 +174,17 @@ describe("headless audio upload auto-transcription and recordings query command"
     expect(listed.data.items.map((x) => x.ownName)).not.toContain("Test001");
 
     const item11 = listed.data.items.find((x) => x.ownName === "11");
+    if (!item11) throw new Error("Expected a linked recording");
+    expect(item11.href).toMatch(/^\/archive\/b\//);
+    expect(resolveBlockId(model.sources.archive.getSnapshot(), item11.href.slice("/archive/b/".length))).toBe(item11.blockId);
+    const materials = await model.commands.materials.run({ event: EV_BIO_REF });
+    expect(materials).toMatchObject({
+      ok: true,
+      data: {
+        href: expect.stringMatching(/^\/archive\/e\//),
+        items: expect.arrayContaining([expect.objectContaining({ href: item11.href, kind: "audio" })]),
+      },
+    });
     expect(item11?.eventTitle).toBe("Biohacking Week 1");
     expect(item11?.preview?.text).toContain("心率变异性 HRV");
     expect(item11?.preview?.text).not.toContain("喂喂试一下麦");

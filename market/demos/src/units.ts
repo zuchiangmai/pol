@@ -41,7 +41,7 @@ const CityBotBodySchema = s.object({
   removed: s.optional(s.boolean()),
 });
 
-export const CityBots = record("demos/bot", CityBotBodySchema);
+const CityBots = record("demos/bot", CityBotBodySchema);
 
 export function receiptKeyOf(job: string, deliverableId: string, target: string): string {
   const clean = (part: string, max: number): string =>

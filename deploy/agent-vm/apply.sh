@@ -64,6 +64,14 @@ restore() {
 trap restore EXIT
 
 node "$HERE/../../scripts/pack-cli.ts" --out-dir "$temp/cli" --tarball "$temp/pol.tgz"
+cli_version="$(node -p 'require(process.argv[1]).version' "$temp/cli/package.json")"
+
+check_install() {
+  local versions
+  versions="$(exe "ssh $VM '(cd \$(dirname \$(readlink -f \$(command -v pol))) && sha256sum --quiet -c /opt/pol-agent/pol.sha256) && pi-env --version && pol-mcp-read --check'" | tr -d '\r')" || return 1
+  [ "$versions" = "$(printf 'pi-env %s\npol %s' "$pi_env_version" "$cli_version")" ]
+}
+
 content_digest="$(node -e '
 const fs = require("node:fs");
 const path = require("node:path");
@@ -110,8 +118,11 @@ if [ "$mode" = auto ] || [ "$if_changed" = 1 ]; then
 
   if [ "$if_changed" = 1 ] && [ -n "$remote_content" ] && [ "$remote_content" = "$content_digest" ]; then
     if [ "$mode" = cli ] || { [ -n "$remote_provision" ] && [ "$remote_provision" = "$provision_digest" ]; }; then
-      echo "up-to-date: $VM ($content_digest)"
-      exit 0
+      if check_install; then
+        echo "up-to-date: $VM ($content_digest)"
+        exit 0
+      fi
+      echo "Installed CLI check failed. Refreshing $VM." >&2
     fi
   fi
 fi
@@ -164,5 +175,6 @@ for _ in $(seq 1 120); do
 done
 case "$tail" in *"PROVISION OK"*) ;; *) echo "timed out waiting for provision.sh" >&2; exit 1 ;; esac
 
+check_install || { echo "VM CLI check failed" >&2; exit 1; }
 exe "ssh $VM 'rm -rf $STAGE'"
 echo "done: $VM"

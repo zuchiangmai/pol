@@ -22,7 +22,6 @@ import {
   type DemosAttachment,
   type DemosBot,
   type DemosCheckpoint,
-  type DemosCityPass,
   type DemosDraftRef,
   type DemosMemoryItem,
   type DemosRoutineItem,
@@ -58,7 +57,7 @@ type RetOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
 };
 
-export type RequestedScope = DemosScope | "self";
+export type RequestedScope = DemosScope;
 
 export interface DispatchOptions {
   readonly ask: string;
@@ -96,12 +95,6 @@ export interface SaveBotInput {
   readonly restore?: boolean;
   readonly deviceOnly?: boolean;
   readonly dryRun?: boolean;
-}
-
-export interface GrantCityPassInput {
-  readonly bot: string;
-  readonly can: readonly string[];
-  readonly ttlSeconds?: number;
 }
 
 const eventReminderFields = {
@@ -181,8 +174,6 @@ export interface DemosCommandOps {
   snapshot(): DemosSnapshot;
   listPlugins(): Promise<readonly AppCommandSummary[]>;
   saveBot(input: SaveBotInput): Promise<ActionOutcome<{ readonly bot: DemosBot; readonly removed?: boolean; readonly dryRun?: boolean }>>;
-  grantCityPass(input: GrantCityPassInput): Promise<ActionOutcome<{ readonly pass: DemosCityPass }>>;
-  revokeCityPass(bot: string): Promise<ActionOutcome<{ readonly revoked: boolean; readonly bot: string }>>;
   configure(input: ConfigureInput): Promise<
     ActionOutcome<{
       readonly activeBot: string;
@@ -255,15 +246,30 @@ export interface DemosCommandOps {
 
 const MAX_IDEMPOTENCY_ITEMS = 128;
 
-function memoryIdempotencyStore(): IdempotencyStore {
+function memoryIdempotencyStore(cacheOwner: () => string | undefined): IdempotencyStore {
   const map = new Map<string, IdempotencyEntry>();
+  const pendingOwners = new Map<string, string>();
   return {
     get(app, command, key) {
-      return map.get(`${app}\u0000${command}\u0000${key}`);
+      const identity = cacheOwner();
+      const lookup = JSON.stringify([app, command, key]);
+      if (!identity) {
+        pendingOwners.delete(lookup);
+        return;
+      }
+      const cached = map.get(JSON.stringify([identity, lookup]));
+      if (!cached) {
+        if (pendingOwners.size >= MAX_IDEMPOTENCY_ITEMS) pendingOwners.clear();
+        pendingOwners.set(lookup, identity);
+      }
+      return cached;
     },
     set(record) {
-      if (!record.outcome.ok) return;
-      const composite = `${record.app}\u0000${record.command}\u0000${record.key}`;
+      const lookup = JSON.stringify([record.app, record.command, record.key]);
+      const previous = pendingOwners.get(lookup);
+      pendingOwners.delete(lookup);
+      if (!record.outcome.ok || !previous || previous !== cacheOwner()) return;
+      const composite = JSON.stringify([previous, lookup]);
       if (map.size >= MAX_IDEMPOTENCY_ITEMS && !map.has(composite)) {
         const oldest = map.keys().next().value;
         if (oldest !== undefined) map.delete(oldest);
@@ -333,7 +339,7 @@ const botSchema = s.object({
   id: s.doc(s.string(64), "Persistent Agent identifier"),
   name: s.doc(s.string(120), "Display name of the Agent"),
   icon: s.doc(s.string(48), "Avatar glyph for the Agent"),
-  scope: s.doc(s.oneOf("self", "city"), "Personal or City ownership scope"),
+  scope: s.doc(s.oneOf("self", "city"), "Personal ownership scope"),
   role: s.oneOf("general"),
   prompt: s.doc(s.string(4000), "Custom standing instructions for this Agent"),
   plugins: s.array(s.string(64), 32),
@@ -382,8 +388,8 @@ const pluginSummarySchema = s.object({
 const taskSummarySchema = s.object({
   job: s.doc(s.string(120), "Job identifier"),
   bot: s.doc(s.string(80), "Agent identifier"),
-  owner: s.doc(s.string(256), "Owner DID (resident or city)"),
-  scope: s.doc(s.oneOf("self", "city"), "Personal or City task scope"),
+  owner: s.doc(s.string(256), "Owner DID (coordinator)"),
+  scope: s.doc(s.oneOf("self", "city"), "Personal task scope"),
   role: s.oneOf("editor", "curator", "clerk", "general"),
   state: s.doc(s.string(40), "Current lifecycle state"),
   ask: s.doc(s.string(10_000), "Initial task instruction"),
@@ -428,7 +434,10 @@ function paginateByKey<T>(
 export const settingsCommands = ["status", "configure"] as const satisfies readonly (keyof ReturnType<typeof demosCommands>)[];
 
 export function demosCommands(ops: DemosCommandOps, now?: () => number) {
-  const idempotency = memoryIdempotencyStore();
+  const cacheOwner = () => {
+    const { city, me, canManageCity } = ops.snapshot();
+    return canManageCity && city && me ? JSON.stringify([city, me]) : undefined;
+  };
   const dispatchCache = new Map<
     string,
     {
@@ -437,11 +446,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       readonly outcome: ActionOutcome<DispatchResult>;
     }
   >();
-  const ensureSignedIn = (): ActionOutcome<never> | undefined => {
-    const snap = ops.snapshot();
-    if (!snap.me || !snap.city) return signInRequiredOutcome();
-    return undefined;
-  };
   const ensureCoordinator = (messageKey?: string): ActionOutcome<never> | undefined => {
     const snap = ops.snapshot();
     if (!snap.me || !snap.city) return signInRequiredOutcome();
@@ -451,7 +455,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
 
   const defs = {
     status: cmd({
-      doc: "Return local assistant mode, active City Agent, and task count offline.",
+      doc: "Return local assistant mode, active personal Bot, and task count offline.",
       effect: "read",
       ret: s.object({
         mode: s.oneOf("agent", "none"),
@@ -468,6 +472,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       async run() {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied && !denied.ok) return denied;
         const snap = ops.snapshot();
         return {
           ok: true,
@@ -488,10 +494,10 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     bots: cmd({
-      doc: "List available City Bots or this coordinator’s deleted Bots.",
+      doc: "List your active or deleted Bots on this device.",
       effect: "read",
       args: s.object({
-        scope: s.optional(s.doc(s.oneOf("self", "city"), "Filter Agents by personal or city scope")),
+        scope: s.optional(s.doc(s.oneOf("self", "city"), "Filter Agents by personal scope")),
         deleted: s.optional(s.doc(s.boolean(), "Only show deleted Bots that can be restored")),
         limit: s.optional(s.doc(s.int(), "Maximum number of Agents to return")),
         cursor: s.optional(s.doc(s.string(120), "Pagination cursor from a previous call")),
@@ -503,7 +509,13 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied && !denied.ok) return denied;
         const snap = ops.snapshot();
+        if (args.scope === "city") {
+          const forbidden = coordinatorForbiddenOutcome();
+          if (!forbidden.ok) return forbidden;
+        }
         const filtered = (args.deleted ? snap.deletedBots : snap.bots).filter(
           (bot) => args.scope === undefined || bot.scope === args.scope,
         );
@@ -520,14 +532,14 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     saveBot: cmd({
-      doc: "Create, edit, delete, or restore a City Bot. Use deviceOnly for built-in and shared Bots.",
+      doc: "Create, edit, delete, or restore a personal Bot on this device. Use deviceOnly for an unmodified built-in Bot.",
       effect: "write",
       confirm: true,
       args: s.object({
         id: s.optional(s.doc(s.string(64), "Existing Agent identifier to update (generated automatically when omitted)")),
         name: s.doc(s.string(120), "Display name of the Agent"),
         icon: s.optional(s.doc(s.string(48), "Avatar icon glyph")),
-        scope: s.optional(s.doc(s.oneOf("self", "city"), "Personal (self) or City Agent (city) scope")),
+        scope: s.optional(s.doc(s.oneOf("self", "city"), "Personal (self) scope")),
         prompt: s.optional(s.doc(s.string(4000), "Standing soul instructions for this Agent")),
         plugins: s.optional(s.doc(s.array(s.string(64), 32), "Up to 32 plugin IDs for this bot")),
         remove: s.optional(s.doc(s.boolean(), "Delete a Bot but keep its conversation and files")),
@@ -547,7 +559,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       nextStep: "Run demos dispatch --bot <id> --ask <prompt> to message this Agent.",
       async run(args) {
         await ops.ensureReady();
-        const denied = ensureSignedIn();
+        const denied = ensureCoordinator();
         if (denied) return denied;
         if (!args.remove && !args.name.trim()) {
           return {
@@ -590,6 +602,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied && !denied.ok) return denied;
         const targetBot = args.bot?.trim() || ops.snapshot().activeBot.id;
         await ops.syncMemories(targetBot);
         const list = ops.snapshot().memories.filter((m) => m.bot === targetBot);
@@ -619,11 +633,11 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       errs: {
         invalid: "Enter a memory fact to save.",
-        forbidden: "Only coordinators can update City Agent memories.",
+        forbidden: "Only coordinators can update personal Bot memories.",
       },
       async run(args) {
         await ops.ensureReady();
-        const denied = ensureSignedIn();
+        const denied = ensureCoordinator();
         if (denied) return denied;
         const text = args.text.trim();
         if (!text) {
@@ -662,11 +676,11 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       errs: {
         invalid: "Pass a memory identifier to delete.",
-        forbidden: "Only coordinators can delete City Agent memories.",
+        forbidden: "Only coordinators can delete personal Bot memories.",
       },
       async run(args) {
         await ops.ensureReady();
-        const denied = ensureSignedIn();
+        const denied = ensureCoordinator();
         if (denied) return denied;
         const id = args.id.trim();
         if (!id) {
@@ -703,6 +717,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied && !denied.ok) return denied;
         const snap = ops.snapshot();
         const targetBot = args.bot?.trim() || snap.activeBot.id;
         const list = snap.routines.filter((r) => r.bot === targetBot);
@@ -727,7 +743,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         name: s.doc(s.string(160), "Human-readable routine label"),
         prompt: s.doc(s.string(8000), "Instruction prompt executed when triggered"),
         enabled: s.optional(s.doc(s.boolean(), "Whether automatic routine runs are active")),
-        schedule: s.optional(s.doc(s.string(120), "Time schedule or after-event:30 to prepare Post drafts on Pol after each event")),
+        schedule: s.optional(s.doc(s.string(120), "Schedule for a personal routine")),
         timezone: s.optional(s.doc(s.string(80), "Optional IANA timezone (defaults to UTC)")),
         eventType: s.optional(s.doc(s.string(80), "Optional city record trigger such as arc/item or ev/event")),
         plugins: s.optional(s.doc(s.array(s.string(64), 32), "Up to 32 plugin IDs for this routine")),
@@ -737,11 +753,11 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       errs: {
         invalid: "Enter a routine name, prompt, and trigger.",
-        forbidden: "Only coordinators can manage City Agent routines.",
+        forbidden: "Only coordinators can manage personal Bot routines.",
       },
       async run(args) {
         await ops.ensureReady();
-        const denied = ensureSignedIn();
+        const denied = ensureCoordinator();
         if (denied) return denied;
         if (!args.name.trim() || !args.prompt.trim()) {
           return {
@@ -783,11 +799,11 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       errs: {
         invalid: "Pass a routine identifier to delete.",
-        forbidden: "Only coordinators can delete City Agent routines.",
+        forbidden: "Only coordinators can delete personal Bot routines.",
       },
       async run(args) {
         await ops.ensureReady();
-        const denied = ensureSignedIn();
+        const denied = ensureCoordinator();
         if (denied) return denied;
         const id = args.id.trim();
         if (!id) {
@@ -828,7 +844,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
       async run(args) {
         await ops.ensureReady();
-        const denied = ensureSignedIn();
+        const denied = ensureCoordinator();
         if (denied) return denied;
         const id = args.id.trim();
         if (!id) {
@@ -868,12 +884,12 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       errs: {
         invalid: "Choose a destination Agent and enter handoff instructions.",
-        forbidden: "Only coordinators can hand off to City Agents.",
+        forbidden: "Only coordinators can hand off to personal Bots.",
         offline: "Cloud Agent and AI services are unavailable.",
       },
       async run(args) {
         await ops.ensureReady();
-        const denied = ensureSignedIn();
+        const denied = ensureCoordinator();
         if (denied) return denied;
         const toBot = args.toBot.trim();
         const ask = args.ask.trim();
@@ -931,7 +947,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
       async run(args) {
         await ops.ensureReady();
-        const denied = ensureSignedIn();
+        const denied = ensureCoordinator();
         if (denied) return denied;
         const ask = args.ask.trim();
         if (args.seq < 1 || !ask) {
@@ -968,6 +984,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied && !denied.ok) return denied;
         const all = (await ops.listPlugins()).map((entry) => {
           const commandNames = Object.keys(entry.commands).sort();
           return {
@@ -991,11 +1009,11 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     list: cmd({
-      doc: "List locally cached and synced personal or City Agent tasks.",
+      doc: "List locally cached and synced personal or personal Bot tasks.",
       effect: "read",
       args: s.object({
         bot: s.optional(s.doc(s.string(80), "Filter tasks by Agent identifier")),
-        scope: s.optional(s.doc(s.oneOf("self", "city"), "Filter tasks by personal or city ownership")),
+        scope: s.optional(s.doc(s.oneOf("self", "city"), "Filter tasks by personal ownership")),
         limit: s.optional(s.doc(s.int(), "Maximum number of newest tasks to return")),
         cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
@@ -1006,6 +1024,12 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied && !denied.ok) return denied;
+        if (args.scope === "city") {
+          const forbidden = coordinatorForbiddenOutcome();
+          if (!forbidden.ok) return forbidden;
+        }
         const filtered = ops.snapshot().tasks.filter((item) => {
           if (args.bot !== undefined && item.bot !== args.bot) return false;
           if (args.scope !== undefined && item.scope !== args.scope) return false;
@@ -1058,6 +1082,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       nextStep: "Run demos list to inspect available task job identifiers.",
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied && !denied.ok) return denied;
         const detail = await ops.open(args.job, args.output);
         if (!detail) {
           return {
@@ -1099,13 +1125,13 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     dispatch: cmd({
-      doc: "Send a message or task to a Personal or City Agent.",
+      doc: "Send a message or task to a Personal Agent.",
       effect: "write",
       args: s.object({
         ask: s.doc(s.string(20_000), "Message or instruction for the Agent"),
         uiLang,
         bot: s.optional(s.doc(s.string(80), "Target Agent identifier (defaults to active Agent)")),
-        scope: s.optional(s.doc(s.oneOf("self", "city"), "Optional Personal or City scope override")),
+        scope: s.optional(s.doc(s.oneOf("self", "city"), "Optional Personal scope override")),
         web: s.optional(s.doc(s.boolean(), "Enable or disable public web search and fetching for this turn")),
         keepSelection: s.optional(s.doc(s.boolean(), "Start the task without changing the coordinator’s selected Bot")),
         continueBot: s.optional(s.doc(s.boolean(), "Continue the Agent's persistent Home Chat session")),
@@ -1134,7 +1160,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       nextStep: "Run demos open --job <job> to inspect progress and deliverables.",
       async run(args) {
         await ops.ensureReady();
-        const denied = ensureSignedIn();
+        const denied = ensureCoordinator();
         if (denied) return denied;
         const ask = args.ask.trim();
         if (!ask) {
@@ -1149,15 +1175,16 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
             },
           };
         }
-        if (args.scope === "city" && !ops.snapshot().canManageCity) {
+        if (args.scope === "city") {
           return coordinatorForbiddenOutcome();
         }
         const idemKey = args.idempotencyKey?.trim();
         const { me, city } = ops.snapshot();
+        const cacheKey = JSON.stringify([city, me, idemKey]);
         const request = idemKey ? hashCommandInput({ ...args, ask, attachments: undefined, uiLang: undefined, me, city }) : "";
         const files = idemKey && args.attachments ? hashCommandInput({ files: args.attachments }) : "";
         if (idemKey) {
-          const cached = dispatchCache.get(idemKey);
+          const cached = dispatchCache.get(cacheKey);
           if (cached) {
             if (cached.request === request && (!args.attachments || cached.files === files)) return cached.outcome;
             return {
@@ -1190,7 +1217,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
             const oldest = dispatchCache.keys().next().value;
             if (oldest !== undefined) dispatchCache.delete(oldest);
           }
-          dispatchCache.set(idemKey, { request, files, outcome });
+          dispatchCache.set(cacheKey, { request, files, outcome });
         }
         return outcome;
       },
@@ -1224,7 +1251,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       nextStep: "Run demos open --job <job> to follow the resumed run.",
       async run(args) {
         await ops.ensureReady();
-        const denied = ensureSignedIn();
+        const denied = ensureCoordinator();
         if (denied) return denied;
         const allow = args.allow ?? true;
         const choice = args.choice?.trim() ?? "";
@@ -1254,7 +1281,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       nextStep: "Run demos open --job <job> to check the latest state and when the task can resume.",
       async run(args) {
         await ops.ensureReady();
-        const denied = ensureSignedIn();
+        const denied = ensureCoordinator();
         if (denied) return denied;
         return ops.resume(args);
       },
@@ -1286,7 +1313,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       nextStep: "Run demos open --job <job> to inspect updated steps and deliverables.",
       async run(args) {
         await ops.ensureReady();
-        const denied = ensureSignedIn();
+        const denied = ensureCoordinator();
         if (denied) return denied;
         const text = args.text.trim();
         if (!text) {
@@ -1330,6 +1357,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied && !denied.ok) return denied;
         const outcome = await ops.checkpoints(args.job);
         if (!outcome.ok) return outcome;
         const page = paginateByKey(outcome.data.checkpoints, (c) => String(c.seq), args.limit, args.cursor);
@@ -1366,7 +1395,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       nextStep: "Run demos open --job <job> to inspect the restored workspace run.",
       async run(args) {
         await ops.ensureReady();
-        const denied = ensureSignedIn();
+        const denied = ensureCoordinator();
         if (denied) return denied;
         if (args.seq < 1) {
           return {
@@ -1440,7 +1469,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       nextStep: "Run demos plugins to inspect installed plugins and available commands.",
       async run(args) {
         await ops.ensureReady();
-        const denied = ensureSignedIn();
+        const denied = ensureCoordinator();
         if (denied) return denied;
         if (!args.app.trim() || !args.command.trim()) {
           return {
@@ -1492,7 +1521,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       nextStep: "Open Post, Archive, or Notices to view the adopted record.",
       async run(args) {
         await ops.ensureReady();
-        const denied = ensureSignedIn();
+        const denied = ensureCoordinator();
         if (denied) return denied;
         if (!args.deliverableId.trim()) {
           return {
@@ -1541,6 +1570,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied && !denied.ok) return denied;
         return ops.stop(args.job);
       },
     }),
@@ -1563,6 +1594,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied && !denied.ok) return denied;
         return ops.remove(args.job, args.dryRun);
       },
     }),
@@ -1574,7 +1607,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         bot: s.optional(s.doc(s.string(80), "Agent identifier to activate")),
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Default task scope")),
         webEnabled: s.optional(s.doc(s.boolean(), "Enable or disable public web search capability")),
-        disabledPlugins: s.optional(s.doc(s.array(s.string(64), 32), "Globally muted city MCP plugin identifiers")),
+        disabledPlugins: s.optional(s.doc(s.array(s.string(64), 32), "Apps disabled for your Bots on this device")),
         pinnedBots: s.optional(s.doc(s.array(s.string(64), 64), "Pinned Bot identifiers in the left sidebar")),
         hiddenBots: s.optional(s.doc(s.array(s.string(64), 64), "Hidden Bot identifiers in the left sidebar")),
         unreadBots: s.optional(s.doc(s.array(s.string(64), 64), "Manually unread Bot identifiers in the left sidebar")),
@@ -1615,77 +1648,16 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
       async run(args) {
         await ops.ensureReady();
-        const denied = ensureSignedIn();
+        const denied = ensureCoordinator();
         if (denied) return denied;
         return ops.configure(args);
-      },
-    }),
-
-    grantPass: cmd({
-      doc: "Sign a city cap/grant pass for a city assistant did:key.",
-      effect: "write",
-      args: s.object({
-        bot: s.doc(s.string(64), "City bot identifier"),
-        can: s.doc(s.array(s.string(128), 32), "Allowed service calls"),
-        ttlSeconds: s.optional(s.doc(s.int(), "Optional expiry duration in seconds")),
-      }),
-      ret: s.object({
-        pass: s.object({
-          bot: s.string(),
-          key: s.string(),
-          who: s.string(),
-          cap: s.string(),
-          can: s.array(s.string(), 32),
-          end: s.optional(s.int()),
-          active: s.boolean(),
-          createdAt: s.int(),
-          updatedAt: s.int(),
-        }),
-      }),
-      errs: {
-        forbidden: "Only coordinators can manage city passes.",
-        invalid: "Invalid bot identifier or capability scope.",
-        offline: "City host agent service is unavailable.",
-      },
-      async run(args) {
-        await ops.ensureReady();
-        const denied = ensureCoordinator("Only coordinators can manage city passes.");
-        if (denied) return denied;
-        return ops.grantCityPass({
-          bot: args.bot,
-          can: args.can,
-          ...(args.ttlSeconds !== undefined ? { ttlSeconds: args.ttlSeconds } : {}),
-        });
-      },
-    }),
-
-    revokePass: cmd({
-      doc: "Revoke a city assistant cap/grant pass by signing a tombstone record.",
-      effect: "write",
-      confirm: true,
-      args: s.object({
-        bot: s.doc(s.string(64), "City bot identifier"),
-      }),
-      ret: s.object({
-        revoked: s.boolean(),
-        bot: s.string(),
-      }),
-      errs: {
-        forbidden: "Only coordinators can manage city passes.",
-        offline: "City host agent service is unavailable.",
-      },
-      async run(args) {
-        await ops.ensureReady();
-        const denied = ensureCoordinator("Only coordinators can manage city passes.");
-        if (denied) return denied;
-        return ops.revokeCityPass(args.bot);
       },
     }),
   };
 
   return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs, {
     app: "demos",
-    idempotencyStore: idempotency,
+    idempotencyStore: memoryIdempotencyStore(cacheOwner),
     ...(now ? { now } : {}),
   });
 }

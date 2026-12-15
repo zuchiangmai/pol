@@ -1,6 +1,7 @@
 import { compileManuscript, recapBlockId } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
+import { projectChat, selectedArticle } from "../src/chat.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 
@@ -52,7 +53,7 @@ const request = { job: "demo-job", deliverableId: "story", lang: "en" };
 const remote = {
   job: request.job,
   bot: "content",
-  owner: city,
+  owner: me,
   role: "editor",
   profile: "writing",
   tainted: false,
@@ -110,25 +111,9 @@ async function setup(plugins?: string[], initial = remote) {
     },
   });
   device.seed(city, { type: "city/role", key: "office", to: city, at: now - 100, body: { who: me, kind: "coordinator", ok: true } });
-  if (plugins)
-    device.seed(me, {
-      type: "demos/bot",
-      key: "content",
-      to: city,
-      at: now - 10,
-      body: {
-        id: "content",
-        name: "Studio",
-        icon: "stylus:terracotta",
-        role: "editor",
-        prompt: "",
-        plugins,
-        scope: "city",
-        updatedAt: now - 10,
-      },
-    });
   await device.settle();
   const ops = device.model<DemosModel>("demos").commands;
+  await ops.saveBot.run({ id: "content", name: "Studio", plugins: plugins ?? ["archive"] });
   const view = await ops.open.run({ job: request.job });
   expect(view.ok && view.data.deliverables.length).toBe(2);
   return {
@@ -189,7 +174,7 @@ test("a cached draft, withdrawn or unverified work, changed body, mismatched own
   for (const invalid of [
     undefined,
     { ...remote, profile: "assistant" },
-    { ...remote, owner: me },
+    { ...remote, owner: city },
     { ...remote, bot: "another" },
     { ...remote, tainted: true },
     { ...remote, state: "stopped" },
@@ -218,7 +203,7 @@ test("a cached draft, withdrawn or unverified work, changed body, mismatched own
 test("a Bot without Archive cannot send a validated pair to the command bus", async () => {
   const { ops, calls, device } = await setup(["post"]);
   expect((await ops.archiveRecap.run(request)).ok).toBe(false);
-  expect(calls).toHaveLength(0);
+  expect(calls).toEqual([]);
   device.dispose();
 });
 
@@ -334,6 +319,110 @@ test("a source link is not a substitute for the whole body and a multiline intro
         sections: [{ t: 5000 }],
       });
     else expect(calls).toHaveLength(0);
+    device.dispose();
+  }
+});
+
+test("a conversation opens its writing job in the background and only a confirmed personal Post import counts as saved", async () => {
+  const calls: unknown[] = [];
+  const parent = {
+    ...remote,
+    job: "parent",
+    bot: "pol",
+    profile: "assistant",
+    deliverables: [],
+    events: [
+      { seq: 1, kind: "user", at: now - 10, data: JSON.stringify({ text: "Write it" }) },
+      {
+        seq: 2,
+        kind: "tool_result",
+        at: now - 9,
+        data: JSON.stringify({ tool: "event_materials", result: { draft: { job: remote.job, state: "done" } } }),
+      },
+    ],
+  };
+  let readback = false;
+  const device = start(demos, {
+    city,
+    me,
+    roles: ["coordinator"],
+    now,
+    services: {
+      agent: async (call, args) => {
+        if (call === "get")
+          return args.job === "parent"
+            ? parent
+            : {
+                ...remote,
+                bot: "pol",
+                deliverables: [story],
+                events: [
+                  { seq: 1, at: now - 5, kind: "routine", data: JSON.stringify({ parentJob: "parent", manual: true, recap: source }) },
+                  { seq: 2, at: now - 4, kind: "user", data: JSON.stringify({ text: "Private editorial brief" }) },
+                  { seq: 3, at: now - 1, kind: "done", data: JSON.stringify({ verified: true }) },
+                ],
+              };
+        if (call === "list") return { jobs: [] };
+        return {};
+      },
+    },
+    commandBus: {
+      async listApps() {
+        return [];
+      },
+      async describeApp() {
+        return undefined;
+      },
+      async invoke(app, command, args) {
+        calls.push([app, command, args]);
+        return { ok: true as const, data: readback ? { draftId: "my-draft" } : {} };
+      },
+    },
+  });
+  try {
+    const model = device.model<DemosModel>("demos");
+    const ops = model.commands;
+    const article = () => model.sources.state.getSnapshot().libraryTasks.find((t) => t.job === remote.job);
+    await ops.open.run({ job: "parent" });
+    await device.settle();
+    expect(calls).toEqual([["post", "syncRecaps", { job: remote.job, wait: true }]]);
+    expect(article()?.postDraftId).toBeUndefined();
+    expect(model.sources.state.getSnapshot().active?.job).toBe("parent");
+    const current = model.sources.state.getSnapshot();
+    expect(
+      projectChat(current.active, current.libraryTasks)
+        .rows.filter((row) => row.turn.kind === "deliverable")
+        .map((row) => row.task.job),
+    ).toEqual([remote.job]);
+    expect(selectedArticle(current.active, article(), { job: remote.job, deliverableId: story.id })?.title).toBe(story.title);
+    await ops.configure.run({ disabledPlugins: ["post"] });
+    await ops.configure.run({ refresh: true });
+    await device.settle();
+    expect(calls).toHaveLength(1);
+    await ops.configure.run({ disabledPlugins: ["archive"] });
+    await device.settle();
+    expect(calls).toHaveLength(1);
+    await ops.configure.run({ disabledPlugins: [] });
+    await device.settle();
+    expect(calls).toHaveLength(2);
+    expect(article()?.postDraftId).toBeUndefined();
+    device.as(me, []);
+    await device.settle();
+    expect(article()).toBeUndefined();
+    readback = true;
+    device.as(me, ["coordinator"]);
+    await device.settle();
+    expect(article()?.postDraftId).toBe("my-draft");
+    await ops.configure.run({ refresh: true });
+    await device.settle();
+    expect(calls).toHaveLength(3);
+    expect(article()?.postDraftId).toBe("my-draft");
+    await ops.configure.run({ disabledPlugins: ["post"] });
+    await ops.open.run({ job: remote.job });
+    await device.settle();
+    expect(calls).toHaveLength(3);
+    expect(device.records("demos/receipt")).toHaveLength(0);
+  } finally {
     device.dispose();
   }
 });

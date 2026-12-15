@@ -1,12 +1,9 @@
-import { RECAP_BOT } from "@pol/app-kit";
 import type { AgentJobState, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
 import { asArray, asObject, SvcFailure } from "@pol/svc-kit";
 import { decode, resolvePath } from "@pol/zu";
-import { isRecapRoutine, type RecapRoutineContext, runRecapRoutine } from "./recap-routine.ts";
-import type { RecapOptions } from "./recap-sources.ts";
 import { classifyRecordScope } from "./record-scope.ts";
-import { parseAgentRole, resolveJobOwner } from "./roles.ts";
+import { isPersonalBotOwner, parseAgentRole, requirePersonalBotOwner } from "./roles.ts";
 import type { AgentRunner } from "./runner.ts";
 import type { AgentRoutineRow, AgentStore } from "./store.ts";
 import { isPrivateRecordType } from "./tools.ts";
@@ -310,7 +307,7 @@ export interface RoutineTickOutcome {
   readonly status: string;
 }
 
-export interface RoutineSchedulerOptions extends Pick<RecapOptions, "is" | "keepBlob"> {
+export interface RoutineSchedulerOptions {
   readonly city: string;
   readonly store: AgentStore;
   readonly storage?: Storage;
@@ -331,9 +328,7 @@ export class RoutineScheduler {
   private readonly runningRoutines = new Set<string>();
   private disposed = false;
 
-  private readonly opts: RoutineSchedulerOptions;
   constructor(opts: RoutineSchedulerOptions) {
-    this.opts = opts;
     this.city = opts.city;
     this.store = opts.store;
     if (opts.storage) this.storage = opts.storage;
@@ -364,7 +359,7 @@ export class RoutineScheduler {
   }
 
   save(asker: string, input: RoutineSaveRpcInput): AgentRoutineRow {
-    const owner = resolveJobOwner(this.city, asker, input.owner, this.isCoordinator);
+    const owner = requirePersonalBotOwner(this.city, asker, input.owner, this.isCoordinator);
     const existing = input.id?.trim() ? this.store.getRoutine(this.city, input.id.trim()) : undefined;
     if (existing && existing.owner !== owner) {
       throw new SvcFailure("deny", "routine belongs to another owner");
@@ -393,7 +388,7 @@ export class RoutineScheduler {
         initialCursor = computeWatermark(currentRecords);
       }
     } else if (rawSchedule !== undefined) {
-      if (!isRecapRoutine(rawSchedule)) parseRoutineSchedule(rawSchedule);
+      parseRoutineSchedule(rawSchedule);
       triggerKind = "schedule";
       schedule = rawSchedule;
       timezone = validateRoutineTimezone(input.timezone ?? existing?.timezone);
@@ -409,11 +404,6 @@ export class RoutineScheduler {
       throw new SvcFailure("bad", "routineSave requires either schedule or eventType");
     }
 
-    if (isRecapRoutine(schedule)) {
-      if (owner !== this.city || !this.isCoordinator(asker) || input.bot.trim() !== RECAP_BOT) {
-        throw new SvcFailure("deny", "Only a city coordinator can enable event recaps for Pol.");
-      }
-    }
     return this.store.saveRoutine({
       ...(input.id !== undefined ? { id: input.id } : {}),
       city: this.city,
@@ -435,12 +425,12 @@ export class RoutineScheduler {
   }
 
   delete(asker: string, id: string, requestedOwner?: string): boolean {
-    const owner = resolveJobOwner(this.city, asker, requestedOwner, this.isCoordinator);
+    const owner = requirePersonalBotOwner(this.city, asker, requestedOwner, this.isCoordinator);
     return this.store.deleteRoutine(this.city, owner, id);
   }
 
   private waitingJob(routine: AgentRoutineRow, asker: string): string | undefined {
-    const head = this.store.getBotHead(this.city, routine.owner, routine.bot, asker);
+    const head = this.store.getBotHead(this.city, routine.owner, routine.bot);
     const job = head?.homeJobId ? this.store.getOwnedJob(this.city, routine.owner, head.homeJobId) : undefined;
     return job?.state === "waiting_approval" ? job.id : undefined;
   }
@@ -520,24 +510,6 @@ export class RoutineScheduler {
     return { job: started.job, state: started.state };
   }
 
-  private recapContext(): RecapRoutineContext {
-    return {
-      city: this.city,
-      store: this.store,
-      ...(this.storage ? { storage: this.storage } : {}),
-      runner: this.runner,
-      isCoordinator: this.isCoordinator,
-      ...(this.opts.is ? { is: this.opts.is } : {}),
-      ...(this.opts.keepBlob ? { keepBlob: this.opts.keepBlob } : {}),
-      isDisposed: () => this.disposed,
-      now: this.now,
-    };
-  }
-
-  private bucketKeyOf(routine: AgentRoutineRow): string {
-    return isRecapRoutine(routine.schedule) ? "recap" : `bot:${routine.owner}:${routine.bot}`;
-  }
-
   async runNow(
     asker: string,
     id: string,
@@ -548,14 +520,7 @@ export class RoutineScheduler {
     readonly skipped?: boolean;
     readonly reason?: string;
   }> {
-    const owner = resolveJobOwner(this.city, asker, requestedOwner, this.isCoordinator);
-    const snapshot = this.store.getRoutine(this.city, id);
-    if (snapshot?.owner === owner && isRecapRoutine(snapshot.schedule)) {
-      const outcome = await runRecapRoutine(this.recapContext(), snapshot, this.now(), asker);
-      return outcome.job
-        ? { job: outcome.job, state: this.store.getJob(outcome.job)?.state ?? "queued" }
-        : { state: "stopped", skipped: true, reason: outcome.status };
-    }
+    const owner = requirePersonalBotOwner(this.city, asker, requestedOwner, this.isCoordinator);
     return this.store.transaction(() => {
       const routine = this.store.getRoutine(this.city, id);
       if (!routine || routine.owner !== owner) throw new SvcFailure("none", `no routine ${id}`);
@@ -576,6 +541,7 @@ export class RoutineScheduler {
   private runDue(snapshot: AgentRoutineRow, nowMs: number): RoutineTickOutcome | undefined {
     const routine = this.store.getRoutine(this.city, snapshot.id);
     if (!routine?.enabled || routine.lastCursor !== snapshot.lastCursor || routine.updatedAt !== snapshot.updatedAt) return;
+    if (!isPersonalBotOwner(this.city, routine.asker, routine.owner, this.isCoordinator)) return;
     const base = { id: routine.id, bot: routine.bot };
     const skip = (status: string) => {
       this.store.updateRoutineRun(this.city, routine.id, { lastRunAt: nowMs, lastStatus: status, updatedAt: nowMs });
@@ -608,7 +574,8 @@ export class RoutineScheduler {
     const nowMs = explicitNow !== undefined ? Math.trunc(explicitNow) : this.now();
     const buckets = new Map<string, AgentRoutineRow[]>();
     for (const routine of this.store.listEnabledRoutinesInCity(this.city)) {
-      const key = this.bucketKeyOf(routine);
+      if (routine.owner === this.city) continue;
+      const key = `bot:${routine.owner}:${routine.bot}`;
       if (this.activeBuckets.has(key)) continue;
       let group = buckets.get(key);
       if (!group) {
@@ -621,7 +588,6 @@ export class RoutineScheduler {
     for (const key of buckets.keys()) {
       this.activeBuckets.add(key);
     }
-    const recapCtx = this.recapContext();
     const groups = await Promise.all(
       [...buckets.entries()].map(async ([key, group]) => {
         const bucketOutcomes: RoutineTickOutcome[] = [];
@@ -629,9 +595,7 @@ export class RoutineScheduler {
           for (const routine of group) {
             if (this.disposed) break;
             try {
-              const outcome = isRecapRoutine(routine.schedule)
-                ? await runRecapRoutine(recapCtx, routine, nowMs)
-                : this.store.transaction(() => this.runDue(routine, nowMs));
+              const outcome = this.store.transaction(() => this.runDue(routine, nowMs));
               if (!outcome) continue;
               if (outcome.job) await this.runner.waitForJob(outcome.job);
               bucketOutcomes.push(outcome);

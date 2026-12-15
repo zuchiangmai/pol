@@ -5,10 +5,9 @@ import {
   ARCHIVE_TEXT_KINDS,
   ARCHIVE_TEXT_LIMIT,
   detectArticleLang,
-  RECAP_BOT,
-  RECAP_DEFAULT_DELAY,
+  normalizeArticleLang,
   readTranscript,
-  recapDelay,
+  readTranslation,
 } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentDeliverableKind, AgentRoleId } from "@pol/contract/svc/agent";
@@ -45,8 +44,11 @@ import { AgentInterruption } from "./interruption.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
 import { bindRecapEdition, prepareRecapRecording, recapArchiveUrl, recapCaptions, recordingFile } from "./recap-delivery.ts";
 import { eventMaterials, stageEventMaterialsForChat } from "./recap-sources.ts";
+import { articleRequest, personalArticle, translateCaptions } from "./recap-tracks.ts";
 import { classifyRecordScope } from "./record-scope.ts";
+import { requirePersonalBotOwner } from "./roles.ts";
 import type { SandboxBackend } from "./sandbox.ts";
+import { createSandboxReads } from "./sandbox-mcp.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
 
 export const CITY_PUBLISH_TOOLS: ReadonlySet<string> = new Set(["publish_city_notice", "publish_city_archive"]);
@@ -124,6 +126,7 @@ export interface ToolRunContext {
   readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
+  readonly onArticle?: (selection: string, request: ReturnType<typeof articleRequest>) => Promise<{ job: string; state: string }>;
   readonly onHandoff?: (req: HandoffToolRequest) => Promise<HandoffToolResult>;
   readonly onSubagents?: (batch: SubagentRequest) => Promise<unknown>;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
@@ -576,21 +579,31 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const eventMaterialsTool: AgentTool = {
     name: "event_materials",
     description:
-      "Check completed public Archive events and their recording, slides, photos and existing article together. Pass missingOnly for draft candidates, or pass event plus stage=true to stage the event's presentation deck, photos and transcript into /workspace/inputs/. Use nextCursor until the page is complete. Show the event path and title, never internal IDs.",
+      "After events.list and archive.materials, verify one exact public event. For an explicit request for a private Post article use draft once. Keep article language separate from subtitle languages. A queued draft is not a device receipt. Never publish. For inspection only use stage=true.",
     needsApproval: false,
     parameters: {
       type: "object",
       properties: {
-        event: { type: "string", description: "An Archive event URL or its slug." },
+        event: { type: "string", description: "An exact Archive href from archive.materials." },
+        recording: { type: "string", description: "Exact recording from archive.materials for a multi-session event." },
+        deck: { type: "string", description: "Exact slide deck ref from archive.materials for a multi-session event." },
         stage: {
           type: "boolean",
           description:
             "When true with a specific event link or slug, stage session.json, the presentation deck, event photos and existing transcript into /workspace/inputs/.",
         },
-        missingOnly: { type: "boolean" },
-        period: { type: "string", enum: ["today", "yesterday", "week", "lastWeek"] },
-        cursor: { type: "string" },
+        draft: {
+          type: "object",
+          required: ["brief", "language"],
+          properties: {
+            allowTranscriptOnly: { type: "boolean", description: "Only after explicit approval to work without audio." },
+            brief: { type: "string", maxLength: 3000 },
+            language: { type: "string", description: "Single article language code e.g. zh-Hans" },
+            subtitleLanguages: { type: "array", items: { type: "string" }, maxItems: 8 },
+          },
+        },
       },
+      required: ["event"],
     },
     async execute(input, ctx) {
       if (!opts.storage || (ctx.allowedPlugins && !ctx.allowedPlugins.includes("archive")))
@@ -598,17 +611,39 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const raw = typeof input.event === "string" ? input.event.trim() : "";
       const candidate = raw.includes("/") ? raw : raw ? `/archive/e/${raw}` : "";
       const slug = candidate ? /\/archive\/e\/([a-zA-Z0-9_-]+)(?=$|[^a-zA-Z0-9_-])/i.exec(candidate)?.[1] : undefined;
-      if (raw && !slug) throw new SvcFailure("bad", "Provide the Archive event link.");
+      if (!slug) throw new SvcFailure("bad", "Provide the Archive event link.");
       const is = ctx.is ?? opts.is;
+      const request = input.draft === undefined ? undefined : articleRequest(input.draft);
       const list = await eventMaterials(
         { city: ctx.city, storage: opts.storage, now: readNow(ctx), ...(is ? { is } : {}) },
-        {
-          slug,
-          period: typeof input.period === "string" ? input.period : undefined,
-          missingOnly: input.missingOnly === true,
-          ...(typeof input.cursor === "string" ? { cursor: input.cursor } : {}),
-        },
+        { slug, allowTranscriptOnly: request?.allowTranscriptOnly === true },
       );
+      if (request) {
+        if (
+          !ctx.onArticle ||
+          !ctx.bot ||
+          ctx.owner !== ctx.asker ||
+          !ctx.allowedPlugins?.includes("post") ||
+          !ctx.allowedPlugins.includes("archive")
+        )
+          throw new SvcFailure("deny", "Connect Archive and Post to your personal assistant and select an exact event.");
+        const matches = list.items.filter(
+          (row) => (!input.recording || row.recordingRef === input.recording) && (!input.deck || row.deckRef === input.deck),
+        );
+        const selected = matches[0];
+        if (!selected || matches.length !== 1 || !selected.ready || !selected.session || list.nextCursor)
+          throw new SvcFailure(
+            "bad",
+            selected?.status === "transcript_only"
+              ? "Only a transcript is available. Ask the editor before drafting without audio."
+              : matches.length > 1
+                ? "Choose a single recording and deck."
+                : selected?.breaks?.length
+                  ? `No verified audio at ${selected.breaks.map((g) => g.startMs + "–" + g.endMs + " ms").join(", ")}. Ask for a complete recording before quoting.`
+                  : "Check the event materials before drafting: " + (selected?.status ?? "unavailable"),
+          );
+        return { draft: await ctx.onArticle(selected.session, request) };
+      }
       if (input.stage === true && slug) {
         const staged = await stageEventMaterialsForChat({
           city: ctx.city,
@@ -1198,7 +1233,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           asObject(parsedBody) && asObject(parsedBody)?.lead === undefined && summary !== title
             ? { ...(parsedBody as Record<string, unknown>), lead: summary }
             : parsedBody;
-        parsedBody = bindRecapEdition(
+        const bound = bindRecapEdition(
           source,
           withSummary,
           ctx.store?.getJob(ctx.jobId)?.deliverables ?? [],
@@ -1207,6 +1242,28 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           archiveUrl,
           blobs,
         );
+        const request = personalArticle(ctx.store?.recapTrigger(ctx.jobId));
+        if (request && bound.lang !== request.language) throw new Error("Deliver the requested article language only: " + request.language);
+        parsedBody = request?.subtitleLanguages.length
+          ? {
+              ...bound,
+              captionTracks: await translateCaptions(
+                {
+                  jobId: ctx.jobId,
+                  archived: async (lang) => {
+                    const tr = source.translations?.find((item) => normalizeArticleLang(item.lang) === lang);
+                    const bytes = tr && (await readAuthorizedHostBlob(ctx, tr.file));
+                    return bytes ? readTranslation(bytes) : undefined;
+                  },
+                  attachments: ctx.attachments ?? attachments,
+                  signal: ctx.signal,
+                  ...(ctx.callModel ? { callModel: ctx.callModel } : {}),
+                },
+                bound.captions ?? [],
+                request.subtitleLanguages,
+              ),
+            }
+          : bound;
       }
 
       const bodyRecord = asObject(parsedBody);
@@ -1453,52 +1510,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     return false;
   };
 
-  const canManageRecaps = (ctx: ToolRunContext) =>
-    ctx.bot?.trim() === RECAP_BOT &&
-    ctx.owner === ctx.city &&
-    ctx.publication?.kind !== "routine" &&
-    ctx.is?.(ctx.asker, "coordinator") === true;
-  const recapSettings = (input: Record<string, unknown>) =>
-    Object.keys(input).every((key) => key === "schedule" || key === "enabled" || key === "id") &&
-    (input.enabled === undefined || typeof input.enabled === "boolean") &&
-    (input.id === undefined || (typeof input.id === "string" && input.id.trim() !== ""));
   const saveChatRoutine = (input: Record<string, unknown>, ctx: ToolRunContext) => {
     const bot = ctx.bot?.trim();
     if (!bot) throw new Error("routine_save requires an active persistent bot session");
+    requirePersonalBotOwner(ctx.city, ctx.asker, ctx.owner, (who) => ctx.is?.(who, "coordinator") === true);
     const store = ctx.store ?? opts.store;
     if (!store) throw new Error("agent store is not configured");
     const rawSchedule = typeof input.schedule === "string" ? input.schedule.trim() || undefined : undefined;
     const enabled = input.enabled !== false;
     const id = typeof input.id === "string" ? input.id.trim() || undefined : undefined;
-    if (rawSchedule?.startsWith("after-event:")) {
-      if (!canManageRecaps(ctx)) throw new SvcFailure("deny", "Only a city coordinator can manage event recaps in a chat with Pol.");
-      if (recapDelay(rawSchedule) === undefined) throw new Error("Use after-event:<minutes> with a whole number from 0 to 1440.");
-      if (!recapSettings(input))
-        throw new Error("Event recaps cover all eligible public events. Only send schedule and enabled. Never broaden a narrower request.");
-      const existing = store.listRoutines(ctx.city, ctx.city, RECAP_BOT).find((item) => recapDelay(item.schedule) !== undefined);
-      if (id && id !== existing?.id) throw new Error("That event recap routine has changed. Check it again.");
-      if (!enabled) return existing?.enabled ? store.saveRoutine({ ...existing, enabled, now: readNow(ctx) }) : existing;
-      if (ctx.publication?.kind !== "approved") throw new SvcFailure("deny", "Event recaps require approval.");
-      return store.saveRoutine({
-        ...(existing ?? {
-          city: ctx.city,
-          owner: ctx.city,
-          bot,
-          role: ctx.role ?? "general",
-          name: "Event Recaps",
-          prompt: "Use the original language.",
-          triggerKind: "schedule",
-          timezone: "UTC",
-          plugins: [],
-        }),
-        asker: ctx.asker,
-        enabled,
-        schedule: rawSchedule,
-        now: readNow(ctx),
-      });
-    }
-    if (id && recapDelay(store.getRoutine(ctx.city, id)?.schedule) !== undefined)
-      throw new Error("Use after-event:<minutes> to change or pause event recaps.");
     const name = typeof input.name === "string" ? input.name.trim().slice(0, 120) : "";
     if (!name) throw new Error("routine_save requires a non-empty name");
     const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4000) : "";
@@ -1509,7 +1529,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     }
     const schedule = rawEvent === undefined ? (rawSchedule ?? "daily:08:00") : undefined;
     if (schedule !== undefined && !isValidRoutineScheduleString(schedule)) {
-      throw new Error("schedule must match daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM, once:<epochMs>, or after-event:<0-1440>");
+      throw new Error("schedule must match daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM or once:<epochMs>");
     }
     const rawTz = typeof input.timezone === "string" && input.timezone.trim() !== "" ? input.timezone.trim() : "UTC";
     try {
@@ -1537,18 +1557,17 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const routineSaveTool: AgentTool = {
     name: "routine_save",
-    description:
-      "Schedule or pause recurring work. For city Pol event drafts use only schedule and optional enabled. The single routine covers all eligible public events. Never widen a request for a subset. For other routines supply name and prompt.",
+    description: "Schedule or pause recurring work for this personal assistant.",
     requiresBot: true,
     parameters: {
       type: "object",
       additionalProperties: false,
       properties: {
-        name: { type: "string", description: "Required title except for after-event." },
-        prompt: { type: "string", description: "Required instructions except for after-event." },
+        name: { type: "string", description: "Required title." },
+        prompt: { type: "string", description: "Required instructions." },
         schedule: {
           type: "string",
-          description: `daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM, once:<epochMs>, or after-event:<minutes> (0–1440, default after-event:${RECAP_DEFAULT_DELAY}) for an illustrated Edited Article (bilingual en and zh-Hans) in Post drafts. Enabling and changes require review.`,
+          description: "daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM or once:<epochMs>.",
         },
         eventType: {
           type: "string",
@@ -1560,15 +1579,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         id: { type: "string", description: "Optional existing Routine identifier to update or toggle." },
       },
     },
-    needsApproval: (input, ctx) =>
-      typeof input.schedule === "string" &&
-      recapDelay(input.schedule.trim()) !== undefined &&
-      input.enabled !== false &&
-      recapSettings(input) &&
-      canManageRecaps(ctx),
+    needsApproval: false,
     async execute(input, ctx) {
       const saved = saveChatRoutine(input, ctx);
-      if (!saved) return { ok: true, enabled: false };
       return {
         ok: true,
         widget: "routine",
@@ -2101,6 +2114,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     publishCityArchiveTool,
     proposeActionsTool,
     proposeDraft,
+    ...createSandboxReads(opts),
     subagents,
     routineSaveTool,
     handoffToBotTool,

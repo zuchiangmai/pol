@@ -57,8 +57,6 @@ export function apply(ctx: Context): void {
     hooks: { demos: model.sources.state, calendar: model.sources.calendar, minute, materials },
     configure: cmds.configure,
     saveBot: cmds.saveBot,
-    grantCityPass: cmds.grantPass,
-    revokeCityPass: (bot) => cmds.revokePass({ bot }),
     open: (job, output) => cmds.open({ job, ...(output !== undefined ? { output } : {}) }),
     dispatch: (input) => cmds.dispatch({ ...input, uiLang: uiLanguage() }),
     answer: cmds.answer,

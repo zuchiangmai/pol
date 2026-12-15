@@ -14,6 +14,11 @@ export function recapSlidesHref(ref: string): string {
   return `/archive/b/${recordSlug(recapBlockId(ref), "")}`;
 }
 
+export function recapCueHref(ref: string, time: string | number): string {
+  const seconds = typeof time === "number" ? time / 1000 : time.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+  return recapSlidesHref(ref) + (Number.isFinite(seconds) && seconds >= 0 ? `?t=${seconds}` : "");
+}
+
 export function recapDelay(schedule: string | undefined): number | undefined {
   const match = /^after-event:(0|[1-9]\d{0,3})$/.exec(schedule ?? "");
   return match && Number(match[1]) <= 1440 ? Number(match[1]) : undefined;
@@ -47,6 +52,9 @@ const RecapSource = s.object({
   flips: s.optional(s.array(s.object({ t: s.int(), page: s.int() }), 5000)),
   flipEnd: s.optional(s.int()),
   transcript: s.optional(s.text(200)),
+  recording: s.optional(s.text(600)),
+  replacement: s.optional(s.object({ original: s.text(600), offsetMs: s.int() })),
+  translations: s.optional(s.array(s.object({ lang: s.string(40), file: s.string(200) }), 20)),
   audio: s.optional(s.text(200)),
   durationMs: s.optional(s.int()),
   reviewOnly: s.optional(s.boolean()),
@@ -68,7 +76,7 @@ export function recapSource(data: string): RecapSource | undefined {
     !RecapSource.is(source) ||
     !/^[0-9a-f]{32}$/.test(source.id) ||
     !source.from.length ||
-    (!source.pictures.length && !source.presentationFile)
+    (!source.pictures.length && !source.presentationFile && !(source.reviewOnly && (source.transcript || source.audio)))
   )
     return;
   if (source.durationMs !== undefined && source.durationMs <= 0) return;
@@ -103,6 +111,7 @@ export const RecapEdition = s.object({
   verbatim: s.optional(s.boolean()),
   cueTimes: s.optional(s.array(s.int(), 24_000)),
   captions: s.optional(s.array(RecapCaptionLine, 12_000)),
+  captionTracks: s.optional(s.array(s.object({ lang: s.text(35), lines: s.array(s.text(4000), 12000) }), 8)),
   slideCount: s.optional(s.int()),
   lead: s.optional(s.string(2000)),
   blocks: s.array(RecapBlock, 360),
@@ -194,6 +203,14 @@ export function readRecapEdition(raw: string, source: RecapSource, extraBlobs: r
   if (edition !== "manuscript" && hasVisuals && !images.some((b) => !b.cover)) return;
   if (edition === "manuscript" && !blocks.some((b) => b.timeLabel && (b.kind === "paragraph" || b.kind === "quote"))) return;
   if (blocks.some((b) => b.kind !== "divider" && b.kind !== "image" && !b.text?.trim())) return;
+  if (draft.captionTracks) {
+    if (
+      !draft.captions?.length ||
+      new Set(draft.captionTracks.map((track) => track.lang)).size !== draft.captionTracks.length ||
+      draft.captionTracks.some((track) => track.lines.length !== draft.captions?.length || !track.lines.every((text) => text.trim()))
+    )
+      return;
+  }
   if (draft.captions) {
     let prevT = 0;
     for (const line of draft.captions) {

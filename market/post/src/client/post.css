@@ -1780,6 +1780,15 @@
 
 .ps-substack-prose:not([data-transcript]) .tiptap [data-recording-time]::before {
   content: attr(data-recording-time);
+}
+
+.ps-substack-prose .tiptap .ps-quote-time {
+  color: var(--ps-clay);
+  text-underline-offset: 3px;
+}
+
+.ps-quote-time,
+.ps-substack-prose:not([data-transcript]) .tiptap [data-recording-time]::before {
   display: inline-block;
   padding-inline-end: 0.75em;
   color: var(--ps-ink-2);
@@ -3234,4 +3243,22 @@
   font-size: 12.5px;
   line-height: 1.48;
   color: var(--ps-ink);
+}
+
+.ps-recap-changes {
+  max-width: 648px;
+  margin: 12px auto;
+  padding: 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.ps-recap-changes summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.ps-recap-changes section {
+  margin-block: 1em;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid currentColor;
 }

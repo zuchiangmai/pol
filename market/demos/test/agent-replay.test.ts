@@ -10,7 +10,7 @@ const city = "did:zu:city";
 const me = "did:zu:coordinator";
 const now = 100_000;
 
-function device(store: Map<string, Map<string, ValueMap>>, starts: string[], disconnect = false) {
+async function device(store: Map<string, Map<string, ValueMap>>, starts: string[], disconnect = false) {
   const withDisk: typeof app = {
     ...app,
     apply(ctx) {
@@ -40,14 +40,14 @@ function device(store: Map<string, Map<string, ValueMap>>, starts: string[], dis
   };
   const dev = start(withDisk, { city, me, now, roles: ["coordinator"] });
   dev.seed(city, { type: "city/role", key: "coord", to: city, at: now - 1, body: { who: me, kind: "coordinator", ok: true } });
-  seedContent(dev, me, city);
+  await seedContent(dev);
   dev.serve("agent", async (call, input) => {
     if (call === "start") {
       starts.push(String(input.id));
       if (disconnect) throw new Error("Connection lost after acceptance");
-      return { job: "job", bot: "content", role: "editor", owner: city, state: "done" };
+      return { job: "job", bot: "content", role: "editor", owner: me, state: "done" };
     }
-    if (call === "get") return { job: "job", owner: city, bot: "content", role: "editor", state: "done", events: [], tokens: 1, steps: 1 };
+    if (call === "get") return { job: "job", owner: me, bot: "content", role: "editor", state: "done", events: [], tokens: 1, steps: 1 };
     if (call === "list") return { jobs: [] };
     return {};
   });
@@ -58,11 +58,11 @@ test("retry after losing a start response reuses its ID across reload, then a ne
   const rows = new Map<string, Map<string, ValueMap>>();
   const starts: string[] = [];
   const request = { ask: "Prepare a recap", bot: "content" };
-  const first = device(rows, starts, true);
+  const first = await device(rows, starts, true);
   await first.settle();
   expect((await first.model<DemosModel>("demos").commands.dispatch.run(request)).ok).toBe(false);
   first.dispose();
-  const resumed = device(rows, starts);
+  const resumed = await device(rows, starts);
   try {
     await resumed.settle();
     const dispatch = resumed.model<DemosModel>("demos").commands.dispatch;
@@ -79,7 +79,7 @@ test("retry after losing a start response reuses its ID across reload, then a ne
 
 test("a local success receipt cannot mask a different request with the same explicit ID", async () => {
   const starts: string[] = [];
-  const client = device(new Map(), starts);
+  const client = await device(new Map(), starts);
   try {
     await client.settle();
     const dispatch = client.model<DemosModel>("demos").commands.dispatch;
@@ -121,7 +121,7 @@ test.each([
 ] as const)("a confirmed %s refusal releases the pending slot before a new message", async (word, status, messageKey, retryable) => {
   const rows = new Map<string, Map<string, ValueMap>>();
   const starts: string[] = [];
-  const blocked = device(rows, starts);
+  const blocked = await device(rows, starts);
   blocked.serve("agent", async (call, input) => {
     if (call === "start") {
       starts.push(String(input.id));
@@ -135,7 +135,7 @@ test.each([
   expect(await dispatch.run({ ask: "A", bot: "content" })).toMatchObject({ ok: false, error: { messageKey, retryable } });
   expect([...rows.values()].flatMap((table) => [...table.keys()].filter((key) => key.startsWith("start.")))).toEqual([]);
   blocked.dispose();
-  const restored = device(rows, starts);
+  const restored = await device(rows, starts);
   try {
     await restored.settle();
     expect(starts).toHaveLength(1);
@@ -155,11 +155,11 @@ test.each([
   const rows = new Map<string, Map<string, ValueMap>>();
   const starts: string[] = [];
   const request = { ask: "A", bot: "content" };
-  const disconnected = device(rows, starts, true);
+  const disconnected = await device(rows, starts, true);
   await disconnected.settle();
   await disconnected.model<DemosModel>("demos").commands.dispatch.run(request);
   disconnected.dispose();
-  const retry = device(rows, starts);
+  const retry = await device(rows, starts);
   retry.serve("agent", async (call, input) => {
     if (call === "start") {
       starts.push(String(input.id));
@@ -171,7 +171,7 @@ test.each([
   await retry.settle();
   await retry.model<DemosModel>("demos").commands.dispatch.run(request);
   retry.dispose();
-  const restored = device(rows, starts);
+  const restored = await device(rows, starts);
   try {
     await restored.settle();
     expect(starts).toHaveLength(2);

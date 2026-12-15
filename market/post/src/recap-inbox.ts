@@ -1,23 +1,30 @@
 import {
+  hashCommandInput,
   type Infer,
   local,
-  RECAP_BOT,
   RECAP_TASK_PREFIX,
   type RecapArticleItem,
   type RecapSource,
   recapArticles,
-  recapDelay,
   recapSource,
   s,
 } from "@pol/app-kit";
 import type { ArticleBlock, PostDraft } from "./model.ts";
-import { cleanDraft, DraftStore, hydrateDraft, storedDraft } from "./pod-store.ts";
+import { cleanDraft, DraftSchema, DraftStore, hydrateDraft, storedDraft } from "./pod-store.ts";
 import type { PostCtx } from "./studio.ts";
 
 const JOB_LIMIT = 100;
 const REFRESH_MS = 30_000;
+const Verified = s.object({ verified: s.boolean() });
 const Trigger = s.object({ manual: s.boolean() });
+const Fingerprint = s.object({ title: s.text(64), lead: s.text(64), blocks: s.array(s.text(64), 360) });
 const Receipt = s.object({
+  identity: s.optional(s.text(64)),
+  version: s.optional(s.text(64)),
+  recording: s.optional(s.text(600)),
+  received: s.optional(s.int()),
+  original: s.optional(Fingerprint),
+  proposal: s.optional(DraftSchema),
   recap: s.text(64),
   job: s.text(160),
   city: s.text(600),
@@ -31,7 +38,49 @@ type Receipt = Infer<typeof Receipt>;
 type View = ReturnType<PostCtx["city"]["now"]>;
 
 export async function recapReceipts(data: PostCtx["data"]) {
-  return new Map((await Imports.list(data)).map(({ value }) => [value.recap, value]));
+  const receipts = await Imports.list(data);
+  return new Map(receipts.filter(({ key, value }) => key === `recap-${value.recap}`).map(({ value }) => [value.recap, value]));
+}
+
+export async function clearOldDeliveries(
+  ctx: PostCtx,
+  receipts: ReadonlyMap<string, Receipt>,
+  stored?: Awaited<ReturnType<typeof DraftStore.list>>,
+) {
+  const { me, did } = ctx.city.now();
+  let drafts = stored;
+  const removed = new Set<string>();
+  const cleared = new Set<string>();
+  if (!me || !did) return { removed, cleared };
+  const active = () => ctx.city.now().me === me && ctx.city.now().did === did;
+  for (const r of receipts.values()) {
+    if (r.version !== undefined || r.viewer !== me || r.city !== did || !/^[0-9a-f]{32}$/.test(r.recap)) continue;
+    if (r.owner && r.owner !== me && r.owner !== did) continue;
+    const prefix = `recap-${r.recap}-`;
+    let keep = false;
+    drafts ??= await DraftStore.list(ctx.data);
+    for (const { key, value: draft } of drafts) {
+      if (!key.startsWith(prefix) || key !== draft.id) continue;
+      if (draft.submitted || draft.withdrawn || draft.outcomes?.some((outcome) => outcome.state === "partial" || outcome.sent)) {
+        keep = true;
+        continue;
+      }
+      if (!active()) return { removed, cleared };
+      removed.add(draft.id);
+      try {
+        await ctx.data.remove(DraftStore.type, draft.id);
+      } catch {
+        keep = true;
+      }
+    }
+    if (!keep && active()) {
+      try {
+        await ctx.data.remove(Imports.type, `recap-${r.recap}`);
+        cleared.add(r.recap);
+      } catch {}
+    }
+  }
+  return { removed, cleared };
 }
 
 function visible(r: Receipt, view: View): boolean {
@@ -53,15 +102,70 @@ export function visibleDrafts(drafts: readonly PostDraft[], receipts: ReadonlyMa
   return allowed.length === drafts.length ? drafts : allowed;
 }
 
-function manualSource(data: string, pol: boolean) {
+function fingerprint(draft: PostDraft) {
+  return {
+    title: hashCommandInput({ title: draft.title }),
+    lead: hashCommandInput({ lead: draft.lead }),
+    blocks: (draft.blocks ?? []).map((block) => hashCommandInput({ block })),
+  };
+}
+
+function mergeArticle(current: PostDraft, next: PostDraft, original: Infer<typeof Fingerprint>) {
+  const before = fingerprint(current);
+  const incoming = fingerprint(next);
+  let conflict = false;
+  const takeRevision = (oldHash: string | undefined, localHash: string | undefined, newHash: string | undefined) => {
+    if (localHash === oldHash || localHash === newHash) return true;
+    if (oldHash === newHash) return false;
+    conflict = true;
+    return true;
+  };
+  const blocks =
+    before.blocks.length === original.blocks.length && incoming.blocks.length === original.blocks.length
+      ? next.blocks?.map((block, i) =>
+          takeRevision(original.blocks[i], before.blocks[i], incoming.blocks[i]) ? block : (current.blocks?.[i] ?? block),
+        )
+      : takeRevision(JSON.stringify(original.blocks), JSON.stringify(before.blocks), JSON.stringify(incoming.blocks))
+        ? next.blocks
+        : current.blocks;
+  const title = takeRevision(original.title, before.title, incoming.title) ? next.title : current.title;
+  const lead = takeRevision(original.lead, before.lead, incoming.lead) ? next.lead : current.lead;
+  const { title: _title, lead: _lead, blocks: _blocks, ...rest } = current;
+  const merged = {
+    ...rest,
+    ...(title !== undefined ? { title } : {}),
+    ...(lead !== undefined ? { lead } : {}),
+    ...(blocks ? { blocks } : {}),
+    ...(next.from ? { from: next.from } : {}),
+    updatedAt: Math.max(current.updatedAt + 1, next.updatedAt),
+  };
+  return { merged, conflict };
+}
+
+export function visibleRecordings(receipts: ReadonlyMap<string, Receipt>, view: View) {
+  return [...receipts.values()].flatMap((r) =>
+    visible(r, view) && r.recording ? [{ prefix: `recap-${r.recap}-`, ref: r.recording }] : [],
+  );
+}
+
+export function visibleRevisions(drafts: readonly PostDraft[], receipts: ReadonlyMap<string, Receipt>, view: View) {
+  return [...receipts.values()].flatMap((r) => {
+    if (!visible(r, view) || !r.proposal) return [];
+    const current = drafts.find((d) => d.id === r.proposal?.id);
+    return current && !current.withdrawn && !current.submitted && current.scheduledAt === undefined
+      ? [{ job: r.job, base: hashCommandInput({ current }), proposed: hydrateDraft(r.proposal) }]
+      : [];
+  });
+}
+
+function manualSource(data: string) {
   const source = recapSource(data);
-  if (!source || pol) return source;
+  if (!source) return undefined;
   const payload: unknown = JSON.parse(data);
   return Trigger.is(payload) && payload.manual ? source : undefined;
 }
 
 interface Expected {
-  readonly owner?: string;
   readonly bot?: string;
   readonly id?: string;
   readonly at?: number;
@@ -143,8 +247,8 @@ export function recapInbox(
 ) {
   let checked: { key: string; until: number } | undefined;
   let unrelated = new Map<string, number>();
-  let pending = false;
-  let queued: string | undefined;
+  let tail = Promise.resolve();
+  const queued = new Map<string, Promise<void>>();
 
   const receive = async (requested?: string) => {
     const view = ctx.city.now();
@@ -163,8 +267,8 @@ export function recapInbox(
     const known = new Set<string>();
     const wanted = new Map<string, Expected>();
     for (const r of opts.receipts().values()) {
-      if (r.city !== city || r.viewer !== viewer) continue;
-      if (r.pending && (r.owner === viewer || coordinator)) wanted.set(r.job, { id: r.recap, owner: r.owner ?? city });
+      if (r.city !== city || r.viewer !== viewer || r.owner !== viewer) continue;
+      if (r.pending) wanted.set(r.job, { id: r.version ?? r.recap });
       else {
         known.add(r.job);
         for (const job of r.retries ?? []) known.add(job);
@@ -172,46 +276,32 @@ export function recapInbox(
     }
     if (requested && !known.has(requested) && !wanted.has(requested)) wanted.set(requested, {});
 
-    if (scan) {
-      const scopes = coordinator ? [viewer, city] : [viewer];
-      const [lists, state] = await Promise.all([
-        Promise.all(
-          scopes.map(async (owner) => ({
-            owner,
-            result: await agent.call("list", { owner, limit: JOB_LIMIT }).catch(() => undefined),
-          })),
-        ),
-        coordinator ? agent.call("routine-list", { owner: city, bot: RECAP_BOT }).catch(() => undefined) : undefined,
-      ]);
+    if (scan && !requested) {
+      const result = await agent.call("list", { owner: viewer, limit: JOB_LIMIT }).catch(() => undefined);
       if (!current()) return;
       const unchanged = new Map<string, number>();
-      const routine = state?.routines?.find((r) => r.owner === city && r.bot === RECAP_BOT && recapDelay(r.schedule) !== undefined);
-      const last = routine?.lastStatus === "done" ? routine.lastJob : undefined;
-      if (last && !known.has(last)) wanted.set(last, { owner: city, bot: RECAP_BOT, at: Number(routine?.lastRunAt ?? ctx.clock.now()) });
-      for (const { owner, result } of lists) {
-        for (const summary of result?.jobs ?? []) {
-          if (
-            summary.owner !== owner ||
-            !summary.bot ||
-            summary.state !== "done" ||
-            summary.profile !== "writing" ||
-            !summary.deliverableCount ||
-            summary.deliverableCount < 1 ||
-            wanted.get(summary.job)?.id ||
-            known.has(summary.job)
-          )
-            continue;
-          const at = Number(summary.updatedAt);
-          if (checked?.key === key && unrelated.get(summary.job) === at) {
-            unchanged.set(summary.job, at);
-            continue;
-          }
-          const id = summary.ask.startsWith(RECAP_TASK_PREFIX) ? summary.ask.slice(RECAP_TASK_PREFIX.length).split("]", 1)[0] : undefined;
-          wanted.set(summary.job, { owner, bot: summary.bot, at, ...(id ? { id } : {}) });
+      for (const summary of result?.jobs ?? []) {
+        if (
+          summary.owner !== viewer ||
+          !summary.bot ||
+          summary.state !== "done" ||
+          summary.profile !== "writing" ||
+          !summary.deliverableCount ||
+          summary.deliverableCount < 1 ||
+          wanted.get(summary.job)?.id ||
+          known.has(summary.job)
+        )
+          continue;
+        const at = Number(summary.updatedAt);
+        if (checked?.key === key && unrelated.get(summary.job) === at) {
+          unchanged.set(summary.job, at);
+          continue;
         }
+        const id = summary.ask.startsWith(RECAP_TASK_PREFIX) ? summary.ask.slice(RECAP_TASK_PREFIX.length).split("]", 1)[0] : undefined;
+        wanted.set(summary.job, { bot: summary.bot, at, ...(id ? { id } : {}) });
       }
       unrelated = unchanged;
-      if (lists.every(({ result }) => result)) checked = { key, until: ctx.clock.now() + REFRESH_MS };
+      if (result) checked = { key, until: ctx.clock.now() + REFRESH_MS };
     }
     for (const [job, expected] of wanted) {
       if (!current()) return;
@@ -225,81 +315,198 @@ export function recapInbox(
       if (
         result.job !== job ||
         !result.bot ||
-        (owner !== viewer && !(owner === city && coordinator)) ||
-        (expected.owner && owner !== expected.owner) ||
+        owner !== viewer ||
         (expected.bot && result.bot !== expected.bot) ||
         result.state !== "done" ||
         result.tainted !== false ||
         result.profile !== "writing"
       )
         continue;
-      const source = manualSource(
-        result.events.findLast((e) => e.kind === "routine")?.data ?? "",
-        owner === city && result.bot === RECAP_BOT,
-      );
+      const trigger = result.events.findLast((e) => e.kind === "routine");
+      const source = manualSource(trigger?.data ?? "");
+      if (source?.reviewOnly) {
+        const done = result.events.findLast((e) => e.kind === "done");
+        if (!coordinator || requested !== job || !done || !trigger || Number(done.seq) <= Number(trigger.seq)) continue;
+        const proof: unknown = JSON.parse(done.data);
+        if (!Verified.is(proof) || !proof.verified) continue;
+      }
       if (!source && expected.at !== undefined) unrelated.set(job, expected.at);
       if (!source || (expected.id && source.id !== expected.id)) continue;
       const articles = recapArticles(result.deliverables ?? [], source);
       if (!articles?.length) continue;
-      const slot = `recap-${source.id}`;
-      const previous = opts.receipts().get(source.id);
-      if (previous && (previous.viewer !== viewer || previous.city !== city || (previous.pending && previous.job !== job))) continue;
-      if (previous && !previous.pending) {
+      const identity: string | undefined =
+        articles.length === 1
+          ? hashCommandInput({
+              viewer,
+              city,
+              event: source.event,
+              recording: source.replacement?.original ?? source.from[0],
+              lang: articles[0]?.lang,
+            })
+          : undefined;
+      const firstKey: string = identity && source.reviewOnly ? identity.slice(0, 32) : source.id;
+      const previous: Receipt | undefined =
+        (identity && [...opts.receipts().values()].find((r) => r.identity === identity)) || opts.receipts().get(firstKey);
+      const at = Number(result.deliverables?.at(-1)?.createdAt ?? expected.at ?? ctx.clock.now());
+      const recap = previous?.recap ?? firstKey;
+      const slot = `recap-${recap}`;
+      if (
+        previous &&
+        (previous.viewer !== viewer ||
+          previous.city !== city ||
+          (previous.owner ?? city) !== owner ||
+          (previous.pending && previous.job !== job))
+      )
+        continue;
+      const candidate = identity && articles[0] ? recapDraft({ ...source, id: recap }, articles[0], opts.seed(at), at) : undefined;
+      const changedRequest =
+        source.reviewOnly &&
+        candidate &&
+        previous?.original &&
+        hashCommandInput(fingerprint(candidate)) !== hashCommandInput(previous.original);
+      const revising =
+        previous &&
+        !previous.pending &&
+        identity &&
+        previous.identity === identity &&
+        previous.original &&
+        (previous.version !== source.id || changedRequest) &&
+        (previous.received ?? 0) <= at;
+      if (previous && !previous.pending && !revising) {
         if (!visible(previous, view)) continue;
         const linked = { ...previous, retries: [...(previous.retries ?? []), job].slice(-JOB_LIMIT) };
         await Imports.put(ctx.data, slot, linked);
         if (current()) opts.accept([], linked);
         continue;
       }
-      const receipt = { recap: source.id, city, viewer, job, owner };
-      const at = expected.at ?? ctx.clock.now();
-      const existing = new Map((await DraftStore.list(ctx.data)).map((d) => [d.key, d.value]));
+      const receipt: Receipt = {
+        recap,
+        city,
+        viewer,
+        job,
+        owner,
+        version: source.id,
+        received: at,
+        ...(source.recording ? { recording: source.recording } : {}),
+        ...(identity ? { identity } : {}),
+        ...(previous && previous.job !== job ? { retries: [...(previous.retries ?? []), previous.job].slice(-JOB_LIMIT) } : {}),
+      };
+      const existing = new Map((await DraftStore.list(ctx.data)).map((d) => [d.key, hydrateDraft(d.value)]));
       if (!current()) return;
-      const staging = { ...receipt, pending: true };
-      await Imports.put(ctx.data, slot, staging);
-      if (!current()) return;
-      opts.accept([], staging);
-      const fresh: PostDraft[] = [];
-      for (const article of articles) {
+      if (source.reviewOnly && identity) {
+        const fetched = new Set<string>();
+        let complete = true;
+        for (const block of articles[0]?.blocks ?? []) {
+          if (block.kind !== "image" || !block.cid || fetched.has(block.cid)) continue;
+          if (!current()) return;
+          const image = await ctx.files.read(block.cid).catch(() => undefined);
+          const size = source.pictures.find((p) => p.cid === block.cid)?.size ?? block.size;
+          if (!image?.byteLength || (size !== undefined && size !== image.byteLength)) {
+            complete = false;
+            break;
+          }
+          fetched.add(block.cid);
+        }
         if (!current()) return;
-        const draft = recapDraft(source, article, opts.seed(at), at);
+        if (!complete) {
+          checked = undefined;
+          continue;
+        }
+      }
+      if (!revising) {
+        const staging = { ...receipt, pending: true };
+        await Imports.put(ctx.data, slot, staging);
+        if (!current()) return;
+        opts.accept([], staging);
+      }
+      const fresh: PostDraft[] = [];
+      let confirmed = receipt;
+      for (const article of articles) {
+        const draft = candidate ?? recapDraft({ ...source, id: recap }, article, opts.seed(at), at);
+        if (identity) confirmed = { ...confirmed, original: fingerprint(draft) };
         const stored = existing.get(draft.id);
-        if (!stored) await DraftStore.put(ctx.data, draft.id, storedDraft(draft));
-        fresh.push(stored ? hydrateDraft(stored) : draft);
+        let next = stored ?? draft;
+        if (revising && previous?.original) {
+          if (!stored || stored.withdrawn || stored.submitted || stored.scheduledAt !== undefined || stored.outcomes?.length) continue;
+          const live = opts.drafts().find((d) => d.id === draft.id);
+          if (!live || hashCommandInput({ live }) !== hashCommandInput({ live: stored })) throw new Error("Draft changed. Try again.");
+          const { merged, conflict } = mergeArticle(stored, draft, previous.original);
+          if (conflict || previous.proposal) confirmed = { ...confirmed, proposal: storedDraft(merged) };
+          else next = merged;
+        }
+        if (!current()) return;
+        if (next !== stored) await DraftStore.put(ctx.data, next.id, storedDraft(next));
+        const saved = (await DraftStore.list(ctx.data)).find((d) => d.key === next.id);
+        if (!saved || hashCommandInput(fingerprint(hydrateDraft(saved.value))) !== hashCommandInput(fingerprint(next)))
+          throw new Error("Draft readback failed.");
+        fresh.push(hydrateDraft(saved.value));
       }
       if (!current()) return;
-      await Imports.put(ctx.data, slot, receipt);
+      await Imports.put(ctx.data, slot, confirmed);
       if (!current()) return;
-      opts.accept(fresh, receipt);
+      opts.accept(fresh, confirmed);
     }
   };
 
   const start = (job?: string) => {
-    if (!opts.active()) return;
-    if (pending) {
-      if (job) queued = job;
-      return;
-    }
-    pending = true;
-    void receive(job)
+    const key = job ?? "";
+    const running = queued.get(key);
+    if (running) return running;
+    const op = tail
+      .then(() => (opts.active() ? receive(job) : undefined))
       .catch(() => {
         checked = undefined;
       })
       .finally(() => {
-        pending = false;
-        if (!queued) return;
-        const next = queued;
-        queued = undefined;
-        start(next);
+        queued.delete(key);
       });
+    queued.set(key, op);
+    tail = op;
+    return op;
   };
-  return async (job?: string, edition?: string): Promise<{ draftId?: string }> => {
+  return async (
+    job?: string,
+    edition?: string,
+    wait = false,
+    decision?: { choice: "keep" | "apply"; base: string },
+  ): Promise<{ draftId?: string }> => {
     await opts.ready;
     if (!opts.active()) return {};
     const view = ctx.city.now();
-    const match = job && [...opts.receipts().values()].find((r) => visible(r, view) && (r.job === job || r.retries?.includes(job)));
-    start(match ? undefined : job);
-    if (!match) return {};
+    const lookup = () => job && [...opts.receipts().values()].find((r) => visible(r, view) && (r.job === job || r.retries?.includes(job)));
+    let match = lookup();
+    if (!decision) {
+      const pending = match ? undefined : start(job);
+      if (wait && job && !match) {
+        await pending;
+        match = lookup();
+      }
+    }
+    if (!match || !opts.active() || !visible(match, ctx.city.now())) return {};
+    if (decision) {
+      const { proposal, ...resolved } = match;
+      const current = opts.drafts().find((d) => d.id === proposal?.id);
+      if (
+        !proposal ||
+        match.job !== job ||
+        !current ||
+        current.submitted ||
+        current.withdrawn ||
+        current.scheduledAt !== undefined ||
+        current.outcomes?.length ||
+        hashCommandInput({ current }) !== decision.base
+      )
+        throw new Error("Review the current draft first.");
+      const fresh: PostDraft[] = [];
+      if (decision.choice === "apply") {
+        const draft = hydrateDraft(proposal);
+        await DraftStore.put(ctx.data, draft.id, proposal);
+        fresh.push(draft);
+      }
+      if (!opts.active() || !visible(match, ctx.city.now())) return {};
+      await Imports.put(ctx.data, `recap-${match.recap}`, resolved);
+      if (opts.active() && visible(match, ctx.city.now())) opts.accept(fresh, resolved);
+    }
     const prefix = `recap-${match.recap}-`;
     const draft = (suffix: string) => opts.drafts().find((d) => d.id === `${prefix}${suffix}` && !d.withdrawn);
     const anyMatch = opts.drafts().find((d) => d.id.startsWith(prefix) && !d.withdrawn);

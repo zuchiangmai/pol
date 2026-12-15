@@ -26,7 +26,7 @@ function task(state: string, eventData = '{"tool":"write","memorySynced":true,"r
   return {
     job: "job",
     bot: "pol",
-    owner: city,
+    owner: me,
     role: "general",
     state,
     steps: 1,
@@ -49,8 +49,8 @@ async function setup(service?: FakeService, saved: readonly { key: string; value
     },
     { me, city: owner, roles: ["coordinator"], ...(service && { services: { agent: service } }) },
   );
-  seedContent(device, me, owner);
   await device.settle();
+  await seedContent(device);
   const model = device.model<DemosModel>("demos");
   await model.commands.status.run({});
   const state = () => model.sources.state.getSnapshot();
@@ -127,7 +127,7 @@ test("a memory result updates a running chat before the final reply", async () =
   const app = await setup(
     agent(async (call) => {
       if (call === "memory-list") return { memories: gets ? [memory("pol", "Short headings")] : [] };
-      if (call === "start") return { job: "job", bot: "pol", owner: city, role: "general", state: "running" };
+      if (call === "start") return { job: "job", bot: "pol", owner: me, role: "general", state: "running" };
       if (call === "get") {
         if (++gets === 1) return task("running");
         await finish.promise;
@@ -147,7 +147,7 @@ test("a memory result updates a running chat before the final reply", async () =
 });
 
 test("a server snapshot hides an unmatched legacy memory without erasing a possible offline edit", async () => {
-  const saved = [{ key: "style", value: memory("pol", "Old note") }];
+  const saved = [{ key: "style", value: { ...memory("pol", "Old note"), owner: me } }];
   const app = await setup(
     agent(async () => ({ memories: [] })),
     saved,
@@ -166,7 +166,7 @@ test("legacy offline memory survives the first successful sync and can still be 
   const id = "mem_0123456789";
   const app = await setup(
     agent(async () => ({ memories: [] })),
-    [{ key: id, value: memory("pol", "Offline note", id) }],
+    [{ key: id, value: { ...memory("pol", "Offline note", id), owner: me } }],
   );
   await app.commands.memories.run({});
   expect(app.texts()).toEqual(["Offline note"]);
@@ -176,7 +176,7 @@ test("legacy offline memory survives the first successful sync and can still be 
 });
 
 test("remote deletion clears the offline copy, while failed reads and local-only notes survive", async () => {
-  const offline = await setup(undefined, [{ key: "old", value: memory("pol", "Legacy note", "old") }]);
+  const offline = await setup(undefined, [{ key: "old", value: { ...memory("pol", "Legacy note", "old"), owner: me } }]);
   expect(offline.texts()).toEqual(["Legacy note"]);
   await offline.commands.saveMemory.run({ bot: "pol", id: "local", text: "Offline note" });
   const stored = await offline.rows();
@@ -234,4 +234,14 @@ test.each(["save", "delete", "refresh"])("a delayed memory list cannot undo a ne
   expect(reopened.texts()).toEqual(expected);
   app.device.dispose();
   reopened.device.dispose();
+});
+
+test("ownerless and public memories never move into an individual account", async () => {
+  const app = await setup(undefined, [
+    { key: "old", value: memory("pol", "Legacy note", "old") },
+    { key: "shared", value: { ...memory("pol", "Shared", "shared"), owner: city } },
+  ]);
+  expect(app.texts()).toEqual([]);
+  expect((await app.rows()).map((row) => row.key)).toEqual(["old"]);
+  app.device.dispose();
 });

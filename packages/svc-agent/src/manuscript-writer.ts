@@ -17,7 +17,6 @@ import {
   Materials,
   parseHeld,
   readTranscript,
-  recapDelay,
   resolveCityRef,
   Takes,
   type TranscriptSeg,
@@ -331,9 +330,7 @@ export class ManuscriptWriterScheduler {
     const v02 = v02FromHeld(held, this.city);
     const visibleDecks = archiveDecksFromHeld(held, view, v02).filter((d) => d.body.private !== true);
     if (!visibleDecks.length) return 0;
-    const hasActiveRecapRoutine = this.store
-      .listRoutines(this.city, this.city)
-      .some((r) => r.enabled && recapDelay(r.schedule) !== undefined);
+    const excludeEventDecks = this.store.excludesEventDecks(this.city);
     const byChrono = <T extends { readonly at: number; readonly cid: string }>(a: T, b: T): number =>
       a.at - b.at || compareCid(a.cid, b.cid);
     const chronoFlips = [...parseHeld(held, DeckFlips, this.city)].sort(byChrono);
@@ -364,7 +361,7 @@ export class ManuscriptWriterScheduler {
         articleVersion !== storage.catalog.version(this.city, "arc/article")
       )
         break;
-      if (deck.body.event && hasActiveRecapRoutine) continue;
+      if (deck.body.event && excludeEventDecks) continue;
       const deckRef = `${deck.by}~${deck.key}`;
       const resolvedRef = `${resolveCityDid(view, deck.by)}~${deck.key}`;
       const takeRef = deck.body.take ? v02.here(deck.body.take) : undefined;

@@ -13,6 +13,8 @@ import {
 import { parseCheckpointList, parseDeliverableList, parsePending, parsePlanList, parseQuestion } from "./storage.ts";
 
 export interface RemoteAgentGetPayload {
+  readonly profile?: string;
+  readonly job?: string;
   readonly bot?: string;
   readonly owner?: string;
   readonly role?: string;
@@ -175,6 +177,7 @@ export function mergeListedJobSummary(params: {
 
   return {
     job: j.job,
+    ...(j.state === "done" && existing?.postDraftId ? { postDraftId: existing.postDraftId } : {}),
     bot,
     owner,
     scope,

@@ -1,10 +1,8 @@
 import type { start } from "@pol/app-kit/testing";
-
-export function seedContent(device: ReturnType<typeof start>, me: string, city: string) {
-  device.seed(me, {
-    type: "demos/bot",
-    key: "content",
-    to: city,
-    body: { id: "content", name: "Content", icon: "stylus:terracotta", role: "editor", prompt: "", plugins: [] },
-  });
+import type { DemosModel } from "../src/model.ts";
+export async function seedContent(device: ReturnType<typeof start>) {
+  const { commands } = device.model<DemosModel>("demos");
+  const saved = await commands.saveBot.run({ id: "content", name: "Content", icon: "stylus:terracotta", prompt: "", plugins: [] });
+  if (!saved.ok) throw new Error(saved.error.messageKey);
+  await commands.configure.run({ bot: "pol" });
 }

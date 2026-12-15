@@ -61,7 +61,7 @@ function plan(step: number) {
   return [action(step, "deliver_draft", { kind: "post_article", title, summary: title, body: { title, blocks } })];
 }
 
-test("a city bot finishes three personal drafts after a fallback, a remount and a month boundary, with one bill per attempt", async () => {
+test("a personal bot finishes three drafts after a fallback, a remount and a month boundary, with one bill per attempt", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2026, 11, 28, 2));
   onTestFinished(() => {
@@ -180,7 +180,7 @@ test("a city bot finishes three personal drafts after a fallback, a remount and 
   const request = {
     bot: "content",
     continueBot: true,
-    owner: city,
+    owner: asker,
     role: "editor",
     id: "request-a",
     ask: "从最近的演讲里选三场，写成图文稿，附出处，先给我审",

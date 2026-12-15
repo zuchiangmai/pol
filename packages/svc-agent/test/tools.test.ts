@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineCommands, s } from "@pol/app-kit";
@@ -13,9 +14,9 @@ import { BOT_SKILL_DIR, botSkill } from "../src/bot-skills.ts";
 import { editorialInstructions, editorialSkills } from "../src/editorial-skills.ts";
 import { bridgePolToolsToDurable } from "../src/pi-extensions.ts";
 import { type ClassifiedRecordScope, classifyRecordScope, type RecordScopeInput } from "../src/record-scope.ts";
-import { buildSystemPrompt, recapRoutineContext } from "../src/roles.ts";
+import { buildSystemPrompt } from "../src/roles.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/runner.ts";
-import type { ExeDevSandboxOptions } from "../src/sandbox.ts";
+import type { ExeDevSandboxOptions, SandboxExecRequest } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, resolveWorkspacePath, ToolRegistry } from "../src/tools.ts";
@@ -82,10 +83,11 @@ function makeFullHarness(
   script: (req: AgentChatRequest) => Promise<AgentChatAnswer> | AgentChatAnswer,
   opts?: {
     readonly sandbox?: Partial<ExeDevSandboxOptions>;
+    readonly piBinDir?: string;
     readonly services?: Services;
   },
 ) {
-  const vm = createPiVm(join(dir, "vms"));
+  const vm = createPiVm(join(dir, "vms"), opts?.piBinDir ? { piBinDir: opts.piBinDir } : {});
   const sandbox = vm.sandbox(opts?.sandbox ?? {});
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
@@ -119,7 +121,7 @@ function makeFullHarness(
     completer,
     meter,
     getSandbox: () => sandbox,
-    getPublicGateUrl: vm.getPublicGateUrl,
+    getPublicGateUrl: opts?.piBinDir ? () => undefined : vm.getPublicGateUrl,
     is: (asker, who) => who === "anyone" || asker === ALICE || asker === BOB,
     now: () => 10_000,
   });
@@ -159,6 +161,9 @@ const HOST_TOOLS = [
   "publish_city_archive",
   "propose_actions",
   "propose_draft",
+  "apps",
+  "describe",
+  "call",
   "subagents",
 ];
 const BOT_TOOLS = ["routine_save", "handoff_to_bot"];
@@ -204,7 +209,7 @@ test("the article brief controls presentation without changing the shared skills
   expect(JSON.stringify(editorialSkills)).toBe(before);
 });
 
-test("an eligible custom city bot can read the shared editorial skills and save its own SKILL.md procedure", async () => {
+test("an eligible custom personal bot can read the shared editorial skills and save its own SKILL.md procedure", async () => {
   const template = editorialSkills.find((skill) => skill.name === "event-recap");
   if (!template) throw new Error("Expected event-recap");
   const bot = "community-editor";
@@ -222,7 +227,7 @@ test("an eligible custom city bot can read the shared editorial skills and save 
   ].join("\n");
   const h = writeToolHarness({ path: `${BOT_SKILL_DIR}/custom-event-recap/SKILL.md`, content: customDoc });
   try {
-    const started = await h.provider.call("start", { ask: "Keep the event recap method.", bot, owner: CITY, plugins: ["archive"] }, user);
+    const started = await h.provider.call("start", { ask: "Keep the event recap method.", bot, owner: ALICE, plugins: ["archive"] }, user);
     const job = String(started.job);
     await h.runner.drain();
     const workspace = h.vm.vmDirs.values().next().value?.workspace;
@@ -241,19 +246,19 @@ test("an eligible custom city bot can read the shared editorial skills and save 
       expect(botSkill({ ...skill })).toEqual(skill);
     }
     expect(h.store.getJob(job)?.state).toBe("done");
-    const saved = h.store.listMemories(CITY, CITY, bot);
+    const saved = h.store.listMemories(CITY, ALICE, bot);
     expect(saved).toHaveLength(1);
     expect(saved[0]?.id).toBe("skill:custom-event-recap");
     const customPath = `${BOT_SKILL_DIR}/custom-event-recap/SKILL.md`;
     const copyText = readFileSync(join(workspace, customPath), "utf8");
     for (const step of template.steps) expect(copyText).toContain(step);
-    await h.provider.call("start", { ask: "Check this talk.", bot, owner: CITY, plugins: ["archive"] }, user);
+    await h.provider.call("start", { ask: "Check this talk.", bot, owner: ALICE, plugins: ["archive"] }, user);
     await h.runner.drain();
     expect(JSON.stringify(h.requests.at(-1)?.messages[0])).not.toContain(template.steps[0]);
     const workspaces = [...h.vm.vmDirs.values()];
     expect(workspaces).toHaveLength(2);
     for (const vm of workspaces) expect(readFileSync(join(vm.workspace, customPath), "utf8")).toEqual(copyText);
-    expect(h.store.listMemories(CITY, ALICE, bot)).toEqual([]);
+    expect(h.store.listMemories(CITY, CITY, bot)).toEqual([]);
     expect(h.store.listMemories(CITY, CITY, "pol")).toEqual([]);
     expect(h.store.listRoutines(CITY, CITY, bot)).toEqual([]);
   } finally {
@@ -273,14 +278,14 @@ test("invalid SKILL.md slugs, missing frontmatter, or disable-model-invocation d
     },
   );
   try {
-    const started = await h.provider.call("start", { ask: "Review the method.", bot, owner: CITY, plugins: ["archive"] }, user);
+    const started = await h.provider.call("start", { ask: "Review the method.", bot, owner: ALICE, plugins: ["archive"] }, user);
     const job = String(started.job);
     await h.runner.drain();
     expect(JSON.stringify(h.requests[1]?.messages)).toContain("lowercase");
     expect(JSON.stringify(h.requests[2]?.messages)).toContain("YAML frontmatter");
     expect(JSON.stringify(h.requests[3]?.messages)).toContain("disable-model-invocation");
     expect(h.store.getJob(job)?.state).toBe("done");
-    expect(h.store.listMemories(CITY, CITY, bot)).toEqual([]);
+    expect(h.store.listMemories(CITY, ALICE, bot)).toEqual([]);
     expect(h.store.listBotSkillFiles(CITY, CITY, bot)).toEqual([]);
     expect(h.store.listRoutines(CITY, CITY, bot)).toEqual([]);
   } finally {
@@ -289,10 +294,9 @@ test("invalid SKILL.md slugs, missing frontmatter, or disable-model-invocation d
 }, 30_000);
 
 test.each([
-  { owner: ALICE, plugins: ["archive"], uses: ["records", "blobs"] },
-  { owner: CITY, plugins: [], uses: ["records", "blobs"] },
-  { owner: CITY, plugins: ["archive"], uses: ["records"] },
-  { owner: CITY, plugins: ["archive"], uses: ["blobs"] },
+  { owner: ALICE, plugins: [], uses: ["records", "blobs"] },
+  { owner: ALICE, plugins: ["archive"], uses: ["records"] },
+  { owner: ALICE, plugins: ["archive"], uses: ["blobs"] },
 ])(
   "shared editorial skills are not staged in ineligible scope $owner / $plugins / $uses",
   async (scope) => {
@@ -311,114 +315,11 @@ test.each([
   30_000,
 );
 
-test("revising a pending event routine rejects the first schedule and requires an independent second review", async () => {
-  let calls = 0;
-  const requests: string[] = [];
-  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-event-change-")), (req) => {
-    const result = { model: "mock-model", tokens: 20, cut: false };
-    requests.push(JSON.stringify(req.messages));
-    calls++;
-    if (calls > 2) return { ...result, text: "The new time is saved." };
-    const args = { schedule: calls === 1 ? "after-event:30" : "after-event:60" };
-    return {
-      ...result,
-      text: "",
-      calls: [{ id: `schedule-${calls}`, type: "function", function: { name: "routine_save", arguments: JSON.stringify(args) } }],
-    };
-  });
-  const user = { asker: ALICE, to: CITY };
-  const routines = () => h.store.listRoutines(CITY, CITY, "pol");
-  try {
-    const started = await h.provider.call("start", { ask: "Prepare drafts after every event.", bot: "pol", owner: CITY }, user);
-    const job = String(started.job);
-    await h.runner.drain();
-    const request = { job, callId: "schedule-1", allow: true };
-    expect(h.store.getJob(job)?.pending?.callId).toBe("schedule-1");
-    await expect(h.provider.call("approve", request, { asker: BOB, to: CITY })).rejects.toThrow();
-    await expect(h.provider.call("approve", { ...request, input: JSON.stringify({ schedule: "after-event:60" }) }, user)).rejects.toThrow(
-      /review/i,
-    );
-    const revision = "改成一小时后。";
-    await h.provider.call("approve", { ...request, allow: false, input: JSON.stringify({ revision }) }, user);
-    await h.runner.drain();
-    expect(requests[1]).toContain(revision);
-    const revised = h.store.eventsAfter(job, 0).find((event) => event.kind === "approval_res");
-    expect(JSON.parse(revised?.data ?? "{}")).toMatchObject({ callId: request.callId, allow: false, revised: true });
-    expect(
-      h.store
-        .eventsAfter(job, 0)
-        .filter((e) => e.kind === "user")
-        .map((e) => JSON.parse(e.data).text),
-    ).toContain(revision);
-    expect(routines()).toEqual([]);
-    expect(h.store.getJob(job)?.pending?.callId).toBe("schedule-2");
-    await expect(h.provider.call("approve", request, user)).rejects.toThrow();
-    await h.provider.call("approve", { ...request, callId: "schedule-2" }, user);
-    await h.runner.drain();
-    expect(routines()).toMatchObject([{ enabled: true, schedule: "after-event:60", asker: ALICE }]);
-    expect(h.store.getJob(job)?.state).toBe("done");
-    expect(requests.at(-1)).toContain("on with schedule after-event:60");
-  } finally {
-    await h.cleanup();
-  }
-}, 30_000);
-
-test("city Pol waits for approval before starting or rescheduling event drafts and pauses the same routine in chat", async () => {
-  let next: { id: string; schedule: string; enabled?: boolean } | undefined = { id: "first", schedule: "after-event:30" };
-  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-event-chat-")), () => {
-    const reply = { model: "mock-model", tokens: 20, cut: false };
-    if (!next) return { ...reply, text: "Done" };
-    const { id, ...args } = next;
-    next = undefined;
-    return { ...reply, text: "", calls: [{ id, type: "function", function: { name: "routine_save", arguments: JSON.stringify(args) } }] };
-  });
-  const user = { asker: ALICE, to: CITY };
-  const routines = () => h.store.listRoutines(CITY, CITY, "pol");
-  try {
-    const start = await h.provider.call("start", { ask: "Prepare drafts for every public event.", bot: "pol", owner: CITY }, user);
-    const job = String(start.job);
-    const review = async (callId: string, schedule: string, allow: boolean) => {
-      const pending = h.store.getJob(job)?.pending;
-      expect(pending).toMatchObject({ tool: "routine_save", callId });
-      expect(JSON.parse(pending?.input ?? "{}")).toEqual({ schedule });
-      await h.provider.call("approve", { job, callId, allow }, user);
-      await h.runner.drain();
-      const reviewed = h.store.getJob(job);
-      expect(reviewed?.state, reviewed?.stopReason ?? reviewed?.error).toBe("done");
-    };
-    await h.runner.drain();
-    expect(routines()).toEqual([]);
-    await review("first", "after-event:30", false);
-    expect(routines()).toEqual([]);
-    next = { id: "enable", schedule: "after-event:30" };
-    await h.provider.call("say", { job, text: "Start after each event." }, user);
-    await h.runner.drain();
-    expect(routines()).toEqual([]);
-    await review("enable", "after-event:30", true);
-    const initial = routines()[0];
-    expect(initial).toMatchObject({ enabled: true, schedule: "after-event:30", asker: ALICE, plugins: [] });
-    next = { id: "delay", schedule: "after-event:60" };
-    await h.provider.call("say", { job, text: "Make it an hour." }, user);
-    await h.runner.drain();
-    expect(routines()).toEqual([initial]);
-    await review("delay", "after-event:60", true);
-    expect(routines()).toMatchObject([{ ...initial, schedule: "after-event:60" }]);
-    next = { id: "pause", schedule: "after-event:30", enabled: false };
-    await h.provider.call("say", { job, text: "暂停每场活动后自动整理图文稿。" }, user);
-    await h.runner.drain();
-    expect(h.store.getJob(job)?.state).toBe("done");
-    expect(routines()).toMatchObject([{ ...initial, enabled: false, schedule: "after-event:60" }]);
-    expect(recapRoutineContext(h.store, CITY, { owner: CITY, bot: "pol" })).toContain("paused with schedule after-event:60");
-  } finally {
-    await h.cleanup();
-  }
-}, 30_000);
-
-test("event schedules cannot widen a request or overwrite an existing routine through a different trigger", async () => {
+test("neither chat nor prior approval enables legacy event triggers or edits a city routine", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-event-routine-"));
   const store = new AgentStore(agentDbPath(dir));
   const tool = createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000, store }).find((t) => t.name === "routine_save");
-  if (!tool || typeof tool.needsApproval !== "function") throw new Error("Missing routine review");
+  if (!tool) throw new Error("Missing routine_save");
   const ctx = {
     city: CITY,
     owner: CITY,
@@ -432,19 +333,17 @@ test("event schedules cannot widen a request or overwrite an existing routine th
   const schedule = { schedule: "after-event:30" };
   const approved = { ...ctx, publication: { kind: "approved" as const, callId: "a" } };
   try {
-    expect(recapRoutineContext(store, CITY, ctx)).toContain("off");
+    expect(buildSystemPrompt(ctx)).not.toContain("after-event:");
     const runsInBackground = { ...ctx, publication: { kind: "routine" as const, callId: "a" } };
-    for (const other of [{ ...ctx, bot: "content" }, { ...ctx, owner: ALICE }, { ...ctx, asker: BOB }, runsInBackground]) {
-      expect(tool.needsApproval(schedule, other)).toBe(false);
-      await expect(tool.execute(schedule, other)).rejects.toThrow(/coordinator/i);
+    for (const other of [ctx, approved, { ...ctx, bot: "content" }, { ...ctx, owner: BOB }, { ...ctx, asker: BOB }, runsInBackground]) {
+      await expect(tool.execute(schedule, other)).rejects.toMatchObject({ word: "deny" });
+      await expect(tool.execute({ ...schedule, enabled: false }, other)).rejects.toMatchObject({ word: "deny" });
     }
-    for (const extra of [{ prompt: "Only my events" }, { organizer: ALICE }, { eventType: "ev/event" }, { enabled: "false" }]) {
-      expect(tool.needsApproval({ ...schedule, ...extra }, ctx)).toBe(false);
-      await expect(tool.execute({ ...schedule, ...extra }, ctx)).rejects.toThrow(/all eligible/i);
-    }
-    await expect(tool.execute(schedule, ctx)).rejects.toThrow(/approval/i);
-    await tool.execute({ ...schedule, enabled: false }, ctx);
+    const personal = { ...ctx, owner: ALICE };
+    await expect(tool.execute({ ...schedule, name: "Events", prompt: "Write" }, personal)).rejects.toThrow(/schedule/);
+    await expect(tool.execute({ ...schedule, name: "Events", prompt: "Write" }, { ...approved, owner: ALICE })).rejects.toThrow(/schedule/);
     expect(store.listRoutines(CITY, CITY)).toEqual([]);
+    expect(store.listRoutines(CITY, ALICE)).toEqual([]);
     const existing = store.saveRoutine({
       city: CITY,
       owner: CITY,
@@ -459,23 +358,11 @@ test("event schedules cannot widen a request or overwrite an existing routine th
       now: 20,
     });
     const regular = { id: existing.id, name: "Calendar", prompt: "Check for changes.", schedule: "daily:08:00" };
-    expect(recapRoutineContext(store, CITY, ctx)).toContain("after-event:45");
-    expect(recapRoutineContext(store, CITY, { owner: ALICE, bot: "pol" })).toBe("");
-    expect(recapRoutineContext(store, CITY, { owner: CITY, bot: "content" })).toBe("");
-    await expect(tool.execute(regular, ctx)).rejects.toThrow(/event recap/i);
-    await expect(tool.execute({ ...schedule, id: "unrelated" }, approved)).rejects.toThrow(/event recap/i);
+    await expect(tool.execute(regular, ctx)).rejects.toMatchObject({ word: "deny" });
+    await expect(tool.execute(regular, personal)).rejects.toThrow();
     expect(store.listRoutines(CITY, CITY)).toEqual([existing]);
-    await tool.execute(schedule, approved);
-    expect(store.listRoutines(CITY, CITY)).toMatchObject([
-      {
-        id: existing.id,
-        name: existing.name,
-        prompt: existing.prompt,
-        role: existing.role,
-        schedule: schedule.schedule,
-        createdAt: existing.createdAt,
-      },
-    ]);
+    await tool.execute({ name: regular.name, prompt: regular.prompt, schedule: regular.schedule }, personal);
+    expect(store.listRoutines(CITY, ALICE)).toMatchObject([{ owner: ALICE, schedule: regular.schedule }]);
   } finally {
     store.close();
     rmSync(dir, { recursive: true, force: true });
@@ -562,6 +449,190 @@ test("registration accepts shared command contracts, rejects collisions and abor
   }
 });
 
+test("public reads pass only the granted app scope and keep incomplete sync and original links", async () => {
+  const requests: SandboxExecRequest[] = [];
+  const citySite = "https://city.test";
+  const result = { ok: true, data: { items: [{ href: "/events/one" }] }, sync: { settled: false } };
+  const call = createBuiltinTools({
+    getSandbox: () => ({
+      name: "test",
+      async exec(req) {
+        requests.push(req);
+        return { stdout: JSON.stringify(result), stderr: "", exitCode: 0 };
+      },
+    }),
+    sandboxTimeoutMs: Config({}).sandboxTimeoutMs,
+  }).find((entry) => entry.name === "call");
+  if (!call) throw new Error("Expected the compact call tool.");
+  const ctx = {
+    city: CITY,
+    citySite,
+    asker: ALICE,
+    owner: CITY,
+    holder: BOB,
+    cap: "test-cap",
+    jobId: "session",
+    allowedPlugins: ["events", "*", "events"],
+    signal: new AbortController().signal,
+  };
+  const args = { tool: "events.list" };
+  await expect(call.execute(args, ctx)).resolves.toEqual(result);
+  await expect(call.execute(args, { ...ctx, allowedTools: new Set<string>() })).rejects.toThrow("disabled");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.sessionId).toBe(ctx.jobId);
+  expect(requests[0]?.env).toEqual({
+    POL_MCP_REQUEST: JSON.stringify({ scope: { apps: ["events"], site: citySite }, params: { name: "pol.call", arguments: args } }),
+  });
+});
+
+test("Pi runs compact MCP in the job VM and rechecks the installed CLI and read grants on reuse", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-mcp-"));
+  const repo = join(import.meta.dirname, "../../..");
+  symlinkSync(join(repo, "deploy/agent-vm/bin/pol-mcp-read"), join(dir, "pol-mcp-read"));
+  const log = join(dir, "processes");
+  const cli = join(dir, "pol");
+  writeFileSync(cli, `#!/bin/sh\necho "$1" >> "${log}"\nexec node "${repo}/apps/cli/bin/pol.mjs" "$@"\n`, { mode: 0o755 });
+  const requests: AgentChatRequest[] = [];
+  const steps: [string, object][] = [];
+  const h = makeFullHarness(
+    dir,
+    (req) => {
+      requests.push(req);
+      const next = steps.shift();
+      if (!next) return complete;
+      const [name, args] = next;
+      return {
+        ...complete,
+        text: "",
+        calls: [{ id: `mcp-${requests.length}`, type: "function", function: { name: `pol_${name}`, arguments: JSON.stringify(args) } }],
+      };
+    },
+    { piBinDir: dir },
+  );
+  const run = async (plugins: string[], ...calls: [string, object][]) => {
+    steps.push(...calls);
+    const before = requests.length;
+    const { job } = await h.provider.call(
+      "start",
+      {
+        ask: "Look up public events",
+        bot: "helper",
+        continueBot: true,
+        uses: ["records"],
+        plugins,
+      },
+      calendarCaller,
+    );
+    await h.runner.drain();
+    expect(h.store.getJob(String(job))?.state).toBe("done");
+    return requests.slice(before);
+  };
+  const output = (req?: AgentChatRequest) => req?.messages.filter((m) => m.role === "tool").at(-1)?.content;
+  const calls = (flag: string) =>
+    readFileSync(log, "utf8")
+      .split("\n")
+      .filter((s) => s === flag).length;
+  try {
+    const first = await run(
+      ["events"],
+      ["apps", {}],
+      ["describe", { app: "events", command: "list" }],
+      ["call", { tool: "events.list" }],
+      ["call", { tool: "events.list" }],
+      ["call", { tool: "events.create" }],
+    );
+    expect(first[0]?.tools?.map((t) => t.function.name)).toEqual(expect.arrayContaining(["pol_apps", "pol_describe", "pol_call"]));
+    expect(output(first[1])).toContain('"app":"events"');
+    expect(output(first[1])).not.toContain('"app":"post"');
+    expect(output(first[2])).toContain('"name":"events.list"');
+    for (const result of first.slice(3, 5)) expect(output(result)).toContain('"items":[]');
+    expect(output(first[5])).toContain("forbidden");
+    expect(calls("mcp")).toBe(1);
+    const versions = calls("--version");
+    expect(versions).toBeGreaterThan(0);
+    const next = await run(["archive"], ["apps", {}], ["call", { tool: "events.list" }]);
+    expect(output(next[1])).toContain('"app":"archive"');
+    expect(output(next[1])).not.toContain('"app":"events"');
+    expect(output(next[2])).toContain("forbidden");
+    expect(calls("mcp")).toBe(2);
+    expect(calls("--version")).toBeGreaterThan(versions);
+    expect(h.vm.createdVms).toHaveLength(1);
+    const none = await run([]);
+    expect(JSON.stringify(none[0]?.tools)).not.toMatch(/"pol_(apps|describe|call)"/);
+    writeFileSync(cli, "#!/bin/sh\nexit 0\n");
+    const empty = await run(["archive"], ["apps", {}]);
+    expect(output(empty[1])).toMatch(/CLI.+unavailable/);
+  } finally {
+    for (const { tmp } of h.vm.vmDirs.values()) {
+      execFileSync(join(dir, "pol-mcp-read"), ["--stop"], { env: { PATH: process.env.PATH, HOME: tmp } });
+    }
+    await h.cleanup();
+  }
+}, 40_000);
+
+test("a legacy VM without the helper can reuse its existing CLI for scoped public reads", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-legacy-mcp-"));
+  const repo = join(import.meta.dirname, "../../..");
+  const helper = join(repo, "deploy/agent-vm/bin/pol-mcp-read");
+  const log = join(dir, "processes");
+  const cli = join(dir, "pol");
+  writeFileSync(cli, `#!/bin/sh\necho "$1" >> "${log}"\nexec node "${repo}/apps/cli/bin/pol.mjs" "$@"\n`, { mode: 0o755 });
+  const vm = createPiVm(join(dir, "vms"), { piBinDir: dir });
+  const sandbox = vm.sandbox();
+  const call = createBuiltinTools({ getSandbox: () => sandbox, sandboxTimeoutMs: Config({}).sandboxTimeoutMs }).find(
+    (entry) => entry.name === "call",
+  );
+  if (!call) throw new Error("Missing compact call tool");
+  const ctx = { city: CITY, asker: ALICE, jobId: "legacy", allowedPlugins: ["events"], signal: new AbortController().signal };
+  try {
+    expect(await call.execute({ tool: "events.list" }, ctx)).toMatchObject({ ok: true, data: { items: [] } });
+    for (const tool of ["events.create", "post.list"]) {
+      expect(await call.execute({ tool }, ctx)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    }
+    expect(
+      readFileSync(log, "utf8")
+        .split("\n")
+        .filter((name) => name === "mcp"),
+    ).toHaveLength(1);
+    expect(vm.createdVms).toHaveLength(1);
+    const installed = join(dir, "pol-mcp-read");
+    writeFileSync(installed, "#!/bin/sh\nexit 127\n", { mode: 0o755 });
+    await expect(call.execute({ tool: "events.list" }, ctx)).rejects.toThrow(/CLI.+unavailable/);
+    rmSync(installed);
+    writeFileSync(cli, "#!/bin/sh\nexit 0\n");
+    await expect(call.execute({ tool: "events.list" }, ctx)).rejects.toThrow(/CLI.+unavailable/);
+  } finally {
+    for (const { tmp } of vm.vmDirs.values()) {
+      execFileSync(helper, ["--stop"], { env: { PATH: process.env.PATH, HOME: tmp } });
+    }
+    await sandbox.dispose?.();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("a live plugin refresh removes access immediately even when the job is still running", async () => {
+  let release: (() => void) | undefined;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-live-grants-")), async () => {
+    await pending;
+    return complete;
+  });
+  try {
+    const start = { ask: "Check events", bot: "helper", continueBot: true, plugins: ["events", "archive"] };
+    const { job } = await h.provider.call("start", start, calendarCaller);
+    await h.provider.call("start", { ...start, ask: "Check only events.", plugins: ["events", "post"] }, calendarCaller);
+    expect(h.store.getJob(String(job))?.plugins).toEqual(["events"]);
+    await h.provider.call("start", { ...start, ask: "Stop reading apps", plugins: [] }, calendarCaller);
+    expect(h.store.getJob(String(job))?.plugins).toEqual([]);
+  } finally {
+    release?.();
+    await h.runner.drain();
+    await h.cleanup();
+  }
+});
+
 test("Cordis tools reach Pi with the command schema and disappear on unload without widening city grants", async () => {
   const root = new Context();
   const calls = vi.fn();
@@ -595,6 +666,7 @@ test("Cordis tools reach Pi with the command schema and disappear on unload with
     };
     await hidden({ plugins: ["events"] });
     await hidden({ uses: ["web"] });
+    expect(JSON.stringify(requests.at(-1)?.tools)).not.toMatch(/"pol_(apps|describe|call)"/);
     await mounted.dispose();
     expect(h.tools.get("calendar_count")).toBeUndefined();
     await hidden({});

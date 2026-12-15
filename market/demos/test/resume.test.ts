@@ -19,7 +19,7 @@ function interrupted(changes: ValueMap = {}): ValueMap {
   return {
     job: JOB,
     bot: "pol",
-    owner: CITY,
+    owner: ME,
     role: "general",
     steps: 2,
     tokens: 12,
@@ -46,7 +46,7 @@ async function session(agent: FakeService, now = NOW) {
     },
   });
   device.seed(CITY, { type: "city/role", key: "coord", to: CITY, at: 1, body: { who: ME, kind: "coordinator", ok: true } });
-  seedContent(device, ME, CITY);
+  await seedContent(device);
   await device.settle();
   const model = device.model<DemosModel>("demos");
   const opened = await model.commands.open.run({ job: JOB });
@@ -217,7 +217,7 @@ test("one missing receipt, an offline server or a later interruption cannot rest
     try {
       changed = true;
       expect((await commands.resume.run({ job: JOB, seq: 3 })).ok).toBe(false);
-      expect(state().active?.owner).toBe(CITY);
+      expect(state().active?.owner).toBe(ME);
       expect(serviceWrites()).toHaveLength(0);
     } finally {
       device.dispose();
