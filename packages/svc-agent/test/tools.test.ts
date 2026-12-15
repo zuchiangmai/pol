@@ -154,7 +154,6 @@ const HOST_TOOLS = [
   "ask_owner",
   "transcribe_audio",
   "draw_illustration",
-  "declare_goal",
   "deliver_draft",
   "publish_city_notice",
   "publish_city_archive",

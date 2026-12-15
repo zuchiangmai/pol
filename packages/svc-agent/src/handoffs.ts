@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { AgentJobState } from "@pol/contract/svc/agent";
-import { asObject, SvcFailure } from "@pol/svc-kit";
-import type { AgentEventRow, AgentJobRow, AgentStore, DeliverableItem } from "./store.ts";
+import { SvcFailure } from "@pol/svc-kit";
+import type { AgentJobRow, AgentStore } from "./store.ts";
 
 const MAX_RETURN_CHARS = 1_200;
 const MAX_DRAFT_CHARS = 2400;
@@ -46,40 +46,6 @@ export class AgentHandoffs {
       values (?,?,?,?, (select max(seq) from agent_events where job_id = ?), 'running')`)
       .run(target.id, target.taskId, source.id, sent.seq, target.id);
     this.touch(source.id, at);
-  }
-
-  sourceOf(targetId: string): AgentJobRow | undefined {
-    const row = this.db
-      .prepare(
-        "select source_job from agent_handoffs where target_job=? and state='done' and task_id=(select task_id from agent_jobs where id=?)",
-      )
-      .get(targetId, targetId);
-    return row ? this.store.getJob(String(row.source_job)) : undefined;
-  }
-
-  drafts(source: AgentJobRow, events: readonly AgentEventRow[]) {
-    const requested = new Map<number, string>();
-    const working = new Set<number>();
-    const items: DeliverableItem[] = [];
-    for (const event of events) {
-      if (event.kind !== "handoff") continue;
-      const data = asObject(JSON.parse(event.data));
-      if (data?.fromJob !== source.id || data.fromBot !== source.bot || typeof data.toJob !== "string") continue;
-      if (data.phase === "sent" && data.delegated === true) {
-        requested.set(event.seq, data.toJob);
-        working.add(event.seq);
-      }
-      if (data.phase !== "result" || typeof data.handoffSeq !== "number" || requested.get(data.handoffSeq) !== data.toJob) continue;
-      if (data.state === "running" || data.state === "waiting_approval") working.add(data.handoffSeq);
-      else working.delete(data.handoffSeq);
-      if (data.state !== "done") continue;
-      requested.delete(data.handoffSeq);
-      const target = this.store.getOwnedJob(source.city, source.owner, data.toJob);
-      if (!target || target.asker !== source.asker || target.bot !== data.toBot) continue;
-      const ids = new Set(Array.isArray(data.deliverableIds) ? data.deliverableIds : []);
-      items.push(...target.deliverables.filter((item) => ids.has(item.id)));
-    }
-    return { items, awaiting: requested.size > 0, working: working.size > 0 };
   }
 
   withResults(jobId: string, prompt: string): string {

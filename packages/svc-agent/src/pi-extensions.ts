@@ -79,6 +79,9 @@ const approvalDecisionSchema = obj({
   reason: opt(str()),
   approver: opt(str()),
   approvalId: opt(str()),
+  targetKey: opt(str()),
+  priorCid: opt(str()),
+  stale: opt(bool()),
 });
 
 export type PolApprovalDecision = {
@@ -87,6 +90,9 @@ export type PolApprovalDecision = {
   readonly reason?: string | undefined;
   readonly approver?: string | undefined;
   readonly approvalId?: string | undefined;
+  readonly targetKey?: string | undefined;
+  readonly priorCid?: string | undefined;
+  readonly stale?: boolean | undefined;
 };
 
 export const PolApprovalSignal: SignalToken<PolApprovalDecision> = defineSignal({
@@ -310,12 +316,28 @@ export function createPolGovernanceExtension(options: PolGovernanceExtensionOpti
                     declined: true,
                     message: "Owner declined the question; proceed with the safest default.",
                   })
-                : JSON.stringify({
-                    approved: false,
-                    denied: true,
-                    reason: decision.reason ?? "rejected by user",
-                  });
+                : CITY_PASS_CALL_BY_TOOL[call.name]
+                  ? JSON.stringify({
+                      published: false,
+                      denied: true,
+                      reason: decision.reason ?? "rejected by user",
+                    })
+                  : JSON.stringify({
+                      approved: false,
+                      denied: true,
+                      reason: decision.reason ?? "rejected by user",
+                    });
             return { block: reason };
+          }
+
+          if (CITY_PASS_CALL_BY_TOOL[call.name] && decision.stale) {
+            return {
+              block: JSON.stringify({
+                published: false,
+                denied: true,
+                error: "The task or its approval has changed. Review it again.",
+              }),
+            };
           }
 
           if (decision.inputJson) {

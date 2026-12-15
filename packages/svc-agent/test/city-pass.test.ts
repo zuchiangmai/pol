@@ -103,14 +103,12 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       return stat === "ok" ? { stat, cid } : { stat };
     };
 
-    let delayed: (() => Promise<unknown>) | undefined;
     let writes = 0;
     const citySigner: CityRecordSigner = {
       async putRecord(type, key, body) {
         if (type !== "notice/post") return writeCityRecord(type, key, body);
         writes++;
         if (fault === "before") {
-          delayed = () => writeCityRecord(type, key, body);
           throw new Error("Connection lost");
         }
         const result = await writeCityRecord(type, key, body);
@@ -216,8 +214,6 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       scriptedReplies,
       writeCityRecord,
       writeCount: () => writes,
-      finishDelayedWrite: () => delayed?.(),
-      reopen: () => new AgentStore(join(dir, "agent.sqlite")),
       advanceMs: (ms: number) => {
         nowMs += ms;
       },
@@ -350,35 +346,6 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       expect(h.store.getJob(h.job)?.state).toBe("stopped");
     } finally {
       await h.close();
-    }
-  });
-
-  test("a new process reconciles the exact signed record once after a delayed target write", async () => {
-    const h = await publication("Publish this notice.", "before");
-    h.approve();
-    await h.runner.drain();
-    h.runner.dispose();
-    h.store.close();
-    const reopened = h.reopen();
-    try {
-      const now = 1_797_000_000_001;
-      reopened.receipts.reconcile(h.CITY, h.storage, now);
-      expect(h.notices()).toHaveLength(0);
-      await h.finishDelayedWrite();
-      reopened.receipts.reconcile(h.CITY, h.storage, now + 1);
-      reopened.receipts.reconcile(h.CITY, h.storage, now + 2);
-      const cid = h.notices()[0]?.cid.toString();
-      if (!cid) throw new Error("Missing signed record");
-      const confirmed = reopened.eventsAfter(h.job, 0).filter((event) => event.kind === "tool_result" && event.data.includes(cid));
-      expect(confirmed).toHaveLength(1);
-      expect(reopened.getJob(h.job)?.state).toBe("done");
-      expect(reopened.eventsAfter(h.job, 0).filter((event) => event.kind === "done")).toHaveLength(1);
-      expect(h.writeCount()).toBe(1);
-      expect(h.notices()).toHaveLength(1);
-      expect(h.scriptedReplies).toHaveLength(1);
-    } finally {
-      reopened.close();
-      await h.close(true);
     }
   });
 

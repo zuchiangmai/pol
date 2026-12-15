@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
-import { RECAP_BOT, recapDelay, recapSource } from "@pol/app-kit";
+import { hashCommandInput, RECAP_BOT, recapDelay, recapSource } from "@pol/app-kit";
 import type { AgentDeliverableKind, AgentEventKind, AgentJobState, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
 import {
   AI_SUB_CAPABILITIES,
@@ -28,16 +28,16 @@ import {
   renderBotSkillMarkdown,
   renderMemoryMarkdown,
 } from "./muse-memory.ts";
-import { AgentReceipts } from "./receipts.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
-import { inputDigest } from "./verification.ts";
 
 export interface PendingApproval {
   readonly callId: string;
   readonly signalCallId?: string;
   readonly tool: string;
   readonly input: string;
+  readonly targetKey?: string;
+  readonly priorCid?: string | null;
 }
 
 export type PlanStepStatus = "pending" | "in_progress" | "done" | "skipped";
@@ -88,7 +88,6 @@ export interface AgentJobRow {
   readonly owner: string;
   readonly payer: string;
   readonly taskId?: string;
-  readonly taskVersion: number;
   readonly conversationId?: number;
   readonly pendingTaskId?: number;
   readonly uiLang?: string;
@@ -140,7 +139,6 @@ export interface AgentEventRow {
 export interface CreateJobInput {
   readonly city: string;
   readonly uiLang?: string;
-  readonly goalPrompt?: string;
   readonly asker: string;
   readonly owner?: string;
   readonly digest?: string;
@@ -170,7 +168,6 @@ export interface UpdateJobPatch {
   readonly state?: AgentJobState;
   readonly payer?: string;
   readonly taskId?: string | null;
-  readonly taskVersion?: number;
   readonly conversationId?: number | null;
   readonly pendingTaskId?: number | null;
   readonly uiLang?: string | null;
@@ -376,7 +373,6 @@ const SCHEMA = `
     owner_did         text,
     payer_did         text,
     task_id           text,
-    task_version      integer not null default 0,
     conversation_id   integer,
     pending_task_id   integer,
     ui_lang           text,
@@ -587,6 +583,8 @@ function parsePending(raw: string | null): PendingApproval | undefined {
         ...(typeof parsed.signalCallId === "string" && parsed.signalCallId !== "" ? { signalCallId: parsed.signalCallId } : {}),
         tool: parsed.tool,
         input: parsed.input,
+        ...(typeof parsed.targetKey === "string" && parsed.targetKey !== "" ? { targetKey: parsed.targetKey } : {}),
+        ...(parsed.priorCid === null || typeof parsed.priorCid === "string" ? { priorCid: parsed.priorCid } : {}),
       };
     }
     return undefined;
@@ -778,7 +776,6 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     owner,
     payer: typeof row.payer_did === "string" && row.payer_did.trim() !== "" ? row.payer_did : asker,
     ...(typeof row.task_id === "string" && row.task_id !== "" ? { taskId: row.task_id } : {}),
-    taskVersion: Number(row.task_version ?? 0),
     ...(typeof row.conversation_id === "number" ? { conversationId: Math.trunc(row.conversation_id) } : {}),
     ...(typeof row.pending_task_id === "number" ? { pendingTaskId: Math.trunc(row.pending_task_id) } : {}),
     ...(typeof row.ui_lang === "string" && row.ui_lang !== "" ? { uiLang: row.ui_lang } : {}),
@@ -949,7 +946,6 @@ export class AgentStore {
   private readonly insertEventStmt: StatementSync;
   private readonly eventsAfterStmt: StatementSync;
   readonly handoffs: AgentHandoffs;
-  readonly receipts: AgentReceipts;
   private readonly saveCkptStateStmt: StatementSync;
   private readonly getCkptStateStmt: StatementSync;
 
@@ -995,7 +991,6 @@ export class AgentStore {
       "queued_routine",
       "restore_seq",
       "submitted_event_seq",
-      "task_version",
     ]) {
       if (!existingCols.has(col)) {
         this.db.exec(`alter table agent_jobs add column ${col} integer not null default 0`);
@@ -1039,7 +1034,6 @@ export class AgentStore {
       "select seq, kind, payload_json, at from agent_events where job_id = ? and seq > ? order by seq asc",
     );
     this.handoffs = new AgentHandoffs(this.db, this);
-    this.receipts = new AgentReceipts(this.db, this);
     this.saveCkptStateStmt = this.db.prepare(
       "insert or replace into agent_checkpoint_states (job_id, seq, snapshot_json) values (?, ?, ?)",
     );
@@ -1048,7 +1042,7 @@ export class AgentStore {
 
   createJob(input: CreateJobInput): { readonly job: AgentJobRow; readonly created: boolean } {
     return this.transaction(() => {
-      const digest = input.digest ?? inputDigest({ ask: input.ask, bot: input.bot, owner: input.owner ?? input.asker });
+      const digest = input.digest ?? hashCommandInput({ ask: input.ask, bot: input.bot, owner: input.owner ?? input.asker });
       if (input.clientId !== undefined) {
         const existing = this.findJobByClientId(input.city, input.asker, input.clientId, digest);
         if (existing) return { job: existing, created: false };
@@ -1115,11 +1109,6 @@ export class AgentStore {
         }),
         input.now,
       );
-      this.receipts.beginTurn({
-        jobId: id,
-        taskId,
-        prompt: input.goalPrompt ?? input.ask,
-      });
       const created = this.getByIdStmt.get(id) as Record<string, unknown>;
       return { job: rowToJob(created), created: true };
     });
@@ -1338,10 +1327,6 @@ export class AgentStore {
     if (patch.taskId !== undefined) {
       sets.push("task_id = ?");
       args.push(patch.taskId);
-    }
-    if (patch.taskVersion !== undefined) {
-      sets.push("task_version = ?");
-      args.push(Math.trunc(patch.taskVersion));
     }
     if (patch.conversationId !== undefined) {
       sets.push("conversation_id = ?");

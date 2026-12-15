@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, w
 import { dirname, join, posix } from "node:path";
 import { ARCHIVE_TEXT_KINDS, ARCHIVE_TEXT_LIMIT, RECAP_BOT, RECAP_DEFAULT_DELAY, readTranscript, recapDelay } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
-import type { AgentRoleId } from "@pol/contract/svc/agent";
+import type { AgentDeliverableKind, AgentRoleId } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
 import {
   type AiBilling,
@@ -24,7 +24,7 @@ import {
   searchPublicWeb,
   type Who,
 } from "@pol/svc-kit";
-import { Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
+import { bodyCid, Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
 import {
   HostAttachmentStore,
@@ -37,11 +37,28 @@ import { AgentInterruption } from "./interruption.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
 import { bindRecapEdition, prepareRecapRecording, recapArchiveUrl, recapCaptions, recordingFile } from "./recap-delivery.ts";
 import { eventMaterials } from "./recap-sources.ts";
-import type { PublicationAuthority, TaskReceiptScope } from "./receipts.ts";
 import { classifyRecordScope } from "./record-scope.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
-import { DRAFT_KINDS, draftKind, type PublicationType } from "./verification.ts";
+
+export const CITY_PUBLISH_TOOLS: ReadonlySet<string> = new Set(["publish_city_notice", "publish_city_archive"]);
+
+export type PublicationType = "notice/post" | "arc/item";
+
+export interface PublicationAuthority {
+  readonly kind: "foreground" | "routine" | "approved";
+  readonly callId: string;
+  readonly approver?: string;
+  readonly targetKey?: string;
+  readonly priorCid?: string | null;
+  readonly stale?: boolean;
+}
+
+const DRAFT_KINDS = ["post_article", "archive_batch", "bulletin_notice", "report"] as const satisfies readonly AgentDeliverableKind[];
+
+function draftKind(value: unknown) {
+  return DRAFT_KINDS.find((kind) => kind === value);
+}
 
 export type SubagentBatch = { readonly mode: "parallel" | "chain"; readonly tasks: readonly string[] };
 export type SubagentRequest = SubagentBatch | { readonly mode: "recover" };
@@ -77,11 +94,11 @@ const MAX_TRACKED_WEB_RUNS = 4_096;
 
 export interface ToolRunContext {
   readonly billing?: AiBilling | undefined;
-  readonly taskScope?: TaskReceiptScope;
   readonly publication?: PublicationAuthority;
   readonly city: string;
   readonly citySite?: string;
   readonly asker: string;
+  readonly payer?: string;
   readonly owner?: string;
   readonly holder?: string;
   readonly cap?: string;
@@ -912,29 +929,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
-  const declareGoal: AgentTool = {
-    name: "declare_goal",
-    description:
-      "Record the user's requested delivery before working. For drafts give count, expected format, illustrated and sourced. For a shortlist give count. For publication give only the requested target. This never approves a write.",
-    parameters: {
-      type: "object",
-      required: ["kind"],
-      additionalProperties: false,
-      properties: {
-        kind: { type: "string", enum: ["draft", "shortlist", "publish"] },
-        count: { type: "integer", minimum: 1, description: "Number of distinct outputs requested." },
-        expected: { type: "string", enum: DRAFT_KINDS },
-        illustrated: { type: "boolean", description: "Every draft needs a readable image." },
-        sourced: { type: "boolean", description: "Every draft needs a verifiable archive reference." },
-        target: { type: "string", enum: ["notice/post", "arc/item"] },
-      },
-    },
-    async execute(input, ctx) {
-      if (!ctx.store || ctx.taskScope?.jobId !== ctx.jobId) throw new Error("A delivery goal requires an active task.");
-      return ctx.store.receipts.declare(ctx.taskScope, input);
-    },
-  };
-
   const deliverDraft: AgentTool = {
     name: "deliver_draft",
     description:
@@ -1711,22 +1705,118 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
-  const publish = async (ctx: ToolRunContext, type: PublicationType, built: ReturnType<typeof buildNoticePublishRecord>, key?: string) => {
-    if (!ctx.store || !ctx.publication || !opts.storage || !opts.citySigner) {
+  const inFlightPublishes = new Map<string, Promise<Record<string, unknown>>>();
+
+  const findCurrentBodyMatch = (
+    city: string,
+    type: PublicationType,
+    explicitKey: string | undefined,
+    expectedBodyCid: string,
+  ): { readonly key: string; readonly cid: string } | undefined => {
+    const cityStore = opts.storage?.existing(city);
+    if (!cityStore) return undefined;
+    if (explicitKey) {
+      const held = cityStore.current(type, explicitKey);
+      if (held?.header.to === city && held.header.body?.toString() === expectedBodyCid) {
+        return { key: explicitKey, cid: held.cid.toString() };
+      }
+      return undefined;
+    }
+    for (const rec of cityStore.select({ type, to: city })) {
+      const current = cityStore.current(type, rec.header.key);
+      if (current?.cid.equals(rec.cid) && rec.header.body?.toString() === expectedBodyCid) {
+        return { key: rec.header.key, cid: rec.cid.toString() };
+      }
+    }
+    return undefined;
+  };
+
+  const publish = async (
+    ctx: ToolRunContext,
+    type: PublicationType,
+    built: ReturnType<typeof buildNoticePublishRecord>,
+    requestedKey?: string,
+  ) => {
+    if (!ctx.publication || !opts.storage || !opts.citySigner) {
       return { published: false, denied: true, error: "A verified publication request is required." };
     }
-    const result = await ctx.store.receipts.publish({
-      jobId: ctx.jobId,
-      city: ctx.city,
-      authority: ctx.publication,
-      storage: opts.storage,
-      signer: opts.citySigner,
-      type,
-      built,
-      requestedKey: key,
-      coordinator: (actor) => (ctx.is ?? opts.is)?.(actor, "coordinator") === true,
-    });
-    return "published" in result && result.published ? { ...result, via: { agent: ctx.holder, cap: ctx.cap } } : result;
+    const isCoordinator = (actor: string) => (ctx.is ?? opts.is)?.(actor, "coordinator") === true;
+    const requester = ctx.payer ?? ctx.asker;
+    if (ctx.owner !== ctx.city || !isCoordinator(requester)) {
+      return { published: false, denied: true, error: "The requester no longer has permission to publish." };
+    }
+    if (ctx.publication.kind === "foreground") {
+      return { published: false, denied: true, error: "Owner approval is required before publishing." };
+    }
+    const cleanRequestedKey = requestedKey?.trim() || undefined;
+    const targetKey = ctx.publication.targetKey ?? built.key;
+    if (ctx.publication.kind === "approved") {
+      if (ctx.publication.stale || typeof ctx.publication.approver !== "string" || !isCoordinator(ctx.publication.approver)) {
+        return { published: false, denied: true, error: "The task or its approval has changed. Review it again." };
+      }
+      const currentCid = opts.storage.existing(ctx.city)?.current(type, targetKey)?.cid.toString() ?? null;
+      if (ctx.publication.priorCid === undefined || currentCid !== ctx.publication.priorCid) {
+        return {
+          published: false,
+          denied: true,
+          error: "The destination record changed while waiting for approval. Review it again.",
+        };
+      }
+    }
+    const expectedBodyCid = bodyCid(built.body).toString();
+    const opKey = `${ctx.city}:${ctx.jobId}:${type}:${cleanRequestedKey ?? ""}:${expectedBodyCid}`;
+    const existingFlight = inFlightPublishes.get(opKey);
+    if (existingFlight) return existingFlight;
+
+    const run = (async (): Promise<Record<string, unknown>> => {
+      const already = findCurrentBodyMatch(
+        ctx.city,
+        type,
+        ctx.publication?.kind === "approved" ? targetKey : cleanRequestedKey,
+        expectedBodyCid,
+      );
+      if (already) {
+        return {
+          published: true,
+          type,
+          key: already.key,
+          cid: already.cid,
+          ...(ctx.holder && ctx.cap ? { via: { agent: ctx.holder, cap: ctx.cap } } : {}),
+        };
+      }
+      let cid: string | undefined;
+      try {
+        const written = await opts.citySigner!.putRecord(type, targetKey, built.body);
+        if (written.stat !== "ok" && written.stat !== "have") {
+          return { published: false, denied: true, error: "The destination rejected the publication." };
+        }
+        cid = written.cid?.toString();
+      } catch {
+        cid = undefined;
+      }
+      if (!cid) {
+        cid = findCurrentBodyMatch(ctx.city, type, targetKey, expectedBodyCid)?.cid;
+      }
+      if (!cid) {
+        return { published: false, error: "Publication was not confirmed." };
+      }
+      return {
+        published: true,
+        type,
+        key: targetKey,
+        cid,
+        ...(ctx.holder && ctx.cap ? { via: { agent: ctx.holder, cap: ctx.cap } } : {}),
+      };
+    })();
+
+    inFlightPublishes.set(opKey, run);
+    try {
+      return await run;
+    } finally {
+      if (inFlightPublishes.get(opKey) === run) {
+        inFlightPublishes.delete(opKey);
+      }
+    }
   };
 
   const publishCityNoticeTool: AgentTool = {
@@ -1849,7 +1939,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     askOwner,
     transcribeAudioTool,
     drawIllustrationTool,
-    declareGoal,
     deliverDraft,
     publishCityNoticeTool,
     publishCityArchiveTool,
