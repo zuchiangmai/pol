@@ -12,9 +12,15 @@ cpSync(join(import.meta.dirname, "skills"), output, { recursive: true });
 for (const file of ["scripts/site.mjs", "scripts/check.mjs", "assets/preview.html"]) cpSync(join(source, file), join(kit, file));
 const bundle = await rolldown({
   cwd: root,
-  input: "market/garden/src/static-baker.ts",
+  input: { baker: "market/garden/src/static-baker.ts", preview: "market/garden/src/site-assets.ts" },
   platform: "node",
   treeshake: { moduleSideEffects: false },
 });
-await bundle.write({ file: join(kit, "scripts/baker.mjs"), format: "esm", minify: true });
+await bundle.write({
+  dir: join(kit, "scripts"),
+  entryFileNames: "[name].mjs",
+  chunkFileNames: "[name]-[hash].mjs",
+  format: "esm",
+  minify: true,
+});
 await bundle.close();

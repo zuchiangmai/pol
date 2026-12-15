@@ -13,11 +13,9 @@ if [ "$MODE" = full ]; then
   sudo apt-get update -q
   sudo apt-get install -y -q --no-install-recommends \
     libreoffice-impress-nogui libreoffice-writer-nogui libreoffice-calc-nogui \
-    fonts-noto-cjk fonts-noto-color-emoji \
+    fonts-noto-cjk fonts-noto-core fonts-noto-color-emoji \
     poppler-utils qpdf librsvg2-bin imagemagick libheif-examples pandoc ffmpeg \
     ripgrep fd-find jq zstd zip unzip sqlite3
-  sudo apt-get clean
-  sudo rm -rf /var/lib/apt/lists/*
 
   if command -v pi >/dev/null 2>&1; then
     sudo npm uninstall -g @earendil-works/pi-coding-agent >/dev/null 2>&1 || true
@@ -25,6 +23,10 @@ if [ "$MODE" = full ]; then
 
   sudo mkdir -p /opt/pol-agent
   sudo chown "$(id -un)":"$(id -gn)" /opt/pol-agent
+  npm install --prefix /opt/pol-agent --no-save --no-audit --no-fund --ignore-scripts playwright@1.62.1
+  PLAYWRIGHT_BROWSERS_PATH=0 /opt/pol-agent/node_modules/.bin/playwright install --with-deps --only-shell chromium
+  sudo apt-get clean
+  sudo rm -rf /var/lib/apt/lists/*
   [ -x "$PY/bin/python" ] || uv venv "$PY"
   uv pip install --python "$PY/bin/python" -q --no-cache \
     python-pptx pymupdf python-docx openpyxl xlrd pypdf reportlab markdown \
@@ -78,9 +80,18 @@ done
   kit=/opt/pol-agent/skills/garden-creator-site
   node "$kit/scripts/site.mjs" init site
   printf '%s' '{"name":"Test","tagline":"Preview"}' > site/profile.json
-  printf '%s' '<html><head><title>Test</title></head><body><button data-garden-portfolio="events" hidden></button></body></html>' > site/home.html
+  printf '%s' '<html><head><title>Test</title></head><body><h1>Test</h1><button data-garden-portfolio="events" hidden></button></body></html>' > site/home.html
   node "$kit/scripts/site.mjs" build site
   node "$kit/files.mjs" site/dist | jq -e '.[0].path == "site/dist/index.html"' >/dev/null
+  node "$kit/capture.mjs" site/dist screenshots
+  test -s screenshots/desktop.jpg
+  test -s screenshots/mobile.jpg
+  node --input-type=module - "$kit" <<'JS'
+import assert from "node:assert/strict";
+const { captureGarden } = await import(process.argv[2] + "/capture.mjs");
+const bytes = Buffer.from('<!doctype html><div style="width:600px">Mobile overflow</div>');
+await assert.rejects(captureGarden([{ path: "/index.html", type: "text/html", bytes }]), /390px Garden preview: horizontal overflow/);
+JS
   tar -xzf "$SRC/pol.tgz"
   (cd package && sha256sum pol.mjs chunks/*.mjs) > pol.sha256
   (cd "$(dirname "$(readlink -f "$(command -v pol)")")" && sha256sum --quiet -c "$test_home/pol.sha256")

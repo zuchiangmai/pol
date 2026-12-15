@@ -17,7 +17,8 @@ Every agent job runs its durable harness on the host (`@earendil-works/pi-durabl
 | Python | venv `/opt/pol-agent/py`, run as `pol-py`: python-pptx, PyMuPDF, python-docx, openpyxl, xlrd, pypdf, reportlab, markdown, Pillow, pillow-heif, NumPy, pandas, tabulate, Matplotlib, seaborn, Beautiful Soup, lxml, PyYAML, requests |
 | Documents | LibreOffice Impress, Writer, and Calc (headless `soffice`), poppler (`pdftoppm`, `pdftotext`), `qpdf`, pandoc |
 | Images and media | `rsvg-convert`, ImageMagick, `heif-convert` (`libheif-examples`), `ffmpeg`, `ffprobe` |
-| Fonts | Noto Sans CJK, Noto Color Emoji |
+| Fonts | Noto Sans, Noto Sans CJK, Noto Color Emoji |
+| Site previews | Playwright and its matching Chromium headless shell under `/opt/pol-agent/node_modules` |
 | Search and data | ripgrep, fd, jq, sqlite3, zstd, zip, unzip |
 | Skills | `/opt/pol-agent/skills/*`, staged by `pack-skills.mjs`. The Agent reads matching guides on demand with `bash`. |
 
@@ -42,7 +43,9 @@ Every agent job runs its durable harness on the host (`@earendil-works/pi-durabl
 | `archive-curator` | Deduplicate and tag event transcripts, decks, photos, and links into Archive collections via `pol mcp --compact` and `archive_batch` deliverables |
 | `community-clerk` | Grounded operational briefings, weekly digests, and bulletin notices via `pol mcp --compact`, `pol_search_records`, and `pol_deliver_draft` |
 
-The Garden kit reuses the repository’s `.agents/skills/garden-creator-site/` scripts and preview with a standalone build of the same renderer as Garden Studio. The packed files count toward the VM content digest. Building and checking a delivery needs Node only. Browser checks require an environment with Playwright and Chromium. Refresh the base VM before starting a new task to pick up the new kit. Existing VM clones keep their previous tools until replaced.
+The Garden kit reuses the repository’s `.agents/skills/garden-creator-site/` scripts and preview with a standalone build of the same renderer as Garden Studio. The packed files count toward the VM content digest. The full provision installs Chromium for offline reviews. Refresh the base VM before starting a new task to pick up the new kit. Existing VM clones keep their previous tools until replaced.
+
+Run `node /opt/pol-agent/skills/garden-creator-site/capture.mjs site/dist screens` from the workspace to inspect `screens/desktop.jpg` and `screens/mobile.jpg`. Each viewport renders the supplied files in a fresh offline context inside a sandboxed frame, using Garden Studio’s HTML transformation and asset embedding. No local server is needed. The command rejects broken images, script errors, blank pages and horizontal overflow. For local development, set `PLAYWRIGHT_MODULE` to an installed Playwright module and `CHROME_PATH` to a compatible browser executable.
 
 ## Changing it
 
@@ -60,7 +63,7 @@ Add the `EXE_TOKEN` secret to GitHub Environments `preview` and `production`:
 2. Back up the VM: `cp <vm-name> <vm-name>-bak-YYYYMMDD` (exe.dev), then `pause` the copy.
 3. With `EXE_TOKEN` set for the agent account, run `deploy/agent-vm/apply.sh --auto --if-changed [vm-name]` (or `--cli-only` / no flags to force `cli` or `full`) on `pol-agent-base-preview` or `pol-agent-base`. `apply.sh` retries exe.dev `422 host is busy` responses automatically, verifies SHA-256 on the VM before installation, opens egress to `all` only during a `full` provision, and restores egress policy and pause state on exit.
 
-`provision.sh` installs the local CLI tarball with npm, installs `/usr/local/bin/pol-media-prep`, `/usr/local/bin/pol-mcp-read` and `/usr/local/bin/pi-env` (`chmod 755`), atomically swaps `/opt/pol-agent/skills`, checks binaries, Python modules, `pol-media-prep --help`, `pi-env --version`, fonts, and all eight `SKILL.md` files. It builds and checks a disposable Garden homepage, then runs `pol --list --json`, `pol poap --schema`, and `pol poap list --local --json` with a disposable home directory. It verifies the installed entry point and chunks against the tarball and checks `pol-mcp-read --check` against the packaged version. That probe reads the permitted apps, the Events list schema and an offline event list without a user identity or city data.
+`provision.sh` installs the local CLI tarball with npm, installs `/usr/local/bin/pol-media-prep`, `/usr/local/bin/pol-mcp-read` and `/usr/local/bin/pi-env` (`chmod 755`), atomically swaps `/opt/pol-agent/skills`, checks binaries, Python modules, `pol-media-prep --help`, `pi-env --version`, fonts, and all eight `SKILL.md` files. It builds a disposable Garden homepage, verifies desktop and mobile captures, then runs `pol --list --json`, `pol poap --schema`, and `pol poap list --local --json` with a disposable home directory. It verifies the installed entry point and chunks against the tarball and checks `pol-mcp-read --check` against the packaged version. That probe reads the permitted apps, the Events list schema and an offline event list without a user identity or city data.
 
 The model tools `pol_apps`, `pol_describe` and `pol_call` use `pol-mcp-read` in the job VM. It checks the CLI version on each request and keeps one compact MCP process behind a private Unix socket for up to two idle minutes. A change to the CLI, city or grant list replaces the process. Discovery intersects installed market apps with the grant list. The CLI receives a temporary device directory and a read-only scope, with no owner identity or signing keys.
 
