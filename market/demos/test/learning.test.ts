@@ -203,6 +203,10 @@ test("a trial survives ordinary chat but is spent when the next personal article
   await learning.sent(bot, parent.job, await learning.styles(bot));
   learning.observed(parent);
   expect(await learning.styles(bot)).toEqual(["question"]);
+  tasks.splice(tasks.indexOf(parent), 1, { ...parent, state: "queued", events: [{ seq: -1, at: 3, kind: "user", data: "{}" }] });
+  expect(await learning.styles(bot)).toEqual([]);
+  expect(await learning.styles(bot, parent)).toEqual(["question"]);
+  tasks.splice(-1, 1, parent);
   state.bot = "other";
   const data = JSON.stringify({ tool: "event_materials", result: { draft: { job: "article" } } });
   const done = { ...parent, events: [{ seq: 3, at: 3, kind: "tool_result", data }] };

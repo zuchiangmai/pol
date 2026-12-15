@@ -452,7 +452,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         return;
       }
       const snap = state.getSnapshot();
-      const active = allTasks().find((t) => t.bot === snap.activeBot.id && inChat(t) !== false && matches(t, snap.city ?? "", snap.me));
+      const chats = allTasks().filter((t) => t.bot === snap.activeBot.id && inChat(t) !== false && matches(t, snap.city ?? "", snap.me));
+      const active = chats.find((t) => !t.events.some((e) => e.kind === "routine")) ?? chats[0];
       updateLocal(active ? { activeJobId: active.job, clearError: true } : { clearActiveJob: true, clearError: true });
     },
   );
@@ -721,7 +722,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const active =
       selected && inChat(selected) === false
         ? chatDetails.find((task) => task.bot === activeBot.id && inChat(task) === true)
-        : study.current && (!selected || selected.events.some((e) => e.kind === "routine"))
+        : (study.current && !selected) || selected?.events.some((e) => e.kind === "routine")
           ? (currentChat ?? selected)
           : selected;
 
@@ -1428,6 +1429,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     city: string,
     project: StudyProject | undefined,
     agent: NonNullable<DemosCtx["svc.agent"]>,
+    previous?: DemosTaskDetail,
   ) => {
     const revision = revisionId;
     const current = () => {
@@ -1488,7 +1490,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           },
         })
       : undefined;
-    const articleStyles = current() ? await learning.styles(bot) : [];
+    const articleStyles = current() ? await learning.styles(bot, previous) : [];
     return {
       articleStyles,
       current: () => current() && [...readJobs].every(readable),
@@ -2242,7 +2244,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         approvalDeclined = true;
       }
 
-      const settings = await turnSettings(target.bot, auth.me, auth.cityDid, project, agent);
+      const settings = await turnSettings(target.bot, auth.me, auth.cityDid, project, agent, target);
       if (grantsNarrowed(target) || !canContinueTask(target) || !settings.current()) {
         rollbackOptimistic();
         return canContinueTask(target) ? changedGrants() : changedTask();

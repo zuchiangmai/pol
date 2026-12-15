@@ -345,7 +345,7 @@ export function createLearning(
       if (item && !item.jobs.includes(job)) await save(scope, changed(book, { ...item, jobs: add(item.jobs, job).slice(-50) }));
     });
   }
-  async function styles(bot: string) {
+  async function styles(bot: string, previous?: DemosTaskDetail) {
     const snap = snapshot(),
       scope = key(snap);
     if (!live(scope) || bot !== snap.activeBot.id) return [];
@@ -363,7 +363,11 @@ export function createLearning(
           await save(scope, changed(book, rest));
           return local.rules;
         }
-        if (parent.state !== "done" && parent.state !== "failed" && parent.state !== "stopped") return local.rules;
+        const state =
+          parent.job === previous?.job && parent.events.at(-1)?.kind === "user" && (parent.events.at(-1)?.seq ?? 0) < 0
+            ? previous.state
+            : parent.state;
+        if (state !== "done" && state !== "failed" && state !== "stopped") return local.rules;
       }
       await refresh(scope, book);
       if (!live(scope)) return [];
