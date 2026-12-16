@@ -235,6 +235,7 @@ export async function instagramPage(
   env: EchoAdapterEnv,
   cursor = "",
   trail: string[] = [],
+  allowPaidReels = true,
 ): Promise<Page> {
   const handle = instagramHandle(raw);
   if (!handle) throw new ProviderError("Instagram", 400, "invalid Instagram username");
@@ -312,6 +313,7 @@ export async function instagramPage(
   if (
     !cursor &&
     paid &&
+    allowPaidReels &&
     key &&
     result.calls + 3 < limit &&
     ![401, 402, 403, 429].includes(providerIssue?.status ?? 0) &&

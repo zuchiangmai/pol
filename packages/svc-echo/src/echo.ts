@@ -639,7 +639,8 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
             return env.fetcher(input, init);
           },
         };
-        await syncInstagram(job, stateStore, instagramEnv, at, limit, save, cancelled);
+        const spare = remaining - days * dailySyncCalls(accounts, cadence);
+        await syncInstagram(job, stateStore, instagramEnv, at, limit, save, cancelled, spare > 2);
       } else if (key) {
         const api = twitterApi(key, env.paidFetch?.("twitterapi") ?? env.fetcher, env.timeoutMs);
         if (group.length > 1) await syncGroup(job.target, group, stateStore, api, at, limit, save, cancelled);

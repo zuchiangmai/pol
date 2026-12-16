@@ -510,3 +510,17 @@ test("a failed database write on a delayed retry cannot issue another paid reque
   await h.svc.syncDue();
   expect(h.urls).toHaveLength(3);
 });
+
+test("the paid Reels supplement leaves room for month-end timeline checks", async () => {
+  const h = fixture(true);
+  h.state.addUsage("2026-11", 287);
+  h.set((u) =>
+    u.hostname === "api.tikhub.io"
+      ? Response.json({ code: 200, data: { edges: edges([{ ...h.a, media_type: 2 }]), page_info: { has_next_page: false } } })
+      : new Response("", { status: 302 }),
+  );
+  await h.svc.syncDue();
+  expect(h.urls.some((u) => u.pathname.endsWith("get_user_reels"))).toBe(false);
+  expect(h.state.usageOf("2026-11")).toBe(289);
+  expect(h.rows.size).toBe(1);
+});

@@ -111,6 +111,7 @@ export async function syncInstagram(
   limit: number,
   save: (p: NormalizedCandidate) => Promise<void>,
   cancelled: () => boolean,
+  allowPaidReels = true,
 ) {
   const { target, handle, progress, kind } = job;
   const recent = kind === "recent";
@@ -164,6 +165,7 @@ export async function syncInstagram(
       env,
       recent ? "" : progress.cursor,
       publicTrail,
+      allowPaidReels,
     );
   } catch (error) {
     if (!recent && error instanceof ProviderError) retry(error);
@@ -393,7 +395,7 @@ export function dailySyncCalls(accounts: readonly Account[], cadence: number) {
   const byWatch = new Map<string, number>();
   let reserve = 0;
   for (const account of accounts) {
-    if (account.pf === "ins") reserve += 4;
+    if (account.pf === "ins") reserve += 3;
     else byWatch.set(account.target, (byWatch.get(account.target) ?? 0) + 1);
   }
   const runs = Math.ceil(DAY / cadence);
