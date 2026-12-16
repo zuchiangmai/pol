@@ -380,6 +380,7 @@ test("the active watch sees one exact audience sample per refresh and a signed c
 
 test("a missing audience gets at most one idle profile check daily, across restarts, with quota reserved for posts", async () => {
   const h = fixture();
+  h.state.putCursor?.("x:zuzalu", { sinceAt: 0, lastFetchedAt: 0, sourceId: author.id });
   await h.svc.syncDue();
   await h.svc.syncDue();
   h.advance(DAY / 24);

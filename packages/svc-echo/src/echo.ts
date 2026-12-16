@@ -46,6 +46,7 @@ import {
 import {
   type Account,
   dailySyncCalls,
+  followerCursor,
   nextSync,
   readWatches,
   syncAccount,
@@ -571,9 +572,11 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
     for (const { target, pf = "x", handle } of accounts) {
       if (activeStops.has(target)) continue;
       const progress = stateStore.syncProgress(target, pf === "ins" ? `ins:${handle}` : handle);
-      if (!progress.attempted || at - progress.attempted < 15 * MINUTE) continue;
-      const key = `followers:${target}:${pf}:${handle}`;
-      if (at - (stateStore.getCursor?.(key)?.lastFetchedAt ?? 0) < DAY) continue;
+      if (!progress.attempted || (progress.retryAt ?? 0) > at || at - Math.max(progress.attempted, progress.historyAttempted) < 15 * MINUTE)
+        continue;
+      const key = followerCursor(target, pf, handle);
+      const attempted = stateStore.getCursor?.(key)?.lastFetchedAt;
+      if (attempted && at - attempted < DAY) continue;
       const last = stateStore.followerHistory(target, pf, handle, at).at(-1);
       if (last && at - last.at < DAY) continue;
       const token = { cancelled: false };
@@ -628,7 +631,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
     if (!job) {
       if (paidLimit > 0 && remaining > days * dailySyncCalls(accounts, cadence))
         await refreshMissingAudience(
-          accounts.filter((a) => a.pf !== "ins" || igAvailableNow),
+          accounts.filter((a) => a.pf !== "ins" || igAvailableNow).sort((a, b) => Number(b.pf === "ins") - Number(a.pf === "ins")),
           at,
         );
       return;
