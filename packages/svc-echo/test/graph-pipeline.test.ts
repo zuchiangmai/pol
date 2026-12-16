@@ -156,6 +156,9 @@ describe("svc-echo standard normalization and anti-noise pipeline", () => {
 
     const fetcher: typeof fetch = async (input) => {
       const url = String(input);
+      if (url.includes("api.twitterapi.io/twitter/user/info")) {
+        return Response.json({ status: "success", data: { userName: "4seasDeSoc", id: "8888" } });
+      }
       if (url.includes("api.twitterapi.io/twitter/user/last_tweets")) {
         if (url.includes("cursor=page2")) {
           return new Response(

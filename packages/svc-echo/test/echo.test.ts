@@ -917,7 +917,7 @@ test("an X username cannot be read on JustOneAPI alone, and says so", async () =
   ).rejects.toThrow(/numeric id/);
 });
 
-test("with a TwitterAPI.io key an X account is read by username, sending the key in its header", async () => {
+test("with one call left an X account is read by username, sending the TwitterAPI.io key in its header", async () => {
   let called = "";
   let keyHeader: string | null = null;
   const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -950,7 +950,7 @@ test("with a TwitterAPI.io key an X account is read by username, sending the key
   const posts = await fetchAccountPosts(
     "x",
     "ZuChiangMai",
-    { fromMs: 0, toMs: 4_000_000_000_000 },
+    { fromMs: 0, toMs: 4_000_000_000_000, maxCalls: 1 },
     KEYED_ENV(fetcher, ["twitterapi", "justoneapi"]) as never,
   );
   expect(called).toContain("/twitter/user/last_tweets?userName=ZuChiangMai");

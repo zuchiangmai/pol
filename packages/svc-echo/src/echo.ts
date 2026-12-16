@@ -49,7 +49,7 @@ import {
   isPublicPlatformDomain,
   type NormalizedCandidate,
 } from "./normalize.ts";
-import { type EchoJobChannelState, type EchoJobRecord, type EchoStateStore, fileEchoStateStore } from "./store.ts";
+import { type EchoAccountCursor, type EchoJobChannelState, type EchoJobRecord, type EchoStateStore, fileEchoStateStore } from "./store.ts";
 
 export const name = "echo";
 export const inject = ["svc", "cities", "records", "quota"];
@@ -410,11 +410,12 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
   };
 
   const keyOf = (p: EchoProviderId) => resolveProviderKey(p).key;
-  function adapters(asker: string | undefined, task: string, onDispatch?: () => void): EchoAdapterEnv {
+  function adapters(asker: string | undefined, task: string, onDispatch?: (id: EchoProviderId) => void): EchoAdapterEnv {
     const ledger = opts.ledger;
     const billing = (purpose: string): AiBilling | undefined =>
       ledger ? { ledger, payer: ledger.servicePayer(asker ?? ""), service: name, purpose, task } : undefined;
-    const paidFetch = (id: EchoProviderId) => searchFetcher(fetcher, id, billing("search"), readLive(config.searchMicros)[id], onDispatch);
+    const paidFetch = (id: EchoProviderId) =>
+      searchFetcher(fetcher, id, billing("search"), readLive(config.searchMicros)[id], () => onDispatch?.(id));
     const chatJson: EchoAdapterEnv["chatJson"] =
       ledger || opts.hub || keyOf("ai")
         ? async (system, user, maxTokens, purpose) => {
@@ -590,10 +591,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
       },
 
       async start(input, callCtx) {
-        let meteredCalls = 0;
-        const adapterEnv = adapters(callCtx.asker, randomUUID(), () => {
-          meteredCalls++;
-        });
+        let callsUsed = 0;
         const eventRef = String(input.event).trim();
         const title = String(input.title).trim();
         if (!eventRef || !title) throw new SvcFailure("bad", "event and title are required");
@@ -611,6 +609,15 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
           throw new SvcFailure("full", "monthly discovery call quota reached");
         }
         const hardCap = Math.min(requestedMax, remainingMonth);
+        const adapterEnv = adapters(callCtx.asker, randomUUID(), (id) => {
+          const month = monthKey(now());
+          const live = stateStore.read();
+          if ((live.usage[month] ?? 0) >= live.settings.perMonth) {
+            throw new ProviderError("Echo", 429, "monthly discovery call quota reached");
+          }
+          stateStore.addUsage(month, 1);
+          if (id === "twitterapi") callsUsed++;
+        });
 
         const requested = [...new Set(input.channels.map(String))].filter(isChannel);
         if (requested.length === 0) throw new SvcFailure("bad", "select at least one channel");
@@ -681,7 +688,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
         const runAsync = async (): Promise<void> => {
           const collected: NormalizedCandidate[] = [];
           const accountKeys = new Set<string>();
-          let callsUsed = 0;
+          const pendingCursors = new Map<string, EchoAccountCursor & { channel: EchoChannelId }>();
 
           const updateJob = (patch: Partial<EchoJobRecord>): void => {
             jobRecord = { ...jobRecord, ...patch };
@@ -748,25 +755,59 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
                       : [...terms.slice(0, 2), ...searchAccounts.slice(0, 1)].filter(Boolean);
                 const effectiveQueries = chQueries.length > 0 ? chQueries : [title];
 
+                const twitterAccounts = new Map<string, string | undefined>();
                 if (watchKind === "creator" && accountFetchSupported(ch, adapterEnv.keyOf)) {
-                  for (const ref of searchableRefs.filter((r) => r.pf === ch)) {
-                    if (token.cancelled || callsUsed + 2 > hardCap) break;
-                    callsUsed += 2;
+                  const refs = searchableRefs.filter((r) => r.pf === ch);
+                  const twitter = prov === "twitterapi";
+                  const batches: NormalizedCandidate[][] = [];
+                  let accountError: ProviderError | undefined;
+                  for (const [i, ref] of refs.entries()) {
+                    if (token.cancelled) break;
+                    const remaining = hardCap - callsUsed;
+                    if (twitter && remaining < 1) throw accountError ?? new Error("quota cap reached before all X accounts were read");
+                    if (!twitter && remaining < 2) break;
+                    if (!twitter) callsUsed += 2;
 
                     const cursorKey = `${ch}:${ref.handle.toLowerCase()}`;
                     const cursor = stateStore.getCursor?.(cursorKey);
-                    const accountFromMs = cursor && cursor.sinceAt > fromMs ? Math.max(fromMs, cursor.sinceAt - DAY) : fromMs;
+                    const overlap = twitter ? 7 * DAY : DAY;
+                    const accountFromMs = cursor ? Math.max(fromMs, cursor.sinceAt - overlap) : fromMs;
                     const fetchHandle = ch === "wx" && cursor?.sourceId ? cursor.sourceId : ref.handle;
-                    const own = await fetchAccountPosts(ch, fetchHandle, { fromMs: accountFromMs, toMs }, adapterEnv);
-                    let newestAt = cursor?.sinceAt ?? 0;
+                    let own: NormalizedCandidate[];
                     let discoveredSourceId = cursor?.sourceId;
+                    try {
+                      own = await fetchAccountPosts(
+                        ch,
+                        fetchHandle,
+                        {
+                          fromMs: accountFromMs,
+                          toMs: twitter ? now() : toMs,
+                          maxCalls: Math.ceil(remaining / (refs.length - i)),
+                          ...(twitter && cursor?.sourceId ? { sourceId: cursor.sourceId } : {}),
+                          onSourceId: (id) => {
+                            discoveredSourceId = id;
+                          },
+                          onPartial: (err) => {
+                            accountError ??= err;
+                          },
+                        },
+                        adapterEnv,
+                      );
+                    } catch (err) {
+                      if (!twitter || !(err instanceof ProviderError) || [401, 403, 429].includes(err.status)) throw err;
+                      accountError ??= err;
+                      continue;
+                    }
+                    let newestAt = cursor?.sinceAt ?? 0;
                     for (const post of own) {
                       accountKeys.add(post.key);
                       if (post.at !== undefined && post.at > newestAt) newestAt = post.at;
                       if (post.authorId) discoveredSourceId = post.authorId;
                     }
+                    if (twitter) twitterAccounts.set(ref.handle.toLowerCase(), discoveredSourceId);
                     if (newestAt > 0 || own.length > 0) {
-                      stateStore.putCursor?.(cursorKey, {
+                      pendingCursors.set(cursorKey, {
+                        channel: ch,
                         sinceAt: newestAt > 0 ? newestAt : now(),
                         lastFetchedAt: now(),
                         ...(discoveredSourceId ? { sourceId: discoveredSourceId } : {}),
@@ -774,15 +815,15 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
                     }
                     chFound += own.length;
                     collected.push(...own);
-                    if (own.length > 0 && callsUsed < hardCap) {
-                      const replyBudget = Math.min(3, hardCap - callsUsed);
-                      const fetched = await fetchAccountPostReplies(ch, own, replyBudget, adapterEnv);
-                      if (fetched.calls > 0) {
-                        callsUsed += fetched.calls;
-                        chFound += fetched.replies.length;
-                        collected.push(...fetched.replies);
-                      }
-                    }
+                    if (twitter && own.length > 0) batches.push(own);
+                    updateJob({ calls: callsUsed, found: collected.length });
+                  }
+                  if (accountError) throw accountError;
+                  for (const posts of batches) {
+                    if (token.cancelled || callsUsed >= hardCap) break;
+                    const fetched = await fetchAccountPostReplies(ch, posts, Math.min(3, hardCap - callsUsed), adapterEnv);
+                    chFound += fetched.replies.length;
+                    collected.push(...fetched.replies);
                     updateJob({ calls: callsUsed, found: collected.length });
                   }
                 }
@@ -790,9 +831,18 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
                 for (let qi = 0; qi < effectiveQueries.length; qi++) {
                   if (token.cancelled || callsUsed >= hardCap) break;
                   const q = effectiveQueries[qi] as string;
-                  callsUsed += 1;
+                  if (prov !== "twitterapi") callsUsed += 1;
 
-                  const hits = await searchChannel(ch, { query: q, fromMs, toMs }, adapterEnv);
+                  const hits = await searchChannel(
+                    ch,
+                    {
+                      query: q,
+                      fromMs,
+                      toMs: twitterAccounts.size ? now() : toMs,
+                      twitterAccounts,
+                    },
+                    adapterEnv,
+                  );
                   chFound += hits.length;
                   collected.push(...hits);
                   updateJob({ calls: callsUsed, found: collected.length });
@@ -813,8 +863,6 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
               }
               updateJob({ calls: callsUsed, found: collected.length, channels: [...channelStates] });
             }
-
-            if (meteredCalls > 0) stateStore.addUsage(monthKey(now()), meteredCalls);
 
             updateJob({ state: "judging" });
             const deduped = deduplicateCandidates(collected);
@@ -894,19 +942,33 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
             if (finalUnsure.length > 0) {
               stateStore.putStaging?.(eventRef, finalUnsure, capturedAt);
             }
+            let written = 0;
             for (const item of survivors) {
+              if (token.cancelled) break;
               await persistCityMention(eventRef, item, capturedAt);
+              written++;
             }
-
+            const successful = new Set(channelStates.filter((c) => c.status === "done").map((c) => c.id));
+            if (!token.cancelled && opts.signCityMention) {
+              for (const [key, { channel, ...cursor }] of pendingCursors) {
+                if (successful.has(channel)) stateStore.putCursor?.(key, cursor);
+              }
+            }
+            const failed =
+              !token.cancelled && !requested.some((ch) => successful.has(ch))
+                ? channelStates.find((c) => c.status === "failed")
+                : undefined;
+            const kept = Math.min(written, finalYes.length);
             updateJob({
-              state: token.cancelled ? "stopped" : "done",
+              state: token.cancelled ? "stopped" : failed ? "failed" : "done",
+              ...(failed ? { error: failed.why ?? "discovery run failed" } : {}),
               finishedAt: capturedAt,
               calls: callsUsed,
               found: deduped.length,
-              kept: finalYes.length,
-              unsure: finalUnsure.length,
+              kept,
+              unsure: written - kept,
               excluded: finalExcludedCount,
-              items: survivors,
+              items: survivors.slice(0, written),
             });
           } catch (err) {
             updateJob({

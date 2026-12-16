@@ -1,0 +1,152 @@
+import { asArray, asObject, ProviderError, providerJson, timedFetch } from "@pol/svc-kit";
+import { twitterTweetToCandidate } from "./adapters-cn.ts";
+import { type NormalizedCandidate, urlAccountHandleOf } from "./normalize.ts";
+
+export interface AccountWindow {
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly sourceId?: string;
+  readonly maxCalls?: number;
+  readonly onSourceId?: (id: string) => void;
+  readonly onPartial?: (error: ProviderError) => void;
+}
+
+type TwitterEndpoint = "user/info" | "user/last_tweets" | "tweet/advanced_search" | "tweet/replies" | "tweets";
+
+export function twitterApi(key: string, fetcher: typeof fetch, timeoutMs: number) {
+  const get = async (endpoint: TwitterEndpoint, params: Record<string, string>) => {
+    const url = `https://api.twitterapi.io/twitter/${endpoint}?${new URLSearchParams(params)}`;
+    const response = await timedFetch("TwitterAPI", fetcher, url, { headers: { accept: "application/json", "X-API-Key": key } }, timeoutMs);
+    const root = asObject(await providerJson("TwitterAPI", response));
+    if (!root || (root.status !== undefined && root.status !== "success") || (typeof root.code === "number" && root.code !== 0)) {
+      throw new ProviderError("TwitterAPI", 502, `${endpoint} failed`);
+    }
+    return root;
+  };
+
+  return {
+    async accountId(userName: string) {
+      const data = asObject((await get("user/info", { userName })).data);
+      if (
+        data?.unavailable === true ||
+        typeof data?.id !== "string" ||
+        !/^\d+$/.test(data.id) ||
+        typeof data.userName !== "string" ||
+        data.userName.toLowerCase() !== userName.toLowerCase()
+      ) {
+        throw new ProviderError("TwitterAPI", 502, "user/info returned no matching account");
+      }
+      return data.id;
+    },
+    async page(endpoint: Exclude<TwitterEndpoint, "user/info">, params: Record<string, string>) {
+      const root = await get(endpoint, params);
+      const data = asObject(root.data);
+      const tweets = asArray(data?.tweets) ?? asArray(root.tweets);
+      if (!tweets) throw new ProviderError("TwitterAPI", 502, `${endpoint} returned no tweet list`);
+      const more = data?.has_next_page ?? root.has_next_page;
+      const cursor = data?.next_cursor ?? root.next_cursor;
+      return { tweets, next: more === true && typeof cursor === "string" ? cursor : "" };
+    },
+  };
+}
+
+function ownPost(
+  row: Record<string, unknown> | undefined,
+  candidate: NormalizedCandidate,
+  handle: string,
+  userId?: string,
+): NormalizedCandidate | undefined {
+  if (candidate.kind === "repost" || candidate.kind === "reply") return;
+  const author = asObject(row?.author) ?? asObject(row?.user_info);
+  const rawHandle = author?.userName ?? author?.screen_name;
+  if (typeof rawHandle !== "string" || rawHandle.toLowerCase() !== handle.toLowerCase()) return;
+  if (userId && candidate.authorId && candidate.authorId !== userId) return;
+  return { ...candidate, role: "own", ...(userId ? { authorId: userId } : {}) };
+}
+
+export function twitterSearchHit(
+  row: Record<string, unknown> | undefined,
+  query: string,
+  win: AccountWindow,
+  accounts?: ReadonlyMap<string, string | undefined>,
+): NormalizedCandidate | undefined {
+  const candidate = twitterTweetToCandidate(row, query);
+  if (!candidate || !accounts?.size) return candidate;
+  if (candidate.at !== undefined && (candidate.at < win.fromMs || candidate.at > win.toMs)) return;
+  const handle = candidate.author?.toLowerCase() ?? "";
+  const match = accounts.has(handle) ? handle : urlAccountHandleOf(candidate.url);
+  return accounts.has(match) ? ownPost(row, candidate, match, accounts.get(match)) : candidate;
+}
+
+export async function twitterAccountPosts(
+  handle: string,
+  win: AccountWindow,
+  api: ReturnType<typeof twitterApi>,
+): Promise<NormalizedCandidate[]> {
+  const userName = handle.replace(/^@/, "");
+  if (!/^[a-zA-Z0-9_]{1,15}$/.test(userName)) throw new ProviderError("TwitterAPI", 400, "invalid X handle");
+  let remaining = win.maxCalls ?? 5;
+  if (remaining < 1) return [];
+  let userId = win.sourceId && /^\d+$/.test(win.sourceId) ? win.sourceId : undefined;
+  if (!userId && remaining >= 2) {
+    remaining--;
+    userId = await api.accountId(userName);
+    win.onSourceId?.(userId);
+  }
+  const posts = new Map<string, NormalizedCandidate>();
+  const collect = (tweets: readonly unknown[]) => {
+    let newest = 0;
+    for (const item of tweets) {
+      const row = asObject(item);
+      const candidate = twitterTweetToCandidate(row);
+      if (!candidate) continue;
+      const post = ownPost(row, candidate, userName, userId);
+      if (!post) continue;
+      const at = post.at;
+      if (at !== undefined) {
+        newest = Math.max(newest, at);
+        if (at < win.fromMs || at > win.toMs) continue;
+      }
+      if (!posts.has(post.key)) posts.set(post.key, post);
+    }
+    return newest;
+  };
+
+  remaining = Math.min(4, remaining);
+  const readPages = async (endpoint: "user/last_tweets" | "tweet/advanced_search", params: Record<string, string>, limit: number) => {
+    let cursor = "";
+    const seen = new Set<string>();
+    for (let page = 0; page < limit; page++) {
+      remaining--;
+      const { tweets, next } = await api.page(endpoint, { ...params, ...(cursor ? { cursor } : {}) });
+      const newest = collect(tweets);
+      if (!next || seen.has(next) || (newest > 0 && newest < win.fromMs && page > 0)) break;
+      seen.add(next);
+      cursor = next;
+    }
+  };
+
+  let failure: ProviderError | undefined;
+  try {
+    await readPages("user/last_tweets", userId ? { userId } : { userName }, Math.max(1, remaining - 1));
+  } catch (err) {
+    if (!(err instanceof ProviderError)) throw err;
+    failure = err;
+  }
+  if (remaining > 0 && (!failure || failure.status === 0 || failure.status >= 500)) {
+    const since = Math.floor(win.fromMs / 1000);
+    const until = Math.floor(win.toMs / 1000) + 1;
+    const query = `from:${userName} -filter:replies -filter:retweets since_time:${since} until_time:${until}`;
+    try {
+      await readPages("tweet/advanced_search", { query, queryType: "Latest" }, remaining);
+    } catch (err) {
+      if (!(err instanceof ProviderError)) throw err;
+      failure ??= err;
+    }
+  }
+  if (failure) {
+    if (!posts.size || !win.onPartial) throw failure;
+    win.onPartial(failure);
+  }
+  return [...posts.values()];
+}

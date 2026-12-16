@@ -387,18 +387,19 @@ export function hamming64(a: bigint, b: bigint): number {
 }
 
 export function deduplicateCandidates(items: readonly NormalizedCandidate[]): NormalizedCandidate[] {
+  const ownX = (item: NormalizedCandidate) => item.pf === "x" && item.role === "own";
   const byKey = new Map<string, NormalizedCandidate>();
   for (const it of items) {
-    if (!byKey.has(it.key)) byKey.set(it.key, it);
+    const prior = byKey.get(it.key);
+    if (!prior || (ownX(it) && !ownX(prior))) byKey.set(it.key, it);
   }
-  const unique = [...byKey.values()];
   const out: NormalizedCandidate[] = [];
   const hashes: bigint[] = [];
-  for (const it of unique) {
+  for (const it of byKey.values()) {
     const body = `${it.title ?? ""} ${it.text ?? ""}`.trim();
     if (body.length >= 24) {
       const h = simhash64(body);
-      if (hashes.some((prev) => hamming64(prev, h) <= 3)) continue;
+      if (!ownX(it) && hashes.some((prev) => hamming64(prev, h) <= 3)) continue;
       hashes.push(h);
     }
     out.push(it);
@@ -491,7 +492,7 @@ function urlHostMatchesDomain(rawUrl: string, domains: readonly string[]): boole
   });
 }
 
-function urlAccountHandleOf(rawUrl: string): string {
+export function urlAccountHandleOf(rawUrl: string): string {
   const parsed = checkUrl(rawUrl);
   if (!parsed) return "";
   const host = parsed.hostname.toLowerCase().replace(/^www\./, "");

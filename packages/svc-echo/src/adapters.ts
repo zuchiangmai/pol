@@ -25,6 +25,7 @@ import {
   parseMetricCount,
   verifyVerbatimQuote,
 } from "./normalize.ts";
+import { type AccountWindow, twitterAccountPosts, twitterApi, twitterSearchHit } from "./twitterapi.ts";
 
 export interface ChannelMeta {
   readonly id: EchoChannelId;
@@ -56,6 +57,7 @@ export const CHANNEL_CATALOG: readonly ChannelMeta[] = [
 ];
 
 export interface SearchWindow {
+  readonly twitterAccounts?: ReadonlyMap<string, string | undefined>;
   readonly query: string;
   readonly fromMs: number;
   readonly toMs: number;
@@ -126,6 +128,7 @@ export async function inspectExternalUrl(rawUrl: string, env: EchoAdapterEnv): P
         gone: true,
       };
     }
+    if (target.pf === "x" && target.id && env.keyOf("twitterapi")) throw err;
   }
   return inspectHtmlCard(target, env);
 }
@@ -223,17 +226,11 @@ async function inspectPlatformDetail(target: ParsedTarget, env: EchoAdapterEnv):
   if (target.pf === "x" && target.id) {
     const twKey = keyOf("twitterapi");
     if (twKey) {
-      const res = await timedFetch(
-        "TwitterAPI",
-        paid(env, "twitterapi"),
-        `https://api.twitterapi.io/twitter/tweets?tweet_ids=${encodeURIComponent(target.id)}`,
-        { headers: { accept: "application/json", "X-API-Key": twKey } },
-        timeoutMs,
-      );
-      const data = asObject(await providerJson("TwitterAPI", res));
-      const first = asObject(asArray(data?.tweets)?.[0]);
-      if (!first) throw new ProviderError("TwitterAPI", 404, "tweet not found");
-      return twitterTweetToCandidate(first);
+      const api = twitterApi(twKey, paid(env, "twitterapi"), timeoutMs);
+      const { tweets } = await api.page("tweets", { tweet_ids: target.id });
+      const match = tweets.map((t) => twitterTweetToCandidate(asObject(t))).find((t) => t?.key === target.key);
+      if (!match) throw new ProviderError("TwitterAPI", 502, "tweet data unavailable");
+      return match;
     }
     const sdKey = keyOf("socialdata");
     if (sdKey) {
@@ -333,48 +330,14 @@ export function accountFetchSupported(channel: EchoChannelId, keyOf: (p: EchoPro
 export async function fetchAccountPosts(
   channel: EchoChannelId,
   handle: string,
-  win: { readonly fromMs: number; readonly toMs: number },
+  win: AccountWindow,
   env: EchoAdapterEnv,
 ): Promise<NormalizedCandidate[]> {
   const joaKey = env.keyOf("justoneapi");
   if (channel === "wx" && joaKey) return accountPostsJustOne("wx", handle, win, joaKey, paid(env, "justoneapi"), env.timeoutMs);
   if (channel === "x") {
     const twKey = env.keyOf("twitterapi");
-    if (twKey) {
-      const cleanUser = handle.replace(/^@/, "");
-      const own = cleanUser.toLowerCase();
-      const collected: NormalizedCandidate[] = [];
-      let cursor = "";
-      for (let page = 0; page < 3; page++) {
-        const params = new URLSearchParams({ userName: cleanUser, ...(cursor ? { cursor } : {}) });
-        const res = await timedFetch(
-          "TwitterAPI",
-          paid(env, "twitterapi"),
-          `https://api.twitterapi.io/twitter/user/last_tweets?${params.toString()}`,
-          { headers: { accept: "application/json", "X-API-Key": twKey } },
-          env.timeoutMs,
-        );
-        const data = asObject(await providerJson("TwitterAPI", res));
-        const inner = asObject(data?.data);
-        const list = asArray(inner?.tweets) ?? asArray(data?.tweets) ?? [];
-        if (list.length === 0) break;
-        let oldestAt = Number.POSITIVE_INFINITY;
-        for (const raw of list) {
-          const cand = twitterTweetToCandidate(asObject(raw));
-          if (!cand) continue;
-          if (cand.at !== undefined && cand.at < oldestAt) oldestAt = cand.at;
-          if (cand.kind === "repost") continue;
-          if ((cand.at === undefined || (cand.at >= win.fromMs && cand.at <= win.toMs)) && (cand.author ?? "").toLowerCase() === own) {
-            collected.push({ ...cand, role: "own" as const });
-          }
-        }
-        const hasNext = inner?.has_next_page === true || data?.has_next_page === true;
-        const nextCursor = str(inner?.next_cursor || data?.next_cursor);
-        if (!hasNext || !nextCursor || nextCursor === cursor || oldestAt < win.fromMs) break;
-        cursor = nextCursor;
-      }
-      return collected;
-    }
+    if (twKey) return twitterAccountPosts(handle, win, twitterApi(twKey, paid(env, "twitterapi"), env.timeoutMs));
     if (joaKey) return accountPostsJustOne("x", handle, win, joaKey, paid(env, "justoneapi"), env.timeoutMs);
   }
   return [];
@@ -399,15 +362,7 @@ export async function fetchAccountPostReplies(
     const tweetId = post.key.slice(2);
     if (!tweetId) continue;
     calls += 1;
-    const res = await timedFetch(
-      "TwitterAPI",
-      paid(env, "twitterapi"),
-      `https://api.twitterapi.io/twitter/tweet/replies?${new URLSearchParams({ tweetId }).toString()}`,
-      { headers: { accept: "application/json", "X-API-Key": twKey } },
-      env.timeoutMs,
-    );
-    const data = asObject(await providerJson("TwitterAPI", res));
-    const list = asArray(data?.tweets) ?? asArray(asObject(data?.data)?.tweets) ?? [];
+    const { tweets: list } = await twitterApi(twKey, paid(env, "twitterapi"), env.timeoutMs).page("tweet/replies", { tweetId });
     const ownAuthor = (post.author ?? "").toLowerCase();
     for (const raw of list) {
       const cand = twitterTweetToCandidate(asObject(raw));
@@ -625,16 +580,12 @@ export async function searchChannel(channel: EchoChannelId, win: SearchWindow, e
       const fullQuery = `${q} since:${isoDay(win.fromMs)} until:${isoDay(win.toMs + 86_400_000)}`;
       const twKey = keyOf("twitterapi");
       if (twKey) {
-        const res = await timedFetch(
-          "TwitterAPI",
-          paid(env, "twitterapi"),
-          `https://api.twitterapi.io/twitter/tweet/advanced_search?query=${encodeURIComponent(fullQuery)}&queryType=Top`,
-          { headers: { accept: "application/json", "X-API-Key": twKey } },
-          timeoutMs,
-        );
-        const data = asObject(await providerJson("TwitterAPI", res));
-        return (asArray(data?.tweets) ?? [])
-          .map((t) => twitterTweetToCandidate(asObject(t), q))
+        const { tweets } = await twitterApi(twKey, paid(env, "twitterapi"), timeoutMs).page("tweet/advanced_search", {
+          query: fullQuery,
+          queryType: "Top",
+        });
+        return tweets
+          .map((t) => twitterSearchHit(asObject(t), q, win, win.twitterAccounts))
           .filter((x): x is NormalizedCandidate => x !== undefined);
       }
       const sdKey = keyOf("socialdata");
