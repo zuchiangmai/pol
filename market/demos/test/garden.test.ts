@@ -1,5 +1,7 @@
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
+import type { DemosCtx } from "../src/bus.ts";
+import { gardenActions } from "../src/garden.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 
@@ -145,6 +147,61 @@ test("revisions recheck the original files and read private Studio files only on
     expect((await commands.gardenDraft.run({ bot: "pol" })).ok).toBe(false);
     expect((await revise()).ok).toBe(false);
     expect(writes).toEqual([]);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("preview uses the live connection and retries a missing file without asking the owner", async () => {
+  const { device, commands } = await setup();
+  try {
+    const snap = device.model<DemosModel>("demos").sources.state.getSnapshot();
+    let reads = 0;
+    let mode = "recover";
+    let selected = true;
+    const bus: NonNullable<DemosCtx["commandBus"]> = {
+      async listApps() {
+        return [];
+      },
+      async describeApp() {
+        return undefined;
+      },
+      async invoke(_app, action, input) {
+        if (action === "readFile") {
+          reads++;
+          if (mode === "denied") return { ok: false, error: { code: "forbidden", retryable: false, messageKey: "Unavailable" } };
+          if (mode === "switch") selected = false;
+          if (reads === 1 || mode !== "recover")
+            return { ok: false, error: { code: "not_found", retryable: false, messageKey: "File not found." } };
+          return { ok: true, data: { bytes: input?.cid === "index" ? site : cover } };
+        }
+        if (action !== "previewStudio") throw Error("unexpected write");
+        return { ok: true, data: { owner: me, rev: 4, html: "<h1>Preview</h1>" } };
+      },
+    };
+    const ctx: { commandBus?: NonNullable<DemosCtx["commandBus"]> } = {};
+    const actions = gardenActions(
+      ctx,
+      () => snap,
+      () => (selected ? snap.active : undefined),
+    );
+    ctx.commandBus = bus;
+    expect(await actions.previewGarden(ref)).toMatchObject({ ok: true, data: { rev: 4 } });
+    expect(reads).toBe(3);
+    for (const [scenario, count] of [
+      ["denied", 4],
+      ["missing", 6],
+      ["switch", 7],
+    ] as const) {
+      mode = scenario;
+      expect((await actions.previewGarden(ref)).ok).toBe(false);
+      expect(reads).toBe(count);
+    }
+    selected = true;
+    delete ctx.commandBus;
+    expect((await actions.previewGarden(ref)).ok).toBe(false);
+    expect(reads).toBe(7);
+    expect((await commands.previewGarden.run(ref)).ok).toBe(true);
   } finally {
     device.dispose();
   }

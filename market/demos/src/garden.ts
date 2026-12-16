@@ -85,11 +85,10 @@ function unavailable(messageKey = "This website is unavailable. Reopen it to con
 }
 
 export function gardenActions(
-  ctx: DemosCtx,
+  ctx: Pick<DemosCtx, "commandBus">,
   snapshot: () => DemosSnapshot,
   taskFor: (job: string) => DemosTaskDetail | undefined,
 ): GardenActions {
-  const bus = ctx.commandBus;
   const connected = (snap: DemosSnapshot) =>
     snap.me &&
     snap.city &&
@@ -105,11 +104,19 @@ export function gardenActions(
       task.state !== "done" ||
       task.scope !== "self" ||
       task.owner !== snap.me
-    )
+    ) {
+      console.error(
+        "Garden preview",
+        !connected(snap) ? "connection unavailable" : task?.state !== "done" ? "pending delivery" : "selection changed",
+      );
       return;
+    }
     const draft = task.deliverables.find((item) => item.id === ref.deliverableId);
     const blobs = draft && gardenBlobs(draft);
-    if (!blobs) return;
+    if (!blobs) {
+      console.error("Garden preview", "missing manifest");
+      return;
+    }
     return {
       owner: snap.me,
       blobs,
@@ -117,20 +124,41 @@ export function gardenActions(
     };
   }
   async function read(ref: DemosDraftRef, expected?: string) {
+    const bus = ctx.commandBus;
     const candidate = site(ref);
-    if (!candidate || !bus || (expected !== undefined && candidate.version !== expected)) return;
+    if (!candidate || (expected !== undefined && candidate.version !== expected)) return;
+    if (!bus) {
+      console.error("Garden preview", "disconnected");
+      return;
+    }
     const files: StudioFile[] = [];
     for (const blob of candidate.blobs) {
-      const result = await bus.invoke("garden", "readFile", { cid: blob.cid });
-      if (!result.ok || !isPlainRecord(result.data) || !(result.data.bytes instanceof Uint8Array) || result.data.bytes.length !== blob.size)
+      const readFile = () => bus.invoke("garden", "readFile", { cid: blob.cid });
+      let result = await readFile();
+      if (
+        !result.ok &&
+        (result.error.code === "not_found" ||
+          (result.error.retryable && ["offline", "unavailable", "external_failed"].includes(result.error.code)))
+      ) {
+        if (site(ref)?.version !== candidate.version) return;
+        result = await readFile();
+      }
+      if (!result.ok) {
+        console.error("Garden preview", "file read failed", result.error.code, blob.path === "/index.html" ? "page" : "asset");
         return;
+      }
+      if (!isPlainRecord(result.data) || !(result.data.bytes instanceof Uint8Array) || result.data.bytes.length !== blob.size) {
+        console.error("Garden preview", "invalid file");
+        return;
+      }
+      if (site(ref)?.version !== candidate.version) return;
       files.push({ path: blob.path, bytes: result.data.bytes, type: blob.mime });
     }
-    if (site(ref)?.version !== candidate.version) return;
-    return { files, owner: candidate.owner, version: candidate.version };
+    return { bus, files, owner: candidate.owner, version: candidate.version };
   }
   return {
     async gardenDraft(bot) {
+      const bus = ctx.commandBus;
       const snap = snapshot();
       if (!bus || !connected(snap) || snap.scope !== "self" || snap.activeBot.id !== bot)
         return unavailable("Choose a personal assistant connected to Garden.");
@@ -154,8 +182,8 @@ export function gardenActions(
     },
     async previewGarden(ref) {
       const content = await read(ref);
-      if (!bus || !content) return unavailable();
-      const res = await bus.invoke("garden", "previewStudio", { files: content.files });
+      if (!content) return unavailable();
+      const res = await content.bus.invoke("garden", "previewStudio", { files: content.files });
       if (!res.ok) return res;
       const data = res.data;
       if (
@@ -164,14 +192,16 @@ export function gardenActions(
         typeof data.html !== "string" ||
         typeof data.rev !== "number" ||
         site(ref)?.version !== content.version
-      )
+      ) {
+        console.error("Garden preview", "changed during render");
         return unavailable();
+      }
       return { ok: true, data: { html: data.html, rev: data.rev, version: content.version } };
     },
     async saveGarden(input) {
       const content = await read(input, input.version);
-      if (!bus || !content) return unavailable();
-      const res = await bus.invoke(
+      if (!content) return unavailable();
+      const res = await content.bus.invoke(
         "garden",
         "import",
         { format: "studio", files: content.files, expectedRev: input.expectedRev, expectedOwner: content.owner },
