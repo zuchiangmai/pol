@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { CommandEffect } from "@pol/contract/outcome";
 import type { Who } from "@pol/svc-kit";
+import type { LazySandbox } from "./lazy-sandbox.ts";
 import type { ToolCall, ToolDefinition, ToolInvocation, ToolInvokeOptions, ToolPolicyBridge, TurnAuthCtx } from "./modules.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { type AgentTool, CITY_PUBLISH_TOOLS, type PublicationType, type ToolRegistry, type ToolRunContext } from "./tools.ts";
@@ -26,8 +27,12 @@ interface ToolsPolicyOptions {
   readonly registry: ToolRegistry;
   readonly is: (asker: string | undefined, who: Who) => boolean;
   readonly currentCid?: (city: string, type: PublicationType, key: string) => string | null;
+  readonly sandbox?: LazySandbox;
+  readonly sandboxTimeoutMs?: () => number;
   readonly now?: () => number;
 }
+
+const SANDBOX_TOOL = "sandbox_run";
 
 interface Entry {
   readonly tool: AgentTool;
@@ -65,8 +70,11 @@ function preview(name: string, input: Record<string, unknown>) {
 export class ToolsPolicy implements ToolPolicyBridge {
   private readonly opts: ToolsPolicyOptions;
 
+  private readonly sandboxTool: AgentTool | undefined;
+
   constructor(opts: ToolsPolicyOptions) {
     this.opts = opts;
+    this.sandboxTool = opts.sandbox && this.heavyTool(opts.sandbox);
   }
 
   async listAvailableTools(ctx: TurnAuthCtx): Promise<readonly ToolDefinition[]> {
@@ -165,7 +173,43 @@ export class ToolsPolicy implements ToolPolicyBridge {
       if (!effect || (CITY_PUBLISH_TOOLS.has(name) && ctx.scope !== "city")) continue;
       out.set(name, { tool, effect, approval: effect === "write" });
     }
+    if (this.sandboxTool && this.opts.sandbox?.available())
+      out.set(SANDBOX_TOOL, { tool: this.sandboxTool, effect: "draft", approval: false });
     return out;
+  }
+
+  private heavyTool(pool: LazySandbox): AgentTool {
+    return {
+      name: SANDBOX_TOOL,
+      description:
+        "Run a shell, JavaScript or Python snippet on this job's cloud computer, which has no internet. Use it only for heavy work such as converting audio, video, slides or PDFs. Files in /workspace stay for the rest of the job.",
+      parameters: {
+        type: "object",
+        required: ["code"],
+        properties: {
+          code: { type: "string", description: "The script to run." },
+          language: { type: "string", enum: ["sh", "js", "py"], description: "Defaults to sh." },
+        },
+      },
+      execute: async (input, ctx) => {
+        const code = typeof input.code === "string" ? input.code : "";
+        if (!code.trim()) return { denied: true, error: "Give the script to run in code." };
+        const language = input.language === "js" || input.language === "py" ? input.language : "sh";
+        try {
+          await pool.acquire(ctx.jobId, { egressAllowlist: [] });
+        } catch (err) {
+          return { denied: true, error: err instanceof Error ? err.message : "No cloud computer is available." };
+        }
+        const out = await pool.exec(ctx.jobId, {
+          code,
+          language,
+          timeoutMs: this.opts.sandboxTimeoutMs?.() ?? 120_000,
+          maxOutputBytes: 64_000,
+          signal: ctx.signal,
+        });
+        return { exitCode: out.exitCode, stdout: out.stdout, stderr: out.stderr, ...(out.timedOut ? { timedOut: true } : {}) };
+      },
+    };
   }
 
   private withTarget(ctx: TurnAuthCtx, call: ToolCall, input: Record<string, unknown>): Record<string, unknown> {

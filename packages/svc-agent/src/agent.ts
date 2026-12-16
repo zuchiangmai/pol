@@ -52,6 +52,7 @@ import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { isArticleOpening } from "./editorial-preferences.ts";
 import { AiSdkEngine } from "./engine.ts";
 import { describeStop, serviceInterruption } from "./interruption.ts";
+import { chargeSandbox, LazySandbox } from "./lazy-sandbox.ts";
 import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
 import type { ToolPolicyBridge } from "./modules.ts";
 import { type AgentChatRequest, type AgentCompleter, agentBilling } from "./pi-models.ts";
@@ -148,6 +149,7 @@ export interface Config {
   readonly sandboxIdleTtlMs: Volatile<number>;
   readonly sandboxMaxSessions: Volatile<number>;
   readonly sandboxWarmStandby: Volatile<number>;
+  readonly sandboxMicrosPerSecond: Volatile<number>;
   readonly exeIntegrations: Volatile<string>;
 }
 
@@ -183,7 +185,8 @@ export const Config = fields<Config>({
   sandboxPauseTtlMs: field.volatile(field.integer(1_000, 3_600_000, 60_000)),
   sandboxIdleTtlMs: field.volatile(field.integer(5_000, 7_200_000, 1_800_000)),
   sandboxMaxSessions: field.volatile(field.integer(1, MAX_EXE_POOL_SESSIONS, MAX_EXE_POOL_SESSIONS)),
-  sandboxWarmStandby: field.volatile(field.integer(0, 32, 0)),
+  sandboxWarmStandby: field.volatile(field.integer(0, 32, 1)),
+  sandboxMicrosPerSecond: field.volatile(field.integer(0, 1_000_000, 30)),
   exeIntegrations: field.volatile(field.string("")),
 });
 
@@ -301,6 +304,7 @@ export interface AgentProviderOptions {
   readonly store: AgentStore;
   readonly agentDb?: AgentDb;
   readonly agentTools?: ToolPolicyBridge;
+  readonly sandboxPool?: LazySandbox;
   readonly storage?: Storage;
   readonly checkpoints?: CheckpointStore;
   readonly closeSandboxOnDone?: boolean;
@@ -497,6 +501,15 @@ export function agentProvider(opts: AgentProviderOptions): {
   });
   runner.onDispose(() => manuscripts.dispose());
   const routedMain = () => opts.hub !== undefined && opts.hub.aiChain("main").length > 0;
+  const sandboxPool =
+    opts.sandboxPool ??
+    new LazySandbox({
+      backend: opts.getSandbox,
+      db: agentDb,
+      ...(opts.checkpoints ? { checkpoints: opts.checkpoints } : {}),
+      timeoutMs: () => readLive(opts.config.sandboxTimeoutMs),
+      now: readNow,
+    });
   const engine = new AiSdkEngine({
     db: agentDb,
     chat: async (req, billing) => {
@@ -523,6 +536,9 @@ export function agentProvider(opts: AgentProviderOptions): {
     },
     ...(opts.ledger ? { spentMicros: (payer: string, job: string) => opts.ledger?.reports().taskTotal(payer, job)?.spent } : {}),
     ...(opts.agentTools ? { tools: opts.agentTools } : {}),
+    sandbox: sandboxPool,
+    vmHeld: (job) => sandboxPool.isHeld(job),
+    chargeVm: (payer, job, ms, step) => chargeSandbox(opts.ledger, payer, job, ms, step),
     isCoordinator,
     maxSteps: () => readLive(opts.config.maxSteps),
     stepTokens: () => readLive(opts.config.defaultStepTokens),
@@ -1413,8 +1429,20 @@ export function apply(ctx: Context, config: Config): void {
 
   hostSvc = new AgentHostService(ctx);
   new AgentToolsService(ctx, tools, city);
+  const sandboxPool = new LazySandbox({
+    backend: getSandbox,
+    db: agentDb,
+    checkpoints,
+    timeoutMs: () => readLive(config.sandboxTimeoutMs),
+    now: storage.now,
+    onError: (err) => log.warn("could not pause an idle cloud computer: %s", err instanceof Error ? err.message : String(err)),
+  });
+  const ledger = ctx.quota.city.ai;
+  if (ledger) ctx.effect(() => ledger.bindPrice("sandbox", () => readLive(config.sandboxMicrosPerSecond)), "sandbox unit price");
   const agentTools = new ToolsPolicy({
     registry: tools,
+    sandbox: sandboxPool,
+    sandboxTimeoutMs: () => readLive(config.sandboxTimeoutMs),
     is: (asker, who) => isWho(ctx, city, asker, who),
     currentCid: (owner, type, key) => storage.existing(owner)?.current(type, key)?.cid.toString() ?? null,
     now: storage.now,
@@ -1434,6 +1462,7 @@ export function apply(ctx: Context, config: Config): void {
     store,
     agentDb,
     agentTools,
+    sandboxPool,
     storage,
     checkpoints,
     tools,

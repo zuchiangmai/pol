@@ -40,6 +40,7 @@ interface EngineDeps {
   readonly memory?: readonly MemorySlot[];
   readonly sandbox?: LazySandboxPool;
   readonly vmHeld?: (jobId: string) => boolean;
+  readonly chargeVm?: (payer: string, jobId: string, vmUsedMs: number, step: string) => Promise<void>;
   readonly instructions?: (ctx: TurnAuthCtx) => string;
   readonly isCoordinator: (did: string) => boolean;
   readonly maxSteps: () => number;
@@ -463,6 +464,7 @@ export class AiSdkEngine implements AgentEngine {
         vmAcquired ||= body.vmAcquired === true;
         model = str(body.model) ?? model;
       } else if (ev.kind === "tool_call") toolCalls++;
+      else if (ev.kind === "tool_result" && body.vmAcquired === true) vmAcquired = true;
       else if (ev.kind === "assistant" && str(body.text)) text = str(body.text);
       else if (ev.kind === "user") text = undefined;
       else if (ev.kind === "stopped") stopReason = str(body.reason);
@@ -580,24 +582,24 @@ export class AiSdkEngine implements AgentEngine {
         this.takeSteers(jobId);
         const events = this.db.eventsAfter(jobId);
         if (stepsSinceAsk(events) >= this.deps.maxSteps()) {
-          if (this.db.moveJob(jobId, ["running"], "stopped").ok) this.event(jobId, "stopped", { reason: "step limit reached" });
           await this.settleVm(jobId);
+          if (this.db.moveJob(jobId, ["running"], "stopped").ok) this.event(jobId, "stopped", { reason: "step limit reached" });
           return;
         }
         const outcome = await this.step(job, events, live);
         if (!outcome || signal.aborted) return;
         if (outcome.calls.length > 0) continue;
         if (this.takeFollowups(jobId)) continue;
-        if (this.db.moveJob(jobId, ["running"], "done").ok) this.event(jobId, "done", { text: outcome.text });
         await this.settleVm(jobId);
+        if (this.db.moveJob(jobId, ["running"], "done").ok) this.event(jobId, "done", { text: outcome.text });
         return;
       }
     } catch (err) {
       if (isAbort(err, signal)) return;
+      await this.settleVm(jobId);
       if (this.db.moveJob(jobId, ["running"], "failed", { pendingJson: null }).ok) {
         this.event(jobId, "error", { message: errorText(err) });
       }
-      await this.settleVm(jobId);
     }
   }
 
@@ -706,6 +708,7 @@ export class AiSdkEngine implements AgentEngine {
   private async resolveCall(job: JobRow, call: PendingCall, signal: AbortSignal): Promise<"next" | "paused"> {
     const bridge = this.deps.tools;
     const ctx = this.authCtx(job);
+    const heldBefore = this.deps.vmHeld?.(job.id) ?? false;
     const result = (status: string, output: string, raw?: unknown) =>
       this.event(job.id, "tool_result", {
         callId: call.callId,
@@ -713,6 +716,7 @@ export class AiSdkEngine implements AgentEngine {
         status,
         output,
         ...(raw !== undefined ? { raw } : {}),
+        ...(!heldBefore && this.deps.vmHeld?.(job.id) ? { vmAcquired: true } : {}),
       });
     if (!bridge) {
       result("failed", `There is no tool named ${call.tool}.`);
@@ -796,6 +800,7 @@ export class AiSdkEngine implements AgentEngine {
     } catch (err) {
       this.deps.onError?.(err);
     }
+    await this.settleVm(jobId);
   }
 
   private async settleVm(jobId: string) {
@@ -804,7 +809,9 @@ export class AiSdkEngine implements AgentEngine {
       const { vmUsedMs } = await this.deps.sandbox.release(jobId);
       if (vmUsedMs <= 0) return;
       const job = this.db.getJob(jobId);
-      if (job) this.db.moveJob(jobId, [job.state], job.state, { vmUsedMs: job.vmUsedMs + vmUsedMs });
+      if (!job) return;
+      this.db.moveJob(jobId, [job.state], job.state, { vmUsedMs: job.vmUsedMs + vmUsedMs });
+      await this.deps.chargeVm?.(job.payerDid, jobId, vmUsedMs, `vm-${job.vmUsedMs + vmUsedMs}`);
     } catch (err) {
       this.deps.onError?.(err);
     }

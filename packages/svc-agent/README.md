@@ -46,7 +46,7 @@ Watch a job from a terminal with `pol host-agent --trace "<prompt>" --host <url>
 
 ### Tools and approval
 
-The assistant gets the same tools that plugins register with `ctx.tools.register`, plus the host's record reads (`search_records`, `get_record`, `list_services`), `propose_draft` and, for the city assistant only, `publish_city_notice` and `publish_city_archive`. A tool that needs a cloud computer is not offered. Each command's `effect` decides what happens:
+The assistant gets the same tools that plugins register with `ctx.tools.register`, plus the host's record reads (`search_records`, `get_record`, `list_services`), `propose_draft` and, for the city assistant only, `publish_city_notice` and `publish_city_archive`. When the host has a cloud computer backend it also offers `sandbox_run` for heavy work. Each command's `effect` decides what happens:
 
 - `read` runs at once on the host.
 - `draft` runs at once and keeps an unpublished draft. Nothing outside the job changes.
@@ -55,6 +55,12 @@ The assistant gets the same tools that plugins register with `ctx.tools.register
 The host checks the caller's standing on every call. Only current coordinators use the city assistant and approve its writes. When a coordinator approves a city notice or archive item, the host signs it as the city, with the approver recorded in `via.agent`. A personal assistant serves only its owner.
 
 A command can set `toModelOutput` to give the model a short summary. The job keeps the full result for the app and for `--json`. Use `modelPreview` from `@pol/app-kit` to cut long text and say how to read the rest. Without a summary the model reads the result as JSON, cut at 6,000 characters.
+
+### Cloud computers on demand
+
+Chat, plugin reads, drafts and approved writes run on the host and never start a cloud computer. A job borrows one the first time it calls `sandbox_run`, without internet access, and keeps it until the job ends. While the job waits for approval, or after 60 seconds without a command, the host saves the workspace as a checkpoint and returns the computer. If the job needs one again, it borrows a fresh computer and restores the checkpoint. `sandboxWarmStandby` keeps that many spare computers ready after the first borrow, one by default.
+
+The payer of the job pays for each started second a computer was held, at `sandboxMicrosPerSecond` (30 µ$ by default). These charges go to the AI budget as service `sandbox`, beside model, image and transcription costs, and show in the monthly audit.
 
 ## Private Garden preview
 

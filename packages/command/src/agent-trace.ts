@@ -33,7 +33,7 @@ export function formatTraceEvent(ev: ValueMap): string {
       return `${seq} → tool ${text(data.tool)} call=${text(data.callId)} args=${text(data.input)}`;
     case "tool_result":
       return [
-        `${seq} ← tool ${text(data.tool)} call=${text(data.callId)} status=${text(data.status)}`,
+        `${seq} ← tool ${text(data.tool)} call=${text(data.callId)} status=${text(data.status)}${data.vmAcquired === true ? " vmAcquired=true" : ""}`,
         `     raw: ${data.raw === undefined ? "(none)" : JSON.stringify(data.raw)}`,
         `     toModelOutput: ${text(data.output)}`,
       ].join("\n");
