@@ -207,5 +207,9 @@ test("the design brief reserves the stage for the author and opens finished even
   expect(brief).toContain('data-garden-portfolio="articles"');
   expect(brief).toContain("data-garden-home");
   expect(brief).toContain("Finished events open the matching edited article immediately");
+  expect(brief).toContain("owner selected for display");
+  expect(brief).toContain("optional portrait");
+  expect(brief).toContain("illustrated PDF");
+  expect(brief).not.toContain("Only display Articles and Events");
   expect(brief).not.toMatch(/Hosted Events section|data-link|data-include/);
 });

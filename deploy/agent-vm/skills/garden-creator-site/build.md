@@ -12,7 +12,7 @@ Inspect long lines in sections without printing image payloads. Edit and deliver
 
 Run `node "$kit/scripts/site.mjs" init work/site`. Fill `profile.json` with `name`, an English `tagline` and its translations in `zh` and `th`. Write `home.html` with English title, description, viewport and inline CSS and scripts. Use embedded images or local assets under `public/` and a separate `public/cover.jpg` (1200 × 630, prepared with pol-py Pillow from approved material). Avoid external loads, inline event attributes, network calls and browser storage. Use genuine outbound destinations only for deliberate navigation.
 
-- Integrate a home link with `data-garden-home`, name and mark, one `span[data-locale]` and hidden buttons with `data-garden-portfolio="articles"` and `data-garden-portfolio="events"` into the header. A portrait can carry `data-owner`.
+- Integrate a home link with `data-garden-home`, name and mark, one `span[data-locale]` and hidden buttons with `data-garden-portfolio="articles"` and `data-garden-portfolio="events"` into the header. An approved portrait can carry `data-owner`.
 - Use `<p data-intro>{{profile.tagline}}</p>` for the introduction. Localize plain text with `data-i='["English","简体中文","ไทย"]'`. Start in English. Use the shared language control across all views.
 - Show live events on the homepage when present. Integrate this hook in your own layout. Test zero, one and 20+ entries.
 
@@ -23,6 +23,8 @@ Run `node "$kit/scripts/site.mjs" init work/site`. Fill `profile.json` with `nam
   <div data-output></div>
 </section>
 ```
+
+Keep the live collection bindings even when empty. A selected public illustrated PDF that has no linked edition can be featured separately with an accurately labeled source link, in addition to the event details. Keep the original title, distinguish notes from authorship, and use a deliberate reader action. Do not catalogue every attachment, invent an article, freeze live records in the HTML or replace an available in-site edition with an outbound link. Check the published edition, original-language fallback, figures and return path when available.
 
 The bridge handles language, live records, sign-up confirmation, event details and opening finished events' linked articles in place. Style the reader with `--lib-bg`, `--lib-ink`, `--lib-accent`, `--lib-font`, `--lib-head`, `--event-radius` and `--prose`. Provide keyboard focus, reduced motion, readable contrast and comfortable touch targets.
 

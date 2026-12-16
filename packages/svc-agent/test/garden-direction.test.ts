@@ -81,6 +81,8 @@ test("Garden requires an isolated designer and returns a failed visual review to
   const design = s.callModel.mock.calls[0]![0];
   expect(design.messages.map((m) => m.role)).toEqual(["system", "user"]);
   expect(design.messages[0]?.content).toContain("Independent commission");
+  expect(design.messages[0]?.content).toContain("Public availability is not permission");
+  expect(design.messages[0]?.content).toContain("selected work");
   expect(design.messages[1]?.content).toContain("Verified work");
   s.callModel.mockResolvedValueOnce(
     result(
@@ -100,6 +102,11 @@ test("Garden requires an isolated designer and returns a failed visual review to
   const review = s.callModel.mock.calls[1]![0];
   expect(review.messages.map((m) => m.role)).toEqual(["system", "user"]);
   expect(review.messages[1]?.images).toEqual([desktop, mobile]);
+  const reviewPrompt = review.messages[0]?.content;
+  expect(reviewPrompt).toContain("unsolicited personal history");
+  expect(reviewPrompt).toContain("Never require a portrait");
+  expect(reviewPrompt).toContain("illustrated PDF");
+  expect(reviewPrompt).toContain("substitution test");
   expect(JSON.stringify(review)).not.toMatch(/sales pitch|designer rationale|doctype/);
   expect(review.slot).toBe("vision");
   s.callModel.mockResolvedValueOnce(result(pass));

@@ -32,6 +32,15 @@ test("the staged Garden kit builds and checks a portable site outside a checkout
     node(join(import.meta.dirname, "../../../deploy/agent-vm/pack-skills.mjs"), "skills");
     const kit = "skills/garden-creator-site";
     expect(readFileSync(join(cwd, kit, "SKILL.md"), "utf8")).toContain("pol_deliver_draft");
+    const commission = readFileSync(join(cwd, kit, "commission.md"), "utf8");
+    expect(commission).toContain("owner chooses");
+    expect(commission).toContain("Public availability does not give permission");
+    expect(commission).not.toContain("Read across their career");
+    const guidance = readFileSync(join(cwd, kit, "SKILL.md"), "utf8");
+    expect(guidance).toContain("garden.credits");
+    expect(guidance).toContain("verification only");
+    expect(guidance).toContain("illustrated PDF");
+    expect(guidance).not.toContain("Ask for a required missing portrait");
     const script = join(kit, "scripts/site.mjs");
     node(script, "init", "site");
     const site = join(cwd, "site");
