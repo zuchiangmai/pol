@@ -1486,7 +1486,7 @@ export function findCommandDocViolations(text: string, path?: string): CommandDo
       pushHit(spec.command, "missing-effect", effectVal.offset);
     } else {
       const val = staticStringValue(effectVal.expr);
-      if (val !== "read" && val !== "write") {
+      if (val !== "read" && val !== "draft" && val !== "write") {
         pushHit(spec.command, "invalid-effect", effectVal.offset);
       }
     }
@@ -2874,11 +2874,11 @@ export function check(
           );
         } else if (hit.kind === "missing-effect") {
           problems.push(
-            `[command-doc-required] ${file.path}:${hit.line}:${hit.col} — command '${hit.command}' in defineCommands(...) is missing an explicit 'effect'\n  Fix: add effect: "read" or effect: "write" on '${hit.command}' so CLI and agents know whether it mutates state`,
+            `[command-doc-required] ${file.path}:${hit.line}:${hit.col} — command '${hit.command}' in defineCommands(...) is missing an explicit 'effect'\n  Fix: add effect: "read", "draft" or "write" on '${hit.command}' so CLI and agents know whether it mutates state`,
           );
         } else {
           problems.push(
-            `[command-doc-required] ${file.path}:${hit.line}:${hit.col} — command '${hit.command}' in defineCommands(...) has invalid 'effect' (expected "read" or "write")\n  Fix: set effect: "read" or effect: "write" on '${hit.command}'`,
+            `[command-doc-required] ${file.path}:${hit.line}:${hit.col} — command '${hit.command}' in defineCommands(...) has invalid 'effect' (expected "read", "draft" or "write")\n  Fix: set effect: "read", "draft" or "write" on '${hit.command}'`,
           );
         }
       }

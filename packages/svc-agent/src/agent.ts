@@ -86,6 +86,7 @@ import {
   type ServiceSummary,
   ToolRegistry,
 } from "./tools.ts";
+import { ToolsPolicy } from "./tools-policy.ts";
 import { taskProject } from "./turn-context.ts";
 import { WorkspaceTransferServer } from "./workspace-transfer.ts";
 
@@ -1412,6 +1413,12 @@ export function apply(ctx: Context, config: Config): void {
 
   hostSvc = new AgentHostService(ctx);
   new AgentToolsService(ctx, tools, city);
+  const agentTools = new ToolsPolicy({
+    registry: tools,
+    is: (asker, who) => isWho(ctx, city, asker, who),
+    currentCid: (owner, type, key) => storage.existing(owner)?.current(type, key)?.cid.toString() ?? null,
+    now: storage.now,
+  });
 
   const {
     provider: svc,
@@ -1426,6 +1433,7 @@ export function apply(ctx: Context, config: Config): void {
     city,
     store,
     agentDb,
+    agentTools,
     storage,
     checkpoints,
     tools,

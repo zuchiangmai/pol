@@ -108,6 +108,7 @@ export interface ToolRunContext {
   readonly garden?: GardenTurn;
   readonly billing?: AiBilling | undefined;
   readonly publication?: PublicationAuthority;
+  readonly cityAssistant?: boolean;
   readonly city: string;
   readonly citySite?: string;
   readonly asker: string;
@@ -2018,6 +2019,14 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     }
   };
 
+  const publishProvenance = (ctx: ToolRunContext, call: "publish-notice" | "publish-archive") => {
+    const approver = ctx.publication?.kind === "approved" ? ctx.publication.approver : undefined;
+    if (ctx.cityAssistant === true && approver) return { agent: approver };
+    const check = verifyLivePassCall(opts.storage, ctx.city, ctx.holder, ctx.cap, "agent", call, readNow(ctx));
+    if (!check.active || !ctx.holder || !ctx.cap) return { error: check.reason ?? `city cap/grant pass denied agent/${call}` };
+    return { agent: ctx.holder, cap: ctx.cap };
+  };
+
   const publishCityNoticeTool: AgentTool = {
     name: "publish_city_notice",
     description:
@@ -2036,10 +2045,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       if (!opts.citySigner) {
         return { published: false, error: "city signer is not configured on this host" };
       }
-      const check = verifyLivePassCall(opts.storage, ctx.city, ctx.holder, ctx.cap, "agent", "publish-notice", readNow(ctx));
-      if (!check.active || !ctx.holder || !ctx.cap) {
-        return { published: false, denied: true, error: check.reason ?? "city cap/grant pass denied agent/publish-notice" };
-      }
+      const provenance = publishProvenance(ctx, "publish-notice");
+      if ("error" in provenance) return { published: false, denied: true, error: provenance.error };
       const text = typeof input.text === "string" ? input.text : "";
       const title = typeof input.title === "string" ? input.title : undefined;
       const pinned = input.pinned === true;
@@ -2056,7 +2063,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           ...(ctx.bot ? { bot: ctx.bot } : {}),
           job: ctx.jobId,
         },
-        { agent: ctx.holder, cap: ctx.cap },
+        provenance,
       );
       return publish(ctx, "notice/post", built, key);
     },
@@ -2084,10 +2091,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       if (!opts.citySigner) {
         return { published: false, error: "city signer is not configured on this host" };
       }
-      const check = verifyLivePassCall(opts.storage, ctx.city, ctx.holder, ctx.cap, "agent", "publish-archive", readNow(ctx));
-      if (!check.active || !ctx.holder || !ctx.cap) {
-        return { published: false, denied: true, error: check.reason ?? "city cap/grant pass denied agent/publish-archive" };
-      }
+      const provenance = publishProvenance(ctx, "publish-archive");
+      if ("error" in provenance) return { published: false, denied: true, error: provenance.error };
       const title = typeof input.title === "string" ? input.title : "";
       const kind = typeof input.kind === "string" ? input.kind : undefined;
       const text = typeof input.text === "string" ? input.text : undefined;
@@ -2121,7 +2126,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           ...(ctx.bot ? { bot: ctx.bot } : {}),
           job: ctx.jobId,
         },
-        { agent: ctx.holder, cap: ctx.cap },
+        provenance,
       );
       return publish(ctx, "arc/item", built, key);
     },

@@ -44,6 +44,18 @@ A `start` with `scope` runs on the assistant engine, not the older personal Bot 
 
 Watch a job from a terminal with `pol host-agent --trace "<prompt>" --host <url>`. It prints the memories injected, each tool call with its arguments, the raw result beside the text the model sees, and for each step the model, time to first token, tokens, cost and whether a cloud computer was used. In a terminal it asks before approving a paused write. `--json` prints the same events as JSON lines.
 
+### Tools and approval
+
+The assistant gets the same tools that plugins register with `ctx.tools.register`, plus the host's record reads (`search_records`, `get_record`, `list_services`), `propose_draft` and, for the city assistant only, `publish_city_notice` and `publish_city_archive`. A tool that needs a cloud computer is not offered. Each command's `effect` decides what happens:
+
+- `read` runs at once on the host.
+- `draft` runs at once and keeps an unpublished draft. Nothing outside the job changes.
+- `write`, or a command with `confirm`, pauses the job with a preview of the arguments. It runs once, after a person approves it.
+
+The host checks the caller's standing on every call. Only current coordinators use the city assistant and approve its writes. When a coordinator approves a city notice or archive item, the host signs it as the city, with the approver recorded in `via.agent`. A personal assistant serves only its owner.
+
+A command can set `toModelOutput` to give the model a short summary. The job keeps the full result for the app and for `--json`. Use `modelPreview` from `@pol/app-kit` to cut long text and say how to read the rest. Without a summary the model reads the result as JSON, cut at 6,000 characters.
+
 ## Private Garden preview
 
 Only the host with the exact site origin `https://polis.exe.xyz` can use this opt-in transport. Reserve up to three new personal Bots for one consenting test coordinator. Turn off Web Search, connect Garden and start each draft in the normal Assistant UI. An operator must have an active connection to that tester's private model worker. Never put a Codex login or token on the host.

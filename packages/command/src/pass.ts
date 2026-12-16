@@ -457,7 +457,7 @@ function normalizeScopePattern(pattern: string): string {
 export function passAllows(pass: ScopedPass, app: string, command: string, effect?: CommandEffect): boolean {
   if (pass.effects !== undefined) {
     if (pass.effects.length === 0) return false;
-    if (effect !== undefined && !pass.effects.includes(effect)) return false;
+    if (effect !== undefined && !pass.effects.includes(effect === "draft" ? "write" : effect)) return false;
   }
   const full = `${app}.${command}`;
   const isRemoteCapPass = pass.capCid !== undefined && pass.holderDid !== undefined;

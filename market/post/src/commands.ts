@@ -666,7 +666,7 @@ export function postCommands(ops: PostCommandOps) {
     }),
     create: cmd({
       doc: "Create a new multi-platform post draft.",
-      effect: "write",
+      effect: "draft",
       args: s.object({
         ...relationFields,
         text: s.optional(s.doc(s.string(5000), "Initial post text, up to 5,000 characters. Ignored when segments are supplied.")),
@@ -686,7 +686,7 @@ export function postCommands(ops: PostCommandOps) {
     }),
     update: cmd({
       doc: "Update text segments, targets, or formatting fields on an existing post draft.",
-      effect: "write",
+      effect: "draft",
       args: s.object({
         id: s.doc(s.text(128), "Draft short code or ID"),
         format: s.optional(s.doc(draftFormatSchema, "Use short for a thread or article for a long-form post")),
@@ -756,7 +756,7 @@ export function postCommands(ops: PostCommandOps) {
     }),
     duplicate: cmd({
       doc: "Duplicate an existing post draft into a fresh unscheduled copy.",
-      effect: "write",
+      effect: "draft",
       args: s.object({ id: s.doc(s.text(128), "Draft short code or ID") }),
       ret: s.object({ id: s.string(), code: s.string() }),
       errs: { not_found: "Couldn’t find this draft." },
@@ -1413,7 +1413,7 @@ export function postCommands(ops: PostCommandOps) {
     }),
     createFromRefs: cmd({
       doc: "Create a post draft pre-populated from one or more archive or private material references.",
-      effect: "write",
+      effect: "draft",
       args: s.object({
         refs: s.doc(s.array(s.string(256), 40), "Up to 40 material references to include in the draft"),
         eventRef: s.optional(s.doc(s.string(256), "Event reference to associate with the draft")),
@@ -1427,7 +1427,7 @@ export function postCommands(ops: PostCommandOps) {
     }),
     createEventDraft: cmd({
       doc: "Create or open a promote or recap post draft for an event.",
-      effect: "write",
+      effect: "draft",
       args: s.object({
         event: s.doc(s.text(256), "Event record ref"),
         kind: s.doc(s.oneOf("promote", "recap"), "Use promote for an event announcement or recap for a summary"),
@@ -1501,7 +1501,7 @@ export function postCommands(ops: PostCommandOps) {
     }),
     createFromDeck: cmd({
       doc: "Convert an Archive Illustrated Deck into a structured long-form article or thread draft.",
-      effect: "write",
+      effect: "draft",
       args: s.object({
         itemId: s.doc(s.text(256), "Archive Illustrated Deck item ID"),
         format: s.doc(draftFormatSchema, "Use short for a thread or article for a long-form post"),

@@ -413,7 +413,7 @@ export function formatCommandHelp(
       "  --read-timeout-ms <ms>  Wait for city data before returning a partial read",
       "  --dry-run checks arguments and a supplied pass. Access is checked at execution.",
     );
-    if (descriptor.effect === "write") lines.push("  --idempotency-key <key>  Deduplicate write retries");
+    if (descriptor.effect !== "read") lines.push("  --idempotency-key <key>  Deduplicate write retries");
     if (fields.cursor) lines.push("  With --max-items, use --arg-cursor for a numeric page token.");
     if (Object.keys(fields).some((key) => commandFlag(key).startsWith("--arg-"))) {
       lines.push("  --arg- options set plugin inputs separately from global options.");

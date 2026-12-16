@@ -517,7 +517,7 @@ function listMcpTools(entries: readonly AppSchemaEntry[]): readonly McpTool[] {
         outputSchema,
         annotations: {
           readOnlyHint: tool.effect === "read",
-          destructiveHint: tool.effect === "write" && Boolean(tool.confirm),
+          destructiveHint: tool.effect !== "read" && Boolean(tool.confirm),
         },
       });
     }
@@ -1258,7 +1258,7 @@ export class McpServerService extends Service {
         true,
       );
     }
-    if (!deviceOnly && spec.effect === "write" && outcome.ok && !commands.local) {
+    if (!deviceOnly && spec.effect !== "read" && outcome.ok && !commands.local) {
       await commands.flushOutbox(signal ? { signal } : undefined);
       if (signal?.aborted) return undefined;
     }
