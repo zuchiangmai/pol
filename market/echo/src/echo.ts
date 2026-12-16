@@ -137,6 +137,7 @@ export const REFUSED = {
   coordinator: "Only this city’s coordinators can do this.",
   badUrl: "Enter a link that starts with http:// or https://.",
   badTitle: "Enter a name to track.",
+  badReel: "Choose confirmed Instagram Reels and use current play counts.",
   privateEvent: "Private events open only to people with the link aren’t searched on the web.",
   noService: "Echo search isn’t turned on in this city.",
   noAi: "AI isn’t turned on in this city.",
@@ -1815,6 +1816,63 @@ export function echoOf(ctx: Ctx): EchoModel {
         });
       }
       await unitReady(slice);
+    },
+
+    async importReelPlays(targetId, items) {
+      await unitReady(slice);
+      const w = requireWatchManager(targetId);
+      if (w.kind !== "creator" || !items.length || items.length > 100) throw new Error(REFUSED.badReel);
+      const me = ctx.city.source.getSnapshot().me;
+      const now = ctx.clock.now();
+      const records = slice.getSnapshot().mentions;
+      const accounts = new Set(w.handles.map((h) => identityKeyOf(h.pf, h.handle)));
+      const seen = new Set<string>();
+      const writes = new Map<string, MentionBody>();
+      for (const { key, plays, at } of items) {
+        if (seen.has(key) || !Number.isSafeInteger(plays) || plays < 0 || !Number.isSafeInteger(at) || at <= 0 || at > now + 60_000)
+          throw new Error(REFUSED.badReel);
+        seen.add(key);
+        const post = w.ownPosts.find((p) => p.key === key && p.pf === "ins");
+        const city = records.find((m) => m.key === key && m.by === w.polis && (m.body.of === w.id || m.body.targets?.includes(w.id)))?.body;
+        if (
+          !post ||
+          !city ||
+          city.via !== "search" ||
+          city.pf !== "ins" ||
+          city.kind !== "post" ||
+          city.role !== "own" ||
+          city.ai !== "y" ||
+          !city.author ||
+          !accounts.has(identityKeyOf("ins", post.coauthor || city.author)) ||
+          !city.at ||
+          at < city.at ||
+          at < (post.lastSnapAt ?? 0)
+        )
+          throw new Error(REFUSED.badReel);
+        const parsed = parseUrlLocally(city.url);
+        if (
+          parsed?.pf !== "ins" ||
+          parsed.key !== key ||
+          !/^\/(?:[a-zA-Z0-9._]{1,30}\/)?reel\/[a-zA-Z0-9_-]+\/?$/.test(new URL(parsed.url).pathname)
+        )
+          throw new Error(REFUSED.badReel);
+        const held = records.find((m) => m.by === me && m.key === key)?.body;
+        if (held && (held.of !== w.id || held.targets?.some((t) => t !== w.id) || held.via !== "search" || held.pf !== "ins"))
+          throw new Error(REFUSED.badReel);
+        if (post.lastSnapAt === at && post.views !== undefined) {
+          if (post.views !== plays) throw new Error(REFUSED.badReel);
+          continue;
+        }
+        const { targets: _targets, snaps: _snaps, ...source } = city;
+        writes.set(key, { ...source, of: w.id, snaps: [...(held?.snaps ?? []), { at, views: plays }].slice(-8) });
+      }
+      for (const [key, body] of writes) {
+        if (ctx.city.source.getSnapshot().me !== me || requireWatchManager(targetId).polis !== w.polis)
+          throw new Error(REFUSED.creatorOrCoord);
+        await Mentions.put(ctx.store, { key, to: w.polis, body });
+      }
+      if (writes.size) await unitReady(slice);
+      return writes.size;
     },
 
     async revisit(targetId) {

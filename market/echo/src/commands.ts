@@ -46,6 +46,7 @@ interface EchoRefusalCatalog {
   readonly coordinator: string;
   readonly badUrl: string;
   readonly badTitle: string;
+  readonly badReel: string;
   readonly privateEvent: string;
   readonly noService: string;
   readonly noAi: string;
@@ -72,6 +73,10 @@ export interface EchoCommandOps {
   addLink(targetId: string, url: string, opts?: EchoAddLinkOptions): Promise<void>;
   judge(targetId: string, keys: readonly string[], verdict: EchoVerdict, role?: EchoMentionRole, meta?: EchoJudgeMeta): Promise<void>;
   revisit(targetId: string): Promise<number>;
+  importReelPlays(
+    targetId: string,
+    items: readonly { readonly key: string; readonly plays: number; readonly at: number }[],
+  ): Promise<number>;
   keep(targetId: string, keys: readonly string[], hide: boolean, credits: CreatorCredits): Promise<void>;
   saveNote(targetId: string, text: string, credits: CreatorCredits, from?: readonly string[]): Promise<void>;
   publishNote(targetId: string, title: string, text: string, credits: CreatorCredits, from?: readonly string[]): Promise<void>;
@@ -478,6 +483,7 @@ function mapEchoError(err: unknown, refused: EchoRefusalCatalog, fallbackNextSte
       [refused.hostOrCoord, "forbidden", "Sign in as this event's host or a city coordinator and retry.", undefined],
       [refused.creatorOrCoord, "forbidden", "Sign in as the linked creator or a city coordinator and retry.", undefined],
       [refused.coordinator, "forbidden", "Sign in with a city coordinator identity and retry.", undefined],
+      [refused.badReel, "invalid", "Use confirmed Instagram Reel keys and new observations in Unix milliseconds.", "items"],
       [refused.badUrl, "invalid", "Pass a valid http:// or https:// URL.", "url"],
       [refused.badTitle, "invalid", "Pass a non-empty --title for the watch.", "title"],
       [refused.privateEvent, "forbidden", "Private link-only events cannot be searched on the public web.", "target"],
@@ -1325,6 +1331,28 @@ export function echoCommands(ops: EchoCommandOps) {
           };
           await ops.judge(resolved, args.keys, args.verdict, args.role, Object.keys(meta).length > 0 ? meta : undefined);
           return { target: resolved, code: await codeAfter(resolved), count: args.keys.length, verdict: args.verdict };
+        }),
+    }),
+    importReelPlays: cmd({
+      doc: "Add measured play counts to confirmed Instagram Reels for a managed creator.",
+      effect: "write",
+      args: s.object({
+        target: s.doc(s.text(600), "Creator watch ID, slug, or short code"),
+        items: s.doc(
+          s.array(s.object({ key: s.text(200), plays: s.int(), at: s.int() }), 100),
+          "Unique Reel keys, nonnegative play counts and observation times in Unix milliseconds",
+        ),
+      }),
+      ret: s.object({ target: s.string(), code: s.string(), updated: s.int() }),
+      errs: {
+        forbidden: "Only creator watch managers can add plays.",
+        invalid: "Check the Reel keys, play counts and observation times.",
+        not_found: "Couldn't find this watch.",
+      },
+      run: ({ target, items }) =>
+        withTarget(target, "Check the watch and Reel keys with echo.ledger.", async (resolved) => {
+          const updated = await ops.importReelPlays(resolved, items);
+          return { target: resolved, code: await codeAfter(resolved), updated };
         }),
     }),
     revisit: cmd({
