@@ -1,12 +1,15 @@
 import type { Storage } from "@pol/host";
 import { asObject, ProviderError } from "@pol/svc-kit";
 import { decode, decodeHeader } from "@pol/zu";
+import type { EchoAdapterEnv } from "./adapters.ts";
+import { instagramPage, instagramWatch } from "./instagram-feed.ts";
 import type { NormalizedCandidate } from "./normalize.ts";
 import type { EchoStateStore, SyncProgress } from "./store.ts";
 import { twitterAccountPosts, type twitterApi, twitterHistoryPage } from "./twitterapi.ts";
 
 const DAY = 86_400_000;
 export interface Account {
+  readonly pf?: "ins";
   readonly target: string;
   readonly handle: string;
 }
@@ -27,9 +30,14 @@ export function watchedAccounts(
     else if (!trusted && owner.by !== by && owner.did !== by) continue;
     active.delete(target);
     if (!trusted || body.kind !== "creator" || body.off === true || !Array.isArray(body.handles)) continue;
-    const handles = new Set<string>();
+    const handles = new Map<string, Account>();
     for (const item of body.handles.slice(0, 24)) {
       const h = asObject(item);
+      const ig = h && instagramWatch(h);
+      if (ig) {
+        handles.set(`ins:${ig}`, { target, pf: "ins", handle: ig });
+        continue;
+      }
       if (
         !h ||
         typeof h.pf !== "string" ||
@@ -39,12 +47,9 @@ export function watchedAccounts(
       )
         continue;
       const handle = h.handle.trim().replace(/^@/, "").toLowerCase();
-      if (/^[a-z0-9_]{1,15}$/.test(handle)) handles.add(handle);
+      if (/^[a-z0-9_]{1,15}$/.test(handle)) handles.set(handle, { target, handle });
     }
-    active.set(
-      target,
-      [...handles].map((handle) => ({ target, handle })),
-    );
+    active.set(target, [...handles.values()]);
   }
   return [...active.values()].flat();
 }
@@ -74,9 +79,10 @@ type Work = Account & { progress: SyncProgress; kind: "recent" | "history"; atte
 export function nextSync(accounts: readonly Account[], store: EchoStateStore, now: number, interval: number): Work | undefined {
   let next: Work | undefined;
   for (const account of accounts) {
-    const p = store.syncProgress(account.target, account.handle);
+    const p = store.syncProgress(account.target, account.pf === "ins" ? `ins:${account.handle}` : account.handle);
     const recent = !p.attempted || now - p.attempted >= interval;
-    const history = p.refreshed > 0 && (!p.historyAttempted || now - p.historyAttempted >= DAY);
+    const history =
+      (account.pf !== "ins" || Boolean(p.cursor)) && p.refreshed > 0 && (!p.historyAttempted || now - p.historyAttempted >= DAY);
     if (!recent && !history) continue;
     const attempted = recent ? p.attempted : p.historyAttempted;
     const kind = recent ? "recent" : "history";
@@ -84,6 +90,50 @@ export function nextSync(accounts: readonly Account[], store: EchoStateStore, no
       next = { ...account, progress: p, kind, attempted };
   }
   return next;
+}
+
+export async function syncInstagram(
+  job: Work,
+  store: EchoStateStore,
+  env: EchoAdapterEnv,
+  now: number,
+  limit: number,
+  save: (p: NormalizedCandidate) => Promise<void>,
+  cancelled: () => boolean,
+) {
+  const { target, handle, progress, kind } = job;
+  const recent = kind === "recent";
+  const id = `ins:${handle}`;
+  const attempt = { ...progress, ...(recent ? { attempted: now } : { historyAttempted: now }) };
+  store.saveSyncProgress(target, id, attempt);
+  let issue: ProviderError | undefined;
+  let page: Awaited<ReturnType<typeof instagramPage>>;
+  try {
+    page = await instagramPage(
+      handle,
+      {
+        fromMs: now - 90 * DAY,
+        toMs: now,
+        maxCalls: limit,
+        onPartial: (err) => {
+          issue = err;
+        },
+      },
+      env,
+      recent ? "" : progress.cursor,
+    );
+  } catch (err) {
+    if (!recent && err instanceof ProviderError && err.status === 400) store.saveSyncProgress(target, id, { ...attempt, cursor: "" });
+    throw err;
+  }
+  for (const p of page.posts) {
+    if (cancelled()) return;
+    await save(p);
+  }
+  if (issue) throw issue;
+  if (cancelled()) return;
+  const cursor = recent && progress.cursor && env.keyOf("tikhub") ? progress.cursor : page.next;
+  store.saveSyncProgress(target, id, { ...attempt, refreshed: recent ? now : progress.refreshed, cursor });
 }
 
 export async function syncAccount(

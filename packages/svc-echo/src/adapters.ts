@@ -15,6 +15,7 @@ import {
   webRowsToCandidates,
 } from "./adapters-cn.ts";
 import { parseInstagramDetail } from "./instagram-detail.ts";
+import { instagramPosts } from "./instagram-feed.ts";
 import {
   buildDeterministicEventDraft,
   type CandidateStance,
@@ -42,6 +43,7 @@ export const CHANNEL_CATALOG: readonly ChannelMeta[] = [
   { id: "mastodon", group: "open", free: true, providers: [] },
   { id: "reddit", group: "open", free: true, providers: [] },
   { id: "farcaster", group: "global", free: false, providers: ["neynar"] },
+  { id: "ins", group: "global", free: true, providers: ["tikhub"] },
   { id: "x", group: "global", free: false, providers: ["twitterapi", "socialdata", "tikhub", "justoneapi"] },
   { id: "youtube", group: "global", free: false, providers: ["youtube"] },
   { id: "xhs", group: "cn", free: false, providers: ["justoneapi", "tikhub"] },
@@ -65,6 +67,7 @@ export interface SearchWindow {
 }
 
 export interface EchoAdapterEnv {
+  readonly lastObserved?: (key: string) => number;
   readonly fetcher: typeof fetch;
   readonly timeoutMs: number;
   readonly aiBase: string;
@@ -324,6 +327,7 @@ async function inspectHtmlCard(target: ParsedTarget, env: EchoAdapterEnv): Promi
 }
 
 export function accountFetchSupported(channel: EchoChannelId, keyOf: (p: EchoProviderId) => string | undefined): boolean {
+  if (channel === "ins") return true;
   if (channel === "wx") return keyOf("justoneapi") !== undefined;
   if (channel === "x") return keyOf("twitterapi") !== undefined || keyOf("justoneapi") !== undefined;
   return false;
@@ -335,6 +339,7 @@ export async function fetchAccountPosts(
   win: AccountWindow,
   env: EchoAdapterEnv,
 ): Promise<NormalizedCandidate[]> {
+  if (channel === "ins") return instagramPosts(handle, win, env);
   const joaKey = env.keyOf("justoneapi");
   if (channel === "wx" && joaKey) return accountPostsJustOne("wx", handle, win, joaKey, paid(env, "justoneapi"), env.timeoutMs);
   if (channel === "x") {
@@ -386,6 +391,8 @@ export async function searchChannel(channel: EchoChannelId, win: SearchWindow, e
   if (!q) return [];
 
   switch (channel) {
+    case "ins":
+      return [];
     case "bsky": {
       const params = new URLSearchParams({
         q,
