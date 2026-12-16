@@ -206,14 +206,14 @@ test("Demos starts separate project conversations, reopens the first and never s
 const projectId = "a".repeat(24);
 const otherId = "b".repeat(24);
 
-async function freshDevice(jobs: string[], read: (job: string) => Promise<ValueMap>, current = projectId) {
+async function freshDevice(jobs: string[], read: (job: string) => Promise<ValueMap>, current = projectId, assistant = bot) {
   const empty = { title: "", id: "", brief: "", jobs: [], excluded: [], examples: [], ignored: [], rules: [] };
   const areas = [empty, { ...empty, id: projectId, title: "Course", jobs }, { ...empty, id: otherId, title: "Other" }];
   let saved = JSON.stringify({ book: { areas, current, enabled: true, revision: "c".repeat(32) }, evidence: [] });
   const recent = Array.from({ length: 50 }, (_, i) => ({
     job: `newer-${i}`,
     owner,
-    bot,
+    bot: assistant,
     projectId: otherId,
     role: "general",
     state: "done",
@@ -231,14 +231,28 @@ async function freshDevice(jobs: string[], read: (job: string) => Promise<ValueM
       agent: async (method, args) => {
         if (method === "state") return { key: "ok" };
         if (method === "bots-status") return { bots: [] };
+        if (method === "roster-read" && assistant !== bot) {
+          const profile = {
+            id: assistant,
+            name: "Reader",
+            icon: "seal:aegean",
+            prompt: "",
+            preferredApps: ["archive"],
+            removed: false,
+            updatedAt: 1,
+          };
+          return { revision: "1".repeat(32), state: JSON.stringify({ bots: [profile], main: assistant, groups: {} }), conflict: false };
+        }
+        if (method === "start") return { job: "fresh-lesson", owner, bot: assistant, state: "done" };
         if (method === "study-read" || method === "study-save") {
+          if (args.bot !== assistant) return { revision: "", state: "", pending: false, conflict: false, learned: "[]" };
           if (method === "study-save") saved = String(args.state);
           return { revision: "1", state: saved, pending: false, conflict: false, learned: "[]" };
         }
         if (method === "list") return { jobs: recent.slice(0, Number(args.limit)) };
         if (method === "get") {
           const id = String(args.job);
-          return id.startsWith("newer-") ? { ...task(id), projectId: otherId } : read(id);
+          return id.startsWith("newer-") ? { ...task(id), bot: assistant, projectId: otherId } : read(id);
         }
         if (method === "say") return { job: String(args.job), state: "done" };
         return {};
@@ -251,7 +265,7 @@ async function freshDevice(jobs: string[], read: (job: string) => Promise<ValueM
   async function select(id: string) {
     const revision = view().learning?.revision;
     if (!revision || !model.learning) throw new Error("Missing project");
-    expect(await model.learning({ bot, revision, type: "select", id })).toMatchObject({ ok: true });
+    expect(await model.learning({ bot: assistant, revision, type: "select", id })).toMatchObject({ ok: true });
   }
   await vi.waitFor(() => expect(view().learning?.current).toBe(current));
   async function addRemoteJob(job: string) {
@@ -259,7 +273,7 @@ async function freshDevice(jobs: string[], read: (job: string) => Promise<ValueM
     saved = JSON.stringify({ book: { areas, current, enabled: true, revision: "d".repeat(32) }, evidence: [] });
     const revision = view().learning?.revision;
     if (!revision || !model.learning) throw new Error("Missing project");
-    await model.learning({ bot, revision, type: "refresh" });
+    await model.learning({ bot: assistant, revision, type: "refresh" });
   }
   return { model, view, device, select, addRemoteJob };
 }
@@ -360,3 +374,78 @@ test("a cloud update to the selected project picks up newly linked conversations
   await vi.waitFor(() => expect(view().active?.job).toBe("new-lesson"));
   expect(read).toHaveBeenCalledOnce();
 });
+
+const restoredBot = "self-reader";
+
+async function recoveredLesson(state: "done" | "waiting_approval" | "stopped") {
+  const read = vi.fn(async (job: string): Promise<ValueMap> => {
+    const detail = {
+      ...oldLesson(job),
+      bot: restoredBot,
+      deliverables: [
+        {
+          id: "prior",
+          kind: "post_article",
+          title: "Restricted title",
+          summary: "Restricted summary",
+          body: "Restricted article",
+          createdAt: 1,
+        },
+      ],
+    };
+    if (job !== "lesson") return detail;
+    if (state === "waiting_approval") return { ...detail, state, pending: { tool: "archive", callId: "review", input: "{}" } };
+    if (state === "stopped") return { ...detail, state, events: [...detail.events, { seq: 2, at: 2, kind: "stopped", data: "{}" }] };
+    return detail;
+  });
+  const session = await freshDevice(["lesson"], read, projectId, restoredBot);
+  await vi.waitFor(() => expect(session.view().active).toMatchObject({ job: "lesson", state }));
+  expect(session.view().activeBot).toMatchObject({ id: restoredBot, restored: true, plugins: [], preferredApps: ["archive"] });
+  expect(read).toHaveBeenCalledWith("lesson");
+  return session;
+}
+
+test.each(["initial", "reload", "legacy"] as const)(
+  "a recovered assistant continues an older project with fresh device permissions (%s)",
+  async (reload) => {
+    const { model, device, view } = await recoveredLesson("done");
+    if (reload !== "initial") {
+      await device.settle();
+      const rows = await device.ctx.data.read("demos/tasks");
+      const stored = rows.find((row) => row.key === "lesson")?.value;
+      if (!stored) throw new Error("The recovered project conversation was not cached");
+      expect(stored.grantsKnown).not.toBe(true);
+      if (reload === "legacy") await device.ctx.data.write("demos/tasks", "lesson", { ...stored, grantedPlugins: [], home: false });
+      device.as("", []);
+      await device.settle();
+      device.as(owner, ["coordinator"]);
+      await vi.waitFor(() => expect(view().active?.job).toBe("lesson"));
+      await vi.waitFor(() => expect(view().syncingHistory).toBe(false));
+      expect(view().activeBot).toMatchObject({ id: restoredBot, restored: true, plugins: [], preferredApps: ["archive"] });
+    }
+    const result = await model.commands.steer.run({ job: "lesson", text: "Continue this project" });
+    expect(device.calls.filter(({ call }) => call === "say")).toEqual([]);
+    expect(result).toMatchObject({ ok: true, data: { job: "fresh-lesson" } });
+    const request = device.calls.filter(({ call }) => call === "start").map(({ input }) => input);
+    expect(request).toHaveLength(1);
+    expect(request[0]).toMatchObject({ bot: restoredBot, ask: "Continue this project", plugins: [], continueBot: false });
+    expect(request[0]?.id).toMatch(new RegExp(`^dmp_${projectId}_`));
+    expect(request[0]?.projectContext).toContain("Course");
+    expect(request[0]?.projectContext).not.toMatch(/Restricted|private conversation|Our previous lesson/);
+    expect(request[0]?.projectContext).toContain('"completedSteps":1');
+    expect(request[0]?.fromJob).toBeUndefined();
+  },
+);
+
+test.each(["waiting_approval", "stopped"] as const)(
+  "a recovered project cannot reuse a different device's permissions for %s",
+  async (state) => {
+    const { model, device } = await recoveredLesson(state);
+    const result =
+      state === "waiting_approval"
+        ? await model.commands.answer.run({ job: "lesson", callId: "review", allow: true })
+        : await model.commands.resume.run({ job: "lesson", seq: 2 });
+    expect(device.calls.filter(({ call }) => ["approve", "resume", "say", "start"].includes(call))).toEqual([]);
+    expect(result).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  },
+);

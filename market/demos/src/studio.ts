@@ -1599,9 +1599,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (project) await projectLoad?.pending;
     const verified = await learning.beforeTurn(bot);
     const readJobs = new Set<string>();
+    const progressOnly = new Set<string>();
     const readable = (job: string) => {
       const task = localState.getSnapshot().byJob.get(job);
       const source = jobGrants.get(job)?.projectId;
+      if (task && grantsNarrowed(task)) {
+        if (!project || source !== project.id || (readJobs.has(job) && !progressOnly.has(job))) return false;
+        progressOnly.add(job);
+      }
       return (
         !!task &&
         current() &&
@@ -1610,8 +1615,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         !task.tainted &&
         task.bot === bot &&
         task.owner === owner &&
-        task.scope === "self" &&
-        !grantsNarrowed(task)
+        task.scope === "self"
       );
     };
     const context = project
@@ -1619,9 +1623,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           owner,
           bot,
           readable,
-          get: (job) => {
+          get: async (job) => {
             readJobs.add(job);
-            return agent.call("get", { job, after: 0 });
+            const live = await agent.call("get", { job, after: 0 });
+            if (live.holder !== undefined || live.cap !== undefined) return;
+            if (!progressOnly.has(job)) return live;
+            if (live.projectId !== project.id) return;
+            // Project status and step counts need no access to the old device's apps.
+            return { ...live, events: [], deliverables: [] };
           },
           draft: async (job, remote) => {
             const task = localState.getSnapshot().byJob.get(job);
