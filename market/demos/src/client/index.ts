@@ -56,7 +56,7 @@ export function apply(ctx: Context): void {
   const model: DemosModel = withSaid(raw, "demos");
   const cmds = bindCommands(raw.commands, "demos");
   const face = (): DemosFace => ({
-    hooks: { demos: model.sources.state, calendar: model.sources.calendar, minute, materials },
+    hooks: { demos: model.sources.state, calendar: model.sources.calendar, cityDesk: model.sources.cityDesk, minute, materials },
     onChatFind,
     onDraftReview,
     groupChat: raw.groupChat,
@@ -82,6 +82,11 @@ export function apply(ctx: Context): void {
     saveGarden: cmds.saveGarden,
     gardenDraft: cmds.gardenDraft,
     archiveRecap: cmds.archiveRecap,
+    cityItems: cmds.cityItems,
+    cityItem: cmds.cityItem,
+    cityJob: cmds.cityJob,
+    cityRevise: cmds.cityRevise,
+    cityConfirm: cmds.cityConfirm,
     stop: (job) => cmds.stop(job !== undefined ? { job } : {}),
     remove: (job) => cmds.remove({ job }),
   });

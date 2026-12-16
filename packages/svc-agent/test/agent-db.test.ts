@@ -56,7 +56,18 @@ test("agent.sqlite is its own WAL file beside host.sqlite, with a 5s busy timeou
     .all()
     .map((row) => row.name);
   raw.close();
-  expect(tables).toEqual(["history_fts", "job_events", "job_inbox", "job_step_writes", "jobs", "memories", "memories_fts", "work_items"]);
+  expect(tables).toEqual([
+    "history_fts",
+    "job_events",
+    "job_inbox",
+    "job_step_writes",
+    "jobs",
+    "memories",
+    "memories_fts",
+    "notice_outbox",
+    "routines",
+    "work_items",
+  ]);
 });
 
 test("two coordinators claiming the same item at the same version: exactly one wins, the other gets a conflict", () => {

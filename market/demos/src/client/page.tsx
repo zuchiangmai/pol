@@ -11,6 +11,7 @@ import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain
 import { AgentRosterDock } from "./agent-roster.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
 import { ChatHeader } from "./chat-header.tsx";
+import { CityDeskPane, type DeskMode, DeskToggle } from "./city-desk.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { useEventDrafts } from "./event-drafts.tsx";
 import { useEventCalendar, useReminders } from "./event-home.tsx";
@@ -119,6 +120,9 @@ function Workspace(props: DemosProps): ReactNode {
   };
 
   const signedIn = Boolean(snap.me) && snap.canManageCity;
+  const desk = props.useCityDesk((s) => s);
+  const [deskMode, setDeskMode] = useState<DeskMode>("self");
+  const toggle = <DeskToggle mode={deskMode} waiting={desk.top !== undefined} onMode={setDeskMode} t={t} />;
   useDraftReview(snap.ready && signedIn && !snap.cityClosed ? learning : undefined, props.learning, props.onDraftReview);
   const activated = useRef(false);
   useEffect(() => {
@@ -373,8 +377,14 @@ function Workspace(props: DemosProps): ReactNode {
             }
           />
         </main>
+      ) : deskMode === "city" ? (
+        <>
+          {toggle}
+          <CityDeskPane desk={desk} me={snap.me} locked={snap.cityClosed} face={props} t={t} />
+        </>
       ) : (
         <>
+          {toggle}
           <div className="dm-shell" data-drawer={drawerMode}>
             <AgentRosterDock
               groupChats={props.groupChat ? <GroupList rooms={snap.groups ?? []} open={openGroup} t={t} locked={snap.cityClosed} /> : null}

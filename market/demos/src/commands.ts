@@ -15,6 +15,7 @@ import {
 import type { AdoptResult } from "./adopt.ts";
 import { type ArchiveRecapInput, type ArchiveRecapResult, archivedRecap, archiveRecapArgs } from "./archive-recap.ts";
 import { coordinatorForbiddenOutcome, signInRequiredOutcome } from "./bus.ts";
+import type { CityDesk } from "./city-desk.ts";
 import { type GardenActions, gardenPreview, gardenRef, studioFiles } from "./garden.ts";
 import {
   type AdoptTarget,
@@ -179,6 +180,7 @@ export interface RunPluginActionResult {
 
 export interface DemosCommandOps extends GardenActions {
   ensureReady(): Promise<void>;
+  readonly cityDesk: CityDesk;
   snapshot(): DemosSnapshot;
   search(query: string, bot?: string): readonly MessageHit[];
   listPlugins(): Promise<readonly AppCommandSummary[]>;
@@ -453,6 +455,30 @@ function paginateByKey<T>(
 
 export const settingsCommands = ["status", "configure"] as const satisfies readonly (keyof ReturnType<typeof demosCommands>)[];
 
+const cityItemSchema = s.object({
+  id: s.string(),
+  kind: s.oneOf("event_recap", "pending_review", "event_preflight", "scheduled_notice"),
+  title: s.string(),
+  state: s.oneOf("new", "doing", "review", "snoozed", "done", "dismissed"),
+  assignee: s.optional(s.string()),
+  job: s.optional(s.string()),
+  remindAt: s.optional(s.int()),
+  version: s.int(),
+  updatedAt: s.int(),
+});
+
+const cityJobSchema = s.object({
+  job: s.string(),
+  state: s.string(),
+  itemId: s.optional(s.string()),
+  owner: s.optional(s.string()),
+  text: s.optional(s.string()),
+  error: s.optional(s.string()),
+  pending: s.optional(s.object({ callId: s.string(), tool: s.string(), input: s.string() })),
+});
+
+const cityJobArg = s.doc(s.text(120), "City job identifier from cityItems or cityItem");
+
 export function demosCommands(ops: DemosCommandOps, now?: () => number) {
   const cacheOwner = () => {
     const { city, me, canManageCity } = ops.snapshot();
@@ -474,6 +500,86 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
   };
 
   const defs = {
+    cityItems: cmd({
+      doc: "List the city's shared work items that every coordinator sees, with the one to remind about first. Without sync, answers from this device's last copy.",
+      effect: "read",
+      args: s.object({ sync: s.optional(s.doc(s.boolean(), "Fetch the current list from the city first")) }),
+      ret: s.object({ items: s.array(cityItemSchema, 100), top: s.optional(cityItemSchema), syncedAt: s.optional(s.int()) }),
+      errs: { unavailable: "Connect to the city assistant and try again." },
+      async run({ sync }) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        if (sync) return ops.cityDesk.refresh();
+        const { items, top, syncedAt } = ops.cityDesk.state.getSnapshot();
+        return { ok: true, data: { items, ...(top ? { top } : {}), ...(syncedAt !== undefined ? { syncedAt } : {}) } };
+      },
+    }),
+    cityItem: cmd({
+      doc: "Act on a shared city work item: do it now, remind later (4 hours), or dismiss it.",
+      effect: "write",
+      args: s.object({
+        id: s.doc(s.text(120), "Work item identifier from cityItems"),
+        action: s.doc(s.oneOf("do", "later", "dismiss"), "do claims and starts it; later snoozes; dismiss hides it"),
+        version: s.doc(s.int(), "Item version last read"),
+      }),
+      ret: s.object({ item: s.optional(cityItemSchema), job: s.optional(s.string()), state: s.string() }),
+      errs: {
+        conflict: "Another coordinator changed this item first.",
+        forbidden: "Only coordinators can work on city items.",
+        unavailable: "Connect to the city assistant and try again.",
+      },
+      nextStep: "Run demos cityJob --job <job> to review the draft.",
+      async run(input) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        return ops.cityDesk.act(input);
+      },
+    }),
+    cityJob: cmd({
+      doc: "Open a shared city job to review its draft and any change waiting for confirmation.",
+      effect: "read",
+      args: s.object({ job: cityJobArg }),
+      ret: cityJobSchema,
+      async run({ job }) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        return ops.cityDesk.open(job);
+      },
+    }),
+    cityRevise: cmd({
+      doc: "Ask the city assistant to revise a shared draft; a change waiting for confirmation is declined first.",
+      effect: "write",
+      args: s.object({ job: cityJobArg, text: s.doc(s.text(4000), "What to change") }),
+      ret: cityJobSchema,
+      async run(input) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        return ops.cityDesk.revise(input);
+      },
+    }),
+    cityConfirm: cmd({
+      doc: "Confirm or decline the change a shared city job is waiting on, optionally with edited input. You are recorded as the approver.",
+      effect: "write",
+      confirm: true,
+      args: s.object({
+        job: cityJobArg,
+        callId: s.doc(s.text(120), "Pending call identifier from cityJob"),
+        allow: s.doc(s.boolean(), "Confirm (true) or decline (false)"),
+        input: s.optional(s.doc(s.string(100_000), "Edited JSON input to use instead of the proposed one")),
+      }),
+      ret: cityJobSchema,
+      errs: { conflict: "Another coordinator changed this item first." },
+      async run(input) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        return ops.cityDesk.confirm(input);
+      },
+    }),
     status: cmd({
       doc: "Return local assistant mode, active personal Bot, and task count offline.",
       effect: "read",

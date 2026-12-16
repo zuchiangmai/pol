@@ -1,5 +1,6 @@
 import { type ActionOutcome, type AppCommandSummary, type ArchiveTextKind, isArchiveText, type Model, type Source } from "@pol/app-kit";
 import type { AgentDeliverableKind, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
+import type { CityDeskState } from "./city-desk.ts";
 import type { DemosCommands, EventReminderSettings } from "./commands.ts";
 import type { CalendarEntry } from "./event-calendar.ts";
 import type { GroupChat, GroupCommand } from "./group-chat.ts";
@@ -1216,6 +1217,7 @@ export interface DemosModel extends Model {
     readonly state: Source<DemosSnapshot>;
     readonly searchStatus: Source<{ readonly revision: number; readonly syncing: boolean }>;
     readonly calendar: Source<readonly CalendarEntry[] | null>;
+    readonly cityDesk: Source<CityDeskState>;
   };
   readonly commands: DemosCommands;
 }

@@ -20615,6 +20615,78 @@
     },
     {
       "s": "Using this draft again."
+    },
+    {
+      "s": "City"
+    },
+    {
+      "s": "Mine"
+    },
+    {
+      "s": "Needs attention"
+    },
+    {
+      "s": "Event recap"
+    },
+    {
+      "s": "Event check"
+    },
+    {
+      "s": "Waiting for review"
+    },
+    {
+      "s": "Reminder"
+    },
+    {
+      "s": "The input must be a JSON object."
+    },
+    {
+      "s": "Shared draft"
+    },
+    {
+      "s": "Waiting for confirmation"
+    },
+    {
+      "s": "Proposed change: {tool}"
+    },
+    {
+      "s": "Confirm and publish"
+    },
+    {
+      "s": "Decline"
+    },
+    {
+      "s": "What should change?"
+    },
+    {
+      "s": "Ask for changes"
+    },
+    {
+      "s": "Everything here is shared with all coordinators of this city."
+    },
+    {
+      "s": "Draft ready for review"
+    },
+    {
+      "s": "Do now"
+    },
+    {
+      "s": "Remind later"
+    },
+    {
+      "s": "Not needed"
+    },
+    {
+      "s": "Nothing needs attention right now."
+    },
+    {
+      "s": "You are on it"
+    },
+    {
+      "s": "Another coordinator is on it"
+    },
+    {
+      "s": "Open"
     }
   ]
 }

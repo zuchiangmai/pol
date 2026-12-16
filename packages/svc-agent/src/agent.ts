@@ -35,7 +35,7 @@ import {
 } from "@pol/svc-kit";
 import { CAP_GRANT_TYPE, Cid, RAW, toHex, type ValueMap } from "@pol/zu";
 import { type Context, createVolatile, Service, updateVolatile } from "cordis";
-import { AgentDb, agentSqlitePath, type WorkItemRow } from "./agent-db.ts";
+import { AgentDb, agentSqlitePath, type RoutineRow, type WorkItemRow } from "./agent-db.ts";
 import { AssistantCalls, CITY_ASSISTANT_BOT, SELF_ASSISTANT_BOT } from "./assistant-calls.ts";
 import { type CheckpointStore, LocalDiskCheckpointStore } from "./checkpoints.ts";
 import { CityMemorySlot, isCityMemoryKind } from "./city-memory.ts";
@@ -59,10 +59,11 @@ import type { MemoryMutationResult, MemoryScope, ToolPolicyBridge } from "./modu
 import { type AgentChatRequest, type AgentCompleter, agentBilling } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { previewCodex } from "./preview-codex.ts";
+import { CITY_ROUTINE_BOT, ProactiveEngine, type WebhookSettings, WorkItemTools } from "./proactive.ts";
 import { recapStillPublic } from "./recap-sources.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
 import { rosterScope } from "./roster.ts";
-import { RoutineScheduler } from "./routines.ts";
+import { parseRoutineSchedule, RoutineScheduler, validateRoutineTimezone } from "./routines.ts";
 import { AgentRunner, type StartAttachmentInput } from "./runner.ts";
 import {
   DEFAULT_EXE_POOL,
@@ -118,6 +119,24 @@ function egressField(): (value: unknown) => ExeEgressPolicy {
   };
 }
 
+const QUIET_RANGE = /^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$/;
+
+function quietRangeField(): (value: unknown) => string {
+  return (value: unknown) => {
+    if (value === undefined || value === "") return "";
+    if (typeof value === "string" && QUIET_RANGE.test(value)) return value;
+    throw new ConfigIssue("notifyQuietHours must look like 22:00-08:00, or be empty");
+  };
+}
+
+function webhookField(): (value: unknown) => string {
+  return (value: unknown) => {
+    if (value === undefined || value === "") return "";
+    if (typeof value === "string" && /^https:\/\/[^\s]+$/.test(value)) return value;
+    throw new ConfigIssue("notifyWebhook must be an https URL, or be empty");
+  };
+}
+
 export interface Config {
   readonly base: string;
   readonly keyEnv: string;
@@ -153,6 +172,9 @@ export interface Config {
   readonly sandboxWarmStandby: Volatile<number>;
   readonly sandboxMicrosPerSecond: Volatile<number>;
   readonly exeIntegrations: Volatile<string>;
+  readonly notifyWebhook: Volatile<string>;
+  readonly notifyQuietHours: Volatile<string>;
+  readonly notifyTimezone: Volatile<string>;
 }
 
 export const Config = fields<Config>({
@@ -190,6 +212,9 @@ export const Config = fields<Config>({
   sandboxWarmStandby: field.volatile(field.integer(0, 32, 1)),
   sandboxMicrosPerSecond: field.volatile(field.integer(0, 1_000_000, 30)),
   exeIntegrations: field.volatile(field.string("")),
+  notifyWebhook: field.volatile(webhookField()),
+  notifyQuietHours: field.volatile(quietRangeField()),
+  notifyTimezone: field.volatile(field.string("UTC")),
 });
 
 export function openAiCompleter(base: string, model: Live<string>, timeoutMs: Live<number>, fetcher: typeof fetch = fetch): AgentCompleter {
@@ -335,6 +360,10 @@ export interface AgentProviderOptions {
   readonly storeKey?: KeyStore;
   readonly probe?: () => Promise<void>;
   readonly noted?: (by: string, on: boolean) => void;
+  readonly postNotice?: (
+    url: string,
+    body: { readonly title: string; readonly summary: string; readonly link: string },
+  ) => Promise<boolean>;
   readonly now?: () => number;
 }
 
@@ -415,6 +444,41 @@ function publicItem(city: string, item: WorkItemRow) {
   };
 }
 
+function publicCityRoutine(city: string, r: RoutineRow) {
+  return {
+    id: r.id,
+    bot: CITY_ASSISTANT_BOT,
+    owner: city,
+    role: "general",
+    name: r.name,
+    prompt: r.prompt,
+    enabled: r.enabled,
+    triggerKind: "schedule",
+    schedule: r.schedule,
+    timezone: r.timezone,
+    ...(r.lastRunAt !== undefined ? { lastRunAt: r.lastRunAt } : {}),
+    ...(r.lastStatus !== undefined ? { lastStatus: r.lastStatus } : {}),
+    ...(r.lastJob !== undefined ? { lastJob: r.lastJob } : {}),
+    creatorDid: r.creatorDid,
+    ...(r.lastCheckStatus !== undefined ? { lastCheckStatus: r.lastCheckStatus } : {}),
+    ...(r.quietHours ? { quietHours: { ...r.quietHours } } : {}),
+    notifyChannel: r.notifyChannel,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+  };
+}
+
+function webhookSettings(config: LiveFields<Config>): WebhookSettings | undefined {
+  const url = readLive(config.notifyWebhook);
+  if (!url) return undefined;
+  const range = QUIET_RANGE.exec(readLive(config.notifyQuietHours));
+  return {
+    url,
+    timezone: readLive(config.notifyTimezone) || "UTC",
+    ...(range ? { quietHours: { start: `${range[1]}:${range[2]}`, end: `${range[3]}:${range[4]}` } } : {}),
+  };
+}
+
 export function agentProvider(opts: AgentProviderOptions): {
   readonly provider: Provider;
   readonly runner: AgentRunner;
@@ -422,6 +486,7 @@ export function agentProvider(opts: AgentProviderOptions): {
   readonly routines: RoutineScheduler;
   readonly manuscripts: ManuscriptWriterScheduler;
   readonly engine: AiSdkEngine;
+  readonly proactive: ProactiveEngine;
 } {
   const readNow = opts.now ?? Date.now;
   const isCoordinator = (did: string): boolean => opts.is(did, "coordinator");
@@ -539,6 +604,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       now: readNow,
     });
   const cityMemory = opts.cityMemory ?? new CityMemorySlot({ db: agentDb });
+  let proactive: ProactiveEngine | undefined;
   const engine = new AiSdkEngine({
     db: agentDb,
     memory: [cityMemory],
@@ -571,7 +637,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       }
     },
     ...(opts.ledger ? { spentMicros: (payer: string, job: string) => opts.ledger?.reports().taskTotal(payer, job)?.spent } : {}),
-    ...(opts.agentTools ? { tools: opts.agentTools } : {}),
+    ...(opts.agentTools ? { tools: new WorkItemTools(opts.agentTools, agentDb, () => proactive) } : {}),
     sandbox: sandboxPool,
     vmHeld: (job) => sandboxPool.isHeld(job),
     chargeVm: (payer, job, ms, step) => chargeSandbox(opts.ledger, payer, job, ms, step),
@@ -580,8 +646,35 @@ export function agentProvider(opts: AgentProviderOptions): {
     stepTokens: () => readLive(opts.config.defaultStepTokens),
     now: readNow,
     onError: (err) => console.error("agent engine:", err),
+    onIdle: () => proactive?.poke(),
   });
   const assistant = new AssistantCalls({ city: opts.city, db: agentDb, engine, isCoordinator });
+  const cityRoutines = new ProactiveEngine({
+    city: opts.city,
+    db: agentDb,
+    ...(opts.storage ? { storage: opts.storage } : {}),
+    is: opts.is,
+    now: readNow,
+    site: () => opts.getCitySite?.(),
+    webhook: () => webhookSettings(opts.config),
+    ...(opts.postNotice ? { post: opts.postNotice } : {}),
+    startRoutineJob: async (routine, ask) =>
+      (
+        await engine.start({
+          city: opts.city,
+          scope: "city",
+          ownerDid: opts.city,
+          askerDid: routine.creatorDid,
+          payerDid: opts.city,
+          botId: `${CITY_ROUTINE_BOT}:${routine.id}`,
+          ask,
+        })
+      ).jobId,
+    settled: (jobId) => engine.settled(jobId),
+    onError: (err) => console.error("agent reminders:", err),
+  });
+  proactive = cityRoutines;
+  runner.onDispose(() => cityRoutines.dispose());
   void engine.recoverOnBoot();
   runner.onDispose(() => engine.dispose());
   if (!opts.agentDb) runner.onDispose(() => agentDb.close());
@@ -602,6 +695,11 @@ export function agentProvider(opts: AgentProviderOptions): {
     if (ctx.holder !== undefined || ctx.cap !== undefined || !isCoordinator(asker))
       throw new SvcFailure("deny", "Only coordinators can read or change the city's memory.");
     return cityMemory.scopeOf(opts.city);
+  };
+
+  const cityRoutineCaller = (asker: string, ctx: { readonly holder?: string | undefined; readonly cap?: unknown }) => {
+    if (ctx.holder !== undefined || ctx.cap !== undefined || !isCoordinator(asker))
+      throw new SvcFailure("deny", "Only coordinators can set the city's scheduled checks.");
   };
 
   const saveCityMemory = async (
@@ -1097,6 +1195,10 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "routine-list"(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        if (input.bot?.trim() === CITY_ASSISTANT_BOT) {
+          cityRoutineCaller(asker, ctx);
+          return { routines: agentDb.listRoutines(opts.city, opts.city).map((r) => publicCityRoutine(opts.city, r)) };
+        }
         return {
           routines: routines
             .list(requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator), input.bot)
@@ -1105,6 +1207,30 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "routine-save"(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        if (input.bot.trim() === CITY_ASSISTANT_BOT) {
+          cityRoutineCaller(asker, ctx);
+          if (input.owner !== undefined && input.owner !== opts.city) throw new SvcFailure("bad", "City checks belong to the city.");
+          if (input.eventType !== undefined) throw new SvcFailure("bad", "City checks run on a schedule. Record rules are built in.");
+          if (!input.schedule?.trim()) throw new SvcFailure("bad", "Give a schedule such as daily:09:00.");
+          const schedule = input.schedule.trim();
+          parseRoutineSchedule(schedule);
+          const existing = input.id !== undefined ? agentDb.getRoutine(input.id) : undefined;
+          if (input.id !== undefined && (!existing || existing.city !== opts.city)) throw new SvcFailure("none", "No such routine.");
+          const saved = agentDb.saveRoutine({
+            ...(input.id !== undefined ? { id: input.id } : {}),
+            city: opts.city,
+            ownerDid: opts.city,
+            creatorDid: asker,
+            name: input.name.trim(),
+            prompt: input.prompt.trim(),
+            schedule,
+            timezone: validateRoutineTimezone(input.timezone),
+            enabled: input.enabled ?? true,
+            notifyChannel: input.notifyChannel === "webhook" ? "webhook" : "in_app",
+            ...(input.quietHours ? { quietHours: { start: input.quietHours.start, end: input.quietHours.end } } : {}),
+          });
+          return { routine: publicCityRoutine(opts.city, saved) };
+        }
         if (
           (ctx.holder || ctx.cap) &&
           (input.schedule?.trim().startsWith("draft-event:") ||
@@ -1130,11 +1256,27 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "routine-delete"(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        const city = agentDb.getRoutine(input.id);
+        if (city && city.city === opts.city) {
+          cityRoutineCaller(asker, ctx);
+          return { deleted: agentDb.deleteRoutine(city.id) };
+        }
         const deleted = routines.delete(asker, input.id, input.owner);
         return { deleted };
       },
       async "routine-run"(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        const city = agentDb.getRoutine(input.id);
+        if (city && city.city === opts.city) {
+          cityRoutineCaller(asker, ctx);
+          const fired = await cityRoutines.fire(city);
+          return {
+            state: fired.state,
+            ...(fired.job !== undefined ? { job: fired.job } : {}),
+            ...(fired.check !== undefined ? { reason: fired.check } : {}),
+            ...(fired.reason !== undefined ? { skipped: true, reason: fired.reason } : {}),
+          };
+        }
         return routines.runNow(asker, input.id, input.owner);
       },
       async handoff(input, ctx) {
@@ -1316,7 +1458,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     },
   };
 
-  return { provider: checked, runner, gate, routines, manuscripts, engine };
+  return { provider: checked, runner, gate, routines, manuscripts, engine, proactive: cityRoutines };
 }
 
 export function summarizeCityServices(services: Services | undefined, city: string, asker: string): readonly ServiceSummary[] {
@@ -1573,6 +1715,7 @@ export function apply(ctx: Context, config: Config): void {
     runner,
     gate,
     manuscripts,
+    proactive,
   } = agentProvider({
     config: {
       ...config,
@@ -1612,9 +1755,11 @@ export function apply(ctx: Context, config: Config): void {
   });
 
   manuscripts.startTimer();
+  proactive.startTimer();
   ctx.on("records/kept", (header) => {
     if (header.to === city) {
       manuscripts.notify(header.type);
+      proactive.poke();
     }
   });
 

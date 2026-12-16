@@ -33,6 +33,10 @@ interface Caller {
 
 const POLL_MS: Partial<Record<AgentJobState, number>> = { running: 150, queued: 400 };
 
+const ACTIVE_JOB: readonly AgentJobState[] = ["queued", "running", "waiting_approval", "needs_reconcile"];
+
+const hashId = (...parts: readonly string[]) => `job_${createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 24)}`;
+
 function ephemeralOf(input: EphemeralInput): EphemeralContext | undefined {
   if (input.ephemeralProfile === undefined && input.ephemeralNotes === undefined) return undefined;
   return {
@@ -81,16 +85,29 @@ export class AssistantCalls {
       throw new SvcFailure("deny", "Only coordinators can use the city's shared assistant.");
     }
     const owner = scope === "city" ? this.opts.city : caller.asker;
-    if (input.itemId !== undefined) {
-      const item = this.opts.db.getWorkItem(input.itemId);
-      if (!item || item.city !== this.opts.city || item.ownerDid !== owner) throw new SvcFailure("none", "No such work item.");
-    }
-    const jobId =
-      input.id === undefined
-        ? undefined
-        : `job_${createHash("sha256").update(`${this.opts.city}\n${caller.asker}\n${scope}\n${input.id}`).digest("hex").slice(0, 24)}`;
-    const ephemeral = ephemeralOf(input);
     const bot = scope === "city" ? CITY_ASSISTANT_BOT : SELF_ASSISTANT_BOT;
+    let ask = input.ask;
+    let jobId = input.id === undefined ? undefined : hashId(this.opts.city, caller.asker, scope, input.id);
+    if (input.itemId !== undefined) {
+      let item = this.opts.db.getWorkItem(input.itemId);
+      if (!item || item.city !== this.opts.city || item.ownerDid !== owner) throw new SvcFailure("none", "No such work item.");
+      const running = item.jobId ? this.opts.db.getJob(item.jobId) : undefined;
+      if (running && ACTIVE_JOB.includes(running.state)) {
+        return { job: running.id, state: running.state, bot, owner, scope, itemId: item.id };
+      }
+      if (item.state === "done" || item.state === "dismissed") throw new SvcFailure("conflict", "This item is closed. Reopen it first.");
+      if (item.assigneeDid !== undefined && item.assigneeDid !== caller.asker) {
+        throw new SvcFailure("conflict", "Another coordinator is already working on this item.");
+      }
+      if (item.assigneeDid === undefined || item.state !== "doing") {
+        const claimed = this.opts.db.actOnWorkItem(item.id, "claim", { actor: caller.asker, expectedVersion: item.version });
+        if (!claimed.ok) throw new SvcFailure("conflict", "Someone else changed the item first. Read it again.");
+        item = claimed.value;
+      }
+      jobId = hashId(this.opts.city, item.id, String(item.version));
+      ask = `[City item ${item.id}: ${item.title}]\nDetails: ${item.aboutJson}\n\n${input.ask}`;
+    }
+    const ephemeral = ephemeralOf(input);
     const ref = await this.opts.engine.start(
       {
         city: this.opts.city,
@@ -99,12 +116,15 @@ export class AssistantCalls {
         askerDid: caller.asker,
         payerDid: owner,
         botId: bot,
-        ask: input.ask,
+        ask,
         ...(input.itemId !== undefined ? { itemId: input.itemId } : {}),
         ...(ephemeral ? { ephemeral } : {}),
       },
       jobId,
     );
+    if (input.itemId !== undefined && this.opts.db.getWorkItem(input.itemId)?.jobId !== ref.jobId) {
+      this.opts.db.updateWorkItem(input.itemId, { jobId: ref.jobId });
+    }
     return {
       job: ref.jobId,
       state: ref.state,

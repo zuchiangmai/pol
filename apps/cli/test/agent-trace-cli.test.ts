@@ -24,7 +24,7 @@ async function serve() {
   const { meter } = memoryQuota(() => 20_000).register(agentMeter(cfg));
   const writes: string[] = [];
   let step = 0;
-  const { provider, runner } = agentProvider({
+  const { provider, runner, proactive } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -123,7 +123,7 @@ async function serve() {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     rmSync(dir, { recursive: true, force: true });
   });
-  return { host: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, keyFile, writes };
+  return { host: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, keyFile, writes, proactive };
 }
 
 async function capture(argv: string[], answers: string[] = []) {
@@ -175,4 +175,29 @@ test("pol host-agent --trace leaves a paused write waiting when the terminal ans
   expect(run.out).toMatch(/state=waiting_approval/);
   expect(run.out).toContain("approval required: call=w1 tool=post_note");
   expect(writes).toEqual([]);
+});
+
+test("pol host-agent items lists the city's shared work and item claims it at a version, once", async () => {
+  const { host, keyFile, proactive } = await serve();
+  const run = await capture(["--trace", "post it", "--host", host, "--key-file", keyFile, "--interval", "50", "--scope", "city"], [""]);
+  expect(run.code, run.err).toBe(0);
+  expect(run.out).toMatch(/state=waiting_approval/);
+  const job = /job=(\S+) state=waiting_approval/.exec(run.out)?.[1] ?? "";
+  await proactive.sweep();
+
+  const listed = await capture(["items", "--host", host, "--key-file", keyFile]);
+  expect(listed.code, listed.err).toBe(0);
+  expect(listed.out).toMatch(/^wi_\S+ {2}state: new {2}pending_review {2}v1 {2}Approve: Post a note$/);
+  const id = listed.out.split(/\s+/)[0] ?? "";
+  const json = JSON.parse((await capture(["items", "--host", host, "--key-file", keyFile, "--state", "new", "--json"])).out);
+  expect(JSON.parse(json.items[0].about)).toEqual({ job, state: "waiting_approval" });
+
+  const claimed = await capture(["item", "--host", host, "--key-file", keyFile, "--item", id, "--action", "claim", "--version", "1"]);
+  expect(claimed.code, claimed.err).toBe(0);
+  expect(claimed.out).toBe(`item=${id} state=doing v2 assignee=${ALICE}`);
+  const stale = await capture(["item", "--host", host, "--key-file", keyFile, "--item", id, "--action", "claim", "--version", "1"]);
+  expect(stale.code).toBe(1);
+  expect(stale.err).toContain("conflict");
+  expect((await capture(["items", "--host", host, "--key-file", keyFile, "--state", "done"])).out).toBe("no city items");
+  expect((await capture(["item", "--host", host, "--key-file", keyFile, "--item", id])).code).toBe(2);
 });

@@ -8,11 +8,12 @@ import {
   type AgentScope,
   type CityMemoryKind,
   memoryChars,
+  type RoutineCheckStatus,
   type WorkItemAction,
   type WorkItemKind,
   type WorkItemState,
 } from "@pol/contract/svc/agent";
-import { asObject } from "@pol/svc-kit";
+import { asArray, asObject } from "@pol/svc-kit";
 import type { ColdHit, MemoryScope } from "./modules.ts";
 
 export const PERSONAL_JOB_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -96,6 +97,40 @@ create table if not exists work_items (
   unique (city, owner_did, dedupe_key)
 ) strict;
 create index if not exists work_items_owner on work_items(city, owner_did, updated_at desc);
+
+create table if not exists routines (
+  id text primary key,
+  city text not null,
+  owner_did text not null,
+  creator_did text not null,
+  name text not null,
+  prompt text not null,
+  schedule text not null,
+  timezone text not null,
+  enabled integer not null check (enabled in (0, 1)),
+  quiet_json text,
+  notify_channel text not null check (notify_channel in ('in_app','webhook')),
+  cursor text,
+  last_run_at integer,
+  last_status text,
+  last_check_status text check (last_check_status in ('acted','waited','silent')),
+  last_job text,
+  created_at integer not null,
+  updated_at integer not null
+) strict;
+create index if not exists routines_owner on routines(city, owner_did, updated_at desc);
+
+create table if not exists notice_outbox (
+  id integer primary key autoincrement,
+  city text not null,
+  item_id text not null,
+  payload_json text not null,
+  due_at integer not null,
+  attempts integer not null default 0,
+  sent_at integer,
+  created_at integer not null
+) strict;
+create index if not exists notice_outbox_due on notice_outbox(due_at) where sent_at is null;
 
 create table if not exists memories (
   id text primary key,
@@ -232,6 +267,69 @@ interface NewWorkItem {
   readonly sourceHash: string;
 }
 
+interface WorkItemPatch {
+  readonly jobId?: string;
+  readonly state?: WorkItemState;
+  readonly output?: Readonly<Record<string, unknown>>;
+}
+
+export interface QuietHours {
+  readonly start: string;
+  readonly end: string;
+}
+
+export interface RoutineRow {
+  readonly id: string;
+  readonly city: string;
+  readonly ownerDid: string;
+  readonly creatorDid: string;
+  readonly name: string;
+  readonly prompt: string;
+  readonly schedule: string;
+  readonly timezone: string;
+  readonly enabled: boolean;
+  readonly quietHours?: QuietHours;
+  readonly notifyChannel: "in_app" | "webhook";
+  readonly cursor?: string;
+  readonly lastRunAt?: number;
+  readonly lastStatus?: string;
+  readonly lastCheckStatus?: RoutineCheckStatus;
+  readonly lastJob?: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+interface NewRoutine {
+  readonly id?: string;
+  readonly city: string;
+  readonly ownerDid: string;
+  readonly creatorDid: string;
+  readonly name: string;
+  readonly prompt: string;
+  readonly schedule: string;
+  readonly timezone: string;
+  readonly enabled: boolean;
+  readonly quietHours?: QuietHours;
+  readonly notifyChannel: "in_app" | "webhook";
+}
+
+interface RoutineRun {
+  readonly cursor?: string;
+  readonly lastStatus: string;
+  readonly lastCheckStatus?: RoutineCheckStatus;
+  readonly lastJob?: string;
+  readonly enabled?: boolean;
+}
+
+interface NoticeRow {
+  readonly id: number;
+  readonly city: string;
+  readonly itemId: string;
+  readonly payloadJson: string;
+  readonly dueAt: number;
+  readonly attempts: number;
+}
+
 interface MemoryRow {
   readonly id: string;
   readonly city: string;
@@ -341,6 +439,37 @@ function memoryOf(row: Row): MemoryRow {
     updatedAt: Number(row.updated_at),
   };
 }
+
+function quietOf(raw: string | undefined): QuietHours | undefined {
+  const parsed = raw ? asObject(JSON.parse(raw)) : undefined;
+  return typeof parsed?.start === "string" && typeof parsed.end === "string" ? { start: parsed.start, end: parsed.end } : undefined;
+}
+
+function routineOf(row: Row): RoutineRow {
+  const check = text(row.last_check_status);
+  return {
+    id: String(row.id),
+    city: String(row.city),
+    ownerDid: String(row.owner_did),
+    creatorDid: String(row.creator_did),
+    name: String(row.name),
+    prompt: String(row.prompt),
+    schedule: String(row.schedule),
+    timezone: String(row.timezone),
+    enabled: Number(row.enabled) === 1,
+    ...optional("quietHours", quietOf(text(row.quiet_json))),
+    notifyChannel: row.notify_channel === "webhook" ? "webhook" : "in_app",
+    ...optional("cursor", text(row.cursor)),
+    ...optional("lastRunAt", int(row.last_run_at)),
+    ...optional("lastStatus", text(row.last_status)),
+    ...optional("lastCheckStatus", check as RoutineCheckStatus | undefined),
+    ...optional("lastJob", text(row.last_job)),
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+const ACTIVE_ITEM_STATES: readonly WorkItemState[] = ["new", "doing", "review", "snoozed"];
 
 const newId = (prefix: string) => `${prefix}_${randomBytes(12).toString("hex")}`;
 
@@ -575,18 +704,22 @@ export class AgentDb {
         .prepare("select * from work_items where city = ? and owner_did = ? and dedupe_key = ?")
         .get(item.city, item.ownerDid, item.dedupeKey);
       if (found) return { item: itemOf(found), created: false };
-      const at = this.now();
-      const id = newId("wi");
-      this.db
-        .prepare(
-          `insert into work_items (id, city, owner_did, kind, dedupe_key, title, about_json, state, outputs_json, source_hash, created_at, updated_at)
-           values (?, ?, ?, ?, ?, ?, ?, 'new', '[]', ?, ?, ?)`,
-        )
-        .run(id, item.city, item.ownerDid, item.kind, item.dedupeKey, item.title, item.aboutJson, item.sourceHash, at, at);
-      const row = this.db.prepare("select * from work_items where id = ?").get(id);
-      if (!row) throw new Error("the work item was not recorded");
-      return { item: itemOf(row), created: true };
+      return { item: this.insertWorkItem(item), created: true };
     });
+  }
+
+  private insertWorkItem(item: NewWorkItem): WorkItemRow {
+    const at = this.now();
+    const id = newId("wi");
+    this.db
+      .prepare(
+        `insert into work_items (id, city, owner_did, kind, dedupe_key, title, about_json, state, outputs_json, source_hash, created_at, updated_at)
+         values (?, ?, ?, ?, ?, ?, ?, 'new', '[]', ?, ?, ?)`,
+      )
+      .run(id, item.city, item.ownerDid, item.kind, item.dedupeKey, item.title, item.aboutJson, item.sourceHash, at, at);
+    const row = this.db.prepare("select * from work_items where id = ?").get(id);
+    if (!row) throw new Error("the work item was not recorded");
+    return itemOf(row);
   }
 
   getWorkItem(id: string): WorkItemRow | undefined {
@@ -626,6 +759,196 @@ export class AgentDb {
       const next = this.getWorkItem(id);
       return next ? { ok: true, value: next } : { ok: false, reason: "missing" };
     });
+  }
+
+  upsertWorkItem(item: NewWorkItem): {
+    readonly item: WorkItemRow;
+    readonly change: "created" | "reopened" | "updated" | "same";
+  } {
+    return this.transaction(() => {
+      const found = this.db
+        .prepare("select * from work_items where city = ? and owner_did = ? and dedupe_key = ?")
+        .get(item.city, item.ownerDid, item.dedupeKey);
+      if (!found) return { item: this.insertWorkItem(item), change: "created" as const };
+      const current = itemOf(found);
+      if (current.sourceHash === item.sourceHash) return { item: current, change: "same" as const };
+      const closed = current.state === "dismissed" || current.state === "done";
+      this.db
+        .prepare(
+          `update work_items set title = ?, about_json = ?, source_hash = ?, state = ?, assignee_did = ?, job_id = ?, remind_at = ?,
+           version = version + 1, updated_at = ? where id = ?`,
+        )
+        .run(
+          item.title,
+          item.aboutJson,
+          item.sourceHash,
+          closed ? "new" : current.state,
+          closed ? null : (current.assigneeDid ?? null),
+          closed ? null : (current.jobId ?? null),
+          closed ? null : (current.remindAt ?? null),
+          this.now(),
+          current.id,
+        );
+      const next = this.getWorkItem(current.id);
+      if (!next) throw new Error("the work item vanished");
+      return { item: next, change: closed ? ("reopened" as const) : ("updated" as const) };
+    });
+  }
+
+  settleWorkItems(city: string, ownerDid: string, kind: WorkItemKind, liveKeys: readonly string[]): WorkItemRow[] {
+    return this.transaction(() => {
+      const gone = this.db
+        .prepare(
+          `select * from work_items where city = ? and owner_did = ? and kind = ? and state in (select value from json_each(?))
+           and dedupe_key not in (select value from json_each(?))`,
+        )
+        .all(city, ownerDid, kind, JSON.stringify(ACTIVE_ITEM_STATES), JSON.stringify(liveKeys))
+        .map(itemOf);
+      const at = this.now();
+      for (const item of gone) {
+        this.db
+          .prepare("update work_items set state = 'done', remind_at = null, version = version + 1, updated_at = ? where id = ?")
+          .run(at, item.id);
+      }
+      return gone.flatMap((item) => this.getWorkItem(item.id) ?? []);
+    });
+  }
+
+  wakeSnoozed(city: string, now: number): WorkItemRow[] {
+    return this.transaction(() => {
+      const due = this.db
+        .prepare("select id from work_items where city = ? and state = 'snoozed' and remind_at is not null and remind_at <= ?")
+        .all(city, now)
+        .map((row) => String(row.id));
+      for (const id of due) {
+        this.db
+          .prepare(
+            "update work_items set state = 'new', assignee_did = null, remind_at = null, version = version + 1, updated_at = ? where id = ?",
+          )
+          .run(this.now(), id);
+      }
+      return due.flatMap((id) => this.getWorkItem(id) ?? []);
+    });
+  }
+
+  updateWorkItem(id: string, patch: WorkItemPatch): WorkItemRow | undefined {
+    return this.transaction(() => {
+      const current = this.getWorkItem(id);
+      if (!current) return undefined;
+      const outputs: unknown[] = [...(asArray(JSON.parse(current.outputsJson)) ?? [])];
+      if (patch.output) outputs.push({ ...patch.output, at: this.now() });
+      this.db
+        .prepare("update work_items set job_id = ?, state = ?, outputs_json = ?, version = version + 1, updated_at = ? where id = ?")
+        .run(patch.jobId ?? current.jobId ?? null, patch.state ?? current.state, JSON.stringify(outputs), this.now(), id);
+      return this.getWorkItem(id);
+    });
+  }
+
+  cityJobsNeedingPeople(city: string, failedSince: number): JobRow[] {
+    return this.db
+      .prepare(
+        `select * from jobs where city = ? and owner_did = ? and scope = 'city' and item_id is null
+         and (state in ('waiting_approval', 'needs_reconcile') or (state = 'failed' and updated_at >= ?))
+         order by updated_at desc, id`,
+      )
+      .all(city, city, failedSince)
+      .map(jobOf);
+  }
+
+  saveRoutine(routine: NewRoutine): RoutineRow {
+    const at = this.now();
+    const id = routine.id ?? newId("rtc");
+    this.db
+      .prepare(
+        `insert into routines (id, city, owner_did, creator_did, name, prompt, schedule, timezone, enabled, quiet_json, notify_channel, created_at, updated_at)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         on conflict(id) do update set name = excluded.name, prompt = excluded.prompt, schedule = excluded.schedule,
+           timezone = excluded.timezone, enabled = excluded.enabled, quiet_json = excluded.quiet_json,
+           notify_channel = excluded.notify_channel, cursor = case when routines.schedule = excluded.schedule then routines.cursor end,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        id,
+        routine.city,
+        routine.ownerDid,
+        routine.creatorDid,
+        routine.name,
+        routine.prompt,
+        routine.schedule,
+        routine.timezone,
+        routine.enabled ? 1 : 0,
+        routine.quietHours ? JSON.stringify(routine.quietHours) : null,
+        routine.notifyChannel,
+        at,
+        at,
+      );
+    const saved = this.getRoutine(id);
+    if (!saved) throw new Error("the routine was not recorded");
+    return saved;
+  }
+
+  getRoutine(id: string): RoutineRow | undefined {
+    const row = this.db.prepare("select * from routines where id = ?").get(id);
+    return row ? routineOf(row) : undefined;
+  }
+
+  listRoutines(city: string, ownerDid?: string): RoutineRow[] {
+    return this.db
+      .prepare("select * from routines where city = ? and (? is null or owner_did = ?) order by updated_at desc, id")
+      .all(city, ownerDid ?? null, ownerDid ?? null)
+      .map(routineOf);
+  }
+
+  deleteRoutine(id: string): boolean {
+    return Number(this.db.prepare("delete from routines where id = ?").run(id).changes) === 1;
+  }
+
+  recordRoutineRun(id: string, run: RoutineRun): RoutineRow | undefined {
+    const at = this.now();
+    this.db
+      .prepare(
+        `update routines set cursor = coalesce(?, cursor), last_run_at = ?, last_status = ?, last_check_status = coalesce(?, last_check_status),
+         last_job = coalesce(?, last_job), enabled = coalesce(?, enabled), updated_at = ? where id = ?`,
+      )
+      .run(
+        run.cursor ?? null,
+        at,
+        run.lastStatus,
+        run.lastCheckStatus ?? null,
+        run.lastJob ?? null,
+        run.enabled === undefined ? null : run.enabled ? 1 : 0,
+        at,
+        id,
+      );
+    return this.getRoutine(id);
+  }
+
+  queueNotice(city: string, itemId: string, payloadJson: string, dueAt: number): void {
+    this.db
+      .prepare("insert into notice_outbox (city, item_id, payload_json, due_at, created_at) values (?, ?, ?, ?, ?)")
+      .run(city, itemId, payloadJson, dueAt, this.now());
+  }
+
+  dueNotices(city: string, now: number, limit = 20): NoticeRow[] {
+    return this.db
+      .prepare("select * from notice_outbox where city = ? and sent_at is null and due_at <= ? order by due_at, id limit ?")
+      .all(city, now, limit)
+      .map((row) => ({
+        id: Number(row.id),
+        city: String(row.city),
+        itemId: String(row.item_id),
+        payloadJson: String(row.payload_json),
+        dueAt: Number(row.due_at),
+        attempts: Number(row.attempts),
+      }));
+  }
+
+  settleNotice(id: number, outcome: { readonly sent: true } | { readonly sent: false; readonly retryAt: number }): void {
+    if (outcome.sent) {
+      this.db.prepare("update notice_outbox set sent_at = ?, attempts = attempts + 1 where id = ?").run(this.now(), id);
+    } else {
+      this.db.prepare("update notice_outbox set due_at = ?, attempts = attempts + 1 where id = ?").run(outcome.retryAt, id);
+    }
   }
 
   insertMemory(scope: MemoryScope, memory: NewMemory): MemoryRow {

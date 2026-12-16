@@ -70,6 +70,20 @@ Chat, plugin reads, drafts and approved writes run on the host and never start a
 
 The payer of the job pays for each started second a computer was held, at `sandboxMicrosPerSecond` (30 µ$ by default). These charges go to the AI budget as service `sandbox`, beside model, image and transcription costs, and show in the monthly audit.
 
+### Shared work items and reminders
+
+The host keeps one shared list of city work items in `agent.sqlite`. Every coordinator sees the same list. Each time records arrive, and once a minute, the host checks three rules without calling a model:
+
+- `event_recap`: a finished event has recordings, slides or photos but no published article.
+- `pending_review`: a city job not tied to an item is waiting for approval, needs someone to check an interrupted write, or recently failed.
+- `event_preflight`: an event starts within 24 hours and is missing a place, a description or a cover.
+
+Each rule raises at most one item per source, no matter how many files are uploaded. A dismissed or finished item stays quiet until its material changes. Coordinators read items with `item-list` and act on them with `item-action`, passing the version they last read. When one coordinator claims an item, the others get `conflict`. Starting a city job with `itemId` claims the item. A second start returns the job already running. When the job saves a draft, the item moves to `review`. When a coordinator approves the publish, the item moves to `done`, and that coordinator is recorded as the approver.
+
+Coordinators schedule checks with `routine-save` on bot `city-default`. Before each run, the host checks that the routine's creator is still a coordinator. If not, it disables the routine. A scheduled check runs without a cloud computer and can only read and call `raise_city_item`. It reports `acted`, `waited` or `silent` and says nothing when there is nothing to do. When `notifyWebhook` is set, new items are posted there as a title, a summary of up to 160 characters, and a link to `/demos?item=<id>`, never a transcript or a secret. During `notifyQuietHours` (for example `22:00-08:00` in `notifyTimezone`), posts wait until the quiet hours end.
+
+From the terminal, `pol host-agent items --scope city` lists the items, and `pol host-agent item --item <id> --action claim --version <n>` claims one. Then `pol host-agent start --scope city --item <id> --ask <prompt> --trace` drafts it. In Demos, the 「城邦」 view shows the one item to handle first, with 现在做, 稍后提醒 and 不用了.
+
 ## Private Garden preview
 
 Only the host with the exact site origin `https://polis.exe.xyz` can use this opt-in transport. Reserve up to three new personal Bots for one consenting test coordinator. Turn off Web Search, connect Garden and start each draft in the normal Assistant UI. An operator must have an active connection to that tester's private model worker. Never put a Codex login or token on the host.

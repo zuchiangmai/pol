@@ -26,7 +26,9 @@ const AGENT_USAGE = `usage:
   pol host-agent approve --host <url> --job <id> --call <callId> (--allow | --deny) [--input <json>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
   pol host-agent say --host <url> --job <id> --text <msg> [--mode <steer|followup>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
   pol host-agent stop --host <url> --job <id> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
-  pol host-agent list --host <url> [--limit <n>] [--cursor <cursor>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]`;
+  pol host-agent list --host <url> [--limit <n>] [--cursor <cursor>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol host-agent items --host <url> [--scope <city|self>] [--state <state>]... [--limit <n>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol host-agent item --host <url> --item <id> --action <claim|snooze|dismiss|reopen> --version <n> [--remind-at <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]`;
 
 const AGENT_SUB_USAGE: Readonly<Record<string, string>> = {
   start: `Usage: pol host-agent start --host <url> --ask <prompt> [--scope <self|city>] [--item <id>] [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--think] [--max-steps <n>] [--watch] [--trace] [--interval <ms>] [--json]
@@ -52,6 +54,13 @@ Stop a running agent job.`,
   list: `Usage: pol host-agent list --host <url> [--limit <n>] [--cursor <cursor>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 List recent agent jobs on the host.`,
+  items: `Usage: pol host-agent items --host <url> [--scope <city|self>] [--state <state>]... [--limit <n>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+
+List shared work items (city, coordinators only; the default) or your own (self). --state keeps only new, doing, review, snoozed, done or dismissed.`,
+  item: `Usage: pol host-agent item --host <url> --item <id> --action <claim|snooze|dismiss|reopen> --version <n> [--remind-at <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+
+Claim, snooze, dismiss or reopen a work item at the version you last read. Snoozing needs --remind-at (epoch milliseconds).
+To work on a claimed item, run: pol host-agent start --scope city --item <id> --ask <prompt> --trace`,
 };
 
 const TERMINAL_STATES = new Set(["done", "waiting_approval", "needs_reconcile", "stopped", "failed"]);
@@ -345,6 +354,10 @@ export async function runAgentCli(
         text: { type: "string" },
         limit: { type: "string" },
         cursor: { type: "string" },
+        state: { type: "string", multiple: true },
+        action: { type: "string" },
+        version: { type: "string" },
+        "remind-at": { type: "string" },
         json: { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
@@ -631,6 +644,63 @@ export async function runAgentCli(
       }
       const res = await invokeAgent(host, "stop", { job: values.job }, callOpts);
       io.stdout(jsonMode ? stringifyJson(res) : `job=${String(res.job)} state=${String(res.state)}`);
+      return 0;
+    }
+
+    if (sub === "items") {
+      const scope = values.scope ?? "city";
+      const limit = values.limit !== undefined ? Math.max(1, Math.min(100, Number.parseInt(values.limit, 10) || 20)) : 20;
+      const res = await invokeAgent(
+        host,
+        "item-list",
+        { scope, limit, ...(values.state !== undefined && values.state.length > 0 ? { states: [...values.state] } : {}) },
+        callOpts,
+      );
+      const items = Array.isArray(res.items) ? (res.items as ValueMap[]) : [];
+      if (jsonMode) {
+        io.stdout(stringifyJson(res));
+        return 0;
+      }
+      if (items.length === 0) {
+        io.stdout(`no ${scope} items`);
+        return 0;
+      }
+      for (const it of items) {
+        const who = typeof it.assignee === "string" ? `  assignee=${it.assignee}` : "";
+        const job = typeof it.job === "string" ? `  job=${it.job}` : "";
+        io.stdout(
+          `${String(it.id)}  state: ${String(it.state)}  ${String(it.kind)}  v${Number(it.version ?? 0)}${who}${job}  ${String(it.title)}`,
+        );
+      }
+      return 0;
+    }
+
+    if (sub === "item") {
+      const version = values.version !== undefined ? Number.parseInt(values.version, 10) : Number.NaN;
+      const remindAt = values["remind-at"] !== undefined ? Number.parseInt(values["remind-at"], 10) : undefined;
+      if (!values.item || !values.action || !Number.isSafeInteger(version) || (remindAt !== undefined && !Number.isSafeInteger(remindAt))) {
+        return emitAgentError(
+          "invalid",
+          "--item <id>, --action <claim|snooze|dismiss|reopen> and --version <n> are required.",
+          'Run "pol host-agent item --help" for usage.',
+          false,
+          jsonMode,
+          io,
+          2,
+        );
+      }
+      const res = await invokeAgent(
+        host,
+        "item-action",
+        { id: values.item, action: values.action, expectedVersion: version, ...(remindAt !== undefined ? { remindAt } : {}) },
+        callOpts,
+      );
+      const it = (res.item ?? {}) as ValueMap;
+      io.stdout(
+        jsonMode
+          ? stringifyJson(res)
+          : `item=${String(it.id)} state=${String(it.state)} v${Number(it.version ?? 0)}${typeof it.assignee === "string" ? ` assignee=${it.assignee}` : ""}`,
+      );
       return 0;
     }
 

@@ -47,6 +47,7 @@ interface EngineDeps {
   readonly stepTokens: () => number;
   readonly now: () => number;
   readonly onError?: (err: unknown) => void;
+  readonly onIdle?: (jobId: string) => void;
 }
 
 interface Live {
@@ -540,6 +541,10 @@ export class AiSdkEngine implements AgentEngine {
     while (this.live.size > 0) await new Promise((resolve) => setTimeout(resolve, 5));
   }
 
+  async settled(jobId: string): Promise<void> {
+    while (this.live.has(jobId)) await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+
   dispose(): void {
     this.disposed = true;
     for (const live of this.live.values()) live.ctl.abort();
@@ -559,6 +564,7 @@ export class AiSdkEngine implements AgentEngine {
       .finally(() => {
         if (this.live.get(jobId) === live) this.live.delete(jobId);
         if (live.again && !live.ctl.signal.aborted) this.kick(jobId);
+        else if (!this.live.has(jobId)) this.deps.onIdle?.(jobId);
       });
   }
 

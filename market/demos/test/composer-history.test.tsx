@@ -274,12 +274,18 @@ test("Find stays inside the visible Bot chat, holds a match through updates and 
             sub=""
             useMinute={hookOf(100)}
             useCalendar={hookOf(null)}
+            useCityDesk={hookOf({ busy: false, items: [] })}
             useMaterials={hookOf(new Map())}
             renderSlot={() => null}
             t={(key) => key}
             configure={send}
             saveBot={send}
             gardenDraft={send}
+            cityItems={send}
+            cityItem={send}
+            cityJob={send}
+            cityRevise={send}
+            cityConfirm={send}
             previewGarden={send}
             saveGarden={send}
             open={send}

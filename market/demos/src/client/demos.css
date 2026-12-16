@@ -3379,3 +3379,156 @@
     display: none;
   }
 }
+
+.dm-desk-toggle {
+  display: inline-flex;
+  align-self: center;
+  gap: 2px;
+  margin: 8px auto 0;
+  padding: 2px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-raised);
+}
+
+.dm-desk-toggle button {
+  position: relative;
+  padding: 4px 16px;
+  border: 0;
+  border-radius: var(--ui-radius-full);
+  background: transparent;
+  color: var(--ui-muted);
+  font-size: 14px;
+}
+
+.dm-desk-toggle button[data-active] {
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+}
+
+.dm-desk-dot {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-danger);
+}
+
+.dm-desk {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(720px, 100%);
+  margin: 0 auto;
+  padding: 16px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.dm-desk-banner {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-soft);
+  color: var(--ui-muted);
+  font-size: 13px;
+}
+
+.dm-desk-card,
+.dm-desk-review {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-raised);
+}
+
+.dm-desk-card h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.dm-desk-card p,
+.dm-desk-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.dm-desk-kind,
+.dm-desk-state,
+.dm-desk-empty {
+  color: var(--ui-muted);
+  font-size: 13px;
+}
+
+.dm-desk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dm-desk-review header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dm-desk-review header .dm-desk-state {
+  flex: 1 1 auto;
+}
+
+.dm-desk-pending label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.dm-desk-review textarea {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+  font: inherit;
+}
+
+.dm-desk-pending textarea {
+  font-family: var(--ui-font-mono);
+  font-size: 12px;
+}
+
+.dm-desk-revise {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.dm-desk-claimed {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ui-muted);
+  font-size: 13px;
+}
+
+.dm-desk-claimed li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dm-desk-claimed li > span:first-child {
+  flex: 1 1 auto;
+  color: var(--ui-ink);
+}

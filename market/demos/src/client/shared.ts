@@ -1,5 +1,6 @@
 import { draftSchedule, presentationFile, presentationLabel, recapArticles, recapDelay, recapSource } from "@pol/app-kit";
 import type { BoundCommands, FactoryProps, Source } from "@pol/ui";
+import type { CityDeskState } from "../city-desk.ts";
 import type { CalendarEntry } from "../event-calendar.ts";
 import type {
   AdoptTarget,
@@ -42,10 +43,16 @@ export interface DemosFace
     | "previewGarden"
     | "saveGarden"
     | "gardenDraft"
+    | "cityItems"
+    | "cityItem"
+    | "cityJob"
+    | "cityRevise"
+    | "cityConfirm"
   > {
   readonly hooks: {
     readonly demos: Source<DemosSnapshot>;
     readonly calendar: Source<readonly CalendarEntry[] | null>;
+    readonly cityDesk: Source<CityDeskState>;
     readonly minute: Source<number>;
     readonly materials: Source<EventMaterials>;
   };

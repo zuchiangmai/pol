@@ -27,6 +27,7 @@ import {
   signInRequiredOutcome,
 } from "./bus.ts";
 import { inChat, selectedDraft } from "./chat.ts";
+import { cityDesk } from "./city-desk.ts";
 import {
   type ConfigureInput,
   type DispatchOptions,
@@ -1573,6 +1574,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   };
 
   const calendar = eventSource(ctx);
+  const desk = cityDesk(ctx);
   const turnSettings = async (
     bot: string,
     owner: string,
@@ -3096,6 +3098,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       resumeCachedRunningWatches();
       retryDrafts();
       void refresh();
+      if (auth.canManageCity) void desk.refresh();
     };
     const activate = () => {
       void ensureReady().then(() => {
@@ -3184,6 +3187,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const commands = demosCommands(
     {
       ensureReady,
+      cityDesk: desk,
       ...gardenActions(
         ctx,
         () => state.getSnapshot(),
@@ -3238,7 +3242,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   );
 
   return {
-    sources: { state, searchStatus, calendar },
+    sources: { state, searchStatus, calendar, cityDesk: desk.state },
     groupChat: groupChats.change,
     learning: learning.change,
     commands,
