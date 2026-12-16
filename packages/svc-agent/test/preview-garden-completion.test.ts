@@ -40,23 +40,26 @@ const review = {
   }),
 };
 
-async function run(answers: Partial<AgentChatAnswer>[], privateModel = true) {
+async function run(answers: Partial<AgentChatAnswer>[], privateModel = true, selected = false) {
   const root = mkdtempSync(join(tmpdir(), "garden-complete-"));
   const store = new AgentStore(agentDbPath(root));
   const vm = createPiVm(join(root, "vm"));
   const sandbox = vm.sandbox();
   const exec = sandbox.exec.bind(sandbox);
+  let rendered = bytes;
+  let captures = 0;
   vi.spyOn(sandbox, "exec").mockImplementation(async (req) => {
+    if (req.code.includes("captureGarden") && selected && ++captures === 2) rendered = Buffer.from("<!doctype html><h1>Revised</h1>");
     const data = req.code.includes("commission.md")
       ? { commission: "Independent commission", images: [] }
       : req.code.includes("captureGarden")
         ? {
             desktop: "data:image/jpeg;base64,/9j/AA==",
             mobile: "data:image/jpeg;base64,/9j/AQ==",
-            hashes: [createHash("sha256").update(bytes).digest("hex")],
+            hashes: [createHash("sha256").update(rendered).digest("hex")],
           }
         : req.code.includes("resolveExisting(args.relPath)")
-          ? { b64: bytes.toString("base64") }
+          ? { b64: rendered.toString("base64") }
           : undefined;
     return data ? { stdout: JSON.stringify(data), stderr: "", exitCode: 0 } : exec(req);
   });
@@ -94,7 +97,21 @@ async function run(answers: Partial<AgentChatAnswer>[], privateModel = true) {
   });
   vm.attach(gate);
   try {
-    const { job } = runner.start(asker, { bot, ask, role: "general", continueBot: true, uses: ["blobs", "vision"], plugins: ["garden"] });
+    const attachments = selected
+      ? [
+          { name: "Selected-Garden.html", mime: "text/html", text: bytes.toString() },
+          { name: "Selected-Garden.json", mime: "application/json", text: '[{"name":"Selected-Garden.html","path":"/index.html"}]' },
+        ]
+      : [];
+    const { job } = runner.start(asker, {
+      bot,
+      ask,
+      attachments,
+      role: "general",
+      continueBot: true,
+      uses: ["blobs", "vision"],
+      plugins: ["garden"],
+    });
     await runner.drain();
     return { task: store.getJob(job), events: store.eventsAfter(job, 0), requests };
   } finally {
@@ -155,4 +172,19 @@ test("an output limit during a pending commission stops without continuing", asy
   const { requests, task } = await run([design, { text: "Private concept" }, { ...early, cut: true }]);
   expect(task?.state).toBe("stopped");
   expect(requests).toHaveLength(3);
+});
+
+test("a selected revision returned for changes continues into a fresh review and a single delivery", async () => {
+  const reject = {
+    text: JSON.stringify({ ...JSON.parse(review.text), composition: "retained", verdict: "fix", findings: "Footer wraps on mobile." }),
+  };
+  const { requests, task, events } = await run([deliver, reject, early, deliver, review, { text: "Revised." }], true, true);
+  expect(task?.state, task?.stopReason).toBe("done");
+  expect(task?.deliverables).toHaveLength(1);
+  expect(events.filter((e) => e.kind === "user")).toHaveLength(1);
+  expect(requests.map((req) => req.slot)).toEqual(["assistant", "vision", "assistant", "assistant", "vision", "assistant"]);
+  expect(requests[3]?.messages.some((m) => m.role === "tool" && m.content.includes("Footer wraps on mobile."))).toBe(true);
+  expect(requests[3]?.messages.some((m) => m.role === "system" && m.content.includes("no delivery receipt"))).toBe(true);
+  expect(JSON.stringify(requests[4]?.messages)).not.toContain("Footer wraps on mobile.");
+  expect(requests[4]?.messages[1]?.images).toHaveLength(2);
 });
