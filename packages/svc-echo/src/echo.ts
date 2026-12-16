@@ -42,6 +42,7 @@ import {
   searchChannel,
   synthesizeEventDraft,
 } from "./adapters.ts";
+import { type Account, nextSync, readWatches, syncAccount, watchedAccounts } from "./auto-sync.ts";
 import {
   assignCreatorReplies,
   deduplicateCandidates,
@@ -50,6 +51,7 @@ import {
   type NormalizedCandidate,
 } from "./normalize.ts";
 import { type EchoAccountCursor, type EchoJobChannelState, type EchoJobRecord, type EchoStateStore, fileEchoStateStore } from "./store.ts";
+import { twitterApi } from "./twitterapi.ts";
 
 export const name = "echo";
 export const inject = ["svc", "cities", "records", "quota"];
@@ -59,6 +61,7 @@ export interface Config {
   readonly timeoutMs: Volatile<number>;
   readonly inspectPerMinute: Volatile<number>;
   readonly perEvent: Volatile<number>;
+  readonly autoSyncMs: Volatile<number>;
   readonly perMonth: Volatile<number>;
   readonly aiBase: string;
   readonly aiModel: Volatile<string>;
@@ -82,6 +85,7 @@ export const Config = fields<Config>({
   who: field.volatile(whoField("resident")),
   timeoutMs: field.volatile(field.integer(1_000, 120_000, 20_000)),
   inspectPerMinute: field.volatile(field.integer(1, 10_000, 30)),
+  autoSyncMs: field.volatile(field.integer(0, 604800000, 43_200_000)),
   perEvent: field.volatile(field.integer(1, 500, 40)),
   perMonth: field.volatile(field.integer(1, 50_000, 400)),
   searchMicros: field.volatile((value) => {
@@ -375,6 +379,7 @@ export interface EchoProviderOptions {
   readonly config: LiveFields<Config>;
   readonly keyStore: KeyStore;
   readonly stateStore: EchoStateStore;
+  readonly autoAccounts?: () => readonly Account[];
   readonly is: (asker: string | undefined, who: Who) => boolean;
   readonly canManageTarget?: (asker: string | undefined, targetId: string) => boolean;
   readonly signCityMention?: (key: string, body: ValueMap) => Promise<void>;
@@ -389,7 +394,7 @@ export interface EchoProviderOptions {
   readonly onKeyChanged?: (keyName: string) => void;
 }
 
-export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll(): void } {
+export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue(): Promise<void>; stopAll(): void } {
   const { config, keyStore, stateStore, is } = opts;
   const fetcher = opts.fetcher ?? fetch;
   const procEnv = opts.env ?? process.env;
@@ -521,6 +526,77 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
     await opts.signCityMention(item.key, body);
   };
 
+  const automaticLimit = (monthly: number) => Math.floor(monthly * 0.8);
+  function chargeDiscovery(background: boolean): void {
+    const month = monthKey(now());
+    const { settings, usage } = stateStore.read();
+    const limit = background ? automaticLimit(settings.perMonth) : settings.perMonth;
+    if ((usage[month] ?? 0) >= limit) throw new ProviderError("Echo", 429, "monthly discovery call quota reached");
+    stateStore.addUsage(month, 1);
+  }
+
+  let stopped = false;
+  let syncing = false;
+  async function syncDue() {
+    const interval = readLive(config.autoSyncMs);
+    if (stopped || syncing || !interval || !opts.autoAccounts || !opts.signCityMention || stateStore.isProviderInvalid("twitterapi"))
+      return;
+    const key = keyOf("twitterapi");
+    if (!key) return;
+    const at = now();
+    const { settings, usage } = stateStore.read();
+    const remaining = automaticLimit(settings.perMonth) - (usage[monthKey(at)] ?? 0);
+    const limit = Math.min(remaining, settings.perEvent);
+    if (limit < 1) return;
+    const job = nextSync(
+      opts.autoAccounts().filter((a) => !activeStops.has(a.target)),
+      stateStore,
+      at,
+      Math.max(interval, 60 * MINUTE),
+    );
+    if (!job) return;
+    syncing = true;
+    const token = { cancelled: false };
+    activeStops.set(job.target, token);
+    try {
+      let count = 0;
+      const cancelled = () => stopped || token.cancelled || !readLive(config.autoSyncMs);
+      const active = () => {
+        if (!cancelled() && opts.autoAccounts?.().some((a) => a.target === job.target && a.handle === job.handle)) return true;
+        token.cancelled = true;
+        return false;
+      };
+      const env = adapters(opts.city, randomUUID(), () => {
+        if (!active() || count >= limit) throw new ProviderError("Echo", 429, "automatic sync paused");
+        chargeDiscovery(true);
+        count++;
+      });
+      const api = twitterApi(key, env.paidFetch?.("twitterapi") ?? env.fetcher, env.timeoutMs);
+      const save = async (item: NormalizedCandidate) => {
+        if (!active()) return;
+        if (job.kind === "history") {
+          const prev = opts.readCityMention?.(item.key);
+          if (
+            prev?.role === "own" &&
+            prev.ai === "y" &&
+            (prev.of === job.target || (Array.isArray(prev.targets) && prev.targets.includes(job.target)))
+          )
+            return;
+        }
+        await persistCityMention(job.target, { ...item, ai: "y", role: "own", stance: item.stance ?? "support" }, at);
+      };
+      await syncAccount(job, stateStore, api, at, limit, save, cancelled);
+    } catch (err) {
+      if (!stopped && !token.cancelled) {
+        if (err instanceof ProviderError && [401, 403].includes(err.status)) stateStore.markProviderInvalid("twitterapi", true);
+        throw err;
+      }
+    } finally {
+      activeStops.delete(job.target);
+      syncing = false;
+    }
+  }
+
   const residentWard = ward(is, [config.who, "coordinator"]);
   const coordWard = ward(is, ["coordinator"]);
 
@@ -610,12 +686,8 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
         }
         const hardCap = Math.min(requestedMax, remainingMonth);
         const adapterEnv = adapters(callCtx.asker, randomUUID(), (id) => {
-          const month = monthKey(now());
-          const live = stateStore.read();
-          if ((live.usage[month] ?? 0) >= live.settings.perMonth) {
-            throw new ProviderError("Echo", 429, "monthly discovery call quota reached");
-          }
-          stateStore.addUsage(month, 1);
+          if (token.cancelled) throw new ProviderError("Echo", 429, "stopped");
+          chargeDiscovery(false);
           if (id === "twitterapi") callsUsed++;
         });
 
@@ -1017,7 +1089,9 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
 
   return {
     ...built,
+    syncDue,
     stopAll() {
+      stopped = true;
       for (const tok of activeStops.values()) tok.cancelled = true;
       activeStops.clear();
     },
@@ -1045,11 +1119,18 @@ export function apply(ctx: Context, config: Config): void {
     stateStore,
     hub,
     ledger,
+    autoAccounts: () =>
+      watchedAccounts(
+        readWatches(ctx.records.storage, city),
+        (by) => by === city || isWho(ctx, city, by, "coordinator"),
+        (by) => isWho(ctx, city, by, "resident"),
+      ),
     onKeyChanged: (keyName) => ctx.emit("svc/key", keyName),
     is: (asker, who) => isWho(ctx, city, asker, who),
     canManageTarget: (asker, targetId) => readTargetAuthorized(ctx, ctx.records.storage, city, asker, targetId),
     signCityMention: async (key, body) => {
-      await ctx.cities.put("echo/mention", key, body);
+      const result = await ctx.cities.put("echo/mention", key, body);
+      if (result !== "ok") throw new Error(`Echo write failed: ${result}`);
     },
     signCityDraft: async (watchKey, body) => {
       await ctx.cities.put("echo/draft", watchKey, body);
@@ -1057,5 +1138,15 @@ export function apply(ctx: Context, config: Config): void {
     readCityMention: (key) => readExistingCityMention(ctx.records.storage, city, key),
   });
   ctx.svc.provide(city, svc);
-  ctx.effect(() => () => svc.stopAll(), "echo jobs");
+  ctx.effect(() => {
+    const timer = setInterval(
+      () => void svc.syncDue().catch((err) => logger.warn(err instanceof Error ? err.message : "Echo sync failed")),
+      MINUTE,
+    );
+    timer.unref?.();
+    return () => {
+      clearInterval(timer);
+      svc.stopAll();
+    };
+  }, "echo jobs");
 }

@@ -7,6 +7,7 @@ export interface AccountWindow {
   readonly toMs: number;
   readonly sourceId?: string;
   readonly maxCalls?: number;
+  readonly onLatestCursor?: (cursor: string) => void;
   readonly onSourceId?: (id: string) => void;
   readonly onPartial?: (error: ProviderError) => void;
 }
@@ -78,6 +79,25 @@ export function twitterSearchHit(
   return accounts.has(match) ? ownPost(row, candidate, match, accounts.get(match)) : candidate;
 }
 
+function authorQuery(userName: string, win: AccountWindow) {
+  const since = Math.floor(win.fromMs / 1000);
+  const until = Math.floor(win.toMs / 1000) + 1;
+  return { query: `from:${userName} -filter:replies -filter:retweets since_time:${since} until_time:${until}`, queryType: "Latest" };
+}
+
+export async function twitterHistoryPage(handle: string, win: AccountWindow, cursor: string, api: ReturnType<typeof twitterApi>) {
+  const page = await api.page("tweet/advanced_search", { ...authorQuery(handle, win), ...(cursor ? { cursor } : {}) });
+  const posts = new Map<string, NormalizedCandidate>();
+  for (const raw of page.tweets) {
+    const row = asObject(raw);
+    const candidate = twitterTweetToCandidate(row);
+    if (!candidate || candidate.at === undefined || candidate.at < win.fromMs || candidate.at > win.toMs) continue;
+    const post = ownPost(row, candidate, handle, win.sourceId);
+    if (post) posts.set(post.key, post);
+  }
+  return { posts: [...posts.values()], next: page.next };
+}
+
 export async function twitterAccountPosts(
   handle: string,
   win: AccountWindow,
@@ -120,6 +140,7 @@ export async function twitterAccountPosts(
       remaining--;
       const { tweets, next } = await api.page(endpoint, { ...params, ...(cursor ? { cursor } : {}) });
       const newest = collect(tweets);
+      if (endpoint === "tweet/advanced_search") win.onLatestCursor?.(next);
       if (!next || seen.has(next) || (newest > 0 && newest < win.fromMs && page > 0)) break;
       seen.add(next);
       cursor = next;
@@ -134,11 +155,8 @@ export async function twitterAccountPosts(
     failure = err;
   }
   if (remaining > 0 && (!failure || failure.status === 0 || failure.status >= 500)) {
-    const since = Math.floor(win.fromMs / 1000);
-    const until = Math.floor(win.toMs / 1000) + 1;
-    const query = `from:${userName} -filter:replies -filter:retweets since_time:${since} until_time:${until}`;
     try {
-      await readPages("tweet/advanced_search", { query, queryType: "Latest" }, remaining);
+      await readPages("tweet/advanced_search", authorQuery(userName, win), remaining);
     } catch (err) {
       if (!(err instanceof ProviderError)) throw err;
       failure ??= err;
