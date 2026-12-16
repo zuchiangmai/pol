@@ -107,6 +107,8 @@ test("Garden requires an isolated designer and returns a failed visual review to
   expect(reviewPrompt).toContain("Never require a portrait");
   expect(reviewPrompt).toContain("illustrated PDF");
   expect(reviewPrompt).toContain("substitution test");
+  expect(reviewPrompt).toContain("past event row");
+  expect(reviewPrompt).toContain("PDF viewer");
   expect(JSON.stringify(review)).not.toMatch(/sales pitch|designer rationale|doctype/);
   expect(review.slot).toBe("vision");
   s.callModel.mockResolvedValueOnce(result(pass));

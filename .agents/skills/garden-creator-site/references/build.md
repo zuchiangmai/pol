@@ -32,7 +32,7 @@ Keep the initial HTML and sharing metadata in English. Gallery frames pass `?gar
 | `data-collection-title` | Optional localized label inside the collection. |
 | `template` and `data-output` | Direct children of a container for automatic rendering. Use `data-title`, `time[data-date]`, `data-action` and `button[data-open]` on elements you author. |
 
-Use record IDs. Never match by title, assign authorship by upload, or insert raw HTML from records. Clear withdrawn credits immediately. A past event without a valid manuscript opens its own details.
+Use record IDs. Never match by title, assign authorship by upload, or insert raw HTML from records. Clear withdrawn credits immediately. The default reader shows details for an event with no linked manuscript. For an authorized site edition, use the same reader styling and navigation with a separate local document keyed to the exact past event. Never submit draft identifiers to the host. Keep live editions authoritative, drop the local entry on withdrawal, and leave future events unchanged.
 
 Customize the reader through the inherited CSS properties `--lib-bg`, `--lib-ink`, `--lib-accent`, `--lib-rule`, `--lib-font`, `--lib-head`, `--lib-weight`, `--lib-kern`, `--prose`, `--event-bg` and `--event-radius`. Use `template[data-garden-art]` for a decorative motif in the inner pages. The reader exposes `#reading[data-page]` with `articles`, `events`, `article` and `event`. Scope page-specific selectors. Check text on each background. Keep images, scripts and fonts local.
 
