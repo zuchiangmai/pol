@@ -28,6 +28,7 @@ import {
   renderBotSkillMarkdown,
   renderMemoryMarkdown,
 } from "./muse-memory.ts";
+import { ObservationStore } from "./observations.ts";
 import { removeAgentJobs } from "./reset-agent-history.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
@@ -946,6 +947,7 @@ export class AgentStore {
   readonly root: string | undefined;
   readonly manuscripts: ManuscriptStore;
   readonly studies: StudyStore;
+  readonly observations: ObservationStore;
   private readonly db: DatabaseSync;
   private readonly getByClientStmt: StatementSync;
   private readonly getClientReqStmt: StatementSync;
@@ -1037,6 +1039,7 @@ export class AgentStore {
     );
     this.handoffs = new AgentHandoffs(this.db, this);
     this.studies = new StudyStore(this.db, this);
+    this.observations = new ObservationStore(this.db, this);
     this.saveCkptStateStmt = this.db.prepare(
       "insert or replace into agent_checkpoint_states (job_id, seq, snapshot_json) values (?, ?, ?)",
     );
@@ -1973,6 +1976,7 @@ export class AgentStore {
     }
     const cleanTopic = input.topic?.trim() || "General";
     const requestedId = input.id?.trim() || undefined;
+    if (requestedId?.startsWith("obs_")) throw new SvcFailure("bad", "Choose an existing observation.");
     const now = Math.trunc(input.now);
 
     return this.transaction(() => {
