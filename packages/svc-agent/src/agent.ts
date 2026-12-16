@@ -738,7 +738,9 @@ export function agentProvider(opts: AgentProviderOptions): {
         const homeJob = head?.homeJobId
           ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
           : opts.store.listJobsForOwner(opts.city, owner, 1, bot).find((job) => !taskProject(job.clientId).projectId);
-        const memoryCount = opts.store.countMemories(opts.city, owner, bot);
+        const direct = ctx.to === opts.city && ctx.holder === undefined && ctx.cap === undefined;
+        const memoryCount =
+          opts.store.countMemories(opts.city, owner, bot) + (direct ? opts.store.observations.count(opts.city, owner, bot) : 0);
         const routineCount = opts.store.countRoutines(opts.city, owner, bot);
         const updatedAt = head?.updatedAt ?? homeJob?.updatedAt;
         return {
@@ -764,7 +766,8 @@ export function agentProvider(opts: AgentProviderOptions): {
           const homeJob = head?.homeJobId
             ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
             : opts.store.listJobsForOwner(opts.city, owner, 1, bot).find((job) => !taskProject(job.clientId).projectId);
-          const memoryCount = opts.store.countMemories(opts.city, owner, bot);
+          const memoryCount =
+            opts.store.countMemories(opts.city, owner, bot) + (direct ? opts.store.observations.count(opts.city, owner, bot) : 0);
           const routineCount = opts.store.countRoutines(opts.city, owner, bot);
           const lastSummary = head?.lastSummary ?? (homeJob?.text?.trim() ? homeJob.text.trim().slice(0, 280) : undefined);
           const updatedAt = Math.max(head?.updatedAt ?? 0, homeJob?.updatedAt ?? 0);
@@ -798,12 +801,18 @@ export function agentProvider(opts: AgentProviderOptions): {
         if (!bot) throw new SvcFailure("bad", "give a non-empty bot identifier");
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
         const items = opts.store.listMemories(opts.city, owner, bot);
+        if (ctx.to === opts.city && ctx.holder === undefined && ctx.cap === undefined)
+          items.push(...opts.store.observations.all(opts.city, owner, bot));
         return { memories: items.map(publicMemory) };
       },
       async "memory-save"(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
         const direct = ctx.holder === undefined && ctx.cap === undefined;
+        if (input.id?.startsWith("obs_")) {
+          if (!direct || ctx.to !== opts.city) throw new SvcFailure("deny");
+          return { memory: publicMemory(opts.store.observations.edit(opts.city, owner, input.bot, input.id, input.text, readNow())) };
+        }
         const kind = input.kind ?? "general";
         if (kind !== "general" && kind !== "profile" && kind !== "project" && kind !== "article") {
           throw new SvcFailure("bad", "Unknown memory category.");
@@ -836,6 +845,10 @@ export function agentProvider(opts: AgentProviderOptions): {
       async "memory-delete"(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
+        if (input.id.startsWith("obs_")) {
+          if (ctx.to !== opts.city || ctx.holder !== undefined || ctx.cap !== undefined) throw new SvcFailure("deny");
+          return { deleted: opts.store.observations.remove(opts.city, owner, input.bot, input.id) };
+        }
         const deleted = opts.store.deleteMemory(opts.city, owner, input.bot, input.id);
         if (deleted) await runner.refreshBotWorkspaces(owner, input.bot.trim());
         return { deleted };

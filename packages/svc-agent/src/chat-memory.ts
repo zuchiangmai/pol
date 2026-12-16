@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { hashCommandInput } from "@pol/app-kit";
 import { SvcFailure } from "@pol/svc-kit";
 import { articleOpenings, isArticleOpening } from "./editorial-preferences.ts";
+import { automaticNotes } from "./reflection.ts";
 import type { AgentMemoryRow, AgentStore, MemoryKind } from "./store.ts";
 import type { AgentTool } from "./tools.ts";
 
@@ -20,17 +21,19 @@ function notes(store: AgentStore, scope: Scope) {
 }
 
 function source(row: AgentMemoryRow, job: string) {
+  if (row.id.startsWith("obs_")) return row.origin === "owner" ? "edited by the owner" : "learned from private chats and tasks";
   if (row.confirmedIn) return row.confirmedIn === job ? "confirmed in this chat" : "confirmed in another chat";
   if (row.origin === "owner") return "saved via account";
   if (row.origin === "agent") return "assistant workspace";
   return "unknown";
 }
 
-export function readChatMemories(store: AgentStore, scope: Scope, input: Record<string, unknown>, job: string) {
+export function readChatMemories(store: AgentStore, scope: Scope, input: Record<string, unknown>, job: string, includeAutomatic = false) {
   const kind = category(input.kind);
-  const selected = notes(store, scope).filter(
-    (row) => (!kind || (row.kind ?? "general") === kind) && (input.id === undefined || row.id === input.id),
-  );
+  const rows = notes(store, scope);
+  const current = includeAutomatic ? store.getOwnedJob(scope.city, scope.owner, job) : undefined;
+  if (current?.bot === scope.bot) rows.push(...automaticNotes(store, current));
+  const selected = rows.filter((row) => (!kind || (row.kind ?? "general") === kind) && (input.id === undefined || row.id === input.id));
   return {
     memories: selected.map((row) => ({
       id: row.id,
@@ -115,7 +118,7 @@ export const personalMemoryTool: AgentTool = {
   name: "personal_memory",
   requiresBot: true,
   description:
-    "Recall saved facts and their source, or propose one lasting change for the owner to confirm. To edit or forget, recall its id first. For the default article opening, use kind article without id. Never infer authorship from the save channel.",
+    "Recall facts and sources. Automatic notes are read-only here and reviewed in the background. Only propose manual changes when explicitly requested. To edit or forget, recall its id first. For the default article opening, use kind article without id. Never infer authorship from the save channel.",
   parameters: {
     type: "object",
     additionalProperties: false,

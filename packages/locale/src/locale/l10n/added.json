@@ -20337,21 +20337,6 @@
       "s": "Open with the main idea."
     },
     {
-      "s": "Via your account"
-    },
-    {
-      "s": "From Bot"
-    },
-    {
-      "s": "Unknown source"
-    },
-    {
-      "s": "Memory type"
-    },
-    {
-      "s": "Choose an opening"
-    },
-    {
       "s": "Choose an article opening."
     },
     {
@@ -20440,18 +20425,6 @@
       "s": "Couldn’t confirm the change. If this request is still pending, cancel it and check Memories."
     },
     {
-      "s": "Learning"
-    },
-    {
-      "s": "Use section headings."
-    },
-    {
-      "s": "Split long paragraphs into shorter ones."
-    },
-    {
-      "s": "Quote the speaker."
-    },
-    {
       "s": "This removes project links. Drafts and chats will stay."
     },
     {
@@ -20476,34 +20449,13 @@
       "s": "No Project"
     },
     {
-      "s": "Example"
-    },
-    {
-      "s": "Unlink Draft"
-    },
-    {
-      "s": "Link Draft"
-    },
-    {
-      "s": "Set Example"
-    },
-    {
       "s": "Exclude"
     },
     {
       "s": "Settings changed. Check them and try again."
     },
     {
-      "s": "Couldn’t refresh drafts."
-    },
-    {
       "s": "Couldn’t save changes. Try again."
-    },
-    {
-      "s": "Project Style"
-    },
-    {
-      "s": "Personal Style"
     },
     {
       "s": "Undo"
@@ -20515,19 +20467,7 @@
       "s": "Sources"
     },
     {
-      "s": "Post Drafts"
-    },
-    {
       "s": "Refresh"
-    },
-    {
-      "s": "No event drafts in Post."
-    },
-    {
-      "s": "Excluded"
-    },
-    {
-      "s": "Pause Review"
     },
     {
       "s": "Details"

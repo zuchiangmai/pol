@@ -143,6 +143,10 @@ export type DemosMemoryKind = (typeof MEMORY_KINDS)[number];
 
 export const ARTICLE_OPENINGS = ["Open with a speaker example.", "Open with a question.", "Open with the main idea."] as const;
 
+export function isLearnedMemory(id?: string): boolean {
+  return id?.trim().startsWith("obs_") === true;
+}
+
 export interface DemosMemoryItem {
   readonly kind?: DemosMemoryKind;
   readonly origin?: "owner" | "agent" | "unknown";

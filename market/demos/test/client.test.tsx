@@ -2994,7 +2994,7 @@ test("optimistically renders user bubble and clears input before start/say resol
   device.dispose();
 });
 
-test("composer supersedes pending tool approval naturally on Enter, edits bot Instructions, and adds/removes bot memories", async () => {
+test("composer supersedes pending tool approval naturally on Enter, edits Bot instructions and keeps all memory management out of the drawer and settings", async () => {
   await applyLanguages(["en"]);
   const approvePayloads: Array<Readonly<Record<string, unknown>>> = [];
   const sayPayloads: Array<Readonly<Record<string, unknown>>> = [];
@@ -3131,49 +3131,21 @@ test("composer supersedes pending tool approval naturally on Enter, edits bot In
 
   (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
-  await vi.waitFor(() => expect(box.querySelector('[data-memory-id="mem_tainted_1"]')).not.toBeNull());
-  expect(box.querySelector('[data-memory-id="mem_tainted_1"]')?.textContent).toContain("Private draft note");
-  expect(box.querySelector('[data-memory-id="mem_tainted_1"]')?.textContent).toContain("Private");
-
-  expect(box.querySelector('[data-memory-id="mem_tainted_1"]')?.textContent).toContain("Unknown source");
-
-  const addMemoryBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent === "Add") as HTMLButtonElement;
-  addMemoryBtn.click();
-  await vi.waitFor(() => expect(box.querySelector(".dm-memory-form")).not.toBeNull());
-  const topicInput = box.querySelector('.dm-memory-form input[aria-label="Topic"]') as HTMLInputElement;
-  const textInput = box.querySelector('.dm-memory-form textarea[aria-label="Memory"]') as HTMLTextAreaElement;
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(topicInput, "Style");
-  topicInput.dispatchEvent(new Event("input", { bubbles: true }));
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(textInput, "Keep replies under 3 bullets.");
-  textInput.dispatchEvent(new Event("input", { bubbles: true }));
-  const saveMemBtn = [...box.querySelectorAll(".dm-memory-form button")].find((b) => b.textContent === "Save") as HTMLButtonElement;
-  saveMemBtn.click();
-  await vi.waitFor(() => expect(box.querySelector(".dm-drawer")?.textContent).toContain("Keep replies under 3 bullets."));
-
-  await vi.waitFor(() => expect(box.querySelector(".dm-memory-form")).toBeNull());
-  addMemoryBtn.click();
-  const select = (label: string, value: string) => {
-    const control = box.querySelector<HTMLSelectElement>(`.dm-memory-form select[aria-label="${label}"]`);
-    if (!control) throw new Error(`Missing ${label}`);
-    control.value = value;
-    control.dispatchEvent(new Event("change", { bubbles: true }));
-  };
-  await vi.waitFor(() => expect(box.querySelector(".dm-memory-form")).not.toBeNull());
-  select("Memory type", "article");
-  await vi.waitFor(() => expect(box.querySelector(".dm-memory-form textarea")).toBeNull());
-  expect(box.querySelector<HTMLButtonElement>('.dm-memory-form [type="submit"]')?.disabled).toBe(true);
-  select("Article opening", "Open with a question.");
-  await vi.waitFor(() => expect(box.querySelector<HTMLButtonElement>('.dm-memory-form [type="submit"]')?.disabled).toBe(false));
-  box.querySelector<HTMLButtonElement>('.dm-memory-form [type="submit"]')?.click();
-  await vi.waitFor(() => expect(box.querySelector('[data-memory-id="mem_3"]')?.textContent).toContain("Via your account"));
-  expect(box.querySelector('[data-memory-id="mem_3"]')?.textContent).toContain("Open with a question.");
-
-  const removeTaintedBtn = box.querySelector('[data-memory-id="mem_tainted_1"] button') as HTMLButtonElement;
-  removeTaintedBtn.click();
-  await vi.waitFor(() => expect(box.querySelector('[data-memory-id="mem_tainted_1"]')).toBeNull());
+  expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(/Memories|Learning|Knowledge|Private draft note/);
+  expect(box.querySelector(".dm-drawer [data-memory-id]")).toBeNull();
+  const entries = await model.commands.memories.run({ bot: "pol" });
+  expect(entries).toMatchObject({ ok: true, data: { memories: [{ id: "mem_tainted_1", text: "Private draft note", tainted: true }] } });
+  const saved = await model.commands.saveMemory.run({ bot: "pol", topic: "Style", text: "Keep replies under 3 bullets." });
+  expect(saved.ok).toBe(true);
+  const opening = await model.commands.saveMemory.run({ bot: "pol", kind: "article", text: "Open with a question." });
+  expect(opening).toMatchObject({ ok: true, data: { memory: { origin: "owner", kind: "article", text: "Open with a question." } } });
+  expect((await model.commands.deleteMemory.run({ id: "mem_tainted_1", bot: "pol" })).ok).toBe(true);
+  expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(/Keep replies|Open with a question/);
 
   (box.querySelector('.dm-drawer [aria-label="Settings"]') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="Bot Settings"]')).not.toBeNull());
+  expect(box.querySelector(".dm-creator-sheet")?.textContent).not.toMatch(/Memories|Learning|Knowledge|Private draft note|Keep replies/);
+  expect(box.querySelector(".dm-creator-sheet .dm-seg-btn")).toBeNull();
   const promptArea = box.querySelector(
     '[role="dialog"][aria-label="Bot Settings"] textarea[aria-label="Instructions"]',
   ) as HTMLTextAreaElement;
@@ -3186,7 +3158,7 @@ test("composer supersedes pending tool approval naturally on Enter, edits bot In
   device.dispose();
 });
 
-test("coordinator manages local memories in AgentBrainDrawer even when svc-agent is offline", async () => {
+test("offline notes remain accessible by command and stay out of the personal drawer", async () => {
   await applyLanguages(["en"]);
   const device = start(demosApp, {
     me: "did:zu:resident_offline",
@@ -3217,27 +3189,13 @@ test("coordinator manages local memories in AgentBrainDrawer even when svc-agent
 
   (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
-  expect(box.querySelector(".dm-drawer")?.textContent).toContain("Memories");
-
-  const addBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent === "Add") as HTMLButtonElement;
-  expect(addBtn).toBeDefined();
-  addBtn.click();
-  await vi.waitFor(() => expect(box.querySelector(".dm-memory-form")).not.toBeNull());
-
-  const topicInput = box.querySelector('.dm-memory-form input[aria-label="Topic"]') as HTMLInputElement;
-  const textInput = box.querySelector('.dm-memory-form textarea[aria-label="Memory"]') as HTMLTextAreaElement;
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(topicInput, "Local");
-  topicInput.dispatchEvent(new Event("input", { bubbles: true }));
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(textInput, "Save drafts locally first.");
-  textInput.dispatchEvent(new Event("input", { bubbles: true }));
-  const saveBtn = [...box.querySelectorAll(".dm-memory-form button")].find((b) => b.textContent === "Save") as HTMLButtonElement;
-  saveBtn.click();
-
-  await vi.waitFor(() => expect(box.querySelector("[data-memory-id]")?.textContent).toContain("Save drafts locally first."));
-  const removeBtn = box.querySelector("[data-memory-id] button") as HTMLButtonElement;
-  expect(removeBtn.disabled).toBe(false);
-  removeBtn.click();
-  await vi.waitFor(() => expect(box.querySelector("[data-memory-id]")).toBeNull());
+  const saved = await model.commands.saveMemory.run({ bot: "pol", topic: "Local", text: "Save drafts locally first." });
+  if (!saved.ok) throw new Error("Expected offline memory");
+  expect(saved.data.memory.text).toBe("Save drafts locally first.");
+  expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(/Memories|Learning|Save drafts locally first/);
+  expect(box.querySelector("[data-memory-id]")).toBeNull();
+  expect((await model.commands.deleteMemory.run({ id: saved.data.memory.id, bot: "pol" })).ok).toBe(true);
+  expect(await model.commands.memories.run({ bot: "pol" })).toMatchObject({ ok: true, data: { total: 0 } });
 
   await app.dispose();
   device.dispose();

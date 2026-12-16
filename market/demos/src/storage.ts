@@ -20,6 +20,7 @@ import {
   type DemosTaskSummary,
   isAgentRole,
   isDeliverableKind,
+  isLearnedMemory,
   isPlainRecord,
   isRoutineTriggerKind,
   MEMORY_KINDS,
@@ -393,7 +394,7 @@ export function readMemories(ownerOrOwners: string | readonly string[], rows: re
   const memories = new Map<string, Map<string, CachedMemory>>();
   for (const { key, value } of rows) {
     const item = parseMemoryItem(value, key);
-    if (!item) continue;
+    if (!item || isLearnedMemory(item.id)) continue;
     const legacyOffline = key === item.id && /^mem_[0-9a-f]{10}$/.test(item.id);
     const localOnly = value.localOnly === true || legacyOffline;
     const rowOwner = typeof value.owner === "string" ? value.owner.trim() : "";

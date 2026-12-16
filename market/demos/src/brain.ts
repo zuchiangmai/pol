@@ -9,6 +9,7 @@ import {
   type DemosRoutineItem,
   type DemosScope,
   type DemosTaskDetail,
+  isLearnedMemory,
   isPlainRecord,
 } from "./model.ts";
 import {
@@ -95,6 +96,7 @@ export function createBrainOperations(deps: {
     memoryWrites = memoryWrites
       .then(async () => {
         for (const { key, item, localOnly } of changed) {
+          if (isLearnedMemory(item.id)) continue;
           await ctx.data.write(MEMORIES_STORE_TYPE, key, {
             ...item,
             cityDid,
@@ -104,6 +106,7 @@ export function createBrainOperations(deps: {
         }
         if (previous) {
           for (const [id, entry] of previous) {
+            if (isLearnedMemory(id)) continue;
             if (entry.key === id && !next.has(id) && id !== forgotten) continue;
             if (next.get(id)?.key !== entry.key) await ctx.data.remove(MEMORIES_STORE_TYPE, entry.key);
           }
@@ -243,7 +246,8 @@ export function createBrainOperations(deps: {
     const session = deps.session();
     const bot = resolved.bot.id;
     const scope = memoryScope(resolved.owner, bot);
-    const article = input.kind === "article";
+    const learned = isLearnedMemory(input.id);
+    const article = !learned && input.kind === "article";
     const topic = article ? "Article opening" : input.topic?.trim() || "General";
     const agent = ctx["svc.agent"];
     let item: DemosMemoryItem;
@@ -251,11 +255,10 @@ export function createBrainOperations(deps: {
     if (agent) {
       try {
         const res = await agent.call("memory-save", {
-          ...(input.kind && { kind: input.kind }),
+          ...(!learned && { topic, ...(input.kind && { kind: input.kind }) }),
           bot,
           owner: resolved.owner,
-          ...(input.id !== undefined ? { id: input.id } : {}),
-          topic,
+          ...(input.id !== undefined ? { id: input.id.trim() } : {}),
           text: input.text,
         });
         const parsed = parseMemoryItem(isPlainRecord(res) ? res.memory : undefined);
@@ -263,7 +266,8 @@ export function createBrainOperations(deps: {
           !parsed ||
           parsed.bot !== bot ||
           (input.kind && input.kind !== "general" && parsed.kind !== input.kind) ||
-          (article && (parsed.origin !== "owner" || parsed.text !== input.text))
+          (learned && (parsed.id !== input.id?.trim() || (parsed.kind !== "profile" && parsed.kind !== "project"))) ||
+          ((article || learned) && (parsed.origin !== "owner" || parsed.text !== input.text))
         )
           throw new Error("Couldn’t save memory. Try again.");
         item = parsed;
@@ -271,6 +275,8 @@ export function createBrainOperations(deps: {
         return { ok: false, error: { code: "external_failed", retryable: true, messageKey: errorMessage(err) } };
       }
     } else {
+      if (learned)
+        return { ok: false, error: { code: "external_failed", retryable: true, messageKey: "Couldn’t save memory. Try again." } };
       const previous = getLocal()
         .memories.get(scope)
         ?.get(input.id?.trim() ?? "")?.item;
@@ -331,6 +337,9 @@ export function createBrainOperations(deps: {
     }
     if (session !== deps.session()) return coordinatorForbiddenOutcome();
     const next = new Map(getLocal().memories.get(scope));
+    if (isLearnedMemory(input.id) && !remoteDeleted) {
+      return { ok: false, error: { code: "external_failed", retryable: true, messageKey: "Couldn’t remove memory. Try again." } };
+    }
     const localExisted = next.delete(input.id);
     await commitMemories(scope, next, input.id);
     return { ok: true, data: { deleted: remoteDeleted || localExisted, id: input.id } };

@@ -109,31 +109,33 @@ async function setup() {
       ),
     );
   const button = (text: string) =>
-    Array.from(host.querySelector(".dm-learning")?.querySelectorAll("button") ?? [])
-      .concat(Array.from(host.querySelectorAll("button")))
-      .find((b) => b.textContent === text || b.getAttribute("aria-label") === text);
+    Array.from(host.querySelectorAll("button")).find((b) => b.textContent === text || b.getAttribute("aria-label") === text);
   const click = async (text: string) => {
     await vi.waitFor(() => expect(button(text)?.disabled, text).toBe(false));
     flushSync(() => button(text)?.click());
   };
   const change = (label: string, value: string) => {
-    const field = host.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(`[aria-label="${label}"]`);
+    const field = host.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[aria-label="${label}"]`);
     if (!field) throw new Error(label);
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set?.call(field, value);
-    flushSync(() => field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? "change" : "input", { bubbles: true })));
+    flushSync(() => field.dispatchEvent(new Event("input", { bubbles: true })));
   };
   const open = () => flushSync(() => host.querySelector<HTMLButtonElement>(".dm-agent-capsule")?.click());
-  return { snap, host, render, click, change, open, button, learning, store };
+  const more = () => flushSync(() => host.querySelector<HTMLButtonElement>(".dm-share-pill")?.click());
+  return { snap, host, render, click, change, open, more, button, learning, store, send };
 }
 
-test("only the current personal Bot can learn, and each project keeps its own unsent work", async () => {
-  const { snap, host, render, open, click, button, store, change, learning } = await setup();
+test("projects stay with their personal Bot and keep replies, files and messages separate", async () => {
+  const { snap, host, render, more, click, button, store, learning } = await setup();
   render({ ...base, bot: "another", current: project.id });
-  open();
-  expect(button("Learning")).toBeUndefined();
+  more();
+  expect(button("New Project")).toBeUndefined();
+  more();
   expect(host.textContent).not.toContain(project.title);
   render({ ...base, current: project.id }, { activeBot: { ...snap.activeBot, id: "pol", scope: "city" } });
-  expect(button("Learning")).toBeUndefined();
+  more();
+  expect(button("New Project")).toBeUndefined();
+  more();
   expect(host.textContent).not.toContain(project.title);
   render();
   flushSync(() => {
@@ -141,20 +143,16 @@ test("only the current personal Bot can learn, and each project keeps its own un
     store.actions.addAttachments("pol", [{ name: "notes.txt", mime: "text/plain", text: "notes" }]);
     store.actions.setReplyQuote("pol", "Personal reply");
   });
-  await click("Learning");
-  expect(learning).toHaveBeenCalledWith({ bot: "pol", revision: "first", type: "refresh" });
-  await vi.waitFor(() => expect(button("New Project")?.disabled).toBe(false));
-  change("Project", project.id);
+  more();
+  await click(project.title);
   expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "first", type: "select", id: project.id });
   render({ ...base, current: project.id });
   expect(host.querySelector(".dm-agent-capsule")?.textContent).toContain(project.title);
   const composer = () => host.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
   expect(composer()?.value).toBe("");
   expect(host.textContent).not.toMatch(/notes.txt|Personal reply/);
-  open();
-  open();
-  await vi.waitFor(() => expect(button("Edit Project")?.disabled).toBe(false));
-  change("Project", "");
+  more();
+  await click("No Project");
   expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "first", type: "select" });
   render();
   expect(composer()?.value).toBe("Personal message");
@@ -163,17 +161,19 @@ test("only the current personal Bot can learn, and each project keeps its own un
 });
 
 test("project edits require a name, preserve a conflicting change and confirm removal", async () => {
-  const { render, open, click, button, change, learning, host } = await setup();
-  render();
-  open();
-  await click("Learning");
+  const { render, more, click, button, change, learning, host } = await setup();
+  render({ ...base, projects: [] });
+  more();
+  expect(button("Edit Project")).toBeUndefined();
   await click("New Project");
   expect(button("Create")?.disabled).toBe(true);
   change("Project Name", "  Reading Club  ");
   change("Description (Optional)", " Share notes ");
   await click("Create");
   expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "first", type: "create", title: project.title, brief: project.brief });
+  await vi.waitFor(() => expect(button("Create")).toBeUndefined());
   render({ ...base, current: project.id, revision: "second" });
+  more();
   await click("Edit Project");
   change("Project Name", "Team Notes");
   learning.mockResolvedValueOnce({ ok: false, error: { code: "conflict", retryable: true, messageKey: "private-error" } });
@@ -195,79 +195,34 @@ test("project edits require a name, preserve a conflicting change and confirm re
   expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "second", type: "remove", id: project.id });
 });
 
-test("reviews are automatic, can be paused for this Bot and allow individual exclusions", async () => {
-  const { render, open, click, button, learning, host } = await setup();
-  render({ ...base, projects: [] });
-  await vi.waitFor(() => expect(learning).toHaveBeenCalledExactlyOnceWith({ bot: "pol", revision: "first", type: "refresh" }));
-  open();
-  await click("Learning");
-  expect(host.querySelector(".dm-learning select")).toBeNull();
-  expect(button("New Project")).toBeDefined();
-  expect(host.querySelector(".dm-learning details")).toBeNull();
-  expect(button("Post Drafts")?.getAttribute("aria-expanded")).toBe("false");
-  await click("Post Drafts");
-  expect(button("Post Drafts")?.getAttribute("aria-expanded")).toBe("true");
-  const control = button("Pause Review");
-  expect(control?.closest("details")).toBeNull();
-  expect(control?.getAttribute("aria-checked")).toBe("false");
-  expect(host.querySelector(".dm-source-title")?.textContent).toBe(source.title);
-  await click("Pause Review");
-  expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "first", type: "review", enabled: false });
-  render({ ...base, enabled: false });
-  expect(control?.getAttribute("aria-checked")).toBe("true");
-  await click("Pause Review");
-  expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "first", type: "review", enabled: true });
-  render({ ...base, sources: [{ ...source, included: false }] });
-  expect(host.querySelector(".dm-source-title")?.textContent).toContain("Excluded");
-  await click("Restore");
-  expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "first", type: "include", job: source.job });
-});
-
-test("project styles can be inspected and adjusted only in the drawer, without a badge", async () => {
-  const { render, open, click, button, learning, host } = await setup();
-  const view = { ...base, revision: "second", current: project.id, sources: [{ ...source, included: false }] };
-  render(view);
-  open();
-  await click("Learning");
-  expect(button("Learning")?.querySelector(".dm-learning-dot")).toBeNull();
-  expect(button("Link Draft")).toBeUndefined();
-  await click("Post Drafts");
-  expect(button("Set Example")).toBeUndefined();
-  await click("Link Draft");
-  expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "second", type: "link", job: source.job });
-  const linked = { ...source, linked: true };
-  render({ ...view, sources: [linked] });
-  expect(host.querySelector(".dm-source-title")?.textContent).toBe(source.title);
-  for (const [text, type] of [
-    ["Unlink Draft", "unlink"],
-    ["Set Example", "example"],
-  ] as const) {
-    await click(text);
-    expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "second", type, job: source.job });
-  }
+test("automatic review keeps private sources and styles out of chat, More and Activity", async () => {
+  const { render, more, open, click, learning, host } = await setup();
   render({
-    ...view,
-    sources: [{ ...linked, example: true }],
-    learned: [{ id: "learn", rule: "question", example: false, titles: ["First essay", "Second essay"] }],
+    ...base,
     rules: ["question"],
+    learned: [{ id: "learned", rule: "question", example: false, titles: ["First essay", "Second essay"] }],
+    disabled: ["idea"],
+    undo: true,
   });
-  expect(button("Learning")?.querySelector(".dm-learning-dot")).toBeNull();
-  expect(host.querySelector(".dm-learning-titles")?.textContent).toContain("First essay");
-  expect(host.querySelector(".dm-learning-titles")?.textContent).toContain("Second essay");
-  expect(host.querySelector(".dm-learning")?.textContent).not.toMatch(/Should I|Try Once|Remember|No Thanks|Details/);
-  await click("Edit Project Style");
-  await click("Enable");
-  expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "second", type: "enable", rule: "example" });
-  await click("Done");
-  await click("Exclude");
-  expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "second", type: "exclude", job: source.job });
-  render({ ...view, disabled: ["question"], rules: ["quotes"], undo: true });
-  await click("Restore");
-  expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "second", type: "restore", rule: "question" });
-  await click("Disable");
-  expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "second", type: "disable", rule: "quotes" });
-  await click("Undo");
-  expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "second", type: "undo" });
+  const quiet = () => {
+    expect(host.textContent).not.toMatch(
+      /Learning|Memory|Knowledge|Personal Style|Project Style|Pause Review|Post Drafts|First essay|Second essay|Open with a question|Reading Notes/,
+    );
+    expect(host.querySelector(".dm-learning, [data-memory-id]")).toBeNull();
+  };
+  await vi.waitFor(() => expect(learning).toHaveBeenCalledExactlyOnceWith({ bot: "pol", revision: "first", type: "refresh" }));
+  quiet();
+  more();
+  quiet();
+  await click("New Project");
+  quiet();
+  expect(host.querySelectorAll(".dm-share-menu input, .dm-share-menu textarea")).toHaveLength(2);
+  expect(host.querySelector(".dm-share-menu")?.textContent).not.toMatch(/Find in Chat|Duplicate Bot/);
+  await click("Cancel");
+  more();
+  open();
+  quiet();
+  expect(learning).toHaveBeenCalledTimes(1);
 });
 
 test("returning to the window checks other devices even with review paused or no local evidence", async () => {
@@ -299,8 +254,8 @@ test("returning to the window checks other devices even with review paused or no
   expect(learning).toHaveBeenCalledTimes(2);
 });
 
-test("a stale refresh stays quiet and a missing source can be excluded without exposing its job", async () => {
-  const { render, open, click, learning, host } = await setup();
+test("a conflicting background review stays silent and does not block creating projects", async () => {
+  const { render, more, click, learning, host } = await setup();
   let release: (() => void) | undefined;
   learning.mockImplementationOnce(async () => {
     await new Promise<void>((resolve) => {
@@ -308,34 +263,15 @@ test("a stale refresh stays quiet and a missing source can be excluded without e
     });
     return { ok: false, error: { code: "conflict", retryable: true, messageKey: "private-error" } };
   });
-  render({ ...base, sources: [{ ...source, title: source.job, available: false, included: true }] });
-  open();
-  await click("Learning");
-  await vi.waitFor(() => expect(host.querySelector(".dm-learning")?.getAttribute("aria-busy")).toBe("true"));
+  render();
+  await vi.waitFor(() => expect(release).toBeDefined());
+  more();
+  await click("New Project");
   release?.();
-  await vi.waitFor(() => expect(host.querySelector(".dm-learning")?.getAttribute("aria-busy")).toBe("false"));
-  await click("Post Drafts");
-  const panel = host.querySelector(".dm-learning");
-  expect(panel?.querySelector('[role="alert"]')).toBeNull();
-  expect(panel?.textContent).not.toContain(source.job);
-  expect(panel?.textContent).toContain("Unavailable");
-  await click("Exclude");
-  expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "first", type: "exclude", job: source.job });
-});
-
-test("a learned style leaves the chat alone and does not open the drawer", async () => {
-  const { render, host, open, click } = await setup();
-  render({
-    ...base,
-    rules: ["question"],
-    learned: [{ id: "learned", rule: "question", example: false, titles: ["First essay", "Second essay"] }],
-  });
-  expect(host.querySelector(".dm-learning")).toBeNull();
-  expect(host.textContent).not.toMatch(/Should I|First essay|Second essay|Try Once|Remember|No Thanks|Open with a question/);
-  open();
-  expect(host.querySelector(".dm-learning-dot")).toBeNull();
-  await click("Learning");
-  expect(host.querySelector(".dm-learning")?.textContent).toContain("Open with a question.");
+  await vi.waitFor(() => expect(learning.mock.settledResults[0]?.type).toBe("fulfilled"));
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.textContent).not.toMatch(/private-error|Settings changed/);
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Project Name");
 });
 
 test("the chat menu switches personal projects directly and focuses the correct composer", async () => {
@@ -381,14 +317,20 @@ test("the chat menu switches personal projects directly and focuses the correct 
 });
 
 test("Escape backs out of project editing one step at a time and leaves composing text alone", async () => {
-  const { render, host, click, open, button, learning } = await setup();
+  const { render, host, click, more, button, learning } = await setup();
   const pressEscape = (isComposing = false) =>
     flushSync(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing, bubbles: true })));
   const title = () => host.querySelector('[aria-label="Project Name"]');
   render({ ...base, current: project.id });
-  open();
+  more();
   await click("New Project");
   expect(document.activeElement).toBe(title());
+  for (const key of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"]) {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    document.activeElement?.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(title());
+  }
   pressEscape(true);
   expect(title()).not.toBeNull();
   pressEscape();
@@ -405,24 +347,43 @@ test("Escape backs out of project editing one step at a time and leaves composin
   expect(learning.mock.calls.some(([action]) => action.type !== "refresh")).toBe(false);
 });
 
-test("pending changes stay in Learning and a first writing style is editable before review", async () => {
-  const { render, host, open, click, learning } = await setup();
-  const view = { ...base, unsent: true, projects: [], sources: [] };
+test("pending project changes appear only in More and saves do not double-submit", async () => {
+  const { render, host, more, click, change, learning, button } = await setup();
+  const view = { ...base, current: project.id, unsent: true, sources: [] };
   render(view);
   expect(host.querySelector(".dm-agent-capsule .unsent")).toBeNull();
-  open();
-  await click("Learning");
-  const status = () => host.querySelector(".dm-learning .unsent");
+  more();
+  const status = () => host.querySelector(".dm-share-menu .unsent");
   expect(status()).not.toBeNull();
-  await click("Edit Personal Style");
-  await click("Enable");
-  expect(learning).toHaveBeenLastCalledWith({ type: "enable", bot: "pol", revision: "first", rule: "question" });
   render({ ...view, unsent: false });
   expect(status()).toBeNull();
+  await click("Edit Project");
+  change("Project Name", "Renamed");
+  let release: (() => void) | undefined;
+  learning.mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { ok: true, data: { saved: true } };
+  });
+  await click("Save");
+  expect(button("Save")?.disabled).toBe(true);
+  expect(button("Delete Project")?.disabled).toBe(true);
+  expect(learning).toHaveBeenCalledExactlyOnceWith({
+    type: "edit",
+    id: project.id,
+    bot: "pol",
+    revision: "first",
+    title: "Renamed",
+    brief: project.brief,
+  });
+  release?.();
+  await vi.waitFor(() => expect(host.querySelector(".dm-share-menu")).toBeNull());
+  expect(document.activeElement).toBe(host.querySelector(".dm-share-pill"));
 });
 
-test("projects that share a name stay distinguishable across the menu, header and learning drawer", async () => {
-  const { render, host, open, click, learning } = await setup();
+test("projects that share a name stay distinguishable in More and the header", async () => {
+  const { render, host, more, click, learning } = await setup();
   const title = "P".repeat(80);
   const projects = [
     { ...project, title },
@@ -437,8 +398,8 @@ test("projects that share a name stay distinguishable across the menu, header an
   expect(learning).toHaveBeenLastCalledWith({ type: "select", id: "another", bot: "pol", revision: "first" });
   render({ ...view, current: "another" });
   expect(active()).toBe(`2 · ${title}`);
-  open();
-  expect(Array.from(host.querySelectorAll(".dm-learning option"), (entry) => entry.textContent)).toEqual([
+  more();
+  expect(Array.from(host.querySelectorAll(".dm-project-list bdi"), (entry) => entry.textContent)).toEqual([
     "No Project",
     `1 · ${title}`,
     `2 · ${title}`,
@@ -446,20 +407,44 @@ test("projects that share a name stay distinguishable across the menu, header an
 });
 
 test("an open editor leaves a remote project edit intact and keeps unsaved text available", async () => {
-  const { render, host, open, click, button, change, learning } = await setup();
+  const { render, host, more, click, button, change, learning } = await setup();
   const first = { ...base, current: project.id };
   render(first);
-  open();
+  more();
   await click("Edit Project");
   change("Project Name", "My local change");
   render({ ...first, revision: "remote", projects: [{ ...project, title: "Edited elsewhere" }] });
   expect(host.querySelector<HTMLInputElement>('[aria-label="Project Name"]')?.value).toBe("My local change");
-  expect(host.querySelector(".dm-learning [role=alert]")?.textContent).toContain("Settings changed.");
+  expect(host.querySelector(".dm-share-menu [role=alert]")?.textContent).toContain("Settings changed.");
   expect(button("Save")?.disabled).toBe(true);
   expect(button("Delete Project")?.disabled).toBe(true);
   await click("Cancel");
-  const picker = host.querySelector<HTMLSelectElement>(".dm-learning select");
-  expect(picker?.value).toBe(project.id);
-  expect(picker?.options[picker.selectedIndex]?.textContent).toBe("Edited elsewhere");
+  expect(host.querySelector('.dm-project-list [aria-pressed="true"]')?.textContent).toBe("Edited elsewhere");
   expect(learning.mock.calls.some(([action]) => action.type !== "refresh")).toBe(false);
+});
+
+test("Activity never exposes private facts or controls for learning, knowledge or memory", async () => {
+  const { host, render, open, click, button, send } = await setup();
+  const fact = {
+    id: "obs_abc",
+    bot: "pol",
+    topic: "Work habits",
+    text: "Reviews in the morning.",
+    updatedAt: 1,
+    tainted: false,
+    origin: "agent",
+    kind: "profile",
+  } as const;
+  render(base, { memories: [fact] });
+  const hidden = () => {
+    expect(host.querySelector("[data-memory-id]")).toBeNull();
+    expect(host.textContent).not.toMatch(/Reviews in the morning|Work habits|From chats and tasks|Personal preference/);
+    for (const label of ["Learning", "Memory", "Knowledge", "New Project", "Edit Project"]) expect(button(label)).toBeUndefined();
+  };
+  open();
+  hidden();
+  await click("Library");
+  await click("Activity");
+  hidden();
+  expect(send).not.toHaveBeenCalled();
 });
