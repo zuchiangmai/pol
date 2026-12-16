@@ -77,10 +77,12 @@ test("Instagram preserves zero and skips hidden counters even if the preview has
   expect(visible.views).toBe(100);
 });
 
-test("Instagram parses exact metadata only, with a date and author fallback when the site omits full JSON", async () => {
+test("Instagram parses exact metadata only, with a verified date and author when the site omits full JSON", async () => {
   const post = await inspect(`${card}<script type="application/json">invalid</script>`);
   expect(post.author).toBe("sample.art");
-  expect(post.at).toBe(1709251030000);
+  expect(post.at).toBeUndefined();
+  const dated = await inspect(`${card}<meta property="article:published_time" content="2024-03-01T00:00:00Z">`);
+  expect(dated.at).toBe(Date.UTC(2024, 2, 1));
   expect(post.title).toContain("Sample’s gallery");
   expect(post.text).toBe("New work 🌟");
   expect(post.metrics).toEqual([{ kind: "reply", count: 193 }]);
@@ -93,12 +95,14 @@ test("Instagram parses exact metadata only, with a date and author fallback when
 
 test("Instagram canonical and tracking links have the same key and never mistake a site or unrelated user for an author", async () => {
   const canonical = `https://www.instagram.com/sample.art/p/${code}/?igsh=extra`;
-  expect(parseExternalUrl(canonical)).toMatchObject({ key, id: code, inferredAt: 1709251030000 });
+  expect(parseExternalUrl(canonical)).toMatchObject({ key, id: code });
   expect(parseExternalUrl(canonical)?.url).not.toContain("igsh");
   expect(parseExternalUrl("https://www.instagram.com/p/AbCdE/")?.inferredAt).toBeUndefined();
   const other = payload({ code: "C9oZNGfgATI", user: { username: "another" }, like_count: 99 });
   const result = await inspect(`<meta property="og:site_name" content="Instagram">${other}`);
   expect(result.author).toBeUndefined();
+  expect(result.at).toBeUndefined();
+  expect((await inspect("<title>Log in</title>")).at).toBeUndefined();
   expect(result.metrics).toBeUndefined();
 });
 
@@ -114,7 +118,6 @@ test("Instagram profile and API rows use only the public owner's identity and ob
       pf: "ins",
       author: "sample.art",
       authorId: "9876",
-      at: 1709251030000,
       title: "First line",
       text: "First line\nSecond line",
     },

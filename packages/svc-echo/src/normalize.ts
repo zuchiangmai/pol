@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { checkUrl } from "@pol/svc-kit";
-import { instagramShortcodeTime } from "./instagram-detail.ts";
 
 export interface MetricEntry {
   readonly kind: string;
@@ -315,10 +314,7 @@ export function parseExternalUrl(raw: string): ParsedTarget | undefined {
   if (cleanHost === "instagram.com") {
     u.searchParams.delete("igsh");
     const id = /^\/(?:[A-Za-z0-9._]{1,30}\/)?(?:p|reel)\/([A-Za-z0-9_-]{5,24})(?:\/|$)/.exec(path)?.[1];
-    if (id) {
-      const inferredAt = instagramShortcodeTime(id);
-      return { url: u.href, pf: "ins", key: `ins:${id}`, id, ...(inferredAt !== undefined ? { inferredAt } : {}) };
-    }
+    if (id) return { url: u.href, pf: "ins", key: `ins:${id}`, id };
     return { url: u.href, pf: "ins", key: urlDigestKey("ins", u.href) };
   }
 

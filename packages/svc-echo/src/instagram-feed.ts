@@ -46,12 +46,25 @@ function ownPost(handle: string, row: Row, win: AccountWindow) {
   if (!post?.author || !post.at) throw new ProviderError("Instagram", 502, "missing post identity or date");
   if (post.at < win.fromMs || post.at > win.toMs) return;
   const primary = post.author.toLowerCase() === handle;
-  const joint = asArray(row.coauthor_producers)?.some((u) => String(asObject(u)?.username ?? "").toLowerCase() === handle);
-  if (!primary && !joint) return;
-  return { ...post, role: "own" as const, ...(!primary ? { q: `ins:@${handle}` } : {}) };
+
+  const collaborators = new Set<string>();
+  for (const entry of asArray(row.coauthor_producers) ?? []) {
+    const actor = asObject(entry);
+    if (actor?.is_private === true || typeof actor?.username !== "string") continue;
+    const name = instagramHandle(actor.username);
+    if (name && name !== post.author.toLowerCase()) collaborators.add(name);
+  }
+  if (!primary && !collaborators.has(handle)) return;
+  let q = primary ? "" : `ins:@${handle}`;
+  for (const name of collaborators) {
+    if (name === handle) continue;
+    const list = (q ? `${q},@` : "ins:@") + name;
+    if (list.length <= 120) q = list;
+  }
+  return { ...post, role: "own" as const, ...(q ? { q } : {}) };
 }
 
-async function publicPage(handle: string, win: AccountWindow, env: EchoAdapterEnv): Promise<Page> {
+async function publicPage(handle: string, win: AccountWindow, env: EchoAdapterEnv, trail: string[]): Promise<Page> {
   const read = async (path: string) => {
     const response = await timedFetch(
       "Instagram",
@@ -86,10 +99,14 @@ async function publicPage(handle: string, win: AccountWindow, env: EchoAdapterEn
     return post?.id ? [{ id: post.id, clips: n.product_type === "clips", last: env.lastObserved?.(post.key) ?? 0 }] : [];
   });
   if (candidates.length !== Math.min(nodes.length, 12)) throw new ProviderError("Instagram", 502, "missing Instagram post identity");
-  for (const { id, clips } of candidates.sort((a, b) => a.last - b.last)) {
+  for (const { id, clips } of candidates.sort((a, b) => trail.indexOf(a.id) - trail.indexOf(b.id) || a.last - b.last)) {
     if (seen.size >= max) break;
     if (seen.has(id)) continue;
     seen.add(id);
+    const pos = trail.indexOf(id);
+    if (pos >= 0) trail.splice(pos, 1);
+    trail.push(id);
+    if (trail.length > 12) trail.shift();
     try {
       let detail: Row | undefined;
       for (const obj of await read((clips ? "reel/" : "p/") + id)) {
@@ -143,14 +160,20 @@ async function providerPage(handle: string, win: AccountWindow, env: EchoAdapter
   return { posts, next: exhausted ? "" : next };
 }
 
-export async function instagramPage(raw: string, win: AccountWindow, env: EchoAdapterEnv, cursor = ""): Promise<Page> {
+export async function instagramPage(
+  raw: string,
+  win: AccountWindow,
+  env: EchoAdapterEnv,
+  cursor = "",
+  trail: string[] = [],
+): Promise<Page> {
   const handle = instagramHandle(raw);
   if (!handle) throw new ProviderError("Instagram", 400, "invalid Instagram username");
   const key = env.keyOf("tikhub");
   if (key) return providerPage(handle, win, env, key, cursor);
   if (cursor) throw new ProviderError("Instagram", 400, "Instagram history needs a paging provider");
   if ((win.maxCalls ?? 13) < 2) throw new ProviderError("Instagram", 429, "public Instagram needs a profile and a post request");
-  return publicPage(handle, win, env);
+  return publicPage(handle, win, env, trail);
 }
 
 export async function instagramPosts(handle: string, win: AccountWindow, env: EchoAdapterEnv) {

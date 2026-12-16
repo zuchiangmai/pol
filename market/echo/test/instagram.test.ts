@@ -202,7 +202,7 @@ test("only city-confirmed Instagram collaborations are credited once, retain the
       kind: "post",
       role: "own",
       via: "search",
-      q: "ins:@second",
+      q: "ins:@studio,@second",
       at: published,
       ai: "y",
       snaps: [
@@ -245,7 +245,7 @@ test("only city-confirmed Instagram collaborations are credited once, retain the
       via: "search",
       kind: "post",
       authorId: "123",
-      q: "ins:@second",
+      q: "ins:@studio,@second",
     });
     dev.seed(city, { type: "echo/mention", key, to: city, at: now + 90000, body: { ...body, ai: "n" } });
     await dev.settle();

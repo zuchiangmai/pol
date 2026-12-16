@@ -53,6 +53,17 @@ export interface SyncProgress {
   readonly historyAttempted: number;
   readonly untilMs: number;
   readonly cursor: string;
+  readonly trail?: readonly string[];
+}
+
+function decodeProgress(handle: string, cursor: string) {
+  if (!handle.startsWith("ins:") || !cursor.startsWith("ig1:")) return { cursor };
+  try {
+    const data: unknown = JSON.parse(cursor.slice(4));
+    if (Array.isArray(data) && data.length > 0 && data.length <= 33 && data.every((v) => typeof v === "string" && v.length <= 4096))
+      return { cursor: String(data[0]), trail: data.slice(1) as string[] };
+  } catch {}
+  return { cursor: "" };
 }
 
 export interface EchoStateStore {
@@ -238,7 +249,7 @@ export function fileEchoStateStore(
         refreshed: Number(row?.refreshed ?? 0),
         historyAttempted: Number(row?.history_attempted ?? 0),
         untilMs: Number(row?.until_ms ?? 0),
-        cursor: String(row?.cursor ?? ""),
+        ...decodeProgress(handle, String(row?.cursor ?? "")),
       };
     },
     saveSyncProgress(target, handle, p) {
@@ -246,7 +257,15 @@ export function fileEchoStateStore(
       if (!db) throw new Error("Echo progress storage unavailable");
       db.prepare(
         "INSERT OR REPLACE INTO x_sync (target,handle,attempted,refreshed,history_attempted,until_ms,cursor) VALUES (?,?,?,?,?,?,?)",
-      ).run(target, handle, p.attempted, p.refreshed, p.historyAttempted, p.untilMs, p.cursor);
+      ).run(
+        target,
+        handle,
+        p.attempted,
+        p.refreshed,
+        p.historyAttempted,
+        p.untilMs,
+        handle.startsWith("ins:") && p.trail?.length ? `ig1:${JSON.stringify([p.cursor, ...p.trail])}` : p.cursor,
+      );
     },
     putStaging(targetId, items, at) {
       const conn = openDb();

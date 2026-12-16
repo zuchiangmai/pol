@@ -4,14 +4,6 @@ import type { MetricEntry, NormalizedCandidate, ParsedTarget } from "./normalize
 const shortcode = /^[A-Za-z0-9_-]{5,24}$/;
 const username = /^[A-Za-z0-9._]{1,30}$/;
 
-export function instagramShortcodeTime(code: string): number | undefined {
-  if (!/^[A-Za-z0-9_-]{9,11}$/.test(code)) return;
-  let id = 0n;
-  for (const ch of code) id = (id << 6n) | BigInt("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".indexOf(ch));
-  const at = Number(id >> 23n) + 1_314_220_021_721;
-  return at <= 2_051_222_400_000 ? at : undefined;
-}
-
 function* objects(value: unknown, depth: number): Iterable<Record<string, unknown>> {
   if (depth > 48) return;
   if (Array.isArray(value)) {
@@ -81,7 +73,7 @@ export function instagramMediaCandidate(raw: unknown): NormalizedCandidate | und
   const pk = user.pk ?? user.id;
   const authorId = typeof pk === "string" && /^\d{1,32}$/.test(pk) ? pk : count(pk)?.toString();
   const published = count(row.taken_at ?? row.taken_at_timestamp);
-  const at = published ? (published < 10_000_000_000 ? published * 1_000 : published) : instagramShortcodeTime(row.code);
+  const at = published ? (published < 10_000_000_000 ? published * 1_000 : published) : undefined;
   const hidden = row.like_and_view_counts_disabled === true;
   const views = hidden ? undefined : count(row.play_count ?? row.video_view_count ?? row.view_count);
   const path = row.product_type === "clips" ? "reel" : "p";
@@ -147,8 +139,8 @@ function preview(html: string, id: string) {
 }
 
 export function parseInstagramDetail(target: ParsedTarget, html: string): NormalizedCandidate {
-  const { key, url, pf, id, inferredAt } = target;
-  const base = { key, url, pf, ...(inferredAt !== undefined ? { at: inferredAt } : {}) };
+  const { key, url, pf, id } = target;
+  const base = { key, url, pf };
   if (!id) return base;
   let teaser: NormalizedCandidate | undefined;
   for (const row of instagramObjects(html)) {

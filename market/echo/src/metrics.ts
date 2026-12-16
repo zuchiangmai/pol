@@ -478,9 +478,14 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
       (isBound || urlMatchesOwnDomain(canonicalUrl, ownDomains) || records.some((r) => hostSet.has(r.by) && r.body.via === "post")
         ? "own"
         : "person");
-    const collaborator =
-      cityPost?.role === "own" && cityPost.via === "search" ? /^ins:@([A-Za-z0-9._]{1,30})$/i.exec(cityPost.q ?? "")?.[1] : undefined;
-    const coauthor = collaborator && matchesAccount("ins", collaborator) && !isBound ? collaborator : undefined;
+
+    const coauthor =
+      !isBound && cityPost?.role === "own" && cityPost.via === "search" && cityPost.q?.startsWith("ins:@")
+        ? cityPost.q
+            .slice(5)
+            .split(",@")
+            .find((name) => /^[A-Za-z0-9._]{1,30}$/.test(name) && matchesAccount("ins", name))
+        : undefined;
     const wrongOwner =
       !coauthor && creatorKeys?.size && (instagram || primary.body.pf === "x") && inferredRole === "own" && authorClean && !isBound;
     const role: EchoMentionRole = judge?.body.role ?? (wrongOwner ? "person" : inferredRole);

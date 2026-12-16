@@ -80,6 +80,7 @@ function fixture(key = false) {
   const b = { ...node("Dbabcdefg12", "studio", 21), coauthor_producers: [{ username: "garden" }] };
   const foreign = node("Dcabcdefg12", "stranger");
   const posts = [a, b, foreign];
+  const accounts = watch([legacy]);
   let fail = false;
   let response = (url: URL) => {
     if (url.pathname === "/garden/")
@@ -109,7 +110,7 @@ function fixture(key = false) {
       is: () => true,
       env: key ? { TIKHUB_API_KEY: "test" } : {},
       now: () => now,
-      autoAccounts: () => watch([legacy]),
+      autoAccounts: () => accounts,
       signCityMention: async (k, v) => {
         if (fail) throw Error("write failed");
         rows.set(k, v);
@@ -126,6 +127,7 @@ function fixture(key = false) {
   };
   return {
     ...init(),
+    accounts,
     init,
     urls,
     rows,
@@ -204,6 +206,7 @@ test("TikHub pages resume after restart and only advance after successful persis
 });
 test("manual Instagram sync uses the bounded account feed without keyword discovery or duplicate captions", async () => {
   const h = fixture();
+  h.state.addUsage("2026-11", 400);
   const result = await h.svc.call(
     "start",
     {
@@ -225,7 +228,7 @@ test("manual Instagram sync uses the bounded account feed without keyword discov
   expect(h.urls).toHaveLength(3);
   expect(h.rows.size).toBe(2);
   expect(h.state.getJob("profile")).toMatchObject({ kept: 2, calls: 3, channels: [{ id: "ins", why: "public profile only" }] });
-  expect(h.state.usageOf("2026-11")).toBe(0);
+  expect(h.state.usageOf("2026-11")).toBe(400);
 });
 
 test("login pages are reported as incomplete without erasing existing posts or advancing refresh time", async () => {
@@ -327,4 +330,56 @@ test("paid history rejects a non-advancing cursor without losing newer observati
   await expect(h.svc.syncDue()).rejects.toThrow("invalid Instagram history cursor");
   expect(h.rows.size).toBe(1);
   expect(h.state.syncProgress("profile", "ins:garden").cursor).toBe("");
+});
+
+test("a second watch on the primary author retains earlier collaboration evidence", async () => {
+  const h = fixture(true);
+  h.accounts.push({ target: "other", pf: "ins", handle: "studio" });
+  h.set(() => Response.json({ code: 200, data: { edges: edges([h.b]), page_info: { has_next_page: false } } }));
+  await h.svc.syncDue();
+  await h.svc.syncDue();
+  expect(h.rows.get(`ins:${h.b.code}`)).toMatchObject({ author: "studio", q: "ins:@garden", targets: ["profile", "other"] });
+});
+
+test("scheduled public reads rotate past an expired pin even across a restart", async () => {
+  const h = fixture();
+  h.a.taken_at = (start - 110 * day) / 1000;
+  h.state.writeSettings({ perEvent: 2, perMonth: 400 });
+  await h.svc.syncDue();
+  expect(h.rows.size).toBe(0);
+  h.svc.stopAll();
+  h.advance(day / 2);
+  await h.init().svc.syncDue();
+  expect(h.urls).toHaveLength(4);
+  expect(h.rows.has(`ins:${h.b.code}`)).toBe(true);
+});
+
+test("the paid monthly reserve never blocks scheduled public reads", async () => {
+  const h = fixture();
+  h.state.addUsage("2026-11", 400);
+  await h.svc.syncDue();
+  expect(h.rows.size).toBe(2);
+  expect(h.state.usageOf("2026-11")).toBe(400);
+});
+
+test("a repeating provider history cursor pauses backfill across scheduled restarts", async () => {
+  const h = fixture(true);
+  h.set((u) =>
+    Response.json({
+      code: 200,
+      data: { edges: edges([h.a]), page_info: { has_next_page: true, end_cursor: u.searchParams.get("after") === "a" ? "b" : "a" } },
+    }),
+  );
+  await h.svc.syncDue();
+  await h.svc.syncDue();
+  h.svc.stopAll();
+  const { svc, state } = h.init();
+  h.advance(day);
+  await svc.syncDue();
+  await expect(svc.syncDue()).rejects.toThrow("repeated Instagram history cursor");
+  expect(state.syncProgress("profile", "ins:garden").cursor).toBe("");
+  h.advance(day);
+  await svc.syncDue();
+  await svc.syncDue();
+  expect(h.urls.flatMap((u) => u.searchParams.getAll("after"))).toEqual(["a", "b"]);
 });

@@ -522,7 +522,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
       ...(item.title ? { title: item.title.slice(0, 160) } : {}),
       ...(item.quote ? { quote: item.quote.slice(0, 200) } : item.text ? { quote: item.text.slice(0, 200) } : {}),
       via: "search",
-      ...(item.q ? { q: item.q.slice(0, 80) } : {}),
+      ...(item.q ? { q: item.q.slice(0, item.pf === "ins" ? 120 : 80) } : {}),
       ...(item.ai ? { ai: item.ai } : {}),
       ...(item.stance ? { stance: item.stance } : {}),
       ...(item.step ? { step: item.step.slice(0, 32) } : {}),
@@ -552,15 +552,21 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
     const at = now();
     const { settings, usage } = stateStore.read();
     const remaining = automaticLimit(settings.perMonth) - (usage[monthKey(at)] ?? 0);
-    const limit = Math.min(remaining, settings.perEvent);
-    if (limit < 1) return;
+    const paidLimit = Math.min(remaining, settings.perEvent);
     const job = nextSync(
-      opts.autoAccounts().filter((a) => !activeStops.has(a.target) && (a.pf === "ins" ? igPaid || limit >= 2 : Boolean(key))),
+      opts
+        .autoAccounts()
+        .filter(
+          (a) =>
+            !activeStops.has(a.target) &&
+            (a.pf === "ins" ? (igPaid ? paidLimit > 0 : settings.perEvent >= 2) : Boolean(key) && paidLimit > 0),
+        ),
       stateStore,
       at,
       Math.max(interval, 60 * MINUTE),
     );
     if (!job) return;
+    const limit = job.pf === "ins" && !igPaid ? settings.perEvent : paidLimit;
     syncing = true;
     const token = { cancelled: false };
     activeStops.set(job.target, token);
@@ -702,10 +708,12 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         const usedMonth = cur.usage[m] ?? 0;
         const remainingMonth = cur.settings.perMonth - usedMonth;
         const requestedMax = Math.max(1, Math.min(cur.settings.perEvent, Number(input.max) || cur.settings.perEvent));
-        if (remainingMonth <= 0) {
+        const requested = [...new Set(input.channels.map(String))].filter(isChannel);
+        const publicInstagram = requested.includes("ins") && !keyOf("tikhub");
+        if (remainingMonth <= 0 && !publicInstagram) {
           throw new SvcFailure("full", "monthly discovery call quota reached");
         }
-        const hardCap = Math.min(requestedMax, remainingMonth);
+        const hardCap = publicInstagram ? requestedMax : Math.min(requestedMax, remainingMonth);
         let readingInstagram = false;
         const adapterEnv = adapters(callCtx.asker, randomUUID(), (id) => {
           if (token.cancelled) throw new ProviderError("Echo", 429, "stopped");
@@ -713,7 +721,6 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
           if (id === "twitterapi" || (id === "tikhub" && readingInstagram)) callsUsed++;
         });
 
-        const requested = [...new Set(input.channels.map(String))].filter(isChannel);
         if (requested.length === 0) throw new SvcFailure("bad", "select at least one channel");
         const searchEngines = CHANNEL_CATALOG.filter(
           (c) => c.group === "web" && !requested.includes(c.id) && activeProviderFor(c.id, adapterEnv.keyOf),

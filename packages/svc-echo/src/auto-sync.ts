@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Storage } from "@pol/host";
 import { asObject, ProviderError } from "@pol/svc-kit";
 import { decode, decodeHeader } from "@pol/zu";
@@ -92,6 +93,8 @@ export function nextSync(accounts: readonly Account[], store: EchoStateStore, no
   return next;
 }
 
+const cursorHash = (cursor: string) => `cursor:${createHash("sha256").update(cursor).digest("hex").slice(0, 24)}`;
+
 export async function syncInstagram(
   job: Work,
   store: EchoStateStore,
@@ -104,7 +107,14 @@ export async function syncInstagram(
   const { target, handle, progress, kind } = job;
   const recent = kind === "recent";
   const id = `ins:${handle}`;
-  const attempt = { ...progress, ...(recent ? { attempted: now } : { historyAttempted: now }) };
+  const paid = Boolean(env.keyOf("tikhub"));
+  const trail = (progress.trail ?? []).filter((value) => value.startsWith("cursor:") === paid);
+  const attempt = { ...progress, trail, ...(recent ? { attempted: now } : { historyAttempted: now }) };
+  const pauseHistory = () => store.saveSyncProgress(target, id, { ...attempt, cursor: "", trail: [], untilMs: now + 7 * DAY });
+  if (!paid && !recent) {
+    store.saveSyncProgress(target, id, { ...attempt, cursor: "" });
+    return;
+  }
   store.saveSyncProgress(target, id, attempt);
   let issue: ProviderError | undefined;
   let page: Awaited<ReturnType<typeof instagramPage>>;
@@ -121,18 +131,33 @@ export async function syncInstagram(
       },
       env,
       recent ? "" : progress.cursor,
+      trail,
     );
   } catch (err) {
-    if (!recent && err instanceof ProviderError && err.status === 400) store.saveSyncProgress(target, id, { ...attempt, cursor: "" });
+    if (!paid) store.saveSyncProgress(target, id, attempt);
+    if (!recent && err instanceof ProviderError && err.status === 400) pauseHistory();
     throw err;
   }
   for (const p of page.posts) {
     if (cancelled()) return;
     await save(p);
   }
-  if (issue) throw issue;
+  if (issue) {
+    if (!paid) store.saveSyncProgress(target, id, attempt);
+    throw issue;
+  }
   if (cancelled()) return;
-  const cursor = recent && progress.cursor && env.keyOf("tikhub") ? progress.cursor : page.next;
+  if (!recent) {
+    if (page.next && trail.includes(cursorHash(page.next))) {
+      pauseHistory();
+      throw new ProviderError("TikHub", 400, "repeated Instagram history cursor");
+    }
+    if (page.next) {
+      trail.push(cursorHash(progress.cursor));
+      if (trail.length > 32) trail.shift();
+    } else trail.length = 0;
+  }
+  const cursor = paid && recent ? progress.cursor || (progress.untilMs > now ? "" : page.next) : page.next;
   store.saveSyncProgress(target, id, { ...attempt, refreshed: recent ? now : progress.refreshed, cursor });
 }
 
