@@ -277,7 +277,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const pollGenByJob = new Map<string, number>();
   const activeWatchers = new Set<string>();
   const pendingStarts = new Map<string, string>();
-  // A remote project link identifies a conversation, but only a local start knows its app grants.
   const jobGrants = new Map<string, { readonly plugins?: readonly string[]; readonly home: boolean; readonly projectId?: string }>();
   const changedTask = (): ActionOutcome<never> => ({
     ok: false,
@@ -594,7 +593,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         nextTasks.set(parsed.job, parsed);
         const projectId = typeof row.value.projectId === "string" ? row.value.projectId : undefined;
         const grants = row.value.grantedPlugins;
-        // Older caches also stored [] for remote project jobs with unknown grants.
         if (Array.isArray(grants) && (!projectId || grants.length > 0 || row.value.grantsKnown === true)) {
           jobGrants.set(parsed.job, { plugins: cleanPluginsList(grants), home: row.value.home === true });
         }
@@ -1629,7 +1627,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             if (live.holder !== undefined || live.cap !== undefined) return;
             if (!progressOnly.has(job)) return live;
             if (live.projectId !== project.id) return;
-            // Project status and step counts need no access to the old device's apps.
             return { ...live, events: [], deliverables: [] };
           },
           draft: async (job, remote) => {
