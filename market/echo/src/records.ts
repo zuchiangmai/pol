@@ -484,8 +484,8 @@ export function parseUrlLocally(rawUrl: string): ParsedLocalUrl | undefined {
     if (p) return { key: `zhihu:${p}`, url: u.href, pf: "zhihu" };
     return { key: `zhihu:${sha256Hex20(u.href)}`, url: u.href, pf: "zhihu" };
   }
-  if (host === "instagram.com") {
-    const m = /^\/(?:p|reel)\/([A-Za-z0-9_-]{5,24})/.exec(path);
+  if (host === "instagram.com" || host === "m.instagram.com") {
+    const m = /^\/(?:[A-Za-z0-9._]{1,30}\/)?(?:p|reel)\/([A-Za-z0-9_-]{5,24})(?:\/|$)/.exec(path);
     if (m?.[1]) return { key: `ins:${m[1]}`, url: u.href, pf: "ins" };
     return { key: `ins:${sha256Hex20(u.href)}`, url: u.href, pf: "ins" };
   }

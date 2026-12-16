@@ -1,0 +1,309 @@
+import { unwrapOutcome } from "@pol/app-kit";
+import { start } from "@pol/app-kit/testing";
+import { expect, test } from "vitest";
+import { normalizeAccountInput, normalizeStoredHandle } from "../src/identity.ts";
+import * as echo from "../src/index.ts";
+import type { EchoModel } from "../src/model.ts";
+import { parseUrlLocally } from "../src/records.ts";
+
+const city = "did:web:city.example";
+const me = "did:web:desk.example";
+const now = 1_700_000_000_000;
+const published = now - 7 * 86_400_000;
+const url = "https://www.instagram.com/reel/AbCd_123/";
+const key = "ins:AbCd_123";
+const target = "w-archive";
+const handles = [
+  { pf: "ins", handle: "first" },
+  { pf: "ins", handle: "second" },
+];
+const device = { me, city, roles: ["coordinator"], residents: [me], now } as const;
+
+test("Instagram profile links and aliases opt into account discovery without treating a post or a platform path as an account", () => {
+  for (const s of [
+    "instagram:@team.lab",
+    "https://www.instagram.com/team.lab/?hl=en",
+    "instagram.com/team.lab",
+    "acct:team.lab@instagram.com",
+  ]) {
+    expect(normalizeAccountInput(s).handle).toMatchObject({ pf: "ins", handle: "team.lab", mode: "auto" });
+  }
+  for (const s of [url, "https://instagram.com/share/reel/123", "instagram.com", "ins:a/b"])
+    expect(normalizeAccountInput(s).handle).toBeUndefined();
+  expect(parseUrlLocally("https://instagram.com/team.lab/reel/AbCd_123/?igsh=abc")).toMatchObject({
+    key,
+    pf: "ins",
+    url: "https://instagram.com/team.lab/reel/AbCd_123/",
+  });
+  expect(normalizeStoredHandle({ pf: "instagram", handle: "team.lab", mode: "link_only" }).mode).toBe("auto");
+});
+
+test("legacy web profiles sync the named Instagram account without a platform-wide query", async () => {
+  const calls: Record<string, unknown>[] = [];
+  const dev = start(echo, {
+    ...device,
+    services: {
+      echo: async (call, input) => {
+        if (call !== "start") return {};
+        calls.push(input);
+        return {
+          job: { event: target, state: "done", at: now, calls: 1, max: 10, found: 0, kept: 0, unsure: 0, excluded: 0, channels: [] },
+        };
+      },
+    },
+  });
+  try {
+    dev.seed(city, {
+      type: "echo/mention",
+      key: "hn:1234",
+      to: city,
+      at: now,
+      body: {
+        of: target,
+        pf: "hn",
+        via: "search",
+        url: "https://news.ycombinator.com/item?id=1234",
+        role: "person",
+        q: "instagram.com",
+        ai: "y",
+      },
+    });
+    dev.seed(me, {
+      type: "echo/watch",
+      key: target,
+      to: city,
+      at: now,
+      body: {
+        kind: "creator",
+        title: "Team",
+        handles: [{ pf: "web", handle: "instagram.com", url: "https://www.instagram.com/team.lab" }],
+        domains: ["instagram.com"],
+        terms: ["Team", "instagram.com"],
+        queries: ["www.instagram.com"],
+      },
+    });
+    const model = dev.model<EchoModel>("echo");
+    await dev.settle();
+    await unwrapOutcome(model.commands.listen.run({ target, maxCalls: 10 }));
+    expect(calls[0]).toMatchObject({
+      accounts: ["ins:team.lab"],
+      links: ["https://www.instagram.com/team.lab"],
+      channels: expect.arrayContaining(["ins"]),
+      terms: ["Team"],
+      queries: [],
+    });
+    expect(calls[0]?.domains).toBeUndefined();
+    expect(model.sources.echo.getSnapshot().watchReports.get(target)?.confirmed).toEqual([]);
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("unresolved Instagram links respect the selected account, never the first account or an ingestion date", async () => {
+  const dev = start(echo, { ...device, offline: true });
+  try {
+    const model = dev.model<EchoModel>("echo");
+    await dev.settle();
+    const { id } = await unwrapOutcome(model.commands.saveWatch.run({ kind: "creator", title: "Team", handles, terms: ["Team"] }));
+    await unwrapOutcome(model.commands.addLink.run({ target: id, url, role: "own", accountKey: "ins:second" }));
+    await unwrapOutcome(model.commands.addLink.run({ target: id, url: "https://www.instagram.com/p/Qwert123/", role: "own" }));
+    await dev.settle();
+    const { accounts, contents } = model.sources.echo.getSnapshot();
+    expect(accounts?.map((a) => [a.key, a.postCount]).sort()).toEqual([
+      ["ins:first", 0],
+      ["ins:second", 1],
+    ]);
+    expect(contents?.find((p) => p.key === key)?.accountKey).toBe("ins:second");
+    expect(contents?.find((p) => p.key === key)?.at).toBeUndefined();
+    expect(contents?.find((p) => p.key !== key)?.accountKey).toBeUndefined();
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("verified author overrides a selection, other authors stay external and missing metrics never erase observed counts", async () => {
+  let pass = 0;
+  const dev = start(echo, {
+    ...device,
+    services: {
+      echo: async (call) => {
+        if (call === "inspect")
+          return {
+            item: {
+              pf: "ins",
+              key,
+              url,
+              author: "second",
+              at: published,
+              metrics: [
+                { kind: "like", count: 18 },
+                { kind: "reply", count: 3 },
+              ],
+            },
+          };
+        if (call === "revisit") {
+          pass++;
+          return {
+            items: [
+              {
+                key,
+                url,
+                pf: "ins",
+                ...(pass === 1 ? { metrics: [{ kind: "like", count: 0 }], views: 0 } : pass === 2 ? {} : { author: "other" }),
+              },
+            ],
+          };
+        }
+        return {};
+      },
+    },
+  });
+  try {
+    const model = dev.model<EchoModel>("echo");
+    await dev.settle();
+    const { id } = await unwrapOutcome(model.commands.saveWatch.run({ kind: "creator", title: "Team", handles, terms: ["Team"] }));
+    const read = () => model.sources.echo.getSnapshot();
+    await unwrapOutcome(model.commands.addLink.run({ target: id, url, role: "own", accountKey: "ins:first" }));
+    await dev.settle();
+    expect(read().contents?.[0]).toMatchObject({ accountKey: "ins:second", eng: 21, at: published });
+    expect(read().contents?.[0]?.views).toBeUndefined();
+    expect(read().contents?.[0]?.saves).toBeUndefined();
+    dev.tick(90_000);
+    await unwrapOutcome(model.commands.revisit.run({ target: id }));
+    expect(read().contents?.[0]).toMatchObject({ eng: 3, views: 0, at: published });
+    dev.tick(90_000);
+    expect((await unwrapOutcome(model.commands.revisit.run({ target: id }))).updated).toBe(0);
+    expect(read().contents?.[0]).toMatchObject({ eng: 3, views: 0, at: published });
+    await unwrapOutcome(model.commands.revisit.run({ target: id }));
+    expect(read().contents).toHaveLength(0);
+    expect(read().watchReports.get(id)?.confirmed[0]).toMatchObject({ role: "person", author: "other" });
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("only city-confirmed Instagram collaborations are credited once, retain the original author and preserve provenance across revisits", async () => {
+  const dev = start(echo, {
+    ...device,
+    services: {
+      echo: async (call) => (call === "revisit" ? { items: [{ key, url, pf: "ins", metrics: [{ kind: "like", count: 21 }] }] } : {}),
+    },
+  });
+  try {
+    const model = dev.model<EchoModel>("echo");
+    await dev.settle();
+    const { id } = await unwrapOutcome(model.commands.saveWatch.run({ kind: "creator", title: "Team", handles, terms: ["Team"] }));
+    const body = {
+      pf: "ins",
+      of: id,
+      url,
+      author: "partner",
+      authorId: "123",
+      kind: "post",
+      role: "own",
+      via: "search",
+      q: "ins:@second",
+      at: published,
+      ai: "y",
+      snaps: [
+        {
+          at: now - 120000,
+          n: [
+            ["like", 20],
+            ["reply", 8],
+          ],
+        },
+      ],
+    };
+    dev.seed(city, { type: "echo/mention", key, to: city, at: now - 120000, body });
+    dev.seed(city, {
+      type: "echo/mention",
+      key: "ins:guest1",
+      to: city,
+      at: now - 100000,
+      body: { ...body, url: "https://www.instagram.com/p/guest1/", q: "other" },
+    });
+    dev.seed(me, {
+      type: "echo/mention",
+      key: "ins:guest2",
+      to: city,
+      at: now - 100000,
+      body: { ...body, url: "https://www.instagram.com/p/guest2/" },
+    });
+    await dev.settle();
+    const read = () => model.sources.echo.getSnapshot();
+    expect(read().contents).toHaveLength(1);
+    expect(read().contents?.[0]).toMatchObject({ accountKey: "ins:second", likes: 20, platformReplies: 8, eng: 28 });
+    expect(
+      read()
+        .watchReports.get(id)
+        ?.confirmed.find((m) => m.key === key),
+    ).toMatchObject({ author: "partner", coauthor: "second" });
+    await unwrapOutcome(model.commands.revisit.run({ target: id }));
+    expect(read().contents?.[0]).toMatchObject({ accountKey: "ins:second", likes: 21, platformReplies: 8, eng: 29 });
+    expect(dev.records("echo/mention").find((r) => r.header.by === me && r.header.key === key)?.body).toMatchObject({
+      via: "search",
+      kind: "post",
+      authorId: "123",
+      q: "ins:@second",
+    });
+    dev.seed(city, { type: "echo/mention", key, to: city, at: now + 90000, body: { ...body, ai: "n" } });
+    await dev.settle();
+    expect(read().contents).toEqual([]);
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("X reposts and quotes are distinct from bookmarks and Instagram handles cannot match X authors", async () => {
+  const dev = start(echo, { ...device, offline: true });
+  try {
+    const model = dev.model<EchoModel>("echo");
+    await dev.settle();
+    const { id } = await unwrapOutcome(
+      model.commands.saveWatch.run({
+        kind: "creator",
+        title: "Team",
+        handles: [...handles, { pf: "x", handle: "third" }],
+        terms: ["Team"],
+      }),
+    );
+    for (const [n, author] of ["second", "third"].entries()) {
+      const code = String(n + 100000000);
+      dev.seed(city, {
+        type: "echo/mention",
+        key: `x:${code}`,
+        to: city,
+        at: now,
+        body: {
+          pf: "x",
+          of: id,
+          url: `https://x.com/${author}/status/${code}`,
+          author,
+          role: "own",
+          via: "search",
+          at: published,
+          ai: "y",
+          snaps: [
+            {
+              at: now,
+              n: [
+                ["repost", 10],
+                ["quote", 5],
+                ["save", 2],
+                ["like", 3],
+              ],
+            },
+          ],
+        },
+      });
+    }
+    await dev.settle();
+    const { contents, accounts } = model.sources.echo.getSnapshot();
+    expect(contents).toHaveLength(1);
+    expect(contents?.[0]).toMatchObject({ accountKey: "x:third", eng: 20, likes: 3, saves: 2 });
+    expect(accounts?.find((a) => a.key === "x:third")).toMatchObject({ postCount: 1, eng: 20, saves: 2 });
+  } finally {
+    dev.dispose();
+  }
+});

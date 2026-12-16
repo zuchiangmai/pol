@@ -66,7 +66,7 @@ function channelCatalogOf(
     group:
       id === "bsky" || id === "hn" || id === "github" || id === "mastodon" || id === "reddit"
         ? ("open" as const)
-        : id === "farcaster" || id === "x" || id === "youtube"
+        : id === "farcaster" || id === "x" || id === "youtube" || id === "ins"
           ? ("global" as const)
           : id === "bocha" || id === "brave" || id === "tavily" || id === "exa"
             ? ("web" as const)

@@ -55,7 +55,18 @@ const PUBLIC_PLATFORM_HOSTS: ReadonlySet<string> = new Set([
   "luma.com",
 ]);
 
-const AUTO_FEED_PLATFORMS: ReadonlySet<string> = new Set(["x", "wx", "github", "bsky", "mastodon", "hn", "reddit", "farcaster", "youtube"]);
+const AUTO_FEED_PLATFORMS: ReadonlySet<string> = new Set([
+  "x",
+  "ins",
+  "wx",
+  "github",
+  "bsky",
+  "mastodon",
+  "hn",
+  "reddit",
+  "farcaster",
+  "youtube",
+]);
 
 const B64_ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -141,6 +152,14 @@ export function isPublicPlatformHost(hostRaw: string): boolean {
     if (host.endsWith(`.${known}`) && known !== "substack.com" && known !== "bsky.social") return true;
   }
   return false;
+}
+
+export function isPlatformQuery(term: string): boolean {
+  const domain = term
+    .trim()
+    .replace(/^https?:\/\//i, "")
+    .replace(/\/+$/, "");
+  return !domain.includes("/") && isPublicPlatformHost(domain);
 }
 
 function defaultModeForPlatform(pf: string): EchoAccountMode {
@@ -276,16 +295,22 @@ function parseAcctUri(raw: string): EchoStandardAccount | undefined {
     .toLowerCase();
   if (!userPart || !hostPart || /\s/.test(userPart) || /\s/.test(hostPart)) return undefined;
   const mapped = platformFromAcctHost(hostPart, userPart);
+  if (mapped.pf === "ins" && !instagramHandle(mapped.handle)) return undefined;
   const uinMatch = mapped.pf === "wx" ? /^biz-(\d{5,20})$/i.exec(mapped.handle) : null;
   const biz = uinMatch?.[1] ? encodeWechatUinToBiz(uinMatch[1]) : undefined;
   return buildStandardAccount(mapped.pf, mapped.handle, { ...(biz ? { id: biz } : {}) });
 }
 
-const RESERVED_IG_SEGMENTS = new Set(["p", "reel", "reels", "stories", "explore", "accounts", "direct", "tv"]);
+const RESERVED_IG_SEGMENTS = new Set(["p", "reel", "reels", "stories", "explore", "accounts", "direct", "tv", "share", "about"]);
 const RESERVED_X_SEGMENTS = new Set(["i", "home", "explore", "search", "notifications", "messages", "settings", "compose"]);
 
+function instagramHandle(value: string): boolean {
+  return /^[A-Za-z0-9._]{1,30}$/.test(value) && !RESERVED_IG_SEGMENTS.has(value.toLowerCase());
+}
+
 export function normalizeAccountInput(raw: string): { readonly handle?: EchoStandardAccount; readonly domain?: string } {
-  const clean = raw.trim();
+  const trimmed = raw.trim();
+  const clean = /^(?:(?:www|m)\.)?instagram\.com\//i.test(trimmed) ? `https://${trimmed}` : trimmed;
   if (!clean) return {};
 
   if (/^acct:/i.test(clean)) {
@@ -313,10 +338,10 @@ export function normalizeAccountInput(raw: string): { readonly handle?: EchoStan
         return {};
       }
 
-      if (host === "instagram.com") {
+      if (host === "instagram.com" || host === "m.instagram.com") {
         const h = segs[0]?.replace(/^@/, "");
-        if (h && !RESERVED_IG_SEGMENTS.has(h.toLowerCase())) {
-          return { handle: buildStandardAccount("ins", h, { mode: "link_only", url: `https://www.instagram.com/${h}` }) };
+        if (h && instagramHandle(h) && (segs.length === 1 || (segs.length === 2 && segs[1] === "reels"))) {
+          return { handle: buildStandardAccount("ins", h, { url: `https://www.instagram.com/${h}` }) };
         }
         return {};
       }
@@ -425,6 +450,7 @@ export function normalizeAccountInput(raw: string): { readonly handle?: EchoStan
   if (prefixed?.[1] && prefixed[2] && prefixed[1].toLowerCase() !== "http" && prefixed[1].toLowerCase() !== "https") {
     const pf = normalizePlatformId(prefixed[1]);
     const val = prefixed[2].trim().replace(/^@+/, "");
+    if (pf === "ins" && !instagramHandle(val)) return {};
     if (val) {
       return {
         handle: buildStandardAccount(pf, val, {
@@ -470,7 +496,7 @@ export function normalizeStoredHandle(raw: {
   readonly mode?: EchoAccountMode;
   readonly trust?: EchoIdentityTrust;
 }): EchoStandardAccount {
-  if (raw.pf === "web" && raw.url) {
+  if (normalizePlatformId(raw.pf) === "web" && raw.url) {
     const reParsed = normalizeAccountInput(raw.url);
     if (reParsed.handle && reParsed.handle.pf !== "web") {
       return {
@@ -488,7 +514,7 @@ export function normalizeStoredHandle(raw: {
     acct: raw.acct?.trim() || toAcctUri(pf, handle),
     ...(raw.id ? { id: raw.id } : {}),
     ...(canonicalUrl ? { url: canonicalUrl } : {}),
-    mode: raw.mode ?? defaultModeForPlatform(pf),
+    mode: pf === "ins" ? "auto" : (raw.mode ?? defaultModeForPlatform(pf)),
     ...(raw.trust ? { trust: raw.trust } : {}),
   };
 }

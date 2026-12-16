@@ -22,7 +22,6 @@ import type {
 
 const CHECKIN_NOISE_RE =
   /^(?:已收藏(?:慢慢看)?|先马(?:后看)?|马住|码住|打卡|插眼|蹲(?:一个)?|转发(?:存着|备用)?|收藏了?|mark|saved?|following|first|沙发|前排)$/i;
-const SAVE_METRIC_KEYS = new Set(["save", "repost", "quote", "star", "coin", "fork"]);
 
 const NEGATIVE_RE =
   /质疑|批评|反对|偏难|门槛高|太高|卡住|锁死|失望|不足|问题|缺陷|不好用|焦虑|担忧|泡沫|悬浮|争议|critique|skeptic|difficult|hard to|confusing|fails|broken|too high|barrier|flaw|problem|complaint/i;
@@ -64,12 +63,15 @@ export function isCheckinNoise(text: string, stance?: EchoStance): boolean {
   return CHECKIN_NOISE_RE.test(stripped);
 }
 
-function savesOfMetrics(pairs: readonly (readonly [string, number])[]): number {
-  let sum = 0;
-  for (const [k, v] of pairs) {
-    if (SAVE_METRIC_KEYS.has(k.toLowerCase())) sum += v;
-  }
-  return sum;
+function reportedCounts(metrics: ReadonlyMap<string, number>) {
+  const saves = metrics.get("save");
+  const likes = metrics.get("like");
+  const platformReplies = metrics.get("reply");
+  return {
+    ...(saves !== undefined ? { saves } : {}),
+    ...(likes !== undefined ? { likes } : {}),
+    ...(platformReplies !== undefined ? { platformReplies } : {}),
+  };
 }
 
 export function profileKindOfRoleLabel(roleLabel: string): EchoProfileKind {
@@ -514,8 +516,15 @@ export function deriveEchoFollowup(
         ? w.handles.map((h) => normalizeHandle(h.handle)).filter(Boolean)
         : w.accounts.map((a) => normalizeHandle(a)).filter(Boolean),
     );
+    const bound = w.kind === "creator" ? w.handles : [];
     const selfNames = new Set<string>([w.title.trim().toLowerCase(), ...selfHandles]);
-    const extPosts = w.confirmed.filter((m) => m.role !== "own" && !selfHandles.has(normalizeHandle(m.author)));
+    const extPosts = w.confirmed.filter(
+      (m) =>
+        m.role !== "own" &&
+        !(w.kind === "creator"
+          ? bound.some((h) => identityKeyOf(h.pf, h.handle) === identityKeyOf(m.pf, m.author))
+          : selfHandles.has(normalizeHandle(m.author))),
+    );
     const cat = w.kind === "event" ? w.cat : "";
     const explicitVps = w.kind === "event" ? w.viewpoints : [];
 
@@ -528,8 +537,8 @@ export function deriveEchoFollowup(
 
     for (const own of ownPosts) {
       if (seenContentUrls.has(own.url)) continue;
-      const urlHandle = inferHandleFromUrl(own.url);
-      const authorHandle = own.author.trim().replace(/^@/, "");
+      const urlHandle = own.pf === "ins" ? "" : inferHandleFromUrl(own.url);
+      const authorHandle = (own.coauthor || own.author).trim().replace(/^@/, "");
       const matchedBound =
         w.kind === "creator"
           ? w.handles.find(
@@ -541,11 +550,12 @@ export function deriveEchoFollowup(
           : undefined;
       if (w.kind === "creator" && own.post?.credited && !matchedBound) continue;
       seenContentUrls.add(own.url);
+      const samePlatform = bound.filter((h) => h.pf === own.pf);
       const handleLabel =
         matchedBound ||
         (urlHandle && urlHandle.toLowerCase() !== "i" ? urlHandle : "") ||
         authorHandle ||
-        (w.kind === "creator" ? (w.handles.find((h) => h.pf === own.pf)?.handle ?? w.title) : w.title);
+        (w.kind === "creator" ? (samePlatform.length === 1 ? (samePlatform[0]?.handle ?? "") : "") : w.title);
       const linkedReplies = extPosts.filter(
         (e) => e.replyTo === own.key || Boolean(own.url && `${e.title} ${e.quote} ${e.url}`.includes(own.url)),
       );
@@ -592,15 +602,13 @@ export function deriveEchoFollowup(
     accountBaselineMap.set(b.key, med);
 
     const metricTotals = new Map<string, number>();
-    let views = 0;
+    let views: number | undefined;
     let viewsFloor = false;
-    let saves = 0;
     let eng = 0;
     let latestAt: number | undefined;
     for (const p of b.posts) {
-      views += p.views ?? 0;
+      if (p.views !== undefined) views = (views ?? 0) + p.views;
       if (p.floor && (p.views ?? 0) > 0) viewsFloor = true;
-      saves += savesOfMetrics(p.n);
       eng += p.eng;
       if (p.at !== undefined && (latestAt === undefined || p.at > latestAt)) latestAt = p.at;
       for (const [mk, mv] of p.n) {
@@ -623,9 +631,9 @@ export function deriveEchoFollowup(
       profileKind: b.profileKind,
       sourceKind: sourceKindOf(b.pf, b.hasPostReceipt),
       postCount: b.posts.length,
-      views,
+      ...(views !== undefined ? { views } : {}),
       viewsFloor,
-      saves,
+      ...reportedCounts(metricTotals),
       eng,
       topMetrics,
       replyCount: voicedAccountReplies.length,
@@ -634,7 +642,7 @@ export function deriveEchoFollowup(
       sentiment: sentimentSummaryOf(voicedAccountReplies),
     });
   }
-  accounts.sort((a, b) => b.eng - a.eng || b.views - a.views || b.postCount - a.postCount || a.key.localeCompare(b.key));
+  accounts.sort((a, b) => b.eng - a.eng || (b.views ?? -1) - (a.views ?? -1) || b.postCount - a.postCount || a.key.localeCompare(b.key));
 
   const contents: EchoContentItem[] = rawContents.map((entry) => {
     const { post, replies, watchId, ownerTitle, accountHandle, accountKey, cat, terms, selfNames, explicitViewpoints } = entry;
@@ -650,24 +658,24 @@ export function deriveEchoFollowup(
           : [];
     const liveSummary = liveSummaryOf(replies, explicitViewpoints);
     const sentiment = liveSummary.sentiment;
-    const saves = savesOfMetrics(post.n);
     const topVp = liveSummary.viewpoints.find((v) => v.sentiment === "negative") ?? liveSummary.viewpoints[0];
 
     return {
       key: post.key,
       watchId,
       ownerTitle,
-      accountKey,
+      ...(accountHandle ? { accountKey } : {}),
       pf: post.pf,
       account: accountHandle,
+      ...(post.coauthor ? { originalAuthor: post.author } : {}),
       title: post.title || post.quote || post.url,
       url: post.url,
       ...(post.at !== undefined ? { at: post.at } : {}),
       topicKey,
       topicLabel,
-      views: post.views ?? 0,
+      ...(post.views !== undefined ? { views: post.views } : {}),
       viewsFloor: post.floor,
-      saves,
+      ...reportedCounts(new Map(post.n)),
       eng: post.eng,
       deltaEng: post.deltaEng,
       snapCount: Math.max(post.snapCount, snaps.length),
@@ -719,7 +727,7 @@ export function deriveEchoFollowup(
   for (const c of contents) {
     const t = ensureTopic(c.topicKey, c.topicLabel);
     t.contentKeys.push(c.key);
-    t.ownViews += c.views;
+    t.ownViews += c.views ?? 0;
     t.ownEng += c.eng;
     if (c.baselineMultiple !== null) t.multiples.push(c.baselineMultiple);
     for (const r of c.replies) t.mentionsMap.set(r.key, r);

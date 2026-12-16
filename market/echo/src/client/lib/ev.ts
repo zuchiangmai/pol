@@ -1,4 +1,4 @@
-import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
+import { ECHO_CHANNELS, type EchoProviderId } from "@pol/contract/svc/echo";
 import { domain } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { headlinePartsOf } from "../../metrics.ts";
@@ -149,27 +149,7 @@ export const CHANNEL_GROUP_LABELS: Readonly<Record<"open" | "global" | "cn" | "w
   web: "Web search by date range",
 };
 
-export const ALL_CHANNEL_IDS: readonly EchoChannelId[] = [
-  "bsky",
-  "hn",
-  "github",
-  "mastodon",
-  "reddit",
-  "farcaster",
-  "x",
-  "youtube",
-  "xhs",
-  "wx",
-  "weibo",
-  "bili",
-  "douyin",
-  "zhihu",
-  "sogou",
-  "bocha",
-  "brave",
-  "tavily",
-  "exa",
-];
+export const ALL_CHANNEL_IDS = ECHO_CHANNELS;
 
 export function platformName(pf: string, t: EchoSay = tEcho): string {
   const raw = PLATFORM_NAMES[pf];

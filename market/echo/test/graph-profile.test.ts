@@ -13,14 +13,14 @@ const CAROL = "did:web:carol.example";
 const NOW = 1_700_000_000_000;
 
 describe("echo standard account identifiers, multi-account profiles, role delegation, and community graph", () => {
-  test("normalizes centralized, federated, WeChat __biz/gh_, and link-only Instagram accounts to RFC 7565 acct: and Schema.org sameAs", () => {
+  test("normalizes centralized, federated, WeChat __biz/gh_, and Instagram accounts to RFC 7565 acct: and Schema.org sameAs", () => {
     const ig = normalizeAccountInput("https://www.instagram.com/zuzalulongevitycnx/");
     expect(ig.handle).toMatchObject({
       pf: "ins",
       handle: "zuzalulongevitycnx",
       acct: "acct:zuzalulongevitycnx@instagram.com",
       url: "https://www.instagram.com/zuzalulongevitycnx",
-      mode: "link_only",
+      mode: "auto",
     });
     expect(ig.domain).toBeUndefined();
 

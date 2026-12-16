@@ -70,6 +70,19 @@ function profileKindLabel(kind: EchoProfileKind, t: T): string {
   return kind === "person" ? t("Person") : t("Organization");
 }
 
+function countLabel(n: number | undefined): string {
+  return n === undefined ? "—" : fmt.number(n);
+}
+
+function sumCount(posts: readonly EchoContentItem[], metric: "views" | "saves" | "likes" | "platformReplies") {
+  let total: number | undefined;
+  for (const post of posts) {
+    const value = post[metric];
+    if (value !== undefined) total = (total ?? 0) + value;
+  }
+  return total;
+}
+
 function shortDayOf(at: number | undefined): string {
   if (!at) return "—";
   const w = wall(at, "UTC");
@@ -96,9 +109,12 @@ function clusterThesisOf(vp: EchoLiveViewpoint, t: T): string {
   return viewpointText(vp.thesis, t);
 }
 
+function commentLabel(n: number | undefined, t: T): string {
+  return n === undefined ? "—" : t("{n, plural, one {# comment} other {# comments}}", { n });
+}
+
 function focusSummaryOf(item: EchoContentItem, t: T): string {
-  if (item.replyAuthors === 0) return t("No comments");
-  if (item.lowSample) return t("{n, plural, one {# comment} other {# comments}}", { n: item.replyAuthors });
+  if (item.lowSample || item.replyAuthors === 0) return commentLabel(item.platformReplies ?? (item.replyAuthors || undefined), t);
   const topVp = item.liveSummary.viewpoints.find((v) => v.sentiment === "negative") ?? item.liveSummary.viewpoints[0];
   return topVp ? clusterTitleOf(topVp, t) : t("{pct}% support", { pct: item.sentiment.positivePct });
 }
@@ -193,11 +209,12 @@ function buildDailyBins(posts: readonly EchoContentItem[], rangeKey: EchoRangeKe
   }
 
   for (const p of posts) {
-    const dk = shortDayOf(p.at ?? anchorDay);
+    if (p.at === undefined || p.at < anchorDay - (spanDays - 1) * DAY_MS) continue;
+    const dk = shortDayOf(p.at);
     const target = byKey.get(dk);
     if (!target) continue;
     target.posts.push(p);
-    target.views += p.views > 0 ? p.views : 0;
+    target.views += p.views ?? 0;
     target.saves += p.saves ?? 0;
     if (!p.lowSample) {
       target.support += p.sentiment.positive;
@@ -570,7 +587,7 @@ export function EditProfileSheet(props: EchoProps & { readonly targetId?: string
   const decodedId = targetId ? decodeURIComponent(targetId) : scopeId;
   const existing = useEcho((s): EchoCreatorWatchView | undefined => {
     const w = s.watchReports.get(decodedId);
-    if (!w || w.kind !== "creator") return undefined;
+    if (w?.kind !== "creator") return undefined;
     return (w.canEditProfile ?? w.canManage) ? w : undefined;
   });
   if (!existing) return null;
@@ -681,8 +698,9 @@ function HeroTrendCard(props: {
   readonly bins: readonly DailyBin[];
   readonly activeTab: EchoMetricTab;
   readonly onSelectTab?: (tab: EchoMetricTab) => void;
-  readonly totalViews: number;
-  readonly totalSaves: number;
+  readonly totalViews: number | undefined;
+  readonly totalSaves: number | undefined;
+  readonly platformReplies: number | undefined;
   readonly hasFeedback: boolean;
   readonly supportPct: number;
   readonly criticismPct: number;
@@ -700,6 +718,7 @@ function HeroTrendCard(props: {
     onSelectTab,
     totalViews,
     totalSaves,
+    platformReplies,
     hasFeedback,
     supportPct,
     criticismPct,
@@ -829,16 +848,30 @@ function HeroTrendCard(props: {
       );
     }
 
-    const valOf = (b: DailyBin): number => (activeTab === "saves" ? b.saves : b.views);
+    const metric = activeTab === "saves" ? "saves" : "views";
+    const valOf = (b: DailyBin): number => b[metric];
+    const hasData = (b: DailyBin) =>
+      b.posts.length === 0 ? (metric === "views" ? totalViews : totalSaves) !== undefined : b.posts.some((p) => p[metric] !== undefined);
     const vals = bins.map(valOf);
     const maxV = Math.max(10, ...vals) * 1.1;
     const sorted = [...vals].sort((a, b) => a - b);
     const med = sorted[Math.floor(sorted.length / 2)] || 1;
     const pts = bins.map((b, i) => [xOf(i), BT - (valOf(b) / maxV) * (plotH - 10)] as const);
-    const linePath = monotoneSvgPath(pts);
-    const firstPt = pts[0] ?? [L, BT];
-    const lastPt = pts.at(-1) ?? [R, BT];
-    const areaPath = linePath ? `${linePath} L${lastPt[0].toFixed(1)},${BT} L${firstPt[0].toFixed(1)},${BT} Z` : "";
+    const runs: (readonly [number, number])[][] = [[]];
+    for (const [i, b] of bins.entries()) {
+      const pt = pts[i];
+      if (!hasData(b)) runs.push([]);
+      else if (pt) runs.at(-1)?.push(pt);
+    }
+    const paths = runs.flatMap((run) => {
+      const firstPt = run[0];
+      const lastPt = run.at(-1);
+      if (!firstPt || !lastPt) return [];
+      const linePath = monotoneSvgPath(run);
+      const areaPath = linePath ? `${linePath} L${lastPt[0].toFixed(1)},${BT} L${firstPt[0].toFixed(1)},${BT} Z` : "";
+
+      return [{ linePath, areaPath }];
+    });
 
     return (
       <svg className="ec-wb-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={activeTab === "saves" ? t("Saves") : t("Views")}>
@@ -851,14 +884,18 @@ function HeroTrendCard(props: {
         <text x={L - 8} y={BT + 4} textAnchor="end" fontSize="11" fill="var(--ui-muted)">
           0
         </text>
-        {areaPath ? <path d={areaPath} fill="var(--ui-soft)" fillOpacity="0.65" /> : null}
-        {linePath ? <path d={linePath} fill="none" stroke="var(--ui-accent)" strokeWidth="2.3" /> : null}
+        {paths.map(({ areaPath, linePath }) => (
+          <g key={linePath}>
+            <path d={areaPath} fill="var(--ui-soft)" fillOpacity="0.65" />
+            <path d={linePath} fill="none" stroke="var(--ui-accent)" strokeWidth="2.3" />
+          </g>
+        ))}
         {bins.map((b, i) => {
           const pt = pts[i] ?? [xOf(i), BT];
           const sel = dayFilter === b.dayKey;
           const isPeak = valOf(b) > 0 && valOf(b) > med * 1.7;
           const hasCri = b.criticismPosts > 0;
-          const showDot = sel || isPeak || hasCri;
+          const showDot = hasData(b) && (sel || isPeak || hasCri || b.posts.length > 0);
           const stroke = hasCri ? "var(--ui-clay)" : "var(--ui-accent)";
           return (
             <g key={b.dayKey}>
@@ -873,7 +910,7 @@ function HeroTrendCard(props: {
             </g>
           );
         })}
-        {hoverIdx !== null && pts[hoverIdx] ? (
+        {hoverIdx !== null && pts[hoverIdx] && bins[hoverIdx] && hasData(bins[hoverIdx]) ? (
           <>
             <line x1={pts[hoverIdx][0]} y1={TP} x2={pts[hoverIdx][0]} y2={BT} stroke="var(--ui-accent)" strokeDasharray="3 2" />
             <circle cx={pts[hoverIdx][0]} cy={pts[hoverIdx][1]} r="4.5" fill="var(--ui-accent)" stroke="var(--ui-raised)" strokeWidth="2" />
@@ -890,15 +927,14 @@ function HeroTrendCard(props: {
       <div className={`ec-wb-mtabs${compactTwoTabs ? " two" : ""}`}>
         <button type="button" className={`ec-wb-mtab${activeTab === "views" ? " on" : ""}`} onClick={() => onSelectTab?.("views")}>
           <span className="ec-wb-mtab-lbl">{t("Views")}</span>
-          <strong className="ec-wb-mtab-big">{totalViews > 0 ? fmt.number(totalViews) : "0"}</strong>
+          <strong className="ec-wb-mtab-big">{countLabel(totalViews)}</strong>
           {peakBin && peakBin.views > 0 ? <span className="ec-wb-mtab-sub">{t("Peak {day}", { day: peakBin.dayKey })}</span> : null}
         </button>
 
         {!compactTwoTabs ? (
           <button type="button" className={`ec-wb-mtab${activeTab === "saves" ? " on" : ""}`} onClick={() => onSelectTab?.("saves")}>
             <span className="ec-wb-mtab-lbl">{t("Saves")}</span>
-            <strong className="ec-wb-mtab-big">{fmt.number(totalSaves)}</strong>
-            <span className="ec-wb-mtab-sub">{t("Bookmarks and shares")}</span>
+            <strong className="ec-wb-mtab-big">{countLabel(totalSaves)}</strong>
           </button>
         ) : null}
 
@@ -907,7 +943,9 @@ function HeroTrendCard(props: {
             <span className="ec-wb-mtab-lbl">{t("Feedback")}</span>
             {hasFeedback && criticismPct > 0 ? <span className="ec-tag warn">{t("{pct}% criticism", { pct: criticismPct })}</span> : null}
           </div>
-          <strong className="ec-wb-mtab-big">{hasFeedback ? t("{pct}% support", { pct: supportPct }) : t("No comments")}</strong>
+          <strong className="ec-wb-mtab-big">
+            {hasFeedback ? t("{pct}% support", { pct: supportPct }) : commentLabel(platformReplies, t)}
+          </strong>
           <div className="ec-wb-microbar">
             {hasFeedback && supportPct > 0 ? <div className="seg-sup" style={{ width: `${supportPct}%` }} /> : null}
             {hasFeedback && questionPct > 0 ? <div className="seg-que" style={{ width: `${questionPct}%` }} /> : null}
@@ -964,8 +1002,8 @@ function HeroTrendCard(props: {
               <span>{t("{n, plural, one {# post} other {# posts}}", { n: hoveredBin.posts.length })}</span>
             </div>
             <div className="ec-wb-tip-row">
-              <span>{t("Views")}</span>
-              <strong>{fmt.number(hoveredBin.views)}</strong>
+              <span>{activeTab === "saves" ? t("Saves") : t("Views")}</span>
+              <strong>{countLabel(sumCount(hoveredBin.posts, activeTab === "saves" ? "saves" : "views"))}</strong>
             </div>
             <div className="ec-wb-tip-row">
               <span>{t("Feedback")}</span>
@@ -1013,8 +1051,6 @@ function PostDetailSheet(props: {
     });
   }, [idx, keys, list, onSelectKey]);
 
-  const savesVal = (item.saves ?? 0) > 0 ? (item.saves ?? 0) : item.eng;
-
   return (
     <Sheet
       open
@@ -1022,7 +1058,10 @@ function PostDetailSheet(props: {
         if (!open) onClose();
       }}
       title={item.title}
-      description={`${platformName(item.pf, t)} · @${item.account}${item.at ? ` · ${ymdLabel(item.at)}` : ""}`}
+      description={`${platformName(item.pf, t)}${[item.originalAuthor, item.account]
+        .filter(Boolean)
+        .map((h) => ` · @${h}`)
+        .join("")}${item.at ? ` · ${ymdLabel(item.at)}` : ""}`}
       closeLabel={t("Close")}
       className="ec-sheet-wide"
     >
@@ -1070,11 +1109,17 @@ function PostDetailSheet(props: {
 
         <div className="ec-wb-stat-pills">
           <span className="ec-tag">
-            {t("Views")} <strong>{fmt.number(item.views > 0 ? item.views : item.eng)}</strong>
+            {t("Views")} <strong>{countLabel(item.views)}</strong>
           </span>
           <span className="ec-tag">
-            {t("Saves")} <strong>{fmt.number(savesVal)}</strong>
+            {t("Saves")} <strong>{countLabel(item.saves)}</strong>
           </span>
+          {item.likes !== undefined ? (
+            <span className="ec-tag">
+              {t("Likes")} <strong>{fmt.number(item.likes)}</strong>
+            </span>
+          ) : null}
+          {item.platformReplies !== undefined ? <span className="ec-tag">{commentLabel(item.platformReplies, t)}</span> : null}
           <span className="ec-tag">{t("{n} people", { n: fmt.number(item.replyAuthors) })}</span>
           {!item.lowSample && item.sentiment.total > 0 ? (
             <span className={`ec-tag${item.sentiment.negativePct >= 15 ? " warn" : ""}`}>
@@ -1163,13 +1208,10 @@ function PostsStream(props: {
   const criticismCount = useMemo(() => posts.filter((p) => !p.lowSample && p.sentiment.negativePct >= 15).length, [posts]);
   const savedThreshold = useMemo(() => {
     if (posts.length === 0) return 1;
-    const vals = posts.map((p) => ((p.saves ?? 0) > 0 ? (p.saves ?? 0) : p.eng)).sort((a, b) => b - a);
+    const vals = posts.flatMap((p) => (p.saves === undefined ? [] : [p.saves])).sort((a, b) => b - a);
     return Math.max(1, vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.35))] ?? 1);
   }, [posts]);
-  const mostSavedCount = useMemo(
-    () => posts.filter((p) => ((p.saves ?? 0) > 0 ? (p.saves ?? 0) : p.eng) >= savedThreshold).length,
-    [posts, savedThreshold],
-  );
+  const mostSavedCount = useMemo(() => posts.filter((p) => (p.saves ?? 0) >= savedThreshold).length, [posts, savedThreshold]);
 
   const platforms = useMemo(() => [...new Set(posts.map((p) => p.pf))], [posts]);
 
@@ -1179,7 +1221,7 @@ function PostsStream(props: {
       if (dayFilter && shortDayOf(p.at) !== dayFilter) return false;
       if (pfFilter !== "all" && p.pf !== pfFilter) return false;
       if (postSlice === "criticism" && (p.lowSample || p.sentiment.negativePct < 15)) return false;
-      if (postSlice === "saved" && ((p.saves ?? 0) > 0 ? (p.saves ?? 0) : p.eng) < savedThreshold) return false;
+      if (postSlice === "saved" && (p.saves ?? 0) < savedThreshold) return false;
       if (kw) {
         const vpText = p.liveSummary.viewpoints.map((v) => `${v.title} ${v.quote}`).join(" ");
         const hay = `${p.title} ${p.topicLabel} ${p.account} ${vpText}`.toLowerCase();
@@ -1189,8 +1231,8 @@ function PostsStream(props: {
     });
 
     out.sort((a, b) => {
-      if (tableSort === "views") return (b.views || b.eng) - (a.views || a.eng);
-      if (tableSort === "saves") return ((b.saves ?? 0) || b.eng) - ((a.saves ?? 0) || a.eng);
+      if (tableSort === "views") return (b.views ?? -1) - (a.views ?? -1);
+      if (tableSort === "saves") return (b.saves ?? -1) - (a.saves ?? -1);
       if (tableSort === "criticism") {
         const bCri = b.lowSample ? -1 : b.sentiment.negativePct;
         const aCri = a.lowSample ? -1 : a.sentiment.negativePct;
@@ -1214,20 +1256,16 @@ function PostsStream(props: {
         readonly key: string;
         readonly title: string;
         readonly items: EchoContentItem[];
-        views: number;
-        saves: number;
         maxCriticism: number;
       }
     >();
     for (const p of filtered) {
       let g = map.get(p.topicKey);
       if (!g) {
-        g = { key: p.topicKey, title: p.topicLabel, items: [], views: 0, saves: 0, maxCriticism: 0 };
+        g = { key: p.topicKey, title: p.topicLabel, items: [], maxCriticism: 0 };
         map.set(p.topicKey, g);
       }
       g.items.push(p);
-      g.views += p.views > 0 ? p.views : p.eng;
-      g.saves += (p.saves ?? 0) > 0 ? (p.saves ?? 0) : p.eng;
       if (!p.lowSample && p.sentiment.negativePct > g.maxCriticism) {
         g.maxCriticism = p.sentiment.negativePct;
       }
@@ -1413,7 +1451,6 @@ function PostsStream(props: {
               </thead>
               <tbody>
                 {pageItems.map((item) => {
-                  const savesVal = (item.saves ?? 0) > 0 ? (item.saves ?? 0) : item.eng;
                   return (
                     <tr
                       key={item.key}
@@ -1437,9 +1474,9 @@ function PostsStream(props: {
                         <strong className="ec-wb-row-title">{item.title}</strong>
                       </td>
                       <td className="num">
-                        <strong>{item.views > 0 ? fmt.number(item.views) : fmt.number(item.eng)}</strong>
+                        <strong>{countLabel(item.views)}</strong>
                       </td>
-                      <td className="num">{fmt.number(savesVal)}</td>
+                      <td className="num">{countLabel(item.saves)}</td>
                       <td>
                         {item.replyAuthors === 0 ? (
                           <span className="ec-muted">—</span>
@@ -1490,13 +1527,9 @@ function PostsStream(props: {
                 </div>
                 <div className="ec-wb-mobile-sub">
                   <span>
-                    {platformName(item.pf, t)} · {fmt.number(item.views > 0 ? item.views : item.eng)}
+                    {platformName(item.pf, t)} · {countLabel(item.views)}
                   </span>
-                  <span>
-                    {item.lowSample
-                      ? t("{n, plural, one {# comment} other {# comments}}", { n: item.replyAuthors })
-                      : t("{pct}% support", { pct: item.sentiment.positivePct })}
-                  </span>
+                  <span>{item.lowSample ? focusSummaryOf(item, t) : t("{pct}% support", { pct: item.sentiment.positivePct })}</span>
                 </div>
               </button>
             ))}
@@ -1558,8 +1591,6 @@ function TopicGroupRows(props: {
     readonly key: string;
     readonly title: string;
     readonly items: readonly EchoContentItem[];
-    readonly views: number;
-    readonly saves: number;
     readonly maxCriticism: number;
   };
   readonly platformsLabel: string;
@@ -1591,9 +1622,9 @@ function TopicGroupRows(props: {
         </td>
         <td className="ec-muted">{platformsLabel}</td>
         <td className="num">
-          <strong>{fmt.number(group.views)}</strong>
+          <strong>{countLabel(sumCount(group.items, "views"))}</strong>
         </td>
-        <td className="num">{fmt.number(group.saves)}</td>
+        <td className="num">{countLabel(sumCount(group.items, "saves"))}</td>
         <td>
           <span className={`ec-wb-focus-tag${group.maxCriticism >= 15 ? " warn" : ""}`}>
             {group.maxCriticism >= 15 ? t("{pct}% criticism", { pct: group.maxCriticism }) : t("Mostly support")}
@@ -1618,11 +1649,11 @@ function TopicGroupRows(props: {
                 <PlatformPill pf={p.pf} /> <span>{p.title}</span>
               </td>
               <td className="ec-muted">{shortDayOf(p.at)}</td>
-              <td className="num">{fmt.number(p.views > 0 ? p.views : p.eng)}</td>
-              <td className="num">{fmt.number((p.saves ?? 0) > 0 ? (p.saves ?? 0) : p.eng)}</td>
+              <td className="num">{countLabel(p.views)}</td>
+              <td className="num">{countLabel(p.saves)}</td>
               <td>
                 {p.lowSample
-                  ? t("{n, plural, one {# comment} other {# comments}}", { n: p.replyAuthors })
+                  ? focusSummaryOf(p, t)
                   : t("Support {sup}% · Criticism {cri}%", {
                       sup: p.sentiment.positivePct,
                       cri: p.sentiment.negativePct,
@@ -1832,8 +1863,8 @@ export function EchoWorkbench(
     return <EmptyProfilesView {...props} />;
   }
 
-  const totalViews = scopedContents.reduce((s, c) => s + (c.views > 0 ? c.views : c.eng), 0);
-  const totalSaves = scopedContents.reduce((s, c) => s + ((c.saves ?? 0) > 0 ? (c.saves ?? 0) : c.eng), 0);
+  const totalViews = sumCount(scopedContents, "views");
+  const totalSaves = sumCount(scopedContents, "saves");
   const voicedPosts = scopedContents.filter((c) => !c.lowSample && c.sentiment.total > 0);
   const sumPos = voicedPosts.reduce((s, c) => s + c.sentiment.positive, 0);
   const sumNeu = voicedPosts.reduce((s, c) => s + c.sentiment.neutral, 0);
@@ -1904,8 +1935,8 @@ export function EchoWorkbench(
           (c.pf.toLowerCase() === activeAccount.pf && c.account.toLowerCase() === activeAccount.handle.toLowerCase()),
       );
       const accBins = buildDailyBins(accountPosts, rangeKey);
-      const accViews = accountPosts.reduce((s, c) => s + (c.views > 0 ? c.views : c.eng), 0);
-      const accSaves = accountPosts.reduce((s, c) => s + ((c.saves ?? 0) > 0 ? (c.saves ?? 0) : c.eng), 0);
+      const accViews = sumCount(accountPosts, "views");
+      const accSaves = sumCount(accountPosts, "saves");
       const ownerProfile = profiles.find((p) => p.id === activeAccount.watchId);
       const canAddAccountPost = !closed && Boolean(ownerProfile?.canAddLink && activeAccount.watchId);
 
@@ -1914,9 +1945,10 @@ export function EchoWorkbench(
         if (!activeAccount.watchId || !parseUrlLocally(newPostUrl)) return;
         const raw = newPostUrl.trim();
         setNewPostUrl("");
-        void addLink(activeAccount.watchId, raw, { role: "own" }).catch((err: unknown) =>
-          toast(err instanceof Error ? err.message : String(err), true),
-        );
+        void addLink(activeAccount.watchId, raw, {
+          role: "own",
+          ...(activeAccount.pf === "ins" ? { accountKey: activeAccount.key } : {}),
+        }).catch((err: unknown) => toast(err instanceof Error ? err.message : String(err), true));
       };
 
       return (
@@ -1940,6 +1972,7 @@ export function EchoWorkbench(
             onSelectTab={(tb) => setAccountMetric(tb === "feedback" ? "feedback" : "views")}
             totalViews={accViews}
             totalSaves={accSaves}
+            platformReplies={sumCount(accountPosts, "platformReplies")}
             hasFeedback={activeAccount.sentiment.total > 0}
             supportPct={activeAccount.sentiment.positivePct}
             criticismPct={activeAccount.sentiment.negativePct}
@@ -1952,6 +1985,14 @@ export function EchoWorkbench(
             t={t}
           />
 
+          {activeAccount.pf === "ins" ? (
+            <div className="ec-wb-stat-pills">
+              <span className="ec-tag">
+                {t("Likes")} <strong>{countLabel(sumCount(accountPosts, "likes"))}</strong>
+              </span>
+              <span className="ec-tag">{commentLabel(sumCount(accountPosts, "platformReplies"), t)}</span>
+            </div>
+          ) : null}
           {canAddAccountPost ? (
             <form className="ec-wb-inline-link" onSubmit={onAddOwnPost}>
               <input
@@ -2071,7 +2112,7 @@ export function EchoWorkbench(
                             <strong>{fmt.number(person.ownPostCount)}</strong>
                           </td>
                           <td className="num">{fmt.number(person.replyCount)}</td>
-                          <td className="num">{person.views > 0 ? fmt.number(person.views) : fmt.number(person.eng)}</td>
+                          <td className="num">{person.views > 0 ? fmt.number(person.views) : "—"}</td>
                         </tr>
                       );
                     })}
@@ -2186,8 +2227,8 @@ export function EchoWorkbench(
                         <td className="num">
                           <strong>{fmt.number(acc.postCount)}</strong>
                         </td>
-                        <td className="num">{acc.views > 0 ? fmt.number(acc.views) : "—"}</td>
-                        <td className="num">{fmt.number((acc.saves ?? 0) > 0 ? (acc.saves ?? 0) : acc.eng)}</td>
+                        <td className="num">{countLabel(acc.views)}</td>
+                        <td className="num">{countLabel(acc.saves)}</td>
                         <td>
                           {acc.sentiment.total > 0 ? (
                             <span>
@@ -2262,7 +2303,7 @@ export function EchoWorkbench(
       );
     }
 
-    const topSavedPost = [...scopedContents].sort((a, b) => ((b.saves ?? 0) || b.eng) - ((a.saves ?? 0) || a.eng))[0];
+    const topSavedPost = scopedContents.filter((c) => (c.saves ?? 0) > 0).sort((a, b) => (b.saves ?? -1) - (a.saves ?? -1))[0];
     const topSuggestionPost = scopedContents.find((c) => c.liveSummary.viewpoints.some((v) => v.sentiment === "neutral"));
     const criticismPosts = scopedContents.filter((c) => !c.lowSample && c.sentiment.negativePct >= 15);
     const topCriticismPost = criticismPosts[0];
@@ -2321,6 +2362,7 @@ export function EchoWorkbench(
           onSelectTab={(tb) => actions.setMetricTab(tb)}
           totalViews={totalViews}
           totalSaves={totalSaves}
+          platformReplies={sumCount(scopedContents, "platformReplies")}
           hasFeedback={sumTot > 0}
           supportPct={supportPct}
           criticismPct={criticismPct}
@@ -2377,7 +2419,6 @@ export function EchoWorkbench(
         ) : (
           <div className="ec-wb-card">
             {scopedAccounts.map((acc) => {
-              const savesVal = (acc.saves ?? 0) > 0 ? (acc.saves ?? 0) : acc.eng;
               return (
                 <button
                   key={acc.key}
@@ -2402,11 +2443,11 @@ export function EchoWorkbench(
                   <div className="ec-wb-acc-nums">
                     <div>
                       <span className="ec-muted">{t("Views")}</span>
-                      <strong>{acc.views > 0 ? fmt.number(acc.views) : "—"}</strong>
+                      <strong>{countLabel(acc.views)}</strong>
                     </div>
                     <div>
                       <span className="ec-muted">{t("Saves")}</span>
-                      <strong>{fmt.number(savesVal)}</strong>
+                      <strong>{countLabel(acc.saves)}</strong>
                     </div>
                     <div>
                       <span className="ec-muted">{t("Source")}</span>
@@ -2422,7 +2463,7 @@ export function EchoWorkbench(
                               sup: acc.sentiment.positivePct,
                               cri: acc.sentiment.negativePct,
                             })
-                          : t("No comments")}
+                          : commentLabel(acc.platformReplies, t)}
                       </span>
                       {acc.replyCount > 0 ? <span className="ec-muted">{fmt.number(acc.replyCount)}</span> : null}
                     </div>

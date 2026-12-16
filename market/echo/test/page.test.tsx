@@ -382,7 +382,7 @@ test("ProfileForm normalizes Instagram & WeChat __biz URLs, delegates stewards/r
       pf: "ins",
       handle: "zuzalulongevitycnx",
       acct: "acct:zuzalulongevitycnx@instagram.com",
-      mode: "link_only",
+      mode: "auto",
     }),
   );
   expect(createdCall?.handles).toContainEqual(
@@ -665,4 +665,49 @@ test("Published Posts and Accounts views support 按单篇 / 按话题 grouping,
   const accRow = accBox.querySelector(".ec-acc-row");
   await press(accRow);
   expect(went.some((u) => u.startsWith("/echo/accounts/"))).toBe(true);
+});
+
+test("Instagram account detail distinguishes hidden views and saves from likes and comments and passes the selected account", async () => {
+  const own = CREATOR_WATCH.confirmed[0];
+  if (!own) throw new Error("Missing fixture");
+  const { views: _views, ...post } = own;
+  const watch: typeof CREATOR_WATCH = {
+    ...CREATOR_WATCH,
+    handles: [
+      { pf: "ins", handle: "first" },
+      { pf: "ins", handle: "second" },
+    ],
+    canAddLink: true,
+    confirmed: [
+      {
+        ...post,
+        pf: "ins",
+        role: "own",
+        key: "ins:Example",
+        url: "https://www.instagram.com/p/Example/",
+        author: "second",
+        n: [
+          ["like", 321],
+          ["reply", 18],
+        ],
+        eng: 339,
+      },
+    ],
+  };
+  const { box, asked } = await draw("accounts/ins%3Asecond", makeEchoState({ watchReports: new Map([[watch.id, watch]]) }));
+  expect(box.querySelector(".ec-wb-mtab-big")?.textContent).toBe("—");
+  expect(box.querySelector(".ec-wb-stat-pills")?.textContent).toContain("321");
+  expect(box.querySelector(".ec-wb-stat-pills")?.textContent).toContain("18");
+  expect(box.querySelector(".ec-wb-svg path")).toBeNull();
+  expect(box.textContent).not.toContain("339");
+  const form = box.querySelector("form.ec-wb-inline-link");
+  const input = form?.querySelector("input");
+  if (!input) throw new Error("Missing account form");
+  const url = "https://www.instagram.com/reel/Qwerty/";
+  await fillInput(input, url);
+  await act(async () => {
+    form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  await settle();
+  expect(asked).toContainEqual(["addLink", watch.id, url, { role: "own", accountKey: "ins:second" }]);
 });
