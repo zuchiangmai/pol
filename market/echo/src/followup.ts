@@ -24,9 +24,13 @@ const CHECKIN_NOISE_RE =
   /^(?:已收藏(?:慢慢看)?|先马(?:后看)?|马住|码住|打卡|插眼|蹲(?:一个)?|转发(?:存着|备用)?|收藏了?|mark|saved?|following|first|沙发|前排)$/i;
 
 const NEGATIVE_RE =
-  /质疑|批评|反对|偏难|门槛高|太高|卡住|锁死|失望|不足|问题|缺陷|不好用|焦虑|担忧|泡沫|悬浮|争议|critique|skeptic|difficult|hard to|confusing|fails|broken|too high|barrier|flaw|problem|complaint/i;
+  /质疑|批评|反对|偏难|门槛高|太高|卡住|锁死|失望|不足|缺陷|不(?:好用|推荐|喜欢|支持|满意|认同|值得|认可|实用)|担忧|争议|\b(?:critique|skeptical|difficult|hard to|confusing|fails|broken|too high|barriers?|flaws?|complaints?|terrible|awful|disappointing|thanks for nothing)\b/i;
+const NEGATED_PRAISE_RE =
+  /\b(?:not|never|don['’]t|doesn['’]t|didn['’]t) (?:(?:a|an|the|very|that|really|so) ){0,2}(?:good|great|best|helpful|useful|recommend(?:ed)?|appreciate|like|love|support|clear|excellent)\b/i;
 const POSITIVE_RE =
-  /赞赏|认可|肯定|支持|清晰|少见|推荐|收获|惊艳|扎实|实用|喜欢|好文|启发|共鸣|值得|顺畅|great|excellent|clear|helpful|impressive|love|solid|insightful|best|valuable|appreciate|useful|good/i;
+  /赞赏|认可|肯定|支持|清晰|少见|推荐|收获|惊艳|扎实|实用|喜欢|好文|启发|共鸣|值得|顺畅|感谢|\b(?:great|excellent|clear|helpful|impressive|loved?|solid|insightful|best|valuable|appreciate|useful|good)\b/i;
+const THANKS_RE =
+  /\b(?:thanks|thank you)\s+(?:to\s+)?(?:(?:our\s+host\s+)?@(\w+)(?=,?\s+for\b)|our\s+host\s+@(\w+)|for\s+(?:hosting|helping|sharing|organizing|supporting)\b)/i;
 const NEUTRAL_RE =
   /如何|怎么|请问|是否|建议|探讨|延伸|对比|询问|好奇|清单|如果|若把|how to|question|curious|suggest|explore|compare|extend|what if/i;
 
@@ -54,12 +58,18 @@ const EMPTY_LIVE_SUMMARY: EchoLiveSummary = {
 
 export function isCheckinNoise(text: string, stance?: EchoStance): boolean {
   if (stance) return false;
-  const stripped = text
-    .replace(/https?:\/\/\S+/gi, " ")
-    .replace(/@[\w.-]+/g, " ")
-    .replace(/[\p{P}\p{S}\s]+/gu, "")
-    .trim();
+  const plain = text.replace(/https?:\/\/\S+/gi, " ");
+  const words = plain.replace(/@[\w.-]+/g, " ");
+  const stripped = words.replace(/[\p{P}\p{S}\s]+/gu, "");
   if (stripped.length === 0) return true;
+  if (
+    (plain.match(/@[\w.-]+/g)?.length ?? 0) >= 3 &&
+    /^\w{1,16}$/.test(stripped) &&
+    !POSITIVE_RE.test(words) &&
+    !NEGATIVE_RE.test(words) &&
+    !THANKS_RE.test(plain)
+  )
+    return true;
   return CHECKIN_NOISE_RE.test(stripped);
 }
 
@@ -84,21 +94,21 @@ function sourceKindOf(pf: string, hasPostReceipt: boolean): EchoAccountSourceKin
   return "public";
 }
 
-export function inferSentiment(text: string, stance?: EchoStance): EchoSentiment {
+export function inferSentiment(text: string, stance?: EchoStance, accounts?: ReadonlySet<string>): EchoSentiment {
   if (stance === "critique") return "negative";
-  const clean = text.trim();
-  if (clean && NEGATIVE_RE.test(clean)) return "negative";
-  if (stance === "question") {
-    return clean && POSITIVE_RE.test(clean) && !NEUTRAL_RE.test(clean) ? "positive" : "neutral";
-  }
-  if (stance === "extend") {
-    if (clean && POSITIVE_RE.test(clean) && !NEUTRAL_RE.test(clean)) return "positive";
-    return "neutral";
-  }
+  const plain = text.replace(/https?:\/\/\S+/gi, " ");
+  const clean = plain
+    .replace(/@[\w.-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (NEGATIVE_RE.test(clean) || NEGATED_PRAISE_RE.test(clean)) return "negative";
+  if (/\b(?:no thanks|thanks in advance|thanks\s*,?\s*(?:but|anyway))\b/i.test(clean)) return "neutral";
+  const thanks = THANKS_RE.exec(plain);
+  const recipient = (thanks?.[1] ?? thanks?.[2])?.toLowerCase();
+  if (thanks && (!recipient || !accounts?.size || accounts.has(recipient))) return "positive";
   if (stance === "support") return "positive";
-  if (clean && POSITIVE_RE.test(clean)) return "positive";
-  if (clean && NEUTRAL_RE.test(clean)) return "neutral";
-  return clean ? "positive" : "neutral";
+  if (stance === "question" || NEUTRAL_RE.test(clean)) return "neutral";
+  return POSITIVE_RE.test(clean) ? "positive" : "neutral";
 }
 
 export function sentimentOfMention(m: Pick<EchoMentionView, "title" | "quote" | "stance" | "sentiment">): EchoSentiment {
@@ -173,7 +183,7 @@ const DEFAULT_CLUSTER_COPY: Readonly<Record<EchoSentiment, { readonly title: str
 };
 
 function sentimentRank(s: EchoSentiment): number {
-  return s === "negative" ? 3 : s === "neutral" ? 2 : 1;
+  return s === "negative" ? 3 : s === "positive" ? 2 : 1;
 }
 
 export function deduplicateVoices(items: readonly EchoMentionView[]): {
@@ -183,7 +193,7 @@ export function deduplicateVoices(items: readonly EchoMentionView[]): {
   let skippedCount = 0;
   const byAuthor = new Map<string, EchoMentionView>();
   for (const m of items) {
-    if (isCheckinNoise(`${m.title} ${m.quote}`, m.stance)) {
+    if (isCheckinNoise(`${m.title} ${m.quote}`, m.via === "search" && !m.human ? undefined : m.stance)) {
       skippedCount += 1;
       continue;
     }
@@ -203,8 +213,7 @@ export function deduplicateVoices(items: readonly EchoMentionView[]): {
 }
 
 export function liveSummaryOf(mentions: readonly EchoMentionView[], explicitViewpoints?: readonly EchoViewpoint[]): EchoLiveSummary {
-  const pool = mentions.filter((m) => m.role !== "own");
-  const basePool = pool.length > 0 ? pool : mentions;
+  const basePool = mentions.filter((m) => m.role !== "own");
   if (basePool.length === 0) return EMPTY_LIVE_SUMMARY;
 
   const { voices: effective, skippedCount } = deduplicateVoices(basePool);
@@ -396,9 +405,27 @@ function inferHandleFromUrl(url: string): string {
   return "";
 }
 
+function tagsIn(text: string): string[] {
+  return [...text.matchAll(/(?:^|\s)#([\p{L}\p{N}_]{2,48})(?![\p{L}\p{N}_])/gu)].flatMap((m) => m[1] ?? []);
+}
+
+function recurringTags(posts: readonly EchoMentionView[]): Map<string, string> {
+  const once = new Set<string>();
+  const repeated = new Map<string, string>();
+  for (const post of posts) {
+    const tags = tagsIn(`${post.title} ${post.quote}`);
+    for (const tag of tags) {
+      const key = tag.toLowerCase();
+      if (tag.length >= 4 && once.has(key)) repeated.set(key, tag);
+    }
+    for (const tag of tags) once.add(tag.toLowerCase());
+  }
+  return repeated;
+}
+
 function topicKeyAndLabelOf(
   post: EchoMentionView,
-  _watchTitle: string,
+  tags: ReadonlyMap<string, string>,
   watchCat: string,
   watchTerms: readonly string[],
   selfNames: ReadonlySet<string>,
@@ -414,6 +441,13 @@ function topicKeyAndLabelOf(
   if (watchCat.trim() && !selfNames.has(watchCat.trim().toLowerCase())) {
     const c = watchCat.trim();
     return { key: `topic:${c.toLowerCase()}`, label: c };
+  }
+  for (const tag of tagsIn(`${post.title} ${post.quote}`)) {
+    if (!selfNames.has(tag.toLowerCase())) return { key: `topic:${tag.toLowerCase()}`, label: tag };
+  }
+  for (const token of hay.replace(/https?:\/\/\S+|@[\w.-]+/gi, " ").split(/[^\p{L}\p{N}_]+/u)) {
+    const tag = tags.get(token);
+    if (tag && !selfNames.has(token)) return { key: `topic:${token}`, label: tag };
   }
   const rawHeading = (post.title || post.quote).split(/[：:|｜—–\-.\n]/)[0]?.trim() ?? "";
   const heading = rawHeading && !selfNames.has(rawHeading.toLowerCase()) ? rawHeading : post.pf.toUpperCase();
@@ -498,6 +532,7 @@ export function deriveEchoFollowup(
     readonly accountKey: string;
     readonly cat: string;
     readonly terms: readonly string[];
+    readonly tags: ReadonlyMap<string, string>;
     readonly selfNames: ReadonlySet<string>;
     readonly explicitViewpoints: readonly EchoViewpoint[];
     readonly post: EchoMentionView;
@@ -511,6 +546,7 @@ export function deriveEchoFollowup(
 
   for (const w of watchReports.values()) {
     const ownPosts = w.confirmed.filter((m) => m.role === "own");
+    const tags = recurringTags(ownPosts);
     const selfHandles = new Set<string>(
       w.kind === "creator"
         ? w.handles.map((h) => normalizeHandle(h.handle)).filter(Boolean)
@@ -557,7 +593,7 @@ export function deriveEchoFollowup(
         authorHandle ||
         (w.kind === "creator" ? (samePlatform.length === 1 ? (samePlatform[0]?.handle ?? "") : "") : w.title);
       const linkedReplies = extPosts.filter(
-        (e) => e.replyTo === own.key || Boolean(own.url && `${e.title} ${e.quote} ${e.url}`.includes(own.url)),
+        (e) => e.replyTo === own.key || (w.kind === "event" && Boolean(own.url && `${e.title} ${e.quote} ${e.url}`.includes(own.url))),
       );
       const effectiveReplies = linkedReplies;
       const pKind = w.kind === "creator" ? profileKindOfRoleLabel(w.roleLabel) : "org";
@@ -576,6 +612,7 @@ export function deriveEchoFollowup(
         accountKey: resolvedAccKey,
         cat,
         terms: w.terms,
+        tags,
         selfNames,
         explicitViewpoints: explicitVps,
         post: own,
@@ -649,7 +686,7 @@ export function deriveEchoFollowup(
     const accMed = accountBaselineMap.get(accountKey) ?? 0;
     const score = post.eng + Math.round((post.views ?? 0) * 0.02);
     const baselineMultiple = roundMultiple(score, accMed);
-    const { key: topicKey, label: topicLabel } = topicKeyAndLabelOf(post, ownerTitle, cat, terms, selfNames);
+    const { key: topicKey, label: topicLabel } = topicKeyAndLabelOf(post, entry.tags, cat, terms, selfNames);
     const snaps: readonly EchoSnapPoint[] =
       post.snaps && post.snaps.length > 0
         ? post.snaps
@@ -733,16 +770,16 @@ export function deriveEchoFollowup(
     for (const r of c.replies) t.mentionsMap.set(r.key, r);
   }
 
+  const attributed = new Set(contents.flatMap((c) => c.replies.map((r) => r.key)));
   for (const w of watchReports.values()) {
-    const extOnly = w.confirmed.filter((m) => m.role !== "own");
+    const extOnly = w.confirmed.filter((m) => m.role !== "own" && !attributed.has(m.key));
     if (extOnly.length === 0) continue;
     const selfNameLower = w.title.trim().toLowerCase();
     const nonSelfTerm = w.terms.map((t) => t.trim()).find((t) => t.length >= 2 && t.toLowerCase() !== selfNameLower);
-    const fallbackLabel = w.kind === "event" && w.cat ? w.cat : (nonSelfTerm ?? "Community Discussion");
+    const fallbackLabel = w.kind === "event" ? w.cat || nonSelfTerm || "Community Discussion" : "Community Discussion";
     const label = cleanSnippet(fallbackLabel, 28);
     const key = `topic:${label.toLowerCase()}`;
-    const matchedExisting = [...topicMap.values()].find((tp) => extOnly.some((m) => tp.mentionsMap.has(m.key)));
-    const bucket = matchedExisting ?? ensureTopic(key, label);
+    const bucket = ensureTopic(w.kind === "creator" ? `topic:discussion:${w.id}` : key, label);
     for (const m of extOnly) bucket.mentionsMap.set(m.key, m);
     if (w.kind === "event" && w.viewpoints.length > 0 && bucket.explicitViewpoints.length === 0) {
       bucket.explicitViewpoints.push(...w.viewpoints);

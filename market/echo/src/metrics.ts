@@ -367,7 +367,7 @@ function inferLocalStance(text: string): EchoStance {
   if (/延伸|反思|对比|精读|播客|拆解|视角|reflect|compare|essay/.test(lower)) {
     return "extend";
   }
-  return "support";
+  return inferSentiment(text) === "positive" ? "support" : "extend";
 }
 
 export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentionView[] {
@@ -389,6 +389,14 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
   const grouped = new Map<string, Item<MentionBody>[]>();
   for (const m of ctx.mentions) {
     if (m.body.kind === "repost") continue;
+    if (
+      m.body.pf === "x" &&
+      m.body.via === "search" &&
+      !m.body.kind &&
+      !judgeByKey.has(m.key) &&
+      /^\s*RT\s+@[a-z0-9_]+:/i.test(m.body.quote || m.body.title || "")
+    )
+      continue;
     const matchesTarget = m.body.of === targetId || (m.body.targets?.includes(targetId) ?? false);
     if (!matchesTarget) continue;
     const list = grouped.get(m.key) ?? [];
@@ -490,10 +498,14 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
     const stance = judge?.body.stance ?? primary.body.stance;
     const step = judge?.body.step ?? primary.body.step;
     const topic = judge?.body.topic ?? primary.body.topic;
-    const replyTo = judge?.body.replyTo ?? primary.body.replyTo;
+    const autoX = primary.body.pf === "x" && primary.body.via === "search";
+    const replyTo = judge?.body.replyTo ?? (autoX && primary.body.kind !== "reply" ? undefined : primary.body.replyTo);
     const cleanTitle = (primary.body.title ?? "").trim();
     const cleanQuote = (primary.body.quote ?? "").trim();
-    const sentiment = inferSentiment(`${cleanTitle} ${cleanQuote}`, stance);
+    const manual = judge?.body.stance ?? (primary.body.via === "hand" ? primary.body.stance : undefined);
+    const sentiment = manual
+      ? sentimentForStance(manual)
+      : inferSentiment(`${cleanTitle} ${cleanQuote}`, autoX && stance === "support" ? undefined : stance, ownAccounts);
     const snapPoints: EchoSnapPoint[] = dedupSnaps.map((sn) => ({
       at: sn.at,
       eng: sumPairs(sn.n),
@@ -564,7 +576,7 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
       ...(judge ? { human: judge.body.v } : {}),
       verdict,
       ...(synStance ? { stance: synStance } : {}),
-      sentiment: inferSentiment(syn.quote, synStance),
+      sentiment: synStance ? sentimentForStance(synStance) : inferSentiment(syn.quote),
       ...(judge?.body.step ? { step: judge.body.step } : {}),
       ...(judge?.body.topic ? { topic: judge.body.topic } : {}),
       ...(judge?.body.replyTo ? { replyTo: judge.body.replyTo } : {}),
@@ -1040,6 +1052,10 @@ export function resolveEventStructure(
   return { steps, viewpoints, confirmed: normalizedConfirmed };
 }
 
+function sentimentForStance(stance: EchoStance) {
+  return stance === "support" ? "positive" : stance === "critique" ? "negative" : "neutral";
+}
+
 export function creatorWorksAndDualOf(
   confirmed: readonly EchoMentionView[],
   zone: number,
@@ -1054,22 +1070,22 @@ export function creatorWorksAndDualOf(
   const normalized = confirmed.map((m) => (m.post?.credited && m.role !== "own" ? { ...m, role: "own" as const } : m));
   const isWork = (m: EchoMentionView) => m.role === "own" && m.post?.credited !== false;
   const owns = normalized.filter(isWork).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
-  const ownKeys = new Set(owns.map((o) => o.key));
-  const ownsAsc = [...owns].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  const ownByKey = new Map(owns.map((o) => [o.key, o]));
 
-  const resolved = normalized.map((m) => {
+  const resolved = normalized.map<EchoMentionView>((m) => {
     if (m.role === "own") return m;
-    if (m.replyTo && ownKeys.has(m.replyTo)) return m;
-    const hay = `${m.title} ${m.quote} ${m.url}`.toLowerCase();
-    const byUrl = ownsAsc.find((o) => o.url && hay.includes(o.url.toLowerCase()));
-    if (byUrl) return { ...m, replyTo: byUrl.key };
-    const mAt = m.at;
-    if (mAt !== undefined) {
-      const prior = [...ownsAsc].reverse().find((o) => o.at !== undefined && o.at <= mAt && mAt - o.at <= 30 * DAY);
-      if (prior) return { ...m, replyTo: prior.key };
+    const parent = m.replyTo ? ownByKey.get(m.replyTo) : undefined;
+    if (parent && (m.human || m.via === "hand")) return m;
+    const precedes = (post: EchoMentionView) => post.at === undefined || m.at === undefined || post.at <= m.at;
+    if (parent && precedes(parent) && (m.pf === parent.pf || (m.pf !== "x" && parent.pf !== "x"))) return m;
+    for (const [url] of `${m.title} ${m.quote}`.matchAll(/https?:\/\/[^\s<>"']+/gi)) {
+      const cited = parseUrlLocally(url);
+      const post = cited && ownByKey.get(cited.key);
+      if (post && precedes(post)) return { ...m, replyTo: post.key };
     }
-    const fallbackOwn = owns[0]?.key;
-    return fallbackOwn ? { ...m, replyTo: fallbackOwn } : m;
+    if (!m.replyTo) return m;
+    const { replyTo: _unsupported, ...rest } = m;
+    return rest;
   });
 
   const externalPosts = resolved.filter((m) => m.role !== "own");
