@@ -309,6 +309,7 @@ interface ActiveTurn {
   styledArticle?: string;
   garden?: GardenTurn;
   previewSocket?: number;
+  heldWorkspace?: SandboxBackend;
   memoryQueries?: Map<string, Record<string, unknown>>;
   readonly source: QueuedTurn;
   readonly jobId: string;
@@ -2544,8 +2545,9 @@ export class AgentRunner {
 
   private async prepareJobSandbox(
     job: AgentJobRow,
-    signal: AbortSignal,
+    turn: ActiveTurn,
   ): Promise<{ readonly fallbackFork?: { readonly conversationId: number; readonly entryId: number } }> {
+    const { signal } = turn.controller;
     const { sandbox } = this.cloudComputer();
     const timeoutMs = this.readSandboxTimeoutMs();
     const bootstrap = this.pendingBootstraps.get(job.id);
@@ -2569,10 +2571,14 @@ export class AgentRunner {
         fallbackFork = resolved.fallbackFork;
         await this.importSandboxWorkspace(sandbox, job, resolved.archive, timeoutMs, signal, undefined);
         importedArchive = true;
-      } else if (sandbox.ensureSession) {
-        await sandbox.ensureSession(job.id, timeoutMs, signal);
-        sandbox.releaseSession?.(job.id);
       }
+    }
+
+    const hold = turn.source.admittedSocket !== undefined;
+    if (sandbox.ensureSession && (hold || (!hasLive && !importedArchive))) {
+      await sandbox.ensureSession(job.id, timeoutMs, signal);
+      if (hold) turn.heldWorkspace = sandbox;
+      else sandbox.releaseSession?.(job.id);
     }
 
     const extraFiles: SandboxStagedFile[] = [];
@@ -4653,7 +4659,7 @@ export class AgentRunner {
 
       let prepRes: { readonly fallbackFork?: { readonly conversationId: number; readonly entryId: number } } = {};
       try {
-        prepRes = await this.prepareJobSandbox(this.store.getJob(job.id) ?? job, activeTurn.controller.signal);
+        prepRes = await this.prepareJobSandbox(this.store.getJob(job.id) ?? job, activeTurn);
       } catch (err) {
         const connectionTimeout = err instanceof Error && /^sandbox timed out after \d+ms$/.test(err.message);
         const currentForRetry = this.store.getJob(job.id) ?? job;
@@ -5021,7 +5027,7 @@ export class AgentRunner {
               changedMaterials = fresh.changes;
               rewritten = true;
               latestJob = this.store.getJob(job.id) ?? refreshedJob;
-              await this.prepareJobSandbox(latestJob, activeTurn.controller.signal);
+              await this.prepareJobSandbox(latestJob, activeTurn);
               conv = await this.ensureJobConversation(harness, latestJob, foreground, undefined, changedMaterials);
               activeTurn.conv = conv;
               await attachObservation(conv);
@@ -5257,6 +5263,7 @@ export class AgentRunner {
       notifyComplete("failed");
     } finally {
       clearTimeout(wallTimer);
+      activeTurn.heldWorkspace?.releaseSession?.(job.id);
       this.clearLiveDraft(job.id);
     }
   }
