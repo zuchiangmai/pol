@@ -2,8 +2,9 @@ import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { hashCommandInput } from "@pol/app-kit";
 import { SvcFailure } from "@pol/svc-kit";
+import { eligiblePrompt } from "./personal-facts.ts";
 import type { AgentMemoryRow, AgentStore } from "./store.ts";
-import { taskProject } from "./turn-context.ts";
+import { privateTurn, taskProject } from "./turn-context.ts";
 
 const topics = { habit: "Work habits", person: "People", goal: "Long-term goals", preference: "Preferences" };
 export type ObservationKind = keyof typeof topics;
@@ -121,7 +122,7 @@ export class ObservationStore {
         where j.id=? and e.seq=? and e.kind in ('user','steer') and j.city=? and j.owner_did=? and j.asker=? and j.bot_id=?
         and j.cap_cid is null and j.holder_did is null and j.queued_routine=0`)
         .get(job, seq, city, owner, owner, bot);
-      if (!source || (taskProject(String(source.client_id)).projectId ?? "") !== project) return;
+      if (!source || !privateTurn(String(source.client_id)) || (taskProject(String(source.client_id)).projectId ?? "") !== project) return;
       const accepted = this.db
         .prepare(`insert into agent_observation_turns values(?,?)
         on conflict(job) do update set seq=excluded.seq where excluded.seq>seq`)
@@ -191,7 +192,7 @@ export class ObservationStore {
 
   edit(city: string, owner: string, bot: string, id: string, value: string, now: number): AgentMemoryRow {
     const text = value.trim();
-    if (!valid(text)) throw new SvcFailure("bad", "Choose one short observation.");
+    if (!valid(text) || !eligiblePrompt(text)) throw new SvcFailure("bad", "Choose one short observation.");
     return this.store.transaction(() => {
       const row = this.db
         .prepare(`update or ignore agent_observations set text=?, fingerprint=?, pinned=1, updated_at=?

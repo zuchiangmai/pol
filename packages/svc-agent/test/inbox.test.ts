@@ -2367,14 +2367,24 @@ test("a project summary is scoped to the current owner request, outside Home, me
 });
 
 test("group replies share neither a workspace nor a timeline with direct messages", async () => {
-  const { provider, runner, store, userTurns, toolCounts } = mount(workspace(), () => ({ text: "A group reply" }));
+  const { provider, runner, store, userTurns, toolCounts, systems } = mount(workspace(), () => ({ text: "A group reply" }));
   const owner = { asker, to: city };
   const input = { bot: "writer", continueBot: false, ask: "Room only", id: "dmr_" + "1".repeat(24) + "_" + "2".repeat(24) + "_0" };
+  const scope = { city, owner: asker, bot: "writer", project: "" };
+  const marker = "I prefer a written agenda.";
+  const seed = store.createJob({ city, asker, bot: scope.bot, ask: marker, slot: "main", think: false, now: 1 }).job;
+  store.observations.record(scope, { job: seed.id, seq: 1, revision: "", now: 1, facts: [{ kind: "habit", text: marker }], forget: [] });
+  const queued = vi.spyOn(store.reflections, "enqueue");
+  store.saveMemory({ city, owner: asker, bot: scope.bot, kind: "article", origin: "owner", text: "Open with a question.", now: 1 });
+  const beforeGroup = runner.list(asker);
   const { job } = await provider.call("start", input, owner);
   await runner.drain();
   if (typeof job !== "string") throw Error();
   expect(store.getBotHead(city, asker, "writer")).toBeUndefined();
-  expect(runner.list(asker)).toEqual([]);
+  expect(runner.list(asker)).toEqual(beforeGroup);
+  expect(userTurns.flat().join(" ")).not.toContain(marker);
+  expect(systems.join(" ")).not.toContain("Open with a question.");
+  expect(queued).not.toHaveBeenCalled();
   expect(await provider.call("start", input, owner)).toMatchObject({ job });
   expect(toolCounts).toEqual([1]);
   await expect(provider.call("start", { ...input, continueBot: true }, owner)).rejects.toThrow();
@@ -2384,9 +2394,11 @@ test("group replies share neither a workspace nor a timeline with direct message
   await provider.call("start", { bot: "writer", continueBot: true, ask: "Private question" }, owner);
   await runner.drain();
   expect(userTurns.at(-1)?.join(" ")).not.toContain("Room only");
+  expect(userTurns.at(-1)?.join(" ")).toContain(marker);
   const before = store.getBotHead(city, asker, "writer");
   await provider.call("start", { ...input, id: input.id.replace(/0$/, "1"), ask: "Another room" }, owner);
   await runner.drain();
   expect(userTurns.at(-1)?.join(" ")).not.toMatch(/Private question|Room only/);
+  expect(userTurns.at(-1)?.join(" ")).not.toContain(marker);
   expect(store.getBotHead(city, asker, "writer")).toEqual(before);
 });

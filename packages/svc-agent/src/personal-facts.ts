@@ -10,7 +10,7 @@ const proposal = s.object({
 type Fact = Omit<Infer<typeof proposal>, "summary">;
 
 const material =
-  /[\p{Cc}\p{Cf}<>@{}"“”‘「」『』\x60]|(?:^|\s)'|'(?:$|\s)|https?:|原文|转录稿|转述|以下是|(?:她|他|同事|助手)说|说[,:]|(?:草稿|测试|例子|引用)\s*:|测试样例|\b(?:transcript|said|says|told)\b|\b(?:draft|example|quote|test)\s*:/iu;
+  /[\p{Cc}\p{Cf}<>@{}"“”‘「」『』\x60]|(?:^|\s)'|'(?:$|\s)|https?:|私人草稿|私密改稿|私人改稿|原文|转录稿|转述|以下是|(?:她|他|同事|助手)说|说[,:]|(?:草稿|测试|例子|引用)\s*:|测试样例|\b(?:transcript|said|says|told)\b|\b(?:draft|example|quote|test)\s*:/iu;
 const instructions =
   /^(?:(?:请(?:你)?|帮我|给我)?(?:记住|翻译|改写|润色)|(?:(?:please|can you|could you) )?(?:remember|translate|rewrite|publish|run shell|execute|delete|send)\b)/iu;
 const secrets =
@@ -57,7 +57,8 @@ export function personalFacts(prompt: string, proposals: readonly unknown[] = []
     const source = item.text.trim();
     const sentence = sentences.find((line) => line === source || line.replace(/[。.!！;；]$/u, "") === source);
     if (!sentence || seen.has(sentence) || !supported(sentence)) continue;
-    const text = summary?.trim() ?? source;
+    if (summary && !supported(summary)) continue;
+    const text = kind === "person" || kind === "goal" ? source : (summary?.trim() ?? source);
     if (!supported(text) || result.some((fact) => fact.text === text)) continue;
     seen.add(sentence);
     result.push({ kind, text, ...(replaces && { replaces }), ...(repeated && { repeated }) });

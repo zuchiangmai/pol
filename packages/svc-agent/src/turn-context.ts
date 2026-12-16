@@ -22,6 +22,10 @@ const progress = s.object({
   draft: s.string(160),
 });
 
+export function privateTurn(clientId?: string) {
+  return !clientId?.startsWith("dmr_") && !clientId?.startsWith("handoff_");
+}
+
 export function projectId(clientId?: string) {
   return /^dmp_([a-f0-9]{24})_[a-f0-9]{64}$/.exec(clientId ?? "")?.[1];
 }
