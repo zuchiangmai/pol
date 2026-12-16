@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -23,6 +23,7 @@ async function serve() {
   const cfg = Config({});
   const { meter } = memoryQuota(() => 20_000).register(agentMeter(cfg));
   const writes: string[] = [];
+  const prompts: string[] = [];
   let step = 0;
   const { provider, runner, proactive } = agentProvider({
     config: cfg,
@@ -60,6 +61,7 @@ async function serve() {
       provider: "Mock",
       model: "mock-trace",
       async chat(req) {
+        prompts.push(JSON.stringify(req.messages));
         step++;
         if (step === 1) {
           return {
@@ -123,7 +125,7 @@ async function serve() {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     rmSync(dir, { recursive: true, force: true });
   });
-  return { host: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, keyFile, writes, proactive };
+  return { host: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, keyFile, writes, prompts, proactive, dir };
 }
 
 async function capture(argv: string[], answers: string[] = []) {
@@ -175,6 +177,34 @@ test("pol host-agent --trace leaves a paused write waiting when the terminal ans
   expect(run.out).toMatch(/state=waiting_approval/);
   expect(run.out).toContain("approval required: call=w1 tool=post_note");
   expect(writes).toEqual([]);
+});
+
+test("pol host-agent --profile and --note reach the model for this turn only and the trace shows only their size", async () => {
+  const { host, keyFile, prompts, dir } = await serve();
+  const profile = "Writes in a warm voice 喜欢温暖的语气";
+  const run = await capture(
+    [
+      "--trace",
+      "post it",
+      "--host",
+      host,
+      "--key-file",
+      keyFile,
+      "--interval",
+      "50",
+      "--profile",
+      profile,
+      "--note",
+      "Night market moved to Friday",
+    ],
+    [""],
+  );
+  expect(run.code, run.err).toBe(0);
+  expect(run.out).toContain(`◆ memory injected role=user ids= ephemeral profile=${profile.length}chars notes=1 (RAM only)`);
+  expect(run.out).not.toContain(profile);
+  expect(prompts[0]).toContain(profile);
+  expect(prompts[0]).toContain("Night market moved to Friday");
+  expect(readFileSync(agentDbPath(dir)).toString("utf8")).not.toContain(profile);
 });
 
 test("pol host-agent items lists the city's shared work and item claims it at a version, once", async () => {

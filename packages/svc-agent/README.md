@@ -84,6 +84,10 @@ Coordinators schedule checks with `routine-save` on bot `city-default`. Before e
 
 From the terminal, `pol host-agent items --scope city` lists the items, and `pol host-agent item --item <id> --action claim --version <n>` claims one. Then `pol host-agent start --scope city --item <id> --ask <prompt> --trace` drafts it. In Demos, the 「城邦」 view shows the one item to handle first, with 现在做, 稍后提醒 and 不用了.
 
+### Personal memory
+
+Any resident can run their own assistant with `scope: "self"`, paid from their own AI allowance. No one else can read, list, steer or stop their jobs. A person's memory lives on their devices, in the Demos `demos/memory` table, sealed in `me/box`. The host never stores it. For one message, the device can send a profile of up to 2,000 characters as `ephemeralProfile`, built from the entries in the task's category that are set to attach, plus up to 20 notes the person chose as `ephemeralNotes`. The engine adds both to that turn as a `user` message and records only their size, as a `memory` event. It drops them when the job ends, and never writes them to `agent.sqlite` or a cloud computer. `pol host-agent start --profile <text> --note <text>` does the same from a terminal. A personal job, with its events, inbox, write steps and checkpoints, is deleted 7 days after its last change. The host checks for expired jobs every hour.
+
 ### Code Mode and helpers
 
 Both are off by default. Set `codeMode` to give the assistant a `run_code` tool. It runs a short JavaScript program in an in-process QuickJS-WASM isolate. The program can call only the tools whose effect is `read`, as `await tools.<name>(args)`. Each call still goes through the same policy checks as a direct call. The isolate has no network, files, process or environment. It is stopped after `codeModeTimeoutMs` (5 seconds by default) or at 32 MiB of memory. A question that joins several plugins takes one step and borrows no cloud computer.

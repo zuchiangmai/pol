@@ -80,6 +80,20 @@ async function setup() {
           useMinute={hookOf(100)}
           useCalendar={hookOf(null)}
           useCityDesk={hookOf({ busy: false, items: [] })}
+          usePersonal={hookOf({
+            synced: true,
+            busy: false,
+            profile: [],
+            notes: [],
+            conflicts: [],
+            hotChars: 0,
+            hotLimit: 2000,
+            category: "general",
+            attached: [],
+            removed: [],
+            attachedNotes: [],
+            reminders: [],
+          })}
           useMaterials={hookOf(new Map())}
           renderSlot={() => null}
           t={(key) => key}
@@ -91,6 +105,16 @@ async function setup() {
           cityJob={send}
           cityRevise={send}
           cityConfirm={send}
+          personalMemory={send}
+          personalRemember={send}
+          personalForget={send}
+          personalResolve={send}
+          personalRecall={send}
+          personalTurn={send}
+          personalAsk={send}
+          personalJob={send}
+          personalConfirm={send}
+          personalReminders={send}
           previewGarden={send}
           saveGarden={send}
           open={send}

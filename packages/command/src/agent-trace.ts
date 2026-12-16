@@ -16,6 +16,12 @@ const text = (value: unknown) => (typeof value === "string" ? value : value === 
 
 const count = (value: unknown) => (typeof value === "number" || typeof value === "bigint" ? Number(value) : 0);
 
+function ephemeralNote(raw: unknown): string {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return "";
+  const fields = raw as Fields;
+  return ` ephemeral profile=${count(fields.profileChars)}chars notes=${count(fields.notes)} (RAM only)`;
+}
+
 export function formatTraceEvent(ev: ValueMap): string {
   const seq = `#${count(ev.seq)}`;
   const kind = String(ev.kind ?? "");
@@ -26,7 +32,7 @@ export function formatTraceEvent(ev: ValueMap): string {
     case "steer":
       return `${seq} › steer: ${text(data.text)}`;
     case "memory":
-      return `${seq} ◆ memory injected role=${text(data.role)} ids=${Array.isArray(data.ids) ? data.ids.join(",") : ""}`;
+      return `${seq} ◆ memory injected role=${text(data.role)} ids=${Array.isArray(data.ids) ? data.ids.join(",") : ""}${ephemeralNote(data.ephemeral)}`;
     case "assistant":
       return `${seq} ◇ assistant: ${text(data.text) || "(tool calls only)"}`;
     case "tool_call":

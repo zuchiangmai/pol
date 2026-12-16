@@ -35,8 +35,11 @@ import {
   isAdoptTarget,
   MEMORY_KINDS,
 } from "./model.ts";
+import type { PersonalDesk } from "./personal-desk.ts";
 import { recoveryFor } from "./recovery.ts";
 import type { MessageHit } from "./search.ts";
+
+const ok = <T>(data: T): ActionOutcome<T> => ({ ok: true, data });
 
 function cmd<A = Record<never, never>, R = never>(spec: {
   readonly doc: string;
@@ -181,6 +184,7 @@ export interface RunPluginActionResult {
 export interface DemosCommandOps extends GardenActions {
   ensureReady(): Promise<void>;
   readonly cityDesk: CityDesk;
+  readonly personal: PersonalDesk;
   snapshot(): DemosSnapshot;
   search(query: string, bot?: string): readonly MessageHit[];
   listPlugins(): Promise<readonly AppCommandSummary[]>;
@@ -479,6 +483,48 @@ const cityJobSchema = s.object({
 
 const cityJobArg = s.doc(s.text(120), "City job identifier from cityItems or cityItem");
 
+const memoryEntrySchema = s.object({
+  id: s.string(),
+  shelf: s.oneOf("profile", "note"),
+  category: s.string(),
+  text: s.string(),
+  autoAttach: s.boolean(),
+  version: s.int(),
+  updatedAt: s.int(),
+  edit: s.string(),
+});
+
+const memoryConflictSchema = s.object({
+  id: s.string(),
+  edit: s.string(),
+  category: s.string(),
+  text: s.string(),
+  autoAttach: s.boolean(),
+  updatedAt: s.int(),
+});
+
+const personalTurnSchema = s.object({
+  category: s.string(),
+  attached: s.array(memoryEntrySchema, 200),
+  removed: s.array(s.string(), 200),
+  notes: s.array(memoryEntrySchema, 20),
+  profileChars: s.int(),
+});
+
+const personalJobSchema = s.object({
+  job: s.string(),
+  state: s.string(),
+  text: s.optional(s.string()),
+  error: s.optional(s.string()),
+  pending: s.optional(s.object({ callId: s.string(), tool: s.string(), input: s.string() })),
+});
+
+const reminderSchema = s.object({ id: s.string(), title: s.string(), state: s.string(), remindAt: s.optional(s.int()) });
+
+const memoryCategoryArg = s.doc(s.text(32), "Category such as general, writing, events or personal-sensitive");
+
+const personalJobArg = s.doc(s.text(120), "Personal job identifier from personalAsk");
+
 export function demosCommands(ops: DemosCommandOps, now?: () => number) {
   const cacheOwner = () => {
     const { city, me, canManageCity } = ops.snapshot();
@@ -498,8 +544,208 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     if (!snap.canManageCity) return coordinatorForbiddenOutcome(messageKey);
     return undefined;
   };
+  const ensureSignedIn = (): ActionOutcome<never> | undefined => {
+    const snap = ops.snapshot();
+    return !snap.me || !snap.city ? signInRequiredOutcome() : undefined;
+  };
+  const turnView = () => {
+    const view = ops.personal.state.getSnapshot();
+    return {
+      category: view.category,
+      attached: [...view.attached],
+      removed: [...view.removed],
+      notes: [...view.attachedNotes],
+      profileChars: ops.personal.context().ephemeralProfile?.length ?? 0,
+    };
+  };
 
   const defs = {
+    personalMemory: cmd({
+      doc: "Show your private profile entries, cold notes, unresolved copies from other devices, and what the next message will attach. Read from this device's encrypted copy.",
+      effect: "read",
+      ret: s.object({
+        profile: s.array(memoryEntrySchema, 200),
+        notes: s.array(memoryEntrySchema, 5000),
+        conflicts: s.array(memoryConflictSchema, 200),
+        hotChars: s.int(),
+        hotLimit: s.int(),
+        turn: personalTurnSchema,
+      }),
+      async run() {
+        await ops.ensureReady();
+        const denied = ensureSignedIn();
+        if (denied) return denied;
+        await ops.personal.ready();
+        const view = ops.personal.state.getSnapshot();
+        return ok({
+          profile: [...view.profile],
+          notes: [...view.notes],
+          conflicts: [...view.conflicts],
+          hotChars: view.hotChars,
+          hotLimit: view.hotLimit,
+          turn: turnView(),
+        });
+      },
+    }),
+    personalRemember: cmd({
+      doc: "Save or edit a private memory entry, encrypted on your devices. Profile entries (2,000 characters in all) attach to messages by category; notes stay on the device until you attach one.",
+      effect: "write",
+      args: s.object({
+        id: s.optional(s.doc(s.text(80), "Entry to edit")),
+        shelf: s.doc(s.oneOf("profile", "note"), "profile attaches by category; note is searched and attached by hand"),
+        category: memoryCategoryArg,
+        text: s.doc(s.text(2000), "What to remember"),
+        autoAttach: s.optional(s.doc(s.boolean(), "Attach to messages in its category; off for sensitive entries")),
+      }),
+      ret: s.object({ entry: memoryEntrySchema, hotChars: s.int() }),
+      errs: {
+        invalid: "Your profile can hold {limit} characters and has {left} left. Shorten an entry or move it to notes.",
+        unavailable: "Personal memory needs this device's encrypted storage.",
+      },
+      async run(input) {
+        await ops.ensureReady();
+        const denied = ensureSignedIn();
+        if (denied) return denied;
+        return ops.personal.save(input);
+      },
+    }),
+    personalForget: cmd({
+      doc: "Delete a private memory entry from all your devices.",
+      effect: "write",
+      confirm: true,
+      args: s.object({ id: s.doc(s.text(80), "Entry to delete") }),
+      ret: s.object({ removed: s.boolean() }),
+      async run({ id }) {
+        await ops.ensureReady();
+        const denied = ensureSignedIn();
+        if (denied) return denied;
+        return ops.personal.forget(id);
+      },
+    }),
+    personalResolve: cmd({
+      doc: "Keep one copy of an entry that two devices changed at the same time; the other copy is dropped.",
+      effect: "write",
+      args: s.object({
+        id: s.doc(s.text(80), "Entry with copies"),
+        keep: s.doc(s.text(40), "Edit identifier of the copy to keep"),
+      }),
+      ret: s.object({ entry: memoryEntrySchema }),
+      async run(input) {
+        await ops.ensureReady();
+        const denied = ensureSignedIn();
+        if (denied) return denied;
+        return ops.personal.resolve(input);
+      },
+    }),
+    personalRecall: cmd({
+      doc: "Search your private notes on this device. Nothing is sent anywhere.",
+      effect: "read",
+      args: s.object({
+        query: s.doc(s.text(200), "Words to look for, in any language"),
+        limit: s.optional(s.doc(s.int(), "Most hits to return, 1-20")),
+      }),
+      ret: s.object({ hits: s.array(s.object({ note: memoryEntrySchema, score: s.number() }), 20) }),
+      async run({ query, limit }) {
+        await ops.ensureReady();
+        const denied = ensureSignedIn();
+        if (denied) return denied;
+        await ops.personal.ready();
+        const hits = ops.personal.search(query, Math.min(20, Math.max(1, limit ?? 8)));
+        return ok({ hits });
+      },
+    }),
+    personalTurn: cmd({
+      doc: "Choose what your next message carries: its category, profile entries to leave out, and notes to attach.",
+      effect: "write",
+      args: s.object({
+        category: s.optional(memoryCategoryArg),
+        detach: s.optional(s.doc(s.text(80), "Profile entry to leave out of the next message")),
+        restore: s.optional(s.doc(s.text(80), "Profile entry to put back")),
+        attachNote: s.optional(s.doc(s.text(80), "Note to attach to the next message")),
+        dropNote: s.optional(s.doc(s.text(80), "Note to take off the next message")),
+      }),
+      ret: personalTurnSchema,
+      async run(input) {
+        await ops.ensureReady();
+        const denied = ensureSignedIn();
+        if (denied) return denied;
+        await ops.personal.ready();
+        const changed = ops.personal.turn(input);
+        return changed.ok ? ok(turnView()) : changed;
+      },
+    }),
+    personalAsk: cmd({
+      doc: "Ask your own assistant. The attached profile entries and notes are used for this message only and never stored by the city.",
+      effect: "write",
+      args: s.object({
+        text: s.doc(s.text(4000), "What to ask"),
+        category: s.optional(memoryCategoryArg),
+      }),
+      ret: personalJobSchema,
+      errs: { unavailable: "Connect to the city assistant and try again." },
+      nextStep: "Run demos personalJob --job <job> to follow it.",
+      async run(input) {
+        await ops.ensureReady();
+        const denied = ensureSignedIn();
+        if (denied) return denied;
+        return ops.personal.ask(input);
+      },
+    }),
+    personalJob: cmd({
+      doc: "Open one of your own assistant's tasks.",
+      effect: "read",
+      args: s.object({ job: personalJobArg }),
+      ret: personalJobSchema,
+      async run({ job }) {
+        await ops.ensureReady();
+        const denied = ensureSignedIn();
+        if (denied) return denied;
+        return ops.personal.open(job);
+      },
+    }),
+    personalReply: cmd({
+      doc: "Reply to your own assistant's task, with the profile entries and notes chosen for this message.",
+      effect: "write",
+      args: s.object({ job: personalJobArg, text: s.doc(s.text(4000), "Your reply") }),
+      ret: personalJobSchema,
+      async run(input) {
+        await ops.ensureReady();
+        const denied = ensureSignedIn();
+        if (denied) return denied;
+        return ops.personal.reply(input);
+      },
+    }),
+    personalConfirm: cmd({
+      doc: "Confirm or decline the change your own assistant is waiting on.",
+      effect: "write",
+      confirm: true,
+      args: s.object({
+        job: personalJobArg,
+        callId: s.doc(s.text(120), "Pending call identifier from personalJob"),
+        allow: s.doc(s.boolean(), "Confirm (true) or decline (false)"),
+      }),
+      ret: personalJobSchema,
+      async run(input) {
+        await ops.ensureReady();
+        const denied = ensureSignedIn();
+        if (denied) return denied;
+        return ops.personal.confirm(input);
+      },
+    }),
+    personalReminders: cmd({
+      doc: "Show your own reminders that are due. Without sync, answers from this device's last copy.",
+      effect: "read",
+      args: s.object({ sync: s.optional(s.doc(s.boolean(), "Fetch your current reminders from the city first")) }),
+      ret: s.object({ reminders: s.array(reminderSchema, 100) }),
+      errs: { unavailable: "Connect to the city assistant and try again." },
+      async run({ sync }) {
+        await ops.ensureReady();
+        const denied = ensureSignedIn();
+        if (denied) return denied;
+        if (sync) return ops.personal.refreshReminders();
+        return { ok: true, data: { reminders: [...ops.personal.state.getSnapshot().reminders] } };
+      },
+    }),
     cityItems: cmd({
       doc: "List the city's shared work items that every coordinator sees, with the one to remind about first. Without sync, answers from this device's last copy.",
       effect: "read",

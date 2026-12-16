@@ -21,6 +21,7 @@ import type { HandoffTarget } from "./handoff.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
 import { useDraftReview } from "./learning-panel.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
+import { PersonalPane } from "./personal-memory.tsx";
 import { type DemosFace, type DemosProps, recapPath, recapSourceFor } from "./shared.ts";
 import { draftFor, draftOwner, personalLearning } from "./store.ts";
 import "@pol/ui-kit/kiln.css";
@@ -121,6 +122,7 @@ function Workspace(props: DemosProps): ReactNode {
 
   const signedIn = Boolean(snap.me) && snap.canManageCity;
   const desk = props.useCityDesk((s) => s);
+  const personal = props.usePersonal((s) => s);
   const [deskMode, setDeskMode] = useState<DeskMode>("self");
   const toggle = <DeskToggle mode={deskMode} waiting={desk.top !== undefined} onMode={setDeskMode} t={t} />;
   useDraftReview(snap.ready && signedIn && !snap.cityClosed ? learning : undefined, props.learning, props.onDraftReview);
@@ -366,6 +368,8 @@ function Workspace(props: DemosProps): ReactNode {
         <main className="dm-skeleton-wrap">
           <SectionSkeleton variant="cards" rows={2} label={title} />
         </main>
+      ) : snap.me && !snap.canManageCity ? (
+        <PersonalPane desk={personal} face={props} locked={snap.cityClosed} t={t} />
       ) : !signedIn ? (
         <main className="dm-guard-wrap">
           <EmptyState
@@ -381,6 +385,11 @@ function Workspace(props: DemosProps): ReactNode {
         <>
           {toggle}
           <CityDeskPane desk={desk} me={snap.me} locked={snap.cityClosed} face={props} t={t} />
+        </>
+      ) : deskMode === "memory" ? (
+        <>
+          {toggle}
+          <PersonalPane desk={personal} face={props} locked={snap.cityClosed} t={t} />
         </>
       ) : (
         <>

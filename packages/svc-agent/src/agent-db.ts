@@ -693,10 +693,16 @@ export class AgentDb {
       .map(writeOf);
   }
 
-  purgeExpiredJobs(): number {
+  purgeExpiredJobs(onExpired?: (job: { readonly id: string; readonly city: string; readonly ownerDid: string }) => void): number {
     return this.transaction(() => {
       const count = () => Number(this.db.prepare("select count(*) as n from jobs").get()?.n ?? 0);
       const before = count();
+      if (onExpired) {
+        const rows = this.db
+          .prepare("select id, city, owner_did from jobs where scope = 'self' and expires_at is not null and expires_at < ?")
+          .all(this.now());
+        for (const row of rows) onExpired({ id: String(row.id), city: String(row.city), ownerDid: String(row.owner_did) });
+      }
       this.db.prepare("delete from jobs where scope = 'self' and expires_at is not null and expires_at < ?").run(this.now());
       return before - count();
     });

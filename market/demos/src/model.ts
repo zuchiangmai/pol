@@ -5,6 +5,7 @@ import type { DemosCommands, EventReminderSettings } from "./commands.ts";
 import type { CalendarEntry } from "./event-calendar.ts";
 import type { GroupChat, GroupCommand } from "./group-chat.ts";
 import type { LearningAction, LearningView } from "./learning-types.ts";
+import type { PersonalDeskState } from "./personal-desk.ts";
 
 export type { AgentDeliverableKind, AgentRoleId };
 
@@ -1218,6 +1219,7 @@ export interface DemosModel extends Model {
     readonly searchStatus: Source<{ readonly revision: number; readonly syncing: boolean }>;
     readonly calendar: Source<readonly CalendarEntry[] | null>;
     readonly cityDesk: Source<CityDeskState>;
+    readonly personal: Source<PersonalDeskState>;
   };
   readonly commands: DemosCommands;
 }

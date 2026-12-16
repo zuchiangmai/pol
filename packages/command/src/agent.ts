@@ -19,8 +19,8 @@ interface AgentCliIo {
 }
 
 const AGENT_USAGE = `usage:
-  pol host-agent --trace <prompt> --host <url> [--scope <self|city>] [--item <id>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
-  pol host-agent start --host <url> --ask <prompt> [--scope <self|city>] [--item <id>] [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--think] [--max-steps <n>] [--watch] [--trace] [--json]
+  pol host-agent --trace <prompt> --host <url> [--scope <self|city>] [--item <id>] [--profile <text>] [--note <text>]... [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol host-agent start --host <url> --ask <prompt> [--scope <self|city>] [--item <id>] [--profile <text>] [--note <text>]... [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--think] [--max-steps <n>] [--watch] [--trace] [--json]
   pol host-agent get --host <url> --job <id> [--after <seq>] [--trace] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
   pol host-agent watch --host <url> --job <id> [--after <seq>] [--interval <ms>] [--trace] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
   pol host-agent approve --host <url> --job <id> --call <callId> (--allow | --deny) [--input <json>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
@@ -31,9 +31,10 @@ const AGENT_USAGE = `usage:
   pol host-agent item --host <url> --item <id> --action <claim|snooze|dismiss|reopen> --version <n> [--remind-at <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]`;
 
 const AGENT_SUB_USAGE: Readonly<Record<string, string>> = {
-  start: `Usage: pol host-agent start --host <url> --ask <prompt> [--scope <self|city>] [--item <id>] [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--think] [--max-steps <n>] [--watch] [--trace] [--interval <ms>] [--json]
+  start: `Usage: pol host-agent start --host <url> --ask <prompt> [--scope <self|city>] [--item <id>] [--profile <text>] [--note <text>]... [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--think] [--max-steps <n>] [--watch] [--trace] [--interval <ms>] [--json]
 
 Start a new host agent job. --scope runs the assistant (self: your own, city: the city's shared assistant, coordinators only).
+--profile and --note attach personal context to this turn only: the host keeps it in memory and never stores it.
 --trace watches the job and prints each step: injected memories, tool calls and arguments, raw output and what the model sees,
 cloud computer use, time to first token, tokens and cost. In a terminal it asks before approving a paused write.`,
   get: `Usage: pol host-agent get --host <url> --job <id> [--after <seq>] [--trace] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
@@ -343,6 +344,8 @@ export async function runAgentCli(
         trace: { type: "boolean" },
         scope: { type: "string" },
         item: { type: "string" },
+        profile: { type: "string" },
+        note: { type: "string", multiple: true },
         mode: { type: "string" },
         job: { type: "string" },
         after: { type: "string" },
@@ -536,6 +539,10 @@ export async function runAgentCli(
           ...(maxSteps !== undefined ? { maxSteps } : {}),
           ...(values.scope !== undefined ? { scope: values.scope } : values.trace === true ? { scope: "self" } : {}),
           ...(values.item !== undefined ? { itemId: values.item } : {}),
+          ...(values.profile !== undefined ? { ephemeralProfile: values.profile } : {}),
+          ...(values.note !== undefined && values.note.length > 0
+            ? { ephemeralNotes: values.note.map((text, i) => ({ id: `cli-${i + 1}`, text })) }
+            : {}),
         },
         callOpts,
       );

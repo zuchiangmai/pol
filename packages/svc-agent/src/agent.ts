@@ -109,6 +109,7 @@ export const inject = ["svc", "cities", "records", "quota"];
 
 const EGRESS_VALUES: readonly ExeEgressPolicy[] = ["integrations", "none", "all"];
 const AGENT_BLOB_SWEEP_MS = 3_600_000;
+const PERSONAL_JOB_SWEEP_MS = 3_600_000;
 const AGENT_BLOB_KEEP_MS = 7 * 86_400_000;
 
 function isExeEgressPolicy(value: unknown): value is ExeEgressPolicy {
@@ -496,6 +497,7 @@ export function agentProvider(opts: AgentProviderOptions): {
   readonly manuscripts: ManuscriptWriterScheduler;
   readonly engine: AiSdkEngine;
   readonly proactive: ProactiveEngine;
+  readonly purgeExpired: () => number;
 } {
   const readNow = opts.now ?? Date.now;
   const isCoordinator = (did: string): boolean => opts.is(did, "coordinator");
@@ -1491,7 +1493,16 @@ export function agentProvider(opts: AgentProviderOptions): {
     },
   };
 
-  return { provider: checked, runner, gate, routines, manuscripts, engine, proactive: cityRoutines };
+  const purgeExpired = () =>
+    agentDb.purgeExpiredJobs((job) => {
+      try {
+        opts.checkpoints?.deleteJob(job.city, job.ownerDid, job.id);
+      } catch (err) {
+        console.error("agent retention:", err);
+      }
+    });
+
+  return { provider: checked, runner, gate, routines, manuscripts, engine, proactive: cityRoutines, purgeExpired };
 }
 
 export function summarizeCityServices(services: Services | undefined, city: string, asker: string): readonly ServiceSummary[] {
@@ -1749,6 +1760,7 @@ export function apply(ctx: Context, config: Config): void {
     gate,
     manuscripts,
     proactive,
+    purgeExpired,
   } = agentProvider({
     config: {
       ...config,
@@ -1789,6 +1801,20 @@ export function apply(ctx: Context, config: Config): void {
 
   manuscripts.startTimer();
   proactive.startTimer();
+  ctx.effect(() => {
+    const sweep = () => {
+      try {
+        const removed = purgeExpired();
+        if (removed > 0) log.info("removed %d expired personal jobs", removed);
+      } catch (err) {
+        log.warn("could not remove expired personal jobs: %s", err instanceof Error ? err.message : String(err));
+      }
+    };
+    sweep();
+    const timer = setInterval(sweep, PERSONAL_JOB_SWEEP_MS);
+    timer.unref?.();
+    return () => clearInterval(timer);
+  }, "personal job retention");
   ctx.on("records/kept", (header) => {
     if (header.to === city) {
       manuscripts.notify(header.type);

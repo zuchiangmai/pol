@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import type { CityDeskAction, CityDeskState, CityItem, CityJobView } from "../city-desk.ts";
 import type { DemosFace, DemosTranslator } from "./shared.ts";
 
-export type DeskMode = "city" | "self";
+export type DeskMode = "city" | "self" | "memory";
 
 type DeskFace = Pick<DemosFace, "cityItems" | "cityItem" | "cityJob" | "cityRevise" | "cityConfirm">;
 
@@ -20,7 +20,7 @@ export function DeskToggle({
 }): ReactNode {
   return (
     <div className="dm-desk-toggle" role="tablist" aria-label={t("Workspace")}>
-      {(["city", "self"] as const).map((value) => (
+      {(["city", "self", "memory"] as const).map((value) => (
         <button
           key={value}
           type="button"
@@ -29,7 +29,7 @@ export function DeskToggle({
           data-active={mode === value || undefined}
           onClick={() => onMode(value)}
         >
-          {value === "city" ? t("City") : t("Mine")}
+          {value === "city" ? t("City") : value === "self" ? t("Mine") : t("My memory")}
           {value === "city" && waiting ? <span className="dm-desk-dot" role="img" aria-label={t("Needs attention")} /> : null}
         </button>
       ))}

@@ -20687,6 +20687,84 @@
     },
     {
       "s": "Open"
+    },
+    {
+      "s": "My memory"
+    },
+    {
+      "s": "Writing"
+    },
+    {
+      "s": "Events"
+    },
+    {
+      "s": "Private"
+    },
+    {
+      "s": "Leave out"
+    },
+    {
+      "s": "Your memory is encrypted on your devices. The city uses what you attach for one message and keeps none of it."
+    },
+    {
+      "s": "Reminders"
+    },
+    {
+      "s": "Ask your assistant"
+    },
+    {
+      "s": "Kind of task"
+    },
+    {
+      "s": "This message carries:"
+    },
+    {
+      "s": "This message carries nothing from your memory."
+    },
+    {
+      "s": "Attached to this message"
+    },
+    {
+      "s": "Put back"
+    },
+    {
+      "s": "Send"
+    },
+    {
+      "s": "Confirm"
+    },
+    {
+      "s": "Profile"
+    },
+    {
+      "s": "{used} of {limit} characters"
+    },
+    {
+      "s": "Changed on two devices. Keep which?"
+    },
+    {
+      "s": "Never attached"
+    },
+    {
+      "s": "Delete"
+    },
+    {
+      "s": "Notes"
+    },
+    {
+      "s": "Search your notes"
+    },
+    {
+      "s": "Attach"
+    },
+    {
+      "s": "Remember something"
+    },
+    {
+      "s": "Where"
+    },
+    {
+      "s": "Category"
     }
   ]
 }

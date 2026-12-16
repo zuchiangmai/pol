@@ -270,8 +270,10 @@ test("signed-out visitor sees Sign in to use Assistant. and a resident must be p
 
   frame.open("demos");
   const { box } = frame;
-  await vi.waitFor(() => expect(box.textContent).toContain("Only coordinators can use Assistant."));
+  await vi.waitFor(() => expect(box.textContent).toContain("The city uses what you attach for one message and keeps none of it."));
+  expect(box.textContent).not.toContain("Only coordinators can use Assistant.");
   expect(box.querySelector(".dm-capsule-input")).toBeNull();
+  expect(box.querySelector(".dm-dock")).toBeNull();
   residentDevice.as("did:zu:bob", ["coordinator"]);
   await residentDevice.settle();
   await vi.waitFor(() => expect(box.querySelector(".dm-capsule-input")).not.toBeNull());

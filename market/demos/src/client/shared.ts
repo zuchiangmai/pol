@@ -12,6 +12,7 @@ import type {
   DemosSnapshot,
   DemosTaskDetail,
 } from "../model.ts";
+import type { PersonalDeskState } from "../personal-desk.ts";
 import { parseEventJson } from "../turns.ts";
 import type { onDraftReview } from "./review-events.ts";
 import type { demosUiStore } from "./store.ts";
@@ -48,11 +49,22 @@ export interface DemosFace
     | "cityJob"
     | "cityRevise"
     | "cityConfirm"
+    | "personalMemory"
+    | "personalRemember"
+    | "personalForget"
+    | "personalResolve"
+    | "personalRecall"
+    | "personalTurn"
+    | "personalAsk"
+    | "personalJob"
+    | "personalConfirm"
+    | "personalReminders"
   > {
   readonly hooks: {
     readonly demos: Source<DemosSnapshot>;
     readonly calendar: Source<readonly CalendarEntry[] | null>;
     readonly cityDesk: Source<CityDeskState>;
+    readonly personal: Source<PersonalDeskState>;
     readonly minute: Source<number>;
     readonly materials: Source<EventMaterials>;
   };

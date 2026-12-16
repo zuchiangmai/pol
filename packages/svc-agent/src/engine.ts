@@ -392,7 +392,10 @@ export class AiSdkEngine implements AgentEngine {
 
   async say(jobId: string, msg: EngineMessage, mode: "steer" | "followup"): Promise<void> {
     const job = this.must(jobId);
-    if (msg.ephemeral) this.ephemeral.set(jobId, msg.ephemeral);
+    if (msg.ephemeral) {
+      this.ephemeral.set(jobId, msg.ephemeral);
+      this.frozen.delete(jobId);
+    }
     const body = JSON.stringify({ text: msg.text, asker: msg.askerDid });
     if (mode === "steer" && ACTIVE.includes(job.state)) {
       this.db.pushInbox(jobId, "steer", msg.askerDid, body);
@@ -449,6 +452,7 @@ export class AiSdkEngine implements AgentEngine {
     this.live.get(jobId)?.ctl.abort();
     const moved = this.db.moveJob(jobId, ACTIVE, "stopped", { pendingJson: null });
     if (!moved.ok) return;
+    this.forget(jobId);
     this.event(jobId, "stopped", { reason });
     await this.settleVm(jobId);
   }
@@ -599,6 +603,7 @@ export class AiSdkEngine implements AgentEngine {
         const events = this.db.eventsAfter(jobId);
         if (stepsSinceAsk(events) >= this.deps.maxSteps()) {
           await this.settleVm(jobId);
+          this.forget(jobId);
           if (this.db.moveJob(jobId, ["running"], "stopped").ok) this.event(jobId, "stopped", { reason: "step limit reached" });
           return;
         }
@@ -607,16 +612,27 @@ export class AiSdkEngine implements AgentEngine {
         if (outcome.calls.length > 0) continue;
         if (this.takeFollowups(jobId)) continue;
         await this.settleVm(jobId);
+        this.forget(jobId);
         if (this.db.moveJob(jobId, ["running"], "done").ok) this.event(jobId, "done", { text: outcome.text });
         return;
       }
     } catch (err) {
       if (isAbort(err, signal)) return;
       await this.settleVm(jobId);
+      this.forget(jobId);
       if (this.db.moveJob(jobId, ["running"], "failed", { pendingJson: null }).ok) {
         this.event(jobId, "error", { message: errorText(err) });
       }
     }
+  }
+
+  private forget(jobId: string) {
+    this.ephemeral.delete(jobId);
+    this.frozen.delete(jobId);
+  }
+
+  holdsEphemeral(jobId: string): boolean {
+    return this.ephemeral.has(jobId) || this.frozen.has(jobId);
   }
 
   private takeSteers(jobId: string) {
@@ -655,7 +671,15 @@ export class AiSdkEngine implements AgentEngine {
     if (ephemeral?.notes?.length) blocks.push(`Their notes:\n${ephemeral.notes.map((note) => `- ${note.text}`).join("\n")}`);
     const text = blocks.length > 0 ? `<recalled-memory>\n${MEMORY_NOTE}\n\n${blocks.join("\n\n")}\n</recalled-memory>` : "";
     this.frozen.set(job.id, text);
-    if (ids.length > 0 && !events.some((ev) => ev.kind === "memory")) this.event(job.id, "memory", { ids, role: "user" });
+    const asked = events.findLastIndex((ev) => ev.kind === "user");
+    const noted = events.slice(asked + 1).some((ev) => ev.kind === "memory");
+    if ((ids.length > 0 || ephemeral) && !noted) {
+      this.event(job.id, "memory", {
+        ids,
+        role: "user",
+        ...(ephemeral ? { ephemeral: { profileChars: ephemeral.profile?.length ?? 0, notes: ephemeral.notes?.length ?? 0 } } : {}),
+      });
+    }
     return text;
   }
 

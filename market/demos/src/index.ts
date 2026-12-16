@@ -6,7 +6,7 @@ export { types } from "./types.ts";
 export const name = "demos";
 export const inject = {
   required: [...PAGE_SERVICES, "data", "random"],
-  optional: ["svc.agent", "commandBus", "domain.events", "domain.post"],
+  optional: ["svc.agent", "commandBus", "domain.events", "domain.post", "pod"],
 } as const;
 
 export const grants: Grants = {
@@ -19,6 +19,7 @@ export const grants: Grants = {
       "demos/deleted-tasks",
       "demos/local-receipts",
       "demos/memories",
+      "demos/memory",
       "demos/routines",
       "post/draft",
     ],
@@ -29,6 +30,7 @@ export const grants: Grants = {
       "demos/deleted-tasks",
       "demos/local-receipts",
       "demos/memories",
+      "demos/memory",
       "demos/routines",
       "post/draft",
     ],

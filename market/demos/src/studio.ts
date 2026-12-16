@@ -75,6 +75,7 @@ import {
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
+import { personalDesk } from "./personal-desk.ts";
 import { canContinueProject, projectContext, recentProjectJobs, selectedProject } from "./project-context.ts";
 import { canReceiveInPost, childDrafts, sameArticle, verifiedArticle } from "./recap-delivery.ts";
 import { recoveryFor } from "./recovery.ts";
@@ -1575,6 +1576,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   const calendar = eventSource(ctx);
   const desk = cityDesk(ctx);
+  const personal = personalDesk(ctx);
   const turnSettings = async (
     bot: string,
     owner: string,
@@ -3188,6 +3190,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     {
       ensureReady,
       cityDesk: desk,
+      personal,
       ...gardenActions(
         ctx,
         () => state.getSnapshot(),
@@ -3242,7 +3245,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   );
 
   return {
-    sources: { state, searchStatus, calendar, cityDesk: desk.state },
+    sources: { state, searchStatus, calendar, cityDesk: desk.state, personal: personal.state },
     groupChat: groupChats.change,
     learning: learning.change,
     commands,
