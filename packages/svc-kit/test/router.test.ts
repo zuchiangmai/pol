@@ -1025,6 +1025,47 @@ describe("automatic agent model selection", () => {
     expect(calls).toEqual([neon.model, primary.model, primary.model, primary.model, neon.model, primary.model]);
   });
 
+  test.each([401, 402, 403])("an assistant rechecks Neon after a %i even while Flash is available", async (status) => {
+    const neon = { provider: "openrouter", model: "google/gemini-4-neon", zdr: true };
+    let now = 1_000;
+    const calls: string[] = [];
+    let available = false;
+    const warnings: string[] = [];
+    const hub = new CityServiceHub({
+      root: makeTempDir(),
+      city: "did:zu:testcity",
+      now: () => now,
+      env: { DEEPSEEK_API_KEY: "ds", OPENROUTER_API_KEY: "private-key" },
+      warn: (line) => warnings.push(line),
+      fetcher: async (url, init) => {
+        if (String(url).endsWith("/key")) {
+          calls.push("probe");
+          return Response.json({ data: { limit_remaining: available ? 1 : 0 } });
+        }
+        const body = JSON.parse(String(init?.body));
+        calls.push(body.model);
+        if (body.model === neon.model && !available) return Response.json({ error: { message: "private detail" } }, { status });
+        return success();
+      },
+    });
+    hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: primary, assistant: neon, fallbacks: [neon] } });
+    const request = { slot: "assistant" as const, messages };
+    expect((await hub.chat(request)).model).toBe(primary.model);
+    now += 59_999;
+    await hub.chat(request);
+    expect(calls).toEqual([neon.model, primary.model, primary.model]);
+    now += 1;
+    await hub.chat(request);
+    await hub.chat(request);
+    expect(calls.slice(3)).toEqual(["probe", primary.model, primary.model]);
+    available = true;
+    now += 60_000;
+    expect((await hub.chat(request)).model).toBe(neon.model);
+    expect(calls.slice(6)).toEqual(["probe", neon.model]);
+    expect(warnings.join(" ")).toContain(String(status));
+    expect(warnings.join(" ")).not.toMatch(/private-key|private detail|Prepare the agenda/);
+  });
+
   test("shared assistant, writing and vision routes retain Neon images and provider privacy settings", async () => {
     const neon = { provider: "openrouter", model: "google/gemini-4-neon", zdr: true };
     const src = "data:image/png;base64,QUJD";

@@ -84,6 +84,7 @@ export interface RoutedChatRequest {
 }
 
 const COMPLEX_PROMPT_BYTES = 16_384;
+const CHAT_RECHECK_MS = 60_000;
 
 function complexStep(req: RoutedChatRequest): boolean {
   if (req.think) return true;
@@ -818,6 +819,12 @@ export class CityServiceHub {
   /** Executes a multi-model chat completion across the resolved primary + fallback chain. */
   async chat(req: RoutedChatRequest): Promise<RoutedChatAnswer> {
     const slot: AiSlot = req.slot ?? "main";
+    const routes = this.routes();
+    const preferred = dedicatedAiTarget(routes, slot) ?? routes.ai.main;
+    const report = this.fieldStates.get(`${preferred.provider}:key`)?.get();
+    if ((report?.key === "invalid" || report?.key === "empty") && this.now() - Math.max(report.at, report.probed) >= CHAT_RECHECK_MS) {
+      await this.probe(preferred.provider);
+    }
     const chain = this.aiChain(slot);
     if (chain.length === 0) {
       const primary = this.routes().ai.main.provider;
@@ -861,6 +868,8 @@ export class CityServiceHub {
         if (err instanceof AiPreflightError) continue;
         if (err instanceof ProviderError) {
           state?.failed(err.status, asFailure(err).word);
+          const provider = target.provider.startsWith("custom:") ? "custom" : target.provider;
+          this.warn?.(`AI request failed (slot=${slot}, provider=${provider}, status=${err.status})`);
           continue;
         }
         throw asFailure(err);

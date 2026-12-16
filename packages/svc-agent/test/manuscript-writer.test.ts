@@ -2533,6 +2533,10 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
   test.each([
     "stage",
     "private",
+    "editions",
+    "published",
+    "published-resume",
+    "published-delegated",
     "revoked",
     "pass",
     "say-pass",
@@ -2588,12 +2592,53 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         title: "Workshop photo",
         file: { cid: photo.cid, size: photo.size, type: "image/png" },
       });
+      const second = `${RESIDENT}~second-talk`;
+      if (mode === "editions") {
+        await put("ev/event", "second-talk", { title: "Movement", start, end, place: "Hall", about: "Movement" });
+        await put("tape/take", "second-rec", {
+          event: second,
+          title: "Movement",
+          start,
+          end,
+          text: { file: tx.cid, size: tx.size },
+          parts: [{ n: 0, t0: 0, dur: end - start, file: audio.cid, size: audio.size, mime: "audio/mp4", lv: "12" }],
+        });
+        await put("arc/deck", "second-deck", {
+          event: second,
+          title: "Movement",
+          pages: 1,
+          files: [
+            {
+              cid: pptx.cid,
+              size: pptx.size,
+              type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+              name: "Movement.pptx",
+            },
+          ],
+        });
+        await put("arc/file", "second-photo", {
+          event: second,
+          kind: "image",
+          title: "Movement",
+          file: { cid: photo.cid, size: photo.size, type: "image/png" },
+        });
+      }
+      const resume = mode === "published-resume" || mode === "published-delegated";
+      if (mode === "published" || resume) {
+        const existing = writeRawBlob(
+          dir,
+          utf8(
+            JSON.stringify({ lang: "en", sections: [{ t: 0, slide: 1, title: "Welcome", paragraphs: [{ t: 0, text: "Prior text." }] }] }),
+          ),
+        );
+        await put("arc/article", "original", { deck: `${RESIDENT}~stage-deck`, lang: "en", file: existing.cid, size: existing.size });
+      }
       advance(120_000);
       const channel = createHash("sha256").update(event).digest("hex").slice(0, 10);
       const vm = createPiVm(join(dir, "vm-stage"));
       const sandbox = vm.sandbox();
       const store = openStore();
-      const config = Config({});
+      const config = Config(mode === "editions" ? { running: 1 } : {});
       const { meter } = memoryQuota(() => 800_000).register(agentMeter(config));
       const tools = new ToolRegistry(
         createBuiltinTools({ storage, store, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }),
@@ -2662,7 +2707,8 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
               if (mode === "child-pass" && articlePrompts.length === 1) {
                 await provider.call("say", { job: req.user, text: "Finish the article" }, pass);
               }
-              if (store.recapHistory(CITY, RESIDENT).some((h) => store.getJob(h.job)?.deliverables.length)) return answer;
+              if (store.getJob(req.user)?.deliverables.length) return answer;
+              const lang = JSON.parse(store.recapTrigger(req.user) ?? "{}").article.language;
               const blocks = [
                 { kind: "paragraph", text: "比起固定的坐姿，定时换个姿势更重要。" },
                 { kind: "quote", timeLabel: "0:01", text: "The best posture is the next posture." },
@@ -2679,7 +2725,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
                       arguments: JSON.stringify({
                         kind: "post_article",
                         title: "下一种坐姿",
-                        body: { lang: "zh-Hans", lead: "为什么要换坐姿？", blocks },
+                        body: { lang, lead: "为什么要换坐姿？", blocks },
                       }),
                     },
                   },
@@ -2688,13 +2734,39 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
             }
             if (followUp && !req.messages.some((m) => String(m.content).includes("New private Post"))) return answer;
             step += 1;
+            if (resume && step === 1) throw new Error("Interrupted");
             if (confirm && step === 1) {
               return {
                 ...answer,
                 calls: [{ id: "ready", type: "function", function: { name: "ask_owner", arguments: '{"prompt":"Continue?"}' } }],
               };
             }
-            if (step === (confirm ? 2 : 1)) {
+            if (mode === "editions" && step === 2) {
+              const scene = writeRawBlob(dir, new Uint8Array([255, 216, 255, 224, 0, 8, 74, 70, 73, 70, 0, 0, 255, 217]));
+              await put("arc/file", "late-photo", { event, kind: "image", title: "Late photo", file: { ...scene, type: "image/jpeg" } });
+            }
+            if (mode === "editions" && step === 1) {
+              const other = createHash("sha256").update(second).digest("hex").slice(0, 10);
+              const selections = [
+                [channel, "zh-Hans"],
+                [channel, "en"],
+                [other, "zh-Hans"],
+                [other, "en"],
+                [channel, "en"],
+              ];
+              return {
+                ...answer,
+                calls: selections.map(([id, language], index) => ({
+                  type: "function",
+                  id: `edition_${index}`,
+                  function: {
+                    name: "event_materials",
+                    arguments: JSON.stringify({ event: `/archive/e/workshop-${id}`, draft: { brief, language } }),
+                  },
+                })),
+              };
+            }
+            if (step === (confirm || resume ? 2 : 1)) {
               return {
                 text: "Staging materials",
                 tokens: 50,
@@ -2740,7 +2812,12 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       const { job } = await provider.call(
         "start",
         {
-          ask: personal ? "写一篇中文稿，配上英文和泰文字幕，放进我的 Post，先别发。" : "Stage materials",
+          ask:
+            mode === "editions"
+              ? "Prepare private English and Chinese articles for both workshops."
+              : personal
+                ? "写一篇中文稿，配上英文和泰文字幕，放进我的 Post，先别发。"
+                : "Stage materials",
           role: personal ? "general" : "editor",
           profile: personal ? "assistant" : "writing",
           plugins: ["archive", "post", "events"],
@@ -2754,7 +2831,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
                 articleStyles: ["example", "quotes", "short-paragraphs"],
               }
             : {}),
-          ...(["styles", "pass", "steer-pass", "start-pass", "approve-pass"].includes(mode)
+          ...(["editions", "styles", "pass", "steer-pass", "start-pass", "approve-pass"].includes(mode)
             ? { articleStyles: ["question", "headings", "quotes"] }
             : {}),
         },
@@ -2762,6 +2839,40 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       );
       if (typeof job !== "string") throw new Error("Missing job");
       await runner.drain();
+      if (resume) {
+        const last = store.eventsAfter(job, 0).at(-1);
+        expect(last?.kind).toBe("error");
+        await provider.call("say", { job, text: `/resume ${last?.seq}` }, mode === "published-delegated" ? pass : owner);
+        await runner.drain();
+      }
+      if (mode === "editions") {
+        const history = [...new Map(store.recapHistory(CITY, RESIDENT).map((h) => [h.job, h])).values()];
+        const results = store
+          .eventsAfter(job, 0)
+          .filter((e) => e.kind === "tool_result")
+          .map((e) => JSON.parse(e.data).result);
+        expect(history, JSON.stringify(results).slice(0, 800)).toHaveLength(4);
+        const triggers = history.map((h) => JSON.parse(store.recapTrigger(h.job) ?? "{}"));
+        expect(triggers.filter((t) => t.article.articleStyles)).toHaveLength(1);
+        expect(
+          history.map((h) => {
+            const child = store.getJob(h.job);
+            expect(child?.state, child?.stopReason).toBe("done");
+            if (store.recap(h.job)?.event === event) expect(store.recap(h.job)?.pictures).toHaveLength(2);
+            expect(child?.deliverables).toHaveLength(1);
+            return [store.recap(h.job)?.event, JSON.parse(child?.deliverables[0]?.body ?? "{}").lang];
+          }),
+        ).toEqual(
+          expect.arrayContaining([
+            [event, "zh-Hans"],
+            [event, "en"],
+            [second, "zh-Hans"],
+            [second, "en"],
+          ]),
+        );
+        expect(results.filter((r) => r?.draft?.job)).toHaveLength(5);
+        return;
+      }
       if (mode === "say-private") {
         await provider.call("say", { job, text: "Summarize the event" }, pass);
         await runner.drain();
@@ -2794,6 +2905,11 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         .filter((e) => e.kind === "tool_result")
         .map((e) => JSON.parse(e.data))
         .find((entry) => entry.tool === "event_materials");
+      if (mode === "published-delegated") {
+        expect(res?.isError).toBe(true);
+        expect(store.recapHistory(CITY, RESIDENT)).toHaveLength(0);
+        return;
+      }
       if (personal) {
         expect(res?.result?.draft?.job, JSON.stringify(res)).toBeTruthy();
         const child = store.getJob(res.result.draft.job);
@@ -2827,7 +2943,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
             expect(prompt).toContain(mode === "styles" ? "a question" : "the main idea");
             expect(prompt).toContain(mode === "styles" ? "section headings" : "short paragraphs");
             expect(prompt).not.toContain("an example from the speaker");
-          } else if (mode === "private" || mode === "say-private" || (mode === "child-pass" && index === 0)) {
+          } else if (mode === "private" || mode === "published" || mode === "say-private" || (mode === "child-pass" && index === 0)) {
             expect(prompt).toContain("Preferred opening");
             expect(prompt).toContain("an example from the speaker");
             expect(prompt).toContain("current brief takes precedence");
@@ -2846,10 +2962,21 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           article: { language: "zh-Hans", subtitleLanguages: ["en", "th"] },
           recap: { event, reviewOnly: true },
         });
-        if (["styles", "project-styles", "private", "revoked"].includes(mode)) {
+        if (["styles", "project-styles", "private", "revoked", "published"].includes(mode)) {
           expect(articlePrompts).toHaveLength(2);
           expect(translations).toBe(2);
           expect(store.recapHistory(CITY, RESIDENT)).toHaveLength(1);
+        }
+        if (mode === "published") {
+          const opts = { city: CITY, storage, now: now(), is: (who: string | undefined) => who === RESIDENT };
+          expect((await eventMaterials(opts)).items[0]).toMatchObject({ ready: false, status: "published" });
+          expect((await eventMaterials(opts, { missingOnly: true })).items).toHaveLength(0);
+          expect(await runner.findDraftSource({ owner: RESIDENT, id: "rule", prompt: "*" }, 0, 0, now(), true)).toBeUndefined();
+          const source = store.recap(res.result.draft.job);
+          if (!source) throw new Error("Missing private draft source");
+          expect(await recapStillPublic(opts, source, "delivery")).toBe(false);
+          await put("arc/mark", `${RESIDENT}~stage-rec`, { to: "hide" });
+          expect(await recapStillPublic({ ...opts, now: now() }, source, "privateDraft")).toBe(false);
         }
         expect(store.getBotHead(CITY, RESIDENT, "pol")?.homeJobId).toEqual(mode === "project-styles" ? undefined : job);
         return;

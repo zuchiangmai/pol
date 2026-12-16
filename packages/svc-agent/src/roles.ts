@@ -74,7 +74,7 @@ export function buildSystemPrompt(
       );
       if (!opts.plugins || (opts.plugins.includes("events") && opts.plugins.includes("archive"))) {
         parts.push(
-          "events.list id → archive.materials. For private Post requests use pol_event_materials with event=href and draft {brief,language,subtitleLanguages}. Await device receipt.",
+          "events.list id → archive.materials. Private Post: call pol_event_materials per requested session and language, event=href, draft {brief,language,subtitleLanguages}. Await device receipt.",
         );
       }
     } else {

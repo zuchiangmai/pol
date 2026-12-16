@@ -251,8 +251,15 @@ function convertTranscriptToStoredMessages(
 
   const latestRequest = messages.findLast((message) => message.role === "user");
   let current = false;
+  let toolImages: string[] = [];
+  function flushToolImages() {
+    if (!toolImages.length) return;
+    out.push({ role: "user", content: "Attached images from tool results.", images: toolImages });
+    toolImages = [];
+  }
   for (const msg of messages) {
     if (msg.role === "system") continue;
+    if (msg.role !== "toolResult") flushToolImages();
     if (msg.role === "user") {
       current = msg === latestRequest;
       if (typeof msg.content === "string") {
@@ -302,12 +309,11 @@ function convertTranscriptToStoredMessages(
     }
     if (msg.role === "toolResult") {
       const texts: string[] = [];
-      const images: string[] = [];
       for (const block of msg.content) {
         if (block.type === "text") texts.push(block.text);
         else if (block.type === "image") {
           texts.push(`[image:${block.mimeType}]`);
-          images.push(`data:${block.mimeType};base64,${block.data}`);
+          toolImages.push(`data:${block.mimeType};base64,${block.data}`);
         }
       }
       out.push({
@@ -315,15 +321,9 @@ function convertTranscriptToStoredMessages(
         tool_call_id: msg.toolCallId,
         content: texts.join("\n"),
       });
-      if (images.length > 0) {
-        out.push({
-          role: "user",
-          content: "Attached image from tool result.",
-          images,
-        });
-      }
     }
   }
+  flushToolImages();
 
   return { stored: out, tools, activeToolNames };
 }

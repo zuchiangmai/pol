@@ -17,6 +17,7 @@ import { articleStyles } from "./turn-context.ts";
 const LanguageRequest = s.object({
   language: s.text(35),
   subtitleLanguages: s.array(s.text(35), 8),
+  existingArticle: s.optional(s.boolean()),
   useOpening: s.optional(s.boolean()),
   articleStyles: s.optional(articleStyles),
 });
@@ -31,6 +32,21 @@ export function personalArticle(trigger?: string) {
   if (!trigger) return;
   const event: unknown = JSON.parse(trigger);
   return Trigger.is(event) && (event.manual || automaticArticle(trigger)) ? event.article : undefined;
+}
+const Edition = s.object({ manual: s.boolean(), parentJob: s.text(200), article: LanguageRequest });
+export function siblingEdition(trigger: string, candidate?: string) {
+  if (!candidate) return false;
+  const a: unknown = JSON.parse(trigger);
+  const b: unknown = JSON.parse(candidate);
+  return (
+    Edition.is(a) &&
+    Edition.is(b) &&
+    a.manual &&
+    b.manual &&
+    !!a.parentJob &&
+    a.parentJob === b.parentJob &&
+    a.article.language !== b.article.language
+  );
 }
 function language(code: string) {
   const lang = normalizeArticleLang(code);
