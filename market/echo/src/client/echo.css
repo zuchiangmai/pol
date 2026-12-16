@@ -3011,8 +3011,41 @@ a.ec-backlink-card:hover {
   margin: 2px 0 0;
 }
 
-.ec-wb-ins-counts {
+.ec-wb-counts {
   flex-wrap: wrap;
+}
+
+.ec-wb-counts span,
+.ec-wb-table .ec-pf,
+.ec-acc-row .ec-tag,
+.ec-followup-row td:first-child,
+.ec-wb-mobile-top .ec-muted {
+  white-space: nowrap;
+}
+
+.ec-acc-row td,
+.ec-wb-stream .ec-wb-table :is(th, td) {
+  padding-inline: 9px;
+}
+
+.ec-wb-row-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.ec-acc-row td:last-child,
+.ec-wb-table .ec-wb-post-feedback {
+  min-width: 9em;
+  max-width: 16em;
+  font-size: var(--ui-text-xs);
+  overflow-wrap: normal;
+}
+
+.ec-wb-post-feedback .ec-wb-feedback-cell {
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .ec-wb-stat-pills {
