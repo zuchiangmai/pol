@@ -9,7 +9,6 @@ const SKILL_CATALOG = [
   "- /opt/pol-agent/skills/recording-materials/SKILL.md: recordings, audio, subtitles and transcripts.",
   "- /opt/pol-agent/skills/careful-translation/SKILL.md: translate preserving terms, tone and citations.",
   "- /opt/pol-agent/skills/archive-manuscript/SKILL.md: Archive manuscripts from slides and timed transcripts.",
-  "- /opt/pol-agent/skills/illustrated-article/SKILL.md: illustrated Post drafts from talks, decks, transcripts or notes.",
   '- /opt/pol-agent/skills/garden-creator-site/SKILL.md: personal sites. New: pol_garden_design. Deliver via pol_deliver_draft (report, {"garden":true}, index.html and assets).',
   "- /opt/pol-agent/skills/post-and-zupost/SKILL.md: package reviewed drafts for Post and ZuPost without unauthorized publishing.",
   "- /opt/pol-agent/skills/archive-curator/SKILL.md: collect transcripts, decks, photos and links in Archive.",
@@ -54,6 +53,9 @@ export function buildSystemPrompt(
     "Keep replies, plan titles and progress updates in the requested conversation language or the user's latest substantive language. Ignore source language, preserve quotes and use UI language only as a fallback. A deliverable language applies only to that work.",
     "Work in /workspace/ on the cloud computer. Use only granted tools.",
     SKILL_CATALOG,
+    opts.bot
+      ? "- Articles and revisions: read ./.pol/bot-skills/writing/SKILL.md when available, otherwise ./.pol/bot-skills/illustrated-writing/SKILL.md."
+      : "- /opt/pol-agent/skills/illustrated-article/SKILL.md: illustrated Post drafts from talks, decks, transcripts or notes.",
   ];
   if (opts.soul?.trim()) parts.push(`SOUL.md\n${opts.soul.trim()}`);
   if (opts.bot?.trim()) {
@@ -72,9 +74,6 @@ export function buildSystemPrompt(
         "Reads via pol_apps → pol_describe → pol_call. pol --list --json checks installation only.",
         "Use returned hrefs. Flag incomplete sync before inferring absence.",
       );
-      if (!opts.plugins || (opts.plugins.includes("events") && opts.plugins.includes("archive"))) {
-        parts.push("For writing or revising an article, read ./.pol/bot-skills/writing/SKILL.md when present.");
-      }
     } else {
       parts.push("City record reads are disabled.");
     }

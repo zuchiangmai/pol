@@ -4,7 +4,7 @@ import { editorialSkills } from "../src/editorial-skills.ts";
 import { personalFacts } from "../src/personal-facts.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
 import { AgentStore } from "../src/store.ts";
-import { writingDirections } from "../src/writing-skill.ts";
+import { writingBrief, writingDirections } from "../src/writing-skill.ts";
 
 const scope = { city: "test", owner: "owner", bot: "bot", project: "" };
 const style = "我写文章时喜欢用一个没有解决的问题收尾。";
@@ -60,4 +60,45 @@ describe("writing skill", () => {
       store.close();
     }
   });
+});
+
+const event = { id: "source", event: "talk", from: [], pictures: [] };
+
+test("the staged writing router leads to a standalone explanation without bloating ordinary chat", () => {
+  const { files } = buildBotMemoryFiles("", editorialSkills);
+  function read(slug: string) {
+    const file = files.find((f) => f.path === `.pol/bot-skills/${slug}/SKILL.md`);
+    if (!file) throw new Error(`Missing skill: ${slug}`);
+    return Buffer.from(file.bytes).toString();
+  }
+  const prompt = buildSystemPrompt({ bot: "assistant", plugins: ["archive"] });
+  expect(prompt).toContain("bot-skills/writing/SKILL.md");
+  expect(prompt).not.toContain("Make the phenomenon");
+  for (const slug of ["writing", "event-recap"]) {
+    expect(read(slug)).toContain("../illustrated-writing/SKILL.md");
+  }
+  const article = read("illustrated-writing");
+  expect(article).toContain("Make the phenomenon");
+  expect(article).toContain("impersonal voice");
+  expect(article).toContain("event coverage");
+  expect(article).toContain("keep the images, sequence and credits");
+  expect(article).not.toContain("pol_event_materials");
+  expect(read("event-recap")).not.toMatch(/Keep all substantive|1-4 sharp/);
+});
+
+test.each([
+  { source: event, language: undefined },
+  { source: { ...event, reviewOnly: true }, language: undefined },
+  { source: { ...event, audio: "speech", reviewOnly: true }, language: "en" },
+  { source: { ...event, reviewOnly: true }, language: "zh-Hans" },
+])("staged drafts apply the same subject-first style to $language", ({ source, language }) => {
+  const brief = writingBrief(source, language, "new transcript");
+  expect(brief.match(/Make the phenomenon/g)).toHaveLength(1);
+  expect(brief).toContain("impersonal voice");
+  expect(brief).toContain("event coverage");
+  expect(brief).toContain("complementary");
+  expect(brief).toContain("Never generate");
+  expect(brief).toContain("new transcript");
+  expect(brief).not.toMatch(/Keep all substantive|1-4 sharp|pol_event_materials|\.\.\/event-recap/);
+  expect(brief).toContain(language ? `in ${language} for the owner's private Post` : "bilingual editions");
 });

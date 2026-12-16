@@ -299,7 +299,7 @@ test.each([
   { owner: ALICE, plugins: ["archive"], uses: ["records"] },
   { owner: ALICE, plugins: ["archive"], uses: ["blobs"] },
 ])(
-  "shared editorial skills are not staged in ineligible scope $owner / $plugins / $uses",
+  "private writing without Archive access gets only style guidance in $owner / $plugins / $uses",
   async (scope) => {
     const h = writeToolHarness();
     try {
@@ -308,6 +308,10 @@ test.each([
       const workspace = h.vm.vmDirs.values().next().value?.workspace;
       if (!workspace) throw new Error("Expected a bot workspace");
       expect(existsSync(join(workspace, BOT_SKILL_DIR, "event-recap", "SKILL.md"))).toBe(false);
+      expect(existsSync(join(workspace, BOT_SKILL_DIR, "post-distribution", "SKILL.md"))).toBe(false);
+      const guide = readFileSync(join(workspace, BOT_SKILL_DIR, "illustrated-writing", "SKILL.md"), "utf8");
+      expect(guide).toContain("impersonal voice");
+      expect(guide).not.toMatch(/pol_event_materials|pol_deliver_draft|pol_call/);
       expect(h.store.listMemories(CITY, scope.owner, "content")).toEqual([]);
     } finally {
       await h.cleanup();
