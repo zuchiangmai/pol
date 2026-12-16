@@ -146,3 +146,18 @@ test("a repeated hashtag groups matching works without leaking unrelated mention
   expect(data.topics.find((t) => t.key === "topic:workshop")).toMatchObject({ ownPostCount: 1, externalCount: 1 });
   expect(data.topics.reduce((n, t) => n + t.externalCount, 0)).toBe(3);
 });
+test("event praise at a named venue is scoped to the event unless the venue is praised too", () => {
+  const data = read([
+    reply(111, { quote: "A great workshop at @publisher." }),
+    reply(112, { quote: "Today at @publisher! A great talk on media." }),
+    reply(113, { quote: "We had a great time at @publisher. The venue is excellent!" }),
+    reply(114, { quote: "Local concerts @publisher @another @host" }),
+    reply(115, { quote: "The @publisher venue is lovely. Great event!" }),
+  ]);
+  const sentiments = new Map(data.externalPosts.map((m) => [m.key, m.sentiment]));
+  expect(sentiments.get("x:111")).toBe("neutral");
+  expect(sentiments.get("x:112")).toBe("neutral");
+  expect(sentiments.get("x:113")).toBe("positive");
+  expect(sentiments.get("x:115")).toBe("positive");
+  expect(deduplicateVoices(data.externalPosts).skippedCount).toBe(0);
+});

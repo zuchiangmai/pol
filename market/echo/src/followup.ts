@@ -65,6 +65,7 @@ export function isCheckinNoise(text: string, stance?: EchoStance): boolean {
   if (
     (plain.match(/@[\w.-]+/g)?.length ?? 0) >= 3 &&
     /^\w{1,16}$/.test(stripped) &&
+    (words.match(/\w+/g)?.length ?? 0) <= 1 &&
     !POSITIVE_RE.test(words) &&
     !NEGATIVE_RE.test(words) &&
     !THANKS_RE.test(plain)
@@ -108,7 +109,14 @@ export function inferSentiment(text: string, stance?: EchoStance, accounts?: Rea
   if (thanks && (!recipient || !accounts?.size || accounts.has(recipient))) return "positive";
   if (stance === "support") return "positive";
   if (stance === "question" || NEUTRAL_RE.test(clean)) return "neutral";
-  return POSITIVE_RE.test(clean) ? "positive" : "neutral";
+  const venueMention = accounts?.size && Array.from(plain.matchAll(/\bat\s+@(\w+)/gi)).some((m) => accounts.has(m[1]?.toLowerCase() ?? ""));
+  const evaluation = venueMention
+    ? clean.replace(
+        /\b(?:great|excellent|good|impressive|best|valuable|insightful)\s+(?:event|meetup|talk|session|workshop|conference|presentation|panel|warm[ -]?up|concert|hackathon)s?\b/gi,
+        " ",
+      )
+    : clean;
+  return POSITIVE_RE.test(evaluation) ? "positive" : "neutral";
 }
 
 export function sentimentOfMention(m: Pick<EchoMentionView, "title" | "quote" | "stance" | "sentiment">): EchoSentiment {
