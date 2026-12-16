@@ -30,6 +30,7 @@ import { bool, obj, opt, str } from "@earendil-works/pi-schema";
 import type { Storage } from "@pol/host";
 import { type AiBudget, asObject, type Meter, verifyStoredPass } from "@pol/svc-kit";
 import { Cid, passAllowsCall } from "@pol/zu";
+import { previewResponseModel } from "./preview-codex.ts";
 import { boundCliToolOutput, searchIndex } from "./tool-results.ts";
 import type { AgentTool, ToolRunContext } from "./tools.ts";
 
@@ -104,6 +105,7 @@ export const PolApprovalSignal: SignalToken<PolApprovalDecision> = defineSignal(
 export interface PolQuotaExtensionOptions {
   readonly meter?: Meter;
   readonly ledger?: AiBudget;
+  readonly personalMeter?: (conversationId: ConversationId, meta: Readonly<PolSessionMetaState> | undefined) => Meter | undefined;
   readonly payerOf?: (conversationId: ConversationId, meta: Readonly<PolSessionMetaState> | undefined) => string;
   readonly maxTokensPerJob?: number | (() => number);
   readonly onAssistantResponse?: (
@@ -135,13 +137,10 @@ export function createPolQuotaExtension(options: PolQuotaExtensionOptions = {}):
   const checkLimits = async (api: HookApi, context: Context): Promise<string | undefined> => {
     const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
     const payer = options.payerOf ? options.payerOf(api.conversationId, meta) : meta?.payer || meta?.owner || meta?.asker || "anonymous";
+    const personal = options.personalMeter?.(api.conversationId, meta);
     try {
-      if (options.meter) {
-        options.meter.check(payer);
-      }
-      if (options.ledger && payer) {
-        options.ledger.check(payer);
-      }
+      (personal ?? options.meter)?.check(payer);
+      if (!personal && payer) options.ledger?.check(payer);
     } catch (err) {
       return err instanceof Error ? err.message : String(err);
     }
@@ -176,14 +175,16 @@ export function createPolQuotaExtension(options: PolQuotaExtensionOptions = {}):
       hook(GenerationTask, {
         async afterResponse(message, api, context) {
           const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
-          if (options.meter) {
+          const personal = message.responseModel === previewResponseModel ? options.personalMeter?.(api.conversationId, meta) : undefined;
+          const meter = personal ?? options.meter;
+          if (meter) {
             const total = Math.max(0, Math.trunc(message.usage.totalTokens || 0));
             if (total > 0) {
               const payer = options.payerOf
                 ? options.payerOf(api.conversationId, meta)
                 : meta?.payer || meta?.owner || meta?.asker || "anonymous";
-              const costMicros = options.ledger ? 0 : Math.max(0, Math.round((message.usage.cost?.total ?? 0) * 1_000_000));
-              options.meter.add(payer, total, costMicros);
+              const costMicros = personal || options.ledger ? 0 : Math.max(0, Math.round((message.usage.cost?.total ?? 0) * 1_000_000));
+              meter.add(payer, total, costMicros);
             }
           }
           if (options.onAssistantResponse) {

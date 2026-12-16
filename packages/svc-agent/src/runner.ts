@@ -52,6 +52,7 @@ import {
   imageTargets,
   type KeyState,
   type Meter,
+  memoryQuota,
   narrowAiCapabilityUses,
   ProviderError,
   resolveAiCapabilityProfile,
@@ -286,6 +287,7 @@ interface QueuedSteerItem {
 
 interface QueuedTurn {
   assigned?: boolean;
+  readonly admittedSocket?: number;
   context?: TurnContext;
   directOwnerTurn?: boolean;
   readonly jobId: string;
@@ -714,10 +716,38 @@ export class AgentRunner {
     this.liveDrafts.delete(jobId.trim());
   }
 
-  private checkBudget(payer: string): void {
+  private previewMeter?: Meter;
+
+  private personalMeter(): Meter {
+    if (!this.previewMeter) {
+      const quota = memoryQuota(this.now);
+      this.previewMeter = quota.register({
+        service: "agent",
+        id: "private-preview",
+        label: "Personal Codex preview",
+        window: "day",
+        unit: "tokens",
+        perPerson: Number.MAX_SAFE_INTEGER,
+        editable: false,
+      }).meter;
+      this.onDispose(() => quota.ledger.close());
+    }
+    return this.previewMeter;
+  }
+
+  private personalSocket(job: Parameters<typeof previewGardenBot>[1]): number | undefined {
+    const link = previewCodex(this.getCitySite?.());
+    return link && previewGardenBot(link, job) && this.isCoordinator(job.asker) ? link.socket : undefined;
+  }
+
+  private turnWallTime(turn: ActiveTurn): number {
+    return turn.source.admittedSocket !== undefined ? 30 * 60_000 : Math.max(1_000, readLive(this.limits.wallTimeMs));
+  }
+
+  private checkBudget(payer: string, meter = this.meter): void {
     try {
-      this.meter.check(payer, 1);
-      this.ledger?.check(payer);
+      meter.check(payer, 1);
+      if (meter === this.meter) this.ledger?.check(payer);
     } catch (error) {
       throw serviceInterruption(error) ?? error;
     }
@@ -1116,7 +1146,11 @@ export class AgentRunner {
         if (isGarden) {
           const current = this.store.getJob(job.id);
           const tokens = Math.max(0, Math.trunc(ans.tokens || 0));
-          if (tokens > 0) this.meter.add(job.payer, tokens, this.ledger ? 0 : undefined);
+          const meter =
+            ans.model === previewResponseModel && this.active.get(job.id)?.source.admittedSocket !== undefined
+              ? this.personalMeter()
+              : this.meter;
+          if (tokens > 0) meter.add(job.payer, tokens, this.ledger || meter !== this.meter ? 0 : undefined);
           if (current)
             this.store.updateJob(job.id, {
               stepsUsed: current.stepsUsed + 1,
@@ -1316,6 +1350,13 @@ export class AgentRunner {
           meter: this.meter,
           ...(this.ledger ? { ledger: this.ledger } : {}),
           payerOf: (_convId, meta) => meta?.payer || meta?.owner || meta?.asker || "anonymous",
+          personalMeter: (conversationId, meta) => {
+            const id = this.resolveJobIdForConversation(conversationId, meta);
+            const turn = id ? this.active.get(id) : undefined;
+            return turn?.source.admittedSocket !== undefined && turn.source.directOwnerTurn && !turn.bgTriggers.length
+              ? this.personalMeter()
+              : undefined;
+          },
           onAssistantResponse: async (message, api, meta) => {
             const jobId = this.resolveJobIdForConversation(api.conversationId, meta);
             if (!jobId) return;
@@ -1955,7 +1996,7 @@ export class AgentRunner {
       }
       if (job && activeTurn) {
         const elapsed = job.turnElapsedMs + Math.max(0, this.now() - activeTurn.startedAtMs);
-        if (elapsed >= readLive(this.limits.wallTimeMs)) {
+        if (elapsed >= this.turnWallTime(activeTurn)) {
           throw new AgentInterruption("turn_time", "wall time limit reached");
         }
       }
@@ -1967,7 +2008,25 @@ export class AgentRunner {
         }
       }
       const payer = job?.payer ?? job?.asker ?? req.user;
-      this.checkBudget(payer);
+      const link = activeTurn?.previewSocket !== undefined ? previewCodex(this.getCitySite?.()) : undefined;
+      const previewBot =
+        link &&
+        job &&
+        activeTurn?.payer === job.asker &&
+        activeTurn.garden &&
+        activeTurn.source.directOwnerTurn &&
+        !activeTurn.bgTriggers.length &&
+        this.isCoordinator(job.asker)
+          ? previewGardenBot(link, job)
+          : undefined;
+      if (
+        (job?.model === previewResponseModel || activeTurn?.previewSocket !== undefined) &&
+        (!previewBot || link?.socket !== activeTurn?.previewSocket || activeTurn?.source.admittedSocket !== link?.socket)
+      ) {
+        throw new SvcFailure("busy", "Reconnect the private preview model to continue this Garden task.");
+      }
+      const meter = previewBot && activeTurn?.source.admittedSocket === link?.socket ? this.personalMeter() : this.meter;
+      this.checkBudget(payer, meter);
 
       const pendingLangs = this.pendingSteerUiLangs.get(jobId);
       if (!privateCall && job && pendingLangs && pendingLangs.length > 0) {
@@ -2025,10 +2084,20 @@ export class AgentRunner {
                 : message,
             )
           : req.messages;
-      const messages =
+      let messages =
         !privateCall && job?.uiLang && !baseMessages.some((m) => m.role === "system" && m.content.includes("UI language:"))
           ? [...baseMessages, { role: "system" as const, content: `UI language: ${job.uiLang} (fallback only).` }]
           : baseMessages;
+      if (!privateCall && activeTurn?.deliveryRepairs && activeTurn.garden?.pending) {
+        messages = [
+          ...messages,
+          {
+            role: "system",
+            content:
+              "Garden has no delivery receipt. Continue the owner's existing request with tool calls only. Resolve outstanding review findings and call pol_deliver_draft to submit the complete site for independent review. A text reply cannot replace a successful receipt.",
+          },
+        ];
+      }
 
       const modelMessages = () => {
         if (privateCall) return req.messages;
@@ -2065,7 +2134,7 @@ export class AgentRunner {
 
       const purpose = agentChatPurpose({ messages, ...(req.tools ? { tools: req.tools } : {}), slot: req.slot });
       const baseBilling =
-        job && this.ledger
+        job && this.ledger && meter === this.meter
           ? agentBilling(
               { ledger: this.ledger, meter: this.meter },
               payer,
@@ -2077,26 +2146,9 @@ export class AgentRunner {
           : undefined;
       const firstBilling = baseBilling ? billingAttempt(baseBilling) : undefined;
 
-      const link = activeTurn?.previewSocket !== undefined ? previewCodex(this.getCitySite?.()) : undefined;
-      const bot =
-        link &&
-        job &&
-        activeTurn?.payer === job.asker &&
-        activeTurn.garden &&
-        activeTurn.source.directOwnerTurn &&
-        !activeTurn.bgTriggers.length &&
-        this.isCoordinator(job.asker)
-          ? previewGardenBot(link, job)
-          : undefined;
-      if (
-        (job?.model === previewResponseModel || activeTurn?.previewSocket !== undefined) &&
-        (!bot || link?.socket !== activeTurn?.previewSocket)
-      ) {
-        throw new SvcFailure("busy", "Reconnect the private preview model to continue this Garden task.");
-      }
       const invoke = (input: AgentChatRequest, billing: typeof firstBilling) =>
-        link && bot
-          ? runChatAdapter(link, { ...input, ...(billing ? { billing } : {}) }, () => link.complete(bot, input))
+        link && previewBot
+          ? runChatAdapter(link, { ...input, ...(billing ? { billing } : {}) }, () => link.complete(previewBot, input))
           : this.invokeRawModel(input, billing);
       let draftBuffer = "";
       const answer = await invoke(
@@ -2130,7 +2182,7 @@ export class AgentRunner {
               ),
             )
           : Math.max(0, Math.trunc(answer.tokens || 0));
-        if (firstTokens > 0) this.meter.add(payer, firstTokens, firstBilling ? 0 : undefined);
+        if (firstTokens > 0) meter.add(payer, firstTokens, firstBilling ? 0 : undefined);
         if (job) {
           this.store.updateJob(jobId, {
             stepsUsed: job.stepsUsed + 1,
@@ -2140,7 +2192,7 @@ export class AgentRunner {
           });
         }
         this.requireActiveBot(job);
-        this.checkBudget(payer);
+        this.checkBudget(payer, meter);
         let retryBuffer = "";
         const retryBilling = firstBilling ? billingAttempt(firstBilling, "retry") : undefined;
         const retried = await invoke(
@@ -3114,7 +3166,20 @@ export class AgentRunner {
     }
 
     this.cloudComputer();
-    this.checkBudget(asker);
+    const admittedSocket =
+      input.continueBot === true &&
+      !input.fromJob &&
+      !project &&
+      !bgTrigger &&
+      input.holder === undefined &&
+      input.cap === undefined &&
+      bot &&
+      profileId &&
+      plugins &&
+      effectiveUses
+        ? this.personalSocket({ asker, payer: asker, owner, bot, profile: profileId, role, plugins, uses: effectiveUses })
+        : undefined;
+    this.checkBudget(asker, admittedSocket !== undefined ? this.personalMeter() : this.meter);
     const slot = parseSlot(input.slot ?? resolvedProfile?.slot ?? readLive(this.limits.defaultSlot));
     const think = input.think !== undefined ? input.think === true : (resolvedProfile?.think ?? false);
     const maxStepsLimit = readLive(this.limits.maxSteps);
@@ -3332,6 +3397,7 @@ export class AgentRunner {
         jobId: homeJob.id,
         payer: asker,
         prompt: ask,
+        ...(admittedSocket !== undefined ? { admittedSocket } : {}),
         directOwnerTurn,
         context,
         promptSeq: userEv.seq,
@@ -3430,6 +3496,7 @@ export class AgentRunner {
         jobId: job.id,
         payer: asker,
         prompt: ask,
+        ...(admittedSocket !== undefined ? { admittedSocket } : {}),
         directOwnerTurn,
         context,
         promptSeq: 1,
@@ -3505,10 +3572,14 @@ export class AgentRunner {
       }
     }
 
+    const admittedSocket =
+      !opts?.delegated && resumeSeq === undefined && asker === job.asker && job.model === previewResponseModel
+        ? this.personalSocket(job)
+        : undefined;
     if (!isBusy) {
       this.cloudComputer();
       this.assertCapacity(asker);
-      this.checkBudget(asker);
+      this.checkBudget(asker, admittedSocket !== undefined ? this.personalMeter() : this.meter);
     }
 
     const blobsAllowed = job.uses === undefined || job.uses.includes("blobs");
@@ -3616,6 +3687,7 @@ export class AgentRunner {
       jobId: job.id,
       payer: asker,
       prompt: resumeSeq !== undefined ? job.ask : parsedInput.text,
+      ...(admittedSocket !== undefined ? { admittedSocket } : {}),
       directOwnerTurn: !opts?.delegated && resumeSeq === undefined,
       context,
       promptSeq: userEv.seq,
@@ -4462,10 +4534,11 @@ export class AgentRunner {
     if (!job || activeTurn.stopped || this.disposed) return;
 
     const preview = previewCodex(this.getCitySite?.());
-    if (preview && job.owner === preview.owner && job.bot && preview.bots.includes(job.bot)) {
+    if (item.admittedSocket !== undefined) activeTurn.previewSocket = item.admittedSocket;
+    else if (preview && job.owner === preview.owner && job.bot && preview.bots.includes(job.bot)) {
       activeTurn.previewSocket = preview.socket;
     }
-    const wallMs = Math.max(1_000, readLive(this.limits.wallTimeMs));
+    const wallMs = this.turnWallTime(activeTurn);
     const wallTimer = setTimeout(() => {
       if (!activeTurn.parkedForApproval) {
         activeTurn.controller.abort(new AgentInterruption("turn_time", "wall time limit reached"));
@@ -4676,12 +4749,26 @@ export class AgentRunner {
 
         let settledAnswerId: EntryId | undefined;
         let unansweredReason: string | undefined;
+        let incompleteGardenAnswer: EntryId | undefined;
 
         for (;;) {
           settledAnswerId = undefined;
           unansweredReason = undefined;
 
-          if (item.isApprovalWake) {
+          if (incompleteGardenAnswer !== undefined) {
+            await conv.submit(
+              { type: "write", entry: { kind: "pol.garden.incomplete", edits: [{ target: incompleteGardenAnswer, action: "omit" }] } },
+              ctx,
+            );
+            incompleteGardenAnswer = undefined;
+            const next = await conv.submit({ type: "continue" }, ctx);
+            const result = await racePark(next.wait(ctx));
+            if (result === "parked" || activeTurn.parkedForApproval) return;
+            if (result.status === "done") settledAnswerId = result.answer;
+            else unansweredReason = result.reason;
+            const idled = await racePark(conv.waitForIdle(ctx));
+            if (idled === "parked" || activeTurn.parkedForApproval) return;
+          } else if (item.isApprovalWake) {
             if (item.approvalWake && CITY_PUBLISH_TOOLS.has(item.approvalWake.toolName) && !item.approvalWake.hadSteerWhileWaiting) {
               activeTurn.directPublishText = await this.executeDirectApprovedCityPublish(
                 job.id,
@@ -4816,6 +4903,36 @@ export class AgentRunner {
           }
           if (activeTurn.hadSteer) {
             settledAnswerId = undefined;
+          }
+
+          const garden = activeTurn.garden;
+          if (
+            activeTurn.previewSocket !== undefined &&
+            activeTurn.deliveryRepairs < 2 &&
+            garden?.pending &&
+            (garden.commission || (garden.revision && garden.rejected)) &&
+            item.directOwnerTurn &&
+            !item.isApprovalWake &&
+            !item.isResume &&
+            !editorialRun &&
+            !activeTurn.bgTriggers.length &&
+            !activeTurn.stopped &&
+            !activeTurn.controller.signal.aborted &&
+            !this.disposed &&
+            !this.lastJobInterruptions.has(job.id) &&
+            settledAnswerId !== undefined &&
+            !this.store.hasBackgroundOrigin(job.id)
+          ) {
+            const last = await this.latestAssistantMessage(harness, conv, settledAnswerId, ctx);
+            if (
+              last?.stopReason === "stop" &&
+              extractAssistantText(last).trim() &&
+              !last.content.some((block) => block.type === "toolCall")
+            ) {
+              activeTurn.deliveryRepairs++;
+              incompleteGardenAnswer = settledAnswerId;
+              continue;
+            }
           }
 
           if (editorialRun && !activeTurn.directPublishText && unansweredReason !== "turn_limit" && unansweredReason !== "model_error") {

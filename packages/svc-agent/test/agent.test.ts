@@ -106,6 +106,7 @@ function makeHarness(
   return {
     storage,
     store,
+    meter,
     cfg,
     tools,
     provider,
@@ -928,6 +929,8 @@ test("an unconfigured city can run only the selected coordinator's offline Garde
       uses: ["records", "blobs", "vision", "art"],
       plugins: ["garden"],
     };
+    const limit = h.meter.perPerson();
+    h.meter.add(ALICE, limit);
     const job = String((await h.provider.call("start", { ...fields, ask: "A personal site" }, ctx)).job);
     await h.runner.drain();
     expect(seen).toEqual(["self-new/assistant"]);
@@ -935,6 +938,12 @@ test("an unconfigured city can run only the selected coordinator's offline Garde
     await h.provider.call("say", { job, text: "Change its name" }, ctx);
     await h.runner.drain();
     expect(seen).toHaveLength(2);
+    expect(h.store.getJob(job)?.tokensUsed).toBe(16);
+    expect(h.meter.used(ALICE)).toBe(limit);
+    await expect(h.provider.call("start", { ...fields, bot: "self-other", ask: "Elsewhere" }, ctx)).rejects.toThrow();
+    await expect(h.provider.call("start", { ...fields, uses: ["blobs", "web"], ask: "Online" }, ctx)).rejects.toThrow();
+    await expect(h.provider.call("start", { ...fields, continueBot: false, ask: "Separate project" }, ctx)).rejects.toThrow();
+    h.meter.giveBack(ALICE, limit);
     await h.provider.call("start", { ...fields, bot: "self-other", ask: "Elsewhere" }, ctx);
     await h.runner.drain();
     expect(seen).toHaveLength(2);
