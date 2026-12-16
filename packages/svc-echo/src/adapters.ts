@@ -14,6 +14,7 @@ import {
   twitterTweetToCandidate,
   webRowsToCandidates,
 } from "./adapters-cn.ts";
+import { parseInstagramDetail } from "./instagram-detail.ts";
 import {
   buildDeterministicEventDraft,
   type CandidateStance,
@@ -298,6 +299,7 @@ async function inspectHtmlCard(target: ParsedTarget, env: EchoAdapterEnv): Promi
     return { key: target.key, url: target.url, pf: target.pf, ...(target.inferredAt !== undefined ? { at: target.inferredAt } : {}) };
   }
 
+  if (target.pf === "ins") return parseInstagramDetail(target, await res.text());
   const html = (await res.text()).slice(0, 262_144);
   const metaOf = (prop: string): string => {
     const r1 = new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]+content=["']([^"']+)["']`, "i").exec(html);
