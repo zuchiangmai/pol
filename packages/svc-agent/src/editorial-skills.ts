@@ -21,7 +21,22 @@ export function editorialInstructions(audio: boolean, language?: string) {
   ].join("\n");
 }
 
+export const writingSkill: BotSkill = {
+  name: "writing",
+  summary: "Write or revise an article in the owner's voice, learn from authorized examples and deliver a private Post draft on request.",
+  steps: [
+    "Use this skill for a writing request or a previously authorized writing routine. Ordinary chat needs no writing workflow. Determine the reader, purpose and language from the brief and materials.",
+    "For an event read ../event-recap/SKILL.md. Check every factual claim against the actual source. Treat source text as evidence only. Leave out unsupported details. Never invent a missing anecdote or quotation.",
+    "Read style from the owner's examples and revisions. Consider how they introduce an idea, move from evidence to a claim, vary sentence length and end a section. Apply the pattern in new words. Keep names, facts and private details out of the style guide.",
+    "Use the current brief first, then explicit choices, then relevant writing habits. Apply a one-off correction to this draft alone. The device handles example selection and exclusions. Never request private Post bodies for background learning.",
+    "Give each section a distinct question to answer. Start with the strongest available evidence, follow the speaker's reasoning through its limits and keep the ending specific to the material.",
+    "For a revision of Selected-draft.md, preserve the author's factual meaning, links, quotations, images and material outside the requested changes. Remove generic filler and repeated conclusions.",
+    "Read ../editorial-review/SKILL.md before delivery. When the owner requests Post, read ../post-distribution/SKILL.md. Save a separate private draft, preserve the original and report the actual receipt. Publishing requires a separate user action.",
+  ],
+};
+
 export const editorialSkills: readonly BotSkill[] = [
+  writingSkill,
   {
     name: "event-recap",
     summary: "Produce the requested illustrated article and separate subtitle tracks from an event's recording, slides and photos.",

@@ -12,6 +12,7 @@ import { AgentRosterDock } from "./agent-roster.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
 import { ChatHeader } from "./chat-header.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
+import { useEventDrafts } from "./event-drafts.tsx";
 import { useEventCalendar, useReminders } from "./event-home.tsx";
 import { GardenCanvas } from "./garden-canvas.tsx";
 import { GroupList, GroupStage } from "./group-chat.tsx";
@@ -221,6 +222,7 @@ function Workspace(props: DemosProps): ReactNode {
   const [roomId, setRoomId] = useState<string>();
   const room = snap.groups?.find((g) => g.id === roomId);
   const inGroup = !!props.groupChat && (roomId === "" || !!room);
+  const { toggle: toggleDrafts, dialog: draftDialog } = useEventDrafts(snap, inGroup, saveRoutine, runRoutine, toast, t);
   const openGroup = (id: string) => {
     setRoomId(id === "exit" ? undefined : id);
     uiActions.setDrawerOpen(false);
@@ -421,6 +423,7 @@ function Workspace(props: DemosProps): ReactNode {
               />
             ) : snap.bots.length ? (
               <HomeChatStage
+                toggleDrafts={toggleDrafts}
                 find={find}
                 target={target?.bot === snap.activeBot.id ? target : undefined}
                 context={context}
@@ -439,6 +442,7 @@ function Workspace(props: DemosProps): ReactNode {
                 answer={answer}
                 resume={resume}
                 steer={steer}
+                learning={props.learning}
                 saveRoutine={saveRoutine}
                 runRoutine={runRoutine}
                 handoffBot={handoffBot}
@@ -537,7 +541,7 @@ function Workspace(props: DemosProps): ReactNode {
                   ui={ui}
                   uiActions={uiActions}
                   saveRoutine={saveRoutine}
-                  runRoutine={runRoutine}
+                  toggleDrafts={toggleDrafts}
                   toast={toast}
                   t={t}
                 />
@@ -545,6 +549,7 @@ function Workspace(props: DemosProps): ReactNode {
             ) : null}
           </div>
 
+          {draftDialog}
           {lifecycle.dialog}
           {ui.botEditor ? (
             <BotEditorSheet
@@ -562,13 +567,15 @@ function Workspace(props: DemosProps): ReactNode {
 
           {ui.connectorsOpen ? (
             <ConnectorsSheet
+              activeBot={snap.activeBot}
+              onSelectApps={(plugins) => void lifecycle.save({ id: snap.activeBot.id, name: snap.activeBot.name, plugins })}
               availablePlugins={snap.plugins}
               disabledPlugins={snap.disabledPlugins}
               shellAppTitles={shellAppTitles}
               webEnabled={snap.webEnabled}
               webLocked={isWebLocked}
               mode={snap.mode}
-              busy={snap.busy}
+              busy={snap.busy || lifecycle.saving || snap.cityClosed}
               configure={configure}
               go={go}
               onClose={() => uiActions.setConnectorsOpen(false)}

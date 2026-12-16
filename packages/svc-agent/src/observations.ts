@@ -6,7 +6,7 @@ import { eligiblePrompt } from "./personal-facts.ts";
 import type { AgentMemoryRow, AgentStore } from "./store.ts";
 import { privateTurn, taskProject } from "./turn-context.ts";
 
-const topics = { habit: "Work habits", person: "People", goal: "Long-term goals", preference: "Preferences" };
+const topics = { habit: "Work habits", person: "People", goal: "Long-term goals", preference: "Preferences", writing: "Writing style" };
 export type ObservationKind = keyof typeof topics;
 export type PersonalScope = Pick<AgentMemoryRow, "city" | "owner" | "bot"> & { readonly project: string };
 export type PersonalFact = {
@@ -130,6 +130,13 @@ export class ObservationStore {
     return rows.map((row) => memory(row, titles));
   }
 
+  excluded(job: string, seq: number, text: string, hash = fingerprint(text)) {
+    return !!this.db
+      .prepare(`select 1 from agent_reflection_exclusions x left join agent_events e on e.job_id=x.source and e.seq=x.source_seq
+        where x.job=? and x.seq=? and (x.fingerprint=? or trim(json_extract(e.payload_json,'$.text'),'。.!！ ')=trim(?,'。.!！ ')) limit 1`)
+      .get(job, seq, hash, text);
+  }
+
   record(scope: PersonalScope, review: Review): void {
     const { city, owner, bot, project } = scope;
     const { job, seq, now, facts, forget } = review;
@@ -167,7 +174,7 @@ export class ObservationStore {
         if (!valid(text) || !Object.hasOwn(topics, fact.kind)) continue;
         const topic = topics[fact.kind];
         const hash = fingerprint(text);
-        if (consumed.has(hash)) continue;
+        if (consumed.has(hash) || this.excluded(job, seq, text, hash)) continue;
         consumed.add(hash);
         const same = this.db
           .prepare(`select id,text,topic from agent_observations where ${whereScope} and fingerprint=?`)

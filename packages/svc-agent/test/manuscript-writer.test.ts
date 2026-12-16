@@ -283,6 +283,29 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       text: "Open with a question.",
       now: now(),
     });
+    const voice = "我写稿时偏好用具体的反例作结。";
+    const area = { city: CITY, owner: RESIDENT, bot: row.bot, project: "" };
+    const sourceJob = store.createJob({
+      city: CITY,
+      asker: RESIDENT,
+      bot: row.bot,
+      ask: voice,
+      slot: "main",
+      think: false,
+      now: now(),
+    }).job;
+    store.updateJob(sourceJob.id, { state: "done", updatedAt: now() });
+    store.observations.record(area, {
+      job: sourceJob.id,
+      seq: 1,
+      now: now(),
+      revision: store.observations.revision(area),
+      facts: [
+        { kind: "writing", text: voice },
+        { kind: "person", text: "Private relationship." },
+      ],
+      forget: [],
+    });
     await talk("other", "Another talk");
     await deck("other");
     await talk("new", "New Workshop");
@@ -304,6 +327,8 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     await routines.tick();
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain("Preferred opening for this article: a question");
+    expect(prompts[0]).toContain(voice);
+    expect(prompts[0]).not.toContain("Private relationship.");
     store.deleteMemory(CITY, RESIDENT, row.bot, memory.id);
     const page = writeRawBlob(dir, new Uint8Array([255, 216, 255, 224, 0, 8, 74, 70, 73, 70, 0, 0, 255, 217]));
     await deck("new", page);

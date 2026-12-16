@@ -45,7 +45,8 @@ export type LearningChange =
   | { type: "remove"; id: string }
   | { type: "select"; id?: string }
   | { type: "review"; enabled: boolean }
-  | { type: "link" | "unlink" | "include" | "exclude" | "example"; job: string }
+  | { type: "link" | "unlink"; job: string }
+  | { type: "include" | "exclude" | "example"; job: string; draft?: { id: string; title?: string } }
   | { type: "disable" | "restore" | "enable"; rule: WritingRule }
   | { type: "undo" | "refresh" };
 

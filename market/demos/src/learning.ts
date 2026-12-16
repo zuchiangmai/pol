@@ -419,8 +419,19 @@ export function createLearning(
       }
       const current = snapshot().learning;
       if (!current || (action.type !== "refresh" && current.revision !== action.revision)) return writeConflict();
-      if ("job" in action && ["include", "link", "example"].includes(action.type) && !(await sample(scope, action.job)))
-        return writeConflict();
+      if ("job" in action && action.type !== "unlink" && (action.type !== "exclude" || action.draft)) {
+        const item = await sample(scope, action.job);
+        if (!item) return writeConflict();
+        if (
+          "draft" in action &&
+          action.draft &&
+          (!book.enabled ||
+            !canUseStyles(scope) ||
+            item.draftId !== action.draft.id ||
+            (action.draft.title && item.title !== action.draft.title))
+        )
+          return writeConflict();
+      }
       const next = revise(book, action, current, hexId(ctx.random.bytes(12)));
       if (!next) return writeConflict();
       if (next !== book) {

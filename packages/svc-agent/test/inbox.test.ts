@@ -2315,13 +2315,14 @@ test("buildSystemPrompt encodes natural human conversational judgment and on-dem
   expect(prompt).toContain("On-Demand Skill Library");
 });
 
-test("personal instructions distinguish chat notes and confirmed article preferences without embedding private text", () => {
+test("personal instructions route writing to a skill without embedding procedures or private text", () => {
   const prompt = buildSystemPrompt({
     bot: "writer",
     memories: [{ id: "private", topic: "Private topic", text: "Unrelated private example" }],
   });
   expect(prompt).toContain("tests, quotes");
-  expect(prompt).toContain("Article opening");
+  expect(prompt).toContain("writing/SKILL.md");
+  expect(prompt).not.toContain("Article opening");
   expect(prompt).toContain("pol_personal_memory");
   expect(prompt).not.toContain("Memories > Add");
   expect(prompt).toContain("one-off");

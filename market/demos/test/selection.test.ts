@@ -682,7 +682,7 @@ test("city list entries do not become chat messages while the selected Bot waits
   }
 });
 
-test("grouping and choosing the main Bot are local to the owner and never start or reload work", async () => {
+test("grouping and choosing the main Bot sync only the private roster and never start or reload work", async () => {
   const device = start(demosApp, {
     me: ME,
     city: CITY,
@@ -705,7 +705,7 @@ test("grouping and choosing the main Bot are local to the owner and never start 
     expect((await configure.run({ mainBot: "missing" })).ok).toBe(false);
     expect((await configure.run({ botGroup: { bot: "missing", name: "Test" } })).ok).toBe(false);
     await device.settle();
-    expect(device.calls).toHaveLength(before);
+    expect(device.calls.slice(before).every(({ call }) => call === "roster-read" || call === "roster-save")).toBe(true);
     expect(state().mainBot).toBe("author");
     expect(state().botGroups).toEqual({ author: "Editorial", reviewer: "Editorial" });
     expect(state().bots.find((b) => b.id === "reviewer")?.prompt).toBe("Edit.");

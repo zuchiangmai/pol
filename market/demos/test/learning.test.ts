@@ -5,6 +5,7 @@ import * as demos from "../src/index.ts";
 import { createLearning } from "../src/learning.ts";
 import type { LearningChange } from "../src/learning-types.ts";
 import type { DemosModel, DemosSnapshot, DemosTaskDetail } from "../src/model.ts";
+import { writingRequest, writingSelection } from "../src/writing-skill.ts";
 
 const city = "did:zu:city";
 const me = "did:zu:reviewer";
@@ -105,6 +106,7 @@ async function setup(onRead?: (job: string) => void) {
       city: state.city,
       activeBot,
       bots: [base.activeBot, { ...base.activeBot, id: "other" }],
+      libraryTasks: tasks,
       learning: view(),
       disabledPlugins: state.read ? [] : ["post"],
     };
@@ -112,7 +114,7 @@ async function setup(onRead?: (job: string) => void) {
   const run = (action: LearningChange) => learning.change({ ...action, bot: state.bot, revision: view().revision });
   const save = async (action: LearningChange) => expect(await run(action)).toMatchObject({ ok: true });
   const rows = () => dev.ctx.data.read("demos/bots");
-  return { edits, learning, view, run, save, one, two, state, tasks, items, rows, data: dev.ctx.data };
+  return { edits, learning, view, snapshot, run, save, one, two, state, tasks, items, rows, data: dev.ctx.data };
 }
 
 test("an earlier draft edited during a batch invalidates the entire inference", async () => {
@@ -304,4 +306,84 @@ test("a legacy disabled style stays off after a title edit and undo restores the
   expect(await learning.styles(bot)).toEqual(["quotes", "question"]);
   expect(view().disabled).toEqual([]);
   expect(view().learned).toEqual([]);
+});
+
+test("a writing request names one private draft or points to a selected result, without saving its contents", async () => {
+  const { learning, snapshot, view, one, two, rows } = await setup();
+  const ref = { job: "first", deliverableId: "story" };
+  const apply = async (text: string, selected = false) => {
+    const request = writingRequest(text);
+    const action = request && writingSelection({ ...snapshot(), active: one.task }, request, selected ? ref : undefined);
+    if (!action) throw new Error("Expected a writing instruction");
+    expect(await learning.change(action)).toMatchObject({ ok: true, data: { saved: true } });
+  };
+  two.draft.lead = "";
+  await apply("把《first》作为写作示范。");
+  expect(view().learned).toMatchObject([{ rule: "question", example: true }]);
+  await apply("这篇不要学", true);
+  expect(view().sources.find((s) => s.job === "first")).toMatchObject({ included: false, example: false });
+  expect(await learning.styles(bot)).toEqual([]);
+  await apply("不再排除《first》");
+  expect(view().sources.find((s) => s.job === "first")).toMatchObject({ included: true, example: false });
+  await apply('Use "first" as a writing example.');
+  await apply("Exclude this draft from learning.", true);
+  await apply('Include "first" again.');
+  expect(view().sources.find((s) => s.job === "first")).toMatchObject({ included: true, example: false });
+  const persisted = JSON.stringify(await rows());
+  expect(persisted).not.toContain(question);
+  expect(persisted).not.toContain(one.draft.blocks[0]?.text);
+});
+
+test("writing commands reject ambiguous, delegated, revoked, mismatched and stale drafts", async () => {
+  const { snapshot, one, items, tasks, state, save, learning, view } = await setup();
+  const named = writingRequest("排除《first》");
+  const pointed = writingRequest("排除这篇");
+  if (!named || !pointed) throw new Error("Missing request");
+  expect(writingRequest("这篇不要学习")).toEqual({ type: "exclude" });
+  expect(writingRequest("请不要学习《first》")).toEqual({ type: "exclude", title: "first" });
+  expect(writingRequest("排除《first》和《second》")).toBe("ambiguous");
+  expect(writingRequest("他说把《first》作为写作示范")).toBeUndefined();
+  expect(writingRequest("不要把《first》作为写作示范。")).toBeUndefined();
+  expect(writingRequest("排除网络故障")).toBeUndefined();
+  expect(writingRequest("Use this message as an example")).toBeUndefined();
+  expect(writingSelection(snapshot(), pointed)).toBeUndefined();
+  const story = one.task.deliverables[0];
+  if (!story) throw new Error("Missing story");
+  const manuscript = {
+    ...story,
+    id: "manuscript",
+    body: JSON.stringify({ edition: "manuscript", lang: "en", blocks: [{ kind: "paragraph", timeLabel: "00:00", text: "Notes" }] }),
+  };
+  const editions = { ...one.task, deliverables: [story, manuscript] };
+  const multiple = { ...snapshot(), active: editions, libraryTasks: [editions] };
+  expect(writingSelection(multiple, pointed, { job: "first", deliverableId: "story" })).toMatchObject({ job: "first" });
+  expect(writingSelection(multiple, pointed, { job: "first", deliverableId: "manuscript" })).toBeUndefined();
+  expect(writingSelection(snapshot(), named, { job: "second", deliverableId: "story" })).toBeUndefined();
+  expect(writingSelection({ ...snapshot(), canManageCity: false }, named)).toBeUndefined();
+  expect(writingSelection({ ...snapshot(), scope: "city" }, named)).toBeUndefined();
+  const handoff = { seq: 3, at: 3, kind: "handoff", data: JSON.stringify({ fromBot: "other", toBot: bot }) };
+  const active = { ...one.task, events: [...one.task.events, handoff] };
+  expect(writingSelection({ ...snapshot(), active }, named)).toBeUndefined();
+  state.read = false;
+  expect(writingSelection(snapshot(), named)).toBeUndefined();
+  state.read = true;
+  const duplicate = article("duplicate");
+  duplicate.draft.title = "first";
+  items.push(duplicate);
+  tasks.push(duplicate.task);
+  await save({ type: "refresh" });
+  expect(writingSelection(snapshot(), named)).toBeUndefined();
+  items.pop();
+  tasks.pop();
+  const action = writingSelection(snapshot(), named);
+  if (!action) throw new Error("Missing draft");
+  one.draft.title = "Renamed";
+  expect((await learning.change(action)).ok).toBe(false);
+  one.draft.title = "first";
+  one.draft.recapVersion = "expired";
+  expect((await learning.change(action)).ok).toBe(false);
+  expect(view().sources.find((s) => s.job === "first")?.included).toBe(true);
+  await save({ type: "create", title: "Another project", brief: "" });
+  expect(writingSelection(snapshot(), named)).toBeUndefined();
+  expect((await learning.change(action)).ok).toBe(false);
 });

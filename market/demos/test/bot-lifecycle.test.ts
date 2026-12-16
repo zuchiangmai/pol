@@ -110,6 +110,23 @@ test("a local deletion survives device reload and restoration returns to the sam
   reloaded.dispose();
 });
 
+test("independent devices create distinct identities for the same Bot name before syncing", async () => {
+  const first = await setup();
+  const second = await setup();
+  try {
+    const a = await first.save({ name: "Reader" });
+    const b = await second.save({ name: "Reader" });
+    if (!a.ok || !b.ok) throw new Error("Could not create the two Bots");
+    expect(a.data.bot.id).not.toBe(b.data.bot.id);
+    expect(a.data.bot.id).toMatch(/^self-[a-z0-9-]{1,59}$/);
+    const renamed = await first.save({ id: a.data.bot.id, name: "Researcher" });
+    expect(renamed).toMatchObject({ ok: true, data: { bot: { id: a.data.bot.id } } });
+  } finally {
+    first.dev.dispose();
+    second.dev.dispose();
+  }
+});
+
 test("same-name creation never overwrites a deleted Bot or inherits its history", async () => {
   const { dev, snapshot, save } = await setup();
   const name = "A".repeat(80);

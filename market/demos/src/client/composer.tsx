@@ -7,7 +7,9 @@ import { type projectChat, selectedDraft } from "../chat.ts";
 import { gardenAttachments } from "../garden.ts";
 import { agentToneOf, botPreviewText, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
+import { eventDraftRequest, privateWritingChat, writingRequest, writingSelection } from "../writing-skill.ts";
 import { DrawerIcon } from "./drawer-icon.tsx";
+import type { ToggleDrafts } from "./event-drafts.tsx";
 import { EventPicker, type HomeContext } from "./event-home.tsx";
 import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
 import { type ChatUiState, type DemosUiActions, draftOwner } from "./store.ts";
@@ -98,6 +100,8 @@ interface HomeComposerProps {
   readonly dispatch: DemosFace["dispatch"];
   readonly answer: DemosFace["answer"];
   readonly steer: DemosFace["steer"];
+  readonly toggleDrafts?: ToggleDrafts;
+  readonly learning?: DemosFace["learning"];
   readonly resume: DemosFace["resume"];
   readonly handoffBot: DemosFace["handoffBot"];
   readonly stop: DemosFace["stop"];
@@ -121,6 +125,8 @@ export function HomeComposer({
   dispatch,
   answer,
   steer,
+  toggleDrafts,
+  learning,
   resume,
   handoffBot,
   stop,
@@ -297,6 +303,53 @@ export function HomeComposer({
     };
     sending.current = true;
     try {
+      const request = writingRequest(message);
+      const draftChange = eventDraftRequest(message);
+      if (request || draftChange !== undefined) {
+        if (
+          (draftChange !== undefined && ui.draftRef) ||
+          quote ||
+          event ||
+          garden ||
+          files.length ||
+          ui.includeLocalContext ||
+          ui.handoffJob ||
+          isPendingToolApproval ||
+          isWaitingQuestion ||
+          isRunning
+        ) {
+          toast(t("Send the writing request on its own."), true);
+          return;
+        }
+        if (draftChange !== undefined) {
+          if (!toggleDrafts || !privateWritingChat(snap)) {
+            toast(t("Unavailable"), true);
+            return;
+          }
+          if (await toggleDrafts(draftChange)) uiActions.markSent(owner, sentDraft);
+          return;
+        }
+        if (!request) return;
+        const action = writingSelection(snap, request, ui.draftRef);
+        if (!action || !learning) {
+          toast(t("Open one Post draft or use its exact title."), true);
+          return;
+        }
+        const result = await learning(action).catch(() => undefined);
+        if (!result?.ok || !result.data.saved) {
+          toast(t("Couldn’t update this draft. Reopen it and try again."), true);
+          return;
+        }
+        uiActions.markSent(owner, sentDraft);
+        toast(
+          action.type === "example"
+            ? t("Saved as a writing example.")
+            : action.type === "exclude"
+              ? t("Excluded from future writing.")
+              : t("Using this draft again."),
+        );
+        return;
+      }
       if (
         activeForCurrentBot &&
         !selected &&

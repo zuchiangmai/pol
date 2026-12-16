@@ -32,6 +32,7 @@ import { ObservationStore } from "./observations.ts";
 import { ReflectionQueue } from "./reflection.ts";
 import { removeAgentJobs } from "./reset-agent-history.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
+import { RosterStore } from "./roster.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
 import { StudyStore } from "./study.ts";
 
@@ -947,6 +948,7 @@ export function agentDbPath(root: string): string {
 export class AgentStore {
   readonly root: string | undefined;
   readonly manuscripts: ManuscriptStore;
+  readonly rosters: RosterStore;
   readonly studies: StudyStore;
   readonly observations: ObservationStore;
   readonly reflections: ReflectionQueue;
@@ -1040,6 +1042,7 @@ export class AgentStore {
       "select seq, kind, payload_json, at from agent_events where job_id = ? and seq > ? order by seq asc",
     );
     this.handoffs = new AgentHandoffs(this.db, this);
+    this.rosters = new RosterStore(this.db, this);
     this.studies = new StudyStore(this.db, this);
     this.observations = new ObservationStore(this.db, this);
     this.reflections = new ReflectionQueue(this.db, this);

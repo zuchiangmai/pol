@@ -1,0 +1,110 @@
+import { type FakeService, start } from "@pol/app-kit/testing";
+import { expect, onTestFinished, test, vi } from "vitest";
+import * as demos from "../src/index.ts";
+import { type DemosModel, resolveBotConnectedPlugins } from "../src/model.ts";
+
+const city = "did:zu:city";
+const me = "did:zu:writer";
+const other = "did:zu:editor";
+
+function host() {
+  let revision = "";
+  let state = "";
+  const writes: string[] = [];
+  const call: FakeService = async (method, input) => {
+    if (method === "state") return { key: "ok" };
+    if (method === "roster-read") return { state, revision, conflict: false };
+    if (method === "roster-save") {
+      if (input.base !== revision) return { state, revision, conflict: true };
+      state = String(input.state);
+      writes.push(state);
+      revision = writes.length.toString(16).padStart(32, "0");
+      return { state, revision, conflict: false };
+    }
+    if (method === "list") return { jobs: [] };
+    if (method === "bots-status") return { bots: [] };
+    if (method === "routine-list") return { routines: [] };
+    if (method === "memory-list") return { memories: [] };
+    if (method === "study-read") return { state: "", revision: "", learned: "[]", conflict: false, pending: false };
+    return {};
+  };
+  return { call, writes, last: () => state };
+}
+
+async function session(call: FakeService) {
+  const device = start(demos, { city, me, roles: ["coordinator"], services: { agent: call } });
+  onTestFinished(() => device.dispose());
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  await model.commands.bots.run({});
+  return { device, commands: model.commands, view: () => model.sources.state.getSnapshot() };
+}
+
+test("a clean device recovers assistant instructions, groups and the main assistant without app grants", async () => {
+  const server = host();
+  const a = await session(server.call);
+  const created = await a.commands.saveBot.run({ name: "Reader", prompt: "Check the dates.", icon: "scrolls:teal", plugins: ["archive"] });
+  if (!created.ok) throw new Error(created.error.messageKey);
+  const id = created.data.bot.id;
+  expect(await a.commands.configure.run({ mainBot: id, botGroup: { bot: id, name: "Workshop" } })).toMatchObject({ ok: true });
+  await vi.waitFor(() => expect(server.last()).toContain("Workshop"));
+  expect(JSON.parse(server.last()).bots[0].preferredApps).toEqual(["archive"]);
+  expect(server.last()).not.toContain("plugins");
+  const writes = server.writes.length;
+  const b = await session(server.call);
+  await vi.waitFor(() => expect(b.view().mainBot).toBe(id));
+  expect(b.view().botGroups).toEqual({ [id]: "Workshop" });
+  expect(b.view().activeBot).toMatchObject({ id, name: "Reader", icon: "scrolls:teal", prompt: "Check the dates." });
+  expect(b.view().activeBot.preferredApps).toEqual(["archive"]);
+  expect(b.view().activeBot.plugins).toEqual([]);
+  expect(resolveBotConnectedPlugins(b.view().activeBot, [])).toEqual([]);
+  expect(server.writes).toHaveLength(writes);
+  expect(await b.commands.saveBot.run({ id, name: "Second edition" })).toMatchObject({ ok: true });
+  await vi.waitFor(() => expect(server.last()).toContain("Second edition"));
+  expect(resolveBotConnectedPlugins(b.view().activeBot, [])).toEqual([]);
+  expect(JSON.parse(server.last()).bots[0].preferredApps).toEqual(["archive"]);
+  expect(await b.commands.saveBot.run({ id, name: "Second edition", plugins: ["events"] })).toMatchObject({ ok: true });
+  await vi.waitFor(() => expect(JSON.parse(server.last()).bots[0].preferredApps).toEqual(["archive", "events"]));
+  expect(resolveBotConnectedPlugins(b.view().activeBot, [])).toEqual(["events"]);
+  expect(await a.commands.configure.run({ botGroup: { bot: id, name: "Lab" } })).toMatchObject({ ok: true });
+  await vi.waitFor(() => expect(server.last()).toContain("Lab"));
+  expect(server.last()).toContain("Second edition");
+  await vi.waitFor(() => expect(a.view().bots.find((bot) => bot.id === id)?.name).toBe("Second edition"));
+  expect(a.view().bots.find((bot) => bot.id === id)?.plugins).toEqual(["archive"]);
+  expect(a.view().bots.find((bot) => bot.id === id)?.preferredApps).toEqual(["archive", "events"]);
+  expect(await b.commands.saveBot.run({ id, name: "Second edition", plugins: [] })).toMatchObject({ ok: true });
+  await vi.waitFor(() => expect(JSON.parse(server.last()).bots[0].preferredApps).toEqual(["archive"]));
+  expect(resolveBotConnectedPlugins(b.view().activeBot, [])).toEqual([]);
+  expect(await b.commands.saveBot.run({ id, name: "Second edition", remove: true })).toMatchObject({ ok: true });
+  await vi.waitFor(() => expect(server.last()).toContain('"removed":true'));
+  const c = await session(server.call);
+  await vi.waitFor(() => expect(c.view().deletedBots.some((bot) => bot.id === id)).toBe(true));
+  expect(c.view().mainBot).toBe("pol");
+});
+
+test("a late private roster reply cannot reach a different account", async () => {
+  const server = host();
+  const a = await session(server.call);
+  await a.commands.saveBot.run({ name: "Reader", prompt: "Personal instructions." });
+  await vi.waitFor(() => expect(server.last()).toContain("Reader"));
+  let release = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reading = false;
+  const b = await session(async (name, input) => {
+    if (name === "roster-read" && !reading) {
+      reading = true;
+      await waiting;
+      return server.call(name, input);
+    }
+    if (name === "roster-read") return { state: "", revision: "", conflict: false };
+    return server.call(name, input);
+  });
+  await vi.waitFor(() => expect(reading).toBe(true));
+  b.device.as(other, ["coordinator"]);
+  release();
+  await b.device.settle();
+  expect(b.view().me).toBe(other);
+  expect(b.view().bots.map((bot) => bot.id)).toEqual(["pol"]);
+});

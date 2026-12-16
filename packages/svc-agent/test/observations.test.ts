@@ -177,6 +177,7 @@ test("short facts support free-form categories, preserve owner edits and stay bo
     person: "People",
     habit: "Work habits",
     preference: "Preferences",
+    writing: "Writing style",
   };
   const facts: readonly PersonalFact[] = [
     goal,
@@ -185,6 +186,7 @@ test("short facts support free-form categories, preserve owner edits and stay bo
     { kind: "preference", text: "Use examples from our fieldwork before the diagrams." },
   ];
   saved.record(scope, { ...request(store), facts });
+  saved.record(scope, { ...request(store), facts: [{ kind: "writing", text: "I like articles with clear headings." }] });
   expect(
     saved
       .list(scope)

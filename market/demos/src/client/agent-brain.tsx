@@ -19,7 +19,7 @@ import {
 } from "../model.ts";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
-import { EventDrafts } from "./event-drafts.tsx";
+import type { ToggleDrafts } from "./event-drafts.tsx";
 import { BotLibrary } from "./library.tsx";
 import {
   botTitleOf,
@@ -245,6 +245,8 @@ export function BotEditorSheet({
 }
 
 export function ConnectorsSheet({
+  activeBot,
+  onSelectApps,
   availablePlugins,
   disabledPlugins,
   shellAppTitles,
@@ -257,6 +259,8 @@ export function ConnectorsSheet({
   onClose,
   t,
 }: {
+  readonly activeBot: DemosBot;
+  readonly onSelectApps: (plugins: string[]) => void;
   readonly availablePlugins: readonly AppCommandSummary[];
   readonly disabledPlugins: readonly string[];
   readonly shellAppTitles: ReadonlyMap<string, string>;
@@ -296,10 +300,20 @@ export function ConnectorsSheet({
     }
   }
 
-  const pluginEntries = [...byApp.values()].sort((a, b) => a.label.localeCompare(b.label));
+  const perBot = activeBot.scope === "self" && (activeBot.restored || activeBot.plugins.length > 0 || activeBot.custom);
+  const connected = resolveBotConnectedPlugins(activeBot, availablePlugins, disabledPlugins);
+  const preferred = new Set(activeBot.preferredApps);
+  const pluginEntries = [...byApp.values()].sort(
+    (a, b) => Number(preferred.has(b.app)) - Number(preferred.has(a.app)) || a.label.localeCompare(b.label),
+  );
   const effectiveWeb = webEnabled && !webLocked;
 
-  const togglePluginGlobal = (appName: string): void => {
+  const togglePlugin = (appName: string): void => {
+    if (perBot) {
+      const local = activeBot.plugins.length ? activeBot.plugins : connected;
+      onSelectApps(local.includes(appName) ? local.filter((id) => id !== appName) : [...local, appName]);
+      return;
+    }
     const nextDisabled = disabledSet.has(appName) ? disabledPlugins.filter((p) => p !== appName) : [...disabledPlugins, appName];
     void configure({ disabledPlugins: nextDisabled }).then((r) =>
       setConnectionError(r.ok ? "" : t(outcomeErrorMessage(r, "Couldn’t save Agent settings. Try again."))),
@@ -383,19 +397,23 @@ export function ConnectorsSheet({
             <div className="dm-brain-head">
               <span>{t("City MCP Plugins")}</span>
               <span className="dm-badge" data-tone="ok">
-                {t("Auto-Ready")}
+                {perBot ? t("{count} connected", { count: connected.length }) : t("Auto-Ready")}
               </span>
             </div>
             <div className="dm-drawer-card">
               {connectionError ? <div role="alert">{connectionError}</div> : null}
               {pluginEntries.map((entry) => {
-                const isConnected = !disabledSet.has(entry.app);
+                const isConnected = perBot ? connected.includes(entry.app) : !disabledSet.has(entry.app);
                 return (
                   <div key={entry.app} className="dm-drawer-routine-row dm-plugin-toggle" data-plugin-app={entry.app}>
                     <div className="dm-work-main">
                       <span className="dm-work-title">{entry.label}</span>
                       <span className="dm-work-sub">
-                        {entry.commandCount > 0 ? t("{count} MCP commands", { count: entry.commandCount }) : t("MCP Ready")}
+                        {preferred.has(entry.app) && !isConnected
+                          ? `${t("Saved")} · ${t("Not connected")}`
+                          : entry.commandCount > 0
+                            ? t("{count} MCP commands", { count: entry.commandCount })
+                            : t("MCP Ready")}
                       </span>
                     </div>
                     <button
@@ -404,8 +422,8 @@ export function ConnectorsSheet({
                       className="dm-switch"
                       aria-checked={isConnected}
                       aria-label={entry.label}
-                      disabled={busy}
-                      onClick={() => togglePluginGlobal(entry.app)}
+                      disabled={busy || (perBot && disabledSet.has(entry.app))}
+                      onClick={() => togglePlugin(entry.app)}
                     >
                       <span className="dm-switch-thumb" />
                     </button>
@@ -439,7 +457,7 @@ interface AgentBrainDrawerProps {
   readonly ui: DemosUiState;
   readonly uiActions: DemosUiActions;
   readonly saveRoutine: DemosFace["saveRoutine"];
-  readonly runRoutine: DemosFace["runRoutine"];
+  readonly toggleDrafts: ToggleDrafts;
   readonly canManageCity: boolean;
   readonly toast: DemosProps["toast"];
   readonly t: DemosTranslator;
@@ -464,17 +482,17 @@ export function AgentBrainDrawer({
   ui,
   uiActions,
   saveRoutine,
-  runRoutine,
+  toggleDrafts,
   canManageCity,
   toast,
   t,
 }: AgentBrainDrawerProps): ReactNode {
   const botTitle = botTitleOf(activeBot, t);
   const tone = agentToneOf(activeBot);
-  const botRoutines = routines.filter((r) => r.bot === activeBot.id && recapDelay(r.schedule) === undefined && !draftSchedule(r.schedule));
-  const eventRule = routines.find((r) => r.bot === activeBot.id && draftSchedule(r.schedule));
-
   const personal = activeBot.scope === "self" && canManageCity;
+  const botRoutines = routines.filter(
+    (r) => r.bot === activeBot.id && recapDelay(r.schedule) === undefined && (personal || !draftSchedule(r.schedule)),
+  );
   const opener = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!ui.botEditor && opener.current) {
@@ -484,6 +502,10 @@ export function AgentBrainDrawer({
   }, [ui.botEditor, ui.connectorsOpen]);
 
   const handleToggleRoutine = async (routine: DemosRoutineItem): Promise<void> => {
+    if (draftSchedule(routine.schedule)) {
+      await toggleDrafts(!routine.enabled);
+      return;
+    }
     const res = await saveRoutine({
       id: routine.id,
       bot: routine.bot,
@@ -649,16 +671,6 @@ export function AgentBrainDrawer({
               />
             ) : null}
 
-            {personal && (mode === "agent" || eventRule) ? (
-              <EventDrafts
-                bot={activeBot.id}
-                rule={eventRule}
-                busy={busy || mode !== "agent"}
-                save={saveRoutine}
-                preview={runRoutine}
-                t={t}
-              />
-            ) : null}
             {botRoutines.length > 0 ? (
               <section className="dm-brain-section">
                 <div className="dm-brain-head">
@@ -682,7 +694,7 @@ export function AgentBrainDrawer({
                         className="dm-switch"
                         aria-checked={rt.enabled}
                         aria-label={rt.name}
-                        disabled={busy}
+                        disabled={busy || (!!draftSchedule(rt.schedule) && mode !== "agent")}
                         onClick={() => void handleToggleRoutine(rt)}
                       >
                         <span className="dm-switch-thumb" />
@@ -696,7 +708,7 @@ export function AgentBrainDrawer({
             {webLocked ? <p className="dm-activity-empty">{t("Private · Web Locked")}</p> : null}
             {mode === "none" || activeTask ? (
               <p className="dm-activity-empty">{taskStatus()}</p>
-            ) : !botRoutines.length && !deliverables.length && !eventRule && !webLocked ? (
+            ) : !botRoutines.length && !deliverables.length && !webLocked ? (
               <p className="dm-activity-empty">{t("No activity yet")}</p>
             ) : null}
           </>
