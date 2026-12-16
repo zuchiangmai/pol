@@ -1,0 +1,251 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Storage } from "@pol/host";
+import { cityKeys } from "@pol/svc-kit";
+import { bodyCid, encode, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { readWatches, watchedAccounts } from "../src/auto-sync.ts";
+import { Config, echoProvider, fileEchoStateStore } from "../src/index.ts";
+
+const CITY = "did:zu:cccccccccccccccccccccccc";
+const DAY = 86400000;
+const START = Date.UTC(2026, 11, 16, 12);
+const author = { userName: "Zuzalu", id: "12345788889999" };
+const post = (id: string, at = START) => ({
+  id,
+  author,
+  text: "Community update",
+  createdAt: new Date(at).toISOString(),
+  retweeted_tweet: null,
+});
+
+function fixture(settings: Record<string, number> = {}) {
+  const root = mkdtempSync(join(tmpdir(), "echo-auto-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const accounts = [{ target: "one", handle: "zuzalu" }];
+  let now = START;
+  const urls: URL[] = [];
+  const rows = new Map<string, ValueMap>();
+  const sign = vi.fn(async (key: string, body: ValueMap) => {
+    rows.set(key, body);
+  });
+  const history = vi.fn((_url: URL) => Response.json({ tweets: [post("99", START - DAY * 8)] }));
+  const latest = vi.fn(() => Response.json({ tweets: [post("1"), post("2")] }));
+  const timeline = vi.fn(() => Response.json({ data: { tweets: [post("1")] } }));
+  const start = () => {
+    const state = fileEchoStateStore(root, CITY);
+    const config = Config["~standard"].validate(settings) as { value: Config };
+    const svc = echoProvider({
+      city: CITY,
+      config: config.value,
+      keyStore: cityKeys(root, CITY),
+      stateStore: state,
+      is: () => true,
+      env: { TWITTERAPI_KEY: "test", BRAVE_API_KEY: "test" },
+      now: () => now,
+      signCityMention: sign,
+      readCityMention: (key) => rows.get(key),
+      autoAccounts: () => accounts,
+      fetcher: async (input) => {
+        const url = new URL(String(input));
+        urls.push(url);
+        if (url.pathname.endsWith("/info")) return Response.json({ data: author });
+        if (url.pathname.endsWith("/last_tweets")) return timeline();
+        if (url.searchParams.get("queryType") !== "Latest") throw Error("unexpected paid search");
+        if ((url.searchParams.get("query") || "").includes("until_time:" + String(Math.floor(now / 1000) + 1))) return latest();
+        return history(url);
+      },
+    });
+    onTestFinished(() => svc.stopAll());
+    return { svc, state };
+  };
+  return {
+    ...start(),
+    start,
+    urls,
+    rows,
+    accounts,
+    sign,
+    history,
+    latest,
+    timeline,
+    advance: (ms: number) => {
+      now += ms;
+    },
+  };
+}
+
+test("one due job at a time, durable recent and historical progress, no web or reply searches", async () => {
+  const h = fixture();
+  await Promise.all([h.svc.syncDue(), h.svc.syncDue()]);
+  expect([...h.rows.keys()]).toEqual(["x:1", "x:2"]);
+  expect(h.urls).toHaveLength(3);
+  expect(h.state.usageOf("2026-12")).toBe(3);
+  expect(h.urls[1]?.searchParams.get("userId")).toBe(author.id);
+  await h.svc.syncDue();
+  expect(h.rows.has("x:99")).toBe(true);
+  expect(h.urls).toHaveLength(4);
+  h.svc.stopAll();
+  const { svc } = h.start();
+  await svc.syncDue();
+  expect(h.urls).toHaveLength(4);
+  h.advance(DAY / 2);
+  await svc.syncDue();
+  expect(h.urls).toHaveLength(6);
+  expect(h.urls[4]?.searchParams.get("userId")).toBe(author.id);
+});
+
+test("history holds the original query for continuation and retries a rejected write", async () => {
+  const h = fixture();
+  await h.svc.syncDue();
+  h.history.mockReturnValueOnce(Response.json({ tweets: [], has_next_page: true, next_cursor: "signed-page" }));
+  await h.svc.syncDue();
+  const first = h.urls.at(-1)?.searchParams.get("query");
+  h.advance(DAY);
+  await h.svc.syncDue();
+  h.sign.mockRejectedValueOnce(new Error("host busy"));
+  await expect(h.svc.syncDue()).rejects.toThrow("host busy");
+  expect(h.urls.at(-1)?.searchParams.get("cursor")).toBe("signed-page");
+  h.advance(DAY);
+  await h.svc.syncDue();
+  await h.svc.syncDue();
+  expect(h.urls.at(-1)?.searchParams.get("cursor")).toBe("signed-page");
+  expect(h.urls.at(-1)?.searchParams.get("query")).toBe(first);
+  expect(h.rows.get("x:99")?.targets).toEqual(["one"]);
+  h.advance(DAY);
+  await h.svc.syncDue();
+  await h.svc.syncDue();
+  expect(h.urls.at(-1)?.searchParams.get("query")).not.toBe(first);
+});
+
+test("background work reserves manual headroom and rotates across targets sharing a handle", async () => {
+  const h = fixture();
+  h.accounts.push({ target: "two", handle: "zuzalu" });
+  h.state.writeSettings({ perMonth: 7, perEvent: 4 });
+  await h.svc.syncDue();
+  await h.svc.syncDue();
+  expect(h.rows.get("x:1")?.targets).toEqual(["one", "two"]);
+  await h.svc.syncDue();
+  expect(h.urls).toHaveLength(5);
+  expect(h.state.usageOf("2026-12")).toBe(5);
+});
+
+test("unloading during a request stops subsequent requests and writes", async () => {
+  const h = fixture();
+  h.timeline.mockImplementationOnce(() => {
+    h.svc.stopAll();
+    return Response.json({ tweets: [post("4")] });
+  });
+  await h.svc.syncDue();
+  expect(h.urls).toHaveLength(2);
+  expect(h.sign).not.toHaveBeenCalled();
+  expect(h.state.getCursor?.("x:zuzalu")).toBeUndefined();
+});
+
+test("failure in one account does not starve the other or advance progress", async () => {
+  const h = fixture();
+  h.accounts.push({ target: "two", handle: "zuzalu" });
+  h.sign.mockRejectedValueOnce(new Error("write failed"));
+  await expect(h.svc.syncDue()).rejects.toThrow("write failed");
+  expect(h.state.getCursor?.("x:zuzalu")).toBeUndefined();
+  await h.svc.syncDue();
+  expect(h.rows.get("x:1")?.targets).toEqual(["two"]);
+});
+
+test("catalog sync finds a coordinator's signed creator watch and ignores another city, residents and link-only accounts", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "echo-catalog-"));
+  const storage = new Storage(dir, { now: () => START });
+  onTestFinished(() => {
+    storage.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const coordinator = "did:zu:dddddddddddddddddddddddd";
+  const resident = "did:zu:eeeeeeeeeeeeeeeeeeeeeeee";
+  const accounts = {
+    kind: "creator",
+    handles: [
+      { pf: "x", handle: "@ZuZalu" },
+      { pf: "twitter", handle: "zuzalu" },
+      { pf: "x", handle: "private", mode: "link_only" },
+      { pf: "web", handle: "site" },
+    ],
+  };
+  for (const [by, to, key] of [
+    [coordinator, CITY, "one"],
+    [resident, CITY, "own"],
+    [coordinator, resident, "other"],
+  ] as const) {
+    const signer = secretKeySigner(new Uint8Array(32).fill(1));
+    const body = bodyCid(accounts);
+    const header = await signRecord({ by, to, type: "echo/watch", key, at: START - 100, prev: [], body }, signer);
+    const store = storage.person(by);
+    store.put(recordCid(header), encode(header), header);
+    store.putBody(body, encode(accounts));
+  }
+  const list = readWatches(storage, CITY);
+  expect(list).toHaveLength(2);
+  const trusted = (by: string) => by === coordinator;
+  expect(watchedAccounts(list, trusted, () => true)).toEqual([{ target: "one", handle: "zuzalu" }]);
+  expect(watchedAccounts([...list, { by: coordinator, target: "one", body: { ...accounts, off: true } }], trusted, () => true)).toEqual([]);
+  expect(
+    watchedAccounts(
+      list,
+      () => false,
+      () => true,
+    ),
+  ).toEqual([]);
+});
+
+test("disabled schedules and watches removed in flight cannot write posts", async () => {
+  const disabled = fixture({ autoSyncMs: 0 });
+  await disabled.svc.syncDue();
+  expect(disabled.urls).toHaveLength(0);
+  const h = fixture();
+  h.timeline.mockImplementationOnce(() => {
+    h.accounts.length = 0;
+    return Response.json({ tweets: [post("1")] });
+  });
+  await h.svc.syncDue();
+  expect(h.rows.size).toBe(0);
+  expect(h.urls).toHaveLength(2);
+  expect(h.state.syncProgress("one", "zuzalu").refreshed).toBe(0);
+});
+
+test("a stale history cursor restarts the same window rather than losing later pages", async () => {
+  const h = fixture();
+  await h.svc.syncDue();
+  h.history.mockImplementation(() => Response.json({ tweets: [], has_next_page: true, next_cursor: "stuck" }));
+  await h.svc.syncDue();
+  const until = h.state.syncProgress("one", "zuzalu").untilMs;
+  h.advance(DAY);
+  await h.svc.syncDue();
+  await expect(h.svc.syncDue()).rejects.toThrow("repeated history cursor");
+  expect(h.state.syncProgress("one", "zuzalu")).toMatchObject({ untilMs: until, cursor: "" });
+});
+
+test("old historical windows roll forward after extended downtime", async () => {
+  const h = fixture();
+  await h.svc.syncDue();
+  await h.svc.syncDue();
+  h.advance(DAY * 110);
+  await h.svc.syncDue();
+  await h.svc.syncDue();
+  const q = h.urls.at(-1)?.searchParams.get("query");
+  expect(q).toContain("since_time:" + Math.floor((START + 96 * DAY) / 1000));
+});
+
+test("the first history tick continues the exact recent Latest query across restarts", async () => {
+  const h = fixture();
+  h.latest.mockReturnValueOnce(Response.json({ tweets: [post("2")], has_next_page: true, next_cursor: "resume" }));
+  await h.svc.syncDue();
+  const query = h.urls.at(-1)?.searchParams.get("query");
+  h.svc.stopAll();
+  h.advance(60000);
+  const restarted = h.start();
+  h.history.mockReturnValueOnce(Response.json({ tweets: [post("3", START - 5 * DAY)] }));
+  await restarted.svc.syncDue();
+  expect(h.urls.at(-1)?.searchParams.get("cursor")).toBe("resume");
+  expect(h.urls.at(-1)?.searchParams.get("query")).toBe(query);
+  expect(h.rows.get("x:3")?.targets).toEqual(["one"]);
+});

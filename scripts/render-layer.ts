@@ -220,6 +220,9 @@ function main(): void {
     out = moveData(out, data) as typeof out;
     const sola = out.patches.find((p) => p.op === "config" && p.id === "sola");
     if (sola?.config) sola.config.auto = false;
+    const echo = out.patches.find((p) => p.op === "config" && p.id === "echo");
+    if (echo?.config) echo.config.autoSyncMs = 0;
+    else if (out.patches.some((p) => p.id === "echo")) out.patches.push({ op: "config", id: "echo", config: { autoSyncMs: 0 } });
     const switches = out.patches.find((p) => p.op === "config" && p.id === "switch");
     if (switches?.config) switches.config.offer = {};
   }

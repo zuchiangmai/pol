@@ -47,7 +47,17 @@ export interface EchoAccountCursor {
   readonly sourceId?: string;
 }
 
+export interface SyncProgress {
+  readonly attempted: number;
+  readonly refreshed: number;
+  readonly historyAttempted: number;
+  readonly untilMs: number;
+  readonly cursor: string;
+}
+
 export interface EchoStateStore {
+  syncProgress(target: string, handle: string): SyncProgress;
+  saveSyncProgress(target: string, handle: string, progress: SyncProgress): void;
   read(): EchoCityStateData;
   writeSettings(settings: EchoHostSettings): EchoHostSettings;
   addUsage(month: string, calls: number): number;
@@ -125,6 +135,11 @@ export function fileEchoStateStore(
           since_at INTEGER NOT NULL,
           last_fetched_at INTEGER NOT NULL,
           source_id TEXT
+        );
+        CREATE TABLE IF NOT EXISTS x_sync (
+          target TEXT NOT NULL, handle TEXT NOT NULL,
+          attempted INTEGER NOT NULL, refreshed INTEGER NOT NULL, history_attempted INTEGER NOT NULL,
+          until_ms INTEGER NOT NULL, cursor TEXT NOT NULL, PRIMARY KEY (target, handle)
         );
         CREATE TABLE IF NOT EXISTS staging (
           target_id TEXT NOT NULL,
@@ -213,6 +228,25 @@ export function fileEchoStateStore(
              source_id = COALESCE(excluded.source_id, cursors.source_id)`,
         )
         .run(cleanKey, sinceAt, Math.round(cursor.lastFetchedAt), sourceId);
+    },
+    syncProgress(target, handle) {
+      const db = openDb();
+      if (!db) throw new Error("Echo progress storage unavailable");
+      const row = db.prepare("SELECT * FROM x_sync WHERE target=? AND handle=?").get(target, handle);
+      return {
+        attempted: Number(row?.attempted ?? 0),
+        refreshed: Number(row?.refreshed ?? 0),
+        historyAttempted: Number(row?.history_attempted ?? 0),
+        untilMs: Number(row?.until_ms ?? 0),
+        cursor: String(row?.cursor ?? ""),
+      };
+    },
+    saveSyncProgress(target, handle, p) {
+      const db = openDb();
+      if (!db) throw new Error("Echo progress storage unavailable");
+      db.prepare(
+        "INSERT OR REPLACE INTO x_sync (target,handle,attempted,refreshed,history_attempted,until_ms,cursor) VALUES (?,?,?,?,?,?,?)",
+      ).run(target, handle, p.attempted, p.refreshed, p.historyAttempted, p.untilMs, p.cursor);
     },
     putStaging(targetId, items, at) {
       const conn = openDb();
