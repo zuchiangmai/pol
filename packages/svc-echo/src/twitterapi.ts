@@ -9,6 +9,7 @@ export interface AccountWindow {
   readonly maxCalls?: number;
   readonly onLatestCursor?: (cursor: string) => void;
   readonly onSourceId?: (id: string) => void;
+  readonly onReply?: (item: NormalizedCandidate) => void;
   readonly onPartial?: (error: ProviderError) => void;
 }
 

@@ -929,6 +929,9 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                         ch,
                         fetchHandle,
                         {
+                          onReply: (item) => {
+                            collected.push(item);
+                          },
                           fromMs: accountFromMs,
                           toMs: twitter || ch === "ins" ? now() : toMs,
                           maxCalls: Math.ceil(remaining / (refs.length - i)),

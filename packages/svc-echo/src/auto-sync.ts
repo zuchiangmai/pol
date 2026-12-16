@@ -170,7 +170,7 @@ export async function syncInstagram(
     else record({ coverage: "partial" });
     throw error;
   }
-  for (const post of page.posts) {
+  for (const post of [...page.posts, ...page.replies]) {
     if (cancelled()) return;
     await save(post);
   }

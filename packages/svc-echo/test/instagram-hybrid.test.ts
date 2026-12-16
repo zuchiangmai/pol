@@ -253,3 +253,85 @@ test("malformed provider rows do not count as an empty completed page", async ()
   expect(result.posts).toEqual([]);
   expect(result.partial).toBe(true);
 });
+
+test("a malformed continuation cannot discard metrics from an otherwise usable alternate response", async () => {
+  for (const raw of [42, null, undefined, 1e25]) {
+    const { env } = fixture(() => Response.json({ code: 200, data: { items: [{ ...item, owner }], next_max_id: raw } }));
+    const result = await instagramPage("garden", { ...window, maxCalls: 1 }, env);
+    expect(result.posts[0]?.views).toBe(123);
+    expect(result.next).toBe(raw === 42 ? "42" : "");
+    expect(result.partial).toBe(raw === undefined || raw === 1e25);
+  }
+});
+
+test("public reels match both profile and original author and supplement verified posts without a timestamp on the grid", async () => {
+  const grid = { ...video, user: { pk: studio.pk }, play_count: 155, taken_at: undefined };
+  const { env } = fixture((u) => {
+    if (u.hostname === "api.tikhub.io") return normal([video]);
+    if (u.pathname === "/garden/reels/")
+      return page([
+        { xig_user_by_username: owner },
+        { xig_user_by_username: { pk: owner.pk, polaris_clips_connection: { edges: edges([grid]) } } },
+      ]);
+    return profile([]);
+  });
+  const result = await instagramPage("garden", window, env);
+  expect(result.posts[0]).toMatchObject({ views: 155, q: "ins:@garden", at: start });
+});
+test("a blocked profile grid still allows public comment reads for verified posts, with one direct parent per reply", async () => {
+  const author = { username: "reader", pk: "144" };
+  const comment = { pk: "17999876543210001", text: "Great collection", user: author, created_at: start / 1000, comment_like_count: 2 };
+  const original = { ...video, comment_count: 6 };
+  const { env, requests } = fixture((u) => {
+    if (u.hostname === "api.tikhub.io") return normal([original]);
+    if (u.pathname.includes(video.code))
+      return page([
+        { ...original },
+        {
+          code: video.code,
+          comments_connection: {
+            edges: edges([
+              comment,
+              comment,
+              { ...comment, pk: "12345999", is_covered: true },
+              { ...comment, pk: "12345678", user: owner },
+              { ...comment, pk: "55555555", user: { ...author, is_private: true } },
+            ]),
+          },
+        },
+        { code: other.code, comments_connection: { edges: edges([{ ...comment, pk: "987654321" }]) } },
+      ]);
+    return new Response("", { status: 302 });
+  });
+  const result = await instagramPage("garden", window, env);
+  expect(result.posts).toHaveLength(1);
+  expect(result.replies).toHaveLength(1);
+  expect(result.replies[0]).toMatchObject({
+    replyTo: `ins:${video.code}`,
+    kind: "reply",
+    role: "person",
+    author: "reader",
+    text: comment.text,
+    at: start,
+  });
+  expect(requests.length).toBeLessThanOrEqual(window.maxCalls);
+});
+
+test("a public login gate cannot suppress verified videos from the Reels feed or grant credit to strangers", async () => {
+  const { env, requests } = fixture((u) => {
+    if (u.hostname === "www.instagram.com") return new Response("", { status: 302 });
+    if (u.pathname.endsWith("get_user_reels"))
+      return normal([
+        { media: { ...video, play_count: 213 } },
+        { media: extra },
+        { media: { ...other, owner: studio, coauthor_producers: [] } },
+      ]);
+    if (u.searchParams.get("first") === "50") return Response.json({ message: "invalid parameter" }, { status: 400 });
+    return normal([video]);
+  });
+  const result = await instagramPage("garden", window, env);
+  expect(result.posts.map((p) => p.id)).toEqual([video.code, extra.code]);
+  expect(result.posts[0]?.views).toBe(213);
+  expect(requests.filter((u) => u.pathname.endsWith("get_user_reels")).map((u) => u.searchParams.get("first"))).toEqual(["12"]);
+  expect(result.calls).toEqual(requests.length);
+});
