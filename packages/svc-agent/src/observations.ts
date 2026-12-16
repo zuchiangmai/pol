@@ -34,17 +34,18 @@ const fingerprint = (text: string) => hashCommandInput({ text: text.normalize("N
 const whereBot = "city=? and owner_did=? and bot_id=?";
 const whereScope = `${whereBot} and project=?`;
 
-function memory(row: Record<string, unknown>): AgentMemoryRow {
+function memory(row: Record<string, unknown>, titles?: ReadonlyMap<string, string>): AgentMemoryRow {
+  const project = titles && row.project ? (titles.get(String(row.project)) ?? "Project") : undefined;
   return {
     id: String(row.id),
     city: String(row.city),
     owner: String(row.owner_did),
     bot: String(row.bot_id),
-    topic: String(row.topic),
+    topic: project ?? String(row.topic),
     text: String(row.text),
     updatedAt: Number(row.updated_at),
     origin: row.pinned ? "owner" : "agent",
-    kind: "profile",
+    kind: project ? "project" : "profile",
     tainted: false,
   };
 }
@@ -99,17 +100,34 @@ export class ObservationStore {
     return String(row?.revision ?? "");
   }
 
+  private projectTitles(city: string, owner: string, bot: string) {
+    const areas = this.db
+      .prepare(`select json_extract(value,'$.id') as id, json_extract(value,'$.title') as title
+      from agent_studies, json_each(state,'$.book.areas') where ${whereBot}`)
+      .all(city, owner, bot);
+    return new Map(areas.map((area) => [String(area.id), String(area.title)]));
+  }
+
+  count(city: string, owner: string, bot: string) {
+    if (!this.db.isOpen) return 0;
+    const row = this.db
+      .prepare(`select count(*) as n from agent_observations where ${whereBot} and text is not null`)
+      .get(city, owner, bot);
+    return Number(row?.n ?? 0);
+  }
+
   list(scope: PersonalScope): AgentMemoryRow[] {
     return this.all(scope.city, scope.owner, scope.bot, scope.project);
   }
 
   all(city: string, owner: string, bot: string, project?: string): AgentMemoryRow[] {
     if (!this.db.isOpen) return [];
-    return this.db
+    const rows = this.db
       .prepare(`select * from agent_observations where ${whereBot} and (? is null or project=?) and text is not null
        order by updated_at desc,rowid desc`)
-      .all(city, owner, bot, project ?? null, project ?? null)
-      .map(memory);
+      .all(city, owner, bot, project ?? null, project ?? null);
+    const titles = project === undefined && rows.some((row) => row.project) ? this.projectTitles(city, owner, bot) : undefined;
+    return rows.map((row) => memory(row, titles));
   }
 
   record(scope: PersonalScope, review: Review): void {
@@ -199,7 +217,7 @@ export class ObservationStore {
         where ${whereBot} and id=? and text is not null returning *`)
         .get(text, fingerprint(text), now, city, owner, bot, id);
       if (!row) throw new SvcFailure("conflict", "Refresh the list and choose a different observation.");
-      return memory(row);
+      return memory(row, row.project ? this.projectTitles(city, owner, bot) : undefined);
     });
   }
 

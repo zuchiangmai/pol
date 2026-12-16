@@ -740,7 +740,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           : opts.store.listJobsForOwner(opts.city, owner, 1, bot).find((job) => !taskProject(job.clientId).projectId);
         const direct = ctx.to === opts.city && ctx.holder === undefined && ctx.cap === undefined;
         const memoryCount =
-          opts.store.countMemories(opts.city, owner, bot) + (direct ? opts.store.observations.all(opts.city, owner, bot).length : 0);
+          opts.store.countMemories(opts.city, owner, bot) + (direct ? opts.store.observations.count(opts.city, owner, bot) : 0);
         const routineCount = opts.store.countRoutines(opts.city, owner, bot);
         const updatedAt = head?.updatedAt ?? homeJob?.updatedAt;
         return {
@@ -767,7 +767,7 @@ export function agentProvider(opts: AgentProviderOptions): {
             ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
             : opts.store.listJobsForOwner(opts.city, owner, 1, bot).find((job) => !taskProject(job.clientId).projectId);
           const memoryCount =
-            opts.store.countMemories(opts.city, owner, bot) + (direct ? opts.store.observations.all(opts.city, owner, bot).length : 0);
+            opts.store.countMemories(opts.city, owner, bot) + (direct ? opts.store.observations.count(opts.city, owner, bot) : 0);
           const routineCount = opts.store.countRoutines(opts.city, owner, bot);
           const lastSummary = head?.lastSummary ?? (homeJob?.text?.trim() ? homeJob.text.trim().slice(0, 280) : undefined);
           const updatedAt = Math.max(head?.updatedAt ?? 0, homeJob?.updatedAt ?? 0);

@@ -2017,7 +2017,6 @@
 
 .dm-drawer-item,
 .dm-drawer-routine-row,
-.dm-drawer-memory-row,
 .dm-lib-entry {
   width: 100%;
   min-height: 44px;
@@ -2032,29 +2031,12 @@
   min-width: 0;
 }
 
-.dm-drawer-memory-row {
-  align-items: flex-start;
-}
-
-.dm-drawer-memory-row + .dm-drawer-memory-row {
-  border-top: 1px solid color-mix(in srgb, var(--ui-line) 72%, transparent);
-}
-
-.dm-memory-body {
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--ui-ink);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
 .dm-memory-form {
   padding: 12px;
   gap: 8px;
 }
 
-.dm-memory-input,
-.dm-memory-text {
+.dm-memory-input {
   width: 100%;
   border-radius: 10px;
   border: 1px solid color-mix(in srgb, var(--ui-line) 88%, transparent);
@@ -2065,13 +2047,7 @@
   padding: 8px 10px;
 }
 
-.dm-memory-text {
-  resize: vertical;
-  min-height: 58px;
-}
-
-.dm-memory-input:focus,
-.dm-memory-text:focus {
+.dm-memory-input:focus {
   outline: 2px solid color-mix(in srgb, var(--ui-ink) 18%, transparent);
   outline-offset: 1px;
 }

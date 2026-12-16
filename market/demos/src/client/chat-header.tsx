@@ -5,7 +5,7 @@ import { agentToneOf, type DemosBot, type DemosSnapshot, type DemosTaskDetail, d
 import { canReceiveInPost } from "../recap-delivery.ts";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
-import { projectTitle } from "./learning-panel.tsx";
+import { ProjectMenu, projectTitle } from "./learning-panel.tsx";
 import { moveFocus } from "./message-actions.tsx";
 import {
   botTitleOf,
@@ -22,6 +22,7 @@ interface HeaderProps {
   readonly home: boolean;
   readonly onFind: () => void;
   readonly onProject: ((id: string) => void) | undefined;
+  readonly onProjectChange: DemosFace["learning"];
   readonly reminders: (() => void) | undefined;
   readonly snap: DemosSnapshot;
   readonly activeForCurrentBot: DemosTaskDetail | undefined;
@@ -40,6 +41,7 @@ export function ChatHeader({
   home,
   onFind,
   onProject,
+  onProjectChange,
   reminders,
   snap,
   activeForCurrentBot,
@@ -114,10 +116,7 @@ export function ChatHeader({
         data-tone={agentToneOf(snap.activeBot)}
         aria-expanded={ui.drawerOpen && ui.drawerTab !== "canvas"}
         onClick={() =>
-          uiActions.setDrawerOpen(
-            !ui.drawerOpen || ui.drawerTab === "canvas",
-            project ? "learning" : ui.drawerTab === "canvas" ? "activity" : ui.drawerTab,
-          )
+          uiActions.setDrawerOpen(!ui.drawerOpen || ui.drawerTab === "canvas", ui.drawerTab === "canvas" ? "activity" : ui.drawerTab)
         }
       >
         <BotAvatar bot={snap.activeBot} className="dm-capsule-bot-svg" />
@@ -160,7 +159,7 @@ export function ChatHeader({
             event.stopPropagation();
             close();
             share.current?.querySelector("button")?.focus();
-          } else moveFocus(event);
+          } else if (event.target instanceof HTMLButtonElement) moveFocus(event);
         }}
       >
         <button
@@ -177,70 +176,59 @@ export function ChatHeader({
         </button>
         {ui.shareMenuOpen ? (
           <div className="dm-share-menu">
-            {onProject && learning && learning.projects.length > 0 && !ui.drawerOpen && (
-              <section className="dm-project-list" aria-label={t("Project")}>
-                {[undefined, ...learning.projects].map((item) => {
-                  const id = item?.id ?? "";
-                  const current = (learning.current ?? "") === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      className="dm-popover-item"
-                      aria-pressed={current}
-                      disabled={snap.busy || snap.cityClosed}
-                      onClick={() => {
-                        close();
-                        onProject(id);
-                      }}
-                    >
-                      <bdi>{item ? projectTitle(learning.projects, item, t) : t("No Project")}</bdi>
-                      {current && <DrawerIcon icon="check" />}
-                    </button>
-                  );
-                })}
-              </section>
-            )}
-            {home && (
+            <ProjectMenu
+              key={snap.activeBot.id}
+              view={ui.drawerOpen ? undefined : learning}
+              select={onProject}
+              change={onProjectChange}
+              disabled={snap.busy || snap.cityClosed}
+              close={() => {
+                close();
+                share.current?.querySelector("button")?.focus({ preventScroll: true });
+              }}
+              t={t}
+            >
+              {home && (
+                <button
+                  className="dm-popover-item dm-switch-bot"
+                  type="button"
+                  onClick={() => {
+                    close();
+                    uiActions.setAllAgentsOpen(true);
+                  }}
+                >
+                  {t("All Bots")}
+                </button>
+              )}
+              {reminders && option(t("Event Reminders"), reminders)}
               <button
-                className="dm-popover-item dm-switch-bot"
+                className="dm-popover-item"
                 type="button"
+                aria-keyshortcuts="Meta+f Control+f"
                 onClick={() => {
                   close();
-                  uiActions.setAllAgentsOpen(true);
+                  onFind();
                 }}
               >
-                {t("All Bots")}
+                {t("Find in Chat")}
+                <kbd>{/Mac|iPhone|iPad|iPod/i.test(navigator.platform) ? "⌘F" : "Ctrl+F"}</kbd>
               </button>
-            )}
-            {reminders && option(t("Event Reminders"), reminders)}
-            <button
-              className="dm-popover-item"
-              type="button"
-              aria-keyshortcuts="Meta+f Control+f"
-              onClick={() => {
-                close();
-                onFind();
-              }}
-            >
-              {t("Find in Chat")}
-              <kbd>{/Mac|iPhone|iPad|iPod/i.test(navigator.platform) ? "⌘F" : "Ctrl+F"}</kbd>
-            </button>
-            {draft || (activeForCurrentBot && !reference) ? option(t("Copy Markdown"), onShareCopyMarkdown) : null}
-            {draft ? (
-              <>
-                {draft.post
-                  ? option(
-                      target?.postDraftId ? t("Open in Post") : t("Receive in Post"),
-                      () => draft.post && go(draft.post),
-                      !target || !canReceiveInPost(snap, target),
-                    )
-                  : option(t("Save Draft"), onShareSaveDraft, snap.busy || snap.cityClosed)}
-                {option(t("Open Canvas"), () => uiActions.openCanvas({ job: draft.job, deliverableId: draft.deliverable.id }))}
-              </>
-            ) : null}
-            {option(t("Duplicate Bot"), () => duplicate(snap.activeBot), saving || snap.busy || snap.cityClosed)}
-            {option(t("Connect Apps"), () => uiActions.setConnectorsOpen(true))}
+              {draft || (activeForCurrentBot && !reference) ? option(t("Copy Markdown"), onShareCopyMarkdown) : null}
+              {draft ? (
+                <>
+                  {draft.post
+                    ? option(
+                        target?.postDraftId ? t("Open in Post") : t("Receive in Post"),
+                        () => draft.post && go(draft.post),
+                        !target || !canReceiveInPost(snap, target),
+                      )
+                    : option(t("Save Draft"), onShareSaveDraft, snap.busy || snap.cityClosed)}
+                  {option(t("Open Canvas"), () => uiActions.openCanvas({ job: draft.job, deliverableId: draft.deliverable.id }))}
+                </>
+              ) : null}
+              {option(t("Duplicate Bot"), () => duplicate(snap.activeBot), saving || snap.busy || snap.cityClosed)}
+              {option(t("Connect Apps"), () => uiActions.setConnectorsOpen(true))}
+            </ProjectMenu>
           </div>
         ) : null}
       </fieldset>

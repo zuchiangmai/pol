@@ -30,6 +30,20 @@ const invalid = () => new SvcFailure("bad", "Check the project settings and writ
 
 type Scope = { city: string; owner: string; bot: string };
 
+export function reviewCommand(prompt: string) {
+  const text = prompt.trim();
+  const english = /^(?:please +)?(pause|resume) +automatic +(review|learning)[.!]?$/i.exec(text);
+  if (english) {
+    const enabled = english[1]?.toLowerCase() === "resume";
+    return { enabled, reply: enabled ? "Automatic review resumed." : "Automatic review paused." };
+  }
+  const chinese = /^(?:[请請]你?)?(暂停|暫停|恢复|恢復)(?:自动|自動)(?:复盘|復盤|学习|學習)[。.!！]?$/.exec(text);
+  if (!chinese) return;
+  const enabled = chinese[1]?.startsWith("恢") === true;
+  if (text.includes("自動")) return { enabled, reply: enabled ? "已恢復自動復盤。" : "已暫停自動復盤。" };
+  return { enabled, reply: enabled ? "已恢复自动复盘。" : "已暂停自动复盘。" };
+}
+
 interface ReviewOptions {
   city: string;
   storage?: Storage;
@@ -226,8 +240,26 @@ export class StudyStore {
     return { projects, state: { book, evidence } };
   }
 
-  save(scope: Scope, base: string, text: string, now: number) {
-    const input = parse(text);
+  setReview(scope: Scope, enabled: boolean, now: number) {
+    const prior = this.read(scope);
+    const state: StudyState = prior.state
+      ? parse(prior.state)
+      : {
+          book: {
+            revision: "",
+            enabled: true,
+            current: "",
+            areas: [{ id: "", title: "", brief: "", jobs: [], excluded: [], examples: [], ignored: [], rules: [] }],
+          },
+          evidence: [],
+        };
+    if (state.book.enabled === enabled) return;
+    const book = { ...state.book, enabled, revision: randomBytes(16).toString("hex") };
+    if (this.save(scope, prior.revision, JSON.stringify({ ...state, book }), now, true).conflict) throw new SvcFailure("conflict");
+  }
+
+  save(scope: Scope, base: string, text: string, now: number, fromChat = false) {
+    const input = { ...parse(text) };
     if (typeof base !== "string" || (base && !REVISION.test(base))) throw invalid();
     const { city, owner, bot } = scope;
     return this.store.transaction(() => {
@@ -235,6 +267,11 @@ export class StudyStore {
       if (prior.state === text) return prior;
       if (prior.revision !== base) return { ...prior, conflict: true };
       const previous = prior.state ? parse(prior.state) : undefined;
+      if (!fromChat && previous && !previous.book.enabled) {
+        if (input.book.enabled) input.book = { ...input.book, enabled: false, revision: randomBytes(16).toString("hex") };
+        const retained = new Set(input.evidence.map((item) => item.job));
+        input.evidence = previous.evidence.filter((item) => retained.has(item.job));
+      }
       const { state } = this.projectJobs(scope, input);
       const known = new Map(previous?.evidence.map((e) => [e.job, e]));
       state.evidence = state.evidence.filter((e) => {

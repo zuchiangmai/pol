@@ -61,8 +61,6 @@ function Workspace(props: DemosProps): ReactNode {
     branchCheckpoint,
     saveRoutine,
     runRoutine,
-    saveMemory,
-    deleteMemory,
     handoffBot,
     open,
     runAction,
@@ -120,17 +118,7 @@ function Workspace(props: DemosProps): ReactNode {
   };
 
   const signedIn = Boolean(snap.me) && snap.canManageCity;
-  useDraftReview(
-    snap.ready && signedIn && !snap.cityClosed ? learning : undefined,
-    props.learning,
-    props.onDraftReview,
-    ui.drawerOpen && ui.drawerTab === "learning",
-  );
-  const { refreshMemories } = props;
-  const showMemories = snap.ready && signedIn && snap.activeBot.scope === "self" && ui.drawerOpen && ui.drawerTab === "activity";
-  useEffect(() => {
-    if (showMemories) void refreshMemories?.({ bot: snap.activeBot.id });
-  }, [showMemories, snap.activeBot.id, refreshMemories]);
+  useDraftReview(snap.ready && signedIn && !snap.cityClosed ? learning : undefined, props.learning, props.onDraftReview);
   const activated = useRef(false);
   useEffect(() => {
     if (!snap.ready || !signedIn || activated.current) return;
@@ -202,7 +190,7 @@ function Workspace(props: DemosProps): ReactNode {
     }
   }, [move, search, snap.ready, signedIn, snap.activeBot.id, activeForCurrentBot, snap.bots, configure, uiActions]);
 
-  const returnTab = useRef<"activity" | "library" | "learning">("activity");
+  const returnTab = useRef<"activity" | "library">("activity");
   useEffect(() => {
     if (!ui.drawerOpen) returnTab.current = "activity";
     else if (ui.drawerTab !== "canvas") returnTab.current = ui.drawerTab;
@@ -274,6 +262,7 @@ function Workspace(props: DemosProps): ReactNode {
       home={home}
       reminders={context?.reminders.open}
       onProject={props.learning ? switchProject : undefined}
+      onProjectChange={props.learning}
       onFind={() => {
         uiActions.setDrawerOpen(false);
         find.current?.();
@@ -541,18 +530,14 @@ function Workspace(props: DemosProps): ReactNode {
                   renameDisabled={snap.busy || snap.cityClosed || lifecycle.saving}
                   {...(activeForCurrentBot ? { activeTask: activeForCurrentBot } : {})}
                   deliverables={activeDeliverables}
-                  learning={learning && props.learning ? { view: learning, change: props.learning, disabled: snap.cityClosed } : undefined}
-                  memories={snap.memories.filter((item) => item.bot === snap.activeBot.id)}
                   routines={snap.routines}
                   webLocked={isWebLocked}
-                  busy={snap.busy}
+                  busy={snap.busy || snap.cityClosed}
                   mode={snap.mode}
                   ui={ui}
                   uiActions={uiActions}
                   saveRoutine={saveRoutine}
                   runRoutine={runRoutine}
-                  saveMemory={saveMemory}
-                  deleteMemory={deleteMemory}
                   toast={toast}
                   t={t}
                 />

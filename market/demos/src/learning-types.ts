@@ -1,6 +1,6 @@
 import type { WritingRule } from "@pol/app-kit";
 
-export { WRITING_RULES, type WritingRule } from "@pol/app-kit";
+export type { WritingRule } from "@pol/app-kit";
 
 export interface StudyProject {
   readonly id: string;
@@ -9,7 +9,7 @@ export interface StudyProject {
   readonly jobs: readonly string[];
 }
 
-export interface LearningSource {
+interface LearningSource {
   readonly job: string;
   readonly title: string;
   readonly linked: boolean;

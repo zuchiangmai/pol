@@ -308,7 +308,15 @@ test("a muted coordinator sees no activity card on either surface until reminder
     });
   await vi.waitFor(() => expect(model.sources.state.getSnapshot().mode).toBe("agent"));
   (await button(".dm-share-pill")).click();
-  (await button(".dm-share-menu button")).click();
+  const openReminders = async () => {
+    await button(".dm-share-menu button");
+    const prefs = [...box.querySelectorAll<HTMLButtonElement>(".dm-share-menu button")].find(
+      (item) => item.textContent === "Event Reminders",
+    );
+    expect(prefs).toBeDefined();
+    prefs?.click();
+  };
+  await openReminders();
   await sheetButton("[data-focus=off][aria-pressed=true]");
   expect(box.querySelector(".dm-event-card")).toBeNull();
   (await sheetButton(".ui-sheet-close")).click();
@@ -316,12 +324,7 @@ test("a muted coordinator sees no activity card on either surface until reminder
   await button(".dm-home-apps");
   expect(box.querySelector(".dm-event-card")).toBeNull();
   (await button(".dm-share-pill")).click();
-  await button(".dm-share-menu button");
-  const prefs = [...box.querySelectorAll<HTMLButtonElement>(".dm-share-menu button")].find(
-    (item) => item.textContent === "Event Reminders",
-  );
-  expect(prefs).toBeDefined();
-  prefs?.click();
+  await openReminders();
   (await sheetButton("[data-focus=personal]")).click();
   (await sheetButton(".dm-event-save")).click();
   await button(".dm-notice-view");

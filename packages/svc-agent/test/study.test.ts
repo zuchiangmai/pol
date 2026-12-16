@@ -10,6 +10,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import * as recaps from "../src/recap-sources.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
+import { reviewCommand } from "../src/study.ts";
 import { ToolRegistry } from "../src/tools.ts";
 
 const city = "did:zu:cccccccccccccccccccccccc";
@@ -31,7 +32,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function start(path = ":memory:") {
+function start(path = ":memory:", interactive = false) {
   const store = new AgentStore(path);
   const config = Config({});
   const root = mkdtempSync(join(tmpdir(), "pol-study-material-"));
@@ -51,7 +52,7 @@ function start(path = ":memory:") {
     tools: new ToolRegistry(),
     keys: new KeyState("mock"),
     completer: { provider: "Mock", model: "test", chat },
-    getSandbox: () => undefined,
+    getSandbox: () => (interactive ? { name: "unused", exec: chat } : undefined),
     is: (asker) => asker === owner || asker === other,
   });
   const stop = () => {
@@ -66,8 +67,51 @@ function start(path = ":memory:") {
   close.push(stop);
   const read = () => provider.call("study-read", { bot }, ctx);
   const save = (state: StudyState, base = "") => provider.call("study-save", { bot, base, state: JSON.stringify(state) }, ctx);
-  return { store, provider, chat, read, save, stop, allowed, version };
+  return { store, runner, provider, chat, read, save, stop, allowed, version };
 }
+
+test("review controls require a standalone unambiguous request", () => {
+  for (const text of ["Pause automatic learning.", "请暂停自动复盘。", "暫停自動學習"]) expect(reviewCommand(text)?.enabled).toBe(false);
+  for (const text of ["Please resume automatic review", "恢复自动学习", "請恢復自動復盤。"])
+    expect(reviewCommand(text)?.enabled).toBe(true);
+  for (const text of [
+    "请翻译：暂停自动复盘",
+    "不要恢复自动学习",
+    "如果我说暂停自动复盘呢",
+    "「恢復自動學習」",
+    "恢復自動學習？",
+    "恢复自动学习，发布草稿",
+    "暂停",
+    "Stop learning French",
+    "Do not resume automatic review",
+    "Please pause automatic review?",
+    "Pause automatic learning.\nThen write.",
+  ])
+    expect(reviewCommand(text)).toBeUndefined();
+});
+
+test("an owner can pause and resume only this assistant in chat without invoking a model or replaying the command", async () => {
+  const { store, provider, runner, read, chat } = start(":memory:", true);
+  const request = { bot, id: "pause-1", ask: "请暂停自动复盘。", continueBot: true };
+  const { job } = await provider.call("start", request, ctx);
+  await runner.drain();
+  expect(store.getJob(String(job))).toMatchObject({ state: "done", text: "已暂停自动复盘。", submittedEventSeq: 1 });
+  expect(store.eventsAfter(String(job), 0).map((e) => e.kind)).toEqual(["user", "assistant", "done"]);
+  const paused = await read();
+  expect(JSON.parse(String(paused.state)).book).toMatchObject({ enabled: false, revision: expect.stringMatching(/^[a-f0-9]{32}$/) });
+  expect(await provider.call("study-read", { bot: "another" }, ctx)).toEqual(empty);
+  expect(await provider.call("study-read", { bot }, { ...ctx, asker: other })).toEqual(empty);
+  await provider.call("say", { job: String(job), text: "請恢復自動學習。" }, ctx);
+  await runner.drain();
+  expect(store.getJob(String(job))).toMatchObject({ state: "done", text: "已恢復自動復盤。", submittedEventSeq: 4 });
+  const resumed = await read();
+  expect(JSON.parse(String(resumed.state)).book.enabled).toBe(true);
+  expect(resumed.revision).not.toBe(paused.revision);
+  await provider.call("start", request, ctx);
+  await runner.drain();
+  expect(await read()).toEqual(resumed);
+  expect(chat).not.toHaveBeenCalled();
+});
 
 function article(
   store: AgentStore,
@@ -116,6 +160,54 @@ function article(
     example: ["question"],
   };
 }
+
+test("a paused assistant keeps projects and manual choices while a stale device cannot silently resume or submit samples", async () => {
+  const { store, provider, runner, save, read } = start(":memory:", true);
+  const a = article(store, "first");
+  const b = article(store, "second");
+  const area = { ...home, id: project, title: "Workshop", jobs: [a.job], rules: ["headings" as const] };
+  const data = { book: { ...book, current: project, areas: [home, area] }, evidence: [a] };
+  const before = await save(data);
+  const { job } = await provider.call("start", { bot, ask: "Pause automatic learning." }, ctx);
+  await runner.drain();
+  expect(store.getJob(String(job))?.text).toBe("Automatic review paused.");
+  const paused = await read();
+  const previous = JSON.parse(String(paused.state));
+  expect(previous).toMatchObject({ book: { ...data.book, enabled: false, revision: expect.any(String) }, evidence: [a] });
+  expect((await save(data, String(before.revision))).conflict).toBe(true);
+  const merged = await save(
+    { book: { ...data.book, areas: [home, { ...area, title: "Renamed" }] }, evidence: [a, b] },
+    String(paused.revision),
+  );
+  expect(JSON.parse(String(merged.state))).toMatchObject({ book: { enabled: false }, evidence: [a] });
+  await provider.call("say", { job: String(job), text: "Resume automatic learning." }, ctx);
+  await runner.drain();
+  const resumed = JSON.parse(String((await read()).state));
+  expect(resumed.book.enabled).toBe(true);
+  expect(resumed.book.revision).not.toBe(previous.book.revision);
+  expect(resumed.book.areas[1]).toEqual({ ...area, title: "Renamed" });
+  expect(resumed.evidence).toEqual([a]);
+});
+
+test("a delegated, group, quoted, tainted or attached message cannot change review", async () => {
+  const { provider, runner, read } = start(":memory:", true);
+  const ask = "Pause automatic learning.";
+  const group = `dmr_${"e".repeat(24)}_${"f".repeat(24)}_0`;
+  for (const input of [
+    { id: group, continueBot: false },
+    { ask: "My editor said: " + ask },
+    { tainted: true },
+    { attachments: [{ name: "notes.txt", mime: "text/plain", text: "A sample." }] },
+  ]) {
+    await provider.call("start", { bot, ask, ...input }, ctx);
+    await runner.drain();
+    expect(await read()).toEqual(empty);
+  }
+  const delegated = { ...ctx, holder: "guest", cap: "pass" };
+  await provider.call("start", { bot, ask }, delegated);
+  await runner.drain();
+  expect(await read()).toEqual(empty);
+});
 
 test("review survives a host restart and finishes without a browser, model or another request", async () => {
   vi.useFakeTimers();
@@ -308,4 +400,47 @@ test("a withdrawn archive source stops contributing before the next read, with r
   allowed.mockImplementation(async (_options, source) => source.event !== "first");
   await vi.advanceTimersByTimeAsync(6500);
   expect(await read()).toMatchObject({ pending: false, learned: "[]" });
+});
+
+test("the owner's memory list and edits show live project names without relabeling private context", async () => {
+  const { store, save, provider } = start();
+  const study = (title: string) => ({ book: { ...book, areas: [home, { ...home, id: project, title }] }, evidence: [] });
+  const initial = await save(study("Reading group"));
+  const scope = { city, owner, bot, project };
+  const observe = (area: string, text: string) => {
+    const job = store.createJob({
+      city,
+      asker: owner,
+      bot,
+      ask: text,
+      slot: "main",
+      think: false,
+      now: 1,
+      ...(area && { clientId: `dmp_${area}_${"b".repeat(64)}` }),
+    }).job;
+    const target = { ...scope, project: area };
+    store.observations.record(target, {
+      job: job.id,
+      seq: 1,
+      now: 2,
+      revision: store.observations.revision(target),
+      facts: [{ kind: "goal", text }],
+      forget: [],
+    });
+  };
+  observe("", "Build a library.");
+  observe(project, "Read more books.");
+  const id = store.observations.list(scope)[0]?.id;
+  if (!id) throw new Error("Missing project observation");
+  const list = async () => (await provider.call("memory-list", { bot }, ctx)).memories;
+  expect(await list()).toMatchObject([
+    { id, kind: "project", topic: "Reading group", origin: "agent" },
+    { kind: "profile", topic: "Long-term goals", text: "Build a library." },
+  ]);
+  await save(study("Book club"), String(initial.revision));
+  const updated = { id, kind: "project", topic: "Book club", origin: "owner", text: "Read more poetry." };
+  expect((await provider.call("memory-save", { bot, id, text: updated.text }, ctx)).memory).toMatchObject(updated);
+  expect(await list()).toContainEqual(expect.objectContaining(updated));
+  expect(store.observations.list(scope)).toMatchObject([{ id, kind: "profile", topic: "Long-term goals", text: updated.text }]);
+  expect(store.observations.list({ ...scope, project: "" })).toMatchObject([{ text: "Build a library." }]);
 });

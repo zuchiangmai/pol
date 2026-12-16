@@ -1,7 +1,7 @@
 import { ARTICLE_OPENINGS, type DemosMemoryKind, MEMORY_KINDS } from "../model.ts";
 import type { DemosTranslator } from "./shared.ts";
 
-export function memoryKindLabel(kind: DemosMemoryKind, t: DemosTranslator): string {
+function memoryKindLabel(kind: DemosMemoryKind, t: DemosTranslator): string {
   switch (kind) {
     case "general":
       return t("General");
@@ -14,7 +14,7 @@ export function memoryKindLabel(kind: DemosMemoryKind, t: DemosTranslator): stri
   }
 }
 
-export function openingLabel(opening: string, t: DemosTranslator): string {
+function openingLabel(opening: string, t: DemosTranslator): string {
   switch (opening) {
     case "Open with a speaker example.":
       return t("Open with a speaker example.");

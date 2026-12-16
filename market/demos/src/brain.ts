@@ -266,7 +266,7 @@ export function createBrainOperations(deps: {
           !parsed ||
           parsed.bot !== bot ||
           (input.kind && input.kind !== "general" && parsed.kind !== input.kind) ||
-          (learned && (parsed.id !== input.id?.trim() || parsed.kind !== "profile")) ||
+          (learned && (parsed.id !== input.id?.trim() || (parsed.kind !== "profile" && parsed.kind !== "project"))) ||
           ((article || learned) && (parsed.origin !== "owner" || parsed.text !== input.text))
         )
           throw new Error("Couldn’t save memory. Try again.");

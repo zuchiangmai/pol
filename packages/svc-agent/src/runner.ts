@@ -113,6 +113,7 @@ import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
 import { MCP_READ_TOOLS } from "./sandbox-mcp.ts";
 import type { AgentEventRow, AgentJobRow, AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem } from "./store.ts";
+import { reviewCommand } from "./study.ts";
 import {
   type AgentTool,
   buildProposedDraft,
@@ -289,6 +290,7 @@ interface QueuedSteerItem {
 interface QueuedTurn {
   assigned?: boolean;
   readonly admittedSocket?: number;
+  readonly review?: ReturnType<typeof reviewCommand>;
   context?: TurnContext;
   directOwnerTurn?: boolean;
   readonly jobId: string;
@@ -881,8 +883,7 @@ export class AgentRunner {
     return base;
   }
 
-  private canUseChatMemory(job: AgentJobRow): boolean {
-    const turn = this.active.get(job.id);
+  private canUseChatMemory(job: AgentJobRow, turn = this.active.get(job.id)): boolean {
     return Boolean(
       job.bot &&
         privateTurn(job.clientId) &&
@@ -2121,7 +2122,7 @@ export class AgentRunner {
         !activeTurn?.garden?.revision &&
         !activeTurn?.garden?.commission &&
         !this.store.hasBackgroundOrigin(job.id)
-          ? personalContext(this.store, job)
+          ? personalContext(this.store, job, activeTurn?.source.prompt)
           : "";
       const userIndex = project || reports || personal ? req.messages.findLastIndex((message) => message.role === "user") : -1;
       const baseMessages =
@@ -2167,7 +2168,7 @@ export class AgentRunner {
             if (index <= lastUser || message.role !== "tool" || !message.tool_call_id) return message;
             const query = queries.get(message.tool_call_id);
             if (!query) return message;
-            return { ...message, content: JSON.stringify(readChatMemories(this.store, scope, query, jobId)) };
+            return { ...message, content: JSON.stringify(readChatMemories(this.store, scope, query, jobId, Boolean(personal))) };
           });
         }
         const system = messages[0];
@@ -3285,6 +3286,7 @@ export class AgentRunner {
     if (editorial && !preparedAtts.allPublic) throw new SvcFailure("deny", "Event drafts require public materials.");
 
     const directOwnerTurn = input.holder === undefined && input.cap === undefined;
+    const review = !input.tainted && !input.fromJob && !input.attachments?.length ? reviewCommand(ask) : undefined;
     const resolvedHolder = input.holder?.trim() || undefined;
     const resolvedCap = input.cap?.trim() || undefined;
     const cleanUiLang = normalizeUiLang(input.uiLang);
@@ -3443,6 +3445,7 @@ export class AgentRunner {
         payer: asker,
         prompt: ask,
         ...(admittedSocket !== undefined ? { admittedSocket } : {}),
+        review,
         directOwnerTurn,
         context,
         promptSeq: userEv.seq,
@@ -3489,12 +3492,12 @@ export class AgentRunner {
     });
 
     if (created) {
-      if (bot !== undefined && privateTurn(cleanClientId) && !editorial && !taskProject(cleanClientId).projectId) {
+      if (bot !== undefined && !groupTurn(cleanClientId) && !editorial && !taskProject(cleanClientId).projectId) {
         this.store.upsertBotHead({
           city: this.city,
           owner,
           bot,
-          ...(input.continueBot === true || !botHead?.homeJobId ? { homeJobId: job.id } : {}),
+          ...(privateTurn(cleanClientId) && (input.continueBot === true || !botHead?.homeJobId) ? { homeJobId: job.id } : {}),
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
           ...(bgTrigger?.incrementUnreadOnStart ? { unreadDelta: 1 } : {}),
           updatedAt: createdAt,
@@ -3542,6 +3545,7 @@ export class AgentRunner {
         payer: asker,
         prompt: ask,
         ...(admittedSocket !== undefined ? { admittedSocket } : {}),
+        review,
         directOwnerTurn,
         context,
         promptSeq: 1,
@@ -3733,6 +3737,7 @@ export class AgentRunner {
       payer: asker,
       prompt: resumeSeq !== undefined ? job.ask : parsedInput.text,
       ...(admittedSocket !== undefined ? { admittedSocket } : {}),
+      review: opts?.attachments?.length ? undefined : reviewCommand(message),
       directOwnerTurn: !opts?.delegated && resumeSeq === undefined,
       context,
       promptSeq: userEv.seq,
@@ -4608,6 +4613,34 @@ export class AgentRunner {
       }
 
       let editorialRun = this.store.recap(job.id);
+      const { review, promptSeq } = item;
+      if (
+        review &&
+        promptSeq &&
+        job.bot &&
+        this.canUseChatMemory(job, activeTurn) &&
+        !editorialRun &&
+        activeTurn.previewSocket === undefined &&
+        !item.extraSteers?.length &&
+        !activeTurn.pendingSteers.length &&
+        !this.store.hasBackgroundOrigin(job.id)
+      ) {
+        const event = this.store.eventsAfter(job.id, promptSeq - 1)[0];
+        if (event?.seq !== promptSeq || event.kind !== "user" || asObject(JSON.parse(event.data))?.text !== item.prompt)
+          throw new SvcFailure("conflict", "Send your request again.");
+        const scope = { city: this.city, owner: job.owner, bot: job.bot };
+        const at = this.now();
+        this.store.transaction(() => {
+          this.store.studies.setReview(scope, review.enabled, at);
+          const receipt = { steps: job.stepsUsed, tokens: job.tokensUsed, verified: true };
+          this.store.appendEvent(job.id, "assistant", { ...receipt, text: review.reply, calls: 0 }, at);
+          this.store.appendEvent(job.id, "done", receipt, at);
+          this.store.updateJob(job.id, { state: "done", text: review.reply, submittedEventSeq: promptSeq, updatedAt: at });
+          if (!taskProject(job.clientId).projectId) this.store.upsertBotHead({ ...scope, lastSummary: review.reply, updatedAt: at });
+        });
+        this.pendingBootstraps.delete(job.id);
+        return;
+      }
       let changedMaterials: string | undefined;
       let rewritten = false;
       if (editorialRun && !item.isApprovalWake) {

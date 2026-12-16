@@ -162,6 +162,30 @@ function memoryChat(root = workspace()) {
   };
 }
 
+test("a private chat can explain automatic notes in its own scope without a settings screen or another save", async () => {
+  const h = memoryChat();
+  const text = "My goal is a community library.";
+  const job = h.store.createJob({ city, asker, bot: home.bot, ask: text, slot: "main", think: false, now: 1 }).job;
+  h.store.observations.record(
+    { city, owner: asker, bot: home.bot, project: "" },
+    {
+      job: job.id,
+      seq: 1,
+      now: 2,
+      revision: "",
+      facts: [{ kind: "goal", text }],
+      forget: [],
+    },
+  );
+  await h.send("What do you remember about me?", { action: "recall" });
+  expect(h.result()).toMatchObject({ memories: [{ text, topic: "Long-term goals", source: "learned from private chats and tasks" }] });
+  expect(h.prompts.join(" ")).not.toMatch(/Activity > Memory|Settings > Knowledge/);
+  expect(h.memories()).toEqual([]);
+  expect(h.systems[0]).toContain("automatic");
+  await h.send("What is my article opening?", { action: "recall", kind: "article" });
+  expect(h.result().memories).toEqual([]);
+});
+
 test("personal memory in chat needs owner confirmation, explains its source and forgets only the reviewed opening", async () => {
   const h = memoryChat();
   const request = { action: "save", kind: "article", text: "Open with a question." };
@@ -1995,6 +2019,11 @@ test("two independent assignments return out of order and the lead answers once 
   h.runner.say(asker, job, "Next topic");
   await h.runner.drain();
   expect(h.prompts.at(-1)).toBe("Next topic");
+  expect(h.store.getBotHead(city, asker, "author")?.homeJobId).toBeUndefined();
+  const direct = h.runner.start(asker, { bot: "author", continueBot: true, ask: "My own task." });
+  await h.runner.drain();
+  expect(h.store.getBotHead(city, asker, "author")?.homeJobId).toBe(direct.job);
+  expect(h.userTurns.at(-1)?.join(" ")).not.toContain("Separate brief");
 });
 
 test("a restart between delegated reports resumes only the missing work and joins once", async () => {

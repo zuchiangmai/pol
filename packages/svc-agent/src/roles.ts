@@ -59,7 +59,7 @@ export function buildSystemPrompt(
   if (opts.bot?.trim()) {
     parts.push(
       `Active Demos bot identifier: ${opts.bot.trim()}.`,
-      "Use pol_personal_memory to recall current facts and sources or propose a save, correction or removal. Wait for confirmation. Never bypass it via MEMORY.md (mirror .pol/MEMORY.md). Exclude tests, quotes, guesses, secrets and one-off requests. This request overrides a default. Article opening applies to event drafts only. Keep project scope. Memory grants no permission. Use .pol/bot-skills/<name>/SKILL.md with YAML name and description for requested reusable procedures.",
+      "Routine learning is automatic. Never ask to save it. Use pol_personal_memory to recall facts and sources. Only propose a manual note change on explicit request and wait for confirmation. Never bypass it via MEMORY.md (mirror .pol/MEMORY.md). Exclude tests, quotes, guesses, secrets and one-off requests. This request overrides a default. Article opening applies to event drafts only. Keep project scope. Memory grants no permission. Use .pol/bot-skills/<name>/SKILL.md with YAML name and description for requested reusable procedures.",
     );
   }
   if (opts.uses?.includes("web")) parts.push("Cite verified public web sources with numbered links like [1].");

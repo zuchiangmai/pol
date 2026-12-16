@@ -3,7 +3,7 @@ import type { DemosAttachment, DemosBot, DemosDraftRef, DemosScope, DemosSnapsho
 
 import { type EventInbox, respondToEvent } from "./event-rules.ts";
 
-type DrawerTab = "activity" | "library" | "learning" | "canvas";
+type DrawerTab = "activity" | "library" | "canvas";
 export type LibraryFilter = "all" | "pages" | "files";
 type RoutineTriggerPreset = "daily_08" | "weekly_fri_09" | "event_archive" | "event_events";
 
@@ -241,7 +241,6 @@ export const demosUiStore = () =>
       },
       syncDraftBot(state, botId: string, project?: string) {
         if (!botId || (state.draftBotId === botId && state.draftProject === project)) return;
-        const stay = state.draftBotId === botId && state.drawerOpen && state.drawerTab === "learning";
         state.draftProject = project;
         state.draftBotId = botId;
         state.plusOpen = false;
@@ -256,8 +255,8 @@ export const demosUiStore = () =>
         state.canvasJobId = null;
         state.draftRef = null;
         state.canvasDeliverableId = null;
-        state.drawerOpen = stay;
-        state.drawerTab = stay ? "learning" : "activity";
+        state.drawerOpen = false;
+        state.drawerTab = "activity";
         state.libraryQuery = "";
         state.libraryFilter = "all";
       },
