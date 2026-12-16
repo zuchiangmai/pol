@@ -257,7 +257,7 @@ export async function syncGroup(
     requests++;
     const page = await api.page("tweet/advanced_search", { query, queryType: "Latest", ...(cursor ? { cursor } : {}) });
     for (const raw of page.tweets) {
-      const item = twitterSearchHit(asObject(raw), query, win, ids);
+      const item = twitterSearchHit(asObject(raw), query, win, ids, api.onFollowers);
       if (item?.role === "own" && item.at && item.author && ids.has(item.author.toLowerCase())) posts.set(item.key, item);
     }
     cursor = page.next;

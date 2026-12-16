@@ -35,6 +35,7 @@ function harness() {
     config: config.value,
     keyStore: cityKeys(root, CITY),
     stateStore,
+    autoAccounts: () => [{ target: EVENT, handle: "zuzalu" }],
     is: () => true,
     env: { TWITTERAPI_KEY: "demo" },
     now: () => NOW,
@@ -261,4 +262,13 @@ test("linked backfill shares the budget across threads before continuing a high-
   ]);
   expect(job).toMatchObject({ state: "failed", calls: 3, kept: 1 });
   expect(h.sign).toHaveBeenCalledWith("x:33333", expect.objectContaining({ role: "person", kind: "reply", replyTo: "x:11111" }));
+});
+
+test("manual account reads only populate the matching active target and use observation time", async () => {
+  const h = harness();
+  h.timeline.mockImplementation(() => Response.json({ data: { tweets: [{ ...post("7", 5), author: { ...author, followers: 34 } }] } }));
+  await h.run(5, ["x"], [ACCOUNT], "other");
+  await h.run();
+  expect(h.stateStore.followerHistory("other", "x", "zuzalu", NOW)).toEqual([]);
+  expect(h.stateStore.followerHistory(EVENT, "x", "zuzalu", NOW)).toEqual([{ at: NOW, count: 34 }]);
 });
