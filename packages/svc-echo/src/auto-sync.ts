@@ -111,6 +111,7 @@ export async function syncInstagram(
   limit: number,
   save: (p: NormalizedCandidate) => Promise<void>,
   cancelled: () => boolean,
+  allowPaidReels = true,
 ) {
   const { target, handle, progress, kind } = job;
   const recent = kind === "recent";
@@ -164,13 +165,14 @@ export async function syncInstagram(
       env,
       recent ? "" : progress.cursor,
       publicTrail,
+      allowPaidReels,
     );
   } catch (error) {
     if (!recent && error instanceof ProviderError) retry(error);
     else record({ coverage: "partial" });
     throw error;
   }
-  for (const post of page.posts) {
+  for (const post of [...page.posts, ...page.replies]) {
     if (cancelled()) return;
     await save(post);
   }
@@ -387,4 +389,19 @@ export async function syncAccount(
   if (cancelled()) return;
   const untilMs = page.next ? end : start <= oldest ? 0 : start - 1;
   store.saveSyncProgress(target, handle, { ...attempt, untilMs, cursor: page.next, coverage: untilMs ? "backfilling" : "complete" });
+}
+
+export function dailySyncCalls(accounts: readonly Account[], cadence: number) {
+  const byWatch = new Map<string, number>();
+  let reserve = 0;
+  for (const account of accounts) {
+    if (account.pf === "ins") reserve += 3;
+    else byWatch.set(account.target, (byWatch.get(account.target) ?? 0) + 1);
+  }
+  const runs = Math.ceil(DAY / cadence);
+  for (const n of byWatch.values()) {
+    reserve += n;
+    for (let i = 0; i < n; i += 4) reserve += n - i === 1 ? 2 * runs : runs + 1;
+  }
+  return reserve;
 }

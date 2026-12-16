@@ -54,6 +54,7 @@ function modelOf(state: Echo = makeEchoState()) {
       asked.push(["addLink", targetId, url, opts]);
     },
     judge: async (...args) => void asked.push(["judge", ...args]),
+    importReelPlays: async () => 1,
     revisit: async () => 1,
     keep: async (...args) => void asked.push(["keep", ...args]),
     saveNote: async (...args) => void asked.push(["saveNote", ...args]),

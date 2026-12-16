@@ -142,6 +142,7 @@ function modelOf(state: Echo, recap: EchoRecap) {
       saveEventStructure: nope,
       addLink: nope,
       judge: nope,
+      importReelPlays: nope,
       revisit: nope,
       keep: nope,
       saveNote: nope,

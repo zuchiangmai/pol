@@ -370,6 +370,27 @@ function inferLocalStance(text: string): EchoStance {
   return inferSentiment(text) === "positive" ? "support" : "extend";
 }
 
+function wechatArticleAliases(mentions: readonly Item<MentionBody>[], trusted: (by: string) => boolean) {
+  const articles = new Map<string, Set<string>>();
+  for (const { key, body, by } of mentions) {
+    if (body.pf !== "wx" || !key.startsWith("wx:") || body.kind === "reply" || body.kind === "repost" || body.replyTo || !trusted(by))
+      continue;
+    const parsed = parseUrlLocally(body.url);
+    if (parsed?.pf !== "wx") continue;
+    const keys = articles.get(parsed.key) ?? new Set<string>();
+    keys.add(key);
+    articles.set(parsed.key, keys);
+  }
+  const aliases = new Map<string, string>();
+  for (const [canonical, keys] of articles) {
+    const stored = keys.has(canonical) ? canonical : [...keys].sort()[0];
+    if (!stored) continue;
+    aliases.set(canonical, stored);
+    for (const key of keys) aliases.set(key, stored);
+  }
+  return aliases;
+}
+
 export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentionView[] {
   const { targetId, start, zone, managers, cityDid } = ctx;
   const names = ctx.creatorAccounts?.map((h) => h.handle) ?? ctx.ownAccounts;
@@ -380,15 +401,19 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
   const ownDomains = ctx.ownDomains ?? [];
   const hostSet = new Set(ctx.hostDids ?? []);
 
+  const mentions = ctx.mentions.filter((m) => m.body.of === targetId || m.body.targets?.includes(targetId));
+  const trusted = (by: string) => by === cityDid || managers.has(by);
+  const aliases = wechatArticleAliases(mentions, trusted);
+  const storedKey = (key: string) => aliases.get(key) ?? key;
   const prefix = `${targetId}~`;
   const judgeByKey = new Map<string, Item<JudgeBody>>();
   for (const j of [...ctx.judges].sort((a, b) => a.at - b.at)) {
     if (!managers.has(j.by) || !j.key.startsWith(prefix)) continue;
-    judgeByKey.set(j.key.slice(prefix.length), j);
+    judgeByKey.set(storedKey(j.key.slice(prefix.length)), j);
   }
 
   const grouped = new Map<string, Item<MentionBody>[]>();
-  for (const m of ctx.mentions) {
+  for (const m of mentions) {
     if (m.body.kind === "repost") continue;
     if (
       m.body.pf === "x" &&
@@ -398,11 +423,10 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
       /^\s*RT\s+@[a-z0-9_]+:/i.test(m.body.quote || m.body.title || "")
     )
       continue;
-    const matchesTarget = m.body.of === targetId || (m.body.targets?.includes(targetId) ?? false);
-    if (!matchesTarget) continue;
-    const list = grouped.get(m.key) ?? [];
+    const key = trusted(m.by) ? storedKey(m.key) : m.key;
+    const list = grouped.get(key) ?? [];
     list.push(m);
-    grouped.set(m.key, list);
+    grouped.set(key, list);
   }
 
   const synthesized = new Map<string, { by: string; at: number; url: string; pf: string; author: string; quote: string }>();
@@ -410,9 +434,10 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
   for (const r of ctx.postReceipts ?? []) {
     const parsed = parseUrlLocally(r.url);
     if (!parsed) continue;
-    if (r.post && (!linked.has(parsed.key) || r.post.credited)) linked.set(parsed.key, r.post);
-    if (grouped.has(parsed.key) || synthesized.has(parsed.key)) continue;
-    synthesized.set(parsed.key, {
+    const key = storedKey(parsed.key);
+    if (r.post && (!linked.has(key) || r.post.credited)) linked.set(key, r.post);
+    if (grouped.has(key) || synthesized.has(key)) continue;
+    synthesized.set(key, {
       by: r.by,
       at: r.at,
       url: parsed.url,
@@ -541,7 +566,7 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
       sentiment,
       ...(step ? { step } : {}),
       ...(topic ? { topic } : {}),
-      ...(replyTo ? { replyTo } : {}),
+      ...(replyTo ? { replyTo: storedKey(replyTo) } : {}),
       n: pairs,
       eng,
       eng7d,
@@ -585,7 +610,7 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
       sentiment: synStance ? sentimentForStance(synStance) : inferSentiment(syn.quote),
       ...(judge?.body.step ? { step: judge.body.step } : {}),
       ...(judge?.body.topic ? { topic: judge.body.topic } : {}),
-      ...(judge?.body.replyTo ? { replyTo: judge.body.replyTo } : {}),
+      ...(judge?.body.replyTo ? { replyTo: storedKey(judge.body.replyTo) } : {}),
       n: [],
       eng: 0,
       eng7d: 0,
@@ -1077,6 +1102,11 @@ export function creatorWorksAndDualOf(
   const isWork = (m: EchoMentionView) => m.role === "own" && m.post?.credited !== false;
   const owns = normalized.filter(isWork).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
   const ownByKey = new Map(owns.map((o) => [o.key, o]));
+  for (const article of owns) {
+    if (article.pf !== "wx") continue;
+    const parsed = parseUrlLocally(article.url);
+    if (parsed?.pf === "wx") ownByKey.set(parsed.key, article);
+  }
 
   const resolved = normalized.map<EchoMentionView>((m) => {
     if (m.role === "own") return m;

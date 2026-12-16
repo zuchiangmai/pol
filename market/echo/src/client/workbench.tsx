@@ -123,17 +123,17 @@ function SyncSummary({ sync, t }: { readonly sync: EchoAccountSync; readonly t: 
   );
 }
 
-function InstagramCounts({
+function PostCounts({
   item,
   t,
 }: {
-  readonly item: Pick<EchoContentItem, "views" | "likes" | "platformReplies">;
+  readonly item: Pick<EchoContentItem, "pf" | "views" | "likes" | "platformReplies" | "saves">;
   readonly t: T;
 }): ReactNode {
   return (
-    <div className="ec-wb-mobile-sub ec-wb-ins-counts">
+    <div className="ec-wb-mobile-sub ec-wb-counts">
       <span>
-        {t("Plays")} {countLabel(item.views)}
+        {item.pf === "ins" ? t("Plays") : t("Views")} {countLabel(item.views)}
       </span>
       <span>
         {t("Likes")} {countLabel(item.likes)}
@@ -141,6 +141,11 @@ function InstagramCounts({
       <span>
         {t("Comments")} {countLabel(item.platformReplies)}
       </span>
+      {item.saves !== undefined ? (
+        <span>
+          {t("Saves")} {countLabel(item.saves)}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -188,8 +193,22 @@ function commentLabel(n: number | undefined, t: T): string {
   return n === undefined ? "—" : t("{n, plural, one {# comment} other {# comments}}", { n });
 }
 
+function hasFeedback(item: EchoContentItem): boolean {
+  return !item.lowSample && item.sentiment.total > 0;
+}
+
+function accountHasFeedback(account: EchoAccountSummary): boolean {
+  return account.sentiment.total >= 4;
+}
+
+function feedbackStatus(item: EchoContentItem | EchoAccountSummary, t: T): string {
+  if (item.replyCount > 0) return t("Too few comments");
+  if (item.platformReplies === undefined) return "—";
+  return item.platformReplies === 0 ? t("No comments") : t("Comment text unavailable");
+}
+
 function focusSummaryOf(item: EchoContentItem, t: T): string {
-  if (item.lowSample || item.replyAuthors === 0) return commentLabel(item.platformReplies ?? (item.replyAuthors || undefined), t);
+  if (!hasFeedback(item)) return feedbackStatus(item, t);
   const topVp = item.liveSummary.viewpoints.find((v) => v.sentiment === "negative") ?? item.liveSummary.viewpoints[0];
   return topVp ? clusterTitleOf(topVp, t) : t("{pct}% support", { pct: item.sentiment.positivePct });
 }
@@ -1203,8 +1222,11 @@ function PostDetailSheet(props: {
           ) : item.platformReplies !== undefined ? (
             <span className="ec-tag">{commentLabel(item.platformReplies, t)}</span>
           ) : null}
-          <span className="ec-tag">{t("{n} people", { n: fmt.number(item.replyAuthors) })}</span>
-          {!item.lowSample && item.sentiment.total > 0 ? (
+          {item.replyAuthors > 0 ? <span className="ec-tag">{t("{n} people", { n: fmt.number(item.replyAuthors) })}</span> : null}
+          {!hasFeedback(item) && (item.replyAuthors > 0 || item.platformReplies) ? (
+            <span className="ec-tag">{feedbackStatus(item, t)}</span>
+          ) : null}
+          {hasFeedback(item) ? (
             <span className={`ec-tag${item.sentiment.negativePct >= 15 ? " warn" : ""}`}>
               {t("Support {sup}% · Criticism {cri}%", {
                 sup: item.sentiment.positivePct,
@@ -1288,23 +1310,28 @@ function PostsStream(props: {
 
   const [activePostKey, setActivePostKey] = useState<string | null>(null);
 
-  const criticismCount = useMemo(() => posts.filter((p) => !p.lowSample && p.sentiment.negativePct >= 15).length, [posts]);
+  const platformPosts = useMemo(
+    () => (!showPlatformCol || pfFilter === "all" ? posts : posts.filter((p) => p.pf === pfFilter)),
+    [showPlatformCol, pfFilter, posts],
+  );
+  const scored = platformPosts.filter(hasFeedback);
+  const criticismCount = scored.filter((p) => p.sentiment.negativePct >= 15).length;
+  const showSaves = platformPosts.some((p) => p.saves !== undefined);
+  const slice = (postSlice === "criticism" && !scored.length) || (postSlice === "saved" && !showSaves) ? "all" : postSlice;
   const savedThreshold = useMemo(() => {
-    if (posts.length === 0) return 1;
-    const vals = posts.flatMap((p) => (p.saves === undefined ? [] : [p.saves])).sort((a, b) => b - a);
+    const vals = platformPosts.flatMap((p) => (p.saves === undefined ? [] : [p.saves])).sort((a, b) => b - a);
     return Math.max(1, vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.35))] ?? 1);
-  }, [posts]);
-  const mostSavedCount = useMemo(() => posts.filter((p) => (p.saves ?? 0) >= savedThreshold).length, [posts, savedThreshold]);
+  }, [platformPosts]);
+  const mostSavedCount = platformPosts.filter((p) => (p.saves ?? 0) >= savedThreshold).length;
 
   const platforms = useMemo(() => [...new Set(posts.map((p) => p.pf))], [posts]);
 
   const filtered = useMemo(() => {
     const kw = query.trim().toLowerCase();
-    const out = posts.filter((p) => {
+    const out = platformPosts.filter((p) => {
       if (dayFilter && shortDayOf(p.at) !== dayFilter) return false;
-      if (pfFilter !== "all" && p.pf !== pfFilter) return false;
-      if (postSlice === "criticism" && (p.lowSample || p.sentiment.negativePct < 15)) return false;
-      if (postSlice === "saved" && (p.saves ?? 0) < savedThreshold) return false;
+      if (slice === "criticism" && (!hasFeedback(p) || p.sentiment.negativePct < 15)) return false;
+      if (slice === "saved" && (p.saves ?? 0) < savedThreshold) return false;
       if (kw) {
         const vpText = p.liveSummary.viewpoints.map((v) => `${v.title} ${v.quote}`).join(" ");
         const hay = `${p.title} ${p.topicLabel} ${p.account} ${vpText}`.toLowerCase();
@@ -1325,9 +1352,9 @@ function PostsStream(props: {
     });
 
     return out;
-  }, [dayFilter, pfFilter, postSlice, posts, query, savedThreshold, tableSort]);
+  }, [dayFilter, platformPosts, query, savedThreshold, slice, tableSort]);
 
-  const instagramOnly = filtered.length > 0 && filtered.every((item) => item.pf === "ins");
+  const showSummary = filtered.some(hasFeedback);
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const startIdx = (safePage - 1) * PAGE_SIZE;
@@ -1340,17 +1367,17 @@ function PostsStream(props: {
         readonly key: string;
         readonly title: string;
         readonly items: EchoContentItem[];
-        maxCriticism: number;
+        maxCriticism: number | undefined;
       }
     >();
     for (const p of filtered) {
       let g = map.get(p.topicKey);
       if (!g) {
-        g = { key: p.topicKey, title: p.topicLabel, items: [], maxCriticism: 0 };
+        g = { key: p.topicKey, title: p.topicLabel, items: [], maxCriticism: undefined };
         map.set(p.topicKey, g);
       }
       g.items.push(p);
-      if (!p.lowSample && p.sentiment.negativePct > g.maxCriticism) {
+      if (hasFeedback(p) && (g.maxCriticism === undefined || p.sentiment.negativePct > g.maxCriticism)) {
         g.maxCriticism = p.sentiment.negativePct;
       }
     }
@@ -1379,15 +1406,17 @@ function PostsStream(props: {
           <div className="ec-wb-slices">
             {(
               [
-                ["all", `${t("All")} (${posts.length})`],
+                ["all", `${t("All")} (${platformPosts.length})`],
                 ["criticism", `${t("With Criticism")} (${criticismCount})`],
                 ["saved", `${t("Most Saved")} (${mostSavedCount})`],
               ] as const
-            ).map(([k, lbl]) => (
-              <button key={k} type="button" className={`ec-chip${postSlice === k ? " on" : ""}`} onClick={() => actions.setPostSlice(k)}>
-                {lbl}
-              </button>
-            ))}
+            )
+              .filter(([k]) => k === "all" || (k === "criticism" ? scored.length > 0 : showSaves))
+              .map(([k, lbl]) => (
+                <button key={k} type="button" className={`ec-chip${slice === k ? " on" : ""}`} onClick={() => actions.setPostSlice(k)}>
+                  {lbl}
+                </button>
+              ))}
           </div>
 
           {dayFilter ? (
@@ -1459,7 +1488,9 @@ function PostsStream(props: {
                 <th>{t("Topics ({n})", { n: topicGroups.length })}</th>
                 <th>{t("Platforms")}</th>
                 <th className="num">{viewsLabel(filtered, t)}</th>
-                <th className="num">{t("Saves")}</th>
+                <th className="num">{t("Likes")}</th>
+                <th className="num">{t("Comments")}</th>
+                {showSaves ? <th className="num">{t("Saves")}</th> : null}
                 <th>{t("Feedback")}</th>
               </tr>
             </thead>
@@ -1471,6 +1502,7 @@ function PostsStream(props: {
                   <TopicGroupRows
                     key={g.key}
                     group={g}
+                    showSaves={showSaves}
                     platformsLabel={pfs}
                     open={isOpen}
                     onToggle={() => actions.toggleTopic(g.key)}
@@ -1510,36 +1542,31 @@ function PostsStream(props: {
                       {sortMark("views")}
                     </button>
                   </th>
-                  {instagramOnly ? (
-                    <>
-                      <th className="num">{t("Likes")}</th>
-                      <th className="num">{t("Comments")}</th>
-                    </>
-                  ) : (
-                    <>
-                      <th className="num">
-                        <button
-                          type="button"
-                          className={`ec-wb-sort${tableSort === "saves" ? " on" : ""}`}
-                          onClick={() => actions.setTableSort("saves")}
-                        >
-                          {t("Saves")}
-                          {sortMark("saves")}
-                        </button>
-                      </th>
-                      <th>
-                        <button
-                          type="button"
-                          className={`ec-wb-sort${tableSort === "criticism" ? " on" : ""}`}
-                          onClick={() => actions.setTableSort("criticism")}
-                        >
-                          {t("Feedback")}
-                          {sortMark("criticism")}
-                        </button>
-                      </th>
-                      <th>{t("Summary")}</th>
-                    </>
-                  )}
+                  <th className="num">{t("Likes")}</th>
+                  <th className="num">{t("Comments")}</th>
+                  {showSaves ? (
+                    <th className="num">
+                      <button
+                        type="button"
+                        className={`ec-wb-sort${tableSort === "saves" ? " on" : ""}`}
+                        onClick={() => actions.setTableSort("saves")}
+                      >
+                        {t("Saves")}
+                        {sortMark("saves")}
+                      </button>
+                    </th>
+                  ) : null}
+                  <th>
+                    <button
+                      type="button"
+                      className={`ec-wb-sort${tableSort === "criticism" ? " on" : ""}`}
+                      onClick={() => actions.setTableSort("criticism")}
+                    >
+                      {t("Feedback")}
+                      {sortMark("criticism")}
+                    </button>
+                  </th>
+                  {showSummary ? <th>{t("Summary")}</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -1569,52 +1596,45 @@ function PostsStream(props: {
                       <td className="num">
                         <strong>{countLabel(item.views)}</strong>
                       </td>
-                      {instagramOnly ? (
-                        <>
-                          <td className="num">{countLabel(item.likes)}</td>
-                          <td className="num">{countLabel(item.platformReplies)}</td>
-                        </>
-                      ) : (
-                        <>
-                          <td className="num">{countLabel(item.saves)}</td>
-                          <td>
-                            {item.replyAuthors === 0 ? (
-                              <span className="ec-muted">—</span>
-                            ) : item.lowSample ? (
-                              <span className="ec-muted">
-                                {t("{n, plural, one {# comment} other {# comments}}", { n: item.replyAuthors })}
-                              </span>
-                            ) : (
-                              <div className="ec-wb-feedback-cell">
-                                <div className="ec-wb-microbar short">
-                                  {item.sentiment.positivePct > 0 ? (
-                                    <div className="seg-sup" style={{ width: `${item.sentiment.positivePct}%` }} />
-                                  ) : null}
-                                  {item.sentiment.neutralPct > 0 ? (
-                                    <div className="seg-que" style={{ width: `${item.sentiment.neutralPct}%` }} />
-                                  ) : null}
-                                  {item.sentiment.negativePct > 0 ? (
-                                    <div className="seg-cri" style={{ width: `${item.sentiment.negativePct}%` }} />
-                                  ) : null}
-                                </div>
-                                <span>
-                                  {t("Support {sup}% · Criticism {cri}%", {
-                                    sup: item.sentiment.positivePct,
-                                    cri: item.sentiment.negativePct,
-                                  })}
-                                </span>
-                              </div>
-                            )}
-                          </td>
-                          <td>
-                            <span
-                              className={`ec-wb-focus-tag${!item.lowSample && item.sentiment.negativePct >= 15 ? " warn" : item.lowSample ? " muted" : ""}`}
-                            >
+                      <td className="num">{countLabel(item.likes)}</td>
+                      <td className="num">{countLabel(item.platformReplies)}</td>
+                      {showSaves ? <td className="num">{countLabel(item.saves)}</td> : null}
+                      <td className="ec-wb-post-feedback">
+                        {!hasFeedback(item) ? (
+                          <span className="ec-muted">{feedbackStatus(item, t)}</span>
+                        ) : (
+                          <div className="ec-wb-feedback-cell">
+                            <div className="ec-wb-microbar short">
+                              {item.sentiment.positivePct > 0 ? (
+                                <div className="seg-sup" style={{ width: `${item.sentiment.positivePct}%` }} />
+                              ) : null}
+                              {item.sentiment.neutralPct > 0 ? (
+                                <div className="seg-que" style={{ width: `${item.sentiment.neutralPct}%` }} />
+                              ) : null}
+                              {item.sentiment.negativePct > 0 ? (
+                                <div className="seg-cri" style={{ width: `${item.sentiment.negativePct}%` }} />
+                              ) : null}
+                            </div>
+                            <span>
+                              {t("Support {sup}% · Criticism {cri}%", {
+                                sup: item.sentiment.positivePct,
+                                cri: item.sentiment.negativePct,
+                              })}
+                            </span>
+                          </div>
+                        )}
+                      </td>
+                      {showSummary ? (
+                        <td>
+                          {hasFeedback(item) ? (
+                            <span className={`ec-wb-focus-tag${item.sentiment.negativePct >= 15 ? " warn" : ""}`}>
                               {focusSummaryOf(item, t)}
                             </span>
-                          </td>
-                        </>
-                      )}
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      ) : null}
                     </tr>
                   );
                 })}
@@ -1629,16 +1649,11 @@ function PostsStream(props: {
                   <strong>{item.title}</strong>
                   <span className="ec-muted">{shortDayOf(item.at)}</span>
                 </div>
-                {item.pf === "ins" ? (
-                  <InstagramCounts item={item} t={t} />
-                ) : (
-                  <div className="ec-wb-mobile-sub">
-                    <span>
-                      {platformName(item.pf, t)} · {countLabel(item.views)}
-                    </span>
-                    <span>{item.lowSample ? focusSummaryOf(item, t) : t("{pct}% support", { pct: item.sentiment.positivePct })}</span>
-                  </div>
-                )}
+                <div className="ec-wb-mobile-sub">
+                  <span>{platformName(item.pf, t)}</span>
+                  <span>{focusSummaryOf(item, t)}</span>
+                </div>
+                <PostCounts item={item} t={t} />
               </button>
             ))}
           </div>
@@ -1699,15 +1714,16 @@ function TopicGroupRows(props: {
     readonly key: string;
     readonly title: string;
     readonly items: readonly EchoContentItem[];
-    readonly maxCriticism: number;
+    readonly maxCriticism: number | undefined;
   };
   readonly platformsLabel: string;
+  readonly showSaves: boolean;
   readonly open: boolean;
   readonly onToggle: () => void;
   readonly onSelectPost: (key: string) => void;
   readonly t: T;
 }): ReactNode {
-  const { group, platformsLabel, open, onToggle, onSelectPost, t } = props;
+  const { group, platformsLabel, showSaves, open, onToggle, onSelectPost, t } = props;
   return (
     <>
       <tr
@@ -1732,11 +1748,17 @@ function TopicGroupRows(props: {
         <td className="num">
           <strong>{countLabel(sumCount(group.items, "views"))}</strong>
         </td>
-        <td className="num">{countLabel(sumCount(group.items, "saves"))}</td>
+        <td className="num">{countLabel(sumCount(group.items, "likes"))}</td>
+        <td className="num">{countLabel(sumCount(group.items, "platformReplies"))}</td>
+        {showSaves ? <td className="num">{countLabel(sumCount(group.items, "saves"))}</td> : null}
         <td>
-          <span className={`ec-wb-focus-tag${group.maxCriticism >= 15 ? " warn" : ""}`}>
-            {group.maxCriticism >= 15 ? t("{pct}% criticism", { pct: group.maxCriticism }) : t("Mostly support")}
-          </span>
+          {group.maxCriticism === undefined ? (
+            <span className="ec-muted">{t("Not enough feedback")}</span>
+          ) : (
+            <span className={`ec-wb-focus-tag${group.maxCriticism >= 15 ? " warn" : " muted"}`}>
+              {t("{pct}% criticism", { pct: group.maxCriticism })}
+            </span>
+          )}
         </td>
       </tr>
       {open
@@ -1758,9 +1780,11 @@ function TopicGroupRows(props: {
               </td>
               <td className="ec-muted">{shortDayOf(p.at)}</td>
               <td className="num">{countLabel(p.views)}</td>
-              <td className="num">{countLabel(p.saves)}</td>
+              <td className="num">{countLabel(p.likes)}</td>
+              <td className="num">{countLabel(p.platformReplies)}</td>
+              {showSaves ? <td className="num">{countLabel(p.saves)}</td> : null}
               <td>
-                {p.lowSample
+                {!hasFeedback(p)
                   ? focusSummaryOf(p, t)
                   : t("Support {sup}% · Criticism {cri}%", {
                       sup: p.sentiment.positivePct,
@@ -1995,7 +2019,7 @@ export function EchoWorkbench(
 
   const totalViews = sumCount(scopedContents, "views");
   const totalSaves = sumCount(scopedContents, "saves");
-  const voicedPosts = scopedContents.filter((c) => !c.lowSample && c.sentiment.total > 0);
+  const voicedPosts = scopedContents.filter(hasFeedback);
   const sumPos = voicedPosts.reduce((s, c) => s + c.sentiment.positive, 0);
   const sumNeu = voicedPosts.reduce((s, c) => s + c.sentiment.neutral, 0);
   const sumNeg = voicedPosts.reduce((s, c) => s + c.sentiment.negative, 0);
@@ -2108,7 +2132,7 @@ export function EchoWorkbench(
             totalViews={accViews}
             totalSaves={accSaves}
             platformReplies={sumCount(accountPosts, "platformReplies")}
-            hasFeedback={activeAccount.sentiment.total > 0}
+            hasFeedback={accountHasFeedback(activeAccount)}
             supportPct={activeAccount.sentiment.positivePct}
             criticismPct={activeAccount.sentiment.negativePct}
             questionPct={activeAccount.sentiment.neutralPct}
@@ -2330,6 +2354,8 @@ export function EchoWorkbench(
                       <th>{t("Source")}</th>
                       <th className="num">{t("Published Posts")}</th>
                       <th className="num">{viewsLabel(scopedAccounts, t)}</th>
+                      <th className="num">{t("Likes")}</th>
+                      <th className="num">{t("Comments")}</th>
                       <th className="num">{t("Saves")}</th>
                       <th>{t("Feedback")}</th>
                     </tr>
@@ -2365,9 +2391,11 @@ export function EchoWorkbench(
                           <strong>{fmt.number(acc.postCount)}</strong>
                         </td>
                         <td className="num">{countLabel(acc.views)}</td>
+                        <td className="num">{countLabel(acc.likes)}</td>
+                        <td className="num">{countLabel(acc.platformReplies)}</td>
                         <td className="num">{countLabel(acc.saves)}</td>
                         <td>
-                          {acc.sentiment.total > 0 ? (
+                          {accountHasFeedback(acc) ? (
                             <span>
                               {t("Support {sup}% · Criticism {cri}%", {
                                 sup: acc.sentiment.positivePct,
@@ -2375,7 +2403,7 @@ export function EchoWorkbench(
                               })}
                             </span>
                           ) : (
-                            <span className="ec-muted">—</span>
+                            <span className="ec-muted">{feedbackStatus(acc, t)}</span>
                           )}
                         </td>
                       </tr>
@@ -2405,9 +2433,11 @@ export function EchoWorkbench(
                       <span>
                         {acc.ownerTitle} · {t("{n, plural, one {# post} other {# posts}}", { n: acc.postCount })}
                       </span>
-                      <span>{acc.sentiment.total > 0 ? t("{pct}% support", { pct: acc.sentiment.positivePct }) : "—"}</span>
+                      <span>
+                        {accountHasFeedback(acc) ? t("{pct}% support", { pct: acc.sentiment.positivePct }) : feedbackStatus(acc, t)}
+                      </span>
                     </div>
-                    {acc.pf === "ins" ? <InstagramCounts item={acc} t={t} /> : null}
+                    <PostCounts item={acc} t={t} />
                   </button>
                 ))}
               </div>
@@ -2442,8 +2472,8 @@ export function EchoWorkbench(
     }
 
     const topSavedPost = scopedContents.filter((c) => (c.saves ?? 0) > 0).sort((a, b) => (b.saves ?? -1) - (a.saves ?? -1))[0];
-    const topSuggestionPost = scopedContents.find((c) => c.liveSummary.viewpoints.some((v) => v.sentiment === "neutral"));
-    const criticismPosts = scopedContents.filter((c) => !c.lowSample && c.sentiment.negativePct >= 15);
+    const topSuggestionPost = voicedPosts.find((c) => c.liveSummary.viewpoints.some((v) => v.sentiment === "neutral"));
+    const criticismPosts = voicedPosts.filter((c) => c.sentiment.negativePct >= 15);
     const topCriticismPost = criticismPosts[0];
 
     const jumpSlice = (sl: EchoPostSlice): void => {
@@ -2530,14 +2560,18 @@ export function EchoWorkbench(
                 <span className="ec-wb-digest-k que">{t("Suggestions")}</span>
                 <span className="ec-muted">→</span>
               </div>
-              <strong className="ec-wb-digest-v">{topSuggestionPost?.title ?? t("None")}</strong>
+              <strong className="ec-wb-digest-v">
+                {topSuggestionPost?.title ?? (voicedPosts.length ? t("None") : t("Not enough feedback"))}
+              </strong>
             </button>
-            <button type="button" className="ec-wb-digest-cell" onClick={() => jumpSlice("criticism")}>
+            <button type="button" className="ec-wb-digest-cell" disabled={!voicedPosts.length} onClick={() => jumpSlice("criticism")}>
               <div className="ec-wb-digest-top">
                 <span className="ec-wb-digest-k cri">{t("Criticisms")}</span>
-                <span className="ec-tag warn">{criticismPosts.length}</span>
+                {voicedPosts.length ? <span className="ec-tag warn">{criticismPosts.length}</span> : null}
               </div>
-              <strong className="ec-wb-digest-v">{topCriticismPost?.title ?? t("None")}</strong>
+              <strong className="ec-wb-digest-v">
+                {topCriticismPost?.title ?? (voicedPosts.length ? t("None") : t("Not enough feedback"))}
+              </strong>
             </button>
           </div>
         ) : null}
@@ -2575,7 +2609,7 @@ export function EchoWorkbench(
                     </div>
                     <span className="ec-muted">
                       {acc.ownerTitle} · {profileKindLabel(acc.profileKind ?? "org", t)} ·{" "}
-                      {t("{n, plural, one {# post} other {# posts}}", { n: acc.postCount })}
+                      {t("{n, plural, one {# post} other {# posts}}", { n: acc.postCount })} · {sourceLabelOf(acc.sourceKind, t)}
                     </span>
                   </div>
 
@@ -2585,36 +2619,46 @@ export function EchoWorkbench(
                       <strong>{countLabel(acc.views)}</strong>
                     </div>
                     <div>
-                      <span className="ec-muted">{acc.pf === "ins" ? t("Likes") : t("Saves")}</span>
-                      <strong>{countLabel(acc.pf === "ins" ? acc.likes : acc.saves)}</strong>
+                      <span className="ec-muted">{t("Likes")}</span>
+                      <strong>{countLabel(acc.likes)}</strong>
                     </div>
                     <div>
-                      <span className="ec-muted">{acc.pf === "ins" ? t("Comments") : t("Source")}</span>
-                      <strong>{acc.pf === "ins" ? countLabel(acc.platformReplies) : sourceLabelOf(acc.sourceKind, t)}</strong>
+                      <span className="ec-muted">{t("Comments")}</span>
+                      <strong>{countLabel(acc.platformReplies)}</strong>
                     </div>
+                    {acc.saves !== undefined ? (
+                      <div>
+                        <span className="ec-muted">{t("Saves")}</span>
+                        <strong>{countLabel(acc.saves)}</strong>
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="ec-wb-acc-stance">
                     <div className="ec-wb-acc-stline">
                       <span>
-                        {acc.sentiment.total > 0
+                        {accountHasFeedback(acc)
                           ? t("Support {sup}% · Criticism {cri}%", {
                               sup: acc.sentiment.positivePct,
                               cri: acc.sentiment.negativePct,
                             })
-                          : commentLabel(acc.platformReplies, t)}
+                          : feedbackStatus(acc, t)}
                       </span>
                       {acc.replyCount > 0 ? <span className="ec-muted">{fmt.number(acc.replyCount)}</span> : null}
                     </div>
-                    <div className="ec-wb-microbar">
-                      {acc.sentiment.positivePct > 0 ? (
-                        <div className="seg-sup" style={{ width: `${acc.sentiment.positivePct}%` }} />
-                      ) : null}
-                      {acc.sentiment.neutralPct > 0 ? <div className="seg-que" style={{ width: `${acc.sentiment.neutralPct}%` }} /> : null}
-                      {acc.sentiment.negativePct > 0 ? (
-                        <div className="seg-cri" style={{ width: `${acc.sentiment.negativePct}%` }} />
-                      ) : null}
-                    </div>
+                    {accountHasFeedback(acc) ? (
+                      <div className="ec-wb-microbar">
+                        {acc.sentiment.positivePct > 0 ? (
+                          <div className="seg-sup" style={{ width: `${acc.sentiment.positivePct}%` }} />
+                        ) : null}
+                        {acc.sentiment.neutralPct > 0 ? (
+                          <div className="seg-que" style={{ width: `${acc.sentiment.neutralPct}%` }} />
+                        ) : null}
+                        {acc.sentiment.negativePct > 0 ? (
+                          <div className="seg-cri" style={{ width: `${acc.sentiment.negativePct}%` }} />
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
                 </button>
               );

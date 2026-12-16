@@ -819,6 +819,10 @@
   "2chz6lzonkw": "打開日程表 ↗"
  },
  "echo": {
+  "12yomm97wgr": "未獲取評論正文",
+  "2a0gzgyqpi9": "評論樣本不足",
+  "1rvye5plxea": "反饋不足",
+  "0bbp9mkyp8x": "暫無評論",
   "17km48aejaa": "播放量",
   "07qwxsobdlo": "瀏覽與播放",
   "0cdhr3uyw7l": "最近成功同步",
@@ -1335,7 +1339,6 @@
   "12lewi7lj6d": "標題",
   "08mbfwr4zdb": "主要反饋",
   "1wy7uyjob9c": "第 {from}–{to} 篇，共 {total} 篇",
-  "0ndfo3xpohi": "以贊同為主",
   "18tpci2jt91": "總覽",
   "2fte6trbc8g": "粘貼已發佈作品鏈接",
   "1eww6z65pu6": "添加作品",
@@ -1384,7 +1387,8 @@
   "1ymlhhhezyu": "關聯居民",
   "1s483knjffr": "僅限公開主頁可見的帖子",
   "10u68fco3vf": "未添加 Instagram 賬號",
-  "274wzw3g51f": "Instagram 歷史帖子，以及 X 和中文平臺的備用數據源"
+  "274wzw3g51f": "Instagram 歷史帖子，以及 X 和中文平臺的備用數據源",
+  "2eocbfrdy8e": "請選擇已確認歸屬的 Instagram 視頻，並填寫實測播放量。"
  },
  "embassy": {
   "0xloqerr5le": "介紹",

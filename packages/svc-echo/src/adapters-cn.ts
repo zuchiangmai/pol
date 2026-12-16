@@ -375,14 +375,18 @@ async function retryTransient<T>(run: () => Promise<T>): Promise<T> {
 
 const stripHighlight = (text: string): string => stripHtmlTags(text.replace(/<\/?em[^>]*>/gi, ""));
 
-function wxCountsOf(detail: Record<string, unknown> | undefined): { reads: number; likes: number } {
+function wxCountsOf(detail: Record<string, unknown> | undefined) {
   const stat = asObject(detail?.statInfo);
   const desc = str(detail?.showDesc);
   const reads = /Reads:\s*([\d.,]+[万wk+]*)/i.exec(desc)?.[1];
   const likes = /Likes:\s*([\d.,]+[万wk+]*)/i.exec(desc)?.[1];
-  const readsN = parseMetricCount(reads ?? stat?.readNum)?.count ?? 0;
-  const likesN = parseMetricCount(likes ?? stat?.likeNum)?.count ?? 0;
-  return { reads: readsN, likes: likesN };
+  const views = parseMetricCount(reads ?? stat?.readNum);
+  const { metrics, floor } = metricPairs([["like", likes ?? stat?.likeNum]]);
+  return {
+    ...(views ? { views: views.count } : {}),
+    ...(metrics.length ? { metrics } : {}),
+    ...(views?.floor || floor ? { floor: true } : {}),
+  };
 }
 
 async function xAccountPostsJustOne(
@@ -486,7 +490,6 @@ async function accountPostsJustOneOnce(
         if (!target) continue;
         const at = parseEpochMs(d?.sendTime ?? asObject(msg?.baseInfo)?.updateTime);
         if (at !== undefined && (at < win.fromMs || at > win.toMs)) continue;
-        const { reads, likes } = wxCountsOf(d);
         const title = stripHtmlTags(str(d?.title)).slice(0, 160);
         const digest = stripHtmlTags(str(d?.digest)).slice(0, 360);
         out.push({
@@ -498,8 +501,7 @@ async function accountPostsJustOneOnce(
           role: "own",
           ...(title ? { title } : {}),
           ...(digest ? { text: digest } : {}),
-          metrics: [{ kind: "like", count: likes }],
-          views: reads,
+          ...wxCountsOf(d),
         });
       }
     }

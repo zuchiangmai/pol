@@ -8272,6 +8272,9 @@
   ],
   "echo": [
     {
+      "s": "Choose confirmed Instagram Reels and use current play counts."
+    },
+    {
       "s": "记录活动的签到实况、城内衍生与城外传播余波",
       "ctx": "manifest.about",
       "en": "Tracks an event’s check-ins, what it led to in the city and how it spread beyond."

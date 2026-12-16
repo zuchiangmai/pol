@@ -1,6 +1,7 @@
 import { asArray, asObject, ProviderError, providerJson, timedFetch } from "@pol/svc-kit";
 import type { EchoAdapterEnv } from "./adapters.ts";
 import { instagramCode, instagramMediaCandidate, instagramObjects } from "./instagram-detail.ts";
+import { publicReplies } from "./instagram-replies.ts";
 import type { NormalizedCandidate } from "./normalize.ts";
 import type { AccountWindow } from "./twitterapi.ts";
 
@@ -29,6 +30,7 @@ export function instagramWatch(h: Record<string, unknown>): string | undefined {
 type Row = Record<string, unknown>;
 interface Page {
   posts: NormalizedCandidate[];
+  replies: NormalizedCandidate[];
   next: string;
   calls: number;
   fallback?: string;
@@ -91,24 +93,43 @@ async function readPublic(path: string, env: EchoAdapterEnv) {
   return instagramObjects(await response.text());
 }
 
-async function publicGrid(handle: string, env: EchoAdapterEnv) {
+async function publicGrid(handle: string, env: EchoAdapterEnv, reels = false) {
   const users: Row[] = [];
-  for (const obj of await readPublic(handle, env)) {
+  for (const obj of await readPublic(reels ? `${handle}/reels` : handle, env)) {
     const u = asObject(obj.xig_user_by_username);
     if (u) users.push(u);
   }
   const owner = users.find((u) => String(u.username ?? "").toLowerCase() === handle);
   if (!owner || owner.is_private === true || owner.is_unpublished === true || !owner.pk)
     throw new ProviderError("Instagram", 502, "public Instagram profile unavailable");
-  const timeline = users.find((u) => u.pk === owner.pk && u.polaris_ordered_timeline_connection);
-  return mediaOf(asObject(timeline?.polaris_ordered_timeline_connection)?.edges).slice(0, 12);
+  const field = reels ? "polaris_clips_connection" : "polaris_ordered_timeline_connection";
+  const timeline = users.find((u) => u.pk === owner.pk && u[field]);
+  return mediaOf(asObject(timeline?.[field])?.edges).slice(0, 12);
 }
 
 async function publicDetail(id: string, video: boolean, env: EchoAdapterEnv) {
-  for (const row of await readPublic(`${video ? "reel" : "p"}/${id}`, env)) {
-    if (row.code === id && row.user && row.taken_at) return row;
-  }
-  throw new ProviderError("Instagram", 502, "public Instagram post unavailable");
+  const rows = [...(await readPublic(`${video ? "reel" : "p"}/${id}`, env))].filter((row) => row.code === id);
+  const media = rows.find((row) => row.user && row.taken_at);
+  if (!media) throw new ProviderError("Instagram", 502, "public Instagram post unavailable");
+  return { media, rows };
+}
+
+async function reelFeed(handle: string, env: EchoAdapterEnv, token: string) {
+  const url = new URL("https://api.tikhub.io/api/v1/instagram/v3/get_user_reels");
+  url.searchParams.set("username", handle);
+  url.searchParams.set("first", "12");
+  const res = await timedFetch(
+    "TikHub",
+    env.paidFetch?.("tikhub") ?? env.fetcher,
+    url.href,
+    { redirect: "error", headers: { authorization: `Bearer ${token}`, accept: "application/json" } },
+    env.timeoutMs,
+  );
+  const root = asObject(await providerJson("TikHub", res));
+  if (!root || Number(root.code ?? 200) !== 200) throw new ProviderError("TikHub", 502, "missing Reels");
+  const data = asObject(root.data);
+  const rows = Array.isArray(data?.edges) ? mediaOf(data.edges) : (asArray(data?.items) ?? []);
+  return rows.map((row) => asObject(asObject(row)?.media) ?? asObject(row)).filter((row): row is Row => !!row);
 }
 
 const widePrefix = "ig-wide:";
@@ -135,22 +156,26 @@ async function providerFeed(handle: string, env: EchoAdapterEnv, token: string, 
   const info = asObject(feed?.page_info);
   const items = asArray(data?.items);
   const rows: Row[] = [];
+  let malformed = false;
   let more: boolean;
   let raw: unknown;
   if (typeof info?.has_next_page === "boolean") {
     rows.push(...mediaOf(feed?.edges));
     more = info.has_next_page;
     raw = info.end_cursor;
-  } else if (items && data && (typeof data.more_available === "boolean" || "next_max_id" in data)) {
+  } else if (items && data) {
+    malformed = typeof data.more_available !== "boolean" && !("next_max_id" in data);
     more = typeof data.more_available === "boolean" ? data.more_available : Boolean(data.next_max_id);
     raw = data.next_max_id;
     const grid = asObject(asObject(nested?.user)?.edge_owner_to_timeline_media);
     if (Array.isArray(grid?.edges)) rows.push(...mediaOf(grid.edges));
   } else throw new ProviderError("TikHub", 502, "missing Instagram page information");
   for (const item of items ?? []) rows.push(asObject(item) ?? {});
+  if (typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0) raw = String(raw);
   const next = more && typeof raw === "string" && raw ? (wide ? widePrefix : "") + raw : "";
-  if (more && (!next || next === cursor || next.length > 4096)) throw new ProviderError("TikHub", 400, "invalid Instagram history cursor");
-  return { rows, next };
+  if (more && (!next || next === cursor || next.length > 4096)) malformed = true;
+  if (malformed && !rows.length) throw new ProviderError("TikHub", 400, "invalid Instagram history cursor");
+  return { rows, next: malformed ? "" : next, partial: malformed };
 }
 
 interface Entry {
@@ -159,6 +184,7 @@ interface Entry {
   coauthors: Set<string>;
   identified: boolean;
   post?: NormalizedCandidate;
+  reel?: Row;
 }
 
 function mergeMedia(entry: Entry, row: Row) {
@@ -209,6 +235,7 @@ export async function instagramPage(
   env: EchoAdapterEnv,
   cursor = "",
   trail: string[] = [],
+  allowPaidReels = true,
 ): Promise<Page> {
   const handle = instagramHandle(raw);
   if (!handle) throw new ProviderError("Instagram", 400, "invalid Instagram username");
@@ -216,7 +243,7 @@ export async function instagramPage(
   if (!key && cursor) throw new ProviderError("Instagram", 400, "Instagram history needs a paging provider");
   const limit = win.maxCalls ?? (key ? 1 : 13);
   if (limit < (key ? 1 : 2)) throw new ProviderError("Instagram", 429, "Instagram request limit reached");
-  const result: Page = { posts: [], next: "", calls: 0, partial: false };
+  const result: Page = { posts: [], replies: [], next: "", calls: 0, partial: false };
   const entries = new Map<string, Entry>();
   const add = (row: Row, grid = false) => {
     const id = instagramCode(row);
@@ -240,6 +267,8 @@ export async function instagramPage(
         result.calls++;
         const page = await providerFeed(handle, env, key, cursor, wide);
         paid = true;
+        result.partial ||= page.partial;
+        if (cursor && page.partial) win.onPartial?.(new ProviderError("TikHub", 400, "invalid Instagram history cursor"));
         for (const row of page.rows) add(row);
         if (!result.next) result.next = page.next;
         else if (page.next && page.next.slice(widePrefix.length) !== result.next) result.fallback = page.next;
@@ -261,14 +290,53 @@ export async function instagramPage(
       publicIssue = error;
     }
   }
+  if (
+    !cursor &&
+    result.calls + 2 < limit &&
+    ![401, 403, 429].includes(publicIssue?.status ?? 0) &&
+    [...entries.values()].some((e) => e.video && !e.hidden && (e.post || !key) && e.post?.views === undefined)
+  ) {
+    try {
+      result.calls++;
+      for (const row of await publicGrid(handle, env, true)) {
+        const id = instagramCode(row);
+        if (!id) continue;
+        const entry = entries.get(id) ?? { video: true, hidden: false, identified: false, coauthors: new Set<string>() };
+        entry.reel = row;
+        entry.video = true;
+        entries.set(id, entry);
+      }
+    } catch (err) {
+      if (!(err instanceof ProviderError)) throw err;
+    }
+  }
+  if (
+    !cursor &&
+    paid &&
+    allowPaidReels &&
+    key &&
+    result.calls + 3 < limit &&
+    ![401, 402, 403, 429].includes(providerIssue?.status ?? 0) &&
+    [...entries.values()].some((e) => e.video && !e.hidden && !e.reel && e.post && e.post.views === undefined)
+  ) {
+    try {
+      result.calls++;
+      for (const row of await reelFeed(handle, env, key)) add(row);
+    } catch (error) {
+      if (!(error instanceof ProviderError)) throw error;
+    }
+  }
   const last = (id: string) => env.lastObserved?.(`ins:${id}`) ?? 0;
   const ordered = [...entries].sort(([a], [b]) => trail.indexOf(a) - trail.indexOf(b) || last(a) - last(b));
-  let mayRead = !publicIssue;
+  let mayRead = ![401, 403, 429].includes(publicIssue?.status ?? 0);
   let oldest = true;
   for (const [id, entry] of ordered) {
     const p = entry.post;
     const unidentified = p?.author?.toLowerCase() !== handle && !entry.identified;
-    if (!p?.at || unidentified || (!entry.hidden && (p.metrics?.length ?? 0) < 2)) {
+    const needsDetail = !p?.at || unidentified || (!entry.hidden && (p.metrics?.length ?? 0) < 2);
+    const comments = p?.metrics?.find((m) => m.kind === "reply")?.count ?? 0;
+    let detail: Row[] = [];
+    if (needsDetail || (comments > 0 && p?.at && p.at >= win.fromMs && owned(handle, entry))) {
       if (mayRead && result.calls < limit) {
         if (!key) {
           const pos = trail.indexOf(id);
@@ -278,14 +346,25 @@ export async function instagramPage(
         }
         try {
           result.calls++;
-          mergeMedia(entry, await publicDetail(id, entry.video, env));
+          const data = await publicDetail(id, entry.video, env);
+          const exact = instagramMediaCandidate(data.media);
+          if (
+            exact &&
+            (!p ||
+              (p.author?.toLowerCase() === exact.author?.toLowerCase() &&
+                (!p.authorId || !exact.authorId || p.authorId === exact.authorId)))
+          )
+            detail = data.rows;
+          mergeMedia(entry, data.media);
         } catch (error) {
           if (!(error instanceof ProviderError)) throw error;
-          publicIssue = error;
-          result.partial = true;
+          if (needsDetail) {
+            publicIssue = error;
+            result.partial = true;
+          }
           if ([401, 403, 429].includes(error.status)) mayRead = false;
         }
-      } else result.partial = true;
+      } else if (needsDetail) result.partial = true;
     }
     const at = entry.post?.at;
     if (!at) {
@@ -296,7 +375,22 @@ export async function instagramPage(
     if (at < win.fromMs) continue;
     oldest = false;
     const post = owned(handle, entry);
-    if (post && at <= win.toMs) result.posts.push(post);
+    if (post && at <= win.toMs) {
+      const reel = entry.reel;
+      const user = asObject(reel?.user);
+      const plays = reel?.play_count;
+      const matched =
+        reel && user && post.authorId && String(user.pk) === post.authorId && user.is_private !== true && user.is_unpublished !== true;
+      const available =
+        matched &&
+        !entry.hidden &&
+        reel.like_and_view_counts_disabled !== true &&
+        typeof plays === "number" &&
+        Number.isSafeInteger(plays) &&
+        plays >= 0;
+      result.posts.push(available ? { ...post, views: plays } : post);
+      if (detail.length) result.replies.push(...publicReplies(post, handle, detail, win.toMs));
+    }
   }
   if (oldest && entries.size > 0) {
     result.next = "";
@@ -333,9 +427,15 @@ export async function instagramPosts(handle: string, win: AccountWindow, env: Ec
       break;
     }
     remaining -= page.calls;
+    for (const reply of page.replies) win.onReply?.(reply);
     for (const row of page.posts) if (!posts.has(row.key)) posts.set(row.key, row);
     if (!page.next) break;
-    if (seen.has(page.next)) throw new ProviderError("TikHub", 400, "repeated Instagram history cursor");
+    if (seen.has(page.next)) {
+      const issue = new ProviderError("TikHub", 400, "repeated Instagram history cursor");
+      if (!posts.size || !win.onPartial) throw issue;
+      win.onPartial(issue);
+      break;
+    }
     seen.add(page.next);
     cursor = page.next;
     fallback = page.fallback ?? "";

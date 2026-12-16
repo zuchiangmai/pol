@@ -766,3 +766,106 @@ test("Instagram shows plays, likes and comments independently and reports only t
   const next = await draw("accounts/ins%3Agarden", pending);
   expect([...next.box.querySelectorAll(".ec-wb-sync-summary dd")].map((d) => d.textContent)).toEqual(["—", "—", "尚未开始"]);
 });
+
+test("Mixed posts retain counters, zeroes and unavailable values without guessing feedback", async () => {
+  const source = CREATOR_WATCH.confirmed[0];
+  if (!source) throw Error("Missing fixture");
+  const original = { ...source, role: "own" as const, author: "gallery" };
+  const watch: typeof CREATOR_WATCH = {
+    ...CREATOR_WATCH,
+    handles: ["ins", "x", "wx"].map((pf) => ({ pf, handle: "gallery" })),
+    confirmed: [
+      {
+        ...original,
+        pf: "ins",
+        key: "ins:Example",
+        url: "https://www.instagram.com/reel/Example/",
+        title: "Video",
+        views: 782,
+        n: [
+          ["like", 26],
+          ["reply", 3],
+        ],
+      },
+      {
+        ...original,
+        pf: "x",
+        key: "x:123",
+        url: "https://x.com/gallery/status/123",
+        title: "Update",
+        views: 696,
+        n: [
+          ["like", 4],
+          ["reply", 0],
+          ["save", 0],
+        ],
+      },
+      { ...original, pf: "wx", key: "wx:article", url: "https://mp.weixin.qq.com/s/article", title: "Article", views: 7, n: [["like", 0]] },
+    ],
+  };
+  const state = makeEchoState({ watchReports: new Map([[watch.id, watch]]) });
+  const { box } = await draw("posts", state);
+  const rows = [...box.querySelectorAll(".ec-followup-row")];
+  const counts = (title: string) =>
+    [...(rows.find((row) => row.textContent?.includes(title))?.querySelectorAll("td.num") ?? [])].map((cell) => cell.textContent);
+  expect(counts("Video")).toEqual(["782", "26", "3", "—"]);
+  expect(counts("Update")).toEqual(["696", "4", "0", "0"]);
+  expect(counts("Article")).toEqual(["7", "0", "—", "—"]);
+  expect(box.querySelector(".ec-wb-desktop-only")?.textContent).toContain("未获取评论正文");
+  expect(box.textContent).not.toContain("有批评 (0)");
+  const mobile = [...box.querySelectorAll(".ec-wb-mobile-row")].find((row) => row.textContent?.includes("Update"))?.textContent;
+  for (const label of ["浏览 696", "赞 4", "评论 0", "收藏 0"]) expect(mobile).toContain(label);
+  await press([...box.querySelectorAll("button")].find((b) => b.textContent === "按话题"));
+  expect(box.querySelector(".ec-wb-topic-row")?.textContent).toBeTruthy();
+  expect(box.textContent).not.toContain("以赞同为主");
+  expect(box.querySelector(".ec-wb-table")?.textContent).toContain("未获取评论正文");
+  const overview = await draw("", state);
+  expect(overview.box.querySelector(".ec-wb-digest .ec-tag.warn")?.textContent).not.toBe("0");
+});
+
+test("One linked comment can be read without presenting a sentiment percentage", async () => {
+  const source = CREATOR_WATCH.confirmed[0];
+  if (!source) throw Error("Missing fixture");
+  const watch: typeof CREATOR_WATCH = {
+    ...CREATOR_WATCH,
+    handles: [{ pf: "ins", handle: "gallery" }],
+    confirmed: [
+      {
+        ...source,
+        pf: "ins",
+        role: "own",
+        author: "gallery",
+        key: "ins:Gallery",
+        url: "https://www.instagram.com/reel/Gallery/",
+        title: "Exhibition",
+        views: 144,
+        n: [
+          ["like", 3],
+          ["reply", 1],
+        ],
+      },
+      {
+        ...source,
+        pf: "ins",
+        role: "person",
+        author: "visitor",
+        key: "ins:Reply01",
+        url: "https://www.instagram.com/reel/Gallery/c/1",
+        title: "Great exhibition",
+        quote: "Great exhibition",
+        replyTo: "ins:Gallery",
+        n: [],
+      },
+    ],
+  };
+  const state = makeEchoState({ watchReports: new Map([[watch.id, watch]]) });
+  const { box } = await draw("accounts", state);
+  expect([...box.querySelectorAll(".ec-acc-row td.num")].map((td) => td.textContent)).toEqual(["1", "144", "3", "1", "—"]);
+  expect(box.querySelector(".ec-acc-row")?.textContent).toContain("评论样本不足");
+  expect(box.querySelector(".ec-acc-row")?.textContent).not.toContain("%");
+  const detail = await draw("accounts/ins%3Agallery", state);
+  expect(detail.box.querySelector(".ec-followup-row")?.textContent).toContain("评论样本不足");
+  expect(detail.box.querySelectorAll(".ec-wb-mtab-big")[1]?.textContent).not.toContain("%");
+  await press(detail.box.querySelector(".ec-followup-row"));
+  expect(document.body.querySelector(".ec-sheet-wide")?.textContent).toContain("Great exhibition");
+});
