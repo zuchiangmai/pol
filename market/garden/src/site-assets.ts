@@ -73,6 +73,25 @@ export function rewriteSiteAssets(rawHtml: string, entryDir: string, map: (path:
 const MAX_PREVIEW_CHARS = 50 * 1024 * 1024;
 const PREVIEW_POLICY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data:; font-src data:; base-uri 'none'; form-action 'none'">`;
 
+const PREVIEW_LINKS = `<script data-garden-preview-links>
+window.addEventListener("click", (event) => {
+  if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const link = event.target?.closest?.("a[href]");
+  const href = link?.getAttribute("href")?.trim();
+  if (!href?.startsWith("#") || link.hasAttribute("download")) return;
+  event.preventDefault();
+  let id = href.slice(1);
+  try { id = decodeURIComponent(id); } catch {}
+  const target = document.getElementById(id) || Array.from(document.getElementsByName(id)).find(el => el.localName === "a");
+  if (target) {
+    target.scrollIntoView();
+    target.focus?.({ preventScroll: true });
+  } else if (!id || id.toLowerCase() === "top") {
+    window.scrollTo(0, 0);
+  }
+});
+</script>`;
+
 export function previewDocument(home: string, assets: readonly SiteFile[]): string {
   const files = new Map(assets.map((file) => [file.path, file]));
   const cache = new Map<string, string>();
@@ -96,7 +115,7 @@ export function previewDocument(home: string, assets: readonly SiteFile[]): stri
     return data;
   };
   const doc = rewriteSiteAssets(home, "/", url);
-  return `<!doctype html>${PREVIEW_POLICY}${doc.replace(/^\s*<!doctype html>/i, "")}`;
+  return `<!doctype html>${PREVIEW_POLICY}${PREVIEW_LINKS}${doc.replace(/^\s*<!doctype html>/i, "")}`;
 }
 
 export function studioDependencies(studio: StudioDraft): Record<string, FileRef> {
