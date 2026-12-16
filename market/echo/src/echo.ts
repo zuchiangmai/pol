@@ -61,6 +61,7 @@ import {
 import {
   CAT_MAX,
   type Echo,
+  type EchoAccountAudience,
   type EchoAccountSync,
   type EchoAddLinkOptions,
   type EchoChannelStatus,
@@ -334,6 +335,52 @@ function parseAccountSync(entry: unknown): EchoAccountSync[] {
   return [{ target, pf, handle: handle.toLowerCase(), lastSuccess: at, count: found, coverage }];
 }
 
+function audienceCount(value: unknown): number | undefined {
+  if (typeof value !== "number" && typeof value !== "bigint") return;
+  const count = Number(value);
+  return Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+}
+
+function parseAccountAudience(entry: unknown): EchoAccountAudience[] {
+  if (!entry || typeof entry !== "object") return [];
+  const raw = entry as Record<string, unknown>;
+  const { target, pf, handle, history } = raw;
+  if (
+    typeof target !== "string" ||
+    !target ||
+    (pf !== "ins" && pf !== "x") ||
+    typeof handle !== "string" ||
+    !handle ||
+    !Array.isArray(history)
+  )
+    return [];
+  const at = audienceCount(raw.at);
+  const followers = audienceCount(raw.followers);
+  if (!at || at > 8640000000000000 || followers === undefined) return [];
+  const points: { at: number; count: number }[] = [];
+  for (const sample of history) {
+    if (!sample || typeof sample !== "object") return [];
+    const time = audienceCount(sample.at);
+    const count = audienceCount(sample.count);
+    if (!time || time > at || time <= (points.at(-1)?.at ?? 0) || count === undefined) return [];
+    points.push({ at: time, count });
+  }
+  const current = points.at(-1);
+  if (current?.at !== at || current.count !== followers) return [];
+  const previous = points.at(-2);
+  return [
+    {
+      target,
+      pf,
+      handle: handle.toLowerCase(),
+      at,
+      followers,
+      history: points,
+      ...(previous ? { change: followers - previous.count } : {}),
+    },
+  ];
+}
+
 function parseServiceState(raw: Record<string, unknown>): EchoServiceView {
   const rawCh = Array.isArray(raw.channels) ? raw.channels : [];
   const channels: EchoChannelStatus[] = [];
@@ -365,6 +412,7 @@ function parseServiceState(raw: Record<string, unknown>): EchoServiceView {
   return {
     channels,
     providers,
+    ...(Array.isArray(raw.audiences) ? { audiences: raw.audiences.flatMap(parseAccountAudience) } : {}),
     ...(Array.isArray(raw.sync) ? { sync: raw.sync.flatMap(parseAccountSync) } : {}),
     caps: {
       run: Number(capsObj.run ?? 40),

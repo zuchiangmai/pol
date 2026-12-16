@@ -869,3 +869,68 @@ test("One linked comment can be read without presenting a sentiment percentage",
   await press(detail.box.querySelector(".ec-followup-row"));
   expect(document.body.querySelector(".ec-sheet-wide")?.textContent).toContain("Great exhibition");
 });
+
+test("Followers stay scoped to one profile, platform and handle, with dated observations and honest gaps", async () => {
+  const base = makeCoordinatorEcho();
+  if (!base.service) throw Error("Missing service");
+  const watch: typeof CREATOR_WATCH = {
+    ...CREATOR_WATCH,
+    handles: [
+      { pf: "ins", handle: "gallery" },
+      { pf: "x", handle: "gallery" },
+      { pf: "x", handle: "pending" },
+      { pf: "wx", handle: "newsletter" },
+    ],
+    confirmed: [],
+  };
+  const at = Date.UTC(2026, 11, 9, 8, 30);
+  const history = [
+    { at: at - 7 * 86400000, count: 90 },
+    { at: at - 6 * 3600000, count: 104 },
+    { at, count: 100 },
+  ];
+  const row = { target: watch.id, pf: "ins", handle: "gallery", at, followers: 100, change: -4, history } as const;
+  const audiences = [
+    row,
+    { ...row, target: "other", followers: 999 },
+    { target: watch.id, pf: "x", handle: "gallery", at, followers: 0, history: [{ at, count: 0 }] },
+  ] as const;
+  const state = makeEchoState({ watchReports: new Map([[watch.id, watch]]), service: { ...base.service, audiences } });
+  const refreshService = vi.fn(async () => {});
+  const list = await draw("accounts", state, { refreshService });
+  expect(refreshService).toHaveBeenCalledOnce();
+  const labels = [...list.box.querySelectorAll(".ec-acc-row .ec-audience")].map((el) => el.textContent);
+  expect(labels).toHaveLength(4);
+  expect(labels.join(" ")).toContain("100");
+  expect(labels.join(" ")).toContain("−4");
+  expect(labels.join(" ")).not.toContain("999");
+  expect(labels.join(" ")).toContain("首次记录");
+  expect(labels.join(" ")).toContain("尚未采集");
+  expect(labels.join(" ")).toContain("暂不支持");
+  expect(list.box.querySelector(".ec-wb-mobile-only")?.textContent).toContain("粉丝数");
+  const detail = await draw("accounts/ins%3Agallery", state);
+  const panel = detail.box.querySelector(".ec-audience-history");
+  expect(panel?.textContent).toContain("较上次");
+  expect(panel?.textContent).toContain("−4");
+  expect(panel?.textContent).toContain("+10");
+  expect(panel?.textContent).toContain("历史不足");
+  expect(panel?.querySelector("time")?.getAttribute("datetime")).toBe(new Date(at).toISOString());
+  expect(panel?.querySelector("svg")).not.toBeNull();
+  const one = await draw("accounts/x%3Agallery", state);
+  expect(one.box.querySelector(".ec-audience-history")?.textContent).toContain("首次记录");
+  expect(one.box.querySelector(".ec-audience-history svg")).toBeNull();
+  const unchanged = {
+    ...row,
+    change: 0,
+    history: [
+      { at: at - 12 * 86400000, count: 78 },
+      { at: at - 3600000, count: 100 },
+      { at, count: 100 },
+    ],
+  };
+  const flat = await draw("accounts/ins%3Agallery", { ...state, service: { ...base.service, audiences: [unchanged] } });
+  const net = [...flat.box.querySelectorAll(".ec-audience-history dl div")].map((cell) => cell.querySelector("dd")?.textContent);
+  expect(net).toEqual(["100", "±0", "历史不足", "历史不足"]);
+  const inaccessible = await draw("accounts/ins%3Agallery", { ...state, service: null, viewerRole: "visitor" });
+  expect(inaccessible.box.querySelector(".ec-audience-history")?.textContent).toContain("暂不可用");
+});
