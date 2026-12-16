@@ -184,6 +184,11 @@ test("opening the app shows the resident's own due reminders, and memory still a
   expect(due.reminders.map((r) => r.id)).toEqual(["wi_due", "wi_new"]);
   expect(seen.find((s) => s.call === "item-list")?.args).toMatchObject({ scope: "self" });
   expect(must(await app.commands.personalReminders.run({})).reminders).toHaveLength(2);
+  const first = must(await app.commands.personalReminders.run({ limit: 1 }));
+  expect(first).toMatchObject({ reminders: [{ id: "wi_due" }], nextCursor: "wi_due" });
+  const rest = must(await app.commands.personalReminders.run({ limit: 1, cursor: first.nextCursor ?? "" }));
+  expect(rest.reminders.map((r) => r.id)).toEqual(["wi_new"]);
+  expect(rest.nextCursor).toBeUndefined();
   app.device.dispose();
 
   const offline = await resident();

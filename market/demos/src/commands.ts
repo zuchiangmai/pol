@@ -525,6 +525,10 @@ const memoryCategoryArg = s.doc(s.text(32), "Category such as general, writing, 
 
 const personalJobArg = s.doc(s.text(120), "Personal job identifier from personalAsk");
 
+const pageLimitArg = s.optional(s.doc(s.int(), "Most entries to return"));
+
+const pageCursorArg = s.optional(s.doc(s.string(120), "Pagination cursor from a previous call"));
+
 export function demosCommands(ops: DemosCommandOps, now?: () => number) {
   const cacheOwner = () => {
     const { city, me, canManageCity } = ops.snapshot();
@@ -561,8 +565,9 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
 
   const defs = {
     personalMemory: cmd({
-      doc: "Show your private profile entries, cold notes, unresolved copies from other devices, and what the next message will attach. Read from this device's encrypted copy.",
+      doc: "Show your private profile entries, cold notes, unresolved copies from other devices, and what the next message will attach. Read from this device's encrypted copy; limit and cursor page the notes.",
       effect: "read",
+      args: s.object({ limit: pageLimitArg, cursor: pageCursorArg }),
       ret: s.object({
         profile: s.array(memoryEntrySchema, 200),
         notes: s.array(memoryEntrySchema, 5000),
@@ -570,20 +575,23 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         hotChars: s.int(),
         hotLimit: s.int(),
         turn: personalTurnSchema,
+        nextCursor: s.optional(s.string()),
       }),
-      async run() {
+      async run({ limit, cursor }) {
         await ops.ensureReady();
         const denied = ensureSignedIn();
         if (denied) return denied;
         await ops.personal.ready();
         const view = ops.personal.state.getSnapshot();
+        const page = paginateByKey(view.notes, (note) => note.id, limit, cursor);
         return ok({
           profile: [...view.profile],
-          notes: [...view.notes],
+          notes: [...page.items],
           conflicts: [...view.conflicts],
           hotChars: view.hotChars,
           hotLimit: view.hotLimit,
           turn: turnView(),
+          ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
         });
       },
     }),
@@ -643,15 +651,20 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       args: s.object({
         query: s.doc(s.text(200), "Words to look for, in any language"),
         limit: s.optional(s.doc(s.int(), "Most hits to return, 1-20")),
+        cursor: pageCursorArg,
       }),
-      ret: s.object({ hits: s.array(s.object({ note: memoryEntrySchema, score: s.number() }), 20) }),
-      async run({ query, limit }) {
+      ret: s.object({
+        hits: s.array(s.object({ note: memoryEntrySchema, score: s.number() }), 20),
+        nextCursor: s.optional(s.string()),
+      }),
+      async run({ query, limit, cursor }) {
         await ops.ensureReady();
         const denied = ensureSignedIn();
         if (denied) return denied;
         await ops.personal.ready();
-        const hits = ops.personal.search(query, Math.min(20, Math.max(1, limit ?? 8)));
-        return ok({ hits });
+        const all = ops.personal.search(query, 20);
+        const page = paginateByKey(all, (hit) => hit.note.id, Math.min(20, Math.max(1, limit ?? 8)), cursor);
+        return ok({ hits: [...page.items], ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}) });
       },
     }),
     personalTurn: cmd({
@@ -735,30 +748,61 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     personalReminders: cmd({
       doc: "Show your own reminders that are due. Without sync, answers from this device's last copy.",
       effect: "read",
-      args: s.object({ sync: s.optional(s.doc(s.boolean(), "Fetch your current reminders from the city first")) }),
-      ret: s.object({ reminders: s.array(reminderSchema, 100) }),
+      args: s.object({
+        sync: s.optional(s.doc(s.boolean(), "Fetch your current reminders from the city first")),
+        limit: pageLimitArg,
+        cursor: pageCursorArg,
+      }),
+      ret: s.object({ reminders: s.array(reminderSchema, 100), nextCursor: s.optional(s.string()) }),
       errs: { unavailable: "Connect to the city assistant and try again." },
-      async run({ sync }) {
+      async run({ sync, limit, cursor }) {
         await ops.ensureReady();
         const denied = ensureSignedIn();
         if (denied) return denied;
-        if (sync) return ops.personal.refreshReminders();
-        return { ok: true, data: { reminders: [...ops.personal.state.getSnapshot().reminders] } };
+        let reminders = ops.personal.state.getSnapshot().reminders;
+        if (sync) {
+          const fresh = await ops.personal.refreshReminders();
+          if (!fresh.ok) return fresh;
+          reminders = fresh.data.reminders;
+        }
+        const page = paginateByKey(reminders, (reminder) => reminder.id, limit, cursor);
+        return ok({
+          reminders: [...page.items],
+          ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+        });
       },
     }),
     cityItems: cmd({
       doc: "List the city's shared work items that every coordinator sees, with the one to remind about first. Without sync, answers from this device's last copy.",
       effect: "read",
-      args: s.object({ sync: s.optional(s.doc(s.boolean(), "Fetch the current list from the city first")) }),
-      ret: s.object({ items: s.array(cityItemSchema, 100), top: s.optional(cityItemSchema), syncedAt: s.optional(s.int()) }),
+      args: s.object({
+        sync: s.optional(s.doc(s.boolean(), "Fetch the current list from the city first")),
+        limit: pageLimitArg,
+        cursor: pageCursorArg,
+      }),
+      ret: s.object({
+        items: s.array(cityItemSchema, 100),
+        top: s.optional(cityItemSchema),
+        syncedAt: s.optional(s.int()),
+        nextCursor: s.optional(s.string()),
+      }),
       errs: { unavailable: "Connect to the city assistant and try again." },
-      async run({ sync }) {
+      async run({ sync, limit, cursor }) {
         await ops.ensureReady();
         const denied = ensureCoordinator();
         if (denied) return denied;
-        if (sync) return ops.cityDesk.refresh();
+        if (sync) {
+          const fresh = await ops.cityDesk.refresh();
+          if (!fresh.ok) return fresh;
+        }
         const { items, top, syncedAt } = ops.cityDesk.state.getSnapshot();
-        return { ok: true, data: { items, ...(top ? { top } : {}), ...(syncedAt !== undefined ? { syncedAt } : {}) } };
+        const page = paginateByKey(items, (item) => item.id, limit, cursor);
+        return ok({
+          items: [...page.items],
+          ...(top ? { top } : {}),
+          ...(syncedAt !== undefined ? { syncedAt } : {}),
+          ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+        });
       },
     }),
     cityItem: cmd({
