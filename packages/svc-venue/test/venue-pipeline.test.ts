@@ -50,6 +50,7 @@ import {
   createDefaultVenueComposer,
   createDefaultVenuePlanner,
   createSonioxVenueTranscriber,
+  isDeckHumanEdited,
   makeSyntheticOpusPacket,
   muxOggOpus,
   parseOggOpusStream,
@@ -1544,6 +1545,68 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     expect(h.readActiveCityRecord(DeckMaterials.type, expectedDeckKey)).toEqual(deckRec);
     expect(cityStore?.select({ type: DeckArticles.type, to: h.cityDid }) ?? []).toEqual([]);
     expect(h.engine.store.getWindow(win0?.windowId ?? "")?.photoCids).toEqual(withPhotosWin?.photoCids);
+
+    const humanText = new TextEncoder().encode("# Reviewed by hand\n");
+    const human = await h.uploadRawBlob(humanText);
+    const humanBody = { deck: deckRef, lang: "en", file: human.cid.toString(), size: humanText.byteLength };
+    expect(await h.deliverSigned(h.resident, DeckArticles.type, "deck-article-en", humanBody, baseStamp + 6_000)).toBe("ok");
+    const readHumanArticle = () => {
+      const storage = h.root.records.storage;
+      const store = storage.existing(h.resident.did);
+      const top = store ? resolvePath(store.atPath(DeckArticles.type, "deck-article-en"), storage.lookup).refersTo : undefined;
+      const bytes = top?.header.body ? store?.getBody(top.header.body) : undefined;
+      return { cid: top?.cid.toString(), body: bytes ? decode(bytes) : undefined };
+    };
+    const seeded = readHumanArticle();
+    expect(seeded.body).toEqual(humanBody);
+
+    const reRunBytes = new Uint8Array(640).fill(0x8d);
+    const reRun = await h.uploadRawBlob(reRunBytes);
+    expect(
+      await h.deliverSigned(
+        h.resident,
+        "arc/file",
+        "photo-rerun",
+        {
+          kind: "image",
+          title: "Closing slide",
+          event: evRef,
+          w: 1200,
+          h: 800,
+          file: {
+            cid: reRun.cid.toString(),
+            type: "image/jpeg",
+            size: reRunBytes.length,
+            blob: { $type: "blob", ref: reRun.cid, mime: "image/jpeg", size: reRunBytes.length },
+          },
+        },
+        baseStamp + 7_000,
+      ),
+    ).toBe("ok");
+    await h.engine.flushTimers();
+    expect(compose).toHaveBeenCalledTimes(1);
+    expect(readHumanArticle()).toEqual(seeded);
+    expect(cityStore?.select({ type: DeckArticles.type, to: h.cityDid }) ?? []).toEqual([]);
+  });
+
+  test("5b. a human-authored deck article alone marks the deck as human-edited and survives a pipeline flush", async () => {
+    const h = await createVenueHarness();
+    const deckKey = "venue-deck-human-only";
+    const text = new TextEncoder().encode("# Written by a resident\n");
+    const { cid } = await h.uploadRawBlob(text);
+    const body = { deck: `${h.cityDid}~${deckKey}`, lang: "zh-Hans", file: cid.toString(), size: text.byteLength };
+    expect(await h.deliverSigned(h.resident, DeckArticles.type, "resident-article", body)).toBe("ok");
+
+    const storage = h.root.records.storage;
+    expect(isDeckHumanEdited(storage, h.cityDid, deckKey)).toBe(true);
+    expect(isDeckHumanEdited(storage, h.cityDid, "venue-deck-untouched")).toBe(false);
+
+    await h.engine.flushTimers();
+    const store = storage.existing(h.resident.did);
+    const top = store ? resolvePath(store.atPath(DeckArticles.type, "resident-article"), storage.lookup).refersTo : undefined;
+    const bytes = top?.header.body ? store?.getBody(top.header.body) : undefined;
+    expect(bytes ? decode(bytes) : undefined).toEqual(body);
+    expect(storage.existing(h.cityDid)?.select({ type: DeckArticles.type, to: h.cityDid }) ?? []).toEqual([]);
   });
 
   test("6. suppresses duplicate backup-mic reel (> 50% overlap and > 0.80 trigram similarity) in the same space", async () => {
