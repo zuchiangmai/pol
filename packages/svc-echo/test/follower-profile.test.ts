@@ -145,3 +145,34 @@ test("profile reads reject an unavailable or mismatched X user and a failed TikH
   expect(h.onFollowers).not.toHaveBeenCalled();
   expect(h.urls).toHaveLength(1);
 });
+
+test("a direct Instagram profile supplies the same exact observation as wrapped profiles", async () => {
+  const profile = {
+    username: "gallery",
+    pk: "67890",
+    id: "67890",
+    is_private: false,
+    follower_count: 138,
+    following_count: 81,
+    edge_followed_by: { count: 138 },
+  };
+  for (const data of [profile, { user: profile }, { data: { user: profile } }]) {
+    const h = harness({ code: 200, data });
+    await fetchFollowerProfile("ins", "Gallery", h.env);
+    expect(h.onFollowers.mock.calls).toEqual([["ins", "gallery", 138, "67890"]]);
+    expect(h.urls).toHaveLength(1);
+  }
+  for (const data of [
+    { ...profile, username: "other" },
+    { ...profile, is_private: true },
+    { ...profile, is_unpublished: true },
+    { ...profile, edge_followed_by: { count: 12 } },
+  ]) {
+    const h = harness({ code: 200, data });
+    await fetchFollowerProfile("ins", "Gallery", h.env);
+    expect(h.onFollowers).not.toHaveBeenCalled();
+  }
+  const zero = harness({ code: 200, data: { username: "gallery", pk: "67890", edge_followed_by: { count: 0 } } });
+  await fetchFollowerProfile("ins", "Gallery", zero.env);
+  expect(zero.onFollowers.mock.calls).toEqual([["ins", "gallery", 0, "67890"]]);
+});

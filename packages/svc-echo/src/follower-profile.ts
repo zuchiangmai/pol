@@ -13,9 +13,10 @@ export function observeFollowers(pf: "x" | "ins", handle: string, raw: unknown, 
   if (!user || user.unavailable || user.protected || user.isProtected || user.is_private || user.is_unpublished) return false;
   const name = pf === "x" ? (user.userName ?? user.screen_name) : user.username;
   if (typeof name !== "string" || name.toLowerCase() !== handle.toLowerCase()) return false;
-  const value = pf === "x" ? (user.followers ?? user.followers_count) : (user.follower_count ?? asObject(user.edge_followed_by)?.count);
+  const edge = pf === "ins" ? asObject(user.edge_followed_by)?.count : undefined;
+  const value = pf === "x" ? (user.followers ?? user.followers_count) : (user.follower_count ?? edge);
   const count = Number(decimal(value));
-  if (!Number.isSafeInteger(count)) return false;
+  if (!Number.isSafeInteger(count) || (edge != null && Number(decimal(edge)) !== count)) return false;
   const id = pf === "x" ? (user.id ?? user.rest_id) : (user.pk ?? user.id);
   const sourceId = decimal(id);
   if (id != null && !sourceId) return false;

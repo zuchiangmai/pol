@@ -362,7 +362,7 @@ export async function fetchFollowerProfile(pf: "x" | "ins", handle: string, env:
   const result = asObject(await providerJson("TikHub", response));
   if (!result || Number(result.code ?? 200) !== 200) throw new ProviderError("TikHub", 502, "Instagram profile unavailable");
   const data = asObject(result.data);
-  observeFollowers("ins", name, data?.user ?? asObject(data?.data)?.user, env.onFollowers);
+  observeFollowers("ins", name, data?.user ?? asObject(data?.data)?.user ?? data, env.onFollowers);
 }
 
 export async function fetchAccountPosts(
