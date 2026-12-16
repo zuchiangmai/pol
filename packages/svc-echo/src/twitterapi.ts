@@ -1,5 +1,6 @@
 import { asArray, asObject, ProviderError, providerJson, timedFetch } from "@pol/svc-kit";
 import { twitterTweetToCandidate } from "./adapters-cn.ts";
+import { type FollowerObserver, observeFollowers } from "./follower-profile.ts";
 import { type NormalizedCandidate, parseExternalUrl, urlAccountHandleOf } from "./normalize.ts";
 
 export interface AccountWindow {
@@ -15,7 +16,7 @@ export interface AccountWindow {
 
 type TwitterEndpoint = "user/info" | "user/last_tweets" | "tweet/advanced_search" | "tweet/replies/v2" | "tweets";
 
-export function twitterApi(key: string, fetcher: typeof fetch, timeoutMs: number) {
+export function twitterApi(key: string, fetcher: typeof fetch, timeoutMs: number, onFollowers?: FollowerObserver) {
   const get = async (endpoint: TwitterEndpoint, params: Record<string, string>) => {
     const url = `https://api.twitterapi.io/twitter/${endpoint}?${new URLSearchParams(params)}`;
     const response = await timedFetch("TwitterAPI", fetcher, url, { headers: { accept: "application/json", "X-API-Key": key } }, timeoutMs);
@@ -27,6 +28,7 @@ export function twitterApi(key: string, fetcher: typeof fetch, timeoutMs: number
   };
 
   return {
+    onFollowers,
     async accountId(userName: string) {
       const data = asObject((await get("user/info", { userName })).data);
       if (
@@ -38,6 +40,7 @@ export function twitterApi(key: string, fetcher: typeof fetch, timeoutMs: number
       ) {
         throw new ProviderError("TwitterAPI", 502, "user/info returned no matching account");
       }
+      observeFollowers("x", userName, data, onFollowers);
       return data.id;
     },
     async page(endpoint: Exclude<TwitterEndpoint, "user/info">, params: Record<string, string>) {
@@ -57,12 +60,14 @@ function ownPost(
   candidate: NormalizedCandidate,
   handle: string,
   userId?: string,
+  onFollowers?: FollowerObserver,
 ): NormalizedCandidate | undefined {
   if (candidate.kind === "repost" || candidate.kind === "reply") return;
   const author = asObject(row?.author) ?? asObject(row?.user_info);
   const rawHandle = author?.userName ?? author?.screen_name;
   if (typeof rawHandle !== "string" || rawHandle.toLowerCase() !== handle.toLowerCase()) return;
   if (userId && candidate.authorId && candidate.authorId !== userId) return;
+  observeFollowers("x", handle, author, onFollowers);
   return { ...candidate, role: "own", ...(userId ? { authorId: userId } : {}) };
 }
 
@@ -71,13 +76,14 @@ export function twitterSearchHit(
   query: string,
   win: AccountWindow,
   accounts?: ReadonlyMap<string, string | undefined>,
+  onFollowers?: FollowerObserver,
 ): NormalizedCandidate | undefined {
   const candidate = twitterTweetToCandidate(row, query);
   if (!candidate || !accounts?.size) return candidate;
   if (candidate.at !== undefined && (candidate.at < win.fromMs || candidate.at > win.toMs)) return;
   const handle = candidate.author?.toLowerCase() ?? "";
   const match = accounts.has(handle) ? handle : urlAccountHandleOf(candidate.url);
-  return accounts.has(match) ? ownPost(row, candidate, match, accounts.get(match)) : candidate;
+  return accounts.has(match) ? ownPost(row, candidate, match, accounts.get(match), onFollowers) : candidate;
 }
 
 function authorQuery(userName: string, win: AccountWindow) {
@@ -93,7 +99,7 @@ export async function twitterHistoryPage(handle: string, win: AccountWindow, cur
     const row = asObject(raw);
     const candidate = twitterTweetToCandidate(row);
     if (!candidate || candidate.at === undefined || candidate.at < win.fromMs || candidate.at > win.toMs) continue;
-    const post = ownPost(row, candidate, handle, win.sourceId);
+    const post = ownPost(row, candidate, handle, win.sourceId, api.onFollowers);
     if (post) posts.set(post.key, post);
   }
   return { posts: [...posts.values()], next: page.next };
@@ -121,7 +127,7 @@ export async function twitterAccountPosts(
       const row = asObject(item);
       const candidate = twitterTweetToCandidate(row);
       if (!candidate) continue;
-      const post = ownPost(row, candidate, userName, userId);
+      const post = ownPost(row, candidate, userName, userId, api.onFollowers);
       if (!post) continue;
       const at = post.at;
       if (at !== undefined) {

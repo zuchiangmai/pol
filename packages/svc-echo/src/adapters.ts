@@ -14,8 +14,9 @@ import {
   twitterTweetToCandidate,
   webRowsToCandidates,
 } from "./adapters-cn.ts";
+import { type FollowerObserver, observeFollowers } from "./follower-profile.ts";
 import { parseInstagramDetail } from "./instagram-detail.ts";
-import { instagramPosts } from "./instagram-feed.ts";
+import { instagramHandle, instagramPosts } from "./instagram-feed.ts";
 import {
   buildDeterministicEventDraft,
   type CandidateStance,
@@ -67,6 +68,7 @@ export interface SearchWindow {
 }
 
 export interface EchoAdapterEnv {
+  readonly onFollowers?: FollowerObserver;
   readonly lastObserved?: (key: string) => number;
   readonly fetcher: typeof fetch;
   readonly timeoutMs: number;
@@ -333,6 +335,36 @@ export function accountFetchSupported(channel: EchoChannelId, keyOf: (p: EchoPro
   return false;
 }
 
+export async function fetchFollowerProfile(pf: "x" | "ins", handle: string, env: EchoAdapterEnv): Promise<void> {
+  if (!env.onFollowers) return;
+  if (pf === "x") {
+    const key = env.keyOf("twitterapi");
+    const name = handle.trim().replace(/^@/, "").toLowerCase();
+    if (!key || !/^[a-z0-9_]{1,15}$/.test(name)) return;
+    await twitterApi(key, paid(env, "twitterapi"), env.timeoutMs, env.onFollowers).accountId(name);
+    return;
+  }
+  const key = env.keyOf("tikhub");
+  const name = instagramHandle(handle);
+  if (!key || !name) return;
+  const url = new URL("https://api.tikhub.io/api/v1/instagram/v3/get_user_profile");
+  url.searchParams.set("username", name);
+  const response = await timedFetch(
+    "TikHub",
+    paid(env, "tikhub"),
+    url.href,
+    {
+      redirect: "error",
+      headers: { authorization: `Bearer ${key}`, accept: "application/json" },
+    },
+    env.timeoutMs,
+  );
+  const result = asObject(await providerJson("TikHub", response));
+  if (!result || Number(result.code ?? 200) !== 200) throw new ProviderError("TikHub", 502, "Instagram profile unavailable");
+  const data = asObject(result.data);
+  observeFollowers("ins", name, data?.user ?? asObject(data?.data)?.user, env.onFollowers);
+}
+
 export async function fetchAccountPosts(
   channel: EchoChannelId,
   handle: string,
@@ -344,7 +376,7 @@ export async function fetchAccountPosts(
   if (channel === "wx" && joaKey) return accountPostsJustOne("wx", handle, win, joaKey, paid(env, "justoneapi"), env.timeoutMs);
   if (channel === "x") {
     const twKey = env.keyOf("twitterapi");
-    if (twKey) return twitterAccountPosts(handle, win, twitterApi(twKey, paid(env, "twitterapi"), env.timeoutMs));
+    if (twKey) return twitterAccountPosts(handle, win, twitterApi(twKey, paid(env, "twitterapi"), env.timeoutMs, env.onFollowers));
     if (joaKey) return accountPostsJustOne("x", handle, win, joaKey, paid(env, "justoneapi"), env.timeoutMs);
   }
   return [];
@@ -608,7 +640,7 @@ export async function searchChannel(channel: EchoChannelId, win: SearchWindow, e
           queryType: "Top",
         });
         return tweets
-          .map((t) => twitterSearchHit(asObject(t), q, win, win.twitterAccounts))
+          .map((t) => twitterSearchHit(asObject(t), q, win, win.twitterAccounts, env.onFollowers))
           .filter((x): x is NormalizedCandidate => x !== undefined);
       }
       const sdKey = keyOf("socialdata");
