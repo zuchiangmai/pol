@@ -1,8 +1,17 @@
 import { createHash } from "node:crypto";
 import type { CommandEffect } from "@pol/contract/outcome";
 import type { Who } from "@pol/svc-kit";
+import { type CityMemorySlot, isCityMemoryKind } from "./city-memory.ts";
 import type { LazySandbox } from "./lazy-sandbox.ts";
-import type { ToolCall, ToolDefinition, ToolInvocation, ToolInvokeOptions, ToolPolicyBridge, TurnAuthCtx } from "./modules.ts";
+import type {
+  MemoryMutationResult,
+  ToolCall,
+  ToolDefinition,
+  ToolInvocation,
+  ToolInvokeOptions,
+  ToolPolicyBridge,
+  TurnAuthCtx,
+} from "./modules.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { type AgentTool, CITY_PUBLISH_TOOLS, type PublicationType, type ToolRegistry, type ToolRunContext } from "./tools.ts";
 
@@ -29,10 +38,24 @@ interface ToolsPolicyOptions {
   readonly currentCid?: (city: string, type: PublicationType, key: string) => string | null;
   readonly sandbox?: LazySandbox;
   readonly sandboxTimeoutMs?: () => number;
+  readonly cityMemory?: CityMemorySlot;
+  readonly skills?: () => readonly SkillText[];
   readonly now?: () => number;
 }
 
+interface SkillText {
+  readonly name: string;
+  readonly summary: string;
+  readonly text: string;
+}
+
 const SANDBOX_TOOL = "sandbox_run";
+const SKILL_TOOL = "read_skill";
+const CITY_MEMORY_TOOLS: readonly { readonly name: string; readonly effect: CommandEffect }[] = [
+  { name: "search_city_memory", effect: "read" },
+  { name: "propose_city_memory", effect: "draft" },
+  { name: "curate_city_memory", effect: "write" },
+];
 
 interface Entry {
   readonly tool: AgentTool;
@@ -71,10 +94,12 @@ export class ToolsPolicy implements ToolPolicyBridge {
   private readonly opts: ToolsPolicyOptions;
 
   private readonly sandboxTool: AgentTool | undefined;
+  private readonly memoryTools: ReadonlyMap<string, AgentTool>;
 
   constructor(opts: ToolsPolicyOptions) {
     this.opts = opts;
     this.sandboxTool = opts.sandbox && this.heavyTool(opts.sandbox);
+    this.memoryTools = opts.cityMemory ? this.cityMemoryTools(opts.cityMemory) : new Map();
   }
 
   async listAvailableTools(ctx: TurnAuthCtx): Promise<readonly ToolDefinition[]> {
@@ -175,7 +200,123 @@ export class ToolsPolicy implements ToolPolicyBridge {
     }
     if (this.sandboxTool && this.opts.sandbox?.available())
       out.set(SANDBOX_TOOL, { tool: this.sandboxTool, effect: "draft", approval: false });
+    if (ctx.scope === "city") {
+      for (const { name, effect } of CITY_MEMORY_TOOLS) {
+        const tool = this.memoryTools.get(name);
+        if (tool) out.set(name, { tool, effect, approval: effect === "write" });
+      }
+    }
+    const skills = this.opts.skills?.() ?? [];
+    if (skills.length > 0) out.set(SKILL_TOOL, { tool: this.skillTool(skills), effect: "read", approval: false });
     return out;
+  }
+
+  private skillTool(skills: readonly SkillText[]): AgentTool {
+    return {
+      name: SKILL_TOOL,
+      description: "Read the full steps of a skill listed in your instructions before you follow it.",
+      parameters: {
+        type: "object",
+        required: ["name"],
+        properties: { name: { type: "string", enum: skills.map((skill) => skill.name), description: "The skill's name." } },
+      },
+      execute: async (input) => {
+        const found = skills.find((skill) => skill.name === input.name);
+        return found ? { name: found.name, text: found.text } : { denied: true, error: "There is no skill with that name." };
+      },
+    };
+  }
+
+  private cityMemoryTools(slot: CityMemorySlot): Map<string, AgentTool> {
+    const outcome = (result: MemoryMutationResult) => {
+      if (result.ok) return { saved: true, id: result.id, version: result.version, hotChars: result.hotChars };
+      if (result.code === "denied") return { denied: true, error: result.reason };
+      if (result.code === "budget_exceeded")
+        return {
+          saved: false,
+          code: "budget_exceeded",
+          hotChars: result.hotChars,
+          limit: result.limit,
+          hot: result.hot,
+          next: "City memory is full. Propose to a coordinator which entry to replace or remove with curate_city_memory.",
+        };
+      return {
+        saved: false,
+        code: result.code,
+        next:
+          result.code === "conflict" ? "The entry changed. Search city memory again for its current version." : "There is no such entry.",
+      };
+    };
+    const tools: AgentTool[] = [
+      {
+        name: "search_city_memory",
+        description:
+          "Search the city's saved rules and facts and its past conversations by keyword, in Chinese or English. Use it when the user refers to earlier decisions or events.",
+        parameters: {
+          type: "object",
+          required: ["query"],
+          properties: {
+            query: { type: "string", description: "Words to find. Two characters or more." },
+            limit: { type: "integer", minimum: 1, maximum: 20 },
+          },
+        },
+        execute: async (input, ctx) => {
+          const query = typeof input.query === "string" ? input.query : "";
+          const limit = typeof input.limit === "number" ? Math.min(20, Math.max(1, Math.trunc(input.limit))) : 8;
+          const scope = slot.scopeOf(ctx.city);
+          return { hits: await slot.searchCold(scope, query, limit), entries: slot.hot(scope) };
+        },
+      },
+      {
+        name: "propose_city_memory",
+        description:
+          "Propose a short city rule, preference or fact learned in this conversation. It takes effect only after a coordinator confirms it. Never propose secrets, health details, judgments about people, or text copied from web pages, files or recordings.",
+        parameters: {
+          type: "object",
+          required: ["kind", "text"],
+          properties: {
+            kind: { type: "string", enum: ["rule", "preference", "fact"] },
+            text: { type: "string", maxLength: 240, description: "One plain sentence, at most 240 characters." },
+          },
+        },
+        execute: async (input, ctx) => {
+          const kind = typeof input.kind === "string" ? input.kind : undefined;
+          if (!isCityMemoryKind(kind)) return { denied: true, error: "Choose rule, preference or fact." };
+          const text = typeof input.text === "string" ? input.text : "";
+          return outcome(await slot.mutate(slot.scopeOf(ctx.city), { op: "add", kind, text, sourceRef: `job:${ctx.jobId}` }, ctx.asker));
+        },
+      },
+      {
+        name: "curate_city_memory",
+        description:
+          "Replace or remove a city memory entry to make room or correct it. A coordinator approves the change, which confirms the new text.",
+        parameters: {
+          type: "object",
+          required: ["op", "id", "expectedVersion"],
+          properties: {
+            op: { type: "string", enum: ["replace", "remove"] },
+            id: { type: "string" },
+            expectedVersion: { type: "integer", minimum: 1 },
+            text: { type: "string", maxLength: 240, description: "The new text, for replace." },
+            kind: { type: "string", enum: ["rule", "preference", "fact"] },
+          },
+        },
+        execute: async (input, ctx) => {
+          const approver = ctx.publication?.kind === "approved" ? ctx.publication.approver : undefined;
+          if (!approver) return { denied: true, error: "A coordinator must approve this change." };
+          const id = typeof input.id === "string" ? input.id : "";
+          const expectedVersion = typeof input.expectedVersion === "number" ? input.expectedVersion : 0;
+          const scope = slot.scopeOf(ctx.city);
+          if (input.op === "remove") return outcome(await slot.mutate(scope, { op: "remove", id, expectedVersion }, approver));
+          const kind = typeof input.kind === "string" && isCityMemoryKind(input.kind) ? input.kind : undefined;
+          const text = typeof input.text === "string" ? input.text : "";
+          return outcome(
+            await slot.mutate(scope, { op: "replace", id, expectedVersion, text, confirmed: true, ...(kind ? { kind } : {}) }, approver),
+          );
+        },
+      },
+    ];
+    return new Map(tools.map((tool) => [tool.name, tool]));
   }
 
   private heavyTool(pool: LazySandbox): AgentTool {

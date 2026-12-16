@@ -34,7 +34,7 @@ Files in the workspace never change persistent memory. The host restores `MEMORY
 
 The host keeps shared work items and city memories in `agent.sqlite`, beside `host.sqlite` in the records data directory. The file uses WAL mode and a five-second busy timeout, so agent writes never wait on the city's main database. Back it up with the data directory. Personal job logs are deleted seven days after their last change, together with their events, messages and write steps. City jobs and work items stay until a coordinator removes them.
 
-`memory-search` reads city memories through a trigram index. Words of one or two characters, which trigrams cannot match, fall back to a substring scan. Coordinators claim, snooze, dismiss and reopen a shared item with `item-action` at the version they read. A second claim at the same version fails with `conflict`.
+`memory-search` reads city memories and past city conversations through trigram indexes. Words of one or two characters, which trigrams cannot match, fall back to a substring scan. Personal conversations are never indexed. Coordinators claim, snooze, dismiss and reopen a shared item with `item-action` at the version they read. A second claim at the same version fails with `conflict`.
 
 ## Assistant engine
 
@@ -55,6 +55,14 @@ The assistant gets the same tools that plugins register with `ctx.tools.register
 The host checks the caller's standing on every call. Only current coordinators use the city assistant and approve its writes. When a coordinator approves a city notice or archive item, the host signs it as the city, with the approver recorded in `via.agent`. A personal assistant serves only its owner.
 
 A command can set `toModelOutput` to give the model a short summary. The job keeps the full result for the app and for `--json`. Use `modelPreview` from `@pol/app-kit` to cut long text and say how to read the rest. Without a summary the model reads the result as JSON, cut at 6,000 characters.
+
+### City assistant memory
+
+Every current coordinator reaches the same city assistant under their own DID. Its runs bill the city, and the job keeps who asked and who approved each write. A coordinator who loses the role is refused at once, on jobs, memory and search alike.
+
+The system prompt holds three parts, fixed when a job starts: the host's safety rules, the assistant's role, and the names of its skills. The role is the default for the scope unless the bot's `soul` is set. The assistant reads a skill in full with `read_skill`. Memory never enters the system prompt. Confirmed city rules, preferences and facts arrive as one labeled user message, frozen for the job, so a memory saved during a job takes effect from the next job.
+
+Coordinators manage city memory with `memory-list`, `memory-save` and `memory-delete` on bot `city-default`. An entry holds at most 240 characters, and all entries together at most 3,000. A save that would pass the limit fails with `budget-exceeded` and lists the current entries, so someone replaces or removes one first. Changing an entry needs the `expectedVersion` last read. An entry takes effect only when a coordinator saves it with `confirmed: true`. Editing it without `confirmed` puts it back on hold. The assistant can propose an entry with `propose_city_memory`, which waits for confirmation, and can replace or remove one with `curate_city_memory` after a coordinator approves. Memory refuses private keys, tokens, passwords, health details and judgments about people.
 
 ### Cloud computers on demand
 

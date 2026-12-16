@@ -12,6 +12,7 @@ import {
   type WorkItemKind,
   type WorkItemState,
 } from "@pol/contract/svc/agent";
+import { asObject } from "@pol/svc-kit";
 import type { ColdHit, MemoryScope } from "./modules.ts";
 
 export const PERSONAL_JOB_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -121,6 +122,13 @@ end;
 create trigger if not exists memories_fts_update after update of text on memories begin
   insert into memories_fts(memories_fts, rowid, text) values ('delete', old.rowid, old.text);
   insert into memories_fts(rowid, text) values (new.rowid, new.text);
+end;
+
+create virtual table if not exists history_fts using fts5(
+  text, job_id unindexed, city unindexed, owner_did unindexed, at unindexed, tokenize='trigram'
+);
+create trigger if not exists history_fts_job_delete after delete on jobs begin
+  delete from history_fts where job_id = old.id;
 end;
 `;
 
@@ -246,8 +254,10 @@ interface NewMemory {
 interface MemoryPatch {
   readonly kind?: CityMemoryKind;
   readonly text?: string;
-  readonly confirmedBy?: string;
+  readonly confirmedBy?: string | null;
 }
+
+const HISTORY_KINDS = new Set(["user", "steer", "assistant"]);
 
 const ITEM_MOVES: { readonly [A in WorkItemAction]: { readonly from: readonly WorkItemState[]; readonly to: WorkItemState } } = {
   claim: { from: ["new", "snoozed", "review"], to: "doing" },
@@ -457,11 +467,24 @@ export class AgentDb {
     return this.transaction(() => {
       const row = this.db.prepare("select coalesce(max(seq), 0) + 1 as next from job_events where job_id = ?").get(jobId);
       const seq = Number(row?.next ?? 1);
+      const at = this.now();
       this.db
         .prepare("insert into job_events (job_id, seq, kind, payload_json, at) values (?, ?, ?, ?, ?)")
-        .run(jobId, seq, kind, payloadJson, this.now());
+        .run(jobId, seq, kind, payloadJson, at);
+      if (HISTORY_KINDS.has(kind)) this.indexHistory(jobId, payloadJson, at);
       return seq;
     });
+  }
+
+  private indexHistory(jobId: string, payloadJson: string, at: number) {
+    const job = this.db.prepare("select city, owner_did from jobs where id = ? and scope = 'city'").get(jobId);
+    if (!job) return;
+    const body = asObject(JSON.parse(payloadJson));
+    const said = typeof body?.text === "string" ? body.text.trim() : "";
+    if (!said) return;
+    this.db
+      .prepare("insert into history_fts (text, job_id, city, owner_did, at) values (?, ?, ?, ?, ?)")
+      .run(said, jobId, String(job.city), String(job.owner_did), at);
   }
 
   eventsAfter(jobId: string, after = 0): JobEventRow[] {
@@ -640,12 +663,13 @@ export class AgentDb {
   updateMemory(scope: MemoryScope, id: string, expectedVersion: number, patch: MemoryPatch): Versioned<MemoryRow> {
     const changed = this.db
       .prepare(
-        `update memories set kind = coalesce(?, kind), text = coalesce(?, text), confirmed_by = coalesce(?, confirmed_by),
+        `update memories set kind = coalesce(?, kind), text = coalesce(?, text), confirmed_by = case when ? then ? else confirmed_by end,
          version = version + 1, updated_at = ? where id = ? and city = ? and owner_did = ? and version = ?`,
       )
       .run(
         patch.kind ?? null,
         patch.text ?? null,
+        patch.confirmedBy !== undefined ? 1 : 0,
         patch.confirmedBy ?? null,
         this.now(),
         id,
@@ -697,5 +721,34 @@ export class AgentDb {
       )
       .all(scope.city, scope.ownerDid, ...terms.map(likeTerm), limit)
       .map((row) => ({ id: String(row.id), source: "memory" as const, snippet: String(row.text), at: Number(row.updated_at), score: 500 }));
+  }
+
+  searchHistory(scope: MemoryScope, query: string, limit: number): ColdHit[] {
+    const terms = query.trim().split(/\s+/u).filter(Boolean);
+    if (terms.length === 0) return [];
+    const hit = (row: Row, score: number, snippet: string): ColdHit => ({
+      id: String(row.job_id),
+      source: "history",
+      snippet,
+      at: Number(row.at),
+      score,
+    });
+    if (terms.every((term) => memoryChars(term) >= FTS_MIN_CHARS)) {
+      return this.db
+        .prepare(
+          `select job_id, at, bm25(history_fts) as rank, snippet(history_fts, 0, '', '', '…', 16) as snip
+           from history_fts where history_fts match ? and city = ? and owner_did = ? order by rank, at desc limit ?`,
+        )
+        .all(terms.map(phrase).join(" "), scope.city, scope.ownerDid, limit)
+        .map((row) => {
+          const weight = Math.max(0, -Number(row.rank));
+          return hit(row, Math.max(1, Math.round((1000 * weight) / (1 + weight))), String(row.snip));
+        });
+    }
+    const where = terms.map(() => "text like ? escape '\\'").join(" and ");
+    return this.db
+      .prepare(`select job_id, at, text from history_fts where city = ? and owner_did = ? and ${where} order by at desc limit ?`)
+      .all(scope.city, scope.ownerDid, ...terms.map(likeTerm), limit)
+      .map((row) => hit(row, 400, String(row.text).slice(0, 160)));
   }
 }

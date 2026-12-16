@@ -5,8 +5,8 @@ import type { AgentDb } from "./agent-db.ts";
 import type { AiSdkEngine } from "./engine.ts";
 import type { EphemeralContext } from "./modules.ts";
 
-const CITY_ASSISTANT_BOT = "city-default";
-const SELF_ASSISTANT_BOT = "self-default";
+export const CITY_ASSISTANT_BOT = "city-default";
+export const SELF_ASSISTANT_BOT = "self-default";
 
 interface EphemeralInput {
   readonly ephemeralProfile?: string | undefined;
@@ -61,6 +61,10 @@ export class AssistantCalls {
 
   private visible(jobId: string, caller: Caller) {
     const job = this.opts.db.getJob(jobId);
+    if (job && job.city === this.opts.city && job.scope === "city" && job.ownerDid !== caller.asker && !caller.delegated) {
+      if (!this.opts.isCoordinator(caller.asker)) throw new SvcFailure("deny", "Only coordinators can use the city's shared assistant.");
+      return job;
+    }
     const allowed =
       job &&
       job.city === this.opts.city &&

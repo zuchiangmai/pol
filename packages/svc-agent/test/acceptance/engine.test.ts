@@ -278,7 +278,7 @@ test("a write waits for approval across a host restart and runs exactly once aft
       .client(carol)
       .call("get", { job })
       .catch((err) => err.word),
-  ).toBe("none");
+  ).toBe("deny");
   await expect(after.client(alice).call("approve", { job, callId: "nope", allow: true })).rejects.toMatchObject({ word: "conflict" });
   expect(await after.client(alice).call("approve", { job, callId: "w1", allow: true })).toMatchObject({ job });
   await vi.waitFor(async () => expect((await after.client(alice).call("get", { job })).state).toBe("done"));
@@ -396,5 +396,5 @@ test("only coordinators start the city assistant and replays of one start id ret
       .client(carol)
       .call("stop", { job: first.job })
       .catch((err) => err.word),
-  ).toBe("none");
+  ).toBe("deny");
 });

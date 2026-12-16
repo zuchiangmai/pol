@@ -28,7 +28,7 @@ test("each module can be stood in for by its interface alone", async () => {
       const rows = db.listMemories(scope);
       return { text: rows.map((row) => row.text).join("\n"), ids: rows.map((row) => row.id) };
     },
-    mutate: async () => ({ ok: false, code: "denied" }),
+    mutate: async () => ({ ok: false, code: "denied", reason: "read only" }),
     searchCold: async (scope, query, limit) => db.searchMemories(scope, query, limit),
   };
   const tools: ToolPolicyBridge = {

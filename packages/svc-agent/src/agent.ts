@@ -36,8 +36,9 @@ import {
 import { CAP_GRANT_TYPE, Cid, RAW, toHex, type ValueMap } from "@pol/zu";
 import { type Context, createVolatile, Service, updateVolatile } from "cordis";
 import { AgentDb, agentSqlitePath, type WorkItemRow } from "./agent-db.ts";
-import { AssistantCalls } from "./assistant-calls.ts";
+import { AssistantCalls, CITY_ASSISTANT_BOT, SELF_ASSISTANT_BOT } from "./assistant-calls.ts";
 import { type CheckpointStore, LocalDiskCheckpointStore } from "./checkpoints.ts";
+import { CityMemorySlot, isCityMemoryKind } from "./city-memory.ts";
 import {
   buildArchivePublishRecord,
   buildNoticePublishRecord,
@@ -54,7 +55,7 @@ import { AiSdkEngine } from "./engine.ts";
 import { describeStop, serviceInterruption } from "./interruption.ts";
 import { chargeSandbox, LazySandbox } from "./lazy-sandbox.ts";
 import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
-import type { ToolPolicyBridge } from "./modules.ts";
+import type { MemoryMutationResult, MemoryScope, ToolPolicyBridge } from "./modules.ts";
 import { type AgentChatRequest, type AgentCompleter, agentBilling } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { previewCodex } from "./preview-codex.ts";
@@ -74,6 +75,7 @@ import {
   type SandboxBackend,
 } from "./sandbox.ts";
 import { DEFAULT_SANDBOX_EGRESS, normalizeEgressAllowlist } from "./sandbox-egress.ts";
+import { ASSISTANT_SKILLS, type AssistantSkill, systemPrompt } from "./soul.ts";
 import { type AgentMemoryRow, type AgentRoutineRow, AgentStore, agentDbPath } from "./store.ts";
 import { studyScope } from "./study.ts";
 import {
@@ -305,6 +307,8 @@ export interface AgentProviderOptions {
   readonly agentDb?: AgentDb;
   readonly agentTools?: ToolPolicyBridge;
   readonly sandboxPool?: LazySandbox;
+  readonly cityMemory?: CityMemorySlot;
+  readonly assistantSkills?: () => readonly AssistantSkill[];
   readonly storage?: Storage;
   readonly checkpoints?: CheckpointStore;
   readonly closeSandboxOnDone?: boolean;
@@ -364,6 +368,30 @@ function publicMemory(m: AgentMemoryRow) {
     text: m.text,
     ...(m.origin && { origin: m.origin }),
     ...(m.kind && { kind: m.kind }),
+    tainted: false,
+    updatedAt: m.updatedAt,
+  };
+}
+
+function publicCityMemory(m: {
+  readonly id: string;
+  readonly kind: string;
+  readonly text: string;
+  readonly sourceRef: string;
+  readonly confirmedBy?: string;
+  readonly version: number;
+  readonly updatedAt: number;
+}) {
+  return {
+    id: m.id,
+    bot: CITY_ASSISTANT_BOT,
+    topic: m.kind,
+    text: m.text,
+    origin: m.sourceRef.startsWith("job:") ? "agent" : "owner",
+    kind: m.kind,
+    sourceRef: m.sourceRef,
+    ...(m.confirmedBy !== undefined ? { confirmedBy: m.confirmedBy } : {}),
+    version: m.version,
     tainted: false,
     updatedAt: m.updatedAt,
   };
@@ -510,8 +538,16 @@ export function agentProvider(opts: AgentProviderOptions): {
       timeoutMs: () => readLive(opts.config.sandboxTimeoutMs),
       now: readNow,
     });
+  const cityMemory = opts.cityMemory ?? new CityMemorySlot({ db: agentDb });
   const engine = new AiSdkEngine({
     db: agentDb,
+    memory: [cityMemory],
+    instructions: (ctx) =>
+      systemPrompt(ctx, {
+        soul: (turn) =>
+          opts.store.getBotHead(turn.city, turn.ownerDid, turn.scope === "city" ? CITY_ASSISTANT_BOT : SELF_ASSISTANT_BOT)?.soul,
+        skills: opts.assistantSkills ?? (() => ASSISTANT_SKILLS),
+      }),
     chat: async (req, billing) => {
       const routed = { ...req, ...(billing ? { billing } : {}) };
       const answer = routedMain()
@@ -553,6 +589,71 @@ export function agentProvider(opts: AgentProviderOptions): {
   const requireAsker = (asker: string | undefined): string => {
     if (!asker) throw new SvcFailure("deny", "agent calls require an authenticated caller");
     return asker;
+  };
+
+  const cityMemoryScope = (
+    asker: string,
+    input: { readonly bot: string; readonly owner?: string | undefined },
+    ctx: { readonly holder?: string | undefined; readonly cap?: unknown },
+  ) => {
+    if (input.bot.trim() !== CITY_ASSISTANT_BOT) return undefined;
+    if (input.owner !== undefined && input.owner !== opts.city)
+      throw new SvcFailure("bad", "The city assistant's memory belongs to the city.");
+    if (ctx.holder !== undefined || ctx.cap !== undefined || !isCoordinator(asker))
+      throw new SvcFailure("deny", "Only coordinators can read or change the city's memory.");
+    return cityMemory.scopeOf(opts.city);
+  };
+
+  const saveCityMemory = async (
+    scope: MemoryScope,
+    asker: string,
+    input: {
+      readonly id?: string | undefined;
+      readonly kind?: string | undefined;
+      readonly text: string;
+      readonly expectedVersion?: number | bigint | undefined;
+      readonly confirmed?: boolean | undefined;
+    },
+  ) => {
+    const kind = input.kind;
+    if (kind !== undefined && !isCityMemoryKind(kind)) throw new SvcFailure("bad", "A city memory is a rule, a preference or a fact.");
+    const confirmed = input.confirmed === true;
+    let result: MemoryMutationResult;
+    if (input.id === undefined) {
+      if (kind === undefined) throw new SvcFailure("bad", "Choose rule, preference or fact for a city memory.");
+      result = await cityMemory.mutate(scope, { op: "add", kind, text: input.text, sourceRef: asker, confirmed }, asker);
+    } else {
+      if (input.expectedVersion === undefined) throw new SvcFailure("bad", "Pass the expectedVersion you read to change a city memory.");
+      const expectedVersion = Number(input.expectedVersion);
+      const current = agentDb.getMemory(input.id);
+      const unchanged = current !== undefined && current.text === input.text.trim() && (kind === undefined || kind === current.kind);
+      result = await cityMemory.mutate(
+        scope,
+        unchanged && confirmed
+          ? { op: "confirm", id: input.id, expectedVersion }
+          : { op: "replace", id: input.id, expectedVersion, text: input.text, confirmed, ...(kind !== undefined ? { kind } : {}) },
+        asker,
+      );
+    }
+    if (result.ok) {
+      const saved = agentDb.getMemory(result.id);
+      if (!saved) throw new SvcFailure("none", "No such memory.");
+      return publicCityMemory(saved);
+    }
+    if (result.code === "denied") throw new SvcFailure("bad", result.reason);
+    if (result.code !== "budget_exceeded") {
+      if (result.code === "conflict") throw new SvcFailure("conflict", "The memory changed since it was read. Read it again.");
+      throw new SvcFailure("none", "No such memory.");
+    }
+    throw new SvcFailure(
+      "budget-exceeded",
+      [
+        `The city's hot memory holds ${result.hotChars} of ${result.limit} characters. Replace or remove one of these first:`,
+        ...result.hot.map(
+          (entry) => `${entry.id} v${entry.version} [${entry.kind}${entry.confirmed ? "" : ", not confirmed"}] ${entry.text}`,
+        ),
+      ].join("\n"),
+    );
   };
 
   const baseKeyCalls = keyCalls({
@@ -897,6 +998,8 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "memory-list"(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        const cityScope = cityMemoryScope(asker, input, ctx);
+        if (cityScope) return { memories: cityMemory.list(cityScope).map(publicCityMemory) };
         const bot = input.bot.trim();
         if (!bot) throw new SvcFailure("bad", "give a non-empty bot identifier");
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
@@ -907,6 +1010,8 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "memory-save"(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        const cityScope = cityMemoryScope(asker, input, ctx);
+        if (cityScope) return { memory: await saveCityMemory(cityScope, asker, input) };
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
         const direct = ctx.holder === undefined && ctx.cap === undefined;
         if (input.id?.startsWith("obs_")) {
@@ -944,6 +1049,16 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "memory-delete"(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        const cityScope = cityMemoryScope(asker, input, ctx);
+        if (cityScope) {
+          const expectedVersion =
+            input.expectedVersion === undefined ? agentDb.getMemory(input.id)?.version : Number(input.expectedVersion);
+          if (expectedVersion === undefined) return { deleted: false };
+          const removed = await cityMemory.mutate(cityScope, { op: "remove", id: input.id, expectedVersion }, asker);
+          if (!removed.ok && removed.code === "conflict")
+            throw new SvcFailure("conflict", "The memory changed since it was read. Read it again.");
+          return { deleted: removed.ok };
+        }
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
         if (input.id.startsWith("obs_")) {
           if (ctx.to !== opts.city || ctx.holder !== undefined || ctx.cap !== undefined) throw new SvcFailure("deny");
@@ -956,7 +1071,8 @@ export function agentProvider(opts: AgentProviderOptions): {
       async "memory-search"(input, ctx) {
         const owner = workOwner(requireAsker(ctx.asker), input.scope);
         const limit = input.limit === undefined ? 10 : Number(input.limit);
-        return { hits: agentDb.searchMemories({ slot: "city", city: opts.city, ownerDid: owner }, input.query, limit) };
+        const hits = await cityMemory.searchCold({ slot: "city", city: opts.city, ownerDid: owner }, input.query, limit);
+        return { hits: hits.map((hit) => ({ ...hit })) };
       },
       async "item-list"(input, ctx) {
         const owner = workOwner(requireAsker(ctx.asker), input.scope);
@@ -1439,9 +1555,13 @@ export function apply(ctx: Context, config: Config): void {
   });
   const ledger = ctx.quota.city.ai;
   if (ledger) ctx.effect(() => ledger.bindPrice("sandbox", () => readLive(config.sandboxMicrosPerSecond)), "sandbox unit price");
+  const cityMemory = new CityMemorySlot({ db: agentDb });
+  const assistantSkills = () => ASSISTANT_SKILLS;
   const agentTools = new ToolsPolicy({
     registry: tools,
     sandbox: sandboxPool,
+    cityMemory,
+    skills: assistantSkills,
     sandboxTimeoutMs: () => readLive(config.sandboxTimeoutMs),
     is: (asker, who) => isWho(ctx, city, asker, who),
     currentCid: (owner, type, key) => storage.existing(owner)?.current(type, key)?.cid.toString() ?? null,
@@ -1463,6 +1583,8 @@ export function apply(ctx: Context, config: Config): void {
     agentDb,
     agentTools,
     sandboxPool,
+    cityMemory,
+    assistantSkills,
     storage,
     checkpoints,
     tools,

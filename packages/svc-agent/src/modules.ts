@@ -127,20 +127,36 @@ export interface MemoryScope {
 }
 
 export type MemoryMutation =
-  | { readonly op: "add"; readonly kind: CityMemoryKind; readonly text: string; readonly sourceRef: string }
-  | { readonly op: "replace"; readonly id: string; readonly expectedVersion: number; readonly text: string; readonly kind?: CityMemoryKind }
+  | { readonly op: "add"; readonly kind: CityMemoryKind; readonly text: string; readonly sourceRef: string; readonly confirmed?: boolean }
+  | {
+      readonly op: "replace";
+      readonly id: string;
+      readonly expectedVersion: number;
+      readonly text: string;
+      readonly kind?: CityMemoryKind;
+      readonly confirmed?: boolean;
+    }
   | { readonly op: "remove"; readonly id: string; readonly expectedVersion: number }
   | { readonly op: "confirm"; readonly id: string; readonly expectedVersion: number };
 
+export interface HotEntry {
+  readonly id: string;
+  readonly version: number;
+  readonly kind: CityMemoryKind;
+  readonly text: string;
+  readonly confirmed: boolean;
+}
+
 export type MemoryMutationResult =
   | { readonly ok: true; readonly id: string; readonly version: number; readonly hotChars: number }
-  | { readonly ok: false; readonly code: "conflict" | "missing" | "denied" }
+  | { readonly ok: false; readonly code: "conflict" | "missing" }
+  | { readonly ok: false; readonly code: "denied"; readonly reason: string }
   | {
       readonly ok: false;
       readonly code: "budget_exceeded";
       readonly hotChars: number;
       readonly limit: number;
-      readonly hot: readonly string[];
+      readonly hot: readonly HotEntry[];
     };
 
 export interface ColdHit {

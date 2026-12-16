@@ -51,12 +51,12 @@ test("agent.sqlite is its own WAL file beside host.sqlite, with a 5s busy timeou
   const raw = new DatabaseSync(agentSqlitePath(root), { readOnly: true });
   const tables = raw
     .prepare(
-      "select name from sqlite_master where type in ('table') and name not like 'memories_fts_%' and name not like 'sqlite_%' order by name",
+      "select name from sqlite_master where type in ('table') and name not like 'memories_fts_%' and name not like 'history_fts_%' and name not like 'sqlite_%' order by name",
     )
     .all()
     .map((row) => row.name);
   raw.close();
-  expect(tables).toEqual(["job_events", "job_inbox", "job_step_writes", "jobs", "memories", "memories_fts", "work_items"]);
+  expect(tables).toEqual(["history_fts", "job_events", "job_inbox", "job_step_writes", "jobs", "memories", "memories_fts", "work_items"]);
 });
 
 test("two coordinators claiming the same item at the same version: exactly one wins, the other gets a conflict", () => {
