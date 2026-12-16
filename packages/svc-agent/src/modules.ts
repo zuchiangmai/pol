@@ -59,7 +59,18 @@ export interface EngineTrace {
 
 export interface EngineSnapshot {
   readonly jobId: string;
+  readonly ownerDid: string;
+  readonly scope: AgentScope;
+  readonly botId: string;
+  readonly itemId?: string;
   readonly state: AgentJobState;
+  readonly steps: number;
+  readonly tokens: number;
+  readonly model?: string;
+  readonly text?: string;
+  readonly draftText?: string;
+  readonly stopReason?: string;
+  readonly error?: string;
   readonly events: readonly { readonly seq: number; readonly kind: string; readonly at: number; readonly data: string }[];
   readonly pending?: { readonly callId: string; readonly tool: string; readonly input: string };
   readonly reconcile?: { readonly callId: string; readonly tool: string; readonly idempotencyKey: string };
@@ -99,9 +110,14 @@ export type ToolInvocation =
   | { readonly kind: "needs_approval"; readonly callId: string; readonly preview: ApprovalPreview }
   | { readonly kind: "denied"; readonly reason: string };
 
+export interface ToolInvokeOptions {
+  readonly approved?: { readonly approvedBy: string; readonly idempotencyKey: string };
+  readonly signal?: AbortSignal;
+}
+
 export interface ToolPolicyBridge {
   listAvailableTools(ctx: TurnAuthCtx): Promise<readonly ToolDefinition[]>;
-  invoke(ctx: TurnAuthCtx, call: ToolCall): Promise<ToolInvocation>;
+  invoke(ctx: TurnAuthCtx, call: ToolCall, opts?: ToolInvokeOptions): Promise<ToolInvocation>;
 }
 
 export interface MemoryScope {

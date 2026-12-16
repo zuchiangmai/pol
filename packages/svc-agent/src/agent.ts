@@ -36,6 +36,7 @@ import {
 import { CAP_GRANT_TYPE, Cid, RAW, toHex, type ValueMap } from "@pol/zu";
 import { type Context, createVolatile, Service, updateVolatile } from "cordis";
 import { AgentDb, agentSqlitePath, type WorkItemRow } from "./agent-db.ts";
+import { AssistantCalls } from "./assistant-calls.ts";
 import { type CheckpointStore, LocalDiskCheckpointStore } from "./checkpoints.ts";
 import {
   buildArchivePublishRecord,
@@ -49,8 +50,10 @@ import {
 } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { isArticleOpening } from "./editorial-preferences.ts";
+import { AiSdkEngine } from "./engine.ts";
 import { describeStop, serviceInterruption } from "./interruption.ts";
 import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
+import type { ToolPolicyBridge } from "./modules.ts";
 import { type AgentChatRequest, type AgentCompleter, agentBilling } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { previewCodex } from "./preview-codex.ts";
@@ -296,6 +299,7 @@ export interface AgentProviderOptions {
   readonly city: string;
   readonly store: AgentStore;
   readonly agentDb?: AgentDb;
+  readonly agentTools?: ToolPolicyBridge;
   readonly storage?: Storage;
   readonly checkpoints?: CheckpointStore;
   readonly closeSandboxOnDone?: boolean;
@@ -384,6 +388,7 @@ export function agentProvider(opts: AgentProviderOptions): {
   readonly gate: WorkspaceTransferServer;
   readonly routines: RoutineScheduler;
   readonly manuscripts: ManuscriptWriterScheduler;
+  readonly engine: AiSdkEngine;
 } {
   const readNow = opts.now ?? Date.now;
   const isCoordinator = (did: string): boolean => opts.is(did, "coordinator");
@@ -490,6 +495,42 @@ export function agentProvider(opts: AgentProviderOptions): {
     now: readNow,
   });
   runner.onDispose(() => manuscripts.dispose());
+  const routedMain = () => opts.hub !== undefined && opts.hub.aiChain("main").length > 0;
+  const engine = new AiSdkEngine({
+    db: agentDb,
+    chat: async (req, billing) => {
+      const routed = { ...req, ...(billing ? { billing } : {}) };
+      const answer = routedMain()
+        ? await (opts.hub as CityServiceHub).chat(routed)
+        : await runChatAdapter(opts.completer, routed, (bill) =>
+            opts.completer.chat(req, opts.keys.need(opts.completer.provider), {
+              ...(bill ? { billing: bill } : {}),
+              ...(req.onDelta ? { onDelta: req.onDelta } : {}),
+            }),
+          );
+      if (answer.tokens > 0) opts.meter.add(req.user, answer.tokens, billing ? 0 : undefined);
+      return answer;
+    },
+    billing: (payer, task, step) => agentBilling(opts, payer, "chat", task, step),
+    admit: (payer) => {
+      try {
+        opts.meter.check(payer, 1);
+        opts.ledger?.check(payer);
+      } catch (err) {
+        throw serviceInterruption(err) ?? err;
+      }
+    },
+    ...(opts.ledger ? { spentMicros: (payer: string, job: string) => opts.ledger?.reports().taskTotal(payer, job)?.spent } : {}),
+    ...(opts.agentTools ? { tools: opts.agentTools } : {}),
+    isCoordinator,
+    maxSteps: () => readLive(opts.config.maxSteps),
+    stepTokens: () => readLive(opts.config.defaultStepTokens),
+    now: readNow,
+    onError: (err) => console.error("agent engine:", err),
+  });
+  const assistant = new AssistantCalls({ city: opts.city, db: agentDb, engine, isCoordinator });
+  void engine.recoverOnBoot();
+  runner.onDispose(() => engine.dispose());
   if (!opts.agentDb) runner.onDispose(() => agentDb.close());
 
   const requireAsker = (asker: string | undefined): string => {
@@ -538,6 +579,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async start(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        if (input.scope !== undefined) return assistant.start(input, { asker, delegated: !!(ctx.holder || ctx.cap) });
         const attachments = parseInputAttachments(input.attachments);
         const egress = normalizeEgressAllowlist(input.egress);
         return runner.startChat(asker, {
@@ -569,6 +611,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async get(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        if (assistant.owns(input.job)) return assistant.get(input, { asker, delegated: !!(ctx.holder || ctx.cap) });
         const { job, events } = runner.get(asker, input.job, input.after === undefined ? 0 : Number(input.after));
         const direct =
           job.asker === asker && job.holder === undefined && job.cap === undefined && ctx.holder === undefined && ctx.cap === undefined;
@@ -676,6 +719,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async approve(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        if (assistant.owns(input.job)) return assistant.approve(input, { asker, delegated: !!(ctx.holder || ctx.cap) });
         return runner.approve(asker, {
           delegated: ctx.holder !== undefined || ctx.cap !== undefined,
           job: input.job,
@@ -686,6 +730,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async say(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        if (assistant.owns(input.job)) return assistant.say(input, { asker, delegated: !!(ctx.holder || ctx.cap) });
         const attachments = parseInputAttachments(input.attachments);
         return runner.sayChat(asker, input.job, input.text, {
           ...(input.articleStyles !== undefined ? { articleStyles: input.articleStyles } : {}),
@@ -699,6 +744,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async stop(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        if (assistant.owns(input.job)) return assistant.stop(input, { asker, delegated: !!(ctx.holder || ctx.cap) });
         const res = runner.stop(asker, input.job);
         await opts.getSandbox()?.closeSession?.(input.job);
         return res;
@@ -1137,7 +1183,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     },
   };
 
-  return { provider: checked, runner, gate, routines, manuscripts };
+  return { provider: checked, runner, gate, routines, manuscripts, engine };
 }
 
 export function summarizeCityServices(services: Services | undefined, city: string, asker: string): readonly ServiceSummary[] {

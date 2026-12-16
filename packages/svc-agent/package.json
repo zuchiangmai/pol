@@ -9,6 +9,7 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
+    "@ai-sdk/provider": "^4.0.41",
     "@earendil-works/chord": "1.10.0",
     "@earendil-works/pi-ai": "1.10.0",
     "@earendil-works/pi-codemode": "1.10.0",
@@ -21,6 +22,8 @@
     "@pol/host": "*",
     "@pol/svc-kit": "*",
     "@pol/zu": "*",
-    "cordis": "*"
+    "ai": "^7.1.7",
+    "cordis": "*",
+    "zod": "^4.6.7"
   }
 }

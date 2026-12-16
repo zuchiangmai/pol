@@ -85,6 +85,8 @@ export type AgentEventKind =
   | "deliverable"
   | "handoff"
   | "routine"
+  | "memory"
+  | "step"
   | "done"
   | "stopped"
   | "error";
@@ -96,7 +98,7 @@ const EVENT_SHAPE = {
     seq: { type: "integer", doc: "Monotonic sequence number within the job." },
     kind: {
       type: "string",
-      doc: "Event kind: user, steer, assistant, tool_call, approval_req, approval_res, tool_result, plan, checkpoint, question, deliverable, handoff, routine, done, stopped, or error.",
+      doc: "Event kind: user, steer, assistant, tool_call, approval_req, approval_res, tool_result, plan, checkpoint, question, deliverable, handoff, routine, memory (memory ids injected with role user), step (model step trace: model, ttftMs, tokens, costMicros, vmAcquired), done, stopped, or error.",
     },
     at: { type: "integer", doc: "Timestamp in epoch milliseconds." },
     data: { type: "string", doc: "JSON-encoded event payload." },

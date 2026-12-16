@@ -36,6 +36,14 @@ The host keeps shared work items and city memories in `agent.sqlite`, beside `ho
 
 `memory-search` reads city memories through a trigram index. Words of one or two characters, which trigrams cannot match, fall back to a substring scan. Coordinators claim, snooze, dismiss and reopen a shared item with `item-action` at the version they read. A second claim at the same version fails with `conflict`.
 
+## Assistant engine
+
+A `start` with `scope` runs on the assistant engine, not the older personal Bot runner. `self` is your own assistant and you pay for it. `city` is the city's shared assistant, open to coordinators and paid by the city. `get`, `say`, `approve` and `stop` follow the job to whichever engine holds it. The engine runs each model step through the Vercel AI SDK on the city's model routes, so fallback after a 429 and per-step billing work as for other agent calls. It keeps the whole job in `agent.sqlite`.
+
+`say` with `mode: "steer"` reaches the running turn before its next model step, in the order sent. `mode: "followup"` waits until the turn ends. `stop` aborts the live model stream at once. A write tool pauses the job in `waiting_approval` until a person approves, even across a host restart. If the host stops while an approved write is running, the job comes back as `needs_reconcile` with `reconcile.idempotencyKey`, and the write is never sent again by itself. A person checks it, then calls `approve` with `allow: true` if it took effect or `allow: false` if not.
+
+Watch a job from a terminal with `pol host-agent --trace "<prompt>" --host <url>`. It prints the memories injected, each tool call with its arguments, the raw result beside the text the model sees, and for each step the model, time to first token, tokens, cost and whether a cloud computer was used. In a terminal it asks before approving a paused write. `--json` prints the same events as JSON lines.
+
 ## Private Garden preview
 
 Only the host with the exact site origin `https://polis.exe.xyz` can use this opt-in transport. Reserve up to three new personal Bots for one consenting test coordinator. Turn off Web Search, connect Garden and start each draft in the normal Assistant UI. An operator must have an active connection to that tester's private model worker. Never put a Codex login or token on the host.

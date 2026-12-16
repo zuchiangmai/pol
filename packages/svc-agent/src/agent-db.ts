@@ -411,6 +411,20 @@ export class AgentDb {
     return row ? jobOf(row) : undefined;
   }
 
+  jobsIn(states: readonly AgentJobState[]): JobRow[] {
+    return this.db
+      .prepare("select * from jobs where state in (select value from json_each(?)) order by updated_at, id")
+      .all(JSON.stringify(states))
+      .map(jobOf);
+  }
+
+  listJobs(city: string, ownerDid: string, limit: number): JobRow[] {
+    return this.db
+      .prepare("select * from jobs where city = ? and owner_did = ? order by updated_at desc, id limit ?")
+      .all(city, ownerDid, limit)
+      .map(jobOf);
+  }
+
   private mustJob(id: string): JobRow {
     const job = this.getJob(id);
     if (!job) throw new Error(`agent job ${id} vanished`);

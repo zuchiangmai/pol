@@ -1,0 +1,171 @@
+import { createHash } from "node:crypto";
+import type { AgentJobState, AgentSayMode, AgentScope } from "@pol/contract/svc/agent";
+import { SvcFailure } from "@pol/svc-kit";
+import type { AgentDb } from "./agent-db.ts";
+import type { AiSdkEngine } from "./engine.ts";
+import type { EphemeralContext } from "./modules.ts";
+
+const CITY_ASSISTANT_BOT = "city-default";
+const SELF_ASSISTANT_BOT = "self-default";
+
+interface EphemeralInput {
+  readonly ephemeralProfile?: string | undefined;
+  readonly ephemeralNotes?: readonly { readonly id: string; readonly text: string }[] | undefined;
+}
+
+interface StartInput extends EphemeralInput {
+  readonly id?: string | undefined;
+  readonly scope?: string | undefined;
+  readonly itemId?: string | undefined;
+  readonly ask: string;
+}
+
+interface SayInput extends EphemeralInput {
+  readonly job: string;
+  readonly text: string;
+  readonly mode?: string | undefined;
+}
+
+interface Caller {
+  readonly asker: string;
+  readonly delegated: boolean;
+}
+
+const POLL_MS: Partial<Record<AgentJobState, number>> = { running: 150, queued: 400 };
+
+function ephemeralOf(input: EphemeralInput): EphemeralContext | undefined {
+  if (input.ephemeralProfile === undefined && input.ephemeralNotes === undefined) return undefined;
+  return {
+    ...(input.ephemeralProfile !== undefined ? { profile: input.ephemeralProfile } : {}),
+    ...(input.ephemeralNotes !== undefined ? { notes: input.ephemeralNotes.map((note) => ({ id: note.id, text: note.text })) } : {}),
+  };
+}
+
+interface AssistantDeps {
+  readonly city: string;
+  readonly db: AgentDb;
+  readonly engine: AiSdkEngine;
+  readonly isCoordinator: (did: string) => boolean;
+}
+
+export class AssistantCalls {
+  private readonly opts: AssistantDeps;
+
+  constructor(opts: AssistantDeps) {
+    this.opts = opts;
+  }
+
+  owns(jobId: string): boolean {
+    return this.opts.db.getJob(jobId) !== undefined;
+  }
+
+  private visible(jobId: string, caller: Caller) {
+    const job = this.opts.db.getJob(jobId);
+    const allowed =
+      job &&
+      job.city === this.opts.city &&
+      !caller.delegated &&
+      (job.ownerDid === caller.asker || (job.scope === "city" && this.opts.isCoordinator(caller.asker)));
+    if (!allowed) throw new SvcFailure("none", "There is no such job.");
+    return job;
+  }
+
+  async start(input: StartInput, caller: Caller) {
+    const scope = input.scope as AgentScope;
+    if (caller.delegated) throw new SvcFailure("deny", "Only the person themselves can start their assistant.");
+    if (scope === "city" && !this.opts.isCoordinator(caller.asker)) {
+      throw new SvcFailure("deny", "Only coordinators can use the city's shared assistant.");
+    }
+    const owner = scope === "city" ? this.opts.city : caller.asker;
+    if (input.itemId !== undefined) {
+      const item = this.opts.db.getWorkItem(input.itemId);
+      if (!item || item.city !== this.opts.city || item.ownerDid !== owner) throw new SvcFailure("none", "No such work item.");
+    }
+    const jobId =
+      input.id === undefined
+        ? undefined
+        : `job_${createHash("sha256").update(`${this.opts.city}\n${caller.asker}\n${scope}\n${input.id}`).digest("hex").slice(0, 24)}`;
+    const ephemeral = ephemeralOf(input);
+    const bot = scope === "city" ? CITY_ASSISTANT_BOT : SELF_ASSISTANT_BOT;
+    const ref = await this.opts.engine.start(
+      {
+        city: this.opts.city,
+        scope,
+        ownerDid: owner,
+        askerDid: caller.asker,
+        payerDid: owner,
+        botId: bot,
+        ask: input.ask,
+        ...(input.itemId !== undefined ? { itemId: input.itemId } : {}),
+        ...(ephemeral ? { ephemeral } : {}),
+      },
+      jobId,
+    );
+    return {
+      job: ref.jobId,
+      state: ref.state,
+      bot,
+      owner,
+      scope,
+      ...(input.itemId !== undefined ? { itemId: input.itemId } : {}),
+    };
+  }
+
+  async get(input: { readonly job: string; readonly after?: number | bigint | undefined }, caller: Caller) {
+    this.visible(input.job, caller);
+    const snap = await this.opts.engine.getSnapshot(input.job, input.after === undefined ? 0 : Number(input.after));
+    return {
+      job: snap.jobId,
+      bot: snap.botId,
+      owner: snap.ownerDid,
+      scope: snap.scope,
+      ...(snap.itemId !== undefined ? { itemId: snap.itemId } : {}),
+      state: snap.state,
+      steps: snap.steps,
+      tokens: snap.tokens,
+      ...(snap.model !== undefined ? { model: snap.model } : {}),
+      ...(snap.text !== undefined ? { text: snap.text } : {}),
+      ...(snap.draftText !== undefined ? { draftText: snap.draftText } : {}),
+      pollMs: POLL_MS[snap.state] ?? 0,
+      tainted: false,
+      ...(snap.stopReason !== undefined ? { stopReason: snap.stopReason } : {}),
+      ...(snap.error !== undefined ? { error: snap.error } : {}),
+      ...(snap.pending ? { pending: { ...snap.pending } } : {}),
+      ...(snap.reconcile ? { reconcile: { ...snap.reconcile } } : {}),
+      trace: { ...snap.trace, usedMemoryIds: [...snap.trace.usedMemoryIds] },
+      events: snap.events.map((ev) => ({ ...ev })),
+    };
+  }
+
+  private state(jobId: string) {
+    return { job: jobId, state: this.opts.db.getJob(jobId)?.state ?? "failed" };
+  }
+
+  async approve(
+    input: { readonly job: string; readonly callId: string; readonly allow: boolean; readonly input?: string | undefined },
+    caller: Caller,
+  ) {
+    this.visible(input.job, caller);
+    await this.opts.engine.approve(input.job, {
+      callId: input.callId,
+      allow: input.allow,
+      approverDid: caller.asker,
+      ...(input.input !== undefined ? { input: input.input } : {}),
+    });
+    return this.state(input.job);
+  }
+
+  async say(input: SayInput, caller: Caller) {
+    this.visible(input.job, caller);
+    const ephemeral = ephemeralOf(input);
+    const mode: AgentSayMode = input.mode === "followup" ? "followup" : "steer";
+    await this.opts.engine.say(input.job, { askerDid: caller.asker, text: input.text, ...(ephemeral ? { ephemeral } : {}) }, mode);
+    return this.state(input.job);
+  }
+
+  async stop(input: { readonly job: string }, caller: Caller) {
+    this.visible(input.job, caller);
+    await this.opts.engine.stop(input.job, "stopped by user");
+    return this.state(input.job);
+  }
+}
