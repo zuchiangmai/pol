@@ -257,7 +257,7 @@ export async function syncGroup(
     requests++;
     const page = await api.page("tweet/advanced_search", { query, queryType: "Latest", ...(cursor ? { cursor } : {}) });
     for (const raw of page.tweets) {
-      const item = twitterSearchHit(asObject(raw), query, win, ids);
+      const item = twitterSearchHit(asObject(raw), query, win, ids, api.onFollowers);
       if (item?.role === "own" && item.at && item.author && ids.has(item.author.toLowerCase())) posts.set(item.key, item);
     }
     cursor = page.next;
@@ -339,6 +339,7 @@ export async function syncAccount(
         maxCalls: Math.min(limit, sourceId ? 2 : 3),
         ...(sourceId ? { sourceId } : {}),
         onSourceId: (id) => {
+          store.putCursor?.(followerCursor(target, "x", handle), { sinceAt: 0, lastFetchedAt: now });
           sourceId = id;
         },
         onPartial: (e) => {
@@ -389,6 +390,10 @@ export async function syncAccount(
   if (cancelled()) return;
   const untilMs = page.next ? end : start <= oldest ? 0 : start - 1;
   store.saveSyncProgress(target, handle, { ...attempt, untilMs, cursor: page.next, coverage: untilMs ? "backfilling" : "complete" });
+}
+
+export function followerCursor(target: string, pf: string, handle: string) {
+  return `followers:${target}:${pf}:${handle}`;
 }
 
 export function dailySyncCalls(accounts: readonly Account[], cadence: number) {

@@ -326,6 +326,19 @@ const quotaOutputSchema = s.object(quotaOutputFields);
 
 const quotaReadRetSchema = s.object({
   ...quotaOutputFields,
+  audiences: s.optional(
+    s.array(
+      s.object({
+        target: s.string(),
+        pf: s.oneOf("x", "ins"),
+        handle: s.string(),
+        followers: s.int(),
+        at: s.int(),
+        change: s.optional(s.int()),
+        history: s.array(s.object({ at: s.int(), count: s.int() })),
+      }),
+    ),
+  ),
   sync: s.optional(
     s.array(
       s.object({
@@ -1004,11 +1017,11 @@ export function echoCommands(ops: EchoCommandOps) {
       },
     }),
     quota: cmd({
-      doc: "Read Echo account sync status, search channels, provider readiness, and quota usage.",
+      doc: "Read Echo follower counts and history, account sync status, channels, providers, and quota usage.",
       effect: "read",
       args: s.object({
         refresh: s.optional(s.doc(s.boolean(), "When true, refresh service quota state from the city host")),
-        limit: s.optional(s.doc(s.int(), "Maximum number of providers, channels and sync results to return")),
+        limit: s.optional(s.doc(s.int(), "Maximum results per list, including follower histories")),
         cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: quotaReadRetSchema,
@@ -1019,7 +1032,8 @@ export function echoCommands(ops: EchoCommandOps) {
           const raw = quotaOf(snap.echoServiceAvailable, snap.service);
           const paged = paginatePair(raw.providers, raw.channels, args.limit, args.cursor);
           const sync = snap.service?.sync && paginateItems(snap.service.sync, args.limit, args.cursor);
-          const next = paged.nextCursor ?? sync?.nextCursor;
+          const audiences = snap.service?.audiences && paginateItems(snap.service.audiences, args.limit, args.cursor);
+          const next = paged.nextCursor ?? sync?.nextCursor ?? audiences?.nextCursor;
           return {
             ok: true,
             data: {
@@ -1027,6 +1041,7 @@ export function echoCommands(ops: EchoCommandOps) {
               providers: paged.first,
               channels: paged.second,
               ...(sync ? { sync: sync.items } : {}),
+              ...(audiences ? { audiences: audiences.items } : {}),
               ...(next !== undefined ? { nextCursor: next } : {}),
             },
           };

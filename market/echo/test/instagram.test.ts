@@ -336,3 +336,37 @@ test("quota and the live model preserve valid account sync status and accept old
     dev.dispose();
   }
 });
+
+test("quota reads validated follower history, preserving a zero count and a signed decrease across pages", async () => {
+  const history = [
+    { at: now - 86400000, count: 2 },
+    { at: now, count: 0 },
+  ];
+  const row = { target, pf: "ins", handle: "first", followers: 0, at: now, change: -2, history };
+  const second = { target, pf: "x", handle: "second", followers: 0, at: now, history: history.slice(1) };
+  const dev = start(echo, {
+    ...device,
+    services: {
+      echo: async () => ({
+        channels: [],
+        providers: [],
+        caps: { run: 10, month: 100 },
+        usage: { month: "2026-11", calls: 10 },
+        audiences: [row, { ...row, followers: -2 }, { ...row, at: 0 }, { ...row, pf: "wx" }, second],
+      }),
+    },
+  });
+  try {
+    const model = dev.model<EchoModel>("echo");
+    await dev.settle();
+    const first = await unwrapOutcome(model.commands.quota.run({ refresh: true, limit: 1 }));
+    expect(first.audiences).toEqual([row]);
+    expect(first.nextCursor).toBeTruthy();
+    const next = await unwrapOutcome(model.commands.quota.run({ limit: 1, cursor: first.nextCursor ?? "" }));
+    expect(next.audiences).toEqual([second]);
+    expect(next.nextCursor).toBeUndefined();
+    expect(model.sources.echo.getSnapshot().service?.audiences).toEqual([row, second]);
+  } finally {
+    dev.dispose();
+  }
+});

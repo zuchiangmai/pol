@@ -1,5 +1,6 @@
 import { asArray, asObject, ProviderError, providerJson, timedFetch } from "@pol/svc-kit";
 import type { EchoAdapterEnv } from "./adapters.ts";
+import { observeFollowers } from "./follower-profile.ts";
 import { instagramCode, instagramMediaCandidate, instagramObjects } from "./instagram-detail.ts";
 import { publicReplies } from "./instagram-replies.ts";
 import type { NormalizedCandidate } from "./normalize.ts";
@@ -102,6 +103,7 @@ async function publicGrid(handle: string, env: EchoAdapterEnv, reels = false) {
   const owner = users.find((u) => String(u.username ?? "").toLowerCase() === handle);
   if (!owner || owner.is_private === true || owner.is_unpublished === true || !owner.pk)
     throw new ProviderError("Instagram", 502, "public Instagram profile unavailable");
+  users.some((u) => u.pk === owner.pk && observeFollowers("ins", handle, u, env.onFollowers));
   const field = reels ? "polaris_clips_connection" : "polaris_ordered_timeline_connection";
   const timeline = users.find((u) => u.pk === owner.pk && u[field]);
   return mediaOf(asObject(timeline?.[field])?.edges).slice(0, 12);
@@ -112,6 +114,16 @@ async function publicDetail(id: string, video: boolean, env: EchoAdapterEnv) {
   const media = rows.find((row) => row.user && row.taken_at);
   if (!media) throw new ProviderError("Instagram", 502, "public Instagram post unavailable");
   return { media, rows };
+}
+
+function observeFeedFollowers(handle: string, env: EchoAdapterEnv, data: Row | undefined, rows: readonly Row[]) {
+  if (!env.onFollowers) return;
+  if (
+    observeFollowers("ins", handle, data?.user, env.onFollowers) ||
+    observeFollowers("ins", handle, asObject(data?.data)?.user, env.onFollowers)
+  )
+    return;
+  for (const row of rows) if (observeFollowers("ins", handle, row.user ?? row.owner, env.onFollowers)) return;
 }
 
 async function reelFeed(handle: string, env: EchoAdapterEnv, token: string) {
@@ -129,7 +141,9 @@ async function reelFeed(handle: string, env: EchoAdapterEnv, token: string) {
   if (!root || Number(root.code ?? 200) !== 200) throw new ProviderError("TikHub", 502, "missing Reels");
   const data = asObject(root.data);
   const rows = Array.isArray(data?.edges) ? mediaOf(data.edges) : (asArray(data?.items) ?? []);
-  return rows.map((row) => asObject(asObject(row)?.media) ?? asObject(row)).filter((row): row is Row => !!row);
+  const media = rows.map((row) => asObject(asObject(row)?.media) ?? asObject(row)).filter((row): row is Row => !!row);
+  observeFeedFollowers(handle, env, data, media);
+  return media;
 }
 
 const widePrefix = "ig-wide:";
@@ -175,6 +189,7 @@ async function providerFeed(handle: string, env: EchoAdapterEnv, token: string, 
   const next = more && typeof raw === "string" && raw ? (wide ? widePrefix : "") + raw : "";
   if (more && (!next || next === cursor || next.length > 4096)) malformed = true;
   if (malformed && !rows.length) throw new ProviderError("TikHub", 400, "invalid Instagram history cursor");
+  observeFeedFollowers(handle, env, data, rows);
   return { rows, next: malformed ? "" : next, partial: malformed };
 }
 

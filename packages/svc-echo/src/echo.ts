@@ -37,6 +37,7 @@ import {
   type EchoAdapterEnv,
   fetchAccountPostReplies,
   fetchAccountPosts,
+  fetchFollowerProfile,
   inspectExternalUrl,
   refineUncertainWithAi,
   searchChannel,
@@ -45,6 +46,7 @@ import {
 import {
   type Account,
   dailySyncCalls,
+  followerCursor,
   nextSync,
   readWatches,
   syncAccount,
@@ -553,6 +555,52 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
     stateStore.addUsage(month, 1);
   }
 
+  function observe(target: string, allowed: (pf: string, handle: string) => boolean): NonNullable<EchoAdapterEnv["onFollowers"]> {
+    const seen = new Set<string>();
+    return (pf, handle, count, sourceId) => {
+      const key = `${pf}:${handle}`;
+      if (stopped || seen.has(key) || !allowed(pf, handle)) return;
+      if (!opts.autoAccounts?.().some((a) => a.target === target && (a.pf ?? "x") === pf && a.handle === handle)) return;
+      const expected = stateStore.getCursor?.(key)?.sourceId;
+      if (expected && expected !== sourceId) return;
+      stateStore.recordFollowers(target, pf, handle, { at: now(), count, ...(sourceId ? { sourceId } : {}) });
+      seen.add(key);
+    };
+  }
+
+  async function refreshMissingAudience(accounts: readonly Account[], at: number) {
+    for (const { target, pf = "x", handle } of accounts) {
+      if (activeStops.has(target)) continue;
+      const progress = stateStore.syncProgress(target, pf === "ins" ? `ins:${handle}` : handle);
+      if (!progress.attempted || (progress.retryAt ?? 0) > at || at - Math.max(progress.attempted, progress.historyAttempted) < 15 * MINUTE)
+        continue;
+      const key = followerCursor(target, pf, handle);
+      const attempted = stateStore.getCursor?.(key)?.lastFetchedAt;
+      if (attempted && at - attempted < DAY) continue;
+      const last = stateStore.followerHistory(target, pf, handle, at).at(-1);
+      if (last && at - last.at < DAY) continue;
+      const token = { cancelled: false };
+      syncing = true;
+      activeStops.set(target, token);
+      try {
+        const active = () => !stopped && !token.cancelled && Boolean(readLive(config.autoSyncMs));
+        const env = adapters(opts.city, randomUUID(), () => {
+          if (!active()) throw new ProviderError("Echo", 429, "automatic sync paused");
+          chargeDiscovery(true);
+          stateStore.putCursor?.(key, { sinceAt: 0, lastFetchedAt: at });
+        });
+        await fetchFollowerProfile(pf, handle, {
+          ...env,
+          onFollowers: observe(target, (platform, name) => active() && pf === platform && handle === name),
+        });
+      } finally {
+        activeStops.delete(target);
+        syncing = false;
+      }
+      return;
+    }
+  }
+
   let stopped = false;
   let syncing = false;
   async function syncDue() {
@@ -580,7 +628,14 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
       cadence,
       igAvailableNow,
     );
-    if (!job) return;
+    if (!job) {
+      if (paidLimit > 0 && remaining > days * dailySyncCalls(accounts, cadence))
+        await refreshMissingAudience(
+          accounts.filter((a) => a.pf !== "ins" || igAvailableNow).sort((a, b) => Number(b.pf === "ins") - Number(a.pf === "ins")),
+          at,
+        );
+      return;
+    }
     const igPaid =
       igAvailableNow &&
       (job.kind === "history" || !economize || !job.progress.paidAt || at - job.progress.paidAt >= DAY || settings.perEvent < 2);
@@ -605,11 +660,16 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         token.cancelled = true;
         return false;
       };
-      const env = adapters(opts.city, randomUUID(), () => {
-        if (!active() || count >= limit) throw new ProviderError("Echo", 429, "automatic sync paused");
-        chargeDiscovery(true);
-        count++;
-      });
+      const env: EchoAdapterEnv = {
+        ...(job.kind === "recent"
+          ? { onFollowers: observe(job.target, (pf, h) => pf === (job.pf ?? "x") && group.includes(h) && !cancelled()) }
+          : {}),
+        ...adapters(opts.city, randomUUID(), () => {
+          if (!active() || count >= limit) throw new ProviderError("Echo", 429, "automatic sync paused");
+          chargeDiscovery(true);
+          count++;
+        }),
+      };
       const threads: NormalizedCandidate[] = [];
       const save = async (item: NormalizedCandidate) => {
         if (!active()) return;
@@ -642,7 +702,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         const spare = remaining - days * dailySyncCalls(accounts, cadence);
         await syncInstagram(job, stateStore, instagramEnv, at, limit, save, cancelled, spare > 2);
       } else if (key) {
-        const api = twitterApi(key, env.paidFetch?.("twitterapi") ?? env.fetcher, env.timeoutMs);
+        const api = twitterApi(key, env.paidFetch?.("twitterapi") ?? env.fetcher, env.timeoutMs, env.onFollowers);
         if (group.length > 1) await syncGroup(job.target, group, stateStore, api, at, limit, save, cancelled);
         else await syncAccount(job, stateStore, api, at, limit, save, cancelled);
         const reserve = economize ? days * dailySyncCalls(accounts, cadence) : projected;
@@ -677,13 +737,33 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
     {
       async state() {
         const cur = stateStore.read();
-        const m = monthKey(now());
+        const at = now();
+        const m = monthKey(at);
+        const accounts = opts.autoAccounts?.() ?? [];
         return {
           channels: listChannels(),
           providers: listProviders(),
           caps: { run: cur.settings.perEvent, month: cur.settings.perMonth },
           usage: { month: m, calls: cur.usage[m] ?? 0 },
-          sync: (opts.autoAccounts?.() ?? []).map(({ pf = "x", target, handle }) => {
+          audiences: accounts.flatMap(({ pf = "x", target, handle }) => {
+            const history = stateStore.followerHistory(target, pf, handle, at);
+            const latest = history.at(-1);
+            const previous = history.at(-2);
+            return latest
+              ? [
+                  {
+                    target,
+                    pf,
+                    handle,
+                    history,
+                    at: latest.at,
+                    followers: latest.count,
+                    ...(previous ? { change: latest.count - previous.count } : {}),
+                  },
+                ]
+              : [];
+          }),
+          sync: accounts.map(({ pf = "x", target, handle }) => {
             const progress = stateStore.syncProgress(target, pf === "ins" ? `ins:${handle}` : handle);
             const blocked =
               !readLive(config.autoSyncMs) ||
@@ -777,11 +857,18 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         }
         const hardCap = publicInstagram ? requestedMax : Math.min(requestedMax, remainingMonth);
         let readingInstagram = false;
-        const adapterEnv = adapters(callCtx.asker, randomUUID(), (id) => {
-          if (token.cancelled) throw new ProviderError("Echo", 429, "stopped");
-          chargeDiscovery(false);
-          if (id === "twitterapi" || (id === "tikhub" && readingInstagram)) callsUsed++;
-        });
+        const adapterEnv: EchoAdapterEnv = {
+          onFollowers: observe(
+            eventRef,
+            (pf, h) =>
+              !token.cancelled && watchKind === "creator" && searchableRefs.some((r) => r.pf === pf && r.handle.toLowerCase() === h),
+          ),
+          ...adapters(callCtx.asker, randomUUID(), (id) => {
+            if (token.cancelled) throw new ProviderError("Echo", 429, "stopped");
+            chargeDiscovery(false);
+            if (id === "twitterapi" || (id === "tikhub" && readingInstagram)) callsUsed++;
+          }),
+        };
 
         if (requested.length === 0) throw new SvcFailure("bad", "select at least one channel");
         const searchEngines = CHANNEL_CATALOG.filter(

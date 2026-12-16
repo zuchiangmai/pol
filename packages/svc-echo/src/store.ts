@@ -72,7 +72,19 @@ function decodeProgress(handle: string, cursor: string) {
   return { cursor: "" };
 }
 
+interface FollowerPoint {
+  readonly at: number;
+  readonly count: number;
+}
+
+const MAX_FOLLOWER_SAMPLES = 540;
+const FOLLOWER_WINDOW_MS = 90 * 86_400_000;
+const validTime = (value: number) => Number.isSafeInteger(value) && value > 0 && value <= 8_640_000_000_000_000;
+const followerHandle = (handle: string) => handle.trim().replace(/^@/, "").toLowerCase();
+
 export interface EchoStateStore {
+  recordFollowers(target: string, pf: string, handle: string, point: FollowerPoint & { readonly sourceId?: string }): void;
+  followerHistory(target: string, pf: string, handle: string, now: number): FollowerPoint[];
   syncProgress(target: string, handle: string): SyncProgress;
   saveSyncProgress(target: string, handle: string, progress: SyncProgress): void;
   read(): EchoCityStateData;
@@ -158,6 +170,11 @@ export function fileEchoStateStore(
           attempted INTEGER NOT NULL, refreshed INTEGER NOT NULL, history_attempted INTEGER NOT NULL,
           until_ms INTEGER NOT NULL, cursor TEXT NOT NULL, PRIMARY KEY (target, handle)
         );
+        CREATE TABLE IF NOT EXISTS follower_samples (
+          target TEXT NOT NULL, platform TEXT NOT NULL, handle TEXT NOT NULL,
+          at INTEGER NOT NULL, count INTEGER NOT NULL, source_id TEXT,
+          PRIMARY KEY (target, platform, handle, at)
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS staging (
           target_id TEXT NOT NULL,
           item_key TEXT NOT NULL,
@@ -261,6 +278,50 @@ export function fileEchoStateStore(
              source_id = COALESCE(excluded.source_id, cursors.source_id)`,
         )
         .run(cleanKey, sinceAt, Math.round(cursor.lastFetchedAt), sourceId);
+    },
+    recordFollowers(target, pf, handle, { at, count, sourceId }) {
+      const name = followerHandle(handle);
+      if (!target || !pf || !name || !validTime(at) || !Number.isSafeInteger(count) || count < 0) return;
+      if (sourceId !== undefined && !/^[1-9]\d{0,31}$/.test(sourceId)) return;
+      const db = openDb();
+      if (!db) throw new Error("Echo follower storage unavailable");
+      const account = [target, pf, name];
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const latest = db
+          .prepare("SELECT at, source_id FROM follower_samples WHERE target=? AND platform=? AND handle=? ORDER BY at DESC LIMIT 1")
+          .get(...account);
+        if (!latest || at > Number(latest.at)) {
+          const priorId = typeof latest?.source_id === "string" ? latest.source_id : undefined;
+          const changed = sourceId && priorId && sourceId !== priorId;
+          db.prepare("DELETE FROM follower_samples WHERE target=? AND platform=? AND handle=? AND at<?").run(
+            ...account,
+            changed ? at : at - FOLLOWER_WINDOW_MS,
+          );
+          db.prepare("INSERT INTO follower_samples (target,platform,handle,at,count,source_id) VALUES (?,?,?,?,?,?)").run(
+            ...account,
+            at,
+            count,
+            sourceId ?? priorId ?? null,
+          );
+          db.prepare(`DELETE FROM follower_samples WHERE target=? AND platform=? AND handle=? AND at<=(
+            SELECT at FROM follower_samples WHERE target=? AND platform=? AND handle=? ORDER BY at DESC LIMIT 1 OFFSET ?
+          )`).run(...account, ...account, MAX_FOLLOWER_SAMPLES);
+        }
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+    followerHistory(target, pf, handle, now) {
+      if (!validTime(now)) return [];
+      const db = openDb();
+      if (!db) return [];
+      return db
+        .prepare("SELECT at, count FROM follower_samples WHERE target=? AND platform=? AND handle=? AND at BETWEEN ? AND ? ORDER BY at")
+        .all(target, pf, followerHandle(handle), now - FOLLOWER_WINDOW_MS, now)
+        .map((row) => ({ at: Number(row.at), count: Number(row.count) }));
     },
     syncProgress(target, handle) {
       const db = openDb();

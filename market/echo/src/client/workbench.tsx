@@ -19,6 +19,7 @@ import type {
   EchoSentiment,
 } from "../model.ts";
 import { parseUrlLocally } from "../records.ts";
+import { Audience, AudienceHistory } from "./audience.tsx";
 import { mdLabel, platformName, viewpointText, wall, ymdLabel } from "./lib/ev.ts";
 import type { EchoProps, T } from "./page.tsx";
 import { CreatorIdentity, PlatformPill } from "./parts.tsx";
@@ -1925,9 +1926,10 @@ export function EchoWorkbench(
   const svcAvailable = useEcho((s) => s.echoServiceAvailable);
   const maxCalls = useEcho((s) => s.service?.caps.run ?? 30);
   const syncRows = useEcho((s) => s.service?.sync);
+  const audienceRows = useEcho((s) => s.service?.audiences);
   const { refreshService } = props;
   useEffect(() => {
-    if (routeKind !== "accounts" || !accountKey || !svcAvailable || closed || loading) return;
+    if (routeKind !== "accounts" || !svcAvailable || closed || loading) return;
     let pending = false;
     const refresh = () => {
       if (pending || document.hidden) return;
@@ -1941,7 +1943,7 @@ export function EchoWorkbench(
     refresh();
     const timer = setInterval(refresh, 60_000);
     return () => clearInterval(timer);
-  }, [routeKind, accountKey, refreshService, svcAvailable, closed, loading]);
+  }, [routeKind, refreshService, svcAvailable, closed, loading]);
 
   const scopeId = useStore((s) => s.scopeId);
   const metricTab = useStore((s) => s.metricTab);
@@ -2083,6 +2085,8 @@ export function EchoWorkbench(
 
   const syncOf = (account: EchoAccountSummary) =>
     syncRows?.find((row) => row.target === account.watchId && row.pf === account.pf && row.handle === account.handle.toLowerCase());
+  const audienceOf = (account: EchoAccountSummary) =>
+    audienceRows?.find((row) => row.target === account.watchId && row.pf === account.pf && row.handle === account.handle.toLowerCase());
   const renderMainPane = (): ReactNode => {
     if (routeKind === "accounts" && activeAccount) {
       const accountPosts = scopedContents.filter(
@@ -2124,6 +2128,7 @@ export function EchoWorkbench(
           </div>
 
           {sync ? <SyncSummary sync={sync} t={t} /> : null}
+          <AudienceHistory pf={activeAccount.pf} available={audienceRows !== undefined} audience={audienceOf(activeAccount)} t={t} />
           <HeroTrendCard
             viewLabel={activeAccount.pf === "ins" ? t("Plays") : t("Views")}
             bins={accBins}
@@ -2344,14 +2349,17 @@ export function EchoWorkbench(
               <p>{t("No accounts yet.")}</p>
             </div>
           ) : (
-            <div className="ec-wb-card">
+            <div className="ec-wb-card ec-audience-list">
               <div className="ec-wb-table-wrap ec-wb-desktop-only">
                 <table className="ec-wb-table">
                   <thead>
                     <tr>
                       <th>{t("Account")}</th>
                       <th>{t("Profile")}</th>
-                      <th>{t("Source")}</th>
+                      <th className="ec-audience-cell">
+                        {t("Followers")}
+                        <span className="ec-audience-owner">{t("Since last count")}</span>
+                      </th>
                       <th className="num">{t("Published Posts")}</th>
                       <th className="num">{viewsLabel(scopedAccounts, t)}</th>
                       <th className="num">{t("Likes")}</th>
@@ -2383,9 +2391,12 @@ export function EchoWorkbench(
                         </td>
                         <td>
                           {acc.ownerTitle} · <span className="ec-muted">{profileKindLabel(acc.profileKind ?? "org", t)}</span>
+                          <span className="ec-audience-owner ec-muted" title={t("Source")}>
+                            {sourceLabelOf(acc.sourceKind, t)}
+                          </span>
                         </td>
-                        <td>
-                          <span className="ec-tag">{sourceLabelOf(acc.sourceKind, t)}</span>
+                        <td className="ec-audience-cell">
+                          <Audience pf={acc.pf} available={audienceRows !== undefined} audience={audienceOf(acc)} t={t} />
                         </td>
                         <td className="num">
                           <strong>{fmt.number(acc.postCount)}</strong>
@@ -2436,6 +2447,13 @@ export function EchoWorkbench(
                       <span>
                         {accountHasFeedback(acc) ? t("{pct}% support", { pct: acc.sentiment.positivePct }) : feedbackStatus(acc, t)}
                       </span>
+                    </div>
+                    <div className="ec-wb-mobile-sub">
+                      <span>
+                        {t("Followers")}
+                        {audienceOf(acc)?.change !== undefined ? <> · {t("Since last count")}</> : null}
+                      </span>
+                      <Audience pf={acc.pf} available={audienceRows !== undefined} audience={audienceOf(acc)} t={t} />
                     </div>
                     <PostCounts item={acc} t={t} />
                   </button>

@@ -355,3 +355,45 @@ test("reply sampling yields to the account budget", async () => {
   expect(h.replies).not.toHaveBeenCalled();
   expect(h.urls).toHaveLength(3);
 });
+
+test("the active watch sees one exact audience sample per refresh and a signed change only after a baseline", async () => {
+  const h = fixture();
+  const read = async () => ((await h.svc.call("state", {}, { asker: CITY, to: CITY })) as { audiences: unknown[] }).audiences;
+  const tweets = (followers: number) => ({ tweets: ["1", "2"].map((id) => ({ ...post(id), author: { ...author, followers } })) });
+  h.latest.mockImplementationOnce(() => Response.json(tweets(42)));
+  await h.svc.syncDue();
+  const first = { target: "one", pf: "x", handle: "zuzalu", at: START, followers: 42, history: [{ at: START, count: 42 }] };
+  expect(await read()).toEqual([first]);
+  expect(h.urls).toHaveLength(3);
+  h.history.mockImplementationOnce(() => Response.json(tweets(234)));
+  await h.svc.syncDue();
+  expect(await read()).toEqual([first]);
+  h.advance(DAY / 4);
+  h.latest.mockImplementationOnce(() => Response.json(tweets(0)));
+  await h.svc.syncDue();
+  expect(await read()).toEqual([
+    { ...first, at: START + DAY / 4, followers: 0, change: -42, history: [...first.history, { at: START + DAY / 4, count: 0 }] },
+  ]);
+  h.accounts.splice(0, 1, { target: "other", handle: "zuzalu" });
+  expect(await read()).toEqual([]);
+});
+
+test("a missing audience gets at most one idle profile check daily, across restarts, with quota reserved for posts", async () => {
+  const h = fixture();
+  h.state.putCursor?.("x:zuzalu", { sinceAt: 0, lastFetchedAt: 0, sourceId: author.id });
+  await h.svc.syncDue();
+  await h.svc.syncDue();
+  h.advance(DAY / 24);
+  const before = h.urls.length;
+  h.state.writeSettings({ perEvent: 40, perMonth: 125 });
+  await h.svc.syncDue();
+  expect(h.urls).toHaveLength(before);
+  h.state.writeSettings({ perEvent: 40, perMonth: 400 });
+  await h.svc.syncDue();
+  expect(h.urls.at(-1)?.pathname).toBe("/twitter/user/info");
+  expect(h.state.usageOf("2026-12")).toBe(before + 1);
+  h.svc.stopAll();
+  const restarted = h.start();
+  await restarted.svc.syncDue();
+  expect(h.urls).toHaveLength(before + 1);
+});

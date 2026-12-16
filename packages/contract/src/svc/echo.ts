@@ -129,6 +129,24 @@ const ACCOUNT_SYNC = {
   },
 } as const satisfies FieldShape;
 
+const ACCOUNT_AUDIENCE = {
+  type: "map",
+  req: ["target", "pf", "handle", "followers", "at", "history"],
+  fields: {
+    target: { type: "string" },
+    pf: { type: "string" },
+    handle: { type: "string" },
+    followers: { type: "integer", doc: "Exact count from the last verified observation." },
+    at: { type: "integer", doc: "Time observed in epoch milliseconds." },
+    change: { type: "integer", doc: "Signed difference from the preceding sample. Absent at baseline." },
+    history: {
+      type: "list",
+      doc: "Observed samples in the last 90 days, oldest first.",
+      items: { type: "map", req: ["at", "count"], fields: { at: { type: "integer" }, count: { type: "integer" } } },
+    },
+  },
+} as const satisfies FieldShape;
+
 const JOB_CHANNEL = {
   type: "map",
   req: ["id", "status", "found"],
@@ -183,6 +201,7 @@ export const description = service({
           caps: CAPS_SHAPE,
           usage: USAGE_SHAPE,
           sync: { type: "list", items: ACCOUNT_SYNC },
+          audiences: { type: "list", items: ACCOUNT_AUDIENCE },
         },
       },
     },

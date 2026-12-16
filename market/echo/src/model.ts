@@ -599,7 +599,18 @@ export interface EchoAccountSync {
   readonly coverage: "pending" | "recent" | "backfilling" | "complete" | "partial" | "retry" | "paused";
 }
 
+export interface EchoAccountAudience {
+  readonly target: string;
+  readonly pf: "x" | "ins";
+  readonly handle: string;
+  readonly followers: number;
+  readonly at: number;
+  readonly change?: number;
+  readonly history: readonly { readonly at: number; readonly count: number }[];
+}
+
 export interface EchoServiceView {
+  readonly audiences?: readonly EchoAccountAudience[];
   readonly sync?: readonly EchoAccountSync[];
   readonly channels: readonly EchoChannelStatus[];
   readonly providers: readonly EchoProviderStatus[];
