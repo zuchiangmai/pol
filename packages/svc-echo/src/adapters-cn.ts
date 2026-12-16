@@ -7,6 +7,7 @@ import {
   parseExternalUrl,
   parseMetricCount,
   xhsTimeFromId,
+  xSnowflakeTime,
 } from "./normalize.ts";
 
 interface SearchWin {
@@ -111,17 +112,23 @@ export function twitterTweetToCandidate(tweet: Record<string, unknown> | undefin
     ["save", tweet.bookmarkCount ?? tweet.bookmarks],
   ]);
   const viewsParsed = parseMetricCount(tweet.viewCount ?? tweet.views);
-  const at = parseEpochMs(tweet.createdAt ?? tweet.created_at);
+  const at = parseEpochMs(tweet.createdAt ?? tweet.created_at) ?? xSnowflakeTime(id);
   const rawText = str(tweet.text);
   const text = rawText.slice(0, 360);
   const isRetweet =
     tweet.isRetweet === true ||
-    tweet.retweeted_tweet !== undefined ||
-    tweet.retweeted_status !== undefined ||
+    asObject(tweet.retweeted_tweet) !== undefined ||
+    asObject(tweet.retweeted_status) !== undefined ||
     /^RT\s+@[A-Za-z0-9_]+:/i.test(rawText);
   const parentId = str(tweet.inReplyToId || tweet.in_reply_to_status_id_str || tweet.in_reply_to_status_id);
   const isQuote = Boolean(tweet.quoted_tweet || tweet.quoted_status || tweet.isQuote === true);
-  const kind = isRetweet ? ("repost" as const) : parentId ? ("reply" as const) : isQuote ? ("quote" as const) : ("post" as const);
+  const kind = isRetweet
+    ? ("repost" as const)
+    : parentId || tweet.isReply === true
+      ? ("reply" as const)
+      : isQuote
+        ? ("quote" as const)
+        : ("post" as const);
   return {
     key: `x:${id}`,
     url,
