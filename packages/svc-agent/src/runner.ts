@@ -72,7 +72,7 @@ import {
 } from "./checkpoints.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
-import { editorialInstructions, editorialSkills } from "./editorial-skills.ts";
+import { editorialInstructions, editorialSkills, illustratedWriting } from "./editorial-skills.ts";
 import { beginGardenTurn, type GardenTurn } from "./garden-direction.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption } from "./interruption.ts";
 import {
@@ -880,6 +880,8 @@ export class AgentRunner {
     const archiveAllowed = allowedTools.has("search_records") && (!job.plugins || job.plugins.includes("archive"));
     if (archiveAllowed && allowedTools.has("event_materials")) {
       base.push(...editorialSkills);
+    } else if (privateTurn(job.clientId)) {
+      base.push(illustratedWriting);
     }
     if (archiveAllowed) {
       base.push(archiveReading);
