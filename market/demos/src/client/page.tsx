@@ -126,6 +126,11 @@ function Workspace(props: DemosProps): ReactNode {
     props.onDraftReview,
     ui.drawerOpen && ui.drawerTab === "learning",
   );
+  const { refreshMemories } = props;
+  const showMemories = snap.ready && signedIn && snap.activeBot.scope === "self" && ui.drawerOpen && ui.drawerTab === "activity";
+  useEffect(() => {
+    if (showMemories) void refreshMemories?.({ bot: snap.activeBot.id });
+  }, [showMemories, snap.activeBot.id, refreshMemories]);
   const activated = useRef(false);
   useEffect(() => {
     if (!snap.ready || !signedIn || activated.current) return;

@@ -41,6 +41,7 @@ async function setup() {
   const snap = device.model<DemosModel>("demos").sources.state.getSnapshot();
   const store = demosUiStore().create();
   const send = vi.fn();
+  const refreshMemories = vi.fn();
   const learning = vi.fn<NonNullable<DemosModel["learning"]>>().mockResolvedValue({ ok: true, data: { saved: true } });
   const render = (view: LearningView = base, patch: Partial<DemosSnapshot> = {}) =>
     flushSync(() =>
@@ -97,6 +98,7 @@ async function setup() {
           saveRoutine={send}
           deleteRoutine={send}
           runRoutine={send}
+          refreshMemories={refreshMemories}
           saveMemory={send}
           deleteMemory={send}
           handoffBot={send}
@@ -123,7 +125,7 @@ async function setup() {
     flushSync(() => field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? "change" : "input", { bubbles: true })));
   };
   const open = () => flushSync(() => host.querySelector<HTMLButtonElement>(".dm-agent-capsule")?.click());
-  return { snap, host, render, click, change, open, button, learning, store };
+  return { snap, host, render, click, change, open, button, learning, store, send, refreshMemories };
 }
 
 test("only the current personal Bot can learn, and each project keeps its own unsent work", async () => {
@@ -462,4 +464,48 @@ test("an open editor leaves a remote project edit intact and keeps unsaved text 
   expect(picker?.value).toBe(project.id);
   expect(picker?.options[picker.selectedIndex]?.textContent).toBe("Edited elsewhere");
   expect(learning.mock.calls.some(([action]) => action.type !== "refresh")).toBe(false);
+});
+
+test("shows the source in Activity, edits a learned fact in place, and refreshes on each visit", async () => {
+  const { host, render, open, click, button, change, refreshMemories, send } = await setup();
+  const fact = {
+    id: "obs_abc",
+    bot: "pol",
+    topic: "Work habits",
+    text: "Reviews in the morning.",
+    updatedAt: 1,
+    tainted: false,
+    origin: "agent",
+    kind: "profile",
+  } as const;
+  render(base, { memories: [fact] });
+  expect(refreshMemories).not.toHaveBeenCalled();
+  open();
+  await vi.waitFor(() => expect(refreshMemories).toHaveBeenCalledWith({ bot: "pol" }));
+  const row = () => host.querySelector("[data-memory-id]");
+  expect(row()?.textContent).toContain("Work habits");
+  expect(row()?.textContent).toContain("From chats and tasks");
+  expect(row()?.textContent).not.toContain("Personal preference");
+  await click("Edit");
+  expect(row()?.querySelector("textarea")?.maxLength).toBe(240);
+  change("Work habits", "Different");
+  await click("Cancel");
+  expect(row()?.textContent).toContain(fact.text);
+  await click("Edit");
+  expect(row()?.querySelector("textarea")?.value).toBe(fact.text);
+  change("Work habits", "   ");
+  expect(button("Save")?.disabled).toBe(true);
+  change("Work habits", "Reviews in the evening.");
+  send.mockResolvedValueOnce({ ok: false, error: { messageKey: "Offline" } });
+  await click("Save");
+  await vi.waitFor(() => expect(button("Save")?.disabled).toBe(false));
+  expect(row()?.querySelector("textarea")?.value).toBe("Reviews in the evening.");
+  send.mockResolvedValueOnce({ ok: true });
+  await click("Save");
+  expect(send).toHaveBeenLastCalledWith({ bot: "pol", id: fact.id, text: "Reviews in the evening." });
+  render(base, { memories: [{ ...fact, origin: "owner", text: "Reviews in the evening.", updatedAt: 2 }] });
+  expect(row()?.textContent).toContain("Edited by you");
+  await click("Library");
+  await click("Activity");
+  expect(refreshMemories).toHaveBeenCalledTimes(2);
 });

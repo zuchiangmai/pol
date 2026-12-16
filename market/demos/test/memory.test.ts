@@ -328,3 +328,36 @@ test("a legacy save response cannot confirm a personal article opening", async (
     app.device.dispose();
   }
 });
+
+test("learned observations stay out of offline storage and require the owner's server for changes", async () => {
+  const item = { ...memory("pol", "Reviews in the morning", "obs_abc"), topic: "Work habits", kind: "profile", origin: "agent" };
+  const app = await setup(async (call, args) => {
+    if (call === "memory-list") return { memories: [item] };
+    if (call === "memory-save") return { memory: { ...item, text: String(args.text), origin: "owner" } };
+    if (call === "memory-delete") return { deleted: false };
+    return agent(async () => ({}))(call, args);
+  });
+  try {
+    await app.commands.memories.run({});
+    expect(app.texts()).toEqual([item.text]);
+    const text = "Reviews in the evening";
+    expect(await app.commands.saveMemory.run({ bot: "pol", id: item.id, text })).toMatchObject({
+      ok: true,
+      data: { memory: { id: item.id, origin: "owner", text } },
+    });
+    expect((await app.commands.deleteMemory.run({ bot: "pol", id: item.id })).ok).toBe(false);
+    expect(app.texts()).toEqual([text]);
+    expect(await app.rows()).toEqual([]);
+  } finally {
+    app.device.dispose();
+  }
+  const offline = await setup(undefined, [{ key: item.id, value: { ...item, owner: me } }]);
+  try {
+    expect(offline.texts()).toEqual([]);
+    expect((await offline.commands.saveMemory.run({ bot: "pol", id: " obs_abc ", text: "Offline edit" })).ok).toBe(false);
+    expect((await offline.commands.deleteMemory.run({ bot: "pol", id: item.id })).ok).toBe(false);
+    expect(offline.texts()).toEqual([]);
+  } finally {
+    offline.device.dispose();
+  }
+});

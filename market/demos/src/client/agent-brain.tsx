@@ -16,6 +16,7 @@ import {
   type DemosRoutineItem,
   type DemosTaskDetail,
   encodeBotIconSpec,
+  isLearnedMemory,
   MEMORY_KINDS,
   parseBotIconSpec,
   resolveBotConnectedPlugins,
@@ -448,6 +449,103 @@ function MemoryContent({ item, t }: { readonly item: DemosMemoryItem; readonly t
   );
 }
 
+function LearnedMemory({
+  item,
+  disabled,
+  saveMemory,
+  remove,
+  toast,
+  t,
+}: Pick<AgentBrainDrawerProps, "saveMemory" | "toast" | "t"> & {
+  readonly item: DemosMemoryItem;
+  readonly disabled: boolean;
+  readonly remove: (id: string) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const editing = draft !== undefined;
+  useEffect(() => {
+    if (editing) field.current?.focus();
+  }, [editing]);
+  const title =
+    item.topic === "Work habits"
+      ? t("Work habits")
+      : item.topic === "People"
+        ? t("People")
+        : item.topic === "Long-term goals"
+          ? t("Long-term goals")
+          : t("Preferences");
+  const text = draft?.trim();
+  const save = async () => {
+    if (!text || saving || disabled || item.text === text) return;
+    setSaving(true);
+    try {
+      const result = await saveMemory({ bot: item.bot, id: item.id, text });
+      if (result.ok) setDraft(undefined);
+      else toast(t(outcomeErrorMessage(result, "Couldn’t save memory. Try again.")), true);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="dm-work-main">
+      <strong className="dm-work-title">{title}</strong>
+      {editing ? (
+        <textarea
+          ref={field}
+          className="dm-memory-text"
+          dir="auto"
+          rows={3}
+          maxLength={240}
+          aria-label={title}
+          value={draft}
+          disabled={saving}
+          onChange={(event) => setDraft(event.target.value.replace(/[\r\n]+/g, " "))}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+            event.stopPropagation();
+            setDraft(undefined);
+          }}
+        />
+      ) : (
+        <span className="dm-memory-body" dir="auto">
+          {item.text}
+        </span>
+      )}
+      <div className="dm-brain-head">
+        <span className="dm-work-sub">{item.origin === "owner" ? t("Edited by you") : t("From chats and tasks")}</span>
+        <div className="dm-acts">
+          {editing ? (
+            <>
+              <button type="button" className="dm-mini-link" disabled={saving} onClick={() => setDraft(undefined)}>
+                {t("Cancel")}
+              </button>
+              <button
+                type="button"
+                className="dm-mini-link"
+                disabled={disabled || saving || !text || text === item.text}
+                onClick={() => void save()}
+              >
+                {t("Save")}
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="dm-mini-link" disabled={disabled} onClick={() => setDraft(item.text)}>
+                {t("Edit")}
+              </button>
+              <button type="button" className="dm-mini-link" disabled={disabled} onClick={() => void remove(item.id)}>
+                {t("Remove")}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface AgentBrainDrawerProps {
   readonly learning: Omit<LearningPanelProps, "t"> | undefined;
   readonly onRename: (name: string) => Promise<boolean>;
@@ -871,15 +969,29 @@ export function AgentBrainDrawer({
                   <div className="dm-drawer-card">
                     {memories.map((mem) => (
                       <div key={mem.id} className="dm-drawer-memory-row" data-memory-id={mem.id}>
-                        <MemoryContent item={mem} t={t} />
-                        <button
-                          type="button"
-                          className="dm-mini-link"
-                          disabled={busy || memorySaving || !canEditMemories || removingMemoryId !== null}
-                          onClick={() => void handleDeleteMemory(mem.id)}
-                        >
-                          {t("Remove")}
-                        </button>
+                        {isLearnedMemory(mem.id) ? (
+                          <LearnedMemory
+                            key={mem.updatedAt}
+                            item={mem}
+                            t={t}
+                            saveMemory={saveMemory}
+                            remove={handleDeleteMemory}
+                            toast={toast}
+                            disabled={busy || memorySaving || !canEditMemories || removingMemoryId !== null}
+                          />
+                        ) : (
+                          <>
+                            <MemoryContent item={mem} t={t} />
+                            <button
+                              type="button"
+                              className="dm-mini-link"
+                              disabled={busy || memorySaving || !canEditMemories || removingMemoryId !== null}
+                              onClick={() => void handleDeleteMemory(mem.id)}
+                            >
+                              {t("Remove")}
+                            </button>
+                          </>
+                        )}
                       </div>
                     ))}
                   </div>
