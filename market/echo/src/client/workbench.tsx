@@ -1668,6 +1668,7 @@ function TopicGroupRows(props: {
 
 const STEP_WHY: Readonly<Record<string, string>> = {
   "no key configured": "No access key",
+  "no Instagram account": "No Instagram account",
   "quota cap reached": "Limit reached",
   stopped: "Stopped",
 };
@@ -1675,7 +1676,10 @@ const STEP_WHY: Readonly<Record<string, string>> = {
 function channelStatusText(ch: EchoJobView["channels"][number], t: T): string {
   if (ch.status === "queued") return t("Waiting");
   if (ch.status === "running") return t("Searching");
-  if (ch.status === "done") return t("{n, plural, one {# result} other {# results}}", { n: ch.found });
+  if (ch.status === "done") {
+    const found = t("{n, plural, one {# result} other {# results}}", { n: ch.found });
+    return ch.why === "public profile only" ? [found, t("Public profile only")].join(" · ") : found;
+  }
   const why = ch.why ? (STEP_WHY[ch.why] ? t(STEP_WHY[ch.why] as string) : ch.why) : "";
   const head = ch.status === "skipped" ? t("Skipped") : t("Failed");
   return why ? `${head} · ${why}` : head;

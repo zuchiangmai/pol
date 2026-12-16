@@ -372,7 +372,8 @@ function inferLocalStance(text: string): EchoStance {
 
 export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentionView[] {
   const { targetId, start, zone, managers, cityDid } = ctx;
-  const ownAccounts = new Set(ctx.ownAccounts.map((a) => a.trim().toLowerCase().replace(/^@/, "")).filter(Boolean));
+  const names = ctx.creatorAccounts?.map((h) => h.handle) ?? ctx.ownAccounts;
+  const ownAccounts = new Set(names.map((a) => a.trim().toLowerCase().replace(/^@/, "")).filter(Boolean));
   const creatorKeys = ctx.creatorAccounts && new Set(ctx.creatorAccounts.map((h) => identityKeyOf(h.pf, h.handle)));
   const matchesAccount = (pf: string, author: string) =>
     creatorKeys ? creatorKeys.has(identityKeyOf(pf, author)) : ownAccounts.has(author.trim().toLowerCase().replace(/^@/, ""));

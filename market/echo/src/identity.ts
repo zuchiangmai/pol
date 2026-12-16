@@ -157,6 +157,7 @@ export function isPublicPlatformHost(hostRaw: string): boolean {
 export function isPlatformQuery(term: string): boolean {
   const domain = term
     .trim()
+    .replace(/^web:/i, "")
     .replace(/^https?:\/\//i, "")
     .replace(/\/+$/, "");
   return !domain.includes("/") && isPublicPlatformHost(domain);
@@ -305,7 +306,7 @@ const RESERVED_IG_SEGMENTS = new Set(["p", "reel", "reels", "stories", "explore"
 const RESERVED_X_SEGMENTS = new Set(["i", "home", "explore", "search", "notifications", "messages", "settings", "compose"]);
 
 function instagramHandle(value: string): boolean {
-  return /^[A-Za-z0-9._]{1,30}$/.test(value) && !RESERVED_IG_SEGMENTS.has(value.toLowerCase());
+  return /^(?!.*\.\.)(?!\.)[a-z0-9._]{1,30}(?<!\.)$/i.test(value) && !RESERVED_IG_SEGMENTS.has(value.toLowerCase());
 }
 
 export function normalizeAccountInput(raw: string): { readonly handle?: EchoStandardAccount; readonly domain?: string } {

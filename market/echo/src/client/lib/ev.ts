@@ -123,7 +123,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
   { id: "youtube", label: "YouTube Data API v3", covers: "YouTube video search and view counts", envHint: "YOUTUBE_API_KEY" },
   { id: "github", label: "GitHub Token", covers: "Higher limits for GitHub repo and discussion search", envHint: "GITHUB_TOKEN" },
   { id: "justoneapi", label: "JustOneAPI", covers: "Xiaohongshu, WeChat, Weibo, Bilibili, Douyin and Zhihu", envHint: "JUSTONEAPI_KEY" },
-  { id: "tikhub", label: "TikHub", covers: "Backup for Chinese social media and X across platforms", envHint: "TIKHUB_API_KEY" },
+  { id: "tikhub", label: "TikHub", covers: "Instagram history and backup access for X and Chinese platforms", envHint: "TIKHUB_API_KEY" },
   {
     id: "zhipu",
     label: "Zhipu Open Platform",

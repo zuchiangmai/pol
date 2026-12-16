@@ -269,7 +269,16 @@ export function mergeSnapshots(existing: readonly StoredSnap[], fresh: StoredSna
   const list = [...existing];
   const last = list.at(-1);
   if (last && Math.abs(fresh.at - last.at) < MIN_GAP && Boolean(last.gone) === Boolean(fresh.gone)) {
-    list[list.length - 1] = fresh;
+    const n = new Map(last.n);
+    for (const [kind, count] of fresh.n ?? []) n.set(kind, count);
+    list[list.length - 1] = {
+      ...fresh,
+      ...(n.size ? { n: [...n] } : {}),
+      ...(fresh.views === undefined && last.views !== undefined ? { views: last.views } : {}),
+      ...(last.floor && ((fresh.views === undefined && last.views !== undefined) || n.size > (fresh.n?.length ?? 0))
+        ? { floor: true }
+        : {}),
+    };
   } else {
     list.push(fresh);
   }
@@ -742,7 +751,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
           .slice(0, 8);
         const queries = input.queries
           .map((q) => String(q).trim())
-          .filter(Boolean)
+          .filter((q) => Boolean(q) && (watchKind !== "creator" || !isPublicPlatformDomain(q)))
           .slice(0, 8);
         const speakers = (input.speakers ?? [])
           .map((s) => String(s).trim())
@@ -780,7 +789,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
             stateStore.putJob(jobRecord);
           };
 
-          const searchAccounts = searchableRefs.map((r) => r.handle).filter((h) => !h.startsWith("biz-"));
+          const searchAccounts = searchableRefs.map((r) => r.handle).filter((h) => !h.startsWith("biz-") && !isPublicPlatformDomain(h));
           const searchTerms =
             queries.length > 0
               ? queries
@@ -841,6 +850,11 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                 const effectiveQueries = ch === "ins" ? [] : chQueries.length > 0 ? chQueries : [title];
                 readingInstagram = ch === "ins";
 
+                if (ch === "ins" && (watchKind !== "creator" || !searchableRefs.some((ref) => ref.pf === "ins"))) {
+                  channelStates[idx] = { id: ch, status: "skipped", found: 0, why: "no Instagram account" };
+                  updateJob({ channels: [...channelStates] });
+                  continue;
+                }
                 const twitterAccounts = new Map<string, string | undefined>();
                 if (watchKind === "creator" && accountFetchSupported(ch, adapterEnv.keyOf)) {
                   const refs = searchableRefs.filter((r) => r.pf === ch);
@@ -950,7 +964,12 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                   }
                 }
                 if (prov !== "open" && isProvider(prov)) stateStore.markProviderInvalid(prov, false);
-                channelStates[idx] = { id: ch, status: "done", found: chFound };
+                channelStates[idx] = {
+                  id: ch,
+                  status: "done",
+                  found: chFound,
+                  ...(ch === "ins" && prov === "open" ? { why: "public profile only" } : {}),
+                };
               } catch (err) {
                 if (err instanceof ProviderError && (err.status === 401 || err.status === 403) && prov !== "open" && isProvider(prov)) {
                   stateStore.markProviderInvalid(prov, true);

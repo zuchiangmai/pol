@@ -28,7 +28,7 @@ test("Instagram profile links and aliases opt into account discovery without tre
   ]) {
     expect(normalizeAccountInput(s).handle).toMatchObject({ pf: "ins", handle: "team.lab", mode: "auto" });
   }
-  for (const s of [url, "https://instagram.com/share/reel/123", "instagram.com", "ins:a/b"])
+  for (const s of [url, "https://instagram.com/share/reel/123", "instagram.com", "ins:a/b", "ins:..", "instagram:.garden"])
     expect(normalizeAccountInput(s).handle).toBeUndefined();
   expect(parseUrlLocally("https://instagram.com/team.lab/reel/AbCd_123/?igsh=abc")).toMatchObject({
     key,
@@ -64,7 +64,7 @@ test("legacy web profiles sync the named Instagram account without a platform-wi
         via: "search",
         url: "https://news.ycombinator.com/item?id=1234",
         role: "person",
-        q: "instagram.com",
+        q: "web:instagram.com",
         ai: "y",
       },
     });
@@ -79,7 +79,7 @@ test("legacy web profiles sync the named Instagram account without a platform-wi
         handles: [{ pf: "web", handle: "instagram.com", url: "https://www.instagram.com/team.lab" }],
         domains: ["instagram.com"],
         terms: ["Team", "instagram.com"],
-        queries: ["www.instagram.com"],
+        queries: ["www.instagram.com", "web:instagram.com"],
       },
     });
     const model = dev.model<EchoModel>("echo");

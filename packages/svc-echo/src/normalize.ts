@@ -110,6 +110,7 @@ const PUBLIC_PLATFORM_DOMAINS: ReadonlySet<string> = new Set([
 export function isPublicPlatformDomain(rawDomain: string): boolean {
   const clean = rawDomain
     .trim()
+    .replace(/^web:/i, "")
     .toLowerCase()
     .replace(/^https?:\/\//, "")
     .replace(/^www\./, "")

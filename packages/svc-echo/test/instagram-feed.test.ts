@@ -5,7 +5,7 @@ import { cityKeys } from "@pol/svc-kit";
 import type { ValueMap } from "@pol/zu";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { watchedAccounts } from "../src/auto-sync.ts";
-import { Config, echoProvider, fileEchoStateStore } from "../src/index.ts";
+import { Config, echoProvider, fileEchoStateStore, mergeSnapshots } from "../src/index.ts";
 import { assignCreatorReplies, evaluateCandidateEvidence } from "../src/normalize.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
@@ -46,6 +46,7 @@ const seed = {
 test("public hosts and cross-platform names are not proof of authorship or approval", () => {
   const c = { pf: "github", key: "github:1", url: "https://github.com/garden/read", author: "garden", text: "Read instagram.com" };
   expect(evaluateCandidateEvidence(c, seed).ai).toBe("n");
+  expect(evaluateCandidateEvidence({ ...c, text: "web:instagram.com" }, { ...seed, terms: ["web:instagram.com"] }).ai).toBe("n");
   expect(evaluateCandidateEvidence({ ...c, author: "stranger", text: "New Garden schedule" }, seed)).toMatchObject({
     ai: "y",
     role: "person",
@@ -223,7 +224,7 @@ test("manual Instagram sync uses the bounded account feed without keyword discov
   await vi.waitFor(() => expect(h.state.getJob("profile")?.state).toBe("done"));
   expect(h.urls).toHaveLength(3);
   expect(h.rows.size).toBe(2);
-  expect(h.state.getJob("profile")).toMatchObject({ kept: 2, calls: 3 });
+  expect(h.state.getJob("profile")).toMatchObject({ kept: 2, calls: 3, channels: [{ id: "ins", why: "public profile only" }] });
   expect(h.state.usageOf("2026-11")).toBe(0);
 });
 
@@ -273,4 +274,57 @@ test("opposition and informational text are not support", () => {
   ]) {
     expect(evaluateCandidateEvidence({ ...c, text }, seed).stance).not.toBe("support");
   }
+});
+test("an incomplete observation cannot erase a real zero or replace earlier engagement with guessed data", () => {
+  const snaps = mergeSnapshots(
+    [
+      {
+        at: 1000,
+        views: 81,
+        n: [
+          ["like", 7],
+          ["reply", 3],
+        ],
+      },
+    ],
+    { at: 1100, n: [["like", 0]] },
+  );
+  expect(snaps).toEqual([
+    {
+      at: 1100,
+      views: 81,
+      n: [
+        ["like", 0],
+        ["reply", 3],
+      ],
+    },
+  ]);
+});
+test("a detail error preserves earlier rows without declaring a complete refresh", async () => {
+  const h = fixture();
+  h.set((url) =>
+    url.pathname === "/garden/"
+      ? jsonPage({
+          xig_user_by_username: {
+            pk: "17",
+            username: "garden",
+            is_private: false,
+            polaris_ordered_timeline_connection: { edges: edges([h.a, h.b]) },
+          },
+        })
+      : url.pathname.includes(h.a.code)
+        ? jsonPage({ item: h.a })
+        : new Response("slow down", { status: 429 }),
+  );
+  await expect(h.svc.syncDue()).rejects.toThrow();
+  expect(h.rows.size).toBe(1);
+  expect(h.state.syncProgress("profile", "ins:garden").refreshed).toBe(0);
+});
+test("paid history rejects a non-advancing cursor without losing newer observations", async () => {
+  const h = fixture(true);
+  h.set(() => Response.json({ code: 200, data: { edges: edges([h.a]), page_info: { has_next_page: true, end_cursor: "stuck" } } }));
+  await h.svc.syncDue();
+  await expect(h.svc.syncDue()).rejects.toThrow("invalid Instagram history cursor");
+  expect(h.rows.size).toBe(1);
+  expect(h.state.syncProgress("profile", "ins:garden").cursor).toBe("");
 });
