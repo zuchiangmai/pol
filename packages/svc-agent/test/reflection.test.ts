@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { afterEach, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
@@ -52,6 +53,7 @@ function setup() {
     rmSync(root, { recursive: true, force: true });
   });
   return {
+    db,
     get store() {
       return store;
     },
@@ -301,4 +303,123 @@ test("review checks the owner's budget before launch and before inference, then 
   expect(f.vm.removedVms).toHaveLength(2);
   expect((await provider.call("memory-save", { bot, id, text: "I prefer books." }, direct)).memory).toMatchObject({ origin: "owner" });
   expect((await provider.call("memory-delete", { bot, id }, direct)).deleted).toBe(true);
+}, 20000);
+
+test("a single Chinese relationship can be forgotten without losing a similarly worded relationship", async () => {
+  const f = setup();
+  const lin = "小林是我们的课程编辑。";
+  const song = "我和小宋的合作关系是联合校对。";
+  f.add(lin);
+  f.add(song);
+  await f.tick();
+  const rows = f.store.observations.list(scope);
+  for (const person of [song, lin]) {
+    const target = rows.find((r) => r.text === person);
+    if (!target) throw new Error("Expected both relationships");
+    f.add("忘掉我和小林的合作关系。");
+    f.complete.mockImplementationOnce(async (_owner, _bot, _task, content) => {
+      const { job, seq } = JSON.parse(content).turns[0];
+      return JSON.stringify({ facts: [], forget: [{ job, seq, id: target.id }] });
+    });
+    await f.tick(1_000_000);
+    expect(f.store.observations.list(scope).map((r) => r.text)).toEqual(person === song ? [song, lin] : [song]);
+  }
+}, 20000);
+
+test("a forgotten goal stays gone while other pending and concurrent turns survive a restart", async () => {
+  const f = setup();
+  const goal = "我的目标是整理教学资料。";
+  const next = "我习惯在早上审稿。";
+  const concurrent = "我喜欢提前收到议程。";
+  f.add(goal);
+  await f.tick();
+  const id = f.store.observations.list(scope)[0]?.id;
+  if (!id) throw new Error("Expected a goal");
+  const old = new DatabaseSync(f.db);
+  old.exec(`create trigger if not exists agent_reflections_owner_delete after delete on agent_observations
+    when old.text is not null begin
+    delete from agent_reflections where city=old.city and owner=old.owner_did and bot=old.bot_id and project=old.project;
+    end;`);
+  old.close();
+  f.restart();
+  f.add("忘掉整理教学资料这个目标。");
+  for (let i = 0; i < 11; i++) f.add("现在几点？");
+  f.add(next);
+  f.add(goal);
+  f.complete.mockImplementationOnce(async (_owner, _bot, _task, content) => {
+    const { job, seq } = JSON.parse(content).turns[0];
+    f.add(concurrent);
+    return JSON.stringify({ facts: [], forget: [{ job, seq, id }] });
+  });
+  await f.tick(1_000_000);
+  expect(f.store.observations.list(scope)).toEqual([]);
+  f.restart();
+  await f.tick(1_000_000);
+  expect(f.store.observations.list(scope).map((r) => r.text)).toEqual([concurrent, next]);
+  expect(f.complete).toHaveBeenCalledTimes(3);
+  expect(f.complete.mock.calls[2]?.[3]).not.toContain(goal);
+}, 20000);
+
+test("manual edits protect against queued duplicates while keeping new subjects", async () => {
+  const f = setup();
+  f.add();
+  await f.tick();
+  const id = f.store.observations.list(scope)[0]?.id;
+  if (!id) throw new Error("Expected a goal");
+  const corrected = "My long-term goal is to open a reading room.";
+  const other = "I prefer to review the agenda in advance.";
+  f.add(ask);
+  f.add(other);
+  f.store.observations.edit(city, owner, bot, id, corrected, 62_000);
+  await f.tick(1_000_000);
+  expect(f.store.observations.list(scope).map((r) => r.text)).toEqual([other, corrected]);
+  expect(f.complete.mock.calls[1]?.[3]).not.toContain(ask);
+}, 20000);
+
+test("removing a summary during review blocks its original source while keeping unrelated evidence", async () => {
+  const f = setup();
+  const text = "I prefer a brief written agenda.";
+  const summary = "Prefers a brief written agenda";
+  const other = "I plan to study drawing.";
+  f.add(text);
+  f.complete.mockImplementationOnce(async (_owner, _bot, _task, content) =>
+    JSON.stringify({ facts: [{ ...JSON.parse(content).turns[0], kind: "habit", summary }], forget: [] }),
+  );
+  await f.tick();
+  const note = f.store.observations.list(scope)[0];
+  if (!note || note.text !== summary) throw new Error("Expected a summary");
+  f.add(text);
+  f.add(other);
+  f.complete.mockImplementationOnce(async (_owner, _bot, _task, content) => {
+    f.store.observations.remove(city, owner, bot, note.id);
+    return JSON.stringify({ facts: [{ ...JSON.parse(content).turns[0], kind: "habit", summary }], forget: [] });
+  });
+  await f.tick(1_000_000);
+  f.restart();
+  await f.tick(1_000_000);
+  expect(f.store.observations.list(scope).map((r) => r.text)).toEqual([other]);
+  expect(f.complete.mock.calls[2]?.[3]).not.toContain(text);
+  const db = new DatabaseSync(f.db);
+  try {
+    expect(db.prepare("select count(*) as n from agent_reflection_exclusions").get()?.n).toBe(0);
+  } finally {
+    db.close();
+  }
+}, 20000);
+
+test("a name must identify a single record even outside the model's shortlist", async () => {
+  const f = setup();
+  f.add("小林是课程的主编。");
+  for (let i = 0; i < 23; i++) f.add(`我和第${i}组的合作关系始于秋季。`);
+  f.add("我和小林的合作关系始于夏季。");
+  for (let i = 0; i < 3; i++) await f.tick(1_000_000);
+  const before = f.store.observations.list(scope);
+  expect(before).toHaveLength(25);
+  f.add("忘掉我和小林的合作关系。");
+  f.complete.mockImplementationOnce(async (_owner, _bot, _task, content) => {
+    const { job, seq } = JSON.parse(content).turns[0];
+    return JSON.stringify({ facts: [], forget: [{ job, seq, id: before[0]?.id }] });
+  });
+  await f.tick(1_000_000);
+  expect(f.store.observations.list(scope)).toEqual(before);
 }, 20000);

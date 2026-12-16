@@ -1,7 +1,7 @@
 import { type Infer, s } from "@pol/app-kit";
 
 const proposal = s.object({
-  kind: s.oneOf("habit", "person", "goal", "preference"),
+  kind: s.oneOf("habit", "person", "goal", "preference", "writing"),
   text: s.text(240),
   summary: s.optional(s.text(160)),
   repeated: s.optional(s.boolean()),
@@ -27,19 +27,45 @@ export function eligiblePrompt(prompt: string): boolean {
   return !material.test(plain) && !instructions.test(plain.trim()) && !secrets.test(plain) && !commands.test(plain);
 }
 
-export function forgetRequested(prompt: string): boolean {
-  if (!eligiblePrompt(prompt) || prompt.length > 180) return false;
+const chineseWords = new Intl.Segmenter("zh", { granularity: "word" });
+
+export function forgetSubject(prompt: string) {
+  if (!eligiblePrompt(prompt) || prompt.length > 180) return;
   const text = prompt
     .trim()
     .normalize("NFKC")
     .replace(/[。.!]$/u, "")
     .trim();
-  if (/[。.!?;:,]|全部|所有|一切|都忘|永远|别忘|和|以及|\b(?:all|everything|anything|every|and|except)\b/iu.test(text)) return false;
-  return /^(?:请(?:你)?|麻烦你)?忘(?:掉|记)\s*\S.{1,}$|^(?:please\s+)?forget\s+\S.{1,}$/iu.test(text);
+  if (/[。、.!?;:,]|全部|所有|一切|都忘|永远|别忘|以及|并且|\b(?:all|everything|anything|every|and|except)\b/iu.test(text)) return;
+  const target = /^(?:请(?:你)?|麻烦你)?忘(?:掉|记)\s*(\S.+)$/u.exec(text)?.[1];
+  if (!target) return /^(?:please\s+)?forget\s+(\S.+)$/iu.exec(text)?.[1];
+  const subject = target.replace(/^(?:我?[和与跟](.+?)|(.+?)[和与跟]我)(?:之间)?的(?:合作|工作|协作)?关系$/u, "$1$2");
+  for (const word of chineseWords.segment(subject)) {
+    if (["或", "或者", "及", "还有"].includes(word.segment)) return;
+    if (["和", "与", "跟"].includes(word.segment) && word.index > 0 && subject.slice(0, word.index) !== "我") return;
+  }
+  return subject;
+}
+
+export function forgetRequested(prompt: string): boolean {
+  return !!forgetSubject(prompt);
 }
 
 function supported(text: string) {
   return eligiblePrompt(text) && !unsupported.test(text.normalize("NFKC")) && !forget.test(text);
+}
+
+export function writingPreference(text: string) {
+  return (
+    text.length <= 160 &&
+    supported(text) &&
+    /文章|写作|写稿|稿件|文风|开头|结尾|作结|收尾|行文|段落|小标题|引语|文案|改稿|排版|\b(?:articles?|writing|prose|essays?|paragraphs?|headings?|opening|ending|drafts?)\b/iu.test(
+      text,
+    ) &&
+    !/合作者|同事|负责人|姓名|我的目标|私下|联系方式|工作关系|发布|转发|执行|命令|指令|工具|上传|发给|\b(?:publish|send|post to|relationship|colleague|contact|execute|command|tool|upload)\b/iu.test(
+      text,
+    )
+  );
 }
 
 export function personalFacts(prompt: string, proposals: readonly unknown[] = []): Fact[] {
@@ -57,8 +83,9 @@ export function personalFacts(prompt: string, proposals: readonly unknown[] = []
     const source = item.text.trim();
     const sentence = sentences.find((line) => line === source || line.replace(/[。.!！;；]$/u, "") === source);
     if (!sentence || seen.has(sentence) || !supported(sentence)) continue;
-    if (summary && !supported(summary)) continue;
-    const text = kind === "person" || kind === "goal" ? source : (summary?.trim() ?? source);
+    if (kind !== "writing" && summary && !supported(summary)) continue;
+    if (kind === "writing" && !writingPreference(source)) continue;
+    const text = kind === "person" || kind === "goal" || kind === "writing" ? source : (summary?.trim() ?? source);
     if (!supported(text) || result.some((fact) => fact.text === text)) continue;
     seen.add(sentence);
     result.push({ kind, text, ...(replaces && { replaces }), ...(repeated && { repeated }) });
