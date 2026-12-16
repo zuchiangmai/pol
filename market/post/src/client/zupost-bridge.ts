@@ -56,6 +56,7 @@ type CityArticleBlock = Pick<ArticleBlock, "kind" | "text" | "level" | "width" |
 };
 
 interface CityDraftSummary extends RecapEdition, CreatorCredits {
+  readonly autoFill?: { readonly bot: string; readonly source: string; readonly revision: string; readonly received: number };
   readonly id: string;
   readonly origin?: "archive-deck";
   readonly format: "article" | "short";
@@ -908,6 +909,25 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
   });
 }
 
+function bridgeDraft(snap: PostSnapshot, draft: PostDraft, byId: ReadonlyMap<string, PostDraft>) {
+  const mapped = mapDraftForZuPost(draft, byId);
+  const fill = snap.readyForFill?.find((item) => item.id === draft.id);
+  if (
+    !fill ||
+    !snap.me ||
+    !snap.cityDid ||
+    draft.withdrawn ||
+    draft.submitted ||
+    draft.outcomes?.length ||
+    draft.scheduledAt !== undefined ||
+    snap.revisions?.some((item) => item.proposed.id === draft.id) ||
+    snap.posted.some((note) => note.by === snap.me && note.event === draft.event)
+  )
+    return mapped;
+  const { bot, source, revision, received } = fill;
+  return { ...mapped, owner: "me", entityId: "me:" + snap.me, autoFill: { bot, source, revision, received } };
+}
+
 export function buildZuPostCityPayload(
   snap: PostSnapshot,
   events?: PostEvents,
@@ -1041,7 +1061,7 @@ export function buildZuPostCityPayload(
   const archiveItems = (snap.archiveMaterials ?? []).map((m) => mapMaterialForZuPost(m, "archive"));
   const privateItems = (snap.privateMaterials ?? []).map((m) => mapMaterialForZuPost(m, "private"));
   const byId = availableDrafts(snap.drafts);
-  const ownDrafts = [...byId.values()].map((draft) => mapDraftForZuPost(draft, byId));
+  const ownDrafts = [...byId.values()].map((draft) => bridgeDraft(snap, draft, byId));
   const archiveDrafts = collectArchiveDraftSummaries(snap, deckArticles);
   const seenDraftIds = new Set(ownDrafts.map((d) => d.id));
   const drafts: CityDraftSummary[] = [...ownDrafts, ...archiveDrafts.filter((d) => !seenDraftIds.has(d.id))].sort(
@@ -1140,6 +1160,28 @@ export function attachZuPostBridge(
     }
     if (msg.type === "ZUPOST_REQUEST_CITY_STATE") {
       pushState();
+      return;
+    }
+    if (msg.type === "ZUPOST_CHECK_DRAFT" && typeof msg.reqId === "string") {
+      const snap = readSnap();
+      const drafts = availableDrafts(snap.drafts);
+      const source = drafts.get(msg.draftId);
+      const draft =
+        source && snap.me && snap.me === msg.viewerDid && snap.cityDid && snap.cityDid === msg.cityDid
+          ? bridgeDraft(snap, source, drafts)
+          : undefined;
+      const ok = Boolean(draft?.autoFill && draft.autoFill.revision === msg.revision);
+      window.postMessage(
+        {
+          channel: BRIDGE_CHANNEL,
+          direction: "from-city",
+          type: "ZUPOST_RPC_RESULT",
+          reqId: msg.reqId,
+          ok,
+          ...(ok ? { data: draft } : {}),
+        },
+        window.location.origin,
+      );
       return;
     }
     if (msg.type === "ZUPOST_READ_BLOB" && typeof msg.reqId === "string" && typeof msg.cid === "string") {

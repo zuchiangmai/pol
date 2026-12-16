@@ -1,4 +1,4 @@
-import { type AppCommandSummary, recapDelay } from "@pol/app-kit";
+import { type AppCommandSummary, draftSchedule, recapDelay } from "@pol/app-kit";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
@@ -23,6 +23,7 @@ import {
 } from "../model.ts";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
+import { EventDrafts } from "./event-drafts.tsx";
 import { LearningPanel, type LearningPanelProps } from "./learning-panel.tsx";
 import { BotLibrary } from "./library.tsx";
 import { memoryKindLabel, openingLabel } from "./memory-review.tsx";
@@ -279,6 +280,7 @@ export function ConnectorsSheet({
     sheetRef.current?.focus();
   }, []);
 
+  const [connectionError, setConnectionError] = useState("");
   const disabledSet = new Set(disabledPlugins);
   const byApp = new Map<string, { readonly app: string; readonly label: string; readonly commandCount: number }>();
 
@@ -305,7 +307,9 @@ export function ConnectorsSheet({
 
   const togglePluginGlobal = (appName: string): void => {
     const nextDisabled = disabledSet.has(appName) ? disabledPlugins.filter((p) => p !== appName) : [...disabledPlugins, appName];
-    void configure({ disabledPlugins: nextDisabled });
+    void configure({ disabledPlugins: nextDisabled }).then((r) =>
+      setConnectionError(r.ok ? "" : t(outcomeErrorMessage(r, "Couldn’t save Agent settings. Try again."))),
+    );
   };
 
   return (
@@ -389,6 +393,7 @@ export function ConnectorsSheet({
               </span>
             </div>
             <div className="dm-drawer-card">
+              {connectionError ? <div role="alert">{connectionError}</div> : null}
               {pluginEntries.map((entry) => {
                 const isConnected = !disabledSet.has(entry.app);
                 return (
@@ -464,6 +469,7 @@ interface AgentBrainDrawerProps {
   readonly ui: DemosUiState;
   readonly uiActions: DemosUiActions;
   readonly saveRoutine: DemosFace["saveRoutine"];
+  readonly runRoutine: DemosFace["runRoutine"];
   readonly saveMemory: DemosFace["saveMemory"];
   readonly deleteMemory: DemosFace["deleteMemory"];
   readonly canManageCity: boolean;
@@ -492,6 +498,7 @@ export function AgentBrainDrawer({
   ui,
   uiActions,
   saveRoutine,
+  runRoutine,
   saveMemory,
   deleteMemory,
   canManageCity,
@@ -500,7 +507,8 @@ export function AgentBrainDrawer({
 }: AgentBrainDrawerProps): ReactNode {
   const botTitle = botTitleOf(activeBot, t);
   const tone = agentToneOf(activeBot);
-  const botRoutines = routines.filter((r) => r.bot === activeBot.id && recapDelay(r.schedule) === undefined);
+  const botRoutines = routines.filter((r) => r.bot === activeBot.id && recapDelay(r.schedule) === undefined && !draftSchedule(r.schedule));
+  const eventRule = routines.find((r) => r.bot === activeBot.id && draftSchedule(r.schedule));
 
   const canEditMemories = activeBot.scope === "self" && canManageCity;
   const panel = ui.drawerTab === "learning" ? learning : undefined;
@@ -722,6 +730,16 @@ export function AgentBrainDrawer({
               />
             ) : null}
 
+            {canEditMemories && (mode === "agent" || eventRule) ? (
+              <EventDrafts
+                bot={activeBot.id}
+                rule={eventRule}
+                busy={busy || mode !== "agent" || !!learning?.disabled}
+                save={saveRoutine}
+                preview={runRoutine}
+                t={t}
+              />
+            ) : null}
             {botRoutines.length > 0 ? (
               <section className="dm-brain-section">
                 <div className="dm-brain-head">

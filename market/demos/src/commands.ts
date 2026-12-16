@@ -119,6 +119,8 @@ export interface ConfigureInput {
   readonly hiddenBots?: readonly string[];
   readonly unreadBots?: readonly string[];
   readonly botOrder?: readonly string[];
+  readonly mainBot?: string;
+  readonly botGroup?: { readonly bot: string; readonly name: string };
   readonly libraryStar?: { readonly bot: string; readonly id: string; readonly starred: boolean };
   readonly clearActive?: boolean;
   readonly refresh?: boolean;
@@ -1707,6 +1709,10 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         pinnedBots: s.optional(s.doc(s.array(s.string(64), 64), "Pinned Bot identifiers in the left sidebar")),
         hiddenBots: s.optional(s.doc(s.array(s.string(64), 64), "Hidden Bot identifiers in the left sidebar")),
         unreadBots: s.optional(s.doc(s.array(s.string(64), 64), "Manually unread Bot identifiers in the left sidebar")),
+        mainBot: s.optional(s.doc(s.text(80), "Personal Bot to open by default on this device")),
+        botGroup: s.optional(
+          s.doc(s.object({ bot: s.text(80), name: s.string(48) }), "Move a personal Bot to a group or clear its group with an empty name"),
+        ),
         botOrder: s.optional(s.doc(s.array(s.string(64), 64), "Ordered Bot identifiers in the left sidebar")),
         eventReminders: s.optional(
           s.doc(

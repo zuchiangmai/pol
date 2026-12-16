@@ -1,4 +1,4 @@
-import { RECAP_TASK_PREFIX } from "@pol/app-kit";
+import { RECAP_TASK_PREFIX, recapBlockId } from "@pol/app-kit";
 import { type FakeService, failure, start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
@@ -594,6 +594,75 @@ test.each([
   expect(drafts()).toHaveLength(0);
 });
 
+test.each([true, false])("only verified automatic drafts reach the owner's Post without a chat request (%s)", async (verified) => {
+  const source = { ...recap, reviewOnly: true };
+  const { device, drafts } = editorial(
+    async (method) =>
+      method === "list"
+        ? { jobs: [comms] }
+        : {
+            ...finished,
+            events: [
+              {
+                kind: "routine",
+                seq: 1,
+                at: now,
+                data: JSON.stringify({
+                  manual: false,
+                  draftRule: "rtn_test",
+                  draftFilter: "*",
+                  schedule: "draft-event:0:zh-Hans:-:3",
+                  recap: source,
+                }),
+              },
+              { kind: "done", seq: 2, at: now, data: JSON.stringify({ verified }) },
+            ],
+            deliverables: [draft("zh-Hans", storyZh)],
+          },
+    true,
+  );
+  device.files.set(cid, { bytes: new Uint8Array(64), type: "image/png", state: "sent" });
+  await device.settle();
+  expect(drafts()).toHaveLength(verified ? 1 : 0);
+  const rows = await device.ctx.data.read("post/slot");
+  const signature = recapBlockId(JSON.stringify(["rtn_test", "*", "draft-event:0:zh-Hans:-:3"]));
+  expect(rows.filter((r) => r.value.autoBot === comms.bot && r.value.autoRule === signature)).toHaveLength(verified ? 1 : 0);
+  device.dispose();
+});
+
+test("different personal rules for one event cannot overwrite another assistant's draft", async () => {
+  const jobs = [comms, { ...comms, job: "another", bot: "another-bot" }];
+  const { device, drafts } = editorial(async (method, input) => {
+    if (method === "list") return { jobs };
+    const job = jobs.find((j) => j.job === input.job);
+    return {
+      ...finished,
+      ...job,
+      events: [
+        {
+          kind: "routine",
+          seq: 1,
+          at: now,
+          data: JSON.stringify({
+            manual: false,
+            draftRule: job?.job,
+            draftFilter: "*",
+            schedule: "draft-event:0:zh-Hans:-:3",
+            recap: { ...recap, reviewOnly: true },
+          }),
+        },
+        { kind: "done", seq: 2, at: now, data: JSON.stringify({ verified: true }) },
+      ],
+      deliverables: [draft("zh-Hans", storyZh)],
+    };
+  }, true);
+  device.files.set(cid, { bytes: new Uint8Array(64), type: "image/png", state: "sent" });
+  await device.settle();
+  expect(drafts()).toHaveLength(2);
+  expect(new Set(drafts().map((d) => d.id)).size).toBe(2);
+  device.dispose();
+});
+
 test("rechecks the saved personal article, updates its photos and retains an edited title across source revisions", async () => {
   const { device, model, drafts } = editorial(async (method, input) => {
     if (method === "list") return { jobs: [] };
@@ -724,6 +793,8 @@ test.each(["keep", "apply"] as const)("verifies actual images and resolves a per
     data: { id: draft1.id, recapJob: "updated", recapVersion: revisedId, lang: "zh-Hans" },
   });
   expect(snapshot().revisions).toHaveLength(0);
+  await receive("updated");
+  expect(snapshot().revisions).toHaveLength(0);
   expect(drafts().map((d) => d.title)).toEqual([choice === "apply" ? "Revision" : "My edit"]);
   expect(drafts()[0]?.targets).toEqual([]);
   expect(drafts()[0]?.scheduledAt).toBeUndefined();
@@ -821,4 +892,49 @@ test("receipt retries preserve the source event, both editions and the external 
   ]);
   expect(device.records("post/note")).toHaveLength(1);
   expect(drafts()).toHaveLength(2);
+});
+
+test("only an untouched personal automatic draft can authorize an extension fill", async () => {
+  const source = { ...recap, reviewOnly: true };
+  const { device, drafts, snapshot, model } = editorial(
+    async (method) =>
+      method === "list"
+        ? { jobs: [comms] }
+        : {
+            ...finished,
+            events: [
+              {
+                kind: "routine",
+                seq: 1,
+                at: now,
+                data: JSON.stringify({
+                  manual: false,
+                  draftRule: "rtn_test",
+                  draftFilter: "*",
+                  schedule: "draft-event:0:zh-Hans:-:3",
+                  recap: source,
+                }),
+              },
+              { kind: "done", seq: 2, at: now, data: JSON.stringify({ verified: true }) },
+            ],
+            deliverables: [draft("zh-Hans", storyZh)],
+          },
+    true,
+  );
+  device.files.set(cid, { bytes: new Uint8Array(64), type: "image/png", state: "sent" });
+  try {
+    await device.settle();
+    const saved = drafts()[0];
+    if (!saved) throw new Error("Missing automatic draft");
+    const mapped = () => buildZuPostCityPayload(snapshot()).drafts.find((item) => item.id === saved.id);
+    expect(mapped()).toMatchObject({
+      autoFill: { bot: comms.bot, source: expect.any(String), received: now, revision: expect.stringMatching(/^[a-f0-9]{64}$/) },
+      owner: "me",
+      entityId: "me:" + me,
+    });
+    await model.saveDraft({ ...saved, title: "Edited by hand" });
+    expect(mapped()).not.toHaveProperty("autoFill");
+  } finally {
+    device.dispose();
+  }
 });

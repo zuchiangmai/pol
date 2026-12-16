@@ -681,3 +681,48 @@ test("city list entries do not become chat messages while the selected Bot waits
     device.dispose();
   }
 });
+
+test("grouping and choosing the main Bot are local to the owner and never start or reload work", async () => {
+  const device = start(demosApp, {
+    me: ME,
+    city: CITY,
+    roles: ["coordinator"],
+    services: { agent: async (call) => (call === "state" ? { key: "ok" } : { jobs: [] }) },
+  });
+  try {
+    await device.settle();
+    const model = device.model<DemosModel>("demos");
+    const state = () => model.sources.state.getSnapshot();
+    const { saveBot, configure } = model.commands;
+    expect((await saveBot.run({ id: "author", name: "Writer", prompt: "Write." })).ok).toBe(true);
+    expect((await saveBot.run({ id: "reviewer", name: "Editor", prompt: "Edit." })).ok).toBe(true);
+    await device.settle();
+    const before = device.calls.length;
+    for (let i = 0; i < 10; i++) {
+      const bot = i % 2 ? "author" : "reviewer";
+      expect((await configure.run({ mainBot: bot, botGroup: { bot, name: i < 5 ? "Drafts" : "Editorial" } })).ok).toBe(true);
+    }
+    expect((await configure.run({ mainBot: "missing" })).ok).toBe(false);
+    expect((await configure.run({ botGroup: { bot: "missing", name: "Test" } })).ok).toBe(false);
+    await device.settle();
+    expect(device.calls).toHaveLength(before);
+    expect(state().mainBot).toBe("author");
+    expect(state().botGroups).toEqual({ author: "Editorial", reviewer: "Editorial" });
+    expect(state().bots.find((b) => b.id === "reviewer")?.prompt).toBe("Edit.");
+    device.serve("agent", undefined);
+    device.as("did:zu:other", ["coordinator"]);
+    await device.settle();
+    expect(state().mainBot).toBe("pol");
+    expect(state().botGroups).toEqual({});
+    device.as(ME, ["coordinator"]);
+    await device.settle();
+    expect(state().activeBot.id).toBe("author");
+    expect(state().botGroups).toEqual({ author: "Editorial", reviewer: "Editorial" });
+    expect((await configure.run({ botGroup: { bot: "author", name: "" } })).ok).toBe(true);
+    expect(state().botGroups).toEqual({ reviewer: "Editorial" });
+    expect((await saveBot.run({ id: "author", name: "Writer", remove: true })).ok).toBe(true);
+    expect(state().mainBot).toBe("pol");
+  } finally {
+    device.dispose();
+  }
+});

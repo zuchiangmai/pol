@@ -51,6 +51,7 @@ export interface DemosFace
   };
   onChatFind(root: Element, open: () => void): () => void;
   readonly onDraftReview?: typeof onDraftReview;
+  readonly groupChat?: DemosModel["groupChat"];
   readonly learning?: DemosModel["learning"];
   readonly archiveRecap?: Commands["archiveRecap"];
   open(job: string, output?: string): ReturnType<Commands["open"]>;

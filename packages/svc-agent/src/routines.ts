@@ -1,7 +1,9 @@
+import { draftSchedule, hashCommandInput } from "@pol/app-kit";
 import type { AgentJobState, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
 import { asArray, asObject, SvcFailure } from "@pol/svc-kit";
 import { decode, resolvePath } from "@pol/zu";
+import { recapVersion } from "./recap-sources.ts";
 import { classifyRecordScope } from "./record-scope.ts";
 import { isPersonalBotOwner, parseAgentRole, requirePersonalBotOwner } from "./roles.ts";
 import type { AgentRunner } from "./runner.ts";
@@ -377,7 +379,40 @@ export class RoutineScheduler {
     let eventType: string | undefined;
     let initialCursor: string | null | undefined;
 
-    if (rawEventType !== undefined) {
+    const rule = draftSchedule(rawSchedule ?? existing?.schedule);
+    if (rule) {
+      const access = input.plugins ?? existing?.plugins;
+      if (
+        rawEventType ||
+        input.prompt.trim().length > 100 ||
+        !input.prompt.trim() ||
+        (existing && (existing.bot !== input.bot || !draftSchedule(existing.schedule)))
+      ) {
+        throw new SvcFailure("bad", "Check the event draft rule.");
+      }
+      if (this.list(owner, input.bot).some((r) => r.id !== existing?.id && draftSchedule(r.schedule)))
+        throw new SvcFailure("bad", "Edit the existing draft rule.");
+      if (enabled) {
+        if (
+          !existing ||
+          existing.enabled ||
+          existing.lastCursor !== "preview" ||
+          existing.schedule !== rawSchedule ||
+          existing.prompt !== input.prompt.trim() ||
+          !access?.includes("archive") ||
+          !access.includes("post")
+        )
+          throw new SvcFailure("deny", "Preview the rule with Archive and Post connected first.");
+        initialCursor = this.now() + ":0";
+      } else {
+        initialCursor = null;
+        if (existing?.enabled && existing.lastJob) this.stopDraft(existing);
+      }
+      triggerKind = "schedule";
+      schedule = rawSchedule ?? existing?.schedule;
+    } else if (draftSchedule(existing?.schedule)) {
+      throw new SvcFailure("bad", "Pause the draft rule first.");
+    } else if (rawEventType !== undefined) {
       if (!isRoutineEventType(rawEventType)) {
         throw new SvcFailure("bad", `eventType must be one of ${ROUTINE_EVENT_TYPES.join(", ")}`);
       }
@@ -426,7 +461,111 @@ export class RoutineScheduler {
 
   delete(asker: string, id: string, requestedOwner?: string): boolean {
     const owner = requirePersonalBotOwner(this.city, asker, requestedOwner, this.isCoordinator);
+    const row = this.store.getRoutine(this.city, id);
+    if (row?.owner === owner && draftSchedule(row.schedule)) this.stopDraft(row);
     return this.store.deleteRoutine(this.city, owner, id);
+  }
+
+  private stopDraft(routine: AgentRoutineRow) {
+    const job = routine.lastJob && this.store.getOwnedJob(this.city, routine.owner, routine.lastJob);
+    if (job && (job.state === "running" || job.state === "queued" || job.state === "waiting_approval"))
+      this.runner.stop(routine.owner, job.id);
+  }
+
+  private async prepareDraft(row: AgentRoutineRow, nowMs: number, preview: boolean): Promise<RoutineTickOutcome> {
+    const rule = draftSchedule(row.schedule);
+    const result = { id: row.id, bot: row.bot, triggered: false };
+    const current = () => {
+      const latest = this.store.getRoutine(this.city, row.id);
+      return (
+        !this.disposed &&
+        !!rule &&
+        latest?.owner === row.owner &&
+        latest.asker === row.owner &&
+        latest.bot === row.bot &&
+        latest.enabled === !preview &&
+        latest.schedule === row.schedule &&
+        latest.prompt === row.prompt &&
+        latest.updatedAt === row.updatedAt &&
+        latest.lastCursor === row.lastCursor &&
+        latest.plugins?.includes("archive") &&
+        latest.plugins.includes("post") &&
+        isPersonalBotOwner(this.city, row.asker, row.owner, this.isCoordinator)
+      );
+    };
+    if (!rule || !current()) return { ...result, status: "unavailable" };
+    const [since, used] = preview ? [0, 0] : (row.lastCursor ?? "").split(":").map(Number);
+    if (since === undefined || used === undefined || !Number.isSafeInteger(since) || !Number.isSafeInteger(used) || used < 0 || since < 0)
+      return { ...result, status: "unavailable" };
+    if (!preview) {
+      const last = row.lastJob && this.store.getOwnedJob(this.city, row.owner, row.lastJob);
+      if (last && (last.state === "running" || last.state === "queued" || last.state === "waiting_approval"))
+        return { ...result, status: "running" };
+      if (used >= rule.limit) {
+        this.store.updateRoutineRun(this.city, row.id, { enabled: false, lastStatus: "limit", updatedAt: nowMs });
+        return { ...result, status: "limit" };
+      }
+      if (this.waitingJob(row, row.asker)) return { ...result, status: "skipped_waiting_approval" };
+    }
+    const input = await this.runner.findDraftSource(row, rule.delay, since, nowMs, preview);
+    return this.store.transaction(() => {
+      if (!current() || !this.storage) return { ...result, status: "unavailable" };
+      if (input && recapVersion(this.storage, this.city) !== input.version) return { ...result, status: "changed" };
+      if (preview) {
+        this.store.updateRoutineRun(this.city, row.id, { lastCursor: "preview", lastStatus: "preview", updatedAt: nowMs });
+        return { ...result, status: input ? "match:" + input.title.slice(0, 100) : "waiting" };
+      }
+      if (!input) return { ...result, status: "waiting" };
+      const { source, material, attachments } = input;
+      const id = "auto-" + hashCommandInput({ city: this.city, owner: row.owner, rule: row.id, event: source.event, version: source.id });
+      if (this.store.findJobByClientId(this.city, row.owner, id)) return { ...result, status: "duplicate" };
+      const next = used + 1;
+      const start = this.runner.start(
+        row.owner,
+        {
+          id,
+          owner: row.owner,
+          bot: row.bot,
+          continueBot: false,
+          role: "editor",
+          profile: "writing",
+          plugins: [],
+          uses: ["blobs", "vision"],
+          ask: "Prepare one event article for my private Post drafts. Do not publish.",
+          attachments: [{ name: "session.json", mime: "application/json", text: material }, ...attachments],
+        },
+        {
+          kind: "routine",
+          eventPayload: {
+            manual: false,
+            draftRule: row.id,
+            draftFilter: row.prompt,
+            name: row.name,
+            schedule: row.schedule,
+            recap: source,
+            article: { language: rule.language, subtitleLanguages: rule.subtitleLanguages, useOpening: true },
+          },
+          incrementUnreadOnDone: true,
+          onComplete: (jobId, state) => {
+            const latest = this.store.getRoutine(this.city, row.id);
+            if (latest?.lastJob !== jobId || !latest.enabled || latest.lastCursor !== since + ":" + next) return;
+            this.store.updateRoutineRun(this.city, row.id, {
+              lastStatus: state,
+              ...(next >= rule.limit ? { enabled: false } : {}),
+              updatedAt: this.now(),
+            });
+          },
+        },
+      );
+      this.store.updateRoutineRun(this.city, row.id, {
+        lastCursor: since + ":" + next,
+        lastJob: start.job,
+        lastRunAt: nowMs,
+        lastStatus: "running",
+        updatedAt: nowMs,
+      });
+      return { ...result, triggered: true, job: start.job, status: "running" };
+    });
   }
 
   private waitingJob(routine: AgentRoutineRow, asker: string): string | undefined {
@@ -521,6 +660,14 @@ export class RoutineScheduler {
     readonly reason?: string;
   }> {
     const owner = requirePersonalBotOwner(this.city, asker, requestedOwner, this.isCoordinator);
+    const saved = this.store.getRoutine(this.city, id);
+    if (saved?.owner === owner && draftSchedule(saved.schedule)) {
+      if (saved.enabled) throw new SvcFailure("bad", "Pause automatic drafts before previewing.");
+      const result = await this.prepareDraft(saved, this.now(), true);
+      if (result.status !== "waiting" && !result.status.startsWith("match:"))
+        throw new SvcFailure("busy", "Check Archive and Post access and try again.");
+      return { state: "done", skipped: true, reason: result.status };
+    }
     return this.store.transaction(() => {
       const routine = this.store.getRoutine(this.city, id);
       if (!routine || routine.owner !== owner) throw new SvcFailure("none", `no routine ${id}`);
@@ -574,7 +721,13 @@ export class RoutineScheduler {
     const nowMs = explicitNow !== undefined ? Math.trunc(explicitNow) : this.now();
     const buckets = new Map<string, AgentRoutineRow[]>();
     for (const routine of this.store.listEnabledRoutinesInCity(this.city)) {
-      if (routine.owner === this.city) continue;
+      if (!isPersonalBotOwner(this.city, routine.asker, routine.owner, this.isCoordinator)) {
+        if (draftSchedule(routine.schedule)) {
+          this.store.updateRoutineRun(this.city, routine.id, { enabled: false, lastStatus: "unavailable", updatedAt: nowMs });
+          this.runner.cancelRevokedDraft(routine.id);
+        }
+        continue;
+      }
       const key = `bot:${routine.owner}:${routine.bot}`;
       if (this.activeBuckets.has(key)) continue;
       let group = buckets.get(key);
@@ -595,7 +748,9 @@ export class RoutineScheduler {
           for (const routine of group) {
             if (this.disposed) break;
             try {
-              const outcome = this.store.transaction(() => this.runDue(routine, nowMs));
+              const outcome = draftSchedule(routine.schedule)
+                ? await this.prepareDraft(routine, nowMs, false)
+                : this.store.transaction(() => this.runDue(routine, nowMs));
               if (!outcome) continue;
               if (outcome.job) await this.runner.waitForJob(outcome.job);
               bucketOutcomes.push(outcome);

@@ -1,4 +1,4 @@
-import { recapSource } from "@pol/app-kit";
+import { automaticArticle, recapSource } from "@pol/app-kit";
 import { isGardenSite } from "./garden.ts";
 import { type DemosDraftRef, type DemosTaskDetail, parseBodyJson } from "./model.ts";
 import { childDrafts } from "./recap-delivery.ts";
@@ -14,7 +14,12 @@ interface ChatRow {
 export function inChat(task: DemosTaskDetail): boolean | undefined {
   if (task.summaryOnly) return false;
   for (const event of task.events) {
-    if (event.kind === "routine" && task.scope === "self" && parseBodyJson(event.data)?.manual === true && recapSource(event.data))
+    if (
+      event.kind === "routine" &&
+      task.scope === "self" &&
+      (parseBodyJson(event.data)?.manual === true || automaticArticle(event.data)) &&
+      recapSource(event.data)
+    )
       return true;
     if (event.kind !== "user") continue;
     const mine = parseBodyJson(event.data)?.inChat;

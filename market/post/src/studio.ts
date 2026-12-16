@@ -109,6 +109,7 @@ import {
 import {
   clearOldDeliveries,
   matchesPersonalRecap,
+  readyForFill,
   recapInbox,
   recapReceipts,
   visibleDrafts,
@@ -660,6 +661,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         drafts: fresh.length ? sortDrafts([...fresh, ...drafts.filter((d) => !fresh.some((next) => next.id === d.id))]) : drafts,
         recaps: new Map(recaps).set(receipt.recap, receipt),
       });
+      if (fresh.length) afterEdit?.();
     },
   });
   const syncRecaps: typeof receiveRecaps = async (...args) => {
@@ -1004,6 +1006,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         slotTimes: loc.slotTimes,
         drafts: visibleDrafts(loc.drafts, loc.recaps, cityView),
         recordings: visibleRecordings(loc.recaps, cityView),
+        readyForFill: readyForFill(loc.drafts, loc.recaps, cityView),
         revisions: visibleRevisions(loc.drafts, loc.recaps, cityView),
         posted,
         replies: loc.replies,

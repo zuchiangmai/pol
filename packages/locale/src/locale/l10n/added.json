@@ -20531,6 +20531,135 @@
     },
     {
       "s": "Details"
+    },
+    {
+      "s": "New Group Chat"
+    },
+    {
+      "s": "Working…"
+    },
+    {
+      "s": "Edit Group"
+    },
+    {
+      "s": "Group Name"
+    },
+    {
+      "s": "Choose 2–6 Bots"
+    },
+    {
+      "s": "Confirm Delete"
+    },
+    {
+      "s": "Delete Group"
+    },
+    {
+      "s": "Check the recipient and try again."
+    },
+    {
+      "s": "Update the group to continue."
+    },
+    {
+      "s": "You"
+    },
+    {
+      "s": "Six replies reached."
+    },
+    {
+      "s": "Couldn’t finish."
+    },
+    {
+      "s": "Continue"
+    },
+    {
+      "s": "Choose a file under 1 MB."
+    },
+    {
+      "s": "Attach File"
+    },
+    {
+      "s": "Message group"
+    },
+    {
+      "s": "Main"
+    },
+    {
+      "s": "Organize {name}"
+    },
+    {
+      "s": "Group"
+    },
+    {
+      "s": "Main Bot"
+    },
+    {
+      "s": "Ungrouped"
+    },
+    {
+      "s": "Event Drafts"
+    },
+    {
+      "s": "Chinese"
+    },
+    {
+      "s": "English"
+    },
+    {
+      "s": "Thai"
+    },
+    {
+      "s": "Couldn’t preview drafts."
+    },
+    {
+      "s": "Pause"
+    },
+    {
+      "s": "Set Up"
+    },
+    {
+      "s": "Public Events"
+    },
+    {
+      "s": "After {minutes} min · Up to {limit} drafts"
+    },
+    {
+      "s": "Event title contains"
+    },
+    {
+      "s": "All public events"
+    },
+    {
+      "s": "After Event"
+    },
+    {
+      "s": "{minutes} min after the event"
+    },
+    {
+      "s": "When the event ends"
+    },
+    {
+      "s": "Article Language"
+    },
+    {
+      "s": "Draft Limit"
+    },
+    {
+      "s": "One draft"
+    },
+    {
+      "s": "Up to {count} drafts"
+    },
+    {
+      "s": "Waiting for recordings and slides"
+    },
+    {
+      "s": "Sample event · {name}"
+    },
+    {
+      "s": "New events only. Each revision counts toward the limit and uses your AI budget."
+    },
+    {
+      "s": "Preview"
     }
   ]
 }

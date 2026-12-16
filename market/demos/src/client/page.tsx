@@ -11,8 +11,10 @@ import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain
 import { AgentRosterDock } from "./agent-roster.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
 import { ChatHeader } from "./chat-header.tsx";
+import { DrawerIcon } from "./drawer-icon.tsx";
 import { useEventCalendar, useReminders } from "./event-home.tsx";
 import { GardenCanvas } from "./garden-canvas.tsx";
+import { GroupList, GroupStage } from "./group-chat.tsx";
 import type { HandoffTarget } from "./handoff.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
 import { useDraftReview } from "./learning-panel.tsx";
@@ -223,7 +225,16 @@ function Workspace(props: DemosProps): ReactNode {
   const backTarget = { label: t("Home"), go: () => go("/") };
   const mast = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
+  const [roomId, setRoomId] = useState<string>();
+  const room = snap.groups?.find((g) => g.id === roomId);
+  const inGroup = !!props.groupChat && (roomId === "" || !!room);
+  const openGroup = (id: string) => {
+    setRoomId(id === "exit" ? undefined : id);
+    uiActions.setDrawerOpen(false);
+    uiActions.setAllAgentsOpen(false);
+  };
   const allowFind =
+    !inGroup &&
     snap.ready &&
     signedIn &&
     snap.bots.length > 0 &&
@@ -244,30 +255,38 @@ function Workspace(props: DemosProps): ReactNode {
     observer.observe(mast.current);
     return () => observer.disconnect();
   }, []);
-  const header =
-    snap.ready && signedIn && snap.bots.length ? (
-      <ChatHeader
-        home={home}
-        reminders={context?.reminders.open}
-        onProject={props.learning ? switchProject : undefined}
-        onFind={() => {
-          uiActions.setDrawerOpen(false);
-          find.current?.();
-        }}
-        key={owner}
-        snap={snap}
-        activeForCurrentBot={activeForCurrentBot}
-        ui={ui}
-        uiActions={uiActions}
-        isWebLocked={isWebLocked}
-        saving={lifecycle.saving}
-        duplicate={lifecycle.duplicate}
-        adopt={adopt}
-        go={go}
-        toast={toast}
-        t={t}
-      />
-    ) : undefined;
+  const header = inGroup ? (
+    <>
+      <button type="button" className="dm-agent-capsule" onClick={() => openGroup("exit")}>
+        {t("Back")}
+      </button>
+      <button type="button" className="dm-share-pill" aria-label={t("All Bots")} onClick={() => uiActions.setAllAgentsOpen(true)}>
+        <DrawerIcon icon="bots" />
+      </button>
+    </>
+  ) : snap.ready && signedIn && snap.bots.length ? (
+    <ChatHeader
+      home={home}
+      reminders={context?.reminders.open}
+      onProject={props.learning ? switchProject : undefined}
+      onFind={() => {
+        uiActions.setDrawerOpen(false);
+        find.current?.();
+      }}
+      key={owner}
+      snap={snap}
+      activeForCurrentBot={activeForCurrentBot}
+      ui={ui}
+      uiActions={uiActions}
+      isWebLocked={isWebLocked}
+      saving={lifecycle.saving}
+      duplicate={lifecycle.duplicate}
+      adopt={adopt}
+      go={go}
+      toast={toast}
+      t={t}
+    />
+  ) : undefined;
   const plain = <PageBar title={title} picture={null} back={backTarget} named={!compact || !header} actions={header} />;
   const bar =
     renderFactorySlot(
@@ -362,6 +381,7 @@ function Workspace(props: DemosProps): ReactNode {
         <>
           <div className="dm-shell" data-drawer={drawerMode}>
             <AgentRosterDock
+              groupChats={props.groupChat ? <GroupList rooms={snap.groups ?? []} open={openGroup} t={t} locked={snap.cityClosed} /> : null}
               activeBot={snap.activeBot}
               bots={snap.bots}
               deletedBots={snap.deletedBots}
@@ -372,6 +392,8 @@ function Workspace(props: DemosProps): ReactNode {
               hiddenBots={snap.hiddenBots}
               unreadBots={snap.unreadBots}
               botOrder={snap.botOrder}
+              mainBot={snap.mainBot ?? ""}
+              botGroups={snap.botGroups ?? {}}
               currentDraft={ui.draft}
               draftsByBot={Object.fromEntries(Object.entries(ui.draftsByBot).map(([id, draft]) => [id, draft.draft]))}
               botStatuses={snap.botStatuses}
@@ -379,6 +401,7 @@ function Workspace(props: DemosProps): ReactNode {
               allAgentsOpen={ui.allAgentsOpen}
               configure={configure}
               onSelectBot={(botId) => {
+                setRoomId(undefined);
                 visit.current += 1;
                 setTarget(undefined);
                 uiActions.setShareMenuOpen(false);
@@ -392,7 +415,17 @@ function Workspace(props: DemosProps): ReactNode {
               t={t}
             />
 
-            {snap.bots.length ? (
+            {inGroup && props.groupChat ? (
+              <GroupStage
+                key={roomId}
+                room={room}
+                bots={snap.bots}
+                change={props.groupChat}
+                open={openGroup}
+                locked={snap.cityClosed}
+                t={t}
+              />
+            ) : snap.bots.length ? (
               <HomeChatStage
                 find={find}
                 target={target?.bot === snap.activeBot.id ? target : undefined}
@@ -512,6 +545,7 @@ function Workspace(props: DemosProps): ReactNode {
                   ui={ui}
                   uiActions={uiActions}
                   saveRoutine={saveRoutine}
+                  runRoutine={runRoutine}
                   saveMemory={saveMemory}
                   deleteMemory={deleteMemory}
                   toast={toast}

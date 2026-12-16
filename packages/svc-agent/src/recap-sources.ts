@@ -86,6 +86,7 @@ interface RecapOptions {
   readonly since: number;
   readonly manual: boolean;
   readonly review?: boolean;
+  readonly personalRule?: string;
   readonly selection?: string | undefined;
   readonly history: readonly { id: string; state: string; from?: readonly string[] }[];
   readonly keepBlob?: (
@@ -263,7 +264,7 @@ interface EventEntry {
   readonly deckRef?: string;
   readonly breaks?: readonly TranscriptGap[];
 }
-type ScanOptions = Pick<RecapOptions, "storage" | "city" | "now" | "delay" | "manual" | "since" | "is" | "review"> &
+type ScanOptions = Pick<RecapOptions, "storage" | "city" | "now" | "delay" | "manual" | "since" | "is" | "review" | "personalRule"> &
   Partial<Pick<RecapOptions, "history">>;
 interface Search {
   readonly slug?: string | undefined;
@@ -299,6 +300,8 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
         !e.archived &&
         (!e.body.scope || e.body.scope === "public") &&
         e.body.end > e.body.start &&
+        (!opts.personalRule ||
+          (e.body.end > since && (opts.personalRule === "*" || e.body.title.toLowerCase().includes(opts.personalRule.toLowerCase())))) &&
         e.body.end + delay * 60_000 <= now,
     )
     .sort((a, b) => b.body.end - a.body.end || a.ref.localeCompare(b.ref));
@@ -768,6 +771,7 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
       continue;
     if (opts.selection && id !== opts.selection) continue;
     if (candidate.article !== "missing" || candidate.url) continue;
+    if (opts.personalRule && (candidate.reviewOnly || !recording.recordingParts.length || !candidate.deck.body.files.length)) continue;
     const past = opts.history.filter((h) => h.id === id);
     if (past.length && (!manual || past.some((h) => h.state !== "failed" && h.state !== "stopped"))) continue;
     const take = recording.take;

@@ -1,0 +1,136 @@
+import { start } from "@pol/app-kit/testing";
+import type { ValueMap } from "@pol/zu";
+import { expect, onTestFinished, test, vi } from "vitest";
+import * as app from "../src/index.ts";
+import type { DemosModel } from "../src/model.ts";
+
+const city = "did:zu:city",
+  me = "did:zu:me";
+const two = ["writer", "reviewer"];
+const six = [...two, "reader", "translator", "chair", "member"];
+async function setup(result: (bot: string) => Promise<string>) {
+  const starts: ValueMap[] = [];
+  const stops: string[] = [];
+  const device = start(app, {
+    city,
+    me,
+    roles: ["coordinator"],
+    services: {
+      agent: async (method, input): Promise<ValueMap> => {
+        if (method === "start") {
+          starts.push(input);
+          return { job: String(starts.length), owner: me, bot: String(input.bot), state: "running" };
+        }
+        if (method === "stop") {
+          stops.push(String(input.job));
+          return { job: String(input.job), state: "stopped" };
+        }
+        if (method === "get") {
+          const bot = String(starts[Number(input.job) - 1]?.bot);
+          return { job: String(input.job), owner: me, bot, state: "done", text: await result(bot), steps: 1, tokens: 10, events: [] };
+        }
+        return method === "state" ? { key: "ok" } : { jobs: [], bots: [], routines: [], memories: [] };
+      },
+    },
+  });
+  onTestFinished(() => device.dispose());
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  for (const name of six) expect((await model.commands.saveBot.run({ name, id: name })).ok).toBe(true);
+  const change = model.groupChat;
+  if (!change) throw Error();
+  const view = () => model.sources.state.getSnapshot().groups?.[0];
+  const create = async (members = two) => {
+    const id = await change({ type: "save", members, title: "Team" });
+    if (!id) throw Error("Missing group");
+    return id;
+  };
+  const done = async () => vi.waitFor(() => expect(view()?.status).toBe("ready"));
+  return { device, view, starts, stops, create, change, done };
+}
+
+test("only 2–6 distinct personal members, no calls for editing, one call per mention at both sizes", async () => {
+  const { starts, change, create, view, device, done } = await setup(async () => "Only one\nNEXT: writer");
+  for (const members of [[], ["writer"], ["writer", "writer"], [...six, "pol"], ["writer", "absent"]])
+    expect(await change({ type: "save", title: "Invalid", members })).toBeUndefined();
+  for (const members of [two, six]) {
+    const id = await create(members);
+    const n = starts.length;
+    expect(await change({ type: "send", id, text: "@unknown Hello" })).toBeUndefined();
+    expect(starts).toHaveLength(n);
+    await change({ type: "send", id, text: "@reviewer Hello" });
+    await done();
+    expect(starts).toHaveLength(n + 1);
+    expect(starts.at(-1)).toMatchObject({ owner: me, bot: "reviewer", continueBot: false, plugins: [] });
+    expect(view()?.messages.at(-1)?.text).toBe("Only one");
+  }
+  device.as("did:zu:other", ["coordinator"]);
+  await device.settle();
+  expect(view()).toBeUndefined();
+  device.as(me, ["coordinator"]);
+  await device.settle();
+  expect(view()?.messages).toHaveLength(2);
+});
+
+test("membership changes bound history, replies and attachments; other groups stay separate", async () => {
+  const { change, starts, create, view, done } = await setup(async () => "Ready");
+  const id = await create();
+  await change({
+    type: "send",
+    id,
+    text: "Secret",
+    target: "writer",
+    file: { name: "secret.txt", text: "Private material", mime: "text/plain" },
+  });
+  await done();
+  const reply = view()?.messages[0]?.id ?? "";
+  expect(starts.at(-1)?.attachments).toHaveLength(1);
+  await change({ type: "save", id, title: "Team", members: ["reviewer", "reader"] });
+  expect(await change({ id, type: "send", text: "Hello", target: "writer" })).toBeUndefined();
+  await change({ id, type: "send", text: "Hello", target: "reader", reply });
+  await done();
+  expect(JSON.stringify(starts.at(-1))).not.toMatch(/Secret|secret.txt|Private material/);
+  await change({ id: await create(), type: "send", text: "Welcome", target: "reviewer" });
+  await done();
+  expect(JSON.stringify(starts.at(-1))).not.toMatch(/Secret|secret.txt|Private material|Hello/);
+});
+
+test("six replies bound even a cycle; continue starts a fresh round", async () => {
+  let looping = true;
+  const { change, create, view, starts, done } = await setup(async (bot) =>
+    looping ? "Work\nNEXT: " + (bot === "writer" ? "reviewer" : "writer") : "Final",
+  );
+  const id = await create();
+  await change({ id, type: "send", text: "Discuss" });
+  await vi.waitFor(() => expect(view()?.status).toBe("limit"));
+  expect(starts.map((s) => s.bot)).toEqual([...two, ...two, ...two]);
+  looping = false;
+  await change({ id, type: "continue" });
+  await done();
+  expect(starts).toHaveLength(7);
+  expect(view()?.messages.at(-1)?.text).toBe("Final");
+});
+
+test.each(["stop", "correct", "remove"])("%s invalidates late replies and further assignments", async (mode) => {
+  let release: (v: string) => void = () => {};
+  const pending = new Promise<string>((resolve) => {
+    release = resolve;
+  });
+  let waiting = true;
+  const { change, create, starts, view, stops, done } = await setup(async () => (waiting ? pending : "Updated"));
+  const id = await create();
+  await change({ id, type: "send", text: "Discuss" });
+  await vi.waitFor(() => expect(view()?.job).toBe("1"));
+  waiting = false;
+  if (mode === "stop") await change({ id, type: "stop" });
+  else if (mode === "remove") await change({ id, type: "save", title: "Team", members: ["reviewer", "reader"] });
+  else {
+    await change({ id, type: "send", text: "Correct it" });
+    await done();
+  }
+  release("Late\nNEXT: reviewer");
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(stops).toEqual(["1"]);
+  expect(starts).toHaveLength(mode === "correct" ? 2 : 1);
+  expect(view()?.messages.at(-1)?.text).toBe(mode === "correct" ? "Updated" : "Discuss");
+});

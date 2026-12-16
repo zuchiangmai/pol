@@ -1544,6 +1544,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     const enabled = input.enabled !== false;
     const id = typeof input.id === "string" ? input.id.trim() || undefined : undefined;
     const name = typeof input.name === "string" ? input.name.trim().slice(0, 120) : "";
+    if (id && store.getRoutine(ctx.city, id)?.schedule?.startsWith("draft-event:"))
+      throw new Error("Manage automatic event drafts from the assistant settings.");
     if (!name) throw new Error("routine_save requires a non-empty name");
     const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4000) : "";
     if (!prompt) throw new Error("routine_save requires a non-empty prompt");
@@ -1660,7 +1662,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const handoffToBotTool: AgentTool = {
     name: "handoff_to_bot",
-    description: "Hand off context and optional /workspace files to another bot with the same owner.",
+    description:
+      "Delegate a focused task to another personal Bot. Send only necessary context. Issue independent calls together. Results return automatically for one combined answer.",
     requiresBot: true,
     parameters: {
       type: "object",

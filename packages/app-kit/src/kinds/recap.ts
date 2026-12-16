@@ -24,6 +24,32 @@ export function recapDelay(schedule: string | undefined): number | undefined {
   return match && Number(match[1]) <= 1440 ? Number(match[1]) : undefined;
 }
 
+export function draftSchedule(schedule?: string) {
+  const match = /^draft-event:(0|30|60):(zh-Hans|en|th):(-|en,th|zh-Hans,th|zh-Hans,en):(1|3|10)$/.exec(schedule ?? "");
+  if (!match?.[2] || !match[3]) return;
+  const subtitleLanguages = match[3] === "-" ? [] : match[3].split(",");
+  if (subtitleLanguages.includes(match[2])) return;
+  return { delay: Number(match[1]), language: match[2], subtitleLanguages, limit: Number(match[4]) };
+}
+
+export function automaticArticle(data: string) {
+  const source = recapSource(data);
+  if (!source?.reviewOnly) return;
+  const payload: unknown = JSON.parse(data);
+  if (
+    !s.object({ manual: s.boolean(), draftRule: s.text(80), draftFilter: s.text(100), schedule: s.text(120) }).is(payload) ||
+    payload.manual
+  )
+    return;
+  const rule = draftSchedule(payload.schedule);
+  if (rule)
+    return {
+      ...rule,
+      id: payload.draftRule,
+      signature: recapBlockId(JSON.stringify([payload.draftRule, payload.draftFilter, payload.schedule])),
+    };
+}
+
 const RecapPicture = s.object({
   cid: s.text(200),
   mime: s.text(80),

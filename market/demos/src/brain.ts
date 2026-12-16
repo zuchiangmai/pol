@@ -1,4 +1,4 @@
-import { type ActionOutcome, hashCommandInput, recapDelay } from "@pol/app-kit";
+import { type ActionOutcome, draftSchedule, hashCommandInput, recapDelay } from "@pol/app-kit";
 import { cleanPluginsList, hexId } from "./bots.ts";
 import { coordinatorForbiddenOutcome, type DemosCtx, errorMessage } from "./bus.ts";
 import type { DispatchOptions, DispatchResult, HandoffBotOptions, SaveMemoryInput, SaveRoutineInput } from "./commands.ts";
@@ -346,6 +346,12 @@ export function createBrainOperations(deps: {
     const existing = input.id !== undefined ? curRoutines.get(input.id) : undefined;
     const schedule = input.schedule?.trim() || existing?.schedule;
     const eventType = input.eventType?.trim() || (input.schedule ? undefined : existing?.eventType);
+    if (draftSchedule(schedule)) {
+      if (!ctx["svc.agent"])
+        return { ok: false, error: { code: "offline", retryable: true, messageKey: "Connect to save automatic drafts." } };
+      if (input.enabled !== false && (!plugins.includes("archive") || !plugins.includes("post")))
+        return { ok: false, error: { code: "forbidden", retryable: false, messageKey: "Connect Archive and Post first." } };
+    }
     if (recapDelay(schedule) !== undefined || (!schedule && !eventType)) {
       return {
         ok: false,
@@ -451,6 +457,8 @@ export function createBrainOperations(deps: {
     if (!resolved.ok) return resolved.outcome;
 
     const agent = ctx["svc.agent"];
+    if (!agent && draftSchedule(existing?.schedule))
+      return { ok: false, error: { code: "offline", retryable: true, messageKey: "Connect to preview event drafts." } };
     if (agent) {
       const revision = deps.selectionRevision();
       updateLocal({ busy: true, clearError: true });

@@ -338,6 +338,7 @@ export interface PostSnapshot {
   readonly slotTimes: readonly string[];
   readonly drafts: readonly PostDraft[];
   readonly recordings?: readonly { prefix: string; ref: string }[];
+  readonly readyForFill?: readonly { id: string; bot: string; source: string; received: number; revision: string }[];
   readonly revisions?: readonly { job: string; base: string; proposed: PostDraft }[];
   readonly posted: readonly PublishedNote[];
   readonly replies: readonly ReplyEntry[];

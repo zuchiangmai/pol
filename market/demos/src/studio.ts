@@ -1,4 +1,4 @@
-import { type ActionOutcome, type AppCommandSummary, cell, deriveKept, hashCommandInput } from "@pol/app-kit";
+import { type ActionOutcome, type AppCommandSummary, cell, deriveKept, draftSchedule, hashCommandInput } from "@pol/app-kit";
 import { type AdoptResult, adoptDeliverable, LOCAL_RECEIPTS_STORE_TYPE, parseStoredLocalReceipt } from "./adopt.ts";
 import { archiveVerifiedRecap } from "./archive-recap.ts";
 import {
@@ -40,6 +40,7 @@ import {
 } from "./commands.ts";
 import { eventSource } from "./event-calendar.ts";
 import { gardenActions, gardenAttachments, gardenBlobs, isGardenSite } from "./garden.ts";
+import { createGroups } from "./group-chat.ts";
 import { handoffTurns, hasPendingHandoff } from "./handoffs.ts";
 import { clearPreviousHistory, currentHistory } from "./history.ts";
 import { createLearning } from "./learning.ts";
@@ -172,6 +173,7 @@ interface LocalDemosState {
   readonly hiddenBots: readonly string[];
   readonly unreadBots: readonly string[];
   readonly botOrder: readonly string[];
+  readonly roster: { readonly main: string; readonly groups: Readonly<Record<string, string>> };
   readonly scope: DemosScope;
   readonly activeBotId?: string;
   readonly activeJobId?: string;
@@ -251,6 +253,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     hiddenBots: [],
     unreadBots: [],
     botOrder: [],
+    roster: { main: "", groups: {} },
     scope: "self",
     byJob: new Map(),
     stars: new Map(),
@@ -377,6 +380,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       hiddenBots: patch.hiddenBots ?? cur.hiddenBots,
       unreadBots: patch.unreadBots ?? cur.unreadBots,
       botOrder: patch.botOrder ?? cur.botOrder,
+      roster: patch.roster ?? cur.roster,
       scope: patch.scope ?? cur.scope,
       byJob: patch.byJob ?? cur.byJob,
       stars: patch.stars ?? cur.stars,
@@ -441,6 +445,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     return filtered;
   };
 
+  const groupChats = createGroups(
+    ctx,
+    (): DemosSnapshot => state.getSnapshot(),
+    () => updateLocal({}),
+    () => disposed,
+  );
   const allTasks = () => visibleTasks(localState.getSnapshot(), state.getSnapshot().me);
   const learning = createLearning(
     ctx,
@@ -592,6 +602,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (row.key.startsWith(REMINDERS_PREFIX) && eventReminderSettings.is(row.value))
         reminders.set(row.key, { focus: row.value.focus, topic: row.value.topic });
     }
+    const roster = connectorRows.find((row) => row.key === `roster.${prefsKey(cityDid, me)}`)?.value;
+    const groups = Object.fromEntries(
+      Object.entries(isPlainRecord(roster?.groups) ? roster.groups : {}).flatMap(([id, name]) =>
+        typeof name === "string" && name.trim() && name.length <= 48 ? [[id, name]] : [],
+      ),
+    );
     const savedConnectors = connectorRows.find((r) => r.key === prefsKey(cityDid, me))?.value;
     const loadedDisabledPlugins =
       savedConnectors && Array.isArray(savedConnectors.disabledPlugins)
@@ -606,6 +622,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const loadedBotOrder =
       savedConnectors && Array.isArray(savedConnectors.botOrder) ? cleanBotIdList(savedConnectors.botOrder) : cur.botOrder;
 
+    groupChats.load(connectorRows, cityDid, me);
     learning.load(deviceBotRows, cityDid, me);
     const nextDeviceRemovals = new Set<string>();
     const nextPersonalBots = new Map<string, Map<string, DemosPersonalBotRecord>>();
@@ -646,6 +663,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       hiddenBots: loadedHiddenBots,
       unreadBots: loadedUnreadBots,
       botOrder: loadedBotOrder,
+      roster: { main: typeof roster?.main === "string" ? roster.main : "", groups },
     });
     for (const item of nextTasks.values()) {
       void ensureDeliverablePluginsDescribed(item.deliverables);
@@ -706,8 +724,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             activeBotId: "",
           }).visible[0]
         : undefined;
-    const matchedBot = local.activeBotId !== undefined ? bots.find((b) => b.id === local.activeBotId) : (defaultVisibleBot ?? bots[0]);
-    const activeBot: DemosBot = matchedBot ?? defaultVisibleBot ?? bots[0] ?? FALLBACK_BOT;
+    const main = bots.find((bot) => bot.id === local.roster.main) ?? defaultVisibleBot ?? bots[0];
+    const activeBot = bots.find((bot) => bot.id === local.activeBotId) ?? main ?? FALLBACK_BOT;
 
     const grants = resolveBotConnectedPlugins(activeBot, local.plugins, local.disabledPlugins);
     const study = learning.view(
@@ -797,6 +815,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       canManageCity,
       scope: "self",
       activeBot,
+      groups: groupChats.view(cityDid, me),
       ...(bots.includes(activeBot) ? { learning: study } : {}),
       bots,
       deletedBots,
@@ -810,6 +829,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       hiddenBots: local.hiddenBots,
       unreadBots: local.unreadBots,
       botOrder: local.botOrder,
+      ...(main ? { mainBot: main.id } : {}),
+      botGroups: Object.fromEntries(Object.entries(local.roster.groups).filter(([id]) => visibleBotIds.has(id))),
       tasks,
       libraryTasks: visibleBotIds.has(activeBot.id)
         ? visibleDetails.filter((task) => task.bot === activeBot.id).slice(0, MAX_CACHED_TASKS_ITEMS)
@@ -1304,6 +1325,23 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     void pending.then(apply);
   };
 
+  const draftsActive = async (owner: string, bot?: string) => {
+    const active = (r: DemosRoutineItem) => r.owner === owner && (!bot || bot === r.bot) && r.enabled && !!draftSchedule(r.schedule);
+    if ([...localState.getSnapshot().routines.values()].some(active)) return true;
+    const agent = ctx["svc.agent"];
+    if (!agent) return false;
+    const response = await agent.call("routine-list", { owner, ...(bot ? { bot } : {}) }).catch(() => undefined);
+    if (!response) return true;
+    return (
+      isPlainRecord(response) &&
+      Array.isArray(response.routines) &&
+      response.routines.some((raw) => {
+        const row = parseRoutineItem(raw);
+        return !!row && active(row);
+      })
+    );
+  };
+
   const saveBot = async (
     input: SaveBotInput,
   ): Promise<ActionOutcome<{ readonly bot: DemosBot; readonly removed?: boolean; readonly dryRun?: boolean }>> => {
@@ -1375,6 +1413,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             ...(!defaultBots.some((bot) => bot.id === id) ? { custom: true } : {}),
           };
     if (input.dryRun) return { ok: true, data: { bot: savedBot, dryRun: true } };
+    if (existing && (removed || input.plugins)) {
+      const allowed = resolveBotConnectedPlugins(savedBot, snap.plugins, snap.disabledPlugins);
+      if ((removed || !allowed.includes("post") || !allowed.includes("archive")) && (await draftsActive(auth.me, existing.id)))
+        return refused("Pause automatic drafts first.");
+      if (disposed || revision !== revisionId) return coordinatorForbiddenOutcome();
+    }
     if (input.deviceOnly) {
       const key = botRemovalKey(auth.cityDid, auth.me, id);
       if (removed) await ctx.data.write(DEVICE_BOTS, key, { removed: true });
@@ -2681,6 +2725,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     return { ok: true, data: { removed: true, job: jobId } };
   };
 
+  let rosterWrites = Promise.resolve();
   const configure = async (
     input: ConfigureInput,
   ): Promise<
@@ -2722,6 +2767,41 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
     }
 
+    if (input.mainBot !== undefined || input.botGroup) {
+      const { mainBot, botGroup } = input;
+      const revision = revisionId;
+      const save = async (): Promise<ActionOutcome<never> | undefined> => {
+        const current = state.getSnapshot();
+        if (disposed || revisionId !== revision || !current.canManageCity || current.cityClosed) return coordinatorForbiddenOutcome();
+        if ([mainBot, botGroup?.bot].some((id) => id !== undefined && !current.bots.some((bot) => bot.id === id)))
+          return { ok: false, error: { code: "not_found", retryable: false, messageKey: "No Agent matches that identifier." } };
+        const { roster, activeBotId } = localState.getSnapshot();
+        const groups = { ...roster.groups };
+        if (botGroup) {
+          const name = botGroup.name.trim();
+          if (name) groups[botGroup.bot] = name;
+          else delete groups[botGroup.bot];
+        }
+        const next = { main: mainBot ?? roster.main, groups };
+        try {
+          await ctx.data.write(CONNECTORS_STORE_TYPE, `roster.${prefsKey(auth.cityDid, auth.me)}`, next);
+        } catch {
+          return { ok: false, error: { code: "external_failed", retryable: true, messageKey: "Couldn’t save Agent settings. Try again." } };
+        }
+        if (disposed || revisionId !== revision) return coordinatorForbiddenOutcome();
+        updateLocal({
+          roster: next,
+          ...(mainBot && !activeBotId && !localState.getSnapshot().activeBotId ? { activeBotId: current.activeBot.id } : {}),
+        });
+      };
+      const pending = rosterWrites.then(save);
+      rosterWrites = pending.then(
+        () => {},
+        () => {},
+      );
+      const failure = await pending;
+      if (failure) return failure;
+    }
     if (input.eventReminders) {
       const { city, me, focus, topic } = input.eventReminders;
       const save = async (): Promise<ActionOutcome<never> | undefined> => {
@@ -2776,6 +2856,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
     const curPrefs = localState.getSnapshot();
     const nextDisabledPlugins = input.disabledPlugins !== undefined ? cleanPluginsList(input.disabledPlugins) : undefined;
+    if (
+      nextDisabledPlugins?.some((p) => (p === "post" || p === "archive") && !snap.disabledPlugins.includes(p)) &&
+      (await draftsActive(auth.me))
+    ) {
+      return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Pause automatic drafts first." } };
+    }
+    if (disposed || state.getSnapshot().me !== auth.me || state.getSnapshot().city !== auth.cityDid) return coordinatorForbiddenOutcome();
     const nextPinnedBots = input.pinnedBots !== undefined ? cleanBotIdList(input.pinnedBots) : undefined;
     const nextBotOrder = input.botOrder !== undefined ? cleanBotIdList(input.botOrder) : undefined;
     const nextHiddenBots =
@@ -3053,6 +3140,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   return {
     sources: { state, searchStatus, calendar },
+    groupChat: groupChats.change,
     learning: learning.change,
     commands,
   };

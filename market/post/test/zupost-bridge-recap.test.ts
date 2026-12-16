@@ -380,3 +380,63 @@ test("two concurrent platforms append to the same note without losing a receipt"
     dev.dispose();
   }
 });
+
+test("an extension must recheck the current personal draft after the editor opens", () => {
+  const postMessage = vi.fn();
+  const target = Object.assign(new EventTarget(), { location: { origin, host: "example.com" }, postMessage });
+  vi.stubGlobal("window", target);
+  const draft = { ...story, id: "recap-" + "a".repeat(32) + "-en", lang: "en" };
+  const grant = { id: draft.id, bot: "writer", source: "rule", revision: "123", received: now };
+  let current: PostSnapshot = { ...snap, drafts: [draft], readyForFill: [grant] };
+  const detach = attachZuPostBridge(
+    () => current,
+    () => () => {},
+    {
+      readFile: async () => undefined,
+      loadTapeQuotes: async () => [],
+      upsertReceipt: async () => ({ noteKey: "unused", receiptCount: 0 }),
+    },
+  );
+  const check = (patch: object = {}) => {
+    target.dispatchEvent(
+      Object.assign(new Event("message"), {
+        origin,
+        source: target,
+        data: {
+          channel: "zupost-city-bridge",
+          direction: "from-extension",
+          type: "ZUPOST_CHECK_DRAFT",
+          reqId: "check",
+          viewerDid,
+          cityDid,
+          draftId: draft.id,
+          revision: "123",
+          ...patch,
+        },
+      }),
+    );
+    return postMessage.mock.lastCall?.[0];
+  };
+  try {
+    expect(check()).toMatchObject({
+      ok: true,
+      data: { owner: "me", entityId: "me:" + viewerDid, autoFill: { bot: "writer", revision: "123" } },
+    });
+    for (const patch of [{ revision: "old" }, { cityDid: "other" }, { viewerDid: "other" }, { draftId: "unknown" }])
+      expect(check(patch)).toMatchObject({ ok: false });
+    const initial = current;
+    for (const change of [
+      { drafts: [{ ...draft, withdrawn: true }] },
+      { drafts: [{ ...draft, submitted: true }] },
+      { drafts: [{ ...draft, scheduledAt: now }] },
+      { readyForFill: [] },
+      { revisions: [{ job: "job", base: "123", proposed: draft }] },
+    ]) {
+      current = { ...initial, ...change };
+      expect(check()).toMatchObject({ ok: false });
+      expect(check()).not.toHaveProperty("data");
+    }
+  } finally {
+    detach();
+  }
+});

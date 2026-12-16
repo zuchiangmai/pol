@@ -1025,10 +1025,10 @@ export class AgentStore {
       ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, null, ?, ?, null, '[]', ?, ?)
     `);
     this.listOwnerStmt = this.db.prepare(
-      "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? and (? or bot_id is null) order by updated_at desc, id desc limit ?",
+      "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? and (? or bot_id is null) and coalesce(client_id,'') not glob 'dmr_*' order by updated_at desc, id desc limit ?",
     );
     this.listOwnerBotStmt = this.db.prepare(
-      "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? and bot_id = ? order by updated_at desc, id desc limit ?",
+      "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? and bot_id = ? and coalesce(client_id,'') not glob 'dmr_*' order by updated_at desc, id desc limit ?",
     );
     this.maxSeqStmt = this.db.prepare("select coalesce(max(seq), 0) as m from agent_events where job_id = ?");
     this.insertEventStmt = this.db.prepare("insert into agent_events (job_id, seq, kind, payload_json, at) values (?, ?, ?, ?, ?)");
@@ -1506,6 +1506,11 @@ export class AgentStore {
       const recovered: string[] = [];
       for (const row of rows) {
         if (typeof row.id !== "string") continue;
+        const job = this.getJob(row.id);
+        if (job && this.handoffs.assignments(job).length) {
+          this.updateJob(row.id, { state: "queued", updatedAt: at });
+          continue;
+        }
         recovered.push(row.id);
         this.updateJob(row.id, {
           state: "stopped",

@@ -146,6 +146,41 @@ test("deleting a Bot never leaves an enabled routine or resumes a paused one", a
   dev.dispose();
 });
 
+test("disconnecting Archive or Post and removing the Bot also check for rules enabled on another device", async () => {
+  const dev = start(demos, { me, city, roles: ["coordinator"] });
+  const schedule = "draft-event:0:zh-Hans:-:1";
+  const rule = {
+    id: "rt_a",
+    name: "Drafts",
+    prompt: "*",
+    bot: "pol",
+    owner: me,
+    role: "general",
+    schedule,
+    triggerKind: "schedule",
+    plugins: ["archive", "post"],
+    createdAt: 1,
+    updatedAt: 1,
+    enabled: false,
+  };
+  dev.serve("agent", async (call) => {
+    if (call === "routine-list") return { routines: [{ ...rule }] };
+    if (call === "list") return { jobs: [] };
+    return {};
+  });
+  await dev.settle();
+  const model = dev.model<DemosModel>("demos");
+  const { saveBot, configure } = model.commands;
+  rule.enabled = true;
+  expect((await configure.run({ disabledPlugins: ["archive"] })).ok).toBe(false);
+  expect((await configure.run({ disabledPlugins: ["post"] })).ok).toBe(false);
+  expect((await saveBot.run({ id: "pol", name: "Pol", plugins: ["archive"] })).ok).toBe(false);
+  expect((await saveBot.run({ id: "pol", name: "Pol", remove: true, deviceOnly: true })).ok).toBe(false);
+  rule.enabled = false;
+  expect((await configure.run({ disabledPlugins: ["post"] })).ok).toBe(true);
+  dev.dispose();
+});
+
 test.each(["running", "queued", "waiting_approval"])("a Bot with %s work cannot be removed", async (state) => {
   const dev = start(
     {

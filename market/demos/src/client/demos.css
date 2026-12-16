@@ -2306,6 +2306,28 @@
   padding: 0 4px;
 }
 
+.dm-roster-section .dm-section-label {
+  overflow-wrap: anywhere;
+}
+
+.dm-roster-edit {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.dm-roster-edit code {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.dm-roster-edit label {
+  margin-inline-end: auto;
+  font-size: 14px;
+}
+
 .dm-roster-card-row {
   display: flex;
   align-items: center;
