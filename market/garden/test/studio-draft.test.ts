@@ -43,6 +43,7 @@ test("preview is isolated from the device, and the selected draft contains only 
   expect(preview).toMatchObject({ owner: me, rev: 0 });
   expect(preview.html).toContain('src="data:image/png;base64,AQID"');
   expect(preview.html).toContain("Content-Security-Policy");
+  expect(preview.html).toContain("data-garden-preview-links");
   expect(preview.html).toContain("garden:portfolio:v1");
   expect(preview.html).not.toMatch(/data-edit-id|onerror=|data-garden-studio/);
   expect(model.sources.studio.getSnapshot().rev).toBe(0);
@@ -55,7 +56,7 @@ test("preview is isolated from the device, and the selected draft contains only 
   expect(edited.files.map((f) => f.path).sort()).toEqual(["/assets/portrait.png", "/cover.jpg", "/index.html"]);
   const html = new TextDecoder().decode(edited.files.find((f) => f.path === "/index.html")?.bytes);
   expect(html).toContain("Local correction");
-  expect(html).not.toMatch(/data-edit-id|data-garden-studio|data:image/);
+  expect(html).not.toMatch(/data-edit-id|data-garden-studio|data-garden-preview-links|data:image/);
   expect(edited.files.find((f) => f.path === "/cover.jpg")?.bytes).toEqual(cover.bytes);
   for (const [expectedOwner, expectedRev] of [
     [me, 1],
