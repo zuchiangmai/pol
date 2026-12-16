@@ -109,6 +109,7 @@ export function resolveBotConnectedPlugins(
 
 export interface DemosBot {
   readonly restored?: boolean;
+  readonly preferredApps?: readonly string[];
   readonly id: string;
   readonly name: string;
   readonly icon: string;

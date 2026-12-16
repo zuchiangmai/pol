@@ -352,6 +352,8 @@ const botSchema = s.object({
   role: s.oneOf("general"),
   prompt: s.doc(s.string(4000), "Custom standing instructions for this Agent"),
   plugins: s.array(s.string(64), 32),
+  preferredApps: s.optional(s.doc(s.array(s.string(64), 32), "Saved app choices only. These confer no permission on this device.")),
+  restored: s.optional(s.boolean()),
   updatedAt: s.doc(s.int(), "Last update timestamp in milliseconds"),
   custom: s.optional(s.boolean()),
   pending: s.optional(s.boolean()),
@@ -583,7 +585,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     saveBot: cmd({
-      doc: "Create, edit, delete, or restore a personal Bot on this device. Use deviceOnly for an unmodified built-in Bot.",
+      doc: "Create, edit, delete, or restore a personal Bot. App permissions stay on this device. Use deviceOnly for an unmodified built-in Bot.",
       effect: "write",
       confirm: true,
       args: s.object({

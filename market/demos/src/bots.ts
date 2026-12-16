@@ -166,6 +166,7 @@ export function computeReplaceBotSidebarPatch(params: {
 
 export interface DemosPersonalBotRecord {
   readonly restored?: boolean;
+  readonly preferredApps?: readonly string[];
   readonly id: string;
   readonly name: string;
   readonly icon: string;
@@ -201,6 +202,8 @@ export function projectPersonalBotRoster(
         scope: "self",
         role: "general",
         prompt: override.prompt,
+        ...(override.restored ? { restored: true } : {}),
+        ...(override.preferredApps ? { preferredApps: override.preferredApps } : {}),
         plugins: cleanPluginsList(override.plugins),
         updatedAt: override.updatedAt,
         ...(override.name !== def.name ? { custom: true } : {}),
@@ -223,6 +226,7 @@ export function projectPersonalBotRoster(
       prompt: ext.prompt,
       plugins: cleanPluginsList(ext.plugins),
       ...(ext.restored ? { restored: true } : {}),
+      ...(ext.preferredApps ? { preferredApps: ext.preferredApps } : {}),
       updatedAt: ext.updatedAt,
       custom: true,
     });

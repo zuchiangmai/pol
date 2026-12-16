@@ -29,8 +29,12 @@ function limit(value: string | undefined, count: number) {
     : undefined;
 }
 
+export function recentProjectJobs(project: StudyProject) {
+  return [...new Set(project.jobs)].slice(-4).reverse();
+}
+
 export async function projectContext(project: StudyProject, sources: ProjectSources): Promise<string> {
-  const recent = [...new Set(project.jobs)].slice(-4).reverse();
+  const recent = recentProjectJobs(project);
   const tasks = await Promise.all(
     recent.map(async (job) => {
       if (!sources.readable(job)) return "unknown";

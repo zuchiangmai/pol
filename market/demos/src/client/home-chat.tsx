@@ -1,4 +1,4 @@
-import { type AppCommandSummary, RECAP_BOT, recapDelay } from "@pol/app-kit";
+import { type AppCommandSummary, draftSchedule, RECAP_BOT, recapDelay } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { FieldDescription } from "@pol/zu";
@@ -31,6 +31,7 @@ import { BotAvatar } from "./bot-avatar.tsx";
 import { ChatFind } from "./chat-find.tsx";
 import { HomeComposer } from "./composer.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
+import type { ToggleDrafts } from "./event-drafts.tsx";
 import { type HomeContext, ReminderOptions } from "./event-home.tsx";
 import { chatTime, EventMessage, type MaterialAction, materialRequest } from "./event-message.tsx";
 import { chatWithEvents, deliverEvent, type EventNotice, type EventRow, linkedMessage } from "./event-rules.ts";
@@ -600,7 +601,9 @@ interface HomeChatStageProps {
   readonly answer: DemosFace["answer"];
   readonly resume: DemosFace["resume"];
   readonly steer: DemosFace["steer"];
+  readonly learning?: DemosFace["learning"];
   readonly saveRoutine: DemosFace["saveRoutine"];
+  readonly toggleDrafts: ToggleDrafts;
   readonly runRoutine: DemosFace["runRoutine"];
   readonly handoffBot: DemosFace["handoffBot"];
   readonly onOpenHandoff: (target: HandoffTarget) => void;
@@ -630,7 +633,9 @@ export function HomeChatStage({
   answer,
   resume,
   steer,
+  learning,
   saveRoutine,
+  toggleDrafts,
   runRoutine,
   handoffBot,
   onOpenHandoff,
@@ -1134,7 +1139,7 @@ export function HomeChatStage({
 
                 if (turn.kind === "routine_card") {
                   const liveRt = snap.routines.find((r) => r.id === turn.routineId);
-                  if (recapDelay(turn.schedule) !== undefined) return null;
+                  if (recapDelay(turn.schedule) !== undefined || draftSchedule(liveRt?.schedule ?? turn.schedule)) return null;
                   const currentEnabled = liveRt ? liveRt.enabled : turn.enabled;
                   const subtitle = formatRoutineSubtitle(liveRt ?? turn, t);
                   return (
@@ -1455,6 +1460,7 @@ export function HomeChatStage({
       ) : null}
       {!snap.cityClosed ? (
         <HomeComposer
+          toggleDrafts={toggleDrafts}
           gardenDraft={gardenDraft}
           fromGarden={fromGarden}
           context={context}
@@ -1469,6 +1475,7 @@ export function HomeChatStage({
           dispatch={dispatch}
           answer={answer}
           steer={steer}
+          learning={learning}
           resume={resume}
           handoffBot={handoffBot}
           stop={stop}

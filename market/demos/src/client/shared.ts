@@ -1,4 +1,4 @@
-import { presentationFile, presentationLabel, recapArticles, recapDelay, recapSource } from "@pol/app-kit";
+import { draftSchedule, presentationFile, presentationLabel, recapArticles, recapDelay, recapSource } from "@pol/app-kit";
 import type { BoundCommands, FactoryProps, Source } from "@pol/ui";
 import type { CalendarEntry } from "../event-calendar.ts";
 import type {
@@ -228,6 +228,8 @@ export function formatRoutineSubtitle(
     return routine.eventType ?? t("Event");
   }
   const sched = routine.schedule ?? "";
+  const drafts = draftSchedule(sched);
+  if (drafts) return t("After {minutes} min · Up to {limit} drafts", { minutes: drafts.delay, limit: drafts.limit });
   const delay = recapDelay(sched);
   if (delay !== undefined) return delay === 0 ? t("At Event End") : t("{minutes} min after", { minutes: delay });
   if (sched.startsWith("daily:")) return `${t("Daily")} ${sched.slice(6)}`;

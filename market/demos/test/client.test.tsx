@@ -9,6 +9,7 @@ import { framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
 import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
+import type { ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -18,6 +19,7 @@ import { readBrowserFileAttachment } from "../src/client/page.tsx";
 import { PaperCanvasPane } from "../src/client/paper-canvas.tsx";
 import * as demosApp from "../src/index.ts";
 import { type DemosDeliverable, type DemosModel, deliverableToCleanArticleText, deliverableToMarkdown } from "../src/model.ts";
+import { eventDraftRequest } from "../src/writing-skill.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -3200,3 +3202,121 @@ test("offline notes remain accessible by command and stay out of the personal dr
   await app.dispose();
   device.dispose();
 });
+
+test("event drafts require a direct request, never a quote, a question, a denial, or a compound instruction", () => {
+  expect(eventDraftRequest("請你開啟活動自動成稿。")).toBe(true);
+  expect(eventDraftRequest("请恢复活动自动成稿")).toBe(true);
+  expect(eventDraftRequest("Please pause automatic event drafts.")).toBe(false);
+  expect(eventDraftRequest("暫停活動自動成稿")).toBe(false);
+  for (const message of [
+    "别开启活动自动成稿",
+    "不要暂停活动自动成稿",
+    "“暂停活动自动成稿”",
+    "怎么开启活动自动成稿？",
+    "开启活动自动成稿，然后发布",
+    "Do not resume automatic event drafts.",
+    "Pause automatic event drafts?",
+  ]) {
+    expect(eventDraftRequest(message)).toBeUndefined();
+  }
+});
+
+test("only an explicit private request opens the event draft skill, and every activation needs a matching preview", async () => {
+  await applyLanguages(["en"]);
+  let rule: ValueMap | undefined;
+  const steps: string[] = [];
+  const calls: string[] = [];
+  const device = start(demosApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada"],
+    now: NOW,
+    services: {
+      agent: async (call, input) => {
+        calls.push(call);
+        if (call === "state") return { key: "ok" };
+        if (call === "bots-status") return { bots: [] };
+        if (call === "list") return { jobs: [] };
+        if (call === "memory-list") return { memories: [] };
+        if (call === "routine-list") return { routines: rule ? [rule] : [] };
+        if (call === "routine-save") {
+          steps.push(input.enabled ? "enable" : "pause");
+          rule = { ...input, id: "event-rule", triggerKind: "schedule", createdAt: NOW, updatedAt: NOW + steps.length };
+          return { routine: rule };
+        }
+        if (call === "routine-run") {
+          steps.push("preview");
+          return { skipped: true, state: "done", reason: "waiting" };
+        }
+        return {};
+      },
+    },
+  });
+  seedCoordinatorRole(device);
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  const ctx = new Context();
+  root = ctx;
+  await ctx.use(ViewService);
+  await ctx.use(renderer);
+  await ctx.use(locale);
+  const frame = await framed(ctx);
+  await ctx.use(client);
+  await ctx.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  await vi.waitFor(() => expect(hasMainEntry(ctx, "demos")).toBe(true));
+  frame.open("demos");
+  const { box } = frame;
+  const drawer = () => box.querySelector<HTMLButtonElement>(".dm-agent-capsule")?.click();
+  const enter = async (text: string) => {
+    await typeRequest(box, text);
+    box.querySelector<HTMLButtonElement>(".dm-send-btn")?.click();
+  };
+  const action = (label: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((button) => button.textContent === label);
+  const toggle = () => box.querySelector<HTMLButtonElement>('[data-routine-id="event-rule"] [role="switch"]');
+  await vi.waitFor(() => expect(box.querySelector(".dm-agent-capsule")).not.toBeNull());
+  drawer();
+  await vi.waitFor(() => expect(box.querySelector(".dm-drawer")).not.toBeNull());
+  expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Event Drafts");
+  expect(box.querySelector("[data-event-drafts]")).toBeNull();
+  drawer();
+  await enter("开启活动自动成稿");
+  await vi.waitFor(() => expect(action("Preview")).toBeDefined());
+  expect(steps).toEqual([]);
+  expect(action("Enable")).toBeUndefined();
+  action("Preview")?.click();
+  await vi.waitFor(() => expect(action("Enable")).toBeDefined());
+  expect(steps).toEqual(["pause", "preview"]);
+  expect(rule).toMatchObject({ enabled: false, bot: "pol", plugins: ["archive", "post"] });
+  const title = document.querySelector<HTMLInputElement>('[aria-label="Event title contains"]');
+  if (!title) throw new Error("Expected a title filter");
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(title, "Workshop");
+  title.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect(action("Enable")).toBeUndefined());
+  action("Preview")?.click();
+  await vi.waitFor(() => expect(action("Enable")).toBeDefined());
+  action("Enable")?.click();
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+  expect(steps).toEqual(["pause", "preview", "pause", "preview", "enable"]);
+  expect(rule).toMatchObject({ enabled: true, prompt: "Workshop", schedule: "draft-event:30:zh-Hans:-:1" });
+  drawer();
+  await vi.waitFor(() => expect(toggle()?.getAttribute("aria-checked")).toBe("true"));
+  expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("draft-event:");
+  toggle()?.click();
+  await vi.waitFor(() => expect(toggle()?.getAttribute("aria-checked")).toBe("false"));
+  expect(rule).toMatchObject({ enabled: false, prompt: "Workshop", schedule: "draft-event:30:zh-Hans:-:1" });
+  drawer();
+  await enter("Resume automatic event drafts.");
+  await vi.waitFor(() => expect(action("Preview")).toBeDefined());
+  expect(action("Enable")).toBeUndefined();
+  action("Preview")?.click();
+  await vi.waitFor(() => expect(action("Enable")).toBeDefined());
+  action("Enable")?.click();
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+  await enter("暂停活动自动成稿");
+  await vi.waitFor(() => expect(rule?.enabled).toBe(false));
+  expect(steps.slice(-5)).toEqual(["pause", "pause", "preview", "enable", "pause"]);
+  expect(calls).not.toContain("start");
+  device.dispose();
+}, 20000);
