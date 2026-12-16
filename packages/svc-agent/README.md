@@ -66,7 +66,7 @@ Coordinators manage city memory with `memory-list`, `memory-save` and `memory-de
 
 ### Cloud computers on demand
 
-Chat, plugin reads, drafts and approved writes run on the host and never start a cloud computer. A job borrows one the first time it calls `sandbox_run`, without internet access, and keeps it until the job ends. While the job waits for approval, or after 60 seconds without a command, the host saves the workspace as a checkpoint and returns the computer. If the job needs one again, it borrows a fresh computer and restores the checkpoint. `sandboxWarmStandby` keeps that many spare computers ready after the first borrow, one by default.
+Chat, plugin reads, drafts and approved writes run on the host and never start a cloud computer. A job borrows one the first time it calls `sandbox_run`, without internet access, and keeps it until the job ends. While the job waits for approval, or after 60 seconds without a command, the host saves the workspace as a checkpoint and returns the computer. If the job needs one again, it borrows a fresh computer and restores the checkpoint. `sandboxWarmStandby` keeps that many spare computers ready, one by default: when an exe.dev token is set the host warms them as it starts and tops them up after each borrow.
 
 The payer of the job pays for each started second a computer was held, at `sandboxMicrosPerSecond` (30 µ$ by default). These charges go to the AI budget as service `sandbox`, beside model, image and transcription costs, and show in the monthly audit.
 

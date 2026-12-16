@@ -496,6 +496,7 @@ test("PolLoader hot-updates svc-agent sandboxEgress across undefined, integratio
     keyEnv: "POL_NONE_AI",
     exeBase: "https://exe.example",
     exeTokenEnv: "POL_NONE_EXE",
+    sandboxWarmStandby: 0,
   };
 
   const runJobAndWait = async (ask: string): Promise<void> => {
