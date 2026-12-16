@@ -509,7 +509,7 @@ const longTalk = Array.from({ length: 601 }, (_, i) => ({
 }));
 
 describe("whole-session venue manuscripts", () => {
-  test("alignment and both writing tasks see the final question, preserve the payer, and reuse paid work", async () => {
+  test("alignment and the long note see the final question, preserve the payer, and reuse paid work", async () => {
     const h = await createVenueHarness();
     const ledger = h.root.quota.city.ai;
     if (!ledger) throw new Error("Missing AI ledger");
@@ -524,9 +524,7 @@ describe("whole-session venue manuscripts", () => {
                 { t: 3_000_000, page: 2 },
               ],
             }
-          : req.billing?.purpose === "deck_article"
-            ? { sections: [{ slide: 1, t: 0, paragraphs: [{ t: 0, text: "The proposal in pictures." }] }] }
-            : { lead: "The vote", text: "# A full account\n\n[00:00] The garden proposal." };
+          : { lead: "The vote", text: "# A full account\n\n[00:00] The garden proposal." };
       return { text: JSON.stringify(answer), cut: false, model: "model", provider: "test", tokens: 1 };
     });
     const composer = createDefaultVenueComposer(hub);
@@ -543,11 +541,11 @@ describe("whole-session venue manuscripts", () => {
       height: 900,
     }));
     const flips = await composer.alignSlides(photos, longTalk, 3_610_000, 0, work);
-    const article = await composer.composeDeckArticle(photos, flips, longTalk, { work });
+    expect(flips.at(-1)?.page).toBe(2);
     const input = { title: "Garden", spaceName: "Hall", segs: longTalk, work };
     const note = await composer.composeLongNote(input);
     const calls = chat.mock.calls.map(([req]) => req);
-    for (const purpose of ["align_slides", "deck_article", "summary"]) {
+    for (const purpose of ["align_slides", "summary"]) {
       const requests = calls.filter((req) => req.billing?.purpose === purpose);
       expect(requests.length).toBeGreaterThan(0);
       expect(requests.length).toBeLessThanOrEqual(4);
@@ -561,12 +559,8 @@ describe("whole-session venue manuscripts", () => {
       expect(evidence.includes("the final ballot decide")).toBe(true);
       if (purpose !== "align_slides") expect(evidence.includes("Speaker 2")).toBe(true);
     }
-    expect(article[0]?.paragraphs[0]?.text).toBe("The proposal in pictures.");
-    expect(article.at(-1)?.slide).toBe(2);
-    expect(article.at(-1)?.paragraphs.at(-1)?.text).toContain("the final ballot decide");
     expect(note.lead).toBe("The vote");
     expect(note.text).toContain("A full account");
-    expect(note.text).not.toContain("proposal in pictures");
     expect(await composer.composeLongNote(input)).toEqual(note);
     expect(chat).toHaveBeenCalledTimes(calls.length);
   });
@@ -822,12 +816,12 @@ describe("venue workflow billing", () => {
         .history(h.cityDid)
         .items.map((row) => row.purpose)
         .sort(),
-    ).toEqual(["align_events", "align_slides", "deck_article", "summary"]);
+    ).toEqual(["align_events", "align_slides", "summary"]);
     expect(ai.history(h.resident.did).items).toEqual(personal);
     expect(ai.history(h.coordinator.did).items).toEqual([]);
     expect(ai.history(h.curator.did).items).toEqual([]);
-    expect(chatCalls()).toBe(9);
-    expect(ai.totals()).toEqual({ spent: 128, pending: 0, held: 0, used: 128 });
+    expect(chatCalls()).toBe(8);
+    expect(ai.totals()).toEqual({ spent: 116, pending: 0, held: 0, used: 116 });
   });
 
   test("an interrupted accepted job is never resubmitted by replay or reassigned to a new requester", async () => {
@@ -1514,23 +1508,10 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     }
 
     const cityStore = h.root.records.storage.existing(h.cityDid);
-    const articleHeaders = cityStore?.select({ type: DeckArticles.type, to: h.cityDid }) ?? [];
-    expect(articleHeaders.length).toBeGreaterThanOrEqual(1);
-    const firstArtKey = articleHeaders[0]?.header.key ?? "";
-    const artRec = h.readActiveCityRecord(DeckArticles.type, firstArtKey);
-    expect(DeckArticles.fits(artRec?.body)).toBe(true);
-    if (DeckArticles.fits(artRec?.body)) {
-      expect(artRec.body.deck).toBe(deckRef);
-      const artJsonBytes = await h.readHeldBlob(artRec.body.file);
-      const parsedArt = JSON.parse(new TextDecoder().decode(artJsonBytes ?? new Uint8Array())) as {
-        sections?: unknown[];
-      };
-      expect(Array.isArray(parsedArt.sections)).toBe(true);
-      expect(parsedArt.sections?.length).toBeGreaterThanOrEqual(1);
-    }
+    expect(cityStore?.select({ type: DeckArticles.type, to: h.cityDid }) ?? []).toEqual([]);
 
     let editStatus = "";
-    const compose = vi.spyOn(composer, "composeDeckArticle").mockImplementationOnce(async () => {
+    const compose = vi.spyOn(composer, "alignSlides").mockImplementationOnce(async () => {
       editStatus = await h.deliverSigned(h.coordinator, "arc/edit", deckRef, { title: "Reviewed illustrated article", body: "Final copy" });
       return [];
     });
@@ -1561,7 +1542,7 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     expect(compose).toHaveBeenCalledTimes(1);
     expect(editStatus).toBe("ok");
     expect(h.readActiveCityRecord(DeckMaterials.type, expectedDeckKey)).toEqual(deckRec);
-    expect(h.readActiveCityRecord(DeckArticles.type, firstArtKey)).toEqual(artRec);
+    expect(cityStore?.select({ type: DeckArticles.type, to: h.cityDid }) ?? []).toEqual([]);
     expect(h.engine.store.getWindow(win0?.windowId ?? "")?.photoCids).toEqual(withPhotosWin?.photoCids);
   });
 
@@ -2216,7 +2197,7 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     expect(deckRec?.body.from).toEqual([takeRef, reelRef, photoRef]);
 
     expect(chatPrompts.some((p) => p.includes("Title: Zuzalu Architecture Workshop") && p.includes("Zuzalu, ZuTalk, Cordis"))).toBe(true);
-    expect(chatPrompts.some((p) => p.includes("Page turns:") && p.includes("Zuzalu, ZuTalk, Cordis"))).toBe(true);
+    expect(chatPrompts.some((p) => p.includes("Page turns:"))).toBe(false);
 
     customEngine.dispose();
   });

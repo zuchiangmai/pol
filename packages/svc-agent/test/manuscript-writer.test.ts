@@ -1931,6 +1931,71 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(calls).toHaveLength(3);
   });
 
+  test("a sealed venue session without a placeholder article is ready for recap and gets both editions", async () => {
+    const { dir, CITY, RESIDENT, storage, now, put, advance, citySigner, openStore } = await signedCity();
+    const start = now();
+    const speech = writeRawBlob(
+      dir,
+      transcriptBytes({ segs: [{ t: 0, d: 60_000, sp: "1", text: "Today we will talk about how to breathe." }] }),
+    );
+    const audio = writeRawBlob(dir, SAMPLE_M4A);
+    const pic = writeRawBlob(dir, SAMPLE_PNG);
+    await put("ev/event", "breath", { title: "Breathing", start, end: start + 60_000, place: "Hall", about: "Breathing" });
+    const event = `${RESIDENT}~breath`;
+    await citySigner.putRecord("tape/take", "venue-take-w1", {
+      event,
+      title: "Breathing",
+      start,
+      end: start + 60_000,
+      text: { file: speech.cid, size: speech.size },
+      parts: [{ n: 0, t0: 0, dur: 60_000, file: audio.cid, size: audio.size, mime: "audio/mp4", lv: "12" }],
+    });
+    await citySigner.putRecord("arc/deck", "venue-deck-w1", {
+      title: "Breathing",
+      pages: 1,
+      files: [{ ...pic, type: "image/png" }],
+      take: `${CITY}~venue-take-w1`,
+      event,
+      from: [`${CITY}~venue-take-w1`],
+    });
+    await citySigner.putRecord("arc/flip", `${CITY}~venue-deck-w1`, { flips: [{ t: 0, page: 1 }], end: 60_000, src: "auto" });
+    advance(120_000);
+
+    const opts = { city: CITY, storage, now: now(), is: (who: string | undefined) => who === RESIDENT };
+    const page = await eventMaterials(opts, { missingOnly: true });
+    expect(page.items).toEqual([expect.objectContaining({ title: "Breathing", ready: true, article: "missing" })]);
+    expect(page.items[0]?.session).toBeTruthy();
+
+    const english = "# Breathing\n\nIntroduction.\n\n## Practice @00:00 #1\n\n[00:00] Today we will talk about how to breathe.";
+    const chinese = "# 呼吸\n\n导言。\n\n## 练习 @00:00 #1\n\n[00:00] 我们今天谈谈如何呼吸。";
+    const calls: string[] = [];
+    const store = openStore();
+    const writer = new ManuscriptWriterScheduler({
+      city: CITY,
+      storage,
+      citySigner,
+      store,
+      keepBlob: (bytes: Uint8Array) => writeRawBlob(dir, bytes),
+      hasModelBackend: () => true,
+      is: (asker: string | undefined, who: string) => who === "anyone" || asker === RESIDENT,
+      now,
+      callModel: async (_messages, _max, purpose) => {
+        calls.push(purpose);
+        return { text: purpose === "translation" ? chinese : english, cut: false, tokens: 50 };
+      },
+    });
+    onTestFinished(() => writer.dispose());
+    expect(await writer.runOnce()).toBe(1);
+    expect(calls).toEqual(["writing", "verification", "translation"]);
+    const langs = (storage.existing(CITY)?.select({ type: "arc/article", to: CITY }) ?? []).map((record) => {
+      const data = record.header.body && storage.existing(CITY)?.getBody(record.header.body);
+      const body = data ? decode(data) : undefined;
+      return body && typeof body === "object" && "lang" in body ? String(body.lang) : "?";
+    });
+    expect(langs.sort()).toEqual(["en", "zh-Hans"]);
+    expect(await writer.runOnce()).toBe(0);
+  });
+
   test.each(["mine", "hide", "drop"])("skips a synthetic recording with a %s mark until its owner reopens it", async (to) => {
     const fixture = await lectureFixture();
     const ref = `${fixture.RESIDENT}~tape-take-long`;
