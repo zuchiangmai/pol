@@ -40,7 +40,7 @@ const review = {
   }),
 };
 
-async function run(answers: Partial<AgentChatAnswer>[], privateModel = true, selected = false) {
+async function run(answers: Partial<AgentChatAnswer>[], privateModel = true, selected = false, retry?: { ask: string; say?: boolean }) {
   const root = mkdtempSync(join(tmpdir(), "garden-complete-"));
   const store = new AgentStore(agentDbPath(root));
   const vm = createPiVm(join(root, "vm"));
@@ -103,7 +103,8 @@ async function run(answers: Partial<AgentChatAnswer>[], privateModel = true, sel
           { name: "Selected-Garden.json", mime: "application/json", text: '[{"name":"Selected-Garden.html","path":"/index.html"}]' },
         ]
       : [];
-    const { job } = runner.start(asker, {
+    if (retry) attachments.push({ name: "bio.txt", mime: "text/plain", text: "Verified work" });
+    const input = {
       bot,
       ask,
       attachments,
@@ -111,8 +112,34 @@ async function run(answers: Partial<AgentChatAnswer>[], privateModel = true, sel
       continueBot: true,
       uses: ["blobs", "vision"],
       plugins: ["garden"],
-    });
+    };
+    const lost = retry ? vi.spyOn(sandbox, "exportWorkspace").mockResolvedValue(new Uint8Array()) : undefined;
+    const { job } = runner.start(asker, input);
     await runner.drain();
+    if (retry) {
+      lost?.mockRestore();
+      const prior = store.getJob(job);
+      expect(prior).toMatchObject({ state: "stopped", deliverables: [] });
+      expect(prior?.checkpoints.length).toBeGreaterThan(0);
+      for (const checkpoint of prior?.checkpoints ?? []) {
+        expect(store.getCheckpointState(job, checkpoint.seq)?.workspaceUnavailable).toBe(true);
+      }
+      const history = store.eventsAfter(job, 0);
+      await sandbox.closeSession?.(job);
+      requests.length = 0;
+      const next = retry.say ? runner.say(asker, job, retry.ask) : runner.start(asker, { ...input, ask: retry.ask });
+      expect(next.job).toBe(job);
+      await runner.drain();
+      if (retry.ask !== ask) {
+        expect(store.getJob(next.job)?.state).toBe("failed");
+        runner.start(asker, { ...input, ask: retry.ask });
+        await runner.drain();
+      }
+      expect(store.eventsAfter(job, 0).slice(0, history.length)).toEqual(history);
+      if (store.getJob(job)?.state === "done") {
+        expect(store.getJob(job)?.conversationId).not.toBe(prior?.conversationId);
+      }
+    }
     return { task: store.getJob(job), events: store.eventsAfter(job, 0), requests };
   } finally {
     route.mockRestore();
@@ -187,4 +214,31 @@ test("a selected revision returned for changes continues into a fresh review and
   expect(requests[3]?.messages.some((m) => m.role === "system" && m.content.includes("no delivery receipt"))).toBe(true);
   expect(JSON.stringify(requests[4]?.messages)).not.toContain("Footer wraps on mobile.");
   expect(requests[4]?.messages[1]?.images).toHaveLength(2);
+});
+
+const interrupted = [design, { text: "Discarded composition" }, early, early, early];
+
+test.each([false, true])("a repeated private Garden commission starts fresh from the original inputs (say=%s)", async (say) => {
+  const read = call("read", { path: "inputs/bio.txt" });
+  const { requests, task } = await run(
+    [...interrupted, read, design, { text: "New design" }, deliver, review, { text: "Ready." }],
+    true,
+    false,
+    { ask, say },
+  );
+  expect(task?.state, task?.error).toBe("done");
+  expect(task?.deliverables).toHaveLength(1);
+  expect(requests[0]?.messages.filter((m) => m.role === "user").map((m) => m.content)).toEqual([ask]);
+  expect(requests[1]?.messages.some((m) => m.role === "tool" && m.content.includes("Verified work"))).toBe(true);
+  expect(JSON.stringify(requests)).not.toContain("Discarded composition");
+  expect(requests.find((req) => req.slot === "vision")?.messages[1]?.images).toHaveLength(2);
+});
+
+test.each([
+  { privateModel: true, prompt: "Revise the previous layout" },
+  { privateModel: false, prompt: ask },
+])("a lost workspace still blocks $prompt with privateModel=$privateModel", async ({ privateModel, prompt }) => {
+  const { requests, task } = await run([...interrupted], privateModel, false, { ask: prompt });
+  expect(task).toMatchObject({ state: "failed", error: expect.stringMatching(/workspace/i) });
+  expect(requests).toHaveLength(0);
 });

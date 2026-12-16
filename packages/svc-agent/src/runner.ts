@@ -290,6 +290,7 @@ interface QueuedSteerItem {
 interface QueuedTurn {
   assigned?: boolean;
   readonly admittedSocket?: number;
+  readonly repeatedCommission?: boolean;
   readonly review?: ReturnType<typeof reviewCommand>;
   context?: TurnContext;
   directOwnerTurn?: boolean;
@@ -310,6 +311,7 @@ interface ActiveTurn {
   garden?: GardenTurn;
   previewSocket?: number;
   heldWorkspace?: SandboxBackend;
+  restoreFromInputs?: boolean;
   memoryQueries?: Map<string, Record<string, unknown>>;
   readonly source: QueuedTurn;
   readonly jobId: string;
@@ -2543,6 +2545,15 @@ export class AgentRunner {
     }
   }
 
+  private canRepeatCommission(job: AgentJobRow, ask: string): boolean {
+    if (job.state !== "failed" && job.state !== "stopped") return false;
+    if (job.model !== previewResponseModel || job.deliverables.length || !job.checkpoints.length) return false;
+    const first = this.store.eventsAfter(job.id, 0)[0];
+    if (first?.kind !== "user" || first.seq !== 1 || asObject(JSON.parse(first.data))?.text !== ask) return false;
+    const inputs = this.attachments.listFiles(job.id).filter((file) => file.startsWith("inputs/"));
+    return inputs.length > 0 && !inputs.some((file) => file.startsWith("inputs/Selected-Garden."));
+  }
+
   private async prepareJobSandbox(
     job: AgentJobRow,
     turn: ActiveTurn,
@@ -2566,7 +2577,12 @@ export class AgentRunner {
       await this.importSandboxWorkspace(sandbox, job, bootstrap.branchArchive, timeoutMs, signal, undefined);
       importedArchive = true;
     } else if (!hasLive) {
-      const resolved = this.resolveSavedWorkspace(job);
+      turn.restoreFromInputs =
+        turn.source.admittedSocket !== undefined &&
+        turn.source.repeatedCommission === true &&
+        !bootstrap?.forkSource &&
+        job.checkpoints.every((entry) => this.store.getCheckpointState(job.id, entry.seq)?.workspaceUnavailable === true);
+      const resolved = turn.restoreFromInputs ? undefined : this.resolveSavedWorkspace(job);
       if (resolved) {
         fallbackFork = resolved.fallbackFork;
         await this.importSandboxWorkspace(sandbox, job, resolved.archive, timeoutMs, signal, undefined);
@@ -2859,6 +2875,7 @@ export class AgentRunner {
     foreground: boolean,
     forkSource?: { readonly conversationId: number; readonly entryId: number },
     changedMaterials?: string,
+    restoreFromInputs = false,
   ): Promise<Conversation> {
     const slot = parseSlot(job.slot);
     const allowedPol = this.allowedPolToolsForJob(job);
@@ -2868,7 +2885,7 @@ export class AgentRunner {
     const maxTurns = job.maxSteps ?? readLive(this.limits.maxSteps);
     const thinkingLevel = job.think ? ("high" as const) : ("minimal" as const);
     let resolvedFork = changedMaterials ? undefined : (forkSource ?? this.pendingBootstraps.get(job.id)?.forkSource);
-    if (!resolvedFork && !changedMaterials && job.conversationId === undefined) {
+    if (!resolvedFork && !changedMaterials && !restoreFromInputs && job.conversationId === undefined) {
       const selectedSeq = this.store.selectedWorkspace(job.id) ?? job.checkpoints.at(-1)?.seq;
       const snap = selectedSeq !== undefined ? this.store.getCheckpointState(job.id, selectedSeq) : undefined;
       if (snap?.conversationId !== undefined && snap.entryId !== undefined) {
@@ -2891,7 +2908,7 @@ export class AgentRunner {
       meta.foreground = foreground;
     };
 
-    if (job.conversationId !== undefined && !resolvedFork) {
+    if (job.conversationId !== undefined && !resolvedFork && !restoreFromInputs) {
       const existing = await harness.conversation(job.conversationId as ConversationId, BACKGROUND_CONTEXT);
       if (existing) {
         this.convToJob.set(Number(existing.id), job.id);
@@ -3450,7 +3467,7 @@ export class AgentRunner {
         jobId: homeJob.id,
         payer: asker,
         prompt: ask,
-        ...(admittedSocket !== undefined ? { admittedSocket } : {}),
+        ...(admittedSocket !== undefined ? { admittedSocket, repeatedCommission: this.canRepeatCommission(homeJob, ask) } : {}),
         review,
         directOwnerTurn,
         context,
@@ -3742,7 +3759,7 @@ export class AgentRunner {
       jobId: job.id,
       payer: asker,
       prompt: resumeSeq !== undefined ? job.ask : parsedInput.text,
-      ...(admittedSocket !== undefined ? { admittedSocket } : {}),
+      ...(admittedSocket !== undefined ? { admittedSocket, repeatedCommission: this.canRepeatCommission(job, parsedInput.text) } : {}),
       review: opts?.attachments?.length ? undefined : reviewCommand(message),
       directOwnerTurn: !opts?.delegated && resumeSeq === undefined,
       context,
@@ -4714,7 +4731,14 @@ export class AgentRunner {
       if (latestJob.plugins?.includes("garden")) {
         activeTurn.garden = beginGardenTurn(item.prompt, this.pendingBootstraps.get(job.id)?.turnAttachments);
       }
-      let conv = await this.ensureJobConversation(harness, latestJob, foreground, prepRes.fallbackFork, changedMaterials);
+      let conv = await this.ensureJobConversation(
+        harness,
+        latestJob,
+        foreground,
+        prepRes.fallbackFork,
+        changedMaterials,
+        activeTurn.restoreFromInputs,
+      );
       activeTurn.conv = conv;
       const ctx = withAbortSignal(activeTurn.controller.signal, BACKGROUND_CONTEXT);
       let observation: Awaited<ReturnType<Harness["observeConversation"]>> | undefined;
