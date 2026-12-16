@@ -84,6 +84,18 @@ Coordinators schedule checks with `routine-save` on bot `city-default`. Before e
 
 From the terminal, `pol host-agent items --scope city` lists the items, and `pol host-agent item --item <id> --action claim --version <n>` claims one. Then `pol host-agent start --scope city --item <id> --ask <prompt> --trace` drafts it. In Demos, the 「城邦」 view shows the one item to handle first, with 现在做, 稍后提醒 and 不用了.
 
+### Code Mode and helpers
+
+Both are off by default. Set `codeMode` to give the assistant a `run_code` tool. It runs a short JavaScript program in an in-process QuickJS-WASM isolate. The program can call only the tools whose effect is `read`, as `await tools.<name>(args)`. Each call still goes through the same policy checks as a direct call. The isolate has no network, files, process or environment. It is stopped after `codeModeTimeoutMs` (5 seconds by default) or at 32 MiB of memory. A question that joins several plugins takes one step and borrows no cloud computer.
+
+Set `subagents` to give the assistant a `subagents` tool. It hands one to three self-contained briefs to helpers that have no tools and no memory. `parallel` runs them side by side. `chain` runs them in order and passes each helper the previous answer. Each helper is a child row in `jobs` with `parent_job_id` and `batch_id`. It is billed to the parent job and is left out of `list`, boot recovery and the coordinator work list. If the parent stops or the host restarts mid-batch, running the same call again, or calling `recover` with the batch id, returns the finished answers. Helpers that did not finish are marked aborted. Nothing is run or billed again.
+
+### Sandbox benchmark and eval
+
+`flySpritesSandbox` is a `SandboxBackend` on the Fly Sprites REST API. It creates one Sprite per session, sets a deny-all network policy before running code, and deletes the Sprite on close. `node scripts/sandbox-bench.ts --rounds 3 --out report.md` runs the same draft workload on exe.dev (when `EXE_TOKEN` is set), Fly Sprites (when `SPRITES_TOKEN` is set) and a local process baseline. It measures the first command, a warm borrow, end-to-end time and cost per draft. Cost is held seconds times `--exe-rate` or `--sprites-rate` in µ$/s, not an invoice. A backend without a token is listed as not measured.
+
+`node scripts/agent-eval/live.ts` runs 12 community cases: recaps with citations, memory recall and updates, staying quiet, and joining plugins. It scores invented citations, needless cloud computers, memory updates, unwanted actions and missed sources. Without `--live` it plays reference scripts, which checks the scoring. With `--live` and `POL_EVAL_BASE`, `POL_EVAL_MODEL` and `POL_EVAL_KEY` it calls a real model and prints pass rates, tokens and cost.
+
 ## Private Garden preview
 
 Only the host with the exact site origin `https://polis.exe.xyz` can use this opt-in transport. Reserve up to three new personal Bots for one consenting test coordinator. Turn off Web Search, connect Garden and start each draft in the normal Assistant UI. An operator must have an active connection to that tester's private model worker. Never put a Codex login or token on the host.

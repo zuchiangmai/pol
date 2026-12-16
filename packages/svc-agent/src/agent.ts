@@ -6,6 +6,7 @@ import { agentInputProblem, description, type WorkItemAction, type WorkItemState
 import type { Services, Storage } from "@pol/host";
 import type {} from "@pol/host/quota";
 import {
+  type AiBilling,
   type AiBudget,
   asArray,
   asObject,
@@ -49,6 +50,7 @@ import {
   validateCityPassCan,
   verifyLiveCityPass,
 } from "./city-pass.ts";
+import { CodeModeTools } from "./code-mode.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { isArticleOpening } from "./editorial-preferences.ts";
 import { AiSdkEngine } from "./engine.ts";
@@ -79,6 +81,7 @@ import { DEFAULT_SANDBOX_EGRESS, normalizeEgressAllowlist } from "./sandbox-egre
 import { ASSISTANT_SKILLS, type AssistantSkill, systemPrompt } from "./soul.ts";
 import { type AgentMemoryRow, type AgentRoutineRow, AgentStore, agentDbPath } from "./store.ts";
 import { studyScope } from "./study.ts";
+import { SubagentTools } from "./subagents.ts";
 import {
   createBuiltinTools,
   type IllustrationPicture,
@@ -175,6 +178,9 @@ export interface Config {
   readonly notifyWebhook: Volatile<string>;
   readonly notifyQuietHours: Volatile<string>;
   readonly notifyTimezone: Volatile<string>;
+  readonly codeMode: Volatile<boolean>;
+  readonly codeModeTimeoutMs: Volatile<number>;
+  readonly subagents: Volatile<boolean>;
 }
 
 export const Config = fields<Config>({
@@ -215,6 +221,9 @@ export const Config = fields<Config>({
   notifyWebhook: field.volatile(webhookField()),
   notifyQuietHours: field.volatile(quietRangeField()),
   notifyTimezone: field.volatile(field.string("UTC")),
+  codeMode: field.volatile(field.boolean(false)),
+  codeModeTimeoutMs: field.volatile(field.integer(100, 30_000, 5_000)),
+  subagents: field.volatile(field.boolean(false)),
 });
 
 export function openAiCompleter(base: string, model: Live<string>, timeoutMs: Live<number>, fetcher: typeof fetch = fetch): AgentCompleter {
@@ -605,6 +614,49 @@ export function agentProvider(opts: AgentProviderOptions): {
     });
   const cityMemory = opts.cityMemory ?? new CityMemorySlot({ db: agentDb });
   let proactive: ProactiveEngine | undefined;
+  const engineChat = async (req: AgentChatRequest, billing: AiBilling | undefined) => {
+    const routed = { ...req, ...(billing ? { billing } : {}) };
+    const answer = routedMain()
+      ? await (opts.hub as CityServiceHub).chat(routed)
+      : await runChatAdapter(opts.completer, routed, (bill) =>
+          opts.completer.chat(req, opts.keys.need(opts.completer.provider), {
+            ...(bill ? { billing: bill } : {}),
+            ...(req.onDelta ? { onDelta: req.onDelta } : {}),
+          }),
+        );
+    if (answer.tokens > 0) opts.meter.add(req.user, answer.tokens, billing ? 0 : undefined);
+    return answer;
+  };
+  const engineBilling = (payer: string, task: string, step: string) => agentBilling(opts, payer, "chat", task, step);
+  const engineAdmit = (payer: string) => {
+    try {
+      opts.meter.check(payer, 1);
+      opts.ledger?.check(payer);
+    } catch (err) {
+      throw serviceInterruption(err) ?? err;
+    }
+  };
+  const engineTools = opts.agentTools
+    ? new WorkItemTools(
+        new SubagentTools(
+          new CodeModeTools(opts.agentTools, {
+            enabled: () => readLive(opts.config.codeMode),
+            timeoutMs: () => readLive(opts.config.codeModeTimeoutMs),
+          }),
+          {
+            db: agentDb,
+            enabled: () => readLive(opts.config.subagents),
+            chat: engineChat,
+            billing: engineBilling,
+            admit: engineAdmit,
+            stepTokens: () => readLive(opts.config.defaultStepTokens),
+            now: readNow,
+          },
+        ),
+        agentDb,
+        () => proactive,
+      )
+    : undefined;
   const engine = new AiSdkEngine({
     db: agentDb,
     memory: [cityMemory],
@@ -614,30 +666,11 @@ export function agentProvider(opts: AgentProviderOptions): {
           opts.store.getBotHead(turn.city, turn.ownerDid, turn.scope === "city" ? CITY_ASSISTANT_BOT : SELF_ASSISTANT_BOT)?.soul,
         skills: opts.assistantSkills ?? (() => ASSISTANT_SKILLS),
       }),
-    chat: async (req, billing) => {
-      const routed = { ...req, ...(billing ? { billing } : {}) };
-      const answer = routedMain()
-        ? await (opts.hub as CityServiceHub).chat(routed)
-        : await runChatAdapter(opts.completer, routed, (bill) =>
-            opts.completer.chat(req, opts.keys.need(opts.completer.provider), {
-              ...(bill ? { billing: bill } : {}),
-              ...(req.onDelta ? { onDelta: req.onDelta } : {}),
-            }),
-          );
-      if (answer.tokens > 0) opts.meter.add(req.user, answer.tokens, billing ? 0 : undefined);
-      return answer;
-    },
-    billing: (payer, task, step) => agentBilling(opts, payer, "chat", task, step),
-    admit: (payer) => {
-      try {
-        opts.meter.check(payer, 1);
-        opts.ledger?.check(payer);
-      } catch (err) {
-        throw serviceInterruption(err) ?? err;
-      }
-    },
+    chat: engineChat,
+    billing: engineBilling,
+    admit: engineAdmit,
     ...(opts.ledger ? { spentMicros: (payer: string, job: string) => opts.ledger?.reports().taskTotal(payer, job)?.spent } : {}),
-    ...(opts.agentTools ? { tools: new WorkItemTools(opts.agentTools, agentDb, () => proactive) } : {}),
+    ...(engineTools ? { tools: engineTools } : {}),
     sandbox: sandboxPool,
     vmHeld: (job) => sandboxPool.isHeld(job),
     chargeVm: (payer, job, ms, step) => chargeSandbox(opts.ledger, payer, job, ms, step),

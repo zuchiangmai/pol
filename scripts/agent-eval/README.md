@@ -28,3 +28,14 @@ node scripts/agent-eval/probes.ts --run "$reports/second.json" > "$reports/secon
 ```sh
 node scripts/agent-eval/probes.ts "$reports/first.json"
 ```
+
+## 新引擎的模型评测
+
+[live.ts](live.ts) 有 12 道英文社区题：带引用的活动回顾、记忆召回与更正、无事不打扰、跨插件汇总。每题在全新的本地服务里运行，用虚构的活动、归档和公告板数据。判分检查引用是否真读过、是否无故借用云电脑、是否写入更正、是否出现多余操作、是否读全数据源。
+
+不加 `--live` 时播放参考脚本，只检查判分逻辑，CI 用 [live.test.ts](live.test.ts) 运行这一模式。加 `--live` 并设置 `POL_EVAL_BASE`、`POL_EVAL_MODEL` 和 `POL_EVAL_KEY` 时调用真实模型，打印每题结果、各类通过率、token 和费用。
+
+```sh
+node scripts/agent-eval/live.ts
+POL_EVAL_BASE=https://api.deepseek.com POL_EVAL_MODEL=deepseek-chat POL_EVAL_KEY=... node scripts/agent-eval/live.ts --live
+```

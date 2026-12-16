@@ -552,16 +552,20 @@ export class AgentDb {
 
   jobsIn(states: readonly AgentJobState[]): JobRow[] {
     return this.db
-      .prepare("select * from jobs where state in (select value from json_each(?)) order by updated_at, id")
+      .prepare("select * from jobs where parent_job_id is null and state in (select value from json_each(?)) order by updated_at, id")
       .all(JSON.stringify(states))
       .map(jobOf);
   }
 
   listJobs(city: string, ownerDid: string, limit: number): JobRow[] {
     return this.db
-      .prepare("select * from jobs where city = ? and owner_did = ? order by updated_at desc, id limit ?")
+      .prepare("select * from jobs where city = ? and owner_did = ? and parent_job_id is null order by updated_at desc, id limit ?")
       .all(city, ownerDid, limit)
       .map(jobOf);
+  }
+
+  childJobs(parentJobId: string, batchId: string): JobRow[] {
+    return this.db.prepare("select * from jobs where parent_job_id = ? and batch_id = ? order by id").all(parentJobId, batchId).map(jobOf);
   }
 
   private mustJob(id: string): JobRow {
@@ -847,7 +851,7 @@ export class AgentDb {
   cityJobsNeedingPeople(city: string, failedSince: number): JobRow[] {
     return this.db
       .prepare(
-        `select * from jobs where city = ? and owner_did = ? and scope = 'city' and item_id is null
+        `select * from jobs where city = ? and owner_did = ? and scope = 'city' and item_id is null and parent_job_id is null
          and (state in ('waiting_approval', 'needs_reconcile') or (state = 'failed' and updated_at >= ?))
          order by updated_at desc, id`,
       )

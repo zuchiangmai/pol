@@ -256,6 +256,7 @@ export function polLanguageModel(
 
 function conversation(events: readonly EventRow[]): ModelMessage[] {
   const out: ModelMessage[] = [];
+  const askedAt = new Map<string, number>();
   for (const ev of events) {
     const body = data(ev);
     if (ev.kind === "user" || ev.kind === "steer") {
@@ -263,6 +264,7 @@ function conversation(events: readonly EventRow[]): ModelMessage[] {
     } else if (ev.kind === "assistant") {
       const text = str(body.text) ?? "";
       const calls = Array.isArray(body.calls) ? body.calls.map((c) => asObject(c) ?? {}) : [];
+      for (const c of calls) askedAt.set(str(c.callId) ?? "", out.length);
       out.push({
         role: "assistant",
         content: [
@@ -282,9 +284,14 @@ function conversation(events: readonly EventRow[]): ModelMessage[] {
         toolName: str(body.tool) ?? "",
         output: { type: "text" as const, value: str(body.output) ?? "" },
       };
-      const last = out.at(-1);
-      if (last?.role === "tool") last.content.push(part);
-      else out.push({ role: "tool", content: [part] });
+      const asked = askedAt.get(part.toolCallId);
+      const at = asked === undefined ? out.length : asked + 1;
+      const slot = asked === undefined ? out.at(-1) : out[at];
+      if (slot?.role === "tool") slot.content.push(part);
+      else {
+        out.splice(at, 0, { role: "tool", content: [part] });
+        for (const [id, index] of askedAt) if (index >= at) askedAt.set(id, index + 1);
+      }
     }
   }
   return out;
