@@ -72,6 +72,7 @@ interface Candidate {
 }
 interface RecapInput {
   readonly source: RecapSource;
+  readonly published: boolean;
   readonly material: string;
   readonly attachments: readonly { name: string; cid: string; mime: string }[];
   readonly version: string;
@@ -86,6 +87,7 @@ interface RecapOptions {
   readonly since: number;
   readonly manual: boolean;
   readonly review?: boolean;
+  readonly privateDraft?: boolean;
   readonly personalRule?: string;
   readonly selection?: string | undefined;
   readonly history: readonly { id: string; state: string; from?: readonly string[] }[];
@@ -274,7 +276,13 @@ interface Search {
   readonly event?: string | undefined;
   readonly includeLinked?: boolean;
   readonly allowTranscriptOnly?: boolean;
+  readonly privateDraft?: boolean;
 }
+
+function canDraft(article: Candidate["article"], privateDraft = false) {
+  return article === "missing" || (privateDraft && article === "published");
+}
+
 const MAX_SESSION_PHOTOS = 36;
 async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor: "current" | "schedule" | RecapSource = "current") {
   const { storage, city, now, delay, manual, since } = opts;
@@ -592,6 +600,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
         continue;
       const id = sessionId(attached);
       const article = articleState(deck, speakers, explicit ? recording.take?.by : undefined);
+      const draftable = canDraft(article, filter.privateDraft && !filter.missingOnly);
       const missingMedia =
         deck.body.files.some((f) => !hasStoredBlob(storage, f.cid, f.size)) ||
         (recording.parts
@@ -627,7 +636,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
         slides: deck.body.title,
         article,
         reviewOnly,
-        ready: !needsConfirmation && !url && !missingMedia && !recording.incomplete && article === "missing",
+        ready: !needsConfirmation && !url && !missingMedia && !recording.incomplete && draftable,
         status,
       });
       if (!missingMedia && !recording.incomplete)
@@ -714,12 +723,12 @@ export async function eventMaterials(opts: Pick<RecapOptions, "city" | "storage"
 export async function recapStillPublic(
   opts: Pick<RecapOptions, "storage" | "city" | "now" | "is">,
   source: RecapSource,
-  phase: "delivery" | "history" = "history",
+  phase: "delivery" | "privateDraft" | "history" = "history",
 ): Promise<boolean> {
   const snapshot = await recapCandidates(
     { ...opts, delay: 0, since: 0, manual: false, review: source.reviewOnly === true },
     { event: source.event },
-    phase === "delivery" ? "current" : source,
+    phase === "history" ? source : "current",
   );
   return (
     !!snapshot &&
@@ -736,7 +745,7 @@ export async function recapStillPublic(
               return part?.cid === cid && part.offset === offset;
             }))) &&
         (!("presentation" in source) || source.presentation === item.deck.body.files[0]?.cid) &&
-        (phase === "history" || item.article === "missing") &&
+        (phase === "history" || canDraft(item.article, phase === "privateDraft" && source.reviewOnly)) &&
         source.pictures.every(
           (p) =>
             p.slide !== undefined ||
@@ -770,7 +779,7 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
     )
       continue;
     if (opts.selection && id !== opts.selection) continue;
-    if (candidate.article !== "missing" || candidate.url) continue;
+    if (candidate.url || !canDraft(candidate.article, opts.privateDraft && opts.manual && opts.review && !opts.personalRule)) continue;
     if (opts.personalRule && (candidate.reviewOnly || !recording.recordingParts.length || !candidate.deck.body.files.length)) continue;
     const past = opts.history.filter((h) => h.id === id);
     if (past.length && (!manual || past.some((h) => h.state !== "failed" && h.state !== "stopped"))) continue;
@@ -844,7 +853,14 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
       null,
       2,
     );
-    return { source, material, attachments: media.attachments, version, attempt: past.length + 1 };
+    return {
+      source,
+      published: candidate.article === "published",
+      material,
+      attachments: media.attachments,
+      version,
+      attempt: past.length + 1,
+    };
   }
   if (deckFailure) throw deckFailure;
   return;

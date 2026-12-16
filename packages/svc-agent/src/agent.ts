@@ -1221,7 +1221,7 @@ export function apply(ctx: Context, config: Config): void {
     root,
     city,
   });
-  const hub = new CityServiceHub({ root, city, timeoutMs: config.timeoutMs });
+  const hub = new CityServiceHub({ root, city, timeoutMs: config.timeoutMs, warn: (line) => log.warn(line) });
   hub.bindContext(ctx);
   const meter = ctx.quota.meter(agentMeter(config));
   const agentBlobs = ctx.records.madeBlobs

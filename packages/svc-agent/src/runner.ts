@@ -105,7 +105,7 @@ import {
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { previewCodex, previewGardenBot, previewResponseModel } from "./preview-codex.ts";
 import { nextRecap, recapStillPublic, recapVersion } from "./recap-sources.ts";
-import { personalArticle, trackPath } from "./recap-tracks.ts";
+import { personalArticle, siblingEdition, trackPath } from "./recap-tracks.ts";
 import { classifyRecordScope } from "./record-scope.ts";
 import { personalContext, reviewPrompt } from "./reflection.ts";
 import { buildSystemPrompt, canAccessJob, isPersonalBotOwner, parseAgentRole, requirePersonalBotOwner, resolveJobOwner } from "./roles.ts";
@@ -294,6 +294,7 @@ interface QueuedTurn {
   readonly review?: ReturnType<typeof reviewCommand>;
   context?: TurnContext;
   directOwnerTurn?: boolean;
+  directOwnerResume?: boolean;
   readonly jobId: string;
   readonly payer: string;
   readonly prompt: string;
@@ -1081,6 +1082,7 @@ export class AgentRunner {
           now: this.now(),
           manual: true,
           review: true,
+          privateDraft: true,
           selection,
           history: [],
           delay: 0,
@@ -1095,12 +1097,19 @@ export class AgentRunner {
           throw new SvcFailure("bad", "Only a transcript is available. Ask whether to write from text without audio verification.");
         const { brief, ...article } = request;
         const turn = this.active.get(job.id);
-        const useOpening = foreground && !job.holder && !job.cap && turn?.source.directOwnerTurn === true && turn.bgTriggers.length === 0;
-        const articleStyles = useOpening ? turn?.source.context?.articleStyles : undefined;
-        if (articleStyles && turn?.styledArticle) {
+        const owner = foreground && !job.holder && !job.cap && turn && !turn.bgTriggers.length ? turn.source : undefined;
+        const useOpening = owner?.directOwnerTurn === true;
+        if (latest.published && !useOpening && !owner?.directOwnerResume)
+          throw new SvcFailure("deny", "Ask your personal assistant directly to draft from an event with an existing article.");
+        const articleStyles = useOpening && !turn?.styledArticle ? turn?.source.context?.articleStyles : undefined;
+        if (useOpening && turn?.styledArticle) {
           const prior = this.store.getJob(turn.styledArticle);
-          if (prior && this.store.recap(prior.id)?.id === selection) return { job: prior.id, state: prior.state };
-          throw new SvcFailure("bad", "Start a separate request for another article.");
+          if (
+            prior &&
+            this.store.recap(prior.id)?.id === selection &&
+            personalArticle(this.store.recapTrigger(prior.id))?.language === request.language
+          )
+            return { job: prior.id, state: prior.state };
         }
         const project = taskProject(job.clientId).projectId;
         const key = hashCommandInput({
@@ -1140,7 +1149,12 @@ export class AgentRunner {
               parentJob: job.id,
               manual: true,
               recap: source,
-              article: { ...article, useOpening, ...(articleStyles ? { articleStyles } : {}) },
+              article: {
+                ...article,
+                useOpening,
+                ...(latest.published ? { existingArticle: true } : {}),
+                ...(articleStyles ? { articleStyles } : {}),
+              },
             },
             incrementUnreadOnDone: true,
           },
@@ -2756,6 +2770,7 @@ export class AgentRunner {
         since: 0,
         history: [],
         review: source.reviewOnly === true,
+        privateDraft: personalArticle(originalTrigger)?.existingArticle === true,
         ...(rule ? { personalRule: rule.prompt } : {}),
         ...(this.isFn ? { is: this.isFn } : {}),
         ...(this.keepBlob ? { keepBlob: this.keepBlob } : {}),
@@ -2803,7 +2818,14 @@ export class AgentRunner {
       }
       const duplicate = this.store
         .recapHistory(this.city, job.owner)
-        .some((h) => h.job !== job.id && h.id === next.id && h.state !== "failed" && h.state !== "stopped");
+        .some(
+          (h) =>
+            h.job !== job.id &&
+            h.id === next.id &&
+            h.state !== "failed" &&
+            h.state !== "stopped" &&
+            !siblingEdition(trigger, this.store.recapTrigger(h.job)),
+        );
       if (duplicate) throw new AgentInterruption("materials", "Another draft already uses the updated event materials.");
       for (const path of this.attachments.listFiles(job.id)) {
         if (
@@ -3762,6 +3784,7 @@ export class AgentRunner {
       ...(admittedSocket !== undefined ? { admittedSocket, repeatedCommission: this.canRepeatCommission(job, parsedInput.text) } : {}),
       review: opts?.attachments?.length ? undefined : reviewCommand(message),
       directOwnerTurn: !opts?.delegated && resumeSeq === undefined,
+      directOwnerResume: !opts?.delegated && resumeSeq !== undefined && asker === job.owner && !this.store.hasBackgroundOrigin(job.id),
       context,
       promptSeq: userEv.seq,
       isResume: resumeSeq !== undefined,
@@ -4403,7 +4426,10 @@ export class AgentRunner {
   private suppressPersonalChoices(jobId: string): void {
     const queued = this.queue.find((item) => item.jobId === jobId);
     for (const turn of [this.active.get(jobId)?.source, queued, this.deferredTurns.get(jobId)]) {
-      if (turn) turn.directOwnerTurn = false;
+      if (turn) {
+        turn.directOwnerTurn = false;
+        turn.directOwnerResume = false;
+      }
     }
   }
 
@@ -5163,7 +5189,7 @@ export class AgentRunner {
             !(await recapStillPublic(
               { storage: this.storage, city: this.city, now: this.now(), ...(this.isFn ? { is: this.isFn } : {}) },
               recap,
-              "delivery",
+              personalArticle(this.store.recapTrigger(job.id))?.existingArticle ? "privateDraft" : "delivery",
             )))
         ) {
           verdict = { ok: false, reason: "The event source changed or is no longer public. Review the materials before retrying." };

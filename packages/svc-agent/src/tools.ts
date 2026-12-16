@@ -584,7 +584,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const eventMaterialsTool: AgentTool = {
     name: "event_materials",
     description:
-      "After events.list and archive.materials, verify one exact public event. For an explicit request for a private Post article use draft once. Keep article language separate from subtitle languages. A queued draft is not a device receipt. Never publish. For inspection only use stage=true.",
+      "After events.list and archive.materials, verify one exact public event. For explicit private Post drafts, use draft once per requested session and article language. Keep earlier requests when adding another event. Keep article language separate from subtitle languages. A queued draft is not a device receipt. Never publish. For inspection only use stage=true.",
     needsApproval: false,
     parameters: {
       type: "object",
@@ -621,7 +621,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const request = input.draft === undefined ? undefined : articleRequest(input.draft);
       const list = await eventMaterials(
         { city: ctx.city, storage: opts.storage, now: readNow(ctx), ...(is ? { is } : {}) },
-        { slug, allowTranscriptOnly: request?.allowTranscriptOnly === true },
+        { slug, privateDraft: !!request, allowTranscriptOnly: request?.allowTranscriptOnly === true },
       );
       if (request) {
         if (
