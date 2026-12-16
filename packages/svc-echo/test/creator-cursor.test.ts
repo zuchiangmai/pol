@@ -26,6 +26,8 @@ function harness() {
   const config = Config["~standard"].validate({}) as { value: Config };
   const requested: URL[] = [];
   const timeline = vi.fn(() => Response.json({ data: { tweets: [post("10", 0), post("1", 10)] } }));
+  const previous = new Map<string, Record<string, unknown>>();
+  const replies = vi.fn((_url: URL) => Response.json({ tweets: [] }));
   const top = vi.fn(() => Response.json({ tweets: [] }));
   const sign = vi.fn(async (_key: string) => {});
   const svc = echoProvider({
@@ -37,6 +39,7 @@ function harness() {
     env: { TWITTERAPI_KEY: "demo" },
     now: () => NOW,
     signCityMention: sign,
+    readCityMention: (key) => previous.get(key),
     fetcher: async (input) => {
       const url = new URL(String(input));
       requested.push(url);
@@ -46,15 +49,16 @@ function harness() {
           data: url.searchParams.get("userName") === secondAuthor.userName ? secondAuthor : author,
         });
       if (url.pathname === "/twitter/user/last_tweets") return timeline();
+      if (url.pathname.includes("/tweet/replies")) return replies(url);
       if (url.searchParams.get("queryType") === "Top") return top();
       return Response.json({ tweets: [] });
     },
   });
   onTestFinished(() => svc.stopAll());
-  const run = async (max = 10, channels = ["x"], accounts = [ACCOUNT], event = EVENT) => {
+  const run = async (max = 10, channels = ["x"], accounts = [ACCOUNT], event = EVENT, links: string[] = []) => {
     await svc.call(
       "start",
-      { event, kind: "creator", title: "Zuzalu", start: 0, terms: [], accounts, links: [], queries: [], channels, max },
+      { event, kind: "creator", title: "Zuzalu", start: 0, terms: [], accounts, links, queries: [], channels, max },
       CTX,
     );
     return vi.waitFor(() => {
@@ -63,7 +67,7 @@ function harness() {
       return job;
     });
   };
-  return { stateStore, timeline, top, sign, requested, run, stop: () => svc.call("stop", { event: EVENT }, CTX) };
+  return { stateStore, previous, replies, timeline, top, sign, requested, run, stop: () => svc.call("stop", { event: EVENT }, CTX) };
 }
 
 test("failed city writes keep older X posts eligible for the next run", async () => {
@@ -196,4 +200,65 @@ test("Top can recover valid X posts and reader replies without reintroducing rej
     ["x:45", "own"],
     ["x:51", "person"],
   ]);
+});
+
+test("a targeted X reply backfill reads only confirmed posts in the selected watch without moving the timeline cursor", async () => {
+  const h = harness();
+  const link = (id: string) => `https://x.com/Zuzalu/status/${id}`;
+  const parent = { author: "Zuzalu", authorId: author.id, role: "own", at: NOW - 32 * DAY, via: "search", ai: "y", pf: "x", of: EVENT };
+  h.previous.set("x:11111", { ...parent, url: link("11111") });
+  h.previous.set("x:22222", { ...parent, url: link("22222"), of: "other" });
+  h.previous.set("x:33333", { ...parent, url: link("33333"), kind: "repost" });
+  h.previous.set("x:44444", { ...parent, url: link("44444"), at: NOW - 91 * DAY });
+  const valid = { ...post("55555", 30), inReplyToId: "11111", author: { userName: "reader", id: "80" } };
+  h.replies.mockImplementationOnce(() =>
+    Response.json({
+      tweets: [
+        valid,
+        { ...valid, id: "10101", inReplyToId: "88888" },
+        { ...valid, id: "20202", inReplyToId: null },
+        { ...valid, id: "30303", author },
+        { ...valid, id: "40404", isRetweet: true },
+        { ...valid, id: "50505", createdAt: new Date(NOW - 40 * DAY).toISOString() },
+      ],
+    }),
+  );
+  const job = await h.run(8, ["x"], [], EVENT, ["11111", "11111", "22222", "33333", "44444", "99999"].map(link));
+  expect(h.requested.map((u) => u.searchParams.get("tweetId"))).toEqual(["11111"]);
+  expect(job).toMatchObject({ state: "done", calls: 1, kept: 1 });
+  expect(h.sign).toHaveBeenCalledWith("x:55555", expect.objectContaining({ role: "person", kind: "reply", replyTo: "x:11111", ai: "y" }));
+  expect(h.stateStore.getCursor?.(ACCOUNT)).toBeUndefined();
+});
+
+test("linked backfill shares the budget across threads before continuing a high-volume post and keeps valid results on failure", async () => {
+  const h = harness();
+  const links = ["11111", "22222"].map((id) => `https://x.com/Zuzalu/status/${id}`);
+  for (const [i, url] of links.entries()) {
+    h.previous.set(`x:${String(i + 1).repeat(5)}`, {
+      pf: "x",
+      url,
+      author: "Zuzalu",
+      role: "own",
+      ai: "y",
+      at: NOW - (i + 1) * DAY,
+      of: EVENT,
+    });
+  }
+  h.replies.mockImplementationOnce(() =>
+    Response.json({
+      tweets: [{ ...post("33333", 0), author: { userName: "other" }, inReplyToId: "11111" }],
+      has_next_page: true,
+      next_cursor: "next",
+    }),
+  );
+  h.replies.mockImplementationOnce(() => Response.json({ tweets: [] }));
+  h.replies.mockImplementationOnce(() => new Response(null, { status: 503 }));
+  const job = await h.run(3, ["x"], [], EVENT, links);
+  expect(h.requested.map((u) => [u.searchParams.get("tweetId"), u.searchParams.get("cursor")])).toEqual([
+    ["11111", null],
+    ["22222", null],
+    ["11111", "next"],
+  ]);
+  expect(job).toMatchObject({ state: "failed", calls: 3, kept: 1 });
+  expect(h.sign).toHaveBeenCalledWith("x:33333", expect.objectContaining({ role: "person", kind: "reply", replyTo: "x:11111" }));
 });

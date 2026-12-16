@@ -1,6 +1,6 @@
 import { asArray, asObject, ProviderError, providerJson, timedFetch } from "@pol/svc-kit";
 import { twitterTweetToCandidate } from "./adapters-cn.ts";
-import { type NormalizedCandidate, urlAccountHandleOf } from "./normalize.ts";
+import { type NormalizedCandidate, parseExternalUrl, urlAccountHandleOf } from "./normalize.ts";
 
 export interface AccountWindow {
   readonly fromMs: number;
@@ -13,7 +13,7 @@ export interface AccountWindow {
   readonly onPartial?: (error: ProviderError) => void;
 }
 
-type TwitterEndpoint = "user/info" | "user/last_tweets" | "tweet/advanced_search" | "tweet/replies" | "tweets";
+type TwitterEndpoint = "user/info" | "user/last_tweets" | "tweet/advanced_search" | "tweet/replies/v2" | "tweets";
 
 export function twitterApi(key: string, fetcher: typeof fetch, timeoutMs: number) {
   const get = async (endpoint: TwitterEndpoint, params: Record<string, string>) => {
@@ -166,6 +166,34 @@ export async function twitterAccountPosts(
   if (failure) {
     if (!posts.size || !win.onPartial) throw failure;
     win.onPartial(failure);
+  }
+  return [...posts.values()];
+}
+
+export function twitterReplyParents(
+  links: readonly string[],
+  target: string,
+  fromMs: number,
+  read?: (key: string) => Record<string, unknown> | undefined,
+): NormalizedCandidate[] {
+  const posts = new Map<string, NormalizedCandidate>();
+  for (const link of links) {
+    const parsed = parseExternalUrl(link);
+    if (parsed?.pf !== "x" || !parsed.id || posts.has(parsed.key)) continue;
+    const row = read?.(parsed.key);
+    if (row?.pf !== "x" || row.role !== "own" || row.ai !== "y" || row.kind === "reply" || row.kind === "repost") continue;
+    if (row.of !== target && !asArray(row.targets)?.includes(target)) continue;
+    if (typeof row.url !== "string" || parseExternalUrl(row.url)?.key !== parsed.key || typeof row.author !== "string" || !row.author)
+      continue;
+    if (!(Number(row.at) >= fromMs) || /^\s*RT\s+@[a-z0-9_]+:/i.test(String(row.quote || row.title || ""))) continue;
+    posts.set(parsed.key, {
+      key: parsed.key,
+      pf: "x",
+      url: row.url,
+      at: Number(row.at),
+      author: row.author,
+      ...(typeof row.authorId === "string" ? { authorId: row.authorId } : {}),
+    });
   }
   return [...posts.values()];
 }

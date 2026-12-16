@@ -31,6 +31,7 @@ function fixture(settings: Record<string, number> = {}) {
     rows.set(key, body);
   });
   const history = vi.fn((_url: URL) => Response.json({ tweets: [post("99", START - DAY * 8)] }));
+  const replies = vi.fn((_url: URL) => Response.json({ tweets: [] }));
   const latest = vi.fn(() => Response.json({ tweets: [post("1"), post("2")] }));
   const timeline = vi.fn(() => Response.json({ data: { tweets: [post("1")] } }));
   const start = () => {
@@ -52,6 +53,7 @@ function fixture(settings: Record<string, number> = {}) {
         urls.push(url);
         if (url.pathname.endsWith("/info")) return Response.json({ data: author });
         if (url.pathname.endsWith("/last_tweets")) return timeline();
+        if (url.pathname.includes("/tweet/replies")) return replies(url);
         if (url.searchParams.get("queryType") !== "Latest") throw Error("unexpected paid search");
         if ((url.searchParams.get("query") || "").includes("until_time:" + String(Math.floor(now / 1000) + 1))) return latest();
         return history(url);
@@ -67,6 +69,7 @@ function fixture(settings: Record<string, number> = {}) {
     rows,
     accounts,
     sign,
+    replies,
     history,
     latest,
     timeline,
@@ -324,4 +327,31 @@ test("an incomplete shared result preserves last success and gives each author a
   h.advance(DAY / 4);
   await h.svc.syncDue();
   expect(h.urls.at(-1)?.searchParams.get("query")).toMatch(/^from:zuzalu /);
+});
+
+test("automatic refresh and backfill store direct replies as people, keeping original history intact", async () => {
+  const h = fixture();
+  h.timeline.mockImplementationOnce(() => Response.json({ tweets: [{ ...post("1"), replyCount: 3 }] }));
+  h.history.mockImplementationOnce(() => Response.json({ tweets: [{ ...post("99", START - DAY * 8), replyCount: 1 }] }));
+  h.rows.set("x:99", { role: "own", of: "one", ai: "y", title: "Known" });
+  h.replies.mockImplementation((url) => {
+    const parent = url.searchParams.get("tweetId");
+    return Response.json({ tweets: [{ ...post(`7${parent}`), author: { userName: "reader" }, inReplyToId: parent }] });
+  });
+  await h.svc.syncDue();
+  await h.svc.syncDue();
+  expect(h.rows.get("x:71")).toMatchObject({ ai: "y", role: "person", kind: "reply", replyTo: "x:1" });
+  expect(h.rows.get("x:799")).toMatchObject({ ai: "y", role: "person", kind: "reply", replyTo: "x:99" });
+  expect(h.rows.get("x:99")?.title).toBe("Known");
+  expect(h.state.syncProgress("one", "zuzalu").count).toBe(2);
+  expect(h.state.usageOf("2026-12")).toBe(6);
+});
+
+test("reply sampling yields to the account budget", async () => {
+  const h = fixture();
+  h.state.writeSettings({ perEvent: 3, perMonth: 400 });
+  h.timeline.mockImplementationOnce(() => Response.json({ tweets: [{ ...post("1"), replyCount: 3 }] }));
+  await h.svc.syncDue();
+  expect(h.replies).not.toHaveBeenCalled();
+  expect(h.urls).toHaveLength(3);
 });

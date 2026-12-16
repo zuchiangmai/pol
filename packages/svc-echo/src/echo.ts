@@ -42,7 +42,16 @@ import {
   searchChannel,
   synthesizeEventDraft,
 } from "./adapters.ts";
-import { type Account, nextSync, readWatches, syncAccount, syncGroup, syncInstagram, watchedAccounts } from "./auto-sync.ts";
+import {
+  type Account,
+  dailySyncCalls,
+  nextSync,
+  readWatches,
+  syncAccount,
+  syncGroup,
+  syncInstagram,
+  watchedAccounts,
+} from "./auto-sync.ts";
 import { instagramFetcher, instagramHandle } from "./instagram-feed.ts";
 import {
   assignCreatorReplies,
@@ -52,7 +61,7 @@ import {
   type NormalizedCandidate,
 } from "./normalize.ts";
 import { type EchoAccountCursor, type EchoJobChannelState, type EchoJobRecord, type EchoStateStore, fileEchoStateStore } from "./store.ts";
-import { twitterApi } from "./twitterapi.ts";
+import { twitterApi, twitterReplyParents } from "./twitterapi.ts";
 
 export const name = "echo";
 export const inject = ["svc", "cities", "records", "quota"];
@@ -601,8 +610,14 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         chargeDiscovery(true);
         count++;
       });
+      const threads: NormalizedCandidate[] = [];
       const save = async (item: NormalizedCandidate) => {
         if (!active()) return;
+        if (item.kind === "reply") {
+          if (item.role === "person" && item.replyTo) await persistCityMention(job.target, { ...item, ai: "y" }, at);
+          return;
+        }
+        if (item.pf === "x") threads.push(item);
         if (job.kind === "history" && job.pf !== "ins") {
           const prev = opts.readCityMention?.(item.key);
           if (
@@ -629,6 +644,13 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         const api = twitterApi(key, env.paidFetch?.("twitterapi") ?? env.fetcher, env.timeoutMs);
         if (group.length > 1) await syncGroup(job.target, group, stateStore, api, at, limit, save, cancelled);
         else await syncAccount(job, stateStore, api, at, limit, save, cancelled);
+        const reserve = economize ? days * dailySyncCalls(accounts, cadence) : projected;
+        if (count < limit && remaining - count > reserve && active()) {
+          const { replies } = await fetchAccountPostReplies("x", threads, 1, env, {
+            offset: Math.floor(at / (job.kind === "recent" ? cadence : DAY)),
+          });
+          for (const reply of replies) await save(reply);
+        }
       }
     } catch (err) {
       if (!stopped && !token.cancelled) {
@@ -764,7 +786,15 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         const searchEngines = CHANNEL_CATALOG.filter(
           (c) => c.group === "web" && !requested.includes(c.id) && activeProviderFor(c.id, adapterEnv.keyOf),
         ).map((c) => c.id);
-        const chosen = [...requested, ...searchEngines];
+        const singleCreator = input.kind === "creator" && requested.length === 1;
+        const linkedX =
+          singleCreator &&
+          requested[0] === "x" &&
+          input.links.length > 0 &&
+          !input.accounts.length &&
+          !input.queries.length &&
+          !input.terms.length;
+        const chosen = linkedX || (singleCreator && requested[0] === "ins") ? requested : [...requested, ...searchEngines];
 
         const watchKind: "event" | "creator" = input.kind === "creator" ? "creator" : "event";
         const startMs = Number(input.start);
@@ -900,6 +930,25 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                 if (ch === "ins" && (watchKind !== "creator" || !searchableRefs.some((ref) => ref.pf === "ins"))) {
                   channelStates[idx] = { id: ch, status: "skipped", found: 0, why: "no Instagram account" };
                   updateJob({ channels: [...channelStates] });
+                  continue;
+                }
+                if (linkedX) {
+                  if (prov !== "twitterapi") throw new Error("TwitterAPI required for X replies");
+                  const parents = twitterReplyParents(links, eventRef, fromMs, opts.readCityMention);
+                  if (!parents.length) throw new Error("No confirmed X posts for this watch in the past 90 days");
+                  for (const parent of parents) accountKeys.add(parent.key);
+                  let issue: ProviderError | undefined;
+                  const { replies } = await fetchAccountPostReplies("x", parents, hardCap - callsUsed, adapterEnv, {
+                    targeted: true,
+                    onPartial: (error) => {
+                      issue = error;
+                    },
+                  });
+                  collected.push(...replies);
+                  chFound = replies.length;
+                  if (issue) throw issue;
+                  channelStates[idx] = { id: ch, status: "done", found: replies.length };
+                  updateJob({ calls: callsUsed, found: collected.length, channels: [...channelStates] });
                   continue;
                 }
                 const twitterAccounts = new Map<string, string | undefined>();
@@ -1081,7 +1130,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                   })),
                 });
               }
-            } else if (watchKind === "creator" && rawFinalYes.length > 0) {
+            } else if (watchKind === "creator" && !linkedX && rawFinalYes.length > 0) {
               const linked = assignCreatorReplies(rawFinalYes);
               const externalOnly = linked.filter((c) => c.role !== "own");
               if (externalOnly.length > 0) {

@@ -388,3 +388,18 @@ export async function syncAccount(
   const untilMs = page.next ? end : start <= oldest ? 0 : start - 1;
   store.saveSyncProgress(target, handle, { ...attempt, untilMs, cursor: page.next, coverage: untilMs ? "backfilling" : "complete" });
 }
+
+export function dailySyncCalls(accounts: readonly Account[], cadence: number) {
+  const byWatch = new Map<string, number>();
+  let reserve = 0;
+  for (const account of accounts) {
+    if (account.pf === "ins") reserve += 4;
+    else byWatch.set(account.target, (byWatch.get(account.target) ?? 0) + 1);
+  }
+  const runs = Math.ceil(DAY / cadence);
+  for (const n of byWatch.values()) {
+    reserve += n;
+    for (let i = 0; i < n; i += 4) reserve += n - i === 1 ? 2 * runs : runs + 1;
+  }
+  return reserve;
+}

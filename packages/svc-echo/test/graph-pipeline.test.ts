@@ -202,6 +202,7 @@ describe("svc-echo standard normalization and anti-noise pipeline", () => {
             tweets: [
               {
                 id: "904",
+                inReplyToId: "902",
                 text: "Count me in! Just submitted my application.",
                 createdAt: new Date(1_700_000_035_000).toISOString(),
                 author: { userName: "builder_lee" },

@@ -355,31 +355,45 @@ export async function fetchAccountPostReplies(
   posts: readonly NormalizedCandidate[],
   maxPosts: number,
   env: EchoAdapterEnv,
+  options: { targeted?: boolean; offset?: number; onPartial?: (error: ProviderError) => void } = {},
 ): Promise<{ readonly replies: NormalizedCandidate[]; readonly calls: number }> {
   if (channel !== "x" || maxPosts <= 0) return { replies: [], calls: 0 };
   const twKey = env.keyOf("twitterapi");
   if (!twKey) return { replies: [], calls: 0 };
-  const eligible = [...posts]
-    .filter((p) => p.key.startsWith("x:") && (p.metrics?.find((m) => m.kind === "reply")?.count ?? 0) > 0)
-    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
-    .slice(0, maxPosts);
+  const eligible = posts
+    .filter((p) => /^x:\d+$/.test(p.key) && (options.targeted || (p.metrics?.find((m) => m.kind === "reply")?.count ?? 0) > 0))
+    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
   const replies: NormalizedCandidate[] = [];
+  const api = twitterApi(twKey, paid(env, "twitterapi"), env.timeoutMs);
+  if (!eligible.length) return { replies, calls: 0 };
+  const offset = (options.offset ?? 0) % eligible.length;
+  const queue = [...eligible.slice(offset), ...eligible.slice(0, offset)].map((post) => ({ post, cursor: "", seen: new Set<string>() }));
   let calls = 0;
-  for (const post of eligible) {
+  while (queue.length && calls < maxPosts) {
+    const task = queue.shift();
+    if (!task) break;
+    const { post, cursor, seen } = task;
     const tweetId = post.key.slice(2);
-    if (!tweetId) continue;
-    calls += 1;
-    const { tweets: list } = await twitterApi(twKey, paid(env, "twitterapi"), env.timeoutMs).page("tweet/replies", { tweetId });
+    calls++;
+    let page: Awaited<ReturnType<typeof api.page>>;
+    try {
+      page = await api.page("tweet/replies/v2", { tweetId, queryType: "Latest", ...(cursor ? { cursor } : {}) });
+    } catch (error) {
+      if (!(error instanceof ProviderError) || !options.onPartial || !replies.length) throw error;
+      options.onPartial(error);
+      break;
+    }
+    if (options.targeted && page.tweets.length && page.next && !seen.has(page.next)) {
+      seen.add(page.next);
+      queue.push({ post, cursor: page.next, seen });
+    }
     const ownAuthor = (post.author ?? "").toLowerCase();
-    for (const raw of list) {
+    for (const raw of page.tweets) {
       const cand = twitterTweetToCandidate(asObject(raw));
-      if (!cand || cand.kind === "repost") continue;
-      if (ownAuthor && (cand.author ?? "").toLowerCase() === ownAuthor) continue;
-      replies.push({
-        ...cand,
-        kind: "reply",
-        replyTo: cand.replyTo ?? post.key,
-      });
+      if (!cand?.author || !cand.text?.trim() || cand.kind !== "reply" || cand.replyTo !== post.key || cand.key === post.key) continue;
+      if (ownAuthor === cand.author.toLowerCase() || (post.authorId && cand.authorId === post.authorId)) continue;
+      if (post.at && cand.at && cand.at < post.at) continue;
+      replies.push({ ...cand, role: "person" });
     }
   }
   return { replies, calls };
