@@ -40,7 +40,7 @@ export function editorialInstructions(audio: boolean, language?: string) {
   ].join("\n");
 }
 
-export const writingSkill: BotSkill = {
+const writingSkill: BotSkill = {
   name: "writing",
   summary: "Write or revise an article in the requested voice, learn from authorized examples and deliver a private Post draft on request.",
   steps: [
