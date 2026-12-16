@@ -277,7 +277,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const pollGenByJob = new Map<string, number>();
   const activeWatchers = new Set<string>();
   const pendingStarts = new Map<string, string>();
-  const jobGrants = new Map<string, { readonly plugins: readonly string[]; readonly home: boolean; readonly projectId?: string }>();
+  // A remote project link identifies a conversation, but only a local start knows its app grants.
+  const jobGrants = new Map<string, { readonly plugins?: readonly string[]; readonly home: boolean; readonly projectId?: string }>();
   const changedTask = (): ActionOutcome<never> => ({
     ok: false,
     error: { code: "invalid", retryable: false, messageKey: "This task has changed. Open it again." },
@@ -473,7 +474,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   function rememberProject(job: string, projectId?: string) {
     if (!projectId || !/^[a-f0-9]{24}$/.test(projectId)) return false;
     const previous = jobGrants.get(job);
-    jobGrants.set(job, { plugins: previous?.plugins ?? [], home: false, projectId });
+    jobGrants.set(job, { ...previous, home: false, projectId });
     return true;
   }
   const taskRecord = (task: DemosTaskDetail, cityDid: string) => {
@@ -481,7 +482,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     return {
       ...serializeTask(task),
       cityDid,
-      ...(grants ? { grantedPlugins: [...grants.plugins], home: grants.home } : {}),
+      ...(grants?.plugins ? { grantedPlugins: [...grants.plugins], grantsKnown: true, home: grants.home } : {}),
       ...(grants?.projectId ? { projectId: grants.projectId } : {}),
     };
   };
@@ -591,12 +592,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         !nextTasks.has(parsed.job)
       ) {
         nextTasks.set(parsed.job, parsed);
-        if (Array.isArray(row.value.grantedPlugins))
-          jobGrants.set(parsed.job, {
-            plugins: cleanPluginsList(row.value.grantedPlugins),
-            home: row.value.home === true,
-            ...(typeof row.value.projectId === "string" && row.value.projectId ? { projectId: row.value.projectId } : {}),
-          });
+        const projectId = typeof row.value.projectId === "string" ? row.value.projectId : undefined;
+        const grants = row.value.grantedPlugins;
+        // Older caches also stored [] for remote project jobs with unknown grants.
+        if (Array.isArray(grants) && (!projectId || grants.length > 0 || row.value.grantsKnown === true)) {
+          jobGrants.set(parsed.job, { plugins: cleanPluginsList(grants), home: row.value.home === true });
+        }
+        rememberProject(parsed.job, projectId);
       }
     }
     const nextLocalReceipts = new Map(cur.localReceipts);
@@ -913,7 +915,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const bot = view.bots.find((b) => b.id === task.bot);
     if (!bot || task.owner !== view.me || task.scope !== "self") return true;
     const saved = jobGrants.get(task.job);
-    if (!saved) return bot.restored === true || bot.plugins.length > 0 || view.disabledPlugins.length > 0;
+    if (!saved?.plugins) return bot.restored === true || bot.plugins.length > 0 || view.disabledPlugins.length > 0;
     const allowed = resolveBotConnectedPlugins(bot, view.plugins, view.disabledPlugins);
     return saved.plugins.some((name) => !allowed.includes(name));
   };
