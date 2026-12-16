@@ -601,22 +601,18 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
     expect(seenSystemPrompts[0]).toContain("MEMORY.md");
     expect(seenSystemPrompts[0]).toContain(".pol/MEMORY.md");
     expect(seenToolResults.join("\n")).toContain("Always write in inverted-pyramid paragraphs.");
-    expect(seenToolResults.join("\n")).toContain("Retreat is May 12");
+    expect(seenToolResults.join("\n")).toContain("read-only mirror");
+    expect(seenToolResults.join("\n")).not.toContain("Retreat is May 12");
     const syncToolEvents = store
       .eventsAfter(String(started1.job), 0)
       .filter((ev) => ev.kind === "tool_result" && asObject(JSON.parse(ev.data))?.memorySynced === true);
-    expect(syncToolEvents).toHaveLength(1);
+    expect(syncToolEvents).toHaveLength(0);
 
     const memListRes = await provider.call("memory-list", { bot: "writer" }, { asker: ALICE, to: CITY });
     expect(valueProblem(retOf(description, "memory-list"), memListRes)).toBeUndefined();
-    const memories = asArray(memListRes.memories) ?? [];
-    expect(memories.length).toBe(1);
-    expect(asObject(memories[0])).toMatchObject({
-      bot: "writer",
-      topic: "schedule",
-      text: "Retreat is May 12",
-      tainted: false,
-    });
+    expect(asArray(memListRes.memories) ?? []).toEqual([
+      expect.objectContaining({ bot: "writer", topic: "style", text: "Tone: crisp Apple HIG English" }),
+    ]);
 
     const started2 = await provider.call(
       "start",

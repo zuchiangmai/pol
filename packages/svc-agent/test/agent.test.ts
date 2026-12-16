@@ -751,7 +751,7 @@ test("state call reflects CityServiceHub AI provider credentials when legacy age
   }
 });
 
-test("apply defaults exe.dev VM egress to all when an exe token is configured and respects explicit integrations or none", async () => {
+test("apply defaults exe.dev VM egress to none even with an exe token and respects explicit all or integrations", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-apply-egress-"));
   const storage = new Storage(dir);
   const vm = createPiVm(join(dir, "vms"));
@@ -874,6 +874,11 @@ test("apply defaults exe.dev VM egress to all when an exe token is configured an
   try {
     await loader.create({ id: "agent", name: "@pol/svc-agent", config: baseCfg });
     await runJob("Default egress with exe key");
+    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
+    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).not.toContain("--integration");
+
+    await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "all" } });
+    await runJob("Explicit all egress");
     expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=all");
 
     await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "integrations" } });

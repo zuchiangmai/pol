@@ -101,6 +101,7 @@ export interface AgentJobRow {
   readonly role: AgentRoleId;
   readonly profile?: AiCapabilityProfileId;
   readonly uses?: readonly AiSubCapability[];
+  readonly egress?: readonly string[];
   readonly bot?: string;
   readonly soul?: string;
   readonly plugins?: readonly string[];
@@ -152,6 +153,7 @@ export interface CreateJobInput {
   readonly role?: AgentRoleId;
   readonly profile?: AiCapabilityProfileId;
   readonly uses?: readonly AiSubCapability[];
+  readonly egress?: readonly string[];
   readonly bot?: string;
   readonly soul?: string;
   readonly plugins?: readonly string[];
@@ -179,6 +181,7 @@ export interface UpdateJobPatch {
   readonly role?: AgentRoleId;
   readonly profile?: AiCapabilityProfileId;
   readonly uses?: readonly AiSubCapability[];
+  readonly egress?: readonly string[];
   readonly holder?: string | null;
   readonly cap?: string | null;
   readonly ask?: string;
@@ -358,7 +361,6 @@ export interface AgentCityPassRow {
   readonly bot: string;
   readonly key: string;
   readonly who: string;
-  readonly secretHex: string;
   readonly cap: string;
   readonly can: readonly string[];
   readonly end?: number;
@@ -371,7 +373,6 @@ export interface UpsertCityPassInput {
   readonly bot: string;
   readonly key: string;
   readonly who: string;
-  readonly secretHex: string;
   readonly cap: string;
   readonly can: readonly string[];
   readonly end?: number;
@@ -543,7 +544,6 @@ const SCHEMA = `
     bot_id      text not null,
     record_key  text not null,
     who_did     text not null,
-    secret_hex  text not null,
     cap_cid     text not null,
     can_json    text not null,
     end_ms      integer,
@@ -574,6 +574,7 @@ const MIGRATION_COLUMNS = [
   "plugin_schemas_json",
   "profile_id",
   "uses_json",
+  "egress_json",
 ] as const;
 
 const VALID_PLAN_STATUSES = new Set<string>(["pending", "in_progress", "done", "skipped"]);
@@ -769,6 +770,7 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
   const cap = typeof row.cap_cid === "string" && row.cap_cid.trim() !== "" ? row.cap_cid : undefined;
   const profile = isAiCapabilityProfileId(row.profile_id) ? row.profile_id : undefined;
   const uses = parseUses(typeof row.uses_json === "string" ? row.uses_json : null);
+  const egress = parsePlugins(typeof row.egress_json === "string" ? row.egress_json : null);
   const bot = typeof row.bot_id === "string" && row.bot_id.trim() !== "" ? row.bot_id : undefined;
   const soul = typeof row.soul_text === "string" && row.soul_text.trim() !== "" ? row.soul_text : undefined;
   const stopReason = typeof row.stop_reason === "string" && row.stop_reason.trim() !== "" ? row.stop_reason : undefined;
@@ -790,6 +792,7 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     role: parseRoleOrGeneral(row.role_id),
     ...(profile !== undefined ? { profile } : {}),
     ...(uses !== undefined ? { uses } : {}),
+    ...(egress !== undefined && egress.length > 0 ? { egress } : {}),
     ...(bot !== undefined ? { bot } : {}),
     ...(soul !== undefined ? { soul } : {}),
     ...(plugins !== undefined ? { plugins } : {}),
@@ -841,7 +844,6 @@ function rowToCityPass(row: Record<string, unknown>): AgentCityPassRow {
     bot: String(row.bot_id),
     key: String(row.record_key),
     who: String(row.who_did),
-    secretHex: String(row.secret_hex),
     cap: String(row.cap_cid),
     can,
     ...(typeof row.end_ms === "number" ? { end: row.end_ms } : {}),
@@ -977,6 +979,17 @@ export class AgentStore {
     this.db.exec("pragma busy_timeout = 5000;");
     this.db.exec(SCHEMA);
     this.manuscripts = new ManuscriptStore(this.db);
+    if (
+      this.db
+        .prepare("pragma table_info(agent_city_passes)")
+        .all()
+        .some((column) => column.name === "secret_hex")
+    ) {
+      this.db.exec(
+        "pragma secure_delete = on; update agent_city_passes set secret_hex = ''; alter table agent_city_passes drop column secret_hex;",
+      );
+      if (dbPath !== ":memory:") this.db.exec("pragma wal_checkpoint(truncate);");
+    }
     const memoryColumns = this.db.prepare("pragma table_info(agent_memories)").all();
     for (const name of ["skill_json", "origin", "kind", "confirmed_in"]) {
       if (!memoryColumns.some((column) => column.name === name)) {
@@ -1105,6 +1118,9 @@ export class AgentStore {
         input.now,
         input.now,
       );
+      if (input.egress !== undefined && input.egress.length > 0) {
+        this.db.prepare("update agent_jobs set egress_json = ? where id = ?").run(JSON.stringify([...new Set(input.egress)]), id);
+      }
       if (input.clientId !== undefined) {
         this.insertClientReqStmt.run(input.city, input.asker, input.clientId, digest, id, input.now);
       }
@@ -1375,6 +1391,10 @@ export class AgentStore {
     if (patch.uses !== undefined) {
       sets.push("uses_json = ?");
       args.push(JSON.stringify([...new Set(patch.uses)]));
+    }
+    if (patch.egress !== undefined) {
+      sets.push("egress_json = ?");
+      args.push(patch.egress.length > 0 ? JSON.stringify([...new Set(patch.egress)]) : null);
     }
     if (patch.holder !== undefined) {
       sets.push("holder_did = ?");
@@ -2485,18 +2505,17 @@ export class AgentStore {
       this.db
         .prepare(
           `insert into agent_city_passes (
-            city, bot_id, record_key, who_did, secret_hex, cap_cid, can_json, end_ms, created_at, updated_at
-          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            city, bot_id, record_key, who_did, cap_cid, can_json, end_ms, created_at, updated_at
+          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?)
           on conflict(city, bot_id) do update set
             record_key = excluded.record_key,
             who_did = excluded.who_did,
-            secret_hex = excluded.secret_hex,
             cap_cid = excluded.cap_cid,
             can_json = excluded.can_json,
             end_ms = excluded.end_ms,
             updated_at = excluded.updated_at`,
         )
-        .run(input.city, cleanBot, input.key, input.who, input.secretHex, input.cap, canJson, endMs, createdAt, now);
+        .run(input.city, cleanBot, input.key, input.who, input.cap, canJson, endMs, createdAt, now);
       const saved = this.getCityPass(input.city, cleanBot);
       if (!saved) throw new Error("failed to save city pass");
       return saved;

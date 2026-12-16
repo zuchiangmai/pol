@@ -68,6 +68,7 @@ import {
   parseProxyTokens,
   type SandboxBackend,
 } from "./sandbox.ts";
+import { DEFAULT_SANDBOX_EGRESS, normalizeEgressAllowlist } from "./sandbox-egress.ts";
 import { type AgentMemoryRow, type AgentRoutineRow, AgentStore, agentDbPath } from "./store.ts";
 import { studyScope } from "./study.ts";
 import {
@@ -511,6 +512,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       async start(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const attachments = parseInputAttachments(input.attachments);
+        const egress = normalizeEgressAllowlist(input.egress);
         return runner.startChat(asker, {
           ...(input.articleStyles !== undefined ? { articleStyles: input.articleStyles } : {}),
           ...(input.projectContext !== undefined ? { projectContext: input.projectContext } : {}),
@@ -524,6 +526,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(input.role !== undefined ? { role: input.role } : {}),
           ...(input.profile !== undefined ? { profile: input.profile } : {}),
           ...(input.uses !== undefined ? { uses: input.uses } : {}),
+          ...(egress.length > 0 ? { egress } : {}),
           ask: input.ask,
           ...(input.uiLang && { uiLang: input.uiLang }),
           ...(input.plugins !== undefined ? { plugins: input.plugins } : {}),
@@ -939,7 +942,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           end = now + ttl * 1000;
         }
         const key = cityPassRecordKey(bot, input.key);
-        const { who, secretHex } = generateCityAgentKey();
+        const { who } = generateCityAgentKey();
         const body: ValueMap = {
           who,
           can,
@@ -954,7 +957,6 @@ export function agentProvider(opts: AgentProviderOptions): {
           bot,
           key,
           who,
-          secretHex,
           cap: written.cid.toString(),
           can,
           ...(end !== undefined ? { end } : {}),
@@ -1253,7 +1255,7 @@ export function apply(ctx: Context, config: Config): void {
   }, "agent blob sweep");
 
   const hasExeKey = (): boolean => resolveExeSandboxToken(config, root, city) !== undefined;
-  const egressFor = (): ExeEgressPolicy => readLive(config.sandboxEgress) ?? (hasExeKey() ? "all" : "integrations");
+  const egressFor = (): ExeEgressPolicy => readLive(config.sandboxEgress) ?? DEFAULT_SANDBOX_EGRESS;
   const sandboxEgressLive = createVolatile<ExeEgressPolicy>(egressFor());
   const syncSandboxEgress = (): void => {
     updateVolatile(sandboxEgressLive, createVolatile<ExeEgressPolicy>(egressFor()));

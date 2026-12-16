@@ -24,6 +24,7 @@ export interface SandboxExecRequest {
   readonly sessionId?: string;
   readonly cwd?: string;
   readonly allowNet?: boolean;
+  readonly egressAllowlist?: readonly string[];
 }
 
 export interface SandboxExecResult {
@@ -45,6 +46,7 @@ export interface SandboxOpenEnvOptions {
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
   readonly allowNet?: boolean;
+  readonly egressAllowlist?: readonly string[];
   readonly shellEnv?: Readonly<Record<string, string>>;
 }
 
@@ -132,6 +134,15 @@ const DEFAULT_SESSION_IDLE_TTL_MS = 600_000;
 export const MAX_EXE_POOL_SESSIONS = 1_000;
 const DEFAULT_MAX_SESSIONS = MAX_EXE_POOL_SESSIONS;
 export const DEFAULT_EXE_POOL = "default";
+
+export function taskEgressEnv(
+  policy: ExeEgressPolicy,
+  proxy: IronProxyConfig | undefined,
+  allowHosts: readonly string[] | undefined,
+): Record<string, string> {
+  if (policy !== "none" || !allowHosts?.length || !proxy?.proxyUrl) return {};
+  return { ...buildIronProxyEnv({ ...proxy, allowHosts }), POL_EGRESS_ALLOW: allowHosts.join(",") };
+}
 const HEARTBEAT_MS = 30_000;
 const BUNDLE_SINGLE_FILE_MAX_B64 = 28_000;
 
@@ -239,11 +250,25 @@ function splitBase64Chunks(b64: string, maxChunkChars = STAGE_BASE64_CHUNK_BYTES
 }
 
 export function isBlockedHost(raw: string): boolean {
-  const host = raw
+  let host = raw
     .trim()
     .toLowerCase()
-    .replace(/^\[|\]$/g, "");
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "");
   if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return true;
+  if (host === "metadata" || host === "instance-data" || host.endsWith(".internal")) return true;
+  const mapped = /^(?:0:0:0:0:0:ffff:|::ffff:)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(host);
+  if (mapped?.[1]) host = mapped[1];
+  const mappedHex = /^(?:0:0:0:0:0:ffff:|::ffff:)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+  if (mappedHex?.[1] && mappedHex[2]) {
+    const hi = Number.parseInt(mappedHex[1], 16);
+    const lo = Number.parseInt(mappedHex[2], 16);
+    host = `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+  }
+  if (host === "::") return true;
+  if (/^(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+)){0,3}$/.test(host) && !/^(?:[1-9]\d{0,2}|0)(?:\.(?:[1-9]\d{0,2}|0)){3}$/.test(host)) {
+    return true;
+  }
   if (host === "::1" || host === "0:0:0:0:0:0:0:1" || host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd"))
     return true;
   const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
@@ -251,9 +276,12 @@ export function isBlockedHost(raw: string): boolean {
   const a = Number(ipv4[1]);
   const b = Number(ipv4[2]);
   if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
+  if (a === 192 && b === 0 && Number(ipv4[3]) === 0) return true;
+  if (a >= 224) return true;
   return false;
 }
 
@@ -802,10 +830,10 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     entry.idleTimer = timer;
   };
 
-  const readVmConfig = (allowNet?: boolean) => {
+  const readVmConfig = (allowNet?: boolean, allowHosts?: readonly string[]) => {
     const token = readToken();
     if (!token) throw new Error("exe.dev sandbox token is not configured");
-    const configuredEgress = readLive(opts.egress) ?? "integrations";
+    const configuredEgress = readLive(opts.egress) ?? "none";
     if (configuredEgress !== "integrations" && configuredEgress !== "none" && configuredEgress !== "all") {
       throw new Error(`unsupported exe.dev egress policy: ${String(configuredEgress)}`);
     }
@@ -816,7 +844,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     const integrations = egress === "none" ? [] : rawIntegrations.map((s) => s.trim()).filter((s) => INTEGRATION_NAME.test(s));
     const proxyCfg =
       opts.ironProxy === undefined ? undefined : typeof opts.ironProxy === "function" ? opts.ironProxy() : readLive(opts.ironProxy);
-    const proxyEnv = egress === "none" ? {} : buildIronProxyEnv(proxyCfg);
+    const proxyEnv = egress === "none" ? taskEgressEnv(egress, proxyCfg, allowHosts) : buildIronProxyEnv(proxyCfg);
     return { token, pool: readPool(), egress, wireEgress, integrations, proxyEnv };
   };
 
@@ -1165,7 +1193,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
 
   const hasSession = (sessionId: string, allowNet?: boolean): boolean => {
     const entry = sessions.get(sessionId.trim());
-    const egress = allowNet === false ? "none" : (readLive(opts.egress) ?? "integrations");
+    const egress = allowNet === false ? "none" : (readLive(opts.egress) ?? "none");
     return !!entry && !entry.closed && !disposed && (entry.egress === egress || entry.egress === "none");
   };
   return {
@@ -1209,7 +1237,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       armIdleTimer(entry);
     },
     async exec(req) {
-      const cfg = readVmConfig(req.allowNet);
+      const cfg = readVmConfig(req.allowNet, req.egressAllowlist);
       const mergedEnv: Record<string, string> = { ...cfg.proxyEnv };
       if (req.env) {
         for (const [k, v] of Object.entries(req.env)) {
@@ -1663,7 +1691,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
               if (!identityFile || !knownHostsFile) {
                 throw new Error("SSH identity and known_hosts files are required for pi-env SSH transport");
               }
-              const cfg = readVmConfig(envOpts.allowNet);
+              const cfg = readVmConfig(envOpts.allowNet, envOpts.egressAllowlist);
               const entry = await acquireSession(envOpts.sessionId, cfg, envOpts.timeoutMs ?? LIFECYCLE_TIMEOUT_MS, envOpts.signal);
               endUse(entry);
               let connection = sshDaemonConnections.get(entry.vmName);
@@ -1685,7 +1713,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
                 realWorkspaceRoot: WORKSPACE_ROOT,
                 local: false,
                 ...(envOpts.timeoutMs !== undefined ? { defaultTimeoutMs: envOpts.timeoutMs } : {}),
-                ...(envOpts.shellEnv ? { shellEnv: envOpts.shellEnv } : {}),
+                shellEnv: { ...cfg.proxyEnv, ...envOpts.shellEnv },
                 closeConnectionOnCleanup: false,
               });
             },

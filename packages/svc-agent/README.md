@@ -24,6 +24,12 @@ The host reads `exe-agent.pool` from its records data directory. Store the name 
 
 Before renaming a pool, let active tasks finish and check for outstanding leases. Update the file atomically when the team changes the name. The next launch, session check and cleanup sweep read the new value without a service restart. Verify the new VM's pool in the provider inventory and check that the test VM disappears after release. A failed lookup never selects a different pool or a standalone VM.
 
+## Cloud computer egress
+
+A cloud computer has no outbound internet by default. A task can list approved domains in `egress` when it starts. Each domain also allows its subdomains, and the host sends those requests through the configured iron-proxy. Without a proxy the task stays offline. Loopback, private, link-local and metadata addresses stay blocked under every policy. Set `sandboxEgress` to `all` or `integrations` only for a city that accepts that risk.
+
+Files in the workspace never change persistent memory. The host restores `MEMORY.md` and `.pol/MEMORY.md` after an edit, and only the memory tools and RPCs save entries.
+
 ## Private Garden preview
 
 Only the host with the exact site origin `https://polis.exe.xyz` can use this opt-in transport. Reserve up to three new personal Bots for one consenting test coordinator. Turn off Web Search, connect Garden and start each draft in the normal Assistant UI. An operator must have an active connection to that tester's private model worker. Never put a Codex login or token on the host.

@@ -273,6 +273,11 @@ export const description = service({
             items: { type: "string" },
             doc: "Optional caller-requested atomic sub-capabilities (records, blobs, vision, web, art) narrowed against the capability profile.",
           },
+          egress: {
+            type: "list",
+            items: { type: "string" },
+            doc: "Optional per-task outbound domain allowlist approved by the caller. Without it the cloud computer has no outbound internet. Private, loopback and metadata addresses stay blocked.",
+          },
           ask: { type: "string", doc: "The user prompt to execute." },
           uiLang: UI_LANG,
           plugins: {
