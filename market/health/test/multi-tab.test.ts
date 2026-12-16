@@ -14,14 +14,7 @@ const say = (n: number) => ({
   blocks: JSON.stringify([{ type: "text", text: `n${n}` }]),
 });
 
-const real = () => new Promise<void>((r) => setImmediate(r));
-const tick = async (ms = 0) => {
-  for (let left = ms; ; left -= 50) {
-    await vi.advanceTimersByTimeAsync(Math.min(50, Math.max(left, 0)));
-    for (let i = 0; i < 3; i++) await real();
-    if (left <= 50) return;
-  }
-};
+const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
 beforeEach(() => {
   vi.useFakeTimers({ now: T, toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
@@ -138,9 +131,11 @@ describe("a tab closed and opened again while it is still opening", () => {
     const a = w.tab();
     void a.db.open();
     await tick(0);
+    expect(a.db.status().state).toBe("opening");
     void a.db.close();
     void a.db.open();
     await tick(0);
+    expect(a.db.status().state).toBe("opening");
     void a.db.close({ now: true });
     void a.db.open();
     await tick(15_000);
@@ -202,9 +197,9 @@ describe("when things go wrong", () => {
     await a.db.close();
     const read = b.db.rpc.counts();
     await tick(10_000);
-    expect((await read).observations).toBe(0);
     expect(b.db.leading()).toBe(true);
     expect(b.spawned()).toBe(3);
+    expect((await read).observations).toBe(0);
   });
 
   it("a tab taking over gives up after a few rounds when the database never opens, instead of trying without end", async () => {

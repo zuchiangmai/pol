@@ -1,7 +1,7 @@
 import { createDbClient, type DbClient } from "../src/client/db/client.ts";
 import type { TabChannel, TabEnv, TabLocks } from "../src/client/db/tabs.ts";
-import { boxOf } from "../src/client/lib/box.ts";
 import type { Db } from "../src/client/lib/health/db/engine.ts";
+import type { BoxApi } from "../src/client/lib/os-types.ts";
 import { spaceScratch } from "../src/client/scratch.ts";
 import { loopback } from "./loopback.ts";
 import { nodeDb } from "./sqlite.ts";
@@ -117,7 +117,13 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string 
   const channel = channels();
   const main: Db = nodeDb();
   const kept = new Map<string, string>();
-  const secret = crypto.getRandomValues(new Uint8Array(32));
+  const delayed = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), 1));
+  const box: BoxApi = {
+    seal: (value) => delayed(JSON.stringify(value)),
+    open: (sealed) => delayed(JSON.parse(sealed)),
+    sealFile: (bytes) => delayed(bytes.slice()),
+    openFile: (bytes) => delayed(bytes.slice()),
+  };
   const scratch = spaceScratch({
     get: async (k) => kept.get(k),
     set: async (k, json) => {
@@ -125,7 +131,7 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string 
       else kept.set(k, json);
     },
   });
-  const os = { me: () => ({ id: "device", name: "" }), scratch, box: boxOf(async () => secret.slice()) };
+  const os = { me: () => ({ id: "device", name: "" }), scratch, box };
   let n = 0;
   let live = 0;
   let most = 0;
