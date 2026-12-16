@@ -8,6 +8,7 @@ export const ECHO_CHANNELS = [
   "reddit",
   "farcaster",
   "x",
+  "ins",
   "youtube",
   "xhs",
   "wx",
