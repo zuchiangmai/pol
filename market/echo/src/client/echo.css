@@ -2861,6 +2861,15 @@ a.ec-backlink-card:hover {
   gap: 8px;
 }
 
+.ec-wb-inline-link .ec-input {
+  min-width: 0;
+}
+
+.ec-wb-inline-link .ec-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .ec-wb-empty-wrap {
   max-width: 640px;
   margin: 0 auto;
@@ -2983,11 +2992,38 @@ a.ec-backlink-card:hover {
   border-bottom: 1px solid var(--ui-line);
 }
 
+.ec-wb-sync-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.ec-wb-sync-summary dt {
+  font-size: var(--ui-text-xs);
+  color: var(--ui-muted);
+}
+
+.ec-wb-sync-summary dd {
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
+  margin: 2px 0 0;
+}
+
+.ec-wb-ins-counts {
+  flex-wrap: wrap;
+}
+
 .ec-wb-stat-pills {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.ec-wb-stat-pills .ec-tag {
+  gap: 4px;
 }
 
 .ec-wb-sheet-sec {
@@ -3100,7 +3136,7 @@ a.ec-backlink-card:hover {
 
 @media (max-width: 820px) {
   .ec-wb-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .ec-wb-sidebar {
     border-right: 0;
@@ -3110,12 +3146,20 @@ a.ec-backlink-card:hover {
   }
   .ec-wb-nav {
     flex-direction: row;
-    gap: 6px;
+    flex-wrap: wrap;
+    gap: 4px;
   }
   .ec-wb-nav-item {
-    flex: 1 1 0;
+    flex: 1 1 min-content;
+    padding: 0 4px;
+    gap: 4px;
+    text-align: center;
+    overflow-wrap: break-word;
     min-height: 44px;
     justify-content: center;
+  }
+  .ec-wb-nav-num {
+    white-space: nowrap;
   }
   .ec-wb-stage {
     padding: 14px 16px 56px;

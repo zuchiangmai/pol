@@ -160,7 +160,10 @@ const accountSummarySchema = s.object({
   ownerTitle: s.string(),
   watchId: s.optional(s.string()),
   postCount: s.int(),
-  views: s.int(),
+  views: s.optional(s.int()),
+  saves: s.optional(s.int()),
+  likes: s.optional(s.int()),
+  platformReplies: s.optional(s.int()),
   viewsFloor: s.boolean(),
   eng: s.int(),
   replyCount: s.int(),
@@ -175,12 +178,16 @@ const contentFollowupSchema = s.object({
   ownerTitle: s.string(),
   pf: s.string(),
   account: s.string(),
+  originalAuthor: s.optional(s.string()),
   title: s.string(),
   url: s.string(),
   at: s.optional(s.int()),
   topicKey: s.string(),
   topicLabel: s.string(),
-  views: s.int(),
+  views: s.optional(s.int()),
+  saves: s.optional(s.int()),
+  likes: s.optional(s.int()),
+  platformReplies: s.optional(s.int()),
   viewsFloor: s.boolean(),
   eng: s.int(),
   deltaEng: s.int(),
@@ -278,6 +285,7 @@ const ledgerItemSchema = s.object({
   pf: s.string(),
   at: s.optional(s.int()),
   author: s.string(),
+  coauthor: s.optional(s.string()),
   role: roleSchema,
   title: s.string(),
   quote: s.string(),
@@ -313,6 +321,18 @@ const quotaOutputSchema = s.object(quotaOutputFields);
 
 const quotaReadRetSchema = s.object({
   ...quotaOutputFields,
+  sync: s.optional(
+    s.array(
+      s.object({
+        target: s.string(),
+        pf: s.oneOf("x", "ins"),
+        handle: s.string(),
+        lastSuccess: s.int(),
+        count: s.int(),
+        coverage: s.string(),
+      }),
+    ),
+  ),
   nextCursor: s.optional(s.string()),
 });
 
@@ -432,6 +452,7 @@ function serializeMention(targetId: string, targetCode: string, m: EchoMentionVi
     pf: m.pf,
     ...(m.at !== undefined ? { at: m.at } : {}),
     author: m.author,
+    ...(m.coauthor ? { coauthor: m.coauthor } : {}),
     role: m.role,
     title: m.title,
     quote: m.quote,
@@ -809,7 +830,10 @@ export function echoCommands(ops: EchoCommandOps) {
             ownerTitle: a.ownerTitle,
             ...(a.watchId ? { watchId: a.watchId } : {}),
             postCount: a.postCount,
-            views: a.views,
+            ...(a.views !== undefined ? { views: a.views } : {}),
+            ...(a.saves !== undefined ? { saves: a.saves } : {}),
+            ...(a.likes !== undefined ? { likes: a.likes } : {}),
+            ...(a.platformReplies !== undefined ? { platformReplies: a.platformReplies } : {}),
             viewsFloor: a.viewsFloor,
             eng: a.eng,
             replyCount: a.replyCount,
@@ -831,12 +855,16 @@ export function echoCommands(ops: EchoCommandOps) {
             ownerTitle: c.ownerTitle,
             pf: c.pf,
             account: c.account,
+            ...(c.originalAuthor ? { originalAuthor: c.originalAuthor } : {}),
             title: c.title,
             url: c.url,
             ...(c.at !== undefined ? { at: c.at } : {}),
             topicKey: c.topicKey,
             topicLabel: c.topicLabel,
-            views: c.views,
+            ...(c.views !== undefined ? { views: c.views } : {}),
+            ...(c.saves !== undefined ? { saves: c.saves } : {}),
+            ...(c.likes !== undefined ? { likes: c.likes } : {}),
+            ...(c.platformReplies !== undefined ? { platformReplies: c.platformReplies } : {}),
             viewsFloor: c.viewsFloor,
             eng: c.eng,
             deltaEng: c.deltaEng,
@@ -970,11 +998,11 @@ export function echoCommands(ops: EchoCommandOps) {
       },
     }),
     quota: cmd({
-      doc: "Read Echo search channel status, provider readiness, and quota usage from local state.",
+      doc: "Read Echo account sync status, search channels, provider readiness, and quota usage.",
       effect: "read",
       args: s.object({
         refresh: s.optional(s.doc(s.boolean(), "When true, refresh service quota state from the city host")),
-        limit: s.optional(s.doc(s.int(), "Maximum number of providers and channels to return")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of providers, channels and sync results to return")),
         cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: quotaReadRetSchema,
@@ -984,13 +1012,16 @@ export function echoCommands(ops: EchoCommandOps) {
           const snap = await ops.readEcho();
           const raw = quotaOf(snap.echoServiceAvailable, snap.service);
           const paged = paginatePair(raw.providers, raw.channels, args.limit, args.cursor);
+          const sync = snap.service?.sync && paginateItems(snap.service.sync, args.limit, args.cursor);
+          const next = paged.nextCursor ?? sync?.nextCursor;
           return {
             ok: true,
             data: {
               ...raw,
               providers: paged.first,
               channels: paged.second,
-              ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
+              ...(sync ? { sync: sync.items } : {}),
+              ...(next !== undefined ? { nextCursor: next } : {}),
             },
           };
         }),
@@ -1230,6 +1261,7 @@ export function echoCommands(ops: EchoCommandOps) {
       args: s.object({
         target: s.doc(s.text(600), "Watch or event ID, slug, or short code"),
         url: s.doc(s.text(2000), "Public http(s) URL or share text containing a URL"),
+        accountKey: s.optional(s.doc(s.string(200), "Bound account key to use when an Instagram post has no known author")),
         role: s.optional(s.doc(roleSchema, "Author attribution role (own, org, or person)")),
         step: s.optional(s.doc(s.string(32), "Optional stage ID")),
         topic: s.optional(s.doc(s.string(32), "Optional viewpoint ID")),
@@ -1249,6 +1281,7 @@ export function echoCommands(ops: EchoCommandOps) {
       run: (args) =>
         withTarget(args.target, "Verify the URL and watch permissions, then retry echo.addLink.", async (resolved) => {
           const opts: EchoAddLinkOptions = {
+            ...(args.accountKey ? { accountKey: args.accountKey } : {}),
             ...(args.role !== undefined ? { role: args.role } : {}),
             ...(args.step !== undefined ? { step: args.step } : {}),
             ...(args.topic !== undefined ? { topic: args.topic } : {}),

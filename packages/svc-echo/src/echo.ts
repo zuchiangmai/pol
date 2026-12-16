@@ -42,7 +42,8 @@ import {
   searchChannel,
   synthesizeEventDraft,
 } from "./adapters.ts";
-import { type Account, nextSync, readWatches, syncAccount, watchedAccounts } from "./auto-sync.ts";
+import { type Account, nextSync, readWatches, syncAccount, syncGroup, syncInstagram, watchedAccounts } from "./auto-sync.ts";
+import { instagramFetcher, instagramHandle } from "./instagram-feed.ts";
 import {
   assignCreatorReplies,
   deduplicateCandidates,
@@ -85,7 +86,7 @@ export const Config = fields<Config>({
   who: field.volatile(whoField("resident")),
   timeoutMs: field.volatile(field.integer(1_000, 120_000, 20_000)),
   inspectPerMinute: field.volatile(field.integer(1, 10_000, 30)),
-  autoSyncMs: field.volatile(field.integer(0, 604800000, 43_200_000)),
+  autoSyncMs: field.volatile(field.integer(0, 604800000, 21_600_000)),
   perEvent: field.volatile(field.integer(1, 500, 40)),
   perMonth: field.volatile(field.integer(1, 50_000, 400)),
   searchMicros: field.volatile((value) => {
@@ -140,6 +141,7 @@ function parseAccountRef(raw: string): AccountRef {
         .toLowerCase()
         .replace(/^www\./, "");
       if (host === "x.com" || host === "twitter.com") return { pf: "x", handle: user };
+      if (host === "instagram.com" && instagramHandle(user)) return { pf: "ins", handle: user };
       if (host === "github.com") return { pf: "github", handle: user };
       if (host === "mp.weixin.qq.com" || host === "weixin.qq.com") return { pf: "wx", handle: user };
       if (host === "bsky.social" || host === "bsky.app") {
@@ -154,13 +156,7 @@ function parseAccountRef(raw: string): AccountRef {
       if (host === "farcaster.xyz" || host === "warpcast.com") return { pf: "farcaster", handle: user };
       if (host === "reddit.com") return { pf: "reddit", handle: user };
       if (host === "news.ycombinator.com") return { pf: "hn", handle: user };
-      if (
-        host === "instagram.com" ||
-        host === "t.me" ||
-        host === "telegram.me" ||
-        host === "substack.com" ||
-        host.endsWith(".substack.com")
-      ) {
+      if (host === "t.me" || host === "telegram.me" || host === "substack.com" || host.endsWith(".substack.com")) {
         return { handle: user, linkOnly: true };
       }
       return { pf: "mastodon", handle: `${user}@${host}` };
@@ -170,6 +166,7 @@ function parseAccountRef(raw: string): AccountRef {
   const pf = m?.[1]?.toLowerCase();
   if (m && pf) {
     const cleanHandle = (m[2] as string).replace(/^@/, "");
+    if (pf === "instagram") return { pf: "ins", handle: cleanHandle };
     if (isChannel(pf)) return { pf, handle: cleanHandle };
     return { handle: cleanHandle, linkOnly: true };
   }
@@ -272,7 +269,16 @@ export function mergeSnapshots(existing: readonly StoredSnap[], fresh: StoredSna
   const list = [...existing];
   const last = list.at(-1);
   if (last && Math.abs(fresh.at - last.at) < MIN_GAP && Boolean(last.gone) === Boolean(fresh.gone)) {
-    list[list.length - 1] = fresh;
+    const n = new Map(last.n);
+    for (const [kind, count] of fresh.n ?? []) n.set(kind, count);
+    list[list.length - 1] = {
+      ...fresh,
+      ...(n.size ? { n: [...n] } : {}),
+      ...(fresh.views === undefined && last.views !== undefined ? { views: last.views } : {}),
+      ...(last.floor && ((fresh.views === undefined && last.views !== undefined) || n.size > (fresh.n?.length ?? 0))
+        ? { floor: true }
+        : {}),
+    };
   } else {
     list.push(fresh);
   }
@@ -420,7 +426,9 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
     const billing = (purpose: string): AiBilling | undefined =>
       ledger ? { ledger, payer: ledger.servicePayer(asker ?? ""), service: name, purpose, task } : undefined;
     const paidFetch = (id: EchoProviderId) =>
-      searchFetcher(fetcher, id, billing("search"), readLive(config.searchMicros)[id], () => onDispatch?.(id));
+      searchFetcher(id === "tikhub" ? instagramFetcher(fetcher) : fetcher, id, billing("search"), readLive(config.searchMicros)[id], () =>
+        onDispatch?.(id),
+      );
     const chatJson: EchoAdapterEnv["chatJson"] =
       ledger || opts.hub || keyOf("ai")
         ? async (system, user, maxTokens, purpose) => {
@@ -463,6 +471,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
       },
       keyOf,
       paidFetch,
+      lastObserved: (key) => parseStoredSnaps(opts.readCityMention?.(key)?.snaps).at(-1)?.at ?? 0,
       ...(opts.checkHostPublic ? { checkHostPublic: opts.checkHostPublic } : {}),
       ...(chatJson ? { chatJson } : {}),
     };
@@ -515,7 +524,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
       ...(item.title ? { title: item.title.slice(0, 160) } : {}),
       ...(item.quote ? { quote: item.quote.slice(0, 200) } : item.text ? { quote: item.text.slice(0, 200) } : {}),
       via: "search",
-      ...(item.q ? { q: item.q.slice(0, 80) } : {}),
+      ...(item.q ? { q: item.q.slice(0, item.pf === "ins" ? 120 : 80) } : {}),
       ...(item.ai ? { ai: item.ai } : {}),
       ...(item.stance ? { stance: item.stance } : {}),
       ...(item.step ? { step: item.step.slice(0, 32) } : {}),
@@ -539,22 +548,42 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
   let syncing = false;
   async function syncDue() {
     const interval = readLive(config.autoSyncMs);
-    if (stopped || syncing || !interval || !opts.autoAccounts || !opts.signCityMention || stateStore.isProviderInvalid("twitterapi"))
-      return;
-    const key = keyOf("twitterapi");
-    if (!key) return;
+    if (stopped || syncing || !interval || !opts.autoAccounts || !opts.signCityMention) return;
+    const key = stateStore.isProviderInvalid("twitterapi") ? undefined : keyOf("twitterapi");
+    const igAvailable = Boolean(keyOf("tikhub") && !stateStore.isProviderInvalid("tikhub"));
     const at = now();
     const { settings, usage } = stateStore.read();
     const remaining = automaticLimit(settings.perMonth) - (usage[monthKey(at)] ?? 0);
-    const limit = Math.min(remaining, settings.perEvent);
-    if (limit < 1) return;
+    const paidLimit = Math.min(remaining, settings.perEvent);
+    const igAvailableNow = igAvailable && paidLimit > 0;
+    const accounts = opts
+      .autoAccounts()
+      .filter((a) => (a.pf === "ins" ? igAvailableNow || settings.perEvent >= 2 : Boolean(key) && paidLimit > 0));
+    const cadence = Math.max(interval, 60 * MINUTE);
+    const date = new Date(at);
+    const days = Math.ceil((Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1) - at) / DAY);
+    const projected = days * (2 * Math.ceil(DAY / cadence) + 1) * accounts.filter((a) => a.pf !== "ins" || igAvailableNow).length;
+    const economize = remaining < projected;
     const job = nextSync(
-      opts.autoAccounts().filter((a) => !activeStops.has(a.target)),
+      accounts.filter((a) => !activeStops.has(a.target)),
       stateStore,
       at,
-      Math.max(interval, 60 * MINUTE),
+      cadence,
+      igAvailableNow,
     );
     if (!job) return;
+    const igPaid =
+      igAvailableNow &&
+      (job.kind === "history" || !economize || !job.progress.paidAt || at - job.progress.paidAt >= DAY || settings.perEvent < 2);
+    const group = [job.handle];
+    if (economize && job.kind === "recent" && job.pf !== "ins" && !job.progress.incomplete) {
+      const handles = accounts.filter((a) => a.pf !== "ins" && a.target === job.target).map((a) => a.handle);
+      const start = Math.floor(handles.indexOf(job.handle) / 4) * 4;
+      for (const handle of handles.slice(start, start + 4)) {
+        if (handle !== job.handle && !stateStore.syncProgress(job.target, handle).incomplete) group.push(handle);
+      }
+    }
+    const limit = job.pf === "ins" && (!igPaid || paidLimit >= 2) ? settings.perEvent : paidLimit;
     syncing = true;
     const token = { cancelled: false };
     activeStops.set(job.target, token);
@@ -562,7 +591,8 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
       let count = 0;
       const cancelled = () => stopped || token.cancelled || !readLive(config.autoSyncMs);
       const active = () => {
-        if (!cancelled() && opts.autoAccounts?.().some((a) => a.target === job.target && a.handle === job.handle)) return true;
+        const live = cancelled() ? [] : (opts.autoAccounts?.() ?? []);
+        if (group.every((handle) => live.some((a) => a.target === job.target && a.handle === handle && a.pf === job.pf))) return true;
         token.cancelled = true;
         return false;
       };
@@ -571,10 +601,9 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         chargeDiscovery(true);
         count++;
       });
-      const api = twitterApi(key, env.paidFetch?.("twitterapi") ?? env.fetcher, env.timeoutMs);
       const save = async (item: NormalizedCandidate) => {
         if (!active()) return;
-        if (job.kind === "history") {
+        if (job.kind === "history" && job.pf !== "ins") {
           const prev = opts.readCityMention?.(item.key);
           if (
             prev?.role === "own" &&
@@ -583,12 +612,32 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
           )
             return;
         }
-        await persistCityMention(job.target, { ...item, ai: "y", role: "own", stance: item.stance ?? "support" }, at);
+        await persistCityMention(job.target, { ...item, ai: "y", role: "own" }, at);
       };
-      await syncAccount(job, stateStore, api, at, limit, save, cancelled);
+      if (job.pf === "ins") {
+        const instagramEnv: EchoAdapterEnv = {
+          ...env,
+          keyOf: (p) => (p === "tikhub" && !igPaid ? undefined : env.keyOf(p)),
+          fetcher: async (input, init) => {
+            if (!active() || count >= limit) throw new ProviderError("Echo", 429, "automatic sync paused");
+            count++;
+            return env.fetcher(input, init);
+          },
+        };
+        await syncInstagram(job, stateStore, instagramEnv, at, limit, save, cancelled);
+      } else if (key) {
+        const api = twitterApi(key, env.paidFetch?.("twitterapi") ?? env.fetcher, env.timeoutMs);
+        if (group.length > 1) await syncGroup(job.target, group, stateStore, api, at, limit, save, cancelled);
+        else await syncAccount(job, stateStore, api, at, limit, save, cancelled);
+      }
     } catch (err) {
       if (!stopped && !token.cancelled) {
-        if (err instanceof ProviderError && [401, 403].includes(err.status)) stateStore.markProviderInvalid("twitterapi", true);
+        if (
+          err instanceof ProviderError &&
+          [401, 403].includes(err.status) &&
+          (job.pf !== "ins" || (igPaid && err.provider.toLowerCase() === "tikhub"))
+        )
+          stateStore.markProviderInvalid(job.pf === "ins" ? "tikhub" : "twitterapi", true);
         throw err;
       }
     } finally {
@@ -611,6 +660,23 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
           providers: listProviders(),
           caps: { run: cur.settings.perEvent, month: cur.settings.perMonth },
           usage: { month: m, calls: cur.usage[m] ?? 0 },
+          sync: (opts.autoAccounts?.() ?? []).map(({ pf = "x", target, handle }) => {
+            const progress = stateStore.syncProgress(target, pf === "ins" ? `ins:${handle}` : handle);
+            const blocked =
+              !readLive(config.autoSyncMs) ||
+              (pf === "x" &&
+                (!keyOf("twitterapi") ||
+                  stateStore.isProviderInvalid("twitterapi") ||
+                  (cur.usage[m] ?? 0) >= automaticLimit(cur.settings.perMonth)));
+            return {
+              target,
+              pf,
+              handle,
+              lastSuccess: progress.count === undefined ? 0 : progress.refreshed,
+              count: progress.count ?? 0,
+              coverage: blocked ? "paused" : (progress.coverage ?? "pending"),
+            };
+          }),
         };
       },
 
@@ -681,17 +747,19 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         const usedMonth = cur.usage[m] ?? 0;
         const remainingMonth = cur.settings.perMonth - usedMonth;
         const requestedMax = Math.max(1, Math.min(cur.settings.perEvent, Number(input.max) || cur.settings.perEvent));
-        if (remainingMonth <= 0) {
+        const requested = [...new Set(input.channels.map(String))].filter(isChannel);
+        const publicInstagram = requested.includes("ins") && !keyOf("tikhub");
+        if (remainingMonth <= 0 && !publicInstagram) {
           throw new SvcFailure("full", "monthly discovery call quota reached");
         }
-        const hardCap = Math.min(requestedMax, remainingMonth);
+        const hardCap = publicInstagram ? requestedMax : Math.min(requestedMax, remainingMonth);
+        let readingInstagram = false;
         const adapterEnv = adapters(callCtx.asker, randomUUID(), (id) => {
           if (token.cancelled) throw new ProviderError("Echo", 429, "stopped");
           chargeDiscovery(false);
-          if (id === "twitterapi") callsUsed++;
+          if (id === "twitterapi" || (id === "tikhub" && readingInstagram)) callsUsed++;
         });
 
-        const requested = [...new Set(input.channels.map(String))].filter(isChannel);
         if (requested.length === 0) throw new SvcFailure("bad", "select at least one channel");
         const searchEngines = CHANNEL_CATALOG.filter(
           (c) => c.group === "web" && !requested.includes(c.id) && activeProviderFor(c.id, adapterEnv.keyOf),
@@ -706,7 +774,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
 
         const terms = input.terms
           .map((t) => String(t).trim())
-          .filter(Boolean)
+          .filter((t) => Boolean(t) && (watchKind !== "creator" || !isPublicPlatformDomain(t)))
           .slice(0, 12);
         const exclude = (input.exclude ?? [])
           .map((t) => String(t).trim())
@@ -718,7 +786,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
           .slice(0, 24)
           .map(parseAccountRef);
         const searchableRefs = accountRefs.filter((r) => !r.linkOnly);
-        const accounts = accountRefs.map((r) => r.handle);
+        const accounts = accountRefs.map((r) => (r.pf ? `${r.pf}:${r.handle}` : r.handle));
         const domains = (input.domains ?? [])
           .map((d) => String(d).trim())
           .filter((d) => Boolean(d) && !isPublicPlatformDomain(d))
@@ -729,7 +797,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
           .slice(0, 8);
         const queries = input.queries
           .map((q) => String(q).trim())
-          .filter(Boolean)
+          .filter((q) => Boolean(q) && (watchKind !== "creator" || !isPublicPlatformDomain(q)))
           .slice(0, 8);
         const speakers = (input.speakers ?? [])
           .map((s) => String(s).trim())
@@ -761,13 +829,14 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
           const collected: NormalizedCandidate[] = [];
           const accountKeys = new Set<string>();
           const pendingCursors = new Map<string, EchoAccountCursor & { channel: EchoChannelId }>();
+          const accountRefreshes = new Map<string, { channel: EchoChannelId; count: number }>();
 
           const updateJob = (patch: Partial<EchoJobRecord>): void => {
             jobRecord = { ...jobRecord, ...patch };
             stateStore.putJob(jobRecord);
           };
 
-          const searchAccounts = searchableRefs.map((r) => r.handle).filter((h) => !h.startsWith("biz-"));
+          const searchAccounts = searchableRefs.map((r) => r.handle).filter((h) => !h.startsWith("biz-") && !isPublicPlatformDomain(h));
           const searchTerms =
             queries.length > 0
               ? queries
@@ -825,8 +894,14 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                     : watchKind === "creator"
                       ? [...new Set([...chAccounts.slice(0, 4), ...terms.slice(0, 2)])].filter(Boolean)
                       : [...terms.slice(0, 2), ...searchAccounts.slice(0, 1)].filter(Boolean);
-                const effectiveQueries = chQueries.length > 0 ? chQueries : [title];
+                const effectiveQueries = ch === "ins" ? [] : chQueries.length > 0 ? chQueries : [title];
+                readingInstagram = ch === "ins";
 
+                if (ch === "ins" && (watchKind !== "creator" || !searchableRefs.some((ref) => ref.pf === "ins"))) {
+                  channelStates[idx] = { id: ch, status: "skipped", found: 0, why: "no Instagram account" };
+                  updateJob({ channels: [...channelStates] });
+                  continue;
+                }
                 const twitterAccounts = new Map<string, string | undefined>();
                 if (watchKind === "creator" && accountFetchSupported(ch, adapterEnv.keyOf)) {
                   const refs = searchableRefs.filter((r) => r.pf === ch);
@@ -837,13 +912,15 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                     if (token.cancelled) break;
                     const remaining = hardCap - callsUsed;
                     if (twitter && remaining < 1) throw accountError ?? new Error("quota cap reached before all X accounts were read");
-                    if (!twitter && remaining < 2) break;
-                    if (!twitter) callsUsed += 2;
+                    if (ch === "ins" && remaining < (prov === "open" ? 2 : 1))
+                      throw new Error("quota cap reached before all Instagram accounts were read");
+                    if (!twitter && ch !== "ins" && remaining < 2) break;
+                    if (!twitter && ch !== "ins") callsUsed += 2;
 
                     const cursorKey = `${ch}:${ref.handle.toLowerCase()}`;
                     const cursor = stateStore.getCursor?.(cursorKey);
                     const overlap = twitter ? 7 * DAY : DAY;
-                    const accountFromMs = cursor ? Math.max(fromMs, cursor.sinceAt - overlap) : fromMs;
+                    const accountFromMs = cursor && ch !== "ins" ? Math.max(fromMs, cursor.sinceAt - overlap) : fromMs;
                     const fetchHandle = ch === "wx" && cursor?.sourceId ? cursor.sourceId : ref.handle;
                     let own: NormalizedCandidate[];
                     let discoveredSourceId = cursor?.sourceId;
@@ -853,7 +930,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                         fetchHandle,
                         {
                           fromMs: accountFromMs,
-                          toMs: twitter ? now() : toMs,
+                          toMs: twitter || ch === "ins" ? now() : toMs,
                           maxCalls: Math.ceil(remaining / (refs.length - i)),
                           ...(twitter && cursor?.sourceId ? { sourceId: cursor.sourceId } : {}),
                           onSourceId: (id) => {
@@ -863,7 +940,16 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                             accountError ??= err;
                           },
                         },
-                        adapterEnv,
+                        ch === "ins"
+                          ? {
+                              ...adapterEnv,
+                              fetcher: async (input, init) => {
+                                if (token.cancelled || callsUsed >= hardCap) throw new ProviderError("Echo", 429, "discovery stopped");
+                                callsUsed++;
+                                return adapterEnv.fetcher(input, init);
+                              },
+                            }
+                          : adapterEnv,
                       );
                     } catch (err) {
                       if (!twitter || !(err instanceof ProviderError) || [401, 403, 429].includes(err.status)) throw err;
@@ -874,9 +960,14 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                     for (const post of own) {
                       accountKeys.add(post.key);
                       if (post.at !== undefined && post.at > newestAt) newestAt = post.at;
-                      if (post.authorId) discoveredSourceId = post.authorId;
+                      if (post.authorId && ch !== "ins") discoveredSourceId = post.authorId;
                     }
                     if (twitter) twitterAccounts.set(ref.handle.toLowerCase(), discoveredSourceId);
+                    if (ch === "ins" || twitter)
+                      accountRefreshes.set(ch === "ins" ? cursorKey : ref.handle.toLowerCase(), {
+                        channel: ch,
+                        count: new Set(own.map((p) => p.key)).size,
+                      });
                     if (newestAt > 0 || own.length > 0) {
                       pendingCursors.set(cursorKey, {
                         channel: ch,
@@ -925,7 +1016,12 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                   }
                 }
                 if (prov !== "open" && isProvider(prov)) stateStore.markProviderInvalid(prov, false);
-                channelStates[idx] = { id: ch, status: "done", found: chFound };
+                channelStates[idx] = {
+                  id: ch,
+                  status: "done",
+                  found: chFound,
+                  ...(ch === "ins" && prov === "open" ? { why: "public profile only" } : {}),
+                };
               } catch (err) {
                 if (err instanceof ProviderError && (err.status === 401 || err.status === 403) && prov !== "open" && isProvider(prov)) {
                   stateStore.markProviderInvalid(prov, true);
@@ -940,13 +1036,12 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
             const deduped = deduplicateCandidates(collected);
             const preJudged = deduped.map((c) =>
               accountKeys.has(c.key)
-                ? { ...c, role: "own" as const, ai: "y" as const, stance: c.stance ?? ("support" as const) }
+                ? { ...c, role: "own" as const, ai: "y" as const }
                 : c.replyTo && accountKeys.has(c.replyTo)
                   ? {
                       ...c,
                       role: c.role ?? ("person" as const),
                       ai: "y" as const,
-                      stance: c.stance ?? ("support" as const),
                       ...((c.quote ?? c.text) ? { quote: (c.quote ?? c.text ?? "").slice(0, 160) } : {}),
                     }
                   : evaluateCandidateEvidence(c, evCtx),
@@ -1022,6 +1117,16 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
             }
             const successful = new Set(channelStates.filter((c) => c.status === "done").map((c) => c.id));
             if (!token.cancelled && opts.signCityMention) {
+              for (const [id, refresh] of accountRefreshes) {
+                if (!successful.has(refresh.channel)) continue;
+                const previous = stateStore.syncProgress(eventRef, id);
+                stateStore.saveSyncProgress(eventRef, id, {
+                  ...previous,
+                  refreshed: capturedAt,
+                  count: refresh.count,
+                  coverage: previous.coverage ?? "recent",
+                });
+              }
               for (const [key, { channel, ...cursor }] of pendingCursors) {
                 if (successful.has(channel)) stateStore.putCursor?.(key, cursor);
               }

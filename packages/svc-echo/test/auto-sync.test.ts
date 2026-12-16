@@ -249,3 +249,79 @@ test("the first history tick continues the exact recent Latest query across rest
   expect(h.urls.at(-1)?.searchParams.get("query")).toBe(query);
   expect(h.rows.get("x:3")?.targets).toEqual(["one"]);
 });
+
+test("X refreshes at six hours with a separate daily history clock and read-only account totals", async () => {
+  const h = fixture();
+  await h.svc.syncDue();
+  await h.svc.syncDue();
+  h.advance(DAY / 4 - 1);
+  await h.svc.syncDue();
+  expect(h.urls.length).toBe(4);
+  h.advance(1);
+  await h.svc.syncDue();
+  await h.svc.syncDue();
+  expect(h.latest).toHaveBeenCalledTimes(2);
+  expect(h.history).toHaveBeenCalledTimes(1);
+  expect(await h.svc.call("state", {}, { asker: CITY, to: CITY })).toMatchObject({
+    sync: [{ target: "one", pf: "x", handle: "zuzalu", lastSuccess: START + DAY / 4, count: 2, coverage: "backfilling" }],
+  });
+});
+
+test("under pressure two accounts in one watch share Latest without crediting outsiders or reposts", async () => {
+  const h = fixture();
+  h.state.writeSettings({ perMonth: 200, perEvent: 40 });
+  h.accounts.push({ target: "one", handle: "partner" });
+  h.state.saveSyncProgress("one", "partner", {
+    attempted: START - DAY / 4 + 30 * 60000,
+    refreshed: START - DAY / 4,
+    historyAttempted: 0,
+    untilMs: 0,
+    cursor: "",
+  });
+  h.latest.mockImplementation(() =>
+    Response.json({
+      tweets: [
+        post("2"),
+        { ...post("3"), author: { userName: "partner", id: "66" } },
+        { ...post("4"), author: { userName: "outside", id: "7" } },
+        { ...post("6"), retweeted_tweet: post("4") },
+      ],
+    }),
+  );
+  await h.svc.syncDue();
+  expect(h.urls.some((u) => u.searchParams.get("query")?.includes("(from:zuzalu OR from:partner)"))).toBe(true);
+  expect([...h.rows.keys()].sort()).toEqual(["x:1", "x:2", "x:3"]);
+  expect(h.urls).toHaveLength(2);
+  const state = await h.svc.call("state", {}, { asker: CITY, to: CITY });
+  expect(state).toMatchObject({
+    sync: [
+      { lastSuccess: START, count: 2 },
+      { lastSuccess: START, count: 1 },
+    ],
+  });
+  h.advance(DAY / 4);
+  await h.svc.syncDue();
+  expect(h.urls).toHaveLength(3);
+});
+
+test("separate watches never share a grouped Latest result", async () => {
+  const h = fixture();
+  h.state.writeSettings({ perMonth: 200, perEvent: 40 });
+  h.accounts.push({ target: "two", handle: "partner" });
+  await h.svc.syncDue();
+  expect(h.urls.every((u) => !u.searchParams.get("query")?.includes("partner"))).toBe(true);
+});
+
+test("an incomplete shared result preserves last success and gives each author an independent catch-up", async () => {
+  const h = fixture();
+  h.state.writeSettings({ perMonth: 200, perEvent: 40 });
+  h.accounts.push({ target: "one", handle: "partner" });
+  h.latest
+    .mockReturnValueOnce(Response.json({ tweets: [post("1")], has_next_page: true, next_cursor: "first" }))
+    .mockReturnValueOnce(Response.json({ tweets: [post("2")], has_next_page: true, next_cursor: "second" }));
+  await h.svc.syncDue();
+  expect(h.state.syncProgress("one", "zuzalu")).toMatchObject({ refreshed: 0, coverage: "partial" });
+  h.advance(DAY / 4);
+  await h.svc.syncDue();
+  expect(h.urls.at(-1)?.searchParams.get("query")).toMatch(/^from:zuzalu /);
+});

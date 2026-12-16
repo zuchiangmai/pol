@@ -34,7 +34,14 @@ import {
   liveSummaryOf,
   sentimentSummaryOf,
 } from "./followup.ts";
-import { identityKeyOf, isPublicPlatformHost, normalizeAccountInput, normalizeStoredHandle, toAcctUri } from "./identity.ts";
+import {
+  identityKeyOf,
+  isPlatformQuery,
+  isPublicPlatformHost,
+  normalizeAccountInput,
+  normalizeStoredHandle,
+  toAcctUri,
+} from "./identity.ts";
 import {
   categoryBandOf,
   cityRipplesOf,
@@ -47,12 +54,14 @@ import {
   periodSummaryOf,
   platformStatsOf,
   resolveEventStructure,
+  retainMetrics,
   timelineAndSpikes,
   turnoutOf,
 } from "./metrics.ts";
 import {
   CAT_MAX,
   type Echo,
+  type EchoAccountSync,
   type EchoAddLinkOptions,
   type EchoChannelStatus,
   type EchoCover,
@@ -302,6 +311,28 @@ function eventOf(
   };
 }
 
+function parseAccountSync(entry: unknown): EchoAccountSync[] {
+  if (!entry || typeof entry !== "object") return [];
+  const { target, pf, handle, lastSuccess, count, coverage } = entry as Record<string, unknown>;
+  if (typeof target !== "string" || !target || (pf !== "ins" && pf !== "x") || typeof handle !== "string" || !handle) return [];
+  if ((typeof lastSuccess !== "number" && typeof lastSuccess !== "bigint") || (typeof count !== "number" && typeof count !== "bigint"))
+    return [];
+  const at = Number(lastSuccess);
+  const found = Number(count);
+  if (!Number.isSafeInteger(at) || at < 0 || at > 8640000000000000 || !Number.isSafeInteger(found) || found < 0) return [];
+  if (
+    coverage !== "pending" &&
+    coverage !== "recent" &&
+    coverage !== "backfilling" &&
+    coverage !== "complete" &&
+    coverage !== "partial" &&
+    coverage !== "retry" &&
+    coverage !== "paused"
+  )
+    return [];
+  return [{ target, pf, handle: handle.toLowerCase(), lastSuccess: at, count: found, coverage }];
+}
+
 function parseServiceState(raw: Record<string, unknown>): EchoServiceView {
   const rawCh = Array.isArray(raw.channels) ? raw.channels : [];
   const channels: EchoChannelStatus[] = [];
@@ -333,6 +364,7 @@ function parseServiceState(raw: Record<string, unknown>): EchoServiceView {
   return {
     channels,
     providers,
+    ...(Array.isArray(raw.sync) ? { sync: raw.sync.flatMap(parseAccountSync) } : {}),
     caps: {
       run: Number(capsObj.run ?? 40),
       month: Number(capsObj.month ?? 400),
@@ -1092,7 +1124,8 @@ export function echoOf(ctx: Ctx): EchoModel {
             targetId: watchKey,
             start: null,
             zone,
-            ownAccounts: mergedHandles.map((h) => h.handle),
+            ownAccounts: [],
+            creatorAccounts: mergedHandles,
             ownDomains: cleanDomains,
             managers,
             mentions: data.mentions,
@@ -1136,9 +1169,9 @@ export function echoOf(ctx: Ctx): EchoModel {
             canManage,
             canEditProfile,
             canAddLink,
-            terms: body.terms,
+            terms: body.terms.filter((t) => !isPlatformQuery(t)),
             exclude: body.exclude ?? [],
-            queries: body.queries ?? [],
+            queries: (body.queries ?? []).filter((q) => !isPlatformQuery(q)),
             sources: body.sources && body.sources.length > 0 ? body.sources : [...DEFAULT_SOURCES],
             ownPosts: creatorFold.ownPosts,
             externalPosts: creatorFold.externalPosts,
@@ -1365,7 +1398,7 @@ export function echoOf(ctx: Ctx): EchoModel {
     }
     const workEchoes: Record<string, { readonly replies: number; readonly eng: number; readonly views: number }> = {};
     for (const c of snap.contents ?? []) {
-      workEchoes[c.url] = { replies: c.replyCount, eng: c.eng + c.replyEng, views: c.views };
+      workEchoes[c.url] = { replies: c.replyCount, eng: c.eng + c.replyEng, views: c.views ?? 0 };
     }
     lastDomain = keepRef(lastDomain, { accountsByDid, people, eventEchoes, workEchoes });
     return lastDomain;
@@ -1436,51 +1469,55 @@ export function echoOf(ctx: Ctx): EchoModel {
     return slice.getSnapshot().mentions.find((m) => m.by === me && m.key === key && m.body.of === targetId);
   };
 
+  const inspectItem = async (url: string) => (await ctx["svc.echo"]?.call("inspect", { url }))?.item;
+  const factsOf = (it: NonNullable<Awaited<ReturnType<typeof inspectItem>>>): LinkFacts => {
+    const pairs: [string, number][] = (it.metrics ?? []).map((m) => [m.kind.slice(0, 16), Number(m.count)]);
+    const snap: SnapBody = {
+      at: ctx.clock.now(),
+      ...(pairs.length > 0 ? { n: pairs } : {}),
+      ...(it.views !== undefined ? { views: Number(it.views) } : {}),
+      ...(it.floor === true ? { floor: true } : {}),
+      ...(it.gone === true ? { gone: true } : {}),
+    };
+    return {
+      ...(it.at !== undefined ? { at: Number(it.at) } : {}),
+      ...(typeof it.author === "string" && it.author ? { author: it.author.slice(0, 120) } : {}),
+      ...(typeof it.title === "string" && it.title ? { title: it.title.slice(0, 200) } : {}),
+      ...(typeof it.text === "string" && it.text ? { quote: it.text.slice(0, 300) } : {}),
+      ...(Object.keys(snap).length > 1 ? { snap } : {}),
+    };
+  };
   const inspectLink = async (url: string): Promise<LinkFacts | undefined> => {
-    const svcEcho = ctx["svc.echo"];
-    if (svcEcho) {
-      const it = (await svcEcho.call("inspect", { url })).item;
-      const pairs: [string, number][] = Array.isArray(it.metrics)
-        ? it.metrics.map((m) => [String(m.kind).slice(0, 16), Number(m.count)])
-        : [];
-      const snap: SnapBody = {
-        at: ctx.clock.now(),
-        ...(pairs.length > 0 ? { n: pairs } : {}),
-        ...(it.views !== undefined ? { views: Number(it.views) } : {}),
-        ...(it.floor === true ? { floor: true } : {}),
-        ...(it.gone === true ? { gone: true } : {}),
-      };
-      return {
-        ...(it.at !== undefined ? { at: Number(it.at) } : {}),
-        ...(typeof it.author === "string" && it.author ? { author: it.author.slice(0, 120) } : {}),
-        ...(typeof it.title === "string" && it.title ? { title: it.title.slice(0, 200) } : {}),
-        ...(typeof it.text === "string" && it.text ? { quote: it.text.slice(0, 300) } : {}),
-        ...(Object.keys(snap).length > 1 ? { snap } : {}),
-      };
-    }
+    const it = await inspectItem(url);
+    if (it) return factsOf(it);
     const link = ctx["svc.link"];
     if (!link) return undefined;
     const card = await link.call("card", { url });
     return {
-      ...(typeof card.site === "string" && card.site ? { author: card.site.slice(0, 120) } : {}),
+      ...(typeof card.site === "string" && card.site && card.site !== "Instagram" ? { author: card.site.slice(0, 120) } : {}),
       ...(typeof card.title === "string" && card.title ? { title: card.title.slice(0, 200) } : {}),
       ...(typeof card.desc === "string" && card.desc ? { quote: card.desc.slice(0, 300) } : {}),
     };
   };
 
+  const enrich = (was: MentionBody, facts: LinkFacts): MentionBody => {
+    const instagram = was.pf === "ins";
+    const freshAuthor = facts.author && !(instagram && facts.author === "Instagram") ? facts.author : undefined;
+    return {
+      ...was,
+      ...((instagram || was.at === undefined) && facts.at !== undefined ? { at: facts.at } : {}),
+      ...((instagram || !was.author) && freshAuthor ? { author: freshAuthor } : {}),
+      ...((instagram || !was.title) && facts.title ? { title: facts.title } : {}),
+      ...((instagram || !was.quote) && facts.quote ? { quote: facts.quote } : {}),
+      ...(facts.snap ? { snaps: [...(was.snaps ?? []), retainMetrics(was.snaps?.at(-1), facts.snap)].slice(-8) } : {}),
+    };
+  };
   const describeLink = async (targetId: string, polis: string, key: string, url: string): Promise<void> => {
     const facts = await inspectLink(url);
     const held = facts && ownMention(targetId, key);
     if (!facts || !held) return;
     const was = held.body;
-    const body: MentionBody = {
-      ...was,
-      ...(was.at === undefined && facts.at !== undefined ? { at: facts.at } : {}),
-      ...(!was.author && facts.author ? { author: facts.author } : {}),
-      ...(!was.title && facts.title ? { title: facts.title } : {}),
-      ...(!was.quote && facts.quote ? { quote: facts.quote } : {}),
-      ...(facts.snap ? { snaps: [...(was.snaps ?? []), facts.snap].slice(-8) } : {}),
-    };
+    const body = enrich(was, facts);
     if (sameData(body, was)) return;
     await Mentions.put(ctx.store, { key, to: polis, body });
   };
@@ -1622,9 +1659,9 @@ export function echoOf(ctx: Ctx): EchoModel {
           ...(stewardRoles.length > 0 ? { stewardRoles } : {}),
           ...(input.stewardCohort ? { stewardCohort: input.stewardCohort } : {}),
           ...(input.memberCohort ? { memberCohort: input.memberCohort } : {}),
-          terms,
+          terms: terms.filter((t) => !isPlatformQuery(t)),
           ...(exclude.length > 0 ? { exclude } : {}),
-          ...(queries.length > 0 ? { queries } : {}),
+          ...(queries.length > 0 ? { queries: queries.filter((q) => !isPlatformQuery(q)) } : {}),
           ...(creatorSources.length > 0 ? { sources: creatorSources } : {}),
         };
         await Watches.put(ctx.store, { key: watchKey, to: view.did, body });
@@ -1735,12 +1772,17 @@ export function echoOf(ctx: Ctx): EchoModel {
       const parsed = parseUrlLocally(rawUrl);
       if (!parsed) throw new Error(REFUSED.badUrl);
 
+      const selected =
+        parsed.pf === "ins" && opts?.role === "own" && w.kind === "creator"
+          ? w.handles.find((h) => h.pf === parsed.pf && identityKeyOf(h.pf, h.handle) === opts.accountKey)
+          : undefined;
       if (!ownMention(w.id, parsed.key)) {
         const body: MentionBody = {
           of: w.id,
           url: parsed.url,
           pf: parsed.pf,
           via: "hand",
+          ...(selected ? { author: selected.handle } : {}),
           ...(opts?.role ? { role: opts.role } : {}),
           ...(opts?.stance ? { stance: opts.stance } : {}),
           ...(opts?.step ? { step: opts.step.slice(0, 32) } : {}),
@@ -1783,47 +1825,18 @@ export function echoOf(ctx: Ctx): EchoModel {
       const batch = w.confirmed.slice(0, 20).map((m) => ({ key: m.key, url: m.url, pf: m.pf }));
       if (batch.length === 0) return 0;
       const res = await svcEcho.call("revisit", { items: batch });
-      const now = ctx.clock.now();
       let updated = 0;
       for (const it of res.items) {
         const key = String(it.key ?? "");
-        const prev = w.mentions.find((m) => m.key === key);
-        if (!prev) continue;
-        const pairs: [string, number][] = Array.isArray(it.metrics)
-          ? it.metrics.map((m) => [String(m.kind).slice(0, 16), Number(m.count)])
-          : [];
-        const freshSnap: SnapBody = {
-          at: now,
-          ...(pairs.length > 0 ? { n: pairs } : {}),
-          ...(it.views !== undefined ? { views: Number(it.views) } : {}),
-          ...(it.floor === true ? { floor: true } : {}),
-          ...(it.gone === true ? { gone: true } : {}),
-        };
-        const existingRecords = slice.getSnapshot().mentions.filter((m) => m.body.of === w.id && m.key === key);
-        const priorSnaps = existingRecords.flatMap((rec) => rec.body.snaps ?? []).sort((a, b) => a.at - b.at);
-        const merged = [...priorSnaps, freshSnap].slice(-8);
-        await Mentions.put(ctx.store, {
-          key,
-          to: w.polis,
-          body: {
-            of: w.id,
-            url: prev.url,
-            pf: prev.pf,
-            ...(prev.at !== undefined ? { at: prev.at } : {}),
-            ...(prev.author ? { author: prev.author } : typeof it.author === "string" ? { author: it.author.slice(0, 120) } : {}),
-            role: prev.role,
-            ...(prev.title ? { title: prev.title } : typeof it.title === "string" ? { title: it.title.slice(0, 200) } : {}),
-            ...(prev.quote ? { quote: prev.quote } : {}),
-            via: prev.via === "post" ? "hand" : prev.via,
-            ...(prev.q ? { q: prev.q } : {}),
-            ...(prev.ai ? { ai: prev.ai } : {}),
-            ...(prev.stance ? { stance: prev.stance } : {}),
-            ...(prev.step ? { step: prev.step } : {}),
-            ...(prev.topic ? { topic: prev.topic } : {}),
-            ...(prev.replyTo ? { replyTo: prev.replyTo } : {}),
-            snaps: merged,
-          },
-        });
+        if (!batch.some((p) => p.key === key)) continue;
+        const records = slice.getSnapshot().mentions.filter((m) => m.key === key);
+        const held = ownMention(w.id, key);
+        const city = records.find((m) => m.by === w.polis && (m.body.of === w.id || m.body.targets?.includes(w.id)));
+        const original = held ?? city;
+        if (!original || (!held && records.some((m) => m.by === ctx.city.source.getSnapshot().me))) continue;
+        const body = enrich(original.body, factsOf(it));
+        if (sameData(original.body, body)) continue;
+        await Mentions.put(ctx.store, { key, to: w.polis, body });
         updated += 1;
       }
       await unitReady(slice);

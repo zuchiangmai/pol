@@ -382,7 +382,7 @@ test("ProfileForm normalizes Instagram & WeChat __biz URLs, delegates stewards/r
       pf: "ins",
       handle: "zuzalulongevitycnx",
       acct: "acct:zuzalulongevitycnx@instagram.com",
-      mode: "link_only",
+      mode: "auto",
     }),
   );
   expect(createdCall?.handles).toContainEqual(
@@ -665,4 +665,104 @@ test("Published Posts and Accounts views support 按单篇 / 按话题 grouping,
   const accRow = accBox.querySelector(".ec-acc-row");
   await press(accRow);
   expect(went.some((u) => u.startsWith("/echo/accounts/"))).toBe(true);
+});
+
+test("Instagram account detail distinguishes hidden views and saves from likes and comments and passes the selected account", async () => {
+  const own = CREATOR_WATCH.confirmed[0];
+  if (!own) throw new Error("Missing fixture");
+  const { views: _views, ...post } = own;
+  const watch: typeof CREATOR_WATCH = {
+    ...CREATOR_WATCH,
+    handles: [
+      { pf: "ins", handle: "first" },
+      { pf: "ins", handle: "second" },
+    ],
+    canAddLink: true,
+    confirmed: [
+      {
+        ...post,
+        pf: "ins",
+        role: "own",
+        key: "ins:Example",
+        url: "https://www.instagram.com/p/Example/",
+        author: "second",
+        n: [
+          ["like", 321],
+          ["reply", 18],
+        ],
+        eng: 339,
+      },
+    ],
+  };
+  const { box, asked } = await draw("accounts/ins%3Asecond", makeEchoState({ watchReports: new Map([[watch.id, watch]]) }));
+  expect(box.querySelector(".ec-wb-mtab-big")?.textContent).toBe("—");
+  expect(box.querySelector(".ec-wb-stat-pills")?.textContent).toContain("321");
+  expect(box.querySelector(".ec-wb-stat-pills")?.textContent).toContain("18");
+  expect(box.querySelector(".ec-wb-svg path")).toBeNull();
+  expect(box.textContent).not.toContain("339");
+  const form = box.querySelector("form.ec-wb-inline-link");
+  const input = form?.querySelector("input");
+  if (!input) throw new Error("Missing account form");
+  const url = "https://www.instagram.com/reel/Qwerty/";
+  await fillInput(input, url);
+  await act(async () => {
+    form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  await settle();
+  expect(asked).toContainEqual(["addLink", watch.id, url, { role: "own", accountKey: "ins:second" }]);
+});
+
+test("Instagram shows plays, likes and comments independently and reports only this account's latest sync", async () => {
+  const original = CREATOR_WATCH.confirmed[0];
+  const base = makeCoordinatorEcho();
+  if (!original || !base.service) throw Error("Missing fixture");
+  const watch: typeof CREATOR_WATCH = {
+    ...CREATOR_WATCH,
+    handles: [{ pf: "ins", handle: "garden" }],
+    confirmed: [
+      {
+        ...original,
+        author: "garden",
+        pf: "ins",
+        role: "own",
+        key: "ins:Example",
+        url: "https://www.instagram.com/reel/Example/",
+        views: 890,
+        n: [
+          ["like", 42],
+          ["reply", 0],
+        ],
+        eng: 42,
+      },
+    ],
+  };
+  const lastSuccess = Date.UTC(2026, 10, 21, 10, 2);
+  const sync = [
+    { target: "other-watch", pf: "ins", handle: "garden", lastSuccess, count: 305, coverage: "complete" },
+    { target: watch.id, pf: "x", handle: "garden", lastSuccess, count: 203, coverage: "complete" },
+    { target: watch.id, pf: "ins", handle: "garden", lastSuccess, count: 12, coverage: "retry" },
+  ] as const;
+  const refreshService = vi.fn(async () => {});
+  const s = makeEchoState({ watchReports: new Map([[watch.id, watch]]), service: { ...base.service, sync } });
+  const { box } = await draw("accounts/ins%3Agarden", s, { refreshService });
+  expect(box.querySelector(".ec-wb-mtab-lbl")?.textContent).toBe("播放量");
+  expect(box.querySelector(".ec-wb-mtab-big")?.textContent).toBe("890");
+  const metrics = [...box.querySelectorAll(".ec-followup-row td.num")].map((x) => x.textContent);
+  expect(metrics).toEqual(["890", "42", "0"]);
+  const mobile = box.querySelector(".ec-wb-mobile-row")?.textContent;
+  expect(mobile).toContain("播放量 890");
+  expect(mobile).toContain("赞 42");
+  expect(mobile).toContain("评论 0");
+  expect(refreshService).toHaveBeenCalledOnce();
+  const stats = box.querySelector(".ec-wb-sync-summary");
+  expect(stats?.querySelector("time")?.getAttribute("datetime")).toBe(new Date(lastSuccess).toISOString());
+  expect([...(stats?.querySelectorAll("dd") ?? [])].slice(1).map((d) => d.textContent)).toEqual(["12", "重试中"]);
+  await press(box.querySelector(".ec-followup-row"));
+  expect(document.body.querySelector(".ec-sheet-wide")?.textContent).toContain("播放量 890");
+  const pending = makeEchoState({
+    watchReports: s.watchReports,
+    service: { ...base.service, sync: [{ ...sync[2], lastSuccess: 0, count: 0, coverage: "pending" }] },
+  });
+  const next = await draw("accounts/ins%3Agarden", pending);
+  expect([...next.box.querySelectorAll(".ec-wb-sync-summary dd")].map((d) => d.textContent)).toEqual(["—", "—", "尚未开始"]);
 });

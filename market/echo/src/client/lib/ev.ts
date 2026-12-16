@@ -1,4 +1,4 @@
-import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
+import { ECHO_CHANNELS, type EchoProviderId } from "@pol/contract/svc/echo";
 import { domain } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { headlinePartsOf } from "../../metrics.ts";
@@ -123,7 +123,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
   { id: "youtube", label: "YouTube Data API v3", covers: "YouTube video search and view counts", envHint: "YOUTUBE_API_KEY" },
   { id: "github", label: "GitHub Token", covers: "Higher limits for GitHub repo and discussion search", envHint: "GITHUB_TOKEN" },
   { id: "justoneapi", label: "JustOneAPI", covers: "Xiaohongshu, WeChat, Weibo, Bilibili, Douyin and Zhihu", envHint: "JUSTONEAPI_KEY" },
-  { id: "tikhub", label: "TikHub", covers: "Backup for Chinese social media and X across platforms", envHint: "TIKHUB_API_KEY" },
+  { id: "tikhub", label: "TikHub", covers: "Instagram history and backup access for X and Chinese platforms", envHint: "TIKHUB_API_KEY" },
   {
     id: "zhipu",
     label: "Zhipu Open Platform",
@@ -149,27 +149,7 @@ export const CHANNEL_GROUP_LABELS: Readonly<Record<"open" | "global" | "cn" | "w
   web: "Web search by date range",
 };
 
-export const ALL_CHANNEL_IDS: readonly EchoChannelId[] = [
-  "bsky",
-  "hn",
-  "github",
-  "mastodon",
-  "reddit",
-  "farcaster",
-  "x",
-  "youtube",
-  "xhs",
-  "wx",
-  "weibo",
-  "bili",
-  "douyin",
-  "zhihu",
-  "sogou",
-  "bocha",
-  "brave",
-  "tavily",
-  "exa",
-];
+export const ALL_CHANNEL_IDS = ECHO_CHANNELS;
 
 export function platformName(pf: string, t: EchoSay = tEcho): string {
   const raw = PLATFORM_NAMES[pf];
