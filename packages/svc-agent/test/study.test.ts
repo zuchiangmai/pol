@@ -13,6 +13,8 @@ import { AgentStore, agentDbPath } from "../src/store.ts";
 import { reviewCommand } from "../src/study.ts";
 import { ToolRegistry } from "../src/tools.ts";
 
+import { writingDirections } from "../src/writing-skill.ts";
+
 const city = "did:zu:cccccccccccccccccccccccc";
 const owner = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const other = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
@@ -237,6 +239,9 @@ test("review survives a host restart and finishes without a browser, model or an
     },
   ]);
   expect(valueProblem(retOf(description, "study-read"), result)).toBeUndefined();
+  const personal = { city, owner, bot, project: "" };
+  expect(writingDirections(host.store, personal, true)).toContain("a question");
+  expect(writingDirections(host.store, personal, false)).toBe("");
   expect(await host.save(input)).toEqual(result);
   expect(host.chat).not.toHaveBeenCalled();
   expect(host.store.listMemories(city, owner, bot)).toEqual([]);
@@ -246,6 +251,7 @@ test("review survives a host restart and finishes without a browser, model or an
   expect(await next.read()).toEqual(result);
   next.store.updateJob(one.job, { state: "failed", updatedAt: Date.now() });
   expect((await next.read()).learned).toBe("[]");
+  expect(writingDirections(next.store, personal, true)).toBe("");
   await vi.advanceTimersByTimeAsync(6500);
   expect(JSON.parse(String((await next.read()).state)).evidence).toEqual([two]);
 });
@@ -315,6 +321,7 @@ test("only verified personal deliveries count, within the originating project an
   await vi.advanceTimersByTimeAsync(6500);
   const reviewed = await read();
   expect(JSON.parse(String(reviewed.learned))).toMatchObject([{ area: project, rule: "question", jobs: [a.job, b.job] }]);
+  expect(writingDirections(store, { city, owner, bot, project: "" }, true)).toBe("");
   const renamed = await save(
     { book: { ...book, current: "", areas: [home, { ...elsewhere, title: "Updated" }] }, evidence: [a, b, c, d] },
     String(saved.revision),

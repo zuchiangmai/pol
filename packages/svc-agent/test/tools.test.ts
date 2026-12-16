@@ -342,6 +342,11 @@ test("neither chat nor prior approval enables legacy event triggers or edits a c
     }
     const personal = { ...ctx, owner: ALICE };
     await expect(tool.execute({ ...schedule, name: "Events", prompt: "Write" }, personal)).rejects.toThrow(/schedule/);
+    const draft = { schedule: "draft-event:30:zh-Hans:-:1", name: "Event Drafts", prompt: "*" };
+    for (const user of [personal, { ...approved, owner: ALICE }]) {
+      await expect(tool.execute(draft, user)).rejects.toThrow(/private chat/);
+      await expect(tool.execute({ ...draft, enabled: false }, user)).rejects.toThrow(/private chat/);
+    }
     await expect(tool.execute({ ...schedule, name: "Events", prompt: "Write" }, { ...approved, owner: ALICE })).rejects.toThrow(/schedule/);
     expect(store.listRoutines(CITY, CITY)).toEqual([]);
     expect(store.listRoutines(CITY, ALICE)).toEqual([]);
