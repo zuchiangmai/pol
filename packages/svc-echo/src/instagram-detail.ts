@@ -56,37 +56,44 @@ function captionFields(raw: unknown) {
   return { title: text.split("\n", 1)[0]?.slice(0, 160) ?? "", text: text.slice(0, 360) };
 }
 
+export function instagramCode(row: Record<string, unknown>): string | undefined {
+  const code = row.code ?? row.shortcode;
+  return typeof code === "string" && shortcode.test(code) ? code : undefined;
+}
+
+function publicationTime(raw: unknown) {
+  const value = count(raw);
+  if (value) return value < 10_000_000_000 ? value * 1000 : value;
+  if (typeof raw !== "string" || !/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)$/i.test(raw)) return;
+  const at = Date.parse(raw);
+  return Number.isFinite(at) && at > 0 ? at : undefined;
+}
+
 export function instagramMediaCandidate(raw: unknown): NormalizedCandidate | undefined {
   const row = asObject(raw);
-  const user = asObject(row?.user);
-  if (
-    !row ||
-    typeof row.code !== "string" ||
-    !shortcode.test(row.code) ||
-    !user ||
-    user.is_private === true ||
-    user.is_unpublished === true
-  )
-    return;
+  if (!row) return;
+  const code = instagramCode(row);
+  const user = asObject(row.user) ?? asObject(row.owner);
+  if (!code || !user || user.is_private === true || user.is_unpublished === true) return;
   const author = user.username;
   if (typeof author !== "string" || !username.test(author)) return;
   const pk = user.pk ?? user.id;
   const authorId = typeof pk === "string" && /^\d{1,32}$/.test(pk) ? pk : count(pk)?.toString();
-  const published = count(row.taken_at ?? row.taken_at_timestamp);
-  const at = published ? (published < 10_000_000_000 ? published * 1_000 : published) : undefined;
+  const at = publicationTime(row.taken_at ?? row.taken_at_timestamp);
   const hidden = row.like_and_view_counts_disabled === true;
-  const views = hidden ? undefined : count(row.play_count ?? row.video_view_count ?? row.view_count);
-  const path = row.product_type === "clips" ? "reel" : "p";
+  const video = row.product_type === "clips" || row.is_video === true || Number(row.media_type) === 2;
+  const views = hidden ? undefined : count(row.play_count ?? row.video_view_count ?? (video ? row.view_count : undefined));
+  const path = video ? "reel" : "p";
   return {
-    key: `ins:${row.code}`,
-    url: `https://www.instagram.com/${path}/${row.code}`,
+    key: `ins:${code}`,
+    url: `https://www.instagram.com/${path}/${code}`,
     pf: "ins",
     kind: "post",
-    id: row.code,
+    id: code,
     author,
     ...(authorId ? { authorId } : {}),
     ...(at !== undefined ? { at } : {}),
-    ...captionFields(asObject(row.caption)?.text ?? row.caption),
+    ...captionFields(asObject(row.caption)?.text ?? row.caption_text ?? row.caption),
     ...counters(hidden ? undefined : row.like_count, row.comment_count),
     ...(views !== undefined ? { views } : {}),
   };

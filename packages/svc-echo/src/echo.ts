@@ -42,8 +42,8 @@ import {
   searchChannel,
   synthesizeEventDraft,
 } from "./adapters.ts";
-import { type Account, nextSync, readWatches, syncAccount, syncInstagram, watchedAccounts } from "./auto-sync.ts";
-import { instagramHandle } from "./instagram-feed.ts";
+import { type Account, nextSync, readWatches, syncAccount, syncGroup, syncInstagram, watchedAccounts } from "./auto-sync.ts";
+import { instagramFetcher, instagramHandle } from "./instagram-feed.ts";
 import {
   assignCreatorReplies,
   deduplicateCandidates,
@@ -86,7 +86,7 @@ export const Config = fields<Config>({
   who: field.volatile(whoField("resident")),
   timeoutMs: field.volatile(field.integer(1_000, 120_000, 20_000)),
   inspectPerMinute: field.volatile(field.integer(1, 10_000, 30)),
-  autoSyncMs: field.volatile(field.integer(0, 604800000, 43_200_000)),
+  autoSyncMs: field.volatile(field.integer(0, 604800000, 21_600_000)),
   perEvent: field.volatile(field.integer(1, 500, 40)),
   perMonth: field.volatile(field.integer(1, 50_000, 400)),
   searchMicros: field.volatile((value) => {
@@ -426,7 +426,9 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
     const billing = (purpose: string): AiBilling | undefined =>
       ledger ? { ledger, payer: ledger.servicePayer(asker ?? ""), service: name, purpose, task } : undefined;
     const paidFetch = (id: EchoProviderId) =>
-      searchFetcher(fetcher, id, billing("search"), readLive(config.searchMicros)[id], () => onDispatch?.(id));
+      searchFetcher(id === "tikhub" ? instagramFetcher(fetcher) : fetcher, id, billing("search"), readLive(config.searchMicros)[id], () =>
+        onDispatch?.(id),
+      );
     const chatJson: EchoAdapterEnv["chatJson"] =
       ledger || opts.hub || keyOf("ai")
         ? async (system, user, maxTokens, purpose) => {
@@ -548,25 +550,40 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
     const interval = readLive(config.autoSyncMs);
     if (stopped || syncing || !interval || !opts.autoAccounts || !opts.signCityMention) return;
     const key = stateStore.isProviderInvalid("twitterapi") ? undefined : keyOf("twitterapi");
-    const igPaid = Boolean(keyOf("tikhub") && !stateStore.isProviderInvalid("tikhub"));
+    const igAvailable = Boolean(keyOf("tikhub") && !stateStore.isProviderInvalid("tikhub"));
     const at = now();
     const { settings, usage } = stateStore.read();
     const remaining = automaticLimit(settings.perMonth) - (usage[monthKey(at)] ?? 0);
     const paidLimit = Math.min(remaining, settings.perEvent);
+    const igAvailableNow = igAvailable && paidLimit > 0;
+    const accounts = opts
+      .autoAccounts()
+      .filter((a) => (a.pf === "ins" ? igAvailableNow || settings.perEvent >= 2 : Boolean(key) && paidLimit > 0));
+    const cadence = Math.max(interval, 60 * MINUTE);
+    const date = new Date(at);
+    const days = Math.ceil((Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1) - at) / DAY);
+    const projected = days * (2 * Math.ceil(DAY / cadence) + 1) * accounts.filter((a) => a.pf !== "ins" || igAvailableNow).length;
+    const economize = remaining < projected;
     const job = nextSync(
-      opts
-        .autoAccounts()
-        .filter(
-          (a) =>
-            !activeStops.has(a.target) &&
-            (a.pf === "ins" ? (igPaid ? paidLimit > 0 : settings.perEvent >= 2) : Boolean(key) && paidLimit > 0),
-        ),
+      accounts.filter((a) => !activeStops.has(a.target)),
       stateStore,
       at,
-      Math.max(interval, 60 * MINUTE),
+      cadence,
+      igAvailableNow,
     );
     if (!job) return;
-    const limit = job.pf === "ins" && !igPaid ? settings.perEvent : paidLimit;
+    const igPaid =
+      igAvailableNow &&
+      (job.kind === "history" || !economize || !job.progress.paidAt || at - job.progress.paidAt >= DAY || settings.perEvent < 2);
+    const group = [job.handle];
+    if (economize && job.kind === "recent" && job.pf !== "ins" && !job.progress.incomplete) {
+      const handles = accounts.filter((a) => a.pf !== "ins" && a.target === job.target).map((a) => a.handle);
+      const start = Math.floor(handles.indexOf(job.handle) / 4) * 4;
+      for (const handle of handles.slice(start, start + 4)) {
+        if (handle !== job.handle && !stateStore.syncProgress(job.target, handle).incomplete) group.push(handle);
+      }
+    }
+    const limit = job.pf === "ins" && (!igPaid || paidLimit >= 2) ? settings.perEvent : paidLimit;
     syncing = true;
     const token = { cancelled: false };
     activeStops.set(job.target, token);
@@ -574,8 +591,8 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
       let count = 0;
       const cancelled = () => stopped || token.cancelled || !readLive(config.autoSyncMs);
       const active = () => {
-        if (!cancelled() && opts.autoAccounts?.().some((a) => a.target === job.target && a.handle === job.handle && a.pf === job.pf))
-          return true;
+        const live = cancelled() ? [] : (opts.autoAccounts?.() ?? []);
+        if (group.every((handle) => live.some((a) => a.target === job.target && a.handle === handle && a.pf === job.pf))) return true;
         token.cancelled = true;
         return false;
       };
@@ -610,11 +627,16 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         await syncInstagram(job, stateStore, instagramEnv, at, limit, save, cancelled);
       } else if (key) {
         const api = twitterApi(key, env.paidFetch?.("twitterapi") ?? env.fetcher, env.timeoutMs);
-        await syncAccount(job, stateStore, api, at, limit, save, cancelled);
+        if (group.length > 1) await syncGroup(job.target, group, stateStore, api, at, limit, save, cancelled);
+        else await syncAccount(job, stateStore, api, at, limit, save, cancelled);
       }
     } catch (err) {
       if (!stopped && !token.cancelled) {
-        if (err instanceof ProviderError && [401, 403].includes(err.status) && (job.pf !== "ins" || igPaid))
+        if (
+          err instanceof ProviderError &&
+          [401, 403].includes(err.status) &&
+          (job.pf !== "ins" || (igPaid && err.provider.toLowerCase() === "tikhub"))
+        )
           stateStore.markProviderInvalid(job.pf === "ins" ? "tikhub" : "twitterapi", true);
         throw err;
       }
@@ -638,6 +660,23 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
           providers: listProviders(),
           caps: { run: cur.settings.perEvent, month: cur.settings.perMonth },
           usage: { month: m, calls: cur.usage[m] ?? 0 },
+          sync: (opts.autoAccounts?.() ?? []).map(({ pf = "x", target, handle }) => {
+            const progress = stateStore.syncProgress(target, pf === "ins" ? `ins:${handle}` : handle);
+            const blocked =
+              !readLive(config.autoSyncMs) ||
+              (pf === "x" &&
+                (!keyOf("twitterapi") ||
+                  stateStore.isProviderInvalid("twitterapi") ||
+                  (cur.usage[m] ?? 0) >= automaticLimit(cur.settings.perMonth)));
+            return {
+              target,
+              pf,
+              handle,
+              lastSuccess: progress.count === undefined ? 0 : progress.refreshed,
+              count: progress.count ?? 0,
+              coverage: blocked ? "paused" : (progress.coverage ?? "pending"),
+            };
+          }),
         };
       },
 
@@ -790,6 +829,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
           const collected: NormalizedCandidate[] = [];
           const accountKeys = new Set<string>();
           const pendingCursors = new Map<string, EchoAccountCursor & { channel: EchoChannelId }>();
+          const accountRefreshes = new Map<string, { channel: EchoChannelId; count: number }>();
 
           const updateJob = (patch: Partial<EchoJobRecord>): void => {
             jobRecord = { ...jobRecord, ...patch };
@@ -923,6 +963,11 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                       if (post.authorId && ch !== "ins") discoveredSourceId = post.authorId;
                     }
                     if (twitter) twitterAccounts.set(ref.handle.toLowerCase(), discoveredSourceId);
+                    if (ch === "ins" || twitter)
+                      accountRefreshes.set(ch === "ins" ? cursorKey : ref.handle.toLowerCase(), {
+                        channel: ch,
+                        count: new Set(own.map((p) => p.key)).size,
+                      });
                     if (newestAt > 0 || own.length > 0) {
                       pendingCursors.set(cursorKey, {
                         channel: ch,
@@ -1072,6 +1117,16 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
             }
             const successful = new Set(channelStates.filter((c) => c.status === "done").map((c) => c.id));
             if (!token.cancelled && opts.signCityMention) {
+              for (const [id, refresh] of accountRefreshes) {
+                if (!successful.has(refresh.channel)) continue;
+                const previous = stateStore.syncProgress(eventRef, id);
+                stateStore.saveSyncProgress(eventRef, id, {
+                  ...previous,
+                  refreshed: capturedAt,
+                  count: refresh.count,
+                  coverage: previous.coverage ?? "recent",
+                });
+              }
               for (const [key, { channel, ...cursor }] of pendingCursors) {
                 if (successful.has(channel)) stateStore.putCursor?.(key, cursor);
               }

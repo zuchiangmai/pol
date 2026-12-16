@@ -116,6 +116,19 @@ const USAGE_SHAPE = {
   },
 } as const satisfies FieldShape;
 
+const ACCOUNT_SYNC = {
+  type: "map",
+  req: ["target", "pf", "handle", "lastSuccess", "count", "coverage"],
+  fields: {
+    target: { type: "string" },
+    pf: { type: "string" },
+    handle: { type: "string" },
+    lastSuccess: { type: "integer", doc: "Last successful account refresh in epoch milliseconds, or zero when pending." },
+    count: { type: "integer", doc: "Verified posts in the last successful account refresh." },
+    coverage: { type: "string", doc: "History status, one of pending, recent, backfilling, complete, partial, retry, or paused." },
+  },
+} as const satisfies FieldShape;
+
 const JOB_CHANNEL = {
   type: "map",
   req: ["id", "status", "found"],
@@ -169,6 +182,7 @@ export const description = service({
           providers: { type: "list", items: PROVIDER_STATE },
           caps: CAPS_SHAPE,
           usage: USAGE_SHAPE,
+          sync: { type: "list", items: ACCOUNT_SYNC },
         },
       },
     },

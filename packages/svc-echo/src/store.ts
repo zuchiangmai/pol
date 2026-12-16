@@ -54,6 +54,12 @@ export interface SyncProgress {
   readonly untilMs: number;
   readonly cursor: string;
   readonly trail?: readonly string[];
+  readonly count?: number;
+  readonly coverage?: string;
+  readonly fallback?: string;
+  readonly retryAt?: number;
+  readonly paidAt?: number;
+  readonly incomplete?: boolean;
 }
 
 function decodeProgress(handle: string, cursor: string) {
@@ -160,6 +166,22 @@ export function fileEchoStateStore(
           PRIMARY KEY (target_id, item_key)
         );
       `);
+      const columns = new Set(
+        opened
+          .prepare("PRAGMA table_info(x_sync)")
+          .all()
+          .map((r) => r.name),
+      );
+      for (const [column, type] of Object.entries({
+        last_count: "INTEGER",
+        coverage: "TEXT",
+        fallback: "TEXT",
+        retry_at: "INTEGER",
+        paid_at: "INTEGER",
+        incomplete: "INTEGER",
+      })) {
+        if (!columns.has(column)) opened.exec(`ALTER TABLE x_sync ADD COLUMN ${column} ${type}`);
+      }
       db = opened;
       return opened;
     } catch (err) {
@@ -250,13 +272,19 @@ export function fileEchoStateStore(
         historyAttempted: Number(row?.history_attempted ?? 0),
         untilMs: Number(row?.until_ms ?? 0),
         ...decodeProgress(handle, String(row?.cursor ?? "")),
+        ...(typeof row?.last_count === "number" ? { count: row.last_count } : {}),
+        ...(typeof row?.coverage === "string" ? { coverage: row.coverage } : {}),
+        ...(typeof row?.fallback === "string" ? { fallback: row.fallback } : {}),
+        retryAt: Number(row?.retry_at ?? 0),
+        paidAt: Number(row?.paid_at ?? 0),
+        incomplete: row?.incomplete === 1,
       };
     },
     saveSyncProgress(target, handle, p) {
       const db = openDb();
       if (!db) throw new Error("Echo progress storage unavailable");
       db.prepare(
-        "INSERT OR REPLACE INTO x_sync (target,handle,attempted,refreshed,history_attempted,until_ms,cursor) VALUES (?,?,?,?,?,?,?)",
+        "INSERT OR REPLACE INTO x_sync (target,handle,attempted,refreshed,history_attempted,until_ms,cursor,last_count,coverage,fallback,retry_at,paid_at,incomplete) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
       ).run(
         target,
         handle,
@@ -265,6 +293,12 @@ export function fileEchoStateStore(
         p.historyAttempted,
         p.untilMs,
         handle.startsWith("ins:") && p.trail?.length ? `ig1:${JSON.stringify([p.cursor, ...p.trail])}` : p.cursor,
+        p.count ?? null,
+        p.coverage ?? null,
+        p.fallback ?? null,
+        p.retryAt ?? 0,
+        p.paidAt ?? 0,
+        p.incomplete ? 1 : 0,
       );
     },
     putStaging(targetId, items, at) {

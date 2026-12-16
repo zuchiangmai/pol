@@ -3,10 +3,10 @@ import type { Storage } from "@pol/host";
 import { asObject, ProviderError } from "@pol/svc-kit";
 import { decode, decodeHeader } from "@pol/zu";
 import type { EchoAdapterEnv } from "./adapters.ts";
-import { instagramPage, instagramWatch } from "./instagram-feed.ts";
+import { instagramHistoryFailure, instagramPage, instagramWatch } from "./instagram-feed.ts";
 import type { NormalizedCandidate } from "./normalize.ts";
 import type { EchoStateStore, SyncProgress } from "./store.ts";
-import { twitterAccountPosts, type twitterApi, twitterHistoryPage } from "./twitterapi.ts";
+import { twitterAccountPosts, type twitterApi, twitterHistoryPage, twitterSearchHit } from "./twitterapi.ts";
 
 const DAY = 86_400_000;
 export interface Account {
@@ -77,13 +77,21 @@ export function readWatches(storage: Storage, city: string): Watch[] {
 
 type Work = Account & { progress: SyncProgress; kind: "recent" | "history"; attempted: number };
 
-export function nextSync(accounts: readonly Account[], store: EchoStateStore, now: number, interval: number): Work | undefined {
+export function nextSync(
+  accounts: readonly Account[],
+  store: EchoStateStore,
+  now: number,
+  interval: number,
+  instagramHistory = true,
+): Work | undefined {
   let next: Work | undefined;
   for (const account of accounts) {
     const p = store.syncProgress(account.target, account.pf === "ins" ? `ins:${account.handle}` : account.handle);
     const recent = !p.attempted || now - p.attempted >= interval;
     const history =
-      (account.pf !== "ins" || Boolean(p.cursor)) && p.refreshed > 0 && (!p.historyAttempted || now - p.historyAttempted >= DAY);
+      (account.pf !== "ins" || (instagramHistory && Boolean(p.cursor))) &&
+      p.refreshed > 0 &&
+      (p.retryAt ? now >= p.retryAt : !p.historyAttempted || now - p.historyAttempted >= DAY);
     if (!recent && !history) continue;
     const attempted = recent ? p.attempted : p.historyAttempted;
     const kind = recent ? "recent" : "history";
@@ -108,14 +116,38 @@ export async function syncInstagram(
   const recent = kind === "recent";
   const id = `ins:${handle}`;
   const paid = Boolean(env.keyOf("tikhub"));
-  const trail = (progress.trail ?? []).filter((value) => value.startsWith("cursor:") === paid);
-  const attempt = { ...progress, trail, ...(recent ? { attempted: now } : { historyAttempted: now }) };
-  const pauseHistory = () => store.saveSyncProgress(target, id, { ...attempt, cursor: "", trail: [], untilMs: now + 7 * DAY });
-  if (!paid && !recent) {
-    store.saveSyncProgress(target, id, { ...attempt, cursor: "" });
-    return;
-  }
-  store.saveSyncProgress(target, id, attempt);
+  if (!paid && !recent) return;
+  const visited = (progress.trail ?? []).filter((key) => key.startsWith("cursor:"));
+  const publicTrail = (progress.trail ?? []).filter((key) => !key.startsWith("cursor:"));
+  const record = (value: Partial<SyncProgress>) =>
+    store.saveSyncProgress(target, id, {
+      ...progress,
+      ...(recent ? { attempted: now } : { historyAttempted: now, retryAt: 0 }),
+      ...value,
+      trail: [...visited.slice(-20), ...publicTrail.slice(-12)],
+    });
+  record({ coverage: recent ? "partial" : "retry" });
+  const retry = (error: ProviderError) => {
+    const reason = instagramHistoryFailure(error);
+    const rejected = error.status === 400 || error.status === 422;
+    const fallback = rejected ? progress.fallback : undefined;
+    if (rejected && (fallback || reason !== "unknown" || progress.retryAt)) {
+      visited.push(cursorHash(progress.cursor));
+      record({
+        coverage: fallback || reason === "expired" ? "retry" : "partial",
+        cursor: fallback ?? "",
+        fallback: "",
+        retryAt: fallback ? now + 60 * 60_000 : 0,
+        untilMs: fallback ? 0 : now + 2 * DAY,
+        incomplete: true,
+      });
+    } else {
+      record({
+        coverage: "retry",
+        retryAt: !progress.retryAt && (error.status === 0 || error.status === 400 || error.status >= 500) ? now + 60 * 60_000 : 0,
+      });
+    }
+  };
   let issue: ProviderError | undefined;
   let page: Awaited<ReturnType<typeof instagramPage>>;
   try {
@@ -125,40 +157,154 @@ export async function syncInstagram(
         fromMs: now - 90 * DAY,
         toMs: now,
         maxCalls: limit,
-        onPartial: (err) => {
-          issue = err;
+        onPartial: (error) => {
+          issue = error;
         },
       },
       env,
       recent ? "" : progress.cursor,
-      trail,
+      publicTrail,
     );
-  } catch (err) {
-    if (!paid) store.saveSyncProgress(target, id, attempt);
-    if (!recent && err instanceof ProviderError && err.status === 400) pauseHistory();
-    throw err;
+  } catch (error) {
+    if (!recent && error instanceof ProviderError) retry(error);
+    else record({ coverage: "partial" });
+    throw error;
   }
-  for (const p of page.posts) {
+  for (const post of page.posts) {
+    if (cancelled()) return;
+    await save(post);
+  }
+  if (cancelled()) return;
+  if (issue) {
+    if (!recent) retry(issue);
+    else record({ coverage: "partial" });
+    throw issue;
+  }
+  if (recent) {
+    const refreshed = { refreshed: now, count: page.posts.length };
+    if (!paid) {
+      record({
+        ...refreshed,
+        coverage: page.partial ? "partial" : progress.paidAt && now - progress.paidAt < DAY ? (progress.coverage ?? "recent") : "recent",
+      });
+      return;
+    }
+    if (progress.cursor) {
+      record({
+        ...refreshed,
+        paidAt: now,
+        coverage: progress.retryAt ? "retry" : page.partial ? "partial" : "backfilling",
+        incomplete: Boolean(progress.incomplete || page.partial),
+      });
+      return;
+    }
+    const blocked = page.next && progress.untilMs > now && visited.includes(cursorHash(page.next));
+    if (!blocked) visited.length = 0;
+    const cursor = blocked ? (page.fallback ?? "") : page.next;
+    record({
+      ...refreshed,
+      paidAt: now,
+      cursor,
+      fallback: blocked ? "" : (page.fallback ?? ""),
+      retryAt: 0,
+      untilMs: blocked ? progress.untilMs : 0,
+      incomplete: Boolean(page.partial),
+      coverage: page.partial || blocked ? "partial" : cursor ? "backfilling" : "complete",
+    });
+    return;
+  }
+  if (page.next && visited.includes(cursorHash(page.next))) {
+    visited.push(cursorHash(progress.cursor));
+    record({ coverage: "partial", cursor: "", fallback: "", retryAt: 0, untilMs: now + 2 * DAY, incomplete: true });
+    throw new ProviderError("TikHub", 400, "repeated Instagram history cursor");
+  }
+  if (page.next) visited.push(cursorHash(progress.cursor));
+  else visited.length = 0;
+  const incomplete = Boolean(progress.incomplete || page.partial);
+  record({
+    cursor: page.next,
+    fallback: page.fallback ?? "",
+    retryAt: 0,
+    untilMs: 0,
+    incomplete,
+    coverage: incomplete ? "partial" : page.next ? "backfilling" : "complete",
+  });
+}
+
+export async function syncGroup(
+  target: string,
+  handles: readonly string[],
+  store: EchoStateStore,
+  api: ReturnType<typeof twitterApi>,
+  now: number,
+  limit: number,
+  save: (p: NormalizedCandidate) => Promise<void>,
+  cancelled: () => boolean,
+) {
+  const group = handles.map((handle) => ({ handle, p: store.syncProgress(target, handle), cached: store.getCursor?.(`x:${handle}`) }));
+  const ids = new Map(group.map(({ handle, cached }) => [handle, cached?.sourceId]));
+  const win = { fromMs: Math.max(now - 7 * DAY + 1, Math.min(...group.map(({ p }) => p.refreshed)) - DAY), toMs: now };
+  for (const { handle, p } of group)
+    store.saveSyncProgress(target, handle, { ...p, attempted: now, coverage: "partial", incomplete: true });
+  const authors = handles.map((handle) => `from:${handle}`).join(" OR ");
+  const query = `(${authors}) -filter:replies -filter:retweets since_time:${Math.floor(win.fromMs / 1000)} until_time:${Math.floor(now / 1000) + 1}`;
+  const posts = new Map<string, NormalizedCandidate>();
+  let cursor = "";
+  let requests = 0;
+  while (requests < Math.min(2, limit)) {
+    requests++;
+    const page = await api.page("tweet/advanced_search", { query, queryType: "Latest", ...(cursor ? { cursor } : {}) });
+    for (const raw of page.tweets) {
+      const item = twitterSearchHit(asObject(raw), query, win, ids);
+      if (item?.role === "own" && item.at && item.author && ids.has(item.author.toLowerCase())) posts.set(item.key, item);
+    }
+    cursor = page.next;
+    if (!cursor || cancelled()) break;
+  }
+  const lastCheck = Math.max(...group.map(({ p }) => p.paidAt ?? 0));
+  const crossCheck =
+    limit > requests && !cursor && (!lastCheck || now - lastCheck >= DAY)
+      ? group.slice().sort((a, b) => (a.p.paidAt ?? 0) - (b.p.paidAt ?? 0))[0]
+      : undefined;
+  let issue: unknown;
+  if (crossCheck && !cancelled()) {
+    const { handle, cached } = crossCheck;
+    try {
+      for (const post of await twitterAccountPosts(
+        handle,
+        { ...win, maxCalls: 1, ...(cached?.sourceId ? { sourceId: cached.sourceId } : {}) },
+        api,
+      )) {
+        if (!posts.has(post.key)) posts.set(post.key, post);
+      }
+    } catch (error) {
+      issue = error;
+    }
+  }
+  for (const p of posts.values()) {
     if (cancelled()) return;
     await save(p);
   }
-  if (issue) {
-    if (!paid) store.saveSyncProgress(target, id, attempt);
-    throw issue;
+  if (cancelled() || cursor) return;
+  for (const { handle, p, cached } of group) {
+    const found = [...posts.values()].filter((v) => v.author?.toLowerCase() === handle);
+    const sourceId = cached?.sourceId ?? found.find((v) => v.authorId)?.authorId;
+    store.putCursor?.(`x:${handle}`, {
+      sinceAt: Math.max(cached?.sinceAt ?? 0, ...found.map((v) => v.at ?? 0)),
+      lastFetchedAt: now,
+      ...(sourceId ? { sourceId } : {}),
+    });
+    store.saveSyncProgress(target, handle, {
+      ...p,
+      attempted: now,
+      refreshed: now,
+      count: found.length,
+      ...(crossCheck?.handle === handle ? { paidAt: now } : {}),
+      incomplete: false,
+      coverage: issue ? "partial" : p.coverage === "complete" ? "complete" : "backfilling",
+    });
   }
-  if (cancelled()) return;
-  if (!recent) {
-    if (page.next && trail.includes(cursorHash(page.next))) {
-      pauseHistory();
-      throw new ProviderError("TikHub", 400, "repeated Instagram history cursor");
-    }
-    if (page.next) {
-      trail.push(cursorHash(progress.cursor));
-      if (trail.length > 32) trail.shift();
-    } else trail.length = 0;
-  }
-  const cursor = paid && recent ? progress.cursor || (progress.untilMs > now ? "" : page.next) : page.next;
-  store.saveSyncProgress(target, id, { ...attempt, refreshed: recent ? now : progress.refreshed, cursor });
+  if (issue) throw issue;
 }
 
 export async function syncAccount(
@@ -176,7 +322,7 @@ export async function syncAccount(
   let sourceId = cached?.sourceId;
   const recent = kind === "recent";
   const attempt = { ...progress, ...(recent ? { attempted: now } : { historyAttempted: now }) };
-  store.saveSyncProgress(target, handle, attempt);
+  store.saveSyncProgress(target, handle, { ...attempt, coverage: recent ? "partial" : "retry" });
   if (recent) {
     let issue: ProviderError | undefined;
     let continuation = "";
@@ -212,6 +358,9 @@ export async function syncAccount(
     store.saveSyncProgress(target, handle, {
       ...attempt,
       refreshed: now,
+      count: posts.length,
+      incomplete: false,
+      coverage: progress.coverage === "complete" && !continuation ? "complete" : "backfilling",
       ...(!progress.untilMs && continuation ? { untilMs: now, cursor: continuation } : {}),
     });
     return;
@@ -237,5 +386,5 @@ export async function syncAccount(
   }
   if (cancelled()) return;
   const untilMs = page.next ? end : start <= oldest ? 0 : start - 1;
-  store.saveSyncProgress(target, handle, { ...attempt, untilMs, cursor: page.next });
+  store.saveSyncProgress(target, handle, { ...attempt, untilMs, cursor: page.next, coverage: untilMs ? "backfilling" : "complete" });
 }

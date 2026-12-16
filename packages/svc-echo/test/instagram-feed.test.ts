@@ -177,6 +177,7 @@ test("without keys public sync reads exact details, excludes unrelated authors a
 });
 test("TikHub pages resume after restart and only advance after successful persistence", async () => {
   const h = fixture(true);
+  h.state.writeSettings({ perMonth: 400, perEvent: 1 });
   h.set((url) =>
     Response.json({
       code: 200,
@@ -229,6 +230,7 @@ test("manual Instagram sync uses the bounded account feed without keyword discov
   expect(h.rows.size).toBe(2);
   expect(h.state.getJob("profile")).toMatchObject({ kept: 2, calls: 3, channels: [{ id: "ins", why: "public profile only" }] });
   expect(h.state.usageOf("2026-11")).toBe(400);
+  expect(await readSync(h.svc)).toMatchObject([{ lastSuccess: start, count: 2, coverage: "recent" }]);
 });
 
 test("login pages are reported as incomplete without erasing existing posts or advancing refresh time", async () => {
@@ -334,6 +336,7 @@ test("paid history rejects a non-advancing cursor without losing newer observati
 
 test("a second watch on the primary author retains earlier collaboration evidence", async () => {
   const h = fixture(true);
+  h.state.writeSettings({ perMonth: 400, perEvent: 1 });
   h.accounts.push({ target: "other", pf: "ins", handle: "studio" });
   h.set(() => Response.json({ code: 200, data: { edges: edges([h.b]), page_info: { has_next_page: false } } }));
   await h.svc.syncDue();
@@ -364,6 +367,7 @@ test("the paid monthly reserve never blocks scheduled public reads", async () =>
 
 test("a repeating provider history cursor pauses backfill across scheduled restarts", async () => {
   const h = fixture(true);
+  h.state.writeSettings({ perMonth: 400, perEvent: 1 });
   h.set((u) =>
     Response.json({
       code: 200,
@@ -382,4 +386,127 @@ test("a repeating provider history cursor pauses backfill across scheduled resta
   await svc.syncDue();
   await svc.syncDue();
   expect(h.urls.flatMap((u) => u.searchParams.getAll("after"))).toEqual(["a", "b"]);
+});
+
+async function readSync(svc: ReturnType<typeof fixture>["svc"]) {
+  const value = await svc.call("state", {}, { asker: CITY, to: CITY });
+  return value?.sync;
+}
+
+test("the account reports successful six-hour reads, including zeroes, without leaking provider cursors", async () => {
+  const h = fixture();
+  expect(await readSync(h.svc)).toMatchObject([
+    { pf: "ins", handle: "garden", target: "profile", lastSuccess: 0, count: 0, coverage: "pending" },
+  ]);
+  await h.svc.syncDue();
+  const calls = h.urls.length;
+  h.advance(day / 4 - 1);
+  await h.svc.syncDue();
+  expect(h.urls).toHaveLength(calls);
+  h.advance(1);
+  await h.svc.syncDue();
+  expect(h.urls).toHaveLength(2 * calls);
+  const snapshot = [{ pf: "ins", target: "profile", handle: "garden", lastSuccess: start + day / 4, count: 2, coverage: "recent" }];
+  expect(await readSync(h.svc)).toEqual(snapshot);
+  h.advance(day / 4);
+  h.set(() => new Response("Login"));
+  await expect(h.svc.syncDue()).rejects.toThrow();
+  h.svc.stopAll();
+  expect(await readSync(h.init().svc)).toMatchObject([{ ...snapshot[0], coverage: "partial" }]);
+});
+
+test("when the paid reserve is exhausted the public feed can still update", async () => {
+  const h = fixture(true);
+  h.state.addUsage("2026-11", 320);
+  await h.svc.syncDue();
+  expect(h.rows.size).toBe(2);
+  expect(h.urls.every((u) => u.hostname === "www.instagram.com")).toBe(true);
+  expect(h.state.usageOf("2026-11")).toBe(320);
+  expect(await readSync(h.svc)).toMatchObject([{ count: 2, coverage: "recent" }]);
+});
+
+test("a generic history rejection retries once after an hour without stalling a week", async () => {
+  const h = fixture(true);
+  h.state.writeSettings({ perMonth: 400, perEvent: 1 });
+  h.set((u) =>
+    u.searchParams.has("after")
+      ? Response.json({ code: 400 }, { status: 400 })
+      : Response.json({ code: 200, data: { edges: edges([h.a]), page_info: { has_next_page: true, end_cursor: "opaque" } } }),
+  );
+  await h.svc.syncDue();
+  await expect(h.svc.syncDue()).rejects.toThrow();
+  expect(await readSync(h.svc)).toEqual([
+    { pf: "ins", handle: "garden", target: "profile", lastSuccess: start, count: 1, coverage: "retry" },
+  ]);
+  h.advance(day / 24 - 1);
+  await h.svc.syncDue();
+  expect(h.urls.length).toBe(2);
+  h.advance(1);
+  h.set(() => Response.json({ code: 200, data: { edges: edges([h.b]), page_info: { has_next_page: false } } }));
+  const { svc } = h.init();
+  await svc.syncDue();
+  expect(h.urls.at(-1)?.searchParams.get("after")).toBe("opaque");
+  expect(h.rows.size).toBe(2);
+  expect(await readSync(svc)).toMatchObject([{ lastSuccess: start, count: 1, coverage: "complete" }]);
+});
+
+test("expired cursors are replaced at the next refresh, and bad parameters wait for a new page", async () => {
+  for (const [status, msg, coverage] of [
+    [400, "cursor expired", "retry"],
+    [422, "invalid parameter first", "partial"],
+  ] as const) {
+    const h = fixture(true);
+    h.state.writeSettings({ perMonth: 400, perEvent: 1 });
+    let cursor = "old";
+    h.set((u) =>
+      u.searchParams.has("after")
+        ? Response.json({ code: status, message: msg }, { status })
+        : Response.json({ code: 200, data: { edges: edges([h.a]), page_info: { has_next_page: true, end_cursor: cursor } } }),
+    );
+    await h.svc.syncDue();
+    await expect(h.svc.syncDue()).rejects.toThrow();
+    expect(h.state.syncProgress("profile", "ins:garden").cursor).toBe("");
+    expect(await readSync(h.svc)).toMatchObject([{ coverage }]);
+    h.advance(day / 4);
+    cursor = "replaced";
+    await h.svc.syncDue();
+    expect(h.state.syncProgress("profile", "ins:garden").cursor).toBe("replaced");
+  }
+});
+
+test("a secondary page token is tried on a bad primary continuation and not passed to the wrong query", async () => {
+  const h = fixture(true);
+  h.state.writeSettings({ perMonth: 400, perEvent: 2 });
+  h.set((u) => {
+    if (u.searchParams.get("after") === "primary") return Response.json({ message: "invalid parameter" }, { status: 400 });
+    if (u.searchParams.get("after") === "secondary") return Response.json({ code: 200, data: { items: [h.b], next_max_id: null } });
+    if (u.searchParams.get("first") === "50") return Response.json({ code: 200, data: { items: [h.a], next_max_id: "secondary" } });
+    return Response.json({ code: 200, data: { edges: edges([h.a]), page_info: { has_next_page: true, end_cursor: "primary" } } });
+  });
+  await h.svc.syncDue();
+  await expect(h.svc.syncDue()).rejects.toThrow();
+  h.advance(day / 24);
+  await h.svc.syncDue();
+  expect(h.urls.at(-1)?.searchParams.get("first")).toBe("50");
+  expect(h.urls.at(-1)?.searchParams.get("after")).toBe("secondary");
+  expect(h.rows.size).toBe(2);
+});
+
+test("a failed database write on a delayed retry cannot issue another paid request every minute", async () => {
+  const h = fixture(true);
+  h.state.writeSettings({ perMonth: 400, perEvent: 1 });
+  h.set((u) =>
+    u.searchParams.has("after")
+      ? Response.json({ code: 400 }, { status: 400 })
+      : Response.json({ code: 200, data: { edges: edges([h.a]), page_info: { has_next_page: true, end_cursor: "retry" } } }),
+  );
+  await h.svc.syncDue();
+  await expect(h.svc.syncDue()).rejects.toThrow();
+  h.advance(day / 24);
+  h.set(() => Response.json({ code: 200, data: { edges: edges([h.b]), page_info: { has_next_page: false } } }));
+  h.fail(true);
+  await expect(h.svc.syncDue()).rejects.toThrow("write failed");
+  h.advance(60000);
+  await h.svc.syncDue();
+  expect(h.urls).toHaveLength(3);
 });
