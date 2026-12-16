@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ConfigIssue, field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
-import { description } from "@pol/contract/svc/agent";
+import { agentInputProblem, description, type WorkItemAction, type WorkItemState } from "@pol/contract/svc/agent";
 import type { Services, Storage } from "@pol/host";
 import type {} from "@pol/host/quota";
 import {
@@ -35,6 +35,7 @@ import {
 } from "@pol/svc-kit";
 import { CAP_GRANT_TYPE, Cid, RAW, toHex, type ValueMap } from "@pol/zu";
 import { type Context, createVolatile, Service, updateVolatile } from "cordis";
+import { AgentDb, agentSqlitePath, type WorkItemRow } from "./agent-db.ts";
 import { type CheckpointStore, LocalDiskCheckpointStore } from "./checkpoints.ts";
 import {
   buildArchivePublishRecord,
@@ -294,6 +295,7 @@ export interface AgentProviderOptions {
   readonly config: LiveFields<Config>;
   readonly city: string;
   readonly store: AgentStore;
+  readonly agentDb?: AgentDb;
   readonly storage?: Storage;
   readonly checkpoints?: CheckpointStore;
   readonly closeSandboxOnDone?: boolean;
@@ -358,6 +360,24 @@ function publicMemory(m: AgentMemoryRow) {
   };
 }
 
+function publicItem(city: string, item: WorkItemRow) {
+  return {
+    id: item.id,
+    scope: item.ownerDid === city ? "city" : "self",
+    kind: item.kind,
+    title: item.title,
+    about: item.aboutJson,
+    state: item.state,
+    ...(item.assigneeDid !== undefined ? { assignee: item.assigneeDid } : {}),
+    ...(item.jobId !== undefined ? { job: item.jobId } : {}),
+    outputs: item.outputsJson,
+    ...(item.remindAt !== undefined ? { remindAt: item.remindAt } : {}),
+    version: item.version,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+  };
+}
+
 export function agentProvider(opts: AgentProviderOptions): {
   readonly provider: Provider;
   readonly runner: AgentRunner;
@@ -367,6 +387,12 @@ export function agentProvider(opts: AgentProviderOptions): {
 } {
   const readNow = opts.now ?? Date.now;
   const isCoordinator = (did: string): boolean => opts.is(did, "coordinator");
+  const agentDb = opts.agentDb ?? new AgentDb(":memory:", readNow);
+  const workOwner = (asker: string, scope: string): string => {
+    if (scope !== "city") return asker;
+    if (!isCoordinator(asker)) throw new SvcFailure("deny", "Only coordinators see the city's shared work.");
+    return opts.city;
+  };
 
   const gate =
     opts.gate ??
@@ -464,6 +490,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     now: readNow,
   });
   runner.onDispose(() => manuscripts.dispose());
+  if (!opts.agentDb) runner.onDispose(() => agentDb.close());
 
   const requireAsker = (asker: string | undefined): string => {
     if (!asker) throw new SvcFailure("deny", "agent calls require an authenticated caller");
@@ -863,6 +890,32 @@ export function agentProvider(opts: AgentProviderOptions): {
         if (deleted) await runner.refreshBotWorkspaces(owner, input.bot.trim());
         return { deleted };
       },
+      async "memory-search"(input, ctx) {
+        const owner = workOwner(requireAsker(ctx.asker), input.scope);
+        const limit = input.limit === undefined ? 10 : Number(input.limit);
+        return { hits: agentDb.searchMemories({ slot: "city", city: opts.city, ownerDid: owner }, input.query, limit) };
+      },
+      async "item-list"(input, ctx) {
+        const owner = workOwner(requireAsker(ctx.asker), input.scope);
+        const states = input.states as WorkItemState[] | undefined;
+        const limit = input.limit === undefined ? 20 : Number(input.limit);
+        return { items: agentDb.listWorkItems(opts.city, owner, states, limit).map((item) => publicItem(opts.city, item)) };
+      },
+      async "item-action"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        const item = agentDb.getWorkItem(input.id);
+        if (!item || item.city !== opts.city || (item.ownerDid === opts.city ? !isCoordinator(asker) : item.ownerDid !== asker))
+          throw new SvcFailure("none", "No such work item.");
+        const acted = agentDb.actOnWorkItem(item.id, input.action as WorkItemAction, {
+          actor: asker,
+          expectedVersion: Number(input.expectedVersion),
+          ...(input.remindAt !== undefined ? { remindAt: Number(input.remindAt) } : {}),
+        });
+        if (acted.ok) return { item: publicItem(opts.city, acted.value) };
+        if (acted.reason === "conflict") throw new SvcFailure("conflict", "Someone else changed the item first. Read it again.");
+        if (acted.reason === "invalid") throw new SvcFailure("bad", `A ${item.state} item cannot be ${input.action}ed.`);
+        throw new SvcFailure("none", "No such work item.");
+      },
       async "routine-list"(input, ctx) {
         const asker = requireAsker(ctx.asker);
         return {
@@ -1076,7 +1129,15 @@ export function agentProvider(opts: AgentProviderOptions): {
     },
   );
 
-  return { provider: svc, runner, gate, routines, manuscripts };
+  const checked: Provider = {
+    ...svc,
+    call(call, input, ctx) {
+      const problem = agentInputProblem(call, input);
+      return problem ? Promise.reject(new SvcFailure("bad", problem.text)) : svc.call(call, input, ctx);
+    },
+  };
+
+  return { provider: checked, runner, gate, routines, manuscripts };
 }
 
 export function summarizeCityServices(services: Services | undefined, city: string, asker: string): readonly ServiceSummary[] {
@@ -1216,6 +1277,7 @@ export function apply(ctx: Context, config: Config): void {
   const storage: Storage = ctx.records.storage;
   const root = storage.root;
   const store = new AgentStore(agentDbPath(root));
+  const agentDb = new AgentDb(agentSqlitePath(root), storage.now);
   const checkpoints = new LocalDiskCheckpointStore(root);
   const log = ctx.logger(name);
 
@@ -1317,6 +1379,7 @@ export function apply(ctx: Context, config: Config): void {
     },
     city,
     store,
+    agentDb,
     storage,
     checkpoints,
     tools,
@@ -1360,6 +1423,7 @@ export function apply(ctx: Context, config: Config): void {
       runner.dispose();
       await Promise.allSettled([runner.drain(), manuscripts.drain(), defaultSandbox.dispose?.()]);
       store.close();
+      agentDb.close();
     },
     "agent store and runner",
   );

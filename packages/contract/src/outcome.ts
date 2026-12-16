@@ -48,8 +48,16 @@ export interface MapFieldDescription extends FieldDescription {
   doc?: string;
 }
 
-/** Whether a command only reads state or mutates state / external side effects. */
-export type CommandEffect = "read" | "write";
+/**
+ * What a command does: `read` only reads; `draft` makes something unpublished that no one else sees take effect;
+ * `write` changes shared state or reaches outside, so an assistant needs a person's approval first.
+ */
+export type CommandEffect = "read" | "draft" | "write";
+
+/** Whether `value` is a command effect. */
+export function isCommandEffect(value: unknown): value is CommandEffect {
+  return value === "read" || value === "draft" || value === "write";
+}
 
 /** Persisted outcome entry stored for an idempotent write command invocation. */
 export interface IdempotencyEntry {
@@ -117,6 +125,8 @@ export interface CommandSpec<Args = Record<string, unknown>, Ret = unknown> {
   readonly ret?: MapFieldDescription;
   readonly errs?: Readonly<Record<string, string>>;
   readonly confirm?: CommandConfirm<Args>;
+  /** A short text for a model in place of the full result, which still goes to the page and `--json`. */
+  toModelOutput?(result: Ret): string;
   run(args: Args, env?: CommandEnv): Promise<ActionOutcome<Ret>>;
 }
 
@@ -149,11 +159,12 @@ function isErrsMap(value: unknown): value is Readonly<Record<string, string>> {
 export function isCommandSpec(value: unknown): value is CommandSpec {
   if (!isPlainObject(value)) return false;
   if (typeof value.doc !== "string") return false;
-  if (value.effect !== "read" && value.effect !== "write") return false;
+  if (!isCommandEffect(value.effect)) return false;
   if (!isMapField(value.args)) return false;
   if (value.ret !== undefined && !isMapField(value.ret)) return false;
   if (value.errs !== undefined && !isErrsMap(value.errs)) return false;
   if (value.confirm !== undefined && typeof value.confirm !== "boolean" && typeof value.confirm !== "function") return false;
+  if (value.toModelOutput !== undefined && typeof value.toModelOutput !== "function") return false;
   return typeof value.run === "function";
 }
 

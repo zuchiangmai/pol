@@ -1,6 +1,6 @@
 import type { CityView } from "@pol/contract/city";
 import type { FileState } from "@pol/contract/files";
-import { type CommandMap, commandToolsJsonSchema } from "@pol/contract/outcome";
+import { type CommandMap, commandToolsJsonSchema, isCommandEffect } from "@pol/contract/outcome";
 import { compareCid, type ProjectionSource, type ProjectionState, recordMatches, type Unit } from "@pol/contract/projection";
 import { type HeldRecord, parseRecordCursor, type RecordQuery, type WriteInput } from "@pol/contract/records";
 import { batch, type Cell, cell } from "@pol/contract/source";
@@ -1304,9 +1304,9 @@ export function checkCommandSchemas(appName: string, commands: CommandMap): stri
         `[command-schema-valid] ${appName}.${cmdName}: missing non-empty doc description\n  Fix: provide a concise doc sentence on ${cmdName} in defineCommands({...})`,
       );
     }
-    if (spec.effect !== "read" && spec.effect !== "write") {
+    if (!isCommandEffect(spec.effect)) {
       problems.push(
-        `[command-schema-valid] ${appName}.${cmdName}: effect must be 'read' or 'write'\n  Fix: set effect: 'read' or effect: 'write' on ${cmdName}`,
+        `[command-schema-valid] ${appName}.${cmdName}: effect must be 'read', 'draft' or 'write'\n  Fix: set effect: 'read', 'draft' or 'write' on ${cmdName}`,
       );
     }
     const callKey = toSvcWord(cmdName);
@@ -1406,7 +1406,7 @@ export async function checkCommandsOffline(
       continue;
     }
 
-    if (spec.effect === "write") {
+    if (spec.effect === "write" || spec.effect === "draft") {
       const vp = valueProblem(spec.args, {}, "input");
       if (vp !== undefined) {
         problems.push(

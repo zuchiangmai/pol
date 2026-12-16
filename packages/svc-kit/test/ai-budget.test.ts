@@ -200,3 +200,18 @@ test("legacy public services can report guest costs only until a budget takes ef
   expect(() => ai.reserve(attempt("after-policy", guest))).toThrow(/sign in/i);
   expect(ai.servicePayer(first)).toBe(first);
 });
+
+test("cloud computer seconds are a priced unit service charged to the job's payer like any other", () => {
+  const { ai, other, attempt, set } = fixture();
+  set("coordinator", 2_000_000);
+  expect(ai.unitPrice("sandbox", "exe.dev")).toBeUndefined();
+  const unbind = ai.bindPrice("sandbox", (provider) => (provider === "exe.dev" ? 40 : undefined));
+  expect(ai.unitPrice("sandbox", "exe.dev")).toBe(40);
+  expect(ai.unitPrice("sandbox", "other")).toBeUndefined();
+  ai.reserve({ ...attempt("vm-1"), service: "sandbox", purpose: "vm", provider: "exe.dev", model: "", ceiling: 4_000 });
+  ai.settle("vm-1", { cost: 3_600, source: "configured", units: 90 });
+  expect(other.history(first).items[0]).toMatchObject({ service: "sandbox", purpose: "vm", units: 90, cost: 3_600, state: "settled" });
+  expect(ai.totals(first)).toMatchObject({ spent: 3_600 });
+  unbind();
+  expect(ai.unitPrice("sandbox", "exe.dev")).toBeUndefined();
+});

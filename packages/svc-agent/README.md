@@ -30,6 +30,12 @@ A cloud computer has no outbound internet by default. A task can list approved d
 
 Files in the workspace never change persistent memory. The host restores `MEMORY.md` and `.pol/MEMORY.md` after an edit, and only the memory tools and RPCs save entries.
 
+## Agent database
+
+The host keeps shared work items and city memories in `agent.sqlite`, beside `host.sqlite` in the records data directory. The file uses WAL mode and a five-second busy timeout, so agent writes never wait on the city's main database. Back it up with the data directory. Personal job logs are deleted seven days after their last change, together with their events, messages and write steps. City jobs and work items stay until a coordinator removes them.
+
+`memory-search` reads city memories through a trigram index. Words of one or two characters, which trigrams cannot match, fall back to a substring scan. Coordinators claim, snooze, dismiss and reopen a shared item with `item-action` at the version they read. A second claim at the same version fails with `conflict`.
+
 ## Private Garden preview
 
 Only the host with the exact site origin `https://polis.exe.xyz` can use this opt-in transport. Reserve up to three new personal Bots for one consenting test coordinator. Turn off Web Search, connect Garden and start each draft in the normal Assistant UI. An operator must have an active connection to that tester's private model worker. Never put a Codex login or token on the host.

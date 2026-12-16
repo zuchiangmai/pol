@@ -122,6 +122,10 @@ const PEOPLE = {
 export const AI_BUDGET_ROLES = ["coordinator", "inviter", "curator", "resident"] as const;
 export const AI_BUDGET_KEYS = [...AI_BUDGET_ROLES, "default", "total"] as const;
 export const AI_BUDGET_MAX_MICROS = 1_000_000_000_000;
+/** Services the AI budget prices per unit rather than per token: images, audio seconds, searches, and cloud computer seconds. */
+export const AI_UNIT_SERVICES = ["image", "transcription", "search", "sandbox"] as const;
+/** A service the AI budget prices per unit. */
+export type AiUnitService = (typeof AI_UNIT_SERVICES)[number];
 
 const INTEGER = { type: "integer" } as const;
 const TEXT = { type: "string" } as const;
