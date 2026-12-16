@@ -399,7 +399,8 @@ export function deduplicateCandidates(items: readonly NormalizedCandidate[]): No
   const hashes: bigint[] = [];
   for (const it of byKey.values()) {
     const body = `${it.title ?? ""} ${it.text ?? ""}`.trim();
-    if (body.length >= 24) {
+    const directReply = it.kind === "reply" && it.replyTo && (it.pf === "x" || it.pf === "ins");
+    if (!directReply && body.length >= 24) {
       const h = simhash64(body);
       if (!ownAccountPost(it) && hashes.some((prev) => hamming64(prev, h) <= 3)) continue;
       hashes.push(h);

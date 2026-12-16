@@ -100,7 +100,7 @@ test("validate the entire batch before writing any mention", async () => {
     { key: "ins:Other123" },
     { plays: -1 },
     { at: now + 3600000 },
-    { at: now - 101000 },
+    { at: now - 1000000 },
   ]) {
     const result = await write([
       { ...row, key: "ins:Owned123" },
@@ -163,4 +163,19 @@ test("do not overwrite an existing mention belonging to another watch", async ()
   });
   await dev.settle();
   expect(await write([row])).toMatchObject({ ok: false, error: { code: "invalid" } });
+});
+
+test("an earlier play observation may fill a gap but cannot replace a known value or its timestamp", async () => {
+  const { dev, model, write, mine } = await fixture();
+  const old = { ...row, at: now - 110000, plays: 17 };
+  expect(await unwrapOutcome(write([old]))).toMatchObject({ updated: 1 });
+  await dev.settle();
+  expect(model.sources.echo.getSnapshot().contents?.find((p) => p.key === old.key)).toMatchObject({
+    views: 17,
+    likes: 26,
+    platformReplies: 3,
+  });
+  expect(mine()[0]?.body).toMatchObject({ snaps: [{ at: old.at, views: 17 }] });
+  expect(await unwrapOutcome(write([old]))).toMatchObject({ updated: 0 });
+  expect(await write([{ ...old, at: old.at - 10000, plays: 22 }])).toMatchObject({ ok: false });
 });

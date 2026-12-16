@@ -335,3 +335,32 @@ test("a public login gate cannot suppress verified videos from the Reels feed or
   expect(requests.filter((u) => u.pathname.endsWith("get_user_reels")).map((u) => u.searchParams.get("first"))).toEqual(["12"]);
   expect(result.calls).toEqual(requests.length);
 });
+
+test("identical replies from distinct people survive an account backfill, repeats by ID do not", async () => {
+  const { deduplicateCandidates } = await import("../src/normalize.ts");
+  for (const pf of ["x", "ins"]) {
+    const replies = Array.from({ length: 4 }, (_, i) => ({
+      pf,
+      key: `${pf}:${i}`,
+      kind: "reply" as const,
+      replyTo: `${pf}:abc`,
+      role: "person" as const,
+      author: `reader${i}`,
+      url: `https://example.org/${i}`,
+      text: "This was an outstanding community experience!",
+    }));
+    expect(deduplicateCandidates([...replies, ...replies])).toHaveLength(4);
+  }
+});
+
+test("a cyclic history continuation retains every previously confirmed post", async () => {
+  const { env } = fixture((u) => {
+    if (u.hostname === "www.instagram.com") return profile([]);
+    const after = u.searchParams.get("after");
+    return alternate([{ ...image, code: after === "A" ? "Reel1111" : after === "B" ? "Reel2222" : image.code }], after === "A" ? "B" : "A");
+  });
+  const issues: number[] = [];
+  const result = await instagramPosts("garden", { ...window, onPartial: (e) => issues.push(e.status) }, env);
+  expect(result.map((p) => p.id)).toEqual([image.code, "Reel1111", "Reel2222"]);
+  expect(issues).toEqual([400]);
+});

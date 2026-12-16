@@ -1845,8 +1845,7 @@ export function echoOf(ctx: Ctx): EchoModel {
           !city.author ||
           !accounts.has(identityKeyOf("ins", post.coauthor || city.author)) ||
           !city.at ||
-          at < city.at ||
-          at < (post.lastSnapAt ?? 0)
+          at < city.at
         )
           throw new Error(REFUSED.badReel);
         const parsed = parseUrlLocally(city.url);
@@ -1859,12 +1858,20 @@ export function echoOf(ctx: Ctx): EchoModel {
         const held = records.find((m) => m.by === me && m.key === key)?.body;
         if (held && (held.of !== w.id || held.targets?.some((t) => t !== w.id) || held.via !== "search" || held.pf !== "ins"))
           throw new Error(REFUSED.badReel);
+        const known = held?.snaps?.find((s) => s.at === at && s.views !== undefined);
+        if (known) {
+          if (known.views !== plays) throw new Error(REFUSED.badReel);
+          continue;
+        }
+        if (at < (post.lastSnapAt ?? 0) && post.views !== undefined) throw new Error(REFUSED.badReel);
         if (post.lastSnapAt === at && post.views !== undefined) {
           if (post.views !== plays) throw new Error(REFUSED.badReel);
           continue;
         }
         const { targets: _targets, snaps: _snaps, ...source } = city;
-        writes.set(key, { ...source, of: w.id, snaps: [...(held?.snaps ?? []), { at, views: plays }].slice(-8) });
+        const prior = held?.snaps ?? [];
+        const snaps = [...prior.slice(-7), { at, views: plays }].sort((a, b) => a.at - b.at);
+        writes.set(key, { ...source, of: w.id, snaps });
       }
       for (const [key, body] of writes) {
         if (ctx.city.source.getSnapshot().me !== me || requireWatchManager(targetId).polis !== w.polis)

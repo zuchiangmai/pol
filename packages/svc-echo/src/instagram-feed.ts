@@ -428,7 +428,12 @@ export async function instagramPosts(handle: string, win: AccountWindow, env: Ec
     for (const reply of page.replies) win.onReply?.(reply);
     for (const row of page.posts) if (!posts.has(row.key)) posts.set(row.key, row);
     if (!page.next) break;
-    if (seen.has(page.next)) throw new ProviderError("TikHub", 400, "repeated Instagram history cursor");
+    if (seen.has(page.next)) {
+      const issue = new ProviderError("TikHub", 400, "repeated Instagram history cursor");
+      if (!posts.size || !win.onPartial) throw issue;
+      win.onPartial(issue);
+      break;
+    }
     seen.add(page.next);
     cursor = page.next;
     fallback = page.fallback ?? "";
