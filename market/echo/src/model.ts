@@ -590,7 +590,17 @@ export interface EchoProviderStatus {
   readonly from: "city" | "host" | "";
 }
 
+export interface EchoAccountSync {
+  readonly target: string;
+  readonly pf: "ins" | "x";
+  readonly handle: string;
+  readonly lastSuccess: number;
+  readonly count: number;
+  readonly coverage: "pending" | "recent" | "backfilling" | "complete" | "partial" | "retry" | "paused";
+}
+
 export interface EchoServiceView {
+  readonly sync?: readonly EchoAccountSync[];
   readonly channels: readonly EchoChannelStatus[];
   readonly providers: readonly EchoProviderStatus[];
   readonly caps: { readonly run: number; readonly month: number };

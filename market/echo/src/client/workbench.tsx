@@ -8,6 +8,7 @@ import type {
   Echo,
   EchoAccountSourceKind,
   EchoAccountSummary,
+  EchoAccountSync,
   EchoContentItem,
   EchoCreatorHandle,
   EchoCreatorWatchView,
@@ -68,6 +69,80 @@ function sourceLabelOf(kind: EchoAccountSourceKind | undefined, t: T): string {
 
 function profileKindLabel(kind: EchoProfileKind, t: T): string {
   return kind === "person" ? t("Person") : t("Organization");
+}
+
+function viewsLabel(items: readonly { readonly pf: string }[], t: T): string {
+  if (!items.some((item) => item.pf === "ins")) return t("Views");
+  return items.every((item) => item.pf === "ins") ? t("Plays") : t("Views & plays");
+}
+
+function historyLabel(coverage: EchoAccountSync["coverage"], t: T): string {
+  switch (coverage) {
+    case "pending":
+      return t("Not started");
+    case "recent":
+      return t("Recent posts only");
+    case "backfilling":
+      return t("Collecting older posts");
+    case "complete":
+      return t("90 days checked");
+    case "partial":
+      return t("Partial");
+    case "retry":
+      return t("Retrying");
+    case "paused":
+      return t("Paused");
+  }
+}
+
+function SyncSummary({ sync, t }: { readonly sync: EchoAccountSync; readonly t: T }): ReactNode {
+  const at = sync.lastSuccess;
+  return (
+    <dl className="ec-wb-sync-summary">
+      <div>
+        <dt>{t("Last successful sync")}</dt>
+        <dd>
+          {at > 0 ? (
+            <time dateTime={new Date(at).toISOString()}>
+              {fmt.dateTime(at, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+            </time>
+          ) : (
+            "—"
+          )}
+        </dd>
+      </div>
+      <div>
+        <dt>{t("Posts synced")}</dt>
+        <dd>{at > 0 ? fmt.number(sync.count) : "—"}</dd>
+      </div>
+      <div>
+        <dt>{t("History coverage")}</dt>
+        <dd>{historyLabel(sync.coverage, t)}</dd>
+      </div>
+    </dl>
+  );
+}
+
+function InstagramCounts({
+  item,
+  t,
+}: {
+  readonly item: Pick<EchoContentItem, "views" | "likes" | "platformReplies">;
+  readonly t: T;
+}): ReactNode {
+  return (
+    <div className="ec-wb-mobile-sub ec-wb-ins-counts">
+      <span>
+        {t("Plays")} {countLabel(item.views)}
+      </span>
+      <span>
+        {t("Likes")} {countLabel(item.likes)}
+      </span>
+      <span>
+        {t("Comments")} {countLabel(item.platformReplies)}
+      </span>
+    </div>
+  );
 }
 
 function countLabel(n: number | undefined): string {
@@ -699,6 +774,7 @@ function HeroTrendCard(props: {
   readonly activeTab: EchoMetricTab;
   readonly onSelectTab?: (tab: EchoMetricTab) => void;
   readonly totalViews: number | undefined;
+  readonly viewLabel: string;
   readonly totalSaves: number | undefined;
   readonly platformReplies: number | undefined;
   readonly hasFeedback: boolean;
@@ -717,6 +793,7 @@ function HeroTrendCard(props: {
     activeTab,
     onSelectTab,
     totalViews,
+    viewLabel,
     totalSaves,
     platformReplies,
     hasFeedback,
@@ -874,7 +951,7 @@ function HeroTrendCard(props: {
     });
 
     return (
-      <svg className="ec-wb-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={activeTab === "saves" ? t("Saves") : t("Views")}>
+      <svg className="ec-wb-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={activeTab === "saves" ? t("Saves") : viewLabel}>
         <line x1={L} y1={TP} x2={R} y2={TP} stroke="var(--ui-line)" strokeDasharray="3 3" />
         <line x1={L} y1={TP + plotH / 2} x2={R} y2={TP + plotH / 2} stroke="var(--ui-line)" strokeDasharray="3 3" />
         <line x1={L} y1={BT} x2={R} y2={BT} stroke="var(--ui-line)" />
@@ -926,7 +1003,7 @@ function HeroTrendCard(props: {
     <div className="ec-wb-chart-card">
       <div className={`ec-wb-mtabs${compactTwoTabs ? " two" : ""}`}>
         <button type="button" className={`ec-wb-mtab${activeTab === "views" ? " on" : ""}`} onClick={() => onSelectTab?.("views")}>
-          <span className="ec-wb-mtab-lbl">{t("Views")}</span>
+          <span className="ec-wb-mtab-lbl">{viewLabel}</span>
           <strong className="ec-wb-mtab-big">{countLabel(totalViews)}</strong>
           {peakBin && peakBin.views > 0 ? <span className="ec-wb-mtab-sub">{t("Peak {day}", { day: peakBin.dayKey })}</span> : null}
         </button>
@@ -1002,7 +1079,7 @@ function HeroTrendCard(props: {
               <span>{t("{n, plural, one {# post} other {# posts}}", { n: hoveredBin.posts.length })}</span>
             </div>
             <div className="ec-wb-tip-row">
-              <span>{activeTab === "saves" ? t("Saves") : t("Views")}</span>
+              <span>{activeTab === "saves" ? t("Saves") : viewLabel}</span>
               <strong>{countLabel(sumCount(hoveredBin.posts, activeTab === "saves" ? "saves" : "views"))}</strong>
             </div>
             <div className="ec-wb-tip-row">
@@ -1109,17 +1186,23 @@ function PostDetailSheet(props: {
 
         <div className="ec-wb-stat-pills">
           <span className="ec-tag">
-            {t("Views")} <strong>{countLabel(item.views)}</strong>
+            {item.pf === "ins" ? t("Plays") : t("Views")} <strong>{countLabel(item.views)}</strong>
           </span>
           <span className="ec-tag">
             {t("Saves")} <strong>{countLabel(item.saves)}</strong>
           </span>
-          {item.likes !== undefined ? (
+          {item.pf === "ins" || item.likes !== undefined ? (
             <span className="ec-tag">
-              {t("Likes")} <strong>{fmt.number(item.likes)}</strong>
+              {t("Likes")} <strong>{countLabel(item.likes)}</strong>
             </span>
           ) : null}
-          {item.platformReplies !== undefined ? <span className="ec-tag">{commentLabel(item.platformReplies, t)}</span> : null}
+          {item.pf === "ins" ? (
+            <span className="ec-tag">
+              {t("Comments")} <strong>{countLabel(item.platformReplies)}</strong>
+            </span>
+          ) : item.platformReplies !== undefined ? (
+            <span className="ec-tag">{commentLabel(item.platformReplies, t)}</span>
+          ) : null}
           <span className="ec-tag">{t("{n} people", { n: fmt.number(item.replyAuthors) })}</span>
           {!item.lowSample && item.sentiment.total > 0 ? (
             <span className={`ec-tag${item.sentiment.negativePct >= 15 ? " warn" : ""}`}>
@@ -1244,6 +1327,7 @@ function PostsStream(props: {
     return out;
   }, [dayFilter, pfFilter, postSlice, posts, query, savedThreshold, tableSort]);
 
+  const instagramOnly = filtered.length > 0 && filtered.every((item) => item.pf === "ins");
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const startIdx = (safePage - 1) * PAGE_SIZE;
@@ -1374,7 +1458,7 @@ function PostsStream(props: {
               <tr>
                 <th>{t("Topics ({n})", { n: topicGroups.length })}</th>
                 <th>{t("Platforms")}</th>
-                <th className="num">{t("Views")}</th>
+                <th className="num">{viewsLabel(filtered, t)}</th>
                 <th className="num">{t("Saves")}</th>
                 <th>{t("Feedback")}</th>
               </tr>
@@ -1422,31 +1506,40 @@ function PostsStream(props: {
                       className={`ec-wb-sort${tableSort === "views" ? " on" : ""}`}
                       onClick={() => actions.setTableSort("views")}
                     >
-                      {t("Views")}
+                      {viewsLabel(filtered, t)}
                       {sortMark("views")}
                     </button>
                   </th>
-                  <th className="num">
-                    <button
-                      type="button"
-                      className={`ec-wb-sort${tableSort === "saves" ? " on" : ""}`}
-                      onClick={() => actions.setTableSort("saves")}
-                    >
-                      {t("Saves")}
-                      {sortMark("saves")}
-                    </button>
-                  </th>
-                  <th>
-                    <button
-                      type="button"
-                      className={`ec-wb-sort${tableSort === "criticism" ? " on" : ""}`}
-                      onClick={() => actions.setTableSort("criticism")}
-                    >
-                      {t("Feedback")}
-                      {sortMark("criticism")}
-                    </button>
-                  </th>
-                  <th>{t("Summary")}</th>
+                  {instagramOnly ? (
+                    <>
+                      <th className="num">{t("Likes")}</th>
+                      <th className="num">{t("Comments")}</th>
+                    </>
+                  ) : (
+                    <>
+                      <th className="num">
+                        <button
+                          type="button"
+                          className={`ec-wb-sort${tableSort === "saves" ? " on" : ""}`}
+                          onClick={() => actions.setTableSort("saves")}
+                        >
+                          {t("Saves")}
+                          {sortMark("saves")}
+                        </button>
+                      </th>
+                      <th>
+                        <button
+                          type="button"
+                          className={`ec-wb-sort${tableSort === "criticism" ? " on" : ""}`}
+                          onClick={() => actions.setTableSort("criticism")}
+                        >
+                          {t("Feedback")}
+                          {sortMark("criticism")}
+                        </button>
+                      </th>
+                      <th>{t("Summary")}</th>
+                    </>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -1476,41 +1569,52 @@ function PostsStream(props: {
                       <td className="num">
                         <strong>{countLabel(item.views)}</strong>
                       </td>
-                      <td className="num">{countLabel(item.saves)}</td>
-                      <td>
-                        {item.replyAuthors === 0 ? (
-                          <span className="ec-muted">—</span>
-                        ) : item.lowSample ? (
-                          <span className="ec-muted">{t("{n, plural, one {# comment} other {# comments}}", { n: item.replyAuthors })}</span>
-                        ) : (
-                          <div className="ec-wb-feedback-cell">
-                            <div className="ec-wb-microbar short">
-                              {item.sentiment.positivePct > 0 ? (
-                                <div className="seg-sup" style={{ width: `${item.sentiment.positivePct}%` }} />
-                              ) : null}
-                              {item.sentiment.neutralPct > 0 ? (
-                                <div className="seg-que" style={{ width: `${item.sentiment.neutralPct}%` }} />
-                              ) : null}
-                              {item.sentiment.negativePct > 0 ? (
-                                <div className="seg-cri" style={{ width: `${item.sentiment.negativePct}%` }} />
-                              ) : null}
-                            </div>
-                            <span>
-                              {t("Support {sup}% · Criticism {cri}%", {
-                                sup: item.sentiment.positivePct,
-                                cri: item.sentiment.negativePct,
-                              })}
+                      {instagramOnly ? (
+                        <>
+                          <td className="num">{countLabel(item.likes)}</td>
+                          <td className="num">{countLabel(item.platformReplies)}</td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="num">{countLabel(item.saves)}</td>
+                          <td>
+                            {item.replyAuthors === 0 ? (
+                              <span className="ec-muted">—</span>
+                            ) : item.lowSample ? (
+                              <span className="ec-muted">
+                                {t("{n, plural, one {# comment} other {# comments}}", { n: item.replyAuthors })}
+                              </span>
+                            ) : (
+                              <div className="ec-wb-feedback-cell">
+                                <div className="ec-wb-microbar short">
+                                  {item.sentiment.positivePct > 0 ? (
+                                    <div className="seg-sup" style={{ width: `${item.sentiment.positivePct}%` }} />
+                                  ) : null}
+                                  {item.sentiment.neutralPct > 0 ? (
+                                    <div className="seg-que" style={{ width: `${item.sentiment.neutralPct}%` }} />
+                                  ) : null}
+                                  {item.sentiment.negativePct > 0 ? (
+                                    <div className="seg-cri" style={{ width: `${item.sentiment.negativePct}%` }} />
+                                  ) : null}
+                                </div>
+                                <span>
+                                  {t("Support {sup}% · Criticism {cri}%", {
+                                    sup: item.sentiment.positivePct,
+                                    cri: item.sentiment.negativePct,
+                                  })}
+                                </span>
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <span
+                              className={`ec-wb-focus-tag${!item.lowSample && item.sentiment.negativePct >= 15 ? " warn" : item.lowSample ? " muted" : ""}`}
+                            >
+                              {focusSummaryOf(item, t)}
                             </span>
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        <span
-                          className={`ec-wb-focus-tag${!item.lowSample && item.sentiment.negativePct >= 15 ? " warn" : item.lowSample ? " muted" : ""}`}
-                        >
-                          {focusSummaryOf(item, t)}
-                        </span>
-                      </td>
+                          </td>
+                        </>
+                      )}
                     </tr>
                   );
                 })}
@@ -1525,12 +1629,16 @@ function PostsStream(props: {
                   <strong>{item.title}</strong>
                   <span className="ec-muted">{shortDayOf(item.at)}</span>
                 </div>
-                <div className="ec-wb-mobile-sub">
-                  <span>
-                    {platformName(item.pf, t)} · {countLabel(item.views)}
-                  </span>
-                  <span>{item.lowSample ? focusSummaryOf(item, t) : t("{pct}% support", { pct: item.sentiment.positivePct })}</span>
-                </div>
+                {item.pf === "ins" ? (
+                  <InstagramCounts item={item} t={t} />
+                ) : (
+                  <div className="ec-wb-mobile-sub">
+                    <span>
+                      {platformName(item.pf, t)} · {countLabel(item.views)}
+                    </span>
+                    <span>{item.lowSample ? focusSummaryOf(item, t) : t("{pct}% support", { pct: item.sentiment.positivePct })}</span>
+                  </div>
+                )}
               </button>
             ))}
           </div>
@@ -1792,6 +1900,24 @@ export function EchoWorkbench(
   const residents = useEcho((s) => s.residents);
   const svcAvailable = useEcho((s) => s.echoServiceAvailable);
   const maxCalls = useEcho((s) => s.service?.caps.run ?? 30);
+  const syncRows = useEcho((s) => s.service?.sync);
+  const { refreshService } = props;
+  useEffect(() => {
+    if (routeKind !== "accounts" || !accountKey || !svcAvailable || closed || loading) return;
+    let pending = false;
+    const refresh = () => {
+      if (pending || document.hidden) return;
+      pending = true;
+      void refreshService()
+        .catch(() => {})
+        .finally(() => {
+          pending = false;
+        });
+    };
+    refresh();
+    const timer = setInterval(refresh, 60_000);
+    return () => clearInterval(timer);
+  }, [routeKind, accountKey, refreshService, svcAvailable, closed, loading]);
 
   const scopeId = useStore((s) => s.scopeId);
   const metricTab = useStore((s) => s.metricTab);
@@ -1931,6 +2057,8 @@ export function EchoWorkbench(
   const decodedAccKey = accountKey ? decodeURIComponent(accountKey) : "";
   const activeAccount: EchoAccountSummary | undefined = decodedAccKey ? accounts.find((a) => a.key === decodedAccKey) : undefined;
 
+  const syncOf = (account: EchoAccountSummary) =>
+    syncRows?.find((row) => row.target === account.watchId && row.pf === account.pf && row.handle === account.handle.toLowerCase());
   const renderMainPane = (): ReactNode => {
     if (routeKind === "accounts" && activeAccount) {
       const accountPosts = scopedContents.filter(
@@ -1938,6 +2066,7 @@ export function EchoWorkbench(
           c.accountKey === activeAccount.key ||
           (c.pf.toLowerCase() === activeAccount.pf && c.account.toLowerCase() === activeAccount.handle.toLowerCase()),
       );
+      const sync = syncOf(activeAccount);
       const accBins = buildDailyBins(accountPosts, rangeKey);
       const accViews = sumCount(accountPosts, "views");
       const accSaves = sumCount(accountPosts, "saves");
@@ -1970,7 +2099,9 @@ export function EchoWorkbench(
             <span className="ec-muted">{activeAccount.ownerTitle}</span>
           </div>
 
+          {sync ? <SyncSummary sync={sync} t={t} /> : null}
           <HeroTrendCard
+            viewLabel={activeAccount.pf === "ins" ? t("Plays") : t("Views")}
             bins={accBins}
             activeTab={accountMetric}
             onSelectTab={(tb) => setAccountMetric(tb === "feedback" ? "feedback" : "views")}
@@ -1994,7 +2125,9 @@ export function EchoWorkbench(
               <span className="ec-tag">
                 {t("Likes")} <strong>{countLabel(sumCount(accountPosts, "likes"))}</strong>
               </span>
-              <span className="ec-tag">{commentLabel(sumCount(accountPosts, "platformReplies"), t)}</span>
+              <span className="ec-tag">
+                {t("Comments")} <strong>{countLabel(sumCount(accountPosts, "platformReplies"))}</strong>
+              </span>
             </div>
           ) : null}
           {canAddAccountPost ? (
@@ -2196,7 +2329,7 @@ export function EchoWorkbench(
                       <th>{t("Profile")}</th>
                       <th>{t("Source")}</th>
                       <th className="num">{t("Published Posts")}</th>
-                      <th className="num">{t("Views")}</th>
+                      <th className="num">{viewsLabel(scopedAccounts, t)}</th>
                       <th className="num">{t("Saves")}</th>
                       <th>{t("Feedback")}</th>
                     </tr>
@@ -2274,6 +2407,7 @@ export function EchoWorkbench(
                       </span>
                       <span>{acc.sentiment.total > 0 ? t("{pct}% support", { pct: acc.sentiment.positivePct }) : "—"}</span>
                     </div>
+                    {acc.pf === "ins" ? <InstagramCounts item={acc} t={t} /> : null}
                   </button>
                 ))}
               </div>
@@ -2365,6 +2499,7 @@ export function EchoWorkbench(
           activeTab={metricTab}
           onSelectTab={(tb) => actions.setMetricTab(tb)}
           totalViews={totalViews}
+          viewLabel={viewsLabel(scopedAccounts, t)}
           totalSaves={totalSaves}
           platformReplies={sumCount(scopedContents, "platformReplies")}
           hasFeedback={sumTot > 0}
@@ -2446,16 +2581,16 @@ export function EchoWorkbench(
 
                   <div className="ec-wb-acc-nums">
                     <div>
-                      <span className="ec-muted">{t("Views")}</span>
+                      <span className="ec-muted">{acc.pf === "ins" ? t("Plays") : t("Views")}</span>
                       <strong>{countLabel(acc.views)}</strong>
                     </div>
                     <div>
-                      <span className="ec-muted">{t("Saves")}</span>
-                      <strong>{countLabel(acc.saves)}</strong>
+                      <span className="ec-muted">{acc.pf === "ins" ? t("Likes") : t("Saves")}</span>
+                      <strong>{countLabel(acc.pf === "ins" ? acc.likes : acc.saves)}</strong>
                     </div>
                     <div>
-                      <span className="ec-muted">{t("Source")}</span>
-                      <strong>{sourceLabelOf(acc.sourceKind, t)}</strong>
+                      <span className="ec-muted">{acc.pf === "ins" ? t("Comments") : t("Source")}</span>
+                      <strong>{acc.pf === "ins" ? countLabel(acc.platformReplies) : sourceLabelOf(acc.sourceKind, t)}</strong>
                     </div>
                   </div>
 

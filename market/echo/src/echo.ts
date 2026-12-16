@@ -61,6 +61,7 @@ import {
 import {
   CAT_MAX,
   type Echo,
+  type EchoAccountSync,
   type EchoAddLinkOptions,
   type EchoChannelStatus,
   type EchoCover,
@@ -310,6 +311,28 @@ function eventOf(
   };
 }
 
+function parseAccountSync(entry: unknown): EchoAccountSync[] {
+  if (!entry || typeof entry !== "object") return [];
+  const { target, pf, handle, lastSuccess, count, coverage } = entry as Record<string, unknown>;
+  if (typeof target !== "string" || !target || (pf !== "ins" && pf !== "x") || typeof handle !== "string" || !handle) return [];
+  if ((typeof lastSuccess !== "number" && typeof lastSuccess !== "bigint") || (typeof count !== "number" && typeof count !== "bigint"))
+    return [];
+  const at = Number(lastSuccess);
+  const found = Number(count);
+  if (!Number.isSafeInteger(at) || at < 0 || at > 8640000000000000 || !Number.isSafeInteger(found) || found < 0) return [];
+  if (
+    coverage !== "pending" &&
+    coverage !== "recent" &&
+    coverage !== "backfilling" &&
+    coverage !== "complete" &&
+    coverage !== "partial" &&
+    coverage !== "retry" &&
+    coverage !== "paused"
+  )
+    return [];
+  return [{ target, pf, handle: handle.toLowerCase(), lastSuccess: at, count: found, coverage }];
+}
+
 function parseServiceState(raw: Record<string, unknown>): EchoServiceView {
   const rawCh = Array.isArray(raw.channels) ? raw.channels : [];
   const channels: EchoChannelStatus[] = [];
@@ -341,6 +364,7 @@ function parseServiceState(raw: Record<string, unknown>): EchoServiceView {
   return {
     channels,
     providers,
+    ...(Array.isArray(raw.sync) ? { sync: raw.sync.flatMap(parseAccountSync) } : {}),
     caps: {
       run: Number(capsObj.run ?? 40),
       month: Number(capsObj.month ?? 400),

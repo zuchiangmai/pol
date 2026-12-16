@@ -321,6 +321,18 @@ const quotaOutputSchema = s.object(quotaOutputFields);
 
 const quotaReadRetSchema = s.object({
   ...quotaOutputFields,
+  sync: s.optional(
+    s.array(
+      s.object({
+        target: s.string(),
+        pf: s.oneOf("x", "ins"),
+        handle: s.string(),
+        lastSuccess: s.int(),
+        count: s.int(),
+        coverage: s.string(),
+      }),
+    ),
+  ),
   nextCursor: s.optional(s.string()),
 });
 
@@ -986,11 +998,11 @@ export function echoCommands(ops: EchoCommandOps) {
       },
     }),
     quota: cmd({
-      doc: "Read Echo search channel status, provider readiness, and quota usage from local state.",
+      doc: "Read Echo account sync status, search channels, provider readiness, and quota usage.",
       effect: "read",
       args: s.object({
         refresh: s.optional(s.doc(s.boolean(), "When true, refresh service quota state from the city host")),
-        limit: s.optional(s.doc(s.int(), "Maximum number of providers and channels to return")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of providers, channels and sync results to return")),
         cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: quotaReadRetSchema,
@@ -1000,13 +1012,16 @@ export function echoCommands(ops: EchoCommandOps) {
           const snap = await ops.readEcho();
           const raw = quotaOf(snap.echoServiceAvailable, snap.service);
           const paged = paginatePair(raw.providers, raw.channels, args.limit, args.cursor);
+          const sync = snap.service?.sync && paginateItems(snap.service.sync, args.limit, args.cursor);
+          const next = paged.nextCursor ?? sync?.nextCursor;
           return {
             ok: true,
             data: {
               ...raw,
               providers: paged.first,
               channels: paged.second,
-              ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
+              ...(sync ? { sync: sync.items } : {}),
+              ...(next !== undefined ? { nextCursor: next } : {}),
             },
           };
         }),

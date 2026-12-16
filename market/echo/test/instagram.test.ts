@@ -307,3 +307,32 @@ test("X reposts and quotes are distinct from bookmarks and Instagram handles can
     dev.dispose();
   }
 });
+
+test("quota and the live model preserve valid account sync status and accept older hosts", async () => {
+  const status = { target, pf: "ins", handle: "first", lastSuccess: now, count: 0, coverage: "backfilling" };
+  let current = true;
+  const dev = start(echo, {
+    ...device,
+    services: {
+      echo: async () => ({
+        channels: [],
+        providers: [],
+        caps: { run: 10, month: 100 },
+        usage: { month: "2026-11", calls: 10 },
+        ...(current ? { sync: [status, { ...status, count: -1 }] } : {}),
+      }),
+    },
+  });
+  try {
+    const model = dev.model<EchoModel>("echo");
+    await dev.settle();
+    const q = await unwrapOutcome(model.commands.quota.run({ refresh: true }));
+    expect(q.sync).toEqual([status]);
+    expect(model.sources.echo.getSnapshot().service?.sync).toEqual(q.sync);
+    current = false;
+    await unwrapOutcome(model.commands.quota.run({ refresh: true }));
+    expect(model.sources.echo.getSnapshot().service?.sync).toBeUndefined();
+  } finally {
+    dev.dispose();
+  }
+});
