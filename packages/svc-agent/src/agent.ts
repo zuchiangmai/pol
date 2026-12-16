@@ -55,6 +55,7 @@ import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { previewCodex } from "./preview-codex.ts";
 import { recapStillPublic } from "./recap-sources.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
+import { rosterScope } from "./roster.ts";
 import { RoutineScheduler } from "./routines.ts";
 import { AgentRunner, type StartAttachmentInput } from "./runner.ts";
 import {
@@ -784,6 +785,12 @@ export function agentProvider(opts: AgentProviderOptions): {
           };
         });
         return { bots };
+      },
+      async "roster-read"(_input, ctx) {
+        return opts.store.rosters.read(rosterScope(opts.city, ctx, isCoordinator));
+      },
+      async "roster-save"(input, ctx) {
+        return opts.store.rosters.save(rosterScope(opts.city, ctx, isCoordinator), input.base, input.state);
       },
       async "study-read"(input, ctx) {
         const scope = studyScope(opts.city, ctx, input.bot, isCoordinator);

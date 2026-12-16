@@ -1,0 +1,81 @@
+import { description } from "@pol/contract/svc/agent";
+import { KeyState, memoryQuota } from "@pol/svc-kit";
+import { retOf, valueProblem } from "@pol/zu";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { agentMeter, agentProvider, Config } from "../src/agent.ts";
+import { AgentStore } from "../src/store.ts";
+import { ToolRegistry } from "../src/tools.ts";
+
+const city = "did:zu:city";
+const owner = "did:zu:owner";
+const other = "did:zu:other";
+const ctx = { asker: owner, to: city };
+const reader = { id: "reader", name: "Reader", icon: "seal:aegean", prompt: "Read the workshop notes.", removed: false, updatedAt: 5 };
+const roster = { bots: [{ ...reader, preferredApps: ["archive"] }], main: "reader", groups: { reader: "Class" } };
+const state = JSON.stringify(roster);
+const empty = { revision: "", state: "", conflict: false };
+
+function setup() {
+  const store = new AgentStore(":memory:");
+  const config = Config({});
+  const { meter } = memoryQuota(() => 500_000).register(agentMeter(config));
+  const chat = vi.fn(async (): Promise<never> => {
+    throw new Error("A roster must not call a model");
+  });
+  const { provider, runner } = agentProvider({
+    config,
+    city,
+    store,
+    meter,
+    tools: new ToolRegistry(),
+    keys: new KeyState("unused"),
+    completer: { provider: "Mock", model: "test", chat },
+    getSandbox: () => undefined,
+    is: (asker) => asker === owner || asker === other,
+  });
+  onTestFinished(() => {
+    runner.dispose();
+    store.close();
+  });
+  return { provider, store, chat };
+}
+
+test("the roster belongs to one direct coordinator in one city and rejects stale writes", async () => {
+  const { provider, store, chat } = setup();
+  expect(await provider.call("roster-read", {}, ctx)).toEqual(empty);
+  const saved = await provider.call("roster-save", { base: "", state }, ctx);
+  expect(saved).toMatchObject({ conflict: false, revision: expect.stringMatching(/^[a-f0-9]{32}$/) });
+  expect(valueProblem(retOf(description, "roster-save"), saved)).toBeUndefined();
+  expect(JSON.parse(String(saved.state))).toEqual(roster);
+  expect(await provider.call("roster-read", {}, ctx)).toEqual(saved);
+  expect(await provider.call("roster-read", {}, { ...ctx, asker: other })).toEqual(empty);
+  expect(store.rosters.read({ city: "did:zu:elsewhere", owner })).toEqual(empty);
+  expect(await provider.call("roster-save", { base: "", state: JSON.stringify({ ...roster, main: "pol" }) }, ctx)).toEqual({
+    ...saved,
+    conflict: true,
+  });
+  expect(await provider.call("roster-save", { base: String(saved.revision), state }, ctx)).toEqual(saved);
+  for (const via of [{ holder: "guest" }, { cap: "pass" }, { asker: city }, { asker: "stranger" }, { to: other }]) {
+    await expect(provider.call("roster-read", {}, { ...ctx, ...via })).rejects.toMatchObject({ word: "deny" });
+    await expect(provider.call("roster-save", { base: "", state }, { ...ctx, ...via })).rejects.toMatchObject({ word: "deny" });
+  }
+  expect(chat).not.toHaveBeenCalled();
+});
+
+test("the host rejects private drafts, device grants, credentials and duplicate or malformed identities", async () => {
+  const { provider } = setup();
+  for (const value of [
+    { ...roster, draft: "This belongs on the device." },
+    { ...roster, bots: [{ ...reader, plugins: ["post"] }] },
+    { ...roster, bots: [{ ...reader, preferredApps: ["archive", "archive"] }] },
+    { ...roster, bots: [{ ...reader, preferredApps: ["sk-1234567890"] }] },
+    { ...roster, bots: [{ ...reader, preferredApps: ["post", "Password: do-not-copy"] }] },
+    { ...roster, bots: [{ ...reader, prompt: "Password: do-not-copy" }] },
+    { ...roster, bots: [{ ...reader, id: "a/b" }] },
+    { ...roster, bots: [reader, reader] },
+    { ...roster, groups: { reader: "a".repeat(49) } },
+  ]) {
+    await expect(provider.call("roster-save", { base: "", state: JSON.stringify(value) }, ctx)).rejects.toMatchObject({ word: "bad" });
+  }
+  expect(await provider.call("roster-read", {}, ctx)).toEqual(empty);
+});

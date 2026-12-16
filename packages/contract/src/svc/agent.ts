@@ -203,6 +203,12 @@ const ROUTINE_SHAPE = {
   },
 } as const satisfies FieldShape;
 
+const ROSTER_SHAPE = {
+  type: "map",
+  req: ["revision", "state", "conflict"],
+  fields: { revision: { type: "string" }, state: { type: "string" }, conflict: { type: "boolean" } },
+} as const satisfies FieldShape;
+
 const STUDY_SHAPE = {
   type: "map",
   req: ["revision", "state", "learned", "pending", "conflict"],
@@ -505,6 +511,23 @@ export const description = service({
           bots: { type: "list", items: BOT_STATUS_SHAPE },
         },
       },
+    },
+    "roster-read": {
+      doc: "Read the signed-in coordinator's private assistant profiles, groups and main assistant.",
+      args: { type: "map", fields: {} },
+      ret: ROSTER_SHAPE,
+    },
+    "roster-save": {
+      doc: "Save personal assistant profiles and preferences without device permissions at a known revision.",
+      args: {
+        type: "map",
+        req: ["base", "state"],
+        fields: {
+          base: { type: "string", doc: "Last revision this owner read. Empty for a new roster." },
+          state: { type: "string", doc: "Validated private assistant profiles, groups and main assistant as JSON." },
+        },
+      },
+      ret: ROSTER_SHAPE,
     },
     "study-read": {
       doc: "Read the signed-in owner's private projects and writing preferences for one personal assistant.",
