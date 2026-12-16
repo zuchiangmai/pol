@@ -389,7 +389,7 @@ export function hamming64(a: bigint, b: bigint): number {
 }
 
 export function deduplicateCandidates(items: readonly NormalizedCandidate[]): NormalizedCandidate[] {
-  const ownAccountPost = (item: NormalizedCandidate) => (item.pf === "x" || item.pf === "ins") && item.role === "own";
+  const ownAccountPost = (item: NormalizedCandidate) => (item.pf === "x" || item.pf === "ins" || item.pf === "wx") && item.role === "own";
   const byKey = new Map<string, NormalizedCandidate>();
   for (const it of items) {
     const prior = byKey.get(it.key);
