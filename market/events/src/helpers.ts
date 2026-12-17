@@ -8,6 +8,7 @@ import {
   matchCitySpace,
   type SpaceSlot,
   type SpaceTranslate,
+  scheduledEventPhase,
 } from "@pol/app-kit";
 import type { Ev, EvCity } from "./model.ts";
 
@@ -154,9 +155,7 @@ export function phaseOf(e: Ev, now: number): "cancelled" | "ended" | "past" | "l
   }
   if (e.state === "live" && now > Math.max(endOf(e), e.stateAt || 0) + LIVE_GRACE_MS) return "past";
   if (e.state === "live") return e.state;
-  if (now > endOf(e)) return "past";
-  if (now >= e.start) return "due";
-  return "upcoming";
+  return scheduledEventPhase(e.start, endOf(e), now);
 }
 
 export const isOver = (e: Ev, now: number): boolean => {
