@@ -19299,7 +19299,14 @@
   ],
   "passport": [],
   "kiln": [],
-  "bulletin": [],
+  "bulletin": [
+    {
+      "s": "You can only withdraw your own notices."
+    },
+    {
+      "s": "Choose a notice you posted."
+    }
+  ],
   "kernel": [
     {
       "s": "The recovery key doesn’t match."
