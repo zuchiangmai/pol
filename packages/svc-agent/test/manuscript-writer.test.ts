@@ -3138,7 +3138,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           let reissued: string | undefined;
           if (mode === "wait-stop" || mode === "wait-reissue") runner.stop(RESIDENT, childId);
           if (mode === "wait-reissue") {
-            await provider.call("say", { job, text: store.getJob(job)?.ask }, owner);
+            await provider.call("say", { job, text: store.getJob(job)?.ask ?? "" }, owner);
             await runner.drain();
             const receipt = store
               .eventsAfter(job, 0)
