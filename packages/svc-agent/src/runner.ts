@@ -189,12 +189,20 @@ export interface StartJobInput extends TurnContext {
   readonly maxSteps?: number;
 }
 
-export interface SayJobOptions extends TurnContext {
+interface ChatAccess {
   readonly delegated?: boolean;
+  readonly botGrants?: {
+    readonly bot: string;
+    readonly plugins: readonly string[];
+    readonly uses: readonly string[];
+  };
+  readonly pluginSchemas?: string;
+}
+
+export interface SayJobOptions extends TurnContext, ChatAccess {
   readonly uiLang?: string;
   readonly attachments?: readonly StartAttachmentInput[];
   readonly soul?: string;
-  readonly pluginSchemas?: string;
 }
 
 export interface HandoffBotInput {
@@ -219,16 +227,14 @@ export interface BackgroundBotTrigger {
   readonly onComplete?: (jobId: string, state: AgentJobState) => void;
 }
 
-export interface ApproveJobInput {
-  readonly delegated?: boolean;
+export interface ApproveJobInput extends ChatAccess {
   readonly job: string;
   readonly callId: string;
   readonly allow: boolean;
   readonly input?: string;
 }
 
-export interface RestoreJobInput {
-  readonly delegated?: boolean;
+export interface RestoreJobInput extends ChatAccess {
   readonly job: string;
   readonly seq: number;
   readonly ask?: string;
@@ -900,6 +906,64 @@ export class AgentRunner {
       throw new SvcFailure("deny", `the ${profile.id} capability requires ${profile.who} standing in this city`);
     }
     return profile;
+  }
+
+  private resolveAccess(input: Pick<StartJobInput, "plugins" | "uses">, resolvedProfile?: ReturnType<AgentRunner["allowedProfile"]>) {
+    const requestedPlugins = Array.isArray(input.plugins)
+      ? [
+          ...new Set(
+            input.plugins
+              .filter((p): p is string => typeof p === "string")
+              .map((p) => p.trim().toLowerCase())
+              .filter((p) => p !== ""),
+          ),
+        ]
+      : undefined;
+    const isQueryableCityPlugin = (p: string): p is AiQueryablePlugin => (AI_QUERYABLE_PLUGINS as readonly string[]).includes(p);
+    const narrowed = resolvedProfile ? narrowAiCapabilityUses(resolvedProfile, input.uses, requestedPlugins) : undefined;
+    const effectiveUses: readonly AiSubCapability[] | undefined = narrowed
+      ? narrowed.capabilities
+      : Array.isArray(input.uses)
+        ? AI_CAPABILITY_PROFILES.assistant.defaultUses.maxCapabilities.filter((c) =>
+            input.uses?.some((u) => typeof u === "string" && u.trim().toLowerCase() === c),
+          )
+        : undefined;
+    const nonCityDevicePlugins = requestedPlugins ? requestedPlugins.filter((p) => !isQueryableCityPlugin(p)) : [];
+    const plugins: readonly string[] | undefined = narrowed ? [...narrowed.plugins, ...nonCityDevicePlugins] : requestedPlugins;
+    return { plugins, uses: effectiveUses };
+  }
+
+  private directBotJob(asker: string, job: AgentJobRow) {
+    return (
+      job.asker === asker &&
+      job.owner === asker &&
+      job.bot &&
+      !job.holder &&
+      !job.cap &&
+      privateTurn(job.clientId) &&
+      !job.queuedRoutine &&
+      !this.active.get(job.id)?.bgTriggers.length &&
+      !this.store.hasBackgroundOrigin(job.id)
+    );
+  }
+
+  private chatAccess(asker: string, job: AgentJobRow, input?: ChatAccess) {
+    const grants = input?.botGrants;
+    if (!grants) return;
+    if (input.delegated || grants.bot !== job.bot || !this.directBotJob(asker, job))
+      throw new SvcFailure("deny", "Choose your own assistant conversation.");
+    if (!Array.isArray(grants.plugins) || !Array.isArray(grants.uses)) throw new SvcFailure("bad", "Check the assistant permissions.");
+    const profile = this.allowedProfile(asker, "assistant");
+    const { plugins, uses } = this.resolveAccess(grants, profile);
+    return {
+      role: "general" as const,
+      profile: profile.id,
+      slot: profile.slot,
+      think: profile.think,
+      plugins: plugins ?? [],
+      uses: uses ?? [],
+      pluginSchemas: input.pluginSchemas?.trim() || "{}",
+    };
   }
 
   private requireActiveBot(job: AgentJobRow | undefined): void {
@@ -3258,8 +3322,14 @@ export class AgentRunner {
       botHead?.homeJobId && input.continueBot === true && !input.fromJob?.trim()
         ? this.store.getOwnedJob(this.city, owner, botHead.homeJobId)
         : undefined;
-    const home = privateTurn(candidateHome?.clientId) ? candidateHome : undefined;
-    const explicitProfileId = parseCapabilityProfile(input.profile) ?? (input.role === undefined ? home?.profile : undefined);
+    const deviceChat =
+      bot && !bgTrigger && !input.holder && !input.cap && input.role === "general" && input.plugins && input.uses && privateTurn(input.id);
+    const home =
+      candidateHome && privateTurn(candidateHome.clientId) && (!deviceChat || this.directBotJob(asker, candidateHome))
+        ? candidateHome
+        : undefined;
+    const explicitProfileId =
+      parseCapabilityProfile(input.profile) ?? (deviceChat ? "assistant" : input.role === undefined ? home?.profile : undefined);
     const role = parseAgentRole(
       input.role ??
         (explicitProfileId === "writing"
@@ -3306,27 +3376,7 @@ export class AgentRunner {
       throw new SvcFailure("bad", "Choose your own project.");
     const context = turnContext(input, project);
     if (project && !context.projectContext) throw new SvcFailure("bad", "Select this project before continuing.");
-    const requestedPlugins = Array.isArray(input.plugins)
-      ? [
-          ...new Set(
-            input.plugins
-              .filter((p): p is string => typeof p === "string")
-              .map((p) => p.trim().toLowerCase())
-              .filter((p) => p !== ""),
-          ),
-        ]
-      : undefined;
-    const isQueryableCityPlugin = (p: string): p is AiQueryablePlugin => (AI_QUERYABLE_PLUGINS as readonly string[]).includes(p);
-    const narrowed = resolvedProfile ? narrowAiCapabilityUses(resolvedProfile, input.uses, requestedPlugins) : undefined;
-    const effectiveUses: readonly AiSubCapability[] | undefined = narrowed
-      ? narrowed.capabilities
-      : Array.isArray(input.uses)
-        ? AI_CAPABILITY_PROFILES.assistant.defaultUses.maxCapabilities.filter((c) =>
-            input.uses?.some((u) => typeof u === "string" && u.trim().toLowerCase() === c),
-          )
-        : undefined;
-    const nonCityDevicePlugins = requestedPlugins ? requestedPlugins.filter((p) => !isQueryableCityPlugin(p)) : [];
-    const plugins: readonly string[] | undefined = narrowed ? [...narrowed.plugins, ...nonCityDevicePlugins] : requestedPlugins;
+    const { plugins, uses: effectiveUses } = this.resolveAccess(input, resolvedProfile);
     const pluginSchemas = input.pluginSchemas !== undefined && input.pluginSchemas.trim() !== "" ? input.pluginSchemas.trim() : undefined;
 
     const digest = hashCommandInput({
@@ -3481,7 +3531,13 @@ export class AgentRunner {
         inlineImages: [...(prevBoot?.inlineImages ?? []), ...preparedAtts.inlineImages],
       });
 
-      const nextRole = isBusy ? homeJob.role : role;
+      const nextRole = isBusy && !deviceChat ? homeJob.role : role;
+      const nextProfile = isBusy && !deviceChat ? homeJob.profile : profileId;
+      const schemas = deviceChat
+        ? { pluginSchemas: pluginSchemas ?? "{}" }
+        : input.pluginSchemas !== undefined
+          ? { pluginSchemas: pluginSchemas ?? null }
+          : {};
       const nextUses = isBusy ? homeJob.uses : (effectiveUses ?? homeJob.uses);
       const nextSoul = input.soul !== undefined ? explicitSoul : (homeJob.soul ?? botHead.soul);
 
@@ -3496,10 +3552,19 @@ export class AgentRunner {
         this.queuePendingSteerUiLang(homeJob.id, ask, cleanUiLang);
         this.store.updateJob(homeJob.id, {
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
-          ...(input.plugins !== undefined && plugins !== undefined
-            ? { plugins: homeJob.plugins?.filter((name) => plugins.includes(name)) ?? plugins }
-            : {}),
-          ...(input.pluginSchemas !== undefined ? { pluginSchemas: pluginSchemas ?? null } : {}),
+          ...(deviceChat && plugins && effectiveUses
+            ? {
+                role,
+                ...(profileId ? { profile: profileId } : {}),
+                slot,
+                think,
+                plugins,
+                uses: effectiveUses,
+              }
+            : input.plugins !== undefined && plugins !== undefined
+              ? { plugins: homeJob.plugins?.filter((name) => plugins.includes(name)) ?? plugins }
+              : {}),
+          ...schemas,
           holder: resolvedHolder ?? null,
           cap: resolvedCap ?? null,
           updatedAt: now,
@@ -3534,7 +3599,7 @@ export class AgentRunner {
           bot,
           owner: homeJob.owner,
           role: nextRole,
-          ...(homeJob.profile !== undefined ? { profile: homeJob.profile } : {}),
+          ...(nextProfile !== undefined ? { profile: nextProfile } : {}),
         };
       }
 
@@ -3559,7 +3624,7 @@ export class AgentRunner {
         ask,
         soul: nextSoul ?? null,
         ...(input.plugins !== undefined && plugins !== undefined ? { plugins } : {}),
-        ...(input.pluginSchemas !== undefined ? { pluginSchemas: pluginSchemas ?? null } : {}),
+        ...schemas,
         text: null,
         stopReason: null,
         error: null,
@@ -3716,7 +3781,9 @@ export class AgentRunner {
     const message = rawText.trim();
     if (!message) throw new SvcFailure("bad", "give non-empty text");
     if (message.length > readLive(this.limits.maxChars)) throw new SvcFailure("big", "Message too long.");
-    const job = this.requireAccessible(asker, jobId);
+    const stored = this.requireAccessible(asker, jobId);
+    const access = this.chatAccess(asker, stored, opts);
+    const job = access ? { ...stored, ...access } : stored;
     if (job.owner === this.city && asker !== job.asker) throw new SvcFailure("deny", "Start your own session with this assistant.");
 
     if (groupTurn(job.clientId)) throw new SvcFailure("deny", "Continue in the group.");
@@ -3734,7 +3801,7 @@ export class AgentRunner {
     const isBusy = isSteerableBusy || job.state === "queued";
 
     if (resumeSeq !== undefined) {
-      if (opts?.attachments?.length || opts?.pluginSchemas !== undefined || (!job.bot && opts?.soul !== undefined)) {
+      if (opts?.attachments?.length || (!access && opts?.pluginSchemas !== undefined) || (!job.bot && opts?.soul !== undefined)) {
         throw new SvcFailure("bad", "This task can’t be resumed.");
       }
       if (job.state === "waiting_approval" || job.pending || job.question) {
@@ -3809,7 +3876,7 @@ export class AgentRunner {
       this.queuePendingSteerUiLang(job.id, parsedInput.text, cleanUiLang);
       this.store.updateJob(job.id, {
         ...(opts?.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
-        ...(opts?.pluginSchemas !== undefined ? { pluginSchemas: cleanSchemas ?? null } : {}),
+        ...(access ?? (opts?.pluginSchemas !== undefined ? { pluginSchemas: cleanSchemas ?? null } : {})),
         updatedAt: now,
       });
       const ev = this.store.appendEvent(job.id, job.state === "running" ? "steer" : "user", { text: parsedInput.text }, now);
@@ -3840,7 +3907,7 @@ export class AgentRunner {
           parsedInput.whenBusy,
           preparedAtts.inlineImages,
           ev.seq,
-          opts?.soul !== undefined || opts?.pluginSchemas !== undefined,
+          access !== undefined || opts?.soul !== undefined || opts?.pluginSchemas !== undefined,
         );
       }
       return { job: job.id, state: job.state };
@@ -3859,7 +3926,7 @@ export class AgentRunner {
       retryAt: 0,
       ...(cleanUiLang !== undefined ? { uiLang: cleanUiLang } : {}),
       ...(opts?.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
-      ...(opts?.pluginSchemas !== undefined ? { pluginSchemas: cleanSchemas ?? null } : {}),
+      ...(access ?? (opts?.pluginSchemas !== undefined ? { pluginSchemas: cleanSchemas ?? null } : {})),
       text: null,
       stopReason: null,
       error: null,
@@ -3892,6 +3959,34 @@ export class AgentRunner {
     return { job: job.id, state: "queued" };
   }
 
+  private async configureLiveChat(job: AgentJobRow, conv: Conversation) {
+    const jobId = job.id;
+    const sandbox = this.getSandbox();
+    const updates: SandboxStagedFile[] = [];
+    if (job.bot !== undefined || job.soul !== undefined) {
+      updates.push({ path: ".pol/SOUL.md", bytes: new Uint8Array(Buffer.from(job.soul ?? "", "utf8")) });
+    }
+    if (job.pluginSchemas !== undefined) {
+      updates.push({ path: ".pol/plugins.json", bytes: new Uint8Array(Buffer.from(job.pluginSchemas, "utf8")) });
+    }
+    if (updates.length > 0 && sandbox?.stageFiles) {
+      await sandbox.stageFiles(jobId, updates, this.readSandboxTimeoutMs(), new AbortController().signal).catch(() => undefined);
+    }
+    const slot = parseSlot(job.slot);
+    const allowedPol = this.allowedPolToolsForJob(job);
+    const activeTools = this.resolveRegisteredTools(groupTurn(job.clientId) ? ["read"] : [...CODING_TOOL_NAMES, ...allowedPol]);
+    await conv.configure(
+      {
+        instructions: this.buildJobSystemPrompt(job),
+        model: { provider: POL_PI_PROVIDER_ID, modelId: slot },
+        tools: activeTools,
+        maxTurns: job.maxSteps ?? readLive(this.limits.maxSteps),
+        thinkingLevel: job.think ? "high" : "minimal",
+      },
+      BACKGROUND_CONTEXT,
+    );
+  }
+
   private submitLiveSteer(
     jobId: string,
     text: string,
@@ -3917,32 +4012,7 @@ export class AgentRunner {
           conv = await harness.conversation(job.conversationId as ConversationId, BACKGROUND_CONTEXT);
         }
         if (!conv) return;
-        if (reconfigure) {
-          const sandbox = this.getSandbox();
-          const updates: SandboxStagedFile[] = [];
-          if (job.bot !== undefined || job.soul !== undefined) {
-            updates.push({ path: ".pol/SOUL.md", bytes: new Uint8Array(Buffer.from(job.soul ?? "", "utf8")) });
-          }
-          if (job.pluginSchemas !== undefined) {
-            updates.push({ path: ".pol/plugins.json", bytes: new Uint8Array(Buffer.from(job.pluginSchemas, "utf8")) });
-          }
-          if (updates.length > 0 && sandbox?.stageFiles) {
-            await sandbox.stageFiles(jobId, updates, this.readSandboxTimeoutMs(), new AbortController().signal).catch(() => undefined);
-          }
-          const slot = parseSlot(job.slot);
-          const allowedPol = this.allowedPolToolsForJob(job);
-          const activeTools = this.resolveRegisteredTools(groupTurn(job.clientId) ? ["read"] : [...CODING_TOOL_NAMES, ...allowedPol]);
-          await conv.configure(
-            {
-              instructions: this.buildJobSystemPrompt(job),
-              model: { provider: POL_PI_PROVIDER_ID, modelId: slot },
-              tools: activeTools,
-              maxTurns: job.maxSteps ?? readLive(this.limits.maxSteps),
-              thinkingLevel: job.think ? "high" : "minimal",
-            },
-            BACKGROUND_CONTEXT,
-          );
-        }
+        if (reconfigure) await this.configureLiveChat(job, conv);
         const content: UserMessage["content"] = inlineImages.length > 0 ? [{ type: "text", text }, ...inlineImages] : text;
         await conv.submit({ type: "input", content, whenBusy }, BACKGROUND_CONTEXT);
         if (eventSeq !== undefined) {
@@ -3969,6 +4039,7 @@ export class AgentRunner {
   private acceptApproval(asker: string, input: ApproveJobInput): ReturnType<AgentRunner["approve"]> {
     this.assertEnabled();
     const job = this.requireAccessible(asker, input.job);
+    const access = this.chatAccess(asker, job, input);
     if (job.state !== "waiting_approval" || !job.pending) {
       throw new SvcFailure("bad", "job is not waiting for approval");
     }
@@ -4091,6 +4162,7 @@ export class AgentRunner {
       now,
     );
     this.store.updateJob(job.id, {
+      ...access,
       state: "queued",
       stopReason: null,
       pending: null,
@@ -4160,9 +4232,10 @@ export class AgentRunner {
           const harness = await this.ensureHarness();
           if (job.conversationId !== undefined) {
             this.convToJob.set(job.conversationId, job.id);
-            if (revision && revisionEvent) {
+            if (access || (revision && revisionEvent)) {
               const conv = await harness.conversation(job.conversationId as ConversationId, BACKGROUND_CONTEXT);
-              if (conv) {
+              if (conv && access) await this.configureLiveChat(this.store.getJob(job.id) ?? job, conv);
+              if (conv && revision && revisionEvent) {
                 await conv.submit({ type: "input", content: revision, whenBusy: "steer" }, BACKGROUND_CONTEXT);
                 const current = this.store.getJob(job.id);
                 if (current && revisionEvent.seq > current.submittedEventSeq) {
@@ -4300,7 +4373,9 @@ export class AgentRunner {
     input: RestoreJobInput,
   ): Promise<{ readonly job: string; readonly state: AgentJobState; readonly restoredSeq: number }> {
     this.assertEnabled();
-    const job = this.requireAccessible(asker, input.job);
+    const stored = this.requireAccessible(asker, input.job);
+    const access = this.chatAccess(asker, stored, input);
+    const job = access ? { ...stored, ...access } : stored;
     if (groupTurn(job.clientId)) throw new SvcFailure("deny", "Continue in the group.");
     if (job.owner === this.city && job.asker !== asker) throw new SvcFailure("deny", "Choose one of your own sessions.");
     if (job.state === "running" || job.state === "queued" || job.state === "waiting_approval") {
@@ -4352,6 +4427,7 @@ export class AgentRunner {
       const followUp = this.store.transaction(() => {
         this.store.updateJob(job.id, {
           state: "queued",
+          ...access,
           payer: asker,
           ask: followUpAsk,
           beginTurn: true,

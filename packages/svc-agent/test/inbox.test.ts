@@ -1024,6 +1024,107 @@ function currentSoul(vm: ReturnType<typeof createPiVm>): string {
   return readFileSync(join(dir.workspace, ".pol/SOUL.md"), "utf8");
 }
 
+test("live direct chat refreshes capabilities on the next model step and rejects an old grant after revocation", async () => {
+  let job = "";
+  let step = 0;
+  const grants = { bot: home.bot, plugins: ["archive", "spaces"], uses: ["records", "blobs"] };
+  const h = mount(workspace(), () => {
+    if (++step === 1) h.runner.say(asker, job, "Find the event", { botGrants: grants });
+    else if (step === 2) {
+      h.runner.say(asker, job, "Stop reading apps", { botGrants: { ...grants, plugins: [], uses: [] } });
+      return { calls: [{ id: "stale-read", type: "function", function: { name: "search_records", arguments: "{}" } }] };
+    }
+    return {};
+  });
+  job = h.runner.start(asker, {
+    ...home,
+    role: "editor",
+    profile: "writing",
+    ask: "Draft",
+    plugins: [],
+    uses: ["blobs"],
+    pluginSchemas: '{"old":{}}',
+  }).job;
+  await h.runner.drain();
+  expect(h.systems[0]).toContain("No plugins are granted");
+  expect(h.systems[1]).toContain("Granted apps:");
+  expect(h.systems[1]).toContain("spaces");
+  expect(h.systems.at(-1)).toContain("No plugins are granted");
+  expect(h.toolOutputs.at(-1)).toMatch(/(?:not|no longer) available/);
+  expect(h.store.getJob(job)).toMatchObject({ state: "done", plugins: [], uses: [], pluginSchemas: "{}" });
+});
+
+test("a direct home turn replaces both permissions and device schemas whether queued or finished", async () => {
+  const h = mount(workspace());
+  const { job } = h.runner.start(asker, { ...home, ask: "Draft", profile: "writing", plugins: [], uses: [], pluginSchemas: '{"old":{}}' });
+  const next = { ...home, role: "general", plugins: ["archive"], uses: ["records"] };
+  expect(h.runner.start(asker, { ...next, ask: "Find events" })).toMatchObject({ job, role: "general", profile: "assistant" });
+  expect(h.store.getJob(job)).toMatchObject({ plugins: ["archive"], uses: ["records"], pluginSchemas: "{}" });
+  await h.runner.drain();
+  h.runner.start(asker, { ...next, ask: "Keep going", pluginSchemas: '{"archive":{}}' });
+  await h.runner.drain();
+  h.runner.start(asker, { ...next, ask: "No apps", plugins: [] });
+  await h.runner.drain();
+  expect(h.store.getJob(job)).toMatchObject({ state: "done", plugins: [], pluginSchemas: "{}" });
+  expect(h.systems.at(-1)).toContain("No plugins are granted");
+});
+
+test("answering an owner question and restoring a checkpoint each refresh the same Bot's access", async () => {
+  let asked = false;
+  const h = mount(workspace(), () => {
+    if (asked) return {};
+    asked = true;
+    return {
+      calls: [{ id: "question", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which?" }) } }],
+    };
+  });
+  const { job } = h.runner.start(asker, { ...home, ask: "Choose", plugins: [], uses: [] });
+  await h.runner.drain();
+  const botGrants = { bot: home.bot, plugins: ["archive"], uses: ["records"] };
+  await h.provider.call("approve", { job, callId: "question", allow: true, input: "Blue", botGrants }, { asker, to: city });
+  await h.runner.drain();
+  expect(h.systems.at(-1)).toContain("Granted apps: archive");
+  const seq = h.store.getJob(job)?.checkpoints.at(-1)?.seq;
+  if (!seq) throw new Error("Missing checkpoint");
+  await h.provider.call("restore", { job, seq, ask: "Continue", botGrants: { ...botGrants, plugins: ["events"] } }, { asker, to: city });
+  await h.runner.drain();
+  expect(h.systems.at(-1)).toContain("Granted apps: events");
+  expect(h.store.getJob(job)).toMatchObject({ state: "done", plugins: ["events"] });
+});
+
+test("only the direct owner can refresh grants for a matching private Bot", async () => {
+  const h = mount(workspace());
+  const { job } = h.runner.start(asker, { ...home, ask: "Chat", plugins: [], uses: [] });
+  const routine = h.runner.start(asker, { bot: home.bot, ask: "Scheduled", plugins: [], uses: [] }, { kind: "routine", eventPayload: {} });
+  await h.runner.drain();
+  const botGrants = { bot: home.bot, plugins: ["archive"], uses: ["records"] };
+  const ctx = { asker, to: city };
+  const request = { job, text: "Look up the event", botGrants };
+  await expect(h.provider.call("say", request, { ...ctx, holder: "guest", cap: "pass" })).rejects.toMatchObject({ word: "deny" });
+  await expect(h.provider.call("say", { ...request, botGrants: { ...botGrants, bot: "other" } }, ctx)).rejects.toMatchObject({
+    word: "deny",
+  });
+  await expect(h.provider.call("say", { ...request, job: routine.job }, ctx)).rejects.toMatchObject({ word: "deny" });
+  await expect(h.provider.call("say", request, { ...ctx, asker: other })).rejects.toThrow();
+  for (const id of [job, routine.job]) expect(h.store.getJob(id)).toMatchObject({ plugins: [], uses: [] });
+});
+
+test("a resumed private conversation takes current grants instead of the stopped task's tools", async () => {
+  const h = mount(workspace());
+  const { job } = h.runner.start(asker, { ...home, ask: "Draft", role: "editor", plugins: [], uses: [] });
+  h.runner.stop(asker, job);
+  await h.runner.drain();
+  const seq = h.store.eventsAfter(job, 0).at(-1)?.seq;
+  await h.provider.call(
+    "say",
+    { job, text: `/resume ${seq}`, botGrants: { bot: home.bot, plugins: ["archive"], uses: ["records"] } },
+    { asker, to: city },
+  );
+  await h.runner.drain();
+  expect(h.systems.at(-1)).toContain("Granted apps: archive");
+  expect(h.store.getJob(job)).toMatchObject({ state: "done", role: "general", plugins: ["archive"], uses: ["records"] });
+});
+
 test("a new soul waits for the next step and updates the staged workspace and system instructions", async () => {
   let job = "";
   let once = true;

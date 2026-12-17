@@ -323,49 +323,101 @@ test("a restored writing task without a checkpoint never redirects attachments i
       includeLocalPluginContext: true,
       attachments: [{ name: "brief.md", mime: "text/plain", text: "Notes" }],
     });
-    expect(result).toMatchObject({ ok: true, data: { job: "fresh" } });
+    expect(result).toMatchObject({ ok: true, data: { job: "article" } });
     const requests = device.calls.filter((c) => c.call === "start" || c.call === "say");
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({
-      call: "start",
+      call: "say",
       input: {
-        bot: "pol",
-        role: "general",
-        ask: text,
-        continueBot: false,
-        plugins: expect.arrayContaining(["archive", "events"]),
-        uses: expect.arrayContaining(["records"]),
+        job: "article",
+        text,
+        botGrants: {
+          bot: "pol",
+          plugins: expect.arrayContaining(["archive", "events"]),
+          uses: expect.arrayContaining(["records", "blobs"]),
+        },
         attachments: [{ name: "brief.md", text: "Notes" }],
       },
     });
-    expect(requests[0]?.input.uses).not.toContain("web");
-    expect(state().active?.job).toBe("fresh");
-    expect(state().libraryTasks.find((t) => t.job === "article")?.events).toEqual(writing.events);
+    expect(requests[0]?.input.botGrants).not.toMatchObject({ uses: expect.arrayContaining(["web"]) });
+    expect(state().active?.job).toBe("article");
+    expect(state().libraryTasks.find((t) => t.job === "home")?.state).toBe("waiting_approval");
   } finally {
     device.dispose();
   }
 });
 
-test.each(["queued", "running", "waiting_approval"])("a %s writing task keeps its own tools during a follow-up", async (state) => {
-  const { device, commands } = await session(async (method) => {
-    if (method === "get")
+test.each(["queued", "running", "waiting_approval"])(
+  "a %s writing task receives current Bot permissions during a follow-up",
+  async (state) => {
+    const { device, commands } = await session(async (method) => {
+      if (method === "get")
+        return {
+          ...finished("article", "pol"),
+          role: "editor",
+          state,
+          events: [{ seq: 1, at: 300, kind: "user", data: JSON.stringify({ text: "Draft", inChat: true }) }],
+        };
+      if (method === "say") return { job: "article", state };
+      return {};
+    });
+    try {
+      expect((await commands.open.run({ job: "article" })).ok).toBe(true);
+      expect((await commands.steer.run({ job: "article", text: "Check the title" })).ok).toBe(true);
+      expect(device.calls.filter((c) => c.call === "start" || c.call === "say")).toMatchObject([
+        {
+          call: "say",
+          input: {
+            job: "article",
+            botGrants: { bot: "pol", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["records"]) },
+          },
+        },
+      ]);
+    } finally {
+      device.dispose();
+    }
+  },
+);
+
+test.each(["handoff", "routine", "mixed"])(
+  "a %s in Bot history keeps background work separate from the owner's next message",
+  async (kind) => {
+    const prior = finished("prior", "pol");
+    const { device, commands } = await session(async (method, args) => {
+      if (method === "start") return finished("fresh", "pol");
+      if (method === "say") return { job: "prior", state: "done" };
+      if (method !== "get") return {};
+      if (args.job !== "prior") return finished("fresh", "pol");
       return {
-        ...finished("article", "pol"),
-        role: "editor",
-        state,
-        events: [{ seq: 1, at: 300, kind: "user", data: JSON.stringify({ text: "Draft", inChat: true }) }],
+        ...prior,
+        events: [
+          { seq: 1, at: 100, kind: "user", data: '{"text":"Draft"}' },
+          ...(kind === "mixed" ? [{ seq: 2, at: 200, kind: "done", data: "{}" }] : []),
+          {
+            seq: 3,
+            at: 300,
+            kind: kind === "handoff" ? kind : "routine",
+            data: kind === "handoff" ? '{"fromBot":"content","toBot":"pol"}' : "{}",
+          },
+          { seq: 4, at: 400, kind: "done", data: "{}" },
+        ],
       };
-    if (method === "say") return { job: "article", state };
-    return {};
-  });
-  try {
-    expect((await commands.open.run({ job: "article" })).ok).toBe(true);
-    expect((await commands.steer.run({ job: "article", text: "Check the title" })).ok).toBe(true);
-    expect(device.calls.filter((c) => c.call === "start" || c.call === "say").map((c) => c.call)).toEqual(["say"]);
-  } finally {
-    device.dispose();
-  }
-});
+    });
+    try {
+      expect((await commands.open.run({ job: "prior" })).ok).toBe(true);
+      expect((await commands.steer.run({ job: "prior", text: "Check the event" })).ok).toBe(true);
+      const sends = device.calls.filter((c) => c.call === "start" || c.call === "say");
+      const grants = { bot: "pol", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["records"]) };
+      expect(sends).toMatchObject(
+        kind === "mixed"
+          ? [{ call: "say", input: { job: "prior", botGrants: grants } }]
+          : [{ call: "start", input: { ...grants, continueBot: false } }],
+      );
+    } finally {
+      device.dispose();
+    }
+  },
+);
 
 test("a failed send on a replaced service cannot open setup on a healthy connection", async () => {
   const delayed = deferred();

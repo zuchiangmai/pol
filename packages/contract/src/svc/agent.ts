@@ -238,6 +238,20 @@ const BOT_STATUS_SHAPE = {
   },
 } as const satisfies FieldShape;
 
+const CHAT_ACCESS = {
+  botGrants: {
+    type: "map",
+    doc: "Current device permissions for the owner's conversation with this Bot.",
+    req: ["bot", "plugins", "uses"],
+    fields: {
+      bot: { type: "string" },
+      plugins: { type: "list", items: { type: "string" } },
+      uses: { type: "list", items: { type: "string" } },
+    },
+  },
+  pluginSchemas: { type: "string", doc: "Optional refreshed device plugin command schemas." },
+} as const;
+
 const TURN_CONTEXT = {
   articleStyles: { type: "list", items: { type: "string" }, doc: "Optional owner-selected writing styles for a personal article." },
   projectContext: { type: "string", doc: "Optional selected project summary for this request only, up to 4096 UTF-8 bytes." },
@@ -354,6 +368,7 @@ export const description = service({
         type: "map",
         req: ["job", "callId", "allow"],
         fields: {
+          ...CHAT_ACCESS,
           job: { type: "string" },
           callId: { type: "string" },
           allow: { type: "boolean" },
@@ -375,13 +390,13 @@ export const description = service({
         type: "map",
         req: ["job", "text"],
         fields: {
+          ...CHAT_ACCESS,
           job: { type: "string" },
           text: { type: "string" },
           ...TURN_CONTEXT,
           uiLang: UI_LANG,
           attachments: { type: "list", items: ATTACHMENT_SHAPE, doc: "Optional follow-up files staged into /workspace/inputs/." },
           soul: { type: "string", doc: "Optional updated system-layer bot persona." },
-          pluginSchemas: { type: "string", doc: "Optional refreshed device plugin command schemas." },
         },
       },
       ret: {
@@ -453,6 +468,7 @@ export const description = service({
         type: "map",
         req: ["job", "seq"],
         fields: {
+          ...CHAT_ACCESS,
           job: { type: "string" },
           seq: { type: "integer" },
           ask: { type: "string", doc: "Optional new instruction to execute immediately after restoring." },

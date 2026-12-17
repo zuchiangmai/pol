@@ -2565,6 +2565,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
           }
           if (call === "say") {
             saySchemas.push(input.pluginSchemas);
+            grants.push(input.botGrants);
             return { job: "dm_cache_1", state: "done" };
           }
           if (call === "get") {
@@ -2615,24 +2616,27 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(described.length).toBeGreaterThan(firstTurnCalls);
     expect(described.slice(firstTurnCalls)).not.toContain("events");
     expect(described.slice(firstTurnCalls)).toContain("spaces");
-    expect(saySchemas).toHaveLength(1);
     expect(grants[0]).toEqual(expect.arrayContaining(["archive", "events", "post"]));
-    expect(grants[1]).not.toContain("events");
-    expect(String(startSchemas[1])).toContain("spaces");
-    expect(JSON.parse(String(startSchemas[1]))).not.toHaveProperty("events");
+    expect(grants[1]).toMatchObject({ bot: "pol", plugins: grants[0] });
+    expect(grants[2]).toMatchObject({ bot: "pol", plugins: expect.not.arrayContaining(["events"]) });
+    expect(String(saySchemas[1])).toContain("spaces");
+    expect(JSON.parse(String(saySchemas[1]))).not.toHaveProperty("events");
     await model.commands.saveBot.run({ id: "pol", name: "Pol", plugins: ["events"] });
     expect((await model.commands.steer.run({ job: "dm_cache_1", text: "Turn 4" })).ok).toBe(true);
-    expect(saySchemas).toHaveLength(1);
-    expect(grants[2]).toEqual([]);
+    expect(grants[3]).toMatchObject({ plugins: [] });
 
-    await model.commands.configure.run({ disabledPlugins: [] });
+    await model.commands.configure.run({ disabledPlugins: [], webEnabled: false });
     expect((await model.commands.steer.run({ job: "dm_cache_1", text: "Turn 5" })).ok).toBe(true);
-    expect(grants[3]).toEqual(["events"]);
-    expect(JSON.parse(String(startSchemas[3]))).toHaveProperty("events.list");
-    expect(saySchemas).toHaveLength(1);
+    expect(grants[4]).toMatchObject({ plugins: ["events"], uses: expect.not.arrayContaining(["web"]) });
+    expect(JSON.parse(String(saySchemas[3]))).toHaveProperty("events.list");
     expect((await model.commands.steer.run({ job: "dm_cache_1", text: "Turn 6" })).ok).toBe(true);
-    expect(saySchemas[1]).toBe(startSchemas[3]);
-    expect(grants).toHaveLength(4);
+    expect(saySchemas[4]).toBe(saySchemas[3]);
+    expect(startSchemas).toHaveLength(1);
+    expect(grants).toHaveLength(6);
+    await model.commands.saveBot.run({ id: "pol", name: "Pol", plugins: [] });
+    expect((await model.commands.steer.run({ job: "dm_cache_1", text: "Turn 7" })).ok).toBe(true);
+    expect(grants[6]).toMatchObject({ bot: "pol", plugins: [] });
+    expect(startSchemas).toHaveLength(1);
 
     device.dispose();
   });
