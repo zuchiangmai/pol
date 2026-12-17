@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defineCommands, s } from "@pol/app-kit";
+import { ARCHIVE_TEXT_LIMIT, defineCommands, s } from "@pol/app-kit";
 import { readLive } from "@pol/boot/config";
 import { Services, Storage } from "@pol/host";
 import { asArray, asObject, KeyState, memoryQuota, provider, ward } from "@pol/svc-kit";
@@ -1335,6 +1335,67 @@ test("pi-models and pi-durable accept pol-* host plugin tools by both canonical 
     await root.fiber.dispose();
     await h.cleanup();
   }
+});
+
+function archiveDraftTool() {
+  const tools = new ToolRegistry(createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000 }));
+  const tool = tools.get("deliver_draft");
+  if (!tool) throw new Error("Missing deliver_draft");
+  const saved: unknown[] = [];
+  const deliver = (body: unknown, files: { path: string }[] = []) =>
+    tool.execute(
+      { kind: "archive_batch", title: "Seminar", summary: "Recap", body, files },
+      {
+        jobId: "draft",
+        city: CITY,
+        asker: ALICE,
+        signal: new AbortController().signal,
+        onDeliverableAdded(draft) {
+          saved.push(JSON.parse(draft.body));
+        },
+      },
+    );
+  return { deliver, saved, attachments: tools.attachments };
+}
+
+test("deliver_draft makes a Markdown manuscript signable as Archive text and keeps its attachments", async () => {
+  const { deliver, saved, attachments } = archiveDraftTool();
+  const markdown = `## Details\n\n${"Paragraph with **emphasis**.\n\n".repeat(640)}`;
+  const bytes = new TextEncoder().encode(markdown);
+  const path = "draft.md";
+  attachments.stageFiles("draft", [{ path, bytes }]);
+  const metadata = { lang: "en", lead: "Overview." };
+  await expect(deliver({ ...metadata, markdown }, [{ path }])).resolves.toMatchObject({
+    deliverable: { blobs: [{ path, mime: "text/markdown", size: bytes.length }] },
+  });
+  expect(saved[0]).toEqual({ ...metadata, items: [{ kind: "text", title: "Seminar", text: markdown }] });
+  const items = [
+    { kind: "link", title: "Reference", url: "https://example.org", tags: ["topic"] },
+    { kind: "transcript", title: "Excerpt", text: "  Exact text.\n" },
+  ];
+  await deliver({ items });
+  expect(saved[1]).toEqual({ items });
+  await deliver({ title: "Notes", text: "Keep this text" });
+  expect(saved[2]).toEqual({ items: [{ kind: "text", title: "Notes", text: "Keep this text" }] });
+  await deliver("**Plain input**");
+  expect(saved[3]).toEqual({ items: [{ kind: "text", title: "Seminar", text: "**Plain input**" }] });
+});
+
+test("deliver_draft rejects malformed Archive drafts before saving", async () => {
+  const { deliver, saved } = archiveDraftTool();
+  for (const body of [
+    { lead: "Summary only" },
+    { markdown: "   " },
+    { markdown: "a".repeat(ARCHIVE_TEXT_LIMIT + 1) },
+    { items: [] },
+    { items: Array.from({ length: 41 }, () => ({ text: "Extra" })) },
+    { items: [{ text: "Keep" }, { title: "Empty" }] },
+    { items: [{ kind: "link", url: "invalid" }] },
+    { items: [{ text: "One" }], markdown: "Two" },
+  ]) {
+    await expect(deliver(body)).rejects.toThrow(/archive_batch/);
+  }
+  expect(saved).toEqual([]);
 });
 
 test("deliver_draft rejects empty shells, manuscript dumps and meta-memo leads, and parses markdown fallback", async () => {
