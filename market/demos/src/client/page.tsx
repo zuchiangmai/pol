@@ -503,7 +503,6 @@ function Workspace(props: DemosProps): ReactNode {
                         cityClosed={snap.cityClosed}
                         busy={snap.busy}
                         runAction={runAction}
-                        toast={toast}
                         t={t}
                       />
                     ) : null

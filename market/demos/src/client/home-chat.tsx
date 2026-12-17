@@ -314,7 +314,6 @@ export function InlinePluginActionsCard({
   cityClosed,
   busy,
   runAction,
-  toast,
   t,
 }: {
   readonly job: string;
@@ -325,7 +324,6 @@ export function InlinePluginActionsCard({
   readonly cityClosed: boolean;
   readonly busy: boolean;
   readonly runAction: DemosFace["runAction"];
-  readonly toast: DemosProps["toast"];
   readonly t: DemosTranslator;
 }): ReactNode {
   const pluginMap = new Map(plugins.map((p) => [p.app, p]));
@@ -339,9 +337,11 @@ export function InlinePluginActionsCard({
         (receipt.targetKeys[1] === act.id || (receipt.targetKeys.length === 1 && preview.actions.length === 1)),
     );
 
-  const [selectedIds, setSelectedIds] = useState<Readonly<Record<string, boolean>>>(() =>
-    Object.fromEntries(preview.actions.map((act) => [act.id, true])),
-  );
+  const [selectedIds, setSelectedIds] = useState<Readonly<Record<string, boolean>>>({});
+  const selected = (id: string) => selectedIds[id] ?? preview.actions.length === 1;
+  const [running, setRunning] = useState(false);
+  const [failure, setFailure] = useState<string>();
+  const locked = busy || running || cityClosed;
   const [selectedChoiceByAction, setSelectedChoiceByAction] = useState<Readonly<Record<string, string>>>(() =>
     Object.fromEntries(
       preview.actions.filter((act) => act.choices && act.choices.length > 0).map((act) => [act.id, act.choices?.[0]?.id ?? ""]),
@@ -372,33 +372,37 @@ export function InlinePluginActionsCard({
     }));
   };
 
-  const checkedActions = preview.actions.filter((act) => !signed(act) && selectedIds[act.id] !== false);
+  const checkedActions = preview.actions.filter((act) => !signed(act) && selected(act.id));
 
   const handleSignAndRun = async (): Promise<void> => {
-    if (checkedActions.length === 0) return;
-    for (const act of checkedActions) {
-      const finalArgs = effectiveArgsFor(act);
-      const res = await runAction({
-        job,
-        deliverableId: deliverable.id,
-        actionId: act.id,
-        app: act.app,
-        command: act.command,
-        argsJson: JSON.stringify(finalArgs),
-      });
-      if (!res.ok) {
-        toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
-        return;
+    if (locked || checkedActions.length === 0) return;
+    setRunning(true);
+    setFailure(undefined);
+    try {
+      for (const act of checkedActions) {
+        const finalArgs = effectiveArgsFor(act);
+        const res = await runAction({
+          job,
+          deliverableId: deliverable.id,
+          actionId: act.id,
+          app: act.app,
+          command: act.command,
+          argsJson: JSON.stringify(finalArgs),
+        });
+        if (!res.ok) {
+          setFailure(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")));
+          return;
+        }
+        setSignedHere((previous) => new Set([...previous, act.id]));
       }
-      setSignedHere((previous) => new Set([...previous, act.id]));
+    } catch {
+      setFailure(t("Couldn’t sign off deliverable. Try again."));
+    } finally {
+      setRunning(false);
     }
   };
 
   const isSignedOff = preview.actions.length > 0 && preview.actions.every(signed);
-  const combinedChip = [...new Set(preview.actions.map((a) => pluginTitleOf(a.app, pluginMap.get(a.app)?.title, undefined, t)))].join(
-    " + ",
-  );
-
   return (
     <section
       className="dm-action-box"
@@ -438,13 +442,13 @@ export function InlinePluginActionsCard({
         );
 
         return (
-          <div key={act.id} className="dm-action-item" data-action-id={act.id}>
+          <fieldset key={act.id} disabled={locked} className="dm-action-item" data-action-id={act.id} aria-label={act.label}>
             <div className="dm-row">
               <label className="dm-check-label">
                 <input
                   type="checkbox"
-                  disabled={done || busy}
-                  checked={done || selectedIds[act.id] !== false}
+                  disabled={done || locked}
+                  checked={done || selected(act.id)}
                   onChange={(e) => setSelectedIds((prev) => ({ ...prev, [act.id]: e.target.checked }))}
                 />
                 <span dir="auto">{act.label}</span>
@@ -571,18 +575,27 @@ export function InlinePluginActionsCard({
                 })}
               </div>
             ) : null}
-          </div>
+          </fieldset>
         );
       })}
 
-      <div className="dm-row">
-        {combinedChip ? <span className="dm-code-chip">{combinedChip}</span> : <span />}
-        {!cityClosed && !isSignedOff ? (
-          <Button type="button" variant="primary" disabled={busy || checkedActions.length === 0} onClick={() => void handleSignAndRun()}>
-            {t("Sign & Run")}
+      {failure && !isSignedOff ? (
+        <div role="alert" className="dm-action-error">
+          {failure}
+        </div>
+      ) : null}
+      {!cityClosed && !isSignedOff ? (
+        <div className="dm-acts">
+          <Button type="button" variant="primary" disabled={locked || checkedActions.length === 0} onClick={() => void handleSignAndRun()}>
+            {running ? t("Signing…") : t("Sign & Run")}
           </Button>
-        ) : null}
-      </div>
+          {preview.actions.length > 1 ? (
+            <span className="dm-badge" role="status">
+              {t("{count} selected", { count: checkedActions.length })}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -1271,7 +1284,6 @@ export function HomeChatStage({
                           cityClosed={snap.cityClosed}
                           busy={snap.busy}
                           runAction={runAction}
-                          toast={toast}
                           t={t}
                         />
                       );

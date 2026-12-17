@@ -1034,8 +1034,13 @@ test("publication review shows the destination and complete content and a partia
   expect(approvals[0]).toMatchObject({ callId: "notice-call", allow: true });
   expect(approvals[0]?.input).toBeUndefined();
   const room = (id: string) => box.querySelector<HTMLInputElement>(`[data-action-id="${id}"] input[type="checkbox"]`);
-  room("East room")?.click();
-  await vi.waitFor(() => expect(room("East room")?.checked).toBe(false));
+  expect(room("North room")?.checked).toBe(false);
+  expect(room("East room")?.checked).toBe(false);
+  const sign = () => [...box.querySelectorAll("button")].find((el) => el.textContent === "Sign & Run");
+  expect(sign()?.disabled).toBe(true);
+  room("North room")?.click();
+  await vi.waitFor(() => expect(sign()?.disabled).toBe(false));
+  expect(box.textContent).toContain("1 selected");
   click("Sign & Run");
   await vi.waitFor(() => expect(bookings).toEqual(["North room"]));
   expect(committed()).toBe("false");

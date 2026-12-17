@@ -881,29 +881,6 @@
   }
 }
 
-.dm-prompt-card {
-  align-self: flex-start;
-  max-width: 560px;
-  width: 100%;
-  padding: 20px 22px;
-  border-radius: 22px;
-  border: 1px solid color-mix(in srgb, var(--ui-line) 78%, transparent);
-  background: var(--ui-raised);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
-}
-
-.dm-prompt-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.45;
-  color: var(--ui-ink);
-  overflow-wrap: anywhere;
-}
-
 .dm-greeting {
   align-self: flex-start;
   margin: 0;
@@ -951,7 +928,7 @@
 
 .dm-option-row {
   width: 100%;
-  min-height: 42px;
+  min-height: 44px;
   padding: 7px 10px;
   border: 0;
   border-radius: 12px;
@@ -2512,7 +2489,12 @@
   overflow-wrap: anywhere;
 }
 
+.dm-control-card,
+.dm-prompt-card,
 .dm-action-box {
+  box-sizing: border-box;
+  align-self: flex-start;
+  overflow-wrap: anywhere;
   max-width: 580px;
   width: 100%;
   background: var(--ui-raised);
@@ -2534,7 +2516,11 @@
   flex-wrap: wrap;
 }
 
+.dm-prompt-title,
 .dm-action-title {
+  color: var(--ui-ink);
+  line-height: 1.45;
+  min-width: 0;
   margin: 0;
   font-size: 16px;
   font-weight: 600;
@@ -2566,7 +2552,9 @@
 }
 
 .dm-action-item {
-  padding-top: 10px;
+  margin: 0;
+  border: 0;
+  padding: 10px 0 0;
   border-top: 1px solid var(--ui-line);
   display: flex;
   flex-direction: column;
@@ -3172,18 +3160,40 @@
   border-radius: 22px;
 }
 
-.dm-control-card {
-  align-self: flex-start;
-  max-width: 520px;
-  width: 100%;
-  padding: 12px 16px;
-  border-radius: 16px;
-  border: 1px solid color-mix(in srgb, var(--ui-line) 85%, transparent);
-  background: var(--ui-raised);
-  box-shadow: var(--ui-shadow-1);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.dm-action-box .dm-badge,
+.dm-skipped .dm-badge,
+.dm-control-card .dm-badge {
+  flex: none;
+  max-width: 100%;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+.dm-action-box .dm-check-label {
+  min-height: 40px;
+  font-size: 14px;
+}
+
+.dm-action-box .dm-check-label input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ui-accent);
+}
+
+.dm-action-error {
+  color: var(--ui-danger);
+  font-size: 14px;
+}
+
+.dm-action-box .dm-work-title,
+.dm-action-box .dm-work-sub {
+  white-space: normal;
+}
+
+.dm-action-box .dm-control-row[data-plugin-app] {
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-line);
 }
 
 .dm-control-row {
@@ -3338,6 +3348,8 @@
     width: 25px;
     height: 25px;
   }
+  .dm-control-card,
+  .dm-action-box,
   .dm-prompt-card {
     padding: 14px;
     gap: 10px;
