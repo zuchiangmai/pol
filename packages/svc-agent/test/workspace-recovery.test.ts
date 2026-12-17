@@ -39,8 +39,14 @@ test("a handoff to an existing bot keeps the incoming files through a queued res
   expect(delivered.job).toBe(editor.job);
   first.close();
   const next = mount(root, false);
+  next.faults.chatOnly = true;
   await next.runner.drain();
   expect(next.store.getJob(editor.job)?.state).toBe("done");
+  expect(next.faults.exports).toBe(0);
+  expect(next.vm.vmDirs.size).toBe(0);
+  next.faults.chatOnly = false;
+  next.runner.say(asker, editor.job, "Read the handoff");
+  await next.runner.drain();
   const dir = next.vm.vmDirs.values().next().value?.workspace;
   if (!dir) throw new Error("Expected a resumed bot workspace");
   expect(readFileSync(join(dir, "handoff.txt"), "utf8")).toBe("source artifact");
@@ -59,7 +65,7 @@ function mount(root: string, closeSandboxOnDone = true) {
   const config = Config({});
   const { meter } = memoryQuota(() => 10_000).register(agentMeter(config));
   const history: string[][] = [];
-  const faults = { missing: false, refuseBoot: false, emptyExport: false, failedExports: 0 };
+  const faults = { chatOnly: false, exports: 0, missing: false, refuseBoot: false, emptyExport: false, failedExports: 0 };
   const base = vm.sandbox();
   const sandbox = {
     ...base,
@@ -71,6 +77,7 @@ function mount(root: string, closeSandboxOnDone = true) {
       if (faults.refuseBoot) throw new Error("The cloud computer is unavailable.");
     },
     async exportWorkspace(...args: Parameters<NonNullable<SandboxBackend["exportWorkspace"]>>) {
+      faults.exports++;
       if (faults.failedExports > 0) {
         faults.failedExports--;
         throw new Error("Cannot export this time");
@@ -97,6 +104,15 @@ function mount(root: string, closeSandboxOnDone = true) {
       provider: "Mock",
       model: "restore",
       async chat(req) {
+        if (!faults.chatOnly && req.messages.at(-1)?.role === "user") {
+          return {
+            model: "restore",
+            tokens: 5,
+            cut: false,
+            text: "",
+            calls: [{ id: `files-${history.length}`, type: "function", function: { name: "ls", arguments: '{"path":"."}' } }],
+          };
+        }
         history.push(req.messages.filter((msg) => msg.role === "user").map((msg) => msg.content));
         return { model: "restore", tokens: 5, cut: false, text: "Finished" };
       },
@@ -199,6 +215,20 @@ test("a branch still has its source workspace and all input files after a queued
   for (const name of ["original", "branch", "later"]) expect(readFileSync(join(dir, "inputs", name), "utf8")).toBe(name);
 });
 
+test("a branch can chat before importing its files without forking Pi again", async () => {
+  const h = mount(workspace(), false);
+  const source = h.runner.start(asker, { ask: "Source" });
+  await h.runner.drain();
+  h.faults.chatOnly = true;
+  const { job } = h.runner.start(asker, { ask: "Branch", fromJob: source.job });
+  await h.runner.drain();
+  expect(h.store.getCheckpointState(job, 2)?.workspaceSeq).toBe(1);
+  h.faults.chatOnly = false;
+  h.runner.say(asker, job, "Read files");
+  await h.runner.drain();
+  expect(h.history.at(-1)).toEqual(["Source", "Branch", "Read files"]);
+});
+
 test.each(["local", "provider"])("a %s eviction restores the Pi session even when the runner remembers a live VM", async (eviction) => {
   const h = mount(workspace(), false);
   const { job } = h.runner.start(asker, { ask: "First" });
@@ -215,13 +245,74 @@ test.each(["local", "provider"])("a %s eviction restores the Pi session even whe
   expect(h.history.at(-1)).toEqual(["First", "Next"]);
 });
 
-test("a plain task acquires a computer before dispatching a prompt", async () => {
+test("a plain task saves a conversation without a computer", async () => {
   const h = mount(workspace());
   h.faults.refuseBoot = true;
+  h.faults.chatOnly = true;
   const { job } = h.runner.start(asker, { ask: "First" });
   await h.runner.drain();
-  expect(h.history).toHaveLength(0);
-  expect(h.store.getJob(job)?.state).toBe("failed");
+  expect(h.history).toEqual([["First"]]);
+  expect(h.store.getJob(job)?.state).toBe("done");
+  expect(h.store.getCheckpointState(job, 1)).toMatchObject({ workspaceArchive: false, workspaceSeq: null });
+  expect(h.vm.rawCommands).toEqual([]);
+  expect(h.faults.exports).toBe(0);
+});
+
+test("a text-only checkpoint can be branched or rewound before the first computer request", async () => {
+  const root = workspace();
+  const first = mount(root);
+  first.faults.chatOnly = true;
+  const { job } = first.runner.start(asker, { ask: "Draft by Thursday" });
+  await first.runner.drain();
+  first.runner.say(asker, job, "Move to Friday");
+  await first.runner.drain();
+  const branch = first.runner.start(asker, { ask: "Confirm", fromJob: job });
+  await first.runner.drain();
+  expect(first.history.at(-1)).toEqual(["Draft by Thursday", "Move to Friday", "Confirm"]);
+  expect(first.store.getJob(branch.job)?.state).toBe("done");
+  await first.runner.restore(asker, { job, seq: 1 });
+  expect(first.vm.rawCommands).toEqual([]);
+  first.close();
+  const next = mount(root);
+  next.runner.say(asker, job, "Read the files");
+  await next.runner.drain();
+  expect(next.history.at(-1)).toEqual(["Draft by Thursday", "Read the files"]);
+  expect(next.faults.exports).toBe(1);
+});
+
+test("file versions survive chat, pruning, restart and a branch without rewinding Pi", async () => {
+  const root = workspace();
+  const first = mount(root, false);
+  const { job } = first.runner.start(asker, { ask: "Draft" });
+  await first.runner.drain();
+  const dir = first.vm.vmDirs.values().next().value?.workspace;
+  if (!dir) throw new Error("Expected the workspace");
+  writeFileSync(join(dir, "draft.txt"), "saved");
+  first.runner.say(asker, job, "Save");
+  await first.runner.drain();
+  const exports = first.faults.exports;
+  first.faults.chatOnly = true;
+  const edits = Array.from({ length: DEFAULT_CHECKPOINT_KEEP_COUNT + 1 }, (_, i) => `Edit ${i}`);
+  for (const edit of edits) {
+    first.runner.say(asker, job, edit);
+    await first.runner.drain();
+  }
+  expect(first.faults.exports).toBe(exports);
+  const seq = edits.length + 2;
+  expect(first.store.getCheckpointState(job, seq)).toMatchObject({ workspaceSeq: 2 });
+  expect(first.checkpoints.list(city, asker, job).map((c) => c.seq)).toContain(2);
+  first.close();
+  const next = mount(root, false);
+  next.runner.say(asker, job, "Apply");
+  await next.runner.drain();
+  expect(next.history.at(-1)).toEqual(["Draft", "Save", ...edits, "Apply"]);
+  const restored = next.vm.vmDirs.values().next().value?.workspace;
+  if (!restored) throw new Error("Expected the restored workspace");
+  expect(readFileSync(join(restored, "draft.txt"), "utf8")).toBe("saved");
+  const branch = next.runner.start(asker, { ask: "Branch", fromJob: job, fromCheckpoint: seq });
+  await next.runner.drain();
+  expect(next.store.getJob(branch.job)?.state).toBe("done");
+  expect(next.history.at(-1)).toEqual(["Draft", "Save", ...edits, "Branch"]);
 });
 
 test("a damaged archive falls back to the newest verified one and an unreadable history never starts fresh", async () => {
