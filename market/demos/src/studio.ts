@@ -976,10 +976,19 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const existing = localState.getSnapshot().byJob.get(jobId);
     const timing = pendingTurns.get(jobId);
     if (timing) {
-      const prompt = remote.events.findLast(
-        (event) => Number(event.seq) > timing.after && (event.kind === "user" || event.kind === "steer"),
-      );
-      if (prompt) timing.seq = Number(prompt.seq);
+      if (timing.seq === undefined) {
+        // A full snapshot can include earlier turns. Match the first input of the latest turn once, before any live steers.
+        let awaitingPrompt = true;
+        for (const event of remote.events) {
+          const seq = Number(event.seq);
+          if (seq <= timing.after) continue;
+          if (event.kind === "done" || event.kind === "error" || event.kind === "stopped") awaitingPrompt = true;
+          if (awaitingPrompt && (event.kind === "user" || event.kind === "steer")) {
+            timing.seq = seq;
+            awaitingPrompt = false;
+          }
+        }
+      }
       if (remote.state !== "running" && remote.state !== "queued") pendingTurns.delete(jobId);
     }
     const fresh = mergeRemoteTaskSnapshot({
