@@ -42,12 +42,12 @@ test("converts Illustrated Deck (with arc/article) offline into article & thread
           uploadedBlobs.push({ mime: String(input.mime), size: bytes.byteLength });
           return {};
         }
-        if (call === "publish") {
+        if (call === "publish" || call === "savedraft") {
           xPublished.push(input.posts);
           if (input.article) xArticlesReceived.push(input.article);
           const art = input.article as { draftOnly?: boolean } | undefined;
-          if (art?.draftOnly) {
-            return { items: [{ id: "art-draft-77", url: "https://x.com/compose/articles" }] };
+          if (call === "savedraft" && art?.draftOnly) {
+            return { items: [{ id: "770", url: "https://x.com/compose/articles/edit/770" }] };
           }
           return { items: [{ id: "tw-long-1", url: "https://x.com/ada_notes/status/9001" }] };
         }
@@ -171,7 +171,7 @@ test("converts Illustrated Deck (with arc/article) offline into article & thread
   expect(rich.html).not.toContain("@ada_notes");
 
   const pushedDraft = await model.pushXArticleDraft(draftId);
-  expect(pushedDraft).toEqual({ id: "art-draft-77", url: "https://x.com/compose/articles", handle: "ada_notes" });
+  expect(pushedDraft).toEqual({ id: "770", url: "https://x.com/compose/articles/edit/770", handle: "ada_notes" });
   expect(model.sources.studio.getSnapshot().drafts.some((d) => d.id === draftId)).toBe(true);
   expect(xArticlesReceived[0]).toMatchObject({
     title: "从预测市场到信息金融",
@@ -523,7 +523,7 @@ test("pushXArticleDraft skips re-uploading host-only slides, bounds timeout retr
           uploadedSizes.push((input.bytes as Uint8Array).byteLength);
           return {};
         }
-        if (call === "publish") {
+        if (call === "savedraft") {
           publishAttempts += 1;
           if (publishMode === "timeout") {
             const timeoutErr = Object.assign(new Error("The city’s server didn’t respond in time."), {

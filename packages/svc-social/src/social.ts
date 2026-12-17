@@ -78,6 +78,7 @@ import {
   type SocialAuditEntry,
   type SocialCred,
   type SocialIdempotencyStore,
+  type SocialMediaIn,
   type SocialMediaStore,
   type SocialPostIn,
 } from "./store.ts";
@@ -255,6 +256,44 @@ function normalizeArticle(
     ...(lead ? { lead } : {}),
     blocks,
     ...(raw.draftOnly ? { draftOnly: true } : {}),
+  };
+}
+
+function draftArticle(raw: NonNullable<Parameters<typeof normalizeArticle>[0]> & { readonly cover?: SocialMediaIn }): SocialArticleIn {
+  const validateImage = (media?: SocialMediaIn) => {
+    if (!media?.cid.trim() || !/^image\/(jpeg|png|webp|gif)$/.test(media.mime.trim())) {
+      throw new SvcFailure("bad", "An X draft image is missing or unsupported.");
+    }
+    if (media.alt && media.alt.length > 1000) throw new SvcFailure("big", "Shorten the image description.");
+  };
+  if (raw.cover) validateImage(raw.cover);
+  for (const block of raw.blocks) {
+    if (block.kind === "image") {
+      validateImage(block.media);
+      if (block.text || block.html) throw new SvcFailure("bad", "Keep the caption with its image.");
+    } else if (block.media || block.caption) {
+      throw new SvcFailure("bad", "Check the positions of the images and their captions.");
+    }
+    if ((block.html?.length ?? 0) > 75000 || (block.caption?.length ?? 0) > 1000) {
+      throw new SvcFailure("big", "Shorten the article block or caption before saving.");
+    }
+  }
+  const article = normalizeArticle(raw);
+  if (
+    !article?.blocks.length ||
+    article.title.length > 250 ||
+    article.blocks.length !== raw.blocks.length ||
+    article.title !== raw.title.trim() ||
+    (article.lead ?? "") !== (raw.lead ?? "").trim()
+  ) {
+    throw new SvcFailure("bad", "Check the title and article blocks before saving.");
+  }
+  return {
+    ...article,
+    ...(raw.cover
+      ? { cover: { cid: raw.cover.cid.trim(), mime: raw.cover.mime.trim(), ...(raw.cover.alt ? { alt: raw.cover.alt } : {}) } }
+      : {}),
+    draftOnly: true,
   };
 }
 
@@ -494,7 +533,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
   const appKeysOut = () => ({ keys: opts.appKeys?.report(platform) ?? [] });
 
   const built = provider(
-    descriptions.bsky,
+    descriptions.x,
     {
       async state(_input, ctx) {
         const by = requireAsker(ctx.asker);
@@ -617,6 +656,28 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
           throw new SvcFailure("bad", "uploaded bytes do not match cid");
         }
         return { cid };
+      },
+      async savedraft(input, ctx) {
+        const by = requireAsker(ctx.asker);
+        const saveDraft = adapter.saveXDraft;
+        if (platform !== "x" || !saveDraft) throw new SvcFailure("none");
+        const id = cleanIdempotencyKey(input.id);
+        if (!id || !input.account?.trim()) throw new SvcFailure("bad", "Choose an X account and a stable draft ID.");
+        const { holder, cred } = resolvePostTarget(by, input.owner, input.holder, input.account);
+        if (cred.account.id !== input.account) throw new SvcFailure("refused", "The selected X account changed.");
+        const article = draftArticle(input.article);
+        const articleId = await idempotency.saveXDraft(input.account, id, article, async (progress) => {
+          meter.take(by, 1);
+          try {
+            const remote = await running.run(by, () => using(holder, cred, (save) => saveDraft(cred, article, progress, save)));
+            recordAudit("saveXDraft", by, holder, cred, { postIds: [remote] });
+            return remote;
+          } catch (err) {
+            meter.giveBack(by, 1);
+            throw err;
+          }
+        });
+        return { items: [{ id: articleId, url: `https://x.com/compose/articles/edit/${articleId}` }] };
       },
       async publish(input, ctx) {
         const by = requireAsker(ctx.asker);
@@ -873,6 +934,7 @@ export function socialPlatformProvider<S extends SocialDescription>(opts: Social
       login: callWard,
       logout: callWard,
       upload: callWard,
+      ...(platform === "x" ? { savedraft: callWard } : {}),
       publish: callWard,
       remove: callWard,
       schedule: callWard,

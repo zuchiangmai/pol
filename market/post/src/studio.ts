@@ -128,6 +128,7 @@ import {
   socialGrantsUnit,
 } from "./units.ts";
 import { MAX_POST_IMAGE_BYTES, MAX_POST_VIDEO_BYTES, SOCIAL_UPLOAD_CHUNK_BYTES, validateDraftVideo } from "./video.ts";
+import { draftCommand, exactXAccount, prepareXDraft, type XDraftReceipt, type XDraftRequest } from "./x-draft.ts";
 import { formatXPosts, measureXPost } from "./x-text.ts";
 
 type PostRequired = (typeof PAGE_SERVICES)[number] | "data" | "files" | "pod";
@@ -1184,6 +1185,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     platform: SocialPlatform,
     posts: readonly SocialPost[],
     staged: Map<SocialPlatform, Set<string>>,
+    draftGuard?: { readonly id: string; readonly check: () => void },
   ): Promise<void> => {
     let sent = staged.get(platform);
     if (!sent) {
@@ -1207,6 +1209,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         const m = pendingItems[nextIdx];
         nextIdx += 1;
         if (!m) break;
+        draftGuard?.check();
         try {
           const existing = await svc.call("upload", { cid: m.cid, mime: m.mime });
           if (existing.cid === m.cid) {
@@ -1221,6 +1224,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
             if (!(word === "bad" && detail.includes("input.bytes"))) throw err;
           }
         }
+        draftGuard?.check();
         const fileState = await ctx.files.state(m.cid).catch(() => "absent" as const);
         if (fileState === "absent") {
           sent.add(m.cid);
@@ -1234,23 +1238,26 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
           throw refusal(isVideo ? "Short video cannot exceed 50 MB" : "Each image must be 5 MB or smaller.");
         }
         if (bytes.byteLength <= SOCIAL_UPLOAD_CHUNK_BYTES) {
-          await askSameSendAgainWhenLate(() => svc.call("upload", { bytes, mime: m.mime }), 2);
+          await askSameSendAgainWhenLate(() => {
+            draftGuard?.check();
+            return svc.call("upload", { bytes, mime: m.mime, ...(draftGuard ? { cid: m.cid } : {}) });
+          }, 2);
         } else {
-          const uploadId = `up-${digestHex(`${platform}:${m.cid}:${bytes.byteLength}`)}`;
+          const uploadId = `up-${digestHex(`${draftGuard?.id ?? platform}:${m.cid}:${bytes.byteLength}`)}`;
           for (let offset = 0; offset < bytes.byteLength; offset += SOCIAL_UPLOAD_CHUNK_BYTES) {
             const end = Math.min(bytes.byteLength, offset + SOCIAL_UPLOAD_CHUNK_BYTES);
-            await askSameSendAgainWhenLate(
-              () =>
-                svc.call("upload", {
-                  bytes: bytes.subarray(offset, end),
-                  mime: m.mime,
-                  uploadId,
-                  offset,
-                  total: bytes.byteLength,
-                  done: end >= bytes.byteLength,
-                }),
-              2,
-            );
+            await askSameSendAgainWhenLate(() => {
+              draftGuard?.check();
+              return svc.call("upload", {
+                bytes: bytes.subarray(offset, end),
+                ...(draftGuard ? { cid: m.cid } : {}),
+                mime: m.mime,
+                uploadId,
+                offset,
+                total: bytes.byteLength,
+                done: end >= bytes.byteLength,
+              });
+            }, 2);
           }
         }
         sent.add(m.cid);
@@ -1486,7 +1493,53 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     return studio.getSnapshot();
   };
 
+  const saveXDraft = async (input: XDraftRequest): Promise<XDraftReceipt> => {
+    await loaded;
+    const assertTarget = () => {
+      const viewer = ctx.city.now();
+      if (!alive || !viewer.did || viewer.did !== input.cityDid || !viewer.me || viewer.me !== input.viewerDid) {
+        throw refusal("The viewer or city changed. Reopen Post and retry.");
+      }
+      return exactXAccount(platformsNow(), input.target, input.expectedHandle);
+    };
+    const account = assertTarget();
+    const svc = ctx["svc.x"];
+    if (!svc) throw refusal("X service is offline.");
+    const { article, media } = await prepareXDraft(input.article, async (bytes, mime) => {
+      assertTarget();
+      return ctx.files.put(bytes, mime);
+    });
+    assertTarget();
+    const id = `xdraft-${digestHex(JSON.stringify([input.cityDid, input.sourceId, account.id]))}`;
+    if (media.length) await stagePostsMedia(svc, "x", [{ text: "", media }], new Map(), { id, check: assertTarget });
+    try {
+      const res = await askSameSendAgainWhenLate(() => {
+        assertTarget();
+        return svc.call("savedraft", {
+          id,
+          article,
+          ...accountArgs(input.target, account),
+          account: account.id,
+        });
+      }, X_DRAFT_LATE_ASKS);
+      assertTarget();
+      const remote = res.items[0];
+      if (res.items.length !== 1 || !remote || !/^[1-9]\d*$/.test(remote.id)) {
+        throw refusal("Check X Drafts before trying again. The save was not confirmed.");
+      }
+      return { id: remote.id, url: `https://x.com/compose/articles/edit/${remote.id}`, handle: account.handle, account: account.id };
+    } catch (err) {
+      const trouble = troubleOf(err);
+      const detail = err && typeof err === "object" && "detail" in err && typeof err.detail === "string" ? err.detail.trim() : "";
+      if (detail && (trouble === "refused" || trouble === "bad" || trouble === "auth")) {
+        throw refusal(detail.replace(/^[a-z0-9_.-]+\/[a-z0-9_.-]+\s+answered\s+\d+\s*:\s*/i, ""));
+      }
+      throw err;
+    }
+  };
+
   const commands = postCommands({
+    saveXDraft,
     readStudio,
     matchesRecap(draft, job, version) {
       const { drafts, recaps } = localCell.getSnapshot();
@@ -3068,81 +3121,34 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       await loaded;
       const found = localCell.getSnapshot().drafts.find((d) => d.id === draftId);
       if (!found) throw new Error("Couldn’t find this draft.");
-      const draft = pinDraft(found, platformsNow());
-      if (contentOf(draft).length === 0) throw new Error("Write something first.");
-      assertXWithinLimit(draft);
-      assertVideoWithinLimits(draft, ["x"]);
 
-      const svc = socialBridge(ctx, "x");
-      if (!svc) throw new Error("X service is offline.");
+      if (contentOf(found).length === 0) throw new Error("Write something first.");
+      assertXWithinLimit(found);
+      assertVideoWithinLimits(found, ["x"]);
 
-      const platforms = platformsNow();
-      let chosenTarget: DraftTarget | undefined = requestedTarget;
-      let account = chosenTarget ? accountOf(platforms, chosenTarget) : undefined;
-      if (!account || account.broken) {
-        for (const tg of draft.targets) {
-          if (tg.platform !== "x") continue;
-          const acc = accountOf(platforms, tg);
-          if (acc && !acc.broken) {
-            chosenTarget = tg;
-            account = acc;
-            break;
-          }
-        }
-      }
-      if (!account || account.broken) {
-        const firstX = platforms.find((p) => p.platform === "x")?.accounts.find((a) => !a.broken);
-        if (firstX) {
-          chosenTarget = {
-            platform: "x",
-            owner: firstX.owner,
-            ...(firstX.holder ? { holder: firstX.holder } : {}),
-            account: firstX.id,
-          };
-          account = firstX;
-        }
-      }
-      if (!chosenTarget || !account || account.broken) {
-        throw refusal("Connect an X account first.");
-      }
-
-      const xArticle = articleToXArticlePayload(draft, { draftOnly: true });
-      const fallbackPosts = postsFor(draft, "x", undefined);
-      const staged = new Map<SocialPlatform, Set<string>>();
-      await stagePostsMedia(svc, "x", fallbackPosts, staged);
-      if (xArticle.media.length > 0) {
-        await stagePostsMedia(svc, "x", [{ text: "", media: [...xArticle.media] }], staged);
-      }
-
-      const id = `xdraft-${digestHex(JSON.stringify([draft.id, draft.updatedAt, targetKey(chosenTarget), xArticle.article]))}`;
-      let res: { readonly items: readonly { readonly id: string; readonly url: string }[]; readonly error?: string };
-      try {
-        res = await askSameSendAgainWhenLate(
-          () =>
-            svc.call("publish", {
-              id,
-              posts: fallbackPosts,
-              article: xArticle.article,
-              ...accountArgs(chosenTarget, account),
-            }),
-          X_DRAFT_LATE_ASKS,
-        );
-      } catch (err) {
-        const trouble = troubleOf(err);
-        const rawDetail =
-          typeof err === "object" && err !== null && "detail" in err && typeof err.detail === "string" ? err.detail.trim() : "";
-        if ((trouble === "refused" || trouble === "bad" || trouble === "auth") && rawDetail) {
-          const stripped = rawDetail.replace(/^[a-z0-9_.-]+\/[a-z0-9_.-]+\s+answered\s+\d+\s*:\s*/i, "").trim();
-          if (stripped) throw new Error(stripped);
-        }
-        throw err;
-      }
-      const first = res.items[0];
-      return {
-        id: first?.id ?? draft.id,
-        url: first?.url ?? "https://x.com/compose/articles",
-        ...(account.handle ? { handle: account.handle } : {}),
+      const targets = found.targets.filter((target) => target.platform === "x");
+      const target = requestedTarget ?? (targets.length === 1 ? targets[0] : undefined);
+      if (!target) throw refusal("Choose one X account.");
+      const account = exactXAccount(platformsNow(), target);
+      const { cover } = articleParts(found.blocks);
+      const { article } = articleToXArticlePayload(found, { draftOnly: true });
+      const first = article.blocks[0];
+      if (cover && (!first?.media || first.kind !== "image")) throw refusal("Check the cover image.");
+      const viewer = ctx.city.now();
+      const input = {
+        cityDid: viewer.did,
+        viewerDid: viewer.me,
+        sourceId: found.id,
+        target,
+        expectedHandle: account.handle,
+        article: {
+          ...article,
+          ...(cover ? { cover: first?.media, blocks: article.blocks.slice(1) } : {}),
+        },
       };
+      if (!draftCommand.is(input)) throw refusal("Check the article and its X account.");
+      const { id, url, handle } = await saveXDraft(input);
+      return { id, url, handle };
     },
   });
 

@@ -186,6 +186,7 @@ function minuteSourcesOf(w: Archive, chanId: string, current: Block): string[] {
 export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk, closed, face, toast, useFile, t }: BlockProps): ReactNode {
   const b = w.blocks.get(id);
   const hasZuPost = useZuPostExtension();
+  const [edition, setEdition] = useState<{ readonly draftId: string; readonly articleLang: string }>();
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
   const blockCodes = useMemo(() => blockCodesOf(w), [w]);
   const momentMs = face.usePanelInfo(({ search }) => {
@@ -269,6 +270,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     ) : b.kind === "deck" ? (
       <DeckRead
         momentMs={momentMs}
+        onEditionChange={setEdition}
         b={b}
         w={w}
         names={names}
@@ -415,7 +417,13 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
               <button
                 type="button"
                 className="btn"
-                onClick={() => openInZuPost({ ...(events[0] ? { eventId: events[0].ref } : {}), draftId: b.ref })}
+                onClick={() =>
+                  openInZuPost({
+                    ...(events[0] ? { eventId: events[0].ref } : {}),
+                    draftId: b.ref,
+                    ...(b.kind === "deck" && edition?.draftId === b.ref ? { articleLang: edition.articleLang } : {}),
+                  })
+                }
               >
                 {t("Open in ZuPost")}
               </button>

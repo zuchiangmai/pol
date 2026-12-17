@@ -8,6 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { type AddApi, AddSheet } from "../src/client/add.tsx";
 import { DeckRead } from "../src/client/deck.tsx";
+import { openInZuPost } from "../src/client/lib/zupost.ts";
 import { TranslateBar } from "../src/client/reading.tsx";
 import { SpacePage } from "../src/client/space.tsx";
 import type { ArchiveStoreProps } from "../src/client/store.ts";
@@ -564,6 +565,7 @@ test("DeckRead shows the original edited transcript when the chosen language onl
 });
 
 test("DeckRead exposes manuscript languages in the language switcher even when the tape has no line translations", async () => {
+  const selected = vi.fn();
   const zhEdited = {
     ...EDITED,
     title: "能够汇聚分散知识的市场",
@@ -572,6 +574,7 @@ test("DeckRead exposes manuscript languages in the language switcher even when t
   const noTrTape = { ...TAPE, langs: new Map() };
   const box = mount(
     <DeckRead
+      onEditionChange={selected}
       b={{
         ...DECK_BLOCK,
         articles: new Map([
@@ -593,6 +596,7 @@ test("DeckRead exposes manuscript languages in the language switcher even when t
   );
   await openEdited(box);
   expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("能够汇聚分散知识的市场");
+  expect(selected).toHaveBeenLastCalledWith({ draftId: DECK_BLOCK.ref, articleLang: "zh-Hans" });
   const langBtn = box.querySelector(".ar-lang-btn") as HTMLButtonElement | null;
   expect(langBtn).toBeTruthy();
   await act(async () => {
@@ -604,6 +608,14 @@ test("DeckRead exposes manuscript languages in the language switcher even when t
     origOpt?.click();
   });
   expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("Markets that know things");
+  expect(selected).toHaveBeenLastCalledWith({ draftId: DECK_BLOCK.ref, articleLang: "original" });
+  const send = vi.spyOn(window, "postMessage").mockImplementation(() => {});
+  openInZuPost({ draftId: DECK_BLOCK.ref, articleLang: "en" });
+  expect(send).toHaveBeenCalledWith(
+    expect.objectContaining({ type: "ZUPOST_OPEN_STUDIO", draftId: DECK_BLOCK.ref, articleLang: "en" }),
+    window.location.origin,
+  );
+  send.mockRestore();
 });
 
 test("DeckRead says an edited transcript is on its way, and never shows the raw transcript in its place", async () => {

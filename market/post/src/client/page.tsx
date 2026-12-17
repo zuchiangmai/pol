@@ -1352,21 +1352,14 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const handlePushToXDrafts = async (): Promise<void> => {
     if (!activeDraft || !pushXArticleDraft || pushingXDraft) return;
-    const entityX = activeEntityAccounts.find((a) => a.platform === "x" && !a.broken);
-    const anyX = entityX ?? snap.platforms.find((p) => p.platform === "x")?.accounts.find((a) => !a.broken);
-    if (!anyX) {
+    const selected = activeDraft.targets.filter((target) => target.platform === "x");
+    const chosenTarget = selected.length === 1 ? selected[0] : undefined;
+    const account = chosenTarget && accountOf(snap.platforms, chosenTarget);
+    if (!chosenTarget?.account || !account || account.broken) {
       setMatrixOpen(true);
-      toast(t("Connect an X account first."));
+      toast(t("Choose one X account."));
       return;
     }
-    const chosenTarget: DraftTarget = activeDraft.targets.find(
-      (tg) => tg.platform === "x" && accountOf(snap.platforms, tg) && !accountOf(snap.platforms, tg)?.broken,
-    ) ?? {
-      platform: "x",
-      owner: anyX.owner,
-      ...(anyX.holder ? { holder: anyX.holder } : {}),
-      account: anyX.id,
-    };
     setPushingXDraft(true);
     try {
       const res = await pushXArticleDraft(activeDraft.id, chosenTarget);

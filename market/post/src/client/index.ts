@@ -427,6 +427,7 @@ export function apply(ctx: Context): void {
               ...(input.archiveDraft !== undefined ? { archiveDraft: input.archiveDraft } : {}),
             }),
           loadTapeQuotes: async (itemId) => (await cmds.loadTapeQuotes({ itemId })).quotes,
+          saveXDraft: async (input) => cmds.saveXDraft(input),
           scheduleDraft: async (input) => {
             const runAt = Math.round(input.runAt);
             const segments: ThreadSegment[] = [];

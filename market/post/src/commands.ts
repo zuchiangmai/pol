@@ -40,8 +40,8 @@ import type {
   SocialPlatform,
   UpsertExternalReceiptInput,
 } from "./model.ts";
-
 import { ARTICLE_BLOCK_LIMIT, creditsOf, relationsOf } from "./model.ts";
+import { draftCommand, draftReceipt, type XDraftReceipt, type XDraftRequest } from "./x-draft.ts";
 
 const relationFields = {
   ...creatorFields,
@@ -50,6 +50,7 @@ const relationFields = {
 };
 
 interface PostCommandOps {
+  saveXDraft?(input: XDraftRequest): Promise<XDraftReceipt>;
   readStudio(): Promise<PostSnapshot>;
   matchesRecap?(draft: PostDraft, job: string, version: string): boolean;
   createDraft(
@@ -1632,6 +1633,17 @@ export function postCommands(ops: PostCommandOps) {
           const bytes = ops.readMaterialFile ? await ops.readMaterialFile(cid) : undefined;
           const data: { readonly cid: string; readonly bytes?: Uint8Array } = { cid, ...(bytes ? { bytes } : {}) };
           return { ok: true, data };
+        }),
+    }),
+    saveXDraft: cmd({
+      doc: "Save an ordered article to the specified X account’s drafts without publishing. Reuse the source ID for retries.",
+      effect: "write",
+      args: draftCommand,
+      ret: draftReceipt,
+      run: (input) =>
+        guard("Check the selected X account and source before retrying.", async () => {
+          if (!ops.saveXDraft || !draftCommand.is(input)) throw new Error("Check the article and its X account.");
+          return { ok: true, data: await ops.saveXDraft(input) };
         }),
     }),
     pushXDraft: cmd({
