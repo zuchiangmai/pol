@@ -109,6 +109,12 @@ function phase(e: PublicEvent, now: number) {
   if (e.state === "live") return now > Math.max(e.summary.end, e.at) + LIVE_GRACE_MS ? "past" : "live";
   return scheduledEventPhase(e.summary.start, e.summary.end, now);
 }
+export const publicEventReads = {
+  commands: ["events.list", "events.show"],
+  ownsRecord: (type: string) => type.startsWith("ev/"),
+  needsDeviceAccess: (name: string, args: Record<string, unknown>) => name === "events.list" && (args.tab === "mine" || args.tab === "all"),
+};
+
 export function publicEventCommands(load: () => Promise<{ at: number; events: readonly PublicEvent[] } | undefined>) {
   const unavailable = () => refused("unavailable", "Public calendar data is incomplete. Try again later.");
   return defineCommands<

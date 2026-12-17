@@ -19,6 +19,7 @@ export interface AgentCommandEnv extends CommandEnv {
 }
 
 export interface AgentToolRegistration {
+  readonly publicRead?: boolean;
   readonly plugin: string;
   readonly name: string;
   readonly who: Who;
@@ -33,6 +34,7 @@ export type AgentToolAccess = Pick<ToolRunContext, "city" | "asker" | "owner" | 
 };
 
 export class PluginAgentTool implements AgentTool {
+  readonly publicRead: boolean;
   readonly name: string;
   readonly description: string;
   readonly parameters: Record<string, unknown>;
@@ -70,6 +72,12 @@ export class PluginAgentTool implements AgentTool {
     this.description = schema.description;
     this.parameters = schema.inputSchema;
     this.needsApproval = schema.effect === "write" || schema.confirm === true;
+    this.publicRead = spec.publicRead === true;
+    if (this.publicRead && (this.needsApproval || capability !== "records")) throw new Error("Public commands must be read-only.");
+  }
+
+  get commandName() {
+    return `${this.plugin}.${this.name.slice(this.plugin.length + 1)}`;
   }
 
   allows(access: AgentToolAccess): boolean {
@@ -81,7 +89,7 @@ export class PluginAgentTool implements AgentTool {
       access.city === this.city &&
       ownerOk &&
       access.allowedPlugins?.includes(this.plugin) === true &&
-      access.allowedTools?.has(this.name) === true &&
+      access.allowedTools?.has(this.publicRead ? "call" : this.name) === true &&
       access.is?.(access.asker, this.who) === true
     );
   }
@@ -101,6 +109,8 @@ export class PluginAgentTool implements AgentTool {
   parseArguments(input: unknown) {
     const args = fromJson(input);
     if (!isValueMap(args)) throw new Error("Command arguments must be an object.");
+    if (this.publicRead && Object.keys(args).some((k) => !Object.hasOwn(this.command.args.fields ?? {}, k)))
+      throw new Error("Unsupported public query field.");
     const problem = valueProblem(this.command.args, args);
     if (problem) throw new Error(problem);
     return args;
