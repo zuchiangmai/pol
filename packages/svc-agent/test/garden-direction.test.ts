@@ -251,3 +251,48 @@ test("a missing view returns the reviewer's request and permits more evidence fo
   await expect(s.deliver("#notes")).resolves.toMatchObject({ ok: true });
   expect(s.onDeliverableAdded).toHaveBeenCalledTimes(1);
 });
+
+test("multi-section commissions accumulate verified views for unchanged files and reset when files change", async () => {
+  const s = setup();
+  s.callModel.mockResolvedValueOnce(result("Original design"));
+  await s.design();
+  Object.assign(s.capture, { details: Array.from({ length: 6 }, (_, i) => "data:image/jpeg;base64,/9j/AA" + i + "=") });
+  s.callModel.mockResolvedValueOnce(
+    result(
+      JSON.stringify({
+        ...JSON.parse(pass),
+        verdict: "fix",
+        desktop: "Work study plate is clear in EN, ZH, TH.",
+        mobile: "Mobile work plate stacks cleanly.",
+        findings: "Show the events section next.",
+      }),
+    ),
+  );
+  await expect(s.deliver("#work")).rejects.toThrow(/Show the events section/);
+  await expect(s.deliver("#work")).rejects.toThrow(/Revise the rejected/);
+
+  s.callModel.mockResolvedValueOnce(
+    result(
+      JSON.stringify({
+        ...JSON.parse(pass),
+        verdict: "fix",
+        desktop: "Events rows list verified dates.",
+        mobile: "Mobile events stack cleanly.",
+        findings: "Show the closing contact section.",
+      }),
+    ),
+  );
+  await expect(s.deliver("#events")).rejects.toThrow(/closing contact/);
+  const secondReview = s.callModel.mock.calls[2]![0];
+  expect(secondReview.messages[0]?.content).toContain("Verified view 1");
+  expect(secondReview.messages[0]?.content).toContain("Work study plate is clear");
+  expect(JSON.stringify(secondReview)).not.toContain("#work");
+
+  s.change();
+  s.capture.hashes = [createHash("sha256").update("changed").digest("hex")];
+  s.callModel.mockResolvedValueOnce(result(pass));
+  await expect(s.deliver("#contact")).resolves.toMatchObject({ ok: true });
+  const thirdReview = s.callModel.mock.calls[3]![0];
+  expect(thirdReview.messages[0]?.content).not.toContain("Verified view 1");
+  expect(s.onDeliverableAdded).toHaveBeenCalledTimes(1);
+});
