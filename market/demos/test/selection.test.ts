@@ -331,6 +331,42 @@ test("connecting the last requested app resumes just the matching private questi
   }
 });
 
+test("inline connections only change the scope shown on the current request", async () => {
+  let connected = false;
+  const { device, commands, state } = await session(async (method) => {
+    if (method === "approve") {
+      connected = true;
+      return { job: "chat", state: "running" };
+    }
+    if (method !== "get") return {};
+    if (connected) return finished("chat", "pol");
+    return {
+      ...finished("chat", "pol"),
+      state: "waiting_approval",
+      pending: { tool: "ask_owner", callId: "inputs-apps", input: JSON.stringify({ waitForApps: ["archive", "post", "unknown"] }) },
+    };
+  });
+  try {
+    await commands.configure.run({ disabledPlugins: ["post", "spaces"] });
+    await commands.saveBot.run({ id: "pol", name: "Pol", plugins: ["events", "post"] });
+    await commands.open.run({ job: "chat" });
+    const connect = (app: string, device: boolean, callId = "inputs-apps") =>
+      commands.configure.run({ connectApp: { job: "chat", callId, app, device } });
+    expect((await connect("unknown", false)).ok).toBe(false);
+    expect((await connect("spaces", true)).ok).toBe(false);
+    expect((await connect("post", false)).ok).toBe(false);
+    expect((await connect("archive", false, "inputs-stale")).ok).toBe(false);
+    expect(state().activeBot.plugins).toEqual(["events", "post"]);
+    expect((await connect("archive", false)).ok).toBe(true);
+    expect(state().activeBot.plugins).toEqual(["events", "post", "archive"]);
+    expect((await connect("post", true)).ok).toBe(true);
+    expect(state().disabledPlugins).toEqual(["spaces"]);
+    expect(connected).toBe(false);
+  } finally {
+    device.dispose();
+  }
+});
+
 test("a restored writing task without a checkpoint never redirects attachments into a pending home session", async () => {
   const writing = {
     ...finished("article", "pol"),

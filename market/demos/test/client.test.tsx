@@ -67,6 +67,88 @@ async function seedContentBot(device: ReturnType<typeof start>) {
   await seedContent(device);
 }
 
+test("a pending app request can be completed in chat and a failed resume can be retried there", async () => {
+  await applyLanguages(["en"]);
+  const approvals: ValueMap[] = [];
+  const job = "draft";
+  const callId = "inputs-draft";
+  const user = { seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: "Prepare draft", inChat: true }) };
+  const device = start(demosApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    roles: ["coordinator"],
+    now: NOW,
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: [] };
+        if (call === "approve") {
+          approvals.push(input);
+          if (approvals.length === 1) throw new Error("offline");
+          return { job, state: "queued" };
+        }
+        if (call !== "get") return {};
+        const base = { job, bot: "pol", owner: "did:zu:ada", role: "general", steps: 1, tokens: 30 };
+        if (approvals.length > 1)
+          return {
+            ...base,
+            state: "done",
+            events: [user, { seq: 2, kind: "done", at: NOW + 1, data: JSON.stringify({ text: "Draft ready", verified: true }) }],
+          };
+        return {
+          ...base,
+          state: "waiting_approval",
+          events: [user],
+          pending: {
+            callId,
+            tool: "ask_owner",
+            input: JSON.stringify({ prompt: "Read the recording and save a draft.", options: [], waitForApps: ["archive", "post"] }),
+          },
+        };
+      },
+    },
+  });
+  seedCoordinatorRole(device);
+  try {
+    await device.settle();
+    const model = device.model<DemosModel>("demos");
+    await model.commands.configure.run({ disabledPlugins: ["archive", "post", "spaces"] });
+    await model.commands.open.run({ job });
+    const activeRoot = new Context();
+    root = activeRoot;
+    await activeRoot.use(ViewService);
+    await activeRoot.use(renderer);
+    await activeRoot.use(locale);
+    const frame = await framed(activeRoot);
+    await activeRoot.use(client);
+    await activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+    await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
+    frame.open("demos");
+    const { box } = frame;
+    const card = () => box.querySelector('[data-control="access"]');
+    const button = (app: string) => card()?.querySelector<HTMLButtonElement>(`[data-plugin-app="${app}"] button`);
+    await vi.waitFor(() => expect(card()?.textContent).toContain("Read the recording and save a draft."));
+    expect(card()?.textContent).toContain("2 remaining");
+    expect(button("archive")?.getAttribute("aria-label")).toBe("Connect Archive");
+    button("archive")?.click();
+    await vi.waitFor(() => expect(card()?.textContent).toContain("1 remaining"));
+    expect(card()?.textContent).toContain("Connected");
+    expect(approvals).toHaveLength(0);
+    await vi.waitFor(() => expect(button("post")?.disabled).toBe(false));
+    button("post")?.click();
+    await vi.waitFor(() => expect(card()?.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t resume"));
+    expect(approvals).toHaveLength(1);
+    card()?.querySelector<HTMLButtonElement>('.dm-acts [data-variant="primary"]')?.click();
+    await vi.waitFor(() => expect(box.textContent).toContain("Draft ready"));
+    expect(approvals).toHaveLength(2);
+    expect(approvals[1]).toMatchObject({ job, callId, input: JSON.stringify({ accessReady: true }) });
+    expect(model.sources.state.getSnapshot().disabledPlugins).toEqual(["spaces"]);
+    expect(card()).toBeNull();
+  } finally {
+    device.dispose();
+  }
+});
+
 test("the composer recognizes presentation shortcuts and rejects unrelated key files instead of sending their contents", async () => {
   const file = new File([JSON.stringify({ doc_id: "deck-id", email: "discard" })], "talk.gslides", { type: "application/json" });
   expect(await readBrowserFileAttachment(file)).toEqual({
@@ -2556,7 +2638,7 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
   const connectorCard = box.querySelector('[data-control="connector"]') as HTMLElement;
   expect(connectorCard).not.toBeNull();
   expect(connectorCard.getAttribute("data-committed")).toBe("false");
-  const enableBtn = [...connectorCard.querySelectorAll("button")].find((b) => b.textContent === "Enable") as HTMLButtonElement;
+  const enableBtn = [...connectorCard.querySelectorAll("button")].find((b) => b.textContent === "Connect") as HTMLButtonElement;
   enableBtn.click();
   await vi.waitFor(() => expect(box.querySelector('[data-control="connector"]')?.getAttribute("data-committed")).toBe("true"));
   expect(box.querySelector('[data-control="connector"]')?.textContent).toContain("Connected");

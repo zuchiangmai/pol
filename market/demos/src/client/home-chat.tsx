@@ -3,7 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { FieldDescription } from "@pol/zu";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { projectChat } from "../chat.ts";
+import { appAccess, pendingInputs, projectChat } from "../chat.ts";
 import { isGardenSite } from "../garden.ts";
 import {
   type AdoptTarget,
@@ -25,6 +25,7 @@ import {
 } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
 import { parseEventJson, resolveLiveActivityStatus } from "../turns.ts";
+import { AccessCard } from "./access-card.tsx";
 import { ActionCard, ActionReceipt, actionName, fieldNameOf, ReviewValue } from "./action-review.tsx";
 import { ArticleImage } from "./article-image.tsx";
 import { useChatAttachments } from "./attachment-input.tsx";
@@ -666,6 +667,7 @@ export function HomeChatStage({
   t,
 }: HomeChatStageProps): ReactNode {
   const attachmentInput = useChatAttachments(snap, ui, uiActions, t);
+  const fileInput = useRef<HTMLInputElement>(null);
   const feed = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [seenReplies, setSeenReplies] = useState<number>();
@@ -736,6 +738,7 @@ export function HomeChatStage({
     snap.connection === "setup" || !!cloudSetupIssue(currentError) || isAiQuotaText(currentError) || isMissingAiKeyText(currentError);
 
   const question = activeForCurrentBot?.state === "waiting_approval" ? activeForCurrentBot.question : undefined;
+  const inputs = pendingInputs(activeForCurrentBot);
   const callKey = question ? JSON.stringify([activeForCurrentBot?.job, question.callId]) : undefined;
   const skipQuestion = Boolean(
     (callKey && skipped === callKey) || ui.attachments.length || ui.includeLocalContext || ui.replyQuote || ui.eventQuestion,
@@ -1056,6 +1059,7 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "ask_card") {
+                  if (turn.ready) return <AccessCard key={messageKey} ready items={turn.ready} snap={snap} t={t} />;
                   if (turn.skipped) {
                     return (
                       <section key={messageKey} className="dm-skipped" data-control="ask" data-committed="true">
@@ -1104,8 +1108,9 @@ export function HomeChatStage({
                 if (turn.kind === "permission_card") {
                   if (turn.variant === "connector") {
                     const appId = turn.app ?? turn.title;
+                    if (current && inputs?.apps.includes(appId)) return null;
                     const appLabel = pluginTitleOf(appId, undefined, undefined, t);
-                    const isEnabledNow = !snap.disabledPlugins.includes(appId);
+                    const { connected: isEnabledNow, device, available, grantBot } = appAccess(snap, appId);
                     return (
                       <section
                         key={messageKey}
@@ -1119,7 +1124,7 @@ export function HomeChatStage({
                           </span>
                           <div className="dm-work-main">
                             <strong className="dm-work-title">{appLabel}</strong>
-                            <span className="dm-work-sub">{isEnabledNow ? t("Connected") : t("Plugin connector is muted")}</span>
+                            {!isEnabledNow && device ? <span className="dm-work-sub">{t("Bots on This Device")}</span> : null}
                           </div>
                           {isEnabledNow ? (
                             <span className="dm-badge" data-tone="ok">
@@ -1127,21 +1132,30 @@ export function HomeChatStage({
                             </span>
                           ) : (
                             <div className="dm-acts">
-                              <button
-                                type="button"
-                                className="dm-pill-btn dm-pill-primary"
-                                disabled={snap.busy}
-                                onClick={() =>
-                                  void configure({
-                                    disabledPlugins: snap.disabledPlugins.filter((p) => p !== appId),
-                                  })
-                                }
-                              >
-                                {t("Enable")}
-                              </button>
-                              <button type="button" className="dm-pill-btn" onClick={() => uiActions.setConnectorsOpen(true)}>
-                                {t("Connect Apps")}
-                              </button>
+                              {device && available && !grantBot ? (
+                                <Button
+                                  variant="primary"
+                                  aria-label={t("Connect {app}", { app: appLabel })}
+                                  disabled={snap.busy || snap.cityClosed}
+                                  onClick={() =>
+                                    void configure({
+                                      disabledPlugins: snap.disabledPlugins.filter((p) => p !== appId),
+                                    }).then((r) => {
+                                      if (!r.ok) toast(t(outcomeErrorMessage(r, "Couldn’t save Agent settings. Try again.")), true);
+                                    })
+                                  }
+                                >
+                                  {t("Connect")}
+                                </Button>
+                              ) : available ? (
+                                <Button variant="ghost" onClick={() => uiActions.setConnectorsOpen(true)}>
+                                  {t("Connect Apps")}
+                                </Button>
+                              ) : (
+                                <span className="dm-badge" data-tone="warn">
+                                  {t("Unavailable")}
+                                </span>
+                              )}
                             </div>
                           )}
                         </div>
@@ -1350,7 +1364,19 @@ export function HomeChatStage({
                 ))}
               {progress}
 
-              {question ? (
+              {inputs ? (
+                <AccessCard
+                  key={inputs.callId}
+                  ready={false}
+                  items={inputs}
+                  snap={snap}
+                  configure={configure}
+                  answer={answer}
+                  attach={() => fileInput.current?.click()}
+                  reload={() => onOpenHandoff({ job: inputs.job, bot: activeForCurrentBot.bot })}
+                  t={t}
+                />
+              ) : question ? (
                 <section className="dm-prompt-card" aria-label={t("Needs Your Input")}>
                   <div className="dm-question-head">
                     <h3 className="dm-prompt-title" dir="auto">
@@ -1455,6 +1481,7 @@ export function HomeChatStage({
       ) : null}
       {!snap.cityClosed ? (
         <HomeComposer
+          chatFileInput={fileInput}
           attachmentInput={attachmentInput}
           toggleDrafts={toggleDrafts}
           gardenDraft={gardenDraft}

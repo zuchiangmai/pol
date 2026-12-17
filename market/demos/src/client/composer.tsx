@@ -15,6 +15,7 @@ import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type
 import { type ChatUiState, type DemosUiActions, draftOwner } from "./store.ts";
 
 interface HomeComposerProps {
+  readonly chatFileInput?: RefObject<HTMLInputElement | null>;
   readonly attachmentInput: Pick<ReturnType<typeof useAttachmentInput>, "takeFiles" | "onPaste">;
   readonly gardenDraft?: DemosFace["gardenDraft"] | undefined;
   readonly fromGarden?: boolean | undefined;
@@ -41,6 +42,7 @@ interface HomeComposerProps {
 }
 
 export function HomeComposer({
+  chatFileInput,
   attachmentInput,
   gardenDraft,
   fromGarden,
@@ -65,7 +67,8 @@ export function HomeComposer({
   t,
   externalTextareaRef,
 }: HomeComposerProps): ReactNode {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const localFileInput = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = chatFileInput ?? localFileInput;
   const localTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const textareaRef = externalTextareaRef ?? localTextareaRef;
 
