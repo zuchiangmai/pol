@@ -1941,3 +1941,170 @@ test("12-slide X Article draft uploads figures concurrently without finalize bod
   expect(okOut.items).toEqual([{ id: "1890000000000099999", url: "https://x.com/compose/articles" }]);
   expect(totalInitCalls).toBe(24);
 });
+
+test("saveXDraft binds one remote article to each exact account, including on retry and after restart", async () => {
+  const root = makeRoot();
+  let clock = 1_764_000_000_000;
+  const media = fileSocialMedia(root, CITY);
+  const image = (n: number) => ({
+    cid: media.put(new Uint8Array([0xff, 0xd8, 0xff, n]), "image/jpeg", clock),
+    mime: "image/jpeg",
+  });
+  const first = image(1);
+  const second = image(2);
+  const article = {
+    title: "Two diagrams",
+    cover: image(3),
+    blocks: [
+      { kind: "image", media: first },
+      { kind: "heading", text: "Section A" },
+      { kind: "image", media: second, caption: "A second diagram" },
+      { kind: "image", media: first, caption: "A detail" },
+      { kind: "paragraph", text: "A complete ending." },
+    ],
+  };
+  const bodies: unknown[] = [];
+  const unexpected: string[] = [];
+  let mediaCount = 0;
+  let mode: "ready" | "wrong" | "timeout" | "partial" | "processing" | "missing" | "rejected" = "ready";
+  const fetcher: typeof fetch = async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    if (path === "/2/users/me") {
+      const id = new Headers(init?.headers).get("Authorization")?.split(" ")[1];
+      return jsonResponse({ data: { id: mode === "wrong" ? "911" : id } });
+    }
+    if (path === "/2/media/upload/initialize") {
+      return jsonResponse({ data: { id: String(++mediaCount), expires_after_secs: 60 } });
+    }
+    if (path.endsWith("/append")) return jsonResponse({});
+    if (path.endsWith("/finalize") || path === "/2/media/upload") {
+      const pending = mode === "processing" && (path.includes("/1/") || path === "/2/media/upload");
+      return jsonResponse({ data: { processing_info: { state: pending ? "pending" : "succeeded" } } });
+    }
+    if (path === "/2/articles/draft") {
+      bodies.push(JSON.parse(String(init?.body)));
+      if (mode === "timeout") throw new Error("lost draft response");
+      if (mode === "missing") return jsonResponse({ data: {} });
+      if (mode === "rejected") return jsonResponse({ detail: "Rate limited" }, 429);
+      const data = { id: String(500 + bodies.length) };
+      return jsonResponse(mode === "partial" ? { data, errors: [{ detail: "Rejected cover" }] } : { data });
+    }
+    unexpected.push(path);
+    throw new Error("Unexpected write");
+  };
+  const creds = fileAccountCreds(root, CITY);
+  for (const id of ["110", "220", "330"]) {
+    creds.write("x", ADA, { account: { id, handle: `reader${id}`, name: "Reader" }, token: id, at: clock, broken: false });
+  }
+  const create = () =>
+    socialPlatformProvider({
+      city: CITY,
+      description: descriptions.x,
+      adapter: xAdapter({
+        fetcher,
+        timeoutMs: 5_000,
+        pollDelayMs: 0,
+        publicOrigin: "https://example.org",
+        readBlob: (cid) => media.read(cid),
+        pending: new PendingAuthTable(() => clock),
+        now: () => clock,
+        bskyDefaultPds: "https://bsky.social",
+        farcasterHub: "https://api.neynar.com",
+      }),
+      creds,
+      queue: fileQueueStore(root, CITY),
+      media,
+      idempotency: fileSocialIdempotencyStore(root, CITY),
+      meter: dayMeter(
+        memoryQuota(() => clock),
+        20,
+        200,
+      ),
+      running: new Running(4),
+      is: (asker) => asker === ADA,
+      who: "resident",
+      now: () => clock,
+    });
+  const ctx = { asker: ADA, to: CITY };
+  const args = { account: "110", id: "run:1", article };
+  const provider = create();
+  const send = () => provider.call("savedraft", args, ctx);
+  await expect(provider.call("savedraft", { ...args, account: "" }, ctx)).rejects.toThrow();
+  await expect(provider.call("savedraft", { ...args, account: "404" }, ctx)).rejects.toThrow();
+  await expect(provider.call("savedraft", { ...args, owner: "delegated", holder: OUTSIDER }, ctx)).rejects.toThrow();
+  await expect(provider.call("savedraft", { ...args, article: { ...article, blocks: [{ kind: "image" }] } }, ctx)).rejects.toThrow();
+  mode = "wrong";
+  await expect(send()).rejects.toThrow(/account/i);
+  expect(mediaCount).toBe(0);
+  mode = "processing";
+  await expect(send()).rejects.toThrow(/processing/i);
+  expect(bodies).toHaveLength(0);
+  mode = "ready";
+  const recovered = create();
+  const one = await Promise.all([recovered.call("savedraft", args, ctx), recovered.call("savedraft", args, ctx)]);
+  expect(one[0]).toEqual({ items: [{ id: "501", url: "https://x.com/compose/articles/edit/501" }] });
+  expect(one[1]).toEqual(one[0]);
+  expect(bodies).toHaveLength(1);
+  expect(mediaCount).toBe(3);
+  expect(bodies[0]).toMatchObject({
+    content_state: {
+      blocks: [{ type: "atomic" }, { type: "header-two" }, { type: "atomic" }, { type: "atomic" }, { text: "A complete ending." }],
+      entities: [
+        { value: { data: { media_items: [{ media_id: "1" }] } } },
+        { value: { data: { media_items: [{ media_id: "2" }], caption: "A second diagram" } } },
+        { value: { data: { media_items: [{ media_id: "1" }], caption: "A detail" } } },
+      ],
+    },
+    cover_media: { media_id: "3" },
+  });
+  await expect(create().call("savedraft", { ...args, article: { ...article, title: "Revised" } }, ctx)).rejects.toThrow();
+  for (const account of ["220", "330"]) {
+    await create().call("savedraft", { ...args, account, article: { ...article, draftOnly: false } }, ctx);
+  }
+  expect(bodies).toHaveLength(3);
+  expect(mediaCount).toBe(9);
+  for (const state of ["partial", "missing", "timeout"] as const) {
+    mode = state;
+    const attempt = { ...args, id: state };
+    await expect(create().call("savedraft", attempt, ctx)).rejects.toThrow();
+    mode = "ready";
+    clock += 40 * 24 * 3600000;
+    await expect(create().call("savedraft", attempt, ctx)).rejects.toThrow(/check/i);
+  }
+  expect(await create().call("savedraft", args, ctx)).toEqual(one[0]);
+  expect(bodies).toHaveLength(6);
+  const rejected = { ...args, id: "rejected" };
+  mode = "rejected";
+  await expect(create().call("savedraft", rejected, ctx)).rejects.toThrow();
+  const uploaded = mediaCount;
+  await expect(create().call("savedraft", rejected, ctx)).rejects.toThrow();
+  expect(mediaCount).toBe(uploaded);
+  clock += 61000;
+  mode = "ready";
+  await expect(create().call("savedraft", rejected, ctx)).resolves.toMatchObject({ items: [{ id: "509" }] });
+  expect(mediaCount).toBe(uploaded + 3);
+  const legacyReply = { ...args, posts: [{ text: "Preview" }], article: { ...article, draftOnly: true }, replyToId: "999" };
+  await expect(provider.call("publish", legacyReply, ctx)).rejects.toThrow(/draft/i);
+  expect(unexpected).toEqual([]);
+});
+
+test("a delayed media completion cannot replace the remote draft ID saved by another provider", async () => {
+  const root = makeRoot();
+  const draft = () => fileSocialIdempotencyStore(root, CITY).saveXDraft;
+  const article = { title: "Original", blocks: [{ kind: "paragraph" as const, text: "Hello." }] };
+  let creates = 0;
+  const save = () => String(++creates);
+  const delayed = draft()("110", "same-source", article, async (progress) => {
+    const first = await draft()("110", "same-source", article, async (other) => {
+      other.submit();
+      return save();
+    });
+    expect(first).toBe("1");
+    progress.remember("cid", { mediaId: "3", mediaCategory: "tweet_image", expiresAt: Date.now() + 1000 });
+    progress.submit();
+    return save();
+  });
+  await expect(delayed).rejects.toThrow(/check/i);
+  await expect(draft()("110", "same-source", article, async () => save())).resolves.toBe("1");
+  expect(creates).toBe(1);
+});

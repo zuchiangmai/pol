@@ -30,6 +30,8 @@ import {
 import type { CreatorCredits } from "./creator.ts";
 import { calendarFromHeld, coordinatorAt, type DomainCalendarSnap, type Happening, ref } from "./events.ts";
 import { formatLiveReportSummary, LIVE_PACK_TYPE, type LiveReport, LiveReports, liveReportArchiveKey } from "./live.ts";
+import { cleanManuscript, type Manuscript } from "./manuscript.ts";
+import { recapBlockId } from "./recap.ts";
 import { SpaceItems } from "./spaces.ts";
 import {
   defaultVenueReelTitle,
@@ -113,6 +115,7 @@ export interface DeckArticleSection {
 /** Parsed `arc/article` JSON payload for an Illustrated Deck. */
 export interface DeckArticleContent {
   readonly lang: string;
+  readonly manuscript?: Manuscript;
   readonly title?: string;
   readonly lead?: string;
   readonly sections: readonly DeckArticleSection[];
@@ -155,6 +158,7 @@ export interface MaterialChannel {
 
 /** Unified Archive material item folded from public or author-private `arc/*` and `tape/take` records. */
 export interface ArchiveMaterialItem extends CreatorCredits {
+  readonly manuscriptPhotoId?: string;
   readonly origin?: { readonly by: string; readonly key: string; readonly type: string; readonly blockRef: string };
   readonly sourceEvent?: string;
   readonly from?: readonly string[];
@@ -684,6 +688,8 @@ export function readDeckArticle(bytes: Uint8Array): DeckArticleContent | undefin
     return undefined;
   }
   if (!isPlainObject(value) || typeof value.lang !== "string" || !Array.isArray(value.sections)) return undefined;
+  const manuscript = cleanManuscript(value);
+  const edited = manuscript?.sections.some((section) => section.title || section.paragraphs.some((p) => p.kind));
   const sections: DeckArticleSection[] = [];
   for (const sec of value.sections) {
     if (!isPlainObject(sec)) continue;
@@ -705,11 +711,12 @@ export function readDeckArticle(bytes: Uint8Array): DeckArticleContent | undefin
       paragraphs,
     });
   }
-  if (sections.length === 0) return undefined;
+  if (sections.length === 0 && !edited) return undefined;
   const title = typeof value.title === "string" ? normalizeTranscriptProse(value.title).slice(0, 200) : "";
   const lead = typeof value.lead === "string" ? normalizeTranscriptProse(value.lead).slice(0, 4000) : "";
   return {
     lang: value.lang,
+    ...(edited && manuscript ? { manuscript } : {}),
     ...(title !== "" ? { title } : {}),
     ...(lead !== "" ? { lead } : {}),
     sections,
@@ -1408,6 +1415,7 @@ export function archiveMaterialsUnit(
           }
 
           const visibleFiles = archiveFilesFromHeld(all, cityView, mergedV02);
+          const accepts = archivePublicAccess(all, cityView, happenings, mergedV02.here);
           for (const f of visibleFiles) {
             const itemRef = ref(f.by, f.key);
             const ed = editOf([itemRef], f.by, f.archived !== true);
@@ -1419,12 +1427,21 @@ export function archiveMaterialsUnit(
             const cid = isImg || isVid ? f.body.file.cid : f.body.cover?.cid;
             const mime = isImg || isVid ? f.body.file.type : f.body.cover?.type;
             const auth = resolveAuthor(f.by, itemRef, f.body.sharer);
+            const fileIdentity = identity(f, FileMaterials.type, "archive", f.body);
+            const approvedPhoto =
+              isImg &&
+              !f.archived &&
+              !f.pending &&
+              !f.body.private &&
+              fileIdentity.sourceEvent &&
+              accepts(f.by, [itemRef], fileIdentity.sourceEvent, FileMaterials.type);
 
             archiveMaterials.push({
               id: `arc:${itemRef}`,
               ref: itemRef,
               source: "archive",
-              ...identity(f, FileMaterials.type, "archive", f.body),
+              ...fileIdentity,
+              ...(approvedPhoto ? { manuscriptPhotoId: recapBlockId(itemRef) } : {}),
               kind: isImg ? "image" : isVid ? "video" : "file",
               title: title || (isImg ? "活动配图" : isVid ? (f.body.file.name ?? "视频") : (f.body.file.name ?? "文档")),
               excerpt: about || title,
@@ -1727,7 +1744,6 @@ export function archiveMaterialsUnit(
 
           let visible = archiveMaterials;
           if (publicOnly) {
-            const accepts = archivePublicAccess(all, cityView, happenings, mergedV02.here);
             const pending = new Set(
               [...rawItems, ...rawFiles, ...rawDecks, ...realTakes, ...realReels, ...rawReports]
                 .filter((r) => r.pending)

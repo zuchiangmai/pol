@@ -12,6 +12,7 @@ import {
   type SocialMediaIn,
   type SocialPostIn,
 } from "./store.ts";
+import type { XDraftProgress, XUpload } from "./x-drafts.ts";
 
 const isVideoMime = (mime: string): boolean => mime.trim().toLowerCase().startsWith("video/");
 
@@ -100,6 +101,7 @@ export interface SocialAdapter {
   startAuth(by: string, redirectUri?: string, returnTo?: string): Promise<AuthStartOut>;
   completeLogin(by: string, input: LoginInput): Promise<SocialCred>;
   completeLoginAll?(by: string, input: LoginInput): Promise<readonly SocialCred[]>;
+  saveXDraft?(cred: SocialCred, article: SocialArticleIn, progress: XDraftProgress, saveCred?: SaveCredFn): Promise<string>;
   publish(
     cred: SocialCred,
     input: {
@@ -604,7 +606,11 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
       { method, headers, ...(payload === undefined ? {} : { body: payload }) },
       env.timeoutMs,
     );
-    return socialJson(P, res, env.now());
+    const response = await socialJson(P, res, env.now());
+    if (path.startsWith("/2/media/") && asArray(asObject(response)?.errors)?.length) {
+      throw new SvcFailure("refused", "X did not accept the media upload.");
+    }
+    return response;
   };
 
   const xBasicAuth = (clientId: string, clientSecret: string): string =>
@@ -686,10 +692,7 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
     }
   };
 
-  const uploadXMediaAsset = async (
-    token: string,
-    item: { readonly cid: string; readonly mime: string },
-  ): Promise<{ readonly mediaId: string; readonly mediaCategory: string }> => {
+  const startXMediaUpload = async (token: string, item: SocialMediaIn): Promise<XUpload> => {
     const bytes = env.readBlob(item.cid);
     if (!bytes) throw new SvcFailure("bad", `missing media blob ${item.cid}`);
     const rawMime = (item.mime || "image/jpeg").trim().toLowerCase();
@@ -715,8 +718,8 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
             ? "gif"
             : "jpg";
     const category = isVideo ? "tweet_video" : mime === "image/gif" ? "tweet_gif" : "tweet_image";
-    const maxPolls = isVideo ? 60 : 6;
 
+    const startedAt = env.now();
     const initRes = asObject(
       await callX("POST", "/2/media/upload/initialize", token, {
         total_bytes: bytes.byteLength,
@@ -741,18 +744,53 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
 
     const finRes = asObject(await callX("POST", `/2/media/upload/${encodeURIComponent(mediaId)}/finalize`, token));
     const finData = asObject(finRes?.data) ?? finRes;
-    let proc = asObject(finData?.processing_info);
-    let attempts = 0;
-    while (proc && (str(proc.state) === "pending" || str(proc.state) === "in_progress") && attempts < maxPolls) {
-      await pause(pollDelay);
-      const stRes = asObject(await callX("GET", `/2/media/upload?command=STATUS&media_id=${encodeURIComponent(mediaId)}`, token));
-      proc = asObject((asObject(stRes?.data) ?? stRes)?.processing_info);
-      attempts += 1;
+    const proc = asObject(finData?.processing_info);
+    if (proc?.state === "failed") throw new SvcFailure("refused", "X media processing failed");
+    const ttl = Number(finData?.expires_after_secs ?? initData?.expires_after_secs);
+    return {
+      mediaId,
+      mediaCategory: category,
+      expiresAt: Number.isFinite(ttl) ? startedAt + ttl * 1000 : 0,
+      ...(proc && proc.state !== "succeeded" ? { checkAfter: Number(proc.check_after_secs) || 0 } : {}),
+    };
+  };
+
+  const readyXMedia = async (token: string, item: SocialMediaIn, progress?: XDraftProgress): Promise<XUpload> => {
+    const cached = progress?.uploaded(item.cid, env.now());
+    const asset = cached ?? (await startXMediaUpload(token, item));
+    if (!cached && asset.expiresAt) progress?.remember(item.cid, asset);
+    if (asset.checkAfter === undefined) return asset;
+    const { mediaId, mediaCategory, expiresAt } = asset;
+    const maxPolls = isVideoMime(item.mime) ? 60 : 6;
+    let seconds = asset.checkAfter;
+    for (let i = 0; i < maxPolls; i++) {
+      await pause(Math.max(pollDelay, Math.min(30000, seconds * 1000)));
+      const status = asObject(await callX("GET", `/2/media/upload?command=STATUS&media_id=${encodeURIComponent(mediaId)}`, token));
+      const proc = asObject((asObject(status?.data) ?? status)?.processing_info);
+      if (proc?.state === "succeeded") {
+        const ready = { mediaId, mediaCategory, expiresAt };
+        if (expiresAt) progress?.remember(item.cid, ready);
+        return ready;
+      }
+      if (proc?.state === "failed") {
+        progress?.remember(item.cid, { mediaId, mediaCategory, expiresAt: 0 });
+        throw new SvcFailure("refused", "X media processing failed.");
+      }
+      if (!proc) throw new SvcFailure("busy", "X did not confirm media processing.");
+      seconds = Number(proc.check_after_secs) || 0;
     }
-    if (proc && str(proc.state) === "failed") {
-      throw new SvcFailure("refused", "X media processing failed");
-    }
-    return { mediaId, mediaCategory: category };
+    throw new SvcFailure("busy", "X is still processing the media.");
+  };
+
+  const mediaUploader = (active: SocialCred, progress?: XDraftProgress) => {
+    const uploads = new Map<string, Promise<XUpload>>();
+    return (item: SocialMediaIn) => {
+      const hit = uploads.get(item.cid);
+      if (hit) return hit;
+      const pending = readyXMedia(active.token, item, progress);
+      uploads.set(item.cid, pending);
+      return pending;
+    };
   };
 
   const decodeHtmlEntity = (raw: string): string =>
@@ -877,14 +915,12 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
 
   const X_ARTICLE_MEDIA_CONCURRENCY = 4;
 
-  const publishXArticle = async (
+  const createXArticle = async (
     active: SocialCred,
     article: SocialArticleIn,
-    uploadCached: (item: { readonly cid: string; readonly mime: string }) => Promise<{
-      readonly mediaId: string;
-      readonly mediaCategory: string;
-    }>,
-  ): Promise<PublishedOut[]> => {
+    uploadCached: ReturnType<typeof mediaUploader>,
+    progress?: XDraftProgress,
+  ): Promise<string> => {
     const title = article.title.trim() || "Untitled";
     const lead = (article.lead ?? "").trim();
 
@@ -906,7 +942,8 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
           await uploadCached(item);
         }
       });
-      await Promise.all(workers);
+      const failed = (await Promise.allSettled(workers)).find((r) => r.status === "rejected");
+      if (failed) throw failed.reason;
     }
 
     const draftBlocks: Record<string, unknown>[] = [];
@@ -918,7 +955,10 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
       (lead.length > 0 && lead !== title) ||
       article.blocks.slice(1).some((b) => (b.kind === "image" ? Boolean(b.media?.cid) : Boolean(b.text?.trim())));
     let startIndex = 0;
-    if (firstBlock?.kind === "image" && firstBlock.media?.cid) {
+    if (article.cover) {
+      const cover = await uploadCached(article.cover);
+      coverMedia = { media_category: cover.mediaCategory, media_id: cover.mediaId };
+    } else if (!progress && firstBlock?.kind === "image" && firstBlock.media?.cid) {
       const uploadedCover = await uploadCached(firstBlock.media);
       coverMedia = {
         media_category: uploadedCover.mediaCategory,
@@ -929,7 +969,7 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
       }
     }
 
-    if (lead && lead !== title) {
+    if (lead && (progress || lead !== title)) {
       draftBlocks.push({
         text: lead,
         type: "unstyled",
@@ -942,7 +982,7 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
       if (!b) continue;
       if (b.kind === "image" && b.media?.cid) {
         const uploaded = await uploadCached(b.media);
-        if (!coverMedia) {
+        if (!coverMedia && !progress) {
           coverMedia = {
             media_category: uploaded.mediaCategory,
             media_id: uploaded.mediaId,
@@ -987,7 +1027,7 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
       if (b.kind === "heading") {
         draftBlocks.push({ text: rawText, type: "header-two" });
       } else if (b.kind === "quote") {
-        const cleanQuote = rawText.replace(/^[「“"]+|[」”"]+$/g, "").trim() || rawText;
+        const cleanQuote = progress ? rawText : rawText.replace(/^[「“"]+|[」”"]+$/g, "").trim() || rawText;
         draftBlocks.push({ text: cleanQuote, type: "blockquote" });
       } else {
         const subParas = rawText
@@ -1013,19 +1053,26 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
       ...(coverMedia ? { cover_media: coverMedia } : {}),
     };
 
-    const draftRes = asObject(await callX("POST", "/2/articles/draft", active.token, reqBody));
+    progress?.submit();
+    const draftRes = asObject(
+      await callX("POST", "/2/articles/draft", active.token, reqBody).catch((error: unknown) => {
+        if (progress) {
+          if (error instanceof ProviderError && [400, 401, 403, 422, 429].includes(error.status)) progress.rejected();
+          else throw new SvcFailure("refused", "Check X Drafts before trying again. The save was not confirmed.");
+        }
+        throw error;
+      }),
+    );
     const draftData = asObject(draftRes?.data);
-    const articleId = str(draftData?.id);
-    if (!articleId) throw new ProviderError(P, 502, "missing X article draft id");
-
-    if (article.draftOnly) {
-      return [{ id: articleId, url: "https://x.com/compose/articles" }];
+    const articleId = draftData?.id;
+    if (typeof articleId !== "string" || !/^[1-9]\d*$/.test(articleId)) {
+      throw new SvcFailure("refused", "Check X Drafts. No valid draft ID was returned.");
     }
-
-    const pubRes = asObject(await callX("POST", `/2/articles/${encodeURIComponent(articleId)}/publish`, active.token));
-    const pubData = asObject(pubRes?.data);
-    const postId = str(pubData?.post_id) || str(pubData?.id) || articleId;
-    return [{ id: postId, url: `https://x.com/${active.account.handle}/status/${postId}` }];
+    if (asArray(draftRes?.errors)?.length) {
+      progress?.review(articleId);
+      throw new SvcFailure("refused", `Check X draft ${articleId}. X did not accept all content.`);
+    }
+    return articleId;
   };
 
   return {
@@ -1104,22 +1151,27 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
         broken: false,
       };
     },
+    async saveXDraft(cred, article, progress, saveCred) {
+      return withXCred(cred, saveCred, async (active) => {
+        const me = asObject(await callX("GET", "/2/users/me", active.token));
+        if (asArray(me?.errors)?.length || asObject(me?.data)?.id !== cred.account.id) {
+          throw new SvcFailure("refused", "The authorized X account is different. Reconnect the selected account.");
+        }
+        return createXArticle(active, article, mediaUploader(active, progress), progress);
+      });
+    },
     async publish(cred, { posts, article, replyToId: initialReplyToId }, saveCred) {
+      if (article?.draftOnly && initialReplyToId) throw new SvcFailure("bad", "A draft cannot be a public reply.");
       if (posts.length === 0 && !article) throw new SvcFailure("bad", "nothing to publish");
       return withXCred(cred, saveCred, async (active) => {
-        const uploadedCache = new Map<string, Promise<{ readonly mediaId: string; readonly mediaCategory: string }>>();
-        const uploadCached = (item: { readonly cid: string; readonly mime: string }) => {
-          const hit = uploadedCache.get(item.cid);
-          if (hit) return hit;
-          const pending = uploadXMediaAsset(active.token, item).catch((err: unknown) => {
-            uploadedCache.delete(item.cid);
-            throw err;
-          });
-          uploadedCache.set(item.cid, pending);
-          return pending;
-        };
+        const uploadCached = mediaUploader(active);
         if (article && !initialReplyToId) {
-          return publishXArticle(active, article, uploadCached);
+          const articleId = await createXArticle(active, article, uploadCached);
+          if (article.draftOnly) return [{ id: articleId, url: "https://x.com/compose/articles" }];
+          const pubRes = asObject(await callX("POST", `/2/articles/${encodeURIComponent(articleId)}/publish`, active.token));
+          const pubData = asObject(pubRes?.data);
+          const postId = str(pubData?.post_id) || str(pubData?.id) || articleId;
+          return [{ id: postId, url: `https://x.com/${active.account.handle}/status/${postId}` }];
         }
         const out: PublishedOut[] = [];
         let replyToId: string | undefined = initialReplyToId;

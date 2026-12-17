@@ -65,6 +65,7 @@ const SCROLL_KEYS = new Set(["PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home
 
 export function DeckRead({
   momentMs,
+  onEditionChange,
   b,
   w,
   names = { of: (did) => did },
@@ -80,6 +81,7 @@ export function DeckRead({
   readonly w: Archive;
   readonly title?: string;
   readonly momentMs?: number | undefined;
+  readonly onEditionChange?: (edition: { readonly draftId: string; readonly articleLang: string } | undefined) => void;
   readonly names?: Names;
   readonly closed?: boolean;
   readonly face: Pick<ArchiveFace, "articleLanguage" | "setCredits" | "openDeck" | "saveFlips" | "translateTake"> &
@@ -361,6 +363,10 @@ export function DeckRead({
   const canEditFlips = !!b.may.flip && !!face.saveFlips && !!tp && tp.segs.length > 0;
   const articleLang = edited.lang;
   const article = edited.manuscripts.get(articleLang);
+  const selectedEdition = article ? articleKey || "original" : undefined;
+  useEffect(() => {
+    onEditionChange?.(selectedEdition ? { draftId: b.ref, articleLang: selectedEdition } : undefined);
+  }, [b.ref, selectedEdition, onEditionChange]);
   const canArticle = article !== undefined || (!!tp && tp.segs.length > 0 && w.ai !== "" && !b.private);
   const credits = b.articleCredits?.get(articleKey);
   const saveCredits = !closed && b.may.creditArticle?.includes(articleKey) ? face.setCredits : undefined;

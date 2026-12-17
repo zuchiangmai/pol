@@ -27,7 +27,7 @@ export function useZuPostExtension(): boolean {
   return present;
 }
 
-export function openInZuPost(opts: { readonly eventId?: string; readonly draftId?: string }): void {
+export function openInZuPost(opts: { readonly eventId?: string; readonly draftId?: string; readonly articleLang?: string }): void {
   if (typeof window === "undefined" || typeof window.postMessage !== "function") return;
   window.postMessage(
     {
@@ -36,6 +36,7 @@ export function openInZuPost(opts: { readonly eventId?: string; readonly draftId
       type: "ZUPOST_OPEN_STUDIO",
       ...(opts.eventId ? { eventId: opts.eventId } : {}),
       ...(opts.draftId ? { draftId: opts.draftId } : {}),
+      ...(opts.articleLang ? { articleLang: opts.articleLang } : {}),
     },
     window.location.origin,
   );

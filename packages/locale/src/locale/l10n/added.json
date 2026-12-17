@@ -12718,6 +12718,45 @@
   ],
   "post": [
     {
+      "s": "Choose one X account."
+    },
+    {
+      "s": "Update Post to save X drafts."
+    },
+    {
+      "s": "Check the article and image sizes."
+    },
+    {
+      "s": "City session mismatch."
+    },
+    {
+      "s": "Check X Drafts before trying again."
+    },
+    {
+      "s": "Check the article and its X account."
+    },
+    {
+      "s": "Check X Drafts before trying again. The save was not confirmed."
+    },
+    {
+      "s": "Check the cover image."
+    },
+    {
+      "s": "Reconnect the selected X account."
+    },
+    {
+      "s": "Check the selected X account before saving this draft."
+    },
+    {
+      "s": "Check every text and image block before saving this draft."
+    },
+    {
+      "s": "An image is empty."
+    },
+    {
+      "s": "The image changed. Check the original and try again."
+    },
+    {
       "s": "Choose a platform that supports articles."
     },
     {

@@ -18,6 +18,8 @@ import type {
   UpsertExternalReceiptInput,
 } from "../model.ts";
 import { articleParts, creditsOf, materialEvent } from "../model.ts";
+import type { XDraftReceipt, XDraftRequest } from "../x-draft.ts";
+import { saveFromZuPost } from "./x-draft-bridge.ts";
 
 const BRIDGE_CHANNEL = "zupost-city-bridge";
 
@@ -53,7 +55,15 @@ interface CityAssetSummary {
 
 type CityArticleBlock = Pick<ArticleBlock, "kind" | "text" | "level" | "width" | "cover" | "caption" | "cite" | "slide" | "timeLabel"> & {
   readonly assetCids?: readonly string[];
+  readonly marks?: readonly (readonly [number, number])[];
 };
+
+interface CityManuscript {
+  readonly title: string;
+  readonly lead: string;
+  readonly blocks: readonly CityArticleBlock[];
+  readonly assets: readonly CityAssetSummary[];
+}
 
 interface CityDraftSummary extends RecapEdition, CreatorCredits {
   readonly autoFill?: { readonly bot: string; readonly source: string; readonly revision: string; readonly received: number };
@@ -69,6 +79,7 @@ interface CityDraftSummary extends RecapEdition, CreatorCredits {
   readonly updatedAt: number;
   readonly deckSections?: readonly CityDeckSectionSummary[];
   readonly deckArticles?: Readonly<Record<string, readonly CityDeckSectionSummary[]>>;
+  readonly deckManuscripts?: Readonly<Record<string, CityManuscript>>;
   readonly articleLangs?: readonly string[];
   readonly articleRefs?: Readonly<Record<string, string>>;
   readonly articleBlocks?: readonly CityArticleBlock[];
@@ -151,6 +162,7 @@ interface ZuPostSuggestInput {
 }
 
 interface ZuPostBridgeRpc {
+  readonly saveXDraft?: (input: XDraftRequest) => Promise<XDraftReceipt>;
   readonly readFile: (cid: string) => Promise<Uint8Array | undefined>;
   readonly upsertReceipt: (input: UpsertExternalReceiptInput) => Promise<{ readonly noteKey: string; readonly receiptCount: number }>;
   readonly loadTapeQuotes: (itemId: string) => Promise<
@@ -776,9 +788,53 @@ function buildArchiveAssetSummary(cid: string, mime: string, name: string, size:
   };
 }
 
+function mapManuscript(
+  item: MaterialItem,
+  article: NonNullable<DeckArticleContent["manuscript"]>,
+  photos: ReadonlyMap<string, CityAssetSummary> | undefined,
+): CityManuscript {
+  const assets = new Map<string, CityAssetSummary>();
+  const blocks: CityArticleBlock[] = [];
+  const cover =
+    item.posterCid && item.from && photos
+      ? [...photos.values()].find((a) => a.cid === item.posterCid && a.fromRef && item.from?.includes(a.fromRef))
+      : undefined;
+  if (cover) {
+    assets.set(cover.cid, cover);
+    blocks.push({ kind: "image", cover: true, assetCids: [cover.cid] });
+  }
+  for (const section of article.sections) {
+    if (section.title) blocks.push({ kind: "heading", level: 2, text: section.title });
+    let step = 0;
+    for (const p of section.paragraphs) {
+      if (p.kind !== "step") step = 0;
+      if (p.kind === "figure") {
+        if (p.slide) {
+          blocks.push({ kind: "image", slide: p.slide, caption: p.text });
+        } else {
+          const photo = p.photo && photos?.get(p.photo);
+          if (photo) assets.set(photo.cid, photo);
+          blocks.push({ kind: "image", assetCids: photo ? [photo.cid] : [], caption: p.text });
+        }
+        continue;
+      }
+      const prefix = p.kind === "step" ? `${++step}. ` : p.kind === "point" ? "• " : "";
+      blocks.push({
+        kind: p.kind === "quote" ? "quote" : p.kind === "sub" ? "heading" : "paragraph",
+        ...(p.kind === "sub" ? { level: 3 } : {}),
+        ...(p.cite ? { cite: p.cite } : {}),
+        ...(p.marks ? { marks: p.marks.map(([start, end]) => [start + prefix.length, end + prefix.length] as const) } : {}),
+        text: prefix + p.text,
+      });
+    }
+  }
+  return { title: article.title ?? item.title, lead: article.lead ?? "", blocks, assets: [...assets.values()] };
+}
+
 function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: ReadonlyMap<string, DeckArticleContent>): CityDraftSummary[] {
   const materials = snap.archiveMaterials ?? [];
   const imageAssetsByEvent = new Map<string, CityAssetSummary[]>();
+  const manuscriptPhotos = new Map<string, Map<string, CityAssetSummary>>();
   const notesPerEvent = new Map<string, number>();
   for (const m of materials) {
     const event = materialEvent(m);
@@ -787,8 +843,12 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
     const cid = m.cid ?? m.fileCid;
     if (!cid) continue;
     const list = imageAssetsByEvent.get(event) ?? [];
-    if (!list.some((a) => a.cid === cid)) {
-      list.push(buildArchiveAssetSummary(cid, m.mime ?? m.fileMime ?? "image/jpeg", m.title || "photo", m.size ?? 0, m.ref));
+    const asset = buildArchiveAssetSummary(cid, m.mime ?? m.fileMime ?? "image/jpeg", m.title || "photo", m.size ?? 0, m.ref);
+    if (!list.some((a) => a.cid === cid)) list.push(asset);
+    if (m.source === "archive" && m.manuscriptPhotoId && asset.mime.startsWith("image/")) {
+      const photos = manuscriptPhotos.get(event) ?? new Map<string, CityAssetSummary>();
+      photos.set(m.manuscriptPhotoId, asset);
+      manuscriptPhotos.set(event, photos);
     }
     imageAssetsByEvent.set(event, list);
   }
@@ -819,6 +879,7 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
         });
 
       const deckArticlesByLang: Record<string, readonly CityDeckSectionSummary[]> = {};
+      const deckManuscripts: Record<string, CityManuscript> = {};
       const articleLangs: string[] = [];
       const articleRefs: Record<string, string> = {};
       for (const artRef of item.deck.articles) {
@@ -827,6 +888,9 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
         const hydratedArt = deckArticles?.get(artRef.cid);
         if (hydratedArt) {
           deckArticlesByLang[langKey] = mapArticleSections(hydratedArt);
+          if (hydratedArt.manuscript) {
+            deckManuscripts[langKey] = mapManuscript(item, hydratedArt.manuscript, eventId ? manuscriptPhotos.get(eventId) : undefined);
+          }
           if (artRef.by && artRef.key) articleRefs[langKey] = ref(artRef.by, artRef.key);
         }
       }
@@ -858,10 +922,11 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
         ...(eventId ? { eventId } : {}),
         fromRefs: [item.ref, ...(articleRefs[primaryLangKey] ? [articleRefs[primaryLangKey]] : [])],
         mediaCount: assetCids.length,
-        updatedAt: item.at,
+        updatedAt: item.deck.articles.reduce((at, art) => Math.max(at, art.at ?? 0), item.at),
         ...(Object.keys(articleRefs).length ? { articleRefs } : {}),
         ...(deckSections ? { deckSections } : {}),
         ...(Object.keys(deckArticlesByLang).length > 0 ? { deckArticles: deckArticlesByLang } : {}),
+        ...(Object.keys(deckManuscripts).length > 0 ? { deckManuscripts } : {}),
         ...(articleLangs.length > 0 ? { articleLangs } : {}),
         ...(assetCids.length > 0 ? { assetCids } : {}),
         ...(assets.length > 0 ? { assets } : {}),
@@ -1071,6 +1136,7 @@ export function buildZuPostCityPayload(
 
   return {
     session: {
+      xDraftApi: true,
       cityHost,
       cityDid: snap.cityDid ?? "",
       viewerDid: meDid,
@@ -1276,6 +1342,21 @@ export function attachZuPostBridge(
             window.location.origin,
           );
         });
+      return;
+    }
+    if (msg.type === "ZUPOST_SAVE_X_DRAFT" && typeof msg.reqId === "string" && msg.reqId) {
+      const respond = (result: { ok: true; data: XDraftReceipt } | { ok: false; error: string }) => {
+        if (!disposed) {
+          window.postMessage(
+            { channel: BRIDGE_CHANNEL, direction: "from-city", type: "ZUPOST_RPC_RESULT", reqId: msg.reqId, ...result },
+            window.location.origin,
+          );
+        }
+      };
+      void saveFromZuPost(msg.payload, readSnap(), rpc.saveXDraft, base64ToBytes).then(
+        (data) => respond({ ok: true, data }),
+        (err) => respond({ ok: false, error: err instanceof Error ? err.message : "Check X Drafts before trying again." }),
+      );
       return;
     }
     if (msg.type === "ZUPOST_SCHEDULE_DRAFT" && typeof msg.reqId === "string") {

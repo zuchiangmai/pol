@@ -67,6 +67,7 @@ describe("Manuscript compilation, round-trip, validation, and deck chapter proje
     expect(parsedDeckArt?.title).toBe("Markets That Aggregate Distributed Knowledge");
     expect(parsedDeckArt?.lead).toContain("Prices condense dispersed private signals");
     expect(parsedDeckArt?.sections[0]?.title).toBe("Why Incentives Matter");
+    expect(parsedDeckArt?.manuscript).toEqual(compiled);
     expect(parsedDeckArt?.sections[0]?.paragraphs.some((p) => p.text.includes("How price discovery compresses"))).toBe(false);
 
     const chapters = buildDeckChapters({

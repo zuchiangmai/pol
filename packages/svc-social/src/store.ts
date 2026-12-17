@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 import { StateFile, SvcFailure, writeAtomic } from "@pol/svc-kit";
 import { Cid, RAW, toHex } from "@pol/zu";
+import { xDraftJournal } from "./x-drafts.ts";
 
 export interface SocialAccount {
   readonly id: string;
@@ -65,6 +66,7 @@ export interface SocialArticleBlockIn {
 export interface SocialArticleIn {
   readonly title: string;
   readonly lead?: string;
+  readonly cover?: SocialMediaIn;
   readonly blocks: readonly SocialArticleBlockIn[];
   readonly draftOnly?: boolean;
 }
@@ -817,7 +819,7 @@ export function fileReplyInbox(root: string, city: string, warn?: (message: stri
   };
 }
 
-export type SocialAuditAction = "publish" | "schedule" | "scheduled_publish" | "remove" | "replies" | "reply";
+export type SocialAuditAction = "saveXDraft" | "publish" | "schedule" | "scheduled_publish" | "remove" | "replies" | "reply";
 
 export interface SocialAuditEntry {
   readonly at: number;
@@ -900,6 +902,7 @@ export interface SocialReplyReceipt {
 export type SocialIdempotencyReceipt = SocialPublishReceipt | SocialReplyReceipt;
 
 export interface SocialIdempotencyStore {
+  readonly saveXDraft: ReturnType<typeof xDraftJournal>;
   readPublish(platform: SocialPlatform, by: string, id: string, now: number): SocialPublishReceipt | undefined;
   writePublish(receipt: SocialPublishReceipt, now: number): void;
   readReply(platform: SocialPlatform, by: string, id: string, now: number): SocialReplyReceipt | undefined;
@@ -954,6 +957,7 @@ function upsertIdempotencyReceipt(
 export function memorySocialIdempotencyStore(): SocialIdempotencyStore {
   let entries: SocialIdempotencyReceipt[] = [];
   return {
+    saveXDraft: xDraftJournal(),
     readPublish(platform, by, id, now) {
       const hit = entries.find(
         (r): r is SocialPublishReceipt =>
@@ -1005,6 +1009,7 @@ export function fileSocialIdempotencyStore(root: string, city: string, warn?: (m
   };
 
   return {
+    saveXDraft: xDraftJournal(join(dir, "x-drafts")),
     readPublish(platform, by, id, now) {
       return load().find(
         (r): r is SocialPublishReceipt =>

@@ -573,7 +573,31 @@ export const farcaster = socialService(
   "farcaster",
   "Farcaster cast publishing, channel selection, scheduling, and replies for a resident.",
 );
-export const x = socialService("x", "X (Twitter) thread publishing, scheduling, and replies for a resident.");
+export const x = service({
+  $type: "svc",
+  v: 1,
+  name: "x",
+  doc: "X (Twitter) thread publishing, scheduling, and replies for a resident.",
+  calls: {
+    ...SOCIAL_CALLS,
+    savedraft: {
+      doc: "Create a private X Article draft under an explicit account. The request ID is stable across retries.",
+      args: {
+        type: "map",
+        req: ["id", "account", "article"],
+        fields: {
+          id: REQUEST_ID,
+          account: ACCOUNT_ID,
+          owner: OWNER,
+          holder: HOLDER,
+          article: { ...ARTICLE_IN, fields: { ...ARTICLE_IN.fields, cover: MEDIA_IN } },
+        },
+      },
+      ret: { type: "map", req: ["items"], fields: { items: { type: "list", items: PUBLISHED_ITEM } } },
+      errs: REFUSED,
+    },
+  },
+} as const);
 export const ins = socialService("ins", "Instagram carousel and photo publishing, scheduling, and comment replies for a resident.");
 export const fb = socialService("fb", "Facebook Page post and photo publishing, scheduling, and comment replies for a resident.");
 
