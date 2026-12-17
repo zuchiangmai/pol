@@ -74,6 +74,7 @@ function Workspace(props: DemosProps): ReactNode {
   const title = allShellApps.find((a) => a.name === "demos")?.title ?? t("Assistant");
   const shellAppTitles = new Map(allShellApps.map((a) => [a.name, a.title]));
   const snap = useDemos((s) => s);
+  const cityName = props.useCity((city) => (city.loaded && city.did === snap.city ? city.name.trim() : ""));
 
   const state = useStore((s) => s);
   const learning = personalLearning(snap);
@@ -428,6 +429,7 @@ function Workspace(props: DemosProps): ReactNode {
               />
             ) : snap.bots.length ? (
               <HomeChatStage
+                cityName={cityName}
                 toggleDrafts={toggleDrafts}
                 find={find}
                 target={target?.bot === snap.activeBot.id ? target : undefined}

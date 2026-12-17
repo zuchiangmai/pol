@@ -25,7 +25,7 @@ import {
 } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
 import { parseEventJson, resolveLiveActivityStatus } from "../turns.ts";
-import { actionName, fieldNameOf, ReviewValue } from "./action-review.tsx";
+import { ActionCard, ActionReceipt, actionName, fieldNameOf, ReviewValue } from "./action-review.tsx";
 import { ArticleImage } from "./article-image.tsx";
 import { useChatAttachments } from "./attachment-input.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
@@ -601,6 +601,7 @@ export function InlinePluginActionsCard({
 }
 
 interface HomeChatStageProps {
+  readonly cityName: string;
   readonly find: RefObject<(() => void) | null>;
   readonly target: { readonly key: string } | undefined;
   readonly gardenDraft?: DemosFace["gardenDraft"] | undefined;
@@ -633,6 +634,7 @@ interface HomeChatStageProps {
 }
 
 export function HomeChatStage({
+  cityName,
   find,
   target,
   gardenDraft,
@@ -716,6 +718,9 @@ export function HomeChatStage({
       return t("The cloud computer needs pi. Contact a coordinator.");
     }
     if (message === "Couldn’t start the cloud computer. Try again.") return t("Couldn’t start the cloud computer. Try again.");
+    if (message === "Publication was not confirmed. Check the destination before trying again.") {
+      return t("Publication was not confirmed. Check the destination before trying again.");
+    }
     for (const prefix of [
       "The requested drafts have not all been delivered.",
       "An illustrated draft is missing its image.",
@@ -741,7 +746,17 @@ export function HomeChatStage({
   const isMemory = pendingTool === "personal_memory";
   const memory = isMemory ? memoryReview(pendingReview, t) : undefined;
   const review = isMemory ? memory?.content : pendingReview && <ReviewValue value={pendingReview} t={t} />;
-  const publishes = pendingTool === "publish_city_notice" || pendingTool === "publish_city_archive";
+  const deciding = useRef(false);
+  const decide = async (allow: boolean) => {
+    if (deciding.current || !activeForCurrentBot?.pending || snap.busy || snap.mode !== "agent" || (allow && !review)) return;
+    deciding.current = true;
+    try {
+      const res = await answer({ job: activeForCurrentBot.job, callId: activeForCurrentBot.pending.callId, choice: "", allow });
+      if (!res.ok) toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t send answer. Try again."))), true);
+    } finally {
+      deciding.current = false;
+    }
+  };
   const { turns, rows } = useMemo(() => projectChat(activeForCurrentBot, snap.libraryTasks), [activeForCurrentBot, snap.libraryTasks]);
   const primary =
     context && snap.activeBot.id === RECAP_BOT && !snap.activeBot.custom && !snap.cityClosed && !showSetupBanner && snap.mode !== "none";
@@ -1133,21 +1148,7 @@ export function HomeChatStage({
                       </section>
                     );
                   }
-                  return (
-                    <section key={messageKey} className="dm-control-card" data-control="permission" data-committed="true">
-                      <div className="dm-control-row">
-                        <div className="dm-work-main">
-                          <strong className="dm-work-title" dir="auto">
-                            {turn.title || actionName(turn.tool ?? "", t)}
-                          </strong>
-                          {turn.summary ? <span className="dm-work-sub">{turn.summary}</span> : null}
-                        </div>
-                        <span className="dm-badge" data-tone={turn.status === "approved" ? "ok" : "warn"}>
-                          {turn.status === "approved" ? `✓ ${t("Approved")}` : t("Denied")}
-                        </span>
-                      </div>
-                    </section>
-                  );
+                  return <ActionReceipt key={messageKey} turn={turn} city={snap.city} cityName={cityName} t={t} />;
                 }
 
                 if (turn.kind === "routine_card") {
@@ -1394,51 +1395,29 @@ export function HomeChatStage({
               !question &&
               activeForCurrentBot.pending &&
               pendingTool !== "ask_owner" ? (
-                <section className="dm-action-box" data-control="permission" aria-label={memory?.title ?? t("Needs Your Input")}>
-                  <div className="dm-action-head">
-                    <h3 className="dm-action-title">{memory?.title ?? t("Needs Your Input")}</h3>
-                    <span className="dm-badge">{memory?.badge ?? actionName(pendingTool ?? "", t)}</span>
-                  </div>
-                  {publishes ? (
-                    <details>
-                      <summary>{t("Destination")}</summary>
-                      <span dir="auto">{snap.city}</span>
-                    </details>
-                  ) : null}
+                <ActionCard
+                  tool={activeForCurrentBot.pending.tool}
+                  title={memory?.title}
+                  badge={memory?.badge ?? t("Needs Your Input")}
+                  city={snap.city}
+                  cityName={cityName}
+                  t={t}
+                >
                   {review ?? <p role="alert">{t("This action couldn’t be displayed. Ask the Bot to prepare it again.")}</p>}
                   <div className="dm-acts">
                     <Button
                       type="button"
                       variant={memory?.remove ? "danger" : "primary"}
                       disabled={snap.busy || snap.mode !== "agent" || !review}
-                      onClick={() =>
-                        void answer({
-                          job: activeForCurrentBot.job,
-                          callId: activeForCurrentBot.pending?.callId ?? "",
-                          choice: "",
-                          allow: true,
-                        })
-                      }
+                      onClick={() => void decide(true)}
                     >
                       {isMemory ? (memory?.remove ? t("Remove") : t("Save")) : t("Approve")}
                     </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      disabled={snap.busy || snap.mode !== "agent"}
-                      onClick={() =>
-                        void answer({
-                          job: activeForCurrentBot.job,
-                          callId: activeForCurrentBot.pending?.callId ?? "",
-                          choice: "",
-                          allow: false,
-                        })
-                      }
-                    >
+                    <Button type="button" variant="ghost" disabled={snap.busy || snap.mode !== "agent"} onClick={() => void decide(false)}>
                       {isMemory ? t("Cancel") : t("Deny")}
                     </Button>
                   </div>
-                </section>
+                </ActionCard>
               ) : null}
             </>
           )}

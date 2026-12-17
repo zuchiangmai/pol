@@ -818,7 +818,7 @@ test("coordinator opens one illustrated article without a fabricated second edit
   device.dispose();
 });
 
-async function openApprovalChat(device: ReturnType<typeof start>) {
+async function openApprovalChat(device: ReturnType<typeof start>, city = "") {
   seedCoordinatorRole(device);
   await device.settle();
   const model = device.model<DemosModel>("demos");
@@ -827,7 +827,7 @@ async function openApprovalChat(device: ReturnType<typeof start>) {
   await host.use(ViewService);
   await host.use(renderer);
   await host.use(locale);
-  const frame = await framed(host);
+  const frame = await framed(host, { city, own: city, label: "Zuzalu" });
   await host.use(client);
   await host.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
   frame.open("demos");
@@ -921,6 +921,79 @@ test.each([
     await vi.waitFor(() => expect(frame.box.querySelector(".dm-alert")?.textContent).toContain("check Memories"));
     expect(card.querySelector("button:last-child")?.textContent).toBe("Cancel");
   }
+  device.dispose();
+});
+
+test.each([
+  { action: "Approve", status: "Published", published: true },
+  { action: "Deny", status: "Denied", published: false },
+  { action: "Approve", status: "Not Confirmed", published: false },
+])("chat retains the reviewed notice and the $status outcome", async ({ action, status, published }) => {
+  await applyLanguages(["en"]);
+  const city = "did:zu:city";
+  const base = { job: "publish", owner: "did:zu:ada", role: "general", bot: "pol", steps: 1, tokens: 20 };
+  const input = { title: "Workshop", text: "Doors open at noon." };
+  const call = { callId: "p", tool: "publish_city_notice" };
+  const reason = "Publication was not confirmed. Check the destination before trying again.";
+  const event = (seq: number, kind: string, data: unknown) => ({ seq, at: NOW, kind, data: JSON.stringify(data) });
+  const pending = { ...call, input: JSON.stringify(input) };
+  const events = [
+    event(1, "user", { text: "Publish this notice." }),
+    event(2, "tool_call", { ...call, input }),
+    event(3, "approval_req", pending),
+  ];
+  const choices: unknown[] = [];
+  const device = start(demosApp, {
+    me: base.owner,
+    city,
+    roles: ["coordinator"],
+    now: NOW,
+    services: {
+      agent: async (method, args) => {
+        if (method === "state") return { key: "ok" };
+        if (method === "list") return { jobs: [] };
+        if (method === "start") return { ...base, state: "queued" };
+        if (method === "approve") {
+          choices.push(args.allow);
+          return { job: base.job, state: "queued" };
+        }
+        if (method !== "get") return {};
+        if (!choices.length) return { ...base, events, pending, state: "waiting_approval" };
+        const result = published
+          ? { published: true, type: "notice/post", key: "workshop", cid: "bafy-workshop" }
+          : choices[0]
+            ? { published: false, error: "Publication was not confirmed." }
+            : { published: false, denied: true, reason: "rejected by user" };
+        return {
+          ...base,
+          ...(published ? { state: "done", text: "Published." } : { state: "stopped", stopReason: reason }),
+          events: [
+            ...events,
+            event(4, "approval_res", { ...call, allow: choices[0] }),
+            event(5, "tool_result", { ...call, result }),
+            event(6, "tool_result", { ...call, isError: true, result: { error: "Tool publish_city_notice was aborted" } }),
+            published ? event(7, "done", { verified: true, text: "Published." }) : event(7, "stopped", { reason }),
+          ],
+        };
+      },
+    },
+  });
+  const { model, frame } = await openApprovalChat(device, city);
+  const card = () => frame.box.querySelector('[data-control="permission"]');
+  await model.commands.dispatch.run({ ask: "Publish this notice." });
+  await vi.waitFor(() => expect(card()?.textContent).toContain("Zuzalu"));
+  expect(card()?.textContent).toContain(input.text);
+  const button = [...(card()?.querySelectorAll("button") ?? [])].find((item) => item.textContent === action);
+  button?.click();
+  await vi.waitFor(() => expect(card()?.querySelector(".dm-badge")?.textContent).toContain(status));
+  expect(choices).toEqual([action === "Approve"]);
+  expect(frame.box.querySelectorAll('[data-control="permission"]')).toHaveLength(1);
+  expect(card()?.textContent).toContain(input.title);
+  expect(card()?.textContent).toContain(input.text);
+  expect(card()?.textContent).toContain("Zuzalu");
+  expect(card()?.querySelector("button")).toBeNull();
+  expect(card()?.querySelector("a")?.getAttribute("href")).toBe(published ? "/bulletin?notice=did%3Azu%3Acity~workshop" : undefined);
+  if (action === "Deny") expect(frame.box.textContent).not.toContain(reason);
   device.dispose();
 });
 
