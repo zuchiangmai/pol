@@ -2237,11 +2237,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
     }
 
+    let submitted: Awaited<ReturnType<typeof chatAccess>>;
     updateLocal({ busy: true, clearError: true });
     try {
       const access = input.skip ? undefined : await chatAccess(target);
       if (!input.skip && (!access?.current() || separateAccess(target) || (allow && !isQuestion && grantsNarrowed(target))))
         return changedGrants();
+      if (!isQuestion && overrideInput === undefined) submitted = access;
       const res = await agent.call("approve", {
         ...access?.fields,
         job: target.job,
@@ -2276,6 +2278,34 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       return { ok: true, data: { job: target.job, callId, allow, state: res.state } };
     } catch (err) {
+      if (submitted?.current() && resolveTargetTask(target.job) === target) {
+        const after = lastPositiveSeq(target.events);
+        const remote = await agent.call("get", { job: target.job, after }).catch(() => undefined);
+        if (
+          remote?.job === target.job &&
+          remote.owner === auth.me &&
+          remote.bot === target.bot &&
+          submitted.current() &&
+          resolveTargetTask(target.job) === target
+        ) {
+          const event = remote.events.find(
+            (item) => Number(item.seq) > after && (item.kind === "approval_res" || item.kind === "approval_req"),
+          );
+          const receipt = event?.kind === "approval_res" ? parseEventJson(event.data) : undefined;
+          if (
+            receipt?.callId === callId &&
+            receipt.tool === target.pending?.tool &&
+            receipt.approver === auth.me &&
+            receipt.allow === allow
+          ) {
+            submitted.remember();
+            const latest = await applyRemoteSnapshot(target.job, remote, true);
+            refreshOrigin(latest);
+            if (needsWatch(latest)) followJob(target.job);
+            return { ok: true, data: { job: target.job, callId, allow, state: latest.state } };
+          }
+        }
+      }
       const msg =
         target.pending?.tool === "personal_memory"
           ? "Couldn’t confirm the change. If this request is still pending, cancel it and check Memories."
