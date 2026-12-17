@@ -55,3 +55,44 @@ test("the source must support a title, malformed or duplicated rows and excessiv
   expect(catalog).toEqual({ entries: [{ ...entry, keywords: ["Clock", "time"] }] });
   expect(readCatalog({ entries: [null, { lang: "en" }] }, input)).toBeUndefined();
 });
+
+test("credits require complete literal bylines and never create identities from model output", async () => {
+  const text = await documentExcerpt({
+    count: 1,
+    text: async () => "Open Studio\n作者：青苔\nTranslated by Pine Studio\n正文\n## References\nBy Elm",
+  });
+  const row = { name: "青苔", role: "作者", evidence: "作者：青苔", did: "did:web:example.org" };
+  const byline = [
+    { name: "Pine Studio", role: "Translated by", evidence: "Translated by Pine Studio" },
+    row,
+    row,
+    { name: "Elm", role: "By", evidence: "By Elm" },
+    { name: "青苔", role: "编辑", evidence: "作者：青苔" },
+    { name: "Pine", role: "Translated by", evidence: "Translated by Pine" },
+  ];
+  expect(readCatalog({ byline }, { ...input, text })).toEqual({
+    entries: [],
+    byline: [
+      { name: "青苔", roleName: "撰文" },
+      { name: "Pine Studio", roleName: "Translation" },
+    ],
+  });
+  expect(readCatalog({ byline }, { ...input, text, languages: ["en"] })).toBeUndefined();
+});
+
+test.each([
+  ["Uploaded by Pine", "by", "Pine", "by Pine"],
+  ["Presented By Pine", "By", "Pine", "By Pine"],
+  ["Example: By Pine", "By", "Pine", "By Pine"],
+  ["作者：青苔", "编辑", "青苔", "编辑：青苔"],
+  ["参考文献\n作者：青苔", "作者", "青苔", "作者：青苔"],
+  ["作者：青苔工作室", "作者", "青苔", "作者：青苔"],
+  ["By did:web:example.org", "By", "did:web:example.org", "By did:web:example.org"],
+  ["摄影：青苔", "摄影", "青苔", "摄影：青苔"],
+  ["By unknown", "By", "unknown", "By unknown"],
+  ["By Pine did the work", "By", "Pine", "By Pine"],
+  ["文字".repeat(CATALOG_TEXT) + "\nBy Pine", "By", "Pine", "By Pine"],
+] as const)("unverified attribution %# does not suppress keywords", (text, role, name, evidence) => {
+  const catalog = readCatalog({ byline: [{ name, role, evidence }], entries: [entry] }, { ...input, text });
+  expect(catalog).toEqual({ entries: [entry] });
+});

@@ -248,7 +248,7 @@ export function useSort(ids: readonly string[], move: ((id: string, before: stri
       swallow.current = false;
       if (!move || e.button !== 0 || lift.current) return;
       const target = e.target as Element;
-      if (target.closest(".ar-check")) return;
+      if (target.closest(".ar-check, .ar-wc-by button")) return;
       const id = idOf(target.closest("[data-block]"));
       if (id === undefined) return;
       const touch = e.pointerType !== "mouse";

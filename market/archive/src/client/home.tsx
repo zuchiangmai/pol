@@ -8,7 +8,7 @@ import type { Archive, ArcTape, Block, Chan } from "../model.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { linkParts } from "./lib/link.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf } from "./lib/routes.ts";
-import { type Doc, type Hit, type LineHit, niceTitle, poolOf, type Row, searchItems, searchLines } from "./lib/shelf.ts";
+import { type Doc, type Hit, type LineHit, niceTitle, poolOf, type Row, searchItems, searchLines, whoOf } from "./lib/shelf.ts";
 import { bars, clock as lengthOf } from "./lib/tape.ts";
 import { Pic } from "./parts.tsx";
 import type { ArchiveProps, T } from "./store.ts";
@@ -266,7 +266,7 @@ export function Results({
                   </span>
                 ) : null}
                 <span className="ar-src">
-                  {kindName(x.block.kind, t)} · <span className="ar-src-c">{x.chan.title || t("No name")}</span>
+                  {whoOf(x.block, w) || kindName(x.block.kind, t)} · <span className="ar-src-c">{x.chan.title || t("No name")}</span>
                 </span>
               </span>
               <span className="ar-mt">

@@ -11,7 +11,7 @@ export async function documentExcerpt(deck: Pick<Deck, "count" | "text">): Promi
   for (let i = 0; i < count && left > 0; i++) {
     const index = count === 1 ? 0 : Math.round((i * (deck.count - 1)) / (count - 1));
     const raw = await deck.text(index, false).catch(() => "");
-    const text = raw.replace(/\s+/gu, " ").trim();
+    const text = raw.replace(/[^\S\n]+/gu, " ").trim();
     if (!text || seen.has(text)) continue;
     seen.add(text);
     const budget = Math.max(i === 0 ? 600 : 0, Math.floor(left / (count - i)));

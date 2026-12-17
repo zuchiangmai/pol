@@ -50,6 +50,7 @@ import {
   translationLang,
 } from "@pol/app-kit";
 import { type ArticleFile, articleBytes, type LinkedArticle, readArticle } from "./article.ts";
+import { cleanName } from "./byline.ts";
 import { readCaptions } from "./captions.ts";
 import { CATALOG_TEXT, type CatalogSource, catalogLanguages } from "./catalog.ts";
 import { type CatalogTarget, catalogQueue, retryableCatalogError } from "./catalog-jobs.ts";
@@ -1336,7 +1337,7 @@ export function archiveOf(
     if (fillDisposed || !sameAccount(job) || pref.getSnapshot().tidy === false || ctx.city.now().closed !== undefined) return;
     const b = currentWorld().blocks.get(job.id);
     if (!b || b.by !== job.by || b.private || b.state !== "open" || b.waiting || b.archived) return;
-    if ((b.kind === "file" || b.kind === "link") && services.policy(job.city).on) return b;
+    if ((b.kind === "file" || b.kind === "link" || isArchiveText(b.kind) || b.kind === "image") && services.policy(job.city).on) return b;
   };
   const catalogJobs = catalogQueue({
     data: ctx.data,
@@ -1350,26 +1351,53 @@ export function archiveOf(
     async run(job) {
       const initial = catalogTarget(job);
       if (!initial) return;
+      if (initial.kind === "image") {
+        const photo = job.input.photo;
+        if (!photo) return;
+        const names = [...new Set(photo.names.map(cleanName).filter(Boolean))];
+        const byline = names.map((name) => ({ name, roleName: "摄影" }));
+        const keywords = [...new Set(photo.keywords.map((s) => s.trim()).filter(Boolean))];
+        if (!byline.length && !keywords.length) return;
+        await writeEdit(initial.ref, (was) => {
+          const current = catalogTarget(job);
+          if (!current || was.catalog) return;
+          const apply = byline.length && !current.creator && !current.creditText;
+          if (!apply && !keywords.length) return;
+          return { ...was, catalog: { entries: [], ...(apply ? { byline } : {}), ...(keywords.length ? { keywords } : {}) } };
+        });
+        return;
+      }
       const retry = initial.kind === "link" && !initial.catalog ? await fillCard(job.id).catch(() => undefined) : undefined;
       const b = catalogTarget(job);
-      if (!b || (b.kind !== "file" && b.kind !== "link")) return;
-      const text = b.kind === "file" ? job.input.text : [b.desc, b.cachedText || b.body].filter(Boolean).join("\n").slice(0, CATALOG_TEXT);
+      if (!b || (b.kind !== "file" && b.kind !== "link" && !isArchiveText(b.kind))) return;
+      const text =
+        b.kind === "file"
+          ? job.input.text
+          : isArchiveText(b.kind)
+            ? b.body.slice(0, CATALOG_TEXT)
+            : [b.cachedText || b.body, b.desc].filter(Boolean).join("\n").slice(0, CATALOG_TEXT);
       if (!text?.trim()) {
         if (retry) throw retry;
         return;
       }
-      const source: CatalogSource = { kind: b.kind, title: b.title, lang: job.input.lang, text };
+      const source: CatalogSource = {
+        kind: b.kind === "file" || b.kind === "link" ? b.kind : "text",
+        title: b.title,
+        lang: job.input.lang,
+        text,
+      };
       const first = b.catalog ?? (await services.catalog(source));
       if (!first || !catalogTarget(job)) return;
       const languages = catalogLanguages(source.lang).filter((lang) => !first.entries.some((entry) => entry.lang === lang));
       if (b.catalog && (!languages.length || first.entries.length >= 4)) return;
       let incomplete: Error | undefined;
-      const more = languages.length
-        ? await services.catalog({ ...source, languages }).catch((error) => {
-            if (retryableCatalogError(error)) incomplete = error;
-            return undefined;
-          })
-        : undefined;
+      const more =
+        languages.length && first.entries.length
+          ? await services.catalog({ ...source, languages }).catch((error) => {
+              if (retryableCatalogError(error)) incomplete = error;
+              return undefined;
+            })
+          : undefined;
       const added = more?.entries.filter((entry) => languages.includes(entry.lang)) ?? [];
       if (b.catalog && !added.length) {
         if (incomplete) throw incomplete;
@@ -1379,7 +1407,7 @@ export function archiveOf(
       if (!catalogTarget(job)) return;
       await writeEdit(b.ref, (was) => {
         const current = catalogTarget(job);
-        if (!current) return;
+        if (!current || ((isArchiveText(current.kind) || current.kind === "link") && current.body !== b.body)) return;
         if (was.catalog) {
           const existing = was.catalog.entries;
           const fresh = added.filter((entry) => !existing.some((other) => entry.lang === other.lang));
@@ -1391,7 +1419,11 @@ export function archiveOf(
         return {
           ...was,
           ...(rename && catalog.title ? { title: catalog.title } : {}),
-          catalog: rename ? catalog : { entries: catalog.entries },
+          catalog: {
+            entries: catalog.entries,
+            ...(rename && catalog.title ? { title: catalog.title } : {}),
+            ...(!current.creator && !current.creditText && catalog.byline?.length ? { byline: catalog.byline } : {}),
+          },
         };
       });
       if (incomplete) throw incomplete;
@@ -1885,9 +1917,19 @@ export function archiveOf(
           }).catch(() => undefined);
         }
       }
-      if (it.tidy && !priv && (it.kind === "file" || it.kind === "link") && services.policy(to()).on) {
+      if (
+        it.tidy &&
+        !priv &&
+        (it.kind === "file" || it.kind === "link" || isArchiveText(it.kind) || (it.kind === "image" && it.tidy.photo)) &&
+        services.policy(to()).on
+      ) {
         await preferencesReady;
-        const input = clean({ lang: it.tidy.lang, text: it.kind === "file" ? it.tidy.text : undefined, keepTitle: it.tidy.keepTitle });
+        const input = clean({
+          lang: it.tidy.lang,
+          text: it.kind === "file" ? it.tidy.text : undefined,
+          keepTitle: it.tidy.keepTitle,
+          photo: it.kind === "image" ? it.tidy.photo : undefined,
+        });
         const job = { id, city: to(), by: me(), title: currentWorld().blocks.get(id)?.title ?? "", input };
         if (catalogTarget(job)) await catalogJobs.add(job);
       }
@@ -2173,6 +2215,21 @@ export function archiveOf(
         return;
       }
       if (b.by !== me() && !(key === "title" && mayRename(world, b, me()))) throw new Error(NO.edit);
+      if (key === "keywords") {
+        if (
+          !b.catalog ||
+          b.private ||
+          b.archived ||
+          b.state !== "open" ||
+          !Array.isArray(value) ||
+          value.length > 8 ||
+          value.some((v) => typeof v !== "string" || v.length > 60 || !v.trim())
+        )
+          throw new Error(NO.edit);
+        const keywords = [...new Set(value.map((v) => String(v).trim()))];
+        await writeEdit(b.ref, (was) => (was.catalog ? { ...was, catalog: { ...was.catalog, keywords } } : undefined));
+        return;
+      }
       if (typeof value !== "string" || (key !== "title" && key !== "body")) return;
       if (key === "body" && value.length > ARCHIVE_TEXT_LIMIT) throw new Error("This text is too long. Shorten it and try again.");
       let next = key === "title" ? value.trim().slice(0, 120) : value;

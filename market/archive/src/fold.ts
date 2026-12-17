@@ -5,12 +5,14 @@ import {
   archiveCreditsOf,
   archiveCreditUpdates,
   type CityView,
+  catalogCredits,
   compareCid,
   defaultVenueReelTitle,
   type FileMaterial,
   formatLiveReportSummary,
   type Happening,
   type Item,
+  isArchiveText,
   isManuscript,
   type LivePackFile,
   type LiveReport,
@@ -923,7 +925,10 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       b.body = e.body.body;
       delete b.incomplete;
     }
-    if (e.body.catalog && (b.kind === "file" || b.kind === "link")) b.catalog = e.body.catalog;
+    if (e.body.catalog && !b.private && (b.kind === "file" || b.kind === "link" || b.kind === "image" || isArchiveText(b.kind))) {
+      b.catalog = e.body.catalog;
+      Object.assign(b, catalogCredits(b, b.catalog));
+    }
     if (b.kind === "file" && b.files?.[0] && presentationFile(b.files[0]) === "pptx" && e.body.pics?.length) {
       const pages = e.body.pics.slice(0, Math.min(PREVIEW_PAGES, b.pages ?? 0));
       if (pages.length && pages.every(isSlidePreview)) {
@@ -1156,6 +1161,10 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       if (!update) continue;
       delete b.creator;
       delete b.creditText;
+      if (b.catalog?.byline) {
+        const { byline: _byline, ...catalog } = b.catalog;
+        b.catalog = catalog;
+      }
       Object.assign(b, update.credits);
       b.revision = sha256(`${b.revision}:${update.cid}`);
     }

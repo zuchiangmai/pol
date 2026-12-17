@@ -27,6 +27,21 @@ export function archiveCreditsOf(body: unknown): CreatorCredits {
   return { ...(creator ? { creator } : {}), ...(creditText ? { creditText } : {}) };
 }
 
+const ArchiveKeywordList = s.array(s.text(60), 8);
+export const ArchiveCatalog = s.object({
+  title: s.optional(s.text(120)),
+  byline: s.optional(s.array(s.object({ name: s.text(160), roleName: s.text(60) }), 8)),
+  keywords: s.optional(ArchiveKeywordList),
+  entries: s.array(s.object({ lang: s.text(35), title: s.text(120), summary: s.text(400), keywords: ArchiveKeywordList }), 4),
+});
+export type ArchiveCatalog = Infer<typeof ArchiveCatalog>;
+
+export function catalogCredits(credits: CreatorCredits, catalog?: ArchiveCatalog): CreatorCredits {
+  if (credits.creator || credits.creditText || !catalog?.byline?.length) return credits;
+  const unique = new Map(catalog.byline.map(({ name, roleName }) => [JSON.stringify([name, roleName]), { name, roleName }]));
+  return { creator: [...unique.values()] };
+}
+
 export function archiveCreatorKey(source: string, article = false): string {
   return `creator:${article ? "article:" : ""}${toHex(sha256(utf8(source)))}`;
 }

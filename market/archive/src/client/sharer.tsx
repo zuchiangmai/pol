@@ -116,6 +116,7 @@ export function MaterialCredits({
           }
         >
           <CreatorEditor
+            editRoles
             value={draft}
             onChange={setDraft}
             disabled={busy}

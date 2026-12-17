@@ -191,6 +191,7 @@ export function SpaceSwitch({ tabs, t }: { readonly tabs: SpaceTabs; readonly t:
 export function SpacePage({
   w,
   loading = false,
+  openCreator,
   who,
   tabs,
   event = "",
@@ -211,6 +212,7 @@ export function SpacePage({
 }: {
   readonly w: Archive;
   readonly loading?: boolean;
+  readonly openCreator: (did: string | undefined, label: string) => void;
   readonly who: string | null;
   readonly tabs: SpaceTabs | null;
   readonly event?: string;
@@ -601,7 +603,9 @@ export function SpacePage({
               </div>
               <Wall
                 w={w}
+                names={names}
                 cells={shown}
+                openCreator={openCreator}
                 tapes={w.tapes}
                 reports={w.reports}
                 pick={sel ? select.pick : undefined}

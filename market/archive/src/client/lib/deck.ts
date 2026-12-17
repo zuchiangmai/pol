@@ -214,9 +214,9 @@ function slideDoc(slide: El | undefined, size: El | undefined, scale = 1): strin
   );
 }
 
-function plain(html: unknown): string {
+function plain(html: unknown, lines: boolean): string {
   return String(html || "")
-    .replace(/<br\s*\/?>|<\/(p|div|li|tr)>/gi, " ")
+    .replace(/<br\s*\/?>|<\/(p|div|li|tr)>/gi, lines ? "\n" : " ")
     .replace(/<[^>]*>/g, " ")
     .replace(/&nbsp;/g, " ")
     .replace(/&lt;/g, "<")
@@ -224,24 +224,28 @@ function plain(html: unknown): string {
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ")
+    .replace(lines ? /[^\S\n]+/g : /\s+/g, " ")
     .trim();
 }
 function slideText(slide: El | undefined, includeNotes: boolean): string {
   const out: string[] = [];
   const walk = (e: El | undefined, depth = 0): void => {
     if (!e || typeof e !== "object" || depth > 8) return;
-    if (typeof e.content === "string") out.push(plain(e.content));
+    if (typeof e.content === "string") out.push(plain(e.content, !includeNotes));
     if (Array.isArray(e.data)) {
       const dataRows: readonly unknown[] = e.data;
       for (const row of dataRows)
-        for (const c of Array.isArray(row) ? (row as El[]) : []) if (c && typeof c.text === "string") out.push(plain(c.text));
+        for (const c of Array.isArray(row) ? (row as El[]) : [])
+          if (c && typeof c.text === "string") out.push(plain(c.text, !includeNotes));
     }
     if (Array.isArray(e.elements)) for (const x of e.elements as El[]) walk(x, depth + 1);
   };
   for (const e of [...((slide?.layoutElements as El[] | undefined) || []), ...((slide?.elements as El[] | undefined) || [])]) walk(e);
-  if (includeNotes && slide?.note) out.push(plain(slide.note));
-  return out.filter(Boolean).join(" ").slice(0, 20000);
+  if (includeNotes && slide?.note) out.push(plain(slide.note, false));
+  return out
+    .filter(Boolean)
+    .join(includeNotes ? " " : "\n")
+    .slice(0, 20000);
 }
 
 export async function openDeck(bytes: Uint8Array, type: string): Promise<Deck> {
@@ -340,9 +344,9 @@ async function openPdf(bytes: Uint8Array): Promise<Deck> {
         bitmap.close();
       }
     },
-    async text(i) {
+    async text(i, includeNotes = true) {
       try {
-        const a = await ask((id) => ({ id, op: "text", page: i }));
+        const a = await ask((id) => ({ id, op: "text", page: i, lines: !includeNotes }));
         return a.kind === "text" ? a.text : "";
       } catch {
         return "";

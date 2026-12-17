@@ -1222,6 +1222,7 @@ test("SpacePage items view shows deck kind filter and dual-pane calendar event p
   const pickEvent = vi.fn();
   const box = mount(
     <SpacePage
+      openCreator={vi.fn()}
       w={WORLD}
       who={null}
       tabs={null}
@@ -1297,6 +1298,7 @@ test("the event calendar opens on the month of the latest event with material, n
     };
     const box = mount(
       <SpacePage
+        openCreator={vi.fn()}
         w={w}
         who={null}
         tabs={null}

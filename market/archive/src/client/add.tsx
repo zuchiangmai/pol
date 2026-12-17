@@ -145,7 +145,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
   const [priv, setPriv] = useState(false);
   const [override, setOverride] = useState<boolean>();
   const tidyOn = override ?? tidy?.on ?? false;
-  const canTidy = (item: IntakeItem) => item.kind === "link" || item.kind === "file";
+  const canTidy = (item: IntakeItem) => item.kind === "link" || item.kind === "file" || item.kind === "image" || isArchiveText(item.kind);
   const [credits, setCredits] = useState<CreatorCredits | null>(null);
   const [over, setOver] = useState(false);
   const [run, setRun] = useState<Run | null>(null);

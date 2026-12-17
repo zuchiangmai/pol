@@ -1372,7 +1372,8 @@ test("wall cards and item details omit uploaders while showing explicit creators
   expect(linkMeta).not.toContain("阿达");
   expect(linkMeta).toBe("昨天");
   const textMeta = wall.querySelector(`[data-block="${data.TEXT}"] .ar-wc-by`)?.textContent ?? "";
-  expect(textMeta).toContain("Studio");
+  expect(textMeta).toBe("Studio");
+  expect(wall.querySelector(`[data-block="${data.TEXT}"] .ar-wc-by a`)).toBeNull();
   expect(textMeta).not.toContain("Desk");
   await unmount();
 
@@ -1384,6 +1385,52 @@ test("wall cards and item details omit uploaders while showing explicit creators
   const detailCanEdit = await drawWith(`c/${data.TOPIC}/b/${data.NOTE}`, data.NOTE, { sharer: null });
   expect(rowOf(detailCanEdit, "创作者")?.querySelector(".ar-sharer-none")?.textContent).toBe("未指定");
   expect(rowOf(detailCanEdit, "上传者")).toBeUndefined();
+});
+
+test("wall credits open an explicit creator’s works or search a plain byline without intercepting selection", async () => {
+  const went: string[] = [];
+  const did = "did:web:author.example";
+  const box = await drawWith(
+    `c/${data.EVENT}`,
+    data.TEXT,
+    {
+      creator: [{ did, name: "Author", roleName: "Photographer" }, { name: "Studio" }],
+      sharer: { who: "Desk" },
+    },
+    [],
+    {
+      go: (to: string) => void went.push(to),
+      useNames: hookOf(cell({ of: data.nameOf, handle: (id: string) => (id === did ? "writer" : undefined) })),
+    },
+  );
+  const card = `[data-block="${data.TEXT}"]`;
+  const byline = box.querySelector(`${card} .ar-wc-by`);
+  expect(byline?.textContent).toBe("Author、Studio");
+  expect(byline?.querySelectorAll("button")).toHaveLength(2);
+  expect(byline?.closest(".ar-pick")).toBeNull();
+  await act(async () => click(box, `${card} .ar-wc-by button:last-child`));
+  expect(went.pop()).toBe("/archive");
+  await moveTo("");
+  const input = box.querySelector<HTMLInputElement>(".ar-search input");
+  if (!input) throw new Error("No search");
+  expect(input.value).toBe("Studio");
+  expect(box.querySelector(".ar-hit .ar-sn")?.textContent).toBe("Studio");
+  expect(box.querySelector(".ar-hit .ar-src")?.textContent).toContain("Author");
+  await act(async () => type(input, "photographer"));
+  await settle();
+  expect(box.querySelector(".ar-hit .ar-sn")?.textContent).toBe("Photographer");
+  await act(async () => type(input, "Desk"));
+  await settle();
+  expect(box.querySelector(".ar-hit")).toBeNull();
+  await moveTo(`c/${data.EVENT}`);
+  await act(async () => click(box, `${card} .ar-wc-by button`));
+  expect(went.pop()).toBe("/archive/u/@writer");
+  await moveTo("u/@writer");
+  expect(wallOf(box)).toEqual([data.TEXT]);
+  await moveTo(`c/${data.EVENT}`);
+  await act(async () => click(box, `${card} .ar-check`));
+  expect(box.querySelector(`${card} a`)).toBeNull();
+  expect(box.querySelector(`${card} button.ar-pick .ar-wc-by`)?.textContent).toContain("Author");
 });
 
 test("an explicit creator links to Garden and a correction can remove it without showing the uploader", async () => {
@@ -1407,6 +1454,77 @@ test("an explicit creator links to Garden and a correction can remove it without
   expect(asked.some((call) => call[0] === "edit")).toBe(false);
 });
 
+test.each(["Camera operator", ""])("editing a credit role to '%s' preserves every other credit field", async (roleName) => {
+  const asked: unknown[][] = [];
+  const person = { name: "Author", did: "did:web:author.example" };
+  const studio = { name: "Studio", roleName: "Production" };
+  const box = await drawWith(
+    `c/${data.EVENT}/b/${data.TEXT}`,
+    data.TEXT,
+    {
+      creator: [{ ...person, roleName: "Director" }, studio],
+      creditText: "With thanks",
+    },
+    asked,
+  );
+  expect(rowOf(box, "创作者")?.textContent).toContain("Director");
+  await act(async () => click(box, ".ar-sharer-e"));
+  const input = document.querySelector<HTMLInputElement>('.ui-credit-name input[aria-label="Author 的角色"]');
+  if (!input) throw new Error("Missing creator role");
+  expect(input.value).toBe("Director");
+  await act(async () => type(input, roleName));
+  expect(document.querySelector(".ui-credit-name input")).toBe(input);
+  await act(async () => click(document.body, '.ar-sheet-acts button[data-variant="primary"]'));
+  expect(asked.find((call) => call[0] === "setCredits")).toEqual([
+    "setCredits",
+    data.TEXT,
+    {
+      creator: [roleName ? { ...person, roleName } : person, studio],
+      creditText: "With thanks",
+    },
+    undefined,
+  ]);
+});
+
+test("photo tags without summaries are editable only by their owner and clearing tags is explicit", async () => {
+  const asked: unknown[][] = [];
+  const catalog = { entries: [], keywords: ["Landscape", "Night"] };
+  const box = await drawWith(`c/${data.EVENT}/b/${data.TEXT}`, data.TEXT, { catalog }, asked);
+  expect(box.querySelector(".ar-catalog h3")).toBeNull();
+  expect(box.querySelectorAll(".ar-catalog li")).toHaveLength(2);
+  await act(async () => click(box, ".ar-catalog .ar-sharer-e"));
+  const field = box.querySelector<HTMLTextAreaElement>(".ar-catalog textarea");
+  if (!field) throw new Error("Missing tags");
+  expect(field.value).toBe("Landscape\nNight");
+  const save = () => click(box, '.ar-catalog button[data-variant="primary"]');
+  for (const tooMuch of ["x".repeat(61), "1\n2\n3\n4\n5\n6\n7\n8\n9"]) {
+    await act(async () => type(field, tooMuch));
+    await act(async () => save());
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(asked.some(([k]) => k === "edit")).toBe(false);
+  }
+  await act(async () => type(field, " Forest \nforest\n Night "));
+  await act(async () => save());
+  expect(asked.find(([k]) => k === "edit")).toEqual(["edit", "b", data.TEXT, "keywords", ["Forest", "Night"]]);
+  await act(async () => click(box, ".ar-catalog .ar-sharer-e"));
+  const again = box.querySelector<HTMLTextAreaElement>(".ar-catalog textarea");
+  if (!again) throw new Error("Missing tags");
+  await act(async () => type(again, ""));
+  await act(async () => save());
+  expect(asked.filter(([k]) => k === "edit").at(-1)).toEqual(["edit", "b", data.TEXT, "keywords", []]);
+  await unmount();
+  const visitor = await drawWith(`c/${data.EVENT}/b/${data.LINK}`, data.LINK, { catalog });
+  expect(visitor.querySelector(".ar-catalog li button")?.textContent).toBe("Landscape");
+  expect(visitor.querySelector(".ar-catalog .ar-sharer-e")).toBeNull();
+});
+
+test("cleared keywords stay hidden on all summary languages", async () => {
+  const catalog = { entries: [{ lang: "en", title: "Title", summary: "Summary", keywords: ["Discarded"] }], keywords: [] };
+  const box = await drawWith(`c/${data.EVENT}/b/${data.LINK}`, data.LINK, { catalog });
+  expect(box.querySelector(".ar-catalog p")?.textContent).toBe("Summary");
+  expect(box.querySelector(".ar-catalog li")).toBeNull();
+});
+
 test("a document has one localized summary, selectable keywords and a cross-language search match on the personal shelf", async () => {
   const catalog = {
     title: "讲稿",
@@ -1415,7 +1533,8 @@ test("a document has one localized summary, selectable keywords and a cross-lang
       { lang: "en", title: "Slides", summary: "The slides explore regular sleep.", keywords: ["peripheral clocks", "rhythm"] },
     ],
   };
-  const box = await drawWith(`c/${data.EVENT}/b/${data.DOC}`, data.DOC, { catalog });
+  const went: string[] = [];
+  const box = await drawWith(`c/${data.EVENT}/b/${data.DOC}`, data.DOC, { catalog }, [], { go: (to: string) => void went.push(to) });
   expect(box.querySelector(".ar-catalog p")?.textContent).toBe("这份讲稿介绍睡眠规律。");
   expect(box.querySelector(".ar-catalog strong")).toBeNull();
   const language = box.querySelector<HTMLSelectElement>(".ar-catalog select");
@@ -1427,8 +1546,13 @@ test("a document has one localized summary, selectable keywords and a cross-lang
   expect(box.querySelector(".ar-catalog p")?.textContent).toBe("The slides explore regular sleep.");
   expect(box.querySelector(".ar-catalog li")?.textContent).toBe("peripheral clocks");
   expect(box.querySelector(".ar-btitle")?.textContent).toBe("讲稿");
+  await act(async () => click(box, ".ar-catalog li button"));
+  expect(went).toEqual(["/archive"]);
+  await moveTo("");
+  expect(box.querySelector<HTMLInputElement>(".ar-search input")?.value).toBe("peripheral clocks");
+  expect(box.querySelector(".ar-hit .ar-sn")?.textContent).toBe("peripheral clocks");
   await moveTo(`c/${data.EVENT}`);
-  expect(box.querySelector(".ar-wc-summary")?.textContent).toBe("这份讲稿介绍睡眠规律。");
+  expect(box.querySelector(`[data-block="${data.DOC}"] .ar-wc-summary`)).toBeNull();
   await moveTo(`u/${data.ME}`);
   const search = box.querySelector<HTMLInputElement>(".ar-search input");
   if (!search) throw new Error("Missing search field");
