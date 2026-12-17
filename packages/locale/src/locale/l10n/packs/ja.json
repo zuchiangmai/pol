@@ -4508,7 +4508,6 @@
   "1tcrjm0sx22": "FID（オプション）"
  },
  "pol-shell": {
-  "1xlqwmp2hc9": "polを起動できませんでした：{why}",
   "0nyio1v4tkt": "公開",
   "26fzmqbvcsn": "この都市",
   "1nweieqtx88": "未送信",
@@ -4559,8 +4558,7 @@
   "1vqahwl46po": "拒否されました",
   "0r84nbfsrar": "このアプリにはページがありません。",
   "17bluba36qj": "このアプリはインストールされていません。",
-  "0xc3fqzc26t": "公開",
-  "23ohbgf4azg": "polを起動できませんでした：{why}"
+  "0xc3fqzc26t": "公開"
  },
  "pol-passport": {
   "26fzmqbvcsn": "この都市",

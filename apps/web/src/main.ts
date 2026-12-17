@@ -2,14 +2,13 @@ import { type App, boot } from "@pol/boot";
 import { cachedCityLabel, isHealthStandalonePath } from "@pol/bundle-page";
 import { healthModules } from "@pol/bundle-page/health-modules";
 import { setBootProgress } from "@pol/landing";
-import { domain } from "@pol/locale/words";
+import { lang } from "@pol/locale/words";
 import { profiles } from "@pol/profiles";
-import { createStaleChunkRecovery, keepFresh } from "@pol/ui/fresh";
+import { BootModuleError, createStaleChunkRecovery, isDynamicImportError, keepFresh, requireBootModule } from "@pol/ui/fresh";
 import type { Named, Running } from "@pol/ui-city/start";
 import type { Context } from "cordis";
 import { CITY, CITY_INDEX, DEV, DIRECTORY, HOST } from "./config.ts";
 
-const tShell = domain("pol-shell");
 const standaloneHealth = isHealthStandalonePath(location.pathname);
 
 setBootProgress(0.1);
@@ -36,12 +35,17 @@ const registerSw = (sendIdle = true): void => {
     .catch(() => undefined);
 };
 
-const failed = (err: unknown): never => {
+const failed = (err: unknown): void => {
+  const missing = err instanceof BootModuleError;
+  const loading = isDynamicImportError(err);
+  const kind = missing || loading ? "files" : "unknown";
+  const stage = missing ? err.stage : loading ? "modules" : "startup";
+  const cause = missing && err.cause instanceof Error ? err.cause : err;
+  const name = cause instanceof Error ? cause.name : "Error";
+  window.dispatchEvent(new CustomEvent("pol:boot-error", { detail: { kind, stage, name, lang: lang() } }));
   setBootProgress("failed");
   registerSw(!standaloneHealth);
-  const main = document.getElementById("app");
-  if (main) main.textContent = tShell("pol couldn’t start: {why}", { why: err instanceof Error ? err.message : String(err) });
-  throw err;
+  if (DEV) console.error("Pol startup", err);
 };
 const buildCommit = typeof __POL_COMMIT__ === "string" ? __POL_COMMIT__ : "";
 const isCurrentRelease = async (): Promise<boolean> => {
@@ -173,13 +177,23 @@ const bootCityPage = async (): Promise<App> => {
     { default: shippedCatalog },
   ] = await staleChunks.guard(() =>
     Promise.all([
-      import("@pol/bundle-device/modules"),
-      import("@pol/bundle-page/modules"),
-      import("@pol/ui-city"),
-      import("@pol/ui-city/start"),
-      import("@pol/ui-identity/start"),
-      import("@pol/ui-layout/place"),
-      import("virtual:pol-shipped"),
+      requireBootModule(import("@pol/bundle-device/modules"), "city-kernel", "deviceModules", "workshopPageModules"),
+      requireBootModule(import("@pol/bundle-page/modules"), "city-kernel", "pageModules"),
+      requireBootModule(import("@pol/ui-city"), "city-shell", "CITY_KEPT"),
+      requireBootModule(import("@pol/ui-city/start"), "city-shell", "bootCity"),
+      requireBootModule(
+        import("@pol/ui-identity/start"),
+        "city-shell",
+        "accountScope",
+        "activeAccount",
+        "DEVICE_DATA",
+        "markQuietBoot",
+        "readBootAccount",
+        "readPodAnchor",
+        "writeKeyringHint",
+      ),
+      requireBootModule(import("@pol/ui-layout/place"), "boot-shell", "shownCity"),
+      requireBootModule(import("virtual:pol-shipped"), "city-kernel", "default"),
     ]),
   );
   quietBoot = markQuietBoot;

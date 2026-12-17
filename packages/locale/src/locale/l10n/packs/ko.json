@@ -4509,7 +4509,6 @@
   "1tcrjm0sx22": "FID(선택 사항)"
  },
  "pol-shell": {
-  "1xlqwmp2hc9": "pol을 시작할 수 없습니다: {why}",
   "0nyio1v4tkt": "게시",
   "26fzmqbvcsn": "이 도시",
   "1nweieqtx88": "전송 안 됨",
@@ -4560,8 +4559,7 @@
   "1vqahwl46po": "거부됨",
   "0r84nbfsrar": "이 앱에는 페이지가 없습니다.",
   "17bluba36qj": "이 앱은 설치되어 있지 않습니다.",
-  "0xc3fqzc26t": "게시",
-  "23ohbgf4azg": "pol을 시작할 수 없습니다: {why}"
+  "0xc3fqzc26t": "게시"
  },
  "pol-passport": {
   "26fzmqbvcsn": "이 도시",

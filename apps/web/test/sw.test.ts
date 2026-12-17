@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { expect, test } from "vitest";
@@ -1382,4 +1383,141 @@ test("personal /@handle and route preview pages keep their own head, never poiso
 
   offline = true;
   expect(await navigate("/@ivanmorgunov")).toBe(cityShell);
+});
+
+const bootScript = "/assets/city-shell-B7fNR51Y.js";
+const bootStyle = "/assets/boot-shell-ZZzz1234.css";
+const goodScript = "export const ready = true;";
+const scriptHash = `sha256-${createHash("sha256").update(goodScript).digest("base64")}`;
+
+function bootWorker() {
+  const origin = "https://test.invalid";
+  const listeners = new Map<string, (event: unknown) => void>();
+  const assets = { [bootScript]: scriptHash, [bootStyle]: "sha256-style" };
+  const stored = new Map<string, Response>();
+  const fetched: { path: string; integrity: string; cache: RequestCache }[] = [];
+  const network = new Map<string, Response | string>();
+  class LocalRequest extends Request {
+    constructor(url: string, init?: RequestInit) {
+      super(new URL(url, origin), init);
+    }
+  }
+  const pathOf = (req: Request | string) => new URL(typeof req === "string" ? req : req.url, origin).pathname;
+  const fetch = async (input: Request | string, init?: RequestInit) => {
+    const path = pathOf(input);
+    if (path === "/precache.json") return Response.json(Object.keys(assets));
+    if (path === "/") return Response.error();
+    const req = new Request(typeof input === "string" ? new URL(input, origin) : input, init);
+    fetched.push({ path, integrity: req.integrity, cache: req.cache });
+    const res = network.get(path);
+    if (typeof res === "string") return globalThis.fetch(`data:text/javascript,${encodeURIComponent(res)}`, { integrity: req.integrity });
+    if (!res) throw new Error("offline");
+    return res.clone();
+  };
+  const cache = {
+    add: async (req: Request) => stored.set(pathOf(req), await fetch(req)),
+    match: async (req: Request) => stored.get(pathOf(req))?.clone(),
+    put: async (req: Request, res: Response) => stored.set(pathOf(req), res),
+    keys: async () => [...stored.keys()].map((path) => new LocalRequest(path)),
+    delete: async (req: Request) => stored.delete(pathOf(req)),
+  };
+  const self = {
+    __POL_BOOT_ASSETS__: assets,
+    location: { origin },
+    skipWaiting: async () => {},
+    addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
+  };
+  const caches = {
+    open: async (name: string) => {
+      expect(name).toBe("pol-page-v1");
+      return cache;
+    },
+  };
+  runInNewContext(SOURCE, { self, caches, fetch, Request: LocalRequest, Response, URL, setTimeout, clearTimeout });
+  const install = () => {
+    let done: Promise<unknown> | undefined;
+    listeners.get("install")?.({ waitUntil: (p: Promise<unknown>) => (done = p) });
+    return done;
+  };
+  const load = (path: string) => {
+    let response: Promise<Response> | undefined;
+    listeners.get("fetch")?.({
+      request: new LocalRequest(path),
+      respondWith: (p: Promise<Response>) => (response = p),
+      waitUntil: () => {},
+    });
+    return response;
+  };
+  return { fetched, stored, network, install, load };
+}
+
+const bootJs = (body: string) => new Response(body, { headers: { "Content-Type": "application/javascript; charset=utf-8" } });
+
+test("a damaged cached city script is replaced without touching any other file and works offline thereafter", async () => {
+  const { stored, network, load, fetched } = bootWorker();
+  const media = new Response("test data");
+  stored.set("/media/picture", media);
+  stored.set(bootScript, bootJs(""));
+  network.set(bootScript, goodScript);
+  expect(await (await load(bootScript))?.text()).toBe(goodScript);
+  expect(fetched).toEqual([{ path: bootScript, integrity: scriptHash, cache: "reload" }]);
+  network.clear();
+  expect(await (await load(bootScript))?.text()).toBe(goodScript);
+  expect(fetched).toHaveLength(1);
+  expect(stored.get("/media/picture")).toBe(media);
+});
+
+test("boot precache checks integrity, rejects empty scripts and keeps good styles offline", async () => {
+  const { stored, network, load, install, fetched } = bootWorker();
+  network.set(bootScript, bootJs(""));
+  network.set(bootStyle, new Response("body{}", { headers: { "Content-Type": "text/css" } }));
+  await install();
+  expect(stored.has(bootScript)).toBe(false);
+  expect(fetched).toContainEqual({ path: bootStyle, integrity: "sha256-style", cache: "default" });
+  network.clear();
+  expect(await (await load(bootStyle))?.text()).toBe("body{}");
+});
+
+test.each([
+  ["empty", bootJs("")],
+  ["portal", new Response("<html>", { headers: { "Content-Type": "text/html" } })],
+  ["partial", new Response("export", { status: 206, headers: { "Content-Type": "text/javascript" } })],
+  ["no content", new Response(null, { status: 204 })],
+  [
+    "compressed empty",
+    new Response("", { headers: { "Content-Type": "text/javascript", "Content-Encoding": "gzip", "Content-Length": "20" } }),
+  ],
+] as const)("boot response (%s) is not served as working JavaScript or saved", async (_, invalid) => {
+  const { stored, network, load, fetched } = bootWorker();
+  network.set(bootScript, invalid);
+  expect((await load(bootScript))?.ok).toBe(false);
+  expect(stored.has(bootScript)).toBe(false);
+  expect(fetched).toEqual([{ path: bootScript, integrity: scriptHash, cache: "default" }]);
+});
+
+test("a repair probe reaches the network without going through the worker cache", () => {
+  const { stored, load } = bootWorker();
+  stored.set(bootScript, bootJs("export const stale = true;"));
+  expect(load(`${bootScript}?pol-boot-repair=1`)).toBeUndefined();
+});
+
+test("a nonempty wrong build fails native integrity checking and the next load can succeed", async () => {
+  const { stored, network, load } = bootWorker();
+  network.set(bootScript, "export const wrongBuild = true;");
+  await expect(load(bootScript)).rejects.toThrow();
+  expect(stored.has(bootScript)).toBe(false);
+  network.set(bootScript, goodScript);
+  const [a, b] = await Promise.all([load(bootScript), load(bootScript)]);
+  expect(await a?.text()).toBe(goodScript);
+  expect(await b?.text()).toBe(goodScript);
+});
+
+test("offline or failed repair leaves the cache untouched", async () => {
+  const { stored, network, load } = bootWorker();
+  const bad = new Response("<html>", { headers: { "Content-Type": "text/html" } });
+  stored.set(bootScript, bad);
+  await expect(load(bootScript)).rejects.toThrow("offline");
+  network.set(bootScript, bootJs(""));
+  expect((await load(bootScript))?.ok).toBe(false);
+  expect(stored.get(bootScript)).toBe(bad);
 });

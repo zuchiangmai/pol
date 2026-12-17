@@ -4508,7 +4508,6 @@
   "1tcrjm0sx22": "FID (tùy chọn)"
  },
  "pol-shell": {
-  "1xlqwmp2hc9": "Không thể khởi động pol: {why}",
   "0nyio1v4tkt": "Xuất bản",
   "26fzmqbvcsn": "Thành phố này",
   "1nweieqtx88": "Chưa gửi",
@@ -4559,8 +4558,7 @@
   "1vqahwl46po": "Bị từ chối",
   "0r84nbfsrar": "Ứng dụng này không có trang.",
   "17bluba36qj": "Ứng dụng này chưa được cài đặt.",
-  "0xc3fqzc26t": "Xuất bản",
-  "23ohbgf4azg": "Không thể khởi động pol: {why}"
+  "0xc3fqzc26t": "Xuất bản"
  },
  "pol-passport": {
   "26fzmqbvcsn": "Thành phố này",

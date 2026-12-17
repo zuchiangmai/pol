@@ -11,11 +11,47 @@ const NAVIGATION_KEEP_DELAY_MS = 1200;
 const REFRESH_SHELL_MS = 10000;
 const inflightFiles = new Map();
 
+async function usableBootFile(path, res) {
+  if (res.status !== 200 || res.redirected || !res.body) return false;
+  const type = res.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (path.endsWith(".css") ? type !== "text/css" : !/^(text|application)\/(java|ecma)script$/.test(type)) return false;
+  const size = res.headers.get("content-length");
+  if (size !== null && !res.headers.has("content-encoding")) return Number(size) > 0;
+  const reader = res.clone().body.getReader();
+  try {
+    const first = await reader.read();
+    return !first.done && first.value.byteLength > 0;
+  } catch {
+    return false;
+  } finally {
+    void reader.cancel().catch(() => undefined);
+  }
+}
+
+function loadBootFile(cache, request, path, integrity, replace = false) {
+  const active = inflightFiles.get(request.url);
+  if (active) return active;
+  const pending = fetch(request, { integrity, ...(replace ? { cache: "reload" } : {}) })
+    .then(async (res) => {
+      if (!(await usableBootFile(path, res))) return Response.error();
+      await cache.put(request, res.clone()).catch(() => undefined);
+      return res;
+    })
+    .finally(() => inflightFiles.delete(request.url));
+  inflightFiles.set(request.url, pending);
+  return pending;
+}
+
 async function addInBatches(cache, paths, concurrency = PRECACHE_CONCURRENCY) {
   let index = 0;
   const worker = async () => {
     while (index < paths.length) {
       const path = paths[index++];
+      const integrity = self.__POL_BOOT_ASSETS__?.[path];
+      if (integrity) {
+        await loadBootFile(cache, new Request(path), path, integrity).catch(() => undefined);
+        continue;
+      }
       const href = new URL(path, self.location.origin).href;
       const active = inflightFiles.get(href);
       if (active) {
@@ -341,6 +377,12 @@ async function file(event) {
   const cache = await caches.open(KEPT);
   const url = new URL(event.request.url);
   const kept = await cache.match(event.request, ANY);
+  const integrity = self.__POL_BOOT_ASSETS__?.[url.pathname];
+  if (integrity) {
+    if (kept && (await usableBootFile(url.pathname, kept))) return kept;
+    const res = await loadBootFile(cache, event.request, url.pathname, integrity, Boolean(kept));
+    return res.clone();
+  }
   if (kept && HASHED.test(url.pathname)) return kept;
   const isCaptiveAsset = (res) => {
     const type = res?.headers?.get?.("content-type");
@@ -380,6 +422,7 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/assets/") && url.searchParams.has("pol-boot-repair")) return;
   if (NOT_OURS.some((prefix) => url.pathname.startsWith(prefix))) return;
   if (url.pathname === "/sw.js" || url.pathname === "/precache.json" || url.pathname === "/version.json") return;
   if (CITY_ASSET.test(url.pathname)) event.respondWith(cityAsset(event, url));

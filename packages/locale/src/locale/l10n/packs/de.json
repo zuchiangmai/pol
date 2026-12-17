@@ -4508,7 +4508,6 @@
   "1tcrjm0sx22": "FID (optional)"
  },
  "pol-shell": {
-  "1xlqwmp2hc9": "pol konnte nicht starten: {why}",
   "0nyio1v4tkt": "Veröffentlichen",
   "26fzmqbvcsn": "Diese Stadt",
   "1nweieqtx88": "Nicht gesendet",
@@ -4559,8 +4558,7 @@
   "1vqahwl46po": "Abgelehnt",
   "0r84nbfsrar": "Diese App hat keine Seite.",
   "17bluba36qj": "Diese App ist nicht installiert.",
-  "0xc3fqzc26t": "Veröffentlichen",
-  "23ohbgf4azg": "pol konnte nicht starten: {why}"
+  "0xc3fqzc26t": "Veröffentlichen"
  },
  "pol-passport": {
   "26fzmqbvcsn": "Diese Stadt",

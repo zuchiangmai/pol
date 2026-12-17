@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, posix } from "node:path";
@@ -289,3 +290,24 @@ test("all builds keep ui-widgets and its computer and edit screens deferred in r
     rmSync(polisOut, { recursive: true, force: true });
   }
 }, 180_000);
+
+test("the page and worker carry the same digests of the actual initial and city files and all recovery languages", () => {
+  const html = readFileSync(join(out, "index.html"), "utf8");
+  const read = (name: string) =>
+    JSON.parse(new RegExp(`<script type="application/json" id="boot-${name}">([^<]+)</script>`).exec(html)?.[1] ?? "{}");
+  expect(read("words")).toEqual(JSON.parse(readFileSync(join(WEB, "boot-words.json"), "utf8")));
+  const manifest = read("assets");
+  expect(manifest.build).toBe(JSON.parse(readFileSync(join(out, "version.json"), "utf8")).commit);
+  const worker = readFileSync(join(out, "sw.js"), "utf8");
+  expect(worker).toContain(`self.__POL_BOOT_ASSETS__ = ${JSON.stringify(manifest.files)}`);
+  const paths = listed().filter((p) => p.startsWith("/assets/") && /^(boot-|city-|index-|rolldown-runtime-)/.test(basename(p)));
+  expect(paths.some((p) => p.startsWith("/assets/city-shell-"))).toBe(true);
+  expect(Object.keys(manifest.files).sort()).toEqual(paths.sort());
+  for (const path of paths) {
+    expect(manifest.files[path]).toBe(
+      `sha256-${createHash("sha256")
+        .update(readFileSync(join(out, `.${path}`)))
+        .digest("base64")}`,
+    );
+  }
+});

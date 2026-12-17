@@ -7,6 +7,7 @@ import { constants, gzip } from "node:zlib";
 import { defineConfig, type Plugin } from "vite";
 import { readShippedCatalog } from "../../scripts/shipped-catalog.ts";
 import { stamp, treeOf } from "../../scripts/version.ts";
+import bootWords from "./boot-words.json" with { type: "json" };
 
 const host = process.env.POL_HOST ?? "http://127.0.0.1:4100";
 const relay = process.env.POL_RELAY ?? "http://127.0.0.1:3340";
@@ -17,9 +18,14 @@ function precacheList(): Plugin {
   let out = "";
   return {
     name: "pol-precache",
-    apply: "build",
+    transformIndexHtml(html) {
+      return html.replace(
+        '<script type="application/json" id="boot-words">{}</script>',
+        () => `<script type="application/json" id="boot-words">${JSON.stringify(bootWords).replaceAll("<", "\\u003c")}</script>`,
+      );
+    },
     configResolved(config) {
-      out = resolve(config.root, config.build.outDir);
+      if (config.command === "build") out = resolve(config.root, config.build.outDir);
     },
     async closeBundle() {
       if (!existsSync(out)) return;
@@ -38,6 +44,26 @@ function precacheList(): Plugin {
       writeFileSync(join(out, "precache.json"), listedJson);
       const swPath = join(out, "sw.js");
       const htmlPath = join(out, "index.html");
+      const assets: Record<string, string> = {};
+      for (const path of listed) {
+        if (!/^\/assets\/(?:index|boot-[\w-]+|city-(?:shell|kernel)|rolldown-runtime)-[\w-]{8}\.(?:js|css)$/.test(path)) continue;
+        assets[path] =
+          "sha256-" +
+          createHash("sha256")
+            .update(await readFile(join(out, `.${path}`)))
+            .digest("base64");
+      }
+      const { commit } = JSON.parse(await readFile(join(out, "version.json"), "utf8"));
+      const page = await readFile(htmlPath, "utf8");
+      const marker = '<script type="application/json" id="boot-assets">{}</script>';
+      if (!page.includes(marker)) throw new Error("Missing boot asset manifest");
+      await writeFile(
+        htmlPath,
+        page.replace(
+          marker,
+          () => `<script type="application/json" id="boot-assets">${JSON.stringify({ build: commit, files: assets })}</script>`,
+        ),
+      );
       if (existsSync(swPath)) {
         const releaseHash = createHash("sha256")
           .update(listedJson)
@@ -46,7 +72,10 @@ function precacheList(): Plugin {
           .digest("hex")
           .slice(0, 16);
         const rawSw = await readFile(swPath, "utf8");
-        await writeFile(swPath, `self.__POL_RELEASE__ = "${releaseHash}";\n${rawSw}`);
+        await writeFile(
+          swPath,
+          `self.__POL_RELEASE__ = "${releaseHash}";\nself.__POL_BOOT_ASSETS__ = ${JSON.stringify(assets)};\n${rawSw}`,
+        );
       }
       const squeeze = promisify(gzip);
       await Promise.all(
