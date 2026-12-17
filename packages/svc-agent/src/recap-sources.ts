@@ -28,7 +28,6 @@ import {
   resolveRecordSlug,
   type Take,
   type TranscriptGap,
-  transcriptGaps,
   v02FromHeld,
 } from "@pol/app-kit";
 import type { Storage } from "@pol/host";
@@ -36,6 +35,7 @@ import type { Who } from "@pol/svc-kit";
 import { createStorageCityReader, loadFoldedCityView } from "./city-reader.ts";
 import { sha256Hex } from "./manuscript-compose.ts";
 import { buildTranscriptPromptLines, hasStoredBlob, publicRecordings, readStoredBlob } from "./manuscript-writer.ts";
+import { checkRecapSpeech } from "./recap-quality.ts";
 import { slideSample } from "./recap-transcript.ts";
 import { detectMediaMime } from "./tools.ts";
 
@@ -421,7 +421,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
       const tx = readStoredBlob(storage, take.body.text?.file);
       const speech = tx && readTranscript(tx)?.segs;
       const transcript = speech?.some((line) => line.text.trim()) ? take.body.text?.file : undefined;
-      const gaps = transcriptGaps(speech ?? [], durationMs);
+      const gaps = durationMs ? checkRecapSpeech(speech ?? [], durationMs).gaps : [];
       const parts = allParts.filter((p) => gaps.some((g) => p.t0 < g.endMs && p.t0 + p.dur > g.startMs));
       const first = parts[0];
       if (!transcript && !first) continue;

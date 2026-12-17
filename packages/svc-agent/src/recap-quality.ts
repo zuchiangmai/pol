@@ -1,0 +1,82 @@
+import { type TranscriptGap, type TranscriptSeg, transcriptGaps } from "@pol/app-kit";
+
+const normalized = (text: string) =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\s\p{P}]+/gu, "");
+
+function repeated(text: string) {
+  if (text.length < 24) return false;
+  const period = (text + text).indexOf(text, 1);
+  return period * 4 <= text.length;
+}
+
+function suspectSpeech(lines: readonly TranscriptSeg[], durationMs?: number) {
+  const bad = new Set<TranscriptSeg>();
+  let previous = "";
+  let run = 0;
+  for (const [i, cue] of lines.entries()) {
+    const text = normalized(cue.text);
+    if (
+      !text ||
+      /^\s*[[(【]\s*(?:inaudible|unintelligible|no speech|听不清|无法识别)\s*[\])】]\s*$/iu.test(cue.text) ||
+      !Number.isSafeInteger(cue.t) ||
+      cue.t < 0 ||
+      !Number.isSafeInteger(cue.d) ||
+      cue.d <= 0 ||
+      (durationMs !== undefined && cue.t + cue.d > durationMs) ||
+      repeated(text)
+    )
+      bad.add(cue);
+    const last = lines[i - 1];
+    if (!last || last.sp !== cue.sp || text !== previous || cue.t - last.t - last.d > 5000) run = i;
+    if (text.length >= 8 && i - run >= 2) {
+      if (i - run === 2) for (const line of lines.slice(run, i)) bad.add(line);
+      bad.add(cue);
+    }
+    previous = text;
+  }
+  return bad;
+}
+
+export function checkRecapSpeech(input: readonly TranscriptSeg[], durationMs?: number) {
+  const lines = [...input].sort((a, b) => a.t - b.t);
+  const bad = suspectSpeech(lines, durationMs);
+  const usable = lines.filter((line) => !bad.has(line));
+  const end = durationMs ?? usable.reduce((max, s) => Math.max(max, s.t + s.d), 0);
+  const gaps = transcriptGaps(usable, end);
+  if (bad.size && durationMs) {
+    let i = 0;
+    let covered = 0;
+    let nextGap = 0;
+    const repairs: TranscriptGap[] = [];
+    for (const line of lines) {
+      if (!bad.has(line)) {
+        covered = Math.max(covered, line.t + line.d);
+        i++;
+        continue;
+      }
+      const startMs = Math.max(covered, 0, line.t);
+      const endMs = usable[i]?.t ?? durationMs;
+      if (startMs >= endMs || (repairs.at(-1)?.endMs ?? 0) >= endMs) continue;
+      while ((gaps[nextGap]?.endMs ?? Infinity) <= startMs) nextGap++;
+      if ((gaps[nextGap]?.startMs ?? Infinity) > startMs) repairs.push({ startMs, endMs });
+    }
+    gaps.push(...repairs);
+    gaps.sort((a, b) => a.startMs - b.startMs);
+  }
+  return { usable, gaps, damaged: bad.size > 0 };
+}
+
+export function missingRecapSpeech(lines: readonly TranscriptSeg[], durationMs?: number, expected: readonly TranscriptGap[] = []) {
+  const checked = checkRecapSpeech(lines, durationMs);
+  if (!lines.length || (checked.damaged && !checked.gaps.length)) return [{ startMs: 0, endMs: durationMs ?? Infinity }];
+  const missing = [...checked.gaps];
+  let i = 0;
+  for (const gap of expected) {
+    while ((checked.usable[i]?.t ?? Infinity) < gap.startMs) i++;
+    if ((checked.usable[i]?.t ?? Infinity) >= gap.endMs) missing.push(gap);
+  }
+  return missing;
+}

@@ -280,7 +280,15 @@ describe("scheduled event draft evidence", () => {
           read.push(cid);
           return {
             segments:
-              cid === "tail" && read.length === 2 ? [] : [{ startMs: 80_000, endMs: 85_000, index: 0, timeLabel: "1:20", text: cid }],
+              cid === "tail" && read.length === 2
+                ? []
+                : [30_000, 80_000].map((startMs, index) => ({
+                    startMs,
+                    endMs: startMs + 5000,
+                    index,
+                    timeLabel: index ? "1:20" : "0:30",
+                    text: cid,
+                  })),
           };
         },
         original,

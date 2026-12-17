@@ -1078,6 +1078,43 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect((await eventMaterials({ ...opts, now: now() }, { missingOnly: true })).items).toHaveLength(0);
   });
 
+  test("a damaged cue selects only its recording part and never supplies the broken text to the writer", async () => {
+    const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
+    const start = now();
+    const end = start + 90_000;
+    const event = `${RESIDENT}~talk`;
+    const text = writeRawBlob(
+      dir,
+      transcriptBytes({
+        segs: ["Opening", "Broken cue", "Ending"].map((text, n) => ({ t: n * 30_000, d: n === 1 ? 0 : 30_000, sp: "", text })),
+      }),
+    );
+    const parts = [0, 1, 2].map((n) => {
+      const audio = writeRawBlob(dir, new Uint8Array([...SAMPLE_M4A, n]));
+      return { n, t0: n * 30_000, dur: 30_000, file: audio.cid, size: audio.size, mime: "audio/mp4", lv: "12" };
+    });
+    await put("ev/event", "talk", { title: "Talk", start, end, place: "Hall", about: "Reading" });
+    await put("tape/take", "speech", { event, start, end, title: "Talk", text: { file: text.cid, size: text.size }, parts });
+    await put("arc/deck", "slides", { event, title: "Slides", pages: 1, files: [{ ...writeRawBlob(dir, SAMPLE_PNG), type: "image/png" }] });
+    advance(120_000);
+    const opts = {
+      city: CITY,
+      storage,
+      now: now(),
+      delay: 0,
+      since: 0,
+      manual: true,
+      history: [],
+      is: (who: string | undefined) => who === RESIDENT,
+    };
+    const input = await nextRecap(opts);
+    expect(input?.source.parts).toEqual([{ cid: parts[1]?.file, offset: 30_000, mime: "audio/mp4" }]);
+    expect(input?.source.audio).toBe(parts[1]?.file);
+    expect(input?.source.transcript).toBe(text.cid);
+    expect(input?.material).not.toContain("Broken cue");
+    expect(JSON.parse(input?.material ?? "{}")).toMatchObject({ repair: true });
+  });
+
   test.each([60_000, 180_000])("recap freshness includes audio already transcribed through %i ms", async (covered) => {
     const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
     const start = now();
