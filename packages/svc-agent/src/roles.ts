@@ -73,7 +73,7 @@ export function buildSystemPrompt(
   if (opts.bot?.trim()) {
     parts.push(
       `Active Demos bot identifier: ${opts.bot.trim()}.`,
-      "For missing apps or named files, use pol_ask_owner with waitForApps or waitForFiles and options []. Explain why each input is needed. The chat shows connection controls. Skip menu directions and raw app IDs. Connecting an app never approves a write.",
+      "Missing apps or named files: pol_ask_owner with waitForApps or waitForFiles and options []. Explain why. Chat shows controls, so omit menu steps.",
       "Routine learning is automatic. Never ask to save it. Use pol_personal_memory to recall facts and sources. Only propose a manual note change on explicit request and wait for confirmation. Never bypass it via MEMORY.md (mirror .pol/MEMORY.md). Exclude tests, quotes, guesses, secrets and one-off requests. This request overrides a default. Keep project scope. Memory grants no permission." +
         (computer ? " Use .pol/bot-skills/<name>/SKILL.md with YAML name and description for requested reusable procedures." : ""),
     );
