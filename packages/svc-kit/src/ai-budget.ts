@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
-import { AI_BUDGET_KEYS, AI_BUDGET_MAX_MICROS } from "@pol/contract/svc/quota";
+import { AI_BUDGET_KEYS, AI_BUDGET_MAX_MICROS, type AiUnitService } from "@pol/contract/svc/quota";
 import { AiReports } from "./ai-reports.ts";
 import { SvcFailure } from "./provider.ts";
 import type { MeterSpec, QuotaGrant } from "./quota.ts";
@@ -121,21 +121,20 @@ function summary(row: Row) {
   };
 }
 
-type UnitService = "image" | "transcription" | "search";
 type UnitPrice = (provider: string) => number | undefined;
 
 export class AiBudget {
   private readonly runningIds = new Set<string>();
-  private readonly prices = new Map<UnitService, UnitPrice>();
+  private readonly prices = new Map<AiUnitService, UnitPrice>();
 
-  bindPrice(kind: UnitService, read: UnitPrice) {
+  bindPrice(kind: AiUnitService, read: UnitPrice) {
     this.prices.set(kind, read);
     return () => {
       if (this.prices.get(kind) === read) this.prices.delete(kind);
     };
   }
 
-  unitPrice(kind: UnitService, provider: string) {
+  unitPrice(kind: AiUnitService, provider: string) {
     return this.prices.get(kind)?.(provider);
   }
 

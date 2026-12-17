@@ -69,7 +69,7 @@ export interface PluginCheckItem {
 
 export interface PluginCommandSummary {
   readonly name: string;
-  readonly effect: "read" | "write";
+  readonly effect: "read" | "draft" | "write";
   readonly doc: string;
   readonly confirm?: boolean;
 }
@@ -2156,7 +2156,7 @@ export function createPluginCommands(defaults: PluginCommandDefaults = {}): Comm
         commands: s.array(
           s.object({
             name: s.string(128),
-            effect: s.oneOf("read", "write"),
+            effect: s.oneOf("read", "draft", "write"),
             doc: s.string(4096),
             confirm: s.optional(s.boolean()),
           }),

@@ -680,6 +680,80 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
 }
 
 const PAGE_SIZE = 12;
+const PREFLIGHT_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+interface RecapFact {
+  readonly ref: string;
+  readonly title: string;
+  readonly path: string;
+  readonly start: number;
+  readonly recordings: number;
+  readonly decks: number;
+  readonly photos: number;
+  readonly hash: string;
+}
+
+interface PreflightFact {
+  readonly ref: string;
+  readonly title: string;
+  readonly start: number;
+  readonly missing: readonly ("place" | "about" | "cover")[];
+  readonly hash: string;
+}
+
+export async function cityEventFacts(
+  opts: Pick<RecapOptions, "city" | "storage" | "now" | "is">,
+): Promise<{ readonly recaps: readonly RecapFact[]; readonly preflights: readonly PreflightFact[] }> {
+  const snapshot = await recapCandidates({ ...opts, since: 0, delay: 0, manual: true, review: true });
+  const byEvent = new Map<string, EventEntry[]>();
+  for (const row of snapshot?.items ?? []) {
+    const rows = byEvent.get(row.ref);
+    if (rows) rows.push(row);
+    else byEvent.set(row.ref, [row]);
+  }
+  const recaps: RecapFact[] = [];
+  for (const [ref, rows] of byEvent) {
+    const first = rows[0];
+    if (!first || rows.some((row) => row.article === "published")) continue;
+    const recordings = Math.max(...rows.map((row) => row.recordings));
+    const decks = Math.max(...rows.map((row) => row.decks));
+    const photos = Math.max(...rows.map((row) => row.photos));
+    if (recordings + decks + photos === 0) continue;
+    const sessions = rows.map((row) => [row.session ?? "", row.recordingRef ?? "", row.deckRef ?? "", row.status]).sort();
+    const hash = sha256Hex(JSON.stringify([ref, recordings, decks, photos, sessions])).slice(0, 32);
+    recaps.push({ ref, title: first.title, path: first.path, start: first.start, recordings, decks, photos, hash });
+  }
+  const { reader, queryMany } = createStorageCityReader(opts.storage, opts.city, opts.now);
+  const { view } = await loadFoldedCityView(opts.storage, reader, opts.city, opts.city, opts.city, opts.is);
+  const preflights: PreflightFact[] = [];
+  if (!view.closed) {
+    const held = await queryMany([
+      { to: opts.city, type: "ev/*" },
+      { to: opts.city, by: opts.city, type: "v02/link" },
+    ]);
+    const old = v02FromHeld(held, opts.city);
+    for (const ev of calendarFromHeld(held, view, old)) {
+      const body = ev.body;
+      if (ev.standing !== "on" || ev.archived || body.cancelled || body.start <= opts.now || body.start > opts.now + PREFLIGHT_WINDOW_MS)
+        continue;
+      const missing: PreflightFact["missing"][number][] = [];
+      if (!body.place.trim() && !body.link?.trim()) missing.push("place");
+      if (!body.about.trim()) missing.push("about");
+      if (!body.cover?.trim() && !body.coverFile && !body.image?.trim()) missing.push("cover");
+      if (missing.length === 0) continue;
+      const ref = resolveCityRef(view, old.here(ev.ref));
+      preflights.push({
+        ref,
+        title: body.title,
+        start: body.start,
+        missing,
+        hash: sha256Hex(JSON.stringify([ref, body.start, missing])).slice(0, 32),
+      });
+    }
+  }
+  return { recaps, preflights };
+}
+
 export async function eventMaterials(opts: Pick<RecapOptions, "city" | "storage" | "now" | "is">, filter: Search = {}) {
   const snapshot = await recapCandidates({ ...opts, since: 0, delay: 0, manual: true, review: true }, filter);
   const checks =

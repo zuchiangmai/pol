@@ -206,11 +206,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     expect(bashResults).toHaveLength(1);
 
     const memories = store.listMemories(CITY, ALICE, "sleep-bot");
-    expect(memories).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ topic: "sleep", text: "Compare bedtime regularity before total hours", tainted: false }),
-      ]),
-    );
+    expect(memories.some((m) => m.text === "Compare bedtime regularity before total hours")).toBe(false);
   }, 45_000);
 
   test("all 6 everyday Chinese conversational prompts finish with state=done and zero false stopped kills", async () => {
@@ -628,7 +624,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     expect(seenRequests[0]?.messages.at(-1)).toEqual({ role: "system", content: "UI language: zh-Hans (fallback only)." });
     expect(seenRequests[2]?.messages.at(-1)).toEqual({ role: "system", content: "UI language: en (fallback only)." });
     expect(JSON.stringify(seenRequests[2]?.messages)).toContain("MEMORY.md");
-    expect(store.listMemories(CITY, COORD, "city-helper")).toMatchObject([{ topic: "tone", text: "Keep replies concise" }]);
+    expect(store.listMemories(CITY, COORD, "city-helper")).toEqual([]);
 
     const workspace = vm.vmDirs.values().next().value?.workspace;
     expect(workspace).toBeTruthy();
@@ -682,7 +678,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     expect((seenRequests.at(-1)?.tools ?? []).some((t) => t.function.name === "pol_calendar_next")).toBe(false);
   });
 
-  test("reading private me/box never calls restrictEgress, allows draw_illustration and external STT, and stages all saved memories cleanly", async () => {
+  test("reading private me/box never calls restrictEgress, allows draw_illustration and external STT, and stages only confirmed memories", async () => {
     const dir = makeTempDir("pol-eval-priv-");
     const storage = new Storage(dir);
     const store = new AgentStore(agentDbPath(dir));
@@ -862,6 +858,6 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     expect(freshView.state).toBe("done");
     expect(freshView.tainted).toBe(false);
     expect(freshMemoryFile).toContain("Use markdown bullets");
-    expect(freshMemoryFile).toContain("Private pin note");
+    expect(freshMemoryFile).not.toContain("Private pin note");
   });
 });

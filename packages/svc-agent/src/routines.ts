@@ -89,7 +89,7 @@ const WEEKDAY_INDEX: Readonly<Record<string, number>> = {
   Sat: 6,
 };
 
-function localClockInZone(
+export function localClockInZone(
   nowMs: number,
   timeZone: string,
 ): {
@@ -131,7 +131,7 @@ function localClockInZone(
   };
 }
 
-function evaluateScheduleDue(
+export function evaluateScheduleDue(
   sched: ParsedRoutineSchedule,
   timeZone: string,
   lastCursor: string | undefined,

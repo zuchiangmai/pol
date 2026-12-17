@@ -496,6 +496,7 @@ test("PolLoader hot-updates svc-agent sandboxEgress across undefined, integratio
     keyEnv: "POL_NONE_AI",
     exeBase: "https://exe.example",
     exeTokenEnv: "POL_NONE_EXE",
+    sandboxWarmStandby: 0,
   };
 
   const runJobAndWait = async (ask: string): Promise<void> => {
@@ -524,8 +525,8 @@ test("PolLoader hot-updates svc-agent sandboxEgress across undefined, integratio
     });
     expect(vm.rawCommands.some((cmd) => cmd.startsWith("cp "))).toBe(false);
 
-    await runJobAndWait("First with implicit all egress");
-    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=all");
+    await runJobAndWait("First with the implicit no-internet egress");
+    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
 
     await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "integrations" } });
     expect(Object.is(loader.resolve("agent").innerFiber, firstFiber)).toBe(true);
@@ -533,16 +534,16 @@ test("PolLoader hot-updates svc-agent sandboxEgress across undefined, integratio
     await runJobAndWait("Second with explicit integrations egress");
     expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
 
-    await loader.update("agent", { config: baseCfg });
+    await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "all" } });
     expect(Object.is(loader.resolve("agent").innerFiber, firstFiber)).toBe(true);
 
-    await runJobAndWait("Third restored from integrations to implicit all egress");
+    await runJobAndWait("Third with explicit all egress");
     expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=all");
 
     await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "none", maxSteps: -1 } });
     expect(Object.is(loader.resolve("agent").innerFiber, firstFiber)).toBe(true);
 
-    await runJobAndWait("Fourth after rejected volatile update preserves implicit all egress");
+    await runJobAndWait("Fourth after rejected volatile update preserves the explicit all egress");
     expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=all");
 
     await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "none" } });

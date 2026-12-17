@@ -385,7 +385,7 @@ function isCommandSpecLike(value: unknown): boolean {
     return false;
   }
   if (typeof doc !== "string") return false;
-  if (effect !== "read" && effect !== "write") return false;
+  if (effect !== "read" && effect !== "draft" && effect !== "write") return false;
   try {
     if (!isMapFieldLike(args)) return false;
     if (ret !== undefined && !isMapFieldLike(ret)) return false;

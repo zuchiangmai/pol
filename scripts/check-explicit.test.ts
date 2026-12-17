@@ -724,6 +724,7 @@ describe("check ratchet and plugin gates", () => {
       const cmd = (effect: "read" | "write", doc: string) => ({ doc, effect });
       export const okCommands = () => defineCommands({
         list: { doc: "List all entries.", effect: "read" },
+        keep: { doc: "Keep an unpublished draft.", effect: "draft" },
         create: cmd("write", "Create an entry."),
       });
     `);

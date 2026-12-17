@@ -12,6 +12,7 @@ import {
   eventCredits,
   FORM_FIELD_KINDS,
   FORM_SCOPES,
+  modelPreview,
   type NextStepResolver,
   recordSlug,
   resolveCityDid,
@@ -581,6 +582,7 @@ function cmd<A = Record<never, never>, R = never>(spec: {
   readonly errs?: Readonly<Record<string, string>>;
   readonly confirm?: CommandConfirm<NoInfer<A>>;
   readonly nextStep?: NextStepResolver;
+  readonly toModelOutput?: (result: NoInfer<R>) => string;
   readonly run: (args: NoInfer<A>, env?: CommandEnv) => Promise<ActionOutcome<R>>;
 }) {
   return spec;
@@ -737,6 +739,20 @@ export function eventsCommands(ops: EventsCommandOps) {
             },
           };
         }),
+      toModelOutput: (out) =>
+        modelPreview(
+          [
+            `${out.items.length} of ${out.total} events:`,
+            ...out.items.map(
+              (e) =>
+                `- ${e.code} "${e.title}" ${new Date(e.start).toISOString()} ${e.tz} @ ${e.place || "no place"} (${e.phase}, ${e.going} going)`,
+            ),
+            out.nextCursor ? `More: call events.list with cursor ${out.nextCursor}.` : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          "Pass from/until or a smaller limit to narrow the list.",
+        ),
     }),
     show: cmd({
       doc: "Inspect one event by short code, slug, key, or full record ID.",
@@ -1559,7 +1575,7 @@ export function eventsCommands(ops: EventsCommandOps) {
     }),
     keepDraft: cmd({
       doc: "Persist or clear a local event draft string on this device.",
-      effect: "write",
+      effect: "draft",
       args: s.object({
         key: s.doc(s.text(200), "Draft storage key"),
         text: s.doc(s.string(64_000), "Draft JSON/text payload, or empty string to clear"),

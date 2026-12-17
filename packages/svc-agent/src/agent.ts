@@ -2,10 +2,11 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ConfigIssue, field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
-import { description } from "@pol/contract/svc/agent";
+import { agentInputProblem, description, type WorkItemAction, type WorkItemState } from "@pol/contract/svc/agent";
 import type { Services, Storage } from "@pol/host";
 import type {} from "@pol/host/quota";
 import {
+  type AiBilling,
   type AiBudget,
   asArray,
   asObject,
@@ -35,7 +36,10 @@ import {
 } from "@pol/svc-kit";
 import { CAP_GRANT_TYPE, Cid, RAW, toHex, type ValueMap } from "@pol/zu";
 import { type Context, createVolatile, Service, updateVolatile } from "cordis";
+import { AgentDb, agentSqlitePath, type RoutineRow, type WorkItemRow } from "./agent-db.ts";
+import { AssistantCalls, CITY_ASSISTANT_BOT, SELF_ASSISTANT_BOT } from "./assistant-calls.ts";
 import { type CheckpointStore, LocalDiskCheckpointStore } from "./checkpoints.ts";
+import { CityMemorySlot, isCityMemoryKind } from "./city-memory.ts";
 import {
   buildArchivePublishRecord,
   buildNoticePublishRecord,
@@ -46,17 +50,22 @@ import {
   validateCityPassCan,
   verifyLiveCityPass,
 } from "./city-pass.ts";
+import { CodeModeTools } from "./code-mode.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { isArticleOpening } from "./editorial-preferences.ts";
+import { AiSdkEngine } from "./engine.ts";
 import { describeStop, serviceInterruption } from "./interruption.ts";
+import { chargeSandbox, LazySandbox } from "./lazy-sandbox.ts";
 import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
+import type { MemoryMutationResult, MemoryScope, ToolPolicyBridge } from "./modules.ts";
 import { type AgentChatRequest, type AgentCompleter, agentBilling } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { previewCodex } from "./preview-codex.ts";
+import { CITY_ROUTINE_BOT, ProactiveEngine, type WebhookSettings, WorkItemTools } from "./proactive.ts";
 import { recapStillPublic } from "./recap-sources.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
 import { rosterScope } from "./roster.ts";
-import { RoutineScheduler } from "./routines.ts";
+import { parseRoutineSchedule, RoutineScheduler, validateRoutineTimezone } from "./routines.ts";
 import { AgentRunner, type StartAttachmentInput } from "./runner.ts";
 import {
   DEFAULT_EXE_POOL,
@@ -68,8 +77,11 @@ import {
   parseProxyTokens,
   type SandboxBackend,
 } from "./sandbox.ts";
+import { DEFAULT_SANDBOX_EGRESS, normalizeEgressAllowlist } from "./sandbox-egress.ts";
+import { ASSISTANT_SKILLS, type AssistantSkill, systemPrompt } from "./soul.ts";
 import { type AgentMemoryRow, type AgentRoutineRow, AgentStore, agentDbPath } from "./store.ts";
 import { studyScope } from "./study.ts";
+import { SubagentTools } from "./subagents.ts";
 import {
   createBuiltinTools,
   type IllustrationPicture,
@@ -81,6 +93,7 @@ import {
   type ServiceSummary,
   ToolRegistry,
 } from "./tools.ts";
+import { ToolsPolicy } from "./tools-policy.ts";
 import { taskProject } from "./turn-context.ts";
 import { WorkspaceTransferServer } from "./workspace-transfer.ts";
 
@@ -96,6 +109,7 @@ export const inject = ["svc", "cities", "records", "quota"];
 
 const EGRESS_VALUES: readonly ExeEgressPolicy[] = ["integrations", "none", "all"];
 const AGENT_BLOB_SWEEP_MS = 3_600_000;
+const PERSONAL_JOB_SWEEP_MS = 3_600_000;
 const AGENT_BLOB_KEEP_MS = 7 * 86_400_000;
 
 function isExeEgressPolicy(value: unknown): value is ExeEgressPolicy {
@@ -106,6 +120,24 @@ function egressField(): (value: unknown) => ExeEgressPolicy {
   return (value: unknown) => {
     if (isExeEgressPolicy(value)) return value;
     throw new ConfigIssue(`sandboxEgress must be one of ${EGRESS_VALUES.join(", ")}`);
+  };
+}
+
+const QUIET_RANGE = /^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$/;
+
+function quietRangeField(): (value: unknown) => string {
+  return (value: unknown) => {
+    if (value === undefined || value === "") return "";
+    if (typeof value === "string" && QUIET_RANGE.test(value)) return value;
+    throw new ConfigIssue("notifyQuietHours must look like 22:00-08:00, or be empty");
+  };
+}
+
+function webhookField(): (value: unknown) => string {
+  return (value: unknown) => {
+    if (value === undefined || value === "") return "";
+    if (typeof value === "string" && /^https:\/\/[^\s]+$/.test(value)) return value;
+    throw new ConfigIssue("notifyWebhook must be an https URL, or be empty");
   };
 }
 
@@ -142,7 +174,14 @@ export interface Config {
   readonly sandboxIdleTtlMs: Volatile<number>;
   readonly sandboxMaxSessions: Volatile<number>;
   readonly sandboxWarmStandby: Volatile<number>;
+  readonly sandboxMicrosPerSecond: Volatile<number>;
   readonly exeIntegrations: Volatile<string>;
+  readonly notifyWebhook: Volatile<string>;
+  readonly notifyQuietHours: Volatile<string>;
+  readonly notifyTimezone: Volatile<string>;
+  readonly codeMode: Volatile<boolean>;
+  readonly codeModeTimeoutMs: Volatile<number>;
+  readonly subagents: Volatile<boolean>;
 }
 
 export const Config = fields<Config>({
@@ -177,8 +216,15 @@ export const Config = fields<Config>({
   sandboxPauseTtlMs: field.volatile(field.integer(1_000, 3_600_000, 60_000)),
   sandboxIdleTtlMs: field.volatile(field.integer(5_000, 7_200_000, 1_800_000)),
   sandboxMaxSessions: field.volatile(field.integer(1, MAX_EXE_POOL_SESSIONS, MAX_EXE_POOL_SESSIONS)),
-  sandboxWarmStandby: field.volatile(field.integer(0, 32, 0)),
+  sandboxWarmStandby: field.volatile(field.integer(0, 32, 1)),
+  sandboxMicrosPerSecond: field.volatile(field.integer(0, 1_000_000, 30)),
   exeIntegrations: field.volatile(field.string("")),
+  notifyWebhook: field.volatile(webhookField()),
+  notifyQuietHours: field.volatile(quietRangeField()),
+  notifyTimezone: field.volatile(field.string("UTC")),
+  codeMode: field.volatile(field.boolean(false)),
+  codeModeTimeoutMs: field.volatile(field.integer(100, 30_000, 5_000)),
+  subagents: field.volatile(field.boolean(false)),
 });
 
 export function openAiCompleter(base: string, model: Live<string>, timeoutMs: Live<number>, fetcher: typeof fetch = fetch): AgentCompleter {
@@ -294,6 +340,11 @@ export interface AgentProviderOptions {
   readonly config: LiveFields<Config>;
   readonly city: string;
   readonly store: AgentStore;
+  readonly agentDb?: AgentDb;
+  readonly agentTools?: ToolPolicyBridge;
+  readonly sandboxPool?: LazySandbox;
+  readonly cityMemory?: CityMemorySlot;
+  readonly assistantSkills?: () => readonly AssistantSkill[];
   readonly storage?: Storage;
   readonly checkpoints?: CheckpointStore;
   readonly closeSandboxOnDone?: boolean;
@@ -320,6 +371,10 @@ export interface AgentProviderOptions {
   readonly storeKey?: KeyStore;
   readonly probe?: () => Promise<void>;
   readonly noted?: (by: string, on: boolean) => void;
+  readonly postNotice?: (
+    url: string,
+    body: { readonly title: string; readonly summary: string; readonly link: string },
+  ) => Promise<boolean>;
   readonly now?: () => number;
 }
 
@@ -358,15 +413,101 @@ function publicMemory(m: AgentMemoryRow) {
   };
 }
 
+function publicCityMemory(m: {
+  readonly id: string;
+  readonly kind: string;
+  readonly text: string;
+  readonly sourceRef: string;
+  readonly confirmedBy?: string;
+  readonly version: number;
+  readonly updatedAt: number;
+}) {
+  return {
+    id: m.id,
+    bot: CITY_ASSISTANT_BOT,
+    topic: m.kind,
+    text: m.text,
+    origin: m.sourceRef.startsWith("job:") ? "agent" : "owner",
+    kind: m.kind,
+    sourceRef: m.sourceRef,
+    ...(m.confirmedBy !== undefined ? { confirmedBy: m.confirmedBy } : {}),
+    version: m.version,
+    tainted: false,
+    updatedAt: m.updatedAt,
+  };
+}
+
+function publicItem(city: string, item: WorkItemRow) {
+  return {
+    id: item.id,
+    scope: item.ownerDid === city ? "city" : "self",
+    kind: item.kind,
+    title: item.title,
+    about: item.aboutJson,
+    state: item.state,
+    ...(item.assigneeDid !== undefined ? { assignee: item.assigneeDid } : {}),
+    ...(item.jobId !== undefined ? { job: item.jobId } : {}),
+    outputs: item.outputsJson,
+    ...(item.remindAt !== undefined ? { remindAt: item.remindAt } : {}),
+    version: item.version,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+  };
+}
+
+function publicCityRoutine(city: string, r: RoutineRow) {
+  return {
+    id: r.id,
+    bot: CITY_ASSISTANT_BOT,
+    owner: city,
+    role: "general",
+    name: r.name,
+    prompt: r.prompt,
+    enabled: r.enabled,
+    triggerKind: "schedule",
+    schedule: r.schedule,
+    timezone: r.timezone,
+    ...(r.lastRunAt !== undefined ? { lastRunAt: r.lastRunAt } : {}),
+    ...(r.lastStatus !== undefined ? { lastStatus: r.lastStatus } : {}),
+    ...(r.lastJob !== undefined ? { lastJob: r.lastJob } : {}),
+    creatorDid: r.creatorDid,
+    ...(r.lastCheckStatus !== undefined ? { lastCheckStatus: r.lastCheckStatus } : {}),
+    ...(r.quietHours ? { quietHours: { ...r.quietHours } } : {}),
+    notifyChannel: r.notifyChannel,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+  };
+}
+
+function webhookSettings(config: LiveFields<Config>): WebhookSettings | undefined {
+  const url = readLive(config.notifyWebhook);
+  if (!url) return undefined;
+  const range = QUIET_RANGE.exec(readLive(config.notifyQuietHours));
+  return {
+    url,
+    timezone: readLive(config.notifyTimezone) || "UTC",
+    ...(range ? { quietHours: { start: `${range[1]}:${range[2]}`, end: `${range[3]}:${range[4]}` } } : {}),
+  };
+}
+
 export function agentProvider(opts: AgentProviderOptions): {
   readonly provider: Provider;
   readonly runner: AgentRunner;
   readonly gate: WorkspaceTransferServer;
   readonly routines: RoutineScheduler;
   readonly manuscripts: ManuscriptWriterScheduler;
+  readonly engine: AiSdkEngine;
+  readonly proactive: ProactiveEngine;
+  readonly purgeExpired: () => number;
 } {
   const readNow = opts.now ?? Date.now;
   const isCoordinator = (did: string): boolean => opts.is(did, "coordinator");
+  const agentDb = opts.agentDb ?? new AgentDb(":memory:", readNow);
+  const workOwner = (asker: string, scope: string): string => {
+    if (scope !== "city") return asker;
+    if (!isCoordinator(asker)) throw new SvcFailure("deny", "Only coordinators see the city's shared work.");
+    return opts.city;
+  };
 
   const gate =
     opts.gate ??
@@ -464,10 +605,189 @@ export function agentProvider(opts: AgentProviderOptions): {
     now: readNow,
   });
   runner.onDispose(() => manuscripts.dispose());
+  const routedMain = () => opts.hub !== undefined && opts.hub.aiChain("main").length > 0;
+  const sandboxPool =
+    opts.sandboxPool ??
+    new LazySandbox({
+      backend: opts.getSandbox,
+      db: agentDb,
+      ...(opts.checkpoints ? { checkpoints: opts.checkpoints } : {}),
+      timeoutMs: () => readLive(opts.config.sandboxTimeoutMs),
+      now: readNow,
+    });
+  const cityMemory = opts.cityMemory ?? new CityMemorySlot({ db: agentDb });
+  let proactive: ProactiveEngine | undefined;
+  const engineChat = async (req: AgentChatRequest, billing: AiBilling | undefined) => {
+    const routed = { ...req, ...(billing ? { billing } : {}) };
+    const answer = routedMain()
+      ? await (opts.hub as CityServiceHub).chat(routed)
+      : await runChatAdapter(opts.completer, routed, (bill) =>
+          opts.completer.chat(req, opts.keys.need(opts.completer.provider), {
+            ...(bill ? { billing: bill } : {}),
+            ...(req.onDelta ? { onDelta: req.onDelta } : {}),
+          }),
+        );
+    if (answer.tokens > 0) opts.meter.add(req.user, answer.tokens, billing ? 0 : undefined);
+    return answer;
+  };
+  const engineBilling = (payer: string, task: string, step: string) => agentBilling(opts, payer, "chat", task, step);
+  const engineAdmit = (payer: string) => {
+    try {
+      opts.meter.check(payer, 1);
+      opts.ledger?.check(payer);
+    } catch (err) {
+      throw serviceInterruption(err) ?? err;
+    }
+  };
+  const engineTools = opts.agentTools
+    ? new WorkItemTools(
+        new SubagentTools(
+          new CodeModeTools(opts.agentTools, {
+            enabled: () => readLive(opts.config.codeMode),
+            timeoutMs: () => readLive(opts.config.codeModeTimeoutMs),
+          }),
+          {
+            db: agentDb,
+            enabled: () => readLive(opts.config.subagents),
+            chat: engineChat,
+            billing: engineBilling,
+            admit: engineAdmit,
+            stepTokens: () => readLive(opts.config.defaultStepTokens),
+            now: readNow,
+          },
+        ),
+        agentDb,
+        () => proactive,
+      )
+    : undefined;
+  const engine = new AiSdkEngine({
+    db: agentDb,
+    memory: [cityMemory],
+    instructions: (ctx) =>
+      systemPrompt(ctx, {
+        soul: (turn) =>
+          opts.store.getBotHead(turn.city, turn.ownerDid, turn.scope === "city" ? CITY_ASSISTANT_BOT : SELF_ASSISTANT_BOT)?.soul,
+        skills: opts.assistantSkills ?? (() => ASSISTANT_SKILLS),
+      }),
+    chat: engineChat,
+    billing: engineBilling,
+    admit: engineAdmit,
+    ...(opts.ledger ? { spentMicros: (payer: string, job: string) => opts.ledger?.reports().taskTotal(payer, job)?.spent } : {}),
+    ...(engineTools ? { tools: engineTools } : {}),
+    sandbox: sandboxPool,
+    vmHeld: (job) => sandboxPool.isHeld(job),
+    chargeVm: (payer, job, ms, step) => chargeSandbox(opts.ledger, payer, job, ms, step),
+    isCoordinator,
+    maxSteps: () => readLive(opts.config.maxSteps),
+    stepTokens: () => readLive(opts.config.defaultStepTokens),
+    now: readNow,
+    onError: (err) => console.error("agent engine:", err),
+    onIdle: () => proactive?.poke(),
+  });
+  const assistant = new AssistantCalls({ city: opts.city, db: agentDb, engine, isCoordinator });
+  const cityRoutines = new ProactiveEngine({
+    city: opts.city,
+    db: agentDb,
+    ...(opts.storage ? { storage: opts.storage } : {}),
+    is: opts.is,
+    now: readNow,
+    site: () => opts.getCitySite?.(),
+    webhook: () => webhookSettings(opts.config),
+    ...(opts.postNotice ? { post: opts.postNotice } : {}),
+    startRoutineJob: async (routine, ask) =>
+      (
+        await engine.start({
+          city: opts.city,
+          scope: "city",
+          ownerDid: opts.city,
+          askerDid: routine.creatorDid,
+          payerDid: opts.city,
+          botId: `${CITY_ROUTINE_BOT}:${routine.id}`,
+          ask,
+        })
+      ).jobId,
+    settled: (jobId) => engine.settled(jobId),
+    onError: (err) => console.error("agent reminders:", err),
+  });
+  proactive = cityRoutines;
+  runner.onDispose(() => cityRoutines.dispose());
+  void engine.recoverOnBoot();
+  runner.onDispose(() => engine.dispose());
+  if (!opts.agentDb) runner.onDispose(() => agentDb.close());
 
   const requireAsker = (asker: string | undefined): string => {
     if (!asker) throw new SvcFailure("deny", "agent calls require an authenticated caller");
     return asker;
+  };
+
+  const cityMemoryScope = (
+    asker: string,
+    input: { readonly bot: string; readonly owner?: string | undefined },
+    ctx: { readonly holder?: string | undefined; readonly cap?: unknown },
+  ) => {
+    if (input.bot.trim() !== CITY_ASSISTANT_BOT) return undefined;
+    if (input.owner !== undefined && input.owner !== opts.city)
+      throw new SvcFailure("bad", "The city assistant's memory belongs to the city.");
+    if (ctx.holder !== undefined || ctx.cap !== undefined || !isCoordinator(asker))
+      throw new SvcFailure("deny", "Only coordinators can read or change the city's memory.");
+    return cityMemory.scopeOf(opts.city);
+  };
+
+  const cityRoutineCaller = (asker: string, ctx: { readonly holder?: string | undefined; readonly cap?: unknown }) => {
+    if (ctx.holder !== undefined || ctx.cap !== undefined || !isCoordinator(asker))
+      throw new SvcFailure("deny", "Only coordinators can set the city's scheduled checks.");
+  };
+
+  const saveCityMemory = async (
+    scope: MemoryScope,
+    asker: string,
+    input: {
+      readonly id?: string | undefined;
+      readonly kind?: string | undefined;
+      readonly text: string;
+      readonly expectedVersion?: number | bigint | undefined;
+      readonly confirmed?: boolean | undefined;
+    },
+  ) => {
+    const kind = input.kind;
+    if (kind !== undefined && !isCityMemoryKind(kind)) throw new SvcFailure("bad", "A city memory is a rule, a preference or a fact.");
+    const confirmed = input.confirmed === true;
+    let result: MemoryMutationResult;
+    if (input.id === undefined) {
+      if (kind === undefined) throw new SvcFailure("bad", "Choose rule, preference or fact for a city memory.");
+      result = await cityMemory.mutate(scope, { op: "add", kind, text: input.text, sourceRef: asker, confirmed }, asker);
+    } else {
+      if (input.expectedVersion === undefined) throw new SvcFailure("bad", "Pass the expectedVersion you read to change a city memory.");
+      const expectedVersion = Number(input.expectedVersion);
+      const current = agentDb.getMemory(input.id);
+      const unchanged = current !== undefined && current.text === input.text.trim() && (kind === undefined || kind === current.kind);
+      result = await cityMemory.mutate(
+        scope,
+        unchanged && confirmed
+          ? { op: "confirm", id: input.id, expectedVersion }
+          : { op: "replace", id: input.id, expectedVersion, text: input.text, confirmed, ...(kind !== undefined ? { kind } : {}) },
+        asker,
+      );
+    }
+    if (result.ok) {
+      const saved = agentDb.getMemory(result.id);
+      if (!saved) throw new SvcFailure("none", "No such memory.");
+      return publicCityMemory(saved);
+    }
+    if (result.code === "denied") throw new SvcFailure("bad", result.reason);
+    if (result.code !== "budget_exceeded") {
+      if (result.code === "conflict") throw new SvcFailure("conflict", "The memory changed since it was read. Read it again.");
+      throw new SvcFailure("none", "No such memory.");
+    }
+    throw new SvcFailure(
+      "budget-exceeded",
+      [
+        `The city's hot memory holds ${result.hotChars} of ${result.limit} characters. Replace or remove one of these first:`,
+        ...result.hot.map(
+          (entry) => `${entry.id} v${entry.version} [${entry.kind}${entry.confirmed ? "" : ", not confirmed"}] ${entry.text}`,
+        ),
+      ].join("\n"),
+    );
   };
 
   const baseKeyCalls = keyCalls({
@@ -511,7 +831,9 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async start(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        if (input.scope !== undefined) return assistant.start(input, { asker, delegated: !!(ctx.holder || ctx.cap) });
         const attachments = parseInputAttachments(input.attachments);
+        const egress = normalizeEgressAllowlist(input.egress);
         return runner.startChat(asker, {
           ...(input.articleStyles !== undefined ? { articleStyles: input.articleStyles } : {}),
           ...(input.projectContext !== undefined ? { projectContext: input.projectContext } : {}),
@@ -525,6 +847,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(input.role !== undefined ? { role: input.role } : {}),
           ...(input.profile !== undefined ? { profile: input.profile } : {}),
           ...(input.uses !== undefined ? { uses: input.uses } : {}),
+          ...(egress.length > 0 ? { egress } : {}),
           ask: input.ask,
           ...(input.uiLang && { uiLang: input.uiLang }),
           ...(input.plugins !== undefined ? { plugins: input.plugins } : {}),
@@ -540,6 +863,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async get(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        if (assistant.owns(input.job)) return assistant.get(input, { asker, delegated: !!(ctx.holder || ctx.cap) });
         const { job, events } = runner.get(asker, input.job, input.after === undefined ? 0 : Number(input.after));
         const direct =
           job.asker === asker && job.holder === undefined && job.cap === undefined && ctx.holder === undefined && ctx.cap === undefined;
@@ -647,6 +971,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async approve(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        if (assistant.owns(input.job)) return assistant.approve(input, { asker, delegated: !!(ctx.holder || ctx.cap) });
         return runner.approve(asker, {
           delegated: ctx.holder !== undefined || ctx.cap !== undefined,
           job: input.job,
@@ -657,6 +982,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async say(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        if (assistant.owns(input.job)) return assistant.say(input, { asker, delegated: !!(ctx.holder || ctx.cap) });
         const attachments = parseInputAttachments(input.attachments);
         return runner.sayChat(asker, input.job, input.text, {
           ...(input.articleStyles !== undefined ? { articleStyles: input.articleStyles } : {}),
@@ -670,6 +996,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async stop(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        if (assistant.owns(input.job)) return assistant.stop(input, { asker, delegated: !!(ctx.holder || ctx.cap) });
         const res = runner.stop(asker, input.job);
         await opts.getSandbox()?.closeSession?.(input.job);
         return res;
@@ -805,6 +1132,8 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "memory-list"(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        const cityScope = cityMemoryScope(asker, input, ctx);
+        if (cityScope) return { memories: cityMemory.list(cityScope).map(publicCityMemory) };
         const bot = input.bot.trim();
         if (!bot) throw new SvcFailure("bad", "give a non-empty bot identifier");
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
@@ -815,6 +1144,8 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "memory-save"(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        const cityScope = cityMemoryScope(asker, input, ctx);
+        if (cityScope) return { memory: await saveCityMemory(cityScope, asker, input) };
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
         const direct = ctx.holder === undefined && ctx.cap === undefined;
         if (input.id?.startsWith("obs_")) {
@@ -852,6 +1183,16 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "memory-delete"(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        const cityScope = cityMemoryScope(asker, input, ctx);
+        if (cityScope) {
+          const expectedVersion =
+            input.expectedVersion === undefined ? agentDb.getMemory(input.id)?.version : Number(input.expectedVersion);
+          if (expectedVersion === undefined) return { deleted: false };
+          const removed = await cityMemory.mutate(cityScope, { op: "remove", id: input.id, expectedVersion }, asker);
+          if (!removed.ok && removed.code === "conflict")
+            throw new SvcFailure("conflict", "The memory changed since it was read. Read it again.");
+          return { deleted: removed.ok };
+        }
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
         if (input.id.startsWith("obs_")) {
           if (ctx.to !== opts.city || ctx.holder !== undefined || ctx.cap !== undefined) throw new SvcFailure("deny");
@@ -861,8 +1202,39 @@ export function agentProvider(opts: AgentProviderOptions): {
         if (deleted) await runner.refreshBotWorkspaces(owner, input.bot.trim());
         return { deleted };
       },
+      async "memory-search"(input, ctx) {
+        const owner = workOwner(requireAsker(ctx.asker), input.scope);
+        const limit = input.limit === undefined ? 10 : Number(input.limit);
+        const hits = await cityMemory.searchCold({ slot: "city", city: opts.city, ownerDid: owner }, input.query, limit);
+        return { hits: hits.map((hit) => ({ ...hit })) };
+      },
+      async "item-list"(input, ctx) {
+        const owner = workOwner(requireAsker(ctx.asker), input.scope);
+        const states = input.states as WorkItemState[] | undefined;
+        const limit = input.limit === undefined ? 20 : Number(input.limit);
+        return { items: agentDb.listWorkItems(opts.city, owner, states, limit).map((item) => publicItem(opts.city, item)) };
+      },
+      async "item-action"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        const item = agentDb.getWorkItem(input.id);
+        if (!item || item.city !== opts.city || (item.ownerDid === opts.city ? !isCoordinator(asker) : item.ownerDid !== asker))
+          throw new SvcFailure("none", "No such work item.");
+        const acted = agentDb.actOnWorkItem(item.id, input.action as WorkItemAction, {
+          actor: asker,
+          expectedVersion: Number(input.expectedVersion),
+          ...(input.remindAt !== undefined ? { remindAt: Number(input.remindAt) } : {}),
+        });
+        if (acted.ok) return { item: publicItem(opts.city, acted.value) };
+        if (acted.reason === "conflict") throw new SvcFailure("conflict", "Someone else changed the item first. Read it again.");
+        if (acted.reason === "invalid") throw new SvcFailure("bad", `A ${item.state} item cannot be ${input.action}ed.`);
+        throw new SvcFailure("none", "No such work item.");
+      },
       async "routine-list"(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        if (input.bot?.trim() === CITY_ASSISTANT_BOT) {
+          cityRoutineCaller(asker, ctx);
+          return { routines: agentDb.listRoutines(opts.city, opts.city).map((r) => publicCityRoutine(opts.city, r)) };
+        }
         return {
           routines: routines
             .list(requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator), input.bot)
@@ -871,6 +1243,30 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "routine-save"(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        if (input.bot.trim() === CITY_ASSISTANT_BOT) {
+          cityRoutineCaller(asker, ctx);
+          if (input.owner !== undefined && input.owner !== opts.city) throw new SvcFailure("bad", "City checks belong to the city.");
+          if (input.eventType !== undefined) throw new SvcFailure("bad", "City checks run on a schedule. Record rules are built in.");
+          if (!input.schedule?.trim()) throw new SvcFailure("bad", "Give a schedule such as daily:09:00.");
+          const schedule = input.schedule.trim();
+          parseRoutineSchedule(schedule);
+          const existing = input.id !== undefined ? agentDb.getRoutine(input.id) : undefined;
+          if (input.id !== undefined && (!existing || existing.city !== opts.city)) throw new SvcFailure("none", "No such routine.");
+          const saved = agentDb.saveRoutine({
+            ...(input.id !== undefined ? { id: input.id } : {}),
+            city: opts.city,
+            ownerDid: opts.city,
+            creatorDid: asker,
+            name: input.name.trim(),
+            prompt: input.prompt.trim(),
+            schedule,
+            timezone: validateRoutineTimezone(input.timezone),
+            enabled: input.enabled ?? true,
+            notifyChannel: input.notifyChannel === "webhook" ? "webhook" : "in_app",
+            ...(input.quietHours ? { quietHours: { start: input.quietHours.start, end: input.quietHours.end } } : {}),
+          });
+          return { routine: publicCityRoutine(opts.city, saved) };
+        }
         if (
           (ctx.holder || ctx.cap) &&
           (input.schedule?.trim().startsWith("draft-event:") ||
@@ -896,11 +1292,27 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "routine-delete"(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        const city = agentDb.getRoutine(input.id);
+        if (city && city.city === opts.city) {
+          cityRoutineCaller(asker, ctx);
+          return { deleted: agentDb.deleteRoutine(city.id) };
+        }
         const deleted = routines.delete(asker, input.id, input.owner);
         return { deleted };
       },
       async "routine-run"(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        const city = agentDb.getRoutine(input.id);
+        if (city && city.city === opts.city) {
+          cityRoutineCaller(asker, ctx);
+          const fired = await cityRoutines.fire(city);
+          return {
+            state: fired.state,
+            ...(fired.job !== undefined ? { job: fired.job } : {}),
+            ...(fired.check !== undefined ? { reason: fired.check } : {}),
+            ...(fired.reason !== undefined ? { skipped: true, reason: fired.reason } : {}),
+          };
+        }
         return routines.runNow(asker, input.id, input.owner);
       },
       async handoff(input, ctx) {
@@ -940,7 +1352,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           end = now + ttl * 1000;
         }
         const key = cityPassRecordKey(bot, input.key);
-        const { who, secretHex } = generateCityAgentKey();
+        const { who } = generateCityAgentKey();
         const body: ValueMap = {
           who,
           can,
@@ -955,7 +1367,6 @@ export function agentProvider(opts: AgentProviderOptions): {
           bot,
           key,
           who,
-          secretHex,
           cap: written.cid.toString(),
           can,
           ...(end !== undefined ? { end } : {}),
@@ -1075,7 +1486,24 @@ export function agentProvider(opts: AgentProviderOptions): {
     },
   );
 
-  return { provider: svc, runner, gate, routines, manuscripts };
+  const checked: Provider = {
+    ...svc,
+    call(call, input, ctx) {
+      const problem = agentInputProblem(call, input);
+      return problem ? Promise.reject(new SvcFailure("bad", problem.text)) : svc.call(call, input, ctx);
+    },
+  };
+
+  const purgeExpired = () =>
+    agentDb.purgeExpiredJobs((job) => {
+      try {
+        opts.checkpoints?.deleteJob(job.city, job.ownerDid, job.id);
+      } catch (err) {
+        console.error("agent retention:", err);
+      }
+    });
+
+  return { provider: checked, runner, gate, routines, manuscripts, engine, proactive: cityRoutines, purgeExpired };
 }
 
 export function summarizeCityServices(services: Services | undefined, city: string, asker: string): readonly ServiceSummary[] {
@@ -1215,6 +1643,7 @@ export function apply(ctx: Context, config: Config): void {
   const storage: Storage = ctx.records.storage;
   const root = storage.root;
   const store = new AgentStore(agentDbPath(root));
+  const agentDb = new AgentDb(agentSqlitePath(root), storage.now);
   const checkpoints = new LocalDiskCheckpointStore(root);
   const log = ctx.logger(name);
 
@@ -1254,7 +1683,7 @@ export function apply(ctx: Context, config: Config): void {
   }, "agent blob sweep");
 
   const hasExeKey = (): boolean => resolveExeSandboxToken(config, root, city) !== undefined;
-  const egressFor = (): ExeEgressPolicy => readLive(config.sandboxEgress) ?? (hasExeKey() ? "all" : "integrations");
+  const egressFor = (): ExeEgressPolicy => readLive(config.sandboxEgress) ?? DEFAULT_SANDBOX_EGRESS;
   const sandboxEgressLive = createVolatile<ExeEgressPolicy>(egressFor());
   const syncSandboxEgress = (): void => {
     updateVolatile(sandboxEgressLive, createVolatile<ExeEgressPolicy>(egressFor()));
@@ -1303,12 +1732,36 @@ export function apply(ctx: Context, config: Config): void {
 
   hostSvc = new AgentHostService(ctx);
   new AgentToolsService(ctx, tools, city);
+  const sandboxPool = new LazySandbox({
+    backend: getSandbox,
+    db: agentDb,
+    checkpoints,
+    timeoutMs: () => readLive(config.sandboxTimeoutMs),
+    now: storage.now,
+    onError: (err) => log.warn("could not pause an idle cloud computer: %s", err instanceof Error ? err.message : String(err)),
+  });
+  const ledger = ctx.quota.city.ai;
+  if (ledger) ctx.effect(() => ledger.bindPrice("sandbox", () => readLive(config.sandboxMicrosPerSecond)), "sandbox unit price");
+  const cityMemory = new CityMemorySlot({ db: agentDb });
+  const assistantSkills = () => ASSISTANT_SKILLS;
+  const agentTools = new ToolsPolicy({
+    registry: tools,
+    sandbox: sandboxPool,
+    cityMemory,
+    skills: assistantSkills,
+    sandboxTimeoutMs: () => readLive(config.sandboxTimeoutMs),
+    is: (asker, who) => isWho(ctx, city, asker, who),
+    currentCid: (owner, type, key) => storage.existing(owner)?.current(type, key)?.cid.toString() ?? null,
+    now: storage.now,
+  });
 
   const {
     provider: svc,
     runner,
     gate,
     manuscripts,
+    proactive,
+    purgeExpired,
   } = agentProvider({
     config: {
       ...config,
@@ -1316,6 +1769,11 @@ export function apply(ctx: Context, config: Config): void {
     },
     city,
     store,
+    agentDb,
+    agentTools,
+    sandboxPool,
+    cityMemory,
+    assistantSkills,
     storage,
     checkpoints,
     tools,
@@ -1343,9 +1801,25 @@ export function apply(ctx: Context, config: Config): void {
   });
 
   manuscripts.startTimer();
+  proactive.startTimer();
+  ctx.effect(() => {
+    const sweep = () => {
+      try {
+        const removed = purgeExpired();
+        if (removed > 0) log.info("removed %d expired personal jobs", removed);
+      } catch (err) {
+        log.warn("could not remove expired personal jobs: %s", err instanceof Error ? err.message : String(err));
+      }
+    };
+    sweep();
+    const timer = setInterval(sweep, PERSONAL_JOB_SWEEP_MS);
+    timer.unref?.();
+    return () => clearInterval(timer);
+  }, "personal job retention");
   ctx.on("records/kept", (header) => {
     if (header.to === city) {
       manuscripts.notify(header.type);
+      proactive.poke();
     }
   });
 
@@ -1359,6 +1833,7 @@ export function apply(ctx: Context, config: Config): void {
       runner.dispose();
       await Promise.allSettled([runner.drain(), manuscripts.drain(), defaultSandbox.dispose?.()]);
       store.close();
+      agentDb.close();
     },
     "agent store and runner",
   );

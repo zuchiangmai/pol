@@ -4,9 +4,15 @@ import type { HeldRecord, RecordQuery } from "@pol/contract/records";
 import type { Storage } from "@pol/host";
 import type { Who } from "@pol/svc-kit";
 import { decode, isHeldBack, isValueMap, type Role, resolvePath, type ValueMap } from "@pol/zu";
+import { classifyRecordScope } from "./record-scope.ts";
 
 function isPrivateType(type: string): boolean {
   return type === "me" || type.startsWith("me/");
+}
+
+export function recordVisibleTo(asker: string, by: string, type: string, body: ValueMap | undefined): boolean {
+  const { readers } = classifyRecordScope({ by, type, ...(body ? { body: body as Record<string, unknown> } : {}) });
+  return readers === "public" || readers.has(asker);
 }
 
 export function createStorageCityReader(
@@ -74,6 +80,7 @@ export function createStorageCityReader(
           if (seenCids.has(cidStr)) continue;
           seenCids.add(cidStr);
           const body = decodeHeldBody(store.did, row.header.body);
+          if (!recordVisibleTo(asker, store.did, row.header.type, body)) continue;
           out.push({ cid: row.cid, header: row.header, body });
         }
         continue;
@@ -100,6 +107,7 @@ export function createStorageCityReader(
         if (seenCids.has(cidStr)) continue;
         seenCids.add(cidStr);
         const body = decodeHeldBody(store.did, winner.header.body);
+        if (!recordVisibleTo(asker, store.did, winner.header.type, body)) continue;
         out.push({ cid: winner.cid, header: winner.header, body });
       }
     }

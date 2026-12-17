@@ -20,7 +20,7 @@ export interface WorkerSandboxOptions {
 /** Static command descriptor extracted from an isolated Worker plugin. */
 export interface WorkerCommandDescriptor {
   readonly doc: string;
-  readonly effect: "read" | "write";
+  readonly effect: "read" | "draft" | "write";
   readonly args: Record<string, unknown>;
   readonly ret?: Record<string, unknown>;
   readonly errs?: Readonly<Record<string, string>>;
@@ -593,7 +593,7 @@ function parseWorkerCommands(raw: unknown): Record<string, WorkerCommandDescript
     const item = v as Record<string, unknown>;
     if (
       typeof item.doc !== "string" ||
-      (item.effect !== "read" && item.effect !== "write") ||
+      (item.effect !== "read" && item.effect !== "draft" && item.effect !== "write") ||
       item.args === null ||
       typeof item.args !== "object" ||
       Array.isArray(item.args)

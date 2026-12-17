@@ -22,6 +22,7 @@ import {
   type Manuscript,
   manuscriptMarkdown,
   manuscriptProblems,
+  modelPreview,
   type NextStepResolver,
   recordCodeMap,
   recordingBreaks,
@@ -760,6 +761,7 @@ function cmd<A = Record<never, never>, R = never>(spec: {
   readonly errs?: Readonly<Record<string, string>>;
   readonly confirm?: CommandConfirm<NoInfer<A>>;
   readonly nextStep?: NextStepResolver;
+  readonly toModelOutput?: (result: NoInfer<R>) => string;
   readonly run: (args: NoInfer<A>, env?: CommandEnv) => Promise<ActionOutcome<R>>;
 }) {
   return spec;
@@ -956,6 +958,17 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             },
           };
         }),
+      toModelOutput: (out) =>
+        modelPreview(
+          [
+            `${out.count} archive blocks${out.channelId ? ` in ${out.channelId}` : ""}:`,
+            ...out.blocks.map((b) => `- ${b.code} ${b.kind} "${b.title}" by ${b.by} (${b.body.length} chars)`),
+            out.nextCursor ? `More: call archive.list with cursor ${out.nextCursor}.` : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          "Read bodies with archive.readRange by ref.",
+        ),
     }),
     search: cmd({
       doc: "Search archive materials and recording transcripts locally.",
@@ -1088,6 +1101,18 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             },
           };
         }),
+      toModelOutput: (out) =>
+        modelPreview(
+          [
+            `Search "${out.query}": ${out.items.length} items, ${out.lines.length} transcript lines.`,
+            ...out.items.map((i) => `- ${i.code} ${i.kind} "${i.title}"${i.snippet ? `: ${i.snippet}` : ""}`),
+            ...out.lines.map((l) => `- ${l.code} @${l.t}ms "${l.title}": ${l.text}`),
+            out.nextCursor ? `More: call archive.search with cursor ${out.nextCursor}.` : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          "Narrow the query or pass a smaller limit.",
+        ),
     }),
     show: cmd({
       doc: "Inspect a block or channel by full ID, ref, short code, or title slug.",
@@ -2160,6 +2185,11 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             },
           };
         }),
+      toModelOutput: (out) =>
+        modelPreview(
+          `${out.filename} (${out.segments} segments, ${out.content.length} chars):\n${out.content}`,
+          "Read the rest with archive.readRange using part transcript and fromMs, or nextOffset, to page through it.",
+        ),
     }),
     compareTranscript: cmd({
       doc: "Compare your current transcript with the previous version saved on this device, by recording time.",

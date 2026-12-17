@@ -76,7 +76,7 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
   };
   const isSource = (v) => v !== null && typeof v === "object" && typeof v.getSnapshot === "function" && typeof v.subscribe === "function";
   const isMapField = (v) => isPlainMap(v) && v.type === "map";
-  const isCommandSpec = (v) => isPlainMap(v) && typeof v.doc === "string" && (v.effect === "read" || v.effect === "write") && isMapField(v.args) && (v.ret === undefined || isMapField(v.ret)) && typeof v.run === "function";
+  const isCommandSpec = (v) => isPlainMap(v) && typeof v.doc === "string" && (v.effect === "read" || v.effect === "draft" || v.effect === "write") && isMapField(v.args) && (v.ret === undefined || isMapField(v.ret)) && typeof v.run === "function";
   const isCommandMap = (v) => isPlainMap(v) && Object.values(v).every(isCommandSpec);
   const isModel = (v) => isPlainMap(v) && isPlainMap(v.sources) && Object.values(v.sources).every(isSource) && (v.tile === undefined || isSource(v.tile)) && (v.commands === undefined || isCommandMap(v.commands));
   const cell = (init) => {
@@ -362,7 +362,7 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
     const out = {};
     for (const [k, spec] of Object.entries(cmds)) {
       if (!spec || typeof spec !== "object" || Array.isArray(spec)) continue;
-      if (typeof spec.doc !== "string" || (spec.effect !== "read" && spec.effect !== "write") || !isMapField(spec.args)) continue;
+      if (typeof spec.doc !== "string" || (spec.effect !== "read" && spec.effect !== "draft" && spec.effect !== "write") || !isMapField(spec.args)) continue;
       out[k] = {
         doc: spec.doc,
         effect: spec.effect,

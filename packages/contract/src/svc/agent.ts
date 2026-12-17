@@ -1,8 +1,65 @@
-import { type FieldShape, service } from "@pol/zu";
+import { argsOf, type FieldShape, service, type Value, valueProblem } from "@pol/zu";
 import { KEY_CALL, STATE_CALL } from "./keyed.ts";
 
 /** Lifecycle states of an asynchronous cloud agent job. */
-export type AgentJobState = "queued" | "running" | "waiting_approval" | "done" | "stopped" | "failed";
+export type AgentJobState = "queued" | "running" | "waiting_approval" | "needs_reconcile" | "done" | "stopped" | "failed";
+
+/** Whose assistant a job runs for: the city's shared assistant or the caller's own. */
+export const AGENT_SCOPES = ["city", "self"] as const;
+/** Whose assistant a job runs for. */
+export type AgentScope = (typeof AGENT_SCOPES)[number];
+
+/** How a message reaches a job: between steps of the running turn, or after the turn ends. */
+export const AGENT_SAY_MODES = ["steer", "followup"] as const;
+/** How a message reaches a job. */
+export type AgentSayMode = (typeof AGENT_SAY_MODES)[number];
+
+/** What a shared work item asks for. */
+export const WORK_ITEM_KINDS = ["event_recap", "pending_review", "event_preflight", "scheduled_notice"] as const;
+/** What a shared work item asks for. */
+export type WorkItemKind = (typeof WORK_ITEM_KINDS)[number];
+
+/** Where a shared work item stands. */
+export const WORK_ITEM_STATES = ["new", "doing", "review", "snoozed", "done", "dismissed"] as const;
+/** Where a shared work item stands. */
+export type WorkItemState = (typeof WORK_ITEM_STATES)[number];
+
+/** What a person may do to a shared work item. */
+export const WORK_ITEM_ACTIONS = ["claim", "snooze", "dismiss", "reopen"] as const;
+/** What a person may do to a shared work item. */
+export type WorkItemAction = (typeof WORK_ITEM_ACTIONS)[number];
+
+/** What a city memory holds: a preference, a standing rule, or a fact. */
+export const CITY_MEMORY_KINDS = ["preference", "rule", "fact"] as const;
+/** What a city memory holds. */
+export type CityMemoryKind = (typeof CITY_MEMORY_KINDS)[number];
+
+/** The uses an owner may give a personal bot memory, and the kinds of a city memory. */
+export const MEMORY_KINDS = ["general", "profile", "project", "article", ...CITY_MEMORY_KINDS] as const;
+
+/** What a routine's last check found: it acted, it waits for something, or it had nothing to say. */
+export const ROUTINE_CHECK_STATUSES = ["acted", "waited", "silent"] as const;
+/** What a routine's last check found. */
+export type RoutineCheckStatus = (typeof ROUTINE_CHECK_STATUSES)[number];
+
+/** Where a routine's reminder goes: the in-app stream, or also the city's webhook. */
+export const NOTIFY_CHANNELS = ["in_app", "webhook"] as const;
+
+/** Where a memory search hit comes from. */
+export const MEMORY_HIT_SOURCES = ["memory", "history"] as const;
+
+/** The longest personal profile a turn may carry, in characters. It is used in memory only. */
+export const EPHEMERAL_PROFILE_MAX_CHARS = 2000;
+/** The most personal notes a turn may carry. */
+export const EPHEMERAL_NOTES_MAX = 20;
+/** The longest personal note a turn may carry, in characters. */
+export const EPHEMERAL_NOTE_MAX_CHARS = 2000;
+/** The longest one memory entry may be, in characters. */
+export const MEMORY_ENTRY_MAX_CHARS = 240;
+/** The most characters the city's hot memory may hold in all. */
+export const CITY_HOT_MEMORY_MAX_CHARS = 3000;
+/** The most hits or items one list or search call returns. */
+export const AGENT_LIST_MAX = 100;
 
 /** Specialist role profile identifiers for personal and community tasks. */
 export type AgentRoleId = "general" | "editor" | "curator" | "clerk";
@@ -28,6 +85,8 @@ export type AgentEventKind =
   | "deliverable"
   | "handoff"
   | "routine"
+  | "memory"
+  | "step"
   | "done"
   | "stopped"
   | "error";
@@ -39,7 +98,7 @@ const EVENT_SHAPE = {
     seq: { type: "integer", doc: "Monotonic sequence number within the job." },
     kind: {
       type: "string",
-      doc: "Event kind: user, steer, assistant, tool_call, approval_req, approval_res, tool_result, plan, checkpoint, question, deliverable, handoff, routine, done, stopped, or error.",
+      doc: "Event kind: user, steer, assistant, tool_call, approval_req, approval_res, tool_result, plan, checkpoint, question, deliverable, handoff, routine, memory (memory ids injected with role user), step (model step trace: model, ttftMs, tokens, costMicros, vmAcquired), done, stopped, or error.",
     },
     at: { type: "integer", doc: "Timestamp in epoch milliseconds." },
     data: { type: "string", doc: "JSON-encoded event payload." },
@@ -173,9 +232,24 @@ const MEMORY_SHAPE = {
     topic: { type: "string", doc: "Memory topic category." },
     text: { type: "string", doc: "Memory entry text." },
     origin: { type: "string", doc: "Server-recorded save channel (owner or agent). Omitted for unknown sources." },
-    kind: { type: "string", doc: "Owner-selected use (general, profile, project or article)." },
-    tainted: { type: "boolean", doc: "Whether this memory entry carries restricted reader taint." },
+    kind: {
+      type: "string",
+      doc: "Owner-selected use of a personal memory (general, profile, project or article), or the kind of a city memory (preference, rule or fact).",
+    },
+    sourceRef: { type: "string", doc: "Where the memory came from: a job, a record, or the person who wrote it." },
+    confirmedBy: { type: "string", doc: "DID of the coordinator who confirmed a city memory. Absent until confirmed." },
+    version: { type: "integer", doc: "Optimistic version, starting at 1. Pass it back as expectedVersion to change the entry." },
+    tainted: { type: "boolean", doc: "Deprecated: always false. Restricted reader data never enters memory." },
     updatedAt: { type: "integer", doc: "Last update timestamp in epoch milliseconds." },
+  },
+} as const satisfies FieldShape;
+
+const QUIET_HOURS_SHAPE = {
+  type: "map",
+  req: ["start", "end"],
+  fields: {
+    start: { type: "string", doc: "Start of the quiet hours as HH:MM in the routine's timezone." },
+    end: { type: "string", doc: "End of the quiet hours as HH:MM in the routine's timezone. May be before start to cross midnight." },
   },
 } as const satisfies FieldShape;
 
@@ -198,10 +272,89 @@ const ROUTINE_SHAPE = {
     lastRunAt: { type: "integer", doc: "Timestamp of the most recent run or precheck in epoch milliseconds." },
     lastStatus: { type: "string", doc: "Most recent execution or precheck status." },
     lastJob: { type: "string", doc: "Job identifier of the most recent execution." },
+    creatorDid: { type: "string", doc: "DID of the person who created the routine. Their standing is checked before every run." },
+    lastCheckStatus: { type: "string", doc: "What the most recent check found: acted, waited, or silent." },
+    quietHours: QUIET_HOURS_SHAPE,
+    notifyChannel: { type: "string", doc: "Where reminders go: in_app (default) or webhook." },
     createdAt: { type: "integer", doc: "Creation timestamp in epoch milliseconds." },
     updatedAt: { type: "integer", doc: "Last update timestamp in epoch milliseconds." },
   },
 } as const satisfies FieldShape;
+
+const WORK_ITEM_SHAPE = {
+  type: "map",
+  req: ["id", "scope", "kind", "title", "state", "version", "createdAt", "updatedAt"],
+  fields: {
+    id: { type: "string", doc: "Stable work item identifier." },
+    scope: { type: "string", doc: "city for the shared city list, self for the caller's own." },
+    kind: { type: "string", doc: "event_recap, pending_review, event_preflight, or scheduled_notice." },
+    title: { type: "string", doc: "Short human-readable title." },
+    about: { type: "string", doc: "JSON-encoded references the item is about (event, take, deck, job)." },
+    state: { type: "string", doc: "new, doing, review, snoozed, done, or dismissed." },
+    assignee: { type: "string", doc: "DID of the coordinator who claimed the item." },
+    job: { type: "string", doc: "Job working on the item." },
+    outputs: { type: "string", doc: "JSON-encoded drafts and results attached to the item." },
+    remindAt: { type: "integer", doc: "When a snoozed item comes back, in epoch milliseconds." },
+    version: { type: "integer", doc: "Optimistic version. Pass it back as expectedVersion to act on the item." },
+    createdAt: { type: "integer", doc: "Creation timestamp in epoch milliseconds." },
+    updatedAt: { type: "integer", doc: "Last update timestamp in epoch milliseconds." },
+  },
+} as const satisfies FieldShape;
+
+const MEMORY_HIT_SHAPE = {
+  type: "map",
+  req: ["id", "source", "snippet", "at", "score"],
+  fields: {
+    id: { type: "string", doc: "Memory entry or history identifier." },
+    source: { type: "string", doc: "memory for a saved memory, history for an archived conversation." },
+    snippet: { type: "string", doc: "Matching text around the query." },
+    at: { type: "integer", doc: "When the source was last updated, in epoch milliseconds." },
+    score: { type: "integer", doc: "Relevance from 0 to 1000; higher is closer." },
+  },
+} as const satisfies FieldShape;
+
+const RECONCILE_SHAPE = {
+  type: "map",
+  req: ["callId", "tool", "idempotencyKey"],
+  fields: {
+    callId: { type: "string", doc: "The write call that was executing when the host stopped." },
+    tool: { type: "string", doc: "The tool of that call." },
+    idempotencyKey: { type: "string", doc: "The idempotency key the write was sent with, to check whether it took effect." },
+  },
+} as const satisfies FieldShape;
+
+const TRACE_SHAPE = {
+  type: "map",
+  req: ["usedMemoryIds", "vmAcquired", "vmUsedMs", "toolCalls", "costMicros"],
+  fields: {
+    usedMemoryIds: { type: "list", items: { type: "string" }, doc: "Memories injected into this job's turns." },
+    vmAcquired: { type: "boolean", doc: "Whether a cloud computer was borrowed for this job." },
+    vmUsedMs: { type: "integer", doc: "Active cloud computer time in milliseconds." },
+    toolCalls: { type: "integer", doc: "Tool calls made so far." },
+    costMicros: { type: "integer", doc: "Recorded cost in micro-dollars, model and cloud computer together." },
+  },
+} as const satisfies FieldShape;
+
+const EPHEMERAL_NOTE_SHAPE = {
+  type: "map",
+  req: ["id", "text"],
+  fields: {
+    id: { type: "string", doc: "Device-side note identifier." },
+    text: { type: "string", doc: "Note text, up to 2,000 characters." },
+  },
+} as const satisfies FieldShape;
+
+const EPHEMERAL = {
+  ephemeralProfile: {
+    type: "string",
+    doc: "Optional personal profile decrypted on the device, up to 2,000 characters. Used for this turn only: never stored, never put on a cloud computer.",
+  },
+  ephemeralNotes: {
+    type: "list",
+    items: EPHEMERAL_NOTE_SHAPE,
+    doc: "Optional personal notes the person attached to this turn, at most 20. Used for this turn only: never stored, never put on a cloud computer.",
+  },
+} as const;
 
 const ROSTER_SHAPE = {
   type: "map",
@@ -259,6 +412,9 @@ export const description = service({
         fields: {
           id: { type: "string", doc: "Optional client-chosen idempotency key." },
           bot: { type: "string", doc: "Optional persistent Demos bot identifier." },
+          scope: { type: "string", doc: "Optional assistant: city (coordinators only, paid by the city) or self (default)." },
+          itemId: { type: "string", doc: "Optional shared work item this job works on." },
+          ...EPHEMERAL,
           soul: { type: "string", doc: "Optional system-layer bot persona and standing rules." },
           ...TURN_CONTEXT,
           continueBot: { type: "boolean", doc: "Continue or seed workspace and history from this bot's persistent Home Session." },
@@ -272,6 +428,11 @@ export const description = service({
             type: "list",
             items: { type: "string" },
             doc: "Optional caller-requested atomic sub-capabilities (records, blobs, vision, web, art) narrowed against the capability profile.",
+          },
+          egress: {
+            type: "list",
+            items: { type: "string" },
+            doc: "Optional per-task outbound domain allowlist approved by the caller. Without it the cloud computer has no outbound internet. Private, loopback and metadata addresses stay blocked.",
           },
           ask: { type: "string", doc: "The user prompt to execute." },
           uiLang: UI_LANG,
@@ -300,6 +461,8 @@ export const description = service({
           owner: { type: "string" },
           role: { type: "string" },
           profile: { type: "string" },
+          scope: { type: "string" },
+          itemId: { type: "string" },
         },
       },
     },
@@ -325,7 +488,12 @@ export const description = service({
           cap: { type: "string" },
           role: { type: "string" },
           profile: { type: "string" },
-          state: { type: "string" },
+          scope: { type: "string" },
+          itemId: { type: "string" },
+          state: {
+            type: "string",
+            doc: "queued, running, waiting_approval, needs_reconcile, done, stopped, or failed. needs_reconcile means a write may have taken effect before the host stopped: a person must check it.",
+          },
           steps: { type: "integer" },
           tokens: { type: "integer" },
           model: { type: "string" },
@@ -340,6 +508,8 @@ export const description = service({
           unread: { type: "integer", doc: "Unread background routine or handoff items for this bot." },
           error: { type: "string" },
           pending: PENDING_SHAPE,
+          reconcile: RECONCILE_SHAPE,
+          trace: TRACE_SHAPE,
           question: QUESTION_SHAPE,
           plan: { type: "list", items: PLAN_STEP_SHAPE },
           checkpoints: { type: "list", items: CHECKPOINT_SHAPE },
@@ -377,6 +547,11 @@ export const description = service({
         fields: {
           job: { type: "string" },
           text: { type: "string" },
+          mode: {
+            type: "string",
+            doc: "Optional: steer reaches the running turn between steps; followup waits until the turn ends. Defaults to steer while running.",
+          },
+          ...EPHEMERAL,
           ...TURN_CONTEXT,
           uiLang: UI_LANG,
           attachments: { type: "list", items: ATTACHMENT_SHAPE, doc: "Optional follow-up files staged into /workspace/inputs/." },
@@ -576,7 +751,12 @@ export const description = service({
           id: { type: "string", doc: "Optional existing memory identifier to update." },
           topic: { type: "string", doc: "Optional memory topic label." },
           text: { type: "string", doc: "Memory fact or standing preference." },
-          kind: { type: "string", doc: "Optional use (general, profile, project or article). Only the owner can select a special use." },
+          kind: {
+            type: "string",
+            doc: "Optional use (general, profile, project or article), or for the city assistant preference, rule or fact. Only the owner can select a special use.",
+          },
+          expectedVersion: { type: "integer", doc: "Optional version last read; the save fails with conflict when the entry has changed." },
+          confirmed: { type: "boolean", doc: "A coordinator confirms a city rule or preference so it takes effect." },
         },
       },
       ret: {
@@ -585,6 +765,10 @@ export const description = service({
         fields: {
           memory: MEMORY_SHAPE,
         },
+      },
+      errs: {
+        conflict: "The memory changed since it was read. Read it again.",
+        "budget-exceeded": "The city's hot memory would pass 3,000 characters. List the memories, then replace or remove some first.",
       },
     },
     "memory-delete": {
@@ -596,6 +780,10 @@ export const description = service({
           bot: { type: "string", doc: "Persistent bot identifier." },
           owner: { type: "string", doc: "Optional owner DID (defaults to caller)." },
           id: { type: "string", doc: "Memory entry identifier to remove." },
+          expectedVersion: {
+            type: "integer",
+            doc: "Optional version last read; the delete fails with conflict when the entry has changed.",
+          },
         },
       },
       ret: {
@@ -605,6 +793,70 @@ export const description = service({
           deleted: { type: "boolean" },
         },
       },
+      errs: { conflict: "The memory changed since it was read. Read it again." },
+    },
+    "memory-search": {
+      doc: "Searches the city's saved memories and archived conversations by keyword, at no model cost.",
+      args: {
+        type: "map",
+        req: ["scope", "query"],
+        fields: {
+          scope: { type: "string", doc: "city: coordinators only." },
+          query: { type: "string", doc: "Words to find, Chinese or English. Two characters or more work best." },
+          limit: { type: "integer", doc: "Most hits to return, 1 to 100 (default 10)." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["hits"],
+        fields: {
+          hits: { type: "list", items: MEMORY_HIT_SHAPE },
+        },
+      },
+    },
+    "item-list": {
+      doc: "Lists shared city work items or the caller's own, newest first.",
+      args: {
+        type: "map",
+        req: ["scope"],
+        fields: {
+          scope: { type: "string", doc: "city (coordinators only) or self." },
+          states: {
+            type: "list",
+            items: { type: "string" },
+            doc: "Optional states to keep: new, doing, review, snoozed, done, dismissed.",
+          },
+          limit: { type: "integer", doc: "Most items to return, 1 to 100 (default 20)." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["items"],
+        fields: {
+          items: { type: "list", items: WORK_ITEM_SHAPE },
+        },
+      },
+    },
+    "item-action": {
+      doc: "Claims, snoozes, dismisses or reopens a work item at a known version, so two coordinators never both take it.",
+      args: {
+        type: "map",
+        req: ["id", "action", "expectedVersion"],
+        fields: {
+          id: { type: "string" },
+          action: { type: "string", doc: "claim, snooze, dismiss, or reopen." },
+          remindAt: { type: "integer", doc: "When a snoozed item comes back, in epoch milliseconds. Required to snooze." },
+          expectedVersion: { type: "integer", doc: "The version last read." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["item"],
+        fields: {
+          item: WORK_ITEM_SHAPE,
+        },
+      },
+      errs: { conflict: "Someone else changed the item first. Read it again." },
     },
     "routine-list": {
       doc: "Lists scheduled and record-triggered routines for an owner or specific bot.",
@@ -640,6 +892,8 @@ export const description = service({
           timezone: { type: "string", doc: "Optional IANA timezone identifier (defaults to UTC)." },
           eventType: { type: "string", doc: "Optional city record type trigger." },
           plugins: { type: "list", items: { type: "string" }, doc: "Optional granted city plugin identifiers." },
+          quietHours: QUIET_HOURS_SHAPE,
+          notifyChannel: { type: "string", doc: "Optional reminder channel: in_app (default) or webhook." },
         },
       },
       ret: {
@@ -827,3 +1081,105 @@ export const description = service({
     key: KEY_CALL,
   },
 });
+
+/** An input that fits its call's shape but not the agent's closed words or limits: where, and why. */
+export interface AgentInputProblem {
+  readonly at: string;
+  readonly text: string;
+}
+
+/** Characters as a person counts them: code points, so a CJK character or an emoji is one. */
+export function memoryChars(text: string): number {
+  let count = 0;
+  for (const _ of text) count++;
+  return count;
+}
+
+const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+type Check = (args: { readonly [name: string]: Value | undefined }) => AgentInputProblem | undefined;
+
+const oneOf = (words: readonly string[], value: Value | undefined, at: string): AgentInputProblem | undefined =>
+  value === undefined || (typeof value === "string" && words.includes(value))
+    ? undefined
+    : { at, text: `${at} must be one of ${words.join(", ")}` };
+
+const inRange = (value: Value | undefined, at: string, min: number, max: number): AgentInputProblem | undefined => {
+  if (value === undefined) return undefined;
+  const n = typeof value === "bigint" ? Number(value) : value;
+  return typeof n === "number" && n >= min && n <= max ? undefined : { at, text: `${at} must be from ${min} to ${max}` };
+};
+
+const longest = (value: Value | undefined, at: string, max: number): AgentInputProblem | undefined =>
+  typeof value === "string" && memoryChars(value) > max ? { at, text: `${at} must be at most ${max} characters` } : undefined;
+
+const first = (...problems: (AgentInputProblem | undefined)[]): AgentInputProblem | undefined => problems.find((p) => p !== undefined);
+
+const ephemeral: Check = (args) => {
+  const notes = Array.isArray(args.ephemeralNotes) ? args.ephemeralNotes : [];
+  if (notes.length > EPHEMERAL_NOTES_MAX)
+    return { at: "input.ephemeralNotes", text: `input.ephemeralNotes must hold at most ${EPHEMERAL_NOTES_MAX} notes` };
+  return first(
+    longest(args.ephemeralProfile, "input.ephemeralProfile", EPHEMERAL_PROFILE_MAX_CHARS),
+    ...notes.map((note, i) =>
+      longest((note as { readonly text?: Value }).text, `input.ephemeralNotes[${i}].text`, EPHEMERAL_NOTE_MAX_CHARS),
+    ),
+  );
+};
+
+const version = (value: Value | undefined, at: string) => inRange(value, at, 1, Number.MAX_SAFE_INTEGER);
+
+const CHECKS: { readonly [call: string]: Check } = {
+  start: (args) => first(oneOf(AGENT_SCOPES, args.scope, "input.scope"), ephemeral(args)),
+  say: (args) => first(oneOf(AGENT_SAY_MODES, args.mode, "input.mode"), ephemeral(args)),
+  "memory-save": (args) =>
+    first(
+      oneOf(MEMORY_KINDS, args.kind, "input.kind"),
+      version(args.expectedVersion, "input.expectedVersion"),
+      CITY_MEMORY_KINDS.some((kind) => kind === args.kind) ? longest(args.text, "input.text", MEMORY_ENTRY_MAX_CHARS) : undefined,
+    ),
+  "memory-delete": (args) => version(args.expectedVersion, "input.expectedVersion"),
+  "memory-search": (args) =>
+    first(
+      oneOf(["city"], args.scope, "input.scope"),
+      typeof args.query === "string" && args.query.trim() === "" ? { at: "input.query", text: "input.query is empty" } : undefined,
+      inRange(args.limit, "input.limit", 1, AGENT_LIST_MAX),
+    ),
+  "item-list": (args) =>
+    first(
+      oneOf(AGENT_SCOPES, args.scope, "input.scope"),
+      ...(Array.isArray(args.states) ? args.states.map((state, i) => oneOf(WORK_ITEM_STATES, state, `input.states[${i}]`)) : []),
+      inRange(args.limit, "input.limit", 1, AGENT_LIST_MAX),
+    ),
+  "item-action": (args) =>
+    first(
+      oneOf(WORK_ITEM_ACTIONS, args.action, "input.action"),
+      version(args.expectedVersion, "input.expectedVersion"),
+      args.action === "snooze" && args.remindAt === undefined
+        ? { at: "input.remindAt", text: "input.remindAt is needed to snooze" }
+        : undefined,
+      inRange(args.remindAt, "input.remindAt", 0, Number.MAX_SAFE_INTEGER),
+    ),
+  "routine-save": (args) => {
+    const quiet = args.quietHours as { readonly start?: Value; readonly end?: Value } | undefined;
+    const clock = (value: Value | undefined, at: string) =>
+      typeof value === "string" && !HH_MM.test(value) ? { at, text: `${at} must be HH:MM` } : undefined;
+    return first(
+      oneOf(NOTIFY_CHANNELS, args.notifyChannel, "input.notifyChannel"),
+      clock(quiet?.start, "input.quietHours.start"),
+      clock(quiet?.end, "input.quietHours.end"),
+    );
+  },
+};
+
+/**
+ * Why `input` is not one the agent's `call` accepts, or undefined: first its shape, as the host checks it, then the
+ * closed words and limits the shape cannot say. Callers and the service use the same check.
+ */
+export function agentInputProblem(call: string, input: Value): AgentInputProblem | undefined {
+  if (!(call in description.calls)) return { at: "call", text: `no call ${call}` };
+  const shape = valueProblem(argsOf(description, call), input);
+  if (shape) return { at: shape.split(" ")[0] ?? "input", text: shape };
+  const check = CHECKS[call];
+  return check ? check(input as { readonly [name: string]: Value | undefined }) : undefined;
+}

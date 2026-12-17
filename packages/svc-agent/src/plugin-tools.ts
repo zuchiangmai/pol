@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type ActionOutcome,
+  type CommandEffect,
   type CommandEnv,
   type CommandMeta,
   commandDescriptorOf,
@@ -25,6 +26,7 @@ export interface AgentToolRegistration {
   readonly capability: AiSubCapability;
   readonly command: CommandMeta & {
     run(input: Record<string, unknown>, env: AgentCommandEnv): Promise<ActionOutcome<unknown>>;
+    toModelOutput?(result: never): string;
   };
 }
 
@@ -39,9 +41,11 @@ export class PluginAgentTool implements AgentTool {
   readonly needsApproval: boolean;
   readonly capability: AiSubCapability;
   readonly plugin: string;
+  readonly effect: CommandEffect;
   private readonly city: string;
   private readonly who: Who;
   private readonly command: AgentToolRegistration["command"];
+  private readonly modelOutput: ((result: unknown) => string) | undefined;
   private readonly lifetime = new AbortController();
   private readonly instance = randomUUID();
 
@@ -60,6 +64,7 @@ export class PluginAgentTool implements AgentTool {
     const problem = descriptionProblem({ $type: "svc", v: 1, name: plugin, calls: { run: { args: command.args, ret: command.ret } } });
     if (problem) throw new Error(problem);
     this.command = { ...commandDescriptorOf(command), run: command.run.bind(command) };
+    this.modelOutput = command.toModelOutput ? (command.toModelOutput.bind(command) as (result: unknown) => string) : undefined;
     const [schema] = commandToolsJsonSchema(plugin, { [name]: this.command });
     if (!schema) throw new Error("Missing agent tool schema.");
     this.city = city;
@@ -69,6 +74,7 @@ export class PluginAgentTool implements AgentTool {
     this.who = who;
     this.description = schema.description;
     this.parameters = schema.inputSchema;
+    this.effect = command.effect;
     this.needsApproval = schema.effect === "write" || schema.confirm === true;
   }
 
@@ -106,7 +112,16 @@ export class PluginAgentTool implements AgentTool {
     return args;
   }
 
+  summarize(output: unknown): string | undefined {
+    return this.modelOutput?.(output);
+  }
+
   async execute(input: Record<string, unknown>, ctx: ToolRunContext): Promise<unknown> {
+    const outcome = await this.run(input, ctx);
+    return outcome.ok ? outcome.data : { ...outcome.error, error: outcome.error.messageKey };
+  }
+
+  async run(input: Record<string, unknown>, ctx: ToolRunContext): Promise<ActionOutcome<unknown>> {
     if (!this.allows(ctx)) throw new Error("This agent tool is no longer available.");
     if (this.needsApproval && (ctx.publication?.kind !== "approved" || !this.accepts(ctx.publication.callId))) {
       throw new Error("The owner must approve this command.");
@@ -121,9 +136,9 @@ export class PluginAgentTool implements AgentTool {
       throw serviceInterruption(err) ?? new AgentInterruption("tool");
     }
     signal.throwIfAborted();
-    if (!outcome.ok) return { ...outcome.error, error: outcome.error.messageKey };
+    if (!outcome.ok) return outcome;
     const result = outcome.data ?? null;
     if (!isValue(result) || (this.command.ret && valueProblem(this.command.ret, result))) throw new Error("Invalid command output.");
-    return toJson(result);
+    return { ok: true, data: toJson(result) };
   }
 }

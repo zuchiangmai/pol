@@ -38,6 +38,7 @@ export interface SandboxExecutionEnvOptions {
   readonly defaultTimeoutMs?: number | (() => number);
   readonly maxOutputBytes?: number;
   readonly allowNet?: () => boolean;
+  readonly egressAllowlist?: () => readonly string[];
   readonly shellEnv?: Readonly<Record<string, string>>;
 }
 
@@ -694,6 +695,7 @@ export async function openSandboxExecutionEnv(options: SandboxExecutionEnvOption
       sessionId: options.sessionId,
       timeoutMs: readTimeoutMs(options.defaultTimeoutMs),
       ...(options.allowNet ? { allowNet: options.allowNet() } : {}),
+      ...(options.egressAllowlist ? { egressAllowlist: options.egressAllowlist() } : {}),
       ...(options.shellEnv ? { shellEnv: options.shellEnv } : {}),
     });
   }
@@ -727,6 +729,7 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
         timeoutMs: readTimeoutMs(options.defaultTimeoutMs),
         maxOutputBytes: Math.max(maxOutputBytes, 4 * 1024 * 1024),
         allowNet: allowNetOf(),
+        ...(options.egressAllowlist ? { egressAllowlist: options.egressAllowlist() } : {}),
         ...(context.abortSignal ? { signal: context.abortSignal } : {}),
         env: {
           POL_WS: WORKSPACE_ROOT,
@@ -1127,6 +1130,7 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
           timeoutMs,
           maxOutputBytes,
           allowNet: allowNetOf(),
+          ...(options.egressAllowlist ? { egressAllowlist: options.egressAllowlist() } : {}),
           ...(context.abortSignal ? { signal: context.abortSignal } : {}),
           ...(Object.keys(cleanEnv).length > 0 ? { env: cleanEnv } : {}),
         });

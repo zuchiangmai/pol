@@ -1323,7 +1323,7 @@ export class CliRunnerService extends Service {
       const restoreConfirm = confirm && warm ? confirm.setHandler(() => true) : undefined;
       try {
         const resumedArgs = coerceJsonInput(pending.args, spec.args);
-        didWrite = !deviceOnly && spec.effect === "write";
+        didWrite = !deviceOnly && spec.effect !== "read";
         let outcome = await spec.run(
           resumedArgs,
           commands.dispatchEnv(pending.app, {
@@ -1528,7 +1528,7 @@ export class CliRunnerService extends Service {
             : undefined;
 
       try {
-        didWrite = !deviceOnly && spec.effect === "write";
+        didWrite = !deviceOnly && spec.effect !== "read";
         let outcome = await spec.run(
           parsedArgs,
           commands.dispatchEnv(appName, {

@@ -136,6 +136,8 @@ const MAX_TOTAL_ATTACHMENT_BYTES = 32 * 1024 * 1024;
 const CAPACITY_BACKOFF_MS = [15_000, 30_000, 60_000, 120_000, 120_000] as const;
 const DEFERRED_CAPACITY_ERROR = "Waiting for a cloud computer. This task will start automatically.";
 const MID_RUN_CAPACITY_STOP = "The cloud computer stopped after work began. Review the task before continuing.";
+const SANDBOX_MEMORY_READ_ONLY =
+  "MEMORY.md in the cloud computer is a read-only mirror. The edit was discarded and persistent memory is unchanged. Use pol_personal_memory to propose a change for owner confirmation.";
 
 function groupTurn(id?: string) {
   return id?.startsWith("dmr_") === true;
@@ -176,6 +178,7 @@ export interface StartJobInput extends TurnContext {
   readonly role?: string;
   readonly profile?: string;
   readonly uses?: readonly string[];
+  readonly egress?: readonly string[];
   readonly ask: string;
   readonly uiLang?: string;
   readonly plugins?: readonly string[];
@@ -1530,6 +1533,7 @@ export class AgentRunner {
             let effectiveResult: ToolExecutionResult = result;
             const recall = call.name === "personal_memory" && asObject(call.arguments)?.action === "recall";
             let memorySynced = call.name === "personal_memory" && !recall && !result.isError;
+            let memoryDiscarded = false;
             const unavailable = result.diagnostics?.some((d) => d.code === "tool_unavailable") === true;
             const bot = currentJob.bot?.trim();
             const sandbox = this.getSandbox();
@@ -1560,49 +1564,17 @@ export class AgentRunner {
                   let needsRestage = false;
 
                   if (touchesMemory) {
-                    const prevDoc = this.store.getMemoryMarkdown(this.city, currentJob.owner, bot);
-                    if (relTarget === "MEMORY.md" || relTarget === ".pol/MEMORY.md") {
-                      const readRes = await env.readTextFile(`${WORKSPACE_ROOT}/${relTarget}`, context);
-                      if (readRes.ok) {
-                        const nextDoc = normalizeMemoryMarkdown(readRes.value);
-                        if (nextDoc !== prevDoc) {
-                          this.requireActiveBot(currentJob);
-                          this.store.setMemoryMarkdown({
-                            city: this.city,
-                            owner: currentJob.owner,
-                            bot,
-                            markdown: nextDoc,
-                            now: at,
-                          });
-                          memorySynced = true;
-                        }
-                        needsRestage = true;
-                      }
-                    } else {
-                      const rootRes = await env.readTextFile(`${WORKSPACE_ROOT}/MEMORY.md`, context);
-                      const dotRes = await env.readTextFile(`${WORKSPACE_ROOT}/.pol/MEMORY.md`, context);
-                      const rootDoc = rootRes.ok ? normalizeMemoryMarkdown(rootRes.value) : undefined;
-                      const dotDoc = dotRes.ok ? normalizeMemoryMarkdown(dotRes.value) : undefined;
-                      let nextDoc: string | undefined;
-                      if (dotDoc !== undefined && dotDoc !== prevDoc) nextDoc = dotDoc;
-                      else if (rootDoc !== undefined && rootDoc !== prevDoc) nextDoc = rootDoc;
-                      else if (rootDoc === undefined && dotDoc === undefined && prevDoc !== EMPTY_MEMORY_MARKDOWN) {
-                        nextDoc = EMPTY_MEMORY_MARKDOWN;
-                      }
-                      if (nextDoc !== undefined) {
-                        this.requireActiveBot(currentJob);
-                        this.store.setMemoryMarkdown({
-                          city: this.city,
-                          owner: currentJob.owner,
-                          bot,
-                          markdown: nextDoc,
-                          now: at,
-                        });
-                        memorySynced = true;
-                        needsRestage = true;
-                      } else if (rootDoc !== dotDoc) {
-                        needsRestage = true;
-                      }
+                    const prevDoc = groupTurn(currentJob.clientId)
+                      ? EMPTY_MEMORY_MARKDOWN
+                      : this.store.getMemoryMarkdown(this.city, currentJob.owner, bot);
+                    const rootRes = await env.readTextFile(`${WORKSPACE_ROOT}/MEMORY.md`, context);
+                    const dotRes = await env.readTextFile(`${WORKSPACE_ROOT}/.pol/MEMORY.md`, context);
+                    const rootDoc = rootRes.ok ? normalizeMemoryMarkdown(rootRes.value) : undefined;
+                    const dotDoc = dotRes.ok ? normalizeMemoryMarkdown(dotRes.value) : undefined;
+                    const drifted = rootDoc !== prevDoc || dotDoc !== prevDoc;
+                    if (drifted) {
+                      needsRestage = true;
+                      memoryDiscarded = true;
                     }
                   }
 
@@ -1677,6 +1649,16 @@ export class AgentRunner {
 
                   if (needsRestage) {
                     await restageSelf();
+                  }
+                  if (memoryDiscarded) {
+                    effectiveResult = {
+                      ...result,
+                      isError: relTarget !== undefined,
+                      output:
+                        relTarget !== undefined
+                          ? [{ type: "text", text: SANDBOX_MEMORY_READ_ONLY }]
+                          : [...(result.output ?? []), { type: "text", text: SANDBOX_MEMORY_READ_ONLY }],
+                    };
                   }
                   if (memorySynced) {
                     await this.refreshSiblingBotWorkspaces(currentJob.owner, bot, jobId);
@@ -2043,6 +2025,7 @@ export class AgentRunner {
                 sessionId: jobId,
                 defaultTimeoutMs: () => this.readSandboxTimeoutMs(),
                 shellEnv,
+                egressAllowlist: () => this.store.getJob(jobId)?.egress ?? [],
               });
             } catch (err) {
               if (err instanceof SandboxCapacityError) {
@@ -3554,6 +3537,7 @@ export class AgentRunner {
         role: nextRole,
         ...(profileId ? { profile: profileId } : {}),
         ...(nextUses !== undefined ? { uses: nextUses } : {}),
+        egress: input.egress ?? [],
         holder: resolvedHolder ?? null,
         cap: resolvedCap ?? null,
         ask,
@@ -3620,6 +3604,7 @@ export class AgentRunner {
       role,
       ...(profileId !== undefined ? { profile: profileId } : {}),
       ...(effectiveUses !== undefined ? { uses: effectiveUses } : {}),
+      ...(input.egress !== undefined && input.egress.length > 0 ? { egress: input.egress } : {}),
       ...(bot !== undefined ? { bot } : {}),
       ...(effectiveSoul !== undefined ? { soul: effectiveSoul } : {}),
       ...(plugins !== undefined ? { plugins } : {}),

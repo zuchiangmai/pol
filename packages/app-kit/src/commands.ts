@@ -312,7 +312,18 @@ export interface CommandDefinition<Args = EmptyArgs, Ret = unknown> {
   readonly errs?: Readonly<Record<string, string>> | undefined;
   readonly confirm?: CommandConfirm<Args> | undefined;
   readonly nextStep?: NextStepResolver | undefined;
+  readonly toModelOutput?: ((result: NoInfer<Ret>) => string) | undefined;
   readonly run: (args: Args, env?: CommandRunContext) => Promise<ActionOutcome<Ret>>;
+}
+
+/** Longest text an assistant reads from one command result before it is cut with a hint. */
+export const MODEL_PREVIEW_CHARS = 4000;
+
+/** Bounds a command result for an assistant: text over `max` characters is cut and ends with the count left out and `hint`. */
+export function modelPreview(text: string, hint: string, max = MODEL_PREVIEW_CHARS): string {
+  const chars = [...text];
+  if (chars.length <= max) return text;
+  return `${chars.slice(0, max).join("")}\n… ${chars.length - max} more characters not shown. ${hint}`;
 }
 
 const COMMAND_NAME = /^[a-z][a-zA-Z0-9-]{0,31}$/;
@@ -497,6 +508,7 @@ export function defineCommands<A extends { readonly [K in keyof A]: unknown }, R
       readonly errs?: Readonly<Record<string, string>> | undefined;
       readonly confirm?: CommandConfirm<NoInfer<ResolvedArgs<A[K]>>> | undefined;
       readonly nextStep?: NextStepResolver | undefined;
+      readonly toModelOutput?: ((result: NoInfer<R[K]>) => string) | undefined;
       readonly run: (args: NoInfer<ResolvedArgs<A[K]>>, env?: CommandRunContext) => Promise<ActionOutcome<R[K]>>;
     };
   },
@@ -545,6 +557,7 @@ export function defineCommands<A extends { readonly [K in keyof A]: unknown }, R
       ...(retField ? { ret: retField } : {}),
       ...(def.errs ? { errs: { ...def.errs } } : {}),
       ...(def.confirm !== undefined ? { confirm: def.confirm } : {}),
+      ...(def.toModelOutput ? { toModelOutput: def.toModelOutput } : {}),
       async run(rawArgs: unknown, env?: CommandRunContext): Promise<ActionOutcome<unknown>> {
         const candidateRaw: unknown = rawArgs === undefined ? {} : rawArgs;
         if (!isPlainRecord(candidateRaw)) {

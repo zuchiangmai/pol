@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { type ActionErrorCode, type ActionOutcome, type CommandMap, type CommandRunContext, defineCommands, s } from "@pol/app-kit";
 import { authorize, callService, fromHex, SvcError, secretKeySigner, type ValueMap } from "@pol/zu";
+import { formatTraceEvent, formatTraceSummary } from "./agent-trace.ts";
 import { ConfigSecurityError, ConfigValidationError, nonEmptyEnv, readCliConfig, resolveConfigDataDir } from "./config-store.ts";
 import { stringifyJson } from "./json-codec.ts";
 import { identityFromScopedPass, type KeyringIdentity, loadDefaultKeyringIdentity } from "./keyring-auth.ts";
@@ -13,42 +15,56 @@ interface AgentCliIo {
   readonly stdout: (line: string) => void;
   readonly stderr: (line: string) => void;
   readonly fetch?: typeof fetch;
+  readonly prompt?: (question: string) => Promise<string | undefined>;
 }
 
 const AGENT_USAGE = `usage:
-  pol host-agent start --host <url> --ask <prompt> [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--think] [--max-steps <n>] [--watch] [--json]
-  pol host-agent get --host <url> --job <id> [--after <seq>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
-  pol host-agent watch --host <url> --job <id> [--after <seq>] [--interval <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol host-agent --trace <prompt> --host <url> [--scope <self|city>] [--item <id>] [--profile <text>] [--note <text>]... [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol host-agent start --host <url> --ask <prompt> [--scope <self|city>] [--item <id>] [--profile <text>] [--note <text>]... [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--think] [--max-steps <n>] [--watch] [--trace] [--json]
+  pol host-agent get --host <url> --job <id> [--after <seq>] [--trace] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol host-agent watch --host <url> --job <id> [--after <seq>] [--interval <ms>] [--trace] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
   pol host-agent approve --host <url> --job <id> --call <callId> (--allow | --deny) [--input <json>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
-  pol host-agent say --host <url> --job <id> --text <msg> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol host-agent say --host <url> --job <id> --text <msg> [--mode <steer|followup>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
   pol host-agent stop --host <url> --job <id> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
-  pol host-agent list --host <url> [--limit <n>] [--cursor <cursor>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]`;
+  pol host-agent list --host <url> [--limit <n>] [--cursor <cursor>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol host-agent items --host <url> [--scope <city|self>] [--state <state>]... [--limit <n>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol host-agent item --host <url> --item <id> --action <claim|snooze|dismiss|reopen> --version <n> [--remind-at <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]`;
 
 const AGENT_SUB_USAGE: Readonly<Record<string, string>> = {
-  start: `Usage: pol host-agent start --host <url> --ask <prompt> [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--think] [--max-steps <n>] [--watch] [--interval <ms>] [--json]
+  start: `Usage: pol host-agent start --host <url> --ask <prompt> [--scope <self|city>] [--item <id>] [--profile <text>] [--note <text>]... [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--think] [--max-steps <n>] [--watch] [--trace] [--interval <ms>] [--json]
 
-Start a new host agent job.`,
-  get: `Usage: pol host-agent get --host <url> --job <id> [--after <seq>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+Start a new host agent job. --scope runs the assistant (self: your own, city: the city's shared assistant, coordinators only).
+--profile and --note attach personal context to this turn only: the host keeps it in memory and never stores it.
+--trace watches the job and prints each step: injected memories, tool calls and arguments, raw output and what the model sees,
+cloud computer use, time to first token, tokens and cost. In a terminal it asks before approving a paused write.`,
+  get: `Usage: pol host-agent get --host <url> --job <id> [--after <seq>] [--trace] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 Fetch current status and events for an agent job.`,
-  watch: `Usage: pol host-agent watch --host <url> --job <id> [--after <seq>] [--interval <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  watch: `Usage: pol host-agent watch --host <url> --job <id> [--after <seq>] [--interval <ms>] [--trace] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 Stream events for an agent job until it reaches a terminal state.`,
   approve: `Usage: pol host-agent approve --host <url> --job <id> --call <callId> (--allow | --deny) [--input <json>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 Approve or deny a pending tool call for an agent job.`,
-  say: `Usage: pol host-agent say --host <url> --job <id> --text <msg> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  say: `Usage: pol host-agent say --host <url> --job <id> --text <msg> [--mode <steer|followup>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
-Send a follow-up message to an agent job.`,
+Send a message to an agent job. steer reaches the running turn before its next step; followup waits until the turn ends.`,
   stop: `Usage: pol host-agent stop --host <url> --job <id> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 Stop a running agent job.`,
   list: `Usage: pol host-agent list --host <url> [--limit <n>] [--cursor <cursor>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 List recent agent jobs on the host.`,
+  items: `Usage: pol host-agent items --host <url> [--scope <city|self>] [--state <state>]... [--limit <n>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+
+List shared work items (city, coordinators only; the default) or your own (self). --state keeps only new, doing, review, snoozed, done or dismissed.`,
+  item: `Usage: pol host-agent item --host <url> --item <id> --action <claim|snooze|dismiss|reopen> --version <n> [--remind-at <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+
+Claim, snooze, dismiss or reopen a work item at the version you last read. Snoozing needs --remind-at (epoch milliseconds).
+To work on a claimed item, run: pol host-agent start --scope city --item <id> --ask <prompt> --trace`,
 };
 
-const TERMINAL_STATES = new Set(["done", "waiting_approval", "stopped", "failed"]);
+const TERMINAL_STATES = new Set(["done", "waiting_approval", "needs_reconcile", "stopped", "failed"]);
 
 function emitAgentError(
   code: string,
@@ -171,20 +187,47 @@ async function watchJob(
   jsonMode: boolean,
   opts: { readonly city?: string; readonly identity?: KeyringIdentity; readonly fromKeyring?: boolean; readonly fetch?: typeof fetch },
   io: AgentCliIo,
+  trace = false,
 ): Promise<number> {
   let cursor = startAfter;
+  let draft = "";
   while (true) {
     const res = await invokeAgent(host, "get", { job, after: cursor }, opts);
     const events = Array.isArray(res.events) ? (res.events as ValueMap[]) : [];
     for (const ev of events) {
       const seq = Number(ev.seq ?? 0);
       if (seq > cursor) cursor = seq;
-      io.stdout(jsonMode ? stringifyJson(ev) : formatEvent(ev));
+      if (ev.kind === "assistant") draft = "";
+      io.stdout(jsonMode ? stringifyJson(ev) : trace ? formatTraceEvent(ev) : formatEvent(ev));
+    }
+    const live = typeof res.draftText === "string" ? res.draftText : "";
+    if (trace && !jsonMode && live && live !== draft) {
+      io.stdout(`   ~ ${live.startsWith(draft) ? live.slice(draft.length) : live}`);
+      draft = live;
     }
     const state = String(res.state ?? "");
+    const pending = res.pending && typeof res.pending === "object" && !Array.isArray(res.pending) ? (res.pending as ValueMap) : undefined;
+    if (trace && state === "waiting_approval" && pending && io.prompt) {
+      const answer = (
+        await io.prompt(`approve ${String(pending.tool)} ${String(pending.input)}? [y]es / [n]o / enter to leave it waiting: `)
+      )
+        ?.trim()
+        .toLowerCase();
+      if (answer === "y" || answer === "yes" || answer === "n" || answer === "no") {
+        const allow = answer.startsWith("y");
+        await invokeAgent(host, "approve", { job, callId: String(pending.callId), allow }, opts);
+        continue;
+      }
+    }
     if (TERMINAL_STATES.has(state)) {
       if (jsonMode) {
         io.stdout(stringifyJson({ ...res, events: [] }));
+      } else if (trace) {
+        for (const line of formatTraceSummary(res)) io.stdout(line);
+        if (pending)
+          io.stdout(`approval required: call=${String(pending.callId)} tool=${String(pending.tool)} input=${String(pending.input)}`);
+        if (typeof res.text === "string" && res.text.length > 0) io.stdout(res.text);
+        if (typeof res.error === "string" && res.error.length > 0) io.stderr(`error: ${res.error}`);
       } else {
         io.stdout(`job=${job} state=${state} steps=${Number(res.steps ?? 0)} tokens=${Number(res.tokens ?? 0)}`);
         if (res.pending && typeof res.pending === "object" && !Array.isArray(res.pending)) {
@@ -209,12 +252,32 @@ function normalizeLeadingPassArgs(argv: readonly string[]): readonly string[] {
   return argv;
 }
 
+function traceShorthand(argv: readonly string[]): readonly string[] {
+  const [first, prompt, ...rest] = argv;
+  if (first !== "--trace" || prompt === undefined || prompt.startsWith("-")) return argv;
+  return ["start", "--ask", prompt, "--trace", ...rest];
+}
+
+function terminalPrompt(): Pick<AgentCliIo, "prompt"> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return {};
+  return {
+    prompt: async (question) => {
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      try {
+        return await rl.question(question);
+      } finally {
+        rl.close();
+      }
+    },
+  };
+}
+
 /** Runs the `pol host-agent` subcommand against a host zu-svc endpoint. */
 export async function runAgentCli(
   rawArgv: readonly string[],
-  io: AgentCliIo = { stdout: (line) => console.log(line), stderr: (line) => console.error(line) },
+  io: AgentCliIo = { stdout: (line) => console.log(line), stderr: (line) => console.error(line), ...terminalPrompt() },
 ): Promise<number> {
-  const argv = normalizeLeadingPassArgs(rawArgv);
+  const argv = traceShorthand(normalizeLeadingPassArgs(rawArgv));
   const [sub, ...rest] = argv;
   const jsonHint = argv.includes("--json");
 
@@ -278,6 +341,12 @@ export async function runAgentCli(
         think: { type: "boolean" },
         "max-steps": { type: "string" },
         watch: { type: "boolean" },
+        trace: { type: "boolean" },
+        scope: { type: "string" },
+        item: { type: "string" },
+        profile: { type: "string" },
+        note: { type: "string", multiple: true },
+        mode: { type: "string" },
         job: { type: "string" },
         after: { type: "string" },
         interval: { type: "string" },
@@ -288,6 +357,10 @@ export async function runAgentCli(
         text: { type: "string" },
         limit: { type: "string" },
         cursor: { type: "string" },
+        state: { type: "string", multiple: true },
+        action: { type: "string" },
+        version: { type: "string" },
+        "remind-at": { type: "string" },
         json: { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
@@ -464,12 +537,18 @@ export async function runAgentCli(
           ...(values.slot !== undefined ? { slot: values.slot } : {}),
           ...(values.think === true ? { think: true } : {}),
           ...(maxSteps !== undefined ? { maxSteps } : {}),
+          ...(values.scope !== undefined ? { scope: values.scope } : values.trace === true ? { scope: "self" } : {}),
+          ...(values.item !== undefined ? { itemId: values.item } : {}),
+          ...(values.profile !== undefined ? { ephemeralProfile: values.profile } : {}),
+          ...(values.note !== undefined && values.note.length > 0
+            ? { ephemeralNotes: values.note.map((text, i) => ({ id: `cli-${i + 1}`, text })) }
+            : {}),
         },
         callOpts,
       );
-      if (values.watch) {
+      if (values.watch || values.trace) {
         const interval = values.interval !== undefined ? Math.max(50, Number.parseInt(values.interval, 10) || 400) : 400;
-        return watchJob(host, String(res.job), 0, interval, jsonMode, callOpts, io);
+        return watchJob(host, String(res.job), 0, interval, jsonMode, callOpts, io, values.trace === true);
       }
       io.stdout(jsonMode ? stringifyJson(res) : `job=${String(res.job)} state=${String(res.state)}`);
       return 0;
@@ -481,6 +560,13 @@ export async function runAgentCli(
       }
       const after = values.after !== undefined ? Number.parseInt(values.after, 10) || 0 : 0;
       const res = await invokeAgent(host, "get", { job: values.job, after }, callOpts);
+      if (values.trace === true && !jsonMode) {
+        const events = Array.isArray(res.events) ? (res.events as ValueMap[]) : [];
+        for (const ev of events) io.stdout(formatTraceEvent(ev));
+        for (const line of formatTraceSummary(res)) io.stdout(line);
+        if (typeof res.text === "string" && res.text.length > 0) io.stdout(res.text);
+        return 0;
+      }
       printGetResult(res, jsonMode, io);
       return 0;
     }
@@ -491,7 +577,7 @@ export async function runAgentCli(
       }
       const after = values.after !== undefined ? Number.parseInt(values.after, 10) || 0 : 0;
       const interval = values.interval !== undefined ? Math.max(50, Number.parseInt(values.interval, 10) || 400) : 400;
-      return watchJob(host, values.job, after, interval, jsonMode, callOpts, io);
+      return watchJob(host, values.job, after, interval, jsonMode, callOpts, io, values.trace === true);
     }
 
     if (sub === "approve") {
@@ -538,7 +624,23 @@ export async function runAgentCli(
           2,
         );
       }
-      const res = await invokeAgent(host, "say", { job: values.job, text: values.text }, callOpts);
+      if (values.mode !== undefined && values.mode !== "steer" && values.mode !== "followup") {
+        return emitAgentError(
+          "invalid",
+          "--mode must be steer or followup.",
+          'Run "pol host-agent say --help" for usage.',
+          false,
+          jsonMode,
+          io,
+          2,
+        );
+      }
+      const res = await invokeAgent(
+        host,
+        "say",
+        { job: values.job, text: values.text, ...(values.mode !== undefined ? { mode: values.mode } : {}) },
+        callOpts,
+      );
       io.stdout(jsonMode ? stringifyJson(res) : `job=${String(res.job)} state=${String(res.state)}`);
       return 0;
     }
@@ -549,6 +651,63 @@ export async function runAgentCli(
       }
       const res = await invokeAgent(host, "stop", { job: values.job }, callOpts);
       io.stdout(jsonMode ? stringifyJson(res) : `job=${String(res.job)} state=${String(res.state)}`);
+      return 0;
+    }
+
+    if (sub === "items") {
+      const scope = values.scope ?? "city";
+      const limit = values.limit !== undefined ? Math.max(1, Math.min(100, Number.parseInt(values.limit, 10) || 20)) : 20;
+      const res = await invokeAgent(
+        host,
+        "item-list",
+        { scope, limit, ...(values.state !== undefined && values.state.length > 0 ? { states: [...values.state] } : {}) },
+        callOpts,
+      );
+      const items = Array.isArray(res.items) ? (res.items as ValueMap[]) : [];
+      if (jsonMode) {
+        io.stdout(stringifyJson(res));
+        return 0;
+      }
+      if (items.length === 0) {
+        io.stdout(`no ${scope} items`);
+        return 0;
+      }
+      for (const it of items) {
+        const who = typeof it.assignee === "string" ? `  assignee=${it.assignee}` : "";
+        const job = typeof it.job === "string" ? `  job=${it.job}` : "";
+        io.stdout(
+          `${String(it.id)}  state: ${String(it.state)}  ${String(it.kind)}  v${Number(it.version ?? 0)}${who}${job}  ${String(it.title)}`,
+        );
+      }
+      return 0;
+    }
+
+    if (sub === "item") {
+      const version = values.version !== undefined ? Number.parseInt(values.version, 10) : Number.NaN;
+      const remindAt = values["remind-at"] !== undefined ? Number.parseInt(values["remind-at"], 10) : undefined;
+      if (!values.item || !values.action || !Number.isSafeInteger(version) || (remindAt !== undefined && !Number.isSafeInteger(remindAt))) {
+        return emitAgentError(
+          "invalid",
+          "--item <id>, --action <claim|snooze|dismiss|reopen> and --version <n> are required.",
+          'Run "pol host-agent item --help" for usage.',
+          false,
+          jsonMode,
+          io,
+          2,
+        );
+      }
+      const res = await invokeAgent(
+        host,
+        "item-action",
+        { id: values.item, action: values.action, expectedVersion: version, ...(remindAt !== undefined ? { remindAt } : {}) },
+        callOpts,
+      );
+      const it = (res.item ?? {}) as ValueMap;
+      io.stdout(
+        jsonMode
+          ? stringifyJson(res)
+          : `item=${String(it.id)} state=${String(it.state)} v${Number(it.version ?? 0)}${typeof it.assignee === "string" ? ` assignee=${it.assignee}` : ""}`,
+      );
       return 0;
     }
 

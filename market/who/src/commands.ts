@@ -5,6 +5,7 @@ import {
   type CommandData,
   type CommandDefinition,
   defineCommands,
+  modelPreview,
   personSlug,
   recordCodeMap,
   refused,
@@ -347,6 +348,20 @@ export function whoCommands(ops: WhoCommandOps) {
           },
         };
       },
+      toModelOutput: (out) =>
+        modelPreview(
+          [
+            `${out.residents.length} residents, ${out.guests.length} visitors, ${out.seats.length} reserved visas, ${out.old.length} V0.2 accounts.`,
+            ...out.residents.map((r) => `- resident ${r.slug} ${r.name}${r.roles.length ? ` [${r.roles.join(", ")}]` : ""}`),
+            ...out.guests.map((g) => `- visitor ${g.slug} ${g.name}`),
+            ...out.seats.map((seat) => `- visa ${seat.code} ${seat.name} ${seat.state}`),
+            ...out.old.map((o) => `- v0.2 ${o.slug} ${o.name}`),
+            out.nextCursor ? `More: call who.list with cursor ${out.nextCursor}.` : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          "Pass kind or a smaller limit to narrow the list.",
+        ),
     }),
     search: cmd({
       doc: "Search residents, visitors, reserved visas, and V0.2 accounts by name, @handle, DID, or visa code.",

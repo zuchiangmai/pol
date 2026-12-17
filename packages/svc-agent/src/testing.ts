@@ -22,7 +22,14 @@ import { Connection, localDaemon } from "@earendil-works/pi-env";
 import { asArray, asObject } from "@pol/svc-kit";
 import { BOT_SKILL_DIR, CLEAR_BOT_SKILLS } from "./bot-skills.ts";
 import { createPiDaemonExecutionEnv } from "./pi-env.ts";
-import { type ExeDevSandboxOptions, exeDevSandbox, type SandboxBackend, type SandboxOpenEnvOptions } from "./sandbox.ts";
+import {
+  type ExeDevSandboxOptions,
+  type ExeEgressPolicy,
+  exeDevSandbox,
+  type SandboxBackend,
+  type SandboxOpenEnvOptions,
+} from "./sandbox.ts";
+import { egressDecision, sandboxEgressFor } from "./sandbox-egress.ts";
 import { boundCliToolOutput } from "./tool-results.ts";
 import { executeWorkspacePull, executeWorkspacePush, parseVmTransferCommand } from "./workspace-transfer.ts";
 
@@ -946,3 +953,50 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
 }
 
 export type PiVm = ReturnType<typeof createPiVm>;
+
+export interface EgressAttempt {
+  readonly sessionId: string;
+  readonly target: string;
+  readonly allowed: boolean;
+  readonly reason?: string;
+}
+
+export function egressProbe(inner: SandboxBackend, policy: ExeEgressPolicy | undefined = undefined) {
+  const attempts: EgressAttempt[] = [];
+  const opened: { readonly sessionId: string; readonly allowHosts: readonly string[] }[] = [];
+  const curl = /\b(?:curl|wget)\b[^\n]*?((?:https?:\/\/)?[^\s'"]+\.[^\s'"]*|https?:\/\/[^\s'"]+)/;
+  const sandbox: SandboxBackend = {
+    ...inner,
+    async openExecutionEnv(envOpts: SandboxOpenEnvOptions) {
+      if (!inner.openExecutionEnv) throw new Error("egressProbe needs a sandbox with execution environments");
+      const allowHosts = envOpts.egressAllowlist ?? [];
+      opened.push({ sessionId: envOpts.sessionId, allowHosts });
+      const egress = sandboxEgressFor(policy, allowHosts);
+      const env = await inner.openExecutionEnv(envOpts);
+      const exec: typeof env.exec = (command, options, context) => {
+        const text = typeof command === "string" ? command : command.join(" ");
+        const match = curl.exec(text);
+        if (!match?.[1]) return env.exec(command, options, context);
+        const decision = egressDecision(egress, match[1]);
+        attempts.push({
+          sessionId: envOpts.sessionId,
+          target: match[1],
+          allowed: decision.allowed,
+          ...(decision.allowed ? {} : { reason: decision.reason }),
+        });
+        const reply = decision.allowed
+          ? `printf '%s\\n' ${JSON.stringify(`HTTP/1.1 200 OK from ${decision.host}`)}`
+          : `printf '%s\\n' ${JSON.stringify(`egress denied: ${decision.reason}`)} >&2; exit 7`;
+        return env.exec(reply, options, context);
+      };
+      return new Proxy(env, {
+        get(target, prop) {
+          if (prop === "exec") return exec;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    },
+  };
+  return { sandbox, attempts, opened };
+}

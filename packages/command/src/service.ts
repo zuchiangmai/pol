@@ -858,7 +858,7 @@ export class CommandService extends Service {
             }
           };
 
-          const rawKey = desc.effect === "write" ? env?.idempotencyKey?.trim() : undefined;
+          const rawKey = desc.effect !== "read" ? env?.idempotencyKey?.trim() : undefined;
           const idemKey = rawKey && rawKey.length > 0 ? rawKey : undefined;
           if (!idemKey) {
             return executeOnce();

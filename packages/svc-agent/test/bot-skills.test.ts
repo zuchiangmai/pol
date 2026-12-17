@@ -127,7 +127,7 @@ test("stageBotMemory stages only the current bot's approved Markdown and clears 
   }
 }, 30_000);
 
-test("writing MEMORY.md and .pol/bot-skills/<slug>/SKILL.md inside /workspace live-syncs to SQLite, preserves multi-turn edits, and survives VM teardown", async () => {
+test("sandbox MEMORY.md edits are discarded while .pol/bot-skills/<slug>/SKILL.md live-syncs to SQLite and survives VM teardown", async () => {
   const city = "did:zu:cccccccccccccccccccccccc";
   const owner = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
   const ctx = { asker: owner, to: city };
@@ -268,20 +268,18 @@ test("writing MEMORY.md and .pol/bot-skills/<slug>/SKILL.md inside /workspace li
     await provider.call("say", { job: job1Id, text: "Revise the sleep preference" }, ctx);
     await runner.drain();
     expect(store.getJob(job1Id)?.state).toBe("done");
-    expect(seenMessages[3]).toContain("Check regularity before duration.");
-    expect(seenMessages[3]).toContain("Check bedtime regularity before total hours.");
+    expect(seenMessages[1]).toContain("read-only mirror");
+    expect(seenMessages[3]).toContain("read-only mirror");
 
     const syncEvents = store
       .eventsAfter(job1Id, 0)
       .filter((ev) => ev.kind === "tool_result" && asObject(JSON.parse(ev.data))?.memorySynced === true);
-    expect(syncEvents).toHaveLength(3);
+    expect(syncEvents).toHaveLength(1);
 
-    expect(store.listMemories(city, owner, bot)).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ topic: "Sleep", text: "Check bedtime regularity before total hours." }),
-        expect.objectContaining({ id: "skill:sleep-coach", topic: "Skill: sleep-coach" }),
-      ]),
-    );
+    expect(store.getMemoryMarkdown(city, owner, bot)).toBe("# MEMORY.md\n");
+    expect(store.listMemories(city, owner, bot)).toEqual([
+      expect.objectContaining({ id: "skill:sleep-coach", topic: "Skill: sleep-coach" }),
+    ]);
 
     await sandbox.closeSession?.(job1Id);
 
@@ -290,7 +288,7 @@ test("writing MEMORY.md and .pol/bot-skills/<slug>/SKILL.md inside /workspace li
     await runner.drain();
     expect(store.getJob(job2Id)?.state).toBe("done");
     expect(freshTurnRead).toContain("Compare bedtime variance across 7 days.");
-    expect(freshTurnRead).toContain("Check bedtime regularity before total hours.");
+    expect(freshTurnRead).not.toContain("Check bedtime regularity before total hours.");
   } finally {
     runner.dispose();
     await sandbox.dispose?.();

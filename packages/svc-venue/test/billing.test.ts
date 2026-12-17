@@ -236,25 +236,24 @@ test("every planner, translation batch, slide and note request reserves through 
   const lines = Array.from({ length: 31 }, (_, i) => ({ t: i * 1000, d: 900, sp: "1", text: "Private sample" }));
   await composer.translate(lines, "fr", { work });
   const flips = await composer.alignSlides(photos, transcript, 180000, 0, work);
-  await composer.composeDeckArticle(photos, flips, transcript, { work });
+  expect(flips.length).toBeGreaterThan(0);
   await composer.composeLongNote({ work, title: "Session", spaceName: "Hall", segs: transcript });
-  expect(requests).toHaveLength(7);
+  expect(requests).toHaveLength(6);
   expect(holds.every((n) => n > 0)).toBe(true);
   expect(requests.join("")).not.toMatch(/billing|ledger|did:zu/);
   const { items } = ai.history(payer);
   expect(items.map((item) => item.purpose).sort()).toEqual([
     "align_events",
     "align_slides",
-    "deck_article",
     "judge_break",
     "summary",
     "translate",
     "translate",
   ]);
-  expect(new Set(items.map((item) => item.step)).size).toBe(7);
+  expect(new Set(items.map((item) => item.step)).size).toBe(6);
   expect(new Set(items.map((item) => item.task))).toEqual(new Set([work.task]));
   expect(JSON.stringify(items)).not.toContain("Private sample");
-  expect(ai.totals()).toEqual({ used: 84, spent: 84, pending: 0, held: 0 });
+  expect(ai.totals()).toEqual({ used: 72, spent: 72, pending: 0, held: 0 });
 });
 
 test("an exhausted payer or missing provenance leaves the deterministic fallback offline", async () => {

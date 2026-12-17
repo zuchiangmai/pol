@@ -12,6 +12,7 @@ export * from "./roles.ts";
 export * from "./routines.ts";
 export * from "./runner.ts";
 export * from "./sandbox.ts";
+export * from "./sprites-sandbox.ts";
 export * from "./store.ts";
 export * from "./tools.ts";
 export * from "./workspace-transfer.ts";

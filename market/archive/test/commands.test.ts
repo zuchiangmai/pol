@@ -1,4 +1,4 @@
-import { cell } from "@pol/app-kit";
+import { cell, MODEL_PREVIEW_CHARS } from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import type { Ctx } from "../src/archive.ts";
@@ -42,6 +42,14 @@ test("a full lecture can be exported offline beyond the default command text lim
         expect(result.data.content.trimEnd()).toMatch(/cue 600\.$/);
       }
     }
+    const big = await commands.exportTranscript.run({ id: takeId, format: "srt" });
+    if (!big.ok) throw new Error("export failed");
+    expect(new TextEncoder().encode(big.data.content).byteLength).toBeGreaterThan(32 * 1024);
+    const summary = commands.exportTranscript.toModelOutput?.(big.data) ?? "";
+    expect(summary.length).toBeLessThan(MODEL_PREVIEW_CHARS + 300);
+    expect(summary).toContain("600 segments");
+    expect(summary).toMatch(/more characters not shown\. Read the rest with archive\.readRange/);
+    expect(big.data.content.trimEnd()).toMatch(/cue 600\.$/);
   } finally {
     device.dispose();
   }
