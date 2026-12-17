@@ -360,3 +360,41 @@ test("resume excludes skipped questions, pending or completed writes, blocked co
     }
   }
 });
+
+test("resume binds late, checkpointed delivery after a timeout to the last observed event", async () => {
+  const archive = {
+    id: "draft",
+    kind: "archive_batch",
+    title: "Talk",
+    summary: "",
+    body: JSON.stringify({ markdown: "Transcript" }),
+    createdAt: NOW,
+  };
+  const checkpoint = { seq: 2, label: "Draft", createdAt: NOW + 4, bytes: 200 };
+  const events = [
+    user,
+    progress,
+    { ...stopped, data: '{"reason":"wall time limit reached"}' },
+    { seq: 4, at: NOW + 1, kind: "plan", data: "{}" },
+    { seq: 5, at: NOW + 2, kind: "deliverable", data: JSON.stringify(archive) },
+    { seq: 6, at: NOW + 4, kind: "checkpoint", data: JSON.stringify(checkpoint) },
+    { seq: 7, at: NOW + 5, kind: "plan", data: "{}" },
+  ];
+  const detail = interrupted({
+    events,
+    deliverables: [archive],
+    checkpoints: [checkpoint],
+    stopReason: "This turn reached its time limit. Send a new message with a smaller step.",
+  });
+  const { device, commands, opened, serviceWrites } = await session(async (call) =>
+    call === "get" ? detail : call === "say" ? { job: JOB, state: "queued" } : {},
+  );
+  try {
+    expect(opened).toMatchObject({ ok: true, data: { resumeSeq: 7 } });
+    expect((await commands.resume.run({ job: JOB, seq: 3 })).ok).toBe(false);
+    expect((await commands.resume.run({ job: JOB, seq: 7 })).ok).toBe(true);
+    expect(serviceWrites().map((write) => write.input)).toEqual([{ job: JOB, text: "/resume 7", soul: "" }]);
+  } finally {
+    device.dispose();
+  }
+});

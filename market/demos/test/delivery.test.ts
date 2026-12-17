@@ -1,9 +1,12 @@
+import { hashCommandInput } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import { adoptDeliverable } from "../src/adopt.ts";
 import { recapPath } from "../src/client/shared.ts";
 import * as demos from "../src/index.ts";
-import type { DemosDeliverable, DemosTaskDetail } from "../src/model.ts";
+import { type DemosDeliverable, type DemosTaskDetail, deliverableToMarkdown, previewDeliverable } from "../src/model.ts";
+import { recoveryFor } from "../src/recovery.ts";
+import { needsRemoteHydration } from "../src/storage.ts";
 import { projectHomeTurns } from "../src/turns.ts";
 
 const city = "did:zu:city";
@@ -291,4 +294,144 @@ test("only a verified completion closes the turn, and pending publication does n
   const confirmed = { seq: 3, kind: "done", at: now, data: JSON.stringify({ text: "Published.", verified: true }) };
   const delivered = projectHomeTurns({ ...task, events: [...events, confirmed] });
   expect(delivered.filter((turn) => turn.kind === "assistant")).toMatchObject([{ text: "Published." }]);
+});
+
+const markdown = `## Intro\n\n${"a".repeat(4989)}🌳${"文字".repeat(6000)}\n\nLast line\n`;
+const archive: DemosDeliverable = {
+  ...notice,
+  kind: "archive_batch",
+  id: "archive",
+  blobs: [
+    { cid: "document", size: 100, path: "draft.pdf", mime: "application/pdf" },
+    { cid: "markdown", size: 200, path: "draft.md", mime: "text/markdown" },
+  ],
+  body: JSON.stringify({ markdown, lead: "Opening", lang: "en" }),
+};
+
+function timedOut(draft: DemosDeliverable, deliveredLate = true): DemosTaskDetail {
+  const checkpoint = { seq: 3, label: "Draft", createdAt: now, bytes: 100 };
+  const user = { kind: "user", data: "{}" };
+  const stopped = { kind: "stopped", data: JSON.stringify({ reason: "wall time limit reached" }) };
+  const delivery = { kind: "deliverable", data: JSON.stringify(draft) };
+  const saved = { kind: "checkpoint", data: JSON.stringify(checkpoint) };
+  const plan = { kind: "plan", data: "{}" };
+  const events = deliveredLate ? [user, stopped, plan, delivery, saved, plan] : [user, delivery, saved, stopped];
+  return {
+    ...task,
+    deliverables: [draft],
+    checkpoints: [checkpoint],
+    state: "stopped",
+    stopReason: "This turn reached its time limit. Send a new message with a smaller step.",
+    events: events.map((event, i) => ({ ...event, seq: i + 1, at: now + i })),
+  };
+}
+
+test("a stale stopped cache fetches an Archive draft saved after the deadline", () => {
+  const stalled = { ...timedOut(archive), deliverables: [], checkpoints: [] };
+  expect(needsRemoteHydration(stalled, 1, 0)).toBe(true);
+  expect(needsRemoteHydration(stalled, 0, 1)).toBe(true);
+  expect(needsRemoteHydration(timedOut(archive), 1, 1)).toBe(false);
+});
+
+test("a legacy Archive manuscript can be read, copied and edited without truncation or broken Unicode", async () => {
+  const { dev, input } = await device();
+  try {
+    const oldKey = `operation.${hashCommandInput({ cityDid: city, me, job: task.job, deliverableId: archive.id, target: "post_draft" })}`;
+    await dev.ctx.data.write("demos/local-receipts", oldKey, {
+      at: now,
+      digest: hashCommandInput({ deliverable: archive }),
+      confirmed: true,
+      keys: ["old"],
+    });
+    await dev.ctx.data.write("post/draft", "old", { title: "Manual changes" });
+    for (const draft of [
+      archive,
+      {
+        ...archive,
+        id: "new",
+        body: JSON.stringify({ items: [{ kind: "text", title: archive.title, text: markdown }], lang: "en", lead: "Opening" }),
+      },
+    ]) {
+      expect(previewDeliverable(draft)).toMatchObject({ kind: "archive_batch", items: [{ title: archive.title, text: markdown }] });
+      expect(deliverableToMarkdown(draft) === markdown).toBe(true);
+      const result = await adoptDeliverable({ ...input, task: timedOut(draft), deliverable: draft, target: "post_draft" });
+      if (!result.ok) throw new Error(result.error.messageKey);
+      expect(await adoptDeliverable({ ...input, task: timedOut(draft), deliverable: draft, target: "post_draft" })).toEqual(result);
+      const saved = (await dev.ctx.data.read("post/draft")).find((row) => row.key === result.data.keys[0])?.value;
+      expect(saved).toMatchObject({ format: "article", title: draft.title, lead: "Opening", lang: "en" });
+      const blocks = saved?.blocks;
+      if (!Array.isArray(blocks)) throw new Error("Missing article blocks");
+      const texts = blocks.map((b) => (b && typeof b === "object" && "text" in b && typeof b.text === "string" ? b.text : ""));
+      expect(texts.every((text) => text.length <= 5000 && !/[\uD800-\uDBFF]$/.test(text))).toBe(true);
+      expect(texts.join("") === markdown).toBe(true);
+    }
+    expect(await dev.ctx.data.read("post/draft")).toContainEqual(
+      expect.objectContaining({ key: "old", value: { title: "Manual changes" } }),
+    );
+    expect(dev.records("arc/item")).toHaveLength(0);
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("only an explicit Archive adoption can sign the saved draft from a timed out turn, exactly once", async () => {
+  for (const late of [true, false]) {
+    const { dev, input } = await device();
+    try {
+      const args = { ...input, task: timedOut(archive, late), deliverable: archive };
+      expect((await adoptDeliverable(args)).ok).toBe(false);
+      expect((await adoptDeliverable({ ...args, target: "post_note" })).ok).toBe(false);
+      const signed = await adoptDeliverable({ ...args, target: "archive_item" });
+      expect(signed.ok).toBe(true);
+      expect(await adoptDeliverable({ ...args, target: "archive_item" })).toEqual(signed);
+      expect(dev.records("arc/item")).toMatchObject([{ body: { kind: "text", title: archive.title, text: markdown } }]);
+      expect(dev.records("post/note")).toHaveLength(0);
+    } finally {
+      dev.dispose();
+    }
+  }
+});
+
+test("a partial, superseded, unapproved or unverified timeout cannot resume or sign", async () => {
+  const { dev, input } = await device();
+  try {
+    const ready = timedOut(archive);
+    const events = ready.events;
+    for (const invalid of [
+      { ...ready, checkpoints: [] },
+      { ...ready, events: events.map((e) => (e.kind === "deliverable" ? { ...e, data: JSON.stringify({ ...archive, blobs: [] }) } : e)) },
+      { ...ready, stopReason: "stopped by user" },
+      { ...ready, events: events.filter((e) => e.kind !== "checkpoint") },
+      { ...ready, events: events.map((e) => (e.kind === "stopped" ? { ...e, data: '{"reason":"stopped by user"}' } : e)) },
+      { ...ready, events: events.map((e) => (e.kind === "deliverable" ? { ...e, data: JSON.stringify({ ...archive, body: "{}" }) } : e)) },
+      ...["user", "approval_req", "tool_call", "error", "checkpoint"].map((kind) => ({
+        ...ready,
+        events: [...events, { at: now + 9, kind, data: '{"restoredSeq":3}', seq: 10 }],
+      })),
+    ]) {
+      expect(recoveryFor(invalid).kind).not.toBe("resume");
+      expect((await adoptDeliverable({ ...input, task: invalid, deliverable: archive, target: "archive_item" })).ok).toBe(false);
+    }
+    for (const body of [
+      { markdown: "   " },
+      { markdown: "A", items: [{ kind: "text", text: "B" }] },
+      { markdown: "A", text: "B" },
+      { markdown: "x".repeat(300_001) },
+      { items: [{ kind: "text", title: "Empty" }] },
+      { items: [{ kind: "text", title: archive.title, text: "Visible", markdown: "Other" }] },
+      { items: [{ kind: "text", title: archive.title, text: "Visible", about: "Not reviewed" }] },
+    ]) {
+      const draft = { ...archive, body: JSON.stringify(body) };
+      expect((await adoptDeliverable({ ...input, task: timedOut(draft), deliverable: draft, target: "archive_item" })).ok).toBe(false);
+    }
+    expect((await adoptDeliverable({ ...input, task: { ...ready, tainted: true }, deliverable: archive, target: "archive_item" })).ok).toBe(
+      false,
+    );
+    expect(
+      (await adoptDeliverable({ ...input, task: ready, deliverable: archive, target: "archive_item", stillAllowed: () => false })).ok,
+    ).toBe(false);
+    expect(dev.records("arc/item")).toHaveLength(0);
+  } finally {
+    dev.dispose();
+  }
 });
