@@ -948,8 +948,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const askOwner: AgentTool = {
     name: "ask_owner",
     order: 1,
-    description:
-      "Ask a concise clarifying question. For missing app access alone, name the apps to connect and use waitForApps with empty options.",
+    description: "Ask a concise clarifying question. For missing inputs, request app IDs or exact filenames with empty options.",
     parameters: {
       type: "object",
       required: ["prompt", "options"],
@@ -958,7 +957,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         options: {
           type: "array",
           items: { type: "string" },
-          description: "Suggested answers (2 to 5), or [] for an app connection.",
+          description: "Suggested answers (2 to 5), or [] to wait for inputs.",
+        },
+        waitForFiles: {
+          type: "array",
+          items: { type: "string" },
+          description: "Exact filenames the owner will upload in this chat. Never guess filenames.",
         },
         waitForApps: {
           type: "array",

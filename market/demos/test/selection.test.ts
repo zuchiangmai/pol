@@ -301,7 +301,7 @@ test("connecting the last requested app resumes just the matching private questi
     }
     if (method !== "get") return {};
     if (awake) return finished(job, "pol");
-    const callId = job === "normal" ? "other" : "apps-" + job;
+    const callId = job === "normal" ? "other" : `inputs-${job}`;
     return {
       ...finished(job, "pol"),
       state: "waiting_approval",
@@ -322,7 +322,7 @@ test("connecting the last requested app resumes just the matching private questi
     await vi.waitFor(() => expect(signals()).toHaveLength(1));
     expect(signals()[0]?.input).toMatchObject({
       job: "mine",
-      callId: "apps-mine",
+      callId: "inputs-mine",
       input: JSON.stringify({ accessReady: true }),
       botGrants: { bot: "pol", plugins: expect.arrayContaining(["archive", "post"]) },
     });

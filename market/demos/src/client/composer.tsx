@@ -295,7 +295,8 @@ export function HomeComposer({
         return;
       }
 
-      if (isWaitingQuestion && activeForCurrentBot && skipQuestion) {
+      const supplyingFiles = files.length && !ui.includeLocalContext && activeForCurrentBot?.pending?.callId.startsWith("inputs-");
+      if (isWaitingQuestion && activeForCurrentBot && skipQuestion && !supplyingFiles) {
         const callId = activeForCurrentBot.pending?.callId ?? activeForCurrentBot.question?.callId;
         if (!callId) return;
         uiActions.markSent(owner, sentDraft);

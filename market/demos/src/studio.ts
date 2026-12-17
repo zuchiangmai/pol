@@ -1652,9 +1652,20 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const resumeConnectedTask = async (task: DemosTaskDetail) => {
     const agent = ctx["svc.agent"];
     const pending = task.pending;
-    if (!agent || pending?.tool !== "ask_owner" || !pending.callId.startsWith("apps-") || wakingConnections.has(pending.callId)) return;
-    const apps = parseEventJson(pending.input)?.waitForApps;
-    if (!Array.isArray(apps) || !apps.length || !directChat(task) || !canContinueTask(task)) return;
+    if (!agent || pending?.tool !== "ask_owner" || !pending.callId.startsWith("inputs-") || wakingConnections.has(pending.callId)) return;
+    const args = parseEventJson(pending.input);
+    const apps = args?.waitForApps;
+    const files = args?.waitForFiles ?? [];
+    const uploads = isPlainRecord(args?.uploads) ? Object.values(args.uploads) : [];
+    if (
+      !Array.isArray(apps) ||
+      !Array.isArray(files) ||
+      !(apps.length || files.length) ||
+      !files.every((name) => uploads.includes(name)) ||
+      !directChat(task) ||
+      !canContinueTask(task)
+    )
+      return;
     const connected = (plugins: readonly string[]) => apps.every((app) => typeof app === "string" && plugins.includes(app));
     if (!connected(currentGrants(task.bot)?.plugins ?? [])) return;
     wakingConnections.add(pending.callId);
@@ -1681,7 +1692,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       access.remember();
       if (access.current()) followJob(task.job);
     } catch {
-      // Recheck on reconnect or refresh. The owner can still answer or stop a parked task.
+      return;
     } finally {
       wakingConnections.delete(pending.callId);
     }

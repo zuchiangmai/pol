@@ -3,6 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { start } from "@pol/app-kit/testing";
+import * as demosApp from "../../../market/demos/src/index.ts";
+import type { DemosModel } from "../../../market/demos/src/model.ts";
 import { Storage } from "@pol/host";
 import { asObject, KeyState, memoryLimits, memoryQuota, ProviderError, Quota, QuotaLedger, type Who } from "@pol/svc-kit";
 import { afterEach, expect, test, vi } from "vitest";
@@ -1069,6 +1072,74 @@ test("a direct home turn replaces both permissions and device schemas whether qu
   expect(h.systems.at(-1)).toContain("No plugins are granted");
 });
 
+test("Demos waits through a restart for the named file and the owner's last app connection, then reads it once", async () => {
+  const root = workspace();
+  const h = mount(root, () => {
+    const args = { prompt: "Connect Archive and attach budget.csv", options: [], waitForApps: ["archive"], waitForFiles: ["budget.csv"] };
+    return { calls: [{ id: "required", type: "function", function: { name: "ask_owner", arguments: JSON.stringify(args) } }] };
+  });
+  const { job } = h.runner.start(asker, { ...home, bot: "pol", ask: "Check the new budget", plugins: [], uses: ["blobs"] });
+  await h.runner.drain();
+  const send = (name: string, text: string) =>
+    h.runner.say(asker, job, "Use this file", {
+      botGrants: { bot: "pol", plugins: [], uses: ["blobs"] },
+      attachments: [{ name, mime: "text/csv", text }],
+    });
+  const callId = h.store.getJob(job)?.pending?.callId ?? "";
+  const early = () =>
+    h.runner.approve(asker, {
+      job,
+      callId,
+      allow: true,
+      input: JSON.stringify({ accessReady: true }),
+      botGrants: { bot: "pol", plugins: ["archive"], uses: ["records", "blobs"] },
+    });
+  send("other.csv", "incorrect");
+  send("budget.csv", "");
+  await h.runner.drain();
+  expect(early).toThrow();
+  send("budget.csv", "total,204");
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("waiting_approval");
+  h.close();
+  let reads = 0;
+  const next = mount(root, () => {
+    if (reads++) return { text: "204" };
+    return {
+      calls: [
+        { id: "read-upload", type: "function", function: { name: "read", arguments: JSON.stringify({ path: "inputs/budget.csv" }) } },
+      ],
+    };
+  });
+  const device = start(demosApp, {
+    me: asker,
+    city,
+    roles: ["coordinator"],
+    services: {
+      agent: async (method, args) => {
+        if (method === "state") return { key: "ok" };
+        if (method === "get" || method === "approve") return next.provider.call(method, args, { asker, to: city });
+        return { jobs: [], bots: [], passes: [] };
+      },
+    },
+  });
+  try {
+    await device.settle();
+    const commands = device.model<DemosModel>("demos").commands;
+    await commands.configure.run({ disabledPlugins: ["archive"] });
+    expect((await commands.open.run({ job })).ok).toBe(true);
+    await device.settle();
+    expect(reads).toBe(0);
+    await commands.configure.run({ disabledPlugins: [] });
+    await vi.waitFor(() => expect(next.store.getJob(job)?.state).toBe("done"), { timeout: 5000 });
+    expect(next.toolOutputs.at(-1)).toContain("total,204");
+    expect(next.store.eventsAfter(job, 0).filter((e) => e.kind === "approval_res")).toHaveLength(1);
+    expect(reads).toBe(2);
+  } finally {
+    device.dispose();
+  }
+});
+
 test("only a fresh direct grant for every missing app wakes a connection question once", async () => {
   const root = workspace();
   let asked = false;
@@ -1081,7 +1152,7 @@ test("only a fresh direct grant for every missing app wakes a connection questio
   const { job } = h.runner.start(asker, { ...home, ask: "Use Archive and Post", plugins: [], uses: [] });
   await h.runner.drain();
   const callId = h.store.getJob(job)?.pending?.callId ?? "";
-  expect(callId).toMatch(/^apps-/);
+  expect(callId).toMatch(/^inputs-/);
   h.close();
   const next = mount(root);
   const wake = (plugins: string[], id = callId) =>

@@ -386,11 +386,14 @@ function parseToolArgs(raw: string): Record<string, unknown> {
   return parsed;
 }
 
-function requestedApps(args: Record<string, unknown>): string[] | undefined {
-  const apps = args.waitForApps;
-  if (!Array.isArray(args.options) || args.options.length || !Array.isArray(apps) || !apps.length || apps.length > 12) return;
+function requestedInputs(args: Record<string, unknown>) {
+  const apps = args.waitForApps ?? [];
+  const files = args.waitForFiles ?? [];
+  if (!Array.isArray(args.options) || args.options.length || !Array.isArray(apps) || !Array.isArray(files)) return;
+  if (!(apps.length || files.length) || apps.length > 12 || files.length > 20) return;
   if (!apps.every((app) => typeof app === "string" && /^[a-z][a-z0-9-]{0,63}$/.test(app))) return;
-  return [...new Set<string>(apps)];
+  if (!files.every((name) => typeof name === "string" && name.trim() && name.length <= 255 && basename(name) === name)) return;
+  return { apps: [...new Set<string>(apps)], files: [...new Set<string>(files)] };
 }
 
 function sanitizeAttachmentFilename(rawName: string, index: number, used: Set<string>): string {
@@ -1943,12 +1946,17 @@ export class AgentRunner {
               }
             }
             let approvalCallId = liveAgentTool instanceof PluginAgentTool ? liveAgentTool.approvalId() : info.callId;
-            if (info.toolName === "ask_owner" && argsObj.waitForApps !== undefined) {
-              const apps = requestedApps(argsObj);
-              if (!apps || !this.directBotJob(job.asker, job) || !job.plugins || apps.every((app) => job.plugins?.includes(app))) {
-                return { block: "Wait only for missing apps in a personal chat. Use a separate question for decisions." };
+            if (info.toolName === "ask_owner" && (argsObj.waitForApps !== undefined || argsObj.waitForFiles !== undefined)) {
+              const needs = requestedInputs(argsObj);
+              if (
+                !needs ||
+                !this.directBotJob(job.asker, job) ||
+                (!needs.files.length && needs.apps.every((app) => !job.plugins || job.plugins.includes(app)))
+              ) {
+                return { block: "Wait only for missing apps or named files in a personal chat. Ask separately for decisions." };
               }
-              approvalCallId = `apps-${randomUUID()}`;
+              approvalCallId = `inputs-${randomUUID()}`;
+              pendingInputObj = { prompt: argsObj.prompt, options: [], waitForApps: needs.apps, waitForFiles: needs.files, uploads: {} };
             }
             if (info.toolName === "personal_memory") {
               if (!job.bot || !this.canUseChatMemory(job)) return { block: "Only the owner can change this assistant’s memory." };
@@ -3894,6 +3902,17 @@ export class AgentRunner {
         ...(access ?? (opts?.pluginSchemas !== undefined ? { pluginSchemas: cleanSchemas ?? null } : {})),
         updatedAt: now,
       });
+      if (access && job.pending?.tool === "ask_owner" && job.pending.callId.startsWith("inputs-") && preparedAtts.stagedFiles.length) {
+        const args = parseToolArgs(job.pending.input);
+        const uploads = { ...asObject(args.uploads) };
+        const needs = requestedInputs(args);
+        for (const [i, file] of preparedAtts.stagedFiles.entries()) {
+          const name = opts?.attachments?.[i]?.name;
+          delete uploads[file.path];
+          if (file.bytes.length && name && needs?.files.includes(name)) uploads[file.path] = name;
+        }
+        this.store.updateJob(job.id, { pending: { ...job.pending, input: JSON.stringify({ ...args, uploads }) }, updatedAt: now });
+      }
       const ev = this.store.appendEvent(job.id, job.state === "running" ? "steer" : "user", { text: parsedInput.text }, now);
       if (activeForJob?.parkedForApproval) {
         activeForJob.steeredWhileParked = true;
@@ -4063,14 +4082,29 @@ export class AgentRunner {
     }
 
     if (input.input === JSON.stringify({ accessReady: true })) {
-      const apps =
-        job.pending.tool === "ask_owner" && job.pending.signalCallId && job.pending.callId.startsWith("apps-")
-          ? requestedApps(parseToolArgs(job.pending.input))
+      const args =
+        job.pending.tool === "ask_owner" && job.pending.signalCallId && job.pending.callId.startsWith("inputs-")
+          ? parseToolArgs(job.pending.input)
           : undefined;
-      if (!input.allow || !access || !apps || !apps.every((app) => access.plugins.includes(app))) {
+      const needs = args && requestedInputs(args);
+      const uploads = Object.entries(asObject(args?.uploads) ?? {});
+      if (
+        !input.allow ||
+        !access ||
+        !needs ||
+        !needs.apps.every((app) => access.plugins.includes(app)) ||
+        !needs.files.every((name) => uploads.some(([path, file]) => file === name && this.attachments.readFile(job.id, path)?.length))
+      ) {
         throw new SvcFailure("deny", "This task is not ready to resume.");
       }
-      input = { ...input, input: JSON.stringify({ answer: `Connected apps: ${apps.join(", ")}. No action was approved.` }) };
+      const answer = [
+        needs.apps.length ? `Connected apps: ${needs.apps.join(", ")}.` : "",
+        ...uploads.map(([path]) => `File available at /workspace/${path}.`),
+        "No action was approved.",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      input = { ...input, input: JSON.stringify({ answer }) };
     }
 
     if (job.pending.tool === "personal_memory") {
