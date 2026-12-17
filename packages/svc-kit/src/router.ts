@@ -73,6 +73,8 @@ export interface RoutedChatRequest {
   readonly messages: readonly RoutedChatMessage[];
   readonly slot?: AiSlot;
   readonly turnRoutes?: Map<AiSlot, ModelTarget>;
+  readonly liveDraft?: boolean;
+  readonly onAttempt?: (phase: "start" | "headers" | "body" | "success" | "failed" | "cancelled") => void;
   readonly signal?: AbortSignal;
   readonly json?: boolean;
   readonly maxTokens?: number;
@@ -852,7 +854,7 @@ export class CityServiceHub {
       const key = this.keyOf(target.provider);
       if (!key) continue;
       const state = this.fieldStates.get(`${target.provider}:key`);
-      const isolateStream = candidates.length > 1 && req.onDelta;
+      const isolateStream = candidates.length > 1 && req.onDelta && !req.liveDraft;
       try {
         const routed = lastErr && request.billing ? { ...request, billing: billingAttempt(request.billing, "fallback") } : request;
         const answer = await this.invokeTarget(target, isolateStream ? { ...routed, onDelta: () => {} } : routed, key);
@@ -1040,14 +1042,51 @@ async function readSseEvents(
 }
 
 async function sendChatAttempt(options: Parameters<typeof chatAttempt>[0]): Promise<RoutedChatAnswer> {
-  const { signal } = options.req;
+  const { signal, onDelta, onAttempt, liveDraft } = options.req;
   signal?.throwIfAborted();
-  const answer = await chatAttempt(options).catch((error: unknown) => {
+  let started = false;
+  let visible = false;
+  let leading = "";
+  const req =
+    onDelta && (liveDraft || onAttempt)
+      ? {
+          ...options.req,
+          onDelta(delta: string) {
+            if (!visible) {
+              if (!delta.trim()) {
+                if (liveDraft) leading += delta;
+                else onDelta(delta);
+                return;
+              }
+              visible = true;
+              onAttempt?.("body");
+            }
+            onDelta(leading + delta);
+            leading = "";
+          },
+        }
+      : options.req;
+  try {
+    const answer = await chatAttempt({
+      ...options,
+      req,
+      send: async (body) => {
+        started = true;
+        onAttempt?.("start");
+        const response = await options.send(body);
+        onAttempt?.("headers");
+        return response;
+      },
+    });
     signal?.throwIfAborted();
+    onAttempt?.("success");
+    return answer;
+  } catch (error) {
+    if (started) onAttempt?.(signal?.aborted ? "cancelled" : "failed");
+    signal?.throwIfAborted();
+    if (liveDraft && visible && !(error instanceof SvcFailure)) throw new SvcFailure("busy", "The reply was interrupted.");
     throw error;
-  });
-  signal?.throwIfAborted();
-  return answer;
+  }
 }
 
 function emitDelta(req: RoutedChatRequest, text: string): void {
@@ -1095,7 +1134,7 @@ async function parseOpenAiSseStream(opts: {
       Object.assign(reported, usage);
     }
     const errObj = asObject(chunk.error);
-    if (errObj && (opts.req.turnRoutes || (textParts.length === 0 && toolCallMap.size === 0))) {
+    if (errObj && (opts.req.turnRoutes || opts.req.liveDraft || (textParts.length === 0 && toolCallMap.size === 0))) {
       const code = typeof errObj.code === "number" && errObj.code >= 400 && errObj.code < 600 ? Math.round(errObj.code) : 502;
       const msg = typeof errObj.message === "string" ? errObj.message.slice(0, 200) : "stream error";
       throw new ProviderError(opts.providerLabel, code, msg);
@@ -1151,7 +1190,8 @@ async function parseOpenAiSseStream(opts: {
   if (!sawFrame) {
     throw new ProviderError(opts.providerLabel, 502, "the stream had no frames");
   }
-  if (opts.req.turnRoutes && !complete && !finishReason) throw new ProviderError(opts.providerLabel, 502, "the stream ended early");
+  if ((opts.req.turnRoutes || opts.req.liveDraft) && !complete && !finishReason)
+    throw new ProviderError(opts.providerLabel, 502, "the stream ended early");
   const text = textParts.join("");
   const sortedCalls = [...toolCallMap.entries()]
     .sort(([a], [b]) => a - b)
@@ -1267,7 +1307,7 @@ async function parseAnthropicSseStream(opts: {
   if (!sawFrame) {
     throw new ProviderError("Anthropic", 502, "the stream had no frames");
   }
-  if (opts.req.turnRoutes && !stopReason) throw new ProviderError("Anthropic", 502, "the stream ended early");
+  if ((opts.req.turnRoutes || opts.req.liveDraft) && !stopReason) throw new ProviderError("Anthropic", 502, "the stream ended early");
   const text = textParts.join("");
   const calls = [...toolBlocks.entries()]
     .sort(([a], [b]) => a - b)
@@ -1384,14 +1424,19 @@ export async function callOpenAiCompatible(opts: {
     ...(opts.openRouterZdr ? { provider: { zdr: true, data_collection: "deny" } } : {}),
   };
 
-  const parse = async (res: Response, answer: Record<string, unknown> | undefined, report: StreamUsage): Promise<RoutedChatAnswer> => {
+  const parse = async (
+    res: Response,
+    answer: Record<string, unknown> | undefined,
+    report: StreamUsage,
+    req: RoutedChatRequest,
+  ): Promise<RoutedChatAnswer> => {
     const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
     if (wantStream && contentType.includes("text/event-stream") && res.body) {
       return parseOpenAiSseStream({
         provider,
         providerLabel: opts.providerLabel,
         model: opts.model,
-        req: opts.req,
+        req,
         body: res.body,
         report,
       });
@@ -1403,7 +1448,7 @@ export async function callOpenAiCompatible(opts: {
     if (!message) throw new ProviderError(opts.providerLabel, 502, "the answer has no message");
     const text = typeof message.content === "string" ? message.content : "";
     if (wantStream && text.length > 0) {
-      emitDelta(opts.req, text);
+      emitDelta(req, text);
     }
     const rawCalls = asArray(message.tool_calls);
     const calls = rawCalls && rawCalls.length > 0 ? rawCalls : undefined;
@@ -1570,12 +1615,17 @@ async function callAnthropic(opts: {
       },
       opts.timeoutMs,
     );
-  const parse = async (res: Response, answer: Record<string, unknown> | undefined, report: StreamUsage): Promise<RoutedChatAnswer> => {
+  const parse = async (
+    res: Response,
+    answer: Record<string, unknown> | undefined,
+    report: StreamUsage,
+    req: RoutedChatRequest,
+  ): Promise<RoutedChatAnswer> => {
     const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
     if (wantStream && contentType.includes("text/event-stream") && res.body) {
       return parseAnthropicSseStream({
         model: opts.model,
-        req: opts.req,
+        req,
         body: res.body,
         report,
       });
@@ -1602,7 +1652,7 @@ async function callAnthropic(opts: {
     }
     const text = textParts.join("");
     if (wantStream && text.length > 0) {
-      emitDelta(opts.req, text);
+      emitDelta(req, text);
     }
     const model = typeof answer?.model === "string" ? answer.model : opts.model;
     return {
