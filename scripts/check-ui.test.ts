@@ -767,3 +767,42 @@ test("enforces CLI-first client gates unconditionally on non-health plugins with
   expect(problems.some((p) => p.includes("market/health/"))).toBe(false);
   expect(problems.some((p) => p.includes("market/health-desk/"))).toBe(false);
 });
+
+test("auth-guard-awaits-boot flags workshop page.tsx sign-in and coordinator guards that omit useMe(loading) and useCity(loaded)", () => {
+  const bad = check(
+    repo(
+      {
+        "market/demos/src/client/page.tsx": `
+          export function DemosPage({ useDemos, renderFactorySlot, t }) {
+            const snap = useDemos((s) => s);
+            const bar = renderFactorySlot("city.bar", { title: "Assistant" });
+            return <div>{bar}{!snap.me ? <p>{t("Sign in to use Assistant.")}</p> : null}</div>;
+          }
+        `,
+      },
+      [],
+    ),
+    [],
+  );
+  expect(bad.some((p) => p.includes("auth-guard-awaits-boot"))).toBe(true);
+  rmSync(root, { recursive: true, force: true });
+
+  const clean = check(
+    repo(
+      {
+        "market/demos/src/client/page.tsx": `
+          export function DemosPage({ useDemos, useMe, useCity, renderFactorySlot, t }) {
+            const snap = useDemos((s) => s);
+            const loading = useMe((m) => m.loading === true);
+            const loaded = useCity((c) => c.loaded);
+            const bar = renderFactorySlot("city.bar", { title: "Assistant" });
+            return <div>{bar}{!loading && loaded && !snap.me ? <p>{t("Sign in to use Assistant.")}</p> : null}</div>;
+          }
+        `,
+      },
+      [],
+    ),
+    [],
+  );
+  expect(clean.some((p) => p.includes("auth-guard-awaits-boot"))).toBe(false);
+});

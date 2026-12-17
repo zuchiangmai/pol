@@ -727,7 +727,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const signedIn = me !== "" && cityDid !== "";
     const canManageCity = signedIn && view.holders.coordinator.includes(me);
     if (!canManageCity || !local.hydrated || identity !== personalBotScopeKey(cityDid, me)) {
-      return { ...EMPTY_SNAPSHOT, ready: !canManageCity, me, city: cityDid || null, canManageCity, cityClosed: view.closed !== undefined };
+      const ready = !signedIn || (view.loaded && !canManageCity);
+      return { ...EMPTY_SNAPSHOT, ready, me, city: cityDid || null, canManageCity, cityClosed: view.closed !== undefined };
     }
     const activeOwner = me;
 
@@ -3190,11 +3191,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (identity === (auth.ok ? personalBotScopeKey(auth.cityDid, auth.me) : undefined)) return;
       sessionKey = undefined;
       invalidatePluginSchemaCache(ctx.commandBus);
+      if (!ctx.city.source.getSnapshot().loaded) void ctx.city.refresh?.().catch(() => undefined);
       activate();
     });
     const stopServices = ctx.on?.("services/changed", (name) => {
       if (name === "agent") connect(true);
     });
+    if (!ctx.city.source.getSnapshot().loaded) void ctx.city.refresh?.().catch(() => undefined);
     activate();
     return () => {
       disposed = true;

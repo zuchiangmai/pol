@@ -184,3 +184,29 @@ test("open reserved visa rows and detail view render held role badges", async ()
   await vi.waitFor(() => expect(frame.box.querySelector(".who-person h2")?.textContent).toBe("@lin"));
   expect(frame.box.querySelector(".who-person .who-facts")?.textContent).toContain("策展人");
 });
+
+test("refreshing Who holds the skeleton while local keys unlock instead of flashing the coordinator denial screen", async () => {
+  const boardCell = cell<WhoBoard>({ ...BOARD, can: false, me: "" });
+  const { model } = modelOf(BOARD);
+  const pendingModel: WhoModel = { ...model, sources: { ...model.sources, board: boardCell } };
+  let unlocking = true;
+  root = new Context();
+  root.provide("uiIdentity");
+  root.set("uiIdentity", { hydrating: () => unlocking } as never);
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
+  const frame = await framed(root, { city: CITY, label: "本城" });
+  await root.use(client);
+  await root.use(guarded({ apply: (c: Context) => void c.provide("model.who", pendingModel) }, "who"));
+
+  frame.open("who");
+  await vi.waitFor(() => expect(frame.box.querySelector(".who-detail")).not.toBeNull());
+  expect(frame.box.querySelector(".who-denied")).toBeNull();
+
+  unlocking = false;
+  boardCell.set(BOARD);
+  root.emit("keys/loaded" as never, ADA);
+  await vi.waitFor(() => expect(frame.box.querySelectorAll(".who-rows li")).toHaveLength(3));
+  expect(frame.box.querySelector(".who-denied")).toBeNull();
+});

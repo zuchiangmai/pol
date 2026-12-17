@@ -23,6 +23,7 @@ declare module "cordis" {
   }
   interface Events {
     "ui-city/named"(): void;
+    "ui-identity/settled"(): void;
   }
 }
 
@@ -116,21 +117,34 @@ export class UiCityService extends Service {
       const h = target !== "" ? places()?.get(target)?.handle : undefined;
       return h !== undefined && h !== "" ? { handle: h } : {};
     };
-    this.city = sourceOf(ctx, (): CityNow => {
-      const now = cityNow();
-      return now
-        ? {
-            did: now.did,
-            name: m.shown,
-            ...handleNow(),
-            ...tagline(),
-            loaded: now.loaded,
-            resident: now.resident,
-            roles: now.roles,
-            ...(now.closed === undefined ? {} : { closed: now.closed }),
-          }
-        : { did: city, name: m.shown, ...handleNow(), ...tagline(), loaded: true, resident: false, roles: [] };
-    }, ["city/changed", "keys/loaded", "ui-city/named", "places/changed"]);
+    const keysHydrating = (): boolean => {
+      if ((ctx.get("keys", false) as KeyService | undefined)?.did() !== undefined) return false;
+      const raw: unknown = ctx.get("uiIdentity", false);
+      if (typeof raw !== "object" || raw === null || !("hydrating" in raw) || typeof raw.hydrating !== "function") return false;
+      return raw.hydrating() === true;
+    };
+    this.city = sourceOf(
+      ctx,
+      (): CityNow => {
+        const now = cityNow();
+        const loaded = !keysHydrating() && (now ? now.loaded : true);
+        return now
+          ? {
+              did: now.did,
+              name: m.shown,
+              ...handleNow(),
+              ...tagline(),
+              loaded,
+              resident: now.resident,
+              roles: now.roles,
+              ...(now.closed === undefined ? {} : { closed: now.closed }),
+            }
+          : { did: city, name: m.shown, ...handleNow(), ...tagline(), loaded, resident: false, roles: [] };
+      },
+      ["city/changed", "keys/loaded", "keys/unloaded", "ui-identity/settled", "ui-city/named", "places/changed"],
+      undefined,
+      ["city", "keys", "uiIdentity"],
+    );
     ctx.slots.provideRoot({ hooks: { city: this.city } });
 
     const waitsHere = (): boolean => m.standing === "waiting" && cityNow()?.resident !== true;

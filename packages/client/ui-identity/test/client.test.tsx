@@ -1086,6 +1086,8 @@ test("cached active pol.keyring.did lets UiIdentityService boot synchronously wi
     globalThis.localStorage.setItem("pol.keyring.did", alice.did);
     const fast = await page({ keyring: delayedKv });
     expect(fast.identity().bootedDid()).toBe(alice.did);
+    expect(fast.identity().hydrating()).toBe(true);
+    expect(fast.root.uiCity.city.getSnapshot().loaded).toBe(false);
     expect(fast.identity().person.person.getSnapshot()).toBeUndefined();
 
     fast.go("/");
@@ -1099,6 +1101,8 @@ test("cached active pol.keyring.did lets UiIdentityService boot synchronously wi
 
     releaseKv();
     await vi.waitFor(() => expect(fast.identity().person.person.getSnapshot()?.did).toBe(alice.did));
+    expect(fast.identity().hydrating()).toBe(false);
+    expect(fast.root.uiCity.city.getSnapshot().loaded).toBe(true);
     await vi.waitFor(() => expect(fast.box.querySelector("#hall .me-sec")).not.toBeNull());
     expect(reloads).not.toHaveBeenCalled();
 

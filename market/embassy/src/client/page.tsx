@@ -122,7 +122,8 @@ const EVT: Readonly<Record<string, string>> = { events: "inbox", listed: "calend
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export function EmbassyPage(props: EmbassyProps): ReactNode {
-  const { useEmbassy, useNames, useCity, useApps, sub, t, go, toast, renderSlot, renderFactorySlot } = props;
+  const { useEmbassy, useNames, useMe, useCity, useApps, sub, t, go, toast, renderSlot, renderFactorySlot } = props;
+  const identityLoading = useMe((m) => m.loading === true);
   const settled = useEmbassy((s) => s.settled);
   const city = useEmbassy((s) => s.city);
   const runs = useEmbassy((s) => s.runs);
@@ -146,7 +147,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
   const all: readonly EmbassyCity[] = runs && city ? [city] : [];
   const c = all.find((x) => x.id === cid) ?? (!cid ? (all.find((x) => x.id === here) ?? all[0]) : undefined) ?? null;
   const differ = !c && (cid ? theirs === cid : theirs !== "");
-  const wait = !c && (differ || !settled);
+  const wait = !c && (differ || !settled || identityLoading);
   const [sheet, setSheet] = useState<Open | null>(null);
   const close = useCallback(() => setSheet(null), []);
   const socialReturn = props.useSocialReturn((r) => r);
