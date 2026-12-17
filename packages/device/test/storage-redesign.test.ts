@@ -433,29 +433,63 @@ describe("Part 2: Disposable views.db, zero-contract-change Unit snapshots (<= 2
     await ctx.fiber.dispose();
   });
 
+  const setupCtx = async (db: SqliteRecordDb, evictAfterMs = 40) => {
+    const ctx = new Context();
+    ctx.on("link/fetch", async () => new Response(null, { status: 503 }));
+    ctx.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
+    ctx.on("store/db", () => db);
+    await ctx.use(KeyService, { sensitive: [] });
+    ctx.keys.load({ did: ALICE, signer: alice, self: selfKey(new Uint8Array(32).fill(7)) });
+    await ctx.use(LinkService, LINK);
+    await ctx.use(RecordClient, {
+      directory: "http://dir.invalid",
+      dev: true,
+      keep: "memory",
+      name: `pol-records:${ALICE}`,
+      verifyWorkers: 0,
+    });
+    await ctx.use(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs });
+    await ctx.store.ready();
+    return ctx;
+  };
+
+  test("large record slices restore within the snapshot budget and reject damaged snapshots", async () => {
+    const dbPath = join(tempDir(), "records.db");
+    const db = new SqliteRecordDb(dbPath);
+    const ctx = await setupCtx(db, 0);
+    const unit = sliceUnit("posts.records", [{ type: POST, to: CITY }], { localOnly: true });
+    for (let i = 0; i < 8; i++) {
+      const record = await make(alice, { by: ALICE, to: CITY, type: POST, key: String(i), at: T + i }, { text: String(i).repeat(300_000) });
+      if (record.body) await ctx.store.acceptAll([{ header: record.header, body: record.body }]);
+    }
+    const initial = ctx.projections.register(unit);
+    const rows = await initial.settled();
+    expect(rows).toHaveLength(8);
+    await ctx.projections.flushSnapshots();
+    const id = ctx.projections.inspect().units[0]?.id ?? "";
+    const saved = await db.getUnitSnapshot(id);
+    expect(saved).toBeDefined();
+    if (!saved) throw new Error("Missing snapshot");
+    expect(saved.payload.byteLength).toBeLessThanOrEqual(MAX_UNIT_SNAPSHOT_BYTES);
+    initial.dispose();
+    db.rowsRead = 0;
+    const restored = ctx.projections.register(unit);
+    expect(await restored.settled()).toEqual(rows);
+    expect(db.rowsRead).toBe(0);
+    restored.dispose();
+
+    const damaged = saved.payload.slice();
+    damaged[damaged.length - 1] = (damaged.at(-1) ?? 0) ^ 1;
+    await db.putUnitSnapshot({ ...saved, payload: damaged });
+    const recovered = ctx.projections.register(unit);
+    expect(await recovered.settled()).toEqual(rows);
+    expect(db.rowsRead).toBeGreaterThan(0);
+    await ctx.fiber.dispose();
+  });
+
   test("keyedUnit and sliceUnit auto-hydrate from views.db + delta catch-up, evict on idle TTL, and gate inspect() to kernel", async () => {
     const dir = tempDir();
     const dbPath = join(dir, "records.db");
-    const setupCtx = async (db: SqliteRecordDb, evictAfterMs = 40) => {
-      const ctx = new Context();
-      ctx.on("link/fetch", async () => new Response(null, { status: 503 }));
-      ctx.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
-      ctx.on("store/db", () => db);
-      await ctx.use(KeyService, { sensitive: [] });
-      ctx.keys.load({ did: ALICE, signer: alice, self: selfKey(new Uint8Array(32).fill(7)) });
-      await ctx.use(LinkService, LINK);
-      await ctx.use(RecordClient, {
-        directory: "http://dir.invalid",
-        dev: true,
-        keep: "memory",
-        name: `pol-records:${ALICE}`,
-        verifyWorkers: 0,
-      });
-      await ctx.use(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs });
-      await ctx.store.ready();
-      return ctx;
-    };
-
     const db1 = new SqliteRecordDb(dbPath);
     const ctx1 = await setupCtx(db1, 0);
     const r1 = await make(alice, { by: ALICE, to: CITY, type: POST, key: "p1", at: T }, { text: "one" });

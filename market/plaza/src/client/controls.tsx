@@ -43,12 +43,12 @@ function FileThumb({ photo, useFile }: { photo: Thumb; useFile: UseFile }): Reac
   );
 }
 
-export function Thumbnail({ photo, useFile }: { photo: Thumb | undefined; useFile: UseFile }): ReactNode {
+export function Thumbnail({ photo, useFile, eager }: { photo: Thumb | undefined; useFile: UseFile; eager?: boolean }): ReactNode {
   const frame = useRef<HTMLSpanElement>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
     const node = frame.current;
-    if (!node || !photo) return;
+    if (!node || !photo || eager) return;
     if (typeof IntersectionObserver !== "function") {
       setNear(true);
       return;
@@ -56,10 +56,10 @@ export function Thumbnail({ photo, useFile }: { photo: Thumb | undefined; useFil
     const observer = new IntersectionObserver(([entry]) => setNear(!!entry?.isIntersecting), { rootMargin: "96px" });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [photo]);
+  }, [photo, eager]);
   return (
     <span className="pz-event-thumb" ref={frame}>
-      {near && photo ? (
+      {(eager || near) && photo ? (
         photo.cid ? (
           <FileThumb photo={photo} useFile={useFile} />
         ) : photo.url ? (
@@ -295,8 +295,8 @@ export function EventScope(props: Scope): ReactNode {
 }
 
 function FilterMenu({ page: { usePlaza, useCity, t, go }, filter, change }: Pick<Controls, "page" | "filter" | "change">): ReactNode {
-  const curator = usePlaza((p) => p.mine);
-  const closed = useCity((c) => c.closed !== undefined);
+  const curator = usePlaza((p) => p.loaded !== false && p.mine);
+  const closed = useCity((c) => !c.loaded || c.closed !== undefined);
   const labels = { all: t("All"), photo: t("Photos"), article: t("Articles"), video: t("Videos") };
   const kinds: WorkFilter["kind"][] = ["all", "photo", "article", "video"];
   const sorts: WorkFilter["sort"][] = ["recommended", "latest", "oldest"];
