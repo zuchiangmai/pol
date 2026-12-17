@@ -88,6 +88,7 @@ async function screen(shape: Shape): Promise<string> {
         useStore={hookOf(store)}
         actions={store.actions}
         show={async (id, on, hideSeries) => ({ ok: true, data: { id, code: id, on, hideSeries: hideSeries === true } })}
+        star={async (id, on) => ({ ok: true, data: { id, starred: on } })}
         pin={async (id, on) => ({ ok: true, data: { id, code: id, pinned: on } })}
         movePin={async (id, dir) => ({ ok: true, data: { id, code: id, direction: dir < 0 ? "up" : "down" } })}
         configure={async (patch) => ({ ok: true, data: { config: { ...DEFAULT_CONFIG, ...patch } } })}

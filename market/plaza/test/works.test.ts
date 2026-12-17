@@ -113,6 +113,9 @@ test.each([false, true])("works preserve attribution, editions, ordering and vis
   expect(page.items[2]?.creator).toBeUndefined();
   expect(read.mock.calls.some(([cid]) => ["film", "poster", "slides", "gallery"].includes(cid))).toBe(false);
   const { work: slide } = await unwrapOutcome(commands.work.run({ id: recapBlockId(deck), lang: "en-US" }));
+  await unwrapOutcome(commands.star.run({ id: deck, on: true }));
+  expect((await unwrapOutcome(commands.work.run({ id: deck, lang: "zh-Hans" }))).work.starred).toBe(true);
+  expect((await unwrapOutcome(commands.works.run({ lang: "en" }))).items.filter((w) => w.starred).map((w) => w.id)).toEqual([deck]);
   expect(slide.creator).toEqual([{ name: "Speaker" }]);
   const slug = slide.href.slice("/plaza/work/".length);
   expect((await unwrapOutcome(commands.work.run({ id: slug }))).work.id).toBe(deck);
@@ -245,3 +248,70 @@ test.each([false, true])(
     expect(page.items[0]?.eventId).toBeUndefined();
   },
 );
+
+test.each([false, true])("a coordinator can star a single visible work offline and undo it with Archive mounted = %s", async (shared) => {
+  const { device, commands, works } = open(shared);
+  const id = `${owner}~gallery`;
+  device.seed(owner, photo("gallery", now - 20));
+  device.seed(owner, photo("other", now - 10));
+  device.seed(owner, photo("private", now - 15, { private: true }));
+  expect(await commands.star.run({ id: `${owner}~private`, on: true })).toMatchObject({ ok: false, error: { code: "not_found" } });
+  expect(await commands.star.run({ id, on: true })).toEqual({ ok: true, data: { id, starred: true } });
+  await device.settle();
+  expect(
+    works()
+      ?.filter((w) => w.starred)
+      .map((w) => w.id),
+  ).toEqual([id]);
+  await unwrapOutcome(commands.star.run({ id, on: true }));
+  expect(device.records("plaza/show").map((r) => [r.header.key, r.pending])).toEqual([[`work~${recapBlockId(id)}`, true]]);
+  expect(await commands.star.run({ id, on: false })).toEqual({ ok: true, data: { id, starred: false } });
+  await device.settle();
+  expect(works()?.some((w) => w.starred)).toBe(false);
+});
+
+test("curators and residents cannot boost works through commands or replicated records", async () => {
+  const { device, commands, works } = open(false);
+  const id = `${owner}~gallery`;
+  device.seed(owner, photo("gallery", now - 20));
+  device.as(owner, ["curator"], true);
+  device.seed(owner, { type: "plaza/show", to: city, key: `work~${recapBlockId(id)}`, body: { on: true } });
+  await device.settle();
+  expect(works()?.map((w) => [w.id, !!w.starred])).toEqual([[id, false]]);
+  for (const on of [true, false]) {
+    expect(await commands.star.run({ id, on })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  }
+  device.as(owner, [], true);
+  await device.settle();
+  expect(await commands.star.run({ id, on: true })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(device.records("plaza/show")).toHaveLength(1);
+});
+
+test("guests see only the latest star signed during a coordinator term", async () => {
+  const { device, works } = open(false);
+  const id = `${owner}~gallery`;
+  device.seed(owner, photo("gallery", now - 1000));
+  const mark = (by: string, at: number, on: boolean) =>
+    device.seed(by, { type: "plaza/show", key: `work~${recapBlockId(id)}`, to: city, at, body: { on } });
+  device.terms([
+    { who: host, role: "coordinator", from: now - 500, until: now - 50 },
+    { who: owner, role: "coordinator", from: now - 100 },
+  ]);
+  device.as("", [], false);
+  mark(host, now - 300, true);
+  mark(owner, now - 200, false);
+  await device.settle();
+  expect(works()?.[0]?.starred).toBe(true);
+  mark(owner, now - 20, false);
+  await device.settle();
+  expect(works()?.[0]?.starred).not.toBe(true);
+});
+
+test("a hidden work ID cannot select a visible work with a matching short code", async () => {
+  const { device, commands } = open(false);
+  device.seed(owner, photo("sample", now - 30));
+  device.seed(owner, photo("hidden-sample", now - 20, { private: true }));
+  const result = await commands.star.run({ id: `${owner}~hidden-sample`, on: true });
+  expect(result).toMatchObject({ ok: false, error: { code: "not_found" } });
+  expect(device.records("plaza/show")).toHaveLength(0);
+});

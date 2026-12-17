@@ -2,8 +2,8 @@ import { recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
-import { ArrowRight, BookOpen, Play } from "lucide-react";
-import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, BookOpen, Play, Star } from "lucide-react";
+import { Fragment, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PlazaWork, ShowcaseEvent } from "../model.ts";
 import { prefix, recommend, recommendAlbums } from "../recommend.ts";
 import { editionOf, filterWorks } from "../works.ts";
@@ -92,7 +92,65 @@ function Preview({ work, page, active, height }: { work: PlazaWork; page: PlazaP
   );
 }
 
+function WorkStar({
+  work,
+  page,
+  x,
+  y,
+  freeze,
+  editable,
+}: {
+  work: PlazaWork;
+  page: PlazaProps;
+  x: number;
+  y: number;
+  freeze: () => void;
+  editable: boolean;
+}) {
+  const { star, t, toast } = page;
+  const [busy, setBusy] = useState(false);
+  const on = !!work.starred;
+  const icon = <Star size={18} aria-hidden="true" fill={on ? "currentColor" : "none"} />;
+  const style = { top: y, left: x - 44 };
+  if (!editable || !star) {
+    return on ? (
+      <span className="pz-star" role="img" aria-label={t("Coordinator Pick")} title={t("Coordinator Pick")} style={style}>
+        {icon}
+      </span>
+    ) : null;
+  }
+  const label = on ? t("Remove Boost") : t("Boost Work");
+  const toggle = async () => {
+    if (busy) return;
+    freeze();
+    setBusy(true);
+    try {
+      const result = await star(work.id, !on);
+      if (!result.ok) toast(t("Not saved. Please try again."), true);
+    } catch {
+      toast(t("Not saved. Please try again."), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      className="pz-star"
+      type="button"
+      style={style}
+      title={label}
+      aria-label={label}
+      aria-pressed={on}
+      aria-disabled={busy}
+      onClick={toggle}
+    >
+      {icon}
+    </button>
+  );
+}
+
 interface GalleryProps {
+  freeze: () => void;
   scroll: Scroll;
   page: PlazaProps;
   frame: RefObject<HTMLDivElement | null>;
@@ -103,7 +161,8 @@ interface GalleryProps {
   save: (place: Omit<WallPosition, "newest">) => void;
 }
 
-function Gallery({ scroll, page, frame, works, ranking, codes, position, save }: GalleryProps) {
+function Gallery({ scroll, page, frame, works, ranking, codes, position, save, freeze }: GalleryProps) {
+  const editable = page.useCity((c) => c.loaded && c.closed === undefined && c.roles.includes("coordinator"));
   const { t, useFile } = page;
   const language = lang();
   const wall = useRef<HTMLDivElement>(null);
@@ -154,40 +213,42 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save }:
             save({ id: work.id, offset, limit });
           };
           return (
-            <a
-              key={work.id}
-              data-restore={focused === work.id || undefined}
-              className={`pz-work pz-${work.kind}`}
-              href={href}
-              style={{ top: y, left, width: size }}
-              aria-label={label ? `${label} · ${kind}` : kind}
-              onFocus={() => focus(work.id)}
-              onBlur={() => focus("")}
-              onPointerUp={(e) => {
-                if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) remember(e.currentTarget);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") remember(e.currentTarget);
-              }}
-            >
-              {work.kind === "article" && <Preview work={work} page={page} active={near} height={bottom - y - media} />}
-              {media > 0 && (
-                <span className="pz-media" style={{ height: media }}>
-                  {work.cover && near && <Cover key={work.cover.cid} cover={work.cover} useFile={useFile} />}
-                  {work.kind === "video" && (
-                    <span className="pz-play">
-                      <Play aria-hidden="true" size={16} fill="currentColor" />
-                      {work.video && work.video.durationMs > 0 ? runtime(work.video.durationMs) : null}
-                    </span>
-                  )}
-                </span>
-              )}
-              {work.kind !== "article" && label && (
-                <span className="pz-hover" dir="auto">
-                  {label}
-                </span>
-              )}
-            </a>
+            <Fragment key={work.id}>
+              <a
+                data-restore={focused === work.id || undefined}
+                className={`pz-work pz-${work.kind}`}
+                href={href}
+                style={{ top: y, left, width: size }}
+                aria-label={label ? `${label} · ${kind}` : kind}
+                onFocus={() => focus(work.id)}
+                onBlur={() => focus("")}
+                onPointerUp={(e) => {
+                  if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) remember(e.currentTarget);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") remember(e.currentTarget);
+                }}
+              >
+                {work.kind === "article" && <Preview work={work} page={page} active={near} height={bottom - y - media} />}
+                {media > 0 && (
+                  <span className="pz-media" style={{ height: media }}>
+                    {work.cover && near && <Cover key={work.cover.cid} cover={work.cover} useFile={useFile} />}
+                    {work.kind === "video" && (
+                      <span className="pz-play">
+                        <Play aria-hidden="true" size={16} fill="currentColor" />
+                        {work.video && work.video.durationMs > 0 ? runtime(work.video.durationMs) : null}
+                      </span>
+                    )}
+                  </span>
+                )}
+                {work.kind !== "article" && label && (
+                  <span className="pz-hover" dir="auto">
+                    {label}
+                  </span>
+                )}
+              </a>
+              {(editable || work.starred) && <WorkStar work={work} page={page} editable={editable} x={left + size} y={y} freeze={freeze} />}
+            </Fragment>
           );
         })}
       </div>
@@ -239,7 +300,11 @@ function Directory({
     return index < 0 ? hits.length : index;
   }, [hits, oldest, cutoff]);
   const items = useMemo(() => (fresh ? hits.slice(fresh) : hits), [fresh, hits]);
-  const ranking = useMemo(() => (sort === "recommended" && !event ? prefix(recommend(items, events)) : null), [items, sort, event, events]);
+  const [heldStars, holdStars] = useState<ReadonlySet<string>>();
+  const ranking = useMemo(
+    () => (sort === "recommended" && !event ? prefix(recommend(items, events, heldStars)) : null),
+    [items, sort, event, events, heldStars],
+  );
   const albums = useMemo(
     () => (ranking && !query && kind === "all" ? recommendAlbums(items, events, ranking(12)) : []),
     [items, events, ranking, query, kind],
@@ -255,6 +320,7 @@ function Directory({
   const change = (next: WorkFilter) => {
     if (frame.current) frame.current.scrollTop = 0;
     hold(null);
+    holdStars(undefined);
     actions.browse({ filter: next, position: null });
   };
   const save = (place: Omit<WallPosition, "newest">) => {
@@ -287,6 +353,9 @@ function Directory({
           frame={frame}
           works={items}
           ranking={ranking}
+          freeze={() => {
+            if (ranking && !heldStars) holdStars(new Set(items.filter((w) => w.starred).map(idOf)));
+          }}
           position={position}
           codes={codes}
           save={save}

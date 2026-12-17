@@ -85,6 +85,8 @@ function modelOf(mine = true) {
       const was = source.getSnapshot();
       source.set({ ...was, events: was.events.map((e) => (e.id === id ? { ...e, shown: on, explicit: on ? "shown" : "hidden" } : e)) });
     },
+    canStar: () => false,
+    setStar: async () => undefined,
     async setPin(id, on) {
       pins.push([id, on]);
       const was = source.getSnapshot();

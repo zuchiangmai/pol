@@ -736,6 +736,27 @@ function asPlazaPages(items: readonly Item<SitePage>[]): Item<PlazaSitePage>[] {
   });
 }
 
+export function takeDurationMs(t: Take): number {
+  const seen = new Set<number>();
+  let end = 0;
+  for (const p of t.body.parts ?? []) {
+    if (seen.has(p.n)) continue;
+    seen.add(p.n);
+    end = Math.max(end, p.t0 + p.dur);
+  }
+  return end > 0 ? end : Math.max(0, (t.body.end ?? t.body.start) - t.body.start);
+}
+
+function plazaRecord(record: HeldRecord): HeldRecord {
+  if (record.header.type !== Takes.type || !record.body) return record;
+  const take = Takes.parse(record);
+  if (!take?.body.parts?.length) return record;
+  const end = take.body.start + takeDurationMs(take);
+  if (!Number.isSafeInteger(end)) return record;
+  const { parts: _, ...rest } = record.body;
+  return { ...record, body: { ...rest, end } };
+}
+
 export function plazaUnit(
   city: string,
   Shows: RecordType<ShowChoice>,
@@ -773,11 +794,11 @@ export function plazaUnit(
       { to: city, by: city, type: "site/*" },
       { to: city, by: city, type: "garden/name" },
     ],
-    version: 9,
+    version: 10,
     init: () => EMPTY_PATHS,
     apply(state, rec, draft) {
       if (rec.header.to !== city || !isRelevant(rec.header.type, includeEvents, includeArchive)) return state;
-      return latest(state, rec, (r) => r, draft);
+      return latest(state, rec, plazaRecord, draft);
     },
     retract: retractPath,
     view(state): PlazaSlice {

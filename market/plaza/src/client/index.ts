@@ -36,6 +36,7 @@ export function apply(ctx: Context): void {
   const face: PlazaFace = {
     hooks: { plaza, now },
     show: (id: string, on: boolean, hideSeries?: boolean) => cmds.present({ id, on, ...(hideSeries !== undefined ? { hideSeries } : {}) }),
+    star: (id, on) => cmds.star({ id, on }),
     pin: (id: string, on: boolean) => cmds.pin({ id, on }),
     movePin: (id: string, dir: -1 | 1) => cmds.movePin({ id, direction: dir < 0 ? "up" : "down" }),
     setCover: (id: string, cover: string) => cmds.setCover({ id, cover }),

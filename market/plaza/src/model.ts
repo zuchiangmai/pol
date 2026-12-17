@@ -135,6 +135,7 @@ export interface PlazaEdition extends CreatorCredits {
 }
 
 export interface PlazaWork extends CreatorCredits {
+  readonly starred?: boolean;
   readonly id: string;
   readonly blockId: string;
   readonly kind: "photo" | "article" | "video";

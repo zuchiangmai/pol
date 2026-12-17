@@ -5,7 +5,14 @@ import { Button } from "@pol/ui-kit/button";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { PlazaConfigureOutput, PlazaCoverOutput, PlazaMovePinOutput, PlazaPinOutput, PlazaPresentOutput } from "../commands.ts";
+import type {
+  PlazaConfigureOutput,
+  PlazaCoverOutput,
+  PlazaMovePinOutput,
+  PlazaPinOutput,
+  PlazaPresentOutput,
+  PlazaStarOutput,
+} from "../commands.ts";
 import {
   DEFAULT_RULES,
   type Plaza,
@@ -31,6 +38,7 @@ export { splitShowcase };
 export interface PlazaFace {
   readonly hooks: { readonly plaza: Source<Plaza>; readonly now: Source<number> };
   readonly show: (id: string, on: boolean, hideSeries?: boolean) => Promise<ActionOutcome<PlazaPresentOutput>>;
+  readonly star?: (id: string, on: boolean) => Promise<ActionOutcome<PlazaStarOutput>>;
   readonly pin: (id: string, on: boolean) => Promise<ActionOutcome<PlazaPinOutput>>;
   readonly movePin: (id: string, dir: -1 | 1) => Promise<ActionOutcome<PlazaMovePinOutput>>;
   readonly setCover?: (id: string, cover: string) => Promise<ActionOutcome<PlazaCoverOutput>>;

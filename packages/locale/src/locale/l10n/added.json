@@ -15057,6 +15057,18 @@
     },
     {
       "s": "Recommended"
+    },
+    {
+      "s": "Boost Work"
+    },
+    {
+      "s": "Remove Boost"
+    },
+    {
+      "s": "Coordinator Pick"
+    },
+    {
+      "s": "Only coordinators can star a work."
     }
   ],
   "pol-shell": [

@@ -1,6 +1,7 @@
 import { type Infer, record, s } from "@pol/app-kit";
 
 export const CONFIG_KEY = "_config";
+export const WORK_PREFIX = "work~";
 export const SERIES_PREFIX = "series~";
 
 const RuleBody = s.object({

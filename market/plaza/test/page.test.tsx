@@ -153,6 +153,11 @@ function draw(
           });
           return { ok: true, data: { id, code: id, on, hideSeries: hideSeries === true } };
         }}
+        star={async (id, on) => {
+          const was = source.getSnapshot();
+          source.set({ ...was, works: (was.works ?? []).map((w) => (w.id === id ? { ...w, starred: on } : w)) });
+          return { ok: true, data: { id, starred: on } };
+        }}
         pin={async (id, on) => {
           drawn.pins.push([id, on]);
           const was = source.getSnapshot();
@@ -549,4 +554,38 @@ test("the first album and wall cover render without an intersection callback", (
   draw(plazaOf({ works: [work] }), { sub: "" });
   expect($(".pz-album img").getAttribute("src")).toBe("blob:garden");
   expect($(".pz-work img").getAttribute("src")).toBe("blob:garden");
+});
+
+test("stars are read-only outside the coordinator role, toggling never follows the card or moves the wall", async () => {
+  const works = Array.from({ length: 4 }, (_, i) => ({
+    id: `item${i}`,
+    blockId: `block${i}`,
+    title: `Work ${i}`,
+    kind: "photo" as const,
+    at: NOW - i,
+    starred: i === 2,
+  }));
+  const kit = { did: CITY.id, name: CITY.name, loaded: true, resident: true };
+  const city = cell<CityNow>({ ...kit, roles: ["curator"] });
+  const source = cell(plazaOf({ mine: true, works }));
+  const drawn = draw(source, { sub: "", city });
+  expect(box.querySelector("button.pz-star")).toBeNull();
+  expect(box.querySelectorAll("span.pz-star")).toHaveLength(1);
+  act(() => city.set({ ...kit, roles: ["coordinator"] }));
+  const hrefs = () => [...box.querySelectorAll(".pz-work")].map((x) => x.getAttribute("href"));
+  const initial = hrefs();
+  const toggle = $('button.pz-star[aria-pressed="true"]');
+  expect(toggle.closest("a")).toBeNull();
+  expect(toggle.title).toBe("取消加权");
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect(source.getSnapshot().works?.some((w) => w.starred)).toBe(false);
+  expect(hrefs()).toEqual(initial);
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  expect(hrefs()).toEqual(initial);
+  expect(drawn.went).toEqual([]);
+  act(() => city.set({ ...kit, roles: ["coordinator"], closed: NOW }));
+  expect(box.querySelector("button.pz-star")).toBeNull();
+  expect(box.querySelectorAll("span.pz-star")).toHaveLength(1);
 });

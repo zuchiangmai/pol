@@ -37,6 +37,43 @@
   outline: 3px solid var(--ui-focus);
   outline-offset: 2px;
 }
+.pz-star {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--ui-accent);
+  border: none;
+  border-radius: var(--ui-radius-full);
+  background: transparent;
+  scroll-margin-top: 80px;
+}
+button.pz-star {
+  cursor: pointer;
+}
+button.pz-star[aria-pressed="false"] {
+  color: var(--ui-ink);
+}
+.pz-star svg {
+  box-sizing: content-box;
+  padding: 7px;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-raised);
+  box-shadow: 0 1px 4px var(--ui-line);
+}
+.pz-star:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: -4px;
+}
+span.pz-star {
+  pointer-events: none;
+}
+.pz-work:has(+ .pz-star) .pz-reading-label {
+  margin-inline-end: 28px;
+}
 .pz-media,
 .pz-media img {
   display: block;

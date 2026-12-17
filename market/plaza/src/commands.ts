@@ -26,6 +26,8 @@ interface PlazaCommandOps {
   curateCity(): Promise<string | undefined>;
   isClosed(): boolean;
   setVisibility(id: string, on: boolean, hideSeries: boolean): Promise<void>;
+  canStar(): boolean;
+  setStar(blockId: string, on: boolean): Promise<void>;
   setPin(id: string, on: boolean): Promise<void>;
   reorderPin(id: string, dir: -1 | 1): Promise<{ readonly moved: boolean }>;
   setCover(id: string, cover: string): Promise<void>;
@@ -130,6 +132,7 @@ const workSchema = s.object({
   blockId: s.string(),
   href: s.string(),
   kind: workKind,
+  starred: s.optional(s.boolean()),
   at: s.int(),
   title: s.string(),
   eventId: s.optional(s.string()),
@@ -144,6 +147,10 @@ const workCursor: Schema<string | null> = {
   field: { type: "any" },
 };
 const workLanguage = s.optional(s.doc(s.text(40), "Preferred manuscript language, such as en or zh-Hans"));
+function exactWork(snap: Plaza, id: string) {
+  return snap.works?.find((w) => w.id === id || w.blockId === id);
+}
+
 function workPresenter(snap: Plaza, lang?: string) {
   const codes = recordCodeMap((snap.works ?? []).map((w) => w.id));
   const events = new Map(snap.events.map((e) => [e.id, e.title]));
@@ -350,9 +357,29 @@ export function plazaCommands(ops: PlazaCommandOps) {
       nextStep: "Run plaza.works to browse available work IDs.",
       async run({ id, lang }) {
         const snap = await ops.readPlaza();
-        const work = snap.works?.find((w) => w.blockId === id) ?? resolveRecordSlug(id, snap.works ?? [], (w) => w.id);
+        const work = exactWork(snap, id) ?? resolveRecordSlug(id, snap.works ?? [], (w) => w.id);
         if (!work) return refused("not_found", "Work not found.", "id", "Run plaza.works to browse available work IDs.");
         return { ok: true, data: { work: workPresenter(snap, lang)(work) } };
+      },
+    }),
+    star: cmd({
+      doc: "Raise or restore the recommendation weight of one visible work for the city. Coordinators only.",
+      effect: "write",
+      args: s.object({
+        id: s.doc(s.text(), "Full work ID or Archive block ID from plaza.works"),
+        on: s.doc(s.boolean(), "Set the community star without stacking boosts"),
+      }),
+      ret: s.object({ id: s.string(), starred: s.boolean() }),
+      errs: { forbidden: "Only coordinators can star a work.", not_found: "No visible work matches this ID." },
+      nextStep: "Check coordinator access and select a visible work from plaza.works.",
+      async run({ id, on }) {
+        const snap = await ops.readPlaza();
+        if (ops.isClosed()) return cityClosedError();
+        if (!ops.canStar()) return refused("forbidden", "Only coordinators can star a work.", undefined, "Sign in as a coordinator.");
+        const work = exactWork(snap, id);
+        if (!work) return refused("not_found", "Work not found.", "id", "Run plaza.works to browse available work IDs.");
+        if (Boolean(work.starred) !== on) await ops.setStar(work.blockId, on);
+        return { ok: true, data: { id: work.id, starred: on } };
       },
     }),
     list: cmd({
@@ -635,6 +662,7 @@ export function plazaCommands(ops: PlazaCommandOps) {
 
 export type PlazaCommands = ReturnType<typeof plazaCommands>;
 export type PlazaPresentOutput = CommandData<PlazaCommands["present"]>;
+export type PlazaStarOutput = CommandData<PlazaCommands["star"]>;
 export type PlazaPinOutput = CommandData<PlazaCommands["pin"]>;
 export type PlazaMovePinOutput = CommandData<PlazaCommands["movePin"]>;
 export type PlazaCoverOutput = CommandData<PlazaCommands["setCover"]>;
