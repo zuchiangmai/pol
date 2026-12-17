@@ -240,3 +240,40 @@ test("fresh timed silence can account for a natural gap without being quoted or 
   expect(calls).toBe(1);
   expect(recapCaptions(store, "silent-part")).toEqual(original);
 });
+
+test("a repair on a different part does not turn a confirmed natural pause into missing speech", async () => {
+  const store = new HostAttachmentStore();
+  const original = [cue(0, 10_000, "Opening"), cue(90_000, 10_000, "Closing"), cue(100_000, 0, "Broken"), cue(110_000, 10_000, "Goodbye")];
+  const parts = [0, 10_000, 90_000, 100_000, 110_000].map((offset) => ({ cid: String(offset), offset, mime: "audio/wav" }));
+  const selected = {
+    ...source,
+    audio: "10000",
+    durationMs: 120_000,
+    recordingParts: parts,
+    parts: parts.filter((p) => p.offset === 10_000 || p.offset === 100_000),
+  };
+  const calls: string[] = [];
+  const run = () =>
+    prepareRecapRecording(
+      selected,
+      store,
+      "mixed",
+      async (cid) => {
+        calls.push(cid);
+        return { segments: cid === "10000" ? [recognized(0, 80_000, "[Silence]")] : [recognized(0, 10_000, "Restored")] };
+      },
+      original,
+    );
+  await run();
+  await run();
+  expect(calls).toEqual(["10000", "100000"]);
+  expect(recapCaptions(store, "mixed")?.map((c) => c.text)).toEqual(["Opening", "Closing", "Restored", "Goodbye"]);
+});
+
+test("an overhanging final word in a five minute recording stays within the actual audio", async () => {
+  const store = new HostAttachmentStore();
+  const raw = { id: source.id, event: source.event, from: source.from, pictures: [], audio: "one", durationMs: 300_000 };
+  const segments = Array.from({ length: 10 }, (_, i) => recognized(i * 30_000, i * 30_000 + 27_000, "Part " + i));
+  await prepareRecapRecording(raw, store, "trim", async () => ({ segments: [...segments, recognized(297_100, 301_100, "Final words")] }));
+  expect(recapCaptions(store, "trim")?.at(-1)).toMatchObject({ t: 297_100, d: 2900 });
+});

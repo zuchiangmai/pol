@@ -22,7 +22,11 @@ export function recognizedRecapSpeech(segments: readonly HostTranscriptSegment[]
   for (const segment of segments) {
     if (annotation(segment.text) === "unknown") continue;
     const { startMs, endMs } = segment;
-    const end = durationMs !== undefined && endMs > durationMs && endMs - durationMs < 1000 ? durationMs : endMs;
+    const padding = durationMs === undefined ? 0 : Math.min(2000, Math.max(1000, durationMs / 100));
+    const end =
+      durationMs !== undefined && endMs > durationMs && endMs - durationMs < padding && durationMs - startMs > endMs - durationMs
+        ? durationMs
+        : endMs;
     cues.push({ t: startMs, d: end - startMs, sp: segment.speaker ?? "", text: segment.text });
   }
   return checkRecapSpeech(cues, durationMs, true);
@@ -89,7 +93,13 @@ export function checkRecapSpeech(input: readonly TranscriptSeg[], durationMs?: n
     gaps.push(...repairs);
     gaps.sort((a, b) => a.startMs - b.startMs);
   }
-  return { usable, gaps, damaged: bad.size > 0 };
+  const damaged = [...bad];
+  let index = 0;
+  const requiredSpeech = gaps.filter((gap) => {
+    while ((damaged[index]?.t ?? Infinity) < gap.startMs) index++;
+    return (damaged[index]?.t ?? Infinity) < gap.endMs;
+  });
+  return { usable, gaps, requiredSpeech, damaged: bad.size > 0 };
 }
 
 export function missingRecapSpeech(lines: readonly TranscriptSeg[], durationMs?: number, expected: readonly TranscriptGap[] = []) {
