@@ -491,7 +491,13 @@ export function agentProvider(opts: AgentProviderOptions): {
       async state(input, ctx) {
         const direct = await baseKeyCalls.state(input, ctx);
         const preview = previewCodex(opts.getCitySite?.());
-        if (preview && preview.owner === ctx.asker && !ctx.holder && !ctx.cap) {
+        if (
+          preview &&
+          preview.owner === ctx.asker &&
+          !ctx.holder &&
+          !ctx.cap &&
+          (opts.store.workspaceReferences || !runner.cloudComputerProblem())
+        ) {
           return { key: "ok" as const, at: Date.now(), probed: 0, from: "host" as const, provider: preview.provider, model: preview.model };
         }
         if (direct.key !== "missing" || !opts.hub) return direct;

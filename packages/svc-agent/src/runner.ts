@@ -849,7 +849,7 @@ export class AgentRunner {
 
   isReady(): boolean {
     const routed = this.hub !== undefined && this.hub.aiChain("main").length > 0;
-    return routed || this.keys.key !== undefined;
+    return (routed || this.keys.key !== undefined) && (this.store.workspaceReferences || !this.cloudComputerProblem());
   }
 
   cloudComputerProblem(): string | undefined {
@@ -3779,6 +3779,7 @@ export class AgentRunner {
       }
     }
 
+    if (!this.store.workspaceReferences) this.cloudComputer();
     const admittedSocket =
       input.continueBot === true &&
       !input.fromJob &&
@@ -4185,6 +4186,7 @@ export class AgentRunner {
         ? this.personalSocket(job)
         : undefined;
     if (!isBusy) {
+      if (!this.store.workspaceReferences) this.cloudComputer();
       this.assertCapacity(asker);
       this.checkBudget(asker, admittedSocket !== undefined ? this.personalMeter() : this.meter);
     }
@@ -4834,6 +4836,7 @@ export class AgentRunner {
     this.pendingBootstraps.delete(job.id);
 
     if (followUpAsk) {
+      if (!this.store.workspaceReferences) this.cloudComputer();
       this.assertCapacity(asker);
       this.checkBudget(asker);
       const followUp = this.store.transaction(() => {

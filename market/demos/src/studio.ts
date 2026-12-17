@@ -977,7 +977,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const timing = pendingTurns.get(jobId);
     if (timing) {
       if (timing.seq === undefined) {
-        // A full snapshot can include earlier turns. Match the first input of the latest turn once, before any live steers.
         let awaitingPrompt = true;
         for (const event of remote.events) {
           const seq = Number(event.seq);

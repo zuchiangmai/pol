@@ -1204,6 +1204,7 @@ test("finished pi job keeps its cloud computer alive briefly for follow-ups, the
     { sandbox: { sessionIdleTtlMs: 60 } },
   );
 
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   try {
     const started = await h.provider.call("start", { ask: "Write hello.txt" }, { asker: ALICE, to: CITY });
     await h.runner.drain();
@@ -1215,9 +1216,15 @@ test("finished pi job keeps its cloud computer alive briefly for follow-ups, the
     const workspace = h.vm.vmDirs.get(h.vm.createdVms[0] ?? "")?.workspace ?? "";
     expect(readFileSync(join(workspace, "hello.txt"), "utf8")).toBe("hi\n");
 
-    await new Promise((r) => setTimeout(r, 120));
-    expect(h.vm.removedVms).toEqual([h.vm.createdVms[0]]);
+    const release = `rm ${h.vm.createdVms[0]}`;
+    await vi.advanceTimersByTimeAsync(59);
+    expect(h.vm.rawCommands).not.toContain(release);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.vm.rawCommands).toContain(release);
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(h.vm.removedVms).toEqual([h.vm.createdVms[0]]));
   } finally {
+    vi.useRealTimers();
     await h.cleanup();
   }
 });
@@ -1613,6 +1620,12 @@ test("compact Events host reads use signed city records without a VM and deny st
     });
     expect(await run("get_record", { by: ALICE, type: "ev/event", key: "hidden" })).toMatchObject({ found: false });
     expect(JSON.stringify(await run("search_records", { type: "ev/event" }))).not.toContain("private-token");
+    const legacy = { ...ctx, owner: BOB, asker: BOB, allowedPlugins: [], allowedTools: new Set(["get_record", "search_records"]) };
+    const { hostReads: _unused, ...legacyReads } = legacy;
+    expect(await registry.get("get_record")?.execute({ by: ALICE, type: "ev/event", key: "hidden" }, legacyReads)).toMatchObject({
+      found: false,
+    });
+    expect(JSON.stringify(await registry.get("search_records")?.execute({ type: "ev/event" }, legacyReads))).not.toContain("private-token");
     expect(await run("call", { tool: "events.list", arguments: { tab: "mine" } })).toMatchObject({
       ok: false,
       error: { code: "needs_approval" },

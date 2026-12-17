@@ -782,7 +782,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           ...(includePrivate ? { includePrivate: true } : { to: ctx.city, includePrivate: false }),
         });
         for (const row of rows) {
-          if (ctx.hostReads && requiresPublicProjection(row.header.type)) continue;
+          if (requiresPublicProjection(row.header.type)) continue;
           if (!includePrivate && isPrivateRecordType(row.header.type)) continue;
           if (row.header.to !== undefined && row.header.to !== ctx.city) continue;
           keySet.add(`${row.header.type}\u0000${row.header.key}`);
@@ -866,7 +866,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const type = typeof input.type === "string" ? input.type.trim() : "";
       const key = typeof input.key === "string" ? input.key.trim() : "";
       if (!by || !type || !key) return { found: false, error: "by, type, and key are required" };
-      if (ctx.hostReads && requiresPublicProjection(type)) return { found: false, error: "Use pol_call for public app data." };
+      if (requiresPublicProjection(type)) return { found: false, error: "Use pol_call for public app data." };
       if (isPrivateRecordType(type) && by !== ctx.asker) {
         return { found: false, error: "private records belong to their writer" };
       }
