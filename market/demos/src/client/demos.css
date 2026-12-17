@@ -3181,7 +3181,13 @@
   accent-color: var(--ui-accent);
 }
 
-.dm-action-error {
+.dm-access-reason {
+  font-size: 15px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.dm-action-box [role="alert"] {
   color: var(--ui-danger);
   font-size: 14px;
 }

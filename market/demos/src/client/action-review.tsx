@@ -15,6 +15,8 @@ function readableName(key: string): string {
 
 export function actionName(tool: string, t: DemosTranslator): string {
   switch (tool) {
+    case "book":
+      return t("Book");
     case "publish_city_notice":
       return t("Post to Notices");
     case "publish_city_archive":

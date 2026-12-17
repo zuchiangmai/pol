@@ -339,7 +339,7 @@ export function InlinePluginActionsCard({
     );
 
   const [selectedIds, setSelectedIds] = useState<Readonly<Record<string, boolean>>>({});
-  const selected = (id: string) => selectedIds[id] ?? preview.actions.length === 1;
+  const selected = (id: string) => (Object.hasOwn(selectedIds, id) ? selectedIds[id] === true : preview.actions.length === 1);
   const [running, setRunning] = useState(false);
   const [failure, setFailure] = useState<string>();
   const locked = busy || running || cityClosed;
@@ -349,6 +349,19 @@ export function InlinePluginActionsCard({
     ),
   );
   const [editedArgsByAction, setEditedArgsByAction] = useState<Readonly<Record<string, Readonly<Record<string, unknown>>>>>({});
+
+  const ids = new Set(preview.actions.map((act) => act.id));
+  if (
+    !ids.size ||
+    ids.size !== preview.actions.length ||
+    preview.actions.some((act) => act.choices && new Set(act.choices.map((c) => c.id)).size !== act.choices.length)
+  ) {
+    return (
+      <section className="dm-action-box" role="alert" data-deliverable-id={deliverable.id}>
+        {t("This action couldn’t be displayed. Ask the Bot to prepare it again.")}
+      </section>
+    );
+  }
 
   const effectiveArgsFor = (act: DemosPluginActionItem): Record<string, unknown> => {
     const chosenId = selectedChoiceByAction[act.id];
@@ -580,11 +593,7 @@ export function InlinePluginActionsCard({
         );
       })}
 
-      {failure && !isSignedOff ? (
-        <div role="alert" className="dm-action-error">
-          {failure}
-        </div>
-      ) : null}
+      {failure && !isSignedOff ? <div role="alert">{failure}</div> : null}
       {!cityClosed && !isSignedOff ? (
         <div className="dm-acts">
           <Button type="button" variant="primary" disabled={locked || checkedActions.length === 0} onClick={() => void handleSignAndRun()}>

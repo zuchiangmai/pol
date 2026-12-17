@@ -194,6 +194,15 @@ test("a verified connection shares one receipt with its tool result and never mi
     { kind: "ask_card", callId: "inputs-3", ready },
   ]);
   expect(projectChat({ ...task, events }, []).turns[2]).not.toHaveProperty("ready");
+  const blocked = (app: string) =>
+    message(1, 1, "tool_result", {
+      callId: app,
+      tool: "propose_actions",
+      result: { error: `plugin ${app} is not granted to this Demos bot` },
+    });
+  const mixed = [...events.slice(0, 1), blocked("archive"), blocked("spaces"), ...events.slice(1)];
+  const connectors = projectChat({ ...task, events: mixed }, []).rows.filter(({ turn }) => turn.kind === "permission_card");
+  expect(connectors.map((row) => row.turn)).toMatchObject([{ app: "spaces" }]);
 });
 
 test("only a confirmed city write replaces its approval with a published receipt", () => {

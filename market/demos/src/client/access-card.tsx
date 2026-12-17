@@ -9,7 +9,7 @@ type Props = {
   readonly snap: DemosSnapshot;
   readonly t: DemosTranslator;
 } & (
-  | { readonly ready: true; readonly items: Pick<Request, "apps" | "files"> }
+  | { readonly ready: true; readonly items: { readonly apps: readonly string[]; readonly files: readonly string[] } }
   | {
       readonly ready: false;
       readonly items: Request;

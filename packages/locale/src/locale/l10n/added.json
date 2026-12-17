@@ -19574,6 +19574,66 @@
   ],
   "demos": [
     {
+      "s": "Book"
+    },
+    {
+      "s": "Resuming…"
+    },
+    {
+      "s": "Task Resumed"
+    },
+    {
+      "s": "Received"
+    },
+    {
+      "s": "Attach Files"
+    },
+    {
+      "s": "Unavailable"
+    },
+    {
+      "s": "Publication was not confirmed. Check the destination before trying again."
+    },
+    {
+      "s": "{count} selected"
+    },
+    {
+      "s": "Signing…"
+    },
+    {
+      "s": "Published"
+    },
+    {
+      "s": "Not Confirmed"
+    },
+    {
+      "s": "Open Notice"
+    },
+    {
+      "s": "Removed"
+    },
+    {
+      "s": "Connect"
+    },
+    {
+      "s": "Connect {app}"
+    },
+    {
+      "s": "{count} remaining"
+    },
+    {
+      "s": "Bots on This Device"
+    },
+    {
+      "s": "Connecting…"
+    },
+    {
+      "s": "Retry"
+    },
+    {
+      "s": "Couldn’t resume. Try again."
+    },
+    {
       "s": "Couldn’t save all the illustrations. Check the attached PDF and try again."
     },
     {

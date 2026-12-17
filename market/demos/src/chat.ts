@@ -125,8 +125,17 @@ export function projectChat(active: DemosTaskDetail | undefined, tasks: readonly
   const ordered = [...history, active].sort((a, b) => a.createdAt - b.createdAt);
   for (const task of ordered) {
     let order = 0;
-    for (const turn of task === active ? turns : projectHomeTurns(task)) {
-      if (turn.kind === "checkpoint") continue;
+    const entries = task === active ? turns : projectHomeTurns(task);
+    const ready = new Set<string>();
+    const covered = new Set<DemosHomeTurn>();
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const turn = entries[i];
+      if (turn?.kind === "user") ready.clear();
+      if (turn?.kind === "ask_card" && turn.ready) for (const app of turn.ready.apps) ready.add(app);
+      if (turn?.kind === "permission_card" && turn.variant === "connector" && turn.app && ready.has(turn.app)) covered.add(turn);
+    }
+    for (const turn of entries) {
+      if (turn.kind === "checkpoint" || covered.has(turn)) continue;
       order = Math.max(order, turn.at || task.createdAt);
       rows.push({ key: `${task.job}:${turn.id}`, task, turn, order });
     }

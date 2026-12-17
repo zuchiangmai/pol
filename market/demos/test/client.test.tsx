@@ -1087,7 +1087,7 @@ test("publication review shows the destination and complete content and a partia
   const notice = { title: "Town hall", text: "Doors open at noon." };
   const base = { job, bot: "pol", owner: "did:zu:ada", role: "general" };
   const actions = ["North room", "East room"].map((room) => ({
-    id: room,
+    id: room === "East room" ? "constructor" : room,
     app: "spaces",
     command: "book",
     label: room,
@@ -1159,6 +1159,14 @@ test("publication review shows the destination and complete content and a partia
                 body: JSON.stringify({ actions }),
                 createdAt: NOW,
               },
+              {
+                kind: "plugin_actions",
+                id: "ambiguous",
+                title: "Conflicting actions",
+                summary: "Rooms",
+                body: JSON.stringify({ actions: actions.map((item) => ({ ...item, id: "duplicate" })) }),
+                createdAt: NOW,
+              },
             ],
           };
         }
@@ -1188,9 +1196,12 @@ test("publication review shows the destination and complete content and a partia
   expect(approvals).toHaveLength(1);
   expect(approvals[0]).toMatchObject({ callId: "notice-call", allow: true });
   expect(approvals[0]?.input).toBeUndefined();
+  const ambiguous = box.querySelector('[data-deliverable-id="ambiguous"]');
+  expect(ambiguous?.textContent).toContain("Ask the Bot to prepare it again");
+  expect(ambiguous?.querySelector("button")).toBeNull();
   const room = (id: string) => box.querySelector<HTMLInputElement>(`[data-action-id="${id}"] input[type="checkbox"]`);
   expect(room("North room")?.checked).toBe(false);
-  expect(room("East room")?.checked).toBe(false);
+  expect(room("constructor")?.checked).toBe(false);
   const sign = () => [...box.querySelectorAll("button")].find((el) => el.textContent === "Sign & Run");
   expect(sign()?.disabled).toBe(true);
   room("North room")?.click();
@@ -1200,8 +1211,8 @@ test("publication review shows the destination and complete content and a partia
   await vi.waitFor(() => expect(bookings).toEqual(["North room"]));
   expect(committed()).toBe("false");
   expect(room("North room")?.disabled).toBe(true);
-  room("East room")?.click();
-  await vi.waitFor(() => expect(room("East room")?.checked).toBe(true));
+  room("constructor")?.click();
+  await vi.waitFor(() => expect(room("constructor")?.checked).toBe(true));
   click("Sign & Run");
   await vi.waitFor(() => expect(committed()).toBe("true"));
   expect(bookings).toEqual(["North room", "East room"]);
