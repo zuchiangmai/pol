@@ -417,6 +417,49 @@ function parseFollowupInput(rawText: string): { readonly text: string; readonly 
   return { text: (match[1] ?? "").trim(), whenBusy: "followUp" };
 }
 
+function queuedInput(
+  job: AgentJobRow,
+  events: readonly AgentEventRow[],
+): Pick<QueuedTurn, "prompt" | "promptSeq" | "extraSteers" | "isResume"> {
+  let prompt: string | undefined;
+  let promptSeq: number | undefined;
+  let interrupted = false;
+  const extraSteers: QueuedSteerItem[] = [];
+  for (const event of events) {
+    if (event.seq <= job.submittedEventSeq) continue;
+    if (event.kind === "done") {
+      prompt = undefined;
+      promptSeq = undefined;
+      extraSteers.length = 0;
+      continue;
+    }
+    if (event.kind === "error" || event.kind === "stopped") interrupted = true;
+    if (event.kind !== "user" && event.kind !== "steer") continue;
+    const input = asObject(JSON.parse(event.data));
+    if (typeof input?.resumeSeq === "number") {
+      promptSeq = event.seq;
+      interrupted = false;
+      continue;
+    }
+    if (typeof input?.text !== "string" || !input.text.trim()) continue;
+    if (prompt === undefined || interrupted) {
+      prompt = input.text;
+      promptSeq = event.seq;
+      extraSteers.length = 0;
+      interrupted = false;
+    } else {
+      const extra = parseFollowupInput(input.text.trim());
+      if (extra.text) extraSteers.push({ ...extra, images: [], seq: event.seq });
+    }
+  }
+  return {
+    prompt: prompt ?? job.ask,
+    ...(promptSeq !== undefined ? { promptSeq } : {}),
+    ...(extraSteers.length ? { extraSteers } : {}),
+    isResume: prompt === undefined && (promptSeq !== undefined || job.submittedEventSeq > 0),
+  };
+}
+
 function extractAssistantText(msg: AssistantMessage): string {
   const parts: string[] = [];
   for (const block of msg.content) {
@@ -679,31 +722,11 @@ export class AgentRunner {
       }
     }
 
-    const unsubmitted = events.filter((e) => e.seq > q.submittedEventSeq && (e.kind === "user" || e.kind === "steer"));
-    const firstUser = unsubmitted[0] ?? [...events].reverse().find((e) => e.kind === "user");
-    const parsedFirst = firstUser ? asObject(JSON.parse(firstUser.data)) : undefined;
-    const isResume = typeof parsedFirst?.resumeSeq === "number";
-    const firstRawText = !isResume && typeof parsedFirst?.text === "string" && parsedFirst.text.trim() !== "" ? parsedFirst.text : q.ask;
-    const extraSteers: QueuedSteerItem[] = [];
-    if (!isResume && unsubmitted.length > 1) {
-      for (const extraEv of unsubmitted.slice(1)) {
-        const extraData = asObject(JSON.parse(extraEv.data));
-        const rawExtra = typeof extraData?.text === "string" ? extraData.text.trim() : "";
-        if (!rawExtra) continue;
-        const parsedExtra = parseFollowupInput(rawExtra);
-        if (parsedExtra.text) {
-          extraSteers.push({ text: parsedExtra.text, whenBusy: parsedExtra.whenBusy, images: [], seq: extraEv.seq });
-        }
-      }
-    }
     return {
       jobId: q.id,
       payer: q.payer,
       assigned: this.store.handoffs.assignments(q).length > 0,
-      prompt: firstRawText,
-      ...(firstUser ? { promptSeq: firstUser.seq } : {}),
-      ...(extraSteers.length > 0 ? { extraSteers } : {}),
-      isResume,
+      ...queuedInput(q, events),
       isApprovalWake: false,
       ...(q.queuedRoutine ? { bgTrigger: { kind: "routine", eventPayload: {} } } : {}),
     };
@@ -2629,7 +2652,7 @@ export class AgentRunner {
       for (const path of this.attachments.listFiles(job.id)) {
         if (path.startsWith(".pol/")) continue;
         const bytes = this.attachments.readFile(job.id, path);
-        if (bytes) extraFiles.push({ path, bytes });
+        if (bytes) extraFiles.push({ path, bytes, reuseIfUnchanged: importedArchive });
       }
     }
     for (const f of bootstrap?.stagedFiles ?? []) {
@@ -3796,14 +3819,14 @@ export class AgentRunner {
     this.enqueueTurn({
       jobId: job.id,
       payer: asker,
-      prompt: resumeSeq !== undefined ? job.ask : parsedInput.text,
+      ...(resumeSeq !== undefined
+        ? queuedInput(job, this.store.eventsAfter(job.id, job.submittedEventSeq))
+        : { prompt: parsedInput.text, promptSeq: userEv.seq, isResume: false }),
       ...(admittedSocket !== undefined ? { admittedSocket, repeatedCommission: this.canRepeatCommission(job, parsedInput.text) } : {}),
       review: opts?.attachments?.length ? undefined : reviewCommand(message),
       directOwnerTurn: !opts?.delegated && resumeSeq === undefined,
       directOwnerResume: !opts?.delegated && resumeSeq !== undefined && asker === job.owner && !this.store.hasBackgroundOrigin(job.id),
       context,
-      promptSeq: userEv.seq,
-      isResume: resumeSeq !== undefined,
       isApprovalWake: false,
     });
     return { job: job.id, state: "queued" };
@@ -4015,9 +4038,7 @@ export class AgentRunner {
       ...(this.active.has(job.id) ? { pendingTaskId: null } : {}),
       updatedAt: now,
     });
-    if (revision) {
-      this.store.appendEvent(job.id, "user", { text: revision }, now);
-    }
+    const revisionEvent = revision ? this.store.appendEvent(job.id, "user", { text: revision }, now) : undefined;
 
     if (input.delegated) this.suppressPersonalChoices(job.id);
     const pendingToolName = job.pending.tool;
@@ -4079,9 +4100,15 @@ export class AgentRunner {
           const harness = await this.ensureHarness();
           if (job.conversationId !== undefined) {
             this.convToJob.set(job.conversationId, job.id);
-            if (revision) {
+            if (revision && revisionEvent) {
               const conv = await harness.conversation(job.conversationId as ConversationId, BACKGROUND_CONTEXT);
-              if (conv) await conv.submit({ type: "input", content: revision, whenBusy: "steer" }, BACKGROUND_CONTEXT);
+              if (conv) {
+                await conv.submit({ type: "input", content: revision, whenBusy: "steer" }, BACKGROUND_CONTEXT);
+                const current = this.store.getJob(job.id);
+                if (current && revisionEvent.seq > current.submittedEventSeq) {
+                  this.store.updateJob(job.id, { submittedEventSeq: revisionEvent.seq, updatedAt: this.now() });
+                }
+              }
             }
           }
           if (pendingTaskId !== undefined) {
@@ -4262,7 +4289,7 @@ export class AgentRunner {
       this.cloudComputer();
       this.assertCapacity(asker);
       this.checkBudget(asker);
-      this.store.transaction(() => {
+      const followUp = this.store.transaction(() => {
         this.store.updateJob(job.id, {
           state: "queued",
           payer: asker,
@@ -4279,12 +4306,13 @@ export class AgentRunner {
           updatedAt: now,
         });
         this.store.appendEvent(job.id, "checkpoint", { restoredSeq: seq }, now);
-        this.store.appendEvent(job.id, "user", { text: followUpAsk, restoredSeq: seq }, now);
+        return this.store.appendEvent(job.id, "user", { text: followUpAsk, restoredSeq: seq }, now);
       });
       this.enqueueTurn({
         jobId: job.id,
         payer: asker,
         prompt: followUpAsk,
+        promptSeq: followUp.seq,
         directOwnerTurn: !input.delegated,
         isResume: false,
         isApprovalWake: false,

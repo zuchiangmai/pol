@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -714,6 +715,46 @@ test("repeated preparation timeouts keep the question without exposing runtime d
   expect(h.prompts).toEqual([]);
   expect(h.store.getJob(job)).toMatchObject({ state: "failed", error: "The assistant took too long to connect. Try again." });
   expect(h.meter.used(asker)).toBe(0);
+});
+
+test.each([false, true])("resume after repeated setup failures submits only the pending follow-up (restart: %s)", async (restart) => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  const root = workspace();
+  const first = mount(root);
+  const file = { name: "sources.bin", mime: "application/octet-stream", base64: randomBytes(200_000).toString("base64") };
+  const { job } = first.runner.start(asker, { ...home, ask: "First article", attachments: [file] });
+  await first.runner.drain();
+  expect(first.prompts).toEqual(["First article"]);
+  await first.sandbox.closeSession?.(job);
+  const stage = vi.spyOn(first.sandbox, "stageFiles").mockRejectedValue(new Error("sandbox timed out after 120000ms"));
+  const fail = async (text: string) => {
+    first.runner.say(asker, job, text);
+    await first.runner.drain();
+    await vi.advanceTimersByTimeAsync(15_000);
+    await first.runner.drain();
+    expect(first.store.getJob(job)?.state).toBe("failed");
+    return `/resume ${first.store.maxEventSeq(job)}`;
+  };
+  const previous = await fail("Superseded request");
+  await fail(previous);
+  const retry = await fail("Write from the new recording");
+  const resume = await fail(retry);
+  expect(first.prompts).toEqual(["First article"]);
+  stage.mockRestore();
+  const before = restart ? 0 : first.vm.rawCommands.length;
+  first.runner.say(asker, job, resume);
+  const resumeSeq = first.store.maxEventSeq(job);
+  if (restart) first.close();
+  const next = restart ? mount(root) : first;
+  await next.runner.drain();
+  expect(next.store.getJob(job)?.state).toBe("done");
+  expect(next.userTurns.at(-1)).toEqual(["First article", "Write from the new recording"]);
+  expect(next.prompts.filter((text) => text === "Write from the new recording")).toHaveLength(1);
+  expect(next.store.getJob(job)?.submittedEventSeq).toBe(resumeSeq);
+  const dir = next.vm.vmDirs.values().next().value?.workspace;
+  if (!dir) throw new Error("Expected the resumed conversation");
+  expect(readFileSync(join(dir, "inputs", file.name)).toString("base64")).toBe(file.base64);
+  expect(next.vm.rawCommands.slice(before).filter((command) => command.includes("dd of="))).toHaveLength(0);
 });
 
 test("a full shared pool keeps the original input, corrections and request ID across a restart", async () => {

@@ -113,12 +113,73 @@ function mount(root: string, closeSandboxOnDone = true) {
     storage.close();
   }
   cleanup.push(close);
-  return { runner, store, vm, sandbox, history, faults, checkpoints, close };
+  return { runner, store, vm, sandbox, history, faults, checkpoints, gate, close };
 }
 
 function attachment(name: string) {
   return { name, mime: "text/plain", text: name };
 }
+
+test("a cold personal chat reuses restored materials but updates changed and new inputs", async () => {
+  const root = workspace();
+  const first = mount(root);
+  const files = Array.from({ length: 40 }, (_, i) => ({
+    name: `page-${i}.bin`,
+    mime: "application/octet-stream",
+    base64: randomBytes(i === 0 ? 512_000 : 85_000).toString("base64"),
+  }));
+  const { job } = first.runner.start(asker, {
+    bot: "editor",
+    continueBot: true,
+    ask: "Read the sources",
+    attachments: [...files, attachment("notes")],
+  });
+  await first.runner.drain();
+  expect(first.store.getJob(job)?.state).toBe("done");
+  first.close();
+
+  const next = mount(root, false);
+  next.runner.say(asker, job, "Write the article", {
+    attachments: [{ ...attachment("notes"), text: "edits" }, attachment("outline")],
+  });
+  await next.runner.drain();
+  expect(next.store.getJob(job)?.state).toBe("done");
+  expect(next.history.at(-1)).toEqual(["Read the sources", "Write the article"]);
+  const dir = next.vm.vmDirs.values().next().value?.workspace;
+  if (!dir) throw new Error("Expected the original conversation's workspace");
+  for (const file of files) expect(readFileSync(join(dir, "inputs", file.name)).toString("base64")).toBe(file.base64);
+  expect(readFileSync(join(dir, "inputs/notes"), "utf8")).toBe("edits");
+  expect(readFileSync(join(dir, "inputs/outline"), "utf8")).toBe("outline");
+  expect(next.vm.rawCommands.filter((command) => command.includes("dd of="))).toHaveLength(0);
+  expect(next.vm.rawCommands.filter((command) => command.startsWith("ssh ")).length).toBeLessThan(12);
+});
+
+test("missing blobs and same-size replacements are staged even after a successful archive pull", async () => {
+  const root = workspace();
+  const first = mount(root);
+  const binary = (name: string) => ({ name, mime: "application/octet-stream", base64: randomBytes(90_000).toString("base64") });
+  const missing = binary("a.bin");
+  const updated = binary("b.bin");
+  const { job } = first.runner.start(asker, { ask: "Save the inputs", attachments: [missing, binary("b.bin")] });
+  await first.runner.drain();
+  expect(first.store.getJob(job)?.state).toBe("done");
+  first.close();
+  const next = mount(root, false);
+  let pulls = 0;
+  next.vm.attach({
+    async handle(request) {
+      if (new URL(request.url).pathname.includes("/transfer/blob/") && pulls++ === 0) return new Response(null, { status: 404 });
+      return next.gate.handle(request);
+    },
+  });
+  next.runner.say(asker, job, "Check both inputs", { attachments: [updated] });
+  await next.runner.drain();
+  expect(next.store.getJob(job)?.state).toBe("done");
+  expect(pulls).toBe(2);
+  const dir = next.vm.vmDirs.values().next().value?.workspace;
+  if (!dir) throw new Error("Expected the restored workspace");
+  for (const file of [missing, updated]) expect(readFileSync(join(dir, "inputs", file.name)).toString("base64")).toBe(file.base64);
+});
 
 test("a branch still has its source workspace and all input files after a queued restart and another message", async () => {
   const root = workspace();
@@ -200,6 +261,17 @@ test("an empty export never replaces the last full workspace when older snapshot
   h.runner.say(asker, job, "Next");
   await h.runner.drain();
   expect(h.history.at(-1)).toEqual(["First", "Next"]);
+});
+
+test("a follow-up submitted directly from a restored checkpoint is no longer pending", async () => {
+  const h = mount(workspace());
+  const { job } = h.runner.start(asker, { ask: "Source" });
+  await h.runner.drain();
+  await h.runner.restore(asker, { job, seq: 1, ask: "Continue from here" });
+  const inputSeq = h.store.maxEventSeq(job);
+  await h.runner.drain();
+  expect(h.history.at(-1)).toEqual(["Source", "Continue from here"]);
+  expect(h.store.getJob(job)?.submittedEventSeq).toBe(inputSeq);
 });
 
 test.each([true, false])("a manual restore stays on the selected checkpoint after restart (queued follow-up %s)", async (queued) => {

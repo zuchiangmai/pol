@@ -38,6 +38,7 @@ export interface SandboxStagedFile {
   readonly path: string;
   readonly bytes: Uint8Array;
   readonly clearDirs?: readonly string[];
+  readonly reuseIfUnchanged?: boolean;
 }
 
 export interface SandboxOpenEnvOptions {
@@ -1131,6 +1132,37 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return `digest=$(if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi < ${shellQuote(path)}) && test "\${digest%% *}" = "${expected}"`;
   }
 
+  async function matchingFiles(
+    files: readonly { readonly absPath: string; readonly bytes: Uint8Array; readonly reuseIfUnchanged: boolean }[],
+    send: (body: string) => Promise<string>,
+  ) {
+    const matches = new Set<number>();
+    let script = "";
+    let scriptBytes = 0;
+    const flush = async () => {
+      if (!script) return;
+      for (const index of (await send(script)).split("\n")) {
+        if (/^\d+$/.test(index)) matches.add(Number(index));
+      }
+      script = "";
+      scriptBytes = 0;
+    };
+    for (const [i, file] of files.entries()) {
+      if (!file.reuseIfUnchanged) continue;
+      const path = shellQuote(file.absPath);
+      const guards = [];
+      for (let p = file.absPath; p !== "/workspace"; p = posix.dirname(p)) guards.push(`test ! -L ${shellQuote(p)}`);
+      const check = `if ${guards.reverse().join(" && ")} && test -f ${path} && ${verifyBytes(file.absPath, file.bytes)}; then echo ${i}; fi\n`;
+      const bytes = Buffer.byteLength(shellQuote(check));
+      if (bytes > STAGE_BASE64_CHUNK_BYTES) continue;
+      if (scriptBytes + bytes > STAGE_BASE64_CHUNK_BYTES) await flush();
+      script += check;
+      scriptBytes += bytes;
+    }
+    await flush();
+    return matches;
+  }
+
   const transferLimit = 8;
   async function transferBatch<T>(items: readonly T[], limit: number, send: (item: T, index: number) => Promise<unknown>) {
     const pending = items.entries();
@@ -1354,7 +1386,11 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const clearDirsRaw = files.flatMap((file) => file.clearDirs ?? []);
       const clearResolved = [...new Set(clearDirsRaw)].map((dir) => resolveSandboxFilePath(dir));
       if (files.length === 0 && clearResolved.length === 0) return;
-      const rawPrepared = files.map((file) => ({ ...resolveSandboxFilePath(file.path), bytes: file.bytes }));
+      const preparedFiles = files.map((file) => {
+        const path = resolveSandboxFilePath(file.path);
+        const cleared = clearResolved.some((dir) => path.absPath === dir.absPath || path.absPath.startsWith(`${dir.absPath}/`));
+        return { ...path, bytes: file.bytes, reuseIfUnchanged: file.reuseIfUnchanged === true && !cleared };
+      });
       const shouldPack = clearResolved.length > 0 || files.some((file) => file.clearDirs !== undefined || file.path.startsWith(".pol/"));
       const effectiveAllowNet = allowNet === false || sessions.get(key)?.egress === "none" ? false : allowNet;
       const cfg = readVmConfig(effectiveAllowNet);
@@ -1362,8 +1398,11 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const guard = combineSignals(timeoutMs, signal);
       const send = (body: string) => runSshChecked(entry, cfg.token, body, guard.signal, "stageFiles");
       try {
+        const unique = new Set(preparedFiles.map((item) => item.absPath)).size === preparedFiles.length;
+        const matches = unique ? await matchingFiles(preparedFiles, send) : new Set<number>();
+        const rawPrepared = preparedFiles.filter((_, i) => !matches.has(i));
+        if (rawPrepared.length === 0 && clearResolved.length === 0) return;
         if (!shouldPack) {
-          const unique = new Set(rawPrepared.map((item) => item.absPath)).size === rawPrepared.length;
           const limit = unique ? Math.min(4, rawPrepared.length) : 1;
           await transferBatch(rawPrepared, limit, async (item) => {
             const chunks = splitBase64Chunks(Buffer.from(item.bytes).toString("base64"));
