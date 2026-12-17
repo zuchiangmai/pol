@@ -86,9 +86,15 @@ export function publicEventIndex(happenings: readonly Happening[]) {
       (e.body.scope === undefined || e.body.scope === "public"),
   );
   const codes = recordCodeMap(visible.map((e) => e.ref));
+  const worldCodes = visible.length === happenings.length ? codes : recordCodeMap(happenings.map((e) => e.ref));
   return visible
     .map((e) => {
       const { title, place, start, tz, state, tags, about } = e.body;
+      const identity = eventIdentity(e.ref, title, codes);
+      if (worldCodes.get(e.ref) !== identity.code) {
+        identity.slug = encodeURIComponent(e.ref);
+        identity.href = `/events/${identity.slug}`;
+      }
       const end = e.body.end > start ? e.body.end : start + EVENT_SPAN_MS;
       const cancelled = e.standing === "cancelled" || state === "cancelled" || e.body.cancelled === true;
       return {
@@ -97,7 +103,7 @@ export function publicEventIndex(happenings: readonly Happening[]) {
         about,
         cancelled,
         state,
-        summary: { ...eventIdentity(e.ref, title, codes), title, place, start, end, ...(tz ? { tz } : {}), tags: [...(tags ?? [])] },
+        summary: { ...identity, title, place, start, end, ...(tz ? { tz } : {}), tags: [...(tags ?? [])] },
       };
     })
     .sort((a, b) => a.summary.start - b.summary.start || a.summary.id.localeCompare(b.summary.id));

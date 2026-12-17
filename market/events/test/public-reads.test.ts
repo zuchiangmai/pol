@@ -1,3 +1,4 @@
+import { resolveRecordSlug } from "@pol/app-kit";
 import { type Happening, publicEventCommands, publicEventIndex } from "@pol/app-kit/kinds";
 import { expect, test } from "vitest";
 
@@ -56,4 +57,27 @@ test("public Events reject missing data and ambiguous links", async () => {
   expect(await api.list.run({ query: "讲座", when: "past" })).toMatchObject({ ok: true, data: { total: 2 } });
   expect(await api.list.run({ cursor: "deleted" })).toMatchObject({ ok: false, error: { code: "invalid" } });
   for (const e of events) expect(await api.show.run({ event: e.summary.href })).toMatchObject({ ok: true, data: { id: e.summary.id } });
+});
+
+test("a public link resolves to its author even when a link-only event has the same key", async () => {
+  const hidden = event("workshop", 10, { scope: "link", title: "Unlisted" }, { host: "other", ref: "other~workshop" });
+  const visible = event("workshop", 20, { scope: "public" });
+  const events = publicEventIndex([hidden, visible]);
+  const api = publicEventCommands(async () => ({ at: 5, events }));
+  const result = await api.list.run({});
+  if (!result.ok) throw new Error("Missing public calendar");
+  const item = result.data.items[0];
+  if (!item) throw new Error("Missing workshop");
+  expect(result.data.total).toBe(1);
+  expect(JSON.stringify(result)).not.toContain(hidden.ref);
+  for (const world of [[hidden, visible], [visible]]) {
+    const linked = resolveRecordSlug(
+      item.href.slice("/events/".length),
+      world,
+      (e) => e.ref,
+      (e) => e.body.title,
+    );
+    expect(linked?.ref).toBe(visible.ref);
+  }
+  expect(await api.show.run({ event: item.href })).toMatchObject({ ok: true, data: { id: visible.ref } });
 });
