@@ -18,6 +18,7 @@ const LanguageRequest = s.object({
   language: s.text(35),
   subtitleLanguages: s.array(s.text(35), 8),
   existingArticle: s.optional(s.boolean()),
+  allowTranscriptOnly: s.optional(s.boolean()),
   useOpening: s.optional(s.boolean()),
   articleStyles: s.optional(articleStyles),
 });

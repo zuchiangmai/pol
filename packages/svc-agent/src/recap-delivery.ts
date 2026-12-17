@@ -15,6 +15,12 @@ import { checkRecapSpeech, missingRecapSpeech, recapSpeechOnly, recognizedRecapS
 import { readRanges } from "./recap-reading.ts";
 import type { AgentEventRow, DeliverableBlobItem, DeliverableItem } from "./store.ts";
 
+export class IncompleteRecording extends Error {
+  constructor() {
+    super("The recording is incomplete. Retry recognition of the affected audio.");
+  }
+}
+
 const captionPath = "inputs/recap-captions.json";
 
 export async function prepareRecapRecording(
@@ -49,7 +55,7 @@ export async function prepareRecapRecording(
     const checked = recognizedRecapSpeech(spoken, end === undefined ? undefined : end - part.offset);
     if (!checked.usable.length || checked.damaged) {
       if (prior) store.removeFile(job, key);
-      throw new Error("The recording is incomplete. Retry recognition of the affected audio.");
+      throw new IncompleteRecording();
     }
     if (!prior && parts.length > 1) store.stageFiles(job, [{ path: key, bytes: new TextEncoder().encode(JSON.stringify(spoken)) }]);
     checkpoints.push({ key, start: part.offset, end: end ?? Infinity });
@@ -60,7 +66,7 @@ export async function prepareRecapRecording(
   if (missing.length) {
     for (const { key, start, end } of checkpoints)
       if (missing.some((gap) => start < gap.endMs && gap.startMs < end)) store.removeFile(job, key);
-    throw new Error("The recording is incomplete. Retry recognition of the affected audio.");
+    throw new IncompleteRecording();
   }
   store.stageFiles(job, [{ path: captionPath, bytes: transcriptBytes({ segs }) }]);
 }

@@ -1291,6 +1291,7 @@ export class AgentStore {
          case when json_type(e.payload_json, '$.recap.from') = 'array' then json_extract(e.payload_json, '$.recap.from') else '[]' end as refs
          from agent_jobs j join agent_events e on e.job_id = j.id
          where j.city = ? and j.owner_did = ? and e.kind = 'routine' and json_extract(e.payload_json, '$.recap.id') is not null
+         and json_type(e.payload_json, '$.waitingFor') is null
          order by j.created_at desc`,
       )
       .all(city, owner)
@@ -1305,7 +1306,7 @@ export class AgentStore {
   recapTrigger(jobId: string) {
     const row = this.db
       .prepare(`select payload_json from agent_events where job_id = ? and kind = 'routine'
-        and json_extract(payload_json, '$.recap.id') is not null order by seq desc limit 1`)
+        and (json_extract(payload_json, '$.recap.id') is not null or json_type(payload_json, '$.waitingFor') = 'object') order by seq desc limit 1`)
       .get(jobId);
     return typeof row?.payload_json === "string" ? row.payload_json : undefined;
   }

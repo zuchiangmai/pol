@@ -49,7 +49,7 @@ import { checkSlide, type RecapDeck } from "./recap-deck.ts";
 import { bindRecapEdition, prepareRecapRecording, recapArchiveUrl, recapCaptions, recordingFile } from "./recap-delivery.ts";
 import { checkRecapSpeech } from "./recap-quality.ts";
 import { reviewRecap } from "./recap-review.ts";
-import { eventMaterials, stageEventMaterialsForChat } from "./recap-sources.ts";
+import { eventMaterials, pendingMaterials, type RecapWait, stageEventMaterialsForChat } from "./recap-sources.ts";
 import { articleRequest, personalArticle, translateCaptions } from "./recap-tracks.ts";
 import { classifyRecordScope } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
@@ -166,7 +166,10 @@ export interface ToolRunContext {
   readonly onRecall?: (input: Record<string, unknown>) => void;
   readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
-  readonly onArticle?: (selection: string, request: ReturnType<typeof articleRequest>) => Promise<{ job: string; state: string }>;
+  readonly onArticle?: (
+    selection: string | RecapWait,
+    request: ReturnType<typeof articleRequest>,
+  ) => Promise<{ job: string; state: string; waitingFor?: string }>;
   readonly onHandoff?: (req: HandoffToolRequest) => Promise<HandoffToolResult>;
   readonly onSubagents?: (batch: SubagentRequest) => Promise<unknown>;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
@@ -620,7 +623,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const eventMaterialsTool: AgentTool = {
     name: "event_materials",
     description:
-      "After events.list and archive.materials, verify one exact public event. For explicit private Post drafts, use draft once per requested session and article language. Keep earlier requests when adding another event. Keep article language separate from subtitle languages. A queued draft is not a device receipt. Never publish. For inspection only use stage=true.",
+      "After events.list and archive.materials, verify one exact public event. For explicit private Post drafts, use draft once per requested session and article language. Keep earlier requests when adding another event. Keep article language separate from subtitle languages. If waitingFor is returned, tell the owner what to add to Archive. The same draft resumes automatically. A queued draft is not a device receipt. Never publish. For inspection only use stage=true.",
     needsApproval: false,
     parameters: {
       type: "object",
@@ -672,6 +675,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           (row) => (!input.recording || row.recordingRef === input.recording) && (!input.deck || row.deckRef === input.deck),
         );
         const selected = matches[0];
+        const waiting = selected && matches.length === 1 && !list.nextCursor && pendingMaterials(selected);
+        if (waiting) return { draft: await ctx.onArticle(waiting, request) };
         if (!selected || matches.length !== 1 || !selected.ready || !selected.session || list.nextCursor)
           throw new SvcFailure(
             "bad",

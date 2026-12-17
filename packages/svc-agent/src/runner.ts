@@ -105,7 +105,17 @@ import {
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { previewCodex, previewGardenBot, previewResponseModel } from "./preview-codex.ts";
 import { prepareRecapDeck, type RecapDeck } from "./recap-deck.ts";
-import { nextRecap, recapStillPublic, recapVersion } from "./recap-sources.ts";
+import { IncompleteRecording } from "./recap-delivery.ts";
+import {
+  inspectRecapWait,
+  matchesRecap,
+  nextRecap,
+  pendingMaterials,
+  RecapWait,
+  recapReferences,
+  recapStillPublic,
+  recapVersion,
+} from "./recap-sources.ts";
 import { personalArticle, siblingEdition, trackPath } from "./recap-tracks.ts";
 import { classifyRecordScope } from "./record-scope.ts";
 import { personalContext, reviewPrompt } from "./reflection.ts";
@@ -135,6 +145,19 @@ const DEFAULT_SANDBOX_OP_TIMEOUT_MS = 120_000;
 const MAX_TOTAL_ATTACHMENT_BYTES = 32 * 1024 * 1024;
 const CAPACITY_BACKOFF_MS = [15_000, 30_000, 60_000, 120_000, 120_000] as const;
 const DEFERRED_CAPACITY_ERROR = "Waiting for a cloud computer. This task will start automatically.";
+const WAITING_MATERIALS = "Waiting for complete event materials in Archive. This draft will resume automatically.";
+class WaitingForMaterials extends Error {
+  readonly target: RecapWait | undefined;
+  constructor(target?: RecapWait) {
+    super(WAITING_MATERIALS);
+    this.target = target;
+  }
+}
+
+function audioVersion(source: RecapSource) {
+  return hashCommandInput({ audio: source.audio, parts: source.parts, transcript: source.transcript, durationMs: source.durationMs });
+}
+
 const MID_RUN_CAPACITY_STOP = "The cloud computer stopped after work began. Review the task before continuing.";
 
 function groupTurn(id?: string) {
@@ -801,7 +824,7 @@ export class AgentRunner {
       this.deferredTurns.delete(q.id);
       const bgs = this.deferredBgTriggers.get(q.id);
       this.deferredBgTriggers.delete(q.id);
-      const primaryBg = saved.bgTrigger ?? bgs?.[0];
+      const primaryBg = bgs?.[0] ?? saved.bgTrigger;
       this.enqueueTurn({
         ...saved,
         ...(primaryBg ? { bgTrigger: primaryBg } : {}),
@@ -1220,59 +1243,93 @@ export class AgentRunner {
           );
         };
         if (!storage || !bot || !allowed()) throw new SvcFailure("deny", "Check access to your personal assistant.");
-        const latest = await nextRecap({
-          city: this.city,
-          storage,
-          now: this.now(),
-          manual: true,
-          review: true,
-          privateDraft: true,
-          selection,
-          history: [],
-          delay: 0,
-          since: 0,
-          ...(this.isFn ? { is: this.isFn } : {}),
-          ...(this.keepBlob ? { keepBlob: this.keepBlob } : {}),
-        });
-        if (!latest || !allowed() || recapVersion(storage, this.city) !== latest.version)
+        const waitingFor = typeof selection === "string" ? undefined : selection;
+        const latest =
+          typeof selection === "string"
+            ? await nextRecap({
+                city: this.city,
+                storage,
+                now: this.now(),
+                manual: true,
+                review: true,
+                privateDraft: true,
+                selection,
+                history: [],
+                delay: 0,
+                since: 0,
+                ...(this.isFn ? { is: this.isFn } : {}),
+                ...(this.keepBlob ? { keepBlob: this.keepBlob } : {}),
+              })
+            : undefined;
+        if (!allowed() || (!waitingFor && (!latest || recapVersion(storage, this.city) !== latest.version)))
           throw new SvcFailure("bad", "The event materials changed. Check them again.");
-        const { material, source } = latest;
-        if (!source.recording && !request.allowTranscriptOnly)
+        if (latest && !latest.source.recording && !request.allowTranscriptOnly)
           throw new SvcFailure("bad", "Only a transcript is available. Ask whether to write from text without audio verification.");
         const { brief, ...article } = request;
         const turn = this.active.get(job.id);
         const owner = foreground && !job.holder && !job.cap && turn && !turn.bgTriggers.length ? turn.source : undefined;
         const useOpening = owner?.directOwnerTurn === true;
-        if (latest.published && !useOpening && !owner?.directOwnerResume)
+        const published = latest?.published || waitingFor?.existingArticle;
+        if (published && !useOpening && !owner?.directOwnerResume)
           throw new SvcFailure("deny", "Ask your personal assistant directly to draft from an event with an existing article.");
+        const candidate = latest ? recapReferences(latest.source) : waitingFor;
         const articleStyles = useOpening && !turn?.styledArticle ? turn?.source.context?.articleStyles : undefined;
         if (useOpening && turn?.styledArticle) {
           const prior = this.store.getJob(turn.styledArticle);
+          const trigger = prior && this.store.recapTrigger(prior.id);
+          const target = asObject(JSON.parse(trigger ?? "null"))?.waitingFor;
           if (
             prior &&
-            this.store.recap(prior.id)?.id === selection &&
-            personalArticle(this.store.recapTrigger(prior.id))?.language === request.language
+            (this.store.recap(prior.id)?.id === selection || (candidate && RecapWait.is(target) && matchesRecap(candidate, target))) &&
+            personalArticle(trigger)?.language === request.language
           )
-            return { job: prior.id, state: prior.state };
+            return { job: prior.id, state: prior.state, ...(RecapWait.is(target) ? { waitingFor: target.status } : {}) };
         }
         const project = taskProject(job.clientId).projectId;
-        const key = hashCommandInput({
+        const preferences = {
           bot,
-          selection,
           request,
           useOpening,
           ...(project ? { project } : {}),
           ...(articleStyles ? { articleStyles } : {}),
-        });
+        };
+        const key = hashCommandInput({ ...preferences, selection });
+        const requestKey = hashCommandInput(preferences);
         const history = this.store.recapHistory(this.city, job.owner);
+        if (candidate) {
+          for (const prior of this.store.listQueuedJobs(this.city)) {
+            if (!prior.queuedRoutine || prior.owner !== job.owner || prior.bot !== bot) continue;
+            const payload = asObject(JSON.parse(this.store.recapTrigger(prior.id) ?? "null"));
+            const target = payload?.waitingFor;
+            if (payload?.requestKey === requestKey && RecapWait.is(target) && matchesRecap(candidate, target))
+              return { job: prior.id, state: prior.state, waitingFor: target.status };
+          }
+        }
+        const resumed = history.find(
+          (h) =>
+            h.id === selection &&
+            h.state !== "failed" &&
+            h.state !== "stopped" &&
+            asObject(JSON.parse(this.store.recapTrigger(h.job) ?? "null"))?.requestKey === requestKey,
+        );
+        if (resumed) return { job: resumed.job, state: resumed.state };
         const attempts = history.filter(
           (h) => h.id === selection && this.store.getJob(h.job)?.clientId?.startsWith("personal-" + key + "-"),
         );
         const retries = attempts.filter((h) => h.state === "failed" || h.state === "stopped").length;
         const id = `personal-${key}-${retries}${project ? "-" + project : ""}`;
         const previous = this.store.findJobByClientId(this.city, job.asker, id);
-        if (previous && previous.owner === job.owner && previous.bot === bot && this.store.recap(previous.id)?.id === selection)
-          return { job: previous.id, state: previous.state };
+        if (
+          previous &&
+          previous.owner === job.owner &&
+          previous.bot === bot &&
+          (waitingFor || this.store.recap(previous.id)?.id === selection)
+        )
+          return {
+            job: previous.id,
+            state: previous.state,
+            ...(waitingFor && previous.state === "queued" ? { waitingFor: waitingFor.status } : {}),
+          };
         const started = this.start(
           job.asker,
           {
@@ -1285,18 +1342,21 @@ export class AgentRunner {
             plugins: [],
             uses: ["blobs", "vision"],
             ask: brief,
-            attachments: [{ name: "session.json", mime: "application/json", text: material }, ...latest.attachments],
+            ...(latest
+              ? { attachments: [{ name: "session.json", mime: "application/json", text: latest.material }, ...latest.attachments] }
+              : {}),
           },
           {
             kind: "routine",
             eventPayload: {
               parentJob: job.id,
               manual: true,
-              recap: source,
+              requestKey,
+              ...(latest ? { recap: latest.source } : { waitingFor }),
               article: {
                 ...article,
                 useOpening,
-                ...(latest.published ? { existingArticle: true } : {}),
+                ...(published ? { existingArticle: true } : {}),
                 ...(articleStyles ? { articleStyles } : {}),
               },
             },
@@ -1304,6 +1364,8 @@ export class AgentRunner {
           },
         );
         if (articleStyles && turn) turn.styledArticle = started.job;
+        if (!latest) return { job: started.job, state: started.state, ...(waitingFor ? { waitingFor: waitingFor.status } : {}) };
+        const { source } = latest;
         const prior = history.find(
           (h) => h.from[0] === source.from[0] && h.from[1] === source.from[1] && this.store.getJob(h.job)?.bot === bot,
         );
@@ -2940,44 +3002,95 @@ export class AgentRunner {
 
   private async refreshRecap(
     job: AgentJobRow,
-    source: RecapSource,
+    source: RecapSource | undefined,
     asker: string,
     rewritten: boolean,
   ): Promise<{ readonly source: RecapSource; readonly changes: string } | undefined> {
     const storage = this.storage;
-    const authorized = () => isPersonalBotOwner(this.city, asker, job.owner, this.isCoordinator);
-    if (!storage || !authorized()) throw new AgentInterruption("materials");
     const originalTrigger = this.store.recapTrigger(job.id);
     const auto = originalTrigger && automaticArticle(originalTrigger);
     const rule = auto ? this.store.getRoutine(this.city, auto.id) : undefined;
-    if (auto && (!rule?.enabled || rule.lastJob !== job.id)) throw new AgentInterruption("aborted");
+    const article = personalArticle(originalTrigger);
+    const payload = asObject(JSON.parse(originalTrigger ?? "null"));
+    const waiting = payload?.waitingFor;
+    const authorized = () => {
+      if (!isPersonalBotOwner(this.city, asker, job.owner, this.isCoordinator)) return false;
+      if (auto) {
+        const active = this.store.getRoutine(this.city, auto.id);
+        if (
+          !active?.enabled ||
+          active.lastJob !== job.id ||
+          active.owner !== job.owner ||
+          active.bot !== job.bot ||
+          active.schedule !== payload?.schedule ||
+          active.prompt !== payload?.draftFilter ||
+          !active.plugins?.includes("archive") ||
+          !active.plugins.includes("post")
+        )
+          throw new AgentInterruption("aborted");
+      }
+      if (waiting && !auto) {
+        const parent = typeof payload?.parentJob === "string" && this.store.getOwnedJob(this.city, job.owner, payload.parentJob);
+        if (
+          !parent ||
+          parent.bot !== job.bot ||
+          parent.state === "stopped" ||
+          !parent.plugins?.includes("archive") ||
+          !parent.plugins.includes("post")
+        )
+          return false;
+      }
+      return true;
+    };
+    if (!storage || !authorized()) throw new AgentInterruption("materials");
+    const scan = { storage, city: this.city, now: this.now(), ...(this.isFn ? { is: this.isFn } : {}) };
+    let selection: string | undefined;
+    if (!source || waiting) {
+      if (!article || !RecapWait.is(waiting)) throw new AgentInterruption("materials");
+      const row = await inspectRecapWait(scan, waiting, article.allowTranscriptOnly);
+      if (!authorized() || !row) throw new AgentInterruption("materials");
+      if (pendingMaterials(row) || row.status === "transcript_only") throw new WaitingForMaterials();
+      if (!row.ready || !row.session) throw new AgentInterruption("materials");
+      if (waiting.failedAudio && source?.id === row.session) throw new WaitingForMaterials();
+      selection = row.session;
+    }
     const latest = await nextRecap(
       {
-        city: this.city,
-        storage,
-        now: this.now(),
+        ...scan,
         manual: true,
         delay: 0,
         since: 0,
         history: [],
-        review: source.reviewOnly === true,
-        privateDraft: personalArticle(originalTrigger)?.existingArticle === true,
+        review: !source || source.reviewOnly === true,
+        privateDraft: article?.existingArticle === true,
+        selection,
         ...(rule ? { personalRule: rule.prompt } : {}),
-        ...(this.isFn ? { is: this.isFn } : {}),
         ...(this.keepBlob ? { keepBlob: this.keepBlob } : {}),
       },
-      source,
+      selection ? undefined : source,
     );
+    if (!latest && source && !waiting && article && !rewritten && authorized()) {
+      const row = await inspectRecapWait(scan, { ...recapReferences(source), status: "missing_files" });
+      const pending = row && pendingMaterials(row);
+      if (pending && authorized()) throw new WaitingForMaterials(pending);
+    }
     if (!latest || !authorized() || recapVersion(storage, this.city) !== latest.version) {
       throw new AgentInterruption("materials");
     }
+    if (waiting && !latest.source.recording && !article?.allowTranscriptOnly) throw new WaitingForMaterials();
+    if (RecapWait.is(waiting) && waiting.failedAudio === audioVersion(latest.source)) throw new WaitingForMaterials();
     const previous = this.attachments.readFile(job.id, "inputs/session.json");
     const next = latest.source;
-    if (JSON.stringify(next) === JSON.stringify(source) && previous && Buffer.from(previous).toString("utf8") === latest.material) {
+    if (
+      !waiting &&
+      JSON.stringify(next) === JSON.stringify(source) &&
+      previous &&
+      Buffer.from(previous).toString("utf8") === latest.material
+    ) {
       return undefined;
     }
     const trigger = originalTrigger;
-    if (auto || rewritten || !trigger || !recapSource(JSON.stringify({ recap: next }))) {
+    if ((auto && !waiting) || rewritten || !trigger || !recapSource(JSON.stringify({ recap: next }))) {
       throw new AgentInterruption("materials");
     }
     const { stagedFiles, allPublic } = this.prepareAttachments(
@@ -2987,11 +3100,10 @@ export class AgentRunner {
       job.uses === undefined || job.uses.includes("blobs"),
     );
     if (!allPublic) throw new AgentInterruption("materials");
-    const speech = (s: RecapSource) => JSON.stringify([s.audio, s.parts, s.transcript, s.durationMs]);
-    const speechChanged = speech(source) !== speech(next);
+    const speechChanged = !!source && audioVersion(source) !== audioVersion(next);
     const changes = [
       ...(speechChanged ? ["recording or transcript"] : []),
-      ...(JSON.stringify(source.pictures) !== JSON.stringify(next.pictures) ? ["slides or photos"] : []),
+      ...(source && JSON.stringify(source.pictures) !== JSON.stringify(next.pictures) ? ["slides or photos"] : []),
     ];
     if (this.liveSandboxSessions.has(job.id)) {
       const sandbox = this.getSandbox();
@@ -3000,7 +3112,8 @@ export class AgentRunner {
       this.liveSandboxSessions.delete(job.id);
     }
     this.store.transaction(() => {
-      if (!authorized() || recapVersion(storage, this.city) !== latest.version) throw new AgentInterruption("materials");
+      if (this.store.getJob(job.id)?.state === "stopped" || !authorized() || recapVersion(storage, this.city) !== latest.version)
+        throw new AgentInterruption("materials");
       const events = this.store.eventsAfter(job.id, 0);
       if (
         events.some((e) => e.kind === "done" || ((e.kind === "user" || e.kind === "steer") && asObject(JSON.parse(e.data))?.attachments))
@@ -3029,12 +3142,12 @@ export class AgentRunner {
       this.attachments.stageFiles(job.id, stagedFiles);
       const at = this.now();
       const ask =
-        !source.reviewOnly && job.ask.startsWith(`${RECAP_TASK_PREFIX + source.id}]`)
+        source && !source.reviewOnly && job.ask.startsWith(`${RECAP_TASK_PREFIX + source.id}]`)
           ? job.ask
               .replace(RECAP_TASK_PREFIX + source.id, RECAP_TASK_PREFIX + next.id)
               .replace(editorialInstructions(Boolean(source.audio)), () => editorialInstructions(Boolean(next.audio)))
           : job.ask;
-      this.store.appendEvent(job.id, "routine", { ...asObject(JSON.parse(trigger)), recap: next }, at);
+      this.store.appendEvent(job.id, "routine", { ...payload, waitingFor: undefined, recap: next }, at);
       this.store.selectWorkspace(job.id, 0);
       this.store.updateJob(job.id, { conversationId: null, beginTurn: true, ask, deliverables: [], plan: [], updatedAt: at });
       this.pendingBootstraps.delete(job.id);
@@ -3345,8 +3458,10 @@ export class AgentRunner {
       bot || input.continueBot
         ? requirePersonalBotOwner(this.city, asker, input.owner, this.isCoordinator)
         : resolveJobOwner(this.city, asker, input.owner, this.isCoordinator);
-    const editorial = bgTrigger?.kind === "routine" && bgTrigger.eventPayload.recap !== undefined;
-    if (editorial && !recapSource(JSON.stringify(bgTrigger.eventPayload))) throw new SvcFailure("bad", "Invalid event source.");
+    const editorial =
+      bgTrigger?.kind === "routine" && (bgTrigger.eventPayload.recap !== undefined || bgTrigger.eventPayload.waitingFor !== undefined);
+    if (editorial && !RecapWait.is(bgTrigger.eventPayload.waitingFor) && !recapSource(JSON.stringify(bgTrigger.eventPayload)))
+      throw new SvcFailure("bad", "Invalid event source.");
     const botHead = bot && !editorial ? this.store.getBotHead(this.city, owner, bot) : undefined;
     const candidateHome =
       botHead?.homeJobId && input.continueBot === true && !input.fromJob?.trim()
@@ -3800,7 +3915,7 @@ export class AgentRunner {
     const parsedInput = resumeSeq !== undefined ? { text: message, whenBusy: "steer" as const } : parseFollowupInput(message);
     if (!parsedInput.text) throw new SvcFailure("bad", "give non-empty text");
     const cleanUiLang = normalizeUiLang(opts?.uiLang);
-    const editorial = this.store.recap(jobId);
+    const editorial = this.store.recapTrigger(jobId);
     const activeForJob = this.active.get(jobId);
     const isSteerableBusy =
       (job.state === "running" && activeForJob !== undefined && !activeForJob.finishing) || job.state === "waiting_approval";
@@ -4952,7 +5067,9 @@ export class AgentRunner {
       }
       let changedMaterials: string | undefined;
       let rewritten = false;
-      if (editorialRun && !item.isApprovalWake) {
+      if ((editorialRun || (job.profile === "writing" && this.store.recapTrigger(job.id))) && !item.isApprovalWake) {
+        if (job.queuedRoutine && !job.submittedEventSeq && !item.extraSteers?.length && !activeTurn.pendingSteers.length)
+          item.directOwnerTurn ??= personalArticle(this.store.recapTrigger(job.id))?.useOpening === true;
         const fresh = await this.refreshRecap(job, editorialRun, job.asker, false);
         if (fresh) {
           editorialRun = fresh.source;
@@ -4964,6 +5081,12 @@ export class AgentRunner {
       try {
         prepRes = await this.prepareJobSandbox(this.store.getJob(job.id) ?? job, activeTurn);
       } catch (err) {
+        if (err instanceof IncompleteRecording && editorialRun && personalArticle(this.store.recapTrigger(job.id)))
+          throw new WaitingForMaterials({
+            ...recapReferences(editorialRun),
+            status: "incomplete_audio",
+            failedAudio: audioVersion(editorialRun),
+          });
         const connectionTimeout = err instanceof Error && /^sandbox timed out after \d+ms$/.test(err.message);
         const currentForRetry = this.store.getJob(job.id) ?? job;
         const attempt = currentForRetry.capacityAttempts;
@@ -5561,6 +5684,31 @@ export class AgentRunner {
       if (activeTurn.stopped || this.disposed) return;
       const current = this.store.getJob(job.id);
       if (current?.state === "waiting_approval" || current?.state === "stopped") return;
+      if (err instanceof WaitingForMaterials && !activeTurn.controller.signal.aborted) {
+        const at = this.now();
+        this.store.transaction(() => {
+          if (err.target) {
+            const trigger = this.store.recapTrigger(job.id);
+            if (trigger) this.store.appendEvent(job.id, "routine", { ...asObject(JSON.parse(trigger)), waitingFor: err.target }, at);
+          }
+          this.store.updateJob(job.id, {
+            state: "queued",
+            queuedRoutine: true,
+            retryAt: at + 60_000,
+            error: WAITING_MATERIALS,
+            updatedAt: at,
+          });
+        });
+        if (activeTurn.bgTriggers.some((bg) => bg.onComplete)) this.deferredBgTriggers.set(job.id, [...activeTurn.bgTriggers]);
+        this.pendingBootstraps.delete(job.id);
+        if (this.liveSandboxSessions.has(job.id)) {
+          await this.getSandbox()
+            ?.closeSession?.(job.id)
+            .then(() => this.liveSandboxSessions.delete(job.id))
+            .catch(() => undefined);
+        }
+        return;
+      }
       const reason = activeTurn.controller.signal.reason;
       let failure = this.normalizeRunFailure(reason instanceof AgentInterruption ? reason : err, parseSlot(current?.slot ?? job.slot));
       if (failure instanceof AgentInterruption && failure.kind === "turn_time" && activeTurn.conv) {
