@@ -623,6 +623,9 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         b.desc = rep.searchText;
         b.pending ||= how.waiting(rep.report.packCid);
         boundReports.add(rep.ref);
+      } else if (item.body.kind === "text" && item.body.publication) {
+        b.publication = item.body.publication;
+        b.pending ||= b.publication.figures.some((f) => how.waiting(f.cid));
       }
     }
     blocks.set(b.id, b);

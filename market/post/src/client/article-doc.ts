@@ -106,6 +106,28 @@ function inlineHtmlToNodes(html: string): JSONContent[] {
   return out;
 }
 
+export function boldRanges(block: ArticleBlock): [number, number][] | undefined {
+  if ((block.kind !== "paragraph" && block.kind !== "quote") || !block.text || !block.html || !/<(?:strong|b)\b/i.test(block.html)) return;
+  const ranges: [number, number][] = [];
+  let text = "";
+  const append = (nodes: readonly JSONContent[]) => {
+    for (const node of nodes) {
+      const start = text.length;
+      text += node.type === "hardBreak" ? "\n" : (node.text ?? "");
+      if (node.marks?.some((mark) => mark.type === "bold")) ranges.push([start, text.length]);
+    }
+  };
+  const list = parseListBlockHtml(block.html);
+  if (list?.content) {
+    for (const [i, item] of list.content.entries()) {
+      if (i) text += "\n";
+      text += list.type === "orderedList" ? `${i + 1}. ` : "• ";
+      append(item.content?.[0]?.content ?? []);
+    }
+  } else append(inlineHtmlToNodes(block.html));
+  return text === block.text && ranges.length ? ranges : undefined;
+}
+
 function parseListBlockHtml(html: string): JSONContent | undefined {
   const clean = sanitizeInlineHtml(html).trim();
   const isOrdered = /^<ol\b/i.test(clean);

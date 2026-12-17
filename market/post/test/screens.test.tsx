@@ -505,6 +505,41 @@ test("post Inbox module matches kept HTML, renders ZERO 待回 filter or unread 
   act(() => root.unmount());
 });
 
+test("a single archived manuscript opens in a new article without inserting raw Markdown into the current draft", async () => {
+  const ref = "did:zu:editor~illustrated";
+  const { box, root, importedFromRefs, savedDrafts, published, pushedXDrafts } = await draw([], {
+    ...SAMPLE,
+    archiveMaterials: [
+      {
+        id: "arc:illustrated",
+        ref,
+        source: "archive",
+        kind: "text",
+        title: "Notes on motion",
+        excerpt: "Try moving.",
+        fullText: "## Movement\n\nTry moving.",
+        publication: { lead: "A short guide.", figures: [] },
+        tags: [],
+        at: NOW,
+      },
+    ],
+  });
+  try {
+    const add = box.querySelector<HTMLButtonElement>(".ps-hover-add")!;
+    await act(async () => add.click());
+    expect(importedFromRefs).toEqual([{ refs: [ref] }]);
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-source-hit")!.click());
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-loupe-foot .ps-primary-cta")!.click());
+    expect(importedFromRefs).toEqual([{ refs: [ref] }, { refs: [ref] }]);
+    expect(savedDrafts).toEqual([]);
+    expect(published).toEqual([]);
+    expect(pushedXDrafts).toEqual([]);
+    expect(box.querySelector(".ps-loupe-mask")).toBeNull();
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
 test("Illustrated Deck opens In-Place Loupe, converts to Article, and supports 1-click Copy & Open X Articles + Record Sent", async () => {
   const snapWithDeck: PostSnapshot = {
     ...SAMPLE,

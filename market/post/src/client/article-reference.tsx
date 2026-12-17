@@ -778,8 +778,10 @@ function ArticleSourceCard(props: {
       <button
         type="button"
         className="ps-hover-add"
-        title={batchMode ? t("Select") : isDeck || item.kind === "audio" ? t("Open") : t("Insert")}
-        aria-label={batchMode ? t("Select") : isDeck || item.kind === "audio" ? t("Open") : t("Insert")}
+        title={batchMode ? t("Select") : item.publication ? t("To Article") : isDeck || item.kind === "audio" ? t("Open") : t("Insert")}
+        aria-label={
+          batchMode ? t("Select") : item.publication ? t("To Article") : isDeck || item.kind === "audio" ? t("Open") : t("Insert")
+        }
         onClick={onQuickInsert}
       >
         {batchMode ? (

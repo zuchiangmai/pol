@@ -48,6 +48,7 @@ interface SourceLoupeProps {
   readonly onInsertQuote?: (text: string, cite?: string, fromRef?: string) => void;
   readonly onInsertMedia: (media: MediaAttachment, caption?: string) => void;
   readonly onPinSideReader?: (item: MaterialItem) => void;
+  readonly onConvertPublication: (item: MaterialItem) => void;
   readonly onConvertDeck: (input: {
     readonly item: MaterialItem;
     readonly format: DraftFormat;
@@ -84,6 +85,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
     onInsertQuote,
     onInsertMedia,
     onPinSideReader,
+    onConvertPublication,
     onConvertDeck,
     onOpenCrop,
     onMakeQuoteCard,
@@ -787,6 +789,17 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
                   {converting ? t("Converting…") : t("To Article")}
                 </button>
               </>
+            ) : item.publication ? (
+              <button
+                type="button"
+                className="ps-primary-cta"
+                onClick={() => {
+                  onConvertPublication(item);
+                  onClose();
+                }}
+              >
+                {t("To Article")}
+              </button>
             ) : item.kind === "video" ? (
               <button type="button" className="ps-primary-cta" onClick={() => void handleCaptureVideoCover()}>
                 {t("Insert Video")}

@@ -1035,9 +1035,17 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const handleBatchSplitMaterials = async (items: readonly MaterialItem[]): Promise<void> => {
     if (items.length === 0) return;
-    const id = await createDraftFromRefs(items.map((m) => m.ref));
-    uiActions.setSelectedId(id);
-    toast(t("Created thread from {n} sources.", { n: items.length }));
+    try {
+      const id = await createDraftFromRefs(items.map((m) => m.ref));
+      uiActions.setSelectedId(id);
+      if (items.length === 1 && items[0]?.publication) {
+        uiActions.setProofTab("x-article");
+        return;
+      }
+      toast(t("Created thread from {n} sources.", { n: items.length }));
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const handleCopyDraftLink = async (draftId: string): Promise<void> => {
@@ -1052,6 +1060,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   };
 
   const handleQuickAddMaterial = async (item: MaterialItem): Promise<void> => {
+    if (item.publication) return handleBatchSplitMaterials([item]);
     if (isDeckMaterial(item)) {
       if (createDraftFromDeck) {
         const targets = scopeTargets(scope, views, snap.platforms);
@@ -3426,6 +3435,7 @@ export function PostPage(props: PostPageProps): ReactNode {
             insertMediaIntoDraft(card, q.text.slice(0, 60));
             toast(t("Inserted watermark-free quote card."));
           }}
+          onConvertPublication={(mat) => void handleQuickAddMaterial(mat)}
           onSplitNoteToThread={async (mat) => {
             const parts = await splitTextToSegments(mat.title, mat.fullText ?? mat.excerpt);
             const id = await createDraft(parts, undefined, scopeTargets(scope, views, snap.platforms));
@@ -3614,8 +3624,8 @@ function MaterialShelfCard(props: {
       <button
         type="button"
         className="ps-hover-add"
-        title={batchMode ? t("Select") : isDeck ? t("To Article") : t("Insert")}
-        aria-label={batchMode ? t("Select") : isDeck ? t("To Article") : t("Insert")}
+        title={batchMode ? t("Select") : isDeck || item.publication ? t("To Article") : t("Insert")}
+        aria-label={batchMode ? t("Select") : isDeck || item.publication ? t("To Article") : t("Insert")}
         onClick={onQuickAdd}
       >
         {batchMode && selected ? <Check size={13.5} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}

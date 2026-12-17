@@ -8,6 +8,7 @@ import {
   cell,
   cleanManuscript,
   collectionEditKey,
+  compileManuscript,
   coordinatorAt,
   derive,
   detectCameraContainer,
@@ -28,6 +29,7 @@ import {
   presentationFile,
   presentationLink,
   probeImageMeta,
+  publicationBody,
   readLivePack,
   readTranscript,
   readTranslation,
@@ -574,7 +576,11 @@ export function archiveOf(
     const prevWaiting = fileExtras.getSnapshot().waiting;
     const cids = new Set<string>(prevWaiting);
     if (who !== "") {
-      for (const i of data.items) if (i.by === who && i.body.pic) cids.add(i.body.pic.cid);
+      for (const i of data.items) {
+        if (i.by !== who) continue;
+        if (i.body.pic) cids.add(i.body.pic.cid);
+        if (i.body.kind === "text") for (const f of i.body.publication?.figures ?? []) cids.add(f.cid);
+      }
       for (const f of data.files) {
         if (f.by !== who) continue;
         cids.add(f.body.file.cid);
@@ -2169,9 +2175,24 @@ export function archiveOf(
       if (b.by !== me() && !(key === "title" && mayRename(world, b, me()))) throw new Error(NO.edit);
       if (typeof value !== "string" || (key !== "title" && key !== "body")) return;
       if (key === "body" && value.length > ARCHIVE_TEXT_LIMIT) throw new Error("This text is too long. Shorten it and try again.");
+      let next = key === "title" ? value.trim().slice(0, 120) : value;
+      if (key === "body" && b.publication) {
+        const article = compileManuscript(value, { forPublication: true });
+        const slides = new Set(b.publication.figures.map((f) => f.slide));
+        if (
+          !article ||
+          article.title ||
+          article.lead ||
+          article.sections.some((s) => s.paragraphs.some((p) => p.kind === "figure" && !slides.has(p.slide ?? 0)))
+        ) {
+          throw new Error(composeInvalid);
+        }
+        next = publicationBody(article);
+        if (next.length > ARCHIVE_TEXT_LIMIT) throw new Error("This text is too long. Shorten it and try again.");
+      }
       await writeEdit(b.ref, (was) => ({
         ...was,
-        [key]: key === "title" ? value.trim().slice(0, 120) : value,
+        [key]: next,
       }));
     },
 

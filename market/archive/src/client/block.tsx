@@ -1,4 +1,4 @@
-import { ARCHIVE_TEXT_LIMIT, isArchiveText } from "@pol/app-kit";
+import { ARCHIVE_TEXT_LIMIT, compileManuscript, isArchiveText } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
@@ -34,6 +34,7 @@ import {
 import { wallOf } from "./lib/wall.ts";
 import { openInZuPost, useZuPostExtension } from "./lib/zupost.ts";
 import { LiveReportView } from "./live-report.tsx";
+import { ManuscriptText } from "./manuscript.tsx";
 import { ago, Editable, Kv, Mine, PersonMark, Pic, Say } from "./parts.tsx";
 import { TranslateBar, useReading } from "./reading.tsx";
 import { docLabel, videoLabel } from "./sections.tsx";
@@ -183,6 +184,93 @@ function minuteSourcesOf(w: Archive, chanId: string, current: Block): string[] {
   return out;
 }
 
+function PublicationView({
+  b,
+  heading,
+  w,
+  save,
+  t,
+  useFile,
+}: {
+  b: Block;
+  heading: ReactNode;
+  w: Archive;
+  save: ((text: string) => Promise<boolean | string>) | undefined;
+  t: T;
+  useFile: ArchiveProps["useFile"];
+}) {
+  const article = useMemo(() => compileManuscript(b.body, { forPublication: true }), [b.body]);
+  const [draft, setDraft] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const lead = b.publication?.lead;
+  if (save && draft !== undefined) {
+    const commit = async () => {
+      setSaving(true);
+      const result = await save(draft);
+      setSaving(false);
+      if (result === true) setDraft(undefined);
+      else setError(typeof result === "string" ? result : t("Couldn’t save."));
+    };
+    return (
+      <div className="ar-text big ar-publication">
+        <textarea
+          aria-label={t("Write something")}
+          value={draft}
+          maxLength={ARCHIVE_TEXT_LIMIT}
+          onChange={(e) => setDraft(e.target.value)}
+          disabled={saving}
+        />
+        {error ? <p role="alert">{error}</p> : null}
+        <div className="ar-btns">
+          <button type="button" className="btn" disabled={saving} onClick={() => setDraft(undefined)}>
+            {t("Cancel")}
+          </button>
+          <button type="button" className="btn" disabled={saving} onClick={() => void commit()}>
+            {t("Save")}
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="ar-text big ar-publication">
+      {save ? (
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            setError("");
+            setDraft(b.body);
+          }}
+        >
+          {t("Edit")}
+        </button>
+      ) : null}
+      {article ? (
+        <ManuscriptText
+          article={{ ...article, ...(lead ? { lead } : {}) }}
+          deck={b}
+          blocks={w.blocks}
+          heading={heading}
+          useFile={useFile}
+          lang=""
+          d={null}
+          Slide={Slide}
+          pageName={() => ""}
+          t={t}
+        />
+      ) : (
+        <>
+          {heading}
+          {lead ? <p>{lead}</p> : null}
+          <div className="ar-publication-source">{b.body}</div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk, closed, face, toast, useFile, t }: BlockProps): ReactNode {
   const b = w.blocks.get(id);
   const hasZuPost = useZuPostExtension();
@@ -258,6 +346,20 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   const lp = b.kind === "link" ? linkParts(b) : null;
   const home = ctx ?? b.in.map((x) => w.chans.get(x.chan)).find((c): c is Chan => !!c);
   const blockTitle = lp ? lp.main : nameOf(b, home, t);
+  const heading = named ? (
+    <Editable
+      as="h2"
+      className="ar-btitle"
+      data-edit="title"
+      value={lp ? lp.main : b.title}
+      onSave={save("title")}
+      ph={t("Title")}
+      max={120}
+      t={t}
+    />
+  ) : (
+    <h2 className="ar-btitle">{lp ? lp.main : b.catalog || b.publication ? b.title : blockTitle}</h2>
+  );
   const content =
     b.kind === "image" ? (
       <Pic useFile={useFile} b={b} alt={b.title} fallback={<KindIcon k="image" className="ar-ic ar-bnone" />} />
@@ -288,6 +390,8 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
       <VideoRead b={b} face={face} useFile={useFile} t={t} />
     ) : b.kind === "file" ? (
       <FileRead key={b.files?.[0]?.file ?? b.id} b={b} face={face} useFile={useFile} t={t} />
+    ) : b.publication ? (
+      <PublicationView key={b.id} b={b} heading={heading} w={w} save={mine ? save("body") : undefined} t={t} useFile={useFile} />
     ) : mine ? (
       <Editable
         as="div"
@@ -343,20 +447,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             {t("Only part of this text is available.")}
           </p>
         ) : null}
-        {named ? (
-          <Editable
-            as="h2"
-            className="ar-btitle"
-            data-edit="title"
-            value={lp ? lp.main : b.title}
-            onSave={save("title")}
-            ph={t("Title")}
-            max={120}
-            t={t}
-          />
-        ) : (
-          <h2 className="ar-btitle">{lp ? lp.main : b.catalog ? b.title : nameOf(b, home, t)}</h2>
-        )}
+        {b.publication ? null : heading}
         {b.catalog ? <ItemSummary key={b.id} catalog={b.catalog} title={b.title} t={t} /> : null}
         {isArchiveText(b.kind) ||
         b.kind === "audio" ||

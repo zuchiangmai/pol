@@ -1,4 +1,12 @@
-import type { ArchiveTextKind, CityView, CreatorCredits, LivePackFile, LiveReportViewSummary, Source } from "@pol/app-kit";
+import type {
+  ArchivePublication,
+  ArchiveTextKind,
+  CityView,
+  CreatorCredits,
+  LivePackFile,
+  LiveReportViewSummary,
+  Source,
+} from "@pol/app-kit";
 import type { LinkedArticle } from "./article.ts";
 import type { Catalog, TidyRequest } from "./catalog.ts";
 import type { ArchiveCommands } from "./commands.ts";
@@ -112,6 +120,7 @@ export interface ArcBlock extends CreatorCredits {
   readonly incomplete?: true;
   readonly title: string;
   readonly body: string;
+  readonly publication?: ArchivePublication;
   readonly url: string;
   readonly pic: string;
   readonly picType: string;

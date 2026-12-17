@@ -1,7 +1,7 @@
 import { type CityView, resolveCityDid } from "@pol/contract/city";
 import { compareCid } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
-import { type BlobRef, sha256, toHex, utf8 } from "@pol/zu";
+import { type BlobRef, isBlobRef, sha256, toHex, utf8 } from "@pol/zu";
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
@@ -149,12 +149,40 @@ export function importedTextKind(title: string): ArchiveTextKind {
   return "text";
 }
 
+const Publication = s.object({
+  lead: s.optional(s.string(2000)),
+  figures: s.array(
+    s.object({ slide: s.int(), cid: s.text(200), type: s.text(80), size: s.int(), w: s.int(), h: s.int(), blob: blobSchema }),
+    80,
+  ),
+});
+
+export type ArchivePublication = Infer<typeof Publication>;
+
+const publicationSchema: Schema<ArchivePublication> = {
+  is: (value): value is ArchivePublication =>
+    Publication.is(value) &&
+    value.figures.every(
+      (f) =>
+        f.slide > 0 &&
+        f.w > 0 &&
+        f.h > 0 &&
+        f.size > 0 &&
+        ["image/png", "image/jpeg", "image/webp"].includes(f.type) &&
+        isBlobRef(f.blob) &&
+        f.blob.ref.toString() === f.cid &&
+        f.blob.size === f.size &&
+        f.blob.mime === f.type,
+    ),
+};
+
 const ItemBody = s.object({
   ...creatorFields,
   kind: s.oneOf("link", "note", "audio", ...ARCHIVE_TEXT_KINDS),
   title: s.text(120),
   url: s.optional(s.string(2000)),
   text: s.optional(s.string(ARCHIVE_RECORD_TEXT_LIMIT)),
+  publication: s.optional(publicationSchema),
   event: s.optional(s.string(600)),
   tags: s.optional(s.array(s.string(40), 12)),
   about: s.optional(s.string(1000)),

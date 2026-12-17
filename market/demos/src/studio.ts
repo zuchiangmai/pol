@@ -76,6 +76,7 @@ import {
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
 import { canContinueProject, projectContext, recentProjectJobs, selectedProject } from "./project-context.ts";
+import type { SlideSource } from "./publication.ts";
 import { canReceiveInPost, childDrafts, sameArticle, verifiedArticle } from "./recap-delivery.ts";
 import { recoveryFor } from "./recovery.ts";
 import { mergeListedJobSummary, mergeRemoteTaskSnapshot, type RemoteAgentGetPayload } from "./remote.ts";
@@ -2750,6 +2751,17 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     });
   };
 
+  const readDeck: NonNullable<DemosModel["readDeck"]> = async (job, deliverableId, cid) => {
+    const ownsDeck = () => {
+      const task = disposed ? undefined : resolveTargetTask(job);
+      const draft = task?.deliverables.find((d) => d.id === deliverableId);
+      return draft && archiveDeckCid(draft) === cid;
+    };
+    if (!cid || !ownsDeck()) return;
+    const bytes = await ctx.files.read(cid);
+    return ownsDeck() ? bytes : undefined;
+  };
+  let renderer: SlideSource["open"] | undefined;
   const adopt = async (input: {
     readonly deliverableId: string;
     readonly target?: AdoptTarget;
@@ -2775,7 +2787,21 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         error: { code: "not_found", retryable: false, messageKey: "No deliverable matches that identifier." },
       };
     }
+    const open = renderer;
+    const bus = ctx.commandBus;
     return adoptDeliverable({
+      ...(open && bus
+        ? {
+            slides: {
+              read: (cid) => readDeck(task.job, deliverable.id, cid),
+              open,
+              async store(image) {
+                const result = await bus.invoke("post", "uploadMedia", { ...image, mime: "image/jpeg" });
+                return result.ok ? result.data : undefined;
+              },
+            },
+          }
+        : {}),
       store: ctx.store,
       data: ctx.data,
       city: ctx.city.source.getSnapshot(),
@@ -2793,7 +2819,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           current.canManageCity &&
           latest?.state === task.state &&
           latest.tainted === task.tainted &&
-          latest?.deliverables.find((item) => item.id === deliverable.id)?.body === deliverable.body
+          latest.owner === task.owner &&
+          latest.scope === task.scope &&
+          hashCommandInput({ draft: latest.deliverables.find((item) => item.id === deliverable.id) }) ===
+            hashCommandInput({ draft: deliverable })
         );
       },
       onLocalReceipt: recordLocalReceiptInState,
@@ -3320,15 +3349,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   return {
     sources: { state, searchStatus, calendar },
-    async readDeck(job, deliverableId, cid) {
-      const ownsDeck = () => {
-        const task = disposed ? undefined : resolveTargetTask(job);
-        const draft = task?.deliverables.find((d) => d.id === deliverableId);
-        return draft && archiveDeckCid(draft) === cid;
+    readDeck,
+    registerSlideRenderer(open) {
+      renderer = open;
+      return () => {
+        if (renderer === open) renderer = undefined;
       };
-      if (!cid || !ownsDeck()) return;
-      const bytes = await ctx.files.read(cid);
-      return ownsDeck() ? bytes : undefined;
     },
     groupChat: groupChats.change,
     learning: learning.change,

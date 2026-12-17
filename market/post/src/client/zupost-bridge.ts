@@ -18,7 +18,9 @@ import type {
   UpsertExternalReceiptInput,
 } from "../model.ts";
 import { articleParts, creditsOf, materialEvent } from "../model.ts";
+import { type ArticleSource, archivedPublication } from "../publication.ts";
 import type { XDraftReceipt, XDraftRequest } from "../x-draft.ts";
+import { boldRanges } from "./article-doc.ts";
 import { saveFromZuPost } from "./x-draft-bridge.ts";
 
 const BRIDGE_CHANNEL = "zupost-city-bridge";
@@ -635,7 +637,10 @@ function mapMaterialForZuPost(item: MaterialItem, pool: "archive" | "private"): 
 }
 
 export function mapDraftForZuPost(draft: PostDraft, drafts?: ReadonlyMap<string, PostDraft>): CityDraftSummary {
-  const recap = recapEdition(draft, drafts);
+  return mapArticleSource(draft, recapEdition(draft, drafts));
+}
+
+function mapArticleSource(draft: ArticleSource, recap: RecapEdition): CityDraftSummary {
   const segments = recap.edition || recap.lang ? [] : draft.segments;
   const { body, ordered } = articleParts(draft.blocks);
   const segText = segments
@@ -672,11 +677,13 @@ export function mapDraftForZuPost(draft: PostDraft, drafts?: ReadonlyMap<string,
   };
   const articleBlocks = ordered.map((block): CityArticleBlock => {
     const { kind, text, level, caption, cite, slide, timeLabel, width } = block;
+    const marks = boldRanges(block);
     const media = [...(block.media ? [block.media] : []), ...(block.gallery ?? [])];
     for (const image of media) pushMedia(image, caption || title);
     const cids = [...new Set(media.map((m) => m.cid).filter(Boolean))];
     return {
       kind,
+      ...(marks ? { marks } : {}),
       ...(kind === "image" && block.cover !== undefined ? { cover: block.cover } : {}),
       ...(text !== undefined ? { text } : {}),
       ...(level !== undefined ? { level } : {}),
@@ -934,6 +941,11 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
       continue;
     }
 
+    if (item.publication) {
+      const article = archivedPublication(item);
+      if (article) raw.push(mapArticleSource(article, {}));
+      continue;
+    }
     if (item.kind === "text") {
       const plainText = (item.fullText ?? item.excerpt ?? "").trim();
       if (!plainText) continue;

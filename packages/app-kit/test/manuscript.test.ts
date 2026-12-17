@@ -6,6 +6,8 @@ import {
   isManuscript,
   manuscriptMarkdown,
   manuscriptProblems,
+  publicationBlocks,
+  publicationBody,
   readDeckArticle,
   utf8,
 } from "../src/index.ts";
@@ -78,4 +80,20 @@ describe("Manuscript compilation, round-trip, validation, and deck chapter proje
     expect(chapters).toHaveLength(1);
     expect(chapters[0]?.heading).toBe("Why Incentives Matter");
   });
+});
+
+test("publication strips editorial anchors without losing lists, notes, normal times or a figure before the first chapter", () => {
+  const input = "# Talk\n\n[1:00] Opening\n\n![Preview](slide:2)\n\n## Next @1:01 #4\n\n- [1:02] **One**\n- [1:03] 12:30\n\n*[1:04] Note*";
+  const article = compileManuscript(input, { forPublication: true });
+  if (!article) throw new Error("No publication");
+  const text = publicationBody(article);
+  expect(text).toBe("![Preview](slide:2)\n\n## Next\n\n- **One**\n\n- 12:30\n\n*Note*");
+  const copy = compileManuscript(text, { forPublication: true });
+  if (!copy) throw new Error("Failed to reopen");
+  expect(publicationBlocks(copy)).toEqual(publicationBlocks(article));
+  expect(copy.title).toBeUndefined();
+  expect(copy.lead).toBeUndefined();
+  expect(article.lead).toBe("Opening");
+  expect(compileManuscript("## Heading\n\n" + "a".repeat(4001), { forPublication: true })).toBeUndefined();
+  expect(compileManuscript("## Heading\n\n![Broken](slide:oops)", { forPublication: true })).toBeUndefined();
 });

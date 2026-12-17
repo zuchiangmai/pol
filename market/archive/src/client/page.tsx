@@ -328,7 +328,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       ? chan?.title || undefined
       : under === "u"
         ? names.of(id) || undefined
-        : under === "b"
+        : under === "b" && !w.blocks.get(id)?.publication
           ? w.blocks.get(id)?.title || undefined
           : undefined;
   const plain = (
