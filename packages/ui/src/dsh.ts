@@ -54,6 +54,7 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
 /** The person on this device: their DID; undefined while no identity is unlocked. */
 export interface Me {
   readonly did: string | undefined;
+  readonly loading?: boolean;
 }
 
 /** The city this page is in, as this device holds it. Its DID is empty when the page is in none. */

@@ -43,6 +43,8 @@ function Workspace(props: DemosProps): ReactNode {
   const home = props.home;
   const {
     useDemos,
+    useMe,
+    useCity,
     useFile,
     useApps,
     useStore,
@@ -118,15 +120,18 @@ function Workspace(props: DemosProps): ReactNode {
     uiActions.openCanvas({ job: target.job, deliverableId: item.id }, false);
   };
 
+  const identityLoading = useMe((m) => m.loading === true);
+  const cityLoaded = useCity((c) => c.loaded);
   const signedIn = Boolean(snap.me) && snap.canManageCity;
-  useDraftReview(snap.ready && signedIn && !snap.cityClosed ? learning : undefined, props.learning, props.onDraftReview);
+  const ready = snap.ready && !identityLoading && (!snap.me || cityLoaded);
+  useDraftReview(ready && signedIn && !snap.cityClosed ? learning : undefined, props.learning, props.onDraftReview);
   const activated = useRef(false);
   useEffect(() => {
-    if (!snap.ready || !signedIn || activated.current) return;
+    if (!ready || !signedIn || activated.current) return;
     activated.current = true;
     if (snap.libraryTasks.some((task) => !task.postDraftId && canReceiveInPost(snap, task) && verifiedArticle(task)))
       void configure({ refresh: true });
-  }, [snap, signedIn, configure]);
+  }, [ready, snap, signedIn, configure]);
 
   const switching = useRef<{ bot: string; id: string } | null>(null);
   const { composerInputRef } = lifecycle;
@@ -149,13 +154,13 @@ function Workspace(props: DemosProps): ReactNode {
     if (switching.current === pending) switching.current = null;
   };
   useLayoutEffect(() => {
-    if (!snap.ready || !signedIn) return;
+    if (!ready || !signedIn) return;
     uiActions.syncDraftBot(snap.activeBot.id, learning?.current);
     const pending = switching.current;
     switching.current = null;
     if (pending && pending.bot === learning?.bot && pending.id === (learning.current ?? ""))
       composerInputRef.current?.focus({ preventScroll: true });
-  }, [snap.ready, signedIn, snap.activeBot.id, learning?.bot, learning?.current, uiActions, composerInputRef]);
+  }, [ready, signedIn, snap.activeBot.id, learning?.bot, learning?.current, uiActions, composerInputRef]);
 
   const showingReturned =
     returned &&
@@ -171,7 +176,7 @@ function Workspace(props: DemosProps): ReactNode {
 
   useEffect(() => {
     const route = `${move}:${search}`;
-    if (!snap.ready || !signedIn || urlBotSyncedRef.current === route) return;
+    if (!ready || !signedIn || urlBotSyncedRef.current === route) return;
     urlBotSyncedRef.current = route;
     const params = new URLSearchParams(search);
     const bot = params.get("bot")?.trim();
@@ -189,7 +194,7 @@ function Workspace(props: DemosProps): ReactNode {
       if (bot !== snap.activeBot.id) uiActions.syncDraftBot(bot);
       void configure({ bot });
     }
-  }, [move, search, snap.ready, signedIn, snap.activeBot.id, activeForCurrentBot, snap.bots, configure, uiActions]);
+  }, [move, search, ready, signedIn, snap.activeBot.id, activeForCurrentBot, snap.bots, configure, uiActions]);
 
   const returnTab = useRef<"activity" | "library">("activity");
   useEffect(() => {
@@ -230,7 +235,7 @@ function Workspace(props: DemosProps): ReactNode {
   };
   const allowFind =
     !inGroup &&
-    snap.ready &&
+    ready &&
     signedIn &&
     snap.bots.length > 0 &&
     !ui.drawerOpen &&
@@ -259,7 +264,7 @@ function Workspace(props: DemosProps): ReactNode {
         <DrawerIcon icon="bots" />
       </button>
     </>
-  ) : snap.ready && signedIn && snap.bots.length ? (
+  ) : ready && signedIn && snap.bots.length ? (
     <ChatHeader
       home={home}
       reminders={context?.reminders.open}
@@ -358,7 +363,7 @@ function Workspace(props: DemosProps): ReactNode {
         )}
       </div>
       {line}
-      {!snap.ready ? (
+      {!ready ? (
         <main className="dm-skeleton-wrap">
           <SectionSkeleton variant="cards" rows={2} label={title} />
         </main>

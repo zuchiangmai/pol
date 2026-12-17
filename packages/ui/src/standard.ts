@@ -4,6 +4,12 @@ import { appTitle } from "@pol/locale/words";
 import type { Context, Events } from "cordis";
 import type { AppEntry, LinkNow, Me } from "./dsh.ts";
 
+declare module "cordis" {
+  interface Events {
+    "ui-identity/settled"(): void;
+  }
+}
+
 interface KeyFace {
   did(): string | undefined;
 }
@@ -69,13 +75,28 @@ export function sourceOf<T>(
   };
 }
 
+function isIdentityHydrating(ctx: Context): boolean {
+  const raw: unknown = ctx.get("uiIdentity", false);
+  if (typeof raw !== "object" || raw === null || !("hydrating" in raw) || typeof raw.hydrating !== "function") return false;
+  return raw.hydrating() === true;
+}
+
 export function standardSources(ctx: Context): {
   readonly me: Source<Me>;
   readonly apps: Source<readonly AppEntry[]>;
   readonly link: Source<LinkNow>;
 } {
   const keys = (): KeyFace | undefined => ctx.get("keys", false) as KeyFace | undefined;
-  const me = sourceOf(ctx, (): Me => ({ did: keys()?.did() }), ["keys/loaded", "keys/unloaded"], sameJson, ["keys"]);
+  const me = sourceOf(
+    ctx,
+    (): Me => {
+      const did = keys()?.did();
+      return did === undefined && isIdentityHydrating(ctx) ? { did: undefined, loading: true } : { did };
+    },
+    ["keys/loaded", "keys/unloaded", "ui-identity/settled"],
+    sameJson,
+    ["keys", "uiIdentity"],
+  );
   const apps = sourceOf(
     ctx,
     (): readonly AppEntry[] =>

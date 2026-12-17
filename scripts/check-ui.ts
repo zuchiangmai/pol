@@ -1164,6 +1164,43 @@ const RULES: readonly Rule[] = [
       return ast ? hasBareHanInComponent(ast) : false;
     },
   },
+  {
+    id: "auth-guard-awaits-boot",
+    item: "14",
+    says: "a workshop page renders a page-level sign-in or coordinator denial without awaiting boot key/city readiness",
+    fix: "gate page-level sign-in and office denials on useMe((m) => m.loading === true) or useCity((c) => c.loaded) so fast-boot key unlock never flashes a false denial",
+    applies: (path) => workshopClient(path) && path.endsWith("/page.tsx"),
+    breaks: (source) => {
+      const ast = astOf(source);
+      if (!ast) return false;
+      let hasDenial = false;
+      let awaitsBoot = false;
+      walkAst(ast, (node) => {
+        if (node.type !== "CallExpression") return;
+        const callee = unwrapExpr(node.callee);
+        const name =
+          callee?.type === "Identifier"
+            ? (callee.name as string)
+            : callee?.type === "MemberExpression"
+              ? memberPropName(callee)
+              : undefined;
+        const first = (node.arguments as unknown[] | undefined)?.[0];
+        if (name === "t") {
+          const text = staticStringValue(first);
+          if (text && /^(Sign in to |Only coordinators\b)/.test(text)) hasDenial = true;
+        } else if (name === "useMe" || name === "useCity") {
+          const targetProp = name === "useMe" ? "loading" : "loaded";
+          const fn = unwrapExpr(first);
+          if (fn) {
+            walkAst(fn, (inner) => {
+              if (inner.type === "MemberExpression" && memberPropName(inner) === targetProp) awaitsBoot = true;
+            });
+          }
+        }
+      });
+      return hasDenial && !awaitsBoot;
+    },
+  },
 ];
 
 const SKIP = new Set(["node_modules", "dist", "test", "l10n", "vendor"]);

@@ -174,9 +174,13 @@ function tagsOf(t: T, row: Row): TagBadge[] {
 const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export function WhoPage(props: WhoProps): ReactNode {
-  const { useBoard, renderFactorySlot, go, sub, t } = props;
-  const loaded = useBoard((b) => b.loaded);
-  const cityReady = useBoard((b) => b.cityReady);
+  const { useBoard, useMe, useCity, renderFactorySlot, go, sub, t } = props;
+  const identityLoading = useMe((m) => m.loading === true);
+  const boardLoaded = useBoard((b) => b.loaded);
+  const boardCityReady = useBoard((b) => b.cityReady);
+  const cityLoaded = useCity((c) => c.loaded);
+  const loaded = boardLoaded && !identityLoading;
+  const cityReady = boardCityReady && cityLoaded;
   const can = useBoard((b) => b.can);
   const [sheet, setSheet] = useState<Open | null>(null);
   const selected = decodeURIComponent(sub ?? "");

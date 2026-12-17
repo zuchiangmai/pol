@@ -306,6 +306,58 @@ test("signed-out visitor sees Sign in to use Assistant. and a resident must be p
   residentDevice.dispose();
 });
 
+test("refreshing Assistant holds the skeleton while local keys unlock or city roles finish loading instead of flashing sign-in or denied guards", async () => {
+  await applyLanguages(["zh-Hans"]);
+  const device = start(demosApp, {
+    me: "",
+    city: "did:zu:city",
+    residents: ["did:zu:ada"],
+    cityLoaded: false,
+    now: NOW,
+  });
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+
+  let unlocking = true;
+  const pageRoot = new Context();
+  root = pageRoot;
+  pageRoot.provide("uiIdentity");
+  pageRoot.set("uiIdentity", { hydrating: () => unlocking } as never);
+  await pageRoot.use(ViewService);
+  await pageRoot.use(renderer);
+  await pageRoot.use(locale);
+  const frame = await framed(pageRoot, { city: "did:zu:city", label: "ZuChiangMai" });
+  await pageRoot.use(client);
+  const app = pageRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  await app;
+  await vi.waitFor(() => expect(hasMainEntry(pageRoot, "demos")).toBe(true));
+
+  frame.open("demos");
+  const { box } = frame;
+  await vi.waitFor(() => expect(box.querySelector(".dm-skeleton-wrap")).not.toBeNull());
+  expect(box.querySelector(".dm-guard-wrap")).toBeNull();
+  expect(box.textContent).not.toContain("请先登录以使用助手。");
+
+  unlocking = false;
+  device.as("did:zu:ada", []);
+  pageRoot.emit("keys/loaded" as never, "did:zu:ada");
+  await device.settle();
+  expect(model.sources.state.getSnapshot().ready).toBe(false);
+  expect(box.querySelector(".dm-skeleton-wrap")).not.toBeNull();
+  expect(box.querySelector(".dm-guard-wrap")).toBeNull();
+  expect(box.textContent).not.toContain("请先登录以使用助手。");
+  expect(box.textContent).not.toContain("只有协调者能使用助手。");
+
+  seedCoordinatorRole(device, "did:zu:ada");
+  device.as("did:zu:ada", ["coordinator"]);
+  await device.settle();
+  await vi.waitFor(() => expect(box.querySelector(".dm-capsule-input")).not.toBeNull());
+  expect(box.querySelector(".dm-guard-wrap")).toBeNull();
+
+  await app.dispose();
+  device.dispose();
+});
+
 test("coordinator opens one illustrated article without a fabricated second edition, saves it to Post drafts and changes language", async () => {
   await applyLanguages(["en"]);
   const copiedTexts: string[] = [];

@@ -1,4 +1,5 @@
 import { PageBar, Picture } from "@pol/ui-kit/page-bar";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import type { ReactNode } from "react";
 import { type CardPageProps, PersonCardBody, PersonCardEditSheet } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
@@ -6,6 +7,7 @@ import "./card.css";
 
 export function CardPage({
   useCards,
+  useMe,
   useName,
   useApps,
   useFile,
@@ -21,6 +23,7 @@ export function CardPage({
   t,
 }: CardPageProps): ReactNode {
   const snap = useCards((s) => s);
+  const identityLoading = useMe((m) => m.loading === true);
   const editing = useStore((s) => s.editing);
   const title = useApps((apps) => apps.find((a) => a.name === "card")?.title ?? t("Card"));
 
@@ -47,7 +50,11 @@ export function CardPage({
           </p>
         </header>
 
-        {snap.me === "" ? (
+        {snap.me === "" && identityLoading ? (
+          <div className="cd-surface">
+            <SectionSkeleton variant="rows" rows={3} label={title} />
+          </div>
+        ) : snap.me === "" ? (
           <div className="cd-surface cd-signin-box">
             <p className="cd-empty">{t("Sign in to set up your display name, bio, and contact channels in this city.")}</p>
             <button type="button" className="btn primary" onClick={() => go("/receive")}>
