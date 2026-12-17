@@ -145,10 +145,34 @@ export function keepFresh({ sw, doc, reload, now = Date.now, timers = globalThis
   }, CHECK_EVERY);
 }
 
+type BootStage = "city-shell" | "city-kernel" | "boot-shell";
+
+export class BootModuleError extends Error {
+  readonly stage: BootStage;
+  constructor(stage: BootStage, cause?: unknown) {
+    super("Missing boot module", { cause });
+    this.name = "BootModuleError";
+    this.stage = stage;
+  }
+}
+
+export async function requireBootModule<T extends object>(
+  load: Promise<T | null | undefined>,
+  stage: BootStage,
+  ...keys: (keyof T)[]
+): Promise<T> {
+  const value = await load.catch((cause: unknown) => {
+    throw new BootModuleError(stage, cause);
+  });
+  if (value == null || keys.some((key) => value[key] == null)) throw new BootModuleError(stage);
+  return value;
+}
+
 const STALE_CHUNK_KEY = "pol.stale-chunk";
 const DYNAMIC_IMPORT_ERR = /dynamically imported module|Importing a module script failed|Unable to preload CSS/i;
 
-function isDynamicImportError(err: unknown): boolean {
+export function isDynamicImportError(err: unknown): boolean {
+  if (err instanceof BootModuleError) err = err.cause;
   const text = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
   return DYNAMIC_IMPORT_ERR.test(text);
 }

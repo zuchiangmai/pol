@@ -48,144 +48,229 @@
         #boot-bar::before { transform: none; animation: none; background: var(--ui-accent, #2E6F5E); opacity: .65; }
       }
     </style>
-    <!-- The start's guard. A plain script in the page itself, in the language of 2015 and no newer (no ?. and no
-         catch without a name), because it must run when the page's modules do not: one file of the entry did not
-         arrive (none of the entry runs then, the loading page's own script included), a script the browser cannot
-         read, a browser older than the page is built for (vite.config.ts TARGET). It reloads once for a file that did
-         not arrive, then says what happened. Once pol's start has begun (data-pol-boot on <html>) the start reports
-         its own failures (src/main.ts). It is in the head, ahead of the entry's script. -->
+    <style>
+      #app .boot-notice { position: fixed; inset: 0; z-index: 42; overflow: auto; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: safe center; padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom)); background: #F7F6F2; color: #14202B; font: 16px/1.5 system-ui, sans-serif; text-align: center; overflow-wrap: anywhere; }
+      #app .boot-notice > * { max-width: min(100%, 24rem); margin: 0; }
+      #app .boot-notice h1 { font: 600 1.35em/1.3 system-ui, sans-serif; }
+      #app .boot-notice p { margin: 10px 0 24px; }
+      #app .boot-notice button { min-height: 44px; padding: 10px 22px; border: 0; border-radius: 14px; cursor: pointer; font: inherit; background: #23614F; color: white; white-space: normal; }
+      #app .boot-notice button + button { margin-top: 6px; color: #23614F; background: transparent; }
+      #app .boot-notice textarea { width: 100%; min-height: 8em; font-size: 16px; }
+      @media (prefers-color-scheme: dark) {
+        #app .boot-notice { color: #E6EDF3; background: #0C1117; }
+        #app .boot-notice button { background: #87D6BB; color: #0C1117; }
+        #app .boot-notice button + button { color: #87D6BB; background: transparent; }
+      }
+    </style>
+    <script type="application/json" id="boot-words">{}</script>
+    <script type="application/json" id="boot-assets">{}</script>
     <script id="boot-guard">
       (() => {
         const root = document.documentElement;
-        const RETRY = "pol.boot-retry"; // the loading page's retry-once marker (@pol/landing storage.ts)
-        const SLOW_AFTER_MS = 7000; // as the loading page's own (@pol/landing exit.ts)
-        const WORDS = {
-          hans: {
-            failed: "pol 没有启动起来：{why}",
-            files: "页面文件没有下载完整",
-            old: "这个浏览器的版本过旧，请更新浏览器后再打开。",
-            retry: "重试",
-            slow: "网络较慢，请稍候",
-          },
-          hant: {
-            failed: "pol 沒有啟動起來：{why}",
-            files: "頁面文件沒有下載完整",
-            old: "這個瀏覽器的版本過舊，請更新瀏覽器後再打開。",
-            retry: "重試",
-            slow: "網絡較慢，請稍候",
-          },
-          en: {
-            failed: "pol couldn’t start: {why}",
-            files: "some of the page’s files didn’t load",
-            old: "This browser is too old. Update it, then open this page again.",
-            retry: "Try Again",
-            slow: "The connection is slow. This may take a moment.",
-          },
-        };
-        // The person's language as pol keeps it (pol.langs), else the browser's, as @pol/locale's prefs(): Chinese as
-        // written, else English.
-        const words = () => {
-          let kept = null;
+        const RETRY = "pol.boot-retry";
+        const read = (id) => JSON.parse((document.getElementById(id) || {}).textContent || "{}");
+        const words = read("boot-words");
+        const manifest = read("boot-assets");
+        const files = manifest.files || {};
+        const allowed = Object.keys(files).filter((path) => /^\/assets\/(?:index|boot-[\w-]+|city-(?:shell|kernel)|rolldown-runtime)-[\w-]{8}\.(?:js|css)$/.test(path));
+        const language = () => {
+          let kept;
           try {
-            kept = JSON.parse(localStorage.getItem("pol.langs") || "null");
-          } catch (_err) {
-            kept = null;
+            kept = JSON.parse(localStorage.getItem("pol.langs") || localStorage.getItem("sibian-os:langs") || "null");
+          } catch (_err) {}
+          const tags = Array.isArray(kept) && kept.length ? kept : navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language];
+          for (const tag of tags) {
+            const code = String(tag).toLowerCase();
+            if (/^zh(?:-|$)/.test(code)) {
+              if (/^zh-hans/.test(code)) return "zh-Hans";
+              if (/-hk\b|-mo\b/.test(code)) return "zh-Hant-HK";
+              return /-hant\b|-tw\b/.test(code) ? "zh-Hant" : "zh-Hans";
+            }
+            const base = code.split("-")[0];
+            if (Object.prototype.hasOwnProperty.call(words, base)) return base;
           }
-          const browser = navigator.languages || [];
-          const tags = Array.isArray(kept) && kept.length ? kept : browser.length ? browser : [navigator.language || ""];
-          const tag = String(tags[0]).toLowerCase();
-          if (/^zh-(hant|tw|hk|mo)/.test(tag)) return WORDS.hant;
-          return /^zh/.test(tag) ? WORDS.hans : WORDS.en;
+          return "en";
         };
-        // Older than the build's TARGET: color-mix() came with Chrome 111, Firefox 113 and Safari 16.2, and the page's
-        // styles use it; import maps, by which the page's chunks find one another (vite.config.ts chunkImportMap), came
-        // to Safari with 16.4. A browser with no CSS.supports or HTMLScriptElement.supports at all is older still.
+        let lang = language();
+        let w = words[lang] || words.en;
         const old = () => {
           try {
-            return !CSS.supports("color", "color-mix(in srgb, red, blue)") || !HTMLScriptElement.supports("importmap");
+            return !("noModule" in HTMLScriptElement.prototype) || !CSS.supports("color", "color-mix(in srgb, red, blue)") || !HTMLScriptElement.supports("importmap");
           } catch (_err) {
             return true;
           }
         };
-        const line = (text) => {
+        const ready = () => root.getAttribute("data-pol-ready") === "1";
+        let active;
+        const show = (report, busy) => {
+          if (report !== active || ready()) return;
           const app = document.getElementById("app");
-          if (app) app.appendChild(document.createElement("p")).textContent = text;
-        };
-        // A file of this page: from its origin, and not the page itself. A script a browser or an extension puts
-        // into the page reports the page's own address, or another origin's, and is not the page's to answer for.
-        const own = (url) => url.indexOf(`${location.origin}/`) === 0 && url.split(/[?#]/)[0] !== `${location.origin}${location.pathname}`;
-        let said = false;
-        // The guard's own words are on the page.
-        let wrote = false;
-        // The loading page gets out of the way, and the page says what happened, with a way to try again.
-        const say = (why) => {
-          if (said || root.getAttribute("data-pol-ready") === "1") return;
-          said = true;
-          wrote = true;
-          const w = words();
-          root.setAttribute("data-pol-boot", "failed");
+          if (!app) {
+            document.addEventListener("DOMContentLoaded", () => show(report, busy), { once: true });
+            return;
+          }
           const landing = document.getElementById("landing");
           if (landing) landing.classList.add("gone");
           const bar = document.getElementById("boot-bar");
           if (bar) bar.remove();
-          const app = document.getElementById("app");
-          if (!app) return;
-          app.textContent = w.failed.replace("{why}", why);
-          if (why !== w.old && old()) line(w.old);
-          const again = app.appendChild(document.createElement("p")).appendChild(document.createElement("button"));
+          app.textContent = "";
+          const panel = app.appendChild(document.createElement("section"));
+          panel.className = "boot-notice";
+          panel.lang = lang;
+          panel.dir = "ltr";
+          panel.setAttribute("role", busy ? "status" : "alert");
+          const add = (tag, text) => {
+            const el = panel.appendChild(document.createElement(tag));
+            el.textContent = text;
+            return el;
+          };
+          add("h1", busy ? w.repair : w.title);
+          if (busy) return;
+          add("p", w[report.reason]);
+          const again = add("button", report.reason === "update" ? w.reload : w.retry);
           again.type = "button";
-          again.textContent = w.retry;
-          again.onclick = () => location.reload();
+          again.onclick = () => recover(report, true);
+          const copy = add("button", w.copy);
+          copy.type = "button";
+          copy.onclick = () => {
+            const text = JSON.stringify(report, null, 2);
+            const fallback = () => {
+              const field = panel.querySelector("textarea") || add("textarea", text);
+              field.readOnly = true;
+              field.setAttribute("aria-label", w.copy);
+              field.select();
+            };
+            try {
+              navigator.clipboard.writeText(text).then(() => { copy.textContent = w.copied; }, fallback);
+            } catch (_err) { fallback(); }
+          };
         };
-        // A browser with no modules never runs the entry and never reports it.
-        if (!("noModule" in HTMLScriptElement.prototype)) say(words().old);
-        window.addEventListener(
-          "error",
-          (e) => {
-            if (said || root.hasAttribute("data-pol-boot")) return;
-            const from = e.target;
-            if (from && from.tagName === "SCRIPT" && from.type === "module" && (!from.src || own(from.src))) {
-              // A file of the entry did not arrive: once per tab the page loads again by itself; the files that did arrive are kept.
-              let tried = true;
-              try {
-                tried = sessionStorage.getItem(RETRY) === "1";
-                sessionStorage.setItem(RETRY, "1");
-              } catch (_err) {
-                tried = true;
-              }
-              if (tried) say(words().files);
-              else setTimeout(() => location.reload(), 600);
-              return;
-            }
-            // A script of this page that stopped before pol's start began (an error with the file it is from, not a
-            // picture or a style that did not load): nothing after it runs.
-            if (e.filename && own(e.filename)) say(String(e.message || "").replace(/^Uncaught /, ""));
-          },
-          true,
-        );
-        new MutationObserver(() => {
-          const mark = root.getAttribute("data-pol-boot");
-          if (wrote && mark !== "failed") {
-            // pol's start began after all: the guard takes its words back, and the loading page is up again.
-            wrote = false;
-            said = false;
-            const app = document.getElementById("app");
-            if (app) app.textContent = "";
-            const landing = document.getElementById("landing");
-            if (landing) landing.classList.remove("gone");
+        const valid = (response, path) => {
+          const type = response.headers.get("content-type") || "";
+          if (response.status !== 200 || response.redirected || !(path.endsWith(".css") ? /^text\/css\b/i : /^(?:text|application)\/(?:java|ecma)script\b/i).test(type)) return Promise.resolve(false);
+          return response.clone().arrayBuffer().then((bytes) => crypto.subtle.digest("SHA-256", bytes))
+            .then((hash) => "sha256-" + btoa(String.fromCharCode.apply(null, new Uint8Array(hash))) === files[path]);
+        };
+        const repair = (report) => {
+          const paths = allowed.filter((path) => report.stage === "entry" ? !path.startsWith("/assets/city-") :
+            report.stage === "modules" || path.startsWith("/assets/" + report.stage + "-"));
+          if (!paths.length) return Promise.resolve();
+          const open = Promise.resolve().then(() => caches.open("pol-page-v1")).catch(() => null);
+          return open.then((cache) => Promise.all(paths.map((path) =>
+            (cache ? cache.match(path, {ignoreVary:true}) : Promise.resolve(null)).then((hit) => {
+              if (!hit && report.asset !== path) return;
+              return (hit ? valid(hit, path).catch(() => false) : Promise.resolve(false)).then((ok) => {
+                if (ok || active !== report) return;
+                report.asset = path;
+                report.cache = hit ? "mismatch" : "miss";
+                const controlled = navigator.serviceWorker && navigator.serviceWorker.controller;
+                const url = controlled ? path + "?pol-boot-repair=" + Date.now() : path;
+                return fetch(url, { cache: "reload", mode: "same-origin", redirect: "error" }).then((response) =>
+                  valid(response, path).then((verified) => {
+                    if (!verified) throw new Error("invalid asset");
+                    if (!cache) return;
+                    return cache.put(path, response).then(() => {
+                      if (!controlled) return;
+                      return fetch(path, { cache: "reload", mode: "same-origin" })
+                        .then((fresh) => valid(fresh, path))
+                        .then((ok) => { if (!ok) throw new Error("stale asset"); });
+                    });
+                  }));
+              });
+            }).catch(() => { report.repair = "failed"; })
+          )));
+        };
+        const checkVersion = (report) => {
+          if (!manifest.build || typeof fetch !== "function") return Promise.resolve();
+          return fetch("/version.json", { cache: "no-store" }).then((res) => res.ok ? res.json() : null)
+            .then((live) => {
+              if (live && !live.dirty && /^[a-f0-9]{40}$/.test(live.commit) && live.commit !== manifest.build) report.reason = "update";
+            }).catch(() => {});
+        };
+        const recover = (report, manual) => {
+          if (report !== active || ready()) return;
+          if (report.reason !== "files" && report.reason !== "offline") {
+            location.reload();
             return;
           }
-          // pol's own start failed (src/main.ts wrote why): a browser older than TARGET is told that as well.
-          if (said || mark !== "failed") return;
-          said = true;
-          if (old()) line(words().old);
+          report.repair = "attempted";
+          show(report, true);
+          let timer;
+          const deadline = new Promise((resolve) => {
+            timer = setTimeout(() => { report.repair = "timeout"; resolve(); }, 8000);
+          });
+          Promise.race([deadline, Promise.all([Promise.resolve().then(() => repair(report)), checkVersion(report)])]).then(() => {
+            clearTimeout(timer);
+            if (active !== report || ready()) return;
+            if (!manual && report.repair !== "attempted" && report.reason !== "update") show(report, false);
+            else location.reload();
+          }, () => show(report, false));
+        };
+        const fail = (kind, stage, name, asset) => {
+          if (active || ready()) return;
+          const reason = old() ? "old" : navigator.onLine === false && kind === "files" ? "offline" : kind;
+          const report = {
+            build: manifest.build || "dev", stage, reason,
+            error: typeof name === "string" && /^(TypeError|SyntaxError|ReferenceError|BootModuleError|NetworkError)$/.test(name) ? name : "Error",
+            asset: allowed.indexOf(asset) >= 0 ? asset : allowed.find((path) =>
+              path.startsWith("/assets/" + (stage === "entry" ? "index" : stage) + "-") && path.endsWith(".js")),
+            cache: "unchecked", repair: "none", retry: "unavailable"
+          };
+          active = report;
+          let first = false;
+          try {
+            first = sessionStorage.getItem(RETRY) !== "1";
+            sessionStorage.setItem(RETRY, "1");
+            report.retry = first ? "first" : "used";
+          } catch (_err) { first = false; }
+          root.setAttribute("data-pol-boot", "failed");
+          if (first && reason === "files") recover(report, false);
+          else {
+            show(report, false);
+            if (reason === "files") checkVersion(report).then(() => {
+              if (report.reason === "update" && report.repair === "none") show(report, false);
+            });
+          }
+        };
+        window.addEventListener("pol:boot-error", (event) => {
+          const detail = event.detail || {};
+          if (typeof detail.lang === "string" && Object.prototype.hasOwnProperty.call(words, detail.lang)) {
+            lang = detail.lang;
+            w = words[lang];
+          }
+          const stage = typeof detail.stage === "string" && /^(city-shell|city-kernel|boot-shell|modules|startup)$/.test(detail.stage) ? detail.stage : "startup";
+          fail(detail.kind === "files" ? "files" : "unknown", stage, detail.name);
+        });
+        const own = (url) => url.indexOf(location.origin + "/") === 0 && url.split(/[?#]/)[0] !== location.origin + location.pathname;
+        window.addEventListener("error", (event) => {
+          if (active || root.hasAttribute("data-pol-boot")) return;
+          const from = event.target;
+          if (from && from.tagName === "SCRIPT" && from.type === "module" && (!from.src || own(from.src))) {
+            fail("files", "entry", "NetworkError", from.src && new URL(from.src).pathname);
+          } else if (event.filename && own(event.filename)) {
+            fail("files", "entry", event.error && event.error.name, new URL(event.filename).pathname);
+          }
+        }, true);
+        window.addEventListener("load", () => {
+          if (!root.hasAttribute("data-pol-boot") && allowed.length) fail("files", "entry", "BootModuleError");
+        });
+        new MutationObserver(() => {
+          const mark = root.getAttribute("data-pol-boot");
+          if (active && mark !== "failed") {
+            active = null;
+            const panel = document.querySelector("#app .boot-notice");
+            if (panel) panel.remove();
+            const landing = document.getElementById("landing");
+            if (landing) landing.classList.remove("gone");
+          }
+          if (!active && mark === "failed") fail("unknown", "startup");
         }).observe(root, { attributes: true, attributeFilter: ["data-pol-boot"] });
-        // The entry is still on its way: the loading page's line, which its own script cannot say before it arrives.
+        if (!("noModule" in HTMLScriptElement.prototype)) fail("old", "entry");
         setTimeout(() => {
-          if (said || root.hasAttribute("data-pol-boot")) return;
+          if (active || root.hasAttribute("data-pol-boot")) return;
           const slow = document.querySelector("#landing .landing-line");
-          if (slow && !slow.textContent) slow.textContent = words().slow;
-        }, SLOW_AFTER_MS);
+          if (slow && !slow.textContent) slow.textContent = w.slow;
+        }, 7000);
       })();
     </script>
   </head>
