@@ -140,3 +140,77 @@ test("an older partial checkpoint cannot bypass a required short repair", async 
   expect(calls).toEqual(["middle"]);
   expect(recapCaptions(store, "saved")?.map((line) => line.text)).toEqual(["Opening", "New speech", "Ending"]);
 });
+
+test("caps small recognition padding at the true next part without replacing any healthy speech", async () => {
+  const store = new HostAttachmentStore();
+  const selected = { ...source, audio: "middle", parts: recordingParts.slice(1, 2) };
+  await prepareRecapRecording(
+    selected,
+    store,
+    "padding",
+    async () => ({
+      segments: [recognized(1000, 30_700, "Repaired words")],
+    }),
+    [opening, cue(30_000, 0, "Broken"), ending],
+  );
+  expect(recapCaptions(store, "padding")).toEqual([opening, { t: 31_000, d: 29_000, sp: "", text: "Repaired words" }, ending]);
+});
+
+test("a confirmed pause separates fresh speech without becoming a quote or triggering a second paid call", async () => {
+  const store = new HostAttachmentStore();
+  const raw = { id: source.id, event: source.event, from: source.from, pictures: [], durationMs: 150_000, audio: "one" };
+  let calls = 0;
+  const run = () =>
+    prepareRecapRecording(raw, store, "pause", async () => {
+      calls++;
+      return {
+        segments: [
+          recognized(0, 5000, "[ Inaudible Remark ]"),
+          recognized(5000, 30_000, "Opening"),
+          recognized(30_000, 60_000, "[SILENCE]"),
+          recognized(60_000, 110_000, "[Pause]"),
+          recognized(110_000, 125_000, "[INAUDIBLE] [INAUDIBLE]"),
+          recognized(125_000, 146_000, "Closing"),
+          recognized(146_000, 152_100, "[BLANK_AUDIO]"),
+        ],
+      };
+    });
+  await run();
+  await run();
+  expect(calls).toBe(1);
+  expect(recapCaptions(store, "pause")?.map((s) => s.text)).toEqual(["Opening", "Closing"]);
+});
+
+test.each(["[ Inaudible Remark ]", "[INAUDIBLE] [INAUDIBLE]", "[Pause]", "[BLANK_AUDIO]", "[ Background noise ]"])(
+  "an annotation alone cannot replace damaged speech (%s)",
+  async (text) => {
+    const store = new HostAttachmentStore();
+    const run = () =>
+      prepareRecapRecording(
+        source,
+        store,
+        "annotation",
+        async () => ({
+          segments: [recognized(0, 29_000, text)],
+        }),
+        [opening, cue(30_000, 0, "Broken"), ending],
+      );
+    await expect(run()).rejects.toThrow(/incomplete/);
+    expect(recapCaptions(store, "annotation")).toBeUndefined();
+  },
+);
+
+test("a long inaudible stretch cannot be reclassified as a pause", async () => {
+  const store = new HostAttachmentStore();
+  const raw = { id: source.id, event: source.event, from: source.from, pictures: [], durationMs: 150_000, audio: "one" };
+  const run = () =>
+    prepareRecapRecording(raw, store, "unresolved", async () => ({
+      segments: [
+        recognized(0, 15_000, "Opening"),
+        recognized(15_000, 140_000, "[ Inaudible Remark ]"),
+        recognized(140_000, 150_000, "Closing"),
+      ],
+    }));
+  await expect(run()).rejects.toThrow(/incomplete/);
+  expect(recapCaptions(store, "unresolved")).toBeUndefined();
+});

@@ -1,4 +1,5 @@
 import { type TranscriptGap, type TranscriptSeg, transcriptGaps } from "@pol/app-kit";
+import type { HostTranscriptSegment } from "./deck-audio.ts";
 
 const normalized = (text: string) =>
   text
@@ -6,21 +7,43 @@ const normalized = (text: string) =>
     .toLowerCase()
     .replace(/[\s\p{P}]+/gu, "");
 
+function annotation(text: string) {
+  if (!/^\s*[[(【]/u.test(text) || !/[\])】]\s*$/u.test(text)) return;
+  const label = normalized(text);
+  if (/^(?:pause|silence|静音|停顿)$/u.test(label)) return "pause";
+  if (/^(?:inaudible(?:remark)?|unintelligible|nospeech|blankaudio|backgroundnoise|听不清|无法识别|背景噪声)+$/u.test(label))
+    return "unknown";
+}
+
+export const recapSpeechOnly = (lines: readonly TranscriptSeg[]) => lines.filter((line) => !annotation(line.text));
+
+export function recognizedRecapSpeech(segments: readonly HostTranscriptSegment[], durationMs?: number) {
+  const cues: TranscriptSeg[] = [];
+  for (const segment of segments) {
+    if (annotation(segment.text) === "unknown") continue;
+    const { startMs, endMs } = segment;
+    const end = durationMs !== undefined && endMs > durationMs && endMs - durationMs < 1000 ? durationMs : endMs;
+    cues.push({ t: startMs, d: end - startMs, sp: segment.speaker ?? "", text: segment.text });
+  }
+  return checkRecapSpeech(cues, durationMs, true);
+}
+
 function repeated(text: string) {
   if (text.length < 24) return false;
   const period = (text + text).indexOf(text, 1);
   return period * 4 <= text.length;
 }
 
-function suspectSpeech(lines: readonly TranscriptSeg[], durationMs?: number) {
+function suspectSpeech(lines: readonly TranscriptSeg[], durationMs: number | undefined, confirmedPauses: boolean) {
   const bad = new Set<TranscriptSeg>();
   let previous = "";
   let run = 0;
   for (const [i, cue] of lines.entries()) {
     const text = normalized(cue.text);
+    const label = annotation(cue.text);
     if (
       !text ||
-      /^\s*[[(【]\s*(?:inaudible|unintelligible|no speech|听不清|无法识别)\s*[\])】]\s*$/iu.test(cue.text) ||
+      (label && (!confirmedPauses || label !== "pause")) ||
       !Number.isSafeInteger(cue.t) ||
       cue.t < 0 ||
       !Number.isSafeInteger(cue.d) ||
@@ -31,7 +54,7 @@ function suspectSpeech(lines: readonly TranscriptSeg[], durationMs?: number) {
       bad.add(cue);
     const last = lines[i - 1];
     if (!last || last.sp !== cue.sp || text !== previous || cue.t - last.t - last.d > 5000) run = i;
-    if (text.length >= 8 && i - run >= 2) {
+    if (!label && text.length >= 8 && i - run >= 2) {
       if (i - run === 2) for (const line of lines.slice(run, i)) bad.add(line);
       bad.add(cue);
     }
@@ -40,9 +63,9 @@ function suspectSpeech(lines: readonly TranscriptSeg[], durationMs?: number) {
   return bad;
 }
 
-export function checkRecapSpeech(input: readonly TranscriptSeg[], durationMs?: number) {
+export function checkRecapSpeech(input: readonly TranscriptSeg[], durationMs?: number, confirmedPauses = false) {
   const lines = [...input].sort((a, b) => a.t - b.t);
-  const bad = suspectSpeech(lines, durationMs);
+  const bad = suspectSpeech(lines, durationMs, confirmedPauses);
   const usable = lines.filter((line) => !bad.has(line));
   const end = durationMs ?? usable.reduce((max, s) => Math.max(max, s.t + s.d), 0);
   const gaps = transcriptGaps(usable, end);
@@ -70,13 +93,14 @@ export function checkRecapSpeech(input: readonly TranscriptSeg[], durationMs?: n
 }
 
 export function missingRecapSpeech(lines: readonly TranscriptSeg[], durationMs?: number, expected: readonly TranscriptGap[] = []) {
-  const checked = checkRecapSpeech(lines, durationMs);
-  if (!lines.length || (checked.damaged && !checked.gaps.length)) return [{ startMs: 0, endMs: durationMs ?? Infinity }];
+  const checked = checkRecapSpeech(lines, durationMs, true);
+  const words = recapSpeechOnly(checked.usable);
+  if (!words.length || (checked.damaged && !checked.gaps.length)) return [{ startMs: 0, endMs: durationMs ?? Infinity }];
   const missing = [...checked.gaps];
   let i = 0;
   for (const gap of expected) {
-    while ((checked.usable[i]?.t ?? Infinity) < gap.startMs) i++;
-    if ((checked.usable[i]?.t ?? Infinity) >= gap.endMs) missing.push(gap);
+    while ((words[i]?.t ?? Infinity) < gap.startMs) i++;
+    if ((words[i]?.t ?? Infinity) >= gap.endMs) missing.push(gap);
   }
   return missing;
 }

@@ -11,7 +11,7 @@ import {
 import { asArray, asObject } from "@pol/svc-kit";
 import type { HostAttachmentStore, HostTranscriptSegment } from "./deck-audio.ts";
 import { formatClock } from "./manuscript-compose.ts";
-import { checkRecapSpeech, missingRecapSpeech } from "./recap-quality.ts";
+import { checkRecapSpeech, missingRecapSpeech, recapSpeechOnly, recognizedRecapSpeech } from "./recap-quality.ts";
 import { readRanges } from "./recap-reading.ts";
 import type { AgentEventRow, DeliverableBlobItem, DeliverableItem } from "./store.ts";
 
@@ -26,7 +26,7 @@ export async function prepareRecapRecording(
 ) {
   if (!source.audio) throw new Error("This event has no raw audio.");
   const plan = source.durationMs ? checkRecapSpeech(original, source.durationMs) : undefined;
-  const saved = recapCaptions(store, job);
+  const saved = stagedCaptions(store, job);
   if (saved?.length) {
     if (!missingRecapSpeech(saved, source.durationMs, plan?.gaps).length) return;
     store.removeFile(job, captionPath);
@@ -46,11 +46,8 @@ export async function prepareRecapRecording(
     const spoken: readonly HostTranscriptSegment[] = prior
       ? JSON.parse(new TextDecoder().decode(prior))
       : (await read(part.cid, "mime" in part ? part.mime : undefined)).segments;
-    const checked = checkRecapSpeech(
-      spoken.map((s) => ({ t: s.startMs, d: s.endMs - s.startMs, sp: s.speaker ?? "", text: s.text })),
-      end === undefined ? undefined : end - part.offset,
-    );
-    if (!checked.usable.length || checked.damaged) {
+    const checked = recognizedRecapSpeech(spoken, end === undefined ? undefined : end - part.offset);
+    if (!recapSpeechOnly(checked.usable).length || checked.damaged) {
       if (prior) store.removeFile(job, key);
       throw new Error("The recording is incomplete. Retry recognition of the affected audio.");
     }
@@ -68,10 +65,15 @@ export async function prepareRecapRecording(
   store.stageFiles(job, [{ path: captionPath, bytes: transcriptBytes({ segs }) }]);
 }
 
-export function recapCaptions(store: HostAttachmentStore, job: string) {
+function stagedCaptions(store: HostAttachmentStore, job: string) {
   const bytes = store.readFile(job, captionPath);
   if (!bytes) return;
   return readTranscript(bytes)?.segs;
+}
+
+export function recapCaptions(store: HostAttachmentStore, job: string) {
+  const lines = stagedCaptions(store, job);
+  return lines && recapSpeechOnly(lines);
 }
 
 function readingLines(segs: readonly TranscriptSeg[]) {
