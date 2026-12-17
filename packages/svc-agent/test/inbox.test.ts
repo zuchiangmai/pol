@@ -31,7 +31,12 @@ const cleanup: Array<() => void> = [];
 afterEach(() => {
   for (const close of cleanup.splice(0).reverse()) close();
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
+
+function inspectWorkspace() {
+  return { calls: [{ id: "inspect", type: "function", function: { name: "ls", arguments: "{}" } }] };
+}
 
 function workspace() {
   const root = mkdtempSync(join(tmpdir(), "pol-agent-inbox-"));
@@ -690,7 +695,8 @@ test("unrecognized language hints cannot add prose to the model instructions", a
   expect(h.systems[0]).not.toContain("Use Italian");
 });
 
-test("a preparation timeout retries the pending message once without replaying any work", async () => {
+test("compatibility mode: a preparation timeout retries the pending message once without replaying any work", async () => {
+  vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   const h = mount(workspace());
   vi.spyOn(h.sandbox, "stageFiles").mockRejectedValueOnce(new Error("sandbox timed out after 120000ms"));
@@ -705,6 +711,7 @@ test("a preparation timeout retries the pending message once without replaying a
 });
 
 test("repeated preparation timeouts keep the question without exposing runtime diagnostics or retrying forever", async () => {
+  vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   const h = mount(workspace());
   const stage = vi.spyOn(h.sandbox, "stageFiles").mockRejectedValue(new Error("sandbox timed out after 120000ms"));
@@ -721,9 +728,11 @@ test("repeated preparation timeouts keep the question without exposing runtime d
 });
 
 test.each([false, true])("resume after repeated setup failures submits only the pending follow-up (restart: %s)", async (restart) => {
+  vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   const root = workspace();
   const first = mount(root);
+  vi.spyOn(first.store.reflections, "enabled").mockReturnValue(false);
   const file = { name: "sources.bin", mime: "application/octet-stream", base64: randomBytes(200_000).toString("base64") };
   const { job } = first.runner.start(asker, { ...home, ask: "First article", attachments: [file] });
   await first.runner.drain();
@@ -761,6 +770,7 @@ test.each([false, true])("resume after repeated setup failures submits only the 
 });
 
 test("a full shared pool keeps the original input, corrections and request ID across a restart", async () => {
+  vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   const root = workspace();
   const first = mount(root);
@@ -791,6 +801,7 @@ test("a full shared pool keeps the original input, corrections and request ID ac
 });
 
 test("cancelling a deferred job drops its retry and clears the queue message", async () => {
+  vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   const h = mount(workspace());
   const stage = vi.spyOn(h.sandbox, "stageFiles").mockRejectedValueOnce(new SandboxCapacityError());
@@ -810,6 +821,7 @@ test("cancelling a deferred job drops its retry and clears the queue message", a
 });
 
 test("a deferred routine retains its restrictions and notifies the scheduler once when another runner picks it up", async () => {
+  vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   const root = workspace();
   const first = mount(root);
@@ -848,10 +860,11 @@ test("an uncertain dispatch never returns to the capacity queue", async () => {
   await h.runner.drain();
   expect(openEnv).toHaveBeenCalledTimes(1);
   expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: expect.stringMatching(/review/i) });
-  expect(h.prompts).toEqual([]);
+  expect(h.prompts).toEqual(["Only once"]);
 });
 
 test("repeated capacity failures back off, stop after a bounded wait and leave a fresh turn usable", async () => {
+  vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   const h = mount(workspace());
   const stage = vi.spyOn(h.sandbox, "stageFiles").mockRejectedValue(new SandboxCapacityError());
@@ -872,6 +885,7 @@ test("repeated capacity failures back off, stop after a bounded wait and leave a
 });
 
 test("a pending approval answer is delivered once after the pool frees up", async () => {
+  vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   const question = { id: "q", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which?" }) } };
   let askedOnce = false;
@@ -898,6 +912,7 @@ test("a pending approval answer is delivered once after the pool frees up", asyn
 });
 
 test("a retry rechecks access and never spends quota after the payer loses access", async () => {
+  vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   let authorized = true;
   const h = mount(
@@ -920,6 +935,7 @@ test("a retry rechecks access and never spends quota after the payer loses acces
 });
 
 test("a resident who lost the required profile standing while queued cannot run that profile", async () => {
+  vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   let curator = true;
   const h = mount(
@@ -1044,6 +1060,7 @@ test.each(["cancel", "error"])("a mid-run attachment %s never submits a correcti
   let job = "";
   const file = { name: "price.txt", mime: "text/plain", text: "price 101" };
   const h = mount(workspace(), (prompt) => {
+    if (h.prompts.length === 1) return inspectWorkspace();
     if (prompt !== "Draft") return {};
     vi.spyOn(h.sandbox, "stageFiles").mockImplementationOnce(async (_id, _files, _timeout, signal) => {
       if (mode === "cancel") h.runner.stop(asker, job);
@@ -1056,7 +1073,7 @@ test.each(["cancel", "error"])("a mid-run attachment %s never submits a correcti
   job = h.runner.start(asker, { ...home, ask: "Draft", attachments: [file] }).job;
   await h.runner.drain();
   expect(h.store.getJob(job)?.state).toBe("stopped");
-  expect(h.prompts).toEqual(["Draft"]);
+  expect(h.prompts).toEqual(["Draft", "Draft"]);
   if (mode === "error") {
     expect(h.store.getJob(job)?.stopReason).toContain("attachments");
     expect(h.store.getJob(job)?.stopReason).not.toContain("internal transfer failure");
@@ -1447,6 +1464,7 @@ test("a new soul waits for the next step and updates the staged workspace and sy
   let once = true;
   const files: string[] = [];
   const h = mount(workspace(), () => {
+    if (h.prompts.length === 1) return inspectWorkspace();
     files.push(currentSoul(h.vm));
     if (once) {
       once = false;
@@ -1461,8 +1479,8 @@ test("a new soul waits for the next step and updates the staged workspace and sy
   expect(files.at(-1)).toBe("Answer in French.");
   expect(h.systems[0]).toContain("Answer in German.");
   expect(h.systems[0]).not.toContain("Answer in French.");
-  expect(h.systems[1]).toContain("Answer in French.");
-  expect(h.systems[1]).not.toContain("Answer in German.");
+  expect(h.systems[2]).toContain("Answer in French.");
+  expect(h.systems[2]).not.toContain("Answer in German.");
 });
 
 test("a follow-up waiting behind tools does not enter Pi's history before owner approval", async () => {
@@ -1587,6 +1605,7 @@ test("steering before and during approval survives restart and old say calls kee
 
   const files: string[] = [];
   const again = mount(root, () => {
+    if (again.prompts.length === 1) return inspectWorkspace();
     files.push(currentSoul(again.vm));
     return {};
   });
@@ -1681,6 +1700,7 @@ test("a service restart continues an in-flight request after a read without dupl
 });
 
 test("a restart during the final checkpoint finishes the verified answer without asking twice", async () => {
+  vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
   const root = workspace();
   const h = mount(root, () => ({ text: "Ready for review." }));
   const save = h.sandbox.exportWorkspace?.bind(h.sandbox);
@@ -2196,6 +2216,7 @@ test.each([
 ])("explicit resume applies the selected Bot's current SOUL ($soul, separate $separate)", async ({ soul, separate }) => {
   const files: string[] = [];
   const h = mount(workspace(), () => {
+    if (h.prompts.length === 1) return inspectWorkspace();
     files.push(currentSoul(h.vm));
     return {};
   });
@@ -2313,7 +2334,8 @@ function article(title: string, text: string) {
 }
 
 test("a late archived draft resumes once at its saved tail with the current request", async () => {
-  const h = mount(workspace());
+  const root = workspace();
+  const h = mount(root);
   const { job } = h.runner.start(asker, { ...home, ask: "Earlier unrelated request" });
   await h.runner.drain();
   h.runner.say(asker, job, "Prepare this manuscript");
@@ -2335,10 +2357,13 @@ test("a late archived draft resumes once at its saved tail with the current requ
   const saved = h.store.appendEvent(job, "deliverable", draft, at);
   const resume = (seq: number) => h.runner.say(asker, job, `/resume ${seq}`);
   expect(() => resume(saved.seq)).toThrow(/changed/);
-  h.store.appendEvent(job, "checkpoint", { seq: 3, bytes: 512, label: "Saved" }, at);
+  const checkpoint = new LocalDiskCheckpointStore(root).save(city, asker, job, "Saved", new Uint8Array(), at);
+  h.store.appendEvent(job, "checkpoint", { seq: checkpoint.seq, bytes: checkpoint.bytes, label: checkpoint.label }, at);
   const tail = h.store.appendEvent(job, "plan", { steps: [] }, at);
   expect(() => resume(tail.seq)).toThrow(/changed/);
-  h.store.updateJob(job, { checkpoints: [{ seq: 3, label: "Saved", bytes: 512, createdAt: at, sha256: "0".repeat(64) }], updatedAt: at });
+  h.store.saveCheckpointState(job, checkpoint.seq, { plan: [], deliverables: [draft], workspaceArchive: false, workspaceSeq: null });
+  h.store.selectWorkspace(job, checkpoint.seq);
+  h.store.updateJob(job, { checkpoints: [checkpoint], updatedAt: at });
   expect(() => resume(stop.seq)).toThrow(/changed/);
   expect(resume(tail.seq)).toMatchObject({ job, state: "queued" });
   expect(() => resume(tail.seq)).toThrow(/changed/);
@@ -2825,6 +2850,7 @@ test.each(["normal", "queued", "live", "late"] as const)(
       return { text: coda };
     });
 
+    if (mode === "late") vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
     if (mode === "late" && h.sandbox.exportWorkspace) {
       const realExport = h.sandbox.exportWorkspace.bind(h.sandbox);
       vi.spyOn(h.sandbox, "exportWorkspace").mockImplementation(async (sessionId, timeoutMs, signal, allowNet) => {
@@ -2889,6 +2915,7 @@ test.each(["queued", "live", "late"] as const)(
       return { text: verifiedCoda };
     });
 
+    if (mode === "late") vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
     if (mode === "late" && h.sandbox.exportWorkspace) {
       const realExport = h.sandbox.exportWorkspace.bind(h.sandbox);
       vi.spyOn(h.sandbox, "exportWorkspace").mockImplementation(async (sessionId, timeoutMs, signal, allowNet) => {

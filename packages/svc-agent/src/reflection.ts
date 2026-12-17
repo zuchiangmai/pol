@@ -3,7 +3,6 @@ import type { DatabaseSync } from "node:sqlite";
 import { asObject } from "@pol/svc-kit";
 import type { PersonalScope } from "./observations.ts";
 import { eligiblePrompt, forgetRequested, forgetSubject, personalFacts } from "./personal-facts.ts";
-import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentJobRow, AgentStore } from "./store.ts";
 import { privateTurn, taskProject } from "./turn-context.ts";
 
@@ -18,7 +17,7 @@ interface Options {
   city: string;
   now: () => number;
   allowed: (owner: string) => boolean;
-  getSandbox: (owner: string) => SandboxBackend | undefined;
+  ready: (owner: string) => boolean;
   complete: (owner: string, bot: string, task: string, content: string, signal: AbortSignal) => Promise<string>;
 }
 type Turn = { job: string; seq: number; text: string };
@@ -107,43 +106,33 @@ function matchesOne(text: string, id: string, previous: readonly { id: string; t
   return targets.size === 1 && targets.has(id);
 }
 
-const organize = `import fs from 'node:fs';
-const read=name=>JSON.parse(fs.readFileSync(name,'utf8'));
-const turns=read("turns.json");
-const previous=read("memory.json");
-const pending=new Map();
-for (const row of turns) pending.set(row.job+":"+row.seq,row);
-const data={previous,turns:[...pending.values()]};
-fs.writeFileSync("review.json",JSON.stringify(data),{mode:0o600});
-process.stdout.write(JSON.stringify(data));`;
-
-const reconcile = `import fs from 'node:fs';
-const {previous,turns}=JSON.parse(fs.readFileSync("review.json","utf8"));
-const changes=JSON.parse(fs.readFileSync("changes.json","utf8"));
-const editable=new Set(previous.filter(row=>!row.edited).map(row=>row.id));
-const entries=new Map();
-const seen=new Set();
-for(const {job,seq} of turns){
- const here=row=>row?.job===job && row.seq===seq;
- const actions=changes.forget.filter(here);
- if(actions.length===1 && editable.has(actions[0].id)){
-  const {id}=actions[0];
-  entries.set(id,{drop:actions[0]});
-  continue;
- }
- for(const fact of changes.facts.filter(here)){
-  const id=fact.replaces;
-  if(id && !editable.has(id))continue;
-  const key=JSON.stringify([job,seq,fact.text]);
-  if(seen.has(key))continue;
-  seen.add(key);
-  entries.set(id||key,{fact});
- }
+function reconcile(turns: readonly Turn[], editable: ReadonlySet<string>, changes: ReturnType<typeof parseReview>) {
+  type Edit = NonNullable<ReturnType<typeof asObject>>;
+  const entries = new Map<string, { fact?: Edit; drop?: Edit }>();
+  const seen = new Set<string>();
+  for (const { job, seq } of turns) {
+    const here = (row: ReturnType<typeof asObject>): row is Edit => row?.job === job && row.seq === seq;
+    const actions = changes.forget.filter(here);
+    const drop = actions.length === 1 ? actions[0] : undefined;
+    if (drop && typeof drop.id === "string" && editable.has(drop.id)) {
+      entries.set(drop.id, { drop });
+      continue;
+    }
+    for (const fact of changes.facts.filter(here)) {
+      const id = fact.replaces;
+      if (id && (typeof id !== "string" || !editable.has(id))) continue;
+      const key = JSON.stringify([job, seq, fact.text]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      entries.set(typeof id === "string" && id ? id : key, { fact });
+    }
+  }
+  const plan = [...entries.values()];
+  return {
+    facts: plan.flatMap((row) => (row.fact ? [row.fact] : [])),
+    forget: plan.flatMap((row) => (row.drop ? [row.drop] : [])),
+  };
 }
-const plan=[...entries.values()];
-const patch={facts:plan.flatMap(row=>row.fact?[row.fact]:[]),forget:plan.flatMap(row=>row.drop?[row.drop]:[])};
-fs.writeFileSync("memory-edits.json",JSON.stringify(patch),{mode:0o600});
-process.stdout.write(JSON.stringify(patch));`;
 
 function parseReview(raw: string) {
   const result = asObject(
@@ -276,8 +265,7 @@ export class ReflectionQueue {
       remove();
       return;
     }
-    const sandbox = opts.getSandbox(owner);
-    if (!sandbox?.stageFiles || !sandbox.closeSession) {
+    if (!opts.ready(owner)) {
       this.db.prepare(`update agent_reflections set ready=? where ${condition}`).run(now + QUIET_MS, ...key);
       return;
     }
@@ -308,52 +296,15 @@ export class ReflectionQueue {
       this.db
         .prepare("insert into agent_review_clock values(?,?,?) on conflict(city,owner) do update set next_at=excluded.next_at")
         .run(city, owner, now + COOLDOWN_MS);
-      await sandbox.stageFiles(
-        sessionId,
-        [
-          { path: "turns.json", bytes: Buffer.from(JSON.stringify(turns)) },
-          { path: "memory.json", bytes: Buffer.from(JSON.stringify(previous)) },
-        ],
-        60_000,
-        signal,
-        false,
-      );
+      const content = JSON.stringify({ previous, turns });
+      if (Buffer.byteLength(content) > MAX_BYTES) throw new Error("Review input too large");
       if (!live()) return;
-      const work = await sandbox.exec({
-        language: "js",
-        code: organize,
-        timeoutMs: 20_000,
-        allowNet: false,
-        sessionId,
-        signal,
-        maxOutputBytes: MAX_BYTES,
-      });
+      const answer = await opts.complete(owner, bot, sessionId, content, signal);
       if (!live()) return;
-      if (work.exitCode !== 0 || work.timedOut || work.stdout.trim() !== JSON.stringify({ previous, turns }))
-        throw new Error("Review workspace unavailable");
-      const answer = await opts.complete(owner, bot, sessionId, work.stdout.trim(), signal);
-      if (!live()) return;
-      const proposal = parseReview(answer);
-      await sandbox.stageFiles(sessionId, [{ path: "changes.json", bytes: Buffer.from(JSON.stringify(proposal)) }], 20_000, signal, false);
-      if (!live()) return;
-      const patch = await sandbox.exec({
-        language: "js",
-        code: reconcile,
-        timeoutMs: 20_000,
-        allowNet: false,
-        sessionId,
-        signal,
-        maxOutputBytes: MAX_BYTES,
-      });
-      if (!live()) return;
-      if (patch.exitCode !== 0 || patch.timedOut) throw new Error("Could not organize memory");
-      const result = parseReview(patch.stdout);
-      for (const kind of ["facts", "forget"] as const) {
-        const offered = new Set(proposal[kind].map((v) => JSON.stringify(v)));
-        if (result[kind].some((v) => !offered.has(JSON.stringify(v)))) throw new Error("Unexpected memory edit");
-      }
+      if (Buffer.byteLength(answer) > MAX_BYTES) throw new Error("Review output too large");
+      const current = new Set(previous.filter((m) => !m.edited).map((m) => m.id));
+      const result = reconcile(turns, current, parseReview(answer));
       this.store.transaction(() => {
-        const current = new Set(previous.filter((m) => !m.edited).map((m) => m.id));
         for (const { job, seq, text } of turns) {
           const facts = personalFacts(
             text,
@@ -386,7 +337,6 @@ export class ReflectionQueue {
           this.db.prepare("delete from agent_reflections where attempts>=3 and city=? and owner=?").run(city, owner);
         });
     } finally {
-      await sandbox.closeSession(sessionId).catch(() => {});
       this.busy = false;
     }
   }

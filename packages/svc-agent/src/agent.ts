@@ -48,6 +48,7 @@ import {
 } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { isArticleOpening } from "./editorial-preferences.ts";
+import { registerPublicReads } from "./host-reads.ts";
 import { describeStop, serviceInterruption } from "./interruption.ts";
 import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
 import { type AgentChatRequest, type AgentCompleter, agentBilling } from "./pi-models.ts";
@@ -209,6 +210,8 @@ export function openAiCompleter(base: string, model: Live<string>, timeoutMs: Li
           ...(req.tools && req.tools.length > 0 ? { tools: req.tools } : {}),
           ...(req.user ? { user: req.user } : {}),
           ...(onDelta ? { onDelta } : {}),
+          ...(req.liveDraft ? { liveDraft: true } : {}),
+          ...(req.onAttempt ? { onAttempt: req.onAttempt } : {}),
         },
         timeoutMs: effectiveTimeoutMs,
         fetcher,
@@ -488,7 +491,13 @@ export function agentProvider(opts: AgentProviderOptions): {
       async state(input, ctx) {
         const direct = await baseKeyCalls.state(input, ctx);
         const preview = previewCodex(opts.getCitySite?.());
-        if (preview && preview.owner === ctx.asker && !ctx.holder && !ctx.cap && !runner.cloudComputerProblem()) {
+        if (
+          preview &&
+          preview.owner === ctx.asker &&
+          !ctx.holder &&
+          !ctx.cap &&
+          (opts.store.workspaceReferences || !runner.cloudComputerProblem())
+        ) {
           return { key: "ok" as const, at: Date.now(), probed: 0, from: "host" as const, provider: preview.provider, model: preview.model };
         }
         if (direct.key !== "missing" || !opts.hub) return direct;
@@ -1219,7 +1228,7 @@ export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
   const storage: Storage = ctx.records.storage;
   const root = storage.root;
-  const store = new AgentStore(agentDbPath(root));
+  const store = new AgentStore(agentDbPath(root), process.env.POL_AGENT_CHECKPOINTS === "upgrade" ? "upgrade" : "preserve");
   const checkpoints = new LocalDiskCheckpointStore(root);
   const log = ctx.logger(name);
 
@@ -1307,7 +1316,8 @@ export function apply(ctx: Context, config: Config): void {
   );
 
   hostSvc = new AgentHostService(ctx);
-  new AgentToolsService(ctx, tools, city);
+  const toolService = new AgentToolsService(ctx, tools, city);
+  registerPublicReads(toolService, storage, city);
 
   const {
     provider: svc,

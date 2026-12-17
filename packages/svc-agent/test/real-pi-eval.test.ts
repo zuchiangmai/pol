@@ -512,6 +512,10 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
       store.close();
       storage.close();
     });
+    vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
+    cleanup.push(() => {
+      vi.unstubAllEnvs();
+    });
     vi.spyOn(retrySandbox, "ensureSession").mockRejectedValueOnce(new Error("sandbox timed out after 40ms"));
     const started = runner.start(ALICE, { ask: "Retry after boot timeout" });
     await runner.drain();
@@ -589,6 +593,21 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
           if (callStep === 2) {
             return { text: "已记住。", model: "google/gemini-4-neon", tokens: 15, cut: false };
           }
+          if (callStep === 4) {
+            return {
+              text: "",
+              model: "google/gemini-4-neon",
+              tokens: 20,
+              cut: false,
+              calls: [
+                {
+                  id: "read-brief",
+                  type: "function",
+                  function: { name: "read", arguments: JSON.stringify({ path: "inputs/brief.txt" }) },
+                },
+              ],
+            };
+          }
           return { text: "第二轮回复。", model: "google/gemini-4-neon", tokens: 15, cut: false };
         },
       },
@@ -630,9 +649,6 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     expect(JSON.stringify(seenRequests[2]?.messages)).toContain("MEMORY.md");
     expect(store.listMemories(CITY, COORD, "city-helper")).toMatchObject([{ topic: "tone", text: "Keep replies concise" }]);
 
-    const workspace = vm.vmDirs.values().next().value?.workspace;
-    expect(workspace).toBeTruthy();
-
     await provider.call(
       "say",
       {
@@ -643,6 +659,9 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
       { asker: COORD, to: CITY },
     );
     await runner.drain();
+    const workspace = vm.vmDirs.values().next().value?.workspace;
+    expect(workspace).toBeTruthy();
+
     if (workspace) {
       expect(existsSync(join(workspace, "inputs/brief.txt"))).toBe(true);
     }

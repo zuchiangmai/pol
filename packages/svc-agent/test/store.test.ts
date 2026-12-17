@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { Storage } from "@pol/host";
 import { expect, test } from "vitest";
 import { AgentStore, agentDbPath } from "../src/store.ts";
@@ -8,6 +9,56 @@ import { AgentStore, agentDbPath } from "../src/store.ts";
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BOB = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+
+test("checkpoint migration preserves old archives and failures and blocks legacy writes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-checkpoints-"));
+  const path = agentDbPath(dir);
+  const legacy = new DatabaseSync(path);
+  try {
+    legacy.exec(
+      "create table agent_checkpoint_states (job_id text, seq integer, snapshot_json text not null, primary key(job_id,seq)) strict",
+    );
+    const sql = "insert or replace into agent_checkpoint_states (job_id, seq, snapshot_json) values (?, ?, ?)";
+    const write = legacy.prepare(sql);
+    write.run("a", 1, JSON.stringify({ workspaceArchive: true }));
+    write.run("a", 2, JSON.stringify({ workspaceArchive: false, workspaceUnavailable: true }));
+    const bridge = new AgentStore(path, "preserve");
+    expect(bridge.workspaceReferences).toBe(false);
+    bridge.saveCheckpointState("c", 1, { plan: [], deliverables: [], workspaceArchive: true });
+    expect(() => bridge.saveCheckpointState("b", 1, { plan: [], deliverables: [], workspaceArchive: false, workspaceSeq: null })).toThrow();
+    bridge.close();
+    write.run("c", 2, JSON.stringify({ workspaceArchive: true }));
+    for (let i = 0; i < 2; i++) {
+      const store = new AgentStore(path, i === 0 ? "upgrade" : "preserve");
+      expect(store.workspaceReferences).toBe(true);
+      expect(store.workspaceVersion("c", 1)).toBe(1);
+      expect(store.workspaceVersion("c", 2)).toBe(2);
+      try {
+        expect(store.workspaceVersion("a", 1)).toBe(1);
+        expect(store.workspaceVersion("a", 2)).toBeUndefined();
+        expect(store.getCheckpointState("a", 2)?.workspaceUnavailable).toBe(true);
+        if (i === 0) {
+          store.saveCheckpointState("a", 3, { plan: [], deliverables: [], workspaceArchive: false, workspaceSeq: 1 });
+          store.saveCheckpointState("b", 1, { plan: [], deliverables: [], workspaceArchive: false, workspaceSeq: null });
+        }
+        expect(store.workspaceVersion("a", 3)).toBe(1);
+        expect(store.workspaceVersion("b", 1)).toBeNull();
+        expect(() => write.run("a", 3, "{}")).toThrow(/snapshot_json/);
+        const restarted = new DatabaseSync(path);
+        try {
+          expect(() => restarted.prepare(sql)).toThrow(/snapshot_json/);
+        } finally {
+          restarted.close();
+        }
+      } finally {
+        store.close();
+      }
+    }
+  } finally {
+    legacy.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("AgentStore coexists in host.sqlite, deduplicates by clientId, isolates owners, and recovers interrupted runs", () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-store-"));

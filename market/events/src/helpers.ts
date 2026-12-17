@@ -6,87 +6,20 @@ import {
   findSpaceConflict as findHoldConflict,
   LIVE_GRACE_MS,
   matchCitySpace,
+  eventZoneOffset as offsetOf,
   type SpaceSlot,
   type SpaceTranslate,
+  scheduledEventPhase,
+  shiftEventDay as shiftDay,
+  eventWall as wall,
+  zonedEventTime as zoned,
+  eventCalendarZone as zoneOf,
 } from "@pol/app-kit";
 import type { Ev, EvCity } from "./model.ts";
 
-export { effectiveSpaceEnd, matchCitySpace };
+export { effectiveSpaceEnd, matchCitySpace, zoneOf };
 
-const HOUR = 3_600_000;
 const DAY_MS = 86_400_000;
-
-interface Wall {
-  readonly y: number;
-  readonly mo: number;
-  readonly d: number;
-  readonly h: number;
-  readonly mi: number;
-  readonly wd: number;
-  readonly key: string;
-}
-
-const fmts = new Map<string, Intl.DateTimeFormat>();
-const fmtOf = (tz: string): Intl.DateTimeFormat => {
-  let f = fmts.get(tz);
-  if (!f) {
-    try {
-      f = new Intl.DateTimeFormat("en-US", {
-        timeZone: tz,
-        hourCycle: "h23",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-    } catch {
-      f = new Intl.DateTimeFormat("en-US", {
-        timeZone: "UTC",
-        hourCycle: "h23",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-    }
-    fmts.set(tz, f);
-  }
-  return f;
-};
-
-function wall(ts: number, tz: string): Wall {
-  const p = Object.fromEntries(
-    fmtOf(tz)
-      .formatToParts(ts)
-      .map((x) => [x.type, x.value]),
-  );
-  const y = Number(p.year);
-  const mo = Number(p.month);
-  const d = Number(p.day);
-  const h = Number(p.hour) % 24;
-  const mi = Number(p.minute);
-  return { y, mo, d, h, mi, wd: new Date(Date.UTC(y, mo - 1, d)).getUTCDay(), key: `${p.year}-${p.month}-${p.day}` };
-}
-
-const offsetOf = (ts: number, tz: string): number => {
-  const w = wall(ts, tz);
-  return Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi) - Math.floor(ts / 60_000) * 60_000;
-};
-
-function zoned(value: string, tz: string): number {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value || "");
-  if (!m) return Number.NaN;
-  const guess = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
-  const before = offsetOf(guess - 36 * HOUR, tz);
-  const after = offsetOf(guess + 36 * HOUR, tz);
-  const fits = [...new Set([guess - before, guess - after])].filter((ts) => {
-    const w = wall(ts, tz);
-    return Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi) === guess;
-  });
-  return fits.length ? Math.min(...fits) : guess - before;
-}
 
 const two = (n: number): string => String(n).padStart(2, "0");
 
@@ -102,33 +35,11 @@ export function gmt(ts: number, tz: string): string {
   return `GMT${o < 0 ? "-" : "+"}${h}${m ? `:${two(m)}` : ""}`;
 }
 
-function shiftDay(day: string, days: number): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
-  if (!m) return day;
-  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days)).toISOString().slice(0, 10);
-}
-
-const plus = (key: string, days: number): string => new Date(Date.parse(`${key}T12:00Z`) + days * 24 * HOUR).toISOString().slice(0, 10);
-
-export function zoneOf(list: readonly { readonly tz: string }[], fallback: string): string {
-  const n = new Map<string, number>();
-  for (const e of list) if (e.tz) n.set(e.tz, (n.get(e.tz) || 0) + 1);
-  let best = fallback;
-  let most = 0;
-  for (const [tz, k] of n) {
-    if (k > most) {
-      best = tz;
-      most = k;
-    }
-  }
-  return best;
-}
-
 export function groupOf(start: number, now: number, tz: string, ws: number): "today" | "week" | "later" {
   const today = wall(now, tz);
   const key = wall(start, tz).key;
   if (key <= today.key) return "today";
-  return key < plus(today.key, (ws - today.wd + 7) % 7 || 7) ? "week" : "later";
+  return key < shiftDay(today.key, (ws - today.wd + 7) % 7 || 7) ? "week" : "later";
 }
 
 const listed = (e: Ev): boolean => e.review === "" || e.review === "ok";
@@ -154,9 +65,7 @@ export function phaseOf(e: Ev, now: number): "cancelled" | "ended" | "past" | "l
   }
   if (e.state === "live" && now > Math.max(endOf(e), e.stateAt || 0) + LIVE_GRACE_MS) return "past";
   if (e.state === "live") return e.state;
-  if (now > endOf(e)) return "past";
-  if (now >= e.start) return "due";
-  return "upcoming";
+  return scheduledEventPhase(e.start, endOf(e), now);
 }
 
 export const isOver = (e: Ev, now: number): boolean => {

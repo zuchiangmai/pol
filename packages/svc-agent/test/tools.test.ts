@@ -12,6 +12,7 @@ import { expect, test, vi } from "vitest";
 import { AgentToolsService, agentMeter, agentProvider, Config, summarizeCityServices } from "../src/agent.ts";
 import { BOT_SKILL_DIR, botSkill } from "../src/bot-skills.ts";
 import { editorialInstructions, editorialSkills } from "../src/editorial-skills.ts";
+import { registerPublicReads } from "../src/host-reads.ts";
 import { bridgePolToolsToDurable } from "../src/pi-extensions.ts";
 import { type ClassifiedRecordScope, classifyRecordScope, type RecordScopeInput } from "../src/record-scope.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
@@ -54,7 +55,8 @@ async function putRecord(
   key: string,
   body: ValueMap,
   at: number,
-): Promise<void> {
+  prev: ReturnType<typeof recordCid>[] = [],
+) {
   const signer = secretKeySigner(randomSecretKey());
   const bytes = encode(body);
   const bCid = bodyCid(body);
@@ -65,7 +67,7 @@ async function putRecord(
       type,
       key,
       at,
-      prev: [],
+      prev,
       body: bCid,
     },
     signer,
@@ -76,6 +78,7 @@ async function putRecord(
     storage.catalog.add(cid, headerBytes, header, false);
     storage.catalog.putBody(by, bCid, bytes);
   }, at);
+  return cid;
 }
 
 function makeFullHarness(
@@ -84,6 +87,7 @@ function makeFullHarness(
   opts?: {
     readonly sandbox?: Partial<ExeDevSandboxOptions>;
     readonly piBinDir?: string;
+    readonly withoutComputer?: boolean;
     readonly services?: Services;
   },
 ) {
@@ -103,7 +107,7 @@ function makeFullHarness(
   const tools = new ToolRegistry(
     createBuiltinTools({
       storage,
-      getSandbox: () => sandbox,
+      getSandbox: () => (opts?.withoutComputer ? undefined : sandbox),
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
       listServices: (asker) => summarizeCityServices(opts?.services, CITY, asker),
     }),
@@ -120,7 +124,7 @@ function makeFullHarness(
     keys,
     completer,
     meter,
-    getSandbox: () => sandbox,
+    getSandbox: () => (opts?.withoutComputer ? undefined : sandbox),
     getPublicGateUrl: opts?.piBinDir ? () => undefined : vm.getPublicGateUrl,
     is: (asker, who) => who === "anyone" || asker === ALICE || asker === BOB,
     now: () => 10_000,
@@ -172,7 +176,7 @@ const BOT_TOOLS = ["personal_memory", "routine_save", "handoff_to_bot"];
 function writeToolHarness(...writes: Array<{ readonly path: string; readonly content: string }>) {
   const requests: AgentChatRequest[] = [];
   const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-city-skills-")), (req) => {
-    const item = writes[requests.length];
+    const item = writes.shift();
     requests.push(req);
     const result = { model: "mock-model", tokens: 20, cut: false };
     if (!item) return { ...result, text: "Done." };
@@ -188,7 +192,7 @@ function writeToolHarness(...writes: Array<{ readonly path: string; readonly con
       ],
     };
   });
-  return { ...h, requests };
+  return { ...h, requests, writes };
 }
 
 test("the article brief controls presentation without changing the shared skills or emitting manuscript shells", () => {
@@ -257,8 +261,12 @@ test("an eligible custom personal bot can read the shared editorial skills and s
     await h.runner.drain();
     expect(JSON.stringify(h.requests.at(-1)?.messages[0])).not.toContain(template.steps[0]);
     const workspaces = [...h.vm.vmDirs.values()];
-    expect(workspaces).toHaveLength(2);
-    for (const vm of workspaces) expect(readFileSync(join(vm.workspace, customPath), "utf8")).toEqual(copyText);
+    expect(workspaces).toHaveLength(1);
+    h.writes.push({ path: "check.txt", content: "check" });
+    await h.provider.call("start", { ask: "Write check.txt", bot, owner: ALICE, plugins: ["archive"] }, user);
+    await h.runner.drain();
+    expect(h.vm.vmDirs.size).toBe(2);
+    for (const vm of h.vm.vmDirs.values()) expect(readFileSync(join(vm.workspace, customPath), "utf8")).toEqual(copyText);
     expect(h.store.listMemories(CITY, CITY, bot)).toEqual([]);
     expect(h.store.listMemories(CITY, CITY, "pol")).toEqual([]);
     expect(h.store.listRoutines(CITY, CITY, bot)).toEqual([]);
@@ -301,7 +309,7 @@ test.each([
 ])(
   "private writing without Archive access gets only style guidance in $owner / $plugins / $uses",
   async (scope) => {
-    const h = writeToolHarness();
+    const h = writeToolHarness({ path: "check.txt", content: "check" });
     try {
       await h.provider.call("start", { ask: "Inspect workspace.", bot: "content", ...scope }, { asker: ALICE, to: CITY });
       await h.runner.drain();
@@ -493,9 +501,17 @@ test("public reads pass only the granted app scope and keep incomplete sync and 
   expect(requests[0]?.env).toEqual({
     POL_MCP_REQUEST: JSON.stringify({ scope: { apps: ["events"], site: citySite }, params: { name: "pol.call", arguments: args } }),
   });
+  const prepareComputer = vi.fn(async () => {});
+  const legacy = { ...ctx, allowedPlugins: ["archive"], hostReads: [], computerAvailable: true, prepareComputer };
+  await call.execute({ tool: "archive.list" }, legacy);
+  expect(prepareComputer).toHaveBeenCalledTimes(1);
+  expect(requests).toHaveLength(2);
+  await expect(call.execute(args, legacy)).resolves.toMatchObject({ ok: false });
+  expect(requests).toHaveLength(2);
 });
 
-test("Pi runs compact MCP in the job VM and rechecks the installed CLI and read grants on reuse", async () => {
+test("Pi runs compact MCP in the job VM and rechecks the installed CLI and read grants on reuse in compatibility mode", async () => {
+  vi.stubEnv("POL_AGENT_PUBLIC_READS", "0");
   const dir = mkdtempSync(join(tmpdir(), "pol-mcp-"));
   const repo = join(import.meta.dirname, "../../..");
   symlinkSync(join(repo, "deploy/agent-vm/bin/pol-mcp-read"), join(dir, "pol-mcp-read"));
@@ -569,10 +585,17 @@ test("Pi runs compact MCP in the job VM and rechecks the installed CLI and read 
     expect(h.vm.createdVms).toHaveLength(1);
     const none = await run([]);
     expect(JSON.stringify(none[0]?.tools)).not.toMatch(/"pol_(apps|describe|call)"/);
+    vi.stubEnv("POL_AGENT_PUBLIC_READS", "1");
+    const legacy = await run(["archive"], ["apps", {}], ["describe", { app: "archive" }], ["call", { tool: "archive.list" }]);
+    expect(output(legacy[1])).toContain("Legacy CLI");
+    expect(output(legacy[2])).toContain("schema_unavailable");
+    expect(output(legacy[3])).toContain('"ok":true');
+    vi.stubEnv("POL_AGENT_PUBLIC_READS", "0");
     writeFileSync(cli, "#!/bin/sh\nexit 0\n");
     const empty = await run(["archive"], ["apps", {}]);
     expect(output(empty[1])).toMatch(/CLI.+unavailable/);
   } finally {
+    vi.unstubAllEnvs();
     for (const { tmp } of h.vm.vmDirs.values()) {
       execFileSync(join(dir, "pol-mcp-read"), ["--stop"], { env: { PATH: process.env.PATH, HOME: tmp } });
     }
@@ -1181,6 +1204,7 @@ test("finished pi job keeps its cloud computer alive briefly for follow-ups, the
     { sandbox: { sessionIdleTtlMs: 60 } },
   );
 
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   try {
     const started = await h.provider.call("start", { ask: "Write hello.txt" }, { asker: ALICE, to: CITY });
     await h.runner.drain();
@@ -1192,9 +1216,15 @@ test("finished pi job keeps its cloud computer alive briefly for follow-ups, the
     const workspace = h.vm.vmDirs.get(h.vm.createdVms[0] ?? "")?.workspace ?? "";
     expect(readFileSync(join(workspace, "hello.txt"), "utf8")).toBe("hi\n");
 
-    await new Promise((r) => setTimeout(r, 120));
-    expect(h.vm.removedVms).toEqual([h.vm.createdVms[0]]);
+    const release = `rm ${h.vm.createdVms[0]}`;
+    await vi.advanceTimersByTimeAsync(59);
+    expect(h.vm.rawCommands).not.toContain(release);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.vm.rawCommands).toContain(release);
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(h.vm.removedVms).toEqual([h.vm.createdVms[0]]));
   } finally {
+    vi.useRealTimers();
     await h.cleanup();
   }
 });
@@ -1531,3 +1561,205 @@ test("a personal bot cannot claim a new site is ready after skipping the designe
     await h.cleanup();
   }
 });
+
+test("compact Events host reads use signed city records without a VM and deny stale grants", async () => {
+  const root = new Context();
+  const dir = mkdtempSync(join(tmpdir(), "pol-public-read-"));
+  const storage = new Storage(dir);
+  const getSandbox = vi.fn(() => undefined);
+  const registry = new ToolRegistry(createBuiltinTools({ getSandbox, sandboxTimeoutMs: 1000, storage }));
+  const service = new AgentToolsService(root, registry, CITY);
+  try {
+    const now = storage.now();
+    const membership = { who: ALICE, kind: "resident", ok: true };
+    const request = await putRecord(storage, ALICE, CITY, "city/role", "join", membership, now - 4000);
+    await putRecord(storage, CITY, CITY, "city/role", "alice", membership, now - 3000, [request]);
+    const base = { title: "Public talk", place: "Hall", start: now + 100, end: now + 200, about: "Details", checkinCode: "private-token" };
+    for (const [key, extra] of Object.entries({
+      public: { scope: "public" },
+      classic: {},
+      polis: { scope: "polis" },
+      hidden: { scope: "link" },
+      deleted: { state: "removed" },
+      cancel: { state: "cancelled" },
+      series: { kind: "season" },
+    })) {
+      await putRecord(storage, ALICE, CITY, "ev/event", key, { ...base, ...extra }, now - 1000);
+    }
+    await putRecord(storage, BOB, CITY, "ev/event", "pending", base, now - 1000);
+    await putRecord(storage, ALICE, BOB, "ev/event", "outside", base, now - 1000);
+    registerPublicReads(service, storage, CITY);
+    const ctx = {
+      city: CITY,
+      owner: ALICE,
+      asker: ALICE,
+      jobId: "offline",
+      signal: new AbortController().signal,
+      allowedPlugins: ["events"],
+      allowedTools: new Set(["apps", "describe", "call"]),
+      hostReads: registry.publicReads(),
+      is: () => true,
+      computerAvailable: false,
+    };
+    const run = (name: string, input: Record<string, unknown>, override: Partial<typeof ctx> = {}) =>
+      registry.get(name)?.execute(input, { ...ctx, ...override });
+    expect(registry.list().map((t) => t.name)).not.toContain("events_list");
+    expect(await run("apps", {})).toMatchObject({ ok: true, data: { apps: [{ app: "events", commands: ["list", "show"] }] } });
+    expect(JSON.stringify(await run("describe", { app: "events", command: "list" }))).toContain("events.list");
+    const query = { tool: "events.list", arguments: { from: now, until: now + 1000 } };
+    const response = await run("call", query);
+    expect(response).toMatchObject({
+      ok: true,
+      data: { total: 2, items: [{ id: `${ALICE}~classic` }, { id: `${ALICE}~public` }] },
+      sync: { settled: true },
+    });
+    expect(JSON.stringify(response)).not.toContain("private-token");
+    expect(await run("call", { tool: "events.show", arguments: { event: "cancel" } })).toMatchObject({
+      ok: true,
+      data: { state: "cancelled" },
+    });
+    expect(await run("get_record", { by: ALICE, type: "ev/event", key: "hidden" })).toMatchObject({ found: false });
+    expect(JSON.stringify(await run("search_records", { type: "ev/event" }))).not.toContain("private-token");
+    const legacy = { ...ctx, owner: BOB, asker: BOB, allowedPlugins: [], allowedTools: new Set(["get_record", "search_records"]) };
+    const { hostReads: _unused, ...legacyReads } = legacy;
+    expect(await registry.get("get_record")?.execute({ by: ALICE, type: "ev/event", key: "hidden" }, legacyReads)).toMatchObject({
+      found: false,
+    });
+    expect(JSON.stringify(await registry.get("search_records")?.execute({ type: "ev/event" }, legacyReads))).not.toContain("private-token");
+    expect(await run("call", { tool: "events.list", arguments: { tab: "mine" } })).toMatchObject({
+      ok: false,
+      error: { code: "needs_approval" },
+    });
+    for (const arguments_ of [{ asker: BOB }, { city: BOB }])
+      expect(await run("call", { tool: "events.list", arguments: arguments_ })).toMatchObject({ ok: false, error: { code: "invalid" } });
+    for (const change of [{ city: BOB }, { is: () => false }, { allowedPlugins: ["archive"] }]) {
+      expect(await run("call", query, change)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    }
+    const old = storage.existing(ALICE)?.atPath("ev/event", "public")[0];
+    if (!old) throw Error("Missing event");
+    await putRecord(storage, ALICE, CITY, "ev/event", "public", { ...base, scope: "link" }, now, [old.cid]);
+    expect(await run("call", query)).toMatchObject({ ok: true, data: { total: 1 } });
+    await root.fiber.dispose();
+    expect(await run("call", query)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(getSandbox).not.toHaveBeenCalled();
+  } finally {
+    await root.fiber.dispose();
+    storage.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test.each([true, false])("Pi answers a public week query on Host Storage without VM calls, computer absent=%s", async (withoutComputer) => {
+  const root = new Context();
+  const dir = mkdtempSync(join(tmpdir(), "pol-week-agent-"));
+  const requests: AgentChatRequest[] = [];
+  const calls: [string, object][] = [
+    ["apps", {}],
+    ["describe", { app: "events", command: "list" }],
+    ["call", { tool: "events.list", arguments: { from: 100_000, until: 200_000, tab: "city" } }],
+  ];
+  const h = makeFullHarness(
+    dir,
+    (req) => {
+      requests.push(req);
+      const next = calls.shift();
+      return next
+        ? {
+            ...complete,
+            text: "",
+            calls: [
+              {
+                id: `public-${requests.length}`,
+                type: "function",
+                function: { name: `pol_${next[0]}`, arguments: JSON.stringify(next[1]) },
+              },
+            ],
+          }
+        : complete;
+    },
+    { withoutComputer },
+  );
+  try {
+    registerPublicReads(new AgentToolsService(root, h.tools, CITY), h.storage, CITY);
+    const admission = { who: ALICE, kind: "resident", ok: true };
+    const joinRef = await putRecord(h.storage, ALICE, CITY, "city/role", "join", admission, 1000);
+    await putRecord(h.storage, CITY, CITY, "city/role", "member", admission, 2000, [joinRef]);
+    await putRecord(
+      h.storage,
+      ALICE,
+      CITY,
+      "ev/event",
+      "demo",
+      { title: "Open workshop", place: "Hall", start: 100_000, end: 150_000, about: "Details" },
+      3000,
+    );
+    const { job } = await h.provider.call(
+      "start",
+      { ask: "Which public events are on this week?", bot: "week", owner: ALICE, plugins: ["events"], uses: ["records"] },
+      calendarCaller,
+    );
+    await h.runner.drain();
+    expect(h.store.getJob(String(job))?.state).toBe("done");
+    const results = requests.map((req) => req.messages.filter((m) => m.role === "tool").at(-1)?.content);
+    expect(results[1]).toContain('"app":"events"');
+    expect(results[2]).toContain('"name":"events.list"');
+    expect(results[3]).toContain("Open workshop");
+    expect(results[3]).toContain("/events/");
+    expect(h.vm.createdVms).toHaveLength(0);
+  } finally {
+    await root.fiber.dispose();
+    await h.cleanup();
+  }
+});
+
+test("public Events cache reuses only the public projection and invalidates on the next event", async () => {
+  const root = new Context();
+  const dir = mkdtempSync(join(tmpdir(), "pol-events-size-"));
+  const storage = new Storage(dir);
+  const registry = new ToolRegistry(createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000, storage }));
+  const service = new AgentToolsService(root, registry, CITY);
+  try {
+    registerPublicReads(service, storage, CITY);
+    const ctx = {
+      city: CITY,
+      owner: ALICE,
+      asker: ALICE,
+      jobId: "bench",
+      signal: new AbortController().signal,
+      allowedPlugins: ["events"],
+      allowedTools: new Set(["apps", "describe", "call"]),
+      hostReads: registry.publicReads(),
+      is: () => true,
+      computerAvailable: false,
+    };
+    const grant = { who: ALICE, kind: "resident", ok: true };
+    const request = await putRecord(storage, ALICE, CITY, "city/role", "join", grant, 1000);
+    await putRecord(storage, CITY, CITY, "city/role", "member", grant, 2000, [request]);
+    const run = () => registry.get("call")?.execute({ tool: "events.list", arguments: { from: 10000, until: 20000, limit: 10 } }, ctx);
+    let count = 0;
+    for (const target of [500, 1000]) {
+      while (count < target) {
+        const start = 10000 + count;
+        await putRecord(
+          storage,
+          ALICE,
+          CITY,
+          "ev/event",
+          `entry-${count}`,
+          { title: `Talk ${count}`, start, end: start + 100, place: "Hall", about: "Details" },
+          3000 + count++,
+        );
+      }
+      const response = await run();
+      expect(response).toMatchObject({ ok: true, data: { total: target } });
+      const spy = vi.spyOn(storage, "holders");
+      expect(await run()).toMatchObject({ ok: true, data: { total: target } });
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    }
+  } finally {
+    await root.fiber.dispose();
+    storage.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30000);

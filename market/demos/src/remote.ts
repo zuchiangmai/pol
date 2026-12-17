@@ -77,6 +77,7 @@ interface RemoteAgentListedJob {
 }
 
 export function mergeRemoteTaskSnapshot(params: {
+  readonly timing?: DemosTaskDetail["timing"];
   readonly jobId: string;
   readonly remote: RemoteAgentGetPayload;
   readonly existing?: DemosTaskDetail | undefined;
@@ -124,9 +125,7 @@ export function mergeRemoteTaskSnapshot(params: {
   const resolvedError =
     remote.state === "failed" ? (remote.error ?? extractErrorEventText(events)) : remote.state === "queued" ? remote.error : undefined;
   const liveDraft =
-    typeof remote.draftText === "string" && remote.draftText.length > 0 && (remote.state === "running" || remote.state === "queued")
-      ? remote.draftText
-      : undefined;
+    typeof remote.draftText === "string" && remote.draftText.trim() && remote.state === "running" ? remote.draftText : undefined;
   const pollMs = remote.pollMs !== undefined ? Number(remote.pollMs) : undefined;
   const tainted = remote.tainted === true || existing?.tainted === true;
   const stopReason = typeof remote.stopReason === "string" && remote.stopReason.trim() ? remote.stopReason.trim() : undefined;
@@ -134,6 +133,7 @@ export function mergeRemoteTaskSnapshot(params: {
 
   return {
     job: jobId,
+    ...(params.timing ? { timing: params.timing } : {}),
     bot,
     owner,
     scope,

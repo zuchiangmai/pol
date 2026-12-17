@@ -37,6 +37,14 @@ test.each(["done", "failed"])("a preview Garden turn protects its portrait while
     model: "gpt-6.3-astra",
     provider: "Codex",
     async complete() {
+      if (!vm.createdVms.length)
+        return {
+          model: preview.previewResponseModel,
+          tokens: 10,
+          cut: false,
+          text: "",
+          calls: [{ id: "inspect", type: "function", function: { name: "ls", arguments: "{}" } }],
+        };
       const dirs = vm.vmDirs.get(vm.createdVms[0] ?? "");
       if (!dirs) throw Error("No staged workspace");
       const path = join(dirs.workspace, "inputs", "portrait.webp");

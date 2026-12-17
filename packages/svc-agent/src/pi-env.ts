@@ -33,6 +33,7 @@ export const WORKSPACE_ROOT = "/workspace";
 
 export interface SandboxExecutionEnvOptions {
   readonly sandbox: SandboxBackend;
+  readonly signal?: AbortSignal;
   readonly sessionId: string;
   readonly cwd?: string;
   readonly defaultTimeoutMs?: number | (() => number);
@@ -688,10 +689,64 @@ try {
 }
 `;
 
+export function deferredExecutionEnv(sessionId: string, connect: () => Promise<ExecutionEnv>): ExecutionEnv {
+  let opened: Promise<ExecutionEnv> | undefined;
+  let remote: ExecutionEnv | undefined;
+  let cwd = WORKSPACE_ROOT;
+  const open = () =>
+    (opened ??= connect().then((env) => {
+      remote = env;
+      env.cwd = cwd;
+      return env;
+    }));
+  return {
+    id: `pol-sandbox:${sessionId}`,
+    get cwd() {
+      return remote?.cwd ?? cwd;
+    },
+    set cwd(next: string) {
+      if (remote) remote.cwd = next;
+      else {
+        const path = normalizeWorkspacePath(cwd, next);
+        if (path.ok) cwd = path.value.virtualPath;
+      }
+    },
+    absolutePath: async (...args) => (await open()).absolutePath(...args),
+    joinPath: async (...args) => (await open()).joinPath(...args),
+    readTextFile: async (...args) => (await open()).readTextFile(...args),
+    openTextLineReader: async (...args) => (await open()).openTextLineReader(...args),
+    readTextLines: async (...args) => (await open()).readTextLines(...args),
+    readBinaryFile: async (...args) => (await open()).readBinaryFile(...args),
+    openBinaryReader: async (...args) => (await open()).openBinaryReader(...args),
+    writeFile: async (...args) => (await open()).writeFile(...args),
+    appendFile: async (...args) => (await open()).appendFile(...args),
+    truncateFile: async (...args) => (await open()).truncateFile(...args),
+    flushFile: async (...args) => (await open()).flushFile(...args),
+    flushDir: async (...args) => (await open()).flushDir(...args),
+    renameFile: async (...args) => (await open()).renameFile(...args),
+    fileInfo: async (...args) => (await open()).fileInfo(...args),
+    listDir: async (...args) => (await open()).listDir(...args),
+    openDirReader: async (...args) => (await open()).openDirReader(...args),
+    watch: async (...args) => (await open()).watch(...args),
+    canonicalPath: async (...args) => (await open()).canonicalPath(...args),
+    exists: async (...args) => (await open()).exists(...args),
+    createDir: async (...args) => (await open()).createDir(...args),
+    remove: async (...args) => (await open()).remove(...args),
+    createTempDir: async (...args) => (await open()).createTempDir(...args),
+    createTempFile: async (...args) => (await open()).createTempFile(...args),
+    exec: async (...args) => (await open()).exec(...args),
+    async cleanup(context) {
+      const env = await opened?.catch(() => undefined);
+      await env?.cleanup(context);
+    },
+  };
+}
+
 export async function openSandboxExecutionEnv(options: SandboxExecutionEnvOptions): Promise<ExecutionEnv> {
   if (options.sandbox.openExecutionEnv) {
     return options.sandbox.openExecutionEnv({
       sessionId: options.sessionId,
+      ...(options.signal ? { signal: options.signal } : {}),
       timeoutMs: readTimeoutMs(options.defaultTimeoutMs),
       ...(options.allowNet ? { allowNet: options.allowNet() } : {}),
       ...(options.shellEnv ? { shellEnv: options.shellEnv } : {}),

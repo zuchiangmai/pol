@@ -26,10 +26,11 @@ import {
   type Meter,
   type ModelUsage,
   type RoutedChatMessage,
+  type RoutedChatRequest,
   readMeterNumber,
 } from "@pol/svc-kit";
 
-export interface AgentChatRequest {
+export interface AgentChatRequest extends Pick<RoutedChatRequest, "liveDraft" | "onAttempt"> {
   readonly messages: readonly RoutedChatMessage[];
   readonly slot: AiSlot;
   readonly maxTokens: number;

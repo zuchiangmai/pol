@@ -743,9 +743,13 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   }
 
   const liveDraft = detail.draftText?.trim();
-  if (!draftingRecap && liveDraft && (detail.state === "running" || detail.state === "queued")) {
+  if (!draftingRecap && liveDraft && detail.state === "running") {
     const lastAssistant = [...turns].reverse().find((t): t is DemosAssistantTurn => t.kind === "assistant");
-    if (!lastAssistant || lastAssistant.text !== liveDraft) {
+    if (
+      !lastAssistant ||
+      lastAssistant.text !== liveDraft ||
+      lastAssistant.seq < (turns.findLast((turn) => turn.kind === "user")?.seq ?? 0)
+    ) {
       turns.push({
         id: `assistant-stream-${detail.job}`,
         kind: "assistant",

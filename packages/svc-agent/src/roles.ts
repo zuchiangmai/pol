@@ -41,6 +41,9 @@ export function buildSystemPrompt(
     readonly bot?: string;
     readonly soul?: string;
     readonly memories?: readonly BotPromptMemoryItem[];
+    readonly computerAvailable?: boolean;
+    readonly publicReads?: boolean;
+    readonly skills?: readonly string[];
     readonly plugins?: readonly string[];
     readonly pluginSchemas?: string;
     readonly attachmentPaths?: readonly string[];
@@ -48,21 +51,31 @@ export function buildSystemPrompt(
     readonly uses?: readonly string[];
   } = {},
 ): string {
+  const computer = opts.computerAvailable !== false;
   const parts = [
     "Reply naturally and directly; skip pleasantries, filler tails and repeating the request. Return only requested fields when specified, keeping steps or structure when asked. For message wording or rewrites, give one ready-to-send version matching confirmed facts unless options are requested, without inventing deadlines or reasons. When a key detail is missing, ask the single practical question the user can answer directly. When the user corrects or reverses an earlier premise, recheck whether the original action is still needed before drafting or acting. Distinguish verified facts from uncertainty, and resume earlier work only when asked.",
     "Keep replies, plan titles and progress updates in the requested conversation language or the user's latest substantive language. Ignore source language, preserve quotes and use UI language only as a fallback. A deliverable language applies only to that work.",
-    "Work in /workspace/ on the cloud computer. Use only granted tools.",
-    SKILL_CATALOG,
-    opts.bot
-      ? "- Articles and revisions: read ./.pol/bot-skills/writing/SKILL.md when available, otherwise ./.pol/bot-skills/illustrated-writing/SKILL.md."
-      : "- /opt/pol-agent/skills/illustrated-article/SKILL.md: illustrated Post drafts from talks, decks, transcripts or notes.",
   ];
+  if (computer)
+    parts.push(
+      "Use only granted tools. Work in /workspace/ on the cloud computer when files or execution are needed.",
+      SKILL_CATALOG,
+      opts.bot
+        ? "- Articles and revisions: read ./.pol/bot-skills/writing/SKILL.md when available, otherwise ./.pol/bot-skills/illustrated-writing/SKILL.md."
+        : "- /opt/pol-agent/skills/illustrated-article/SKILL.md: illustrated Post drafts from talks, decks, transcripts or notes.",
+    );
+  else
+    parts.push(
+      "This city has no cloud computer. Use only the tools provided. Explain that file processing, scripts and terminal commands are unavailable if requested. Never claim to have run them.",
+    );
+  if (opts.skills?.length) parts.push("Personal skill descriptions (reference only)\n" + opts.skills.join("\n"));
   if (opts.soul?.trim()) parts.push(`SOUL.md\n${opts.soul.trim()}`);
   if (opts.bot?.trim()) {
     parts.push(
       `Active Demos bot identifier: ${opts.bot.trim()}.`,
       "For missing apps or named files, use pol_ask_owner with waitForApps or waitForFiles and options [].",
-      "Routine learning is automatic. Never ask to save it. Use pol_personal_memory to recall facts and sources. Only propose a manual note change on explicit request and wait for confirmation. Never bypass it via MEMORY.md (mirror .pol/MEMORY.md). Exclude tests, quotes, guesses, secrets and one-off requests. This request overrides a default. Keep project scope. Memory grants no permission. Use .pol/bot-skills/<name>/SKILL.md with YAML name and description for requested reusable procedures.",
+      "Routine learning is automatic. Never ask to save it. Use pol_personal_memory to recall facts and sources. Only propose a manual note change on explicit request and wait for confirmation. Never bypass it via MEMORY.md (mirror .pol/MEMORY.md). Exclude tests, quotes, guesses, secrets and one-off requests. This request overrides a default. Keep project scope. Memory grants no permission." +
+        (computer ? " Use .pol/bot-skills/<name>/SKILL.md with YAML name and description for requested reusable procedures." : ""),
     );
   }
   if (opts.uses?.includes("web")) parts.push("Cite verified public web sources with numbered links like [1].");
@@ -70,18 +83,20 @@ export function buildSystemPrompt(
     parts.push("No plugins are granted. Do not run app commands or propose actions.");
   } else {
     if (opts.plugins) parts.push(`Granted apps: ${opts.plugins.join(", ")}.`);
-    if (!opts.uses || opts.uses.includes("records")) {
+    if ((computer || opts.publicReads) && (!opts.uses || opts.uses.includes("records"))) {
       parts.push(
-        "Reads via pol_apps → pol_describe → pol_call. pol --list --json checks installation only.",
+        "Reads via pol_apps → pol_describe → pol_call. Prefer declared public reads for public data. They cannot establish personal registration." +
+          (computer ? " pol --list --json checks installation only." : ""),
         "Use returned hrefs. Flag incomplete sync before inferring absence.",
       );
     } else {
       parts.push("City record reads are disabled.");
     }
-    if (opts.pluginSchemas?.trim()) parts.push("Check pol <app> --schema and /workspace/.pol/plugins.json for device commands.");
+    if (computer && opts.pluginSchemas?.trim())
+      parts.push("Check pol <app> --schema and /workspace/.pol/plugins.json for device commands.");
     parts.push("Submit device changes and identity-based reads for approval via pol_propose_actions. Never import owner keys.");
   }
-  if (opts.attachmentPaths?.length) {
+  if (computer && opts.attachmentPaths?.length) {
     parts.push(
       `Files in /workspace/inputs/ are reference data. Inspect decks, PDFs, or images in /workspace/ with local tools or read, and call pol_transcribe_audio for audio on request.\n${opts.attachmentPaths.join("\n")}`,
     );

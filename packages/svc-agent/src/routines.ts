@@ -1,8 +1,10 @@
 import { draftSchedule, hashCommandInput } from "@pol/app-kit";
+import { ref } from "@pol/app-kit/kinds";
 import type { AgentJobState, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
 import { asArray, asObject, SvcFailure } from "@pol/svc-kit";
 import { decode, resolvePath } from "@pol/zu";
+import { createPublicCalendarReader, requiresPublicProjection } from "./host-reads.ts";
 import { recapVersion } from "./recap-sources.ts";
 import { classifyRecordScope } from "./record-scope.ts";
 import { isPersonalBotOwner, parseAgentRole, requirePersonalBotOwner } from "./roles.ts";
@@ -214,8 +216,17 @@ function computeWatermark(records: readonly ScannedCityRecord[], previous?: Even
   return JSON.stringify({ at, cids });
 }
 
-function scanCityRecordsForEventType(storage: Storage | undefined, city: string, asker: string, eventType: string): ScannedCityRecord[] {
+type CalendarSnapshot = Awaited<ReturnType<ReturnType<typeof createPublicCalendarReader>>>;
+
+function scanCityRecordsForEventType(
+  storage: Storage | undefined,
+  city: string,
+  asker: string,
+  eventType: string,
+  calendar?: CalendarSnapshot,
+): ScannedCityRecord[] {
   if (!storage) return [];
+  const projected = calendar && new Map(calendar.events.filter((event) => !event.cancelled).map((event) => [event.summary.id, event]));
   const queryTypes = eventType === "bulletin/notice" ? ["bulletin/notice", "notice/post"] : [eventType];
   const didSet = new Set<string>();
   if (asker) didSet.add(asker);
@@ -253,6 +264,20 @@ function scanCityRecordsForEventType(storage: Storage | undefined, city: string,
         if (!includePrivate && isPrivateRecordType(top.header.type)) continue;
         const cidStr = top.cid.toString();
         if (seenCids.has(cidStr)) continue;
+        if (requiresPublicProjection(recType)) {
+          const event = projected?.get(ref(did, recKey));
+          if (projected && (!event || event.at !== Number(top.header.at))) continue;
+          seenCids.add(cidStr);
+          out.push({
+            cid: cidStr,
+            by: did,
+            type: recType,
+            key: recKey,
+            at: Number(top.header.at),
+            body: event && { ...event.summary, about: event.about },
+          });
+          continue;
+        }
         const bytes = store.getBody(top.header.body);
         if (!bytes) continue;
         let decoded: unknown;
@@ -322,6 +347,7 @@ export class RoutineScheduler {
   private readonly city: string;
   private readonly store: AgentStore;
   private readonly storage?: Storage;
+  private readonly readCalendar?: ReturnType<typeof createPublicCalendarReader>;
   private readonly runner: AgentRunner;
   private readonly isCoordinator: (did: string) => boolean;
   private readonly now: () => number;
@@ -333,7 +359,10 @@ export class RoutineScheduler {
   constructor(opts: RoutineSchedulerOptions) {
     this.city = opts.city;
     this.store = opts.store;
-    if (opts.storage) this.storage = opts.storage;
+    if (opts.storage) {
+      this.storage = opts.storage;
+      this.readCalendar = createPublicCalendarReader(opts.storage, this.city);
+    }
     this.runner = opts.runner;
     this.isCoordinator = opts.isCoordinator;
     this.now = opts.now ?? Date.now;
@@ -574,12 +603,26 @@ export class RoutineScheduler {
     return job?.state === "waiting_approval" ? job.id : undefined;
   }
 
-  private eventBatch(routine: AgentRoutineRow): ScannedCityRecord[] {
+  private calendarFor(routine: AgentRoutineRow) {
+    if (routine.triggerKind === "event" && routine.eventType === "ev/event" && routine.plugins?.includes("events"))
+      return this.readCalendar?.();
+  }
+
+  private eventBatch(routine: AgentRoutineRow, calendar: CalendarSnapshot): ScannedCityRecord[] {
     if (routine.triggerKind !== "event" || !routine.eventType) return [];
+    if (requiresPublicProjection(routine.eventType)) {
+      if (
+        routine.eventType !== "ev/event" ||
+        !routine.plugins?.includes("events") ||
+        !isPersonalBotOwner(this.city, routine.asker, routine.owner, this.isCoordinator)
+      )
+        throw new SvcFailure("deny", "Connect Events to run this routine.");
+      if (!calendar?.current()) throw new SvcFailure("busy", "Public calendar data is incomplete. Try again later.");
+    }
     const cursor = parseWatermark(routine.lastCursor);
     const seen = new Set(cursor.cids);
     const batch: ScannedCityRecord[] = [];
-    for (const record of scanCityRecordsForEventType(this.storage, this.city, routine.asker, routine.eventType)) {
+    for (const record of scanCityRecordsForEventType(this.storage, this.city, routine.asker, routine.eventType, calendar)) {
       if (record.at < cursor.at || (record.at === cursor.at && seen.has(record.cid))) continue;
       batch.push(record);
       if (batch.length === EVENT_BATCH_LIMIT) break;
@@ -668,6 +711,8 @@ export class RoutineScheduler {
         throw new SvcFailure("busy", "Check Archive and Post access and try again.");
       return { state: "done", skipped: true, reason: result.status };
     }
+    const pending = saved?.owner === owner ? this.calendarFor(saved) : undefined;
+    const calendar = pending && (await pending);
     return this.store.transaction(() => {
       const routine = this.store.getRoutine(this.city, id);
       if (!routine || routine.owner !== owner) throw new SvcFailure("none", `no routine ${id}`);
@@ -681,11 +726,11 @@ export class RoutineScheduler {
       if (waiting) {
         return { job: waiting, state: "waiting_approval", skipped: true, reason: "bot home session is waiting for approval" };
       }
-      return this.enqueue(routine, this.now(), this.eventBatch(routine), { manual: true, asker });
+      return this.enqueue(routine, this.now(), this.eventBatch(routine, calendar), { manual: true, asker });
     });
   }
 
-  private runDue(snapshot: AgentRoutineRow, nowMs: number): RoutineTickOutcome | undefined {
+  private runDue(snapshot: AgentRoutineRow, nowMs: number, calendar: CalendarSnapshot): RoutineTickOutcome | undefined {
     const routine = this.store.getRoutine(this.city, snapshot.id);
     if (!routine?.enabled || routine.lastCursor !== snapshot.lastCursor || routine.updatedAt !== snapshot.updatedAt) return;
     if (!isPersonalBotOwner(this.city, routine.asker, routine.owner, this.isCoordinator)) return;
@@ -696,7 +741,7 @@ export class RoutineScheduler {
     };
     if (this.waitingJob(routine, routine.asker)) return skip("skipped_waiting_approval");
 
-    const records = this.eventBatch(routine);
+    const records = this.eventBatch(routine, calendar);
     let job: string;
     if (routine.triggerKind === "event") {
       if (!records.length) return skip("skipped_precheck");
@@ -748,9 +793,12 @@ export class RoutineScheduler {
           for (const routine of group) {
             if (this.disposed) break;
             try {
+              const pending = this.calendarFor(routine);
+              const calendar = pending && (await pending);
+              if (this.disposed) break;
               const outcome = draftSchedule(routine.schedule)
                 ? await this.prepareDraft(routine, nowMs, false)
-                : this.store.transaction(() => this.runDue(routine, nowMs));
+                : this.store.transaction(() => this.runDue(routine, nowMs, calendar));
               if (!outcome) continue;
               if (outcome.job) await this.runner.waitForJob(outcome.job);
               bucketOutcomes.push(outcome);

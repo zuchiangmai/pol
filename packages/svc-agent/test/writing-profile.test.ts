@@ -57,6 +57,7 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
               message: {
                 content: "",
                 tool_calls: [
+                  { id: "read", type: "function", function: { name: "read", arguments: JSON.stringify({ path: "inputs/talk.md" }) } },
                   {
                     id: "try_art",
                     type: "function",

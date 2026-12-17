@@ -2928,9 +2928,18 @@ test("waiting status is a single noninteractive line that clears when work stops
 
 test("optimistically renders user bubble and clears input before start/say resolves, restores draft on error, and keeps awaitingVerification reply visible", async () => {
   await applyLanguages(["en"]);
+  const measurements = vi.spyOn(performance, "measure");
+  const stage = (name: string) => measurements.mock.calls.find(([key]) => key === `pol:agent:${name}`)?.[1];
   let releaseStart: (() => void) | undefined;
   let rejectSay: ((err: Error) => void) | undefined;
   let phase: "running_verify" | "done" = "running_verify";
+  let finalCursor: number | undefined;
+  const firstBatch = [
+    { seq: 1, kind: "user", at: NOW - 2, data: '{"text":"Last week"}' },
+    { seq: 2, kind: "done", at: NOW - 1, data: "{}" },
+    { seq: 3, kind: "user", at: NOW, data: '{"text":"Draft today’s schedule"}' },
+    { seq: 4, kind: "steer", at: NOW + 1, data: '{"text":"Keep it brief"}' },
+  ];
 
   const device = start(demosApp, {
     me: "did:zu:bob",
@@ -2939,7 +2948,7 @@ test("optimistically renders user bubble and clears input before start/say resol
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: async (call) => {
+      agent: async (call, args) => {
         if (call === "state") return { key: "ok" };
         if (call === "botsStatus") return { bots: [] };
         if (call === "memoryList") return { memories: [] };
@@ -2952,6 +2961,10 @@ test("optimistically renders user bubble and clears input before start/say resol
           return { job: "dm_opt_1", state: "running", bot: "pol", owner: "did:zu:bob", role: "general" };
         }
         if (call === "say") {
+          if (args.text === "Add times") {
+            phase = "done";
+            return { job: "dm_opt_1", state: "running" };
+          }
           return await new Promise<never>((_resolve, reject) => {
             rejectSay = reject;
           });
@@ -2971,9 +2984,9 @@ test("optimistically renders user bubble and clears input before start/say resol
               checkpoints: [],
               deliverables: [],
               events: [
-                { seq: 1, kind: "user", at: NOW, data: '{"text":"Draft today’s schedule"}' },
+                ...firstBatch,
                 {
-                  seq: 2,
+                  seq: 5,
                   kind: "assistant",
                   at: NOW + 5,
                   data: JSON.stringify({ text: "Today’s schedule is ready.", awaitingVerification: true }),
@@ -2981,6 +2994,7 @@ test("optimistically renders user bubble and clears input before start/say resol
               ],
             };
           }
+          finalCursor = Number(args.after);
           return {
             job: "dm_opt_1",
             bot: "pol",
@@ -2990,13 +3004,14 @@ test("optimistically renders user bubble and clears input before start/say resol
             ask: "Draft today’s schedule",
             steps: 2,
             tokens: 90,
-            text: "Today’s schedule is ready.",
+            text: "It starts at noon.",
             plan: [],
             checkpoints: [],
             deliverables: [],
             events: [
-              { seq: 1, kind: "user", at: NOW, data: '{"text":"Draft today’s schedule"}' },
-              { seq: 2, kind: "assistant", at: NOW + 5, data: '{"text":"Today’s schedule is ready."}' },
+              { seq: 6, kind: "steer", at: NOW + 6, data: '{"text":"Add times"}' },
+              { seq: 7, kind: "assistant", at: NOW + 7, data: '{"text":"It starts at noon."}' },
+              { seq: 8, kind: "done", at: NOW + 8, data: "{}" },
             ],
           };
         }
@@ -3029,15 +3044,27 @@ test("optimistically renders user bubble and clears input before start/say resol
   expect(box.querySelector(".dm-user-pill")?.textContent).toContain("Draft today’s schedule");
   expect(releaseStart).toBeDefined();
 
+  expect(stage("frame")).toBeUndefined();
   releaseStart?.();
   await vi.waitFor(() => expect(box.textContent).toContain("Today’s schedule is ready."));
   expect(box.querySelector(".dm-thinking-row")).toBeNull();
   expect(box.textContent).not.toContain("Thinking carefully");
 
-  phase = "done";
-  await model.commands.open.run({ job: "dm_opt_1" });
+  await vi.waitFor(() => expect(stage("frame")).toMatchObject({ detail: { turn: expect.stringMatching(/^[a-f0-9]{16}$/) } }));
+  const timing = model.sources.state.getSnapshot().active?.timing;
+  expect(timing?.seq).toBe(3);
+  expect(stage("frame")).toMatchObject({ detail: { turn: timing?.turn, streaming: true } });
+  expect(JSON.stringify(stage("frame"))).not.toMatch(/bob|schedule|dm_opt_1/);
+  expect(stage("end")).toBeUndefined();
+  await typeRequest(box, "Add times");
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.state).toBe("done"));
 
+  expect(finalCursor).toBe(5);
+  expect(model.sources.state.getSnapshot().active?.timing?.seq).toBe(3);
+  await vi.waitFor(() => expect(stage("end")).toMatchObject({ detail: { turn: timing?.turn, outcome: "done" } }));
+  expect(measurements.mock.calls.filter(([name]) => name === "pol:agent:frame")).toHaveLength(1);
+  measurements.mockRestore();
   await typeRequest(box, "Add lunch details");
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 

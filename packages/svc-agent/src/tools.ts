@@ -43,6 +43,7 @@ import {
   transcribeHostAudio,
 } from "./deck-audio.ts";
 import { type GardenTurn, gardenDesign, reviewGarden } from "./garden-direction.ts";
+import { requiresPublicProjection } from "./host-reads.ts";
 import { AgentInterruption } from "./interruption.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
 import { checkSlide, type RecapDeck } from "./recap-deck.ts";
@@ -139,7 +140,17 @@ export type SearchWebFn = (query: string, opts?: SearchPublicWebOptions) => Prom
 export const MAX_WEB_CALLS_PER_RUN = 12;
 const MAX_TRACKED_WEB_RUNS = 4_096;
 
+export function needsComputer(name: string): boolean {
+  return ["garden_design", "event_materials", "draw_illustration", "transcribe_audio"].includes(name);
+}
+
 export interface ToolRunContext {
+  readonly hostReads?: readonly PluginAgentTool[];
+  readonly pluginSchemas?: string;
+  readonly computerAvailable?: boolean;
+  readonly prepareComputer?: () => Promise<void>;
+  readonly assertToolAllowed?: (name: string) => void;
+  readonly currentTool?: string;
   readonly garden?: GardenTurn;
   readonly recapDeck?: RecapDeck;
   readonly billing?: AiBilling | undefined;
@@ -558,6 +569,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     scriptBody: string,
     maxOutputOverride?: number,
   ): Promise<unknown> => {
+    await ctx.prepareComputer?.();
+    ctx.signal.throwIfAborted();
+    if (ctx.currentTool) ctx.assertToolAllowed?.(ctx.currentTool);
     const backend = opts.getSandbox();
     if (!backend) throw new Error("sandbox backend is not configured");
     const timeoutMs = readLive(opts.sandboxTimeoutMs);
@@ -596,6 +610,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   };
 
   const stageBinaryToWorkspace = async (ctx: ToolRunContext, relPath: string, bytes: Uint8Array): Promise<void> => {
+    await ctx.prepareComputer?.();
+    ctx.signal.throwIfAborted();
+    if (ctx.currentTool) ctx.assertToolAllowed?.(ctx.currentTool);
     const backend = opts.getSandbox();
     if (!backend) return;
     const timeoutMs = readLive(opts.sandboxTimeoutMs);
@@ -765,6 +782,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           ...(includePrivate ? { includePrivate: true } : { to: ctx.city, includePrivate: false }),
         });
         for (const row of rows) {
+          if (requiresPublicProjection(row.header.type)) continue;
           if (!includePrivate && isPrivateRecordType(row.header.type)) continue;
           if (row.header.to !== undefined && row.header.to !== ctx.city) continue;
           keySet.add(`${row.header.type}\u0000${row.header.key}`);
@@ -848,6 +866,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const type = typeof input.type === "string" ? input.type.trim() : "";
       const key = typeof input.key === "string" ? input.key.trim() : "";
       if (!by || !type || !key) return { found: false, error: "by, type, and key are required" };
+      if (requiresPublicProjection(type)) return { found: false, error: "Use pol_call for public app data." };
       if (isPrivateRecordType(type) && by !== ctx.asker) {
         return { found: false, error: "private records belong to their writer" };
       }
@@ -1259,6 +1278,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
               const b64 = typeof readOut?.b64 === "string" ? readOut.b64 : "";
               bytes = new Uint8Array(Buffer.from(b64, "base64"));
             } catch (sandboxErr) {
+              ctx.signal.throwIfAborted();
+              ctx.assertToolAllowed?.("deliver_draft");
               const stagedFallback = activeAttachments.readFile(ctx.jobId, relPath);
               if (!stagedFallback) throw sandboxErr;
               if (stagedFallback.byteLength > MAX_PROMOTED_BLOB_BYTES) {
@@ -2251,6 +2272,10 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const hasCustomWeb = Boolean(opts.searchWeb || opts.readWebPage);
   for (const tool of builtinTools) {
+    if (needsComputer(tool.name) || tool.name === "deliver_draft") {
+      const execute = tool.execute.bind(tool);
+      tool.execute = (input, ctx) => execute(input, { ...ctx, currentTool: tool.name });
+    }
     builtinBindings.set(tool, { attachments, hasCustomWeb });
   }
 
@@ -2294,9 +2319,14 @@ export class ToolRegistry {
     };
   }
 
+  publicReads(): PluginAgentTool[] {
+    return [...this.tools.values()].filter((tool): tool is PluginAgentTool => tool instanceof PluginAgentTool && tool.publicRead);
+  }
+
   capture(access?: AgentToolAccess): ReadonlyMap<string, AgentTool> {
     const snapshot = new Map<string, AgentTool>();
     for (const [name, tool] of this.tools) {
+      if (tool instanceof PluginAgentTool && tool.publicRead) continue;
       if (access?.allowedTools && !access.allowedTools.has(name)) continue;
       if (tool instanceof PluginAgentTool ? access && tool.allows(access) : this.builtins.has(name)) snapshot.set(name, tool);
     }
@@ -2310,7 +2340,8 @@ export class ToolRegistry {
   list(includeBot = false): AgentTool[] {
     const out: AgentTool[] = [];
     for (const tool of this.tools.values()) {
-      if (!includeBot && tool.requiresBot === true) continue;
+      if (tool instanceof PluginAgentTool && tool.publicRead) continue;
+      if (!includeBot && "requiresBot" in tool && tool.requiresBot === true) continue;
       out.push(tool);
     }
     return out;

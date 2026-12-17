@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asArray, asObject } from "@pol/svc-kit";
 
@@ -14,10 +14,18 @@ export interface CheckpointRecord {
 export const DEFAULT_CHECKPOINT_KEEP_COUNT = 6;
 
 export interface CheckpointStore {
+  verified?(city: string, ownerDid: string, jobId: string, seq: number): boolean;
   save(city: string, ownerDid: string, jobId: string, label: string, bytes: Uint8Array, now?: number): CheckpointRecord;
   load(city: string, ownerDid: string, jobId: string, seq: number): Uint8Array | undefined;
   list(city: string, ownerDid: string, jobId: string): readonly CheckpointRecord[];
-  prune(city: string, ownerDid: string, jobId: string, keepCount?: number, protectedSeq?: number): readonly CheckpointRecord[];
+  prune(
+    city: string,
+    ownerDid: string,
+    jobId: string,
+    keepCount?: number,
+    protectedSeq?: number,
+    references?: ReadonlyMap<number, number>,
+  ): readonly CheckpointRecord[];
   deleteJob(city: string, ownerDid: string, jobId: string): void;
 }
 
@@ -25,6 +33,7 @@ function selectKeptCheckpoints(
   existing: readonly CheckpointRecord[],
   keepCount = DEFAULT_CHECKPOINT_KEEP_COUNT,
   protectedSeq?: number,
+  references?: ReadonlyMap<number, number>,
 ): CheckpointRecord[] {
   const cap = Math.max(1, Math.trunc(keepCount));
   const sorted = [...existing].sort((a, b) => a.seq - b.seq);
@@ -35,9 +44,19 @@ function selectKeptCheckpoints(
   if (protectedSeq !== undefined && sorted.some((r) => r.seq === protectedSeq)) {
     keptSeqs.add(protectedSeq);
   }
+  for (const seq of keptSeqs) {
+    const ref = references?.get(seq);
+    if (ref !== undefined) keptSeqs.add(ref);
+  }
   for (let i = sorted.length - 1; i >= 0 && keptSeqs.size < cap; i--) {
     const item = sorted[i];
-    if (item) keptSeqs.add(item.seq);
+    if (!item || keptSeqs.has(item.seq)) continue;
+    const ref = references?.get(item.seq);
+    if (ref !== undefined && !keptSeqs.has(ref)) {
+      if (keptSeqs.size + 2 > cap) continue;
+      keptSeqs.add(ref);
+    }
+    keptSeqs.add(item.seq);
   }
   return sorted.filter((r) => keptSeqs.has(r.seq));
 }
@@ -92,6 +111,26 @@ function parseCheckpointRecord(raw: unknown): CheckpointRecord | undefined {
 
 export class LocalDiskCheckpointStore implements CheckpointStore {
   private readonly baseDir: string;
+  private readonly verifiedFiles = new Map<string, string>();
+
+  private fingerprint(path: string, entry: CheckpointRecord): string | undefined {
+    const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
+    return stat && stat.size === BigInt(entry.bytes) ? `${stat.ino}/${stat.ctimeNs}/${entry.sha256}` : undefined;
+  }
+
+  private remember(path: string, entry: CheckpointRecord): void {
+    const key = this.fingerprint(path, entry);
+    if (!key) return;
+    if (this.verifiedFiles.size >= 512) this.verifiedFiles.clear();
+    this.verifiedFiles.set(path, key);
+  }
+
+  verified(city: string, ownerDid: string, jobId: string, seq: number): boolean {
+    const dir = this.jobDir(city, ownerDid, jobId);
+    const entry = this.readManifest(dir).find((record) => record.seq === seq);
+    const path = join(dir, `${seq}.tar.zst`);
+    return !!entry && this.verifiedFiles.has(path) && this.verifiedFiles.get(path) === this.fingerprint(path, entry);
+  }
 
   constructor(root: string) {
     this.baseDir = join(root, "agent-checkpoints");
@@ -152,7 +191,10 @@ export class LocalDiskCheckpointStore implements CheckpointStore {
       sha256: sha256Hex(bytes),
     };
     const archivePath = join(dir, `${seq}.tar.zst`);
-    this.writeAtomic(archivePath, bytes);
+    if (bytes.byteLength) {
+      this.writeAtomic(archivePath, bytes);
+      this.remember(archivePath, record);
+    }
     const nextManifest = [...existing, record];
     this.writeAtomic(join(dir, "manifest.json"), `${JSON.stringify({ v: 1, checkpoints: nextManifest }, null, 2)}\n`);
     return record;
@@ -164,6 +206,7 @@ export class LocalDiskCheckpointStore implements CheckpointStore {
     const existing = this.readManifest(dir);
     const entry = existing.find((item) => item.seq === seq);
     if (!entry) return undefined;
+    if (entry.bytes === 0 && entry.sha256 === sha256Hex(new Uint8Array())) return new Uint8Array();
     const archivePath = join(dir, `${seq}.tar.zst`);
     if (!existsSync(archivePath)) {
       throw new Error(`checkpoint ${seq} archive is missing on disk`);
@@ -172,6 +215,7 @@ export class LocalDiskCheckpointStore implements CheckpointStore {
     if (buf.byteLength !== entry.bytes || sha256Hex(buf) !== entry.sha256) {
       throw new Error(`checkpoint ${seq} SHA-256 integrity check failed`);
     }
+    this.remember(archivePath, entry);
     return new Uint8Array(buf);
   }
 
@@ -186,11 +230,12 @@ export class LocalDiskCheckpointStore implements CheckpointStore {
     jobId: string,
     keepCount = DEFAULT_CHECKPOINT_KEEP_COUNT,
     protectedSeq?: number,
+    references?: ReadonlyMap<number, number>,
   ): readonly CheckpointRecord[] {
     const dir = this.jobDir(city, ownerDid, jobId);
     if (!existsSync(dir)) return [];
     const existing = this.readManifest(dir);
-    const kept = selectKeptCheckpoints(existing, keepCount, protectedSeq);
+    const kept = selectKeptCheckpoints(existing, keepCount, protectedSeq, references);
     if (kept.length === existing.length) return existing;
     const keptSet = new Set(kept.map((item) => item.seq));
     this.writeAtomic(join(dir, "manifest.json"), `${JSON.stringify({ v: 1, checkpoints: kept }, null, 2)}\n`);
@@ -254,6 +299,7 @@ export class MemoryCheckpointStore implements CheckpointStore {
     jobId: string,
     keepCount = DEFAULT_CHECKPOINT_KEEP_COUNT,
     protectedSeq?: number,
+    references?: ReadonlyMap<number, number>,
   ): readonly CheckpointRecord[] {
     const key = this.keyOf(city, ownerDid, jobId);
     const list = this.jobs.get(key) ?? [];
@@ -261,6 +307,7 @@ export class MemoryCheckpointStore implements CheckpointStore {
       list.map((item) => item.record),
       keepCount,
       protectedSeq,
+      references,
     );
     if (kept.length === list.length) return kept;
     const keptSet = new Set(kept.map((item) => item.seq));

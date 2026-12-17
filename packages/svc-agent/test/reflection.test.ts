@@ -8,7 +8,6 @@ import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import type { AgentChatRequest } from "../src/pi-models.ts";
 import { personalContext } from "../src/reflection.ts";
 import { AgentStore } from "../src/store.ts";
-import { createPiVm } from "../src/testing.ts";
 import { ToolRegistry } from "../src/tools.ts";
 
 const city = "test-city",
@@ -23,14 +22,9 @@ afterEach(() => {
 function setup() {
   const root = mkdtempSync(join(tmpdir(), "pol-reflect-"));
   const db = join(root, "store.db");
-  const vm = createPiVm(join(root, "vm"));
-  const sandbox = vm.sandbox();
   let store = new AgentStore(db);
   let now = 1000;
   let allowed = true;
-  const stage = vi.spyOn(sandbox, "stageFiles");
-  const run = sandbox.exec.bind(sandbox);
-  const exec = vi.spyOn(sandbox, "exec");
   const complete = vi.fn(async (_owner: string, _bot: string, _task: string, content: string) => {
     const { turns } = JSON.parse(content);
     return JSON.stringify({ facts: turns.map((item: Record<string, unknown>) => ({ ...item, kind: "goal" })), forget: [] });
@@ -44,7 +38,7 @@ function setup() {
   const tick = async (ms = 61_000) => {
     now += ms;
     await store.reflections.tick(
-      { city, now: () => now, allowed: () => allowed, getSandbox: () => sandbox, complete },
+      { city, now: () => now, allowed: () => allowed, ready: () => true, complete },
       new AbortController().signal,
     );
   };
@@ -58,13 +52,8 @@ function setup() {
       return store;
     },
     add,
-    sandbox,
-    stage,
-    exec,
-    run,
     complete,
     tick,
-    vm,
     revoke() {
       allowed = false;
     },
@@ -75,7 +64,7 @@ function setup() {
   };
 }
 
-test("review resumes without a client, uses an isolated sandbox once, and recalls only on the matching private scope", async () => {
+test("review resumes without a client, needs no computer, and recalls only on the matching private scope", async () => {
   const f = setup();
   const job = f.add();
   await f.tick(1000);
@@ -83,11 +72,6 @@ test("review resumes without a client, uses an isolated sandbox once, and recall
   f.restart();
   await f.tick();
   expect(f.complete).toHaveBeenCalledOnce();
-  expect(f.stage).toHaveBeenCalled();
-  expect(f.stage.mock.calls.every((c) => c[4] === false)).toBe(true);
-  expect(f.exec.mock.calls.every(([req]) => req.allowNet === false)).toBe(true);
-  expect(f.vm.createdVms).toHaveLength(1);
-  expect(f.vm.removedVms).toHaveLength(1);
   expect(personalContext(f.store, job)).toContain(ask);
   expect(personalContext(f.store, { ...job, bot: "other" })).toBe("");
   expect(personalContext(f.store, { ...job, clientId: "dmp_" + "a".repeat(24) + "_" + "b".repeat(64) })).toBe("");
@@ -102,7 +86,7 @@ test("review resumes without a client, uses an isolated sandbox once, and recall
   expect(f.complete).toHaveBeenCalledOnce();
 }, 20000);
 
-test("do not send credentials, delegated requests or paused changes to a review VM", async () => {
+test("do not send credentials, delegated requests or paused changes for review", async () => {
   const f = setup();
   f.add("My password is abcd.");
   const job = f.store.createJob({
@@ -118,11 +102,11 @@ test("do not send credentials, delegated requests or paused changes to a review 
   }).job;
   f.store.reflections.enqueue(job, 1, 1);
   await f.tick();
-  expect(f.stage).not.toHaveBeenCalled();
+  expect(f.complete).not.toHaveBeenCalled();
   f.add();
   f.revoke();
   await f.tick();
-  expect(f.stage).not.toHaveBeenCalled();
+  expect(f.complete).not.toHaveBeenCalled();
 });
 
 test("stale model replies cannot change an owner's edit or resurrect a removed fact", async () => {
@@ -139,7 +123,6 @@ test("stale model replies cannot change an owner's edit or resurrect a removed f
   await f.tick(1_000_000);
   expect(f.complete).toHaveBeenCalledTimes(2);
   expect(f.store.observations.list(scope)).toEqual([]);
-  expect(f.vm.removedVms).toHaveLength(2);
 }, 20000);
 test("a late retry after a manual change must not restore old context", async () => {
   const f = setup();
@@ -204,18 +187,17 @@ test("a first pause drops older queued sources, even after resume", async () => 
   book.revision = "a".repeat(32);
   save(rev);
   await f.tick();
-  expect(f.stage).not.toHaveBeenCalled();
+  expect(f.complete).not.toHaveBeenCalled();
 });
 
-test("empty, failed, and malformed reviews are bounded and always close their workspace", async () => {
+test("empty, failed, and malformed reviews are bounded", async () => {
   const f = setup();
   await f.tick();
-  expect(f.stage).not.toHaveBeenCalled();
+  expect(f.complete).not.toHaveBeenCalled();
   f.add();
   f.complete.mockResolvedValue("not json");
   for (let i = 0; i < 5; i++) await f.tick(1_000_000);
   expect(f.complete).toHaveBeenCalledTimes(3);
-  expect(f.vm.removedVms).toHaveLength(3);
   expect(f.store.observations.list(scope)).toEqual([]);
 }, 20000);
 
@@ -255,6 +237,7 @@ test("review checks the owner's budget before launch and before inference, then 
     expect(req.tools).toBeUndefined();
     return { text: await f.complete(owner, bot, "task", req.messages.at(-1)!.content), tokens: 12, model: "test", cut: false };
   });
+  const getSandbox = vi.fn(() => undefined);
   const { runner, provider } = agentProvider({
     city,
     config,
@@ -263,7 +246,7 @@ test("review checks the owner's budget before launch and before inference, then 
     tools: new ToolRegistry(),
     keys: new KeyState("local"),
     completer: { provider: "local", model: "test", chat },
-    getSandbox: () => f.sandbox,
+    getSandbox,
     is: () => true,
     now: () => now,
   });
@@ -276,7 +259,7 @@ test("review checks the owner's budget before launch and before inference, then 
   f.add();
   for (let i = 0; i < 4; i++) await tick();
   expect(check).toHaveBeenCalledTimes(4);
-  expect(f.stage).not.toHaveBeenCalled();
+  expect(f.complete).not.toHaveBeenCalled();
   permitted = true;
   await tick();
   expect(chat).toHaveBeenCalledOnce();
@@ -293,14 +276,12 @@ test("review checks the owner's budget before launch and before inference, then 
     await expect(provider.call("memory-delete", { bot, id }, caller)).rejects.toMatchObject({ word: "deny" });
   }
   f.add("I prefer a written agenda.");
-  const original = f.run;
-  f.exec.mockImplementationOnce(async (...args) => {
+  check.mockImplementationOnce(() => {
     permitted = false;
-    return original(...args);
   });
   await tick();
   expect(chat).toHaveBeenCalledOnce();
-  expect(f.vm.removedVms).toHaveLength(2);
+  expect(getSandbox).not.toHaveBeenCalled();
   expect((await provider.call("memory-save", { bot, id, text: "I prefer books." }, direct)).memory).toMatchObject({ origin: "owner" });
   expect((await provider.call("memory-delete", { bot, id }, direct)).deleted).toBe(true);
 }, 20000);

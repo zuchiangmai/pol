@@ -85,7 +85,12 @@ export function chatAttempt(options: {
   req: RoutedChatRequest;
   body: Record<string, unknown>;
   send: (body: Record<string, unknown>) => Promise<Response>;
-  parse: (res: Response, answer: Record<string, unknown> | undefined, report: StreamUsage) => Promise<RoutedChatAnswer>;
+  parse: (
+    res: Response,
+    answer: Record<string, unknown> | undefined,
+    report: StreamUsage,
+    req: RoutedChatRequest,
+  ) => Promise<RoutedChatAnswer>;
   compatibility?: boolean;
 }): Promise<RoutedChatAnswer> {
   const { provider, label, model, req, body, send, parse } = options;
@@ -108,7 +113,7 @@ export function chatAttempt(options: {
       try {
         if (!res.ok || !streaming) data = asObject(await providerJson(label, res));
         if (!receipt && typeof data?.id === "string") receipt = data.id;
-        const answer = await parse(res, data, report);
+        const answer = await parse(res, data, report, req);
         receipt ??= report.id;
         return billing && answer.usage ? { ...answer, usage: freeze(answer.usage) } : answer;
       } catch (e) {

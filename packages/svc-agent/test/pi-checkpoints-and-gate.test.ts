@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { description } from "@pol/contract/svc/agent";
@@ -124,6 +124,34 @@ test("LocalDiskCheckpointStore persists atomic .tar.zst archives + manifest.json
     expect(ckpts.list(CITY, ALICE, "ag_job_1")).toEqual([]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("metadata checkpoints keep every referenced file version and recheck modified archives", () => {
+  const root = mkdtempSync(join(tmpdir(), "pol-ckpt-refs-"));
+  try {
+    const disk = new LocalDiskCheckpointStore(root);
+    const key = ["city", "owner", "job"] as const;
+    disk.save(...key, "Initial", Buffer.from("first"));
+    disk.save(...key, "Edit", new Uint8Array());
+    disk.save(...key, "Write", Buffer.from("second"));
+    disk.save(...key, "Chat", new Uint8Array());
+    disk.save(...key, "Another chat", new Uint8Array());
+    const dir = join(root, "agent-checkpoints", ...key);
+    expect(existsSync(join(dir, "5.tar.zst"))).toBe(false);
+    const refs = new Map([
+      [2, 1],
+      [4, 3],
+      [5, 3],
+    ]);
+    expect(disk.prune(...key, 5, 5, refs).map((item) => item.seq)).toEqual([1, 2, 3, 4, 5]);
+    expect(disk.prune(...key, 3, 5, refs).map((item) => item.seq)).toEqual([3, 4, 5]);
+    expect(disk.verified(...key, 3)).toBe(true);
+    writeFileSync(join(dir, "3.tar.zst"), "spoilt");
+    expect(disk.verified(...key, 3)).toBe(false);
+    expect(() => disk.load(...key, 3)).toThrow(/integrity/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

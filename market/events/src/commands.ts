@@ -10,9 +10,11 @@ import {
   creatorMatches,
   defineCommands,
   eventCredits,
+  eventIdentity,
   FORM_FIELD_KINDS,
   FORM_SCOPES,
   type NextStepResolver,
+  paginateEventItems,
   recordSlug,
   resolveCityDid,
   resolvePersonSlug,
@@ -347,10 +349,7 @@ function serializeCounts(counts: AttendanceCounts) {
 function serializeSummary(e: Ev, codes: ReadonlyMap<string, string>, now: number, snap: EventsSnap) {
   return {
     ...(snap.city && ofCity(e, snap.city) ? eventByline(e) : {}),
-    id: e.id,
-    code: codes.get(e.id) ?? shortCodeOfId(e.id, codes),
-    slug: recordSlug(e.id, e.title, codes),
-    href: `/events/${recordSlug(e.id, e.title, codes)}`,
+    ...eventIdentity(e.id, e.title, codes),
     title: e.title,
     start: e.start,
     ...(e.end !== null ? { end: e.end } : {}),
@@ -597,36 +596,6 @@ type RetOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
 };
 
-function paginateEventItems<T>(
-  all: readonly T[],
-  limit: number | undefined,
-  cursor: string | undefined,
-  keyOf?: (item: T) => string,
-): { readonly items: readonly T[]; readonly nextCursor?: string } {
-  const trimmed = cursor?.trim() ?? "";
-  let start = 0;
-  if (trimmed !== "") {
-    const matched = keyOf ? all.findIndex((item) => keyOf(item) === trimmed) : -1;
-    if (matched >= 0) {
-      start = matched + 1;
-    } else {
-      const match = /^(?:offset:)?(\d+)$/.exec(trimmed);
-      start = match ? Math.min(all.length, Number.parseInt(match[1] ?? "0", 10)) : all.length;
-    }
-  }
-  if (limit === undefined && trimmed === "") {
-    return { items: all };
-  }
-  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : all.length;
-  const page = cap === 0 ? [] : all.slice(start, start + cap);
-  if (cap === 0 || start + page.length >= all.length) {
-    return { items: page };
-  }
-  const last = page.at(-1);
-  const lastKey = last !== undefined && keyOf ? keyOf(last) : "";
-  return { items: page, nextCursor: lastKey !== "" ? lastKey : String(start + page.length) };
-}
-
 export function eventsCommands(ops: EventsCommandOps) {
   const guard = async <T>(nextStep: string, fn: () => Promise<ActionOutcome<T>>): Promise<ActionOutcome<T>> => {
     try {
@@ -781,10 +750,7 @@ export function eventsCommands(ops: EventsCommandOps) {
           return {
             ok: true,
             data: {
-              id: e.id,
-              code: codes.get(e.id) ?? shortCodeOfId(e.id, codes),
-              slug: recordSlug(e.id, e.title, codes),
-              href: `/events/${recordSlug(e.id, e.title, codes)}`,
+              ...eventIdentity(e.id, e.title, codes),
               view,
               ...(view.access.canView ? eventByline(e) : {}),
               hostFaces: facePage.items,

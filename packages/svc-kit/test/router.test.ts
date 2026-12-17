@@ -1202,6 +1202,99 @@ describe("automatic agent model selection", () => {
     });
   });
 
+  function stream(...chunks: string[]) {
+    return new Response(chunks.map((chunk) => `data: ${chunk}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+  }
+  const first = '{"choices":[{"delta":{"content":"Hello"}}]}';
+  const lost = '{"error":{"message":"stream lost","code":502}}';
+
+  test("live drafts publish each chunk of the primary before completion even with backups configured", async () => {
+    const events: string[] = [];
+    const hub = routed(async () => stream(first, '{"choices":[{"delta":{"content":" there"}}]}', "[DONE]"));
+    const answer = await hub.chat({
+      messages,
+      turnRoutes: new Map(),
+      liveDraft: true,
+      onAttempt: (phase) => events.push(phase),
+      onDelta: (text) => events.push(text),
+    });
+    expect(answer.text).toBe("Hello there");
+    expect(events).toEqual(["start", "headers", "body", "Hello", " there", "success"]);
+  });
+
+  test("reasoning, whitespace and errors before a visible draft can fall back cleanly", async () => {
+    const events: string[] = [];
+    let calls = 0;
+    const hub = routed(async () =>
+      ++calls === 1 ? stream('{"choices":[{"delta":{"content":"  ","reasoning_content":"hidden"}}]}', lost) : success(),
+    );
+    const answer = await hub.chat({
+      messages,
+      turnRoutes: new Map(),
+      liveDraft: true,
+      onAttempt: (phase) => events.push(phase),
+      onDelta: (text) => events.push(text),
+    });
+    expect(answer.text).toBe("Done");
+    expect(events).toEqual(["start", "headers", "failed", "start", "headers", "body", "Done", "success"]);
+  });
+
+  test.each([lost, "", '{"error":{"message":"thinking mismatch","code":400}}'])(
+    "an interrupted visible draft cannot retry or splice streams (%s)",
+    async (tail) => {
+      const events: string[] = [];
+      let calls = 0;
+      const hub = routed(async () => (++calls === 1 ? stream(first, tail) : success()));
+      await expect(
+        hub.chat({
+          messages,
+          turnRoutes: new Map(),
+          liveDraft: true,
+          onAttempt: (phase) => events.push(phase),
+          onDelta: (text) => events.push(text),
+        }),
+      ).rejects.toThrow(/interrupted/i);
+      expect(calls).toBe(1);
+      expect(events).toEqual(["start", "headers", "body", "Hello", "failed"]);
+    },
+  );
+
+  test("cancelling a live draft ends the attempt and suppresses remaining chunks", async () => {
+    const events: string[] = [];
+    const controller = new AbortController();
+    const hub = routed(async () => stream(first, first, "[DONE]"));
+    await expect(
+      hub.chat({
+        messages,
+        signal: controller.signal,
+        turnRoutes: new Map(),
+        liveDraft: true,
+        onAttempt: (phase) => events.push(phase),
+        onDelta: (text) => {
+          events.push(text);
+          controller.abort();
+        },
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(events).toEqual(["start", "headers", "body", "Hello", "cancelled"]);
+  });
+
+  test("a tool-only stream has no first body event", async () => {
+    const events: string[] = [];
+    const hub = routed(async () =>
+      stream('{"choices":[{"delta":{"tool_calls":[{"function":{"name":"read","arguments":"{}"}}]}}]}', "[DONE]"),
+    );
+    const result = await hub.chat({
+      messages,
+      turnRoutes: new Map(),
+      liveDraft: true,
+      onAttempt: (phase) => events.push(phase),
+      onDelta: (text) => events.push(text),
+    });
+    expect(result.calls).toHaveLength(1);
+    expect(events).toEqual(["start", "headers", "success"]);
+  });
+
   test("partial text from a broken stream never enters the next answer", async () => {
     const deltas: string[] = [];
     const hub = routed(async (_input, init) => {
