@@ -3,10 +3,7 @@ import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppProjections } from "@pol/contract/app";
 import { type PodKernelBridge, scopePodQuery, scopePodUnitId } from "@pol/contract/pod";
 import {
-  decodePathsSnapshot,
-  encodePathsSnapshot,
   foldDraft,
-  type PathEntry,
   type Paths,
   type ProjectionSource,
   type ProjectionState,
@@ -16,11 +13,11 @@ import {
 } from "@pol/contract/projection";
 import type { HeldRecord, RecordQuery } from "@pol/contract/records";
 import { batch, type Cell, cell } from "@pol/contract/source";
-import { asHeader, Cid, decode, encode, type Header, sha256, toHex, utf8, type Value } from "@pol/zu";
+import { asHeader, decode, type Header, sha256, toHex, utf8 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { deviceClockNow } from "./now.ts";
+import { decodeUnitState, encodeUnitState } from "./projection-snapshot.ts";
 import type { DeltaSinceResult, UnitSnapshotRow } from "./record-db.ts";
-import { MAX_UNIT_SNAPSHOT_BYTES } from "./sqlite-views.ts";
 import { stretch } from "./turns.ts";
 import { VERSION } from "./version.ts";
 
@@ -100,7 +97,9 @@ export interface ProjectionsConfig {
   readonly evictAfterMs?: Volatile<number>;
 }
 
-const SNAP_ENVELOPE_PATHS = 1;
+function invalidated(entry: UnitEntry): boolean {
+  return entry.disposed || entry.evicted || entry.changed === "all";
+}
 
 function fingerprintUnit(unit: Unit<unknown, unknown>): string {
   const source = [
@@ -123,55 +122,6 @@ function matchesSnapshot(entry: UnitEntry, snap: UnitSnapshotRow): boolean {
     snap.version === entry.unit.version &&
     snap.readsHash === entry.readsHash
   );
-}
-
-function isPathsState(state: unknown): state is Paths<unknown> {
-  if (!(state instanceof Map)) return false;
-  for (const val of state.values()) {
-    if (val === null || typeof val !== "object") return false;
-    const entry = val as Partial<PathEntry<unknown>>;
-    return (
-      typeof entry.cid === "string" &&
-      entry.rawCid instanceof Cid &&
-      typeof entry.by === "string" &&
-      typeof entry.type === "string" &&
-      typeof entry.key === "string"
-    );
-  }
-  return true;
-}
-
-function foldedFromPaths(paths: Paths<unknown>): Map<string, Map<string, string>> {
-  const folded = new Map<string, Map<string, string>>();
-  for (const [path, entry] of paths) {
-    const stood = `${entry.pending ? "p" : "s"}${entry.value !== undefined ? "b" : "n"}`;
-    folded.set(path, new Map([[entry.cid, stood]]));
-  }
-  return folded;
-}
-
-function encodeUnitState(state: unknown, maxBytes: number): Uint8Array | "oversize" | undefined {
-  if (!isPathsState(state)) return undefined;
-  const raw = encodePathsSnapshot(state, maxBytes);
-  if (raw === undefined || raw === "oversize") return raw;
-  const wrapped = encode([SNAP_ENVELOPE_PATHS, raw]);
-  return wrapped.byteLength > maxBytes ? "oversize" : wrapped;
-}
-
-function decodeUnitState(
-  payload: Uint8Array,
-): { readonly state: Paths<unknown>; readonly folded: Map<string, Map<string, string>> } | undefined {
-  let env: Value;
-  try {
-    env = decode(payload);
-  } catch {
-    return undefined;
-  }
-  if (!Array.isArray(env) || env.length < 2) return undefined;
-  if (env[0] !== SNAP_ENVELOPE_PATHS || !(env[1] instanceof Uint8Array)) return undefined;
-  const decoded = decodePathsSnapshot(env[1]);
-  if (decoded === undefined || !isPathsState(decoded)) return undefined;
-  return { state: decoded, folded: foldedFromPaths(decoded) };
 }
 
 function decodeDeltaHeader(bytes: Uint8Array): Header | undefined {
@@ -558,7 +508,15 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       entry.snapshotDirty = false;
       return;
     }
-    const payload = encodeUnitState(entry.state, MAX_UNIT_SNAPSHOT_BYTES);
+    const { state, watermarkSeq, retainedWatermark } = entry;
+    if (!retainedWatermark || retainedWatermark.epoch !== store.currentWatermark().epoch) return;
+    const current = () =>
+      !invalidated(entry) &&
+      entry.state === state &&
+      entry.retainedWatermark === retainedWatermark &&
+      store.currentWatermark().epoch === retainedWatermark.epoch;
+    const payload = await encodeUnitState(state);
+    if (!current() || (typeof store.isLeader === "function" && !store.isLeader())) return;
     if (payload === undefined) {
       entry.snapshotDirty = false;
       return;
@@ -569,26 +527,27 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       if (typeof store.deleteUnitSnapshot === "function") {
         await store.deleteUnitSnapshot(entry.id).catch(() => undefined);
       }
+      if (!current()) return;
       const cp = typeof store.checkpoint === "function" ? store.checkpoint() : undefined;
       await cp?.deleteUnit(entry.id).catch(() => undefined);
       return;
     }
-    const wm = store.currentWatermark();
-    if (!wm.epoch || entry.disposed) return;
     const row: UnitSnapshotRow = {
       unitId: entry.id,
       fingerprint: entry.fingerprint,
       version: entry.unit.version,
       readsHash: entry.readsHash,
-      dbEpoch: wm.epoch,
-      watermarkSeq: entry.watermarkSeq,
+      dbEpoch: retainedWatermark.epoch,
+      watermarkSeq,
       updatedAt: this.now(),
       payload,
     };
     const kept = await store.putUnitSnapshot(row);
+    if (!current()) return;
     const cp = typeof store.checkpoint === "function" ? store.checkpoint() : undefined;
     if (kept) await cp?.putUnit(row).catch(() => undefined);
     else await cp?.deleteUnit(entry.id).catch(() => undefined);
+    if (!current()) return;
     entry.skippedOversize = !kept;
     entry.snapshotDirty = false;
   }
@@ -599,15 +558,17 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     if (!store || !cp) return false;
     const snap = await cp.getUnit(entry.id);
     if (entry.disposed || entry.evicted || !snap || !matchesSnapshot(entry, snap)) return false;
-    const decoded = decodeUnitState(snap.payload);
-    if (!decoded) return false;
-    const view = entry.unit.view(decoded.state);
+    const decoded = await decodeUnitState(snap.payload);
+    if (!decoded || entry.changed === "all") return false;
     if (entry.disposed || entry.evicted) return true;
-    entry.watermarkSeq = snap.watermarkSeq;
-    batch(() => {
-      entry.value.set(view);
-      this.settle(entry);
-    });
+    if (!decoded.compressed) {
+      const view = entry.unit.view(decoded.state);
+      entry.watermarkSeq = snap.watermarkSeq;
+      batch(() => {
+        entry.value.set(view);
+        this.settle(entry);
+      });
+    }
     if (typeof store.ready === "function") await store.ready();
     if (entry.disposed || entry.evicted) return true;
     if (typeof store.currentWatermark !== "function" || typeof store.deltaSince !== "function") return false;
@@ -616,7 +577,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     const delta = await store.deltaSince(snap.watermarkSeq);
     if (entry.disposed || entry.evicted) return true;
     if (!delta || delta.gap || delta.truncated || delta.dbEpoch !== snap.dbEpoch) return false;
-    return this.applyHydratedSnapshot(entry, readAll, snap, decoded, delta, true);
+    return this.applyHydratedSnapshot(entry, readAll, snap, decoded, delta, !decoded.compressed);
   }
 
   private async tryHydrateSnapshot(entry: UnitEntry, readAll: ReadAll): Promise<boolean> {
@@ -633,10 +594,10 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     if (entry.disposed || !snap) return false;
     const wm = store.currentWatermark();
     if (!wm.epoch || snap.dbEpoch !== wm.epoch || !matchesSnapshot(entry, snap)) return false;
+    const decoded = await decodeUnitState(snap.payload);
+    if (!decoded || invalidated(entry)) return false;
     const delta = await store.deltaSince(snap.watermarkSeq);
     if (entry.disposed || !delta || delta.gap || delta.truncated || delta.dbEpoch !== snap.dbEpoch) return false;
-    const decoded = decodeUnitState(snap.payload);
-    if (!decoded) return false;
 
     const prevStatus = entry.status.getSnapshot();
     const alreadyPublished =
@@ -655,6 +616,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     delta: DeltaSinceResult,
     alreadyPublished: boolean,
   ): Promise<boolean> {
+    if (invalidated(entry) || delta.currentSeq < snap.watermarkSeq) return false;
     entry.state = decoded.state;
     entry.folded = decoded.folded;
     entry.lastDigest = undefined;
@@ -677,7 +639,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
           entry.folded = undefined;
           return false;
         }
-        if (entry.disposed) return true;
+        if (invalidated(entry)) return false;
         if (!alreadyPublished && Object.is(entry.state, prevState)) {
           const hydratedView = entry.unit.view(entry.state);
           batch(() => {
@@ -837,7 +799,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
         if (await this.tryHydratePreWasm(entry, readAll)) return;
       }
       if (entry.folded === undefined && (await this.tryHydrateSnapshot(entry, readAll))) return;
-      await this.foldAll(entry, read, typeof localQuery === "function");
+      if (!invalidated(entry)) await this.foldAll(entry, read, typeof localQuery === "function");
     } catch (err) {
       entry.folded = undefined;
       entry.lastDigest = undefined;
@@ -871,7 +833,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       }
     }
     const answers = asks.length > 0 ? await readAll(asks.map((a) => a.query)) : [];
-    if (entry.disposed) return true;
+    if (invalidated(entry)) return false;
     const answered = new Map<string, Map<string, HeldRecord>>();
     asks.forEach((ask, i) => {
       let now = answered.get(ask.path);
@@ -928,7 +890,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
     const wm = store && typeof store.currentWatermark === "function" ? store.currentWatermark() : undefined;
     const slices =
       local && store && typeof store.localQueryAll === "function" ? await store.localQueryAll(reads) : await Promise.all(reads.map(read));
-    if (entry.disposed) return;
+    if (invalidated(entry)) return;
 
     const seen = new Set<string>();
     const records: HeldRecord[] = [];
@@ -963,7 +925,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       const turn = work.rest();
       if (turn) {
         await turn;
-        if (entry.disposed) return;
+        if (invalidated(entry)) return;
       }
       state = entry.unit.apply(state, rec, draft);
     }
@@ -974,7 +936,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       entry.retainedDigestHash !== undefined &&
       entry.retainedDigestHash === digestHash;
     const view = sameAsRetained ? undefined : { of: entry.unit.view(state) };
-    if (entry.disposed) return;
+    if (invalidated(entry)) return;
 
     entry.state = state;
     entry.folded = folded;

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CITY_CARD_KEY, CITY_CARD_TYPE } from "@pol/contract/city";
 import { purgePodStorage } from "@pol/contract/pod";
-import { keyedUnit } from "@pol/contract/projection";
+import { keyedUnit, sliceUnit } from "@pol/contract/projection";
 import { encode, ROLE_TYPE, recordCid } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -435,12 +435,31 @@ describe("CheckpointOpfs binary DRISL storage", () => {
 });
 
 describe("pre-WASM OPFS checkpoint integration", () => {
+  const dbName = `pol-records:${ALICE}`;
+  const setupCtx = async (db: RecordDb) => {
+    const ctx = new Context();
+    ctx.on("link/fetch", async () => new Response(null, { status: 503 }));
+    ctx.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
+    ctx.on("store/db", () => db);
+    await ctx.use(KeyService, { sensitive: [] });
+    ctx.keys.load({ did: ALICE, signer: alice, self: selfKey(new Uint8Array(32).fill(7)) });
+    await ctx.use(LinkService, LINK);
+    await ctx.use(RecordClient, {
+      directory: "http://dir.invalid",
+      dev: true,
+      keep: "auto",
+      name: dbName,
+      verifyWorkers: 0,
+    });
+    await ctx.use(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
+    return ctx;
+  };
+
   test("ProjectionService hydrates unit view before slow SQLite open finishes and reconciles delta with zero indexedDB", async () => {
     vi.stubGlobal("indexedDB", undefined);
     const fakeOpfs = installFakeOpfs();
     const dir = tempDir();
     const dbPath = join(dir, "records.db");
-    const dbName = `pol-records:${ALICE}`;
 
     const titlesUnit = keyedUnit({
       key: "posts.checkpoint",
@@ -449,25 +468,6 @@ describe("pre-WASM OPFS checkpoint integration", () => {
       decode: (rec) => (typeof rec.body?.text === "string" ? rec.body.text : undefined),
       view: (paths) => [...paths.values()].map((e) => e.value).sort(),
     });
-
-    const setupCtx = async (db: RecordDb) => {
-      const ctx = new Context();
-      ctx.on("link/fetch", async () => new Response(null, { status: 503 }));
-      ctx.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
-      ctx.on("store/db", () => db);
-      await ctx.use(KeyService, { sensitive: [] });
-      ctx.keys.load({ did: ALICE, signer: alice, self: selfKey(new Uint8Array(32).fill(7)) });
-      await ctx.use(LinkService, LINK);
-      await ctx.use(RecordClient, {
-        directory: "http://dir.invalid",
-        dev: true,
-        keep: "auto",
-        name: dbName,
-        verifyWorkers: 0,
-      });
-      await ctx.use(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
-      return ctx;
-    };
 
     const db1 = new SqliteRecordDb(dbPath);
     const ctx1 = await setupCtx(db1);
@@ -514,7 +514,6 @@ describe("pre-WASM OPFS checkpoint integration", () => {
     vi.stubGlobal("indexedDB", undefined);
     installFakeOpfs();
     const dir = tempDir();
-    const dbName = `pol-records:${ALICE}`;
 
     const titlesUnit = keyedUnit({
       key: "posts.epoch",
@@ -523,25 +522,6 @@ describe("pre-WASM OPFS checkpoint integration", () => {
       decode: (rec) => (typeof rec.body?.text === "string" ? rec.body.text : undefined),
       view: (paths) => [...paths.values()].map((e) => e.value).sort(),
     });
-
-    const setupCtx = async (db: RecordDb) => {
-      const ctx = new Context();
-      ctx.on("link/fetch", async () => new Response(null, { status: 503 }));
-      ctx.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
-      ctx.on("store/db", () => db);
-      await ctx.use(KeyService, { sensitive: [] });
-      ctx.keys.load({ did: ALICE, signer: alice, self: selfKey(new Uint8Array(32).fill(7)) });
-      await ctx.use(LinkService, LINK);
-      await ctx.use(RecordClient, {
-        directory: "http://dir.invalid",
-        dev: true,
-        keep: "auto",
-        name: dbName,
-        verifyWorkers: 0,
-      });
-      await ctx.use(ProjectionService, { settleMs: 0, snapshotDebounceMs: 0, evictAfterMs: 0 });
-      return ctx;
-    };
 
     const db1 = new SqliteRecordDb(join(dir, "old.db"));
     const ctx1 = await setupCtx(db1);
@@ -569,6 +549,62 @@ describe("pre-WASM OPFS checkpoint integration", () => {
     release();
     expect(await s2.settled()).toEqual(["fresh"]);
     await ctx2.fiber.dispose();
+  });
+
+  test("a large record checkpoint fits the storage budget and never publishes records from a replaced database", async () => {
+    vi.stubGlobal("indexedDB", undefined);
+    installFakeOpfs();
+    const dir = tempDir();
+    const unit = sliceUnit("posts.large", [{ type: POST, to: CITY }], { localOnly: true });
+    const ctx1 = await setupCtx(new SqliteRecordDb(join(dir, "old.db")));
+    await ctx1.store.ready();
+    const text = "x".repeat(300_000);
+    const arrivals = await Promise.all(
+      Array.from({ length: 8 }, async (_, i) => {
+        const body = { text, i };
+        const { header } = await make(alice, { by: ALICE, to: CITY, type: POST, key: `old-${i}`, at: T + i }, body);
+        return { header, body };
+      }),
+    );
+    await ctx1.store.acceptAll(arrivals);
+    const first = ctx1.projections.register(unit);
+    expect(await first.settled()).toHaveLength(arrivals.length);
+    await ctx1.projections.flushSnapshots();
+    const id = ctx1.projections.inspect().units[0]?.id ?? "";
+    const saved = await ctx1.store.checkpoint()?.getUnit(id);
+    await ctx1.fiber.dispose();
+    expect(saved).toBeDefined();
+    expect(saved?.payload.byteLength).toBeLessThanOrEqual(MAX_UNIT_SNAPSHOT_BYTES);
+
+    const fresh = new SqliteRecordDb(join(dir, "fresh.db"));
+    const post = await make(alice, { by: ALICE, to: CITY, type: POST, key: "current", at: T + 10 }, { text: "current" });
+    await fresh.putAll({
+      records: [{ cid: post.id, header: encode(post.header), ...columnsOf(post.header) }],
+      bodies: [[post.header.body?.toString() ?? "", encode(post.body)]],
+      dropped: [],
+    });
+    const { wrapped, release } = deferOpen(fresh);
+    const ctx2 = await setupCtx(wrapped);
+    const cp = ctx2.store.checkpoint();
+    if (!cp) throw new Error("Expected persistent checkpoints");
+    const read = vi.spyOn(cp, "getUnit");
+    const restored = ctx2.projections.register(unit);
+    const visible = new Set<string>();
+    const stop = restored.subscribe(() => {
+      for (const row of restored.getSnapshot()) visible.add(row.header.key);
+    });
+    try {
+      await vi.waitFor(() => expect(read).toHaveBeenCalledWith(id));
+      expect(ctx2.store.isReady()).toBe(false);
+      expect(restored.getSnapshot()).toHaveLength(0);
+      release();
+      expect((await restored.settled()).map((row) => row.header.key)).toEqual(["current"]);
+      expect([...visible]).toEqual(["current"]);
+    } finally {
+      release();
+      stop();
+      await ctx2.fiber.dispose();
+    }
   });
 
   test("CityService hydrates verified governance summary from OPFS before SQLite open finishes and reconciles on dbEpoch mismatch", async () => {

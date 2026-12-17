@@ -55,12 +55,12 @@ export function Albums({ albums, page: { t, useFile }, choose, children }: Props
         {children}
       </div>
       <div ref={ref} onScroll={sync} className="pz-album-strip">
-        {albums.map(({ event, count, cover }) => {
+        {albums.map(({ event, count, cover }, index) => {
           const date = dateOf(event);
           const name = event.title || t("Untitled event");
           return (
             <button className="pz-album" type="button" key={event.id} title={name} onClick={() => choose(event.id)}>
-              <Thumbnail photo={cover} useFile={useFile} />
+              <Thumbnail photo={cover} useFile={useFile} eager={index === 0} />
               <b dir="auto">{name}</b>
               <small>
                 <time dateTime={date}>{fmt.dateTime(new Date(date), { month: "short", day: "numeric", timeZone: "UTC" })}</time> ·{" "}

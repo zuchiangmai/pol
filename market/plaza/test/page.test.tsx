@@ -503,3 +503,50 @@ test("the wall reads nearby covers only, holds arrivals while scrolled and remov
   expect(box.querySelector(".pz-fresh")).toBeNull();
   expect(box.querySelector(".pz-work")?.getAttribute("aria-label")).toContain("Arrival");
 });
+
+test("the wall opens with live controls while the local view recovers, preserving search and withholding stale content", () => {
+  const photo = { id: "shot", blockId: "shot", title: "Garden", at: NOW, kind: "photo" as const, cover: pic("shot", "garden") };
+  const city = cell<CityNow>({ did: CITY.id, name: CITY.name, loaded: false, resident: false, roles: [] });
+  const source = cell(plazaOf({ works: [photo] }));
+  const { asked } = draw(source, { sub: "", city });
+  const input = $(".pz-main-find input");
+  const pending = () => {
+    expect($(".pz-directory").getAttribute("aria-busy")).toBe("true");
+    expect(box.querySelector(".ui-sec-skel, .pz-empty, .pz-work, .pz-album")).toBeNull();
+    expect(asked).toEqual([]);
+  };
+  pending();
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "Gard");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    source.set(plazaOf({ works: [photo], loaded: false }));
+    city.set({ ...city.getSnapshot(), loaded: true });
+  });
+  pending();
+  act(() => source.set(plazaOf({ works: [], syncing: true })));
+  pending();
+  act(() => source.set(plazaOf({ works: [photo], syncing: true })));
+  expect($(".pz-main-find input")).toBe(input);
+  expect(input.getAttribute("value")).toBe("Gard");
+  expect(box.querySelector("[aria-busy=true]")).toBeNull();
+  expect($(".pz-work").getAttribute("aria-label")).toContain("Garden");
+  expect(asked).toContain("garden");
+  act(() => source.set(plazaOf({ works: [] })));
+  expect(box.querySelector(".pz-work")).toBeNull();
+  expect(box.querySelector(".pz-empty")).not.toBeNull();
+});
+
+test("the first album and wall cover render without an intersection callback", () => {
+  const work = {
+    kind: "photo" as const,
+    id: "shot",
+    blockId: "shot",
+    eventId: SANDBOX.id,
+    title: "Garden",
+    at: NOW,
+    cover: pic("shot", "garden"),
+  };
+  draw(plazaOf({ works: [work] }), { sub: "" });
+  expect($(".pz-album img").getAttribute("src")).toBe("blob:garden");
+  expect($(".pz-work img").getAttribute("src")).toBe("blob:garden");
+});

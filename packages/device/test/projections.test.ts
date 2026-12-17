@@ -92,6 +92,27 @@ test("register drives a unit from store/batch, clears removed records, and clean
   expect(changes).toBe(beforeDispose);
 });
 
+test("a store reset discards the pending local read before it can publish", async () => {
+  const ctx = await setup();
+  const writer = ctx.intercept("keys", { types: ["notice/post"] });
+  const notice = { type: "notice/post", key: "n1", to: CITY };
+  await writer.store.write({ ...notice, body: { text: "old" } });
+  const read = ctx.store.localQueryAll.bind(ctx.store);
+  vi.spyOn(ctx.store, "localQueryAll").mockImplementationOnce(async (queries) => {
+    const before = await read(queries);
+    await writer.store.remove(notice);
+    ctx.emit("store/reset");
+    return before;
+  });
+  const source = ctx.projections.register({ ...noticeUnit, localOnly: true });
+  const seen: string[] = [];
+  const stop = source.subscribe(() => seen.push(...source.getSnapshot()));
+  await source.settled();
+  expect(await source.settled()).toEqual([]);
+  stop();
+  expect(seen).toEqual([]);
+});
+
 test("an error in one unit stays isolated and does not affect other units", async () => {
   const ctx = await setup();
   const writer = ctx.intercept("keys", { types: ["notice/post"] });

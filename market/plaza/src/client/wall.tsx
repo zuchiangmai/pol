@@ -16,6 +16,7 @@ import { initialFilter, type WallPosition } from "./store.ts";
 import "./wall.css";
 
 const EMPTY: readonly PlazaWork[] = [];
+const NO_EVENTS: readonly ShowcaseEvent[] = [];
 function runtime(ms: number) {
   const seconds = Math.ceil(ms / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -206,7 +207,9 @@ function Directory({
   works,
   events,
   codes,
+  pending,
 }: {
+  pending: boolean;
   scroll: Scroll;
   page: PlazaProps;
   frame: RefObject<HTMLDivElement | null>;
@@ -257,8 +260,9 @@ function Directory({
   const save = (place: Omit<WallPosition, "newest">) => {
     actions.browse({ filter, position: { ...place, newest: cutoff ?? newest } });
   };
+  const waiting = pending && !items.length;
   return (
-    <div className="pz-directory">
+    <div className="pz-directory" aria-busy={waiting || undefined}>
       {albums.length > 0 && (
         <Albums albums={albums} page={page} choose={(id) => change({ ...filter, event: id })}>
           <EventScope page={page} events={events} counts={counts} change={change} filter={filter} discover />
@@ -266,7 +270,7 @@ function Directory({
       )}
       <div className="pz-toolbar">
         <PlazaControls
-          discover={albums.length > 0}
+          discover={albums.length > 0 || (waiting && !works.length)}
           page={page}
           events={events}
           counts={counts}
@@ -288,7 +292,7 @@ function Directory({
           save={save}
           scroll={scroll}
         />
-      ) : (
+      ) : waiting ? null : (
         <div className="pz-empty">
           {works.length ? (
             <>
@@ -313,10 +317,10 @@ export function WorksPage(page: PlazaProps) {
   const title = useApps((apps) => apps.find((a) => a.name === "plaza")?.title ?? t("Plaza"));
   const ready = useCity((c) => c.loaded);
   const plaza = usePlaza((p) => p);
-  const loaded = plaza.loaded !== false;
-  const syncing = plaza.syncing === true;
-  const works = plaza.works ?? EMPTY;
-  const events = plaza.events;
+  const available = ready && plaza.loaded !== false;
+  const pending = !available || plaza.syncing === true;
+  const works = available ? (plaza.works ?? EMPTY) : EMPTY;
+  const events = available ? plaza.events : NO_EVENTS;
   const reading = sub.startsWith("work/");
   const codes = useMemo(() => recordCodeMap(works.map(idOf)), [works]);
   const work = useMemo(
@@ -334,7 +338,6 @@ export function WorksPage(page: PlazaProps) {
   const plain = (
     <PageBar title={title} picture={null} back={reading ? { label: t("Back"), go: back } : { label: t("Home"), go: () => go("/") }} />
   );
-  const waiting = !ready || !loaded || (syncing && (reading ? !work : works.length === 0));
   const related = () => {
     if (!event) return;
     page.actions.browse({ filter: { ...initialFilter, event: event.id }, position: null });
@@ -356,16 +359,14 @@ export function WorksPage(page: PlazaProps) {
         { fallback: plain },
       )}
       {renderFactorySlot("city.line", {})}
-      {waiting ? (
-        <SectionSkeleton variant={reading ? "reader" : "gallery"} rows={3} label={title} />
-      ) : reading ? (
-        work ? (
-          <WorkReader page={page} work={work} event={event} onEvent={related} />
-        ) : (
-          <p className="pz-empty">{t("This work is no longer available.")}</p>
-        )
+      {!reading ? (
+        <Directory scroll={scroll} page={page} frame={frame} works={works} events={events} codes={codes} pending={pending} />
+      ) : work ? (
+        <WorkReader page={page} work={work} event={event} onEvent={related} />
+      ) : pending ? (
+        <SectionSkeleton variant="reader" label={title} />
       ) : (
-        <Directory scroll={scroll} page={page} frame={frame} works={works} events={events} codes={codes} />
+        <p className="pz-empty">{t("This work is no longer available.")}</p>
       )}
     </div>
   );
