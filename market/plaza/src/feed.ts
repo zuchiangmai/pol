@@ -2,6 +2,7 @@ import {
   type AppContext,
   type Material as ArchiveItem,
   cell,
+  coordinatorAt,
   type DomainCalendarSnap,
   deriveKept,
   domainCalendarOf,
@@ -42,7 +43,7 @@ import {
   type ShowcasePhoto,
   type ShowcaseResident,
 } from "./model.ts";
-import { CONFIG_KEY, SERIES_PREFIX, type ShowChoice } from "./records.ts";
+import { CONFIG_KEY, SERIES_PREFIX, type ShowChoice, WORK_PREFIX } from "./records.ts";
 import { ruleMatchOf } from "./rules.ts";
 import { buildEventSearchText } from "./search.ts";
 import {
@@ -54,6 +55,7 @@ import {
   type PlazaSitePage,
   plazaUnit,
   projectDomainArchive,
+  takeDurationMs,
   toResidentAvatar,
 } from "./units.ts";
 
@@ -92,17 +94,6 @@ export function conciseRole(direction: string | undefined, bio: string): string 
   const firstSentence = raw.split(/[。！？!?；;]/)[0]?.trim() || raw;
   const chars = [...firstSentence.replace(/\s+/g, " ")];
   return chars.length > ROLE_MAX ? `${chars.slice(0, ROLE_MAX).join("")}…` : chars.join("");
-}
-
-function takeDurationMs(t: Take): number {
-  const seen = new Set<number>();
-  let end = 0;
-  for (const p of t.body.parts ?? []) {
-    if (seen.has(p.n)) continue;
-    seen.add(p.n);
-    end = Math.max(end, p.t0 + p.dur);
-  }
-  return end > 0 ? end : Math.max(0, (t.body.end ?? t.body.start) - t.body.start);
 }
 
 function fmtDuration(ms: number): string {
@@ -404,10 +395,10 @@ function photosOfEvent(
   return { photos: out.slice(0, PHOTOS_MAX), realPhotos };
 }
 
-function choicesOf(shows: readonly Item<ShowChoice>[], offices: ReadonlySet<string>): Map<string, Item<ShowChoice>> {
+function choicesOf(shows: readonly Item<ShowChoice>[], offices: ReadonlySet<string>, city: CityView): Map<string, Item<ShowChoice>> {
   const newest = new Map<string, Item<ShowChoice>>();
   for (const s of shows) {
-    if (!offices.has(s.by)) continue;
+    if (s.key.startsWith(WORK_PREFIX) ? !coordinatorAt(city, s.by, s.at) : !offices.has(s.by)) continue;
     const had = newest.get(s.key);
     if (!had || s.at > had.at || (s.at === had.at && compareCid(s.cid, had.cid) > 0)) {
       newest.set(s.key, s);
@@ -914,7 +905,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       const decks = domainArc ? domainArc.decks : data.decks(city, calHint);
       const takes = domainArc ? domainArc.takes : data.takes(city, calHint);
       offices = new Set([...city.holders.curator, ...city.holders.coordinator]);
-      const activeChoices = choicesOf(data.shows, offices);
+      const activeChoices = choicesOf(data.shows, offices, city);
       choices = activeChoices;
       const config = configOf(activeChoices);
 
@@ -953,7 +944,9 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
         config,
         coming: comingOf(visibleCalendar, now, activeChoices, data.names, cardNames),
         events,
-        works: visibleWorks(works, events, config.mode === "manual"),
+        works: visibleWorks(works, events, config.mode === "manual").map((work) =>
+          activeChoices.get(WORK_PREFIX + work.blockId)?.body.on ? { ...work, starred: true } : work,
+        ),
         residents,
         mine: city.me !== undefined && offices.has(city.me),
         hidden: hiddenOf(visibleCalendar, activeChoices),
@@ -1106,6 +1099,14 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
     now: () => ctx.clock.now(),
     curateCity: ensureOffice,
     isClosed: () => ctx.city.source.getSnapshot().closed !== undefined,
+    canStar() {
+      const city = ctx.city.source.getSnapshot();
+      return city.me !== undefined && city.holders.coordinator.includes(city.me);
+    },
+    async setStar(blockId, on) {
+      await Shows.put(ctx.store, { key: WORK_PREFIX + blockId, to: cityDid, body: { on } });
+      await localReady(slice);
+    },
     setVisibility,
     setPin,
     reorderPin: async (id, dir) => ({ moved: await reorderPin(id, dir) }),

@@ -13,7 +13,7 @@ test("the latest publication leads, a burst cannot bury a second event, an artic
   const inputs = [...photos, work(401, "two"), work(402, "three", "article", 8), work(403, "four", "video", 250)];
   const take = prefix(recommend(inputs, []));
   const opening = take(5);
-  expect(opening.map((w) => w.eventId)).toEqual(["one", "three", "four", "two", "one"]);
+  expect(opening.map((w) => w.eventId)).toEqual(["one", "three", "two", "one", "four"]);
   expect(take(2)).toEqual(opening.slice(0, 2));
   const ranked = take(500);
   expect(ranked.slice(0, 5)).toEqual(opening);
@@ -22,7 +22,7 @@ test("the latest publication leads, a burst cannot bury a second event, an artic
   expect(new Set(ranked)).toEqual(new Set(inputs));
 });
 
-test("old videos wait their turn, duplicate covers and shared credits yield to fresh perspectives", () => {
+test("recent videos get an opening, duplicate covers and shared credits yield to fresh perspectives", () => {
   const cover = { cid: "x", mime: "image/jpeg", w: 400, h: 300 };
   const creator = [{ did: "did:zu:creator", name: "Creator" }];
   const inputs = [
@@ -35,7 +35,11 @@ test("old videos wait their turn, duplicate covers and shared credits yield to f
   ];
   const ranked = [...recommend(inputs, [])];
   expect(ranked.slice(0, 2)).toEqual([inputs[0], inputs[3]]);
-  expect(ranked.at(-1)).toBe(inputs.at(-1));
+  expect(ranked[4]).toBe(inputs.at(-1));
+  const older = work(35, "f", "video", 721);
+  const expired = [...recommend([...inputs.slice(0, -1), older], [])];
+  expect(expired.slice(0, 5)).not.toContain(older);
+  expect(expired).toContain(older);
 });
 
 test("ranking reads only the requested prefix and does not repeat work", () => {
@@ -85,7 +89,35 @@ test("a translated headline or a late excerpt cannot move the next story", () =>
   expect(before.tiles[0]?.bottom).toBeGreaterThan(before.size * 1.5);
 });
 
-test("the first phone rows include a clip before a second long read", () => {
+test("the first phone rows alternate articles with other work and include a clip", () => {
   const works = [work(0, "a"), work(1, "b", "article"), work(2, "c", "article"), work(3, "d"), work(4, "e", "video", 120)];
-  expect(prefix(recommend(works, []))(3).map((w) => w.kind)).toEqual(["photo", "article", "video"]);
+  expect(prefix(recommend(works, []))(5).map((w) => w.kind)).toEqual(["photo", "article", "photo", "article", "video"]);
+});
+
+test("the mixed feed reaches older articles without allowing a run of long reads", () => {
+  const photos = Array.from({ length: 200 }, (_, i) => work(i, String(i % 12)));
+  const articles = Array.from({ length: 12 }, (_, i) => work(300 + i, `story${i}`, "article", 6 + i));
+  const ranked = prefix(recommend([...photos, ...articles], []))(24);
+  expect(ranked.filter((w) => w.kind === "article").length).toBeGreaterThanOrEqual(8);
+  for (let i = 0; i < ranked.length; i++) {
+    expect(ranked.slice(i, i + 5).filter((w) => w.kind === "article").length).toBeLessThanOrEqual(2);
+    if (ranked[i]?.kind === "article") expect(ranked[i + 1]?.kind).not.toBe("article");
+  }
+  expect([...recommend(articles, [])]).toHaveLength(12);
+  const burst = Array.from({ length: 80 }, (_, i) => work(i, "same", "article"));
+  const photo = work(90, "same", "photo");
+  expect(prefix(recommend([...burst, photo], []))(2)).toEqual([burst[0], photo]);
+});
+
+test.each(["photo", "article", "video"] as const)("a community star promotes one %s and keeps the newest item first", (kind) => {
+  const works = Array.from({ length: 150 }, (_, i) => work(i, "one", kind));
+  const target = { ...work(151, "one", kind, 10), starred: true };
+  const before = [...recommend([...works, { ...target, starred: false }], [])];
+  const after = [...recommend([...works, target], [])];
+  expect(before.findIndex((w) => w.id === target.id)).toBeGreaterThan(64);
+  expect(after.slice(0, 2)).toEqual([works[0], target]);
+  expect(new Set(after.map((w) => w.id)).size).toBe(151);
+  expect(after.filter((w) => w.id === target.id)).toHaveLength(1);
+  const held = [...recommend([...works, target], [], new Set())];
+  expect(held.map((w) => w.id)).toEqual(before.map((w) => w.id));
 });

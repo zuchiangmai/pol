@@ -175,3 +175,23 @@ test("plazaUnit omits ev/* and arc/* reads when includeEvents/includeArchive are
   expect(res.cards).toHaveLength(1);
   expect(res.names.get(ALICE)).toBe("andy");
 });
+
+test("the plaza projection keeps recording duration and speakers without duplicating audio parts", () => {
+  const unit = plazaUnit(CITY, Shows);
+  const part = { n: 0, file: "bafkreiaudio", size: 100, t0: 0, dur: 5000, mime: "audio/webm", lv: "4488" };
+  const body = {
+    event: `${ALICE}~event`,
+    title: "Opening",
+    start: 2000,
+    end: 3010,
+    speakers: [{ sp: "A", name: "Presenter" }],
+    parts: [part, { ...part, n: 1, t0: 6000, dur: 2000 }, { ...part, n: 1, t0: 66000 }],
+  };
+  const record = rec(4, "tape/take", "clip", body);
+  const folded = unit.apply(unit.init(), record);
+  const value = [...folded.values()][0]?.value;
+  expect(value?.body).toMatchObject({ title: body.title, event: body.event, start: 2000, end: 10000, speakers: body.speakers });
+  expect(value?.body?.parts).toBeUndefined();
+  expect(record.body.parts).toHaveLength(3);
+  expect(record.body.end).toBe(3010);
+});
