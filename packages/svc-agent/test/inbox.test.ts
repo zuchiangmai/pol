@@ -1364,6 +1364,103 @@ test("queued recovery rechecks the original requester's current access before co
   expect(again.store.getJob(job)?.state).toBe("failed");
 });
 
+function snapshotRunningService(root: string) {
+  const copy = workspace();
+  mkdirSync(join(copy, "agent"));
+  for (const path of ["host.sqlite", "agent/durable.sqlite"]) {
+    const db = new DatabaseSync(join(root, path), { readOnly: true });
+    try {
+      db.prepare("vacuum into ?").run(join(copy, path));
+    } finally {
+      db.close();
+    }
+  }
+  return copy;
+}
+
+test("a service restart continues an in-flight request after a read without duplicating its input or answer", async () => {
+  const root = workspace();
+  let snapshot = "";
+  const h = mount(root, () => {
+    if (snapshot) return {};
+    if (h.prompts.length === 1) {
+      return { calls: [{ id: "catalog", type: "function", function: { name: "list_services", arguments: "{}" } }] };
+    }
+    snapshot = snapshotRunningService(root);
+    return { text: "Only in the original process" };
+  });
+  const ask = "Which city services are available?";
+  const { job } = h.runner.start(asker, { ...home, id: "catalog", ask });
+  await h.runner.drain();
+  expect(snapshot).toBeTruthy();
+  h.close();
+  const again = mount(snapshot, () => ({ text: "The catalog is ready." }));
+  await again.runner.drain();
+  expect(again.store.getJob(job)).toMatchObject({ state: "done", text: "The catalog is ready.", stepsUsed: 2 });
+  expect(again.userTurns).toEqual([[ask]]);
+  expect(again.toolOutputs[0]).toBeTruthy();
+  const events = again.store.eventsAfter(job, 0);
+  expect(events.filter((e) => e.kind === "tool_call")).toHaveLength(1);
+  expect(events.filter((e) => e.kind === "done")).toHaveLength(1);
+  expect(events.filter((e) => e.kind === "stopped")).toEqual([]);
+  again.close();
+  const next = mount(snapshot);
+  await next.runner.drain();
+  expect(next.prompts).toEqual([]);
+});
+
+test.each(["publish_city_archive", "bash", "unknown"])("a restart cannot replay an unresolved %s call", async (tool) => {
+  const root = workspace();
+  const h = mount(root);
+  const { job } = h.runner.start(asker, { ...home, ask: "Prepare the report" });
+  h.store.updateJob(job, { state: "running", submittedEventSeq: 1, updatedAt: 100 });
+  h.store.appendEvent(job, "tool_call", { callId: "pending", tool }, 101);
+  h.close();
+  const again = mount(root);
+  await again.runner.drain();
+  expect(again.prompts).toEqual([]);
+  expect(again.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: "interrupted" });
+});
+
+test.each(["stopped", "interrupted", "done"])("a new request cannot wake stale Pi work for a %s job", async (state) => {
+  const root = workspace();
+  let snapshot = "";
+  const h = mount(root, () => {
+    snapshot = snapshotRunningService(root);
+    return {};
+  });
+  const { job } = h.runner.start(asker, { ...home, ask: "Old request" });
+  await h.runner.drain();
+  h.close();
+  const disk = new AgentStore(agentDbPath(snapshot));
+  if (state === "stopped") disk.updateJob(job, { state: "stopped", updatedAt: 100 });
+  if (state === "interrupted") disk.appendEvent(job, "tool_call", { callId: "pending", tool: "bash" }, 101);
+  if (state === "done") {
+    disk.updateJob(job, { text: "Earlier answer", updatedAt: 100 });
+    disk.appendEvent(job, "done", { verified: true }, 101);
+  }
+  disk.close();
+  const again = mount(snapshot);
+  again.runner.start(other, { ...home, ask: "New request" });
+  await again.runner.drain();
+  expect(again.prompts).toEqual(["New request"]);
+  expect(again.store.getJob(job)?.state).toBe(state === "done" ? "done" : "stopped");
+});
+
+test.each(["access", "budget", "steps", "disabled"])("restarted work rechecks %s before dispatching", async (limit) => {
+  const root = workspace();
+  const h = mount(root);
+  const { job } = h.runner.start(asker, { ...home, ask: "Summarize the agenda", maxSteps: 1 });
+  h.store.updateJob(job, { state: "running", stepsUsed: limit === "steps" ? 1 : 0, updatedAt: 100 });
+  h.close();
+  const allowed = () => limit !== "access";
+  const again = mount(root, undefined, allowed, allowed, undefined, Config({ enabled: limit !== "disabled" }));
+  if (limit === "budget") again.meter.add(asker, again.meter.limit(asker));
+  await again.runner.drain();
+  expect(again.prompts).toEqual([]);
+  expect(["failed", "stopped"]).toContain(again.store.getJob(job)?.state);
+});
+
 test("accepted but unclaimed requests resume after a restart", async () => {
   const root = workspace();
   const h = mount(root);
@@ -2252,7 +2349,7 @@ test("two independent assignments return out of order and the lead answers once 
   expect(h.userTurns.at(-1)?.join(" ")).not.toContain("Separate brief");
 });
 
-test("a restart between delegated reports resumes only the missing work and joins once", async () => {
+test.each(["running", "queued"] as const)("a restart between delegated reports resumes only the %s child and joins once", async (state) => {
   const root = workspace();
   const h = mount(root);
   const make = (bot: string, ask: string) => {
@@ -2264,6 +2361,7 @@ test("a restart between delegated reports resumes only the missing work and join
   const first = make("author", "Finish the article.");
   const second = make("reviewer", "Review the article.");
   for (const task of [first, second]) h.store.handoffs.link(lead, task.id, { toBot: task.bot }, 120, true);
+  h.store.updateJob(first.id, { state, updatedAt: 125 });
   h.store.appendEvent(second.id, "done", { verified: true, text: "Reviewed first." }, 130);
   h.store.updateJob(second.id, { state: "done", updatedAt: 130 });
   h.close();

@@ -697,7 +697,8 @@ export class AgentRunner {
     const events = this.store.eventsAfter(q.id, 0);
     let lastReqIdx = -1;
     let lastResIdx = -1;
-    for (let i = 0; i < events.length; i++) {
+    const terminal = events.findLastIndex((e) => e.kind === "done" || e.kind === "stopped" || e.kind === "error");
+    for (let i = terminal + 1; i < events.length; i++) {
       if (events[i]?.kind === "approval_req") lastReqIdx = i;
       if (events[i]?.kind === "approval_res") lastResIdx = i;
     }
@@ -4861,6 +4862,7 @@ export class AgentRunner {
     };
 
     try {
+      this.assertEnabled();
       this.requireAccessible(job.payer, job.id);
       const requiredWho = readLive(this.limits.who);
       if (this.isFn && requiredWho !== "anyone" && !this.isFn(job.asker, requiredWho) && !this.isCoordinator(job.asker)) {
