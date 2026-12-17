@@ -3,12 +3,13 @@ import {
   type Material as ArchiveItem,
   cell,
   type DomainCalendarSnap,
-  derive,
+  deriveKept,
   domainCalendarOf,
   type FileMaterial,
   fileCid,
   type Happening,
   type Item,
+  keepSame,
   localReady,
   type PAGE_SERVICES,
   type RecordType,
@@ -34,6 +35,7 @@ import {
   type PlazaHidden,
   type PlazaModel,
   type PlazaRule,
+  type PlazaWork,
   type Pressed,
   type ShowcaseEvent,
   type ShowcaseMaterial,
@@ -55,9 +57,10 @@ import {
   toResidentAvatar,
 } from "./units.ts";
 
+import { visibleWorks } from "./works.ts";
+
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "domain.events" | "domain.archive">;
 
-const EVENTS_MAX = 240;
 const PHOTOS_MAX = 16;
 const MATERIALS_MAX = 8;
 const RESIDENTS_MAX = 12;
@@ -610,17 +613,41 @@ function eventsOf(
   const rules: readonly PlazaRule[] = config.rules ?? DEFAULT_RULES;
   const codes = recordCodeMap(calendar.map((e) => e.ref));
   const raw: ShowcaseEvent[] = [];
+  const byEvent = <T extends { readonly body: { readonly event?: string } }>(records: readonly T[]) => {
+    const result = new Map<string, T[]>();
+    for (const record of records) {
+      const event = record.body.event;
+      if (!event) continue;
+      const list = result.get(event);
+      if (list) list.push(record);
+      else result.set(event, [record]);
+    }
+    return (id: string) => result.get(id) ?? [];
+  };
+  const eventFiles = byEvent(files);
+  const eventDecks = byEvent(decks);
+  const eventTakes = byEvent(takes);
+  const eventItems = byEvent(archive);
 
   for (const e of calendar) {
     if (!isPublicEvent(e)) continue;
     const chosenCover = choices.get(e.ref)?.body.cover ?? "";
-    const { photos, realPhotos } = photosOfEvent(e, files, decks, chosenCover, whoOf);
-    const { materials, recordings, uniqueCount } = materialsOfEvent(e.ref, e.body.title, archive, files, decks, takes, codes, whoOf);
+    const { photos, realPhotos } = photosOfEvent(e, eventFiles(e.ref), eventDecks(e.ref), chosenCover, whoOf);
+    const { materials, recordings, uniqueCount } = materialsOfEvent(
+      e.ref,
+      e.body.title,
+      eventItems(e.ref),
+      eventFiles(e.ref),
+      eventDecks(e.ref),
+      eventTakes(e.ref),
+      codes,
+      whoOf,
+    );
     if (photos.length === 0 && uniqueCount === 0) continue;
     const base = eventOf(e, names, cardNames, codes);
     const { explicit, pinned, pinOrder } = verdictOf(e.ref, base.seriesKey, choices);
     const { ruleId } = ruleMatchOf(base, rules);
-    const searchText = buildEventSearchText(e, archive, files, decks, takes);
+    const searchText = buildEventSearchText(e, eventItems(e.ref), eventFiles(e.ref), eventDecks(e.ref), eventTakes(e.ref));
     const people = Math.max(e.seen.length, e.joined.length);
     raw.push({
       ...base,
@@ -639,28 +666,26 @@ function eventsOf(
     });
   }
 
-  const sorted = raw
-    .sort((a, b) => {
-      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-      if (a.pinned && a.pinOrder !== b.pinOrder) return a.pinOrder - b.pinOrder;
-      const aExp = a.explicit === "shown" ? 1 : 0;
-      const bExp = b.explicit === "shown" ? 1 : 0;
-      if (aExp !== bExp) return bExp - aExp;
-      const aPast = hasStarted(a, now) ? 1 : 0;
-      const bPast = hasStarted(b, now) ? 1 : 0;
-      if (aPast !== bPast) return bPast - aPast;
-      const aLib = inMaterialLibrary(a) ? 1 : 0;
-      const bLib = inMaterialLibrary(b) ? 1 : 0;
-      if (config.media === "photos" && aLib !== bLib) return bLib - aLib;
-      const aRank = ruleMatchOf(a, rules).rank;
-      const bRank = ruleMatchOf(b, rules).rank;
-      if (aRank !== bRank) return aRank - bRank;
-      const aReal = a.realPhotos > 0 ? 1 : 0;
-      const bReal = b.realPhotos > 0 ? 1 : 0;
-      if (aReal !== bReal) return bReal - aReal;
-      return b.start - a.start || (a.id < b.id ? -1 : 1);
-    })
-    .slice(0, EVENTS_MAX);
+  const sorted = raw.sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    if (a.pinned && a.pinOrder !== b.pinOrder) return a.pinOrder - b.pinOrder;
+    const aExp = a.explicit === "shown" ? 1 : 0;
+    const bExp = b.explicit === "shown" ? 1 : 0;
+    if (aExp !== bExp) return bExp - aExp;
+    const aPast = hasStarted(a, now) ? 1 : 0;
+    const bPast = hasStarted(b, now) ? 1 : 0;
+    if (aPast !== bPast) return bPast - aPast;
+    const aLib = inMaterialLibrary(a) ? 1 : 0;
+    const bLib = inMaterialLibrary(b) ? 1 : 0;
+    if (config.media === "photos" && aLib !== bLib) return bLib - aLib;
+    const aRank = ruleMatchOf(a, rules).rank;
+    const bRank = ruleMatchOf(b, rules).rank;
+    if (aRank !== bRank) return aRank - bRank;
+    const aReal = a.realPhotos > 0 ? 1 : 0;
+    const bReal = b.realPhotos > 0 ? 1 : 0;
+    if (aReal !== bReal) return bReal - aReal;
+    return b.start - a.start || (a.id < b.id ? -1 : 1);
+  });
 
   const presented = selectPresented(sorted, config, now);
   return sorted.map((e) => (presented.has(e.id) ? { ...e, shown: true } : e));
@@ -793,30 +818,26 @@ function residentsOf(
 
 const EMPTY: Plaza = { loaded: false, city: null, config: DEFAULT_CONFIG, coming: [], events: [], residents: [], mine: false };
 
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+function stableRows<T>(before: readonly T[], after: readonly T[], key: (row: T) => string): readonly T[] {
+  const rows = new Map(before.map((row) => [key(row), row]));
+  const next = after.map((row) => {
+    const previous = rows.get(key(row));
+    return previous === undefined ? row : keepSame(previous, row);
+  });
+  return next.length === before.length && next.every((row, i) => row === before[i]) ? before : next;
+}
 
 function kept(was: Plaza, next: Plaza): Plaza {
-  const keep = <T>(a: T, b: T): T => (same(a, b) ? a : b);
-  const oldEvents = new Map(was.events.map((e) => [e.id, e]));
-  const events = next.events.map((e) => {
-    const had = oldEvents.get(e.id);
-    return had !== undefined && same(had, e) ? had : e;
-  });
-  const oldRes = new Map(was.residents.map((r) => [r.did, r]));
-  const residents = next.residents.map((r) => {
-    const had = oldRes.get(r.did);
-    return had !== undefined && same(had, r) ? had : r;
-  });
+  if (was === next) return was;
   const plaza: Plaza = {
-    ...(next.loaded !== undefined ? { loaded: next.loaded } : {}),
-    ...(next.syncing ? { syncing: true } : {}),
-    city: keep(was.city, next.city),
-    config: keep(was.config, next.config),
-    coming: keep(was.coming, next.coming),
-    events: events.length === was.events.length && events.every((e, i) => e === was.events[i]) ? was.events : events,
-    residents: residents.length === was.residents.length && residents.every((r, i) => r === was.residents[i]) ? was.residents : residents,
-    mine: next.mine,
-    ...(next.hidden ? { hidden: keep(was.hidden ?? next.hidden, next.hidden) } : {}),
+    ...next,
+    city: keepSame(was.city, next.city),
+    config: keepSame(was.config, next.config),
+    coming: keepSame(was.coming, next.coming),
+    events: stableRows(was.events, next.events, (e) => e.id),
+    works: stableRows<PlazaWork>(was.works ?? [], next.works ?? [], (w) => w.id),
+    residents: stableRows(was.residents, next.residents, (r) => r.did),
+    hidden: keepSame(was.hidden ?? [], next.hidden ?? []),
   };
   return Boolean(plaza.syncing) === Boolean(was.syncing) && (Object.keys(plaza) as (keyof Plaza)[]).every((k) => plaza[k] === was[k])
     ? was
@@ -877,63 +898,69 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
 
   let choices: ReadonlyMap<string, Item<ShowChoice>> = new Map();
   let offices: ReadonlySet<string> = new Set();
-  let last: Plaza = EMPTY;
 
-  const plaza = derive([slice, slice.status, ctx.city.source, calendarSource, archiveSource], (data, status, city, cal, arc): Plaza => {
-    if (!status.ready || (sharedCalendar !== undefined && !cal.ready) || (sharedArchive !== undefined && !arc?.read)) return last;
-    const now = ctx.clock.now();
-    const calendar = sharedCalendar ? cal.happenings : data.calendar(city);
-    const domainArc = sharedArchive && arc ? projectDomainArchive(arc, city, data.links) : undefined;
-    const calHint = sharedCalendar ? cal : undefined;
-    const archive = domainArc ? domainArc.archive : data.archive(city, calHint);
-    const files = domainArc ? domainArc.files : data.files(city, calHint);
-    const decks = domainArc ? domainArc.decks : data.decks(city, calHint);
-    const takes = domainArc ? domainArc.takes : data.takes(city, calHint);
-    offices = new Set([...city.holders.curator, ...city.holders.coordinator]);
-    const activeChoices = choicesOf(data.shows, offices);
-    choices = activeChoices;
-    const config = configOf(activeChoices);
+  const plaza = deriveKept(
+    EMPTY,
+    [slice, slice.status, ctx.city.source, calendarSource, archiveSource],
+    (last, data, status, city, cal, arc): Plaza => {
+      if (!status.ready || (sharedCalendar !== undefined && !cal.ready) || (sharedArchive !== undefined && !arc?.read)) return last;
+      const now = ctx.clock.now();
+      const calendar = sharedCalendar ? cal.happenings : data.calendar(city);
+      const visibleCalendar = calendar.filter((e) => !e.binned && (e.body.scope !== "polis" || city.resident));
+      const domainArc = sharedArchive && arc ? projectDomainArchive(arc, city, data.links) : undefined;
+      const calHint = sharedCalendar ? cal : undefined;
+      const archive = domainArc ? domainArc.archive : data.archive(city, calHint);
+      const files = domainArc ? domainArc.files : data.files(city, calHint);
+      const decks = domainArc ? domainArc.decks : data.decks(city, calHint);
+      const takes = domainArc ? domainArc.takes : data.takes(city, calHint);
+      offices = new Set([...city.holders.curator, ...city.holders.coordinator]);
+      const activeChoices = choicesOf(data.shows, offices);
+      choices = activeChoices;
+      const config = configOf(activeChoices);
 
-    const cardNames = new Map<string, string>();
-    for (const c of [...data.cards].sort((a, b) => b.at - a.at)) {
-      const did = data.links.did(c.by);
-      const n = c.body.name.trim();
-      if (n && !cardNames.has(did)) cardNames.set(did, n);
-    }
+      const cardNames = new Map<string, string>();
+      for (const c of [...data.cards].sort((a, b) => b.at - a.at)) {
+        const did = data.links.did(c.by);
+        const n = c.body.name.trim();
+        if (n && !cardNames.has(did)) cardNames.set(did, n);
+      }
 
-    const whoOf = (by: string): string => {
-      const did = data.links.did(by);
-      return cardNames.get(did) || prettyHandle(data.names.get(did) ?? "");
-    };
+      const whoOf = (by: string): string => {
+        const did = data.links.did(by);
+        return cardNames.get(did) || prettyHandle(data.names.get(did) ?? "");
+      };
 
-    const takeKeySet = new Set(takes.map((t) => t.key));
-    const nonDupArchiveCount = archive.filter((it) => !(it.key.startsWith("tape-") && takeKeySet.has(it.key.slice(5)))).length;
+      const takeKeySet = new Set(takes.map((t) => t.key));
+      const nonDupArchiveCount = archive.filter((it) => !(it.key.startsWith("tape-") && takeKeySet.has(it.key.slice(5)))).length;
 
-    const publicHeldOrNear = calendar.filter((e) => isPublicEvent(e) && e.body.start <= now + 21 * 86_400_000);
-    const residents = residentsOf(data.cards, data.names, data.links, city, data.indexes, data.pages);
-    const residentCount = Math.max(city.residents.length, residents.length);
-    const citySummary: PlazaCity = {
-      id: city.did,
-      name: displayCityName(data.cityName, city.label),
-      count: residentCount,
-      eventsTotal: publicHeldOrNear.length,
-      worksTotal: nonDupArchiveCount + files.length + decks.length + takes.length + residents.length,
-    };
+      const publicHeldOrNear = visibleCalendar.filter((e) => isPublicEvent(e) && e.body.start <= now + 21 * 86_400_000);
+      const residents = residentsOf(data.cards, data.names, data.links, city, data.indexes, data.pages);
+      const residentCount = Math.max(city.residents.length, residents.length);
+      const citySummary: PlazaCity = {
+        id: city.did,
+        name: displayCityName(data.cityName, city.label),
+        count: residentCount,
+        eventsTotal: publicHeldOrNear.length,
+        worksTotal: nonDupArchiveCount + files.length + decks.length + takes.length + residents.length,
+      };
 
-    const next: Plaza = {
-      loaded: true,
-      ...(status.syncing ? { syncing: true } : {}),
-      city: citySummary,
-      config,
-      coming: comingOf(calendar, now, activeChoices, data.names, cardNames),
-      events: eventsOf(calendar, archive, files, activeChoices, config, now, decks, takes, data.names, cardNames, whoOf),
-      residents,
-      mine: city.me !== undefined && offices.has(city.me),
-      hidden: hiddenOf(calendar, activeChoices),
-    };
-    last = kept(last, next);
-    return last;
-  });
+      const events = eventsOf(visibleCalendar, archive, files, activeChoices, config, now, decks, takes, data.names, cardNames, whoOf);
+      const works = domainArc?.works ?? data.works(city, calHint ?? { ready: true, happenings: calendar }, files, decks);
+      return {
+        loaded: true,
+        ...(status.syncing ? { syncing: true } : {}),
+        city: citySummary,
+        config,
+        coming: comingOf(visibleCalendar, now, activeChoices, data.names, cardNames),
+        events,
+        works: visibleWorks(works, events, config.mode === "manual"),
+        residents,
+        mine: city.me !== undefined && offices.has(city.me),
+        hidden: hiddenOf(visibleCalendar, activeChoices),
+      };
+    },
+    kept,
+  );
 
   async function ensureOffice(): Promise<string | undefined> {
     await readyAll();

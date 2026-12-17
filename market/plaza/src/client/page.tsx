@@ -1,5 +1,5 @@
 import type { ActionOutcome } from "@pol/app-kit";
-import type { MainProps, Source } from "@pol/ui";
+import type { MainProps, RenderSlotOf, Source } from "@pol/ui";
 import { Avatar } from "@pol/ui-kit/avatar";
 import { Button } from "@pol/ui-kit/button";
 import { PageBar } from "@pol/ui-kit/page-bar";
@@ -24,6 +24,7 @@ import { CLOSE_ICON, NEXT_ICON, PREV_ICON } from "./icons.tsx";
 import { Pick } from "./pick.tsx";
 import "./plaza.css";
 import type { PlazaStoreProps } from "./store.ts";
+import { WorksPage } from "./wall.tsx";
 
 export { splitShowcase };
 
@@ -37,7 +38,8 @@ export interface PlazaFace {
   readonly onEscape: (fn: () => void) => () => void;
 }
 
-export type PlazaProps = MainProps<PlazaFace, "plaza"> & PlazaStoreProps;
+export type PlazaProps = Omit<MainProps<PlazaFace, "plaza">, "renderSlot"> &
+  PlazaStoreProps & { readonly renderSlot: RenderSlotOf<"plaza.article"> };
 type T = PlazaProps["t"];
 type UseFile = PlazaProps["useFile"];
 
@@ -62,7 +64,12 @@ interface ViewerState {
   readonly index: number;
 }
 
-export function PlazaPage({
+export function PlazaPage(page: PlazaProps): ReactNode {
+  if (page.sub === "pick" || page.sub === "showcase") return <ShowcasePage {...page} />;
+  return <WorksPage {...page} />;
+}
+
+function ShowcasePage({
   usePlaza,
   useNow,
   useCity,

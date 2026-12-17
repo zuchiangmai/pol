@@ -14883,6 +14883,129 @@
     },
     {
       "s": "Sign-Up Questions"
+    },
+    {
+      "s": "Recent Events"
+    },
+    {
+      "s": "Clear Event"
+    },
+    {
+      "s": "Find Event"
+    },
+    {
+      "s": "Date"
+    },
+    {
+      "s": "All Works"
+    },
+    {
+      "s": "No events found."
+    },
+    {
+      "s": "Search"
+    },
+    {
+      "s": "Search works, creators, or events"
+    },
+    {
+      "s": "Clear"
+    },
+    {
+      "s": "Filter and Sort"
+    },
+    {
+      "s": "Photos"
+    },
+    {
+      "s": "Articles"
+    },
+    {
+      "s": "Videos"
+    },
+    {
+      "s": "Latest"
+    },
+    {
+      "s": "Oldest"
+    },
+    {
+      "s": "Show More"
+    },
+    {
+      "s": "{n, plural, one {# work} other {# works}}"
+    },
+    {
+      "s": "{n, plural, one {# new work} other {# new works}}"
+    },
+    {
+      "s": "Previous Month"
+    },
+    {
+      "s": "Next Month"
+    },
+    {
+      "s": "Creator"
+    },
+    {
+      "s": "Not credited"
+    },
+    {
+      "s": "Related event"
+    },
+    {
+      "s": "Photo"
+    },
+    {
+      "s": "Video"
+    },
+    {
+      "s": "Article"
+    },
+    {
+      "s": "Original"
+    },
+    {
+      "s": "Expand"
+    },
+    {
+      "s": "Retry"
+    },
+    {
+      "s": "Couldn’t open this file."
+    },
+    {
+      "s": "Speaker"
+    },
+    {
+      "s": "Photographer"
+    },
+    {
+      "s": "Writer"
+    },
+    {
+      "s": "Photo editor"
+    },
+    {
+      "s": "Loading…"
+    },
+    {
+      "s": "No matching works."
+    },
+    {
+      "s": "Clear Filters"
+    },
+    {
+      "s": "No works yet."
+    },
+    {
+      "s": "Plaza"
+    },
+    {
+      "s": "This work is no longer available."
+    },
+    {
+      "s": "Recommended"
     }
   ],
   "pol-shell": [

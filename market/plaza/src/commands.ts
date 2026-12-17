@@ -3,18 +3,22 @@ import {
   ARCHIVE_TEXT_KINDS,
   type CommandData,
   type CommandDefinition,
+  creatorFields,
   defineCommands,
   recordCodeMap,
+  recordSlug,
   refused,
   resolveRecordSlug,
   type Schema,
   s,
   shortCodeOfId,
 } from "@pol/app-kit";
-import type { Plaza, PlazaConfig, PlazaEvent, ShowcaseEvent } from "./model.ts";
+import type { Plaza, PlazaConfig, PlazaEvent, PlazaWork, ShowcaseEvent } from "./model.ts";
+import { recommend } from "./recommend.ts";
 import { discoverPresets, matchesRule, rulesOf } from "./rules.ts";
 import { inMaterialLibrary, isRulePresentable, searchPlazaLibrary } from "./search.ts";
 import { exposureOf, soonOf, splitShowcase, startedAt, under } from "./when.ts";
+import { editionOf, filterWorks } from "./works.ts";
 
 interface PlazaCommandOps {
   readPlaza(): Promise<Plaza>;
@@ -118,6 +122,45 @@ const materialSchema = s.object({
   href: s.string(),
   who: s.optional(s.string()),
 });
+
+const workKind = s.oneOf("photo", "article", "video");
+const editionSchema = s.object({ ...creatorFields, key: s.string(), lang: s.string(), title: s.string() });
+const workSchema = s.object({
+  id: s.string(),
+  blockId: s.string(),
+  href: s.string(),
+  kind: workKind,
+  at: s.int(),
+  title: s.string(),
+  eventId: s.optional(s.string()),
+  eventTitle: s.optional(s.string()),
+  cover: s.optional(s.object({ cid: s.string(), mime: s.string(), w: s.int(), h: s.int() })),
+  video: s.optional(s.object({ cid: s.string(), mime: s.string(), durationMs: s.int() })),
+  editions: s.optional(s.array(editionSchema)),
+  ...creatorFields,
+});
+const workCursor: Schema<string | null> = {
+  is: (value: unknown): value is string | null => value === null || typeof value === "string",
+  field: { type: "any" },
+};
+const workLanguage = s.optional(s.doc(s.text(40), "Preferred manuscript language, such as en or zh-Hans"));
+function workPresenter(snap: Plaza, lang?: string) {
+  const codes = recordCodeMap((snap.works ?? []).map((w) => w.id));
+  const events = new Map(snap.events.map((e) => [e.id, e.title]));
+  return (work: PlazaWork) => {
+    const edition = lang ? editionOf(work, lang) : undefined;
+    const title = edition?.title || work.title;
+    const eventTitle = work.eventId && events.get(work.eventId);
+    return {
+      ...work,
+      title,
+      href: `/plaza/work/${recordSlug(work.id, title, codes)}`,
+      ...(eventTitle ? { eventTitle } : {}),
+      ...(edition?.creator ? { creator: edition.creator } : {}),
+      ...(edition?.creditText ? { creditText: edition.creditText } : {}),
+    };
+  };
+}
 
 const ruleSummarySchema = s.object({
   id: s.string(),
@@ -255,6 +298,63 @@ export const settingsCommands = ["rules", "configure", "setCover"] as const sati
 
 export function plazaCommands(ops: PlazaCommandOps) {
   const defs = {
+    works: cmd({
+      doc: "Browse recommended photos, articles and videos with related events and explicit credits.",
+      effect: "read",
+      args: s.object({
+        q: s.optional(s.doc(s.string(256), "Search titles, creators or events")),
+        eventId: s.optional(s.doc(s.text(), "Full event ID returned by plaza.list")),
+        kind: s.optional(workKind),
+        lang: workLanguage,
+        sort: s.optional(
+          s.doc(
+            s.oneOf("recommended", "latest", "oldest"),
+            "Default recommended. Choose latest or oldest for publication order. Single-event results default to latest.",
+          ),
+        ),
+        limit: s.optional(s.doc(s.int(), "Page size from 1 to 50, default 24")),
+        cursor: s.optional(s.doc(s.text(), "Last work ID from the previous page")),
+      }),
+      ret: s.object({ items: s.array(workSchema, 50), nextCursor: workCursor }),
+      errs: { conflict: "The previous page no longer matches." },
+      nextStep: "Restart plaza.works without a cursor after changing filters.",
+      async run(args) {
+        const snap = await ops.readPlaza();
+        const { sort = "recommended", eventId } = args;
+        const filtered = filterWorks(snap.works ?? [], snap.events, { ...args, oldest: sort === "oldest" });
+        const works = sort === "recommended" && !eventId ? recommend(filtered, snap.events) : filtered;
+        const limit = Math.min(50, Math.max(1, args.limit ?? 24));
+        const page: PlazaWork[] = [];
+        let collecting = !args.cursor;
+        let more = false;
+        for (const work of works) {
+          if (!collecting) collecting = work.id === args.cursor;
+          else if (page.length < limit) page.push(work);
+          else {
+            more = true;
+            break;
+          }
+        }
+        if (!collecting)
+          return refused("conflict", "That work is no longer in this list.", "cursor", "Restart plaza.works without a cursor.");
+        const items = page.map(workPresenter(snap, args.lang));
+        return { ok: true, data: { items, nextCursor: more ? (items.at(-1)?.id ?? null) : null } };
+      },
+    }),
+    work: cmd({
+      doc: "Read one visible plaza work with its archive block, event, language editions and credits.",
+      effect: "read",
+      args: s.object({ id: s.doc(s.text(), "Work ID, slug or Archive block ID from plaza.works"), lang: workLanguage }),
+      ret: workSchema,
+      errs: { not_found: "No visible work matches this ID." },
+      nextStep: "Run plaza.works to browse available work IDs.",
+      async run({ id, lang }) {
+        const snap = await ops.readPlaza();
+        const work = snap.works?.find((w) => w.blockId === id) ?? resolveRecordSlug(id, snap.works ?? [], (w) => w.id);
+        if (!work) return refused("not_found", "Work not found.", "id", "Run plaza.works to browse available work IDs.");
+        return { ok: true, data: workPresenter(snap, lang)(work) };
+      },
+    }),
     list: cmd({
       doc: "List curated plaza events, upcoming events, and resident scholars with optional search and filters.",
       effect: "read",

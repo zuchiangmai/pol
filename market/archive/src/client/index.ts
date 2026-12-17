@@ -27,6 +27,7 @@ import { documentExcerpt } from "./lib/tidy.ts";
 import { readVideo } from "./lib/video.ts";
 import { ArchiveEventUpload, ArchiveRecap, ArchiveStrip, type MaterialsFace } from "./materials.tsx";
 import { ArchivePage } from "./page.tsx";
+import { PlazaArticle } from "./plaza-article.tsx";
 import { ArchiveLatestQuick, ArchiveRecapsQuick, ArchiveRecordingsQuick } from "./quick.tsx";
 import { type ArchiveFace, archiveStore, type DeckBuildInput, type DropHeard, type Shown } from "./store.ts";
 
@@ -805,6 +806,20 @@ export function apply(ctx: Context): void {
         inject: () => face,
       },
       ArchivePage,
+    ),
+  );
+
+  const loadEdition = (ref: string, language: string) =>
+    cmds.readRange({ ref, part: "article", lang: language, limit: 1 }, { silent: true });
+  ctx.slots.inject("plaza.article", () =>
+    ctx.slots.register(
+      {
+        name: "plaza.article",
+        key: "archive",
+        locale: "archive",
+        inject: () => ({ hooks: { archive }, openDeck: face.openDeck, loadEdition }),
+      },
+      PlazaArticle,
     ),
   );
 

@@ -42,7 +42,19 @@ export function apply(ctx: Context): void {
     onEscape,
   };
   const store = plazaStore();
-  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "plaza", locale: "plaza", store, inject: () => face }, PlazaPage));
+  ctx.slots.inject("main", () =>
+    ctx.slots.register(
+      {
+        name: "main",
+        key: "plaza",
+        locale: "plaza",
+        store,
+        children: { "plaza.article": { kind: "keyed", scope: "root" } },
+        inject: () => face,
+      },
+      PlazaPage,
+    ),
+  );
   ctx.slots.inject("events.promote", () =>
     ctx.slots.register({ name: "events.promote", id: "plaza", order: 10, locale: "plaza", inject: () => face }, EventShowcase),
   );

@@ -157,17 +157,12 @@ test("广场 installed with no network: its page opens on local state; uninstall
   const box = mounted(ctx);
   ctx.layout.go("/plaza");
   await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("广场"), { timeout: 5000 });
-  expect(box.querySelector(".pz-brand")?.textContent).toBe("ZuChiangMai");
-  expect(box.querySelector(".pz-curate-count")?.textContent).toBe("已呈现 0 场");
-  expect(box.querySelector(".pz-empty")?.textContent).toBe("暂无呈现的活动");
-  expect([...box.querySelectorAll(".pz-also .pz-btn")].map((a) => a.getAttribute("href"))).toEqual([
-    "/events",
-    "/archive",
-    "/embassy/people",
-  ]);
+  expect(box.querySelector(".pz-empty")?.textContent).toContain("暂无作品");
+  expect(box.querySelector(".pz-controls")).not.toBeNull();
+  expect(box.querySelector(".pz-masthead")).toBeNull();
 
   await apps?.uninstall(plaza.id);
-  await vi.waitFor(() => expect(box.querySelector(".pz")).toBeNull());
+  await vi.waitFor(() => expect(box.querySelector(".pz-frame")).toBeNull());
   expect(hasMainEntry(ctx, "plaza")).toBe(false);
   expect(loader.store[`app-${plaza.id}-ui`]).toBeUndefined();
 }, 30_000);

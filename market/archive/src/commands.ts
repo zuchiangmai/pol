@@ -400,7 +400,9 @@ function serializeBlock(b: Block, codes: ReadonlyMap<string, string>, snap: Arch
   const from = visibleSources(snap, b).map((s) => s.ref);
   return {
     ...archiveCreditsOf(b),
-    ...(b.articleCredits?.size ? { articles: [...b.articleCredits.values()] } : {}),
+    ...(b.articleCredits?.size
+      ? { articles: [...b.articleCredits.values()].map((a) => ({ by: a.by, key: a.key, lang: a.lang, ...archiveCreditsOf(a) })) }
+      : {}),
     ...(event?.review === "ok" ? { event: event.ref } : {}),
     ...(from.length ? { from } : {}),
     id: b.id,

@@ -1,11 +1,13 @@
 import {
   ARCHIVE_TEXT_LIMIT,
   archiveFromHeld,
+  archiveMaterialsUnit,
   blobSchema,
   type Card,
   type CardAvatar,
   Cards,
   type CityView,
+  type CreatorCredits,
   calendarFromHeld,
   compareCid,
   type DomainCalendarSnap,
@@ -20,11 +22,13 @@ import {
   type Infer,
   type Item,
   isArchiveText,
+  isManuscript,
   isSource,
   LiveReports,
   type LiveReportViewSummary,
   latest,
   liveReportArchiveKey,
+  type Manuscript,
   Marks,
   type Material,
   Names,
@@ -45,8 +49,9 @@ import {
   type V02Links,
   v02FromHeld,
 } from "@pol/app-kit";
-import type { ResidentAvatar } from "./model.ts";
+import type { PlazaWork, ResidentAvatar } from "./model.ts";
 import type { ShowChoice } from "./records.ts";
+import { asWork, materialWorks, type WorkArticle } from "./works.ts";
 
 export const CITY_CARD_TYPE = "pol/city";
 export const CITY_CARD_KEY = "card";
@@ -119,7 +124,12 @@ export interface ArchiveDomainSnap {
   >;
   readonly blocks: ReadonlyMap<
     string,
-    {
+    CreatorCredits & {
+      readonly articleCredits?: ReadonlyMap<string, WorkArticle>;
+      readonly missingEvent?: boolean;
+      readonly articles?: ReadonlyMap<string, Manuscript>;
+      readonly may?: { readonly see: boolean };
+      readonly waiting?: boolean;
       readonly id: string;
       readonly ref: string;
       readonly by: string;
@@ -193,6 +203,7 @@ export function domainArchiveOf(domainArchive: unknown): Source<ArchiveDomainSna
 }
 
 interface ProjectedArchive {
+  readonly works: readonly PlazaWork[];
   readonly archive: readonly Item<Material>[];
   readonly files: readonly Item<FileMaterial>[];
   readonly decks: readonly Item<DeckMaterial>[];
@@ -229,17 +240,49 @@ export function projectDomainArchive(arc: ArchiveDomainSnap, city: CityView, lin
     return bestRef;
   };
 
+  const works: PlazaWork[] = [];
   const archive: Item<Material>[] = [];
   const files: Item<FileMaterial>[] = [];
   const decks: Item<DeckMaterial>[] = [];
   const audioByTake = new Map<string, { readonly title: string; readonly at: number; readonly event?: string }>();
 
   for (const b of arc.blocks.values()) {
-    if (b.archived !== true && (b.private || b.state !== "open")) continue;
+    if (b.private || b.state !== "open" || b.waiting || b.may?.see === false) continue;
     const event = eventRefOfBlock(b);
     const key = splitKey(b.ref, b.by, b.id);
     const archivedFlag = b.archived === true ? { archived: true as const } : {};
 
+    if (!b.pending && !b.missingEvent && (b.kind === "image" || b.kind === "video" || b.kind === "deck")) {
+      const file = b.kind === "video" ? b.files?.[0] : undefined;
+      const editions: WorkArticle[] = [];
+      for (const [key, credit] of b.articleCredits ?? []) {
+        if (credit.pending) continue;
+        const article = b.articles?.get(key);
+        if (article && !isManuscript(article)) continue;
+        editions.push(article?.title ? { ...credit, title: article.title } : credit);
+      }
+      const work = asWork(
+        {
+          ref: b.ref,
+          kind: b.kind,
+          title: b.title,
+          at: b.at,
+          ...(event ? { eventRef: event } : {}),
+          ...(b.creator ? { creator: b.creator } : {}),
+          ...(b.creditText ? { creditText: b.creditText } : {}),
+          cid: file?.file ?? b.pic,
+          mime: file?.type ?? b.picType,
+          posterCid: b.pic,
+          posterMime: b.picType,
+          width: b.w,
+          height: b.h,
+          durationMs: b.dur,
+        },
+        editions,
+        b.id,
+      );
+      if (work) works.push(work);
+    }
     if (b.kind === "audio") {
       if (b.take !== "") {
         const cleanTitle = b.title === "录音" ? "" : b.title;
@@ -436,7 +479,7 @@ export function projectDomainArchive(arc: ArchiveDomainSnap, city: CityView, lin
     });
   }
 
-  return { archive, files, decks, takes };
+  return { archive, files, decks, takes, works };
 }
 
 function withCalendarV02(v02: V02Archive, sharedCalendar?: DomainCalendarSnap): V02Archive {
@@ -651,6 +694,12 @@ function takesWithV02(held: readonly HeldRecord[], city: CityView, v02: V02Archi
 }
 
 interface PlazaSlice {
+  readonly works: (
+    city: CityView,
+    calendar: DomainCalendarSnap,
+    files: readonly Item<FileMaterial>[],
+    decks: readonly Item<DeckMaterial>[],
+  ) => readonly PlazaWork[];
   readonly cityName: string | undefined;
   readonly calendar: (city: CityView) => readonly Happening[];
   readonly archive: (city: CityView, sharedCalendar?: DomainCalendarSnap) => readonly Item<Material>[];
@@ -694,6 +743,7 @@ export function plazaUnit(
 ): Unit<Paths<HeldRecord>, PlazaSlice> {
   const includeEvents = options.includeEvents ?? true;
   const includeArchive = options.includeArchive ?? true;
+  const materials = includeArchive ? archiveMaterialsUnit(city) : undefined;
   const key = `plaza.records${includeEvents ? "" : ":noev"}${includeArchive ? "" : ":noarc"}`;
   return {
     key,
@@ -734,6 +784,7 @@ export function plazaUnit(
       const all = entriesOf(state).map((e) => e.value);
       const v02 = v02FromHeld(all, city);
       const shows = parseHeld(all, Shows, city);
+      const sources = materials?.view(state);
       const connects = includeArchive ? v02.with(PlazaConnects, parseHeld(all, PlazaConnects, city)) : [];
       const arcEdits = includeArchive ? v02.with(PlazaArcEdits, parseHeld(all, PlazaArcEdits, city)) : [];
       const cards = v02
@@ -772,6 +823,16 @@ export function plazaUnit(
 
       return {
         cityName,
+        works: (view, calendar, files, decks) => {
+          if (!sources) return [];
+          const { archiveMaterials, channels } = sources.resolve(view, calendar, { publicOnly: true });
+          const topics = new Set(channels.filter((c) => c.kind === "topic").map((c) => c.id));
+          for (const e of calendar.happenings) topics.delete(e.ref);
+          const bound = new Map<string, string>();
+          for (const item of [...files, ...decks])
+            if (item.body.event && !topics.has(item.body.event)) bound.set(ref(item.by, item.key), item.body.event);
+          return materialWorks(archiveMaterials, bound, view.did);
+        },
         calendar: (view) => (includeEvents ? calendarFromHeld(all, view, v02) : []),
         archive: (view, sharedCalendar) => {
           if (!includeArchive) return [];

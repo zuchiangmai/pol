@@ -60,7 +60,7 @@ function reader() {
 }
 
 test("a cold English article request follows the legacy city key without reading other languages", async () => {
-  const { publish, commands, reads, requests } = reader();
+  const { publish, commands, reads, requests, model } = reader();
   publish("", "Old city English.");
   publish("zh-Hans", "中文。");
   expect(await commands.readRange.run({ ref, chapter: 1, lang: "en" })).toMatchObject({
@@ -68,6 +68,9 @@ test("a cold English article request follows the legacy city key without reading
     data: { lang: "en", content: expect.stringContaining("Old city English.") },
   });
   expect(await commands.readRange.run({ ref, part: "article" })).toMatchObject({ ok: true, data: { lang: "en" } });
+  const edition = model.sources.archive.getSnapshot().blocks.get(id)?.articleCredits?.get("");
+  expect(edition).toMatchObject({ lang: "", language: "en", at: expect.any(Number) });
+  expect(edition?.legacyPending).toBeUndefined();
   expect(reads).toEqual(["edition-orig"]);
   expect(requests).toEqual([]);
 });
