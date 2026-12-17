@@ -168,6 +168,18 @@ describe("scheduled event draft evidence", () => {
       undefined,
       promoted,
     );
+    const submitSlide = (slide: number) =>
+      bindRecapEdition(
+        pptxSource,
+        { lang: "en", blocks: [blocks[0], { ...blocks[1], slide }] },
+        [],
+        segs,
+        undefined,
+        undefined,
+        promoted.slice(0, 1),
+      );
+    expect(() => submitSlide(2)).toThrow(/slide number/i);
+    expect(() => submitSlide(41)).toThrow(/slide number/i);
     expect(draft.blocks.filter((b) => b.kind === "image")).toHaveLength(35);
     expect(draft.blocks[1]).toMatchObject({ kind: "image", cid: "slide-blob-1", slide: 1 });
   });
@@ -268,7 +280,15 @@ describe("scheduled event draft evidence", () => {
           read.push(cid);
           return {
             segments:
-              cid === "tail" && read.length === 2 ? [] : [{ startMs: 80_000, endMs: 85_000, index: 0, timeLabel: "1:20", text: cid }],
+              cid === "tail" && read.length === 2
+                ? []
+                : [30_000, 80_000].map((startMs, index) => ({
+                    startMs,
+                    endMs: startMs + 5000,
+                    index,
+                    timeLabel: index ? "1:20" : "0:30",
+                    text: cid,
+                  })),
           };
         },
         original,

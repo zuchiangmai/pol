@@ -7,11 +7,11 @@ import {
   recapProse,
   type TranscriptSeg,
   transcriptBytes,
-  transcriptGaps,
 } from "@pol/app-kit";
 import { asArray, asObject } from "@pol/svc-kit";
 import type { HostAttachmentStore, HostTranscriptSegment } from "./deck-audio.ts";
 import { formatClock } from "./manuscript-compose.ts";
+import { checkRecapSpeech, missingRecapSpeech, recapSpeechOnly, recognizedRecapSpeech } from "./recap-quality.ts";
 import { readRanges } from "./recap-reading.ts";
 import type { AgentEventRow, DeliverableBlobItem, DeliverableItem } from "./store.ts";
 
@@ -25,39 +25,55 @@ export async function prepareRecapRecording(
   original: readonly TranscriptSeg[] = [],
 ) {
   if (!source.audio) throw new Error("This event has no raw audio.");
-  if (recapCaptions(store, job)?.length) return;
+  const plan = source.durationMs ? checkRecapSpeech(original, source.durationMs) : undefined;
+  const saved = stagedCaptions(store, job);
+  if (saved?.length) {
+    if (!missingRecapSpeech(saved, source.durationMs, plan?.requiredSpeech).length) return;
+    store.removeFile(job, captionPath);
+  }
   if (source.transcript && (!original.length || !source.durationMs))
     throw new Error("The saved transcript is unavailable. Refresh the recording.");
   const parts = source.parts ?? [{ cid: source.audio, offset: 0 }];
-  const gaps = source.durationMs ? transcriptGaps(original, source.durationMs) : undefined;
-  const segments: HostTranscriptSegment[] = [];
+  const timeline = source.recordingParts?.length ? source.recordingParts : parts;
+  const ends = new Map(timeline.map((part, i) => [part.offset, timeline[i + 1]?.offset ?? source.durationMs]));
+  const recognized: TranscriptSeg[] = [];
+  const checkpoints: { key: string; start: number; end: number }[] = [];
   for (const [index, part] of parts.entries()) {
-    const end = parts[index + 1]?.offset ?? source.durationMs;
-    if (gaps && end && !gaps.some((gap) => part.offset < gap.endMs && gap.startMs < end)) continue;
+    const end = ends.get(part.offset);
+    if (plan && (!end || !plan.gaps.some((gap) => part.offset < gap.endMs && gap.startMs < end))) continue;
     const key = `inputs/recap-audio-${index}-${part.offset}.json`;
     const prior = store.readFile(job, key);
     const spoken: readonly HostTranscriptSegment[] = prior
       ? JSON.parse(new TextDecoder().decode(prior))
       : (await read(part.cid, "mime" in part ? part.mime : undefined)).segments;
-    if (!prior && parts.length > 1 && spoken.some((s) => s.text.trim()))
-      store.stageFiles(job, [{ path: key, bytes: new TextEncoder().encode(JSON.stringify(spoken)) }]);
-    for (const line of spoken) {
-      segments.push({ ...line, startMs: line.startMs + part.offset, endMs: line.endMs + part.offset });
+    const checked = recognizedRecapSpeech(spoken, end === undefined ? undefined : end - part.offset);
+    if (!checked.usable.length || checked.damaged) {
+      if (prior) store.removeFile(job, key);
+      throw new Error("The recording is incomplete. Retry recognition of the affected audio.");
     }
+    if (!prior && parts.length > 1) store.stageFiles(job, [{ path: key, bytes: new TextEncoder().encode(JSON.stringify(spoken)) }]);
+    checkpoints.push({ key, start: part.offset, end: end ?? Infinity });
+    for (const line of checked.usable) recognized.push({ ...line, t: line.t + part.offset });
   }
-  segments.sort((a, b) => a.startMs - b.startMs);
-  const recognized = segments.map((s) => ({ t: s.startMs, d: s.endMs - s.startMs, sp: s.speaker ?? "", text: s.text }));
-  const segs = gaps ? fillTranscriptGaps(original, recognized, gaps) : recognized;
-  if (!segs.some((s) => s.text.trim())) throw new Error("No speech was found in this recording.");
-  if (source.durationMs && transcriptGaps(segs, source.durationMs).some((g) => g.endMs === source.durationMs))
-    throw new Error("The recording ends with a long gap. Check the ending or retry transcription before preparing both drafts.");
+  const segs = fillTranscriptGaps(plan?.usable ?? [], recognized, plan?.gaps ?? [{ startMs: 0, endMs: Infinity }]);
+  const missing = missingRecapSpeech(segs, source.durationMs, plan?.requiredSpeech);
+  if (missing.length) {
+    for (const { key, start, end } of checkpoints)
+      if (missing.some((gap) => start < gap.endMs && gap.startMs < end)) store.removeFile(job, key);
+    throw new Error("The recording is incomplete. Retry recognition of the affected audio.");
+  }
   store.stageFiles(job, [{ path: captionPath, bytes: transcriptBytes({ segs }) }]);
 }
 
-export function recapCaptions(store: HostAttachmentStore, job: string) {
+function stagedCaptions(store: HostAttachmentStore, job: string) {
   const bytes = store.readFile(job, captionPath);
   if (!bytes) return;
   return readTranscript(bytes)?.segs;
+}
+
+export function recapCaptions(store: HostAttachmentStore, job: string) {
+  const lines = stagedCaptions(store, job);
+  return lines && recapSpeechOnly(lines);
 }
 
 function readingLines(segs: readonly TranscriptSeg[]) {
@@ -217,7 +233,7 @@ export function bindRecapEdition(
     blobByPath.set(`/workspace/${blob.path}`, blob);
     blobByCid.set(blob.cid, blob);
   }
-  const maxSlide = Math.max(2000, source.slideCount ?? 2000);
+  const maxSlide = source.slideCount ?? 2000;
   const blocks = inputBlocks.map((rawBlock, index) => {
     const b = asObject(rawBlock);
     if (!b) throw new Error("Use a structured content block.");
@@ -278,6 +294,9 @@ export function bindRecapEdition(
         throw new Error("Use the supplied photo asset or a rendered slide from this event’s deck.");
       const blob = matchedBlob!;
       if (!blob.mime.startsWith("image/")) throw new Error("Only image files may be placed inline.");
+      const rendered = /^work\/deck\/slide-(\d+)\.png$/.exec(blob.path);
+      if (!rendered || Number(rendered[1]) !== b.slide || !mediaPath || blobByPath.get(mediaPath) !== blob)
+        throw new Error("Match the slide number to its rendered PNG path.");
       const slide = typeof b.slide === "number" && Number.isSafeInteger(b.slide) && b.slide >= 1 ? b.slide : undefined;
       return {
         kind: "image" as const,
@@ -347,6 +366,10 @@ export function bindRecapEdition(
     throw new Error(
       "Deliver an illustrated Edited Article with prose blocks and at least one inline slide or event photo (up to 80 images, at most one separate cover).",
     );
+  const figures = draft.blocks.filter((b) => b.kind === "image");
+  const used = new Set(figures.map((b) => b.cid));
+  if (used.size !== figures.length) throw new Error("Use each event image only once.");
+  if (promotedBlobs.some((blob) => !used.has(blob.cid))) throw new Error("Only attach slides used in the article.");
   const prose = draft.blocks
     .filter((b) => b.kind === "paragraph" || b.kind === "quote")
     .map((b) => recapProse(b.text))

@@ -103,6 +103,7 @@ import {
 } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { previewCodex, previewGardenBot, previewResponseModel } from "./preview-codex.ts";
+import { prepareRecapDeck, type RecapDeck } from "./recap-deck.ts";
 import { nextRecap, recapStillPublic, recapVersion } from "./recap-sources.ts";
 import { personalArticle, siblingEdition, trackPath } from "./recap-tracks.ts";
 import { classifyRecordScope } from "./record-scope.ts";
@@ -310,6 +311,7 @@ interface ActiveTurn {
   collecting?: boolean;
   styledArticle?: string;
   garden?: GardenTurn;
+  recapDeck?: RecapDeck;
   previewSocket?: number;
   heldWorkspace?: SandboxBackend;
   restoreFromInputs?: boolean;
@@ -1002,9 +1004,11 @@ export class AgentRunner {
         ? { kind: "foreground" as const, callId }
         : { kind: "routine" as const, callId };
     const site = this.getCitySite?.()?.trim();
+    const recapDeck = this.active.get(job.id)?.recapDeck;
     const garden = allowedTools.has("garden_design") ? this.active.get(job.id)?.garden : undefined;
     return {
       ...(garden ? { garden } : {}),
+      ...(recapDeck ? { recapDeck } : {}),
       ...(billing ? { billing } : {}),
       publication,
       city: this.city,
@@ -1196,7 +1200,7 @@ export class AgentRunner {
       attachments: this.attachments,
       ...(this.transcribeAudio ? { transcribeAudio: this.transcribeAudio } : {}),
       callModel: async (req, purpose) => {
-        const isGarden = purpose === "garden";
+        const isolated = purpose === "garden" || purpose === "recap-review";
         const ans = await this.callModelForJob(
           job.id,
           {
@@ -1207,9 +1211,9 @@ export class AgentRunner {
             user: job.id,
             ...(signal ? { signal } : {}),
           },
-          isGarden,
+          isolated,
         );
-        if (isGarden) {
+        if (isolated) {
           const current = this.store.getJob(job.id);
           const tokens = Math.max(0, Math.trunc(ans.tokens || 0));
           const meter =
@@ -2581,21 +2585,23 @@ export class AgentRunner {
   ): Promise<{ readonly fallbackFork?: { readonly conversationId: number; readonly entryId: number } }> {
     const { signal } = turn.controller;
     const { sandbox } = this.cloudComputer();
+    const source = this.store.recap(job.id);
+    const allowNet = source?.presentationFile ? false : undefined;
     const timeoutMs = this.readSandboxTimeoutMs();
     const bootstrap = this.pendingBootstraps.get(job.id);
     let fallbackFork: { readonly conversationId: number; readonly entryId: number } | undefined;
 
     const hasLive =
       this.liveSandboxSessions.has(job.id) &&
-      sandbox.hasSession?.(job.id) !== false &&
-      (sandbox.checkSession ? await sandbox.checkSession(job.id, timeoutMs, signal) : true);
+      sandbox.hasSession?.(job.id, allowNet) !== false &&
+      (sandbox.checkSession ? await sandbox.checkSession(job.id, timeoutMs, signal, allowNet) : true);
     if (!hasLive) {
       this.liveSandboxSessions.delete(job.id);
     }
 
     let importedArchive = false;
     if (bootstrap?.branchArchive) {
-      await this.importSandboxWorkspace(sandbox, job, bootstrap.branchArchive, timeoutMs, signal, undefined);
+      await this.importSandboxWorkspace(sandbox, job, bootstrap.branchArchive, timeoutMs, signal, allowNet);
       importedArchive = true;
     } else if (!hasLive) {
       turn.restoreFromInputs =
@@ -2606,14 +2612,14 @@ export class AgentRunner {
       const resolved = turn.restoreFromInputs ? undefined : this.resolveSavedWorkspace(job);
       if (resolved) {
         fallbackFork = resolved.fallbackFork;
-        await this.importSandboxWorkspace(sandbox, job, resolved.archive, timeoutMs, signal, undefined);
+        await this.importSandboxWorkspace(sandbox, job, resolved.archive, timeoutMs, signal, allowNet);
         importedArchive = true;
       }
     }
 
     const hold = turn.source.admittedSocket !== undefined;
     if (sandbox.ensureSession && (hold || (!hasLive && !importedArchive))) {
-      await sandbox.ensureSession(job.id, timeoutMs, signal);
+      await sandbox.ensureSession(job.id, timeoutMs, signal, allowNet);
       if (hold) turn.heldWorkspace = sandbox;
       else sandbox.releaseSession?.(job.id);
     }
@@ -2643,6 +2649,9 @@ export class AgentRunner {
         bytes: new Uint8Array(Buffer.from(job.soul ?? "", "utf8")),
       });
     }
+    const stageTimeout = source?.presentationFile
+      ? Math.min(600_000, timeoutMs + Math.ceil(source.presentationFile.size / 131072) * 1000)
+      : timeoutMs;
     if (job.bot && sandbox.supportsClearDirs && sandbox.stageFiles) {
       const recap = this.store.recap(job.id);
       const allowed = this.allowedPolToolsForJob(job);
@@ -2651,12 +2660,12 @@ export class AgentRunner {
         recap || groupTurn(job.clientId) ? EMPTY_MEMORY_MARKDOWN : this.store.getMemoryMarkdown(this.city, job.owner, job.bot);
       const customSkills = recap || groupTurn(job.clientId) ? [] : this.store.listBotSkillFiles(this.city, job.owner, job.bot);
       const memFiles = buildBotMemoryFiles(markdown, shared, customSkills).files;
-      await sandbox.stageFiles(job.id, [...memFiles, ...extraFiles], timeoutMs, signal);
+      await sandbox.stageFiles(job.id, [...memFiles, ...extraFiles], stageTimeout, signal, allowNet);
     } else {
       await this.stageJobMemoryOverlay(job, signal);
       if (extraFiles.length > 0) {
         if (sandbox.stageFiles) {
-          await sandbox.stageFiles(job.id, extraFiles, timeoutMs, signal);
+          await sandbox.stageFiles(job.id, extraFiles, stageTimeout, signal, allowNet);
         } else {
           for (const file of extraFiles) {
             const b64 = Buffer.from(file.bytes).toString("base64");
@@ -2681,6 +2690,16 @@ export class AgentRunner {
       });
     }
     this.liveSandboxSessions.add(job.id);
+    delete turn.recapDeck;
+    if (source?.audio) {
+      const tool = this.tools.get("transcribe_audio");
+      if (!tool || !this.allowedPolToolsForJob(job).has(tool.name)) throw new AgentInterruption("materials");
+      const ctx = this.buildToolRunContext(job, "prepare-recording", undefined, undefined, this.now(), signal);
+      await tool.execute({ cid: source.audio, mime: source.parts?.[0]?.mime }, ctx);
+    }
+    if (source?.presentationFile) {
+      turn.recapDeck = await prepareRecapDeck(sandbox, job.id, this.attachments, signal, timeoutMs);
+    }
     return { ...(fallbackFork ? { fallbackFork } : {}) };
   }
 
