@@ -1,4 +1,4 @@
-import { archiveMaterialsUnit, checkUnit } from "@pol/app-kit";
+import { archiveCreatorKey, archiveMaterialsUnit, checkUnit } from "@pol/app-kit";
 import { type FakeService, failure, start } from "@pol/app-kit/testing";
 import { blobRef } from "@pol/zu";
 import { expect, test, vi } from "vitest";
@@ -969,5 +969,109 @@ test("late credits and tags are discarded when the note changes", async () => {
   expect(note?.body).toBe("Edited note");
   expect(note?.creator).toBeUndefined();
   expect(note?.catalog).toBeUndefined();
+  device.dispose();
+});
+
+const cohost = "did:zu:cohost";
+const photo = {
+  kind: "image",
+  title: "Community gathering",
+  picture: { bytes: PNG, type: "image/png", w: 4, h: 3 },
+  tidy: { lang: "en" },
+} as const;
+const photographer = [{ name: "River Studio", roleName: "Photography" }];
+
+test.each([HOST, cohost, COORD])("a photo without evidence stays unsigned until %s adds the photographer", async (who) => {
+  const { api, device, read, world } = open();
+  device.seed(HOST, { type: "ev/hosts", key: HOST + "~e1", to: CITY, at: now - 90000000, body: { hosts: [HOST, cohost] } });
+  await read();
+  const result = await api.commands.addItem.run({ ...photo, channel: EVENT });
+  if (!result.ok) throw new Error(result.error.code);
+  const { id } = result.data;
+  const published = async () =>
+    checkUnit(archiveMaterialsUnit(CITY), await device.ctx.store.query({ to: CITY })).resolve(device.ctx.city.now()).archiveMaterials[0];
+  const block = () => world().blocks.get(id);
+  await device.settle();
+  expect(block()?.creator).toBeUndefined();
+  expect((await published())?.creator).toBeUndefined();
+  expect(device.records("arc/sharer")).toHaveLength(0);
+  expect(device.calls.some((c) => c.call === "chat")).toBe(false);
+  device.as(who, who === COORD ? ["coordinator"] : []);
+  await read();
+  if (who !== COORD) {
+    expect(block()?.may.share).toBe(false);
+    expect(block()?.may.addCreator).toBe(true);
+    expect((await api.commands.edit.run({ id, kind: "b", key: "sharer", sharerWho: "Extra" })).ok).toBe(false);
+    expect((await api.commands.setCredits.run({ id, clear: true })).ok).toBe(false);
+  }
+  device.online(false);
+  expect((await api.commands.setCredits.run({ id, creator: photographer })).ok).toBe(true);
+  expect(block()?.creator).toEqual(photographer);
+  expect(block()?.by).toBe(ADA);
+  await read();
+  expect((await published())?.creator).toEqual(photographer);
+  if (who !== COORD) {
+    expect((await api.commands.setCredits.run({ id, creator: [{ name: "Other" }] })).ok).toBe(false);
+    expect((await api.commands.setCredits.run({ id, clear: true })).ok).toBe(false);
+  }
+  device.dispose();
+});
+
+test("hosting another event or adding a link to it does not grant creator rights", async () => {
+  const { api, read, device, world } = open();
+  const stranger = "did:zu:other";
+  device.seed(stranger, {
+    type: "ev/event",
+    key: "other",
+    to: CITY,
+    at: now - 99000000,
+    body: { title: "Other event", start: now - 86000000, end: now - 80000000, place: "Square", about: "" },
+  });
+  device.seed(COORD, { type: "ev/review", key: stranger + "~other", to: CITY, at: now - 98000000, body: { ok: true } });
+  await read();
+  const result = await api.commands.addItem.run({ ...photo, channel: EVENT });
+  if (!result.ok) throw new Error(result.error.code);
+  const { id } = result.data;
+  const block = () => world().blocks.get(id);
+  const source = block()?.ref;
+  if (!source) throw new Error("Missing source");
+  device.seed(stranger, { type: "arc/connect", key: "cross", to: CITY, at: now + 1, body: { chan: stranger + "~other", to: source } });
+  device.as(stranger);
+  await read();
+  expect(block()?.in.some((c) => c.chan === idOf(stranger + "~other"))).toBe(true);
+  expect(block()?.may.addCreator).toBeFalsy();
+  expect((await api.commands.setCredits.run({ id, creator: photographer })).ok).toBe(false);
+  device.seed(stranger, {
+    type: "arc/sharer",
+    key: archiveCreatorKey(source),
+    to: CITY,
+    at: now + 2,
+    body: { credits: { creator: photographer } },
+  });
+  await read();
+  expect(block()?.creator).toBeUndefined();
+  const m = checkUnit(archiveMaterialsUnit(CITY), await device.ctx.store.query({ to: CITY })).resolve(
+    device.ctx.city.now(),
+  ).archiveMaterials;
+  expect(m[0]?.creator).toBeUndefined();
+  device.dispose();
+});
+
+test("hosts cannot reassign an existing photographer or add credits to private photos", async () => {
+  const { api, read, world, device } = open();
+  await read();
+  const named = await api.commands.addItem.run({ ...photo, channel: EVENT, creator: photographer });
+  device.tick(2);
+  const personal = await api.commands.addItem.run({ ...photo, channel: EVENT, private: true });
+  if (!named.ok || !personal.ok) throw new Error("Upload failed");
+  device.as(HOST);
+  await read();
+  for (const {
+    data: { id },
+  } of [named, personal]) {
+    expect(world().blocks.get(id)?.may.addCreator).toBeFalsy();
+    expect((await api.commands.setCredits.run({ id, creator: [{ name: "Someone" }] })).ok).toBe(false);
+  }
+  expect(world().blocks.get(named.data.id)?.creator).toEqual(photographer);
   device.dispose();
 });

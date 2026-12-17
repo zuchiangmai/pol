@@ -126,7 +126,6 @@
 .ar-credit-note { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ar-ms-text .ar-credits { margin-block: 0 1em; }
 .ar-sharer-n { min-width: 0; overflow-wrap: anywhere; text-align: start; }
-.ar-sharer-none { color: var(--muted); }
 .ar-sharer-v { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 100%; white-space: normal; }
 .ar-kv .ar-sharer-v { justify-content: flex-end; }
 .ar-sharer-e { display: inline-flex; align-items: center; gap: 3px; flex: none; height: 24px; margin: 0; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }

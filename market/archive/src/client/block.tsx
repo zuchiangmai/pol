@@ -431,7 +431,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
       return said(x);
     }
   };
-  const editable = !closed && b.kind !== "post" && b.may.share;
+  const editable = !closed && b.kind !== "post" && (b.may.share || b.may.addCreator);
   const creator = <MaterialCredits key={b.id} w={w} b={b} value={b} names={names} t={t} save={editable ? face.setCredits : undefined} />;
   const lp = b.kind === "link" ? linkParts(b) : null;
   const home = ctx ?? b.in.map((x) => w.chans.get(x.chan)).find((c): c is Chan => !!c);

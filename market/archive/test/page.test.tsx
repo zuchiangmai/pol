@@ -1383,7 +1383,10 @@ test("wall cards and item details omit uploaders while showing explicit creators
   await unmount();
 
   const detailCanEdit = await drawWith(`c/${data.TOPIC}/b/${data.NOTE}`, data.NOTE, { sharer: null });
-  expect(rowOf(detailCanEdit, "创作者")?.querySelector(".ar-sharer-none")?.textContent).toBe("未指定");
+  const blank = rowOf(detailCanEdit, "创作者");
+  expect(blank?.querySelector(".ar-sharer-v")?.textContent).toBe("");
+  expect(blank?.querySelector(".ar-sharer-e")).toBeTruthy();
+  expect(detailCanEdit.querySelector(".ar-sheet")).toBeNull();
   expect(rowOf(detailCanEdit, "上传者")).toBeUndefined();
 });
 

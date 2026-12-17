@@ -52,29 +52,25 @@ export function MaterialCredits({
   return (
     <span className="ar-credits">
       <span className="ar-sharer-v">
-        {creators.length ? (
-          creators.map((p, i) => {
-            const label = p.name ?? p.did;
-            const href = p.did ? `/@${personSlug(p.did, names.handle?.(p.did), w.residents).replace(/^@/, "")}` : p.url;
-            return (
-              <Fragment key={JSON.stringify(p)}>
-                {i ? t(", ", { $ctx: "Separator between several names in a list" }) : ""}
-                <span className="ar-sharer-n">
-                  {href ? (
-                    <a href={href} rel="noopener noreferrer">
-                      {label}
-                    </a>
-                  ) : (
-                    label
-                  )}
-                  {p.roleName ? <small> · {p.roleName}</small> : null}
-                </span>
-              </Fragment>
-            );
-          })
-        ) : (
-          <span className="ar-sharer-none">{t("Unspecified")}</span>
-        )}
+        {creators.map((p, i) => {
+          const label = p.name ?? p.did;
+          const href = p.did ? `/@${personSlug(p.did, names.handle?.(p.did), w.residents).replace(/^@/, "")}` : p.url;
+          return (
+            <Fragment key={JSON.stringify(p)}>
+              {i ? t(", ", { $ctx: "Separator between several names in a list" }) : ""}
+              <span className="ar-sharer-n">
+                {href ? (
+                  <a href={href} rel="noopener noreferrer">
+                    {label}
+                  </a>
+                ) : (
+                  label
+                )}
+                {p.roleName ? <small> · {p.roleName}</small> : null}
+              </span>
+            </Fragment>
+          );
+        })}
         {save ? (
           <Button
             className="ar-sharer-e"
@@ -106,7 +102,11 @@ export function MaterialCredits({
           {...(error ? { error } : {})}
           actions={
             <div className="ar-sheet-acts">
-              <Button variant="primary" disabled={busy} onClick={() => void submit()}>
+              <Button
+                variant="primary"
+                disabled={busy || (!articleLanguage && b.may.addCreator && !b.may.share && !draft.creator?.length)}
+                onClick={() => void submit()}
+              >
                 {t("Save")}
               </Button>
               <Button variant="ghost" disabled={busy} onClick={() => setDraft(null)}>

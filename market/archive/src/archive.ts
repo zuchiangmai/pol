@@ -61,6 +61,7 @@ import { type ArchiveFiles, filesOf, type KeptFile } from "./files.ts";
 import {
   type CityNow,
   canAdd,
+  canAddCreator,
   canCreditArticle,
   canFlip,
   canShare,
@@ -355,6 +356,7 @@ function archiveFrom(w: World, me: string, here: Archive["here"], services: { re
       see: visible(w, b, me),
       talk: mayTalk(w, b, me),
       share: canShare(w, b, me),
+      ...(canAddCreator(w, b, me) ? { addCreator: true as const } : {}),
       ...(b.articleCredits
         ? { creditArticle: [...b.articleCredits.values()].filter((a) => canCreditArticle(w, b, me, a.by)).map((a) => a.lang) }
         : {}),
@@ -2068,7 +2070,10 @@ export function archiveOf(
       if (!visible(w, b, me()) || b.kind === "post") throw new Error(NO.mark);
       const article = lang !== undefined ? b.articleCredits?.get(lang) : undefined;
       if (lang !== undefined && !article) throw new Error(NO.gone);
-      if (article ? !canCreditArticle(w, b, me(), article.by) : !canShare(w, b, me())) throw new Error(NO.mark);
+      const allowed = article
+        ? canCreditArticle(w, b, me(), article.by)
+        : canShare(w, b, me()) || (credits.creator?.length && canAddCreator(w, b, me()));
+      if (!allowed) throw new Error(NO.mark);
       await ArchiveCredits.put(ctx.store, {
         key: article ? archiveCreatorKey(`${article.by}~${article.key}`, true) : archiveCreatorKey(b.ref),
         to: to(),

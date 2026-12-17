@@ -1200,6 +1200,7 @@ export function archiveMaterialsUnit(
             source: MaterialSource,
             options: {
               readonly event?: string | undefined;
+              readonly kind?: string | undefined;
               readonly from?: readonly string[] | undefined;
               readonly blockRef?: string;
               readonly companion?: Item<unknown> | undefined;
@@ -1208,16 +1209,29 @@ export function archiveMaterialsUnit(
           ): Pick<ArchiveMaterialItem, "origin" | "sourceEvent" | "from" | "creator" | "creditText"> => {
             const blockRef = options.blockRef ?? ref(item.by, item.key);
             const original = options.companion ?? item;
+            const originalCredits = catalogCredits(archiveCreditsOf(original.body), catalog);
+            const sourceEvent = options.event && mergedV02.here(options.event);
+            const event = sourceEvent && calByRef.get(sourceEvent);
+            const direct = type === FileMaterials.type || (type === Materials.type && options.kind !== "audio");
+            const hosts =
+              source === "archive" &&
+              direct &&
+              event &&
+              event.standing === "on" &&
+              eventAllows(event, item.by) &&
+              !connectMap.get(`${event.ref}|${blockRef}`)?.off
+                ? (event.hosts ?? [event.host])
+                : undefined;
             const update = original.archived
               ? undefined
               : corrections(
                   blockRef,
                   (by) => by === item.by || (coordinators.has(by) && (type === Reels.type || managed(item.by, blockRef, options.event))),
+                  undefined,
+                  { original: originalCredits, hosts },
                 );
-            const credits = update?.credits ?? catalogCredits(archiveCreditsOf(original.body), catalog);
+            const credits = update?.credits ?? originalCredits;
             if (source === "private") return credits;
-            const sourceEvent = options.event && mergedV02.here(options.event);
-            const event = sourceEvent && calByRef.get(sourceEvent);
             const from = options.from?.map(mergedV02.here);
             return {
               ...credits,

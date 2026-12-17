@@ -57,11 +57,24 @@ export function archiveCreditUpdates(records: readonly ArchiveCreditUpdate[]) {
     if (rows) rows.push(record);
     else byKey.set(record.key, [record]);
   }
-  return (source: string, allowed: (by: string) => boolean, article?: Pick<Item<unknown>, "at">) => {
-    if (!byKey.size) return;
-    const applied = byKey
-      .get(archiveCreatorKey(source, article !== undefined))
-      ?.find((row) => (!article || row.at >= article.at) && allowed(row.by));
+  return (
+    source: string,
+    allowed: (by: string) => boolean,
+    article?: Pick<Item<unknown>, "at">,
+    fill?: { original: CreatorCredits; hosts: readonly string[] | undefined },
+  ) => {
+    const rows = byKey.get(archiveCreatorKey(source, article !== undefined));
+    if (!rows) return;
+    let applied = rows.find((row) => (!article || row.at >= article.at) && allowed(row.by));
+    if (fill?.hosts) {
+      const current = applied?.body.credits ?? fill.original;
+      if (!current.creator && !current.creditText) {
+        const after = applied?.at ?? -Infinity;
+        const hosts = fill.hosts;
+        const added = rows.findLast((row) => row.at > after && row.body.credits.creator?.length && hosts.includes(row.by));
+        if (added) applied = added;
+      }
+    }
     return applied ? { cid: applied.cid, credits: archiveCreditsOf(applied.body.credits) } : undefined;
   };
 }

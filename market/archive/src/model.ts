@@ -356,6 +356,7 @@ export interface BlockMay {
   readonly see: boolean;
   readonly talk: boolean;
   readonly share: boolean;
+  readonly addCreator?: true;
   readonly creditArticle?: readonly string[];
   readonly name?: boolean;
   readonly flip?: boolean;
