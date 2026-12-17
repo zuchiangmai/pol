@@ -1135,6 +1135,38 @@ test("a mid-run attachment sent while parked after restart waits for the answer 
   expect(next.toolOutputs[1]).toContain("price 204");
 });
 
+test.each(["live", "restart", "history"])("queued corrections and follow-ups preserve the resumed request (%s)", async (mode) => {
+  const root = workspace();
+  const first = mount(root);
+  const { job } = first.runner.start(asker, { ...home, ask: mode === "history" ? "Earlier chat" : "Review the agenda" });
+  if (mode === "history") {
+    await first.runner.drain();
+    first.runner.say(asker, job, "Review the agenda");
+  }
+  first.runner.stop(asker, job);
+  await first.runner.drain();
+  const seq = first.store.maxEventSeq(job);
+  first.close();
+  let step = 0;
+  const model = () => {
+    if (++step <= 2) return { calls: [{ id: `list${step}`, type: "function", function: { name: "ls", arguments: "{}" } }] };
+    return {};
+  };
+  let h = mount(root, model);
+  h.runner.say(asker, job, `/resume ${seq}`);
+  h.runner.say(asker, job, "Focus on venue changes");
+  h.runner.say(asker, job, "/followup Send me a summary");
+  if (mode !== "live") {
+    h.close();
+    h = mount(root, model);
+  }
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("done");
+  expect(h.prompts[0]).toContain("Review the agenda");
+  expect(h.prompts.slice(1)).toEqual(["Focus on venue changes", "Focus on venue changes", "Send me a summary"]);
+  expect(h.userTurns.at(-1)).toHaveLength(mode === "history" ? 4 : 3);
+});
+
 test("Pi steers at a tool boundary and waits for the final answer before a follow-up in the same run", async () => {
   let job = "";
   let turn = 0;

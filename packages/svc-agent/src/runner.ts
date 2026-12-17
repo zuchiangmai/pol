@@ -515,7 +515,7 @@ function queuedInput(
       continue;
     }
     if (typeof input?.text !== "string" || !input.text.trim()) continue;
-    if (prompt === undefined || interrupted) {
+    if ((prompt === undefined && promptSeq === undefined) || interrupted) {
       prompt = input.text;
       promptSeq = event.seq;
       extraSteers.length = 0;
@@ -4088,15 +4088,16 @@ export class AgentRunner {
     reconfigure: boolean,
     bot?: string,
   ) {
+    const active = this.active.get(job.id);
+    const queued = !active ? (this.queue.find((q) => q.jobId === job.id) ?? this.deferredTurns.get(job.id)) : undefined;
+    const resuming = (active?.source ?? queued)?.isResume;
     const ev = this.store.appendEvent(
       job.id,
-      bot || job.state === "running" ? "steer" : "user",
+      bot || job.state === "running" || resuming ? "steer" : "user",
       { text: message.text, ...(message.whenBusy === "followUp" ? { whenBusy: message.whenBusy } : {}), ...(bot ? { bot } : {}) },
       now,
     );
-    const active = this.active.get(job.id);
     if (active?.parkedForApproval) active.steeredWhileParked = true;
-    const queued = !active ? (this.queue.find((q) => q.jobId === job.id) ?? this.deferredTurns.get(job.id)) : undefined;
     const steer = { ...message, images: files.inlineImages, seq: ev.seq };
     if (queued) {
       queued.extraSteers ??= [];
@@ -5346,7 +5347,7 @@ export class AgentRunner {
               const res = await racePark(conv.waitForIdle(ctx));
               if (res === "parked" || activeTurn.parkedForApproval) return;
             }
-          } else if (item.isResume && !changedMaterials) {
+          } else if (item.isResume && !changedMaterials && !item.extraSteers?.length && !activeTurn.pendingSteers.length) {
             const view = await conv.context(ctx);
             const hasPriorHistory = view.messages.some((m) => m.role !== "system");
             if (item.promptSeq !== undefined && item.promptSeq > latestJob.submittedEventSeq) {
@@ -5396,7 +5397,11 @@ export class AgentRunner {
             const idled = await racePark(conv.waitForIdle(ctx));
             if (idled === "parked" || activeTurn.parkedForApproval) return;
           } else {
-            const basePrompt = changedMaterials ? this.store.recapPrompt(latestJob) : item.prompt;
+            const basePrompt = changedMaterials
+              ? this.store.recapPrompt(latestJob)
+              : item.isResume
+                ? this.buildResumeContinuationPrompt(latestJob)
+                : item.prompt;
             const enrichedPrompt = this.store.handoffs.withResults(latestJob.id, basePrompt);
             const inlineImages = this.pendingBootstraps.get(latestJob.id)?.inlineImages ?? [];
             this.pendingBootstraps.delete(latestJob.id);
