@@ -2619,11 +2619,20 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(grants[0]).toEqual(expect.arrayContaining(["archive", "events", "post"]));
     expect(grants[1]).not.toContain("events");
     expect(String(startSchemas[1])).toContain("spaces");
-    expect(String(startSchemas[1])).not.toContain('"app":"events"');
+    expect(JSON.parse(String(startSchemas[1]))).not.toHaveProperty("events");
     await model.commands.saveBot.run({ id: "pol", name: "Pol", plugins: ["events"] });
     expect((await model.commands.steer.run({ job: "dm_cache_1", text: "Turn 4" })).ok).toBe(true);
     expect(saySchemas).toHaveLength(1);
     expect(grants[2]).toEqual([]);
+
+    await model.commands.configure.run({ disabledPlugins: [] });
+    expect((await model.commands.steer.run({ job: "dm_cache_1", text: "Turn 5" })).ok).toBe(true);
+    expect(grants[3]).toEqual(["events"]);
+    expect(JSON.parse(String(startSchemas[3]))).toHaveProperty("events.list");
+    expect(saySchemas).toHaveLength(1);
+    expect((await model.commands.steer.run({ job: "dm_cache_1", text: "Turn 6" })).ok).toBe(true);
+    expect(saySchemas[1]).toBe(startSchemas[3]);
+    expect(grants).toHaveLength(4);
 
     device.dispose();
   });
