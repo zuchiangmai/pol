@@ -1002,28 +1002,29 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async list(input, ctx) {
         const asker = requireAsker(ctx.asker);
-        const jobs = runner.list(asker, input.limit === undefined ? 20 : Number(input.limit), input.owner, input.bot);
-        return {
-          jobs: jobs.map((j) => ({
-            job: j.id,
-            ...taskProject(j.clientId),
-            ...(j.bot !== undefined ? { bot: j.bot } : {}),
-            owner: j.owner,
-            ...(j.holder !== undefined ? { holder: j.holder } : {}),
-            ...(j.cap !== undefined ? { cap: j.cap } : {}),
-            role: j.role,
-            ...(j.profile !== undefined ? { profile: j.profile } : {}),
-            state: j.state,
-            ask: j.ask,
-            steps: j.stepsUsed,
-            tokens: j.tokensUsed,
-            ...(j.model !== undefined ? { model: j.model } : {}),
-            deliverableCount: j.deliverables.length,
-            checkpointCount: j.checkpoints.length,
-            createdAt: j.createdAt,
-            updatedAt: j.updatedAt,
-          })),
-        };
+        const limit = Math.max(1, Math.min(100, Math.trunc(input.limit === undefined ? 20 : Number(input.limit))));
+        const jobs = runner.list(asker, limit, input.owner, input.bot);
+        const fresh = await assistant.list({ owner: input.owner, bot: input.bot, limit }, { asker, delegated: !!(ctx.holder || ctx.cap) });
+        const legacy = jobs.map((j) => ({
+          job: j.id,
+          ...taskProject(j.clientId),
+          ...(j.bot !== undefined ? { bot: j.bot } : {}),
+          owner: j.owner,
+          ...(j.holder !== undefined ? { holder: j.holder } : {}),
+          ...(j.cap !== undefined ? { cap: j.cap } : {}),
+          role: j.role,
+          ...(j.profile !== undefined ? { profile: j.profile } : {}),
+          state: j.state,
+          ask: j.ask,
+          steps: j.stepsUsed,
+          tokens: j.tokensUsed,
+          ...(j.model !== undefined ? { model: j.model } : {}),
+          deliverableCount: j.deliverables.length,
+          checkpointCount: j.checkpoints.length,
+          createdAt: j.createdAt,
+          updatedAt: j.updatedAt,
+        }));
+        return { jobs: [...legacy, ...fresh].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit) };
       },
       async checkpoints(input, ctx) {
         const asker = requireAsker(ctx.asker);

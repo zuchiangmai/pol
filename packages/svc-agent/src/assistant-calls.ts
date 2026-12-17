@@ -4,6 +4,7 @@ import { SvcFailure } from "@pol/svc-kit";
 import type { AgentDb } from "./agent-db.ts";
 import type { AiSdkEngine } from "./engine.ts";
 import type { EphemeralContext } from "./modules.ts";
+import { resolveJobOwner } from "./roles.ts";
 
 export const CITY_ASSISTANT_BOT = "city-default";
 export const SELF_ASSISTANT_BOT = "self-default";
@@ -159,6 +160,32 @@ export class AssistantCalls {
       trace: { ...snap.trace, usedMemoryIds: [...snap.trace.usedMemoryIds] },
       events: snap.events.map((ev) => ({ ...ev })),
     };
+  }
+
+  async list(input: { readonly owner?: string | undefined; readonly bot?: string | undefined; readonly limit: number }, caller: Caller) {
+    if (caller.delegated) return [];
+    const owner = resolveJobOwner(this.opts.city, caller.asker, input.owner, this.opts.isCoordinator);
+    const bot = input.bot?.trim() || undefined;
+    const rows = this.opts.db.listJobs(this.opts.city, owner, input.limit, bot);
+    return Promise.all(
+      rows.map(async (row) => {
+        const snap = await this.opts.engine.getSnapshot(row.id);
+        const asked = snap.events.find((ev) => ev.kind === "user");
+        const body: { readonly text?: unknown } = asked ? JSON.parse(asked.data) : {};
+        return {
+          job: row.id,
+          bot: row.botId,
+          owner: row.ownerDid,
+          state: row.state,
+          ask: typeof body.text === "string" ? body.text : "",
+          steps: snap.steps,
+          tokens: snap.tokens,
+          ...(snap.model !== undefined ? { model: snap.model } : {}),
+          createdAt: row.createdAt,
+          updatedAt: row.updatedAt,
+        };
+      }),
+    );
   }
 
   private state(jobId: string) {

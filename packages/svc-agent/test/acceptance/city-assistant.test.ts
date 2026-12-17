@@ -130,6 +130,35 @@ test("coordinators share one city assistant and its memory, and a removed coordi
   expect((await h.client(ANNA).call("memory-list", { bot: "city-default" })).memories).toHaveLength(1);
 });
 
+test("list shows assistant jobs from agent.sqlite: city jobs to every coordinator, personal jobs only to their owner", async () => {
+  const h = mount({ turns: [() => say("City answer."), () => say("Personal answer.")] });
+  const cityJob = await h.run(ANNA, "Plan the garden day");
+  const selfJob = await h.run(ANNA, "Remind me to water the plants", "self");
+
+  const forBen = await h.client(BEN).call("list", { owner: CITY });
+  expect(forBen.jobs).toEqual([
+    expect.objectContaining({
+      job: cityJob,
+      owner: CITY,
+      bot: "city-default",
+      state: "done",
+      ask: "Plan the garden day",
+      steps: 1,
+      tokens: 10,
+    }),
+  ]);
+  expect((await h.client(ANNA).call("list", { owner: CITY, bot: "city-default" })).jobs.map((j) => j.job)).toEqual([cityJob]);
+  expect((await h.client(ANNA).call("list", { owner: CITY, bot: "self-default" })).jobs).toEqual([]);
+
+  const forAnna = await h.client(ANNA).call("list", {});
+  expect(forAnna.jobs).toEqual([
+    expect.objectContaining({ job: selfJob, owner: ANNA, bot: "self-default", ask: "Remind me to water the plants" }),
+  ]);
+  expect((await h.client(BEN).call("list", {})).jobs).toEqual([]);
+  await expect(h.client(CAROL).call("list", { owner: CITY })).rejects.toMatchObject({ word: "deny" });
+  await expect(h.client(BEN).call("list", { owner: ANNA })).rejects.toMatchObject({ word: "deny" });
+});
+
 test("city assistant runs bill the city, never the coordinator who asked, and keep the asker on the job", async () => {
   const quota = new Quota({
     ledger: new QuotaLedger(":memory:"),

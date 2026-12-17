@@ -557,7 +557,15 @@ export class AgentDb {
       .map(jobOf);
   }
 
-  listJobs(city: string, ownerDid: string, limit: number): JobRow[] {
+  listJobs(city: string, ownerDid: string, limit: number, botId?: string): JobRow[] {
+    if (botId !== undefined) {
+      return this.db
+        .prepare(
+          "select * from jobs where city = ? and owner_did = ? and bot_id = ? and parent_job_id is null order by updated_at desc, id limit ?",
+        )
+        .all(city, ownerDid, botId, limit)
+        .map(jobOf);
+    }
     return this.db
       .prepare("select * from jobs where city = ? and owner_did = ? and parent_job_id is null order by updated_at desc, id limit ?")
       .all(city, ownerDid, limit)
