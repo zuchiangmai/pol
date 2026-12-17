@@ -955,8 +955,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
   };
 
-  const retryDrafts = () => {
+  const retryPendingWork = () => {
     for (const task of localState.getSnapshot().byJob.values()) {
+      if (task.state === "waiting_approval") void resumeConnectedTask(task);
       if (!task.postDraftId && task.state === "done" && task.events.some((e) => e.kind === "routine")) void receiveInPost(task);
     }
   };
@@ -985,6 +986,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     await upsertTask(detail, true);
     if (revision !== revisionId || disposed) return detail;
     if (remote.profile === "writing") void receiveInPost(detail);
+    if (detail.state === "waiting_approval") void resumeConnectedTask(detail);
     for (const job of childDrafts(detail)) {
       const known = localState.getSnapshot().byJob.get(job);
       if ((known && !known.summaryOnly) || activeWatchers.has(job)) continue;
@@ -1554,7 +1556,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     } else if ((localState.getSnapshot().activeBotId ?? snap.activeBot.id) === id) {
       updateLocal({ clearActiveBot: true, clearActiveJob: true });
     }
-    if (!removed) retryDrafts();
+    if (!removed) retryPendingWork();
     return { ok: true, data: { bot: savedBot, ...(removed ? { removed: true } : {}) } };
   };
 
@@ -1645,6 +1647,56 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       plugins: grants.plugins,
       fields: direct ? { botGrants: grants, ...(pluginSchemas !== undefined ? { pluginSchemas } : {}) } : {},
     };
+  };
+
+  const wakingConnections = new Set<string>();
+  const resumeConnectedTask = async (task: DemosTaskDetail) => {
+    const agent = ctx["svc.agent"];
+    const pending = task.pending;
+    if (!agent || pending?.tool !== "ask_owner" || !pending.callId.startsWith("inputs-") || wakingConnections.has(pending.callId)) return;
+    const args = parseEventJson(pending.input);
+    const apps = args?.waitForApps;
+    const files = args?.waitForFiles ?? [];
+    const uploads = isPlainRecord(args?.uploads) ? Object.values(args.uploads) : [];
+    if (
+      !Array.isArray(apps) ||
+      !Array.isArray(files) ||
+      !(apps.length || files.length) ||
+      !files.every((name) => uploads.includes(name)) ||
+      !directChat(task) ||
+      !canContinueTask(task)
+    )
+      return;
+    const connected = (plugins: readonly string[]) => apps.every((app) => typeof app === "string" && plugins.includes(app));
+    if (!connected(currentGrants(task.bot)?.plugins ?? [])) return;
+    wakingConnections.add(pending.callId);
+    try {
+      const access = await chatAccess(task);
+      const latest = localState.getSnapshot().byJob.get(task.job);
+      if (
+        !access?.direct ||
+        !access.current() ||
+        !connected(access.plugins) ||
+        separateAccess(task) ||
+        latest?.state !== "waiting_approval" ||
+        latest.pending?.callId !== pending.callId ||
+        latest.pending.tool !== "ask_owner"
+      )
+        return;
+      await agent.call("approve", {
+        ...access.fields,
+        job: task.job,
+        callId: pending.callId,
+        allow: true,
+        input: JSON.stringify({ accessReady: true }),
+      });
+      access.remember();
+      if (access.current()) followJob(task.job);
+    } catch {
+      return;
+    } finally {
+      wakingConnections.delete(pending.callId);
+    }
   };
 
   const calendar = eventSource(ctx);
@@ -3167,7 +3219,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         }
       }
     }
-    if (input.bot !== undefined || input.disabledPlugins !== undefined || input.refresh === true) retryDrafts();
+    if (input.bot !== undefined || input.disabledPlugins !== undefined || input.refresh === true) retryPendingWork();
     if (input.refresh === true) {
       await refresh();
     }
@@ -3204,7 +3256,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       updateLocal({ connection: "checking", syncingHistory: true });
       resumeCachedRunningWatches();
-      retryDrafts();
+      retryPendingWork();
       void refresh();
     };
     const activate = () => {

@@ -941,6 +941,31 @@ function rowToRoutine(row: Record<string, unknown>): AgentRoutineRow {
   };
 }
 
+const restartableTools = new Set(["read", "ls", "list_services", "search_records", "get_record", "update_plan"]);
+
+function canRestartTurn(events: readonly AgentEventRow[], assigned: boolean): boolean {
+  const unsettled = new Map<string, string>();
+  const signals = new Map<string, string>();
+  let requested = false;
+  for (const event of events) {
+    if (event.kind === "user" || event.kind === "steer") requested = true;
+    if (event.kind !== "tool_call" && event.kind !== "tool_result" && event.kind !== "approval_req" && event.kind !== "approval_res")
+      continue;
+    const data = asObject(JSON.parse(event.data));
+    if (!data) return false;
+    const { callId, tool, signalCallId } = data;
+    if (typeof callId !== "string" || !callId || typeof tool !== "string" || !tool) return false;
+    if (event.kind === "approval_req" && typeof signalCallId === "string" && signalCallId) signals.set(callId, signalCallId);
+    const id = signals.get(callId) ?? callId;
+    if (event.kind === "tool_result") {
+      if (unsettled.get(id) === tool) unsettled.delete(id);
+    } else if (event.kind !== "tool_call" || !(restartableTools.has(tool) || (assigned && tool === "handoff_to_bot"))) {
+      unsettled.set(id, tool);
+    }
+  }
+  return (requested || assigned) && !unsettled.size;
+}
+
 export function agentDbPath(root: string): string {
   return join(root, "host.sqlite");
 }
@@ -1266,6 +1291,7 @@ export class AgentStore {
          case when json_type(e.payload_json, '$.recap.from') = 'array' then json_extract(e.payload_json, '$.recap.from') else '[]' end as refs
          from agent_jobs j join agent_events e on e.job_id = j.id
          where j.city = ? and j.owner_did = ? and e.kind = 'routine' and json_extract(e.payload_json, '$.recap.id') is not null
+         and json_type(e.payload_json, '$.waitingFor') is null
          order by j.created_at desc`,
       )
       .all(city, owner)
@@ -1280,7 +1306,7 @@ export class AgentStore {
   recapTrigger(jobId: string) {
     const row = this.db
       .prepare(`select payload_json from agent_events where job_id = ? and kind = 'routine'
-        and json_extract(payload_json, '$.recap.id') is not null order by seq desc limit 1`)
+        and (json_extract(payload_json, '$.recap.id') is not null or json_type(payload_json, '$.waitingFor') = 'object') order by seq desc limit 1`)
       .get(jobId);
     return typeof row?.payload_json === "string" ? row.payload_json : undefined;
   }
@@ -1516,11 +1542,27 @@ export class AgentStore {
       for (const row of rows) {
         if (typeof row.id !== "string") continue;
         const job = this.getJob(row.id);
-        if (job && this.handoffs.assignments(job).length) {
-          this.updateJob(row.id, { state: "queued", updatedAt: at });
+        if (!job) continue;
+        recovered.push(row.id);
+        if (job.pending || job.question) {
+          this.updateJob(job.id, { state: "waiting_approval", updatedAt: at });
           continue;
         }
-        recovered.push(row.id);
+        const events = this.eventsAfter(job.id, 0);
+        const last = events.findLastIndex((e) => e.kind === "done" || e.kind === "stopped" || e.kind === "error");
+        const turn = events.slice(last + 1);
+        if (!turn.length && events[last]?.kind === "done") {
+          this.updateJob(job.id, { state: "done", updatedAt: at });
+          continue;
+        }
+        if (canRestartTurn(turn, this.handoffs.assignments(job).length > 0)) {
+          this.updateJob(job.id, {
+            state: "queued",
+            queuedRoutine: job.queuedRoutine || turn.some((e) => e.kind === "routine"),
+            updatedAt: at,
+          });
+          continue;
+        }
         this.updateJob(row.id, {
           state: "stopped",
           stopReason: "interrupted",

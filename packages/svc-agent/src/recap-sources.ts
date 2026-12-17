@@ -10,6 +10,7 @@ import {
   type FileMaterial,
   googleSlidesShortcut,
   Hidden,
+  type Infer,
   type Item,
   Marks,
   parseHeld,
@@ -26,6 +27,7 @@ import {
   resolveCityDid,
   resolveCityRef,
   resolveRecordSlug,
+  s,
   type Take,
   type TranscriptGap,
   v02FromHeld,
@@ -263,9 +265,69 @@ interface EventEntry {
   readonly recording?: string;
   readonly slides?: string;
   readonly recordingRef?: string;
+  readonly originalRecordingRef?: string;
   readonly deckRef?: string;
   readonly breaks?: readonly TranscriptGap[];
 }
+const WaitReason = s.oneOf("missing_recording", "missing_slides", "missing_files", "incomplete_audio");
+export const RecapWait = s.object({
+  event: s.text(600),
+  recordingRef: s.optional(s.text(600)),
+  deckRef: s.optional(s.text(600)),
+  status: WaitReason,
+  existingArticle: s.optional(s.boolean()),
+  failedAudio: s.optional(s.text(128)),
+});
+export type RecapWait = Infer<typeof RecapWait>;
+
+export function pendingMaterials(row: EventEntry): RecapWait | undefined {
+  if (
+    !WaitReason.is(row.status) ||
+    (row.recordings > 1 && !row.recordingRef) ||
+    (row.decks > 1 && !row.deckRef) ||
+    row.article === "unavailable"
+  )
+    return;
+  return {
+    event: row.ref,
+    status: row.status,
+    ...(row.article === "published" ? { existingArticle: true } : {}),
+    ...(row.recordingRef ? { recordingRef: row.recordingRef } : {}),
+    ...(row.deckRef && row.deckRef !== row.recordingRef ? { deckRef: row.deckRef } : {}),
+  };
+}
+
+export function recapReferences(source: RecapSource) {
+  const [recordingRef, deckRef] = source.from;
+  return {
+    event: source.event,
+    ...(recordingRef ? { recordingRef } : {}),
+    ...(deckRef && (source.presentation || source.pictures.some((p) => p.slide)) ? { deckRef } : {}),
+    ...(source.replacement ? { originalRecordingRef: source.replacement.original } : {}),
+  };
+}
+
+export function matchesRecap(
+  row: Pick<RecapWait, "event" | "recordingRef" | "deckRef"> & { readonly originalRecordingRef?: string },
+  target: RecapWait,
+) {
+  return (
+    row.event === target.event &&
+    (!target.recordingRef || row.recordingRef === target.recordingRef || row.originalRecordingRef === target.recordingRef) &&
+    (!target.deckRef || row.deckRef === target.deckRef)
+  );
+}
+
+export async function inspectRecapWait(
+  opts: Pick<RecapOptions, "city" | "storage" | "now" | "is">,
+  target: RecapWait,
+  allowTranscriptOnly = false,
+) {
+  const list = await eventMaterials(opts, { event: target.event, privateDraft: true, allowTranscriptOnly });
+  const matching = list.items.filter((row) => matchesRecap({ ...row, event: row.ref }, target));
+  return !list.nextCursor && matching.length === 1 ? matching[0] : undefined;
+}
+
 type ScanOptions = Pick<RecapOptions, "storage" | "city" | "now" | "delay" | "manual" | "since" | "is" | "review" | "personalRule"> &
   Partial<Pick<RecapOptions, "history">>;
 interface Search {
@@ -631,6 +693,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
         ...(!needsConfirmation ? { session: id } : {}),
         recording: recording.title,
         recordingRef: recording.ref,
+        ...(recording.replacement ? { originalRecordingRef: recording.replacement.original } : {}),
         deckRef,
         ...(recording.breaks?.length ? { breaks: recording.breaks } : {}),
         slides: deck.body.title,
@@ -656,9 +719,18 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
           ...(url ? { url } : {}),
         });
     }
-    if (items.length === before && (recordings.length || materials.length || linked.length || eventDecks.length))
+    if (
+      items.length === before &&
+      (recordings.length ||
+        materials.length ||
+        linked.length ||
+        eventDecks.length ||
+        (filter.privateDraft && (filter.slug || filter.event)))
+    )
       items.push({
         ...basics,
+        ...(recordings.length === 1 && recordings[0] ? { recordingRef: recordings[0].ref } : {}),
+        ...(eventDecks.length === 1 && eventDecks[0] ? { deckRef: ref(eventDecks[0]) } : {}),
         article: eventDecks.some(
           (d) => articleState(d, speakers, d.body.take ? selected.get(here(d.body.take))?.by : undefined) === "published",
         )
@@ -959,6 +1031,7 @@ export async function stageEventMaterialsForChat(opts: {
         archivePath: candidate.path,
         deckRef,
         recordingRef: recording.ref,
+        ...(recording.replacement ? { originalRecordingRef: recording.replacement.original } : {}),
         session: recording.title,
         slides: candidate.deck.body.title,
         ...(media.deckPath ? { deckPath: media.deckPath, slideCount: media.slideCount } : { slideCount: media.slideCount }),

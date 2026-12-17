@@ -74,9 +74,10 @@ test("AgentStore coexists in host.sqlite, deduplicates by clientId, isolates own
     store.updateJob(first.job.id, { state: "running", updatedAt: 1_050 });
     const recovered = store.recoverRunning(CITY, 2_000);
     expect(recovered).toEqual([first.job.id]);
-    expect(store.getJob(first.job.id)?.state).toBe("stopped");
-    expect(store.getJob(first.job.id)?.stopReason).toBe("interrupted");
-    expect(store.eventsAfter(first.job.id, 2).map((e) => e.kind)).toEqual(["stopped"]);
+    expect(store.getJob(first.job.id)?.state).toBe("queued");
+    expect(store.getJob(first.job.id)?.stopReason).toBeUndefined();
+    expect(store.eventsAfter(first.job.id, 2)).toEqual([]);
+    expect(store.recoverRunning(CITY, 2_001)).toEqual([]);
     expect(store.getJob(paused.job.id)?.state).toBe("waiting_approval");
     expect(store.getJob(paused.job.id)?.pending?.callId).toBe("c1");
   } finally {

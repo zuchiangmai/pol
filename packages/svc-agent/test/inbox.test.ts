@@ -3,10 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { start } from "@pol/app-kit/testing";
 import { Storage } from "@pol/host";
 import { asObject, KeyState, memoryLimits, memoryQuota, ProviderError, Quota, QuotaLedger, type Who } from "@pol/svc-kit";
 import { afterEach, expect, test, vi } from "vitest";
 import { projectChat } from "../../../market/demos/src/chat.ts";
+import * as demosApp from "../../../market/demos/src/index.ts";
+import type { DemosModel } from "../../../market/demos/src/model.ts";
 import { mergeRemoteTaskSnapshot } from "../../../market/demos/src/remote.ts";
 import { projectHomeTurns } from "../../../market/demos/src/turns.ts";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
@@ -993,6 +996,196 @@ test("a bounded waiting list refuses excess requests before accepting their requ
   expect(h.prompts.at(-1)).toBe("Extra");
 });
 
+test.each([false, true])("keeps follow-ups after the current answer across a queued restart (%s)", async (restart) => {
+  const root = workspace();
+  let step = 0;
+  const model = () => {
+    if (++step <= 2) return { calls: [{ id: `dir${step}`, type: "function", function: { name: "ls", arguments: "{}" } }] };
+    return {};
+  };
+  let h = mount(root, model);
+  const { job } = h.runner.start(asker, { ...home, ask: "Draft it" });
+  h.runner.say(asker, job, "/followup Summarize it");
+  if (restart) {
+    h.close();
+    h = mount(root, model);
+  }
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["Draft it", "Draft it", "Draft it", "Summarize it"]);
+  expect(h.userTurns.at(-1)).toEqual(["Draft it", "Summarize it"]);
+});
+
+test.each(["new", "replace", "home"])("the next read uses the mid-run attachment (%s)", async (mode) => {
+  let step = 0;
+  let job = "";
+  const file = { name: "price.txt", mime: "text/plain", text: "price 204" };
+  const h = mount(workspace(), () => {
+    if (++step === 1) {
+      if (mode === "home") h.runner.start(asker, { ...home, ask: "Use price.txt", attachments: [file] });
+      else h.runner.say(asker, job, "Use price.txt", { attachments: [file] });
+      return { calls: [{ id: "list", type: "function", function: { name: "ls", arguments: "{}" } }] };
+    }
+    if (step === 2)
+      return {
+        calls: [{ id: "read", type: "function", function: { name: "read", arguments: JSON.stringify({ path: "inputs/price.txt" }) } }],
+      };
+    return {};
+  });
+  job = h.runner.start(asker, { ...home, ask: "Draft", ...(mode === "new" ? {} : { attachments: [{ ...file, text: "price 101" }] }) }).job;
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("done");
+  expect(h.prompts[1]).toContain("Use price.txt");
+  expect(h.systems[1]).toContain("/workspace/inputs/price.txt");
+  expect(h.toolOutputs[2]).toContain("price 204");
+  expect(h.toolOutputs[2]).not.toContain("price 101");
+});
+
+test.each(["cancel", "error"])("a mid-run attachment %s never submits a correction against the old file", async (mode) => {
+  let job = "";
+  const file = { name: "price.txt", mime: "text/plain", text: "price 101" };
+  const h = mount(workspace(), (prompt) => {
+    if (prompt !== "Draft") return {};
+    vi.spyOn(h.sandbox, "stageFiles").mockImplementationOnce(async (_id, _files, _timeout, signal) => {
+      if (mode === "cancel") h.runner.stop(asker, job);
+      signal?.throwIfAborted();
+      throw new Error("internal transfer failure");
+    });
+    h.runner.say(asker, job, "Use price.txt", { attachments: [{ ...file, text: "price 204" }] });
+    return {};
+  });
+  job = h.runner.start(asker, { ...home, ask: "Draft", attachments: [file] }).job;
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("stopped");
+  expect(h.prompts).toEqual(["Draft"]);
+  if (mode === "error") {
+    expect(h.store.getJob(job)?.stopReason).toContain("attachments");
+    expect(h.store.getJob(job)?.stopReason).not.toContain("internal transfer failure");
+  }
+});
+
+test("a mid-run attachment replaced again during the transfer is current on the very next read", async () => {
+  let job = "";
+  const file = { name: "price.txt", mime: "text/plain", text: "price 101" };
+  const h = mount(workspace(), (prompt) => {
+    if (prompt !== "Draft") return {};
+    const stage = h.sandbox.stageFiles?.bind(h.sandbox);
+    if (!stage) throw new Error("Expected file staging");
+    vi.spyOn(h.sandbox, "stageFiles").mockImplementationOnce(async (...args) => {
+      h.runner.say(asker, job, "Use the final quote", { attachments: [{ ...file, text: "price 305" }] });
+      await stage(...args);
+    });
+    h.runner.say(asker, job, "Use the new quote", { attachments: [{ ...file, text: "price 204" }] });
+    return {
+      calls: [{ id: "read", type: "function", function: { name: "read", arguments: JSON.stringify({ path: "inputs/price.txt" }) } }],
+    };
+  });
+  job = h.runner.start(asker, { ...home, ask: "Draft", attachments: [file] }).job;
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["Draft", "Use the new quote", "Use the final quote"]);
+  expect(h.toolOutputs[1]).toContain("price 305");
+});
+
+test("a mid-run attachment arriving during sandbox preparation replaces the staged file", async () => {
+  let job = "";
+  const file = { name: "price.txt", mime: "text/plain", text: "price 101" };
+  const h = mount(workspace(), (prompt) =>
+    prompt === "Draft"
+      ? { calls: [{ id: "read", type: "function", function: { name: "read", arguments: JSON.stringify({ path: "inputs/price.txt" }) } }] }
+      : {},
+  );
+  const stage = h.sandbox.stageFiles?.bind(h.sandbox);
+  if (!stage) throw new Error("Expected file staging");
+  vi.spyOn(h.sandbox, "stageFiles").mockImplementationOnce(async (...args) => {
+    h.runner.say(asker, job, "Use price.txt", { attachments: [{ ...file, text: "price 204" }] });
+    await stage(...args);
+  });
+  job = h.runner.start(asker, { ...home, ask: "Draft", attachments: [file] }).job;
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["Draft", "Use price.txt"]);
+  expect(h.toolOutputs[1]).toContain("price 204");
+});
+
+test("a mid-run attachment sent while parked after restart waits for the answer before opening the workspace", async () => {
+  const root = workspace();
+  const file = { name: "price.txt", mime: "text/plain", text: "price 101" };
+  const first = mount(root, () => ({
+    calls: [{ id: "q", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which currency?" }) } }],
+  }));
+  const { job } = first.runner.start(asker, { ...home, ask: "Make a budget", attachments: [file] });
+  await first.runner.drain();
+  expect(first.store.getJob(job)?.state).toBe("waiting_approval");
+  first.close();
+  let step = 0;
+  const next = mount(root, () => {
+    if (++step === 1)
+      return {
+        calls: [{ id: "read", type: "function", function: { name: "read", arguments: JSON.stringify({ path: "inputs/price.txt" }) } }],
+      };
+    return {};
+  });
+  const stage = vi.spyOn(next.sandbox, "stageFiles");
+  next.runner.say(asker, job, "Use the new quote", { attachments: [{ ...file, text: "price 204" }] });
+  await next.runner.drain();
+  expect(next.store.getJob(job)?.state).toBe("waiting_approval");
+  expect(stage).not.toHaveBeenCalled();
+  next.runner.approve(asker, { job, callId: "q", allow: true, input: "USD" });
+  await next.runner.drain();
+  expect(next.store.getJob(job)?.state).toBe("done");
+  expect(next.prompts[0]).toBe("Use the new quote");
+  expect(next.toolOutputs[1]).toContain("price 204");
+});
+
+test.each(["live", "restart", "history"])("queued corrections and follow-ups preserve the resumed request (%s)", async (mode) => {
+  const root = workspace();
+  const first = mount(root);
+  const { job } = first.runner.start(asker, { ...home, ask: mode === "history" ? "Earlier chat" : "Review the agenda" });
+  if (mode === "history") {
+    await first.runner.drain();
+    first.runner.say(asker, job, "Review the agenda");
+  }
+  first.runner.stop(asker, job);
+  await first.runner.drain();
+  const seq = first.store.maxEventSeq(job);
+  first.close();
+  let step = 0;
+  const model = () => {
+    if (++step <= 2) return { calls: [{ id: `list${step}`, type: "function", function: { name: "ls", arguments: "{}" } }] };
+    return {};
+  };
+  let h = mount(root, model);
+  h.runner.say(asker, job, `/resume ${seq}`);
+  h.runner.say(asker, job, "Focus on venue changes");
+  h.runner.say(asker, job, "/followup Send me a summary");
+  if (mode !== "live") {
+    h.close();
+    h = mount(root, model);
+  }
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("done");
+  expect(h.prompts[0]).toContain("Review the agenda");
+  expect(h.prompts.slice(1)).toEqual(["Focus on venue changes", "Focus on venue changes", "Send me a summary"]);
+  expect(h.userTurns.at(-1)).toHaveLength(mode === "history" ? 4 : 3);
+});
+
+test.each(["steer", "followUp"])("automatic recovery keeps an unsent %s after the submitted request", async (whenBusy) => {
+  const root = workspace();
+  const first = mount(root);
+  const { job } = first.runner.start(asker, { ...home, ask: "Write the draft" });
+  first.store.updateJob(job, { submittedEventSeq: 1, updatedAt: Date.now() });
+  first.store.appendEvent(job, "steer", { text: "Write a summary", whenBusy }, Date.now());
+  first.close();
+  let step = 0;
+  const next = mount(root, () => {
+    if (++step === 1) return { calls: [{ id: "list", type: "function", function: { name: "ls", arguments: "{}" } }] };
+    return {};
+  });
+  await next.runner.drain();
+  expect(next.store.getJob(job)?.state).toBe("done");
+  expect(next.prompts[0]).toContain("Write the draft");
+  expect(next.prompts.slice(1)).toEqual(whenBusy === "followUp" ? [next.prompts[0], "Write a summary"] : ["Write a summary"]);
+  expect(next.userTurns.at(-1)).toEqual([next.prompts[0], "Write a summary"]);
+});
+
 test("Pi steers at a tool boundary and waits for the final answer before a follow-up in the same run", async () => {
   let job = "";
   let turn = 0;
@@ -1069,6 +1262,123 @@ test("a direct home turn replaces both permissions and device schemas whether qu
   expect(h.systems.at(-1)).toContain("No plugins are granted");
 });
 
+test("Demos waits through a restart for the named file and the owner's last app connection, then reads it once", async () => {
+  const root = workspace();
+  const h = mount(root, () => {
+    const args = {
+      prompt: "Connect Archive and attach budget.csv",
+      options: [],
+      waitForApps: ["archive"],
+      waitForFiles: ["budget.csv", "名单.csv", "预算.csv"],
+    };
+    return { calls: [{ id: "required", type: "function", function: { name: "ask_owner", arguments: JSON.stringify(args) } }] };
+  });
+  const { job } = h.runner.start(asker, { ...home, bot: "pol", ask: "Check the new budget", plugins: [], uses: ["blobs"] });
+  await h.runner.drain();
+  const send = (name: string, text: string) =>
+    h.runner.say(asker, job, "Use this file", {
+      botGrants: { bot: "pol", plugins: [], uses: ["blobs"] },
+      attachments: [{ name, mime: "text/csv", text }],
+    });
+  const callId = h.store.getJob(job)?.pending?.callId ?? "";
+  const early = () =>
+    h.runner.approve(asker, {
+      job,
+      callId,
+      allow: true,
+      input: JSON.stringify({ accessReady: true }),
+      botGrants: { bot: "pol", plugins: ["archive"], uses: ["records", "blobs"] },
+    });
+  send("other.csv", "incorrect");
+  send("budget.csv", "");
+  await h.runner.drain();
+  expect(early).toThrow();
+  send("budget.csv", "total,204");
+  send("预算.csv", "old");
+  send("名单.csv", "name");
+  send("预算.csv", "new");
+  const uploads = JSON.parse(h.store.getJob(job)?.pending?.input ?? "{}").uploads;
+  expect(Object.values(uploads).sort()).toEqual(["budget.csv", "名单.csv", "预算.csv"].sort());
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("waiting_approval");
+  h.close();
+  let reads = 0;
+  const next = mount(root, () => {
+    if (reads++) return { text: "204" };
+    return {
+      calls: [
+        { id: "read-upload", type: "function", function: { name: "read", arguments: JSON.stringify({ path: "inputs/budget.csv" }) } },
+      ],
+    };
+  });
+  const device = start(demosApp, {
+    me: asker,
+    city,
+    roles: ["coordinator"],
+    services: {
+      agent: async (method, args) => {
+        if (method === "state") return { key: "ok" };
+        if (method === "get" || method === "approve") return next.provider.call(method, args, { asker, to: city });
+        return { jobs: [], bots: [], passes: [] };
+      },
+    },
+  });
+  try {
+    await device.settle();
+    const commands = device.model<DemosModel>("demos").commands;
+    await commands.configure.run({ disabledPlugins: ["archive"] });
+    expect((await commands.open.run({ job })).ok).toBe(true);
+    await device.settle();
+    expect(reads).toBe(0);
+    await commands.configure.run({ disabledPlugins: [] });
+    await vi.waitFor(() => expect(next.store.getJob(job)?.state).toBe("done"), { timeout: 5000 });
+    expect(next.toolOutputs.at(-1)).toContain("total,204");
+    expect(next.store.eventsAfter(job, 0).filter((e) => e.kind === "approval_res")).toHaveLength(1);
+    expect(reads).toBe(2);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("only a fresh direct grant for every missing app wakes a connection question once", async () => {
+  const root = workspace();
+  let asked = false;
+  const h = mount(root, () => {
+    if (asked) return {};
+    asked = true;
+    const args = { prompt: "Connect Archive and Post", options: [], waitForApps: ["archive", "post"] };
+    return { calls: [{ id: "connect", type: "function", function: { name: "ask_owner", arguments: JSON.stringify(args) } }] };
+  });
+  const { job } = h.runner.start(asker, { ...home, ask: "Use Archive and Post", plugins: [], uses: [] });
+  await h.runner.drain();
+  const callId = h.store.getJob(job)?.pending?.callId ?? "";
+  expect(callId).toMatch(/^inputs-/);
+  h.close();
+  const next = mount(root);
+  const wake = (plugins: string[], id = callId) =>
+    next.provider.call(
+      "approve",
+      {
+        job,
+        callId: id,
+        allow: true,
+        input: JSON.stringify({ accessReady: true }),
+        botGrants: { bot: home.bot, plugins, uses: ["records"] },
+      },
+      { asker, to: city },
+    );
+  const both = ["archive", "post"];
+  await expect(wake(["post"])).rejects.toThrow();
+  await expect(wake(both, "connect")).rejects.toThrow();
+  expect(next.store.getJob(job)).toMatchObject({ state: "waiting_approval", plugins: [] });
+  await wake(both);
+  await expect(wake(both)).rejects.toThrow();
+  await next.runner.drain();
+  expect(next.store.getJob(job)).toMatchObject({ state: "done", plugins: both });
+  expect(next.toolOutputs.at(-1)).toContain("Connected apps");
+  expect(next.store.eventsAfter(job, 0).filter((e) => e.kind === "approval_res")).toHaveLength(1);
+});
+
 test("answering an owner question and restoring a checkpoint each refresh the same Bot's access", async () => {
   let asked = false;
   const h = mount(workspace(), () => {
@@ -1081,6 +1391,13 @@ test("answering an owner question and restoring a checkpoint each refresh the sa
   const { job } = h.runner.start(asker, { ...home, ask: "Choose", plugins: [], uses: [] });
   await h.runner.drain();
   const botGrants = { bot: home.bot, plugins: ["archive"], uses: ["records"] };
+  await expect(
+    h.provider.call(
+      "approve",
+      { job, callId: "question", allow: true, input: JSON.stringify({ accessReady: true }), botGrants },
+      { asker, to: city },
+    ),
+  ).rejects.toThrow();
   await h.provider.call("approve", { job, callId: "question", allow: true, input: "Blue", botGrants }, { asker, to: city });
   await h.runner.drain();
   expect(h.systems.at(-1)).toContain("Granted apps: archive");
@@ -1316,6 +1633,124 @@ test("queued recovery rechecks the original requester's current access before co
   await again.runner.drain();
   expect(again.prompts).toEqual([]);
   expect(again.store.getJob(job)?.state).toBe("failed");
+});
+
+function snapshotRunningService(root: string) {
+  const copy = workspace();
+  mkdirSync(join(copy, "agent"));
+  for (const path of ["host.sqlite", "agent/durable.sqlite"]) {
+    const db = new DatabaseSync(join(root, path), { readOnly: true });
+    try {
+      db.prepare("vacuum into ?").run(join(copy, path));
+    } finally {
+      db.close();
+    }
+  }
+  return copy;
+}
+
+test("a service restart continues an in-flight request after a read without duplicating its input or answer", async () => {
+  const root = workspace();
+  let snapshot = "";
+  const h = mount(root, () => {
+    if (snapshot) return {};
+    if (h.prompts.length === 1) {
+      return { calls: [{ id: "catalog", type: "function", function: { name: "list_services", arguments: "{}" } }] };
+    }
+    snapshot = snapshotRunningService(root);
+    return { text: "Only in the original process" };
+  });
+  const ask = "Which city services are available?";
+  const { job } = h.runner.start(asker, { ...home, id: "catalog", ask });
+  await h.runner.drain();
+  expect(snapshot).toBeTruthy();
+  h.close();
+  const again = mount(snapshot, () => ({ text: "The catalog is ready." }));
+  await again.runner.drain();
+  expect(again.store.getJob(job)).toMatchObject({ state: "done", text: "The catalog is ready.", stepsUsed: 2 });
+  expect(again.userTurns).toEqual([[ask]]);
+  expect(again.toolOutputs[0]).toBeTruthy();
+  const events = again.store.eventsAfter(job, 0);
+  expect(events.filter((e) => e.kind === "tool_call")).toHaveLength(1);
+  expect(events.filter((e) => e.kind === "done")).toHaveLength(1);
+  expect(events.filter((e) => e.kind === "stopped")).toEqual([]);
+  again.close();
+  const next = mount(snapshot);
+  await next.runner.drain();
+  expect(next.prompts).toEqual([]);
+});
+
+test("a restart during the final checkpoint finishes the verified answer without asking twice", async () => {
+  const root = workspace();
+  const h = mount(root, () => ({ text: "Ready for review." }));
+  const save = h.sandbox.exportWorkspace?.bind(h.sandbox);
+  if (!save) throw new Error("Expected workspace export");
+  let snapshot = "";
+  vi.spyOn(h.sandbox, "exportWorkspace").mockImplementation(async (...args) => {
+    if (h.store.getJob(args[0])?.text === "Ready for review.") snapshot = snapshotRunningService(root);
+    return save(...args);
+  });
+  const { job } = h.runner.start(asker, { ...home, ask: "Review the workshop agenda" });
+  await h.runner.drain();
+  expect(snapshot).toBeTruthy();
+  h.close();
+  const again = mount(snapshot);
+  await again.runner.drain();
+  expect(again.prompts).toEqual([]);
+  expect(again.store.getJob(job)).toMatchObject({ state: "done", text: "Ready for review.", stepsUsed: 1 });
+  expect(again.store.eventsAfter(job, 0).map((event) => event.kind)).toEqual(["user", "assistant", "checkpoint", "done"]);
+});
+
+test.each(["publish_city_archive", "bash", "unknown"])("a restart cannot replay an unresolved %s call", async (tool) => {
+  const root = workspace();
+  const h = mount(root);
+  const { job } = h.runner.start(asker, { ...home, ask: "Prepare the report" });
+  h.store.updateJob(job, { state: "running", submittedEventSeq: 1, updatedAt: 100 });
+  h.store.appendEvent(job, "tool_call", { callId: "pending", tool }, 101);
+  h.close();
+  const again = mount(root);
+  await again.runner.drain();
+  expect(again.prompts).toEqual([]);
+  expect(again.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: "interrupted" });
+});
+
+test.each(["stopped", "interrupted", "done"])("a new request cannot wake stale Pi work for a %s job", async (state) => {
+  const root = workspace();
+  let snapshot = "";
+  const h = mount(root, () => {
+    snapshot = snapshotRunningService(root);
+    return {};
+  });
+  const { job } = h.runner.start(asker, { ...home, ask: "Old request" });
+  await h.runner.drain();
+  h.close();
+  const disk = new AgentStore(agentDbPath(snapshot));
+  if (state === "stopped") disk.updateJob(job, { state: "stopped", updatedAt: 100 });
+  if (state === "interrupted") disk.appendEvent(job, "tool_call", { callId: "pending", tool: "bash" }, 101);
+  if (state === "done") {
+    disk.updateJob(job, { text: "Earlier answer", updatedAt: 100 });
+    disk.appendEvent(job, "done", { verified: true }, 101);
+  }
+  disk.close();
+  const again = mount(snapshot);
+  again.runner.start(other, { ...home, ask: "New request" });
+  await again.runner.drain();
+  expect(again.prompts).toEqual(["New request"]);
+  expect(again.store.getJob(job)?.state).toBe(state === "done" ? "done" : "stopped");
+});
+
+test.each(["access", "budget", "steps", "disabled"])("restarted work rechecks %s before dispatching", async (limit) => {
+  const root = workspace();
+  const h = mount(root);
+  const { job } = h.runner.start(asker, { ...home, ask: "Summarize the agenda", maxSteps: 1 });
+  h.store.updateJob(job, { state: "running", stepsUsed: limit === "steps" ? 1 : 0, updatedAt: 100 });
+  h.close();
+  const allowed = () => limit !== "access";
+  const again = mount(root, undefined, allowed, allowed, undefined, Config({ enabled: limit !== "disabled" }));
+  if (limit === "budget") again.meter.add(asker, again.meter.limit(asker));
+  await again.runner.drain();
+  expect(again.prompts).toEqual([]);
+  expect(["failed", "stopped"]).toContain(again.store.getJob(job)?.state);
 });
 
 test("accepted but unclaimed requests resume after a restart", async () => {
@@ -2206,7 +2641,7 @@ test("two independent assignments return out of order and the lead answers once 
   expect(h.userTurns.at(-1)?.join(" ")).not.toContain("Separate brief");
 });
 
-test("a restart between delegated reports resumes only the missing work and joins once", async () => {
+test.each(["running", "queued"] as const)("a restart between delegated reports resumes only the %s child and joins once", async (state) => {
   const root = workspace();
   const h = mount(root);
   const make = (bot: string, ask: string) => {
@@ -2218,6 +2653,7 @@ test("a restart between delegated reports resumes only the missing work and join
   const first = make("author", "Finish the article.");
   const second = make("reviewer", "Review the article.");
   for (const task of [first, second]) h.store.handoffs.link(lead, task.id, { toBot: task.bot }, 120, true);
+  h.store.updateJob(first.id, { state, updatedAt: 125 });
   h.store.appendEvent(second.id, "done", { verified: true, text: "Reviewed first." }, 130);
   h.store.updateJob(second.id, { state: "done", updatedAt: 130 });
   h.close();

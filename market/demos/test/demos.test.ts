@@ -2084,6 +2084,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
   test("computes adaptive streaming/backoff poll intervals and preserves pending flag on unconfirmed City Agents", () => {
     expect(computeAdaptivePollDelayMs({ draftText: "Streaming token", pollMs: 400 }, 0)).toBe(150);
     expect(computeAdaptivePollDelayMs({ pollMs: 220 }, 0)).toBe(220);
+    expect(computeAdaptivePollDelayMs({ pollMs: 60000 }, 0)).toBe(15000);
     expect(computeAdaptivePollDelayMs({}, 0)).toBe(400);
     expect(computeAdaptivePollDelayMs(undefined, 1)).toBe(400);
     expect(computeAdaptivePollDelayMs(undefined, 2)).toBe(800);

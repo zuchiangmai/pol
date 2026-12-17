@@ -138,7 +138,7 @@ test("one visible draft follows the reader out of the drawer and clears after a 
         deliverables: ["article", "source"].map((id) => ({ id, kind: "post_article", title: id, summary: "", body: "{}", createdAt: 1 })),
       },
     });
-    const render = (active = task) => {
+    const render = (active = task, skip = false) => {
       flushSync(() =>
         root.render(
           <HomeComposer
@@ -147,7 +147,7 @@ test("one visible draft follows the reader out of the drawer and clears after a 
             activeForCurrentBot={active}
             rows={projectChat(active, []).rows}
             ui={{ ...getSnapshot(), ...draftFor(getSnapshot(), id) }}
-            skipQuestion={false}
+            skipQuestion={skip}
             isWebLocked={Boolean(active.tainted)}
             uiActions={actions}
             configure={send}
@@ -199,6 +199,21 @@ test("one visible draft follows the reader out of the drawer and clears after a 
     await vi.waitFor(() => expect(getSnapshot().draftRef).toBeNull());
     expect(send).toHaveBeenCalledExactlyOnceWith({ job: task.job, text: "Make it shorter.", draftRef: ref });
     expect(render()).toBeUndefined();
+    send.mockClear();
+    const file = { name: "slides.txt", mime: "text/plain", text: "Chapter 1" };
+    actions.addAttachments(id, [file]);
+    render(
+      {
+        ...task,
+        state: "waiting_approval",
+        pending: { tool: "ask_owner", callId: "inputs-test", input: JSON.stringify({ waitForFiles: [file.name] }) },
+      },
+      true,
+    );
+    box.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await vi.waitFor(() =>
+      expect(send).toHaveBeenCalledExactlyOnceWith({ job: task.job, text: "Review the attachment.", attachments: [file] }),
+    );
     actions.openCanvas(ref);
     actions.syncDraftBot("another");
     expect(getSnapshot().draftRef).toBeNull();

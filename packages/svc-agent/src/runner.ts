@@ -105,7 +105,17 @@ import {
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { previewCodex, previewGardenBot, previewResponseModel } from "./preview-codex.ts";
 import { prepareRecapDeck, type RecapDeck } from "./recap-deck.ts";
-import { nextRecap, recapStillPublic, recapVersion } from "./recap-sources.ts";
+import { IncompleteRecording } from "./recap-delivery.ts";
+import {
+  inspectRecapWait,
+  matchesRecap,
+  nextRecap,
+  pendingMaterials,
+  RecapWait,
+  recapReferences,
+  recapStillPublic,
+  recapVersion,
+} from "./recap-sources.ts";
 import { personalArticle, siblingEdition, trackPath } from "./recap-tracks.ts";
 import { classifyRecordScope } from "./record-scope.ts";
 import { personalContext, reviewPrompt } from "./reflection.ts";
@@ -135,6 +145,19 @@ const DEFAULT_SANDBOX_OP_TIMEOUT_MS = 120_000;
 const MAX_TOTAL_ATTACHMENT_BYTES = 32 * 1024 * 1024;
 const CAPACITY_BACKOFF_MS = [15_000, 30_000, 60_000, 120_000, 120_000] as const;
 const DEFERRED_CAPACITY_ERROR = "Waiting for a cloud computer. This task will start automatically.";
+const WAITING_MATERIALS = "Waiting for complete event materials in Archive. This draft will resume automatically.";
+class WaitingForMaterials extends Error {
+  readonly target: RecapWait | undefined;
+  constructor(target?: RecapWait) {
+    super(WAITING_MATERIALS);
+    this.target = target;
+  }
+}
+
+function audioVersion(source: RecapSource) {
+  return hashCommandInput({ audio: source.audio, parts: source.parts, transcript: source.transcript, durationMs: source.durationMs });
+}
+
 const MID_RUN_CAPACITY_STOP = "The cloud computer stopped after work began. Review the task before continuing.";
 
 function groupTurn(id?: string) {
@@ -307,8 +330,9 @@ interface QueuedTurn {
   readonly payer: string;
   readonly prompt: string;
   readonly promptSeq?: number;
-  readonly extraSteers?: QueuedSteerItem[];
+  extraSteers?: QueuedSteerItem[];
   readonly isResume: boolean;
+  readonly verifiedAnswer?: EntryId;
   readonly isApprovalWake: boolean;
   readonly approvalWake?: QueuedApprovalWake;
   readonly bgTrigger?: BackgroundBotTrigger;
@@ -386,11 +410,26 @@ function parseToolArgs(raw: string): Record<string, unknown> {
   return parsed;
 }
 
+function requestedInputs(args: Record<string, unknown>) {
+  const apps = args.waitForApps ?? [];
+  const files = args.waitForFiles ?? [];
+  if (!Array.isArray(args.options) || args.options.length || !Array.isArray(apps) || !Array.isArray(files)) return;
+  if (!(apps.length || files.length) || apps.length > 12 || files.length > 20) return;
+  if (!apps.every((app) => typeof app === "string" && /^[a-z][a-z0-9-]{0,63}$/.test(app))) return;
+  if (!files.every((name) => typeof name === "string" && name.trim() && name.length <= 255 && basename(name) === name)) return;
+  return { apps: [...new Set<string>(apps)], files: [...new Set<string>(files)] };
+}
+
 function sanitizeAttachmentFilename(rawName: string, index: number, used: Set<string>): string {
-  const base = basename(rawName.trim().replace(/\\/g, "/"))
-    .replace(/[^A-Za-z0-9._-]+/g, "_")
-    .replace(/^\.+/, "");
-  const fallback = base || `file-${index + 1}`;
+  const name = basename(rawName.trim().replace(/\\/g, "/"));
+  const base = name.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^\.+/, "");
+  let fallback = base || `file-${index + 1}`;
+  if (base && (name !== base || base.length > 220)) {
+    const dot = base.lastIndexOf(".");
+    const ext = dot > 0 ? base.slice(dot, dot + 20) : "";
+    const stem = dot > 0 ? base.slice(0, dot) : base;
+    fallback = `${stem.slice(0, 180)}-${hashCommandInput({ name }).slice(0, 16)}${ext}`;
+  }
   let candidate = fallback;
   let n = 2;
   while (used.has(candidate)) {
@@ -420,7 +459,8 @@ function normalizeUiLang(raw: string | undefined): string | undefined {
   }
 }
 
-function parseFollowupInput(rawText: string): { readonly text: string; readonly whenBusy: "steer" | "followUp" } {
+function parseFollowupInput(rawText: string, savedMode?: unknown): { readonly text: string; readonly whenBusy: "steer" | "followUp" } {
+  if (savedMode === "followUp") return { text: rawText, whenBusy: "followUp" };
   const match = /^\/followup(?:\s+([\s\S]*))?$/i.exec(rawText);
   if (!match) return { text: rawText, whenBusy: "steer" };
   return { text: (match[1] ?? "").trim(), whenBusy: "followUp" };
@@ -461,6 +501,7 @@ function queuedInput(
   for (const event of events) {
     if (event.seq <= job.submittedEventSeq) continue;
     if (event.kind === "done") {
+      interrupted = true;
       prompt = undefined;
       promptSeq = undefined;
       extraSteers.length = 0;
@@ -475,13 +516,14 @@ function queuedInput(
       continue;
     }
     if (typeof input?.text !== "string" || !input.text.trim()) continue;
-    if (prompt === undefined || interrupted) {
+    const steersSubmittedRequest = event.kind === "steer" && job.submittedEventSeq > 0;
+    if (interrupted || (!steersSubmittedRequest && prompt === undefined && promptSeq === undefined)) {
       prompt = input.text;
       promptSeq = event.seq;
       extraSteers.length = 0;
       interrupted = false;
     } else {
-      const extra = parseFollowupInput(input.text.trim());
+      const extra = parseFollowupInput(input.text.trim(), input.whenBusy);
       if (extra.text) extraSteers.push({ ...extra, images: [], seq: event.seq });
     }
   }
@@ -690,7 +732,8 @@ export class AgentRunner {
     const events = this.store.eventsAfter(q.id, 0);
     let lastReqIdx = -1;
     let lastResIdx = -1;
-    for (let i = 0; i < events.length; i++) {
+    const terminal = events.findLastIndex((e) => e.kind === "done" || e.kind === "stopped" || e.kind === "error");
+    for (let i = terminal + 1; i < events.length; i++) {
       if (events[i]?.kind === "approval_req") lastReqIdx = i;
       if (events[i]?.kind === "approval_res") lastResIdx = i;
     }
@@ -755,9 +798,12 @@ export class AgentRunner {
       }
     }
 
+    const tail = events.findLast((event) => event.kind !== "checkpoint");
+    const answer = tail?.kind === "assistant" ? asObject(JSON.parse(tail.data)) : undefined;
     return {
       jobId: q.id,
       payer: q.payer,
+      ...(answer?.verified === true && typeof answer.entryId === "number" ? { verifiedAnswer: answer.entryId as EntryId } : {}),
       assigned: this.store.handoffs.assignments(q).length > 0,
       ...queuedInput(q, events),
       isApprovalWake: false,
@@ -785,7 +831,7 @@ export class AgentRunner {
       this.deferredTurns.delete(q.id);
       const bgs = this.deferredBgTriggers.get(q.id);
       this.deferredBgTriggers.delete(q.id);
-      const primaryBg = saved.bgTrigger ?? bgs?.[0];
+      const primaryBg = bgs?.[0] ?? saved.bgTrigger;
       this.enqueueTurn({
         ...saved,
         ...(primaryBg ? { bgTrigger: primaryBg } : {}),
@@ -1204,59 +1250,102 @@ export class AgentRunner {
           );
         };
         if (!storage || !bot || !allowed()) throw new SvcFailure("deny", "Check access to your personal assistant.");
-        const latest = await nextRecap({
-          city: this.city,
-          storage,
-          now: this.now(),
-          manual: true,
-          review: true,
-          privateDraft: true,
-          selection,
-          history: [],
-          delay: 0,
-          since: 0,
-          ...(this.isFn ? { is: this.isFn } : {}),
-          ...(this.keepBlob ? { keepBlob: this.keepBlob } : {}),
-        });
-        if (!latest || !allowed() || recapVersion(storage, this.city) !== latest.version)
+        const waitingFor = typeof selection === "string" ? undefined : selection;
+        const latest =
+          typeof selection === "string"
+            ? await nextRecap({
+                city: this.city,
+                storage,
+                now: this.now(),
+                manual: true,
+                review: true,
+                privateDraft: true,
+                selection,
+                history: [],
+                delay: 0,
+                since: 0,
+                ...(this.isFn ? { is: this.isFn } : {}),
+                ...(this.keepBlob ? { keepBlob: this.keepBlob } : {}),
+              })
+            : undefined;
+        if (!allowed() || (!waitingFor && (!latest || recapVersion(storage, this.city) !== latest.version)))
           throw new SvcFailure("bad", "The event materials changed. Check them again.");
-        const { material, source } = latest;
-        if (!source.recording && !request.allowTranscriptOnly)
+        if (latest && !latest.source.recording && !request.allowTranscriptOnly)
           throw new SvcFailure("bad", "Only a transcript is available. Ask whether to write from text without audio verification.");
         const { brief, ...article } = request;
         const turn = this.active.get(job.id);
         const owner = foreground && !job.holder && !job.cap && turn && !turn.bgTriggers.length ? turn.source : undefined;
         const useOpening = owner?.directOwnerTurn === true;
-        if (latest.published && !useOpening && !owner?.directOwnerResume)
+        const published = latest?.published || waitingFor?.existingArticle;
+        if (published && !useOpening && !owner?.directOwnerResume)
           throw new SvcFailure("deny", "Ask your personal assistant directly to draft from an event with an existing article.");
+        const candidate = latest ? recapReferences(latest.source) : waitingFor;
         const articleStyles = useOpening && !turn?.styledArticle ? turn?.source.context?.articleStyles : undefined;
         if (useOpening && turn?.styledArticle) {
           const prior = this.store.getJob(turn.styledArticle);
+          const trigger = prior && this.store.recapTrigger(prior.id);
+          const target = asObject(JSON.parse(trigger ?? "null"))?.waitingFor;
           if (
             prior &&
-            this.store.recap(prior.id)?.id === selection &&
-            personalArticle(this.store.recapTrigger(prior.id))?.language === request.language
+            (this.store.recap(prior.id)?.id === selection || (candidate && RecapWait.is(target) && matchesRecap(candidate, target))) &&
+            personalArticle(trigger)?.language === request.language
           )
-            return { job: prior.id, state: prior.state };
+            return { job: prior.id, state: prior.state, ...(RecapWait.is(target) ? { waitingFor: target.status } : {}) };
         }
         const project = taskProject(job.clientId).projectId;
-        const key = hashCommandInput({
+        const preferences = {
           bot,
-          selection,
           request,
           useOpening,
           ...(project ? { project } : {}),
           ...(articleStyles ? { articleStyles } : {}),
+        };
+        const key = hashCommandInput({
+          ...preferences,
+          selection,
+          ...(waitingFor ? { parentJob: job.id, requestSeq: turn?.source.promptSeq ?? job.submittedEventSeq } : {}),
         });
+        const requestKey = hashCommandInput(preferences);
         const history = this.store.recapHistory(this.city, job.owner);
-        const attempts = history.filter(
-          (h) => h.id === selection && this.store.getJob(h.job)?.clientId?.startsWith("personal-" + key + "-"),
+        if (candidate) {
+          for (const prior of this.store.listQueuedJobs(this.city)) {
+            if (!prior.queuedRoutine || prior.owner !== job.owner || prior.bot !== bot) continue;
+            const payload = asObject(JSON.parse(this.store.recapTrigger(prior.id) ?? "null"));
+            const target = payload?.waitingFor;
+            if (payload?.requestKey === requestKey && RecapWait.is(target) && matchesRecap(candidate, target))
+              return { job: prior.id, state: prior.state, waitingFor: target.status };
+          }
+        }
+        const resumed = history.find(
+          (h) =>
+            h.id === selection &&
+            h.state !== "failed" &&
+            h.state !== "stopped" &&
+            asObject(JSON.parse(this.store.recapTrigger(h.job) ?? "null"))?.requestKey === requestKey,
         );
-        const retries = attempts.filter((h) => h.state === "failed" || h.state === "stopped").length;
+        if (resumed) return { job: resumed.job, state: resumed.state };
+        const retries =
+          typeof selection === "string"
+            ? history.filter(
+                (h) =>
+                  h.id === selection &&
+                  (h.state === "failed" || h.state === "stopped") &&
+                  this.store.getJob(h.job)?.clientId?.startsWith("personal-" + key + "-"),
+              ).length
+            : 0;
         const id = `personal-${key}-${retries}${project ? "-" + project : ""}`;
         const previous = this.store.findJobByClientId(this.city, job.asker, id);
-        if (previous && previous.owner === job.owner && previous.bot === bot && this.store.recap(previous.id)?.id === selection)
-          return { job: previous.id, state: previous.state };
+        if (
+          previous &&
+          previous.owner === job.owner &&
+          previous.bot === bot &&
+          (waitingFor || this.store.recap(previous.id)?.id === selection)
+        )
+          return {
+            job: previous.id,
+            state: previous.state,
+            ...(waitingFor && previous.state === "queued" ? { waitingFor: waitingFor.status } : {}),
+          };
         const started = this.start(
           job.asker,
           {
@@ -1269,18 +1358,21 @@ export class AgentRunner {
             plugins: [],
             uses: ["blobs", "vision"],
             ask: brief,
-            attachments: [{ name: "session.json", mime: "application/json", text: material }, ...latest.attachments],
+            ...(latest
+              ? { attachments: [{ name: "session.json", mime: "application/json", text: latest.material }, ...latest.attachments] }
+              : {}),
           },
           {
             kind: "routine",
             eventPayload: {
               parentJob: job.id,
               manual: true,
-              recap: source,
+              requestKey,
+              ...(latest ? { recap: latest.source } : { waitingFor }),
               article: {
                 ...article,
                 useOpening,
-                ...(latest.published ? { existingArticle: true } : {}),
+                ...(published ? { existingArticle: true } : {}),
                 ...(articleStyles ? { articleStyles } : {}),
               },
             },
@@ -1288,6 +1380,8 @@ export class AgentRunner {
           },
         );
         if (articleStyles && turn) turn.styledArticle = started.job;
+        if (!latest) return { job: started.job, state: started.state, ...(waitingFor ? { waitingFor: waitingFor.status } : {}) };
+        const { source } = latest;
         const prior = history.find(
           (h) => h.from[0] === source.from[0] && h.from[1] === source.from[1] && this.store.getJob(h.job)?.bot === bot,
         );
@@ -1935,6 +2029,18 @@ export class AgentRunner {
               }
             }
             let approvalCallId = liveAgentTool instanceof PluginAgentTool ? liveAgentTool.approvalId() : info.callId;
+            if (info.toolName === "ask_owner" && (argsObj.waitForApps !== undefined || argsObj.waitForFiles !== undefined)) {
+              const needs = requestedInputs(argsObj);
+              if (
+                !needs ||
+                !this.directBotJob(job.asker, job) ||
+                (!needs.files.length && needs.apps.every((app) => !job.plugins || job.plugins.includes(app)))
+              ) {
+                return { block: "Wait only for missing apps or named files in a personal chat. Ask separately for decisions." };
+              }
+              approvalCallId = `inputs-${randomUUID()}`;
+              pendingInputObj = { prompt: argsObj.prompt, options: [], waitForApps: needs.apps, waitForFiles: needs.files, uploads: {} };
+            }
             if (info.toolName === "personal_memory") {
               if (!job.bot || !this.canUseChatMemory(job)) return { block: "Only the owner can change this assistant’s memory." };
               try {
@@ -2395,6 +2501,7 @@ export class AgentRunner {
       );
       this.clearLiveDraft(jobId);
 
+      while (this.liveSteerChains.has(jobId)) await this.liveSteerChains.get(jobId);
       req.signal?.throwIfAborted();
       if (
         answer.cut &&
@@ -2826,12 +2933,13 @@ export class AgentRunner {
         }
       }
     }
-    if (bootstrap) {
+    const current = this.pendingBootstraps.get(job.id);
+    if (current) {
       this.pendingBootstraps.set(job.id, {
-        ...(bootstrap.forkSource ? { forkSource: bootstrap.forkSource } : {}),
-        stagedFiles: [],
-        turnAttachments: bootstrap.turnAttachments,
-        inlineImages: bootstrap.inlineImages,
+        ...(current.forkSource ? { forkSource: current.forkSource } : {}),
+        stagedFiles: current === bootstrap ? [] : current.stagedFiles,
+        turnAttachments: current.turnAttachments,
+        inlineImages: current.inlineImages,
       });
     }
     this.liveSandboxSessions.add(job.id);
@@ -2910,44 +3018,95 @@ export class AgentRunner {
 
   private async refreshRecap(
     job: AgentJobRow,
-    source: RecapSource,
+    source: RecapSource | undefined,
     asker: string,
     rewritten: boolean,
   ): Promise<{ readonly source: RecapSource; readonly changes: string } | undefined> {
     const storage = this.storage;
-    const authorized = () => isPersonalBotOwner(this.city, asker, job.owner, this.isCoordinator);
-    if (!storage || !authorized()) throw new AgentInterruption("materials");
     const originalTrigger = this.store.recapTrigger(job.id);
     const auto = originalTrigger && automaticArticle(originalTrigger);
     const rule = auto ? this.store.getRoutine(this.city, auto.id) : undefined;
-    if (auto && (!rule?.enabled || rule.lastJob !== job.id)) throw new AgentInterruption("aborted");
+    const article = personalArticle(originalTrigger);
+    const payload = asObject(JSON.parse(originalTrigger ?? "null"));
+    const waiting = payload?.waitingFor;
+    const authorized = () => {
+      if (!isPersonalBotOwner(this.city, asker, job.owner, this.isCoordinator)) return false;
+      if (auto) {
+        const active = this.store.getRoutine(this.city, auto.id);
+        if (
+          !active?.enabled ||
+          active.lastJob !== job.id ||
+          active.owner !== job.owner ||
+          active.bot !== job.bot ||
+          active.schedule !== payload?.schedule ||
+          active.prompt !== payload?.draftFilter ||
+          !active.plugins?.includes("archive") ||
+          !active.plugins.includes("post")
+        )
+          throw new AgentInterruption("aborted");
+      }
+      if (waiting && !auto) {
+        const parent = typeof payload?.parentJob === "string" && this.store.getOwnedJob(this.city, job.owner, payload.parentJob);
+        if (
+          !parent ||
+          parent.bot !== job.bot ||
+          parent.state === "stopped" ||
+          !parent.plugins?.includes("archive") ||
+          !parent.plugins.includes("post")
+        )
+          return false;
+      }
+      return true;
+    };
+    if (!storage || !authorized()) throw new AgentInterruption("materials");
+    const scan = { storage, city: this.city, now: this.now(), ...(this.isFn ? { is: this.isFn } : {}) };
+    let selection: string | undefined;
+    if (!source || waiting) {
+      if (!article || !RecapWait.is(waiting)) throw new AgentInterruption("materials");
+      const row = await inspectRecapWait(scan, waiting, article.allowTranscriptOnly);
+      if (!authorized() || !row) throw new AgentInterruption("materials");
+      if (pendingMaterials(row) || row.status === "transcript_only") throw new WaitingForMaterials();
+      if (!row.ready || !row.session) throw new AgentInterruption("materials");
+      if (waiting.failedAudio && source?.id === row.session) throw new WaitingForMaterials();
+      selection = row.session;
+    }
     const latest = await nextRecap(
       {
-        city: this.city,
-        storage,
-        now: this.now(),
+        ...scan,
         manual: true,
         delay: 0,
         since: 0,
         history: [],
-        review: source.reviewOnly === true,
-        privateDraft: personalArticle(originalTrigger)?.existingArticle === true,
+        review: !source || source.reviewOnly === true,
+        privateDraft: article?.existingArticle === true,
+        selection,
         ...(rule ? { personalRule: rule.prompt } : {}),
-        ...(this.isFn ? { is: this.isFn } : {}),
         ...(this.keepBlob ? { keepBlob: this.keepBlob } : {}),
       },
-      source,
+      selection ? undefined : source,
     );
+    if (!latest && source && !waiting && article && !rewritten && authorized()) {
+      const row = await inspectRecapWait(scan, { ...recapReferences(source), status: "missing_files" });
+      const pending = row && pendingMaterials(row);
+      if (pending && authorized()) throw new WaitingForMaterials(pending);
+    }
     if (!latest || !authorized() || recapVersion(storage, this.city) !== latest.version) {
       throw new AgentInterruption("materials");
     }
+    if (waiting && !latest.source.recording && !article?.allowTranscriptOnly) throw new WaitingForMaterials();
+    if (RecapWait.is(waiting) && waiting.failedAudio === audioVersion(latest.source)) throw new WaitingForMaterials();
     const previous = this.attachments.readFile(job.id, "inputs/session.json");
     const next = latest.source;
-    if (JSON.stringify(next) === JSON.stringify(source) && previous && Buffer.from(previous).toString("utf8") === latest.material) {
+    if (
+      !waiting &&
+      JSON.stringify(next) === JSON.stringify(source) &&
+      previous &&
+      Buffer.from(previous).toString("utf8") === latest.material
+    ) {
       return undefined;
     }
     const trigger = originalTrigger;
-    if (auto || rewritten || !trigger || !recapSource(JSON.stringify({ recap: next }))) {
+    if ((auto && !waiting) || rewritten || !trigger || !recapSource(JSON.stringify({ recap: next }))) {
       throw new AgentInterruption("materials");
     }
     const { stagedFiles, allPublic } = this.prepareAttachments(
@@ -2957,11 +3116,10 @@ export class AgentRunner {
       job.uses === undefined || job.uses.includes("blobs"),
     );
     if (!allPublic) throw new AgentInterruption("materials");
-    const speech = (s: RecapSource) => JSON.stringify([s.audio, s.parts, s.transcript, s.durationMs]);
-    const speechChanged = speech(source) !== speech(next);
+    const speechChanged = !!source && audioVersion(source) !== audioVersion(next);
     const changes = [
       ...(speechChanged ? ["recording or transcript"] : []),
-      ...(JSON.stringify(source.pictures) !== JSON.stringify(next.pictures) ? ["slides or photos"] : []),
+      ...(source && JSON.stringify(source.pictures) !== JSON.stringify(next.pictures) ? ["slides or photos"] : []),
     ];
     if (this.liveSandboxSessions.has(job.id)) {
       const sandbox = this.getSandbox();
@@ -2970,7 +3128,8 @@ export class AgentRunner {
       this.liveSandboxSessions.delete(job.id);
     }
     this.store.transaction(() => {
-      if (!authorized() || recapVersion(storage, this.city) !== latest.version) throw new AgentInterruption("materials");
+      if (this.store.getJob(job.id)?.state === "stopped" || !authorized() || recapVersion(storage, this.city) !== latest.version)
+        throw new AgentInterruption("materials");
       const events = this.store.eventsAfter(job.id, 0);
       if (
         events.some((e) => e.kind === "done" || ((e.kind === "user" || e.kind === "steer") && asObject(JSON.parse(e.data))?.attachments))
@@ -2999,12 +3158,12 @@ export class AgentRunner {
       this.attachments.stageFiles(job.id, stagedFiles);
       const at = this.now();
       const ask =
-        !source.reviewOnly && job.ask.startsWith(`${RECAP_TASK_PREFIX + source.id}]`)
+        source && !source.reviewOnly && job.ask.startsWith(`${RECAP_TASK_PREFIX + source.id}]`)
           ? job.ask
               .replace(RECAP_TASK_PREFIX + source.id, RECAP_TASK_PREFIX + next.id)
               .replace(editorialInstructions(Boolean(source.audio)), () => editorialInstructions(Boolean(next.audio)))
           : job.ask;
-      this.store.appendEvent(job.id, "routine", { ...asObject(JSON.parse(trigger)), recap: next }, at);
+      this.store.appendEvent(job.id, "routine", { ...payload, waitingFor: undefined, recap: next }, at);
       this.store.selectWorkspace(job.id, 0);
       this.store.updateJob(job.id, { conversationId: null, beginTurn: true, ask, deliverables: [], plan: [], updatedAt: at });
       this.pendingBootstraps.delete(job.id);
@@ -3315,8 +3474,10 @@ export class AgentRunner {
       bot || input.continueBot
         ? requirePersonalBotOwner(this.city, asker, input.owner, this.isCoordinator)
         : resolveJobOwner(this.city, asker, input.owner, this.isCoordinator);
-    const editorial = bgTrigger?.kind === "routine" && bgTrigger.eventPayload.recap !== undefined;
-    if (editorial && !recapSource(JSON.stringify(bgTrigger.eventPayload))) throw new SvcFailure("bad", "Invalid event source.");
+    const editorial =
+      bgTrigger?.kind === "routine" && (bgTrigger.eventPayload.recap !== undefined || bgTrigger.eventPayload.waitingFor !== undefined);
+    if (editorial && !RecapWait.is(bgTrigger.eventPayload.waitingFor) && !recapSource(JSON.stringify(bgTrigger.eventPayload)))
+      throw new SvcFailure("bad", "Invalid event source.");
     const botHead = bot && !editorial ? this.store.getBotHead(this.city, owner, bot) : undefined;
     const candidateHome =
       botHead?.homeJobId && input.continueBot === true && !input.fromJob?.trim()
@@ -3487,6 +3648,8 @@ export class AgentRunner {
       const homeJob = home;
       const now = this.now();
       const isBusy = homeJob.state === "running" || homeJob.state === "queued" || homeJob.state === "waiting_approval";
+      const message = isBusy && !bgTrigger ? parseFollowupInput(ask) : { text: ask, whenBusy: "steer" as const };
+      if (!message.text) throw new SvcFailure("bad", "give non-empty text");
       if (!isBusy) this.assertCapacity(asker);
       if (cleanClientId !== undefined) {
         this.store.recordClientRequest(this.city, asker, cleanClientId, digest, homeJob.id, now);
@@ -3519,17 +3682,7 @@ export class AgentRunner {
         const kept = [...homeJob.checkpoints, handoffSeed];
         this.store.updateJob(homeJob.id, { checkpoints: kept, updatedAt: now });
       }
-      const prevBoot = this.pendingBootstraps.get(homeJob.id);
-      this.pendingBootstraps.set(homeJob.id, {
-        ...(bgTrigger?.branchArchive
-          ? { branchArchive: bgTrigger.branchArchive }
-          : prevBoot?.branchArchive
-            ? { branchArchive: prevBoot.branchArchive }
-            : {}),
-        stagedFiles: [...(prevBoot?.stagedFiles ?? []), ...preparedAtts.stagedFiles],
-        turnAttachments: [...(prevBoot?.turnAttachments ?? []), ...preparedAtts.attachmentPaths],
-        inlineImages: [...(prevBoot?.inlineImages ?? []), ...preparedAtts.inlineImages],
-      });
+      this.mergeAttachments(homeJob.id, preparedAtts, isBusy, bgTrigger?.branchArchive);
 
       const nextRole = isBusy && !deviceChat ? homeJob.role : role;
       const nextProfile = isBusy && !deviceChat ? homeJob.profile : profileId;
@@ -3549,7 +3702,7 @@ export class AgentRunner {
           const act = this.active.get(homeJob.id);
           if (act) act.bgTriggers.push(bgTrigger);
         }
-        this.queuePendingSteerUiLang(homeJob.id, ask, cleanUiLang);
+        this.queuePendingSteerUiLang(homeJob.id, message.text, cleanUiLang);
         this.store.updateJob(homeJob.id, {
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
           ...(deviceChat && plugins && effectiveUses
@@ -3569,30 +3722,14 @@ export class AgentRunner {
           cap: resolvedCap ?? null,
           updatedAt: now,
         });
-        const steerEv = this.store.appendEvent(homeJob.id, "steer", { text: ask, bot }, now);
-        const actForHome = this.active.get(homeJob.id);
-        if (actForHome?.parkedForApproval) {
-          actForHome.steeredWhileParked = true;
-        }
-        const queuedForHome = !actForHome
-          ? (this.queue.find((q) => q.jobId === homeJob.id) ?? this.deferredTurns.get(homeJob.id))
-          : undefined;
-        if (queuedForHome) {
-          const nextSteers = [...(queuedForHome.extraSteers ?? [])];
-          nextSteers.push({ text: ask, whenBusy: "steer", images: preparedAtts.inlineImages, seq: steerEv.seq });
-          (queuedForHome as { extraSteers?: QueuedSteerItem[] }).extraSteers = nextSteers;
-        } else if (actForHome && homeJob.state === "queued") {
-          actForHome.pendingSteers.push({ text: ask, whenBusy: "steer", images: preparedAtts.inlineImages, seq: steerEv.seq });
-        } else {
-          void this.submitLiveSteer(
-            homeJob.id,
-            ask,
-            "steer",
-            preparedAtts.inlineImages,
-            steerEv.seq,
-            input.soul !== undefined || input.plugins !== undefined || input.pluginSchemas !== undefined,
-          );
-        }
+        this.acceptSteer(
+          homeJob,
+          message,
+          preparedAtts,
+          now,
+          input.soul !== undefined || input.plugins !== undefined || input.pluginSchemas !== undefined,
+          bot,
+        );
         return {
           job: homeJob.id,
           state: homeJob.state,
@@ -3794,7 +3931,7 @@ export class AgentRunner {
     const parsedInput = resumeSeq !== undefined ? { text: message, whenBusy: "steer" as const } : parseFollowupInput(message);
     if (!parsedInput.text) throw new SvcFailure("bad", "give non-empty text");
     const cleanUiLang = normalizeUiLang(opts?.uiLang);
-    const editorial = this.store.recap(jobId);
+    const editorial = this.store.recapTrigger(jobId);
     const activeForJob = this.active.get(jobId);
     const isSteerableBusy =
       (job.state === "running" && activeForJob !== undefined && !activeForJob.finishing) || job.state === "waiting_approval";
@@ -3862,13 +3999,7 @@ export class AgentRunner {
     if (preparedAtts.stagedFiles.length > 0) {
       this.attachments.stageFiles(job.id, preparedAtts.stagedFiles);
     }
-    const prevBoot = this.pendingBootstraps.get(job.id);
-    this.pendingBootstraps.set(job.id, {
-      ...(prevBoot?.branchArchive ? { branchArchive: prevBoot.branchArchive } : {}),
-      stagedFiles: [...(prevBoot?.stagedFiles ?? []), ...preparedAtts.stagedFiles],
-      turnAttachments: [...(prevBoot?.turnAttachments ?? []), ...preparedAtts.attachmentPaths],
-      inlineImages: [...(prevBoot?.inlineImages ?? []), ...preparedAtts.inlineImages],
-    });
+    this.mergeAttachments(job.id, preparedAtts, isBusy);
 
     if (isBusy) {
       if (opts?.delegated) this.suppressPersonalChoices(job.id);
@@ -3879,37 +4010,24 @@ export class AgentRunner {
         ...(access ?? (opts?.pluginSchemas !== undefined ? { pluginSchemas: cleanSchemas ?? null } : {})),
         updatedAt: now,
       });
-      const ev = this.store.appendEvent(job.id, job.state === "running" ? "steer" : "user", { text: parsedInput.text }, now);
-      if (activeForJob?.parkedForApproval) {
-        activeForJob.steeredWhileParked = true;
+      if (access && job.pending?.tool === "ask_owner" && job.pending.callId.startsWith("inputs-") && preparedAtts.stagedFiles.length) {
+        const args = parseToolArgs(job.pending.input);
+        const uploads = { ...asObject(args.uploads) };
+        const needs = requestedInputs(args);
+        for (const [i, file] of preparedAtts.stagedFiles.entries()) {
+          const name = opts?.attachments?.[i]?.name;
+          delete uploads[file.path];
+          if (file.bytes.length && name && needs?.files.includes(name)) uploads[file.path] = name;
+        }
+        this.store.updateJob(job.id, { pending: { ...job.pending, input: JSON.stringify({ ...args, uploads }) }, updatedAt: now });
       }
-      const queuedForJob = !activeForJob ? (this.queue.find((q) => q.jobId === job.id) ?? this.deferredTurns.get(job.id)) : undefined;
-      if (queuedForJob) {
-        const nextSteers = [...(queuedForJob.extraSteers ?? [])];
-        nextSteers.push({
-          text: parsedInput.text,
-          whenBusy: parsedInput.whenBusy,
-          images: preparedAtts.inlineImages,
-          seq: ev.seq,
-        });
-        (queuedForJob as { extraSteers?: QueuedSteerItem[] }).extraSteers = nextSteers;
-      } else if (activeForJob && job.state === "queued") {
-        activeForJob.pendingSteers.push({
-          text: parsedInput.text,
-          whenBusy: parsedInput.whenBusy,
-          images: preparedAtts.inlineImages,
-          seq: ev.seq,
-        });
-      } else {
-        void this.submitLiveSteer(
-          job.id,
-          parsedInput.text,
-          parsedInput.whenBusy,
-          preparedAtts.inlineImages,
-          ev.seq,
-          access !== undefined || opts?.soul !== undefined || opts?.pluginSchemas !== undefined,
-        );
-      }
+      this.acceptSteer(
+        job,
+        parsedInput,
+        preparedAtts,
+        now,
+        access !== undefined || opts?.soul !== undefined || opts?.pluginSchemas !== undefined,
+      );
       return { job: job.id, state: job.state };
     }
 
@@ -3959,6 +4077,74 @@ export class AgentRunner {
     return { job: job.id, state: "queued" };
   }
 
+  private mergeAttachments(jobId: string, files: ReturnType<AgentRunner["prepareAttachments"]>, busy: boolean, branchArchive?: Uint8Array) {
+    if (busy && !branchArchive && !files.stagedFiles.length) return;
+    const prev = this.pendingBootstraps.get(jobId);
+    const staged = new Map(prev?.stagedFiles.map((f) => [f.path, f]));
+    for (const file of files.stagedFiles) staged.set(file.path, file);
+    this.pendingBootstraps.set(jobId, {
+      ...prev,
+      ...(branchArchive ? { branchArchive } : {}),
+      stagedFiles: [...staged.values()],
+      turnAttachments: [...new Set([...(busy || prev?.stagedFiles.length ? (prev?.turnAttachments ?? []) : []), ...files.attachmentPaths])],
+      inlineImages: busy ? (prev?.inlineImages ?? []) : files.inlineImages,
+    });
+  }
+
+  private acceptSteer(
+    job: AgentJobRow,
+    message: ReturnType<typeof parseFollowupInput>,
+    files: ReturnType<AgentRunner["prepareAttachments"]>,
+    now: number,
+    reconfigure: boolean,
+    bot?: string,
+  ) {
+    const active = this.active.get(job.id);
+    const queued = !active ? (this.queue.find((q) => q.jobId === job.id) ?? this.deferredTurns.get(job.id)) : undefined;
+    const resuming = (active?.source ?? queued)?.isResume;
+    const ev = this.store.appendEvent(
+      job.id,
+      bot || job.state === "running" || resuming ? "steer" : "user",
+      { text: message.text, ...(message.whenBusy === "followUp" ? { whenBusy: message.whenBusy } : {}), ...(bot ? { bot } : {}) },
+      now,
+    );
+    if (active?.parkedForApproval) active.steeredWhileParked = true;
+    const steer = { ...message, images: files.inlineImages, seq: ev.seq };
+    if (queued) {
+      queued.extraSteers ??= [];
+      queued.extraSteers.push(steer);
+    } else if (active) {
+      if (job.state === "queued" || !active.conv) active.pendingSteers.push(steer);
+      else this.submitLiveSteer(active, active.conv, steer, reconfigure || files.stagedFiles.length > 0);
+    }
+  }
+
+  private async stagePendingAttachments(job: AgentJobRow, signal: AbortSignal) {
+    const sandbox = this.getSandbox();
+    for (;;) {
+      signal.throwIfAborted();
+      const pending = this.pendingBootstraps.get(job.id);
+      if (!pending?.stagedFiles.length) return;
+      try {
+        if (!sandbox?.stageFiles) throw new Error("File staging unavailable");
+        await sandbox.stageFiles(
+          job.id,
+          pending.stagedFiles,
+          this.readSandboxTimeoutMs(),
+          signal,
+          this.store.recap(job.id)?.presentationFile ? false : undefined,
+        );
+      } catch {
+        signal.throwIfAborted();
+        throw new AgentInterruption("materials", "The updated attachments could not be loaded. Retry to use the latest files.");
+      }
+      if (pending === this.pendingBootstraps.get(job.id)) {
+        this.pendingBootstraps.set(job.id, { ...pending, stagedFiles: [] });
+        return;
+      }
+    }
+  }
+
   private async configureLiveChat(job: AgentJobRow, conv: Conversation) {
     const jobId = job.id;
     const sandbox = this.getSandbox();
@@ -3987,49 +4173,44 @@ export class AgentRunner {
     );
   }
 
-  private submitLiveSteer(
-    jobId: string,
-    text: string,
-    whenBusy: "steer" | "followUp",
-    inlineImages: readonly ImageContent[],
-    eventSeq?: number,
-    reconfigure = false,
-  ): Promise<void> {
-    const activeForJob = this.active.get(jobId);
-    if (activeForJob) {
-      activeForJob.toolRepeat = undefined;
-      activeForJob.hadSteer = true;
-    }
+  private submitLiveSteer(turn: ActiveTurn, conv: Conversation, steer: QueuedSteerItem, reconfigure: boolean) {
+    const { jobId } = turn;
+    const { text, whenBusy, images, seq } = steer;
+    turn.toolRepeat = undefined;
+    turn.hadSteer = true;
     const prev = this.liveSteerChains.get(jobId) ?? Promise.resolve();
     const next = prev
       .then(async () => {
         if (this.disposed) return;
         const job = this.store.getJob(jobId);
         if (!job) return;
-        let conv = this.active.get(jobId)?.conv;
-        if (!conv && job.conversationId !== undefined) {
-          const harness = await this.ensureHarness();
-          conv = await harness.conversation(job.conversationId as ConversationId, BACKGROUND_CONTEXT);
-        }
-        if (!conv) return;
+        const { signal } = turn.controller;
+        signal.throwIfAborted();
+        if (this.pendingBootstraps.get(jobId)?.stagedFiles.length) await this.stagePendingAttachments(job, signal);
         if (reconfigure) await this.configureLiveChat(job, conv);
-        const content: UserMessage["content"] = inlineImages.length > 0 ? [{ type: "text", text }, ...inlineImages] : text;
-        await conv.submit({ type: "input", content, whenBusy }, BACKGROUND_CONTEXT);
-        if (eventSeq !== undefined) {
-          const latest = this.store.getJob(jobId);
-          if (latest && eventSeq > latest.submittedEventSeq) {
-            this.store.updateJob(jobId, { submittedEventSeq: eventSeq, updatedAt: this.now() });
-          }
+        signal.throwIfAborted();
+        if (this.disposed) return;
+        const content: UserMessage["content"] = images.length > 0 ? [{ type: "text", text }, ...images] : text;
+        await conv.submit({ type: "input", content, whenBusy }, withAbortSignal(signal, BACKGROUND_CONTEXT));
+        const latest = this.store.getJob(jobId);
+        if (latest && seq !== undefined && seq > latest.submittedEventSeq) {
+          this.store.updateJob(jobId, { submittedEventSeq: seq, updatedAt: this.now() });
         }
       })
-      .catch(() => undefined)
+      .catch((err) => {
+        if (turn.controller.signal.aborted || this.disposed) return;
+        const failure =
+          err instanceof AgentInterruption
+            ? err
+            : new AgentInterruption("incomplete", "The new message could not be applied. Retry to continue.");
+        turn.controller.abort(failure);
+      })
       .finally(() => {
         if (this.liveSteerChains.get(jobId) === next) {
           this.liveSteerChains.delete(jobId);
         }
       });
     this.liveSteerChains.set(jobId, next);
-    return next;
   }
 
   approve(asker: string, input: ApproveJobInput): { readonly job: string; readonly state: AgentJobState } {
@@ -4045,6 +4226,32 @@ export class AgentRunner {
     }
     if (job.pending.callId !== input.callId) {
       throw new SvcFailure("bad", `callId ${input.callId} does not match pending approval ${job.pending.callId}`);
+    }
+
+    if (input.input === JSON.stringify({ accessReady: true })) {
+      const args =
+        job.pending.tool === "ask_owner" && job.pending.signalCallId && job.pending.callId.startsWith("inputs-")
+          ? parseToolArgs(job.pending.input)
+          : undefined;
+      const needs = args && requestedInputs(args);
+      const uploads = Object.entries(asObject(args?.uploads) ?? {});
+      if (
+        !input.allow ||
+        !access ||
+        !needs ||
+        !needs.apps.every((app) => access.plugins.includes(app)) ||
+        !needs.files.every((name) => uploads.some(([path, file]) => file === name && this.attachments.readFile(job.id, path)?.length))
+      ) {
+        throw new SvcFailure("deny", "This task is not ready to resume.");
+      }
+      const answer = [
+        needs.apps.length ? `Connected apps: ${needs.apps.join(", ")}.` : "",
+        ...uploads.map(([path, name]) => `${JSON.stringify(name)} is available at /workspace/${path}.`),
+        "No action was approved.",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      input = { ...input, input: JSON.stringify({ answer }) };
     }
 
     if (job.pending.tool === "personal_memory") {
@@ -4836,6 +5043,7 @@ export class AgentRunner {
     };
 
     try {
+      this.assertEnabled();
       this.requireAccessible(job.payer, job.id);
       const requiredWho = readLive(this.limits.who);
       if (this.isFn && requiredWho !== "anyone" && !this.isFn(job.asker, requiredWho) && !this.isCoordinator(job.asker)) {
@@ -4876,7 +5084,9 @@ export class AgentRunner {
       }
       let changedMaterials: string | undefined;
       let rewritten = false;
-      if (editorialRun && !item.isApprovalWake) {
+      if ((editorialRun || (job.profile === "writing" && this.store.recapTrigger(job.id))) && !item.isApprovalWake) {
+        if (job.queuedRoutine && !job.submittedEventSeq && !item.extraSteers?.length && !activeTurn.pendingSteers.length)
+          item.directOwnerTurn ??= personalArticle(this.store.recapTrigger(job.id))?.useOpening === true;
         const fresh = await this.refreshRecap(job, editorialRun, job.asker, false);
         if (fresh) {
           editorialRun = fresh.source;
@@ -4888,6 +5098,12 @@ export class AgentRunner {
       try {
         prepRes = await this.prepareJobSandbox(this.store.getJob(job.id) ?? job, activeTurn);
       } catch (err) {
+        if (err instanceof IncompleteRecording && editorialRun && personalArticle(this.store.recapTrigger(job.id)))
+          throw new WaitingForMaterials({
+            ...recapReferences(editorialRun),
+            status: "incomplete_audio",
+            failedAudio: audioVersion(editorialRun),
+          });
         const connectionTimeout = err instanceof Error && /^sandbox timed out after \d+ms$/.test(err.message);
         const currentForRetry = this.store.getJob(job.id) ?? job;
         const attempt = currentForRetry.capacityAttempts;
@@ -5040,11 +5256,16 @@ export class AgentRunner {
       }
       await attachObservation(conv);
       try {
+        if (this.pendingBootstraps.get(job.id)?.stagedFiles.length) {
+          await this.stagePendingAttachments(latestJob, activeTurn.controller.signal);
+          await this.configureLiveChat(this.store.getJob(job.id) ?? latestJob, conv);
+        }
         const racePark = async <T>(work: Promise<T>): Promise<T | "parked"> =>
           Promise.race([work, activeTurn.parkedPromise.then(() => "parked" as const)]);
 
         const flushMissedDiskSteers = async (afterSeq: number): Promise<number> => {
           let maxSubmitted = afterSeq;
+          const inputs: ReturnType<typeof parseFollowupInput>[] = [];
           for (const ev of this.store.eventsAfter(job.id, afterSeq)) {
             if (ev.kind !== "user" && ev.kind !== "steer") continue;
             const payload = asObject(JSON.parse(ev.data));
@@ -5054,11 +5275,15 @@ export class AgentRunner {
             }
             const rawText = typeof payload?.text === "string" ? payload.text.trim() : "";
             if (!rawText) continue;
-            const parsed = parseFollowupInput(rawText);
+            const parsed = parseFollowupInput(rawText, payload?.whenBusy);
             if (!parsed.text) continue;
-            await conv.submit({ type: "input", content: parsed.text, whenBusy: parsed.whenBusy }, ctx);
+            const prev = inputs.at(-1);
+            if (item.approvalWake?.callId.startsWith("inputs-") && prev?.whenBusy === "steer" && parsed.whenBusy === "steer")
+              inputs[inputs.length - 1] = { text: [prev.text, parsed.text].join("\n\n"), whenBusy: "steer" };
+            else inputs.push(parsed);
             maxSubmitted = Math.max(maxSubmitted, ev.seq);
           }
+          for (const { text, whenBusy } of inputs) await conv.submit({ type: "input", content: text, whenBusy }, ctx);
           if (maxSubmitted > afterSeq) {
             this.store.updateJob(job.id, { submittedEventSeq: maxSubmitted, updatedAt: this.now() });
           }
@@ -5086,6 +5311,16 @@ export class AgentRunner {
             else unansweredReason = result.reason;
             const idled = await racePark(conv.waitForIdle(ctx));
             if (idled === "parked" || activeTurn.parkedForApproval) return;
+          } else if (
+            item.isResume &&
+            item.verifiedAnswer !== undefined &&
+            !changedMaterials &&
+            !item.extraSteers?.length &&
+            !activeTurn.pendingSteers.length &&
+            !activeTurn.hadSteer
+          ) {
+            settledAnswerId = item.verifiedAnswer;
+            activeTurn.verifiedEntryId = Number(settledAnswerId);
           } else if (item.isApprovalWake) {
             if (item.approvalWake && CITY_PUBLISH_TOOLS.has(item.approvalWake.toolName) && !item.approvalWake.hadSteerWhileWaiting) {
               activeTurn.directPublishText = await this.executeDirectApprovedCityPublish(
@@ -5123,7 +5358,7 @@ export class AgentRunner {
               const res = await racePark(conv.waitForIdle(ctx));
               if (res === "parked" || activeTurn.parkedForApproval) return;
             }
-          } else if (item.isResume && !changedMaterials) {
+          } else if (item.isResume && !changedMaterials && !item.extraSteers?.length && !activeTurn.pendingSteers.length) {
             const view = await conv.context(ctx);
             const hasPriorHistory = view.messages.some((m) => m.role !== "system");
             if (item.promptSeq !== undefined && item.promptSeq > latestJob.submittedEventSeq) {
@@ -5173,7 +5408,11 @@ export class AgentRunner {
             const idled = await racePark(conv.waitForIdle(ctx));
             if (idled === "parked" || activeTurn.parkedForApproval) return;
           } else {
-            const basePrompt = changedMaterials ? this.store.recapPrompt(latestJob) : item.prompt;
+            const basePrompt = changedMaterials
+              ? this.store.recapPrompt(latestJob)
+              : item.isResume
+                ? this.buildResumeContinuationPrompt(latestJob)
+                : item.prompt;
             const enrichedPrompt = this.store.handoffs.withResults(latestJob.id, basePrompt);
             const inlineImages = this.pendingBootstraps.get(latestJob.id)?.inlineImages ?? [];
             this.pendingBootstraps.delete(latestJob.id);
@@ -5471,6 +5710,31 @@ export class AgentRunner {
       if (activeTurn.stopped || this.disposed) return;
       const current = this.store.getJob(job.id);
       if (current?.state === "waiting_approval" || current?.state === "stopped") return;
+      if (err instanceof WaitingForMaterials && !activeTurn.controller.signal.aborted) {
+        const at = this.now();
+        this.store.transaction(() => {
+          if (err.target) {
+            const trigger = this.store.recapTrigger(job.id);
+            if (trigger) this.store.appendEvent(job.id, "routine", { ...asObject(JSON.parse(trigger)), waitingFor: err.target }, at);
+          }
+          this.store.updateJob(job.id, {
+            state: "queued",
+            queuedRoutine: true,
+            retryAt: at + 60_000,
+            error: WAITING_MATERIALS,
+            updatedAt: at,
+          });
+        });
+        if (activeTurn.bgTriggers.some((bg) => bg.onComplete)) this.deferredBgTriggers.set(job.id, [...activeTurn.bgTriggers]);
+        this.pendingBootstraps.delete(job.id);
+        if (this.liveSandboxSessions.has(job.id)) {
+          await this.getSandbox()
+            ?.closeSession?.(job.id)
+            .then(() => this.liveSandboxSessions.delete(job.id))
+            .catch(() => undefined);
+        }
+        return;
+      }
       const reason = activeTurn.controller.signal.reason;
       let failure = this.normalizeRunFailure(reason instanceof AgentInterruption ? reason : err, parseSlot(current?.slot ?? job.slot));
       if (failure instanceof AgentInterruption && failure.kind === "turn_time" && activeTurn.conv) {

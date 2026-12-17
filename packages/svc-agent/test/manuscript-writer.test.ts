@@ -166,7 +166,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     );
   }
 
-  test("personal draft previews are free and new material versions run once under the owner's rule", async () => {
+  async function checkDraftRule(repair: boolean) {
     const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
     const vm = createPiVm(join(dir, "vm-event-drafts"));
     const sandbox = vm.sandbox();
@@ -180,6 +180,11 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     const started = new Set<string>();
     let active = true;
     let interrupt: (() => Promise<void>) | undefined;
+    let speechCalls = 0;
+    const transcribeAudio = async () => {
+      speechCalls++;
+      return { model: "offline", segments: [{ index: 0, startMs: 1000, endMs: 3000, timeLabel: "0:01", text: "[inaudible]" }] };
+    };
     const { runner, routines, gate, provider } = agentProvider({
       config,
       city: CITY,
@@ -187,6 +192,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       storage,
       meter,
       tools,
+      transcribeAudio,
       keys: new KeyState("mock"),
       completer: {
         provider: "Mock",
@@ -269,7 +275,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         title: "Recording",
         start,
         end,
-        text: { file: tx.cid, size: tx.size },
+        ...(!repair || key !== "new" ? { text: { file: tx.cid, size: tx.size } } : {}),
         parts: [{ n: 0, t0: 0, dur: 60000, file: audio.cid, size: audio.size, mime: "audio/mp4", lv: "12" }],
       });
       advance(65000);
@@ -322,6 +328,34 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     const [a] = await Promise.all([routines.tick(), routines.tick()]);
     const id = a[0]?.job;
     if (!id) throw new Error(JSON.stringify(a));
+    if (repair) {
+      const waiting = store.getJob(id);
+      expect(waiting, waiting?.error).toMatchObject({ state: "queued", queuedRoutine: true });
+      const cursor = store.getRoutine(CITY, row.id)?.lastCursor;
+      expect(speechCalls).toBe(1);
+      expect(prompts).toHaveLength(0);
+      await deck("new");
+      for (let i = 0; i < 2; i++) {
+        advance(90_000);
+        await runner.drain();
+        await routines.tick();
+      }
+      expect(speechCalls).toBe(1);
+      expect(prompts).toHaveLength(0);
+      const start = now() - 240_000;
+      await put("tape/take", "new", {
+        event: RESIDENT + "~new",
+        title: "Recording",
+        start,
+        end: start + 60_000,
+        text: { file: tx.cid, size: tx.size },
+        parts: [{ n: 0, t0: 0, dur: 60000, file: audio.cid, size: audio.size, mime: "audio/mp4", lv: "12" }],
+      });
+      advance(90_000);
+      await runner.drain();
+      expect(store.getRoutine(CITY, row.id)).toMatchObject({ lastCursor: cursor, lastJob: id, lastStatus: "done" });
+      expect(speechCalls).toBe(1);
+    }
     const job = runner.get(RESIDENT, id).job;
     expect(
       job.state,
@@ -378,7 +412,8 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     if (!stopped?.lastJob) throw new Error("Missing draft job");
     expect(store.getOwnedJob(CITY, RESIDENT, stopped.lastJob)).toMatchObject({ state: "stopped" });
     expect(() => runner.stop(RESIDENT, stopped.lastJob ?? "")).toThrow();
-  }, 30000);
+  }
+  test.each([false, true])("personal draft previews are free and each version runs once (repair: %s)", checkDraftRule, 30000);
 
   test.each([false, true])(
     "a personal writer can wait for a late deck and requires its sources to stay public until delivery (withdrawn: %s)",
@@ -2612,6 +2647,16 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
 
   test.each([
     "stage",
+    "wait-empty",
+    "wait-restart",
+    "wait-recording",
+    "wait-files",
+    "wait-repeat",
+    "wait-gap",
+    "wait-ambiguous",
+    "wait-stop",
+    "wait-reissue",
+    "wait-revoke",
     "private",
     "editions",
     "published",
@@ -2646,35 +2691,54 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       const photo = writeRawBlob(dir, SAMPLE_PNG);
       await put("ev/event", "stage-talk", { title: "CMU Posture Workshop", start, end, place: "Hall", about: "Ergonomics" });
       const audio = writeRawBlob(dir, new Uint8Array([1, 2, 3, 4]));
-      await put("tape/take", "stage-rec", {
-        event,
-        title: "CMU Recording",
-        start,
-        end,
-        text: { file: tx.cid, size: tx.size },
-        parts: [{ n: 0, t0: 0, dur: end - start, file: audio.cid, size: audio.size, mime: "audio/mp4", lv: "12" }],
-      });
-      await put("arc/deck", "stage-deck", {
-        event,
-        title: "Day 1 Posture & Ergonomics",
-        pages: 27,
-        files: [
-          {
-            cid: pptx.cid,
-            size: pptx.size,
-            type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-            name: "Day1.pptx",
-          },
-        ],
-      });
-      await put("arc/file", "stage-photo", {
-        event,
-        kind: "image",
-        title: "Workshop photo",
-        file: { cid: photo.cid, size: photo.size, type: "image/png" },
-      });
+      const waiting = mode.startsWith("wait-");
+      let authorized = true;
+      const recording = (key = "stage-rec", cut = false) =>
+        put("tape/take", key, {
+          event,
+          title: "CMU Recording",
+          start,
+          end,
+          text: { file: tx.cid, size: tx.size },
+          parts: cut
+            ? [
+                { n: 0, t0: 0, dur: 10000, file: audio.cid, size: audio.size, mime: "audio/mp4", lv: "12" },
+                { n: 1, t0: 32000, dur: 28000, file: audio.cid, size: audio.size, mime: "audio/mp4", lv: "12" },
+              ]
+            : [{ n: 0, t0: 0, dur: end - start, file: audio.cid, size: audio.size, mime: "audio/mp4", lv: "12" }],
+        });
+      if (!waiting || mode === "wait-files") await recording();
+      if (mode === "wait-gap") await recording("stage-rec", true);
+      const deck = () =>
+        put("arc/deck", "stage-deck", {
+          event,
+          title: "Day 1 Posture & Ergonomics",
+          pages: 27,
+          files: [
+            {
+              cid: pptx.cid,
+              size: pptx.size,
+              type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+              name: "Day1.pptx",
+            },
+          ],
+        });
+      const empty = mode === "wait-empty" || mode === "wait-reissue";
+      if (!empty) await deck();
+      if (mode === "wait-files") {
+        const digest = Cid.of(RAW, deckBytes).digest;
+        renameSync(join(dir, "blobs", toHex(digest.subarray(0, 1)), pptx.cid), join(dir, "pending"));
+      }
+      const scene = () =>
+        put("arc/file", "stage-photo", {
+          event,
+          kind: "image",
+          title: "Workshop photo",
+          file: { cid: photo.cid, size: photo.size, type: "image/png" },
+        });
+      if (!empty) await scene();
       const second = `${RESIDENT}~second-talk`;
-      if (mode === "editions") {
+      if (mode === "editions" || mode === "wait-recording") {
         await put("ev/event", "second-talk", { title: "Movement", start, end, place: "Hall", about: "Movement" });
         await put("tape/take", "second-rec", {
           event: second,
@@ -2717,22 +2781,26 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       advance(120_000);
       const channel = createHash("sha256").update(event).digest("hex").slice(0, 10);
       const vm = createPiVm(join(dir, "vm-stage"));
-      const sandbox = vm.sandbox();
-      const exec = sandbox.exec.bind(sandbox);
-      sandbox.exec = async (request) => {
-        if (request.language !== "py" || !request.code.includes("pol-media-prep")) return exec(request);
-        expect(request.allowNet).toBe(false);
-        expect(sandbox.hasSession?.(request.sessionId ?? "", false)).toBe(true);
-        expect(request.code).toContain("inputs/deck.pptx");
-        return {
-          exitCode: 0,
-          stderr: "",
-          stdout: JSON.stringify({
-            source: createHash("sha256").update(deckBytes).digest("hex"),
-            pages: [{ digest: "a".repeat(64), text: "Movement and posture on the slide" }],
-          }),
+      const newSandbox = () => {
+        const sandbox = vm.sandbox();
+        const exec = sandbox.exec.bind(sandbox);
+        sandbox.exec = async (request) => {
+          if (request.language !== "py" || !request.code.includes("pol-media-prep")) return exec(request);
+          expect(request.allowNet).toBe(false);
+          expect(sandbox.hasSession?.(request.sessionId ?? "", false)).toBe(true);
+          expect(request.code).toContain("inputs/deck.pptx");
+          return {
+            exitCode: 0,
+            stderr: "",
+            stdout: JSON.stringify({
+              source: createHash("sha256").update(deckBytes).digest("hex"),
+              pages: [{ digest: "a".repeat(64), text: "Movement and posture on the slide" }],
+            }),
+          };
         };
+        return sandbox;
       };
+      let sandbox = newSandbox();
       let reviewAttempts = 0;
       const store = openStore();
       const config = Config(mode === "editions" ? { running: 1 } : {});
@@ -2775,7 +2843,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       const followUp = mode.startsWith("say-") || mode === "restore-pass";
       const confirm = mode === "approve-pass" || mode === "steer-pass" || mode === "start-pass";
       let step = 0;
-      const { runner, provider, gate } = agentProvider({
+      const settings: Parameters<typeof agentProvider>[0] = {
         config,
         city: CITY,
         store,
@@ -2878,7 +2946,10 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
                 })),
               };
             }
-            if (step === (confirm || resume ? 2 : 1)) {
+            const repeat = mode === "wait-repeat" && step === 2;
+            if (repeat) await recording();
+            const reissue = mode === "wait-reissue" && step === 3;
+            if (step === (confirm || resume ? 2 : 1) || repeat || reissue) {
               return {
                 text: "Staging materials",
                 tokens: 50,
@@ -2886,7 +2957,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
                 cut: false,
                 calls: [
                   {
-                    id: "c_stage",
+                    id: reissue ? "reissue" : repeat ? "repeat" : "c_stage",
                     type: "function",
                     function: {
                       name: "event_materials",
@@ -2913,9 +2984,12 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         },
         getSandbox: () => sandbox,
         getPublicGateUrl: vm.getPublicGateUrl,
-        is: (who) => who === RESIDENT,
+        is: (who) => authorized && who === RESIDENT,
         now,
-      });
+      };
+      const initial = agentProvider(settings);
+      let runner = initial.runner;
+      const { provider, gate } = initial;
       vm.attach(gate);
       onTestFinished(async () => {
         runner.dispose();
@@ -3024,6 +3098,84 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       }
       if (personal) {
         expect(res?.result?.draft?.job, JSON.stringify(res)).toBeTruthy();
+        if (waiting) {
+          const childId = res.result.draft.job;
+          expect(res.result.draft).toMatchObject({
+            state: "queued",
+            waitingFor: mode === "wait-files" ? "missing_files" : mode === "wait-gap" ? "incomplete_audio" : "missing_recording",
+          });
+          expect(store.getJob(childId)).toMatchObject({ state: "queued", queuedRoutine: true, tokensUsed: 0 });
+          expect((await provider.call("get", { job: childId }, owner)).pollMs).toBe(15000);
+          if (mode === "wait-repeat") {
+            const receipts = store
+              .eventsAfter(job, 0)
+              .filter((entry) => entry.kind === "tool_result")
+              .map((entry) => JSON.parse(entry.data))
+              .filter((entry) => entry.tool === "event_materials");
+            expect(receipts.map((entry) => entry.result.draft.job)).toEqual([childId, childId]);
+          }
+          expect(articlePrompts).toHaveLength(0);
+          if (mode !== "wait-repeat") advance(90_000);
+          await runner.drain();
+          expect(store.getJob(childId)?.state).toBe("queued");
+          expect(articlePrompts).toHaveLength(0);
+          if (mode === "wait-restart") {
+            runner.dispose();
+            sandbox = newSandbox();
+            const reopened = openStore();
+            const restarted = agentProvider({
+              ...settings,
+              store: reopened,
+              tools: new ToolRegistry(
+                createBuiltinTools({ storage, store: reopened, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }),
+              ),
+            });
+            runner = restarted.runner;
+            vm.attach(restarted.gate);
+            await runner.drain();
+            expect(store.getJob(childId)?.state).toBe("queued");
+          }
+          let reissued: string | undefined;
+          if (mode === "wait-stop" || mode === "wait-reissue") runner.stop(RESIDENT, childId);
+          if (mode === "wait-reissue") {
+            await provider.call("say", { job, text: store.getJob(job)?.ask ?? "" }, owner);
+            await runner.drain();
+            const receipt = store
+              .eventsAfter(job, 0)
+              .filter((entry) => entry.kind === "tool_result")
+              .map((entry) => JSON.parse(entry.data))
+              .find((entry) => entry.callId === "reissue");
+            reissued = receipt?.result?.draft?.job;
+            expect(reissued).toBeTruthy();
+            expect(reissued).not.toBe(childId);
+            expect(store.getJob(reissued ?? "")?.state).toBe("queued");
+          }
+          if (mode === "wait-revoke") authorized = false;
+          if (empty) {
+            await deck();
+            await scene();
+          }
+          if (mode === "wait-files") writeRawBlob(dir, deckBytes);
+          else if (mode !== "wait-repeat") await recording();
+          if (mode === "wait-ambiguous") await recording("another");
+          advance(90_000);
+          await runner.drain();
+          advance(90_000);
+          await runner.drain();
+          if (mode === "wait-stop" || mode === "wait-revoke" || mode === "wait-ambiguous") {
+            expect(["failed", "stopped"]).toContain(store.getJob(childId)?.state);
+            expect(articlePrompts).toHaveLength(0);
+            return;
+          }
+          expect(store.recapHistory(CITY, RESIDENT)).toHaveLength(1);
+          expect(translations, store.getJob(childId)?.error).toBe(2);
+          if (reissued) {
+            expect(store.getJob(childId)).toMatchObject({ state: "stopped", tokensUsed: 0, deliverables: [] });
+            expect(store.getJob(reissued)?.state).toBe("done");
+            expect(store.getJob(reissued)?.deliverables).toHaveLength(1);
+            return;
+          }
+        }
         const child = store.getJob(res.result.draft.job);
         expect(
           child,
@@ -3055,7 +3207,13 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
             expect(prompt).toContain(mode === "styles" ? "a question" : "the main idea");
             expect(prompt).toContain(mode === "styles" ? "section headings" : "short paragraphs");
             expect(prompt).not.toContain("an example from the speaker");
-          } else if (mode === "private" || mode === "published" || mode === "say-private" || (mode === "child-pass" && index === 0)) {
+          } else if (
+            waiting ||
+            mode === "private" ||
+            mode === "published" ||
+            mode === "say-private" ||
+            (mode === "child-pass" && index === 0)
+          ) {
             expect(prompt).toContain("Preferred opening");
             expect(prompt).toContain("an example from the speaker");
             expect(prompt).toContain("current brief takes precedence");
