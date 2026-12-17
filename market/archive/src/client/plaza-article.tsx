@@ -1,7 +1,7 @@
 import { isManuscript, type Manuscript } from "@pol/app-kit";
 import type { EntryProps, Source } from "@pol/ui";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block } from "../model.ts";
 import { Slide } from "./block.tsx";
 import type { Deck } from "./lib/deck.ts";
@@ -29,7 +29,56 @@ function Unavailable({ t, retry }: { t: T; retry?: () => void }): ReactNode {
   );
 }
 
-export function PlazaArticle({ useArchive, language, blockId, lang, heading, openDeck, loadEdition, useFile, t }: Props): ReactNode {
+function Preview({
+  article,
+  heading,
+  lang,
+  t,
+}: Pick<Props, "lang" | "t"> & { article: Manuscript | undefined; heading: string }): ReactNode {
+  const title = article?.title || heading;
+  const sections = article?.sections;
+  const lead = article?.lead?.trim() ?? "";
+  const sample = useMemo(() => {
+    if (!sections) return;
+    const paragraphs = sections.flatMap((s) => s.paragraphs);
+    const opening = paragraphs.find((p) => !p.kind && p.text.trim())?.text;
+    const excerpt = Array.from(lead.length >= 18 ? lead : opening || lead)
+      .slice(0, 240)
+      .join("");
+    const text = [title, lead, ...sections.map((s) => s.title), ...paragraphs.map((p) => p.text)].join(" ");
+    const cjk = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g;
+    const characters = text.match(cjk)?.length ?? 0;
+    const words = text.replace(cjk, " ").match(/\S+/g)?.length ?? 0;
+    return { excerpt, minutes: Math.max(1, Math.round(characters / 420 + words / 210)) };
+  }, [sections, lead, title]);
+  return (
+    <>
+      <strong className="ar-preview-title" dir="auto" lang={lang || undefined}>
+        {title}
+      </strong>
+      <span className="ar-preview-excerpt" dir="auto" lang={lang || undefined}>
+        {sample?.excerpt}
+      </span>
+      <span className="ar-preview-meta">
+        {sections && sections.length > 1 ? `${t("{n} sections", { n: sections.length })} · ` : null}
+        {sample ? t("{n} min read", { n: sample.minutes }) : null}
+      </span>
+    </>
+  );
+}
+
+export function PlazaArticle({
+  useArchive,
+  language,
+  blockId,
+  lang,
+  heading,
+  preview,
+  openDeck,
+  loadEdition,
+  useFile,
+  t,
+}: Props): ReactNode {
   const blocks = useArchive((w) => w.blocks);
   const block = blocks.get(blockId);
   const credit = block?.articleCredits?.get(language);
@@ -43,7 +92,7 @@ export function PlazaArticle({ useArchive, language, blockId, lang, heading, ope
     !block.pending &&
     !credit?.pending;
   const edition = visible ? block.articles?.get(language) : undefined;
-  const ref = heading === undefined && visible && credit && !edition ? block.ref : undefined;
+  const ref = (heading === undefined || preview) && visible && credit && !edition ? block.ref : undefined;
   const [failed, setFailed] = useState("");
   const [attempt, setAttempt] = useState(0);
   const which = JSON.stringify([ref, language, block?.revision, attempt]);
@@ -57,6 +106,9 @@ export function PlazaArticle({ useArchive, language, blockId, lang, heading, ope
       closed = true;
     };
   }, [which, ref, language, loadEdition]);
+  if (preview && heading !== undefined) {
+    return <Preview article={edition && isManuscript(edition) ? edition : undefined} heading={heading} lang={lang} t={t} />;
+  }
   if (heading !== undefined) return edition?.title || heading;
   if (!visible || (!credit && !edition) || (edition && !isManuscript(edition))) return <Unavailable t={t} />;
   if (!edition)

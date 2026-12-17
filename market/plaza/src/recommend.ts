@@ -1,5 +1,38 @@
 import type { PlazaWork, ShowcaseEvent } from "./model.ts";
 
+export interface Album {
+  readonly event: ShowcaseEvent;
+  readonly count: number;
+  readonly cover: PlazaWork["cover"];
+}
+
+export function recommendAlbums(works: readonly PlazaWork[], events: readonly ShowcaseEvent[], opening: readonly PlazaWork[]): Album[] {
+  const eligible = new Map(events.map((event) => [event.id, event]));
+  const occupied = new Set(opening.map((w) => w.cover?.cid));
+  const rows = new Map<string, { event: ShowcaseEvent; count: number; cover: PlazaWork["cover"]; score: number }>();
+  for (const work of works) {
+    if (!work.eventId) continue;
+    const event = eligible.get(work.eventId);
+    if (!event) continue;
+    let row = rows.get(event.id);
+    if (!row) {
+      row = { event, count: 0, cover: undefined, score: -1 };
+      rows.set(event.id, row);
+    }
+    row.count++;
+    const cover = work.cover;
+    if (!cover) continue;
+    const score = (work.kind === "photo" ? 4 : 0) + (occupied.has(cover.cid) ? 0 : 2) + (cover.w >= cover.h ? 1 : 0);
+    if (score > row.score) {
+      row.cover = cover;
+      row.score = score;
+    }
+  }
+  return [...rows.values()]
+    .sort((a, b) => Number(b.event.pinned) - Number(a.event.pinned) || (a.event.pinned ? a.event.pinOrder - b.event.pinOrder : 0))
+    .slice(0, 12);
+}
+
 const HOUR = 3_600_000;
 const LOOKAHEAD = 64;
 const RECENT = 10;
@@ -78,7 +111,8 @@ export function* recommend(works: readonly PlazaWork[], events: readonly Showcas
     }
     if (!pool.length) break;
     const score = priority(recent, pinned);
-    const target = placed === 1 ? "photo" : placed === 2 ? "article" : placed === 4 ? "video" : undefined;
+    const nextFormat = placed === 2 && recent.some(({ work }) => work.kind === "article") ? "video" : "article";
+    const target = placed === 1 ? "photo" : placed === 2 ? nextFormat : placed === 4 ? "video" : undefined;
     const missing = target && !recent.some(({ work }) => work.kind === target);
     let best = 0;
     let high = -Infinity;

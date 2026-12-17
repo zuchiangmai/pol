@@ -2,10 +2,9 @@ import sqlite3InitModule from "@aztec/sqlite3mc-wasm";
 import { OPFS_RECORDS_ROOT, opfsRecordSubdir } from "./idb-migrate.ts";
 import { OpfsUnsupported, serveRecords, type WorkerScopeLike } from "./opfs-serve.ts";
 import { SqliteCore } from "./sqlite-core.ts";
-import { installOpfsSahPool, openWasmSqlDriver, type WasmSqlite3Module } from "./wasm-sqlite.ts";
+import { installOpfsSahPool, openWasmSqlDriver, recordPragmas, type WasmSqlite3Module } from "./wasm-sqlite.ts";
 
 const VFS_NAME = "pol-records";
-const PRAGMAS = "pragma journal_mode = truncate; pragma synchronous = normal; pragma temp_store = memory; pragma cache_size = -8000;";
 
 const workerSelf: WorkerScopeLike = self as WorkerScopeLike;
 
@@ -25,14 +24,17 @@ serveRecords(workerSelf, {
     });
     let core: SqliteCore;
     try {
-      core = new SqliteCore(openWasmSqlDriver(sqlite3, { filename: "file:/records.db", vfs: VFS_NAME, pragmas: PRAGMAS }), {
-        views: {
-          filename: `file:/views.db?vfs=${VFS_NAME}`,
-          unlink: () => {
-            pool.unlink("/views.db");
+      core = new SqliteCore(
+        openWasmSqlDriver(sqlite3, { filename: "file:/records.db", vfs: VFS_NAME, pragmas: recordPragmas(init.dbName) }),
+        {
+          views: {
+            filename: `file:/views.db?vfs=${VFS_NAME}`,
+            unlink: () => {
+              pool.unlink("/views.db");
+            },
           },
         },
-      });
+      );
     } catch (err) {
       pool.pauseVfs();
       throw err;

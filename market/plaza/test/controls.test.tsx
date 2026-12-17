@@ -8,13 +8,15 @@ import { afterEach, expect, test, vi } from "vitest";
 import { PlazaControls, type WorkFilter } from "../src/client/controls.tsx";
 import { initialFilter } from "../src/client/store.ts";
 import { DEFAULT_CONFIG, type Plaza, type ShowcaseEvent } from "../src/model.ts";
+import { recommendAlbums } from "../src/recommend.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const t = domain("plaza");
-let root: Root;
+let root: Root | undefined;
 afterEach(() => {
-  act(() => root.unmount());
+  act(() => root?.unmount());
+  root = undefined;
   document.body.replaceChildren();
   vi.unstubAllGlobals();
 });
@@ -48,6 +50,32 @@ const events = [
   event("Reading", Date.UTC(2026, 0, 3, 16)),
   event("Empty", Date.UTC(2026, 0, 5)),
 ];
+test("recommendations count visible works, honor pins, and prefer live photos outside the opening wall", () => {
+  const albumEvents = events.map((e) => ({ ...e, pinned: e.title === "Reading" }));
+  const item = (eventId: string, id: string, kind: "article" | "photo" | "video") => ({
+    eventId,
+    id,
+    blockId: id,
+    kind,
+    at: 0,
+    title: id,
+    cover: { cid: id, mime: "image/jpeg", w: 400, h: 300 },
+  });
+  const front = item("Early", "front", "photo");
+  const story = item("Early", "story", "article");
+  const albums = recommendAlbums(
+    [front, story, item("Reading", "clip", "video"), item("Early", "side", "photo"), item("missing", "missing", "photo")],
+    albumEvents,
+    [front],
+  );
+  expect(albums.map((x) => [x.event.id, x.count, x.cover?.cid])).toEqual([
+    ["Reading", 1, "clip"],
+    ["Early", 3, "side"],
+  ]);
+  expect(recommendAlbums([story], albumEvents, [story]).map((x) => x.cover?.cid)).toEqual(["story"]);
+  expect(recommendAlbums([], albumEvents, [])).toEqual([]);
+});
+
 const counts = new Map([
   ["Evening", 2],
   ["Early", 1],
@@ -97,8 +125,9 @@ async function draw(mine = false, closed = false) {
   const changed = vi.fn();
   const box = document.createElement("div");
   document.body.append(box);
-  root = createRoot(box);
-  await act(async () => root.render(<Render page={page} changed={changed} reveal={reveal} />));
+  const mounted = createRoot(box);
+  root = mounted;
+  await act(async () => mounted.render(<Render page={page} changed={changed} reveal={reveal} />));
   return { changed, reveal, go, useFile };
 }
 

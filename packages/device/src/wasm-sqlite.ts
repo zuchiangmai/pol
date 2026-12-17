@@ -1,5 +1,11 @@
+import { isPublicCopy } from "./kept-names.ts";
 import { OpfsUnsupported } from "./opfs-serve.ts";
 import type { SqlDriver, SqlStatement, SqlValue } from "./sqlite-core.ts";
+
+export function recordPragmas(name: string): string {
+  const pages = isPublicCopy(name) ? "pragma page_size = 32768; " : "";
+  return `${pages}pragma journal_mode = truncate; pragma synchronous = normal; pragma temp_store = memory; pragma cache_size = -8000;`;
+}
 
 interface WasmPreparedStmt {
   bind(index: number, value: number | bigint | string | Uint8Array | null): WasmPreparedStmt;

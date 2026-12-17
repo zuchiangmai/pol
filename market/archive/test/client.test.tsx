@@ -648,3 +648,86 @@ test("the Plaza reader mounts on demand, changes editions, and drops its body wh
   await app.dispose();
   await vi.waitFor(() => expect(slots.entriesOfSlot("plaza.article")).toEqual([]));
 });
+
+test("the Plaza preview samples only the selected published edition and never opens slides", async () => {
+  const base = archiveOf({});
+  const item = base.blocks.get(data.PHOTO);
+  if (!item) throw new Error("Missing test photo");
+  const section = {
+    t: 0,
+    slide: 1,
+    title: "Introduction",
+    paragraphs: [
+      { t: 0, text: "An illustration", kind: "figure" as const, slide: 1 },
+      { t: 1, text: "The first paragraph." },
+    ],
+  };
+  const english = {
+    title: "A longer read",
+    lead: "In brief",
+    sections: [section, { ...section, paragraphs: [{ t: 2, text: "reading ".repeat(420) }] }],
+  };
+  const french = { title: "Un récit", lead: "Une introduction assez longue.", sections: [section] };
+  const deck = {
+    ...item,
+    kind: "deck" as const,
+    files: [{ file: "slides", name: "Slides", type: "application/pdf", size: 100 }],
+    articleCredits: new Map(["en", "fr"].map((lang) => [lang, { lang, by: item.by, key: lang }])),
+    articles: new Map([["en", english]]),
+  };
+  const archive = { ...base, blocks: new Map(base.blocks).set(item.id, deck) };
+  const { model, archiveCell } = modelOf(archive);
+  const readFile = vi.fn(model.commands.readFile.run);
+  const readRange = vi.fn(model.commands.readRange.run);
+  await up({
+    ...model,
+    commands: {
+      ...model.commands,
+      readRange: { ...model.commands.readRange, run: readRange },
+      readFile: { ...model.commands.readFile, run: readFile },
+    },
+  });
+  if (!root || !frame) throw new Error("Missing test slots");
+  root.slots.register(
+    { name: "main", key: "plaza", children: { "plaza.article": { kind: "keyed", scope: "root" } }, inject: () => ({}) },
+    ({ sub, renderSlot }) =>
+      renderSlot("plaza.article", { blockId: item.id, language: sub, lang: sub, heading: "Talk", preview: true }, { entryKey: "archive" }),
+  );
+  const { box } = frame;
+  const text = (part: string) => box.querySelector(`.ar-preview-${part}`)?.textContent;
+  frame.open("plaza", "en");
+  await vi.waitFor(() => expect(text("title")).toBe(english.title));
+  expect(text("excerpt")).toBe("The first paragraph.");
+  expect(text("meta")).toBe("2 sections · 2 min read");
+  expect(readRange).not.toHaveBeenCalled();
+  frame.open("plaza", "fr");
+  await vi.waitFor(() => expect(readRange).toHaveBeenCalledOnce());
+  expect(readRange.mock.calls[0]?.[0]).toEqual({ ref: item.ref, part: "article", lang: "fr", limit: 1 });
+  expect(text("title")).toBe("Talk");
+  expect(text("excerpt")).toBe("");
+  expect(text("meta")).toBe("");
+  const loaded = { ...deck, articles: new Map(deck.articles).set("fr", french) };
+  const pending = {
+    ...loaded,
+    title: "Pending",
+    articleCredits: new Map([["fr", { lang: "fr", by: item.by, key: "fr", pending: true as const }]]),
+  };
+  archiveCell.set({ ...archive, blocks: new Map(archive.blocks).set(item.id, pending) });
+  frame.open("plaza", "en");
+  await vi.waitFor(() => expect(text("title")).toBe(english.title));
+  frame.open("plaza", "fr");
+  await vi.waitFor(() => expect(text("title")).toBe("Talk"));
+  expect(text("excerpt")).toBe("");
+  expect(text("meta")).toBe("");
+  archiveCell.set({ ...archive, blocks: new Map(archive.blocks).set(item.id, loaded) });
+  await vi.waitFor(() => expect(text("title")).toBe(french.title));
+  expect(text("excerpt")).toBe(french.lead);
+  expect(box.querySelector(".ar-preview-excerpt")?.getAttribute("lang")).toBe("fr");
+  expect(text("meta")).toBe("1 min read");
+  archiveCell.set({ ...archive, blocks: new Map(archive.blocks).set(item.id, { ...loaded, private: true }) });
+  await vi.waitFor(() => expect(text("title")).toBe("Talk"));
+  expect(text("excerpt")).toBe("");
+  expect(text("meta")).toBe("");
+  expect(readRange).toHaveBeenCalledOnce();
+  expect(readFile).not.toHaveBeenCalled();
+});

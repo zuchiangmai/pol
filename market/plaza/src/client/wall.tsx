@@ -2,12 +2,13 @@ import { recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
-import { Play } from "lucide-react";
+import { ArrowRight, BookOpen, Play } from "lucide-react";
 import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PlazaWork, ShowcaseEvent } from "../model.ts";
-import { prefix, recommend } from "../recommend.ts";
+import { prefix, recommend, recommendAlbums } from "../recommend.ts";
 import { editionOf, filterWorks } from "../works.ts";
-import { PlazaControls, type WorkFilter } from "./controls.tsx";
+import { Albums } from "./albums.tsx";
+import { EventScope, PlazaControls, type WorkFilter } from "./controls.tsx";
 import { arrange, geometry, nearby } from "./grid.ts";
 import type { PlazaProps } from "./page.tsx";
 import { WorkReader } from "./reader.tsx";
@@ -15,6 +16,11 @@ import { initialFilter, type WallPosition } from "./store.ts";
 import "./wall.css";
 
 const EMPTY: readonly PlazaWork[] = [];
+function runtime(ms: number) {
+  const seconds = Math.ceil(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
 const idOf = (work: PlazaWork) => work.id;
 
 function Cover({ cover, useFile }: { cover: NonNullable<PlazaWork["cover"]>; useFile: PlazaProps["useFile"] }): ReactNode {
@@ -59,37 +65,29 @@ function useViewport(scroll: Scroll, frame: RefObject<HTMLDivElement | null>, wa
   return view;
 }
 
-function Headline({
-  work,
-  language,
-  page,
-  resize,
-}: {
-  work: PlazaWork;
-  language: string;
-  page: PlazaProps;
-  resize?: (id: string, height: number) => void;
-}) {
-  const edition = editionOf(work, language);
-  const label = edition?.title || work.title || page.t("Article");
-  const ref = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    if (!resize || !ref.current || typeof ResizeObserver === "undefined") return;
-    const node = ref.current;
-    const observer = new ResizeObserver(() => resize(work.id, node.getBoundingClientRect().height));
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [resize, work.id]);
+function Preview({ work, page, active, height }: { work: PlazaWork; page: PlazaProps; active: boolean; height: number }) {
+  const edition = editionOf(work, lang());
+  const title = edition?.title || work.title || page.t("Article");
+  const fallback = (
+    <strong dir="auto" lang={edition?.lang || undefined} className="pz-edition-title">
+      {title}
+    </strong>
+  );
   return (
-    <strong ref={ref} dir="auto" lang={edition?.lang || undefined} className="pz-headline">
-      {edition
+    <span className="pz-preview" style={{ height }}>
+      <span className="pz-reading-label">
+        <BookOpen size={16} aria-hidden="true" />
+        {page.t("Article")}
+      </span>
+      {edition && active
         ? (page.renderSlot(
             "plaza.article",
-            { blockId: work.blockId, language: edition.key, lang: edition.lang, heading: label },
-            { entryKey: "archive", fallback: label },
-          ) ?? label)
-        : label}
-    </strong>
+            { blockId: work.blockId, language: edition.key, lang: edition.lang, heading: title, preview: true },
+            { entryKey: "archive", fallback },
+          ) ?? fallback)
+        : fallback}
+      <ArrowRight className="pz-read-arrow" size={16} aria-hidden="true" />
+    </span>
   );
 }
 
@@ -108,7 +106,6 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save }:
   const { t, useFile } = page;
   const language = lang();
   const wall = useRef<HTMLDivElement>(null);
-  const ruler = useRef<HTMLDivElement>(null);
   const view = useViewport(scroll, frame, wall);
   const width = view.width || 390;
   const { size, batch } = geometry(width);
@@ -117,48 +114,15 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save }:
   const items = useMemo(() => (ranking ? ranking(limit) : works.slice(0, limit)), [works, ranking, limit]);
   const [focused, focus] = useState("");
   const initial = useRef(position);
-  const [measured, measure] = useState({ size: 0, language: "", values: new Map<string, number>(), titles: new Map<string, string>() });
-  const heights = useMemo(
-    () => (measured.size === size && measured.language === language ? measured.values : new Map<string, number>()),
-    [measured, size, language],
-  );
-  const titles = useMemo(() => items.slice(0, limit).filter((item) => item.kind === "article"), [items, limit]);
-  const pending = useMemo(
-    () => titles.filter((w) => !heights.has(w.id) || measured.titles.get(w.id) !== (editionOf(w, language)?.title || w.title)),
-    [titles, heights, measured, language],
-  );
-  const resize = useCallback(
-    (id: string, height: number) => {
-      if (!height) return;
-      measure((prev) => {
-        if (prev.size !== size || prev.language !== language || prev.values.get(id) === height) return prev;
-        return { ...prev, values: new Map(prev.values).set(id, height) };
-      });
-    },
-    [size, language],
-  );
-  const grid = useMemo(() => arrange(items, width, limit, heights), [items, width, limit, heights]);
+  const grid = useMemo(() => arrange(items, width, limit), [items, width, limit]);
   const { top, height } = view;
   const more = works.length > limit;
   const load = useCallback(() => setShown(limit + batch), [limit, batch]);
 
   useLayoutEffect(() => {
-    if (!ruler.current || !view.width || !pending.length) return;
-    const sizes = new Map(heights);
-    const labels = new Map(measured.titles);
-    const nodes = ruler.current.children;
-    for (const [i, work] of pending.entries()) {
-      labels.set(work.id, editionOf(work, language)?.title || work.title);
-      const node = nodes.item(i);
-      if (node) sizes.set(work.id, node.getBoundingClientRect().height || Math.round(size * 0.55));
-    }
-    measure({ size, language, values: sizes, titles: labels });
-  }, [pending, view.width, language, size, heights, measured]);
-
-  useLayoutEffect(() => {
     const root = frame.current ?? wall.current?.closest<HTMLDivElement>(".pz-works");
     const saved = initial.current;
-    if (!root || !saved || !view.width || !wall.current || titles.some((w) => !heights.has(w.id))) return;
+    if (!root || !saved || !view.width || !wall.current) return;
     const tile = grid.tiles.find((p) => p.work.id === saved.id);
     if (!tile) return;
     initial.current = null;
@@ -169,7 +133,7 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save }:
       target.querySelector<HTMLAnchorElement>('[data-restore="true"]')?.focus({ preventScroll: true }),
     );
     return () => cancelAnimationFrame(raf);
-  }, [grid, frame, view.width, heights, titles]);
+  }, [grid, frame, view.width]);
 
   useEffect(() => {
     if (view.width && height > 0 && more && grid.shortest < top + 2 * height) load();
@@ -179,14 +143,8 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save }:
   return (
     <>
       <div className="pz-grid" ref={wall} style={{ height: grid.height }}>
-        {pending.length > 0 && (
-          <div aria-hidden="true" className="pz-ruler" ref={ruler} style={{ width: size }}>
-            {pending.map((w) => (
-              <Headline key={w.id} work={w} language={language} page={page} />
-            ))}
-          </div>
-        )}
-        {tiles.map(({ work, top: y, left, media }) => {
+        {tiles.map(({ work, top: y, bottom, left, media }) => {
+          const near = height ? y < top + height * 1.25 && bottom > top - height * 0.2 : y === 0;
           const kind = work.kind === "article" ? t("Article") : work.kind === "photo" ? t("Photo") : t("Video");
           const label = editionOf(work, language)?.title || work.title;
           const href = `/plaza/work/${recordSlug(work.id, label, codes)}`;
@@ -211,24 +169,22 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save }:
                 if (e.key === "Enter") remember(e.currentTarget);
               }}
             >
+              {work.kind === "article" && <Preview work={work} page={page} active={near} height={bottom - y - media} />}
               {media > 0 && (
                 <span className="pz-media" style={{ height: media }}>
-                  {work.cover && <Cover key={work.cover.cid} cover={work.cover} useFile={useFile} />}
+                  {work.cover && near && <Cover key={work.cover.cid} cover={work.cover} useFile={useFile} />}
                   {work.kind === "video" && (
                     <span className="pz-play">
                       <Play aria-hidden="true" size={16} fill="currentColor" />
+                      {work.video && work.video.durationMs > 0 ? runtime(work.video.durationMs) : null}
                     </span>
                   )}
                 </span>
               )}
-              {work.kind === "article" ? (
-                <Headline work={work} language={language} page={page} resize={resize} />
-              ) : (
-                label && (
-                  <span className="pz-hover" dir="auto">
-                    {label}
-                  </span>
-                )
+              {work.kind !== "article" && label && (
+                <span className="pz-hover" dir="auto">
+                  {label}
+                </span>
               )}
             </a>
           );
@@ -281,6 +237,10 @@ function Directory({
   }, [hits, oldest, cutoff]);
   const items = useMemo(() => (fresh ? hits.slice(fresh) : hits), [fresh, hits]);
   const ranking = useMemo(() => (sort === "recommended" && !event ? prefix(recommend(items, events)) : null), [items, sort, event, events]);
+  const albums = useMemo(
+    () => (ranking && !query && kind === "all" ? recommendAlbums(items, events, ranking(12)) : []),
+    [items, events, ranking, query, kind],
+  );
   useEffect(() => {
     const root = frame.current;
     if (!root) return;
@@ -299,8 +259,14 @@ function Directory({
   };
   return (
     <div className="pz-directory">
+      {albums.length > 0 && (
+        <Albums albums={albums} page={page} choose={(id) => change({ ...filter, event: id })}>
+          <EventScope page={page} events={events} counts={counts} change={change} filter={filter} discover />
+        </Albums>
+      )}
       <div className="pz-toolbar">
         <PlazaControls
+          discover={albums.length > 0}
           page={page}
           events={events}
           counts={counts}
@@ -346,10 +312,11 @@ export function WorksPage(page: PlazaProps) {
   const [scroll] = useState<Scroll>({});
   const title = useApps((apps) => apps.find((a) => a.name === "plaza")?.title ?? t("Plaza"));
   const ready = useCity((c) => c.loaded);
-  const loaded = usePlaza((p) => p.loaded !== false);
-  const syncing = usePlaza((p) => p.syncing === true);
-  const works = usePlaza((p) => p.works ?? EMPTY);
-  const events = usePlaza((p) => p.events);
+  const plaza = usePlaza((p) => p);
+  const loaded = plaza.loaded !== false;
+  const syncing = plaza.syncing === true;
+  const works = plaza.works ?? EMPTY;
+  const events = plaza.events;
   const reading = sub.startsWith("work/");
   const codes = useMemo(() => recordCodeMap(works.map(idOf)), [works]);
   const work = useMemo(

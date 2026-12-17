@@ -112,3 +112,12 @@ test("photos expand, a broken image can be retried, and only the open video load
   expect(node?.muted).toBe(true);
   expect(renderSlot).not.toHaveBeenCalled();
 });
+
+test("article titles lead into the text without a missing byline and link to the event afterwards", () => {
+  draw({ ...article, editions: [{ key: "", lang: "en", title: "Shared conversations" }] }, event);
+  expect(box.textContent).not.toContain("Not credited");
+  expect(box.querySelector(".pz-reader-meta > :first-child")?.tagName).toBe("H1");
+  expect(box.querySelector(".pz-paper + .pz-related")?.textContent).toContain(event.title);
+  click(".pz-related");
+  expect(onEvent).toHaveBeenCalledOnce();
+});

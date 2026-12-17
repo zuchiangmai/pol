@@ -115,6 +115,42 @@ export function bindUnwrappedCommands<C extends Readonly<Record<string, CommandS
   return unwrapCommands(bindCommands(commands, localeDomain, options));
 }
 
+/** Share a model read across mounted UI selectors. Detached readers always read the source directly. */
+export function shareSnapshot<T>(source: Source<T>): Source<T> {
+  const watch = () => {
+    const revision = cell(0);
+    const stop = source.subscribe(() => revision.set(revision.getSnapshot() + 1));
+    return { revision, stop, readers: 0 };
+  };
+  let active: ReturnType<typeof watch> | undefined;
+  let cached: { revision: number; value: T } | undefined;
+  return {
+    getSnapshot() {
+      if (!active) return source.getSnapshot();
+      const revision = active.revision.getSnapshot();
+      if (cached?.revision !== revision) cached = { revision, value: source.getSnapshot() };
+      return cached.value;
+    },
+    subscribe(listener) {
+      active ??= watch();
+      const group = active;
+      group.readers += 1;
+      const off = group.revision.subscribe(listener);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        off();
+        group.readers -= 1;
+        if (group.readers > 0) return;
+        active = undefined;
+        cached = undefined;
+        group.stop();
+      };
+    },
+  };
+}
+
 /** Snapshot of the device `names` service exposed to UI components via `namesCell`. */
 export interface NamesSnapshot {
   of(did: string, fallback?: string): string;

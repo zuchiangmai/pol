@@ -908,7 +908,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       const calendar = sharedCalendar ? cal.happenings : data.calendar(city);
       const visibleCalendar = calendar.filter((e) => !e.binned && (e.body.scope !== "polis" || city.resident));
       const domainArc = sharedArchive && arc ? projectDomainArchive(arc, city, data.links) : undefined;
-      const calHint = sharedCalendar ? cal : undefined;
+      const calHint = sharedCalendar ? cal : { ready: true, happenings: calendar };
       const archive = domainArc ? domainArc.archive : data.archive(city, calHint);
       const files = domainArc ? domainArc.files : data.files(city, calHint);
       const decks = domainArc ? domainArc.decks : data.decks(city, calHint);
@@ -945,7 +945,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       };
 
       const events = eventsOf(visibleCalendar, archive, files, activeChoices, config, now, decks, takes, data.names, cardNames, whoOf);
-      const works = domainArc?.works ?? data.works(city, calHint ?? { ready: true, happenings: calendar }, files, decks);
+      const works = domainArc?.works ?? data.works(city, calHint, files, decks);
       return {
         loaded: true,
         ...(status.syncing ? { syncing: true } : {}),

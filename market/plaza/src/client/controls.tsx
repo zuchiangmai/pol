@@ -18,6 +18,7 @@ export interface WorkFilter {
 }
 
 interface Controls {
+  readonly discover?: boolean;
   readonly page: Pick<PlazaProps, "useFile" | "useCity" | "usePlaza" | "t" | "go">;
   readonly events: readonly ShowcaseEvent[];
   readonly counts: ReadonlyMap<string, number>;
@@ -28,15 +29,21 @@ interface Controls {
 }
 
 type Scope = Omit<Controls, "fresh" | "reveal">;
+type Thumb = Pick<ShowcasePhoto, "cid" | "mime"> & { readonly url?: string };
 type UseFile = PlazaProps["useFile"];
 const EVENTS_PAGE = 24;
 
-function FileThumb({ photo, useFile }: { photo: ShowcasePhoto; useFile: UseFile }): ReactNode {
+function FileThumb({ photo, useFile }: { photo: Thumb; useFile: UseFile }): ReactNode {
   const src = useFile(photo.cid, photo.mime || "image/jpeg");
-  return src ? <img alt="" src={src} /> : null;
+  const [failed, setFailed] = useState<string>();
+  return src && failed !== src ? (
+    <img alt="" src={src} decoding="async" onError={() => setFailed(src)} />
+  ) : (
+    <CalendarDays aria-hidden="true" />
+  );
 }
 
-function Thumbnail({ photo, useFile }: { photo: ShowcasePhoto | undefined; useFile: UseFile }): ReactNode {
+export function Thumbnail({ photo, useFile }: { photo: Thumb | undefined; useFile: UseFile }): ReactNode {
   const frame = useRef<HTMLSpanElement>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
@@ -65,12 +72,12 @@ function Thumbnail({ photo, useFile }: { photo: ShowcasePhoto | undefined; useFi
   );
 }
 
-function dateOf(event: ShowcaseEvent): string {
+export function dateOf(event: ShowcaseEvent): string {
   const { y, mo, d } = wall(event.start, event.tz);
   return new Date(Date.UTC(y, mo - 1, d)).toISOString().slice(0, 10);
 }
 
-function EventOptions({ page: { t, useFile }, events, counts, filter, change, close }: Scope & { close: () => void }): ReactNode {
+function EventOptions({ page: { t, useFile }, events, counts, filter, change, close, discover }: Scope & { close: () => void }): ReactNode {
   const rows = useMemo(
     () =>
       events
@@ -80,7 +87,7 @@ function EventOptions({ page: { t, useFile }, events, counts, filter, change, cl
     [events, counts],
   );
   const days = useMemo(() => new Set(rows.map((r) => r.date).sort()), [rows]);
-  const [month, setMonth] = useState("");
+  const [month, setMonth] = useState(() => (discover ? (rows[0]?.date.slice(0, 7) ?? "") : ""));
   const [day, setDay] = useState("");
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(EVENTS_PAGE);
@@ -212,7 +219,7 @@ function EventOptions({ page: { t, useFile }, events, counts, filter, change, cl
   );
 }
 
-function EventScope(props: Scope): ReactNode {
+export function EventScope(props: Scope): ReactNode {
   const {
     page: { t },
     events,
@@ -224,7 +231,7 @@ function EventScope(props: Scope): ReactNode {
   const start = useRef(0);
   const trigger = useRef<HTMLButtonElement>(null);
   const selected = filter.event && events.find((e) => e.id === filter.event);
-  const text = selected ? selected.title || t("Untitled event") : t("Recent Events");
+  const text = selected ? selected.title || t("Untitled event") : props.discover ? t("By Date") : t("Recent Events");
   const close = (): void => setOpen(false);
   const show = (value: boolean): void => {
     if (value) setMobile(typeof matchMedia === "function" && matchMedia("(max-width: 719px)").matches);
@@ -367,7 +374,7 @@ export function PlazaControls({ fresh, reveal, ...props }: Controls): ReactNode 
   }, [expanded]);
   return (
     <div className="pz-controls" data-search={expanded}>
-      <EventScope {...props} />
+      {props.discover ? <h2 className="pz-section">{t("Discover")}</h2> : <EventScope {...props} />}
       <div className="pz-arrivals" aria-live="polite">
         {fresh > 0 && (
           <button type="button" onClick={reveal} className="pz-tool pz-fresh">

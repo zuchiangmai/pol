@@ -2,11 +2,42 @@ import { encode, recordCid } from "@pol/zu";
 import { afterEach, expect, test, vi } from "vitest";
 import { opfsRecordSubdir, purgeOpfsRecordDb, recordCursor } from "../src/index.ts";
 import { SqliteCore } from "../src/sqlite-core.ts";
-import { openWasmSqlDriver } from "../src/wasm-sqlite.ts";
+import { openWasmSqlDriver, recordPragmas } from "../src/wasm-sqlite.ts";
 import { loadWasm } from "./opfs-world.ts";
 import { ALICE, BOB, bob, CITY, make, T } from "./rig.ts";
 
 const NOTE = "pol/note";
+
+test("only new public record caches use larger SQLite pages and existing stores reopen intact", async () => {
+  const sqlite = await loadWasm();
+  const filename = "/record-cache.db";
+  const pub = recordPragmas(`pol-records:pub:${CITY}`);
+  const personal = recordPragmas(`pol-records:${ALICE}`);
+  const create = (pragmas: string, file: string) => openWasmSqlDriver(sqlite, { filename: file, pragmas });
+  const pageSize = (db: ReturnType<typeof create>) => Number(db.prepare("pragma page_size").get()?.page_size);
+  const fresh = create(pub, "/new-public.db");
+  try {
+    fresh.exec("create table entries(id integer primary key)");
+    expect(pageSize(fresh)).toBe(32768);
+    expect(Number(fresh.prepare("pragma synchronous").get()?.synchronous)).toBe(1);
+  } finally {
+    fresh.close();
+  }
+  const previous = create(personal, filename);
+  try {
+    expect(personal).not.toContain("page_size");
+    previous.exec("pragma page_size=4096; create table saved(id integer primary key); insert into saved values (3)");
+  } finally {
+    previous.close();
+  }
+  const reopened = create(pub, filename);
+  try {
+    expect(pageSize(reopened)).toBe(4096);
+    expect(Number(reopened.prepare("select id from saved").get()?.id)).toBe(3);
+  } finally {
+    reopened.close();
+  }
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();

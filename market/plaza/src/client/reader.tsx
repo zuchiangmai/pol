@@ -15,7 +15,13 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
     "plaza.article": {
       kind: "keyed";
       scope: "root";
-      owner: { readonly blockId: string; readonly language: string; readonly lang: string; readonly heading?: string };
+      owner: {
+        readonly blockId: string;
+        readonly language: string;
+        readonly lang: string;
+        readonly heading?: string;
+        readonly preview?: boolean;
+      };
     };
   }
 }
@@ -147,36 +153,42 @@ export function WorkReader({ work, event, page, onEvent }: ReaderProps): ReactNo
   const kind = work.kind === "article" ? t("Article") : work.kind === "video" ? t("Video") : t("Photo");
   const title = edition?.title || work.title || kind;
   const source = { blockId: work.blockId, language: edition?.key ?? "", lang: edition?.lang ?? "" };
+  const article = work.kind === "article";
+  const byline = (
+    <>
+      {credits.creator?.map((person) => (
+        <Credit key={JSON.stringify(person)} person={person} page={page} />
+      ))}
+      {credits.creditText ? <small dir="auto">{credits.creditText}</small> : null}
+      {!article && !credits.creator?.length && !credits.creditText ? <small>{t("Not credited")}</small> : null}
+    </>
+  );
+  const related = event ? (
+    <button type="button" className="pz-related" onClick={onEvent}>
+      <CalendarDays aria-hidden="true" size={20} />
+      <span>
+        <small>{t("Related event")}</small>
+        <b dir="auto">{event.title}</b>
+      </span>
+      <time>{wallFmt(wall(event.start, event.tz), { month: "short", day: "numeric" })}</time>
+      <ChevronRight aria-hidden="true" size={16} />
+    </button>
+  ) : null;
   return (
     <div className="pz-reader" data-kind={work.kind}>
       <div className="pz-reader-meta">
-        {credits.creator?.map((person) => (
-          <Credit key={JSON.stringify(person)} person={person} page={page} />
-        ))}
-        {credits.creditText ? <small dir="auto">{credits.creditText}</small> : null}
-        {!credits.creator?.length && !credits.creditText ? <small>{t("Not credited")}</small> : null}
+        {article ? null : byline}
         <h1 dir="auto" lang={edition?.lang || undefined}>
-          {work.kind === "article"
-            ? renderSlot("plaza.article", { ...source, heading: title }, { entryKey: "archive", fallback: title })
-            : title}
+          {article ? renderSlot("plaza.article", { ...source, heading: title }, { entryKey: "archive", fallback: title }) : title}
         </h1>
         <div className="pz-dateline">
+          {article ? byline : null}
           <time>{fmt.dateTime(work.at, { year: "numeric", month: "short", day: "numeric" })}</time>
-          {title === kind ? null : <span>{kind}</span>}
+          {article || title === kind ? null : <span>{kind}</span>}
         </div>
-        {event ? (
-          <button type="button" className="pz-related" onClick={onEvent}>
-            <CalendarDays aria-hidden="true" size={20} />
-            <span>
-              <small>{t("Related event")}</small>
-              <b dir="auto">{event.title}</b>
-            </span>
-            <time>{wallFmt(wall(event.start, event.tz), { month: "short", day: "numeric" })}</time>
-            <ChevronRight aria-hidden="true" size={16} />
-          </button>
-        ) : null}
+        {article ? null : related}
       </div>
-      {work.kind === "article" ? (
+      {article ? (
         <div className="pz-paper">
           {work.editions && work.editions.length > 1 ? (
             <div className="pz-versions">
@@ -208,6 +220,7 @@ export function WorkReader({ work, event, page, onEvent }: ReaderProps): ReactNo
           />
         </div>
       )}
+      {article ? related : null}
     </div>
   );
 }
