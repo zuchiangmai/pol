@@ -462,10 +462,11 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
       for (const sn of r.body.snaps ?? []) allSnaps.push(sn);
     }
     allSnaps.sort((a, b) => a.at - b.at);
-    const dedupSnaps: SnapBody[] = [];
+    const dedupSnaps: (SnapBody & { readonly viewAt?: number })[] = [];
     for (const observation of allSnaps) {
       const prev = dedupSnaps.at(-1);
-      const sn = retainMetrics(prev, observation);
+      const retained = retainMetrics(prev, observation);
+      const sn = prev?.views !== undefined && observation.views === undefined ? { ...retained, viewAt: prev.viewAt ?? prev.at } : retained;
       if (prev && Math.abs(sn.at - prev.at) < 60_000) dedupSnaps[dedupSnaps.length - 1] = sn;
       else dedupSnaps.push(sn);
     }
@@ -541,6 +542,7 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
       at: sn.at,
       eng: sumPairs(sn.n),
       ...(sn.views !== undefined ? { views: sn.views } : {}),
+      ...(sn.viewAt !== undefined ? { viewAt: sn.viewAt } : {}),
     }));
 
     const post = linked.get(key);
@@ -549,6 +551,7 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
       url: canonicalUrl,
       pf: primary.body.pf,
       ...(pubAt !== undefined ? { at: pubAt } : {}),
+      ...(!instagram && primary.body.at === undefined ? { inferredAt: true } : {}),
       day,
       author: authorClean,
       ...(coauthor ? { coauthor } : {}),

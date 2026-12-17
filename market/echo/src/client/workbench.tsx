@@ -1,7 +1,7 @@
 import { fmt } from "@pol/ui/helpers";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { type FormEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from "react";
 import { deriveEchoFollowup, profileKindOfRoleLabel, sentimentOfMention } from "../followup.ts";
 import { normalizeAccountInput } from "../identity.ts";
 import type {
@@ -20,25 +20,15 @@ import type {
 } from "../model.ts";
 import { parseUrlLocally } from "../records.ts";
 import { Audience, AudienceHistory } from "./audience.tsx";
-import { mdLabel, platformName, viewpointText, wall, ymdLabel } from "./lib/ev.ts";
+import { dailySeries } from "./lib/daily.ts";
+import { platformName, viewpointText, wall, ymdLabel } from "./lib/ev.ts";
 import type { EchoProps, T } from "./page.tsx";
 import { CreatorIdentity, PlatformPill } from "./parts.tsx";
+import { DayBars, PlatformPicker, platformList } from "./platform-trend.tsx";
 import type { EchoMetricTab, EchoPostSlice, EchoRangeKey, EchoTableSort } from "./store.ts";
 
 const DAY_MS = 86_400_000;
 const PAGE_SIZE = 12;
-
-interface DailyBin {
-  readonly label: string;
-  readonly dayKey: string;
-  readonly views: number;
-  readonly saves: number;
-  readonly support: number;
-  readonly questions: number;
-  readonly criticism: number;
-  readonly posts: readonly EchoContentItem[];
-  readonly criticismPosts: number;
-}
 
 interface ProfileOption {
   readonly id: string;
@@ -73,6 +63,7 @@ function profileKindLabel(kind: EchoProfileKind, t: T): string {
 }
 
 function viewsLabel(items: readonly { readonly pf: string }[], t: T): string {
+  if (items.length && items.every((item) => item.pf === "wx")) return t("Reads");
   if (!items.some((item) => item.pf === "ins")) return t("Views");
   return items.every((item) => item.pf === "ins") ? t("Plays") : t("Views & plays");
 }
@@ -212,114 +203,6 @@ function focusSummaryOf(item: EchoContentItem, t: T): string {
   if (!hasFeedback(item)) return feedbackStatus(item, t);
   const topVp = item.liveSummary.viewpoints.find((v) => v.sentiment === "negative") ?? item.liveSummary.viewpoints[0];
   return topVp ? clusterTitleOf(topVp, t) : t("{pct}% support", { pct: item.sentiment.positivePct });
-}
-
-function monotoneSvgPath(pts: readonly (readonly [number, number])[]): string {
-  const first = pts[0];
-  if (!first) return "";
-  if (pts.length === 1) return `M${first[0].toFixed(1)},${first[1].toFixed(1)}`;
-  const n = pts.length;
-  const dx: number[] = [];
-  const dy: number[] = [];
-  const m: number[] = [];
-  for (let i = 0; i < n - 1; i++) {
-    const cur = pts[i] as readonly [number, number];
-    const nxt = pts[i + 1] as readonly [number, number];
-    const dxi = nxt[0] - cur[0];
-    const dyi = nxt[1] - cur[1];
-    dx.push(dxi);
-    dy.push(dyi);
-    m.push(dyi / (dxi || 1));
-  }
-  const tg: number[] = [m[0] ?? 0];
-  for (let i = 1; i < n - 1; i++) {
-    const m0 = m[i - 1] ?? 0;
-    const m1 = m[i] ?? 0;
-    tg.push(m0 * m1 <= 0 ? 0 : (m0 + m1) / 2);
-  }
-  tg.push(m[n - 2] ?? 0);
-  for (let i = 0; i < n - 1; i++) {
-    const mi = m[i] ?? 0;
-    if (mi === 0) {
-      tg[i] = 0;
-      tg[i + 1] = 0;
-      continue;
-    }
-    const a = (tg[i] ?? 0) / mi;
-    const b = (tg[i + 1] ?? 0) / mi;
-    const h = Math.hypot(a, b);
-    if (h > 3) {
-      const s = 3 / h;
-      tg[i] = s * a * mi;
-      tg[i + 1] = s * b * mi;
-    }
-  }
-  let d = `M${first[0].toFixed(1)},${first[1].toFixed(1)}`;
-  for (let i = 0; i < n - 1; i++) {
-    const p0 = pts[i] as readonly [number, number];
-    const p1 = pts[i + 1] as readonly [number, number];
-    const h = (dx[i] ?? 0) / 3;
-    const t0 = tg[i] ?? 0;
-    const t1 = tg[i + 1] ?? 0;
-    d += ` C${(p0[0] + h).toFixed(1)},${(p0[1] + t0 * h).toFixed(1)} ${(p1[0] - h).toFixed(1)},${(p1[1] - t1 * h).toFixed(1)} ${p1[0].toFixed(1)},${p1[1].toFixed(1)}`;
-  }
-  return d;
-}
-
-function buildDailyBins(posts: readonly EchoContentItem[], rangeKey: EchoRangeKey): readonly DailyBin[] {
-  const spanDays = rangeKey === "7d" ? 7 : 30;
-  const anchorAt = posts.reduce((mx, p) => Math.max(mx, p.at ?? 0), 0) || Date.now();
-  const anchorDay = Math.floor(anchorAt / DAY_MS) * DAY_MS;
-
-  const bins: {
-    label: string;
-    dayKey: string;
-    views: number;
-    saves: number;
-    support: number;
-    questions: number;
-    criticism: number;
-    posts: EchoContentItem[];
-    criticismPosts: number;
-  }[] = [];
-  const byKey = new Map<string, (typeof bins)[number]>();
-
-  for (let i = spanDays - 1; i >= 0; i--) {
-    const ts = anchorDay - i * DAY_MS;
-    const dayKey = shortDayOf(ts);
-    const label = mdLabel(wall(ts, "UTC"));
-    const bin = {
-      label,
-      dayKey,
-      views: 0,
-      saves: 0,
-      support: 0,
-      questions: 0,
-      criticism: 0,
-      posts: [] as EchoContentItem[],
-      criticismPosts: 0,
-    };
-    bins.push(bin);
-    byKey.set(dayKey, bin);
-  }
-
-  for (const p of posts) {
-    if (p.at === undefined || p.at < anchorDay - (spanDays - 1) * DAY_MS) continue;
-    const dk = shortDayOf(p.at);
-    const target = byKey.get(dk);
-    if (!target) continue;
-    target.posts.push(p);
-    target.views += p.views ?? 0;
-    target.saves += p.saves ?? 0;
-    if (!p.lowSample) {
-      target.support += p.sentiment.positive;
-      target.questions += p.sentiment.neutral;
-      target.criticism += p.sentiment.negative;
-      if (p.sentiment.negativePct >= 15) target.criticismPosts += 1;
-    }
-  }
-
-  return bins;
 }
 
 function useWorkbenchData(useEcho: EchoProps["useEcho"]) {
@@ -789,329 +672,137 @@ function EmptyProfilesView(props: EchoProps & { readonly closed: boolean }): Rea
   );
 }
 
+function belongsTo(post: EchoContentItem, account: EchoAccountSummary): boolean {
+  return post.accountKey
+    ? post.accountKey === account.key
+    : post.pf === account.pf && post.account.toLowerCase() === account.handle.toLowerCase();
+}
+
+function inRange(posts: readonly EchoContentItem[], range: EchoRangeKey, now: number, includeUndated = false) {
+  const start = range === "all" ? 0 : (Math.floor(now / DAY_MS) - (range === "7d" ? 6 : 29)) * DAY_MS;
+  return posts.filter((p) => (p.at === undefined ? includeUndated : p.at >= start && p.at <= now));
+}
+
 function HeroTrendCard(props: {
-  readonly bins: readonly DailyBin[];
+  readonly posts: readonly EchoContentItem[];
+  readonly accounts: readonly EchoAccountSummary[];
+  readonly range: EchoRangeKey;
+  readonly now: number;
   readonly activeTab: EchoMetricTab;
-  readonly onSelectTab?: (tab: EchoMetricTab) => void;
-  readonly totalViews: number | undefined;
-  readonly viewLabel: string;
-  readonly totalSaves: number | undefined;
-  readonly platformReplies: number | undefined;
-  readonly hasFeedback: boolean;
-  readonly supportPct: number;
-  readonly criticismPct: number;
-  readonly questionPct: number;
-  readonly totalPosts: number;
-  readonly accountCount: number;
-  readonly dayFilter: string;
-  readonly onSelectDay: (dayKey: string) => void;
+  readonly onSelectTab: (tab: EchoMetricTab) => void;
   readonly compactTwoTabs?: boolean;
+  readonly keys: EchoProps["keys"];
   readonly t: T;
 }): ReactNode {
-  const {
-    bins,
-    activeTab,
-    onSelectTab,
-    totalViews,
-    viewLabel,
-    totalSaves,
-    platformReplies,
-    hasFeedback,
-    supportPct,
-    criticismPct,
-    questionPct,
-    totalPosts,
-    accountCount,
-    dayFilter,
-    onSelectDay,
-    compactTwoTabs = false,
-    t,
-  } = props;
-
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-  const W = 784;
-  const H = 172;
-  const L = 52;
-  const R = 766;
-  const TP = 14;
-  const BT = 146;
-  const plotW = R - L;
-  const plotH = BT - TP;
-  const n = Math.max(1, bins.length);
-  const xOf = (i: number): number => (n <= 1 ? L + plotW / 2 : L + (i / (n - 1)) * plotW);
-  const labelEvery = n > 14 ? 3 : 1;
-
-  const peakBin = useMemo(() => [...bins].sort((a, b) => b.views - a.views)[0], [bins]);
-  const sumSupport = bins.reduce((s, b) => s + b.support, 0);
-  const sumQuestions = bins.reduce((s, b) => s + b.questions, 0);
-  const sumCriticism = bins.reduce((s, b) => s + b.criticism, 0);
-
-  const onStageMove = (ev: MouseEvent<HTMLButtonElement>): void => {
-    if (bins.length === 0) return;
-    const rect = ev.currentTarget.getBoundingClientRect();
-    const relX = ((ev.clientX - rect.left) / Math.max(1, rect.width)) * W;
-    const clamped = Math.max(L, Math.min(R, relX));
-    const idx = Math.max(0, Math.min(bins.length - 1, Math.round(((clamped - L) / Math.max(1, plotW)) * (bins.length - 1))));
-    setHoverIdx(idx);
-  };
-
-  const renderSvg = (): ReactNode => {
-    if (activeTab === "feedback") {
-      const maxUp = Math.max(4, ...bins.map((b) => b.support + b.questions));
-      const maxDown = Math.max(2, ...bins.map((b) => b.criticism));
-      const zeroY = TP + plotH * 0.7;
-      const upH = zeroY - TP - 4;
-      const downH = BT - zeroY - 3;
-      const barW = Math.max(8, Math.min(24, (plotW / n) * 0.6));
-      return (
-        <svg className="ec-wb-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t("Feedback")}>
-          <line x1={L} y1={zeroY} x2={R} y2={zeroY} stroke="var(--ui-line)" strokeWidth="1.2" />
-          <text x={L - 8} y={TP + 8} textAnchor="end" fontSize="11" fill="var(--ui-ok)">
-            +{fmt.number(maxUp)}
-          </text>
-          <text x={L - 8} y={zeroY + 4} textAnchor="end" fontSize="11" fill="var(--ui-muted)">
-            0
-          </text>
-          <text x={L - 8} y={BT + 2} textAnchor="end" fontSize="11" fill="var(--ui-clay)">
-            -{fmt.number(maxDown)}
-          </text>
-          {bins.map((b, i) => {
-            const cx = xOf(i);
-            const hSup = (b.support / maxUp) * upH;
-            const hQue = (b.questions / maxUp) * upH;
-            const hCri = (b.criticism / maxDown) * downH;
-            const sel = dayFilter === b.dayKey;
-            return (
-              <g key={b.dayKey}>
-                {sel ? <rect x={cx - barW / 2 - 3} y={TP} width={barW + 6} height={plotH} rx="4" fill="var(--ui-soft)" /> : null}
-                {hSup > 0 ? <rect x={cx - barW / 2} y={zeroY - hSup} width={barW} height={hSup} rx="1.5" fill="var(--ui-ok)" /> : null}
-                {hQue > 0 ? (
-                  <rect x={cx - barW / 2} y={zeroY - hSup - hQue} width={barW} height={hQue} rx="1.5" fill="var(--ui-accent)" />
-                ) : null}
-                {hCri > 0 ? <rect x={cx - barW / 2} y={zeroY + 1.5} width={barW} height={hCri} rx="1.5" fill="var(--ui-clay)" /> : null}
-                {i % labelEvery === 0 || i === n - 1 ? (
-                  <text x={cx} y={BT + 18} textAnchor="middle" fontSize="11" fill={sel ? "var(--ui-accent)" : "var(--ui-muted)"}>
-                    {b.dayKey}
-                  </text>
-                ) : null}
-              </g>
-            );
-          })}
-          {hoverIdx !== null ? (
-            <line x1={xOf(hoverIdx)} y1={TP} x2={xOf(hoverIdx)} y2={BT} stroke="var(--ui-accent)" strokeDasharray="3 2" />
-          ) : null}
-        </svg>
-      );
-    }
-
-    if (activeTab === "posts") {
-      const maxCnt = Math.max(4, ...bins.map((b) => b.posts.length));
-      const barW = Math.max(8, Math.min(22, (plotW / n) * 0.6));
-      return (
-        <svg className="ec-wb-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t("Published Posts")}>
-          <line x1={L} y1={BT} x2={R} y2={BT} stroke="var(--ui-line)" />
-          <text x={L - 8} y={TP + 6} textAnchor="end" fontSize="11" fill="var(--ui-muted)">
-            {fmt.number(maxCnt)}
-          </text>
-          <text x={L - 8} y={BT + 4} textAnchor="end" fontSize="11" fill="var(--ui-muted)">
-            0
-          </text>
-          {bins.map((b, i) => {
-            const cx = xOf(i);
-            const tot = b.posts.length;
-            const cri = b.criticismPosts;
-            const reg = Math.max(0, tot - cri);
-            const hReg = (reg / maxCnt) * (plotH - 10);
-            const hCri = (cri / maxCnt) * (plotH - 10);
-            const sel = dayFilter === b.dayKey;
-            return (
-              <g key={b.dayKey}>
-                {hReg > 0 ? (
-                  <rect x={cx - barW / 2} y={BT - hReg} width={barW} height={hReg} rx="2" fill="var(--ui-accent)" fillOpacity="0.7" />
-                ) : null}
-                {hCri > 0 ? <rect x={cx - barW / 2} y={BT - hReg - hCri} width={barW} height={hCri} rx="2" fill="var(--ui-clay)" /> : null}
-                {i % labelEvery === 0 || i === n - 1 ? (
-                  <text x={cx} y={BT + 18} textAnchor="middle" fontSize="11" fill={sel ? "var(--ui-accent)" : "var(--ui-muted)"}>
-                    {b.dayKey}
-                  </text>
-                ) : null}
-              </g>
-            );
-          })}
-          {hoverIdx !== null ? (
-            <line x1={xOf(hoverIdx)} y1={TP} x2={xOf(hoverIdx)} y2={BT} stroke="var(--ui-accent)" strokeDasharray="3 2" />
-          ) : null}
-        </svg>
-      );
-    }
-
-    const metric = activeTab === "saves" ? "saves" : "views";
-    const valOf = (b: DailyBin): number => b[metric];
-    const hasData = (b: DailyBin) =>
-      b.posts.length === 0 ? (metric === "views" ? totalViews : totalSaves) !== undefined : b.posts.some((p) => p[metric] !== undefined);
-    const vals = bins.map(valOf);
-    const maxV = Math.max(10, ...vals) * 1.1;
-    const sorted = [...vals].sort((a, b) => a - b);
-    const med = sorted[Math.floor(sorted.length / 2)] || 1;
-    const pts = bins.map((b, i) => [xOf(i), BT - (valOf(b) / maxV) * (plotH - 10)] as const);
-    const runs: (readonly [number, number])[][] = [[]];
-    for (const [i, b] of bins.entries()) {
-      const pt = pts[i];
-      if (!hasData(b)) runs.push([]);
-      else if (pt) runs.at(-1)?.push(pt);
-    }
-    const paths = runs.flatMap((run) => {
-      const firstPt = run[0];
-      const lastPt = run.at(-1);
-      if (!firstPt || !lastPt) return [];
-      const linePath = monotoneSvgPath(run);
-      const areaPath = linePath ? `${linePath} L${lastPt[0].toFixed(1)},${BT} L${firstPt[0].toFixed(1)},${BT} Z` : "";
-
-      return [{ linePath, areaPath }];
-    });
-
-    return (
-      <svg className="ec-wb-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={activeTab === "saves" ? t("Saves") : viewLabel}>
-        <line x1={L} y1={TP} x2={R} y2={TP} stroke="var(--ui-line)" strokeDasharray="3 3" />
-        <line x1={L} y1={TP + plotH / 2} x2={R} y2={TP + plotH / 2} stroke="var(--ui-line)" strokeDasharray="3 3" />
-        <line x1={L} y1={BT} x2={R} y2={BT} stroke="var(--ui-line)" />
-        <text x={L - 8} y={TP + 5} textAnchor="end" fontSize="11" fill="var(--ui-muted)">
-          {fmt.number(Math.round(maxV))}
-        </text>
-        <text x={L - 8} y={BT + 4} textAnchor="end" fontSize="11" fill="var(--ui-muted)">
-          0
-        </text>
-        {paths.map(({ areaPath, linePath }) => (
-          <g key={linePath}>
-            <path d={areaPath} fill="var(--ui-soft)" fillOpacity="0.65" />
-            <path d={linePath} fill="none" stroke="var(--ui-accent)" strokeWidth="2.3" />
-          </g>
-        ))}
-        {bins.map((b, i) => {
-          const pt = pts[i] ?? [xOf(i), BT];
-          const sel = dayFilter === b.dayKey;
-          const isPeak = valOf(b) > 0 && valOf(b) > med * 1.7;
-          const hasCri = b.criticismPosts > 0;
-          const showDot = hasData(b) && (sel || isPeak || hasCri || b.posts.length > 0);
-          const stroke = hasCri ? "var(--ui-clay)" : "var(--ui-accent)";
-          return (
-            <g key={b.dayKey}>
-              {showDot ? (
-                <circle cx={pt[0]} cy={pt[1]} r={sel ? 5 : 4} fill={sel ? stroke : "var(--ui-raised)"} stroke={stroke} strokeWidth="2.2" />
-              ) : null}
-              {i % labelEvery === 0 || i === n - 1 ? (
-                <text x={pt[0]} y={BT + 18} textAnchor="middle" fontSize="11" fill={sel ? "var(--ui-accent)" : "var(--ui-muted)"}>
-                  {b.dayKey}
-                </text>
-              ) : null}
-            </g>
-          );
-        })}
-        {hoverIdx !== null && pts[hoverIdx] && bins[hoverIdx] && hasData(bins[hoverIdx]) ? (
-          <>
-            <line x1={pts[hoverIdx][0]} y1={TP} x2={pts[hoverIdx][0]} y2={BT} stroke="var(--ui-accent)" strokeDasharray="3 2" />
-            <circle cx={pts[hoverIdx][0]} cy={pts[hoverIdx][1]} r="4.5" fill="var(--ui-accent)" stroke="var(--ui-raised)" strokeWidth="2" />
-          </>
-        ) : null}
-      </svg>
-    );
-  };
-
-  const hoveredBin = hoverIdx !== null ? bins[hoverIdx] : undefined;
+  const { posts, accounts, range, now, activeTab, onSelectTab, compactTwoTabs, t, keys } = props;
+  const [choice, choose] = useState("all");
+  const [growth, setGrowth] = useState(false);
+  const [detail, setDetail] = useState<{ key: string; list: readonly EchoContentItem[] } | null>(null);
+  const platforms = platformList(accounts, posts);
+  const account = accounts.find((a) => a.key === choice);
+  const pf = account?.pf ?? (platforms.includes(choice) ? choice : "all");
+  const selected = account ? [account] : accounts.filter((a) => pf === "all" || a.pf === pf);
+  const selection = account?.key ?? pf;
+  const shown = useMemo(() => posts.filter((p) => (account ? belongsTo(p, account) : pf === "all" || p.pf === pf)), [posts, account, pf]);
+  const recent = useMemo(() => inRange(shown, range, now), [shown, range, now]);
+  const increments = growth && activeTab === "views";
+  const views = useMemo(() => dailySeries(shown, range, "views", increments, now), [shown, range, increments, now]);
+  const bins = useMemo(
+    () => (activeTab === "views" ? views : dailySeries(shown, range, activeTab, false, now)),
+    [views, activeTab, shown, range, now],
+  );
+  const peakBin = views.reduce((peak, bin) => ((bin.total ?? -1) > (peak?.total ?? -1) ? bin : peak), views[0]);
+  const totalViews = views.reduce<number | undefined>((sum, b) => (b.total === undefined ? sum : (sum ?? 0) + b.total), undefined);
+  const viewLabel = increments ? t("New views") : viewsLabel(selected.length ? selected : shown, t);
+  const totalPosts = recent.length;
+  const totalSaves = sumCount(recent, "saves");
+  const platformReplies = sumCount(recent, "platformReplies");
+  const accountCount = selected.length;
+  const voicedPosts = recent.filter(hasFeedback);
+  const sumPos = voicedPosts.reduce((s, c) => s + c.sentiment.positive, 0);
+  const sumNeu = voicedPosts.reduce((s, c) => s + c.sentiment.neutral, 0);
+  const sumNeg = voicedPosts.reduce((s, c) => s + c.sentiment.negative, 0);
+  const sumTot = sumPos + sumNeu + sumNeg;
+  const supportPct = sumTot > 0 ? Math.round((sumPos / sumTot) * 100) : 0;
+  const criticismPct = sumTot > 0 ? Math.round((sumNeg / sumTot) * 100) : 0;
+  const questionPct = sumTot > 0 ? Math.max(0, 100 - supportPct - criticismPct) : 0;
+  const item = detail?.list.find((p) => p.key === detail.key);
 
   return (
-    <div className="ec-wb-chart-card">
-      <div className={`ec-wb-mtabs${compactTwoTabs ? " two" : ""}`}>
-        <button type="button" className={`ec-wb-mtab${activeTab === "views" ? " on" : ""}`} onClick={() => onSelectTab?.("views")}>
-          <span className="ec-wb-mtab-lbl">{viewLabel}</span>
-          <strong className="ec-wb-mtab-big">{countLabel(totalViews)}</strong>
-          {peakBin && peakBin.views > 0 ? <span className="ec-wb-mtab-sub">{t("Peak {day}", { day: peakBin.dayKey })}</span> : null}
-        </button>
-
-        {!compactTwoTabs ? (
-          <button type="button" className={`ec-wb-mtab${activeTab === "saves" ? " on" : ""}`} onClick={() => onSelectTab?.("saves")}>
-            <span className="ec-wb-mtab-lbl">{t("Saves")}</span>
-            <strong className="ec-wb-mtab-big">{countLabel(totalSaves)}</strong>
-          </button>
-        ) : null}
-
-        <button type="button" className={`ec-wb-mtab${activeTab === "feedback" ? " on" : ""}`} onClick={() => onSelectTab?.("feedback")}>
-          <div className="ec-wb-mtab-head">
-            <span className="ec-wb-mtab-lbl">{t("Feedback")}</span>
-            {hasFeedback && criticismPct > 0 ? <span className="ec-tag warn">{t("{pct}% criticism", { pct: criticismPct })}</span> : null}
-          </div>
-          <strong className="ec-wb-mtab-big">
-            {hasFeedback ? t("{pct}% support", { pct: supportPct }) : commentLabel(platformReplies, t)}
-          </strong>
-          <div className="ec-wb-microbar">
-            {hasFeedback && supportPct > 0 ? <div className="seg-sup" style={{ width: `${supportPct}%` }} /> : null}
-            {hasFeedback && questionPct > 0 ? <div className="seg-que" style={{ width: `${questionPct}%` }} /> : null}
-            {hasFeedback && criticismPct > 0 ? <div className="seg-cri" style={{ width: `${criticismPct}%` }} /> : null}
-          </div>
-        </button>
-
-        {!compactTwoTabs ? (
-          <button type="button" className={`ec-wb-mtab${activeTab === "posts" ? " on" : ""}`} onClick={() => onSelectTab?.("posts")}>
-            <div className="ec-wb-mtab-head">
-              <span className="ec-wb-mtab-lbl">{t("Published Posts")}</span>
-              <span className="ec-tag">{t("{n, plural, one {# account} other {# accounts}}", { n: accountCount })}</span>
-            </div>
-            <strong className="ec-wb-mtab-big">{fmt.number(totalPosts)}</strong>
-            <span className="ec-wb-mtab-sub">{t("{n} per day", { n: (totalPosts / Math.max(1, bins.length)).toFixed(1) })}</span>
-          </button>
-        ) : null}
-      </div>
-
-      {activeTab === "feedback" ? (
-        <div className="ec-wb-chart-legend">
-          <span>
-            <i className="ec-dot pos" aria-hidden="true" />
-            {t("Support {n}", { n: fmt.number(sumSupport) })}
-          </span>
-          <span>
-            <i className="ec-dot neu" aria-hidden="true" />
-            {t("Suggestions {n}", { n: fmt.number(sumQuestions) })}
-          </span>
-          <span>
-            <i className="ec-dot neg" aria-hidden="true" />
-            {t("Criticism {n}", { n: fmt.number(sumCriticism) })}
-          </span>
-        </div>
+    <>
+      {!compactTwoTabs && platforms.length > 0 ? (
+        <PlatformPicker platforms={platforms} accounts={accounts} pf={pf} selection={selection} choose={choose} t={t} />
       ) : null}
+      <div className="ec-wb-chart-card" data-pf={pf === "all" && platforms.length === 1 ? platforms[0] : pf}>
+        <div className={`ec-wb-mtabs${compactTwoTabs ? " two" : ""}`}>
+          <button type="button" className={`ec-wb-mtab${activeTab === "views" ? " on" : ""}`} onClick={() => onSelectTab("views")}>
+            <span className="ec-wb-mtab-lbl">{viewLabel}</span>
+            <strong className="ec-wb-mtab-big">{countLabel(totalViews)}</strong>
+            {increments ? (
+              <span className="ec-wb-mtab-sub">
+                {t("{n} days with readings", { n: views.filter((v) => v.total !== undefined).length })}
+              </span>
+            ) : peakBin && (peakBin.total ?? 0) > 0 ? (
+              <span className="ec-wb-mtab-sub">{t("Peak {day}", { day: shortDayOf(peakBin.at) })}</span>
+            ) : null}
+          </button>
 
-      <div className="ec-wb-chart-stage">
-        <button
-          type="button"
-          className="ec-wb-chart-btn"
-          aria-label={hoveredBin ? hoveredBin.dayKey : t("Date")}
-          onMouseMove={onStageMove}
-          onMouseLeave={() => setHoverIdx(null)}
-          onClick={() => {
-            if (hoverIdx !== null && bins[hoverIdx]) onSelectDay(bins[hoverIdx].dayKey);
-          }}
-        >
-          {renderSvg()}
-        </button>
-        {hoveredBin ? (
-          <div className="ec-wb-tip">
-            <div className="ec-wb-tip-head">
-              <strong>{hoveredBin.dayKey}</strong>
-              <span>{t("{n, plural, one {# post} other {# posts}}", { n: hoveredBin.posts.length })}</span>
+          {!compactTwoTabs ? (
+            <button type="button" className={`ec-wb-mtab${activeTab === "saves" ? " on" : ""}`} onClick={() => onSelectTab("saves")}>
+              <span className="ec-wb-mtab-lbl">{t("Saves")}</span>
+              <strong className="ec-wb-mtab-big">{countLabel(totalSaves)}</strong>
+            </button>
+          ) : null}
+
+          <button type="button" className={`ec-wb-mtab${activeTab === "feedback" ? " on" : ""}`} onClick={() => onSelectTab("feedback")}>
+            <div className="ec-wb-mtab-head">
+              <span className="ec-wb-mtab-lbl">{t("Feedback")}</span>
+              {sumTot > 0 && criticismPct > 0 ? <span className="ec-tag warn">{t("{pct}% criticism", { pct: criticismPct })}</span> : null}
             </div>
-            <div className="ec-wb-tip-row">
-              <span>{activeTab === "saves" ? t("Saves") : viewLabel}</span>
-              <strong>{countLabel(sumCount(hoveredBin.posts, activeTab === "saves" ? "saves" : "views"))}</strong>
+            <strong className="ec-wb-mtab-big">
+              {sumTot > 0 ? t("{pct}% support", { pct: supportPct }) : commentLabel(platformReplies, t)}
+            </strong>
+            <div className="ec-wb-microbar">
+              {sumTot > 0 && supportPct > 0 ? <div className="seg-sup" style={{ width: `${supportPct}%` }} /> : null}
+              {sumTot > 0 && questionPct > 0 ? <div className="seg-que" style={{ width: `${questionPct}%` }} /> : null}
+              {sumTot > 0 && criticismPct > 0 ? <div className="seg-cri" style={{ width: `${criticismPct}%` }} /> : null}
             </div>
-            <div className="ec-wb-tip-row">
-              <span>{t("Feedback")}</span>
-              <strong>
-                +{hoveredBin.support} / -{hoveredBin.criticism}
-              </strong>
-            </div>
-          </div>
-        ) : null}
+          </button>
+
+          {!compactTwoTabs ? (
+            <button type="button" className={`ec-wb-mtab${activeTab === "posts" ? " on" : ""}`} onClick={() => onSelectTab("posts")}>
+              <div className="ec-wb-mtab-head">
+                <span className="ec-wb-mtab-lbl">{t("Published Posts")}</span>
+                <span className="ec-tag">{t("{n, plural, one {# account} other {# accounts}}", { n: accountCount })}</span>
+              </div>
+              <strong className="ec-wb-mtab-big">{fmt.number(totalPosts)}</strong>
+              <span className="ec-wb-mtab-sub">{t("{n} per day", { n: (totalPosts / Math.max(1, bins.length)).toFixed(1) })}</span>
+            </button>
+          ) : null}
+        </div>
+
+        <DayBars
+          key={JSON.stringify([selection, range, activeTab, increments, bins[0]?.at, bins.at(-1)?.at])}
+          bins={bins}
+          platforms={pf === "all" ? platforms : [pf]}
+          activeTab={activeTab}
+          increments={increments}
+          setGrowth={setGrowth}
+          t={t}
+          onOpen={(key, list) => setDetail({ key, list })}
+        />
       </div>
-    </div>
+      {item && detail ? (
+        <PostDetailSheet
+          item={item}
+          list={detail.list}
+          keys={keys}
+          onSelectKey={(key) => setDetail({ ...detail, key })}
+          onClose={() => setDetail(null)}
+          t={t}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -1303,7 +994,6 @@ function PostsStream(props: {
   const query = useStore((s) => s.postQuery);
   const postSlice = useStore((s) => s.postSlice);
   const pfFilter = useStore((s) => s.pfFilter);
-  const dayFilter = useStore((s) => s.dayFilter);
   const postDensity = useStore((s) => s.postDensity);
   const tableSort = useStore((s) => s.tableSort);
   const page = useStore((s) => s.page);
@@ -1330,7 +1020,6 @@ function PostsStream(props: {
   const filtered = useMemo(() => {
     const kw = query.trim().toLowerCase();
     const out = platformPosts.filter((p) => {
-      if (dayFilter && shortDayOf(p.at) !== dayFilter) return false;
       if (slice === "criticism" && (!hasFeedback(p) || p.sentiment.negativePct < 15)) return false;
       if (slice === "saved" && (p.saves ?? 0) < savedThreshold) return false;
       if (kw) {
@@ -1353,7 +1042,7 @@ function PostsStream(props: {
     });
 
     return out;
-  }, [dayFilter, platformPosts, query, savedThreshold, slice, tableSort]);
+  }, [platformPosts, query, savedThreshold, slice, tableSort]);
 
   const showSummary = filtered.some(hasFeedback);
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -1419,12 +1108,6 @@ function PostsStream(props: {
                 </button>
               ))}
           </div>
-
-          {dayFilter ? (
-            <button type="button" className="ec-chip on" onClick={() => actions.setDayFilter(dayFilter)}>
-              {dayFilter} ({filtered.length}) ✕
-            </button>
-          ) : null}
         </div>
 
         <div className="ec-wb-toolbar-right">
@@ -1948,7 +1631,6 @@ export function EchoWorkbench(
   const scopeId = useStore((s) => s.scopeId);
   const metricTab = useStore((s) => s.metricTab);
   const rangeKey = useStore((s) => s.rangeKey);
-  const dayFilter = useStore((s) => s.dayFilter);
   const accountBack = useStore((s) => s.accountBack);
 
   const [scopeOpen, setScopeOpen] = useState(false);
@@ -1979,17 +1661,20 @@ export function EchoWorkbench(
     );
   }, [activeProfile, effectiveScope, people]);
 
-  const anchorNow = useMemo(() => contents.reduce((mx, c) => Math.max(mx, c.at ?? 0), 0) || Date.now(), [contents]);
-  const scopedContents = useMemo(() => {
-    const windowMs = rangeKey === "7d" ? 7 * DAY_MS : rangeKey === "30d" ? 30 * DAY_MS : Number.POSITIVE_INFINITY;
-    return contents.filter((c) => {
-      if (effectiveScope !== "all" && c.watchId !== effectiveScope) return false;
-      if (windowMs !== Number.POSITIVE_INFINITY && c.at !== undefined && c.at < anchorNow - windowMs) return false;
-      return true;
-    });
-  }, [anchorNow, contents, effectiveScope, rangeKey]);
-
-  const bins = useMemo(() => buildDailyBins(scopedContents, rangeKey), [rangeKey, scopedContents]);
+  const anchorNow = useMemo(() => {
+    const now = Date.now();
+    let last = 0;
+    for (const c of contents) {
+      if (c.at !== undefined && c.at <= now) last = Math.max(last, c.at);
+      for (const snap of c.snaps) if (snap.at <= now) last = Math.max(last, snap.at);
+    }
+    return last || now;
+  }, [contents]);
+  const allContents = useMemo(
+    () => contents.filter((c) => effectiveScope === "all" || c.watchId === effectiveScope),
+    [contents, effectiveScope],
+  );
+  const scopedContents = useMemo(() => inRange(allContents, rangeKey, anchorNow, true), [allContents, rangeKey, anchorNow]);
 
   if (loading) {
     return (
@@ -2019,16 +1704,7 @@ export function EchoWorkbench(
     return <EmptyProfilesView {...props} />;
   }
 
-  const totalViews = sumCount(scopedContents, "views");
-  const totalSaves = sumCount(scopedContents, "saves");
   const voicedPosts = scopedContents.filter(hasFeedback);
-  const sumPos = voicedPosts.reduce((s, c) => s + c.sentiment.positive, 0);
-  const sumNeu = voicedPosts.reduce((s, c) => s + c.sentiment.neutral, 0);
-  const sumNeg = voicedPosts.reduce((s, c) => s + c.sentiment.negative, 0);
-  const sumTot = sumPos + sumNeu + sumNeg;
-  const supportPct = sumTot > 0 ? Math.round((sumPos / sumTot) * 100) : 0;
-  const criticismPct = sumTot > 0 ? Math.round((sumNeg / sumTot) * 100) : 0;
-  const questionPct = sumTot > 0 ? Math.max(0, 100 - supportPct - criticismPct) : 0;
 
   const canCreate = !closed && viewerRole !== "visitor";
   const canEditActive = !closed && Boolean(activeProfile?.canEditProfile);
@@ -2089,15 +1765,8 @@ export function EchoWorkbench(
     audienceRows?.find((row) => row.target === account.watchId && row.pf === account.pf && row.handle === account.handle.toLowerCase());
   const renderMainPane = (): ReactNode => {
     if (routeKind === "accounts" && activeAccount) {
-      const accountPosts = scopedContents.filter(
-        (c) =>
-          c.accountKey === activeAccount.key ||
-          (c.pf.toLowerCase() === activeAccount.pf && c.account.toLowerCase() === activeAccount.handle.toLowerCase()),
-      );
+      const accountPosts = scopedContents.filter((p) => belongsTo(p, activeAccount));
       const sync = syncOf(activeAccount);
-      const accBins = buildDailyBins(accountPosts, rangeKey);
-      const accViews = sumCount(accountPosts, "views");
-      const accSaves = sumCount(accountPosts, "saves");
       const ownerProfile = profiles.find((p) => p.id === activeAccount.watchId);
       const canAddAccountPost = !closed && Boolean(ownerProfile?.canAddLink && activeAccount.watchId);
 
@@ -2130,23 +1799,16 @@ export function EchoWorkbench(
           {sync ? <SyncSummary sync={sync} t={t} /> : null}
           <AudienceHistory pf={activeAccount.pf} available={audienceRows !== undefined} audience={audienceOf(activeAccount)} t={t} />
           <HeroTrendCard
-            viewLabel={activeAccount.pf === "ins" ? t("Plays") : t("Views")}
-            bins={accBins}
+            key={activeAccount.key}
+            accounts={[activeAccount]}
+            posts={allContents.filter((p) => belongsTo(p, activeAccount))}
+            range={rangeKey}
+            now={anchorNow}
             activeTab={accountMetric}
             onSelectTab={(tb) => setAccountMetric(tb === "feedback" ? "feedback" : "views")}
-            totalViews={accViews}
-            totalSaves={accSaves}
-            platformReplies={sumCount(accountPosts, "platformReplies")}
-            hasFeedback={accountHasFeedback(activeAccount)}
-            supportPct={activeAccount.sentiment.positivePct}
-            criticismPct={activeAccount.sentiment.negativePct}
-            questionPct={activeAccount.sentiment.neutralPct}
-            totalPosts={accountPosts.length}
-            accountCount={1}
-            dayFilter={dayFilter}
-            onSelectDay={(dk) => actions.setDayFilter(dk)}
             compactTwoTabs
             t={t}
+            keys={props.keys}
           />
 
           {activeAccount.pf === "ins" ? (
@@ -2543,25 +2205,15 @@ export function EchoWorkbench(
         {syncPanel}
 
         <HeroTrendCard
-          bins={bins}
+          key={effectiveScope}
+          accounts={scopedAccounts}
+          posts={allContents}
+          range={rangeKey}
+          now={anchorNow}
           activeTab={metricTab}
-          onSelectTab={(tb) => actions.setMetricTab(tb)}
-          totalViews={totalViews}
-          viewLabel={viewsLabel(scopedAccounts, t)}
-          totalSaves={totalSaves}
-          platformReplies={sumCount(scopedContents, "platformReplies")}
-          hasFeedback={sumTot > 0}
-          supportPct={supportPct}
-          criticismPct={criticismPct}
-          questionPct={questionPct}
-          totalPosts={scopedContents.length}
-          accountCount={scopedAccounts.length}
-          dayFilter={dayFilter}
-          onSelectDay={(dk) => {
-            actions.setDayFilter(dk);
-            go("/echo/posts");
-          }}
+          onSelectTab={actions.setMetricTab}
           t={t}
+          keys={props.keys}
         />
 
         {scopedContents.length > 0 ? (

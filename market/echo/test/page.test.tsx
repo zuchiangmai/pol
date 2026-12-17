@@ -193,6 +193,87 @@ test("3-tab workbench renders strictly 总览 / 账号 / 已发内容 with zero 
   expect(went).toContain("/echo/accounts/x%3Azuchiangmai");
 });
 
+test("the daily stack starts with all platforms and isolates two accounts on the same platform", async () => {
+  const original = CREATOR_WATCH.confirmed[0];
+  if (!original) throw Error("Missing fixture");
+  const handles = [
+    { pf: "x", handle: "first" },
+    { pf: "x", handle: "second" },
+    { pf: "ins", handle: "gallery" },
+    { pf: "wx", handle: "news" },
+  ];
+  const at = Date.UTC(2026, 10, 21);
+  const watch: typeof CREATOR_WATCH = {
+    ...CREATOR_WATCH,
+    handles,
+    confirmed: handles.map(({ pf, handle }, i) => ({
+      ...original,
+      author: handle,
+      pf,
+      role: "own" as const,
+      key: `${pf}:${handle}`,
+      url: `https://example.org/${handle}`,
+      at,
+      views: 10 * (i + 1),
+      snaps: [{ at, eng: 0, views: 10 * (i + 1) }],
+    })),
+  };
+  const { box } = await draw("", makeEchoState({ watchReports: new Map([[watch.id, watch]]) }));
+  const total = () => box.querySelector(".ec-wb-mtab-big")?.textContent;
+  const parts = () => [...box.querySelectorAll(".ec-day-part")].map((el) => [el.getAttribute("data-pf"), el.getAttribute("data-value")]);
+  expect(total()).toBe("100");
+  expect(parts()).toEqual([
+    ["x", "30"],
+    ["ins", "30"],
+    ["wx", "40"],
+  ]);
+  await press(box.querySelector<HTMLButtonElement>('.ec-platform[data-pf="x"]') ?? undefined);
+  expect(total()).toBe("30");
+  const picker = box.querySelector<HTMLSelectElement>(".ec-account-select");
+  if (!picker) throw Error("No account picker");
+  for (const [key, value] of [
+    ["x:first", "10"],
+    ["x:second", "20"],
+  ] as const) {
+    await act(async () => {
+      picker.value = key;
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(total()).toBe(value);
+    expect(parts()).toEqual([["x", value]]);
+  }
+  await press(box.querySelector<HTMLButtonElement>('.ec-platform[data-pf="all"]') ?? undefined);
+  expect(total()).toBe("100");
+  expect(picker.value).toBe("all");
+});
+
+test("undated Instagram posts stay in the content list without being assigned a reporting day", async () => {
+  const source = CREATOR_WATCH.confirmed[0];
+  if (!source) throw Error("Missing fixture");
+  const { at: _, ...original } = source;
+  const watch: typeof CREATOR_WATCH = {
+    ...CREATOR_WATCH,
+    handles: [{ pf: "ins", handle: "gallery" }],
+    confirmed: [
+      {
+        ...original,
+        pf: "ins",
+        author: "gallery",
+        role: "own",
+        key: "ins:Undated",
+        url: "https://www.instagram.com/p/Undated/",
+        title: "Undated post",
+        views: 234,
+      },
+    ],
+  };
+  const state = makeEchoState({ watchReports: new Map([[watch.id, watch]]) });
+  const posts = await draw("posts", state);
+  expect(posts.box.querySelector(".ec-wb-table")?.textContent).toContain("Undated post");
+  const overview = await draw("", state);
+  expect(overview.box.querySelector(".ec-day-part")).toBeNull();
+});
+
 test("sync shows each channel's progress, why one was skipped, and what the run found, and the button stays busy while it runs", async () => {
   const base = makeCoordinatorEcho();
   const job = (

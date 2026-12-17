@@ -699,7 +699,7 @@ export function deriveEchoFollowup(
       post.snaps && post.snaps.length > 0
         ? post.snaps
         : post.at !== undefined
-          ? [{ at: post.at, eng: post.eng, ...(post.views !== undefined ? { views: post.views } : {}) }]
+          ? [{ at: post.at, eng: post.eng, ...(post.views !== undefined ? { views: post.views, viewAt: null } : {}) }]
           : [];
     const liveSummary = liveSummaryOf(replies, explicitViewpoints);
     const sentiment = liveSummary.sentiment;
@@ -716,6 +716,7 @@ export function deriveEchoFollowup(
       title: post.title || post.quote || post.url,
       url: post.url,
       ...(post.at !== undefined ? { at: post.at } : {}),
+      ...(post.inferredAt ? { inferredAt: true } : {}),
       topicKey,
       topicLabel,
       ...(post.views !== undefined ? { views: post.views } : {}),
