@@ -277,14 +277,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const pollGenByJob = new Map<string, number>();
   const activeWatchers = new Set<string>();
   const pendingStarts = new Map<string, string>();
-  const jobGrants = new Map<string, { readonly plugins?: readonly string[]; readonly home: boolean; readonly projectId?: string }>();
+  const jobGrants = new Map<string, { readonly plugins?: readonly string[]; readonly projectId?: string }>();
   const changedTask = (): ActionOutcome<never> => ({
     ok: false,
     error: { code: "invalid", retryable: false, messageKey: "This task has changed. Open it again." },
   });
   const changedGrants = (): ActionOutcome<never> => ({
     ok: false,
-    error: { code: "forbidden", retryable: false, messageKey: "Connected apps changed. Start a new chat to continue." },
+    error: { code: "forbidden", retryable: true, messageKey: "Connected apps changed. Try again." },
   });
 
   const bumpJobPollGen = (jobId: string): number => {
@@ -473,7 +473,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   function rememberProject(job: string, projectId?: string) {
     if (!projectId || !/^[a-f0-9]{24}$/.test(projectId)) return false;
     const previous = jobGrants.get(job);
-    jobGrants.set(job, { ...previous, home: false, projectId });
+    jobGrants.set(job, { ...previous, projectId });
     return true;
   }
   const taskRecord = (task: DemosTaskDetail, cityDid: string) => {
@@ -481,7 +481,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     return {
       ...serializeTask(task),
       cityDid,
-      ...(grants?.plugins ? { grantedPlugins: [...grants.plugins], grantsKnown: true, home: grants.home } : {}),
+      ...(grants?.plugins ? { grantedPlugins: [...grants.plugins], grantsKnown: true } : {}),
       ...(grants?.projectId ? { projectId: grants.projectId } : {}),
     };
   };
@@ -594,7 +594,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         const projectId = typeof row.value.projectId === "string" ? row.value.projectId : undefined;
         const grants = row.value.grantedPlugins;
         if (Array.isArray(grants) && (!projectId || grants.length > 0 || row.value.grantsKnown === true)) {
-          jobGrants.set(parsed.job, { plugins: cleanPluginsList(grants), home: row.value.home === true });
+          jobGrants.set(parsed.job, { plugins: cleanPluginsList(grants) });
         }
         rememberProject(parsed.job, projectId);
       }
@@ -1572,6 +1572,79 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     };
   };
 
+  const currentGrants = (botId: string, localOnly = false, web?: boolean) => {
+    const view = state.getSnapshot();
+    const bot = view.bots.find((b) => b.id === botId);
+    if (!bot) return;
+    const online = !localOnly && !view.botStatuses[botId]?.tainted && (web ?? view.webEnabled);
+    return {
+      bot: bot.id,
+      plugins: [...resolveBotConnectedPlugins(bot, view.plugins, view.disabledPlugins)],
+      uses: online ? [...WITH_WEB_USES] : [...NON_WEB_USES],
+    };
+  };
+
+  const directChat = (task: DemosTaskDetail) => {
+    if (inChat(task) === false) return false;
+    const origin = task.events.find((event) => !["user", "steer", "checkpoint"].includes(event.kind));
+    if (origin?.kind === "routine") return false;
+    if (origin?.kind === "handoff") {
+      const data = parseEventJson(origin.data);
+      if (!data?.phase && !data?.toJob) return false;
+    }
+    if (!hasOpenTask(task.state)) return true;
+    const last = task.events.findLast((event) => ["done", "stopped", "error"].includes(event.kind));
+    return !task.events.some((event) => event.kind === "routine" && event.seq > (last?.seq ?? 0));
+  };
+  const separateAccess = (task: DemosTaskDetail) => {
+    const known = jobGrants.get(task.job);
+    const bot = state.getSnapshot().bots.find((b) => b.id === task.bot);
+    const unknownDevice = !known?.plugins && (known?.projectId || bot?.restored);
+    return (!directChat(task) || unknownDevice) && grantsNarrowed(task);
+  };
+
+  const chatAccess = async (target: DemosTaskDetail, includeLocalContext = false) => {
+    const revision = revisionId;
+    const view = state.getSnapshot();
+    if (!localState.getSnapshot().plugins.length) await listPlugins();
+    if (revision !== revisionId || disposed) return;
+    const localOnly = includeLocalContext || target.tainted === true;
+    const grants = currentGrants(target.bot, localOnly);
+    if (!grants || target.owner !== view.me || target.scope !== "self") return;
+    const { pluginSchemas, contextAttachments } = await collectGrantedPluginSchemasAndContext(
+      grants.plugins,
+      includeLocalContext,
+      view.city ?? "",
+    );
+    const direct = directChat(target);
+    const current = () => {
+      const latest = state.getSnapshot();
+      return (
+        !disposed &&
+        revision === revisionId &&
+        latest.me === target.owner &&
+        latest.city === view.city &&
+        latest.canManageCity &&
+        canContinueTask(target) &&
+        JSON.stringify(grants) === JSON.stringify(currentGrants(target.bot, localOnly))
+      );
+    };
+    const remember = () => {
+      if (direct && current()) {
+        const old = jobGrants.get(target.job);
+        jobGrants.set(target.job, { ...old, plugins: grants.plugins });
+      }
+    };
+    return {
+      current,
+      remember,
+      direct,
+      contextAttachments,
+      plugins: grants.plugins,
+      fields: direct ? { botGrants: grants, ...(pluginSchemas !== undefined ? { pluginSchemas } : {}) } : {},
+    };
+  };
+
   const calendar = eventSource(ctx);
   const turnSettings = async (
     bot: string,
@@ -1731,8 +1804,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       curLocal.botStatuses.get(memoryScope(owner, botId))?.tainted === true ||
       state.getSnapshot().memories.some((m) => m.bot === botId && m.tainted);
 
-    const effectiveWeb = !isBotTainted && options.includeLocalPluginContext !== true && (options.web ?? curLocal.webEnabled);
-    const usesList = effectiveWeb ? [...WITH_WEB_USES] : [...NON_WEB_USES];
+    const localOnly = isBotTainted || options.includeLocalPluginContext === true;
 
     const selected = state.getSnapshot().activeBot.id === snap.activeBot.id && (!options.keepSelection || snap.activeBot.id === botId);
     const previousActiveJobId = curLocal.activeJobId;
@@ -1770,7 +1842,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       };
       const nextByJob = new Map(curLocal.byJob);
       nextByJob.set(optimisticJobId, optimisticTask);
-      if (project) jobGrants.set(optimisticJobId, { home: false, plugins: [], projectId: project.id });
+      if (project) jobGrants.set(optimisticJobId, { plugins: [], projectId: project.id });
       updateLocal({ busy: true, byJob: nextByJob, activeBotId: botId, activeJobId: optimisticJobId, clearError: true });
     } else {
       updateLocal({ busy: true, ...(selected ? { activeBotId: botId, clearError: true } : {}) });
@@ -1798,8 +1870,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (localState.getSnapshot().plugins.length === 0) {
         await listPlugins();
       }
-      const latestSnap = state.getSnapshot();
-      const effectivePlugins = resolveBotConnectedPlugins(targetBot, latestSnap.plugins, latestSnap.disabledPlugins);
+      const grants = currentGrants(botId, localOnly, options.web);
+      if (!grants) {
+        cleanupOptimistic(true);
+        return changedTask();
+      }
+      const effectivePlugins = grants.plugins;
       const { pluginSchemas, contextAttachments } = await collectGrantedPluginSchemasAndContext(
         effectivePlugins,
         options.includeLocalPluginContext === true,
@@ -1817,20 +1893,17 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         const view = state.getSnapshot();
         const bot = view.bots.find((b) => b.id === botId);
         if (!bot || view.me !== auth.me || view.city !== auth.cityDid || !view.canManageCity) return false;
-        const current = resolveBotConnectedPlugins(bot, view.plugins, view.disabledPlugins);
-        return effectivePlugins.every((p) => current.includes(p));
+        return JSON.stringify(grants) === JSON.stringify(currentGrants(botId, localOnly, options.web));
       };
       const settings = await turnSettings(botId, owner, auth.cityDid, project, agent);
       const request = {
         ...settings.fields,
-        bot: botId,
+        ...grants,
         soul: trimmedSoul,
         continueBot: continueBotFlag,
         owner,
         role,
-        uses: usesList,
         ask: options.ask,
-        plugins: [...effectivePlugins],
         ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
         ...(allAttachments.length > 0
           ? {
@@ -1897,7 +1970,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (resolvedBot !== botId) throw new Error("This conversation is unavailable.");
       const stillHoldingOptimistic = optimisticJobId !== undefined && localState.getSnapshot().activeJobId === optimisticJobId;
       cleanupOptimistic(false);
-      jobGrants.set(started.job, { plugins: effectivePlugins, home: continueBotFlag, ...(project ? { projectId: project.id } : {}) });
+      jobGrants.set(started.job, { plugins: effectivePlugins, ...(project ? { projectId: project.id } : {}) });
       if (project) await learning.linkTask(project.id, started.job);
       if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) throw new Error("This conversation is unavailable.");
       const existingSameJob = localState.getSnapshot().byJob.get(started.job);
@@ -2018,7 +2091,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       };
     }
     if (!canContinueTask(target)) return changedTask();
-    if (grantsNarrowed(target)) return changedGrants();
     const callId = target.pending?.callId ?? target.question?.callId;
     const targetRoster = state.getSnapshot();
     if (
@@ -2091,13 +2163,18 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
     updateLocal({ busy: true, clearError: true });
     try {
+      const access = input.skip ? undefined : await chatAccess(target);
+      if (!input.skip && (!access?.current() || separateAccess(target) || (allow && !isQuestion && grantsNarrowed(target))))
+        return changedGrants();
       const res = await agent.call("approve", {
+        ...access?.fields,
         job: target.job,
         callId,
         allow,
         ...(overrideInput !== undefined ? { input: overrideInput } : {}),
       });
       if (!disposed) {
+        access?.remember();
         const cleared: DemosTaskDetail = {
           job: target.job,
           bot: target.bot,
@@ -2164,7 +2241,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         resolveTargetTask(target.job) === target
       );
     };
-    if (grantsNarrowed(target)) return changedGrants();
+    if (separateAccess(target)) return changedGrants();
     if (!current() || state.getSnapshot().busy || target.owner !== expectedOwner) return changedTask();
     if (!canResume(target)) return { ok: false, error: { code: "invalid", retryable: false, messageKey: "This task can’t be resumed." } };
     let attempted = false;
@@ -2187,11 +2264,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       const bot = state.getSnapshot().bots.find((b) => b.id === target.bot);
       if (!bot) return changedTask();
+      const access = await chatAccess(fresh);
+      if (!access?.current() || !current() || separateAccess(target)) return changedGrants();
       attempted = true;
-      if (grantsNarrowed(target)) return changedGrants();
-      const res = await agent.call("say", { job: target.job, text: `/resume ${input.seq}`, soul: bot.prompt.trim() });
+      const res = await agent.call("say", { ...access.fields, job: target.job, text: `/resume ${input.seq}`, soul: bot.prompt.trim() });
       if (res.job !== target.job) return changedTask();
       if (current()) {
+        access.remember();
         const now = ctx.clock.now();
         const { error, stopReason, text, draftText, ...prior } = fresh;
         const event = { seq: -now, kind: "user", at: now, data: JSON.stringify({ text: "Resume", resumeSeq: input.seq }) };
@@ -2326,16 +2405,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     };
 
     try {
-      if (localState.getSnapshot().plugins.length === 0) {
-        await listPlugins();
+      const access = await chatAccess(target, input.includeLocalPluginContext);
+      if (!access?.current()) {
+        rollbackOptimistic();
+        return changedGrants();
       }
-      const latestSnap = state.getSnapshot();
-      const effectivePlugins = resolveBotConnectedPlugins(targetBot, latestSnap.plugins, latestSnap.disabledPlugins);
-      const { pluginSchemas, contextAttachments } = await collectGrantedPluginSchemasAndContext(
-        effectivePlugins,
-        input.includeLocalPluginContext === true,
-        auth.cityDid,
-      );
+      const { plugins: effectivePlugins, contextAttachments } = access;
       const allAttachments: DemosAttachment[] = [...(input.attachments ?? []), ...contextAttachments].slice(0, 20);
       const trimmedSoul = targetBot.prompt.trim();
 
@@ -2397,25 +2472,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         rollbackOptimistic();
         return changedTask();
       }
-      const saved = jobGrants.get(target.job);
-      const previous = saved?.plugins;
-      const narrowed = grantsNarrowed(target);
-      const remoteHome = localState.getSnapshot().botStatuses.get(memoryScope(auth.me, target.bot))?.job;
-      const home = saved?.home ?? (!narrowed && remoteHome === target.job);
-      const idle = !hasOpenTask(target.state);
-      const directChat = idle && !project && inChat(target) === true && !target.events.some((event) => event.kind === "routine");
-      const refreshApps = previous
-        ? idle && effectivePlugins.some((app) => !previous.includes(app))
-        : directChat && (home || target.role !== targetBot.role || target.checkpoints.length > 0);
-      if (narrowed || refreshApps) {
+      if (!access.direct || separateAccess(target)) {
         rollbackOptimistic();
-        if (!idle || state.getSnapshot().me !== auth.me || state.getSnapshot().city !== auth.cityDid) return changedGrants();
-        const checkpoint = !home && !narrowed && directChat && !target.tainted ? target.checkpoints.at(-1) : undefined;
+        if (hasOpenTask(target.state) && separateAccess(target)) return changedGrants();
+        if (!access.current()) return changedGrants();
         const next = await dispatch({
           bot: target.bot,
           ask: input.text,
-          continueBot: home,
-          ...(checkpoint ? { fromJob: target.job, fromCheckpoint: checkpoint.seq } : {}),
+          continueBot: false,
           ...(input.includeLocalPluginContext || target.tainted ? { web: false } : {}),
           keepSelection: true,
           ...(input.uiLang ? { uiLang: input.uiLang } : {}),
@@ -2423,17 +2487,22 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         });
         return next.ok ? { ok: true, data: { sent: true, job: next.data.job, state: next.data.state } } : next;
       }
+      if (!access.current()) {
+        rollbackOptimistic();
+        return changedGrants();
+      }
       if (pendingApproval) {
         await agent.call("approve", {
           job: target.job,
           callId: pendingApproval.callId,
+          ...access.fields,
           allow: false,
         });
         approvalDeclined = true;
       }
 
       const settings = await turnSettings(target.bot, auth.me, auth.cityDid, project, agent);
-      if (grantsNarrowed(target) || !canContinueTask(target) || !settings.current()) {
+      if (separateAccess(target) || !access.current() || !settings.current()) {
         rollbackOptimistic();
         return canContinueTask(target) ? changedGrants() : changedTask();
       }
@@ -2443,7 +2512,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         text: input.text,
         ...(input.uiLang && { uiLang: input.uiLang }),
         soul: trimmedSoul,
-        ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
+        ...access.fields,
         ...(allAttachments.length > 0
           ? {
               attachments: allAttachments.map((att) => ({
@@ -2464,6 +2533,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         return { ok: true, data: { sent: true, job: res.job, state: res.state } };
       }
       if (!disposed) {
+        access.remember();
         const lastSeq = lastPositiveSeq(target.events);
         const now = ctx.clock.now();
         const latest = localState.getSnapshot().byJob.get(target.job);
@@ -2590,17 +2660,21 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       };
     }
     const task = resolveTargetTask(targetId) ?? (await openTask(targetId, false));
-    if (!task || grantsNarrowed(task)) return changedGrants();
+    if (!task || separateAccess(task)) return changedGrants();
     if (!canContinueTask(task)) return changedTask();
     const revision = selectionRevision;
     updateLocal({ busy: true, clearError: true });
     try {
       const trimmedAsk = input.ask?.trim();
+      const access = trimmedAsk ? await chatAccess(task) : undefined;
+      if (trimmedAsk && (!access?.current() || separateAccess(task))) return changedGrants();
       const res = await agent.call("restore", {
+        ...access?.fields,
         job: targetId,
         seq: input.seq,
         ...(trimmedAsk ? { ask: trimmedAsk } : {}),
       });
+      access?.remember();
       const restoredSeq = Number(res.restoredSeq);
       if (!disposed) {
         const restored = await openTask(res.job, false);

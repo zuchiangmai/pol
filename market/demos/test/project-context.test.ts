@@ -192,6 +192,17 @@ test("Demos starts separate project conversations, reopens the first and never s
     expect(reply?.projectContext).toContain(first.brief);
     expect(reply?.projectContext).toContain("work-1");
     expect(reply?.projectContext).not.toMatch(/work-2|mentors|private conversation/);
+    expect(reply?.botGrants).toMatchObject({ bot, plugins: expect.arrayContaining(["archive"]) });
+    await commands.configure.run({ disabledPlugins: ["archive"] });
+    expect(await commands.steer.run({ job: "work-1", text: "Continue without Archive" })).toMatchObject({
+      ok: true,
+      data: { job: "work-1" },
+    });
+    expect(dev.calls.findLast((call) => call.call === "say")?.input).toMatchObject({
+      job: "work-1",
+      text: "Continue without Archive",
+      botGrants: { bot, plugins: expect.not.arrayContaining(["archive"]) },
+    });
     await change({ type: "select" });
     expect((await commands.steer.run({ job: "work-1", text: "Wrong chat" })).ok).toBe(false);
     const home = await begin("Hello");

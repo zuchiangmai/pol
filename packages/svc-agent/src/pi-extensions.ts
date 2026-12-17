@@ -451,6 +451,7 @@ export function bridgePolToolsToDurable(options: BridgePolToolsOptions): ToolReg
         const rawArgs = (asObject(args) ?? {}) as Record<string, unknown>;
         let rawOut: unknown;
         try {
+          if (toolCtx.allowedTools && !toolCtx.allowedTools.has(liveTool.name)) throw new Error("This tool is no longer available.");
           rawOut = await liveTool.execute(rawArgs, toolCtx);
         } catch (err) {
           const obj = asObject(err);

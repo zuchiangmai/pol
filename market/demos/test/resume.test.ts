@@ -8,6 +8,7 @@ import { seedContent } from "./legacy-bot.ts";
 const CITY = "did:zu:city";
 const ME = "did:zu:ari";
 const JOB = "planning";
+const botGrants = { bot: "pol", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["records"]) };
 const NOW = Date.UTC(2026, 1, 5, 14);
 const MIDNIGHT = Date.UTC(2026, 1, 6);
 const DAILY = "Your daily assistant limit has been reached. Try again after midnight UTC.";
@@ -168,7 +169,7 @@ test("resume addresses one interrupted turn and leaves later Bot selection alone
     const request = { job: JOB, seq: 3 };
     const sending = commands.resume.run(request);
     await vi.waitFor(() => expect(serviceWrites()).toHaveLength(1));
-    expect(serviceWrites()[0]?.input).toEqual({ job: JOB, text: "/resume 3", soul: "" });
+    expect(serviceWrites()[0]?.input).toEqual({ job: JOB, text: "/resume 3", soul: "", botGrants });
     expect((await commands.resume.run(request)).ok).toBe(false);
     await commands.configure.run({ bot: "content" });
     finish();
@@ -243,7 +244,7 @@ test("a handoff receipt and a saved checkpoint do not replace the turn to resume
   try {
     expect(opened).toMatchObject({ ok: true, data: { resumeSeq: 3 } });
     expect((await commands.resume.run({ job: JOB, seq: 3 })).ok).toBe(true);
-    expect(serviceWrites().map(({ input }) => input)).toEqual([{ job: JOB, text: "/resume 3", soul: "" }]);
+    expect(serviceWrites().map(({ input }) => input)).toEqual([{ job: JOB, text: "/resume 3", soul: "", botGrants }]);
   } finally {
     device.dispose();
   }
@@ -393,7 +394,7 @@ test("resume binds late, checkpointed delivery after a timeout to the last obser
     expect(opened).toMatchObject({ ok: true, data: { resumeSeq: 7 } });
     expect((await commands.resume.run({ job: JOB, seq: 3 })).ok).toBe(false);
     expect((await commands.resume.run({ job: JOB, seq: 7 })).ok).toBe(true);
-    expect(serviceWrites().map((write) => write.input)).toEqual([{ job: JOB, text: "/resume 7", soul: "" }]);
+    expect(serviceWrites().map((write) => write.input)).toEqual([{ job: JOB, text: "/resume 7", soul: "", botGrants }]);
   } finally {
     device.dispose();
   }

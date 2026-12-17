@@ -1187,7 +1187,12 @@ test.each(["button", "继续", "Resume"])(
     }
     await vi.waitFor(() => expect(box.textContent).toContain("Talk finished."));
     expect(device.calls.filter(({ call }) => call === "say").map(({ input }) => input)).toEqual([
-      { job: "draft", text: "/resume 3", soul: "" },
+      {
+        job: "draft",
+        text: "/resume 3",
+        soul: "",
+        botGrants: { bot: "pol", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["records"]) },
+      },
     ]);
     expect(device.calls.some(({ call }) => ["start", "approve", "restore"].includes(call))).toBe(false);
     expect(box.querySelector(".dm-status-card")).toBeNull();
@@ -3127,7 +3132,14 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
   composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 
   await vi.waitFor(() => expect(sayPayloads).toHaveLength(1));
-  expect(approvePayloads).toEqual([{ job: "dm_wait_1", callId: "call_tool_1", allow: false }]);
+  expect(approvePayloads).toEqual([
+    {
+      job: "dm_wait_1",
+      callId: "call_tool_1",
+      allow: false,
+      botGrants: { bot: "pol", plugins: expect.arrayContaining(["archive"]), uses: expect.not.arrayContaining(["web"]) },
+    },
+  ]);
   expect(sayPayloads[0]).toMatchObject({ job: "dm_wait_1", text: "Skip the command and summarize" });
   await vi.waitFor(() => expect(box.textContent).toContain("Summarized without running the command."));
 

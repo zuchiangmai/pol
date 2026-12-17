@@ -231,7 +231,7 @@ async function contentCity(script: "articles" | "notice" | "apps" = "articles") 
   return { device, sources, runner, prompts, signer, storage, store, quota, tools };
 }
 
-test("an owner can read Archive after reopening a restricted writing task without changing its grants or another chat", async () => {
+test("direct messages refresh tools in the same writing conversation without changing another chat", async () => {
   const { device, runner, store, tools } = await contentCity("apps");
   const bot = "pol";
   const home = runner.start(me, { bot, continueBot: true, ask: "Hello", plugins: ["events", "archive"], uses: ["records", "blobs"] });
@@ -253,9 +253,8 @@ test("an owner can read Archive after reopening a restricted writing task withou
   const next = await signed.commands.steer.run({ job: article.job, text: "Find session notes in Archive" });
   if (!next.ok) throw new Error(JSON.stringify(next.error));
   await runner.drain();
-  expect(next.data.job).not.toBe(article.job);
-  expect(next.data.job).not.toBe(home.job);
-  expect(store.getJob(article.job)).toMatchObject({ plugins: [], uses: ["blobs", "vision"] });
+  expect(next.data.job).toBe(article.job);
+  expect(store.getJob(home.job)).toMatchObject({ plugins: ["events", "archive"], uses: ["records", "blobs"] });
   expect(store.getJob(next.data.job)).toMatchObject({
     state: "done",
     plugins: expect.arrayContaining(["archive", "events"]),
@@ -265,6 +264,14 @@ test("an owner can read Archive after reopening a restricted writing task withou
   expect(tools.at(-1)).toEqual(expect.arrayContaining(["pol_search_records", "pol_event_materials"]));
   const events = store.eventsAfter(next.data.job, 0);
   expect(events.find((event) => event.kind === "tool_result")?.data).toContain(topics[0]);
+  for (const disabled of [true, false]) {
+    await signed.commands.configure.run({ disabledPlugins: disabled ? ["archive"] : [] });
+    const followUp = await signed.commands.steer.run({ job: article.job, text: "Check the available tools" });
+    expect(followUp).toMatchObject({ ok: true, data: { job: article.job } });
+    await runner.drain();
+    expect(store.getJob(article.job)?.plugins?.includes("archive")).toBe(!disabled);
+    expect(tools.at(-1)?.includes("pol_event_materials")).toBe(!disabled);
+  }
 }, 20000);
 
 test("a signed device can review three sourced articles offline, then sign each approved target only once", async () => {
