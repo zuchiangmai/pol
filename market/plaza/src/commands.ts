@@ -304,7 +304,7 @@ export function plazaCommands(ops: PlazaCommandOps) {
       args: s.object({
         q: s.optional(s.doc(s.string(256), "Search titles, creators or events")),
         eventId: s.optional(s.doc(s.text(), "Full event ID returned by plaza.list")),
-        kind: s.optional(workKind),
+        kind: s.optional(s.doc(workKind, "Filter by medium: photo, article or video")),
         lang: workLanguage,
         sort: s.optional(
           s.doc(
@@ -345,14 +345,14 @@ export function plazaCommands(ops: PlazaCommandOps) {
       doc: "Read one visible plaza work with its archive block, event, language editions and credits.",
       effect: "read",
       args: s.object({ id: s.doc(s.text(), "Work ID, slug or Archive block ID from plaza.works"), lang: workLanguage }),
-      ret: workSchema,
+      ret: s.object({ work: workSchema }),
       errs: { not_found: "No visible work matches this ID." },
       nextStep: "Run plaza.works to browse available work IDs.",
       async run({ id, lang }) {
         const snap = await ops.readPlaza();
         const work = snap.works?.find((w) => w.blockId === id) ?? resolveRecordSlug(id, snap.works ?? [], (w) => w.id);
         if (!work) return refused("not_found", "Work not found.", "id", "Run plaza.works to browse available work IDs.");
-        return { ok: true, data: workPresenter(snap, lang)(work) };
+        return { ok: true, data: { work: workPresenter(snap, lang)(work) } };
       },
     }),
     list: cmd({

@@ -112,10 +112,10 @@ test.each([false, true])("works preserve attribution, editions, ordering and vis
   });
   expect(page.items[2]?.creator).toBeUndefined();
   expect(read.mock.calls.some(([cid]) => ["film", "poster", "slides", "gallery"].includes(cid))).toBe(false);
-  const slide = await unwrapOutcome(commands.work.run({ id: recapBlockId(deck), lang: "en-US" }));
+  const { work: slide } = await unwrapOutcome(commands.work.run({ id: recapBlockId(deck), lang: "en-US" }));
   expect(slide.creator).toEqual([{ name: "Speaker" }]);
   const slug = slide.href.slice("/plaza/work/".length);
-  expect((await unwrapOutcome(commands.work.run({ id: slug }))).id).toBe(deck);
+  expect((await unwrapOutcome(commands.work.run({ id: slug }))).work.id).toBe(deck);
   expect(editionOf(slide, "constructor")?.lang).toBe("en");
   expect(editionOf(slide, "zh")?.creator).toEqual([{ name: "Editor" }]);
   expect(works()?.[1]?.creator).toBeUndefined();
@@ -188,7 +188,7 @@ test.each([false, true])(
         body: { deck, lang, file: `body-${lang}`, size: 32 },
       });
     }
-    const work = await unwrapOutcome(commands.work.run({ id: deck }));
+    const { work } = await unwrapOutcome(commands.work.run({ id: deck }));
     expect(editionOf(work, "en")).toMatchObject({ key: "", lang: "en" });
     expect(editionOf(work, "zh-Hans")).toMatchObject({ key: "zh-Hans", lang: "zh-Hans" });
     expect(work.eventId).toBeUndefined();
