@@ -342,6 +342,8 @@ export async function executeGrantedPluginAction(params: {
   const dryRun = input.dryRun === true;
   const proposal = input.deliverableId ? task?.deliverables.find((item) => item.id === input.deliverableId) : undefined;
   const preview = proposal ? previewDeliverable(proposal) : undefined;
+  if (preview?.kind === "plugin_actions" && new Set(preview.actions.map((entry) => entry.id)).size !== preview.actions.length)
+    return writeConflict();
   const action =
     preview?.kind === "plugin_actions"
       ? preview.actions.find((entry) => (input.actionId ? entry.id === input.actionId : preview.actions.length === 1))

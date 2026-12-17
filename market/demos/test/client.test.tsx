@@ -67,6 +67,88 @@ async function seedContentBot(device: ReturnType<typeof start>) {
   await seedContent(device);
 }
 
+test("a pending app request can be completed in chat and a failed resume can be retried there", async () => {
+  await applyLanguages(["en"]);
+  const approvals: ValueMap[] = [];
+  const job = "draft";
+  const callId = "inputs-draft";
+  const user = { seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: "Prepare draft", inChat: true }) };
+  const device = start(demosApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    roles: ["coordinator"],
+    now: NOW,
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: [] };
+        if (call === "approve") {
+          approvals.push(input);
+          if (approvals.length === 1) throw new Error("offline");
+          return { job, state: "queued" };
+        }
+        if (call !== "get") return {};
+        const base = { job, bot: "pol", owner: "did:zu:ada", role: "general", steps: 1, tokens: 30 };
+        if (approvals.length > 1)
+          return {
+            ...base,
+            state: "done",
+            events: [user, { seq: 2, kind: "done", at: NOW + 1, data: JSON.stringify({ text: "Draft ready", verified: true }) }],
+          };
+        return {
+          ...base,
+          state: "waiting_approval",
+          events: [user],
+          pending: {
+            callId,
+            tool: "ask_owner",
+            input: JSON.stringify({ prompt: "Read the recording and save a draft.", options: [], waitForApps: ["archive", "post"] }),
+          },
+        };
+      },
+    },
+  });
+  seedCoordinatorRole(device);
+  try {
+    await device.settle();
+    const model = device.model<DemosModel>("demos");
+    await model.commands.configure.run({ disabledPlugins: ["archive", "post", "spaces"] });
+    await model.commands.open.run({ job });
+    const activeRoot = new Context();
+    root = activeRoot;
+    await activeRoot.use(ViewService);
+    await activeRoot.use(renderer);
+    await activeRoot.use(locale);
+    const frame = await framed(activeRoot);
+    await activeRoot.use(client);
+    await activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+    await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
+    frame.open("demos");
+    const { box } = frame;
+    const card = () => box.querySelector('[data-control="access"]');
+    const button = (app: string) => card()?.querySelector<HTMLButtonElement>(`[data-plugin-app="${app}"] button`);
+    await vi.waitFor(() => expect(card()?.textContent).toContain("Read the recording and save a draft."));
+    expect(card()?.textContent).toContain("2 remaining");
+    expect(button("archive")?.getAttribute("aria-label")).toBe("Connect Archive");
+    button("archive")?.click();
+    await vi.waitFor(() => expect(card()?.textContent).toContain("1 remaining"));
+    expect(card()?.textContent).toContain("Connected");
+    expect(approvals).toHaveLength(0);
+    await vi.waitFor(() => expect(button("post")?.disabled).toBe(false));
+    button("post")?.click();
+    await vi.waitFor(() => expect(card()?.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t resume"));
+    expect(approvals).toHaveLength(1);
+    card()?.querySelector<HTMLButtonElement>('.dm-acts [data-variant="primary"]')?.click();
+    await vi.waitFor(() => expect(box.textContent).toContain("Draft ready"));
+    expect(approvals).toHaveLength(2);
+    expect(approvals[1]).toMatchObject({ job, callId, input: JSON.stringify({ accessReady: true }) });
+    expect(model.sources.state.getSnapshot().disabledPlugins).toEqual(["spaces"]);
+    expect(card()).toBeNull();
+  } finally {
+    device.dispose();
+  }
+});
+
 test("the composer recognizes presentation shortcuts and rejects unrelated key files instead of sending their contents", async () => {
   const file = new File([JSON.stringify({ doc_id: "deck-id", email: "discard" })], "talk.gslides", { type: "application/json" });
   expect(await readBrowserFileAttachment(file)).toEqual({
@@ -818,7 +900,7 @@ test("coordinator opens one illustrated article without a fabricated second edit
   device.dispose();
 });
 
-async function openApprovalChat(device: ReturnType<typeof start>) {
+async function openApprovalChat(device: ReturnType<typeof start>, city = "") {
   seedCoordinatorRole(device);
   await device.settle();
   const model = device.model<DemosModel>("demos");
@@ -827,7 +909,7 @@ async function openApprovalChat(device: ReturnType<typeof start>) {
   await host.use(ViewService);
   await host.use(renderer);
   await host.use(locale);
-  const frame = await framed(host);
+  const frame = await framed(host, { city, own: city, label: "Zuzalu" });
   await host.use(client);
   await host.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
   frame.open("demos");
@@ -924,6 +1006,79 @@ test.each([
   device.dispose();
 });
 
+test.each([
+  { action: "Approve", status: "Published", published: true },
+  { action: "Deny", status: "Denied", published: false },
+  { action: "Approve", status: "Not Confirmed", published: false },
+])("chat retains the reviewed notice and the $status outcome", async ({ action, status, published }) => {
+  await applyLanguages(["en"]);
+  const city = "did:zu:city";
+  const base = { job: "publish", owner: "did:zu:ada", role: "general", bot: "pol", steps: 1, tokens: 20 };
+  const input = { title: "Workshop", text: "Doors open at noon." };
+  const call = { callId: "p", tool: "publish_city_notice" };
+  const reason = "Publication was not confirmed. Check the destination before trying again.";
+  const event = (seq: number, kind: string, data: unknown) => ({ seq, at: NOW, kind, data: JSON.stringify(data) });
+  const pending = { ...call, input: JSON.stringify(input) };
+  const events = [
+    event(1, "user", { text: "Publish this notice." }),
+    event(2, "tool_call", { ...call, input }),
+    event(3, "approval_req", pending),
+  ];
+  const choices: unknown[] = [];
+  const device = start(demosApp, {
+    me: base.owner,
+    city,
+    roles: ["coordinator"],
+    now: NOW,
+    services: {
+      agent: async (method, args) => {
+        if (method === "state") return { key: "ok" };
+        if (method === "list") return { jobs: [] };
+        if (method === "start") return { ...base, state: "queued" };
+        if (method === "approve") {
+          choices.push(args.allow);
+          return { job: base.job, state: "queued" };
+        }
+        if (method !== "get") return {};
+        if (!choices.length) return { ...base, events, pending, state: "waiting_approval" };
+        const result = published
+          ? { published: true, type: "notice/post", key: "workshop", cid: "bafy-workshop" }
+          : choices[0]
+            ? { published: false, error: "Publication was not confirmed." }
+            : { published: false, denied: true, reason: "rejected by user" };
+        return {
+          ...base,
+          ...(published ? { state: "done", text: "Published." } : { state: "stopped", stopReason: reason }),
+          events: [
+            ...events,
+            event(4, "approval_res", { ...call, allow: choices[0] }),
+            event(5, "tool_result", { ...call, result }),
+            event(6, "tool_result", { ...call, isError: true, result: { error: "Tool publish_city_notice was aborted" } }),
+            published ? event(7, "done", { verified: true, text: "Published." }) : event(7, "stopped", { reason }),
+          ],
+        };
+      },
+    },
+  });
+  const { model, frame } = await openApprovalChat(device, city);
+  const card = () => frame.box.querySelector('[data-control="permission"]');
+  await model.commands.dispatch.run({ ask: "Publish this notice." });
+  await vi.waitFor(() => expect(card()?.textContent).toContain("Zuzalu"));
+  expect(card()?.textContent).toContain(input.text);
+  const button = [...(card()?.querySelectorAll("button") ?? [])].find((item) => item.textContent === action);
+  button?.click();
+  await vi.waitFor(() => expect(card()?.querySelector(".dm-badge")?.textContent).toContain(status));
+  expect(choices).toEqual([action === "Approve"]);
+  expect(frame.box.querySelectorAll('[data-control="permission"]')).toHaveLength(1);
+  expect(card()?.textContent).toContain(input.title);
+  expect(card()?.textContent).toContain(input.text);
+  expect(card()?.textContent).toContain("Zuzalu");
+  expect(card()?.querySelector("button")).toBeNull();
+  expect(card()?.querySelector("a")?.getAttribute("href")).toBe(published ? "/bulletin?notice=did%3Azu%3Acity~workshop" : undefined);
+  if (action === "Deny") expect(frame.box.textContent).not.toContain(reason);
+  device.dispose();
+});
+
 test("publication review shows the destination and complete content and a partial sign-off keeps other actions available", async () => {
   await applyLanguages(["en"]);
   const approvals: Array<Readonly<Record<string, unknown>>> = [];
@@ -932,7 +1087,7 @@ test("publication review shows the destination and complete content and a partia
   const notice = { title: "Town hall", text: "Doors open at noon." };
   const base = { job, bot: "pol", owner: "did:zu:ada", role: "general" };
   const actions = ["North room", "East room"].map((room) => ({
-    id: room,
+    id: room === "East room" ? "constructor" : room,
     app: "spaces",
     command: "book",
     label: room,
@@ -1004,6 +1159,14 @@ test("publication review shows the destination and complete content and a partia
                 body: JSON.stringify({ actions }),
                 createdAt: NOW,
               },
+              {
+                kind: "plugin_actions",
+                id: "ambiguous",
+                title: "Conflicting actions",
+                summary: "Rooms",
+                body: JSON.stringify({ actions: actions.map((item) => ({ ...item, id: "duplicate" })) }),
+                createdAt: NOW,
+              },
             ],
           };
         }
@@ -1033,15 +1196,23 @@ test("publication review shows the destination and complete content and a partia
   expect(approvals).toHaveLength(1);
   expect(approvals[0]).toMatchObject({ callId: "notice-call", allow: true });
   expect(approvals[0]?.input).toBeUndefined();
+  const ambiguous = box.querySelector('[data-deliverable-id="ambiguous"]');
+  expect(ambiguous?.textContent).toContain("Ask the Bot to prepare it again");
+  expect(ambiguous?.querySelector("button")).toBeNull();
   const room = (id: string) => box.querySelector<HTMLInputElement>(`[data-action-id="${id}"] input[type="checkbox"]`);
-  room("East room")?.click();
-  await vi.waitFor(() => expect(room("East room")?.checked).toBe(false));
+  expect(room("North room")?.checked).toBe(false);
+  expect(room("constructor")?.checked).toBe(false);
+  const sign = () => [...box.querySelectorAll("button")].find((el) => el.textContent === "Sign & Run");
+  expect(sign()?.disabled).toBe(true);
+  room("North room")?.click();
+  await vi.waitFor(() => expect(sign()?.disabled).toBe(false));
+  expect(box.textContent).toContain("1 selected");
   click("Sign & Run");
   await vi.waitFor(() => expect(bookings).toEqual(["North room"]));
   expect(committed()).toBe("false");
   expect(room("North room")?.disabled).toBe(true);
-  room("East room")?.click();
-  await vi.waitFor(() => expect(room("East room")?.checked).toBe(true));
+  room("constructor")?.click();
+  await vi.waitFor(() => expect(room("constructor")?.checked).toBe(true));
   click("Sign & Run");
   await vi.waitFor(() => expect(committed()).toBe("true"));
   expect(bookings).toEqual(["North room", "East room"]);
@@ -2478,7 +2649,7 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
   const connectorCard = box.querySelector('[data-control="connector"]') as HTMLElement;
   expect(connectorCard).not.toBeNull();
   expect(connectorCard.getAttribute("data-committed")).toBe("false");
-  const enableBtn = [...connectorCard.querySelectorAll("button")].find((b) => b.textContent === "Enable") as HTMLButtonElement;
+  const enableBtn = [...connectorCard.querySelectorAll("button")].find((b) => b.textContent === "Connect") as HTMLButtonElement;
   enableBtn.click();
   await vi.waitFor(() => expect(box.querySelector('[data-control="connector"]')?.getAttribute("data-committed")).toBe("true"));
   expect(box.querySelector('[data-control="connector"]')?.textContent).toContain("Connected");

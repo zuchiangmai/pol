@@ -1350,6 +1350,9 @@ test("Demos waits through a restart for the named file and the owner's last app 
     await commands.configure.run({ disabledPlugins: [] });
     await vi.waitFor(() => expect(next.store.getJob(job)?.state).toBe("done"), { timeout: 5000 });
     expect(next.toolOutputs.at(-1)).toContain("total,204");
+    expect(projectHomeTurns(demosTaskFor(next.runner, job)).filter((turn) => turn.kind === "ask_card")).toMatchObject([
+      { ready: { apps: ["archive"], files: ["budget.csv", "名单.csv", "预算.csv"] } },
+    ]);
     expect(next.store.eventsAfter(job, 0).filter((e) => e.kind === "approval_res")).toHaveLength(1);
     expect(reads).toBe(2);
   } finally {
@@ -1393,6 +1396,9 @@ test("only a fresh direct grant for every missing app wakes a connection questio
   await next.runner.drain();
   expect(next.store.getJob(job)).toMatchObject({ state: "done", plugins: both });
   expect(next.toolOutputs.at(-1)).toContain("Connected apps");
+  expect(projectHomeTurns(demosTaskFor(next.runner, job)).filter((turn) => turn.kind === "ask_card")).toMatchObject([
+    { ready: { apps: both, files: [] } },
+  ]);
   expect(next.store.eventsAfter(job, 0).filter((e) => e.kind === "approval_res")).toHaveLength(1);
 });
 

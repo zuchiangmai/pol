@@ -3,7 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { FieldDescription } from "@pol/zu";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { projectChat } from "../chat.ts";
+import { appAccess, pendingInputs, projectChat } from "../chat.ts";
 import { isGardenSite } from "../garden.ts";
 import {
   type AdoptTarget,
@@ -25,7 +25,8 @@ import {
 } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
 import { parseEventJson, resolveLiveActivityStatus } from "../turns.ts";
-import { actionName, fieldNameOf, ReviewValue } from "./action-review.tsx";
+import { AccessCard } from "./access-card.tsx";
+import { ActionCard, ActionReceipt, actionName, fieldNameOf, ReviewValue } from "./action-review.tsx";
 import { ArticleImage } from "./article-image.tsx";
 import { useChatAttachments } from "./attachment-input.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
@@ -314,7 +315,6 @@ export function InlinePluginActionsCard({
   cityClosed,
   busy,
   runAction,
-  toast,
   t,
 }: {
   readonly job: string;
@@ -325,7 +325,6 @@ export function InlinePluginActionsCard({
   readonly cityClosed: boolean;
   readonly busy: boolean;
   readonly runAction: DemosFace["runAction"];
-  readonly toast: DemosProps["toast"];
   readonly t: DemosTranslator;
 }): ReactNode {
   const pluginMap = new Map(plugins.map((p) => [p.app, p]));
@@ -339,15 +338,30 @@ export function InlinePluginActionsCard({
         (receipt.targetKeys[1] === act.id || (receipt.targetKeys.length === 1 && preview.actions.length === 1)),
     );
 
-  const [selectedIds, setSelectedIds] = useState<Readonly<Record<string, boolean>>>(() =>
-    Object.fromEntries(preview.actions.map((act) => [act.id, true])),
-  );
+  const [selectedIds, setSelectedIds] = useState<Readonly<Record<string, boolean>>>({});
+  const selected = (id: string) => (Object.hasOwn(selectedIds, id) ? selectedIds[id] === true : preview.actions.length === 1);
+  const [running, setRunning] = useState(false);
+  const [failure, setFailure] = useState<string>();
+  const locked = busy || running || cityClosed;
   const [selectedChoiceByAction, setSelectedChoiceByAction] = useState<Readonly<Record<string, string>>>(() =>
     Object.fromEntries(
       preview.actions.filter((act) => act.choices && act.choices.length > 0).map((act) => [act.id, act.choices?.[0]?.id ?? ""]),
     ),
   );
   const [editedArgsByAction, setEditedArgsByAction] = useState<Readonly<Record<string, Readonly<Record<string, unknown>>>>>({});
+
+  const ids = new Set(preview.actions.map((act) => act.id));
+  if (
+    !ids.size ||
+    ids.size !== preview.actions.length ||
+    preview.actions.some((act) => act.choices && new Set(act.choices.map((c) => c.id)).size !== act.choices.length)
+  ) {
+    return (
+      <section className="dm-action-box" role="alert" data-deliverable-id={deliverable.id}>
+        {t("This action couldn’t be displayed. Ask the Bot to prepare it again.")}
+      </section>
+    );
+  }
 
   const effectiveArgsFor = (act: DemosPluginActionItem): Record<string, unknown> => {
     const chosenId = selectedChoiceByAction[act.id];
@@ -372,33 +386,37 @@ export function InlinePluginActionsCard({
     }));
   };
 
-  const checkedActions = preview.actions.filter((act) => !signed(act) && selectedIds[act.id] !== false);
+  const checkedActions = preview.actions.filter((act) => !signed(act) && selected(act.id));
 
   const handleSignAndRun = async (): Promise<void> => {
-    if (checkedActions.length === 0) return;
-    for (const act of checkedActions) {
-      const finalArgs = effectiveArgsFor(act);
-      const res = await runAction({
-        job,
-        deliverableId: deliverable.id,
-        actionId: act.id,
-        app: act.app,
-        command: act.command,
-        argsJson: JSON.stringify(finalArgs),
-      });
-      if (!res.ok) {
-        toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
-        return;
+    if (locked || checkedActions.length === 0) return;
+    setRunning(true);
+    setFailure(undefined);
+    try {
+      for (const act of checkedActions) {
+        const finalArgs = effectiveArgsFor(act);
+        const res = await runAction({
+          job,
+          deliverableId: deliverable.id,
+          actionId: act.id,
+          app: act.app,
+          command: act.command,
+          argsJson: JSON.stringify(finalArgs),
+        });
+        if (!res.ok) {
+          setFailure(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")));
+          return;
+        }
+        setSignedHere((previous) => new Set([...previous, act.id]));
       }
-      setSignedHere((previous) => new Set([...previous, act.id]));
+    } catch {
+      setFailure(t("Couldn’t sign off deliverable. Try again."));
+    } finally {
+      setRunning(false);
     }
   };
 
   const isSignedOff = preview.actions.length > 0 && preview.actions.every(signed);
-  const combinedChip = [...new Set(preview.actions.map((a) => pluginTitleOf(a.app, pluginMap.get(a.app)?.title, undefined, t)))].join(
-    " + ",
-  );
-
   return (
     <section
       className="dm-action-box"
@@ -438,13 +456,13 @@ export function InlinePluginActionsCard({
         );
 
         return (
-          <div key={act.id} className="dm-action-item" data-action-id={act.id}>
+          <fieldset key={act.id} disabled={locked} className="dm-action-item" data-action-id={act.id} aria-label={act.label}>
             <div className="dm-row">
               <label className="dm-check-label">
                 <input
                   type="checkbox"
-                  disabled={done || busy}
-                  checked={done || selectedIds[act.id] !== false}
+                  disabled={done || locked}
+                  checked={done || selected(act.id)}
                   onChange={(e) => setSelectedIds((prev) => ({ ...prev, [act.id]: e.target.checked }))}
                 />
                 <span dir="auto">{act.label}</span>
@@ -571,23 +589,29 @@ export function InlinePluginActionsCard({
                 })}
               </div>
             ) : null}
-          </div>
+          </fieldset>
         );
       })}
 
-      <div className="dm-row">
-        {combinedChip ? <span className="dm-code-chip">{combinedChip}</span> : <span />}
-        {!cityClosed && !isSignedOff ? (
-          <Button type="button" variant="primary" disabled={busy || checkedActions.length === 0} onClick={() => void handleSignAndRun()}>
-            {t("Sign & Run")}
+      {failure && !isSignedOff ? <div role="alert">{failure}</div> : null}
+      {!cityClosed && !isSignedOff ? (
+        <div className="dm-acts">
+          <Button type="button" variant="primary" disabled={locked || checkedActions.length === 0} onClick={() => void handleSignAndRun()}>
+            {running ? t("Signing…") : t("Sign & Run")}
           </Button>
-        ) : null}
-      </div>
+          {preview.actions.length > 1 ? (
+            <span className="dm-badge" role="status">
+              {t("{count} selected", { count: checkedActions.length })}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }
 
 interface HomeChatStageProps {
+  readonly cityName: string;
   readonly find: RefObject<(() => void) | null>;
   readonly target: { readonly key: string } | undefined;
   readonly gardenDraft?: DemosFace["gardenDraft"] | undefined;
@@ -620,6 +644,7 @@ interface HomeChatStageProps {
 }
 
 export function HomeChatStage({
+  cityName,
   find,
   target,
   gardenDraft,
@@ -651,6 +676,7 @@ export function HomeChatStage({
   t,
 }: HomeChatStageProps): ReactNode {
   const attachmentInput = useChatAttachments(snap, ui, uiActions, t);
+  const fileInput = useRef<HTMLInputElement>(null);
   const feed = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [seenReplies, setSeenReplies] = useState<number>();
@@ -703,6 +729,9 @@ export function HomeChatStage({
       return t("The cloud computer needs pi. Contact a coordinator.");
     }
     if (message === "Couldn’t start the cloud computer. Try again.") return t("Couldn’t start the cloud computer. Try again.");
+    if (message === "Publication was not confirmed. Check the destination before trying again.") {
+      return t("Publication was not confirmed. Check the destination before trying again.");
+    }
     for (const prefix of [
       "The requested drafts have not all been delivered.",
       "An illustrated draft is missing its image.",
@@ -718,6 +747,7 @@ export function HomeChatStage({
     snap.connection === "setup" || !!cloudSetupIssue(currentError) || isAiQuotaText(currentError) || isMissingAiKeyText(currentError);
 
   const question = activeForCurrentBot?.state === "waiting_approval" ? activeForCurrentBot.question : undefined;
+  const inputs = pendingInputs(activeForCurrentBot);
   const callKey = question ? JSON.stringify([activeForCurrentBot?.job, question.callId]) : undefined;
   const skipQuestion = Boolean(
     (callKey && skipped === callKey) || ui.attachments.length || ui.includeLocalContext || ui.replyQuote || ui.eventQuestion,
@@ -728,7 +758,17 @@ export function HomeChatStage({
   const isMemory = pendingTool === "personal_memory";
   const memory = isMemory ? memoryReview(pendingReview, t) : undefined;
   const review = isMemory ? memory?.content : pendingReview && <ReviewValue value={pendingReview} t={t} />;
-  const publishes = pendingTool === "publish_city_notice" || pendingTool === "publish_city_archive";
+  const deciding = useRef(false);
+  const decide = async (allow: boolean) => {
+    if (deciding.current || !activeForCurrentBot?.pending || snap.busy || snap.mode !== "agent" || (allow && !review)) return;
+    deciding.current = true;
+    try {
+      const res = await answer({ job: activeForCurrentBot.job, callId: activeForCurrentBot.pending.callId, choice: "", allow });
+      if (!res.ok) toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t send answer. Try again."))), true);
+    } finally {
+      deciding.current = false;
+    }
+  };
   const { turns, rows } = useMemo(() => projectChat(activeForCurrentBot, snap.libraryTasks), [activeForCurrentBot, snap.libraryTasks]);
   const primary =
     context && snap.activeBot.id === RECAP_BOT && !snap.activeBot.custom && !snap.cityClosed && !showSetupBanner && snap.mode !== "none";
@@ -1028,6 +1068,7 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "ask_card") {
+                  if (turn.ready) return <AccessCard key={messageKey} ready items={turn.ready} snap={snap} t={t} />;
                   if (turn.skipped) {
                     return (
                       <section key={messageKey} className="dm-skipped" data-control="ask" data-committed="true">
@@ -1076,8 +1117,9 @@ export function HomeChatStage({
                 if (turn.kind === "permission_card") {
                   if (turn.variant === "connector") {
                     const appId = turn.app ?? turn.title;
+                    if (current && inputs?.apps.includes(appId)) return null;
                     const appLabel = pluginTitleOf(appId, undefined, undefined, t);
-                    const isEnabledNow = !snap.disabledPlugins.includes(appId);
+                    const { connected: isEnabledNow, device, available, grantBot } = appAccess(snap, appId);
                     return (
                       <section
                         key={messageKey}
@@ -1091,7 +1133,7 @@ export function HomeChatStage({
                           </span>
                           <div className="dm-work-main">
                             <strong className="dm-work-title">{appLabel}</strong>
-                            <span className="dm-work-sub">{isEnabledNow ? t("Connected") : t("Plugin connector is muted")}</span>
+                            {!isEnabledNow && device ? <span className="dm-work-sub">{t("Bots on This Device")}</span> : null}
                           </div>
                           {isEnabledNow ? (
                             <span className="dm-badge" data-tone="ok">
@@ -1099,42 +1141,37 @@ export function HomeChatStage({
                             </span>
                           ) : (
                             <div className="dm-acts">
-                              <button
-                                type="button"
-                                className="dm-pill-btn dm-pill-primary"
-                                disabled={snap.busy}
-                                onClick={() =>
-                                  void configure({
-                                    disabledPlugins: snap.disabledPlugins.filter((p) => p !== appId),
-                                  })
-                                }
-                              >
-                                {t("Enable")}
-                              </button>
-                              <button type="button" className="dm-pill-btn" onClick={() => uiActions.setConnectorsOpen(true)}>
-                                {t("Connect Apps")}
-                              </button>
+                              {device && available && !grantBot ? (
+                                <Button
+                                  variant="primary"
+                                  aria-label={t("Connect {app}", { app: appLabel })}
+                                  disabled={snap.busy || snap.cityClosed}
+                                  onClick={() =>
+                                    void configure({
+                                      disabledPlugins: snap.disabledPlugins.filter((p) => p !== appId),
+                                    }).then((r) => {
+                                      if (!r.ok) toast(t(outcomeErrorMessage(r, "Couldn’t save Agent settings. Try again.")), true);
+                                    })
+                                  }
+                                >
+                                  {t("Connect")}
+                                </Button>
+                              ) : available ? (
+                                <Button variant="ghost" onClick={() => uiActions.setConnectorsOpen(true)}>
+                                  {t("Connect Apps")}
+                                </Button>
+                              ) : (
+                                <span className="dm-badge" data-tone="warn">
+                                  {t("Unavailable")}
+                                </span>
+                              )}
                             </div>
                           )}
                         </div>
                       </section>
                     );
                   }
-                  return (
-                    <section key={messageKey} className="dm-control-card" data-control="permission" data-committed="true">
-                      <div className="dm-control-row">
-                        <div className="dm-work-main">
-                          <strong className="dm-work-title" dir="auto">
-                            {turn.title || actionName(turn.tool ?? "", t)}
-                          </strong>
-                          {turn.summary ? <span className="dm-work-sub">{turn.summary}</span> : null}
-                        </div>
-                        <span className="dm-badge" data-tone={turn.status === "approved" ? "ok" : "warn"}>
-                          {turn.status === "approved" ? `✓ ${t("Approved")}` : t("Denied")}
-                        </span>
-                      </div>
-                    </section>
-                  );
+                  return <ActionReceipt key={messageKey} turn={turn} city={snap.city} cityName={cityName} t={t} />;
                 }
 
                 if (turn.kind === "routine_card") {
@@ -1271,7 +1308,6 @@ export function HomeChatStage({
                           cityClosed={snap.cityClosed}
                           busy={snap.busy}
                           runAction={runAction}
-                          toast={toast}
                           t={t}
                         />
                       );
@@ -1337,7 +1373,19 @@ export function HomeChatStage({
                 ))}
               {progress}
 
-              {question ? (
+              {inputs ? (
+                <AccessCard
+                  key={inputs.callId}
+                  ready={false}
+                  items={inputs}
+                  snap={snap}
+                  configure={configure}
+                  answer={answer}
+                  attach={() => fileInput.current?.click()}
+                  reload={() => onOpenHandoff({ job: inputs.job, bot: activeForCurrentBot.bot })}
+                  t={t}
+                />
+              ) : question ? (
                 <section className="dm-prompt-card" aria-label={t("Needs Your Input")}>
                   <div className="dm-question-head">
                     <h3 className="dm-prompt-title" dir="auto">
@@ -1382,51 +1430,29 @@ export function HomeChatStage({
               !question &&
               activeForCurrentBot.pending &&
               pendingTool !== "ask_owner" ? (
-                <section className="dm-action-box" data-control="permission" aria-label={memory?.title ?? t("Needs Your Input")}>
-                  <div className="dm-action-head">
-                    <h3 className="dm-action-title">{memory?.title ?? t("Needs Your Input")}</h3>
-                    <span className="dm-badge">{memory?.badge ?? actionName(pendingTool ?? "", t)}</span>
-                  </div>
-                  {publishes ? (
-                    <details>
-                      <summary>{t("Destination")}</summary>
-                      <span dir="auto">{snap.city}</span>
-                    </details>
-                  ) : null}
+                <ActionCard
+                  tool={activeForCurrentBot.pending.tool}
+                  title={memory?.title}
+                  badge={memory?.badge ?? t("Needs Your Input")}
+                  city={snap.city}
+                  cityName={cityName}
+                  t={t}
+                >
                   {review ?? <p role="alert">{t("This action couldn’t be displayed. Ask the Bot to prepare it again.")}</p>}
                   <div className="dm-acts">
                     <Button
                       type="button"
                       variant={memory?.remove ? "danger" : "primary"}
                       disabled={snap.busy || snap.mode !== "agent" || !review}
-                      onClick={() =>
-                        void answer({
-                          job: activeForCurrentBot.job,
-                          callId: activeForCurrentBot.pending?.callId ?? "",
-                          choice: "",
-                          allow: true,
-                        })
-                      }
+                      onClick={() => void decide(true)}
                     >
                       {isMemory ? (memory?.remove ? t("Remove") : t("Save")) : t("Approve")}
                     </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      disabled={snap.busy || snap.mode !== "agent"}
-                      onClick={() =>
-                        void answer({
-                          job: activeForCurrentBot.job,
-                          callId: activeForCurrentBot.pending?.callId ?? "",
-                          choice: "",
-                          allow: false,
-                        })
-                      }
-                    >
+                    <Button type="button" variant="ghost" disabled={snap.busy || snap.mode !== "agent"} onClick={() => void decide(false)}>
                       {isMemory ? t("Cancel") : t("Deny")}
                     </Button>
                   </div>
-                </section>
+                </ActionCard>
               ) : null}
             </>
           )}
@@ -1464,6 +1490,7 @@ export function HomeChatStage({
       ) : null}
       {!snap.cityClosed ? (
         <HomeComposer
+          chatFileInput={fileInput}
           attachmentInput={attachmentInput}
           toggleDrafts={toggleDrafts}
           gardenDraft={gardenDraft}

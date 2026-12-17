@@ -1527,7 +1527,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             type: "object",
             required: ["app", "command", "args"],
             properties: {
-              id: { type: "string", description: "Optional stable identifier for this action item." },
+              id: { type: "string", description: "Optional stable identifier, unique within the batch. Defaults to act_1, act_2, etc." },
               app: { type: "string", description: "Target granted plugin identifier." },
               command: { type: "string", description: "Command name defined by the target plugin." },
               label: { type: "string", description: "Optional short UI label for this action." },
@@ -1551,6 +1551,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         ctx.allowedPlugins !== undefined
           ? new Set(ctx.allowedPlugins.map((p) => p.trim().toLowerCase()).filter((p) => p !== ""))
           : undefined;
+      const actionIds = new Set<string>();
       const normalizedActions: Array<{
         readonly id: string;
         readonly app: string;
@@ -1586,6 +1587,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           argsObj = parsed;
         }
         const id = typeof item.id === "string" && item.id.trim() !== "" ? item.id.trim() : `act_${i + 1}`;
+        if (actionIds.has(id)) throw new Error(`actions[${i}].id must be unique within the batch`);
+        actionIds.add(id);
         const label = typeof item.label === "string" && item.label.trim() !== "" ? item.label.trim() : undefined;
         normalizedActions.push({
           id,

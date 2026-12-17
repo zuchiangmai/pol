@@ -66,6 +66,37 @@ test("reading again reads this device alone, and a board that did not change is 
   expect(refresh).not.toHaveBeenCalled();
 });
 
+test("city publications and other coordinators’ notices are readable but never withdrawable as my own", async () => {
+  const city = "did:zu:city";
+  const me = "did:zu:ada";
+  const other = "did:zu:sam";
+  const device = start(bulletin, { city, me, roles: ["coordinator"], now: NOW });
+  device.office("coordinator", [other]);
+  const model = device.model<BulletinModel>("bulletin");
+  const record = { type: "notice/post", key: "workshop", to: city };
+  const via = { agent: "did:key:assistant", job: "publish" };
+  device.seed(city, { ...record, at: NOW - 5, body: { text: "City publication", via } });
+  device.seed("did:zu:visitor", { ...record, at: NOW - 4, body: { text: "Imitation", via } });
+  device.seed(other, { ...record, at: NOW - 3, body: { text: "Other notice" } });
+  device.seed(me, { ...record, at: NOW - 2, body: { text: "My notice" } });
+  device.seed(city, { ...record, key: "reading", at: NOW - 1, body: { text: "Unlinked reading", v02: { by: "old" } } });
+  await device.settle();
+
+  const listed = await model.commands.list.run({});
+  if (!listed.ok) throw new Error("Missing board");
+  expect(listed.data.notices.map((notice) => notice.text)).toEqual(["My notice", "Other notice", "City publication"]);
+  for (const item of listed.data.notices.filter((notice) => notice.by !== me)) {
+    for (const id of [item.id, item.code]) {
+      expect(await model.commands.takeDown.run({ id })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    }
+  }
+  expect((await model.commands.takeDown.run({ id: record.key })).ok).toBe(false);
+  expect(device.records("notice/post")).toHaveLength(5);
+  expect((await model.commands.takeDown.run({ id: `${me}~workshop` })).ok).toBe(true);
+  expect(model.sources.board.getSnapshot().notices.map((n) => n.body.text)).toEqual(["Other notice", "City publication"]);
+  device.dispose();
+});
+
 test("a coordinator posts the text alone and takes it down by short code or id; a resident gets forbidden", async () => {
   const device = start(bulletin, { me: "did:zu:ada", roles: ["coordinator"], now: NOW });
   const model = device.model<BulletinModel>("bulletin");

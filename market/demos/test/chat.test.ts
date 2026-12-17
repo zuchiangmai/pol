@@ -168,3 +168,105 @@ test("a declined memory change keeps its status without repeating private text o
   const { turns } = projectChat({ ...task, events }, []);
   expect(turns.at(-1)).toMatchObject({ kind: "permission_card", status: "denied", summary: "", title: "" });
 });
+
+test("a verified connection shares one receipt with its tool result and never mistakes an ordinary reply for access", () => {
+  const task = chat("access", 1, true);
+  const tool = "ask_owner";
+  const signalCallId = "connect";
+  const input = { prompt: "Connect apps", options: [], waitForApps: ["archive", "post"] };
+  const ready = { apps: input.waitForApps, files: [] };
+  const ask = (callId: string, answer: string, extra: object = {}) => [
+    message(2, 2, "tool_call", { tool, callId: signalCallId, input }),
+    message(3, 3, "approval_req", { tool, callId, signalCallId, question: { callId, prompt: input.prompt }, input: JSON.stringify(input) }),
+    message(4, 4, "approval_res", { tool, callId, allow: true, answer, ...extra }),
+    message(5, 5, "tool_result", { tool, callId: signalCallId, result: { answered: true, answer } }),
+  ];
+  const events = [
+    ...task.events.slice(0, 1),
+    ...ask("inputs-1", "Connected apps: archive, post. No action was approved."),
+    ...ask("inputs-2", "Use the local file instead"),
+    ...ask("inputs-3", "Access restored", { ready }),
+  ];
+  expect(projectChat({ ...task, events }, []).turns).toMatchObject([
+    { kind: "user" },
+    { kind: "ask_card", callId: "inputs-1", ready },
+    { kind: "ask_card", callId: "inputs-2", answer: "Use the local file instead" },
+    { kind: "ask_card", callId: "inputs-3", ready },
+  ]);
+  expect(projectChat({ ...task, events }, []).turns[2]).not.toHaveProperty("ready");
+  const blocked = (app: string) =>
+    message(1, 1, "tool_result", {
+      callId: app,
+      tool: "propose_actions",
+      result: { error: `plugin ${app} is not granted to this Demos bot` },
+    });
+  const mixed = [...events.slice(0, 1), blocked("archive"), blocked("spaces"), ...events.slice(1)];
+  const connectors = projectChat({ ...task, events: mixed }, []).rows.filter(({ turn }) => turn.kind === "permission_card");
+  expect(connectors.map((row) => row.turn)).toMatchObject([{ app: "spaces" }]);
+});
+
+test("only a confirmed city write replaces its approval with a published receipt", () => {
+  const task = chat("publish", 1, true);
+  const call = { tool: "publish_city_notice", callId: "notice" };
+  const input = { title: "Meeting", text: "Meet at noon." };
+  const record = { type: "notice/post", key: "meeting" };
+  const events = [
+    ...task.events.slice(0, 1),
+    message(2, 2, "tool_call", { ...call, input }),
+    message(3, 3, "approval_res", { ...call, allow: true }),
+  ];
+  const approved = projectChat({ ...task, state: "running", events }, []).turns;
+  expect(approved.at(-1)).toMatchObject({ kind: "permission_card", status: "approved" });
+  expect(approved.at(-1)).not.toHaveProperty("record");
+  const text = "Published.";
+  const written = [
+    ...events,
+    message(4, 4, "tool_result", { ...call, result: { published: true, ...record, cid: "record" } }),
+    message(5, 5, "tool_result", { ...call, isError: true, result: { error: "Tool was aborted" } }),
+    message(6, 6, "assistant", { text, verified: true }),
+    message(7, 7, "done", { verified: true }),
+  ];
+  expect(projectChat({ ...task, events: written, text }, []).turns).toMatchObject([
+    { kind: "user" },
+    { kind: "permission_card", status: "published", title: input.title, summary: input.text, record },
+  ]);
+});
+
+test("a refused publication has no contradictory warning and never masks an actual failure", () => {
+  const task = chat("publish", 1, true);
+  const call = { tool: "publish_city_archive", callId: "archive" };
+  const stopReason = "Publication was not confirmed. Check the destination before trying again.";
+  const project = (allow: boolean, reason = stopReason) => {
+    const events = [
+      ...task.events.slice(0, 1),
+      message(2, 2, "tool_call", { ...call, input: { title: "Meeting", desc: "Agenda" } }),
+      message(3, 3, "approval_res", { ...call, allow }),
+      message(4, 4, "tool_result", { ...call, result: { published: false, denied: true } }),
+      message(5, 5, "stopped", { reason }),
+    ];
+    return projectChat({ ...task, state: "stopped", events, stopReason: reason }, []).turns;
+  };
+  expect(project(false)).toMatchObject([{ kind: "user" }, { kind: "permission_card", status: "denied", summary: "Agenda" }]);
+  expect(project(false, "Publication declined.")).toMatchObject(project(false));
+  expect(project(true)).toMatchObject([{ kind: "user" }, { kind: "permission_card", status: "unconfirmed" }, { kind: "status" }]);
+  expect(project(false, "Task interrupted").at(-1)).toMatchObject({ kind: "status", message: "Task interrupted" });
+});
+
+test("a completed memory edit only exposes its result and recall stays silent", () => {
+  const task = chat("memory", 1, true);
+  const events = [
+    ...task.events.slice(0, 1),
+    ...["recall", "save", "forget"].flatMap((action, index) => {
+      const call = { tool: "personal_memory", callId: action };
+      return [
+        message(2 + index * 2, 2, "tool_call", { ...call, input: { action, text: "Private note" } }),
+        message(3 + index * 2, 3, "tool_result", { ...call, result: { ok: true, action } }),
+      ];
+    }),
+  ];
+  expect(projectChat({ ...task, events }, []).turns).toMatchObject([
+    { kind: "user" },
+    { kind: "permission_card", status: "saved", summary: "", title: "" },
+    { kind: "permission_card", status: "removed", summary: "", title: "" },
+  ]);
+});

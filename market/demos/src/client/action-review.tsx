@@ -1,5 +1,8 @@
+import { recapSlidesHref } from "@pol/app-kit";
+import { ButtonLink } from "@pol/ui-kit/button";
 import type { ReactNode } from "react";
 import { isPlainRecord } from "../model.ts";
+import type { DemosHomeTurn } from "../turns.ts";
 import type { DemosTranslator } from "./shared.ts";
 
 function readableName(key: string): string {
@@ -12,6 +15,8 @@ function readableName(key: string): string {
 
 export function actionName(tool: string, t: DemosTranslator): string {
   switch (tool) {
+    case "book":
+      return t("Book");
     case "publish_city_notice":
       return t("Post to Notices");
     case "publish_city_archive":
@@ -30,6 +35,92 @@ export function actionName(tool: string, t: DemosTranslator): string {
     default:
       return readableName(tool) || t("Review this action");
   }
+}
+
+interface ActionContext {
+  readonly city: string | null;
+  readonly cityName: string;
+  readonly t: DemosTranslator;
+}
+
+export function ActionCard({
+  tool,
+  title,
+  badge,
+  tone,
+  city,
+  cityName,
+  t,
+  children,
+}: ActionContext & {
+  readonly tool: string;
+  readonly title?: string | undefined;
+  readonly badge: string;
+  readonly tone?: "ok" | "warn";
+  readonly children: ReactNode;
+}): ReactNode {
+  const heading = title ?? actionName(tool, t);
+  const publishes = tool === "publish_city_notice" || tool === "publish_city_archive";
+  return (
+    <section className="dm-action-box" data-control="permission" data-committed={!!tone} aria-label={heading}>
+      <div className="dm-action-head">
+        <h3 className="dm-action-title">{heading}</h3>
+        <span className="dm-badge" data-tone={tone} role={tone ? "status" : undefined}>
+          {badge}
+        </span>
+      </div>
+      {publishes && city ? (
+        <dl className="dm-review-fields">
+          <div>
+            <dt>{t("Destination")}</dt>
+            <dd dir="auto" title={city}>
+              {cityName || city}
+            </dd>
+          </div>
+        </dl>
+      ) : null}
+      {children}
+    </section>
+  );
+}
+
+type Permission = Extract<DemosHomeTurn, { kind: "permission_card" }>;
+
+function actionStatus(status: Permission["status"], t: DemosTranslator): { badge: string; tone: "ok" | "warn" } {
+  switch (status) {
+    case "published":
+      return { badge: t("Published"), tone: "ok" };
+    case "approved":
+      return { badge: t("Approved"), tone: "ok" };
+    case "saved":
+      return { badge: t("Saved"), tone: "ok" };
+    case "removed":
+      return { badge: t("Removed"), tone: "ok" };
+    case "denied":
+      return { badge: t("Denied"), tone: "warn" };
+    default:
+      return { badge: t("Not Confirmed"), tone: "warn" };
+  }
+}
+
+export function ActionReceipt({ turn, city, cityName, t }: ActionContext & { readonly turn: Permission }): ReactNode {
+  const { status, record, tool } = turn;
+  const ref = status === "published" && city && record?.key ? `${city}~${record.key}` : undefined;
+  const notice = tool === "publish_city_notice" && record?.type === "notice/post";
+  const archive = tool === "publish_city_archive" && record?.type === "arc/item";
+  const fields = { ...(turn.title ? { title: turn.title } : {}), ...(turn.summary ? { text: turn.summary } : {}) };
+  return (
+    <ActionCard tool={tool ?? ""} city={city} cityName={cityName} t={t} {...actionStatus(status, t)}>
+      {turn.title || turn.summary ? <ReviewValue value={fields} t={t} /> : null}
+      {ref && (notice || archive) ? (
+        <div className="dm-acts">
+          <ButtonLink href={notice ? `/bulletin?notice=${encodeURIComponent(ref)}` : recapSlidesHref(ref)}>
+            {notice ? t("Open Notice") : t("Open Archive")}
+          </ButtonLink>
+        </div>
+      ) : null}
+    </ActionCard>
+  );
 }
 
 export function fieldNameOf(key: string, t: DemosTranslator): string {

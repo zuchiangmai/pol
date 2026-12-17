@@ -331,6 +331,42 @@ test("connecting the last requested app resumes just the matching private questi
   }
 });
 
+test("inline connections only change the scope shown on the current request", async () => {
+  let connected = false;
+  const { device, commands, state } = await session(async (method) => {
+    if (method === "approve") {
+      connected = true;
+      return { job: "chat", state: "running" };
+    }
+    if (method !== "get") return {};
+    if (connected) return finished("chat", "pol");
+    return {
+      ...finished("chat", "pol"),
+      state: "waiting_approval",
+      pending: { tool: "ask_owner", callId: "inputs-apps", input: JSON.stringify({ waitForApps: ["archive", "post", "unknown"] }) },
+    };
+  });
+  try {
+    await commands.configure.run({ disabledPlugins: ["post", "spaces"] });
+    await commands.saveBot.run({ id: "pol", name: "Pol", plugins: ["events", "post"] });
+    await commands.open.run({ job: "chat" });
+    const connect = (app: string, device: boolean, callId = "inputs-apps") =>
+      commands.configure.run({ connectApp: { job: "chat", callId, app, device } });
+    expect((await connect("unknown", false)).ok).toBe(false);
+    expect((await connect("spaces", true)).ok).toBe(false);
+    expect((await connect("post", false)).ok).toBe(false);
+    expect((await connect("archive", false, "inputs-stale")).ok).toBe(false);
+    expect(state().activeBot.plugins).toEqual(["events", "post"]);
+    expect((await connect("archive", false)).ok).toBe(true);
+    expect(state().activeBot.plugins).toEqual(["events", "post", "archive"]);
+    expect((await connect("post", true)).ok).toBe(true);
+    expect(state().disabledPlugins).toEqual(["spaces"]);
+    expect(connected).toBe(false);
+  } finally {
+    device.dispose();
+  }
+});
+
 test("a restored writing task without a checkpoint never redirects attachments into a pending home session", async () => {
   const writing = {
     ...finished("article", "pol"),
@@ -894,3 +930,55 @@ test("grouping and choosing the main Bot sync only the private roster and never 
     device.dispose();
   }
 });
+
+test.each(["approved", "denied", "opposite", "stale", "foreign", "pending", "unknown"])(
+  "a lost approval reply is checked without replay: %s",
+  async (scenario) => {
+    const job = "notice";
+    const tool = "publish_city_notice";
+    const callId = "publish";
+    const allow = scenario !== "denied";
+    const pending = { tool, callId, input: JSON.stringify({ text: "Workshop" }) };
+    const receipt = {
+      seq: scenario === "stale" ? 1 : 3,
+      at: 603,
+      kind: "approval_res",
+      data: JSON.stringify({
+        tool,
+        callId,
+        allow: scenario === "opposite" ? !allow : allow,
+        approver: scenario === "foreign" ? "did:zu:other" : ME,
+      }),
+    };
+    const request = { seq: 2, at: 602, kind: "approval_req", data: JSON.stringify(pending) };
+    let sent = 0;
+    let reads = 0;
+    const { device, state, commands } = await session(async (method) => {
+      if (method === "approve") {
+        sent++;
+        throw new Error("Reply lost");
+      }
+      if (method !== "get") return {};
+      const base = finished(job, "pol");
+      if (!sent || scenario === "pending") return { ...base, state: "waiting_approval", pending, events: [request] };
+      if (scenario === "unknown") throw new Error("Offline");
+      if (scenario === "approved" && !reads++) return { ...base, state: "running", events: [request, receipt] };
+      return { ...base, state: allow ? "done" : "stopped", events: [request, receipt] };
+    });
+    try {
+      expect((await commands.open.run({ job })).ok).toBe(true);
+      const result = await commands.answer.run({ job, callId, allow });
+      const confirmed = scenario === "approved" || scenario === "denied";
+      expect(result.ok).toBe(confirmed);
+      if (confirmed) {
+        await vi.waitFor(() => expect(state().active?.state).toBe(allow ? "done" : "stopped"));
+        expect(state().active?.pending).toBeUndefined();
+        expect(state().error).toBeUndefined();
+      }
+      if (!confirmed) expect(state().active?.pending?.callId).toBe(callId);
+      expect(sent).toBe(1);
+    } finally {
+      device.dispose();
+    }
+  },
+);

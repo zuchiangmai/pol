@@ -27,7 +27,7 @@ import {
   isAgentStateUnconfigured,
   signInRequiredOutcome,
 } from "./bus.ts";
-import { inChat, selectedDraft } from "./chat.ts";
+import { appAccess, directChat, inChat, pendingInputs, selectedDraft } from "./chat.ts";
 import {
   type ConfigureInput,
   type DispatchOptions,
@@ -1622,18 +1622,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     };
   };
 
-  const directChat = (task: DemosTaskDetail) => {
-    if (inChat(task) === false) return false;
-    const origin = task.events.find((event) => !["user", "steer", "checkpoint"].includes(event.kind));
-    if (origin?.kind === "routine") return false;
-    if (origin?.kind === "handoff") {
-      const data = parseEventJson(origin.data);
-      if (!data?.phase && !data?.toJob) return false;
-    }
-    if (!hasOpenTask(task.state)) return true;
-    const last = task.events.findLast((event) => ["done", "stopped", "error"].includes(event.kind));
-    return !task.events.some((event) => event.kind === "routine" && event.seq > (last?.seq ?? 0));
-  };
   const separateAccess = (task: DemosTaskDetail) => {
     const known = jobGrants.get(task.job);
     const bot = state.getSnapshot().bots.find((b) => b.id === task.bot);
@@ -1686,38 +1674,31 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const wakingConnections = new Set<string>();
   const resumeConnectedTask = async (task: DemosTaskDetail) => {
     const agent = ctx["svc.agent"];
-    const pending = task.pending;
-    if (!agent || pending?.tool !== "ask_owner" || !pending.callId.startsWith("inputs-") || wakingConnections.has(pending.callId)) return;
-    const args = parseEventJson(pending.input);
-    const apps = args?.waitForApps;
-    const files = args?.waitForFiles ?? [];
-    const uploads = isPlainRecord(args?.uploads) ? Object.values(args.uploads) : [];
-    if (
-      !Array.isArray(apps) ||
-      !Array.isArray(files) ||
-      !(apps.length || files.length) ||
-      !files.every((name) => uploads.includes(name)) ||
-      !directChat(task) ||
-      !canContinueTask(task)
-    )
-      return;
-    const connected = (plugins: readonly string[]) => apps.every((app) => typeof app === "string" && plugins.includes(app));
-    if (!connected(currentGrants(task.bot)?.plugins ?? [])) return;
-    wakingConnections.add(pending.callId);
-    try {
-      const access = await chatAccess(task);
+    const pending = pendingInputs(task);
+    if (!agent || !pending?.files.every((file) => pending.uploads.includes(file)) || !canContinueTask(task)) return;
+    const revision = revisionId;
+    const key = JSON.stringify([revision, task.job, pending.callId]);
+    const connected = (plugins: readonly string[]) => pending.apps.every((app) => plugins.includes(app));
+    if (wakingConnections.has(key) || !connected(currentGrants(task.bot)?.plugins ?? [])) return;
+    const current = () => {
       const latest = localState.getSnapshot().byJob.get(task.job);
-      if (
-        !access?.direct ||
-        !access.current() ||
-        !connected(access.plugins) ||
-        separateAccess(task) ||
-        latest?.state !== "waiting_approval" ||
-        latest.pending?.callId !== pending.callId ||
-        latest.pending.tool !== "ask_owner"
-      )
-        return;
-      await agent.call("approve", {
+      return !disposed &&
+        revisionId === revision &&
+        latest?.state === "waiting_approval" &&
+        latest.pending?.callId === pending.callId &&
+        latest.pending.tool === "ask_owner" &&
+        latest.bot === task.bot &&
+        latest.owner === task.owner
+        ? latest
+        : undefined;
+    };
+    wakingConnections.add(key);
+    try {
+      if (task.accessError && current() === task) await upsertTask({ ...task, accessError: false }, false);
+      const access = await chatAccess(task);
+      if (!current()) return;
+      if (!access?.direct || !access.current() || !connected(access.plugins) || separateAccess(task)) throw new Error("Access changed");
+      const result = await agent.call("approve", {
         ...access.fields,
         job: task.job,
         callId: pending.callId,
@@ -1725,11 +1706,16 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         input: JSON.stringify({ accessReady: true }),
       });
       access.remember();
-      if (access.current()) followJob(task.job);
+      const latest = current();
+      if (!latest) return;
+      const { pending: _pending, question: _question, accessError: _error, ...cleared } = latest;
+      await upsertTask({ ...cleared, state: result.state, updatedAt: ctx.clock.now() });
+      if (revision === revisionId) followJob(task.job);
     } catch {
-      return;
+      const latest = current();
+      if (latest) await upsertTask({ ...latest, accessError: true }, false);
     } finally {
-      wakingConnections.delete(pending.callId);
+      wakingConnections.delete(key);
     }
   };
 
@@ -2251,11 +2237,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
     }
 
+    let submitted: Awaited<ReturnType<typeof chatAccess>>;
     updateLocal({ busy: true, clearError: true });
     try {
       const access = input.skip ? undefined : await chatAccess(target);
       if (!input.skip && (!access?.current() || separateAccess(target) || (allow && !isQuestion && grantsNarrowed(target))))
         return changedGrants();
+      if (!isQuestion && overrideInput === undefined) submitted = access;
       const res = await agent.call("approve", {
         ...access?.fields,
         job: target.job,
@@ -2286,10 +2274,38 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         };
         await upsertTask(cleared, true);
         refreshOrigin(cleared);
-        if (!input.skip) void watch(target.job, lastPositiveSeq(target.events));
+        if (!input.skip || pendingInputs(target)) void watch(target.job, lastPositiveSeq(target.events));
       }
       return { ok: true, data: { job: target.job, callId, allow, state: res.state } };
     } catch (err) {
+      if (submitted?.current() && resolveTargetTask(target.job) === target) {
+        const after = lastPositiveSeq(target.events);
+        const remote = await agent.call("get", { job: target.job, after }).catch(() => undefined);
+        if (
+          remote?.job === target.job &&
+          remote.owner === auth.me &&
+          remote.bot === target.bot &&
+          submitted.current() &&
+          resolveTargetTask(target.job) === target
+        ) {
+          const event = remote.events.find(
+            (item) => Number(item.seq) > after && (item.kind === "approval_res" || item.kind === "approval_req"),
+          );
+          const receipt = event?.kind === "approval_res" ? parseEventJson(event.data) : undefined;
+          if (
+            receipt?.callId === callId &&
+            receipt.tool === target.pending?.tool &&
+            receipt.approver === auth.me &&
+            receipt.allow === allow
+          ) {
+            submitted.remember();
+            const latest = await applyRemoteSnapshot(target.job, remote, true);
+            refreshOrigin(latest);
+            if (needsWatch(latest)) followJob(target.job);
+            return { ok: true, data: { job: target.job, callId, allow, state: latest.state } };
+          }
+        }
+      }
       const msg =
         target.pending?.tool === "personal_memory"
           ? "Couldn’t confirm the change. If this request is still pending, cancel it and check Memories."
@@ -3043,6 +3059,45 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const targetScope = "self";
     const expectedOwner = auth.me;
     const snap = state.getSnapshot();
+    if (input.connectApp) {
+      const { job, callId, app, device } = input.connectApp;
+      const request = pendingInputs(snap.active);
+      if (
+        !request ||
+        request.job !== job ||
+        request.callId !== callId ||
+        !request.apps.includes(app) ||
+        snap.active?.bot !== snap.activeBot.id ||
+        snap.active.owner !== auth.me ||
+        snap.busy ||
+        auth.closed ||
+        !canContinueTask(snap.active)
+      )
+        return changedTask();
+      const access = appAccess(snap, app);
+      if (!access.available || access.device !== device || access.connected) return changedGrants();
+      const revision = revisionId;
+      const bot = snap.activeBot;
+      if (access.grantBot) {
+        if (bot.plugins.length >= 32) return changedGrants();
+        const saved = await saveBot({ id: bot.id, name: bot.name, plugins: [...bot.plugins, app] });
+        if (!saved.ok) return saved;
+      }
+      if (device) {
+        const latest = state.getSnapshot();
+        if (
+          disposed ||
+          revisionId !== revision ||
+          latest.activeBot.id !== bot.id ||
+          latest.active?.job !== job ||
+          latest.active.pending?.callId !== callId ||
+          latest.cityClosed
+        )
+          return changedTask();
+        return configure({ disabledPlugins: latest.disabledPlugins.filter((id) => id !== app) });
+      }
+      return { ok: true, data: { activeBot: bot.id, scope: targetScope, webEnabled: snap.webEnabled } };
+    }
     let nextBot: DemosBot | undefined;
     let nextActiveJobId: string | undefined;
     let shouldClearActive = input.clearActive === true;

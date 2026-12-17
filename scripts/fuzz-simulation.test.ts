@@ -291,23 +291,25 @@ class TakeDownCommand implements fc.AsyncCommand<SyncModelState, RealBulletinSut
     const snapBefore = r.model.sources.board.getSnapshot();
     const target = snapBefore.notices[this.pickIdx % Math.max(1, snapBefore.notices.length)];
     const targetId = target?.id ?? "nonexistent-id";
-    if (!m.isCoordinator) {
-      expect(await r.model.commands.takeDown.run({ id: targetId })).toMatchObject({ ok: false, error: { code: "forbidden" } });
-      return;
-    }
-    if (!target) {
-      expect(await r.model.commands.takeDown.run({ id: targetId })).toMatchObject({ ok: false, error: { code: "not_found" } });
-      return;
-    }
+    const expected = m.notices.get(targetId);
+    const history = () => r.device.ctx.store.query({ to: CITY, type: "notice/post", all: true });
+    const before = await history();
     const out = await r.model.commands.takeDown.run({ id: targetId });
     await r.device.settle();
-    expect(out.ok).toBe(true);
-    if (target.by === m.actorDid) {
-      m.notices.delete(target.id);
+    const notices = r.model.sources.board.getSnapshot().notices;
+    if (!m.isCoordinator || !expected || expected.by !== m.actorDid) {
+      const code = m.isCoordinator && !expected ? "not_found" : "forbidden";
+      expect(out).toMatchObject({ ok: false, error: { code } });
+      expect(notices).toEqual(snapBefore.notices);
+      expect(await history()).toEqual(before);
     } else {
-      expect(r.model.sources.board.getSnapshot().notices.some((n) => n.id === target.id)).toBe(true);
+      expect(out).toMatchObject({ ok: true, data: { id: targetId, removed: true } });
+      m.notices.delete(targetId);
+      expect(notices).toEqual(snapBefore.notices.filter((notice) => notice.id !== targetId));
+      expect(await history()).toHaveLength(before.length + 1);
     }
-    expect(r.model.sources.board.getSnapshot().notices.length).toBe(m.notices.size);
+    expect(notices).toHaveLength(m.notices.size);
+    for (const n of notices) expect(m.notices.get(n.id)).toEqual({ by: n.by, text: n.body.text, pending: n.pending });
   }
   toString(): string {
     return `takeDown(${this.pickIdx})`;
@@ -369,7 +371,20 @@ describe("model-based offline/online sync & authority state-machine simulation (
           expect(device.allShown()).toHaveLength(0);
         }
       }),
-      { numRuns: 35 },
+      {
+        numRuns: 36,
+        examples: [
+          [
+            [
+              new PostNoticeCommand("Water maintenance at 18:00"),
+              new SwitchActorCommand(1),
+              new TakeDownCommand(0),
+              new SwitchActorCommand(0),
+              new TakeDownCommand(0),
+            ],
+          ],
+        ],
+      },
     );
   });
 });

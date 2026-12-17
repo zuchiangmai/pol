@@ -28,6 +28,7 @@ afterEach(async () => {
 
 const DAY = Date.UTC(2026, 10, 18);
 const BOARD: Board = {
+  me: "did:zu:ada",
   city: { id: "did:zu:city", name: "测试城" },
   can: true,
   residents: 3,

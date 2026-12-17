@@ -11,7 +11,7 @@ import {
   shortCodeOfId,
 } from "@pol/app-kit";
 import type { Board, BoardNotice } from "./model.ts";
-import { NOTICE_MAX } from "./model.ts";
+import { canWithdraw, NOTICE_MAX } from "./model.ts";
 
 export interface PostNoticeInput {
   readonly text: string;
@@ -21,7 +21,7 @@ export interface PostNoticeInput {
 
 export interface BulletinCommandOps {
   readBoard(): Promise<Board>;
-  canPost(): boolean;
+  canPost(author?: string): boolean;
   cityDid(): string;
   postNotice(input: PostNoticeInput): Promise<{ readonly id: string; readonly key: string; readonly text: string; readonly at: number }>;
   removeNotice(key: string): Promise<void>;
@@ -125,9 +125,12 @@ function keyOfNotice(notice: BoardNotice): string {
 function resolveNotice(target: string, active: readonly BoardNotice[], codes: ReadonlyMap<string, string>): BoardNotice | undefined {
   const trimmed = target.trim();
   if (trimmed === "") return undefined;
+  if (trimmed.includes("~")) return active.find((n) => n.id === trimmed);
+  const byKey = active.filter((n) => keyOfNotice(n) === trimmed);
+  if (byKey.length > 1) return;
   const bySlug = resolveRecordSlug(trimmed, active, (n) => n.id, undefined, codes);
-  if (bySlug) return bySlug;
-  return active.find((n) => keyOfNotice(n) === trimmed);
+  if (bySlug && byKey[0] && bySlug !== byKey[0]) return;
+  return bySlug ?? byKey[0];
 }
 
 const forbiddenCoordinator = () =>
@@ -306,7 +309,7 @@ export function bulletinCommands(ops: BulletinCommandOps) {
       },
     }),
     takeDown: cmd({
-      doc: "Withdraw an active notice by short code or full record ID (coordinators only).",
+      doc: "Withdraw your own active notice by short code or full record ID (coordinators only).",
       effect: "write",
       args: s.object({
         id: s.doc(s.text(256), "Notice short code, record key, or full did~key ID"),
@@ -329,6 +332,9 @@ export function bulletinCommands(ops: BulletinCommandOps) {
         const target = resolveNotice(id, active, codes);
         if (!target) {
           return refused("not_found", "Notice not found.", "id", "Run bulletin.list to inspect active notice codes and IDs.");
+        }
+        if (!canWithdraw(snap, target) || !ops.canPost(target.by)) {
+          return refused("forbidden", "You can only withdraw your own notices.", "id", "Choose a notice you posted.");
         }
         const code = codes.get(target.id) ?? shortCodeOfId(target.id, codes);
         await ops.removeNotice(keyOfNotice(target));

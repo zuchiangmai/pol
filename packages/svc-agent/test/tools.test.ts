@@ -1367,6 +1367,26 @@ test("pi-models and pi-durable accept pol-* host plugin tools by both canonical 
   }
 });
 
+test("propose_actions rejects duplicate IDs after trimming and assigning defaults before saving any action", async () => {
+  const tool = createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000 }).find((t) => t.name === "propose_actions");
+  if (!tool) throw new Error("Missing propose_actions");
+  const save = vi.fn();
+  const propose = (...ids: (string | undefined)[]) =>
+    tool.execute(
+      {
+        title: "Book rooms",
+        actions: ids.map((id, i) => ({ id, app: "spaces", command: "book", args: { room: i } })),
+      },
+      { jobId: "draft", city: CITY, asker: ALICE, signal: new AbortController().signal, onDeliverableAdded: save },
+    );
+  await expect(propose("room", " room ")).rejects.toThrow(/unique/i);
+  await expect(propose(undefined, "act_1")).rejects.toThrow(/unique/i);
+  await expect(propose("act_2", " ")).rejects.toThrow(/unique/i);
+  expect(save).not.toHaveBeenCalled();
+  await expect(propose(undefined, undefined)).resolves.toMatchObject({ ok: true });
+  expect(save).toHaveBeenCalledTimes(1);
+});
+
 function archiveDraftTool() {
   const tools = new ToolRegistry(createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000 }));
   const tool = tools.get("deliver_draft");

@@ -110,6 +110,7 @@ export const eventReminderSettings = s.object(eventReminderFields);
 export type EventReminderSettings = Infer<typeof eventReminderSettings>;
 
 export interface ConfigureInput {
+  readonly connectApp?: { readonly job: string; readonly callId: string; readonly app: string; readonly device: boolean };
   readonly eventReminders?: EventReminderSettings & { readonly city: string; readonly me: string };
   readonly bot?: string;
   readonly scope?: RequestedScope;
@@ -1708,6 +1709,12 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Default task scope")),
         webEnabled: s.optional(s.doc(s.boolean(), "Enable or disable public web search capability")),
         disabledPlugins: s.optional(s.doc(s.array(s.string(64), 32), "Apps disabled for your Bots on this device")),
+        connectApp: s.optional(
+          s.doc(
+            s.object({ job: s.string(120), callId: s.string(256), app: s.string(64), device: s.boolean() }),
+            "Connect a requested app in the active chat. Set device only to enable a disabled app for Bots on this device.",
+          ),
+        ),
         pinnedBots: s.optional(s.doc(s.array(s.string(64), 64), "Pinned Bot identifiers in the left sidebar")),
         hiddenBots: s.optional(s.doc(s.array(s.string(64), 64), "Hidden Bot identifiers in the left sidebar")),
         unreadBots: s.optional(s.doc(s.array(s.string(64), 64), "Manually unread Bot identifiers in the left sidebar")),

@@ -1284,6 +1284,20 @@ describe("Personal assistant execution, large binary attachments, and local sign
                   }),
                   createdAt: NOW,
                 },
+                {
+                  id: "ambiguous",
+                  kind: "plugin_actions",
+                  title: "Book rooms",
+                  summary: "",
+                  body: JSON.stringify({
+                    actions: [
+                      { app: "spaces", command: "book", args: { room: "Garden Hall" } },
+                      { id: " ambiguous-act-0 ", app: "spaces", command: "book", args: { room: "Library" } },
+                      { id: "other", app: "spaces", command: "book", args: { room: "Studio" } },
+                    ],
+                  }),
+                  createdAt: NOW,
+                },
               ],
               events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Book a room from notes"}' }],
             };
@@ -1390,6 +1404,13 @@ describe("Personal assistant execution, large binary attachments, and local sign
       argsJson: JSON.stringify({ room: "Garden Hall", hours: 2 }),
     };
     const run = coordModel.commands.runAction.run;
+    for (const actionId of ["ambiguous-act-0", "other"]) {
+      expect(await run({ ...proposal, deliverableId: "ambiguous", actionId })).toMatchObject({
+        ok: false,
+        error: { code: "conflict" },
+      });
+    }
+    expect(invoked).toHaveLength(1);
     expect((await run(proposal)).ok).toBe(true);
     expect((await run(proposal)).ok).toBe(true);
     expect(invoked).toHaveLength(2);

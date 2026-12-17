@@ -1,8 +1,18 @@
 import { automaticArticle, recapSource } from "@pol/app-kit";
+import { hasOpenTask } from "./bots.ts";
 import { isGardenSite } from "./garden.ts";
-import { type DemosDraftRef, type DemosTaskDetail, parseBodyJson } from "./model.ts";
+import {
+  CORE_CITY_MCP_PLUGINS,
+  type DemosDraftRef,
+  type DemosSnapshot,
+  type DemosTaskDetail,
+  isPlainRecord,
+  parseBodyJson,
+  resolveBotConnectedPlugins,
+  SYSTEM_PLUGIN_APPS,
+} from "./model.ts";
 import { childDrafts } from "./recap-delivery.ts";
-import { type DemosHomeTurn, projectHomeTurns } from "./turns.ts";
+import { type DemosHomeTurn, parseEventJson, projectHomeTurns } from "./turns.ts";
 
 interface ChatRow {
   readonly key: string;
@@ -26,6 +36,59 @@ export function inChat(task: DemosTaskDetail): boolean | undefined {
     if (typeof mine === "boolean") return mine;
   }
   if (task.scope === "self" && task.owner && childDrafts(task).size > 0) return true;
+}
+
+export function directChat(task: DemosTaskDetail) {
+  if (inChat(task) === false) return false;
+  const origin = task.events.find((event) => !["user", "steer", "checkpoint"].includes(event.kind));
+  if (origin?.kind === "routine") return false;
+  if (origin?.kind === "handoff") {
+    const data = parseEventJson(origin.data);
+    if (!data?.phase && !data?.toJob) return false;
+  }
+  if (!hasOpenTask(task.state)) return true;
+  const last = task.events.findLast((event) => ["done", "stopped", "error"].includes(event.kind));
+  return !task.events.some((event) => event.kind === "routine" && event.seq > (last?.seq ?? 0));
+}
+
+export function pendingInputs(task: DemosTaskDetail | undefined) {
+  const pending = task?.pending;
+  if (
+    task?.state !== "waiting_approval" ||
+    task.scope !== "self" ||
+    pending?.tool !== "ask_owner" ||
+    !pending.callId.startsWith("inputs-") ||
+    !directChat(task)
+  )
+    return;
+  const args = parseEventJson(pending.input);
+  const apps = args?.waitForApps ?? [];
+  const files = args?.waitForFiles ?? [];
+  const options = args?.options ?? [];
+  if (
+    !Array.isArray(options) ||
+    options.length ||
+    !Array.isArray(apps) ||
+    !Array.isArray(files) ||
+    !(apps.length || files.length) ||
+    apps.length > 12 ||
+    files.length > 20 ||
+    !apps.every((app): app is string => typeof app === "string" && /^[a-z][a-z0-9-]{0,63}$/.test(app)) ||
+    !files.every((file): file is string => typeof file === "string" && !!file.trim() && file.length <= 255)
+  )
+    return;
+  const uploads = isPlainRecord(args?.uploads) ? Object.values(args.uploads) : [];
+  const prompt = task.question?.prompt ?? (typeof args?.prompt === "string" ? args.prompt.trim() : "");
+  return { job: task.job, callId: pending.callId, apps: [...new Set(apps)], files: [...new Set(files)], uploads, prompt };
+}
+
+export function appAccess(snap: DemosSnapshot, app: string) {
+  const connected = resolveBotConnectedPlugins(snap.activeBot, snap.plugins, snap.disabledPlugins).includes(app);
+  const device = snap.disabledPlugins.includes(app);
+  const grantBot = !resolveBotConnectedPlugins(snap.activeBot, snap.plugins).includes(app);
+  const available =
+    !SYSTEM_PLUGIN_APPS.has(app) && (snap.plugins.some((p) => p.app === app) || CORE_CITY_MCP_PLUGINS.some((id) => id === app));
+  return { connected, device, grantBot, available };
 }
 
 export function selectedDraft(active: DemosTaskDetail | undefined, source: DemosTaskDetail | undefined, ref: DemosDraftRef) {
@@ -62,8 +125,17 @@ export function projectChat(active: DemosTaskDetail | undefined, tasks: readonly
   const ordered = [...history, active].sort((a, b) => a.createdAt - b.createdAt);
   for (const task of ordered) {
     let order = 0;
-    for (const turn of task === active ? turns : projectHomeTurns(task)) {
-      if (turn.kind === "checkpoint") continue;
+    const entries = task === active ? turns : projectHomeTurns(task);
+    const ready = new Set<string>();
+    const covered = new Set<DemosHomeTurn>();
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const turn = entries[i];
+      if (turn?.kind === "user") ready.clear();
+      if (turn?.kind === "ask_card" && turn.ready) for (const app of turn.ready.apps) ready.add(app);
+      if (turn?.kind === "permission_card" && turn.variant === "connector" && turn.app && ready.has(turn.app)) covered.add(turn);
+    }
+    for (const turn of entries) {
+      if (turn.kind === "checkpoint" || covered.has(turn)) continue;
       order = Math.max(order, turn.at || task.createdAt);
       rows.push({ key: `${task.job}:${turn.id}`, task, turn, order });
     }
