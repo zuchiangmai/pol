@@ -291,6 +291,46 @@ async function session(agent: FakeService, jobs: ValueMap[] = []) {
   return { device, state: () => model.sources.state.getSnapshot(), commands: model.commands };
 }
 
+test("connecting the last requested app resumes just the matching private question once", async () => {
+  let awake = false;
+  const { device, commands } = await session(async (method, args) => {
+    const job = String(args.job);
+    if (method === "approve") {
+      awake = true;
+      return { job, state: "running" };
+    }
+    if (method !== "get") return {};
+    if (awake) return finished(job, "pol");
+    const callId = job === "normal" ? "other" : "apps-" + job;
+    return {
+      ...finished(job, "pol"),
+      state: "waiting_approval",
+      pending: { tool: job === "publish" ? "publish" : "ask_owner", callId, input: JSON.stringify({ waitForApps: ["archive", "post"] }) },
+      question: { callId, prompt: "Connect Archive and Post", options: [] },
+      events: [{ seq: 1, at: 300, kind: job === "routine" ? "routine" : "user", data: JSON.stringify({ text: "Draft", inChat: true }) }],
+    };
+  });
+  const signals = () => device.calls.filter((c) => c.call === "approve");
+  try {
+    await commands.configure.run({ disabledPlugins: ["archive", "post"] });
+    for (const job of ["normal", "publish", "routine", "mine"]) expect((await commands.open.run({ job })).ok).toBe(true);
+    await commands.configure.run({ disabledPlugins: ["post"] });
+    await device.settle();
+    expect(signals()).toHaveLength(0);
+    await commands.configure.run({ disabledPlugins: [] });
+    await commands.configure.run({ disabledPlugins: [] });
+    await vi.waitFor(() => expect(signals()).toHaveLength(1));
+    expect(signals()[0]?.input).toMatchObject({
+      job: "mine",
+      callId: "apps-mine",
+      input: JSON.stringify({ accessReady: true }),
+      botGrants: { bot: "pol", plugins: expect.arrayContaining(["archive", "post"]) },
+    });
+  } finally {
+    device.dispose();
+  }
+});
+
 test("a restored writing task without a checkpoint never redirects attachments into a pending home session", async () => {
   const writing = {
     ...finished("article", "pol"),

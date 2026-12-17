@@ -948,7 +948,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const askOwner: AgentTool = {
     name: "ask_owner",
     order: 1,
-    description: "Pause the task and ask the owner a concise multiple-choice clarifying question.",
+    description:
+      "Ask a concise clarifying question. For missing app access alone, name the apps to connect and use waitForApps with empty options.",
     parameters: {
       type: "object",
       required: ["prompt", "options"],
@@ -957,7 +958,13 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         options: {
           type: "array",
           items: { type: "string" },
-          description: "Suggested multiple-choice answers (2 to 5 options).",
+          description: "Suggested answers (2 to 5), or [] for an app connection.",
+        },
+        waitForApps: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Personal chat only. Resume when all listed app IDs (e.g. archive, post) are connected. Never for decisions or action approval.",
         },
       },
     },

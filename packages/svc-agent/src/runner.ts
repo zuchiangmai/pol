@@ -386,6 +386,13 @@ function parseToolArgs(raw: string): Record<string, unknown> {
   return parsed;
 }
 
+function requestedApps(args: Record<string, unknown>): string[] | undefined {
+  const apps = args.waitForApps;
+  if (!Array.isArray(args.options) || args.options.length || !Array.isArray(apps) || !apps.length || apps.length > 12) return;
+  if (!apps.every((app) => typeof app === "string" && /^[a-z][a-z0-9-]{0,63}$/.test(app))) return;
+  return [...new Set<string>(apps)];
+}
+
 function sanitizeAttachmentFilename(rawName: string, index: number, used: Set<string>): string {
   const base = basename(rawName.trim().replace(/\\/g, "/"))
     .replace(/[^A-Za-z0-9._-]+/g, "_")
@@ -1935,6 +1942,13 @@ export class AgentRunner {
               }
             }
             let approvalCallId = liveAgentTool instanceof PluginAgentTool ? liveAgentTool.approvalId() : info.callId;
+            if (info.toolName === "ask_owner" && argsObj.waitForApps !== undefined) {
+              const apps = requestedApps(argsObj);
+              if (!apps || !this.directBotJob(job.asker, job) || !job.plugins || apps.every((app) => job.plugins?.includes(app))) {
+                return { block: "Wait only for missing apps in a personal chat. Use a separate question for decisions." };
+              }
+              approvalCallId = `apps-${randomUUID()}`;
+            }
             if (info.toolName === "personal_memory") {
               if (!job.bot || !this.canUseChatMemory(job)) return { block: "Only the owner can change this assistant’s memory." };
               try {
@@ -4045,6 +4059,17 @@ export class AgentRunner {
     }
     if (job.pending.callId !== input.callId) {
       throw new SvcFailure("bad", `callId ${input.callId} does not match pending approval ${job.pending.callId}`);
+    }
+
+    if (input.input === JSON.stringify({ accessReady: true })) {
+      const apps =
+        job.pending.tool === "ask_owner" && job.pending.signalCallId && job.pending.callId.startsWith("apps-")
+          ? requestedApps(parseToolArgs(job.pending.input))
+          : undefined;
+      if (!input.allow || !access || !apps || !apps.every((app) => access.plugins.includes(app))) {
+        throw new SvcFailure("deny", "This task is not ready to resume.");
+      }
+      input = { ...input, input: JSON.stringify({ answer: `Connected apps: ${apps.join(", ")}. No action was approved.` }) };
     }
 
     if (job.pending.tool === "personal_memory") {

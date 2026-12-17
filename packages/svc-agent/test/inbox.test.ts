@@ -1069,6 +1069,45 @@ test("a direct home turn replaces both permissions and device schemas whether qu
   expect(h.systems.at(-1)).toContain("No plugins are granted");
 });
 
+test("only a fresh direct grant for every missing app wakes a connection question once", async () => {
+  const root = workspace();
+  let asked = false;
+  const h = mount(root, () => {
+    if (asked) return {};
+    asked = true;
+    const args = { prompt: "Connect Archive and Post", options: [], waitForApps: ["archive", "post"] };
+    return { calls: [{ id: "connect", type: "function", function: { name: "ask_owner", arguments: JSON.stringify(args) } }] };
+  });
+  const { job } = h.runner.start(asker, { ...home, ask: "Use Archive and Post", plugins: [], uses: [] });
+  await h.runner.drain();
+  const callId = h.store.getJob(job)?.pending?.callId ?? "";
+  expect(callId).toMatch(/^apps-/);
+  h.close();
+  const next = mount(root);
+  const wake = (plugins: string[], id = callId) =>
+    next.provider.call(
+      "approve",
+      {
+        job,
+        callId: id,
+        allow: true,
+        input: JSON.stringify({ accessReady: true }),
+        botGrants: { bot: home.bot, plugins, uses: ["records"] },
+      },
+      { asker, to: city },
+    );
+  const both = ["archive", "post"];
+  await expect(wake(["post"])).rejects.toThrow();
+  await expect(wake(both, "connect")).rejects.toThrow();
+  expect(next.store.getJob(job)).toMatchObject({ state: "waiting_approval", plugins: [] });
+  await wake(both);
+  await expect(wake(both)).rejects.toThrow();
+  await next.runner.drain();
+  expect(next.store.getJob(job)).toMatchObject({ state: "done", plugins: both });
+  expect(next.toolOutputs.at(-1)).toContain("Connected apps");
+  expect(next.store.eventsAfter(job, 0).filter((e) => e.kind === "approval_res")).toHaveLength(1);
+});
+
 test("answering an owner question and restoring a checkpoint each refresh the same Bot's access", async () => {
   let asked = false;
   const h = mount(workspace(), () => {
@@ -1081,6 +1120,13 @@ test("answering an owner question and restoring a checkpoint each refresh the sa
   const { job } = h.runner.start(asker, { ...home, ask: "Choose", plugins: [], uses: [] });
   await h.runner.drain();
   const botGrants = { bot: home.bot, plugins: ["archive"], uses: ["records"] };
+  await expect(
+    h.provider.call(
+      "approve",
+      { job, callId: "question", allow: true, input: JSON.stringify({ accessReady: true }), botGrants },
+      { asker, to: city },
+    ),
+  ).rejects.toThrow();
   await h.provider.call("approve", { job, callId: "question", allow: true, input: "Blue", botGrants }, { asker, to: city });
   await h.runner.drain();
   expect(h.systems.at(-1)).toContain("Granted apps: archive");
