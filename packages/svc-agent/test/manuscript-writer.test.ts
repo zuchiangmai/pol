@@ -3102,6 +3102,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
             waitingFor: mode === "wait-files" ? "missing_files" : mode === "wait-gap" ? "incomplete_audio" : "missing_recording",
           });
           expect(store.getJob(childId)).toMatchObject({ state: "queued", queuedRoutine: true, tokensUsed: 0 });
+          expect((await provider.call("get", { job: childId }, owner)).pollMs).toBe(15000);
           if (mode === "wait-repeat") {
             const receipts = store
               .eventsAfter(job, 0)

@@ -555,7 +555,7 @@ export function agentProvider(opts: AgentProviderOptions): {
               job.state === "done" ? "history" : "delivery",
             )));
         const draftText = runner.getLiveDraft(job.id);
-        const pollMs = job.state === "running" ? 150 : job.state === "queued" ? 400 : 0;
+        const pollMs = job.state === "running" ? 150 : job.state === "queued" ? Math.min(15000, Math.max(400, job.retryAt - readNow())) : 0;
         const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot) : undefined;
         return {
           job: job.id,

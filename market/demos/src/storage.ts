@@ -56,7 +56,7 @@ export function computeAdaptivePollDelayMs(
   }
   const suggested = remote?.pollMs !== undefined ? Number(remote.pollMs) : 0;
   if (Number.isFinite(suggested) && suggested > 0) {
-    return Math.min(POLL_MAX_INTERVAL_MS, Math.max(STREAM_POLL_INTERVAL_MS, Math.trunc(suggested)));
+    return Math.min(15000, Math.max(STREAM_POLL_INTERVAL_MS, Math.trunc(suggested)));
   }
   return POLL_INTERVAL_MS;
 }
