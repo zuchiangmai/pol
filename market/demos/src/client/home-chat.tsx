@@ -40,7 +40,6 @@ import { Handoff, type HandoffTarget } from "./handoff.tsx";
 import { Markdown } from "./markdown.tsx";
 import { memoryReview } from "./memory-review.tsx";
 import { Message, UserText } from "./message-actions.tsx";
-
 import { RecoveryCard } from "./recovery-card.tsx";
 import {
   adoptNavButtonOf,
@@ -56,6 +55,7 @@ import {
   recapPath,
 } from "./shared.ts";
 import { type ChatUiState, type DemosUiActions, draftOwner } from "./store.ts";
+import { useTurnTiming } from "./turn-timing.ts";
 
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"] as const;
 
@@ -764,6 +764,7 @@ export function HomeChatStage({
     turns.filter((turn) => turn.kind === "user").length > 1;
   const latestMessage = turns.findLast((turn) => turn.kind === "assistant" || turn.kind === "user");
 
+  const timing = useTurnTiming(activeForCurrentBot, latestMessage, dispatch, steer);
   const onRetryActive = async (): Promise<void> => {
     if (!activeForCurrentBot || snap.busy || snap.mode === "none") return;
     if (followUp) {
@@ -771,7 +772,7 @@ export function HomeChatStage({
       return;
     }
     const latestCheckpoint = snap.mode === "agent" ? activeForCurrentBot.checkpoints.at(-1) : undefined;
-    const res = await dispatch({
+    const res = await timing.dispatch({
       ask: activeForCurrentBot.ask,
       keepSelection: true,
       bot: activeForCurrentBot.bot,
@@ -1205,7 +1206,11 @@ export function HomeChatStage({
                     <div key={messageKey} className="dm-turn-group">
                       {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
                       <Message kind="assistant" text={turn.text} {...actions} {...(taskActions ? { taskActions } : {})}>
-                        <div className="dm-bot-bubble" data-chat-message={messageKey}>
+                        <div
+                          ref={current && turn === latestMessage ? timing.reply : undefined}
+                          className="dm-bot-bubble"
+                          data-chat-message={messageKey}
+                        >
                           <Markdown text={turn.text} citations={turn.citations} streaming={turn.streaming} t={t} />
                         </div>
                       </Message>
@@ -1472,9 +1477,9 @@ export function HomeChatStage({
           ui={ui}
           uiActions={uiActions}
           configure={configure}
-          dispatch={dispatch}
+          dispatch={timing.dispatch}
           answer={answer}
-          steer={steer}
+          steer={timing.steer}
           learning={learning}
           resume={resume}
           handoffBot={handoffBot}

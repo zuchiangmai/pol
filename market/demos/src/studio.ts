@@ -1,4 +1,5 @@
 import { type ActionOutcome, type AppCommandSummary, cell, deriveKept, draftSchedule, hashCommandInput } from "@pol/app-kit";
+import { sha256, toHex, utf8 } from "@pol/zu";
 import { type AdoptResult, adoptDeliverable, LOCAL_RECEIPTS_STORE_TYPE, parseStoredLocalReceipt } from "./adopt.ts";
 import { archiveVerifiedRecap } from "./archive-recap.ts";
 import {
@@ -276,6 +277,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   let agentCheck = 0;
   let starWrites: Promise<unknown> = Promise.resolve();
   let reminderWrites: Promise<unknown> = Promise.resolve();
+  const pendingTurns = new Map<string, { sent: number; acceptedMs: number; after: number; seq?: number }>();
+  const rememberTurn = (job: string, sent: number, after: number) => {
+    pendingTurns.set(job, { sent, after, acceptedMs: Math.round(performance.now() - sent) });
+    if (pendingTurns.size > MAX_CACHED_TASKS_ITEMS) pendingTurns.delete(pendingTurns.keys().next().value ?? "");
+  };
   const pollGenByJob = new Map<string, number>();
   const activeWatchers = new Set<string>();
   const pendingStarts = new Map<string, string>();
@@ -305,6 +311,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       bumpJobPollGen(id);
     }
     activeWatchers.clear();
+    pendingTurns.clear();
   };
 
   const requireMember = ():
@@ -967,7 +974,25 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!requireMember().ok || !remote.owner || remote.owner !== view.me || remote.job !== jobId)
       throw new Error("This conversation is unavailable.");
     const existing = localState.getSnapshot().byJob.get(jobId);
+    const timing = pendingTurns.get(jobId);
+    if (timing) {
+      const prompt = remote.events.findLast(
+        (event) => Number(event.seq) > timing.after && (event.kind === "user" || event.kind === "steer"),
+      );
+      if (prompt) timing.seq = Number(prompt.seq);
+      if (remote.state !== "running" && remote.state !== "queued") pendingTurns.delete(jobId);
+    }
     const fresh = mergeRemoteTaskSnapshot({
+      ...(timing?.seq
+        ? {
+            timing: {
+              turn: toHex(sha256(utf8(`${jobId}:${timing.seq}`))).slice(0, 16),
+              seq: timing.seq,
+              acceptedMs: timing.acceptedMs,
+              snapshotMs: Math.round(performance.now() - timing.sent),
+            },
+          }
+        : {}),
       jobId,
       remote,
       existing,
@@ -1787,6 +1812,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   };
 
   const dispatch = async (options: DispatchOptions): Promise<ActionOutcome<DispatchResult>> => {
+    const sentAt = performance.now();
     const auth = requireMember();
     if (!auth.ok) return auth.outcome;
     const targetScope: DemosScope = options.scope ?? "self";
@@ -2007,6 +2033,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           if (!retryId && (agentLimitMessage(err) || agentQueueFullMessage(err))) await clearPending();
           throw err;
         });
+      if (!disposed) rememberTurn(started.job, sentAt, lastPositiveSeq(localState.getSnapshot().byJob.get(started.job)?.events ?? []));
       await clearPending();
       if (disposed) {
         return {
@@ -2368,6 +2395,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     readonly attachments?: readonly DemosAttachment[];
     readonly includeLocalPluginContext?: boolean;
   }): Promise<ActionOutcome<{ readonly sent: boolean; readonly job: string; readonly state: string }>> => {
+    const sentAt = performance.now();
     const auth = requireMember();
     if (!auth.ok) return auth.outcome;
     const target = resolveTargetTask(input.job);
@@ -2580,6 +2608,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           : {}),
       });
       if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) return changedTask();
+      if (!isMidRun) rememberTurn(res.job, sentAt, res.job === target.job ? lastPositiveSeq(target.events) : 0);
       if (!disposed && res.job !== target.job) {
         rollbackOptimistic();
         const activate = state.getSnapshot().activeBot.id === target.bot && canContinueTask(target);

@@ -2876,6 +2876,8 @@ test("waiting status is a single noninteractive line that clears when work stops
 
 test("optimistically renders user bubble and clears input before start/say resolves, restores draft on error, and keeps awaitingVerification reply visible", async () => {
   await applyLanguages(["en"]);
+  const measurements = vi.spyOn(performance, "measure");
+  const stage = (name: string) => measurements.mock.calls.find(([key]) => key === `pol:agent:${name}`)?.[1];
   let releaseStart: (() => void) | undefined;
   let rejectSay: ((err: Error) => void) | undefined;
   let phase: "running_verify" | "done" = "running_verify";
@@ -2977,15 +2979,24 @@ test("optimistically renders user bubble and clears input before start/say resol
   expect(box.querySelector(".dm-user-pill")?.textContent).toContain("Draft today’s schedule");
   expect(releaseStart).toBeDefined();
 
+  expect(stage("frame")).toBeUndefined();
   releaseStart?.();
   await vi.waitFor(() => expect(box.textContent).toContain("Today’s schedule is ready."));
   expect(box.querySelector(".dm-thinking-row")).toBeNull();
   expect(box.textContent).not.toContain("Thinking carefully");
 
+  await vi.waitFor(() => expect(stage("frame")).toMatchObject({ detail: { turn: expect.stringMatching(/^[a-f0-9]{16}$/) } }));
+  const timing = model.sources.state.getSnapshot().active?.timing;
+  expect(stage("frame")).toMatchObject({ detail: { turn: timing?.turn, streaming: true } });
+  expect(JSON.stringify(stage("frame"))).not.toMatch(/bob|schedule|dm_opt_1/);
+  expect(stage("end")).toBeUndefined();
   phase = "done";
   await model.commands.open.run({ job: "dm_opt_1" });
   await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.state).toBe("done"));
 
+  await vi.waitFor(() => expect(stage("end")).toMatchObject({ detail: { turn: timing?.turn, outcome: "done" } }));
+  expect(measurements.mock.calls.filter(([name]) => name === "pol:agent:frame")).toHaveLength(1);
+  measurements.mockRestore();
   await typeRequest(box, "Add lunch details");
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 
