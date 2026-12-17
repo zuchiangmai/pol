@@ -1,6 +1,12 @@
 {
   "archive": [
     {
+      "s": "{n} min read"
+    },
+    {
+      "s": "{n} sections"
+    },
+    {
       "s": "创作者",
       "en": "Creator"
     },
@@ -14919,6 +14925,15 @@
     },
     {
       "s": "Recent Events"
+    },
+    {
+      "s": "Recommended Events"
+    },
+    {
+      "s": "By Date"
+    },
+    {
+      "s": "Discover"
     },
     {
       "s": "Clear Event"

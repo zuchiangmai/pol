@@ -14,7 +14,7 @@ interface Tile {
   readonly bottom: number;
 }
 
-export function arrange(items: readonly PlazaWork[], width: number, limit: number, heights: ReadonlyMap<string, number>) {
+export function arrange(items: readonly PlazaWork[], width: number, limit: number) {
   const { gap, columns, size } = geometry(width);
   const ends = Array<number>(columns).fill(0);
   const tiles: Tile[] = [];
@@ -24,8 +24,9 @@ export function arrange(items: readonly PlazaWork[], width: number, limit: numbe
     const col = ends.indexOf(top);
     const cover = work.cover;
     const ratio = cover?.w && cover.h ? cover.w / cover.h : work.kind === "video" ? 16 / 9 : work.kind === "article" ? 1.6 : 1;
-    const media = work.kind === "article" && !cover ? 0 : Math.round(size / Math.max(0.5, Math.min(2.3, ratio)));
-    const height = media + (work.kind === "article" ? (heights.get(work.id) ?? Math.round(size * 0.55)) : 0);
+    const reading = work.kind === "article";
+    const media = reading ? (cover ? Math.round(size * 0.55) : 0) : Math.round(size / Math.max(0.5, Math.min(2.3, ratio)));
+    const height = media + (reading ? Math.max(224, Math.min(276, Math.round(size * 0.6 + 110))) : 0);
     const bottom = top + height;
     tallest = Math.max(tallest, height);
     tiles.push({ work, top, bottom, media, left: col * (size + gap) });

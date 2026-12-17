@@ -1,5 +1,5 @@
 import { cell, type Source } from "@pol/app-kit";
-import { bindCommands, sentence } from "@pol/ui/helpers";
+import { bindCommands, sentence, shareSnapshot } from "@pol/ui/helpers";
 import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
 import type { PlazaConfig } from "../model.ts";
@@ -32,8 +32,9 @@ export function apply(ctx: Context): void {
   const model = ctx["model.plaza"];
   const cmds = bindCommands(model.commands, "plaza");
   const now = minute(ctx);
+  const plaza = shareSnapshot(model.sources.plaza);
   const face: PlazaFace = {
-    hooks: { plaza: model.sources.plaza, now },
+    hooks: { plaza, now },
     show: (id: string, on: boolean, hideSeries?: boolean) => cmds.present({ id, on, ...(hideSeries !== undefined ? { hideSeries } : {}) }),
     pin: (id: string, on: boolean) => cmds.pin({ id, on }),
     movePin: (id: string, dir: -1 | 1) => cmds.movePin({ id, direction: dir < 0 ? "up" : "down" }),
@@ -58,7 +59,7 @@ export function apply(ctx: Context): void {
   ctx.slots.inject("events.promote", () =>
     ctx.slots.register({ name: "events.promote", id: "plaza", order: 10, locale: "plaza", inject: () => face }, EventShowcase),
   );
-  const cardFace: PlazaCardFace = { hooks: { plaza: model.sources.plaza, now } };
+  const cardFace: PlazaCardFace = { hooks: { plaza, now } };
   const moments: DeskWidget = {
     shape: "large",
     shapes: ["medium", "small"],

@@ -10,7 +10,7 @@ import {
   type Source,
 } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
-import { bindUnwrappedCommands, createObjectUrlPool, namesCell, sayError, sentence } from "@pol/ui/helpers";
+import { bindUnwrappedCommands, createObjectUrlPool, namesCell, sayError, sentence, shareSnapshot } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
 import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
@@ -809,6 +809,7 @@ export function apply(ctx: Context): void {
     ),
   );
 
+  const articleArchive = shareSnapshot(archive);
   const loadEdition = (ref: string, language: string) =>
     cmds.readRange({ ref, part: "article", lang: language, limit: 1 }, { silent: true });
   ctx.slots.inject("plaza.article", () =>
@@ -817,7 +818,7 @@ export function apply(ctx: Context): void {
         name: "plaza.article",
         key: "archive",
         locale: "archive",
-        inject: () => ({ hooks: { archive }, openDeck: face.openDeck, loadEdition }),
+        inject: () => ({ hooks: { archive: articleArchive }, openDeck: face.openDeck, loadEdition }),
       },
       PlazaArticle,
     ),

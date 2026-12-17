@@ -135,6 +135,12 @@ test("the plugin mounts under plaza in main and unloads cleanly with the app", a
   await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("广场"), { timeout: 5000 });
   expect(box.querySelector(".pz-work")?.getAttribute("aria-label")).toContain("星空");
   expect(box.querySelector(".pz-hero-title")).toBeNull();
+  expect(texts(box, ".pz-album b")).toEqual(["观星夜"]);
+  (box.querySelector(".pz-album") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector(".pz-event-button")?.textContent).toBe("观星夜"));
+  expect(box.querySelector(".pz-album")).toBeNull();
+  (box.querySelector(".pz-scope > button:last-child") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(texts(box, ".pz-album b")).toEqual(["观星夜"]));
 
   await app.dispose();
   await vi.waitFor(() => expect(box.querySelector(".pz-frame")).toBeNull());
