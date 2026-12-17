@@ -1619,6 +1619,27 @@ test("a service restart continues an in-flight request after a read without dupl
   expect(next.prompts).toEqual([]);
 });
 
+test("a restart during the final checkpoint finishes the verified answer without asking twice", async () => {
+  const root = workspace();
+  const h = mount(root, () => ({ text: "Ready for review." }));
+  const save = h.sandbox.exportWorkspace?.bind(h.sandbox);
+  if (!save) throw new Error("Expected workspace export");
+  let snapshot = "";
+  vi.spyOn(h.sandbox, "exportWorkspace").mockImplementation(async (...args) => {
+    if (h.store.getJob(args[0])?.text === "Ready for review.") snapshot = snapshotRunningService(root);
+    return save(...args);
+  });
+  const { job } = h.runner.start(asker, { ...home, ask: "Review the workshop agenda" });
+  await h.runner.drain();
+  expect(snapshot).toBeTruthy();
+  h.close();
+  const again = mount(snapshot);
+  await again.runner.drain();
+  expect(again.prompts).toEqual([]);
+  expect(again.store.getJob(job)).toMatchObject({ state: "done", text: "Ready for review.", stepsUsed: 1 });
+  expect(again.store.eventsAfter(job, 0).map((event) => event.kind)).toEqual(["user", "assistant", "checkpoint", "done"]);
+});
+
 test.each(["publish_city_archive", "bash", "unknown"])("a restart cannot replay an unresolved %s call", async (tool) => {
   const root = workspace();
   const h = mount(root);

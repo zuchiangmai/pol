@@ -309,6 +309,7 @@ interface QueuedTurn {
   readonly promptSeq?: number;
   extraSteers?: QueuedSteerItem[];
   readonly isResume: boolean;
+  readonly verifiedAnswer?: EntryId;
   readonly isApprovalWake: boolean;
   readonly approvalWake?: QueuedApprovalWake;
   readonly bgTrigger?: BackgroundBotTrigger;
@@ -767,9 +768,12 @@ export class AgentRunner {
       }
     }
 
+    const tail = events.findLast((event) => event.kind !== "checkpoint");
+    const answer = tail?.kind === "assistant" ? asObject(JSON.parse(tail.data)) : undefined;
     return {
       jobId: q.id,
       payer: q.payer,
+      ...(answer?.verified === true && typeof answer.entryId === "number" ? { verifiedAnswer: answer.entryId as EntryId } : {}),
       assigned: this.store.handoffs.assignments(q).length > 0,
       ...queuedInput(q, events),
       isApprovalWake: false,
@@ -5162,6 +5166,16 @@ export class AgentRunner {
             else unansweredReason = result.reason;
             const idled = await racePark(conv.waitForIdle(ctx));
             if (idled === "parked" || activeTurn.parkedForApproval) return;
+          } else if (
+            item.isResume &&
+            item.verifiedAnswer !== undefined &&
+            !changedMaterials &&
+            !item.extraSteers?.length &&
+            !activeTurn.pendingSteers.length &&
+            !activeTurn.hadSteer
+          ) {
+            settledAnswerId = item.verifiedAnswer;
+            activeTurn.verifiedEntryId = Number(settledAnswerId);
           } else if (item.isApprovalWake) {
             if (item.approvalWake && CITY_PUBLISH_TOOLS.has(item.approvalWake.toolName) && !item.approvalWake.hadSteerWhileWaiting) {
               activeTurn.directPublishText = await this.executeDirectApprovedCityPublish(
