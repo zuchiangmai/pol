@@ -316,7 +316,8 @@ function eventOf(
 function parseAccountSync(entry: unknown): EchoAccountSync[] {
   if (!entry || typeof entry !== "object") return [];
   const { target, pf, handle, lastSuccess, count, coverage } = entry as Record<string, unknown>;
-  if (typeof target !== "string" || !target || (pf !== "ins" && pf !== "x") || typeof handle !== "string" || !handle) return [];
+  if (typeof target !== "string" || !target || (pf !== "ins" && pf !== "x" && pf !== "wx") || typeof handle !== "string" || !handle)
+    return [];
   if ((typeof lastSuccess !== "number" && typeof lastSuccess !== "bigint") || (typeof count !== "number" && typeof count !== "bigint"))
     return [];
   const at = Number(lastSuccess);

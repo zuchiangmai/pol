@@ -5,7 +5,7 @@ import { Storage } from "@pol/host";
 import { cityKeys } from "@pol/svc-kit";
 import { bodyCid, encode, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { readWatches, watchedAccounts } from "../src/auto-sync.ts";
+import { type Account, readWatches, watchedAccounts } from "../src/auto-sync.ts";
 import { Config, echoProvider, fileEchoStateStore } from "../src/index.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
@@ -23,7 +23,9 @@ const post = (id: string, at = START) => ({
 function fixture(settings: Record<string, number> = {}) {
   const root = mkdtempSync(join(tmpdir(), "echo-auto-"));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-  const accounts = [{ target: "one", handle: "zuzalu" }];
+  const accounts: Account[] = [{ target: "one", handle: "zuzalu" }];
+  const keys = cityKeys(root, CITY);
+  const wechat = vi.fn((_path: string, _form: URLSearchParams) => Response.json({ code: 0, data: [] }));
   let now = START;
   const urls: URL[] = [];
   const rows = new Map<string, ValueMap>();
@@ -40,7 +42,7 @@ function fixture(settings: Record<string, number> = {}) {
     const svc = echoProvider({
       city: CITY,
       config: config.value,
-      keyStore: cityKeys(root, CITY),
+      keyStore: keys,
       stateStore: state,
       is: () => true,
       env: { TWITTERAPI_KEY: "test", BRAVE_API_KEY: "test" },
@@ -48,9 +50,10 @@ function fixture(settings: Record<string, number> = {}) {
       signCityMention: sign,
       readCityMention: (key) => rows.get(key),
       autoAccounts: () => accounts,
-      fetcher: async (input) => {
+      fetcher: async (input, init) => {
         const url = new URL(String(input));
         urls.push(url);
+        if (url.hostname === "api.justoneapi.com") return wechat(url.pathname, new URLSearchParams(String(init?.body)));
         if (url.pathname.endsWith("/info")) return Response.json({ data: author });
         if (url.pathname.endsWith("/last_tweets")) return timeline();
         if (url.pathname.includes("/tweet/replies")) return replies(url);
@@ -68,6 +71,8 @@ function fixture(settings: Record<string, number> = {}) {
     urls,
     rows,
     accounts,
+    keys,
+    wechat,
     sign,
     replies,
     history,
@@ -78,6 +83,171 @@ function fixture(settings: Record<string, number> = {}) {
     },
   };
 }
+
+function wxWatch() {
+  return watchedAccounts(
+    [
+      {
+        target: "one",
+        by: CITY,
+        body: {
+          kind: "creator",
+          handles: [
+            { pf: "wx", handle: "@Zuzalu", mode: "auto" },
+            { pf: "wx", handle: "zuzalu" },
+            { pf: "wx", handle: "private", mode: "link_only" },
+            { pf: "wx", handle: "biz-12345678" },
+          ],
+        },
+      },
+    ],
+    (by) => by === CITY,
+    () => false,
+  );
+}
+
+const wxPage = (reads: number, next = "") =>
+  Response.json({
+    code: 0,
+    data: {
+      articles: [
+        {
+          appMsg: {
+            detailInfo: [
+              {
+                title: "Community update",
+                contentUrl: "https://mp.weixin.qq.com/s/AbCdEF12345",
+                sendTime: (START - 8 * DAY) / 1000,
+                statInfo: { readNum: reads },
+              },
+            ],
+          },
+        },
+      ],
+      next_offset: next,
+      is_end: next ? 0 : 1,
+    },
+  });
+
+test("WeChat daily refresh uses the city key, keeps article readings across restarts and never runs X history or profile calls", async () => {
+  const h = fixture();
+  h.accounts.splice(0, 1, ...wxWatch());
+  expect(h.accounts).toEqual([{ target: "one", pf: "wx", handle: "zuzalu" }]);
+  h.keys.write("justoneapi", "test-city");
+  let views = 23;
+  h.wechat.mockImplementation((path, form) => {
+    expect(form.get("token")).toBe("test-city");
+    if (path === "/api/weixin/search-account/v3")
+      return Response.json({ code: 0, data: [{ wx_id: "Zuzalu", wx_name: "Community News", wx_user: "gh_abc123" }] });
+    expect(path).toBe("/api/weixin/get-account-history-articles/v1");
+    expect(form.get("username")).toBe("gh_abc123");
+    return wxPage(views);
+  });
+  await h.svc.syncDue();
+  expect(h.state.usageOf("2026-12")).toBe(2);
+  expect(await h.svc.call("state", {}, { asker: CITY, to: CITY })).toMatchObject({
+    sync: [{ pf: "wx", handle: "zuzalu", lastSuccess: START, count: 1, coverage: "recent" }],
+    audiences: [],
+  });
+  h.svc.stopAll();
+  const { svc, state } = h.start();
+  h.advance(DAY / 2);
+  await svc.syncDue();
+  expect(h.urls).toHaveLength(2);
+  views = 37;
+  h.advance(DAY / 2);
+  await svc.syncDue();
+  expect([...h.rows.values()]).toMatchObject([
+    {
+      pf: "wx",
+      role: "own",
+      author: "zuzalu",
+      snaps: [
+        { at: START, views: 23 },
+        { at: START + DAY, views: 37 },
+      ],
+    },
+  ]);
+  expect(state.syncProgress("one", "zuzalu").refreshed).toBe(0);
+  expect(state.usageOf("2026-12")).toBe(h.urls.length);
+});
+
+test("WeChat respects the last allowed call and skips removed watches before writing", async () => {
+  const h = fixture();
+  h.accounts.splice(0, 1, { target: "one", pf: "wx", handle: "gh_abc123" });
+  h.keys.write("justoneapi", "test");
+  h.state.writeSettings({ perEvent: 40, perMonth: 10 });
+  h.state.addUsage("2026-12", 7);
+  h.wechat.mockReturnValueOnce(wxPage(31, "next"));
+  await h.svc.syncDue();
+  expect(h.urls).toHaveLength(1);
+  expect(h.state.usageOf("2026-12")).toBe(8);
+  expect(h.rows.size).toBe(1);
+  h.advance(DAY);
+  await h.svc.syncDue();
+  expect(h.urls).toHaveLength(1);
+  h.state.writeSettings({ perEvent: 40, perMonth: 400 });
+  h.wechat.mockImplementationOnce(() => {
+    h.accounts.length = 0;
+    return wxPage(45);
+  });
+  await h.svc.syncDue();
+  expect(h.urls).toHaveLength(2);
+  expect(h.sign).toHaveBeenCalledTimes(1);
+  expect(h.state.syncProgress("one", "wx:gh_abc123").refreshed).toBe(START);
+});
+
+test("WeChat pauses without a key or call allowance and isolates authentication errors from X", async () => {
+  const h = fixture();
+  h.accounts.splice(0, 1, { target: "one", pf: "wx", handle: "gh_abc123" });
+  const status = () => h.svc.call("state", {}, { asker: CITY, to: CITY });
+  await h.svc.syncDue();
+  expect(h.urls).toHaveLength(0);
+  expect(await status()).toMatchObject({ sync: [{ pf: "wx", coverage: "paused" }] });
+  h.keys.write("echo.justoneapi", "test");
+  h.state.writeSettings({ perEvent: 40, perMonth: 10 });
+  h.state.addUsage("2026-12", 8);
+  await h.svc.syncDue();
+  expect(h.urls).toHaveLength(0);
+  expect(await status()).toMatchObject({ sync: [{ coverage: "paused" }] });
+  h.state.writeSettings({ perEvent: 40, perMonth: 400 });
+  h.wechat.mockReturnValueOnce(new Response(null, { status: 401 }));
+  await expect(h.svc.syncDue()).rejects.toThrow();
+  expect(h.state.isProviderInvalid("justoneapi")).toBe(true);
+  expect(h.state.isProviderInvalid("twitterapi")).toBe(false);
+  expect(await status()).toMatchObject({ sync: [{ coverage: "paused", lastSuccess: 0 }] });
+  h.advance(DAY);
+  await h.svc.syncDue();
+  expect(h.urls).toHaveLength(1);
+});
+
+test("WeChat counts an overlapping article once and keeps provider messages out of job errors", async () => {
+  const h = fixture();
+  h.accounts.splice(0, 1, { target: "one", pf: "wx", handle: "gh_abc123" });
+  h.keys.write("justoneapi", "test");
+  h.wechat.mockReturnValueOnce(wxPage(25, "next")).mockReturnValueOnce(wxPage(25));
+  await h.svc.syncDue();
+  expect(h.urls).toHaveLength(2);
+  expect(h.sign).toHaveBeenCalledTimes(1);
+  expect(h.state.syncProgress("one", "wx:gh_abc123").count).toBe(1);
+  h.advance(DAY);
+  h.wechat.mockReturnValueOnce(Response.json({ code: 403, message: "untrusted upstream detail" }));
+  await expect(h.svc.syncDue()).rejects.toMatchObject({ status: 403, said: "" });
+  expect(h.state.isProviderInvalid("justoneapi")).toBe(true);
+});
+
+test("WeChat never attributes a loose search result to a watched account", async () => {
+  const h = fixture();
+  h.accounts.splice(0, 1, { target: "one", pf: "wx", handle: "zuzalu" });
+  h.keys.write("justoneapi", "test");
+  h.wechat
+    .mockReturnValueOnce(Response.json({ code: 0, data: [{ wx_id: "other", wx_name: "Other", wx_user: "gh_other" }] }))
+    .mockReturnValue(wxPage(100));
+  await h.svc.syncDue();
+  expect(h.urls).toHaveLength(1);
+  expect(h.rows.size).toBe(0);
+  expect(h.state.syncProgress("one", "wx:zuzalu")).toMatchObject({ coverage: "partial", refreshed: 0 });
+});
 
 test("one due job at a time, durable recent and historical progress, no web or reply searches", async () => {
   const h = fixture();

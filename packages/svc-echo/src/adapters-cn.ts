@@ -9,6 +9,7 @@ import {
   xhsTimeFromId,
   xSnowflakeTime,
 } from "./normalize.ts";
+import type { AccountWindow } from "./twitterapi.ts";
 
 interface SearchWin {
   readonly query: string;
@@ -438,7 +439,7 @@ async function xAccountPostsJustOne(
 export function accountPostsJustOne(
   pf: string,
   handle: string,
-  win: Omit<SearchWin, "query">,
+  win: AccountWindow,
   key: string,
   fetcher: typeof fetch,
   timeoutMs: number,
@@ -449,7 +450,7 @@ export function accountPostsJustOne(
 async function accountPostsJustOneOnce(
   pf: string,
   handle: string,
-  win: Omit<SearchWin, "query">,
+  win: AccountWindow,
   key: string,
   fetcher: typeof fetch,
   timeoutMs: number,
@@ -459,23 +460,24 @@ async function accountPostsJustOneOnce(
   if (pf === "x") return xAccountPostsJustOne(wanted, win, key, fetcher, timeoutMs);
   if (pf !== "wx") return [];
   let wxUser = /^gh_[0-9a-z]+$/i.test(wanted) ? wanted : "";
+  const pages = Math.min(2, (win.maxCalls ?? 3) - (wxUser ? 0 : 1));
+  if (pages < 1) return [];
   let accountName = wanted;
   if (!wxUser) {
     const found = await justOneForm(fetcher, timeoutMs, key, "/api/weixin/search-account/v3", { keyword: wanted, page: "1" });
     const list = (asArray(found?.data) ?? []).map(asObject).filter((x): x is Record<string, unknown> => x !== undefined);
     const lower = wanted.toLowerCase();
-    const pick =
-      list.find(
-        (a) => str(a.wx_id).toLowerCase() === lower || str(a.wx_name).toLowerCase() === lower || str(a.wx_user).toLowerCase() === lower,
-      ) ?? (list.length === 1 ? list[0] : undefined);
+    const ids = list.filter((a) => str(a.wx_id).toLowerCase() === lower || str(a.wx_user).toLowerCase() === lower);
+    const matches = ids.length ? ids : list.filter((a) => str(a.wx_name).toLowerCase() === lower);
+    const pick = matches.length === 1 ? matches[0] : undefined;
     wxUser = str(pick?.wx_user);
     accountName = str(pick?.wx_name) || wanted;
   }
-  if (!/^gh_/i.test(wxUser)) return [];
+  if (!/^gh_[0-9a-z]+$/i.test(wxUser)) return [];
 
   const out: NormalizedCandidate[] = [];
   let offset = "";
-  for (let page = 0; page < 2; page++) {
+  for (let page = 0; page < pages; page++) {
     const root = await justOneForm(fetcher, timeoutMs, key, "/api/weixin/get-account-history-articles/v1", {
       username: wxUser,
       itemShowType: "ARTICLE",
@@ -487,7 +489,7 @@ async function accountPostsJustOneOnce(
       for (const rawDetail of asArray(msg?.detailInfo) ?? []) {
         const d = asObject(rawDetail);
         const target = parseExternalUrl(str(d?.contentUrl));
-        if (!target) continue;
+        if (target?.pf !== "wx") continue;
         const at = parseEpochMs(d?.sendTime ?? asObject(msg?.baseInfo)?.updateTime);
         if (at !== undefined && (at < win.fromMs || at > win.toMs)) continue;
         const title = stripHtmlTags(str(d?.title)).slice(0, 160);
