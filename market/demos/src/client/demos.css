@@ -2265,6 +2265,13 @@
   border-bottom: 1px solid var(--ui-line);
 }
 
+.dm-canvas-tabs > .dm-seg-btn {
+  flex: 0 0 auto;
+  max-width: 85%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .dm-paper-scroll {
   flex: 1 1 auto;
   min-height: 0;

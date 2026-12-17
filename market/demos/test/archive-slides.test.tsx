@@ -43,7 +43,7 @@ const draft: DemosDeliverable = {
 function fixture() {
   const box = document.createElement("div");
   const root = createRoot(box);
-  const readDeck = vi.fn(async () => new Uint8Array([1, 2]));
+  const readDeck = vi.fn(async (): Promise<Uint8Array> => new Uint8Array([1, 2]));
   const draw = vi.fn<OpenedDeckSlides["drawToCanvas"]>().mockResolvedValue(undefined);
   const close = vi.fn();
   vi.mocked(openDeckSlides)

@@ -259,6 +259,7 @@ export function PaperCanvasPane({
           {deliverables.map((d) => (
             <button
               key={d.id}
+              title={d.title}
               type="button"
               className="dm-seg-btn"
               aria-pressed={d.id === deliverable.id}
