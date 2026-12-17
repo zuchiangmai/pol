@@ -14,11 +14,13 @@ const blobs = [
   { path: "site/cover.jpg", mime: "image/jpeg", cid: "portrait", size: cover.length },
 ];
 
-async function setup() {
+async function setup(initialState: "done" | "failed" | "stopped" | "running" = "done") {
   const writes: unknown[] = [];
   let paths = blobs;
   let owner = me;
   let rev = 4;
+  let taskState = initialState;
+  let tainted = false;
   const device = start(demos, {
     me,
     city: "did:zu:city",
@@ -38,7 +40,8 @@ async function setup() {
             role: "general",
             steps: 1,
             tokens: 1,
-            state: "done",
+            state: taskState,
+            ...(tainted ? { tainted: true } : {}),
             events: [{ kind: "user", seq: 1, at: 10, data: JSON.stringify({ text: "My garden", inChat: true }) }],
             deliverables: [
               {
@@ -92,6 +95,12 @@ async function setup() {
     writes,
     setPaths: (items: typeof blobs) => {
       paths = items;
+    },
+    setState: (next: "done" | "failed" | "stopped" | "running") => {
+      taskState = next;
+    },
+    setTainted: (next: boolean) => {
+      tainted = next;
     },
     changeOwner: () => {
       owner = "did:zu:another";
@@ -202,6 +211,35 @@ test("preview uses the live connection and retries a missing file without asking
     expect((await actions.previewGarden(ref)).ok).toBe(false);
     expect(reads).toBe(7);
     expect((await commands.previewGarden.run(ref)).ok).toBe(true);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("delivered garden drafts remain previewable and quotable after failed or stopped turns, but not when running or tainted", async () => {
+  for (const state of ["failed", "stopped"] as const) {
+    const { device, commands } = await setup(state);
+    try {
+      const preview = await commands.previewGarden.run(ref);
+      expect(preview).toMatchObject({ ok: true, data: { html: "<h1>Preview</h1>", rev: 4 } });
+      const revised = await commands.steer.run({ job: ref.job, text: "Add header link", draftRef: ref });
+      expect(revised.ok).toBe(true);
+      expect(device.calls.filter((c) => c.call === "say").map((c) => c.input.attachments)).toMatchObject([
+        [{ name: "Selected-Garden.html", cid: "index" }, { name: "cover.jpg", cid: "portrait" }, { name: "Selected-Garden.json" }],
+      ]);
+    } finally {
+      device.dispose();
+    }
+  }
+  const { device, commands, setState, setTainted } = await setup("running");
+  try {
+    expect((await commands.previewGarden.run(ref)).ok).toBe(true);
+    expect((await commands.steer.run({ job: ref.job, text: "Add header link", draftRef: ref })).ok).toBe(false);
+    setState("failed");
+    setTainted(true);
+    expect((await commands.open.run({ job: ref.job })).ok).toBe(true);
+    expect((await commands.previewGarden.run(ref)).ok).toBe(false);
+    expect((await commands.steer.run({ job: ref.job, text: "Add header link", draftRef: ref })).ok).toBe(false);
   } finally {
     device.dispose();
   }

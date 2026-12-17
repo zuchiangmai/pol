@@ -91,12 +91,14 @@ export function appAccess(snap: DemosSnapshot, app: string) {
   return { connected, device, grantBot, available };
 }
 
+const READY_STATES = new Set(["done", "stopped", "failed"]);
+
 export function selectedDraft(active: DemosTaskDetail | undefined, source: DemosTaskDetail | undefined, ref: DemosDraftRef) {
   if (
     !active ||
     !source ||
-    active.state !== "done" ||
-    source.state !== "done" ||
+    !READY_STATES.has(active.state) ||
+    !READY_STATES.has(source.state) ||
     active.tainted ||
     source.tainted ||
     active.scope !== source.scope ||
