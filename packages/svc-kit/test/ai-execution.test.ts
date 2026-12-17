@@ -68,6 +68,67 @@ const complete = (cost: number, id = "chat-1") =>
     },
     choices: [{ message: { content: "ok" } }],
   });
+test.each([
+  { provider: "anthropic", model: "claude-sonnet-4-6" },
+  { provider: "deepseek", model: "deepseek-flash" },
+])("stopping an active $provider call cancels transport and only reserves the outstanding attempt", async (main) => {
+  const { ai, req, root } = fixture();
+  const controller = new AbortController();
+  const warn = vi.fn();
+  const seen: (AbortSignal | null | undefined)[] = [];
+  const hub = new CityServiceHub({
+    root,
+    city,
+    env: { ANTHROPIC_API_KEY: "demo", DEEPSEEK_API_KEY: "demo", OPENROUTER_API_KEY: "demo" },
+    warn,
+    fetcher: async (_url, init) => {
+      seen.push(init?.signal);
+      controller.abort();
+      init?.signal?.throwIfAborted();
+      throw new Error("unexpected request");
+    },
+  });
+  hub.saveRoutes({
+    ...defaultCityRoutes(),
+    ai: { main, fallbacks: [{ provider: "openrouter", model: "google/gemini-4-neon" }] },
+  });
+  const active = { ...req, signal: controller.signal, turnRoutes: new Map() };
+  await expect(hub.chat(active)).rejects.toBe(controller.signal.reason);
+  await expect(hub.chat(active)).rejects.toBe(controller.signal.reason);
+  expect(seen).toHaveLength(1);
+  expect(seen[0]?.aborted).toBe(true);
+  expect(warn).not.toHaveBeenCalled();
+  expect(ai.history(payer).items).toMatchObject([{ state: "pending" }]);
+  expect(ai.unresolved()).toMatchObject([main]);
+});
+
+test.each([0, 120])("a cancelled direct chat settles %i without emitting stale text or retrying", async (spent) => {
+  const { ai, req } = fixture();
+  const controller = new AbortController();
+  let calls = 0;
+  const onDelta = vi.fn();
+  const send = () =>
+    callOpenAiCompatible({
+      providerLabel: "DeepSeek",
+      baseUrl: "https://api.deepseek.com",
+      model: "deepseek-flash",
+      req: { ...req, signal: controller.signal, onDelta },
+      key: "demo",
+      timeoutMs: 1000,
+      fetcher: async () => {
+        calls++;
+        controller.abort();
+        return spent ? complete(spent / 1e6) : Response.json({ error: { message: "unsupported thinking" } }, { status: 400 });
+      },
+    });
+  await expect(send()).rejects.toBe(controller.signal.reason);
+  await expect(send()).rejects.toBe(controller.signal.reason);
+  expect(calls).toBe(1);
+  expect(ai.history(payer).items).toHaveLength(1);
+  expect(onDelta).not.toHaveBeenCalled();
+  expect(ai.totals()).toEqual({ used: spent, spent, held: 0, pending: 0 });
+});
+
 test.each([undefined, "queued", "processing"])("Soniox %s metadata does not establish a charge before completion", async (status) => {
   const { ai, billing } = fixture();
   await expect(

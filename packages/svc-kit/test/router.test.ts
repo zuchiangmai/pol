@@ -1126,6 +1126,29 @@ describe("automatic agent model selection", () => {
     expect(calls).toEqual([backup.model]);
   });
 
+  test("provider deadlines still trigger fallback with a live caller signal", async () => {
+    const caller = new AbortController();
+    const seen: string[] = [];
+    const hub = new CityServiceHub({
+      root: makeTempDir(),
+      city: "did:zu:testcity",
+      env: { DEEPSEEK_API_KEY: "ds", OPENROUTER_API_KEY: "or" },
+      timeoutMs: 10,
+      fetcher: async (_url, init) => {
+        const model = JSON.parse(String(init?.body)).model;
+        seen.push(model);
+        if (model === backup.model) return success();
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+        });
+      },
+    });
+    hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: primary, fallbacks: [backup] } });
+    expect((await hub.chat({ messages, signal: caller.signal })).text).toBe("Done");
+    expect(caller.signal.aborted).toBe(false);
+    expect(seen).toEqual([primary.model, backup.model]);
+  });
+
   test("a busy primary is tried once per turn, and a fallback gets its own output limit", async () => {
     const seen: Record<string, unknown>[] = [];
     const hub = routed(async (_input, init) => {
