@@ -3320,3 +3320,110 @@ test("only an explicit private request opens the event draft skill, and every ac
   expect(calls).not.toContain("start");
   device.dispose();
 }, 20000);
+
+test("chat accepts rapid pastes and dropped files, preserves text and sends only after confirmation", async () => {
+  await applyLanguages(["en"]);
+  const starts: unknown[] = [];
+  const device = start(demosApp, {
+    me: "did:zu:writer",
+    city: "did:zu:city",
+    roles: ["coordinator"],
+    residents: ["did:zu:writer"],
+    now: NOW,
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: [] };
+        if (call === "start") {
+          starts.push(input);
+          throw new Error("Offline");
+        }
+        return {};
+      },
+    },
+  });
+  try {
+    seedCoordinatorRole(device, "did:zu:writer");
+    await device.settle();
+    const model = device.model<DemosModel>("demos");
+    const ctx = new Context();
+    root = ctx;
+    await ctx.use(ViewService);
+    await ctx.use(renderer);
+    await ctx.use(locale);
+    const frame = await framed(ctx);
+    await ctx.use(client);
+    await ctx.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+    await vi.waitFor(() => expect(hasMainEntry(ctx, "demos")).toBe(true));
+    frame.open("demos");
+    const { box } = frame;
+    await typeRequest(box, "Keep me");
+    const input = box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
+    const stage = box.querySelector(".dm-chat-scroll");
+    if (!input || !stage) throw new Error("Missing chat");
+    const transfer = (type: string, files: File[], itemsOnly = false) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      const paste = type === "paste";
+      Object.defineProperty(event, paste ? "clipboardData" : "dataTransfer", {
+        value: {
+          types: files.length ? ["Files"] : ["text/plain"],
+          files: itemsOnly ? [] : files,
+          items: files.map((file) => ({ kind: "file", getAsFile: () => file })),
+        },
+      });
+      (paste ? input : stage).dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const image = (byte: number) => new File([new Uint8Array([byte])], "image.png", { type: "image/png" });
+    expect(transfer("paste", [])).toBe(false);
+    expect(transfer("dragover", [])).toBe(false);
+    const alert = () => box.querySelector('.dm-composer-wrap [role="alert"]')?.textContent;
+    expect(transfer("paste", [new File([], "empty.pdf")])).toBe(true);
+    await vi.waitFor(() => expect(alert()).toContain("empty.pdf is empty"));
+    expect(
+      transfer(
+        "paste",
+        Array.from({ length: 21 }, () => image(1)),
+      ),
+    ).toBe(true);
+    await vi.waitFor(() => expect(alert()).toContain("20 files"));
+    const big = new File(["data"], "large.bin");
+    Object.defineProperty(big, "size", { value: 17 * 1024 * 1024 });
+    expect(transfer("drop", [big, big])).toBe(true);
+    await vi.waitFor(() => expect(alert()).toContain("32 MB"));
+    expect(box.querySelectorAll(".dm-file-chip")).toHaveLength(0);
+    expect(transfer("paste", [image(1)])).toBe(true);
+    expect(transfer("paste", [image(2)], true)).toBe(true);
+    await vi.waitFor(() => expect(box.querySelectorAll(".dm-file-chip img")).toHaveLength(2));
+    expect(alert()).toBeUndefined();
+    const note = new File(["hello"], "note.txt", { type: "text/plain" });
+    expect(transfer("dragover", [note])).toBe(true);
+    expect(transfer("drop", [note])).toBe(true);
+    await vi.waitFor(() => expect(box.querySelectorAll(".dm-file-chip")).toHaveLength(3));
+    expect(input.value).toBe("Keep me");
+    expect(starts).toHaveLength(0);
+    box.querySelector<HTMLButtonElement>(".dm-file-rm")?.click();
+    await vi.waitFor(() => expect(box.querySelectorAll(".dm-file-chip")).toHaveLength(2));
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, "");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => expect(input.value).toBe(""));
+    const send = box.querySelector<HTMLButtonElement>(".dm-send-btn");
+    expect(send?.disabled).toBe(false);
+    expect(send?.hidden).toBe(false);
+    send?.click();
+    await vi.waitFor(() =>
+      expect(starts).toMatchObject([
+        {
+          ask: expect.stringMatching(/\S/),
+          attachments: [
+            { name: "image (2).png", mime: "image/png", base64: "Ag==" },
+            { name: "note.txt", text: "hello" },
+          ],
+        },
+      ]),
+    );
+    await vi.waitFor(() => expect(box.querySelectorAll(".dm-file-chip")).toHaveLength(2));
+  } finally {
+    device.dispose();
+  }
+});

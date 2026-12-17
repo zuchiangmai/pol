@@ -1,0 +1,141 @@
+// @vitest-environment happy-dom
+
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { GroupStage } from "../src/client/group-chat.tsx";
+import type { GroupChat, GroupCommand } from "../src/group-chat.ts";
+import type { DemosBot } from "../src/model.ts";
+
+function setup(status: GroupChat["status"] = "ready") {
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  onTestFinished(() => {
+    root.unmount();
+    box.remove();
+  });
+  const bots = ["writer", "reviewer"].map<DemosBot>((id) => ({
+    id,
+    name: id,
+    scope: "self",
+    role: "general",
+    prompt: "",
+    icon: "",
+    plugins: [],
+    updatedAt: 0,
+  }));
+  const room = { id: "group", title: "Team", members: bots.map(({ id }) => ({ bot: id, since: 1 })), messages: [], status };
+  const change = vi.fn<GroupCommand>().mockResolvedValue(room.id);
+  const render = (locked: boolean) =>
+    flushSync(() =>
+      root.render(
+        <GroupStage
+          bots={bots}
+          room={room}
+          t={(key, args) => key.replace("{name}", String(args?.name ?? ""))}
+          change={change}
+          open={vi.fn()}
+          locked={locked}
+        />,
+      ),
+    );
+  render(false);
+  const input = box.querySelector("textarea");
+  const stage = box.querySelector("main");
+  if (!input || !stage) throw new Error("Missing group composer");
+  const transfer = (type: "paste" | "drop", ...files: File[]) => {
+    const data = new DataTransfer();
+    if (!files.length) data.setData("text/plain", "plain");
+    for (const file of files) data.items.add(file);
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, type === "paste" ? "clipboardData" : "dataTransfer", { value: data });
+    flushSync(() => (type === "paste" ? input : stage).dispatchEvent(event));
+    return event.defaultPrevented;
+  };
+  const send = () => box.querySelector<HTMLButtonElement>('button[type="submit"]');
+  return { box, input, change, send, transfer, render };
+}
+
+const png = new File(["png"], "image.png", { type: "image/png" });
+const note = new File(["hello"], "note.txt", { type: "text/plain" });
+
+test("a pasted group image waits for Enter, even while the group is working", async () => {
+  const { box, input, change, transfer, send } = setup("working");
+  expect(transfer("paste")).toBe(false);
+  expect(transfer("paste", png)).toBe(true);
+  await vi.waitFor(() => expect(send()?.disabled).toBe(false));
+  expect(box.querySelector(".dm-room-compose img")).not.toBeNull();
+  expect(change).not.toHaveBeenCalled();
+  transfer("paste", note);
+  expect(box.querySelector('[role="alert"]')?.textContent).toBe("Attach one file at a time.");
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  expect(change).toHaveBeenCalledWith({
+    id: "group",
+    type: "send",
+    text: "Review the attachment.",
+    file: { name: "image.png", mime: "image/png", base64: "cG5n" },
+  });
+  await vi.waitFor(() => expect(send()).toBeNull());
+});
+
+test("group drops respect locks, size and count, allow removal, and keep typed text", async () => {
+  const { box, input, render, transfer, send, change } = setup();
+  render(true);
+  transfer("drop", note);
+  render(false);
+  expect(box.textContent).not.toContain("note.txt");
+  expect(transfer("drop", note, png)).toBe(true);
+  expect(box.querySelector('[role="alert"]')?.textContent).toBe("Attach one file at a time.");
+  transfer("drop", new File([new Uint8Array(1_000_001)], "large.bin"));
+  expect(box.querySelector('[role="alert"]')?.textContent).toBe("Choose a file under 1 MB.");
+  expect(send()?.disabled).toBe(true);
+  transfer("drop", png);
+  const remove = await vi.waitFor(() => {
+    const button = box.querySelector<HTMLButtonElement>('button[aria-label="Remove"]');
+    if (!button) throw new Error("Missing remove button");
+    return button;
+  });
+  flushSync(() => remove.click());
+  expect(send()?.disabled).toBe(true);
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, "Explain");
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  transfer("drop", note);
+  await vi.waitFor(() => expect(box.textContent).toContain("note.txt"));
+  send()?.click();
+  expect(change).toHaveBeenCalledWith({
+    id: "group",
+    type: "send",
+    text: "Explain",
+    file: { name: "note.txt", mime: "text/plain", text: "hello" },
+  });
+});
+
+test("a picker file stays attached after a failed send and cannot be replaced during the request", async () => {
+  const { box, change, send, transfer } = setup();
+  const picker = box.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!picker) throw new Error("Missing file picker");
+  const data = new DataTransfer();
+  data.items.add(note);
+  Object.defineProperty(picker, "files", { value: data.files });
+  picker.dispatchEvent(new Event("change", { bubbles: true }));
+  await vi.waitFor(() => expect(send()?.disabled).toBe(false));
+  change.mockResolvedValueOnce(undefined);
+  flushSync(() => send()?.click());
+  expect(send()?.disabled).toBe(true);
+  transfer("paste", png);
+  await vi.waitFor(() => expect(send()?.disabled).toBe(false));
+  expect(box.textContent).toContain("note.txt");
+  expect(box.textContent).not.toContain("image.png");
+  send()?.click();
+  expect(change).toHaveBeenCalledTimes(2);
+  expect(change.mock.calls[1]).toEqual(change.mock.calls[0]);
+  await vi.waitFor(() => expect(box.textContent).not.toContain("note.txt"));
+});
+
+test("empty binary files are rejected before sending a group message", async () => {
+  const { box, transfer, send } = setup();
+  transfer("paste", new File([], "empty.pdf"));
+  await vi.waitFor(() => expect(box.querySelector('[role="alert"]')?.textContent).toContain("empty.pdf is empty"));
+  expect(send()?.disabled).toBe(true);
+});

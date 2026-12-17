@@ -27,6 +27,7 @@ import { recoveryFor } from "../recovery.ts";
 import { parseEventJson, resolveLiveActivityStatus } from "../turns.ts";
 import { actionName, fieldNameOf, ReviewValue } from "./action-review.tsx";
 import { ArticleImage } from "./article-image.tsx";
+import { useChatAttachments } from "./attachment-input.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { ChatFind } from "./chat-find.tsx";
 import { HomeComposer } from "./composer.tsx";
@@ -646,6 +647,7 @@ export function HomeChatStage({
   toast,
   t,
 }: HomeChatStageProps): ReactNode {
+  const attachmentInput = useChatAttachments(snap, ui, uiActions, t);
   const feed = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [seenReplies, setSeenReplies] = useState<number>();
@@ -901,7 +903,7 @@ export function HomeChatStage({
     );
   };
   return (
-    <main className="dm-stage">
+    <main className="dm-stage" {...attachmentInput.drop}>
       <ChatFind
         opener={find}
         feed={feed}
@@ -938,12 +940,6 @@ export function HomeChatStage({
           ) : snap.error && snap.error !== activeErrorText ? (
             <p className="dm-alert" role="alert">
               {taskErrorText(snap.error)}
-            </p>
-          ) : null}
-
-          {ui.fileError ? (
-            <p className="dm-alert" role="alert">
-              {ui.fileError}
             </p>
           ) : null}
 
@@ -1460,6 +1456,7 @@ export function HomeChatStage({
       ) : null}
       {!snap.cityClosed ? (
         <HomeComposer
+          attachmentInput={attachmentInput}
           toggleDrafts={toggleDrafts}
           gardenDraft={gardenDraft}
           fromGarden={fromGarden}

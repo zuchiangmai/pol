@@ -1,8 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type GroupChat, type GroupCommand, validGroup } from "../group-chat.ts";
 import type { DemosAttachment, DemosBot } from "../model.ts";
+import { AttachmentThumbnail, readBrowserFileAttachment, useAttachmentInput } from "./attachment-input.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
-import { readBrowserFileAttachment } from "./composer.tsx";
 import { botTitleOf, type DemosTranslator } from "./shared.ts";
 import "./group-chat.css";
 
@@ -125,6 +125,24 @@ export function GroupStage(props: RoomProps): ReactNode {
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const upload = useRef<HTMLInputElement>(null);
+  const attach = async (files: File[]) => {
+    const [next] = files;
+    if (!next || busy || locked) return;
+    if (file || files.length > 1) return setError(t("Attach one file at a time."));
+    if (next.size > 1_000_000) return setError(t("Choose a file under 1 MB."));
+    setBusy(true);
+    const result = await readBrowserFileAttachment(next).catch(() => undefined);
+    setBusy(false);
+    if (!result?.ok)
+      return setError(
+        !next.size
+          ? t("{name} is empty. Choose another file.", { name: next.name })
+          : t("Couldn’t attach {name}. Choose a smaller file.", { name: next.name }),
+      );
+    setFile(result.attachment);
+    setError("");
+  };
+  const { drop, onPaste } = useAttachmentInput(attach, busy || locked);
   const last = room?.messages.at(-1)?.id;
   useEffect(() => {
     if (last && list.current) list.current.scrollTop = list.current.scrollHeight;
@@ -148,13 +166,14 @@ export function GroupStage(props: RoomProps): ReactNode {
   const missing = members.length !== room.members.length;
   const active = room.status === "working";
   const quoted = room.messages.find((m) => m.id === reply);
+  const message = text.trim() || (file ? t("Review the attachment.") : "");
   const send = async () => {
-    if (!text.trim() || busy || locked || missing) return;
+    if (!message || busy || locked || missing) return;
     setBusy(true);
     const ok = await change({
       id: room.id,
       type: "send",
-      text,
+      text: message,
       ...(target ? { target } : {}),
       ...(quoted ? { reply } : {}),
       ...(file ? { file } : {}),
@@ -162,13 +181,13 @@ export function GroupStage(props: RoomProps): ReactNode {
     setBusy(false);
     if (!ok) return setError(t("Check the recipient and try again."));
     setTarget("");
-    setText("");
+    setText((current) => (current === text ? "" : current));
     setReply("");
     setFile(undefined);
     setError("");
   };
   return (
-    <main className="dm-stage dm-room">
+    <main className="dm-stage dm-room" {...drop}>
       <div className="dm-room-log" ref={list}>
         <div className="dm-room-thread">
           <button type="button" className="dm-group-row" onClick={() => setEditing(true)}>
@@ -252,7 +271,16 @@ export function GroupStage(props: RoomProps): ReactNode {
           </button>
         )}
         {file && (
-          <button type="button" onClick={() => setFile(undefined)}>
+          <button
+            type="button"
+            aria-label={t("Remove")}
+            disabled={busy}
+            onClick={() => {
+              setFile(undefined);
+              setError("");
+            }}
+          >
+            <AttachmentThumbnail attachment={file} />
             {file.name} ×
           </button>
         )}
@@ -266,20 +294,13 @@ export function GroupStage(props: RoomProps): ReactNode {
             type="file"
             hidden
             ref={upload}
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
               e.target.value = "";
-              if (!f) return;
-              setBusy(true);
-              const result = f.size <= 1000000 && (await readBrowserFileAttachment(f).catch(() => undefined));
-              setBusy(false);
-              if (result && result.ok) {
-                setFile(result.attachment);
-                setError("");
-              } else setError(t("Choose a file under 1 MB."));
+              void attach(files);
             }}
           />
-          <button type="button" aria-label={t("Attach File")} disabled={busy || locked} onClick={() => upload.current?.click()}>
+          <button type="button" aria-label={t("Attach File")} disabled={busy || locked || !!file} onClick={() => upload.current?.click()}>
             ＋
           </button>
           <textarea
@@ -288,6 +309,7 @@ export function GroupStage(props: RoomProps): ReactNode {
             placeholder={t("Message group")}
             value={text}
             maxLength={8000}
+            onPaste={onPaste}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -301,8 +323,8 @@ export function GroupStage(props: RoomProps): ReactNode {
               {t("Stop")}
             </button>
           )}
-          {(!active || text.trim()) && (
-            <button type="submit" disabled={!text.trim() || busy || locked || missing}>
+          {(!active || message) && (
+            <button type="submit" disabled={!message || busy || locked || missing}>
               {t("Send")}
             </button>
           )}

@@ -156,6 +156,19 @@ export function draftFor(state: DemosUiState, bot: string): BotDraft {
   return Object.hasOwn(state.draftsByBot, bot) ? (state.draftsByBot[bot] ?? EMPTY_DRAFT) : EMPTY_DRAFT;
 }
 
+function uniqueFileName(name: string, taken: ReadonlySet<string>): string {
+  const original = name.trim() || "attachment";
+  if (!taken.has(original)) return original;
+  const dot = original.lastIndexOf(".");
+  const ext = dot > 0 && original.length - dot <= 32 ? original.slice(dot) : "";
+  const stem = original.slice(0, original.length - ext.length);
+  for (let i = 2; ; i++) {
+    const suffix = ` (${i})${ext}`;
+    const candidate = stem.slice(0, 200 - suffix.length) + suffix;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
 function patchDraft(state: DemosUiState, bot: string, patch: Partial<BotDraft>): void {
   const draft = draftFor(state, bot);
   state.draftsByBot = { ...state.draftsByBot, [bot]: { ...draft, ...patch, revision: draft.revision + 1 } };
@@ -181,7 +194,7 @@ export const demosUiStore = () =>
         patchDraft(state, bot, { draft });
       },
       setReadingFiles(state, bot: string, readingFiles: boolean) {
-        patchDraft(state, bot, { readingFiles });
+        patchDraft(state, bot, { readingFiles, fileError: "" });
       },
       setReplyQuote(state, bot: string, replyQuote: string) {
         patchDraft(state, bot, { replyQuote, eventQuestion: "" });
@@ -260,14 +273,21 @@ export const demosUiStore = () =>
         state.libraryQuery = "";
         state.libraryFilter = "all";
       },
-      addAttachments(state, bot: string, items: readonly DemosAttachment[]) {
-        const byName = new Map(draftFor(state, bot).attachments.map((a) => [a.name, a]));
-        for (const item of items) byName.set(item.name, item);
-        patchDraft(state, bot, { attachments: [...byName.values()].slice(0, 20), fileError: "" });
+      addAttachments(state, bot: string, items: readonly DemosAttachment[], result?: { account: string; error: string }) {
+        if (result && state.account !== result.account) return;
+        const draft = draftFor(state, bot);
+        const attachments = [...draft.attachments];
+        const names = new Set(attachments.map((item) => item.name));
+        for (const item of items) {
+          const name = uniqueFileName(item.name, names);
+          names.add(name);
+          attachments.push({ ...item, name });
+        }
+        patchDraft(state, bot, { attachments, readingFiles: false, fileError: result?.error || draft.fileError });
         if (draftKey(state.draftBotId, state.draftProject) === bot) state.plusOpen = false;
       },
       removeAttachment(state, bot: string, name: string) {
-        patchDraft(state, bot, { attachments: draftFor(state, bot).attachments.filter((a) => a.name !== name) });
+        patchDraft(state, bot, { attachments: draftFor(state, bot).attachments.filter((a) => a.name !== name), fileError: "" });
       },
       setIncludeLocalContext(state, bot: string, include: boolean) {
         patchDraft(state, bot, { includeLocalContext: include });

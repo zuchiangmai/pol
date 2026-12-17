@@ -1,4 +1,3 @@
-import { googleSlidesShortcut, PRESENTATION_ACCEPT, presentationBinary, presentationFile, presentationMime } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
 import { Textarea } from "@pol/ui-kit/textarea";
@@ -8,84 +7,15 @@ import { gardenAttachments } from "../garden.ts";
 import { agentToneOf, botPreviewText, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
 import { eventDraftRequest, privateWritingChat, writingRequest, writingSelection } from "../writing-skill.ts";
+import { AttachmentThumbnail, bytesToBase64, FILE_INPUT_ACCEPT, type useAttachmentInput } from "./attachment-input.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import type { ToggleDrafts } from "./event-drafts.tsx";
 import { EventPicker, type HomeContext } from "./event-home.tsx";
 import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
 import { type ChatUiState, type DemosUiActions, draftOwner } from "./store.ts";
 
-const MAX_TEXT_FILE_BYTES = 180_000;
-const MAX_BINARY_FILE_BYTES = 24 * 1024 * 1024;
-const TEXT_EXT = /\.(?:txt|md|markdown|srt|vtt|json|csv|tsv|yaml|yml|html|xml|log)$/i;
-const FILE_INPUT_ACCEPT = `audio/*,.mp3,.m4a,.wav,.ogg,.webm,.aac,.flac,${PRESENTATION_ACCEPT},image/*,.txt,.md,.markdown,.srt,.vtt,.json,.csv,.tsv,.yaml,.yml,.html`;
-
-function inferAttachmentMime(fileName: string, rawType: string): string {
-  const trimmed = rawType.trim();
-  if (trimmed) return trimmed;
-  const lower = fileName.trim().toLowerCase();
-  if (lower.endsWith(".m4a")) return "audio/mp4";
-  if (lower.endsWith(".mp3")) return "audio/mpeg";
-  if (lower.endsWith(".wav")) return "audio/wav";
-  if (lower.endsWith(".ogg")) return "audio/ogg";
-  if (lower.endsWith(".aac")) return "audio/aac";
-  if (lower.endsWith(".flac")) return "audio/flac";
-  if (lower.endsWith(".webm")) return "audio/webm";
-  if (lower.endsWith(".svg")) return "image/svg+xml";
-  if (lower.endsWith(".png")) return "image/png";
-  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
-  if (lower.endsWith(".webp")) return "image/webp";
-  if (TEXT_EXT.test(lower)) return "text/plain";
-  return "application/octet-stream";
-}
-
-function isTextFile(file: File): boolean {
-  if (file.type.startsWith("text/")) return true;
-  if (file.type === "application/json" || file.type === "application/xml") return true;
-  return TEXT_EXT.test(file.name);
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
-}
-
-export async function readBrowserFileAttachment(
-  file: File,
-): Promise<
-  | { readonly ok: true; readonly attachment: DemosAttachment }
-  | { readonly ok: false; readonly fileName: string; readonly invalidPresentation?: true }
-> {
-  const format = presentationFile(file);
-  const mime = format ? presentationMime(format) : inferAttachmentMime(file.name, file.type);
-  if (format === "gslides") {
-    const url = file.size <= 64 * 1024 ? googleSlidesShortcut(new Uint8Array(await file.arrayBuffer())) : undefined;
-    if (!url) return { ok: false, fileName: file.name, invalidPresentation: true };
-    return { ok: true, attachment: { name: file.name.slice(0, 200), mime, text: JSON.stringify({ url }) } };
-  }
-  if (!format && isTextFile(file)) {
-    if (file.size > MAX_TEXT_FILE_BYTES) return { ok: false, fileName: file.name };
-    const text = await file.text();
-    return {
-      ok: true,
-      attachment: { name: file.name.slice(0, 200), mime: mime.slice(0, 120), text: text.slice(0, MAX_TEXT_FILE_BYTES) },
-    };
-  }
-  if (file.size > MAX_BINARY_FILE_BYTES) return { ok: false, fileName: file.name };
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if ((format === "key" || format === "ppt") && presentationBinary(bytes) !== format)
-    return { ok: false, fileName: file.name, invalidPresentation: true };
-  const base64 = bytesToBase64(bytes);
-  return {
-    ok: true,
-    attachment: { name: file.name.slice(0, 200), mime: mime.slice(0, 120), base64 },
-  };
-}
-
 interface HomeComposerProps {
+  readonly attachmentInput: Pick<ReturnType<typeof useAttachmentInput>, "takeFiles" | "onPaste">;
   readonly gardenDraft?: DemosFace["gardenDraft"] | undefined;
   readonly fromGarden?: boolean | undefined;
   readonly context?: HomeContext | undefined;
@@ -111,6 +41,7 @@ interface HomeComposerProps {
 }
 
 export function HomeComposer({
+  attachmentInput,
   gardenDraft,
   fromGarden,
   context,
@@ -208,38 +139,10 @@ export function HomeComposer({
     if (ui.handoffJob) uiActions.closeHandoff();
   };
 
-  const onFilesSelected = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
-    const fileList = e.target.files;
-    if (!fileList || fileList.length === 0 || ui.readingFiles) return;
-    const files = Array.from(fileList);
+  const onFilesSelected = (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
     e.target.value = "";
-    uiActions.setPlusOpen(false);
-    const names = new Set([...ui.attachments, ...files].map((file) => file.name.slice(0, 200)));
-    if (names.size > 20) {
-      uiActions.setFileError(owner, t("Attach up to 20 files."));
-      return;
-    }
-    uiActions.setReadingFiles(owner, true);
-    try {
-      const parsed: DemosAttachment[] = [];
-      for (const file of files) {
-        const res = await readBrowserFileAttachment(file).catch(() => ({ ok: false, fileName: file.name }));
-        if (!res.ok || !("attachment" in res)) {
-          const message =
-            "invalidPresentation" in res && res.invalidPresentation
-              ? t("Couldn’t read {name}. Choose a presentation or paste its sharing link.", { name: res.fileName })
-              : presentationFile(file) && file.size > MAX_BINARY_FILE_BYTES && file.size <= 50 * 1024 * 1024
-                ? t("{name} is too large for chat. Add it to the event in Archive, then paste the event link here.", { name: res.fileName })
-                : t("Couldn’t attach {name}. Choose a smaller file.", { name: res.fileName });
-          uiActions.setFileError(owner, message);
-          return;
-        }
-        parsed.push(res.attachment);
-      }
-      if (parsed.length > 0) uiActions.addAttachments(owner, parsed);
-    } finally {
-      uiActions.setReadingFiles(owner, false);
-    }
+    attachmentInput.takeFiles(files);
   };
 
   const attachGarden = async () => {
@@ -265,7 +168,9 @@ export function HomeComposer({
 
   const submitComposer = async (): Promise<void> => {
     if (readingGarden || invalidEvent || (event && toolsDisabled)) return;
-    const message = ui.draft.trim();
+    const message =
+      ui.draft.trim() ||
+      (ui.attachments.length === 1 ? t("Review the attachment.") : ui.attachments.length ? t("Review the attachments.") : "");
     if (!message || ui.readingFiles || sending.current || snap.busy || snap.mode === "none") return;
     const content = quote ? `> ${quote.trim().replace(/\r?\n/g, "\n> ")}\n\n${message}` : message;
     const text = event ? [content, event.ended && event.archive ? event.archive : event.href].join("\n") : content;
@@ -500,6 +405,7 @@ export function HomeComposer({
     }
   };
 
+  const hasMessage = Boolean(ui.draft.trim() || ui.attachments.length);
   const hasChips = ui.attachments.length > 0 || ui.includeLocalContext || isWebLocked || !snap.webEnabled;
 
   return (
@@ -531,6 +437,12 @@ export function HomeComposer({
           close={() => showPicker(undefined)}
         />
       )}
+      {ui.fileError ? (
+        <p className="dm-alert" role="alert">
+          {ui.fileError}
+        </p>
+      ) : null}
+
       {ui.readingFiles ? (
         <span role="status" className="dm-work-sub">
           {t("Preparing files…")}
@@ -548,14 +460,7 @@ export function HomeComposer({
           ) : null}
         </div>
       ) : null}
-      <input
-        ref={fileInputRef}
-        className="dm-file-input"
-        type="file"
-        accept={FILE_INPUT_ACCEPT}
-        multiple
-        onChange={(e) => void onFilesSelected(e)}
-      />
+      <input ref={fileInputRef} className="dm-file-input" type="file" accept={FILE_INPUT_ACCEPT} multiple onChange={onFilesSelected} />
 
       {gardenDraft && gardenPrompt && !garden && !ui.draftRef && !ui.plusOpen ? (
         <div className="dm-linked-event">
@@ -714,6 +619,7 @@ export function HomeComposer({
             const mediaBadge = attachmentMediaBadge(att, t);
             return (
               <span key={att.name} className="dm-file-chip">
+                <AttachmentThumbnail attachment={att} />
                 {mediaBadge ? <span className="dm-file-kind">{mediaBadge}</span> : null}
                 <span className="dm-file-name">{att.name}</span>
                 <button
@@ -816,6 +722,7 @@ export function HomeComposer({
         <textarea
           ref={textareaRef}
           className="dm-capsule-input"
+          onPaste={attachmentInput.onPaste}
           rows={1}
           value={ui.draft}
           dir="auto"
@@ -845,7 +752,7 @@ export function HomeComposer({
           }
         />
 
-        {activeForCurrentBot && isRunning && !ui.draft.trim() ? (
+        {activeForCurrentBot && isRunning && !hasMessage ? (
           <button
             type="button"
             className="dm-send-btn dm-stop-pill"
@@ -860,17 +767,12 @@ export function HomeComposer({
         ) : (
           <button
             type="submit"
-            hidden={!context && !ui.draft.trim()}
+            hidden={!context && !hasMessage}
             className="dm-send-btn"
             data-tone={activeTone}
             aria-label={t("Send")}
             disabled={
-              invalidEvent ||
-              (Boolean(event) && toolsDisabled) ||
-              snap.busy ||
-              snap.mode === "none" ||
-              ui.readingFiles ||
-              ui.draft.trim() === ""
+              invalidEvent || (Boolean(event) && toolsDisabled) || snap.busy || snap.mode === "none" || ui.readingFiles || !hasMessage
             }
           >
             <svg

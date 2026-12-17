@@ -26,7 +26,7 @@ import "@pol/ui-kit/kiln.css";
 import "./demos.css";
 import "./home.css";
 
-export { readBrowserFileAttachment } from "./composer.tsx";
+export { readBrowserFileAttachment } from "./attachment-input.tsx";
 export type { DemosFace };
 
 export function DemosPage(props: DemosProps): ReactNode {

@@ -20771,6 +20771,21 @@
     },
     {
       "s": "Using this draft again."
+    },
+    {
+      "s": "Review the attachment."
+    },
+    {
+      "s": "Review the attachments."
+    },
+    {
+      "s": "Attach one file at a time."
+    },
+    {
+      "s": "Keep attachments under 32 MB in total."
+    },
+    {
+      "s": "{name} is empty. Choose another file."
     }
   ]
 }

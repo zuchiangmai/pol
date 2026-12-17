@@ -1579,6 +1579,34 @@
   gap: 10px;
 }
 
+.dm-stage[data-file-drop]::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  z-index: 12;
+  pointer-events: none;
+  border: 2px dashed var(--ui-accent);
+  border-radius: var(--ui-radius-lg);
+  background: color-mix(in srgb, var(--ui-accent) 8%, transparent);
+}
+
+.dm-attachment-thumb {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: var(--ui-radius-sm);
+  flex-shrink: 0;
+}
+
+.dm-file-chip:has(.dm-attachment-thumb:not([hidden])) {
+  padding-inline-start: 3px;
+  border-radius: var(--ui-radius-lg);
+}
+
+.dm-file-chip:has(.dm-attachment-thumb:not([hidden])) .dm-file-kind {
+  display: none;
+}
+
 .dm-files {
   max-height: min(20dvh, 138px);
   overflow-y: auto;
