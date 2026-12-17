@@ -33,6 +33,7 @@ import {
   turnsForDeck,
 } from "@pol/app-kit";
 import type { ArticleFile } from "./article.ts";
+import { legacyCityPair, manuscriptLang } from "./article-languages.ts";
 import type {
   ArcAuto,
   ArcBlock,
@@ -1058,8 +1059,12 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const chanId = byRef.get(p.chan);
     const toId = byRef.get(p.to);
     const c = chanId === undefined ? undefined : chans.get(chanId);
-    if (!c || toId === undefined) continue;
+    if (toId === undefined) continue;
     const b = blocks.get(toId);
+    if (!c) {
+      if (p.named && b) b.missingEvent = true;
+      continue;
+    }
     const sub = b ? undefined : chans.get(toId);
     if (!b && !sub) continue;
     if (sub && (c.kind !== "set" || sub.kind === "set")) continue;
@@ -1175,7 +1180,12 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const update = corrections(refOf(a), (by) => canCreditArticle(w, b, by, a.by), a);
     if (update) b.revision = sha256(`${b.revision}:${update.cid}`);
     const credits = update?.credits ?? archiveCreditsOf(a.body);
-    b.articleCredits = new Map([...(b.articleCredits ?? []), [lang, { by: a.by, key: a.key, lang, ...credits }]]);
+    const at = b.articleCredits?.get(lang)?.at ?? a.at;
+    const pending = a.pending || how.waiting(a.body.file);
+    b.articleCredits = new Map([
+      ...(b.articleCredits ?? []),
+      [lang, { by: a.by, key: a.key, lang, at, ...(pending ? { pending: true as const } : {}), ...credits }],
+    ]);
     if (file) {
       const { supplement, ...text } = file;
       const content = supplement && (a.by === city.did || canFlip(w, b, a.by)) ? file : text;
@@ -1243,6 +1253,11 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   for (const b of blocks.values()) {
     if (!taken.has(b.id) && submits(w, b)) b.waiting = true;
     if (b.private || b.state !== "open") delete b.previewPages;
+    const orig = b.articleCredits?.get("");
+    if (orig && legacyCityPair(b, city.did)) {
+      const display = b.articles?.has("") ? { language: manuscriptLang(b, "", city.did) } : { legacyPending: true as const };
+      b.articleCredits = new Map(b.articleCredits).set("", { ...orig, ...display });
+    }
   }
 
   for (const c of [...r.comments].sort(byTime)) {

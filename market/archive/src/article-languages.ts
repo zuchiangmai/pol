@@ -9,7 +9,7 @@ export function legacyCityPair(deck: ArcBlock, city: string | undefined): boolea
   return original?.by === city && original.key === `${key}-orig` && chinese?.by === city && chinese.key === `${key}-zh-Hans`;
 }
 
-export function manuscriptLang(deck: Block, code: string, city: string | undefined): string {
+export function manuscriptLang(deck: ArcBlock, code: string, city: string | undefined): string {
   if (code || !legacyCityPair(deck, city)) return code;
   const art = deck.articles?.get("");
   if (!art || !isManuscript(art)) return code;

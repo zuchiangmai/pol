@@ -59,6 +59,17 @@ function modelOf(mine = true) {
     config: DEFAULT_CONFIG,
     coming: [],
     events: [evItem(`${HOST}~stars`, "观星夜", true), evItem(`${HOST}~books`, "读书会", false)],
+    works: [
+      {
+        id: "first",
+        blockId: "first",
+        kind: "photo",
+        title: "星空",
+        at: NOW,
+        eventId: `${HOST}~stars`,
+        cover: { cid: "bafkreipic", mime: "image/webp", w: 1200, h: 800 },
+      },
+    ],
     residents: [],
     mine,
   });
@@ -121,12 +132,12 @@ test("the plugin mounts under plaza in main and unloads cleanly with the app", a
   expect(root?.slots.entriesOfSlot("main").flatMap((e) => (e.options.key?.startsWith("shell.") ? [] : [e.options.key]))).toEqual(["plaza"]);
   const { box } = frame;
   frame.open("plaza");
-  await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("plaza"), { timeout: 5000 });
-  expect(texts(box, ".pz-hero-title")).toEqual(["观星夜"]);
-  expect(box.querySelector(".pz-curate-count")?.textContent).toBe("已呈现 1 场");
+  await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("广场"), { timeout: 5000 });
+  expect(box.querySelector(".pz-work")?.getAttribute("aria-label")).toContain("星空");
+  expect(box.querySelector(".pz-hero-title")).toBeNull();
 
   await app.dispose();
-  await vi.waitFor(() => expect(box.querySelector(".pz")).toBeNull());
+  await vi.waitFor(() => expect(box.querySelector(".pz-frame")).toBeNull());
   expect(root !== undefined && hasMainEntry(root, "plaza")).toBe(false);
   expect(root?.slots.entriesOfSlot("main").some((e) => e.options.key === "plaza")).toBe(false);
 });

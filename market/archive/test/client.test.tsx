@@ -586,3 +586,65 @@ test("renders real archive space shell and SectionSkeleton while cold syncing", 
   expect(box.querySelector(".ar-space .ui-sec-skel")).not.toBeNull();
   expect(box.querySelector(".ui-skel")).toBeNull();
 });
+
+test("the Plaza reader mounts on demand, changes editions, and drops its body when withdrawn", async () => {
+  const base = archiveOf({});
+  const item = base.blocks.get(data.PHOTO);
+  if (!item) throw new Error("Missing test photo");
+  const article = (text: string) => ({
+    title: text,
+    sections: [
+      {
+        t: 0,
+        slide: 1,
+        title: "A first look",
+        paragraphs: [
+          { t: 0, text, marks: [[0, 4]] as const },
+          { t: 2, text: "A slide caption", kind: "figure" as const, slide: 1 },
+        ],
+      },
+    ],
+  });
+  const deck = {
+    ...item,
+    kind: "deck" as const,
+    articles: new Map([
+      ["en", article("Open questions")],
+      ["fr", article("Une question")],
+    ]),
+  };
+  const archive = { ...base, blocks: new Map(base.blocks).set(item.id, deck) };
+  const { model, archiveCell } = modelOf(archive);
+  const { app } = await up(model);
+  const slots = root?.slots;
+  if (!slots || !frame) throw new Error("Missing test slots");
+  slots.register(
+    { name: "main", key: "plaza", children: { "plaza.article": { kind: "keyed", scope: "root" } }, inject: () => ({}) },
+    ({ sub, renderSlot }) => {
+      const source = { blockId: item.id, language: sub, lang: sub };
+      return (
+        <>
+          <h1>{renderSlot("plaza.article", { ...source, heading: "Talk" }, { entryKey: "archive" })}</h1>
+          {renderSlot("plaza.article", source, { entryKey: "archive" })}
+        </>
+      );
+    },
+  );
+  const { box } = frame;
+  frame.open("plaza", "en");
+  await vi.waitFor(() => expect(box.querySelector("article strong")?.textContent).toBe("Open"));
+  expect(box.querySelector("h1")?.textContent).toBe("Open questions");
+  expect(box.querySelector(".ar-ms-toc")).toBeNull();
+  expect(box.querySelector("figcaption")?.textContent).toBe("A slide caption");
+  frame.open("plaza", "fr");
+  await vi.waitFor(() => expect(box.querySelector("article")?.textContent).toContain("Une question"));
+  expect(box.querySelector("article")?.lang).toBe("fr");
+  expect(box.querySelector("h1")?.textContent).toBe("Une question");
+  expect(box.textContent).not.toContain("Open questions");
+  archiveCell.set({ ...archive, blocks: new Map(archive.blocks).set(item.id, { ...deck, private: true }) });
+  await vi.waitFor(() => expect(box.querySelector("article")).toBeNull());
+  expect(box.textContent).not.toContain("A slide caption");
+  expect(box.querySelector("h1")?.textContent).toBe("Talk");
+  await app.dispose();
+  await vi.waitFor(() => expect(slots.entriesOfSlot("plaza.article")).toEqual([]));
+});

@@ -1,4 +1,4 @@
-import type { ArchiveTextKind, Source } from "@pol/app-kit";
+import type { ArchiveTextKind, CreatorCredits, Source } from "@pol/app-kit";
 import type { PlazaCommands } from "./commands.ts";
 
 declare module "cordis" {
@@ -128,7 +128,26 @@ export interface PlazaCity {
   readonly worksTotal: number;
 }
 
+export interface PlazaEdition extends CreatorCredits {
+  readonly key: string;
+  readonly lang: string;
+  readonly title: string;
+}
+
+export interface PlazaWork extends CreatorCredits {
+  readonly id: string;
+  readonly blockId: string;
+  readonly kind: "photo" | "article" | "video";
+  readonly at: number;
+  readonly title: string;
+  readonly eventId?: string;
+  readonly cover?: { readonly cid: string; readonly mime: string; readonly w: number; readonly h: number };
+  readonly video?: { readonly cid: string; readonly mime: string; readonly durationMs: number };
+  readonly editions?: readonly PlazaEdition[];
+}
+
 export interface Plaza {
+  readonly works?: readonly PlazaWork[];
   readonly loaded?: boolean;
   readonly syncing?: boolean;
   readonly city: PlazaCity | null;

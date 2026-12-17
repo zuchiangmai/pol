@@ -22,11 +22,13 @@
     "@pol/app-kit": "*",
     "@pol/contract": "*",
     "@pol/device": "*",
+    "@pol/locale": "*",
     "@pol/page-testing": "*",
     "@pol/ui": "*",
-    "@pol/ui-widgets": "*",
     "@pol/ui-kit": "*",
+    "@pol/ui-widgets": "*",
     "cordis": "*",
+    "lucide-react": "1.50.0",
     "react": "19.3.0"
   }
 }

@@ -113,7 +113,7 @@ interface Drawn {
 function draw(
   plaza: ReturnType<typeof cell<Plaza>> | Plaza,
   {
-    sub = "",
+    sub = "showcase",
     coordinator = false,
     now = cell(NOW),
     city,
@@ -138,6 +138,7 @@ function draw(
     root?.render(
       <PlazaPage
         {...kit}
+        renderSlot={() => null}
         sub={sub}
         usePlaza={hookOf(source)}
         useNow={hookOf(now)}
@@ -458,4 +459,47 @@ test("a long showcase draws the first cards of the events grid and the first row
   expect(rowMore?.textContent).toBe("再显示 20 场");
   act(() => rowMore?.click());
   expect(box.querySelectorAll(".pz-chronicle-row").length).toBe(70);
+});
+
+test("the wall reads nearby covers only, holds arrivals while scrolled and removes withdrawals immediately", () => {
+  const works = Array.from({ length: 100 }, (_, i) => ({
+    id: "entry-" + i,
+    blockId: "block-" + i,
+    title: "Shot " + i,
+    at: NOW - i,
+    kind: "photo" as const,
+    cover: pic("entry-" + i, "photo-" + i),
+    creator: [{ name: "Only in detail" }],
+  }));
+  const first = works[0];
+  if (!first) throw new Error("Missing fixture");
+  const clip = {
+    ...first,
+    kind: "video" as const,
+    id: "film",
+    at: NOW + 1,
+    video: { cid: "movie", mime: "video/mp4", durationMs: 2000 },
+  };
+  const source = cell(plazaOf({ works: [clip, ...works] }));
+  const { asked } = draw(source, { sub: "" });
+  expect(asked).toContain("photo-0");
+  expect(asked).not.toContain("movie");
+  expect(asked).not.toContain("photo-99");
+  expect(box.textContent).not.toContain("Only in detail");
+  expect(box.querySelector(".pz-work time")).toBeNull();
+  const frame = box.querySelector<HTMLElement>(".pz-works");
+  if (!frame) throw new Error("Missing wall");
+  act(() => {
+    frame.scrollTop = 650;
+    frame.dispatchEvent(new Event("scroll", { bubbles: true }));
+  });
+  const arrival = { ...clip, id: "new", title: "Arrival", at: NOW + 2 };
+  act(() => source.set(plazaOf({ works: [arrival, ...works] })));
+  expect(box.querySelector(".pz-video")).toBeNull();
+  const fresh = box.querySelector<HTMLButtonElement>(".pz-fresh");
+  expect(fresh?.textContent).toContain("1");
+  act(() => fresh?.click());
+  expect(frame.scrollTop).toBe(0);
+  expect(box.querySelector(".pz-fresh")).toBeNull();
+  expect(box.querySelector(".pz-work")?.getAttribute("aria-label")).toContain("Arrival");
 });

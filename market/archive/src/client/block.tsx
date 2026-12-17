@@ -871,7 +871,7 @@ function Player({
 }
 
 const pageName = (n: number, t: T): string => (n ? t("Page {n}", { n }) : t("No slide"));
-function Slide({
+export function Slide({
   d,
   i,
   label,

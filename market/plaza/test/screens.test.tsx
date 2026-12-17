@@ -46,6 +46,19 @@ function plazaOf({ city = true, empty = false, mine = false }: Shape): Plaza {
     config: DEFAULT_CONFIG,
     coming: empty ? [] : data.COMING.filter((e) => e.end >= data.NOW),
     events: empty ? [] : data.EVENTS,
+    works: empty
+      ? []
+      : data.EVENTS.flatMap((e) =>
+          e.photos.map((photo) => ({
+            id: photo.id,
+            blockId: photo.id,
+            kind: "photo" as const,
+            eventId: e.id,
+            at: e.start,
+            title: e.title,
+            cover: photo,
+          })),
+        ),
     residents: empty ? [] : data.RESIDENTS,
     mine,
   };
@@ -68,6 +81,7 @@ async function screen(shape: Shape): Promise<string> {
     root.render(
       <PlazaPage
         {...kit}
+        renderSlot={() => null}
         sub={shape.sub ?? ""}
         usePlaza={hookOf(plazaOf(shape))}
         useNow={hookOf(data.NOW)}
@@ -89,6 +103,7 @@ async function screen(shape: Shape): Promise<string> {
 }
 
 const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
+  showcase: () => screen({ sub: "showcase" }),
   wide: () => screen({}),
   phone: () => screen({ width: data.PHONE }),
   curator: () => screen({ mine: true }),

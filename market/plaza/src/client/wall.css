@@ -1,0 +1,130 @@
+.pz-works {
+  overflow-anchor: none;
+  color: var(--ui-ink);
+  background: var(--ui-bg);
+}
+.pz-directory {
+  max-width: 2048px;
+  margin-inline: auto;
+  padding: 0 max(12px, 2.25cqw, env(safe-area-inset-right)) max(48px, env(safe-area-inset-bottom))
+    max(12px, 2.25cqw, env(safe-area-inset-left));
+}
+.pz-toolbar {
+  position: sticky;
+  top: 0;
+  padding-block: 6px 14px;
+  background: var(--ui-bg);
+  z-index: 3;
+}
+.pz-grid {
+  position: relative;
+  isolation: isolate;
+}
+.pz-work,
+.pz-ruler {
+  position: absolute;
+  container-type: inline-size;
+  display: block;
+  font: inherit;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.pz-ruler {
+  visibility: hidden;
+  pointer-events: none;
+  overflow: hidden;
+  height: 0;
+}
+.pz-work {
+  overflow: hidden;
+  text-decoration: none;
+  background: var(--ui-hover);
+  border-radius: var(--ui-radius-lg);
+  scroll-margin-top: 80px;
+}
+.pz-work:focus-visible {
+  outline: 3px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+.pz-media,
+.pz-media img {
+  display: block;
+  width: 100%;
+}
+.pz-media img {
+  height: 100%;
+  object-fit: cover;
+}
+.pz-video .pz-media {
+  background: var(--ui-ink);
+}
+.pz-play {
+  position: absolute;
+  inset: 10px auto auto 10px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: white;
+  background: var(--ui-overlay);
+}
+.pz-headline {
+  display: block;
+  overflow-wrap: anywhere;
+  font:
+    700 clamp(16px, 8cqw, 30px) / 1.4 Georgia,
+    serif;
+  padding: 8cqw 7cqw 10cqw;
+  letter-spacing: 0.005em;
+  text-wrap: pretty;
+}
+.pz-headline:lang(en) {
+  font-family: Georgia, serif;
+  font-size: clamp(19px, 10cqw, 36px);
+  line-height: 1.12;
+  text-wrap: balance;
+}
+.pz-article {
+  background: var(--ui-raised);
+}
+.pz-hover {
+  position: absolute;
+  inset: auto 0 0;
+  color: white;
+  font-size: 15px;
+  font-weight: 600;
+  background: linear-gradient(transparent, var(--ui-overlay));
+  padding: 42px 14px 14px;
+  opacity: 0;
+  pointer-events: none;
+}
+.pz-work:focus-visible .pz-hover {
+  opacity: 1;
+}
+.pz-more {
+  margin: 16px auto;
+  display: flex;
+  min-height: 44px;
+}
+@media (hover: hover) {
+  .pz-work:hover .pz-hover {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pz-hover {
+    transition: opacity 0.16s;
+  }
+  .pz-media img {
+    animation: pz-appear 0.15s ease-out;
+  }
+  @keyframes pz-appear {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}

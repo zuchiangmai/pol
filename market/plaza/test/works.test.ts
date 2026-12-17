@@ -1,0 +1,247 @@
+import { archiveCreatorKey, recapBlockId, unwrapOutcome } from "@pol/app-kit";
+import { start } from "@pol/app-kit/testing";
+import { expect, onTestFinished, test, vi } from "vitest";
+import * as archive from "../../archive/src/index.ts";
+import * as plaza from "../src/index.ts";
+import type { PlazaModel } from "../src/model.ts";
+import { recommend } from "../src/recommend.ts";
+import { editionOf } from "../src/works.ts";
+
+const city = "did:zu:city";
+const host = "did:zu:host";
+const owner = "did:zu:owner";
+const event = `${host}~opening`;
+const deck = `${owner}~notes`;
+const now = Date.UTC(2026, 0, 1);
+const photo = (key: string, at: number, attrs: Record<string, unknown> = {}) => ({
+  type: "arc/file",
+  key,
+  to: city,
+  at,
+  body: { title: key, event, kind: "image", file: { cid: key, type: "image/jpeg", size: 80 }, w: 350, h: 210, ...attrs },
+});
+
+function open(shared: boolean) {
+  const device = start(
+    {
+      grants: plaza.grants,
+      apply(ctx) {
+        if (shared) archive.apply(ctx as never);
+        plaza.apply(ctx as never);
+      },
+    },
+    { city, me: host, residents: [host, owner], roles: ["coordinator"], now, offline: true, hangHost: true },
+  );
+  const model = device.model<PlazaModel>("plaza");
+  const read = vi.spyOn(device.ctx.files, "read");
+  onTestFinished(() => {
+    read.mockRestore();
+    device.dispose();
+    expect(device.activeUnits()).toBe(0);
+  });
+  device.seed(host, {
+    type: "ev/event",
+    key: "opening",
+    to: city,
+    at: now - 90,
+    body: { title: "Meeting", start: now - 80, end: now - 70, place: "Hall", about: "" },
+  });
+  const works = () => model.sources.plaza.getSnapshot().works;
+  return { device, commands: model.commands, read, works };
+}
+
+test.each([false, true])("works preserve attribution, editions, ordering and visibility with Archive mounted = %s", async (shared) => {
+  const { device, commands, read, works } = open(shared);
+  device.seed(owner, photo("gallery", now - 20));
+  device.seed(owner, photo("private", now - 18, { private: true }));
+  device.seed(owner, photo("removed", now - 17));
+  device.seed(owner, { type: "arc/mark", key: `${owner}~removed`, to: city, body: { to: "drop" } });
+  device.seed(
+    owner,
+    photo("film", now - 10, {
+      kind: "video",
+      file: { cid: "film", type: "video/mp4", size: 120 },
+      cover: { cid: "poster", type: "image/jpeg", size: 40, w: 350, h: 210 },
+      dur: 5300,
+    }),
+  );
+  device.seed(owner, {
+    type: "arc/deck",
+    key: "notes",
+    to: city,
+    at: now - 30,
+    body: {
+      event,
+      title: "Slides",
+      pages: 2,
+      files: [{ cid: "slides", type: "application/pdf", size: 32 }],
+      creator: [{ name: "Slides author" }],
+    },
+  });
+  device.seed(owner, {
+    type: "arc/article",
+    key: "original",
+    to: city,
+    at: now - 15,
+    body: { deck, lang: "en", file: "english", size: 25, creator: [{ name: "Speaker" }] },
+  });
+  device.seed(owner, {
+    type: "arc/article",
+    key: "translated",
+    to: city,
+    at: now - 2,
+    body: { deck, lang: "zh-Hans", file: "chinese", size: 40, creator: [{ name: "Editor" }] },
+  });
+  device.seed("did:zu:visitor", {
+    type: "arc/article",
+    key: "untrusted",
+    to: city,
+    at: now - 1,
+    body: { deck, lang: "fr", file: "other", size: 20 },
+  });
+  const page = await unwrapOutcome(commands.works.run({ lang: "zh-Hans", sort: "latest" }));
+  expect(page.items.map((w) => w.kind)).toEqual(["video", "article", "photo"]);
+  expect(page.items.every((w) => w.eventId === event && w.eventTitle === "Meeting")).toBe(true);
+  expect(page.items[0]).toMatchObject({ cover: { cid: "poster" }, video: { cid: "film", mime: "video/mp4", durationMs: 5300 } });
+  expect(page.items[1]).toMatchObject({
+    id: deck,
+    blockId: recapBlockId(deck),
+    at: now - 15,
+    creator: [{ name: "Editor" }],
+    editions: [{ lang: "en" }, { lang: "zh-Hans" }],
+  });
+  expect(page.items[2]?.creator).toBeUndefined();
+  expect(read.mock.calls.some(([cid]) => ["film", "poster", "slides", "gallery"].includes(cid))).toBe(false);
+  const { work: slide } = await unwrapOutcome(commands.work.run({ id: recapBlockId(deck), lang: "en-US" }));
+  expect(slide.creator).toEqual([{ name: "Speaker" }]);
+  const slug = slide.href.slice("/plaza/work/".length);
+  expect((await unwrapOutcome(commands.work.run({ id: slug }))).work.id).toBe(deck);
+  expect(editionOf(slide, "constructor")?.lang).toBe("en");
+  expect(editionOf(slide, "zh")?.creator).toEqual([{ name: "Editor" }]);
+  expect(works()?.[1]?.creator).toBeUndefined();
+  const first = works()?.[0];
+  device.seed(owner, {
+    type: "arc/sharer",
+    key: archiveCreatorKey(`${owner}~gallery`),
+    to: city,
+    body: { credits: { creator: [{ name: "Camera crew", roleName: "Photography" }] } },
+  });
+  await device.settle();
+  expect(works()?.[0]).toBe(first);
+  const found = await unwrapOutcome(commands.works.run({ q: "meeting camera", kind: "photo", eventId: event }));
+  expect(found.items.map((w) => w.creator?.[0]?.name)).toEqual(["Camera crew"]);
+  expect((await commands.work.run({ id: `${owner}~private` })).ok).toBe(false);
+  expect((await commands.present.run({ id: event, on: false, hideSeries: true })).ok).toBe(true);
+  await device.settle();
+  expect(works()).toEqual([]);
+  expect((await commands.work.run({ id: deck })).ok).toBe(false);
+});
+
+test("cursor advances by stable identity across insertions with no event photo cap", async () => {
+  const { device, commands } = open(false);
+  for (let i = 0; i < 90; i++) device.seed(owner, photo(`photo-${String(i).padStart(2, "0")}`, now - 5));
+  const page = await unwrapOutcome(commands.works.run({ limit: 100, sort: "latest" }));
+  expect(page.items.length).toBe(50);
+  expect(page.nextCursor).toBe(`${owner}~photo-49`);
+  device.seed(owner, photo("fresh", now - 1));
+  await device.settle();
+  const tail = await unwrapOutcome(commands.works.run({ cursor: page.nextCursor ?? "", limit: 50, sort: "latest" }));
+  expect(tail.items.length).toBe(40);
+  expect(tail.nextCursor).toBeNull();
+  expect(new Set([...page.items, ...tail.items].map((w) => w.id)).size).toBe(90);
+  expect(await commands.works.run({ cursor: "missing" })).toMatchObject({ ok: false, error: { code: "conflict", field: "cursor" } });
+  expect((await unwrapOutcome(commands.works.run({ sort: "oldest", limit: 1 }))).items[0]?.id).toBe(`${owner}~photo-89`);
+});
+
+test.each([false, true])("an event restricted by link cannot appear via an unlinked work, Archive mounted = %s", async (shared) => {
+  const { device, commands } = open(shared);
+  device.seed(host, {
+    type: "ev/event",
+    key: "secret",
+    to: city,
+    at: now - 90,
+    body: { title: "Restricted", start: now - 80, end: now - 70, place: "Hall", about: "", scope: "link" },
+  });
+  device.seed(owner, photo("unlisted", now - 3, { event: `${host}~secret` }));
+  await device.settle();
+  expect((await unwrapOutcome(commands.works.run({}))).items).toEqual([]);
+});
+
+test.each([false, true])(
+  "a legacy city language pair keeps its raw key without reading both files in Plaza, Archive mounted = %s",
+  async (shared) => {
+    const { device, commands } = open(shared);
+    device.seed(owner, {
+      type: "arc/deck",
+      key: "notes",
+      to: city,
+      at: now - 30,
+      body: { title: "Notes", pages: 2, files: [{ cid: "slides", type: "application/pdf", size: 32 }] },
+    });
+    const prefix = recapBlockId(deck).slice(0, 32);
+    for (const lang of ["", "zh-Hans"]) {
+      device.seed(city, {
+        type: "arc/article",
+        key: `${prefix}-${lang || "orig"}`,
+        to: city,
+        at: now - 20,
+        body: { deck, lang, file: `body-${lang}`, size: 32 },
+      });
+    }
+    const { work } = await unwrapOutcome(commands.work.run({ id: deck }));
+    expect(editionOf(work, "en")).toMatchObject({ key: "", lang: "en" });
+    expect(editionOf(work, "zh-Hans")).toMatchObject({ key: "zh-Hans", lang: "zh-Hans" });
+    expect(work.eventId).toBeUndefined();
+  },
+);
+
+test("CLI shares the wall's recommendations and orders selected events by publication", async () => {
+  const { device, commands } = open(false);
+  device.seed(host, {
+    type: "ev/event",
+    key: "second",
+    to: city,
+    at: now - 80,
+    body: { title: "Second", start: now - 70, end: now - 60, place: "Hall", about: "" },
+  });
+  for (let n = 0; n < 8; n++) device.seed(owner, photo(`series-${n}`, now - 5 - n));
+  device.seed(owner, photo("earlier", now - 15, { event: `${host}~second` }));
+  await device.settle();
+  const snap = device.model<PlazaModel>("plaza").sources.plaza.getSnapshot();
+  const expected = [...recommend(snap.works ?? [], snap.events)].map((w) => w.id);
+  const page = await unwrapOutcome(commands.works.run({}));
+  expect(page.items.map((w) => w.id)).toEqual(expected);
+  const single = await unwrapOutcome(commands.works.run({ eventId: event, sort: "recommended" }));
+  expect(single.items.map((w) => w.id)).toEqual(snap.works?.filter((w) => w.eventId === event).map((w) => w.id));
+});
+
+test.each([false, true])(
+  "only public standalone and topic photos survive unresolved or cancelled events, Archive mounted = %s",
+  async (shared) => {
+    const { device, commands } = open(shared);
+    device.seed(host, {
+      type: "ev/event",
+      key: "cancelled",
+      to: city,
+      at: now - 80,
+      body: { title: "Cancelled", start: now - 70, end: now - 60, place: "Hall", about: "", state: "cancelled" },
+    });
+    device.seed(owner, photo("unresolved", now - 7, { event: `${host}~unknown` }));
+    device.seed(owner, photo("cancelled", now - 6, { event: `${host}~cancelled` }));
+    device.seed(owner, { type: "arc/channel", key: "album", to: city, at: now - 40, body: { title: "Album", about: "", status: "open" } });
+    const shot = photo("public", now - 5);
+    const { event: _, ...body } = shot.body;
+    device.seed(owner, { ...shot, body });
+    device.seed(owner, {
+      type: "arc/connect",
+      key: "album-photo",
+      to: city,
+      at: now - 4,
+      body: { chan: `${owner}~album`, to: `${owner}~public` },
+    });
+    await device.settle();
+    const page = await unwrapOutcome(commands.works.run({}));
+    expect(page.items.map((w) => w.title)).toEqual(["public"]);
+    expect(page.items[0]?.eventId).toBeUndefined();
+  },
+);

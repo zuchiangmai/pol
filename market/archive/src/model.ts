@@ -92,6 +92,10 @@ export interface ArcReelMeta {
 }
 
 interface ArticleCredits extends CreatorCredits {
+  readonly at?: number;
+  readonly language?: string;
+  readonly legacyPending?: true;
+  readonly pending?: true;
   readonly by: string;
   readonly key: string;
   readonly lang: string;
@@ -133,6 +137,7 @@ export interface ArcBlock extends CreatorCredits {
   readonly from: readonly string[];
   readonly sourceArticles?: ReadonlyMap<number, { readonly ref: string; readonly lang: string }>;
   readonly event?: string;
+  readonly missingEvent?: true;
   readonly in: readonly ArcConn[];
   readonly state: ArcState;
   readonly private: boolean;
