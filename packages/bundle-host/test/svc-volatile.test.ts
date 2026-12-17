@@ -376,6 +376,14 @@ test("PolLoader hot-updates svc-agent sandboxEgress across undefined, integratio
   vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = String(input);
     if (url.includes("api.deepseek.com")) {
+      if (!String(init?.body).includes('"role":"tool"')) {
+        const inspect = { id: "inspect", type: "function", function: { name: "ls", arguments: "{}" } };
+        return Response.json({
+          model: "deepseek-flash",
+          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+          choices: [{ finish_reason: "tool_calls", message: { content: "", tool_calls: [inspect] } }],
+        });
+      }
       if (parkNext) {
         parkNext = false;
         return Response.json({

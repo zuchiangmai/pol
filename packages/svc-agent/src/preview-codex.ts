@@ -83,8 +83,12 @@ async function exchange(socketPath: string, bot: string, req: AgentChatRequest, 
   });
 }
 
+export function isPreviewSite(site: string | undefined) {
+  return site === "https://polis.exe.xyz";
+}
+
 export function previewCodex(site: string | undefined, directory?: string) {
-  if (site !== "https://polis.exe.xyz" || !process.getuid) return undefined;
+  if (!isPreviewSite(site) || !process.getuid) return undefined;
   const uid = process.getuid();
   const dir = directory ?? join(homedir(), ".pol-garden-preview");
   try {

@@ -997,17 +997,19 @@ export class AgentStore {
 
   readonly workspaceReferences: boolean;
 
-  constructor(dbPath: string, mode: "preserve" | "upgrade" = "upgrade") {
+  constructor(dbPath: string, mode: "preserve" | "initialize" | "upgrade" = "upgrade") {
     this.root = dbPath === ":memory:" ? undefined : dirname(dbPath);
     if (this.root) mkdirSync(this.root, { recursive: true });
     this.db = new DatabaseSync(dbPath);
     if (dbPath !== ":memory:") this.db.exec("pragma journal_mode = WAL;");
     this.db.exec("pragma busy_timeout = 5000;");
+    const existing =
+      mode === "initialize" && this.db.prepare("select 1 from sqlite_master where type='table' and name='agent_checkpoint_states'").get();
     this.db.exec(SCHEMA);
     this.workspaceReferences = this.transaction(() => {
       const columns = this.db.prepare("pragma table_info(agent_checkpoint_states)").all();
       if (columns.some((column) => column.name === "snapshot_v2_json")) return true;
-      if (mode === "preserve") return false;
+      if (mode === "preserve" || existing) return false;
       this.db.exec("alter table agent_checkpoint_states rename column snapshot_json to snapshot_v2_json");
       return true;
     });

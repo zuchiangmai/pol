@@ -10,6 +10,27 @@ const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BOB = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
 
+test("initialization upgrades new stores without migrating cities that still need the compatibility release", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-checkpoint-init-"));
+  try {
+    const old = agentDbPath(dir);
+    new AgentStore(old, "preserve").close();
+    for (const [path, expected] of [
+      [old, false],
+      [join(dir, "new.sqlite"), true],
+    ] as const) {
+      const store = new AgentStore(path, "initialize");
+      expect(store.workspaceReferences).toBe(expected);
+      store.close();
+      const reopened = new AgentStore(path, "preserve");
+      expect(reopened.workspaceReferences).toBe(expected);
+      reopened.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("checkpoint migration preserves old archives and failures and blocks legacy writes", () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-checkpoints-"));
   const path = agentDbPath(dir);
