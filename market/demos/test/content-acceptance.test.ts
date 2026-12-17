@@ -54,7 +54,7 @@ function tool(name: string, id: string, args: unknown) {
   return { id, type: "function", function: { name, arguments: JSON.stringify(args) } };
 }
 
-async function contentCity(script: "articles" | "notice" = "articles") {
+async function contentCity(script: "articles" | "notice" | "apps" = "articles") {
   const dir = mkdtempSync(join(tmpdir(), "pol-content-"));
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
@@ -87,6 +87,7 @@ async function contentCity(script: "articles" | "notice" = "articles") {
   const quota = memoryQuota();
   const { meter } = quota.register(agentMeter(config));
   const prompts: string[] = [];
+  const tools: string[][] = [];
   let step = 0;
   const { provider, runner, gate } = agentProvider({
     config,
@@ -106,6 +107,16 @@ async function contentCity(script: "articles" | "notice" = "articles") {
         const prompt = [...input.messages].reverse().find((message) => message.role === "user")?.content ?? "";
         prompts.push(prompt);
         const base = { model: "scripted-content", tokens: 12, text: "", cut: false };
+        if (script === "apps") {
+          tools.push((input.tools ?? []).map((tool) => tool.function.name));
+          const hasArticle = input.messages.some(
+            (message) => message.role === "user" && message.content.includes("Write from the recording"),
+          );
+          if (hasArticle && prompt.includes("Find session notes") && input.messages.at(-1)?.role !== "tool") {
+            return { ...base, calls: [tool("search_records", "notes", { type: "arc/item", limit: 3 })] };
+          }
+          return { ...base, text: "Done." };
+        }
         if (script === "notice") {
           if (step++ === 0) {
             const draft = { kind: "bulletin_notice", title: notice.title, body: notice };
@@ -217,8 +228,44 @@ async function contentCity(script: "articles" | "notice" = "articles") {
     const drafts = () => ctx.intercept("data", { read: ["post/draft"] }).data.read("post/draft");
     return { ctx, model, commands: model.commands, close, drafts };
   }
-  return { device, sources, runner, prompts, signer, storage, store, quota };
+  return { device, sources, runner, prompts, signer, storage, store, quota, tools };
 }
+
+test("an owner can read Archive after reopening a restricted writing task without changing its grants or another chat", async () => {
+  const { device, runner, store, tools } = await contentCity("apps");
+  const bot = "pol";
+  const home = runner.start(me, { bot, continueBot: true, ask: "Hello", plugins: ["events", "archive"], uses: ["records", "blobs"] });
+  await runner.drain();
+  const article = runner.start(me, {
+    bot,
+    role: "editor",
+    profile: "writing",
+    continueBot: false,
+    ask: "Write from the recording",
+    plugins: [],
+    uses: ["blobs", "vision"],
+  });
+  await runner.drain();
+  expect(tools.at(-1)).not.toContain("pol_search_records");
+  expect(store.getJob(article.job)?.checkpoints.length).toBeGreaterThan(0);
+  const signed = await device(true);
+  await signed.commands.open.run({ job: article.job });
+  const next = await signed.commands.steer.run({ job: article.job, text: "Find session notes in Archive" });
+  if (!next.ok) throw new Error(JSON.stringify(next.error));
+  await runner.drain();
+  expect(next.data.job).not.toBe(article.job);
+  expect(next.data.job).not.toBe(home.job);
+  expect(store.getJob(article.job)).toMatchObject({ plugins: [], uses: ["blobs", "vision"] });
+  expect(store.getJob(next.data.job)).toMatchObject({
+    state: "done",
+    plugins: expect.arrayContaining(["archive", "events"]),
+    uses: expect.arrayContaining(["records"]),
+  });
+  expect(store.getBotHead(city, me, bot)?.homeJobId).toBe(home.job);
+  expect(tools.at(-1)).toEqual(expect.arrayContaining(["pol_search_records", "pol_event_materials"]));
+  const events = store.eventsAfter(next.data.job, 0);
+  expect(events.find((event) => event.kind === "tool_result")?.data).toContain(topics[0]);
+}, 20000);
 
 test("a signed device can review three sourced articles offline, then sign each approved target only once", async () => {
   const { device, sources, runner, prompts, signer, storage } = await contentCity();

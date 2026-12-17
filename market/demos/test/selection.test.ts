@@ -291,6 +291,82 @@ async function session(agent: FakeService, jobs: ValueMap[] = []) {
   return { device, state: () => model.sources.state.getSnapshot(), commands: model.commands };
 }
 
+test("a restored writing task without a checkpoint never redirects attachments into a pending home session", async () => {
+  const writing = {
+    ...finished("article", "pol"),
+    role: "editor",
+    profile: "writing",
+    ask: "Write from this recording",
+    createdAt: 300,
+    updatedAt: 500,
+    events: [{ seq: 1, at: 300, kind: "user", data: JSON.stringify({ text: "Write from this recording", inChat: true }) }],
+  };
+  const home = { ...finished("home", "pol"), state: "waiting_approval", ask: "Hello", createdAt: 100, updatedAt: 200 };
+  const { device, commands, state } = await session(
+    async (method, args) => {
+      if (method === "bot-home") return { job: "home", state: "waiting_approval", updatedAt: 200 };
+      if (method === "get") return args.job === "article" ? writing : args.job === "home" ? home : finished("fresh", "pol");
+      if (method === "start") return finished("fresh", "pol");
+      if (method === "say") return { job: String(args.job), state: "done" };
+      return {};
+    },
+    [writing, home],
+  );
+  try {
+    await commands.configure.run({ bot: "pol" });
+    await device.settle();
+    expect((await commands.open.run({ job: "article" })).ok).toBe(true);
+    const text = "Find the next event in Archive";
+    const result = await commands.steer.run({
+      job: "article",
+      text,
+      includeLocalPluginContext: true,
+      attachments: [{ name: "brief.md", mime: "text/plain", text: "Notes" }],
+    });
+    expect(result).toMatchObject({ ok: true, data: { job: "fresh" } });
+    const requests = device.calls.filter((c) => c.call === "start" || c.call === "say");
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      call: "start",
+      input: {
+        bot: "pol",
+        role: "general",
+        ask: text,
+        continueBot: false,
+        plugins: expect.arrayContaining(["archive", "events"]),
+        uses: expect.arrayContaining(["records"]),
+        attachments: [{ name: "brief.md", text: "Notes" }],
+      },
+    });
+    expect(requests[0]?.input.uses).not.toContain("web");
+    expect(state().active?.job).toBe("fresh");
+    expect(state().libraryTasks.find((t) => t.job === "article")?.events).toEqual(writing.events);
+  } finally {
+    device.dispose();
+  }
+});
+
+test.each(["queued", "running", "waiting_approval"])("a %s writing task keeps its own tools during a follow-up", async (state) => {
+  const { device, commands } = await session(async (method) => {
+    if (method === "get")
+      return {
+        ...finished("article", "pol"),
+        role: "editor",
+        state,
+        events: [{ seq: 1, at: 300, kind: "user", data: JSON.stringify({ text: "Draft", inChat: true }) }],
+      };
+    if (method === "say") return { job: "article", state };
+    return {};
+  });
+  try {
+    expect((await commands.open.run({ job: "article" })).ok).toBe(true);
+    expect((await commands.steer.run({ job: "article", text: "Check the title" })).ok).toBe(true);
+    expect(device.calls.filter((c) => c.call === "start" || c.call === "say").map((c) => c.call)).toEqual(["say"]);
+  } finally {
+    device.dispose();
+  }
+});
+
 test("a failed send on a replaced service cannot open setup on a healthy connection", async () => {
   const delayed = deferred();
   const { device, state, commands } = await session(async (method) => {

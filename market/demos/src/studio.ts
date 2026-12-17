@@ -2397,20 +2397,26 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         rollbackOptimistic();
         return changedTask();
       }
-      if (grantsNarrowed(target)) {
+      const saved = jobGrants.get(target.job);
+      const previous = saved?.plugins;
+      const narrowed = grantsNarrowed(target);
+      const remoteHome = localState.getSnapshot().botStatuses.get(memoryScope(auth.me, target.bot))?.job;
+      const home = saved?.home ?? (!narrowed && remoteHome === target.job);
+      const idle = !hasOpenTask(target.state);
+      const directChat = idle && !project && inChat(target) === true && !target.events.some((event) => event.kind === "routine");
+      const refreshApps = previous
+        ? idle && effectivePlugins.some((app) => !previous.includes(app))
+        : directChat && (home || target.role !== targetBot.role || target.checkpoints.length > 0);
+      if (narrowed || refreshApps) {
         rollbackOptimistic();
-        if (
-          pendingApproval ||
-          isMidRun ||
-          target.state === "waiting_approval" ||
-          state.getSnapshot().me !== auth.me ||
-          state.getSnapshot().city !== auth.cityDid
-        )
-          return changedGrants();
+        if (!idle || state.getSnapshot().me !== auth.me || state.getSnapshot().city !== auth.cityDid) return changedGrants();
+        const checkpoint = !home && !narrowed && directChat && !target.tainted ? target.checkpoints.at(-1) : undefined;
         const next = await dispatch({
           bot: target.bot,
           ask: input.text,
-          continueBot: jobGrants.get(target.job)?.home === true,
+          continueBot: home,
+          ...(checkpoint ? { fromJob: target.job, fromCheckpoint: checkpoint.seq } : {}),
+          ...(input.includeLocalPluginContext || target.tainted ? { web: false } : {}),
           keepSelection: true,
           ...(input.uiLang ? { uiLang: input.uiLang } : {}),
           attachments: allAttachments,
