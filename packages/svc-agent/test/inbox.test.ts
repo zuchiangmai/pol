@@ -1167,6 +1167,25 @@ test.each(["live", "restart", "history"])("queued corrections and follow-ups pre
   expect(h.userTurns.at(-1)).toHaveLength(mode === "history" ? 4 : 3);
 });
 
+test.each(["steer", "followUp"])("automatic recovery keeps an unsent %s after the submitted request", async (whenBusy) => {
+  const root = workspace();
+  const first = mount(root);
+  const { job } = first.runner.start(asker, { ...home, ask: "Write the draft" });
+  first.store.updateJob(job, { submittedEventSeq: 1, updatedAt: Date.now() });
+  first.store.appendEvent(job, "steer", { text: "Write a summary", whenBusy }, Date.now());
+  first.close();
+  let step = 0;
+  const next = mount(root, () => {
+    if (++step === 1) return { calls: [{ id: "list", type: "function", function: { name: "ls", arguments: "{}" } }] };
+    return {};
+  });
+  await next.runner.drain();
+  expect(next.store.getJob(job)?.state).toBe("done");
+  expect(next.prompts[0]).toContain("Write the draft");
+  expect(next.prompts.slice(1)).toEqual(whenBusy === "followUp" ? [next.prompts[0], "Write a summary"] : ["Write a summary"]);
+  expect(next.userTurns.at(-1)).toEqual([next.prompts[0], "Write a summary"]);
+});
+
 test("Pi steers at a tool boundary and waits for the final answer before a follow-up in the same run", async () => {
   let job = "";
   let turn = 0;

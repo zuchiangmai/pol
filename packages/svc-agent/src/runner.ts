@@ -501,6 +501,7 @@ function queuedInput(
   for (const event of events) {
     if (event.seq <= job.submittedEventSeq) continue;
     if (event.kind === "done") {
+      interrupted = true;
       prompt = undefined;
       promptSeq = undefined;
       extraSteers.length = 0;
@@ -515,7 +516,8 @@ function queuedInput(
       continue;
     }
     if (typeof input?.text !== "string" || !input.text.trim()) continue;
-    if ((prompt === undefined && promptSeq === undefined) || interrupted) {
+    const steersSubmittedRequest = event.kind === "steer" && job.submittedEventSeq > 0;
+    if (interrupted || (!steersSubmittedRequest && prompt === undefined && promptSeq === undefined)) {
       prompt = input.text;
       promptSeq = event.seq;
       extraSteers.length = 0;
