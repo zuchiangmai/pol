@@ -343,7 +343,7 @@ const quotaReadRetSchema = s.object({
     s.array(
       s.object({
         target: s.string(),
-        pf: s.oneOf("x", "ins"),
+        pf: s.oneOf("x", "ins", "wx"),
         handle: s.string(),
         lastSuccess: s.int(),
         count: s.int(),

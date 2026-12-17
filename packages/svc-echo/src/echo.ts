@@ -51,8 +51,11 @@ import {
   readWatches,
   syncAccount,
   syncGroup,
+  syncId,
   syncInstagram,
+  syncWeChat,
   watchedAccounts,
+  wechatCalls,
 } from "./auto-sync.ts";
 import { instagramFetcher, instagramHandle } from "./instagram-feed.ts";
 import {
@@ -570,7 +573,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
 
   async function refreshMissingAudience(accounts: readonly Account[], at: number) {
     for (const { target, pf = "x", handle } of accounts) {
-      if (activeStops.has(target)) continue;
+      if (pf === "wx" || activeStops.has(target)) continue;
       const progress = stateStore.syncProgress(target, pf === "ins" ? `ins:${handle}` : handle);
       if (!progress.attempted || (progress.retryAt ?? 0) > at || at - Math.max(progress.attempted, progress.historyAttempted) < 15 * MINUTE)
         continue;
@@ -603,6 +606,10 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
 
   let stopped = false;
   let syncing = false;
+  function wechatReady(handle: string, limit: number) {
+    return limit >= wechatCalls(handle) - 1 && Boolean(keyOf("justoneapi")) && !stateStore.isProviderInvalid("justoneapi");
+  }
+
   async function syncDue() {
     const interval = readLive(config.autoSyncMs);
     if (stopped || syncing || !interval || !opts.autoAccounts || !opts.signCityMention) return;
@@ -613,13 +620,21 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
     const remaining = automaticLimit(settings.perMonth) - (usage[monthKey(at)] ?? 0);
     const paidLimit = Math.min(remaining, settings.perEvent);
     const igAvailableNow = igAvailable && paidLimit > 0;
-    const accounts = opts
-      .autoAccounts()
-      .filter((a) => (a.pf === "ins" ? igAvailableNow || settings.perEvent >= 2 : Boolean(key) && paidLimit > 0));
+    const accounts = opts.autoAccounts().filter(({ pf, handle }) => {
+      if (pf === "wx") return wechatReady(handle, paidLimit);
+      if (pf === "ins") return igAvailableNow || settings.perEvent >= 2;
+      return Boolean(key) && paidLimit > 0;
+    });
     const cadence = Math.max(interval, 60 * MINUTE);
     const date = new Date(at);
     const days = Math.ceil((Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1) - at) / DAY);
-    const projected = days * (2 * Math.ceil(DAY / cadence) + 1) * accounts.filter((a) => a.pf !== "ins" || igAvailableNow).length;
+    const projected =
+      days *
+      accounts.reduce((calls, a) => {
+        if (a.pf === "wx") return calls + wechatCalls(a.handle);
+        if (a.pf === "ins" && !igAvailableNow) return calls;
+        return calls + 2 * Math.ceil(DAY / cadence) + 1;
+      }, 0);
     const economize = remaining < projected;
     const job = nextSync(
       accounts.filter((a) => !activeStops.has(a.target)),
@@ -640,14 +655,19 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
       igAvailableNow &&
       (job.kind === "history" || !economize || !job.progress.paidAt || at - job.progress.paidAt >= DAY || settings.perEvent < 2);
     const group = [job.handle];
-    if (economize && job.kind === "recent" && job.pf !== "ins" && !job.progress.incomplete) {
-      const handles = accounts.filter((a) => a.pf !== "ins" && a.target === job.target).map((a) => a.handle);
+    if (economize && job.kind === "recent" && !job.pf && !job.progress.incomplete) {
+      const handles = accounts.filter((a) => !a.pf && a.target === job.target).map((a) => a.handle);
       const start = Math.floor(handles.indexOf(job.handle) / 4) * 4;
       for (const handle of handles.slice(start, start + 4)) {
         if (handle !== job.handle && !stateStore.syncProgress(job.target, handle).incomplete) group.push(handle);
       }
     }
-    const limit = job.pf === "ins" && (!igPaid || paidLimit >= 2) ? settings.perEvent : paidLimit;
+    const limit =
+      job.pf === "wx"
+        ? Math.min(paidLimit, wechatCalls(job.handle))
+        : job.pf === "ins" && (!igPaid || paidLimit >= 2)
+          ? settings.perEvent
+          : paidLimit;
     syncing = true;
     const token = { cancelled: false };
     activeStops.set(job.target, token);
@@ -678,7 +698,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
           return;
         }
         if (item.pf === "x") threads.push(item);
-        if (job.kind === "history" && job.pf !== "ins") {
+        if (job.kind === "history" && !job.pf) {
           const prev = opts.readCityMention?.(item.key);
           if (
             prev?.role === "own" &&
@@ -689,7 +709,9 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         }
         await persistCityMention(job.target, { ...item, ai: "y", role: "own" }, at);
       };
-      if (job.pf === "ins") {
+      if (job.pf === "wx") {
+        await syncWeChat(job, stateStore, env, at, limit, save, active);
+      } else if (job.pf === "ins") {
         const instagramEnv: EchoAdapterEnv = {
           ...env,
           keyOf: (p) => (p === "tikhub" && !igPaid ? undefined : env.keyOf(p)),
@@ -715,12 +737,12 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
       }
     } catch (err) {
       if (!stopped && !token.cancelled) {
-        if (
-          err instanceof ProviderError &&
-          [401, 403].includes(err.status) &&
-          (job.pf !== "ins" || (igPaid && err.provider.toLowerCase() === "tikhub"))
-        )
-          stateStore.markProviderInvalid(job.pf === "ins" ? "tikhub" : "twitterapi", true);
+        if (err instanceof ProviderError && [401, 403].includes(err.status)) {
+          if (!job.pf) stateStore.markProviderInvalid("twitterapi", true);
+          if (job.pf === "wx" && err.provider.toLowerCase() === "justoneapi") stateStore.markProviderInvalid("justoneapi", true);
+          if (job.pf === "ins" && igPaid && err.provider.toLowerCase() === "tikhub") stateStore.markProviderInvalid("tikhub", true);
+        }
+        if (job.pf === "wx" && err instanceof ProviderError) throw new ProviderError(err.provider, err.status);
         throw err;
       }
     } finally {
@@ -746,6 +768,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
           caps: { run: cur.settings.perEvent, month: cur.settings.perMonth },
           usage: { month: m, calls: cur.usage[m] ?? 0 },
           audiences: accounts.flatMap(({ pf = "x", target, handle }) => {
+            if (pf === "wx") return [];
             const history = stateStore.followerHistory(target, pf, handle, at);
             const latest = history.at(-1);
             const previous = history.at(-2);
@@ -763,14 +786,14 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                 ]
               : [];
           }),
-          sync: accounts.map(({ pf = "x", target, handle }) => {
-            const progress = stateStore.syncProgress(target, pf === "ins" ? `ins:${handle}` : handle);
+          sync: accounts.map((account) => {
+            const { pf = "x", target, handle } = account;
+            const progress = stateStore.syncProgress(target, syncId(account));
+            const remaining = automaticLimit(cur.settings.perMonth) - (cur.usage[m] ?? 0);
             const blocked =
               !readLive(config.autoSyncMs) ||
-              (pf === "x" &&
-                (!keyOf("twitterapi") ||
-                  stateStore.isProviderInvalid("twitterapi") ||
-                  (cur.usage[m] ?? 0) >= automaticLimit(cur.settings.perMonth)));
+              (pf === "wx" && !wechatReady(handle, Math.min(cur.settings.perEvent, remaining))) ||
+              (pf === "x" && (!keyOf("twitterapi") || stateStore.isProviderInvalid("twitterapi") || remaining <= 0));
             return {
               target,
               pf,

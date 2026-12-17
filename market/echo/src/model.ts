@@ -592,7 +592,7 @@ export interface EchoProviderStatus {
 
 export interface EchoAccountSync {
   readonly target: string;
-  readonly pf: "ins" | "x";
+  readonly pf: "ins" | "x" | "wx";
   readonly handle: string;
   readonly lastSuccess: number;
   readonly count: number;

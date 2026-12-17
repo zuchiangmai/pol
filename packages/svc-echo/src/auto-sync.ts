@@ -2,15 +2,15 @@ import { createHash } from "node:crypto";
 import type { Storage } from "@pol/host";
 import { asObject, ProviderError } from "@pol/svc-kit";
 import { decode, decodeHeader } from "@pol/zu";
-import type { EchoAdapterEnv } from "./adapters.ts";
+import { type EchoAdapterEnv, fetchAccountPosts } from "./adapters.ts";
 import { instagramHistoryFailure, instagramPage, instagramWatch } from "./instagram-feed.ts";
-import type { NormalizedCandidate } from "./normalize.ts";
+import { deduplicateCandidates, type NormalizedCandidate } from "./normalize.ts";
 import type { EchoStateStore, SyncProgress } from "./store.ts";
 import { twitterAccountPosts, type twitterApi, twitterHistoryPage, twitterSearchHit } from "./twitterapi.ts";
 
 const DAY = 86_400_000;
 export interface Account {
-  readonly pf?: "ins";
+  readonly pf?: "ins" | "wx";
   readonly target: string;
   readonly handle: string;
 }
@@ -39,16 +39,12 @@ export function watchedAccounts(
         handles.set(`ins:${ig}`, { target, pf: "ins", handle: ig });
         continue;
       }
-      if (
-        !h ||
-        typeof h.pf !== "string" ||
-        !["x", "twitter", "x-article"].includes(h.pf.toLowerCase()) ||
-        typeof h.handle !== "string" ||
-        (h.mode !== undefined && h.mode !== "auto")
-      )
-        continue;
+      if (!h || typeof h.pf !== "string" || typeof h.handle !== "string" || (h.mode !== undefined && h.mode !== "auto")) continue;
       const handle = h.handle.trim().replace(/^@/, "").toLowerCase();
-      if (/^[a-z0-9_]{1,15}$/.test(handle)) handles.set(handle, { target, handle });
+      const pf = h.pf.toLowerCase();
+      if (pf === "wx" && /^[\p{L}\p{N}_-]{1,64}$/u.test(handle) && !/^biz-\d+$/.test(handle))
+        handles.set(`wx:${handle}`, { target, pf, handle });
+      if (["x", "twitter", "x-article"].includes(pf) && /^[a-z0-9_]{1,15}$/.test(handle)) handles.set(handle, { target, handle });
     }
     active.set(target, [...handles.values()]);
   }
@@ -77,6 +73,14 @@ export function readWatches(storage: Storage, city: string): Watch[] {
 
 type Work = Account & { progress: SyncProgress; kind: "recent" | "history"; attempted: number };
 
+export function syncId({ pf, handle }: Account) {
+  return pf ? `${pf}:${handle}` : handle;
+}
+
+export function wechatCalls(handle: string) {
+  return /^gh_[a-z0-9]+$/i.test(handle) ? 2 : 3;
+}
+
 export function nextSync(
   accounts: readonly Account[],
   store: EchoStateStore,
@@ -86,9 +90,10 @@ export function nextSync(
 ): Work | undefined {
   let next: Work | undefined;
   for (const account of accounts) {
-    const p = store.syncProgress(account.target, account.pf === "ins" ? `ins:${account.handle}` : account.handle);
-    const recent = !p.attempted || now - p.attempted >= interval;
+    const p = store.syncProgress(account.target, syncId(account));
+    const recent = !p.attempted || now - p.attempted >= (account.pf === "wx" ? Math.max(interval, DAY) : interval);
     const history =
+      account.pf !== "wx" &&
       (account.pf !== "ins" || (instagramHistory && Boolean(p.cursor))) &&
       p.refreshed > 0 &&
       (p.retryAt ? now >= p.retryAt : !p.historyAttempted || now - p.historyAttempted >= DAY);
@@ -99,6 +104,35 @@ export function nextSync(
       next = { ...account, progress: p, kind, attempted };
   }
   return next;
+}
+
+export async function syncWeChat(
+  job: Work,
+  store: EchoStateStore,
+  env: EchoAdapterEnv,
+  now: number,
+  limit: number,
+  save: (p: NormalizedCandidate) => Promise<void>,
+  active: () => boolean,
+) {
+  const id = syncId(job);
+  const attempt = { ...job.progress, attempted: now, coverage: "partial" };
+  store.saveSyncProgress(job.target, id, attempt);
+  const posts = deduplicateCandidates(
+    await fetchAccountPosts("wx", job.handle, { fromMs: now - 90 * DAY, toMs: now, maxCalls: limit }, env),
+  );
+  if (!posts.length) return;
+  for (const post of posts) {
+    if (!active()) return;
+    await save({ ...post, author: job.handle });
+  }
+  if (active())
+    store.saveSyncProgress(job.target, id, {
+      ...attempt,
+      refreshed: now,
+      count: posts.length,
+      coverage: posts.every((post) => post.views !== undefined) ? "recent" : "partial",
+    });
 }
 
 const cursorHash = (cursor: string) => `cursor:${createHash("sha256").update(cursor).digest("hex").slice(0, 24)}`;
@@ -401,6 +435,7 @@ export function dailySyncCalls(accounts: readonly Account[], cadence: number) {
   let reserve = 0;
   for (const account of accounts) {
     if (account.pf === "ins") reserve += 3;
+    else if (account.pf === "wx") reserve += wechatCalls(account.handle);
     else byWatch.set(account.target, (byWatch.get(account.target) ?? 0) + 1);
   }
   const runs = Math.ceil(DAY / cadence);
