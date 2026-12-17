@@ -869,6 +869,51 @@ const readDeck = (deck = STAND_IN_DECK): HTMLElement =>
     />,
   );
 
+test("a width change keeps the followed sentence in view without pulling a reader back from manual scrolling", async () => {
+  let resize = (): void => undefined;
+  class Watch {
+    readonly notify: () => void;
+    constructor(notify: () => void) {
+      this.notify = notify;
+    }
+    observe(el: Element): void {
+      if (el.classList.contains("ar-dk-read")) resize = this.notify;
+    }
+    disconnect(): void {
+      resize = () => undefined;
+    }
+  }
+  vi.stubGlobal("ResizeObserver", Watch);
+  try {
+    const box = readDeck();
+    await act(async () => {});
+    const reader = box.querySelector<HTMLElement>(".ar-dk-read");
+    const sentence = box.querySelectorAll<HTMLElement>(".ar-dk-sent")[1];
+    if (!reader || !sentence) throw new Error("Expected a reader with a second sentence");
+    let width = 720;
+    Object.defineProperty(reader, "clientWidth", { get: () => width });
+    const scroll = vi.fn();
+    sentence.scrollIntoView = scroll;
+    await act(async () => sentence.click());
+    scroll.mockClear();
+    await act(async () => resize());
+    width = 390;
+    await act(async () => resize());
+    expect(scroll).toHaveBeenCalledWith({ behavior: "instant", block: "center" });
+    scroll.mockClear();
+    await act(async () => resize());
+    expect(scroll).not.toHaveBeenCalled();
+    await act(async () => {
+      reader.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 120 }));
+    });
+    width = 720;
+    await act(async () => resize());
+    expect(scroll).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test("each transcript sentence is a link to its moment in running text: a click seeks, a click that ends a selection or carries a modifier key does not", async () => {
   const box = readDeck();
   await act(async () => {});

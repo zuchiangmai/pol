@@ -421,11 +421,16 @@ export function DeckRead({
     return () => io.disconnect();
   }, [mode, full, article, secs]);
 
+  const keepMoment = follow && (playing || cur > from);
   useEffect(() => {
     const el = rootRef.current;
     if (!el || typeof ResizeObserver === "undefined") return undefined;
+    let width = el.clientWidth;
     const fit = (): void => {
       hush(quiet);
+      const next = el.clientWidth;
+      if (keepMoment && next && next !== width) nowRef.current?.scrollIntoView?.({ behavior: "instant", block: "center" });
+      width = next;
       const bar = barRef.current;
       if (bar) setBarH(Math.ceil(bar.getBoundingClientRect().height));
       if (native.current && !document.fullscreenElement) {
@@ -438,7 +443,7 @@ export function DeckRead({
     if (barRef.current) ro.observe(barRef.current);
     fit();
     return () => ro.disconnect();
-  }, []);
+  }, [keepMoment]);
 
   useEffect(
     () => () => {
