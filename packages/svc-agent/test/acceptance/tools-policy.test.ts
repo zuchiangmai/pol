@@ -340,6 +340,12 @@ test("a city notice is signed by the city only after a coordinator approves, exa
       body: { title: "Garden day", text: "Sunday 10am at the plaza.", via: { agent: ALICE, job } },
     },
   ]);
+
+  const found = await h.policy.invoke(h.auth(ALICE, "city"), { callId: "s1", name: "search_records", input: { type: "notice/post" } });
+  if (found.kind !== "ok") throw new Error(`search_records returned ${found.kind}`);
+  expect(found.uiPayload).toMatchObject({ records: [{ type: "notice/post", at: 1_797_000_000_000 }] });
+  expect(found.modelSummary).toContain('"at":"2026-12-11 (Fri) 14:40 UTC"');
+  expect(found.modelSummary).not.toContain("1797000000000");
 });
 
 test("a large transcript reaches the UI whole while the model gets a bounded preview with a paging hint", async () => {

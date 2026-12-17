@@ -3,6 +3,7 @@ import type { CommandEffect } from "@pol/contract/outcome";
 import type { Who } from "@pol/svc-kit";
 import { type CityMemorySlot, isCityMemoryKind } from "./city-memory.ts";
 import type { LazySandbox } from "./lazy-sandbox.ts";
+import { readableTimes } from "./model-times.ts";
 import type {
   MemoryMutationResult,
   ToolCall,
@@ -142,7 +143,7 @@ export class ToolsPolicy implements ToolPolicyBridge {
       return {
         kind: "ok",
         uiPayload: outcome.data,
-        modelSummary: clip(summary ?? json(outcome.data), MODEL_SUMMARY_CHARS, "Ask for a smaller page or narrower fields."),
+        modelSummary: clip(summary ?? json(readableTimes(outcome.data)), MODEL_SUMMARY_CHARS, "Ask for a smaller page or narrower fields."),
       };
     }
     const raw = await entry.tool.execute(args, runCtx);
@@ -160,7 +161,7 @@ export class ToolsPolicy implements ToolPolicyBridge {
     return {
       kind: "ok",
       uiPayload: raw,
-      modelSummary: clip(json(raw), MODEL_SUMMARY_CHARS, "Ask for a smaller page or narrower fields."),
+      modelSummary: clip(json(readableTimes(raw)), MODEL_SUMMARY_CHARS, "Ask for a smaller page or narrower fields."),
     };
   }
 
