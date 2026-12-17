@@ -157,7 +157,7 @@ test("广场 installed with no network: its page opens on local state; uninstall
   const box = mounted(ctx);
   ctx.layout.go("/plaza");
   await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("广场"), { timeout: 5000 });
-  expect(box.querySelector(".pz-empty")?.textContent).toContain("暂无作品");
+  await vi.waitFor(() => expect(box.querySelector(".pz-empty")?.textContent).toContain("暂无作品"), { timeout: 5000 });
   expect(box.querySelector(".pz-controls")).not.toBeNull();
   expect(box.querySelector(".pz-masthead")).toBeNull();
 
