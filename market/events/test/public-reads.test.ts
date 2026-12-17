@@ -81,3 +81,65 @@ test("a public link resolves to its author even when a link-only event has the s
   }
   expect(await api.show.run({ event: item.href })).toMatchObject({ ok: true, data: { id: visible.ref } });
 });
+
+test.each([
+  ["2025-03-09T12:00Z", "2025-03-03T05:00Z", "2025-03-10T04:00Z", 167],
+  ["2025-11-02T12:00Z", "2025-10-27T04:00Z", "2025-11-03T05:00Z", 169],
+] as const)("the current week uses local midnight at both boundaries around %s", async (now, start, end, hours) => {
+  const at = Date.parse(now);
+  const from = Date.parse(start);
+  const until = Date.parse(end);
+  const tz = "EST5EDT";
+  const events = publicEventIndex([
+    event("before", from - 1),
+    event("first", from, { title: "Music 音乐" }),
+    event("last", until - 1, { title: "Music 音乐" }),
+    event("later", until),
+  ]);
+  const api = publicEventCommands(async () => ({ at, events }));
+  for (const query of ["music", "音乐", ""]) {
+    const result = await api.list.run({ week: "current", query, tz });
+    expect(result).toMatchObject({
+      ok: true,
+      data: { at, tz, from, until, weekStart: "monday", total: 2, items: [{ id: "host~first" }, { id: "host~last" }] },
+    });
+    if (!result.ok) throw new Error("Expected a calendar page");
+    expect(Number(result.data.until) - Number(result.data.from)).toBe(hours * 3_600_000);
+  }
+});
+
+test("the default week follows the public calendar and supports a different first weekday", async () => {
+  const at = Date.parse("2025-01-06T02:00Z");
+  const tz = "EST5EDT";
+  const events = publicEventIndex([
+    event("public", at, { tz }),
+    event("private", at, { tz: "UTC", scope: "link" }),
+    event("cancelled", at, { tz: "UTC", state: "cancelled" }),
+    event("hidden", at, { tz: "UTC", scope: "polis" }),
+  ]);
+  const api = publicEventCommands(async () => ({ at, events }));
+  expect(await api.list.run({ week: "current" })).toMatchObject({
+    ok: true,
+    data: { tz, from: Date.parse("2024-12-30T05:00Z"), until: Date.parse("2025-01-06T05:00Z"), weekStart: "monday", total: 1 },
+  });
+  expect(await api.list.run({ week: "current", weekStart: "sunday" })).toMatchObject({
+    ok: true,
+    data: { tz, from: Date.parse("2025-01-05T05:00Z"), until: Date.parse("2025-01-12T05:00Z"), weekStart: "sunday" },
+  });
+  const empty = publicEventCommands(async () => ({ at, events: [] }));
+  expect(await empty.list.run({ week: "current" })).toMatchObject({
+    ok: true,
+    data: { tz: "UTC", from: Date.parse("2025-01-06T00:00Z"), until: Date.parse("2025-01-13T00:00Z"), total: 0 },
+  });
+});
+
+test("invalid week options and unknown arguments cannot silently widen a public read", async () => {
+  const api = publicEventCommands(async () => ({ at: 0, events: publicEventIndex([event("a", 0)]) }));
+  for (const fields of [{ from: 1 }, { until: 1 }, { tz: "Not/AZone" }, { tz: "+02:00" }, { unexpected: true }]) {
+    expect(await api.list.run({ week: "current", ...fields })).toMatchObject({ ok: false, error: { code: "invalid" } });
+  }
+  expect(await api.list.run({ tz: "UTC" })).toMatchObject({ ok: false, error: { code: "invalid" } });
+  expect(await api.list.run({ weekStart: "sunday" })).toMatchObject({ ok: false, error: { code: "invalid" } });
+  const invalid = { event: "host~a", unknown: true };
+  expect(await api.show.run(invalid)).toMatchObject({ ok: false, error: { code: "invalid" } });
+});
