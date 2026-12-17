@@ -324,7 +324,7 @@ export function bulletinCommands(ops: BulletinCommandOps) {
       async run({ id }) {
         if (!ops.canPost()) return forbiddenCoordinator();
         const snap = await ops.readBoard();
-        const active = snap.notices.filter((n) => n.archived !== true);
+        const active = snap.notices.filter((n) => n.archived !== true && n.by !== snap.city?.id);
         const codes = recordCodeMap(snap.notices.map((n) => n.id));
         const target = resolveNotice(id, active, codes);
         if (!target) {

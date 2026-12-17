@@ -53,7 +53,7 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinMode
       const now = ctx.clock.now();
       const coordinators = new Set(view.holders.coordinator);
       const shown = data.notices
-        .filter((n: Item<NoticeBody>) => (n.archived === true || coordinators.has(n.by)) && textOf(n.body) !== "")
+        .filter((n: Item<NoticeBody>) => (n.archived === true || n.by === view.did || coordinators.has(n.by)) && textOf(n.body) !== "")
         .sort((a, b) => b.at - a.at);
 
       const notices = shown.map((n): BoardNotice => {

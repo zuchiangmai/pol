@@ -44,6 +44,30 @@ test("the board is read from the records here: the city, today, the notices of t
   expect(readingsAsked(device, "did:zu:city")).toEqual(["ev/*", "notice/post"]);
 });
 
+test("a notice the city signs itself, as the city assistant publishes after a coordinator confirms, is on the board", async () => {
+  const device = start(bulletin, { me: "did:zu:ada", roles: ["coordinator"], residents: ["did:zu:ada"], now: NOW });
+  const model = device.model<BulletinModel>("bulletin");
+  device.seed("did:zu:city", {
+    type: "notice/post",
+    key: "notice-1",
+    to: "did:zu:city",
+    at: NOW - 60_000,
+    body: { title: "本周六夜市照常", text: "晚上 7 点开始。", via: { job: "job_1", agent: "did:zu:ada" } },
+  });
+  await device.settle();
+
+  const board = model.sources.board.getSnapshot();
+  expect(board.notices.map((n) => [n.by, n.body.text, n.archived])).toEqual([
+    ["did:zu:city", "本周六夜市照常\n晚上 7 点开始。", undefined],
+  ]);
+  expect(board.today.posted).toBe(1);
+
+  const takeDown = await model.commands.takeDown.run({ id: "did:zu:city~notice-1" });
+  expect(takeDown.ok).toBe(false);
+  if (!takeDown.ok) expect(takeDown.error.code).toBe("not_found");
+  expect(model.sources.board.getSnapshot().notices).toHaveLength(1);
+});
+
 test("reading again reads this device alone, and a board that did not change is the same board; a part that did not change is the same part", async () => {
   const device = start(bulletin, { me: "did:zu:ada", roles: ["coordinator"], now: NOW });
   const refresh = vi.spyOn(device.ctx.city, "refresh");

@@ -97,6 +97,7 @@ function BoardPart({
   const day = useBoard((b) => b.today);
   const evCodes = useMemo(() => recordCodeMap(day.events.map((e) => e.id)), [day.events]);
   const list = useBoard((b) => b.notices);
+  const cityId = useBoard((b) => b.city?.id);
   const closed = useCity((c) => c.closed !== undefined);
   const can = useBoard((b) => b.can) && !closed;
   const progs = useBoard((b) => b.programs);
@@ -139,7 +140,7 @@ function BoardPart({
               key={r.id}
               target={notice === r.id ? move : undefined}
               r={r}
-              can={can}
+              can={can && r.by !== cityId}
               useName={useName}
               takeDown={takeDown}
               toast={toast}
