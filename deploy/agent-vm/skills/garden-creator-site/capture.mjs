@@ -9,25 +9,70 @@ const languages = ["en", "zh", "th"];
 const maxImageBytes = 4 * 1024 * 1024 - 4096;
 
 async function focusSection(frame, focus, index) {
+  await frame.evaluate(async () => {
+    for (const dialog of document.querySelectorAll("dialog[open]")) {
+      const close = dialog.querySelector("[data-close], [data-return]");
+      if (close instanceof HTMLElement) close.click();
+      if (dialog.open) dialog.close();
+    }
+    await new Promise((ready) => requestAnimationFrame(() => requestAnimationFrame(ready)));
+  });
   const locale = frame.locator("header [data-locale]");
   await locale.locator(".loc-trigger").click({ timeout: 2500 });
   await locale.locator(`[data-lang-index="${index}"]`).click({ timeout: 2500 });
   await frame.evaluate(
     async ({ selector, language }) => {
-      const matches = document.querySelectorAll(selector);
+      let matches = document.querySelectorAll(selector);
       if (matches.length !== 1) throw Error(`Expected one ${selector} element, found ${matches.length}.`);
-      const target = matches[0];
+      let target = matches[0];
       await document.fonts.ready;
-      target.scrollIntoView({ block: "center", behavior: "instant" });
+      if (!target.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+        const triggers = document.querySelectorAll("[data-garden-portfolio='events'] [data-open], [data-open]");
+        for (const trigger of triggers) {
+          if (!(trigger instanceof HTMLElement)) continue;
+          trigger.click();
+          await new Promise((ready) => requestAnimationFrame(() => requestAnimationFrame(ready)));
+          matches = document.querySelectorAll(selector);
+          if (matches.length === 1 && matches[0].checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+            target = matches[0];
+            break;
+          }
+        }
+      } else if (target.matches("[data-open]")) {
+        target.scrollIntoView({ block: "center", behavior: "instant" });
+        target.click();
+        await new Promise((ready) => requestAnimationFrame(() => requestAnimationFrame(ready)));
+        const opened = document.querySelector("dialog[open], #reading:not([hidden]), [role='dialog']:not([hidden])");
+        if (opened instanceof HTMLElement && opened.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+          target = opened;
+        }
+      }
+      if (target.tagName === "DIALOG") {
+        target.scrollTop = 0;
+        for (const scroller of target.querySelectorAll("[tabindex='0'], .note-scroll")) {
+          if (scroller instanceof HTMLElement) scroller.scrollTop = 0;
+        }
+      } else {
+        const initial = target.getBoundingClientRect();
+        target.scrollIntoView({ block: initial.height > innerHeight * 0.85 ? "start" : "center", behavior: "instant" });
+      }
       await new Promise((ready) => requestAnimationFrame(() => requestAnimationFrame(ready)));
       if (document.documentElement.lang.split("-")[0].toLowerCase() !== language)
         throw Error(`The language menu did not switch to ${language}.`);
       const { left, top, width, height } = target.getBoundingClientRect();
+      const visLeft = Math.max(0, left);
+      const visTop = Math.max(0, top);
+      const visWidth = Math.min(innerWidth, left + width) - visLeft;
+      const visHeight = Math.min(innerHeight, top + height) - visTop;
+      const hit = visWidth > 0 && visHeight > 0 ? document.elementFromPoint(visLeft + visWidth / 2, visTop + visHeight / 2) : null;
       if (
         !width ||
         !height ||
+        visWidth <= 0 ||
+        visHeight <= 0 ||
         !target.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
-        !target.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+        !hit ||
+        (!target.contains(hit) && !hit.contains(target))
       )
         throw Error(`${selector} is hidden or obscured after scrolling.`);
     },

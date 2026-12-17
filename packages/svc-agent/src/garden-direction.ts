@@ -8,6 +8,10 @@ export interface GardenTurn {
   commission?: { brief: string; materials: string };
   pending?: string;
   rejected?: string;
+  inspected?: {
+    fingerprint: string;
+    views: Array<{ focus: string; desktop: string; mobile: string }>;
+  };
 }
 
 export function beginGardenTurn(request: string, files: readonly string[] = []): GardenTurn {
@@ -156,6 +160,8 @@ function readReview(text: string, edit: boolean) {
     missing: review.verdict === "unavailable" ? findings : undefined,
     verdict: review.composition === "interchangeable" ? "rebuild" : review.verdict === "pass" && findings ? "fix" : review.verdict,
     feedback: [review.desktop, review.mobile, review.substitution, findings].join(" "),
+    desktop: review.desktop.trim(),
+    mobile: review.mobile.trim(),
   };
 }
 
@@ -223,7 +229,16 @@ export async function reviewGarden(ctx: ToolRunContext, rawFiles: unknown[], run
     views.push(...details);
   }
   const fingerprint = JSON.stringify(paths.map((p, i) => [p.slice(prefix.length), hashes[i]]).sort());
-  if (turn.rejected === fingerprint) throw Error("Revise the rejected website before requesting another review.");
+  const focusKey = typeof focus === "string" ? focus : "";
+  const attempt = JSON.stringify([fingerprint, focusKey]);
+  if (turn.rejected === attempt) throw Error("Revise the rejected website before requesting another review.");
+  if (turn.inspected && turn.inspected.fingerprint !== fingerprint) delete turn.inspected;
+  const prior = turn.inspected ? turn.inspected.views.filter((v) => v.focus !== focusKey) : [];
+  const priorContext = prior.length
+    ? "\nEarlier independent visual checks of these exact unchanged file hashes already verified other views of this build:\n" +
+      prior.map((v, i) => `Verified view ${i + 1} — Desktop: ${v.desktop} Mobile: ${v.mobile}`).join("\n") +
+      "\nCombine those verified views of the unchanged files with the current screenshots when judging section coverage and scoring every category. Do not ask again for sections already verified above unless a concrete visual or content defect was noted."
+    : "";
   const result = await call({
     slot: "vision",
     think: true,
@@ -231,10 +246,11 @@ export async function reviewGarden(ctx: ToolRunContext, rawFiles: unknown[], run
     messages: [
       {
         role: "system",
-        content: focus
-          ? director +
-            "\nAfter the two opening views, inspect six screenshots of the requested section. Desktop first (English, Chinese, Thai), then mobile in the same order. Assess the requested work or changes in these views."
-          : director,
+        content:
+          (focus
+            ? director +
+              "\nAfter the two opening views, inspect six screenshots of the requested section. Desktop first (English, Chinese, Thai), then mobile in the same order. Assess the requested work or changes in these views."
+            : director) + priorContext,
       },
       { role: "user", content: JSON.stringify(turn.commission ?? { edit: turn.request.slice(0, 4000) }), images: views },
     ],
@@ -248,10 +264,22 @@ export async function reviewGarden(ctx: ToolRunContext, rawFiles: unknown[], run
     throw Error(turn.pending);
   }
   if (review.verdict !== "pass") {
-    turn.rejected = fingerprint;
+    if (review.verdict === "rebuild") {
+      delete turn.inspected;
+    } else if (focusKey) {
+      turn.inspected ??= { fingerprint, views: [] };
+      const next = turn.inspected.views.filter((v) => v.focus !== focusKey);
+      next.push({ focus: focusKey, desktop: review.desktop, mobile: review.mobile });
+      turn.inspected = { fingerprint, views: next };
+    }
+    turn.rejected = attempt;
     turn.pending = `Garden ${review.verdict}. ${review.feedback}`.slice(0, 1800);
-    throw Error(turn.pending + " Correct the site and submit the rebuilt files for another review.");
+    throw Error(
+      turn.pending +
+        " Correct the site and submit the rebuilt files for another review, or if the findings only ask to see another unseen section or reader dialog of these exact files, resubmit the unchanged files with its #id or .class in gardenFocus.",
+    );
   }
+  delete turn.inspected;
   return (path: string, bytes: Uint8Array) => {
     if (hashes[paths.indexOf(path)] !== createHash("sha256").update(bytes).digest("hex"))
       throw Error("Garden files changed during review. Resubmit the current version.");
