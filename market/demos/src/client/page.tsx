@@ -504,6 +504,7 @@ function Workspace(props: DemosProps): ReactNode {
                     ) : null
                   }
                   useFile={useFile}
+                  readDeck={props.readDeck}
                   job={canvasTask.job}
                   deliverable={canvasDeliverable}
                   deliverables={canvasTask.deliverables}

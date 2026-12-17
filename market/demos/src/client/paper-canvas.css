@@ -230,3 +230,11 @@
   flex: 1;
   padding: var(--ui-space-4);
 }
+
+.dm-archive-slide {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  background: var(--ui-soft);
+}

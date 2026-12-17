@@ -6,6 +6,7 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useMemo, useState } from "react";
 import {
   type AdoptTarget,
+  archiveDeckCid,
   type DemosDeliverable,
   type DemosReceipt,
   deliverableToCleanArticleText,
@@ -13,6 +14,7 @@ import {
   parseBodyJson,
   previewDeliverable,
 } from "../model.ts";
+import { ArchivePaper } from "./archive-paper.tsx";
 import { ArchiveRecap } from "./archive-recap.tsx";
 import { ArticleImage } from "./article-image.tsx";
 import { Markdown, RichHtmlBlocks } from "./markdown.tsx";
@@ -28,6 +30,7 @@ import {
 import "./paper-canvas.css";
 
 interface PaperCanvasProps {
+  readonly readDeck?: DemosFace["readDeck"];
   readonly useFile: DemosProps["useFile"];
   readonly job: string;
   readonly deliverable: DemosDeliverable;
@@ -144,6 +147,7 @@ export function PaperCanvasPane({
   canReceive,
   source,
   useFile,
+  readDeck,
   job,
   deliverable,
   deliverables,
@@ -352,33 +356,14 @@ export function PaperCanvasPane({
             ) : null}
 
             {preview.kind === "archive_batch" ? (
-              <div className="dm-article">
-                <h2 className="dm-article-title" dir="auto">
-                  {deliverable.title}
-                </h2>
-                <ul className="dm-batch">
-                  {preview.items.map((item) => (
-                    <li key={item.id} className="dm-batch-item">
-                      {!preview.manuscript ? <strong dir="auto">{item.title}</strong> : null}
-                      {item.url ? (
-                        <a className="dm-md-link" href={item.url} target="_blank" rel="noreferrer">
-                          {item.url}
-                        </a>
-                      ) : null}
-                      {item.text ? <Markdown text={item.text} t={t} /> : null}
-                      {item.tags.length > 0 ? (
-                        <div className="dm-acts">
-                          {item.tags.map((tag) => (
-                            <span key={tag} className="dm-badge">
-                              #{tag}
-                            </span>
-                          ))}
-                        </div>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              </div>
+              <ArchivePaper
+                key={JSON.stringify([job, deliverable.id, archiveDeckCid(deliverable)])}
+                job={job}
+                deliverable={deliverable}
+                preview={preview}
+                readDeck={readDeck}
+                t={t}
+              />
             ) : null}
 
             {preview.kind === "bulletin_notice" ? (

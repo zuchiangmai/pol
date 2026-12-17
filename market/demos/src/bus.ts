@@ -16,7 +16,7 @@ import {
 import { reviewWrite, runDeviceWrite, writeConflict } from "./operations.ts";
 
 export type DemosCtx = AppContext<
-  (typeof PAGE_SERVICES)[number] | "data" | "random",
+  (typeof PAGE_SERVICES)[number] | "data" | "random" | "files",
   "svc.agent" | "commandBus" | "domain.events" | "domain.post"
 >;
 
