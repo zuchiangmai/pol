@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadInCompartment, SandboxError } from "@pol/boot/sandbox";
+import { description as ai } from "@pol/contract/svc/ai";
 import { createHandler, type Provider, type Services, Storage, SvcFailure, SvcRegistry, staticKeys } from "@pol/host";
 import { type Description, readAuthorization } from "@pol/zu";
 import { Context } from "cordis";
@@ -105,6 +106,23 @@ test("an app that injects svc.note calls it from its compartment; the host knows
   await vi.waitFor(() => expect(app).toHaveLength(2));
   expect(app).toContainEqual({ text: "· hi", who: ALICE });
   expect(app).toContainEqual("SandboxError: service svc.note does not offer description to apps");
+});
+
+test("AI chat can finish after the standard link deadline", async () => {
+  await signedIn();
+  services.load(CITY, {
+    description: ai,
+    allows: (asker) => asker === ALICE,
+    async call() {
+      await new Promise((resolve) => setTimeout(resolve, LINK.deadlineMs + 100));
+      return { text: "River Notes", model: "test", tokens: 3, cut: false };
+    },
+  });
+  await device.host.refresh();
+  await device.services.settled();
+  const chat = device.get("svc.ai").call("chat", { messages: [{ role: "user", content: "Title?" }] });
+  await expect(chat).resolves.toMatchObject({ text: "River Notes" });
+  expect(device.link.state).toBe("up");
 });
 
 test("a resident-only service is listed and answers only with the statement; each call signs a new one", async () => {
