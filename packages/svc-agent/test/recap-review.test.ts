@@ -55,6 +55,23 @@ test("checks all published text in a fresh call using only the supplied event ev
   expect(callModel).toHaveBeenCalledTimes(1);
 });
 
+test("maps chart evidence to its verified original page and reviews the delivery summary", async () => {
+  const image = "data:image/png;base64,ZmFrZQ==";
+  await reviewRecap({
+    ...input,
+    summary: "Test the full claim",
+    slides: [{ page: 11, image }],
+    callModel: async ({ messages }) => {
+      const data = JSON.parse(messages[1]?.content ?? "{}");
+      expect(data.slideImages).toEqual([11]);
+      expect(data.article.summary).toBe("Test the full claim");
+      expect(messages[1]?.images).toEqual([image]);
+      expect(messages[1]?.content).not.toContain("base64");
+      return reply(pass);
+    },
+  });
+});
+
 test("accepts speech even without extracted slides, or slides when there is no speech", async () => {
   await reviewRecap(input);
   await reviewRecap({ ...input, speech: [], deckText: "The final sample is 85." });

@@ -214,3 +214,29 @@ test("a long inaudible stretch cannot be reclassified as a pause", async () => {
   await expect(run()).rejects.toThrow(/incomplete/);
   expect(recapCaptions(store, "unresolved")).toBeUndefined();
 });
+
+test("fresh timed silence can account for a natural gap without being quoted or billed twice", async () => {
+  const store = new HostAttachmentStore();
+  let calls = 0;
+  const original = [cue(0, 10_000, "Opening"), cue(90_000, 10_000, "Closing")];
+  const parts = [
+    { cid: "one", offset: 0 },
+    { cid: "gap", offset: 10_000 },
+    { cid: "last", offset: 90_000 },
+  ];
+  const run = () =>
+    prepareRecapRecording(
+      { ...source, audio: "gap", durationMs: 100_000, parts: [{ cid: "gap", offset: 10_000, mime: "audio/wav" }], recordingParts: parts },
+      store,
+      "silent-part",
+      async () => {
+        calls++;
+        return { segments: [recognized(0, 80_000, "[Silence]")] };
+      },
+      original,
+    );
+  await run();
+  await run();
+  expect(calls).toBe(1);
+  expect(recapCaptions(store, "silent-part")).toEqual(original);
+});

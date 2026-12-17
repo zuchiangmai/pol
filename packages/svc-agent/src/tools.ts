@@ -46,6 +46,7 @@ import { AgentInterruption } from "./interruption.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
 import { checkSlide, type RecapDeck } from "./recap-deck.ts";
 import { bindRecapEdition, prepareRecapRecording, recapArchiveUrl, recapCaptions, recordingFile } from "./recap-delivery.ts";
+import { checkRecapSpeech } from "./recap-quality.ts";
 import { reviewRecap } from "./recap-review.ts";
 import { eventMaterials, stageEventMaterialsForChat } from "./recap-sources.ts";
 import { articleRequest, personalArticle, translateCaptions } from "./recap-tracks.ts";
@@ -1152,6 +1153,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       }
 
       const source = ctx.store?.recap(ctx.jobId);
+      const slides: { page: number; image: string }[] = [];
+      let remainingBytes = 4 * 1024 * 1024;
       const rawFiles = asArray(input.files) ?? [];
       if (source && rawFiles.length > 80) throw new Error("Use up to 80 rendered slides per article.");
       const blobs: DeliverableBlobItem[] = [];
@@ -1207,7 +1210,13 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             bytes = stagedBytes;
           }
           reviewed?.(relPath, bytes);
-          if (source) checkSlide(ctx.recapDeck, relPath, bytes);
+          if (source) {
+            const page = checkSlide(ctx.recapDeck, relPath, bytes);
+            if (ctx.store?.getJob(ctx.jobId)?.uses?.includes("vision") && slides.length < 8 && bytes.length <= remainingBytes) {
+              remainingBytes -= bytes.length;
+              slides.push({ page, image: "data:image/png;base64," + Buffer.from(bytes).toString("base64") });
+            }
+          }
           const explicitMime = typeof fileObj.mime === "string" ? fileObj.mime : undefined;
           const mime = detectMediaMime(bytes, relPath, explicitMime);
           const kept = await storeBlob(ctx, bytes, mime);
@@ -1251,13 +1260,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (summary.length > 1000) throw new Error("Shorten your draft summary to 1000 characters.");
         if (kind !== "post_article") throw new Error("Deliver event articles using kind post_article.");
         const raw = !source.audio && source.transcript ? await readAuthorizedHostBlob(ctx, source.transcript) : undefined;
-        const segs = raw ? readTranscript(raw)?.segs : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
+        const segs = raw
+          ? checkRecapSpeech(readTranscript(raw)?.segs ?? [], source.durationMs).usable
+          : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
         const archiveUrl = recapArchiveUrl(ctx.citySite, (ctx.attachments ?? attachments).readFile(ctx.jobId, "inputs/session.json"));
         const withSummary =
           asObject(parsedBody) && asObject(parsedBody)?.lead === undefined && summary !== title
             ? { ...(parsedBody as Record<string, unknown>), lead: summary }
             : parsedBody;
-        const bound = bindRecapEdition(
+        const edition = bindRecapEdition(
           ctx.recapDeck ? { ...source, slideCount: ctx.recapDeck.pages.length } : source,
           withSummary,
           ctx.store?.getJob(ctx.jobId)?.deliverables ?? [],
@@ -1266,12 +1277,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           archiveUrl,
           blobs,
         );
+        const bound = { ...edition, title };
         const request = personalArticle(ctx.store?.recapTrigger(ctx.jobId));
         if (request && bound.lang !== request.language) throw new Error("Deliver the requested article language only: " + request.language);
         const call = ctx.callModel;
         await reviewRecap({
           title,
           draft: bound,
+          summary,
+          slides,
           speech: segs ?? [],
           deckText: ctx.recapDeck?.pages.map((page, index) => "Slide " + (index + 1) + ": " + page.text).join("\n"),
           signal: ctx.signal,
@@ -1872,8 +1886,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         const { relPath } = resolveWorkspacePath(pathArg, false);
         activeAttachments.stageFiles(ctx.jobId, [{ path: relPath, bytes: fallbackBytes }]);
       }
-      const transcribe = (audio = cidArg, mime = mimeArg) =>
-        transcribeHostAudio({
+      const transcribe = (audio = cidArg, mime = mimeArg) => {
+        ctx.signal.throwIfAborted();
+        return transcribeHostAudio({
           billing: charge(ctx, "transcription"),
           requireTiming: Boolean(source),
           jobId: ctx.jobId,
@@ -1888,6 +1903,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           ...((ctx.hub ?? opts.hub) ? { hub: ctx.hub ?? opts.hub } : {}),
           signal: ctx.signal,
         });
+      };
       if (source) {
         const active = activeRecordings.get(ctx.jobId);
         if (active) return active;

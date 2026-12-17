@@ -63,4 +63,5 @@ export function checkSlide(deck: RecapDeck | undefined, path: string, bytes: Uin
   const match = /^work\/deck\/slide-(\d{3,4})\.png$/.exec(path);
   const page = match && deck?.pages[Number(match[1]) - 1];
   if (!page || page.digest !== digest(bytes)) throw new Error("Use the unchanged PNG from the matching rendered slide.");
+  return Number(match[1]);
 }

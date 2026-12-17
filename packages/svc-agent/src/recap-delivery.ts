@@ -28,7 +28,7 @@ export async function prepareRecapRecording(
   const plan = source.durationMs ? checkRecapSpeech(original, source.durationMs) : undefined;
   const saved = stagedCaptions(store, job);
   if (saved?.length) {
-    if (!missingRecapSpeech(saved, source.durationMs, plan?.gaps).length) return;
+    if (!missingRecapSpeech(saved, source.durationMs, plan?.damaged ? plan.gaps : []).length) return;
     store.removeFile(job, captionPath);
   }
   if (source.transcript && (!original.length || !source.durationMs))
@@ -47,7 +47,7 @@ export async function prepareRecapRecording(
       ? JSON.parse(new TextDecoder().decode(prior))
       : (await read(part.cid, "mime" in part ? part.mime : undefined)).segments;
     const checked = recognizedRecapSpeech(spoken, end === undefined ? undefined : end - part.offset);
-    if (!recapSpeechOnly(checked.usable).length || checked.damaged) {
+    if (!checked.usable.length || checked.damaged) {
       if (prior) store.removeFile(job, key);
       throw new Error("The recording is incomplete. Retry recognition of the affected audio.");
     }
@@ -56,7 +56,7 @@ export async function prepareRecapRecording(
     for (const line of checked.usable) recognized.push({ ...line, t: line.t + part.offset });
   }
   const segs = fillTranscriptGaps(plan?.usable ?? [], recognized, plan?.gaps ?? [{ startMs: 0, endMs: Infinity }]);
-  const missing = missingRecapSpeech(segs, source.durationMs, plan?.gaps);
+  const missing = missingRecapSpeech(segs, source.durationMs, plan?.damaged ? plan.gaps : []);
   if (missing.length) {
     for (const { key, start, end } of checkpoints)
       if (missing.some((gap) => start < gap.endMs && gap.startMs < end)) store.removeFile(job, key);

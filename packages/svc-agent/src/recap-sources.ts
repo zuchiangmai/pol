@@ -786,8 +786,9 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
     const take = recording.take;
     const transcript = recording.transcript;
     const bytes = readStoredBlob(storage, transcript);
-    const talk = bytes && readTranscript(bytes);
-    if (!talk?.segs.length && !recording.audio) continue;
+    const raw = bytes && readTranscript(bytes);
+    const lines = raw && checkRecapSpeech(raw.segs, recording.durationMs).usable;
+    if (!lines?.length && !recording.audio) continue;
     if (
       recording.parts
         ? recording.parts.some((part) => part.offset < 0 || !readStoredBlob(storage, part.cid))
@@ -846,7 +847,7 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
         ...(media.deckPath ? { deckPath: media.deckPath, slideCount: media.slideCount } : {}),
         ...(recording.durationMs ? { recordingDurationMs: recording.durationMs } : {}),
         pictures: media.visuals,
-        transcript: talk && !recording.audio ? buildTranscriptPromptLines(talk.segs, timeline, speakers) : undefined,
+        transcript: lines && !recording.audio ? buildTranscriptPromptLines(lines, timeline, speakers) : undefined,
         ...(recording.audio && transcript ? { repair: true } : {}),
         audio: recording.audio ? { cid: recording.audio.cid, mime: recording.audio.type } : undefined,
       },
@@ -902,8 +903,9 @@ export async function stageEventMaterialsForChat(opts: {
     const take = recording.take;
     const transcript = recording.transcript;
     const bytes = readStoredBlob(storage, transcript);
-    const talk = bytes && readTranscript(bytes);
-    if (!talk?.segs.length && !recording.audio) continue;
+    const raw = bytes && readTranscript(bytes);
+    const lines = raw && checkRecapSpeech(raw.segs, recording.durationMs).usable;
+    if (!lines?.length && !recording.audio) continue;
     const media = await preparePictures({ storage }, candidate).catch(() => undefined);
     if (!media) continue;
     const flip = parseHeld(held, DeckFlips, city)
@@ -937,7 +939,7 @@ export async function stageEventMaterialsForChat(opts: {
       recordingParts: recording.recordingParts,
       ...(recording.parts ? { parts: recording.parts } : {}),
     };
-    const transcriptLines = talk?.segs.length ? buildTranscriptPromptLines(talk.segs, timeline, speakers) : undefined;
+    const transcriptLines = lines?.length && !recording.audio ? buildTranscriptPromptLines(lines, timeline, speakers) : undefined;
     const encoder = new TextEncoder();
     const files: { path: string; bytes: Uint8Array }[] = [];
     const transcriptPath = transcriptLines?.length ? "/workspace/inputs/transcript.txt" : undefined;

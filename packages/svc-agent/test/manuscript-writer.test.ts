@@ -2722,6 +2722,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       sandbox.exec = async (request) => {
         if (request.language !== "py" || !request.code.includes("pol-media-prep")) return exec(request);
         expect(request.allowNet).toBe(false);
+        expect(sandbox.hasSession?.(request.sessionId ?? "", false)).toBe(true);
         expect(request.code).toContain("inputs/deck.pptx");
         return {
           exitCode: 0,

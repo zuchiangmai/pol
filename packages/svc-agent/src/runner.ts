@@ -2585,21 +2585,23 @@ export class AgentRunner {
   ): Promise<{ readonly fallbackFork?: { readonly conversationId: number; readonly entryId: number } }> {
     const { signal } = turn.controller;
     const { sandbox } = this.cloudComputer();
+    const source = this.store.recap(job.id);
+    const allowNet = source?.presentationFile ? false : undefined;
     const timeoutMs = this.readSandboxTimeoutMs();
     const bootstrap = this.pendingBootstraps.get(job.id);
     let fallbackFork: { readonly conversationId: number; readonly entryId: number } | undefined;
 
     const hasLive =
       this.liveSandboxSessions.has(job.id) &&
-      sandbox.hasSession?.(job.id) !== false &&
-      (sandbox.checkSession ? await sandbox.checkSession(job.id, timeoutMs, signal) : true);
+      sandbox.hasSession?.(job.id, allowNet) !== false &&
+      (sandbox.checkSession ? await sandbox.checkSession(job.id, timeoutMs, signal, allowNet) : true);
     if (!hasLive) {
       this.liveSandboxSessions.delete(job.id);
     }
 
     let importedArchive = false;
     if (bootstrap?.branchArchive) {
-      await this.importSandboxWorkspace(sandbox, job, bootstrap.branchArchive, timeoutMs, signal, undefined);
+      await this.importSandboxWorkspace(sandbox, job, bootstrap.branchArchive, timeoutMs, signal, allowNet);
       importedArchive = true;
     } else if (!hasLive) {
       turn.restoreFromInputs =
@@ -2610,14 +2612,14 @@ export class AgentRunner {
       const resolved = turn.restoreFromInputs ? undefined : this.resolveSavedWorkspace(job);
       if (resolved) {
         fallbackFork = resolved.fallbackFork;
-        await this.importSandboxWorkspace(sandbox, job, resolved.archive, timeoutMs, signal, undefined);
+        await this.importSandboxWorkspace(sandbox, job, resolved.archive, timeoutMs, signal, allowNet);
         importedArchive = true;
       }
     }
 
     const hold = turn.source.admittedSocket !== undefined;
     if (sandbox.ensureSession && (hold || (!hasLive && !importedArchive))) {
-      await sandbox.ensureSession(job.id, timeoutMs, signal);
+      await sandbox.ensureSession(job.id, timeoutMs, signal, allowNet);
       if (hold) turn.heldWorkspace = sandbox;
       else sandbox.releaseSession?.(job.id);
     }
@@ -2647,6 +2649,9 @@ export class AgentRunner {
         bytes: new Uint8Array(Buffer.from(job.soul ?? "", "utf8")),
       });
     }
+    const stageTimeout = source?.presentationFile
+      ? Math.min(600_000, timeoutMs + Math.ceil(source.presentationFile.size / 131072) * 1000)
+      : timeoutMs;
     if (job.bot && sandbox.supportsClearDirs && sandbox.stageFiles) {
       const recap = this.store.recap(job.id);
       const allowed = this.allowedPolToolsForJob(job);
@@ -2655,12 +2660,12 @@ export class AgentRunner {
         recap || groupTurn(job.clientId) ? EMPTY_MEMORY_MARKDOWN : this.store.getMemoryMarkdown(this.city, job.owner, job.bot);
       const customSkills = recap || groupTurn(job.clientId) ? [] : this.store.listBotSkillFiles(this.city, job.owner, job.bot);
       const memFiles = buildBotMemoryFiles(markdown, shared, customSkills).files;
-      await sandbox.stageFiles(job.id, [...memFiles, ...extraFiles], timeoutMs, signal);
+      await sandbox.stageFiles(job.id, [...memFiles, ...extraFiles], stageTimeout, signal, allowNet);
     } else {
       await this.stageJobMemoryOverlay(job, signal);
       if (extraFiles.length > 0) {
         if (sandbox.stageFiles) {
-          await sandbox.stageFiles(job.id, extraFiles, timeoutMs, signal);
+          await sandbox.stageFiles(job.id, extraFiles, stageTimeout, signal, allowNet);
         } else {
           for (const file of extraFiles) {
             const b64 = Buffer.from(file.bytes).toString("base64");
@@ -2685,7 +2690,6 @@ export class AgentRunner {
       });
     }
     this.liveSandboxSessions.add(job.id);
-    const source = this.store.recap(job.id);
     delete turn.recapDeck;
     if (source?.audio) {
       const tool = this.tools.get("transcribe_audio");
