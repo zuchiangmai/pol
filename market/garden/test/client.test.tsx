@@ -85,6 +85,10 @@ function modelOf(exhibits: Garden["exhibits"] = [EXHIBIT]): { model: GardenModel
     showForm: face.showForm,
     uploadSite: face.uploadSite,
     seatSite: async () => {},
+    setStudioLinks: async (links) => {
+      await face.setStudioLinks(links);
+      return studios.getSnapshot().rev;
+    },
     studioDraft: async () => ({ owner: data.ME, rev: studios.getSnapshot().rev, files: [] }),
     previewStudio: () => "",
     importStudioFiles: async (files) => {

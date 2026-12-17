@@ -215,6 +215,7 @@ export function apply(ctx: Context): void {
     studioUndo: () => model.studioUndo().catch(throwLocalized),
     studioRedo: () => model.studioRedo().catch(throwLocalized),
     generateStudioSite: async (input) => void (await cmds.generateStudio(input)),
+    setStudioLinks: async (links) => void (await cmds.setStudioLinks({ links })),
     publishStudioSite: async () => {
       const res = await cmds.publish({ mode: "studio" });
       return { status: res.status, ...(res.reason !== undefined ? { reason: res.reason } : {}) };

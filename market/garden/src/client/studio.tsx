@@ -30,9 +30,9 @@ import {
   X,
 } from "lucide-react";
 import { type CSSProperties, type DragEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type { CardLink, StudioArticle, StudioCuration, StudioCurationItem } from "../model.ts";
+import type { StudioArticle, StudioCuration, StudioCurationItem } from "../model.ts";
 import { applyStudioTextEdit, bakeStaticSite, FOUNDATION_STYLES, normalizeSlug } from "../static-baker.ts";
-import { cleanHref } from "./lib/blocks.ts";
+import { cleanCardLinks } from "./lib/blocks.ts";
 import { type PromptTool, promptLaunch, promptTool, uploadPrompt } from "./lib/prompt.ts";
 import { writeZip } from "./lib/zip.ts";
 import { usePortfolioFrame } from "./portfolio-frame.ts";
@@ -156,8 +156,10 @@ export function Studio({
     return () => clearTimeout(timer);
   }, [copiedPrompt]);
 
-  const fallbackLinks = useMemo(() => draft.card.links ?? g.people.get(g.me)?.card?.body.links ?? [], [draft.card.links, g.people, g.me]);
-  const effectiveLinks = studio.links ?? fallbackLinks;
+  const effectiveLinks = useMemo(
+    () => cleanCardLinks(studio.links ?? g.people.get(g.me)?.card?.body.links ?? []).filter((link) => link.url !== ""),
+    [studio.links, g.people, g.me],
+  );
 
   const cardAvatarFile = draft.card.avatar && "file" in draft.card.avatar ? draft.card.avatar.file : null;
   const avatarCidSrc = useFile(
@@ -338,26 +340,24 @@ export function Studio({
     }
   };
 
-  const handleAddSocialLink = (): void => {
-    const label = linkLabel.trim();
-    const rawUrl = linkUrl.trim();
-    if (!label || !rawUrl) return;
-    const normalized = /^(https?:\/\/|mailto:|\/)/i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
-    const safeUrl = cleanHref(normalized);
-    if (!safeUrl) {
-      toast(t("Please enter a valid URL (such as https://...)"), true);
+  const handleAddContact = async (): Promise<void> => {
+    const [link] = cleanCardLinks([{ label: linkLabel.trim(), url: linkUrl.trim() }]);
+    if (!link) {
+      toast(t("Enter a label and a valid email address or website."), true);
       return;
     }
-    const nextLinks: readonly CardLink[] = [...effectiveLinks, { label, url: safeUrl }].slice(0, 8);
-    void face.changeStudio((cur) => ({ ...cur, links: nextLinks }), "profile:links");
-    setLinkLabel("");
-    setLinkUrl("");
-    setAddingLink(false);
+    try {
+      await face.setStudioLinks([...effectiveLinks, link]);
+      setLinkLabel("");
+      setLinkUrl("");
+      setAddingLink(false);
+    } catch (err) {
+      toast(said(err), true);
+    }
   };
 
-  const handleRemoveSocialLink = (idx: number): void => {
-    const nextLinks = effectiveLinks.filter((_, i) => i !== idx);
-    void face.changeStudio((cur) => ({ ...cur, links: nextLinks }), "profile:links");
+  const handleRemoveContact = (idx: number): void => {
+    void face.setStudioLinks(effectiveLinks.filter((_, i) => i !== idx)).catch((err) => toast(said(err), true));
   };
 
   const sendPrompt = async (rawInput?: string): Promise<void> => {
@@ -851,67 +851,71 @@ export function Studio({
                       void face.changeStudio((s) => ({ ...s, profile: { ...s.profile, tagline: e.target.value } }), "profile:tagline")
                     }
                   />
+                </div>
+                {!studio.externalHtml ? (
+                  <div className="gs-card-sec">
+                    <div className="gs-sec-title">{t("Website Contacts")}</div>
+                    <div className="gs-chip-row">
+                      {effectiveLinks.map((item, idx) => (
+                        <span key={`${item.url}-${item.label}`} className="gs-link-chip" title={item.url}>
+                          <span>{item.label}</span>
+                          {!closed ? (
+                            <button
+                              type="button"
+                              className="gs-chip-del"
+                              aria-label={t("Delete Link")}
+                              onClick={() => handleRemoveContact(idx)}
+                            >
+                              <X size={11} aria-hidden="true" />
+                            </button>
+                          ) : null}
+                        </span>
+                      ))}
+                      {!closed && effectiveLinks.length < 8 && !addingLink ? (
+                        <button type="button" className="gs-mini-btn" onClick={() => setAddingLink(true)}>
+                          <Link2 size={12} aria-hidden="true" />
+                          <span>{t("Add Contact")}</span>
+                        </button>
+                      ) : null}
+                    </div>
 
-                  <div className="gs-chip-row">
-                    {effectiveLinks.map((item, idx) => (
-                      <span key={`${item.url}-${item.label}`} className="gs-link-chip">
-                        <span>{item.label}</span>
-                        {!closed ? (
-                          <button
-                            type="button"
-                            className="gs-chip-del"
-                            aria-label={t("Delete Link")}
-                            onClick={() => handleRemoveSocialLink(idx)}
-                          >
-                            <X size={11} aria-hidden="true" />
+                    {addingLink && !closed ? (
+                      <form
+                        className="gs-inline-form"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void handleAddContact();
+                        }}
+                      >
+                        <input
+                          type="text"
+                          className="gs-field-inp"
+                          value={linkLabel}
+                          maxLength={32}
+                          placeholder={t("Label, like Business inquiries")}
+                          aria-label={t("Link label")}
+                          onChange={(e) => setLinkLabel(e.target.value)}
+                        />
+                        <input
+                          type="text"
+                          className="gs-field-inp"
+                          value={linkUrl}
+                          placeholder={t("Email or website")}
+                          aria-label={t("Email or website")}
+                          onChange={(e) => setLinkUrl(e.target.value)}
+                        />
+                        <div className="gs-chip-row">
+                          <button type="submit" className="gs-mini-btn on">
+                            {t("Add")}
                           </button>
-                        ) : null}
-                      </span>
-                    ))}
-                    {!closed && effectiveLinks.length < 8 && !addingLink ? (
-                      <button type="button" className="gs-mini-btn" onClick={() => setAddingLink(true)}>
-                        <Link2 size={12} aria-hidden="true" />
-                        <span>{t("Add Social Link")}</span>
-                      </button>
+                          <button type="button" className="gs-mini-btn" onClick={() => setAddingLink(false)}>
+                            {t("Cancel")}
+                          </button>
+                        </div>
+                      </form>
                     ) : null}
                   </div>
-
-                  {addingLink && !closed ? (
-                    <form
-                      className="gs-inline-form"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        handleAddSocialLink();
-                      }}
-                    >
-                      <input
-                        type="text"
-                        className="gs-field-inp"
-                        value={linkLabel}
-                        maxLength={32}
-                        placeholder={t("Label (e.g. GitHub / X)")}
-                        aria-label={t("Link label")}
-                        onChange={(e) => setLinkLabel(e.target.value)}
-                      />
-                      <input
-                        type="text"
-                        className="gs-field-inp"
-                        value={linkUrl}
-                        placeholder="https://..."
-                        aria-label={t("Link URL")}
-                        onChange={(e) => setLinkUrl(e.target.value)}
-                      />
-                      <div className="gs-chip-row">
-                        <button type="submit" className="gs-mini-btn on">
-                          {t("Add")}
-                        </button>
-                        <button type="button" className="gs-mini-btn" onClick={() => setAddingLink(false)}>
-                          {t("Cancel")}
-                        </button>
-                      </div>
-                    </form>
-                  ) : null}
-                </div>
+                ) : null}
 
                 <div className="gs-card-sec">
                   <div className="gs-sec-row">
@@ -1539,7 +1543,7 @@ export function Studio({
                     const ans = await ask({
                       kind: "url",
                       title: t("Insert Link"),
-                      ph: "https://...",
+                      ph: t("Email or website"),
                       was,
                     });
                     return typeof ans === "string" ? ans : null;

@@ -12,7 +12,7 @@ Inspect long lines in sections without printing image payloads. Edit and deliver
 
 Run `node "$kit/scripts/site.mjs" init work/site`. Fill `profile.json` with `name`, an English `tagline` and its translations in `zh` and `th`. Write `home.html` with English title, description, viewport and inline CSS and scripts. Use embedded images or local assets under `public/` and a separate `public/cover.jpg` (1200 × 630, prepared with pol-py Pillow from approved material). Avoid external loads, inline event attributes, network calls and browser storage. Use genuine outbound destinations only for deliberate navigation.
 
-- Integrate a home link with `data-garden-home`, name and mark, one `span[data-locale]` and hidden buttons with `data-garden-portfolio="articles"` and `data-garden-portfolio="events"` into the header. A portrait can carry `data-owner`.
+- Integrate a home link with `data-garden-home`, name and mark, one `span[data-locale]` and hidden buttons with `data-garden-portfolio="articles"` and `data-garden-portfolio="events"` into the header. An approved portrait can carry `data-owner`.
 - Use `<p data-intro>{{profile.tagline}}</p>` for the introduction. Localize plain text with `data-i='["English","简体中文","ไทย"]'`. Start in English. Use the shared language control across all views.
 - Show live events on the homepage when present. Integrate this hook in your own layout. Test zero, one and 20+ entries.
 
@@ -24,6 +24,8 @@ Run `node "$kit/scripts/site.mjs" init work/site`. Fill `profile.json` with `nam
 </section>
 ```
 
+Keep the live collection bindings even when empty. For a requested web article, the past event row itself must enter the in-site reader. Check the event's Archive shelf. A PDF is a source and cannot replace the article. If an adaptation was requested and there is no linked edition, keep the site's clearly labeled editorial draft separate from official records, match it by exact past event ID, and remove its entry when the event disappears. Preserve upcoming events and prefer a linked manuscript when it arrives. Keep the original title, distinguish notes from authorship, and use a deliberate reader action. Do not catalogue every attachment, invent an article, freeze live records in the HTML or replace an available in-site edition with an outbound link. Check the published edition, original-language fallback, figures and return path when available.
+
 The bridge handles language, live records, sign-up confirmation, event details and opening finished events' linked articles in place. Style the reader with `--lib-bg`, `--lib-ink`, `--lib-accent`, `--lib-font`, `--lib-head`, `--event-radius` and `--prose`. Provide keyboard focus, reduced motion, readable contrast and comfortable touch targets.
 
 Run `node "$kit/scripts/site.mjs" build work/site` after every source change. Inspect the cover and check the reader, all three languages, long lists and withdrawals. Only `preview.html#test` uses fictional records. For the standard hooks run the browser checks with
@@ -31,6 +33,12 @@ Run `node "$kit/scripts/site.mjs" build work/site` after every source change. In
 ```sh
 PLAYWRIGHT_BROWSERS_PATH=0 PLAYWRIGHT_MODULE=/opt/pol-agent/node_modules/playwright node "$kit/scripts/check.mjs" work/site
 ```
+
+### Contacts and live collections
+
+For approved public links, set optional `links` in `profile.json` to an array of objects with `label` and `url` (email address, mailto or HTTPS). Keep this list empty if withheld. Put the approved destinations into the design with `{{#links}}<a href="{{url}}">{{label}}</a>{{#email}}<span>{{email}}</span>{{/email}}{{/links}}`. Let readers select the address even without a mail client. Localize the invitation in context. Inspect actual destinations in the delivered file. Test removal and long labels without sending mail or making a booking. Do not add a contact form.
+
+The standard events container shows three entries and adds a localized full list. Set `data-limit="N"` on that container to choose a positive count or `data-limit="all"` for a deliberate full list. A custom renderer gets every row. Test 0, 1, 3, 20 and 100 events without a reload. Open the last item, go back and withdraw all records. Check the opening, links and cover for stale counts, orphaned controls and outdated labels. A new article should change the corresponding row to reading in place. Keep site-only adaptations out of the author's works and opening. Verify the owner's public share identity in English, device language fallback and the absence of platform controls on a direct visit.
 
 ## Inspect and deliver
 

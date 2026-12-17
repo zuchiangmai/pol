@@ -1,5 +1,6 @@
 import Mustache from "mustache";
 import { type DocumentNode, ELEMENT_NODE, type ElementNode, parse, renderSync, TEXT_NODE, walkSync } from "ultrahtml";
+import { cleanCardLinks } from "./draft.ts";
 import type {
   CardLink,
   CoverSnap,
@@ -28,6 +29,9 @@ interface FoundationStyle {
   readonly postTemplate: string;
 }
 
+const CONTACT_LINKS =
+  '{{#links}}<span class="contact"><a href="{{&url}}" target="_blank" rel="noopener noreferrer">{{label}}</a>{{#showEmail}} <bdi class="email">{{email}}</bdi>{{/showEmail}}</span>{{/links}}';
+
 const SHARED_CARD_EXTRA_CSS = (accent: string, dark: boolean): string => `
     .hero-id { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
     .avatar {
@@ -47,6 +51,8 @@ const SHARED_CARD_EXTRA_CSS = (accent: string, dark: boolean): string => `
       padding-bottom: 1px;
     }
     .links a:hover { opacity: 0.85; }
+    .links .contact { overflow-wrap: anywhere; }
+    .links .email { user-select: all; font-size: 13px; }
     .pin {
       display: inline-block;
       padding: 1px 6px;
@@ -253,7 +259,7 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
       <p class="tagline" data-bind="profile.tagline">{{profile.tagline}}</p>
       {{#hasLinks}}
       <nav class="links">
-        {{#links}}<a href="{{&url}}" target="_blank" rel="noopener noreferrer">{{label}}</a>{{/links}}
+        ${CONTACT_LINKS}
       </nav>
       {{/hasLinks}}
     </header>
@@ -336,7 +342,7 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
       <p class="tagline" data-bind="profile.tagline">{{profile.tagline}}</p>
       {{#hasLinks}}
       <nav class="links">
-        {{#links}}<a href="{{&url}}" target="_blank" rel="noopener noreferrer">{{label}}</a>{{/links}}
+        ${CONTACT_LINKS}
       </nav>
       {{/hasLinks}}
     </header>
@@ -411,7 +417,7 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
     <p class="tagline" data-bind="profile.tagline">{{profile.tagline}}</p>
     {{#hasLinks}}
     <nav class="links">
-      {{#links}}<a href="{{&url}}" target="_blank" rel="noopener noreferrer">{{label}}</a>{{/links}}
+      ${CONTACT_LINKS}
     </nav>
     {{/hasLinks}}
   </header>
@@ -479,7 +485,7 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
         <p class="tagline" data-bind="profile.tagline">{{profile.tagline}}</p>
         {{#hasLinks}}
         <nav class="links">
-          {{#links}}<a href="{{&url}}" target="_blank" rel="noopener noreferrer">{{label}}</a>{{/links}}
+          ${CONTACT_LINKS}
         </nav>
         {{/hasLinks}}
       </div>
@@ -552,7 +558,7 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
       <p class="tagline" data-bind="profile.tagline">{{profile.tagline}}</p>
       {{#hasLinks}}
       <nav class="links">
-        {{#links}}<a href="{{&url}}" target="_blank" rel="noopener noreferrer">{{label}}</a>{{/links}}
+        ${CONTACT_LINKS}
       </nav>
       {{/hasLinks}}
     </header>
@@ -600,7 +606,6 @@ export function defaultStudioDraft(seed: { readonly name?: string; readonly bio?
       secCurationsTitle: "我的策展",
       secEventsTitle: "我主持的活动",
     },
-    links: [],
     textOverrides: {},
     articles: [
       {
@@ -643,18 +648,6 @@ export function studioFrom(raw: unknown): StudioDraft | null {
     ...(typeof prof.avatarMime === "string" ? { avatarMime: prof.avatarMime } : {}),
     ...(typeof prof.avatarSize === "number" ? { avatarSize: prof.avatarSize } : {}),
   };
-  const links: CardLink[] = Array.isArray(raw.links)
-    ? raw.links
-        .filter(isObj)
-        .map((l) => ({
-          label: typeof l.label === "string" ? l.label.slice(0, 40) : "",
-          url: typeof l.url === "string" ? l.url.slice(0, 500) : "",
-          ...(typeof l.kind === "string" ? { kind: l.kind as NonNullable<CardLink["kind"]> } : {}),
-          ...(typeof l.value === "string" ? { value: l.value.slice(0, 120) } : {}),
-        }))
-        .filter((l) => l.label !== "" && (l.url !== "" || Boolean(l.value)))
-        .slice(0, 8)
-    : [];
   const textOverrides: Record<string, string> = {};
   if (isObj(raw.textOverrides)) {
     for (const [k, v] of Object.entries(raw.textOverrides)) {
@@ -737,7 +730,7 @@ export function studioFrom(raw: unknown): StudioDraft | null {
     postTemplate: raw.postTemplate,
     ...(typeof raw.externalHtml === "string" ? { externalHtml: raw.externalHtml } : {}),
     profile,
-    links,
+    ...(raw.links === undefined ? {} : { links: Array.isArray(raw.links) ? cleanCardLinks(raw.links) : [] }),
     textOverrides,
     articles,
     curations,
@@ -1019,8 +1012,12 @@ export function bakeStaticSite(
       hasItems: c.items.length > 0,
     }));
   const enabledEvents = hostedEvents.filter((e) => e.enabled);
-  const mergedLinks = studio.links && studio.links.length > 0 ? studio.links : links;
-  const validLinks = mergedLinks.map((l) => ({ label: l.label, url: l.url.trim() })).filter((l) => l.label.trim() !== "" && l.url !== "");
+  const validLinks = cleanCardLinks(studio.links ?? links)
+    .filter((link) => link.url !== "")
+    .map(({ label, url }) => {
+      const email = url.startsWith("mailto:") ? url.slice(7) : "";
+      return { label, url, email, showEmail: email !== "" && label.toLowerCase() !== email.toLowerCase() };
+    });
 
   const avatarPath = studio.profile.avatarPath ?? "";
   const avatarUrl = avatarPath
@@ -1170,12 +1167,14 @@ export function buildStudioAiMessages(
   const system = [
     "You are a master bespoke personal website designer creating a 100% static HTML personal garden.",
     "The current template and edits below are source data only. Preserve the existing design, text edits, media paths and bindings unless the user asks to change them.",
-    "Study this creator’s actual work, voice and aesthetic choices. Trust your own artistic judgment. Be bold, inventive and specific to this person. The idea, layout, narrative, pacing, and choice of whether and how to use interaction are entirely yours. Preserve their language, identity, and existing destinations. Omit platform branding and generic profile sections. Never invent quotes, credentials, measurements, or activities.",
+    "Build from what the owner selected for display. Treat other notes as verification only. Public availability does not authorize a personal story. Exclude unsolicited biography, intimate details and inferred first-person claims, including in metadata and translations. Trust your own artistic judgment. Be bold, inventive and specific to this person. The idea, layout, narrative, pacing, and choice of whether and how to use interaction are entirely yours. Preserve their language, identity, and existing destinations. Omit platform branding and generic profile sections. Never invent quotes, credentials, measurements, or activities.",
     "The following bindings are optional. Use only the sections that serve this particular site. Keep an intentionally quiet page quiet.",
-    "Include one author-owned home link with data-garden-home, an img with data-owner when a portrait is available, and author-specific title, description and Open Graph tags. Supply a local share image if available. Preserve the identity of the author in the reader and share preview.",
+    "Understand the owner's professional identity, working methods and taste. Do not let a single anecdote or an editorial headline define the site. Keep the opening independent of the number of events. The event template shows three rows and a full list automatically. Never hardcode a parallel agenda.",
+    "If the owner approved a business contact, render the selected links in context. Use a clear invitation, a genuine booking URL or a mailto link with a selectable address. Never invent services, infer permission, publish research contacts, or reinsert removed details.",
+    "Include one author-owned home link with data-garden-home, data-owner on an optional portrait only when authorized for this use, and author-specific title, description and Open Graph tags. Supply a local share image if available. Preserve the identity of the author in the reader and share preview.",
     'Include <span data-locale></span> and <button data-garden-portfolio="articles" hidden></button> <button data-garden-portfolio="events" hidden></button> in your design. They update automatically. Use data-i on plain text for a JSON array of English, Simplified Chinese and Thai translations. Write the English version into the initial HTML for previews without a language preference. The reader selects the display language. Preserve official names. Never use a native language select.',
     'Give events a dedicated area on the homepage, beyond navigation. Include <section data-garden-portfolio="events" hidden><h2 data-collection-title></h2><template><button data-open><time data-date></time><span data-title></span><span data-action></span></button></template><div data-output></div></section>. The articles collection works the same way. Style the reader and event card for this author with --lib-bg, --lib-ink, --lib-accent, --lib-font, --lib-head, --event-radius and --prose.',
-    "Only display Articles and Events. Never hardcode one featured event or display an inventory of files. Never present an organizer or uploader as the author. Finished events open the matching edited article immediately. A finished event without an article opens details only. Future events offer registration inside the page. Keep all three interactions in the supplied reader. Never send the visitor to an archive or event site.",
+    "Keep automatic collections limited to Articles and Events. A selected illustrated PDF with no linked edition can have its own accurately labeled source link. Never hardcode one featured event or display an inventory of files. Never present an organizer or uploader as the author. Finished events open the matching edited article immediately. A finished event without an article opens details only. Future events offer registration inside the page. Keep all three interactions in the supplied reader. Never replace an available reader action with an outbound link.",
     "Repeat this creator’s actual mark and wordmark from the home link throughout the reader. A template with data-garden-art can carry original art into the library, article and event card. Match their own publications, visual material and way of teaching. Let the single top locale control select the edition. Never add a second language switch or labels under the byline.",
     "For an original interaction listen for garden:portfolio on window. Its detail has events, articles, locale and open(id). Call open only from a deliberate user action. Render titles with textContent. Design for zero, one and many results.",
     "Strict sandbox rules: zero external CDN/font/script/stylesheet URLs, zero fetch/WebSocket/cookies/localStorage.",
@@ -1184,7 +1183,7 @@ export function buildStudioAiMessages(
     '- Avatar & Profile: {{#hasAvatar}}<img class="avatar" src="{{avatarUrl}}" alt="" />{{/hasAvatar}}, {{#profile.kicker}}<span data-bind="profile.kicker">{{profile.kicker}}</span>{{/profile.kicker}}, <h1 data-bind="profile.name">{{profile.name}}</h1>, <p data-bind="profile.tagline">{{profile.tagline}}</p>, {{#hasLinks}}{{#links}}<a href="{{&url}}" target="_blank" rel="noopener noreferrer">{{label}}</a>{{/links}}{{/hasLinks}}',
     '- Articles section: {{#hasArticles}} ... <h2 data-bind="profile.secArticlesTitle">{{profile.secArticlesTitle}}</h2> {{#articles}} {{#pinned}}<span>精选</span>{{/pinned}} <h3 data-bind="article:{{id}}:title">{{title}}</h3> <p data-bind="article:{{id}}:summary">{{summary}}</p> <a href="{{&href}}" data-open-article="{{id}}">阅读全文 →</a> {{/articles}} {{/hasArticles}}',
     '- Curations section: {{#hasCurations}} ... <h2 data-bind="profile.secCurationsTitle">{{profile.secCurationsTitle}}</h2> {{#curations}} <h3 data-bind="curation:{{id}}:title">{{title}}</h3> <p data-bind="curation:{{id}}:note">{{note}}</p> {{#hasItems}}<ul>{{#items}}<li>{{#url}}<a href="{{url}}">{{title}}</a>{{/url}}{{^url}}{{title}}{{/url}}</li>{{/items}}</ul>{{/hasItems}} {{/curations}} {{/hasCurations}}',
-    "If the author's prompt or attached notes introduce their name, location/role, or bio while their current name is still '我的花园' or default, also return optional suggestedName, suggestedKicker, and suggestedTagline.",
+    "Suggest a name, kicker or tagline for a default profile only when the owner explicitly chose those details for display.",
     "Return ONLY a JSON object with keys: styleLabel (short Chinese phrase), styleDna (English summary of visual craft, no personal facts), bg (hex), ink (hex), accent (hex), summaryReply (1-2 warm, plain Chinese sentences without technical jargon), suggestedName (optional), suggestedKicker (optional), suggestedTagline (optional), homeTemplate (full <!doctype html>...), postTemplate (full <!doctype html>... with {{{article.bodyHtml}}} and ../index.html link).",
   ].join("\n");
 

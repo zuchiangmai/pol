@@ -133,3 +133,92 @@ test("the current draft preserves direct edits in their selected language across
   expect(html).toContain(">New &lt;Title&gt;</h1>");
   device.dispose();
 });
+
+test("Studio keeps hidden links off the homepage after export, publish and reopen without editing the card", async () => {
+  const device = start(garden, { me, residents: [me] });
+  const model = device.model<GardenModel>("garden");
+  const c = model.commands;
+  const links = [{ label: "Site", url: "https://public.example" }];
+  await unwrapOutcome(c.takeName.run({ name: "writer" }));
+  await unwrapOutcome(c.setCard.run({ name: "Writer", links }));
+  const home = async (m: GardenModel) => {
+    const { draft } = await unwrapOutcome(m.commands.studioDraft.run({ includeFiles: true }));
+    return new TextDecoder().decode(draft.files.find((f) => f.path === "/index.html")?.bytes);
+  };
+  expect(await home(model)).toContain("https://public.example");
+  await unwrapOutcome(c.setStudioLinks.run({ links: [] }));
+  expect(await home(model)).not.toContain("https://public.example");
+  await unwrapOutcome(c.generateStudio.run({ prompt: "Use a letter layout" }));
+  expect(await home(model)).not.toContain("https://public.example");
+  await unwrapOutcome(c.publish.run({ mode: "studio" }));
+  const hash = model.sources.garden.getSnapshot().lastUpload?.body.files?.["/index.html"]?.hash;
+  const published = hash && device.files.get(hash);
+  if (!published) throw new Error("Missing published homepage");
+  expect(new TextDecoder().decode(published.bytes)).not.toContain("https://public.example");
+  expect(device.records("site/card").at(-1)?.body?.links).toEqual(links);
+  garden.apply(device.ctx as never);
+  const reopened = device.model<GardenModel>("garden");
+  expect(await home(reopened)).not.toContain("https://public.example");
+  expect(reopened.sources.studio.getSnapshot().links).toEqual([]);
+  device.dispose();
+});
+
+test("Studio contacts and unpublished card edits stay separate from public card contacts", async () => {
+  const device = start(garden, { me, residents: [me] });
+  const model = device.model<GardenModel>("garden");
+  const c = model.commands;
+  await unwrapOutcome(c.takeName.run({ name: "writer" }));
+  const links = [{ label: "Site", url: "https://public.example" }];
+  await unwrapOutcome(c.setCard.run({ name: "Writer", links }));
+  await model.change((d) => ({ ...d, card: { links: [{ label: "Draft", url: "https://draft.example" }] } }));
+  await model.changeStudio((s) => ({ ...s, profile: { ...s.profile, name: "New name" } }));
+  const home = async () => new TextDecoder().decode((await unwrapOutcome(c.studioDraft.run({ includeFiles: true }))).draft.files[0]?.bytes);
+  expect(await home()).not.toContain("https://draft.example");
+  await unwrapOutcome(c.setStudioLinks.run({ links: [{ label: "Bookings", url: "book+me@example.org" }] }));
+  expect(await home()).toContain('href="mailto:book+me@example.org"');
+  await unwrapOutcome(c.publish.run({ mode: "studio" }));
+  expect(device.records("site/card").at(-1)?.body).toMatchObject({ name: "New name", links });
+  device.dispose();
+});
+
+test("setCard accepts an email but rejects an invalid replacement without losing current contacts", async () => {
+  const device = start(garden, { me });
+  const c = device.model<GardenModel>("garden").commands;
+  const email = "book+me@example.org";
+  await unwrapOutcome(c.setCard.run({ name: "Writer", links: [{ label: "Bookings", url: email }] }));
+  expect(device.records("site/card").at(-1)?.body?.links).toEqual([
+    { label: "Bookings", kind: "email", value: email, url: "mailto:book+me@example.org" },
+  ]);
+  for (const url of [
+    "mailto:invalid",
+    "mailto:book@example.org?subject=hello",
+    "https://book@example.org",
+    "https://@example.org",
+    "https:///example.org",
+    "https://user:password@example.org",
+    "mailto:a@example.org%0abcc:x@example.org",
+  ]) {
+    expect(await c.setCard.run({ links: [{ label: "Bookings", url }] })).toMatchObject({ ok: false, error: { code: "invalid" } });
+  }
+  expect(device.records("site/card")).toHaveLength(1);
+  device.dispose();
+});
+
+test("the Studio links command edits only the website draft and can hide all contacts", async () => {
+  const device = start(garden, { me });
+  const model = device.model<GardenModel>("garden");
+  const c = model.commands;
+  const links = [{ label: "Bookings", url: "writer@example.org" }];
+  expect(await unwrapOutcome(c.setStudioLinks.run({ links }))).toEqual({ rev: 1 });
+  expect(model.sources.studio.getSnapshot().links?.[0]?.url).toBe("mailto:writer@example.org");
+  expect(await c.setStudioLinks.run({ links: [{ label: "Bookings", url: "name@bad" }] })).toMatchObject({
+    ok: false,
+    error: { code: "invalid" },
+  });
+  expect(model.sources.studio.getSnapshot().links).toHaveLength(1);
+  expect(await unwrapOutcome(c.setStudioLinks.run({ links: [] }))).toEqual({ rev: 2 });
+  expect(model.sources.studio.getSnapshot().links).toEqual([]);
+  expect(device.records("site/card")).toHaveLength(0);
+  expect(device.records("site/index")).toHaveLength(0);
+  device.dispose();
+});

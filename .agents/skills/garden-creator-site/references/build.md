@@ -32,11 +32,17 @@ Keep the initial HTML and sharing metadata in English. Gallery frames pass `?gar
 | `data-collection-title` | Optional localized label inside the collection. |
 | `template` and `data-output` | Direct children of a container for automatic rendering. Use `data-title`, `time[data-date]`, `data-action` and `button[data-open]` on elements you author. |
 
-Use record IDs. Never match by title, assign authorship by upload, or insert raw HTML from records. Clear withdrawn credits immediately. A past event without a valid manuscript opens its own details.
+Use record IDs. Never match by title, assign authorship by upload, or insert raw HTML from records. Clear withdrawn credits immediately. The default reader shows details for an event with no linked manuscript. For an authorized site edition, use the same reader styling and navigation with a separate local document keyed to the exact past event. Never submit draft identifiers to the host. Keep live editions authoritative, drop the local entry on withdrawal, and leave future events unchanged.
 
 Customize the reader through the inherited CSS properties `--lib-bg`, `--lib-ink`, `--lib-accent`, `--lib-rule`, `--lib-font`, `--lib-head`, `--lib-weight`, `--lib-kern`, `--prose`, `--event-bg` and `--event-radius`. Use `template[data-garden-art]` for a decorative motif in the inner pages. The reader exposes `#reading[data-page]` with `articles`, `events`, `article` and `event`. Scope page-specific selectors. Check text on each background. Keep images, scripts and fonts local.
 
 For a custom layout register a `garden:portfolio` listener on `window` before the bridge connects. Its detail contains sorted `events`, grouped `articles`, `locale` and `open(id)`. Reconcile updates, including empty arrays, and call `open` only after a deliberate user action. Keep records and images in the existing host channel. The registration button requests confirmation from the trusted host. Site HTML must never implement its own registration writes.
+
+### Contacts and live collections
+
+For approved public links, set optional `links` in `profile.json` to an array of objects with `label` and `url` (email address, mailto or HTTPS). Keep this list empty if withheld. Put the approved destinations into the design with `{{#links}}<a href="{{url}}">{{label}}</a>{{#email}}<span>{{email}}</span>{{/email}}{{/links}}`. Let readers select the address even without a mail client. Localize the invitation in context. Inspect actual destinations in the delivered file. Test removal and long labels without sending mail or making a booking. Do not add a contact form.
+
+The standard events container shows three entries and adds a localized full list. Set `data-limit="N"` on that container to choose a positive count or `data-limit="all"` for a deliberate full list. A custom renderer gets every row. Test 0, 1, 3, 20 and 100 events without a reload. Open the last item, go back and withdraw all records. Check the opening, links and cover for stale counts, orphaned controls and outdated labels. A new article should change the corresponding row to reading in place. Keep site-only adaptations out of the author's works and opening. Verify the owner's public share identity in English, device language fallback and the absence of platform controls on a direct visit.
 
 ## Browser checks
 

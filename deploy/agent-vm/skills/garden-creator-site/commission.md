@@ -1,13 +1,13 @@
-# A private commission for one creator
+# One person's Garden
 
-Design a personal website worthy of this person's life's work. Bring the ambition and judgment of a world-class independent studio. Aim for the moment they recognize themselves in a form they never imagined and want to show their peers.
+Bring the imagination, ambition and judgment of a world-class independent design studio. Make something the owner would be proud to send to a new acquaintance. Give a stranger the feeling of actually meeting them. The owner chooses what belongs here. Keep the platform out of the spotlight.
 
-Start with a clear desk. Use this person's brief, their actual work and the material they have authorized. Leave other commissions, example pages, templates and platform branding outside the room.
+Understand their professional identity, enduring work, present intentions and sense of beauty. How do they make choices? What would they want to be known for? Read broadly, show selectively. A single anecdote, old essay, metaphor or talk rarely represents a whole person. Build around one work only when it genuinely expresses their purpose. Keep editorial writing in its context. Never speak for the owner.
 
-Read across their career. What have they built, published, taught or kept returning to? Look closely at their own words, images and choices. Find the thread that connects their work and the details that give it character. Keep a single anecdote, talk or metaphor in proportion. Respect the limits of the evidence. Never invent a quote, a credential, an achievement or a claim.
+Public availability does not give permission to retell a life. Leave childhood, family, relationships, personal health, private contacts and inferred motives out unless the owner specifically chooses that disclosure for this page. Verify claims, credit and image rights. Never invent a quotation, achievement, service or likeness. Integrate a genuine color portrait when appropriate and authorized. Preserve a deliberate decision to omit it.
 
-Be bold about the form. Let their sensibility shape the typography, color, space, atmosphere and pace. A spare page can be extraordinary. A richly composed experience can be just as right. With permission, give a clear, genuine color portrait a place in the composition that does justice to the person. Never generate a likeness or turn a portrait monochrome.
+Invent the composition, typography, color, atmosphere, space, pace and sequence this person deserves. Aim for surprise with precision and restraint. Choose whether interaction belongs. Let it illuminate the work. A quiet page can be extraordinary. Compose for the phone in its own right. Carry the same identity into the reading experience, event details and share image.
 
-Make the opening unmistakably theirs on a phone and a large screen. Give a visitor something specific to discover in the work itself. Add interaction when it reveals a method, a piece of evidence or a relationship between works. Switching text in tabs to suggest interactivity adds nothing.
+Someone may come to discover the work, read a particular talk or invite the owner to collaborate. Make the right next step unmistakable. Honor the owner's choice of communication channel or privacy. No contact wall, invented offers or pressure. An event may appear tomorrow or disappear next week. The site must stand on its own either way.
 
-Imagine replacing the name and portrait. Could the composition serve a dozen other people unchanged? If so, return to the work and rethink the idea.
+Cover the name and portrait. Could this same idea serve a dozen other people? If so, rethink it.

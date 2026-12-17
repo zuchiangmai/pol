@@ -568,6 +568,7 @@ test("garden open, loadTapeQuotes, list, and show enforce ret schemas and cursor
     showForm: async () => {},
     uploadSite: async () => {},
     seatSite: async () => {},
+    setStudioLinks: async () => 1,
     studioDraft: async () => ({ owner: ME, rev: 0, files: [] }),
     previewStudio: () => "",
     importStudioFiles: async () => 1,

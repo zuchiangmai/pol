@@ -1,4 +1,5 @@
-import type { Block, Draft, Page, Profile, Run, SiteStyle, TemplateWords } from "./model.ts";
+import { buildCardLink, CardLinkSchema } from "@pol/app-kit";
+import type { Block, CardLink, Draft, Page, Profile, Run, SiteStyle, TemplateWords } from "./model.ts";
 import { cleanColors, FONTS, RETIRED, THEME } from "./themes.ts";
 
 type Obj = Record<string, unknown>;
@@ -40,10 +41,49 @@ export const plain = (runs: readonly Run[] | undefined): string => (runs ?? []).
 export function cleanHref(u: unknown): string {
   const s = String(u ?? "").trim();
   if (s.length > LIMIT.url) return "";
-  if (/^(https?:\/\/|mailto:)[^\s<>"]+$/i.test(s)) return s;
+  if (/^https?:\/\/[^@/?#\s<>"'\\]+(?:[/?#][^\s<>"'\\]*)?$/i.test(s)) return URL.canParse(s) ? s : "";
+  if (/^mailto:/i.test(s) || /^[^/]*@/.test(s)) {
+    const email = s.replace(/^mailto:/i, "");
+    if (email.indexOf("@") > 64) return "";
+    if (!/^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(email)) return "";
+    return buildCardLink("email", email)?.url ?? "";
+  }
   if (/^\/(garden|events|archive|kiln|agora|polis|passport|friends)(\/[0-9a-z]+)*$/.test(s)) return s;
   if (/^\/@[a-z0-9-]{1,32}(\/[0-9a-z]{1,16})?$/.test(s)) return s;
   return "";
+}
+
+export function contactHref(raw: string): string {
+  return cleanHref(raw) || cleanHref(buildCardLink("website", raw)?.url);
+}
+
+export function cleanCardLinks(links: readonly unknown[]): CardLink[] {
+  if (!Array.isArray(links)) return [];
+  const out: CardLink[] = [];
+  for (const item of links) {
+    if (out.length === 8) break;
+    if (!CardLinkSchema.is(item)) continue;
+    const label = item.label.trim();
+    const raw = item.url.trim();
+    const value = item.value?.trim();
+    const fields = {
+      label,
+      ...(item.kind ? { kind: item.kind } : {}),
+      ...(value ? { value } : {}),
+    };
+    if (!raw && item.kind !== "email") {
+      if (value) out.push({ ...fields, url: "" });
+      continue;
+    }
+    const url = contactHref(raw || value || "");
+    if (url.startsWith("mailto:")) {
+      const email = buildCardLink("email", url, label);
+      if (email) out.push(email);
+    } else if (url && item.kind !== "email") {
+      out.push({ ...fields, url });
+    }
+  }
+  return out;
 }
 
 type MutableRun = { -readonly [K in keyof Run]: Run[K] };

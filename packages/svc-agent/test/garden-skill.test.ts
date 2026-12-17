@@ -32,6 +32,22 @@ test("the staged Garden kit builds and checks a portable site outside a checkout
     node(join(import.meta.dirname, "../../../deploy/agent-vm/pack-skills.mjs"), "skills");
     const kit = "skills/garden-creator-site";
     expect(readFileSync(join(cwd, kit, "SKILL.md"), "utf8")).toContain("pol_deliver_draft");
+    const commission = readFileSync(join(cwd, kit, "commission.md"), "utf8");
+    expect(commission).toContain("owner chooses");
+    expect(commission).toContain("Public availability does not give permission");
+    expect(commission).toContain("world-class");
+    expect(commission).toContain("professional identity");
+    expect(commission).toContain("single anecdote");
+    const guidance = readFileSync(join(cwd, kit, "SKILL.md"), "utf8");
+    expect(guidance).toContain("garden.credits");
+    expect(guidance).toContain("business contact");
+    expect(guidance).toContain("official website");
+    expect(guidance).toContain("verification only");
+    expect(guidance).toContain("illustrated PDF");
+    expect(guidance).not.toContain("Ask for a required missing portrait");
+    expect(guidance).toContain("archive.materials");
+    expect(guidance).toContain("entire past event row");
+    expect(guidance).toContain("only an announcement");
     const script = join(kit, "scripts/site.mjs");
     node(script, "init", "site");
     const site = join(cwd, "site");
@@ -48,8 +64,35 @@ test("the staged Garden kit builds and checks a portable site outside a checkout
     expect(html).toContain("สวัสดี");
     expect(html).toContain("./cover.jpg");
     expect(readFileSync(join(site, "preview.html"), "utf8")).toContain("<iframe");
+    const preview = readFileSync(join(site, "preview.html"), "utf8");
+    expect(preview).toContain('data-state="twenty"');
+    expect(preview).toContain('data-state="hundred"');
     const files = () => JSON.parse(node(join(kit, "files.mjs"), "site/dist"));
     expect(files()).toEqual([{ path: "site/dist/index.html" }, { path: "site/dist/cover.jpg" }]);
+    const profile = JSON.parse(readFileSync(join(site, "profile.json"), "utf8"));
+    const bind = (links: unknown[]) => {
+      writeFileSync(join(site, "profile.json"), JSON.stringify({ ...profile, links }));
+      node(script, "build", "site");
+      return readFileSync(index, "utf8");
+    };
+    const links = [
+      { label: "Invite", url: "speaker@example.org" },
+      { label: "Bookings", url: "https://example.org/meet" },
+    ];
+    expect(() => bind(links)).toThrow(/links/i);
+    const template = join(site, "home.html");
+    writeFileSync(
+      template,
+      readFileSync(template, "utf8").replace("</body>", '{{#links}}<a href="{{url}}">{{label}}</a>{{/links}}</body>'),
+    );
+    const connected = bind(links);
+    expect(connected).toContain('href="mailto:speaker@example.org"');
+    expect(connected.replaceAll("&#x2F;", "/")).toContain('href="https://example.org/meet"');
+    expect(bind([])).not.toContain("speaker@example.org");
+    for (const url of ["javascript:void(0)", "https://speaker@example.org", "mailto:invalid", "mailto:a@example.org?bcc=b@example.org"]) {
+      expect(() => bind([{ label: "Invite", url }])).toThrow(/contact/i);
+    }
+    expect(bind([])).not.toContain("speaker@example.org");
     const inputs = join(cwd, "inputs");
     mkdirSync(inputs);
     writeFileSync(join(inputs, "Selected-Garden.html"), html);

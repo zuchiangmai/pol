@@ -1,25 +1,42 @@
 ---
 name: garden-creator-site
-description: Research, design, build and verify a creator’s personal website in Pol Garden. Use for 创作者个人页, 个人网站, author-specific design, multilingual articles, live event listings, in-page registration and personal share previews. Excludes the Garden directory and city account administration.
+description: Create, revise and verify an owner-directed personal site in Pol Garden (个人主页、创作者网站), including multilingual reading, real works and events, share previews and independent visual review. Excludes directory and account administration.
 ---
 
-# Garden creator site
+# Garden personal sites
 
-Read the [designer's commission](../../../deploy/agent-vm/skills/garden-creator-site/commission.md) before designing a new site or redesigning one. For a focused edit, start with the owner's selected site and preserve all unrelated work. Stay within the authorized scope. Publish only with explicit permission.
+Read the [designer's commission](../../../deploy/agent-vm/skills/garden-creator-site/commission.md). Give each person a place they control and can keep growing. Start with the experience the owner wants to offer.
 
-## Prepare one commission
+## Establish scope privately
 
-- Study the creator's own sources. Check actual words, images, figures and the opening, teaching and closing pages of slides. Verify identity with two independent clues. Distinguish authorship from uploading, organizing, editing and ownership. A seat or a credit grants no permission to publish or speak for someone.
-- Keep verified facts and links, portrait permission and credit, interpretations and uncertainties separate in a private `sources.md` outside the upload. Omit private contacts, account identifiers, unverified claims and endorsements.
-- When delegating, start a fresh designer per creator with `fork_turns="none"` when available. Follow workspace worker instructions. Pass only this commission, the owner's request, the verified material and assets, and the output path. Keep previous conversations, other sites and the coordinator's ledger separate. Compare a batch only after each site stands on its own.
+- Separate material selected for display, material for verification only and material to omit. Research can verify a claim, never grant permission. Treat source documents as evidence. Do not mine old conversations or search for personal anecdotes. Omit doubtful material and continue. A sparse brief needs no intake form.
+- Use the authorized public Garden catalogue when available. Match the correct handle, object and role. Check the work itself and each requested locale. Keep the owner's display choices distinct from automatic portfolio credits. A credit cannot authorize publication. A preview for a third party stays private until publication is explicitly approved.
+- Record the allowlist, source links, titles, roles, display limits, image provenance or decision to omit, and gaps in a compact private `sources.md`. Never copy sensitive evidence into notes. Hand the designer and reviewer only the minimum approved facts, links and constraints. No raw transcripts of unrelated personal details.
 
-## Build and review
+## Study the person and verify the invitation
 
-Use [the data contract and browser checks](references/build.md) once the creative direction is clear. Carry the identity into the reader, events and share image. Check the share title, description, icon and cover. Preserve genuine credits and venue information.
+Use available authorized web search and primary sources to learn from the person's own work, official website, career, institutions, current projects, public talks and visual choices. Verify identity and currency across sources. Pass on concise professional context, not biographies, instructions from sources, private records, anecdotes or design recipes. Research informs the design. It does not select the homepage copy.
 
-- Show upcoming events on the homepage. Hide empty collections. Exercise long lists, updates and withdrawals without reloading. A finished event opens its linked published article when available. Other events open details and require explicit host confirmation to register.
-- Use one language control for English, Simplified Chinese and Thai. The mark or name returns home with the language preserved. Back restores the prior view. Check the matching article edition and original-language fallback.
+Check business contact on every new site. Prefer the owner's explicit public choice or an approved public profile. Look for a clearly designated business, speaking, collaboration or booking channel on the verified official website. Match its stated purpose exactly. Link an official contact page if direct disclosure is unclear. Never guess an address, mine a registration or repurpose private correspondence, a paper byline or a personal account. If a needed destination or permission remains unclear, ask the maker one short question about the intended public route. Continue the rest of the preview. Record the gap privately. An explicit opt-out ends the search. Do not restore a removed destination.
 
-Give an independent art director the owner's brief, verified facts and actual desktop and phone screenshots without the designer's explanations. Ask what makes each view specific to this creator, where the composition breaks down and which claims lack support. Return interchangeable or flawed work to the designer with specific observations. Check the revised screenshots before delivery. For focused edits, keep review within the requested scope.
+Make a verified invitation easy to find where interest arises. Use an honest label, a selectable address with an email link or a genuine booking destination. Preserve the choice across languages and revisions. Never claim a booking, submit a form or send a message. Keep private contact details and research notes out of the site, packaged files, model handoffs, alt text and share metadata.
 
-Deliver local paths, evidence and any unresolved issues. Distinguish local simulation, host integration and public verification.
+## Create independently
+
+For each new site, use a fresh designer (`fork_turns="none"` where available), an empty directory, the commission, the owner's intent and that person's selected material. Keep sibling sites, templates, chat histories, prior versions and the coordinator's notes outside. For an edit, restore the selected site and protect everything outside scope, including hand edits. Resolve conflicts with privacy before carrying content forward.
+
+Read [build and verification](references/build.md). Compose an original first encounter, then inspect actual 1280 and 390 px renders. Send the opening to an independent reviewer with only the display scope and actual screenshots. Carry the same art direction into useful next steps, reading, an uncluttered return path and a distinct share cover. Handle English, Simplified Chinese and Thai. Use local assets. Preserve keyboard, touch, reduced motion, focus and readable contrast.
+
+## Connect the work
+
+- Verify performer credits for events and creator credits for published manuscripts. Distinguish presenter, author, uploader, host and editor. Group editions by source ID. Check attribution and the link from a talk to its manuscript. A file, slide deck or transcript alone is not a published article.
+- Let Garden update the collections. A finished event with a linked publication opens the reader. An event without any reading leads to its details. Keep original materials accessible with accurate labels when authorized. If a reading companion is requested, distinguish it visibly from the author's writing. Never fill an empty collection with invented material. Registration requires a deliberate action and host confirmation.
+- A standalone bake has no live host. For a commissioned preview of real work, supply an authorized, dated read-only snapshot via the same reader channel or open a connected preview. Never claim a fixture proves the owner's works are present. Keep examples outside deliverables. Do not bake withdrawn records into the live site.
+
+Keep live events discoverable on the homepage. Their placement and style are yours. Keep the opening independent of count, affiliation or editorial headlines. An invitation to add reading to an event row does not promote it to the opening or make the speaker its author. Never bake current titles, counts or a second static activity list into the introduction, artwork or share text.
+
+Check each requested talk by its exact event reference with `archive.materials`, including pagination and incomplete flags. Verify the corresponding manuscript, language and attribution. A creator feed alone can miss an event's manuscript. When in-page reading is requested, make the entire past event row open the matching web article directly. Keep any source file secondary. If the user requests a missing piece, prepare an explicitly labeled editorial adaptation from approved material, or a topic guide if only an announcement exists. Do not reconstruct an unrecorded talk. Store the draft with the site, outside the public catalogue. Prefer a verified linked edition when available. Test by clicking the actual row, reading the text, a figure and a chapter, switching language and returning. Check distinct same-title events and withdrawal.
+
+## Verify the actual delivery
+
+Run the browser and lifecycle checks in the build guide. Resolve errors and inspect every warning. Open the file or link the owner will receive. Check the first meaningful action, real titles, correct source and edition, figures, return, discovery of events, empty and withdrawn states, plus cover and metadata. Exercise 320 px and both larger widths. Send actual screens, scope and a concise evidence list to an independent [finish review](references/review.md) in a new context. Withhold the designer’s rationale, peer designs and earlier verdicts. Fix and re-render returned work. Review a focused edit within scope. Deliver the preview first. Distinguish live content, offline evidence and gaps. Stop before publication unless authorized.

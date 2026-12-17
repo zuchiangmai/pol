@@ -3,6 +3,7 @@ import type { MainProps, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import { useMemo, useState } from "react";
 import type {
+  CardLink,
   CoverFocal,
   Draft,
   FileRef,
@@ -155,6 +156,7 @@ export interface GardenFace extends Actions {
   readonly watchPortfolio?: GardenModel["watchPortfolio"];
   readonly restoreVersion: GardenModel["useVersion"];
   generateStudioSite(input: StudioGenerateInput): Promise<void>;
+  setStudioLinks(links: readonly CardLink[]): Promise<void>;
   publishStudioSite(): Promise<PublishResult>;
   importStudioFiles(files: readonly SiteFile[]): Promise<void>;
   keepStudioMedia(bytes: Uint8Array, mime: string): Promise<{ readonly path: string; readonly cid: string; readonly size: number }>;

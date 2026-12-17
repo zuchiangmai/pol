@@ -358,7 +358,6 @@
   "13hio2qjri5": "This was written by someone else; consider rewriting it in your own words",
   "22117vb2iod": "Garden",
   "003m7eiv39t": "A personal website: edit it directly, sign it and publish",
-  "087n9opt9kl": "You are a personal website designer and frontend developer. Use only prior conversations actually available now and materials I supply. Distinguish facts from inferences. Do not invent biography, projects, praise or contact details, or disclose private conversations. If information is missing, ask only concise essential questions about purpose, audience, public content and style.",
   "01s7bo6o6tu": "The page runs in a sandbox: no CDN, external fonts, external APIs, login, cookies, localStorage, service workers or form submissions. Ordinary external links are fine. Use HTML, CSS and classic local JavaScript; avoid modules and dynamic imports so it can be previewed before upload.",
   "177ocrgt1bb": "Back",
   "0txz6u1cnyn": "My Garden",

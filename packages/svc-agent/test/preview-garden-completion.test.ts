@@ -36,6 +36,7 @@ const review = {
     mobile: "Readable",
     substitution: "Unique",
     composition: "specific",
+    scores: { identity: 23, art: 18, originality: 14, usability: 9, work: 9, contact: 9, delivery: 8 },
     findings: "",
   }),
 };

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -52,7 +53,12 @@ try {
         ];
       });
     const items = frame.locator('[data-garden-portfolio="events"] [data-output] [data-open]');
-    const state = async (name, count) => {
+    const section = get('[data-garden-portfolio="events"]:not(button)');
+    const limit = await section.getAttribute("data-limit");
+    const number = Number(limit);
+    const capacity = limit === "all" ? Infinity : Number.isSafeInteger(number) && number > 0 ? number : 3;
+    const state = async (name, total) => {
+      const count = Math.min(total, capacity);
       await page.locator(`[data-state="${name}"]`).click();
       if (count) await items.nth(count - 1).waitFor();
       else await items.first().waitFor({ state: "hidden" });
@@ -71,17 +77,33 @@ try {
       assert.equal(await frame.locator("#reading [data-edition],#reading .lb-choice").count(), 0);
     };
     await get(home).waitFor();
+    const profile = JSON.parse(readFileSync(resolve(folder, "profile.json"), "utf8"));
+    for (const link of profile.links ?? []) {
+      const url = link.url.trim();
+      const destination = !url.includes(":") && url.includes("@") ? "mailto:" + url : url;
+      const linked = await frame
+        .locator("a[href]:visible")
+        .evaluateAll((anchors, href) => anchors.some((a) => a.href === new URL(href).href), destination);
+      assert(linked, "Check the visible destination for " + link.label);
+    }
     await get('header [data-view="events"]').waitFor({ state: "attached" });
     assert.equal(await items.count(), 0);
     await page.evaluate(() => {
       location.hash = "test";
     });
+    const publishedRow = async () => {
+      if (capacity > 1) return row("last");
+      await click('header [data-view="events"]');
+      await reader("events");
+      return '#reading [data-open="event/last"]';
+    };
     await state("published", 3);
+    const past = await publishedRow();
     assert.equal(
-      await get(`${row("last")} [data-action]`).textContent(),
+      await get(`${past} ${capacity === 1 ? ".lb-act" : "[data-action]"}`).textContent(),
       locale === "en" ? "Read article" : locale === "zh-CN" ? "读文章" : "อ่านบทความ",
     );
-    await click(row("last"));
+    await click(past);
     await reader("article");
     await get(".lb-text").waitFor();
     assert.equal(await get(".lb-text").getAttribute("lang"), locale === "zh-CN" ? "zh-Hans" : "en");
@@ -91,7 +113,7 @@ try {
     await click("#reading .lb-by [data-garden-home]");
     await get("#reading").waitFor({ state: "hidden" });
     assert.equal(await get("html").getAttribute("lang"), "zh-Hans");
-    await click(row("last"));
+    await click(await publishedRow());
     await get('.lb-text[lang="zh-Hans"]').waitFor();
     await state("withdrawn", 3);
     await get("#reading").waitFor({ state: "hidden" });
@@ -120,6 +142,36 @@ try {
     await click("#reading .lb-owner");
     assert.equal(await get("body").evaluate((e) => e.ownerDocument.defaultView.scrollY), 0);
     assert.equal(await get("html").getAttribute("lang"), "zh-Hans");
+    for (const [name, count] of [
+      ["twenty", 20],
+      ["hundred", 100],
+    ]) {
+      await page.locator(`[data-state="${name}"]`).click();
+      const size = Math.min(count, capacity);
+      const more = section.locator("button[data-calendar], button[data-view=events]").first();
+      if (size < count) {
+        await more.waitFor();
+        if ((await more.getAttribute("data-garden-more")) !== null) {
+          await more.filter({ hasText: String(count) }).waitFor();
+        }
+        await more.click();
+      } else {
+        await items.nth(count - 1).waitFor();
+        await click('header [data-view="events"]');
+      }
+      assert.equal(await section.locator("[data-output] [data-open]:visible").count(), size);
+      await reader("events");
+      const entries = frame.locator("#reading .lb-row[data-open]");
+      assert.equal(await entries.count(), count);
+      await entries.last().click();
+      await reader("event");
+      await page.keyboard.press("Escape");
+      await reader("events");
+      assert(await entries.last().evaluate((button) => button === button.ownerDocument.activeElement), "Restore focus to the chosen event");
+      await click("#reading .lb-owner");
+    }
+    await state("empty", 0);
+    assert.equal(await frame.locator("[data-garden-more]").count(), 0);
     await page.evaluate(() => {
       location.hash = "";
     });

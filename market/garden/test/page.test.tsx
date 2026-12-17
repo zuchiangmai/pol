@@ -5,6 +5,7 @@ import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { uploadPrompt } from "../src/client/lib/prompt.ts";
 import type { Published } from "../src/model.ts";
 import { defaultStudioDraft } from "../src/static-baker.ts";
 import * as data from "./screens/data.ts";
@@ -245,7 +246,12 @@ test("creator studio unifies Home, Write, and Style without dual-track header sw
   expect(box.querySelector(".gs-composer")).not.toBeNull();
   expect(box.querySelector(".dr-ai-prompt")).toBeNull();
   await press(box, "查看提示词");
-  expect(box.querySelector(".dr-ai-prompt")?.textContent).toContain(".zip");
+  const prompt = box.querySelector(".dr-ai-prompt")?.textContent;
+  expect(prompt).toContain(".zip");
+  expect(prompt).toContain("只用我同意公开的素材");
+  expect(prompt).toContain("只问一次");
+  expect(prompt).toContain("发布前必须得到我明确同意");
+  expect(prompt).not.toMatch(/每轮只问|得到同意后再制作|可访问的既往对话/);
 });
 
 test("a block's menu turns a paragraph into a heading, and the slash menu puts a divider in", async () => {
@@ -291,4 +297,52 @@ test("an imported homepage continues in the enabled personal assistant only for 
   expect(go).toHaveBeenCalledWith("/demos/garden");
   act(() => apps.set([{ ...app, enabled: false }]));
   expect(box.querySelector(action)).toBeNull();
+});
+
+test("the homepage editor can hide inherited contacts and add a business email", async () => {
+  const links = [{ label: "Site", url: "https://public.example" }];
+  const box = await page("studio", { mine: { card: { id: "card", body: { name: "Writer", bio: "", links } } } });
+  expect(box.querySelector(".gs-link-chip")?.textContent).toContain("Site");
+  await click(box, ".gs-chip-del");
+  expect(box.querySelector(".gs-link-chip")).toBeNull();
+  await click(box, ".gs-chip-row .gs-mini-btn");
+  const [label, address] = box.querySelectorAll<HTMLInputElement>(".gs-inline-form input");
+  if (!label || !address) throw new Error("Missing homepage contact inputs");
+  type(label, "Booking");
+  type(address, "mailto:bad");
+  await click(box, ".gs-inline-form [type=submit]");
+  expect(box.querySelector(".gs-link-chip")).toBeNull();
+  type(address, "artist+work@example.org");
+  await click(box, ".gs-inline-form [type=submit]");
+  expect(box.querySelector(".gs-link-chip")?.textContent).toContain("Booking");
+  expect(box.querySelector(".gs-link-chip")?.getAttribute("title")).toBe("mailto:artist+work@example.org");
+});
+
+test("the article link sheet accepts a bare address and keeps malformed mail links out", async () => {
+  const box = await page("studio");
+  await press(box, "写新文章");
+  await click(box, ".gs-writer-desk button[aria-label='插入链接']");
+  const input = sheet().querySelector<HTMLInputElement>(".dr-form-sheet input");
+  if (!input) throw new Error("Missing article link field");
+  type(input, "mailto:artist@example.org?bcc=other@example.org");
+  await click(sheet(), ".dr-form-sheet [type=submit]");
+  expect(sheet().querySelector("[role=alert]")).not.toBeNull();
+  type(input, "artist@example.org");
+  expect(input.checkValidity()).toBe(true);
+  await click(sheet(), ".dr-form-sheet [type=submit]");
+  expect(document.querySelector(".dr-form-sheet")).toBeNull();
+});
+
+test("the external design brief starts a private draft and reserves consent for publication", () => {
+  const prompt = uploadPrompt((s) => s);
+  expect(prompt).toContain("approved for public use");
+  expect(prompt).toContain("Never search past conversations or private records");
+  expect(prompt).toContain("what makes my work distinctive");
+  expect(prompt).toContain("Keep events off the opening screen");
+  expect(prompt).toContain("official website");
+  expect(prompt).toContain("ask once and keep drafting without it");
+  expect(prompt).toContain("Publish only with my explicit approval");
+  expect(prompt).not.toMatch(/per round|discuss first|build only after/);
+  expect(prompt).toContain("self-contained index.html");
+  expect(prompt).toContain("test desktop and mobile layout");
 });

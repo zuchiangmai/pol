@@ -11,6 +11,7 @@ const pass = JSON.stringify({
   verdict: "pass",
   substitution: "Portrait silhouette doubles as the artist’s initial.",
   composition: "specific",
+  scores: { identity: 23, art: 18, originality: 14, usability: 9, work: 9, contact: 9, delivery: 8 },
   desktop: "A photograph forms the title.",
   mobile: "The portrait and name interlock.",
   findings: "",
@@ -81,6 +82,8 @@ test("Garden requires an isolated designer and returns a failed visual review to
   const design = s.callModel.mock.calls[0]![0];
   expect(design.messages.map((m) => m.role)).toEqual(["system", "user"]);
   expect(design.messages[0]?.content).toContain("Independent commission");
+  expect(design.messages[0]?.content).toContain("Public availability is not permission");
+  expect(design.messages[0]?.content).toContain("selected work");
   expect(design.messages[1]?.content).toContain("Verified work");
   s.callModel.mockResolvedValueOnce(
     result(
@@ -100,6 +103,13 @@ test("Garden requires an isolated designer and returns a failed visual review to
   const review = s.callModel.mock.calls[1]![0];
   expect(review.messages.map((m) => m.role)).toEqual(["system", "user"]);
   expect(review.messages[1]?.images).toEqual([desktop, mobile]);
+  const reviewPrompt = review.messages[0]?.content;
+  expect(reviewPrompt).toContain("unsolicited personal history");
+  expect(reviewPrompt).toContain("Never require a portrait");
+  expect(reviewPrompt).toContain("illustrated PDF");
+  expect(reviewPrompt).toContain("substitution test");
+  expect(reviewPrompt).toContain("past event row");
+  expect(reviewPrompt).toContain("PDF viewer");
   expect(JSON.stringify(review)).not.toMatch(/sales pitch|designer rationale|doctype/);
   expect(review.slot).toBe("vision");
   s.callModel.mockResolvedValueOnce(result(pass));
@@ -124,6 +134,34 @@ test("Garden focused revisions still require two rendered views and an explicit,
   expect(s.onDeliverableAdded).not.toHaveBeenCalled();
   expect(s.keepBlob).not.toHaveBeenCalled();
 });
+test("a new Garden needs a complete, bounded independent assessment even when the reviewer writes pass", async () => {
+  const approved = JSON.parse(pass);
+  for (const [scores, expected] of [
+    [{ ...approved.scores, identity: 22 }, /89.*90/],
+    [{ ...approved.scores, contact: 11 }, /score/i],
+    [{ ...approved.scores, work: -1 }, /score/i],
+    [{ ...approved.scores, art: "20" }, /score/i],
+    [undefined, /score/i],
+  ] as const) {
+    const s = setup();
+    s.callModel.mockResolvedValueOnce(result("Original design"));
+    await s.design();
+    s.callModel.mockResolvedValueOnce(result(JSON.stringify({ ...approved, scores })));
+    await expect(s.deliver()).rejects.toThrow(expected);
+    expect(s.onDeliverableAdded).not.toHaveBeenCalled();
+    expect(s.keepBlob).not.toHaveBeenCalled();
+  }
+});
+
+test("no score overrides a wrong contact or an unapproved personal detail", async () => {
+  const s = setup();
+  s.callModel.mockResolvedValueOnce(result("Original design"));
+  await s.design();
+  s.callModel.mockResolvedValueOnce(result(JSON.stringify({ ...JSON.parse(pass), findings: "Wrong booking destination." })));
+  await expect(s.deliver()).rejects.toThrow(/Wrong booking/);
+  expect(s.onDeliverableAdded).not.toHaveBeenCalled();
+});
+
 test("unrelated reports never invoke Garden or a model", async () => {
   const s = setup();
   await expect(s.tool("deliver_draft").execute({ kind: "report", title: "Report", body: { text: "note" } }, s.ctx)).resolves.toMatchObject({
