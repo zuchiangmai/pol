@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { DEFAULT_CHECKPOINT_KEEP_COUNT, LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
@@ -245,6 +245,56 @@ test.each(["local", "provider"])("a %s eviction restores the Pi session even whe
   expect(h.history.at(-1)).toEqual(["First", "Next"]);
 });
 
+test("memory edits after eviction cannot start a blank computer over saved files", async () => {
+  const h = mount(workspace(), false);
+  const bot = "editor";
+  const { job } = h.runner.start(asker, { bot, ask: "Start" });
+  await h.runner.drain();
+  const dir = h.vm.vmDirs.values().next().value?.workspace;
+  if (!dir) throw new Error("Expected the original workspace");
+  writeFileSync(join(dir, "report.txt"), "Saved work");
+  h.runner.say(asker, job, "Save");
+  await h.runner.drain();
+  await h.sandbox.closeSession?.(job);
+  const before = h.vm.rawCommands.length;
+  h.store.saveMemory({ city, owner: asker, bot, topic: "Style", text: "Write briefly.", now: 1 });
+  await h.runner.refreshBotWorkspaces(asker, bot);
+  expect(h.vm.rawCommands).toHaveLength(before);
+  h.runner.say(asker, job, "Open the report");
+  await h.runner.drain();
+  const restored = h.vm.vmDirs.values().next().value?.workspace;
+  if (!restored) throw new Error("Expected the restored workspace");
+  expect(readFileSync(join(restored, "report.txt"), "utf8")).toBe("Saved work");
+  expect(readFileSync(join(restored, "MEMORY.md"), "utf8")).toContain("Write briefly.");
+});
+
+test("damage detected while starting a tool cannot run it on an older archive", async () => {
+  const root = workspace();
+  const h = mount(root, false);
+  const { job } = h.runner.start(asker, { ask: "First" });
+  await h.runner.drain();
+  h.runner.say(asker, job, "Second");
+  await h.runner.drain();
+  const dir = join(root, "agent-checkpoints", city.replaceAll(":", "_"), asker.replaceAll(":", "_"), job);
+  const exports = h.faults.exports;
+  const load = vi.spyOn(h.sandbox, "importWorkspace");
+  const open = vi.spyOn(h.sandbox, "openExecutionEnv");
+  let checked = false;
+  h.sandbox.checkSession = async () => {
+    checked = true;
+    writeFileSync(join(dir, "2.tar.zst"), "damaged");
+    return false;
+  };
+  h.runner.say(asker, job, "Use the second version");
+  await h.runner.drain();
+  expect(checked).toBe(true);
+  expect(["failed", "stopped"]).toContain(h.store.getJob(job)?.state);
+  expect(load).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  expect(h.faults.exports).toBe(exports);
+  expect(h.store.selectedWorkspace(job)).toBe(2);
+});
+
 test("only a new private job for the same Bot inherits its files through a chat-only start", async () => {
   const root = workspace();
   const h = mount(root, false);
@@ -375,6 +425,29 @@ test("a damaged archive falls back to the newest verified one and an unreadable 
   await h.runner.drain();
   expect(h.history).toHaveLength(3);
   expect(h.store.getJob(job)).toMatchObject({ state: "failed", error: expect.stringMatching(/workspace/i) });
+});
+
+test("pure chat cannot make a failed export look like a saved workspace", async () => {
+  const h = mount(workspace(), false);
+  const { job } = h.runner.start(asker, { ask: "First" });
+  await h.runner.drain();
+  h.faults.emptyExport = true;
+  h.runner.say(asker, job, "Second");
+  await h.runner.drain();
+  expect(h.store.getCheckpointState(job, 2)?.workspaceUnavailable).toBe(true);
+  h.faults.chatOnly = true;
+  const count = h.vm.rawCommands.length;
+  h.runner.say(asker, job, "Chat");
+  await h.runner.drain();
+  expect(h.vm.rawCommands).toHaveLength(count);
+  expect(h.store.getCheckpointState(job, 3)?.workspaceUnavailable).toBe(true);
+  expect(h.store.selectedWorkspace(job)).toBe(1);
+  h.faults.chatOnly = false;
+  h.faults.emptyExport = false;
+  await h.sandbox.closeSession?.(job);
+  h.runner.say(asker, job, "Open");
+  await h.runner.drain();
+  expect(h.history.at(-1)).toEqual(["First", "Open"]);
 });
 
 test("an empty export never replaces the last full workspace when older snapshots are pruned", async () => {

@@ -109,9 +109,17 @@ test("large workspace materials are externalized by Zu RAW CID instead of stuffe
       model: "mock-model",
       async chat() {
         turnCount += 1;
+        if (turnCount % 2 === 1)
+          return {
+            model: "mock-model",
+            tokens: 10,
+            cut: false,
+            text: "",
+            calls: [{ id: "list" + turnCount, type: "function", function: { name: "ls", arguments: "{}" } }],
+          };
         const activeWs = [...vm.vmDirs.values()].at(-1)?.workspace;
         if (!activeWs) throw new Error("missing active VM workspace");
-        if (turnCount === 1) {
+        if (turnCount === 2) {
           mkdirSync(join(activeWs, "work"), { recursive: true });
           writeFileSync(join(activeWs, "work", "deck.pptx"), deckBytes);
           writeFileSync(join(activeWs, "work", "render.png"), generatedMedia);
@@ -439,9 +447,17 @@ test("job reading private me/note keeps VM egress open and exports/restores its 
       model: "mock-model",
       async chat() {
         step += 1;
+        if (step === 1 || step === 4)
+          return {
+            model: "mock-model",
+            tokens: 10,
+            cut: false,
+            text: "",
+            calls: [{ id: "list" + step, type: "function", function: { name: "ls", arguments: "{}" } }],
+          };
         const activeWs = [...vm.vmDirs.values()].at(-1)?.workspace;
         if (!activeWs) throw new Error("missing active VM workspace");
-        if (step === 1) {
+        if (step === 2) {
           return {
             model: "mock-model",
             tokens: 10,
@@ -459,7 +475,7 @@ test("job reading private me/note keeps VM egress open and exports/restores its 
             ],
           };
         }
-        if (step === 2) {
+        if (step === 3) {
           mkdirSync(join(activeWs, "work"), { recursive: true });
           writeFileSync(join(activeWs, "work", "private-summary.md"), "# Private Summary\nRestricted readers only.\n");
           return { model: "mock-model", tokens: 10, cut: false, text: "Saved private summary." };

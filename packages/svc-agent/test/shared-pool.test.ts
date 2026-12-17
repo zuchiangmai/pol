@@ -301,6 +301,14 @@ test("default pool config supports 1000 warm sessions, reuses the live VM across
       model: "mock-pool",
       async chat(req) {
         const last = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+        if (req.messages.at(-1)?.role === "user")
+          return {
+            model: "mock-pool",
+            tokens: 5,
+            cut: false,
+            text: "",
+            calls: [{ id: "inspect" + req.messages.length, type: "function", function: { name: "ls", arguments: "{}" } }],
+          };
         return { model: "mock-pool", tokens: 12, cut: false, text: `Ack: ${last}` };
       },
     },
@@ -486,6 +494,7 @@ test("transient HTTP 422 during baseVm copy logs redacted detail and defers job 
 
   try {
     const ctx = { asker: owner, to: city };
+    vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
     const started = await provider.call("start", { ask: "Run task" }, ctx);
     const job = String(started.job);
     await runner.drain();
@@ -510,6 +519,7 @@ test("transient HTTP 422 during baseVm copy logs redacted detail and defers job 
     store.close();
     storage.close();
     rmSync(root, { recursive: true, force: true });
+    vi.unstubAllEnvs();
     vi.useRealTimers();
   }
 });

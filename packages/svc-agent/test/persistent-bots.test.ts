@@ -1484,8 +1484,7 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
     );
     await piHarness.runner.drain();
 
-    expect(stagedPiPaths.has(".pol/SOUL.md")).toBe(true);
-    expect(stagedPiPaths.has(".pol/MEMORY.md")).toBe(true);
+    expect(stagedPiPaths.size).toBe(0);
 
     const pausedPi = await piHarness.provider.call("get", { job: String(startedPi.job) }, { asker: ALICE, to: CITY });
     expect(pausedPi.state).toBe("waiting_approval");
@@ -1515,6 +1514,7 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
     const donePi = await piHarness.provider.call("get", { job: String(startedPi.job) }, { asker: ALICE, to: CITY });
     expect(donePi.state).toBe("done");
     expect(donePi.text).toContain("Mid-run pi steering follow-up");
+    expect(stagedPiPaths.size).toBe(0);
     expect(recordedPiPrompts.length).toBe(3);
     expect(recordedPiPrompts[0]).toBe("Original user prompt for pi");
     expect(recordedPiPrompts[2]).toBe("Mid-run pi steering follow-up");

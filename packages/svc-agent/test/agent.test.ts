@@ -14,6 +14,7 @@ import { MemoryCheckpointStore } from "../src/checkpoints.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/runner.ts";
 import { exeDevSandbox, type SandboxBackend } from "../src/sandbox.ts";
+import { SandboxCapacityError } from "../src/sandbox-capacity.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm, GATE_URL, type PiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
@@ -21,6 +22,7 @@ import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BOB = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+const listWorkspace = { id: "inspect", type: "function", function: { name: "ls", arguments: "{}" } };
 
 async function putTestRecord(
   storage: Storage,
@@ -60,6 +62,7 @@ interface HarnessOptions {
   readonly hub?: CityServiceHub;
   readonly now?: () => number;
   readonly sandbox?: (vm: PiVm) => SandboxBackend | undefined;
+  readonly eligible?: () => boolean;
   readonly gateUrl?: () => string | undefined;
 }
 
@@ -102,7 +105,7 @@ function makeHarness(
     meter,
     getSandbox: () => sandbox,
     getPublicGateUrl: opts.gateUrl ?? vm.getPublicGateUrl,
-    is: (asker, who) => who === "anyone" || asker === ALICE || asker === BOB,
+    is: (asker, who) => (opts.eligible?.() ?? true) && (who === "anyone" || asker === ALICE || asker === BOB),
     now: opts.now ?? (() => 10_000),
   });
   vm.attach(gate);
@@ -327,13 +330,11 @@ test.each(["create", "init", "network"])("a cloud computer %s failure hides prov
   });
   const h = makeHarness(
     mkdtempSync(join(tmpdir(), "pol-agent-cloud-")),
-    () => {
-      throw new Error("Unexpected model call");
-    },
+    () => ({ text: "", model: "mock-model", tokens: 1, cut: false, calls: [listWorkspace] }),
     { sandbox: () => sandbox },
   );
   try {
-    const started = await h.provider.call("start", { ask: "Hello" }, { asker: ALICE, to: CITY });
+    const started = await h.provider.call("start", { ask: "List files" }, { asker: ALICE, to: CITY });
     await h.runner.drain();
     const failed = await h.provider.call("get", { job: String(started.job), after: 0 }, { asker: ALICE, to: CITY });
     expect(failed.state).toBe("failed");
@@ -718,7 +719,8 @@ test("the wall deadline cancels the live request, saves work before stopping and
     });
     expect(events.slice(-2).map((e) => e.kind)).toEqual(["checkpoint", "stopped"]);
     expect(h.store.getCheckpointState(job, h.store.selectedWorkspace(job) ?? 0)).toMatchObject({
-      workspaceArchive: true,
+      workspaceArchive: false,
+      workspaceSeq: null,
       plan: stopped?.plan,
     });
     h.runner.say(ALICE, job, "/resume " + events.at(-1)?.seq);
@@ -770,7 +772,10 @@ test("a timeout while saving an approval cannot leave a stopped conversation wai
       tokens: 10,
       cut: false,
       text: "",
-      calls: [{ id: "late_approval", type: "function", function: { name: "ask_owner", arguments: '{"prompt":"Continue?"}' } }],
+      calls: [
+        listWorkspace,
+        { id: "late_approval", type: "function", function: { name: "ask_owner", arguments: '{"prompt":"Continue?"}' } },
+      ],
     }),
     {
       sandbox: (vm) => {
@@ -855,6 +860,8 @@ test("a follow-up during checkpoint export waits for the finished turn and reach
   const h = makeHarness(
     mkdtempSync(join(tmpdir(), "pol-agent-queue-")),
     (req) => {
+      if (!req.messages.some((m) => m.role === "tool"))
+        return { text: "", model: "mock-model", tokens: 1, cut: false, calls: [listWorkspace] };
       seenTurns.push(req.messages.filter((m) => m.role === "user").map((m) => m.content));
       return { text: "Finished", model: "mock-model", tokens: 25, cut: false };
     },
@@ -876,7 +883,7 @@ test("a follow-up during checkpoint export waits for the finished turn and reach
   );
   const ctx = { asker: ALICE, to: CITY };
   try {
-    const started = await h.provider.call("start", { ask: "Begin", maxSteps: 1 }, ctx);
+    const started = await h.provider.call("start", { ask: "Begin", maxSteps: 2 }, ctx);
     const job = String(started.job);
     await saving;
     const next = await h.provider.call("say", { job, text: "Follow up" }, ctx);
@@ -884,7 +891,7 @@ test("a follow-up during checkpoint export waits for the finished turn and reach
     await h.runner.drain();
     expect(next.state).toBe("queued");
     expect(seenTurns).toEqual([["Begin"], ["Begin", "Follow up"]]);
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 2, tokens: 50 });
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 3, tokens: 51 });
   } finally {
     finishSaving();
     h.cleanup();
@@ -920,18 +927,135 @@ test("the agent preserves provider usage and cache details returned by the city 
   }
 });
 
-test("jobs fail fast without a cloud computer", async () => {
-  const answer = (): AgentChatAnswer => ({ text: "unused", model: "mock-model", tokens: 1, cut: false });
-  const message = "The assistant needs a cloud computer: this city has no exe.dev key.";
-  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-nocloud-")), answer, { sandbox: () => undefined });
+test.each([true, false])("chat needs no computer, configured = %s", async (configured) => {
+  const requests: AgentChatRequest[] = [];
+  const h = makeHarness(
+    mkdtempSync(join(tmpdir(), "pol-agent-nocloud-")),
+    (req) => {
+      requests.push(req);
+      return { text: "Hello!", model: "mock-model", tokens: 1, cut: false };
+    },
+    configured ? {} : { sandbox: () => undefined },
+  );
   try {
-    expect(h.runner.isReady()).toBe(false);
-    expect(h.runner.cloudComputerProblem()).toBe(message);
-    await expect(h.provider.call("start", { ask: "Hello" }, { asker: ALICE, to: CITY })).rejects.toMatchObject({
-      word: "busy",
+    expect(h.runner.isReady()).toBe(true);
+    expect(Boolean(h.runner.cloudComputerProblem())).toBe(!configured);
+    const started = await h.provider.call("start", { ask: "Hello" }, { asker: ALICE, to: CITY });
+    await h.runner.drain();
+    expect(h.store.getJob(String(started.job))).toMatchObject({ state: "done", text: "Hello!" });
+    expect(requests).toHaveLength(1);
+    expect(h.vm.rawCommands).toEqual([]);
+    expect(h.vm.createdVms).toEqual([]);
+    const names = requests[0]?.tools?.map((t) => t.function.name) ?? [];
+    for (const tool of ["read", "write", "bash", "edit", "ls"]) expect(names.includes(tool)).toBe(configured);
+    if (!configured) expect(requests[0]?.messages[0]?.content).not.toContain("/workspace");
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("an authorized inline image and a routine ask no computer, then the first file tool sees the current files", async () => {
+  const requests: AgentChatRequest[] = [];
+  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-on-demand-")), (req) => {
+    requests.push(req);
+    const answer = { text: "Ready.", model: "mock-model", tokens: 1, cut: false };
+    if (req.messages.at(-1)?.content === "List files") return { ...answer, text: "", calls: [listWorkspace] };
+    return answer;
+  });
+  try {
+    const portrait = "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA";
+    const { job } = h.runner.start(ALICE, {
+      bot: "editor",
+      ask: "Describe this image",
+      attachments: [{ name: "picture.webp", mime: "image/webp", base64: portrait }],
     });
-    expect(() => h.runner.start(ALICE, { ask: "Hello" })).toThrow(message);
-    expect(h.runner.list(ALICE)).toEqual([]);
+    await h.runner.drain();
+    expect(requests[0]?.messages.some((m) => m.images?.length)).toBe(true);
+    const schedule = h.runner.start(ALICE, { bot: "helper", ask: "Remind me" }, { kind: "routine", eventPayload: {} });
+    await h.runner.drain();
+    expect(h.store.getJob(schedule.job)?.state).toBe("done");
+    expect(h.vm.rawCommands).toEqual([]);
+    h.runner.say(ALICE, job, "List files");
+    await h.runner.drain();
+    expect(h.store.getJob(job)?.state).toBe("done");
+    expect(h.vm.createdVms).toHaveLength(1);
+    expect(requests.at(-1)?.messages.some((m) => m.role === "tool" && m.content.includes("inputs"))).toBe(true);
+    const before = h.vm.rawCommands.length;
+    h.runner.say(ALICE, job, "Thank you");
+    await h.runner.drain();
+    expect(h.vm.rawCommands).toHaveLength(before);
+    expect(h.store.getCheckpointState(job, 3)?.workspaceSeq).toBe(2);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test.each(["cancel", "revoke"])("during first activation, %s prevents staging and execution", async (mode) => {
+  let eligible = true;
+  let ready!: () => void;
+  let proceed!: () => void;
+  const starting = new Promise<void>((resolve) => {
+    ready = resolve;
+  });
+  const pending = new Promise<void>((resolve) => {
+    proceed = resolve;
+  });
+  const stage = vi.fn();
+  const open = vi.fn();
+  const h = makeHarness(
+    mkdtempSync(join(tmpdir(), "pol-workspace-access-")),
+    () => ({
+      text: "",
+      model: "mock-model",
+      tokens: 1,
+      cut: false,
+      calls: [listWorkspace],
+    }),
+    {
+      eligible: () => eligible,
+      sandbox: (vm) => ({
+        ...vm.sandbox(),
+        stageFiles: stage,
+        openExecutionEnv: open,
+        async ensureSession() {
+          ready();
+          await pending;
+        },
+      }),
+    },
+  );
+  try {
+    const { job } = h.runner.start(ALICE, { bot: "editor", ask: "List files" });
+    await starting;
+    if (mode === "cancel") h.runner.stop(ALICE, job);
+    else eligible = false;
+    proceed();
+    await h.runner.drain();
+    expect(stage).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(h.store.getJob(job)?.state).toBe(mode === "cancel" ? "stopped" : "failed");
+  } finally {
+    proceed();
+    h.cleanup();
+  }
+});
+
+test("a busy pool retries only workspace setup without replaying the paid model call", async () => {
+  const requests: AgentChatRequest[] = [];
+  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-retry-workspace-")), (req) => {
+    requests.push(req);
+    return { text: "ok", model: "mock-model", tokens: 5, cut: false, ...(requests.length === 1 ? { calls: [listWorkspace] } : {}) };
+  });
+  try {
+    if (!h.sandbox) throw new Error("Missing test sandbox");
+    const acquire = vi.spyOn(h.sandbox, "ensureSession").mockRejectedValueOnce(new SandboxCapacityError());
+    const { job } = h.runner.start(ALICE, { ask: "List files" });
+    await h.runner.drain();
+    expect(h.store.getJob(job)).toMatchObject({ state: "done", tokensUsed: 10 });
+    expect(acquire).toHaveBeenCalledTimes(2);
+    expect(requests).toHaveLength(2);
+    expect(h.vm.createdVms).toHaveLength(1);
+    expect(requests[1]?.messages.at(-1)?.role).toBe("tool");
   } finally {
     h.cleanup();
   }
@@ -999,7 +1123,9 @@ test("apply defaults exe.dev VM egress to all when an exe token is configured an
       return Response.json({
         model: "deepseek-flash",
         usage: { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12 },
-        choices: [{ finish_reason: "stop", message: { content: "ok" } }],
+        choices: String(init?.body).includes('"role":"tool"')
+          ? [{ finish_reason: "stop", message: { content: "ok" } }]
+          : [{ finish_reason: "tool_calls", message: { content: "", tool_calls: [listWorkspace] } }],
       });
     }
     return vm.fetcher(input, init);

@@ -24,7 +24,7 @@ import {
 } from "@pol/zu";
 import { expect, onTestFinished, test } from "vitest";
 import { agentMeter, Config } from "../src/agent.ts";
-import { createSandboxExecutionEnv } from "../src/pi-env.ts";
+import { createSandboxExecutionEnv, deferredExecutionEnv } from "../src/pi-env.ts";
 import {
   bridgePolToolsToDurable,
   createPolPhotonImageProcessor,
@@ -47,6 +47,31 @@ function makeTempDir(prefix: string): string {
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
+
+test("environment metadata is local and simultaneous first operations share one remote connection", async () => {
+  const vm = createPiVm(makeTempDir("pol-deferred-env-"));
+  const sandbox = vm.sandbox();
+  let connections = 0;
+  const connect = async () => {
+    connections++;
+    return createSandboxExecutionEnv({ sandbox, sessionId: "deferred" });
+  };
+  const unused = deferredExecutionEnv("unused", connect);
+  expect(unused.cwd).toBe("/workspace");
+  await unused.cleanup(BACKGROUND_CONTEXT);
+  expect(connections).toBe(0);
+  expect(vm.rawCommands).toEqual([]);
+  const env = deferredExecutionEnv("deferred", connect);
+  try {
+    const results = await Promise.all([env.listDir(".", BACKGROUND_CONTEXT), env.listDir(".", BACKGROUND_CONTEXT)]);
+    expect(results.every((r) => r.ok)).toBe(true);
+    expect(connections).toBe(1);
+    expect(vm.createdVms).toHaveLength(1);
+  } finally {
+    await env.cleanup(BACKGROUND_CONTEXT);
+    await sandbox.dispose?.();
+  }
+});
 
 test("SandboxExecutionEnv confines paths to /workspace and drives pi-durable CodingTools (write, read, edit, bash)", async () => {
   const dir = makeTempDir("pol-pi-env-");

@@ -456,7 +456,7 @@ const SCHEMA = `
   create table if not exists agent_checkpoint_states (
     job_id        text not null,
     seq           integer not null,
-    snapshot_v2_json text not null,
+    snapshot_json text not null,
     primary key (job_id, seq)
   ) strict;
 
@@ -995,18 +995,21 @@ export class AgentStore {
   private readonly saveCkptStateStmt: StatementSync;
   private readonly getCkptStateStmt: StatementSync;
 
-  constructor(dbPath: string) {
+  readonly workspaceReferences: boolean;
+
+  constructor(dbPath: string, mode: "preserve" | "upgrade" = "upgrade") {
     this.root = dbPath === ":memory:" ? undefined : dirname(dbPath);
     if (this.root) mkdirSync(this.root, { recursive: true });
     this.db = new DatabaseSync(dbPath);
     if (dbPath !== ":memory:") this.db.exec("pragma journal_mode = WAL;");
     this.db.exec("pragma busy_timeout = 5000;");
     this.db.exec(SCHEMA);
-    this.transaction(() => {
+    this.workspaceReferences = this.transaction(() => {
       const columns = this.db.prepare("pragma table_info(agent_checkpoint_states)").all();
-      if (columns.some((column) => column.name === "snapshot_json")) {
-        this.db.exec("alter table agent_checkpoint_states rename column snapshot_json to snapshot_v2_json");
-      }
+      if (columns.some((column) => column.name === "snapshot_v2_json")) return true;
+      if (mode === "preserve") return false;
+      this.db.exec("alter table agent_checkpoint_states rename column snapshot_json to snapshot_v2_json");
+      return true;
     });
     this.manuscripts = new ManuscriptStore(this.db);
     const memoryColumns = this.db.prepare("pragma table_info(agent_memories)").all();
@@ -1079,10 +1082,14 @@ export class AgentStore {
     this.observations = new ObservationStore(this.db, this);
     this.reflections = new ReflectionQueue(this.db, this);
     this.saveCkptStateStmt = this.db.prepare(
-      "insert or replace into agent_checkpoint_states (job_id, seq, snapshot_v2_json) values (?, ?, ?)",
+      this.workspaceReferences
+        ? "insert or replace into agent_checkpoint_states (job_id, seq, snapshot_v2_json) values (?, ?, ?)"
+        : "insert or replace into agent_checkpoint_states (job_id, seq, snapshot_json) values (?, ?, ?)",
     );
     this.getCkptStateStmt = this.db.prepare(
-      "select snapshot_v2_json as snapshot_json from agent_checkpoint_states where job_id = ? and seq = ?",
+      this.workspaceReferences
+        ? "select snapshot_v2_json as snapshot_json from agent_checkpoint_states where job_id = ? and seq = ?"
+        : "select snapshot_json from agent_checkpoint_states where job_id = ? and seq = ?",
     );
   }
 
@@ -1222,6 +1229,8 @@ export class AgentStore {
   }
 
   saveCheckpointState(jobId: string, seq: number, snapshot: CheckpointStateSnapshot): void {
+    if (!this.workspaceReferences && snapshot.workspaceSeq !== undefined)
+      throw new Error("Upgrade the checkpoint store before saving a workspace reference.");
     const payload = {
       ...(snapshot.conversationId !== undefined ? { conversationId: snapshot.conversationId } : {}),
       ...(snapshot.entryId !== undefined ? { entryId: snapshot.entryId } : {}),

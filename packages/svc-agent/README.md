@@ -35,3 +35,20 @@ The worker accepts HTTP `POST /complete` over that socket only. The JSON body co
 The private model uses the coordinator's own subscription. An admitted request pins the active socket before queueing. The runner tracks actual model usage on each job and on a separate in-memory preview meter with no additional daily token ceiling or city API charge. The subscription's own limits still apply. Private turns have a 30-minute deadline and keep the normal step and task limits. The city model meters and other conversations retain their existing settings.
 
 If a commissioned private Garden turn finishes with text while delivery still needs review, the runner can continue it twice within the same turn. It keeps the review state and the original request. A draft still requires the independent verdict and matching file hashes. A cancellation, a provider error or an exhausted limit stops the turn.
+
+## Conversations and optional computers
+
+Pi, personal memory, conversation history, the scheduler and model routing run on the city host. The host can execute the Events plugin's public list and detail commands for jobs with the matching plugin, capability and standing. Public results exclude personal registration state. Device actions, private data, approvals and arbitrary code keep their existing execution and authorization boundaries.
+
+A conversation checkpoint can refer to an earlier file archive or explicitly record that it has never needed one. Pi requests a remote workspace on the first file or command operation. Material processing that needs files can also request one before the first model call. A missing or damaged required archive must never turn into a blank workspace. With a model connection and no computer key, eligible users can still chat and use authorized host tools on the new store format.
+
+### Rollout and recovery
+
+Install this compatibility release before changing the store format. It preserves the current format by default. Stop writers and take a consistent backup of the full storage root, including host.sqlite and its WAL, Pi durable databases, agent-inputs, agent-checkpoints, and referenced blobs. Test restore on an isolated copy with providers disabled. Check an existing conversation, one with files, a waiting approval and a new chat.
+
+Set `POL_AGENT_CHECKPOINTS=upgrade` to change the checkpoint column in one transaction on startup. This retains existing snapshots and prevents earlier binaries from writing incompatible state. The compatibility release can read and write both formats. Restart it with `POL_AGENT_CHECKPOINTS=preserve` to retain the current format. This does not downgrade the database. Do not mix writers or replay pending external actions. Restoring a pre-upgrade backup discards later writes.
+
+- `POL_AGENT_ON_DEMAND` accepts `1`, `0` or comma-separated bot IDs. On the new format it defaults to on. With a computer configured, disabling it prepares the workspace early. Without a computer, host-only chat remains available.
+- `POL_AGENT_PUBLIC_READS` uses the same selection syntax for the host Events path. These controls select execution paths and grant no access.
+- `POL_AGENT_STREAM=0` restores buffered multi-route output. Once text is displayed, an interrupted attempt ends without appending another model's answer.
+- `POL_AGENT_TIMING=1` emits JSON events with a hashed turn ID and elapsed milliseconds. Group by turn to separate queueing, model attempts, computer preparation, tools and checkpoint writes. Compare the browser's `pol:agent:snapshot`, `pol:agent:frame` and `pol:agent:end` Performance entries to distinguish delivery from rendering. Avoid adding message contents or raw identities to diagnostic logs.

@@ -22,8 +22,17 @@ test("checkpoint migration preserves old archives and failures and blocks legacy
     const write = legacy.prepare(sql);
     write.run("a", 1, JSON.stringify({ workspaceArchive: true }));
     write.run("a", 2, JSON.stringify({ workspaceArchive: false, workspaceUnavailable: true }));
+    const bridge = new AgentStore(path, "preserve");
+    expect(bridge.workspaceReferences).toBe(false);
+    bridge.saveCheckpointState("c", 1, { plan: [], deliverables: [], workspaceArchive: true });
+    expect(() => bridge.saveCheckpointState("b", 1, { plan: [], deliverables: [], workspaceArchive: false, workspaceSeq: null })).toThrow();
+    bridge.close();
+    write.run("c", 2, JSON.stringify({ workspaceArchive: true }));
     for (let i = 0; i < 2; i++) {
-      const store = new AgentStore(path);
+      const store = new AgentStore(path, i === 0 ? "upgrade" : "preserve");
+      expect(store.workspaceReferences).toBe(true);
+      expect(store.workspaceVersion("c", 1)).toBe(1);
+      expect(store.workspaceVersion("c", 2)).toBe(2);
       try {
         expect(store.workspaceVersion("a", 1)).toBe(1);
         expect(store.workspaceVersion("a", 2)).toBeUndefined();

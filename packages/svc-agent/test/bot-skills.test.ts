@@ -367,7 +367,15 @@ test("Demos memory updates and deletions revoke only the matching bot's files, i
     completer: {
       provider: "Mock",
       model: "mock",
-      chat: async () => ({ text: "Ready.", model: "mock", tokens: 10, cut: false }),
+      chat: async (req) => ({
+        text: "Ready.",
+        model: "mock",
+        tokens: 10,
+        cut: false,
+        ...(req.messages.at(-1)?.role !== "user"
+          ? {}
+          : { calls: [{ id: "inspect", type: "function", function: { name: "ls", arguments: "{}" } }] }),
+      }),
     },
     getSandbox: () => sandbox,
     getPublicGateUrl: vm.getPublicGateUrl,
@@ -385,6 +393,7 @@ test("Demos memory updates and deletions revoke only the matching bot's files, i
     const job = String(started.job);
     const seq = store.getJob(job)?.checkpoints.at(-1)?.seq;
     const workspace = vm.vmDirs.values().next().value?.workspace;
+    expect(store.getJob(job)?.state).toBe("done");
     if (!workspace || !seq) throw new Error("Expected a live bot workspace and checkpoint");
     expect(store.getJob(job)?.conversationId).toBeDefined();
     expect(existsSync(join(dir, "agent", "durable.sqlite"))).toBe(true);
@@ -401,10 +410,17 @@ test("Demos memory updates and deletions revoke only the matching bot's files, i
     expect(present().filter(Boolean)).toHaveLength(1);
     await provider.call("memory-delete", { bot, id: "remove" }, ctx);
     expect(present()).toEqual([false, false]);
+    const created = vm.createdVms.length;
     await provider.call("restore", { job, seq }, ctx);
     expect(present()).toEqual([false, false]);
-    expect(readFileSync(join(workspace, "MEMORY.md"), "utf8")).toContain("Unconfirmed step");
-    expect(readFileSync(join(workspace, ".pol/MEMORY.md"), "utf8")).toContain("Unconfirmed step");
+    expect(vm.createdVms).toHaveLength(created);
+    runner.say(owner, job, "Inspect the restored workspace");
+    await runner.drain();
+    const restored = vm.vmDirs.values().next().value?.workspace;
+    if (!restored) throw new Error("Expected a restored workspace");
+    expect(paths.map((path) => existsSync(join(restored, path)))).toEqual([false, false]);
+    expect(readFileSync(join(restored, "MEMORY.md"), "utf8")).toContain("Unconfirmed step");
+    expect(readFileSync(join(restored, ".pol/MEMORY.md"), "utf8")).toContain("Unconfirmed step");
   } finally {
     runner.dispose();
     store.close();

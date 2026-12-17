@@ -128,7 +128,10 @@ function reconcile(turns: readonly Turn[], editable: ReadonlySet<string>, change
     }
   }
   const plan = [...entries.values()];
-  return { facts: plan.flatMap((row) => row.fact ?? []), forget: plan.flatMap((row) => row.drop ?? []) };
+  return {
+    facts: plan.flatMap((row) => (row.fact ? [row.fact] : [])),
+    forget: plan.flatMap((row) => (row.drop ? [row.drop] : [])),
+  };
 }
 
 function parseReview(raw: string) {
