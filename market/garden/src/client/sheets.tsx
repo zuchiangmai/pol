@@ -5,7 +5,7 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { ArrowDown, ArrowUp, Check, Copy, ExternalLink, Share2, Star } from "lucide-react";
 import { createElement, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Garden, Version } from "../model.ts";
-import { cleanHref, pageOf, pageText, siteText } from "./lib/blocks.ts";
+import { cleanHref, contactHref, pageOf, pageText, siteText } from "./lib/blocks.ts";
 import { exportReading, BIG as FILE_BIG, gardenFile } from "./lib/file.ts";
 import { NameRow } from "./name-row.tsx";
 import type { Answer, Env, GardenFace, SheetAsk, SvgNode, T } from "./store.ts";
@@ -458,7 +458,7 @@ function AskUrl({ env, done, title, ph, was }: Common & { readonly title: string
     input.current?.select();
   }, []);
   const submit = (): void => {
-    const u = cleanHref(val);
+    const u = contactHref(val);
     if (!u) {
       setBad(true);
       input.current?.focus();
@@ -477,7 +477,7 @@ function AskUrl({ env, done, title, ph, was }: Common & { readonly title: string
       >
         <input
           ref={input}
-          type="url"
+          type="text"
           className="dr-input"
           placeholder={ph}
           value={val}
@@ -488,7 +488,7 @@ function AskUrl({ env, done, title, ph, was }: Common & { readonly title: string
         />
         {bad ? (
           <p className="dr-form-err" role="alert">
-            {t("Enter a URL that starts with https:// or /.")}
+            {t("Enter an email address or a valid link.")}
           </p>
         ) : null}
         <div className="dr-form-actions">

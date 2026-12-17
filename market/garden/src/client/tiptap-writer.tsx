@@ -23,7 +23,7 @@ import {
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { StudioArticle } from "../model.ts";
 import { normalizeSlug } from "../static-baker.ts";
-import { cleanHref } from "./lib/blocks.ts";
+import { contactHref } from "./lib/blocks.ts";
 import type { T } from "./store.ts";
 
 const ArticleImage = Node.create({
@@ -152,8 +152,7 @@ export function TiptapArticleWriter({
       editor.chain().focus().extendMarkRange("link").unsetLink().run();
       return;
     }
-    const normalized = /^(https?:\/\/|mailto:|\/)/i.test(trimmed) ? trimmed : `https://${trimmed}`;
-    const safe = cleanHref(normalized);
+    const safe = contactHref(trimmed);
     if (!safe) return;
     editor.chain().focus().extendMarkRange("link").setLink({ href: safe }).run();
   };

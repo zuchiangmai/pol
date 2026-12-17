@@ -122,6 +122,10 @@ export function faceOf(shape: Shape, asked: unknown[][] = []) {
     studioUndo: async () => false,
     studioRedo: async () => false,
     generateStudioSite: note("generateStudioSite") as GardenFace["generateStudioSite"],
+    async setStudioLinks(links) {
+      const s = studios.getSnapshot();
+      studios.set({ ...s, links, rev: s.rev + 1 });
+    },
     async publishStudioSite() {
       asked.push(["publishStudioSite"]);
       return { status: "done" as const };

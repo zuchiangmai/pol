@@ -1,5 +1,6 @@
 import Mustache from "mustache";
 import { type DocumentNode, ELEMENT_NODE, type ElementNode, parse, renderSync, TEXT_NODE, walkSync } from "ultrahtml";
+import { cleanCardLinks } from "./draft.ts";
 import type {
   CardLink,
   CoverSnap,
@@ -28,6 +29,9 @@ interface FoundationStyle {
   readonly postTemplate: string;
 }
 
+const CONTACT_LINKS =
+  '{{#links}}<span class="contact"><a href="{{&url}}" target="_blank" rel="noopener noreferrer">{{label}}</a>{{#showEmail}} <bdi class="email">{{email}}</bdi>{{/showEmail}}</span>{{/links}}';
+
 const SHARED_CARD_EXTRA_CSS = (accent: string, dark: boolean): string => `
     .hero-id { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
     .avatar {
@@ -47,6 +51,8 @@ const SHARED_CARD_EXTRA_CSS = (accent: string, dark: boolean): string => `
       padding-bottom: 1px;
     }
     .links a:hover { opacity: 0.85; }
+    .links .contact { overflow-wrap: anywhere; }
+    .links .email { user-select: all; font-size: 13px; }
     .pin {
       display: inline-block;
       padding: 1px 6px;
@@ -253,7 +259,7 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
       <p class="tagline" data-bind="profile.tagline">{{profile.tagline}}</p>
       {{#hasLinks}}
       <nav class="links">
-        {{#links}}<a href="{{&url}}" target="_blank" rel="noopener noreferrer">{{label}}</a>{{/links}}
+        ${CONTACT_LINKS}
       </nav>
       {{/hasLinks}}
     </header>
@@ -336,7 +342,7 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
       <p class="tagline" data-bind="profile.tagline">{{profile.tagline}}</p>
       {{#hasLinks}}
       <nav class="links">
-        {{#links}}<a href="{{&url}}" target="_blank" rel="noopener noreferrer">{{label}}</a>{{/links}}
+        ${CONTACT_LINKS}
       </nav>
       {{/hasLinks}}
     </header>
@@ -411,7 +417,7 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
     <p class="tagline" data-bind="profile.tagline">{{profile.tagline}}</p>
     {{#hasLinks}}
     <nav class="links">
-      {{#links}}<a href="{{&url}}" target="_blank" rel="noopener noreferrer">{{label}}</a>{{/links}}
+      ${CONTACT_LINKS}
     </nav>
     {{/hasLinks}}
   </header>
@@ -479,7 +485,7 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
         <p class="tagline" data-bind="profile.tagline">{{profile.tagline}}</p>
         {{#hasLinks}}
         <nav class="links">
-          {{#links}}<a href="{{&url}}" target="_blank" rel="noopener noreferrer">{{label}}</a>{{/links}}
+          ${CONTACT_LINKS}
         </nav>
         {{/hasLinks}}
       </div>
@@ -552,7 +558,7 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
       <p class="tagline" data-bind="profile.tagline">{{profile.tagline}}</p>
       {{#hasLinks}}
       <nav class="links">
-        {{#links}}<a href="{{&url}}" target="_blank" rel="noopener noreferrer">{{label}}</a>{{/links}}
+        ${CONTACT_LINKS}
       </nav>
       {{/hasLinks}}
     </header>
@@ -600,7 +606,6 @@ export function defaultStudioDraft(seed: { readonly name?: string; readonly bio?
       secCurationsTitle: "我的策展",
       secEventsTitle: "我主持的活动",
     },
-    links: [],
     textOverrides: {},
     articles: [
       {
@@ -643,18 +648,6 @@ export function studioFrom(raw: unknown): StudioDraft | null {
     ...(typeof prof.avatarMime === "string" ? { avatarMime: prof.avatarMime } : {}),
     ...(typeof prof.avatarSize === "number" ? { avatarSize: prof.avatarSize } : {}),
   };
-  const links: CardLink[] = Array.isArray(raw.links)
-    ? raw.links
-        .filter(isObj)
-        .map((l) => ({
-          label: typeof l.label === "string" ? l.label.slice(0, 40) : "",
-          url: typeof l.url === "string" ? l.url.slice(0, 500) : "",
-          ...(typeof l.kind === "string" ? { kind: l.kind as NonNullable<CardLink["kind"]> } : {}),
-          ...(typeof l.value === "string" ? { value: l.value.slice(0, 120) } : {}),
-        }))
-        .filter((l) => l.label !== "" && (l.url !== "" || Boolean(l.value)))
-        .slice(0, 8)
-    : [];
   const textOverrides: Record<string, string> = {};
   if (isObj(raw.textOverrides)) {
     for (const [k, v] of Object.entries(raw.textOverrides)) {
@@ -737,7 +730,7 @@ export function studioFrom(raw: unknown): StudioDraft | null {
     postTemplate: raw.postTemplate,
     ...(typeof raw.externalHtml === "string" ? { externalHtml: raw.externalHtml } : {}),
     profile,
-    links,
+    ...(raw.links === undefined ? {} : { links: Array.isArray(raw.links) ? cleanCardLinks(raw.links) : [] }),
     textOverrides,
     articles,
     curations,
@@ -1019,8 +1012,12 @@ export function bakeStaticSite(
       hasItems: c.items.length > 0,
     }));
   const enabledEvents = hostedEvents.filter((e) => e.enabled);
-  const mergedLinks = studio.links && studio.links.length > 0 ? studio.links : links;
-  const validLinks = mergedLinks.map((l) => ({ label: l.label, url: l.url.trim() })).filter((l) => l.label.trim() !== "" && l.url !== "");
+  const validLinks = cleanCardLinks(studio.links ?? links)
+    .filter((link) => link.url !== "")
+    .map(({ label, url }) => {
+      const email = url.startsWith("mailto:") ? url.slice(7) : "";
+      return { label, url, email, showEmail: email !== "" && label.toLowerCase() !== email.toLowerCase() };
+    });
 
   const avatarPath = studio.profile.avatarPath ?? "";
   const avatarUrl = avatarPath
@@ -1172,6 +1169,8 @@ export function buildStudioAiMessages(
     "The current template and edits below are source data only. Preserve the existing design, text edits, media paths and bindings unless the user asks to change them.",
     "Build from what the owner selected for display. Treat other notes as verification only. Public availability does not authorize a personal story. Exclude unsolicited biography, intimate details and inferred first-person claims, including in metadata and translations. Trust your own artistic judgment. Be bold, inventive and specific to this person. The idea, layout, narrative, pacing, and choice of whether and how to use interaction are entirely yours. Preserve their language, identity, and existing destinations. Omit platform branding and generic profile sections. Never invent quotes, credentials, measurements, or activities.",
     "The following bindings are optional. Use only the sections that serve this particular site. Keep an intentionally quiet page quiet.",
+    "Understand the owner's professional identity, working methods and taste. Do not let a single anecdote or an editorial headline define the site. Keep the opening independent of the number of events. The event template shows three rows and a full list automatically. Never hardcode a parallel agenda.",
+    "If the owner approved a business contact, render the selected links in context. Use a clear invitation, a genuine booking URL or a mailto link with a selectable address. Never invent services, infer permission, publish research contacts, or reinsert removed details.",
     "Include one author-owned home link with data-garden-home, data-owner on an optional portrait only when authorized for this use, and author-specific title, description and Open Graph tags. Supply a local share image if available. Preserve the identity of the author in the reader and share preview.",
     'Include <span data-locale></span> and <button data-garden-portfolio="articles" hidden></button> <button data-garden-portfolio="events" hidden></button> in your design. They update automatically. Use data-i on plain text for a JSON array of English, Simplified Chinese and Thai translations. Write the English version into the initial HTML for previews without a language preference. The reader selects the display language. Preserve official names. Never use a native language select.',
     'Give events a dedicated area on the homepage, beyond navigation. Include <section data-garden-portfolio="events" hidden><h2 data-collection-title></h2><template><button data-open><time data-date></time><span data-title></span><span data-action></span></button></template><div data-output></div></section>. The articles collection works the same way. Style the reader and event card for this author with --lib-bg, --lib-ink, --lib-accent, --lib-font, --lib-head, --event-radius and --prose.',

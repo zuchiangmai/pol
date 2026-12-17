@@ -48,15 +48,14 @@ body{background:var(--lib-bg);font-family:var(--lib-font)}h1{font-family:var(--l
   expect(getComputedStyle(title).fontFamily).toBe("serif");
 });
 
-const click = (selector: string) => {
-  const button = document.querySelector<HTMLElement>(selector);
-  if (!button || button.hidden) throw new Error(selector);
-  button.click();
-};
-
-test("the reader chooses the matching edition, stays on the page and goes home from the author's name or portrait", async () => {
-  document.body.innerHTML =
-    '<header><a data-garden-home href="#home"><img data-owner src="a.jpg" alt=""><span>Studio A</span></a><button data-garden-portfolio="articles" hidden></button><button data-garden-portfolio="events" hidden></button><span data-locale></span></header><main data-garden-portfolio="events" hidden><template><button data-open><strong data-title></strong></button></template><div data-output></div></main>';
+function mountReader(html: string) {
+  const document = window.document.implementation.createHTMLDocument();
+  document.body.innerHTML = html;
+  const click = (selector: string) => {
+    const button = document.querySelector<HTMLElement>(selector);
+    if (!button || button.hidden) throw new Error(selector);
+    button.click();
+  };
   const parent = {};
   const win = new EventTarget();
   const scroll = vi.fn();
@@ -86,12 +85,128 @@ test("the reader chooses the matching edition, stays on the page and goes home f
   });
   win.dispatchEvent(Object.assign(new Event("message"), { source: parent, ports: [port], data: "garden:portfolio:v1" }));
   expect(onmessage).toHaveBeenCalledWith("subscribe");
+  const send = (data: unknown) => port.onmessage?.({ data });
+  const publish = (events: unknown[]) => send({ events, articles: [] });
+  return { document, win, click, scroll, send, publish, onmessage };
+}
+
+const rows = "<template><button data-open><strong data-title></strong><span data-action></span></button></template><div data-output></div>";
+const pastEvents = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({ id: `event/${i + 1}`, title: "Same title", at: count - i, end: count + 1, articles: [] }));
+
+test("the homepage previews three events and a visitor can return from the twentieth and hundredth rows of the full calendar", () => {
+  const { document, click, publish, onmessage } = mountReader(
+    `<header><span data-locale></span></header><main data-garden-portfolio="events" hidden>${rows}</main>`,
+  );
+  const count = () => document.querySelectorAll("main [data-open]").length;
+  const more = () => document.querySelector("main [data-calendar]")?.textContent;
+  publish(pastEvents(3));
+  expect(count()).toBe(3);
+  expect(more()).toBeUndefined();
+  const events = pastEvents(100);
+  const article = { id: "article/last?article=", kind: "article", title: "A late edition", at: 101 };
+  const upcoming = {
+    ...events[0],
+    at: Date.now() + 60000,
+    end: Date.now() + 120000,
+    articles: [{ ...article, id: "article/next?article=" }],
+  };
+  publish([...events.slice(1), upcoming]);
+  expect(count()).toBe(3);
+  expect(document.querySelector("main [data-open]")?.getAttribute("data-open")).toBe("event/1");
+  expect(more()).toBe("全部 100 场活动");
+  click('main [data-open="event/1"]');
+  expect(document.querySelector("dialog")?.dataset.page).toBe("event");
+  expect(onmessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "read" }));
+  click("#reading .lb-close");
+  click("header .loc-trigger");
+  click('header [data-lang-index="0"]');
+  expect(more()).toBe("All 100 events");
+  click("header .loc-trigger");
+  click('header [data-lang-index="2"]');
+  expect(more()).toContain("กิจกรรมทั้งหมด 100");
+  click("main [data-calendar]");
+  const dialog = document.querySelector("dialog");
+  expect(document.querySelectorAll("#reading .lb-event-list")).toHaveLength(2);
+  expect(document.querySelectorAll("#reading [data-open]")).toHaveLength(100);
+  click('#reading [data-open="event/20"]');
+  expect(dialog?.dataset.page).toBe("event");
+  click("#reading [data-previous]");
+  expect(dialog?.dataset.page).toBe("events");
+  expect(document.activeElement?.getAttribute("data-open")).toBe("event/20");
+  click('#reading [data-open="event/100"]');
+  expect(dialog?.dataset.page).toBe("event");
+  publish([upcoming, ...events.slice(1, -1), { ...events.at(-1), articles: [article] }]);
+  expect(dialog?.dataset.page).toBe("article");
+  expect(onmessage).toHaveBeenLastCalledWith({ type: "read", id: 1, ref: article.id });
+  click("#reading [data-previous]");
+  expect(dialog?.dataset.page).toBe("events");
+  click('#reading [data-open="event/100"]');
+  expect(onmessage).toHaveBeenLastCalledWith({ type: "read", id: 2, ref: article.id });
+  publish(events);
+  expect(dialog?.open).toBe(false);
+  click("main [data-calendar]");
+  click('#reading [data-open="event/100"]');
+  expect(dialog?.dataset.page).toBe("event");
+  publish(events.slice(0, 2));
+  expect(dialog?.open).toBe(false);
+  expect(count()).toBe(2);
+  expect(more()).toBeUndefined();
+  publish([]);
+  expect(count()).toBe(0);
+  expect(document.querySelector("main")?.hidden).toBe(true);
+});
+
+test("existing sites can reuse one full-calendar button across additions and withdrawals", () => {
+  const { document, win, publish } = mountReader(`<main data-garden-portfolio="events" hidden>${rows}</main>`);
+  const main = document.querySelector("main");
+  if (!main) throw new Error("Missing the event collection");
+  win.addEventListener("garden:portfolio", (update) => {
+    if (!(update instanceof CustomEvent)) throw new Error("Missing portfolio");
+    const calendar = main.querySelector(".full-calendar");
+    if (update.detail.events.length <= 3) calendar?.remove();
+    else if (!calendar) main.insertAdjacentHTML("beforeend", '<button class="full-calendar" data-calendar>More</button>');
+  });
+  for (const count of [4, 20, 3, 5, 0]) {
+    publish(pastEvents(count));
+    expect(main.querySelectorAll("[data-calendar]")).toHaveLength(count > 3 ? 1 : 0);
+    expect(main.hidden).toBe(!count);
+    if (count > 3) expect(main.querySelector(".full-calendar")?.textContent).toBe(`全部 ${count} 场活动`);
+  }
+});
+
+test("event limits are local to each template and leave custom calendars, article lists and the portfolio feed intact", () => {
+  const { document, win, publish } = mountReader(
+    `<main data-garden-portfolio="events" data-limit="2">${rows}</main>
+    <aside data-garden-portfolio="events" data-limit="all">${rows}</aside>
+    <section data-garden-portfolio="events">${rows}<button data-calendar>Dates</button></section>
+    <article data-garden-portfolio="articles">${rows}</article><div data-lineup="5"></div>`,
+  );
+  const updates = vi.fn();
+  win.addEventListener("garden:portfolio", updates);
+  const events = pastEvents(6).map((entry) => ({
+    ...entry,
+    articles: [{ id: `article/${entry.id}`, kind: "article", title: "Edition", at: entry.at }],
+  }));
+  publish(events);
+  expect(document.querySelectorAll("main [data-open]")).toHaveLength(2);
+  expect(document.querySelectorAll("aside [data-open]")).toHaveLength(6);
+  expect(document.querySelectorAll("article [data-open]")).toHaveLength(6);
+  expect(document.querySelectorAll("aside [data-calendar], article [data-calendar]")).toHaveLength(0);
+  expect(document.querySelectorAll("section [data-calendar]")).toHaveLength(1);
+  expect(document.querySelector("section [data-calendar]")?.textContent).toBe("Dates");
+  expect(document.querySelectorAll("[data-lineup] [data-open]")).toHaveLength(5);
+  expect(updates.mock.lastCall?.[0].detail.events).toEqual(events);
+});
+
+test("the reader chooses the matching edition, stays on the page and goes home from the author's name or portrait", async () => {
+  const { document, click, scroll, send, publish, onmessage } = mountReader(
+    '<header><a data-garden-home href="#home"><img data-owner src="a.jpg" alt=""><span>Studio A</span></a><button data-garden-portfolio="articles" hidden></button><button data-garden-portfolio="events" hidden></button><span data-locale></span></header><main data-garden-portfolio="events" hidden><template><button data-open><strong data-title></strong></button></template><div data-output></div></main>',
+  );
   const original = { id: "article/a?article=", kind: "article", title: "A <title>", at: 5 };
   const edition = { ...original, id: "article/a?article=zh-Hans", lang: "zh-Hans", title: "读书" };
   const older = { ...original, id: "article/b?article=", at: 2 };
   const entry = { id: "event/first", title: "Same title", at: 1, end: 10, zone: "UTC", articles: [older, original, edition] };
-  const send = (data: unknown) => port.onmessage?.({ data });
-  const publish = (events: unknown[]) => send({ events, articles: [] });
   const empty = { ...entry, id: "event/other", articles: [] };
   const live = { ...entry, id: "event/live", canAttend: true, end: Date.now() + 100000 };
   publish([empty, entry, live]);

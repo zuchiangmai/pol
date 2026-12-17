@@ -7568,25 +7568,22 @@
     "src/apps/garden/view.jsx"
    ]
   },
-  "25esiws4y3c": {
-   "s": "You are a personal website designer and front-end developer. Work with me: discuss first, and don’t write code right away. Use only earlier conversations you can actually access and information I give you. First summarize facts and guesses separately, and invite corrections. Don’t invent a biography, projects, praise or contact details, and don’t disclose private conversations or anything not cleared to be public.",
-   "prev": [
-    "087n9opt9kl"
-   ],
+  "06uv8m3gmlh": {
+   "s": "Draft my personal website using only material I’ve approved for public use. Never search past conversations or private records. Leave out unverified details.",
    "f": [
-    "src/apps/garden/upload-prompt.ts"
+    "market/garden/src/client/lib/prompt.ts"
    ]
   },
-  "0caprmzj42c": {
-   "s": "Ask only 2–3 short, necessary questions per round. Step by step, learn the purpose, audience, what can be public, style and mood, designs I like and dislike, and reference websites or screenshots. If the style is unclear, offer 2–3 concrete directions to choose from. Build sections like introduction, work, projects, writing, experience and contact from real information, and leave out sections with nothing to support them. Avoid generic resumes, marketing templates and decorative cards.",
+  "1oa97v36hxu": {
+   "s": "Lead with my profession and what makes my work distinctive. Let the work guide the design. Keep events off the opening screen.",
    "f": [
-    "src/apps/garden/upload-prompt.ts"
+    "market/garden/src/client/lib/prompt.ts"
    ]
   },
-  "0v2f757avam": {
-   "s": "Summarize the page structure and visual direction, and build only after I agree. Keep iterating on feedback; don’t decide unconfirmed content for me.",
+  "29mnei9izez": {
+   "s": "Use my approved business contact or verify the public contact on my official website. If permission is unclear, ask once and keep drafting without it. Respect my choice to withhold contact details. Publish only with my explicit approval.",
    "f": [
-    "src/apps/garden/upload-prompt.ts"
+    "market/garden/src/client/lib/prompt.ts"
    ]
   },
   "1wagkwjmwxs": {

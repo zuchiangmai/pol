@@ -1,6 +1,4 @@
 import {
-  CONTACT_KINDS,
-  type ContactKind,
   calendarFromHeld,
   cell,
   derive,
@@ -27,7 +25,7 @@ import { gardenCredits } from "./credits.ts";
 import {
   bare,
   blocksText,
-  cleanHref,
+  cleanCardLinks,
   draftFrom,
   isMedia,
   LIMIT,
@@ -184,28 +182,10 @@ function studioSource(list: readonly SiteFile[]) {
   return { home, assets };
 }
 
-function cleanCardLinks(raw: readonly CardLink[] | undefined): CardLink[] {
-  if (!Array.isArray(raw)) return [];
-  const out: CardLink[] = [];
-  for (const item of raw) {
-    if (out.length >= 8) break;
-    const rawUrl = typeof item?.url === "string" ? item.url.trim() : "";
-    const url = rawUrl !== "" ? cleanHref(rawUrl) : "";
-    const label = String(item?.label ?? "")
-      .trim()
-      .slice(0, 40);
-    const kind =
-      typeof item?.kind === "string" && (CONTACT_KINDS as readonly string[]).includes(item.kind) ? (item.kind as ContactKind) : undefined;
-    const value = typeof item?.value === "string" ? item.value.trim().slice(0, 160) : "";
-    if (!label || (!url && !value)) continue;
-    out.push({
-      label,
-      url: url || "",
-      ...(kind ? { kind } : {}),
-      ...(value !== "" ? { value } : {}),
-    });
-  }
-  return out;
+function checkedLinks(links: readonly CardLink[]): CardLink[] {
+  const clean = cleanCardLinks(links);
+  if (clean.length !== links.length) throw refusal("Enter a label and a valid email address or website.");
+  return clean;
 }
 
 function stripTagsToPlain(html: string): string {
@@ -486,7 +466,6 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }));
     const nextArticles = storedArticles.length > 0 ? storedArticles : studio.articles;
     const nextCurations = storedCurations.length > 0 ? storedCurations : studio.curations;
-    const nextLinks = card?.links && card.links.length > 0 ? card.links : (studio.links ?? []);
     const nextMediaFiles =
       cardAvatar && avatarPath && !studio.mediaFiles[avatarPath]
         ? { ...studio.mediaFiles, [avatarPath]: { hash: cardAvatar.hash, mime: cardAvatar.mime, size: cardAvatar.size } }
@@ -496,8 +475,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       bio !== studio.profile.tagline ||
       avatarPath !== studio.profile.avatarPath ||
       nextArticles !== studio.articles ||
-      nextCurations !== studio.curations ||
-      nextLinks !== studio.links
+      nextCurations !== studio.curations
     ) {
       studio = {
         ...studio,
@@ -508,7 +486,6 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
           ...(avatarPath ? { avatarPath } : {}),
           ...(cardAvatar ? { avatarCid: cardAvatar.hash, avatarMime: cardAvatar.mime, avatarSize: cardAvatar.size } : {}),
         },
-        links: nextLinks,
         mediaFiles: nextMediaFiles,
         articles: nextArticles,
         curations: nextCurations,
@@ -1477,7 +1454,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }
   };
 
-  const bakeStudio = () => bakeStaticSite(studio, hostedEventsNow(), draft.card.links ?? personOf(me()).card?.body.links ?? []);
+  const bakeStudio = () => bakeStaticSite(studio, hostedEventsNow(), personOf(me()).card?.body.links ?? []);
 
   const publishStudioSite = async (): Promise<PublishResult> => {
     if (publishing) return { status: "refused", reason: "busy" };
@@ -1556,7 +1533,6 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
           },
         });
         const baseCard = cardBody(studio.profile.name, studio.profile.tagline);
-        const studioLinksClean = studio.links !== undefined ? cleanCardLinks(studio.links) : baseCard.links;
         const avatarCid = studio.profile.avatarCid;
         const avatarBlob = avatarCid ? blobs.get(avatarCid) : undefined;
         const nextAvatar: CardRecord["avatar"] = avatarCid
@@ -1571,7 +1547,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
           : baseCard.avatar;
         const nextCardBody: CardRecord = {
           ...baseCard,
-          links: studioLinksClean,
+          links: p.card?.body.links ?? [],
           ...(nextAvatar ? { avatar: nextAvatar } : {}),
         };
         const hadCard = p.card?.body;
@@ -1969,6 +1945,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         const had = personOf(owner).card?.body;
         return { owner, name: trimmedName, bio: had?.bio ?? "", linksCount: had?.links?.length ?? 0 };
       }
+      const links = input.links === undefined ? undefined : checkedLinks(input.links);
       change((d) => ({
         ...d,
         profile: {
@@ -1977,7 +1954,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         },
         card: {
           ...d.card,
-          ...(input.links !== undefined ? { links: cleanCardLinks(input.links) } : {}),
+          ...(links !== undefined ? { links } : {}),
         },
       }));
       await writing;
@@ -1995,6 +1972,13 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     showForm,
     uploadSite,
     seatSite,
+    async setStudioLinks(links) {
+      if (studio.externalHtml) throw refusal("Open this webpage in Assistant to make changes.");
+      const next = checkedLinks(links);
+      applyStudioUpdate((cur) => ({ ...cur, links: next }));
+      await studioWriting;
+      return studio.rev;
+    },
     studioDraft,
     previewStudio,
     importStudioFiles,

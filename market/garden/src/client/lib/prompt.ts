@@ -27,13 +27,11 @@ export function promptLaunch(tool: PromptTool, prompt: string): { url: string; c
 export function uploadPrompt(t: T): string {
   return [
     t(
-      "You are a personal website designer and front-end developer. Work with me: discuss first, and don’t write code right away. Use only earlier conversations you can actually access and information I give you. First summarize facts and guesses separately, and invite corrections. Don’t invent a biography, projects, praise or contact details, and don’t disclose private conversations or anything not cleared to be public.",
+      "Draft my personal website using only material I’ve approved for public use. Never search past conversations or private records. Leave out unverified details.",
     ),
+    t("Lead with my profession and what makes my work distinctive. Let the work guide the design. Keep events off the opening screen."),
     t(
-      "Ask only 2–3 short, necessary questions per round. Step by step, learn the purpose, audience, what can be public, style and mood, designs I like and dislike, and reference websites or screenshots. If the style is unclear, offer 2–3 concrete directions to choose from. Build sections like introduction, work, projects, writing, experience and contact from real information, and leave out sections with nothing to support them. Avoid generic resumes, marketing templates and decorative cards.",
-    ),
-    t(
-      "Summarize the page structure and visual direction, and build only after I agree. Keep iterating on feedback; don’t decide unconfirmed content for me.",
+      "Use my approved business contact or verify the public contact on my official website. If permission is unclear, ask once and keep drafting without it. Respect my choice to withhold contact details. Publish only with my explicit approval.",
     ),
     t(
       "Deliver real files, preferably a self-contained index.html; otherwise a complete folder or .zip file with index.html and all assets at the root. If you use a framework, deliver the built static dist files, not source code that needs dependencies installed or instructions for starting a server. Use only ASCII letters, digits, hyphens, underscores and dots in file and folder names, with no spaces, Chinese characters or leading dots. Each segment can be at most 100 characters, and the full path including separators at most 300. Use relative asset paths, never absolute paths, local machine paths or fixed domains.",

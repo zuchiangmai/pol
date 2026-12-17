@@ -10296,9 +10296,6 @@
       "s": "Links"
     },
     {
-      "s": "Enter a name and a valid URL."
-    },
-    {
       "s": "Card"
     },
     {
@@ -10321,9 +10318,6 @@
     },
     {
       "s": "Delete Link"
-    },
-    {
-      "s": "Name, like GitHub"
     },
     {
       "s": "Add"
@@ -10575,9 +10569,6 @@
       "s": "Combined in page order"
     },
     {
-      "s": "Enter a URL that starts with https:// or /."
-    },
-    {
       "s": "Remove Link"
     },
     {
@@ -10689,9 +10680,6 @@
       "s": "Avatar updated"
     },
     {
-      "s": "Please enter a valid URL (such as https://...)"
-    },
-    {
       "s": "Garden published"
     },
     {
@@ -10795,16 +10783,7 @@
       "ctx": "studio bio field"
     },
     {
-      "s": "Add Social Link"
-    },
-    {
-      "s": "Label (e.g. GitHub / X)"
-    },
-    {
       "s": "Link label"
-    },
-    {
-      "s": "Link URL"
     },
     {
       "s": "Essays & Notes"
@@ -11207,6 +11186,24 @@
     },
     {
       "s": "This file is used by your profile or an article. Rename it and try again."
+    },
+    {
+      "s": "Label, like Business inquiries"
+    },
+    {
+      "s": "Enter a label and a valid email address or website."
+    },
+    {
+      "s": "Enter an email address or a valid link."
+    },
+    {
+      "s": "Email or website"
+    },
+    {
+      "s": "Add Contact"
+    },
+    {
+      "s": "Website Contacts"
     }
   ],
   "clock": [

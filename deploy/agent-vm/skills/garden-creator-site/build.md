@@ -34,6 +34,12 @@ Run `node "$kit/scripts/site.mjs" build work/site` after every source change. In
 PLAYWRIGHT_BROWSERS_PATH=0 PLAYWRIGHT_MODULE=/opt/pol-agent/node_modules/playwright node "$kit/scripts/check.mjs" work/site
 ```
 
+### Contacts and live collections
+
+For approved public links, set optional `links` in `profile.json` to an array of objects with `label` and `url` (email address, mailto or HTTPS). Keep this list empty if withheld. Put the approved destinations into the design with `{{#links}}<a href="{{url}}">{{label}}</a>{{#email}}<span>{{email}}</span>{{/email}}{{/links}}`. Let readers select the address even without a mail client. Localize the invitation in context. Inspect actual destinations in the delivered file. Test removal and long labels without sending mail or making a booking. Do not add a contact form.
+
+The standard events container shows three entries and adds a localized full list. Set `data-limit="N"` on that container to choose a positive count or `data-limit="all"` for a deliberate full list. A custom renderer gets every row. Test 0, 1, 3, 20 and 100 events without a reload. Open the last item, go back and withdraw all records. Check the opening, links and cover for stale counts, orphaned controls and outdated labels. A new article should change the corresponding row to reading in place. Keep site-only adaptations out of the author's works and opening. Verify the owner's public share identity in English, device language fallback and the absence of platform controls on a direct visit.
+
 ## Inspect and deliver
 
 Set `site` to the restored revision directory or the new site's `dist` folder. Keep screenshots outside it.

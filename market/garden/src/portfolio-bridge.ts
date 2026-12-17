@@ -181,6 +181,7 @@ header:has(.loc){z-index:20}
 #reading .lb-article{align-items:start}
 #reading .lb-info{max-width:42em;letter-spacing:-.012em}
 #reading .lb-bar .lb-actions .loc-trigger{min-height:44px}
+:where([data-garden-portfolio="events"])>button[data-garden-more]{display:inline-flex;align-items:center;gap:.65em;min-height:44px;max-width:100%;margin-top:12px;padding:6px 0;background:transparent;border:0;color:inherit;font:inherit;text-align:start;text-decoration:underline;text-underline-offset:.3em}
 :where([data-garden-agenda]){font-family:var(--lib-font);margin:clamp(44px,7vw,96px) 6%;color:var(--lib-ink)}
 :where([data-garden-agenda]) [data-collection-title]{font:var(--lib-weight,500) clamp(34px,5vw,80px)/1.2 var(--lib-head);letter-spacing:var(--lib-kern,-.03em);margin:0 0 .65em}
 :where([data-garden-agenda]) button[data-open]{display:grid;grid-template-columns:minmax(125px,17%) minmax(0,1fr) auto;align-items:center;text-align:left;gap:2.4vw;min-height:72px;width:100%;padding:1.8em 0;color:inherit;font:500 14px/1.5 var(--lib-font);background:transparent;border:0;border-top:1px solid var(--lib-rule)}
@@ -457,6 +458,8 @@ ${readerStyle(READER_CSS)}</style>
   function openItem(ref) {
     const item = byId(ref);
     if (!item) return;
+    const from = stack.at(-1);
+    if (from?.kind === "events" || from?.kind === "articles") from.row = ref;
     if (Array.isArray(item.articles)) {
       const article = forEvent(item);
       return article ? show("article", article.id) : show("event", ref);
@@ -480,19 +483,33 @@ ${readerStyle(READER_CSS)}</style>
       ? tr("Read article", "读文章", "อ่านบทความ")
       : tr("Event details", "活动详情", "รายละเอียดกิจกรรม");
   }
+  const calendarLabel = (count) => tr("All " + count + " events", "全部 " + count + " 场活动", "กิจกรรมทั้งหมด " + count + " ครั้ง");
+  function previewEvents(node, events) {
+    const size = Number(node.dataset.limit);
+    const limit = node.dataset.limit === "all" ? events.length : Number.isSafeInteger(size) && size > 0 ? size : 3;
+    let more = $(":scope > button[data-garden-more]", node);
+    if (events.length <= limit || $('button[data-calendar]:not([data-garden-more]),button[data-garden-portfolio="events"]', node)) {
+      more?.remove();
+    } else {
+      if (!more) {
+        more = document.createElement("button");
+        more.type = "button";
+        more.className = "full-calendar";
+        more.dataset.calendar = "";
+        more.dataset.gardenMore = "";
+        node.append(more);
+      }
+      more.innerHTML = calendarLabel(events.length) + arrow;
+    }
+    return events.slice(0, limit);
+  }
   function lineup() {
     for (const group of $$("[data-lineup]")) {
       const events = orderedEvents();
       group.hidden = !events.length;
       const max = Number(group.dataset.lineup) || 4;
       const lead = events.slice(0, max);
-      const more =
-        events.length > max
-          ? '<button type="button" data-calendar>' +
-            tr("All " + events.length + " events", "全部 " + events.length + " 场活动", "กิจกรรมทั้งหมด " + events.length + " ครั้ง") +
-            arrow +
-            "</button>"
-          : "";
+      const more = events.length > max ? '<button type="button" data-calendar>' + calendarLabel(events.length) + arrow + "</button>" : "";
       group.innerHTML =
         '<div class="cal-heading"><h2>' +
         navLabel() +
@@ -902,6 +919,7 @@ ${readerStyle(READER_CSS)}</style>
         else d.scrollTop = v.scroll;
         v.move = false;
       } else d.scrollTop = v.scroll;
+      if (v.row) $$("[data-open]", stage).find((button) => button.dataset.open === v.row)?.focus({ preventScroll: true });
     }
     meter();
   }
@@ -1110,7 +1128,7 @@ ${readerStyle(READER_CSS)}</style>
         out = $(":scope > [data-output]", node);
       if (!pattern || !out) continue;
       const fragment = document.createDocumentFragment();
-      for (const entry of rows) {
+      for (const entry of key === "events" ? previewEvents(node, rows) : rows) {
         const row = pattern.content.cloneNode(true);
         for (const title of $$("[data-title]", row)) title.textContent = entry.title;
         for (const date of $$("time[data-date]", row)) {

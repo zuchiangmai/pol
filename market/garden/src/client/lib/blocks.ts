@@ -1,6 +1,8 @@
+import { cleanHref } from "../../draft.ts";
 import type { Block, Page, Run, SiteStyle } from "../../model.ts";
 import { cleanColors, FONTS, RETIRED, THEME } from "./themes.ts";
 
+export { cleanCardLinks, cleanHref, contactHref } from "../../draft.ts";
 export { colorsOf, FONTS, RETIRED, THEME, THEMES } from "./themes.ts";
 
 type Obj = Record<string, any>;
@@ -49,15 +51,6 @@ type RunKey = (typeof STYLES)[number] | "href";
 const same = (a: Obj, b: Obj): boolean => STYLES.every((k) => !!a[k] === !!b[k]) && (a.href || "") === (b.href || "");
 export const plain = (runs: readonly Run[] | undefined): string => (runs || []).map((r) => r.text).join("");
 export const lengthOf = (runs: readonly Run[] | undefined): number => plain(runs).length;
-
-export function cleanHref(u: unknown): string {
-  const s = String(u || "").trim();
-  if (s.length > LIMIT.url) return "";
-  if (/^(https?:\/\/|mailto:)[^\s<>"]+$/i.test(s)) return s;
-  if (/^\/(garden|events|archive|kiln|agora|polis|passport|friends)(\/[0-9a-z]+)*$/.test(s)) return s;
-  if (/^\/@[a-z0-9-]{1,32}(\/[0-9a-z]{1,16})?$/.test(s)) return s;
-  return "";
-}
 
 const run = (text: string, from: Obj = {}): Obj => {
   const r: Obj = { text };
@@ -703,7 +696,10 @@ export function htmlBlocks(root: Node): Block[] {
     if (tag === "I" || tag === "EM" || el.style?.fontStyle === "italic") s.italic = true;
     if (tag === "S" || tag === "DEL" || tag === "STRIKE") s.strike = true;
     if (tag === "CODE" && k !== "codeBlock") s.code = true;
-    if (tag === "A" && cleanHref(el.getAttribute("href"))) s.href = el.getAttribute("href");
+    if (tag === "A") {
+      const href = cleanHref(el.getAttribute("href"));
+      if (href) s.href = href;
+    }
     if (kind) flush(k);
     for (const c of el.childNodes) walk(c, s, kind || k);
     if (kind) flush(kind);

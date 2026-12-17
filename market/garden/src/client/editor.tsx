@@ -13,7 +13,6 @@ import {
   X,
 } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CardLink } from "../model.ts";
 import { Plain } from "./editor-blocks.tsx";
 import { PhoneBar, StylePanel, Toolbar } from "./editor-menus.tsx";
 import {
@@ -51,7 +50,7 @@ function Masthead({ env, openCard }: { readonly env: Env; readonly openCard: () 
   const avatar = d.card.avatar;
   const fileAv = avatar && "file" in avatar ? avatar.file : null;
   const avSrc = useFile(fileAv?.hash ?? "", fileAv?.mime ?? "image/png");
-  const links: readonly CardLink[] = d.card.links ?? g.people.get(g.me)?.card?.body.links ?? [];
+  const links = D.cleanCardLinks(d.card.links ?? g.people.get(g.me)?.card?.body.links ?? []);
 
   const pickAvatar = async (): Promise<void> => {
     const [f] = await face.pick("image/*", false);
@@ -65,13 +64,12 @@ function Masthead({ env, openCard }: { readonly env: Env; readonly openCard: () 
   };
 
   const addLink = (): void => {
-    const clean = D.cleanHref(linkUrl.trim());
-    const label = linkLabel.trim().slice(0, 40);
-    if (!clean || !label) {
-      toast(t("Enter a name and a valid URL."), true);
+    const [link] = D.cleanCardLinks([{ label: linkLabel.trim(), url: linkUrl.trim() }]);
+    if (!link) {
+      toast(t("Enter a label and a valid email address or website."), true);
       return;
     }
-    const next = [...links, { label, url: clean }].slice(0, 8);
+    const next = [...links, link].slice(0, 8);
     void face.change((x) => ({ ...x, card: { ...x.card, links: next } }));
     setLinkLabel("");
     setLinkUrl("");
@@ -162,12 +160,12 @@ function Masthead({ env, openCard }: { readonly env: Env; readonly openCard: () 
         >
           <input
             type="text"
-            placeholder={t("Name, like GitHub")}
+            placeholder={t("Label, like Business inquiries")}
             value={linkLabel}
             maxLength={40}
             onChange={(e) => setLinkLabel(e.target.value)}
           />
-          <input type="url" placeholder="https://…" value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} />
+          <input type="text" placeholder={t("Email or website")} value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} />
           <button type="submit" className="dr-btn">
             {t("Add")}
           </button>

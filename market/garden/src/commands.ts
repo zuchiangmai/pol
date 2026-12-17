@@ -64,6 +64,7 @@ interface GardenCommandOps {
   showForm(kind: "garden" | "static"): Promise<void>;
   uploadSite(files: readonly SiteFile[], plot?: string): Promise<void>;
   seatSite(seat: string, files: readonly SiteFile[]): Promise<void>;
+  setStudioLinks(links: readonly CardLink[]): Promise<number>;
   studioDraft(includeFiles: boolean): Promise<{ readonly owner: string; readonly rev: number; readonly files: readonly SiteFile[] }>;
   previewStudio(files: readonly SiteFile[]): string;
   importStudioFiles(files: readonly SiteFile[], expectedRev?: number, expectedOwner?: string): Promise<number>;
@@ -303,6 +304,7 @@ function paginatePair<A, B>(
 const FORBIDDEN_MESSAGES = new Set<string>(["Only coordinators or curators can feature gardens"]);
 
 const INVALID_MESSAGES = new Set<string>([
+  "Enter a label and a valid email address or website.",
   "Site names can use only lowercase letters, numbers and hyphens.",
   "Can’t read this ZIP file.",
   "The tar file is incomplete.",
@@ -949,6 +951,17 @@ export function gardenCommands(ops: GardenCommandOps) {
             },
           };
         }),
+    }),
+    setStudioLinks: cmd({
+      doc: "Replace the contact links in the local Studio template without changing the profile card or publishing. Pass [] to hide all links.",
+      effect: "write",
+      args: s.object({ links: s.doc(s.array(CardLinkSchema, 8), "Labeled website URLs or email addresses") }),
+      ret: s.object({ rev: s.int() }),
+      run: ({ links }) =>
+        withSignedIn("setStudioLinks", "Check the links and retry garden.setStudioLinks.", async () => ({
+          ok: true,
+          data: { rev: await ops.setStudioLinks(links) },
+        })),
     }),
     studioDraft: cmd({
       doc: "Inspect the signed-in owner’s local Studio revision. Include the rendered home and linked files only for a draft the owner selected.",

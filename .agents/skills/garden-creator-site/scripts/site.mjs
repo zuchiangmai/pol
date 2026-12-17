@@ -93,7 +93,7 @@ async function build() {
   );
   const baker = root ? join(root, "market/garden/src/static-baker.ts") : join(here, "baker.mjs");
   if (!existsSync(baker)) throw Error("Run from the Pol checkout with the Garden portfolio bridge or set POL_ROOT.");
-  const { defaultStudioDraft, bakeStaticSite, validateStaticHtml } = await import(pathToFileURL(baker).href);
+  const { defaultStudioDraft, bakeStaticSite, validateStaticHtml, studioFrom } = await import(pathToFileURL(baker).href);
   const profile = JSON.parse(await readFile(join(folder, "profile.json"), "utf8"));
   for (const key of ["name", "tagline"])
     if (typeof profile[key] !== "string" || !profile[key].trim()) throw Error(`Provide a creator ${key}`);
@@ -106,6 +106,17 @@ async function build() {
     .replaceAll("{", "&#123;");
   const homeTemplate = raw.replaceAll("data-intro", () => `data-i='${intro}'`);
   const draft = defaultStudioDraft({ name: profile.name, bio: profile.tagline, now: Date.now() });
+  if (profile.links !== undefined) {
+    if (!Array.isArray(profile.links)) throw Error("Expected a list of approved contact links.");
+    const links = studioFrom({ ...draft, links: profile.links })?.links;
+    if (!links || links.length !== profile.links.length || links.some(({ url }) => !/^(?:mailto:|https:\/\/)/i.test(url))) {
+      throw Error("Check each public contact label and destination. Use an email address or HTTPS.");
+    }
+    if (links.length && !/\{\{\s*#links\s*\}\}/.test(homeTemplate)) {
+      throw Error("Render the selected contact links in the home template.");
+    }
+    draft.links = links;
+  }
   const { homeHtml } = bakeStaticSite(
     { ...draft, profile: { ...draft.profile, kicker: profile.kicker || "" }, homeTemplate, articles: [] },
     [],

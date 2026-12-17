@@ -1,4 +1,4 @@
 interface:
   display_name: "Garden Creator Site"
-  short_description: "Design an owner-led Garden with real works and events"
-  default_prompt: "Use $garden-creator-site to make a personal Garden from the owner's selected material, connect verified works, and test the actual visitor experience with independent desktop and phone review."
+  short_description: "Create a distinct personal site with live events and verified contact"
+  default_prompt: "Use $garden-creator-site to make a personal Garden from the owner's selected material, check public work and the intended business contact, connect live events, and test the actual visitor experience with independent desktop and phone review."

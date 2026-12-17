@@ -11,7 +11,7 @@ body.testing{grid-template-rows:1fr auto}body.testing header{grid-row:2}body:not
 </style></head>
 <body>
 <header><b>Local test · Fictional content</b>
-<nav aria-label="Data"><button type="button" data-state="empty">Empty</button><button type="button" data-state="future">Upcoming</button><button type="button" data-state="past">Past</button><button type="button" data-state="published" aria-pressed="true">Published</button><button type="button" data-state="withdrawn">Withdraw</button></nav>
+<nav aria-label="Data"><button type="button" data-state="empty">Empty</button><button type="button" data-state="future">Upcoming</button><button type="button" data-state="past">Past</button><button type="button" data-state="published" aria-pressed="true">Published</button><button type="button" data-state="withdrawn">Withdraw</button><button type="button" data-state="twenty">20</button><button type="button" data-state="hundred">100</button></nav>
 </header><output aria-live="polite"></output>
 <iframe title="Site" sandbox="allow-scripts allow-modals"></iframe>
 <script>
@@ -43,6 +43,10 @@ function publish(){
  const earlier=event('earlier',local('Earlier event','早期活动','กิจกรรมก่อนหน้า'),now-96*h);
  if(stage==='published')past.articles=editions;
  const events=location.hash!=='#test'||stage==='empty'?[]:stage==='future'?[future]:stage==='past'?[past]:[future,past,earlier];
+ if(location.hash==='#test'&&(stage==='twenty'||stage==='hundred')){
+  const count=stage==='twenty'?20:100;
+  for(let i=4;i<=count;i++)events.push(event('past-'+i,repeat+' '+i,now-i*48*h));
+ }
  channel.postMessage({events,articles:[]});
 }
 toggle();

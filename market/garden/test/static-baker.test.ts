@@ -213,3 +213,58 @@ test("the design brief reserves the stage for the author and opens finished even
   expect(brief).not.toContain("Only display Articles and Events");
   expect(brief).not.toMatch(/Hosted Events section|data-link|data-include/);
 });
+
+test("only an unspecified contact list inherits card links across serialization, preview and publication", () => {
+  const base = defaultStudioDraft({ now: 0 });
+  const card = [{ label: "Card", url: "https://public.example" }];
+  const fresh = studioFrom(JSON.parse(JSON.stringify(base)));
+  const hidden = studioFrom({ ...base, links: [] });
+  if (!fresh || !hidden) throw new Error("Missing studio draft");
+  for (const preview of [true, false]) {
+    expect(bakeStaticSite(fresh, [], card, { preview }).homeHtml).toContain("https://public.example");
+    expect(bakeStaticSite(hidden, [], card, { preview }).homeHtml).not.toContain("https://public.example");
+  }
+});
+
+test("static contacts support one safe email recipient, bare domains and existing web links", () => {
+  const base = defaultStudioDraft({ now: 0 });
+  const url = `https://example.org/${"a".repeat(600)}`;
+  const raw = [
+    { label: "Bookings", url: "mail+work@example.org" },
+    { label: "Website", url: "example.org/home" },
+    { label: "Shop", url },
+    { label: "Contact", kind: "email", value: "artist@example.org", url: "" },
+    ...[
+      "javascript:alert(1)",
+      "mailto:bad",
+      "a@@example.org",
+      "mailto:a@example.org?bcc=b@example.org",
+      "x%0a@example.org",
+      "mailto:x@example.org?subject=secret",
+      "https://user@example.org",
+      "https://",
+      "mailto:x@.example.org",
+    ].map((url) => ({ label: "Unsafe", url })),
+  ];
+  const studio = studioFrom({ ...base, links: raw });
+  if (!studio) throw new Error("Missing studio draft");
+  const html = bakeStaticSite(studio, []).homeHtml;
+  expect(html).toContain('href="mailto:mail+work@example.org"');
+  expect(html).toContain('href="mailto:artist@example.org"');
+  expect(html).toContain('href="https://example.org/home"');
+  expect(html).toContain(url);
+  for (const link of raw.slice(4))
+    expect(bakeStaticSite({ ...base, links: [{ label: link.label, url: link.url }] }, []).homeHtml).not.toContain(">Unsafe<");
+});
+
+test("homepages show a selectable business address once, even when the address itself is the label", () => {
+  const base = defaultStudioDraft({ now: 0 });
+  const url = "mailto:artist@example.org";
+  for (const label of ["Bookings", "artist@example.org"]) {
+    const links = [{ label, url }];
+    const { homeHtml } = bakeStaticSite({ ...base, links }, []);
+    expect(homeHtml.match(/artist@example\.org/g)).toHaveLength(2);
+    const homeTemplate = "<html><body>{{#links}}{{#email}}<span>{{email}}</span>{{/email}}{{/links}}</body></html>";
+    expect(bakeStaticSite({ ...base, links, homeTemplate }, []).homeHtml).toContain("<span>artist@example.org</span>");
+  }
+});
