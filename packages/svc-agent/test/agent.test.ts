@@ -1109,12 +1109,12 @@ test("state call reflects CityServiceHub AI provider credentials when legacy age
   }
 });
 
-test("apply defaults exe.dev VM egress to all when an exe token is configured and respects explicit integrations or none", async () => {
+test("apply upgrades preview chats without a computer, honors bot selection and preserves explicit egress", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-apply-egress-"));
   const storage = new Storage(dir);
   const vm = createPiVm(join(dir, "vms"));
   const quota = memoryQuota(() => 10_000);
-  cityKeys(dir, CITY).write("exe", "exe1_apply_tok");
+  new AgentStore(agentDbPath(dir), "preserve").close();
   cityKeys(dir, CITY).write("deepseek", "ds_apply_tok");
 
   vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -1123,9 +1123,10 @@ test("apply defaults exe.dev VM egress to all when an exe token is configured an
       return Response.json({
         model: "deepseek-flash",
         usage: { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12 },
-        choices: String(init?.body).includes('"role":"tool"')
-          ? [{ finish_reason: "stop", message: { content: "ok" } }]
-          : [{ finish_reason: "tool_calls", message: { content: "", tool_calls: [listWorkspace] } }],
+        choices:
+          String(init?.body).includes("chat only") || String(init?.body).includes('"role":"tool"')
+            ? [{ finish_reason: "stop", message: { content: "ok" } }]
+            : [{ finish_reason: "tool_calls", message: { content: "", tool_calls: [listWorkspace] } }],
       });
     }
     return vm.fetcher(input, init);
@@ -1154,8 +1155,8 @@ test("apply defaults exe.dev VM egress to all when an exe token is configured an
         open: true,
         closed: false,
         name: "Test",
-        residents: new Set([ALICE]),
-        roles: new Map(),
+        residents: new Set([ALICE, BOB]),
+        roles: new Map([[BOB, new Set(["coordinator"])]]),
         seatDids: new Map(),
         invites: new Map(),
         apps: new Map(),
@@ -1212,16 +1213,17 @@ test("apply defaults exe.dev VM egress to all when an exe token is configured an
     exeTokenEnv: "POL_TEST_NONE_EXE",
   };
 
-  const runJob = async (ask: string): Promise<void> => {
+  const runJob = async (ask: string, bot?: string): Promise<void> => {
     const provider = svc.services.get(CITY, "agent");
     if (!provider) throw new Error("missing agent provider");
     await expect(provider.call("start", { ask, bot: "pol", continueBot: false }, { asker: ALICE, to: CITY })).rejects.toMatchObject({
       word: "deny",
     });
-    const started = await provider.call("start", { ask }, { asker: ALICE, to: CITY });
+    const actor = { asker: bot ? BOB : ALICE, to: CITY };
+    const started = await provider.call("start", { ask, ...(bot ? { bot } : {}) }, actor);
     const jobId = String(started.job);
     for (let i = 0; i < 60; i++) {
-      const snap = await provider.call("get", { job: jobId }, { asker: ALICE, to: CITY });
+      const snap = await provider.call("get", { job: jobId }, actor);
       if (snap.state === "done" || snap.state === "failed") {
         expect(snap.state).toBe("done");
         return;
@@ -1233,6 +1235,17 @@ test("apply defaults exe.dev VM egress to all when an exe token is configured an
 
   try {
     await loader.create({ id: "agent", name: "@pol/svc-agent", config: baseCfg });
+    await runJob("chat only without a computer", "self-preview");
+    expect(vm.rawCommands).toHaveLength(0);
+    cityKeys(dir, CITY).write("exe", "exe1_apply_tok");
+    root.emit("svc/config", CITY);
+    await runJob("chat only with an available computer", "self-preview");
+    await runJob("chat only with the default personal Bot", "pol");
+    expect(vm.rawCommands).toHaveLength(0);
+    vi.stubEnv("POL_AGENT_ON_DEMAND", "self-preview");
+    await runJob("chat only with an opted-out Bot", "self-other");
+    expect(vm.createdVms).toHaveLength(1);
+    vi.unstubAllEnvs();
     await runJob("Default egress with exe key");
     expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=all");
 
@@ -1244,6 +1257,7 @@ test("apply defaults exe.dev VM egress to all when an exe token is configured an
     await runJob("Explicit none egress");
     expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
   } finally {
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     await root.fiber.dispose();
     storage.close();

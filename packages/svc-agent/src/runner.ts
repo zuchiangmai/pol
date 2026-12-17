@@ -104,7 +104,7 @@ import {
   POL_PI_PROVIDER_ID,
 } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
-import { previewCodex, previewGardenBot, previewResponseModel } from "./preview-codex.ts";
+import { isPreviewSite, previewCodex, previewGardenBot, previewResponseModel } from "./preview-codex.ts";
 import { prepareRecapDeck, type RecapDeck } from "./recap-deck.ts";
 import { IncompleteRecording } from "./recap-delivery.ts";
 import {
@@ -1073,6 +1073,14 @@ export class AgentRunner {
   }
 
   private enabledForBot(setting: string | undefined, job: AgentJobRow): boolean {
+    if (!setting && isPreviewSite(this.getCitySite?.()) && this.getSandbox())
+      return Boolean(
+        (job.bot === "pol" || job.bot?.startsWith("self-")) &&
+          !job.holder &&
+          !job.cap &&
+          !groupTurn(job.clientId) &&
+          isPersonalBotOwner(this.city, job.asker, job.owner, this.isCoordinator),
+      );
     if (!setting || setting === "1") return true;
     return setting !== "0" && Boolean(job.bot && setting.split(",").some((id) => id.trim() === job.bot));
   }
