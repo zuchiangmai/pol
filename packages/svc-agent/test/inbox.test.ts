@@ -996,6 +996,145 @@ test("a bounded waiting list refuses excess requests before accepting their requ
   expect(h.prompts.at(-1)).toBe("Extra");
 });
 
+test.each([false, true])("keeps follow-ups after the current answer across a queued restart (%s)", async (restart) => {
+  const root = workspace();
+  let step = 0;
+  const model = () => {
+    if (++step <= 2) return { calls: [{ id: `dir${step}`, type: "function", function: { name: "ls", arguments: "{}" } }] };
+    return {};
+  };
+  let h = mount(root, model);
+  const { job } = h.runner.start(asker, { ...home, ask: "Draft it" });
+  h.runner.say(asker, job, "/followup Summarize it");
+  if (restart) {
+    h.close();
+    h = mount(root, model);
+  }
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["Draft it", "Draft it", "Draft it", "Summarize it"]);
+  expect(h.userTurns.at(-1)).toEqual(["Draft it", "Summarize it"]);
+});
+
+test.each(["new", "replace", "home"])("the next read uses the mid-run attachment (%s)", async (mode) => {
+  let step = 0;
+  let job = "";
+  const file = { name: "price.txt", mime: "text/plain", text: "price 204" };
+  const h = mount(workspace(), () => {
+    if (++step === 1) {
+      if (mode === "home") h.runner.start(asker, { ...home, ask: "Use price.txt", attachments: [file] });
+      else h.runner.say(asker, job, "Use price.txt", { attachments: [file] });
+      return { calls: [{ id: "list", type: "function", function: { name: "ls", arguments: "{}" } }] };
+    }
+    if (step === 2)
+      return {
+        calls: [{ id: "read", type: "function", function: { name: "read", arguments: JSON.stringify({ path: "inputs/price.txt" }) } }],
+      };
+    return {};
+  });
+  job = h.runner.start(asker, { ...home, ask: "Draft", ...(mode === "new" ? {} : { attachments: [{ ...file, text: "price 101" }] }) }).job;
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("done");
+  expect(h.prompts[1]).toContain("Use price.txt");
+  expect(h.systems[1]).toContain("/workspace/inputs/price.txt");
+  expect(h.toolOutputs[2]).toContain("price 204");
+  expect(h.toolOutputs[2]).not.toContain("price 101");
+});
+
+test.each(["cancel", "error"])("a mid-run attachment %s never submits a correction against the old file", async (mode) => {
+  let job = "";
+  const file = { name: "price.txt", mime: "text/plain", text: "price 101" };
+  const h = mount(workspace(), (prompt) => {
+    if (prompt !== "Draft") return {};
+    vi.spyOn(h.sandbox, "stageFiles").mockImplementationOnce(async (_id, _files, _timeout, signal) => {
+      if (mode === "cancel") h.runner.stop(asker, job);
+      signal?.throwIfAborted();
+      throw new Error("internal transfer failure");
+    });
+    h.runner.say(asker, job, "Use price.txt", { attachments: [{ ...file, text: "price 204" }] });
+    return {};
+  });
+  job = h.runner.start(asker, { ...home, ask: "Draft", attachments: [file] }).job;
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("stopped");
+  expect(h.prompts).toEqual(["Draft"]);
+  if (mode === "error") {
+    expect(h.store.getJob(job)?.stopReason).toContain("attachments");
+    expect(h.store.getJob(job)?.stopReason).not.toContain("internal transfer failure");
+  }
+});
+
+test("a mid-run attachment replaced again during the transfer is current on the very next read", async () => {
+  let job = "";
+  const file = { name: "price.txt", mime: "text/plain", text: "price 101" };
+  const h = mount(workspace(), (prompt) => {
+    if (prompt !== "Draft") return {};
+    const stage = h.sandbox.stageFiles?.bind(h.sandbox);
+    if (!stage) throw new Error("Expected file staging");
+    vi.spyOn(h.sandbox, "stageFiles").mockImplementationOnce(async (...args) => {
+      h.runner.say(asker, job, "Use the final quote", { attachments: [{ ...file, text: "price 305" }] });
+      await stage(...args);
+    });
+    h.runner.say(asker, job, "Use the new quote", { attachments: [{ ...file, text: "price 204" }] });
+    return {
+      calls: [{ id: "read", type: "function", function: { name: "read", arguments: JSON.stringify({ path: "inputs/price.txt" }) } }],
+    };
+  });
+  job = h.runner.start(asker, { ...home, ask: "Draft", attachments: [file] }).job;
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["Draft", "Use the new quote", "Use the final quote"]);
+  expect(h.toolOutputs[1]).toContain("price 305");
+});
+
+test("a mid-run attachment arriving during sandbox preparation replaces the staged file", async () => {
+  let job = "";
+  const file = { name: "price.txt", mime: "text/plain", text: "price 101" };
+  const h = mount(workspace(), (prompt) =>
+    prompt === "Draft"
+      ? { calls: [{ id: "read", type: "function", function: { name: "read", arguments: JSON.stringify({ path: "inputs/price.txt" }) } }] }
+      : {},
+  );
+  const stage = h.sandbox.stageFiles?.bind(h.sandbox);
+  if (!stage) throw new Error("Expected file staging");
+  vi.spyOn(h.sandbox, "stageFiles").mockImplementationOnce(async (...args) => {
+    h.runner.say(asker, job, "Use price.txt", { attachments: [{ ...file, text: "price 204" }] });
+    await stage(...args);
+  });
+  job = h.runner.start(asker, { ...home, ask: "Draft", attachments: [file] }).job;
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["Draft", "Use price.txt"]);
+  expect(h.toolOutputs[1]).toContain("price 204");
+});
+
+test("a mid-run attachment sent while parked after restart waits for the answer before opening the workspace", async () => {
+  const root = workspace();
+  const file = { name: "price.txt", mime: "text/plain", text: "price 101" };
+  const first = mount(root, () => ({
+    calls: [{ id: "q", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which currency?" }) } }],
+  }));
+  const { job } = first.runner.start(asker, { ...home, ask: "Make a budget", attachments: [file] });
+  await first.runner.drain();
+  expect(first.store.getJob(job)?.state).toBe("waiting_approval");
+  first.close();
+  let step = 0;
+  const next = mount(root, () => {
+    if (++step === 1)
+      return {
+        calls: [{ id: "read", type: "function", function: { name: "read", arguments: JSON.stringify({ path: "inputs/price.txt" }) } }],
+      };
+    return {};
+  });
+  const stage = vi.spyOn(next.sandbox, "stageFiles");
+  next.runner.say(asker, job, "Use the new quote", { attachments: [{ ...file, text: "price 204" }] });
+  await next.runner.drain();
+  expect(next.store.getJob(job)?.state).toBe("waiting_approval");
+  expect(stage).not.toHaveBeenCalled();
+  next.runner.approve(asker, { job, callId: "q", allow: true, input: "USD" });
+  await next.runner.drain();
+  expect(next.store.getJob(job)?.state).toBe("done");
+  expect(next.prompts[0]).toBe("Use the new quote");
+  expect(next.toolOutputs[1]).toContain("price 204");
+});
+
 test("Pi steers at a tool boundary and waits for the final answer before a follow-up in the same run", async () => {
   let job = "";
   let turn = 0;

@@ -307,7 +307,7 @@ interface QueuedTurn {
   readonly payer: string;
   readonly prompt: string;
   readonly promptSeq?: number;
-  readonly extraSteers?: QueuedSteerItem[];
+  extraSteers?: QueuedSteerItem[];
   readonly isResume: boolean;
   readonly isApprovalWake: boolean;
   readonly approvalWake?: QueuedApprovalWake;
@@ -430,7 +430,8 @@ function normalizeUiLang(raw: string | undefined): string | undefined {
   }
 }
 
-function parseFollowupInput(rawText: string): { readonly text: string; readonly whenBusy: "steer" | "followUp" } {
+function parseFollowupInput(rawText: string, savedMode?: unknown): { readonly text: string; readonly whenBusy: "steer" | "followUp" } {
+  if (savedMode === "followUp") return { text: rawText, whenBusy: "followUp" };
   const match = /^\/followup(?:\s+([\s\S]*))?$/i.exec(rawText);
   if (!match) return { text: rawText, whenBusy: "steer" };
   return { text: (match[1] ?? "").trim(), whenBusy: "followUp" };
@@ -491,7 +492,7 @@ function queuedInput(
       extraSteers.length = 0;
       interrupted = false;
     } else {
-      const extra = parseFollowupInput(input.text.trim());
+      const extra = parseFollowupInput(input.text.trim(), input.whenBusy);
       if (extra.text) extraSteers.push({ ...extra, images: [], seq: event.seq });
     }
   }
@@ -2418,6 +2419,7 @@ export class AgentRunner {
       );
       this.clearLiveDraft(jobId);
 
+      while (this.liveSteerChains.has(jobId)) await this.liveSteerChains.get(jobId);
       req.signal?.throwIfAborted();
       if (
         answer.cut &&
@@ -2849,12 +2851,13 @@ export class AgentRunner {
         }
       }
     }
-    if (bootstrap) {
+    const current = this.pendingBootstraps.get(job.id);
+    if (current) {
       this.pendingBootstraps.set(job.id, {
-        ...(bootstrap.forkSource ? { forkSource: bootstrap.forkSource } : {}),
-        stagedFiles: [],
-        turnAttachments: bootstrap.turnAttachments,
-        inlineImages: bootstrap.inlineImages,
+        ...(current.forkSource ? { forkSource: current.forkSource } : {}),
+        stagedFiles: current === bootstrap ? [] : current.stagedFiles,
+        turnAttachments: current.turnAttachments,
+        inlineImages: current.inlineImages,
       });
     }
     this.liveSandboxSessions.add(job.id);
@@ -3510,6 +3513,8 @@ export class AgentRunner {
       const homeJob = home;
       const now = this.now();
       const isBusy = homeJob.state === "running" || homeJob.state === "queued" || homeJob.state === "waiting_approval";
+      const message = isBusy && !bgTrigger ? parseFollowupInput(ask) : { text: ask, whenBusy: "steer" as const };
+      if (!message.text) throw new SvcFailure("bad", "give non-empty text");
       if (!isBusy) this.assertCapacity(asker);
       if (cleanClientId !== undefined) {
         this.store.recordClientRequest(this.city, asker, cleanClientId, digest, homeJob.id, now);
@@ -3542,17 +3547,7 @@ export class AgentRunner {
         const kept = [...homeJob.checkpoints, handoffSeed];
         this.store.updateJob(homeJob.id, { checkpoints: kept, updatedAt: now });
       }
-      const prevBoot = this.pendingBootstraps.get(homeJob.id);
-      this.pendingBootstraps.set(homeJob.id, {
-        ...(bgTrigger?.branchArchive
-          ? { branchArchive: bgTrigger.branchArchive }
-          : prevBoot?.branchArchive
-            ? { branchArchive: prevBoot.branchArchive }
-            : {}),
-        stagedFiles: [...(prevBoot?.stagedFiles ?? []), ...preparedAtts.stagedFiles],
-        turnAttachments: [...(prevBoot?.turnAttachments ?? []), ...preparedAtts.attachmentPaths],
-        inlineImages: [...(prevBoot?.inlineImages ?? []), ...preparedAtts.inlineImages],
-      });
+      this.mergeAttachments(homeJob.id, preparedAtts, isBusy, bgTrigger?.branchArchive);
 
       const nextRole = isBusy && !deviceChat ? homeJob.role : role;
       const nextProfile = isBusy && !deviceChat ? homeJob.profile : profileId;
@@ -3572,7 +3567,7 @@ export class AgentRunner {
           const act = this.active.get(homeJob.id);
           if (act) act.bgTriggers.push(bgTrigger);
         }
-        this.queuePendingSteerUiLang(homeJob.id, ask, cleanUiLang);
+        this.queuePendingSteerUiLang(homeJob.id, message.text, cleanUiLang);
         this.store.updateJob(homeJob.id, {
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
           ...(deviceChat && plugins && effectiveUses
@@ -3592,30 +3587,14 @@ export class AgentRunner {
           cap: resolvedCap ?? null,
           updatedAt: now,
         });
-        const steerEv = this.store.appendEvent(homeJob.id, "steer", { text: ask, bot }, now);
-        const actForHome = this.active.get(homeJob.id);
-        if (actForHome?.parkedForApproval) {
-          actForHome.steeredWhileParked = true;
-        }
-        const queuedForHome = !actForHome
-          ? (this.queue.find((q) => q.jobId === homeJob.id) ?? this.deferredTurns.get(homeJob.id))
-          : undefined;
-        if (queuedForHome) {
-          const nextSteers = [...(queuedForHome.extraSteers ?? [])];
-          nextSteers.push({ text: ask, whenBusy: "steer", images: preparedAtts.inlineImages, seq: steerEv.seq });
-          (queuedForHome as { extraSteers?: QueuedSteerItem[] }).extraSteers = nextSteers;
-        } else if (actForHome && homeJob.state === "queued") {
-          actForHome.pendingSteers.push({ text: ask, whenBusy: "steer", images: preparedAtts.inlineImages, seq: steerEv.seq });
-        } else {
-          void this.submitLiveSteer(
-            homeJob.id,
-            ask,
-            "steer",
-            preparedAtts.inlineImages,
-            steerEv.seq,
-            input.soul !== undefined || input.plugins !== undefined || input.pluginSchemas !== undefined,
-          );
-        }
+        this.acceptSteer(
+          homeJob,
+          message,
+          preparedAtts,
+          now,
+          input.soul !== undefined || input.plugins !== undefined || input.pluginSchemas !== undefined,
+          bot,
+        );
         return {
           job: homeJob.id,
           state: homeJob.state,
@@ -3885,13 +3864,7 @@ export class AgentRunner {
     if (preparedAtts.stagedFiles.length > 0) {
       this.attachments.stageFiles(job.id, preparedAtts.stagedFiles);
     }
-    const prevBoot = this.pendingBootstraps.get(job.id);
-    this.pendingBootstraps.set(job.id, {
-      ...(prevBoot?.branchArchive ? { branchArchive: prevBoot.branchArchive } : {}),
-      stagedFiles: [...(prevBoot?.stagedFiles ?? []), ...preparedAtts.stagedFiles],
-      turnAttachments: [...(prevBoot?.turnAttachments ?? []), ...preparedAtts.attachmentPaths],
-      inlineImages: [...(prevBoot?.inlineImages ?? []), ...preparedAtts.inlineImages],
-    });
+    this.mergeAttachments(job.id, preparedAtts, isBusy);
 
     if (isBusy) {
       if (opts?.delegated) this.suppressPersonalChoices(job.id);
@@ -3913,37 +3886,13 @@ export class AgentRunner {
         }
         this.store.updateJob(job.id, { pending: { ...job.pending, input: JSON.stringify({ ...args, uploads }) }, updatedAt: now });
       }
-      const ev = this.store.appendEvent(job.id, job.state === "running" ? "steer" : "user", { text: parsedInput.text }, now);
-      if (activeForJob?.parkedForApproval) {
-        activeForJob.steeredWhileParked = true;
-      }
-      const queuedForJob = !activeForJob ? (this.queue.find((q) => q.jobId === job.id) ?? this.deferredTurns.get(job.id)) : undefined;
-      if (queuedForJob) {
-        const nextSteers = [...(queuedForJob.extraSteers ?? [])];
-        nextSteers.push({
-          text: parsedInput.text,
-          whenBusy: parsedInput.whenBusy,
-          images: preparedAtts.inlineImages,
-          seq: ev.seq,
-        });
-        (queuedForJob as { extraSteers?: QueuedSteerItem[] }).extraSteers = nextSteers;
-      } else if (activeForJob && job.state === "queued") {
-        activeForJob.pendingSteers.push({
-          text: parsedInput.text,
-          whenBusy: parsedInput.whenBusy,
-          images: preparedAtts.inlineImages,
-          seq: ev.seq,
-        });
-      } else {
-        void this.submitLiveSteer(
-          job.id,
-          parsedInput.text,
-          parsedInput.whenBusy,
-          preparedAtts.inlineImages,
-          ev.seq,
-          access !== undefined || opts?.soul !== undefined || opts?.pluginSchemas !== undefined,
-        );
-      }
+      this.acceptSteer(
+        job,
+        parsedInput,
+        preparedAtts,
+        now,
+        access !== undefined || opts?.soul !== undefined || opts?.pluginSchemas !== undefined,
+      );
       return { job: job.id, state: job.state };
     }
 
@@ -3993,6 +3942,73 @@ export class AgentRunner {
     return { job: job.id, state: "queued" };
   }
 
+  private mergeAttachments(jobId: string, files: ReturnType<AgentRunner["prepareAttachments"]>, busy: boolean, branchArchive?: Uint8Array) {
+    if (busy && !branchArchive && !files.stagedFiles.length) return;
+    const prev = this.pendingBootstraps.get(jobId);
+    const staged = new Map(prev?.stagedFiles.map((f) => [f.path, f]));
+    for (const file of files.stagedFiles) staged.set(file.path, file);
+    this.pendingBootstraps.set(jobId, {
+      ...prev,
+      ...(branchArchive ? { branchArchive } : {}),
+      stagedFiles: [...staged.values()],
+      turnAttachments: [...new Set([...(busy || prev?.stagedFiles.length ? (prev?.turnAttachments ?? []) : []), ...files.attachmentPaths])],
+      inlineImages: busy ? (prev?.inlineImages ?? []) : files.inlineImages,
+    });
+  }
+
+  private acceptSteer(
+    job: AgentJobRow,
+    message: ReturnType<typeof parseFollowupInput>,
+    files: ReturnType<AgentRunner["prepareAttachments"]>,
+    now: number,
+    reconfigure: boolean,
+    bot?: string,
+  ) {
+    const ev = this.store.appendEvent(
+      job.id,
+      bot || job.state === "running" ? "steer" : "user",
+      { text: message.text, ...(message.whenBusy === "followUp" ? { whenBusy: message.whenBusy } : {}), ...(bot ? { bot } : {}) },
+      now,
+    );
+    const active = this.active.get(job.id);
+    if (active?.parkedForApproval) active.steeredWhileParked = true;
+    const queued = !active ? (this.queue.find((q) => q.jobId === job.id) ?? this.deferredTurns.get(job.id)) : undefined;
+    const steer = { ...message, images: files.inlineImages, seq: ev.seq };
+    if (queued) {
+      queued.extraSteers ??= [];
+      queued.extraSteers.push(steer);
+    } else if (active) {
+      if (job.state === "queued" || !active.conv) active.pendingSteers.push(steer);
+      else this.submitLiveSteer(active, active.conv, steer, reconfigure || files.stagedFiles.length > 0);
+    }
+  }
+
+  private async stagePendingAttachments(job: AgentJobRow, signal: AbortSignal) {
+    const sandbox = this.getSandbox();
+    for (;;) {
+      signal.throwIfAborted();
+      const pending = this.pendingBootstraps.get(job.id);
+      if (!pending?.stagedFiles.length) return;
+      try {
+        if (!sandbox?.stageFiles) throw new Error("File staging unavailable");
+        await sandbox.stageFiles(
+          job.id,
+          pending.stagedFiles,
+          this.readSandboxTimeoutMs(),
+          signal,
+          this.store.recap(job.id)?.presentationFile ? false : undefined,
+        );
+      } catch {
+        signal.throwIfAborted();
+        throw new AgentInterruption("materials", "The updated attachments could not be loaded. Retry to use the latest files.");
+      }
+      if (pending === this.pendingBootstraps.get(job.id)) {
+        this.pendingBootstraps.set(job.id, { ...pending, stagedFiles: [] });
+        return;
+      }
+    }
+  }
+
   private async configureLiveChat(job: AgentJobRow, conv: Conversation) {
     const jobId = job.id;
     const sandbox = this.getSandbox();
@@ -4021,49 +4037,44 @@ export class AgentRunner {
     );
   }
 
-  private submitLiveSteer(
-    jobId: string,
-    text: string,
-    whenBusy: "steer" | "followUp",
-    inlineImages: readonly ImageContent[],
-    eventSeq?: number,
-    reconfigure = false,
-  ): Promise<void> {
-    const activeForJob = this.active.get(jobId);
-    if (activeForJob) {
-      activeForJob.toolRepeat = undefined;
-      activeForJob.hadSteer = true;
-    }
+  private submitLiveSteer(turn: ActiveTurn, conv: Conversation, steer: QueuedSteerItem, reconfigure: boolean) {
+    const { jobId } = turn;
+    const { text, whenBusy, images, seq } = steer;
+    turn.toolRepeat = undefined;
+    turn.hadSteer = true;
     const prev = this.liveSteerChains.get(jobId) ?? Promise.resolve();
     const next = prev
       .then(async () => {
         if (this.disposed) return;
         const job = this.store.getJob(jobId);
         if (!job) return;
-        let conv = this.active.get(jobId)?.conv;
-        if (!conv && job.conversationId !== undefined) {
-          const harness = await this.ensureHarness();
-          conv = await harness.conversation(job.conversationId as ConversationId, BACKGROUND_CONTEXT);
-        }
-        if (!conv) return;
+        const { signal } = turn.controller;
+        signal.throwIfAborted();
+        if (this.pendingBootstraps.get(jobId)?.stagedFiles.length) await this.stagePendingAttachments(job, signal);
         if (reconfigure) await this.configureLiveChat(job, conv);
-        const content: UserMessage["content"] = inlineImages.length > 0 ? [{ type: "text", text }, ...inlineImages] : text;
-        await conv.submit({ type: "input", content, whenBusy }, BACKGROUND_CONTEXT);
-        if (eventSeq !== undefined) {
-          const latest = this.store.getJob(jobId);
-          if (latest && eventSeq > latest.submittedEventSeq) {
-            this.store.updateJob(jobId, { submittedEventSeq: eventSeq, updatedAt: this.now() });
-          }
+        signal.throwIfAborted();
+        if (this.disposed) return;
+        const content: UserMessage["content"] = images.length > 0 ? [{ type: "text", text }, ...images] : text;
+        await conv.submit({ type: "input", content, whenBusy }, withAbortSignal(signal, BACKGROUND_CONTEXT));
+        const latest = this.store.getJob(jobId);
+        if (latest && seq !== undefined && seq > latest.submittedEventSeq) {
+          this.store.updateJob(jobId, { submittedEventSeq: seq, updatedAt: this.now() });
         }
       })
-      .catch(() => undefined)
+      .catch((err) => {
+        if (turn.controller.signal.aborted || this.disposed) return;
+        const failure =
+          err instanceof AgentInterruption
+            ? err
+            : new AgentInterruption("incomplete", "The new message could not be applied. Retry to continue.");
+        turn.controller.abort(failure);
+      })
       .finally(() => {
         if (this.liveSteerChains.get(jobId) === next) {
           this.liveSteerChains.delete(jobId);
         }
       });
     this.liveSteerChains.set(jobId, next);
-    return next;
   }
 
   approve(asker: string, input: ApproveJobInput): { readonly job: string; readonly state: AgentJobState } {
@@ -5101,6 +5112,10 @@ export class AgentRunner {
       }
       await attachObservation(conv);
       try {
+        if (this.pendingBootstraps.get(job.id)?.stagedFiles.length) {
+          await this.stagePendingAttachments(latestJob, activeTurn.controller.signal);
+          await this.configureLiveChat(this.store.getJob(job.id) ?? latestJob, conv);
+        }
         const racePark = async <T>(work: Promise<T>): Promise<T | "parked"> =>
           Promise.race([work, activeTurn.parkedPromise.then(() => "parked" as const)]);
 
@@ -5115,7 +5130,7 @@ export class AgentRunner {
             }
             const rawText = typeof payload?.text === "string" ? payload.text.trim() : "";
             if (!rawText) continue;
-            const parsed = parseFollowupInput(rawText);
+            const parsed = parseFollowupInput(rawText, payload?.whenBusy);
             if (!parsed.text) continue;
             await conv.submit({ type: "input", content: parsed.text, whenBusy: parsed.whenBusy }, ctx);
             maxSubmitted = Math.max(maxSubmitted, ev.seq);
