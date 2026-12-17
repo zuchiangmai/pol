@@ -6,6 +6,7 @@ import { type Item, record } from "../record.ts";
 import { type Infer, s } from "../schema.ts";
 import {
   ARCHIVE_TEXT_LIMIT,
+  ArchiveCatalog,
   ArchiveChannels,
   ArchiveCredits,
   type ArchivePublication,
@@ -17,6 +18,7 @@ import {
   archiveFromHeld,
   archiveItems,
   CollectionChange,
+  catalogCredits,
   DeckArticles,
   DeckFlips,
   type DeckMaterial,
@@ -236,7 +238,9 @@ const ArcConnectBody = s.object({
 });
 const ArcConnects = record("arc/connect", ArcConnectBody);
 
+const catalogTags = (catalog?: ArchiveCatalog) => catalog?.keywords ?? catalog?.entries.flatMap((e) => e.keywords) ?? [];
 const ArcEditBody = s.object({
+  catalog: s.optional(ArchiveCatalog),
   collection: s.optional(CollectionChange),
   title: s.optional(s.string(120)),
   body: s.optional(s.string(ARCHIVE_TEXT_LIMIT)),
@@ -245,6 +249,7 @@ const ArcEditBody = s.object({
 });
 type ArcEditVal = Infer<typeof ArcEditBody>;
 interface ItemEdit {
+  readonly catalog?: ArchiveCatalog;
   readonly title?: string;
   readonly body?: string;
   readonly desc?: string;
@@ -1141,6 +1146,7 @@ export function archiveMaterialsUnit(
             let title: string | undefined;
             let body: string | undefined;
             let desc: string | undefined;
+            let catalog: ArchiveCatalog | undefined;
             for (const e of list) {
               const own = e.by === owner;
               if (!own && (!allowCoordinator || !coordinators.has(e.by))) continue;
@@ -1148,11 +1154,13 @@ export function archiveMaterialsUnit(
               if (!own) continue;
               if (e.body.body !== undefined) body = e.body.body;
               if (e.body.desc !== undefined) desc = e.body.desc;
+              if (e.body.catalog && (!publicOnly || !e.pending)) catalog = e.body.catalog;
             }
             return {
               ...(title !== undefined ? { title } : {}),
               ...(body !== undefined ? { body } : {}),
               ...(desc !== undefined ? { desc } : {}),
+              ...(catalog ? { catalog } : {}),
             };
           };
           const cityChannels = new Map(
@@ -1192,23 +1200,38 @@ export function archiveMaterialsUnit(
             source: MaterialSource,
             options: {
               readonly event?: string | undefined;
+              readonly kind?: string | undefined;
               readonly from?: readonly string[] | undefined;
               readonly blockRef?: string;
               readonly companion?: Item<unknown> | undefined;
             },
+            catalog?: ArchiveCatalog,
           ): Pick<ArchiveMaterialItem, "origin" | "sourceEvent" | "from" | "creator" | "creditText"> => {
             const blockRef = options.blockRef ?? ref(item.by, item.key);
             const original = options.companion ?? item;
+            const originalCredits = catalogCredits(archiveCreditsOf(original.body), catalog);
+            const sourceEvent = options.event && mergedV02.here(options.event);
+            const event = sourceEvent && calByRef.get(sourceEvent);
+            const direct = type === FileMaterials.type || (type === Materials.type && options.kind !== "audio");
+            const hosts =
+              source === "archive" &&
+              direct &&
+              event &&
+              event.standing === "on" &&
+              eventAllows(event, item.by) &&
+              !connectMap.get(`${event.ref}|${blockRef}`)?.off
+                ? (event.hosts ?? [event.host])
+                : undefined;
             const update = original.archived
               ? undefined
               : corrections(
                   blockRef,
                   (by) => by === item.by || (coordinators.has(by) && (type === Reels.type || managed(item.by, blockRef, options.event))),
+                  undefined,
+                  { original: originalCredits, hosts },
                 );
-            const credits = update?.credits ?? archiveCreditsOf(original.body);
+            const credits = update?.credits ?? originalCredits;
             if (source === "private") return credits;
-            const sourceEvent = options.event && mergedV02.here(options.event);
-            const event = sourceEvent && calByRef.get(sourceEvent);
             const from = options.from?.map(mergedV02.here);
             return {
               ...credits,
@@ -1423,13 +1446,13 @@ export function archiveMaterialsUnit(
             const ed = editOf([itemRef], f.by, f.archived !== true);
             const title = (ed.title ?? f.body.title).trim();
             const about = (ed.body ?? f.body.about ?? "").trim();
-            const ctxInfo = resolveContext(itemRef, f.body.event);
+            const ctxInfo = resolveContext(itemRef, f.body.event, catalogTags(ed.catalog));
             const isImg = f.body.kind === "image";
             const isVid = f.body.kind === "video";
             const cid = isImg || isVid ? f.body.file.cid : f.body.cover?.cid;
             const mime = isImg || isVid ? f.body.file.type : f.body.cover?.type;
             const auth = resolveAuthor(f.by, itemRef, f.body.sharer);
-            const fileIdentity = identity(f, FileMaterials.type, "archive", f.body);
+            const fileIdentity = identity(f, FileMaterials.type, "archive", f.body, ed.catalog);
             const approvedPhoto =
               isImg &&
               !f.archived &&
@@ -1617,10 +1640,10 @@ export function archiveMaterialsUnit(
             if (publicCompanions.has(itemRef)) continue;
             const ed = editOf([itemRef], item.by, item.archived !== true);
             const title = (ed.title ?? item.body.title).trim();
-            const ctxInfo = resolveContext(itemRef, item.body.event, item.body.tags);
+            const ctxInfo = resolveContext(itemRef, item.body.event, [...(item.body.tags ?? []), ...catalogTags(ed.catalog)]);
             const auth = {
               ...resolveAuthor(item.by, itemRef, item.body.sharer),
-              ...identity(item, Materials.type, "archive", item.body),
+              ...identity(item, Materials.type, "archive", item.body, ed.catalog),
             };
 
             if (item.body.kind === "link") {

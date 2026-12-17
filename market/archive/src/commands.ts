@@ -62,6 +62,8 @@ interface ArchiveDeckAudioPartInput {
   readonly lv?: string;
 }
 
+const creatorTerms = (b: CreatorCredits) => b.creator?.flatMap((c) => [c.name ?? "", c.roleName ?? ""]) ?? [];
+
 interface ArchiveDeckInput extends CreatorCredits {
   readonly from?: readonly string[];
   readonly title: string;
@@ -516,7 +518,10 @@ function matchingBlocks(snap: Archive, args: Infer<typeof indexArgs>) {
     if (articleCreator && ![...(b.articleCredits?.values() ?? [])].some((article) => creatorMatches(article.creator, articleCreator, snap)))
       return false;
     return (
-      !needle || [b.title, b.body, b.url, b.desc, b.site, ...catalogFields(b.catalog)].some((text) => text.toLowerCase().includes(needle))
+      !needle ||
+      [b.title, b.body, b.url, b.desc, b.site, ...creatorTerms(b), ...catalogFields(b.catalog)].some((text) =>
+        text.toLowerCase().includes(needle),
+      )
     );
   });
   return { items, channelId: chan?.id };
@@ -566,8 +571,12 @@ function indexPage(snap: Archive, args: Infer<typeof indexArgs>) {
     const { id, ref, kind, title, by, at, state, pending } = b;
     const q = args.query?.trim().toLowerCase();
     const summary =
-      (q ? b.catalog?.entries.find((e) => [e.title, e.summary, ...e.keywords].some((x) => x.toLowerCase().includes(q))) : undefined)
-        ?.summary ??
+      (q
+        ? b.catalog?.entries.find((e) =>
+            [e.title, e.summary, ...(b.catalog?.keywords ?? e.keywords)].some((x) => x.toLowerCase().includes(q)),
+          )
+        : undefined
+      )?.summary ??
       b.catalog?.entries[0]?.summary ??
       b.site;
     const item = {
@@ -1040,7 +1049,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             const code = codes.get(b.id) ?? shortCodeOfId(b.id, codes);
             const firstChanId = b.in[0]?.chan;
             const firstChan = firstChanId ? view.chans.get(firstChanId) : undefined;
-            const descriptions = [b.body, b.desc, ...catalogFields(b.catalog)];
+            const descriptions = [b.body, b.desc, ...creatorTerms(b), ...catalogFields(b.catalog)];
             const fields = [b.title, ...descriptions, b.site, firstChan?.title ?? ""];
             if (fields.some((f) => f.toLowerCase().includes(needle))) {
               const snippetSrc = descriptions.find((f) => f.toLowerCase().includes(needle)) ?? "";
@@ -1290,12 +1299,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         desc: s.optional(s.doc(s.string(400), "Optional link description")),
         site: s.optional(s.doc(s.string(80), "Optional link site name")),
         tr: s.optional(s.doc(s.string(1000), "Optional translated summary")),
-        tidy: s.optional(
-          s.doc(
-            TidyInput,
-            "Automatically catalog a public file or link using its visible text, keeping a manually supplied title when requested",
-          ),
-        ),
+        tidy: s.optional(s.doc(TidyInput, "Catalog a public document, note, link or image, preserving manual titles and credits")),
         bytes: s.optional(
           s.doc(
             s.bytes(MAX_FILE_BYTES),
@@ -1661,13 +1665,14 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         }),
     }),
     edit: cmd({
-      doc: "Edit a block's title, body, or sharer, or a channel's title, about text, or status.",
+      doc: "Edit a block's title, body, keywords, or sharer, or a channel's title, about text, or status.",
       effect: "write",
       args: s.object({
         kind: s.doc(s.oneOf("b", "c"), "Target kind: 'b' for block, 'c' for channel"),
         id: s.doc(s.text(256), "Target ID, ref, short code, or slug"),
-        key: s.doc(s.oneOf("title", "body", "about", "status", "sharer"), "Field to update"),
+        key: s.doc(s.oneOf("title", "body", "about", "status", "sharer", "keywords"), "Field to update"),
         value: s.optional(s.doc(s.string(ARCHIVE_TEXT_LIMIT), "New string value for title, body, about, or status")),
+        keywords: s.optional(s.doc(s.array(s.text(60), 8), "Replace search keywords in all languages. An empty list clears them.")),
         sharerBy: s.optional(s.doc(s.string(128), "Resident sharer DID when key='sharer'")),
         sharerWho: s.optional(s.doc(s.string(80), "External sharer name when key='sharer'")),
         sharerUrl: s.optional(s.doc(s.string(2000), "External sharer URL when key='sharer'")),
@@ -1706,11 +1711,14 @@ export function archiveCommands(ops: ArchiveCommandOps) {
                 "Pass --value open or --value closed and retry archive.edit.",
               );
             }
+          } else if (args.key === "keywords") {
+            if (!args.keywords || !snap.blocks.get(resolvedId)?.catalog)
+              return invalid("keywords", "Choose an item with a catalog.", "Pass a list of up to eight keywords.");
           } else if (args.key !== "title" && args.key !== "body" && args.key !== "sharer") {
             return invalid(
               "key",
-              "Blocks only support editing title, body, or sharer.",
-              "Pass --key title, body, or sharer and retry archive.edit.",
+              "Blocks only support editing title, body, keywords, or sharer.",
+              "Pass --key title, body, keywords, or sharer and retry archive.edit.",
             );
           }
           const payload =
@@ -1723,7 +1731,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
                     ...(args.sharerUrl !== undefined ? { url: args.sharerUrl } : {}),
                   })
               : (args.value ?? "");
-          await ops.edit(args.kind, resolvedId, args.key, payload);
+          await ops.edit(args.kind, resolvedId, args.key, args.key === "keywords" ? args.keywords : payload);
           return {
             ok: true,
             data: { kind: args.kind, id: resolvedId, key: args.key },

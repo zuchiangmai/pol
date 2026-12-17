@@ -1,22 +1,20 @@
-import { lang } from "@pol/locale/words";
+import { resolvedCreators } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { Layers } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { catalogEntry } from "../catalog.ts";
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block, Chan } from "../model.ts";
 import { KindIcon, kindName, kindsName, nameOf, PlayIcon, Wave } from "./home.tsx";
 import { linkParts } from "./lib/link.ts";
 import { type Near, nearWatch } from "./lib/near.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf } from "./lib/routes.ts";
-import { whoOf } from "./lib/shelf.ts";
 import { clock as lengthOf } from "./lib/tape.ts";
 import type { WallCell, WallCount, WallView } from "./lib/wall.ts";
 import { ReportWallFace } from "./live-report.tsx";
 import { ago, Pic } from "./parts.tsx";
 import { docLabel } from "./sections.tsx";
 import { type SortSay, useSort } from "./sort.ts";
-import type { ArchiveProps, T } from "./store.ts";
+import type { ArchiveProps, Names, T } from "./store.ts";
 
 type UseFile = ArchiveProps["useFile"];
 type Pick = ((id: string, range: boolean) => void) | undefined;
@@ -213,6 +211,8 @@ export function Face({
 
 function Cell({
   w,
+  names,
+  openCreator,
   chanCodes,
   blockCodes,
   cell,
@@ -228,6 +228,8 @@ function Cell({
   t,
 }: {
   readonly w: Archive;
+  readonly names: Names;
+  readonly openCreator: (did: string | undefined, label: string) => void;
   readonly chanCodes: ReadonlyMap<string, string>;
   readonly blockCodes: ReadonlyMap<string, string>;
   readonly cell: WallCell;
@@ -266,24 +268,44 @@ function Cell({
   };
   const marks = b.private || b.state === "hide" || b.waiting;
   const cls = `ar-wc${lifted ? " lifted" : ""} k-${cell.kind}${cell.wide ? " wide" : ""}${picking ? " picking" : ""}${picking || begin ? " can" : ""}${on ? " on" : ""}${b.state === "hide" || b.waiting ? " hid" : ""}${marks ? " marked" : ""}`;
-  const by = [whoOf(b, w), ago(b.at)].filter(Boolean).join(" · ");
+  const creators = resolvedCreators(b.creator, w);
+  const linked = !picking && creators.length > 0;
+  const byline = (
+    <span className="ar-wc-h">
+      <span className="ar-wc-by">
+        {creators.length
+          ? creators.map((p, i) => {
+              const did = p.did;
+              const label = p.name ?? (did ? names.of(did) || did : "");
+              return (
+                <Fragment key={JSON.stringify(p)}>
+                  {i ? t(", ", { $ctx: "Separator between several names in a list" }) : ""}
+                  {linked ? (
+                    <button type="button" onClick={() => openCreator(did, label)}>
+                      {label}
+                    </button>
+                  ) : (
+                    label
+                  )}
+                </Fragment>
+              );
+            })
+          : ago(b.at)}
+      </span>
+      <Unsent pending={!!b.pending} />
+    </span>
+  );
   const tags = b.in.flatMap((x) => {
     const e = x.chan === c?.id ? undefined : w.chans.get(x.chan);
     return e?.kind === "event" ? [e] : [];
   });
   const name = nameOf(b, c, t);
-  const entry = catalogEntry(b.catalog, lang());
   const inner = (
     <>
       <Face cell={cell} c={c} tapes={tapes} reports={reports} useFile={useFile} near={near} t={t} />
       <span className="ar-wc-cap">
         {cell.kind === "text" ? null : <b className="ar-wc-t">{name}</b>}
         {cell.kind === "transcript" || cell.kind === "questions" ? <span className="ar-wc-summary">{kindName(cell.kind, t)}</span> : null}
-        {entry ? (
-          <span className="ar-wc-summary" lang={entry.lang} dir="auto">
-            {entry.summary}
-          </span>
-        ) : null}
         {tags.length ? (
           <span className="ar-wc-evs">
             {tags.map((x) => (
@@ -293,10 +315,7 @@ function Cell({
             ))}
           </span>
         ) : null}
-        <span className="ar-wc-h">
-          <span className="ar-wc-by">{by}</span>
-          <Unsent pending={!!b.pending} />
-        </span>
+        {linked ? null : byline}
       </span>
       {marks ? (
         <span className="ar-wc-marks">
@@ -353,6 +372,7 @@ function Cell({
           {RING}
         </button>
       ) : null}
+      {linked ? byline : null}
     </div>
   );
 }
@@ -370,6 +390,8 @@ const said = (say: SortSay | null, name: (id: string) => string, t: T): string =
 
 export function Wall({
   w,
+  names,
+  openCreator,
   cells,
   c,
   tapes,
@@ -382,6 +404,8 @@ export function Wall({
   t,
 }: {
   readonly w: Archive;
+  readonly names: Names;
+  readonly openCreator: (did: string | undefined, label: string) => void;
   readonly cells: readonly WallCell[];
   readonly c?: Chan;
   readonly tapes: Archive["tapes"];
@@ -416,6 +440,8 @@ export function Wall({
           <Cell
             key={cell.b.id}
             w={w}
+            names={names}
+            openCreator={openCreator}
             chanCodes={chanCodes}
             blockCodes={blockCodes}
             cell={cell}

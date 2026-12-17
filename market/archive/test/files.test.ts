@@ -1,3 +1,4 @@
+import { archiveCreatorKey, archiveMaterialsUnit, checkUnit } from "@pol/app-kit";
 import { type FakeService, failure, start } from "@pol/app-kit/testing";
 import { blobRef } from "@pol/zu";
 import { expect, test, vi } from "vitest";
@@ -828,4 +829,249 @@ test.each(["busy", "waiting"] as const)("a full buffer of %s items still lets th
     gate.release();
     device.dispose();
   }
+});
+
+const creditReply = () => ({
+  ...catalogReply(),
+  text: JSON.stringify({
+    entries: descriptions,
+    byline: [
+      { name: "Pine Studio", role: "Written by", evidence: "Written by Pine Studio", did: HOST },
+      { name: "Echo", role: "编辑", evidence: "编辑：Echo" },
+      { name: "Nobody", role: "作者", evidence: "作者：Nobody" },
+    ],
+  }),
+});
+const sourceText = "Sleep Regularity\nWritten by Pine Studio\n编辑：Echo\n讨论睡眠。";
+test("public files get verified credits and searchable tags from one catalog call, with corrections shared across projections", async () => {
+  const ai = vi.fn(async () => creditReply());
+  const { api, read, device, world } = open({ services: { ai } });
+  await read();
+  const added = await api.commands.addItem.run({ ...upload, tidy: { lang: "en", text: sourceText, keepTitle: true } });
+  if (!added.ok) throw new Error(added.error.code);
+  const id = added.data.id;
+  const item = () => world().blocks.get(id);
+  const materials = async () =>
+    checkUnit(archiveMaterialsUnit(CITY), await device.ctx.store.query({ to: CITY })).resolve(device.ctx.city.now()).archiveMaterials;
+  const creator = [
+    { name: "Pine Studio", roleName: "Writing" },
+    { name: "Echo", roleName: "编辑" },
+  ];
+  await vi.waitFor(() => expect(item()?.creator).toEqual(creator));
+  expect(ai).toHaveBeenCalledTimes(1);
+  expect(item()?.by).toBe(ADA);
+  expect((await materials())[0]).toMatchObject({ creator, tags: expect.arrayContaining(["生物钟"]) });
+  for (const query of ["Pine Studio", "编辑", "生物钟"]) {
+    expect(await api.commands.search.run({ query })).toMatchObject({ ok: true, data: { items: [{ id }] } });
+  }
+  const edit = (keywords: string[]) => api.commands.edit.run({ kind: "b", id, key: "keywords", keywords });
+  device.as(HOST);
+  await read();
+  expect((await edit(["wrong"])).ok).toBe(false);
+  device.as(ADA);
+  await read();
+  expect((await edit(["rest", "rest"])).ok).toBe(true);
+  expect(item()?.catalog?.keywords).toEqual(["rest"]);
+  expect((await materials())[0]?.tags).toContain("rest");
+  expect((await materials())[0]?.tags).not.toContain("生物钟");
+  expect(await api.commands.search.run({ query: "生物钟" })).toMatchObject({ ok: true, data: { items: [] } });
+  expect((await edit([])).ok).toBe(true);
+  expect((await api.commands.setCredits.run({ id, clear: true })).ok).toBe(true);
+  expect(item()?.creator).toBeUndefined();
+  expect(item()?.catalog?.byline).toBeUndefined();
+  expect((await materials())[0]?.creator).toBeUndefined();
+  expect((await materials())[0]?.tags).not.toContain("rest");
+  expect(await api.commands.search.run({ query: "Pine Studio" })).toMatchObject({ ok: true, data: { items: [] } });
+  device.dispose();
+});
+test("manual credits take priority over an in-flight catalog suggestion", async () => {
+  const gate = gateOf();
+  const ai = vi.fn(async () => {
+    await gate.wait;
+    return creditReply();
+  });
+  const { api, read, device, world } = open({ services: { ai } });
+  await read();
+  const args = { channel: EVENT, kind: "text", body: sourceText, tidy: { lang: "en", keepTitle: true } } as const;
+  const added = await api.commands.addItem.run({ ...args, title: "Note" });
+  if (!added.ok) throw new Error(added.error.code);
+  const id = added.data.id;
+  await vi.waitFor(() => expect(ai).toHaveBeenCalled());
+  const creator = [{ name: "Other" }];
+  expect((await api.commands.setCredits.run({ id, creator })).ok).toBe(true);
+  gate.release();
+  await vi.waitFor(() => expect(world().blocks.get(id)?.catalog?.entries).toEqual(descriptions));
+  expect(world().blocks.get(id)?.creator).toEqual(creator);
+  expect(world().blocks.get(id)?.catalog?.byline).toBeUndefined();
+  device.dispose();
+});
+test("cataloging a photo uses only local metadata, and ignores private notes and images", async () => {
+  const ai = vi.fn(async () => creditReply());
+  const { api, read, device, world } = open({ services: { ai } });
+  await read();
+  const image = {
+    channel: EVENT,
+    kind: "image",
+    picture: { bytes: PNG, type: "image/png", w: 1, h: 1 },
+    tidy: { lang: "en", photo: { names: ["Fern", "Fern"], keywords: ["forest"] } },
+  } as const;
+  const added = await api.commands.addItem.run(image);
+  if (!added.ok) throw new Error(added.error.code);
+  await vi.waitFor(() => expect(world().blocks.get(added.data.id)?.creator).toEqual([{ name: "Fern", roleName: "摄影" }]));
+  expect(world().blocks.get(added.data.id)?.catalog?.keywords).toEqual(["forest"]);
+  for (const args of [image, { channel: EVENT, kind: "text", body: sourceText, tidy: { lang: "en" } } as const]) {
+    const priv = await api.commands.addItem.run({ ...args, private: true });
+    if (!priv.ok) throw new Error(priv.error.code);
+    expect(world().blocks.get(priv.data.id)?.catalog).toBeUndefined();
+  }
+  await device.settle();
+  expect(await jobs(device)).toHaveLength(0);
+  expect(ai).not.toHaveBeenCalled();
+  device.dispose();
+});
+
+test("offline note bylines appear only after sync and never replace a manual byline", async () => {
+  const ai = vi.fn(async () => creditReply());
+  const { api, read, device, world } = open({ services: { ai } });
+  await read();
+  device.online(false);
+  const note = { channel: EVENT, kind: "text", title: "Note", body: sourceText, tidy: { lang: "en", keepTitle: true } } as const;
+  const a = await api.commands.addItem.run(note);
+  device.tick(5);
+  const b = await api.commands.addItem.run({ ...note, title: "Another note", creator: [{ name: "Manual" }] });
+  if (!a.ok || !b.ok) throw new Error("Upload failed");
+  await device.settle();
+  expect(await jobs(device)).toHaveLength(2);
+  expect(ai).not.toHaveBeenCalled();
+  device.online(true);
+  await vi.waitFor(() => expect(world().blocks.get(b.data.id)?.catalog?.entries).toEqual(descriptions));
+  expect(world().blocks.get(a.data.id)?.creator?.[0]).toEqual({ name: "Pine Studio", roleName: "Writing" });
+  expect(world().blocks.get(b.data.id)?.creator).toEqual([{ name: "Manual" }]);
+  expect(world().blocks.get(b.data.id)?.catalog?.byline).toBeUndefined();
+  device.dispose();
+});
+
+test("late credits and tags are discarded when the note changes", async () => {
+  const gate = gateOf();
+  const ai = vi.fn(async () => {
+    await gate.wait;
+    return creditReply();
+  });
+  const { api, read, device, world } = open({ services: { ai } });
+  await read();
+  const a = await api.commands.addItem.run({ channel: EVENT, kind: "text", title: "Note", body: sourceText, tidy: { lang: "en" } });
+  if (!a.ok) throw new Error(a.error.code);
+  await vi.waitFor(() => expect(ai).toHaveBeenCalled());
+  await api.edit("b", a.data.id, "body", "Edited note");
+  gate.release();
+  await vi.waitFor(async () => expect(await jobs(device)).toHaveLength(0));
+  const note = world().blocks.get(a.data.id);
+  expect(note?.body).toBe("Edited note");
+  expect(note?.creator).toBeUndefined();
+  expect(note?.catalog).toBeUndefined();
+  device.dispose();
+});
+
+const cohost = "did:zu:cohost";
+const photo = {
+  kind: "image",
+  title: "Community gathering",
+  picture: { bytes: PNG, type: "image/png", w: 4, h: 3 },
+  tidy: { lang: "en" },
+} as const;
+const photographer = [{ name: "River Studio", roleName: "Photography" }];
+
+test.each([HOST, cohost, COORD])("a photo without evidence stays unsigned until %s adds the photographer", async (who) => {
+  const { api, device, read, world } = open();
+  device.seed(HOST, { type: "ev/hosts", key: HOST + "~e1", to: CITY, at: now - 90000000, body: { hosts: [HOST, cohost] } });
+  await read();
+  const result = await api.commands.addItem.run({ ...photo, channel: EVENT });
+  if (!result.ok) throw new Error(result.error.code);
+  const { id } = result.data;
+  const published = async () =>
+    checkUnit(archiveMaterialsUnit(CITY), await device.ctx.store.query({ to: CITY })).resolve(device.ctx.city.now()).archiveMaterials[0];
+  const block = () => world().blocks.get(id);
+  await device.settle();
+  expect(block()?.creator).toBeUndefined();
+  expect((await published())?.creator).toBeUndefined();
+  expect(device.records("arc/sharer")).toHaveLength(0);
+  expect(device.calls.some((c) => c.call === "chat")).toBe(false);
+  device.as(who, who === COORD ? ["coordinator"] : []);
+  await read();
+  if (who !== COORD) {
+    expect(block()?.may.share).toBe(false);
+    expect(block()?.may.addCreator).toBe(true);
+    expect((await api.commands.edit.run({ id, kind: "b", key: "sharer", sharerWho: "Extra" })).ok).toBe(false);
+    expect((await api.commands.setCredits.run({ id, clear: true })).ok).toBe(false);
+  }
+  device.online(false);
+  expect((await api.commands.setCredits.run({ id, creator: photographer })).ok).toBe(true);
+  expect(block()?.creator).toEqual(photographer);
+  expect(block()?.by).toBe(ADA);
+  await read();
+  expect((await published())?.creator).toEqual(photographer);
+  if (who !== COORD) {
+    expect((await api.commands.setCredits.run({ id, creator: [{ name: "Other" }] })).ok).toBe(false);
+    expect((await api.commands.setCredits.run({ id, clear: true })).ok).toBe(false);
+  }
+  device.dispose();
+});
+
+test("hosting another event or adding a link to it does not grant creator rights", async () => {
+  const { api, read, device, world } = open();
+  const stranger = "did:zu:other";
+  device.seed(stranger, {
+    type: "ev/event",
+    key: "other",
+    to: CITY,
+    at: now - 99000000,
+    body: { title: "Other event", start: now - 86000000, end: now - 80000000, place: "Square", about: "" },
+  });
+  device.seed(COORD, { type: "ev/review", key: stranger + "~other", to: CITY, at: now - 98000000, body: { ok: true } });
+  await read();
+  const result = await api.commands.addItem.run({ ...photo, channel: EVENT });
+  if (!result.ok) throw new Error(result.error.code);
+  const { id } = result.data;
+  const block = () => world().blocks.get(id);
+  const source = block()?.ref;
+  if (!source) throw new Error("Missing source");
+  device.seed(stranger, { type: "arc/connect", key: "cross", to: CITY, at: now + 1, body: { chan: stranger + "~other", to: source } });
+  device.as(stranger);
+  await read();
+  expect(block()?.in.some((c) => c.chan === idOf(stranger + "~other"))).toBe(true);
+  expect(block()?.may.addCreator).toBeFalsy();
+  expect((await api.commands.setCredits.run({ id, creator: photographer })).ok).toBe(false);
+  device.seed(stranger, {
+    type: "arc/sharer",
+    key: archiveCreatorKey(source),
+    to: CITY,
+    at: now + 2,
+    body: { credits: { creator: photographer } },
+  });
+  await read();
+  expect(block()?.creator).toBeUndefined();
+  const m = checkUnit(archiveMaterialsUnit(CITY), await device.ctx.store.query({ to: CITY })).resolve(
+    device.ctx.city.now(),
+  ).archiveMaterials;
+  expect(m[0]?.creator).toBeUndefined();
+  device.dispose();
+});
+
+test("hosts cannot reassign an existing photographer or add credits to private photos", async () => {
+  const { api, read, world, device } = open();
+  await read();
+  const named = await api.commands.addItem.run({ ...photo, channel: EVENT, creator: photographer });
+  device.tick(2);
+  const personal = await api.commands.addItem.run({ ...photo, channel: EVENT, private: true });
+  if (!named.ok || !personal.ok) throw new Error("Upload failed");
+  device.as(HOST);
+  await read();
+  for (const {
+    data: { id },
+  } of [named, personal]) {
+    expect(world().blocks.get(id)?.may.addCreator).toBeFalsy();
+    expect((await api.commands.setCredits.run({ id, creator: [{ name: "Someone" }] })).ok).toBe(false);
+  }
+  expect(world().blocks.get(named.data.id)?.creator).toEqual(photographer);
+  device.dispose();
 });

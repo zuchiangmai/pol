@@ -6,6 +6,8 @@
   min-height: 32px; border-radius: var(--ui-radius-md); background: var(--ui-soft); color: var(--ui-ink); font-size: var(--ui-text-sm);
 }
 .ui-credit-name > span { overflow-wrap: anywhere; }
+.ui-credit-name .ui-field { width: 8em; min-width: 5em; padding-block: var(--ui-space-1); }
+.ui-credit-name .ui-field-box { min-height: 32px; padding: var(--ui-space-1) var(--ui-space-2); border-radius: var(--ui-radius-sm); font: inherit; }
 .ui-credit-name button {
   flex: none; display: grid; place-items: center; width: 28px; height: 32px; background: transparent; color: var(--ui-muted);
   border: 0; padding: 0; cursor: pointer; border-radius: var(--ui-radius-sm);

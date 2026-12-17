@@ -4,6 +4,7 @@ import { Plus, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "./button.tsx";
 import { Combobox, type ComboboxGroup } from "./combobox.tsx";
+import { Input } from "./input.tsx";
 import { Textarea } from "./textarea.tsx";
 import "./creator-editor.css";
 
@@ -15,9 +16,10 @@ export interface CreatorEditorProps {
   readonly onChange: (credits: CreatorCredits) => void;
   readonly people: readonly Person[];
   readonly disabled?: boolean;
+  readonly editRoles?: boolean;
 }
 
-export function CreatorEditor({ value, onChange, people, disabled }: CreatorEditorProps) {
+export function CreatorEditor({ value, onChange, people, disabled, editRoles }: CreatorEditorProps) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState(false);
   const [query, setQuery] = useState("");
@@ -44,6 +46,16 @@ export function CreatorEditor({ value, onChange, people, disabled }: CreatorEdit
   const save = (next: readonly Creator[], creditText = value.creditText) =>
     onChange({ ...(next.length ? { creator: next } : {}), ...(creditText?.trim() ? { creditText } : {}) });
 
+  function setRole(index: number, roleName: string) {
+    save(
+      creators.map((person, i) => {
+        if (index !== i) return person;
+        const { roleName: _, ...rest } = person;
+        return roleName.trim() ? { ...rest, roleName } : rest;
+      }),
+    );
+  }
+
   function pick(id: string) {
     const person = options.get(id);
     if (disabled || creators.length >= MAX_CREATORS) return;
@@ -63,14 +75,24 @@ export function CreatorEditor({ value, onChange, people, disabled }: CreatorEdit
         {creators.map((p, i) => {
           const name = p.name ?? (p.did ? options.get(p.did)?.name || p.did : "");
           return (
-            <span className="ui-credit-name" key={JSON.stringify(p)}>
+            <div className="ui-credit-name" key={JSON.stringify([i, p.did, p.name, p.type, p.url])}>
               <span>{name}</span>
+              {editRoles && (
+                <Input
+                  aria-label={t("Role for {name}", { name })}
+                  placeholder={t("Role")}
+                  value={p.roleName ?? ""}
+                  maxLength={160}
+                  disabled={disabled}
+                  onChange={(e) => setRole(i, e.target.value)}
+                />
+              )}
               {!disabled && (
                 <button type="button" aria-label={t("Remove {name}", { name })} onClick={() => save(creators.filter((_, at) => i !== at))}>
                   <X aria-hidden="true" size={14} />
                 </button>
               )}
-            </span>
+            </div>
           );
         })}
         {!disabled && creators.length < MAX_CREATORS && (

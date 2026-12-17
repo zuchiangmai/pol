@@ -192,7 +192,8 @@ export function searchItems(pool: readonly Doc[], q: string): ItemHit[] {
   for (const d of pool) {
     const b = d.block;
     const hits = find(d.name, k);
-    const descriptions = [b.body, b.desc, ...catalogFields(b.catalog)];
+    const credits = b.creator?.flatMap((p) => [p.name ?? "", p.roleName ?? ""]) ?? [];
+    const descriptions = [b.body, b.desc, ...credits, ...catalogFields(b.catalog)];
     const match = hits.length ? undefined : descriptions.find((text) => find(text, k).length);
     if (!hits.length && !match && ![b.title, b.site, d.chan.title].some((x) => find(x, k).length)) continue;
     out.push({ ...d, hits, snip: match ? snippet(match, k) : null });

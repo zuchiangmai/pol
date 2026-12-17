@@ -98,8 +98,13 @@
 .ar-catalog-head select { min-width: 0; max-width: 55%; padding: 3px 0; border: none; background: transparent; color: var(--ui-accent); font: inherit; font-size: 13px; cursor: pointer; }
 .ar-catalog strong { font-size: 16px; line-height: 1.4; }
 .ar-catalog p { margin: 4px 0 10px; font-size: 15px; line-height: 1.55; }
-.ar-catalog ul { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
-.ar-catalog li { max-width: 100%; border-radius: 5px; background: var(--ui-soft); color: var(--ui-soft-ink); padding: 3px 7px; font-size: 12px; line-height: 1.4; }
+.ar-catalog-tags { display: flex; align-items: flex-start; gap: 4px; }
+.ar-catalog-edit { display: grid; gap: 8px; }
+.ar-catalog ul { min-width: 0; display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.ar-catalog li { max-width: 100%; font-size: 12px; line-height: 1.4; }
+.ar-catalog li button { display: block; max-width: 100%; padding: 4px 8px; border: 0; border-radius: 5px; background: var(--ui-soft); color: var(--ui-soft-ink); cursor: pointer; font: inherit; overflow-wrap: anywhere; }
+.ar-catalog li button:hover { background: var(--ui-hover); color: var(--ui-ink); }
+.ar-catalog li button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 .ar-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 18px; }
 
 .ar-btns .ar-bmore { margin-left: auto; padding: 0; aspect-ratio: 1; }
@@ -121,7 +126,6 @@
 .ar-credit-note { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ar-ms-text .ar-credits { margin-block: 0 1em; }
 .ar-sharer-n { min-width: 0; overflow-wrap: anywhere; text-align: start; }
-.ar-sharer-none { color: var(--muted); }
 .ar-sharer-v { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 100%; white-space: normal; }
 .ar-kv .ar-sharer-v { justify-content: flex-end; }
 .ar-sharer-e { display: inline-flex; align-items: center; gap: 3px; flex: none; height: 24px; margin: 0; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
@@ -641,6 +645,9 @@ mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--
 .ar-wc-t { display: block; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ar-wc-summary { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin: 3px 0 5px; color: var(--ui-soft-ink); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 .ar-wc-h { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--ui-muted); }
+.ar-wc > .ar-wc-h { padding-inline: 2px; }
+.ar-wc-by button { max-width: 100%; min-height: 24px; padding: 0; overflow: hidden; border: 0; background: none; color: inherit; font: inherit; vertical-align: middle; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+.ar-wc-by button:hover, .ar-wc-by button:focus-visible { color: var(--ui-ink); text-decoration: underline; }
 .ar-wc-by { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .ar-pick { position: relative; display: flex; flex-direction: column; min-width: 0; width: 100%; color: inherit; text-decoration: none; font: inherit; text-align: left; }

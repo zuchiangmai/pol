@@ -28,7 +28,10 @@ export function TidyFooter({
   readonly t: T;
 }): ReactNode {
   return (
-    <span className="aa-tidy" title={t("Send excerpts from public files and links to this city’s AI after adding them.")}>
+    <span
+      className="aa-tidy"
+      title={t("Send excerpts from public documents, notes and links to this city’s AI. Read photo credits on this device.")}
+    >
       <Switch id="aa-tidy" checked={on && !priv} disabled={priv} onCheckedChange={setOn} />
       <label htmlFor="aa-tidy">{t("Tidy Up with AI")}</label>
     </span>

@@ -4,7 +4,7 @@ import "pdfjs-dist/legacy/build/pdf.worker.mjs";
 export type PdfAsk =
   | { readonly id: number; readonly op: "open"; readonly bytes: Uint8Array }
   | { readonly id: number; readonly op: "draw"; readonly page: number; readonly width: number }
-  | { readonly id: number; readonly op: "text"; readonly page: number }
+  | { readonly id: number; readonly op: "text"; readonly page: number; readonly lines?: boolean }
   | { readonly id: number; readonly op: "cover"; readonly width: number }
   | { readonly id: number; readonly op: "jpeg"; readonly page: number; readonly width: number };
 
@@ -129,9 +129,9 @@ const serve = (port: MessagePort): void => {
       } else if (ask.op === "text") {
         const content = await (await page(ask.page)).getTextContent();
         const text = content.items
-          .map((x) => ("str" in x ? x.str : ""))
+          .map((x) => ("str" in x ? x.str + (ask.lines && x.hasEOL ? "\n" : "") : ""))
           .join(" ")
-          .replace(/\s+/g, " ")
+          .replace(ask.lines ? /[^\S\n]+/g : /\s+/g, " ")
           .trim()
           .slice(0, 20000);
         port.postMessage({ id: ask.id, kind: "text", text } satisfies PdfAnswer);

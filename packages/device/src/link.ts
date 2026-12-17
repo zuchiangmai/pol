@@ -135,6 +135,10 @@ export class LinkService extends Service {
    */
   readonly fetch: typeof fetch = (input, init) => this.carry(input, init, this.config.deadlineMs);
 
+  fetchWithDeadline(minimumMs: number): typeof fetch {
+    return (input, init) => this.carry(input, init, Math.max(this.config.deadlineMs, minimumMs));
+  }
+
   /**
    * Sends a request to the host and gives the answer when it is a success.
    * Anything else is a LinkError; a failure of the waiting kind is tried again

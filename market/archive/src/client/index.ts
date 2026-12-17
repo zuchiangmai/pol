@@ -22,6 +22,7 @@ import { bytesOf, shrink } from "./lib/image.ts";
 import { ATTACH_MAX, audioType, type Card, type IntakeItem, videoType } from "./lib/intake.ts";
 import { linkParts } from "./lib/link.ts";
 import { openingPages } from "./lib/opening-pages.ts";
+import { photoCredits } from "./lib/photo-credits.ts";
 import { type AudioUploadPart, audioPartFileName, cleanDownloadStem, encodeWav16, prepareDeckAudioParts } from "./lib/tape.ts";
 import { documentExcerpt } from "./lib/tidy.ts";
 import { readVideo } from "./lib/video.ts";
@@ -274,13 +275,14 @@ export function apply(ctx: Context): void {
       if (canFile(chanId) && presentationFile(file)) return addFile(chanId, file, priv, title, credits, tidy);
       throw new Error(!canFile(chanId) ? "Only images can be added here." : "Choose an image, video, recording, or presentation.");
     }
-    const pic = await picture(file);
+    const [pic, photo] = await Promise.all([picture(file), tidy && !priv ? photoCredits(file).catch(() => undefined) : undefined]);
     const res = await cmds.addItem({
       channel: chanId,
       kind: "image",
       title: (title.trim() || file.name.replace(/\.[^.]+$/, "")).slice(0, 60),
       name: file.name,
       picture: pic,
+      ...(tidy && photo && (photo.names.length || photo.keywords.length) ? { tidy: { ...tidy, photo } } : {}),
       ...(priv ? { private: true } : {}),
       ...credits,
     });
@@ -368,6 +370,7 @@ export function apply(ctx: Context): void {
         kind: it.kind,
         title: ((it.title || "").trim() || (s.trimStart().split("\n", 1)[0] ?? "")).slice(0, 60),
         body: s,
+        ...(tidy ? { tidy: { ...tidy, keepTitle: true } } : {}),
         ...(priv ? { private: true } : {}),
         ...credits,
       });
@@ -519,6 +522,10 @@ export function apply(ctx: Context): void {
                 ...(sh.url !== undefined ? { sharerUrl: sh.url } : {}),
               }),
       });
+      return;
+    }
+    if (key === "keywords" && Array.isArray(value)) {
+      await cmds.edit({ kind, id, key, keywords: value });
       return;
     }
     if (key === "title" || key === "body" || key === "about" || key === "status") {

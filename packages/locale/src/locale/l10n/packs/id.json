@@ -256,7 +256,6 @@
   "29eaw86e41u": "AI belum diaktifkan di kota ini.",
   "0e7rsuvqx07": "Ringkasan AI",
   "23hq7o4h57e": "Bahasa ringkasan",
-  "0dl4thmswmb": "Setelah file dan tautan publik ditambahkan, cuplikan isinya akan dikirim ke AI kota ini.",
   "22ez43l6k25": "Terjemahkan transkrip yang telah disunting ke {lang}?",
   "0i4jysg3lt3": "Transkrip yang telah disunting akan dikirim ke AI kota ini.",
   "1g7dq3q07td": "Terjemahan dihentikan.",
@@ -265,7 +264,12 @@
   "0wp27exbnpf": "Hanya sebagian teks ini yang tersedia.",
   "0yd352r67n4": "Tempel sebagai",
   "0yasjxqgy4l": "Tautan dan teks",
-  "1d8k1wwcrye": "Teks ini terlalu panjang. Persingkat dan coba lagi."
+  "1d8k1wwcrye": "Teks ini terlalu panjang. Persingkat dan coba lagi.",
+  "0ewt2rvrsdv": "Cuplikan dokumen, catatan, dan tautan publik dikirim ke AI kota ini. Kredit foto dibaca di perangkat ini.",
+  "23holg1vapz": "Edit tag",
+  "28dbfy6734t": "Tambahkan tag",
+  "09qx8kqubng": "Satu tag per baris",
+  "1hxnni1hd40": "Gunakan hingga 8 tag, masing-masing maksimal 60 karakter."
  },
  "beam": {
   "0g6lw8imbol": "Serah terima",
@@ -4558,7 +4562,9 @@
   "1vqahwl46po": "Ditolak",
   "0r84nbfsrar": "App ini tidak memiliki halaman.",
   "17bluba36qj": "App ini tidak terpasang.",
-  "0xc3fqzc26t": "Terbitkan"
+  "0xc3fqzc26t": "Terbitkan",
+  "1a0bhhznfo4": "Peran",
+  "1b3pur5q8tp": "Peran {name}"
  },
  "pol-passport": {
   "26fzmqbvcsn": "Kota ini",

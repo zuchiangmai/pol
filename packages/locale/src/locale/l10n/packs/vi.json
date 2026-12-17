@@ -256,7 +256,6 @@
   "29eaw86e41u": "AI chưa được bật ở thành phố này.",
   "0e7rsuvqx07": "Tóm tắt bằng AI",
   "23hq7o4h57e": "Ngôn ngữ tóm tắt",
-  "0dl4thmswmb": "Sau khi thêm tệp và liên kết công khai, một số đoạn văn bản sẽ được gửi đến AI của thành phố này.",
   "22ez43l6k25": "Dịch bản ghi lời đã chỉnh sửa sang {lang}?",
   "0i4jysg3lt3": "Bản ghi lời đã chỉnh sửa sẽ được gửi đến AI của thành phố này.",
   "1g7dq3q07td": "Đã dừng dịch.",
@@ -265,7 +264,12 @@
   "0wp27exbnpf": "Hiện chỉ có một phần văn bản này.",
   "0yd352r67n4": "Dán dưới dạng",
   "0yasjxqgy4l": "Liên kết và văn bản",
-  "1d8k1wwcrye": "Văn bản quá dài. Hãy rút ngắn và thử lại."
+  "1d8k1wwcrye": "Văn bản quá dài. Hãy rút ngắn và thử lại.",
+  "0ewt2rvrsdv": "Trích đoạn từ tài liệu, ghi chú và liên kết công khai được gửi đến AI của thành phố này. Thông tin tác giả ảnh được đọc trên thiết bị này.",
+  "23holg1vapz": "Sửa thẻ",
+  "28dbfy6734t": "Thêm thẻ",
+  "09qx8kqubng": "Mỗi dòng một thẻ",
+  "1hxnni1hd40": "Dùng tối đa 8 thẻ, mỗi thẻ không quá 60 ký tự."
  },
  "beam": {
   "0g6lw8imbol": "Trao tận tay",
@@ -4558,7 +4562,9 @@
   "1vqahwl46po": "Bị từ chối",
   "0r84nbfsrar": "Ứng dụng này không có trang.",
   "17bluba36qj": "Ứng dụng này chưa được cài đặt.",
-  "0xc3fqzc26t": "Xuất bản"
+  "0xc3fqzc26t": "Xuất bản",
+  "1a0bhhznfo4": "Vai trò",
+  "1b3pur5q8tp": "Vai trò của {name}"
  },
  "pol-passport": {
   "26fzmqbvcsn": "Thành phố này",

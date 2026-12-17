@@ -1,10 +1,12 @@
 import { ARCHIVE_TEXT_LIMIT, compileManuscript, isArchiveText } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
+import { Button } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { Menu, type MenuItem } from "@pol/ui-kit/menu";
+import { Textarea } from "@pol/ui-kit/textarea";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { Check, Ellipsis, Maximize2, Minimize2 } from "lucide-react";
+import { Check, Ellipsis, Maximize2, Minimize2, Pencil } from "lucide-react";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Catalog, catalogEntry } from "../catalog.ts";
 import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
@@ -94,33 +96,121 @@ function eventsOf(w: Archive, b: Block): Chan[] {
 
 const topicsOf = (w: Archive, b: Block): Chan[] => b.in.map((x) => w.chans.get(x.chan)).filter((c): c is Chan => !!c && c.kind !== "event");
 
-function ItemSummary({ catalog, title, t }: { readonly catalog: Catalog; readonly title: string; readonly t: T }) {
+function ItemSummary({
+  catalog,
+  title,
+  t,
+  search,
+  save,
+}: {
+  readonly catalog: Catalog;
+  readonly title: string;
+  readonly t: T;
+  readonly search: (term: string) => void;
+  readonly save: ((tags: string[]) => Promise<void>) | undefined;
+}) {
   const [picked, setPicked] = useState<string>();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const entry = catalogEntry(catalog, picked ?? lang());
-  if (!entry) return null;
+  const tags = catalog.keywords ?? entry?.keywords ?? [];
+  if (!entry && !tags.length && !save) return null;
+  const submit = async () => {
+    if (!save || busy || draft === null) return;
+    const unique = new Map<string, string>();
+    for (const line of draft.split("\n")) {
+      const tag = line.trim();
+      if (tag && !unique.has(tag.toLowerCase())) unique.set(tag.toLowerCase(), tag);
+    }
+    const next = [...unique.values()];
+    if (next.length > 8 || next.some((tag) => tag.length > 60)) {
+      setError(t("Use up to 8 tags, each 60 characters or fewer."));
+      return;
+    }
+    setBusy(true);
+    try {
+      await save(next);
+      setDraft(null);
+    } catch (e) {
+      setError(said(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <section className="ar-catalog">
-      <div className="ar-catalog-head">
-        <h3>{t("AI Summary")}</h3>
-        {catalog.entries.length > 1 ? (
-          <select value={entry.lang} aria-label={t("Summary Language")} onChange={(e) => setPicked(e.target.value)}>
-            {catalog.entries.map((x) => (
-              <option key={x.lang} value={x.lang}>
-                {endonym(x.lang)}
-              </option>
-            ))}
-          </select>
-        ) : null}
-      </div>
-      <div lang={entry.lang} dir="auto">
-        {catalog.title === title && entry.title !== title ? <strong>{entry.title}</strong> : null}
-        <p>{entry.summary}</p>
-        <ul>
-          {entry.keywords.map((term) => (
-            <li key={term}>{term}</li>
-          ))}
-        </ul>
-      </div>
+      {entry ? (
+        <>
+          <div className="ar-catalog-head">
+            <h3>{t("AI Summary")}</h3>
+            {catalog.entries.length > 1 ? (
+              <select value={entry.lang} aria-label={t("Summary Language")} onChange={(e) => setPicked(e.target.value)}>
+                {catalog.entries.map((x) => (
+                  <option key={x.lang} value={x.lang}>
+                    {endonym(x.lang)}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </div>
+          <div lang={entry.lang} dir="auto">
+            {catalog.title === title && entry.title !== title ? <strong>{entry.title}</strong> : null}
+            <p>{entry.summary}</p>
+          </div>
+        </>
+      ) : null}
+      {save && draft !== null ? (
+        <div className="ar-catalog-edit">
+          <Textarea
+            label={t("One tag per line")}
+            error={error}
+            disabled={busy}
+            rows={4}
+            value={draft}
+            onChange={(e) => {
+              setError("");
+              setDraft(e.target.value);
+            }}
+          />
+          <div className="ar-sheet-acts">
+            <Button variant="primary" disabled={busy} onClick={() => void submit()}>
+              {t("Save")}
+            </Button>
+            <Button variant="ghost" disabled={busy} onClick={() => setDraft(null)}>
+              {t("Cancel")}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="ar-catalog-tags">
+          {tags.length ? (
+            <ul lang={catalog.keywords ? undefined : entry?.lang} dir="auto">
+              {tags.map((term) => (
+                <li key={term}>
+                  <button type="button" onClick={() => search(term)}>
+                    {term}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {save ? (
+            <Button
+              className="ar-sharer-e"
+              variant="ghost"
+              aria-label={t("Edit Tags")}
+              onClick={() => {
+                setError("");
+                setDraft(tags.join("\n"));
+              }}
+            >
+              <Pencil aria-hidden="true" />
+              {tags.length ? null : t("Add Tags")}
+            </Button>
+          ) : null}
+        </div>
+      )}
     </section>
   );
 }
@@ -163,7 +253,7 @@ interface BlockProps {
     | "setCredits"
     | "articleLanguage"
   > &
-    Pick<ArchiveProps, "usePanelInfo" | "useStore" | "actions" | "usePref" | "useTranslateProgress">;
+    Pick<ArchiveProps, "go" | "usePanelInfo" | "useStore" | "actions" | "usePref" | "useTranslateProgress">;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
   readonly t: T;
@@ -341,7 +431,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
       return said(x);
     }
   };
-  const editable = !closed && b.kind !== "post" && b.may.share;
+  const editable = !closed && b.kind !== "post" && (b.may.share || b.may.addCreator);
   const creator = <MaterialCredits key={b.id} w={w} b={b} value={b} names={names} t={t} save={editable ? face.setCredits : undefined} />;
   const lp = b.kind === "link" ? linkParts(b) : null;
   const home = ctx ?? b.in.map((x) => w.chans.get(x.chan)).find((c): c is Chan => !!c);
@@ -448,7 +538,19 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
           </p>
         ) : null}
         {b.publication ? null : heading}
-        {b.catalog ? <ItemSummary key={b.id} catalog={b.catalog} title={b.title} t={t} /> : null}
+        {b.catalog ? (
+          <ItemSummary
+            key={b.id}
+            catalog={b.catalog}
+            save={mine ? (tags) => face.edit("b", b.id, "keywords", tags) : undefined}
+            title={b.title}
+            t={t}
+            search={(term) => {
+              face.actions.setQuery(term);
+              face.go("/archive");
+            }}
+          />
+        ) : null}
         {isArchiveText(b.kind) ||
         b.kind === "audio" ||
         b.kind === "post" ||

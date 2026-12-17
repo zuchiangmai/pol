@@ -8,6 +8,7 @@ import type {} from "./registration.ts";
 import type { SvcBridge } from "./services.ts";
 import { VERSION } from "./version.ts";
 
+const AI_CHAT_DEADLINE_MS = 310_000;
 const DEFAULT_RETRY_MS: readonly number[] = [2_000, 5_000, 15_000];
 
 declare module "cordis" {
@@ -135,8 +136,10 @@ export class HostLink extends Service {
     }
   }
 
-  private via(): { fetch?: typeof fetch } {
-    const f = this.config.fetch ?? this.home.get("link")?.fetch;
+  private via(minimumMs?: number): { fetch?: typeof fetch } {
+    if (this.config.fetch) return { fetch: this.config.fetch };
+    const link = this.home.get("link");
+    const f = minimumMs === undefined ? link?.fetch : link?.fetchWithDeadline(minimumMs);
     return f ? { fetch: f } : {};
   }
 
@@ -155,7 +158,7 @@ export class HostLink extends Service {
       const out = await callService(origin, name, call, input, {
         ...(city ? { to: city } : {}),
         ...(authorization ? { authorization } : {}),
-        ...this.via(),
+        ...this.via(name === "ai" && call === "chat" ? AI_CHAT_DEADLINE_MS : undefined),
       });
       if (name === "switch" && call === "set") void this.refreshWithRetry();
       return out;

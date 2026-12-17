@@ -23,6 +23,7 @@ import {
   chanHrefById,
   eventHrefOf,
   eventMatsHref,
+  personHrefOf,
   resolveArchivePerson,
   resolveBlockId,
   resolveChanId,
@@ -36,7 +37,7 @@ import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
 import { named } from "./sharer.tsx";
 import { type Ask, type SheetAsk, Sheets } from "./sheets.tsx";
 import { SetPart, SpacePage, SpaceSwitch, type SpaceTabs, whoAdds } from "./space.tsx";
-import type { ArchiveFace, ArchiveProps, Dropped, T } from "./store.ts";
+import type { ArchiveFace, ArchiveProps, Dropped, Names, T } from "./store.ts";
 import { deckSlidesOf, deckTakesOf, readSlideFile } from "./take-pick.tsx";
 import { tidyOptions } from "./tidy.tsx";
 import { Looks, Wall } from "./wall.tsx";
@@ -198,6 +199,16 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     if (e) go(eventMatsHref(w, e, chanCodes));
     else if (byEvent) go("/archive");
   };
+  const openCreator = (did: string | undefined, label: string): void => {
+    if (!did) {
+      actions.setQuery(label);
+      go("/archive");
+      return;
+    }
+    actions.setQuery("");
+    actions.setLook({ view: "blocks", kind: "all" });
+    go(personHrefOf(w, names, did));
+  };
   const coldSyncing = !w.read;
   const page =
     under === "c" ? (
@@ -210,6 +221,8 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
           key={`c/${underId}`}
           w={w}
           id={underId}
+          openCreator={openCreator}
+          names={names}
           ask={ask}
           setPicking={setPicking}
           minutesOk={minutesOk}
@@ -251,6 +264,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         w={w}
         loading={coldSyncing}
         who={who}
+        openCreator={openCreator}
         tabs={wide ? null : tabs}
         event={byEvent}
         pickEvent={pickEvent}
@@ -486,6 +500,8 @@ const setsOf = (w: Archive): Chan[] => [...w.chans.values()].filter((x) => x.kin
 
 function Channel({
   w,
+  openCreator,
+  names,
   id,
   ask,
   setPicking,
@@ -500,6 +516,8 @@ function Channel({
 }: {
   readonly w: Archive;
   readonly id: string;
+  readonly names: Names;
+  readonly openCreator: (did: string | undefined, label: string) => void;
   readonly ask: Ask;
   readonly setPicking: (on: boolean) => void;
   readonly minutesOk: MinutesOk;
@@ -726,7 +744,9 @@ function Channel({
       </header>
       <Wall
         w={w}
+        names={names}
         cells={shown}
+        openCreator={openCreator}
         c={c}
         tapes={w.tapes}
         reports={w.reports}
