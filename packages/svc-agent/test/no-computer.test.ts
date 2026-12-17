@@ -20,13 +20,13 @@ const note = "Keep summaries under three sentences.";
 const clock = 1_800_000_000_000;
 const reminder = "Review the agenda.";
 
-function setup(configured = true) {
+function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade") {
   const root = mkdtempSync(join(tmpdir(), "pol-no-computer-"));
   let coordinator = true;
   const requests: AgentChatRequest[] = [];
-  const open = () => {
+  const open = (format = mode) => {
     const storage = new Storage(root);
-    const store = new AgentStore(agentDbPath(root));
+    const store = new AgentStore(agentDbPath(root), format);
     const config = Config({});
     const { meter } = memoryQuota(() => 10_000).register(agentMeter(config));
     const getSandbox = () => undefined;
@@ -94,9 +94,9 @@ function setup(configured = true) {
   return {
     first: current,
     requests,
-    restart() {
+    restart(format = mode) {
       current.close();
-      current = open();
+      current = open(format);
       return current;
     },
     revoke() {
@@ -104,6 +104,27 @@ function setup(configured = true) {
     },
   };
 }
+
+test("preserve mode keeps a one-time reminder pending without a computer until the store is upgraded", async () => {
+  const { first, restart, requests } = setup(true, "preserve");
+  const due = clock + 60_000;
+  await first.provider.call("routine-save", { bot, name: "Agenda", prompt: reminder, schedule: `once:${due}` }, owner);
+  const attempt = await first.routines.tick(due);
+  await first.runner.drain();
+  expect(await first.provider.call("routine-list", { bot }, owner)).toMatchObject({ routines: [{ enabled: true }] });
+  expect(attempt).toMatchObject([{ bot, triggered: false }]);
+  expect(first.runner.isReady()).toBe(false);
+  expect(requests).toHaveLength(0);
+
+  const upgraded = restart("upgrade");
+  expect(await upgraded.routines.tick(due + 1)).toMatchObject([{ bot, triggered: true }]);
+  await upgraded.runner.drain();
+  expect(await upgraded.provider.call("routine-list", { bot }, owner)).toMatchObject({
+    routines: [{ enabled: false, lastStatus: "done" }],
+  });
+  expect(await restart().routines.tick(due + 2)).toEqual([]);
+  expect(requests).toHaveLength(1);
+});
 
 test("a private assistant recalls notes and delivers a reminder once after restarting a city without a computer", async () => {
   const { first, restart, requests } = setup();
