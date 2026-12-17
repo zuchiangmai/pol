@@ -245,3 +245,19 @@ test("single AssistantEntry projection upserts by entryId, accepts text-free don
     "在，有什么需要处理的？",
   ]);
 });
+
+test("file reads cannot cross accounts and colliding names stay individually removable", () => {
+  const { actions, getSnapshot } = demosUiStore().create();
+  const file = { name: `${"a".repeat(196)}.png`, mime: "image/png", base64: "AQ==" };
+  const draft = () => draftFor(getSnapshot(), "pol");
+  actions.openAccount("first");
+  actions.setReadingFiles("pol", true);
+  actions.openAccount("second");
+  actions.addAttachments("pol", [file], { account: "first", error: "old error" });
+  expect(draft()).toMatchObject({ attachments: [], fileError: "", readingFiles: false });
+  actions.addAttachments("pol", [file, file]);
+  const renamed = `${"a".repeat(192)} (2).png`;
+  expect(draft().attachments.map((a) => a.name)).toEqual([file.name, renamed]);
+  actions.removeAttachment("pol", file.name);
+  expect(draft().attachments.map((a) => a.name)).toEqual([renamed]);
+});

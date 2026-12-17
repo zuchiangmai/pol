@@ -48,6 +48,7 @@ test("ArrowUp recalls only the current Bot’s last visible request as an editab
       flushSync(() =>
         root.render(
           <HomeComposer
+            attachmentInput={{ takeFiles: send, onPaste: send }}
             snap={snap}
             activeForCurrentBot={active}
             rows={projectChat(active, []).rows}
@@ -141,6 +142,7 @@ test("one visible draft follows the reader out of the drawer and clears after a 
       flushSync(() =>
         root.render(
           <HomeComposer
+            attachmentInput={{ takeFiles: send, onPaste: send }}
             snap={{ ...snap, mode: "agent", busy: false }}
             activeForCurrentBot={active}
             rows={projectChat(active, []).rows}
