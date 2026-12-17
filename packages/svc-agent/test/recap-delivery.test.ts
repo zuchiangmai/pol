@@ -168,6 +168,18 @@ describe("scheduled event draft evidence", () => {
       undefined,
       promoted,
     );
+    const submitSlide = (slide: number) =>
+      bindRecapEdition(
+        pptxSource,
+        { lang: "en", blocks: [blocks[0], { ...blocks[1], slide }] },
+        [],
+        segs,
+        undefined,
+        undefined,
+        promoted.slice(0, 1),
+      );
+    expect(() => submitSlide(2)).toThrow(/slide number/i);
+    expect(() => submitSlide(41)).toThrow(/slide number/i);
     expect(draft.blocks.filter((b) => b.kind === "image")).toHaveLength(35);
     expect(draft.blocks[1]).toMatchObject({ kind: "image", cid: "slide-blob-1", slide: 1 });
   });

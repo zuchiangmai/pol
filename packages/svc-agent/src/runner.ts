@@ -103,6 +103,7 @@ import {
 } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { previewCodex, previewGardenBot, previewResponseModel } from "./preview-codex.ts";
+import { prepareRecapDeck, type RecapDeck } from "./recap-deck.ts";
 import { nextRecap, recapStillPublic, recapVersion } from "./recap-sources.ts";
 import { personalArticle, siblingEdition, trackPath } from "./recap-tracks.ts";
 import { classifyRecordScope } from "./record-scope.ts";
@@ -310,6 +311,7 @@ interface ActiveTurn {
   collecting?: boolean;
   styledArticle?: string;
   garden?: GardenTurn;
+  recapDeck?: RecapDeck;
   previewSocket?: number;
   heldWorkspace?: SandboxBackend;
   restoreFromInputs?: boolean;
@@ -1002,9 +1004,11 @@ export class AgentRunner {
         ? { kind: "foreground" as const, callId }
         : { kind: "routine" as const, callId };
     const site = this.getCitySite?.()?.trim();
+    const recapDeck = this.active.get(job.id)?.recapDeck;
     const garden = allowedTools.has("garden_design") ? this.active.get(job.id)?.garden : undefined;
     return {
       ...(garden ? { garden } : {}),
+      ...(recapDeck ? { recapDeck } : {}),
       ...(billing ? { billing } : {}),
       publication,
       city: this.city,
@@ -1196,7 +1200,7 @@ export class AgentRunner {
       attachments: this.attachments,
       ...(this.transcribeAudio ? { transcribeAudio: this.transcribeAudio } : {}),
       callModel: async (req, purpose) => {
-        const isGarden = purpose === "garden";
+        const isolated = purpose === "garden" || purpose === "recap-review";
         const ans = await this.callModelForJob(
           job.id,
           {
@@ -1207,9 +1211,9 @@ export class AgentRunner {
             user: job.id,
             ...(signal ? { signal } : {}),
           },
-          isGarden,
+          isolated,
         );
-        if (isGarden) {
+        if (isolated) {
           const current = this.store.getJob(job.id);
           const tokens = Math.max(0, Math.trunc(ans.tokens || 0));
           const meter =
@@ -2681,6 +2685,17 @@ export class AgentRunner {
       });
     }
     this.liveSandboxSessions.add(job.id);
+    const source = this.store.recap(job.id);
+    delete turn.recapDeck;
+    if (source?.audio) {
+      const tool = this.tools.get("transcribe_audio");
+      if (!tool || !this.allowedPolToolsForJob(job).has(tool.name)) throw new AgentInterruption("materials");
+      const ctx = this.buildToolRunContext(job, "prepare-recording", undefined, undefined, this.now(), signal);
+      await tool.execute({ cid: source.audio, mime: source.parts?.[0]?.mime }, ctx);
+    }
+    if (source?.presentationFile) {
+      turn.recapDeck = await prepareRecapDeck(sandbox, job.id, this.attachments, signal, timeoutMs);
+    }
     return { ...(fallbackFork ? { fallbackFork } : {}) };
   }
 

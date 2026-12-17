@@ -35,6 +35,12 @@ import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 import { SAMPLE_M4A, SAMPLE_PNG } from "./fixtures/event-media.ts";
 
+function isArticleReview(content: unknown) {
+  return typeof content === "string" && content.startsWith("Review this illustrated event draft");
+}
+
+const acceptedReview = { text: '{"verdict":"pass","issues":[]}', tokens: 17, model: "reviewer", cut: false };
+
 describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", () => {
   function writeRawBlob(root: string, bytes: Uint8Array): { readonly cid: string; readonly size: number } {
     const cid = Cid.of(RAW, bytes);
@@ -186,6 +192,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         provider: "Mock",
         model: "editor",
         async chat(req) {
+          if (isArticleReview(req.messages[0]?.content)) return acceptedReview;
           const answer = { text: "Done", tokens: 40, model: "editor", cut: false };
           if (started.has(req.user)) return answer;
           started.add(req.user);
@@ -411,6 +418,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           provider: "Mock",
           model: "editor",
           async chat(req) {
+            if (isArticleReview(req.messages[0]?.content)) return acceptedReview;
             expect(req.slot).toBe("writing");
             legacyPrompts.push(JSON.stringify(req.messages));
             const answer = { text: "Two drafts ready for review.", tokens: 100, model: "editor", cut: false };
@@ -614,6 +622,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           provider: "Mock",
           model: "editor",
           async chat(req) {
+            if (isArticleReview(req.messages[0]?.content)) return acceptedReview;
             const answer = { text: "Prepared for review.", tokens: 100, model: "editor", cut: false };
             if (++calls % 2 === 0) {
               if (calls === 2 && !resumed && when !== "queued") latest = await changed();
@@ -1282,6 +1291,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       const photo = writeRawBlob(dir, SAMPLE_PNG);
       const keepBlob = (bytes: Uint8Array) => writeRawBlob(dir, bytes);
       let speechCalls = 0;
+      let reviews = 0;
       let calls = 0;
       const transcribeAudio = async () => {
         speechCalls++;
@@ -1336,6 +1346,12 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           provider: "Mock",
           model: "editor",
           async chat(req) {
+            if (isArticleReview(req.messages[0]?.content)) {
+              reviews++;
+              expect(JSON.stringify(req.messages)).toContain("The proposal starts with a new approach.");
+              return acceptedReview;
+            }
+            if (!calls) expect(speechCalls).toBe(split ? 2 : 1);
             expect(req.slot).toBe("writing");
             calls++;
             const answer = { text: "Prepared for review.", tokens: 100, model: "editor", cut: false };
@@ -1472,6 +1488,8 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       );
       expect(await select()).toBeUndefined();
       expect(calls).toBe(replacing ? 7 : 4);
+      expect(reviews).toBe(replacing ? 4 : 2);
+      expect(job.tokensUsed).toBeGreaterThanOrEqual(100 * calls + 17 * reviews);
     },
     30_000,
   );
@@ -2586,7 +2604,8 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         dir,
         transcriptBytes({ segs: [{ t: 1000, d: 3000, sp: "0", text: "The best posture is the next posture." }] }),
       );
-      const pptx = writeRawBlob(dir, new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]));
+      const deckBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+      const pptx = writeRawBlob(dir, deckBytes);
       const photo = writeRawBlob(dir, SAMPLE_PNG);
       await put("ev/event", "stage-talk", { title: "CMU Posture Workshop", start, end, place: "Hall", about: "Ergonomics" });
       const audio = writeRawBlob(dir, new Uint8Array([1, 2, 3, 4]));
@@ -2662,6 +2681,21 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       const channel = createHash("sha256").update(event).digest("hex").slice(0, 10);
       const vm = createPiVm(join(dir, "vm-stage"));
       const sandbox = vm.sandbox();
+      const exec = sandbox.exec.bind(sandbox);
+      sandbox.exec = async (request) => {
+        if (request.language !== "py" || !request.code.includes("pol-media-prep")) return exec(request);
+        expect(request.allowNet).toBe(false);
+        expect(request.code).toContain("inputs/deck.pptx");
+        return {
+          exitCode: 0,
+          stderr: "",
+          stdout: JSON.stringify({
+            source: createHash("sha256").update(deckBytes).digest("hex"),
+            pages: [{ digest: "a".repeat(64), text: "Movement and posture on the slide" }],
+          }),
+        };
+      };
+      let reviewAttempts = 0;
       const store = openStore();
       const config = Config(mode === "editions" ? { running: 1 } : {});
       const { meter } = memoryQuota(() => 800_000).register(agentMeter(config));
@@ -2715,6 +2749,18 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           provider: "Mock",
           model: "editor",
           async chat(req) {
+            if (isArticleReview(req.messages[0]?.content)) {
+              const review = JSON.stringify(req.messages);
+              expect(review).toContain("Movement and posture on the slide");
+              expect(review).not.toMatch(/Private user fact|Private title|Private skill|Private project/);
+              reviewAttempts++;
+              if (mode === "private" && reviewAttempts === 1) {
+                expect(review).toContain("99%");
+                expect(translations).toBe(0);
+                return { ...acceptedReview, text: '{"verdict":"revise","issues":[{"block":1,"reason":"number"}]}' };
+              }
+              return acceptedReview;
+            }
             const answer = { text: "Queued.", tokens: 20, model: "editor", cut: false };
             if (req.slot === "fast") {
               translations++;
@@ -2735,7 +2781,10 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
               if (store.getJob(req.user)?.deliverables.length) return answer;
               const lang = JSON.parse(store.recapTrigger(req.user) ?? "{}").article.language;
               const blocks = [
-                { kind: "paragraph", text: "比起固定的坐姿，定时换个姿势更重要。" },
+                {
+                  kind: "paragraph",
+                  text: mode === "private" && !reviewAttempts ? "99% 的人坐姿不正确。" : "比起固定的坐姿，定时换个姿势更重要。",
+                },
                 { kind: "quote", timeLabel: "0:01", text: "The best posture is the next posture." },
                 { kind: "image", asset: 1, caption: "现场示范" },
               ];
@@ -2743,7 +2792,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
                 ...answer,
                 calls: [
                   {
-                    id: "article",
+                    id: "article-" + reviewAttempts,
                     type: "function",
                     function: {
                       name: "deliver_draft",
@@ -2988,7 +3037,12 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           recap: { event, reviewOnly: true },
         });
         if (["styles", "project-styles", "private", "revoked", "published"].includes(mode)) {
-          expect(articlePrompts).toHaveLength(2);
+          expect(articlePrompts).toHaveLength(mode === "private" ? 3 : 2);
+          if (mode === "private") {
+            expect(reviewAttempts).toBe(2);
+            expect(articlePrompts[1]).toContain("Revise and resubmit");
+            expect(child?.deliverables[0]?.body).not.toContain("99%");
+          }
           expect(translations).toBe(2);
           expect(store.recapHistory(CITY, RESIDENT)).toHaveLength(1);
         }

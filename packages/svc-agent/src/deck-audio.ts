@@ -66,6 +66,7 @@ export interface TranscribeAudioOutput {
 export type TranscribeAudioFn = (req: TranscribeAudioRequest) => Promise<TranscribeAudioOutput>;
 
 export interface TranscribeHostAudioOptions {
+  readonly requireTiming?: boolean;
   readonly jobId: string;
   readonly path?: string;
   readonly cid?: string;
@@ -842,7 +843,10 @@ function isTextOrSubtitleFormat(bytes: Uint8Array, pathHint?: string, explicitMi
   return undefined;
 }
 
-function normalizeSegments(raw: readonly HostTranscriptSegment[]): HostTranscriptSegment[] {
+function normalizeSegments(raw: readonly HostTranscriptSegment[], requireTiming = false): HostTranscriptSegment[] {
+  if (requireTiming && raw.some((s) => !Number.isFinite(s.startMs) || !Number.isFinite(s.endMs) || s.startMs < 0 || s.endMs <= s.startMs)) {
+    throw new Error("The recording has invalid speech timestamps. Retry recognition.");
+  }
   const sorted = [...raw].filter((s) => s.text.replace(/\s+/g, " ").trim().length > 0).sort((a, b) => a.startMs - b.startMs);
   return sorted.map((s, idx) => {
     const startMs = Math.max(0, Math.round(s.startMs));
@@ -947,8 +951,9 @@ export async function transcribeHostAudio(opts: TranscribeHostAudioOptions): Pro
           ...(opts.signal ? { signal: opts.signal } : {}),
         }),
     });
+    if (opts.requireTiming && !out.segments.length) throw new Error("The recording needs timestamped speech.");
     const rawSegs = out.segments.length > 0 ? out.segments : out.text ? parsePlainTextTranscriptSegments(out.text) : [];
-    const segments = normalizeSegments(rawSegs);
+    const segments = normalizeSegments(rawSegs, opts.requireTiming);
     const durationMs = out.durationMs ?? segments.reduce((max, s) => Math.max(max, s.endMs), 0);
     return {
       source: "callback",
@@ -998,7 +1003,7 @@ export async function transcribeHostAudio(opts: TranscribeHostAudioOptions): Pro
           });
         },
       });
-      const segments = normalizeSegments(rawSegs);
+      const segments = normalizeSegments(rawSegs, opts.requireTiming);
       const durationMs = segments.reduce((max, s) => Math.max(max, s.endMs), 0);
       return {
         source,

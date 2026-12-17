@@ -217,7 +217,7 @@ export function bindRecapEdition(
     blobByPath.set(`/workspace/${blob.path}`, blob);
     blobByCid.set(blob.cid, blob);
   }
-  const maxSlide = Math.max(2000, source.slideCount ?? 2000);
+  const maxSlide = source.slideCount ?? 2000;
   const blocks = inputBlocks.map((rawBlock, index) => {
     const b = asObject(rawBlock);
     if (!b) throw new Error("Use a structured content block.");
@@ -278,6 +278,9 @@ export function bindRecapEdition(
         throw new Error("Use the supplied photo asset or a rendered slide from this event’s deck.");
       const blob = matchedBlob!;
       if (!blob.mime.startsWith("image/")) throw new Error("Only image files may be placed inline.");
+      const rendered = /^work\/deck\/slide-(\d+)\.png$/.exec(blob.path);
+      if (!rendered || Number(rendered[1]) !== b.slide || !mediaPath || blobByPath.get(mediaPath) !== blob)
+        throw new Error("Match the slide number to its rendered PNG path.");
       const slide = typeof b.slide === "number" && Number.isSafeInteger(b.slide) && b.slide >= 1 ? b.slide : undefined;
       return {
         kind: "image" as const,
@@ -347,6 +350,10 @@ export function bindRecapEdition(
     throw new Error(
       "Deliver an illustrated Edited Article with prose blocks and at least one inline slide or event photo (up to 80 images, at most one separate cover).",
     );
+  const figures = draft.blocks.filter((b) => b.kind === "image");
+  const used = new Set(figures.map((b) => b.cid));
+  if (used.size !== figures.length) throw new Error("Use each event image only once.");
+  if (promotedBlobs.some((blob) => !used.has(blob.cid))) throw new Error("Only attach slides used in the article.");
   const prose = draft.blocks
     .filter((b) => b.kind === "paragraph" || b.kind === "quote")
     .map((b) => recapProse(b.text))
