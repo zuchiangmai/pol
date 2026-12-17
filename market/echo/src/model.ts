@@ -29,6 +29,7 @@ export interface EchoSnapPoint {
   readonly at: number;
   readonly eng: number;
   readonly views?: number;
+  readonly viewAt?: number | null;
 }
 
 export interface EchoSentimentSummary {
@@ -231,6 +232,7 @@ export interface EchoMentionView {
   readonly url: string;
   readonly pf: string;
   readonly at?: number;
+  readonly inferredAt?: boolean;
   readonly day: number | null;
   readonly author: string;
   readonly coauthor?: string;
@@ -473,6 +475,7 @@ export interface EchoContentItem {
   readonly title: string;
   readonly url: string;
   readonly at?: number;
+  readonly inferredAt?: boolean;
   readonly topicKey: string;
   readonly topicLabel: string;
   readonly views?: number;

@@ -15,7 +15,6 @@ interface EchoUiState {
   scopeId: string;
   metricTab: EchoMetricTab;
   rangeKey: EchoRangeKey;
-  dayFilter: string;
   postSlice: EchoPostSlice;
   postDensity: EchoPostDensity;
   tableSort: EchoTableSort;
@@ -45,7 +44,6 @@ export const echoStore = () =>
       scopeId: "all",
       metricTab: "views",
       rangeKey: "30d",
-      dayFilter: "",
       postSlice: "all",
       postDensity: "posts",
       tableSort: "date",
@@ -71,7 +69,6 @@ export const echoStore = () =>
     actions: {
       setScopeId(state, scopeId: string) {
         state.scopeId = scopeId;
-        state.dayFilter = "";
         state.pfFilter = "all";
         state.page = 1;
       },
@@ -80,11 +77,6 @@ export const echoStore = () =>
       },
       setRangeKey(state, rangeKey: EchoRangeKey) {
         state.rangeKey = rangeKey;
-        state.dayFilter = "";
-        state.page = 1;
-      },
-      setDayFilter(state, dayFilter: string) {
-        state.dayFilter = state.dayFilter === dayFilter ? "" : dayFilter;
         state.page = 1;
       },
       setPostSlice(state, postSlice: EchoPostSlice) {
@@ -180,7 +172,6 @@ export interface EchoStoreProps {
     readonly setScopeId: (scopeId: string) => void;
     readonly setMetricTab: (metricTab: EchoMetricTab) => void;
     readonly setRangeKey: (rangeKey: EchoRangeKey) => void;
-    readonly setDayFilter: (dayFilter: string) => void;
     readonly setPostSlice: (postSlice: EchoPostSlice) => void;
     readonly setPostDensity: (postDensity: EchoPostDensity) => void;
     readonly setTableSort: (tableSort: EchoTableSort) => void;
