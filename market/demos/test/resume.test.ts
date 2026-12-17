@@ -398,3 +398,29 @@ test("resume binds late, checkpointed delivery after a timeout to the last obser
     device.dispose();
   }
 });
+
+test("a reopened stopped conversation reads only the deck belonging to its own draft", async () => {
+  const deck = { cid: "deck", path: "slides.pdf", mime: "application/pdf", size: 3 };
+  const draft = {
+    id: "draft",
+    kind: "archive_batch",
+    title: "Talk",
+    summary: "",
+    body: JSON.stringify({ markdown: "![First](slide:1)" }),
+    createdAt: NOW,
+    blobs: [deck, { ...deck, cid: "text", mime: "text/markdown" }],
+  };
+  const { device, serviceWrites } = await session(async (call) => (call === "get" ? interrupted({ deliverables: [draft] }) : {}));
+  try {
+    const model = device.model<DemosModel>("demos");
+    const read = vi.spyOn(device.ctx.files, "read").mockResolvedValue(new Uint8Array([1, 2, 3]));
+    expect(await model.readDeck?.(JOB, "draft", "deck")).toEqual(new Uint8Array([1, 2, 3]));
+    expect(await model.readDeck?.("other", "draft", "deck")).toBeUndefined();
+    expect(await model.readDeck?.(JOB, "other", "deck")).toBeUndefined();
+    expect(await model.readDeck?.(JOB, "draft", "text")).toBeUndefined();
+    expect(read).toHaveBeenCalledExactlyOnceWith("deck");
+    expect(serviceWrites()).toHaveLength(0);
+  } finally {
+    device.dispose();
+  }
+});

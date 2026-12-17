@@ -49,6 +49,7 @@ import { libraryItems, libraryKey, MAX_LIBRARY_STARS } from "./library.ts";
 import {
   type AdoptTarget,
   type AgentRoleId,
+  archiveDeckCid,
   botPreviewText,
   cloudSetupIssue,
   DEFAULT_PERSONAL_BOTS,
@@ -3245,6 +3246,16 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   return {
     sources: { state, searchStatus, calendar },
+    async readDeck(job, deliverableId, cid) {
+      const ownsDeck = () => {
+        const task = disposed ? undefined : resolveTargetTask(job);
+        const draft = task?.deliverables.find((d) => d.id === deliverableId);
+        return draft && archiveDeckCid(draft) === cid;
+      };
+      if (!cid || !ownsDeck()) return;
+      const bytes = await ctx.files.read(cid);
+      return ownsDeck() ? bytes : undefined;
+    },
     groupChat: groupChats.change,
     learning: learning.change,
     commands,

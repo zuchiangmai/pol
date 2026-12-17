@@ -382,6 +382,14 @@ export interface DemosDeliverable {
   readonly blobs: readonly DemosBlobItem[];
 }
 
+export function archiveDeckCid(draft: DemosDeliverable): string | undefined {
+  if (draft.kind !== "archive_batch") return;
+  const decks = new Set(
+    (draft.blobs ?? []).filter((b) => b.mime.split(";", 1)[0]?.trim().toLowerCase() === "application/pdf").map((b) => b.cid),
+  );
+  return decks.size === 1 ? decks.values().next().value : undefined;
+}
+
 export interface DemosQuestion {
   readonly callId: string;
   readonly prompt: string;
@@ -685,7 +693,7 @@ interface DemosArchivePreviewItem {
   readonly tags: readonly string[];
 }
 
-interface DemosArchivePreview {
+export interface DemosArchivePreview {
   readonly kind: "archive_batch";
   readonly items: readonly DemosArchivePreviewItem[];
   readonly manuscript?: string;
@@ -1233,6 +1241,7 @@ export interface DemosSnapshot {
 }
 
 export interface DemosModel extends Model {
+  readonly readDeck?: (job: string, deliverableId: string, cid: string) => Promise<Uint8Array | undefined>;
   readonly groupChat?: GroupCommand;
   readonly learning?: (action: LearningAction) => Promise<ActionOutcome<{ readonly saved: boolean }>>;
   readonly sources: {

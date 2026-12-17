@@ -5,7 +5,7 @@ export { types } from "./types.ts";
 
 export const name = "demos";
 export const inject = {
-  required: [...PAGE_SERVICES, "data", "random"],
+  required: [...PAGE_SERVICES, "data", "random", "files"],
   optional: ["svc.agent", "commandBus", "domain.events", "domain.post"],
 } as const;
 

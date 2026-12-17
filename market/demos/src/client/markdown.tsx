@@ -8,6 +8,7 @@ import { copyToClipboardSafe, type DemosTranslator } from "./shared.ts";
 import "./message.css";
 
 interface MarkdownProps {
+  readonly manuscript?: { readonly title: string; readonly figure: (page: number, caption: string) => ReactNode } | undefined;
   readonly text: string;
   readonly citations?: readonly DemosWebCitation[];
   readonly streaming?: boolean;
@@ -32,6 +33,7 @@ function toKeyedList<T>(items: readonly T[], prefix: string): readonly KeyedItem
 }
 
 type MdBlock =
+  | { readonly id: string; readonly kind: "slide"; readonly page: number; readonly caption: string }
   | { readonly id: string; readonly kind: "heading"; readonly level: 2 | 3 | 4; readonly text: string }
   | { readonly id: string; readonly kind: "paragraph"; readonly lines: readonly KeyedItem<string>[] }
   | { readonly id: string; readonly kind: "code"; readonly lang: string; readonly code: string }
@@ -65,9 +67,19 @@ function splitTableCells(line: string): string[] {
     .map((c) => c.trim().replaceAll("\\|", "|"));
 }
 
-function parseMarkdownBlocks(raw: string): readonly MdBlock[] {
-  const normalized = raw.replace(/\r\n?/g, "\n");
-  const lines = normalized.split("\n");
+const slideLine = /^!\[(.*)\]\(slide:(\d+)\)$/;
+const cue = /^\[\d{1,3}(?::\d{2}){1,2}\]\s+/;
+const chapter = /\s+@\d{1,3}(?::\d{2}){1,2}(?:\s+#\d+)?$/;
+
+function parseMarkdownBlocks(raw: string, title?: string): readonly MdBlock[] {
+  const lines = raw.replace(/\r\n?/g, "\n").split("\n");
+  const anchored =
+    title !== undefined &&
+    lines.some((row) => {
+      const line = row.trim();
+      return slideLine.test(line) || (line.startsWith("## ") && chapter.test(line));
+    });
+  const prose = (line: string) => (anchored ? line.replace(cue, "") : line);
   const blocks: MdBlock[] = [];
   let i = 0;
 
@@ -107,11 +119,22 @@ function parseMarkdownBlocks(raw: string): readonly MdBlock[] {
       continue;
     }
 
+    const figure = anchored && slideLine.exec(trimmed);
+    if (figure) {
+      blocks.push({ id: blockId, kind: "slide", page: Number(figure[2]), caption: prose(figure[1] ?? "") });
+      i += 1;
+      continue;
+    }
+    if (anchored && title !== undefined && blocks.length === 0 && trimmed === `# ${title.trim()}`) {
+      i += 1;
+      continue;
+    }
     const headingMatch = /^(#{1,6})\s+(.+)$/.exec(trimmed);
     if (headingMatch) {
       const hashes = (headingMatch[1] ?? "##").length;
       const level: 2 | 3 | 4 = hashes <= 2 ? 2 : hashes === 3 ? 3 : 4;
-      blocks.push({ id: blockId, kind: "heading", level, text: (headingMatch[2] ?? "").trim() });
+      const label = (headingMatch[2] ?? "").trim();
+      blocks.push({ id: blockId, kind: "heading", level, text: anchored && hashes === 2 ? label.replace(chapter, "") : label });
       i += 1;
       continue;
     }
@@ -142,7 +165,7 @@ function parseMarkdownBlocks(raw: string): readonly MdBlock[] {
       while (i < lines.length) {
         const ql = (lines[i] ?? "").trim();
         if (!/^>\s?/.test(ql)) break;
-        quoteLines.push(ql.replace(/^>\s?/, ""));
+        quoteLines.push(prose(ql.replace(/^>\s?/, "")));
         i += 1;
       }
       blocks.push({ id: blockId, kind: "quote", lines: toKeyedList(quoteLines, `${blockId}-q`) });
@@ -155,7 +178,7 @@ function parseMarkdownBlocks(raw: string): readonly MdBlock[] {
         const ul = (lines[i] ?? "").trim();
         const m = /^[-*+]\s+(.+)$/.exec(ul);
         if (!m) break;
-        items.push((m[1] ?? "").trim());
+        items.push(prose((m[1] ?? "").trim()));
         i += 1;
       }
       blocks.push({ id: blockId, kind: "ul", items: toKeyedList(items, `${blockId}-ul`) });
@@ -168,20 +191,21 @@ function parseMarkdownBlocks(raw: string): readonly MdBlock[] {
         const ol = (lines[i] ?? "").trim();
         const m = /^\d+\.\s+(.+)$/.exec(ol);
         if (!m) break;
-        items.push((m[1] ?? "").trim());
+        items.push(prose((m[1] ?? "").trim()));
         i += 1;
       }
       blocks.push({ id: blockId, kind: "ol", items: toKeyedList(items, `${blockId}-ol`) });
       continue;
     }
 
-    const paraLines: string[] = [line.trim()];
+    const paraLines: string[] = [prose(trimmed)];
     i += 1;
     while (i < lines.length) {
       const next = lines[i] ?? "";
       const nt = next.trim();
       if (
         nt === "" ||
+        (anchored && slideLine.test(nt)) ||
         /^(`{3,}|~{3,})/.test(nt) ||
         /^#{1,6}\s+/.test(nt) ||
         /^>\s?/.test(nt) ||
@@ -192,7 +216,7 @@ function parseMarkdownBlocks(raw: string): readonly MdBlock[] {
       ) {
         break;
       }
-      paraLines.push(nt);
+      paraLines.push(prose(nt));
       i += 1;
     }
     blocks.push({ id: blockId, kind: "paragraph", lines: toKeyedList(paraLines, `${blockId}-ln`) });
@@ -402,13 +426,21 @@ function TableBlock({
   );
 }
 
-export function Markdown({ text, citations = [], streaming = false, t = (key) => key }: MarkdownProps): ReactNode {
+export function Markdown({ text, manuscript, citations = [], streaming = false, t = (key) => key }: MarkdownProps): ReactNode {
   const citationByIndex = new Map(citations.map((c) => [c.index, c]));
-  const blocks = parseMarkdownBlocks(text);
+  const blocks = parseMarkdownBlocks(text, manuscript?.title);
 
   return (
     <div className="dm-md" dir="auto">
       {blocks.map((block) => {
+        if (block.kind === "slide") {
+          return (
+            <figure key={block.id} className="dm-figure">
+              {manuscript?.figure(block.page, block.caption)}
+              <figcaption className="dm-caption">{block.caption}</figcaption>
+            </figure>
+          );
+        }
         if (block.kind === "hr") {
           return <hr key={block.id} className="dm-hr" />;
         }

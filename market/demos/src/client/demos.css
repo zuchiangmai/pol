@@ -2256,11 +2256,20 @@
 }
 
 .dm-canvas-tabs {
+  flex-shrink: 0;
+  white-space: nowrap;
   padding: 0 14px 8px;
   display: flex;
   gap: 6px;
   overflow-x: auto;
   border-bottom: 1px solid var(--ui-line);
+}
+
+.dm-canvas-tabs > .dm-seg-btn {
+  flex: 0 0 auto;
+  max-width: 85%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dm-paper-scroll {
