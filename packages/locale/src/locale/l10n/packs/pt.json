@@ -256,7 +256,6 @@
   "29eaw86e41u": "A IA não está ativada nesta cidade.",
   "0e7rsuvqx07": "Resumo por IA",
   "23hq7o4h57e": "Idioma do resumo",
-  "0dl4thmswmb": "Após a adição de arquivos e links públicos, trechos do conteúdo serão enviados à IA desta cidade.",
   "22ez43l6k25": "Traduzir a transcrição editada para {lang}?",
   "0i4jysg3lt3": "A transcrição editada será enviada à IA desta cidade.",
   "1g7dq3q07td": "Tradução interrompida.",
@@ -265,7 +264,12 @@
   "0wp27exbnpf": "Apenas parte deste texto está disponível.",
   "0yd352r67n4": "Colar como",
   "0yasjxqgy4l": "Links e texto",
-  "1d8k1wwcrye": "O texto é muito longo. Encurte-o e tente novamente."
+  "1d8k1wwcrye": "O texto é muito longo. Encurte-o e tente novamente.",
+  "0ewt2rvrsdv": "Trechos de documentos, notas e links públicos são enviados à IA desta cidade. Os créditos das fotos são lidos neste dispositivo.",
+  "23holg1vapz": "Editar etiquetas",
+  "28dbfy6734t": "Adicionar etiquetas",
+  "09qx8kqubng": "Uma etiqueta por linha",
+  "1hxnni1hd40": "Use até 8 etiquetas com no máximo 60 caracteres cada."
  },
  "beam": {
   "0g6lw8imbol": "Entrega em mãos",
@@ -4559,7 +4563,9 @@
   "1vqahwl46po": "Rejeitado",
   "0r84nbfsrar": "Este app não tem página.",
   "17bluba36qj": "Este app não está instalado.",
-  "0xc3fqzc26t": "Publicar"
+  "0xc3fqzc26t": "Publicar",
+  "1a0bhhznfo4": "Função",
+  "1b3pur5q8tp": "Função de {name}"
  },
  "pol-passport": {
   "26fzmqbvcsn": "Esta cidade",

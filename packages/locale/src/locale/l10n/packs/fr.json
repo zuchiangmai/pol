@@ -256,7 +256,6 @@
   "29eaw86e41u": "L’IA n’est pas activée dans cette ville.",
   "0e7rsuvqx07": "Résumé par IA",
   "23hq7o4h57e": "Langue du résumé",
-  "0dl4thmswmb": "Après l’ajout de fichiers et de liens publics, des extraits de leur contenu seront envoyés à l’IA de cette ville.",
   "22ez43l6k25": "Traduire la transcription révisée en {lang} ?",
   "0i4jysg3lt3": "La transcription révisée sera envoyée à l’IA de cette ville.",
   "1g7dq3q07td": "Traduction interrompue.",
@@ -265,7 +264,12 @@
   "0wp27exbnpf": "Seule une partie de ce texte est disponible.",
   "0yd352r67n4": "Coller en tant que",
   "0yasjxqgy4l": "Liens et texte",
-  "1d8k1wwcrye": "Ce texte est trop long. Raccourcissez-le et réessayez."
+  "1d8k1wwcrye": "Ce texte est trop long. Raccourcissez-le et réessayez.",
+  "0ewt2rvrsdv": "Des extraits de documents, de notes et de liens publics sont envoyés à l’IA de cette ville. Les crédits photo sont lus sur cet appareil.",
+  "23holg1vapz": "Modifier les étiquettes",
+  "28dbfy6734t": "Ajouter des étiquettes",
+  "09qx8kqubng": "Une étiquette par ligne",
+  "1hxnni1hd40": "Utilisez jusqu’à 8 étiquettes de 60 caractères maximum chacune."
  },
  "beam": {
   "0g6lw8imbol": "En main propre",
@@ -4559,7 +4563,9 @@
   "1vqahwl46po": "Refusé",
   "0r84nbfsrar": "Cette app n’a pas de page.",
   "17bluba36qj": "Cette app n’est pas installée.",
-  "0xc3fqzc26t": "Publier"
+  "0xc3fqzc26t": "Publier",
+  "1a0bhhznfo4": "Rôle",
+  "1b3pur5q8tp": "Rôle de {name}"
  },
  "pol-passport": {
   "26fzmqbvcsn": "Cette ville",
