@@ -443,6 +443,7 @@ test("a controlled tab reads the verified replacement at the original URL before
 
 test("a newer confirmed release after the one allowed retry offers a manual reload", async () => {
   sessionStorage.setItem("pol.boot-retry", "1");
+  sessionStorage.setItem("pol.boot-repair", "1");
   const marker = document.createElement("script");
   marker.type = "application/json";
   marker.id = "boot-assets";
@@ -474,4 +475,30 @@ test("failed pages never take over a successfully mounted app", () => {
   window.dispatchEvent(new CustomEvent("pol:boot-error", { detail: { stage: "city-shell", kind: "files" } }));
   expect(app().textContent).toBe("Unsent notes");
   expect(sessionStorage.getItem("pol.boot-retry")).toBeNull();
+});
+
+test("a tab stuck after the legacy reload gets one repair with the new guard", async () => {
+  sessionStorage.setItem("pol.boot-retry", "1");
+  const { cache } = setupRepair("export const ok = 1");
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  expect(cache.put).toHaveBeenCalledTimes(1);
+  expect(sessionStorage.getItem("pol.boot-repair")).toBe("1");
+  root.setAttribute("data-pol-boot", "1");
+  root.setAttribute("data-pol-ready", "1");
+  await turn();
+  expect(sessionStorage.getItem("pol.boot-repair")).toBeNull();
+  expect(sessionStorage.getItem("unrelated")).toBe("keep");
+});
+
+test("a repeated module failure stops without an automatic repair loop", async () => {
+  sessionStorage.setItem("pol.boot-retry", "1");
+  sessionStorage.setItem("pol.boot-repair", "1");
+  const { cache } = setupRepair("export const ok = 1");
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(cache.put).not.toHaveBeenCalled();
+  expect(reload).not.toHaveBeenCalled();
+  expect(app().querySelectorAll("button")).toHaveLength(2);
+  app().querySelector("button")?.click();
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  expect(cache.put).toHaveBeenCalledTimes(1);
 });
