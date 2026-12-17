@@ -48,6 +48,7 @@ export interface BoardProgram {
 }
 
 export interface Board {
+  readonly me?: string | undefined;
   readonly loaded?: boolean;
   readonly city: BoardCity | null;
   readonly can: boolean;
@@ -55,6 +56,10 @@ export interface Board {
   readonly notices: readonly BoardNotice[];
   readonly programs: readonly BoardProgram[];
   readonly today: BoardDay;
+}
+
+export function canWithdraw(board: Board, notice: BoardNotice): boolean {
+  return board.can && !!board.city && !notice.archived && notice.by !== board.city.id && notice.by === board.me;
 }
 
 export interface BulletinModel {

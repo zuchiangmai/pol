@@ -6,7 +6,7 @@ import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { PostNoticeOutput, TakeDownNoticeOutput } from "../commands.ts";
-import { type Board, type BoardCity, type BoardNotice, type BoardProgram, NOTICE_MAX } from "../model.ts";
+import { type Board, type BoardCity, type BoardNotice, type BoardProgram, canWithdraw, NOTICE_MAX } from "../model.ts";
 import "./bulletin.css";
 import type { BulletinStoreProps } from "./store.ts";
 import { startsAt } from "./time.ts";
@@ -94,13 +94,11 @@ function BoardPart({
   const search = usePanelInfo((panel) => panel.search);
   const move = usePanelInfo((panel) => panel.move);
   const notice = new URLSearchParams(search).get("notice");
-  const day = useBoard((b) => b.today);
+  const board = useBoard((b) => b);
+  const { today: day, notices: list, programs: progs, residents } = board;
   const evCodes = useMemo(() => recordCodeMap(day.events.map((e) => e.id)), [day.events]);
-  const list = useBoard((b) => b.notices);
   const closed = useCity((c) => c.closed !== undefined);
-  const can = useBoard((b) => b.can) && !closed;
-  const progs = useBoard((b) => b.programs);
-  const residents = useBoard((b) => b.residents);
+  const can = board.can && !closed;
   return (
     <main className="bb-main">
       <section className="bb-head">
@@ -139,7 +137,7 @@ function BoardPart({
               key={r.id}
               target={notice === r.id ? move : undefined}
               r={r}
-              can={can}
+              can={!closed && canWithdraw(board, r)}
               useName={useName}
               takeDown={takeDown}
               toast={toast}
@@ -268,13 +266,13 @@ function Note({
           {name} · {fmt.stamp(r.at)}
         </span>
         <Unsent pending={r.pending} />
-        {can && !r.archived && !asking ? (
+        {can && !asking ? (
           <button type="button" className="bb-off" onClick={() => setAsking(true)}>
             {t("Withdraw")}
           </button>
         ) : null}
       </footer>
-      {asking ? (
+      {can && asking ? (
         <div className="bb-ask" role="alertdialog" aria-label={t("Withdraw this notice?")}>
           <span>{t("Withdraw this notice?")}</span>
           <button type="button" className="bb-off" data-yes onClick={off}>

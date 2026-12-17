@@ -31,6 +31,7 @@ interface Shape {
 
 function board({ can = false, city = true, empty = false }: Shape): Board {
   return {
+    me: data.ME,
     city: city ? data.CITY : null,
     can,
     residents: data.RESIDENTS,

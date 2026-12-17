@@ -53,7 +53,7 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinMode
       const now = ctx.clock.now();
       const coordinators = new Set(view.holders.coordinator);
       const shown = data.notices
-        .filter((n: Item<NoticeBody>) => (n.archived === true || coordinators.has(n.by)) && textOf(n.body) !== "")
+        .filter((n: Item<NoticeBody>) => (n.archived === true || n.by === view.did || coordinators.has(n.by)) && textOf(n.body) !== "")
         .sort((a, b) => b.at - a.at);
 
       const notices = shown.map((n): BoardNotice => {
@@ -83,6 +83,7 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinMode
       };
       return {
         loaded: true,
+        me: view.me,
         city: view.did !== "" ? { id: view.did, name: view.label } : null,
         can: view.me !== undefined && view.me !== "" && coordinators.has(view.me),
         residents: view.residents.length,
@@ -98,10 +99,10 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinMode
       await localReady(slice);
       return board.getSnapshot();
     },
-    canPost(): boolean {
+    canPost(author): boolean {
       const view = ctx.city.source.getSnapshot();
       const who = view.me ?? "";
-      return who !== "" && view.holders.coordinator.includes(who);
+      return who !== "" && (author === undefined || author === who) && view.holders.coordinator.includes(who);
     },
     cityDid(): string {
       return ctx.city.source.getSnapshot().did;

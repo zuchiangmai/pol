@@ -18,6 +18,7 @@ afterEach(() => document.body.replaceChildren());
 
 const DAY = Date.UTC(2026, 10, 18);
 const board = (notices: Board["notices"], can = true): Board => ({
+  me: "did:zu:ada",
   city: { id: "did:zu:city", name: "测试城" },
   can,
   residents: 3,
@@ -107,6 +108,22 @@ test("撤回 asks once more on the sheet, and then reaches takeDown with the not
   await act(async () => (box.querySelector(".bb-ask [data-yes]") as HTMLElement).click());
   expect(calls.takeDown).toEqual(["did:zu:ada~1"]);
   expect(box.querySelector(".bb-ask")).toBeNull();
+});
+
+test("withdrawal is available only on my own active notices, including during an identity change", () => {
+  const mine = notice(1);
+  const theirs = { ...notice(2), by: "did:zu:sam", id: "did:zu:sam~2" };
+  const published = { ...notice(3), by: "did:zu:city", id: "did:zu:city~3" };
+  const source = cell(board([published, mine, theirs]));
+  const { box } = draw(source);
+  expect(texts(box)).toEqual(["告示3", "告示1", "告示2"]);
+  const available = () => [...box.querySelectorAll(".bb-note")].map((n) => !!n.querySelector("button"));
+  expect(available()).toEqual([false, true, false]);
+  act(() => box.querySelector<HTMLButtonElement>(".bb-off")?.click());
+  expect(box.querySelector(".bb-ask")).not.toBeNull();
+  act(() => source.set({ ...board([published, mine, theirs]), me: theirs.by }));
+  expect(box.querySelector(".bb-ask")).toBeNull();
+  expect(available()).toEqual([false, false, true]);
 });
 
 test("in a closed city the notices stay and nothing writes: no box, no 撤回, no way to ask to join a programme; reopened, they are back", async () => {
