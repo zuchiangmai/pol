@@ -10,32 +10,38 @@ const asset = {
 
 function request<T>(image: Schema<T>) {
   return s.object({
-    cityHost: s.optional(s.text(256)),
-    cityDid: s.text(256),
-    viewerDid: s.text(256),
-    sourceId: s.text(600),
-    target: s.object({
-      platform: s.oneOf("x"),
-      owner: s.oneOf("me", "city", "delegated"),
-      holder: s.optional(s.text(256)),
-      account: s.text(256),
-    }),
-    expectedHandle: s.text(80),
-    article: s.object({
-      title: s.text(250),
-      lead: s.optional(s.string(2_000)),
-      cover: s.optional(image),
-      blocks: s.array(
-        s.object({
-          kind: s.oneOf("paragraph", "heading", "quote", "image"),
-          text: s.optional(s.string(50_000)),
-          html: s.optional(s.string(75_000)),
-          media: s.optional(image),
-          caption: s.optional(s.string(1_000)),
-        }),
-        500,
-      ),
-    }),
+    cityHost: s.optional(s.doc(s.text(256), "Host of the city page that received this request from ZuPost.")),
+    cityDid: s.doc(s.text(256), "DID of the current city."),
+    viewerDid: s.doc(s.text(256), "DID of the signed-in resident requesting the save."),
+    sourceId: s.doc(s.text(600), "Stable ID of the source manuscript and edition. Reuse it for retries."),
+    target: s.doc(
+      s.object({
+        platform: s.oneOf("x"),
+        owner: s.oneOf("me", "city", "delegated"),
+        holder: s.optional(s.text(256)),
+        account: s.text(256),
+      }),
+      "Explicit X account ID and ownership, including the holder DID for a delegated account.",
+    ),
+    expectedHandle: s.doc(s.text(80), "X username that must match the selected account."),
+    article: s.doc(
+      s.object({
+        title: s.text(250),
+        lead: s.optional(s.string(2_000)),
+        cover: s.optional(image),
+        blocks: s.array(
+          s.object({
+            kind: s.oneOf("paragraph", "heading", "quote", "image"),
+            text: s.optional(s.string(50_000)),
+            html: s.optional(s.string(75_000)),
+            media: s.optional(image),
+            caption: s.optional(s.string(1_000)),
+          }),
+          500,
+        ),
+      }),
+      "Article title, optional lead and cover, and ordered text and image blocks with captions.",
+    ),
   });
 }
 
