@@ -245,6 +245,47 @@ test.each(["local", "provider"])("a %s eviction restores the Pi session even whe
   expect(h.history.at(-1)).toEqual(["First", "Next"]);
 });
 
+test("only a new private job for the same Bot inherits its files through a chat-only start", async () => {
+  const root = workspace();
+  const h = mount(root, false);
+  const bot = "editor";
+  const source = h.runner.start(asker, { bot, ask: "Start" });
+  await h.runner.drain();
+  const dir = h.vm.vmDirs.values().next().value?.workspace;
+  if (!dir) throw new Error("Expected the original workspace");
+  writeFileSync(join(dir, "private.txt"), "private");
+  h.runner.say(asker, source.job, "Save files");
+  await h.runner.drain();
+  h.faults.chatOnly = true;
+  const exports = h.faults.exports;
+  for (const id of [`dmr_${"1".repeat(24)}_${"2".repeat(24)}_0`, `dmp_${"a".repeat(24)}_${"b".repeat(64)}`]) {
+    const context = { id: "a".repeat(24), title: "Project", tasks: [] };
+    const other = h.runner.start(asker, {
+      bot,
+      id,
+      continueBot: false,
+      ask: "Other scope",
+      ...(id.startsWith("dmp_") ? { projectContext: JSON.stringify(context) } : {}),
+    });
+    await h.runner.drain();
+    expect(h.store.workspaceVersion(other.job, 1)).toBeNull();
+    expect(h.store.getBotHead(city, asker, bot)?.latestCkptJobId).toBe(source.job);
+  }
+  const { job } = h.runner.start(asker, { bot, continueBot: false, ask: "Chat" });
+  await h.runner.drain();
+  h.runner.say(asker, job, "Continue");
+  await h.runner.drain();
+  expect(h.faults.exports).toBe(exports);
+  expect(h.store.getCheckpointState(job, 2)?.workspaceSeq).toBe(1);
+  h.close();
+  const next = mount(root, false);
+  next.runner.say(asker, job, "Read files");
+  await next.runner.drain();
+  const restored = next.vm.vmDirs.values().next().value?.workspace;
+  if (!restored) throw new Error("Expected the private workspace");
+  expect(readFileSync(join(restored, "private.txt"), "utf8")).toBe("private");
+});
+
 test("a plain task saves a conversation without a computer", async () => {
   const h = mount(workspace());
   h.faults.refuseBoot = true;
