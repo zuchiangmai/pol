@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { start } from "@pol/app-kit/testing";
-import * as demosApp from "../../../market/demos/src/index.ts";
-import type { DemosModel } from "../../../market/demos/src/model.ts";
 import { Storage } from "@pol/host";
 import { asObject, KeyState, memoryLimits, memoryQuota, ProviderError, Quota, QuotaLedger, type Who } from "@pol/svc-kit";
 import { afterEach, expect, test, vi } from "vitest";
 import { projectChat } from "../../../market/demos/src/chat.ts";
+import * as demosApp from "../../../market/demos/src/index.ts";
+import type { DemosModel } from "../../../market/demos/src/model.ts";
 import { mergeRemoteTaskSnapshot } from "../../../market/demos/src/remote.ts";
 import { projectHomeTurns } from "../../../market/demos/src/turns.ts";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
@@ -1214,7 +1214,12 @@ test("a direct home turn replaces both permissions and device schemas whether qu
 test("Demos waits through a restart for the named file and the owner's last app connection, then reads it once", async () => {
   const root = workspace();
   const h = mount(root, () => {
-    const args = { prompt: "Connect Archive and attach budget.csv", options: [], waitForApps: ["archive"], waitForFiles: ["budget.csv"] };
+    const args = {
+      prompt: "Connect Archive and attach budget.csv",
+      options: [],
+      waitForApps: ["archive"],
+      waitForFiles: ["budget.csv", "名单.csv", "预算.csv"],
+    };
     return { calls: [{ id: "required", type: "function", function: { name: "ask_owner", arguments: JSON.stringify(args) } }] };
   });
   const { job } = h.runner.start(asker, { ...home, bot: "pol", ask: "Check the new budget", plugins: [], uses: ["blobs"] });
@@ -1238,6 +1243,11 @@ test("Demos waits through a restart for the named file and the owner's last app 
   await h.runner.drain();
   expect(early).toThrow();
   send("budget.csv", "total,204");
+  send("预算.csv", "old");
+  send("名单.csv", "name");
+  send("预算.csv", "new");
+  const uploads = JSON.parse(h.store.getJob(job)?.pending?.input ?? "{}").uploads;
+  expect(Object.values(uploads).sort()).toEqual(["budget.csv", "名单.csv", "预算.csv"].sort());
   await h.runner.drain();
   expect(h.store.getJob(job)?.state).toBe("waiting_approval");
   h.close();

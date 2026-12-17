@@ -421,10 +421,15 @@ function requestedInputs(args: Record<string, unknown>) {
 }
 
 function sanitizeAttachmentFilename(rawName: string, index: number, used: Set<string>): string {
-  const base = basename(rawName.trim().replace(/\\/g, "/"))
-    .replace(/[^A-Za-z0-9._-]+/g, "_")
-    .replace(/^\.+/, "");
-  const fallback = base || `file-${index + 1}`;
+  const name = basename(rawName.trim().replace(/\\/g, "/"));
+  const base = name.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^\.+/, "");
+  let fallback = base || `file-${index + 1}`;
+  if (base && (name !== base || base.length > 220)) {
+    const dot = base.lastIndexOf(".");
+    const ext = dot > 0 ? base.slice(dot, dot + 20) : "";
+    const stem = dot > 0 ? base.slice(0, dot) : base;
+    fallback = `${stem.slice(0, 180)}-${hashCommandInput({ name }).slice(0, 16)}${ext}`;
+  }
   let candidate = fallback;
   let n = 2;
   while (used.has(candidate)) {
@@ -4229,7 +4234,7 @@ export class AgentRunner {
       }
       const answer = [
         needs.apps.length ? `Connected apps: ${needs.apps.join(", ")}.` : "",
-        ...uploads.map(([path]) => `File available at /workspace/${path}.`),
+        ...uploads.map(([path, name]) => `${JSON.stringify(name)} is available at /workspace/${path}.`),
         "No action was approved.",
       ]
         .filter(Boolean)
@@ -5248,6 +5253,7 @@ export class AgentRunner {
 
         const flushMissedDiskSteers = async (afterSeq: number): Promise<number> => {
           let maxSubmitted = afterSeq;
+          const inputs: ReturnType<typeof parseFollowupInput>[] = [];
           for (const ev of this.store.eventsAfter(job.id, afterSeq)) {
             if (ev.kind !== "user" && ev.kind !== "steer") continue;
             const payload = asObject(JSON.parse(ev.data));
@@ -5259,9 +5265,13 @@ export class AgentRunner {
             if (!rawText) continue;
             const parsed = parseFollowupInput(rawText, payload?.whenBusy);
             if (!parsed.text) continue;
-            await conv.submit({ type: "input", content: parsed.text, whenBusy: parsed.whenBusy }, ctx);
+            const prev = inputs.at(-1);
+            if (item.approvalWake?.callId.startsWith("inputs-") && prev?.whenBusy === "steer" && parsed.whenBusy === "steer")
+              inputs[inputs.length - 1] = { text: [prev.text, parsed.text].join("\n\n"), whenBusy: "steer" };
+            else inputs.push(parsed);
             maxSubmitted = Math.max(maxSubmitted, ev.seq);
           }
+          for (const { text, whenBusy } of inputs) await conv.submit({ type: "input", content: text, whenBusy }, ctx);
           if (maxSubmitted > afterSeq) {
             this.store.updateJob(job.id, { submittedEventSeq: maxSubmitted, updatedAt: this.now() });
           }
