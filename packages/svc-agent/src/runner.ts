@@ -52,6 +52,7 @@ import {
   imageTargets,
   type KeyState,
   type Meter,
+  type ModelTarget,
   memoryQuota,
   narrowAiCapabilityUses,
   ProviderError,
@@ -308,6 +309,8 @@ interface QueuedTurn {
 }
 
 interface ActiveTurn {
+  readonly turnRoutes: Map<AiSlot, ModelTarget>;
+  savedProgress?: boolean;
   collecting?: boolean;
   styledArticle?: string;
   garden?: GardenTurn;
@@ -415,6 +418,30 @@ function parseFollowupInput(rawText: string): { readonly text: string; readonly 
   const match = /^\/followup(?:\s+([\s\S]*))?$/i.exec(rawText);
   if (!match) return { text: rawText, whenBusy: "steer" };
   return { text: (match[1] ?? "").trim(), whenBusy: "followUp" };
+}
+
+function savedAfterTimeout(job: AgentJobRow, tail: readonly AgentEventRow[]): boolean {
+  const [stop, ...changes] = tail;
+  if (
+    job.state !== "stopped" ||
+    job.stopReason !== "wall time limit reached" ||
+    !stop ||
+    asObject(JSON.parse(stop.data))?.reason !== job.stopReason
+  )
+    return false;
+  let delivered = false;
+  let saved = false;
+  for (const event of changes) {
+    if (event.kind === "plan") continue;
+    const data = asObject(JSON.parse(event.data));
+    if (event.kind === "deliverable") {
+      delivered = job.deliverables.some((d) => d.id === data?.id && d.kind === data.kind && d.title === data.title && d.body === data.body);
+      saved = false;
+    } else if (event.kind === "checkpoint" && data && data.restoredSeq === undefined) {
+      saved = delivered && job.checkpoints.some((c) => c.seq === data.seq);
+    } else return false;
+  }
+  return saved;
 }
 
 function queuedInput(
@@ -1027,8 +1054,14 @@ export class AgentRunner {
         ? { kind: "foreground" as const, callId }
         : { kind: "routine" as const, callId };
     const site = this.getCitySite?.()?.trim();
-    const recapDeck = this.active.get(job.id)?.recapDeck;
-    const garden = allowedTools.has("garden_design") ? this.active.get(job.id)?.garden : undefined;
+    const ownerTurn = this.active.get(job.id);
+    if (ownerTurn) {
+      const turnSignal = ownerTurn.controller.signal;
+      signal = signal ? AbortSignal.any([turnSignal, signal]) : turnSignal;
+      signal.throwIfAborted();
+    }
+    const recapDeck = ownerTurn?.recapDeck;
+    const garden = allowedTools.has("garden_design") ? ownerTurn?.garden : undefined;
     return {
       ...(garden ? { garden } : {}),
       ...(recapDeck ? { recapDeck } : {}),
@@ -1060,11 +1093,13 @@ export class AgentRunner {
         turn.memoryQueries.set(callId, input);
       },
       onPlanUpdated: (steps) => {
+        signal?.throwIfAborted();
         const at = this.now();
         this.store.updateJob(job.id, { plan: steps, updatedAt: at });
         this.store.appendEvent(job.id, "plan", { steps }, at);
       },
       onDeliverableAdded: async (deliverable) => {
+        signal?.throwIfAborted();
         const latest = this.store.getJob(job.id);
         const nextList = [...(latest?.deliverables ?? []), deliverable];
         const at = this.now();
@@ -1869,13 +1904,17 @@ export class AgentRunner {
                   }
                 : undefined;
 
-            await this.saveJobCheckpoint(job.id, `Approval: ${info.toolName}`, info.conversationId);
+            const signal = existingActive?.controller.signal;
+            await this.saveJobCheckpoint(job.id, `Approval: ${info.toolName}`, info.conversationId, signal);
+            signal?.throwIfAborted();
             await this.getSandbox()
               ?.pauseSession?.(job.id)
               .catch(() => undefined);
 
+            signal?.throwIfAborted();
             const at = this.now();
             const activeTurn = this.active.get(job.id);
+            if (existingActive !== activeTurn) return undefined;
             const elapsedAdd = activeTurn ? Math.max(0, at - activeTurn.startedAtMs) : 0;
             this.store.updateJob(job.id, {
               state: "waiting_approval",
@@ -2043,10 +2082,14 @@ export class AgentRunner {
     }
   }
 
-  async invokeRawModel(req: AgentChatRequest, billing?: ReturnType<typeof agentBilling>): Promise<AgentChatAnswer> {
+  async invokeRawModel(
+    req: AgentChatRequest,
+    billing?: ReturnType<typeof agentBilling>,
+    turnRoutes?: Map<AiSlot, ModelTarget>,
+  ): Promise<AgentChatAnswer> {
     const routedReq = { ...req, ...(billing ? { billing } : {}) };
     if (this.hub && (this.hub.aiChain(req.slot).length > 0 || this.hub.aiChain("main").length > 0)) {
-      return this.hub.chat(routedReq);
+      return this.hub.chat(turnRoutes ? { ...routedReq, turnRoutes } : routedReq);
     }
     const key = this.keys.need(this.completer.provider);
     return runChatAdapter(this.completer, routedReq, (bill) =>
@@ -2083,14 +2126,25 @@ export class AgentRunner {
       let job = this.store.getJob(jobId);
       this.requireActiveBot(job);
       const activeTurn = this.active.get(jobId);
+      if (activeTurn) {
+        const signal = activeTurn.controller.signal;
+        signal.throwIfAborted();
+        req = { ...req, signal: req.signal ? AbortSignal.any([req.signal, signal]) : signal };
+      }
       const reports = !privateCall && job && activeTurn?.source.assigned ? await this.collectAssignments(job, activeTurn) : undefined;
       if (activeTurn?.toolRepeat && activeTurn.toolRepeat.count >= 3) {
         throw new AgentInterruption("no_progress");
       }
       if (job && activeTurn) {
         const elapsed = job.turnElapsedMs + Math.max(0, this.now() - activeTurn.startedAtMs);
-        if (elapsed >= this.turnWallTime(activeTurn)) {
-          throw new AgentInterruption("turn_time", "wall time limit reached");
+        const budget = this.turnWallTime(activeTurn);
+        if (elapsed >= budget) throw new AgentInterruption("turn_time", "wall time limit reached");
+        if (!privateCall && activeTurn.conv && !activeTurn.savedProgress && job.stepsUsed > job.turnStartSteps && elapsed >= budget / 2) {
+          activeTurn.savedProgress = true;
+          if ((job.checkpoints.at(-1)?.createdAt ?? 0) < activeTurn.startedAtMs) {
+            await this.saveJobCheckpoint(jobId, "Progress saved", activeTurn.conv.id, activeTurn.controller.signal).catch(() => undefined);
+            activeTurn.controller.signal.throwIfAborted();
+          }
         }
       }
       if (job) {
@@ -2259,7 +2313,7 @@ export class AgentRunner {
       const invoke = (input: AgentChatRequest, billing: typeof firstBilling) =>
         link && previewBot
           ? runChatAdapter(link, { ...input, ...(billing ? { billing } : {}) }, () => link.complete(previewBot, input))
-          : this.invokeRawModel(input, billing);
+          : this.invokeRawModel(input, billing, activeTurn?.turnRoutes);
       let draftBuffer = "";
       const answer = await invoke(
         {
@@ -2277,6 +2331,7 @@ export class AgentRunner {
       );
       this.clearLiveDraft(jobId);
 
+      req.signal?.throwIfAborted();
       if (
         answer.cut &&
         !answer.text.trim() &&
@@ -2321,6 +2376,7 @@ export class AgentRunner {
           retryBilling,
         );
         this.clearLiveDraft(jobId);
+        req.signal?.throwIfAborted();
         return retried;
       }
 
@@ -2407,6 +2463,7 @@ export class AgentRunner {
         archive = undefined;
       }
     }
+    if (signal?.aborted || this.disposed || this.active.get(job.id)?.stopped) return;
     const payloadBytes =
       archive && archive.byteLength > 0 ? archive : new Uint8Array(Buffer.from(JSON.stringify({ empty: true, job: job.id }), "utf8"));
     const at = this.now();
@@ -2433,6 +2490,7 @@ export class AgentRunner {
       }
     }
 
+    if (signal?.aborted || this.disposed || this.active.get(job.id)?.stopped) return;
     this.store.saveCheckpointState(job.id, record.seq, {
       ...(convId !== undefined ? { conversationId: Number(convId) } : {}),
       ...(entryId !== undefined ? { entryId } : {}),
@@ -3684,7 +3742,9 @@ export class AgentRunner {
       }
       const events = this.store.eventsAfter(job.id, 0);
       const rawTailSeq = events.at(-1)?.seq;
-      const nonAux = events.filter((e) => e.kind !== "handoff" && e.kind !== "checkpoint");
+      const stop = events.findLastIndex((e) => e.kind === "stopped");
+      const lateDraft = resumeSeq === rawTailSeq && stop >= 0 && savedAfterTimeout(job, events.slice(stop));
+      const nonAux = (lateDraft ? events.slice(0, stop + 1) : events).filter((e) => e.kind !== "handoff" && e.kind !== "checkpoint");
       const lastTerm = nonAux.at(-1);
       if (
         !lastTerm ||
@@ -4571,6 +4631,7 @@ export class AgentRunner {
     });
     const activeTurn: ActiveTurn = {
       source: item,
+      turnRoutes: new Map(),
       jobId: item.jobId,
       payer: item.payer,
       controller,
@@ -4657,8 +4718,11 @@ export class AgentRunner {
   }
 
   private buildResumeContinuationPrompt(job: AgentJobRow): string {
+    const events = this.turnEvents(job.id);
+    const first = events[0];
+    const request = first?.kind === "user" ? asObject(JSON.parse(first.data))?.text : undefined;
     const confirmedTitles: string[] = [];
-    for (const ev of this.turnEvents(job.id)) {
+    for (const ev of events) {
       if (ev.kind === "deliverable") {
         const title = asObject(JSON.parse(ev.data))?.title;
         if (typeof title === "string" && title.trim() !== "") {
@@ -4667,7 +4731,7 @@ export class AgentRunner {
       }
     }
     const progress = confirmedTitles.length > 0 ? ` Confirmed deliverables in this request: ${confirmedTitles.join(", ")}.` : "";
-    return `Continue the interrupted task (${job.ask}) from its last confirmed progress.${progress}`;
+    return `Continue the interrupted task (${typeof request === "string" && request.trim() ? request : job.ask}) from its last confirmed progress.${progress}`;
   }
 
   private async executeTurn(item: QueuedTurn, activeTurn: ActiveTurn): Promise<void> {
@@ -4681,9 +4745,9 @@ export class AgentRunner {
     else if (preview && job.owner === preview.owner && job.bot && preview.bots.includes(job.bot)) {
       activeTurn.previewSocket = preview.socket;
     }
-    const wallMs = this.turnWallTime(activeTurn);
+    const wallMs = Math.max(0, this.turnWallTime(activeTurn) - job.turnElapsedMs);
     const wallTimer = setTimeout(() => {
-      if (!activeTurn.parkedForApproval) {
+      if (!activeTurn.parkedForApproval && !activeTurn.finishing) {
         activeTurn.controller.abort(new AgentInterruption("turn_time", "wall time limit reached"));
       }
     }, wallMs);
@@ -4990,7 +5054,7 @@ export class AgentRunner {
               this.store.updateJob(job.id, { submittedEventSeq: item.promptSeq, updatedAt: this.now() });
             }
             if (!hasPriorHistory) {
-              const enrichedAsk = this.store.handoffs.withResults(latestJob.id, latestJob.ask);
+              const enrichedAsk = this.store.handoffs.withResults(latestJob.id, this.buildResumeContinuationPrompt(latestJob));
               const sub = await conv.submit({ type: "input", content: enrichedAsk }, ctx);
               const subSettled = await racePark(sub.wait(ctx));
               if (subSettled === "parked" || activeTurn.parkedForApproval) return;
@@ -5019,6 +5083,7 @@ export class AgentRunner {
                   unansweredReason = contSettled.reason;
                 }
               } catch {
+                activeTurn.controller.signal.throwIfAborted();
                 const sub = await conv.submit({ type: "input", content: this.buildResumeContinuationPrompt(latestJob) }, ctx);
                 const subSettled = await racePark(sub.wait(ctx));
                 if (subSettled === "parked" || activeTurn.parkedForApproval) return;
@@ -5330,7 +5395,25 @@ export class AgentRunner {
       if (activeTurn.stopped || this.disposed) return;
       const current = this.store.getJob(job.id);
       if (current?.state === "waiting_approval" || current?.state === "stopped") return;
-      const failure = this.normalizeRunFailure(err, parseSlot(current?.slot ?? job.slot));
+      const reason = activeTurn.controller.signal.reason;
+      let failure = this.normalizeRunFailure(reason instanceof AgentInterruption ? reason : err, parseSlot(current?.slot ?? job.slot));
+      if (failure instanceof AgentInterruption && failure.kind === "turn_time" && activeTurn.conv) {
+        activeTurn.finishing = true;
+        await activeTurn.conv.abort(BACKGROUND_CONTEXT).catch(() => undefined);
+        this.lastJobInterruptions.delete(job.id);
+        if (activeTurn.stopped || this.disposed || activeTurn.parkedForApproval) return;
+        const saved = await this.saveJobCheckpoint(job.id, "Progress saved", activeTurn.conv.id).catch(() => undefined);
+        if (activeTurn.stopped || this.disposed || this.queue.some((q) => q.jobId === job.id)) return;
+        if (
+          failure.message === "wall time limit reached" &&
+          (!saved || this.store.getCheckpointState(job.id, saved.seq)?.workspaceUnavailable)
+        ) {
+          failure = new AgentInterruption(
+            "turn_time",
+            "Time ran out. The latest files couldn’t be saved. Review your work before continuing.",
+          );
+        }
+      }
       const at = this.now();
       if (failure instanceof AgentInterruption && failure.state === "stopped") {
         this.store.updateJob(job.id, {

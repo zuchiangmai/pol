@@ -1776,6 +1776,43 @@ function article(title: string, text: string) {
   return { calls: [{ id: title, type: "function", function: { name: "deliver_draft", arguments: JSON.stringify(args) } }] };
 }
 
+test("a late archived draft resumes once at its saved tail with the current request", async () => {
+  const h = mount(workspace());
+  const { job } = h.runner.start(asker, { ...home, ask: "Earlier unrelated request" });
+  await h.runner.drain();
+  h.runner.say(asker, job, "Prepare this manuscript");
+  await h.runner.drain();
+  const at = Date.now();
+  const draft = {
+    kind: "archive_batch",
+    title: "Manuscript",
+    id: "dlv_saved",
+    createdAt: at,
+    summary: "Draft",
+    body: JSON.stringify({ markdown: "Saved paragraphs" }),
+  } as const;
+  const reason = "wall time limit reached";
+  const taskId = h.store.getJob(job)?.taskId;
+  h.store.updateJob(job, { state: "stopped", stopReason: reason, deliverables: [draft], updatedAt: at });
+  const stop = h.store.appendEvent(job, "stopped", { reason }, at);
+  h.store.appendEvent(job, "plan", { steps: [] }, at);
+  const saved = h.store.appendEvent(job, "deliverable", draft, at);
+  const resume = (seq: number) => h.runner.say(asker, job, `/resume ${seq}`);
+  expect(() => resume(saved.seq)).toThrow(/changed/);
+  h.store.appendEvent(job, "checkpoint", { seq: 3, bytes: 512, label: "Saved" }, at);
+  const tail = h.store.appendEvent(job, "plan", { steps: [] }, at);
+  expect(() => resume(tail.seq)).toThrow(/changed/);
+  h.store.updateJob(job, { checkpoints: [{ seq: 3, label: "Saved", bytes: 512, createdAt: at, sha256: "0".repeat(64) }], updatedAt: at });
+  expect(() => resume(stop.seq)).toThrow(/changed/);
+  expect(resume(tail.seq)).toMatchObject({ job, state: "queued" });
+  expect(() => resume(tail.seq)).toThrow(/changed/);
+  await h.runner.drain();
+  expect(h.prompts.at(-1)).toContain("Prepare this manuscript");
+  expect(h.prompts.at(-1)).toContain("Manuscript");
+  expect(h.prompts.at(-1)).not.toContain("Earlier unrelated request");
+  expect(h.store.getJob(job)).toMatchObject({ state: "done", taskId, deliverables: [draft] });
+});
+
 test("resume keeps the partial delivery from this request, never a previous draft on the same Bot", async () => {
   const answers = [
     article("Earlier", "Earlier separate announcement"),
@@ -1795,6 +1832,7 @@ test("resume keeps the partial delivery from this request, never a previous draf
   h.runner.say(asker, job, `/resume ${seq}`);
   await h.runner.drain();
   expect(h.prompts[4]).toContain("First");
+  expect(h.prompts[4]).toContain("Write two articles for review.");
   expect(h.prompts[4]).not.toContain("Earlier");
   expect(h.store.getJob(job)).toMatchObject({
     state: "done",
