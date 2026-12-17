@@ -90,6 +90,7 @@ interface DemosAskCardTurn {
   readonly options: readonly string[];
   readonly answer: string;
   readonly skipped?: boolean;
+  readonly ready?: { readonly apps: readonly string[]; readonly files: readonly string[] };
 }
 
 interface DemosRoutineCardTurn {
@@ -117,7 +118,8 @@ interface DemosPermissionCardTurn {
   readonly tool?: string;
   readonly title: string;
   readonly summary: string;
-  readonly status: "blocked" | "approved" | "denied";
+  readonly status: "blocked" | "approved" | "denied" | "published" | "unconfirmed" | "saved" | "removed";
+  readonly record?: { readonly type: string; readonly key: string };
 }
 
 export type DemosHomeTurn =
@@ -270,6 +272,34 @@ export function parseUserEventPayload(raw: string): {
   };
 }
 
+function readyInputs(ready: unknown, answer: string, request?: Record<string, unknown>): DemosAskCardTurn["ready"] {
+  if (isPlainRecord(ready)) {
+    const { apps, files } = ready;
+    if (
+      Array.isArray(apps) &&
+      apps.every((item) => typeof item === "string") &&
+      Array.isArray(files) &&
+      files.every((item) => typeof item === "string") &&
+      (apps.length || files.length)
+    ) {
+      return { apps, files };
+    }
+  }
+  const apps = request?.waitForApps;
+  if (
+    Array.isArray(apps) &&
+    apps.length &&
+    apps.every((app) => typeof app === "string") &&
+    answer === `Connected apps: ${apps.join(", ")}. No action was approved.`
+  )
+    return { apps, files: [] };
+}
+
+function publicationType(tool: unknown) {
+  if (tool === "publish_city_notice") return "notice/post";
+  if (tool === "publish_city_archive") return "arc/item";
+}
+
 function cachedRecapPair(detail: DemosTaskDetail) {
   if (detail.deliverables.length !== 2 || detail.events.some((event) => event.kind === "routine")) return false;
   const editions = detail.deliverables.map((item) => item.kind === "post_article" && parseEventJson(item.body)?.edition);
@@ -288,8 +318,45 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   const citationByUrl = new Map<string, DemosWebCitation>();
   let segmentCitationUrls = new Set<string>();
 
+  let sawAnyPromptOrTurn = false;
   const completedQuestions = new Set<string>();
+  const questionSignals = new Map<string, string>();
+  const publications = new Map<string, number>();
+  let lastPublication: DemosPermissionCardTurn["status"] | undefined;
   const toolInputByCallId = new Map<string, Record<string, unknown>>();
+
+  const repeatsPublication = (text: string) => lastPublication === "published" && text === "Published.";
+  const publication = (
+    callId: string,
+    tool: string,
+    seq: number,
+    at: number,
+    status: "approved" | "published" | "denied" | "unconfirmed",
+    record?: DemosPermissionCardTurn["record"],
+  ) => {
+    const input = toolInputByCallId.get(callId);
+    const title = typeof input?.title === "string" ? input.title.trim() : "";
+    const summary =
+      [input?.text, input?.desc, input?.about, input?.url].find((v): v is string => typeof v === "string" && !!v.trim())?.trim() ?? "";
+    const index = publications.get(callId) ?? turns.length;
+    const previous = turns[index];
+    if (previous?.kind === "permission_card" && previous.status === "published") return;
+    publications.set(callId, index);
+    turns[index] = {
+      id: previous?.id ?? `publication-${seq}`,
+      kind: "permission_card",
+      seq: previous?.seq ?? seq,
+      at: previous?.at ?? at,
+      variant: "approval",
+      tool,
+      title,
+      summary,
+      status,
+      ...(record ? { record } : {}),
+    };
+    sawAnyPromptOrTurn = true;
+    lastPublication = status;
+  };
 
   const currentCitations = (): readonly DemosWebCitation[] => {
     const out: DemosWebCitation[] = [];
@@ -303,7 +370,6 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     return out.sort((a, b) => a.index - b.index);
   };
 
-  let sawAnyPromptOrTurn = false;
   let sawAssistantBubble = false;
   let fallbackText = detail.text?.trim();
   const assistantTurnIndexByEntryId = new Map<string, number>();
@@ -335,9 +401,19 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       lastTurnAssistantText = undefined;
       const payload = parseEventJson(ev.data);
       const question = ev.kind === "question" ? payload : payload?.question;
+      if (typeof payload?.callId === "string" && publicationType(payload.tool) && typeof payload.input === "string") {
+        const input = parseEventJson(payload.input);
+        if (input) toolInputByCallId.set(payload.callId, input);
+      }
       if (isPlainRecord(question) && typeof question.callId === "string") {
         toolInputByCallId.set(question.callId, question);
         completedQuestions.delete(question.callId);
+        if (typeof payload?.signalCallId === "string") {
+          questionSignals.set(question.callId, payload.signalCallId);
+          completedQuestions.delete(payload.signalCallId);
+          const input = typeof payload.input === "string" ? parseEventJson(payload.input) : undefined;
+          if (input) toolInputByCallId.set(payload.signalCallId, input);
+        }
       }
       continue;
     }
@@ -348,13 +424,22 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
         revisedSchedules.add(payload.callId);
         continue;
       }
-      if (payload?.tool !== "ask_owner" || typeof payload.callId !== "string") continue;
+      if (typeof payload?.callId !== "string" || typeof payload.tool !== "string") continue;
+      if (publicationType(payload.tool) && typeof payload.allow === "boolean") {
+        publication(payload.callId, payload.tool, ev.seq, ev.at, payload.allow ? "approved" : "denied");
+        continue;
+      }
+      if (payload.tool !== "ask_owner") continue;
       const callId = payload.callId;
       const question = toolInputByCallId.get(callId);
       if (completedQuestions.has(callId) || !question || typeof question.prompt !== "string") continue;
       const answer = typeof payload.answer === "string" ? payload.answer : "";
       if (!answer && payload.allow !== false) continue;
       completedQuestions.add(callId);
+      const signal = questionSignals.get(callId);
+      if (signal) completedQuestions.add(signal);
+      const ready =
+        payload.allow === true ? readyInputs(payload.ready, answer, signal ? toolInputByCallId.get(signal) : undefined) : undefined;
       lastTurnAssistantText = undefined;
       turns.push({
         id: `question-${ev.seq}`,
@@ -366,6 +451,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
         options: Array.isArray(question.options) ? question.options.filter((opt): opt is string => typeof opt === "string") : [],
         answer,
         skipped: payload.allow === false,
+        ...(ready ? { ready } : {}),
       });
       sawAnyPromptOrTurn = true;
       continue;
@@ -415,6 +501,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     }
 
     if (ev.kind === "user" || ev.kind === "steer") {
+      lastPublication = undefined;
       const meta = parseUserEventPayload(ev.data);
       if (skipRoutinePrompt && ev.kind === "user" && meta.text.startsWith("[Routine:")) {
         skipRoutinePrompt = false;
@@ -450,6 +537,10 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       lastTurnAssistantText = undefined;
       const payload = parseEventJson(ev.data);
       const input = payload?.input ?? payload?.args;
+      if (typeof payload?.callId === "string") {
+        publications.delete(payload.callId);
+        completedQuestions.delete(payload.callId);
+      }
       if (typeof payload?.callId === "string" && isPlainRecord(input)) {
         toolInputByCallId.set(payload.callId.trim(), input);
       }
@@ -547,9 +638,21 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
         continue;
       }
 
-      if (resRec && (resRec.approved === true || resRec.denied === true)) {
+      const recordType = publicationType(tool);
+      if (recordType && callId && resRec && resRec.pending !== true && typeof resRec.published === "boolean") {
+        const prior = turns[publications.get(callId) ?? -1];
+        if (resRec.published && !payload?.isError && resRec.type === recordType && typeof resRec.key === "string" && resRec.key.trim()) {
+          publication(callId, tool, ev.seq, ev.at, "published", { type: recordType, key: resRec.key });
+        } else if (prior?.kind !== "permission_card" || prior.status !== "denied") {
+          publication(callId, tool, ev.seq, ev.at, "unconfirmed");
+        }
+        continue;
+      }
+      const memory =
+        tool === "personal_memory" && resRec?.ok === true && !payload?.isError && (resRec.action === "save" || resRec.action === "forget");
+      if (resRec && (memory || resRec.approved === true || resRec.denied === true)) {
         if (tool === "routine_save" && resRec.denied === true && revisedSchedules.delete(callId)) continue;
-        const draftRec = isPlainRecord(resRec.draft) ? resRec.draft : undefined;
+        const draftRec = tool !== "personal_memory" && isPlainRecord(resRec.draft) ? resRec.draft : undefined;
         const title =
           (typeof draftRec?.summary === "string" && draftRec.summary.trim()) ||
           (typeof recordedInput?.summary === "string" && recordedInput.summary.trim()) ||
@@ -566,7 +669,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
           tool,
           title,
           summary,
-          status: resRec.denied === true ? "denied" : "approved",
+          status: resRec.denied === true ? "denied" : memory ? (resRec.action === "save" ? "saved" : "removed") : "approved",
         });
         sawAnyPromptOrTurn = true;
       }
@@ -588,7 +691,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       }
       const settledText = text || pendingAssistant?.text || "";
       pendingAssistant = undefined;
-      if (!settledText || settledText === lastTurnAssistantText) {
+      if (!settledText || settledText === lastTurnAssistantText || repeatsPublication(settledText)) {
         lastTurnAssistantText = undefined;
         continue;
       }
@@ -610,7 +713,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     if (ev.kind === "assistant") {
       const payload = parseEventJson(ev.data);
       const text = typeof payload?.text === "string" ? payload.text.trim() : "";
-      if (!text) continue;
+      if (!text || repeatsPublication(text)) continue;
       if (draftingRecap) continue;
       if (payload?.awaitingVerification === true) {
         if (detail.state !== "done" && fallbackText === text) fallbackText = undefined;
@@ -730,7 +833,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     });
   }
 
-  if (!draftingRecap && !sawAssistantBubble && fallbackText) {
+  if (!draftingRecap && !sawAssistantBubble && fallbackText && !repeatsPublication(fallbackText)) {
     turns.push({
       id: `assistant-fallback-${detail.job}`,
       kind: "assistant",
@@ -801,6 +904,13 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
   if (detail.state === "failed" || (detail.state === "stopped" && !waitingForDraft(detail))) {
     const failed = detail.state === "failed";
+    const stopped = detail.stopReason || extractStoppedReason(detail.events);
+    if (
+      !failed &&
+      lastPublication === "denied" &&
+      (stopped === "Publication declined." || stopped === "Publication was not confirmed. Check the destination before trying again.")
+    )
+      return turns;
     const terminal = detail.events.findLast((event) => event.kind === (failed ? "error" : "stopped"));
     turns.push({
       id: `status-${detail.state}-${detail.job}`,
@@ -808,9 +918,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       seq: (detail.events.at(-1)?.seq ?? 0) + 1,
       at: terminal?.at ?? detail.updatedAt,
       status: detail.state,
-      message: failed
-        ? detail.error || extractErrorEventText(detail.events) || "Task failed."
-        : detail.stopReason || extractStoppedReason(detail.events) || "Task stopped.",
+      message: failed ? detail.error || extractErrorEventText(detail.events) || "Task failed." : stopped || "Task stopped.",
     });
   }
 

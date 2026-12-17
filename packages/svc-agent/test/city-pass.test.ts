@@ -283,6 +283,20 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
     }
   });
 
+  test("a declined publication stops without suggesting an uncertain write", async () => {
+    const h = await publication("Publish this notice.");
+    try {
+      await h.provider.call("approve", { job: h.job, callId: h.pending?.callId ?? "", allow: false }, h.ctx);
+      await h.runner.drain();
+      const view = await h.provider.call("get", { job: h.job }, h.ctx);
+      expect(view).toMatchObject({ state: "stopped", stopReason: "Publication declined." });
+      expect(h.writeCount()).toBe(0);
+      expect(h.notices()).toHaveLength(0);
+    } finally {
+      await h.close();
+    }
+  });
+
   test("a city pass never publishes in foreground without explicit owner review", async () => {
     const h = await publication("Draft a notice for my review. Do not publish.");
     try {

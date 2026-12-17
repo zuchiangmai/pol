@@ -148,6 +148,7 @@ const DEFAULT_SANDBOX_OP_TIMEOUT_MS = 120_000;
 const MAX_TOTAL_ATTACHMENT_BYTES = 32 * 1024 * 1024;
 const CAPACITY_BACKOFF_MS = [15_000, 30_000, 60_000, 120_000, 120_000] as const;
 const DEFERRED_CAPACITY_ERROR = "Waiting for a cloud computer. This task will start automatically.";
+const PUBLICATION_DECLINED = "Publication declined.";
 const WAITING_MATERIALS = "Waiting for complete event materials in Archive. This draft will resume automatically.";
 class WaitingForMaterials extends Error {
   readonly target: RecapWait | undefined;
@@ -4441,6 +4442,7 @@ export class AgentRunner {
       throw new SvcFailure("bad", `callId ${input.callId} does not match pending approval ${job.pending.callId}`);
     }
 
+    let ready: ReturnType<typeof requestedInputs>;
     if (input.input === JSON.stringify({ accessReady: true })) {
       const args =
         job.pending.tool === "ask_owner" && job.pending.signalCallId && job.pending.callId.startsWith("inputs-")
@@ -4457,6 +4459,7 @@ export class AgentRunner {
       ) {
         throw new SvcFailure("deny", "This task is not ready to resume.");
       }
+      ready = needs;
       const answer = [
         needs.apps.length ? `Connected apps: ${needs.apps.join(", ")}.` : "",
         ...uploads.map(([path, name]) => `${JSON.stringify(name)} is available at /workspace/${path}.`),
@@ -4577,6 +4580,7 @@ export class AgentRunner {
         allow: input.allow,
         approver: asker,
         ...(extractedAnswer !== undefined ? { answer: extractedAnswer } : {}),
+        ...(ready ? { ready } : {}),
         ...(revision ? { revised: true } : {}),
       },
       now,
@@ -5082,7 +5086,7 @@ export class AgentRunner {
     if (!wake.decision.allow) {
       const denied = { published: false, denied: true, reason: wake.decision.reason ?? "rejected by user" };
       this.store.appendEvent(job.id, "tool_result", { callId: wake.callId, tool: wake.toolName, result: denied }, at);
-      return "Publication was not confirmed.";
+      return PUBLICATION_DECLINED;
     }
     const agentTool = this.tools.get(wake.toolName);
     if (!agentTool) return "Publication was not confirmed.";
@@ -5819,7 +5823,10 @@ export class AgentRunner {
         const recap = this.store.recap(job.id);
         const rawFinalText = activeTurn.directPublishText ?? (lastMsg ? extractAssistantText(lastMsg) : "");
         const postTurnJob = this.store.getJob(job.id) ?? currentAfter;
-        let verdict = this.checkDeliveryFor(postTurnJob, rawFinalText);
+        let verdict =
+          activeTurn.directPublishText === PUBLICATION_DECLINED
+            ? { ok: false as const, reason: PUBLICATION_DECLINED }
+            : this.checkDeliveryFor(postTurnJob, rawFinalText);
         const deliveredArticles = recap ? recapArticles(postTurnJob.deliverables, recap) : undefined;
         const finalText =
           recap && verdict.ok
