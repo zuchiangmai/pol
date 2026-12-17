@@ -2655,6 +2655,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     "wait-gap",
     "wait-ambiguous",
     "wait-stop",
+    "wait-reissue",
     "wait-revoke",
     "private",
     "editions",
@@ -2722,7 +2723,8 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
             },
           ],
         });
-      if (mode !== "wait-empty") await deck();
+      const empty = mode === "wait-empty" || mode === "wait-reissue";
+      if (!empty) await deck();
       if (mode === "wait-files") {
         const digest = Cid.of(RAW, deckBytes).digest;
         renameSync(join(dir, "blobs", toHex(digest.subarray(0, 1)), pptx.cid), join(dir, "pending"));
@@ -2734,7 +2736,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           title: "Workshop photo",
           file: { cid: photo.cid, size: photo.size, type: "image/png" },
         });
-      if (mode !== "wait-empty") await scene();
+      if (!empty) await scene();
       const second = `${RESIDENT}~second-talk`;
       if (mode === "editions" || mode === "wait-recording") {
         await put("ev/event", "second-talk", { title: "Movement", start, end, place: "Hall", about: "Movement" });
@@ -2946,7 +2948,8 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
             }
             const repeat = mode === "wait-repeat" && step === 2;
             if (repeat) await recording();
-            if (step === (confirm || resume ? 2 : 1) || repeat) {
+            const reissue = mode === "wait-reissue" && step === 3;
+            if (step === (confirm || resume ? 2 : 1) || repeat || reissue) {
               return {
                 text: "Staging materials",
                 tokens: 50,
@@ -2954,7 +2957,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
                 cut: false,
                 calls: [
                   {
-                    id: repeat ? "repeat" : "c_stage",
+                    id: reissue ? "reissue" : repeat ? "repeat" : "c_stage",
                     type: "function",
                     function: {
                       name: "event_materials",
@@ -3132,9 +3135,23 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
             await runner.drain();
             expect(store.getJob(childId)?.state).toBe("queued");
           }
-          if (mode === "wait-stop") runner.stop(RESIDENT, childId);
+          let reissued: string | undefined;
+          if (mode === "wait-stop" || mode === "wait-reissue") runner.stop(RESIDENT, childId);
+          if (mode === "wait-reissue") {
+            await provider.call("say", { job, text: store.getJob(job)?.ask }, owner);
+            await runner.drain();
+            const receipt = store
+              .eventsAfter(job, 0)
+              .filter((entry) => entry.kind === "tool_result")
+              .map((entry) => JSON.parse(entry.data))
+              .find((entry) => entry.callId === "reissue");
+            reissued = receipt?.result?.draft?.job;
+            expect(reissued).toBeTruthy();
+            expect(reissued).not.toBe(childId);
+            expect(store.getJob(reissued ?? "")?.state).toBe("queued");
+          }
           if (mode === "wait-revoke") authorized = false;
-          if (mode === "wait-empty") {
+          if (empty) {
             await deck();
             await scene();
           }
@@ -3152,6 +3169,12 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           }
           expect(store.recapHistory(CITY, RESIDENT)).toHaveLength(1);
           expect(translations, store.getJob(childId)?.error).toBe(2);
+          if (reissued) {
+            expect(store.getJob(childId)).toMatchObject({ state: "stopped", tokensUsed: 0, deliverables: [] });
+            expect(store.getJob(reissued)?.state).toBe("done");
+            expect(store.getJob(reissued)?.deliverables).toHaveLength(1);
+            return;
+          }
         }
         const child = store.getJob(res.result.draft.job);
         expect(

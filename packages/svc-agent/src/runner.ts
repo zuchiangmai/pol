@@ -1298,7 +1298,11 @@ export class AgentRunner {
           ...(project ? { project } : {}),
           ...(articleStyles ? { articleStyles } : {}),
         };
-        const key = hashCommandInput({ ...preferences, selection });
+        const key = hashCommandInput({
+          ...preferences,
+          selection,
+          ...(waitingFor ? { parentJob: job.id, requestSeq: turn?.source.promptSeq ?? job.submittedEventSeq } : {}),
+        });
         const requestKey = hashCommandInput(preferences);
         const history = this.store.recapHistory(this.city, job.owner);
         if (candidate) {
@@ -1318,10 +1322,15 @@ export class AgentRunner {
             asObject(JSON.parse(this.store.recapTrigger(h.job) ?? "null"))?.requestKey === requestKey,
         );
         if (resumed) return { job: resumed.job, state: resumed.state };
-        const attempts = history.filter(
-          (h) => h.id === selection && this.store.getJob(h.job)?.clientId?.startsWith("personal-" + key + "-"),
-        );
-        const retries = attempts.filter((h) => h.state === "failed" || h.state === "stopped").length;
+        const retries =
+          typeof selection === "string"
+            ? history.filter(
+                (h) =>
+                  h.id === selection &&
+                  (h.state === "failed" || h.state === "stopped") &&
+                  this.store.getJob(h.job)?.clientId?.startsWith("personal-" + key + "-"),
+              ).length
+            : 0;
         const id = `personal-${key}-${retries}${project ? "-" + project : ""}`;
         const previous = this.store.findJobByClientId(this.city, job.asker, id);
         if (
