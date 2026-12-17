@@ -625,7 +625,20 @@ function buildMultipartBytes(
   };
 }
 
+function requireSpeechTiming(start: unknown, end: unknown, scale = 1) {
+  if (
+    typeof start !== "number" ||
+    typeof end !== "number" ||
+    start < 0 ||
+    !Number.isSafeInteger(Math.round(start * scale)) ||
+    !Number.isSafeInteger(Math.round(end * scale)) ||
+    Math.round(end * scale) <= Math.round(start * scale)
+  )
+    throw new Error("The recording has invalid speech timestamps. Retry recognition.");
+}
+
 async function transcribeViaWhisperEndpoint(opts: {
+  readonly requireTiming: boolean;
   readonly report: ReportTranscription;
   readonly providerLabel: string;
   readonly baseUrl: string;
@@ -668,10 +681,11 @@ async function transcribeViaWhisperEndpoint(opts: {
       const o = asObject(seg);
       const text = typeof o?.text === "string" ? o.text.trim() : "";
       if (!text) continue;
+      if (opts.requireTiming) requireSpeechTiming(o?.start, o?.end, 1000);
       const startMs = typeof o?.start === "number" && Number.isFinite(o.start) ? Math.max(0, Math.round(o.start * 1000)) : 0;
       const endMs =
         typeof o?.end === "number" && Number.isFinite(o.end)
-          ? Math.max(startMs + 200, Math.round(o.end * 1000))
+          ? Math.max(startMs + (opts.requireTiming ? 1 : 200), Math.round(o.end * 1000))
           : startMs + estimateSegmentDurationMs(text);
       out.push({
         index: out.length + 1,
@@ -684,11 +698,13 @@ async function transcribeViaWhisperEndpoint(opts: {
     if (out.length > 0) return out;
   }
 
+  if (opts.requireTiming) throw new Error("The recording needs timestamped speech.");
   const fullText = typeof answer?.text === "string" ? answer.text.trim() : "";
   return parsePlainTextTranscriptSegments(fullText);
 }
 
 async function transcribeViaSonioxEndpoint(opts: {
+  readonly requireTiming: boolean;
   readonly report: ReportTranscription;
   readonly baseUrl: string;
   readonly model: string;
@@ -731,6 +747,7 @@ async function transcribeViaSonioxEndpoint(opts: {
 
   let jobId = "";
   try {
+    opts.signal?.throwIfAborted();
     const hints = opts.lang && opts.lang.trim() !== "" ? [opts.lang.trim()] : ["en", "zh"];
     const created = asObject(
       await transcriptionJson(
@@ -759,7 +776,7 @@ async function transcribeViaSonioxEndpoint(opts: {
 
     let attempts = 0;
     while (true) {
-      if (opts.signal?.aborted) throw new Error("transcription aborted");
+      opts.signal?.throwIfAborted();
       const job = asObject(
         await providerJson(
           providerLabel,
@@ -778,6 +795,7 @@ async function transcribeViaSonioxEndpoint(opts: {
       await opts.sleep(attempts <= 2 ? 25 : attempts <= 10 ? 150 : 1_000);
     }
 
+    opts.signal?.throwIfAborted();
     const transcript = asObject(
       await providerJson(
         providerLabel,
@@ -788,6 +806,14 @@ async function transcribeViaSonioxEndpoint(opts: {
     for (const rawTok of asArray(transcript?.tokens) ?? []) {
       const o = asObject(rawTok);
       if (!o || typeof o.text !== "string" || o.translation_status === "translation") continue;
+      if (opts.requireTiming) {
+        if (!/[\p{L}\p{N}]/u.test(o.text)) {
+          const previous = tokens.at(-1);
+          if (previous) tokens[tokens.length - 1] = { ...previous, text: (previous.text + o.text).slice(0, 200) };
+          continue;
+        }
+        requireSpeechTiming(o.start_ms, o.end_ms);
+      }
       const start = typeof o.start_ms === "number" && Number.isFinite(o.start_ms) ? Math.max(0, Math.round(o.start_ms)) : 0;
       const end = typeof o.end_ms === "number" && Number.isFinite(o.end_ms) ? Math.max(start, Math.round(o.end_ms)) : start;
       const speaker = o.speaker !== undefined && o.speaker !== null ? String(o.speaker).slice(0, 8) : undefined;
@@ -798,12 +824,13 @@ async function transcribeViaSonioxEndpoint(opts: {
         ...(speaker ? { speaker } : {}),
       });
     }
+    if (opts.requireTiming && !tokens.length) throw new Error("The recording needs timestamped speech.");
     const grouped = segsOfTokens(tokens);
     return grouped.map(
       (seg, idx): HostTranscriptSegment => ({
         index: idx + 1,
         startMs: seg.t,
-        endMs: seg.t + Math.max(200, seg.d),
+        endMs: seg.t + (opts.requireTiming ? seg.d : Math.max(200, seg.d)),
         timeLabel: formatMaterialClock(seg.t),
         text: seg.text,
         ...(seg.sp ? { speaker: seg.sp } : {}),
@@ -844,13 +871,12 @@ function isTextOrSubtitleFormat(bytes: Uint8Array, pathHint?: string, explicitMi
 }
 
 function normalizeSegments(raw: readonly HostTranscriptSegment[], requireTiming = false): HostTranscriptSegment[] {
-  if (requireTiming && raw.some((s) => !Number.isFinite(s.startMs) || !Number.isFinite(s.endMs) || s.startMs < 0 || s.endMs <= s.startMs)) {
-    throw new Error("The recording has invalid speech timestamps. Retry recognition.");
-  }
+  if (requireTiming) for (const segment of raw) requireSpeechTiming(segment.startMs, segment.endMs);
   const sorted = [...raw].filter((s) => s.text.replace(/\s+/g, " ").trim().length > 0).sort((a, b) => a.startMs - b.startMs);
+  if (requireTiming && !sorted.length) throw new Error("The recording needs timestamped speech.");
   return sorted.map((s, idx) => {
     const startMs = Math.max(0, Math.round(s.startMs));
-    const endMs = Math.max(startMs + 200, Math.round(s.endMs));
+    const endMs = requireTiming ? Math.round(s.endMs) : Math.max(startMs + 200, Math.round(s.endMs));
     return {
       index: idx + 1,
       startMs,
@@ -863,7 +889,9 @@ function normalizeSegments(raw: readonly HostTranscriptSegment[], requireTiming 
 }
 
 export async function transcribeHostAudio(opts: TranscribeHostAudioOptions): Promise<TranscribeHostAudioResult> {
+  opts.signal?.throwIfAborted();
   if (typeof opts.transcriptText === "string" && opts.transcriptText.trim() !== "") {
+    if (opts.requireTiming) throw new Error("Use the original audio recording for speech recognition.");
     const rawBytes = new Uint8Array(Buffer.from(opts.transcriptText, "utf8"));
     const detected = isTextOrSubtitleFormat(rawBytes, opts.path, opts.mime) ?? "text";
     let parsed: HostTranscriptSegment[] = [];
@@ -904,7 +932,14 @@ export async function transcribeHostAudio(opts: TranscribeHostAudioOptions): Pro
     throw new Error("transcribe_audio requires path, cid, or transcriptText");
   }
 
+  opts.signal?.throwIfAborted();
   const textKind = isTextOrSubtitleFormat(bytes, pathHint, opts.mime);
+  if (opts.requireTiming) {
+    const sample = Buffer.from(bytes.subarray(0, 2048))
+      .toString("utf8")
+      .replace(/[\t\r\n]/gu, "");
+    if (textKind || !/[\p{Cc}\ufffd]/u.test(sample)) throw new Error("Use the original audio recording for speech recognition.");
+  }
   if (textKind !== undefined) {
     let rawSegs: HostTranscriptSegment[] | undefined;
     let source: "subtitle" | "text" = "subtitle";
@@ -942,14 +977,16 @@ export async function transcribeHostAudio(opts: TranscribeHostAudioOptions): Pro
       target: { provider: "custom", model: "transcribe" },
       durationMs: (answer: TranscribeAudioOutput) =>
         answer.durationMs ?? answer.segments.reduce((latest, s) => Math.max(latest, s.endMs), 0),
-      execute: () =>
-        custom({
+      execute: () => {
+        opts.signal?.throwIfAborted();
+        return custom({
           bytes,
           mime,
           fileName,
           ...(opts.lang ? { lang: opts.lang } : {}),
           ...(opts.signal ? { signal: opts.signal } : {}),
-        }),
+        });
+      },
     });
     if (opts.requireTiming && !out.segments.length) throw new Error("The recording needs timestamped speech.");
     const rawSegs = out.segments.length > 0 ? out.segments : out.text ? parsePlainTextTranscriptSegments(out.text) : [];
@@ -972,8 +1009,13 @@ export async function transcribeHostAudio(opts: TranscribeHostAudioOptions): Pro
   }
 
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const targets = opts.requireTiming
+    ? chain.filter((target) => target.provider !== "openai" || !["gpt-4o-mini-transcribe", "gpt-4o-transcribe"].includes(target.model))
+    : chain;
+  if (!targets.length) throw new Error("The recording needs a speech model that returns timestamps.");
   let lastError: unknown;
-  for (const target of chain) {
+  for (const target of targets) {
+    opts.signal?.throwIfAborted();
     const key = hub.keyOf(target.provider);
     if (!key) continue;
     try {
@@ -985,7 +1027,17 @@ export async function transcribeHostAudio(opts: TranscribeHostAudioOptions): Pro
         target,
         durationMs: (items: HostTranscriptSegment[]) => items.reduce((latest, s) => Math.max(latest, s.endMs), 0),
         execute: (report) => {
-          const shared = { report, apiKey: key, bytes, mime, fileName, ...(opts.lang ? { lang: opts.lang } : {}), fetcher: hub.fetcher };
+          opts.signal?.throwIfAborted();
+          const shared = {
+            report,
+            requireTiming: opts.requireTiming === true,
+            apiKey: key,
+            bytes,
+            mime,
+            fileName,
+            ...(opts.lang ? { lang: opts.lang } : {}),
+            fetcher: hub.fetcher,
+          };
           if (source === "soniox")
             return transcribeViaSonioxEndpoint({
               ...shared,
@@ -1014,6 +1066,7 @@ export async function transcribeHostAudio(opts: TranscribeHostAudioOptions): Pro
         transcript: toTranscriptFile(segments),
       };
     } catch (err) {
+      opts.signal?.throwIfAborted();
       if (billing && !retryMedia(err)) throw err;
       lastError = err;
     }
