@@ -1,8 +1,9 @@
 import { hashCommandInput } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
+import { blobRef } from "@pol/zu";
 import { expect, test } from "vitest";
 import { adoptDeliverable } from "../src/adopt.ts";
-import { recapPath } from "../src/client/shared.ts";
+import { adoptNavButtonOf, recapPath } from "../src/client/shared.ts";
 import * as demos from "../src/index.ts";
 import { type DemosDeliverable, type DemosTaskDetail, deliverableToMarkdown, previewDeliverable } from "../src/model.ts";
 import { recoveryFor } from "../src/recovery.ts";
@@ -431,6 +432,166 @@ test("a partial, superseded, unapproved or unverified timeout cannot resume or s
       (await adoptDeliverable({ ...input, task: ready, deliverable: archive, target: "archive_item", stillAllowed: () => false })).ok,
     ).toBe(false);
     expect(dev.records("arc/item")).toHaveLength(0);
+  } finally {
+    dev.dispose();
+  }
+});
+
+const illustrated = [
+  "# Meeting",
+  "A short introduction.",
+  "## Chapter @71:10 #2",
+  "[71:15] Reading <a> & **examples** at 12:30.",
+  "![First](slide:2)",
+  "- [71:16] **Point**",
+  "- [71:17] Next",
+  "### Try this",
+  "1. [71:18] Begin",
+  "2. [71:19] End",
+  "> [1:11:20] A **quote**",
+  "> — Author",
+  "*[71:21] Footnote*",
+  "![Second](slide:5)",
+  "![Detail](slide:2)",
+].join("\n\n");
+
+function slideSource() {
+  const pages: number[] = [];
+  let closed = 0;
+  return {
+    pages,
+    get closed() {
+      return closed;
+    },
+    async read(cid: string) {
+      return cid === "document" ? new Uint8Array([1]) : undefined;
+    },
+    async open() {
+      return {
+        count: 5,
+        close() {
+          closed++;
+        },
+        async renderSlideJpeg(n: number) {
+          pages.push(n);
+          return { bytes: new Uint8Array([0xff, 0xd8, n, 0xff, 0xd9]), width: 1600, height: 900 };
+        },
+      };
+    },
+    async store({ bytes }: { bytes: Uint8Array }) {
+      const mime = "image/jpeg";
+      return { cid: blobRef(bytes, mime).ref.toString(), size: bytes.length, mime };
+    },
+  };
+}
+
+test("old and item-based manuscripts save formatted blocks and sign only the referenced pictures, without editing the original", async () => {
+  for (const body of [{ markdown: illustrated }, { items: [{ kind: "text", title: archive.title, text: illustrated }] }]) {
+    const { dev, input } = await device();
+    try {
+      const deliverable = { ...archive, body: JSON.stringify({ ...body, lead: "A short introduction.", lang: "en" }) };
+      const slides = slideSource();
+      const args = { ...input, deliverable, task: timedOut(deliverable), slides };
+      const key = hashCommandInput({
+        cityDid: city,
+        me,
+        job: task.job,
+        deliverableId: deliverable.id,
+        target: "post_draft",
+        ...("markdown" in body ? { archiveMarkdown: true } : {}),
+      });
+      await dev.ctx.data.write("demos/local-receipts", `operation.${key}`, {
+        at: now,
+        digest: hashCommandInput({ deliverable }),
+        confirmed: true,
+        keys: ["manual"],
+      });
+      await dev.ctx.data.write("post/draft", "manual", { title: "Edited copy" });
+      const result = await adoptDeliverable({ ...args, target: "post_draft" });
+      if (!result.ok) throw new Error(result.error.messageKey);
+      expect(await adoptDeliverable({ ...args, target: "post_draft" })).toEqual(result);
+      expect(adoptNavButtonOf("post_draft", (key) => key, result.data.keys[0]).route).toEqual(`/post?draft=${result.data.keys[0]}`);
+      expect(slides.pages).toEqual([2, 5]);
+      const rows = await dev.ctx.data.read("post/draft");
+      expect(rows.find((r) => r.key === "manual")?.value.title).toEqual("Edited copy");
+      const saved = rows.find((r) => r.key === result.data.keys[0])?.value;
+      expect(saved).toMatchObject({
+        title: "Meeting",
+        lead: "A short introduction.",
+        lang: "en",
+        blocks: [
+          { kind: "heading", level: 2, text: "Chapter" },
+          {
+            kind: "paragraph",
+            text: "Reading <a> & examples at 12:30.",
+            html: "Reading &lt;a&gt; &amp; <strong>examples</strong> at 12:30.",
+          },
+          { kind: "image", caption: "First", media: { mime: "image/jpeg", alt: "First" } },
+          { kind: "paragraph", text: "• Point\n• Next", html: "<ul><li><strong>Point</strong></li><li>Next</li></ul>" },
+          { kind: "heading", level: 3, text: "Try this" },
+          { text: "1. Begin\n2. End", html: "<ol><li>Begin</li><li>End</li></ol>" },
+          { kind: "quote", text: "A quote", cite: "Author", html: "A <strong>quote</strong>" },
+          { text: "Footnote", html: "<em>Footnote</em>" },
+          { kind: "image", caption: "Second" },
+          { kind: "image", caption: "Detail", media: { alt: "Detail" } },
+        ],
+      });
+      expect(JSON.stringify(saved?.blocks)).not.toMatch(/@71|71:|\[1:11|slide:|timeLabel|Meeting|introduction/);
+      const signed = await adoptDeliverable({ ...args, target: "archive_item" });
+      if (!signed.ok) throw new Error(signed.error.messageKey);
+      expect(await adoptDeliverable({ ...args, target: "archive_item" })).toEqual(signed);
+      const records = dev.records("arc/item");
+      expect(records).toHaveLength(1);
+      const item = records[0]?.body;
+      expect(item).toMatchObject({
+        title: "Meeting",
+        publication: { lead: "A short introduction.", figures: [{ slide: 2, type: "image/jpeg", blob: { $type: "blob" } }, { slide: 5 }] },
+      });
+      expect(String(item?.text)).toContain("## Chapter\n\nReading <a> & **examples** at 12:30.");
+      expect(String(item?.text)).toContain("![Detail](slide:2)");
+      expect(String(item?.text)).not.toMatch(/@71|71:|\[1:11|Meeting|introduction/);
+      expect(JSON.stringify(item)).not.toMatch(/application\/pdf|draft\.pdf|document/);
+      expect(slides.closed).toBe(2);
+      expect(deliverableToMarkdown(deliverable)).toBe(illustrated);
+      expect(dev.records("post/note")).toHaveLength(0);
+    } finally {
+      dev.dispose();
+    }
+  }
+});
+
+test("an unresolved slide never leaves a partial draft, signed record or sticky receipt", async () => {
+  const { dev, input } = await device();
+  try {
+    const deliverable = { ...archive, body: JSON.stringify({ markdown: illustrated }) };
+    const args = { ...input, deliverable, task: timedOut(deliverable) };
+    const slides = slideSource();
+    for (const target of ["archive_item", "post_draft"] as const) {
+      for (const current of [
+        undefined,
+        {
+          ...slides,
+          async store() {
+            return { cid: "wrong", mime: "image/jpeg", size: 5 };
+          },
+        },
+      ]) {
+        expect((await adoptDeliverable({ ...args, target, ...(current ? { slides: current } : {}) })).ok).toBe(false);
+      }
+      for (const invalid of [
+        { ...deliverable, blobs: [...archive.blobs, { cid: "another", path: "duplicate.pdf", mime: "application/pdf", size: 1 }] },
+        ...["slide:0", "slide:6", "slide:bad"].map((ref) => ({
+          ...deliverable,
+          body: JSON.stringify({ markdown: illustrated.replace("slide:2", ref) }),
+        })),
+      ]) {
+        expect((await adoptDeliverable({ ...args, deliverable: invalid, task: timedOut(invalid), slides, target })).ok).toBe(false);
+      }
+    }
+    expect(dev.records("arc/item")).toHaveLength(0);
+    expect(await dev.ctx.data.read("post/draft")).toHaveLength(0);
+    expect(await dev.ctx.data.read("demos/local-receipts")).toHaveLength(0);
+    expect((await adoptDeliverable({ ...args, slides, target: "post_draft" })).ok).toBe(true);
   } finally {
     dev.dispose();
   }

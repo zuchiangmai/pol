@@ -209,7 +209,10 @@ function DeliverableAttachmentCard({
   }
   const subtitle = preview.kind === "bulletin_notice" || preview.kind === "report" ? preview.text.slice(0, 140) : deliverable.summary;
 
-  const navSpec = latestReceipt && latestReceipt.target !== "plugin_command" ? adoptNavButtonOf(latestReceipt.target, t) : undefined;
+  const navSpec =
+    latestReceipt && latestReceipt.target !== "plugin_command"
+      ? adoptNavButtonOf(latestReceipt.target, t, deliverable.kind === "archive_batch" ? latestReceipt.targetKeys[0] : undefined)
+      : undefined;
   const openLabel = t("Open Canvas");
 
   return (

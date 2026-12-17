@@ -31,6 +31,7 @@ import {
   previewDeliverable,
 } from "./model.ts";
 import { LOCAL_RECEIPTS_STORE_TYPE, reviewWrite, runDeviceWrite, writeConflict } from "./operations.ts";
+import { articleBlocks, prepareFigures, publicationFor, type SlideSource } from "./publication.ts";
 import { savedTimeoutDraft } from "./recovery.ts";
 import { HISTORY_VERSION } from "./storage.ts";
 import { Receipts, receiptKeyOf } from "./units.ts";
@@ -93,6 +94,9 @@ const PostMediaSchema = s.object({
   cid: s.string(200),
   mime: s.string(80),
   alt: s.optional(s.string(1000)),
+  width: s.optional(s.int()),
+  height: s.optional(s.int()),
+  origin: s.optional(s.oneOf("local", "pod", "archive")),
   size: s.optional(s.int()),
 });
 
@@ -117,6 +121,7 @@ const PostArticleBlockSchema = s.object({
   id: s.string(64),
   kind: s.oneOf("heading", "paragraph", "quote", "image", "divider"),
   text: s.optional(s.string(5000)),
+  html: s.optional(s.string(12000)),
   level: s.optional(s.int()),
   media: s.optional(PostMediaSchema),
   width: s.optional(s.oneOf("column", "wide")),
@@ -443,6 +448,7 @@ export async function adoptDeliverable(input: {
   readonly now: number;
   readonly task: DemosTaskDetail;
   readonly deliverable: DemosDeliverable;
+  readonly slides?: SlideSource;
   readonly stillAllowed?: () => boolean;
   readonly target?: AdoptTarget;
   readonly onLocalReceipt?: (receipt: DemosReceipt) => void;
@@ -549,17 +555,30 @@ export async function adoptDeliverable(input: {
       };
     }
   }
-  const targets = publicTargets(deliverable, target);
+  const originalTargets = publicTargets(deliverable, target);
   const recovered = task.state === "stopped" && input.target === "archive_item" && savedArchiveText(task, deliverable);
   if (
     target !== "post_draft" &&
-    ((task.state !== "done" && !recovered) || !targets.length || targets.length > 40 || targets.some((record) => !record.valid))
+    ((task.state !== "done" && !recovered) ||
+      !originalTargets.length ||
+      originalTargets.length > 40 ||
+      originalTargets.some((record) => !record.valid))
   ) {
     return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Review the complete draft before publishing." } };
   }
   const source = task.deliverables.find((d) => d.id === deliverable.id);
   if (!source || hashCommandInput({ source }) !== hashCommandInput({ source: deliverable })) return writeConflict();
-  const receiptKey = receiptKeyOf(task.job, deliverable.id, target);
+  const publication = target === "post_draft" || target === "archive_item" ? publicationFor(deliverable) : undefined;
+  const invalidPublication: ActionOutcome<never> = {
+    ok: false,
+    error: { code: "invalid", retryable: false, messageKey: "Check the manuscript length, headings and slide references before saving." },
+  };
+  if (
+    publication === null ||
+    (publication && (target === "post_draft" ? publication.blocks.length > postBlockLimit : publication.title.length > 120))
+  )
+    return invalidPublication;
+  const receiptKey = receiptKeyOf(task.job, deliverable.id, publication ? `${target}-layout` : target);
   const success = (keys: readonly string[]): ActionOutcome<AdoptResult> => ({
     ok: true,
     data: { adopted: true, job: task.job, deliverableId: deliverable.id, target, keys, receiptKey },
@@ -573,6 +592,7 @@ export async function adoptDeliverable(input: {
       job: task.job,
       deliverableId: deliverable.id,
       target,
+      ...(publication ? { publication: 1 } : {}),
       ...(target === "post_draft" && deliverable.kind === "archive_batch" && typeof parseBodyJson(deliverable.body)?.markdown === "string"
         ? { archiveMarkdown: true }
         : {}),
@@ -584,8 +604,31 @@ export async function adoptDeliverable(input: {
       const prefix = `demos-${key.slice(-32)}`;
       if (input.stillAllowed?.() === false) return writeConflict();
       const keys: string[] = [];
+      const allowed = () => input.stillAllowed?.() !== false;
+      const figures = publication ? await prepareFigures(deliverable, publication.pages, input.slides, allowed).catch(() => undefined) : [];
+      if (!allowed()) return writeConflict();
+      if (!figures)
+        return {
+          ok: false,
+          error: {
+            code: "invalid",
+            retryable: true,
+            messageKey: "Couldn’t save all the illustrations. Check the attached PDF and try again.",
+          },
+        };
       if (target === "post_draft") {
-        const { value } = buildArticleDraft(deliverable, now, prefix);
+        const { value: base } = buildArticleDraft(deliverable, now, prefix);
+        const value = publication
+          ? {
+              ...base,
+              title: publication.title,
+              lead: publication.lead,
+              caption: publication.lead,
+              blocks: articleBlocks(publication, figures).map((b, i) => ({ ...b, id: newKey(now + i + 1, `blk${i}`) })),
+              segments: [{ id: newKey(now, "seg0"), text: publication.lead || publication.title, media: [] }],
+            }
+          : base;
+        if (!PostDraftSchema.is(value)) return invalidPublication;
         if ((value.blocks?.length ?? 0) > postBlockLimit)
           return {
             ok: false,
@@ -599,6 +642,17 @@ export async function adoptDeliverable(input: {
         }
         keys.push(prefix);
       } else {
+        const targets = publication
+          ? [
+              prepareTarget(Materials, {
+                kind: "text",
+                title: publication.title,
+                text: publication.text,
+                publication: { ...(publication.lead ? { lead: publication.lead } : {}), figures },
+              }),
+            ]
+          : originalTargets;
+        if (targets.some((record) => !record.valid)) return invalidPublication;
         const existing = await store.query({ type: Receipts.type, by: me, key: receiptKey, to: cityDid, limit: 2 });
         const prior = existing[0] ? Receipts.parse(existing[0])?.body : undefined;
         if (

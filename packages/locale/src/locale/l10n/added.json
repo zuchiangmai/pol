@@ -12724,6 +12724,9 @@
   ],
   "post": [
     {
+      "s": "Check the article and its images in Archive before creating a draft."
+    },
+    {
       "s": "Choose one X account."
     },
     {
@@ -19573,6 +19576,12 @@
     }
   ],
   "demos": [
+    {
+      "s": "Couldn’t save all the illustrations. Check the attached PDF and try again."
+    },
+    {
+      "s": "Check the manuscript length, headings and slide references before saving."
+    },
     {
       "s": "Syncing…"
     },

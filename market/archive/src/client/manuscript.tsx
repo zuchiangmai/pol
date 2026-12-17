@@ -15,6 +15,7 @@ interface TextProps {
   readonly blocks: Archive["blocks"];
   readonly useFile: ArchiveProps["useFile"];
   readonly credits?: ReactNode;
+  readonly heading?: ReactNode;
   readonly title?: string;
   readonly lang: string;
   readonly now?: number;
@@ -98,6 +99,13 @@ export function ManuscriptText(props: TextProps): ReactNode {
   const { inline, cover } = useMemo(() => articlePhotos(article, deck, blocks), [article, deck, blocks]);
   const name = (i: number): string => article.sections[i]?.title ?? pageName(article.sections[i]?.slide ?? 0);
 
+  const counts = new Map<string, number>();
+  const keyOf = (text: string) => {
+    const count = counts.get(text) ?? 0;
+    counts.set(text, count + 1);
+    return `${count}:${text}`;
+  };
+
   const held = (p: ManuscriptPara): { readonly className: string; readonly ref?: (el: HTMLElement | null) => void } =>
     p.t === now && nowRef ? { className: "now", ref: nowRef } : { className: "" };
 
@@ -116,6 +124,24 @@ export function ManuscriptText(props: TextProps): ReactNode {
           </blockquote>
         );
       case "figure": {
+        if (deck.publication) {
+          const image = deck.publication.figures.find((f) => f.slide === p.slide);
+          return (
+            <figure>
+              {image ? (
+                <Pic
+                  useFile={useFile}
+                  b={{ pic: image.cid, picType: image.type }}
+                  alt={p.text}
+                  loading="lazy"
+                  width={image.w}
+                  height={image.h}
+                />
+              ) : null}
+              <figcaption>{p.text}</figcaption>
+            </figure>
+          );
+        }
         if (p.photo !== undefined) {
           const image = inline.get(p);
           return image ? <Photo image={image} caption={p.text} useFile={useFile} /> : null;
@@ -136,20 +162,20 @@ export function ManuscriptText(props: TextProps): ReactNode {
 
   return (
     <article className="ar-ms-text" lang={lang || undefined}>
-      {title !== undefined ? <h2>{article.title ?? title}</h2> : null}
+      {props.heading ?? (title !== undefined ? <h2>{article.title ?? title}</h2> : null)}
       {props.credits}
       {cover ? <Photo image={cover} caption={cover.title} useFile={useFile} /> : null}
       {article.lead ? <p className="lead">{article.lead}</p> : null}
       {article.sections.map((sec, i) => (
-        <section key={`${sec.t}-${sec.slide}`} ref={sectionRef?.(sec.t)} data-t={sec.t}>
-          <h3>{name(i)}</h3>
+        <section key={keyOf(`${sec.t}-${sec.slide}-${sec.title}`)} ref={sectionRef?.(sec.t)} data-t={deck.publication ? undefined : sec.t}>
+          {deck.publication && !sec.title ? null : <h3>{name(i)}</h3>}
           {manuscriptGroups(sec.paragraphs).map((group) => {
             const first = group.items[0];
             if (!first) return null;
-            const key = `${first.t}-${first.kind ?? "p"}-${first.text.slice(0, 24)}`;
+            const key = keyOf(`${first.t}-${first.kind ?? "p"}-${first.text.slice(0, 24)}`);
             if (group.kind === "one") return <div key={key}>{block(first)}</div>;
             const rows = group.items.map((p) => (
-              <li key={`${p.t}-${p.text.slice(0, 24)}`} {...held(p)}>
+              <li key={keyOf(`${p.t}-${p.text.slice(0, 24)}`)} {...held(p)}>
                 {words(p)}
               </li>
             ));

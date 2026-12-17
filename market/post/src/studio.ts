@@ -106,6 +106,7 @@ import {
   storedDraft,
   storedReplyCache,
 } from "./pod-store.ts";
+import { archivedPublication } from "./publication.ts";
 import {
   clearOldDeliveries,
   matchesPersonalRecap,
@@ -669,18 +670,25 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     await loaded;
     const before = localCell.getSnapshot();
     if (alive && !args[0]) {
-      const { removed, cleared } = await clearOldDeliveries(ctx, before.recaps);
-      const direct = before.drafts.filter((d) => /^demos-[0-9a-f]{32}$/.test(d.id));
-      if (direct.length) {
-        const stored = new Set((await ctx.data.read(DraftStore.type)).map((row) => row.key));
-        for (const draft of direct) if (!stored.has(draft.id)) removed.add(draft.id);
+      const { me, did } = ctx.city.now();
+      const stored = await DraftStore.list(ctx.data);
+      if (!alive || ctx.city.now().me !== me || ctx.city.now().did !== did) return {};
+      const { removed, cleared } = await clearOldDeliveries(ctx, before.recaps, stored);
+      const direct = (id: string) => /^demos-[0-9a-f]{32}$/.test(id);
+      const imported = new Map(stored.filter(({ key, value }) => direct(key) && value.id === key).map(({ key, value }) => [key, value]));
+      for (const d of before.drafts) {
+        if (direct(d.id) && !imported.delete(d.id)) removed.add(d.id);
       }
-      if (alive && (removed.size || cleared.size)) {
+      if (alive && ctx.city.now().me === me && ctx.city.now().did === did && (removed.size || cleared.size || imported.size)) {
         const current = localCell.getSnapshot();
         const recaps = new Map(current.recaps);
         for (const id of cleared) if (recaps.get(id) === before.recaps.get(id)) recaps.delete(id);
         const drafts = current.drafts.filter((d) => !removed.has(d.id) || !before.drafts.includes(d));
-        updateLocal({ drafts, recaps });
+        for (const d of current.drafts) imported.delete(d.id);
+        updateLocal({
+          drafts: imported.size ? sortDrafts([...drafts, ...[...imported.values()].map((d) => hydrateDraft(d))]) : drafts,
+          recaps,
+        });
       }
     }
     return receiveRecaps(...args);
@@ -2725,6 +2733,21 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
 
       const now = ctx.clock.now();
       const detectedEvent = eventRef?.trim() || sharedEvent(matched);
+      const item = matched.length === 1 ? matched[0] : undefined;
+      if (item?.publication) {
+        const article = archivedPublication(item);
+        if (!article) throw refusal("Check the article and its images in Archive before creating a draft.");
+        const base = defaultDraft(now, platformsNow());
+        await putDraft({
+          ...base,
+          ...article,
+          id: base.id,
+          updatedAt: now,
+          segments: articleToThreadSegments(article, now),
+          ...(detectedEvent ? { event: detectedEvent } : {}),
+        });
+        return base.id;
+      }
       const { segments, from: readRefs } = await segmentsFrom(matched, now);
       if (segments.length === 0) {
         segments.push({ id: newKey(now, "seg1"), text: "", media: [] });

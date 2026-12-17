@@ -75,6 +75,11 @@
 .ar-bview > .ar-bnone { width: 56px; height: 56px; color: var(--muted); }
 .ar-text.big { position: static; width: min(680px, 100%); max-height: calc(100vh - 250px); max-height: calc(100dvh - 250px); overflow: auto; padding: 40px 44px; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 30px rgba(8, 16, 28, .06); font-size: 17px; line-height: 1.75; }
 .ar-text.big::after { display: none; }
+.ar-publication.ar-text { white-space: normal; }
+.ar-publication > .btn { float: inline-end; margin-inline-start: 12px; }
+.ar-publication figure img { display: block; width: 100%; height: auto; border-radius: 8px; }
+.ar-publication textarea { display: block; box-sizing: border-box; width: 100%; min-height: 42vh; resize: vertical; font: inherit; color: inherit; background: transparent; }
+.ar-publication-source { white-space: pre-wrap; }
 .ar-link.big { position: static; width: min(560px, 100%); justify-content: center; align-items: flex-start; gap: 14px; padding: 0; }
 .ar-link.big .ar-link-h { font-size: 14px; }
 .ar-link.big .ar-link-t { font-size: 30px; line-height: 1.25; -webkit-line-clamp: unset; }

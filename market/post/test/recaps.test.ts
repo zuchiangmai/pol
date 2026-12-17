@@ -154,6 +154,16 @@ test("reset removes only the viewer’s unpublished old deliveries, including ed
     expect(current()).toContain(key(fresh));
     expect(current()).not.toContain(key(old));
     expect(current()).toContain(direct);
+    const incoming = `demos-${"cd".repeat(16)}`;
+    await device.ctx.data.write(
+      "post/draft",
+      incoming,
+      seed(incoming, { blocks: [{ id: "photo", kind: "image", media: { cid, mime: "image/jpeg" } }] }),
+    );
+    await model.commands.syncRecaps.run({});
+    expect(current()).toContain(incoming);
+    expect(model.sources.studio.getSnapshot().drafts.find((d) => d.id === incoming)?.blocks?.[0]?.media?.cid).toBe(cid);
+    await device.ctx.data.remove("post/draft", incoming);
     await device.ctx.data.remove("post/draft", direct);
     await model.commands.syncRecaps.run({});
     expect(current()).not.toContain(direct);

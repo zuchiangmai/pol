@@ -1,6 +1,7 @@
 import { cell, isSource, type Source } from "@pol/app-kit/source";
 import { lang } from "@pol/locale/words";
 import { bindCommands, withSaid } from "@pol/ui/helpers";
+import { openDeckSlides } from "@pol/ui-kit/deck-slides";
 import type { Context } from "cordis";
 import type { DemosModel } from "../model.ts";
 import { onChatFind } from "./find-shortcut.ts";
@@ -53,6 +54,8 @@ export function apply(ctx: Context): void {
   const materials = materialSource(ctx);
   const store = demosUiStore();
   const raw = ctx["model.demos"];
+  const register = raw.registerSlideRenderer;
+  if (register) ctx.effect(() => register((bytes) => openDeckSlides(bytes, "application/pdf")), "demos.slides");
   const model: DemosModel = withSaid(raw, "demos");
   const cmds = bindCommands(raw.commands, "demos");
   const face = (): DemosFace => ({

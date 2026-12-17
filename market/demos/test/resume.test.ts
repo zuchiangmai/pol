@@ -1,5 +1,6 @@
+import type { AppServices } from "@pol/app-kit";
 import { type FakeService, start } from "@pol/app-kit/testing";
-import type { ValueMap } from "@pol/zu";
+import { blobRef, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import * as demosApp from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
@@ -30,8 +31,9 @@ function interrupted(changes: ValueMap = {}): ValueMap {
   };
 }
 
-async function session(agent: FakeService, now = NOW) {
+async function session(agent: FakeService, now = NOW, commandBus?: AppServices["commandBus"]) {
   const device = start(demosApp, {
+    ...(commandBus ? { commandBus } : {}),
     me: ME,
     city: CITY,
     roles: ["coordinator"],
@@ -420,6 +422,64 @@ test("a reopened stopped conversation reads only the deck belonging to its own d
     expect(await model.readDeck?.(JOB, "other", "deck")).toBeUndefined();
     expect(await model.readDeck?.(JOB, "draft", "text")).toBeUndefined();
     expect(read).toHaveBeenCalledExactlyOnceWith("deck");
+    expect(serviceWrites()).toHaveLength(0);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("Save Draft in the original conversation renders its bound deck and requests only local Post storage", async () => {
+  const draft = {
+    id: "draft",
+    kind: "archive_batch",
+    title: "Talk",
+    summary: "",
+    body: JSON.stringify({ markdown: "# Talk\n\nOpening\n\n## First @1:10 #2\n\n[1:11] Details\n\n![Example](slide:2)" }),
+    createdAt: NOW,
+    blobs: [{ cid: "deck", path: "slides.pdf", mime: "application/pdf", size: 3 }],
+  };
+  const jpeg = new Uint8Array([255, 216, 255, 217]);
+  const calls: string[] = [];
+  const { device, commands, serviceWrites } = await session(
+    async (call) => (call === "get" ? interrupted({ deliverables: [draft] }) : {}),
+    NOW,
+    {
+      async listApps() {
+        return [];
+      },
+      async describeApp() {
+        return undefined;
+      },
+      async invoke(app, cmd, args) {
+        calls.push(`${app}.${cmd}`);
+        expect(args).toEqual({ bytes: jpeg, width: 1600, height: 900, mime: "image/jpeg" });
+        return { ok: true, data: { cid: blobRef(jpeg, "image/jpeg").ref.toString(), mime: "image/jpeg", size: jpeg.length } };
+      },
+    },
+  );
+  try {
+    const model = device.model<DemosModel>("demos");
+    const input = { job: JOB, deliverableId: "draft", target: "post_draft" as const };
+    expect((await commands.adopt.run(input)).ok).toBe(false);
+    const read = vi.spyOn(device.ctx.files, "read").mockResolvedValue(new Uint8Array([1, 2, 3]));
+    const close = vi.fn();
+    const off = model.registerSlideRenderer?.(async (bytes) => {
+      expect(bytes).toEqual(new Uint8Array([1, 2, 3]));
+      return {
+        count: 2,
+        close,
+        async renderSlideJpeg(page) {
+          expect(page).toBe(2);
+          return { bytes: jpeg, width: 1600, height: 900 };
+        },
+      };
+    });
+    const saved = await commands.adopt.run(input);
+    expect(saved).toMatchObject({ ok: true, data: { adopted: true } });
+    off?.();
+    expect(read).toHaveBeenCalledExactlyOnceWith("deck");
+    expect(calls).toEqual(["post.uploadMedia"]);
+    expect(close).toHaveBeenCalledOnce();
     expect(serviceWrites()).toHaveLength(0);
   } finally {
     device.dispose();

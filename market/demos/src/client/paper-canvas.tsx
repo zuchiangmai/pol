@@ -188,7 +188,10 @@ export function PaperCanvasPane({
     else setCopied({ id: deliverable.id, format });
   };
 
-  const navSpec = latestReceipt && latestReceipt.target !== "plugin_command" ? adoptNavButtonOf(latestReceipt.target, t) : undefined;
+  const navSpec =
+    latestReceipt && latestReceipt.target !== "plugin_command"
+      ? adoptNavButtonOf(latestReceipt.target, t, deliverable.kind === "archive_batch" ? latestReceipt.targetKeys[0] : undefined)
+      : undefined;
   const article = preview.kind === "post_article";
   const slides = article ? preview.transcriptSlides : undefined;
   const deck = slides ? source?.pictures.find((p) => p.slide)?.ref : undefined;

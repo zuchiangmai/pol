@@ -4,6 +4,7 @@ import type { DemosCommands, EventReminderSettings } from "./commands.ts";
 import type { CalendarEntry } from "./event-calendar.ts";
 import type { GroupChat, GroupCommand } from "./group-chat.ts";
 import type { LearningAction, LearningView } from "./learning-types.ts";
+import type { SlideSource } from "./publication.ts";
 
 export type { AgentDeliverableKind, AgentRoleId };
 
@@ -1241,6 +1242,7 @@ export interface DemosSnapshot {
 }
 
 export interface DemosModel extends Model {
+  readonly registerSlideRenderer?: (open: SlideSource["open"]) => () => void;
   readonly readDeck?: (job: string, deliverableId: string, cid: string) => Promise<Uint8Array | undefined>;
   readonly groupChat?: GroupCommand;
   readonly learning?: (action: LearningAction) => Promise<ActionOutcome<{ readonly saved: boolean }>>;

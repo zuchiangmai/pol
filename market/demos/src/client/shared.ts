@@ -194,10 +194,17 @@ export function draftActions(task: DemosTaskDetail | undefined, selected?: strin
   return { job: task.job, deliverable, post: pair && suffix ? `${pair}/${encodeURIComponent(suffix)}` : pair };
 }
 
-export function adoptNavButtonOf(target: AdoptTarget, t: DemosTranslator): { readonly label: string; readonly route: string } {
+export function adoptNavButtonOf(
+  target: AdoptTarget,
+  t: DemosTranslator,
+  key?: string,
+): { readonly label: string; readonly route: string } {
   if (target === "archive_item") return { label: t("Open Archive"), route: "/archive" };
   if (target === "bulletin_notice") return { label: t("Open Notices"), route: "/bulletin" };
-  return { label: t("Open in Post"), route: "/post" };
+  return {
+    label: t("Open in Post"),
+    route: target === "post_draft" && key && /^demos-[0-9a-f]{32}$/.test(key) ? `/post?draft=${key}` : "/post",
+  };
 }
 
 export function outcomeErrorMessage(res: { readonly error: { readonly messageKey: string } }, fallback: string): string {

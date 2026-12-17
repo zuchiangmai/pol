@@ -8,6 +8,7 @@ import {
   ARCHIVE_TEXT_LIMIT,
   ArchiveChannels,
   ArchiveCredits,
+  type ArchivePublication,
   type ArchiveTextKind,
   archiveCreditsOf,
   archiveCreditUpdates,
@@ -167,6 +168,7 @@ export interface ArchiveMaterialItem extends CreatorCredits {
   readonly source: MaterialSource;
   readonly kind: MaterialKind;
   readonly textKind?: ArchiveTextKind;
+  readonly publication?: ArchivePublication;
   readonly title: string;
   readonly excerpt: string;
   readonly fullText?: string;
@@ -1644,6 +1646,7 @@ export function archiveMaterialsUnit(
                 source: "archive",
                 kind: item.body.kind === "audio" ? "audio" : "text",
                 ...(isArchiveText(item.body.kind) ? { textKind: item.body.kind } : {}),
+                ...(item.body.kind === "text" && item.body.publication ? { publication: item.body.publication } : {}),
                 title: title || (fullText.split("\n")[0]?.slice(0, 48) ?? "现场手记"),
                 excerpt: fullText.slice(0, 220),
                 fullText,
@@ -1728,6 +1731,7 @@ export function archiveMaterialsUnit(
                 ...identity(item, Materials.type, "private", item.body),
                 kind: item.body.kind === "audio" || item.body.kind === "link" ? item.body.kind : "text",
                 ...(isArchiveText(item.body.kind) ? { textKind: item.body.kind } : {}),
+                ...(item.body.kind === "text" && item.body.publication ? { publication: item.body.publication } : {}),
                 title: title || (item.body.kind === "link" ? (item.body.url ?? "不公开链接") : "不公开手记"),
                 excerpt: fullText.slice(0, 220) || (item.body.url ?? "仅自己可见的档案素材"),
                 ...(fullText ? { fullText } : {}),

@@ -182,7 +182,7 @@ function addBlock(sec: Draft["sections"][number], raw: string): void {
 }
 
 /** Compiles the Markdown an editor writes (`## Title @12:30 #4`, `[12:40]` stamps, `![caption](slide:4)` figures) into a manuscript. */
-export function compileManuscript(markdown: string): Manuscript | undefined {
+export function compileManuscript(markdown: string, options?: { readonly forPublication?: boolean }): Manuscript | undefined {
   const draft: Draft = { lead: [], sections: [] };
   for (const row of markdown.split(/\r?\n/)) {
     const raw = row.trim();
@@ -193,10 +193,31 @@ export function compileManuscript(markdown: string): Manuscript | undefined {
       draft.sections.push({ title: inline(head[1] ?? "").text, slide: Number(head[3] ?? 0), t, paragraphs: [] });
       continue;
     }
+    if (options?.forPublication && !draft.sections.length && FIGURE.test(raw)) {
+      draft.sections.push({ title: "", slide: 0, t: 0, paragraphs: [] });
+    }
     const sec = draft.sections.at(-1);
-    if (sec) addBlock(sec, raw);
-    else if (raw.startsWith("# ")) draft.title = inline(raw.slice(2)).text;
-    else draft.lead.push(inline(raw).text);
+    if (sec) {
+      if (options?.forPublication && /!\[.*\]\((?:slide|photo):/.test(raw) && !FIGURE.test(raw)) return;
+      addBlock(sec, raw);
+    } else if (raw.startsWith("# ")) draft.title = inline(raw.slice(2)).text;
+    else draft.lead.push(inline(options?.forPublication ? raw.replace(STAMP, "") : raw).text);
+  }
+  if (options?.forPublication) {
+    if (
+      (draft.title?.length ?? 0) > HEADING_MAX ||
+      draft.lead.join(" ").length > PARA_MAX ||
+      draft.sections.some(
+        (s) =>
+          (!s.title && s.paragraphs[0]?.kind !== "figure") ||
+          s.title.length > HEADING_MAX ||
+          !s.paragraphs.length ||
+          s.paragraphs.some(
+            (p) => p.text.length > PARA_MAX || (p.cite?.length ?? 0) > HEADING_MAX || p.photo || (p.kind === "figure" && !p.slide),
+          ),
+      )
+    )
+      return;
   }
   return cleanManuscript({ title: draft.title, lead: draft.lead.join(" "), sections: draft.sections });
 }
@@ -211,8 +232,8 @@ function bold(p: ManuscriptPara): string {
   return out + p.text.slice(at);
 }
 
-function blockMarkdown(p: ManuscriptPara, step: number, previous: number): string {
-  const stamp = `[${clockOf(p.t)}] `;
+function blockMarkdown(p: ManuscriptPara, step: number, previous: number, timed = true): string {
+  const stamp = timed ? `[${clockOf(p.t)}] ` : "";
   switch (p.kind) {
     case "sub":
       return `### ${bold(p)}`;
@@ -227,7 +248,7 @@ function blockMarkdown(p: ManuscriptPara, step: number, previous: number): strin
       return p.photo ? `![${caption}](photo:${p.photo})` : `![${caption}](slide:${p.slide ?? 0})`;
     }
     case "note":
-      return `*${p.text}*`;
+      return `*${timed ? p.text : bold(p)}*`;
     default:
       return `${stamp}${bold(p)}`;
   }
@@ -272,4 +293,79 @@ export function manuscriptProblems(article: Manuscript | undefined, bounds: Manu
     if (!sec.paragraphs.some((p) => p.kind !== "figure")) out.push(`${name} has no text.`);
   }
   return out;
+}
+
+export interface PublicationBlock {
+  readonly kind: "heading" | "paragraph" | "quote" | "image";
+  readonly text?: string;
+  readonly html?: string;
+  readonly level?: number;
+  readonly caption?: string;
+  readonly cite?: string;
+  readonly slide?: number;
+}
+
+function markedHtml(p: ManuscriptPara): string {
+  const escapeHtml = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  let html = "";
+  let at = 0;
+  for (const [start, end] of p.marks ?? []) {
+    html += `${escapeHtml(p.text.slice(at, start))}<strong>${escapeHtml(p.text.slice(start, end))}</strong>`;
+    at = end;
+  }
+  html += escapeHtml(p.text.slice(at));
+  return p.kind === "note" ? `<em>${html}</em>` : html;
+}
+
+/** Article layout for a slide manuscript. Resolve each image against the signed page map before export. */
+export function publicationBlocks(article: Manuscript): PublicationBlock[] {
+  const blocks: PublicationBlock[] = [];
+  for (const section of article.sections) {
+    if (section.title) blocks.push({ kind: "heading", level: 2, text: section.title });
+    for (let i = 0; i < section.paragraphs.length; i++) {
+      const p = section.paragraphs[i];
+      if (!p) continue;
+      if (p.kind === "figure") {
+        blocks.push({ kind: "image", caption: p.text, ...(p.slide ? { slide: p.slide } : {}) });
+        continue;
+      }
+      if (p.kind === "step" || p.kind === "point") {
+        const tag = p.kind === "step" ? "ol" : "ul";
+        const text: string[] = [];
+        const items: string[] = [];
+        let next: ManuscriptPara | undefined = p;
+        while (next && next.kind === p.kind) {
+          text.push((tag === "ol" ? `${items.length + 1}. ` : "• ") + next.text);
+          items.push(`<li>${markedHtml(next)}</li>`);
+          next = section.paragraphs[++i];
+        }
+        i--;
+        blocks.push({ kind: "paragraph", text: text.join("\n"), html: `<${tag}>${items.join("")}</${tag}>` });
+        continue;
+      }
+      const html = p.marks?.length || p.kind === "note" ? markedHtml(p) : undefined;
+      blocks.push({
+        kind: p.kind === "sub" ? "heading" : p.kind === "quote" ? "quote" : "paragraph",
+        ...(p.kind === "sub" ? { level: 3 } : {}),
+        text: p.text,
+        ...(html ? { html } : {}),
+        ...(p.cite ? { cite: p.cite } : {}),
+      });
+    }
+  }
+  return blocks;
+}
+
+/** Serialize only the article body. Keep time and source-page anchors in the editor's original Markdown. */
+export function publicationBody(article: Manuscript): string {
+  const lines: string[] = [];
+  for (const section of article.sections) {
+    if (section.title) lines.push(`## ${section.title}`);
+    let step = 0;
+    for (const p of section.paragraphs) {
+      step = p.kind === "step" ? step + 1 : 0;
+      lines.push(blockMarkdown(p, step, p.t, false));
+    }
+  }
+  return lines.join("\n\n");
 }
