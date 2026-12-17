@@ -87,12 +87,11 @@ export function lastPositiveSeq(events: readonly DemosEventItem[]): number {
 }
 
 export function needsRemoteHydration(task: DemosTaskDetail, remoteDeliverableCount?: number, remoteCheckpointCount?: number): boolean {
-  if (task.state === "done") {
-    if (task.text === undefined && task.deliverables.length === 0) return true;
+  if (task.state === "done" || task.state === "stopped") {
     if (remoteDeliverableCount !== undefined && remoteDeliverableCount > task.deliverables.length) return true;
     if (remoteCheckpointCount !== undefined && remoteCheckpointCount > task.checkpoints.length) return true;
-    return false;
   }
+  if (task.state === "done") return task.text === undefined && task.deliverables.length === 0;
   if (task.state === "failed") {
     return !task.error;
   }

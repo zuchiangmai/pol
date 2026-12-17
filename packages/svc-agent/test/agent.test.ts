@@ -10,6 +10,7 @@ import { Context, createVolatile, Service, updateVolatile } from "cordis";
 import { expect, test, vi } from "vitest";
 import * as svcAgent from "../src/agent.ts";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
+import { MemoryCheckpointStore } from "../src/checkpoints.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/runner.ts";
 import { exeDevSandbox, type SandboxBackend } from "../src/sandbox.ts";
@@ -54,6 +55,7 @@ async function putTestRecord(
 }
 
 interface HarnessOptions {
+  readonly checkpoints?: MemoryCheckpointStore;
   readonly preview?: boolean;
   readonly hub?: CityServiceHub;
   readonly now?: () => number;
@@ -95,6 +97,7 @@ function makeHarness(
     keys,
     completer,
     ...(opts.hub ? { hub: opts.hub } : {}),
+    ...(opts.checkpoints ? { checkpoints: opts.checkpoints } : {}),
     ...(opts.preview ? { getCitySite: () => "https://polis.exe.xyz" } : {}),
     meter,
     getSandbox: () => sandbox,
@@ -563,6 +566,237 @@ test("steering shares the current step allowance while a checkpoint follow-up st
     await h.provider.call("restore", { job, seq: 1, ask: "Try another way" }, ctx);
     await h.runner.drain();
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 3, tokens: 600 });
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("a turn keeps its working model after a fallback and starts a new route on follow-up", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-agent-route-"));
+  const hub = new CityServiceHub({ root: dir, city: CITY, env: { DEEPSEEK_API_KEY: "mock" } });
+  const selected: string[] = [];
+  const fallback = { provider: "deepseek", model: "working" } as const;
+  const chat = vi.spyOn(hub, "chat").mockImplementation(async ({ turnRoutes, slot = "main" }) => {
+    selected.push(turnRoutes?.get(slot)?.model ?? "primary");
+    turnRoutes?.set(slot, fallback);
+    return {
+      provider: "mock",
+      model: "working",
+      text: "Checked",
+      tokens: 25,
+      cut: false,
+      ...(selected.length === 1
+        ? { calls: [{ id: "check", type: "function", function: { name: "search_records", arguments: '{"query":"agenda"}' } }] }
+        : {}),
+    };
+  });
+  const h = makeHarness(
+    dir,
+    () => {
+      throw new Error("Expected a routed call");
+    },
+    { hub },
+  );
+  const ctx = { asker: ALICE, to: CITY };
+  try {
+    const job = String((await h.provider.call("start", { ask: "Find the agenda" }, ctx)).job);
+    await h.runner.drain();
+    await h.provider.call("say", { job, text: "New question" }, ctx);
+    await h.runner.drain();
+    expect(selected).toEqual(["primary", "working", "primary"]);
+  } finally {
+    chat.mockRestore();
+    h.cleanup();
+  }
+});
+
+test("a long turn saves completed steps before the next model request and keeps its time limit", async () => {
+  let now = 10_000;
+  let calls = 0;
+  let saved = false;
+  const h = makeHarness(
+    mkdtempSync(join(tmpdir(), "pol-agent-progress-")),
+    (req) => {
+      calls++;
+      if (calls === 2) saved = h.store.getJob(req.user)?.checkpoints.length === 1;
+      now += 6_000;
+      return {
+        model: "mock",
+        tokens: 5,
+        cut: false,
+        text: "",
+        calls: [
+          {
+            id: `step_${calls}`,
+            type: "function",
+            function: { name: "update_plan", arguments: JSON.stringify({ steps: [{ title: `Step ${calls}`, status: "done" }] }) },
+          },
+        ],
+      };
+    },
+    { now: () => now },
+  );
+  try {
+    updateVolatile(h.cfg.wallTimeMs, createVolatile(10_000));
+    const { job } = h.runner.start(ALICE, { ask: "Prepare a draft" });
+    await h.runner.drain();
+    expect(saved).toBe(true);
+    expect(calls).toBe(2);
+    expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: "wall time limit reached", plan: [{ title: "Step 2" }] });
+    expect(h.store.getCheckpointState(job, 1)?.plan).toEqual([{ title: "Step 1", status: "done" }]);
+    expect(h.store.getCheckpointState(job, 2)?.plan).toEqual([{ title: "Step 2", status: "done" }]);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("the wall deadline cancels the live request, saves work before stopping and resumes the same task", async () => {
+  let requests = 0;
+  let cancelled = false;
+  let resumedWithProgress = false;
+  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-timeout-")), async (req) => {
+    requests++;
+    const response = { model: "mock-model", text: "Finished", tokens: 20, cut: false };
+    if (requests === 1)
+      return {
+        ...response,
+        calls: [
+          {
+            id: "progress",
+            type: "function",
+            function: {
+              name: "update_plan",
+              arguments: JSON.stringify({
+                steps: [
+                  { title: "Inspect", status: "done" },
+                  { title: "Draft", status: "in_progress" },
+                ],
+              }),
+            },
+          },
+        ],
+      };
+    if (requests === 2) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 2_000);
+        req.signal?.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            cancelled = true;
+            resolve();
+          },
+          { once: true },
+        );
+      });
+      return {
+        ...response,
+        calls: [
+          {
+            id: "late",
+            type: "function",
+            function: { name: "update_plan", arguments: JSON.stringify({ steps: [{ title: "Late", status: "done" }] }) },
+          },
+        ],
+      };
+    }
+    resumedWithProgress = req.messages.some((m) => m.role === "tool" && m.content.includes("Inspect"));
+    return response;
+  });
+  const ctx = { asker: ALICE, to: CITY };
+  try {
+    updateVolatile(h.cfg.wallTimeMs, createVolatile(1_000));
+    const job = String((await h.provider.call("start", { ask: "Review the agenda" }, ctx)).job);
+    await h.runner.drain();
+    const stopped = h.store.getJob(job);
+    const events = h.store.eventsAfter(job, 0);
+    expect(cancelled).toBe(true);
+    expect(stopped).toMatchObject({
+      state: "stopped",
+      stopReason: "wall time limit reached",
+      plan: [{ title: "Inspect" }, { title: "Draft" }],
+    });
+    expect(events.slice(-2).map((e) => e.kind)).toEqual(["checkpoint", "stopped"]);
+    expect(h.store.getCheckpointState(job, h.store.selectedWorkspace(job) ?? 0)).toMatchObject({
+      workspaceArchive: true,
+      plan: stopped?.plan,
+    });
+    h.runner.say(ALICE, job, "/resume " + events.at(-1)?.seq);
+    await h.runner.drain();
+    expect(h.store.getJob(job)).toMatchObject({ taskId: stopped?.taskId, state: "done" });
+    expect(resumedWithProgress).toBe(true);
+    expect(requests).toBe(3);
+    expect(h.store.eventsAfter(job, 0).some((e) => e.data.includes("Late"))).toBe(false);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("storage errors during a timeout still leave a terminal event and keep the last recovery point", async () => {
+  const checkpoints = new MemoryCheckpointStore();
+  const h = makeHarness(
+    mkdtempSync(join(tmpdir(), "pol-agent-full-")),
+    async (req) => {
+      if (req.messages.some((m) => m.content === "Continue"))
+        await new Promise<void>((resolve) => req.signal?.addEventListener("abort", () => resolve(), { once: true }));
+      return { text: "Ready", model: "mock", tokens: 10, cut: false };
+    },
+    { checkpoints },
+  );
+  try {
+    const { job } = h.runner.start(ALICE, { ask: "Begin" });
+    await h.runner.drain();
+    expect(h.store.selectedWorkspace(job)).toBe(1);
+    vi.spyOn(checkpoints, "save").mockImplementation(() => {
+      throw new Error("disk full");
+    });
+    updateVolatile(h.cfg.wallTimeMs, createVolatile(1_000));
+    h.runner.say(ALICE, job, "Continue");
+    await h.runner.drain();
+    expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: expect.stringMatching(/couldn’t be saved/) });
+    expect(h.store.selectedWorkspace(job)).toBe(1);
+    expect(h.store.eventsAfter(job, 0).at(-1)?.kind).toBe("stopped");
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("a timeout while saving an approval cannot leave a stopped conversation waiting for an answer", async () => {
+  let saves = 0;
+  const h = makeHarness(
+    mkdtempSync(join(tmpdir(), "pol-agent-approval-timeout-")),
+    () => ({
+      model: "mock-model",
+      tokens: 10,
+      cut: false,
+      text: "",
+      calls: [{ id: "late_approval", type: "function", function: { name: "ask_owner", arguments: '{"prompt":"Continue?"}' } }],
+    }),
+    {
+      sandbox: (vm) => {
+        const sandbox = vm.sandbox();
+        const save = sandbox.exportWorkspace;
+        if (!save) throw new Error("Expected workspace export support");
+        return {
+          ...sandbox,
+          async exportWorkspace(...args) {
+            if (++saves === 1) await new Promise((resolve) => setTimeout(resolve, 1200));
+            return save(...args);
+          },
+        };
+      },
+    },
+  );
+  try {
+    updateVolatile(h.cfg.wallTimeMs, createVolatile(1_000));
+    const { job } = h.runner.start(ALICE, { ask: "Check before proceeding" });
+    await h.runner.drain();
+    expect(saves).toBeGreaterThan(0);
+    expect(h.store.getJob(job)?.state).toBe("stopped");
+    expect(h.store.getJob(job)?.pending).toBeUndefined();
+    const events = h.store.eventsAfter(job, 0);
+    expect(events.some((e) => e.kind === "approval_req")).toBe(false);
+    expect(events.at(-1)?.kind).toBe("stopped");
   } finally {
     h.cleanup();
   }

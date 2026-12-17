@@ -359,7 +359,7 @@ export function PaperCanvasPane({
                 <ul className="dm-batch">
                   {preview.items.map((item) => (
                     <li key={item.id} className="dm-batch-item">
-                      <strong dir="auto">{item.title}</strong>
+                      {!preview.manuscript ? <strong dir="auto">{item.title}</strong> : null}
                       {item.url ? (
                         <a className="dm-md-link" href={item.url} target="_blank" rel="noreferrer">
                           {item.url}

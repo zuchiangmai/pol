@@ -1,5 +1,6 @@
+import { hashCommandInput } from "@pol/app-kit";
 import { waitingForDraft } from "./handoffs.ts";
-import { cloudSetupIssue, type DemosEventItem, type DemosTaskDetail, isMissingAiKeyText } from "./model.ts";
+import { cloudSetupIssue, type DemosDeliverable, type DemosEventItem, type DemosTaskDetail, isMissingAiKeyText } from "./model.ts";
 import { parseEventJson } from "./turns.ts";
 
 type Recovery = { kind: "resume"; seq: number; after?: number } | { kind: "retry" } | { kind: "manual" } | { kind: "blocked" };
@@ -26,6 +27,35 @@ function needsReview(events: readonly DemosEventItem[]): boolean {
     }
   }
   return true;
+}
+
+export function savedTimeoutDraft(task: DemosTaskDetail, lateOnly = false): DemosDeliverable | undefined {
+  if (task.state !== "stopped" || task.pending || task.question || task.error || needsReview(task.events)) return undefined;
+  if (
+    task.stopReason !== "wall time limit reached" &&
+    task.stopReason !== "This turn reached its time limit. Send a new message with a smaller step."
+  )
+    return undefined;
+  const events = task.events.slice(task.events.findLastIndex((event) => event.kind === "user") + 1);
+  const stop = events.findLast((event) => event.kind === "stopped");
+  const delivered = events.findLast((event) => event.kind === "deliverable");
+  if (!stop || parseEventJson(stop.data)?.reason !== "wall time limit reached" || !delivered) return undefined;
+  if (lateOnly && delivered.seq <= stop.seq) return undefined;
+  const content = parseEventJson(delivered.data);
+  const draft = task.deliverables.find((item) => item.id === content?.id);
+  if (!draft || !content || hashCommandInput({ ...content, blobs: content.blobs ?? [] }) !== hashCommandInput({ ...draft }))
+    return undefined;
+  let saved = false;
+  for (const event of events) {
+    if (event.seq > stop.seq && !["plan", "deliverable", "checkpoint"].includes(event.kind)) return undefined;
+    if (event.seq <= Math.min(stop.seq, delivered.seq) || event.kind !== "checkpoint") continue;
+    const checkpoint = parseEventJson(event.data);
+    if (!checkpoint || checkpoint.restoredSeq !== undefined) return undefined;
+    saved =
+      event.seq > delivered.seq &&
+      task.checkpoints.some((item) => item.seq === checkpoint.seq && item.bytes > 0 && item.bytes === checkpoint.bytes);
+  }
+  return saved ? draft : undefined;
 }
 
 export function recoveryFor(task: DemosTaskDetail): Recovery {
@@ -63,6 +93,10 @@ export function recoveryFor(task: DemosTaskDetail): Recovery {
     !(Array.isArray(data.attachments) && data.attachments.length > 0) &&
     data.localContext !== true;
   if (firstTry && !daily) return { kind: "retry" };
+  const tail = task.events.at(-1);
+  if (terminal?.kind !== "stopped" && tail && Number.isSafeInteger(tail.seq) && tail.seq > 0 && savedTimeoutDraft(task, true)) {
+    return { kind: "resume", seq: tail.seq };
+  }
   if (
     !terminal ||
     terminal.kind !== (task.state === "failed" ? "error" : "stopped") ||

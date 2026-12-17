@@ -14,6 +14,7 @@ import type { CityView } from "@pol/contract/city";
 import type { ValueMap } from "@pol/zu";
 import {
   type AdoptTarget,
+  archiveEntries,
   type DemosBlobItem,
   type DemosDeliverable,
   type DemosReceipt,
@@ -25,10 +26,12 @@ import {
   isAgentRole,
   isDeliverableKind,
   isDemosReceiptTarget,
+  isPlainRecord,
   parseBodyJson,
   previewDeliverable,
 } from "./model.ts";
 import { LOCAL_RECEIPTS_STORE_TYPE, reviewWrite, runDeviceWrite, writeConflict } from "./operations.ts";
+import { savedTimeoutDraft } from "./recovery.ts";
 import { HISTORY_VERSION } from "./storage.ts";
 import { Receipts, receiptKeyOf } from "./units.ts";
 
@@ -221,6 +224,21 @@ function collectImageMediaItems(
   return blobs.slice(0, maxItems).map(toMediaItem);
 }
 
+function splitDraftText(text: string): string[] {
+  const pieces: string[] = [];
+  let offset = 0;
+  while (text.length - offset > 5000) {
+    const block = text.slice(offset, offset + 5000);
+    const boundary = block.lastIndexOf("\n") + 1;
+    const end = boundary > 2500 ? boundary : /[\uD800-\uDBFF]$/.test(block) ? 4999 : 5000;
+    pieces.push(block.slice(0, end));
+    offset += end;
+    if (pieces.length >= postBlockLimit) break;
+  }
+  pieces.push(text.slice(offset));
+  return pieces;
+}
+
 function buildArticleDraft(
   deliverable: DemosDeliverable,
   now: number,
@@ -288,26 +306,31 @@ function buildArticleDraft(
         ? preview.text
         : preview.kind === "plugin_actions"
           ? preview.actions.map((act) => `${act.app}.${act.command} ${JSON.stringify(act.args)}`).join("\n")
-          : preview.items.map((item) => [item.title, item.url, item.text].filter(Boolean).join("\n")).join("\n\n");
-
+          : (preview.manuscript ?? preview.items.map((item) => [item.title, item.url, item.text].filter(Boolean).join("\n")).join("\n\n"));
+  const sections =
+    preview.kind === "archive_batch"
+      ? splitDraftText(fallbackText || deliverable.summary)
+      : [(fallbackText || deliverable.summary).slice(0, 5000)];
   return {
     draftId,
     value: {
       id: draftId,
       format: "article",
       title: deliverable.title.slice(0, 300),
-      lead: deliverable.summary.slice(0, 1000),
-      blocks: [
-        {
-          id: newKey(now + 1, "blk0").slice(0, 64),
-          kind: "paragraph",
-          text: (fallbackText || deliverable.summary).slice(0, 5000),
-        },
-      ],
+      lead: preview.kind === "archive_batch" && preview.lead ? preview.lead.slice(0, 2000) : deliverable.summary.slice(0, 1000),
+      ...(preview.kind === "archive_batch" && preview.lang ? { lang: preview.lang.slice(0, 35) } : {}),
+      blocks: sections.map((text, i) => ({
+        id: newKey(now + i + 1, `blk${i}`).slice(0, 64),
+        kind: "paragraph",
+        text,
+      })),
       segments: [
         {
           id: newKey(now, "seg0").slice(0, 64),
-          text: (fallbackText || deliverable.title).slice(0, 5000),
+          text:
+            preview.kind === "archive_batch"
+              ? sections[0] || deliverable.title.slice(0, 5000)
+              : (fallbackText || deliverable.title).slice(0, 5000),
           media: collectImageMediaItems(deliverable, preview, 10),
         },
       ],
@@ -336,6 +359,24 @@ function prepareTarget<T>(destination: RecordType<T>, body: T) {
   };
 }
 
+function savedArchiveText(task: DemosTaskDetail, draft: DemosDeliverable) {
+  if (draft.kind !== "archive_batch" || savedTimeoutDraft(task)?.id !== draft.id) return false;
+  const body = parseBodyJson(draft.body);
+  if (!body || !Object.keys(body).every((key) => ["title", "lead", "lang", "markdown", "items"].includes(key))) return false;
+  const items = archiveEntries(body);
+  const item = items?.[0];
+  return (
+    items?.length === 1 &&
+    isPlainRecord(item) &&
+    item.kind === "text" &&
+    Object.keys(item).every((key) => ["kind", "text", "title"].includes(key)) &&
+    (item.title === undefined || item.title === draft.title) &&
+    draft.title.length <= 120 &&
+    typeof item.text === "string" &&
+    !!item.text.trim()
+  );
+}
+
 function publicTargets(deliverable: DemosDeliverable, target: AdoptTarget) {
   if (target === "post_draft") return [];
   const preview = previewDeliverable(deliverable);
@@ -347,8 +388,9 @@ function publicTargets(deliverable: DemosDeliverable, target: AdoptTarget) {
     if (typeof original.title === "string" && original.title.trim() && original.title.trim() !== preview.title) return [];
   }
   if (target === "archive_item" && preview.kind === "archive_batch") {
-    if (!Array.isArray(original.items) || original.items.length !== preview.items.length) return [];
-    if (preview.items.some((item) => (item.text?.length ?? 0) > ARCHIVE_TEXT_LIMIT)) return [];
+    if (archiveEntries(original)?.length !== preview.items.length) return [];
+    if (preview.items.some((item) => (item.text?.length ?? 0) > ARCHIVE_TEXT_LIMIT || (item.itemKind === "link" ? !item.url : !item.text)))
+      return [];
     return preview.items.map((item) =>
       prepareTarget(Materials, {
         kind: item.itemKind,
@@ -508,9 +550,10 @@ export async function adoptDeliverable(input: {
     }
   }
   const targets = publicTargets(deliverable, target);
+  const recovered = task.state === "stopped" && input.target === "archive_item" && savedArchiveText(task, deliverable);
   if (
     target !== "post_draft" &&
-    (task.state !== "done" || !targets.length || targets.length > 40 || targets.some((record) => !record.valid))
+    ((task.state !== "done" && !recovered) || !targets.length || targets.length > 40 || targets.some((record) => !record.valid))
   ) {
     return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Review the complete draft before publishing." } };
   }
@@ -524,7 +567,16 @@ export async function adoptDeliverable(input: {
   return runDeviceWrite<AdoptResult>({
     data,
     now: input.now,
-    identity: { cityDid, me, job: task.job, deliverableId: deliverable.id, target },
+    identity: {
+      cityDid,
+      me,
+      job: task.job,
+      deliverableId: deliverable.id,
+      target,
+      ...(target === "post_draft" && deliverable.kind === "archive_batch" && typeof parseBodyJson(deliverable.body)?.markdown === "string"
+        ? { archiveMarkdown: true }
+        : {}),
+    },
     content: { deliverable },
     keys: (result) => result.keys,
     replay: success,
@@ -534,6 +586,11 @@ export async function adoptDeliverable(input: {
       const keys: string[] = [];
       if (target === "post_draft") {
         const { value } = buildArticleDraft(deliverable, now, prefix);
+        if ((value.blocks?.length ?? 0) > postBlockLimit)
+          return {
+            ok: false,
+            error: { code: "invalid", retryable: false, messageKey: "Split the article into shorter sections before saving it to Post." },
+          };
         if (recovering) {
           const old = (await PostDraftStore.list(data)).find((row) => row.key === prefix);
           if (!old || hashCommandInput({ value: old.value }) !== hashCommandInput({ value })) return reviewWrite();

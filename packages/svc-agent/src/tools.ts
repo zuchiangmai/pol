@@ -5,6 +5,7 @@ import {
   ARCHIVE_TEXT_KINDS,
   ARCHIVE_TEXT_LIMIT,
   detectArticleLang,
+  Materials,
   normalizeArticleLang,
   readTranscript,
   readTranslation,
@@ -73,6 +74,37 @@ const DRAFT_KINDS = ["post_article", "archive_batch", "bulletin_notice", "report
 
 function draftKind(value: unknown) {
   return DRAFT_KINDS.find((kind) => kind === value);
+}
+
+function archiveDraftBody(value: unknown, title: string) {
+  const body = asObject(value);
+  if (!body || body.blocks !== undefined || (body.items !== undefined && (body.markdown !== undefined || body.text !== undefined))) {
+    throw new Error("For archive_batch, use body.items or a single body.markdown. Use post_article for illustrated blocks.");
+  }
+  const { lang, lead, ...single } = body;
+  const entries = body.items === undefined ? [single] : asArray(body.items);
+  if (!entries?.length || entries.length > 40) throw new Error("archive_batch requires 1 to 40 items.");
+  const items = entries.map((raw) => {
+    const entry = asObject(raw);
+    if (!entry || entry.blocks !== undefined || (entry.markdown !== undefined && entry.text !== undefined)) {
+      throw new Error("Use one text field per archive_batch item.");
+    }
+    const { markdown, ...fields } = entry;
+    const item = {
+      ...fields,
+      kind: entry.kind ?? (entry.url ? "link" : "text"),
+      title: (typeof entry.title === "string" && entry.title.trim() ? entry.title.trim() : title).slice(0, 120),
+      ...(markdown !== undefined ? { text: markdown } : {}),
+    };
+    if (!Materials.fits(item) || item.kind === "audio" || (item.text?.length ?? 0) > ARCHIVE_TEXT_LIMIT) {
+      throw new Error("Invalid archive_batch item. Check the item type, text length and metadata.");
+    }
+    if (item.kind === "link" ? !item.url || !/^https?:\/\//i.test(item.url) || !URL.canParse(item.url) : !item.text?.trim()) {
+      throw new Error("Each archive_batch item needs body text or a valid HTTP(S) link.");
+    }
+    return item;
+  });
+  return body.items === undefined ? { lang, lead, items } : { ...body, items };
 }
 
 export type SubagentBatch = { readonly mode: "parallel" | "chain"; readonly tasks: readonly string[] };
@@ -1088,7 +1120,25 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             },
             lang: { type: "string", description: "Article language code, e.g. 'en' or 'zh-Hans'." },
             lead: { type: "string", description: "Reader-facing opening lead paragraph (never editorial work notes)." },
-            markdown: { type: "string", description: "Optional Markdown body converted into structured blocks if blocks is omitted." },
+            markdown: { type: "string", description: "A single Archive text or a Post article without structured blocks." },
+            items: {
+              type: "array",
+              description: "For archive_batch, supply 1 to 40 texts or links. For one text you can use body.markdown instead.",
+              minItems: 1,
+              maxItems: 40,
+              items: {
+                type: "object",
+                properties: {
+                  kind: { type: "string", enum: [...ARCHIVE_TEXT_KINDS, "link"] },
+                  title: { type: "string", maxLength: 120 },
+                  text: { type: "string", maxLength: ARCHIVE_TEXT_LIMIT },
+                  url: { type: "string", description: "HTTP(S) URL for a link." },
+                  about: { type: "string" },
+                  desc: { type: "string" },
+                  tags: { type: "array", items: { type: "string" } },
+                },
+              },
+            },
             blocks: {
               type: "array",
               description: "Ordered article content blocks (headings, paragraphs, quotes, inline slide/photo images, dividers).",
@@ -1151,6 +1201,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       } else {
         throw new Error("deliver_draft requires a structured body object");
       }
+      if (kind === "archive_batch") parsedBody = archiveDraftBody(parsedBody, title);
 
       const source = ctx.store?.recap(ctx.jobId);
       const slides: { page: number; image: string }[] = [];

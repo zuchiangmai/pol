@@ -202,6 +202,7 @@ export function openAiCompleter(base: string, model: Live<string>, timeoutMs: Li
         req: {
           ...(opts?.billing ? { billing: opts.billing } : {}),
           messages: req.messages,
+          ...(req.signal ? { signal: req.signal } : {}),
           slot: req.slot,
           maxTokens: req.maxTokens,
           think: req.think,

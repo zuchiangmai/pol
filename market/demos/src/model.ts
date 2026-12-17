@@ -688,6 +688,20 @@ interface DemosArchivePreviewItem {
 interface DemosArchivePreview {
   readonly kind: "archive_batch";
   readonly items: readonly DemosArchivePreviewItem[];
+  readonly manuscript?: string;
+  readonly lead?: string;
+  readonly lang?: string;
+}
+
+export function archiveEntries(body: Record<string, unknown>): readonly unknown[] | undefined {
+  if (!("markdown" in body)) return Array.isArray(body.items) ? body.items : undefined;
+  if (
+    typeof body.markdown !== "string" ||
+    !body.markdown.trim() ||
+    !Object.entries(body).every(([key, value]) => ["title", "lead", "lang", "markdown"].includes(key) && typeof value === "string")
+  )
+    return undefined;
+  return [{ kind: "text", title: body.title, text: body.markdown }];
 }
 
 interface DemosNoticePreview {
@@ -847,6 +861,7 @@ export function deliverableToCleanArticleText(d: DemosDeliverable): string {
     return [preview.title, preview.text].filter(Boolean).join("\n\n");
   }
   if (preview.kind === "archive_batch") {
+    if (preview.manuscript) return [d.title, preview.manuscript].join("\n\n");
     return [d.title, ...preview.items.map((it) => [it.title, it.text ?? it.desc ?? it.about ?? ""].filter(Boolean).join("\n"))]
       .filter(Boolean)
       .join("\n\n");
@@ -879,6 +894,7 @@ export function deliverableToMarkdown(d: DemosDeliverable): string {
     return parts.join("\n\n");
   }
   if (preview.kind === "archive_batch") {
+    if (preview.manuscript) return preview.manuscript;
     return [
       `# ${d.title}`,
       ...preview.items.map((it) => {
@@ -1050,7 +1066,7 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
 
   if (d.kind === "archive_batch") {
     const items: DemosArchivePreviewItem[] = [];
-    const rawItems = Array.isArray(parsed?.items) ? parsed.items : parsed ? [parsed] : [];
+    const rawItems = parsed ? (archiveEntries(parsed) ?? [parsed]) : [];
     for (const entry of rawItems) {
       if (!isPlainRecord(entry)) continue;
       const url = typeof entry.url === "string" && /^https?:\/\//i.test(entry.url.trim()) ? entry.url.trim() : undefined;
@@ -1090,7 +1106,14 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
         tags: [],
       });
     }
-    return { kind: "archive_batch", items };
+    const only = items.length === 1 ? items[0] : undefined;
+    return {
+      kind: "archive_batch",
+      items,
+      ...(only?.itemKind === "text" && only.text && !only.url && only.title === d.title.slice(0, 120) ? { manuscript: only.text } : {}),
+      ...(typeof parsed?.lead === "string" ? { lead: parsed.lead } : {}),
+      ...(typeof parsed?.lang === "string" ? { lang: parsed.lang } : {}),
+    };
   }
 
   if (d.kind === "bulletin_notice") {

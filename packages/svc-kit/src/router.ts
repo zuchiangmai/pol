@@ -73,6 +73,7 @@ export interface RoutedChatRequest {
   readonly messages: readonly RoutedChatMessage[];
   readonly slot?: AiSlot;
   readonly turnRoutes?: Map<AiSlot, ModelTarget>;
+  readonly signal?: AbortSignal;
   readonly json?: boolean;
   readonly maxTokens?: number;
   readonly think?: boolean;
@@ -818,6 +819,7 @@ export class CityServiceHub {
 
   /** Executes a multi-model chat completion across the resolved primary + fallback chain. */
   async chat(req: RoutedChatRequest): Promise<RoutedChatAnswer> {
+    req.signal?.throwIfAborted();
     const slot: AiSlot = req.slot ?? "main";
     const routes = this.routes();
     const preferred = dedicatedAiTarget(routes, slot) ?? routes.ai.main;
@@ -854,6 +856,7 @@ export class CityServiceHub {
       try {
         const routed = lastErr && request.billing ? { ...request, billing: billingAttempt(request.billing, "fallback") } : request;
         const answer = await this.invokeTarget(target, isolateStream ? { ...routed, onDelta: () => {} } : routed, key);
+        req.signal?.throwIfAborted();
         if (req.turnRoutes && !answer.text.trim() && !answer.calls?.length && !answer.cut) {
           lastErr = new SvcFailure("busy", "The model returned no answer.", { kind: "empty_answer" });
           continue;
@@ -861,9 +864,10 @@ export class CityServiceHub {
         state?.worked();
         if (answer.cut) req.turnRoutes?.delete(slot);
         else req.turnRoutes?.set(slot, target);
-        if (isolateStream && answer.text) isolateStream(answer.text);
+        if (isolateStream && answer.text) emitDelta(req, answer.text);
         return answer;
       } catch (err) {
+        req.signal?.throwIfAborted();
         lastErr = err;
         if (err instanceof AiPreflightError) continue;
         if (err instanceof ProviderError) {
@@ -1035,6 +1039,21 @@ async function readSseEvents(
   }
 }
 
+async function sendChatAttempt(options: Parameters<typeof chatAttempt>[0]): Promise<RoutedChatAnswer> {
+  const { signal } = options.req;
+  signal?.throwIfAborted();
+  const answer = await chatAttempt(options).catch((error: unknown) => {
+    signal?.throwIfAborted();
+    throw error;
+  });
+  signal?.throwIfAborted();
+  return answer;
+}
+
+function emitDelta(req: RoutedChatRequest, text: string): void {
+  if (!req.signal?.aborted) req.onDelta?.(text);
+}
+
 async function parseOpenAiSseStream(opts: {
   readonly provider: string;
   readonly providerLabel: string;
@@ -1098,7 +1117,7 @@ async function parseOpenAiSseStream(opts: {
         if (!delta) continue;
         if (typeof delta.content === "string" && delta.content.length > 0) {
           textParts.push(delta.content);
-          opts.req.onDelta?.(delta.content);
+          emitDelta(opts.req, delta.content);
         }
         const rawCalls = asArray(delta.tool_calls);
         if (rawCalls) {
@@ -1203,7 +1222,7 @@ async function parseAnthropicSseStream(opts: {
       const block = asObject(payload.content_block);
       if (block?.type === "text" && typeof block.text === "string" && block.text.length > 0) {
         textParts.push(block.text);
-        opts.req.onDelta?.(block.text);
+        emitDelta(opts.req, block.text);
       } else if (block?.type === "tool_use" && typeof block.name === "string" && block.name.trim() !== "") {
         const initInput = asObject(block.input);
         toolBlocks.set(idx, {
@@ -1220,7 +1239,7 @@ async function parseAnthropicSseStream(opts: {
       const delta = asObject(payload.delta);
       if (delta?.type === "text_delta" && typeof delta.text === "string" && delta.text.length > 0) {
         textParts.push(delta.text);
-        opts.req.onDelta?.(delta.text);
+        emitDelta(opts.req, delta.text);
       } else if (delta?.type === "input_json_delta" && typeof delta.partial_json === "string") {
         const idx = typeof payload.index === "number" && Number.isFinite(payload.index) ? payload.index : Math.max(0, toolBlocks.size - 1);
         const entry = toolBlocks.get(idx);
@@ -1312,6 +1331,7 @@ export async function callOpenAiCompatible(opts: {
           ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}),
         },
         body: JSON.stringify(body),
+        signal: opts.req.signal ?? null,
       },
       opts.timeoutMs,
     );
@@ -1383,7 +1403,7 @@ export async function callOpenAiCompatible(opts: {
     if (!message) throw new ProviderError(opts.providerLabel, 502, "the answer has no message");
     const text = typeof message.content === "string" ? message.content : "";
     if (wantStream && text.length > 0) {
-      opts.req.onDelta?.(text);
+      emitDelta(opts.req, text);
     }
     const rawCalls = asArray(message.tool_calls);
     const calls = rawCalls && rawCalls.length > 0 ? rawCalls : undefined;
@@ -1398,7 +1418,7 @@ export async function callOpenAiCompatible(opts: {
   };
   const req = opts.req.billing ? { ...opts.req, billing: billingAttempt(opts.req.billing) } : opts.req;
   const attempt = (body: Record<string, unknown>, compatibility = false) =>
-    chatAttempt({ provider, label: opts.providerLabel, model: opts.model, req, body, send: postResponse, parse, compatibility });
+    sendChatAttempt({ provider, label: opts.providerLabel, model: opts.model, req, body, send: postResponse, parse, compatibility });
   if (!isDeepSeek || opts.req.think) return attempt(baseBody);
   try {
     return await attempt({ ...baseBody, thinking: { type: "disabled" } });
@@ -1546,6 +1566,7 @@ async function callAnthropic(opts: {
           "anthropic-version": "2023-06-01",
         },
         body: JSON.stringify(body),
+        signal: opts.req.signal ?? null,
       },
       opts.timeoutMs,
     );
@@ -1581,7 +1602,7 @@ async function callAnthropic(opts: {
     }
     const text = textParts.join("");
     if (wantStream && text.length > 0) {
-      opts.req.onDelta?.(text);
+      emitDelta(opts.req, text);
     }
     const model = typeof answer?.model === "string" ? answer.model : opts.model;
     return {
@@ -1594,7 +1615,7 @@ async function callAnthropic(opts: {
     };
   };
   const attempt = (body: Record<string, unknown>, compatibility = false) =>
-    chatAttempt({ provider: "anthropic", label: "Anthropic", model: opts.model, req: opts.req, body, send, parse, compatibility });
+    sendChatAttempt({ provider: "anthropic", label: "Anthropic", model: opts.model, req: opts.req, body, send, parse, compatibility });
   try {
     return await attempt(requestBody);
   } catch (err) {
