@@ -10,6 +10,7 @@ import {
   clock,
   DEFAULT_SPACE_HOLD_MS,
   Decisions,
+  DeckMaterials,
   type DomainCalendarSnap,
   defineTable,
   derive,
@@ -33,9 +34,13 @@ import {
   isStandIn,
   Joins,
   LIVE_GRACE_MS,
+  LiveReports,
+  liveReportArchiveKey,
+  Materials,
   matchCitySpace,
   newKey,
   type PAGE_SERVICES,
+  record,
   recordCodeMap,
   ref,
   refusal,
@@ -53,6 +58,7 @@ import {
   seatDid,
   spaceConflict,
   submitFormEntry,
+  Takes,
   type Tile,
   localReady as unitReady,
   verifiedEventSignalsOf,
@@ -134,6 +140,14 @@ const DraftTable = defineTable({
   reach: "device",
   schema: s.object({ text: s.string(DRAFT_MAX) }),
 });
+const ArchiveConnects = record(
+  "arc/connect",
+  s.object({
+    chan: s.string(600),
+    to: s.string(600),
+    off: s.optional(s.boolean()),
+  }),
+);
 const DRAFT_KEY = /^[\w:~.-]{1,200}$/;
 
 const DEFAULT_PREF: Readonly<Record<string, string>> = { when: "up", view: "list", f: "all" };
@@ -714,6 +728,7 @@ export function eventsBundleOf(ctx: Ctx): {
       return {
         ready: true,
         happenings: data.calendar(view, verifiedHostSince),
+        seasonRefs: data.seasonRefs(view),
         unchecked: data.unchecked(view),
         places: data.spacePlaces,
         hereEvent: data.hereEvent,
@@ -854,8 +869,103 @@ export function eventsBundleOf(ctx: Ctx): {
     const city = snap.getSnapshot().city;
     return { spaces: city?.spaces ?? [], holds: city?.spaceHolds ?? [] };
   };
+  const hasArchiveMaterials = async (eventId: string, polis: string): Promise<boolean> => {
+    const hereEvent = (raw: string): string => slice.getSnapshot().hereEvent(raw);
+    const target = hereEvent(eventId);
+    const q = { to: polis };
+    const [items, filesList, decks, takes, reports, connects, hidden, put] = await Promise.all([
+      Materials.list(ctx.store, q),
+      FileMaterials.list(ctx.store, q),
+      DeckMaterials.list(ctx.store, q),
+      Takes.list(ctx.store, q),
+      LiveReports.list(ctx.store, q),
+      ArchiveConnects.list(ctx.store, q),
+      Hidden.list(ctx.store, q),
+      ArchiveMarks.list(ctx.store, q),
+    ]);
+    const city = ctx.city.now();
+    const office = reviewersOf(city);
+    const coordinators = new Set(city.holders.coordinator);
+    const gone = new Set(hidden.filter((h) => office.has(h.by)).map((h) => h.key));
+    const authors = new Map<string, string>();
+    const privateRefs = new Set<string>();
+    for (const it of items) {
+      const k = ref(it.by, it.key);
+      authors.set(k, it.by);
+      if (it.body.private === true) privateRefs.add(k);
+    }
+    for (const f of filesList) {
+      const k = ref(f.by, f.key);
+      authors.set(k, f.by);
+      if (f.body.private === true) privateRefs.add(k);
+    }
+    for (const d of decks) {
+      const k = ref(d.by, d.key);
+      authors.set(k, d.by);
+      if (d.body.private === true) privateRefs.add(k);
+    }
+    for (const t of takes) {
+      authors.set(ref(t.by, t.key), t.by);
+      authors.set(ref(t.by, `tape-${t.key}`), t.by);
+    }
+    for (const rep of reports) {
+      authors.set(ref(rep.by, rep.key), rep.by);
+      authors.set(ref(rep.by, liveReportArchiveKey(rep.key)), rep.by);
+    }
+    const newest = new Map<string, string>();
+    for (const m of put) {
+      const k = `${m.key}\u0000${m.by}`;
+      if (newest.has(k)) continue;
+      newest.set(k, m.body.to);
+      if (m.body.to === "open") {
+        if (authors.get(m.key) === m.by) privateRefs.delete(m.key);
+        continue;
+      }
+      if (authors.get(m.key) === m.by || (coordinators.has(m.by) && m.body.to !== "mine")) gone.add(m.key);
+    }
+    for (const it of items) {
+      const k = ref(it.by, it.key);
+      if (privateRefs.has(k) || gone.has(k)) continue;
+      if (it.body.event !== undefined && hereEvent(it.body.event) === target) return true;
+    }
+    for (const f of filesList) {
+      const k = ref(f.by, f.key);
+      if (privateRefs.has(k) || gone.has(k)) continue;
+      if (f.body.event !== undefined && hereEvent(f.body.event) === target) return true;
+    }
+    for (const d of decks) {
+      const k = ref(d.by, d.key);
+      if (privateRefs.has(k) || gone.has(k)) continue;
+      if (d.body.event !== undefined && hereEvent(d.body.event) === target) return true;
+    }
+    for (const t of takes) {
+      const tk = ref(t.by, t.key);
+      const ck = ref(t.by, `tape-${t.key}`);
+      if (gone.has(tk) || gone.has(ck) || privateRefs.has(ck)) continue;
+      if (t.body.event !== "" && hereEvent(t.body.event) === target) return true;
+    }
+    for (const rep of reports) {
+      const rk = ref(rep.by, rep.key);
+      const ck = ref(rep.by, liveReportArchiveKey(rep.key));
+      if (gone.has(rk) || gone.has(ck) || privateRefs.has(ck)) continue;
+      if (rep.body.event !== "" && hereEvent(rep.body.event) === target) return true;
+    }
+    const latestConnect = new Map<string, { readonly chan: string; readonly to: string; readonly off: boolean }>();
+    for (const c of [...connects].sort((a, b) => b.at - a.at || (a.cid < b.cid ? 1 : -1))) {
+      const chan = hereEvent(c.body.chan);
+      const key = `${chan}|${c.body.to}`;
+      if (!latestConnect.has(key)) latestConnect.set(key, { chan, to: c.body.to, off: c.body.off === true });
+    }
+    for (const conn of latestConnect.values()) {
+      if (conn.chan === target && !conn.off && !gone.has(conn.to) && !privateRefs.has(conn.to)) return true;
+    }
+    return false;
+  };
   const change = async (eventId: string, patch: EvFields): Promise<void> => {
     const x = mustHostById(eventId);
+    if (patch.kind === "season" && x.kind !== "season" && (await hasArchiveMaterials(x.id, x.polis))) {
+      throw new Error("This event already has Archive materials. Create a new Season and add this event to it.");
+    }
     const base = read?.bodies.get(x.id);
     const file = await coverFile(patch.cover);
     const { spaces, holds } = await spaceState();

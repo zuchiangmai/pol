@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
-import { cell } from "@pol/app-kit";
+import { cell, recapBlockId } from "@pol/app-kit";
+import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
@@ -11,10 +12,12 @@ import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import { articleBytes } from "../src/article.ts";
 import * as client from "../src/client/index.ts";
 import type { ArchiveFace } from "../src/client/store.ts";
 import { archiveCommands } from "../src/commands.ts";
 import { eventMaterialsOf } from "../src/event-materials.ts";
+import * as archiveApp from "../src/index.ts";
 import type { Archive, ArchiveModel, ArcNewItem } from "../src/model.ts";
 import { archiveOf } from "./screens/archive.ts";
 import * as data from "./screens/data.ts";
@@ -730,4 +733,133 @@ test("the Plaza preview samples only the selected published edition and never op
   expect(text("meta")).toBe("");
   expect(readRange).toHaveBeenCalledOnce();
   expect(readFile).not.toHaveBeenCalled();
+});
+
+test("the Plaza reader renders a deck article reconnected from a Season and refuses one with an unauthorized missing event", async () => {
+  const city = "did:zu:city";
+  const coord = "did:zu:coord";
+  const owner = "did:zu:owner";
+  const bystander = "did:zu:bystander";
+  const now = Date.UTC(2026, 0, 1);
+  const seasonRef = `${coord}~ethcm`;
+  const ceremonyRef = `${coord}~ceremony`;
+  const reconnectedRef = `${owner}~reconnected`;
+  const orphanedRef = `${owner}~orphaned`;
+  const device = start(archiveApp, {
+    city,
+    me: coord,
+    residents: [coord, owner, bystander],
+    roles: ["coordinator"],
+    now,
+  });
+  try {
+    const okBytes = articleBytes("en", {
+      title: "Opening Night Recap",
+      sections: [{ t: 0, slide: 1, title: "Opening", paragraphs: [{ t: 0, text: "Reconnected from season body." }] }],
+    });
+    const okFile = (await device.ctx.files.put(okBytes, "application/json")).cid;
+    const orphanBytes = articleBytes("en", {
+      title: "Orphaned Recap",
+      sections: [{ t: 0, slide: 1, title: "Hidden", paragraphs: [{ t: 0, text: "Orphaned secret body." }] }],
+    });
+    const orphanFile = (await device.ctx.files.put(orphanBytes, "application/json")).cid;
+
+    device.seed(coord, {
+      type: "ev/event",
+      key: "ethcm",
+      to: city,
+      at: now - 200,
+      body: { title: "ETHChiangMai", start: now - 180, end: now - 120, place: "Hall", about: "" },
+    });
+    device.seed(owner, {
+      type: "arc/deck",
+      key: "reconnected",
+      to: city,
+      at: now - 150,
+      body: {
+        event: seasonRef,
+        title: "Opening Deck",
+        pages: 1,
+        files: [{ cid: "slides-ok", type: "application/pdf", size: 32 }],
+      },
+    });
+    device.seed(owner, {
+      type: "arc/article",
+      key: "reconnected-en",
+      to: city,
+      at: now - 140,
+      body: { deck: reconnectedRef, lang: "en", file: okFile, size: okBytes.length },
+    });
+    device.seed(coord, {
+      type: "ev/edit",
+      key: seasonRef,
+      to: city,
+      at: now - 100,
+      body: { title: "ETHChiangMai", start: now - 180, end: now - 120, place: "", about: "", kind: "season" },
+    });
+    device.seed(coord, {
+      type: "ev/event",
+      key: "ceremony",
+      to: city,
+      at: now - 90,
+      body: { title: "Opening Ceremony", start: now - 85, end: now - 75, place: "Hall", about: "" },
+    });
+    device.seed(coord, {
+      type: "arc/connect",
+      key: "reconnect-deck",
+      to: city,
+      at: now - 50,
+      body: { chan: ceremonyRef, to: reconnectedRef },
+    });
+    device.seed(owner, {
+      type: "arc/deck",
+      key: "orphaned",
+      to: city,
+      at: now - 145,
+      body: {
+        event: `${coord}~unknown`,
+        title: "Orphan Deck",
+        pages: 1,
+        files: [{ cid: "slides-orphan", type: "application/pdf", size: 32 }],
+      },
+    });
+    device.seed(owner, {
+      type: "arc/article",
+      key: "orphaned-en",
+      to: city,
+      at: now - 135,
+      body: { deck: orphanedRef, lang: "en", file: orphanFile, size: orphanBytes.length },
+    });
+    device.seed(bystander, {
+      type: "arc/connect",
+      key: "unauth-connect",
+      to: city,
+      at: now - 40,
+      body: { chan: ceremonyRef, to: orphanedRef },
+    });
+    await device.settle();
+
+    const model = device.model<ArchiveModel>("archive");
+    const reconnectedId = recapBlockId(reconnectedRef);
+    const orphanedId = recapBlockId(orphanedRef);
+    expect(model.sources.archive.getSnapshot().blocks.get(reconnectedId)?.missingEvent).toBeUndefined();
+    expect(model.sources.archive.getSnapshot().blocks.get(orphanedId)?.missingEvent).toBe(true);
+
+    await up(model);
+    if (!root || !frame) throw new Error("Missing test slots");
+    root.slots.register(
+      { name: "main", key: "plaza", children: { "plaza.article": { kind: "keyed", scope: "root" } }, inject: () => ({}) },
+      ({ sub, renderSlot }) => renderSlot("plaza.article", { blockId: sub, language: "en", lang: "en" }, { entryKey: "archive" }),
+    );
+    const { box } = frame;
+    frame.open("plaza", reconnectedId);
+    await vi.waitFor(() => expect(box.querySelector("article")?.textContent).toContain("Reconnected from season body."));
+
+    frame.open("plaza", orphanedId);
+    await vi.waitFor(() => expect(box.querySelector('[role="status"]')?.textContent).toContain("Can’t preview this file."));
+    expect(box.querySelector("article")).toBeNull();
+    expect(box.textContent).not.toContain("Orphaned secret body.");
+  } finally {
+    device.dispose();
+  }
 });

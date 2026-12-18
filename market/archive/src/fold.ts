@@ -8,6 +8,7 @@ import {
   catalogCredits,
   compareCid,
   defaultVenueReelTitle,
+  type EventConnectionCandidate,
   type FileMaterial,
   formatLiveReportSummary,
   type Happening,
@@ -26,6 +27,7 @@ import {
   presentationFile,
   type Reel,
   resolveArchiveChannels,
+  resolveEffectiveEventRef,
   type SpaceItemBody,
   stillTranslates,
   type Take,
@@ -94,6 +96,7 @@ export interface Records {
   readonly hides: readonly Item<object>[];
   readonly comments: readonly Item<{ item: string; text: string }>[];
   readonly calendar: readonly Happening[];
+  readonly seasons?: ReadonlySet<string>;
   readonly reels?: readonly Reel[];
   readonly spaces?: readonly Item<SpaceItemBody>[];
   readonly tapes?: {
@@ -996,7 +999,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     readonly named?: boolean;
   };
   const placings: Placing[] = [];
-  const origins = new Map<Block, string>();
+  const namedEventRefs = new Map<Block, string>();
   const takenOut = new Map<string, Set<string>>();
   for (const c of r.connects)
     placings.push({ chan: here(c.body.chan), to: here(c.body.to), by: c.by, at: c.at, cid: c.cid, off: c.body.off === true });
@@ -1069,10 +1072,8 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const c = chanId === undefined ? undefined : chans.get(chanId);
     if (toId === undefined) continue;
     const b = blocks.get(toId);
-    if (!c) {
-      if (p.named && b) b.missingEvent = true;
-      continue;
-    }
+    if (p.named && b) namedEventRefs.set(b, p.chan);
+    if (!c) continue;
     const sub = b ? undefined : chans.get(toId);
     if (!b && !sub) continue;
     if (sub && (c.kind !== "set" || sub.kind === "set")) continue;
@@ -1086,12 +1087,39 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     }
     if (!p.kept && !mayPut(c, p.by, city.did, residents, manages)) continue;
     if (b) takenOut.get(c.id)?.delete(toId);
-    if (p.named && b && c.kind === "event") origins.set(b, c.id);
     const had = conns.get(k);
     if (!had) conns.set(k, { chan: c.id, ...(b ? { block: toId } : { sub: toId }), by: p.by, at: p.at, own: !!b && p.by === b.by });
     else if (b && p.by === b.by) had.own = true;
   }
-  for (const [b, chanId] of origins) if (conns.has(`${chanId}|${b.id}`)) b.event = chanId;
+  const validEventChanIds = new Set(events.keys());
+  const seasons = r.seasons ?? new Set<string>();
+  const eventConnsByBlock = new Map<string, EventConnectionCandidate[]>();
+  for (const conn of conns.values()) {
+    if (conn.block === undefined || !validEventChanIds.has(conn.chan)) continue;
+    const cand: EventConnectionCandidate = { chan: conn.chan, by: conn.by, at: conn.at };
+    const list = eventConnsByBlock.get(conn.block);
+    if (list) list.push(cand);
+    else eventConnsByBlock.set(conn.block, [cand]);
+  }
+  for (const [b, namedRef] of namedEventRefs) {
+    const namedChanId = byRef.get(namedRef);
+    if (namedChanId !== undefined && validEventChanIds.has(namedChanId)) {
+      if (conns.has(`${namedChanId}|${b.id}`)) b.event = namedChanId;
+      continue;
+    }
+    if (namedChanId !== undefined) continue;
+    const resolved = resolveEffectiveEventRef({
+      directEventRef: namedRef,
+      itemBy: b.by,
+      validEvents: validEventChanIds,
+      seasonRefs: seasons,
+      coordinators,
+      cityDid: city.did,
+      connections: eventConnsByBlock.get(b.id) ?? [],
+    });
+    if (resolved.missingEvent) b.missingEvent = true;
+    else if (resolved.eventRef) b.event = resolved.eventRef;
+  }
   const rules = rulesOf(r.autos ?? [], chans, byRef, here, coordinatorAt);
   if (rules.size > 0) {
     const inEvent = new Map<string, { readonly block: string; readonly at: number }[]>();

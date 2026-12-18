@@ -668,6 +668,7 @@ export function archiveOf(
       hides: data.hides,
       comments: data.comments,
       calendar: data.calendar(view),
+      ...(data.seasonRefs ? { seasons: data.seasonRefs(view) } : {}),
       reels: data.reels,
       spaces: data.spaces,
       tapes,
