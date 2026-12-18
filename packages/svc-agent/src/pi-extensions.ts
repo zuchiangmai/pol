@@ -23,6 +23,7 @@ import {
   UsageDoc,
 } from "@earendil-works/pi-durable";
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
+import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search";
 import { createCodingTools, type ImageProcessor } from "@earendil-works/pi-durable/tools";
@@ -30,8 +31,9 @@ import { bool, obj, opt, str } from "@earendil-works/pi-schema";
 import type { Storage } from "@pol/host";
 import { type AiBudget, asObject, type Meter, verifyStoredPass } from "@pol/svc-kit";
 import { Cid, passAllowsCall } from "@pol/zu";
+import { READ_TOOL_RESULT, readToolResult, TOOL_RESULT_UNAVAILABLE, type ToolResultRecovery } from "rakazo-context";
 import { previewResponseModel } from "./preview-codex.ts";
-import { boundCliToolOutput, searchIndex } from "./tool-results.ts";
+import { boundCliToolOutput, searchIndex, type ToolOutputShortenInfo } from "./tool-results.ts";
 import type { AgentTool, ToolRunContext } from "./tools.ts";
 
 export type PolWorkspaceDocState = {
@@ -430,6 +432,14 @@ export interface BridgePolToolsOptions {
     signal?: AbortSignal,
   ) => ToolRunContext;
   readonly deferPredicate?: (tool: AgentTool) => boolean;
+  readonly maxToolOutputBytes?: number;
+  readonly onShorten?: (
+    info: ToolOutputShortenInfo & {
+      readonly callId: string;
+      readonly conversationId: ConversationId;
+      readonly sessionKey: string;
+    },
+  ) => string | undefined;
 }
 
 function createWorkspaceLsTool(): ToolRegistration {
@@ -454,6 +464,33 @@ function createWorkspaceLsTool(): ToolRegistration {
         .sort()
         .join("\n");
       return { output: [{ type: "text", text: lines }] };
+    },
+  });
+}
+
+export function createReadToolResultTool(resolveRecovery: (sessionKey: string) => ToolResultRecovery | undefined): ToolRegistration {
+  return defineTool({
+    name: READ_TOOL_RESULT,
+    description: readToolResult.description,
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["id"],
+      properties: {
+        id: { type: "string", description: "Result ID from the truncation notice." },
+        offset: { type: "integer", minimum: 0, description: "Start at zero or use nextOffset." },
+      },
+    },
+    replay: "safe",
+    async execute(args, api, context) {
+      const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
+      const sessionKey = meta?.jobId ?? String(api.conversationId);
+      const recovery = resolveRecovery(sessionKey);
+      if (!recovery) {
+        return { output: [{ type: "text", text: JSON.stringify({ error: TOOL_RESULT_UNAVAILABLE }) }] };
+      }
+      const rawArgs = (asObject(args) ?? {}) as Record<string, unknown>;
+      return { output: [{ type: "text", text: recovery.read(rawArgs) }] };
     },
   });
 }
@@ -512,7 +549,22 @@ export function bridgePolToolsToDurable(options: BridgePolToolsOptions): ToolReg
         }
         const out = agentTool.name === "search_records" ? searchIndex(rawOut) : rawOut;
         const rawText = typeof out === "string" ? out : JSON.stringify(out);
-        const bounded = boundCliToolOutput({ toolName: agentTool.name, text: rawText });
+        const bounded = boundCliToolOutput({
+          toolName: agentTool.name,
+          text: rawText,
+          ...(options.maxToolOutputBytes !== undefined ? { maxBytes: options.maxToolOutputBytes } : {}),
+          ...(options.onShorten
+            ? {
+                onShorten: (info) =>
+                  options.onShorten?.({
+                    ...info,
+                    callId: effectiveCallId,
+                    conversationId: api.conversationId,
+                    sessionKey,
+                  }),
+              }
+            : {}),
+        });
         return {
           output: [{ type: "text", text: bounded ? bounded.text : rawText }],
         };
@@ -528,10 +580,32 @@ export interface InstallPolDurableSuiteOptions {
   readonly codemodeSandbox?: CodemodeSandboxBase;
   readonly enableCodemode?: boolean;
   readonly enableToolSearch?: boolean;
+  readonly resolveToolRecovery?: (sessionKey: string) => ToolResultRecovery | undefined;
   readonly quota?: PolQuotaExtensionOptions;
   readonly governance?: PolGovernanceExtensionOptions;
   readonly delivery?: PolDeliveryExtensionOptions;
   readonly extraExtensions?: readonly Extension[];
+}
+
+let sharedDefaultPhotonImages: ImageProcessor | undefined;
+
+function getDefaultPhotonImageProcessor(): ImageProcessor {
+  if (!sharedDefaultPhotonImages) {
+    let innerPromise: Promise<ImageProcessor | undefined> | undefined;
+    sharedDefaultPhotonImages = {
+      async prepare(bytes, mimeType, limits) {
+        innerPromise ??= createNodePhotonImages().catch(() => undefined);
+        const processor = await innerPromise;
+        if (!processor) return undefined;
+        try {
+          return await processor.prepare(bytes, mimeType, limits);
+        } catch {
+          return undefined;
+        }
+      },
+    };
+  }
+  return sharedDefaultPhotonImages;
 }
 
 export function createPolPhotonImageProcessor(worker = true): Promise<ImageProcessor> {
@@ -541,7 +615,9 @@ export function createPolPhotonImageProcessor(worker = true): Promise<ImageProce
 export function installPolDurableSuite(options: InstallPolDurableSuiteOptions): {
   readonly codemodeSandbox?: CodemodeSandboxBase;
 } {
-  options.registry.install(createCodingTools(options.images ? { images: options.images } : undefined));
+  const images = options.images ?? getDefaultPhotonImageProcessor();
+  options.registry.install(createCodingTools({ images }));
+  options.registry.install(createFitImagesExtension(images));
   if (options.enableToolSearch !== false) {
     options.registry.install(createToolSearchExtension());
   }
@@ -558,6 +634,14 @@ export function installPolDurableSuite(options: InstallPolDurableSuiteOptions): 
   }
   options.registry.install(createPolQuotaExtension(options.quota));
   options.registry.install(createPolGovernanceExtension(options.governance));
+  if (options.resolveToolRecovery) {
+    options.registry.install(
+      defineExtension({
+        name: "pol.recovery",
+        tools: [createReadToolResultTool(options.resolveToolRecovery)],
+      }),
+    );
+  }
   if (options.delivery) {
     options.registry.install(createPolDeliveryExtension(options.delivery));
   }

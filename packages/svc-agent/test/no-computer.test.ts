@@ -57,7 +57,7 @@ function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade") {
               calls: [{ id: "unexpected", type: "function", function: { name: "bash", arguments: JSON.stringify({ command: "pwd" }) } }],
             };
           }
-          if (last?.role === "user" && last.content === recall) {
+          if (last?.role === "user" && last.content.startsWith(recall)) {
             return {
               ...base,
               text: "",
@@ -142,12 +142,15 @@ test("a private assistant recalls notes and delivers a reminder once after resta
   await next.provider.call("say", { job, text: recall }, owner);
   await next.runner.drain();
   expect(await next.provider.call("get", { job }, owner)).toMatchObject({ state: "done", text: note });
-  expect(
+  const userMsgs =
     requests
       .at(-1)
       ?.messages.filter((m) => m.role === "user")
-      .map((m) => m.content),
-  ).toEqual(["Hello", recall]);
+      .map((m) => m.content) ?? [];
+  expect(userMsgs).toHaveLength(2);
+  expect(userMsgs[0]).toBe("Hello");
+  expect(userMsgs[1]?.startsWith(recall)).toBe(true);
+  expect(userMsgs[1]).toContain(note);
   expect(requests.at(-1)?.messages.at(-1)?.role).toBe("tool");
   expect(requests).toHaveLength(3);
   await next.routines.tick(due - 1);

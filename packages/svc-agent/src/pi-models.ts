@@ -29,6 +29,8 @@ import {
   type RoutedChatRequest,
   readMeterNumber,
 } from "@pol/svc-kit";
+import { READ_TOOL_RESULT } from "rakazo-context";
+import { OMITTED_TOOL_IMAGE_CONTENT, SYNTHETIC_TOOL_IMAGE_CONTENT } from "./memory-revisions.ts";
 
 export interface AgentChatRequest extends Pick<RoutedChatRequest, "liveDraft" | "onAttempt"> {
   readonly messages: readonly RoutedChatMessage[];
@@ -114,6 +116,13 @@ export interface PolPiToolDefinitionWire {
 
 export const POL_PI_PROVIDER_ID = "pol";
 export const POL_PI_API_ID = "pol-chat";
+export const MAX_TOOL_RESULT_IMAGE_MESSAGES = 2;
+
+const DEFAULT_CONTEXT_WINDOW_TOKENS = 128_000;
+const MIN_CONTEXT_WINDOW_TOKENS = 4_096;
+const MAX_CONTEXT_WINDOW_TOKENS = 10_000_000;
+
+export type ModelSlot = AiSlot;
 
 export interface PolPiModelEntry {
   readonly id: string;
@@ -134,6 +143,7 @@ const BUILTIN_CODING_TOOLS: ReadonlySet<string> = new Set([
   "tool_search",
   "execute_javascript",
   "codemode",
+  READ_TOOL_RESULT,
 ]);
 
 export interface PolPiModelsOptions {
@@ -143,6 +153,21 @@ export interface PolPiModelsOptions {
   readonly entries?: readonly PolPiModelEntry[];
   readonly defaultCostPerMillionMicros?: () => number;
   readonly resolveWireToolSchema?: (toolName: string, sessionId?: string) => Record<string, unknown> | undefined;
+  readonly resolveContextWindow?: (slot: AiSlot) => number | undefined;
+}
+
+function resolveValidContextWindow(value: number | undefined): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return undefined;
+  return Math.min(MAX_CONTEXT_WINDOW_TOKENS, Math.max(MIN_CONTEXT_WINDOW_TOKENS, Math.trunc(value)));
+}
+
+function serializeToolCallArguments(args: unknown): string {
+  if (args === undefined) return "{}";
+  try {
+    return JSON.stringify(args) ?? "{}";
+  } catch {
+    return "{}";
+  }
 }
 
 function defaultEntries(defaultCostMicros: () => number): readonly PolPiModelEntry[] {
@@ -157,7 +182,7 @@ function defaultEntries(defaultCostMicros: () => number): readonly PolPiModelEnt
     slot,
     name: `Pol ${slot}`,
     reasoning: true,
-    contextWindow: 128_000,
+    contextWindow: DEFAULT_CONTEXT_WINDOW_TOKENS,
     maxTokens: 16_384,
     cost: costOf(),
   }));
@@ -259,19 +284,18 @@ function convertTranscriptToStoredMessages(
     out.push({ role: "system", content: systemText });
   }
 
-  const latestRequest = messages.findLast((message) => message.role === "user");
-  let current = false;
+  const toolImageMessageIndexes: number[] = [];
   let toolImages: string[] = [];
   function flushToolImages() {
     if (!toolImages.length) return;
-    out.push({ role: "user", content: "Attached images from tool results.", images: toolImages });
+    toolImageMessageIndexes.push(out.length);
+    out.push({ role: "user", content: SYNTHETIC_TOOL_IMAGE_CONTENT, images: toolImages });
     toolImages = [];
   }
   for (const msg of messages) {
     if (msg.role === "system") continue;
     if (msg.role !== "toolResult") flushToolImages();
     if (msg.role === "user") {
-      current = msg === latestRequest;
       if (typeof msg.content === "string") {
         out.push({ role: "user", content: msg.content });
       } else {
@@ -305,7 +329,7 @@ function convertTranscriptToStoredMessages(
             type: "function",
             function: {
               name: wireCallName,
-              arguments: !current && wireCallName === "pol_personal_memory" ? "{}" : JSON.stringify(block.arguments ?? {}),
+              arguments: serializeToolCallArguments(block.arguments),
             },
           });
         }
@@ -334,6 +358,14 @@ function convertTranscriptToStoredMessages(
     }
   }
   flushToolImages();
+
+  const omitCount = toolImageMessageIndexes.length - MAX_TOOL_RESULT_IMAGE_MESSAGES;
+  for (let i = 0; i < omitCount; i++) {
+    const outIndex = toolImageMessageIndexes[i];
+    if (outIndex !== undefined) {
+      out[outIndex] = { role: "user", content: OMITTED_TOOL_IMAGE_CONTENT };
+    }
+  }
 
   return { stored: out, tools, activeToolNames };
 }
@@ -437,7 +469,10 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
       reasoning: entry.reasoning ?? true,
       input: ["text", "image"],
       cost: entry.cost ?? { input: rate, output: rate, cacheRead: rate * 0.1, cacheWrite: rate },
-      contextWindow: entry.contextWindow ?? 128_000,
+      contextWindow:
+        resolveValidContextWindow(options.resolveContextWindow?.(entry.slot)) ??
+        resolveValidContextWindow(entry.contextWindow) ??
+        DEFAULT_CONTEXT_WINDOW_TOKENS,
       maxTokens: entry.maxTokens ?? 16_384,
     }));
   };

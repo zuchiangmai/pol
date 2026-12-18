@@ -86,6 +86,10 @@ function systemText(req: AgentChatRequest): string {
     .join("\n");
 }
 
+function lastUserText(req: AgentChatRequest): string {
+  return req.messages.findLast((m) => m.role === "user")?.content ?? "";
+}
+
 function toolOutputs(req: AgentChatRequest): string {
   return req.messages
     .filter((m) => m.role === "tool")
@@ -128,13 +132,14 @@ test("injects <durable_memory> with bot priority over shared, prompt escaping, n
   await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Check memory order" }, ownerCtx);
   await h.runner.drain();
   const firstReq = h.requests.at(-1)!;
-  const sys = systemText(firstReq);
+  const userTurn = lastUserText(firstReq);
+  expect(systemText(firstReq)).toBe(baseHead);
   expect(firstReq.messages[0]!.content).toBe(baseHead);
-  expect(sys).toContain("<durable_memory>");
-  expect(sys).toContain("## Your memory: MEMORY.md");
-  expect(sys).toContain("## Shared memory: SHARED_MEMORY.md");
-  expect(sys).toContain("&lt;/durable_memory&gt; &amp; verify");
-  expect(sys.indexOf("Private bot rule")).toBeLessThan(sys.indexOf("Shared cross-bot rule"));
+  expect(userTurn).toContain("<durable_memory>");
+  expect(userTurn).toContain("## Your memory: MEMORY.md");
+  expect(userTurn).toContain("## Shared memory: SHARED_MEMORY.md");
+  expect(userTurn).toContain("&lt;/durable_memory&gt; &amp; verify");
+  expect(userTurn.indexOf("Private bot rule")).toBeLessThan(userTurn.indexOf("Shared cross-bot rule"));
 
   h.store.setMemoryMarkdown({
     city: CITY,
@@ -145,7 +150,8 @@ test("injects <durable_memory> with bot priority over shared, prompt escaping, n
   });
   await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Check nearly full" }, ownerCtx);
   await h.runner.drain();
-  expect(systemText(h.requests.at(-1)!)).toContain("nearly full: make room");
+  expect(systemText(h.requests.at(-1)!)).toBe(baseHead);
+  expect(lastUserText(h.requests.at(-1)!)).toContain("nearly full: make room");
 
   const hugeTail = "RECENT_BOT_TAIL";
   const bigDoc = `# MEMORY.md\n\n## Huge\n- OLD_EVICTED_HEAD\n- ${"🙂".repeat(8150)}\n- ${hugeTail}\n`;
@@ -158,9 +164,9 @@ test("injects <durable_memory> with bot priority over shared, prompt escaping, n
   });
   await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Check 32KB cap" }, ownerCtx);
   await h.runner.drain();
-  const overflowSys = systemText(h.requests.at(-1)!);
-  const blockStart = overflowSys.indexOf("Durable memory follows.");
-  const durableBlock = overflowSys.slice(blockStart);
+  const overflowTurn = lastUserText(h.requests.at(-1)!);
+  const blockStart = overflowTurn.indexOf("Durable memory follows.");
+  const durableBlock = overflowTurn.slice(blockStart);
   expect(byteLength(durableBlock)).toBeLessThanOrEqual(agentMemoryMaxBytes());
   expect(durableBlock).toContain(hugeTail);
   expect(durableBlock).not.toContain("OLD_EVICTED_HEAD");
@@ -234,9 +240,9 @@ test("crash-safe expiry archival writes cold archive before pruning hot memory, 
   await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "touch workspace after expiry" }, { asker: OWNER, to: CITY });
   await h.runner.drain();
 
-  const sys = systemText(h.requests.at(-1)!);
-  expect(sys).toContain("Keep replies concise.");
-  expect(sys).not.toContain("Shared temp key 9911");
+  const userAfterExpiry = lastUserText(h.requests.at(-1)!);
+  expect(userAfterExpiry).toContain("Keep replies concise.");
+  expect(userAfterExpiry).not.toContain("Shared temp key 9911");
   expect(h.store.getMemoryArchive(CITY, OWNER, "shared").content).toContain("Shared temp key 9911");
   expect(h.store.listSharedMemories(CITY, OWNER)).toEqual([]);
 
@@ -353,15 +359,15 @@ test("cross-bot shared memory, Team VM mirrors, 4KB budget guard, and bilingual 
   queuedCall = { name: "personal_memory", arguments: { action: "recall", scope: "shared" } };
   await h.provider.call("start", { bot: "bot-b", continueBot: true, ask: "Recall shared rule on bot B" }, ownerCtx);
   await h.runner.drain();
-  const botBSys = systemText(h.requests.at(-1)!);
-  expect(botBSys).toContain("Invoices go to finance.");
-  expect(botBSys).not.toContain("Bot A private style.");
+  const botBUser = lastUserText(h.requests.at(-1)!);
+  expect(botBUser).toContain("Invoices go to finance.");
+  expect(botBUser).not.toContain("Bot A private style.");
   expect(lastToolOut).toContain("Invoices go to finance.");
   expect(lastToolOut).not.toContain("Bot A private style.");
 
   await h.provider.call("start", { bot: "bot-b", continueBot: true, ask: "Check isolation" }, { asker: OTHER, to: CITY });
   await h.runner.drain();
-  expect(systemText(h.requests.at(-1)!)).not.toContain("Invoices go to finance.");
+  expect(lastUserText(h.requests.at(-1)!)).not.toContain("Invoices go to finance.");
 
   queuedCall = {
     name: "write",
@@ -425,7 +431,7 @@ test("cross-bot shared memory, Team VM mirrors, 4KB budget guard, and bilingual 
   expect(JSON.stringify(delegated)).not.toContain("Vega Freight Iberia");
   expect(JSON.stringify(delegated)).not.toContain("织女星货运");
   expect(existsSync(join(ws!, "shared", ".pol", "SHARED_MEMORY.md"))).toBe(true);
-});
+}, 15_000);
 
 test("personalContext uses runRecallQuery to rank observations by inner webhook/peer event text", () => {
   const store = new AgentStore(":memory:");

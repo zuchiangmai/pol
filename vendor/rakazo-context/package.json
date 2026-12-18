@@ -1,0 +1,13 @@
+{
+  "name": "rakazo-context",
+  "version": "0.1.0-rakazo.fd7a668",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.10.0"
+  }
+}

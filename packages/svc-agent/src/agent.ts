@@ -7,6 +7,7 @@ import type { Services, Storage } from "@pol/host";
 import type {} from "@pol/host/quota";
 import {
   type AiBudget,
+  type AiSlot,
   asArray,
   asObject,
   bearerProber,
@@ -35,6 +36,7 @@ import {
 } from "@pol/svc-kit";
 import { CAP_GRANT_TYPE, Cid, RAW, toHex, type ValueMap } from "@pol/zu";
 import { type Context, createVolatile, Service, updateVolatile } from "cordis";
+import { memoryDocumentKey, seedMemoryBaselineIfNeeded } from "./chat-memory.ts";
 import { type CheckpointStore, LocalDiskCheckpointStore } from "./checkpoints.ts";
 import {
   buildArchivePublishRecord,
@@ -51,6 +53,7 @@ import { isArticleOpening } from "./editorial-preferences.ts";
 import { registerPublicReads } from "./host-reads.ts";
 import { describeStop, serviceInterruption } from "./interruption.ts";
 import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
+import { EMPTY_MEMORY_MARKDOWN, normalizeMemoryMarkdown } from "./muse-memory.ts";
 import { type AgentChatRequest, type AgentCompleter, agentBilling } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { isPreviewSite, previewCodex } from "./preview-codex.ts";
@@ -319,6 +322,7 @@ export interface AgentProviderOptions {
   readonly searchWeb?: SearchWebFn;
   readonly onJobClosed?: (jobId: string) => void;
   readonly onStudyError?: () => void;
+  readonly resolveContextWindow?: (slot: AiSlot) => number | undefined;
   readonly is: (asker: string | undefined, who: Who) => boolean;
   readonly storeKey?: KeyStore;
   readonly probe?: () => Promise<void>;
@@ -417,6 +421,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     ...(opts.readWebPage ? { readWebPage: opts.readWebPage } : {}),
     ...(opts.searchWeb ? { searchWeb: opts.searchWeb } : {}),
     ...(opts.onJobClosed ? { onJobClosed: opts.onJobClosed } : {}),
+    ...(opts.resolveContextWindow ? { resolveContextWindow: opts.resolveContextWindow } : {}),
     ...(opts.now ? { now: opts.now } : {}),
   });
 
@@ -594,7 +599,8 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(job.bot !== undefined ? { unread: botHead?.unread ?? 0 } : {}),
           ...(job.error !== undefined ? { error: job.error } : {}),
           ...(job.pending &&
-          (job.pending.tool !== "personal_memory" || (ctx.holder === undefined && ctx.cap === undefined && asker === job.owner))
+          ((job.pending.tool !== "personal_memory" && job.pending.tool !== "remember" && job.pending.tool !== "scratchpad") ||
+            (ctx.holder === undefined && ctx.cap === undefined && asker === job.owner))
             ? {
                 pending: {
                   callId: job.pending.callId,
@@ -858,15 +864,29 @@ export function agentProvider(opts: AgentProviderOptions): {
             throw new SvcFailure("bad", "Choose the current article preference.");
         }
         const topic = kind === "article" ? "Article opening" : input.topic;
-        const saved = opts.store.saveMemory({
-          city: opts.city,
-          owner,
-          bot: input.bot,
-          ...(direct ? { origin: "owner", kind } : {}),
-          ...(input.id !== undefined ? { id: input.id } : {}),
-          ...(topic !== undefined ? { topic } : {}),
-          text: input.text,
-          now: readNow(),
+        const now = readNow();
+        const saved = opts.store.transaction(() => {
+          const cleanBot = input.bot.trim();
+          const preExisting = cleanBot ? opts.store.getMemoryMarkdown(opts.city, owner, cleanBot, "bot") : EMPTY_MEMORY_MARKDOWN;
+          const row = opts.store.saveMemory({
+            city: opts.city,
+            owner,
+            bot: input.bot,
+            ...(direct ? { origin: "owner", kind } : {}),
+            ...(input.id !== undefined ? { id: input.id } : {}),
+            ...(topic !== undefined ? { topic } : {}),
+            text: input.text,
+            now,
+          });
+          const docKey = memoryDocumentKey(opts.city, owner, "bot", row.bot);
+          const nextMarkdown = opts.store.getMemoryMarkdown(opts.city, owner, row.bot, "bot");
+          seedMemoryBaselineIfNeeded(opts.store, docKey, preExisting, EMPTY_MEMORY_MARKDOWN, now);
+          opts.store.memoryRevisions.commitDocument(docKey, {
+            content: nextMarkdown,
+            tainted: false,
+            now,
+          });
+          return row;
         });
         await runner.refreshBotWorkspaces(owner, saved.bot);
         return { memory: publicMemory(saved) };
@@ -878,8 +898,28 @@ export function agentProvider(opts: AgentProviderOptions): {
           if (ctx.to !== opts.city || ctx.holder !== undefined || ctx.cap !== undefined) throw new SvcFailure("deny");
           return { deleted: opts.store.observations.remove(opts.city, owner, input.bot, input.id) };
         }
-        const deleted = opts.store.deleteMemory(opts.city, owner, input.bot, input.id);
-        if (deleted) await runner.refreshBotWorkspaces(owner, input.bot.trim());
+        const cleanBot = input.bot.trim();
+        const now = readNow();
+        const deleted = opts.store.transaction(() => {
+          const preExisting = cleanBot ? opts.store.getMemoryMarkdown(opts.city, owner, cleanBot, "bot") : EMPTY_MEMORY_MARKDOWN;
+          const removed = opts.store.deleteMemory(opts.city, owner, input.bot, input.id);
+          if (removed && cleanBot) {
+            const nextMarkdown = opts.store.getMemoryMarkdown(opts.city, owner, cleanBot, "bot");
+            if (
+              normalizeMemoryMarkdown(nextMarkdown, EMPTY_MEMORY_MARKDOWN) !== normalizeMemoryMarkdown(preExisting, EMPTY_MEMORY_MARKDOWN)
+            ) {
+              const docKey = memoryDocumentKey(opts.city, owner, "bot", cleanBot);
+              seedMemoryBaselineIfNeeded(opts.store, docKey, preExisting, EMPTY_MEMORY_MARKDOWN, now);
+              opts.store.memoryRevisions.commitDocument(docKey, {
+                content: nextMarkdown,
+                tainted: false,
+                now,
+              });
+            }
+          }
+          return removed;
+        });
+        if (deleted) await runner.refreshBotWorkspaces(owner, cleanBot);
         return { deleted };
       },
       async "routine-list"(input, ctx) {
