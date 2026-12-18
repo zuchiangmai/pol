@@ -22,6 +22,7 @@
     "@pol/svc-kit": "*",
     "@pol/zu": "*",
     "cordis": "*",
-    "rakazo-computer": "*"
+    "rakazo-computer": "*",
+    "rakazo-memory": "*"
   }
 }

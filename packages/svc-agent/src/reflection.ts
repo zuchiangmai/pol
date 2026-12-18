@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { asObject } from "@pol/svc-kit";
+import { runRecallQuery } from "rakazo-memory";
 import type { PersonalScope } from "./observations.ts";
 import { eligiblePrompt, forgetRequested, forgetSubject, personalFacts } from "./personal-facts.ts";
 import type { AgentJobRow, AgentStore } from "./store.ts";
@@ -47,10 +48,21 @@ export function automaticNotes(store: AgentStore, job: AgentJobRow) {
   return store.observations.list(scope).filter((row) => eligiblePrompt(row.text));
 }
 
-export function personalContext(store: AgentStore, job: AgentJobRow, prompt = job.ask) {
+interface PersonalContextQueryOptions {
+  readonly trigger?: string;
+  readonly peerMessageText?: string;
+}
+
+export function personalContext(store: AgentStore, job: AgentJobRow, prompt = job.ask, options?: PersonalContextQueryOptions) {
   const rows = automaticNotes(store, job);
   if (!rows.length) return "";
-  const selected = rank(prompt.slice(0, 800), rows)
+  const trigger = options?.trigger ?? (job.queuedRoutine ? "webhook" : "user");
+  const query = runRecallQuery({
+    trigger,
+    taskPrompt: prompt,
+    ...(options?.peerMessageText !== undefined ? { peerMessageText: options.peerMessageText } : {}),
+  });
+  const selected = rank(query.slice(0, 800), rows)
     .slice(0, 16)
     .map(({ row: { topic, text, origin } }) => ({ topic, text, edited: origin === "owner" }));
   return (
