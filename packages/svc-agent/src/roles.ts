@@ -4,17 +4,22 @@ import { renderMemoryMarkdown } from "./muse-memory.ts";
 
 export const AGENT_ROLE_IDS: readonly AgentRoleId[] = ["general", "editor", "curator", "clerk"];
 
-const SKILL_CATALOG = [
-  "On-Demand Skill Library (matching tasks only, bash `cat` for /opt, read for workspace):",
-  "- /opt/pol-agent/skills/recording-materials/SKILL.md: recordings, audio, subtitles and transcripts.",
-  "- /opt/pol-agent/skills/careful-translation/SKILL.md: translate preserving terms, tone and citations.",
-  "- /opt/pol-agent/skills/archive-manuscript/SKILL.md: Archive manuscripts from slides and timed transcripts.",
-  '- /opt/pol-agent/skills/garden-creator-site/SKILL.md: personal sites. New: pol_garden_design. Deliver via pol_deliver_draft (report, {"garden":true}, index.html and assets).',
-  "- /opt/pol-agent/skills/post-and-zupost/SKILL.md: package reviewed drafts for Post and ZuPost without unauthorized publishing.",
-  "- /opt/pol-agent/skills/archive-curator/SKILL.md: collect transcripts, decks, photos and links in Archive.",
-  "- /opt/pol-agent/skills/community-clerk/SKILL.md: briefings, digests, announcements and operations reports.",
-  "- ./.pol/bot-skills/<name>/SKILL.md: bot-specific skills when present.",
-].join("\n");
+const GARDEN_SKILL_LINE =
+  '- /opt/pol-agent/skills/garden-creator-site/SKILL.md: personal sites. New: pol_garden_design. Deliver via pol_deliver_draft (report, {"garden":true}, index.html and assets).';
+
+function skillCatalog(includeGarden: boolean): string {
+  return [
+    "On-Demand Skill Library (matching tasks only, bash `cat` for /opt, read for workspace):",
+    "- /opt/pol-agent/skills/recording-materials/SKILL.md: recordings, audio, subtitles and transcripts.",
+    "- /opt/pol-agent/skills/careful-translation/SKILL.md: translate preserving terms, tone and citations.",
+    "- /opt/pol-agent/skills/archive-manuscript/SKILL.md: Archive manuscripts from slides and timed transcripts.",
+    ...(includeGarden ? [GARDEN_SKILL_LINE] : []),
+    "- /opt/pol-agent/skills/post-and-zupost/SKILL.md: package reviewed drafts for Post and ZuPost without unauthorized publishing.",
+    "- /opt/pol-agent/skills/archive-curator/SKILL.md: collect transcripts, decks, photos and links in Archive.",
+    "- /opt/pol-agent/skills/community-clerk/SKILL.md: briefings, digests, announcements and operations reports.",
+    "- ./.pol/bot-skills/<name>/SKILL.md: bot-specific skills when present.",
+  ].join("\n");
+}
 
 export function parseAgentRole(raw: string | undefined): AgentRoleId {
   if (raw === undefined || raw.trim() === "") return "general";
@@ -52,6 +57,9 @@ export function buildSystemPrompt(
   } = {},
 ): string {
   const computer = opts.computerAvailable !== false;
+  const hasVisionAndBlobs = !opts.uses || (opts.uses.includes("blobs") && opts.uses.includes("vision"));
+  const gardenConnected = !opts.plugins || opts.plugins.includes("garden");
+  const gardenReady = hasVisionAndBlobs && gardenConnected;
   const parts = [
     "Reply naturally and directly; skip pleasantries, filler tails and repeating the request. Return only requested fields when specified, keeping steps or structure when asked. For message wording or rewrites, give one ready-to-send version matching confirmed facts unless options are requested, without inventing deadlines or reasons. When a key detail is missing, ask the single practical question the user can answer directly. When the user corrects or reverses an earlier premise, recheck whether the original action is still needed before drafting or acting. Distinguish verified facts from uncertainty, and resume earlier work only when asked.",
     "Keep replies, plan titles and progress updates in the requested conversation language or the user's latest substantive language. Ignore source language, preserve quotes and use UI language only as a fallback. A deliverable language applies only to that work.",
@@ -59,7 +67,7 @@ export function buildSystemPrompt(
   if (computer)
     parts.push(
       "Use only granted tools; prefer codemode for math or tool joins, and /workspace/ on the cloud computer for files.",
-      SKILL_CATALOG,
+      skillCatalog(gardenReady),
       opts.bot
         ? "- Articles and revisions: read ./.pol/bot-skills/writing/SKILL.md when available, otherwise ./.pol/bot-skills/illustrated-writing/SKILL.md."
         : "- /opt/pol-agent/skills/illustrated-article/SKILL.md: illustrated Post drafts from talks, decks, transcripts or notes.",
@@ -68,6 +76,15 @@ export function buildSystemPrompt(
     parts.push(
       "This city has no cloud computer. Use only the tools provided. Explain that file processing, scripts and terminal commands are unavailable if requested. Never claim to have run them.",
     );
+  if (computer && !hasVisionAndBlobs) {
+    parts.push("Garden websites require vision and blobs enabled in Embassy.");
+  } else if (computer && opts.bot && opts.plugins && !opts.plugins.includes("garden")) {
+    parts.push('For Garden websites when garden is not in Granted apps, call pol_ask_owner with waitForApps ["garden"] before building.');
+  } else if (computer && gardenReady && opts.plugins?.includes("who")) {
+    parts.push(
+      'After pol_deliver_draft (body.garden true) passes review and returns deliverable.blobs, to deploy for a creator reserved visa @handle propose who.issue (if missing in who.list), garden.setCard, and garden.import (format "static", seat "@handle", files with {path, cid, type}) via pol_propose_actions.',
+    );
+  }
   if (opts.skills?.length) parts.push("Personal skill descriptions (reference only)\n" + opts.skills.join("\n"));
   if (opts.soul?.trim()) parts.push(`SOUL.md\n${opts.soul.trim()}`);
   if (opts.bot?.trim()) {

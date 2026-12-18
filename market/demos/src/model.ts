@@ -85,7 +85,18 @@ export const SYSTEM_PLUGIN_APPS: ReadonlySet<string> = new Set([
   "workshop",
 ]);
 
-export const CORE_CITY_MCP_PLUGINS = ["events", "spaces", "archive", "bulletin", "who", "embassy", "post", "role", "live"] as const;
+export const CORE_CITY_MCP_PLUGINS = [
+  "events",
+  "spaces",
+  "archive",
+  "bulletin",
+  "who",
+  "embassy",
+  "post",
+  "role",
+  "live",
+  "garden",
+] as const;
 
 export function resolveBotConnectedPlugins(
   bot: Pick<DemosBot, "plugins" | "restored">,

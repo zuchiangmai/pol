@@ -907,6 +907,28 @@ test("the issuer of a reserved visa names its garden's card and imports its webs
   expect(view.card?.body.name).toBe("Alice");
   expect(view.plots.get("")).toBe("static");
   expect((await model.open("alice")).upload).toEqual({ src: "/.well-known/pol-garden/site/alice/", name: "Alice" });
+
+  const byHandleCard = await unwrapOutcome(
+    model.commands.setCard.run({
+      seat: "@alice",
+      name: "Alice Studio",
+      bio: "Decentralized designer",
+      links: [{ label: "Site", url: "https://alice.example" }],
+    }),
+  );
+  expect(byHandleCard).toEqual({ owner: seatDid(seat), name: "Alice Studio", bio: "Decentralized designer", linksCount: 1 });
+  const byHandleImport = await model.commands.import.run({
+    format: "static",
+    seat: "@alice",
+    files: [{ path: "/index.html", bytes: new TextEncoder().encode("<h1>Alice V2</h1>"), type: "text/html" }],
+  });
+  expect(byHandleImport.ok).toBe(true);
+  const missingSeat = await model.commands.import.run({
+    format: "static",
+    seat: "@nobody",
+    files: [{ path: "/index.html", bytes: new TextEncoder().encode("<h1>No</h1>"), type: "text/html" }],
+  });
+  expect(missingSeat.ok).toBe(false);
 });
 
 test("a coordinator's garden/revoke removes a guest's card, exhibit, and handle from synced clients", async () => {

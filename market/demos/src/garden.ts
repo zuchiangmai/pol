@@ -13,15 +13,20 @@ import {
 
 const MAX_BYTES = 24 * 1024 * 1024;
 const MAX_FILES = 19;
+const SEAT_HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
 const fileSchema = s.object({ path: s.text(512), type: s.string(120), bytes: s.bytes(MAX_BYTES) });
 export const studioFiles = s.object({ draft: s.object({ owner: s.string(), rev: s.int(), files: s.array(fileSchema, MAX_FILES) }) });
 export const gardenPreview = s.object({ html: s.string(64 * 1024 * 1024), rev: s.int(), version: s.string() });
+const gardenSeatItem = s.object({ cid: s.string(), name: s.string() });
+export const gardenSeatsResult = s.object({ seats: s.array(gardenSeatItem) });
+export const deployGardenResult = s.object({ handle: s.string(), cid: s.string(), issued: s.boolean() });
 export const gardenRef = {
   job: s.doc(s.text(120), "Personal conversation containing the website"),
   deliverableId: s.doc(s.text(200), "Website delivery selected in this conversation"),
 };
 type StudioFile = Infer<typeof fileSchema>;
 type Save = DemosDraftRef & { readonly expectedRev: number; readonly version: string };
+type Deploy = DemosDraftRef & { readonly version: string; readonly seat: string; readonly name?: string };
 
 export function isGardenSite(d: DemosDeliverable): boolean {
   return d.kind === "report" && parseBodyJson(d.body)?.garden === true;
@@ -78,6 +83,26 @@ export interface GardenActions {
   gardenDraft(bot: string): Promise<ActionOutcome<Infer<typeof studioFiles>>>;
   previewGarden(ref: DemosDraftRef): Promise<ActionOutcome<Infer<typeof gardenPreview>>>;
   saveGarden(input: Save): Promise<ActionOutcome<{ rev: number }>>;
+  gardenSeats(): Promise<ActionOutcome<Infer<typeof gardenSeatsResult>>>;
+  deployGarden(input: Deploy): Promise<ActionOutcome<Infer<typeof deployGardenResult>>>;
+}
+
+interface ListedSeat {
+  readonly cid: string;
+  readonly name: string;
+  readonly state: string;
+}
+
+function parseListedSeats(data: unknown): readonly ListedSeat[] {
+  if (!isPlainRecord(data) || !Array.isArray(data.seats)) return [];
+  const out: ListedSeat[] = [];
+  for (const raw of data.seats) {
+    if (!isPlainRecord(raw)) continue;
+    if (typeof raw.cid === "string" && typeof raw.name === "string" && typeof raw.state === "string") {
+      out.push({ cid: raw.cid, name: raw.name, state: raw.state });
+    }
+  }
+  return out;
 }
 
 function unavailable(messageKey = "This website is unavailable. Reopen it to continue."): ActionOutcome<never> {
@@ -201,6 +226,97 @@ export function gardenActions(
       const data = res.data;
       if (!isPlainRecord(data) || data.format !== "studio" || typeof data.rev !== "number") return unavailable();
       return { ok: true, data: { rev: data.rev } };
+    },
+    async gardenSeats() {
+      const bus = ctx.commandBus;
+      const snap = snapshot();
+      if (!bus || !connected(snap)) return { ok: true, data: { seats: [] } };
+      if (!resolveBotConnectedPlugins(snap.activeBot, snap.plugins, snap.disabledPlugins).includes("who")) {
+        return { ok: true, data: { seats: [] } };
+      }
+      const res = await bus.invoke("who", "list", { kind: "seats" });
+      if (!res.ok) return { ok: true, data: { seats: [] } };
+      const seats = parseListedSeats(res.data)
+        .filter((item) => item.state === "open")
+        .map(({ cid, name }) => ({ cid, name }));
+      return { ok: true, data: { seats } };
+    },
+    async deployGarden(input) {
+      const content = await read(input, input.version);
+      if (!content) return unavailable();
+      const snap = snapshot();
+      if (!resolveBotConnectedPlugins(snap.activeBot, snap.plugins, snap.disabledPlugins).includes("who")) {
+        return {
+          ok: false,
+          error: {
+            code: "forbidden",
+            retryable: false,
+            messageKey: "Connect Who to deploy a reserved visa.",
+          },
+        };
+      }
+      const raw = input.seat.trim();
+      const stripped = raw.startsWith("did:seat:")
+        ? raw.slice("did:seat:".length)
+        : raw.startsWith("visa:")
+          ? raw.slice("visa:".length)
+          : raw;
+      const handle = stripped.replace(/^@+/, "").toLowerCase();
+      const listed = await content.bus.invoke("who", "list", { kind: "seats" });
+      if (!listed.ok) return listed;
+      const allSeats = parseListedSeats(listed.data);
+      const existing = allSeats.find((item) => item.cid === stripped) ?? allSeats.find((item) => item.name.toLowerCase() === handle);
+      let targetCid: string;
+      let targetHandle: string;
+      let issued = false;
+      if (existing) {
+        if (existing.state !== "open") {
+          return {
+            ok: false,
+            error: {
+              code: "conflict",
+              retryable: false,
+              messageKey: "This visa has already been claimed.",
+            },
+          };
+        }
+        targetCid = existing.cid;
+        targetHandle = existing.name;
+      } else {
+        if (!SEAT_HANDLE.test(handle)) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "seat",
+              retryable: false,
+              messageKey: "A name is 2 to 32 lowercase letters, numbers or hyphens.",
+            },
+          };
+        }
+        const created = await content.bus.invoke("who", "issue", { name: handle }, { confirmed: true });
+        if (!created.ok) return created;
+        if (!isPlainRecord(created.data) || typeof created.data.cid !== "string" || typeof created.data.name !== "string") {
+          return unavailable();
+        }
+        targetCid = created.data.cid;
+        targetHandle = created.data.name;
+        issued = true;
+      }
+      const cardName = input.name?.trim();
+      if (cardName) {
+        const cardRes = await content.bus.invoke("garden", "setCard", { seat: targetCid, name: cardName }, { confirmed: true });
+        if (!cardRes.ok) return cardRes;
+      }
+      if (site(input)?.version !== content.version) return unavailable();
+      const imported = await content.bus.invoke(
+        "garden",
+        "import",
+        { format: "static", seat: targetCid, files: content.files },
+        { confirmed: true },
+      );
+      if (!imported.ok) return imported;
+      return { ok: true, data: { handle: targetHandle, cid: targetCid, issued } };
     },
   };
 }

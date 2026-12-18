@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import type { DemosCtx } from "../src/bus.ts";
 import { gardenActions } from "../src/garden.ts";
 import * as demos from "../src/index.ts";
-import type { DemosModel } from "../src/model.ts";
+import { CORE_CITY_MCP_PLUGINS, type DemosModel, resolveBotConnectedPlugins } from "../src/model.ts";
 
 const me = "did:zu:creator";
 const ref = { job: "website", deliverableId: "edition" };
@@ -240,6 +240,91 @@ test("delivered garden drafts remain previewable and quotable after failed or st
     expect((await commands.open.run({ job: ref.job })).ok).toBe(true);
     expect((await commands.previewGarden.run(ref)).ok).toBe(false);
     expect((await commands.steer.run({ job: ref.job, text: "Add header link", draftRef: ref })).ok).toBe(false);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("garden is included in default connected plugins and coordinators can deploy a reviewed draft to open or new visas", async () => {
+  expect(CORE_CITY_MCP_PLUGINS).toContain("garden");
+  expect(resolveBotConnectedPlugins({ plugins: [] }, [])).toContain("garden");
+
+  const { device } = await setup();
+  try {
+    const snap = device.model<DemosModel>("demos").sources.state.getSnapshot();
+    const whoSeats: Array<{ cid: string; name: string; state: "open" | "claimed" }> = [
+      { cid: "bafkreialice", name: "alice", state: "open" },
+      { cid: "bafkreiclaimed", name: "bob", state: "claimed" },
+    ];
+    const issued: string[] = [];
+    const deployed: Array<{ seat: unknown; format: unknown; count: number }> = [];
+    const cards: Array<{ seat: unknown; name: unknown }> = [];
+    const bus: NonNullable<DemosCtx["commandBus"]> = {
+      async listApps() {
+        return [
+          { app: "garden", title: "Garden", summary: "Website", commands: {} },
+          { app: "who", title: "Who", summary: "Directory", commands: {} },
+        ];
+      },
+      async describeApp() {
+        return undefined;
+      },
+      async invoke(app, action, input = {}, opts) {
+        if (app === "who" && action === "list") return { ok: true, data: { seats: whoSeats } };
+        if (app === "who" && action === "issue" && opts?.confirmed) {
+          const name = String(input.name);
+          issued.push(name);
+          const cid = `bafkrei${name}`;
+          whoSeats.push({ cid, name, state: "open" });
+          return { ok: true, data: { cid, name } };
+        }
+        if (app === "garden" && action === "readFile") {
+          return { ok: true, data: { bytes: input.cid === "index" ? site : cover } };
+        }
+        if (app === "garden" && action === "previewStudio") {
+          return { ok: true, data: { owner: me, rev: 4, html: "<h1>Preview</h1>" } };
+        }
+        if (app === "garden" && action === "setCard" && opts?.confirmed) {
+          cards.push({ seat: input.seat, name: input.name });
+          return { ok: true, data: { owner: `did:seat:${String(input.seat)}`, name: String(input.name), bio: "", linksCount: 0 } };
+        }
+        if (app === "garden" && action === "import" && opts?.confirmed) {
+          deployed.push({ seat: input.seat, format: input.format, count: Array.isArray(input.files) ? input.files.length : 0 });
+          return { ok: true, data: { format: "static", pageCount: 0, fileCount: 2, skipped: [] } };
+        }
+        return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Unexpected" } };
+      },
+    };
+    const actions = gardenActions(
+      { commandBus: bus },
+      () => snap,
+      () => snap.active,
+    );
+    const listed = await actions.gardenSeats();
+    expect(listed).toEqual({ ok: true, data: { seats: [{ cid: "bafkreialice", name: "alice" }] } });
+
+    const preview = await actions.previewGarden(ref);
+    if (!preview.ok) throw new Error(preview.error.messageKey);
+
+    const existing = await actions.deployGarden({ ...ref, version: preview.data.version, seat: "@alice", name: "Alice" });
+    expect(existing).toEqual({ ok: true, data: { handle: "alice", cid: "bafkreialice", issued: false } });
+    expect(issued).toEqual([]);
+    expect(cards).toEqual([{ seat: "bafkreialice", name: "Alice" }]);
+
+    const autoIssued = await actions.deployGarden({ ...ref, version: preview.data.version, seat: "@newcreator" });
+    expect(autoIssued).toEqual({ ok: true, data: { handle: "newcreator", cid: "bafkreinewcreator", issued: true } });
+    expect(issued).toEqual(["newcreator"]);
+    expect(deployed).toEqual([
+      { seat: "bafkreialice", format: "static", count: 2 },
+      { seat: "bafkreinewcreator", format: "static", count: 2 },
+    ]);
+
+    const claimed = await actions.deployGarden({ ...ref, version: preview.data.version, seat: "@bob" });
+    expect(claimed.ok).toBe(false);
+    const badVersion = await actions.deployGarden({ ...ref, version: "stale", seat: "@alice" });
+    expect(badVersion.ok).toBe(false);
+    const badHandle = await actions.deployGarden({ ...ref, version: preview.data.version, seat: "@!" });
+    expect(badHandle.ok).toBe(false);
   } finally {
     device.dispose();
   }

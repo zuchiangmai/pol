@@ -20,6 +20,7 @@ import {
   revokedAtOf,
   SEAT_STEP_TYPES,
   type SeatOffice,
+  type Seats,
   seatOfDid,
   seatsOf,
   type Unit,
@@ -54,6 +55,7 @@ interface GardenState {
 export interface GardenSlice {
   readonly people: ReadonlyMap<string, Person>;
   readonly names: ReadonlyMap<string, string>;
+  readonly seats: Seats;
   readonly featuredRecords: readonly Item<FeaturedRecord>[];
   readonly types: readonly (readonly [string, string])[];
   readonly blobs: readonly (readonly [string, BlobRef])[];
@@ -206,7 +208,7 @@ export function gardenSlice({ held, every }: GardenHeld, city: string, office: S
     const avatar = person.card?.body.avatar;
     if (avatar && "file" in avatar) note(avatar.file, did);
   }
-  return { people, names, featuredRecords, types, blobs, filesOf };
+  return { people, names, seats, featuredRecords, types, blobs, filesOf };
 }
 
 export function gardenEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {

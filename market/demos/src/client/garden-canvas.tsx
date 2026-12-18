@@ -1,9 +1,11 @@
 import { Button } from "@pol/ui-kit/button";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import type { DemosProps } from "./shared.ts";
 import { outcomeErrorMessage } from "./shared.ts";
 
 type GardenCanvasProps = Pick<DemosProps, "previewGarden" | "saveGarden" | "go" | "toast" | "t" | "renderSlot"> & {
+  readonly gardenSeats?: DemosProps["gardenSeats"] | undefined;
+  readonly deployGarden?: DemosProps["deployGarden"] | undefined;
   readonly job: string;
   readonly deliverableId: string;
   readonly title: string;
@@ -15,10 +17,17 @@ type State =
   | { kind: "loading" }
   | { kind: "error"; message: string }
   | {
-      kind: "review" | "confirm" | "saving" | "saved";
+      kind: "review" | "confirm" | "saving" | "saved" | "visa" | "deploying";
       html: string;
       rev: number;
       version: string;
+    }
+  | {
+      kind: "deployed";
+      html: string;
+      rev: number;
+      version: string;
+      handle: string;
     };
 
 export function GardenCanvas({
@@ -27,6 +36,8 @@ export function GardenCanvas({
   title,
   previewGarden,
   saveGarden,
+  gardenSeats,
+  deployGarden,
   go,
   toast,
   t,
@@ -36,6 +47,9 @@ export function GardenCanvas({
 }: GardenCanvasProps): ReactNode {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [request, retry] = useState({ job, deliverableId });
+  const [seatInput, setSeatInput] = useState("");
+  const [seats, setSeats] = useState<readonly { readonly cid: string; readonly name: string }[]>([]);
+  const seatListId = useId();
   useEffect(() => {
     let current = true;
     setState({ kind: "loading" });
@@ -69,6 +83,34 @@ export function GardenCanvas({
     }
     setState({ ...state, kind: "saved" });
     toast(t("Draft saved"));
+  };
+  const openVisa = () => {
+    if (state.kind !== "review" && state.kind !== "saved") return;
+    setState({ ...state, kind: "visa" });
+    void gardenSeats?.({})
+      .then((res) => {
+        if (res.ok) setSeats(res.data.seats);
+      })
+      .catch(() => {});
+  };
+  const deploy = async () => {
+    if (!deployGarden || state.kind !== "visa") return;
+    const seat = seatInput.trim();
+    if (!seat) return;
+    setState({ ...state, kind: "deploying" });
+    const res = await deployGarden({ job, deliverableId, version: state.version, seat }).catch(() => undefined);
+    if (!res) {
+      toast(t("Couldn’t deploy page."), true);
+      setState({ ...state, kind: "visa" });
+      return;
+    }
+    if (!res.ok) {
+      toast(outcomeErrorMessage(res, t("Couldn’t deploy page.")), true);
+      setState({ ...state, kind: "visa" });
+      return;
+    }
+    setState({ kind: "deployed", html: state.html, rev: state.rev, version: state.version, handle: res.data.handle });
+    toast(t("Personal page deployed"));
   };
   return (
     <aside className="dm-canvas-pane" data-reader="" aria-label={t("Garden")}>
@@ -118,11 +160,43 @@ export function GardenCanvas({
                   {t("Replace Draft")}
                 </Button>
               </>
+            ) : state.kind === "visa" || state.kind === "deploying" ? (
+              <>
+                <input
+                  className="ui-field-box dm-garden-seat"
+                  list={seatListId}
+                  aria-label={t("Handle")}
+                  placeholder="@handle"
+                  value={seatInput}
+                  disabled={state.kind === "deploying"}
+                  onChange={(e) => setSeatInput(e.target.value)}
+                />
+                <datalist id={seatListId}>
+                  {seats.map((seat) => (
+                    <option key={seat.cid} value={`@${seat.name}`} />
+                  ))}
+                </datalist>
+                <Button disabled={state.kind === "deploying"} onClick={() => setState({ ...state, kind: "review" })}>
+                  {t("Cancel")}
+                </Button>
+                <Button variant="primary" disabled={!seatInput.trim() || state.kind === "deploying"} onClick={() => void deploy()}>
+                  {t("Deploy")}
+                </Button>
+              </>
+            ) : state.kind === "deployed" ? (
+              <Button variant="primary" onClick={() => go(`/@${state.handle}`)}>
+                {t("Open Page")}
+              </Button>
             ) : (
               <>
                 {revise ? (
                   <Button disabled={state.kind === "saving"} onClick={revise}>
                     {t("Revise")}
+                  </Button>
+                ) : null}
+                {deployGarden ? (
+                  <Button disabled={state.kind === "saving"} onClick={openVisa}>
+                    {t("Deploy Personal Page")}
                   </Button>
                 ) : null}
                 {state.kind === "saved" ? (

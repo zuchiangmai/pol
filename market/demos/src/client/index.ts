@@ -84,6 +84,8 @@ export function apply(ctx: Context): void {
     adopt: cmds.adopt,
     previewGarden: cmds.previewGarden,
     saveGarden: cmds.saveGarden,
+    gardenSeats: cmds.gardenSeats,
+    deployGarden: cmds.deployGarden,
     gardenDraft: cmds.gardenDraft,
     archiveRecap: cmds.archiveRecap,
     stop: (job) => cmds.stop(job !== undefined ? { job } : {}),

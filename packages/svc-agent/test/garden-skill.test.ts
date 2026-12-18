@@ -17,6 +17,19 @@ test("the general assistant discovers the Garden kit and edits the selected vers
   expect(revision).toContain("Use Selected-Garden.json");
   expect(revision).toContain("pol_deliver_draft");
   expect(revision).toContain('"garden":true');
+
+  const missingGarden = buildSystemPrompt({ bot: "custom", plugins: ["events"] });
+  expect(missingGarden).not.toContain("/opt/pol-agent/skills/garden-creator-site/SKILL.md");
+  expect(missingGarden).toContain('waitForApps ["garden"]');
+
+  const noVision = buildSystemPrompt({ bot: "pol", plugins: ["garden"], uses: ["records", "blobs"] });
+  expect(noVision).not.toContain("/opt/pol-agent/skills/garden-creator-site/SKILL.md");
+  expect(noVision).toContain("vision and blobs");
+
+  const withWho = buildSystemPrompt({ bot: "pol", plugins: ["garden", "who"] });
+  expect(withWho).toContain("/opt/pol-agent/skills/garden-creator-site/SKILL.md");
+  expect(withWho).toContain("who.issue");
+  expect(withWho).toContain("garden.import");
 });
 
 test("the staged Garden kit builds and checks a portable site outside a checkout", () => {

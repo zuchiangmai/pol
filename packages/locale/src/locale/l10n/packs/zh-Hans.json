@@ -7748,6 +7748,8 @@
   "05oh4lfelwg": "可用"
  },
  "garden": {
+  "0nxizywjtaa": "预留签证已失效或已被认领。",
+  "0yh6tv9k3xm": "未找到该预留签证。",
   "1py7ajeaano": "网址",
   "1esvztk2tm9": "仅{city}居民可发布",
   "1t5hpt58yos": "重新发布",
@@ -9113,6 +9115,12 @@
   "1qxq545wt1c": "发送"
  },
  "demos": {
+  "1lzdznogxyi": "无法部署页面。",
+  "1gh35yqf6vq": "个人页已部署",
+  "1khxobrihrx": "句柄",
+  "0odpvj6if8d": "部署",
+  "03o6vemyecu": "打开页面",
+  "0l1ful7d6l6": "部署个人页",
   "1w69pz98ae4": "预约",
   "12sdb95gjre": "正在继续…",
   "25p0dvc84o5": "任务已继续",
