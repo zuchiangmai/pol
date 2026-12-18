@@ -161,7 +161,7 @@ header:has(.loc){z-index:20}
 #reading .lb-stats,#reading .lb-chap-head{font:500 13px/1.6 var(--lib-font);letter-spacing:.065em;color:var(--lib-accent)}
 #reading .lb-row .lb-date{display:flex;gap:10px;align-items:baseline;text-transform:none}
 #reading .lb-row .lb-day{font:var(--lib-weight,500) 30px/1.1 var(--lib-head);letter-spacing:-.035em;font-variant-numeric:tabular-nums}
-#reading .lb-unit:has([data-kind=upcoming]) .lb-date{color:var(--lib-accent)}
+#reading .lb-unit:has([data-kind=upcoming],[data-kind=live]) .lb-date{color:var(--lib-accent)}
 #reading .lb-jacket,#reading .lb-front{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);align-items:center;gap:3vw}
 #reading .lb-jacket .lb-title{font-size:clamp(68px,9.3vw,148px);margin:0 0 .15em}
 #reading .lb-front .lb-title{font-size:clamp(44px,4.9vw,82px);margin:0;text-wrap:balance}
@@ -224,6 +224,9 @@ header:has(.loc){z-index:20}
 #reading :focus-visible,[data-locale] :focus-visible{outline:2px solid currentColor;outline-offset:2px}
 #reading .lb-close,#reading .lb-back{min-height:44px;min-width:40px}
 #reading button[data-view]{min-height:44px}
+#reading .lb-siblings{margin-top:3em;padding-top:1.5em;border-top:1px solid var(--lib-rule);display:grid;gap:6px}
+#reading button.lb-sibling{width:100%;padding:12px 0;border-bottom:1px solid var(--lib-rule);font:500 17px/1.4 var(--lib-head);color:var(--lib-ink)}
+#reading button.lb-sibling:hover{color:var(--lib-accent)}
 `;
 
 export const PORTFOLIO_BRIDGE = String.raw`<style data-portfolio-style>
@@ -450,10 +453,25 @@ ${readerStyle(READER_CSS)}</style>
   function past(e) {
     return e.ended === true || (e.liveUntil ? Date.now() > e.liveUntil : Date.now() >= e.end);
   }
+  function live(e) {
+    return !past(e) && (Boolean(e.liveUntil) || Date.now() >= e.at);
+  }
+  function eventArticles(e) {
+    if (!past(e) || !Array.isArray(e?.articles)) return [];
+    return rowsOf(e.articles.filter((w) => w.kind === "article")).sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
+  }
   function forEvent(e) {
-    if (!past(e)) return;
-    const items = rowsOf(e.articles.filter((w) => w.kind === "article"));
-    return items.sort((a, b) => b.at - a.at || a.id.localeCompare(b.id))[0];
+    return eventArticles(e)[0];
+  }
+  function phaseOf(e) {
+    return past(e) ? (forEvent(e) ? "reading" : "past") : live(e) ? "live" : "upcoming";
+  }
+  function statusText(e) {
+    return past(e)
+      ? tr("Past event", "已结束", "กิจกรรมที่ผ่านมา")
+      : live(e)
+        ? tr("Live now", "正在进行", "กำลังดำเนินการ")
+        : tr("Upcoming", "即将举行", "กำลังจะมาถึง");
   }
   function openItem(ref) {
     const item = byId(ref);
@@ -476,12 +494,16 @@ ${readerStyle(READER_CSS)}</style>
     return '<div class="lb-in">' + content + "</div>";
   }
   function orderedEvents() {
-    return [...feed.events.filter((e) => !past(e)).sort((a, b) => a.at - b.at), ...feed.events.filter(past).sort((a, b) => b.at - a.at)];
+    return [
+      ...feed.events.filter(live).sort((a, b) => a.at - b.at),
+      ...feed.events.filter((e) => !past(e) && !live(e)).sort((a, b) => a.at - b.at),
+      ...feed.events.filter(past).sort((a, b) => b.at - a.at),
+    ];
   }
   function actionText(entry) {
-    return entry.kind === "article" || forEvent(entry)
-      ? tr("Read article", "读文章", "อ่านบทความ")
-      : tr("Event details", "活动详情", "รายละเอียดกิจกรรม");
+    if (entry.kind === "article" || forEvent(entry)) return tr("Read article", "读文章", "อ่านบทความ");
+    if (live(entry)) return tr("Live now", "正在进行", "กำลังดำเนินการ");
+    return tr("Event details", "活动详情", "รายละเอียดกิจกรรม");
   }
   const calendarLabel = (count) => tr("All " + count + " events", "全部 " + count + " 场活动", "กิจกรรมทั้งหมด " + count + " ครั้ง");
   function previewEvents(node, events) {
@@ -518,16 +540,16 @@ ${readerStyle(READER_CSS)}</style>
         '</div><div class="cal-items">' +
         lead
           .map((entry, i) => {
-            const live = !past(entry);
+            const active = !past(entry);
             return (
               '<button class="cal-row" ' +
               trig(entry) +
               ' data-kind="' +
-              (live ? "upcoming" : forEvent(entry) ? "reading" : "past") +
+              phaseOf(entry) +
               '"><time class="cal-date">' +
               dateParts(entry, "cal-day") +
               '</time><span class="cal-subject">' +
-              (live ? "<small>" + tr("Upcoming", "即将举行", "กำลังจะมาถึง") + "</small>" : "") +
+              (active ? "<small>" + statusText(entry) + "</small>" : "") +
               titleOf(entry) +
               '</span><span class="cal-action">' +
               actionText(entry) +
@@ -542,18 +564,22 @@ ${readerStyle(READER_CSS)}</style>
   let boundaryTimer;
   function scheduleBoundary() {
     clearTimeout(boundaryTimer);
-    const ends = feed.events
-      .filter((e) => !past(e))
-      .map((e) => e.liveUntil || e.end)
-      .filter(Number.isFinite);
-    if (!ends.length) return;
-    const at = Math.min(...ends);
+    const now = Date.now();
+    const times = [];
+    for (const e of feed.events) {
+      if (past(e)) continue;
+      if (!live(e) && Number.isFinite(e.at) && e.at > now) times.push(e.at);
+      const end = e.liveUntil ? e.liveUntil + 1 : e.end;
+      if (Number.isFinite(end)) times.push(end);
+    }
+    if (!times.length) return;
+    const at = Math.min(...times);
     boundaryTimer = setTimeout(
       () => {
-        if (Date.now() > at) sync(feed);
+        if (Date.now() >= at) sync(feed);
         else scheduleBoundary();
       },
-      Math.min(2147483647, Math.max(5, at - Date.now() + 5)),
+      Math.min(2147483647, Math.max(5, at - now + 5)),
     );
   }
   document.addEventListener("visibilitychange", () => {
@@ -591,12 +617,11 @@ ${readerStyle(READER_CSS)}</style>
   function listRow(entry, i) {
     const article = entry.kind === "article";
     const subject = article ? groupFor(entry.id) || entry : entry;
-    const read = article || !!forEvent(entry);
     return (
       '<div class="lb-unit"><button class="lb-row" ' +
       trig(entry) +
       ' data-kind="' +
-      (article ? "article" : read ? "reading" : past(entry) ? "past" : "upcoming") +
+      (article ? "article" : phaseOf(entry)) +
       '"><time class="lb-date">' +
       dateParts(subject, "lb-day") +
       '</time><span class="lb-subject"><span class="lb-h">' +
@@ -610,12 +635,14 @@ ${readerStyle(READER_CSS)}</style>
   }
   function eventList() {
     const rows = orderedEvents(),
-      ahead = rows.filter((e) => !past(e)),
+      ongoing = rows.filter(live),
+      ahead = rows.filter((e) => !past(e) && !live(e)),
       previous = rows.filter(past);
-    const list = (arr, label) =>
+    const groups = Number(ongoing.length > 0) + Number(ahead.length > 0) + Number(previous.length > 0);
+    const list = (arr, label, alwaysLabel = false) =>
       arr.length
         ? '<div class="lb-event-list">' +
-          (ahead.length && previous.length ? '<div class="lb-type">' + label + "</div>" : "") +
+          (groups > 1 || alwaysLabel ? '<div class="lb-type">' + label + "</div>" : "") +
           arr.map(listRow).join("") +
           "</div>"
         : "";
@@ -624,7 +651,9 @@ ${readerStyle(READER_CSS)}</style>
       navLabel(),
       indexItems(dates),
       rows.length,
-      list(ahead, tr("Upcoming", "即将举行", "กำลังจะมาถึง")) + list(previous, tr("Past", "往期活动", "ที่ผ่านมา")),
+      list(ongoing, tr("Live now", "正在进行", "กำลังดำเนินการ"), true) +
+        list(ahead, tr("Upcoming", "即将举行", "กำลังจะมาถึง")) +
+        list(previous, tr("Past", "往期活动", "ที่ผ่านมา")),
     );
   }
   function articleList() {
@@ -641,14 +670,12 @@ ${readerStyle(READER_CSS)}</style>
     return day(e) + " · " + formatDate(e, options) + (e.end > e.at ? " – " + formatDate(e, options, e.end) : "");
   }
   function eventDetail(e) {
+    const signupLabel = live(e) ? tr("Participate", "参与活动", "เข้าร่วม") : tr("Register", "参加活动", "ลงทะเบียน");
     const signup =
-      e.canAttend && !past(e) && port
-        ? '<button type="button" id="lb-signup">' + tr("Register", "参加活动", "ลงทะเบียน") + arrow + "</button>"
-        : "";
-    const done = past(e);
+      e.canAttend && !past(e) && port ? '<button type="button" id="lb-signup">' + signupLabel + arrow + "</button>" : "";
     return sectionHeader(
       '<div class="lb-invite"><span class="lb-date">' +
-        (done ? tr("Past event", "已结束", "กิจกรรมที่ผ่านมา") : eventLabel()) +
+        statusText(e) +
         '</span><span class="lb-seal" aria-hidden="true">' +
         ornament() +
         '</span></div><h2 class="lb-title">' +
@@ -726,12 +753,23 @@ ${readerStyle(READER_CSS)}</style>
         (s, i) => '<button data-chapter="' + i + '">' + String(i + 1).padStart(2, "0") + " " + esc(s.title || String(i + 1)) + "</button>",
       )
       .join("");
+    const hostEvent = groupFor(item.id);
+    const siblings = hostEvent ? eventArticles(hostEvent).filter((x) => !sameEdition(x, item)) : [];
+    const more = siblings.length
+      ? '<div class="lb-siblings"><div class="lb-chap-head">' +
+        tr("More from this event", "本场其他文章", "บทความอื่นจากกิจกรรมนี้") +
+        "</div>" +
+        siblings
+          .map((s) => '<button type="button" class="lb-sibling" ' + trig(s) + "><span>" + titleOf(s) + "</span>" + arrow + "</button>")
+          .join("") +
+        "</div>"
+      : "";
     const art = ornament();
     return sectionHeader(
       '<div class="lb-front"><div><span class="lb-type">' +
         unitLabel() +
         " · " +
-        day(groupFor(item.id) || item) +
+        day(hostEvent || item) +
         '</span><h2 class="lb-title" lang="' +
         esc(docLang) +
         '">' +
@@ -760,6 +798,7 @@ ${readerStyle(READER_CSS)}</style>
         esc(docLang) +
         '">' +
         text +
+        more +
         "</div></div>",
     );
   }
@@ -1139,6 +1178,10 @@ ${readerStyle(READER_CSS)}</style>
         for (const item of $$("button[data-open]", row)) {
           item.dataset.open = entry.id;
           item.type = "button";
+          if (key === "events") item.dataset.state = phaseOf(entry);
+        }
+        for (const status of $$("[data-status]", row)) {
+          status.textContent = entry.kind === "article" ? unitLabel() : statusText(entry);
         }
         for (const item of $$("[data-action]", row)) {
           item.textContent = actionText(entry);

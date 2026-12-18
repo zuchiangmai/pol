@@ -82,6 +82,7 @@ function mountReader(html: string) {
     clearTimeout,
     URL,
     Blob,
+    Date,
   });
   win.dispatchEvent(Object.assign(new Event("message"), { source: parent, ports: [port], data: "garden:portfolio:v1" }));
   expect(onmessage).toHaveBeenCalledWith("subscribe");
@@ -289,4 +290,92 @@ test.each([
   expect(document.documentElement.lang).toBe(locale);
   expect(document.querySelector("[data-i]")?.textContent).toBe(caption);
   expect(document.querySelectorAll(".loc-trigger")).toHaveLength(1);
+});
+
+test("events advance automatically from upcoming to live to past across timers and switch across multiple manuscripts", async () => {
+  vi.useFakeTimers();
+  const base = Date.UTC(2026, 5, 1, 10, 0, 0);
+  vi.setSystemTime(base);
+  try {
+    const { document, click, send, publish, onmessage } = mountReader(
+      '<header><button data-garden-portfolio="events" hidden></button><span data-locale></span></header><main data-garden-portfolio="events" hidden><template><button data-open><span data-status></span><strong data-title></strong><span data-action></span></button></template><div data-output></div></main>',
+    );
+    const dialog = document.querySelector("dialog");
+    expect(document.querySelector("main")?.hidden).toBe(true);
+    const start = base + 60_000;
+    const end = base + 120_000;
+    const talk = { id: "event/talk", title: "Live Salon", at: start, end, zone: "UTC", canAttend: true, articles: [] as unknown[] };
+    const later = {
+      id: "event/later",
+      title: "Next Week",
+      at: base + 86_400_000,
+      end: base + 90_000_000,
+      zone: "UTC",
+      canAttend: true,
+      articles: [] as unknown[],
+    };
+    publish([later, talk]);
+    const row = () => document.querySelector<HTMLButtonElement>('main [data-open="event/talk"]');
+    expect(row()?.dataset.state).toBe("upcoming");
+    expect(row()?.querySelector("[data-status]")?.textContent).toBe("即将举行");
+    expect(row()?.querySelector("[data-action]")?.textContent).toBe("活动详情");
+    click('main [data-open="event/talk"]');
+    expect(dialog?.dataset.page).toBe("event");
+    expect(document.querySelector("#reading .lb-invite .lb-date")?.textContent).toBe("即将举行");
+    expect(document.querySelector("#lb-signup")?.textContent).toContain("参加活动");
+
+    vi.advanceTimersByTime(60_010);
+    expect(row()?.dataset.state).toBe("live");
+    expect(row()?.querySelector("[data-status]")?.textContent).toBe("正在进行");
+    expect(row()?.querySelector("[data-action]")?.textContent).toBe("正在进行");
+    expect(document.querySelector("#reading .lb-invite .lb-date")?.textContent).toBe("正在进行");
+    expect(document.querySelector("#lb-signup")?.textContent).toContain("参与活动");
+    click("#reading .lb-close");
+    click('header [data-view="events"]');
+    expect(document.querySelectorAll("#reading .lb-event-list")).toHaveLength(2);
+    expect(document.querySelector("#reading .lb-type")?.textContent).toBe("正在进行");
+    click('#reading [data-open="event/talk"]');
+
+    vi.advanceTimersByTime(60_010);
+    expect(row()?.dataset.state).toBe("past");
+    expect(row()?.querySelector("[data-status]")?.textContent).toBe("已结束");
+    expect(row()?.querySelector("[data-action]")?.textContent).toBe("活动详情");
+    expect(document.querySelector("#reading .lb-invite .lb-date")?.textContent).toBe("已结束");
+    expect(document.querySelector("#lb-signup")).toBeNull();
+
+    const firstEn = { id: "article/first?article=", kind: "article", title: "Part One", at: end + 10 };
+    const firstZh = { id: "article/first?article=zh-Hans", kind: "article", lang: "zh-Hans", title: "上篇", at: end + 10 };
+    const secondZh = { id: "article/second?article=zh-Hans", kind: "article", lang: "zh-Hans", title: "下篇", at: end + 20 };
+    publish([later, { ...talk, articles: [firstEn, firstZh, secondZh] }]);
+    expect(row()?.dataset.state).toBe("reading");
+    expect(row()?.querySelector("[data-action]")?.textContent).toBe("读文章");
+    expect(dialog?.dataset.page).toBe("article");
+    expect(onmessage).toHaveBeenLastCalledWith({ type: "read", id: 1, ref: secondZh.id });
+    send({
+      type: "content",
+      id: 1,
+      value: {
+        kind: "article",
+        article: { title: "下篇", sections: [{ title: "一", paragraphs: [{ kind: "text", text: "正文二" }] }] },
+      },
+    });
+    await vi.waitFor(() => expect(document.querySelector("#reading .lb-sibling")?.textContent).toContain("上篇"));
+    expect(document.querySelector("#reading a")).toBeNull();
+    click('#reading .lb-sibling[data-open="article/first?article=zh-Hans"]');
+    expect(onmessage).toHaveBeenLastCalledWith({ type: "read", id: 2, ref: firstZh.id });
+
+    publish([later, { ...talk, articles: [secondZh] }]);
+    expect(dialog?.open).toBe(false);
+    expect(row()?.dataset.state).toBe("reading");
+    click('main [data-open="event/talk"]');
+    expect(dialog?.dataset.page).toBe("article");
+    expect(onmessage).toHaveBeenLastCalledWith({ type: "read", id: 3, ref: secondZh.id });
+
+    publish([later, { ...talk, articles: [] }]);
+    expect(dialog?.open).toBe(false);
+    expect(row()?.dataset.state).toBe("past");
+    expect(row()?.querySelector("[data-action]")?.textContent).toBe("活动详情");
+  } finally {
+    vi.useRealTimers();
+  }
 });
