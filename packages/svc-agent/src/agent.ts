@@ -7,6 +7,7 @@ import type { Services, Storage } from "@pol/host";
 import type {} from "@pol/host/quota";
 import {
   type AiBudget,
+  type AiSlot,
   asArray,
   asObject,
   bearerProber,
@@ -319,6 +320,7 @@ export interface AgentProviderOptions {
   readonly searchWeb?: SearchWebFn;
   readonly onJobClosed?: (jobId: string) => void;
   readonly onStudyError?: () => void;
+  readonly resolveContextWindow?: (slot: AiSlot) => number | undefined;
   readonly is: (asker: string | undefined, who: Who) => boolean;
   readonly storeKey?: KeyStore;
   readonly probe?: () => Promise<void>;
@@ -417,6 +419,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     ...(opts.readWebPage ? { readWebPage: opts.readWebPage } : {}),
     ...(opts.searchWeb ? { searchWeb: opts.searchWeb } : {}),
     ...(opts.onJobClosed ? { onJobClosed: opts.onJobClosed } : {}),
+    ...(opts.resolveContextWindow ? { resolveContextWindow: opts.resolveContextWindow } : {}),
     ...(opts.now ? { now: opts.now } : {}),
   });
 
@@ -594,7 +597,8 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(job.bot !== undefined ? { unread: botHead?.unread ?? 0 } : {}),
           ...(job.error !== undefined ? { error: job.error } : {}),
           ...(job.pending &&
-          (job.pending.tool !== "personal_memory" || (ctx.holder === undefined && ctx.cap === undefined && asker === job.owner))
+          ((job.pending.tool !== "personal_memory" && job.pending.tool !== "remember" && job.pending.tool !== "scratchpad") ||
+            (ctx.holder === undefined && ctx.cap === undefined && asker === job.owner))
             ? {
                 pending: {
                   callId: job.pending.callId,

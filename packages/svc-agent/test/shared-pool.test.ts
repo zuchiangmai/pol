@@ -300,7 +300,7 @@ test("default pool config supports 1000 warm sessions, reuses the live VM across
       provider: "Mock",
       model: "mock-pool",
       async chat(req) {
-        const last = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+        const last = ([...req.messages].reverse().find((m) => m.role === "user")?.content ?? "").split("\n\n")[0] ?? "";
         if (req.messages.at(-1)?.role === "user")
           return {
             model: "mock-pool",

@@ -136,10 +136,10 @@ function memoryChat(root = workspace()) {
   let call = 0;
   let next: Record<string, string> | undefined;
   const h = mount(root, () => {
-    if (!next) return {};
+    if (!next) return { text: "Done." };
     const fn = { name: "personal_memory", arguments: JSON.stringify(next) };
     next = undefined;
-    return { calls: [{ id: `request-${++call}`, type: "function", function: fn }] };
+    return { text: "", calls: [{ id: `request-${++call}`, type: "function", function: fn }] };
   });
   const send = async (ask: string, input: Record<string, string>, ctx = owner) => {
     next = input;

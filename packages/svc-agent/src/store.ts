@@ -19,6 +19,7 @@ import { type BotSkill, readBotSkill, skillCard } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
 import { AgentHandoffs } from "./handoffs.ts";
 import { ManuscriptStore } from "./manuscript-store.ts";
+import { MemoryRevisionStore, TurnEnvelopeStore } from "./memory-revisions.ts";
 import {
   allocateSkillSlug,
   deterministicMemoryId,
@@ -37,6 +38,7 @@ import { removeAgentJobs } from "./reset-agent-history.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { RosterStore } from "./roster.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
+import { ScratchpadStore } from "./scratchpad.ts";
 import { StudyStore } from "./study.ts";
 
 export interface PendingApproval {
@@ -1278,6 +1280,9 @@ export class AgentStore {
   readonly studies: StudyStore;
   readonly observations: ObservationStore;
   readonly reflections: ReflectionQueue;
+  readonly scratchpad: ScratchpadStore;
+  readonly memoryRevisions: MemoryRevisionStore;
+  readonly turnEnvelopes: TurnEnvelopeStore;
   private readonly db: DatabaseSync;
   private readonly getByClientStmt: StatementSync;
   private readonly getClientReqStmt: StatementSync;
@@ -1387,6 +1392,10 @@ export class AgentStore {
     this.studies = new StudyStore(this.db, this);
     this.observations = new ObservationStore(this.db, this);
     this.reflections = new ReflectionQueue(this.db, this);
+    this.scratchpad = new ScratchpadStore(this.db);
+    this.memoryRevisions = new MemoryRevisionStore(this.db);
+    this.turnEnvelopes = new TurnEnvelopeStore(this.db);
+    this.turnEnvelopes.attachJobCleanupTrigger();
     this.saveCkptStateStmt = this.db.prepare(
       this.workspaceReferences
         ? "insert or replace into agent_checkpoint_states (job_id, seq, snapshot_v2_json) values (?, ?, ?)"
