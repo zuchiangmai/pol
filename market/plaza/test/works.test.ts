@@ -21,7 +21,7 @@ const photo = (key: string, at: number, attrs: Record<string, unknown> = {}) => 
   body: { title: key, event, kind: "image", file: { cid: key, type: "image/jpeg", size: 80 }, w: 350, h: 210, ...attrs },
 });
 
-function open(shared: boolean) {
+function open(shared: boolean, extraResidents: readonly string[] = []) {
   const device = start(
     {
       grants: plaza.grants,
@@ -30,7 +30,7 @@ function open(shared: boolean) {
         plaza.apply(ctx as never);
       },
     },
-    { city, me: host, residents: [host, owner], roles: ["coordinator"], now, offline: true, hangHost: true },
+    { city, me: host, residents: [host, owner, ...extraResidents], roles: ["coordinator"], now, offline: true, hangHost: true },
   );
   const model = device.model<PlazaModel>("plaza");
   const read = vi.spyOn(device.ctx.files, "read");
@@ -315,3 +315,110 @@ test("a hidden work ID cannot select a visible work with a matching short code",
   expect(result).toMatchObject({ ok: false, error: { code: "not_found" } });
   expect(device.records("plaza/show")).toHaveLength(0);
 });
+
+test.each([false, true])(
+  "materials reconnected after their original event became a Season appear in works and show, Archive mounted = %s",
+  async (shared) => {
+    const bystander = "did:zu:bystander";
+    const { device, commands } = open(shared, [bystander]);
+    const seasonRef = `${host}~ethcm`;
+    const ceremonyRef = `${host}~ceremony`;
+    const deckRef = `${owner}~season-deck`;
+    device.seed(host, {
+      type: "ev/event",
+      key: "ethcm",
+      to: city,
+      at: now - 200,
+      body: { title: "ETHChiangMai", start: now - 180, end: now - 120, place: "Hall", about: "" },
+    });
+    device.seed(owner, photo("season-shot", now - 150, { event: seasonRef }));
+    device.seed(owner, {
+      type: "arc/deck",
+      key: "season-deck",
+      to: city,
+      at: now - 140,
+      body: {
+        event: seasonRef,
+        title: "Opening Slides",
+        pages: 2,
+        files: [{ cid: "season-slides", type: "application/pdf", size: 32 }],
+      },
+    });
+    device.seed(owner, {
+      type: "arc/article",
+      key: "season-article",
+      to: city,
+      at: now - 130,
+      body: { deck: deckRef, lang: "en", file: "season-article-file", size: 42 },
+    });
+    device.seed(host, {
+      type: "ev/edit",
+      key: seasonRef,
+      to: city,
+      at: now - 100,
+      body: { title: "ETHChiangMai", start: now - 180, end: now - 120, place: "", about: "", kind: "season" },
+    });
+    device.seed(host, {
+      type: "ev/event",
+      key: "ceremony",
+      to: city,
+      at: now - 90,
+      body: { title: "Opening Ceremony", start: now - 85, end: now - 75, place: "Main Hall", about: "" },
+    });
+    device.seed(host, {
+      type: "arc/connect",
+      key: "reconnect-photo",
+      to: city,
+      at: now - 50,
+      body: { chan: ceremonyRef, to: `${owner}~season-shot` },
+    });
+    device.seed(host, {
+      type: "arc/connect",
+      key: "reconnect-deck",
+      to: city,
+      at: now - 49,
+      body: { chan: ceremonyRef, to: deckRef },
+    });
+    device.seed(host, {
+      type: "ev/event",
+      key: "secret",
+      to: city,
+      at: now - 95,
+      body: { title: "Secret", start: now - 80, end: now - 70, place: "Room", about: "", scope: "link" },
+    });
+    device.seed(owner, photo("unknown-shot", now - 60, { event: `${host}~unknown` }));
+    device.seed(owner, photo("secret-shot", now - 59, { event: `${host}~secret` }));
+    device.seed(owner, {
+      type: "arc/item",
+      key: "opening-note",
+      to: city,
+      at: now - 45,
+      body: { kind: "text", title: "Opening notes", text: "Notes", event },
+    });
+    device.seed(bystander, {
+      type: "arc/connect",
+      key: "leak-unknown",
+      to: city,
+      at: now - 40,
+      body: { chan: event, to: `${owner}~unknown-shot` },
+    });
+    device.seed(bystander, {
+      type: "arc/connect",
+      key: "leak-secret",
+      to: city,
+      at: now - 39,
+      body: { chan: event, to: `${owner}~secret-shot` },
+    });
+    await device.settle();
+
+    const page = await unwrapOutcome(commands.works.run({ lang: "en", sort: "latest" }));
+    expect(page.items.map((w) => [w.id, w.kind, w.eventId])).toEqual([
+      [deckRef, "article", ceremonyRef],
+      [`${owner}~season-shot`, "photo", ceremonyRef],
+    ]);
+    const shownCeremony = await unwrapOutcome(commands.show.run({ id: ceremonyRef }));
+    expect(shownCeremony.event?.realPhotos).toBe(1);
+    const shownOpening = await unwrapOutcome(commands.show.run({ id: event }));
+    expect(shownOpening.event?.realPhotos).toBe(0);
+  },
+);

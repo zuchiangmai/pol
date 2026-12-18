@@ -48,6 +48,7 @@ import {
   type SpacePlacesBody,
   type SpaceReviewBody,
   SpaceReviews,
+  seasonRefsOf,
   Trash,
   type TrashBody,
   type Unit,
@@ -67,6 +68,7 @@ interface EventsSlice {
     verifiedHostSince?: ReadonlyMap<string, number>,
   ) => Folded;
   readonly calendar: (city: CityView, verifiedHostSince?: ReadonlyMap<string, number>) => readonly Happening[];
+  readonly seasonRefs: (city: CityView) => ReadonlySet<string>;
   readonly unchecked: (city: CityView) => ReadonlyMap<string, ReadonlySet<string>>;
   readonly spaces: (city: CityView, verifiedHostSince?: ReadonlyMap<string, number>) => FoldedSpaces;
   readonly allowVisitors: (city: CityView) => boolean;
@@ -330,6 +332,7 @@ export function eventsUnit(city: string): Unit<Paths<EventsEntry>, EventsSlice> 
         hereEvent: (eventRef) => v02.here(eventRef),
         spacePlaces,
         calendar: (view, verifiedHostSince) => calendarOf(view, r, verifiedHostSince ? { verifiedHostSince } : undefined),
+        seasonRefs: (view) => seasonRefsOf(view, r),
         unchecked: (view) => uncheckedOf(view, r),
         fold: (view, proofs, verifiedHostSince) =>
           fold(view, {

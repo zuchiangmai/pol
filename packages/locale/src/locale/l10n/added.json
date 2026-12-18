@@ -2091,6 +2091,9 @@
       "s": "A Season can’t be put into another Season."
     },
     {
+      "s": "This event already has Archive materials. Create a new Season and add this event to it."
+    },
+    {
       "s": "This Season can’t be found."
     },
     {

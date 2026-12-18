@@ -12,6 +12,7 @@ import {
   compareCid,
   type DomainCalendarSnap,
   EMPTY_PATHS,
+  type EventConnectionCandidate,
   entriesOf,
   type FileMaterial,
   FileMaterials,
@@ -38,10 +39,12 @@ import {
   type RecordType,
   record,
   ref,
+  resolveEffectiveEventRef,
   retractPath,
   type SitePage,
   type Source,
   s,
+  seasonRefsFromHeld,
   type Take,
   Takes,
   type Unit,
@@ -223,6 +226,7 @@ export function projectDomainArchive(arc: ArchiveDomainSnap, city: CityView, lin
   }
 
   const eventRefOfBlock = (b: ArchiveDomainSnap["blocks"] extends ReadonlyMap<string, infer B> ? B : never): string | undefined => {
+    if (b.missingEvent) return undefined;
     if (b.event) {
       const direct = eventRefByChanId.get(b.event);
       if (direct !== undefined) return direct;
@@ -491,24 +495,30 @@ function withCalendarV02(v02: V02Archive, sharedCalendar?: DomainCalendarSnap): 
   };
 }
 
-function connectedEventsMap(connects: readonly Item<PlazaConnect>[], v02: V02Archive): Map<string, string> {
-  const active = new Map<string, { readonly chan: string; readonly to: string; readonly at: number }>();
+interface EventAttributionContext {
+  readonly connectedEvents: ReadonlyMap<string, readonly EventConnectionCandidate[]>;
+  readonly validEvents: ReadonlySet<string>;
+  readonly seasonRefs: ReadonlySet<string>;
+}
+
+function connectedEventCandidatesMap(connects: readonly Item<PlazaConnect>[], v02: V02Archive): Map<string, EventConnectionCandidate[]> {
+  const active = new Map<string, { readonly chan: string; readonly to: string; readonly by: string; readonly at: number }>();
   const chronological = [...connects].sort((a, b) => a.at - b.at || (ref(a.by, a.key) < ref(b.by, b.key) ? -1 : 1));
   for (const c of chronological) {
     const chan = v02.here(c.body.chan);
     const to = v02.here(c.body.to);
     const k = `${chan}|${to}`;
     if (c.body.off === true) active.delete(k);
-    else active.set(k, { chan, to, at: c.at });
+    else active.set(k, { chan, to, by: v02.links.did(c.by), at: c.at });
   }
-  const byTarget = new Map<string, { readonly chan: string; readonly at: number }>();
+  const byTarget = new Map<string, EventConnectionCandidate[]>();
   for (const conn of active.values()) {
-    const had = byTarget.get(conn.to);
-    if (!had || conn.at >= had.at) byTarget.set(conn.to, { chan: conn.chan, at: conn.at });
+    const cand: EventConnectionCandidate = { chan: conn.chan, by: conn.by, at: conn.at };
+    const list = byTarget.get(conn.to);
+    if (list) list.push(cand);
+    else byTarget.set(conn.to, [cand]);
   }
-  const out = new Map<string, string>();
-  for (const [to, { chan }] of byTarget) out.set(to, chan);
-  return out;
+  return byTarget;
 }
 
 function newestEditsMap(edits: readonly Item<PlazaArcEdit>[], v02: V02Archive): Map<string, Item<PlazaArcEdit>> {
@@ -526,16 +536,27 @@ function filterVisibleArc<T extends { readonly event?: string | undefined; reado
   marks: readonly Item<{ readonly to: "open" | "hide" | "drop" | "mine" }>[],
   city: CityView,
   v02: V02Archive,
-  connectedEvents?: ReadonlyMap<string, string>,
+  attribution?: EventAttributionContext,
 ): Item<T>[] {
+  const coordinators = new Set(city.holders.coordinator);
   const mapped = merged.map((f): Item<T> => {
     const itemRef = ref(f.by, f.key);
     const was = f.body.event;
-    const event = was !== undefined ? v02.here(was) : connectedEvents?.get(itemRef);
+    const directEventRef = was !== undefined ? v02.here(was) : undefined;
+    const event = attribution
+      ? resolveEffectiveEventRef({
+          directEventRef,
+          itemBy: v02.links.did(f.by),
+          validEvents: attribution.validEvents,
+          seasonRefs: attribution.seasonRefs,
+          coordinators,
+          cityDid: city.did,
+          connections: attribution.connectedEvents.get(itemRef) ?? [],
+        }).eventRef
+      : directEventRef;
     return event === undefined || event === was ? f : { ...f, body: { ...f.body, event } };
   });
   const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
-  const coordinators = new Set(city.holders.coordinator);
   const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
   const authors = new Map(mapped.map((f) => [ref(f.by, f.key), f.by]));
   for (const mark of marks) {
@@ -549,13 +570,13 @@ function filesWithV02(
   held: readonly HeldRecord[],
   city: CityView,
   v02: V02Archive,
-  connectedEvents?: ReadonlyMap<string, string>,
+  attribution?: EventAttributionContext,
   edits?: ReadonlyMap<string, Item<PlazaArcEdit>>,
 ): Item<FileMaterial>[] {
   const real = parseHeld(held, FileMaterials, city.did);
   const hidden = parseHeld(held, Hidden, city.did);
   const marks = parseHeld(held, Marks, city.did);
-  return filterVisibleArc(v02.with(FileMaterials, real), hidden, marks, city, v02, connectedEvents).map((f) => {
+  return filterVisibleArc(v02.with(FileMaterials, real), hidden, marks, city, v02, attribution).map((f) => {
     const ed = edits?.get(ref(f.by, f.key));
     if (!ed || v02.links.did(ed.by) !== v02.links.did(f.by)) return f;
     const title = ed.body.title !== undefined && ed.body.title.trim() !== "" ? ed.body.title : f.body.title;
@@ -570,19 +591,19 @@ function decksWithV02(
   held: readonly HeldRecord[],
   city: CityView,
   v02: V02Archive,
-  connectedEvents?: ReadonlyMap<string, string>,
+  attribution?: EventAttributionContext,
 ): Item<DeckMaterial>[] {
   const real = parseHeld(held, DeckMaterials, city.did);
   const hidden = parseHeld(held, Hidden, city.did);
   const marks = parseHeld(held, Marks, city.did);
-  return filterVisibleArc(v02.with(DeckMaterials, real), hidden, marks, city, v02, connectedEvents);
+  return filterVisibleArc(v02.with(DeckMaterials, real), hidden, marks, city, v02, attribution);
 }
 
 function itemsWithConnectsAndEdits(
   held: readonly HeldRecord[],
   city: CityView,
   v02: V02Archive,
-  connectedEvents: ReadonlyMap<string, string>,
+  attribution: EventAttributionContext,
   edits: ReadonlyMap<string, Item<PlazaArcEdit>>,
   sharedCalendar?: DomainCalendarSnap,
 ): Item<Material>[] {
@@ -647,7 +668,16 @@ function itemsWithConnectsAndEdits(
     .filter((it) => !(it.key.startsWith("live-") && synthReportKeys.has(it.key)))
     .map((it) => {
       const itemRef = ref(it.by, it.key);
-      const connEvent = it.body.event === undefined ? connectedEvents.get(itemRef) : undefined;
+      const directEventRef = it.body.event !== undefined ? v02.here(it.body.event) : undefined;
+      const event = resolveEffectiveEventRef({
+        directEventRef,
+        itemBy: v02.links.did(it.by),
+        validEvents: attribution.validEvents,
+        seasonRefs: attribution.seasonRefs,
+        coordinators,
+        cityDid: city.did,
+        connections: attribution.connectedEvents.get(itemRef) ?? [],
+      }).eventRef;
       const ed = edits.get(itemRef);
       const sameAuthor = ed !== undefined && v02.links.did(ed.by) === v02.links.did(it.by);
       const title = sameAuthor && ed.body.title !== undefined && ed.body.title.trim() !== "" ? ed.body.title : it.body.title;
@@ -655,7 +685,6 @@ function itemsWithConnectsAndEdits(
       const about = sameAuthor && it.body.kind === "link" && ed.body.body !== undefined ? ed.body.body : it.body.about;
       const desc = sameAuthor && ed.body.desc !== undefined ? ed.body.desc : it.body.desc;
       const site = sameAuthor && ed.body.site !== undefined ? ed.body.site : it.body.site;
-      const event = it.body.event ?? connEvent;
       if (
         event === it.body.event &&
         title === it.body.title &&
@@ -683,12 +712,27 @@ function itemsWithConnectsAndEdits(
   return [...baseItems, ...reportItems];
 }
 
-function takesWithV02(held: readonly HeldRecord[], city: CityView, v02: V02Archive, connectedEvents?: ReadonlyMap<string, string>): Take[] {
+function takesWithV02(held: readonly HeldRecord[], city: CityView, v02: V02Archive, attribution?: EventAttributionContext): Take[] {
   const residents = new Set(city.residents);
+  const coordinators = new Set(city.holders.coordinator);
   const real = parseHeld(held, Takes, city.did).filter((t) => residents.has(v02.links.did(t.by)));
   return v02.with(Takes, real).map((t): Take => {
-    const rawEvent = t.body.event || connectedEvents?.get(`${t.by}~tape-${t.key}`) || "";
-    const event = rawEvent ? v02.here(rawEvent) : t.body.event;
+    const directEventRef = t.body.event ? v02.here(t.body.event) : undefined;
+    const connections = attribution
+      ? [...(attribution.connectedEvents.get(`${t.by}~tape-${t.key}`) ?? []), ...(attribution.connectedEvents.get(ref(t.by, t.key)) ?? [])]
+      : [];
+    const resolved = attribution
+      ? resolveEffectiveEventRef({
+          directEventRef,
+          itemBy: v02.links.did(t.by),
+          validEvents: attribution.validEvents,
+          seasonRefs: attribution.seasonRefs,
+          coordinators,
+          cityDid: city.did,
+          connections,
+        }).eventRef
+      : directEventRef;
+    const event = resolved ?? t.body.event;
     return event === t.body.event ? t : { ...t, body: { ...t.body, event } };
   });
 }
@@ -842,6 +886,15 @@ export function plazaUnit(
       const rawCityName = cityRec?.body?.name;
       const cityName = typeof rawCityName === "string" && rawCityName.trim() !== "" ? rawCityName.trim() : undefined;
 
+      const attributionFor = (view: CityView, mergedV02: V02Archive, sharedCalendar?: DomainCalendarSnap): EventAttributionContext => {
+        const cal = sharedCalendar ? sharedCalendar.happenings : includeEvents ? calendarFromHeld(all, view, mergedV02) : [];
+        return {
+          connectedEvents: connectedEventCandidatesMap(connects, mergedV02),
+          validEvents: new Set(cal.map((e) => e.ref)),
+          seasonRefs: sharedCalendar?.seasonRefs ?? (includeEvents ? seasonRefsFromHeld(all, view, mergedV02) : new Set()),
+        };
+      };
+
       return {
         cityName,
         works: (view, calendar, files, decks) => {
@@ -862,7 +915,7 @@ export function plazaUnit(
             all,
             view,
             mergedV02,
-            connectedEventsMap(connects, mergedV02),
+            attributionFor(view, mergedV02, sharedCalendar),
             newestEditsMap(arcEdits, mergedV02),
             sharedCalendar,
           );
@@ -870,17 +923,17 @@ export function plazaUnit(
         files: (view, sharedCalendar) => {
           if (!includeArchive) return [];
           const mergedV02 = withCalendarV02(v02, sharedCalendar);
-          return filesWithV02(all, view, mergedV02, connectedEventsMap(connects, mergedV02), newestEditsMap(arcEdits, mergedV02));
+          return filesWithV02(all, view, mergedV02, attributionFor(view, mergedV02, sharedCalendar), newestEditsMap(arcEdits, mergedV02));
         },
         decks: (view, sharedCalendar) => {
           if (!includeArchive) return [];
           const mergedV02 = withCalendarV02(v02, sharedCalendar);
-          return decksWithV02(all, view, mergedV02, connectedEventsMap(connects, mergedV02));
+          return decksWithV02(all, view, mergedV02, attributionFor(view, mergedV02, sharedCalendar));
         },
         takes: (view, sharedCalendar) => {
           if (!includeArchive) return [];
           const mergedV02 = withCalendarV02(v02, sharedCalendar);
-          return takesWithV02(all, view, mergedV02, connectedEventsMap(connects, mergedV02));
+          return takesWithV02(all, view, mergedV02, attributionFor(view, mergedV02, sharedCalendar));
         },
         shows,
         cards,

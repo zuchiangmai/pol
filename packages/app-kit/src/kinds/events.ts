@@ -989,6 +989,7 @@ export function uncheckedOf(city: CityView, r: EventRecords): ReadonlyMap<string
 export interface DomainCalendarSnap {
   readonly ready: boolean;
   readonly happenings: readonly Happening[];
+  readonly seasonRefs?: ReadonlySet<string>;
   readonly unchecked?: ReadonlyMap<string, ReadonlySet<string>>;
   readonly places?: readonly Item<SpacePlacesBody>[];
   readonly hereEvent?: (ref: string) => string;
@@ -1024,6 +1025,46 @@ export function calendarFromHeld(
   options?: { readonly keepBinned?: boolean },
 ): Happening[] {
   return calendarOf(city, eventRecordsOf(held, city.did, v02), options);
+}
+
+export function seasonRefsOf(
+  city: CityView,
+  r: Pick<EventRecords, "v02" | "events" | "edits" | "hosts" | "trash" | "accounts">,
+): Set<string> {
+  const mayReview = reviewersOf(city);
+  const bin = binnedOf(r.trash, mayReview);
+  const linked = linkedSourceAccounts(city, r.accounts ?? NONE, r.v02.links);
+  const hostsBy = byKey(r.hosts);
+  const editsBy = byKey(r.edits);
+  const out = new Set<string>();
+  for (const event of r.events) {
+    const id = ref(event.by, event.key);
+    const archived = event.archived === true;
+    if (archived && event.listed !== true) continue;
+    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, mayReview, linked, city.did, city.seatDids);
+    const { body } = archived ? { body: event.body } : bodyOf(event, editsBy.get(id) ?? NONE, turns, city);
+    if (body.state === "removed" || bin.get(id) || body.kind !== "season") continue;
+    out.add(id);
+    out.add(r.v02.here(id));
+  }
+  return out;
+}
+
+export function seasonRefsFromHeld(
+  held: readonly HeldRecord[],
+  city: CityView,
+  v02: V02Archive = v02FromHeld(held, city.did),
+): Set<string> {
+  const byType = heldByType(held);
+  const of = <T>(kind: RecordType<T>): Item<T>[] => parseHeld(byType.get(kind.type) ?? NONE, kind, city.did);
+  return seasonRefsOf(city, {
+    v02,
+    events: v02.with(Events, of(Events)),
+    edits: of(Edits),
+    hosts: v02.with(HostLists, of(HostLists)),
+    trash: v02.with(Trash, of(Trash)),
+    accounts: of(SourceAccounts),
+  });
 }
 
 /**

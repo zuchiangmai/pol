@@ -77,3 +77,129 @@ test("offline, a Season and the events put into it show at once and wait to reac
   expect(one(api, talk.id).season).toBe(season.id);
   expect(one(api, season.id).pending).toBe(false);
 });
+
+const SEASON_GUARD_ERROR = "This event already has Archive materials. Create a new Season and add this event to it.";
+
+test.each([
+  {
+    name: "arc/file",
+    seed: (eventId: string) => ({
+      type: "arc/file",
+      key: "shot",
+      to: CITY,
+      at: NOW - 500,
+      body: {
+        kind: "image",
+        title: "Opening photo",
+        event: eventId,
+        file: { cid: "photo-1", type: "image/jpeg", size: 120 },
+      },
+    }),
+  },
+  {
+    name: "arc/item",
+    seed: (eventId: string) => ({
+      type: "arc/item",
+      key: "note",
+      to: CITY,
+      at: NOW - 500,
+      body: { kind: "text", title: "Session notes", text: "Notes", event: eventId },
+    }),
+  },
+  {
+    name: "arc/deck",
+    seed: (eventId: string) => ({
+      type: "arc/deck",
+      key: "slides",
+      to: CITY,
+      at: NOW - 500,
+      body: {
+        title: "Deck",
+        pages: 3,
+        event: eventId,
+        files: [{ cid: "deck-1", type: "application/pdf", size: 200 }],
+      },
+    }),
+  },
+  {
+    name: "tape/take",
+    seed: (eventId: string) => ({
+      type: "tape/take",
+      key: "rec",
+      to: CITY,
+      at: NOW - 500,
+      body: { event: eventId, title: "Recording", start: NOW - 600, end: NOW - 500 },
+    }),
+  },
+  {
+    name: "active arc/connect",
+    seed: (eventId: string) => ({
+      type: "arc/connect",
+      key: "conn",
+      to: CITY,
+      at: NOW - 500,
+      body: { chan: eventId, to: `${HOST}~standalone` },
+    }),
+  },
+])("converting an event with $name into a Season is rejected and leaves the event unchanged", async ({ seed }) => {
+  const device = start(events, { me: COORD, roles: ["coordinator"], residents: [COORD, HOST], now: NOW });
+  const api = await modelOn(device);
+  device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 1_000, body: body("ETHChiangMai") });
+  const id = `${HOST}~k1`;
+  device.seed(HOST, seed(id));
+  await arrive(device);
+  await expect(api.edit(one(api, id), { kind: "season", place: "", space: "" })).rejects.toThrow(SEASON_GUARD_ERROR);
+  await arrive(device);
+  expect(one(api, id).kind).toBeUndefined();
+});
+
+test("converting an event whose only materials are private, dropped, or disconnected still succeeds", async () => {
+  const device = start(events, { me: COORD, roles: ["coordinator"], residents: [COORD, HOST], now: NOW });
+  const api = await modelOn(device);
+  device.seed(HOST, { type: "ev/event", key: "k2", to: CITY, at: NOW - 1_000, body: body("EmptyEvent") });
+  const id = `${HOST}~k2`;
+  device.seed(HOST, {
+    type: "arc/file",
+    key: "priv",
+    to: CITY,
+    at: NOW - 500,
+    body: {
+      kind: "image",
+      title: "Private photo",
+      event: id,
+      private: true,
+      file: { cid: "photo-priv", type: "image/jpeg", size: 80 },
+    },
+  });
+  device.seed(HOST, {
+    type: "arc/item",
+    key: "dropped",
+    to: CITY,
+    at: NOW - 450,
+    body: { kind: "text", title: "Dropped note", text: "Gone", event: id },
+  });
+  device.seed(HOST, {
+    type: "arc/mark",
+    key: `${HOST}~dropped`,
+    to: CITY,
+    at: NOW - 400,
+    body: { to: "drop" },
+  });
+  device.seed(HOST, {
+    type: "arc/connect",
+    key: "old-conn",
+    to: CITY,
+    at: NOW - 350,
+    body: { chan: id, to: `${HOST}~standalone` },
+  });
+  device.seed(HOST, {
+    type: "arc/connect",
+    key: "old-conn-off",
+    to: CITY,
+    at: NOW - 300,
+    body: { chan: id, to: `${HOST}~standalone`, off: true },
+  });
+  await arrive(device);
+  await api.edit(one(api, id), { kind: "season", place: "", space: "" });
+  expect(one(api, id).kind).toBe("season");
+});

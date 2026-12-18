@@ -31,7 +31,7 @@ import {
   resolveArchiveChannels,
 } from "./archive.ts";
 import type { CreatorCredits } from "./creator.ts";
-import { calendarFromHeld, coordinatorAt, type DomainCalendarSnap, type Happening, ref } from "./events.ts";
+import { calendarFromHeld, coordinatorAt, type DomainCalendarSnap, type Happening, ref, seasonRefsFromHeld } from "./events.ts";
 import { formatLiveReportSummary, LIVE_PACK_TYPE, type LiveReport, LiveReports, liveReportArchiveKey } from "./live.ts";
 import { cleanManuscript, type Manuscript } from "./manuscript.ts";
 import { recapBlockId } from "./recap.ts";
@@ -908,6 +908,49 @@ interface EventMeta {
 }
 
 /** Pure order-invariant fold unit over visible City Archive materials and the resident's own private Archive items. */
+export interface EventConnectionCandidate {
+  readonly chan: string;
+  readonly by: string;
+  readonly at: number;
+}
+
+function pickLatestEventConnection(list: readonly EventConnectionCandidate[]): EventConnectionCandidate | undefined {
+  let best: EventConnectionCandidate | undefined;
+  for (const c of list) {
+    if (!best || c.at > best.at || (c.at === best.at && c.chan < best.chan)) {
+      best = c;
+    }
+  }
+  return best;
+}
+
+export function resolveEffectiveEventRef(options: {
+  readonly directEventRef?: string | undefined;
+  readonly itemBy: string;
+  readonly validEvents: ReadonlySet<string>;
+  readonly seasonRefs: ReadonlySet<string>;
+  readonly coordinators: ReadonlySet<string>;
+  readonly cityDid: string;
+  readonly connections: readonly EventConnectionCandidate[];
+}): { readonly eventRef: string | undefined; readonly missingEvent: boolean } {
+  const { directEventRef, itemBy, validEvents, seasonRefs, coordinators, cityDid, connections } = options;
+  if (!directEventRef) {
+    const best = pickLatestEventConnection(connections.filter((c) => validEvents.has(c.chan)));
+    return { eventRef: best?.chan, missingEvent: false };
+  }
+  if (validEvents.has(directEventRef)) {
+    return { eventRef: directEventRef, missingEvent: false };
+  }
+  const authorized = connections.filter(
+    (c) => validEvents.has(c.chan) && (seasonRefs.has(directEventRef) || c.by === itemBy || c.by === cityDid || coordinators.has(c.by)),
+  );
+  const best = pickLatestEventConnection(authorized);
+  if (best) {
+    return { eventRef: best.chan, missingEvent: false };
+  }
+  return { eventRef: directEventRef, missingEvent: true };
+}
+
 export function archiveMaterialsUnit(
   city: string,
   key = "archive.materials",
@@ -1061,8 +1104,26 @@ export function archiveMaterialsUnit(
             return { authorDid: byDid };
           };
 
+          const coordinators = new Set(cityView.holders.coordinator);
+          const seasonRefs = sharedCalendar?.seasonRefs ?? seasonRefsFromHeld(all, cityView, mergedV02);
+          const validEventRefs = new Set(eventByRef.keys());
+          const eventConnsByTo = new Map<string, EventConnectionCandidate[]>();
+          for (const conn of activeConns) {
+            const toRef = mergedV02.here(conn.to);
+            const chanRef = mergedV02.here(conn.chan);
+            const cand: EventConnectionCandidate = {
+              chan: chanRef,
+              by: resolveCityDid(cityView, mergedV02.links.did(conn.by)),
+              at: conn.at,
+            };
+            const list = eventConnsByTo.get(toRef);
+            if (list) list.push(cand);
+            else eventConnsByTo.set(toRef, [cand]);
+          }
+
           const resolveContext = (
             itemRef: string,
+            itemBy: string,
             rawEvent?: string,
             ownTags?: readonly string[],
             extraItemRef?: string,
@@ -1081,9 +1142,21 @@ export function archiveMaterialsUnit(
             const connected = extraItemRef
               ? [...(placedChansByTo.get(itemRef) ?? []), ...(placedChansByTo.get(extraItemRef) ?? [])]
               : (placedChansByTo.get(itemRef) ?? []);
-            const connectedEventRefs = connected.filter((c) => eventByRef.has(c));
-            const primaryEvRef = directEvRef && eventByRef.has(directEvRef) ? directEvRef : (connectedEventRefs[0] ?? directEvRef);
-            const primaryEv = primaryEvRef ? eventByRef.get(primaryEvRef) : undefined;
+            const connections = extraItemRef
+              ? [...(eventConnsByTo.get(itemRef) ?? []), ...(eventConnsByTo.get(extraItemRef) ?? [])]
+              : (eventConnsByTo.get(itemRef) ?? []);
+            const resolved = resolveEffectiveEventRef({
+              directEventRef: directEvRef,
+              itemBy: resolveCityDid(cityView, mergedV02.links.did(itemBy)),
+              validEvents: validEventRefs,
+              seasonRefs,
+              coordinators,
+              cityDid: cityView.did,
+              connections,
+            });
+            const primaryEvRef = resolved.eventRef;
+            const primaryEv = !resolved.missingEvent && primaryEvRef ? eventByRef.get(primaryEvRef) : undefined;
+            const connectedEventRefs = resolved.missingEvent ? [] : connected.filter((c) => eventByRef.has(c));
             const inheritedTagLists: (readonly string[] | undefined)[] = [
               primaryEv?.tags,
               ...connectedEventRefs.map((r) => eventByRef.get(r)?.tags),
@@ -1139,7 +1212,6 @@ export function archiveMaterialsUnit(
           const calByRef = new Map(cal.map((ev) => [ev.ref, ev]));
           const residents = new Set(cityView.residents);
           const inOffice = new Set([...cityView.holders.curator, ...cityView.holders.coordinator]);
-          const coordinators = new Set(cityView.holders.coordinator);
           const editOf = (refs: readonly string[], owner: string, allowCoordinator: boolean): ItemEdit => {
             const list =
               refs.length === 1 ? (editsByRef.get(refs[0] ?? "") ?? []) : refs.flatMap((r) => editsByRef.get(r) ?? []).sort(byChrono);
@@ -1275,7 +1347,7 @@ export function archiveMaterialsUnit(
             const matchedTake = takeRef ? takesByRef.get(takeRef) : undefined;
             if (matchedTake) takesByItemId.set(itemId, matchedTake);
 
-            const ctxInfo = resolveContext(deckRef, deck.body.event ?? matchedTake?.body.event);
+            const ctxInfo = resolveContext(deckRef, deck.by, deck.body.event ?? matchedTake?.body.event);
 
             let authorizedSharer: { by?: string | undefined; who?: string | undefined } | undefined = deck.body.sharer;
             for (const sh of chronoSharers) {
@@ -1446,7 +1518,7 @@ export function archiveMaterialsUnit(
             const ed = editOf([itemRef], f.by, f.archived !== true);
             const title = (ed.title ?? f.body.title).trim();
             const about = (ed.body ?? f.body.about ?? "").trim();
-            const ctxInfo = resolveContext(itemRef, f.body.event, catalogTags(ed.catalog));
+            const ctxInfo = resolveContext(itemRef, f.by, f.body.event, catalogTags(ed.catalog));
             const isImg = f.body.kind === "image";
             const isVid = f.body.kind === "video";
             const cid = isImg || isVid ? f.body.file.cid : f.body.cover?.cid;
@@ -1498,7 +1570,7 @@ export function archiveMaterialsUnit(
             const itemId = `arc:${takeRef}`;
             takesByItemId.set(itemId, take);
 
-            const fallbackCtx = resolveContext(companionRef, take.body.event, companionItem?.body.tags, takeRef);
+            const fallbackCtx = resolveContext(companionRef, take.by, take.body.event, companionItem?.body.tags, takeRef);
             const wave = (take.body.parts ?? [])
               .map((p) => p.lv)
               .join("")
@@ -1542,7 +1614,7 @@ export function archiveMaterialsUnit(
             const defaultTitle = defaultVenueReelTitle(spaceName);
             const title = editOf([synthRef, reelRef], reel.by, true).title?.trim() ?? defaultTitle;
 
-            const ctxInfo = resolveContext(synthRef, undefined, ["Venue", "Recording"], reelRef);
+            const ctxInfo = resolveContext(synthRef, reel.by, undefined, ["Venue", "Recording"], reelRef);
             const orderedParts = [...reel.body.parts].sort((a, b) => a.n - b.n || a.t0 - b.t0);
             const partsDur = orderedParts.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);
             const durMs = partsDur > 0 ? partsDur : Math.max(0, reel.body.end - reel.body.start);
@@ -1611,7 +1683,7 @@ export function archiveMaterialsUnit(
             const title = (ed.title ?? rep.body.title).trim();
             const about = ed.body ?? rep.body.about;
             const fullText = formatLiveReportSummary({ ...rep.body, ...(about !== undefined ? { about } : {}) });
-            const ctxInfo = resolveContext(companionRef, evRef, companionItem?.body.tags);
+            const ctxInfo = resolveContext(companionRef, rep.by, evRef, companionItem?.body.tags);
             const auth = resolveAuthor(rep.by, companionRef, companionItem?.body.sharer);
 
             archiveMaterials.push({
@@ -1640,7 +1712,7 @@ export function archiveMaterialsUnit(
             if (publicCompanions.has(itemRef)) continue;
             const ed = editOf([itemRef], item.by, item.archived !== true);
             const title = (ed.title ?? item.body.title).trim();
-            const ctxInfo = resolveContext(itemRef, item.body.event, [...(item.body.tags ?? []), ...catalogTags(ed.catalog)]);
+            const ctxInfo = resolveContext(itemRef, item.by, item.body.event, [...(item.body.tags ?? []), ...catalogTags(ed.catalog)]);
             const auth = {
               ...resolveAuthor(item.by, itemRef, item.body.sharer),
               ...identity(item, Materials.type, "archive", item.body, ed.catalog),
@@ -1708,7 +1780,7 @@ export function archiveMaterialsUnit(
               const ed = editOf([itemRef], f.by, false);
               const title = (ed.title ?? f.body.title).trim();
               const about = (ed.body ?? f.body.about ?? "").trim();
-              const ctxInfo = resolveContext(itemRef, f.body.event);
+              const ctxInfo = resolveContext(itemRef, f.by, f.body.event);
               const isImg = f.body.kind === "image";
               const isVid = f.body.kind === "video";
               const cid = isImg || isVid ? f.body.file.cid : f.body.cover?.cid;
@@ -1746,7 +1818,7 @@ export function archiveMaterialsUnit(
               const ed = editOf([itemRef], item.by, false);
               const title = (ed.title ?? item.body.title).trim();
               const fullText = (ed.body ?? item.body.text ?? item.body.about ?? "").trim();
-              const ctxInfo = resolveContext(itemRef, item.body.event, item.body.tags);
+              const ctxInfo = resolveContext(itemRef, item.by, item.body.event, item.body.tags);
               ownPrivateMaterials.push({
                 id: `priv:${itemRef}`,
                 ref: itemRef,

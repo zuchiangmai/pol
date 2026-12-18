@@ -47,6 +47,7 @@ import {
   SelfCheckins,
   type SpaceItemBody,
   SpaceItems,
+  seasonRefsOf,
   type Take,
   Takes,
   Trash,
@@ -106,6 +107,7 @@ export interface ArchiveSlice {
   readonly postNotes: readonly PostNoteItem[];
   readonly v02: V02Archive;
   readonly calendar: (city: CityView) => readonly Happening[];
+  readonly seasonRefs?: (city: CityView) => ReadonlySet<string>;
 }
 
 type ArchiveEntry =
@@ -535,6 +537,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
         postNotes,
         v02,
         calendar: (view) => calendarOf(view, eventRecords),
+        seasonRefs: (view) => seasonRefsOf(view, eventRecords),
       };
     },
   };
