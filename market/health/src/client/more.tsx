@@ -12,6 +12,7 @@ import {
   Info,
   QrCode,
   Scale,
+  ScanLine,
   ShieldCheck,
   SmartphoneNfc,
 } from "lucide-react";
@@ -502,6 +503,9 @@ export function More({
             value={t("Scan Device Code", { $ctx: "row action" })}
             onClick={() => scanDevice(deps)}
           />
+        </li>
+        <li>
+          <RowButton icon={<ScanLine />} label={t("CT and MRI Scans")} value={t("View")} onClick={() => deps.shell.go("health/scans")} />
         </li>
       </ul>
 

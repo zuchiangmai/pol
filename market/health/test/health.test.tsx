@@ -485,6 +485,7 @@ test("更多 lists every way in with how far each has come; 身份码 says how t
     "Polar",
     "Wahoo",
     "检测室",
+    "CT 与 MRI 影像",
   ]);
   expect(rows[1]?.textContent).toContain("未导入");
   expect(rows[2]?.textContent).toContain("未连接");

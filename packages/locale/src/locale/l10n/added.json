@@ -7210,6 +7210,111 @@
     {
       "s": "Cancer",
       "ctx": "health tracking"
+    },
+    {
+      "s": "CT and MRI Scans"
+    },
+    {
+      "s": "As saved"
+    },
+    {
+      "s": "Soft tissue"
+    },
+    {
+      "s": "Lung",
+      "ctx": "scan view"
+    },
+    {
+      "s": "Bone",
+      "ctx": "scan view"
+    },
+    {
+      "s": "Brain",
+      "ctx": "scan view"
+    },
+    {
+      "s": "Series {n}"
+    },
+    {
+      "s": "Image {n, number} of {total, number}"
+    },
+    {
+      "s": "This image uses a compression that can’t be shown here yet."
+    },
+    {
+      "s": "This image is damaged and can’t be shown."
+    },
+    {
+      "s": "Show best"
+    },
+    {
+      "s": "Brightness"
+    },
+    {
+      "s": "Contrast"
+    },
+    {
+      "s": "Zoom"
+    },
+    {
+      "s": "Reset brightness and contrast"
+    },
+    {
+      "s": "Choose scan files"
+    },
+    {
+      "s": "Choose a scan folder"
+    },
+    {
+      "s": "Series in these files"
+    },
+    {
+      "s": "{n, plural, one {# image} other {# images}}"
+    },
+    {
+      "s": "These scans use a compression that can’t be shown here yet. Ask the hospital for an uncompressed DICOM copy."
+    },
+    {
+      "s": "No CT or MRI images were found. Choose the DICOM files, the whole disc folder, or a zip of it."
+    },
+    {
+      "s": "{n, plural, one {# file} other {# files}} couldn’t be shown, so this scan may be incomplete."
+    },
+    {
+      "s": "Open a scan from your hospital"
+    },
+    {
+      "s": "Hospitals hand out CT and MRI images as DICOM files, on a disc, a USB stick or as a download. Open the whole folder or its zip."
+    },
+    {
+      "s": "Reading files: {done, number} of {total, number}"
+    },
+    {
+      "s": "Choose files or a zip"
+    },
+    {
+      "s": "Choose a folder"
+    },
+    {
+      "s": "The images are opened on this device only. They aren’t uploaded or saved, so choose the files again next time."
+    },
+    {
+      "s": "What does the scan say?"
+    },
+    {
+      "s": "AI can’t read CT or MRI images reliably yet, so PhysiMind doesn’t interpret them. Upload the radiologist’s written report and the health assistant explains it."
+    },
+    {
+      "s": "Explain a written report"
+    },
+    {
+      "s": "Imaging report"
+    },
+    {
+      "s": "Show the report’s text"
+    },
+    {
+      "s": "This explains the written report only; the images weren’t read. It stays in this conversation and isn’t added to your records."
     }
   ],
   "hall": [
