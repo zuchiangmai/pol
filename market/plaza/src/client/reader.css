@@ -145,6 +145,17 @@
   background: var(--ui-soft);
   box-shadow: var(--ui-shadow-1);
 }
+.pz-paper .pz-recap-img,
+.pz-paper .pz-recap-slide canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--ui-radius-md);
+}
+.pz-paper .pz-recap-slide {
+  overflow: hidden;
+  border-radius: var(--ui-radius-md);
+}
 .pz-reader-media,
 .pz-enlarge {
   position: relative;

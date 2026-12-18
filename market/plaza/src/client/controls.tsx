@@ -12,7 +12,7 @@ import "./controls.css";
 
 export interface WorkFilter {
   readonly event: string;
-  readonly kind: "all" | "photo" | "article" | "video";
+  readonly kind: "all" | "photo" | "article" | "recap" | "video";
   readonly sort: "recommended" | "latest" | "oldest";
   readonly query: string;
 }
@@ -308,7 +308,13 @@ export function EventScope(props: Scope): ReactNode {
 function FilterMenu({ page: { usePlaza, useCity, t, go }, filter, change }: Pick<Controls, "page" | "filter" | "change">): ReactNode {
   const curator = usePlaza((p) => p.loaded !== false && p.mine);
   const closed = useCity((c) => !c.loaded || c.closed !== undefined);
-  const labels = { all: t("All"), photo: t("Photos"), article: t("Articles"), video: t("Videos") };
+  const labels: Record<WorkFilter["kind"], string> = {
+    all: t("All"),
+    photo: t("Photos"),
+    article: t("Recaps"),
+    recap: t("Recaps"),
+    video: t("Videos"),
+  };
   const kinds: WorkFilter["kind"][] = ["all", "photo", "article", "video"];
   const sorts: WorkFilter["sort"][] = ["recommended", "latest", "oldest"];
   const sortLabels = { recommended: t("Recommended"), latest: t("Latest"), oldest: t("Oldest") };
@@ -332,7 +338,7 @@ function FilterMenu({ page: { usePlaza, useCity, t, go }, filter, change }: Pick
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="pz-sort" aria-label={title}>
-        {kinds.map((kind) => option(labels[kind], filter.kind === kind, { kind }))}
+        {kinds.map((kind) => option(labels[kind], filter.kind === kind || (kind === "article" && filter.kind === "recap"), { kind }))}
         <hr />
         {sorts.map((sort) => (
           <label key={sort} className="pz-row pz-order">

@@ -126,6 +126,7 @@ const materialSchema = s.object({
 });
 
 const workKind = s.oneOf("photo", "article", "video");
+const filterWorkKind = s.oneOf("photo", "article", "recap", "video");
 const editionSchema = s.object({ ...creatorFields, key: s.string(), lang: s.string(), title: s.string() });
 const workSchema = s.object({
   id: s.string(),
@@ -158,8 +159,9 @@ function workPresenter(snap: Plaza, lang?: string) {
     const edition = lang ? editionOf(work, lang) : undefined;
     const title = edition?.title || work.title;
     const eventTitle = work.eventId && events.get(work.eventId);
+    const { slides: _slides, photos: _photos, ...publicWork } = work;
     return {
-      ...work,
+      ...publicWork,
       title,
       href: `/plaza/work/${recordSlug(work.id, title, codes)}`,
       ...(eventTitle ? { eventTitle } : {}),
@@ -306,12 +308,12 @@ export const settingsCommands = ["rules", "configure", "setCover"] as const sati
 export function plazaCommands(ops: PlazaCommandOps) {
   const defs = {
     works: cmd({
-      doc: "Browse recommended photos, articles and videos with related events and explicit credits.",
+      doc: "Browse recommended photos, recaps and videos with related events and explicit credits.",
       effect: "read",
       args: s.object({
         q: s.optional(s.doc(s.string(256), "Search titles, creators or events")),
         eventId: s.optional(s.doc(s.text(), "Full event ID returned by plaza.list")),
-        kind: s.optional(s.doc(workKind, "Filter by medium: photo, article or video")),
+        kind: s.optional(s.doc(filterWorkKind, "Filter by medium: photo, recap or video")),
         lang: workLanguage,
         sort: s.optional(
           s.doc(

@@ -1,7 +1,31 @@
-import { type CityView, cell, derive, isCreatorDid, localReady, resolveCityDid, resolvePersonSlug, type Source } from "@pol/app-kit";
+import {
+  type CityView,
+  type Creator,
+  cell,
+  derive,
+  isCreatorDid,
+  localReady,
+  normalizeCreatorRoleLabel,
+  resolveCityDid,
+  resolvePersonSlug,
+  type Source,
+} from "@pol/app-kit";
 import { publicReader, type WatchPortfolio } from "./portfolio.ts";
 import type { Ctx } from "./site-helpers.ts";
 import { type GardenSlice, gardenCreditsUnit } from "./units.ts";
+
+function normalizeCreators(creator: readonly Creator[] | undefined): readonly Creator[] | undefined {
+  if (!creator) return undefined;
+  let changed = false;
+  const next = creator.map((c) => {
+    if (c.roleName === undefined) return c;
+    const normalized = normalizeCreatorRoleLabel(c.roleName);
+    if (!normalized || normalized === c.roleName) return c;
+    changed = true;
+    return { ...c, roleName: normalized };
+  });
+  return changed ? next : creator;
+}
 
 function profileOwner(target: string, names: ReadonlyMap<string, string>, city: CityView, people: readonly string[]): string | undefined {
   const name = target.trim().replace(/^@/, "").toLowerCase();
@@ -76,13 +100,20 @@ export function gardenCredits(ctx: Ctx, city: string, sites: Source<GardenSlice>
       return find(target, target.startsWith("u-") || isCreatorDid(target) ? (await index()).people : []);
     },
     async read(id: string) {
-      return (await index()).read(id);
+      const reading = (await index()).read(id);
+      if (!reading) return undefined;
+      const creator = normalizeCreators(reading.creator);
+      return creator !== reading.creator ? { ...reading, ...(creator ? { creator } : {}) } : reading;
     },
     async profile(target: string) {
       const current = await index();
       const owner = find(target, current.people);
       if (!owner) return undefined;
-      return { owner, handle: sites.getSnapshot().names.get(owner) ?? "", items: current.profile(owner) };
+      const items = current.profile(owner).map((item) => {
+        const creator = normalizeCreators(item.creator);
+        return creator !== item.creator ? { ...item, ...(creator ? { creator } : {}) } : item;
+      });
+      return { owner, handle: sites.getSnapshot().names.get(owner) ?? "", items };
     },
   };
 }

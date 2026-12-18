@@ -93,6 +93,7 @@ const creditEntry = s.object({
   at: s.int(),
   href: s.text(),
   kind: s.oneOf("event", "work", "post", "article"),
+  workKind: s.optional(s.oneOf("recap", "article", "replay", "work", "post")),
   role: creditRole,
   lang: s.optional(s.string(40)),
   url: s.optional(s.text()),

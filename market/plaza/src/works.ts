@@ -1,10 +1,10 @@
 import { type ArchiveMaterialItem, archiveCreditsOf, type CreatorCredits, recapBlockId, translationLang } from "@pol/app-kit";
-import type { PlazaEdition, PlazaWork, ShowcaseEvent } from "./model.ts";
+import type { PlazaEdition, PlazaSlideSource, PlazaWork, PlazaWorkPhoto, ShowcaseEvent } from "./model.ts";
 
 type WorkKind = PlazaWork["kind"];
 
 interface WorkFilter {
-  readonly kind?: WorkKind | undefined;
+  readonly kind?: WorkKind | "recap" | undefined;
   readonly eventId?: string | undefined;
   readonly q?: string | undefined;
   readonly oldest?: boolean | undefined;
@@ -33,10 +33,11 @@ export function filterWorks(
   { kind, eventId, q, oldest }: WorkFilter,
 ): readonly PlazaWork[] {
   const words = q?.trim().toLowerCase().split(/\s+/).filter(Boolean) ?? [];
-  if (!words.length && !kind && !eventId && !oldest) return works;
+  const targetKind = kind === "recap" ? "article" : kind;
+  if (!words.length && !targetKind && !eventId && !oldest) return works;
   const titles = words.length ? new Map(events.map((e) => [e.id, e.title])) : undefined;
   const hits = works.filter((w) => {
-    if (kind && w.kind !== kind) return false;
+    if (targetKind && w.kind !== targetKind) return false;
     if (eventId && w.eventId !== eventId) return false;
     if (!titles) return true;
     const editions = w.editions?.flatMap((e) => [e.title, byline(e)]) ?? [];
@@ -80,6 +81,8 @@ interface WorkItem extends CreatorCredits {
   readonly height?: number;
   readonly durationMs?: number;
   readonly size?: number;
+  readonly slides?: PlazaSlideSource;
+  readonly photos?: readonly PlazaWorkPhoto[];
 }
 
 export function asWork(item: WorkItem, articles: readonly WorkArticle[] = [], blockId = recapBlockId(item.ref)): PlazaWork | undefined {
@@ -121,25 +124,118 @@ export function asWork(item: WorkItem, articles: readonly WorkArticle[] = [], bl
     }))
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   const at = articles.reduce((time, a) => Math.min(time, a.at ?? item.at), Infinity);
-  return { ...common, kind: "article", at, editions };
+  return {
+    ...common,
+    kind: "article",
+    at,
+    editions,
+    ...(item.slides ? { slides: item.slides } : {}),
+    ...(item.photos?.length ? { photos: item.photos } : {}),
+  };
 }
 
 export function materialWorks(items: readonly ArchiveMaterialItem[], bound: ReadonlyMap<string, string>, city: string): PlazaWork[] {
+  const photoByRef = new Map<string, PlazaWorkPhoto>();
+  const photosByEvent = new Map<string, PlazaWorkPhoto[]>();
+  const deckRefCounts = new Map<string, number>();
+
+  for (const item of items) {
+    if (item.source !== "archive") continue;
+    if (item.kind === "image" && item.cid && item.mime?.startsWith("image/")) {
+      const id = item.manuscriptPhotoId ?? recapBlockId(item.ref);
+      const photo: PlazaWorkPhoto = {
+        id,
+        cid: item.cid,
+        mime: item.mime,
+        ...(item.width !== undefined && item.width > 0 ? { w: item.width } : {}),
+        ...(item.height !== undefined && item.height > 0 ? { h: item.height } : {}),
+      };
+      photoByRef.set(item.ref, photo);
+      if (item.origin) photoByRef.set(`${item.origin.by}~${item.origin.key}`, photo);
+      const evRef = item.eventRef ?? bound.get(item.ref);
+      if (evRef) {
+        const list = photosByEvent.get(evRef);
+        if (list) {
+          if (!list.some((p) => p.id === id)) list.push(photo);
+        } else {
+          photosByEvent.set(evRef, [photo]);
+        }
+      }
+      continue;
+    }
+    if (item.workKind === "recap" && item.article?.articles.length && item.article.deckRef) {
+      deckRefCounts.set(item.article.deckRef, (deckRefCounts.get(item.article.deckRef) ?? 0) + 1);
+    }
+  }
+
   const works: PlazaWork[] = [];
   for (const item of items) {
-    if (item.source !== "archive" || (item.kind !== "image" && item.kind !== "video" && !item.deck?.articles.length)) continue;
-    const eventRef = item.eventRef ?? bound.get(item.ref);
-    const blockId = recapBlockId(item.ref);
+    if (item.source !== "archive") continue;
+    const isMedia = item.kind === "image" || item.kind === "video";
+    const isRecap = item.workKind === "recap" && Boolean(item.article?.articles.length);
+    if (!isMedia && !isRecap) continue;
+
+    if (isMedia) {
+      const eventRef = item.eventRef ?? bound.get(item.ref);
+      const work = asWork(eventRef ? { ...item, eventRef } : item, [], recapBlockId(item.ref));
+      if (work) works.push(work);
+      continue;
+    }
+
+    const articleMeta = item.article;
+    if (!articleMeta) continue;
+    const deckRef = articleMeta.deckRef;
+    const useLegacyDeckRef = Boolean(deckRef && (!item.ref.startsWith("work:") || (deckRefCounts.get(deckRef) ?? 0) <= 1));
+    const workRef = useLegacyDeckRef && deckRef ? deckRef : item.ref;
+    const eventRef = item.eventRef ?? bound.get(workRef) ?? bound.get(item.ref);
+    const blockId = recapBlockId(workRef);
     const prefix = blockId.slice(0, 32);
-    const articles = item.deck?.articles;
+    const articles = articleMeta.articles;
     const pair =
-      articles &&
       !articles.some((a) => a.lang === "en") &&
       articles.some((a) => a.by === city && a.lang === "zh-Hans" && a.key === `${prefix}-zh-Hans`);
     const editions = pair
       ? articles.map((a) => (a.by === city && !a.lang && a.key === `${prefix}-orig` ? { ...a, legacyPending: true } : a))
       : articles;
-    const work = asWork(eventRef ? { ...item, eventRef } : item, editions, blockId);
+
+    const resolvedPhotos: PlazaWorkPhoto[] = [];
+    const seenPhotoIds = new Set<string>();
+    const pushPhoto = (photo: PlazaWorkPhoto | undefined) => {
+      if (!photo || seenPhotoIds.has(photo.id)) return;
+      seenPhotoIds.add(photo.id);
+      resolvedPhotos.push(photo);
+    };
+    for (const raw of item.from ?? articleMeta.from ?? []) {
+      pushPhoto(photoByRef.get(raw));
+    }
+    if (eventRef) {
+      for (const photo of photosByEvent.get(eventRef) ?? []) pushPhoto(photo);
+    }
+
+    const posterCid = item.posterCid ?? articleMeta.cover?.cid;
+    const posterMime = item.posterMime ?? articleMeta.cover?.type;
+    const slides = articleMeta.slides
+      ? {
+          cid: articleMeta.slides.cid,
+          mime: articleMeta.slides.type,
+          size: articleMeta.slides.size,
+          pages: articleMeta.pages,
+        }
+      : undefined;
+
+    const work = asWork(
+      {
+        ...item,
+        ref: workRef,
+        ...(eventRef ? { eventRef } : {}),
+        ...(posterCid ? { posterCid } : {}),
+        ...(posterMime ? { posterMime } : {}),
+        ...(slides ? { slides } : {}),
+        ...(resolvedPhotos.length > 0 ? { photos: resolvedPhotos } : {}),
+      },
+      editions,
+      blockId,
+    );
     if (work) works.push(work);
   }
   return works;

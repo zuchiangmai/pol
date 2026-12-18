@@ -42,6 +42,10 @@ export function apply(ctx: Context): void {
     setCover: (id: string, cover: string) => cmds.setCover({ id, cover }),
     configure: (patch: Partial<PlazaConfig>) => cmds.configure(patch),
     ...(model.readArticlePreview ? { readArticlePreview: (cid: string) => model.readArticlePreview?.(cid) ?? Promise.resolve(null) } : {}),
+    ...(model.readArticle
+      ? { readArticle: (cid: string, maxPages?: number) => model.readArticle?.(cid, maxPages) ?? Promise.resolve(null) }
+      : {}),
+    ...(model.readSlideBytes ? { readSlideBytes: (cid: string) => model.readSlideBytes?.(cid) ?? Promise.resolve(null) } : {}),
     onEscape,
   };
   const store = plazaStore();

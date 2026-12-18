@@ -5,7 +5,7 @@ import * as archive from "../../archive/src/index.ts";
 import * as plaza from "../src/index.ts";
 import type { PlazaModel } from "../src/model.ts";
 import { recommend } from "../src/recommend.ts";
-import { editionOf } from "../src/works.ts";
+import { editionOf, materialWorks } from "../src/works.ts";
 
 const city = "did:zu:city";
 const host = "did:zu:host";
@@ -471,7 +471,9 @@ test.each([false, true])(
       body: { credits: { creator: [{ name: "Updated speaker" }] } },
     });
     await device.settle();
-    expect((await unwrapOutcome(commands.work.run({ id: deck, lang: "en" }))).work.creator).toEqual([{ name: "Updated speaker" }]);
+    expect((await unwrapOutcome(commands.work.run({ id: deck, lang: "en" }))).work.creator).toEqual([
+      { name: "Updated speaker", roleName: "Speaker" },
+    ]);
     expect((await unwrapOutcome(commands.work.run({ id: deck, lang: "zh-Hans" }))).work.creator).toEqual([{ name: "Writer" }]);
 
     device.seed(owner, {
@@ -487,3 +489,229 @@ test.each([false, true])(
     expect(cleared.creditText).toBeUndefined();
   },
 );
+
+test("materialWorks surfaces legacy split-out Recaps and slide-less standalone Recaps while excluding Replay decks and authored Articles", async () => {
+  const speaker = "did:web:speaker.example";
+  const editor = "did:web:editor.example";
+  const author = "did:web:author.example";
+  const { device, commands } = open(false, [speaker, editor, author]);
+  const model = device.model<PlazaModel>("plaza");
+  const audioTalkEvent = `${host}~audio-roundtable`;
+
+  device.seed(host, {
+    type: "ev/event",
+    key: "audio-roundtable",
+    to: city,
+    at: now - 100,
+    body: {
+      title: "Sleep Roundtable",
+      start: now - 90,
+      end: now - 70,
+      place: "Garden",
+      about: "",
+      agenda: [{ at: now - 90, title: "Talk", who: "Dr. Sid", by: speaker }],
+    },
+  });
+
+  device.seed(owner, {
+    type: "arc/deck",
+    key: "replay-only",
+    to: city,
+    at: now - 60,
+    body: {
+      event,
+      title: "Replay Only Deck",
+      pages: 6,
+      files: [{ cid: "replay-only-pdf", type: "application/pdf", size: 64 }],
+      creator: [{ did: speaker, name: "Dr. Sid", roleName: "Speaker" }],
+    },
+  });
+
+  const legacyDeckRef = `${owner}~legacy-deck`;
+  device.seed(owner, {
+    type: "arc/deck",
+    key: "legacy-deck",
+    to: city,
+    at: now - 50,
+    body: {
+      event,
+      title: "Legacy Talk Slides",
+      pages: 4,
+      files: [{ cid: "legacy-slides-pdf", type: "application/pdf", size: 48 }],
+      creator: [{ did: speaker, name: "Dr. Sid" }],
+    },
+  });
+  device.seed(owner, {
+    type: "arc/article",
+    key: "legacy-recap-en",
+    to: city,
+    at: now - 45,
+    body: {
+      deck: legacyDeckRef,
+      lang: "en",
+      file: "legacy-recap-en-cid",
+      size: 120,
+      creator: [{ did: editor, name: "Editorial Desk", roleName: "Compiler" }],
+    },
+  });
+
+  const roomPhotoRef = `${owner}~room-shot`;
+  device.seed(owner, {
+    type: "arc/file",
+    key: "room-shot",
+    to: city,
+    at: now - 40,
+    body: {
+      kind: "image",
+      title: "Room Shot",
+      event: audioTalkEvent,
+      file: { cid: "room-shot-cid", type: "image/jpeg", size: 96 },
+      w: 1600,
+      h: 1066,
+    },
+  });
+
+  const slideLessBody = JSON.stringify({
+    lang: "en",
+    title: "Why Cool Rooms Deepen Slow-Wave Sleep",
+    lead: "Thermal gradient mechanisms from the audio session.",
+    sections: [
+      {
+        t: 0,
+        slide: 0,
+        title: "Core Heat Loss",
+        paragraphs: [
+          { t: 5, text: "Distal vasodilation sheds core heat before sleep onset." },
+          { t: 10, kind: "figure", photo: recapBlockId(roomPhotoRef), text: "" },
+        ],
+      },
+    ],
+  });
+  const slideLessBytes = new TextEncoder().encode(slideLessBody);
+  const storedRecapCid = "sleep-recap-en-cid";
+  device.files.set(storedRecapCid, { bytes: slideLessBytes, type: "application/json", state: "sent" });
+
+  device.seed(editor, {
+    type: "arc/article",
+    key: "sleep-recap:en",
+    to: city,
+    at: now - 35,
+    body: {
+      kind: "recap",
+      work: "sleep-roundtable-recap",
+      title: "Why Cool Rooms Deepen Slow-Wave Sleep",
+      event: audioTalkEvent,
+      from: [roomPhotoRef],
+      cover: { cid: "room-shot-cid", type: "image/jpeg", size: 96, w: 1600, h: 1066 },
+      lang: "en",
+      file: storedRecapCid,
+      size: slideLessBytes.length,
+      creator: [
+        { did: speaker, name: "Dr. Sid", roleName: "Speaker" },
+        { did: editor, name: "Editorial Desk", roleName: "Compiler" },
+      ],
+    },
+  });
+  device.seed(editor, {
+    type: "arc/article",
+    key: "sleep-recap:zh-Hans",
+    to: city,
+    at: now - 34,
+    body: {
+      kind: "recap",
+      work: "sleep-roundtable-recap",
+      event: audioTalkEvent,
+      from: [roomPhotoRef],
+      lang: "zh-Hans",
+      file: "sleep-recap-zh-cid",
+      size: 220,
+      creator: [
+        { did: speaker, name: "Dr. Sid", roleName: "Speaker" },
+        { did: editor, name: "Editorial Desk", roleName: "Compiler" },
+      ],
+    },
+  });
+
+  device.seed(author, {
+    type: "arc/article",
+    key: "independent-essay",
+    to: city,
+    at: now - 20,
+    body: {
+      kind: "article",
+      title: "Civic Epistemology in Shared Cities",
+      lang: "en",
+      file: "essay-cid",
+      size: 180,
+      creator: [{ did: author, name: "Ada", roleName: "Author" }],
+    },
+  });
+  device.seed(author, {
+    type: "arc/article",
+    key: "event-linked-original",
+    to: city,
+    at: now - 19,
+    body: {
+      kind: "article",
+      title: "Personal Reflection After the Roundtable",
+      event: audioTalkEvent,
+      lang: "en",
+      file: "reflection-cid",
+      size: 180,
+      creator: [{ did: author, name: "Ada", roleName: "Author" }],
+    },
+  });
+
+  await device.settle();
+
+  const recapsViaAlias = await unwrapOutcome(commands.works.run({ kind: "recap", lang: "en", sort: "latest" }));
+  const recapsViaLegacyKind = await unwrapOutcome(commands.works.run({ kind: "article", lang: "en", sort: "latest" }));
+  expect(recapsViaAlias.items).toEqual(recapsViaLegacyKind.items);
+  expect(recapsViaAlias.items.map((w) => w.id)).toEqual(["work:sleep-roundtable-recap", legacyDeckRef]);
+  expect(recapsViaAlias.items.some((w) => w.title.includes("Replay Only"))).toBe(false);
+  expect(recapsViaAlias.items.some((w) => w.title.includes("Civic Epistemology"))).toBe(false);
+  expect(recapsViaAlias.items.some((w) => w.title.includes("Personal Reflection"))).toBe(false);
+
+  const legacySplit = recapsViaAlias.items.find((w) => w.id === legacyDeckRef);
+  expect(legacySplit).toMatchObject({
+    id: legacyDeckRef,
+    blockId: recapBlockId(legacyDeckRef),
+    kind: "article",
+    eventId: event,
+    creator: [
+      { did: speaker, name: "Dr. Sid", roleName: "Speaker" },
+      { did: editor, name: "Editorial Desk", roleName: "Editor" },
+    ],
+  });
+
+  const slideLess = recapsViaAlias.items.find((w) => w.id === "work:sleep-roundtable-recap");
+  expect(slideLess).toMatchObject({
+    id: "work:sleep-roundtable-recap",
+    blockId: recapBlockId("work:sleep-roundtable-recap"),
+    kind: "article",
+    eventId: audioTalkEvent,
+    cover: { cid: "room-shot-cid", mime: "image/jpeg", w: 1600, h: 1066 },
+    editions: [{ lang: "en" }, { lang: "zh-Hans" }],
+  });
+
+  const snapWork = model.sources.plaza.getSnapshot().works?.find((w) => w.id === "work:sleep-roundtable-recap");
+  expect(snapWork?.slides).toBeUndefined();
+  expect(snapWork?.photos).toEqual([{ id: recapBlockId(roomPhotoRef), cid: "room-shot-cid", mime: "image/jpeg", w: 1600, h: 1066 }]);
+
+  const parsedManuscript = await model.readArticle?.(storedRecapCid);
+  expect(parsedManuscript).toMatchObject({
+    title: "Why Cool Rooms Deepen Slow-Wave Sleep",
+    lead: "Thermal gradient mechanisms from the audio session.",
+    sections: [
+      {
+        title: "Core Heat Loss",
+        paragraphs: [
+          { text: "Distal vasodilation sheds core heat before sleep onset." },
+          { kind: "figure", photo: recapBlockId(roomPhotoRef), text: "" },
+        ],
+      },
+    ],
+  });
+
+  expect(materialWorks([], new Map(), city)).toEqual([]);
+});

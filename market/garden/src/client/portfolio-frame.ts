@@ -54,7 +54,7 @@ export function offerPortfolio(
   let chosen: string | undefined;
   const inflight = new Set<number>();
   const reply = (id: number, value?: unknown) => port1.postMessage({ type: "content", id, value });
-  const read = async (id: number, ref: string, page?: number) => {
+  const read = async (id: number, ref: string, page?: number, photo?: string) => {
     if (!access || inflight.has(id)) return;
     if (inflight.size >= 8) {
       reply(id);
@@ -63,7 +63,12 @@ export function offerPortfolio(
     inflight.add(id);
     const request = revision;
     try {
-      const content = await access.read(ref, page);
+      const content =
+        photo !== undefined
+          ? await access.read(ref, undefined, photo)
+          : page !== undefined
+            ? await access.read(ref, page)
+            : await access.read(ref);
       const value = request !== revision ? undefined : content?.kind === "document" ? page && (await slides.show(content, page)) : content;
       reply(id, request === revision ? value : undefined);
     } catch {
@@ -89,7 +94,7 @@ export function offerPortfolio(
       return;
     }
     if (!access || !data || typeof data !== "object") return;
-    const { type, ref, id, page } = data;
+    const { type, ref, id, page, photo } = data;
     if (type === "close") {
       slides.close();
       return;
@@ -105,11 +110,15 @@ export function offerPortfolio(
       chosen = ref;
       attend(event);
     } else if (type === "read" && Number.isSafeInteger(id) && id >= 0) {
-      if (page !== undefined && (!Number.isSafeInteger(page) || page < 1)) {
+      if (
+        (page !== undefined && (!Number.isSafeInteger(page) || page < 1)) ||
+        (photo !== undefined && (typeof photo !== "string" || photo.length === 0 || photo.length > 200)) ||
+        (page !== undefined && photo !== undefined)
+      ) {
         reply(id);
         return;
       }
-      void read(id, ref, page);
+      void read(id, ref, page, photo);
     }
   };
   target.postMessage("garden:portfolio:v1", "*", [port2]);

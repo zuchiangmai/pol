@@ -1,4 +1,4 @@
-import type { ActionOutcome } from "@pol/app-kit";
+import type { ActionOutcome, Manuscript } from "@pol/app-kit";
 import type { MainProps, RenderSlotOf, Source } from "@pol/ui";
 import { Avatar } from "@pol/ui-kit/avatar";
 import { Button } from "@pol/ui-kit/button";
@@ -45,6 +45,8 @@ export interface PlazaFace {
   readonly setCover?: (id: string, cover: string) => Promise<ActionOutcome<PlazaCoverOutput>>;
   readonly configure: (patch: Partial<PlazaConfig>) => Promise<ActionOutcome<PlazaConfigureOutput>>;
   readonly readArticlePreview?: (cid: string) => Promise<PlazaArticlePreview | null>;
+  readonly readArticle?: (cid: string, maxPages?: number) => Promise<Manuscript | null>;
+  readonly readSlideBytes?: (cid: string) => Promise<Uint8Array | null>;
   readonly onEscape: (fn: () => void) => () => void;
 }
 

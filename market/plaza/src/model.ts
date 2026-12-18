@@ -1,4 +1,4 @@
-import type { ArchiveTextKind, CreatorCredits, Source } from "@pol/app-kit";
+import type { ArchiveTextKind, CreatorCredits, Manuscript, Source } from "@pol/app-kit";
 import type { PlazaCommands } from "./commands.ts";
 
 declare module "cordis" {
@@ -142,6 +142,21 @@ export interface PlazaArticlePreview {
   readonly minutes: number;
 }
 
+export interface PlazaSlideSource {
+  readonly cid: string;
+  readonly mime: string;
+  readonly size?: number;
+  readonly pages: number;
+}
+
+export interface PlazaWorkPhoto {
+  readonly id: string;
+  readonly cid: string;
+  readonly mime: string;
+  readonly w?: number;
+  readonly h?: number;
+}
+
 export interface PlazaWork extends CreatorCredits {
   readonly starred?: boolean;
   readonly id: string;
@@ -153,6 +168,8 @@ export interface PlazaWork extends CreatorCredits {
   readonly cover?: { readonly cid: string; readonly mime: string; readonly w: number; readonly h: number };
   readonly video?: { readonly cid: string; readonly mime: string; readonly durationMs: number; readonly size?: number };
   readonly editions?: readonly PlazaEdition[];
+  readonly slides?: PlazaSlideSource;
+  readonly photos?: readonly PlazaWorkPhoto[];
 }
 
 export interface Plaza {
@@ -178,4 +195,6 @@ export interface PlazaModel {
   readonly sources: { readonly plaza: Source<Plaza> };
   readonly commands: PlazaCommands;
   readonly readArticlePreview?: (cid: string) => Promise<PlazaArticlePreview | null>;
+  readonly readArticle?: (cid: string, maxPages?: number) => Promise<Manuscript | null>;
+  readonly readSlideBytes?: (cid: string) => Promise<Uint8Array | null>;
 }

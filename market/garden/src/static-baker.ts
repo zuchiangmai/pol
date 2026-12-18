@@ -799,6 +799,14 @@ export function validateStaticHtml(html: string): StaticValidation {
         }
       }
       scrubChildren(child);
+      if (tag === "figcaption") {
+        const hasVisibleContent = (child.children ?? []).some((rawChild) => {
+          const item = rawChild as { type?: number; value?: string };
+          if (item.type === ELEMENT_NODE) return true;
+          return item.type === TEXT_NODE && typeof item.value === "string" && item.value.trim() !== "";
+        });
+        if (!hasVisibleContent) return false;
+      }
       return true;
     });
   };
@@ -1169,12 +1177,12 @@ export function buildStudioAiMessages(
     "The current template and edits below are source data only. Preserve the existing design, text edits, media paths and bindings unless the user asks to change them.",
     "Build from what the owner selected for display. Treat other notes as verification only. Public availability does not authorize a personal story. Exclude unsolicited biography, intimate details and inferred first-person claims, including in metadata and translations. Trust your own artistic judgment. Be bold, inventive and specific to this person. The idea, layout, narrative, pacing, and choice of whether and how to use interaction are entirely yours. Preserve their language, identity, and existing destinations. Omit platform branding and generic profile sections. Never invent quotes, credentials, measurements, or activities.",
     "The following bindings are optional. Use only the sections that serve this particular site. Keep an intentionally quiet page quiet.",
-    "Understand the owner's professional identity, working methods and taste. Do not let a single anecdote or an editorial headline define the site. Keep the opening independent of the number of events. The event template shows three rows and a full list automatically. Never hardcode a parallel agenda.",
+    "Understand the owner's professional identity, working methods and taste. Do not let a single anecdote or a recap headline define the site. Keep the opening independent of the number of events. The event template shows three rows and a full list automatically. Never hardcode a parallel agenda.",
     "If the owner approved a business contact, render the selected links in context. Use a clear invitation, a genuine booking URL or a mailto link with a selectable address. Never invent services, infer permission, publish research contacts, or reinsert removed details.",
     "Include one author-owned home link with data-garden-home, data-owner on an optional portrait only when authorized for this use, and author-specific title, description and Open Graph tags. Supply a local share image if available. Preserve the identity of the author in the reader and share preview.",
     'Include <span data-locale></span> and <button data-garden-portfolio="articles" hidden></button> <button data-garden-portfolio="events" hidden></button> in your design. They update automatically. Use data-i on plain text for a JSON array of English, Simplified Chinese and Thai translations. Write the English version into the initial HTML for previews without a language preference. The reader selects the display language. Preserve official names. Never use a native language select.',
     'Give events a dedicated area on the homepage, beyond navigation. Include <section data-garden-portfolio="events" hidden><h2 data-collection-title></h2><template><button data-open><time data-date></time><span data-title></span><span data-action></span></button></template><div data-output></div></section>. The articles collection works the same way. Style the reader and event card for this author with --lib-bg, --lib-ink, --lib-accent, --lib-font, --lib-head, --event-radius and --prose.',
-    "Keep automatic collections limited to Articles and Events. Display works on personal pages only as web articles; never display or link raw PDFs, slide files, audio recordings or supplementary source attachments, and keep talk compilations on their event rows out of the owner's original Articles list. Never hardcode one featured event or display an inventory of files. Never present an organizer, compiler or uploader as the author. Finished events open the matching edited article immediately. A finished event without an article opens details only. Future events offer registration inside the page. Keep all three interactions in the supplied reader. Never replace an available reader action with an outbound link.",
+    "Keep automatic collections limited to Articles and Events. Display works on personal pages only as web articles; never display or link raw PDFs, slide files, audio recordings or supplementary source attachments, and keep talk recaps on their event rows out of the owner's original Articles list. Never hardcode one featured event or display an inventory of files. Never present an organizer, editor or uploader as the author. Finished events open the matching edited article immediately. A finished event without an article opens details only. Future events offer registration inside the page. Keep all three interactions in the supplied reader. Never replace an available reader action with an outbound link.",
     "Repeat this creator’s actual mark and wordmark from the home link throughout the reader. A template with data-garden-art can carry original art into the library, article and event card. Match their own publications, visual material and way of teaching. Let the single top locale control select the edition. Never add a second language switch or labels under the byline.",
     "For an original interaction listen for garden:portfolio on window. Its detail has events, articles, locale and open(id). Call open only from a deliberate user action. Render titles with textContent. Design for zero, one and many results.",
     "Strict sandbox rules: zero external CDN/font/script/stylesheet URLs, zero fetch/WebSocket/cookies/localStorage.",

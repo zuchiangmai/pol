@@ -255,6 +255,7 @@ ${readerStyle(READER_CSS)}</style>
   const navLabel = () => tr("Events", "活动", "กิจกรรม"),
     articlesLabel = () => tr("Articles", "文章", "บทความ");
   const unitLabel = () => tr("Article", "文章", "บทความ"),
+    recapLabel = () => tr("Recap", "整理稿", "บทสรุป"),
     eventLabel = () => tr("Event", "活动", "กิจกรรม");
   const arrow =
     '<svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2 10h15m-6-6 6 6-6 6" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5"/></svg>';
@@ -506,11 +507,11 @@ ${readerStyle(READER_CSS)}</style>
   }
   function actionText(entry) {
     if (entry.kind === "article") {
-      return entry.editorial ? tr("Read write-up", "读整理稿", "อ่านบทสรุป") : tr("Read article", "读文章", "อ่านบทความ");
+      return entry.editorial ? tr("Read Recap", "读整理稿", "อ่านบทสรุป") : tr("Read Article", "读文章", "อ่านบทความ");
     }
     const linked = forEvent(entry);
     if (linked) {
-      return linked.editorial ? tr("Read write-up", "读整理稿", "อ่านบทสรุป") : tr("Read article", "读文章", "อ่านบทความ");
+      return linked.editorial ? tr("Read Recap", "读整理稿", "อ่านบทสรุป") : tr("Read Article", "读文章", "อ่านบทความ");
     }
     if (live(entry)) return tr("Live now", "正在进行", "กำลังดำเนินการ");
     return tr("Event details", "活动详情", "รายละเอียดกิจกรรม");
@@ -711,18 +712,21 @@ ${readerStyle(READER_CSS)}</style>
   }
   function paragraph(p) {
     const text = paragraphContent(p),
+      caption = String(p.text || "").trim(),
+      figcaption = caption ? "<figcaption>" + text + "</figcaption>" : "",
       mark = ' data-at="' + Number(p.t || 0) + '"';
-    if (p.kind === "figure" && p.slide > 0) {
+    if (p.kind === "figure" && (p.slide > 0 || p.photo)) {
+      const target = p.photo ? 'data-photo="' + esc(p.photo) + '"' : 'data-page="' + p.slide + '"';
       return (
         "<figure" +
         mark +
         '><div class="lb-figure"><img alt="' +
-        esc(p.text) +
-        '" data-page="' +
-        p.slide +
-        '" loading="lazy"></div><figcaption>' +
-        text +
-        "</figcaption></figure>"
+        esc(caption) +
+        '" ' +
+        target +
+        ' loading="lazy"></div>' +
+        figcaption +
+        "</figure>"
       );
     }
     const tag = p.kind === "sub" ? "h4" : p.kind === "quote" ? "blockquote" : p.kind === "point" || p.kind === "step" ? "li" : "p";
@@ -740,8 +744,8 @@ ${readerStyle(READER_CSS)}</style>
     );
   }
   function roleHeading(role, label) {
-    if (role === "speaker") return tr("Speaker", "主讲人", "ผู้บรรยาย");
-    if (role === "editor") return tr("Compiled by", "整理者", "ผู้เรียบเรียง");
+    if (role === "speaker") return tr("Speaker", "主讲", "ผู้บรรยาย");
+    if (role === "editor") return tr("Editor", "整理者", "ผู้เรียบเรียง");
     if (role === "other" && label) return esc(label);
     return tr("Author", "作者", "ผู้เขียน");
   }
@@ -847,12 +851,12 @@ ${readerStyle(READER_CSS)}</style>
           .join("") +
         "</div>"
       : "";
-    const kindBadge = isEditorial ? tr("Editorial adaptation", "整理稿", "บทความเรียบเรียง") : unitLabel();
+    const kindBadge = isEditorial ? recapLabel() : unitLabel();
     const noteText =
       attribution?.note && String(attribution.note).trim()
         ? esc(String(attribution.note).trim())
         : isEditorial && hostEvent
-          ? tr("Compiled from the public session ", "整理自公开活动「", "เรียบเรียงจากกิจกรรมสาธารณะ ") +
+          ? tr("Edited from the public session ", "整理自公开活动「", "เรียบเรียงจากกิจกรรมสาธารณะ ") +
             titleOf(hostEvent) +
             tr(".", "」。", "")
           : "";
@@ -891,11 +895,19 @@ ${readerStyle(READER_CSS)}</style>
         "</div></div>",
     );
   }
-  async function showImage(img, item, page, token) {
+  async function showImage(img, item, query, cacheKey, token) {
     try {
-      const result = await request(item.id, { page });
+      const result = await request(item.id, query);
       if (token !== generation || !img.isConnected) return;
-      img.src = makeSrc(result, item.id + "/" + page);
+      img.onload = () => {
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+          img.parentElement?.style.setProperty("--shape", img.naturalWidth + "/" + img.naturalHeight);
+        }
+      };
+      if (result.width > 0 && result.height > 0) {
+        img.parentElement?.style.setProperty("--shape", result.width + "/" + result.height);
+      }
+      img.src = makeSrc(result, cacheKey);
     } catch {
       if (img.isConnected) img.replaceWith(document.createTextNode(unavailable()));
     }
@@ -906,7 +918,12 @@ ${readerStyle(READER_CSS)}</style>
         for (const c of changes)
           if (c.isIntersecting) {
             inView?.unobserve(c.target);
-            showImage(c.target, item, Number(c.target.dataset.page), token);
+            const photo = c.target.dataset.photo;
+            if (photo) showImage(c.target, item, { photo }, item.id + "/photo/" + photo, token);
+            else {
+              const page = Number(c.target.dataset.page);
+              showImage(c.target, item, { page }, item.id + "/" + page, token);
+            }
           }
       },
       { root: getDialog(), rootMargin: "750px 0px" },
@@ -1270,7 +1287,7 @@ ${readerStyle(READER_CSS)}</style>
           if (key === "events") item.dataset.state = phaseOf(entry);
         }
         for (const status of $$("[data-status]", row)) {
-          status.textContent = entry.kind === "article" ? unitLabel() : statusText(entry);
+          status.textContent = entry.kind === "article" ? (entry.editorial ? recapLabel() : unitLabel()) : statusText(entry);
         }
         for (const item of $$("[data-action]", row)) {
           item.textContent = actionText(entry);

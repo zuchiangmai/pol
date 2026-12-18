@@ -7,6 +7,7 @@ import {
   type CardAvatar,
   Cards,
   type CityView,
+  CREATOR_ROLE_LABELS,
   type CreatorCredits,
   calendarFromHeld,
   compareCid,
@@ -33,10 +34,12 @@ import {
   Marks,
   type Material,
   Names,
+  normalizeLegacyCompilerRole,
   Pages,
   type Paths,
   parseHeld,
   type RecordType,
+  recapBlockId,
   record,
   ref,
   resolveEffectiveEventRef,
@@ -52,7 +55,7 @@ import {
   type V02Links,
   v02FromHeld,
 } from "@pol/app-kit";
-import type { PlazaWork, ResidentAvatar } from "./model.ts";
+import type { PlazaWork, PlazaWorkPhoto, ResidentAvatar } from "./model.ts";
 import type { ShowChoice } from "./records.ts";
 import { asWork, materialWorks, type WorkArticle } from "./works.ts";
 
@@ -128,7 +131,7 @@ export interface ArchiveDomainSnap {
   readonly blocks: ReadonlyMap<
     string,
     CreatorCredits & {
-      readonly articleCredits?: ReadonlyMap<string, WorkArticle>;
+      readonly articleCredits?: ReadonlyMap<string, WorkArticle & { readonly file?: string }>;
       readonly missingEvent?: boolean;
       readonly articles?: ReadonlyMap<string, Manuscript>;
       readonly may?: { readonly see: boolean };
@@ -137,7 +140,10 @@ export interface ArchiveDomainSnap {
       readonly ref: string;
       readonly by: string;
       readonly at: number;
-      readonly kind: "text" | "link" | "image" | "video" | "file" | "audio" | "deck" | "report";
+      readonly kind: "text" | "link" | "image" | "video" | "file" | "audio" | "deck" | "report" | "recap" | "article" | "replay";
+      readonly workKind?: string;
+      readonly deckRef?: string;
+      readonly from?: readonly string[];
       readonly title: string;
       readonly body: string;
       readonly url: string;
@@ -249,30 +255,116 @@ export function projectDomainArchive(arc: ArchiveDomainSnap, city: CityView, lin
   const files: Item<FileMaterial>[] = [];
   const decks: Item<DeckMaterial>[] = [];
   const audioByTake = new Map<string, { readonly title: string; readonly at: number; readonly event?: string }>();
+  const photoById = new Map<string, PlazaWorkPhoto>();
+  const photosByEvent = new Map<string, PlazaWorkPhoto[]>();
+  const splitDeckRefs = new Set<string>();
+  const deckRefCounts = new Map<string, number>();
+
+  for (const b of arc.blocks.values()) {
+    if (b.private || b.state !== "open" || b.waiting || b.may?.see === false || b.pending) continue;
+    if (b.kind === "image" && b.pic !== "" && b.picType.startsWith("image/")) {
+      const photo: PlazaWorkPhoto = {
+        id: b.id,
+        cid: b.pic,
+        mime: b.picType,
+        ...(b.w > 0 ? { w: b.w } : {}),
+        ...(b.h > 0 ? { h: b.h } : {}),
+      };
+      photoById.set(b.id, photo);
+      photoById.set(b.ref, photo);
+      const ev = eventRefOfBlock(b);
+      if (ev) {
+        const list = photosByEvent.get(ev);
+        if (list) {
+          if (!list.some((p) => p.id === b.id)) list.push(photo);
+        } else {
+          photosByEvent.set(ev, [photo]);
+        }
+      }
+      continue;
+    }
+    const isSplitRecap =
+      b.kind === "recap" || b.workKind === "recap" || (b.kind === "article" && b.workKind !== "article" && Boolean(b.articleCredits?.size));
+    if (isSplitRecap) {
+      const dRef = b.deckRef ?? (b.ref.startsWith("deck:") ? b.ref.slice(5) : undefined);
+      if (dRef) {
+        splitDeckRefs.add(dRef);
+        deckRefCounts.set(dRef, (deckRefCounts.get(dRef) ?? 0) + 1);
+      }
+    }
+  }
 
   for (const b of arc.blocks.values()) {
     if (b.private || b.state !== "open" || b.waiting || b.may?.see === false) continue;
     const event = eventRefOfBlock(b);
     const key = splitKey(b.ref, b.by, b.id);
     const archivedFlag = b.archived === true ? { archived: true as const } : {};
+    const isStandaloneArticle =
+      b.workKind === "article" || (b.kind === "article" && b.workKind !== "recap" && event === undefined && !b.ref.startsWith("deck:"));
+    const isStandaloneRecap =
+      !isStandaloneArticle && (b.kind === "recap" || b.workKind === "recap" || (b.kind === "article" && Boolean(b.articleCredits?.size)));
+    const isLegacyDeckRecap = b.kind === "deck" && b.workKind !== "replay" && !splitDeckRefs.has(b.ref) && Boolean(b.articleCredits?.size);
 
-    if (!b.pending && !b.missingEvent && (b.kind === "image" || b.kind === "video" || b.kind === "deck")) {
+    if (!b.pending && !b.missingEvent && (b.kind === "image" || b.kind === "video" || isStandaloneRecap || isLegacyDeckRecap)) {
       const file = b.kind === "video" ? b.files?.[0] : undefined;
+      const slideFile = isStandaloneRecap || isLegacyDeckRecap ? b.files?.[0] : undefined;
       const editions: WorkArticle[] = [];
-      for (const [key, credit] of b.articleCredits ?? []) {
+      for (const [editionKey, credit] of b.articleCredits ?? []) {
         if (credit.pending) continue;
-        const article = b.articles?.get(key);
+        const article = b.articles?.get(editionKey);
         if (article && !isManuscript(article)) continue;
-        editions.push(article?.title ? { ...credit, title: article.title } : credit);
+        const cid = credit.cid ?? credit.file;
+        const editionCreator = credit.creator?.map((c) => {
+          const normalized = normalizeLegacyCompilerRole(c.roleName);
+          return normalized && normalized !== c.roleName ? { ...c, roleName: normalized } : c;
+        });
+        editions.push({
+          ...credit,
+          ...(editionCreator ? { creator: editionCreator } : {}),
+          ...(cid ? { cid } : {}),
+          ...(article?.title ? { title: article.title } : {}),
+        });
       }
+      const inheritedCreator =
+        isStandaloneRecap || isLegacyDeckRecap
+          ? b.creator?.map((c) => {
+              if (!c.roleName) return { ...c, roleName: CREATOR_ROLE_LABELS.speaker };
+              const normalized = normalizeLegacyCompilerRole(c.roleName);
+              return normalized && normalized !== c.roleName ? { ...c, roleName: normalized } : c;
+            })
+          : b.creator;
+      const rawDeckRef = isStandaloneRecap ? (b.deckRef ?? (b.ref.startsWith("deck:") ? b.ref.slice(5) : undefined)) : undefined;
+      const useLegacyDeckRef = Boolean(rawDeckRef && (!b.ref.startsWith("work:") || (deckRefCounts.get(rawDeckRef) ?? 0) <= 1));
+      const workRef = useLegacyDeckRef && rawDeckRef ? rawDeckRef : b.ref;
+      const workBlockId = useLegacyDeckRef && rawDeckRef ? recapBlockId(rawDeckRef) : b.id;
+
+      const resolvedPhotos: PlazaWorkPhoto[] = [];
+      if (isStandaloneRecap || isLegacyDeckRecap) {
+        const seenPhotoIds = new Set<string>();
+        const pushPhoto = (photo: PlazaWorkPhoto | undefined) => {
+          if (!photo || seenPhotoIds.has(photo.id)) return;
+          seenPhotoIds.add(photo.id);
+          resolvedPhotos.push(photo);
+        };
+        for (const fromId of b.from ?? []) pushPhoto(photoById.get(fromId));
+        if (event) {
+          for (const photo of photosByEvent.get(event) ?? []) pushPhoto(photo);
+        }
+      }
+
+      const slides =
+        slideFile?.file && slideFile.type
+          ? { cid: slideFile.file, mime: slideFile.type, size: slideFile.size, pages: b.pages ?? 0 }
+          : undefined;
+
       const work = asWork(
         {
-          ref: b.ref,
+          ref: workRef,
           kind: b.kind,
           title: b.title,
           at: b.at,
           ...(event ? { eventRef: event } : {}),
-          ...(b.creator ? { creator: b.creator } : {}),
+          ...(inheritedCreator ? { creator: inheritedCreator } : {}),
           ...(b.creditText ? { creditText: b.creditText } : {}),
           cid: file?.file ?? b.pic,
           mime: file?.type ?? b.picType,
@@ -282,12 +374,15 @@ export function projectDomainArchive(arc: ArchiveDomainSnap, city: CityView, lin
           height: b.h,
           durationMs: b.dur,
           ...(file?.size !== undefined ? { size: file.size } : {}),
+          ...(slides ? { slides } : {}),
+          ...(resolvedPhotos.length > 0 ? { photos: resolvedPhotos } : {}),
         },
         editions,
-        b.id,
+        workBlockId,
       );
       if (work) works.push(work);
     }
+    if (isStandaloneArticle || isStandaloneRecap) continue;
     if (b.kind === "audio") {
       if (b.take !== "") {
         const cleanTitle = b.title === "录音" ? "" : b.title;
@@ -370,7 +465,7 @@ export function projectDomainArchive(arc: ArchiveDomainSnap, city: CityView, lin
       continue;
     }
 
-    if (b.kind === "deck") {
+    if (b.kind === "deck" || b.kind === "replay") {
       decks.push({
         cid: b.id,
         by: b.by,
