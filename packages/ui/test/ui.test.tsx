@@ -442,6 +442,49 @@ test("filesOf releases idle object URLs after the grace window expires", async (
   }
 });
 
+test("filesOf aborts an in-flight show signal when the last listener unsubscribes and starts a fresh show on re-subscribe", async () => {
+  const ctx = new Context();
+  try {
+    const calls: {
+      readonly signal?: AbortSignal | undefined;
+      readonly resolve: (value: { readonly url: string; release(): void } | undefined) => void;
+    }[] = [];
+    const released: string[] = [];
+    ctx.provide("files", {
+      show: (_cid: string, _type: string, options?: { readonly signal?: AbortSignal }) =>
+        new Promise<{ readonly url: string; release(): void } | undefined>((resolve) => {
+          calls.push({ signal: options?.signal, resolve });
+        }),
+    });
+
+    const file = filesOf(ctx);
+    const first = file("bafkreiinflight", "image/webp");
+    const offFirst = first.subscribe(() => undefined);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.signal?.aborted).toBe(false);
+
+    offFirst();
+    expect(calls[0]?.signal?.aborted).toBe(true);
+
+    calls[0]?.resolve({ url: "blob:bafkreiinflight:1", release: () => released.push("1") });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(released).toEqual(["1"]);
+    expect(first.getSnapshot()).toBeUndefined();
+
+    const second = file("bafkreiinflight", "image/webp");
+    const offSecond = second.subscribe(() => undefined);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.signal?.aborted).toBe(false);
+
+    calls[1]?.resolve({ url: "blob:bafkreiinflight:2", release: () => released.push("2") });
+    await vi.waitFor(() => expect(second.getSnapshot()).toBe("blob:bafkreiinflight:2"));
+    offSecond();
+  } finally {
+    await ctx.fiber.dispose();
+  }
+});
+
 test("namesOf updates mounted subscribers, evicts unmounted DIDs, and bounds uncommitted renders", async () => {
   const kernel = new Context();
   const k = new Kernel(kernel);
