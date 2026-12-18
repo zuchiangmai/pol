@@ -615,7 +615,10 @@ interface HomeChatStageProps {
   readonly find: RefObject<(() => void) | null>;
   readonly target: { readonly key: string } | undefined;
   readonly gardenDraft?: DemosFace["gardenDraft"] | undefined;
+  readonly gardenSeats?: DemosFace["gardenSeats"] | undefined;
   readonly fromGarden?: boolean | undefined;
+  readonly fromGardenSeat?: string | undefined;
+  readonly onAttachVisa?: ((handle: string | undefined) => void) | undefined;
   readonly context: HomeContext | undefined;
   readonly isWebLocked: boolean;
   readonly composerInputRef: RefObject<HTMLTextAreaElement | null>;
@@ -648,7 +651,10 @@ export function HomeChatStage({
   find,
   target,
   gardenDraft,
+  gardenSeats,
   fromGarden,
+  fromGardenSeat,
+  onAttachVisa,
   context,
   isWebLocked,
   composerInputRef,
@@ -1494,7 +1500,10 @@ export function HomeChatStage({
           attachmentInput={attachmentInput}
           toggleDrafts={toggleDrafts}
           gardenDraft={gardenDraft}
+          gardenSeats={gardenSeats}
           fromGarden={fromGarden}
+          fromGardenSeat={fromGardenSeat}
+          onAttachVisa={onAttachVisa}
           context={context}
           rows={rows}
           skipQuestion={skipQuestion}

@@ -149,6 +149,8 @@ const MIME_BY_EXT: Readonly<Record<string, string>> = {
 };
 
 const VALID_MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,60}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,60}(\s*;.*)?$/i;
+const STUDIO_ASSET_EXT = /\.(?:avif|gif|ico|jpe?g|png|svg|webp|woff2?|ttf|otf|css|m?js|mp4|webm|mp3|ogg|wav)$/i;
+const STUDIO_DRAFT_MAX_FILES = 19;
 
 function mimeForFile(path: string, given: string): string {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
@@ -1578,7 +1580,54 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }
   };
 
-  const studioDraft = async (includeFiles: boolean) => {
+  const studioDraft = async (includeFiles: boolean, seat?: string) => {
+    const target = seat?.trim() ?? "";
+    if (target !== "") {
+      await waitForLocalRead();
+      const cid = resolveSeatCid(target);
+      const owner = seatDid(cid);
+      const seatHandle = slice.getSnapshot().seats?.seat(cid)?.name ?? "";
+      const head = headOf(personOf(owner));
+      if (!head || head.body.off || head.body.kind !== "static") {
+        throw refusal("This reserved visa doesn’t have a published webpage yet.");
+      }
+      if (!includeFiles) {
+        return { owner, rev: 0, ...(seatHandle ? { handle: seatHandle } : {}), files: [] };
+      }
+      const listed = listedOf(head);
+      const media: Record<string, FileRef> = {};
+      let indexRef: FileRef | undefined;
+      for (const [rawPath, ref] of Object.entries(listed)) {
+        const path = normalizeSitePath(rawPath);
+        if (!path) continue;
+        if (path === "/index.html") {
+          indexRef ??= ref;
+        } else if (STUDIO_ASSET_EXT.test(path)) {
+          media[path] = ref;
+        }
+      }
+      if (!indexRef) {
+        throw refusal("This reserved visa doesn’t have a published webpage yet.");
+      }
+      const readWithRetry = async (hash: string): Promise<Uint8Array | undefined> => (await files.read(hash)) ?? (await files.read(hash));
+      const homeBytes = await readWithRetry(indexRef.hash);
+      if (!homeBytes) throw new Error("Can’t read this file.");
+      const assetEntries = Object.entries(media);
+      let selected: readonly SiteFile[];
+      if (assetEntries.length + 1 <= STUDIO_DRAFT_MAX_FILES) {
+        const list: SiteFile[] = [{ path: "/index.html", bytes: homeBytes, type: "text/html" }];
+        for (const [path, ref] of assetEntries) {
+          const bytes = await readWithRetry(ref.hash);
+          if (!bytes) throw new Error("Can’t read this file.");
+          list.push({ path, bytes, type: mimeForFile(path, ref.mime) });
+        }
+        selected = list;
+      } else {
+        const linked = await linkedFiles(new TextDecoder().decode(homeBytes), media, readWithRetry);
+        selected = linked.slice(0, STUDIO_DRAFT_MAX_FILES);
+      }
+      return { owner, rev: 0, ...(seatHandle ? { handle: seatHandle } : {}), files: selected };
+    }
     const owner = me();
     if (includeFiles) {
       await ensureStudioSlices();

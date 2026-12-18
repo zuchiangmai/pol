@@ -6,6 +6,7 @@ import { outcomeErrorMessage } from "./shared.ts";
 type GardenCanvasProps = Pick<DemosProps, "previewGarden" | "saveGarden" | "go" | "toast" | "t" | "renderSlot"> & {
   readonly gardenSeats?: DemosProps["gardenSeats"] | undefined;
   readonly deployGarden?: DemosProps["deployGarden"] | undefined;
+  readonly defaultSeat?: string | undefined;
   readonly job: string;
   readonly deliverableId: string;
   readonly title: string;
@@ -38,6 +39,7 @@ export function GardenCanvas({
   saveGarden,
   gardenSeats,
   deployGarden,
+  defaultSeat,
   go,
   toast,
   t,
@@ -47,7 +49,7 @@ export function GardenCanvas({
 }: GardenCanvasProps): ReactNode {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [request, retry] = useState({ job, deliverableId });
-  const [seatInput, setSeatInput] = useState("");
+  const [seatInput, setSeatInput] = useState(defaultSeat ?? "");
   const [seats, setSeats] = useState<readonly { readonly cid: string; readonly name: string }[]>([]);
   const seatListId = useId();
   useEffect(() => {
@@ -86,6 +88,7 @@ export function GardenCanvas({
   };
   const openVisa = () => {
     if (state.kind !== "review" && state.kind !== "saved") return;
+    if (!seatInput && defaultSeat) setSeatInput(defaultSeat);
     setState({ ...state, kind: "visa" });
     void gardenSeats?.({})
       .then((res) => {

@@ -329,3 +329,73 @@ test("garden is included in default connected plugins and coordinators can deplo
     device.dispose();
   }
 });
+
+test("gardenDraft attaches an open reserved visa webpage with did:seat owner while preserving personal draft checks", async () => {
+  const { device } = await setup();
+  try {
+    const snap = device.model<DemosModel>("demos").sources.state.getSnapshot();
+    const calls: unknown[] = [];
+    let seatOwner = "did:seat:bafkreialice";
+    const bus: NonNullable<DemosCtx["commandBus"]> = {
+      async listApps() {
+        return [{ app: "garden", title: "Garden", summary: "Website", commands: {} }];
+      },
+      async describeApp() {
+        return undefined;
+      },
+      async invoke(app, action, input = {}) {
+        expect(app).toBe("garden");
+        expect(action).toBe("studioDraft");
+        calls.push(input);
+        if (input.seat) {
+          return {
+            ok: true,
+            data: {
+              draft: {
+                owner: seatOwner,
+                rev: 0,
+                handle: "alice",
+                files: [
+                  { path: "index.html", type: "text/html", bytes: site },
+                  { path: "cover.jpg", type: "image/jpeg", bytes: cover },
+                ],
+              },
+            },
+          };
+        }
+        return { ok: true, data: { draft: { owner: me, rev: 4, files: [{ path: "/index.html", type: "text/html", bytes: site }] } } };
+      },
+    };
+    const actions = gardenActions(
+      { commandBus: bus },
+      () => snap,
+      () => snap.active,
+    );
+    const personal = await actions.gardenDraft("pol");
+    expect(personal).toMatchObject({ ok: true, data: { draft: { owner: me, rev: 4, files: [{ path: "/index.html", bytes: site }] } } });
+    expect(calls[0]).toEqual({ includeFiles: true });
+
+    const seatDraft = await actions.gardenDraft("pol", "@alice");
+    expect(seatDraft).toMatchObject({
+      ok: true,
+      data: {
+        draft: {
+          owner: "did:seat:bafkreialice",
+          rev: 0,
+          handle: "alice",
+          files: [
+            { path: "/index.html", bytes: site },
+            { path: "/cover.jpg", bytes: cover },
+          ],
+        },
+      },
+    });
+    expect(calls[1]).toEqual({ includeFiles: true, seat: "@alice" });
+
+    seatOwner = me;
+    const wrongOwner = await actions.gardenDraft("pol", "@alice");
+    expect(wrongOwner.ok).toBe(false);
+  } finally {
+    device.dispose();
+  }
+});

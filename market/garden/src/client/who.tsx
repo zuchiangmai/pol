@@ -14,8 +14,10 @@ export interface WhoGardenFace {
 type PageProps = EntryProps<"who.page", WhoGardenFace, never, "garden">;
 type HostedProps = EntryProps<"who.hosted", WhoGardenFace, never, "garden">;
 
-export function WhoGardenPage({ did, handle, seat, useGarden, importSite, nameCard, t }: PageProps): ReactNode {
+export function WhoGardenPage({ did, handle, seat, useGarden, useApps, useCity, go, importSite, nameCard, t }: PageProps): ReactNode {
   const view = useGarden((g) => g.people.get(did));
+  const assistantEnabled = useApps((apps) => apps.some((app) => app.name === "demos" && app.enabled));
+  const canCoordinate = useCity((c) => c.roles.includes("coordinator"));
   const kept = view?.card?.body.name ?? "";
   const hosted = view?.hosted;
   const [typed, setTyped] = useState<string | null>(null);
@@ -83,6 +85,11 @@ export function WhoGardenPage({ did, handle, seat, useGarden, importSite, nameCa
           <Button disabled={busy} onClick={run(() => importSite(seat))}>
             {t("Deploy Personal Page")}
           </Button>
+          {hosted && assistantEnabled && canCoordinate ? (
+            <Button disabled={busy} onClick={() => go(`/demos/garden?seat=${encodeURIComponent(handle ? `@${handle}` : seat)}`)}>
+              {t("Edit in Assistant")}
+            </Button>
+          ) : null}
           {err ? (
             <span className="gd-who-m" role="alert">
               {err}

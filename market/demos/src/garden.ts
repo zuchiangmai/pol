@@ -15,7 +15,14 @@ const MAX_BYTES = 24 * 1024 * 1024;
 const MAX_FILES = 19;
 const SEAT_HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
 const fileSchema = s.object({ path: s.text(512), type: s.string(120), bytes: s.bytes(MAX_BYTES) });
-export const studioFiles = s.object({ draft: s.object({ owner: s.string(), rev: s.int(), files: s.array(fileSchema, MAX_FILES) }) });
+export const studioFiles = s.object({
+  draft: s.object({
+    owner: s.string(),
+    rev: s.int(),
+    handle: s.optional(s.string()),
+    files: s.array(fileSchema, MAX_FILES),
+  }),
+});
 export const gardenPreview = s.object({ html: s.string(64 * 1024 * 1024), rev: s.int(), version: s.string() });
 const gardenSeatItem = s.object({ cid: s.string(), name: s.string() });
 export const gardenSeatsResult = s.object({ seats: s.array(gardenSeatItem), nextCursor: s.optional(s.string()) });
@@ -80,7 +87,7 @@ export function gardenAttachments(files: readonly (Omit<DemosAttachment, "name">
 }
 
 export interface GardenActions {
-  gardenDraft(bot: string): Promise<ActionOutcome<Infer<typeof studioFiles>>>;
+  gardenDraft(bot: string, seat?: string): Promise<ActionOutcome<Infer<typeof studioFiles>>>;
   previewGarden(ref: DemosDraftRef): Promise<ActionOutcome<Infer<typeof gardenPreview>>>;
   saveGarden(input: Save): Promise<ActionOutcome<{ rev: number }>>;
   gardenSeats(): Promise<ActionOutcome<Infer<typeof gardenSeatsResult>>>;
@@ -172,28 +179,44 @@ export function gardenActions(
     return { bus, files, owner: candidate.owner, version: candidate.version };
   }
   return {
-    async gardenDraft(bot) {
+    async gardenDraft(bot, seat) {
       const bus = ctx.commandBus;
       const snap = snapshot();
       if (!bus || !connected(snap) || snap.scope !== "self" || snap.activeBot.id !== bot)
         return unavailable("Choose a personal assistant connected to Garden.");
-      const result = await bus.invoke("garden", "studioDraft", { includeFiles: true }, { confirmed: true });
+      const cleanSeat = seat?.trim() ?? "";
+      const result = await bus.invoke(
+        "garden",
+        "studioDraft",
+        cleanSeat ? { includeFiles: true, seat: cleanSeat } : { includeFiles: true },
+        { confirmed: true },
+      );
       if (!result.ok) return result;
       const current = snapshot();
       const data = result.data;
+      if (!studioFiles.is(data)) return unavailable("Check your Garden draft and its files.");
+      const validOwner = cleanSeat ? data.draft.owner.startsWith("did:seat:") : data.draft.owner === snap.me;
+      const normalizedPaths = sitePaths(data.draft.files.map((f) => f.path));
       if (
-        !studioFiles.is(data) ||
-        data.draft.owner !== snap.me ||
+        !validOwner ||
         current.me !== snap.me ||
         current.city !== snap.city ||
         current.scope !== "self" ||
         current.activeBot.id !== snap.activeBot.id ||
         !connected(current) ||
-        !sitePaths(data.draft.files.map((f) => f.path)) ||
+        !normalizedPaths ||
         data.draft.files.reduce((n, f) => n + f.bytes.length, 0) > MAX_BYTES
       )
         return unavailable("Check your Garden draft and its files.");
-      return { ok: true, data };
+      return {
+        ok: true,
+        data: {
+          draft: {
+            ...data.draft,
+            files: data.draft.files.map((f, i) => ({ ...f, path: normalizedPaths[i] ?? f.path })),
+          },
+        },
+      };
     },
     async previewGarden(ref) {
       const content = await read(ref);

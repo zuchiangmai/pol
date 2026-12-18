@@ -11228,6 +11228,9 @@
     },
     {
       "s": "Reserved visa not found."
+    },
+    {
+      "s": "This reserved visa doesn’t have a published webpage yet."
     }
   ],
   "clock": [
@@ -20910,6 +20913,18 @@
     },
     {
       "s": "{name} is empty. Choose another file."
+    },
+    {
+      "s": "Attach Visa Page"
+    },
+    {
+      "s": "Attach @{handle}"
+    },
+    {
+      "s": "Attach"
+    },
+    {
+      "s": "Garden · @{handle}"
     }
   ]
 }
