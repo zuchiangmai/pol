@@ -59,9 +59,18 @@ test("the preview and polis2 define the zones as production's limits.conf does, 
     expect(text.indexOf("limit_req_zone")).toBeLessThan(text.indexOf("server {"));
   }
   for (const path of ["deploy/zuchiangmai.com/locations.inc", "deploy/polis.exe.xyz/nginx.conf", "deploy/polis2.exe.xyz/nginx.conf"]) {
-    const location = wellKnownOf(read(path));
+    const text = read(path);
+    const location = wellKnownOf(text);
     expect(location).toContain("limit_req zone=pol_write burst=400 nodelay;");
     expect(location).toContain("limit_req zone=pol_relay burst=100 nodelay;");
+    expect(location).toContain("proxy_buffering off;");
+
+    const raslStart = text.indexOf("location /.well-known/rasl/ {");
+    expect(raslStart, path).toBeGreaterThanOrEqual(0);
+    const raslLocation = text.slice(raslStart, text.indexOf("}", raslStart));
+    expect(raslLocation, path).toContain("proxy_buffering on;");
+    expect(raslLocation, path).toContain("limit_req zone=pol_write burst=400 nodelay;");
+    expect(raslLocation, path).toContain("limit_req zone=pol_relay burst=100 nodelay;");
   }
 
   const resolveWriter = writerResolverOf(production);

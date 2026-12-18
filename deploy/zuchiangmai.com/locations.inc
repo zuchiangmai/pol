@@ -57,6 +57,24 @@ location /.well-known/ {
     limit_req zone=pol_relay burst=100 nodelay;
 }
 
+# Content-addressed blobs and DRISL blocks (GET/HEAD only): buffer responses in
+# nginx so slow client links drain from nginx rather than holding Node file
+# streams open, unlike zu-live SSE above.
+location /.well-known/rasl/ {
+    proxy_pass http://127.0.0.1:$pol_host_port;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Connection "";
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    proxy_buffering on;
+    proxy_read_timeout 60s;
+    proxy_send_timeout 60s;
+    client_max_body_size 64k;
+    limit_req zone=pol_write burst=400 nodelay;
+    limit_req zone=pol_relay burst=100 nodelay;
+}
+
 # Same-network transfer (packages/host/src/plugins/near.ts): the host tells
 # which network a device is on from the last entry of X-Forwarded-For, the
 # one the platform's proxy in front of this server wrote. So that entry stays
