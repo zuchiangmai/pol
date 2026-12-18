@@ -12,7 +12,7 @@ import {
 } from "../model.ts";
 import { ALL_CHANNEL_IDS, CHANNEL_GROUP_LABELS, defaultTermsOf, platformName, ymdLabel } from "./lib/ev.ts";
 import type { EchoProps } from "./page.tsx";
-import { CreatorIdentity, dayBadgeText, MetricChips, PlatformPill, QuoteHighlight, RolePill } from "./parts.tsx";
+import { dayBadgeText, MetricChips, PlatformPill, QuoteHighlight, RolePill } from "./parts.tsx";
 
 function splitLinesOrCommas(raw: string): string[] {
   return raw
@@ -89,8 +89,6 @@ export function WatchSeedSheet(props: EchoProps & { readonly watch: EchoWatchVie
 
   const [titleText, setTitleText] = useState(watch.title);
   const [aboutText, setAboutText] = useState(watch.about);
-  const residents = useEcho((s) => s.residents);
-  const [identity, setIdentity] = useState(watch.kind === "creator" ? (watch.did ?? "") : "");
   const [roleLabel, setRoleLabel] = useState(watch.kind === "creator" ? watch.roleLabel : "");
   const [cat, setCat] = useState(watch.kind === "event" ? watch.cat : "");
   const [tagsText, setTagsText] = useState(() => {
@@ -129,8 +127,7 @@ export function WatchSeedSheet(props: EchoProps & { readonly watch: EchoWatchVie
         kind: "creator",
         title: titleText.trim() || watch.title,
         about: aboutText.trim(),
-        roleLabel: roleLabel.trim(),
-        ...(identity ? { did: identity } : {}),
+        roleLabel: roleLabel.trim() || "Organization",
         handles: parseHandlesText(accountsText),
         domains: splitLinesOrCommas(domainsText),
         terms: splitLinesOrCommas(tagsText),
@@ -237,7 +234,6 @@ export function WatchSeedSheet(props: EchoProps & { readonly watch: EchoWatchVie
       }
     >
       <div className="ec-form">
-        {isCreator && steward ? <CreatorIdentity residents={residents} value={identity} onChange={setIdentity} t={t} /> : null}
         {!isCalendarEvent ? (
           <div className="ec-form-row">
             <label className="ec-field">

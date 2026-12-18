@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CityServiceHub, cityKeys, memoryLimits, Quota, QuotaLedger, type SvcFailure, type Who } from "@pol/svc-kit";
-import { retOf, type ValueMap, valueProblem } from "@pol/zu";
+import { retOf, valueProblem } from "@pol/zu";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import {
   Config,
@@ -213,10 +213,9 @@ test("inspect blocks private/local addresses (SSRF) and extracts platform metric
   expect(merged).toHaveLength(2);
 });
 
-test("start executes discovery within hard maxCalls cap, verifies AI quotes, and signs matched echo/mention records as city", async () => {
+test("start executes discovery within hard maxCalls cap, verifies AI quotes, and stores matched mentions in host SQLite", async () => {
   const keyStore = cityKeys(dir, CITY);
   const stateStore = fileEchoStateStore(dir, CITY);
-  const signed = new Map<string, ValueMap>();
 
   const fakeFetch = (async (url: string) => {
     if (url.includes("app.bsky.feed.searchPosts")) {
@@ -291,10 +290,6 @@ test("start executes discovery within hard maxCalls cap, verifies AI quotes, and
     is,
     env: { DEEPSEEK_API_KEY: "sk-test" },
     fetcher: fakeFetch,
-    signCityMention: async (k, body) => {
-      signed.set(k, body);
-    },
-    readCityMention: (k) => signed.get(k) as Record<string, unknown> | undefined,
   });
 
   await svc.call(
@@ -324,13 +319,13 @@ test("start executes discovery within hard maxCalls cap, verifies AI quotes, and
     expect(res.job?.excluded).toBe(1);
   });
 
-  expect(signed.get("bsky:bob.bsky.social_3k111")).toMatchObject({
-    of: "did:zu:host~ev1",
+  expect(stateStore.getMention("did:zu:host~ev1", "bsky:bob.bsky.social_3k111")).toMatchObject({
+    target: "did:zu:host~ev1",
     pf: "bsky",
     ai: "y",
   });
-  expect(signed.get("hn:999")).toMatchObject({
-    of: "did:zu:host~ev1",
+  expect(stateStore.getMention("did:zu:host~ev1", "hn:999")).toMatchObject({
+    target: "did:zu:host~ev1",
     pf: "hn",
     ai: "u",
   });
@@ -415,8 +410,6 @@ test("evaluateCandidateEvidence filters negative exclude terms and handles creat
 
   const keyStore = cityKeys(dir, CITY);
   const stateStore = fileEchoStateStore(dir, CITY);
-  const signedMentions = new Map<string, ValueMap>();
-  const signedDrafts = new Map<string, ValueMap>();
 
   const fakeFetch = (async (url: string) => {
     if (url.includes("app.bsky.feed.searchPosts")) {
@@ -462,12 +455,6 @@ test("evaluateCandidateEvidence filters negative exclude terms and handles creat
     stateStore,
     is,
     fetcher: fakeFetch,
-    signCityMention: async (k, body) => {
-      signedMentions.set(k, body);
-    },
-    signCityDraft: async (k, body) => {
-      signedDrafts.set(k, body);
-    },
   });
 
   await svc.call(
@@ -498,24 +485,21 @@ test("evaluateCandidateEvidence filters negative exclude terms and handles creat
     expect(res.job?.kept).toBe(2);
   });
 
-  const draft = signedDrafts.get("did:zu:coord~w-sandbox") as {
-    steps?: readonly { id: string; title: string }[];
-    viewpoints?: readonly { id: string; title: string }[];
-  };
+  const draft = stateStore.getDraft("did:zu:coord~w-sandbox");
   expect((draft?.steps ?? []).length).toBeGreaterThanOrEqual(1);
   expect((draft?.viewpoints ?? []).length).toBeGreaterThanOrEqual(1);
-  expect(signedMentions.get("bsky:lin.bsky.social_3ks1")).toMatchObject({
-    of: "did:zu:coord~w-sandbox",
+  const keptMention = stateStore.getMention("did:zu:coord~w-sandbox", "bsky:lin.bsky.social_3ks1");
+  expect(keptMention).toMatchObject({
+    target: "did:zu:coord~w-sandbox",
     ai: "y",
   });
-  expect((signedMentions.get("bsky:lin.bsky.social_3ks1") as { step?: string; topic?: string })?.step).toBeTruthy();
-  expect((signedMentions.get("bsky:lin.bsky.social_3ks1") as { step?: string; topic?: string })?.topic).toBeTruthy();
+  expect(keptMention?.step).toBeTruthy();
+  expect(keptMention?.topic).toBeTruthy();
 });
 
 test("creator discovery queries all bound account handles and classifies X posts as own by @screenName even when display name differs", async () => {
   const keyStore = cityKeys(dir, CITY);
   const stateStore = fileEchoStateStore(dir, CITY, { perEvent: 40, perMonth: 400 });
-  const signedMentions = new Map<string, Record<string, unknown>>();
   const queriedKeywords: string[] = [];
 
   const fakeFetch = (async (input: string | URL | Request) => {
@@ -555,9 +539,6 @@ test("creator discovery queries all bound account handles and classifies X posts
     stateStore,
     is,
     fetcher: fakeFetch,
-    signCityMention: async (k, body) => {
-      signedMentions.set(k, body);
-    },
   });
 
   await svc.call("key", { provider: "justoneapi", key: "jo-key-test" }, { asker: COORD, to: CITY });
@@ -588,8 +569,8 @@ test("creator discovery queries all bound account handles and classifies X posts
   });
 
   expect(queriedKeywords).toContain("4seasDeSoc");
-  expect(signedMentions.get("x:1860000000000000123")).toMatchObject({
-    of: "did:zu:coord~w-zcm",
+  expect(stateStore.getMention("did:zu:coord~w-zcm", "x:1860000000000000123")).toMatchObject({
+    target: "did:zu:coord~w-zcm",
     pf: "x",
     author: "4seasDeSoc",
     role: "own",
@@ -614,7 +595,6 @@ test("a configured search engine joins every run without being picked, and an un
     stateStore,
     is,
     fetcher: fakeFetch,
-    signCityMention: async () => {},
   });
 
   await svc.call("key", { provider: "tavily", key: "tv-key-test" }, { asker: COORD, to: CITY });
@@ -775,7 +755,6 @@ test("a WeChat account is found by name and its own history is read with reads a
 test("a creator run reads the WeChat account's own posts and keeps them as the account's content", async () => {
   const keyStore = cityKeys(dir, CITY);
   const stateStore = fileEchoStateStore(dir, CITY, { perEvent: 40, perMonth: 400 });
-  const signed = new Map<string, Record<string, unknown>>();
   const fetcher = (async (input: string | URL | Request) => {
     const url = String(input);
     if (url.includes("/search-account/v3")) {
@@ -815,9 +794,6 @@ test("a creator run reads the WeChat account's own posts and keeps them as the a
     stateStore,
     is,
     fetcher,
-    signCityMention: async (k, body) => {
-      signed.set(k, body);
-    },
   });
   await svc.call("key", { provider: "justoneapi", key: "jo-key" }, { asker: COORD, to: CITY });
   await svc.call(
@@ -843,9 +819,9 @@ test("a creator run reads the WeChat account's own posts and keeps them as the a
     expect(res.job?.state).toBe("done");
     expect(res.job?.kept).toBeGreaterThanOrEqual(1);
   });
-  const own = [...signed.values()].find((b) => b.pf === "wx" && b.role === "own");
-  expect(own).toMatchObject({ of: "did:zu:coord~w-zcm2", title: "Winter residency" });
-  expect((own?.snaps as { views?: number }[] | undefined)?.at(-1)?.views).toBe(40);
+  const own = stateStore.listMentions("did:zu:coord~w-zcm2").find((b) => b.pf === "wx" && b.role === "own");
+  expect(own).toMatchObject({ target: "did:zu:coord~w-zcm2", title: "Winter residency" });
+  expect(own?.snaps?.at(-1)?.views).toBe(40);
 });
 
 const KEYED_ENV = (fetcher: typeof fetch, providers: readonly string[]) => ({
@@ -1015,7 +991,6 @@ test.each([0, 100_000])(
       is,
       fetcher,
       env: { TAVILY_API_KEY: "demo" },
-      signCityMention: async () => {},
     });
     onTestFinished(() => svc.stopAll());
     const event = "did:zu:host~w-talk";

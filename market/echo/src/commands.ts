@@ -23,7 +23,6 @@ import {
   CAT_MAX,
   type Echo,
   type EchoAddLinkOptions,
-  type EchoIdentityInput,
   type EchoJudgeMeta,
   type EchoMentionRole,
   type EchoMentionView,
@@ -65,7 +64,6 @@ export interface EchoCommandOps {
   saveSeed(eventId: string, patch: Partial<EchoSeed>): Promise<void>;
   saveWatch(input: EchoWatchInput, existingId?: string): Promise<string>;
   deleteWatch(targetId: string): Promise<void>;
-  bindIdentity(input: EchoIdentityInput): Promise<{ readonly acct: string; readonly key: string }>;
   saveEventStructure(
     targetId: string,
     patch: { readonly steps?: readonly EchoProcessStep[]; readonly viewpoints?: readonly EchoViewpoint[] },
@@ -234,21 +232,6 @@ const creatorHandleSchema = s.object({
   url: s.optional(s.string(600)),
   mode: s.optional(s.oneOf("auto", "link_only")),
   trust: s.optional(s.oneOf("self", "steward", "observed")),
-});
-
-const personNodeSchema = s.object({
-  id: s.string(),
-  did: s.optional(s.string()),
-  name: s.string(),
-  handle: s.optional(s.string()),
-  resident: s.boolean(),
-  roles: s.array(s.string()),
-  identities: s.array(creatorHandleSchema),
-  ownPostCount: s.int(),
-  replyCount: s.int(),
-  views: s.int(),
-  eng: s.int(),
-  latestAt: s.optional(s.int()),
 });
 
 const summaryWatchSchema = s.object({
@@ -966,56 +949,6 @@ export function echoCommands(ops: EchoCommandOps) {
         };
       },
     }),
-    people: cmd({
-      doc: "List community members and external contributors in the Echo interaction graph.",
-      effect: "read",
-      args: s.object({
-        residentOnly: s.optional(s.doc(s.boolean(), "When true, return only city residents")),
-        limit: s.optional(s.doc(s.int(), "Maximum number of people to return")),
-        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
-      }),
-      ret: s.object({
-        total: s.int(),
-        items: s.array(personNodeSchema),
-        nextCursor: s.optional(s.string()),
-      }),
-      nextStep: "Check local device storage and retry echo.people.",
-      async run(args) {
-        const snap = await ops.readEcho();
-        const rawPeople = (snap.people ?? []).filter((p) => (args.residentOnly ? p.resident : true));
-        const mapped = rawPeople.map((p) => ({
-          id: p.id,
-          ...(p.did ? { did: p.did } : {}),
-          name: p.name,
-          ...(p.handle ? { handle: p.handle } : {}),
-          resident: p.resident,
-          roles: [...p.roles],
-          identities: p.identities.map((h) => ({
-            pf: h.pf,
-            handle: h.handle,
-            ...(h.acct ? { acct: h.acct } : {}),
-            ...(h.id ? { id: h.id } : {}),
-            ...(h.url ? { url: h.url } : {}),
-            ...(h.mode ? { mode: h.mode } : {}),
-            ...(h.trust ? { trust: h.trust } : {}),
-          })),
-          ownPostCount: p.ownPostCount,
-          replyCount: p.replyCount,
-          views: p.views,
-          eng: p.eng,
-          ...(p.latestAt !== undefined ? { latestAt: p.latestAt } : {}),
-        }));
-        const paged = paginateItems(mapped, args.limit, args.cursor);
-        return {
-          ok: true,
-          data: {
-            total: mapped.length,
-            items: paged.items,
-            ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
-          },
-        };
-      },
-    }),
     quota: cmd({
       doc: "Read Echo follower counts and history, account sync status, channels, providers, and quota usage.",
       effect: "read",
@@ -1216,38 +1149,6 @@ export function echoCommands(ops: EchoCommandOps) {
         withTarget(target, "Verify watch owner or coordinator permissions and retry echo.deleteWatch.", async (resolved) => {
           await ops.deleteWatch(resolved);
           return { id: resolved, removed: true };
-        }),
-    }),
-    bindIdentity: cmd({
-      doc: "Bind or merge an external social account identity to a resident or actor.",
-      effect: "write",
-      args: s.object({
-        acct: s.doc(s.text(600), "Standard acct:user@host URI, handle, or profile URL"),
-        actorDid: s.optional(s.doc(s.string(120), "Resident DID to bind this external account to")),
-        actorName: s.optional(s.doc(s.string(120), "Display name when binding to a non-resident actor")),
-        url: s.optional(s.doc(s.string(600), "Canonical profile URL (Schema.org sameAs)")),
-        id: s.optional(s.doc(s.string(160), "Immutable platform account ID (such as WeChat __biz or gh_)")),
-        off: s.optional(s.doc(s.boolean(), "When true, unbind this external account")),
-      }),
-      ret: s.object({
-        acct: s.string(),
-        key: s.string(),
-        bound: s.boolean(),
-      }),
-      errs: {
-        forbidden: "Sign in as a city resident to bind an external identity.",
-      },
-      run: (args) =>
-        guard("Sign in as a city resident and retry echo.bindIdentity.", async () => {
-          const res = await ops.bindIdentity({
-            acct: args.acct,
-            ...(args.actorDid !== undefined ? { actorDid: args.actorDid } : {}),
-            ...(args.actorName !== undefined ? { actorName: args.actorName } : {}),
-            ...(args.url !== undefined ? { url: args.url } : {}),
-            ...(args.id !== undefined ? { id: args.id } : {}),
-            ...(args.off !== undefined ? { off: args.off } : {}),
-          });
-          return { ok: true, data: { acct: res.acct, key: res.key, bound: args.off !== true } };
         }),
     }),
     saveStructure: cmd({

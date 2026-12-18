@@ -277,7 +277,7 @@ test("sola: residents and coordinators see it; with auto on, the intake runs as 
   await expect(cities.put("city/role", "x", {})).rejects.toThrow("through the chain");
 });
 
-test("echo: off until turned on; when enabled, registers on zu-svc and requires resident auth", async () => {
+test("echo: off until turned on; when enabled, exposes public read state and snapshot while gating mutations", async () => {
   const city = await start([{ op: "disabled", id: "echo", disabled: false }]);
   expect(
     (host as unknown as App).ctx
@@ -286,8 +286,14 @@ test("echo: off until turned on; when enabled, registers on zu-svc and requires 
       .map((p) => p.description.name)
       .sort(),
   ).toEqual(["echo", "quota"]);
-  expect(Object.keys((await listServices(origin)).svcs)).toEqual([]);
-  await expect(callService(origin, "echo", "state", {})).rejects.toMatchObject({ status: 401 });
+  expect(Object.keys((await listServices(origin)).svcs)).toEqual(["echo"]);
+  const st = await callService(origin, "echo", "state", {});
+  expect(st).toBeDefined();
+  const snap = (await callService(origin, "echo", "snapshot", {})) as { snapshot?: string };
+  expect(typeof snap.snapshot).toBe("string");
+  expect(JSON.parse(snap.snapshot ?? "{}").echo?.viewerRole).toBe("visitor");
+  await expect(callService(origin, "echo", "key", { provider: "bocha", key: "k" })).rejects.toMatchObject({ status: 403 });
+  await expect(callService(origin, "echo", "putlink", { target: "w1", url: "https://example.com" })).rejects.toMatchObject({ status: 403 });
 });
 
 test("live: issues blind POPRF pass to resident and relays unauthenticated anonymous say and like as city records", async () => {

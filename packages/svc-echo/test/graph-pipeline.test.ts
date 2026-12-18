@@ -2,7 +2,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cityKeys } from "@pol/svc-kit";
-import type { ValueMap } from "@pol/zu";
 import { afterEach, describe, expect, test } from "vitest";
 import { Config, echoProvider } from "../src/echo.ts";
 import { assignCreatorReplies, evaluateCandidateEvidence, parseExternalUrl } from "../src/normalize.ts";
@@ -125,7 +124,6 @@ describe("svc-echo standard normalization and anti-noise pipeline", () => {
     const keyStore = cityKeys(root, CITY);
     keyStore.write("echo.twitterapi", "tw-test-key");
 
-    const mentions = new Map<string, ValueMap>();
     const watches = new Map<string, Record<string, unknown>>([
       [
         "w-team",
@@ -255,10 +253,6 @@ describe("svc-echo standard normalization and anti-noise pipeline", () => {
         const st = (w.body as { stewards?: readonly string[] }).stewards ?? [];
         return st.includes(asker);
       },
-      signCityMention: async (key, body) => {
-        mentions.set(key, body);
-      },
-      readCityMention: (key) => mentions.get(key) as Record<string, unknown> | undefined,
     });
 
     await expect(
@@ -303,10 +297,10 @@ describe("svc-echo standard normalization and anti-noise pipeline", () => {
       await new Promise((r) => setTimeout(r, 15));
     }
 
-    expect(mentions.has("x:901")).toBe(false);
-    expect(mentions.get("x:902")).toMatchObject({ role: "own", of: "w-team" });
-    expect(mentions.get("x:903")).toMatchObject({ replyTo: "x:902" });
-    expect(mentions.get("x:904")).toMatchObject({ replyTo: "x:902", author: "builder_lee" });
+    expect(stateStore.getMention("w-team", "x:901")).toBeUndefined();
+    expect(stateStore.getMention("w-team", "x:902")).toMatchObject({ role: "own", target: "w-team" });
+    expect(stateStore.getMention("w-team", "x:903")).toMatchObject({ replyTo: "x:902" });
+    expect(stateStore.getMention("w-team", "x:904")).toMatchObject({ replyTo: "x:902", author: "builder_lee" });
     expect(stateStore.getCursor?.("x:4seasdesoc")?.sinceAt).toBe(1_700_000_020_000);
 
     await svc.call(
@@ -332,7 +326,7 @@ describe("svc-echo standard normalization and anti-noise pipeline", () => {
       await new Promise((r) => setTimeout(r, 15));
     }
 
-    const shared = mentions.get("x:902") as { of?: string; targets?: readonly string[] } | undefined;
-    expect(shared?.targets).toEqual(expect.arrayContaining(["w-team", "w-other"]));
+    expect(stateStore.getMention("w-team", "x:902")).toMatchObject({ role: "own", target: "w-team" });
+    expect(stateStore.getMention("w-other", "x:902")).toMatchObject({ role: "own", target: "w-other" });
   });
 });

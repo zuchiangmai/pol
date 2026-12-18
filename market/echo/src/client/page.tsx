@@ -9,7 +9,6 @@ import type {
   Echo,
   EchoAddLinkOptions,
   EchoEventReport,
-  EchoIdentityInput,
   EchoJudgeMeta,
   EchoMentionRole,
   EchoPref,
@@ -36,7 +35,6 @@ export interface EchoFace {
   saveSeed(eventId: string, patch: Partial<EchoSeed>): Promise<void>;
   saveWatch(input: EchoWatchInput, existingId?: string): Promise<string>;
   deleteWatch(targetId: string): Promise<void>;
-  bindIdentity(input: EchoIdentityInput): Promise<{ readonly acct: string; readonly key: string }>;
   saveEventStructure(
     targetId: string,
     patch: { readonly steps?: readonly EchoProcessStep[]; readonly viewpoints?: readonly EchoViewpoint[] },
@@ -110,8 +108,7 @@ export function EchoPage(props: EchoProps): ReactNode {
   );
   const line = renderFactorySlot("city.line", {});
 
-  const routeKind: "" | "accounts" | "posts" | "people" =
-    kind === "accounts" ? "accounts" : kind === "posts" ? "posts" : kind === "people" ? "people" : "";
+  const routeKind: "" | "accounts" | "posts" = kind === "accounts" ? "accounts" : kind === "posts" ? "posts" : "";
 
   const body = !city ? (
     echoLoaded ? (
@@ -134,7 +131,7 @@ export function EchoPage(props: EchoProps): ReactNode {
       {bar}
       {line}
       {body}
-      {city && kind === "new" && !closed && viewerRole !== "visitor" ? <NewProfileSheet {...props} /> : null}
+      {city && kind === "new" && !closed && steward ? <NewProfileSheet {...props} /> : null}
       {city && kind === "edit" && !closed && viewerRole !== "visitor" ? <EditProfileSheet {...props} targetId={id} /> : null}
       {city && steward && kind === "settings" && !closed ? <SettingsSheet {...props} /> : null}
     </div>

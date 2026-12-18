@@ -46,10 +46,6 @@ export function apply(ctx: Context): void {
     deleteWatch: async (target) => {
       await cmds.deleteWatch({ target });
     },
-    bindIdentity: async (input) => {
-      const res = await cmds.bindIdentity(input);
-      return { acct: res.acct, key: res.key };
-    },
     saveEventStructure: async (target, patch) => {
       await cmds.saveStructure({ target, ...patch });
     },

@@ -301,7 +301,7 @@ function sumPairs(pairs: readonly (readonly [string, number])[] | undefined): nu
   return sum;
 }
 
-export function retainMetrics(prev: SnapBody | undefined, observation: SnapBody): SnapBody {
+function retainMetrics(prev: SnapBody | undefined, observation: SnapBody): SnapBody {
   if (!prev) return observation;
   const missingViews = prev.views !== undefined && observation.views === undefined;
   return {
@@ -984,7 +984,7 @@ function mdLabelWithZone(ms: number, zone: number): string {
   return `${m}.${day}`;
 }
 
-export function platformStatsOf(confirmed: readonly EchoMentionView[], externalOnly: boolean): readonly EchoPlatformStat[] {
+function platformStatsOf(confirmed: readonly EchoMentionView[], externalOnly: boolean): readonly EchoPlatformStat[] {
   const map = new Map<string, { pf: string; count: number; eng: number; views: number; viewsFloor: boolean }>();
   for (const m of confirmed) {
     if (externalOnly && m.role === "own") continue;
@@ -1005,7 +1005,7 @@ const STANCE_DEFAULTS: Readonly<Record<EchoStance, { readonly title: string; rea
   question: { title: "具体细节求证与实操追问", desc: "围绕具体做法、材料经验或后续协作机制提出追问。" },
 };
 
-export function resolveEventStructure(
+function resolveEventStructure(
   confirmed: readonly EchoMentionView[],
   explicitSteps: readonly EchoProcessStep[] | undefined,
   explicitViewpoints: readonly EchoViewpoint[] | undefined,

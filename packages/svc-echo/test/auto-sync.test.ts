@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
 import { cityKeys } from "@pol/svc-kit";
-import { bodyCid, encode, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
+import { bodyCid, encode, recordCid, secretKeySigner, signRecord } from "@pol/zu";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { type Account, readWatches, watchedAccounts } from "../src/auto-sync.ts";
-import { Config, echoProvider, fileEchoStateStore } from "../src/index.ts";
+import { Config, type EchoStoredMention, echoProvider, fileEchoStateStore } from "../src/index.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const DAY = 86400000;
@@ -28,16 +28,25 @@ function fixture(settings: Record<string, number> = {}) {
   const wechat = vi.fn((_path: string, _form: URLSearchParams) => Response.json({ code: 0, data: [] }));
   let now = START;
   const urls: URL[] = [];
-  const rows = new Map<string, ValueMap>();
-  const sign = vi.fn(async (key: string, body: ValueMap) => {
-    rows.set(key, body);
+  const rows = new Map<string, EchoStoredMention>();
+  const sign = vi.fn((mention: EchoStoredMention) => {
+    rows.set(mention.key, mention);
   });
   const history = vi.fn((_url: URL) => Response.json({ tweets: [post("99", START - DAY * 8)] }));
   const replies = vi.fn((_url: URL) => Response.json({ tweets: [] }));
   const latest = vi.fn(() => Response.json({ tweets: [post("1"), post("2")] }));
   const timeline = vi.fn(() => Response.json({ data: { tweets: [post("1")] } }));
   const start = () => {
-    const state = fileEchoStateStore(root, CITY);
+    const rawState = fileEchoStateStore(root, CITY);
+    const state = {
+      ...rawState,
+      upsertMention(mention: EchoStoredMention) {
+        sign(mention);
+        const saved = rawState.upsertMention(mention);
+        rows.set(saved.key, saved);
+        return saved;
+      },
+    };
     const config = Config["~standard"].validate(settings) as { value: Config };
     const svc = echoProvider({
       city: CITY,
@@ -47,14 +56,17 @@ function fixture(settings: Record<string, number> = {}) {
       is: () => true,
       env: { TWITTERAPI_KEY: "test", BRAVE_API_KEY: "test" },
       now: () => now,
-      signCityMention: sign,
-      readCityMention: (key) => rows.get(key),
       autoAccounts: () => accounts,
       fetcher: async (input, init) => {
         const url = new URL(String(input));
         urls.push(url);
         if (url.hostname === "api.justoneapi.com") return wechat(url.pathname, new URLSearchParams(String(init?.body)));
-        if (url.pathname.endsWith("/info")) return Response.json({ data: author });
+        if (url.pathname.endsWith("/info")) {
+          const requested = url.searchParams.get("userName") ?? "";
+          return Response.json({
+            data: requested.toLowerCase() === "partner" ? { userName: "partner", id: "66" } : author,
+          });
+        }
         if (url.pathname.endsWith("/last_tweets")) return timeline();
         if (url.pathname.includes("/tweet/replies")) return replies(url);
         if (url.searchParams.get("queryType") !== "Latest") throw Error("unexpected paid search");
@@ -132,7 +144,7 @@ const wxPage = (reads: number, next = "") =>
 test("WeChat daily refresh uses the city key, keeps article readings across restarts and never runs X history or profile calls", async () => {
   const h = fixture();
   h.accounts.splice(0, 1, ...wxWatch());
-  expect(h.accounts).toEqual([{ target: "one", pf: "wx", handle: "zuzalu" }]);
+  expect(h.accounts).toEqual([{ target: "one", targets: ["one"], pf: "wx", handle: "zuzalu" }]);
   h.keys.write("justoneapi", "test-city");
   let views = 23;
   h.wechat.mockImplementation((path, form) => {
@@ -277,7 +289,9 @@ test("history holds the original query for continuation and retries a rejected w
   const first = h.urls.at(-1)?.searchParams.get("query");
   h.advance(DAY);
   await h.svc.syncDue();
-  h.sign.mockRejectedValueOnce(new Error("host busy"));
+  h.sign.mockImplementationOnce(() => {
+    throw new Error("host busy");
+  });
   await expect(h.svc.syncDue()).rejects.toThrow("host busy");
   expect(h.urls.at(-1)?.searchParams.get("cursor")).toBe("signed-page");
   h.advance(DAY);
@@ -292,16 +306,16 @@ test("history holds the original query for continuation and retries a rejected w
   expect(h.urls.at(-1)?.searchParams.get("query")).not.toBe(first);
 });
 
-test("background work reserves manual headroom and rotates across targets sharing a handle", async () => {
+test("background work deduplicates shared handles globally across targets in a single fetch", async () => {
   const h = fixture();
   h.accounts.push({ target: "two", handle: "zuzalu" });
   h.state.writeSettings({ perMonth: 7, perEvent: 4 });
   await h.svc.syncDue();
-  await h.svc.syncDue();
   expect(h.rows.get("x:1")?.targets).toEqual(["one", "two"]);
-  await h.svc.syncDue();
-  expect(h.urls).toHaveLength(5);
-  expect(h.state.usageOf("2026-12")).toBe(5);
+  expect(h.state.getMention("one", "x:1")?.targets).toEqual(["one", "two"]);
+  expect(h.state.getMention("two", "x:1")?.targets).toEqual(["one", "two"]);
+  expect(h.urls).toHaveLength(3);
+  expect(h.state.usageOf("2026-12")).toBe(3);
 });
 
 test("unloading during a request stops subsequent requests and writes", async () => {
@@ -318,10 +332,16 @@ test("unloading during a request stops subsequent requests and writes", async ()
 
 test("failure in one account does not starve the other or advance progress", async () => {
   const h = fixture();
-  h.accounts.push({ target: "two", handle: "zuzalu" });
-  h.sign.mockRejectedValueOnce(new Error("write failed"));
+  h.accounts.push({ target: "two", handle: "partner" });
+  h.sign.mockImplementationOnce(() => {
+    throw new Error("write failed");
+  });
   await expect(h.svc.syncDue()).rejects.toThrow("write failed");
   expect(h.state.getCursor?.("x:zuzalu")).toBeUndefined();
+  h.timeline.mockImplementationOnce(() =>
+    Response.json({ data: { tweets: [{ ...post("1"), author: { userName: "partner", id: "66" } }] } }),
+  );
+  h.latest.mockImplementationOnce(() => Response.json({ tweets: [{ ...post("1"), author: { userName: "partner", id: "66" } }] }));
   await h.svc.syncDue();
   expect(h.rows.get("x:1")?.targets).toEqual(["two"]);
 });
@@ -359,7 +379,7 @@ test("catalog sync finds a coordinator's signed creator watch and ignores anothe
   const list = readWatches(storage, CITY);
   expect(list).toHaveLength(2);
   const trusted = (by: string) => by === coordinator;
-  expect(watchedAccounts(list, trusted, () => true)).toEqual([{ target: "one", handle: "zuzalu" }]);
+  expect(watchedAccounts(list, trusted, () => true)).toEqual([{ target: "one", targets: ["one"], handle: "zuzalu" }]);
   expect(watchedAccounts([...list, { by: coordinator, target: "one", body: { ...accounts, off: true } }], trusted, () => true)).toEqual([]);
   expect(
     watchedAccounts(
@@ -503,7 +523,18 @@ test("automatic refresh and backfill store direct replies as people, keeping ori
   const h = fixture();
   h.timeline.mockImplementationOnce(() => Response.json({ tweets: [{ ...post("1"), replyCount: 3 }] }));
   h.history.mockImplementationOnce(() => Response.json({ tweets: [{ ...post("99", START - DAY * 8), replyCount: 1 }] }));
-  h.rows.set("x:99", { role: "own", of: "one", ai: "y", title: "Known" });
+  h.state.upsertMention({
+    target: "one",
+    key: "x:99",
+    url: "https://x.com/Zuzalu/status/99",
+    pf: "x",
+    via: "search",
+    by: CITY,
+    updatedAt: START - DAY * 8,
+    role: "own",
+    ai: "y",
+    title: "Known",
+  });
   h.replies.mockImplementation((url) => {
     const parent = url.searchParams.get("tweetId");
     return Response.json({ tweets: [{ ...post(`7${parent}`), author: { userName: "reader" }, inReplyToId: parent }] });
@@ -545,7 +576,16 @@ test("the active watch sees one exact audience sample per refresh and a signed c
     { ...first, at: START + DAY / 4, followers: 0, change: -42, history: [...first.history, { at: START + DAY / 4, count: 0 }] },
   ]);
   h.accounts.splice(0, 1, { target: "other", handle: "zuzalu" });
-  expect(await read()).toEqual([]);
+  expect(await read()).toEqual([
+    {
+      ...first,
+      target: "other",
+      at: START + DAY / 4,
+      followers: 0,
+      change: -42,
+      history: [...first.history, { at: START + DAY / 4, count: 0 }],
+    },
+  ]);
 });
 
 test("a missing audience gets at most one idle profile check daily, across restarts, with quota reserved for posts", async () => {

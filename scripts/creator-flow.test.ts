@@ -5,8 +5,8 @@ import { expect, test } from "vitest";
 import { idOf } from "../market/archive/src/fold.ts";
 import * as archive from "../market/archive/src/index.ts";
 import type { ArchiveModel } from "../market/archive/src/model.ts";
-import * as echo from "../market/echo/src/index.ts";
 import type { EchoModel } from "../market/echo/src/model.ts";
+import { startEchoHost } from "../market/echo/test/host-harness.ts";
 import * as events from "../market/events/src/index.ts";
 import type { EventsModel } from "../market/events/src/model.ts";
 import * as garden from "../market/garden/src/index.ts";
@@ -36,7 +36,8 @@ test("a published note links the speaker, the source and its actual writer acros
   const calendar = start(events, options);
   const library = start(archive, options);
   const studio = start(post, options);
-  const monitor = start(echo, options);
+  const monitor = startEchoHost(options);
+  monitor.office("coordinator", [desk]);
   const profile = start(garden, { ...options, hangHost: true, offline: true });
   const devices = [calendar, library, studio, monitor, profile];
   try {
@@ -83,13 +84,25 @@ test("a published note links the speaker, the source and its actual writer acros
     const { id } = await unwrapOutcome(publish.create.run({ text: "Read the notes", creator: [{ did: editor }] }));
     await unwrapOutcome(publish.update.run({ id, event, from: [block] }));
     const { noteKey } = await unwrapOutcome(
-      publish.upsertReceipt.run({ draftId: id, platform: "x", url: "https://social.example/session/1", archiveDraft: true }),
+      publish.upsertReceipt.run({
+        draftId: id,
+        platform: "x",
+        url: "https://x.com/fieldwork_desk/status/100000001",
+        handle: "fieldwork_desk",
+        archiveDraft: true,
+      }),
     );
     await deliver(studio, "post/note", [library, monitor, profile]);
     const { id: watch } = await unwrapOutcome(
-      reporting.commands.saveWatch.run({ kind: "creator", title: "Reader", did: seat, handles: [], terms: ["session"] }),
+      reporting.commands.saveWatch.run({
+        kind: "creator",
+        title: "Fieldwork Desk",
+        roleLabel: "Organization",
+        handles: [{ pf: "x", handle: "fieldwork_desk" }],
+        terms: ["session"],
+      }),
     );
-    await monitor.settle();
+    await monitor.syncHost();
     const ownPosts = () => {
       const result = reporting.sources.echo.getSnapshot().watchReports.get(watch);
       if (result?.kind !== "creator") throw new Error("Missing creator report");
@@ -120,7 +133,7 @@ test("a published note links the speaker, the source and its actual writer acros
     );
     expect((await credits(desk)).items).toHaveLength(0);
     expect((await credits(editor)).items).toMatchObject([{ role: "creator", kind: "post" }]);
-    expect(ownPosts()).toHaveLength(0);
+    expect(ownPosts()).toHaveLength(1);
     for (const device of devices) {
       device.tick(2000);
       device.seed(guest, { type: SEAT_CLAIM_TYPE, key, to: city, body: { code: claimCode(secret) } });
@@ -139,10 +152,11 @@ test("a published note links the speaker, the source and its actual writer acros
     expect(library.records("arc/item")[0]?.body?.creator).toEqual([{ did: seat, name: "Reader" }]);
     await unwrapOutcome(publish.setCredits.run({ id: noteKey, creator: [{ did: guest }] }));
     await deliver(studio, "post/note", [monitor, library, profile]);
+    await monitor.syncHost();
     expect(ownPosts()).toHaveLength(1);
     expect((await credits(editor)).items).toHaveLength(0);
     const posts = (await credits(guest)).items.filter((item) => item.kind === "post");
-    expect(posts).toMatchObject([{ role: "creator", url: "https://social.example/session/1" }]);
+    expect(posts).toMatchObject([{ role: "creator", url: "https://x.com/fieldwork_desk/status/100000001" }]);
     expect(studio.records("post/note")).toHaveLength(1);
   } finally {
     for (const device of devices) device.dispose();

@@ -6,12 +6,12 @@ export { types } from "./types.ts";
 export const name = "echo";
 export const inject = {
   required: [...PAGE_SERVICES, "data"],
-  optional: ["svc.echo", "svc.link", "svc.ai", "domain.events", "domain.card", "domain.who"],
+  optional: ["svc.echo", "svc.ai"],
 } as const;
 
 export const grants: Grants = {
   keys: {
-    types: ["echo/watch", "echo/identity", "echo/seed", "echo/mention", "echo/judge", "echo/cat", "echo/plan", "arc/item", "arc/hide"],
+    types: ["social/entity", "echo/watch", "echo/seed", "echo/judge", "arc/item", "arc/hide"],
   },
   data: {
     read: ["echo/pref", "echo/note"],
