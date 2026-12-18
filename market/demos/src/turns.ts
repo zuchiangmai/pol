@@ -927,6 +927,15 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
 const TOOL_ACTIVITY_LABELS: Readonly<Record<string, string>> = {
   query_plugin: "Checking connections",
+  apps: "Checking connections",
+  pol_apps: "Checking connections",
+  describe: "Checking connections",
+  pol_describe: "Checking connections",
+  call: "Checking connections",
+  pol_call: "Checking connections",
+  list_services: "Checking connections",
+  search_records: "Checking connections",
+  get_record: "Checking connections",
   web_search: "Searching the web",
   web_fetch: "Searching the web",
   fetch_url: "Searching the web",
@@ -942,10 +951,58 @@ const TOOL_ACTIVITY_LABELS: Readonly<Record<string, string>> = {
   transcribe_audio: "Transcribing audio",
   synthesize_deck_article: "Organizing article draft",
   deliver_draft: "Preparing draft",
+  write: "Preparing draft",
+  edit: "Preparing draft",
+  propose_draft: "Preparing draft",
+  garden_design: "Preparing draft",
   draw_illustration: "Creating illustration",
 };
 
-function pendingActivityLabel(events: DemosTaskDetail["events"], after: number): string | undefined {
+const MAX_NARRATION_LABEL_CHARS = 60;
+
+function formatNarrationLabel(raw: string): string {
+  const stripped = raw
+    .replace(/^\s*#{1,6}\s+/gm, "")
+    .replace(/^\s*>\s?/gm, "")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/`+/g, "")
+    .replace(/\*\*\*([^*]+)\*\*\*/g, "$1")
+    .replace(/___([^_]+)___/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/~~([^~]+)~~/g, "$1")
+    .replace(/\*([^*\n]+)\*/g, "$1")
+    .replace(/(^|[^\p{L}\p{N}])_([^_\n]+)_(?=[^\p{L}\p{N}]|$)/gu, "$1$2")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!stripped || stripped.length <= MAX_NARRATION_LABEL_CHARS) return stripped;
+  let cut = stripped.slice(0, MAX_NARRATION_LABEL_CHARS - 1);
+  const lastCode = cut.charCodeAt(cut.length - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) cut = cut.slice(0, -1);
+  return `${cut.trimEnd()}…`;
+}
+
+type PendingActivity =
+  | { readonly labelKey: string; readonly labelText?: undefined }
+  | { readonly labelKey?: undefined; readonly labelText: string };
+
+function stepNarrationBefore(events: DemosTaskDetail["events"], toolIndex: number, after: number): string | undefined {
+  for (let j = toolIndex - 1; j >= 0; j--) {
+    const event = events[j];
+    if (!event || event.seq <= after) break;
+    if (event.kind === "tool_result") break;
+    if (event.kind !== "assistant") continue;
+    const payload = parseEventJson(event.data);
+    if (typeof payload?.calls !== "number" || payload.calls <= 0) continue;
+    if (typeof payload.text !== "string") continue;
+    const narration = formatNarrationLabel(payload.text);
+    if (narration) return narration;
+  }
+  return undefined;
+}
+
+function pendingActivity(events: DemosTaskDetail["events"], after: number): PendingActivity | undefined {
   const finished = new Set<string>();
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
@@ -971,8 +1028,11 @@ function pendingActivityLabel(events: DemosTaskDetail["events"], after: number):
     )
       continue;
     const label = TOOL_ACTIVITY_LABELS[tool];
-    return typeof label === "string" ? label : "Working on it";
+    if (typeof label === "string") return { labelKey: label };
+    const narration = stepNarrationBefore(events, i, after);
+    return narration ? { labelText: narration } : { labelKey: "Working on it" };
   }
+  return undefined;
 }
 
 interface LiveActivityStatus {
@@ -994,10 +1054,15 @@ export function resolveLiveActivityStatus(detail: DemosTaskDetail, turns: readon
   const elapsedMinutes = turnStartAt > 0 && nowMs > turnStartAt ? Math.floor((nowMs - turnStartAt) / 60_000) : 0;
 
   if (detail.state === "queued") return { visual: "dots", labelKey: detail.error || "Task queued", elapsedMinutes };
+  if (detail.state !== "running") return { visual: "dots", labelKey: "Thinking carefully", elapsedMinutes };
 
   const after = start?.seq ?? 0;
-  const labelKey = pendingActivityLabel(detail.events, after);
-  if (labelKey) return { visual: "bot", labelKey, elapsedMinutes };
+  const pending = pendingActivity(detail.events, after);
+  if (pending) {
+    return pending.labelText !== undefined
+      ? { visual: "bot", labelText: pending.labelText, elapsedMinutes }
+      : { visual: "bot", labelKey: pending.labelKey, elapsedMinutes };
+  }
 
   const labelText = detail.plan.find((step) => step.status === "in_progress")?.title.trim();
   if (labelText && after >= 0 && detail.events.some((event) => event.kind === "plan" && event.seq > after))

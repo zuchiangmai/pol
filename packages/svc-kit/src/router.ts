@@ -1379,10 +1379,10 @@ export async function callOpenAiCompatible(opts: {
   };
 
   const isDeepSeek = opts.providerLabel === "DeepSeek" || opts.baseUrl.includes("deepseek.com");
-  const openRouterAnthropic = provider === "openrouter" && /^anthropic\//i.test(opts.model);
+  const openRouterExplicitCache = provider === "openrouter" && /^(?:anthropic|google)\//i.test(opts.model);
   let lastUserIndex = -1;
   const systemIndices: number[] = [];
-  if (openRouterAnthropic) {
+  if (openRouterExplicitCache) {
     for (let i = 0; i < opts.req.messages.length; i++) {
       const m = opts.req.messages[i];
       if (!m) continue;
@@ -1395,7 +1395,8 @@ export async function callOpenAiCompatible(opts: {
   const baseBody: Record<string, unknown> = {
     model: opts.model,
     messages: opts.req.messages.map(({ images, ...message }, index) => {
-      const cacheText = openRouterAnthropic && message.content.trim() !== "" && (cachedSystemIndices.has(index) || index === lastUserIndex);
+      const cacheText =
+        openRouterExplicitCache && message.content.trim() !== "" && (cachedSystemIndices.has(index) || index === lastUserIndex);
       if (images?.length) {
         return {
           ...message,
@@ -1418,7 +1419,13 @@ export async function callOpenAiCompatible(opts: {
     ...(wantStream ? { stream: true } : {}),
     ...(wantStream && provider === "openai" ? { stream_options: { include_usage: true } } : {}),
     ...chatParameters({ provider, model: opts.model }, opts.req),
-    ...(opts.req.user ? (isDeepSeek ? { user_id: opts.req.user } : { user: opts.req.user }) : {}),
+    ...(opts.req.user
+      ? isDeepSeek
+        ? { user_id: opts.req.user }
+        : provider === "openrouter"
+          ? { user: opts.req.user, session_id: opts.req.user.slice(0, 256) }
+          : { user: opts.req.user }
+      : {}),
     ...(opts.req.json ? { response_format: { type: "json_object" } } : {}),
     ...(opts.req.tools && opts.req.tools.length > 0 ? { tools: opts.req.tools, tool_choice: "auto" } : {}),
     ...(opts.openRouterZdr ? { provider: { zdr: true, data_collection: "deny" } } : {}),

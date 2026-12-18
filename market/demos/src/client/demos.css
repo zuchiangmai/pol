@@ -1736,7 +1736,8 @@
   min-width: 0;
 }
 
-.dm-send-btn {
+.dm-send-btn,
+.dm-stop-pill {
   width: 34px;
   height: 34px;
   margin-bottom: 1px;
@@ -1754,11 +1755,17 @@
   flex-shrink: 0;
 }
 
+.dm-stop-pill:has(+ .dm-send-btn:not([hidden])) {
+  background: var(--dm-bubble-bg);
+  color: var(--ui-ink);
+}
+
 .dm-send-btn[hidden] {
   display: none;
 }
 
-.dm-send-btn:disabled {
+.dm-send-btn:disabled,
+.dm-stop-pill:disabled {
   opacity: 0.36;
   cursor: not-allowed;
 }

@@ -65,7 +65,7 @@ function mount(root: string, closeSandboxOnDone = true) {
   const config = Config({});
   const { meter } = memoryQuota(() => 10_000).register(agentMeter(config));
   const history: string[][] = [];
-  const faults = { chatOnly: false, exports: 0, missing: false, refuseBoot: false, emptyExport: false, failedExports: 0 };
+  const faults = { chatOnly: false, readOnly: false, exports: 0, missing: false, refuseBoot: false, emptyExport: false, failedExports: 0 };
   const base = vm.sandbox();
   const sandbox = {
     ...base,
@@ -110,7 +110,15 @@ function mount(root: string, closeSandboxOnDone = true) {
             tokens: 5,
             cut: false,
             text: "",
-            calls: [{ id: `files-${history.length}`, type: "function", function: { name: "ls", arguments: '{"path":"."}' } }],
+            calls: [
+              faults.readOnly
+                ? { id: `files-${history.length}`, type: "function", function: { name: "ls", arguments: '{"path":"."}' } }
+                : {
+                    id: `files-${history.length}`,
+                    type: "function",
+                    function: { name: "write", arguments: JSON.stringify({ path: ".pol-turn-marker", content: String(history.length) }) },
+                  },
+            ],
           };
         }
         history.push(req.messages.filter((msg) => msg.role === "user").map((msg) => msg.content));
@@ -571,4 +579,22 @@ test("in-process PiVm stages multi-chunk and long UTF-8 paths without spawning s
     await fastSandbox.dispose?.();
     await shellSandbox.dispose?.();
   }
+});
+
+test("a read-only workspace turn skips re-exporting and preserves workspaceSeq", async () => {
+  const root = workspace();
+  const h = mount(root, false);
+  const { job } = h.runner.start(asker, { ask: "Write a file" });
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("done");
+  expect(h.faults.exports).toBe(1);
+  expect(h.store.getCheckpointState(job, 1)).toMatchObject({ workspaceArchive: true });
+
+  h.faults.readOnly = true;
+  h.runner.say(asker, job, "Inspect files read-only");
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("done");
+  expect(h.faults.exports).toBe(1);
+  expect(h.store.getCheckpointState(job, 2)).toMatchObject({ workspaceArchive: false, workspaceSeq: 1 });
+  expect(h.store.workspaceVersion(job, 2)).toBe(1);
 });

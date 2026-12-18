@@ -689,7 +689,15 @@ try {
 }
 `;
 
-export function deferredExecutionEnv(sessionId: string, connect: () => Promise<ExecutionEnv>): ExecutionEnv {
+export interface DeferredExecutionEnvOptions {
+  readonly onMutate?: () => void;
+}
+
+export function deferredExecutionEnv(
+  sessionId: string,
+  connect: () => Promise<ExecutionEnv>,
+  options?: DeferredExecutionEnvOptions,
+): ExecutionEnv {
   let opened: Promise<ExecutionEnv> | undefined;
   let remote: ExecutionEnv | undefined;
   let cwd = WORKSPACE_ROOT;
@@ -699,6 +707,9 @@ export function deferredExecutionEnv(sessionId: string, connect: () => Promise<E
       env.cwd = cwd;
       return env;
     }));
+  const markMutated = () => {
+    options?.onMutate?.();
+  };
   return {
     id: `pol-sandbox:${sessionId}`,
     get cwd() {
@@ -718,23 +729,67 @@ export function deferredExecutionEnv(sessionId: string, connect: () => Promise<E
     readTextLines: async (...args) => (await open()).readTextLines(...args),
     readBinaryFile: async (...args) => (await open()).readBinaryFile(...args),
     openBinaryReader: async (...args) => (await open()).openBinaryReader(...args),
-    writeFile: async (...args) => (await open()).writeFile(...args),
-    appendFile: async (...args) => (await open()).appendFile(...args),
-    truncateFile: async (...args) => (await open()).truncateFile(...args),
-    flushFile: async (...args) => (await open()).flushFile(...args),
-    flushDir: async (...args) => (await open()).flushDir(...args),
-    renameFile: async (...args) => (await open()).renameFile(...args),
+    writeFile: async (...args) => {
+      const env = await open();
+      markMutated();
+      return env.writeFile(...args);
+    },
+    appendFile: async (...args) => {
+      const env = await open();
+      markMutated();
+      return env.appendFile(...args);
+    },
+    truncateFile: async (...args) => {
+      const env = await open();
+      markMutated();
+      return env.truncateFile(...args);
+    },
+    flushFile: async (...args) => {
+      const env = await open();
+      markMutated();
+      return env.flushFile(...args);
+    },
+    flushDir: async (...args) => {
+      const env = await open();
+      markMutated();
+      return env.flushDir(...args);
+    },
+    renameFile: async (...args) => {
+      const env = await open();
+      markMutated();
+      return env.renameFile(...args);
+    },
     fileInfo: async (...args) => (await open()).fileInfo(...args),
     listDir: async (...args) => (await open()).listDir(...args),
     openDirReader: async (...args) => (await open()).openDirReader(...args),
     watch: async (...args) => (await open()).watch(...args),
     canonicalPath: async (...args) => (await open()).canonicalPath(...args),
     exists: async (...args) => (await open()).exists(...args),
-    createDir: async (...args) => (await open()).createDir(...args),
-    remove: async (...args) => (await open()).remove(...args),
-    createTempDir: async (...args) => (await open()).createTempDir(...args),
-    createTempFile: async (...args) => (await open()).createTempFile(...args),
-    exec: async (...args) => (await open()).exec(...args),
+    createDir: async (...args) => {
+      const env = await open();
+      markMutated();
+      return env.createDir(...args);
+    },
+    remove: async (...args) => {
+      const env = await open();
+      markMutated();
+      return env.remove(...args);
+    },
+    createTempDir: async (...args) => {
+      const env = await open();
+      markMutated();
+      return env.createTempDir(...args);
+    },
+    createTempFile: async (...args) => {
+      const env = await open();
+      markMutated();
+      return env.createTempFile(...args);
+    },
+    exec: async (...args) => {
+      const env = await open();
+      markMutated();
+      return env.exec(...args);
+    },
     async cleanup(context) {
       const env = await opened?.catch(() => undefined);
       await env?.cleanup(context);

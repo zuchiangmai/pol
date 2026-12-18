@@ -1,12 +1,22 @@
 // @vitest-environment happy-dom
 
-import type { ReactNode } from "react";
+import { start } from "@pol/app-kit/testing";
+import { standardKit } from "@pol/ui/testing";
+import { Profiler, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { projectChat } from "../src/chat.ts";
 import { actionName, ReviewValue } from "../src/client/action-review.tsx";
+import { HomeComposer } from "../src/client/composer.tsx";
+import { HomeChatStage } from "../src/client/home-chat.tsx";
 import { Markdown } from "../src/client/markdown.tsx";
 import { Message, UserText } from "../src/client/message-actions.tsx";
 import { tableCsv, tableHtml, tableText } from "../src/client/message-export.ts";
+import { demosUiStore, draftFor } from "../src/client/store.ts";
+import * as demos from "../src/index.ts";
+import type { DemosModel, DemosTaskDetail } from "../src/model.ts";
+import { mergeRemoteTaskSnapshot } from "../src/remote.ts";
 
 let root: Root | undefined;
 
@@ -320,4 +330,213 @@ test("asks permission to reuse an approach and shows what the Bot proposes to do
   expect(actionName("pol_skill_save", t)).toBe("Use this approach next time?");
   expect(actionName("publish_city_notice", t)).toBe("Post to Notices");
   expect(actionName("publish_city_archive", t)).toBe("Save to Archive");
+});
+
+test("composer keeps Stop side-by-side with Send while steering and stops on Escape only when empty and closed", async () => {
+  const device = start(demos, { me: "did:zu:writer", city: "did:zu:city", roles: ["coordinator"] });
+  const box = document.createElement("div");
+  document.body.append(box);
+  const localRoot = createRoot(box);
+  try {
+    await device.settle();
+    const baseSnap = { ...device.model<DemosModel>("demos").sources.state.getSnapshot(), mode: "agent" as const, busy: false };
+    const { actions, getSnapshot } = demosUiStore().create();
+    const { id } = baseSnap.activeBot;
+    const stop = vi.fn().mockResolvedValue({ ok: true, data: {} });
+    const steer = vi.fn().mockResolvedValue({ ok: true, data: {} });
+    const noop = vi.fn().mockResolvedValue({ ok: true, data: {} });
+    const runningTask = mergeRemoteTaskSnapshot({
+      jobId: "run_steer_1",
+      cityDid: "did:zu:city",
+      now: 100,
+      appendEvents: false,
+      remote: {
+        bot: id,
+        state: "running",
+        steps: 1,
+        tokens: 20,
+        events: [{ seq: 1, kind: "user", at: 10, data: JSON.stringify({ text: "Summarize notes" }) }],
+      },
+    });
+    const idleTask: DemosTaskDetail = { ...runningTask, state: "done" };
+    const draw = (active: DemosTaskDetail | undefined) => {
+      flushSync(() =>
+        localRoot.render(
+          <HomeComposer
+            attachmentInput={{ takeFiles: noop, onPaste: noop }}
+            snap={baseSnap}
+            {...(active ? { activeForCurrentBot: active } : {})}
+            rows={active ? projectChat(active, []).rows : []}
+            ui={{ ...getSnapshot(), ...draftFor(getSnapshot(), id) }}
+            skipQuestion={false}
+            isWebLocked={false}
+            uiActions={actions}
+            configure={noop}
+            dispatch={noop}
+            answer={noop}
+            steer={steer}
+            resume={noop}
+            handoffBot={noop}
+            stop={stop}
+            toast={noop}
+            t={(key) => key}
+          />,
+        ),
+      );
+    };
+    const stopBtn = () => box.querySelector<HTMLButtonElement>(".dm-stop-pill");
+    const submitBtn = () => box.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const input = () => box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
+    const pressEscape = () => {
+      const ev = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      input()?.dispatchEvent(ev);
+      return ev;
+    };
+
+    draw(idleTask);
+    expect(stopBtn()).toBeNull();
+    expect(submitBtn()).not.toBeNull();
+    expect(submitBtn()?.hidden).toBe(true);
+    expect(pressEscape().defaultPrevented).toBe(false);
+    expect(stop).not.toHaveBeenCalled();
+
+    draw(runningTask);
+    expect(stopBtn()).not.toBeNull();
+    expect(submitBtn()).toBeNull();
+
+    actions.setPlusOpen(true);
+    draw(runningTask);
+    expect(pressEscape().defaultPrevented).toBe(false);
+    expect(stop).not.toHaveBeenCalled();
+
+    actions.setPlusOpen(false);
+    actions.setDraft(id, "Focus on day 2");
+    draw(runningTask);
+    expect(stopBtn()).not.toBeNull();
+    expect(submitBtn()).not.toBeNull();
+    expect(submitBtn()?.hidden).toBe(false);
+    expect(submitBtn()?.disabled).toBe(false);
+    expect(pressEscape().defaultPrevented).toBe(false);
+    expect(stop).not.toHaveBeenCalled();
+
+    actions.setDraft(id, "");
+    draw(runningTask);
+    expect(stopBtn()).not.toBeNull();
+    expect(submitBtn()).toBeNull();
+    expect(pressEscape().defaultPrevented).toBe(true);
+    expect(stop).toHaveBeenCalledExactlyOnceWith("run_steer_1");
+  } finally {
+    localRoot.unmount();
+    box.remove();
+    device.dispose();
+  }
+});
+
+test("100-message transcript with 20 streaming draftText updates keeps bounded commits and preserves prior DOM nodes", async () => {
+  const device = start(demos, { me: "did:zu:writer", city: "did:zu:city", roles: ["coordinator"] });
+  const box = document.createElement("div");
+  document.body.append(box);
+  const localRoot = createRoot(box);
+  try {
+    await device.settle();
+    const baseSnap = { ...device.model<DemosModel>("demos").sources.state.getSnapshot(), mode: "agent" as const, busy: false };
+    const { actions, getSnapshot } = demosUiStore().create();
+    const { id } = baseSnap.activeBot;
+    const noop = vi.fn().mockResolvedValue({ ok: true, data: {} });
+    const go = vi.fn();
+    const toast = vi.fn();
+    const t = (key: string) => key;
+    const { useFile } = standardKit();
+    const findRef = { current: null as (() => void) | null };
+    const inputRef = { current: null as HTMLTextAreaElement | null };
+
+    const events = Array.from({ length: 100 }, (_, i) => {
+      const seq = i + 1;
+      return i % 2 === 0
+        ? { seq, at: 1_000 + seq * 1_000, kind: "user", data: JSON.stringify({ text: `Question ${seq}`, inChat: true }) }
+        : { seq, at: 1_000 + seq * 1_000, kind: "assistant", data: JSON.stringify({ text: `Answer **${seq}** with \`code\`.` }) };
+    });
+    const baseTask = mergeRemoteTaskSnapshot({
+      jobId: "perf_100",
+      cityDid: "did:zu:city",
+      now: 200_000,
+      appendEvents: false,
+      remote: {
+        bot: id,
+        state: "running",
+        steps: 50,
+        tokens: 5_000,
+        draftText: "",
+        events,
+      },
+    });
+    const ui = { ...getSnapshot(), ...draftFor(getSnapshot(), id) };
+    let commits = 0;
+    const renderStage = (active: DemosTaskDetail) => {
+      flushSync(() =>
+        localRoot.render(
+          <Profiler
+            id="home-chat-stream"
+            onRender={() => {
+              commits += 1;
+            }}
+          >
+            <HomeChatStage
+              cityName="Zuzalu"
+              find={findRef}
+              target={undefined}
+              context={undefined}
+              isWebLocked={false}
+              composerInputRef={inputRef}
+              useFile={useFile}
+              snap={baseSnap}
+              activeForCurrentBot={active}
+              ui={ui}
+              uiActions={actions}
+              configure={noop}
+              dispatch={noop}
+              answer={noop}
+              resume={noop}
+              steer={noop}
+              saveRoutine={noop}
+              toggleDrafts={noop}
+              runRoutine={noop}
+              handoffBot={noop}
+              onOpenHandoff={vi.fn()}
+              runAction={noop}
+              adopt={noop}
+              stop={noop}
+              go={go}
+              toast={toast}
+              t={t}
+            />
+          </Profiler>,
+        ),
+      );
+    };
+
+    renderStage(baseTask);
+    const initialNodes = [...box.querySelectorAll<HTMLElement>("[data-chat-message]")];
+    expect(initialNodes).toHaveLength(100);
+    const commitsAfterMount = commits;
+
+    let draft = "";
+    for (let step = 1; step <= 20; step++) {
+      draft = draft ? `${draft} chunk-${step}` : `chunk-${step}`;
+      renderStage({ ...baseTask, draftText: draft, updatedAt: 200_000 + step * 50 });
+    }
+
+    const finalNodes = [...box.querySelectorAll<HTMLElement>("[data-chat-message]")];
+    expect(finalNodes).toHaveLength(101);
+    for (let i = 0; i < 100; i++) {
+      expect(finalNodes[i]).toBe(initialNodes[i]);
+    }
+    expect(finalNodes[100]?.textContent).toContain("chunk-20");
+    expect(box.querySelector(".dm-thinking-row")).toBeNull();
+    expect(commits - commitsAfterMount).toBeLessThanOrEqual(22);
+  } finally {
+    localRoot.unmount();
+    box.remove();
+    device.dispose();
+  }
 });

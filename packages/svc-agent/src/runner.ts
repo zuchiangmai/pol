@@ -349,6 +349,7 @@ interface QueuedTurn {
 interface ActiveTurn {
   readonly timing: TurnTiming;
   workspaceUsed?: boolean;
+  workspaceDirty: boolean;
   unsavedFiles?: boolean;
   workspaceReady?: Promise<void>;
   readonly turnRoutes: Map<AiSlot, ModelTarget>;
@@ -635,6 +636,7 @@ export class AgentRunner {
   private readonly disposeCallbacks: Array<() => void> = [];
   private pumpPromise: Promise<void> | undefined;
   private disposed = false;
+  private shuttingDown = false;
 
   constructor(opts: AgentRunnerOptions) {
     this.city = opts.city;
@@ -824,7 +826,7 @@ export class AgentRunner {
   }
 
   private pollDeferredRetries(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.shuttingDown) return;
     for (const [jobId, bgs] of this.deferredBgTriggers) {
       const current = this.store.getJob(jobId);
       if (!current || current.state === "done" || current.state === "failed" || current.state === "stopped") {
@@ -1079,7 +1081,7 @@ export class AgentRunner {
   private enabledForBot(setting: string | undefined, job: AgentJobRow): boolean {
     if (!setting && isPreviewSite(this.getCitySite?.()) && this.getSandbox())
       return Boolean(
-        (job.bot === "pol" || job.bot?.startsWith("self-")) &&
+        job.bot &&
           !job.holder &&
           !job.cap &&
           !groupTurn(job.clientId) &&
@@ -1232,6 +1234,8 @@ export class AgentRunner {
       prepareComputer: async () => {
         signal?.throwIfAborted();
         await this.requireWorkspace(job.id);
+        const currentTurn = this.active.get(job.id);
+        if (currentTurn) currentTurn.workspaceDirty = true;
         signal?.throwIfAborted();
       },
       assertToolAllowed: (name) => {
@@ -2278,44 +2282,57 @@ export class AgentRunner {
           env: async (target) => {
             const jobId = this.convToJob.get(Number(target.conversationId));
             if (!jobId || !this.getSandbox()) return undefined;
-            return deferredExecutionEnv(jobId, async () => {
-              const job = await this.requireWorkspace(jobId);
-              const { sandbox } = this.cloudComputer();
-              const signal = this.active.get(jobId)?.controller.signal;
-              const site = this.getCitySite?.()?.trim();
-              const shellEnv: Record<string, string> = site ? { POL_CITY: site } : { POL_LOCAL: "1" };
-              if (job?.bot) shellEnv.POL_BOT = job.bot;
-              const webAllowed =
-                (job?.uses === undefined || job.uses.includes("web")) && Boolean(this.readWebPage || this.searchWeb || this.hub);
-              if (webAllowed) shellEnv.POL_WEB = "1";
-              if (job?.holder && job.cap && job.owner === this.city) {
-                const livePass = job.bot ? this.store.getCityPass(this.city, job.bot) : undefined;
-                const stillValid = !livePass || verifyLiveCityPass(this.storage, this.city, livePass, this.now()).active;
-                if (stillValid) {
-                  shellEnv.POL_AGENT_DID = job.holder;
-                  shellEnv.POL_CITY_DID = this.city;
-                  if (site) shellEnv.POL_CITY_URL = site;
+            return deferredExecutionEnv(
+              jobId,
+              async () => {
+                const job = await this.requireWorkspace(jobId);
+                const { sandbox } = this.cloudComputer();
+                const signal = this.active.get(jobId)?.controller.signal;
+                const site = this.getCitySite?.()?.trim();
+                const shellEnv: Record<string, string> = site ? { POL_CITY: site } : { POL_LOCAL: "1" };
+                if (job?.bot) shellEnv.POL_BOT = job.bot;
+                const webAllowed =
+                  (job?.uses === undefined || job.uses.includes("web")) && Boolean(this.readWebPage || this.searchWeb || this.hub);
+                if (webAllowed) shellEnv.POL_WEB = "1";
+                if (job?.holder && job.cap && job.owner === this.city) {
+                  const livePass = job.bot ? this.store.getCityPass(this.city, job.bot) : undefined;
+                  const stillValid = !livePass || verifyLiveCityPass(this.storage, this.city, livePass, this.now()).active;
+                  if (stillValid) {
+                    shellEnv.POL_AGENT_DID = job.holder;
+                    shellEnv.POL_CITY_DID = this.city;
+                    if (site) shellEnv.POL_CITY_URL = site;
+                  }
                 }
-              }
-              const env = await openSandboxExecutionEnv({
-                sandbox,
-                ...(signal ? { signal } : {}),
-                ...(this.store.recap(jobId)?.presentationFile ? { allowNet: () => false } : {}),
-                sessionId: jobId,
-                defaultTimeoutMs: () => this.readSandboxTimeoutMs(),
-                shellEnv,
-              });
-              try {
-                const latest = await this.requireWorkspace(jobId);
-                if (latest.holder !== job.holder || latest.cap !== job.cap || (webAllowed && latest.uses && !latest.uses.includes("web"))) {
-                  throw new SvcFailure("deny", "Access changed while connecting. Retry the operation.");
+                const env = await openSandboxExecutionEnv({
+                  sandbox,
+                  ...(signal ? { signal } : {}),
+                  ...(this.store.recap(jobId)?.presentationFile ? { allowNet: () => false } : {}),
+                  sessionId: jobId,
+                  defaultTimeoutMs: () => this.readSandboxTimeoutMs(),
+                  shellEnv,
+                });
+                try {
+                  const latest = await this.requireWorkspace(jobId);
+                  if (
+                    latest.holder !== job.holder ||
+                    latest.cap !== job.cap ||
+                    (webAllowed && latest.uses && !latest.uses.includes("web"))
+                  ) {
+                    throw new SvcFailure("deny", "Access changed while connecting. Retry the operation.");
+                  }
+                  return env;
+                } catch (err) {
+                  await env.cleanup(BACKGROUND_CONTEXT).catch(() => undefined);
+                  throw err;
                 }
-                return env;
-              } catch (err) {
-                await env.cleanup(BACKGROUND_CONTEXT).catch(() => undefined);
-                throw err;
-              }
-            });
+              },
+              {
+                onMutate: () => {
+                  const activeTurn = this.active.get(jobId);
+                  if (activeTurn) activeTurn.workspaceDirty = true;
+                },
+              },
+            );
           },
         },
         BACKGROUND_CONTEXT,
@@ -2740,12 +2757,15 @@ export class AgentRunner {
     const turn = this.active.get(jobId);
     turn?.timing.mark("checkpoint");
     const used = turn?.workspaceUsed === true;
+    const dirty = turn?.workspaceDirty === true;
     const sandbox = used ? this.getSandbox() : undefined;
     const previous = this.store.selectedWorkspace(job.id) ?? job.checkpoints.at(-1)?.seq;
     const inherited = previous === undefined ? null : this.store.workspaceVersion(job.id, previous);
+    const skipCleanExport =
+      used && !dirty && !turn?.unsavedFiles && previous !== undefined && inherited !== null && inherited !== undefined;
     let archive = !used && previous === undefined ? this.resolveSavedWorkspace(job)?.archive : undefined;
     let workspaceArchive = Boolean(archive?.byteLength);
-    if (sandbox?.exportWorkspace && (sandbox.hasSession ? sandbox.hasSession(job.id) : true)) {
+    if (!skipCleanExport && sandbox?.exportWorkspace && (sandbox.hasSession ? sandbox.hasSession(job.id) : true)) {
       try {
         archive = await this.exportSandboxWorkspace(sandbox, job, this.readSandboxTimeoutMs(), signal, undefined);
         if (archive && archive.byteLength > 0) {
@@ -2759,7 +2779,7 @@ export class AgentRunner {
     const payloadBytes = archive ?? new Uint8Array();
     const at = this.now();
     const record = this.checkpoints.save(this.city, job.owner, job.id, label, payloadBytes, at);
-    const workspaceSeq = workspaceArchive ? record.seq : used || turn?.unsavedFiles ? undefined : inherited;
+    const workspaceSeq = workspaceArchive ? record.seq : skipCleanExport ? inherited : used || turn?.unsavedFiles ? undefined : inherited;
     const fileVersion = workspaceArchive ? record : job.checkpoints.find((item) => item.seq === workspaceSeq);
 
     let entryId: number | undefined;
@@ -2829,7 +2849,10 @@ export class AgentRunner {
         updatedAt: at,
       });
     }
-    turn?.timing.mark("saved", { operation: used || workspaceArchive ? "archive" : "reference", bytes: record.bytes });
+    turn?.timing.mark("saved", {
+      operation: (used && !skipCleanExport) || workspaceArchive ? "archive" : "reference",
+      bytes: record.bytes,
+    });
     return record;
   }
 
@@ -3152,6 +3175,7 @@ export class AgentRunner {
           await sandbox.stageFiles(job.id, extraFiles, stageTimeout, signal, allowNet);
         } else {
           for (const file of extraFiles) {
+            turn.workspaceDirty = true;
             const b64 = Buffer.from(file.bytes).toString("base64");
             await sandbox.exec({
               language: "sh",
@@ -3164,6 +3188,9 @@ export class AgentRunner {
           }
         }
       }
+    }
+    if (importedArchive || extraFiles.some((f) => !f.path.startsWith(".pol/"))) {
+      turn.workspaceDirty = true;
     }
     const current = this.pendingBootstraps.get(job.id);
     if (current) {
@@ -3181,12 +3208,14 @@ export class AgentRunner {
     await this.stagePendingAttachments(job, signal);
     delete turn.recapDeck;
     if (source?.audio) {
+      turn.workspaceDirty = true;
       const tool = this.tools.get("transcribe_audio");
       if (!tool || !this.allowedPolToolsForJob(job).has(tool.name)) throw new AgentInterruption("materials");
       const ctx = this.buildToolRunContext(job, "prepare-recording", undefined, undefined, this.now(), signal);
       await tool.execute({ cid: source.audio, mime: source.parts?.[0]?.mime }, ctx);
     }
     if (source?.presentationFile) {
+      turn.workspaceDirty = true;
       turn.recapDeck = await prepareRecapDeck(sandbox, job.id, this.attachments, signal, timeoutMs);
     }
     return { ...(fallbackFork ? { fallbackFork } : {}) };
@@ -4378,6 +4407,8 @@ export class AgentRunner {
           signal,
           this.store.recap(job.id)?.presentationFile ? false : undefined,
         );
+        const activeTurn = this.active.get(job.id);
+        if (activeTurn) activeTurn.workspaceDirty = true;
       } catch {
         signal.throwIfAborted();
         throw new AgentInterruption("materials", "The updated attachments could not be loaded. Retry to use the latest files.");
@@ -5098,7 +5129,7 @@ export class AgentRunner {
   }
 
   private kickQueue(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.shuttingDown) return;
     if (!this.pumpPromise) {
       this.pumpPromise = this.pumpQueue().finally(() => {
         this.pumpPromise = undefined;
@@ -5108,7 +5139,7 @@ export class AgentRunner {
 
   private async pumpQueue(): Promise<void> {
     await Promise.resolve();
-    while (!this.disposed && this.queue.length > 0) {
+    while (!this.disposed && !this.shuttingDown && this.queue.length > 0) {
       const maxRunning = Math.max(1, readLive(this.limits.running));
       const maxPerPerson = Math.max(1, readLive(this.limits.maxPerPerson));
       const runningCount = [...this.active.values()].filter((r) => !r.parkedForApproval && !r.collecting).length;
@@ -5186,6 +5217,7 @@ export class AgentRunner {
     });
     const activeTurn: ActiveTurn = {
       timing: startTurnTiming(item.jobId, item.promptSeq ?? this.store.getJob(item.jobId)?.submittedEventSeq ?? 0, item.receivedAt),
+      workspaceDirty: false,
       source: item,
       turnRoutes: new Map(),
       jobId: item.jobId,
@@ -6108,7 +6140,7 @@ export class AgentRunner {
   }
 
   async drain(): Promise<void> {
-    this.pollDeferredRetries();
+    if (!this.shuttingDown) this.pollDeferredRetries();
     for (;;) {
       if (this.pendingAborts.size > 0) {
         await Promise.allSettled([...this.pendingAborts.values()]);
@@ -6123,12 +6155,29 @@ export class AgentRunner {
           runningPromises.push(turn.promise);
         }
       }
-      if (runningPromises.length === 0 && this.queue.length === 0) break;
+      if (runningPromises.length === 0 && (this.shuttingDown || this.queue.length === 0)) break;
       if (runningPromises.length === 0) break;
       await Promise.allSettled(runningPromises);
     }
     while (this.harness && this.harness.wake().active) {
       await new Promise((r) => setTimeout(r, 10));
+    }
+  }
+
+  async drainForShutdown(timeoutMs: number): Promise<void> {
+    this.shuttingDown = true;
+    const clamped = Number.isFinite(timeoutMs) ? Math.max(0, Math.trunc(timeoutMs)) : 0;
+    if (clamped <= 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.drain(),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, clamped);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
     }
   }
 

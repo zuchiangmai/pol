@@ -564,7 +564,14 @@ export function agentProvider(opts: AgentProviderOptions): {
               job.state === "done" ? "history" : "delivery",
             )));
         const draftText = runner.getLiveDraft(job.id);
-        const pollMs = job.state === "running" ? 150 : job.state === "queued" ? Math.min(15000, Math.max(400, job.retryAt - readNow())) : 0;
+        const pollMs =
+          job.state === "running"
+            ? draftText !== undefined
+              ? 150
+              : 450
+            : job.state === "queued"
+              ? Math.min(15000, Math.max(400, job.retryAt - readNow()))
+              : 0;
         const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot) : undefined;
         return {
           job: job.id,
@@ -1372,6 +1379,10 @@ export function apply(ctx: Context, config: Config): void {
   ctx.svc.provide(city, svc);
   ctx.effect(
     () => async () => {
+      const rawDrainMs = process.env.POL_AGENT_DRAIN_MS;
+      const parsedDrainMs = rawDrainMs !== undefined && rawDrainMs.trim() !== "" ? Number(rawDrainMs) : 15_000;
+      const drainMs = Number.isFinite(parsedDrainMs) ? Math.min(60_000, Math.max(0, Math.trunc(parsedDrainMs))) : 15_000;
+      if (drainMs > 0) await runner.drainForShutdown(drainMs);
       runner.dispose();
       await Promise.allSettled([runner.drain(), manuscripts.drain(), defaultSandbox.dispose?.()]);
       store.close();
