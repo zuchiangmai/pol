@@ -1539,12 +1539,25 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     gardenSeats: cmd({
       doc: "List open reserved visas available for deploying a reviewed Garden website.",
       effect: "read",
+      args: s.object({
+        limit: s.optional(s.doc(s.int(), "Maximum number of reserved visas to return")),
+        cursor: s.optional(s.doc(s.string(120), "Pagination cursor from a previous call")),
+      }),
       ret: gardenSeatsResult,
-      async run() {
+      async run(args) {
         await ops.ensureReady();
         const denied = ensureCoordinator();
-        if (denied) return denied;
-        return ops.gardenSeats();
+        if (denied && !denied.ok) return denied;
+        const outcome = await ops.gardenSeats();
+        if (!outcome.ok) return outcome;
+        const page = paginateByKey(outcome.data.seats, (item) => item.cid, args.limit, args.cursor);
+        return {
+          ok: true,
+          data: {
+            seats: [...page.items],
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
       },
     }),
     deployGarden: cmd({

@@ -18,7 +18,7 @@ const fileSchema = s.object({ path: s.text(512), type: s.string(120), bytes: s.b
 export const studioFiles = s.object({ draft: s.object({ owner: s.string(), rev: s.int(), files: s.array(fileSchema, MAX_FILES) }) });
 export const gardenPreview = s.object({ html: s.string(64 * 1024 * 1024), rev: s.int(), version: s.string() });
 const gardenSeatItem = s.object({ cid: s.string(), name: s.string() });
-export const gardenSeatsResult = s.object({ seats: s.array(gardenSeatItem) });
+export const gardenSeatsResult = s.object({ seats: s.array(gardenSeatItem), nextCursor: s.optional(s.string()) });
 export const deployGardenResult = s.object({ handle: s.string(), cid: s.string(), issued: s.boolean() });
 export const gardenRef = {
   job: s.doc(s.text(120), "Personal conversation containing the website"),
