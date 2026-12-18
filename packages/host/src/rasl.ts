@@ -95,6 +95,8 @@ function streamBlobFile(
   return Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
 }
 
+export const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
+
 export const rasl: Endpoint<Pick<HandlerOptions, "storage">> = {
   path: "rasl/",
   methods: ["GET", "HEAD"],
@@ -105,7 +107,7 @@ export const rasl: Endpoint<Pick<HandlerOptions, "storage">> = {
     } catch {
       return problem(400, "not a CID");
     }
-    const baseHeaders = { ...SAFE_HEADERS, ...CORS, "accept-ranges": "bytes" };
+    const baseHeaders = { ...SAFE_HEADERS, ...CORS, "accept-ranges": "bytes", "cache-control": IMMUTABLE_CACHE_CONTROL };
     if (cid.codec === DRISL) {
       const bytes = opts.storage.block(cid);
       if (!bytes) return problem(404, "not found");
