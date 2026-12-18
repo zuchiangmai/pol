@@ -483,17 +483,31 @@ test("Sync picker in 数据 lists only open resident cities, switches Sync, and 
 
 test("主题 shows each theme the page is offered as a sketch of its home and its name, and picking one asks for it", async () => {
   const { box, calls } = await draw("theme");
+  const group = box.querySelector(".hl-themes");
+  expect(group?.getAttribute("role")).toBe("radiogroup");
+  expect(box.querySelector('a[href="/settings/hall/theme"] .hl-peek')?.textContent).toBe("卡片");
   const rows = [...box.querySelectorAll<HTMLButtonElement>(".hl-themes button")];
   expect(rows.map((row) => row.querySelector("b")?.textContent)).toEqual(["卡片", "经典"]);
-  expect(rows.map((row) => row.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+  expect(rows.map((row) => row.getAttribute("role"))).toEqual(["radio", "radio"]);
+  expect(rows.map((row) => row.getAttribute("aria-checked"))).toEqual(["true", "false"]);
+  expect(rows.map((row) => row.tabIndex)).toEqual([0, -1]);
   expect(rows.map((row) => row.querySelector(".hl-pick svg") !== null)).toEqual([true, false]);
   expect(rows[0]?.querySelectorAll(".hl-sketch.phone rect:not(.screen)")).toHaveLength(1);
+  expect(rows[0]?.querySelectorAll(".hl-sketch.phone rect.focal")).toHaveLength(1);
   expect(rows[0]?.querySelectorAll(".hl-sketch.computer rect:not(.screen)")).toHaveLength(8);
+  expect(rows[0]?.querySelectorAll(".hl-sketch.computer rect.focal")).toHaveLength(0);
   expect(rows[1]?.querySelectorAll(".hl-sketch rect:not(.screen)")).toHaveLength(0);
   expect(rows[1]?.querySelector(".meta")).toBeNull();
   expect(box.querySelector(".hl-note")?.textContent).toBe("只在这台设备上生效。");
   await act(async () => rows[1]?.click());
   expect(calls).toContain("theme pol.classic");
+  calls.length = 0;
+  await act(async () => {
+    rows[0]?.focus();
+    rows[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  });
+  expect(document.activeElement).toBe(rows[1]);
+  expect(calls).toEqual(["theme pol.classic"]);
 });
 
 test("when developer mode is off or at most one theme is offered, 主题 is hidden from the side nav and /settings/hall/theme falls back to 身份", async () => {

@@ -227,6 +227,19 @@ test("turning developer mode on unlocks 此刻 while keeping classic active unti
 
   svc?.setDeveloperMode(true);
   expect(svc?.themes().map((one) => one.id)).toEqual([THEMES.classic, THEMES.now, THEMES.agent]);
+  for (const theme of svc?.themes() ?? []) {
+    for (const [screen, width, height] of [
+      ["phone", 30, 52],
+      ["computer", 64, 40],
+    ] as const) {
+      for (const [x, y, bw, bh] of theme.sketch?.[screen] ?? []) {
+        expect(x).toBeGreaterThanOrEqual(2);
+        expect(y).toBeGreaterThanOrEqual(2);
+        expect(x + bw).toBeLessThanOrEqual(width - 2);
+        expect(y + bh).toBeLessThanOrEqual(height - 2);
+      }
+    }
+  }
   expect(svc?.chosen()).toBe(THEMES.classic);
 
   expect(svc?.choose(THEMES.now)).toBe(true);
