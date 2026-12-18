@@ -4,15 +4,20 @@ import { cell } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
+import { domain } from "@pol/locale/words";
 import { type Framed, framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
-import { hasMainEntry } from "@pol/ui/testing";
+import { hasMainEntry, hookOf, standardKit } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { act, createElement, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { arrange } from "../src/client/grid.ts";
 import * as client from "../src/client/index.ts";
 import type { PlazaFace } from "../src/client/page.tsx";
+import { plazaStore } from "../src/client/store.ts";
+import { WorksPage } from "../src/client/wall.tsx";
 import { plazaCommands } from "../src/commands.ts";
 import * as plaza from "../src/index.ts";
 import { DEFAULT_CONFIG, type Plaza, type PlazaModel, type ShowcaseEvent } from "../src/model.ts";
@@ -297,4 +302,131 @@ test("its widgets 时刻 and 活动的瞬间 go into the desktop's desk.widget p
   await app.dispose();
   await vi.waitFor(() => expect(keys()).toEqual([]));
   expect(box.querySelector(".desk-test .dc")).toBeNull();
+});
+
+test("WorksPage lays out 200 works at full height immediately and defers intermediate cover fetches during rapid multi-screen scroll jumps", async () => {
+  vi.useFakeTimers();
+  const widthDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+  const heightDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+  const rectDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "getBoundingClientRect");
+  let scrollOffset = 0;
+
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1040 });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
+  Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", {
+    configurable: true,
+    value(this: HTMLElement) {
+      const top = this.classList.contains("pz-grid") ? -scrollOffset : 0;
+      const height = this.classList.contains("pz-works") ? 800 : 0;
+      return {
+        top,
+        left: 0,
+        right: 1040,
+        bottom: top + height,
+        width: 1040,
+        height,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      };
+    },
+  });
+
+  const works = Array.from({ length: 200 }, (_, idx) => ({
+    id: `w-${String(idx).padStart(3, "0")}`,
+    blockId: `w-${String(idx).padStart(3, "0")}`,
+    kind: "photo" as const,
+    title: `Work ${idx}`,
+    at: NOW - idx * 1_000,
+    cover: { cid: `bafkreicover${String(idx).padStart(3, "0")}`, mime: "image/webp", w: 800, h: 800 },
+  }));
+  const expectedFullHeight = arrange(works, 1040, 200).height;
+  const staircaseHeight = arrange(works, 1040, 48).height;
+
+  const requestedCids = new Set<string>();
+  const kit = standardKit({
+    useCity: hookOf({ did: CITY, name: "ZuChiangMai", loaded: true, resident: true, roles: [] }),
+    useApps: hookOf([{ id: "p", name: "plaza", title: "广场", publisher: "pol", enabled: true }]),
+    useFile: (cid: string) => {
+      requestedCids.add(cid);
+      return `blob:${cid}`;
+    },
+  });
+
+  const box = document.createElement("div");
+  document.body.append(box);
+  const reactRoot = createRoot(box);
+  const store = plazaStore().create();
+  store.actions.browse({ filter: { query: "", kind: "all", sort: "latest", event: "" }, position: null });
+
+  try {
+    await act(async () => {
+      reactRoot.render(
+        createElement(WorksPage, {
+          ...kit,
+          renderSlot: () => null,
+          sub: "",
+          usePlaza: hookOf<Plaza>({
+            city: { id: CITY, name: "ZuChiangMai", count: 3, eventsTotal: 0, worksTotal: works.length },
+            config: DEFAULT_CONFIG,
+            coming: [],
+            events: [],
+            works,
+            residents: [],
+            mine: false,
+          }),
+          useNow: hookOf(NOW),
+          useStore: hookOf(store),
+          actions: store.actions,
+          show: async (id, on, hideSeries) => ({ ok: true, data: { id, code: id, on, hideSeries: hideSeries === true } }),
+          star: async (id, on) => ({ ok: true, data: { id, starred: on } }),
+          pin: async (id, on) => ({ ok: true, data: { id, code: id, pinned: on } }),
+          movePin: async (id, dir) => ({ ok: true, data: { id, code: id, direction: dir < 0 ? "up" : "down" } }),
+          configure: async (patch) => ({ ok: true, data: { config: { ...DEFAULT_CONFIG, ...patch } } }),
+          onEscape: () => () => {},
+          t: domain("plaza"),
+        }),
+      );
+    });
+
+    const gridEl = box.querySelector<HTMLDivElement>(".pz-grid");
+    const frameEl = box.querySelector<HTMLDivElement>(".pz-works");
+    expect(gridEl).not.toBeNull();
+    expect(frameEl).not.toBeNull();
+    expect(Number.parseFloat(gridEl?.style.height ?? "0")).toBe(expectedFullHeight);
+    expect(expectedFullHeight).toBeGreaterThan(staircaseHeight * 3);
+    expect(box.querySelector(".pz-more")).toBeNull();
+    expect(requestedCids.has("bafkreicover000")).toBe(true);
+
+    const afterMount = new Set(requestedCids);
+
+    scrollOffset = Math.round(expectedFullHeight * 0.45);
+    await act(async () => {
+      frameEl?.dispatchEvent(new Event("scroll"));
+      vi.advanceTimersByTime(16);
+    });
+    const newlyRequestedMid = [...requestedCids].filter((cid) => !afterMount.has(cid));
+    expect(newlyRequestedMid).toEqual([]);
+
+    scrollOffset = Math.max(0, expectedFullHeight - 800);
+    await act(async () => {
+      frameEl?.dispatchEvent(new Event("scroll"));
+      vi.advanceTimersByTime(50);
+    });
+    const newlyRequestedBeforeSettle = [...requestedCids].filter((cid) => !afterMount.has(cid));
+    expect(newlyRequestedBeforeSettle).toEqual([]);
+
+    await act(async () => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(requestedCids.has("bafkreicover199")).toBe(true);
+    expect(requestedCids.has("bafkreicover085")).toBe(false);
+    expect(requestedCids.has("bafkreicover090")).toBe(false);
+  } finally {
+    act(() => reactRoot.unmount());
+    if (widthDesc) Object.defineProperty(HTMLElement.prototype, "clientWidth", widthDesc);
+    if (heightDesc) Object.defineProperty(HTMLElement.prototype, "clientHeight", heightDesc);
+    if (rectDesc) Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", rectDesc);
+    vi.useRealTimers();
+  }
 });

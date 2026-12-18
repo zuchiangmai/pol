@@ -727,3 +727,141 @@ test("FileService runs without a background setInterval, probes HEAD rasl before
     await slowCtx.fiber.dispose().catch(() => undefined);
   }
 });
+
+test("FileService.show caps remote concurrency at 6, schedules queued fetches LIFO, aborts offscreen fetches cleanly, and serves local cache immediately", async () => {
+  const { Context } = await import("cordis");
+  const { LinkService } = await import("../src/index.ts");
+  const { LINK } = await import("./rig.ts");
+
+  r = await rig({ offline: true });
+  const ctx = new Context();
+  try {
+    const blobs = new Map<string, Uint8Array>();
+    const cids: string[] = [];
+    for (let idx = 0; idx < 10; idx += 1) {
+      const payload = utf8(`viewport-blob-${idx}`);
+      const cid = blobRef(payload, "image/webp").ref.toString();
+      blobs.set(cid, payload);
+      cids.push(cid);
+    }
+    const localBytes = utf8("local-cached-blob");
+    const localCid = blobRef(localBytes, "image/webp").ref.toString();
+
+    const inFlight = new Set<string>();
+    const startedOrder: string[] = [];
+    const abortedCids: string[] = [];
+    const gates = new Map<string, () => void>();
+    let maxInFlight = 0;
+
+    ctx.on("link/fetch", (req) => {
+      const u = new URL(req.url);
+      if (!u.pathname.startsWith("/.well-known/rasl/")) return Promise.resolve(new Response(null, { status: 404 }));
+      const cid = u.pathname.slice("/.well-known/rasl/".length);
+      inFlight.add(cid);
+      maxInFlight = Math.max(maxInFlight, inFlight.size);
+      startedOrder.push(cid);
+      return new Promise<Response>((resolve, reject) => {
+        const onAbort = (): void => {
+          inFlight.delete(cid);
+          gates.delete(cid);
+          abortedCids.push(cid);
+          reject(req.signal.reason ?? new DOMException("Aborted", "AbortError"));
+        };
+        if (req.signal.aborted) {
+          onAbort();
+          return;
+        }
+        req.signal.addEventListener("abort", onAbort, { once: true });
+        gates.set(cid, () => {
+          req.signal.removeEventListener("abort", onAbort);
+          inFlight.delete(cid);
+          gates.delete(cid);
+          const payload = blobs.get(cid);
+          resolve(
+            payload
+              ? new Response(payload.slice(), { status: 200, headers: { "content-length": String(payload.byteLength) } })
+              : new Response(null, { status: 404 }),
+          );
+        });
+      });
+    });
+
+    const linkTransitions: string[] = [];
+    ctx.on("link/state", (state) => {
+      linkTransitions.push(state);
+    });
+
+    await ctx.use(LinkService, { ...LINK, deadlineMs: 5_000 });
+    await withFiles(ctx, new MemoryFileDb(), { uploadMs: 5_000 });
+    expect(await ctx.files.accept(localCid, localBytes, "image/webp")).toBe("kept");
+
+    const cidAt = (idx: number): string => cids[idx] ?? "";
+    const preAborted = new AbortController();
+    preAborted.abort();
+    expect(await ctx.files.show(cidAt(9), "image/webp", { signal: preAborted.signal })).toBeUndefined();
+    expect(startedOrder).toEqual([]);
+
+    const controllers = Array.from({ length: 9 }, () => new AbortController());
+    const pendingShows = controllers.map((ctrl, idx) => ctx.files.show(cidAt(idx), "image/webp", { signal: ctrl.signal }));
+
+    await vi.waitFor(() => expect(inFlight.size).toBe(6));
+    expect(maxInFlight).toBe(6);
+    expect(startedOrder).toEqual(cids.slice(0, 6));
+
+    const localShown = await ctx.files.show(localCid, "image/webp");
+    expect(localShown?.url).toMatch(/^blob:/);
+    localShown?.release();
+
+    controllers[7]?.abort();
+    expect(await pendingShows[7]).toBeUndefined();
+    expect(startedOrder).not.toContain(cidAt(7));
+
+    const sharedRead = ctx.files.read(cidAt(0));
+    controllers[0]?.abort();
+    expect(await pendingShows[0]).toBeUndefined();
+    expect(abortedCids).not.toContain(cidAt(0));
+    expect(inFlight.has(cidAt(0))).toBe(true);
+
+    controllers[1]?.abort();
+    expect(await pendingShows[1]).toBeUndefined();
+    await vi.waitFor(() => expect(abortedCids).toContain(cidAt(1)));
+    expect(ctx.link.state).toBe("up");
+    expect(linkTransitions).toEqual([]);
+
+    await vi.waitFor(() => expect(startedOrder).toContain(cidAt(8)));
+    expect(startedOrder.indexOf(cidAt(8))).toBe(6);
+    expect(startedOrder).not.toContain(cidAt(6));
+    expect(startedOrder).not.toContain(cidAt(7));
+    expect(maxInFlight).toBe(6);
+
+    gates.get(cidAt(0))?.();
+    expect(await sharedRead).toEqual(blobs.get(cidAt(0)));
+
+    await vi.waitFor(() => expect(startedOrder).toContain(cidAt(6)));
+    expect(startedOrder.indexOf(cidAt(8))).toBeLessThan(startedOrder.indexOf(cidAt(6)));
+    expect(startedOrder).not.toContain(cidAt(7));
+    expect(maxInFlight).toBe(6);
+
+    for (const cid of [cidAt(2), cidAt(3), cidAt(4), cidAt(5), cidAt(8), cidAt(6)]) {
+      gates.get(cid)?.();
+    }
+    const settled = await Promise.all([
+      pendingShows[2],
+      pendingShows[3],
+      pendingShows[4],
+      pendingShows[5],
+      pendingShows[6],
+      pendingShows[8],
+    ]);
+    for (const source of settled) {
+      expect(source?.url).toMatch(/^blob:/);
+      source?.release();
+    }
+    expect(ctx.link.state).toBe("up");
+    expect(linkTransitions).toEqual([]);
+    expect(startedOrder).not.toContain(cidAt(7));
+    expect(startedOrder).not.toContain(cidAt(9));
+  } finally {
+    await ctx.fiber.dispose().catch(() => undefined);
+  }
+});

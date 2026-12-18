@@ -17,6 +17,9 @@ import "./wall.css";
 
 const EMPTY: readonly PlazaWork[] = [];
 const NO_EVENTS: readonly ShowcaseEvent[] = [];
+const MAX_EAGER_WORKS = 2_000;
+const SCROLL_SETTLE_MS = 100;
+const MAX_SEEN_COVERS = 256;
 function runtime(ms: number) {
   const seconds = Math.ceil(ms / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -36,18 +39,36 @@ interface Scroll {
   hold?: () => void;
 }
 function useViewport(scroll: Scroll, frame: RefObject<HTMLDivElement | null>, wall: RefObject<HTMLDivElement | null>) {
-  const [view, setView] = useState({ width: 0, top: 0, height: 0 });
+  const [view, setView] = useState({ width: 0, top: 0, height: 0, moving: false });
   useLayoutEffect(() => {
     const grid = wall.current;
     const root = frame.current ?? grid?.closest<HTMLDivElement>(".pz-works");
     if (!root || !grid) return;
     let raf = 0;
+    let lastTop = 0;
+    let lastHeight = 0;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
     const read = () => {
       raf = 0;
       const width = grid.clientWidth || root.clientWidth;
       const top = root.getBoundingClientRect().top - grid.getBoundingClientRect().top;
       const height = root.clientHeight || window.innerHeight;
-      setView((prev) => (prev.width === width && prev.height === height && prev.top === top ? prev : { width, top, height }));
+      const fast = lastHeight > 0 && Math.abs(top - lastTop) > Math.max(180, height * 0.35);
+      lastTop = top;
+      lastHeight = height;
+      if (fast) {
+        if (settleTimer !== undefined) clearTimeout(settleTimer);
+        settleTimer = setTimeout(() => {
+          settleTimer = undefined;
+          setView((prev) => (prev.moving ? { ...prev, moving: false } : prev));
+        }, SCROLL_SETTLE_MS);
+      }
+      const moving = settleTimer !== undefined;
+      setView((prev) =>
+        prev.width === width && prev.height === height && prev.top === top && prev.moving === moving
+          ? prev
+          : { width, top, height, moving },
+      );
     };
     const onScroll = () => {
       if (!raf) raf = requestAnimationFrame(read);
@@ -59,6 +80,7 @@ function useViewport(scroll: Scroll, frame: RefObject<HTMLDivElement | null>, wa
     read();
     return () => {
       if (raf) cancelAnimationFrame(raf);
+      if (settleTimer !== undefined) clearTimeout(settleTimer);
       delete scroll.read;
       resize?.disconnect();
     };
@@ -170,10 +192,12 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save, f
   const width = view.width || 390;
   const { size, batch } = geometry(width);
   const [shown, setShown] = useState(position?.limit ?? 0);
-  const limit = Math.max(batch, shown);
+  const eager = Math.min(works.length, MAX_EAGER_WORKS);
+  const limit = Math.max(batch, eager, shown);
   const items = useMemo(() => (ranking ? ranking(limit) : works.slice(0, limit)), [works, ranking, limit]);
   const [focused, focus] = useState("");
   const initial = useRef(position);
+  const seenCovers = useRef(new Set<string>());
   const grid = useMemo(() => arrange(items, width, limit), [items, width, limit]);
   const { top, height } = view;
   const more = works.length > limit;
@@ -199,7 +223,25 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save, f
     if (view.width && height > 0 && more && grid.shortest < top + 2 * height) load();
   }, [view.width, top, height, grid.shortest, more, load]);
 
-  const tiles = nearby(grid, top, height || 844, focused);
+  const tiles = useMemo(() => nearby(grid, top, height || 844, focused), [grid, top, height, focused]);
+
+  useEffect(() => {
+    if (view.moving) return;
+    const seen = seenCovers.current;
+    for (const { work, top: y, bottom } of tiles) {
+      const near = height ? y < top + height * 1.25 && bottom > top - height * 0.2 : y === 0;
+      const cid = work.cover?.cid;
+      if (!near || !cid) continue;
+      if (seen.has(cid)) seen.delete(cid);
+      seen.add(cid);
+      while (seen.size > MAX_SEEN_COVERS) {
+        const oldest = seen.values().next().value;
+        if (oldest === undefined) break;
+        seen.delete(oldest);
+      }
+    }
+  }, [view.moving, tiles, top, height]);
+
   return (
     <>
       <div className="pz-grid" ref={wall} style={{ height: grid.height }}>
@@ -232,7 +274,9 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save, f
                 {work.kind === "article" && <Preview work={work} page={page} active={near} height={bottom - y - media} />}
                 {media > 0 && (
                   <span className="pz-media" style={{ height: media }}>
-                    {work.cover && near && <Cover key={work.cover.cid} cover={work.cover} useFile={useFile} />}
+                    {work.cover && near && (!view.moving || seenCovers.current.has(work.cover.cid)) && (
+                      <Cover key={work.cover.cid} cover={work.cover} useFile={useFile} />
+                    )}
                     {work.kind === "video" && (
                       <span className="pz-play">
                         <Play aria-hidden="true" size={16} fill="currentColor" />

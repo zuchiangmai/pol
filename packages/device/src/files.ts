@@ -44,6 +44,7 @@ const TOUCH_MS = 3_600_000;
 const MAX_RECHECK_MS = 6 * 3_600_000;
 const UPLOAD_LEASE_MARGIN_MS = 30_000;
 const LARGE_BLOB_PROBE_BYTES = 64 * 1024;
+const MAX_CONCURRENT_FETCHES = 6;
 
 export interface FileSource {
   readonly url: string;
@@ -119,6 +120,22 @@ interface Shown {
   count: number;
 }
 
+interface FetchWaiter {
+  readonly signal?: AbortSignal | undefined;
+  readonly resolve: (bytes: Uint8Array | undefined) => void;
+  readonly reject: (err: unknown) => void;
+  cleanup?: (() => void) | undefined;
+}
+
+interface FetchTask {
+  readonly id: string;
+  readonly parsed: Cid;
+  readonly controller: AbortController;
+  started: boolean;
+  order: number;
+  readonly waiters: Set<FetchWaiter>;
+}
+
 const { integer: i, string: s, volatile: v } = field;
 
 export class FileService extends Service implements AppFacing, AppFiles {
@@ -153,13 +170,17 @@ export class FileService extends Service implements AppFacing, AppFiles {
     unsavedRetries: new Set<string>(),
     later: new Map<string, number>(),
     laterTimer: undefined as ReturnType<typeof setTimeout> | undefined,
-    fetching: new Map<string, Promise<Uint8Array | undefined>>(),
+    fetching: new Map<string, FetchTask>(),
+    fetchQueue: [] as FetchTask[],
+    activeFetches: 0,
+    fetchSeq: 0,
     shown: new Map<string, Shown>(),
     watchers: new Set<(cid: string) => void>(),
     links: new Map<string, Context["link"]>(),
     draining: false,
     again: false,
     movedSeq: 0,
+    openedReady: false,
     stopped: false,
     serial: 0,
   };
@@ -186,6 +207,19 @@ export class FileService extends Service implements AppFacing, AppFiles {
       if (this.hasPendingHint()) this.drain();
       return () => {
         this.m.stopped = true;
+        const tasks = new Set<FetchTask>([...this.m.fetching.values(), ...this.m.fetchQueue]);
+        this.m.fetching.clear();
+        this.m.fetchQueue.length = 0;
+        for (const task of tasks) {
+          const waiters = [...task.waiters];
+          task.waiters.clear();
+          for (const waiter of waiters) {
+            waiter.cleanup?.();
+            waiter.cleanup = undefined;
+            waiter.resolve(undefined);
+          }
+          task.controller.abort();
+        }
         clearTimeout(this.m.laterTimer);
         this.m.laterTimer = undefined;
         unwatch();
@@ -290,23 +324,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
    * them, or the host cannot be reached now.
    */
   async read(cid: string): Promise<Uint8Array | undefined> {
-    const parsed = rawCid(cid);
-    if (!parsed) throw new FileError("bad", `${JSON.stringify(cid)} is not the CID of a file`, "Invalid file reference.");
-    await this.ensureOpen();
-    const id = parsed.toString();
-    if (this.m.files.has(id)) {
-      const bytes = await this.db.bytes(id);
-      if (bytes) {
-        this.touch(id);
-        return bytes.slice();
-      }
-    }
-    let fetching = this.m.fetching.get(id);
-    if (!fetching) {
-      fetching = this.fetch(parsed).finally(() => this.m.fetching.delete(id));
-      this.m.fetching.set(id, fetching);
-    }
-    return (await fetching)?.slice();
+    return this.readBytes(cid);
   }
 
   /** How a file stands; see FileState. */
@@ -339,9 +357,11 @@ export class FileService extends Service implements AppFacing, AppFiles {
    * revoked when the last `release` is called. Undefined when the file cannot
    * be had now.
    */
-  async show(cid: string, type = "application/octet-stream"): Promise<FileSource | undefined> {
-    const bytes = await this.read(cid);
-    if (!bytes || this.m.stopped) return undefined;
+  async show(cid: string, type = "application/octet-stream", options?: { readonly signal?: AbortSignal }): Promise<FileSource | undefined> {
+    const signal = options?.signal;
+    if (signal?.aborted) return undefined;
+    const bytes = await this.readBytes(cid, signal);
+    if (!bytes || this.m.stopped || signal?.aborted) return undefined;
     const key = `${rawCid(cid)?.toString() ?? cid}\u0000${type}`;
     let shown = this.m.shown.get(key);
     if (!shown) {
@@ -465,6 +485,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
 
   private async open(): Promise<void> {
     for (const file of await this.db.load()) this.m.files.set(file.cid, file);
+    this.m.openedReady = true;
     this.syncPendingHint();
     const now = deviceClockNow(this.home);
     const name = this.config.name;
@@ -816,26 +837,151 @@ export class FileService extends Service implements AppFacing, AppFiles {
     }
   }
 
-  private async fetch(cid: Cid): Promise<Uint8Array | undefined> {
+  private async readBytes(cid: string, signal?: AbortSignal): Promise<Uint8Array | undefined> {
+    const parsed = rawCid(cid);
+    if (!parsed) throw new FileError("bad", `${JSON.stringify(cid)} is not the CID of a file`, "Invalid file reference.");
+    if (signal?.aborted || this.m.stopped) return undefined;
+    if (!this.m.openedReady) {
+      await this.ensureOpen();
+      if (signal?.aborted || this.m.stopped) return undefined;
+    }
+    const id = parsed.toString();
+    if (this.m.files.has(id)) {
+      const bytes = await this.db.bytes(id);
+      if (signal?.aborted || this.m.stopped) return undefined;
+      if (bytes) {
+        this.touch(id);
+        return bytes.slice();
+      }
+    }
+    if (signal?.aborted || this.m.stopped) return undefined;
+    return this.enqueueFetch(id, parsed, signal);
+  }
+
+  private enqueueFetch(id: string, parsed: Cid, signal?: AbortSignal): Promise<Uint8Array | undefined> {
+    if (signal?.aborted || this.m.stopped) return Promise.resolve(undefined);
+    let task = this.m.fetching.get(id);
+    const order = ++this.m.fetchSeq;
+    if (task) {
+      task.order = order;
+    } else {
+      task = {
+        id,
+        parsed,
+        controller: new AbortController(),
+        started: false,
+        order,
+        waiters: new Set(),
+      };
+      this.m.fetching.set(id, task);
+      this.m.fetchQueue.push(task);
+    }
+    const activeTask = task;
+    return new Promise<Uint8Array | undefined>((resolve, reject) => {
+      const waiter: FetchWaiter = { signal, resolve, reject };
+      if (signal) {
+        const onAbort = (): void => {
+          waiter.cleanup?.();
+          waiter.cleanup = undefined;
+          if (!activeTask.waiters.delete(waiter)) return;
+          resolve(undefined);
+          if (activeTask.waiters.size === 0) {
+            if (this.m.fetching.get(id) === activeTask) this.m.fetching.delete(id);
+            const at = this.m.fetchQueue.indexOf(activeTask);
+            if (at >= 0) this.m.fetchQueue.splice(at, 1);
+            if (activeTask.started) activeTask.controller.abort();
+          }
+        };
+        waiter.cleanup = () => signal.removeEventListener("abort", onAbort);
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+      activeTask.waiters.add(waiter);
+      this.pumpFetches();
+    });
+  }
+
+  private pumpFetches(): void {
+    while (!this.m.stopped && this.m.activeFetches < MAX_CONCURRENT_FETCHES && this.m.fetchQueue.length > 0) {
+      let best = 0;
+      for (let idx = 1; idx < this.m.fetchQueue.length; idx += 1) {
+        const candidate = this.m.fetchQueue[idx];
+        const current = this.m.fetchQueue[best];
+        if (candidate && current && candidate.order > current.order) best = idx;
+      }
+      const [task] = this.m.fetchQueue.splice(best, 1);
+      if (!task || task.waiters.size === 0) continue;
+      task.started = true;
+      this.m.activeFetches += 1;
+      void this.fetch(task.parsed, task.controller.signal).then(
+        (bytes) => {
+          this.finishFetch(task, bytes);
+        },
+        (err: unknown) => {
+          this.finishFetch(task, undefined, err, true);
+        },
+      );
+    }
+  }
+
+  private finishFetch(task: FetchTask, bytes: Uint8Array | undefined, err?: unknown, failed = false): void {
+    this.m.activeFetches -= 1;
+    if (this.m.fetching.get(task.id) === task) this.m.fetching.delete(task.id);
+    const waiters = [...task.waiters];
+    task.waiters.clear();
+    for (const waiter of waiters) {
+      waiter.cleanup?.();
+      waiter.cleanup = undefined;
+      if (waiter.signal?.aborted || this.m.stopped) {
+        waiter.resolve(undefined);
+      } else if (failed) {
+        waiter.reject(err);
+      } else {
+        waiter.resolve(bytes?.slice());
+      }
+    }
+    this.pumpFetches();
+  }
+
+  private async fetch(cid: Cid, signal?: AbortSignal): Promise<Uint8Array | undefined> {
+    if (signal?.aborted || this.m.stopped) return undefined;
     const links = this.candidateReadLinks().filter((link) => link.state !== "down");
     if (links.length === 0) return undefined;
     for (const link of links) {
+      if (signal?.aborted || this.m.stopped) return undefined;
       let res: Response;
       try {
-        res = await link.request(`/.well-known/rasl/${cid}`, { credentials: "omit" }, { retry: false, deadlineMs: this.config.uploadMs });
+        res = await link.request(
+          `/.well-known/rasl/${cid}`,
+          { credentials: "omit" },
+          { retry: false, deadlineMs: this.config.uploadMs, ...(signal ? { signal } : {}) },
+        );
       } catch (err) {
+        if (signal?.aborted || this.m.stopped) return undefined;
         if (err instanceof LinkError) continue;
         throw err;
       }
+      if (signal?.aborted || this.m.stopped) {
+        await res.body?.cancel().catch(() => undefined);
+        return undefined;
+      }
       const length = Number(res.headers.get("content-length") ?? "0");
       if (length > this.config.maxReadBytes) {
-        await res.body?.cancel();
+        await res.body?.cancel().catch(() => undefined);
         continue;
       }
-      const bytes = new Uint8Array(await res.arrayBuffer());
+      let buffer: ArrayBuffer;
+      try {
+        buffer = await res.arrayBuffer();
+      } catch (err) {
+        if (signal?.aborted || this.m.stopped) return undefined;
+        if (err instanceof LinkError) continue;
+        throw err;
+      }
+      if (signal?.aborted || this.m.stopped) return undefined;
+      const bytes = new Uint8Array(buffer);
       if (bytes.length > this.config.maxReadBytes || !cid.matches(bytes)) continue;
       const id = cid.toString();
-      if (!this.m.files.has(id)) {
+      if (!this.m.files.has(id) && !this.m.stopped) {
         const file: StoredFile = {
           cid: id,
           size: bytes.length,

@@ -35,7 +35,11 @@ interface NameFace {
   avatar?(did: string): CardAvatar | undefined;
 }
 interface FileFace {
-  show(cid: string, type: string): Promise<{ readonly url: string; release(): void } | undefined>;
+  show(
+    cid: string,
+    type: string,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<{ readonly url: string; release(): void } | undefined>;
 }
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -325,6 +329,7 @@ export function filesOf(
     let listeners = 0;
     let release: (() => void) | undefined;
     let asking = false;
+    let askAbort: AbortController | undefined;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
     const clearIdle = (): void => {
       if (idleTimer !== undefined) {
@@ -335,6 +340,9 @@ export function filesOf(
     };
     const drop = (): void => {
       clearIdle();
+      askAbort?.abort();
+      askAbort = undefined;
+      asking = false;
       release?.();
       release = undefined;
       url.set(undefined);
@@ -344,20 +352,25 @@ export function filesOf(
       if (asking || release || listeners === 0 || !cid || cid === "none") return;
       const svc = files();
       if (!svc) return;
+      const controller = new AbortController();
+      askAbort = controller;
       asking = true;
       void svc
-        .show(cid, type)
+        .show(cid, type, { signal: controller.signal })
         .then(
           (shown) => {
             if (!shown) return;
-            if (listeners === 0) return shown.release();
+            if (controller.signal.aborted || listeners === 0) return shown.release();
             release = shown.release;
             url.set(shown.url);
           },
           () => undefined,
         )
         .finally(() => {
-          asking = false;
+          if (askAbort === controller) {
+            askAbort = undefined;
+            asking = false;
+          }
         });
     };
     const source: Source<string | undefined> = {
