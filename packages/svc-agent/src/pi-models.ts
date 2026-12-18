@@ -125,7 +125,16 @@ export interface PolPiModelEntry {
   readonly cost?: ModelCost;
 }
 
-const BUILTIN_CODING_TOOLS: ReadonlySet<string> = new Set(["read", "write", "edit", "bash", "ls", "tool_search", "execute_javascript"]);
+const BUILTIN_CODING_TOOLS: ReadonlySet<string> = new Set([
+  "read",
+  "write",
+  "edit",
+  "bash",
+  "ls",
+  "tool_search",
+  "execute_javascript",
+  "codemode",
+]);
 
 export interface PolPiModelsOptions {
   readonly invoke: (req: AgentChatRequest) => Promise<AgentChatAnswer>;

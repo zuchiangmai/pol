@@ -89,7 +89,13 @@ function Captions({ source, deliverable, t }: { source: RecapSource; deliverable
       <summary>
         {t("Subtitles")} · {edition.captions.length}
       </summary>
-      {source.replacement ? <p>{t("Backup recording · {offset} ms offset", { offset: source.replacement.offsetMs })}</p> : null}
+      {source.replacement ? (
+        <p>
+          {t("Backup recording · {offset} ms offset", {
+            offset: source.replacement.offsetMs,
+          })}
+        </p>
+      ) : null}
       <div className="dm-acts">
         {["", ...(edition.captionTracks ?? []).map((track) => track.lang)].map((code) => (
           <button key={code} type="button" className="dm-seg-btn" aria-pressed={code === lang} onClick={() => setLang(code)}>
@@ -167,7 +173,10 @@ export function PaperCanvasPane({
 }: PaperCanvasProps): ReactNode {
   const editions = useMemo(() => (pair ? languageEditionsOf(deliverables) : undefined), [pair, deliverables]);
   const edition = editions?.find((item) => item.id === deliverable.id)?.lang;
-  const [copied, setCopied] = useState<{ id: string; format: "text" | "markdown" }>();
+  const [copied, setCopied] = useState<{
+    id: string;
+    format: "text" | "markdown";
+  }>();
   const preview = useMemo(() => previewDeliverable(deliverable), [deliverable]);
   const matchingReceipts = receipts.filter((r) => r.job === job && r.deliverableId === deliverable.id);
   const latestReceipt = matchingReceipts[0];
@@ -347,14 +356,18 @@ export function PaperCanvasPane({
                         <time className="dm-caption" dir="ltr">
                           {block.timeLabel}
                         </time>
-                        {block.richBlocks ? <RichHtmlBlocks blocks={block.richBlocks} /> : <Markdown text={block.text ?? ""} t={t} />}
+                        {block.richBlocks ? (
+                          <RichHtmlBlocks blocks={block.richBlocks} />
+                        ) : (
+                          <Markdown text={block.text ?? ""} onNavigate={go} t={t} />
+                        )}
                       </div>
                     );
                   }
                   if (block.richBlocks && block.richBlocks.length > 0) {
                     return <RichHtmlBlocks key={block.id} blocks={block.richBlocks} />;
                   }
-                  return <Markdown key={block.id} text={block.text ?? ""} t={t} />;
+                  return <Markdown key={block.id} text={block.text ?? ""} onNavigate={go} t={t} />;
                 })}
               </div>
             ) : null}
@@ -378,7 +391,7 @@ export function PaperCanvasPane({
                     {preview.title}
                   </h2>
                 ) : null}
-                <Markdown text={preview.text} t={t} />
+                <Markdown text={preview.text} onNavigate={go} t={t} />
               </div>
             ) : null}
 
@@ -387,7 +400,7 @@ export function PaperCanvasPane({
                 <h2 className="dm-article-title" dir="auto">
                   {preview.title}
                 </h2>
-                <Markdown text={preview.text} t={t} />
+                <Markdown text={preview.text} onNavigate={go} t={t} />
                 {preview.tags.length > 0 ? (
                   <div className="dm-acts">
                     {preview.tags.map((tag) => (

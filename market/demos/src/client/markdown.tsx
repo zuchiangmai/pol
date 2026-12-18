@@ -8,10 +8,16 @@ import { copyToClipboardSafe, type DemosTranslator } from "./shared.ts";
 import "./message.css";
 
 interface MarkdownProps {
-  readonly manuscript?: { readonly title: string; readonly figure: (page: number, caption: string) => ReactNode } | undefined;
+  readonly manuscript?:
+    | {
+        readonly title: string;
+        readonly figure: (page: number, caption: string) => ReactNode;
+      }
+    | undefined;
   readonly text: string;
   readonly citations?: readonly DemosWebCitation[];
   readonly streaming?: boolean;
+  readonly onNavigate?: ((href: string) => void) | undefined;
   readonly t?: DemosTranslator;
 }
 
@@ -33,13 +39,44 @@ function toKeyedList<T>(items: readonly T[], prefix: string): readonly KeyedItem
 }
 
 type MdBlock =
-  | { readonly id: string; readonly kind: "slide"; readonly page: number; readonly caption: string }
-  | { readonly id: string; readonly kind: "heading"; readonly level: 2 | 3 | 4; readonly text: string }
-  | { readonly id: string; readonly kind: "paragraph"; readonly lines: readonly KeyedItem<string>[] }
-  | { readonly id: string; readonly kind: "code"; readonly lang: string; readonly code: string }
-  | { readonly id: string; readonly kind: "ul"; readonly items: readonly KeyedItem<string>[] }
-  | { readonly id: string; readonly kind: "ol"; readonly items: readonly KeyedItem<string>[] }
-  | { readonly id: string; readonly kind: "quote"; readonly lines: readonly KeyedItem<string>[] }
+  | {
+      readonly id: string;
+      readonly kind: "slide";
+      readonly page: number;
+      readonly caption: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "heading";
+      readonly level: 2 | 3 | 4;
+      readonly text: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "paragraph";
+      readonly lines: readonly KeyedItem<string>[];
+    }
+  | {
+      readonly id: string;
+      readonly kind: "code";
+      readonly lang: string;
+      readonly code: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "ul";
+      readonly items: readonly KeyedItem<string>[];
+    }
+  | {
+      readonly id: string;
+      readonly kind: "ol";
+      readonly items: readonly KeyedItem<string>[];
+    }
+  | {
+      readonly id: string;
+      readonly kind: "quote";
+      readonly lines: readonly KeyedItem<string>[];
+    }
   | {
       readonly id: string;
       readonly kind: "table";
@@ -237,11 +274,29 @@ function isSafeExternalUrl(raw: string): string | undefined {
   }
 }
 
+function isSafeRelativeUrl(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) return undefined;
+  if (/[\s<>"'`]/.test(trimmed)) return undefined;
+  for (let i = 0; i < trimmed.length; i++) {
+    const code = trimmed.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return undefined;
+  }
+  try {
+    const parsed = new URL(trimmed, "https://pol.invalid");
+    if (parsed.origin !== "https://pol.invalid" || !parsed.pathname.startsWith("/") || parsed.pathname.startsWith("//")) return undefined;
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return undefined;
+  }
+}
+
 function renderInlineMarkdown(
   raw: string,
   citationByIndex: ReadonlyMap<number, DemosWebCitation>,
   keyPrefix: string,
   allowLinks = true,
+  onNavigate?: (href: string) => void,
 ): readonly ReactNode[] {
   const out: ReactNode[] = [];
   const tokenRe =
@@ -266,26 +321,49 @@ function renderInlineMarkdown(
       continue;
     }
     if (m[2] !== undefined && m[3] !== undefined) {
-      const safeHref = isSafeExternalUrl(m[3]);
-      if (allowLinks && safeHref) {
+      const safeExternal = isSafeExternalUrl(m[3]);
+      if (allowLinks && safeExternal) {
         out.push(
-          <a key={key} className="dm-md-link" href={safeHref} target="_blank" rel="noreferrer">
-            {renderInlineMarkdown(m[2], citationByIndex, key, false)}
+          <a key={key} className="dm-md-link" href={safeExternal} target="_blank" rel="noreferrer">
+            {renderInlineMarkdown(m[2], citationByIndex, key, false, onNavigate)}
           </a>,
         );
       } else {
-        out.push(m[2]);
+        const safeInternal = allowLinks ? isSafeRelativeUrl(m[3]) : undefined;
+        if (safeInternal) {
+          out.push(
+            <a
+              key={key}
+              className="dm-md-link"
+              href={safeInternal}
+              onClick={
+                onNavigate
+                  ? (ev) => {
+                      if (!ev.defaultPrevented && ev.button === 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
+                        ev.preventDefault();
+                        onNavigate(safeInternal);
+                      }
+                    }
+                  : undefined
+              }
+            >
+              {renderInlineMarkdown(m[2], citationByIndex, key, false, onNavigate)}
+            </a>,
+          );
+        } else {
+          out.push(m[2]);
+        }
       }
       continue;
     }
     if (m[4] !== undefined || m[5] !== undefined) {
       const boldBody = m[4] ?? m[5] ?? "";
-      out.push(<strong key={key}>{renderInlineMarkdown(boldBody, citationByIndex, key, allowLinks)}</strong>);
+      out.push(<strong key={key}>{renderInlineMarkdown(boldBody, citationByIndex, key, allowLinks, onNavigate)}</strong>);
       continue;
     }
     if (m[6] !== undefined || m[7] !== undefined) {
       const italicBody = m[6] ?? m[7] ?? "";
-      out.push(<em key={key}>{renderInlineMarkdown(italicBody, citationByIndex, key, allowLinks)}</em>);
+      out.push(<em key={key}>{renderInlineMarkdown(italicBody, citationByIndex, key, allowLinks, onNavigate)}</em>);
       continue;
     }
     if (m[8] !== undefined) {
@@ -368,10 +446,12 @@ function CodeBlock({ lang, code, t }: { readonly lang: string; readonly code: st
 function TableBlock({
   block,
   citations,
+  onNavigate,
   t,
 }: {
   readonly block: Extract<MdBlock, { kind: "table" }>;
   readonly citations: ReadonlyMap<number, DemosWebCitation>;
+  readonly onNavigate?: ((href: string) => void) | undefined;
   readonly t: DemosTranslator;
 }): ReactNode {
   const table = useRef<HTMLTableElement>(null);
@@ -388,7 +468,7 @@ function TableBlock({
             <tr>
               {block.headers.map((h) => (
                 <th scope="col" key={h.id}>
-                  {renderInlineMarkdown(h.value, citations, h.id)}
+                  {renderInlineMarkdown(h.value, citations, h.id, true, onNavigate)}
                 </th>
               ))}
             </tr>
@@ -397,7 +477,7 @@ function TableBlock({
             {block.rows.map((row) => (
               <tr key={row.id}>
                 {row.value.map((cell) => (
-                  <td key={cell.id}>{renderInlineMarkdown(cell.value, citations, cell.id)}</td>
+                  <td key={cell.id}>{renderInlineMarkdown(cell.value, citations, cell.id, true, onNavigate)}</td>
                 ))}
               </tr>
             ))}
@@ -426,7 +506,7 @@ function TableBlock({
   );
 }
 
-export function Markdown({ text, manuscript, citations = [], streaming = false, t = (key) => key }: MarkdownProps): ReactNode {
+export function Markdown({ text, manuscript, citations = [], streaming = false, onNavigate, t = (key) => key }: MarkdownProps): ReactNode {
   const citationByIndex = new Map(citations.map((c) => [c.index, c]));
   const blocks = parseMarkdownBlocks(text, manuscript?.title);
 
@@ -445,7 +525,7 @@ export function Markdown({ text, manuscript, citations = [], streaming = false, 
           return <hr key={block.id} className="dm-hr" />;
         }
         if (block.kind === "heading") {
-          const content = renderInlineMarkdown(block.text, citationByIndex, block.id);
+          const content = renderInlineMarkdown(block.text, citationByIndex, block.id, true, onNavigate);
           if (block.level === 2) {
             return (
               <h2 key={block.id} className="dm-md-h2">
@@ -473,7 +553,7 @@ export function Markdown({ text, manuscript, citations = [], streaming = false, 
           return (
             <blockquote key={block.id} className="dm-md-quote">
               {block.lines.map((line) => (
-                <p key={line.id}>{renderInlineMarkdown(line.value, citationByIndex, line.id)}</p>
+                <p key={line.id}>{renderInlineMarkdown(line.value, citationByIndex, line.id, true, onNavigate)}</p>
               ))}
             </blockquote>
           );
@@ -483,12 +563,12 @@ export function Markdown({ text, manuscript, citations = [], streaming = false, 
             <ul key={block.id} className="dm-md-list">
               {block.items.map((it) => {
                 const task = /^\[([ xX])\]\s+(.+)$/.exec(it.value);
-                if (!task) return <li key={it.id}>{renderInlineMarkdown(it.value, citationByIndex, it.id)}</li>;
+                if (!task) return <li key={it.id}>{renderInlineMarkdown(it.value, citationByIndex, it.id, true, onNavigate)}</li>;
                 return (
                   <li key={it.id} className="dm-task-row">
                     <label>
                       <input type="checkbox" checked={task[1] !== " "} disabled />
-                      <span>{renderInlineMarkdown(task[2] ?? "", citationByIndex, it.id)}</span>
+                      <span>{renderInlineMarkdown(task[2] ?? "", citationByIndex, it.id, true, onNavigate)}</span>
                     </label>
                   </li>
                 );
@@ -500,20 +580,20 @@ export function Markdown({ text, manuscript, citations = [], streaming = false, 
           return (
             <ol key={block.id} className="dm-md-list">
               {block.items.map((it) => (
-                <li key={it.id}>{renderInlineMarkdown(it.value, citationByIndex, it.id)}</li>
+                <li key={it.id}>{renderInlineMarkdown(it.value, citationByIndex, it.id, true, onNavigate)}</li>
               ))}
             </ol>
           );
         }
         if (block.kind === "table") {
-          return <TableBlock key={block.id} block={block} citations={citationByIndex} t={t} />;
+          return <TableBlock key={block.id} block={block} citations={citationByIndex} onNavigate={onNavigate} t={t} />;
         }
         return (
           <p key={block.id} className="dm-md-p">
             {block.lines.map((ln) => (
               <span key={ln.id}>
                 {ln.order > 0 ? <br /> : null}
-                {renderInlineMarkdown(ln.value, citationByIndex, ln.id)}
+                {renderInlineMarkdown(ln.value, citationByIndex, ln.id, true, onNavigate)}
               </span>
             ))}
           </p>

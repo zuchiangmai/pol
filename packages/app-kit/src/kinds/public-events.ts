@@ -55,6 +55,19 @@ export const eventZoneOffset = (ts: number, tz: string): number => {
   return Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi) - Math.floor(ts / 60_000) * 60_000;
 };
 
+export function formatEventTime(ts: number, tz: string): string {
+  const safeTz = fmtOf(tz) ? tz : "UTC";
+  const w = eventWall(ts, safeTz);
+  const offMin = Math.round(eventZoneOffset(ts, safeTz) / 60_000);
+  const sign = offMin >= 0 ? "+" : "-";
+  const abs = Math.abs(offMin);
+  const oh = String(Math.trunc(abs / 60)).padStart(2, "0");
+  const om = String(abs % 60).padStart(2, "0");
+  const hh = String(w.h).padStart(2, "0");
+  const mi = String(w.mi).padStart(2, "0");
+  return `${w.key}T${hh}:${mi}${sign}${oh}:${om}`;
+}
+
 export function zonedEventTime(value: string, tz: string): number {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value || "");
   if (!m) return Number.NaN;
@@ -132,6 +145,8 @@ const summary = {
   place: s.string(),
   start: s.int(),
   end: s.int(),
+  startText: s.string(),
+  endText: s.string(),
   tz: s.optional(s.string()),
   state: s.string(),
   tags: s.array(s.string()),
@@ -278,13 +293,26 @@ export function publicEventCommands(load: () => Promise<{ at: number; events: re
         });
         if (cursor && !rows.some((e) => e.summary.id === cursor)) return refused("invalid", "Refresh the event list before paging.");
         const page = paginateEventItems(rows, limit, cursor, (e) => e.summary.id);
+        const defaultTz = eventCalendarZone(
+          events.filter((e) => !e.cancelled).map((e) => e.summary),
+          "UTC",
+        );
+        const fallbackTz = "tz" in range && range.tz ? range.tz : fmtOf(defaultTz) ? defaultTz : "UTC";
         return {
           ok: true,
           data: {
             at,
             ...range,
             total: rows.length,
-            items: page.items.map((e) => ({ ...e.summary, state: phase(e, at) })),
+            items: page.items.map((e) => {
+              const itemTz = e.summary.tz && fmtOf(e.summary.tz) ? e.summary.tz : fallbackTz;
+              return {
+                ...e.summary,
+                startText: formatEventTime(e.summary.start, itemTz),
+                endText: formatEventTime(e.summary.end, itemTz),
+                state: phase(e, at),
+              };
+            }),
             ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
           },
         };
@@ -308,7 +336,22 @@ export function publicEventCommands(load: () => Promise<{ at: number; events: re
         });
         const found = matches.length === 1 ? matches[0] : undefined;
         if (!found) return refused("not_found", "No matching public event. Use events.list.");
-        return { ok: true, data: { ...found.summary, state: phase(found, snap.at), about: found.about, at: snap.at } };
+        const defaultTz = eventCalendarZone(
+          snap.events.filter((e) => !e.cancelled).map((e) => e.summary),
+          "UTC",
+        );
+        const itemTz = found.summary.tz && fmtOf(found.summary.tz) ? found.summary.tz : fmtOf(defaultTz) ? defaultTz : "UTC";
+        return {
+          ok: true,
+          data: {
+            ...found.summary,
+            startText: formatEventTime(found.summary.start, itemTz),
+            endText: formatEventTime(found.summary.end, itemTz),
+            state: phase(found, snap.at),
+            about: found.about,
+            at: snap.at,
+          },
+        };
       },
     },
   });

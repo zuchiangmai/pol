@@ -506,7 +506,7 @@ export function installPolDurableSuite(options: InstallPolDurableSuiteOptions): 
   let codemodeSandbox: CodemodeSandboxBase | undefined;
   if (options.enableCodemode !== false) {
     codemodeSandbox = options.codemodeSandbox ?? new CodemodeSandbox();
-    options.registry.install(createCodemodeExtension({ sandbox: codemodeSandbox }));
+    options.registry.install(createCodemodeExtension({ sandbox: codemodeSandbox, models: false }));
   }
   options.registry.install(createPolQuotaExtension(options.quota));
   options.registry.install(createPolGovernanceExtension(options.governance));
