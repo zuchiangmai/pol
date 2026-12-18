@@ -357,6 +357,7 @@ describe("over HTTP", () => {
       expect(bad.headers.get("content-range")).toBe(`bytes */${total}`);
       expect(bad.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
       expect(bad.headers.get("access-control-allow-origin")).toBe("*");
+      expect(bad.headers.get("cache-control")).toBeNull();
       expect((await bad.arrayBuffer()).byteLength).toBe(0);
     }
 
@@ -377,9 +378,11 @@ describe("over HTTP", () => {
     const drislHead = await fetch(drislUrl, { method: "HEAD" });
     expect(drislHead.status).toBe(200);
     expect(drislHead.headers.get("accept-ranges")).toBe("bytes");
+    expect(drislHead.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
 
     const drislMid = await fetch(drislUrl, { headers: { range: "bytes=2-7" } });
     expect(drislMid.status).toBe(206);
+    expect(drislMid.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
     expect(drislMid.headers.get("content-range")).toBe(`bytes 2-7/${drislBytes.length}`);
     expect(new Uint8Array(await drislMid.arrayBuffer())).toEqual(drislBytes.slice(2, 8));
 
@@ -394,10 +397,16 @@ describe("over HTTP", () => {
 
   test("RASL: 404 for what the host does not hold, 400 for what is not a CID, 405 for PUT", async () => {
     const p = await post("p1");
-    expect((await fetch(`${base}/.well-known/rasl/${bodyCid(p.body as ValueMap)}`)).status).toBe(404);
+    const missingDrisl = await fetch(`${base}/.well-known/rasl/${bodyCid(p.body as ValueMap)}`);
+    expect(missingDrisl.status).toBe(404);
+    expect(missingDrisl.headers.get("cache-control")).toBeNull();
     await send([p]);
-    expect((await fetch(`${base}/.well-known/rasl/${photoRef.ref}`)).status).toBe(404);
-    expect((await fetch(`${base}/.well-known/rasl/nope`)).status).toBe(400);
+    const missingRaw = await fetch(`${base}/.well-known/rasl/${photoRef.ref}`);
+    expect(missingRaw.status).toBe(404);
+    expect(missingRaw.headers.get("cache-control")).toBeNull();
+    const badCid = await fetch(`${base}/.well-known/rasl/nope`);
+    expect(badCid.status).toBe(400);
+    expect(badCid.headers.get("cache-control")).toBeNull();
     expect((await fetch(`${base}/.well-known/rasl/${photoRef.ref}`, { method: "PUT", body: photo.slice() })).status).toBe(405);
   });
 
