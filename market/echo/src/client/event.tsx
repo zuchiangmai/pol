@@ -1,4 +1,4 @@
-import { personSlug, recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
+import { recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useState } from "react";
 import { liveSummaryOf } from "../followup.ts";
@@ -159,7 +159,6 @@ export function WatchReportView(
   const noteDraft = useStore((s) => s.noteDrafts[targetKey]);
   const noteCredits = useStore((s) => s.noteCredits[targetKey]);
   const residents = useEcho((s) => s.residents);
-  const person = watch?.kind === "creator" ? residents.find((p) => p.did === watch.did) : undefined;
 
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -207,26 +206,11 @@ export function WatchReportView(
       <header className="ec-report-head">
         {watch.kind === "creator" ? (
           <div className="ec-creator-head-row">
-            <CreatorSigil seed={watch.did ?? watch.id} size={44} />
+            <CreatorSigil seed={watch.id} size={44} />
             <div className="ec-report-title-block">
               <div className="ec-report-kicker">
                 <span className="ec-kind-tag creator">{t("Creator")}</span>
                 {creatorRole && creatorRole !== t("Creator") ? <span>{creatorRole}</span> : null}
-                {watch.did && (person || watch.ownPosts.some((m) => m.post?.credited)) ? (
-                  <a
-                    className="ec-cat-pill"
-                    href={
-                      "/@" +
-                      personSlug(
-                        watch.did,
-                        person?.handle,
-                        residents.map((p) => p.did),
-                      ).replace(/^@/, "")
-                    }
-                  >
-                    {t("Garden")}
-                  </a>
-                ) : null}
               </div>
               <h2 className="ec-report-title">{watch.title || t("No name")}</h2>
               {watch.about ? <p className="ec-headline">{watch.about}</p> : null}

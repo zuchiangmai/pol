@@ -2,10 +2,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cityKeys } from "@pol/svc-kit";
-import type { ValueMap } from "@pol/zu";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { watchedAccounts } from "../src/auto-sync.ts";
-import { Config, echoProvider, fileEchoStateStore, mergeSnapshots } from "../src/index.ts";
+import { Config, type EchoStoredMention, echoProvider, fileEchoStateStore, mergeSnapshots } from "../src/index.ts";
 import { assignCreatorReplies, evaluateCandidateEvidence } from "../src/normalize.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
@@ -21,8 +20,8 @@ const watch = (handles: unknown[]) =>
 
 test("Instagram watches recover a legacy website profile and stay isolated from same-named X accounts", () => {
   expect(watch([legacy, { pf: "ins", handle: "Garden", mode: "auto" }, { pf: "x", handle: "garden" }])).toEqual([
-    { target: "profile", pf: "ins", handle: "garden" },
-    { target: "profile", handle: "garden" },
+    { target: "profile", targets: ["profile"], pf: "ins", handle: "garden" },
+    { target: "profile", targets: ["profile"], handle: "garden" },
   ]);
   expect(
     watch([
@@ -75,7 +74,7 @@ function fixture(key = false) {
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   let now = start;
   const urls: URL[] = [];
-  const rows = new Map<string, ValueMap>();
+  const rows = new Map<string, EchoStoredMention>();
   const a = node("Daabcdefg12");
   const b = { ...node("Dbabcdefg12", "studio", 21), coauthor_producers: [{ username: "garden" }] };
   const foreign = node("Dcabcdefg12", "stranger");
@@ -99,7 +98,16 @@ function fixture(key = false) {
     return jsonPage({ xig_polaris_media: { if_not_gated_logged_out: details } });
   };
   const init = () => {
-    const state = fileEchoStateStore(root, CITY);
+    const rawState = fileEchoStateStore(root, CITY);
+    const state = {
+      ...rawState,
+      upsertMention(mention: Parameters<typeof rawState.upsertMention>[0]) {
+        if (fail) throw Error("write failed");
+        const saved = rawState.upsertMention(mention);
+        rows.set(saved.key, saved);
+        return saved;
+      },
+    };
     const config = Config["~standard"].validate({});
     if (!("value" in config) || !config.value) throw Error("invalid config");
     const svc = echoProvider({
@@ -111,11 +119,6 @@ function fixture(key = false) {
       env: key ? { TIKHUB_API_KEY: "test" } : {},
       now: () => now,
       autoAccounts: () => accounts,
-      signCityMention: async (k, v) => {
-        if (fail) throw Error("write failed");
-        rows.set(k, v);
-      },
-      readCityMention: (k) => rows.get(k),
       fetcher: async (input) => {
         const url = new URL(String(input));
         urls.push(url);
@@ -341,7 +344,8 @@ test("a second watch on the primary author retains earlier collaboration evidenc
   h.set(() => Response.json({ code: 200, data: { edges: edges([h.b]), page_info: { has_next_page: false } } }));
   await h.svc.syncDue();
   await h.svc.syncDue();
-  expect(h.rows.get(`ins:${h.b.code}`)).toMatchObject({ author: "studio", q: "ins:@garden", targets: ["profile", "other"] });
+  expect(h.state.getMention("profile", `ins:${h.b.code}`)).toMatchObject({ author: "studio", q: "ins:@garden" });
+  expect(h.state.getMention("other", `ins:${h.b.code}`)).toMatchObject({ author: "studio" });
 });
 
 test("scheduled public reads rotate past an expired pin even across a restart", async () => {

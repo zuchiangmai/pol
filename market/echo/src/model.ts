@@ -90,6 +90,7 @@ export interface EchoCreatorHandle {
   readonly url?: string;
   readonly mode?: EchoAccountMode;
   readonly trust?: EchoIdentityTrust;
+  readonly sourceKind?: EchoAccountSourceKind;
 }
 
 export interface EchoPlatformStat {
@@ -439,6 +440,9 @@ export interface EchoCreatorWatchView {
   readonly noteCredits?: EchoRecapCredits;
   readonly sentiment?: EchoSentimentSummary;
   readonly liveSummary?: EchoLiveSummary;
+  readonly entityKey?: string;
+  readonly entitySince?: number;
+  readonly entityAccounts?: readonly { readonly platform: string; readonly account: string }[];
 }
 
 export interface EchoAccountSummary {
@@ -647,7 +651,7 @@ export interface EchoPref {
   readonly intro: boolean;
 }
 
-export interface EchoUntrackedEvent {
+interface EchoUntrackedEvent {
   readonly id: string;
   readonly title: string;
   readonly start: number;
@@ -668,7 +672,7 @@ export interface EchoResidentOption {
   readonly handle?: string;
 }
 
-export interface EchoPersonNode {
+interface EchoPersonNode {
   readonly id: string;
   readonly did?: string;
   readonly name: string;
@@ -683,7 +687,7 @@ export interface EchoPersonNode {
   readonly latestAt?: number;
 }
 
-export interface EchoIdentityInput {
+interface EchoIdentityInput {
   readonly acct: string;
   readonly actorDid?: string;
   readonly actorName?: string;

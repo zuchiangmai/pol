@@ -9522,6 +9522,9 @@
       "s": "Only this city’s coordinators or the creator linked to this account can do this."
     },
     {
+      "s": "Only this city’s coordinators or entity operators can do this."
+    },
+    {
       "s": "Only this city’s coordinators can do this."
     },
     {

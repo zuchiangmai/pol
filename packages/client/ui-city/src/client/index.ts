@@ -45,6 +45,7 @@ const sameApps = (a: readonly SwitchApp[], b: readonly SwitchApp[]): boolean =>
       x.icon === b[i]?.icon &&
       x.color === b[i]?.color &&
       x.path === b[i]?.path &&
+      (x.desk !== false) === (b[i]?.desk !== false) &&
       x.for.length === b[i]?.for.length &&
       x.for.every((role, j) => role === b[i]?.for[j]),
   );
@@ -55,7 +56,7 @@ function switchAppsOf(ctx: Context, layout: LayoutService): Source<readonly Swit
     const list = (ctx.get("apps", false) as AppsLike | undefined)?.list() ?? [];
     const next: SwitchApp[] = [];
     for (const app of list) {
-      if (app.enabled === false || app.desk === false || app.error !== undefined) continue;
+      if (app.enabled === false || (app.desk === false && app.name !== "echo") || app.error !== undefined) continue;
       const publisher = app.publisher ?? "pol";
       next.push({
         id: app.id,
@@ -71,6 +72,7 @@ function switchAppsOf(ctx: Context, layout: LayoutService): Source<readonly Swit
           byDefault: app.byDefault ?? false,
         }),
         for: app.for ?? [],
+        ...(app.desk === false ? { desk: false } : {}),
       });
     }
     if (!sameApps(apps.getSnapshot(), next)) apps.set(next);

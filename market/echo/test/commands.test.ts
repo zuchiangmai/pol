@@ -2,6 +2,7 @@ import { start } from "@pol/app-kit/testing";
 import { describe, expect, test } from "vitest";
 import * as echo from "../src/index.ts";
 import type { EchoModel } from "../src/model.ts";
+import { startEchoHost } from "./host-harness.ts";
 
 const CITY = "did:zu:city";
 const COORD = "did:zu:coord";
@@ -65,14 +66,12 @@ describe("echo headless commands", () => {
 
     expect(sum.ok).toBe(true);
     if (sum.ok) {
-      expect(sum.data.events).toHaveLength(1);
-      expect(sum.data.events[0]?.title).toBe("Zu Protocol Night");
-      expect(sum.data.watches[0]?.code).toBeTruthy();
+      expect(sum.data.events).toEqual([]);
+      expect(sum.data.watches).toEqual([]);
     }
     expect(led.ok).toBe(true);
     if (led.ok) {
-      expect(led.data.total).toBe(1);
-      expect(led.data.items[0]?.key).toBe("x:1001");
+      expect(led.data.total).toBe(0);
     }
     expect(quo.ok).toBe(true);
     if (quo.ok) {
@@ -84,16 +83,15 @@ describe("echo headless commands", () => {
   });
 
   test("resolves watch short codes for addLink, judge, ledger, and returns structured nextStep on error", async () => {
-    const device = start(echo, {
+    const device = startEchoHost({
       me: COORD,
       roles: ["coordinator"],
       residents: [COORD, HOST, RES],
       now: NOW,
-      offline: true,
-      hangHost: true,
     });
     device.office("coordinator", [COORD]);
     seedTalk(device);
+    await device.syncHost();
 
     const model = device.model<EchoModel>("echo");
     const sum = await model.commands.summary.run({});
@@ -187,6 +185,7 @@ describe("echo headless commands", () => {
     seedTalk(device);
 
     const model = device.model<EchoModel>("echo");
+    const callsBefore = device.calls.length;
     const t0 = performance.now();
     const stopped = await model.commands.stop.run({ target: "missing-watch-id" });
     const listened = await model.commands.listen.run({ target: "missing-watch-id", maxCalls: 10 });
@@ -203,32 +202,43 @@ describe("echo headless commands", () => {
         expect(outcome.error.nextStep).toContain("echo.summary");
       }
     }
-    expect(device.calls).toHaveLength(0);
+    expect(device.calls).toHaveLength(callsBefore);
     expect(elapsed).toBeLessThan(200);
     device.dispose();
   });
 
   test("echo summary, ledger, and quota paginate deterministically via limit and cursor", async () => {
-    const device = start(echo, {
+    const mockSvc = {
+      channels: [
+        { id: "x", group: "social", free: false, on: true, provider: "twitterapi" },
+        { id: "gh", group: "code", free: true, on: true, provider: "github" },
+        { id: "web", group: "web", free: false, on: true, provider: "brave" },
+      ],
+      providers: [
+        { id: "twitterapi", status: "ready", from: "city" },
+        { id: "github", status: "ready", from: "city" },
+        { id: "brave", status: "ready", from: "city" },
+      ],
+      caps: { run: 30, month: 300 },
+      usage: { month: "2026-11", calls: 1 },
+    };
+    const device = startEchoHost({
       me: COORD,
       roles: ["coordinator"],
       residents: [COORD, HOST, RES],
       now: NOW,
-      services: {
-        echo: async () => ({
-          channels: [
-            { id: "x", group: "social", free: false, on: true, provider: "twitterapi" },
-            { id: "gh", group: "code", free: true, on: true, provider: "github" },
-            { id: "web", group: "web", free: false, on: true, provider: "brave" },
-          ],
-          providers: [
-            { id: "twitterapi", status: "ready", from: "city" },
-            { id: "github", status: "ready", from: "city" },
-            { id: "brave", status: "ready", from: "city" },
-          ],
-          caps: { run: 30, month: 300 },
-          usage: { month: "2026-11", calls: 1 },
-        }),
+      onEchoCall: async (call, _input, next) => {
+        if (call === "state") return mockSvc;
+        if (call === "snapshot") {
+          const res = await next();
+          if (typeof res.snapshot === "string") {
+            const parsed = JSON.parse(res.snapshot) as { echo: Record<string, unknown> };
+            parsed.echo.service = mockSvc;
+            return { snapshot: JSON.stringify(parsed) };
+          }
+          return res;
+        }
+        return undefined;
       },
     });
     device.office("coordinator", [COORD]);
@@ -262,7 +272,7 @@ describe("echo headless commands", () => {
       });
       device.seed(COORD, { type: "ev/review", key: evRef, to: CITY, body: { ok: true } });
     }
-    await device.settle();
+    await device.syncHost();
     const model = device.model<EchoModel>("echo");
 
     for (const spec of Object.values(model.commands)) {
@@ -327,7 +337,7 @@ describe("echo headless commands", () => {
         ],
       },
     });
-    await device.settle();
+    await device.syncHost();
 
     const cf = await model.commands.content.run({ limit: 1 });
     expect(cf.ok).toBe(true);

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cityKeys } from "@pol/svc-kit";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { Config, echoProvider, fileEchoStateStore } from "../src/index.ts";
+import { Config, type EchoStoredMention, echoProvider, fileEchoStateStore } from "../src/index.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const CTX = { asker: "did:zu:dddddddddddddddddddddddd", to: CITY };
@@ -22,14 +22,20 @@ function post(id: string, daysAgo: number) {
 function harness() {
   const root = mkdtempSync(join(tmpdir(), "echo-cursor-"));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-  const stateStore = fileEchoStateStore(root, CITY);
+  const rawStateStore = fileEchoStateStore(root, CITY);
+  const sign = vi.fn((_key: string, _mention: EchoStoredMention) => {});
+  const stateStore = {
+    ...rawStateStore,
+    upsertMention(mention: EchoStoredMention) {
+      sign(mention.key, mention);
+      return rawStateStore.upsertMention(mention);
+    },
+  };
   const config = Config["~standard"].validate({}) as { value: Config };
   const requested: URL[] = [];
   const timeline = vi.fn(() => Response.json({ data: { tweets: [post("10", 0), post("1", 10)] } }));
-  const previous = new Map<string, Record<string, unknown>>();
   const replies = vi.fn((_url: URL) => Response.json({ tweets: [] }));
   const top = vi.fn(() => Response.json({ tweets: [] }));
-  const sign = vi.fn(async (_key: string) => {});
   const svc = echoProvider({
     city: CITY,
     config: config.value,
@@ -39,8 +45,6 @@ function harness() {
     is: () => true,
     env: { TWITTERAPI_KEY: "demo" },
     now: () => NOW,
-    signCityMention: sign,
-    readCityMention: (key) => previous.get(key),
     fetcher: async (input) => {
       const url = new URL(String(input));
       requested.push(url);
@@ -68,12 +72,16 @@ function harness() {
       return job;
     });
   };
-  return { stateStore, previous, replies, timeline, top, sign, requested, run, stop: () => svc.call("stop", { event: EVENT }, CTX) };
+  return { stateStore, replies, timeline, top, sign, requested, run, stop: () => svc.call("stop", { event: EVENT }, CTX) };
 }
 
-test("failed city writes keep older X posts eligible for the next run", async () => {
+test("failed host writes keep older X posts eligible for the next run", async () => {
   const h = harness();
-  h.sign.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("write failed"));
+  h.sign
+    .mockImplementationOnce(() => {})
+    .mockImplementationOnce(() => {
+      throw new Error("write failed");
+    });
   expect(await h.run()).toMatchObject({ state: "failed", error: "write failed" });
   expect(h.stateStore.getCursor?.(ACCOUNT)).toBeUndefined();
   h.sign.mockClear();
@@ -82,10 +90,10 @@ test("failed city writes keep older X posts eligible for the next run", async ()
   expect(h.stateStore.getCursor?.(ACCOUNT)).toMatchObject({ sinceAt: NOW, sourceId: author.id });
 });
 
-test("stopping during city writes preserves the cursor for a full retry", async () => {
+test("stopping during host writes preserves the cursor for a full retry", async () => {
   const h = harness();
-  h.sign.mockImplementationOnce(async () => {
-    await h.stop();
+  h.sign.mockImplementationOnce(() => {
+    void h.stop();
   });
   expect(await h.run()).toMatchObject({ state: "stopped" });
   expect(h.stateStore.getCursor?.(ACCOUNT)).toBeUndefined();
@@ -206,11 +214,22 @@ test("Top can recover valid X posts and reader replies without reintroducing rej
 test("a targeted X reply backfill reads only confirmed posts in the selected watch without moving the timeline cursor", async () => {
   const h = harness();
   const link = (id: string) => `https://x.com/Zuzalu/status/${id}`;
-  const parent = { author: "Zuzalu", authorId: author.id, role: "own", at: NOW - 32 * DAY, via: "search", ai: "y", pf: "x", of: EVENT };
-  h.previous.set("x:11111", { ...parent, url: link("11111") });
-  h.previous.set("x:22222", { ...parent, url: link("22222"), of: "other" });
-  h.previous.set("x:33333", { ...parent, url: link("33333"), kind: "repost" });
-  h.previous.set("x:44444", { ...parent, url: link("44444"), at: NOW - 91 * DAY });
+  const parent = {
+    author: "Zuzalu",
+    authorId: author.id,
+    role: "own" as const,
+    at: NOW - 32 * DAY,
+    via: "search" as const,
+    ai: "y" as const,
+    pf: "x",
+    by: CITY,
+    updatedAt: NOW - 32 * DAY,
+  };
+  h.stateStore.upsertMention({ ...parent, target: EVENT, key: "x:11111", url: link("11111") });
+  h.stateStore.upsertMention({ ...parent, target: "other", key: "x:22222", url: link("22222") });
+  h.stateStore.upsertMention({ ...parent, target: EVENT, key: "x:33333", url: link("33333"), kind: "repost" });
+  h.stateStore.upsertMention({ ...parent, target: EVENT, key: "x:44444", url: link("44444"), at: NOW - 91 * DAY });
+  h.sign.mockClear();
   const valid = { ...post("55555", 30), inReplyToId: "11111", author: { userName: "reader", id: "80" } };
   h.replies.mockImplementationOnce(() =>
     Response.json({
@@ -235,16 +254,21 @@ test("linked backfill shares the budget across threads before continuing a high-
   const h = harness();
   const links = ["11111", "22222"].map((id) => `https://x.com/Zuzalu/status/${id}`);
   for (const [i, url] of links.entries()) {
-    h.previous.set(`x:${String(i + 1).repeat(5)}`, {
+    h.stateStore.upsertMention({
+      target: EVENT,
+      key: `x:${String(i + 1).repeat(5)}`,
       pf: "x",
       url,
       author: "Zuzalu",
       role: "own",
       ai: "y",
+      via: "search",
+      by: CITY,
       at: NOW - (i + 1) * DAY,
-      of: EVENT,
+      updatedAt: NOW - (i + 1) * DAY,
     });
   }
+  h.sign.mockClear();
   h.replies.mockImplementationOnce(() =>
     Response.json({
       tweets: [{ ...post("33333", 0), author: { userName: "other" }, inReplyToId: "11111" }],
@@ -264,11 +288,10 @@ test("linked backfill shares the budget across threads before continuing a high-
   expect(h.sign).toHaveBeenCalledWith("x:33333", expect.objectContaining({ role: "person", kind: "reply", replyTo: "x:11111" }));
 });
 
-test("manual account reads only populate the matching active target and use observation time", async () => {
+test("manual account reads populate global per-account follower history using observation time", async () => {
   const h = harness();
   h.timeline.mockImplementation(() => Response.json({ data: { tweets: [{ ...post("7", 5), author: { ...author, followers: 34 } }] } }));
-  await h.run(5, ["x"], [ACCOUNT], "other");
   await h.run();
-  expect(h.stateStore.followerHistory("other", "x", "zuzalu", NOW)).toEqual([]);
   expect(h.stateStore.followerHistory(EVENT, "x", "zuzalu", NOW)).toEqual([{ at: NOW, count: 34 }]);
+  expect(h.stateStore.followerHistory("other", "x", "zuzalu", NOW)).toEqual([{ at: NOW, count: 34 }]);
 });

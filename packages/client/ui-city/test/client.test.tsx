@@ -350,6 +350,39 @@ test("app switcher translates pol-published app titles into English and updates 
   }
 });
 
+test("echo with desk: false stays hidden from app switcher while remaining searchable and navigable in Command+K, unlike embedded helper apps", async () => {
+  const { box } = await start();
+  root.provide("apps");
+  root.set("apps", {
+    list: () => [
+      { id: "pol:events", name: "events", publisher: "pol", title: "活动", icon: "a-sheet", color: "blue", enabled: true },
+      { id: "pol:echo", name: "echo", publisher: "pol", title: "回声", icon: "p-echo", color: "ink", enabled: true, desk: false },
+      { id: "pol:card", name: "card", publisher: "pol", title: "名片", icon: "a-sheet", color: "blue", enabled: true, desk: false },
+    ],
+  });
+  root.emit("apps/changed");
+
+  const pill = box.querySelector(".city-switch") as HTMLButtonElement;
+  pill.click();
+  await vi.waitFor(() => expect(document.querySelector(".city-switch-pop")).not.toBeNull());
+  const switcherLabels = [...document.querySelectorAll(".city-switch-app")].map((el) => el.textContent);
+  expect(switcherLabels).toContain("活动");
+  expect(switcherLabels).not.toContain("回声");
+  expect(switcherLabels).not.toContain("名片");
+
+  document.querySelector<HTMLButtonElement>(".city-switch-cmd")?.click();
+  await vi.waitFor(() => expect(document.querySelector(".city-cmd-sheet")).not.toBeNull());
+  const cmdTitles = [...document.querySelectorAll(".city-cmd-item-title")].map((el) => el.textContent);
+  expect(cmdTitles).toContain("回声");
+  expect(cmdTitles).not.toContain("名片");
+
+  const echoBtn = [...document.querySelectorAll<HTMLButtonElement>(".city-cmd-item")].find(
+    (el) => el.querySelector(".city-cmd-item-title")?.textContent === "回声",
+  );
+  echoBtn?.click();
+  await vi.waitFor(() => expect(root.layout.panelInfo.getSnapshot().path).toBe("/echo"));
+});
+
 let steppedBack = 0;
 
 function SubPage({ renderFactorySlot }: EntryProps<"main", object>): ReactNode {

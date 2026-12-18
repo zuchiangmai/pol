@@ -1,18 +1,17 @@
 import { unwrapOutcome } from "@pol/app-kit";
-import { start } from "@pol/app-kit/testing";
+import { SOCIAL_ENTITY_TYPE } from "@pol/contract/svc/social";
 import { describe, expect, test } from "vitest";
 import { normalizeAccountInput } from "../src/identity.ts";
-import * as echo from "../src/index.ts";
 import type { EchoDomain, EchoModel } from "../src/model.ts";
+import { createSharedEchoHost, startEchoHost } from "./host-harness.ts";
 
 const CITY = "did:web:city.example";
 const COORD = "did:web:coord.example";
-const ALICE = "did:web:alice.example";
 const BOB = "did:web:bob.example";
 const CAROL = "did:web:carol.example";
 const NOW = 1_700_000_000_000;
 
-describe("echo standard account identifiers, multi-account profiles, role delegation, and community graph", () => {
+describe("echo standard account identifiers, org entities, role delegation, and host snapshot", () => {
   test("normalizes centralized, federated, WeChat __biz/gh_, and Instagram accounts to RFC 7565 acct: and Schema.org sameAs", () => {
     const ig = normalizeAccountInput("https://www.instagram.com/zuzalulongevitycnx/");
     expect(ig.handle).toMatchObject({
@@ -52,54 +51,43 @@ describe("echo standard account identifiers, multi-account profiles, role delega
     });
   });
 
-  test("any resident can build a multi-account profile, delegate tracking to stewards or roles, soft-delete it, and query the People graph + domain.echo", async () => {
+  test("coordinator creates an org entity in city ledger, delegates tracking to stewards, and soft-deletes both social/entity and echo/watch", async () => {
     let startedBy = "";
-    const aliceDev = start(echo, {
-      me: ALICE,
+    const shared = createSharedEchoHost(CITY, () => NOW);
+    const coordDev = startEchoHost({
+      sharedHost: shared,
+      me: COORD,
       city: CITY,
-      roles: [],
-      residents: [COORD, ALICE, BOB, CAROL],
+      roles: ["coordinator"],
+      residents: [COORD, BOB, CAROL],
       now: NOW,
-      services: {
-        echo: async (call, input) => {
-          if (call === "start") {
-            startedBy = String(input.event);
-            return {
-              job: {
-                event: String(input.event),
-                state: "done",
-                at: NOW,
-                calls: 1,
-                max: 10,
-                found: 0,
-                kept: 0,
-                unsure: 0,
-                excluded: 0,
-                channels: [],
-                items: [],
-              },
-            };
-          }
-          return { channels: [], providers: [], caps: { run: 30, month: 300 }, usage: { month: "2026-11", calls: 0 } };
-        },
+      onEchoCall: async (call, input) => {
+        if (call === "start") {
+          startedBy = `coord:${String(input.event)}`;
+          return {
+            job: {
+              event: String(input.event),
+              state: "done",
+              at: NOW,
+              calls: 1,
+              max: 10,
+              found: 0,
+              kept: 0,
+              unsure: 0,
+              excluded: 0,
+              channels: [],
+              items: [],
+            },
+          };
+        }
+        return undefined;
       },
     });
     try {
-      aliceDev.office("coordinator", [COORD]);
-      aliceDev.seed(BOB, {
-        type: "site/card",
-        key: "main",
-        to: CITY,
-        at: NOW,
-        body: {
-          name: "Bob Builder",
-          bio: "Longevity researcher",
-          links: [{ kind: "github", label: "GitHub", url: "https://github.com/bobbuilder", value: "bobbuilder" }],
-        },
-      });
-      await aliceDev.settle();
+      coordDev.office("coordinator", [COORD]);
+      await coordDev.syncHost();
 
-      const model = aliceDev.model<EchoModel>("echo");
+      const model = coordDev.model<EchoModel>("echo");
       const created = await unwrapOutcome(
         model.commands.saveWatch.run({
           kind: "creator",
@@ -122,8 +110,9 @@ describe("echo standard account identifiers, multi-account profiles, role delega
         }),
       );
       expect(created.id).toBeTruthy();
+      expect(coordDev.records(SOCIAL_ENTITY_TYPE).some((r) => r.header.key === created.id && r.body?.removed === false)).toBe(true);
 
-      aliceDev.seed(COORD, {
+      coordDev.seed(COORD, {
         type: "echo/mention",
         key: "x:5001",
         to: CITY,
@@ -152,7 +141,7 @@ describe("echo standard account identifiers, multi-account profiles, role delega
           ],
         },
       });
-      aliceDev.seed(COORD, {
+      coordDev.seed(COORD, {
         type: "echo/mention",
         key: "x:5002",
         to: CITY,
@@ -172,77 +161,52 @@ describe("echo standard account identifiers, multi-account profiles, role delega
           snaps: [{ at: NOW + 200, n: [["like", 5]] }],
         },
       });
-      await aliceDev.settle();
+      await coordDev.syncHost();
 
-      const bobDev = start(echo, {
+      const bobDev = startEchoHost({
+        sharedHost: shared,
         me: BOB,
         city: CITY,
         roles: [],
-        residents: [COORD, ALICE, BOB, CAROL],
+        residents: [COORD, BOB, CAROL],
         now: NOW + 500,
-        services: {
-          echo: async (call, input) => {
-            if (call === "start") {
-              startedBy = `bob:${String(input.event)}`;
-              return {
-                job: {
-                  event: String(input.event),
-                  state: "done",
-                  at: NOW + 500,
-                  calls: 1,
-                  max: 10,
-                  found: 0,
-                  kept: 0,
-                  unsure: 0,
-                  excluded: 0,
-                  channels: [],
-                  items: [],
-                },
-              };
-            }
-            return { channels: [], providers: [], caps: { run: 30, month: 300 }, usage: { month: "2026-11", calls: 0 } };
-          },
+        onEchoCall: async (call, input) => {
+          if (call === "start") {
+            startedBy = `bob:${String(input.event)}`;
+            return {
+              job: {
+                event: String(input.event),
+                state: "done",
+                at: NOW + 500,
+                calls: 1,
+                max: 10,
+                found: 0,
+                kept: 0,
+                unsure: 0,
+                excluded: 0,
+                channels: [],
+                items: [],
+              },
+            };
+          }
+          return undefined;
         },
       });
-      for (const r of aliceDev.records()) {
-        const b = r.body;
-        if (r.header.body !== null && b !== undefined && typeof b === "object" && !Array.isArray(b) && !(b instanceof Uint8Array)) {
-          bobDev.seed(r.header.by, {
-            type: r.header.type,
-            key: r.header.key,
-            to: r.header.to ?? CITY,
-            at: Number(r.header.at),
-            body: b,
-          });
-        }
-      }
-      await bobDev.settle();
+      bobDev.office("coordinator", [COORD]);
+      await bobDev.syncHost();
       const bobModel = bobDev.model<EchoModel>("echo");
       expect(bobModel.sources.echo.getSnapshot().watchReports.get(created.id)?.canManage).toBe(true);
 
       await unwrapOutcome(bobModel.commands.judge.run({ target: created.id, keys: ["x:5002"], verdict: "y" }));
       await unwrapOutcome(bobModel.commands.listen.run({ target: created.id, maxCalls: 10 }));
       expect(startedBy).toBe(`bob:${created.id}`);
+      expect((await bobModel.commands.deleteWatch.run({ target: created.id })).ok).toBe(false);
       bobDev.dispose();
 
-      await unwrapOutcome(
-        model.commands.bindIdentity.run({
-          acct: "acct:ext_researcher@x.com",
-          actorDid: CAROL,
-          url: "https://x.com/ext_researcher",
-        }),
-      );
-      await aliceDev.settle();
-
-      const peopleRes = await unwrapOutcome(model.commands.people.run({ limit: 10 }));
-      expect(peopleRes.items.some((p: { did?: string }) => p.did === BOB)).toBe(true);
-      expect(peopleRes.items.some((p: { did?: string }) => p.did === CAROL)).toBe(true);
-
-      const domainEcho = (aliceDev.ctx as unknown as { "domain.echo"?: EchoDomain })["domain.echo"];
+      await coordDev.syncHost();
+      const domainEcho = (coordDev.ctx as unknown as { "domain.echo"?: EchoDomain })["domain.echo"];
       expect(domainEcho).toBeDefined();
-      const graphSnap = domainEcho?.graph.getSnapshot();
-      expect(graphSnap?.accountsByDid[BOB]?.some((a) => a.acct === "acct:bobbuilder@github.com")).toBe(true);
-      expect(graphSnap?.accountsByDid[CAROL]?.some((a) => a.acct === "acct:ext_researcher@x.com")).toBe(true);
+      expect(domainEcho?.graph.getSnapshot().people).toEqual([]);
 
       const topics = model.sources.echo.getSnapshot().topics ?? [];
       expect(topics.every((tp) => tp.title.toLowerCase() !== "longevity guild")).toBe(true);
@@ -250,10 +214,12 @@ describe("echo standard account identifiers, multi-account profiles, role delega
       const delCmd = model.commands.deleteWatch;
       expect(delCmd.confirm).toBe(true);
       await unwrapOutcome(delCmd.run({ target: created.id }));
-      await aliceDev.settle();
+      await coordDev.syncHost();
       expect(model.sources.echo.getSnapshot().watchReports.has(created.id)).toBe(false);
+      expect(coordDev.records(SOCIAL_ENTITY_TYPE).some((r) => r.header.key === created.id && r.body?.removed === true)).toBe(true);
     } finally {
-      aliceDev.dispose();
+      coordDev.dispose();
+      shared.dispose();
     }
   });
 });

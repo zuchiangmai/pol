@@ -167,7 +167,7 @@ function defaultModeForPlatform(pf: string): EchoAccountMode {
   return AUTO_FEED_PLATFORMS.has(normalizePlatformId(pf)) ? "auto" : "link_only";
 }
 
-export function toAcctUri(pfRaw: string, handleRaw: string): string {
+function toAcctUri(pfRaw: string, handleRaw: string): string {
   const pf = normalizePlatformId(pfRaw);
   const clean = handleRaw.trim().replace(/^@+/, "");
   const lower = clean.toLowerCase();

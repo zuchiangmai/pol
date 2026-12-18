@@ -58,8 +58,8 @@ const IdentitySchema = s.object({
   trust: s.optional(IdentityTrustSchema),
   off: s.optional(s.boolean()),
 });
-export type IdentityBody = Infer<typeof IdentitySchema>;
-export const Identities = record("echo/identity", IdentitySchema);
+type IdentityBody = Infer<typeof IdentitySchema>;
+const Identities = record("echo/identity", IdentitySchema);
 
 const WatchCommon = {
   title: s.text(120),
@@ -107,7 +107,7 @@ const DraftSchema = s.object({
   steps: s.optional(s.array(ProcessStepSchema, 12)),
   viewpoints: s.optional(s.array(ViewpointSchema, 8)),
 });
-export const Drafts = record("echo/draft", DraftSchema);
+const Drafts = record("echo/draft", DraftSchema);
 export type DraftBody = Infer<typeof DraftSchema>;
 
 const SeedSchema = s.object({
@@ -122,7 +122,7 @@ const SeedSchema = s.object({
   viewpoints: s.optional(s.array(ViewpointSchema, 8)),
 });
 export const Seeds = record("echo/seed", SeedSchema);
-export type SeedBody = Infer<typeof SeedSchema>;
+type SeedBody = Infer<typeof SeedSchema>;
 
 const SnapPair: Schema<readonly [string, number]> = {
   is: (x): x is readonly [string, number] =>
@@ -166,7 +166,7 @@ const MentionSchema = s.object({
   from: s.optional(words(600, 16)),
   snaps: s.optional(s.array(SnapEntry, 12)),
 });
-export const Mentions = record("echo/mention", MentionSchema);
+const Mentions = record("echo/mention", MentionSchema);
 export type MentionBody = Infer<typeof MentionSchema>;
 
 const JudgeSchema = s.object({
@@ -181,8 +181,8 @@ export const Judges = record("echo/judge", JudgeSchema);
 export type JudgeBody = Infer<typeof JudgeSchema>;
 
 const CatSchema = s.object({ cat: s.string(CAT_MAX) });
-export const Cats = record("echo/cat", CatSchema);
-export type CatBody = Infer<typeof CatSchema>;
+const Cats = record("echo/cat", CatSchema);
+type CatBody = Infer<typeof CatSchema>;
 
 const LegacyPlanSchema = s.object({
   terms: words(60, 8),
@@ -192,22 +192,22 @@ const LegacyPlanSchema = s.object({
   sources: words(24, 40),
   cat: s.optional(s.string(CAT_MAX)),
 });
-export const Plans = record("echo/plan", LegacyPlanSchema);
-export type LegacyPlanBody = Infer<typeof LegacyPlanSchema>;
+const Plans = record("echo/plan", LegacyPlanSchema);
+type LegacyPlanBody = Infer<typeof LegacyPlanSchema>;
 
 const LiveSaySchema = s.object({ event: s.string(600), text: s.text(280) });
-export const LiveSays = record("live/say", LiveSaySchema);
+const LiveSays = record("live/say", LiveSaySchema);
 export type LiveSayBody = Infer<typeof LiveSaySchema>;
 
-export const LiveLeans = record("live/lean", s.object({}));
-export const LiveHides = record("live/hide", s.object({}));
+const LiveLeans = record("live/lean", s.object({}));
+const LiveHides = record("live/hide", s.object({}));
 
 const ArcCommentSchema = s.object({ item: s.string(600), text: s.text(2000) });
-export const ArcComments = record("arc/comment", ArcCommentSchema);
+const ArcComments = record("arc/comment", ArcCommentSchema);
 export type ArcCommentBody = Infer<typeof ArcCommentSchema>;
 
 const ArcConnectSchema = s.object({ chan: s.string(600), to: s.string(600), off: s.optional(s.boolean()) });
-export const ArcConnects = record("arc/connect", ArcConnectSchema);
+const ArcConnects = record("arc/connect", ArcConnectSchema);
 export type ArcConnectBody = Infer<typeof ArcConnectSchema>;
 
 const PostReceipt = s.object({
@@ -223,7 +223,7 @@ const LegacyNote = s.object({
   receipts: s.optional(s.array(PostReceipt, 16)),
 });
 export type PostNoteBody = PostNoteRecord | Infer<typeof LegacyNote>;
-export const PostNotes = record("post/note", {
+const PostNotes = record("post/note", {
   is: (body): body is PostNoteBody => PublishedPosts.fits(body) || (LegacyNote.is(body) && !("segments" in body)),
 });
 

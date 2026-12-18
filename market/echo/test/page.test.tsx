@@ -337,7 +337,7 @@ test("sync shows each channel's progress, why one was skipped, and what the run 
   expect(done.box.querySelector(".ec-wb-sync")).toBeNull();
 });
 
-test("first-open empty state imports discovered Post accounts in one tap and creates Organization or Person profiles", async () => {
+test("first-open empty state imports discovered Post accounts in one tap and creates Organization profiles only", async () => {
   const base = makeCoordinatorEcho();
   const emptyState: Echo = {
     ...base,
@@ -363,15 +363,15 @@ test("first-open empty state imports discovered Post accounts in one tap and cre
   const { asked: manualAsked, went } = await draw("new", base);
   const sheet = document.body.querySelector("[role='dialog']") ?? document.body;
   const personBtn = [...sheet.querySelectorAll<HTMLButtonElement>("button.ec-seg-btn")].find((b) => b.textContent === "个人");
-  await press(personBtn);
+  expect(personBtn).toBeUndefined();
 
   const nameIn = sheet.querySelector<HTMLInputElement>('input[placeholder="ZuChiangMai"]');
   const accIn = sheet.querySelector<HTMLInputElement>('input[placeholder="主页链接或 @账号名"]');
-  if (nameIn) await fillInput(nameIn, "林玛雅 Maya Lin");
-  if (accIn) await fillInput(accIn, "https://www.xiaohongshu.com/user/profile/mayalin");
+  if (nameIn) await fillInput(nameIn, "4Seas Media");
+  if (accIn) await fillInput(accIn, "https://www.xiaohongshu.com/user/profile/4seasmedia");
   const addBtn = [...sheet.querySelectorAll<HTMLButtonElement>("button.ec-btn")].find((b) => b.textContent === "添加");
   await press(addBtn);
-  expect(sheet.textContent).toContain("@mayalin");
+  expect(sheet.textContent).toContain("@4seasmedia");
 
   const saveBtn = [...sheet.querySelectorAll<HTMLButtonElement>("button.ec-btn.primary")].find((b) => b.textContent === "保存");
   await press(saveBtn);
@@ -383,20 +383,20 @@ test("first-open empty state imports discovered Post accounts in one tap and cre
     handles?: { pf: string; handle: string }[];
   };
   expect(savedInput?.kind).toBe("creator");
-  expect(savedInput?.title).toBe("林玛雅 Maya Lin");
-  expect(savedInput?.roleLabel).toBe("Person");
+  expect(savedInput?.title).toBe("4Seas Media");
+  expect(savedInput?.roleLabel).toBe("Organization");
   expect(savedInput?.handles).toContainEqual(
     expect.objectContaining({
       pf: "xhs",
-      handle: "mayalin",
-      acct: "acct:mayalin@xiaohongshu.com",
-      url: "https://www.xiaohongshu.com/user/profile/mayalin",
+      handle: "4seasmedia",
+      acct: "acct:4seasmedia@xiaohongshu.com",
+      url: "https://www.xiaohongshu.com/user/profile/4seasmedia",
     }),
   );
   expect(went).toContain("/echo");
 });
 
-test("ProfileForm normalizes Instagram & WeChat __biz URLs, delegates stewards/roles, edits & deletes profiles, and renders People graph", async () => {
+test("ProfileForm normalizes Instagram & WeChat __biz URLs, delegates stewards/roles, edits & deletes profiles, and omits People route", async () => {
   const base = makeCoordinatorEcho();
   const stateWithPeople: Echo = {
     ...base,
@@ -492,9 +492,9 @@ test("ProfileForm normalizes Instagram & WeChat __biz URLs, delegates stewards/r
   expect(editWent).toContain("/echo");
 
   const { box: peopleBox } = await draw("people", stateWithPeople);
-  expect(peopleBox.textContent).toContain("Bob Builder");
-  expect(peopleBox.textContent).toContain("@bobbuilder");
-  expect(peopleBox.textContent).toContain("@guest_writer");
+  expect(peopleBox.textContent).not.toContain("Bob Builder");
+  expect(peopleBox.textContent).not.toContain("@bobbuilder");
+  expect(peopleBox.textContent).not.toContain("@guest_writer");
 });
 
 test("account detail hides inline 添加作品 for unlinked residents and allows linked creator or coordinator; closed city hides 渠道设置", async () => {

@@ -14,7 +14,6 @@ import type {
   EchoCreatorWatchView,
   EchoJobView,
   EchoLiveViewpoint,
-  EchoPersonNode,
   EchoProfileKind,
   EchoSentiment,
 } from "../model.ts";
@@ -23,7 +22,7 @@ import { Audience, AudienceHistory } from "./audience.tsx";
 import { dailySeries } from "./lib/daily.ts";
 import { platformName, viewpointText, wall, ymdLabel } from "./lib/ev.ts";
 import type { EchoProps, T } from "./page.tsx";
-import { CreatorIdentity, PlatformPill } from "./parts.tsx";
+import { PlatformPill } from "./parts.tsx";
 import { DayBars, PlatformPicker, platformList } from "./platform-trend.tsx";
 import type { EchoMetricTab, EchoPostSlice, EchoRangeKey, EchoTableSort } from "./store.ts";
 
@@ -232,7 +231,6 @@ function useWorkbenchData(useEcho: EchoProps["useEcho"]) {
       profiles,
       accounts,
       contents,
-      people: s.people ?? [],
       discoveredAccounts: s.discoveredAccounts ?? [],
     };
   });
@@ -247,7 +245,6 @@ function ProfileForm(props: {
 }): ReactNode {
   const { echoProps, existing, onSaved, onDeleted, onCancel } = props;
   const { useEcho, saveWatch, deleteWatch, listenWatch, toast, t } = echoProps;
-  const me = useEcho((s) => s.me);
   const steward = useEcho((s) => s.steward);
   const svcAvailable = useEcho((s) => s.echoServiceAvailable);
   const maxCalls = useEcho((s) => s.service?.caps.run ?? 30);
@@ -261,10 +258,6 @@ function ProfileForm(props: {
   }, [existing]);
 
   const [name, setName] = useState(existing?.title ?? "");
-  const [creatorDid, setCreatorDid] = useState(existing?.did ?? "");
-  const [profileKind, setProfileKind] = useState<EchoProfileKind>(
-    existing ? profileKindOfRoleLabel(existing.roleLabel) : steward ? "org" : "person",
-  );
   const [keywordsRaw, setKeywordsRaw] = useState(initialKeywords);
   const [accountRaw, setAccountRaw] = useState("");
   const [handles, setHandles] = useState<readonly EchoCreatorHandle[]>(existing?.handles ?? []);
@@ -326,9 +319,7 @@ function ProfileForm(props: {
         ? [...handles, pending.handle]
         : handles;
     const mergedDomains = pending.domain && !domains.includes(pending.domain) ? [...domains, pending.domain] : domains;
-    const did = steward ? creatorDid : profileKind === "person" ? (existing ? (existing.did ?? "") : (me ?? "")) : "";
-    const person = residents.find((p) => p.did === did);
-    const cleanName = (name.trim() || person?.name || person?.handle || mergedHandles[0]?.handle || "").trim();
+    const cleanName = (name.trim() || mergedHandles[0]?.handle || "").trim();
     if (!cleanName || busy) return;
 
     const kw = splitKeywords(keywordsRaw);
@@ -341,12 +332,11 @@ function ProfileForm(props: {
       {
         kind: "creator",
         title: cleanName,
-        roleLabel: profileKind === "person" ? "Person" : "Organization",
-        ...(did ? { did } : {}),
+        roleLabel: "Organization",
         handles: mergedHandles,
         ...(mergedDomains.length > 0 ? { domains: mergedDomains } : {}),
-        ...(stewards.length > 0 ? { stewards } : {}),
-        ...(stewardRoles.length > 0 ? { stewardRoles } : {}),
+        ...(steward && stewards.length > 0 ? { stewards } : {}),
+        ...(steward && stewardRoles.length > 0 ? { stewardRoles } : {}),
         terms,
       },
       existing?.id,
@@ -379,25 +369,13 @@ function ProfileForm(props: {
             type="text"
             className="ec-input"
             value={name}
+            disabled={Boolean(existing && !steward)}
             onChange={(ev) => setName(ev.target.value)}
             placeholder="ZuChiangMai"
             aria-label={t("Name")}
           />
         </label>
-        <div className="ec-wb-field">
-          <span className="ec-wb-label">{t("Type")}</span>
-          <div className="ec-seg">
-            <button type="button" className={`ec-seg-btn${profileKind === "org" ? " on" : ""}`} onClick={() => setProfileKind("org")}>
-              {t("Organization")}
-            </button>
-            <button type="button" className={`ec-seg-btn${profileKind === "person" ? " on" : ""}`} onClick={() => setProfileKind("person")}>
-              {t("Person")}
-            </button>
-          </div>
-        </div>
       </div>
-
-      {steward ? <CreatorIdentity residents={residents} value={creatorDid} onChange={setCreatorDid} t={t} /> : null}
 
       <label className="ec-wb-field">
         <span className="ec-wb-label">{t("Keywords")}</span>
@@ -442,15 +420,19 @@ function ProfileForm(props: {
                   <strong>@{h.handle}</strong>
                 </div>
                 <div className="ec-wb-staged-ops">
-                  <span className="ec-tag">{h.pf === "substack" || h.pf === "web" ? t("Feed") : t("Public Page")}</span>
-                  <button
-                    type="button"
-                    className="ec-btn small"
-                    aria-label={t("Remove")}
-                    onClick={() => setHandles((prev) => prev.filter((_, i) => i !== idx))}
-                  >
-                    ✕
-                  </button>
+                  <span className="ec-tag">
+                    {sourceLabelOf(h.sourceKind ?? (h.pf === "substack" || h.pf === "web" ? "feed" : "public"), t)}
+                  </span>
+                  {h.sourceKind !== "post" ? (
+                    <button
+                      type="button"
+                      className="ec-btn small"
+                      aria-label={t("Remove")}
+                      onClick={() => setHandles((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      ✕
+                    </button>
+                  ) : null}
                 </div>
               </div>
             ))}
@@ -458,66 +440,73 @@ function ProfileForm(props: {
         ) : null}
       </div>
 
-      <div className="ec-wb-field">
-        <span className="ec-wb-label">{t("Stewards")}</span>
-        <div className="ec-wb-discover-pills">
-          {roleChoices.map((rc) => (
-            <button
-              key={rc.id}
-              type="button"
-              className={`ec-chip${stewardRoles.includes(rc.id) ? " on" : ""}`}
-              onClick={() => toggleRole(rc.id)}
-            >
-              {rc.label}
-            </button>
-          ))}
+      {steward ? (
+        <div className="ec-wb-field">
+          <span className="ec-wb-label">{t("Stewards")}</span>
+          <div className="ec-wb-discover-pills">
+            {roleChoices.map((rc) => (
+              <button
+                key={rc.id}
+                type="button"
+                className={`ec-chip${stewardRoles.includes(rc.id) ? " on" : ""}`}
+                onClick={() => toggleRole(rc.id)}
+              >
+                {rc.label}
+              </button>
+            ))}
+          </div>
+          {residents.length > 0 ? (
+            <div className="ec-wb-url-row">
+              <select
+                className="ec-select"
+                value={stewardPick}
+                aria-label={t("Stewards")}
+                onChange={(ev) => setStewardPick(ev.target.value)}
+              >
+                <option value="">{t("Choose resident")}</option>
+                {residents
+                  .filter((r) => !stewards.includes(r.did))
+                  .map((r) => (
+                    <option key={r.did} value={r.did}>
+                      {r.name || (r.handle ? `@${r.handle}` : r.did)}
+                    </option>
+                  ))}
+              </select>
+              <button type="button" className="ec-btn" disabled={!stewardPick} onClick={onAddSteward}>
+                {t("Add")}
+              </button>
+            </div>
+          ) : null}
+          {stewards.length > 0 ? (
+            <div className="ec-wb-staged-list">
+              {stewards.map((did) => {
+                const person = residents.find((r) => r.did === did);
+                const label = person?.name || (person?.handle ? `@${person.handle}` : did);
+                return (
+                  <div key={did} className="ec-wb-staged-item">
+                    <div className="ec-wb-staged-who">
+                      <strong>{label}</strong>
+                    </div>
+                    <div className="ec-wb-staged-ops">
+                      <button
+                        type="button"
+                        className="ec-btn small"
+                        aria-label={t("Remove")}
+                        onClick={() => setStewards((prev) => prev.filter((d) => d !== did))}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
         </div>
-        {residents.length > 0 ? (
-          <div className="ec-wb-url-row">
-            <select className="ec-select" value={stewardPick} aria-label={t("Stewards")} onChange={(ev) => setStewardPick(ev.target.value)}>
-              <option value="">{t("Choose resident")}</option>
-              {residents
-                .filter((r) => !stewards.includes(r.did))
-                .map((r) => (
-                  <option key={r.did} value={r.did}>
-                    {r.name || (r.handle ? `@${r.handle}` : r.did)}
-                  </option>
-                ))}
-            </select>
-            <button type="button" className="ec-btn" disabled={!stewardPick} onClick={onAddSteward}>
-              {t("Add")}
-            </button>
-          </div>
-        ) : null}
-        {stewards.length > 0 ? (
-          <div className="ec-wb-staged-list">
-            {stewards.map((did) => {
-              const person = residents.find((r) => r.did === did);
-              const label = person?.name || (person?.handle ? `@${person.handle}` : did);
-              return (
-                <div key={did} className="ec-wb-staged-item">
-                  <div className="ec-wb-staged-who">
-                    <strong>{label}</strong>
-                  </div>
-                  <div className="ec-wb-staged-ops">
-                    <button
-                      type="button"
-                      className="ec-btn small"
-                      aria-label={t("Remove")}
-                      onClick={() => setStewards((prev) => prev.filter((d) => d !== did))}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : null}
-      </div>
+      ) : null}
 
       <div className="ec-wb-form-actions">
-        {existing && onDeleted ? (
+        {existing && onDeleted && steward ? (
           <button type="button" className="ec-btn warn" disabled={busy} onClick={onDeleteClick}>
             {confirmDelete ? t("Confirm Delete") : t("Delete")}
           </button>
@@ -598,25 +587,22 @@ export function EditProfileSheet(props: EchoProps & { readonly targetId?: string
 function EmptyProfilesView(props: EchoProps & { readonly closed: boolean }): ReactNode {
   const { useEcho, actions, saveWatch, listenWatch, go, toast, closed, t } = props;
   const cityName = useEcho((s) => s.city?.name ?? "Zuzalu");
-  const viewerRole = useEcho((s) => s.viewerRole);
   const steward = useEcho((s) => s.steward);
-  const me = useEcho((s) => s.me);
   const svcAvailable = useEcho((s) => s.echoServiceAvailable);
   const maxCalls = useEcho((s) => s.service?.caps.run ?? 30);
   const discovered = useEcho((s) => s.discoveredAccounts ?? []);
   const [importing, setImporting] = useState(false);
 
-  const canCreate = !closed && viewerRole !== "visitor";
+  const canCreate = !closed && steward;
 
   const onImportFromPost = (): void => {
     if (importing || discovered.length === 0) return;
     setImporting(true);
-    const title = steward ? cityName : (discovered[0]?.handle ?? cityName);
+    const title = cityName;
     void saveWatch({
       kind: "creator",
       title,
-      roleLabel: steward ? "Organization" : "Person",
-      ...(!steward && me ? { did: me } : {}),
+      roleLabel: "Organization",
       handles: discovered,
       terms: [title, ...discovered.map((d) => d.handle)].slice(0, 10),
     })
@@ -1580,32 +1566,15 @@ function SyncPanel(props: {
 
 export function EchoWorkbench(
   props: EchoProps & {
-    readonly routeKind: "" | "accounts" | "posts" | "people";
+    readonly routeKind: "" | "accounts" | "posts";
     readonly accountKey: string;
     readonly closed: boolean;
     readonly loading?: boolean;
   },
 ): ReactNode {
-  const {
-    useEcho,
-    useStore,
-    actions,
-    revisit,
-    listenWatch,
-    addLink,
-    bindIdentity,
-    go,
-    toast,
-    routeKind,
-    accountKey,
-    closed,
-    loading = false,
-    t,
-  } = props;
-  const { profiles, accounts, contents, people } = useWorkbenchData(useEcho);
-  const viewerRole = useEcho((s) => s.viewerRole);
+  const { useEcho, useStore, actions, revisit, listenWatch, addLink, go, toast, routeKind, accountKey, closed, loading = false, t } = props;
+  const { profiles, accounts, contents } = useWorkbenchData(useEcho);
   const steward = useEcho((s) => s.steward);
-  const residents = useEcho((s) => s.residents);
   const svcAvailable = useEcho((s) => s.echoServiceAvailable);
   const maxCalls = useEcho((s) => s.service?.caps.run ?? 30);
   const syncRows = useEcho((s) => s.service?.sync);
@@ -1647,19 +1616,6 @@ export function EchoWorkbench(
     () => (effectiveScope === "all" ? accounts : accounts.filter((a) => a.watchId === effectiveScope)),
     [accounts, effectiveScope],
   );
-
-  const scopedPeople = useMemo((): readonly EchoPersonNode[] => {
-    if (effectiveScope === "all" || !activeProfile) return people;
-    const handleKeys = new Set(activeProfile.watch.handles.map((h) => `${h.pf.toLowerCase()}:${h.handle.toLowerCase()}`));
-    const authorSet = new Set(activeProfile.watch.confirmed.map((m) => m.author.trim().replace(/^@/, "").toLowerCase()).filter(Boolean));
-    return people.filter(
-      (p) =>
-        (activeProfile.watch.did !== undefined && p.did === activeProfile.watch.did) ||
-        p.identities.some(
-          (id) => handleKeys.has(`${id.pf.toLowerCase()}:${id.handle.toLowerCase()}`) || authorSet.has(id.handle.toLowerCase()),
-        ),
-    );
-  }, [activeProfile, effectiveScope, people]);
 
   const anchorNow = useMemo(() => {
     const now = Date.now();
@@ -1706,9 +1662,8 @@ export function EchoWorkbench(
 
   const voicedPosts = scopedContents.filter(hasFeedback);
 
-  const canCreate = !closed && viewerRole !== "visitor";
+  const canCreate = !closed && steward;
   const canEditActive = !closed && Boolean(activeProfile?.canEditProfile);
-  const canBindPeople = !closed && (steward || profiles.some((p) => p.canManage));
   const targetWatchIds =
     effectiveScope !== "all" ? (activeProfile?.canManage ? [effectiveScope] : []) : profiles.filter((p) => p.canManage).map((p) => p.id);
   const canSync = !closed && svcAvailable && targetWatchIds.length > 0;
@@ -1842,149 +1797,12 @@ export function EchoWorkbench(
       );
     }
 
-    if (routeKind === "people") {
-      return (
-        <div className="ec-wb-pane">
-          <div className="ec-wb-head">
-            <div className="ec-wb-head-title">
-              <h2 className="ec-wb-h1">{t("People")}</h2>
-              <div className="ec-seg">
-                <button type="button" className="ec-seg-btn" onClick={() => go("/echo/accounts")}>
-                  {t("Accounts")}
-                </button>
-                <button type="button" className="ec-seg-btn on" onClick={() => go("/echo/people")}>
-                  {t("People")}
-                </button>
-              </div>
-            </div>
-            <div className="ec-wb-head-ops">
-              {canEditActive && activeProfile ? (
-                <a className="ec-btn" href={`/echo/edit/${encodeURIComponent(activeProfile.id)}`}>
-                  {t("Edit")}
-                </a>
-              ) : null}
-              {canSync ? (
-                <button type="button" className="ec-btn" disabled={syncActive} onClick={onSync}>
-                  {syncActive ? t("Syncing…") : t("Sync")}
-                </button>
-              ) : null}
-              {canCreate ? (
-                <a className="ec-btn primary" href="/echo/new">
-                  {t("New Profile")}
-                </a>
-              ) : null}
-            </div>
-          </div>
-
-          {syncPanel}
-          {scopedPeople.length === 0 ? (
-            <div className="ec-wb-card ec-empty-box">
-              <p>{t("No members yet.")}</p>
-            </div>
-          ) : (
-            <div className="ec-wb-card">
-              <div className="ec-wb-table-wrap ec-wb-desktop-only">
-                <table className="ec-wb-table">
-                  <thead>
-                    <tr>
-                      <th>{t("Person")}</th>
-                      <th>{t("Accounts")}</th>
-                      <th className="num">{t("Published Posts")}</th>
-                      <th className="num">{t("Comments")}</th>
-                      <th className="num">{t("Views")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {scopedPeople.map((person) => {
-                      const primaryIdentity = person.identities[0];
-                      return (
-                        <tr key={person.id} className="ec-wb-row">
-                          <td>
-                            <strong>{person.name}</strong> {person.resident ? <span className="ec-tag">{t("Resident")}</span> : null}
-                            {!person.did && canBindPeople && primaryIdentity && residents.length > 0 ? (
-                              <div>
-                                <select
-                                  className="ec-select"
-                                  defaultValue=""
-                                  aria-label={t("Link resident")}
-                                  onChange={(ev) => {
-                                    const actorDid = ev.target.value;
-                                    if (!actorDid) return;
-                                    void bindIdentity({
-                                      acct: primaryIdentity.acct ?? `${primaryIdentity.pf}:${primaryIdentity.handle}`,
-                                      actorDid,
-                                      ...(primaryIdentity.url ? { url: primaryIdentity.url } : {}),
-                                    }).catch((err: unknown) => toast(err instanceof Error ? err.message : String(err), true));
-                                  }}
-                                >
-                                  <option value="">{t("Link resident")}</option>
-                                  {residents.map((r) => (
-                                    <option key={r.did} value={r.did}>
-                                      {r.name || (r.handle ? `@${r.handle}` : r.did)}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                            ) : null}
-                          </td>
-                          <td>
-                            <div className="ec-wb-discover-pills">
-                              {person.identities.map((id) => (
-                                <span key={`${id.pf}:${id.handle}`} className="ec-tag" title={id.acct}>
-                                  {platformName(id.pf, t)} · @{id.handle}
-                                </span>
-                              ))}
-                            </div>
-                          </td>
-                          <td className="num">
-                            <strong>{fmt.number(person.ownPostCount)}</strong>
-                          </td>
-                          <td className="num">{fmt.number(person.replyCount)}</td>
-                          <td className="num">{person.views > 0 ? fmt.number(person.views) : "—"}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="ec-wb-mobile-only">
-                {scopedPeople.map((person) => (
-                  <div key={person.id} className="ec-wb-mobile-row">
-                    <div className="ec-wb-mobile-top">
-                      <strong>{person.name}</strong>
-                      {person.resident ? <span className="ec-tag">{t("Resident")}</span> : null}
-                    </div>
-                    <div className="ec-wb-mobile-sub">
-                      <span>{person.identities.map((id) => `@${id.handle}`).join(" · ")}</span>
-                      <span>
-                        {t("{n, plural, one {# post} other {# posts}}", { n: person.ownPostCount })} ·{" "}
-                        {t("{n, plural, one {# comment} other {# comments}}", { n: person.replyCount })}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      );
-    }
-
     if (routeKind === "accounts") {
       return (
         <div className="ec-wb-pane">
           <div className="ec-wb-head">
             <div className="ec-wb-head-title">
               <h2 className="ec-wb-h1">{t("Accounts")}</h2>
-              <div className="ec-seg">
-                <button type="button" className="ec-seg-btn on" onClick={() => go("/echo/accounts")}>
-                  {t("Accounts")}
-                </button>
-                <button type="button" className="ec-seg-btn" onClick={() => go("/echo/people")}>
-                  {t("People")}
-                </button>
-              </div>
             </div>
             <div className="ec-wb-head-ops">
               {canEditActive && activeProfile ? (
@@ -2397,11 +2215,7 @@ export function EchoWorkbench(
           <a className={`ec-wb-nav-item${routeKind === "" ? " on" : ""}`} href="/echo" data-replace="">
             <span>{t("Overview")}</span>
           </a>
-          <a
-            className={`ec-wb-nav-item${routeKind === "accounts" || routeKind === "people" ? " on" : ""}`}
-            href="/echo/accounts"
-            data-replace=""
-          >
+          <a className={`ec-wb-nav-item${routeKind === "accounts" ? " on" : ""}`} href="/echo/accounts" data-replace="">
             <span>{t("Accounts")}</span>
             <span className="ec-wb-nav-num">{scopedAccounts.length}</span>
           </a>

@@ -1,35 +1,8 @@
 import { fmt } from "@pol/ui/helpers";
 import { type FormEvent, type ReactNode, useState } from "react";
-import type { EchoAddLinkOptions, EchoMentionRole, EchoMentionView, EchoResidentOption, EchoStance } from "../model.ts";
+import type { EchoAddLinkOptions, EchoMentionRole, EchoMentionView, EchoStance } from "../model.ts";
 import { metricName, platformName } from "./lib/ev.ts";
 import type { T } from "./page.tsx";
-
-export function CreatorIdentity({
-  residents,
-  value,
-  onChange,
-  t,
-}: {
-  readonly residents: readonly EchoResidentOption[];
-  readonly value: string;
-  readonly onChange: (did: string) => void;
-  readonly t: T;
-}): ReactNode {
-  return (
-    <label className="ec-wb-field">
-      <span className="ec-wb-label">{t("Creator’s city identity")}</span>
-      <select className="ec-select" value={value} onChange={(ev) => onChange(ev.target.value)}>
-        <option value="">{t("No linked identity")}</option>
-        {value && !residents.some((p) => p.did === value) ? <option value={value}>{value}</option> : null}
-        {residents.map((person) => (
-          <option key={person.did} value={person.did}>
-            {person.name || (person.handle ? `@${person.handle}` : person.did)}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
 
 export function PlatformPill({ pf }: { readonly pf: string }): ReactNode {
   return <span className={`ec-pf ec-pf-${pf}`}>{platformName(pf)}</span>;

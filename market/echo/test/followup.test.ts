@@ -1,5 +1,4 @@
 import { unwrapOutcome } from "@pol/app-kit";
-import { start } from "@pol/app-kit/testing";
 import { describe, expect, test } from "vitest";
 import {
   deduplicateVoices,
@@ -9,8 +8,8 @@ import {
   liveSummaryOf,
   sentimentSummaryOf,
 } from "../src/followup.ts";
-import * as echo from "../src/index.ts";
 import type { EchoMentionView, EchoModel } from "../src/model.ts";
+import { startEchoHost } from "./host-harness.ts";
 
 const CITY = "did:zu:city";
 const COORD = "did:zu:coord";
@@ -88,23 +87,21 @@ describe("sentiment and Live-style viewpoint synthesis", () => {
   });
 
   test("tracks multi-snapshot follow-up curves, independent platform accounts, Post receipts, and baseline multiples", async () => {
-    const device = start(echo, {
-      me: CREATOR,
-      roles: [],
+    const device = startEchoHost({
+      me: COORD,
+      roles: ["coordinator"],
       residents: [COORD, CREATOR],
       now: NOW,
-      offline: true,
     });
     device.office("coordinator", [COORD]);
 
     const model = device.model<EchoModel>("echo");
-    await device.settle();
+    await device.syncHost();
 
     const created = await unwrapOutcome(
       model.commands.saveWatch.run({
         kind: "creator",
-        title: "Maya Lin",
-        did: CREATOR,
+        title: "Maya Lab",
         handles: [
           { pf: "xhs", handle: "mayalin" },
           { pf: "x", handle: "mayalin_lab" },
@@ -211,7 +208,7 @@ describe("sentiment and Live-style viewpoint synthesis", () => {
       },
     });
 
-    await device.settle();
+    await device.syncHost();
     const snap = model.sources.echo.getSnapshot();
 
     expect(snap.accounts?.map((a) => `${a.pf}:@${a.handle}`)).toEqual(["xhs:@mayalin", "x:@mayalin_lab"]);
