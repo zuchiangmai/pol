@@ -4,7 +4,8 @@ import type { HeldRecord } from "@pol/contract/records";
 import { recordCodeMap, recordSlug } from "@pol/contract/routes";
 import { formatZuUri, isAcceptedDid, isKey, isType, sha256, toHex, utf8 } from "@pol/zu";
 import { type Infer, s } from "../schema.ts";
-import { type Creator, type CreatorCredits, creatorFields, isCreatorDid, isCreditUrl } from "./creator.ts";
+import { type ArticleWorkKind, DeckArticles } from "./archive.ts";
+import { CREATOR_ROLE_LABELS, type Creator, type CreatorCredits, creatorFields, isCreatorDid, isCreditUrl } from "./creator.ts";
 import { calendarFromHeld, type Happening, heldInCidOrder, ref, SourceAccounts } from "./events.ts";
 import {
   type ArchiveMaterialItem,
@@ -14,6 +15,7 @@ import {
   type DeckSlideFile,
 } from "./materials.ts";
 import { type PostNoteItem, PostNotes, postNoteArchiveKey, postNoteTitle } from "./post.ts";
+import { recapBlockId } from "./recap.ts";
 import { parseHeld, v02FromHeld } from "./v02.ts";
 
 const eventPeople = s.array(s.object({ did: s.optional(s.text()), name: s.optional(s.text()) }));
@@ -31,8 +33,19 @@ export const creatorReadingFields = {
 export const CreatorReading = s.object(creatorReadingFields);
 export type CreatorReading = Infer<typeof CreatorReading>;
 
+export type CreatorWorkKind = "recap" | "article" | "replay" | "work" | "post";
+
+export interface CreatorArticlePhoto {
+  readonly key: string;
+  readonly cid: string;
+  readonly type: string;
+  readonly size: number;
+  readonly name?: string;
+}
+
 export interface CreatorEntry extends CreatorReading {
   readonly kind: "event" | "work" | "post" | "article";
+  readonly workKind?: CreatorWorkKind;
   readonly role: "performer" | "creator" | "related";
   readonly at: number;
   readonly href: string;
@@ -51,10 +64,12 @@ export type CreatorSource =
     }
   | {
       readonly kind: "article";
+      readonly workKind: ArticleWorkKind;
       readonly code: string;
       readonly article: Pick<DeckArticleRef, "lang" | "cid" | "size">;
       readonly pages: number;
       readonly slides?: DeckSlideFile;
+      readonly photos?: readonly CreatorArticlePhoto[];
     };
 
 export interface CreatorCatalogue {
@@ -73,6 +88,7 @@ interface Folded {
 interface Work extends CreatorCredits {
   readonly id: string;
   readonly kind: "work" | "article" | "post";
+  readonly workKind?: CreatorWorkKind;
   readonly name: string;
   readonly at: number;
   readonly block: string;
@@ -177,9 +193,47 @@ function catalogue(
     credit(id, facts.performer);
   }
 
+  const photoByRef = new Map<string, CreatorArticlePhoto>();
+  const photosByEvent = new Map<string, CreatorArticlePhoto[]>();
+  for (const m of materials) {
+    if (m.source !== "archive" || m.kind !== "image") continue;
+    const cid = m.fileCid ?? m.cid;
+    const type = m.fileMime ?? m.mime;
+    const size = m.size ?? 0;
+    if (!cid || !type?.startsWith("image/") || size <= 0) continue;
+    const key = m.manuscriptPhotoId ?? recapBlockId(m.ref);
+    const name = m.title.trim();
+    const photo: CreatorArticlePhoto = {
+      key,
+      cid,
+      type,
+      size,
+      ...(name ? { name } : {}),
+    };
+    photoByRef.set(here(m.ref), photo);
+    if (m.origin) photoByRef.set(ref(m.origin.by, m.origin.key), photo);
+    if (m.manuscriptPhotoId && m.sourceEvent) {
+      const list = photosByEvent.get(m.sourceEvent);
+      if (list) {
+        if (!list.some((p) => p.key === key)) list.push(photo);
+      } else {
+        photosByEvent.set(m.sourceEvent, [photo]);
+      }
+    }
+  }
+
   const workIds = new Map<string, string>();
   const works: Work[] = [];
-  const manuscripts = new Map<string, { article: DeckArticleRef; pages: number; slides: DeckSlideFile | undefined }>();
+  const manuscripts = new Map<
+    string,
+    {
+      readonly workKind: ArticleWorkKind;
+      readonly article: DeckArticleRef;
+      readonly pages: number;
+      readonly slides: DeckSlideFile | undefined;
+      readonly photos?: readonly CreatorArticlePhoto[];
+    }
+  >();
   const blockIds = new Map<string, string>();
   const add = (work: Work, aliases: readonly string[]) => {
     for (const alias of aliases) {
@@ -194,23 +248,81 @@ function catalogue(
   for (const m of materials) {
     if (m.source !== "archive" || !m.origin) continue;
     const { by, type, key, blockRef: block } = m.origin;
+    const event = eventIds.get(m.sourceEvent ?? "");
+    if (type === DeckArticles.type && m.article) {
+      const resolvedPhotos: CreatorArticlePhoto[] = [];
+      const seenPhotoKeys = new Set<string>();
+      const pushPhoto = (photo: CreatorArticlePhoto | undefined) => {
+        if (!photo || seenPhotoKeys.has(photo.key)) return;
+        seenPhotoKeys.add(photo.key);
+        resolvedPhotos.push(photo);
+      };
+      for (const raw of m.from ?? m.article.from ?? []) {
+        pushPhoto(photoByRef.get(here(raw)));
+      }
+      if (m.sourceEvent) {
+        for (const photo of photosByEvent.get(m.sourceEvent) ?? []) pushPhoto(photo);
+      }
+      const fromRefs = [...new Set([...(m.article.deckRef ? [m.article.deckRef] : []), ...(m.from ?? m.article.from ?? [])])];
+      for (const [idx, a] of m.article.articles.entries()) {
+        if (!a.by || !a.key) continue;
+        const articleId = workPath(a.by, DeckArticles.type, a.key);
+        if (!articleId) continue;
+        const fallbackAuthor =
+          m.article.kind === "article" &&
+          !a.creator?.length &&
+          !a.creditText &&
+          !a.creditsCleared &&
+          publishers.has(a.by) &&
+          a.by !== city.did &&
+          isCreatorDid(a.by)
+            ? ({ creator: [{ did: a.by, roleName: CREATOR_ROLE_LABELS.author }] } satisfies CreatorCredits)
+            : credits(a);
+        manuscripts.set(articleId, {
+          workKind: m.article.kind,
+          article: a,
+          pages: m.article.pages,
+          slides: m.article.slides,
+          ...(resolvedPhotos.length > 0 ? { photos: resolvedPhotos } : {}),
+        });
+        const aliases = idx === 0 ? [ref(a.by, a.key), block, m.ref] : [ref(a.by, a.key)];
+        add(
+          {
+            id: articleId,
+            block,
+            kind: "article",
+            workKind: m.article.kind,
+            name: m.title,
+            at: a.at ?? m.at,
+            lang: a.lang,
+            ...fallbackAuthor,
+            ...(event ? { event } : {}),
+            ...(fromRefs.length > 0 ? { from: fromRefs } : {}),
+          },
+          aliases,
+        );
+      }
+      continue;
+    }
     const id = workPath(by, type, key);
     const aliases = [block, m.ref, ref(by, key)];
     if (!id) continue;
-    const event = eventIds.get(m.sourceEvent ?? "");
+    const entryWorkKind: CreatorWorkKind =
+      m.workKind === "replay" ? "replay" : m.workKind === "recap" ? "recap" : m.workKind === "article" ? "article" : "work";
     add(
-      { id, block, kind: "work", name: m.title, at: m.at, ...credits(m), ...(event ? { event } : {}), ...(m.from ? { from: m.from } : {}) },
+      {
+        id,
+        block,
+        kind: "work",
+        workKind: entryWorkKind,
+        name: m.title,
+        at: m.at,
+        ...credits(m),
+        ...(event ? { event } : {}),
+        ...(m.from ? { from: m.from } : {}),
+      },
       aliases,
     );
-    for (const a of m.deck?.articles ?? []) {
-      if (!a.by || !a.key) continue;
-      const article = workPath(a.by, "arc/article", a.key);
-      if (!article || !m.deck) continue;
-      manuscripts.set(article, { article: a, pages: m.deck.pages, slides: m.deck.files[0] });
-      add({ id: article, block, kind: "article", name: m.title, at: a.at ?? m.at, lang: a.lang, from: [id], ...credits(a) }, [
-        ref(a.by, a.key),
-      ]);
-    }
   }
   for (const note of posts) {
     const id = workPath(note.by, PostNotes.type, note.key);
@@ -226,6 +338,7 @@ function catalogue(
         id,
         block,
         kind: "post",
+        workKind: "post",
         name: postNoteTitle(note.body) || url,
         at: note.at,
         url,
@@ -247,10 +360,12 @@ function catalogue(
       const { lang, cid, size } = source.article;
       sourcesById.set(work.id, {
         kind: "article",
+        workKind: source.workKind,
         code: recordSlug(blockId, "", blockCodes),
         article: { lang, cid, size },
         pages: source.pages,
         ...(source.slides ? { slides: source.slides } : {}),
+        ...(source.photos?.length ? { photos: source.photos } : {}),
       });
     }
     const href = `/archive/b/${recordSlug(blockId, work.name, blockCodes)}${article}`;
@@ -264,9 +379,9 @@ function catalogue(
   const ordered = [...entries.values()].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
   const byEvent = new Map<string, CreatorEntry[]>();
   for (const item of ordered) {
-    if (item.kind !== "article") continue;
+    if (item.kind !== "article" || item.workKind === "article") continue;
     const parent = item.isBasedOn?.[0];
-    const event = parent ? entries.get(parent)?.event : undefined;
+    const event = item.event ?? (parent ? entries.get(parent)?.event : undefined);
     if (!event || !entries.has(event)) continue;
     const list = byEvent.get(event);
     if (list) list.push(item);
@@ -307,7 +422,7 @@ export function creatorCatalogueUnit(city: string, key: string): Unit<Paths<Held
   const materials = archiveMaterialsUnit(city, key);
   return {
     ...materials,
-    version: 1,
+    version: 2,
     reads: [...materials.reads, { to: city, type: PostNotes.type }, { to: city, type: SourceAccounts.type }],
     apply(state, record, draft) {
       if (record.header.to === city && (record.header.type === PostNotes.type || record.header.type === SourceAccounts.type)) {

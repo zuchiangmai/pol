@@ -1,17 +1,24 @@
 import { expect, test } from "vitest";
 import {
   type AppContext,
+  archiveArticlesFromHeld,
   archiveCreatorKey,
   archiveMaterialsUnit,
+  articleWorkGroupKey,
+  articleWorkKind,
   buildDeckChapters,
   checkUnit,
   collectionEditKey,
   extractTapeQuotes,
   formatMaterialClock,
+  isArticleMaterial,
   isDeckMaterial,
+  isRecapMaterial,
+  isReplayMaterial,
   materialDayKey,
   PAGE_SERVICES,
   readDeckArticle,
+  recapBlockId,
   standIn,
   type Take,
   utf8,
@@ -713,6 +720,8 @@ test("archiveMaterialsUnit folds arc/deck + arc/flip + arc/article + multi-chann
   expect(deckItem).toBeDefined();
   if (!deckItem) throw new Error("expected public deck item");
   expect(isDeckMaterial(deckItem)).toBe(true);
+  expect(isReplayMaterial(deckItem)).toBe(true);
+  expect(deckItem.workKind).toBe("replay");
   expect(deckItem).toMatchObject({
     id: `arc:${pubDeckRef}`,
     ref: pubDeckRef,
@@ -764,6 +773,28 @@ test("archiveMaterialsUnit folds arc/deck + arc/flip + arc/article + multi-chann
       { lang: "", cid: "bafy-art-orig-v2", size: 360, by: COORD, key: "art-coord-orig-v2", at: NOW - 50_000 },
       { lang: "zh-Hans", cid: "bafy-art-zh-v1", size: 410, by: BOB, key: "art-bob-zh", at: NOW - 54_000 },
     ],
+    pairedRecapId: `arc:deck:${pubDeckRef}`,
+  });
+  const splitRecap = resolved.archiveMaterials.find((m) => m.id === `arc:deck:${pubDeckRef}`);
+  expect(splitRecap).toBeDefined();
+  expect(splitRecap && isRecapMaterial(splitRecap)).toBe(true);
+  expect(splitRecap).toMatchObject({
+    id: `arc:deck:${pubDeckRef}`,
+    ref: `deck:${pubDeckRef}`,
+    kind: "text",
+    workKind: "recap",
+    title: "From Event Markets to InfoFi",
+    eventRef: evRef,
+    topicRefs: [`${ADA}~topic-keynotes`, `${COORD}~topic-research`],
+    article: {
+      workKey: `deck:${pubDeckRef}`,
+      kind: "recap",
+      deckRef: pubDeckRef,
+      deckKey: "deck-keynote",
+      pages: 4,
+      slides: { cid: "bafy-slides-pdf", type: "application/pdf", size: 20_000, name: "infofi.pdf" },
+      cover: { cid: "bafy-deck-cover", type: "image/webp", size: 8_192 },
+    },
   });
   expect(resolved.takesByItemId.get(`arc:${pubDeckRef}`)?.key).toBe("take-keynote");
 
@@ -1503,5 +1534,307 @@ test("folds authorized arc/edit cover pic onto coverless public videos while res
     width: 1920,
     height: 1080,
   });
+  device.dispose();
+});
+
+test("decouples standalone Recaps and Articles, inherits Speaker/Editor credits, groups multi-lang editions, and enforces Marks", async () => {
+  const SPEAKER = "did:web:speaker.example";
+  const EDITOR = "did:web:editor.example";
+  const AUTHOR = "did:web:author.example";
+  const STRANGER = "did:web:stranger.example";
+  const device = start(dummyApp, {
+    me: AUTHOR,
+    residents: [HOST, SPEAKER, EDITOR, AUTHOR, COORD],
+    now: NOW,
+  });
+  device.office("coordinator", [COORD]);
+
+  const evRef = `${HOST}~sleep-panel`;
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "sleep-panel",
+    to: CITY,
+    at: NOW - 100_000,
+    body: {
+      title: "Sleep Environment Roundtable",
+      start: NOW - 3_600_000,
+      end: NOW,
+      tz: "UTC",
+      place: "Garden",
+      about: "Slide-less audio discussion",
+      agenda: [{ at: NOW - 3_600_000, title: "Opening", who: "Dr. Sid", by: SPEAKER }],
+    },
+  });
+  device.seed(COORD, { type: "ev/review", key: evRef, to: CITY, at: NOW - 99_000, body: { ok: true } });
+
+  device.seed(HOST, {
+    type: "arc/file",
+    key: "panel-photo",
+    to: CITY,
+    at: NOW - 95_000,
+    body: {
+      kind: "image",
+      title: "Roundtable Photo",
+      event: evRef,
+      file: { cid: "bafy-panel-photo", type: "image/jpeg", size: 64_000, name: "panel.jpg" },
+      w: 1600,
+      h: 1067,
+    },
+  });
+
+  device.seed(EDITOR, {
+    type: "tape/take",
+    key: "panel-take",
+    to: CITY,
+    at: NOW - 92_000,
+    body: {
+      event: evRef,
+      title: "Roundtable Audio",
+      start: NOW - 3_600_000,
+      parts: [{ n: 0, file: "bafy-panel-audio", size: 8192, t0: 0, dur: 1_800_000, mime: "audio/webm", lv: "4567" }],
+    },
+  });
+
+  device.seed(EDITOR, {
+    type: "arc/article",
+    key: "recap-sleep-en",
+    to: CITY,
+    at: NOW - 80_000,
+    body: {
+      kind: "recap",
+      work: "recap-sleep-roundtable",
+      title: "Why Cool Rooms Deepen Slow-Wave Sleep",
+      about: "Core thermal mechanisms from the evening roundtable.",
+      event: evRef,
+      from: [`${EDITOR}~panel-take`, `${HOST}~panel-photo`],
+      lang: "en",
+      file: "bafy-recap-sleep-en",
+      size: 2048,
+      creator: [{ did: EDITOR, name: "Editorial Desk", roleName: "Compiler" }],
+    },
+  });
+  device.seed(COORD, {
+    type: "arc/article",
+    key: "recap-sleep-zh",
+    to: CITY,
+    at: NOW - 78_000,
+    body: {
+      kind: "recap",
+      work: "recap-sleep-roundtable",
+      event: evRef,
+      lang: "zh",
+      file: "bafy-recap-sleep-zh",
+      size: 2240,
+      creator: [{ did: EDITOR, name: "Editorial Desk", roleName: "Compiler" }],
+    },
+  });
+  device.seed(STRANGER, {
+    type: "arc/article",
+    key: "recap-sleep-hijack",
+    to: CITY,
+    at: NOW - 77_000,
+    body: {
+      kind: "recap",
+      work: "recap-sleep-roundtable",
+      lang: "fr",
+      file: "bafy-hijack",
+      size: 100,
+    },
+  });
+  device.seed(STRANGER, {
+    type: "arc/mark",
+    key: "work:recap-sleep-roundtable",
+    to: CITY,
+    at: NOW - 76_000,
+    body: { to: "hide" },
+  });
+
+  device.seed(AUTHOR, {
+    type: "arc/article",
+    key: "civic-epistemology:en",
+    to: CITY,
+    at: NOW - 70_000,
+    body: {
+      kind: "article",
+      title: "Civic Epistemology in Shared Cities",
+      about: "An independent essay on public verification.",
+      lang: "en",
+      file: "bafy-essay-en",
+      size: 1500,
+    },
+  });
+  device.seed(AUTHOR, {
+    type: "arc/article",
+    key: "civic-epistemology:zh-Hans",
+    to: CITY,
+    at: NOW - 68_000,
+    body: {
+      kind: "article",
+      lang: "zh-Hans",
+      file: "bafy-essay-zh",
+      size: 1620,
+    },
+  });
+
+  device.seed(AUTHOR, {
+    type: "arc/article",
+    key: "hidden-essay",
+    to: CITY,
+    at: NOW - 60_000,
+    body: {
+      kind: "article",
+      title: "Hidden Essay",
+      lang: "en",
+      file: "bafy-hidden-essay",
+      size: 900,
+    },
+  });
+  device.seed(AUTHOR, {
+    type: "arc/mark",
+    key: `${AUTHOR}~hidden-essay`,
+    to: CITY,
+    at: NOW - 59_000,
+    body: { to: "hide" },
+  });
+
+  device.seed(AUTHOR, {
+    type: "arc/article",
+    key: "mine-essay",
+    to: CITY,
+    at: NOW - 58_000,
+    body: {
+      kind: "article",
+      title: "Personal Draft Article",
+      lang: "en",
+      file: "bafy-mine-essay",
+      size: 880,
+    },
+  });
+  device.seed(AUTHOR, {
+    type: "arc/mark",
+    key: `article:${AUTHOR}~mine-essay`,
+    to: CITY,
+    at: NOW - 57_000,
+    body: { to: "mine" },
+  });
+
+  device.seed(AUTHOR, {
+    type: "arc/article",
+    key: "dropped-essay",
+    to: CITY,
+    at: NOW - 56_000,
+    body: {
+      kind: "article",
+      title: "Dropped Draft Article",
+      private: true,
+      lang: "en",
+      file: "bafy-dropped-essay",
+      size: 500,
+    },
+  });
+  device.seed(AUTHOR, {
+    type: "arc/mark",
+    key: `${AUTHOR}~dropped-essay`,
+    to: CITY,
+    at: NOW - 55_000,
+    body: { to: "drop" },
+  });
+
+  device.seed(EDITOR, {
+    type: "arc/item",
+    key: "legacy-minutes",
+    to: CITY,
+    at: NOW - 50_000,
+    body: {
+      kind: "text",
+      title: "Roundtable Quick Summary",
+      text: "Key takeaways from the evening session.",
+      event: evRef,
+      from: [`${EDITOR}~panel-take`],
+    },
+  });
+
+  await device.settle();
+
+  expect(articleWorkKind({ deck: "a~b" })).toBe("recap");
+  expect(articleWorkKind({ event: evRef })).toBe("recap");
+  expect(articleWorkKind({})).toBe("article");
+  expect(articleWorkKind({ kind: "article", event: evRef })).toBe("article");
+
+  const visibleArts = archiveArticlesFromHeld(device.records(), device.ctx.city.now());
+  expect(visibleArts.map((a) => a.key).sort()).toEqual([
+    "civic-epistemology:en",
+    "civic-epistemology:zh-Hans",
+    "recap-sleep-en",
+    "recap-sleep-hijack",
+    "recap-sleep-zh",
+  ]);
+  const enEssayItem = visibleArts.find((a) => a.key === "civic-epistemology:en");
+  const zhEssayItem = visibleArts.find((a) => a.key === "civic-epistemology:zh-Hans");
+  expect(enEssayItem && articleWorkGroupKey(enEssayItem)).toBe(`article:${AUTHOR}~civic-epistemology`);
+  expect(zhEssayItem && articleWorkGroupKey(zhEssayItem)).toBe(`article:${AUTHOR}~civic-epistemology`);
+
+  const unit = archiveMaterialsUnit(CITY);
+  const folded = checkUnit(unit, device.records());
+  const resolved = folded.resolve(device.ctx.city.now(), undefined, { publicOnly: true });
+
+  const slideLessRecap = resolved.archiveMaterials.find((m) => m.id === "arc:work:recap-sleep-roundtable");
+  expect(slideLessRecap).toBeDefined();
+  expect(slideLessRecap && isRecapMaterial(slideLessRecap)).toBe(true);
+  expect(slideLessRecap && isDeckMaterial(slideLessRecap)).toBe(false);
+  expect(slideLessRecap).toMatchObject({
+    ref: "work:recap-sleep-roundtable",
+    workKind: "recap",
+    kind: "text",
+    title: "Why Cool Rooms Deepen Slow-Wave Sleep",
+    excerpt: "Core thermal mechanisms from the evening roundtable.",
+    eventRef: evRef,
+    sourceEvent: evRef,
+    creator: [
+      { did: SPEAKER, name: "Dr. Sid", roleName: "Speaker" },
+      { did: EDITOR, name: "Editorial Desk", roleName: "Editor" },
+    ],
+    article: {
+      workKey: "work:recap-sleep-roundtable",
+      kind: "recap",
+      pages: 0,
+      from: [`${EDITOR}~panel-take`, `${HOST}~panel-photo`],
+    },
+  });
+  expect(slideLessRecap?.article?.slides).toBeUndefined();
+  expect(slideLessRecap?.article?.articles.map((a) => a.lang)).toEqual(["en", "zh-Hans"]);
+
+  const standaloneEssay = resolved.archiveMaterials.find((m) => m.id === `arc:article:${AUTHOR}~civic-epistemology`);
+  expect(standaloneEssay).toBeDefined();
+  expect(standaloneEssay && isArticleMaterial(standaloneEssay)).toBe(true);
+  expect(standaloneEssay).toMatchObject({
+    ref: `article:${AUTHOR}~civic-epistemology`,
+    workKind: "article",
+    kind: "text",
+    title: "Civic Epistemology in Shared Cities",
+    creator: [{ did: AUTHOR, roleName: "Author" }],
+    article: {
+      workKey: `article:${AUTHOR}~civic-epistemology`,
+      kind: "article",
+      pages: 0,
+    },
+  });
+  expect(standaloneEssay?.article?.articles.map((a) => a.lang)).toEqual(["en", "zh-Hans"]);
+
+  const photoItem = resolved.archiveMaterials.find((m) => m.ref === `${HOST}~panel-photo`);
+  expect(photoItem?.workKind).toBe("photo");
+  expect(photoItem?.manuscriptPhotoId).toBe(recapBlockId(`${HOST}~panel-photo`));
+
+  const legacyMinutes = resolved.archiveMaterials.find((m) => m.ref === `${EDITOR}~legacy-minutes`);
+  expect(legacyMinutes?.workKind).toBe("recap");
+
+  expect(resolved.archiveMaterials.some((m) => m.title === "Hidden Essay")).toBe(false);
+  expect(resolved.archiveMaterials.some((m) => m.title === "Personal Draft Article")).toBe(false);
+  expect(resolved.archiveMaterials.some((m) => m.title === "Dropped Draft Article")).toBe(false);
+
+  const withPrivate = folded.resolve(device.ctx.city.now());
+  expect(withPrivate.ownPrivateMaterials.map((m) => m.title)).toEqual(["Personal Draft Article"]);
+  expect(withPrivate.ownPrivateMaterials[0]?.workKind).toBe("article");
+
   device.dispose();
 });

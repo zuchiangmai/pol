@@ -13,6 +13,47 @@ const CreatorShape = s.object({
 export type Creator = Infer<typeof CreatorShape>;
 export const MAX_CREATORS = 50;
 
+export const CREATOR_ROLES = ["speaker", "editor", "author"] as const;
+export type CreatorRole = (typeof CREATOR_ROLES)[number];
+export type CreatorRoleKind = CreatorRole | "other";
+
+export const CREATOR_ROLE_LABELS: Readonly<Record<CreatorRole, "Speaker" | "Editor" | "Author">> = {
+  speaker: "Speaker",
+  editor: "Editor",
+  author: "Author",
+};
+
+const EDITOR_ROLE_PATTERN =
+  /(?:整理|编辑|編輯|编校|編校|笔录|筆錄|记录|記錄|校对|校對|汇编|彙編|改编|改編|摘编|统稿|editor|editing|edited\s+by|compiler|compiled(?:\s+by)?|adapter|adapted|scribe|transcript|note[\s-]*taker|recap)/iu;
+const SPEAKER_ROLE_PATTERN =
+  /(?:原讲者|主讲|主講|讲者|講者|演讲|演講|分享|嘉宾|嘉賓|口述|对谈|對談|speaker|presenter|lecturer|panelist|keynote|talk\s+by)/iu;
+const AUTHOR_ROLE_PATTERN =
+  /^(?:作者|撰文|撰写|撰稿|执笔|執筆|著者|原著|写作|寫作|原创|原創|文|author|authors|writer|writing|written\s+by|by|text\s+by)$/iu;
+const LEGACY_COMPILER_PATTERN = /^(?:compiler|compiled(?:\s+by)?)$/iu;
+
+export function classifyCreatorRole(roleName: string | undefined, defaultRole: CreatorRoleKind = "author"): CreatorRoleKind {
+  const raw = roleName?.trim() ?? "";
+  if (!raw) return defaultRole;
+  if (EDITOR_ROLE_PATTERN.test(raw)) return "editor";
+  if (SPEAKER_ROLE_PATTERN.test(raw)) return "speaker";
+  if (AUTHOR_ROLE_PATTERN.test(raw)) return "author";
+  return "other";
+}
+
+export function normalizeCreatorRoleLabel(roleName: string | undefined, defaultRole?: CreatorRole): string | undefined {
+  const raw = roleName?.trim() ?? "";
+  if (!raw) return defaultRole ? CREATOR_ROLE_LABELS[defaultRole] : undefined;
+  const classified = classifyCreatorRole(raw);
+  if (classified === "other") return raw;
+  return CREATOR_ROLE_LABELS[classified];
+}
+
+export function normalizeLegacyCompilerRole(roleName: string | undefined): string | undefined {
+  const raw = roleName?.trim();
+  if (!raw) return roleName;
+  return LEGACY_COMPILER_PATTERN.test(raw) ? CREATOR_ROLE_LABELS.editor : roleName;
+}
+
 export function isCreatorDid(did: string): boolean {
   if (isAcceptedDid(did)) return true;
   const seat = seatOfDid(did);
