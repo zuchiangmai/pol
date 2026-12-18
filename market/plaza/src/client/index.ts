@@ -41,6 +41,7 @@ export function apply(ctx: Context): void {
     movePin: (id: string, dir: -1 | 1) => cmds.movePin({ id, direction: dir < 0 ? "up" : "down" }),
     setCover: (id: string, cover: string) => cmds.setCover({ id, cover }),
     configure: (patch: Partial<PlazaConfig>) => cmds.configure(patch),
+    ...(model.readArticlePreview ? { readArticlePreview: (cid: string) => model.readArticlePreview?.(cid) ?? Promise.resolve(null) } : {}),
     onEscape,
   };
   const store = plazaStore();

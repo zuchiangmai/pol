@@ -2,14 +2,17 @@ import {
   type AppContext,
   type Material as ArchiveItem,
   cell,
+  cleanManuscript,
   coordinatorAt,
   type DomainCalendarSnap,
   deriveKept,
   domainCalendarOf,
   type FileMaterial,
   fileCid,
+  fromUtf8,
   type Happening,
   type Item,
+  isManuscript,
   keepSame,
   localReady,
   type PAGE_SERVICES,
@@ -30,6 +33,7 @@ import {
   DEFAULT_RULES,
   type ExplicitChoice,
   type Plaza,
+  type PlazaArticlePreview,
   type PlazaCity,
   type PlazaConfig,
   type PlazaEvent,
@@ -61,7 +65,44 @@ import {
 
 import { visibleWorks } from "./works.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "domain.events" | "domain.archive">;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "files" | "domain.events" | "domain.archive">;
+
+const MAX_PREVIEW_CACHE = 128;
+
+export function parseArticlePreview(bytes: Uint8Array, fallbackHeading = ""): PlazaArticlePreview | null {
+  const text = fromUtf8(bytes);
+  if (text === undefined) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw) || typeof (raw as { lang?: unknown }).lang !== "string") {
+    return null;
+  }
+  const manuscript = cleanManuscript(raw);
+  if (!manuscript || !isManuscript(manuscript)) return null;
+  const title = manuscript.title?.trim() || undefined;
+  const heading = title || fallbackHeading;
+  const lead = manuscript.lead?.trim() ?? "";
+  const paragraphs = manuscript.sections.flatMap((s) => s.paragraphs);
+  const opening = paragraphs.find((p) => !p.kind && p.text.trim())?.text;
+  const excerpt = Array.from(lead.length >= 18 ? lead : opening || lead)
+    .slice(0, 240)
+    .join("");
+  const joined = [heading, lead, ...manuscript.sections.map((s) => s.title), ...paragraphs.map((p) => p.text)].join(" ");
+  const cjk = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g;
+  const characters = joined.match(cjk)?.length ?? 0;
+  const words = joined.replace(cjk, " ").match(/\S+/g)?.length ?? 0;
+  const minutes = Math.max(1, Math.round(characters / 420 + words / 210));
+  return {
+    ...(title ? { title } : {}),
+    excerpt,
+    sections: manuscript.sections.length,
+    minutes,
+  };
+}
 
 const PHOTOS_MAX = 16;
 const MATERIALS_MAX = 8;
@@ -820,8 +861,10 @@ function stableRows<T>(before: readonly T[], after: readonly T[], key: (row: T) 
 
 function kept(was: Plaza, next: Plaza): Plaza {
   if (was === next) return was;
+  const seatDids = next.seatDids !== undefined ? (keepSame(was.seatDids, next.seatDids) ?? next.seatDids) : undefined;
   const plaza: Plaza = {
     ...next,
+    ...(seatDids !== undefined ? { seatDids } : {}),
     city: keepSame(was.city, next.city),
     config: keepSame(was.config, next.config),
     coming: keepSame(was.coming, next.coming),
@@ -940,6 +983,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       return {
         loaded: true,
         ...(status.syncing ? { syncing: true } : {}),
+        ...(city.seatDids ? { seatDids: city.seatDids } : {}),
         city: citySummary,
         config,
         coming: comingOf(visibleCalendar, now, activeChoices, data.names, cardNames),
@@ -1114,8 +1158,44 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
     updateConfig,
   });
 
+  const previewCache = new Map<string, Promise<PlazaArticlePreview | null>>();
+  const readArticlePreview = ctx.files
+    ? (cid: string): Promise<PlazaArticlePreview | null> => {
+        if (!cid) return Promise.resolve(null);
+        const cached = previewCache.get(cid);
+        if (cached) {
+          previewCache.delete(cid);
+          previewCache.set(cid, cached);
+          return cached;
+        }
+        const files = ctx.files;
+        if (!files) return Promise.resolve(null);
+        const pending = files
+          .read(cid)
+          .then((bytes) => {
+            if (!bytes) {
+              previewCache.delete(cid);
+              return null;
+            }
+            return parseArticlePreview(bytes);
+          })
+          .catch(() => {
+            previewCache.delete(cid);
+            return null;
+          });
+        previewCache.set(cid, pending);
+        while (previewCache.size > MAX_PREVIEW_CACHE) {
+          const oldest = previewCache.keys().next().value;
+          if (oldest === undefined) break;
+          previewCache.delete(oldest);
+        }
+        return pending;
+      }
+    : undefined;
+
   return {
     sources: { plaza },
     commands,
+    ...(readArticlePreview ? { readArticlePreview } : {}),
   };
 }

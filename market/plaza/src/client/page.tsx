@@ -16,6 +16,7 @@ import type {
 import {
   DEFAULT_RULES,
   type Plaza,
+  type PlazaArticlePreview,
   type PlazaConfig,
   type ShowcaseEvent,
   type ShowcaseMaterial,
@@ -43,6 +44,7 @@ export interface PlazaFace {
   readonly movePin: (id: string, dir: -1 | 1) => Promise<ActionOutcome<PlazaMovePinOutput>>;
   readonly setCover?: (id: string, cover: string) => Promise<ActionOutcome<PlazaCoverOutput>>;
   readonly configure: (patch: Partial<PlazaConfig>) => Promise<ActionOutcome<PlazaConfigureOutput>>;
+  readonly readArticlePreview?: (cid: string) => Promise<PlazaArticlePreview | null>;
   readonly onEscape: (fn: () => void) => () => void;
 }
 

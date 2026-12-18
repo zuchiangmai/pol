@@ -132,6 +132,14 @@ export interface PlazaEdition extends CreatorCredits {
   readonly key: string;
   readonly lang: string;
   readonly title: string;
+  readonly cid?: string;
+}
+
+export interface PlazaArticlePreview {
+  readonly title?: string;
+  readonly excerpt: string;
+  readonly sections: number;
+  readonly minutes: number;
 }
 
 export interface PlazaWork extends CreatorCredits {
@@ -151,6 +159,7 @@ export interface Plaza {
   readonly works?: readonly PlazaWork[];
   readonly loaded?: boolean;
   readonly syncing?: boolean;
+  readonly seatDids?: Readonly<Record<string, string>>;
   readonly city: PlazaCity | null;
   readonly config: PlazaConfig;
   readonly coming: readonly PlazaEvent[];
@@ -168,4 +177,5 @@ export interface PlazaHidden {
 export interface PlazaModel {
   readonly sources: { readonly plaza: Source<Plaza> };
   readonly commands: PlazaCommands;
+  readonly readArticlePreview?: (cid: string) => Promise<PlazaArticlePreview | null>;
 }
