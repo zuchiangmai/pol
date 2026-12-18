@@ -865,3 +865,113 @@ test("FileService.show caps remote concurrency at 6, schedules queued fetches LI
     await ctx.fiber.dispose().catch(() => undefined);
   }
 });
+
+test("FileService reserves slots for visual show(), prioritizes visual covers ahead of data read() and video/* probes, and resolves show() before slow FileDb persistence finishes", async () => {
+  const { Context } = await import("cordis");
+  const { LinkService } = await import("../src/index.ts");
+  const { LINK } = await import("./rig.ts");
+
+  r = await rig({ offline: true });
+  const ctx = new Context();
+  try {
+    const blobs = new Map<string, Uint8Array>();
+    const makeCid = (label: string): string => {
+      const payload = utf8(label);
+      const cid = blobRef(payload).ref.toString();
+      blobs.set(cid, payload);
+      return cid;
+    };
+    const videoCids = [makeCid("video-0"), makeCid("video-1"), makeCid("video-2")];
+    const readCids = [makeCid("article-0"), makeCid("article-1"), makeCid("article-2"), makeCid("article-3"), makeCid("article-4")];
+    const coverCids = [makeCid("cover-0"), makeCid("cover-1"), makeCid("cover-2")];
+
+    const inFlight = new Set<string>();
+    const startedOrder: string[] = [];
+    const gates = new Map<string, () => void>();
+
+    ctx.on("link/fetch", (req) => {
+      const u = new URL(req.url);
+      if (!u.pathname.startsWith("/.well-known/rasl/")) return Promise.resolve(new Response(null, { status: 404 }));
+      const cid = u.pathname.slice("/.well-known/rasl/".length);
+      inFlight.add(cid);
+      startedOrder.push(cid);
+      return new Promise<Response>((resolve) => {
+        gates.set(cid, () => {
+          inFlight.delete(cid);
+          gates.delete(cid);
+          const payload = blobs.get(cid);
+          resolve(
+            payload
+              ? new Response(payload.slice(), { status: 200, headers: { "content-length": String(payload.byteLength) } })
+              : new Response(null, { status: 404 }),
+          );
+        });
+      });
+    });
+
+    const baseDb = new MemoryFileDb();
+    let releasePut: (() => void) | undefined;
+    const slowPutGate = new Promise<void>((resolve) => {
+      releasePut = resolve;
+    });
+    let putCalls = 0;
+    const slowDb: FileDb = {
+      load: () => baseDb.load(),
+      put: async (file, data) => {
+        putCalls += 1;
+        await slowPutGate;
+        await baseDb.put(file, data);
+      },
+      update: (file) => baseDb.update(file),
+      file: (cid) => baseDb.file(cid),
+      bytes: (cid) => baseDb.bytes(cid),
+      remove: (cid) => baseDb.remove(cid),
+      watch: () => baseDb.watch(),
+      close: () => baseDb.close(),
+    };
+
+    await ctx.use(LinkService, { ...LINK, deadlineMs: 5_000 });
+    await withFiles(ctx, slowDb, { uploadMs: 5_000 });
+
+    const pendingVideos = videoCids.map((cid) => ctx.files.show(cid, "video/mp4"));
+    await vi.waitFor(() => expect(inFlight.size).toBe(2));
+    expect(startedOrder).toEqual([videoCids[0], videoCids[1]]);
+
+    const pendingReads = readCids.map((cid) => ctx.files.read(cid));
+    await vi.waitFor(() => expect(inFlight.size).toBe(6));
+    expect(startedOrder.slice(2)).toEqual([readCids[0], readCids[1], readCids[2], readCids[3]]);
+
+    const pendingCovers = coverCids.map((cid) => ctx.files.show(cid, "image/jpeg"));
+
+    gates.get(readCids[0] ?? "")?.();
+    await vi.waitFor(() => expect(gates.has(coverCids[2] ?? "")).toBe(true));
+    expect(startedOrder).toContain(coverCids[2]);
+    expect(startedOrder).not.toContain(readCids[4]);
+    expect(startedOrder).not.toContain(videoCids[2]);
+
+    gates.get(coverCids[2] ?? "")?.();
+    const cover2 = await pendingCovers[2];
+    expect(cover2?.url).toMatch(/^blob:/);
+    expect(putCalls).toBe(1);
+    expect(await baseDb.bytes(coverCids[2] ?? "")).toBeUndefined();
+    expect(await ctx.files.bytesLocal(coverCids[2] ?? "")).toEqual(blobs.get(coverCids[2] ?? ""));
+    cover2?.release();
+
+    releasePut?.();
+    await vi.waitFor(async () => expect(await baseDb.bytes(coverCids[2] ?? "")).toEqual(blobs.get(coverCids[2] ?? "")));
+
+    for (let round = 0; round < 20 && gates.size > 0; round += 1) {
+      for (const release of [...gates.values()]) release();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    const [settledVideos, settledReads, settledCovers] = await Promise.all([
+      Promise.all(pendingVideos),
+      Promise.all(pendingReads),
+      Promise.all(pendingCovers),
+    ]);
+    for (const s of [...settledVideos, ...settledCovers]) s?.release();
+    expect(settledReads.map((b) => b !== undefined)).toEqual([true, true, true, true, true]);
+  } finally {
+    await ctx.fiber.dispose().catch(() => undefined);
+  }
+});

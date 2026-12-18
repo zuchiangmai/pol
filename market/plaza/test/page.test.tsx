@@ -606,12 +606,21 @@ test("coverless video tiles fall back to the video stream for preview and durati
     title: "IMG_1133",
     at: NOW + 2,
     kind: "video" as const,
-    video: { cid: "coverless-mov", mime: "video/quicktime", durationMs: 0 },
+    video: { cid: "coverless-mov", mime: "video/quicktime", durationMs: 0, size: 512_000 },
   };
-  const { asked } = draw(plazaOf({ works: [coverless, withCover] }), { sub: "" });
+  const oversizedCoverless = {
+    id: "oversized-coverless",
+    blockId: "oversized-coverless",
+    title: "IMG_HEAVY",
+    at: NOW + 3,
+    kind: "video" as const,
+    video: { cid: "heavy-coverless-mov", mime: "video/quicktime", durationMs: 12_000, size: 16_841_478 },
+  };
+  const { asked } = draw(plazaOf({ works: [oversizedCoverless, coverless, withCover] }), { sub: "" });
   expect(asked).toContain("poster-cid");
   expect(asked).not.toContain("with-cover-vid");
   expect(asked).toContain("coverless-mov");
+  expect(asked).not.toContain("heavy-coverless-mov");
 
   const videoEl = box.querySelector<HTMLVideoElement>(".pz-video .pz-media video");
   expect(videoEl).not.toBeNull();

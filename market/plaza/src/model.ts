@@ -143,7 +143,7 @@ export interface PlazaWork extends CreatorCredits {
   readonly title: string;
   readonly eventId?: string;
   readonly cover?: { readonly cid: string; readonly mime: string; readonly w: number; readonly h: number };
-  readonly video?: { readonly cid: string; readonly mime: string; readonly durationMs: number };
+  readonly video?: { readonly cid: string; readonly mime: string; readonly durationMs: number; readonly size?: number };
   readonly editions?: readonly PlazaEdition[];
 }
 
