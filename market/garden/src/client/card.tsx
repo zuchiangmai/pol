@@ -21,8 +21,6 @@ export const WHOLE_CITY = "all";
 
 export const RESIDENTS = "residents";
 
-export const FEATURED = "featured";
-
 export interface NotebookEntry {
   readonly id: string;
   readonly kind: "heading" | "paragraph" | "quote" | "item";
@@ -35,7 +33,6 @@ const RECENT_FACE_WINDOW_MS = 30 * 86_400_000;
 
 export function shownPages(exhibits: readonly Exhibit[], choice: string | undefined): readonly Exhibit[] {
   if (choice === RESIDENTS) return exhibits.filter((ex) => ex.resident);
-  if (choice === FEATURED) return exhibits.filter((ex) => ex.featured === true);
   return exhibits;
 }
 
@@ -48,7 +45,6 @@ export function pageOptions(
   return [
     { value: WHOLE_CITY, label: say("Whole City"), note: people(WHOLE_CITY) },
     { value: RESIDENTS, label: say("Residents"), note: people(RESIDENTS) },
-    { value: FEATURED, label: say("Featured"), note: people(FEATURED) },
   ];
 }
 
@@ -185,12 +181,7 @@ export function GardenCard({ mark, name, choice, useGarden, useNow, useFile, t }
   const syncing = useGarden((g) => g.syncing === true);
   const now = useNow((n) => n);
   const pages = useMemo(() => recentPages(shownPages(exhibits, choice)), [exhibits, choice]);
-  const aside =
-    choice === RESIDENTS
-      ? t("Residents · Recently updated")
-      : choice === FEATURED
-        ? t("Featured · Recently updated")
-        : t("Whole city · Recently updated");
+  const aside = choice === RESIDENTS ? t("Residents · Recently updated") : t("Whole city · Recently updated");
   const ready = read && !syncing;
   return (
     <DeskCard>
