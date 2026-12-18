@@ -18,17 +18,31 @@ import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import type { Storage } from "@pol/host";
 import { asArray, asObject } from "@pol/svc-kit";
 import { Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
+import { CACHE_DIRECTORY_SIGNATURE, MAX_CACHE_DIRECTORY_TAG_BYTES, shouldSkipPortableWorkspaceFile } from "rakazo-computer";
 import { classifyRecordScope } from "./record-scope.ts";
 import { isPrivateRecordType, type KeptBlobRef } from "./tools.ts";
 
 const WORKSPACE_CID_MIN_BYTES = 65_536;
 export const MAX_WORKSPACE_TRANSFER_BYTES = 104_857_600;
 const CID_MANIFEST_REL_PATH = ".pol/cid-files.json";
-const ARCHIVE_EXCLUDED_DIRS = new Set(["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache"]);
+const ARCHIVE_EXCLUDED_DIRS = new Set([".pytest_cache", ".mypy_cache", ".ruff_cache"]);
 
 function isExcludedWorkspaceArchivePath(rel: string, isDir: boolean): boolean {
-  if (rel === ".pol/plugins.json") return true;
-  return isDir && ARCHIVE_EXCLUDED_DIRS.has(posix.basename(rel));
+  if (rel === ".pol/plugins.json" || rel.endsWith("/.pol/plugins.json")) return true;
+  if (isDir && ARCHIVE_EXCLUDED_DIRS.has(posix.basename(rel))) return true;
+  return shouldSkipPortableWorkspaceFile(rel, isDir);
+}
+
+function isTaggedCacheDirSync(absDir: string): boolean {
+  const tagPath = join(absDir, "CACHEDIR.TAG");
+  if (!existsSync(tagPath)) return false;
+  try {
+    const tagStat = lstatSync(tagPath);
+    if (!tagStat.isFile() || tagStat.size >= MAX_CACHE_DIRECTORY_TAG_BYTES) return false;
+    return readFileSync(tagPath).subarray(0, CACHE_DIRECTORY_SIGNATURE.length).toString("utf8") === CACHE_DIRECTORY_SIGNATURE;
+  } catch {
+    return false;
+  }
 }
 
 interface WorkspaceCidFileEntry {
@@ -256,6 +270,7 @@ function packFilteredWorkspaceTar(
       if (excludedRelPaths.has(rel) || rel === CID_MANIFEST_REL_PATH) continue;
       const stat = lstatSync(full);
       if (isExcludedWorkspaceArchivePath(rel, stat.isDirectory())) continue;
+      if (stat.isDirectory() && isTaggedCacheDirSync(full)) continue;
       const mtimeSec = Math.floor(stat.mtimeMs / 1000);
       if (stat.isDirectory()) {
         emittedDirs.add(rel);
@@ -916,8 +931,8 @@ if (cfg.mode === "pull") {
   }
 } else if (cfg.mode === "push") {
   if (!existsSync(wsDir) || readdirSync(wsDir).length === 0) throw new Error("empty workspace");
-  const exclDirs = new Set(["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache"]);
-  const skipArc = (rel, isDir) => rel === ".pol/plugins.json" || (isDir && exclDirs.has(posix.basename(rel)));
+  const exclDirs = new Set(["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache", "node_modules", ".venv", ".next", ".turbo", ".npm", ".pnpm-store"]);
+  const skipArc = (rel, isDir) => rel === ".pol/plugins.json" || rel.endsWith("/.pol/plugins.json") || (isDir && exclDirs.has(posix.basename(rel)));
   const cands = [];
   const scan = (dir, pre) => {
     for (const ent of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Storage } from "@pol/host";
 import { expect, test } from "vitest";
-import { AgentStore, agentDbPath } from "../src/store.ts";
+import { AgentStore, agentDbPath, dedicatedComputerKey, teamComputerKey } from "../src/store.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -155,6 +155,128 @@ test("AgentStore coexists in host.sqlite, deduplicates by clientId, isolates own
   } finally {
     store.close();
     storage.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("agent_computers and fenced per-bot execution leases support multi-bot team concurrency and single-bot mutual exclusion", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-team-computer-store-"));
+  const store = new AgentStore(agentDbPath(dir));
+  try {
+    const key = teamComputerKey(ALICE);
+    expect(key).toBe(`team:${ALICE}`);
+    expect(dedicatedComputerKey(ALICE, "writer")).toBe(`dedicated:${ALICE}:writer`);
+    expect(store.getBotComputerScope(CITY, ALICE, "writer")).toBe("team");
+    expect(store.setBotComputerScope(CITY, ALICE, "writer", "dedicated", 100)).toBe("dedicated");
+    expect(store.getBotComputerScope(CITY, ALICE, "writer")).toBe("dedicated");
+    expect(store.setBotComputerScope(CITY, ALICE, "writer", "team", 101)).toBe("team");
+
+    const row = store.upsertComputer({
+      computerKey: key,
+      city: CITY,
+      owner: ALICE,
+      scope: "team",
+      state: "booting",
+      vmName: "vm-shared-1",
+      homeSeq: 0,
+      restorePending: false,
+      updatedAt: 1_000,
+    });
+    expect(row.state).toBe("booting");
+    expect(row.vmName).toBe("vm-shared-1");
+
+    const running = store.setComputerState(key, {
+      state: "running",
+      homeSeq: 3,
+      updatedAt: 1_100,
+    });
+    expect(running?.state).toBe("running");
+    expect(running?.homeSeq).toBe(3);
+
+    const leaseA = store.acquireComputerExecutionLease({
+      computerKey: key,
+      bot: "bot-a",
+      jobId: "job-a",
+      runId: "run-a1",
+      ttlMs: 10_000,
+      now: 2_000,
+    });
+    expect(leaseA.acquired).toBe(true);
+    if (!leaseA.acquired) throw new Error("expected leaseA");
+    expect(leaseA.lease.fence).toBe(1);
+
+    const conflictA = store.acquireComputerExecutionLease({
+      computerKey: key,
+      bot: "bot-a",
+      jobId: "job-a2",
+      runId: "run-a2",
+      ttlMs: 10_000,
+      now: 3_000,
+    });
+    expect(conflictA.acquired).toBe(false);
+
+    const leaseB = store.acquireComputerExecutionLease({
+      computerKey: key,
+      bot: "bot-b",
+      jobId: "job-b",
+      runId: "run-b1",
+      ttlMs: 10_000,
+      now: 3_000,
+    });
+    expect(leaseB.acquired).toBe(true);
+    expect(store.hasOtherLiveComputerLeases(key, "bot-a", 3_000)).toBe(true);
+    expect(store.hasOtherLiveComputerLeases(key, "bot-b", 3_000)).toBe(true);
+    expect(store.listLiveComputerExecutionLeases(key, 3_000).map((l) => l.bot)).toEqual(["bot-a", "bot-b"]);
+
+    expect(
+      store.renewComputerExecutionLease({
+        computerKey: key,
+        bot: "bot-a",
+        runId: "run-a1",
+        fence: leaseA.lease.fence,
+        ttlMs: 20_000,
+        now: 4_000,
+      }),
+    ).toBe(true);
+
+    expect(
+      store.releaseComputerExecutionLease({
+        computerKey: key,
+        bot: "bot-a",
+        runId: "run-a1",
+        fence: leaseA.lease.fence + 1,
+      }),
+    ).toBe(false);
+
+    expect(
+      store.releaseComputerExecutionLease({
+        computerKey: key,
+        bot: "bot-a",
+        runId: "run-a1",
+        fence: leaseA.lease.fence,
+      }),
+    ).toBe(true);
+
+    expect(store.hasOtherLiveComputerLeases(key, "bot-b", 4_000)).toBe(false);
+    expect(store.hasAnyLiveComputerLease(key, 4_000)).toBe(true);
+
+    const takeoverA = store.acquireComputerExecutionLease({
+      computerKey: key,
+      bot: "bot-a",
+      jobId: "job-a2",
+      runId: "run-a2",
+      ttlMs: 5_000,
+      now: 5_000,
+    });
+    expect(takeoverA.acquired).toBe(true);
+    if (!takeoverA.acquired) throw new Error("expected takeoverA");
+    expect(takeoverA.lease.fence).toBe(2);
+
+    expect(store.hasTeamBotSeed(CITY, ALICE, "bot-a")).toBe(false);
+    store.markTeamBotSeeded(CITY, ALICE, "bot-a", "legacy-job-1", 6_000);
+    expect(store.hasTeamBotSeed(CITY, ALICE, "bot-a")).toBe(true);
+  } finally {
+    store.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

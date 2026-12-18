@@ -265,7 +265,7 @@ test("deliver_draft promotion and bot handoff attachment forwarding", async () =
         }
         editorCalls += 1;
         if (editorCalls === 1) {
-          expect(sys).toContain("/workspace/inputs/figure.png");
+          expect(sys).toContain("/workspace/bots/editor-bot/inputs/figure.png");
           return {
             text: "",
             model: "mock-1",
@@ -281,13 +281,13 @@ test("deliver_draft promotion and bot handoff attachment forwarding", async () =
                     kind: "post_article",
                     title: "Promoted Draft",
                     summary: "Promoted staged PNG",
-                    files: [{ path: "/workspace/inputs/figure.png", alt: "Architecture PNG" }],
+                    files: [{ path: "inputs/figure.png", alt: "Architecture PNG" }],
                     body: {
                       title: "Promoted Draft",
                       lead: "Promotion verification.",
                       blocks: [
                         { kind: "heading", text: "01 Visuals" },
-                        { kind: "image", mediaPath: "/workspace/inputs/figure.png", caption: "Promoted figure" },
+                        { kind: "image", mediaPath: "inputs/figure.png", caption: "Promoted figure" },
                         { kind: "paragraph", text: "Body paragraph." },
                       ],
                     },

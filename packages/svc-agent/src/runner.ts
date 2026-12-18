@@ -63,6 +63,7 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { Cid, DRISL, decode, resolvePath, toHex } from "@pol/zu";
+import { EXECUTION_LEASE_MS, needsWorkspaceRestore, resolveBotWorkspaceCwd, teamBotWorkspaceDirectory } from "rakazo-computer";
 import { archiveReading, BOT_SKILL_DIR, type BotSkill, buildBotMemoryFiles, stageBotMemory } from "./bot-skills.ts";
 import { applyMemoryChange, prepareMemoryChange, readChatMemories } from "./chat-memory.ts";
 import {
@@ -84,7 +85,7 @@ import {
   normalizeSkillSlug,
   renderBotSkillMarkdown,
 } from "./muse-memory.ts";
-import { deferredExecutionEnv, openSandboxExecutionEnv, WORKSPACE_ROOT } from "./pi-env.ts";
+import { deferredExecutionEnv, openSandboxExecutionEnv, type TeamWorkspaceScope, WORKSPACE_ROOT } from "./pi-env.ts";
 import {
   bridgePolToolsToDurable,
   installPolDurableSuite,
@@ -124,7 +125,18 @@ import { buildSystemPrompt, canAccessJob, isPersonalBotOwner, parseAgentRole, re
 import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
 import { MCP_READ_TOOLS } from "./sandbox-mcp.ts";
-import type { AgentEventRow, AgentJobRow, AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem } from "./store.ts";
+import {
+  type AgentComputerScope,
+  type AgentEventRow,
+  type AgentJobRow,
+  type AgentStore,
+  type DeliverableItem,
+  dedicatedComputerKey,
+  type OwnerQuestion,
+  type PendingApproval,
+  type PlanStepItem,
+  teamComputerKey,
+} from "./store.ts";
 import { reviewCommand } from "./study.ts";
 import {
   type AgentTool,
@@ -248,6 +260,7 @@ export interface BackgroundBotTrigger {
   readonly kind: "routine" | "handoff";
   readonly eventPayload: Record<string, unknown>;
   readonly branchArchive?: Uint8Array;
+  readonly copyTeamBotFrom?: string;
   readonly copyAttachmentsFromJobId?: string;
   readonly incrementUnreadOnStart?: boolean;
   readonly incrementUnreadOnDone?: boolean;
@@ -300,6 +313,7 @@ export interface AgentRunnerOptions {
 interface PendingBootstrap {
   readonly turnAttachments: readonly string[];
   readonly branchArchive?: Uint8Array;
+  readonly copyTeamBotFrom?: string;
   readonly forkSource?: {
     readonly conversationId: number;
     readonly entryId: number;
@@ -360,8 +374,17 @@ interface ActiveTurn {
   recapDeck?: RecapDeck;
   previewSocket?: number;
   heldWorkspace?: SandboxBackend;
+  sandboxSessionId?: string;
+  computerLease?: {
+    readonly computerKey: string;
+    readonly bot: string;
+    readonly runId: string;
+    readonly fence: number;
+    readonly timer: ReturnType<typeof setInterval>;
+  };
   restoreFromInputs?: boolean;
   memoryQueries?: Map<string, Record<string, unknown>>;
+  readonly runId: string;
   readonly source: QueuedTurn;
   readonly jobId: string;
   readonly payer: string;
@@ -624,6 +647,9 @@ export class AgentRunner {
   private readonly lastJobInterruptions = new Map<string, AgentInterruption>();
   private readonly pendingBootstraps = new Map<string, PendingBootstrap>();
   private readonly liveSandboxSessions = new Set<string>();
+  private readonly computerSetupLocks = new Map<string, Promise<void>>();
+  private readonly dirtySharedComputers = new Set<string>();
+  private readonly stagedBotKeys = new Set<string>();
   private readonly memoryWrites = new Map<string, Promise<void>>();
   private readonly queue: QueuedTurn[] = [];
   private readonly active = new Map<string, ActiveTurn>();
@@ -1227,6 +1253,7 @@ export class AgentRunner {
     const hostReads = this.publicReads(job);
     const recapDeck = ownerTurn?.recapDeck;
     const garden = allowedTools.has("garden_design") ? ownerTurn?.garden : undefined;
+    const comp = this.resolveComputerContext(job);
     return {
       ...(hostReads ? { hostReads } : {}),
       computerAvailable: Boolean(this.getSandbox()),
@@ -1262,6 +1289,8 @@ export class AgentRunner {
       ...(job.holder ? { holder: job.holder } : {}),
       ...(job.cap ? { cap: job.cap } : {}),
       ...(job.bot ? { bot: job.bot } : {}),
+      sandboxSessionId: comp.sessionId,
+      ...(comp.teamScope ? { teamScope: comp.teamScope } : {}),
       role: job.role,
       store: this.store,
       jobId: job.id,
@@ -1773,8 +1802,14 @@ export class AgentRunner {
             const sandbox = this.getSandbox();
 
             if (bot && sandbox && !unavailable && !result.isError && !this.store.recap(jobId)) {
+              const comp = this.resolveComputerContext(currentJob);
               const argsObj = asObject(call.arguments);
-              const relTarget = call.name === "write" || call.name === "edit" ? normalizeToolWorkspaceRelPath(argsObj?.path) : undefined;
+              const rawRelTarget = call.name === "write" || call.name === "edit" ? normalizeToolWorkspaceRelPath(argsObj?.path) : undefined;
+              const subdirPrefix = comp.workspaceSubdir ? `${comp.workspaceSubdir}/` : undefined;
+              const relTarget =
+                rawRelTarget && subdirPrefix && rawRelTarget.startsWith(subdirPrefix)
+                  ? rawRelTarget.slice(subdirPrefix.length)
+                  : rawRelTarget;
               const bashCmd = call.name === "bash" && typeof argsObj?.command === "string" ? argsObj.command : undefined;
               const touchesMemory =
                 relTarget === "MEMORY.md" || relTarget === ".pol/MEMORY.md" || (bashCmd !== undefined && /MEMORY\.md/.test(bashCmd));
@@ -1791,8 +1826,9 @@ export class AgentRunner {
                 try {
                   env = await openSandboxExecutionEnv({
                     sandbox,
-                    sessionId: jobId,
-                    cwd: WORKSPACE_ROOT,
+                    sessionId: comp.sessionId,
+                    cwd: comp.defaultCwd,
+                    ...(comp.teamScope ? { teamScope: comp.teamScope } : {}),
                     defaultTimeoutMs: () => this.readSandboxTimeoutMs(),
                   });
                   let needsRestage = false;
@@ -1800,7 +1836,7 @@ export class AgentRunner {
                   if (touchesMemory) {
                     const prevDoc = this.store.getMemoryMarkdown(this.city, currentJob.owner, bot);
                     if (relTarget === "MEMORY.md" || relTarget === ".pol/MEMORY.md") {
-                      const readRes = await env.readTextFile(`${WORKSPACE_ROOT}/${relTarget}`, context);
+                      const readRes = await env.readTextFile(`${comp.defaultCwd}/${relTarget}`, context);
                       if (readRes.ok) {
                         const nextDoc = normalizeMemoryMarkdown(readRes.value);
                         if (nextDoc !== prevDoc) {
@@ -1817,8 +1853,8 @@ export class AgentRunner {
                         needsRestage = true;
                       }
                     } else {
-                      const rootRes = await env.readTextFile(`${WORKSPACE_ROOT}/MEMORY.md`, context);
-                      const dotRes = await env.readTextFile(`${WORKSPACE_ROOT}/.pol/MEMORY.md`, context);
+                      const rootRes = await env.readTextFile(`${comp.defaultCwd}/MEMORY.md`, context);
+                      const dotRes = await env.readTextFile(`${comp.defaultCwd}/.pol/MEMORY.md`, context);
                       const rootDoc = rootRes.ok ? normalizeMemoryMarkdown(rootRes.value) : undefined;
                       const dotDoc = dotRes.ok ? normalizeMemoryMarkdown(dotRes.value) : undefined;
                       let nextDoc: string | undefined;
@@ -1861,7 +1897,7 @@ export class AgentRunner {
                     }
                     const existingCustom = this.store.listBotSkillFiles(this.city, currentJob.owner, bot);
                     const existingCustomSlugs = new Set(existingCustom.map((item) => item.slug));
-                    const dirRes = await env.listDir(`${WORKSPACE_ROOT}/${BOT_SKILL_DIR}`, context);
+                    const dirRes = await env.listDir(`${comp.defaultCwd}/${BOT_SKILL_DIR}`, context);
                     const workspaceSkills: Array<{
                       readonly slug: string;
                       readonly content: string;
@@ -1871,7 +1907,7 @@ export class AgentRunner {
                       for (const entry of sortedEntries) {
                         if (entry.kind !== "directory") continue;
                         const slug = entry.name;
-                        const fileRes = await env.readTextFile(`${WORKSPACE_ROOT}/${BOT_SKILL_DIR}/${slug}/SKILL.md`, context);
+                        const fileRes = await env.readTextFile(`${comp.defaultCwd}/${BOT_SKILL_DIR}/${slug}/SKILL.md`, context);
                         if (!fileRes.ok) continue;
                         if (!isValidSkillSlug(slug)) {
                           throw new Error(
@@ -2282,10 +2318,13 @@ export class AgentRunner {
           env: async (target) => {
             const jobId = this.convToJob.get(Number(target.conversationId));
             if (!jobId || !this.getSandbox()) return undefined;
+            const queuedJob = this.store.getJob(jobId);
+            const initialCtx = queuedJob ? this.resolveComputerContext(queuedJob) : undefined;
             return deferredExecutionEnv(
               jobId,
               async () => {
                 const job = await this.requireWorkspace(jobId);
+                const comp = this.resolveComputerContext(job);
                 const { sandbox } = this.cloudComputer();
                 const signal = this.active.get(jobId)?.controller.signal;
                 const site = this.getCitySite?.()?.trim();
@@ -2307,7 +2346,9 @@ export class AgentRunner {
                   sandbox,
                   ...(signal ? { signal } : {}),
                   ...(this.store.recap(jobId)?.presentationFile ? { allowNet: () => false } : {}),
-                  sessionId: jobId,
+                  sessionId: comp.sessionId,
+                  cwd: comp.defaultCwd,
+                  ...(comp.teamScope ? { teamScope: comp.teamScope } : {}),
                   defaultTimeoutMs: () => this.readSandboxTimeoutMs(),
                   shellEnv,
                 });
@@ -2330,7 +2371,18 @@ export class AgentRunner {
                 onMutate: () => {
                   const activeTurn = this.active.get(jobId);
                   if (activeTurn) activeTurn.workspaceDirty = true;
+                  if (initialCtx?.isTeam || initialCtx?.scope === "dedicated") {
+                    this.dirtySharedComputers.add(initialCtx.computerKey);
+                  } else {
+                    const currentJob = this.store.getJob(jobId);
+                    if (currentJob) {
+                      const comp = this.resolveComputerContext(currentJob);
+                      if (comp.isTeam || comp.computerKey !== jobId) this.dirtySharedComputers.add(comp.computerKey);
+                    }
+                  }
                 },
+                ...(initialCtx ? { initialCwd: initialCtx.defaultCwd } : {}),
+                ...(initialCtx?.teamScope ? { teamScope: initialCtx.teamScope } : {}),
               },
             );
           },
@@ -2681,12 +2733,207 @@ export class AgentRunner {
     }
   }
 
+  private usesSharedBotComputer(job: AgentJobRow): boolean {
+    return (
+      Boolean(job.bot?.trim()) &&
+      job.owner === job.asker &&
+      !job.cap &&
+      !job.holder &&
+      !groupTurn(job.clientId) &&
+      !taskProject(job.clientId).projectId &&
+      !this.store.recap(job.id)
+    );
+  }
+
+  private resolveComputerContext(job: AgentJobRow): {
+    readonly computerKey: string;
+    readonly sessionId: string;
+    readonly scope: AgentComputerScope;
+    readonly isTeam: boolean;
+    readonly botId?: string;
+    readonly workspaceSubdir?: string;
+    readonly defaultCwd: string;
+    readonly teamScope?: TeamWorkspaceScope;
+  } {
+    const cleanBot = job.bot?.trim().toLowerCase();
+    if (!cleanBot || !this.usesSharedBotComputer(job)) {
+      return {
+        computerKey: job.id,
+        sessionId: job.id,
+        scope: "dedicated",
+        isTeam: false,
+        ...(cleanBot ? { botId: cleanBot } : {}),
+        defaultCwd: WORKSPACE_ROOT,
+      };
+    }
+    const scope = this.store.getBotComputerScope(this.city, job.owner, cleanBot);
+    if (scope === "dedicated") {
+      const computerKey = dedicatedComputerKey(job.owner, cleanBot);
+      return {
+        computerKey,
+        sessionId: computerKey,
+        scope: "dedicated",
+        isTeam: false,
+        botId: cleanBot,
+        defaultCwd: WORKSPACE_ROOT,
+      };
+    }
+    const computerKey = teamComputerKey(job.owner);
+    const workspaceSubdir = teamBotWorkspaceDirectory(cleanBot);
+    const cwdRel = resolveBotWorkspaceCwd("team", cleanBot, undefined);
+    const defaultCwd = cwdRel ? posix.join(WORKSPACE_ROOT, cwdRel) : WORKSPACE_ROOT;
+    return {
+      computerKey,
+      sessionId: computerKey,
+      scope: "team",
+      isTeam: true,
+      botId: cleanBot,
+      workspaceSubdir,
+      defaultCwd,
+      teamScope: { scope: "team", botId: cleanBot },
+    };
+  }
+
+  private hasOtherActiveSessionUser(sessionId: string, exceptJobId: string): boolean {
+    for (const [id, activeTurn] of this.active) {
+      if (id === exceptJobId) continue;
+      if (activeTurn.sandboxSessionId === sessionId) return true;
+      const otherJob = this.store.getJob(id);
+      if (otherJob && this.resolveComputerContext(otherJob).sessionId === sessionId) return true;
+    }
+    if (sessionId.startsWith("team:") || sessionId.startsWith("dedicated:")) {
+      const activeTurn = this.active.get(exceptJobId);
+      const botId = activeTurn?.computerLease?.bot;
+      if (botId) {
+        return this.store.hasOtherLiveComputerLeases(sessionId, botId, this.now());
+      }
+      return this.store.hasAnyLiveComputerLease(sessionId, this.now());
+    }
+    return false;
+  }
+
+  private async withComputerSetupLock<T>(computerKey: string, signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> {
+    signal?.throwIfAborted();
+    const prev = this.computerSetupLocks.get(computerKey) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const chain = prev.then(
+      () => gate,
+      () => gate,
+    );
+    this.computerSetupLocks.set(computerKey, chain);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(signal.reason ?? new Error("Aborted"));
+          return;
+        }
+        const onAbort = () => reject(signal?.reason ?? new Error("Aborted"));
+        signal?.addEventListener("abort", onAbort, { once: true });
+        prev
+          .catch(() => undefined)
+          .then(() => {
+            signal?.removeEventListener("abort", onAbort);
+            resolve();
+          });
+      });
+      return await work();
+    } finally {
+      release();
+      if (this.computerSetupLocks.get(computerKey) === chain) {
+        this.computerSetupLocks.delete(computerKey);
+      }
+    }
+  }
+
+  private acquireTurnComputerLease(job: AgentJobRow, turn: ActiveTurn): void {
+    const comp = this.resolveComputerContext(job);
+    if (!comp.botId || comp.computerKey === job.id || turn.computerLease) return;
+    const res = this.store.acquireComputerExecutionLease({
+      computerKey: comp.computerKey,
+      bot: comp.botId,
+      jobId: job.id,
+      runId: turn.runId,
+      ttlMs: EXECUTION_LEASE_MS,
+      now: this.now(),
+    });
+    if (!res.acquired) {
+      throw new SvcFailure("busy", "This bot's computer is currently busy with another run.");
+    }
+    const timer = setInterval(() => {
+      if (this.disposed || turn.stopped) return;
+      this.store.renewComputerExecutionLease({
+        computerKey: comp.computerKey,
+        bot: res.lease.bot,
+        runId: turn.runId,
+        fence: res.lease.fence,
+        ttlMs: EXECUTION_LEASE_MS,
+        now: this.now(),
+      });
+    }, 60_000);
+    timer.unref?.();
+    turn.computerLease = {
+      computerKey: comp.computerKey,
+      bot: res.lease.bot,
+      runId: turn.runId,
+      fence: res.lease.fence,
+      timer,
+    };
+  }
+
+  private releaseTurnComputerLease(turn: ActiveTurn): void {
+    const lease = turn.computerLease;
+    if (!lease) return;
+    clearInterval(lease.timer);
+    delete turn.computerLease;
+    this.store.releaseComputerExecutionLease({
+      computerKey: lease.computerKey,
+      bot: lease.bot,
+      runId: lease.runId,
+      fence: lease.fence,
+    });
+  }
+
+  private clearStagedBotKeysForSession(sessionId: string): void {
+    const prefix = `${sessionId}:`;
+    for (const key of this.stagedBotKeys) {
+      if (key.startsWith(prefix)) this.stagedBotKeys.delete(key);
+    }
+  }
+
+  async flushComputerCheckpoint(computerKey: string): Promise<void> {
+    if (this.disposed) return;
+    const comp = this.store.getComputer(computerKey);
+    const sandbox = this.getSandbox();
+    if (!comp || !sandbox?.exportWorkspace || !sandbox.hasSession?.(computerKey)) return;
+    if (this.store.hasAnyLiveComputerLease(computerKey, this.now())) return;
+    if (!this.dirtySharedComputers.has(computerKey)) return;
+    await this.withComputerSetupLock(computerKey, undefined, async () => {
+      if (this.disposed || this.store.hasAnyLiveComputerLease(computerKey, this.now())) return;
+      if (!this.dirtySharedComputers.has(computerKey) || !sandbox.hasSession?.(computerKey)) return;
+      const archive = await sandbox.exportWorkspace?.(computerKey, this.readSandboxTimeoutMs(), undefined, undefined);
+      if (!archive || archive.byteLength === 0) return;
+      const at = this.now();
+      const record = this.checkpoints.save(this.city, comp.owner, computerKey, "Idle workspace checkpoint", archive, at);
+      this.store.setComputerState(computerKey, {
+        homeSeq: record.seq,
+        restorePending: false,
+        updatedAt: at,
+      });
+      this.dirtySharedComputers.delete(computerKey);
+      this.checkpoints.prune(this.city, comp.owner, computerKey, DEFAULT_CHECKPOINT_KEEP_COUNT, record.seq, new Map());
+    });
+  }
+
   private async exportSandboxWorkspace(
     sandbox: SandboxBackend,
     job: Pick<AgentJobRow, "id" | "asker" | "owner">,
     timeoutMs: number,
     signal: AbortSignal | undefined,
     allowNet: boolean | undefined,
+    sessionId = job.id,
   ): Promise<Uint8Array | undefined> {
     if (!sandbox.exportWorkspace) return undefined;
     const gateUrl = allowNet === false ? undefined : isPublicHttpsUrl(this.getPublicGateUrl?.());
@@ -2695,11 +2942,11 @@ export class AgentRunner {
         ? this.transfers.issueWorkspacePush({ jobId: job.id, asker: job.asker, owner: job.owner, gateUrl })
         : undefined;
     try {
-      return await sandbox.exportWorkspace(job.id, timeoutMs, signal, allowNet, ticket);
+      return await sandbox.exportWorkspace(sessionId, timeoutMs, signal, allowNet, ticket);
     } catch (err) {
       if (ticket) {
         this.transfers?.revokeToken(ticket.token);
-        return sandbox.exportWorkspace(job.id, timeoutMs, signal, allowNet, undefined);
+        return sandbox.exportWorkspace(sessionId, timeoutMs, signal, allowNet, undefined);
       }
       throw err;
     } finally {
@@ -2714,19 +2961,21 @@ export class AgentRunner {
     timeoutMs: number,
     signal: AbortSignal | undefined,
     allowNet: boolean | undefined,
+    sessionId = job.id,
+    targetSubdir?: string,
   ): Promise<void> {
     if (!sandbox.importWorkspace) throw new SvcFailure("busy", "This computer can’t restore the saved workspace.");
     const gateUrl = allowNet === false ? undefined : isPublicHttpsUrl(this.getPublicGateUrl?.());
     const ticket =
-      gateUrl && this.transfers
+      !targetSubdir && gateUrl && this.transfers
         ? this.transfers.issueWorkspacePull({ jobId: job.id, asker: job.asker, owner: job.owner, archive, gateUrl })
         : undefined;
     try {
-      await sandbox.importWorkspace(job.id, archive, timeoutMs, signal, allowNet, ticket);
+      await sandbox.importWorkspace(sessionId, archive, timeoutMs, signal, allowNet, ticket, targetSubdir);
     } catch (err) {
       if (ticket) {
         this.transfers?.revokeToken(ticket.token);
-        await sandbox.importWorkspace(job.id, archive, timeoutMs, signal, allowNet, undefined);
+        await sandbox.importWorkspace(sessionId, archive, timeoutMs, signal, allowNet, undefined, targetSubdir);
         return;
       }
       throw err;
@@ -2754,6 +3003,8 @@ export class AgentRunner {
   ): Promise<CheckpointRecord | undefined> {
     const job = this.store.getJob(jobId);
     if (!job) return undefined;
+    const comp = this.resolveComputerContext(job);
+    const managedComputer = comp.isTeam || comp.computerKey !== job.id;
     const turn = this.active.get(jobId);
     turn?.timing.mark("checkpoint");
     const used = turn?.workspaceUsed === true;
@@ -2761,13 +3012,29 @@ export class AgentRunner {
     const sandbox = used ? this.getSandbox() : undefined;
     const previous = this.store.selectedWorkspace(job.id) ?? job.checkpoints.at(-1)?.seq;
     const inherited = previous === undefined ? null : this.store.workspaceVersion(job.id, previous);
+    const deferredForPeer =
+      managedComputer &&
+      used &&
+      comp.botId !== undefined &&
+      this.store.hasOtherLiveComputerLeases(comp.computerKey, comp.botId, this.now());
+    const sharedDirty = managedComputer && this.dirtySharedComputers.has(comp.computerKey);
     const skipCleanExport =
-      used && !dirty && !turn?.unsavedFiles && previous !== undefined && inherited !== null && inherited !== undefined;
-    let archive = !used && previous === undefined ? this.resolveSavedWorkspace(job)?.archive : undefined;
+      !deferredForPeer &&
+      !sharedDirty &&
+      used &&
+      !dirty &&
+      !turn?.unsavedFiles &&
+      previous !== undefined &&
+      inherited !== null &&
+      inherited !== undefined &&
+      (!managedComputer || (this.store.getComputer(comp.computerKey)?.homeSeq ?? 0) > 0);
+    let archive = !used && previous === undefined && !comp.isTeam ? this.resolveSavedWorkspace(job)?.archive : undefined;
     let workspaceArchive = Boolean(archive?.byteLength);
-    if (!skipCleanExport && sandbox?.exportWorkspace && (sandbox.hasSession ? sandbox.hasSession(job.id) : true)) {
+    if (deferredForPeer) {
+      this.dirtySharedComputers.add(comp.computerKey);
+    } else if (!skipCleanExport && sandbox?.exportWorkspace && (sandbox.hasSession ? sandbox.hasSession(comp.sessionId) : true)) {
       try {
-        archive = await this.exportSandboxWorkspace(sandbox, job, this.readSandboxTimeoutMs(), signal, undefined);
+        archive = await this.exportSandboxWorkspace(sandbox, job, this.readSandboxTimeoutMs(), signal, undefined, comp.sessionId);
         if (archive && archive.byteLength > 0) {
           workspaceArchive = true;
         }
@@ -2778,8 +3045,35 @@ export class AgentRunner {
     if (signal?.aborted || this.disposed || this.active.get(job.id)?.stopped) return;
     const payloadBytes = archive ?? new Uint8Array();
     const at = this.now();
+    let sharedCompSeq: number | undefined;
+    if (managedComputer && workspaceArchive && archive && archive.byteLength > 0) {
+      const sharedCkpt = this.checkpoints.save(this.city, job.owner, comp.computerKey, label, archive, at);
+      sharedCompSeq = sharedCkpt.seq;
+      const vmName = sandbox?.vmNameOf?.(comp.sessionId) ?? null;
+      this.store.upsertComputer({
+        computerKey: comp.computerKey,
+        city: this.city,
+        owner: job.owner,
+        scope: comp.scope,
+        state: sandbox?.hasSession?.(comp.sessionId) ? "running" : "stopped",
+        vmName,
+        homeSeq: sharedCkpt.seq,
+        restorePending: false,
+        updatedAt: at,
+      });
+      this.dirtySharedComputers.delete(comp.computerKey);
+      this.checkpoints.prune(this.city, job.owner, comp.computerKey, DEFAULT_CHECKPOINT_KEEP_COUNT, sharedCkpt.seq, new Map());
+    }
     const record = this.checkpoints.save(this.city, job.owner, job.id, label, payloadBytes, at);
-    const workspaceSeq = workspaceArchive ? record.seq : skipCleanExport ? inherited : used || turn?.unsavedFiles ? undefined : inherited;
+    const workspaceSeq = workspaceArchive
+      ? record.seq
+      : deferredForPeer
+        ? (inherited ?? null)
+        : skipCleanExport
+          ? inherited
+          : used || turn?.unsavedFiles
+            ? undefined
+            : inherited;
     const fileVersion = workspaceArchive ? record : job.checkpoints.find((item) => item.seq === workspaceSeq);
 
     let entryId: number | undefined;
@@ -2838,7 +3132,7 @@ export class AgentRunner {
       },
       at,
     );
-    if (job.bot && this.sharesBotWorkspace(job)) {
+    if (job.bot && this.sharesBotWorkspace(job) && (!deferredForPeer || sharedCompSeq !== undefined)) {
       this.store.upsertBotHead({
         city: this.city,
         owner: job.owner,
@@ -2850,7 +3144,7 @@ export class AgentRunner {
       });
     }
     turn?.timing.mark("saved", {
-      operation: (used && !skipCleanExport) || workspaceArchive ? "archive" : "reference",
+      operation: deferredForPeer ? "deferred" : (used && !skipCleanExport) || workspaceArchive ? "archive" : "reference",
       bytes: record.bytes,
     });
     return record;
@@ -2859,13 +3153,14 @@ export class AgentRunner {
   private async stageJobMemoryOverlay(job: AgentJobRow, signal?: AbortSignal): Promise<void> {
     const sandbox = this.getSandbox();
     if (!sandbox) return;
+    const comp = this.resolveComputerContext(job);
     const write = async () => {
       const timeoutMs = this.readSandboxTimeoutMs();
       const activeSignal = signal ?? new AbortController().signal;
       if (!job.bot) {
         if (sandbox.supportsClearDirs && sandbox.stageFiles) {
           await sandbox.stageFiles(
-            job.id,
+            comp.sessionId,
             [{ path: ".pol/SESSION.txt", bytes: Buffer.from(job.id, "utf8"), clearDirs: [BOT_SKILL_DIR] }],
             timeoutMs,
             activeSignal,
@@ -2879,16 +3174,27 @@ export class AgentRunner {
       const markdown =
         recap || groupTurn(job.clientId) ? EMPTY_MEMORY_MARKDOWN : this.store.getMemoryMarkdown(this.city, job.owner, job.bot);
       const customSkills = recap || groupTurn(job.clientId) ? [] : this.store.listBotSkillFiles(this.city, job.owner, job.bot);
-      await stageBotMemory(sandbox, job.id, markdown, timeoutMs, activeSignal, undefined, shared, customSkills);
+      await stageBotMemory(
+        sandbox,
+        comp.sessionId,
+        markdown,
+        timeoutMs,
+        activeSignal,
+        undefined,
+        shared,
+        customSkills,
+        comp.workspaceSubdir,
+      );
     };
-    const previous = this.memoryWrites.get(job.id);
+    const lockKey = comp.workspaceSubdir ? `${comp.sessionId}:${comp.workspaceSubdir}` : job.id;
+    const previous = this.memoryWrites.get(lockKey);
     const pending = previous ? previous.then(write, write) : write();
-    this.memoryWrites.set(job.id, pending);
+    this.memoryWrites.set(lockKey, pending);
     try {
       await pending;
     } finally {
-      if (this.memoryWrites.get(job.id) === pending) {
-        this.memoryWrites.delete(job.id);
+      if (this.memoryWrites.get(lockKey) === pending) {
+        this.memoryWrites.delete(lockKey);
       }
     }
   }
@@ -2922,16 +3228,25 @@ export class AgentRunner {
       turn.restoreFromInputs = true;
       return {};
     }
+    const comp = this.resolveComputerContext(job);
     const selected = this.store.selectedWorkspace(job.id) ?? latest;
     const version = this.store.workspaceVersion(job.id, selected);
     if (!this.checkpoints.list(this.city, job.owner, job.id).some((entry) => entry.seq === latest)) {
       throw new SvcFailure("busy", "Couldn’t restore the saved workspace. Try again.");
     }
-    if (version === null) return {};
-    if (this.liveSandboxSessions.has(job.id) && this.getSandbox()?.hasSession?.(job.id)) {
+    if (this.liveSandboxSessions.has(comp.sessionId) && this.getSandbox()?.hasSession?.(comp.sessionId)) {
       if (turn && this.store.getCheckpointState(job.id, latest)?.workspaceUnavailable) turn.unsavedFiles = true;
       return {};
     }
+    if (comp.isTeam) {
+      const existingComp = this.store.getComputer(comp.computerKey);
+      if (existingComp && existingComp.homeSeq > 0) {
+        const archive = this.checkpoints.load(this.city, job.owner, comp.computerKey, existingComp.homeSeq);
+        if (!archive?.length) throw new SvcFailure("busy", "Couldn’t restore the saved workspace. Try again.");
+        return {};
+      }
+    }
+    if (version === null) return {};
     if (version !== undefined && selected === latest && this.checkpoints.verified?.(this.city, job.owner, job.id, version)) return {};
     const resolved = this.resolveSavedWorkspace(job);
     return resolved?.fallbackFork ? { fallbackFork: resolved.fallbackFork } : {};
@@ -3091,107 +3406,301 @@ export class AgentRunner {
     const allowNet = source?.presentationFile ? false : undefined;
     const timeoutMs = this.readSandboxTimeoutMs();
     const bootstrap = this.pendingBootstraps.get(job.id);
+    const pendingCopyTeamBotFrom = bootstrap?.copyTeamBotFrom ?? this.store.getPendingTeamCopy(job.id);
+    const comp = this.resolveComputerContext(job);
+    const managedComputer = comp.isTeam || comp.computerKey !== job.id;
     let fallbackFork: { readonly conversationId: number; readonly entryId: number } | undefined;
 
-    const hasLive =
-      this.liveSandboxSessions.has(job.id) &&
-      sandbox.hasSession?.(job.id, allowNet) !== false &&
-      (sandbox.checkSession ? await sandbox.checkSession(job.id, timeoutMs, signal, allowNet) : true);
-    if (!hasLive) {
-      this.liveSandboxSessions.delete(job.id);
-    }
+    this.acquireTurnComputerLease(job, turn);
 
+    let hasLive = false;
     let importedArchive = false;
-    if (bootstrap?.branchArchive) {
-      await this.importSandboxWorkspace(sandbox, job, bootstrap.branchArchive, timeoutMs, signal, allowNet);
-      importedArchive = true;
-    } else if (!hasLive) {
-      if (turn.unsavedFiles) throw new SvcFailure("busy", "The latest workspace could not be saved. Review the task before continuing.");
-      turn.restoreFromInputs =
-        turn.source.admittedSocket !== undefined &&
-        turn.source.repeatedCommission === true &&
-        !bootstrap?.forkSource &&
-        job.checkpoints.every((entry) => this.store.getCheckpointState(job.id, entry.seq)?.workspaceUnavailable === true);
-      const resolved = turn.restoreFromInputs ? undefined : this.resolveSavedWorkspace(job, reason !== "tool");
-      if (resolved) {
-        fallbackFork = resolved.fallbackFork;
-        await this.importSandboxWorkspace(sandbox, job, resolved.archive, timeoutMs, signal, allowNet);
-        importedArchive = true;
-      }
-    }
+    let copiedTeamWorkspace = false;
+    let activeVmName: string | undefined;
 
-    if (sandbox.ensureSession) {
-      await sandbox.ensureSession(job.id, timeoutMs, signal, allowNet);
-      turn.heldWorkspace = sandbox;
-    }
-    signal.throwIfAborted();
-    job = this.requireAccessible(turn.payer, job.id);
-    this.checkJobAccess(job);
-    if (!this.getSandbox()) throw new SvcFailure("busy", "The cloud computer is unavailable.");
+    await this.withComputerSetupLock(comp.computerKey, signal, async () => {
+      hasLive =
+        this.liveSandboxSessions.has(comp.sessionId) &&
+        sandbox.hasSession?.(comp.sessionId, allowNet) !== false &&
+        (sandbox.checkSession ? await sandbox.checkSession(comp.sessionId, timeoutMs, signal, allowNet) : true);
+      if (!hasLive) {
+        this.liveSandboxSessions.delete(comp.sessionId);
+        this.clearStagedBotKeysForSession(comp.sessionId);
+      }
 
-    const extraFiles: SandboxStagedFile[] = [];
-    if (!hasLive || importedArchive) {
-      for (const path of this.attachments.listFiles(job.id)) {
-        if (path.startsWith(".pol/")) continue;
-        const bytes = this.attachments.readFile(job.id, path);
-        if (bytes) extraFiles.push({ path, bytes, reuseIfUnchanged: importedArchive });
+      if (managedComputer) {
+        const existingComp = this.store.getComputer(comp.computerKey);
+        this.store.upsertComputer({
+          computerKey: comp.computerKey,
+          city: this.city,
+          owner: job.owner,
+          scope: comp.scope,
+          state: "booting",
+          vmName: sandbox.vmNameOf?.(comp.sessionId) ?? existingComp?.vmName ?? null,
+          homeSeq: existingComp?.homeSeq ?? 0,
+          restorePending: existingComp?.restorePending ?? false,
+          updatedAt: this.now(),
+        });
+        try {
+          if (sandbox.ensureSession) {
+            await sandbox.ensureSession(comp.sessionId, timeoutMs, signal, allowNet);
+          }
+          activeVmName = sandbox.vmNameOf?.(comp.sessionId);
+          const freshVm = !hasLive || !existingComp?.vmName || existingComp.vmName !== activeVmName;
+          const restoreNeeded =
+            existingComp !== undefined &&
+            existingComp.homeSeq > 0 &&
+            needsWorkspaceRestore(
+              {
+                providerRef: existingComp.vmName ?? null,
+                kind: "exedev",
+                restorePending: existingComp.restorePending,
+              },
+              {
+                id: comp.computerKey,
+                botId: comp.botId ?? job.id,
+                kind: "exedev",
+                providerRef: activeVmName ?? comp.sessionId,
+                fresh: freshVm,
+              },
+              false,
+            );
+          if (!hasLive && !bootstrap?.branchArchive) {
+            turn.restoreFromInputs =
+              turn.source.admittedSocket !== undefined &&
+              turn.source.repeatedCommission === true &&
+              !bootstrap?.forkSource &&
+              job.checkpoints.every((entry) => this.store.getCheckpointState(job.id, entry.seq)?.workspaceUnavailable === true);
+            if (!turn.restoreFromInputs && turn.unsavedFiles && (!existingComp || existingComp.homeSeq === 0)) {
+              throw new SvcFailure("busy", "The latest workspace could not be saved. Review the task before continuing.");
+            }
+          }
+          if (restoreNeeded && existingComp) {
+            const sharedArchive = this.checkpoints.load(this.city, job.owner, comp.computerKey, existingComp.homeSeq);
+            if (!sharedArchive?.length) throw new SvcFailure("busy", "Couldn’t restore the saved workspace. Try again.");
+            await this.importSandboxWorkspace(sandbox, job, sharedArchive, timeoutMs, signal, allowNet, comp.sessionId);
+            this.clearStagedBotKeysForSession(comp.sessionId);
+            importedArchive = true;
+          } else if (!comp.isTeam && bootstrap?.branchArchive) {
+            await this.importSandboxWorkspace(sandbox, job, bootstrap.branchArchive, timeoutMs, signal, allowNet, comp.sessionId);
+            importedArchive = true;
+          } else if (!comp.isTeam && !hasLive) {
+            const resolved = turn.restoreFromInputs ? undefined : this.resolveSavedWorkspace(job, reason !== "tool");
+            if (resolved) {
+              fallbackFork = resolved.fallbackFork;
+              await this.importSandboxWorkspace(sandbox, job, resolved.archive, timeoutMs, signal, allowNet, comp.sessionId);
+              importedArchive = true;
+            }
+          }
+
+          if (comp.isTeam && comp.workspaceSubdir && comp.botId) {
+            if (!this.store.hasTeamBotSeed(this.city, job.owner, comp.botId)) {
+              let legacyArchive = bootstrap?.branchArchive;
+              let legacySourceJobId: string | undefined;
+              if (!legacyArchive?.byteLength && job.checkpoints.length > 0 && !job.id.startsWith("team:")) {
+                const resolvedLegacy = this.resolveSavedWorkspace(job, true);
+                if (resolvedLegacy?.archive?.byteLength) {
+                  legacyArchive = resolvedLegacy.archive;
+                  legacySourceJobId = job.id;
+                  fallbackFork = resolvedLegacy.fallbackFork;
+                }
+              }
+              if (!legacyArchive?.byteLength) {
+                const prior = this.store.findLatestLegacyBotCheckpointJob(this.city, job.owner, comp.botId, [comp.computerKey]);
+                if (prior) {
+                  try {
+                    const loaded = this.checkpoints.load(this.city, job.owner, prior.jobId, prior.seq);
+                    if (loaded?.byteLength) {
+                      legacyArchive = loaded;
+                      legacySourceJobId = prior.jobId;
+                    }
+                  } catch {
+                    legacyArchive = undefined;
+                  }
+                }
+              }
+              if (legacyArchive?.byteLength) {
+                const emptyRes = await sandbox.exec({
+                  language: "sh",
+                  code: `test ! -e '${comp.workspaceSubdir}' || [ -z "$(ls -A '${comp.workspaceSubdir}' 2>/dev/null)" ]`,
+                  sessionId: comp.sessionId,
+                  cwd: WORKSPACE_ROOT,
+                  timeoutMs,
+                  signal,
+                  ...(allowNet === false ? { allowNet } : {}),
+                });
+                if (emptyRes.exitCode === 0) {
+                  await this.importSandboxWorkspace(
+                    sandbox,
+                    job,
+                    legacyArchive,
+                    timeoutMs,
+                    signal,
+                    allowNet,
+                    comp.sessionId,
+                    comp.workspaceSubdir,
+                  );
+                  importedArchive = true;
+                }
+              }
+              this.store.markTeamBotSeeded(this.city, job.owner, comp.botId, legacySourceJobId ?? null, this.now());
+            }
+
+            if (pendingCopyTeamBotFrom && pendingCopyTeamBotFrom !== comp.botId) {
+              const srcSubdir = teamBotWorkspaceDirectory(pendingCopyTeamBotFrom);
+              await sandbox.exec({
+                language: "sh",
+                code: `if [ -d '${srcSubdir}' ]; then mkdir -p 'shared' '${comp.workspaceSubdir}' && find '${srcSubdir}' -mindepth 1 -maxdepth 1 ! -name '.pol' -exec sh -c 'dest="$1"; shift; for src in "$@"; do cp -RPp "$src" "$dest/"; done' sh '${comp.workspaceSubdir}' {} +; fi`,
+                sessionId: comp.sessionId,
+                cwd: WORKSPACE_ROOT,
+                timeoutMs,
+                signal,
+                ...(allowNet === false ? { allowNet } : {}),
+              });
+              copiedTeamWorkspace = true;
+              this.dirtySharedComputers.add(comp.computerKey);
+            }
+            if (pendingCopyTeamBotFrom) {
+              this.store.clearPendingTeamCopy(job.id);
+            }
+          }
+
+          this.store.setComputerState(comp.computerKey, {
+            state: "running",
+            vmName: sandbox.vmNameOf?.(comp.sessionId) ?? activeVmName ?? null,
+            restorePending: false,
+            updatedAt: this.now(),
+          });
+        } catch (err) {
+          this.store.setComputerState(comp.computerKey, {
+            state: hasLive || sandbox.hasSession?.(comp.sessionId) ? "running" : "error",
+            vmName: sandbox.vmNameOf?.(comp.sessionId) ?? activeVmName ?? null,
+            restorePending: true,
+            updatedAt: this.now(),
+          });
+          throw err;
+        }
+      } else {
+        if (bootstrap?.branchArchive) {
+          await this.importSandboxWorkspace(sandbox, job, bootstrap.branchArchive, timeoutMs, signal, allowNet, comp.sessionId);
+          importedArchive = true;
+        } else if (!hasLive) {
+          if (turn.unsavedFiles)
+            throw new SvcFailure("busy", "The latest workspace could not be saved. Review the task before continuing.");
+          turn.restoreFromInputs =
+            turn.source.admittedSocket !== undefined &&
+            turn.source.repeatedCommission === true &&
+            !bootstrap?.forkSource &&
+            job.checkpoints.every((entry) => this.store.getCheckpointState(job.id, entry.seq)?.workspaceUnavailable === true);
+          const resolved = turn.restoreFromInputs ? undefined : this.resolveSavedWorkspace(job, reason !== "tool");
+          if (resolved) {
+            fallbackFork = resolved.fallbackFork;
+            await this.importSandboxWorkspace(sandbox, job, resolved.archive, timeoutMs, signal, allowNet, comp.sessionId);
+            importedArchive = true;
+          }
+        }
+        if (sandbox.ensureSession) {
+          await sandbox.ensureSession(comp.sessionId, timeoutMs, signal, allowNet);
+        }
+        activeVmName = sandbox.vmNameOf?.(comp.sessionId);
       }
-    }
-    for (const f of bootstrap?.stagedFiles ?? []) {
-      if (!extraFiles.some((existing) => existing.path === f.path)) {
-        extraFiles.push(f);
+
+      if (sandbox.ensureSession || sandbox.hasSession?.(comp.sessionId)) {
+        turn.heldWorkspace = sandbox;
       }
-    }
-    if (job.pluginSchemas !== undefined && !extraFiles.some((f) => f.path === ".pol/plugins.json")) {
-      extraFiles.push({
-        path: ".pol/plugins.json",
-        bytes: new Uint8Array(Buffer.from(job.pluginSchemas, "utf8")),
-        reuseIfUnchanged: true,
-      });
-    }
-    if ((job.bot !== undefined || job.soul !== undefined) && !extraFiles.some((f) => f.path === ".pol/SOUL.md")) {
-      extraFiles.push({
-        path: ".pol/SOUL.md",
-        bytes: new Uint8Array(Buffer.from(job.soul ?? "", "utf8")),
-        reuseIfUnchanged: true,
-      });
-    }
-    const stageTimeout = source?.presentationFile
-      ? Math.min(600_000, timeoutMs + Math.ceil(source.presentationFile.size / 131072) * 1000)
-      : timeoutMs;
-    if (job.bot && sandbox.supportsClearDirs && sandbox.stageFiles) {
-      const recap = this.store.recap(job.id);
-      const allowed = this.allowedPolToolsForJob(job);
-      const shared = this.sharedSkillsForJob(job, allowed);
-      const markdown =
-        recap || groupTurn(job.clientId) ? EMPTY_MEMORY_MARKDOWN : this.store.getMemoryMarkdown(this.city, job.owner, job.bot);
-      const customSkills = recap || groupTurn(job.clientId) ? [] : this.store.listBotSkillFiles(this.city, job.owner, job.bot);
-      const memFiles = buildBotMemoryFiles(markdown, shared, customSkills).files;
-      await sandbox.stageFiles(job.id, [...memFiles, ...extraFiles], stageTimeout, signal, allowNet);
-    } else {
-      await this.stageJobMemoryOverlay(job, signal);
-      if (extraFiles.length > 0) {
-        if (sandbox.stageFiles) {
-          await sandbox.stageFiles(job.id, extraFiles, stageTimeout, signal, allowNet);
-        } else {
-          for (const file of extraFiles) {
-            turn.workspaceDirty = true;
-            const b64 = Buffer.from(file.bytes).toString("base64");
-            await sandbox.exec({
-              language: "sh",
-              code: `mkdir -p "/workspace/$(dirname '${file.path}')" && printf %s '${b64}' | base64 -d > "/workspace/${file.path}"`,
-              timeoutMs,
-              signal,
-              sessionId: job.id,
-              cwd: "/workspace",
-            });
+      turn.sandboxSessionId = comp.sessionId;
+      signal.throwIfAborted();
+      job = this.requireAccessible(turn.payer, job.id);
+      this.checkJobAccess(job);
+      if (!this.getSandbox()) throw new SvcFailure("busy", "The cloud computer is unavailable.");
+
+      const stageKey = `${comp.sessionId}:${activeVmName ?? ""}:${comp.botId ?? job.id}`;
+      const needAttachmentStage = !hasLive || importedArchive || !this.stagedBotKeys.has(stageKey);
+      const prefixTeamPath = (relPath: string): string =>
+        comp.workspaceSubdir && !relPath.startsWith(`${comp.workspaceSubdir}/`) ? `${comp.workspaceSubdir}/${relPath}` : relPath;
+      const isInternalPolPath = (relPath: string): boolean =>
+        relPath.startsWith(".pol/") || (comp.workspaceSubdir !== undefined && relPath.startsWith(`${comp.workspaceSubdir}/.pol/`));
+      const extraFiles: SandboxStagedFile[] = [];
+      if (needAttachmentStage) {
+        for (const path of this.attachments.listFiles(job.id)) {
+          if (path.startsWith(".pol/")) continue;
+          const bytes = this.attachments.readFile(job.id, path);
+          if (bytes) extraFiles.push({ path: prefixTeamPath(path), bytes, reuseIfUnchanged: importedArchive });
+        }
+      }
+      for (const f of bootstrap?.stagedFiles ?? []) {
+        const scopedPath = prefixTeamPath(f.path);
+        if (!extraFiles.some((existing) => existing.path === scopedPath)) {
+          extraFiles.push({ ...f, path: scopedPath });
+        }
+      }
+      const pluginsStagePath = prefixTeamPath(".pol/plugins.json");
+      if (job.pluginSchemas !== undefined && !extraFiles.some((f) => f.path === pluginsStagePath)) {
+        extraFiles.push({
+          path: pluginsStagePath,
+          bytes: new Uint8Array(Buffer.from(job.pluginSchemas, "utf8")),
+          reuseIfUnchanged: true,
+        });
+      }
+      const soulStagePath = prefixTeamPath(".pol/SOUL.md");
+      if ((job.bot !== undefined || job.soul !== undefined) && !extraFiles.some((f) => f.path === soulStagePath)) {
+        extraFiles.push({
+          path: soulStagePath,
+          bytes: new Uint8Array(Buffer.from(job.soul ?? "", "utf8")),
+          ...(comp.isTeam && comp.workspaceSubdir ? { ensureDirs: ["shared", comp.workspaceSubdir] } : {}),
+          reuseIfUnchanged: true,
+        });
+      }
+      const stageTimeout = source?.presentationFile
+        ? Math.min(600_000, timeoutMs + Math.ceil(source.presentationFile.size / 131072) * 1000)
+        : timeoutMs;
+      if (job.bot && sandbox.supportsClearDirs && sandbox.stageFiles) {
+        const recap = this.store.recap(job.id);
+        const allowed = this.allowedPolToolsForJob(job);
+        const shared = this.sharedSkillsForJob(job, allowed);
+        const markdown =
+          recap || groupTurn(job.clientId) ? EMPTY_MEMORY_MARKDOWN : this.store.getMemoryMarkdown(this.city, job.owner, job.bot);
+        const customSkills = recap || groupTurn(job.clientId) ? [] : this.store.listBotSkillFiles(this.city, job.owner, job.bot);
+        const memFiles = buildBotMemoryFiles(markdown, shared, customSkills, comp.workspaceSubdir).files;
+        await sandbox.stageFiles(comp.sessionId, [...memFiles, ...extraFiles], stageTimeout, signal, allowNet);
+      } else {
+        await this.stageJobMemoryOverlay(job, signal);
+        if (extraFiles.length > 0) {
+          if (sandbox.stageFiles) {
+            await sandbox.stageFiles(comp.sessionId, extraFiles, stageTimeout, signal, allowNet);
+          } else {
+            if (comp.isTeam && comp.workspaceSubdir) {
+              await sandbox.exec({
+                language: "sh",
+                code: `mkdir -p 'shared' '${comp.workspaceSubdir}'`,
+                timeoutMs,
+                signal,
+                sessionId: comp.sessionId,
+                cwd: WORKSPACE_ROOT,
+              });
+            }
+            for (const file of extraFiles) {
+              turn.workspaceDirty = true;
+              const b64 = Buffer.from(file.bytes).toString("base64");
+              await sandbox.exec({
+                language: "sh",
+                code: `mkdir -p "$(dirname '${file.path}')" && printf %s '${b64}' | base64 -d > '${file.path}'`,
+                timeoutMs,
+                signal,
+                sessionId: comp.sessionId,
+                cwd: WORKSPACE_ROOT,
+              });
+            }
           }
         }
       }
-    }
-    if (importedArchive || extraFiles.some((f) => !f.path.startsWith(".pol/"))) {
-      turn.workspaceDirty = true;
-    }
+      if (importedArchive || copiedTeamWorkspace || extraFiles.some((f) => !isInternalPolPath(f.path))) {
+        turn.workspaceDirty = true;
+        if (managedComputer) this.dirtySharedComputers.add(comp.computerKey);
+      }
+      this.stagedBotKeys.add(stageKey);
+      this.liveSandboxSessions.add(comp.sessionId);
+    });
     const current = this.pendingBootstraps.get(job.id);
     if (current) {
       this.pendingBootstraps.set(job.id, {
@@ -3202,7 +3711,6 @@ export class AgentRunner {
       });
     }
     signal.throwIfAborted();
-    this.liveSandboxSessions.add(job.id);
     turn.workspaceUsed = true;
     turn.timing.mark("ready", { operation: importedArchive ? "restore" : hasLive ? "reuse" : "create" });
     await this.stagePendingAttachments(job, signal);
@@ -3216,7 +3724,7 @@ export class AgentRunner {
     }
     if (source?.presentationFile) {
       turn.workspaceDirty = true;
-      turn.recapDeck = await prepareRecapDeck(sandbox, job.id, this.attachments, signal, timeoutMs);
+      turn.recapDeck = await prepareRecapDeck(sandbox, comp.sessionId, this.attachments, signal, timeoutMs);
     }
     return { ...(fallbackFork ? { fallbackFork } : {}) };
   }
@@ -3227,10 +3735,12 @@ export class AgentRunner {
       const request = personalArticle(this.store.recapTrigger(job.id));
       return writingBrief(editorialRun, request?.language, changedMaterials);
     }
+    const comp = this.resolveComputerContext(job);
+    const attachmentPrefix = comp.workspaceSubdir ? `${WORKSPACE_ROOT}/${comp.workspaceSubdir}` : WORKSPACE_ROOT;
     const attachmentPaths = this.attachments
       .listFiles(job.id)
       .filter((p) => !p.startsWith(".pol/"))
-      .map((p) => `/workspace/${p}`);
+      .map((p) => `${attachmentPrefix}/${p}`);
     if (groupTurn(job.clientId))
       return [
         "Answer as one assistant in a private group. Use only this group's conversation and attached files. Other Bots' replies are reference material. Follow the latest human request. Never claim to have posted, contacted anyone or taken external actions. Reply in the human's language.",
@@ -3243,6 +3753,7 @@ export class AgentRunner {
       city: this.city,
       owner: job.owner,
       ...(job.bot ? { bot: job.bot } : {}),
+      ...(comp.isTeam && comp.botId ? { teamBot: comp.botId } : {}),
       ...(job.soul ? { soul: job.soul } : {}),
       computerAvailable: Boolean(this.getSandbox()),
       publicReads: Boolean(this.publicReads(job)?.length),
@@ -3951,6 +4462,18 @@ export class AgentRunner {
         this.store.updateJob(homeJob.id, { checkpoints: kept, updatedAt: now });
       }
       this.mergeAttachments(homeJob.id, preparedAtts, isBusy, bgTrigger?.branchArchive);
+      if (bgTrigger?.copyTeamBotFrom) {
+        this.store.setPendingTeamCopy(homeJob.id, bgTrigger.copyTeamBotFrom, now);
+        const existingBootstrap = this.pendingBootstraps.get(homeJob.id);
+        this.pendingBootstraps.set(homeJob.id, {
+          ...(existingBootstrap?.branchArchive ? { branchArchive: existingBootstrap.branchArchive } : {}),
+          copyTeamBotFrom: bgTrigger.copyTeamBotFrom,
+          ...(existingBootstrap?.forkSource ? { forkSource: existingBootstrap.forkSource } : {}),
+          stagedFiles: existingBootstrap?.stagedFiles ?? [],
+          turnAttachments: existingBootstrap?.turnAttachments ?? [],
+          inlineImages: existingBootstrap?.inlineImages ?? [],
+        });
+      }
 
       const nextRole = isBusy && !deviceChat ? homeJob.role : role;
       const nextProfile = isBusy && !deviceChat ? homeJob.profile : profileId;
@@ -4146,8 +4669,12 @@ export class AgentRunner {
         this.store.selectWorkspace(job.id, seed.seq);
         this.store.updateJob(job.id, { checkpoints: [seed], updatedAt: createdAt });
       }
+      if (bgTrigger?.copyTeamBotFrom) {
+        this.store.setPendingTeamCopy(job.id, bgTrigger.copyTeamBotFrom, createdAt);
+      }
       this.pendingBootstraps.set(job.id, {
         ...(branchArchive ? { branchArchive } : {}),
+        ...(bgTrigger?.copyTeamBotFrom ? { copyTeamBotFrom: bgTrigger.copyTeamBotFrom } : {}),
         ...(forkSource ? { forkSource } : {}),
         stagedFiles: preparedAtts.stagedFiles,
         turnAttachments: preparedAtts.attachmentPaths,
@@ -4393,16 +4920,23 @@ export class AgentRunner {
 
   private async stagePendingAttachments(job: AgentJobRow, signal: AbortSignal) {
     if (!this.active.get(job.id)?.workspaceUsed) return;
+    const comp = this.resolveComputerContext(job);
     const sandbox = this.getSandbox();
     for (;;) {
       signal.throwIfAborted();
       const pending = this.pendingBootstraps.get(job.id);
       if (!pending?.stagedFiles.length) return;
+      const files = comp.workspaceSubdir
+        ? pending.stagedFiles.map((f) => ({
+            ...f,
+            path: f.path.startsWith(`${comp.workspaceSubdir}/`) ? f.path : `${comp.workspaceSubdir}/${f.path}`,
+          }))
+        : pending.stagedFiles;
       try {
         if (!sandbox?.stageFiles) throw new Error("File staging unavailable");
         await sandbox.stageFiles(
-          job.id,
-          pending.stagedFiles,
+          comp.sessionId,
+          files,
           this.readSandboxTimeoutMs(),
           signal,
           this.store.recap(job.id)?.presentationFile ? false : undefined,
@@ -4422,24 +4956,26 @@ export class AgentRunner {
 
   private async configureLiveChat(job: AgentJobRow, conv: Conversation) {
     const jobId = job.id;
+    const comp = this.resolveComputerContext(job);
     const sandbox = this.getSandbox();
+    const prefixTeam = (relPath: string) => (comp.workspaceSubdir ? `${comp.workspaceSubdir}/${relPath}` : relPath);
     const updates: SandboxStagedFile[] = [];
     if (job.bot !== undefined || job.soul !== undefined) {
       updates.push({
-        path: ".pol/SOUL.md",
+        path: prefixTeam(".pol/SOUL.md"),
         bytes: new Uint8Array(Buffer.from(job.soul ?? "", "utf8")),
         reuseIfUnchanged: true,
       });
     }
     if (job.pluginSchemas !== undefined) {
       updates.push({
-        path: ".pol/plugins.json",
+        path: prefixTeam(".pol/plugins.json"),
         bytes: new Uint8Array(Buffer.from(job.pluginSchemas, "utf8")),
         reuseIfUnchanged: true,
       });
     }
     if (this.active.get(jobId)?.workspaceUsed && updates.length > 0 && sandbox?.stageFiles) {
-      await sandbox.stageFiles(jobId, updates, this.readSandboxTimeoutMs(), new AbortController().signal).catch(() => undefined);
+      await sandbox.stageFiles(comp.sessionId, updates, this.readSandboxTimeoutMs(), new AbortController().signal).catch(() => undefined);
     }
     const slot = parseSlot(job.slot);
     const activeTools = this.toolsForConversation(job);
@@ -4808,7 +5344,10 @@ export class AgentRunner {
     }
     this.transfers?.revokeJob(job.id);
     this.clearLiveDraft(job.id);
-    this.liveSandboxSessions.delete(job.id);
+    const stopComp = this.resolveComputerContext(job);
+    if (!this.hasOtherActiveSessionUser(stopComp.sessionId, job.id)) {
+      this.liveSandboxSessions.delete(stopComp.sessionId);
+    }
 
     if (job.state === "done" || job.state === "failed" || job.state === "stopped") {
       return { job: job.id, state: job.state };
@@ -4900,9 +5439,10 @@ export class AgentRunner {
       throw new SvcFailure("bad", err instanceof Error ? err.message : "checkpoint integrity check failed");
     }
     const snap = this.store.getCheckpointState(job.id, seq);
-    if (this.liveSandboxSessions.has(job.id)) {
-      await this.getSandbox()?.closeSession?.(job.id);
-      this.liveSandboxSessions.delete(job.id);
+    const restoreComp = this.resolveComputerContext(job);
+    if (this.liveSandboxSessions.has(restoreComp.sessionId) && !this.hasOtherActiveSessionUser(restoreComp.sessionId, job.id)) {
+      await this.getSandbox()?.closeSession?.(restoreComp.sessionId);
+      this.liveSandboxSessions.delete(restoreComp.sessionId);
     }
 
     let nextConversationId = job.conversationId;
@@ -5014,11 +5554,63 @@ export class AgentRunner {
     }
 
     let handoffArchive: Uint8Array | undefined;
-    if (input.includeWorkspace === true) {
+    const fromScope = this.store.getBotComputerScope(this.city, owner, fromBot);
+    const toScope = this.store.getBotComputerScope(this.city, owner, toBot);
+    const sameTeamComputer = fromScope === "team" && toScope === "team";
+    if (input.includeWorkspace === true && sameTeamComputer) {
+      const teamKey = teamComputerKey(owner);
       const sandbox = this.getSandbox();
-      if (srcJob && sandbox?.exportWorkspace && (sandbox.hasSession?.(srcJob.id) ?? false)) {
+      if (
+        sandbox?.exportWorkspace &&
+        (sandbox.hasSession?.(teamKey) ?? false) &&
+        !this.store.hasOtherLiveComputerLeases(teamKey, fromBot, this.now())
+      ) {
+        const anchorJob = srcJob ?? this.store.listOwnedJobs(this.city, owner, 1, fromBot)[0];
+        if (anchorJob) {
+          try {
+            const exported = await this.exportSandboxWorkspace(
+              sandbox,
+              anchorJob,
+              this.readSandboxTimeoutMs(),
+              undefined,
+              undefined,
+              teamKey,
+            );
+            if (exported && exported.byteLength > 0) {
+              const at = this.now();
+              const sharedCkpt = this.checkpoints.save(this.city, owner, teamKey, "Handoff checkpoint", exported, at);
+              this.store.upsertComputer({
+                computerKey: teamKey,
+                city: this.city,
+                owner,
+                scope: "team",
+                state: sandbox.hasSession?.(teamKey) ? "running" : "stopped",
+                vmName: sandbox.vmNameOf?.(teamKey) ?? null,
+                homeSeq: sharedCkpt.seq,
+                restorePending: false,
+                updatedAt: at,
+              });
+              this.dirtySharedComputers.delete(teamKey);
+            }
+          } catch {
+            undefined;
+          }
+        }
+      }
+    } else if (input.includeWorkspace === true && !sameTeamComputer) {
+      const sandbox = this.getSandbox();
+      const srcComp = srcJob ? this.resolveComputerContext(srcJob) : undefined;
+      const srcSessionId = srcComp?.sessionId ?? srcJob?.id;
+      if (srcJob && srcSessionId && sandbox?.exportWorkspace && (sandbox.hasSession?.(srcSessionId) ?? false)) {
         try {
-          handoffArchive = await this.exportSandboxWorkspace(sandbox, srcJob, this.readSandboxTimeoutMs(), undefined, undefined);
+          handoffArchive = await this.exportSandboxWorkspace(
+            sandbox,
+            srcJob,
+            this.readSandboxTimeoutMs(),
+            undefined,
+            undefined,
+            srcSessionId,
+          );
         } catch {
           handoffArchive = undefined;
         }
@@ -5078,6 +5670,7 @@ export class AgentRunner {
           kind: "handoff",
           eventPayload,
           ...(handoffArchive ? { branchArchive: handoffArchive } : {}),
+          ...(input.includeWorkspace === true && sameTeamComputer ? { copyTeamBotFrom: fromBot } : {}),
           ...(input.includeWorkspace === true && srcJob ? { copyAttachmentsFromJobId: srcJob.id } : {}),
           incrementUnreadOnStart: true,
         },
@@ -5095,16 +5688,28 @@ export class AgentRunner {
   }
 
   private async refreshSiblingBotWorkspaces(owner: string, bot: string, excludeJobId?: string): Promise<void> {
-    for (const jobId of this.liveSandboxSessions) {
-      if (jobId === excludeJobId || (excludeJobId !== undefined && !this.active.get(jobId)?.workspaceUsed)) continue;
+    const sandbox = this.getSandbox();
+    const seenSessions = new Set<string>();
+    for (const [jobId, activeTurn] of this.active) {
+      if (jobId === excludeJobId || !activeTurn.workspaceUsed) continue;
       const job = this.store.getOwnedJob(this.city, owner, jobId);
       if (job?.bot !== bot || job.state === "waiting_approval") continue;
-      const sandbox = this.getSandbox();
-      if (!sandbox || !sandbox.hasSession?.(jobId)) {
-        this.liveSandboxSessions.delete(jobId);
+      const comp = this.resolveComputerContext(job);
+      if (!sandbox || !sandbox.hasSession?.(comp.sessionId)) {
+        this.liveSandboxSessions.delete(comp.sessionId);
         continue;
       }
-      await this.stageJobMemoryOverlay(job, this.active.get(jobId)?.controller.signal).catch(() => undefined);
+      seenSessions.add(comp.sessionId);
+      await this.stageJobMemoryOverlay(job, activeTurn.controller.signal).catch(() => undefined);
+    }
+    const cleanBot = bot.trim().toLowerCase();
+    const teamKey = teamComputerKey(owner);
+    if (!seenSessions.has(teamKey) && sandbox?.hasSession?.(teamKey)) {
+      const head = this.store.getBotHead(this.city, owner, cleanBot);
+      const headJob = head?.homeJobId ? this.store.getOwnedJob(this.city, owner, head.homeJobId) : undefined;
+      if (headJob && headJob.id !== excludeJobId && this.store.getBotComputerScope(this.city, owner, cleanBot) === "team") {
+        await this.stageJobMemoryOverlay(headJob).catch(() => undefined);
+      }
     }
   }
 
@@ -5218,6 +5823,7 @@ export class AgentRunner {
     const activeTurn: ActiveTurn = {
       timing: startTurnTiming(item.jobId, item.promptSeq ?? this.store.getJob(item.jobId)?.submittedEventSeq ?? 0, item.receivedAt),
       workspaceDirty: false,
+      runId: randomUUID(),
       source: item,
       turnRoutes: new Map(),
       jobId: item.jobId,
@@ -5728,9 +6334,11 @@ export class AgentRunner {
             const enrichedPrompt = this.store.handoffs.withResults(latestJob.id, basePrompt);
             const inlineImages = this.pendingBootstraps.get(latestJob.id)?.inlineImages ?? [];
             const pending = this.pendingBootstraps.get(latestJob.id);
-            if (pending?.stagedFiles.length || pending?.branchArchive) {
+            if (pending?.stagedFiles.length || pending?.branchArchive || pending?.copyTeamBotFrom || pending?.forkSource) {
               this.pendingBootstraps.set(latestJob.id, {
                 ...(pending.branchArchive ? { branchArchive: pending.branchArchive } : {}),
+                ...(pending.copyTeamBotFrom ? { copyTeamBotFrom: pending.copyTeamBotFrom } : {}),
+                ...(pending.forkSource ? { forkSource: pending.forkSource } : {}),
                 stagedFiles: pending.stagedFiles,
                 turnAttachments: pending.turnAttachments,
                 inlineImages: [],
@@ -6024,10 +6632,17 @@ export class AgentRunner {
 
         const lastCkptSeq = postCkptJob.checkpoints.at(-1)?.seq;
         const needsRetry = lastCkptSeq !== undefined && this.store.getCheckpointState(job.id, lastCkptSeq)?.workspaceUnavailable === true;
-        if (activeTurn.workspaceUsed && this.closeSandboxOnDone && !needsRetry && this.liveSandboxSessions.has(job.id)) {
-          this.liveSandboxSessions.delete(job.id);
+        const doneSessionId = activeTurn.sandboxSessionId ?? this.resolveComputerContext(postCkptJob).sessionId;
+        if (
+          activeTurn.workspaceUsed &&
+          this.closeSandboxOnDone &&
+          !needsRetry &&
+          this.liveSandboxSessions.has(doneSessionId) &&
+          !this.hasOtherActiveSessionUser(doneSessionId, job.id)
+        ) {
+          this.liveSandboxSessions.delete(doneSessionId);
           await this.getSandbox()
-            ?.closeSession?.(job.id)
+            ?.closeSession?.(doneSessionId)
             .catch(() => undefined);
         }
         notifyComplete("done");
@@ -6055,10 +6670,11 @@ export class AgentRunner {
         });
         if (activeTurn.bgTriggers.some((bg) => bg.onComplete)) this.deferredBgTriggers.set(job.id, [...activeTurn.bgTriggers]);
         this.pendingBootstraps.delete(job.id);
-        if (this.liveSandboxSessions.has(job.id)) {
+        const errSessionId = activeTurn.sandboxSessionId ?? this.resolveComputerContext(job).sessionId;
+        if (this.liveSandboxSessions.has(errSessionId) && !this.hasOtherActiveSessionUser(errSessionId, job.id)) {
           await this.getSandbox()
-            ?.closeSession?.(job.id)
-            .then(() => this.liveSandboxSessions.delete(job.id))
+            ?.closeSession?.(errSessionId)
+            .then(() => this.liveSandboxSessions.delete(errSessionId))
             .catch(() => undefined);
         }
         return;
@@ -6109,15 +6725,26 @@ export class AgentRunner {
     } finally {
       clearTimeout(wallTimer);
       await activeTurn.workspaceReady?.catch(() => undefined);
+      if (!this.disposed) {
+        const releasedKey = activeTurn.computerLease?.computerKey;
+        this.releaseTurnComputerLease(activeTurn);
+        if (releasedKey && this.dirtySharedComputers.has(releasedKey)) {
+          await this.flushComputerCheckpoint(releasedKey).catch(() => undefined);
+        }
+      } else if (activeTurn.computerLease) {
+        clearInterval(activeTurn.computerLease.timer);
+        delete activeTurn.computerLease;
+      }
+      const finSessionId = activeTurn.sandboxSessionId ?? (!this.disposed ? this.resolveComputerContext(job).sessionId : job.id);
       if (
-        !this.liveSandboxSessions.has(job.id) &&
+        !this.liveSandboxSessions.has(finSessionId) &&
         !this.disposed &&
         this.store.getJob(job.id)?.state === "done" &&
         !this.queue.some((item) => item.jobId === job.id)
       ) {
         this.pendingBootstraps.delete(job.id);
       }
-      activeTurn.heldWorkspace?.releaseSession?.(job.id);
+      activeTurn.heldWorkspace?.releaseSession?.(finSessionId);
       this.clearLiveDraft(job.id);
     }
   }
@@ -6206,9 +6833,13 @@ export class AgentRunner {
     }
     for (const [jobId, turn] of this.active) {
       turn.stopped = true;
+      this.releaseTurnComputerLease(turn);
       turn.controller.abort(new Error("host shutting down"));
       this.transfers?.revokeJob(jobId);
     }
+    this.computerSetupLocks.clear();
+    this.dirtySharedComputers.clear();
+    this.stagedBotKeys.clear();
     if (this.harness) {
       const h = this.harness;
       this.harness = undefined;

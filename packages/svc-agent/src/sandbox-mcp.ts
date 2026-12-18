@@ -176,7 +176,7 @@ export function createSandboxReads(opts: BuiltinToolOptions): readonly AgentTool
       const request = JSON.stringify({ scope: { apps, site: ctx.citySite }, params: { name: `pol.${read.name}`, arguments: input } });
       if (Buffer.byteLength(request) > 32 * 1024) throw new Error("Narrow the app query.");
       const options = {
-        sessionId: ctx.jobId,
+        sessionId: ctx.sandboxSessionId ?? ctx.jobId,
         env: { POL_MCP_REQUEST: request },
         signal: ctx.signal,
         timeoutMs: readLive(opts.sandboxTimeoutMs),

@@ -509,7 +509,7 @@ test("PolLoader hot-updates svc-agent sandboxEgress across undefined, integratio
   const runJobAndWait = async (ask: string): Promise<void> => {
     const provider = svc.services.get(CITY, "agent");
     if (!provider) throw new Error("missing agent provider");
-    const started = await provider.call("start", { ask, bot: "pol", continueBot: false }, { asker: COORD, to: CITY });
+    const started = await provider.call("start", { ask }, { asker: COORD, to: CITY });
     const jobId = String(started.job);
     for (let i = 0; i < 60; i++) {
       const snap = await provider.call("get", { job: jobId }, { asker: COORD, to: CITY });

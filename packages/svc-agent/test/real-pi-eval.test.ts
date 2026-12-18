@@ -663,7 +663,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     expect(workspace).toBeTruthy();
 
     if (workspace) {
-      expect(existsSync(join(workspace, "inputs/brief.txt"))).toBe(true);
+      expect(existsSync(join(workspace, "bots", "city-helper", "inputs/brief.txt"))).toBe(true);
     }
 
     await provider.call(

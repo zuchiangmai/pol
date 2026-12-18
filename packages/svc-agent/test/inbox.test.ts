@@ -18,7 +18,7 @@ import { HostAttachmentStore } from "../src/deck-audio.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
 import type { AgentChatAnswer } from "../src/runner.ts";
 import { SandboxCapacityError } from "../src/sandbox-capacity.ts";
-import { AgentStore, agentDbPath } from "../src/store.ts";
+import { AgentStore, agentDbPath, teamComputerKey } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 
@@ -737,7 +737,7 @@ test.each([false, true])("resume after repeated setup failures submits only the 
   const { job } = first.runner.start(asker, { ...home, ask: "First article", attachments: [file] });
   await first.runner.drain();
   expect(first.prompts).toEqual(["First article"]);
-  await first.sandbox.closeSession?.(job);
+  await first.sandbox.closeSession?.(teamComputerKey(asker));
   const stage = vi.spyOn(first.sandbox, "stageFiles").mockRejectedValue(new Error("sandbox timed out after 120000ms"));
   const fail = async (text: string) => {
     first.runner.say(asker, job, text);
@@ -765,7 +765,7 @@ test.each([false, true])("resume after repeated setup failures submits only the 
   expect(next.store.getJob(job)?.submittedEventSeq).toBe(resumeSeq);
   const dir = next.vm.vmDirs.values().next().value?.workspace;
   if (!dir) throw new Error("Expected the resumed conversation");
-  expect(readFileSync(join(dir, "inputs", file.name)).toString("base64")).toBe(file.base64);
+  expect(readFileSync(join(dir, "bots", home.bot, "inputs", file.name)).toString("base64")).toBe(file.base64);
   expect(next.vm.rawCommands.slice(before).filter((command) => command.includes("dd of="))).toHaveLength(0);
 });
 
@@ -1051,7 +1051,7 @@ test.each(["new", "replace", "home"])("the next read uses the mid-run attachment
   await h.runner.drain();
   expect(h.store.getJob(job)?.state).toBe("done");
   expect(h.prompts[1]).toContain("Use price.txt");
-  expect(h.systems[1]).toContain("/workspace/inputs/price.txt");
+  expect(h.systems[1]).toContain(`/workspace/bots/${home.bot}/inputs/price.txt`);
   expect(h.toolOutputs[2]).toContain("price 204");
   expect(h.toolOutputs[2]).not.toContain("price 101");
 });
@@ -1228,10 +1228,12 @@ test("Pi steers at a tool boundary and waits for the final answer before a follo
   expect(h.userTurns.at(-1)).toEqual(["Draft it", "Change the title", "Summarize it"]);
 });
 
-function currentSoul(vm: ReturnType<typeof createPiVm>): string {
+function currentSoul(vm: ReturnType<typeof createPiVm>, bot?: string): string {
   const dir = [...vm.vmDirs.values()].at(-1);
   if (!dir) throw new Error("Expected an active Pi workspace");
-  return readFileSync(join(dir.workspace, ".pol/SOUL.md"), "utf8");
+  const path = bot ? join(dir.workspace, "bots", bot, ".pol/SOUL.md") : join(dir.workspace, ".pol/SOUL.md");
+  if (existsSync(path)) return readFileSync(path, "utf8");
+  return readFileSync(join(dir.workspace, "bots", home.bot, ".pol/SOUL.md"), "utf8");
 }
 
 test("live direct chat refreshes capabilities on the next model step and rejects an old grant after revocation", async () => {
@@ -1713,7 +1715,8 @@ test("a restart during the final checkpoint finishes the verified answer without
   if (!save) throw new Error("Expected workspace export");
   let snapshot = "";
   vi.spyOn(h.sandbox, "exportWorkspace").mockImplementation(async (...args) => {
-    if (h.store.getJob(args[0])?.text === "Ready for review.") snapshot = snapshotRunningService(root);
+    const targetJob = h.store.getJob(args[0]) ?? h.store.getJob(h.store.getBotHead(city, asker, home.bot)?.homeJobId ?? "");
+    if (targetJob?.text === "Ready for review.") snapshot = snapshotRunningService(root);
     return save(...args);
   });
   const { job } = h.runner.start(asker, { ...home, ask: "Review the workshop agenda" });

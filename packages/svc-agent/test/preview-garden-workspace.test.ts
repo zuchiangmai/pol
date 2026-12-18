@@ -47,7 +47,7 @@ test.each(["done", "failed"])("a preview Garden turn protects its portrait while
         };
       const dirs = vm.vmDirs.get(vm.createdVms[0] ?? "");
       if (!dirs) throw Error("No staged workspace");
-      const path = join(dirs.workspace, "inputs", "portrait.webp");
+      const path = join(dirs.workspace, "bots", bot, "inputs", "portrait.webp");
       observed.push(readFileSync(path, "base64"));
       await vi.advanceTimersByTimeAsync(61_000);
       observed.push(existsSync(path) ? readFileSync(path, "base64") : "missing");

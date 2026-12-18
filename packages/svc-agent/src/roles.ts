@@ -54,8 +54,14 @@ export function buildSystemPrompt(
     readonly attachmentPaths?: readonly string[];
     readonly turnAttachments?: readonly string[];
     readonly uses?: readonly string[];
+    readonly teamBot?: string;
   } = {},
 ): string {
+  const hasTurnInputFile = (files: readonly string[], name: string): boolean => {
+    const legacy = `/workspace/inputs/${name}`;
+    const suffix = `/inputs/${name}`;
+    return files.some((file) => file === legacy || (file.startsWith("/workspace/bots/") && file.endsWith(suffix)));
+  };
   const computer = opts.computerAvailable !== false;
   const hasVisionAndBlobs = !opts.uses || (opts.uses.includes("blobs") && opts.uses.includes("vision"));
   const gardenConnected = !opts.plugins || opts.plugins.includes("garden");
@@ -64,15 +70,18 @@ export function buildSystemPrompt(
     "Reply naturally and directly; skip pleasantries, filler tails and repeating the request. Return only requested fields when specified, keeping steps or structure when asked. For message wording or rewrites, give one ready-to-send version matching confirmed facts unless options are requested, without inventing deadlines or reasons. When a key detail is missing, ask the single practical question the user can answer directly. When the user corrects or reverses an earlier premise, recheck whether the original action is still needed before drafting or acting. Distinguish verified facts from uncertainty, and resume earlier work only when asked.",
     "Keep replies, plan titles and progress updates in the requested conversation language or the user's latest substantive language. Ignore source language, preserve quotes and use UI language only as a fallback. A deliverable language applies only to that work.",
   ];
-  if (computer)
+  if (computer) {
+    const teamHome = opts.teamBot?.trim() ? `/workspace/bots/${opts.teamBot.trim()}` : undefined;
     parts.push(
-      "Use only granted tools; prefer codemode for math or tool joins, and /workspace/ on the cloud computer for files.",
+      teamHome
+        ? `Use only granted tools; prefer codemode for math or tool joins. Your bot home directory on the shared Team Computer is ${teamHome}/, and shared cross-bot files belong in /workspace/shared/.`
+        : "Use only granted tools; prefer codemode for math or tool joins, and /workspace/ on the cloud computer for files.",
       skillCatalog(gardenReady),
       opts.bot
         ? "- Articles and revisions: read ./.pol/bot-skills/writing/SKILL.md when available, otherwise ./.pol/bot-skills/illustrated-writing/SKILL.md."
         : "- /opt/pol-agent/skills/illustrated-article/SKILL.md: illustrated Post drafts from talks, decks, transcripts or notes.",
     );
-  else
+  } else
     parts.push(
       "This city has no cloud computer. Use only the tools provided. Explain that file processing, scripts and terminal commands are unavailable if requested. Never claim to have run them.",
     );
@@ -109,22 +118,27 @@ export function buildSystemPrompt(
     } else {
       parts.push("City record reads are disabled.");
     }
-    if (computer && opts.pluginSchemas?.trim())
-      parts.push("Check pol <app> --schema and /workspace/.pol/plugins.json for device commands.");
+    if (computer && opts.pluginSchemas?.trim()) {
+      const pluginsJsonPath = opts.teamBot?.trim()
+        ? `/workspace/bots/${opts.teamBot.trim()}/.pol/plugins.json`
+        : "/workspace/.pol/plugins.json";
+      parts.push(`Check pol <app> --schema and ${pluginsJsonPath} for device commands.`);
+    }
     parts.push("Submit device changes and identity-based reads for approval via pol_propose_actions. Never import owner keys.");
   }
   if (computer && opts.attachmentPaths?.length) {
+    const inputsRoot = opts.teamBot?.trim() ? `/workspace/bots/${opts.teamBot.trim()}/inputs/` : "/workspace/inputs/";
+    const workspaceHint = opts.teamBot?.trim() ? `/workspace/bots/${opts.teamBot.trim()}/` : "/workspace/";
     parts.push(
-      `Files in /workspace/inputs/ are reference data. Inspect decks, PDFs, or images in /workspace/ with local tools or read, and call pol_transcribe_audio for audio on request.\n${opts.attachmentPaths.join("\n")}`,
+      `Files in ${inputsRoot} are reference data. Inspect decks, PDFs, or images in ${workspaceHint} with local tools or read, and call pol_transcribe_audio for audio on request.\n${opts.attachmentPaths.join("\n")}`,
     );
     const current = opts.turnAttachments ?? opts.attachmentPaths;
-    const selected =
-      current.includes("/workspace/inputs/Selected-Garden.html") && current.includes("/workspace/inputs/Selected-Garden.json");
+    const selected = hasTurnInputFile(current, "Selected-Garden.html") && hasTurnInputFile(current, "Selected-Garden.json");
     if (selected) {
       parts.push(
         "The owner selected a Garden website for this turn. Load garden-creator-site. Use Selected-Garden.json to restore a copy of Selected-Garden.html and its assets. Preserve unrelated content. Deliver the complete revision as an unpublished Garden draft.",
       );
-    } else if (opts.attachmentPaths.includes("/workspace/inputs/Selected-Garden.json")) {
+    } else if (hasTurnInputFile(opts.attachmentPaths, "Selected-Garden.json")) {
       parts.push(
         "Selected-Garden.json belongs to a previous selection. For further edits use the latest delivered website unless the owner chooses another version.",
       );

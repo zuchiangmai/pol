@@ -20,6 +20,7 @@ import { dirname, join, posix } from "node:path";
 import { gunzipSync, zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { Connection, localDaemon } from "@earendil-works/pi-env";
 import { asArray, asObject } from "@pol/svc-kit";
+import { shouldSkipPortableWorkspaceFile } from "rakazo-computer";
 import { BOT_SKILL_DIR, CLEAR_BOT_SKILLS } from "./bot-skills.ts";
 import { createPiDaemonExecutionEnv } from "./pi-env.ts";
 import {
@@ -54,11 +55,12 @@ export async function createPiToolResultHook(_dir: string) {
 const ENSURE_WORKSPACE_SH =
   "if [ ! -d /workspace ]; then (mkdir -p /workspace 2>/dev/null || (sudo -n mkdir -p /workspace && sudo -n chown $(id -u):$(id -g) /workspace)); fi";
 
-const ARCHIVE_EXCLUDED_DIRS = new Set(["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache"]);
+const ARCHIVE_EXCLUDED_DIRS = new Set([".pytest_cache", ".mypy_cache", ".ruff_cache"]);
 
 function isExcludedArchivePath(rel: string, isDir: boolean): boolean {
-  if (rel === ".pol/plugins.json") return true;
-  return isDir && ARCHIVE_EXCLUDED_DIRS.has(posix.basename(rel));
+  if (rel === ".pol/plugins.json" || rel.endsWith("/.pol/plugins.json")) return true;
+  if (isDir && ARCHIVE_EXCLUDED_DIRS.has(posix.basename(rel))) return true;
+  return shouldSkipPortableWorkspaceFile(rel, isDir);
 }
 
 const STAGE_ENSURE_PREFIX = `${ENSURE_WORKSPACE_SH} && `;
@@ -207,7 +209,7 @@ function appendTarEntry(
   }
 }
 
-function packTarDirectory(rootDir: string): Buffer {
+export function packTarDirectory(rootDir: string): Buffer {
   const chunks: Buffer[] = [];
   const walk = (absDir: string, relPrefix: string): void => {
     const entries = readdirSync(absDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
@@ -706,13 +708,29 @@ function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
     if (verify) {
       const archivePath = verify.path;
       const expectedImportSuffix = ` && ${ENSURE_WORKSPACE_SH} && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath} | tar -tf - >/dev/null; else tar --zstd -tf ${archivePath} >/dev/null; fi' && find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf {} + && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath} | tar -xf - -C /workspace; else tar --zstd -xf ${archivePath} -C /workspace; fi' && rm -f ${archivePath}`;
-      if (raw.slice(verify.end) === expectedImportSuffix) {
+      const subdirImportRe = new RegExp(
+        `^ && ${ENSURE_WORKSPACE_SH.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} \\| tar -tf - >/dev/null; else tar --zstd -tf ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} >/dev/null; fi' && mkdir -p /workspace/([A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*) && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} \\| tar -xf - -C /workspace/\\1; else tar --zstd -xf ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} -C /workspace/\\1; fi' && rm -f ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}$`,
+      );
+      const subdirMatch = subdirImportRe.exec(raw.slice(verify.end));
+      if (raw.slice(verify.end) === expectedImportSuffix || subdirMatch?.[1]) {
         const archiveLocal = resolveVmTarget(dirs, archivePath);
         if (!archiveLocal) return undefined;
         if (!existsSync(archiveLocal)) return { stdout: "", stderr: "missing archive", exitCode: 1 };
         const archiveBytes = readFileSync(archiveLocal);
         const actualHex = createHash("sha256").update(archiveBytes).digest("hex");
         if (actualHex !== verify.expectedHex) return { stdout: "", stderr: "archive digest mismatch", exitCode: 1 };
+        if (subdirMatch?.[1]) {
+          const targetDir = join(dirs.workspace, subdirMatch[1]);
+          try {
+            mkdirSync(targetDir, { recursive: true });
+            const parsedEntries = parseTarArchive(zstdDecompressSync(archiveBytes));
+            extractTarEntries(targetDir, parsedEntries);
+          } catch (err) {
+            return { stdout: "", stderr: err instanceof Error ? err.message : String(err), exitCode: 1 };
+          }
+          rmSync(archiveLocal, { force: true });
+          return { stdout: "", stderr: "", exitCode: 0 };
+        }
         mkdirSync(dirs.tmp, { recursive: true });
         const stageDir = mkdtempSync(join(dirs.tmp, "restore-"));
         try {
@@ -897,12 +915,25 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
       }
       const remote = parseRemoteCommand(raw);
       if (opts.piBinDir === undefined) {
+        const teamClearMatch =
+          remote.bin === "sh" && !remote.cwd ? /^test ! -L '\.\/([^']+)\/\.pol' && rm -rf -- '\.\/([^']+)'$/.exec(remote.code) : undefined;
         if (remote.bin === "sh" && (remote.cwd === undefined || remote.cwd === "/workspace") && remote.code === CLEAR_BOT_SKILLS) {
           if (lstatSync(join(dirs.workspace, ".pol"), { throwIfNoEntry: false })?.isSymbolicLink()) {
             return ndjson("", "", 1);
           }
           rmSync(join(dirs.workspace, BOT_SKILL_DIR), { recursive: true, force: true });
           return ndjson("", "", 0);
+        }
+        if (teamClearMatch?.[1] && teamClearMatch[2]) {
+          const polLocal = resolveVmTarget(dirs, `/workspace/${teamClearMatch[1]}/.pol`);
+          const targetLocal = resolveVmTarget(dirs, `/workspace/${teamClearMatch[2]}`);
+          if (polLocal && targetLocal) {
+            if (lstatSync(polLocal, { throwIfNoEntry: false })?.isSymbolicLink()) {
+              return ndjson("", "", 1);
+            }
+            rmSync(targetLocal, { recursive: true, force: true });
+            return ndjson("", "", 0);
+          }
         }
       }
       const inner = raw
@@ -986,6 +1017,8 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
             sessionId: envOpts.sessionId,
             realWorkspaceRoot: dirs.workspace,
             local: true,
+            ...(envOpts.cwd ? { cwd: envOpts.cwd } : {}),
+            ...(envOpts.teamScope ? { teamScope: envOpts.teamScope } : {}),
             ...(envOpts.timeoutMs !== undefined ? { defaultTimeoutMs: envOpts.timeoutMs } : {}),
             shellEnv: {
               PATH: pathEnv,
