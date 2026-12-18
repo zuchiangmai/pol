@@ -296,3 +296,55 @@ test("multi-section commissions accumulate verified views for unchanged files an
   expect(thirdReview.messages[0]?.content).not.toContain("Verified view 1");
   expect(s.onDeliverableAdded).toHaveBeenCalledTimes(1);
 });
+
+test("missing garden app grant directs the assistant to pol_ask_owner instead of blaming image review", async () => {
+  const s = setup();
+  const withoutGarden: ToolRunContext = {
+    city: s.ctx.city,
+    asker: s.ctx.asker,
+    jobId: s.ctx.jobId,
+    signal: s.ctx.signal,
+    onDeliverableAdded: s.onDeliverableAdded,
+    keepBlob: s.keepBlob,
+    callModel: s.callModel,
+    allowedPlugins: ["events", "who"],
+  };
+  await expect(s.tool("garden_design").execute({ brief: "One person", materials: "Verified work" }, withoutGarden)).rejects.toThrow(
+    'Garden is not in Granted apps. Call pol_ask_owner with waitForApps ["garden"] first.',
+  );
+  await expect(
+    s.tool("deliver_draft").execute(
+      {
+        kind: "report",
+        title: "Website",
+        summary: "Site",
+        body: { garden: true },
+        files: [{ path: "out/index.html" }],
+      },
+      withoutGarden,
+    ),
+  ).rejects.toThrow('Garden is not in Granted apps. Call pol_ask_owner with waitForApps ["garden"] first.');
+
+  const withoutModel: ToolRunContext = {
+    city: s.ctx.city,
+    asker: s.ctx.asker,
+    jobId: s.ctx.jobId,
+    signal: s.ctx.signal,
+    onDeliverableAdded: s.onDeliverableAdded,
+    keepBlob: s.keepBlob,
+    garden: s.garden,
+    allowedPlugins: ["garden"],
+  };
+  await expect(
+    s.tool("deliver_draft").execute(
+      {
+        kind: "report",
+        title: "Website",
+        summary: "Site",
+        body: { garden: true },
+        files: [{ path: "out/index.html" }],
+      },
+      withoutModel,
+    ),
+  ).rejects.toThrow("Garden requires a connected assistant with image review.");
+});

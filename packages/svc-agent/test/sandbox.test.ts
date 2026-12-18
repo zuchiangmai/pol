@@ -815,3 +815,41 @@ test("exeDevSandbox openExecutionEnv forwards proxyEnv over shellEnv and closes 
   await sandbox.dispose?.();
   expect(conn2?.closed).toBe(1);
 });
+
+test("exeDevSandbox retries a transient gateway 502 on initial workspace SSH after cloning a VM", async () => {
+  let sshCalls = 0;
+  const fetcher: typeof fetch = async (_input, init) => {
+    const body = typeof init?.body === "string" ? init.body : "";
+    if (body.startsWith("cp ") || body.startsWith("tag ") || body.startsWith("rm ")) {
+      return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    }
+    if (body.startsWith("ssh ")) {
+      sshCalls++;
+      if (sshCalls === 1) {
+        return new Response("bad gateway", { status: 502, headers: { "x-exe-exit": "1" } });
+      }
+      return new Response(JSON.stringify({ exit_code: 0 }), {
+        status: 200,
+        headers: { "content-type": "application/x-ndjson" },
+      });
+    }
+    return new Response("bad", { status: 400, headers: { "x-exe-exit": "1" } });
+  };
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_boot_retry_tok",
+    image: "exeuntu",
+    baseVm: "pol-agent-base",
+    egress: "all",
+    fetcher,
+  });
+
+  try {
+    await expect(sandbox.ensureSession?.("boot-retry-502", 5_000)).resolves.toBeUndefined();
+    expect(sshCalls).toBe(2);
+    expect(sandbox.hasSession?.("boot-retry-502")).toBe(true);
+  } finally {
+    await sandbox.dispose?.();
+  }
+});

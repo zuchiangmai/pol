@@ -56,7 +56,7 @@ import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
 import { EMPTY_MEMORY_MARKDOWN, normalizeMemoryMarkdown } from "./muse-memory.ts";
 import { type AgentChatRequest, type AgentCompleter, agentBilling } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
-import { isPreviewSite, previewCodex } from "./preview-codex.ts";
+import { previewCodex } from "./preview-codex.ts";
 import { recapStillPublic } from "./recap-sources.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
 import { rosterScope } from "./roster.ts";
@@ -1275,7 +1275,7 @@ export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
   const storage: Storage = ctx.records.storage;
   const root = storage.root;
-  const requested = process.env.POL_AGENT_CHECKPOINTS ?? (isPreviewSite(ctx.cities.site()?.trim()) ? "upgrade" : "initialize");
+  const requested = process.env.POL_AGENT_CHECKPOINTS ?? "upgrade";
   const store = new AgentStore(agentDbPath(root), requested === "upgrade" || requested === "initialize" ? requested : "preserve");
   const checkpoints = new LocalDiskCheckpointStore(root);
   const log = ctx.logger(name);

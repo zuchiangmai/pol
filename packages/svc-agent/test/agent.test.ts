@@ -1335,3 +1335,93 @@ test("an unconfigured city can run only the selected coordinator's offline Garde
     h.cleanup();
   }
 });
+
+test("apply upgrades legacy checkpoint stores on non-preview cities by default and honors POL_AGENT_CHECKPOINTS=preserve", async () => {
+  const baseCfg = {
+    base: "https://api.deepseek.com",
+    keyEnv: "POL_TEST_NONE_AI",
+    exeBase: "https://exe.example",
+    exeTokenEnv: "POL_TEST_NONE_EXE",
+  };
+  const runApply = async (envMode?: string): Promise<boolean> => {
+    const dir = mkdtempSync(join(tmpdir(), "pol-agent-ckpt-default-"));
+    const storage = new Storage(dir);
+    const quota = memoryQuota(() => 10_000);
+    new AgentStore(agentDbPath(dir), "preserve").close();
+    if (envMode !== undefined) vi.stubEnv("POL_AGENT_CHECKPOINTS", envMode);
+    else vi.unstubAllEnvs();
+    const root = new Context();
+    new SvcRegistry(root);
+    class TestRecords extends Service {
+      readonly storage = storage;
+      constructor(ctx: Context) {
+        super(ctx, "records");
+      }
+    }
+    class TestCities extends Service {
+      constructor(ctx: Context) {
+        super(ctx, "cities");
+      }
+      city() {
+        return CITY;
+      }
+      site() {
+        return "https://city.example";
+      }
+      state() {
+        return {
+          open: true,
+          closed: false,
+          name: "City",
+          residents: new Set([ALICE]),
+          roles: new Map([[ALICE, new Set(["coordinator"])]]),
+          seatDids: new Map(),
+          invites: new Map(),
+          apps: new Map(),
+          keys: [],
+        };
+      }
+      terms() {
+        return new Map();
+      }
+      async put() {
+        return { stat: "ok" };
+      }
+      async putRecord() {
+        return { stat: "ok" };
+      }
+      async remove() {
+        return { stat: "ok" };
+      }
+    }
+    class TestQuota extends Service {
+      readonly city = {};
+      constructor(ctx: Context) {
+        super(ctx, "quota");
+      }
+      meter(spec: Parameters<typeof quota.register>[0]) {
+        return quota.register(spec).meter;
+      }
+    }
+    new TestRecords(root);
+    new TestCities(root);
+    new TestQuota(root);
+    try {
+      await root.use(PolLoader, { modules: { "@pol/svc-agent": async () => svcAgent } });
+      await root.loader.create({ id: "agent", name: "@pol/svc-agent", config: baseCfg });
+      await root.fiber.dispose();
+      const check = new AgentStore(agentDbPath(dir), "preserve");
+      const upgraded = check.workspaceReferences;
+      check.close();
+      return upgraded;
+    } finally {
+      vi.unstubAllEnvs();
+      await root.fiber.dispose().catch(() => undefined);
+      storage.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  expect(await runApply()).toBe(true);
+  expect(await runApply("preserve")).toBe(false);
+});
