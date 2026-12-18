@@ -143,6 +143,42 @@ test("the exhibition hall pins My Garden in slot #1 (+ when empty, draft when ed
   expect(box.querySelector(".gh-handle")?.textContent).toBe("@eve");
 });
 
+test("featured exhibits stay ordered in the hall without rendering a Featured badge overlay", async () => {
+  const asked: unknown[][] = [];
+  const eve = {
+    owner: "did:zu:eve",
+    handle: "eve",
+    name: "伊芙",
+    bio: "静态作品",
+    kind: "static" as const,
+    at: data.AT - 1000,
+    site: null,
+    uploadSrc: "/.well-known/pol-garden/site/eve/",
+    resident: false,
+    featured: true,
+  };
+  const box = await page(
+    "",
+    {
+      canFeature: true,
+      featuredHandles: ["eve"],
+      exhibits: [eve],
+    },
+    undefined,
+    asked,
+  );
+  expect(box.querySelector(".gh-feat-badge")).toBeNull();
+  const eveCard = box.querySelector('.gh-plaque[href="/@eve"]')?.closest(".gh-card");
+  expect(eveCard).not.toBeNull();
+  expect(eveCard?.querySelector(".gh-vitrine")?.textContent).not.toContain("精选");
+  await click(box, ".gh-curate-btn");
+  expect(sheet().querySelector(".ui-sheet-title")?.textContent).toBe("精选花园排位");
+  expect(sheet().querySelector(".gs-sec-hint")).toBeNull();
+  expect(sheet().textContent).not.toContain("标识");
+  await click(sheet(), ".dr-pub-btn");
+  await vi.waitFor(() => expect(asked).toContainEqual(["setFeatured", ["eve"]]));
+});
+
 test("in a closed city the hall, the editor and the webpage studio show what is there and nothing that publishes; reopened, it is back", async () => {
   const SITE = data.SITE as unknown as Published;
   const open = { did: data.CITY, name: "本城", loaded: true, resident: true, roles: [] };
