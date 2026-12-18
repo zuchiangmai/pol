@@ -1,4 +1,4 @@
-import { type CreatorCredits, personSlug, resolvedCreators } from "@pol/app-kit";
+import { type CreatorCredits, normalizeLegacyCompilerRole, personSlug, resolvedCreators } from "@pol/app-kit";
 import type { InternalRoute } from "@pol/contract/routes";
 import { CreatorEditor, type CreatorEditorProps } from "@pol/ui-kit/creator-editor";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -558,18 +558,20 @@ export function SentModule(props: SentModuleProps): ReactNode {
               </>
             ) : n.creator?.length || n.creditText ? (
               <div className="ps-sent-credits">
-                {resolvedCreators(n.creator, city).map((creator) => {
+                {resolvedCreators(creditsOf(n).creator, city).map((creator) => {
                   const person = people.find((p) => p.did === creator.did);
                   const label =
                     creator.name && !creator.name.startsWith("did:") ? creator.name : (person?.name ?? creator.name ?? creator.did);
+                  const role = normalizeLegacyCompilerRole(creator.roleName);
+                  const text = role ? `${t(role)} · ${label}` : label;
                   const href = creator.did ? `/@${personSlug(creator.did, person?.handle, city.residents).replace(/^@/, "")}` : creator.url;
                   const key = JSON.stringify(creator);
                   return href ? (
                     <a key={key} href={href}>
-                      {label}
+                      {text}
                     </a>
                   ) : (
-                    <span key={key}>{label}</span>
+                    <span key={key}>{text}</span>
                   );
                 })}
                 {n.creditText ? <small>{n.creditText}</small> : null}

@@ -138,6 +138,7 @@ function material(key: string, deck: boolean, author = viewerDid): MaterialItem 
     ref,
     source: "archive",
     kind: deck ? "file" : "text",
+    workKind: deck ? "replay" : "text",
     title: key,
     excerpt: "Talk summary.\n\nDetails.",
     eventRef: event,
@@ -224,7 +225,7 @@ test("legacy pairing requires exactly one deck and one article", () => {
 });
 
 test("photos remain in the archive picker when the speaker is ambiguous", () => {
-  const image: MaterialItem = { ...material("photo", false), kind: "image", cid: "image", mime: "image/jpeg" };
+  const image: MaterialItem = { ...material("photo", false), kind: "image", workKind: "photo", cid: "image", mime: "image/jpeg" };
   const a = { ...material("venue-note-1", false), cid: "cover", mime: "image/jpeg" };
   const b = material("venue-note-2", false);
   expect(archive(a, image).drafts).toMatchObject([{ assetCids: ["cover", "image"] }]);

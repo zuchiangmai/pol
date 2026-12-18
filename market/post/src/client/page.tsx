@@ -2,8 +2,8 @@ import {
   CAMERA_IMAGE_ACCEPT,
   type CreatorCredits,
   type DeckChapter,
-  isDeckMaterial,
   newKey,
+  normalizeLegacyCompilerRole,
   recapSlidesHref,
   ref,
   resolveCityDid,
@@ -64,9 +64,11 @@ import {
   articleParts,
   type ConnectPlatformInput,
   type CreateDeckDraftInput,
+  creditsOf,
   type DeckSlideAttachment,
   type DraftFormat,
   type DraftTarget,
+  hasStructuredChapters,
   INS_THEMES,
   type InsFrame,
   type InsTheme,
@@ -85,6 +87,7 @@ import {
   type PublishOutcome,
   type RecordManualPublishInput,
   type ReplyEntry,
+  resolvedMaterialWorkKind,
   type SetAccountGrantInput,
   type SocialAccount,
   type SocialPlatform,
@@ -223,7 +226,65 @@ export type StudioModule = "write" | "schedule" | "reply" | "sent";
 export type ShelfPane = "sources" | "drafts";
 export type MobilePane = "sources" | "write" | "preview";
 export type ProofTab = "x" | "x-article" | "substack" | "ins" | "bsky" | "threads" | "farcaster" | "fb";
-export type SourceCategory = "all" | "deck" | "video" | "audio" | "image" | "text";
+export type SourceCategory = "all" | "replay" | "recap" | "article" | "audio" | "image" | "video" | "text" | "deck";
+
+export function materialKindBadgeLabel(
+  item: MaterialItem,
+  t: (k: string, v?: Readonly<Record<string, string | number>>) => string,
+): string {
+  const wk = resolvedMaterialWorkKind(item);
+  if (wk === "replay") return t("Replay");
+  if (wk === "recap") return t("Recap");
+  if (wk === "article") return t("Article");
+  if (wk === "transcript") return t("Transcript");
+  if (wk === "video") return t("Video");
+  if (wk === "audio") return t("Audio");
+  if (wk === "photo") return t("Photo");
+  if (wk === "link") return t("Link");
+  if (wk === "file") return t("Files");
+  return t("Text");
+}
+
+export function shortDraftKindLabel(
+  draft: Pick<PostDraft, "segments">,
+  t: (k: string, v?: Readonly<Record<string, string | number>>) => string,
+): string {
+  return draft.segments.length > 1 ? t("Thread") : t("Post");
+}
+
+export function recapEditionLabel(draft: PostDraft, t: (k: string, v?: Readonly<Record<string, string | number>>) => string): string {
+  const info = recapEdition(draft);
+  if (info.lang) {
+    const langLabel = info.lang === "zh-Hans" || info.lang === "zh" ? "中文" : info.lang === "en" ? "English" : info.lang;
+    return `${t("Recap")} · ${langLabel}`;
+  }
+  if (info.edition === "story") return t("Recap");
+  if (draft.transcriptSlides) return t("Replay");
+  if (info.edition === "manuscript") return t("Transcript");
+  return t("Recap");
+}
+
+export function draftBadgeLabel(draft: PostDraft, t: (k: string, v?: Readonly<Record<string, string | number>>) => string): string {
+  const info = recapEdition(draft);
+  if (info.edition || info.lang) return recapEditionLabel(draft, t);
+  return draft.format === "article" ? t("Article") : shortDraftKindLabel(draft, t);
+}
+
+export function formatCreatorSummary(
+  value: CreatorCredits,
+  t: (k: string, v?: Readonly<Record<string, string | number>>) => string,
+): string {
+  const normalized = creditsOf(value);
+  const parts: string[] = [];
+  for (const person of normalized.creator ?? []) {
+    const name = (person.name && !person.name.startsWith("did:") ? person.name : (person.did ?? "")).trim();
+    if (!name) continue;
+    const role = normalizeLegacyCompilerRole(person.roleName);
+    parts.push(role ? `${t(role)}: ${name}` : name);
+  }
+  if (normalized.creditText?.trim()) parts.push(normalized.creditText.trim());
+  return parts.join(" · ");
+}
 
 export interface PostUiState {
   module: StudioModule;
@@ -595,15 +656,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         ? [activeDraft, peer]
         : [peer, activeDraft]
       : undefined;
-  const editionName = (draft: PostDraft) => {
-    const info = recapEdition(draft);
-    if (info.lang) {
-      if (info.lang === "zh-Hans" || info.lang === "zh") return "中文";
-      if (info.lang === "en") return "English";
-      return info.lang;
-    }
-    return info.edition === "story" ? t("Edited Article") : draft.transcriptSlides ? t("Slides + Transcript") : t("Edited Transcript");
-  };
+  const editionName = (draft: PostDraft) => recapEditionLabel(draft, t);
   const deck =
     activeDraft?.transcriptSlides && recap?.edition === "manuscript"
       ? activeDraft.blocks?.find((b) => b.kind === "image" && b.slide && b.media?.fromRef)?.media?.fromRef
@@ -771,13 +824,25 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const filteredMaterials = useMemo(() => {
     const base = sourcePool === "private" ? privateMaterials : archiveMaterials;
+    const standaloneRecapDeckRefs = new Set<string>();
+    for (const item of base) {
+      if (!item.id.startsWith("arc:deck:") && item.article?.deckRef) {
+        standaloneRecapDeckRefs.add(item.article.deckRef);
+      }
+    }
     const q = query.trim().toLowerCase();
     return base.filter((m) => {
-      if (sourceCat === "deck" && !isDeckMaterial(m)) return false;
+      if (m.id.startsWith("arc:deck:") && m.article?.deckRef && standaloneRecapDeckRefs.has(m.article.deckRef)) {
+        return false;
+      }
+      const wk = resolvedMaterialWorkKind(m);
+      if ((sourceCat === "replay" || sourceCat === "deck") && wk !== "replay") return false;
+      if (sourceCat === "recap" && wk !== "recap") return false;
+      if (sourceCat === "article" && wk !== "article") return false;
       if (sourceCat === "video" && m.kind !== "video") return false;
       if (sourceCat === "audio" && m.kind !== "audio") return false;
       if (sourceCat === "image" && m.kind !== "image") return false;
-      if (sourceCat === "text" && (isDeckMaterial(m) || (m.kind !== "text" && m.kind !== "link" && m.kind !== "file"))) return false;
+      if (sourceCat === "text" && wk !== "text" && wk !== "transcript" && wk !== "link" && wk !== "file") return false;
       if (eventFilter && m.eventRef !== eventFilter && m.channelRef !== eventFilter) return false;
       if (topicFilter && !(m.topicRefs?.includes(topicFilter) || m.channelRef === topicFilter)) return false;
       if (!q) return true;
@@ -954,7 +1019,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       let seq = 1;
       for (const item of items) {
         const cid = item.cid ?? item.fileCid;
-        if (!isDeckMaterial(item) && (item.kind === "image" || item.kind === "video") && cid) {
+        if (!hasStructuredChapters(item) && (item.kind === "image" || item.kind === "video") && cid) {
           blocks.push({
             id: newKey(now + seq++, "bi"),
             kind: "image",
@@ -1061,8 +1126,9 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const handleQuickAddMaterial = async (item: MaterialItem): Promise<void> => {
     if (item.publication) return handleBatchSplitMaterials([item]);
-    if (isDeckMaterial(item)) {
+    if (hasStructuredChapters(item)) {
       if (createDraftFromDeck) {
+        const wk = resolvedMaterialWorkKind(item);
         const targets = scopeTargets(scope, views, snap.platforms);
         const extracted = await extractDeckAssetsForDraft({
           item,
@@ -1081,7 +1147,9 @@ export function PostPage(props: PostPageProps): ReactNode {
         uiActions.setSelectedId(id);
         uiActions.setProofTab("x-article");
         setArticleDistributeOpen(true);
-        toast(t("Converted Illustrated Deck to Article."));
+        toast(
+          wk === "recap" ? t("Opened Recap draft.") : wk === "article" ? t("Opened Article draft.") : t("Converted Replay to Article."),
+        );
         return;
       }
       setLoupeItem(item);
@@ -1141,7 +1209,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       uiActions.setSelectedId(id);
       uiActions.setProofTab(input.format === "article" ? "x-article" : "x");
       if (input.format === "article") setArticleDistributeOpen(true);
-      toast(input.format === "article" ? t("Converted Illustrated Deck to Article.") : t("Distilled Illustrated Deck to Thread."));
+      toast(input.format === "article" ? t("Converted Replay to Article.") : t("Distilled into Thread"));
       return;
     }
     if (!activeDraft) return;
@@ -1175,7 +1243,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           segments: articleToThreadSegments({ ...art, segments: [] }, now + 50),
           from: [...new Set([...(activeDraft.from ?? []), input.item.ref])],
         },
-        t("Converted Illustrated Deck to Article."),
+        t("Converted Replay to Article."),
       );
       uiActions.setProofTab("x-article");
       setArticleDistributeOpen(true);
@@ -1195,7 +1263,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           segments: segs,
           from: [...new Set([...(activeDraft.from ?? []), input.item.ref])],
         },
-        t("Distilled Illustrated Deck to Thread."),
+        t("Distilled into Thread"),
       );
       uiActions.setProofTab("x");
     }
@@ -2047,7 +2115,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                             className="ps-search-input"
                             value={query}
                             onChange={(e) => uiActions.setQuery(e.target.value)}
-                            placeholder={t("Search decks, videos, quotes…")}
+                            placeholder={t("Search replays, recaps, quotes…")}
                           />
                           {query ? (
                             <button
@@ -2204,11 +2272,13 @@ export function PostPage(props: PostPageProps): ReactNode {
                         {(
                           [
                             ["all", t("All")],
-                            ["deck", t("Decks")],
-                            ["text", t("Notes")],
+                            ["replay", t("Replays")],
+                            ["recap", t("Recaps")],
+                            ["article", t("Articles")],
                             ["audio", t("Audio")],
                             ["image", t("Photos")],
-                            ["video", t("Video")],
+                            ["video", t("Videos")],
+                            ["text", t("Text")],
                           ] as const
                         ).map(([cat, label]) => (
                           <button
@@ -2319,8 +2389,6 @@ export function PostPage(props: PostPageProps): ReactNode {
                     )
                   ) : (
                     (threadPinnedOnly ? unscheduledDrafts.filter((d) => d.pinned) : unscheduledDrafts).map((d) => {
-                      const recapInfo = recapEdition(d);
-                      const edition = recapInfo.edition || recapInfo.lang;
                       const summary =
                         d.format === "article"
                           ? d.title || d.lead || t("Untitled Article")
@@ -2333,9 +2401,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                             onClick={() => uiActions.setSelectedId(d.id)}
                           >
                             <div className="ps-row-meta">
-                              <span className="ps-kind-tag">
-                                {edition ? editionName(d) : d.format === "article" ? t("Article") : t("Thread")}
-                              </span>
+                              <span className="ps-kind-tag">{draftBadgeLabel(d, t)}</span>
                               {d.pinned ? <span>★</span> : null}
                               {d.tag ? <span className="ps-tag-used">#{d.tag}</span> : null}
                             </div>
@@ -2577,7 +2643,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                   <div className="ps-draft-credit-bar">
                     <CreatorEditor
                       key={activeDraft.id}
-                      value={activeDraft}
+                      value={creditsOf(activeDraft)}
                       people={people}
                       disabled={closed || busy}
                       onChange={(credits) => {
@@ -2662,7 +2728,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                             className={`ps-mode-pill${!isArticle ? " on" : ""}`}
                             onClick={() => switchFormat("short")}
                           >
-                            {t("Thread")}
+                            {shortDraftKindLabel(activeDraft, t)}
                           </button>
                           <button
                             type="button"
@@ -3557,9 +3623,10 @@ function MaterialShelfCard(props: {
   readonly onQuickAdd: () => void;
 }): ReactNode {
   const { item, used, batchMode = false, selected = false, t, useFile, onRememberUrl, onOpenLoupe, onQuickAdd } = props;
-  const isDeck = isDeckMaterial(item);
-  const previewCid = item.posterCid ?? item.cid ?? "";
-  const previewMime = item.posterMime ?? item.mime ?? "image/jpeg";
+  const isStructured = hasStructuredChapters(item);
+  const pages = item.deck?.pages ?? item.article?.pages ?? 0;
+  const previewCid = item.posterCid ?? item.cid ?? item.article?.cover?.cid ?? "";
+  const previewMime = item.posterMime ?? item.mime ?? item.article?.cover?.type ?? "image/jpeg";
   const previewUrl = useFile(previewCid, previewMime);
 
   useEffect(() => {
@@ -3569,24 +3636,15 @@ function MaterialShelfCard(props: {
   const rawDurMs = item.kind === "video" ? item.durationMs : item.tapeDurationMs;
   const durationText = rawDurMs && rawDurMs > 0 ? formatShelfDuration(rawDurMs) : "";
   const displayTitle = cleanShelfTitle(item);
+  const creditLine = formatCreatorSummary(item, t);
   const quoteSnippet = item.inlineQuotes?.[0]?.text?.trim() ?? "";
   const snippet = quoteSnippet || (item.excerpt && item.excerpt.trim() !== item.title.trim() ? item.excerpt.trim() : "");
-  const isCompactMedia = !isDeck && (item.kind === "image" || item.kind === "video") && Boolean(previewUrl);
+  const isCompactMedia = !isStructured && (item.kind === "image" || item.kind === "video") && Boolean(previewUrl);
 
   const metaRow = (
     <div className="ps-row-meta">
-      <span className={`ps-kind-tag${isDeck ? " deck" : ""}`}>
-        {isDeck
-          ? t("Deck")
-          : item.kind === "video"
-            ? t("Video")
-            : item.kind === "audio"
-              ? t("Audio")
-              : item.kind === "image"
-                ? t("Photo")
-                : t("Note")}
-      </span>
-      {isDeck && item.deck ? <span>{t("{n} slides", { n: item.deck.pages })}</span> : null}
+      <span className={`ps-kind-tag${isStructured ? " deck" : ""}`}>{materialKindBadgeLabel(item, t)}</span>
+      {isStructured && pages > 0 ? <span>{t("{n} slides", { n: pages })}</span> : null}
       {durationText ? <span style={{ fontFamily: "var(--ps-mono)" }}>{durationText}</span> : null}
       {used ? <span className="ps-tag-used">{t("Used")}</span> : null}
     </div>
@@ -3603,6 +3661,7 @@ function MaterialShelfCard(props: {
             <div style={{ minWidth: 0 }}>
               {metaRow}
               {displayTitle ? <div className="ps-row-title">{displayTitle}</div> : null}
+              {creditLine ? <div className="ps-row-snippet">{creditLine}</div> : null}
               {snippet && snippet !== displayTitle ? <div className="ps-row-snippet">{snippet.slice(0, 100)}</div> : null}
             </div>
           </div>
@@ -3610,8 +3669,9 @@ function MaterialShelfCard(props: {
           <>
             {metaRow}
             {displayTitle ? <div className="ps-row-title">{displayTitle}</div> : null}
+            {creditLine ? <div className="ps-row-snippet">{creditLine}</div> : null}
             {snippet && snippet !== displayTitle ? <div className="ps-row-snippet">{snippet.slice(0, 120)}</div> : null}
-            {previewUrl && isDeck ? (
+            {previewUrl && isStructured ? (
               <div className="ps-media-169">
                 <img src={previewUrl} alt={displayTitle} />
                 {durationText ? <span className="ps-time-pill">{durationText}</span> : null}
@@ -3624,8 +3684,8 @@ function MaterialShelfCard(props: {
       <button
         type="button"
         className="ps-hover-add"
-        title={batchMode ? t("Select") : isDeck || item.publication ? t("To Article") : t("Insert")}
-        aria-label={batchMode ? t("Select") : isDeck || item.publication ? t("To Article") : t("Insert")}
+        title={batchMode ? t("Select") : isStructured || item.publication ? t("To Article") : t("Insert")}
+        aria-label={batchMode ? t("Select") : isStructured || item.publication ? t("To Article") : t("Insert")}
         onClick={onQuickAdd}
       >
         {batchMode && selected ? <Check size={13.5} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
@@ -4103,7 +4163,10 @@ function FeedLiveProof(props: {
   const xTexts = platform === "x" && draft.format !== "article" ? buildXSegmentTexts(draft.segments, draft.xNumbered) : undefined;
 
   return (
-    <div className={`ps-x-feed${platform === "fb" ? " ps-fb-preview" : ""}`}>
+    <div className={`ps-x-feed${platform === "fb" ? " ps-fb-preview" : ""}`} data-preview-kind={segs.length > 1 ? "thread" : "post"}>
+      <div className="ps-row-meta" style={{ marginBottom: 8 }}>
+        <span className="ps-kind-tag">{segs.length > 1 ? t("Thread") : t("Post")}</span>
+      </div>
       {segs.map((seg, sIdx) => {
         const postText = xTexts?.[sIdx] ?? seg.text;
         const copyKey = `x-seg-${sIdx}`;

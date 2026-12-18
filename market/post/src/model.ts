@@ -1,4 +1,14 @@
-import type { ArchiveMaterialItem, CreatorCredits, DeckChapter, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
+import {
+  type ArchiveMaterialItem,
+  type CreatorCredits,
+  type DeckChapter,
+  type MaterialChannel,
+  type MaterialWorkKind,
+  materialWorkKind,
+  normalizeLegacyCompilerRole,
+  type Source,
+  type TapeQuote,
+} from "@pol/app-kit";
 import type { ResolvedSocialEntity, SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
 import type { PostCommands } from "./commands.ts";
 
@@ -157,8 +167,22 @@ export interface PostRelations extends CreatorCredits {
   readonly from?: readonly string[];
 }
 
+export type BridgeWorkKind = "replay" | "recap" | "article" | "transcript" | "text";
+
+export function resolvedMaterialWorkKind(item: MaterialItem): MaterialWorkKind {
+  return materialWorkKind(item);
+}
+
+export function hasStructuredChapters(item: MaterialItem): boolean {
+  return item.deck !== undefined || item.article !== undefined;
+}
+
 export function creditsOf({ creator, creditText }: CreatorCredits): CreatorCredits {
-  return { ...(creator ? { creator } : {}), ...(creditText ? { creditText } : {}) };
+  const normalized = creator?.map((person) => {
+    const role = normalizeLegacyCompilerRole(person.roleName);
+    return role === person.roleName || role === undefined ? person : { ...person, roleName: role };
+  });
+  return { ...(normalized ? { creator: normalized } : {}), ...(creditText ? { creditText } : {}) };
 }
 
 export function relationsOf(value: PostRelations): PostRelations {

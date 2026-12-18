@@ -10,7 +10,9 @@ import {
 } from "./model.ts";
 
 export type ArticleSource = PostRelations &
-  Pick<PostDraft, "id" | "format" | "title" | "lead" | "segments" | "blocks" | "updatedAt" | "lang" | "transcriptSlides">;
+  Pick<PostDraft, "id" | "format" | "title" | "lead" | "segments" | "blocks" | "updatedAt" | "lang" | "transcriptSlides"> & {
+    readonly workKind?: "recap" | "article";
+  };
 
 export function archivedPublication(item: MaterialItem): ArticleSource | undefined {
   const publication = item.publication;
@@ -54,6 +56,7 @@ export function archivedPublication(item: MaterialItem): ArticleSource | undefin
   return {
     ...creditsOf(item),
     id: item.ref,
+    workKind: event ? "recap" : "article",
     format: "article",
     title: item.title,
     lead: publication.lead ?? "",

@@ -1,19 +1,21 @@
 import { buildDeckChapters, type DeckChapter, formatMaterialClock, isDeckMaterial } from "@pol/app-kit";
 import { type OpenedDeckSlides, openDeckSlides } from "@pol/ui-kit/deck-slides";
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type {
-  DeckSlideAttachment,
-  DraftFormat,
-  InsTheme,
-  MaterialItem,
-  MediaAttachment,
-  MediaOrigin,
-  PostDeckChapter,
-  TapeQuote,
+import {
+  type DeckSlideAttachment,
+  type DraftFormat,
+  hasStructuredChapters,
+  type InsTheme,
+  type MaterialItem,
+  type MediaAttachment,
+  type MediaOrigin,
+  type PostDeckChapter,
+  type TapeQuote,
 } from "../model.ts";
 import { formatVideoDuration } from "../video.ts";
 import { extractDeckAssetsForDraft } from "./deck-slides.ts";
 import { useManuscript } from "./manuscript.tsx";
+import { formatCreatorSummary, materialKindBadgeLabel } from "./page.tsx";
 
 export type PostTranslate = (key: string, values?: Readonly<Record<string, string | number>>) => string;
 
@@ -95,12 +97,13 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
   const maskRef = useRef<HTMLDivElement>(null);
   const deckCanvasRef = useRef<HTMLCanvasElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const isDeck = isDeckMaterial(item);
+  const isStructured = hasStructuredChapters(item);
+  const hasSlides = isDeckMaterial(item) || Boolean(item.article?.slides) || (item.article?.pages ?? 0) > 0;
 
   const [slidePage, setSlidePage] = useState(1);
   const { preferredLang, selector } = useManuscript(item, t);
   const [chapters, setChapters] = useState<readonly PostDeckChapter[]>([]);
-  const textRef = isDeck ? (chapters[0]?.articleRef ?? item.ref) : item.ref;
+  const textRef = isStructured ? (chapters[0]?.articleRef ?? item.ref) : item.ref;
   const [loadingDeck, setLoadingDeck] = useState(false);
   const [converting, setConverting] = useState(false);
   const [openedDeck, setOpenedDeck] = useState<OpenedDeckSlides | undefined>(undefined);
@@ -117,8 +120,8 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
     [item.deck?.files],
   );
   const activeSlideImage = deckImageFiles[slidePage - 1];
-  const coverCid = activeSlideImage?.cid ?? item.posterCid ?? item.cid ?? "";
-  const coverMime = activeSlideImage?.type ?? item.posterMime ?? item.mime ?? "image/jpeg";
+  const coverCid = activeSlideImage?.cid ?? item.posterCid ?? item.cid ?? item.article?.cover?.cid ?? "";
+  const coverMime = activeSlideImage?.type ?? item.posterMime ?? item.mime ?? item.article?.cover?.type ?? "image/jpeg";
   const coverUrl = useFile(coverCid, coverMime);
   const primaryMediaCid = item.fileCid ?? item.cid ?? "";
   const primaryMediaMime = item.fileMime ?? item.mime ?? "application/octet-stream";
@@ -159,7 +162,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
 
   useEffect(() => {
     const activeItemId = item.id;
-    if (!isDeck || !activeItemId) {
+    if (!isStructured || !activeItemId) {
       setOpenedDeck(undefined);
       setChapters([]);
       setLoadingDeck(false);
@@ -175,7 +178,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
       buildDeckChapters({
         title: currentItem.title,
         ...(currentItem.excerpt ? { about: currentItem.excerpt } : {}),
-        pages: slides?.count ?? currentItem.deck?.pages ?? Math.max(1, currentItem.deck?.files.length ?? 1),
+        pages: slides?.count ?? currentItem.deck?.pages ?? currentItem.article?.pages ?? Math.max(1, currentItem.deck?.files.length ?? 1),
         ...(currentItem.deck?.flips ? { flips: currentItem.deck.flips } : {}),
         ...(currentItem.deck?.flipEnd !== undefined ? { flipEnd: currentItem.deck.flipEnd } : {}),
         ...(slides && slides.slideTexts.size > 0 ? { slideTexts: slides.slideTexts } : {}),
@@ -194,7 +197,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
         if (!cancelled) setLoadingDeck(false);
       }
 
-      const firstFile = currentItem.deck?.files?.[0];
+      const firstFile = currentItem.deck?.files?.[0] ?? currentItem.article?.slides;
       if (!firstFile || firstFile.type.toLowerCase().startsWith("image/") || !readMaterialFileRef.current) {
         return;
       }
@@ -218,14 +221,14 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
       cancelled = true;
       activeSlides?.close();
     };
-  }, [isDeck, item.id, preferredLang]);
+  }, [isStructured, item.id, preferredLang]);
 
-  const totalPages = Math.max(1, openedDeck?.count ?? item.deck?.pages ?? Math.max(1, deckImageFiles.length));
+  const totalPages = Math.max(1, openedDeck?.count ?? item.deck?.pages ?? item.article?.pages ?? Math.max(1, deckImageFiles.length));
 
   useEffect(() => {
-    if (!isDeck || !openedDeck || !deckCanvasRef.current) return;
+    if (!hasSlides || !openedDeck || !deckCanvasRef.current) return;
     void openedDeck.drawToCanvas(slidePage, deckCanvasRef.current, 960).catch(() => {});
-  }, [isDeck, openedDeck, slidePage]);
+  }, [hasSlides, openedDeck, slidePage]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     if (e.key === "Escape") {
@@ -233,7 +236,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
       onClose();
       return;
     }
-    if (isDeck) {
+    if (hasSlides) {
       if (e.key === "ArrowLeft") setSlidePage((p) => Math.max(1, p - 1));
       if (e.key === "ArrowRight") setSlidePage((p) => Math.min(totalPages, p + 1));
     }
@@ -426,21 +429,18 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
         </div>
       ) : null}
 
-      <div className={`ps-loupe-box${item.kind === "text" || item.kind === "link" || item.kind === "audio" ? " medium" : ""}`}>
+      <div
+        className={`ps-loupe-box${!hasSlides && (item.kind === "text" || item.kind === "link" || item.kind === "audio") ? " medium" : ""}`}
+      >
         <div className="ps-loupe-head">
           <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-            <span className={`ps-kind-tag${isDeck ? " deck" : ""}`}>
-              {isDeck
-                ? t("Deck")
-                : item.kind === "video"
-                  ? t("Video")
-                  : item.kind === "audio"
-                    ? t("Audio")
-                    : item.kind === "image"
-                      ? t("Photo")
-                      : t("Note")}
-            </span>
+            <span className={`ps-kind-tag${isStructured ? " deck" : ""}`}>{materialKindBadgeLabel(item, t)}</span>
             <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</strong>
+            {formatCreatorSummary(item, t) ? (
+              <span style={{ fontSize: 12, color: "var(--ps-ink-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {formatCreatorSummary(item, t)}
+              </span>
+            ) : null}
             {clippedCount > 0 ? <span className="ps-tag-used">{t("Clipped {n}", { n: clippedCount })}</span> : null}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -463,7 +463,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
         </div>
 
         <div className="ps-loupe-scroll">
-          {isDeck ? (
+          {isStructured && hasSlides ? (
             <div className="ps-loupe-split">
               <div className="ps-loupe-stage">
                 <div className="ps-loupe-frame">
@@ -593,6 +593,72 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
                   })
                 )}
               </div>
+            </div>
+          ) : isStructured ? (
+            <div className="ps-loupe-reader">
+              {selector}
+              <h2 style={{ fontFamily: "var(--ps-serif)", margin: "0 0 12px", fontSize: 22 }}>{item.title}</h2>
+              {loadingDeck ? (
+                <p style={{ fontSize: 13 }}>{t("Loading chapters…")}</p>
+              ) : (
+                chapters.map((ch) => {
+                  const firstP = (ch.paragraphs[0] ?? "").trim().toLowerCase();
+                  const cleanH = ch.heading.trim();
+                  const showHeading =
+                    cleanH.length > 0 &&
+                    cleanH.toLowerCase() !== item.title.trim().toLowerCase() &&
+                    !/^slide\s+\d+$/i.test(cleanH) &&
+                    !firstP.startsWith(cleanH.toLowerCase());
+                  return (
+                    <div key={`${ch.index}-${ch.slide}`} className="ps-chapter-blk">
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
+                        {showHeading ? <div style={{ fontWeight: 650, fontSize: 14.5 }}>{cleanH}</div> : <span />}
+                        <div style={{ display: "flex", gap: 4 }}>
+                          {onInsertQuote ? (
+                            <button
+                              type="button"
+                              className="ps-mat-btn"
+                              onClick={() =>
+                                clipQuote(
+                                  ch.quote || [...(showHeading ? [cleanH] : []), ...ch.paragraphs].filter(Boolean).join("\n\n"),
+                                  item.title,
+                                )
+                              }
+                            >
+                              {t("Quote")}
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="ps-mat-btn"
+                            onClick={() => clipText([...(showHeading ? [cleanH] : []), ...ch.paragraphs].filter(Boolean).join("\n\n"))}
+                          >
+                            + {t("Clip")}
+                          </button>
+                        </div>
+                      </div>
+                      {keyedStrings(ch.paragraphs).map((entry) => (
+                        <p key={entry.key} style={{ margin: "0 0 8px", fontSize: 13.5, lineHeight: 1.62 }}>
+                          {entry.text}
+                        </p>
+                      ))}
+                      {ch.quote ? (
+                        <blockquote
+                          style={{
+                            margin: "6px 0 0",
+                            paddingLeft: 10,
+                            borderLeft: "2px solid var(--ps-accent)",
+                            fontSize: 13,
+                            color: "var(--ps-ink-2)",
+                          }}
+                        >
+                          {ch.quote}
+                        </blockquote>
+                      ) : null}
+                    </div>
+                  );
+                })
+              )}
             </div>
           ) : item.kind === "video" ? (
             <div className="ps-loupe-split">
@@ -775,7 +841,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
             {item.eventTitle ?? item.channelTitle ?? t("Click outside or press Esc to return")}
           </span>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            {isDeck ? (
+            {isStructured ? (
               <>
                 <button
                   type="button"
@@ -800,6 +866,72 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
               >
                 {t("To Article")}
               </button>
+            ) : isStructured ? (
+              <div className="ps-loupe-reader">
+                {selector}
+                <h2 style={{ fontFamily: "var(--ps-serif)", margin: "0 0 12px", fontSize: 22 }}>{item.title}</h2>
+                {loadingDeck ? (
+                  <p style={{ fontSize: 13 }}>{t("Loading chapters…")}</p>
+                ) : (
+                  chapters.map((ch) => {
+                    const firstP = (ch.paragraphs[0] ?? "").trim().toLowerCase();
+                    const cleanH = ch.heading.trim();
+                    const showHeading =
+                      cleanH.length > 0 &&
+                      cleanH.toLowerCase() !== item.title.trim().toLowerCase() &&
+                      !/^slide\s+\d+$/i.test(cleanH) &&
+                      !firstP.startsWith(cleanH.toLowerCase());
+                    return (
+                      <div key={`${ch.index}-${ch.slide}`} className="ps-chapter-blk">
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
+                          {showHeading ? <div style={{ fontWeight: 650, fontSize: 14.5 }}>{cleanH}</div> : <span />}
+                          <div style={{ display: "flex", gap: 4 }}>
+                            {onInsertQuote ? (
+                              <button
+                                type="button"
+                                className="ps-mat-btn"
+                                onClick={() =>
+                                  clipQuote(
+                                    ch.quote || [...(showHeading ? [cleanH] : []), ...ch.paragraphs].filter(Boolean).join("\n\n"),
+                                    item.title,
+                                  )
+                                }
+                              >
+                                {t("Quote")}
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              className="ps-mat-btn"
+                              onClick={() => clipText([...(showHeading ? [cleanH] : []), ...ch.paragraphs].filter(Boolean).join("\n\n"))}
+                            >
+                              + {t("Clip")}
+                            </button>
+                          </div>
+                        </div>
+                        {keyedStrings(ch.paragraphs).map((entry) => (
+                          <p key={entry.key} style={{ margin: "0 0 8px", fontSize: 13.5, lineHeight: 1.62 }}>
+                            {entry.text}
+                          </p>
+                        ))}
+                        {ch.quote ? (
+                          <blockquote
+                            style={{
+                              margin: "6px 0 0",
+                              paddingLeft: 10,
+                              borderLeft: "2px solid var(--ps-accent)",
+                              fontSize: 13,
+                              color: "var(--ps-ink-2)",
+                            }}
+                          >
+                            {ch.quote}
+                          </blockquote>
+                        ) : null}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             ) : item.kind === "video" ? (
               <button type="button" className="ps-primary-cta" onClick={() => void handleCaptureVideoCover()}>
                 {t("Insert Video")}

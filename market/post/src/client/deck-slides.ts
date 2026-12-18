@@ -23,7 +23,7 @@ export async function extractDeckAssetsForDraft(input: {
   const { item, format, preloadedChapters, loadDeckChapters, readMaterialFile, saveMedia } = input;
   let activeSlides = input.openedDeck;
   let ownsSlides = false;
-  const deckFiles = item.deck?.files ?? [];
+  const deckFiles = item.deck?.files ?? (item.article?.slides ? [item.article.slides] : []);
   const firstFile = deckFiles[0];
 
   try {
@@ -35,7 +35,7 @@ export async function extractDeckAssetsForDraft(input: {
       }
     }
 
-    const totalPages = Math.max(1, activeSlides?.count ?? item.deck?.pages ?? Math.max(1, deckFiles.length));
+    const totalPages = Math.max(1, activeSlides?.count ?? item.deck?.pages ?? item.article?.pages ?? Math.max(1, deckFiles.length));
     let chapters = preloadedChapters ?? [];
     if (chapters.length === 0 && loadDeckChapters) {
       chapters = await loadDeckChapters(item.id).catch(() => []);

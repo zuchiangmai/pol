@@ -67,6 +67,7 @@ import {
   type DraftTarget,
   type EventDraftInput,
   type ExternalReceipt,
+  hasStructuredChapters,
   isVideoMime,
   type MaterialItem,
   type MaterialPrefs,
@@ -1360,24 +1361,33 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     itemId: string,
     preferredLang?: string,
     slideTexts?: ReadonlyMap<number, string>,
-  ): Promise<{ readonly item: MaterialItem | undefined; readonly chapters: readonly DeckChapter[]; readonly articleRef?: string }> => {
+  ): Promise<{
+    readonly item: MaterialItem | undefined;
+    readonly chapters: readonly DeckChapter[];
+    readonly article?: DeckArticleContent;
+    readonly chosenCredits?: { readonly creator?: MaterialItem["creator"]; readonly creditText?: string };
+    readonly articleRef?: string;
+  }> => {
     const resolved = materialsSlice.getSnapshot().resolve(ctx.city.now(), sharedCalendar?.getSnapshot());
     const pool = [...resolved.archiveMaterials, ...resolved.ownPrivateMaterials];
     const item = pool.find((m) => m.id === itemId || m.ref === itemId);
     if (!item) return { item: undefined, chapters: [] };
     const take = resolved.takesByItemId.get(item.id);
+    const articleList = item.article?.articles ?? item.deck?.articles ?? [];
     let article: DeckArticleContent | undefined;
     let articleRef: string | undefined;
-    if (item.deck && item.deck.articles.length > 0) {
+    let chosenCredits: { readonly creator?: MaterialItem["creator"]; readonly creditText?: string } | undefined;
+    if (articleList.length > 0) {
       const want = preferredLang?.trim() ?? "";
       const chosen =
-        item.deck.articles.find((a) => a.lang === want) ??
-        (want ? item.deck.articles.find((a) => a.lang.split("-")[0] === want.split("-")[0]) : undefined) ??
-        item.deck.articles.find((a) => a.lang === "") ??
-        item.deck.articles[0];
+        articleList.find((a) => a.lang === want) ??
+        (want ? articleList.find((a) => a.lang.split("-")[0] === want.split("-")[0]) : undefined) ??
+        articleList.find((a) => a.lang === "") ??
+        articleList[0];
       if (chosen) {
         const bytes = await ctx.files.read(chosen.cid).catch(() => undefined);
         if (bytes) article = readDeckArticle(bytes);
+        if (chosen.creator || chosen.creditText) chosenCredits = creditsOf(chosen);
         if (article && chosen.by && chosen.key) articleRef = ref(chosen.by, chosen.key);
       }
     }
@@ -1387,9 +1397,9 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       if (bytes) transcript = readTranscript(bytes);
     }
     const chapters = buildDeckChapters({
-      title: item.title,
-      ...(item.excerpt ? { about: item.excerpt } : {}),
-      pages: item.deck?.pages ?? 1,
+      title: article?.title || item.title,
+      ...(article?.lead ? { about: article.lead } : item.excerpt ? { about: item.excerpt } : {}),
+      pages: item.deck?.pages ?? item.article?.pages ?? 1,
       ...(article ? { article } : {}),
       ...(item.deck?.flips ? { flips: item.deck.flips } : {}),
       ...(item.deck?.flipEnd !== undefined ? { flipEnd: item.deck.flipEnd } : {}),
@@ -1397,7 +1407,13 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       ...(transcript ? { transcript } : {}),
       ...(slideTexts ? { slideTexts } : {}),
     });
-    return { item, chapters, ...(articleRef ? { articleRef } : {}) };
+    return {
+      item,
+      chapters,
+      ...(article ? { article } : {}),
+      ...(chosenCredits ? { chosenCredits } : {}),
+      ...(articleRef ? { articleRef } : {}),
+    };
   };
 
   const segmentsFrom = async (matched: readonly MaterialItem[], now: number) => {
@@ -1406,13 +1422,15 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     for (let i = 0; i < matched.length; i++) {
       const item = matched[i];
       if (!item) continue;
-      if (isDeckMaterial(item)) {
+      if (hasStructuredChapters(item)) {
         const { chapters, articleRef } = await readDeckChaptersInternal(item.id);
         if (articleRef) sources.add(articleRef);
-        const coverMedia: MediaAttachment | undefined = item.cid
+        const coverCid = item.article?.cover?.cid ?? item.posterCid ?? item.cid;
+        const coverMime = item.article?.cover?.type ?? item.posterMime ?? item.mime ?? "image/jpeg";
+        const coverMedia: MediaAttachment | undefined = coverCid
           ? {
-              cid: item.cid,
-              mime: item.mime ?? "image/jpeg",
+              cid: coverCid,
+              mime: coverMime,
               alt: item.title,
               origin: item.source === "private" ? "pod" : "archive",
               fromRef: item.ref,
@@ -2840,15 +2858,18 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
           }
         }
       }
-      const { item, chapters, articleRef } = await readDeckChaptersInternal(
-        input.itemId,
-        input.preferredLang,
-        slideTextsMap.size > 0 ? slideTextsMap : undefined,
-      );
+      const {
+        item,
+        chapters,
+        article: hydratedArticle,
+        chosenCredits,
+        articleRef,
+      } = await readDeckChaptersInternal(input.itemId, input.preferredLang, slideTextsMap.size > 0 ? slideTextsMap : undefined);
       if (!item) throw refusal("Couldn’t find this material item.");
       const now = ctx.clock.now();
       const event = materialEvent(item);
-      const from = articleRef ? [item.ref, articleRef] : [item.ref];
+      const from = [...new Set([item.ref, ...(item.article?.deckRef ? [item.article.deckRef] : []), ...(articleRef ? [articleRef] : [])])];
+      const credits = creditsOf(chosenCredits ?? item);
       const slidesByPage = new Map<number, MediaAttachment>();
       for (const sl of input.slides ?? []) {
         if (sl.page > 0 && sl.media.cid) {
@@ -2859,11 +2880,13 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
           });
         }
       }
-      const coverMedia: MediaAttachment | undefined = item.cid
+      const coverCid = item.article?.cover?.cid ?? item.posterCid ?? item.cid;
+      const coverMime = item.article?.cover?.type ?? item.posterMime ?? item.mime ?? "image/jpeg";
+      const coverMedia: MediaAttachment | undefined = coverCid
         ? {
-            cid: item.cid,
-            mime: item.mime ?? "image/jpeg",
-            alt: item.title,
+            cid: coverCid,
+            mime: coverMime,
+            alt: hydratedArticle?.title || item.title,
             origin: item.source === "private" ? "pod" : "archive",
             fromRef: item.ref,
           }
@@ -2871,8 +2894,8 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       const base = defaultDraft(now, platformsNow());
       if (input.format === "article") {
         const art = deckChaptersToArticle({
-          title: item.title,
-          lead: item.excerpt,
+          title: hydratedArticle?.title || item.title,
+          lead: hydratedArticle?.lead ?? item.excerpt,
           chapters,
           slidesByPage,
           ...(coverMedia ? { coverMedia } : {}),
@@ -2881,6 +2904,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         const syncSegs = articleToThreadSegments({ ...art, segments: [] }, now + 100);
         const draft: PostDraft = {
           ...base,
+          ...credits,
           format: "article",
           title: art.title,
           lead: art.lead,
@@ -2894,8 +2918,8 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         return draft.id;
       }
       const segments = deckChaptersToThreadSegments({
-        title: item.title,
-        lead: item.excerpt,
+        title: hydratedArticle?.title || item.title,
+        lead: hydratedArticle?.lead ?? item.excerpt,
         chapters,
         slidesByPage,
         ...(coverMedia ? { coverMedia } : {}),
@@ -2903,6 +2927,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       });
       const draft: PostDraft = {
         ...base,
+        ...credits,
         format: "short",
         segments,
         ...(input.targets ? { targets: [...input.targets] } : {}),
