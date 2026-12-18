@@ -17,6 +17,7 @@ import {
   archiveFilesFromHeld,
   archiveFromHeld,
   archiveItems,
+  blobSchema,
   CollectionChange,
   catalogCredits,
   DeckArticles,
@@ -239,6 +240,18 @@ const ArcConnectBody = s.object({
 });
 const ArcConnects = record("arc/connect", ArcConnectBody);
 
+const ArcPicBody = s.object({
+  cid: s.string(200),
+  type: s.string(80),
+  size: s.int(),
+  w: s.int(),
+  h: s.int(),
+  blob: s.optional(blobSchema),
+});
+type ArcPicVal = Infer<typeof ArcPicBody>;
+const isValidCoverPic = (pic: ArcPicVal | undefined): pic is ArcPicVal =>
+  pic !== undefined && pic.cid.length > 0 && pic.type.startsWith("image/") && pic.size > 0 && pic.w > 0 && pic.h > 0;
+
 const catalogTags = (catalog?: ArchiveCatalog) => catalog?.keywords ?? catalog?.entries.flatMap((e) => e.keywords) ?? [];
 const ArcEditBody = s.object({
   catalog: s.optional(ArchiveCatalog),
@@ -247,6 +260,8 @@ const ArcEditBody = s.object({
   body: s.optional(s.string(ARCHIVE_TEXT_LIMIT)),
   desc: s.optional(s.string(400)),
   site: s.optional(s.string(80)),
+  pic: s.optional(ArcPicBody),
+  bare: s.optional(s.boolean()),
 });
 type ArcEditVal = Infer<typeof ArcEditBody>;
 interface ItemEdit {
@@ -254,6 +269,8 @@ interface ItemEdit {
   readonly title?: string;
   readonly body?: string;
   readonly desc?: string;
+  readonly pic?: ArcPicVal | null;
+  readonly picAt?: number;
 }
 const ArcEdits = record("arc/edit", ArcEditBody);
 
@@ -1220,10 +1237,19 @@ export function archiveMaterialsUnit(
             let body: string | undefined;
             let desc: string | undefined;
             let catalog: ArchiveCatalog | undefined;
+            let pic: ArcPicVal | null | undefined;
+            let picAt: number | undefined;
             for (const e of list) {
               const own = e.by === owner;
               if (!own && (!allowCoordinator || !coordinators.has(e.by))) continue;
               if (e.body.title !== undefined && e.body.title.trim() !== "") title = e.body.title;
+              if (isValidCoverPic(e.body.pic)) {
+                pic = e.body.pic;
+                picAt = e.at;
+              } else if (own && e.body.bare === true) {
+                pic = null;
+                picAt = e.at;
+              }
               if (!own) continue;
               if (e.body.body !== undefined) body = e.body.body;
               if (e.body.desc !== undefined) desc = e.body.desc;
@@ -1234,6 +1260,7 @@ export function archiveMaterialsUnit(
               ...(body !== undefined ? { body } : {}),
               ...(desc !== undefined ? { desc } : {}),
               ...(catalog ? { catalog } : {}),
+              ...(pic !== undefined && picAt !== undefined ? { pic, picAt } : {}),
             };
           };
           const cityChannels = new Map(
@@ -1384,7 +1411,7 @@ export function archiveMaterialsUnit(
               return isDeckEventHost(signerDid);
             };
 
-            const deckEdit = editOf([deckRef], deck.by, source === "archive" && deck.archived !== true);
+            const deckEdit = editOf([deckRef], deck.by, source === "archive" && deck.archived !== true && deck.body.private !== true);
 
             const pages = Math.min(Math.max(deck.body.pages, 0), 2000);
             const slideFiles: DeckSlideFile[] = deck.body.files.map((f) => ({
@@ -1469,7 +1496,7 @@ export function archiveMaterialsUnit(
                     ? { authorDid: resolvedSharerDid }
                     : { authorDid: deck.by }
                 : { authorDid: deck.by };
-            const cover = deck.body.cover;
+            const cover = deckEdit.pic !== undefined && (deckEdit.picAt ?? 0) >= deck.at ? (deckEdit.pic ?? undefined) : deck.body.cover;
             const firstFile = slideFiles[0];
 
             return {
@@ -1519,14 +1546,17 @@ export function archiveMaterialsUnit(
           const accepts = archivePublicAccess(all, cityView, happenings, mergedV02.here);
           for (const f of visibleFiles) {
             const itemRef = ref(f.by, f.key);
-            const ed = editOf([itemRef], f.by, f.archived !== true);
+            const ed = editOf([itemRef], f.by, f.archived !== true && f.body.private !== true);
             const title = (ed.title ?? f.body.title).trim();
             const about = (ed.body ?? f.body.about ?? "").trim();
             const ctxInfo = resolveContext(itemRef, f.by, f.body.event, catalogTags(ed.catalog));
             const isImg = f.body.kind === "image";
             const isVid = f.body.kind === "video";
-            const cid = isImg || isVid ? f.body.file.cid : f.body.cover?.cid;
-            const mime = isImg || isVid ? f.body.file.type : f.body.cover?.type;
+            const cover = !isImg && ed.pic !== undefined && (ed.picAt ?? 0) >= f.at ? (ed.pic ?? undefined) : f.body.cover;
+            const cid = isImg || isVid ? f.body.file.cid : cover?.cid;
+            const mime = isImg || isVid ? f.body.file.type : cover?.type;
+            const width = f.body.w ?? (!isImg ? cover?.w : undefined);
+            const height = f.body.h ?? (!isImg ? cover?.h : undefined);
             const auth = resolveAuthor(f.by, itemRef, f.body.sharer);
             const fileIdentity = identity(f, FileMaterials.type, "archive", f.body, ed.catalog);
             const approvedPhoto =
@@ -1551,9 +1581,9 @@ export function archiveMaterialsUnit(
               size: f.body.file.size,
               fileCid: f.body.file.cid,
               fileMime: f.body.file.type,
-              ...(isVid && f.body.cover?.cid ? { posterCid: f.body.cover.cid, posterMime: f.body.cover.type } : {}),
-              ...(f.body.w !== undefined ? { width: f.body.w } : {}),
-              ...(f.body.h !== undefined ? { height: f.body.h } : {}),
+              ...(isVid && cover?.cid ? { posterCid: cover.cid, posterMime: cover.type } : {}),
+              ...(width !== undefined ? { width } : {}),
+              ...(height !== undefined ? { height } : {}),
               ...(f.body.dur !== undefined ? { durationMs: f.body.dur } : {}),
               ...auth,
               ...ctxInfo,
@@ -1724,6 +1754,7 @@ export function archiveMaterialsUnit(
 
             if (item.body.kind === "link") {
               const desc = (ed.desc ?? item.body.about ?? item.body.desc ?? "").trim();
+              const linkPic = ed.pic !== undefined && (ed.picAt ?? 0) >= item.at ? (ed.pic ?? undefined) : item.body.pic;
               archiveMaterials.push({
                 id: `arc:${itemRef}`,
                 ref: itemRef,
@@ -1732,7 +1763,7 @@ export function archiveMaterialsUnit(
                 title: title || (item.body.url ?? "外部链接"),
                 excerpt: desc || (item.body.url ?? ""),
                 ...(item.body.url ? { url: item.body.url } : {}),
-                ...(item.body.pic?.cid ? { cid: item.body.pic.cid, mime: item.body.pic.type, size: item.body.pic.size } : {}),
+                ...(linkPic?.cid ? { cid: linkPic.cid, mime: linkPic.type, size: linkPic.size } : {}),
                 ...auth,
                 ...ctxInfo,
                 at: item.at,
@@ -1787,8 +1818,11 @@ export function archiveMaterialsUnit(
               const ctxInfo = resolveContext(itemRef, f.by, f.body.event);
               const isImg = f.body.kind === "image";
               const isVid = f.body.kind === "video";
-              const cid = isImg || isVid ? f.body.file.cid : f.body.cover?.cid;
-              const mime = isImg || isVid ? f.body.file.type : f.body.cover?.type;
+              const cover = !isImg && ed.pic !== undefined && (ed.picAt ?? 0) >= f.at ? (ed.pic ?? undefined) : f.body.cover;
+              const cid = isImg || isVid ? f.body.file.cid : cover?.cid;
+              const mime = isImg || isVid ? f.body.file.type : cover?.type;
+              const width = f.body.w ?? (!isImg ? cover?.w : undefined);
+              const height = f.body.h ?? (!isImg ? cover?.h : undefined);
               ownPrivateMaterials.push({
                 id: `priv:${itemRef}`,
                 ref: itemRef,
@@ -1803,9 +1837,9 @@ export function archiveMaterialsUnit(
                 size: f.body.file.size,
                 fileCid: f.body.file.cid,
                 fileMime: f.body.file.type,
-                ...(isVid && f.body.cover?.cid ? { posterCid: f.body.cover.cid, posterMime: f.body.cover.type } : {}),
-                ...(f.body.w !== undefined ? { width: f.body.w } : {}),
-                ...(f.body.h !== undefined ? { height: f.body.h } : {}),
+                ...(isVid && cover?.cid ? { posterCid: cover.cid, posterMime: cover.type } : {}),
+                ...(width !== undefined ? { width } : {}),
+                ...(height !== undefined ? { height } : {}),
                 ...(f.body.dur !== undefined ? { durationMs: f.body.dur } : {}),
                 authorDid: me,
                 ...ctxInfo,

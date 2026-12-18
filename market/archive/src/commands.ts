@@ -1665,13 +1665,19 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         }),
     }),
     edit: cmd({
-      doc: "Edit a block's title, body, keywords, or sharer, or a channel's title, about text, or status.",
+      doc: "Edit a block's title, body, cover, keywords, or sharer, or a channel's title, about text, or status.",
       effect: "write",
       args: s.object({
         kind: s.doc(s.oneOf("b", "c"), "Target kind: 'b' for block, 'c' for channel"),
         id: s.doc(s.text(256), "Target ID, ref, short code, or slug"),
-        key: s.doc(s.oneOf("title", "body", "about", "status", "sharer", "keywords"), "Field to update"),
+        key: s.doc(s.oneOf("title", "body", "about", "status", "sharer", "keywords", "cover"), "Field to update"),
         value: s.optional(s.doc(s.string(ARCHIVE_TEXT_LIMIT), "New string value for title, body, about, or status")),
+        bytes: s.optional(s.doc(s.bytes(2 * 1024 * 1024), "Cover image bytes (JPEG, PNG, or WebP) when key='cover'")),
+        type: s.optional(s.doc(s.string(120), "Optional cover image MIME type when key='cover'")),
+        w: s.optional(s.doc(s.int(), "Optional cover width in pixels when key='cover'")),
+        h: s.optional(s.doc(s.int(), "Optional cover height in pixels when key='cover'")),
+        picture: s.optional(s.doc(pictureSchema, "Cover image payload when key='cover'")),
+        clearCover: s.optional(s.doc(s.boolean(), "Clear custom cover when key='cover'")),
         keywords: s.optional(s.doc(s.array(s.text(60), 8), "Replace search keywords in all languages. An empty list clears them.")),
         sharerBy: s.optional(s.doc(s.string(128), "Resident sharer DID when key='sharer'")),
         sharerWho: s.optional(s.doc(s.string(80), "External sharer name when key='sharer'")),
@@ -1714,11 +1720,26 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           } else if (args.key === "keywords") {
             if (!args.keywords || !snap.blocks.get(resolvedId)?.catalog)
               return invalid("keywords", "Choose an item with a catalog.", "Pass a list of up to eight keywords.");
+          } else if (args.key === "cover") {
+            const targetBlock = snap.blocks.get(resolvedId);
+            if (
+              !targetBlock ||
+              (targetBlock.kind !== "video" && targetBlock.kind !== "file" && targetBlock.kind !== "deck" && targetBlock.kind !== "link")
+            ) {
+              return invalid(
+                "key",
+                "Covers can only be edited on video, file, deck, or link items.",
+                "Choose a video, file, deck, or link block and retry archive.edit.",
+              );
+            }
+            if (args.clearCover !== true && !args.picture && (!args.bytes || args.bytes.byteLength === 0)) {
+              return invalid("bytes", "Can’t read this file.", "Pass --bytes @cover.jpg (or --picture) and retry archive.edit.");
+            }
           } else if (args.key !== "title" && args.key !== "body" && args.key !== "sharer") {
             return invalid(
               "key",
-              "Blocks only support editing title, body, keywords, or sharer.",
-              "Pass --key title, body, keywords, or sharer and retry archive.edit.",
+              "Blocks only support editing title, body, cover, keywords, or sharer.",
+              "Pass --key title, body, cover, keywords, or sharer and retry archive.edit.",
             );
           }
           const payload =
@@ -1730,7 +1751,16 @@ export function archiveCommands(ops: ArchiveCommandOps) {
                     ...(args.sharerWho !== undefined ? { who: args.sharerWho } : {}),
                     ...(args.sharerUrl !== undefined ? { url: args.sharerUrl } : {}),
                   })
-              : (args.value ?? "");
+              : args.key === "cover"
+                ? args.clearCover === true
+                  ? null
+                  : (args.picture ?? {
+                      bytes: args.bytes,
+                      ...(args.type !== undefined ? { type: args.type } : {}),
+                      ...(args.w !== undefined ? { w: args.w } : {}),
+                      ...(args.h !== undefined ? { h: args.h } : {}),
+                    })
+                : (args.value ?? "");
           await ops.edit(args.kind, resolvedId, args.key, args.key === "keywords" ? args.keywords : payload);
           return {
             ok: true,

@@ -1414,3 +1414,94 @@ test("preserves an author's arc/edit keyed by a pre-link V0.2 stand-in ref", asy
   expect(item?.fullText).toBe("Edited before stand-in ref rewrite");
   device.dispose();
 });
+
+test("folds authorized arc/edit cover pic onto coverless public videos while respecting private items and newer author records", async () => {
+  const STRANGER = "did:zu:stranger";
+  const pubRef = `${ADA}~vid-pub`;
+  const privRef = `${ADA}~vid-priv`;
+  const device = start(dummyApp, { me: ADA, residents: [ADA, COORD, STRANGER], now: NOW });
+  device.office("coordinator", [COORD]);
+  device.seed(ADA, {
+    type: "arc/file",
+    key: "vid-pub",
+    to: CITY,
+    at: NOW - 400,
+    body: {
+      kind: "video",
+      title: "Coverless Stage Clip",
+      file: { cid: "bafkreividpub", type: "video/quicktime", size: 16_841_478, name: "IMG_1133.MOV" },
+    },
+  });
+  device.seed(ADA, {
+    type: "arc/file",
+    key: "vid-priv",
+    to: CITY,
+    at: NOW - 400,
+    body: {
+      kind: "video",
+      title: "Private Stage Clip",
+      private: true,
+      file: { cid: "bafkreividpriv", type: "video/quicktime", size: 4_000_000, name: "priv.mov" },
+    },
+  });
+  device.seed(STRANGER, {
+    type: "arc/edit",
+    key: pubRef,
+    to: CITY,
+    at: NOW - 300,
+    body: { pic: { cid: "bafkreistranger", type: "image/jpeg", size: 5000, w: 640, h: 360 } },
+  });
+  device.seed(COORD, {
+    type: "arc/edit",
+    key: pubRef,
+    to: CITY,
+    at: NOW - 200,
+    body: { pic: { cid: "bafkreicoordcover", type: "image/jpeg", size: 72_000, w: 960, h: 540 } },
+  });
+  device.seed(COORD, {
+    type: "arc/edit",
+    key: privRef,
+    to: CITY,
+    at: NOW - 200,
+    body: { pic: { cid: "bafkreicoordpriv", type: "image/jpeg", size: 12_000, w: 640, h: 360 } },
+  });
+  await device.settle();
+
+  const unit = archiveMaterialsUnit(CITY);
+  const resolved1 = checkUnit(unit, device.records()).resolve(device.ctx.city.now());
+  const pub1 = resolved1.archiveMaterials.find((m) => m.ref === pubRef);
+  expect(pub1).toMatchObject({
+    posterCid: "bafkreicoordcover",
+    posterMime: "image/jpeg",
+    width: 960,
+    height: 540,
+  });
+  const priv1 = resolved1.ownPrivateMaterials.find((m) => m.ref === privRef);
+  expect(priv1?.posterCid).toBeUndefined();
+
+  device.seed(ADA, {
+    type: "arc/file",
+    key: "vid-pub",
+    to: CITY,
+    at: NOW - 100,
+    body: {
+      kind: "video",
+      title: "Coverless Stage Clip",
+      file: { cid: "bafkreividpub", type: "video/quicktime", size: 16_841_478, name: "IMG_1133.MOV" },
+      cover: { cid: "bafkreiauthornewer", type: "image/webp", size: 42_000, w: 640, h: 360 },
+      w: 1920,
+      h: 1080,
+    },
+  });
+  await device.settle();
+
+  const resolved2 = checkUnit(unit, device.records()).resolve(device.ctx.city.now());
+  const pub2 = resolved2.archiveMaterials.find((m) => m.ref === pubRef);
+  expect(pub2).toMatchObject({
+    posterCid: "bafkreiauthornewer",
+    posterMime: "image/webp",
+    width: 1920,
+    height: 1080,
+  });
+  device.dispose();
+});

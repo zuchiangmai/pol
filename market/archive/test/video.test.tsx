@@ -249,7 +249,7 @@ test("readVideo validates MP4/MOV/WebM container headers, enforces 50 MB limit, 
 test("readVideo extracts poster, duration, and dimensions for QuickTime MOV even when canPlayType rejects video/quicktime", async () => {
   vi.useRealTimers();
   const origCreate = document.createElement.bind(document);
-  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mock-mov");
+  const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mock-mov");
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
   vi.spyOn(document, "createElement").mockImplementation(((tag: string, options?: ElementCreationOptions) => {
     if (tag === "video") {
@@ -313,6 +313,129 @@ test("readVideo extracts poster, duration, and dimensions for QuickTime MOV even
     cover: { type: "image/webp", w: 360, h: 640 },
   });
   expect(result.cover?.bytes.byteLength).toBeGreaterThan(0);
+  expect((createUrlSpy.mock.calls[0]?.[0] as Blob | undefined)?.type).toBe("video/mp4");
+});
+
+const TINY_PNG = Uint8Array.from(
+  atob("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="),
+  (c) => c.charCodeAt(0),
+);
+
+test("archive.edit key=cover repairs coverless videos offline for authors and coordinators while rejecting strangers and private items", async () => {
+  vi.useRealTimers();
+  const { device, api, read, world } = openDevice({ me: ADA });
+  await read();
+
+  device.online(false);
+  const pubId = await api.addItem(EVENT, {
+    kind: "video",
+    title: "无封面演讲片段",
+    bytes: MOV_HEAD,
+    type: "video/quicktime",
+    name: "talk.mov",
+  });
+  expect(world().blocks.get(pubId)?.pic).toBe("");
+
+  const ownCoverRes = await api.commands.edit.run({
+    kind: "b",
+    id: pubId,
+    key: "cover",
+    bytes: TINY_PNG,
+  });
+  expect(ownCoverRes).toMatchObject({ ok: true, data: { kind: "b", id: pubId, key: "cover" } });
+  expect(world().blocks.get(pubId)).toMatchObject({
+    picType: "image/png",
+    w: 2,
+    h: 1,
+  });
+  expect(world().blocks.get(pubId)?.pic).not.toBe("");
+
+  const clearRes = await api.commands.edit.run({
+    kind: "b",
+    id: pubId,
+    key: "cover",
+    clearCover: true,
+  });
+  expect(clearRes).toMatchObject({ ok: true });
+  expect(world().blocks.get(pubId)?.pic).toBe("");
+
+  const coord = openDevice({ me: COORD });
+  const seededPubId = idOf(`${ADA}~seeded-pub`);
+  const seededPrivId = idOf(`${ADA}~seeded-priv`);
+  coord.device.seed(ADA, {
+    type: "arc/file",
+    key: "seeded-pub",
+    to: CITY,
+    at: NOW - 10_000,
+    body: {
+      kind: "video",
+      title: "公开无封面视频",
+      event: `${HOST}~e1`,
+      file: { cid: "bafkreipubvid", type: "video/quicktime", size: 16_841_478, name: "IMG_1133.MOV" },
+    },
+  });
+  coord.device.seed(ADA, {
+    type: "arc/file",
+    key: "seeded-priv",
+    to: CITY,
+    at: NOW - 10_000,
+    body: {
+      kind: "video",
+      title: "私密无封面视频",
+      private: true,
+      event: `${HOST}~e1`,
+      file: { cid: "bafkreiprivvid", type: "video/quicktime", size: 4_000_000, name: "draft.mov" },
+    },
+  });
+  await coord.read();
+
+  const coordPubRes = await coord.api.commands.edit.run({
+    kind: "b",
+    id: seededPubId,
+    key: "cover",
+    bytes: TINY_PNG,
+  });
+  expect(coordPubRes).toMatchObject({ ok: true, data: { kind: "b", id: seededPubId, key: "cover" } });
+  expect(coord.world().blocks.get(seededPubId)).toMatchObject({
+    picType: "image/png",
+    w: 2,
+    h: 1,
+  });
+  expect(coord.world().blocks.get(seededPubId)?.pic).not.toBe("");
+
+  const coordPrivRes = await coord.api.commands.edit.run({
+    kind: "b",
+    id: seededPrivId,
+    key: "cover",
+    bytes: TINY_PNG,
+  });
+  expect(coordPrivRes).toMatchObject({ ok: false, error: { code: "forbidden" } });
+
+  const guest = openDevice({ me: GUEST });
+  guest.device.seed(ADA, {
+    type: "arc/file",
+    key: "seeded-pub",
+    to: CITY,
+    at: NOW - 10_000,
+    body: {
+      kind: "video",
+      title: "公开无封面视频",
+      event: `${HOST}~e1`,
+      file: { cid: "bafkreipubvid", type: "video/quicktime", size: 16_841_478, name: "IMG_1133.MOV" },
+    },
+  });
+  await guest.read();
+  const guestRes = await guest.api.commands.edit.run({
+    kind: "b",
+    id: seededPubId,
+    key: "cover",
+    bytes: TINY_PNG,
+  });
+  expect(guestRes).toMatchObject({ ok: false, error: { code: "forbidden" } });
+
+  guest.device.dispose();
+  coord.device.dispose();
+  device.dispose();
 });
 
 test("event materials thumb, channel wall, and video block page render poster without fetching video bytes until opened", async () => {

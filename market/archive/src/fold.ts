@@ -923,7 +923,43 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (!own && (b.archived === true || !coordinators.has(e.by))) continue;
     b.revision = sha256(`${b.revision}:${e.cid}`);
     if (e.body.title !== undefined && e.body.title.trim() !== "") b.title = e.body.title;
-    if (!own) continue;
+    const validPic =
+      e.body.pic !== undefined &&
+      e.body.pic.cid.length > 0 &&
+      e.body.pic.type.startsWith("image/") &&
+      e.body.pic.size > 0 &&
+      e.body.pic.w > 0 &&
+      e.body.pic.h > 0
+        ? e.body.pic
+        : undefined;
+    if ((own || !b.private) && (b.kind === "video" || b.kind === "file" || b.kind === "deck") && e.at >= b.at) {
+      if (validPic) {
+        b.pic = validPic.cid;
+        b.picType = validPic.type;
+        if (!b.w || !b.h || b.kind === "deck" || b.kind === "file") {
+          b.w = validPic.w;
+          b.h = validPic.h;
+        }
+        b.pending ||= how.waiting(b.pic);
+      } else if (own && e.body.bare === true) {
+        b.pic = "";
+        b.picType = "";
+        if (b.kind === "deck" || b.kind === "file") {
+          b.w = 0;
+          b.h = 0;
+        }
+      }
+    }
+    if (!own) {
+      if (!b.private && b.kind === "link" && validPic && e.at >= b.at) {
+        b.pic = validPic.cid;
+        b.picType = validPic.type;
+        b.pending ||= how.waiting(b.pic);
+        b.w = validPic.w;
+        b.h = validPic.h;
+      }
+      continue;
+    }
     if (e.body.body !== undefined) {
       b.body = e.body.body;
       delete b.incomplete;
