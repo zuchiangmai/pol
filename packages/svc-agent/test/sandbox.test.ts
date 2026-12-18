@@ -3,6 +3,8 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { Connection } from "@earendil-works/pi-env";
 import { createVolatile, updateVolatile } from "cordis";
 import { expect, test } from "vitest";
 import {
@@ -703,3 +705,113 @@ test("exeDevSandbox gzips large .pol/plugins.json into one batch, memoizes uncha
     rmSync(vmRoot, { recursive: true, force: true });
   }
 }, 30_000);
+
+test("exeDevSandbox openExecutionEnv forwards proxyEnv over shellEnv and closes pooled SSH connections on closeSession and dispose", async () => {
+  let vmSeq = 0;
+  const createdConns = new Map<string, { readonly execEnvs: Record<string, string>[]; closed: number }>();
+
+  const fetcher: typeof fetch = async (_input, init) => {
+    const body = String(init?.body ?? "");
+    if (body.startsWith("new ") || body.startsWith("cp ")) {
+      const m = /--name=([a-z0-9-]+)/i.exec(body);
+      const vmName = m?.[1] ?? `pol-sbx-ssh-${++vmSeq}`;
+      return new Response(JSON.stringify({ vm_name: vmName }), {
+        status: 200,
+        headers: { "content-type": "application/json", "x-exe-exit": "0" },
+      });
+    }
+    if (body.startsWith("tag ") || body.startsWith("rm ") || body.startsWith("ssh ")) {
+      return new Response("ok", { status: 200, headers: { "x-exe-exit": "0" } });
+    }
+    return new Response("bad", { status: 400, headers: { "x-exe-exit": "1" } });
+  };
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_ssh_pool_tok",
+    image: "exeuntu",
+    egress: "integrations",
+    ironProxy: {
+      proxyUrl: "http://iron-proxy.internal:8080",
+      caFile: "/etc/ssl/iron-proxy-ca.pem",
+      proxyTokens: { GITHUB_TOKEN: "iron_tok_real" },
+    },
+    sshIdentityFile: "/tmp/id_ed25519",
+    sshKnownHostsFile: "/tmp/known_hosts",
+    fetcher,
+    createSshConnection: (connectOpts) => {
+      const record = { execEnvs: [] as Record<string, string>[], closed: 0 };
+      createdConns.set(connectOpts.host, record);
+      return {
+        async info() {
+          return {
+            protocol: 1,
+            version: "1",
+            os: "linux",
+            arch: "x86_64",
+            home: "/home/exedev",
+            tmpdir: "/tmp",
+            separator: "/",
+            cwd: "/workspace",
+            driveCwds: {},
+            pid: 1,
+          };
+        },
+        async session() {
+          return 1;
+        },
+        async request(op: string, json: Record<string, unknown>) {
+          if (op === "exec" && json.env && typeof json.env === "object") {
+            record.execEnvs.push({ ...(json.env as Record<string, string>) });
+          }
+          return { json: { exitCode: 0 }, payload: new Uint8Array(), session: 1 };
+        },
+        kill() {},
+        async close() {
+          record.closed += 1;
+        },
+      } as unknown as Connection;
+    },
+  });
+
+  const env1 = await sandbox.openExecutionEnv?.({
+    sessionId: "ssh-session-1",
+    shellEnv: {
+      POL_BOT: "pol",
+      HTTP_PROXY: "http://untrusted.local:9999",
+      GITHUB_TOKEN: "spoofed_tok",
+    },
+  });
+  expect(env1).toBeDefined();
+  if (!env1) throw new Error("Expected env1");
+  const execRes = await env1.exec("echo hi", undefined, BACKGROUND_CONTEXT);
+  expect(execRes.ok).toBe(true);
+
+  const vm1 = sandbox.vmNameOf?.("ssh-session-1");
+  expect(vm1).toBeDefined();
+  const conn1 = createdConns.get(`${vm1}.exe.xyz`);
+  expect(conn1).toBeDefined();
+  expect(conn1?.execEnvs).toHaveLength(1);
+  expect(conn1?.execEnvs[0]).toMatchObject({
+    POL_BOT: "pol",
+    HTTP_PROXY: "http://iron-proxy.internal:8080",
+    HTTPS_PROXY: "http://iron-proxy.internal:8080",
+    ALL_PROXY: "http://iron-proxy.internal:8080",
+    NODE_EXTRA_CA_CERTS: "/etc/ssl/iron-proxy-ca.pem",
+    SSL_CERT_FILE: "/etc/ssl/iron-proxy-ca.pem",
+    GITHUB_TOKEN: "iron_tok_real",
+  });
+
+  await sandbox.closeSession?.("ssh-session-1");
+  expect(conn1?.closed).toBe(1);
+
+  const env2 = await sandbox.openExecutionEnv?.({ sessionId: "ssh-session-2" });
+  expect(env2).toBeDefined();
+  const vm2 = sandbox.vmNameOf?.("ssh-session-2");
+  expect(vm2).toBeDefined();
+  const conn2 = createdConns.get(`${vm2}.exe.xyz`);
+  expect(conn2?.closed).toBe(0);
+
+  await sandbox.dispose?.();
+  expect(conn2?.closed).toBe(1);
+});

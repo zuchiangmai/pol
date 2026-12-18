@@ -189,3 +189,95 @@ test("approvals, answers and requests from another Bot never disappear into acti
   expect(turns[2]).toMatchObject({ status: "denied" });
   expect(resolveLiveActivityStatus(task, turns, 500)).toMatchObject({ labelKey: "Searching the web" });
 });
+
+test.each([
+  ["apps", "Checking connections"],
+  ["pol_apps", "Checking connections"],
+  ["describe", "Checking connections"],
+  ["pol_describe", "Checking connections"],
+  ["call", "Checking connections"],
+  ["pol_call", "Checking connections"],
+  ["list_services", "Checking connections"],
+  ["search_records", "Checking connections"],
+  ["get_record", "Checking connections"],
+  ["write", "Preparing draft"],
+  ["edit", "Preparing draft"],
+  ["propose_draft", "Preparing draft"],
+  ["garden_design", "Preparing draft"],
+])("maps in-flight tool %s to localized activity key %s", (tool, expected) => {
+  const task = conversation(
+    [
+      event(1, "user", { text: "Check city status" }),
+      event(2, "assistant", { text: "Looking up plugin details now", calls: 1 }),
+      event(3, "tool_call", { callId: "t1", tool }),
+    ],
+    "running",
+  );
+  const turns = projectHomeTurns(task);
+  expect(turns.map((turn) => turn.kind)).toEqual(["user"]);
+  const status = resolveLiveActivityStatus(task, turns, 500);
+  expect(status).toMatchObject({ visual: "bot", labelKey: expected });
+  expect(status.labelText).toBeUndefined();
+});
+
+test("uses collapsed pre-tool narration only for an unmapped in-flight tool and clears on tool_result, stopped, and done", () => {
+  const longNarration =
+    "## Checking **venue** details in [calendar](https://example.org/cal) via `pol_custom`\n\nand confirming _extra_ room capacity across all buildings";
+  const inFlightEvents = [
+    event(1, "user", { text: "Check the venue" }),
+    event(2, "assistant", { text: longNarration, calls: 1 }),
+    event(3, "tool_call", { callId: "u1", tool: "custom_unmapped_tool" }),
+  ];
+  const runningTask = conversation(inFlightEvents, "running");
+  const runningTurns = projectHomeTurns(runningTask);
+  expect(runningTurns.map((turn) => turn.kind)).toEqual(["user"]);
+  const status = resolveLiveActivityStatus(runningTask, runningTurns, 500);
+  expect(status.visual).toBe("bot");
+  expect(status.labelKey).toBeUndefined();
+  expect(status.labelText).toBeDefined();
+  expect(status.labelText?.length).toBeLessThanOrEqual(60);
+  expect(status.labelText?.endsWith("…")).toBe(true);
+  expect(status.labelText).toBe("Checking venue details in calendar via pol_custom and confi…");
+
+  const shortTask = conversation(
+    [
+      event(1, "user", { text: "Check" }),
+      event(2, "assistant", { text: "### Running `bash` for **schedule**   check", calls: 1 }),
+      event(3, "tool_call", { callId: "u2", tool: "bash" }),
+    ],
+    "running",
+  );
+  expect(resolveLiveActivityStatus(shortTask, projectHomeTurns(shortTask), 500)).toMatchObject({
+    visual: "bot",
+    labelText: "Running bash for schedule check",
+  });
+
+  const nextStepWithoutNarration = conversation(
+    [
+      ...inFlightEvents,
+      event(4, "tool_result", { callId: "u1", tool: "custom_unmapped_tool", result: { ok: true } }),
+      event(5, "tool_call", { callId: "u3", tool: "custom_unmapped_tool" }),
+    ],
+    "running",
+  );
+  expect(resolveLiveActivityStatus(nextStepWithoutNarration, projectHomeTurns(nextStepWithoutNarration), 500)).toMatchObject({
+    visual: "bot",
+    labelKey: "Working on it",
+  });
+
+  const finishedTask = conversation(
+    [...inFlightEvents, event(4, "tool_result", { callId: "u1", tool: "custom_unmapped_tool", result: { ok: true } })],
+    "running",
+  );
+  expect(resolveLiveActivityStatus(finishedTask, projectHomeTurns(finishedTask), 500)).toMatchObject({
+    visual: "dots",
+    labelKey: "Thinking carefully",
+  });
+
+  for (const terminal of ["stopped", "done"] as const) {
+    const endedTask = conversation(inFlightEvents, terminal);
+    const endedStatus = resolveLiveActivityStatus(endedTask, projectHomeTurns(endedTask), 500);
+    expect(endedStatus).toMatchObject({ visual: "dots", labelKey: "Thinking carefully" });
+    expect(endedStatus.labelText).toBeUndefined();
+  }
+});

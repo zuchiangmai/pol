@@ -1911,3 +1911,95 @@ test("POL_AGENT_STREAM=0 suppresses liveDraft even on a single-candidate route w
     }
   }
 });
+
+test("Host codemode bounds memory and caps nested tool calls at 32", async () => {
+  const root = new Context();
+  const dir = mkdtempSync(join(tmpdir(), "pol-host-codemode-bounds-"));
+  const requests: AgentChatRequest[] = [];
+  let step = 0;
+  const h = makeFullHarness(dir, (req) => {
+    requests.push(req);
+    step += 1;
+    if (step === 1) {
+      return {
+        ...complete,
+        text: "",
+        calls: [
+          {
+            id: "code-oom",
+            type: "function",
+            function: {
+              name: "codemode",
+              arguments: JSON.stringify({
+                code: "const bufs = []; for (let i = 0; i < 64; i++) bufs.push(new Uint8Array(1024 * 1024)); console.log(bufs.length);",
+              }),
+            },
+          },
+        ],
+      };
+    }
+    if (step === 2) {
+      return { ...complete, text: "Memory limit handled." };
+    }
+    if (step === 3) {
+      return {
+        ...complete,
+        text: "",
+        calls: [
+          {
+            id: "code-nested-cap",
+            type: "function",
+            function: {
+              name: "codemode",
+              arguments: JSON.stringify({
+                code: [
+                  "let okCount = 0;",
+                  "let errMsg = '';",
+                  "for (let i = 0; i < 35; i++) {",
+                  "  try {",
+                  '    await tools.call({ tool: "events.list", arguments: {} });',
+                  "    okCount++;",
+                  "  } catch (e) {",
+                  "    errMsg = String(e && e.message ? e.message : e);",
+                  "    break;",
+                  "  }",
+                  "}",
+                  "console.log(JSON.stringify({ okCount, errMsg }));",
+                ].join("\n"),
+              }),
+            },
+          },
+        ],
+      };
+    }
+    return { ...complete, text: "Nested limit handled." };
+  });
+  try {
+    registerPublicReads(new AgentToolsService(root, h.tools, CITY), h.storage, CITY);
+    const first = await h.provider.call(
+      "start",
+      { ask: "Run memory heavy script", plugins: ["events"], uses: ["records"] },
+      { asker: ALICE, to: CITY },
+    );
+    await h.runner.drain();
+    expect(h.store.getJob(String(first.job))?.state).toBe("done");
+    const oomResult = requests[1]?.messages.filter((m) => m.role === "tool").at(-1)?.content ?? "";
+    expect(oomResult).toMatch(/out of memory|memory/i);
+    expect(h.vm.createdVms).toHaveLength(0);
+
+    const second = await h.provider.call(
+      "start",
+      { ask: "Run many nested calls", plugins: ["events"], uses: ["records"] },
+      { asker: ALICE, to: CITY },
+    );
+    await h.runner.drain();
+    expect(h.store.getJob(String(second.job))?.state).toBe("done");
+    const capResult = requests[3]?.messages.filter((m) => m.role === "tool").at(-1)?.content ?? "";
+    expect(capResult).toContain('"okCount":32');
+    expect(capResult).toMatch(/limit exceeded|max 32/i);
+    expect(h.vm.createdVms).toHaveLength(0);
+  } finally {
+    await root.fiber.dispose();
+    await h.cleanup();
+  }
+}, 30_000);

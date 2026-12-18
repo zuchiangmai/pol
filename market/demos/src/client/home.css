@@ -258,7 +258,7 @@
 .dm-root[data-home-chat] .dm-capsule-input::placeholder {
   color: var(--ui-muted);
 }
-.dm-root[data-home-chat] :is(.dm-plus-btn, .dm-send-btn) {
+.dm-root[data-home-chat] :is(.dm-plus-btn, .dm-send-btn, .dm-stop-pill) {
   height: var(--ui-control-h);
   width: var(--ui-control-h);
   margin: 0;
@@ -271,7 +271,7 @@
 .dm-root[data-home-chat] .dm-plus-btn[aria-expanded="true"] {
   background: var(--ui-hover);
 }
-.dm-root[data-home-chat] .dm-send-btn:disabled {
+.dm-root[data-home-chat] :is(.dm-send-btn, .dm-stop-pill):disabled {
   opacity: 1;
   background: var(--dm-bubble-bg);
   color: var(--ui-muted);

@@ -1406,7 +1406,7 @@ describe("Prompt caching breakpoints", () => {
     ]);
   });
 
-  test("OpenRouter Anthropic models attach cache_control on system and latest user blocks while non-Anthropic routes stay plain strings", async () => {
+  test("OpenRouter Anthropic and Google models attach cache_control and session_id while OpenAI on OpenRouter emits only session_id and other providers emit neither", async () => {
     const seen: Array<{ model: string; body: Record<string, unknown> }> = [];
     const fakeFetch: typeof fetch = async (_input, init) => {
       const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
@@ -1418,53 +1418,83 @@ describe("Prompt caching breakpoints", () => {
       });
     };
 
+    const longUser = `sess-${"x".repeat(300)}`;
+    for (const model of ["Anthropic/claude-sonnet-4.6", "google/gemini-4-neon"] as const) {
+      await callOpenAiCompatible({
+        providerId: "openrouter",
+        providerLabel: "OpenRouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        model,
+        key: "or-key",
+        timeoutMs: 1000,
+        fetcher: fakeFetch,
+        req: {
+          user: longUser,
+          messages: [
+            { role: "system", content: "Sys A" },
+            { role: "system", content: "Sys B" },
+            { role: "system", content: "Sys C" },
+            { role: "user", content: "Earlier prompt" },
+            { role: "assistant", content: "Earlier answer" },
+            { role: "user", content: "Latest prompt" },
+            { role: "tool", tool_call_id: "c1", content: "Tool text" },
+            { role: "user", content: "   " },
+          ],
+        },
+      });
+
+      const body = seen.at(-1)?.body;
+      expect(body).toBeDefined();
+      expect(countCacheControls(body)).toBe(3);
+      expect(body?.user).toBe(longUser);
+      expect(body?.session_id).toBe(longUser.slice(0, 256));
+      expect(String(body?.session_id)).toHaveLength(256);
+      const orMessages = body?.messages as Array<{ role: string; content: unknown }>;
+      expect(orMessages[0]).toEqual({ role: "system", content: "Sys A" });
+      expect(orMessages[1]).toEqual({
+        role: "system",
+        content: [{ type: "text", text: "Sys B", cache_control: { type: "ephemeral" } }],
+      });
+      expect(orMessages[2]).toEqual({
+        role: "system",
+        content: [{ type: "text", text: "Sys C", cache_control: { type: "ephemeral" } }],
+      });
+      expect(orMessages[3]).toEqual({ role: "user", content: "Earlier prompt" });
+      expect(orMessages[4]).toEqual({ role: "assistant", content: "Earlier answer" });
+      expect(orMessages[5]).toEqual({
+        role: "user",
+        content: [{ type: "text", text: "Latest prompt", cache_control: { type: "ephemeral" } }],
+      });
+      expect(orMessages[6]).toEqual({ role: "tool", tool_call_id: "c1", content: "Tool text" });
+      expect(orMessages[7]).toEqual({ role: "user", content: "   " });
+    }
+
     await callOpenAiCompatible({
       providerId: "openrouter",
       providerLabel: "OpenRouter",
       baseUrl: "https://openrouter.ai/api/v1",
-      model: "Anthropic/claude-sonnet-4.6",
+      model: "openai/gpt-5.4",
       key: "or-key",
       timeoutMs: 1000,
       fetcher: fakeFetch,
       req: {
+        user: "sticky-user-1",
         messages: [
-          { role: "system", content: "Sys A" },
-          { role: "system", content: "Sys B" },
-          { role: "system", content: "Sys C" },
-          { role: "user", content: "Earlier prompt" },
-          { role: "assistant", content: "Earlier answer" },
-          { role: "user", content: "Latest prompt" },
-          { role: "tool", tool_call_id: "c1", content: "Tool text" },
-          { role: "user", content: "   " },
+          { role: "system", content: "System" },
+          { role: "user", content: "Hello" },
         ],
       },
     });
-
-    const orClaude = seen[0]?.body;
-    expect(orClaude).toBeDefined();
-    expect(countCacheControls(orClaude)).toBe(3);
-    const orMessages = orClaude?.messages as Array<{ role: string; content: unknown }>;
-    expect(orMessages[0]).toEqual({ role: "system", content: "Sys A" });
-    expect(orMessages[1]).toEqual({
-      role: "system",
-      content: [{ type: "text", text: "Sys B", cache_control: { type: "ephemeral" } }],
-    });
-    expect(orMessages[2]).toEqual({
-      role: "system",
-      content: [{ type: "text", text: "Sys C", cache_control: { type: "ephemeral" } }],
-    });
-    expect(orMessages[3]).toEqual({ role: "user", content: "Earlier prompt" });
-    expect(orMessages[4]).toEqual({ role: "assistant", content: "Earlier answer" });
-    expect(orMessages[5]).toEqual({
-      role: "user",
-      content: [{ type: "text", text: "Latest prompt", cache_control: { type: "ephemeral" } }],
-    });
-    expect(orMessages[6]).toEqual({ role: "tool", tool_call_id: "c1", content: "Tool text" });
-    expect(orMessages[7]).toEqual({ role: "user", content: "   " });
+    const orOpenAi = seen.at(-1)?.body;
+    expect(countCacheControls(orOpenAi)).toBe(0);
+    expect(orOpenAi?.user).toBe("sticky-user-1");
+    expect(orOpenAi?.session_id).toBe("sticky-user-1");
+    expect(orOpenAi?.messages).toEqual([
+      { role: "system", content: "System" },
+      { role: "user", content: "Hello" },
+    ]);
 
     for (const [providerId, providerLabel, baseUrl, model] of [
-      ["openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-5.4"],
-      ["openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "google/gemini-4-neon"],
       ["deepseek", "DeepSeek", "https://api.deepseek.com", "deepseek-flash"],
       ["openai", "OpenAI", "https://api.openai.com/v1", "gpt-5.4-mini"],
       ["gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-4-neon"],
@@ -1479,6 +1509,7 @@ describe("Prompt caching breakpoints", () => {
         timeoutMs: 1000,
         fetcher: fakeFetch,
         req: {
+          user: "non-or-user",
           messages: [
             { role: "system", content: "System" },
             { role: "user", content: "Hello" },
@@ -1487,6 +1518,7 @@ describe("Prompt caching breakpoints", () => {
       });
       const latest = seen.at(-1)?.body;
       expect(countCacheControls(latest)).toBe(0);
+      expect(latest?.session_id).toBeUndefined();
       expect(latest?.messages).toEqual([
         { role: "system", content: "System" },
         { role: "user", content: "Hello" },

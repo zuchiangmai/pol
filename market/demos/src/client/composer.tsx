@@ -115,6 +115,7 @@ export function HomeComposer({
   const toolsDisabled = readingGarden || snap.busy || ui.readingFiles || (isWaitingQuestion && !skipQuestion);
   const invalidEvent = Boolean(ui.eventRef && !event);
   const effectiveWebEnabled = snap.webEnabled && !isWebLocked;
+  const hasMessage = Boolean(ui.draft.trim() || ui.attachments.length);
 
   const otherBots: readonly DemosBot[] = snap.bots.filter((b) => b.id !== snap.activeBot.id);
 
@@ -375,6 +376,20 @@ export function HomeComposer({
       uiActions.setReplyQuote(owner, "");
       return;
     }
+    if (
+      e.key === "Escape" &&
+      activeForCurrentBot &&
+      isRunning &&
+      !hasMessage &&
+      !ui.plusOpen &&
+      !ui.handoffJob &&
+      !snap.busy &&
+      !e.repeat
+    ) {
+      e.preventDefault();
+      void stop(activeForCurrentBot.job);
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void submitComposer();
@@ -409,8 +424,9 @@ export function HomeComposer({
     }
   };
 
-  const hasMessage = Boolean(ui.draft.trim() || ui.attachments.length);
   const hasChips = ui.attachments.length > 0 || ui.includeLocalContext || isWebLocked || !snap.webEnabled;
+  const showStop = Boolean(activeForCurrentBot && isRunning);
+  const showSend = !showStop || hasMessage;
 
   return (
     <form
@@ -756,10 +772,10 @@ export function HomeComposer({
           }
         />
 
-        {activeForCurrentBot && isRunning && !hasMessage ? (
+        {showStop && activeForCurrentBot ? (
           <button
             type="button"
-            className="dm-send-btn dm-stop-pill"
+            className="dm-stop-pill"
             disabled={snap.busy}
             aria-label={t("Stop")}
             onClick={() => void stop(activeForCurrentBot.job)}
@@ -768,7 +784,8 @@ export function HomeComposer({
               <rect x="1" y="1" width="12" height="12" rx="2" fill="currentColor" />
             </svg>
           </button>
-        ) : (
+        ) : null}
+        {showSend ? (
           <button
             type="submit"
             hidden={!context && !hasMessage}
@@ -793,7 +810,7 @@ export function HomeComposer({
               <path d="M10 16V4m-5.5 5.5L10 4l5.5 5.5" />
             </svg>
           </button>
-        )}
+        ) : null}
       </div>
     </form>
   );

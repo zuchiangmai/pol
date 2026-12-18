@@ -108,6 +108,7 @@ export interface PolQuotaExtensionOptions {
   readonly personalMeter?: (conversationId: ConversationId, meta: Readonly<PolSessionMetaState> | undefined) => Meter | undefined;
   readonly payerOf?: (conversationId: ConversationId, meta: Readonly<PolSessionMetaState> | undefined) => string;
   readonly maxTokensPerJob?: number | (() => number);
+  readonly maxCodemodeNestedCalls?: number;
   readonly onAssistantResponse?: (
     message: AssistantMessage,
     api: HookApi,
@@ -133,7 +134,29 @@ function sumConversationTokens(usage: Awaited<ReturnType<DocumentReader["snapsho
   return sum;
 }
 
+const DEFAULT_CODEMODE_TIMEOUT_MS = 60_000;
+const DEFAULT_CODEMODE_MEMORY_LIMIT_BYTES = 16 * 1024 * 1024;
+const MAX_CODEMODE_WORKERS = 4;
+const MAX_CODEMODE_NESTED_CALLS = 32;
+
+let activeCodemodeWorkers = 0;
+
+function acquireCodemodeWorker(): () => void {
+  if (activeCodemodeWorkers >= MAX_CODEMODE_WORKERS) {
+    throw new Error(`Codemode worker concurrency limit reached (max ${MAX_CODEMODE_WORKERS})`);
+  }
+  activeCodemodeWorkers += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    activeCodemodeWorkers = Math.max(0, activeCodemodeWorkers - 1);
+  };
+}
+
 export function createPolQuotaExtension(options: PolQuotaExtensionOptions = {}): Extension {
+  const nestedCallsByParent = new Map<string, Set<string>>();
+  const maxCodemodeNestedCalls = options.maxCodemodeNestedCalls ?? MAX_CODEMODE_NESTED_CALLS;
   const checkLimits = async (api: HookApi, context: Context): Promise<string | undefined> => {
     const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
     const payer = options.payerOf ? options.payerOf(api.conversationId, meta) : meta?.payer || meta?.owner || meta?.asker || "anonymous";
@@ -160,11 +183,30 @@ export function createPolQuotaExtension(options: PolQuotaExtensionOptions = {}):
     name: "pol.quota",
     hooks: [
       hook(ToolTask, {
-        async beforeTool(_call, api, context) {
+        async beforeTool(call, api, context) {
+          if (call.parent && maxCodemodeNestedCalls > 0) {
+            const parentKey = `${String(api.conversationId)}:${String(call.parent.taskId)}`;
+            let seen = nestedCallsByParent.get(parentKey);
+            if (!seen) {
+              seen = new Set<string>();
+              nestedCallsByParent.set(parentKey, seen);
+            }
+            if (!seen.has(call.id)) {
+              if (seen.size >= maxCodemodeNestedCalls) {
+                return {
+                  block: `Codemode nested tool call limit exceeded (max ${maxCodemodeNestedCalls} calls per execution)`,
+                };
+              }
+              seen.add(call.id);
+            }
+          }
           const denied = await checkLimits(api, context);
           return denied ? { block: denied } : undefined;
         },
         async afterTool(call, result, api, context) {
+          if (call.name === "codemode") {
+            nestedCallsByParent.delete(`${String(api.conversationId)}:${String(api.taskId)}`);
+          }
           const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
           if (options.onToolResult) {
             return options.onToolResult(call, result, api, meta, context);
@@ -505,7 +547,13 @@ export function installPolDurableSuite(options: InstallPolDurableSuiteOptions): 
   }
   let codemodeSandbox: CodemodeSandboxBase | undefined;
   if (options.enableCodemode !== false) {
-    codemodeSandbox = options.codemodeSandbox ?? new CodemodeSandbox();
+    codemodeSandbox =
+      options.codemodeSandbox ??
+      new CodemodeSandbox({
+        timeoutMs: DEFAULT_CODEMODE_TIMEOUT_MS,
+        memoryLimitBytes: DEFAULT_CODEMODE_MEMORY_LIMIT_BYTES,
+        acquireWorker: acquireCodemodeWorker,
+      });
     options.registry.install(createCodemodeExtension({ sandbox: codemodeSandbox, models: false }));
   }
   options.registry.install(createPolQuotaExtension(options.quota));

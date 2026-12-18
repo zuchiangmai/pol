@@ -3081,3 +3081,60 @@ test("group replies share neither a workspace nor a timeline with direct message
   expect(userTurns.at(-1)?.join(" ")).not.toContain(marker);
   expect(store.getBotHead(city, asker, "writer")).toEqual(before);
 });
+
+test("drainForShutdown stops queued jobs from starting, waits for an active turn, and resolves on timeout", async () => {
+  let enteredFirst!: () => void;
+  const firstEntered = new Promise<void>((resolve) => {
+    enteredFirst = resolve;
+  });
+  let releaseFirst!: () => void;
+  const firstGate = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  const h = mount(workspace(), async (prompt) => {
+    if (prompt === "Active job") {
+      enteredFirst();
+      await firstGate;
+    }
+    return { text: `done:${prompt}` };
+  });
+
+  const first = h.runner.start(asker, { ask: "Active job" });
+  await firstEntered;
+
+  const drainPromise = h.runner.drainForShutdown(2_000);
+  const queued = h.runner.start(other, { ask: "Queued during shutdown" });
+  await new Promise((r) => setTimeout(r, 30));
+  expect(h.store.getJob(queued.job)?.state).toBe("queued");
+  expect(h.prompts).toEqual(["Active job"]);
+
+  releaseFirst();
+  await drainPromise;
+  expect(h.store.getJob(first.job)?.state).toBe("done");
+  expect(h.store.getJob(queued.job)?.state).toBe("queued");
+  expect(h.prompts).toEqual(["Active job"]);
+  h.close();
+
+  let enteredStuck!: () => void;
+  const stuckEntered = new Promise<void>((resolve) => {
+    enteredStuck = resolve;
+  });
+  let releaseStuck!: () => void;
+  const stuckGate = new Promise<void>((resolve) => {
+    releaseStuck = resolve;
+  });
+  const h2 = mount(workspace(), async () => {
+    enteredStuck();
+    await stuckGate;
+    return { text: "late" };
+  });
+  h2.runner.start(asker, { ask: "Stuck job" });
+  await stuckEntered;
+  const startedAt = Date.now();
+  await h2.runner.drainForShutdown(80);
+  const elapsedMs = Date.now() - startedAt;
+  expect(elapsedMs).toBeGreaterThanOrEqual(60);
+  expect(elapsedMs).toBeLessThan(1_000);
+  h2.close();
+  releaseStuck();
+});

@@ -1,6 +1,6 @@
 import { Icon } from "@pol/ui-kit/figures";
 import { Menu } from "@pol/ui-kit/menu";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import type { DemosRichBlockNode, DemosRichInlineNode } from "../model.ts";
 import type { DemosWebCitation } from "../turns.ts";
 import { downloadMessageFile, tableCsv, tableHtml, tableText } from "./message-export.ts";
@@ -506,103 +506,123 @@ function TableBlock({
   );
 }
 
-export function Markdown({ text, manuscript, citations = [], streaming = false, onNavigate, t = (key) => key }: MarkdownProps): ReactNode {
-  const citationByIndex = new Map(citations.map((c) => [c.index, c]));
-  const blocks = parseMarkdownBlocks(text, manuscript?.title);
-
-  return (
-    <div className="dm-md" dir="auto">
-      {blocks.map((block) => {
-        if (block.kind === "slide") {
-          return (
-            <figure key={block.id} className="dm-figure">
-              {manuscript?.figure(block.page, block.caption)}
-              <figcaption className="dm-caption">{block.caption}</figcaption>
-            </figure>
-          );
-        }
-        if (block.kind === "hr") {
-          return <hr key={block.id} className="dm-hr" />;
-        }
-        if (block.kind === "heading") {
-          const content = renderInlineMarkdown(block.text, citationByIndex, block.id, true, onNavigate);
-          if (block.level === 2) {
-            return (
-              <h2 key={block.id} className="dm-md-h2">
-                {content}
-              </h2>
-            );
-          }
-          if (block.level === 3) {
-            return (
-              <h3 key={block.id} className="dm-md-h3">
-                {content}
-              </h3>
-            );
-          }
-          return (
-            <h4 key={block.id} className="dm-md-h4">
-              {content}
-            </h4>
-          );
-        }
-        if (block.kind === "code") {
-          return <CodeBlock key={block.id} lang={block.lang} code={block.code} t={t} />;
-        }
-        if (block.kind === "quote") {
-          return (
-            <blockquote key={block.id} className="dm-md-quote">
-              {block.lines.map((line) => (
-                <p key={line.id}>{renderInlineMarkdown(line.value, citationByIndex, line.id, true, onNavigate)}</p>
-              ))}
-            </blockquote>
-          );
-        }
-        if (block.kind === "ul") {
-          return (
-            <ul key={block.id} className="dm-md-list">
-              {block.items.map((it) => {
-                const task = /^\[([ xX])\]\s+(.+)$/.exec(it.value);
-                if (!task) return <li key={it.id}>{renderInlineMarkdown(it.value, citationByIndex, it.id, true, onNavigate)}</li>;
-                return (
-                  <li key={it.id} className="dm-task-row">
-                    <label>
-                      <input type="checkbox" checked={task[1] !== " "} disabled />
-                      <span>{renderInlineMarkdown(task[2] ?? "", citationByIndex, it.id, true, onNavigate)}</span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-          );
-        }
-        if (block.kind === "ol") {
-          return (
-            <ol key={block.id} className="dm-md-list">
-              {block.items.map((it) => (
-                <li key={it.id}>{renderInlineMarkdown(it.value, citationByIndex, it.id, true, onNavigate)}</li>
-              ))}
-            </ol>
-          );
-        }
-        if (block.kind === "table") {
-          return <TableBlock key={block.id} block={block} citations={citationByIndex} onNavigate={onNavigate} t={t} />;
-        }
-        return (
-          <p key={block.id} className="dm-md-p">
-            {block.lines.map((ln) => (
-              <span key={ln.id}>
-                {ln.order > 0 ? <br /> : null}
-                {renderInlineMarkdown(ln.value, citationByIndex, ln.id, true, onNavigate)}
-              </span>
-            ))}
-          </p>
-        );
-      })}
-      {streaming ? <span className="dm-stream-cursor" aria-hidden="true" /> : null}
-    </div>
-  );
+function sameCitations(a: readonly DemosWebCitation[] | undefined, b: readonly DemosWebCitation[] | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (!x || !y || x.index !== y.index || x.url !== y.url || x.title !== y.title || x.site !== y.site) return false;
+  }
+  return true;
 }
+
+export const Markdown = memo(
+  function Markdown({ text, manuscript, citations = [], streaming = false, onNavigate, t = (key) => key }: MarkdownProps): ReactNode {
+    const citationByIndex = new Map(citations.map((c) => [c.index, c]));
+    const blocks = parseMarkdownBlocks(text, manuscript?.title);
+
+    return (
+      <div className="dm-md" dir="auto">
+        {blocks.map((block) => {
+          if (block.kind === "slide") {
+            return (
+              <figure key={block.id} className="dm-figure">
+                {manuscript?.figure(block.page, block.caption)}
+                <figcaption className="dm-caption">{block.caption}</figcaption>
+              </figure>
+            );
+          }
+          if (block.kind === "hr") {
+            return <hr key={block.id} className="dm-hr" />;
+          }
+          if (block.kind === "heading") {
+            const content = renderInlineMarkdown(block.text, citationByIndex, block.id, true, onNavigate);
+            if (block.level === 2) {
+              return (
+                <h2 key={block.id} className="dm-md-h2">
+                  {content}
+                </h2>
+              );
+            }
+            if (block.level === 3) {
+              return (
+                <h3 key={block.id} className="dm-md-h3">
+                  {content}
+                </h3>
+              );
+            }
+            return (
+              <h4 key={block.id} className="dm-md-h4">
+                {content}
+              </h4>
+            );
+          }
+          if (block.kind === "code") {
+            return <CodeBlock key={block.id} lang={block.lang} code={block.code} t={t} />;
+          }
+          if (block.kind === "quote") {
+            return (
+              <blockquote key={block.id} className="dm-md-quote">
+                {block.lines.map((line) => (
+                  <p key={line.id}>{renderInlineMarkdown(line.value, citationByIndex, line.id, true, onNavigate)}</p>
+                ))}
+              </blockquote>
+            );
+          }
+          if (block.kind === "ul") {
+            return (
+              <ul key={block.id} className="dm-md-list">
+                {block.items.map((it) => {
+                  const task = /^\[([ xX])\]\s+(.+)$/.exec(it.value);
+                  if (!task) return <li key={it.id}>{renderInlineMarkdown(it.value, citationByIndex, it.id, true, onNavigate)}</li>;
+                  return (
+                    <li key={it.id} className="dm-task-row">
+                      <label>
+                        <input type="checkbox" checked={task[1] !== " "} disabled />
+                        <span>{renderInlineMarkdown(task[2] ?? "", citationByIndex, it.id, true, onNavigate)}</span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            );
+          }
+          if (block.kind === "ol") {
+            return (
+              <ol key={block.id} className="dm-md-list">
+                {block.items.map((it) => (
+                  <li key={it.id}>{renderInlineMarkdown(it.value, citationByIndex, it.id, true, onNavigate)}</li>
+                ))}
+              </ol>
+            );
+          }
+          if (block.kind === "table") {
+            return <TableBlock key={block.id} block={block} citations={citationByIndex} onNavigate={onNavigate} t={t} />;
+          }
+          return (
+            <p key={block.id} className="dm-md-p">
+              {block.lines.map((ln) => (
+                <span key={ln.id}>
+                  {ln.order > 0 ? <br /> : null}
+                  {renderInlineMarkdown(ln.value, citationByIndex, ln.id, true, onNavigate)}
+                </span>
+              ))}
+            </p>
+          );
+        })}
+        {streaming ? <span className="dm-stream-cursor" aria-hidden="true" /> : null}
+      </div>
+    );
+  },
+  (prev, next) =>
+    prev.text === next.text &&
+    prev.streaming === next.streaming &&
+    prev.manuscript === next.manuscript &&
+    prev.onNavigate === next.onNavigate &&
+    prev.t === next.t &&
+    sameCitations(prev.citations, next.citations),
+);
 
 function renderRichInlineNodes(nodes: readonly DemosRichInlineNode[], keyPrefix: string): readonly ReactNode[] {
   const keyed = toKeyedList(nodes, keyPrefix);
