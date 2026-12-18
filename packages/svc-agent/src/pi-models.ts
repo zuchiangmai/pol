@@ -30,6 +30,7 @@ import {
   readMeterNumber,
 } from "@pol/svc-kit";
 import { READ_TOOL_RESULT } from "rakazo-context";
+import { OMITTED_TOOL_IMAGE_CONTENT, SYNTHETIC_TOOL_IMAGE_CONTENT } from "./memory-revisions.ts";
 
 export interface AgentChatRequest extends Pick<RoutedChatRequest, "liveDraft" | "onAttempt"> {
   readonly messages: readonly RoutedChatMessage[];
@@ -120,7 +121,6 @@ export const MAX_TOOL_RESULT_IMAGE_MESSAGES = 2;
 const DEFAULT_CONTEXT_WINDOW_TOKENS = 128_000;
 const MIN_CONTEXT_WINDOW_TOKENS = 4_096;
 const MAX_CONTEXT_WINDOW_TOKENS = 10_000_000;
-const OMITTED_TOOL_IMAGE_CONTENT = "[Earlier tool image omitted from context to preserve window budget.]";
 
 export type ModelSlot = AiSlot;
 
@@ -289,7 +289,7 @@ function convertTranscriptToStoredMessages(
   function flushToolImages() {
     if (!toolImages.length) return;
     toolImageMessageIndexes.push(out.length);
-    out.push({ role: "user", content: "Attached images from tool results.", images: toolImages });
+    out.push({ role: "user", content: SYNTHETIC_TOOL_IMAGE_CONTENT, images: toolImages });
     toolImages = [];
   }
   for (const msg of messages) {

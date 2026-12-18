@@ -19,7 +19,7 @@ import { type BotSkill, readBotSkill, skillCard } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
 import { AgentHandoffs } from "./handoffs.ts";
 import { ManuscriptStore } from "./manuscript-store.ts";
-import { MemoryRevisionStore, TurnEnvelopeStore } from "./memory-revisions.ts";
+import { MemoryRevisionStore, TurnEnvelopeStore, TurnTaintTracker } from "./memory-revisions.ts";
 import {
   allocateSkillSlug,
   deterministicMemoryId,
@@ -1283,6 +1283,7 @@ export class AgentStore {
   readonly scratchpad: ScratchpadStore;
   readonly memoryRevisions: MemoryRevisionStore;
   readonly turnEnvelopes: TurnEnvelopeStore;
+  readonly turnTaints: TurnTaintTracker;
   private readonly db: DatabaseSync;
   private readonly getByClientStmt: StatementSync;
   private readonly getClientReqStmt: StatementSync;
@@ -1396,6 +1397,8 @@ export class AgentStore {
     this.memoryRevisions = new MemoryRevisionStore(this.db);
     this.turnEnvelopes = new TurnEnvelopeStore(this.db);
     this.turnEnvelopes.attachJobCleanupTrigger();
+    this.turnTaints = new TurnTaintTracker(this.db);
+    this.turnTaints.attachJobCleanupTrigger();
     this.saveCkptStateStmt = this.db.prepare(
       this.workspaceReferences
         ? "insert or replace into agent_checkpoint_states (job_id, seq, snapshot_v2_json) values (?, ?, ?)"

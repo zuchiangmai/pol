@@ -321,6 +321,14 @@ export class MemoryRevisionStore {
   }
 }
 
+export const SYNTHETIC_TOOL_IMAGE_CONTENT = "Attached images from tool results.";
+
+export const OMITTED_TOOL_IMAGE_CONTENT = "[Earlier tool image omitted from context to preserve window budget.]";
+
+export function isSyntheticToolImageMessage(msg: { readonly role: string; readonly content: string }): boolean {
+  return msg.role === "user" && (msg.content === SYNTHETIC_TOOL_IMAGE_CONTENT || msg.content === OMITTED_TOOL_IMAGE_CONTENT);
+}
+
 export interface TurnEnvelopeMessage {
   readonly role: string;
   readonly content: string;
@@ -389,7 +397,8 @@ export class TurnEnvelopeStore {
   ): T[] {
     let lastUserIndex = -1;
     for (let i = messages.length - 1; i >= 0; i -= 1) {
-      if (messages[i]?.role === "user") {
+      const candidate = messages[i];
+      if (candidate?.role === "user" && !isSyntheticToolImageMessage(candidate)) {
         lastUserIndex = i;
         break;
       }
@@ -400,7 +409,7 @@ export class TurnEnvelopeStore {
     const latestSuffix = stored.get(lastUserIndex) ?? this.sealOrReplay(jobId, lastUserIndex, computeCurrentSuffix, now);
 
     return messages.map((message, index) => {
-      if (message.role !== "user") return message;
+      if (message.role !== "user" || isSyntheticToolImageMessage(message)) return message;
       const suffix = index === lastUserIndex ? latestSuffix : stored.get(index);
       if (!suffix) return message;
       return {
@@ -437,8 +446,18 @@ export const OUTSIDE_TAINT_TOOLS: ReadonlySet<string> = new Set([
   "browser_navigate",
   "browser_snapshot",
   "browser_act",
+  "call",
+  "search_records",
+  "get_record",
+  "event_materials",
+  "transcribe_audio",
   "pol_web_search",
   "pol_web_fetch",
+  "pol_call",
+  "pol_search_records",
+  "pol_get_record",
+  "pol_event_materials",
+  "pol_transcribe_audio",
 ]);
 
 const EXTERNAL_MEMORY_TAINT_TOOLS: ReadonlySet<string> = new Set([
@@ -456,15 +475,43 @@ export function isOutsideContentTool(toolName: string): boolean {
   if (normalized.startsWith("mcp_")) return true;
   if (normalized.startsWith("pol_")) {
     const unprefixed = normalized.slice(4);
-    if (OUTSIDE_TAINT_TOOLS.has(unprefixed)) return true;
+    if (OUTSIDE_TAINT_TOOLS.has(unprefixed) || EXTERNAL_MEMORY_TAINT_TOOLS.has(unprefixed)) return true;
   }
   return false;
 }
 
 export class TurnTaintTracker {
+  private readonly db?: DatabaseSync;
   private readonly tainted = new Map<string, Set<string>>();
 
-  markTainted(jobId: string, reason: string): void {
+  constructor(db?: DatabaseSync) {
+    if (db) {
+      this.db = db;
+      db.exec(`
+        create table if not exists agent_turn_taints (
+          job_id     text not null,
+          reason     text not null,
+          created_at integer not null,
+          primary key (job_id, reason)
+        ) strict;
+      `);
+    }
+  }
+
+  attachJobCleanupTrigger(): boolean {
+    if (!this.db?.isOpen) return false;
+    const row = this.db.prepare("select 1 from sqlite_master where type = 'table' and name = 'agent_jobs' limit 1").get();
+    if (!row) return false;
+    this.db.exec(`
+      create trigger if not exists agent_turn_taints_job_removed
+      after delete on agent_jobs begin
+        delete from agent_turn_taints where job_id = old.id;
+      end;
+    `);
+    return true;
+  }
+
+  markTainted(jobId: string, reason: string, now = Date.now()): void {
     const cleanReason = reason.trim() || "outside_content";
     let entries = this.tainted.get(jobId);
     if (!entries) {
@@ -472,24 +519,49 @@ export class TurnTaintTracker {
       this.tainted.set(jobId, entries);
     }
     entries.add(cleanReason);
+    if (this.db?.isOpen) {
+      this.db
+        .prepare("insert or ignore into agent_turn_taints (job_id, reason, created_at) values (?, ?, ?)")
+        .run(jobId, cleanReason, Math.trunc(now));
+    }
   }
 
-  recordToolResult(jobId: string, toolName: string): boolean {
+  recordToolResult(jobId: string, toolName: string, now = Date.now()): boolean {
     if (!isOutsideContentTool(toolName)) return false;
-    this.markTainted(jobId, toolName.trim().toLowerCase());
+    this.markTainted(jobId, toolName.trim().toLowerCase(), now);
     return true;
   }
 
   isTainted(jobId: string): boolean {
+    if (this.db) {
+      if (!this.db.isOpen) return false;
+      const row = this.db.prepare("select 1 from agent_turn_taints where job_id = ? limit 1").get(jobId);
+      if (row) return true;
+      this.tainted.delete(jobId);
+      return false;
+    }
     return (this.tainted.get(jobId)?.size ?? 0) > 0;
   }
 
   reasons(jobId: string): readonly string[] {
+    if (this.db) {
+      if (!this.db.isOpen) return [];
+      const rows = this.db
+        .prepare("select reason from agent_turn_taints where job_id = ? order by created_at asc, reason asc")
+        .all(jobId) as Array<{ readonly reason?: unknown }>;
+      const list = rows.map((entry) => (typeof entry.reason === "string" ? entry.reason : "")).filter((reason) => reason.length > 0);
+      if (list.length > 0) this.tainted.set(jobId, new Set(list));
+      else this.tainted.delete(jobId);
+      return list;
+    }
     return [...(this.tainted.get(jobId) ?? [])];
   }
 
   clear(jobId: string): void {
     this.tainted.delete(jobId);
+    if (this.db?.isOpen) {
+      this.db.prepare("delete from agent_turn_taints where job_id = ?").run(jobId);
+    }
   }
 }
 

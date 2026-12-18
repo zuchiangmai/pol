@@ -7,12 +7,15 @@ import {
   evaluateRememberGate,
   guardSandboxMemorySync,
   isOutsideContentTool,
+  isSyntheticToolImageMessage,
   MAX_MEMORY_REVISIONS,
   type MemoryDocumentKey,
   MemoryRevisionConflictError,
   MemoryRevisionNotFoundError,
   MemoryRevisionStore,
+  OMITTED_TOOL_IMAGE_CONTENT,
   OUTSIDE_TAINT_TOOLS,
+  SYNTHETIC_TOOL_IMAGE_CONTENT,
   TurnEnvelopeStore,
   TurnTaintTracker,
 } from "../src/memory-revisions.ts";
@@ -402,6 +405,72 @@ describe("TurnEnvelopeStore", () => {
     agentStore.resetAgentHistory("city_zuzalu", () => {});
     expect(linked.get(created.job.id, 1)).toBeUndefined();
   });
+
+  test("skips synthetic tool-image user messages when locating lastUserIndex and replaying envelopes", () => {
+    const db = openDb();
+    const envelopes = new TurnEnvelopeStore(db);
+    let computeCalls = 0;
+
+    expect(isSyntheticToolImageMessage({ role: "user", content: SYNTHETIC_TOOL_IMAGE_CONTENT })).toBe(true);
+    expect(isSyntheticToolImageMessage({ role: "user", content: OMITTED_TOOL_IMAGE_CONTENT })).toBe(true);
+    expect(isSyntheticToolImageMessage({ role: "assistant", content: SYNTHETIC_TOOL_IMAGE_CONTENT })).toBe(false);
+    expect(isSyntheticToolImageMessage({ role: "user", content: "Real user turn" })).toBe(false);
+
+    const step1 = [
+      { role: "system", content: "sys" },
+      { role: "user", content: "Inspect shot.png" },
+    ];
+    const wired1 = envelopes.applySealedEnvelopes(
+      "ag_img",
+      step1,
+      () => {
+        computeCalls += 1;
+        return "\n<durable_memory>v1</durable_memory>";
+      },
+      100,
+    );
+    expect(computeCalls).toBe(1);
+    expect(wired1[1]?.content).toBe("Inspect shot.png\n<durable_memory>v1</durable_memory>");
+
+    const step2 = [
+      ...step1,
+      { role: "assistant", content: "reading" },
+      { role: "tool", content: "[image:image/png]" },
+      { role: "user", content: SYNTHETIC_TOOL_IMAGE_CONTENT },
+    ];
+    const wired2 = envelopes.applySealedEnvelopes(
+      "ag_img",
+      step2,
+      () => {
+        computeCalls += 1;
+        return "\n<durable_memory>v2</durable_memory>";
+      },
+      200,
+    );
+    expect(computeCalls).toBe(1);
+    expect(wired2[1]?.content).toBe(wired1[1]?.content);
+    expect(wired2[4]?.content).toBe(SYNTHETIC_TOOL_IMAGE_CONTENT);
+    expect(envelopes.get("ag_img", 4)).toBeUndefined();
+
+    const step3 = [
+      ...step1,
+      { role: "assistant", content: "reading" },
+      { role: "tool", content: "[image:image/png]" },
+      { role: "user", content: OMITTED_TOOL_IMAGE_CONTENT },
+    ];
+    const wired3 = envelopes.applySealedEnvelopes(
+      "ag_img",
+      step3,
+      () => {
+        computeCalls += 1;
+        return "\n<durable_memory>v3</durable_memory>";
+      },
+      300,
+    );
+    expect(computeCalls).toBe(1);
+    expect(wired3[1]?.content).toBe(wired1[1]?.content);
+    expect(wired3[4]?.content).toBe(OMITTED_TOOL_IMAGE_CONTENT);
+  });
 });
 
 describe("TurnTaintTracker, evaluateRememberGate, and guardSandboxMemorySync", () => {
@@ -414,6 +483,16 @@ describe("TurnTaintTracker, evaluateRememberGate, and guardSandboxMemorySync", (
     expect(isOutsideContentTool("recall_memory")).toBe(true);
     expect(isOutsideContentTool("reflect_memory")).toBe(true);
     expect(isOutsideContentTool("pol_read_web_page")).toBe(true);
+    expect(isOutsideContentTool("call")).toBe(true);
+    expect(isOutsideContentTool("pol_call")).toBe(true);
+    expect(isOutsideContentTool("search_records")).toBe(true);
+    expect(isOutsideContentTool("pol_search_records")).toBe(true);
+    expect(isOutsideContentTool("get_record")).toBe(true);
+    expect(isOutsideContentTool("pol_get_record")).toBe(true);
+    expect(isOutsideContentTool("event_materials")).toBe(true);
+    expect(isOutsideContentTool("pol_event_materials")).toBe(true);
+    expect(isOutsideContentTool("transcribe_audio")).toBe(true);
+    expect(isOutsideContentTool("pol_transcribe_audio")).toBe(true);
 
     expect(isOutsideContentTool("remember")).toBe(false);
     expect(isOutsideContentTool("personal_memory")).toBe(false);
@@ -488,6 +567,36 @@ describe("TurnTaintTracker, evaluateRememberGate, and guardSandboxMemorySync", (
     tracker.clear("ag_1");
     expect(tracker.isTainted("ag_1")).toBe(false);
     expect(tracker.reasons("ag_1")).toEqual([]);
+  });
+
+  test("persists TurnTaintTracker in SQLite across restart and cleans up on agent_jobs delete", () => {
+    const root = mkdtempSync(join(tmpdir(), "turn-taints-"));
+    closers.push(() => rmSync(root, { recursive: true, force: true }));
+    const dbPath = join(root, "agent.sqlite");
+    const store1 = new AgentStore(dbPath);
+    const created = store1.createJob({
+      city: "city_zuzalu",
+      asker: "did:example:owner",
+      bot: "editor",
+      ask: "fetch outside",
+      slot: "main",
+      think: false,
+      now: 1,
+    });
+    expect(store1.turnTaints.isTainted(created.job.id)).toBe(false);
+    expect(store1.turnTaints.recordToolResult(created.job.id, "pol_web_fetch", 10)).toBe(true);
+    expect(store1.turnTaints.isTainted(created.job.id)).toBe(true);
+    expect(store1.turnTaints.reasons(created.job.id)).toEqual(["pol_web_fetch"]);
+    store1.close();
+
+    const store2 = new AgentStore(dbPath);
+    closers.push(() => store2.close());
+    expect(store2.turnTaints.isTainted(created.job.id)).toBe(true);
+    expect(store2.turnTaints.reasons(created.job.id)).toEqual(["pol_web_fetch"]);
+
+    store2.resetAgentHistory("city_zuzalu", () => {});
+    expect(store2.turnTaints.isTainted(created.job.id)).toBe(false);
+    expect(store2.turnTaints.reasons(created.job.id)).toEqual([]);
   });
 
   test("guardSandboxMemorySync blocks workspace MEMORY.md overwrites during tainted turns", () => {

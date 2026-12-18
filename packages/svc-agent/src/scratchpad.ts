@@ -444,13 +444,23 @@ export function createScratchpadTool(
       if (!bot || !owner || owner !== ctx.asker || owner === city || ctx.holder || ctx.cap) {
         throw new SvcFailure("deny", "Use your own assistant in a personal chat to access scratchpad.");
       }
+      if (!ctx.publication || ctx.publication.kind === "routine") {
+        throw new SvcFailure("deny", "Use your own assistant in a direct chat.");
+      }
+      const action = input.action;
+      const tainted = Boolean(taintCheck?.(ctx) || contextTainted(ctx));
+      if (action !== "list" && tainted) {
+        const approved = ctx.publication.kind === "approved" && ctx.publication.approver === owner && !ctx.publication.stale;
+        if (!approved) {
+          throw new SvcFailure("deny", "This change needs your confirmation.");
+        }
+      }
       const store = getStore() ?? ctx.store?.scratchpad;
       if (!store) {
         throw new SvcFailure("bad", "Scratchpad store is unavailable.");
       }
       const scope: ScratchpadScope = { city, owner, bot };
       const at = resolveNow(ctx);
-      const action = input.action;
 
       switch (action) {
         case "list": {

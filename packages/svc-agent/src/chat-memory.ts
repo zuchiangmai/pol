@@ -41,6 +41,25 @@ export function memoryDocumentKey(city: string, ownerDid: string, scope: MemoryS
   };
 }
 
+export function seedMemoryBaselineIfNeeded(
+  store: AgentStore,
+  docKey: MemoryDocumentKey,
+  preExistingMarkdown: string,
+  emptyMarkdown: string,
+  now: number,
+): boolean {
+  if (store.memoryRevisions.readHead(docKey) !== undefined) return false;
+  const normalized = normalizeMemoryMarkdown(preExistingMarkdown, emptyMarkdown);
+  if (normalized === emptyMarkdown) return false;
+  store.memoryRevisions.commitDocument(docKey, {
+    content: normalized,
+    expectedRevision: 0,
+    tainted: false,
+    now,
+  });
+  return true;
+}
+
 function category(value: unknown) {
   if (value === undefined) return undefined;
   const kind = kinds.find((k) => k === value);
@@ -204,6 +223,9 @@ export function prepareMemoryChange(store: AgentStore, scope: Scope, input: Reco
 export function applyMemoryChange(store: AgentStore, scope: Scope, input: Record<string, unknown>, job: string, now: number) {
   store.transaction(() => {
     const memScope = memoryScope(input.scope);
+    const emptyMarkdown = memScope === "shared" ? EMPTY_SHARED_MEMORY_MARKDOWN : EMPTY_MEMORY_MARKDOWN;
+    const docKey = memoryDocumentKey(scope.city, scope.owner, memScope, scope.bot);
+    const preExisting = store.getMemoryMarkdown(scope.city, scope.owner, scope.bot, memScope);
     const before = store.listMemories(scope.city, scope.owner, scope.bot, memScope);
     const { id, text, topic, action } = input;
     const endsOn = typeof input.endsOn === "string" && input.endsOn ? normalizeMemoryEndDate(input.endsOn) : undefined;
@@ -240,7 +262,8 @@ export function applyMemoryChange(store: AgentStore, scope: Scope, input: Record
     )
       throw new SvcFailure("conflict", "This would change another memory. Review saved memories first.");
     const nextMarkdown = store.getMemoryMarkdown(scope.city, scope.owner, scope.bot, memScope);
-    store.memoryRevisions.commitDocument(memoryDocumentKey(scope.city, scope.owner, memScope, scope.bot), {
+    seedMemoryBaselineIfNeeded(store, docKey, preExisting, emptyMarkdown, now);
+    store.memoryRevisions.commitDocument(docKey, {
       content: nextMarkdown,
       sourceJobId: job,
       tainted: false,
@@ -382,7 +405,8 @@ function isPersonalDirectOwnerContext(ctx: ToolRunContext): boolean {
       ctx.owner !== ctx.city &&
       !ctx.holder &&
       !ctx.cap &&
-      ctx.publication?.kind !== "routine",
+      ctx.publication &&
+      ctx.publication.kind !== "routine",
   );
 }
 
@@ -578,6 +602,8 @@ export const rememberTool: AgentTool = {
     let alreadySaved: string[] | undefined;
     let lostQuotes: string[] = [];
     const committed = store.transaction(() => {
+      const preExisting = store.getMemoryMarkdown(city, owner, bot, memScope);
+      seedMemoryBaselineIfNeeded(store, docKey, preExisting, emptyMarkdown, now);
       const result = store.memoryRevisions.commitWithRetry(docKey, () => {
         const existing = store.getMemoryMarkdown(city, owner, bot, memScope);
         const edited = editMemory(existing, ops, botMemoryMaxBytes());

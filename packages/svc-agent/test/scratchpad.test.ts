@@ -47,11 +47,13 @@ interface MakeCtxOptions {
   readonly jobId?: string;
   readonly now?: () => number;
   readonly tainted?: boolean;
+  readonly publication?: ToolRunContext["publication"] | null;
 }
 
 function makeCtx(overrides: MakeCtxOptions = {}): ToolRunContext & { readonly tainted?: boolean } {
   const owner = overrides.owner === undefined ? SCOPE.owner : overrides.owner;
   const bot = overrides.bot === undefined ? SCOPE.bot : overrides.bot;
+  const publication = overrides.publication === undefined ? { kind: "foreground" as const, callId: "call-1" } : overrides.publication;
   return {
     city: overrides.city ?? SCOPE.city,
     asker: overrides.asker ?? SCOPE.owner,
@@ -61,6 +63,7 @@ function makeCtx(overrides: MakeCtxOptions = {}): ToolRunContext & { readonly ta
     ...(overrides.cap !== undefined ? { cap: overrides.cap } : {}),
     ...(overrides.now !== undefined ? { now: overrides.now } : {}),
     ...(overrides.tainted !== undefined ? { tainted: overrides.tainted } : {}),
+    ...(publication !== null ? { publication } : {}),
     jobId: overrides.jobId ?? "job-1",
     signal: new AbortController().signal,
   };
@@ -521,6 +524,49 @@ describe("createScratchpadTool", () => {
     expect(checkThirdArg({ action: "list" }, taintedJobCtx)).toBe(false);
     expect(checkThirdArg({ action: "add" }, cleanCtx)).toBe(false);
     expect(checkThirdArg({ action: "add" }, taintedJobCtx)).toBe(true);
+  });
+
+  test("enforces publication and non-stale owner approval on tainted writes", async () => {
+    const { store } = openStore();
+    const tool = createScratchpadTool(
+      () => store,
+      () => 1_000,
+    );
+
+    await expect(tool.execute({ action: "list" }, makeCtx({ publication: null }))).rejects.toThrow(
+      "Use your own assistant in a direct chat.",
+    );
+    await expect(
+      tool.execute({ action: "add", title: "Routine blocked" }, makeCtx({ publication: { kind: "routine", callId: "r1" } })),
+    ).rejects.toThrow("Use your own assistant in a direct chat.");
+
+    await expect(tool.execute({ action: "list" }, makeCtx({ tainted: true }))).resolves.toEqual({
+      items: [],
+      openCount: 0,
+      parkedCount: 0,
+    });
+    await expect(tool.execute({ action: "add", title: "Unapproved tainted" }, makeCtx({ tainted: true }))).rejects.toThrow(
+      "This change needs your confirmation.",
+    );
+    await expect(
+      tool.execute(
+        { action: "add", title: "Wrong approver" },
+        makeCtx({ tainted: true, publication: { kind: "approved", callId: "a1", approver: "did:key:eve" } }),
+      ),
+    ).rejects.toThrow("This change needs your confirmation.");
+    await expect(
+      tool.execute(
+        { action: "add", title: "Stale approval" },
+        makeCtx({ tainted: true, publication: { kind: "approved", callId: "a2", approver: SCOPE.owner, stale: true } }),
+      ),
+    ).rejects.toThrow("This change needs your confirmation.");
+    expect(store.list(SCOPE)).toEqual([]);
+
+    const approved = (await tool.execute(
+      { action: "add", title: "Fresh owner approval" },
+      makeCtx({ tainted: true, publication: { kind: "approved", callId: "a3", approver: SCOPE.owner } }),
+    )) as { readonly item: ScratchpadItem };
+    expect(approved.item.title).toBe("Fresh owner approval");
   });
 
   test("falls back to ctx.now when no explicit clock is provided", async () => {
