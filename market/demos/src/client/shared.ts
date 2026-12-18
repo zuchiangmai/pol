@@ -55,6 +55,8 @@ export interface DemosFace
   readonly groupChat?: DemosModel["groupChat"];
   readonly learning?: DemosModel["learning"];
   readonly archiveRecap?: Commands["archiveRecap"];
+  readonly gardenSeats?: Commands["gardenSeats"];
+  readonly deployGarden?: Commands["deployGarden"];
   open(job: string, output?: string): ReturnType<Commands["open"]>;
   stop(job?: string): ReturnType<Commands["stop"]>;
   remove(job: string): ReturnType<Commands["remove"]>;

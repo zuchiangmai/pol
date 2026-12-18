@@ -471,6 +471,8 @@ function Workspace(props: DemosProps): ReactNode {
                   title={canvasDeliverable.title}
                   previewGarden={props.previewGarden}
                   saveGarden={props.saveGarden}
+                  gardenSeats={props.gardenSeats}
+                  deployGarden={props.deployGarden}
                   go={go}
                   toast={toast}
                   t={t}

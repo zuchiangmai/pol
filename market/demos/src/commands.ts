@@ -15,7 +15,7 @@ import {
 import type { AdoptResult } from "./adopt.ts";
 import { type ArchiveRecapInput, type ArchiveRecapResult, archivedRecap, archiveRecapArgs } from "./archive-recap.ts";
 import { coordinatorForbiddenOutcome, signInRequiredOutcome } from "./bus.ts";
-import { type GardenActions, gardenPreview, gardenRef, studioFiles } from "./garden.ts";
+import { deployGardenResult, type GardenActions, gardenPreview, gardenRef, gardenSeatsResult, studioFiles } from "./garden.ts";
 import {
   type AdoptTarget,
   type AgentRoleId,
@@ -1534,6 +1534,48 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         const denied = ensureCoordinator();
         if (denied) return denied;
         return ops.saveGarden(input);
+      },
+    }),
+    gardenSeats: cmd({
+      doc: "List open reserved visas available for deploying a reviewed Garden website.",
+      effect: "read",
+      args: s.object({
+        limit: s.optional(s.doc(s.int(), "Maximum number of reserved visas to return")),
+        cursor: s.optional(s.doc(s.string(120), "Pagination cursor from a previous call")),
+      }),
+      ret: gardenSeatsResult,
+      async run(args) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied && !denied.ok) return denied;
+        const outcome = await ops.gardenSeats();
+        if (!outcome.ok) return outcome;
+        const page = paginateByKey(outcome.data.seats, (item) => item.cid, args.limit, args.cursor);
+        return {
+          ok: true,
+          data: {
+            seats: [...page.items],
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
+      },
+    }),
+    deployGarden: cmd({
+      doc: "Deploy a reviewed Garden website to an open or newly issued reserved visa handle (coordinators only).",
+      effect: "write",
+      confirm: true,
+      args: s.object({
+        ...gardenRef,
+        version: s.doc(s.text(64), "Website version returned by previewGarden"),
+        seat: s.doc(s.text(128), "Open reserved visa CID or @handle (issued automatically if unclaimed)"),
+        name: s.optional(s.doc(s.string(40), "Optional card display name for the reserved visa")),
+      }),
+      ret: deployGardenResult,
+      async run(input) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        return ops.deployGarden(input);
       },
     }),
     runAction: cmd({

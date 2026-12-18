@@ -1856,7 +1856,33 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }
   };
 
+  const resolveSeatCid = (raw: string): string => {
+    const trimmed = raw.trim();
+    const stripped = trimmed.startsWith("did:seat:")
+      ? trimmed.slice("did:seat:".length)
+      : trimmed.startsWith("visa:")
+        ? trimmed.slice("visa:".length)
+        : trimmed;
+    const seats = slice.getSnapshot().seats;
+    const now = ctx.clock.now();
+    const byCid = seats?.seat(stripped);
+    if (byCid) {
+      if (byCid.claim || now > byCid.until) throw refusal("Reserved visa is no longer open.");
+      return byCid.cid;
+    }
+    const cleanHandle = stripped.replace(/^@+/, "").toLowerCase();
+    const byName = cleanHandle ? seats?.named(cleanHandle) : undefined;
+    if (byName) {
+      if (byName.claim || now > byName.until) throw refusal("Reserved visa is no longer open.");
+      return byName.cid;
+    }
+    if (!trimmed.startsWith("@") && /^b[a-z2-7]{20,}$/.test(stripped)) return stripped;
+    throw refusal("Reserved visa not found.");
+  };
+
   const seatSite = async (seat: string, list: readonly SiteFile[]): Promise<void> => {
+    await waitForLocalRead();
+    const cid = resolveSeatCid(seat);
     if (publishing) return;
     const { clean } = siteOf(list);
     publishing = true;
@@ -1865,7 +1891,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       const listed = await keepAll(clean);
       const city = ctx.city.now().did;
       try {
-        await Indexes.put(ctx.store, { key: seatKey(seat, "site"), to: city, body: { kind: "static", files: filesBody(listed) } });
+        await Indexes.put(ctx.store, { key: seatKey(cid, "site"), to: city, body: { kind: "static", files: filesBody(listed) } });
       } catch (err) {
         throw passOn(err);
       }
@@ -1876,18 +1902,27 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }
   };
 
-  const seatCard = async (seat: string, name: string): Promise<void> => {
-    const had = personOf(seatDid(seat)).card?.body;
+  const seatCard = async (
+    seat: string,
+    patch: { readonly name?: string; readonly bio?: string; readonly links?: readonly CardLink[] },
+  ): Promise<{ readonly owner: string; readonly name: string; readonly bio: string; readonly linksCount: number }> => {
+    const cid = resolveSeatCid(seat);
+    const owner = seatDid(cid);
+    const had = personOf(owner).card?.body;
+    const nextName = patch.name !== undefined ? patch.name.trim().slice(0, 40) : (had?.name ?? "");
+    const nextBio = patch.bio !== undefined ? patch.bio.trim().slice(0, 400) : (had?.bio ?? "");
+    const nextLinks = patch.links !== undefined ? checkedLinks(patch.links) : (had?.links ?? []);
     try {
       await Cards.put(ctx.store, {
-        key: seatKey(seat, "card"),
+        key: seatKey(cid, "card"),
         to: ctx.city.now().did,
-        body: { ...(had ?? { bio: "", links: [] }), name: name.trim().slice(0, 40) },
+        body: { ...(had ?? {}), name: nextName, bio: nextBio, links: nextLinks },
       });
     } catch (err) {
       throw passOn(err);
     }
     await load();
+    return { owner, name: nextName, bio: nextBio, linksCount: nextLinks.length };
   };
 
   const showForm = async (kind: "garden" | "static"): Promise<void> => {
@@ -1938,12 +1973,11 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     async setCard(input) {
       await waitForLocalRead();
       if (input.seat !== undefined && input.seat.trim() !== "") {
-        const seat = input.seat.trim();
-        const trimmedName = (input.name ?? "").trim().slice(0, 40);
-        await seatCard(seat, trimmedName);
-        const owner = seatDid(seat);
-        const had = personOf(owner).card?.body;
-        return { owner, name: trimmedName, bio: had?.bio ?? "", linksCount: had?.links?.length ?? 0 };
+        return seatCard(input.seat, {
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.bio !== undefined ? { bio: input.bio } : {}),
+          ...(input.links !== undefined ? { links: input.links } : {}),
+        });
       }
       const links = input.links === undefined ? undefined : checkedLinks(input.links);
       change((d) => ({

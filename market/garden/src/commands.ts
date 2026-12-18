@@ -141,6 +141,66 @@ const siteFileSchema = s.object({
   type: s.doc(s.string(120), "MIME type"),
 });
 
+const siteFileInputSchema = s.object({
+  path: s.doc(s.text(512), "Relative or root-anchored file path inside the site"),
+  bytes: s.optional(s.doc(s.bytes(MAX_BYTES), "Raw file bytes")),
+  cid: s.optional(s.doc(s.text(200), "Host blob CID from a reviewed Garden draft")),
+  type: s.optional(s.doc(s.string(120), "MIME type")),
+});
+
+function inferSiteMime(path: string, explicit?: string): string {
+  const clean = explicit?.trim();
+  if (clean) return clean;
+  const ext = path.slice(path.lastIndexOf(".")).toLowerCase();
+  switch (ext) {
+    case ".html":
+    case ".htm":
+      return "text/html";
+    case ".css":
+      return "text/css";
+    case ".js":
+    case ".mjs":
+      return "text/javascript";
+    case ".svg":
+      return "image/svg+xml";
+    case ".png":
+      return "image/png";
+    case ".jpg":
+    case ".jpeg":
+      return "image/jpeg";
+    case ".webp":
+      return "image/webp";
+    case ".gif":
+      return "image/gif";
+    case ".avif":
+      return "image/avif";
+    case ".ico":
+      return "image/x-icon";
+    case ".woff2":
+      return "font/woff2";
+    case ".woff":
+      return "font/woff";
+    case ".ttf":
+      return "font/ttf";
+    case ".otf":
+      return "font/otf";
+    case ".mp4":
+      return "video/mp4";
+    case ".webm":
+      return "video/webm";
+    case ".mp3":
+      return "audio/mpeg";
+    case ".ogg":
+      return "audio/ogg";
+    case ".wav":
+      return "audio/wav";
+    case ".json":
+      return "application/json";
+    default:
+      return "application/octet-stream";
+  }
+}
+
 const anyDefinedSchema: Schema<unknown> = {
   is: (value: unknown): value is unknown => value !== undefined,
   field: { type: "any" },
@@ -775,7 +835,7 @@ export function gardenCommands(ops: GardenCommandOps) {
         name: s.optional(s.doc(s.string(40), "Card display name")),
         bio: s.optional(s.doc(s.string(400), "Short bio")),
         links: s.optional(s.doc(s.array(CardLinkSchema, 8), "Profile links")),
-        seat: s.optional(s.doc(s.text(128), "Optional delegated seat identifier")),
+        seat: s.optional(s.doc(s.text(128), "Optional delegated seat CID, did:seat:, visa:, or @handle")),
       }),
       ret: s.object({
         owner: s.string(),
@@ -995,8 +1055,8 @@ export function gardenCommands(ops: GardenCommandOps) {
         markdown: s.optional(s.doc(s.string(200_000), "Markdown text for markdown format")),
         bytes: s.optional(s.doc(s.bytes(MAX_BYTES), "Raw bytes of a Garden export, tar, Markdown, or ZIP file")),
         filename: s.optional(s.doc(s.string(256), "Original filename hint for byte imports")),
-        files: s.optional(s.doc(s.array(siteFileSchema, 500), "Static site files to upload or import")),
-        seat: s.optional(s.doc(s.text(128), "Optional delegated seat identifier for static upload")),
+        files: s.optional(s.doc(s.array(siteFileInputSchema, 500), "Static site files (raw bytes or host blob CIDs) to upload or import")),
+        seat: s.optional(s.doc(s.text(128), "Optional delegated seat CID, did:seat:, visa:, or @handle for static upload")),
         plot: s.optional(s.doc(s.string(64), "Optional plot name for static upload")),
         publish: s.optional(s.doc(s.boolean(), "Publish immediately after Markdown or Garden import")),
         expectedRev: s.optional(s.doc(s.int(), "Studio draft revision reviewed by the owner")),
@@ -1061,7 +1121,54 @@ export function gardenCommands(ops: GardenCommandOps) {
           if (fmt === "zip" || fmt === "static" || fmt === "studio") {
             let list: readonly SiteFile[];
             if (args.files !== undefined) {
-              list = args.files;
+              const resolved: SiteFile[] = [];
+              let totalBytes = 0;
+              for (const item of args.files) {
+                let fileBytes: Uint8Array | undefined = item.bytes;
+                if (fileBytes === undefined) {
+                  const cid = item.cid?.trim();
+                  if (!cid) {
+                    return {
+                      ok: false,
+                      error: {
+                        code: "invalid",
+                        field: "files",
+                        retryable: false,
+                        messageKey: "Each site file requires bytes or cid.",
+                        nextStep: "Pass either raw bytes or a host blob cid for each entry in files.",
+                      },
+                    };
+                  }
+                  fileBytes = (await ops.readFile(cid)) ?? (await ops.readFile(cid));
+                  if (!fileBytes) {
+                    return {
+                      ok: false,
+                      error: {
+                        code: "not_found",
+                        field: "files",
+                        retryable: true,
+                        messageKey: "Site file blob was not found.",
+                        nextStep: "Deliver the site via pol_deliver_draft first and pass the returned blob CIDs.",
+                      },
+                    };
+                  }
+                }
+                totalBytes += fileBytes.byteLength;
+                if (totalBytes > MAX_BYTES) {
+                  return {
+                    ok: false,
+                    error: {
+                      code: "invalid",
+                      field: "files",
+                      retryable: false,
+                      messageKey: "Site files exceed the maximum size.",
+                      nextStep: "Reduce site asset sizes and retry garden.import.",
+                    },
+                  };
+                }
+                resolved.push({ path: item.path, bytes: fileBytes, type: inferSiteMime(item.path, item.type) });
+              }
+              list = resolved;
             } else if (args.bytes !== undefined) {
               try {
                 list = await readZip(args.bytes);

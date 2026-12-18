@@ -605,5 +605,38 @@ test("garden open, loadTapeQuotes, list, and show enforce ret schemas and cursor
     expect(badOpen.error.field).toBe("site");
   }
 
+  const uploadedSeats: Array<{ seat: string; files: readonly { path: string; type: string; bytes: Uint8Array }[] }> = [];
+  const htmlBytes = new TextEncoder().encode("<!doctype html><h1>Creator</h1>");
+  const cidOps: Parameters<typeof gardenCommands>[0] = {
+    ...stubOps,
+    readFile: async (cid) => (cid === "bafkreicreatorhtml" ? htmlBytes : undefined),
+    seatSite: async (seat, files) => {
+      uploadedSeats.push({ seat, files });
+    },
+  };
+  const cidCmds = gardenCommands(cidOps);
+  const importedByCid = await cidCmds.import.run({
+    format: "static",
+    seat: "@alice",
+    files: [{ path: "/index.html", cid: "bafkreicreatorhtml" }],
+  });
+  expect(importedByCid.ok).toBe(true);
+  expect(uploadedSeats).toEqual([
+    {
+      seat: "@alice",
+      files: [{ path: "/index.html", type: "text/html", bytes: htmlBytes }],
+    },
+  ]);
+
+  const missingCid = await cidCmds.import.run({
+    format: "static",
+    seat: "@alice",
+    files: [{ path: "/index.html", cid: "bafkreimissing" }],
+  });
+  expect(missingCid.ok).toBe(false);
+  if (!missingCid.ok) {
+    expect(missingCid.error.code).toBe("not_found");
+  }
+
   device.dispose();
 });
