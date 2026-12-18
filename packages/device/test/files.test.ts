@@ -954,7 +954,7 @@ test("FileService reserves slots for visual show(), prioritizes visual covers ah
     expect(cover2?.url).toMatch(/^blob:/);
     expect(putCalls).toBe(1);
     expect(await baseDb.bytes(coverCids[2] ?? "")).toBeUndefined();
-    expect(await ctx.files.read(coverCids[2] ?? "")).toEqual(blobs.get(coverCids[2] ?? ""));
+    expect(await ctx.files.bytesLocal(coverCids[2] ?? "")).toEqual(blobs.get(coverCids[2] ?? ""));
     cover2?.release();
 
     releasePut?.();

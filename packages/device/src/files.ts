@@ -129,6 +129,7 @@ interface Shown {
 
 interface FetchWaiter {
   readonly signal?: AbortSignal | undefined;
+  readonly waitForPersist?: boolean | undefined;
   readonly resolve: (bytes: Uint8Array | undefined) => void;
   readonly reject: (err: unknown) => void;
   cleanup?: (() => void) | undefined;
@@ -347,7 +348,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
    * them, or the host cannot be reached now.
    */
   async read(cid: string): Promise<Uint8Array | undefined> {
-    return this.readBytes(cid, undefined, FETCH_TIER_DATA);
+    return this.readBytes(cid, undefined, FETCH_TIER_DATA, true);
   }
 
   /** How a file stands; see FileState. */
@@ -864,7 +865,12 @@ export class FileService extends Service implements AppFacing, AppFiles {
     }
   }
 
-  private async readBytes(cid: string, signal?: AbortSignal, tier: FetchTier = FETCH_TIER_DATA): Promise<Uint8Array | undefined> {
+  private async readBytes(
+    cid: string,
+    signal?: AbortSignal,
+    tier: FetchTier = FETCH_TIER_DATA,
+    waitForPersist = false,
+  ): Promise<Uint8Array | undefined> {
     const parsed = rawCid(cid);
     if (!parsed) throw new FileError("bad", `${JSON.stringify(cid)} is not the CID of a file`, "Invalid file reference.");
     if (signal?.aborted || this.m.stopped) return undefined;
@@ -876,6 +882,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     if (this.m.files.has(id)) {
       const staged = this.m.writing.get(id);
       if (staged) {
+        if (waitForPersist) await this.m.writingTasks.get(id);
         this.touch(id);
         return staged.slice();
       }
@@ -887,10 +894,16 @@ export class FileService extends Service implements AppFacing, AppFiles {
       }
     }
     if (signal?.aborted || this.m.stopped) return undefined;
-    return this.enqueueFetch(id, parsed, signal, tier);
+    return this.enqueueFetch(id, parsed, signal, tier, waitForPersist);
   }
 
-  private enqueueFetch(id: string, parsed: Cid, signal: AbortSignal | undefined, tier: FetchTier): Promise<Uint8Array | undefined> {
+  private enqueueFetch(
+    id: string,
+    parsed: Cid,
+    signal: AbortSignal | undefined,
+    tier: FetchTier,
+    waitForPersist: boolean,
+  ): Promise<Uint8Array | undefined> {
     if (signal?.aborted || this.m.stopped) return Promise.resolve(undefined);
     let task = this.m.fetching.get(id);
     const order = ++this.m.fetchSeq;
@@ -912,7 +925,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     }
     const activeTask = task;
     return new Promise<Uint8Array | undefined>((resolve, reject) => {
-      const waiter: FetchWaiter = { signal, resolve, reject };
+      const waiter: FetchWaiter = { signal, waitForPersist, resolve, reject };
       if (signal) {
         const onAbort = (): void => {
           waiter.cleanup?.();
@@ -981,6 +994,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     if (this.m.fetching.get(task.id) === task) this.m.fetching.delete(task.id);
     const waiters = [...task.waiters];
     task.waiters.clear();
+    const pendingWrite = !failed ? this.m.writingTasks.get(task.id) : undefined;
     for (const waiter of waiters) {
       waiter.cleanup?.();
       waiter.cleanup = undefined;
@@ -988,6 +1002,12 @@ export class FileService extends Service implements AppFacing, AppFiles {
         waiter.resolve(undefined);
       } else if (failed) {
         waiter.reject(err);
+      } else if (waiter.waitForPersist && pendingWrite) {
+        const copy = bytes?.slice();
+        void pendingWrite.then(
+          () => waiter.resolve(this.m.stopped || waiter.signal?.aborted ? undefined : copy),
+          () => waiter.resolve(this.m.stopped || waiter.signal?.aborted ? undefined : copy),
+        );
       } else {
         waiter.resolve(bytes?.slice());
       }
