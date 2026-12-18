@@ -9519,9 +9519,6 @@
       "s": "Only this event’s hosts or this city’s coordinators can do this."
     },
     {
-      "s": "Only this city’s coordinators or the creator linked to this account can do this."
-    },
-    {
       "s": "Only this city’s coordinators or entity operators can do this."
     },
     {
@@ -9642,12 +9639,6 @@
       "s": "Published Posts"
     },
     {
-      "s": "Creator’s city identity"
-    },
-    {
-      "s": "No linked identity"
-    },
-    {
       "s": "Source posts"
     },
     {
@@ -9681,13 +9672,7 @@
       "s": "Edit"
     },
     {
-      "s": "No members yet."
-    },
-    {
       "s": "Comments"
-    },
-    {
-      "s": "Link resident"
     }
   ],
   "health-desk": [
