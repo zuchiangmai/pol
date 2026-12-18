@@ -56,7 +56,8 @@ test("the staged Garden kit builds and checks a portable site outside a checkout
     expect(guidance).toContain("business contact");
     expect(guidance).toContain("official website");
     expect(guidance).toContain("verification only");
-    expect(guidance).toContain("illustrated PDF");
+    expect(guidance).toContain("never display or link raw PDFs");
+    expect(guidance).not.toContain("Keep any source file secondary");
     expect(guidance).not.toContain("Ask for a required missing portrait");
     expect(guidance).toContain("archive.materials");
     expect(guidance).toContain("entire past event row");

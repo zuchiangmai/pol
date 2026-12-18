@@ -11,7 +11,7 @@ body.testing{grid-template-rows:1fr auto}body.testing header{grid-row:2}body:not
 </style></head>
 <body>
 <header><b>Local test · Fictional content</b>
-<nav aria-label="Data"><button type="button" data-state="empty">Empty</button><button type="button" data-state="future">Upcoming</button><button type="button" data-state="live">Live</button><button type="button" data-state="past">Past</button><button type="button" data-state="published" aria-pressed="true">Published</button><button type="button" data-state="withdrawn">Withdraw</button><button type="button" data-state="twenty">20</button><button type="button" data-state="hundred">100</button></nav>
+<nav aria-label="Data"><button type="button" data-state="empty">Empty</button><button type="button" data-state="future">Upcoming</button><button type="button" data-state="live">Live</button><button type="button" data-state="past">Past</button><button type="button" data-state="published" aria-pressed="true">Published</button><button type="button" data-state="editorial">Editorial</button><button type="button" data-state="withdrawn">Withdraw</button><button type="button" data-state="twenty">20</button><button type="button" data-state="hundred">100</button></nav>
 </header><output aria-live="polite"></output>
 <iframe title="Site" sandbox="allow-scripts allow-modals"></iframe>
 <script>
@@ -32,8 +32,9 @@ window.addEventListener('message',e=>{
 let stage='published',channel,subscribed=false;
 const now=Date.now(),h=3600000;
 const event=(id,title,at)=>({id:`event/${id}`,title,at,end:at+h,allDay:false,zone:'UTC',place:local('Test location','模拟地点','สถานที่ทดสอบ'),about:local('This event exists only in the local test.','此活动只用于本地测试。','กิจกรรมนี้มีไว้สำหรับการทดสอบเท่านั้น'),ended:at+h<now,canAttend:at>now,articles:[]});
-const article=(key,title,lang)=>({id:`article/${key}?article=${lang||''}`,kind:'article',title,lang,at:now-5*h});
+const article=(key,title,lang,editorial)=>({id:`article/${key}?article=${lang||''}`,kind:'article',title,lang,at:now-5*h,...(editorial?{editorial:true}:{})});
 const editions=[article('after','Test article'),article('after','测试文章','zh-Hans')];
+const compilations=[article('compiled','Compiled talk notes','',true),article('compiled','公开分享整理稿','zh-Hans',true)];
 function publish(){
  if(!subscribed)return;
  out.textContent='';
@@ -43,6 +44,7 @@ function publish(){
  const past=event('last',repeat,now-48*h);
  const earlier=event('earlier',local('Earlier event','早期活动','กิจกรรมก่อนหน้า'),now-96*h);
  if(stage==='published')past.articles=editions;
+ if(stage==='editorial')past.articles=compilations;
  const events=location.hash!=='#test'||stage==='empty'?[]:stage==='future'?[future]:stage==='live'?[live]:stage==='past'?[past]:[future,past,earlier];
  if(location.hash==='#test'&&(stage==='twenty'||stage==='hundred')){
   const count=stage==='twenty'?20:100;
@@ -65,12 +67,14 @@ frame.onload=()=>{
   if(data==='subscribe'){subscribed=true;publish();return}
   if(data?.type==='attend'&&(data.ref==='event/next'||data.ref==='event/now')&&location.hash==='#test')out.textContent='Test only · No booking made';
   if(data?.type!=='read')return;
-  const record=editions.find(a=>a.id===data.ref);
+  const record=(stage==='editorial'?compilations:editions).find(a=>a.id===data.ref);
   const zh=record?.lang==='zh-Hans';
   const section=(title,text,t)=>({title,t,paragraphs:[{kind:'text',t:t+1,text}]});
   const sections=zh?[section('第一节','测试文章的中文版本。',1),section('第二节','此处为第二节。',24)]:[section('First section','English edition of the test article.',1),section('Second section','This is the second section.',24)];
-  const published=location.hash==='#test'&&stage==='published'&&record;
-  channel.postMessage({type:'content',id:data.id,value:published?{kind:'article',article:{lang:record.lang||'',title:record.title,sections}}:undefined});
+  const activeStage=stage==='published'||stage==='editorial';
+  const published=location.hash==='#test'&&activeStage&&record;
+  const attribution=stage==='editorial'?{editorial:true,credits:[{name:'',role:'speaker',owner:true},{name:zh?'模拟整理人':'Test compiler',role:'editor'}],note:zh?'整理自模拟公开活动记录。':'Compiled from the test session record.'}:{editorial:false,credits:[{name:'',role:'author',owner:true}]};
+  channel.postMessage({type:'content',id:data.id,value:published?{kind:'article',article:{lang:record.lang||'',title:record.title,sections},attribution}:undefined});
  };
  frame.contentWindow.postMessage('garden:portfolio:v1','*',[port2]);
 };

@@ -40,7 +40,16 @@ export function gardenCredits(ctx: Ctx, city: string, sites: Source<GardenSlice>
   const watchPortfolio: WatchPortfolio = (owner, update) => {
     catalogue ??= start();
     const { records, publicIndex } = catalogue;
-    const reader = publicReader(ctx, owner, update);
+    const nameOf = (did: string) => {
+      const slice = sites.getSnapshot();
+      const subject = resolveCityDid(ctx.city.source.getSnapshot(), did);
+      const card = slice.people.get(subject)?.card?.body.name?.trim() || slice.people.get(did)?.card?.body.name?.trim();
+      if (card && !card.startsWith("did:")) return card;
+      const handle = slice.names.get(subject)?.trim() || slice.names.get(did)?.trim();
+      if (handle && !handle.startsWith("did:") && !/^[0-9a-f]{16}$/.test(handle)) return handle;
+      return undefined;
+    };
+    const reader = publicReader(ctx, owner, update, { nameOf });
     const send = () => {
       const { ready, error } = records.status.getSnapshot();
       if (!ready && error === undefined) return;
@@ -49,6 +58,7 @@ export function gardenCredits(ctx: Ctx, city: string, sites: Source<GardenSlice>
     const stop = [
       publicIndex.subscribe(send),
       records.status.subscribe(send),
+      sites.subscribe(send),
       ctx.files.watch((cid) => {
         if (reader.fileArrived(cid)) send();
       }),

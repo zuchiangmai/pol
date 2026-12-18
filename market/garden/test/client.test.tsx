@@ -727,8 +727,22 @@ test("returning from a creator personal page to /garden unmounts subscribed port
         }, "test.files.watch"),
     });
     const emptyFolded = {
-      resolve: () => ({ people: [], profile: () => [], source: () => undefined, read: () => undefined }),
-      publicIndex: () => ({ people: [], profile: () => [], source: () => undefined, read: () => undefined }),
+      resolve: () => ({
+        people: [],
+        profile: () => [],
+        source: () => undefined,
+        read: () => undefined,
+        eventArticles: () => [],
+        subject: (did: string) => did,
+      }),
+      publicIndex: () => ({
+        people: [],
+        profile: () => [],
+        source: () => undefined,
+        read: () => undefined,
+        eventArticles: () => [],
+        subject: (did: string) => did,
+      }),
     };
     const statusSource = cell({ ready: true });
     const foldedSource = cell(emptyFolded);
