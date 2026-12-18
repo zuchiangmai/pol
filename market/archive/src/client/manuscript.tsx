@@ -197,7 +197,7 @@ export function ManuscriptText(props: TextProps): ReactNode {
   );
 }
 
-export function ManuscriptSheet(props: SheetProps): ReactNode {
+function ManuscriptSheet(props: SheetProps): ReactNode {
   const { article, top, active, pageName, onOpen, t } = props;
   const name = (i: number): string => article.sections[i]?.title ?? pageName(article.sections[i]?.slide ?? 0);
 

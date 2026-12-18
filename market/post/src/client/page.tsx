@@ -1069,7 +1069,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     const mergedMedia: MediaAttachment[] = [];
     for (const item of items) {
       const cid = item.cid ?? item.fileCid;
-      if (!isDeckMaterial(item) && (item.kind === "image" || item.kind === "video") && cid) {
+      if (item.workKind !== "replay" && (item.kind === "image" || item.kind === "video") && cid) {
         mergedMedia.push({
           cid,
           mime: item.mime ?? item.fileMime ?? (item.kind === "video" ? "video/mp4" : "image/jpeg"),

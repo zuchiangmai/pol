@@ -1488,7 +1488,7 @@ export function archiveOf(
         about: !deckRef && b.body ? b.body : undefined,
         event: !deckRef && eventChan?.kind === "event" ? eventChan.ref : undefined,
         slides: slideFile
-          ? { cid: slideFile.file, type: slideFile.type, size: slideFile.size, name: slideFile.name || undefined }
+          ? { cid: slideFile.file, type: slideFile.type, size: slideFile.size, ...(slideFile.name ? { name: slideFile.name } : {}) }
           : undefined,
         pages: !deckRef && b.pages !== undefined ? b.pages : undefined,
         lang,

@@ -487,6 +487,7 @@ export function publicReader(
       const file = source.slides;
       if (
         !file ||
+        page === undefined ||
         !Number.isSafeInteger(page) ||
         page < 1 ||
         !article.sections.some((s) => s.paragraphs.some((p) => p.kind === "figure" && p.slide === page))

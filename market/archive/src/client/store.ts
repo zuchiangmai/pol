@@ -81,7 +81,7 @@ export interface CreatedReplay {
   readonly articleCreated?: boolean;
 }
 
-export interface ComposedArticle extends CreatedReplay {
+interface ComposedArticle extends CreatedReplay {
   readonly articleCreated: boolean;
 }
 

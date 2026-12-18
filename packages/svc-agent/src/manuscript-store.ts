@@ -126,5 +126,3 @@ export class ManuscriptStore {
     };
   }
 }
-
-export type ManuscriptClaim = NonNullable<ReturnType<ManuscriptStore["claim"]>>;

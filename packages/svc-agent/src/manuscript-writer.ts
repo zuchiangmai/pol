@@ -22,12 +22,10 @@ import { formatClock, type ManuscriptModel } from "./manuscript-compose.ts";
 import type { AgentStore } from "./store.ts";
 import type { KeptBlobRef } from "./tools.ts";
 
-export type { ManuscriptModelMessage } from "./manuscript-compose.ts";
-
 const MANUSCRIPT_SWEEP_INTERVAL_MS = 60_000;
 const MANUSCRIPT_INITIAL_DELAY_MS = 180_000;
 
-export interface ManuscriptWriterOptions {
+interface ManuscriptWriterOptions {
   readonly city: string;
   readonly store: AgentStore;
   readonly storage?: Storage;

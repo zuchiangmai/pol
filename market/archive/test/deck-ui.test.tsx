@@ -658,7 +658,7 @@ test("ArticleRead shows a sync placeholder while editions load, and DeckRead is 
           [recap.id, recap],
         ]),
       }}
-      chan={EV_CHAN}
+      inChan={EV_CHAN.id}
       face={{ openDeck: async () => STAND_IN_DECK, saveFlips: vi.fn(), ...prefOf() }}
       toast={vi.fn()}
       useFile={() => "blob:mock"}

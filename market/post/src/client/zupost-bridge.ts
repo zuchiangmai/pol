@@ -1133,7 +1133,10 @@ export function buildZuPostCityPayload(
   events?: PostEvents,
   viewerName?: string,
   deckArticles?: ReadonlyMap<string, DeckArticleContent>,
-): Readonly<Record<string, unknown>> & { readonly drafts: readonly CityDraftSummary[] } {
+): Readonly<Record<string, unknown>> & {
+  readonly drafts: readonly CityDraftSummary[];
+  readonly materials: readonly ReturnType<typeof mapMaterialForZuPost>[];
+} {
   const allAccounts = snap.platforms.flatMap((p) => p.accounts);
   const cityHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "city" || a.owner === "delegated"));
   const delegatedHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "delegated"));

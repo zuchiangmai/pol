@@ -177,7 +177,13 @@ export function hasStructuredChapters(item: MaterialItem): boolean {
   return item.deck !== undefined || item.article !== undefined;
 }
 
-export function creditsOf({ creator, creditText }: CreatorCredits): CreatorCredits {
+export function creditsOf({
+  creator,
+  creditText,
+}: {
+  readonly creator?: CreatorCredits["creator"] | undefined;
+  readonly creditText?: string | undefined;
+}): CreatorCredits {
   const normalized = creator?.map((person) => {
     const role = normalizeLegacyCompilerRole(person.roleName);
     return role === person.roleName || role === undefined ? person : { ...person, roleName: role };
@@ -225,6 +231,7 @@ export interface UpsertExternalReceiptInput extends PostRelations {
 
 export interface PostDraft extends PostRelations {
   readonly id: string;
+  readonly workKind?: "replay" | "recap" | "article" | "transcript" | "text";
   readonly format?: DraftFormat;
   readonly lang?: string;
   readonly title?: string;

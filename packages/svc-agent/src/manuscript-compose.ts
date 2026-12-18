@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-export interface ManuscriptModelMessage {
+interface ManuscriptModelMessage {
   readonly role: "system" | "user" | "assistant";
   readonly content: string;
 }
