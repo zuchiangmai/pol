@@ -133,12 +133,24 @@ span.pz-star {
   margin-inline-start: 4px;
   background: var(--ui-line);
 }
-.pz-edition-title {
+.pz-edition-title,
+.pz-edition-excerpt {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.pz-edition-title {
   font: 600 clamp(17px, 8.3cqw, 22px)/1.28 var(--ui-font);
+  letter-spacing: -0.02em;
+  flex-shrink: 0;
+}
+.pz-edition-excerpt {
+  font: 400 clamp(14px, 6cqw, 16px)/1.52 Georgia, var(--ui-font);
+  color: color-mix(in srgb, var(--ui-ink) 83%, var(--ui-bg));
+  margin-block: clamp(7px, 3cqw, 10px);
 }
 .pz-edition-meta {
   margin-block-start: auto;
@@ -149,6 +161,7 @@ span.pz-star {
   flex-shrink: 0;
   color: var(--ui-muted);
   font: 500 clamp(12px, 5cqw, 14px)/17px var(--ui-font);
+  font-variant-numeric: tabular-nums;
 }
 .pz-read-arrow {
   position: absolute;

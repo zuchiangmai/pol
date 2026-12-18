@@ -1,10 +1,10 @@
-import { type Creator, recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
+import { type Creator, recordCodeMap, recordSlug, resolveCityDid, resolveRecordSlug } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { ArrowRight, BookOpen, Play, Star } from "lucide-react";
 import { Fragment, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { PlazaWork, ShowcaseEvent } from "../model.ts";
+import type { PlazaArticlePreview, PlazaWork, ShowcaseEvent } from "../model.ts";
 import { prefix, recommend, recommendAlbums } from "../recommend.ts";
 import { editionOf, filterWorks } from "../works.ts";
 import { Albums } from "./albums.tsx";
@@ -21,8 +21,39 @@ const MAX_EAGER_WORKS = 2_000;
 const SCROLL_SETTLE_MS = 100;
 const MAX_SEEN_COVERS = 256;
 const MAX_VIDEO_FALLBACKS = 64;
+const MAX_ARTICLE_PREVIEWS = 128;
 const MAX_VIDEO_COVER_PROBE_BYTES = 2 * 1024 * 1024;
 const POSTER_MAX_SIDE = 640;
+
+const articlePreviews = new Map<string, PlazaArticlePreview>();
+
+function rememberArticlePreview(cid: string, preview: PlazaArticlePreview): void {
+  articlePreviews.delete(cid);
+  articlePreviews.set(cid, preview);
+  while (articlePreviews.size > MAX_ARTICLE_PREVIEWS) {
+    const oldest = articlePreviews.keys().next().value;
+    if (oldest === undefined) break;
+    articlePreviews.delete(oldest);
+  }
+}
+
+function uniqueCreators(list: readonly Creator[] | undefined, seatDids?: Readonly<Record<string, string>>): readonly Creator[] {
+  if (!list?.length) return [];
+  const bindings = seatDids ? { seatDids } : undefined;
+  const seen = new Set<string>();
+  const out: Creator[] = [];
+  for (const person of list) {
+    if (!person.did) {
+      out.push(person);
+      continue;
+    }
+    const did = resolveCityDid(bindings, person.did);
+    if (seen.has(did)) continue;
+    seen.add(did);
+    out.push(did === person.did ? person : { ...person, did });
+  }
+  return out;
+}
 function runtime(ms: number) {
   const seconds = Math.ceil(ms / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -197,14 +228,54 @@ function CreatorName({ person, useName }: { readonly person: Creator; readonly u
 
 function Preview({ work, page, active, height }: { work: PlazaWork; page: PlazaProps; active: boolean; height: number }) {
   const edition = editionOf(work, lang());
+  const seatDids = page.usePlaza((p) => p.seatDids);
   const title = edition?.title || work.title || page.t("Article");
-  const creators = (edition ?? work).creator;
+  const rawCreators = (edition ?? work).creator;
+  const creators = useMemo(() => uniqueCreators(rawCreators, seatDids), [rawCreators, seatDids]);
+  const cid = edition?.cid;
+  const readPreview = page.readArticlePreview;
+  const direct = Boolean(cid && readPreview);
+  const [loadedPreview, setLoadedPreview] = useState<{ readonly cid: string; readonly preview: PlazaArticlePreview } | undefined>(() => {
+    const cached = cid ? articlePreviews.get(cid) : undefined;
+    return cid && cached ? { cid, preview: cached } : undefined;
+  });
+
+  useEffect(() => {
+    if (!active || !cid || !readPreview) return;
+    const cached = articlePreviews.get(cid);
+    if (cached) {
+      setLoadedPreview((prev) => (prev?.cid === cid ? prev : { cid, preview: cached }));
+      return;
+    }
+    let closed = false;
+    void readPreview(cid).then((got) => {
+      if (closed || !got) return;
+      rememberArticlePreview(cid, got);
+      setLoadedPreview({ cid, preview: got });
+    });
+    return () => {
+      closed = true;
+    };
+  }, [active, cid, readPreview]);
+
+  const preview = cid && loadedPreview?.cid === cid ? loadedPreview.preview : cid ? articlePreviews.get(cid) : undefined;
+  const stats = preview
+    ? [preview.sections > 1 ? page.t("{n} sections", { n: preview.sections }) : "", page.t("{n} min read", { n: preview.minutes })]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+
   const fallback = (
     <>
       <strong dir="auto" lang={edition?.lang || undefined} className="pz-edition-title">
-        {title}
+        {preview?.title || title}
       </strong>
-      {creators?.length ? (
+      {preview?.excerpt ? (
+        <span dir="auto" lang={edition?.lang || undefined} className="pz-edition-excerpt">
+          {preview.excerpt}
+        </span>
+      ) : null}
+      {creators.length || stats ? (
         <span className="pz-edition-meta" dir="auto">
           {creators.map((person, i) => (
             <Fragment key={JSON.stringify(person)}>
@@ -212,6 +283,7 @@ function Preview({ work, page, active, height }: { work: PlazaWork; page: PlazaP
               <CreatorName person={person} useName={page.useName} />
             </Fragment>
           ))}
+          {creators.length && stats ? ` · ${stats}` : stats}
         </span>
       ) : null}
     </>
@@ -222,7 +294,7 @@ function Preview({ work, page, active, height }: { work: PlazaWork; page: PlazaP
         <BookOpen size={16} aria-hidden="true" />
         {page.t("Article")}
       </span>
-      {edition && active
+      {edition && active && !direct
         ? (page.renderSlot(
             "plaza.article",
             { blockId: work.blockId, language: edition.key, lang: edition.lang, heading: title, preview: true },

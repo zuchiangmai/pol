@@ -500,3 +500,113 @@ test("WorksPage article fallback tile shows creator names and omits the byline w
     box.remove();
   }
 });
+
+test("WorksPage reads article card previews directly by edition CID without mounting the archive plaza.article slot on the wall", async () => {
+  const { parseArticlePreview } = await import("../src/feed.ts");
+  const { utf8 } = await import("@pol/app-kit");
+
+  const articleBytes = utf8(
+    JSON.stringify({
+      lang: "zh-Hans",
+      title: "睡眠节律与晨光校准",
+      lead: "清晨七点的同一束阳光，会让一个人的生物钟提前，也会让另一个人的节律推迟。",
+      sections: [
+        {
+          slide: 1,
+          t: 0,
+          title: "相位响应曲线",
+          paragraphs: [{ t: 0, text: "光照进入视交叉上核的时间决定了节律移动方向。" }],
+        },
+        {
+          slide: 2,
+          t: 45_000,
+          title: "核心体温最低点",
+          paragraphs: [{ t: 45_000, text: "在核心体温最低点之后接触强光可以稳定提前入睡时间。" }],
+        },
+      ],
+    }),
+  );
+  const parsed = parseArticlePreview(articleBytes);
+  expect(parsed).toEqual({
+    title: "睡眠节律与晨光校准",
+    excerpt: "清晨七点的同一束阳光，会让一个人的生物钟提前，也会让另一个人的节律推迟。",
+    sections: 2,
+    minutes: 1,
+  });
+
+  const works: NonNullable<Plaza["works"]> = [
+    {
+      id: "art-direct",
+      blockId: "art-direct",
+      kind: "article",
+      title: "旧标题",
+      at: NOW,
+      editions: [
+        {
+          key: "zh-Hans",
+          lang: "zh-Hans",
+          title: "旧标题",
+          cid: "bafkreiarticlecid",
+          creator: [{ name: "Dr. Andrew Ahn" }, { did: "did:seat:ahn" }, { did: "did:zu:ahn" }],
+        },
+      ],
+    },
+  ];
+  const kit = standardKit({
+    useCity: hookOf({ did: CITY, name: "ZuChiangMai", loaded: true, resident: true, roles: [] }),
+    useApps: hookOf([{ id: "p", name: "plaza", title: "广场", publisher: "pol", enabled: true }]),
+    useName: (did: string) => (did === "did:zu:ahn" ? "Andrew" : ""),
+  });
+  const renderSlot = vi.fn(() => null);
+  const readArticlePreview = vi.fn(async (cid: string) => (cid === "bafkreiarticlecid" ? parsed : null));
+  const box = document.createElement("div");
+  document.body.append(box);
+  const reactRoot = createRoot(box);
+  const store = plazaStore().create();
+  store.actions.browse({ filter: { query: "", kind: "all", sort: "latest", event: "" }, position: null });
+  try {
+    await act(async () => {
+      reactRoot.render(
+        createElement(WorksPage, {
+          ...kit,
+          renderSlot,
+          readArticlePreview,
+          sub: "",
+          usePlaza: hookOf<Plaza>({
+            seatDids: { "did:seat:ahn": "did:zu:ahn" },
+            city: { id: CITY, name: "ZuChiangMai", count: 3, eventsTotal: 0, worksTotal: 1 },
+            config: DEFAULT_CONFIG,
+            coming: [],
+            events: [],
+            works,
+            residents: [],
+            mine: false,
+          }),
+          useNow: hookOf(NOW),
+          useStore: hookOf(store),
+          actions: store.actions,
+          show: async (id, on, hideSeries) => ({ ok: true, data: { id, code: id, on, hideSeries: hideSeries === true } }),
+          star: async (id, on) => ({ ok: true, data: { id, starred: on } }),
+          pin: async (id, on) => ({ ok: true, data: { id, code: id, pinned: on } }),
+          movePin: async (id, dir) => ({ ok: true, data: { id, code: id, direction: dir < 0 ? "up" : "down" } }),
+          configure: async (patch) => ({ ok: true, data: { config: { ...DEFAULT_CONFIG, ...patch } } }),
+          onEscape: () => () => {},
+          t: domain("plaza"),
+        }),
+      );
+    });
+    await vi.waitFor(() =>
+      expect(box.querySelector(".pz-edition-excerpt")?.textContent).toBe(
+        "清晨七点的同一束阳光，会让一个人的生物钟提前，也会让另一个人的节律推迟。",
+      ),
+    );
+    expect(renderSlot).not.toHaveBeenCalled();
+    expect(readArticlePreview).toHaveBeenCalledTimes(1);
+    expect(readArticlePreview).toHaveBeenCalledWith("bafkreiarticlecid");
+    expect(box.querySelector(".pz-edition-title")?.textContent).toBe("睡眠节律与晨光校准");
+    expect(box.querySelector(".pz-edition-meta")?.textContent).toBe("Dr. Andrew Ahn, Andrew · 2 节 · 约 1 分钟");
+  } finally {
+    act(() => reactRoot.unmount());
+    box.remove();
+  }
+});

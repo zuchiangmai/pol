@@ -63,6 +63,7 @@ export interface WorkArticle extends CreatorCredits {
   readonly pending?: boolean;
   readonly at?: number;
   readonly title?: string;
+  readonly cid?: string;
 }
 
 interface WorkItem extends CreatorCredits {
@@ -115,6 +116,7 @@ export function asWork(item: WorkItem, articles: readonly WorkArticle[] = [], bl
       key: a.lang,
       lang: a.language ?? (a.legacyPending ? "en" : a.lang),
       title: a.title?.trim() || item.title,
+      ...(a.cid ? { cid: a.cid } : {}),
       ...(a.creator || a.creditText || a.creditsCleared ? archiveCreditsOf(a) : deckCredits),
     }))
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
