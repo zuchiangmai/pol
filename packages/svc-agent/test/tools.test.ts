@@ -414,9 +414,16 @@ function mountCalendar(root: Context, record: (input: unknown) => void, effect: 
 const calendarCall = {
   id: "calendar_call",
   type: "function",
-  function: { name: "pol_calendar_count", arguments: JSON.stringify({ day: "Monday" }) },
+  function: {
+    name: "pol_calendar_count",
+    arguments: JSON.stringify({ day: "Monday" }),
+  },
 };
-const calendarJob = { ask: "Count the entries", plugins: ["calendar"], uses: ["records"] };
+const calendarJob = {
+  ask: "Count the entries",
+  plugins: ["calendar"],
+  uses: ["records"],
+};
 const calendarCaller = { asker: ALICE, to: CITY };
 const complete = { text: "Done", model: "mock-model", tokens: 20, cut: false };
 
@@ -1375,9 +1382,20 @@ test("propose_actions rejects duplicate IDs after trimming and assigning default
     tool.execute(
       {
         title: "Book rooms",
-        actions: ids.map((id, i) => ({ id, app: "spaces", command: "book", args: { room: i } })),
+        actions: ids.map((id, i) => ({
+          id,
+          app: "spaces",
+          command: "book",
+          args: { room: i },
+        })),
       },
-      { jobId: "draft", city: CITY, asker: ALICE, signal: new AbortController().signal, onDeliverableAdded: save },
+      {
+        jobId: "draft",
+        city: CITY,
+        asker: ALICE,
+        signal: new AbortController().signal,
+        onDeliverableAdded: save,
+      },
     );
   await expect(propose("room", " room ")).rejects.toThrow(/unique/i);
   await expect(propose(undefined, "act_1")).rejects.toThrow(/unique/i);
@@ -1416,9 +1434,14 @@ test("deliver_draft makes a Markdown manuscript signable as Archive text and kee
   attachments.stageFiles("draft", [{ path, bytes }]);
   const metadata = { lang: "en", lead: "Overview." };
   await expect(deliver({ ...metadata, markdown }, [{ path }])).resolves.toMatchObject({
-    deliverable: { blobs: [{ path, mime: "text/markdown", size: bytes.length }] },
+    deliverable: {
+      blobs: [{ path, mime: "text/markdown", size: bytes.length }],
+    },
   });
-  expect(saved[0]).toEqual({ ...metadata, items: [{ kind: "text", title: "Seminar", text: markdown }] });
+  expect(saved[0]).toEqual({
+    ...metadata,
+    items: [{ kind: "text", title: "Seminar", text: markdown }],
+  });
   const items = [
     { kind: "link", title: "Reference", url: "https://example.org", tags: ["topic"] },
     { kind: "transcript", title: "Excerpt", text: "  Exact text.\n" },
@@ -1783,3 +1806,108 @@ test("public Events cache reuses only the public projection and invalidates on t
     rmSync(dir, { recursive: true, force: true });
   }
 }, 30000);
+
+test("Host codemode queries public events and formats results in QuickJS without booting a cloud computer", async () => {
+  const root = new Context();
+  const dir = mkdtempSync(join(tmpdir(), "pol-host-codemode-"));
+  const requests: AgentChatRequest[] = [];
+  let step = 0;
+  const h = makeFullHarness(dir, (req) => {
+    requests.push(req);
+    step++;
+    if (step === 1) {
+      return {
+        ...complete,
+        text: "",
+        calls: [
+          {
+            id: "code-events",
+            type: "function",
+            function: {
+              name: "codemode",
+              arguments: JSON.stringify({
+                code: [
+                  'const res = JSON.parse(await tools.call({ tool: "events.list", arguments: { from: 100000, until: 200000 } }));',
+                  "const first = res.data.items[0];",
+                  "console.log(JSON.stringify({ total: res.data.total, title: first.title, startText: first.startText, href: first.href }));",
+                ].join("\n"),
+              }),
+            },
+          },
+        ],
+      };
+    }
+    return { ...complete, text: "Found 1 public event." };
+  });
+  try {
+    registerPublicReads(new AgentToolsService(root, h.tools, CITY), h.storage, CITY);
+    const grant = { who: ALICE, kind: "resident", ok: true };
+    const req = await putRecord(h.storage, ALICE, CITY, "city/role", "join", grant, 1000);
+    await putRecord(h.storage, CITY, CITY, "city/role", "member", grant, 2000, [req]);
+    await putRecord(
+      h.storage,
+      ALICE,
+      CITY,
+      "ev/event",
+      "open",
+      {
+        title: "Host Codemode Salon",
+        start: 120_000,
+        end: 180_000,
+        place: "Main Hall",
+        about: "Details",
+        tz: "Asia/Bangkok",
+      },
+      3000,
+    );
+    const { job } = await h.provider.call(
+      "start",
+      {
+        ask: "Summarize events in code",
+        plugins: ["events"],
+        uses: ["records"],
+      },
+      { asker: ALICE, to: CITY },
+    );
+    await h.runner.drain();
+    expect(h.store.getJob(String(job))?.state).toBe("done");
+    expect(requests[0]?.tools?.some((t) => t.function.name === "codemode")).toBe(true);
+    const codeResult = requests[1]?.messages.filter((m) => m.role === "tool").at(-1)?.content ?? "";
+    expect(codeResult).toContain("Host Codemode Salon");
+    expect(codeResult).toContain("1970-01-01T07:02+07:00");
+    expect(codeResult).toContain("/events/");
+    expect(h.vm.createdVms).toHaveLength(0);
+  } finally {
+    await root.fiber.dispose();
+    await h.cleanup();
+  }
+});
+
+test("POL_AGENT_STREAM=0 suppresses liveDraft even on a single-candidate route while POL_AGENT_STREAM=1 streams deltas", async () => {
+  for (const mode of ["0", "1"] as const) {
+    vi.stubEnv("POL_AGENT_STREAM", mode);
+    const dir = mkdtempSync(join(tmpdir(), `pol-stream-gate-${mode}-`));
+    const observedDrafts: Array<string | undefined> = [];
+    const h = makeFullHarness(dir, (req) => {
+      req.onDelta?.("Hel");
+      observedDrafts.push(h.runner.getLiveDraft(req.user));
+      req.onDelta?.("lo");
+      observedDrafts.push(h.runner.getLiveDraft(req.user));
+      return { ...complete, text: "Hello" };
+    });
+    try {
+      const { job } = await h.provider.call("start", { ask: "Say hello" }, { asker: ALICE, to: CITY });
+      await h.runner.drain();
+      expect(h.store.getJob(String(job))?.state).toBe("done");
+      expect(h.store.getJob(String(job))?.text).toBe("Hello");
+      if (mode === "0") {
+        expect(observedDrafts).toEqual([undefined, undefined]);
+      } else {
+        expect(observedDrafts).toEqual(["Hel", "Hello"]);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      await h.cleanup();
+    }
+  }
+});

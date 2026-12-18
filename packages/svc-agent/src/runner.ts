@@ -300,7 +300,10 @@ export interface AgentRunnerOptions {
 interface PendingBootstrap {
   readonly turnAttachments: readonly string[];
   readonly branchArchive?: Uint8Array;
-  readonly forkSource?: { readonly conversationId: number; readonly entryId: number };
+  readonly forkSource?: {
+    readonly conversationId: number;
+    readonly entryId: number;
+  };
   readonly stagedFiles: readonly SandboxStagedFile[];
   readonly inlineImages: readonly ImageContent[];
 }
@@ -1105,7 +1108,9 @@ export class AgentRunner {
 
   private toolsForConversation(job: AgentJobRow) {
     const coding = this.getSandbox() ? (groupTurn(job.clientId) ? ["read"] : CODING_TOOL_NAMES) : [];
-    return this.resolveRegisteredTools([...coding, ...this.allowedPolToolsForJob(job)]);
+    const allowed = this.allowedPolToolsForJob(job);
+    const hostCode = !groupTurn(job.clientId) && !this.store.recap(job.id) && allowed.size > 0 ? ["codemode"] : [];
+    return this.resolveRegisteredTools([...coding, ...hostCode, ...allowed]);
   }
 
   private allowedPolToolsForJob(job: AgentJobRow): ReadonlySet<string> {
@@ -1667,7 +1672,7 @@ export class AgentRunner {
 
       const suite = installPolDurableSuite({
         registry,
-        enableCodemode: false,
+        enableCodemode: true,
         enableToolSearch: false,
         delivery: {
           verify: async (answer, api, context) => {
@@ -1853,7 +1858,10 @@ export class AgentRunner {
                     const existingCustom = this.store.listBotSkillFiles(this.city, currentJob.owner, bot);
                     const existingCustomSlugs = new Set(existingCustom.map((item) => item.slug));
                     const dirRes = await env.listDir(`${WORKSPACE_ROOT}/${BOT_SKILL_DIR}`, context);
-                    const workspaceSkills: Array<{ readonly slug: string; readonly content: string }> = [];
+                    const workspaceSkills: Array<{
+                      readonly slug: string;
+                      readonly content: string;
+                    }> = [];
                     if (dirRes.ok) {
                       const sortedEntries = [...dirRes.value].sort((a, b) => a.name.localeCompare(b.name));
                       for (const entry of sortedEntries) {
@@ -2584,7 +2592,7 @@ export class AgentRunner {
           ...(timing?.attempt ? { onAttempt: timing.attempt } : {}),
           onDelta: (delta) => {
             if (req.signal?.aborted || !delta) return;
-            if (!privateCall) {
+            if (liveDraft) {
               draft += delta;
               if (!visible && draft.trim()) {
                 visible = true;
@@ -2873,9 +2881,12 @@ export class AgentRunner {
     return archive;
   }
 
-  private async preflightWorkspace(
-    job: AgentJobRow,
-  ): Promise<{ readonly fallbackFork?: { readonly conversationId: number; readonly entryId: number } }> {
+  private async preflightWorkspace(job: AgentJobRow): Promise<{
+    readonly fallbackFork?: {
+      readonly conversationId: number;
+      readonly entryId: number;
+    };
+  }> {
     const latest = job.checkpoints.at(-1)?.seq;
     if (latest === undefined || this.pendingBootstraps.get(job.id)?.branchArchive) return {};
     const turn = this.active.get(job.id);
@@ -2909,7 +2920,10 @@ export class AgentRunner {
   ):
     | {
         readonly archive: Uint8Array;
-        readonly fallbackFork?: { readonly conversationId: number; readonly entryId: number };
+        readonly fallbackFork?: {
+          readonly conversationId: number;
+          readonly entryId: number;
+        };
       }
     | undefined {
     if (job.checkpoints.length > 0) {
@@ -3041,7 +3055,12 @@ export class AgentRunner {
     job: AgentJobRow,
     turn: ActiveTurn,
     reason: "tool" | "materials" | "compatibility" = "materials",
-  ): Promise<{ readonly fallbackFork?: { readonly conversationId: number; readonly entryId: number } }> {
+  ): Promise<{
+    readonly fallbackFork?: {
+      readonly conversationId: number;
+      readonly entryId: number;
+    };
+  }> {
     const { signal } = turn.controller;
     turn.timing.mark("sandbox", { reason });
     const { sandbox } = this.cloudComputer();
@@ -3104,12 +3123,14 @@ export class AgentRunner {
       extraFiles.push({
         path: ".pol/plugins.json",
         bytes: new Uint8Array(Buffer.from(job.pluginSchemas, "utf8")),
+        reuseIfUnchanged: true,
       });
     }
     if ((job.bot !== undefined || job.soul !== undefined) && !extraFiles.some((f) => f.path === ".pol/SOUL.md")) {
       extraFiles.push({
         path: ".pol/SOUL.md",
         bytes: new Uint8Array(Buffer.from(job.soul ?? "", "utf8")),
+        reuseIfUnchanged: true,
       });
     }
     const stageTimeout = source?.presentationFile
@@ -4373,10 +4394,18 @@ export class AgentRunner {
     const sandbox = this.getSandbox();
     const updates: SandboxStagedFile[] = [];
     if (job.bot !== undefined || job.soul !== undefined) {
-      updates.push({ path: ".pol/SOUL.md", bytes: new Uint8Array(Buffer.from(job.soul ?? "", "utf8")) });
+      updates.push({
+        path: ".pol/SOUL.md",
+        bytes: new Uint8Array(Buffer.from(job.soul ?? "", "utf8")),
+        reuseIfUnchanged: true,
+      });
     }
     if (job.pluginSchemas !== undefined) {
-      updates.push({ path: ".pol/plugins.json", bytes: new Uint8Array(Buffer.from(job.pluginSchemas, "utf8")) });
+      updates.push({
+        path: ".pol/plugins.json",
+        bytes: new Uint8Array(Buffer.from(job.pluginSchemas, "utf8")),
+        reuseIfUnchanged: true,
+      });
     }
     if (this.active.get(jobId)?.workspaceUsed && updates.length > 0 && sandbox?.stageFiles) {
       await sandbox.stageFiles(jobId, updates, this.readSandboxTimeoutMs(), new AbortController().signal).catch(() => undefined);
@@ -4714,7 +4743,10 @@ export class AgentRunner {
     return this.cancelJob(job);
   }
 
-  private cancelJob(job: AgentJobRow): { readonly job: string; readonly state: AgentJobState } {
+  private cancelJob(job: AgentJobRow): {
+    readonly job: string;
+    readonly state: AgentJobState;
+  } {
     const idx = this.queue.findIndex((q) => q.jobId === job.id);
     let queuedBg: BackgroundBotTrigger | undefined;
     if (idx >= 0) {
@@ -4794,7 +4826,13 @@ export class AgentRunner {
     );
   }
 
-  checkpointsList(asker: string, jobId: string): { readonly job: string; readonly checkpoints: readonly CheckpointRecord[] } {
+  checkpointsList(
+    asker: string,
+    jobId: string,
+  ): {
+    readonly job: string;
+    readonly checkpoints: readonly CheckpointRecord[];
+  } {
     const job = this.requireAccessible(asker, jobId);
     const stored = job.checkpoints.length > 0 ? job.checkpoints : this.checkpoints.list(this.city, job.owner, job.id);
     return { job: job.id, checkpoints: stored };
@@ -4803,7 +4841,11 @@ export class AgentRunner {
   async restore(
     asker: string,
     input: RestoreJobInput,
-  ): Promise<{ readonly job: string; readonly state: AgentJobState; readonly restoredSeq: number }> {
+  ): Promise<{
+    readonly job: string;
+    readonly state: AgentJobState;
+    readonly restoredSeq: number;
+  }> {
     this.assertEnabled();
     const stored = this.requireAccessible(asker, input.job);
     const access = this.chatAccess(asker, stored, input);
@@ -4907,7 +4949,11 @@ export class AgentRunner {
     asker: string,
     input: HandoffBotInput,
     activeFromJobId?: string,
-  ): Promise<{ readonly job: string; readonly state: AgentJobState; readonly toBot: string }> {
+  ): Promise<{
+    readonly job: string;
+    readonly state: AgentJobState;
+    readonly toBot: string;
+  }> {
     this.assertEnabled();
     const fromBot = input.fromBot.trim();
     const toBot = input.toBot.trim();
@@ -5315,7 +5361,12 @@ export class AgentRunner {
         }
       }
 
-      let prepRes: { readonly fallbackFork?: { readonly conversationId: number; readonly entryId: number } } = {};
+      let prepRes: {
+        readonly fallbackFork?: {
+          readonly conversationId: number;
+          readonly entryId: number;
+        };
+      } = {};
       try {
         const current = this.store.getJob(job.id) ?? job;
         const compatibility =

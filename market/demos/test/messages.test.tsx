@@ -67,6 +67,37 @@ test("renders bare web addresses without surrounding punctuation, nested links o
   expect(host.textContent).toContain("。 (https://example.org/b).");
 });
 
+test("renders same-origin city paths as clickable links via onNavigate while blocking unsafe schemes and protocol-relative URLs", async () => {
+  const navigate = vi.fn();
+  const source = [
+    "[Opening Keynote](/events/opening-keynote-abc1?tab=details#top)",
+    "[JS](javascript:alert(1))",
+    "[Data](data:text/html,hi)",
+    "[ProtoRel](//evil.example/p)",
+    "[Backslash](/\\evil.example/p)",
+  ].join(" ");
+  const host = render(<Markdown text={source} onNavigate={navigate} />);
+  await vi.waitFor(() => expect(host.querySelectorAll("a")).toHaveLength(1));
+  const link = host.querySelector("a");
+  expect(link?.getAttribute("href")).toBe("/events/opening-keynote-abc1?tab=details#top");
+  expect(link?.getAttribute("target")).toBeNull();
+  link?.dispatchEvent(
+    new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      metaKey: true,
+    }),
+  );
+  expect(navigate).not.toHaveBeenCalled();
+  link?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+  expect(navigate).toHaveBeenCalledTimes(1);
+  expect(navigate).toHaveBeenCalledWith("/events/opening-keynote-abc1?tab=details#top");
+  expect(host.textContent).toContain("JS");
+  expect(host.textContent).toContain("ProtoRel");
+  expect(host.textContent).toContain("Backslash");
+});
+
 test("table controls copy just their own rendered values, safe HTML or the original Markdown, with no network", async () => {
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   const source = "| Row | # |\n| :--- | ---: |\n| **A** \\| B | 3 |\n| <text> & C | 5 |";

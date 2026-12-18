@@ -1248,7 +1248,7 @@ export function HomeChatStage({
                           className="dm-bot-bubble"
                           data-chat-message={messageKey}
                         >
-                          <Markdown text={turn.text} citations={turn.citations} streaming={turn.streaming} t={t} />
+                          <Markdown text={turn.text} citations={turn.citations} streaming={turn.streaming} onNavigate={go} t={t} />
                         </div>
                       </Message>
 

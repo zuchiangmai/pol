@@ -24,6 +24,12 @@ import { isPrivateRecordType, type KeptBlobRef } from "./tools.ts";
 const WORKSPACE_CID_MIN_BYTES = 65_536;
 export const MAX_WORKSPACE_TRANSFER_BYTES = 104_857_600;
 const CID_MANIFEST_REL_PATH = ".pol/cid-files.json";
+const ARCHIVE_EXCLUDED_DIRS = new Set(["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache"]);
+
+function isExcludedWorkspaceArchivePath(rel: string, isDir: boolean): boolean {
+  if (rel === ".pol/plugins.json") return true;
+  return isDir && ARCHIVE_EXCLUDED_DIRS.has(posix.basename(rel));
+}
 
 interface WorkspaceCidFileEntry {
   readonly path: string;
@@ -100,7 +106,11 @@ export function inspectHostBlobAccess(
   asker: string,
   owner: string,
   cid: Cid,
-): { readonly exists: boolean; readonly authorizedByRecord: boolean; readonly deniedByForeignRecord: boolean } {
+): {
+  readonly exists: boolean;
+  readonly authorizedByRecord: boolean;
+  readonly deniedByForeignRecord: boolean;
+} {
   const bytes = readHostBlobBytes(storage, cid);
   if (!storage || !bytes) {
     return { exists: false, authorizedByRecord: false, deniedByForeignRecord: false };
@@ -228,7 +238,11 @@ function appendTarEntry(
 function packFilteredWorkspaceTar(
   rootDir: string,
   excludedRelPaths: ReadonlySet<string>,
-  injectedFiles: readonly { readonly relPath: string; readonly bytes: Uint8Array; readonly mode?: number }[] = [],
+  injectedFiles: readonly {
+    readonly relPath: string;
+    readonly bytes: Uint8Array;
+    readonly mode?: number;
+  }[] = [],
 ): Buffer {
   const chunks: Buffer[] = [];
   const emittedDirs = new Set<string>();
@@ -241,6 +255,7 @@ function packFilteredWorkspaceTar(
       const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
       if (excludedRelPaths.has(rel) || rel === CID_MANIFEST_REL_PATH) continue;
       const stat = lstatSync(full);
+      if (isExcludedWorkspaceArchivePath(rel, stat.isDirectory())) continue;
       const mtimeSec = Math.floor(stat.mtimeMs / 1000);
       if (stat.isDirectory()) {
         emittedDirs.add(rel);
@@ -901,12 +916,15 @@ if (cfg.mode === "pull") {
   }
 } else if (cfg.mode === "push") {
   if (!existsSync(wsDir) || readdirSync(wsDir).length === 0) throw new Error("empty workspace");
+  const exclDirs = new Set(["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache"]);
+  const skipArc = (rel, isDir) => rel === ".pol/plugins.json" || (isDir && exclDirs.has(posix.basename(rel)));
   const cands = [];
   const scan = (dir, pre) => {
     for (const ent of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       const full = join(dir, ent.name);
       const rel = pre ? pre + "/" + ent.name : ent.name;
       const st = lstatSync(full);
+      if (skipArc(rel, st.isDirectory())) continue;
       if (st.isDirectory()) scan(full, rel);
       else if (st.isFile() && st.size >= MIN_BYTES && isExt(rel)) {
         const buf = readFileSync(full);
@@ -952,6 +970,7 @@ if (cfg.mode === "pull") {
       const rel = pre ? pre + "/" + ent.name : ent.name;
       if (excl.has(rel) || rel === CID_MANIFEST) continue;
       const st = lstatSync(full);
+      if (skipArc(rel, st.isDirectory())) continue;
       const mt = Math.floor(st.mtimeMs / 1000);
       if (st.isDirectory()) {
         dirs.add(rel);
@@ -1298,7 +1317,11 @@ export class WorkspaceTransferServer {
     if (req.method === "POST" && subpath === "transfer/check") {
       const body = await readTransferJson(req);
       const rawFiles = asArray(body.files) ?? [];
-      const out: Array<{ readonly path: string; readonly cid: string; readonly needUpload: boolean }> = [];
+      const out: Array<{
+        readonly path: string;
+        readonly cid: string;
+        readonly needUpload: boolean;
+      }> = [];
       for (const item of rawFiles) {
         const rec = asObject(item);
         if (!rec || typeof rec.path !== "string" || typeof rec.sha256 !== "string") continue;

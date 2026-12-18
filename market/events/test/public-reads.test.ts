@@ -141,5 +141,68 @@ test("invalid week options and unknown arguments cannot silently widen a public 
   expect(await api.list.run({ tz: "UTC" })).toMatchObject({ ok: false, error: { code: "invalid" } });
   expect(await api.list.run({ weekStart: "sunday" })).toMatchObject({ ok: false, error: { code: "invalid" } });
   const invalid = { event: "host~a", unknown: true };
-  expect(await api.show.run(invalid)).toMatchObject({ ok: false, error: { code: "invalid" } });
+  expect(await api.show.run(invalid)).toMatchObject({
+    ok: false,
+    error: { code: "invalid" },
+  });
+});
+
+test("public Events list and show format local wall-clock startText and endText across time zones and DST", async () => {
+  const springStart = Date.parse("2025-03-03T05:00:00Z");
+  const springEnd = Date.parse("2025-03-09T18:30:00Z");
+  const bangkokStart = Date.parse("2026-12-14T02:00:00Z");
+  const bangkokEnd = Date.parse("2026-12-14T03:30:00Z");
+  const kolkataStart = Date.parse("2026-12-14T04:00:00Z");
+  const kolkataEnd = Date.parse("2026-12-14T05:00:00Z");
+  const events = publicEventIndex([
+    event("spring", springStart, { end: springEnd, tz: "EST5EDT" }),
+    event("bangkok", bangkokStart, { end: bangkokEnd, tz: "Asia/Bangkok" }),
+    event("bangkok2", bangkokStart + 3_600_000, {
+      end: bangkokEnd + 3_600_000,
+      tz: "Asia/Bangkok",
+    }),
+    event("kolkata", kolkataStart, { end: kolkataEnd, tz: "Asia/Kolkata" }),
+    event("fallback", bangkokStart, { end: bangkokEnd }),
+  ]);
+  const api = publicEventCommands(async () => ({ at: bangkokStart, events }));
+  const listed = await api.list.run({});
+  expect(listed).toMatchObject({
+    ok: true,
+    data: {
+      items: [
+        {
+          id: "host~spring",
+          startText: "2025-03-03T00:00-05:00",
+          endText: "2025-03-09T14:30-04:00",
+        },
+        {
+          id: "host~bangkok",
+          startText: "2026-12-14T09:00+07:00",
+          endText: "2026-12-14T10:30+07:00",
+        },
+        {
+          id: "host~fallback",
+          startText: "2026-12-14T09:00+07:00",
+          endText: "2026-12-14T10:30+07:00",
+        },
+        {
+          id: "host~bangkok2",
+          startText: "2026-12-14T10:00+07:00",
+          endText: "2026-12-14T11:30+07:00",
+        },
+        {
+          id: "host~kolkata",
+          startText: "2026-12-14T09:30+05:30",
+          endText: "2026-12-14T10:30+05:30",
+        },
+      ],
+    },
+  });
+  expect(await api.show.run({ event: "host~bangkok" })).toMatchObject({
+    ok: true,
+    data: {
+      startText: "2026-12-14T09:00+07:00",
+      endText: "2026-12-14T10:30+07:00",
+    },
+  });
 });

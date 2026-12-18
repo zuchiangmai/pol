@@ -22,7 +22,13 @@ import { Connection, localDaemon } from "@earendil-works/pi-env";
 import { asArray, asObject } from "@pol/svc-kit";
 import { BOT_SKILL_DIR, CLEAR_BOT_SKILLS } from "./bot-skills.ts";
 import { createPiDaemonExecutionEnv } from "./pi-env.ts";
-import { type ExeDevSandboxOptions, exeDevSandbox, type SandboxBackend, type SandboxOpenEnvOptions } from "./sandbox.ts";
+import {
+  EXPORT_WORKSPACE_SH,
+  type ExeDevSandboxOptions,
+  exeDevSandbox,
+  type SandboxBackend,
+  type SandboxOpenEnvOptions,
+} from "./sandbox.ts";
 import { boundCliToolOutput } from "./tool-results.ts";
 import { executeWorkspacePull, executeWorkspacePush, parseVmTransferCommand } from "./workspace-transfer.ts";
 
@@ -48,8 +54,12 @@ export async function createPiToolResultHook(_dir: string) {
 const ENSURE_WORKSPACE_SH =
   "if [ ! -d /workspace ]; then (mkdir -p /workspace 2>/dev/null || (sudo -n mkdir -p /workspace && sudo -n chown $(id -u):$(id -g) /workspace)); fi";
 
-const EXPORT_WORKSPACE_SH =
-  "test -d /workspace && test -n \"$(ls -A /workspace)\" && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then tar -cf - -C /workspace . | zstd -q -c | base64; else tar --zstd -cf - -C /workspace . | base64; fi'";
+const ARCHIVE_EXCLUDED_DIRS = new Set(["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache"]);
+
+function isExcludedArchivePath(rel: string, isDir: boolean): boolean {
+  if (rel === ".pol/plugins.json") return true;
+  return isDir && ARCHIVE_EXCLUDED_DIRS.has(posix.basename(rel));
+}
 
 const STAGE_ENSURE_PREFIX = `${ENSURE_WORKSPACE_SH} && `;
 const STAGE_SETUP_MID = " && umask 077 && set -C && ";
@@ -205,6 +215,7 @@ function packTarDirectory(rootDir: string): Buffer {
       const full = join(absDir, entry.name);
       const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
       const stat = lstatSync(full);
+      if (isExcludedArchivePath(rel, stat.isDirectory())) continue;
       const mtimeSec = Math.floor(stat.mtimeMs / 1000);
       if (stat.isDirectory()) {
         appendTarEntry(chunks, `./${rel}/`, stat.mode || 0o755, mtimeSec, "5");
@@ -400,7 +411,13 @@ function extractTarEntries(destDir: string, entries: readonly ParsedTarEntry[]):
   }
 }
 
-function parseVerifyClause(src: string): { readonly path: string; readonly expectedHex: string; readonly end: number } | undefined {
+function parseVerifyClause(src: string):
+  | {
+      readonly path: string;
+      readonly expectedHex: string;
+      readonly end: number;
+    }
+  | undefined {
   if (!src.startsWith(VERIFY_PREFIX)) return undefined;
   const pathQuoted = parseShellQuoted(src, VERIFY_PREFIX.length);
   if (!src.startsWith(VERIFY_MID, pathQuoted.end)) return undefined;
@@ -413,7 +430,14 @@ function parseVerifyClause(src: string): { readonly path: string; readonly expec
 function parseStageCommitClause(
   dirs: VmDirs,
   src: string,
-): { readonly stageLocal: string; readonly destLocal: string; readonly expectedHex: string; readonly end: number } | undefined {
+):
+  | {
+      readonly stageLocal: string;
+      readonly destLocal: string;
+      readonly expectedHex: string;
+      readonly end: number;
+    }
+  | undefined {
   const verify = parseVerifyClause(src);
   if (!verify) return undefined;
   const dirCheckPrefix = " && test ! -d ";
@@ -635,7 +659,43 @@ function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
       writeFileSync(archiveLocal, new Uint8Array(), { mode: 0o600, flag: "wx" });
       return { stdout: "", stderr: "", exitCode: 0 };
     } catch (err) {
-      return { stdout: "", stderr: err instanceof Error ? err.message : String(err), exitCode: 1 };
+      return {
+        stdout: "",
+        stderr: err instanceof Error ? err.message : String(err),
+        exitCode: 1,
+      };
+    }
+  }
+
+  if (raw.startsWith("gzip -dc '")) {
+    const gzQuoted = parseShellQuoted(raw, 9);
+    if (raw.startsWith(" > '", gzQuoted.end)) {
+      const stageQuoted = parseShellQuoted(raw, gzQuoted.end + 3);
+      const rmPrefix = " && rm -f '";
+      if (raw.startsWith(rmPrefix, stageQuoted.end)) {
+        const rmQuoted = parseShellQuoted(raw, stageQuoted.end + rmPrefix.length - 1);
+        if (rmQuoted.value === gzQuoted.value && raw.startsWith(" && ", rmQuoted.end)) {
+          const gzLocal = resolveVmTarget(dirs, gzQuoted.value);
+          const stageLocal = resolveVmTarget(dirs, stageQuoted.value);
+          if (gzLocal && stageLocal) {
+            if (!existsSync(gzLocal)) return { stdout: "", stderr: "missing gzip stage", exitCode: 1 };
+            try {
+              writeFileSync(stageLocal, gunzipSync(readFileSync(gzLocal)), {
+                mode: 0o600,
+              });
+            } catch (err) {
+              return {
+                stdout: "",
+                stderr: err instanceof Error ? err.message : String(err),
+                exitCode: 1,
+              };
+            }
+            rmSync(gzLocal, { force: true });
+            const stageCommit = runStageCommit(dirs, raw.slice(rmQuoted.end + 4));
+            if (stageCommit) return stageCommit;
+          }
+        }
+      }
     }
   }
 
@@ -853,7 +913,11 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
       if (opts.piBinDir !== undefined || !remote.env.POL_OP) {
         shellCommands.push(inner);
       }
-      const proc = await new Promise<{ readonly stdout: string; readonly stderr: string; readonly status: number }>((resolve) => {
+      const proc = await new Promise<{
+        readonly stdout: string;
+        readonly stderr: string;
+        readonly status: number;
+      }>((resolve) => {
         const child = spawn("sh", ["-c", inner], {
           cwd: dirs.workspace,
           env: { PATH: pathEnv, HOME: dirs.tmp },

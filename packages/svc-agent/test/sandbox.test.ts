@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createVolatile, updateVolatile } from "cordis";
@@ -50,7 +50,11 @@ test("iron-proxy helpers block SSRF hosts, parse proxy tokens, and build sanitiz
 });
 
 test("exeDevSandbox omits -- in ssh, maps egress none to --egress=integrations with zero integrations and empty proxyEnv, tags VMs, and removes VM", async () => {
-  const calls: Array<{ readonly url: string; readonly auth: string | null; readonly body: string }> = [];
+  const calls: Array<{
+    readonly url: string;
+    readonly auth: string | null;
+    readonly body: string;
+  }> = [];
   const egress = createVolatile<ExeEgressPolicy>("integrations");
 
   const fetcher: typeof fetch = async (input, init) => {
@@ -333,7 +337,10 @@ test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/i
 }, 30_000);
 
 test("exeDevSandbox decodes application/x-ndjson stdout, stderr, exit_code, and attaches exe.dev integrations", async () => {
-  const calls: Array<{ readonly body: string; readonly accept: string | null }> = [];
+  const calls: Array<{
+    readonly body: string;
+    readonly accept: string | null;
+  }> = [];
   const fetcher: typeof fetch = async (_input, init) => {
     const headers = new Headers(init?.headers);
     const body = typeof init?.body === "string" ? init.body : "";
@@ -384,7 +391,10 @@ test("exeDevSandbox decodes application/x-ndjson stdout, stderr, exit_code, and 
 
 test("exeDevSandbox cleans up VM on timeout and reports cleanup errors via onCleanupError", async () => {
   const removed: string[] = [];
-  const cleanupErrors: Array<{ readonly vmName: string; readonly message: string }> = [];
+  const cleanupErrors: Array<{
+    readonly vmName: string;
+    readonly message: string;
+  }> = [];
   let failRm = false;
 
   const fetcher: typeof fetch = async (_input, init) => {
@@ -501,3 +511,195 @@ test("exeDevSandbox deduplicates concurrent session boots, evicts LRU sessions a
   await sandbox.dispose?.();
   expect(removed).toEqual([created[1], created[0], created[2], created[3]]);
 });
+
+test("exeDevSandbox gzips large .pol/plugins.json into one batch, memoizes unchanged host metadata, caches tag 422, excludes caches on export, and retries gateway 502", async () => {
+  const vmRoot = mkdtempSync(join(tmpdir(), "pol-sbx-opt-"));
+  const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
+  const commands: string[] = [];
+  let failExportOnce = true;
+
+  const unquote = (raw: string): string => {
+    const t = raw.trim();
+    return t.startsWith("'") && t.endsWith("'") ? t.slice(1, -1).replace(/'"'"'/g, "'") : t;
+  };
+
+  const fetcher: typeof fetch = async (_input, init) => {
+    const body = typeof init?.body === "string" ? init.body : "";
+    commands.push(body);
+    if (body.startsWith("new ")) {
+      const m = /--name\s+([a-z0-9-]+)/i.exec(body);
+      const vmName = m?.[1] ?? "pol-sbx-opt";
+      const workspace = join(vmRoot, vmName, "workspace");
+      const tmp = join(vmRoot, vmName, "tmp");
+      mkdirSync(workspace, { recursive: true });
+      mkdirSync(tmp, { recursive: true });
+      vmDirs.set(vmName, { workspace, tmp });
+      return new Response("created\n", {
+        status: 200,
+        headers: { "x-exe-exit": "0" },
+      });
+    }
+    if (body.startsWith("tag ")) {
+      return new Response("command tag not allowed\n", {
+        status: 422,
+        headers: { "x-exe-exit": "1" },
+      });
+    }
+    if (body.startsWith("rm ")) {
+      return new Response("ok\n", {
+        status: 200,
+        headers: { "x-exe-exit": "0" },
+      });
+    }
+    if (body.startsWith("ssh ")) {
+      if (body.includes("tar ") && failExportOnce) {
+        failExportOnce = false;
+        return new Response("bad gateway", {
+          status: 502,
+          headers: { "x-exe-exit": "1" },
+        });
+      }
+      const m = /^ssh\s+([a-z0-9-]+)\s+([\s\S]+)$/i.exec(body);
+      const dirs = m?.[1] ? vmDirs.get(m[1]) : undefined;
+      if (!dirs || !m?.[2])
+        return new Response("missing vm", {
+          status: 404,
+          headers: { "x-exe-exit": "1" },
+        });
+      const inner = unquote(m[2])
+        .replace(/\/workspace(?![A-Za-z0-9_-])/g, dirs.workspace)
+        .replace(/\/tmp\/pol-ckpt\.tar\.zst/g, `${dirs.tmp}/pol-ckpt.tar.zst`);
+      const proc = spawnSync("sh", ["-lc", inner], {
+        cwd: dirs.workspace,
+        env: {
+          PATH: `${dirname(process.execPath)}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+          HOME: dirs.tmp,
+        },
+        encoding: "utf8",
+        timeout: 15_000,
+      });
+      const ndjson = [
+        ...(proc.stdout
+          ? [
+              JSON.stringify({
+                stdout: Buffer.from(proc.stdout, "utf8").toString("base64"),
+              }),
+            ]
+          : []),
+        ...(proc.stderr
+          ? [
+              JSON.stringify({
+                stderr: Buffer.from(proc.stderr, "utf8").toString("base64"),
+              }),
+            ]
+          : []),
+        JSON.stringify({ exit_code: proc.status ?? 1 }),
+      ].join("\n");
+      return new Response(ndjson, {
+        status: 200,
+        headers: { "content-type": "application/x-ndjson" },
+      });
+    }
+    return new Response("bad", { status: 400, headers: { "x-exe-exit": "1" } });
+  };
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_restricted_pool_tok",
+    image: "exeuntu",
+    egress: "none",
+    fetcher,
+  });
+
+  try {
+    const schemasObj: Record<string, Record<string, unknown>> = {};
+    for (let i = 0; i < 180; i++) {
+      schemasObj[`plugin${i}`] = {
+        list: {
+          effect: "read",
+          doc: `List public items for plugin ${i} with pagination and filtering.`,
+          args: {
+            type: "map",
+            fields: {
+              query: { type: "string" },
+              limit: { type: "integer" },
+              cursor: { type: "string" },
+            },
+          },
+        },
+        show: {
+          effect: "read",
+          doc: `Inspect one record in plugin ${i}.`,
+          args: {
+            type: "map",
+            req: ["id"],
+            fields: { id: { type: "string" } },
+          },
+        },
+      };
+    }
+    const bigSchemaBytes = new Uint8Array(Buffer.from(JSON.stringify(schemasObj), "utf8"));
+    expect(bigSchemaBytes.byteLength).toBeGreaterThan(50_000);
+
+    await sandbox.stageFiles?.(
+      "s-opt",
+      [
+        {
+          path: ".pol/plugins.json",
+          bytes: bigSchemaBytes,
+          reuseIfUnchanged: true,
+        },
+        {
+          path: ".pol/SOUL.md",
+          bytes: new Uint8Array(Buffer.from("Concise", "utf8")),
+          reuseIfUnchanged: true,
+        },
+      ],
+      10_000,
+    );
+    const firstStageSsh = commands.filter((c) => c.startsWith("ssh ") && c.includes("base64 -d"));
+    expect(firstStageSsh).toHaveLength(1);
+    expect(firstStageSsh[0]).toContain("gzip -dc");
+    expect(commands.filter((c) => c.includes("dd of="))).toHaveLength(0);
+
+    const beforeReuse = commands.length;
+    await sandbox.stageFiles?.(
+      "s-opt",
+      [
+        {
+          path: ".pol/plugins.json",
+          bytes: bigSchemaBytes,
+          reuseIfUnchanged: true,
+        },
+        {
+          path: ".pol/SOUL.md",
+          bytes: new Uint8Array(Buffer.from("Concise", "utf8")),
+          reuseIfUnchanged: true,
+        },
+      ],
+      10_000,
+    );
+    expect(commands.slice(beforeReuse)).toEqual([]);
+
+    const vm1 = [...vmDirs.values()][0];
+    if (!vm1) throw new Error("Expected VM workspace");
+    mkdirSync(join(vm1.workspace, "__pycache__"), { recursive: true });
+    writeFileSync(join(vm1.workspace, "__pycache__", "mod.pyc"), "bytecode");
+    writeFileSync(join(vm1.workspace, "answer.txt"), "42");
+
+    const archive = await sandbox.exportWorkspace?.("s-opt", 10_000);
+    expect(archive).toBeDefined();
+    expect(archive && archive.byteLength > 0).toBe(true);
+
+    await sandbox.importWorkspace?.("s-opt-2", archive!, 10_000);
+    expect(commands.filter((c) => c.startsWith("tag "))).toHaveLength(1);
+    const vm2 = [...vmDirs.values()][1];
+    if (!vm2) throw new Error("Expected second VM workspace");
+    expect(readFileSync(join(vm2.workspace, "answer.txt"), "utf8")).toBe("42");
+    expect(readdirSync(vm2.workspace)).not.toContain("__pycache__");
+    expect(readdirSync(join(vm2.workspace, ".pol"))).not.toContain("plugins.json");
+  } finally {
+    await sandbox.dispose?.();
+    rmSync(vmRoot, { recursive: true, force: true });
+  }
+}, 30_000);
