@@ -58,7 +58,7 @@ export function buildSystemPrompt(
   ];
   if (computer)
     parts.push(
-      "Use only granted tools. Prefer codemode for in-memory calculation or combining tool reads without starting the cloud computer; work in /workspace/ on the cloud computer when files or system commands are needed.",
+      "Use only granted tools; prefer codemode for math or tool joins, and /workspace/ on the cloud computer for files.",
       SKILL_CATALOG,
       opts.bot
         ? "- Articles and revisions: read ./.pol/bot-skills/writing/SKILL.md when available, otherwise ./.pol/bot-skills/illustrated-writing/SKILL.md."
