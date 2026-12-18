@@ -277,3 +277,35 @@ test("an overhanging final word in a five minute recording stays within the actu
   await prepareRecapRecording(raw, store, "trim", async () => ({ segments: [...segments, recognized(297_100, 301_100, "Final words")] }));
   expect(recapCaptions(store, "trim")?.at(-1)).toMatchObject({ t: 297_100, d: 2900 });
 });
+
+test("trailing silence after the final spoken Q&A cue does not deadlock Recap preparation or trigger repeat billing", async () => {
+  const store = new HostAttachmentStore();
+  let calls = 0;
+  const original = [cue(0, 60_000, "Opening mechanism"), cue(60_000, 60_000, "Cohort results"), cue(120_000, 30_000, "Final Q&A answer")];
+  const parts = [
+    { cid: "p0", offset: 0, mime: "audio/wav" },
+    { cid: "p1", offset: 120_000, mime: "audio/wav" },
+  ];
+  const trailingSource: RecapSource = {
+    ...source,
+    audio: "p1",
+    durationMs: 240_000,
+    recordingParts: parts,
+    parts: [parts[1]!],
+  };
+  const run = () =>
+    prepareRecapRecording(
+      trailingSource,
+      store,
+      "trailing-silence",
+      async () => {
+        calls += 1;
+        return { segments: [recognized(0, 30_000, "Final Q&A answer")] };
+      },
+      original,
+    );
+  await run();
+  await run();
+  expect(calls).toBe(1);
+  expect(recapCaptions(store, "trailing-silence")?.map((s) => s.text)).toEqual(["Opening mechanism", "Cohort results", "Final Q&A answer"]);
+});

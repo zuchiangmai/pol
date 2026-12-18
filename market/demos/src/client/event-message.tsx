@@ -83,7 +83,7 @@ export function materialRequest(action: MaterialAction, t: DemosTranslator) {
       );
     case "create":
       return t(
-        "Check the latest public materials for this event and prepare two drafts. Pair slides with the timed transcript and write an illustrated article with sources. Don’t publish.",
+        "Check the latest public materials for this event. Pair slides and audio as a Replay when both exist, and draft an independent 7:2:1 Recap with sources. Don’t publish.",
       );
   }
 }
@@ -161,13 +161,13 @@ function MaterialActions({
                   <div className="dm-edition">
                     <DrawerIcon icon="edit" />
                     <span>
-                      <strong>{t("Edited Article")}</strong>
-                      <small>{t("Write an illustrated article with sources for readers who missed the event.")}</small>
+                      <strong>{t("Recap")}</strong>
+                      <small>{t("Pair Replay slides and audio when ready, and write an independent Recap with sources.")}</small>
                     </span>
                   </div>
                   <button type="button" className="dm-event-create" disabled={disabled} onClick={() => send("create")}>
                     <DrawerIcon icon="skill" />
-                    {t("Generate Drafts")}
+                    {t("Generate Recap")}
                   </button>
                 </>
               ) : (
@@ -175,11 +175,11 @@ function MaterialActions({
                   <div className="dm-edition">
                     <DrawerIcon icon="edit" />
                     <span>
-                      <strong>{sources === "article" ? t("Article Introduction") : t("Short Post")}</strong>
+                      <strong>{sources === "article" ? t("Recap Introduction") : t("Short Post")}</strong>
                       <small>
                         {sources === "article"
-                          ? t("Introduce the existing article without changing it.")
-                          : t("Use the public materials you have. For slides with a transcript, add a recording and slides.")}
+                          ? t("Introduce the existing Recap without changing it.")
+                          : t("Use the public materials you have. For a Replay, add both a recording and slides.")}
                       </small>
                     </span>
                   </div>

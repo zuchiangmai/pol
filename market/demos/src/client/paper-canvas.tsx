@@ -209,12 +209,10 @@ export function PaperCanvasPane({
   const isRecapArticle = Boolean(
     pair && preview.kind === "post_article" && rawBody?.edition !== "manuscript" && rawBody?.verbatim !== true,
   );
-  const hasRecording = source && source.from.length >= 2 && (source.audio || source.transcript || source.parts?.length);
-  const canArchive =
-    canManageCity &&
-    !cityClosed &&
-    hasRecording &&
-    (source.pictures.some((p) => p.slide && p.slide > 0) || Boolean(source.presentationFile));
+  const hasRecording = Boolean(
+    source && source.from.length >= 1 && (source.audio || source.transcript || source.parts?.length || source.recordingParts?.length),
+  );
+  const canArchive = canManageCity && !cityClosed && hasRecording;
 
   return (
     <aside
@@ -257,7 +255,7 @@ export function PaperCanvasPane({
             ))}
           </nav>
         ) : article ? (
-          <span className="dm-paper-kind">{deliverableKindLabel(deliverable.kind, t)}</span>
+          <span className="dm-paper-kind">{pair ? t("Recap") : t("Article")}</span>
         ) : null}
         <div className="dm-acts">
           <button type="button" className="dm-icon-pill" aria-label={t("Close")} onClick={onClose}>
@@ -329,7 +327,13 @@ export function PaperCanvasPane({
                     );
                   }
                   if (block.kind === "image" && block.blob) {
-                    const caption = slides && block.slide ? t("Slide {number}", { number: block.slide }) : block.caption;
+                    const isRoomPhoto = !block.slide && Boolean(source?.pictures.some((p) => !p.slide && p.cid === block.blob?.cid));
+                    const caption =
+                      slides && block.slide
+                        ? t("Slide {number}", { number: block.slide })
+                        : isRoomPhoto
+                          ? undefined
+                          : block.caption?.trim() || undefined;
                     return (
                       <figure key={block.id} className="dm-figure dm-slide-figure">
                         <ArticleImage
@@ -459,6 +463,18 @@ export function PaperCanvasPane({
                         {t("Copy Markdown")}
                       </button>
                     </PopoverClose>
+                    {!cityClosed && canManageCity ? (
+                      <PopoverClose asChild>
+                        <button
+                          type="button"
+                          className="dm-dock-menu-item"
+                          disabled={busy}
+                          onClick={() => void handleAdopt("archive_item")}
+                        >
+                          {t("Add to Archive")}
+                        </button>
+                      </PopoverClose>
+                    ) : null}
                     {!cityClosed ? (
                       <PopoverClose asChild>
                         <button type="button" className="dm-dock-menu-item" disabled={busy} onClick={() => void handleAdopt("post_note")}>
@@ -483,7 +499,7 @@ export function PaperCanvasPane({
               </Button>
             ) : null}
 
-            {canArchive && archiveRecap && isRecapArticle && preview.kind === "post_article" ? (
+            {canArchive && source && archiveRecap && isRecapArticle && preview.kind === "post_article" ? (
               <ArchiveRecap
                 key={`${source.id}:${deliverable.id}`}
                 job={job}

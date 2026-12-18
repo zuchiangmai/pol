@@ -12,7 +12,7 @@ function skillCatalog(includeGarden: boolean): string {
     "On-Demand Skill Library (matching tasks only, bash `cat` for /opt, read for workspace):",
     "- /opt/pol-agent/skills/recording-materials/SKILL.md: recordings, audio, subtitles and transcripts.",
     "- /opt/pol-agent/skills/careful-translation/SKILL.md: translate preserving terms, tone and citations.",
-    "- /opt/pol-agent/skills/archive-manuscript/SKILL.md: Archive manuscripts from slides and timed transcripts.",
+    "- /opt/pol-agent/skills/archive-manuscript/SKILL.md: redirect to Replay pairing and illustrated-article.",
     ...(includeGarden ? [GARDEN_SKILL_LINE] : []),
     "- /opt/pol-agent/skills/post-and-zupost/SKILL.md: package reviewed drafts for Post and ZuPost without unauthorized publishing.",
     "- /opt/pol-agent/skills/archive-curator/SKILL.md: collect transcripts, decks, photos and links in Archive.",
@@ -80,7 +80,7 @@ export function buildSystemPrompt(
       skillCatalog(gardenReady),
       opts.bot
         ? "- Articles and revisions: read ./.pol/bot-skills/writing/SKILL.md when available, otherwise ./.pol/bot-skills/illustrated-writing/SKILL.md."
-        : "- /opt/pol-agent/skills/illustrated-article/SKILL.md: illustrated Post drafts from talks, decks, transcripts or notes.",
+        : "- /opt/pol-agent/skills/illustrated-article/SKILL.md: 7:2:1 Recaps and original Articles from talks, recordings, transcripts, slides or notes.",
     );
   } else
     parts.push(

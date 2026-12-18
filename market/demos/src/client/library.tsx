@@ -1,9 +1,9 @@
 import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
 import { type LibraryItem, libraryItems } from "../library.ts";
-import { type DemosTaskDetail, deliverableToMarkdown } from "../model.ts";
+import { type DemosTaskDetail, deliverableToMarkdown, parseBodyJson } from "../model.ts";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { downloadMessageFile } from "./message-export.ts";
-import { type DemosFace, type DemosProps, type DemosTranslator, deliverableKindLabel, formatBytes } from "./shared.ts";
+import { type DemosFace, type DemosProps, type DemosTranslator, deliverableKindLabel, formatBytes, recapPath } from "./shared.ts";
 import type { DemosUiActions, DemosUiState, LibraryFilter } from "./store.ts";
 import "./library.css";
 
@@ -131,6 +131,15 @@ export function BotLibrary({ bot, tasks, activeJob, starredItems, ui, uiActions,
   const [showOptions, setShowOptions] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const entries = useMemo(() => libraryItems(tasks, bot), [tasks, bot]);
+  const taskByJob = useMemo(() => new Map(tasks.map((task) => [task.job, task])), [tasks]);
+  const pageLabel = (item: Extract<LibraryItem, { kind: "page" }>): string => {
+    if (item.page.kind === "post_article") {
+      const task = taskByJob.get(item.job);
+      if (recapPath(task) && parseBodyJson(item.page.body)?.edition !== "manuscript") return t("Recap");
+      return t("Article");
+    }
+    return deliverableKindLabel(item.page.kind, t);
+  };
   const stars = new Set(starredItems);
   const query = ui.libraryQuery.trim().toLocaleLowerCase();
   const options = [
@@ -145,7 +154,7 @@ export function BotLibrary({ bot, tasks, activeJob, starredItems, ui, uiActions,
     if (ui.libraryFilter === "files" && (!file || (sort.source !== "all" && item.kind !== sort.source))) return false;
     if (ui.libraryFilter === "pages" && item.kind !== "page") return false;
     if (!query || item.title.toLocaleLowerCase().includes(query)) return true;
-    if (item.kind === "page") return deliverableKindLabel(item.page.kind, t).toLocaleLowerCase().includes(query);
+    if (item.kind === "page") return pageLabel(item).toLocaleLowerCase().includes(query);
     return item.kind === "file" && item.blob.alt?.toLocaleLowerCase().includes(query);
   });
   const collator = new Intl.Collator(globalThis.document?.documentElement.lang || undefined, { numeric: true, sensitivity: "base" });
@@ -309,7 +318,7 @@ export function BotLibrary({ bot, tasks, activeJob, starredItems, ui, uiActions,
                     <span className="dm-work-title" dir="auto">
                       {item.title}
                     </span>
-                    <span className="dm-work-sub">{deliverableKindLabel(item.page.kind, t)}</span>
+                    <span className="dm-work-sub">{pageLabel(item)}</span>
                   </span>
                 </button>
               )}

@@ -78,7 +78,7 @@ export function ArchiveRecap({ job, deliverableId, article, archiveRecap, busy, 
         <Sheet
           open
           title={t("Add to Archive")}
-          description={t("The article, slides, photos, recording, and transcript will be public.")}
+          description={t("The Recap and its linked event sources will be public.")}
           closeLabel={t("Close")}
           closable={!adding}
           onOpenChange={close}

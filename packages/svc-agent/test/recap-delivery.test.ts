@@ -428,4 +428,61 @@ describe("scheduled event draft evidence", () => {
       deliver({ ...article([intro, { kind: "paragraph", text: "Bad stamp", timeLabel: "1:02" }]), lead: "A short introduction." }),
     ).toThrow(/timestamp|recording/i);
   });
+
+  test("accepts uncaptioned event room photos while stripping empty captions and rejecting Markdown summary tables", () => {
+    const withPhotos: RecapSource = {
+      ...source,
+      pictures: [
+        ...source.pictures,
+        { cid: "room-cover", mime: "image/jpeg", size: 120, ref: "did:zu:city~photo-1" },
+        { cid: "room-inline", mime: "image/jpeg", size: 140, ref: "did:zu:city~photo-2" },
+      ],
+    };
+    const draft = bindRecapEdition(
+      withPhotos,
+      {
+        lang: "en",
+        lead: "Continuous prose explanation without summary tables.",
+        blocks: [
+          { kind: "image", asset: 2, cover: true },
+          intro,
+          { kind: "image", asset: 3, caption: "   " },
+          { kind: "image", asset: 1, caption: "Dose-response curve across three cohorts" },
+          middle,
+          final,
+        ],
+      },
+      [],
+      segs,
+    );
+    expect(draft.blocks[0]).toMatchObject({ kind: "image", cid: "room-cover", cover: true });
+    expect(draft.blocks[0]).not.toHaveProperty("caption");
+    expect(draft.blocks[2]).toMatchObject({ kind: "image", cid: "room-inline" });
+    expect(draft.blocks[2]).not.toHaveProperty("caption");
+    expect(draft.blocks[3]).toMatchObject({
+      kind: "image",
+      cid: "one",
+      slide: 3,
+      caption: "Dose-response curve across three cohorts",
+    });
+
+    expect(() =>
+      bindRecapEdition(
+        withPhotos,
+        {
+          lang: "en",
+          lead: "Table dump.",
+          blocks: [
+            { kind: "image", asset: 1, caption: "Slide 3" },
+            {
+              kind: "paragraph",
+              text: "| Route | Dose | Delta |\n| --- | :---: | ---: |\n| A | 10 mg | +12% |",
+            },
+          ],
+        },
+        [],
+        segs,
+      ),
+    ).toThrow("Write continuous article prose instead of inserting a Markdown summary table.");
+  });
 });

@@ -1,6 +1,6 @@
 # Illustrated Writing
 
-The on-demand skill in `src/editorial-skills.ts` uses the knowledge article guidance from [Illustrated Writing](https://github.com/Zuddev/illustrated-writing/tree/ee92881f086c5eff96c1a67a75efeb582320f3c0/skills/illustrated-writing). Its four explanation steps come from `styles/explainer.md`. The lecture and revision workflows and visual selection steps are adapted to the existing Pol skill format. Pol handles transcripts, slide rendering, review and private Post delivery. No runtime download is required.
+The on-demand skill in `src/editorial-skills.ts` implements the unified 7:2:1 pure-article `Recap` (`Speaker` + `Editor`) and standalone `Article` (`Author`) guidance from [Illustrated Writing](https://github.com/Zuddev/illustrated-writing/tree/ee92881f086c5eff96c1a67a75efeb582320f3c0/skills/illustrated-writing) (`styles/recap.md`) paired with Sepia prose calibration. Pol handles `Replay` slide-turn pairing, transcripts, slide rendering, multimodal fact review, and private `Post` / standalone `Archive` (`arc/article`) delivery. No runtime download is required.
 
 ## License
 

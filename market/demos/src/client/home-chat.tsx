@@ -1284,8 +1284,7 @@ export function HomeChatStage({
                       const lang = parseBodyJson(entry.body)?.lang;
                       return lang === "zh-Hans" || lang === "zh" ? ["中文"] : lang === "en" ? ["English"] : [];
                     });
-                    const meta =
-                      langLabels.length > 0 ? `${langLabels.join(" · ")} · ${t("Draft")}` : `${t("Edited Article")} · ${t("Draft")}`;
+                    const meta = langLabels.length > 0 ? `${langLabels.join(" · ")} · ${t("Draft")}` : `${t("Recap")} · ${t("Draft")}`;
                     return (
                       <Message kind="file" key={messageKey} fileName={primary.title} text={deliverableToMarkdown(primary)} {...actions}>
                         <ArticleCard

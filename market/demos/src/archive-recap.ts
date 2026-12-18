@@ -1,7 +1,21 @@
 import {
   type ActionOutcome,
+  CREATOR_ROLE_LABELS,
+  type Creator,
+  CreatorList,
+  calendarFromHeld,
+  classifyCreatorRole,
   compileManuscript,
+  type DeckArticle,
+  DeckArticles,
+  DeckMaterials,
+  domainCalendarOf,
+  eventCredits,
+  FileMaterials,
+  type Happening,
   type Infer,
+  isCreatorDid,
+  type Manuscript,
   type ManuscriptPara,
   manuscriptMarkdown,
   type RecapArticleItem,
@@ -11,9 +25,12 @@ import {
   recapArticles,
   recapBlockId,
   recapSource,
+  resolveCityDid,
   s,
   translationLang,
+  v02FromHeld,
 } from "@pol/app-kit";
+import { blobRef, utf8 } from "@pol/zu";
 import { recordPluginActionReceipt } from "./adopt.ts";
 import { coordinatorForbiddenOutcome, type DemosCtx } from "./bus.ts";
 import {
@@ -25,11 +42,13 @@ import {
   resolveBotConnectedPlugins,
 } from "./model.ts";
 import { reviewWrite, writeConflict } from "./operations.ts";
+import { imageDimensions } from "./publication.ts";
+import { demosEventsUnit } from "./units.ts";
 
 export const archiveRecapArgs = s.object({
   job: s.doc(s.text(120), "Completed event-writing task"),
-  deliverableId: s.doc(s.text(120), "The reviewed article in that task, not the transcript"),
-  lang: s.doc(s.text(35), "Language of the article"),
+  deliverableId: s.doc(s.text(120), "The reviewed Recap in that task, not the transcript"),
+  lang: s.doc(s.text(35), "Language of the Recap"),
 });
 export const archivedRecap = s.object({
   id: s.text(64),
@@ -103,16 +122,23 @@ function articleCaptions(articles: readonly RecapArticleItem[], maxMs: number | 
 
 type Section = { title: string; slide: number; t: number; paragraphs: ManuscriptPara[] };
 
-function archiveArticle(source: RecapSource, story: RecapArticleItem, lang: string) {
-  const [recording, slides] = source.from;
+interface CompiledRecap {
+  readonly recording: string;
+  readonly slides?: string;
+  readonly cover?: string;
+  readonly manuscript: Manuscript;
+  readonly photos: readonly { readonly id: string; readonly cid: string }[];
+}
+
+function compileRecapArticle(source: RecapSource, story: RecapArticleItem, lang: string): CompiledRecap | undefined {
+  const recording = source.from[0];
+  const slidePicRef = source.pictures.find((p) => p.slide && p.slide > 0)?.ref;
+  const slides = slidePicRef ?? (source.presentation || source.presentationFile ? source.from[1] : undefined);
   const title = story.title.trim().replace(/\s+/gu, " ");
-  const hasSlides = source.pictures.some((p) => p.ref === slides && p.slide) || Boolean(source.presentationFile);
+  const hasAudioInput = Boolean(source.audio || source.parts?.length);
   if (
-    !source.recordingParts?.length ||
-    !source.presentation ||
     !recording ||
-    !slides ||
-    !hasSlides ||
+    (hasAudioInput && !source.recordingParts?.length) ||
     (!source.transcript && !source.audio) ||
     !title ||
     title.length > 200
@@ -141,7 +167,7 @@ function archiveArticle(source: RecapSource, story: RecapArticleItem, lang: stri
         : undefined;
     if (block.slide !== undefined && (block.slide < 1 || block.slide > Math.max(2000, source.slideCount ?? 2000))) return;
     if (block.kind === "image" && !picture && promotedSlide === undefined) return;
-    if (picture?.slide && picture.ref !== slides) return;
+    if (picture?.slide && (!slides || picture.ref !== slides)) return;
     if (picture && !picture.slide) {
       photos.set(recapBlockId(picture.ref), picture.cid);
       if (block.cover) {
@@ -229,21 +255,73 @@ function archiveArticle(source: RecapSource, story: RecapArticleItem, lang: stri
   )
     return;
   return {
-    channel: source.event,
-    slides,
     recording,
-    lang,
-    markdown,
+    ...(slides ? { slides } : {}),
     ...(cover ? { cover } : {}),
-    expect: {
-      slides: source.presentation,
-      ...(source.slideCount ? { pages: source.slideCount } : {}),
-      ...(source.transcript ? { transcript: source.transcript } : {}),
-      ...(source.durationMs ? { durationMs: source.durationMs } : {}),
-      parts: source.recordingParts,
-      photos: [...photos].map(([id, cid]) => ({ id, cid })),
-    },
+    manuscript: check,
+    photos: [...photos].map(([id, cid]) => ({ id, cid })),
   };
+}
+
+async function resolveEventHappening(ctx: DemosCtx, cityDid: string, eventRef: string): Promise<Happening | undefined> {
+  const view = ctx.city.source.getSnapshot();
+  const shared = domainCalendarOf(ctx["domain.events"]);
+  const sharedSnap = shared?.getSnapshot();
+  if (sharedSnap?.ready) {
+    const direct = sharedSnap.happenings.find((h) => h.ref === eventRef);
+    if (direct) return direct;
+  }
+  const unit = demosEventsUnit(cityDid);
+  const slices = await Promise.all(unit.reads.map((q) => ctx.store.query(q)));
+  const held = slices.flat();
+  if (!held.length) return undefined;
+  const v02 = v02FromHeld(held, cityDid);
+  const target = v02.here(eventRef);
+  return calendarFromHeld(held, view, v02).find((h) => h.ref === target || h.ref === eventRef);
+}
+
+function buildRecapCreators(opts: {
+  readonly view: ReturnType<DemosCtx["city"]["source"]["getSnapshot"]>;
+  readonly me: string;
+  readonly event?: Happening | undefined;
+  readonly deckCreators?: readonly Creator[] | undefined;
+}): readonly Creator[] {
+  const { view, me, event, deckCreators } = opts;
+  const out: Creator[] = [];
+  const seen = new Set<string>();
+  const add = (person: Creator) => {
+    const cleanDid = person.did && isCreatorDid(person.did) ? person.did : undefined;
+    const cleanName = person.name?.trim().slice(0, 160);
+    if (!cleanDid && !cleanName) return;
+    const roleName = person.roleName ?? CREATOR_ROLE_LABELS.speaker;
+    const subjectKey = cleanDid ? `${resolveCityDid(view, cleanDid)}\0${roleName}` : `name:${cleanName}\0${roleName}`;
+    if (seen.has(subjectKey)) return;
+    const entry: Creator = {
+      ...(cleanDid ? { did: cleanDid } : {}),
+      ...(cleanName ? { name: cleanName } : {}),
+      roleName,
+    };
+    seen.add(subjectKey);
+    out.push(entry);
+  };
+  if (event) {
+    const performers = eventCredits(event.body.agenda ?? [], event.hosts ?? [event.host]).performer ?? [];
+    for (const performer of performers) {
+      add({ ...performer, roleName: CREATOR_ROLE_LABELS.speaker });
+    }
+  }
+  if (!out.length && deckCreators?.length) {
+    for (const c of deckCreators) {
+      const role = classifyCreatorRole(c.roleName);
+      if (role === "speaker" || role === "author") {
+        add({ ...c, roleName: CREATOR_ROLE_LABELS.speaker });
+      }
+    }
+  }
+  if (isCreatorDid(me)) {
+    add({ did: me, roleName: CREATOR_ROLE_LABELS.editor });
+  }
+  return CreatorList.is(out) ? out : [];
 }
 
 export async function archiveVerifiedRecap(opts: {
@@ -256,9 +334,8 @@ export async function archiveVerifiedRecap(opts: {
   const { ctx, input } = opts;
   const task = opts.task();
   const agent = ctx["svc.agent"];
-  const bus = ctx.commandBus;
   const { city, me } = opts.snapshot();
-  if (!task || task.job !== input.job || task.scope !== "self" || task.owner !== me || task.tainted || task.state !== "done")
+  if (!city || !task || task.job !== input.job || task.scope !== "self" || task.owner !== me || task.tainted || task.state !== "done")
     return writeConflict();
   const allowed = () => {
     const state = opts.snapshot();
@@ -274,10 +351,9 @@ export async function archiveVerifiedRecap(opts: {
     );
   };
   if (!allowed()) return coordinatorForbiddenOutcome();
-  if (!agent || !bus)
-    return { ok: false, error: { code: "unavailable", retryable: true, messageKey: "Connect to the city to add this article." } };
+  if (!agent) return { ok: false, error: { code: "unavailable", retryable: true, messageKey: "Connect to the city to add this Recap." } };
   const remote = await agent.call("get", { job: input.job, after: 0 }).catch(() => undefined);
-  if (!remote) return { ok: false, error: { code: "offline", retryable: true, messageKey: "Connect to the city to add this article." } };
+  if (!remote) return { ok: false, error: { code: "offline", retryable: true, messageKey: "Connect to the city to add this Recap." } };
   if (
     !allowed() ||
     opts.task() !== task ||
@@ -321,17 +397,18 @@ export async function archiveVerifiedRecap(opts: {
   const selected = task.deliverables.find((d) => d.id === draft.id);
   const preview = selected && previewDeliverable(selected);
   if (preview?.kind !== "post_article") return writeConflict();
-  if (!source.recordingParts?.length || !source.presentation)
+  const hasAudioInput = Boolean(source.audio || source.parts?.length);
+  if ((hasAudioInput && !source.recordingParts?.length) || (!source.transcript && !source.audio))
     return {
       ok: false,
-      error: { code: "conflict", retryable: false, messageKey: "Refresh the event materials before adding this article." },
+      error: { code: "conflict", retryable: false, messageKey: "Refresh the event materials before adding this Recap." },
     };
-  const args = archiveArticle(source, { ...matched, title: preview.title, lead: preview.lead }, lang);
-  if (!args)
-    return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Check the article, slide numbers and recording times." } };
+  const compiled = compileRecapArticle(source, { ...matched, title: preview.title, lead: preview.lead }, lang);
+  if (!compiled)
+    return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Check the Recap, slide numbers and recording times." } };
   const directCaptions = articleCaptions(articles, source.durationMs);
   if (directCaptions === null)
-    return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Check the article, slide numbers and recording times." } };
+    return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Check the Recap, slide numbers and recording times." } };
   let captions = directCaptions;
   if (!captions) {
     const legacyVerbatim = items
@@ -342,28 +419,154 @@ export async function archiveVerifiedRecap(opts: {
       if (!captions)
         return {
           ok: false,
-          error: { code: "invalid", retryable: false, messageKey: "Check the article, slide numbers and recording times." },
+          error: { code: "invalid", retryable: false, messageKey: "Check the Recap, slide numbers and recording times." },
         };
     }
   }
-  const outcome = await bus
-    .invoke("archive", "composeArticle", { ...args, ...(captions ? { captions } : {}) }, { confirmed: true })
-    .catch(() => undefined);
-  if (!outcome) return reviewWrite();
-  if (!outcome.ok) return outcome;
-  const saved = outcome.data;
-  if (
-    !archivedRecap.is(saved) ||
-    saved.channelId !== recapBlockId(source.event) ||
-    saved.lang !== lang ||
-    saved.sections < 1 ||
-    !/^[0-9a-f]{10,64}$/.test(saved.code) ||
-    !saved.id.startsWith(saved.code) ||
-    saved.href !== `/archive/b/${saved.code}?article=${lang}` ||
-    !allowed() ||
-    opts.task() !== task
-  )
+
+  const [decks, files, existingArticles, happening] = await Promise.all([
+    DeckMaterials.list(ctx.store, { to: city }),
+    FileMaterials.list(ctx.store, { to: city }),
+    DeckArticles.list(ctx.store, { to: city, by: me }),
+    resolveEventHappening(ctx, city, source.event),
+  ]);
+
+  const publicDecks = decks.filter((d) => d.body.private !== true);
+  const matchedDeck =
+    (compiled.slides ? publicDecks.find((d) => `${d.by}~${d.key}` === compiled.slides) : undefined) ??
+    publicDecks.find(
+      (d) =>
+        d.body.event === source.event &&
+        ((d.body.take !== undefined && d.body.take === compiled.recording) ||
+          (source.presentation !== undefined && d.body.files[0]?.cid === source.presentation) ||
+          (source.presentationFile !== undefined && d.body.files[0]?.cid === source.presentationFile.cid)),
+    );
+  const deckRef = matchedDeck ? `${matchedDeck.by}~${matchedDeck.key}` : undefined;
+
+  const publicFiles = files.filter((f) => f.body.private !== true);
+  const matchedSlideFile =
+    (compiled.slides ? publicFiles.find((f) => `${f.by}~${f.key}` === compiled.slides)?.body.file : undefined) ??
+    (source.presentationFile ? publicFiles.find((f) => f.body.file.cid === source.presentationFile?.cid)?.body.file : undefined) ??
+    (source.presentation ? publicFiles.find((f) => f.body.file.cid === source.presentation)?.body.file : undefined);
+  const resolvedSlides =
+    matchedSlideFile ??
+    (source.presentationFile
+      ? {
+          cid: source.presentationFile.cid,
+          type: source.presentationFile.mime,
+          size: source.presentationFile.size,
+          ...(source.presentationFile.name ? { name: source.presentationFile.name } : {}),
+        }
+      : matchedDeck?.body.files.length === 1
+        ? matchedDeck.body.files[0]
+        : undefined);
+  const hasSlides =
+    Boolean(resolvedSlides) ||
+    Boolean(matchedDeck) ||
+    Boolean(source.presentation) ||
+    source.pictures.some((p) => p.slide !== undefined && p.slide > 0);
+  const rawPages = source.slideCount ?? matchedDeck?.body.pages ?? 0;
+  const resolvedPages = hasSlides && rawPages > 0 ? Math.min(rawPages, 2000) : undefined;
+
+  let resolvedCover: DeckArticle["cover"];
+  if (compiled.cover) {
+    const coverFile = publicFiles.find((f) => `${f.by}~${f.key}` === compiled.cover);
+    const coverPic = source.pictures.find((p) => p.ref === compiled.cover);
+    if (coverFile && (coverFile.body.w ?? 0) > 0 && (coverFile.body.h ?? 0) > 0) {
+      resolvedCover = {
+        cid: coverFile.body.file.cid,
+        type: coverFile.body.file.type,
+        size: coverFile.body.file.size,
+        w: coverFile.body.w ?? 0,
+        h: coverFile.body.h ?? 0,
+        ...(coverFile.body.file.blob ? { blob: coverFile.body.file.blob } : {}),
+      };
+    } else {
+      const cid = coverFile?.body.file.cid ?? coverPic?.cid;
+      const mime = coverFile?.body.file.type ?? coverPic?.mime;
+      const size = coverFile?.body.file.size ?? coverPic?.size;
+      if (cid && mime?.startsWith("image/") && size && size > 0) {
+        const bytes = await ctx.files.read(cid).catch(() => undefined);
+        const dims = bytes && imageDimensions(bytes);
+        if (bytes && dims) {
+          resolvedCover = {
+            cid,
+            type: mime,
+            size,
+            w: dims.w,
+            h: dims.h,
+            blob: blobRef(bytes, mime),
+          };
+        }
+      }
+    }
+  }
+
+  const cityView = ctx.city.source.getSnapshot();
+  const creator = buildRecapCreators({
+    view: cityView,
+    me,
+    event: happening,
+    deckCreators: matchedDeck?.body.creator,
+  });
+
+  const work = `recap-${recapBlockId(`${source.event}\0${compiled.recording}`).slice(0, 32)}`;
+  const key = `${work}:${lang}`;
+  const existing = existingArticles.find((a) => a.key === key);
+  const payload = utf8(
+    JSON.stringify({
+      lang,
+      ...compiled.manuscript,
+      ...(captions?.length ? { captions } : {}),
+    }),
+  );
+  const kept = await ctx.files.put(payload, "application/json").catch(() => undefined);
+  if (!kept) return reviewWrite();
+
+  const fromList = [...new Set([...(deckRef ? [deckRef] : []), ...source.from])].slice(0, 60);
+  const articleBody: DeckArticle = {
+    kind: "recap",
+    work,
+    title: (compiled.manuscript.title ?? preview.title).slice(0, 300),
+    ...(compiled.manuscript.lead ? { about: compiled.manuscript.lead.slice(0, 1000) } : {}),
+    event: source.event,
+    from: fromList,
+    ...(deckRef ? { deck: deckRef } : {}),
+    ...(resolvedSlides ? { slides: resolvedSlides } : {}),
+    ...(resolvedPages !== undefined ? { pages: resolvedPages } : {}),
+    ...(resolvedCover ? { cover: resolvedCover } : {}),
+    ...(creator.length > 0 ? { creator: [...creator] } : {}),
+    lang,
+    file: kept.cid,
+    size: kept.size,
+    blob: kept.ref,
+  };
+  if (!DeckArticles.fits(articleBody)) return reviewWrite();
+  if (!allowed() || opts.task() !== task) return writeConflict();
+
+  try {
+    await DeckArticles.put(ctx.store, { key, to: city, body: articleBody });
+  } catch {
     return reviewWrite();
+  }
+
+  const written = (await ctx.store.query({ type: DeckArticles.type, by: me, key, to: city, limit: 1 }))[0];
+  const pending = written?.pending === true;
+  const created = !existing || existing.body.file !== kept.cid;
+  const id = recapBlockId(`work:${work}`);
+  const code = id.slice(0, 10);
+  const saved: ArchiveRecapResult = {
+    id,
+    code,
+    channelId: recapBlockId(source.event),
+    href: `/archive/b/${code}?article=${lang}`,
+    created,
+    pending,
+    articleCreated: created,
+    lang,
+    sections: compiled.manuscript.sections.length,
+  };
+  if (!archivedRecap.is(saved) || !allowed() || opts.task() !== task) return reviewWrite();
   if (saved.pending) return { ok: true, data: saved };
   await recordPluginActionReceipt({
     data: ctx.data,
@@ -375,7 +578,7 @@ export async function archiveVerifiedRecap(opts: {
     scope: "self",
     deliverableId: draft.id,
     title: preview.title,
-    targetKeys: ["archive.composeArticle", saved.href],
+    targetKeys: ["arc/article", saved.href],
     onLocalReceipt: opts.onLocalReceipt,
   });
   return { ok: true, data: saved };

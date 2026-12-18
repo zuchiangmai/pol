@@ -62,6 +62,9 @@ test("the staged Garden kit builds and checks a portable site outside a checkout
     expect(guidance).toContain("archive.materials");
     expect(guidance).toContain("entire past event row");
     expect(guidance).toContain("only an announcement");
+    expect(guidance).toContain("Speaker");
+    expect(guidance).toContain("Editor");
+    expect(guidance).toContain("Never improvise an ad-hoc static HTML editorial adaptation");
     const script = join(kit, "scripts/site.mjs");
     node(script, "init", "site");
     const site = join(cwd, "site");

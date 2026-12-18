@@ -111,9 +111,9 @@ test("a single long utterance is split without damaging unicode and an over-limi
   expect(() => deliver(source, [{ ...opening, text: "A".repeat(200_001) }])).toThrow(/too long|too large/i);
 });
 
-test("placing an image over an unchanged transcript cannot pass as an edited article", () => {
+test("placing an image over an unchanged transcript cannot pass as a Recap", () => {
   const unedited = { edition: "story", blocks: [{ kind: "image", asset: 1 }, ...cues.map(({ text }) => ({ kind: "paragraph", text }))] };
-  expect(() => bindRecapEdition(source, unedited, [], cues)).toThrow(/edited article/i);
+  expect(() => bindRecapEdition(source, unedited, [], cues)).toThrow(/recap/i);
 });
 
 test("a trailing space just past a block boundary does not make Post reject the whole transcript", () => {

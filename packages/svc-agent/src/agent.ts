@@ -1409,11 +1409,6 @@ export function apply(ctx: Context, config: Config): void {
   flushIdleComputer = (sessionId) => runner.flushComputerCheckpoint(sessionId);
 
   manuscripts.startTimer();
-  ctx.on("records/kept", (header) => {
-    if (header.to === city) {
-      manuscripts.notify(header.type);
-    }
-  });
 
   ctx.inject(["http"], (httpCtx) => {
     httpCtx.http.mount(gate.route());

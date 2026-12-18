@@ -32,6 +32,7 @@ import {
   timedFetch,
   transcriptionJson,
 } from "@pol/svc-kit";
+import { decode } from "@pol/zu";
 
 export interface StagedAttachmentFile {
   readonly path: string;
@@ -534,6 +535,33 @@ function toTranscriptFile(segments: readonly HostTranscriptSegment[]): Transcrip
     text: s.text,
   }));
   return { segs };
+}
+
+export function parseTextTranscriptToFile(rawText: string): TranscriptFile | undefined {
+  const trimmed = rawText.trim();
+  if (!trimmed) return undefined;
+  const bytes = Buffer.from(trimmed, "utf8");
+  const segments =
+    parseJsonTranscriptSegments(bytes) ??
+    (/\d{1,2}:\d{2}[,.]\d{1,3}\s*-->/.test(trimmed) ? parseSrtOrVttSegments(trimmed) : undefined) ??
+    parsePlainTextTranscriptSegments(trimmed);
+  if (!segments.length) return undefined;
+  return toTranscriptFile(segments);
+}
+
+export function decodeStoredTranscriptSegs(bytes: Uint8Array | undefined): readonly TranscriptSeg[] | undefined {
+  if (!bytes) return undefined;
+  const direct = readTranscript(bytes);
+  if (direct?.segs.length) return direct.segs;
+  try {
+    const decoded = asObject(decode(bytes));
+    const nested = asObject(decoded?.body);
+    const rawText = typeof decoded?.text === "string" ? decoded.text : typeof nested?.text === "string" ? nested.text : undefined;
+    if (!rawText) return undefined;
+    return parseTextTranscriptToFile(rawText)?.segs;
+  } catch {
+    return undefined;
+  }
 }
 
 function detectAudioMime(bytes: Uint8Array, pathHint?: string, explicitMime?: string): string {

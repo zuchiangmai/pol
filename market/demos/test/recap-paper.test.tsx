@@ -182,14 +182,13 @@ const dialog = () => document.querySelector('[role="dialog"]');
 const action = (label: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === label);
 
-test("Archive requires a connected, writable, paired article with slides and a recording", () => {
+test("Archive accepts both slide-paired and slide-less recorded Recaps while rejecting unrecorded or closed sessions", () => {
   const archiveRecap = vi.fn<ArchiveRecap>();
   for (const options of [
     { source: recorded },
     { archiveRecap, source },
-    { archiveRecap, source: { ...recorded, from: [ref] } },
+    { archiveRecap, source: { ...recorded, from: [] } },
     { archiveRecap, source: { ...source, from: recorded.from } },
-    { archiveRecap, source: { ...recorded, pictures: [] } },
     { archiveRecap, source: recorded, cityClosed: true },
     { archiveRecap, source: recorded, canManageCity: false },
   ]) {
@@ -202,18 +201,66 @@ test("Archive requires a connected, writable, paired article with slides and a r
       paper.close();
     }
   }
+  const slidelessStory: DemosDeliverable = {
+    ...story,
+    body: JSON.stringify({
+      edition: "story",
+      blocks: [{ kind: "paragraph", text: "The garden began at one kitchen table." }],
+    }),
+  };
+  const slideless = open([slidelessStory], true, {
+    archiveRecap,
+    source: { ...recorded, from: ["did:zu:host~audio"], pictures: [], slideCount: 0 },
+  });
   const busy = open([story, manuscript], true, { archiveRecap, source: recorded, busy: true });
   const unpaired = open([story], false, { archiveRecap, source: recorded });
   try {
+    slideless.select(slidelessStory.id);
+    expect(slideless.button("Add to Archive")?.disabled).toBe(false);
+    expect(slideless.box.querySelector(".dm-paper-kind")?.textContent).toBe("Recap");
     busy.select(story.id);
     expect(busy.button("Add to Archive")?.disabled).toBe(true);
     unpaired.select(story.id);
     expect(unpaired.button("Add to Archive")).toBeUndefined();
+    expect(unpaired.box.querySelector(".dm-paper-kind")?.textContent).toBe("Article");
   } finally {
+    slideless.close();
     busy.close();
     unpaired.close();
   }
   expect(archiveRecap).not.toHaveBeenCalled();
+});
+
+test("on-site event room photos omit visible figcaption while slide figures render captions", () => {
+  const roomRef = "did:zu:host~room";
+  const mixedSource: RecapSource = {
+    ...recorded,
+    from: ["did:zu:host~audio", ref, roomRef],
+    pictures: [
+      { cid: "page-2", mime: "image/png", size: 42, ref, slide: 2 },
+      { cid: "room-1", mime: "image/jpeg", size: 84, ref: roomRef },
+    ],
+  };
+  const mixedDraft: DemosDeliverable = {
+    ...story,
+    body: JSON.stringify({
+      lang: "en",
+      lead: "A neighborhood shares its seeds.",
+      blocks: [
+        { kind: "image", cid: "room-1", caption: "Should stay hidden on room photo" },
+        { kind: "paragraph", text: "The garden began at one kitchen table." },
+        { kind: "image", cid: "page-2", slide: 2, caption: "Seed germination rate across cohorts" },
+      ],
+    }),
+  };
+  const paper = open([mixedDraft], true, { source: mixedSource });
+  try {
+    paper.select(mixedDraft.id);
+    const captions = [...paper.box.querySelectorAll("figcaption")].map((el) => el.textContent);
+    expect(captions).toEqual(["Seed germination rate across cohorts"]);
+  } finally {
+    paper.close();
+  }
 });
 
 test("only the story offers public addition, confirms its language, submits once and opens that Archive article", async () => {
@@ -232,7 +279,7 @@ test("only the story offers public addition, confirms its language, submits once
     expect(paper.button("Add to Archive")).toBeDefined();
     paper.button("Add to Archive")?.click();
     await vi.waitFor(() => expect(dialog()?.textContent).toContain(story.title));
-    expect(dialog()?.textContent).toContain("The article, slides, photos, recording, and transcript will be public.");
+    expect(dialog()?.textContent).toContain("The Recap and its linked event sources will be public.");
     expect(dialog()?.querySelector("select")?.value).toBe("en");
     action("Cancel")?.click();
     await vi.waitFor(() => expect(dialog()).toBeNull());

@@ -37,6 +37,7 @@ import { displayBotWorkspacePath, resolveBotWorkspacePath, WorkspacePathError } 
 import { personalMemoryTool, rememberTool } from "./chat-memory.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
 import {
+  decodeStoredTranscriptSegs,
   HostAttachmentStore,
   type HostModelCallInput,
   type HostModelCallOutput,
@@ -1394,7 +1395,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (obj) {
           if (obj.edition === "manuscript" || obj.verbatim === true) {
             throw new Error(
-              "Do not submit a raw manuscript edition. Deliver the complete illustrated Edited Article with full prose and figures in body.blocks.",
+              "Do not submit a raw manuscript edition. Deliver the complete illustrated Recap with full prose and figures in body.blocks.",
             );
           }
           if (!Array.isArray(obj.blocks)) {
@@ -1419,7 +1420,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (kind !== "post_article") throw new Error("Deliver event articles using kind post_article.");
         const raw = !source.audio && source.transcript ? await readAuthorizedHostBlob(ctx, source.transcript) : undefined;
         const segs = raw
-          ? checkRecapSpeech(readTranscript(raw)?.segs ?? [], source.durationMs).usable
+          ? checkRecapSpeech(decodeStoredTranscriptSegs(raw) ?? [], source.durationMs).usable
           : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
         const archiveUrl = recapArchiveUrl(ctx.citySite, (ctx.attachments ?? attachments).readFile(ctx.jobId, "inputs/session.json"));
         const withSummary =

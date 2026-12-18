@@ -1,4 +1,4 @@
-import { cell, compileManuscript, derive, recapBlockId } from "@pol/app-kit";
+import { cell, derive, recapBlockId } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import { projectChat, selectedDraft } from "../src/chat.ts";
@@ -41,7 +41,7 @@ const item = (edition: string, blocks: readonly object[]) => ({
   body: JSON.stringify({ edition, lead: "An experiment.", blocks }),
 });
 const story = item("story", [
-  { kind: "image", cid: "photo", cover: true, caption: "A stage" },
+  { kind: "image", cid: "photo", cover: true },
   { kind: "heading", text: "Measuring time", timeLabel: "0:24", slide: 2 },
   { kind: "paragraph", text: "Light and darkness." },
   { kind: "image", cid: "slide", caption: "A real chart", slide: 3 },
@@ -66,9 +66,11 @@ const remote = {
     { seq: 2, at: now - 1, kind: "done", data: JSON.stringify({ verified: true }) },
   ],
 };
-const code = "c".repeat(10);
+const expectedWork = `recap-${recapBlockId(`${event}\0${audio}`).slice(0, 32)}`;
+const expectedId = recapBlockId(`work:${expectedWork}`);
+const code = expectedId.slice(0, 10);
 const archived = {
-  id: code.padEnd(64, "a"),
+  id: expectedId,
   code,
   channelId: recapBlockId(event),
   created: true,
@@ -78,13 +80,20 @@ const archived = {
   sections: 1,
   href: `/archive/b/${code}?article=en`,
 };
-async function setup(plugins?: string[], initial = remote) {
+
+async function readStoredArticleJson(device: ReturnType<typeof start>, cid: string) {
+  const bytes = await device.ctx.files.read(cid);
+  if (!bytes) throw new Error(`Missing stored article JSON: ${cid}`);
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+async function setup(plugins?: string[], initial = remote, who = me) {
   const calls: { app: string; command: string; args: Readonly<Record<string, unknown>>; confirmed: boolean; cached: boolean }[] = [];
   let current: typeof remote | undefined = initial;
   const device = start(demos, {
     city,
-    me,
-    residents: [me],
+    me: who,
+    residents: [who],
     roles: ["coordinator"],
     now,
     services: {
@@ -110,12 +119,12 @@ async function setup(plugins?: string[], initial = remote) {
       },
     },
   });
-  device.seed(city, { type: "city/role", key: "office", to: city, at: now - 100, body: { who: me, kind: "coordinator", ok: true } });
+  device.seed(city, { type: "city/role", key: "office", to: city, at: now - 100, body: { who, kind: "coordinator", ok: true } });
   await device.settle();
   const ops = device.model<DemosModel>("demos").commands;
   await ops.saveBot.run({ id: "content", name: "Studio", plugins: plugins ?? ["archive"] });
   const view = await ops.open.run({ job: request.job });
-  expect(view.ok && view.data.deliverables.length).toBe(2);
+  expect(view.ok && view.data.deliverables.length).toBe(initial.deliverables.length);
   return {
     ops,
     device,
@@ -125,32 +134,30 @@ async function setup(plugins?: string[], initial = remote) {
     },
   };
 }
-test("archiveRecap signs only the verified article with original event, sources, photo, times, pages and actual media versions", async () => {
+
+test("archiveRecap writes a standalone Recap arc/article without calling archive.composeArticle", async () => {
   const { ops, calls, device } = await setup();
   expect(ops.archiveRecap.confirm).toBe(true);
   expect(await ops.archiveRecap.run(request)).toEqual({ ok: true, data: archived });
-  expect(calls).toHaveLength(1);
-  expect(calls[0]).toMatchObject({
-    app: "archive",
-    command: "composeArticle",
-    confirmed: true,
-    args: {
-      channel: event,
-      recording: audio,
-      slides,
-      lang: "en",
-      cover: photo,
-      expect: {
-        slides: "deck-cid",
-        transcript: "caption-cid",
-        pages: 5,
-        parts: source.recordingParts,
-        photos: [{ id: recapBlockId(photo), cid: "photo" }],
-      },
-    },
+  expect(calls).toHaveLength(0);
+  const records = device.records("arc/article");
+  expect(records).toHaveLength(1);
+  const savedRecord = records[0];
+  expect(savedRecord?.header.key).toBe(`${expectedWork}:en`);
+  expect(savedRecord?.body).toMatchObject({
+    kind: "recap",
+    work: expectedWork,
+    title: story.title,
+    about: "An experiment.",
+    event,
+    from: [audio, slides, photo],
+    pages: 5,
+    lang: "en",
   });
-  const article = compileManuscript(String(calls[0]?.args.markdown));
-  expect(article).toMatchObject({
+  expect(savedRecord?.body?.deck).toBeUndefined();
+  const storedJson = await readStoredArticleJson(device, String(savedRecord?.body?.file));
+  expect(storedJson).toMatchObject({
+    lang: "en",
     title: story.title,
     lead: "An experiment.",
     sections: [
@@ -169,8 +176,9 @@ test("archiveRecap signs only the verified article with original event, sources,
   expect(device.records("arc/item")).toHaveLength(0);
   device.dispose();
 });
+
 test("a cached draft, withdrawn or unverified work, changed body, mismatched owner, extra draft or stale source cannot be published", async () => {
-  const { ops, device, change, calls } = await setup();
+  const { ops, device, change } = await setup();
   for (const invalid of [
     undefined,
     { ...remote, profile: "assistant" },
@@ -195,15 +203,16 @@ test("a cached draft, withdrawn or unverified work, changed body, mismatched own
   }
   change(remote);
   expect((await ops.archiveRecap.run({ ...request, deliverableId: "manuscript" })).ok).toBe(false);
-  expect(calls).toHaveLength(0);
+  expect(device.records("arc/article")).toHaveLength(0);
   expect((await ops.adopt.run({ job: request.job, deliverableId: "story", target: "archive_item" })).ok).toBe(false);
   expect(device.records("arc/item")).toHaveLength(0);
   device.dispose();
 });
-test("a Bot without Archive cannot send a validated pair to the command bus", async () => {
-  const { ops, calls, device } = await setup(["post"]);
+
+test("a Bot without Archive cannot publish a Recap to Archive", async () => {
+  const { ops, device } = await setup(["post"]);
   expect((await ops.archiveRecap.run(request)).ok).toBe(false);
-  expect(calls).toEqual([]);
+  expect(device.records("arc/article")).toEqual([]);
   device.dispose();
 });
 
@@ -219,19 +228,23 @@ test("a verified caption track keeps both sentences spoken in the same second an
         { kind: "paragraph", timeLabel: "0:02", text: "[0:02] 1 · Good morning.\n[0:02] 2 · Hello." },
       ],
     });
-    const { device, ops, calls } = await setup(undefined, { ...remote, deliverables: [{ ...manuscript, body }, story] });
+    const { device, ops } = await setup(undefined, { ...remote, deliverables: [{ ...manuscript, body }, story] });
     expect((await ops.archiveRecap.run(request)).ok).toBe(valid);
-    if (valid)
-      expect(calls[0]?.args.captions).toEqual([
+    if (valid) {
+      const rec = device.records("arc/article")[0];
+      const storedJson = await readStoredArticleJson(device, String(rec?.body?.file));
+      expect(storedJson.captions).toEqual([
         { t: 2010, d: 540, sp: "1", text: "Good morning." },
         { t: 2650, d: 320, sp: "2", text: "Hello." },
       ]);
-    else expect(calls).toHaveLength(0);
+    } else {
+      expect(device.records("arc/article")).toHaveLength(0);
+    }
     device.dispose();
   }
 });
 
-test("verified verbatim captions, including the later recording part, are passed on as timed lines", async () => {
+test("verified verbatim captions, including the later recording part, are stored as timed lines", async () => {
   const body = JSON.stringify({
     edition: "manuscript",
     verbatim: true,
@@ -245,9 +258,11 @@ test("verified verbatim captions, including the later recording part, are passed
       },
     ],
   });
-  const { ops, device, calls } = await setup(undefined, { ...remote, deliverables: [{ ...manuscript, body }, story] });
+  const { ops, device } = await setup(undefined, { ...remote, deliverables: [{ ...manuscript, body }, story] });
   expect((await ops.archiveRecap.run(request)).ok).toBe(true);
-  expect(calls[0]?.args.captions).toMatchObject([
+  const rec = device.records("arc/article")[0];
+  const storedJson = await readStoredArticleJson(device, String(rec?.body?.file));
+  expect(storedJson.captions).toMatchObject([
     { t: 2000, sp: "1", text: "Good morning." },
     { t: 34000, text: "Before the break." },
     { t: 63000, sp: "2", text: "One final question." },
@@ -259,7 +274,7 @@ test("the visible headline and summary, first paragraph anchors, images and both
   const blocks = [
     { kind: "heading", text: "Light" },
     { kind: "paragraph", timeLabel: "0:05", text: "First interval.", slide: 3 },
-    { kind: "image", timeLabel: "0:08", cid: "photo", caption: "A real photo" },
+    { kind: "image", timeLabel: "0:08", cid: "photo" },
     { kind: "heading", text: "Darkness" },
     { kind: "paragraph", timeLabel: "0:40", text: "Second interval.", slide: 3 },
     { kind: "image", timeLabel: "0:44", cid: "slide", caption: "Measured values", slide: 3 },
@@ -270,12 +285,13 @@ test("the visible headline and summary, first paragraph anchors, images and both
     summary: "Introduction users saw.",
     body: JSON.stringify({ edition: "story", title: "Approved title", blocks }),
   };
-  const { ops, device, calls } = await setup(undefined, { ...remote, deliverables: [manuscript, reviewed] });
-  expect((await ops.archiveRecap.run(request)).ok).toBe(true);
-  expect((await ops.archiveRecap.run(request)).ok).toBe(true);
-  expect(calls).toHaveLength(2);
-  expect(calls.every((call) => !call.cached)).toBe(true);
-  const parsed = compileManuscript(String(calls[0]?.args.markdown));
+  const { ops, device } = await setup(undefined, { ...remote, deliverables: [manuscript, reviewed] });
+  const first = await ops.archiveRecap.run(request);
+  expect(first.ok && first.data.created).toBe(true);
+  const second = await ops.archiveRecap.run(request);
+  expect(second.ok && second.data.created).toBe(false);
+  const rec = device.records("arc/article")[0];
+  const parsed = await readStoredArticleJson(device, String(rec?.body?.file));
   expect(parsed).toMatchObject({
     title: "Approved title",
     lead: reviewed.summary,
@@ -284,7 +300,6 @@ test("the visible headline and summary, first paragraph anchors, images and both
       { t: 40000, slide: 3, title: "Darkness", paragraphs: [{ text: "Second interval." }, { t: 44000, slide: 3 }] },
     ],
   });
-  expect(calls[0]?.args.expect).toMatchObject({ parts: source.recordingParts });
   device.dispose();
 });
 
@@ -292,12 +307,12 @@ test("unversioned old drafts remain available to read but cannot be silently app
   const { recordingParts: _, ...old } = source;
   const [firstEvent, secondEvent] = remote.events;
   if (!firstEvent || !secondEvent) throw new Error("Missing events");
-  const { device, ops, calls } = await setup(undefined, {
+  const { device, ops } = await setup(undefined, {
     ...remote,
     events: [{ ...firstEvent, data: JSON.stringify({ recap: old }) }, secondEvent],
   });
   expect((await ops.archiveRecap.run(request)).ok).toBe(false);
-  expect(calls).toHaveLength(0);
+  expect(device.records("arc/article")).toHaveLength(0);
   device.dispose();
 });
 
@@ -309,18 +324,149 @@ test("a source link is not a substitute for the whole body and a multiline intro
   ];
   for (const lead of ["", "First line.\n# Another title"]) {
     const revised = { ...story, summary: story.title, body: JSON.stringify({ edition: "story", blocks, lead }) };
-    const { ops, device, calls } = await setup(undefined, { ...remote, deliverables: [manuscript, revised] });
+    const { ops, device } = await setup(undefined, { ...remote, deliverables: [manuscript, revised] });
     const res = await ops.archiveRecap.run(request);
     expect(res.ok).toBe(Boolean(lead));
-    if (lead)
-      expect(compileManuscript(String(calls[0]?.args.markdown))).toMatchObject({
+    if (lead) {
+      const rec = device.records("arc/article")[0];
+      expect(await readStoredArticleJson(device, String(rec?.body?.file))).toMatchObject({
         title: story.title,
         lead: "First line. # Another title",
         sections: [{ t: 5000 }],
       });
-    else expect(calls).toHaveLength(0);
+    } else {
+      expect(device.records("arc/article")).toHaveLength(0);
+    }
     device.dispose();
   }
+});
+
+test("slide-less event Recaps save to standalone arc/article without deck, group bilingual editions by work, and link Replay deck when present", async () => {
+  const editorDid = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const speakerDid = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+  const slidelessSource = {
+    id: "cd".repeat(16),
+    event: `${speakerDid}~strong-within`,
+    from: [`${speakerDid}~audio-only`],
+    durationMs: 90_000,
+    slideCount: 0,
+    transcript: "caption-cid",
+    audio: "part-1",
+    recordingParts: [{ cid: "part-1", offset: 0 }],
+    parts: [{ cid: "part-1", mime: "audio/mp4", offset: 0 }],
+    reviewOnly: true,
+    pictures: [],
+  };
+  const enDraft = {
+    id: "recap-en",
+    kind: "post_article",
+    title: "Strength governs metabolic longevity",
+    summary: "Resistance training anchors metabolic reserve across aging cohorts.",
+    createdAt: now - 2,
+    body: JSON.stringify({
+      lang: "en",
+      lead: "Resistance training anchors metabolic reserve across aging cohorts.",
+      blocks: [
+        { kind: "heading", level: 2, text: "Muscle mass bounds insulin clearance", timeLabel: "0:12" },
+        { kind: "paragraph", text: "Skeletal muscle clears postprandial glucose load in adult cohorts." },
+        { kind: "quote", timeLabel: "0:38", text: "Grip strength tracks all-cause survival better than BMI alone." },
+      ],
+    }),
+  };
+  const zhDraft = {
+    id: "recap-zh",
+    kind: "post_article",
+    title: "肌力决定代谢储备下限",
+    summary: "抗阻训练在衰老队列中维持长期代谢储备。",
+    createdAt: now - 1,
+    body: JSON.stringify({
+      lang: "zh-Hans",
+      lead: "抗阻训练在衰老队列中维持长期代谢储备。",
+      blocks: [
+        { kind: "heading", level: 2, text: "骨骼肌容积决定餐后葡萄糖清除率", timeLabel: "0:12" },
+        { kind: "paragraph", text: "成人队列中骨骼肌承担餐后主要的葡萄糖摄取与清除。" },
+        { kind: "quote", timeLabel: "0:38", text: "握力对全因生存期的预测力高于单纯体重指数。" },
+      ],
+    }),
+  };
+  const slidelessRemote = {
+    ...remote,
+    owner: editorDid,
+    deliverables: [enDraft, zhDraft],
+    events: [
+      { seq: 1, at: now - 5, kind: "routine", data: JSON.stringify({ manual: true, recap: slidelessSource }) },
+      { seq: 2, at: now - 1, kind: "done", data: JSON.stringify({ verified: true }) },
+    ],
+  };
+  const { ops, device } = await setup(undefined, slidelessRemote, editorDid);
+  device.seed(speakerDid, {
+    type: "ev/event",
+    key: "strong-within",
+    to: city,
+    at: now - 500,
+    body: {
+      title: "Strong From Within",
+      start: now - 400,
+      end: now - 200,
+      place: "Main Hall",
+      about: "Resistance training mechanisms",
+      agenda: [{ at: now - 400, title: "Keynote", who: "Dr. Lin", by: speakerDid }],
+    },
+  });
+  await device.settle();
+
+  const savedEn = await ops.archiveRecap.run({ job: request.job, deliverableId: "recap-en", lang: "en" });
+  expect(savedEn.ok).toBe(true);
+  const savedZh = await ops.archiveRecap.run({ job: request.job, deliverableId: "recap-zh", lang: "zh-Hans" });
+  expect(savedZh.ok).toBe(true);
+
+  const slidelessRecords = device.records("arc/article");
+  expect(slidelessRecords).toHaveLength(2);
+  const enRec = slidelessRecords.find((r) => r.body?.lang === "en");
+  const zhRec = slidelessRecords.find((r) => r.body?.lang === "zh-Hans");
+  expect(enRec?.body?.work).toBeDefined();
+  expect(enRec?.body?.work).toBe(zhRec?.body?.work);
+  expect(enRec?.body?.kind).toBe("recap");
+  expect(enRec?.body?.deck).toBeUndefined();
+  expect(enRec?.body?.slides).toBeUndefined();
+  expect(enRec?.body?.pages).toBeUndefined();
+  expect(enRec?.body?.creator).toEqual([
+    { did: speakerDid, name: "Dr. Lin", roleName: "Speaker" },
+    { did: editorDid, roleName: "Editor" },
+  ]);
+  expect(JSON.stringify(enRec?.body?.creator)).not.toContain("Compiler");
+  device.dispose();
+
+  const pairedRemote = {
+    ...remote,
+    owner: editorDid,
+  };
+  const paired = await setup(undefined, pairedRemote, editorDid);
+  paired.device.seed(city, {
+    type: "arc/deck",
+    key: "slides",
+    to: city,
+    at: now - 300,
+    body: {
+      event,
+      take: audio,
+      title: "Clocks Replay",
+      pages: 5,
+      files: [{ cid: "deck-cid", type: "application/pdf", size: 2048, name: "clocks.pptx.pdf" }],
+    },
+  });
+  await paired.device.settle();
+  const savedPaired = await paired.ops.archiveRecap.run(request);
+  expect(savedPaired.ok).toBe(true);
+  const pairedRec = paired.device.records("arc/article")[0];
+  expect(pairedRec?.body).toMatchObject({
+    kind: "recap",
+    work: expectedWork,
+    deck: slides,
+    pages: 5,
+    creator: [{ did: editorDid, roleName: "Editor" }],
+  });
+  paired.device.dispose();
 });
 
 test("a conversation opens its writing job in the background and only a confirmed personal Post import counts as saved", async () => {

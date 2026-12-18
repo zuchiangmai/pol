@@ -2910,6 +2910,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         : {}),
       store: ctx.store,
       data: ctx.data,
+      files: ctx.files,
       city: ctx.city.source.getSnapshot(),
       now: ctx.clock.now(),
       task,
