@@ -26,6 +26,7 @@ import {
 import { type CvdRecord, cvdRecord, enterSurvey, type SurveyAnswers } from "../lib/health/db/cvd.ts";
 import type { Db } from "../lib/health/db/engine.ts";
 import { erase, recoverCrashed, withoutKeyChecks } from "../lib/health/db/erase.ts";
+import { type Findings, findingsSince } from "../lib/health/db/findings.ts";
 import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/health/db/ingest.ts";
 import { type LibSub, listSubs, setSub } from "../lib/health/db/lib-sub.ts";
 import {
@@ -926,6 +927,10 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
 
     getSettings(a: { keys: string[] }): Record<string, SettingValue> {
       return getSettings(db, a.keys);
+    },
+
+    findings(a: { since: number; now: number }): Findings {
+      return findingsSince(db, a.since, a.now);
     },
 
     cvdRecord(a: { now: number }): CvdRecord {

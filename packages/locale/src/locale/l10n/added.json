@@ -7210,6 +7210,36 @@
     {
       "s": "Cancer",
       "ctx": "health tracking"
+    },
+    {
+      "s": "New in your lab reports"
+    },
+    {
+      "s": "Back in range"
+    },
+    {
+      "s": "Still above range"
+    },
+    {
+      "s": "Still below range"
+    },
+    {
+      "s": "Above range"
+    },
+    {
+      "s": "Below range"
+    },
+    {
+      "s": "Before: {value} on {date}"
+    },
+    {
+      "s": "Compared on this device with the ranges printed on your reports. Go over results outside their range with a doctor; if you feel seriously unwell, get medical help now."
+    },
+    {
+      "s": "Explain these results and what I could do next."
+    },
+    {
+      "s": "{n, plural, one {# lab result} other {# lab results}}"
     }
   ],
   "hall": [

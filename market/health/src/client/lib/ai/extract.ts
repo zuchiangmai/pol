@@ -1,4 +1,5 @@
 import { parseYmd } from "../health/ocr/date.ts";
+import { parseRange, sideOf } from "../health/ocr/range.ts";
 import { type Item, parseValue } from "../health/ocr/rows.ts";
 import type { CallRequest, ContentPart } from "./call.ts";
 
@@ -126,7 +127,7 @@ export function readExtract(content: string, fallbackText: string): Extracted {
     const plain = commaValue(value, ref);
     const parsed = plain === null ? null : parseValue(plain, true);
     const printedFlag = it.flag === "H" || it.flag === "L" ? it.flag : parsed?.flag;
-    const derived = parsed && typeof parsed.v === "number" && !parsed.cmp && ref ? rangeFlag(parsed.v, ref) : undefined;
+    const derived = parsed && typeof parsed.v === "number" && !parsed.cmp && ref ? rangeFlag(parsed.v, ref, unit) : undefined;
     const flag = derived === undefined ? printedFlag : (derived ?? undefined);
     const analyte = str(it.analyte, 100);
     const page = typeof it.page === "number" && Number.isInteger(it.page) && it.page > 0 ? it.page : undefined;
@@ -171,27 +172,9 @@ export function commaValue(value: string, ref: string): string | null {
   return off(Number(`${m[2]}${m[3]}`)) <= off(Number(`${m[2]}.${m[3]}`)) ? whole : dec;
 }
 
-const NUM = "(-?\\d+(?:\\.\\d+)?)";
-const BETWEEN = new RegExp(`^${NUM}\\s*[-–—~～]\\s*${NUM}$`);
-const BOUND = new RegExp(`^(<=|>=|<|>|≤|≥)\\s*${NUM}$`);
-
-export function rangeFlag(v: number, ref: string): "H" | "L" | null | undefined {
-  const s = ref.normalize("NFKC").replace(/\s+/g, " ").trim();
-  const b = BETWEEN.exec(s);
-  if (b) {
-    const lo = Number(b[1]);
-    const hi = Number(b[2]);
-    if (!(lo <= hi)) return undefined;
-    return v < lo ? "L" : v > hi ? "H" : null;
-  }
-  const one = BOUND.exec(s);
-  if (!one) return undefined;
-  const x = Number(one[2]);
-  const op = one[1];
-  if (op === "<") return v < x ? null : "H";
-  if (op === "<=" || op === "≤") return v <= x ? null : "H";
-  if (op === ">") return v > x ? null : "L";
-  return v >= x ? null : "L";
+export function rangeFlag(v: number, ref: string, unit = ""): "H" | "L" | null | undefined {
+  const r = parseRange(ref, unit);
+  return r ? sideOf(v, r) : undefined;
 }
 
 const fold = (s: string) => s.normalize("NFKC").replace(/\s+/g, "").toLowerCase();

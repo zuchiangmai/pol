@@ -76,6 +76,7 @@ export const OPS: Record<keyof Handlers, OpSpec> = {
   sleepSummary: read,
   sleepPage: read,
   getSettings: read,
+  findings: read,
   cvdRecord: read,
   cvdSurvey: main,
   setSettings: main,

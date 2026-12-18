@@ -5312,7 +5312,17 @@
   "1qo43enje0o": "{name}（{unit}）",
   "1en6np2m8i2": "{range}（{source}）",
   "220wg7wqefg": "1 次測量",
-  "0wxgnu8q0mm": "癌症篩查"
+  "0wxgnu8q0mm": "癌症篩查",
+  "16djtthko87": "化驗單上的新變化",
+  "0wrg33w03tm": "已回到參考範圍",
+  "0h4ihbgz82b": "仍高於參考範圍",
+  "1xu1br3z3qn": "仍低於參考範圍",
+  "27mhzp18h4s": "高於參考範圍",
+  "0tnu71yxc8s": "低於參考範圍",
+  "0a6banjgfke": "上次：{value}（{date}）",
+  "0k9ldez4dzk": "在本機對照化驗單上印的參考範圍得出。超出範圍的結果請和醫生確認；如果身體明顯不適，請立即就醫。",
+  "16z0dxfunlz": "請解讀這些結果，並告訴我接下來可以做什麼。",
+  "2bez17bcnb9": "{n, number} 項化驗結果"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",

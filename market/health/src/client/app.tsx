@@ -4,6 +4,7 @@ import { AiSettings } from "./ai/ai-settings.tsx";
 import { AiTrust } from "./ai/ai-trust.tsx";
 import { CvdPage } from "./board/cvd-page.tsx";
 import { CvdSurvey } from "./board/cvd-survey.tsx";
+import { FindingsCard } from "./board/findings-card.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
 import { Board } from "./board/tracks.tsx";
 import { Chat } from "./chat/chat.tsx";
@@ -485,6 +486,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
               roomLive={liveStay ? <RoomCard deps={deps} room={room} /> : null}
               roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
               tracks={board.tracks}
+              findings={<FindingsCard deps={deps} go={go} stamp={version} on={ready} />}
               board={board.cards}
             />
           )}

@@ -162,6 +162,7 @@ const READ_ARGS: Partial<Record<Op, unknown>> = {
   sleepSummary: { today: "2026-05-02", age: 40 },
   sleepPage: { today: "2026-05-02", age: 40, days: 7 },
   getSettings: { keys: ["board.panel.cvd"] },
+  findings: { since: 0, now: T },
   cvdRecord: { now: T },
   libPackMembers: { pack: PACK },
   libSearch: { groups: [["heart"]] },

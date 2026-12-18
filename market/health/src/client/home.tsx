@@ -226,6 +226,7 @@ interface HomeProps {
   room?: ReactNode;
   roomPast?: ReactNode;
   tracks?: ReactNode;
+  findings?: ReactNode;
   board?: { key: string; node: ReactNode }[] | undefined;
   roomLive?: ReactNode;
 }
@@ -403,6 +404,7 @@ export function Home(p: HomeProps) {
       ) : null}
 
       {view === "ready" && p.rows ? p.tracks : null}
+      {view === "ready" && p.rows ? p.findings : null}
       {start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
 
       {view === "ready" && p.rows && (groups.length || p.roomPast || p.roomLive || p.board?.some((c) => c.key !== "sleep" && c.node)) ? (

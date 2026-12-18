@@ -4,6 +4,7 @@ import type { HealthModel } from "../model.ts";
 import { accountKeyStore } from "./account-keys.ts";
 import { createAiClient } from "./ai/ai-client.ts";
 import { type AiService, createAiService } from "./ai/ai-flow.ts";
+import { type FindingsSeen, findingsSeen } from "./board/findings-seen.ts";
 import { type ChatRun, type ChatRuns, createChatRuns } from "./chat/chat-run.ts";
 import { type ReportTerms, reportTerms } from "./chat/report-terms.ts";
 import { COUNT_HOSTS, COUNT_LIVE, type Counter, createCounter, platformOf } from "./count.ts";
@@ -132,6 +133,7 @@ export interface Deps {
   onLanSynced(fn: () => void): () => void;
   shareFile(file: File): Promise<"shared" | "cancelled" | "unsupported" | "failed">;
   backups: BackupNotes;
+  findingsSeen: FindingsSeen;
   wipe(): Promise<WipeResult>;
   onWipe(fn: (m: WipeMsg) => void): () => void;
   reload(): void;
@@ -375,6 +377,7 @@ export function createDeps(
     count,
     library,
     backups: backupNotes(own),
+    findingsSeen: findingsSeen(own),
     runCount() {
       const go = () => void count.checkIn();
       const idle = typeof requestIdleCallback === "function" ? requestIdleCallback(go, { timeout: 10_000 }) : undefined;

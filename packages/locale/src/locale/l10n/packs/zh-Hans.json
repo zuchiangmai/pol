@@ -3835,7 +3835,17 @@
   "1qo43enje0o": "{name}（{unit}）",
   "1en6np2m8i2": "{range}（{source}）",
   "220wg7wqefg": "1 次测量",
-  "0wxgnu8q0mm": "癌症筛查"
+  "0wxgnu8q0mm": "癌症筛查",
+  "16djtthko87": "化验单上的新变化",
+  "0wrg33w03tm": "已回到参考范围",
+  "0h4ihbgz82b": "仍高于参考范围",
+  "1xu1br3z3qn": "仍低于参考范围",
+  "27mhzp18h4s": "高于参考范围",
+  "0tnu71yxc8s": "低于参考范围",
+  "0a6banjgfke": "上次：{value}（{date}）",
+  "0k9ldez4dzk": "在本机对照化验单上印的参考范围得出。超出范围的结果请和医生确认；如果身体明显不适，请立即就医。",
+  "16z0dxfunlz": "请解读这些结果，并告诉我接下来可以做什么。",
+  "2bez17bcnb9": "{n, number} 项化验结果"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",
