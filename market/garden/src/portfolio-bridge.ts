@@ -209,7 +209,7 @@ header:has(.loc){z-index:20}
  #reading .lb-chapters button{width:100%;display:block;text-align:left;padding:10px 0;border-top:1px solid var(--lib-rule)}
  #reading .lb-chapters [aria-current=location]{color:var(--lib-accent)}
  #reading .lb-article{padding-top:8px;gap:25px}
- #reading .lb-by{gap:12px 24px;font-size:15px;justify-content:space-between}
+ #reading .lb-by{gap:12px 24px;font-size:15px;justify-content:flex-start}
  :where([data-garden-agenda]) button[data-open]{grid-template-columns:1fr auto;gap:10px 12px}
  :where([data-garden-agenda]) [data-title]{grid-row:2;grid-column:1/-1}
 }
@@ -227,6 +227,10 @@ header:has(.loc){z-index:20}
 #reading .lb-siblings{margin-top:3em;padding-top:1.5em;border-top:1px solid var(--lib-rule);display:grid;gap:6px}
 #reading button.lb-sibling{width:100%;padding:12px 0;border-bottom:1px solid var(--lib-rule);font:500 17px/1.4 var(--lib-head);color:var(--lib-ink)}
 #reading button.lb-sibling:hover{color:var(--lib-accent)}
+#reading .lb-credit{display:inline-flex;align-items:baseline;gap:.55em;flex-wrap:wrap}
+#reading .lb-role{font:500 12px/1.4 var(--lib-font);letter-spacing:.08em;text-transform:uppercase;color:var(--lib-accent)}
+#reading .lb-names{display:inline-flex;align-items:baseline;flex-wrap:wrap}
+#reading .lb-source{max-width:46em}
 `;
 
 export const PORTFOLIO_BRIDGE = String.raw`<style data-portfolio-style>
@@ -370,7 +374,7 @@ ${readerStyle(READER_CSS)}</style>
     if (v) stamp();
     feed = data;
     all = [...feed.events, ...feed.events.flatMap((e) => e.articles), ...feed.articles];
-    articles = rowsOf(all.filter((x) => x.kind === "article")).sort((a, b) => b.at - a.at);
+    articles = rowsOf(all.filter((x) => x.kind === "article" && !x.editorial)).sort((a, b) => b.at - a.at);
     language();
     home(feed);
     scheduleBoundary();
@@ -501,7 +505,13 @@ ${readerStyle(READER_CSS)}</style>
     ];
   }
   function actionText(entry) {
-    if (entry.kind === "article" || forEvent(entry)) return tr("Read article", "读文章", "อ่านบทความ");
+    if (entry.kind === "article") {
+      return entry.editorial ? tr("Read write-up", "读整理稿", "อ่านบทสรุป") : tr("Read article", "读文章", "อ่านบทความ");
+    }
+    const linked = forEvent(entry);
+    if (linked) {
+      return linked.editorial ? tr("Read write-up", "读整理稿", "อ่านบทสรุป") : tr("Read article", "读文章", "อ่านบทความ");
+    }
     if (live(entry)) return tr("Live now", "正在进行", "กำลังดำเนินการ");
     return tr("Event details", "活动详情", "รายละเอียดกิจกรรม");
   }
@@ -729,8 +739,81 @@ ${readerStyle(READER_CSS)}</style>
       ">"
     );
   }
-  function compose(item, article) {
+  function roleHeading(role, label) {
+    if (role === "speaker") return tr("Speaker", "主讲人", "ผู้บรรยาย");
+    if (role === "editor") return tr("Compiled by", "整理者", "ผู้เรียบเรียง");
+    if (role === "other" && label) return esc(label);
+    return tr("Author", "作者", "ผู้เขียน");
+  }
+  function homeCredit(label) {
+    const text = label ? esc(label) : pageName();
+    return (
+      '<button type="button" data-garden-home aria-label="' +
+      text +
+      " · " +
+      tr("Home", "首页", "หน้าหลัก") +
+      '">' +
+      text +
+      "</button>"
+    );
+  }
+  function byline(item, attribution) {
+    const isEditorial = Boolean(item.editorial || attribution?.editorial);
+    const list = Array.isArray(attribution?.credits) ? attribution.credits.filter((c) => c && (c.owner || c.name)) : [];
+    if (!list.length) {
+      if (isEditorial) {
+        return (
+          '<div class="lb-by"><span class="lb-credit" data-role="speaker"><span class="lb-role">' +
+          roleHeading("speaker") +
+          '</span><span class="lb-names">' +
+          homeCredit("") +
+          "</span></span></div>"
+        );
+      }
+      return '<div class="lb-by">' + homeCredit("") + "</div>";
+    }
+    const groups = [];
+    let hasHome = false;
+    for (const c of list) {
+      const role = c.role || "author";
+      const heading = roleHeading(role, c.label);
+      let group = groups.find((g) => g.role === role && g.heading === heading);
+      if (!group) {
+        group = { role, heading, people: [] };
+        groups.push(group);
+      }
+      if (c.owner && !hasHome) {
+        hasHome = true;
+        group.people.push(homeCredit(c.name));
+      } else {
+        group.people.push('<span class="lb-person">' + (c.name ? esc(c.name) : pageName()) + "</span>");
+      }
+    }
+    if (!hasHome) {
+      const fallbackRole = isEditorial ? "speaker" : "author";
+      groups.unshift({ role: fallbackRole, heading: roleHeading(fallbackRole), people: [homeCredit("")] });
+    }
+    const sep = tr(", ", "、", " · ");
+    return (
+      '<div class="lb-by">' +
+      groups
+        .map(
+          (g) =>
+            '<span class="lb-credit" data-role="' +
+            esc(g.role) +
+            '"><span class="lb-role">' +
+            g.heading +
+            '</span><span class="lb-names">' +
+            g.people.join(sep) +
+            "</span></span>",
+        )
+        .join("") +
+      "</div>"
+    );
+  }
+  function compose(item, article, attribution) {
     const docLang = item.lang || (/[\u4e00-\u9fff]/.test(article.title || "") ? "zh-Hans" : "en");
+    const isEditorial = Boolean(item.editorial || attribution?.editorial);
     const text = article.sections
       .map((section, i) => {
         let group = "",
@@ -764,10 +847,20 @@ ${readerStyle(READER_CSS)}</style>
           .join("") +
         "</div>"
       : "";
+    const kindBadge = isEditorial ? tr("Editorial adaptation", "整理稿", "บทความเรียบเรียง") : unitLabel();
+    const noteText =
+      attribution?.note && String(attribution.note).trim()
+        ? esc(String(attribution.note).trim())
+        : isEditorial && hostEvent
+          ? tr("Compiled from the public session ", "整理自公开活动「", "เรียบเรียงจากกิจกรรมสาธารณะ ") +
+            titleOf(hostEvent) +
+            tr(".", "」。", "")
+          : "";
+    const sourceLine = noteText ? '<p class="lb-note lb-source">' + noteText + "</p>" : "";
     const art = ornament();
     return sectionHeader(
       '<div class="lb-front"><div><span class="lb-type">' +
-        unitLabel() +
+        kindBadge +
         " · " +
         day(hostEvent || item) +
         '</span><h2 class="lb-title" lang="' +
@@ -778,13 +871,9 @@ ${readerStyle(READER_CSS)}</style>
         (art ? '<div class="lb-illustration" aria-hidden="true">' + art + "</div>" : "") +
         "</div>" +
         (article.lead ? '<p class="lb-info" lang="' + esc(docLang) + '">' + esc(article.lead) + "</p>" : "") +
-        '<div class="lb-by"><button type="button" data-garden-home aria-label="' +
-        pageName() +
-        " · " +
-        tr("Home", "首页", "หน้าหลัก") +
-        '">' +
-        pageName() +
-        '</button></div><div class="lb-article"><aside class="lb-nav"><div class="lb-chap-head">' +
+        byline(item, attribution) +
+        sourceLine +
+        '<div class="lb-article"><aside class="lb-nav"><div class="lb-chap-head">' +
         tr("Contents", "目录", "สารบัญ") +
         "</div>" +
         menu +
@@ -941,7 +1030,7 @@ ${readerStyle(READER_CSS)}</style>
       try {
         const data = await request(item.id);
         if (token !== generation) return;
-        stage.innerHTML = compose(item, data.article);
+        stage.innerHTML = compose(item, data.article, data.attribution);
         loadFigures(item, token);
       } catch {
         if (token === generation) stage.innerHTML = sectionHeader(unavailable());

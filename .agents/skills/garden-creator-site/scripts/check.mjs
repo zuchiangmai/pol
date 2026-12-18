@@ -141,6 +141,18 @@ try {
     await reader("article");
     await get(".lb-text").waitFor();
     await click("#reading .lb-owner");
+    await state("editorial", 3);
+    if (await get('header [data-view="articles"]').count()) {
+      assert.equal(await get('header [data-view="articles"]').isVisible(), false);
+    }
+    await click(await publishedRow());
+    await reader("article");
+    await get('#reading .lb-by [data-role="speaker"]').waitFor();
+    await get('#reading .lb-by [data-role="editor"]').waitFor();
+    await get("#reading .lb-source").waitFor();
+    await click("#reading .lb-by [data-garden-home]");
+    await get("#reading").waitFor({ state: "hidden" });
+    await state("published", 3);
     await click('header [data-view="events"]');
     await reader("events");
     await click('#reading [data-open="event/last"]');

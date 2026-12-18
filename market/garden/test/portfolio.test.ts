@@ -225,3 +225,224 @@ test("only an explicit subscription on the offered port starts the bound author'
   expect(close).toHaveBeenCalledOnce();
   site.close();
 });
+
+test("talk compilations attach to the speaker's event with speaker and compiler credits and never mix into original articles", async () => {
+  const compiler = "did:web:compiler.example";
+  const guest = "did:web:guest.example";
+  const device = start(garden, {
+    me: desk,
+    city,
+    residents: [desk, speaker, compiler, guest],
+    now: at,
+    offline: true,
+    hangHost: true,
+  });
+  const model = device.model<GardenModel>("garden");
+  const putManuscript = async (lang: string, title: string) => {
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({
+        lang,
+        title,
+        sections: [{ title: "One", t: 0, slide: 1, paragraphs: [{ kind: "text", text: "Body", t: 1 }] }],
+      }),
+    );
+    const { cid, size } = await device.ctx.files.put(bytes, "application/json");
+    const file = device.files.get(cid);
+    if (file) file.state = "sent";
+    return { cid, size };
+  };
+
+  device.seed(desk, { type: "ev/event", key: "solo", to: city, body: event("Solo Talk", speaker) });
+  device.seed(desk, {
+    type: "arc/deck",
+    key: "solo-deck",
+    to: city,
+    body: {
+      title: "Solo Deck",
+      event: `${desk}~solo`,
+      pages: 1,
+      files: [{ cid: "bafy-solo", type: "application/pdf", size: 120 }],
+    },
+  });
+  const compiled = await putManuscript("zh-Hans", "公开分享整理稿");
+  device.seed(desk, {
+    type: "arc/article",
+    key: "solo-compiled",
+    to: city,
+    body: {
+      deck: `${desk}~solo-deck`,
+      lang: "zh-Hans",
+      file: compiled.cid,
+      size: compiled.size,
+      creator: [{ did: compiler, name: "Bob", roleName: "整理" }],
+      creditText: "整理自现场公开分享",
+    },
+  });
+
+  device.seed(desk, {
+    type: "arc/deck",
+    key: "bob-essay-deck",
+    to: city,
+    body: {
+      title: "Bob Essay",
+      pages: 1,
+      files: [{ cid: "bafy-bob", type: "application/pdf", size: 120 }],
+      creator: [{ did: compiler, name: "Bob" }],
+    },
+  });
+  const bobEssay = await putManuscript("en", "Bob Original Essay");
+  device.seed(desk, {
+    type: "arc/article",
+    key: "bob-essay",
+    to: city,
+    body: {
+      deck: `${desk}~bob-essay-deck`,
+      lang: "en",
+      file: bobEssay.cid,
+      size: bobEssay.size,
+      creator: [{ did: compiler, name: "Bob" }],
+    },
+  });
+
+  device.seed(desk, {
+    type: "ev/event",
+    key: "panel",
+    to: city,
+    body: {
+      title: "Multi Speaker Forum",
+      start: at + 1000,
+      end: at + 3_601_000,
+      place: "Hall",
+      about: "",
+      agenda: [
+        { at: at + 1000, title: "Part A", by: speaker, who: "Alice" },
+        { at: at + 2000, title: "Part B", by: guest, who: "Carol" },
+      ],
+    },
+  });
+  device.seed(desk, {
+    type: "arc/deck",
+    key: "carol-deck",
+    to: city,
+    body: {
+      title: "Carol Slides",
+      event: `${desk}~panel`,
+      pages: 1,
+      files: [{ cid: "bafy-carol", type: "application/pdf", size: 120 }],
+      creator: [{ did: guest, name: "Carol" }],
+    },
+  });
+  const carolArt = await putManuscript("en", "Carol Own Article");
+  device.seed(desk, {
+    type: "arc/article",
+    key: "carol-art",
+    to: city,
+    body: {
+      deck: `${desk}~carol-deck`,
+      lang: "en",
+      file: carolArt.cid,
+      size: carolArt.size,
+      creator: [{ did: guest, name: "Carol" }],
+    },
+  });
+  device.seed(desk, {
+    type: "arc/deck",
+    key: "alice-panel-deck",
+    to: city,
+    body: {
+      title: "Alice Panel Slides",
+      event: `${desk}~panel`,
+      pages: 1,
+      files: [{ cid: "bafy-alice-panel", type: "application/pdf", size: 120 }],
+    },
+  });
+  const alicePanel = await putManuscript("zh-Hans", "Alice 论坛发言整理稿");
+  device.seed(desk, {
+    type: "arc/article",
+    key: "alice-panel-compiled",
+    to: city,
+    body: {
+      deck: `${desk}~alice-panel-deck`,
+      lang: "zh-Hans",
+      file: alicePanel.cid,
+      size: alicePanel.size,
+      creator: [
+        { did: speaker, name: "Alice", roleName: "主讲人" },
+        { did: compiler, name: "Bob", roleName: "整理" },
+      ],
+    },
+  });
+
+  const speakerFeed = vi.fn<(data: Portfolio, access: PortfolioAccess) => void>();
+  const compilerFeed = vi.fn<(data: Portfolio, access: PortfolioAccess) => void>();
+  const guestFeed = vi.fn<(data: Portfolio, access: PortfolioAccess) => void>();
+  const stopSpeaker = model.watchPortfolio(speaker, speakerFeed);
+  const stopCompiler = model.watchPortfolio(compiler, compilerFeed);
+  const stopGuest = model.watchPortfolio(guest, guestFeed);
+
+  await vi.waitFor(() => {
+    const p = speakerFeed.mock.lastCall?.[0];
+    expect(p?.events.find((e) => e.title === "Solo Talk")?.articles).toHaveLength(1);
+    expect(p?.events.find((e) => e.title === "Multi Speaker Forum")?.articles).toHaveLength(1);
+  });
+  const speakerPortfolio = speakerFeed.mock.lastCall?.[0];
+  const speakerAccess = speakerFeed.mock.lastCall?.[1];
+  if (!speakerPortfolio || !speakerAccess) throw new Error("Missing speaker portfolio");
+  expect(speakerPortfolio.articles).toEqual([]);
+  expect(JSON.stringify(speakerPortfolio)).not.toMatch(/did:|creditText/i);
+
+  const soloArt = speakerPortfolio.events.find((e) => e.title === "Solo Talk")?.articles[0];
+  expect(soloArt).toMatchObject({ title: "公开分享整理稿", editorial: true });
+  const soloRead = await speakerAccess.read(soloArt?.id ?? "");
+  expect(soloRead).toMatchObject({
+    kind: "article",
+    attribution: {
+      editorial: true,
+      credits: [
+        { name: "Author", role: "speaker", owner: true },
+        { name: "Bob", role: "editor" },
+      ],
+      note: "整理自现场公开分享",
+    },
+  });
+  expect(JSON.stringify(soloRead)).not.toContain("did:");
+
+  const panelAliceArt = speakerPortfolio.events.find((e) => e.title === "Multi Speaker Forum")?.articles[0];
+  expect(panelAliceArt).toMatchObject({ title: "Alice 论坛发言整理稿", editorial: true });
+  const panelAliceRead = await speakerAccess.read(panelAliceArt?.id ?? "");
+  expect(panelAliceRead).toMatchObject({
+    kind: "article",
+    attribution: {
+      editorial: true,
+      credits: [
+        { name: "Alice", role: "speaker", owner: true },
+        { name: "Bob", role: "editor" },
+      ],
+    },
+  });
+
+  await vi.waitFor(() => expect(compilerFeed.mock.lastCall?.[0].articles).toHaveLength(1));
+  const compilerPortfolio = compilerFeed.mock.lastCall?.[0];
+  const compilerAccess = compilerFeed.mock.lastCall?.[1];
+  if (!compilerPortfolio || !compilerAccess) throw new Error("Missing compiler portfolio");
+  expect(compilerPortfolio.events).toEqual([]);
+  expect(compilerPortfolio.articles.map((a) => a.title)).toEqual(["Bob Original Essay"]);
+  expect(compilerPortfolio.articles[0]).not.toHaveProperty("editorial");
+  expect(await compilerAccess.read(compilerPortfolio.articles[0]?.id ?? "")).toMatchObject({
+    kind: "article",
+    attribution: {
+      editorial: false,
+      credits: [{ name: "Bob", role: "author", owner: true }],
+    },
+  });
+
+  await vi.waitFor(() => expect(guestFeed.mock.lastCall?.[0].events[0]?.articles).toHaveLength(1));
+  const guestPortfolio = guestFeed.mock.lastCall?.[0];
+  expect(guestPortfolio?.events[0]?.articles.map((a) => a.title)).toEqual(["Carol Own Article"]);
+  expect(guestPortfolio?.events[0]?.articles[0]).not.toHaveProperty("editorial");
+
+  stopSpeaker();
+  stopCompiler();
+  stopGuest();
+  device.dispose();
+});

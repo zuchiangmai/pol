@@ -379,3 +379,115 @@ test("events advance automatically from upcoming to live to past across timers a
     vi.useRealTimers();
   }
 });
+
+test("reader distinguishes speaker, author and compiler credits and keeps editorial adaptations out of original Articles", async () => {
+  const { document, win, click, send, publish, onmessage } = mountReader(
+    '<header><a data-garden-home href="#home"><span>Studio A</span></a><button data-garden-portfolio="articles" hidden></button><button data-garden-portfolio="events" hidden></button><span data-locale></span></header><main data-garden-portfolio="events" hidden><template><button data-open><strong data-title></strong><span data-action></span></button></template><div data-output></div></main><section data-garden-portfolio="articles" hidden><template><button data-open><strong data-title></strong></button></template><div data-output></div></section>',
+  );
+  const updates = vi.fn();
+  win.addEventListener("garden:portfolio", updates);
+  const compiled = {
+    id: "article/comp?article=zh-Hans",
+    kind: "article",
+    lang: "zh-Hans",
+    title: "分享纪要",
+    at: 20,
+    editorial: true,
+  };
+  const talk = { id: "event/talk", title: "公共空间对谈", at: 1, end: 10, zone: "UTC", articles: [compiled] };
+  publish([talk]);
+
+  expect(document.querySelector<HTMLElement>('header [data-view="articles"]')?.hidden).toBe(true);
+  expect(document.querySelector<HTMLElement>('section[data-garden-portfolio="articles"]')?.hidden).toBe(true);
+  expect(updates.mock.lastCall?.[0].detail.articles).toEqual([]);
+  expect(document.querySelector('main [data-open="event/talk"] [data-action]')?.textContent).toBe("读整理稿");
+
+  click('main [data-open="event/talk"]');
+  const dialog = document.querySelector("dialog");
+  expect(dialog?.dataset.page).toBe("article");
+  expect(document.querySelector('#reading .lb-bar [data-view="articles"]')).toBeNull();
+  expect(onmessage).toHaveBeenLastCalledWith({ type: "read", id: 1, ref: compiled.id });
+  send({
+    type: "content",
+    id: 1,
+    value: {
+      kind: "article",
+      article: { title: "分享纪要", sections: [{ title: "开场", paragraphs: [{ kind: "text", text: "现场记录" }] }] },
+      attribution: {
+        editorial: true,
+        credits: [
+          { name: "Studio A", role: "speaker", owner: true },
+          { name: "林编", role: "editor" },
+        ],
+        note: "整理自公开讲座录音",
+      },
+    },
+  });
+  await vi.waitFor(() => expect(document.querySelector("#reading .lb-source")?.textContent).toBe("整理自公开讲座录音"));
+  expect(document.querySelector("#reading .lb-type")?.textContent).toContain("整理稿");
+  expect(document.querySelector('#reading .lb-by [data-role="speaker"] .lb-role')?.textContent).toBe("主讲人");
+  expect(document.querySelector('#reading .lb-by [data-role="speaker"] [data-garden-home]')?.textContent).toBe("Studio A");
+  expect(document.querySelector('#reading .lb-by [data-role="editor"] .lb-role')?.textContent).toBe("整理者");
+  expect(document.querySelector('#reading .lb-by [data-role="editor"] .lb-person')?.textContent).toBe("林编");
+  expect(document.querySelector("#reading a, .lb-text b")).toBeNull();
+
+  click("#reading .loc-trigger");
+  click('#reading [data-lang-index="0"]');
+  expect(onmessage).toHaveBeenLastCalledWith({ type: "read", id: 2, ref: compiled.id });
+  send({
+    type: "content",
+    id: 2,
+    value: {
+      kind: "article",
+      article: { title: "分享纪要", sections: [{ title: "开场", paragraphs: [{ kind: "text", text: "现场记录" }] }] },
+      attribution: {
+        editorial: true,
+        credits: [
+          { name: "Studio A", role: "speaker", owner: true },
+          { name: "林编", role: "editor" },
+        ],
+        note: "整理自公开讲座录音",
+      },
+    },
+  });
+  await vi.waitFor(() => expect(document.querySelector("#reading .lb-type")?.textContent).toContain("Editorial adaptation"));
+  expect(document.querySelector('#reading .lb-by [data-role="speaker"] .lb-role')?.textContent).toBe("Speaker");
+  expect(document.querySelector('#reading .lb-by [data-role="editor"] .lb-role')?.textContent).toBe("Compiled by");
+  expect(document.querySelector('main [data-open="event/talk"] [data-action]')?.textContent).toBe("Read write-up");
+
+  click("#reading .lb-by [data-garden-home]");
+  expect(dialog?.open).toBe(false);
+  expect(document.activeElement).toBe(document.querySelector("header a"));
+
+  click("header .loc-trigger");
+  click('header [data-lang-index="1"]');
+  const original = { id: "article/orig?article=zh-Hans", kind: "article", lang: "zh-Hans", title: "本人原创文章", at: 30 };
+  send({ events: [talk], articles: [original] });
+  expect(document.querySelector<HTMLElement>('header [data-view="articles"]')?.hidden).toBe(false);
+  expect(document.querySelectorAll('section[data-garden-portfolio="articles"] [data-open]')).toHaveLength(1);
+  click('header [data-view="articles"]');
+  expect(document.querySelectorAll("#reading .lb-row")).toHaveLength(1);
+  expect(document.querySelector("#reading .lb-row .lb-h")?.textContent).toBe("本人原创文章");
+  click('#reading [data-open="article/orig?article=zh-Hans"]');
+  expect(onmessage).toHaveBeenLastCalledWith({ type: "read", id: 3, ref: original.id });
+  send({
+    type: "content",
+    id: 3,
+    value: {
+      kind: "article",
+      article: { title: "本人原创文章", sections: [{ title: "一", paragraphs: [{ kind: "text", text: "原创正文" }] }] },
+      attribution: {
+        editorial: false,
+        credits: [
+          { name: "Studio A", role: "author", owner: true },
+          { name: "林编", role: "editor" },
+        ],
+      },
+    },
+  });
+  await vi.waitFor(() => expect(document.querySelector('#reading .lb-by [data-role="author"] .lb-role')?.textContent).toBe("作者"));
+  expect(document.querySelector("#reading .lb-type")?.textContent).toContain("文章");
+  expect(document.querySelector('#reading .lb-by [data-role="author"] [data-garden-home]')?.textContent).toBe("Studio A");
+  expect(document.querySelector('#reading .lb-by [data-role="editor"] .lb-role')?.textContent).toBe("整理者");
+  expect(document.querySelector("#reading .lb-source")).toBeNull();
+});

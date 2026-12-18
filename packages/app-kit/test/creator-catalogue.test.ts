@@ -228,13 +228,22 @@ test("creator links open the original manuscript and each translation at the req
       body: { deck: `${publisher}~talk`, lang, file: "bafy-manuscript", size: 100, creator: [{ did: seat }] },
     });
   }
-  const articles = checkUnit(unit, device.records())
-    .resolve(view)
-    .profile(seat)
-    .filter((row) => row.kind === "article");
+  const index = checkUnit(unit, device.records()).resolve(view);
+  const articles = index.profile(seat).filter((row) => row.kind === "article");
   expect(articles).toHaveLength(2);
   for (const row of articles) {
     const url = new URL(row.href, "https://example.org");
     expect(url.searchParams.get("article")).toBe(row.lang);
   }
+  const eventId = `zu://${host}/ev/event/forum`;
+  expect(
+    index
+      .eventArticles(eventId)
+      .map((row) => row.lang)
+      .sort(),
+  ).toEqual(["", "zh-Hans"]);
+  expect(index.subject(seat)).toBe(seat);
+  const resolved = checkUnit(unit, device.records()).resolve({ ...view, seatDids: { [seat]: speaker } });
+  expect(resolved.subject(seat)).toBe(speaker);
+  expect(resolved.eventArticles(eventId)).toHaveLength(2);
 });

@@ -62,6 +62,8 @@ export interface CreatorCatalogue {
   readonly people: readonly string[];
   readonly read: (id: string) => CreatorReading | undefined;
   readonly profile: (did: string) => readonly CreatorEntry[];
+  readonly eventArticles: (eventId: string) => readonly CreatorEntry[];
+  readonly subject: (did: string) => string;
 }
 
 interface Folded {
@@ -260,9 +262,21 @@ function catalogue(
     entries.set(work.id, { ...work, type: "CreativeWork", role: "creator", href, ...(sources.size ? { isBasedOn: [...sources] } : {}) });
   }
   const ordered = [...entries.values()].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+  const byEvent = new Map<string, CreatorEntry[]>();
+  for (const item of ordered) {
+    if (item.kind !== "article") continue;
+    const parent = item.isBasedOn?.[0];
+    const event = parent ? entries.get(parent)?.event : undefined;
+    if (!event || !entries.has(event)) continue;
+    const list = byEvent.get(event);
+    if (list) list.push(item);
+    else byEvent.set(event, [item]);
+  }
   return {
     people: [...people].sort(),
     source: (id) => sourcesById.get(id),
+    eventArticles: (eventId) => byEvent.get(eventId) ?? [],
+    subject: (did) => resolveCityDid(city, did),
     read(id) {
       const row = entries.get(id);
       if (!row?.name.trim()) return undefined;
@@ -308,7 +322,15 @@ export function creatorCatalogueUnit(city: string, key: string): Unit<Paths<Held
       const sources = materials.view(state);
       return {
         resolve(view) {
-          if (view.did !== city) return { people: [], source: () => undefined, read: () => undefined, profile: () => [] };
+          if (view.did !== city)
+            return {
+              people: [],
+              source: () => undefined,
+              read: () => undefined,
+              profile: () => [],
+              eventArticles: () => [],
+              subject: (did) => did,
+            };
           const happenings = calendarFromHeld(held, view, v02);
           const { archiveMaterials } = sources.resolve(view, { ready: true, happenings }, { publicOnly: true });
           return catalogue(view, held, happenings, archiveMaterials, posts, v02.here);
