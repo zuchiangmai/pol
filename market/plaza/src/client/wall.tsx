@@ -1,4 +1,4 @@
-import { recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
+import { type Creator, recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
@@ -88,13 +88,31 @@ function useViewport(scroll: Scroll, frame: RefObject<HTMLDivElement | null>, wa
   return view;
 }
 
+function CreatorName({ person, useName }: { readonly person: Creator; readonly useName: PlazaProps["useName"] }): ReactNode {
+  const name = useName(person.did ?? "");
+  return person.name || name || person.did || "";
+}
+
 function Preview({ work, page, active, height }: { work: PlazaWork; page: PlazaProps; active: boolean; height: number }) {
   const edition = editionOf(work, lang());
   const title = edition?.title || work.title || page.t("Article");
+  const creators = (edition ?? work).creator;
   const fallback = (
-    <strong dir="auto" lang={edition?.lang || undefined} className="pz-edition-title">
-      {title}
-    </strong>
+    <>
+      <strong dir="auto" lang={edition?.lang || undefined} className="pz-edition-title">
+        {title}
+      </strong>
+      {creators?.length ? (
+        <span className="pz-edition-meta" dir="auto">
+          {creators.map((person, i) => (
+            <Fragment key={JSON.stringify(person)}>
+              {i ? ", " : null}
+              <CreatorName person={person} useName={page.useName} />
+            </Fragment>
+          ))}
+        </span>
+      ) : null}
+    </>
   );
   return (
     <span className="pz-preview" style={{ height }}>

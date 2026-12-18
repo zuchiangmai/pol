@@ -422,3 +422,68 @@ test.each([false, true])(
     expect(shownOpening.event?.realPhotos).toBe(0);
   },
 );
+
+test.each([false, true])(
+  "uncredited manuscripts inherit deck credits while explicitly cleared manuscripts stay blank, Archive mounted = %s",
+  async (shared) => {
+    const { device, commands } = open(shared);
+    device.seed(owner, {
+      type: "arc/deck",
+      key: "notes",
+      to: city,
+      at: now - 30,
+      body: {
+        event,
+        title: "Slides",
+        pages: 2,
+        files: [{ cid: "slides", type: "application/pdf", size: 32 }],
+        creator: [{ name: "Slides author", roleName: "Speaker" }],
+      },
+    });
+    device.seed(owner, {
+      type: "arc/article",
+      key: "english",
+      to: city,
+      at: now - 15,
+      body: { deck, lang: "en", file: "english-body", size: 25 },
+    });
+    device.seed(owner, {
+      type: "arc/article",
+      key: "chinese",
+      to: city,
+      at: now - 10,
+      body: { deck, lang: "zh-Hans", file: "chinese-body", size: 25, creator: [{ name: "Writer" }] },
+    });
+    await device.settle();
+
+    expect((await unwrapOutcome(commands.work.run({ id: deck, lang: "en" }))).work.creator).toEqual([
+      { name: "Slides author", roleName: "Speaker" },
+    ]);
+    expect((await unwrapOutcome(commands.work.run({ id: deck, lang: "zh-Hans" }))).work.creator).toEqual([{ name: "Writer" }]);
+    const found = await unwrapOutcome(commands.works.run({ q: "slides author", kind: "article", lang: "en" }));
+    expect(found.items.map((w) => w.id)).toEqual([deck]);
+
+    device.seed(owner, {
+      type: "arc/sharer",
+      key: archiveCreatorKey(deck),
+      to: city,
+      at: now - 5,
+      body: { credits: { creator: [{ name: "Updated speaker" }] } },
+    });
+    await device.settle();
+    expect((await unwrapOutcome(commands.work.run({ id: deck, lang: "en" }))).work.creator).toEqual([{ name: "Updated speaker" }]);
+    expect((await unwrapOutcome(commands.work.run({ id: deck, lang: "zh-Hans" }))).work.creator).toEqual([{ name: "Writer" }]);
+
+    device.seed(owner, {
+      type: "arc/sharer",
+      key: archiveCreatorKey(`${owner}~english`, true),
+      to: city,
+      at: now - 1,
+      body: { credits: {} },
+    });
+    await device.settle();
+    const cleared = (await unwrapOutcome(commands.work.run({ id: deck, lang: "en" }))).work;
+    expect(cleared.creator).toBeUndefined();
+    expect(cleared.creditText).toBeUndefined();
+  },
+);

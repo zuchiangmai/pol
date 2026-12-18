@@ -1030,7 +1030,11 @@ button.ar-check:hover .ar-check-o { background: color-mix(in srgb, var(--ui-ink)
 }
 .ar-preview-meta {
   margin-block-start: auto;
-  padding-inline-end: 19px;
+  padding-inline-end: 22px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 0;
   color: var(--ui-muted);
   font: 500 clamp(12px, 5cqw, 14px) / 17px var(--ui-font);
   font-variant-numeric: tabular-nums;

@@ -425,8 +425,78 @@ test("WorksPage lays out 200 works at full height immediately and defers interme
   } finally {
     act(() => reactRoot.unmount());
     if (widthDesc) Object.defineProperty(HTMLElement.prototype, "clientWidth", widthDesc);
+    else Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
     if (heightDesc) Object.defineProperty(HTMLElement.prototype, "clientHeight", heightDesc);
+    else Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
     if (rectDesc) Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", rectDesc);
+    else Reflect.deleteProperty(HTMLElement.prototype, "getBoundingClientRect");
     vi.useRealTimers();
+  }
+});
+
+test("WorksPage article fallback tile shows creator names and omits the byline when uncredited", async () => {
+  const works = [
+    {
+      id: "art-credited",
+      blockId: "art-credited",
+      kind: "article" as const,
+      title: "有署名的图文稿",
+      at: NOW,
+      editions: [{ key: "zh-Hans", lang: "zh-Hans", title: "有署名的图文稿", creator: [{ name: "Alice" }, { did: "did:zu:bob123456" }] }],
+    },
+    {
+      id: "art-plain",
+      blockId: "art-plain",
+      kind: "article" as const,
+      title: "未署名的图文稿",
+      at: NOW - 1_000,
+      editions: [{ key: "zh-Hans", lang: "zh-Hans", title: "未署名的图文稿" }],
+    },
+  ];
+  const kit = standardKit({
+    useCity: hookOf({ did: CITY, name: "ZuChiangMai", loaded: true, resident: true, roles: [] }),
+    useApps: hookOf([{ id: "p", name: "plaza", title: "广场", publisher: "pol", enabled: true }]),
+  });
+  const box = document.createElement("div");
+  document.body.append(box);
+  const reactRoot = createRoot(box);
+  const store = plazaStore().create();
+  store.actions.browse({ filter: { query: "", kind: "all", sort: "latest", event: "" }, position: null });
+  try {
+    await act(async () => {
+      reactRoot.render(
+        createElement(WorksPage, {
+          ...kit,
+          renderSlot: () => null,
+          sub: "",
+          usePlaza: hookOf<Plaza>({
+            city: { id: CITY, name: "ZuChiangMai", count: 3, eventsTotal: 0, worksTotal: works.length },
+            config: DEFAULT_CONFIG,
+            coming: [],
+            events: [],
+            works,
+            residents: [],
+            mine: false,
+          }),
+          useNow: hookOf(NOW),
+          useStore: hookOf(store),
+          actions: store.actions,
+          show: async (id, on, hideSeries) => ({ ok: true, data: { id, code: id, on, hideSeries: hideSeries === true } }),
+          star: async (id, on) => ({ ok: true, data: { id, starred: on } }),
+          pin: async (id, on) => ({ ok: true, data: { id, code: id, pinned: on } }),
+          movePin: async (id, dir) => ({ ok: true, data: { id, code: id, direction: dir < 0 ? "up" : "down" } }),
+          configure: async (patch) => ({ ok: true, data: { config: { ...DEFAULT_CONFIG, ...patch } } }),
+          onEscape: () => () => {},
+          t: domain("plaza"),
+        }),
+      );
+    });
+    const tiles = [...box.querySelectorAll(".pz-work.pz-article")];
+    expect(tiles).toHaveLength(2);
+    expect(tiles[0]?.querySelector(".pz-edition-meta")?.textContent).toBe("Alice, …123456");
+    expect(tiles[1]?.querySelector(".pz-edition-meta")).toBeNull();
+  } finally {
+    act(() => reactRoot.unmount());
+    box.remove();
   }
 });

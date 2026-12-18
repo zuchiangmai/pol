@@ -671,8 +671,9 @@ test("the Plaza preview samples only the selected published edition and never op
     sections: [section, { ...section, paragraphs: [{ t: 2, text: "reading ".repeat(420) }] }],
   };
   const french = { title: "Un récit", lead: "Une introduction assez longue.", sections: [section] };
+  const { creator: _, creditText: __, ...plainItem } = item;
   const deck = {
-    ...item,
+    ...plainItem,
     kind: "deck" as const,
     files: [{ file: "slides", name: "Slides", type: "application/pdf", size: 100 }],
     articleCredits: new Map(["en", "fr"].map((lang) => [lang, { lang, by: item.by, key: lang }])),
@@ -733,6 +734,61 @@ test("the Plaza preview samples only the selected published edition and never op
   expect(text("meta")).toBe("");
   expect(readRange).toHaveBeenCalledOnce();
   expect(readFile).not.toHaveBeenCalled();
+});
+
+test("the Plaza preview renders article creators, inherits deck credits, and hides cleared or private credits", async () => {
+  const base = archiveOf({});
+  const item = base.blocks.get(data.PHOTO);
+  if (!item) throw new Error("Missing test photo");
+  const section = {
+    t: 0,
+    slide: 1,
+    title: "Opening",
+    paragraphs: [{ t: 1, text: "The first paragraph." }],
+  };
+  const english = {
+    title: "Credited read",
+    lead: "Short lead.",
+    sections: [section, { ...section, paragraphs: [{ t: 2, text: "reading ".repeat(420) }] }],
+  };
+  const french = { title: "Inherited read", lead: "Une introduction assez longue.", sections: [section] };
+  const deck = {
+    ...item,
+    kind: "deck" as const,
+    files: [{ file: "slides", name: "Slides", type: "application/pdf", size: 100 }],
+    creator: [{ name: "Deck Speaker" }],
+    articleCredits: new Map([
+      ["en", { lang: "en", by: item.by, key: "en", creator: [{ name: "Alice" }, { did: "did:zu:bob123456" }] }],
+      ["fr", { lang: "fr", by: item.by, key: "fr" }],
+      ["es", { lang: "es", by: item.by, key: "es", creditsCleared: true as const }],
+    ]),
+    articles: new Map([["en", english]]),
+  };
+  const archive = { ...base, blocks: new Map(base.blocks).set(item.id, deck) };
+  const { model, archiveCell } = modelOf(archive);
+  await up(model);
+  if (!root || !frame) throw new Error("Missing test slots");
+  root.slots.register(
+    { name: "main", key: "plaza", children: { "plaza.article": { kind: "keyed", scope: "root" } }, inject: () => ({}) },
+    ({ sub, renderSlot }) =>
+      renderSlot("plaza.article", { blockId: item.id, language: sub, lang: sub, heading: "Talk", preview: true }, { entryKey: "archive" }),
+  );
+  const { box } = frame;
+  const meta = () => box.querySelector(".ar-preview-meta")?.textContent;
+  frame.open("plaza", "en");
+  await vi.waitFor(() => expect(meta()).toBe("Alice, …123456 · 2 sections · 2 min read"));
+  frame.open("plaza", "fr");
+  await vi.waitFor(() => expect(meta()).toBe("Deck Speaker"));
+  archiveCell.set({
+    ...archive,
+    blocks: new Map(archive.blocks).set(item.id, { ...deck, articles: new Map(deck.articles).set("fr", french) }),
+  });
+  await vi.waitFor(() => expect(meta()).toBe("Deck Speaker · 1 min read"));
+  frame.open("plaza", "es");
+  await vi.waitFor(() => expect(meta()).toBe(""));
+  archiveCell.set({ ...archive, blocks: new Map(archive.blocks).set(item.id, { ...deck, private: true }) });
+  frame.open("plaza", "en");
+  await vi.waitFor(() => expect(meta()).toBe(""));
 });
 
 test("the Plaza reader renders a deck article reconnected from a Season and refuses one with an unauthorized missing event", async () => {
