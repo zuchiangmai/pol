@@ -246,6 +246,75 @@ test("readVideo validates MP4/MOV/WebM container headers, enforces 50 MB limit, 
   await expect(readVideo(over)).rejects.toThrow("This file is over the 50 MB limit.");
 });
 
+test("readVideo extracts poster, duration, and dimensions for QuickTime MOV even when canPlayType rejects video/quicktime", async () => {
+  vi.useRealTimers();
+  const origCreate = document.createElement.bind(document);
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mock-mov");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  vi.spyOn(document, "createElement").mockImplementation(((tag: string, options?: ElementCreationOptions) => {
+    if (tag === "video") {
+      let currentTime = 0;
+      let readyState = 0;
+      const fakeVideo = {
+        preload: "",
+        muted: false,
+        playsInline: false,
+        duration: 4.2,
+        videoWidth: 1080,
+        videoHeight: 1920,
+        onloadeddata: null as ((ev: Event) => void) | null,
+        onloadedmetadata: null as ((ev: Event) => void) | null,
+        onseeked: null as ((ev: Event) => void) | null,
+        onerror: null as ((ev: Event) => void) | null,
+        canPlayType: (mime: string) => (mime === "video/mp4" ? "maybe" : ""),
+        removeAttribute: () => {},
+        load: () => {},
+        get readyState() {
+          return readyState;
+        },
+        get currentTime() {
+          return currentTime;
+        },
+        set currentTime(next: number) {
+          currentTime = next;
+          queueMicrotask(() => {
+            readyState = 4;
+            fakeVideo.onseeked?.(new Event("seeked"));
+          });
+        },
+        set src(_url: string) {
+          queueMicrotask(() => {
+            readyState = 1;
+            fakeVideo.onloadedmetadata?.(new Event("loadedmetadata"));
+          });
+        },
+      };
+      return fakeVideo as unknown as HTMLElement;
+    }
+    if (tag === "canvas") {
+      const fakeCanvas = {
+        width: 0,
+        height: 0,
+        getContext: () => ({ drawImage: () => {} }),
+        toDataURL: () => "data:image/webp;base64,UklGRgQAAABXRUJQ",
+      };
+      return fakeCanvas as unknown as HTMLElement;
+    }
+    return origCreate(tag, options);
+  }) as typeof document.createElement);
+
+  const mov = new File([MOV_HEAD], "IMG_1133.MOV", { type: "video/quicktime" });
+  const result = await readVideo(mov);
+  expect(result).toMatchObject({
+    type: "video/quicktime",
+    w: 1080,
+    h: 1920,
+    dur: 4200,
+    cover: { type: "image/webp", w: 360, h: 640 },
+  });
+  expect(result.cover?.bytes.byteLength).toBeGreaterThan(0);
+});
+
 test("event materials thumb, channel wall, and video block page render poster without fetching video bytes until opened", async () => {
   const VIDEO_ID = "7".repeat(64);
   const base = screenArchiveOf({});

@@ -20,9 +20,36 @@ const NO_EVENTS: readonly ShowcaseEvent[] = [];
 const MAX_EAGER_WORKS = 2_000;
 const SCROLL_SETTLE_MS = 100;
 const MAX_SEEN_COVERS = 256;
+const MAX_VIDEO_FALLBACKS = 64;
+const POSTER_MAX_SIDE = 640;
 function runtime(ms: number) {
   const seconds = Math.ceil(ms / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+interface VideoFallback {
+  readonly poster?: string;
+  readonly durationMs?: number;
+}
+
+const videoFallbacks = new Map<string, VideoFallback>();
+
+function rememberVideoFallback(cid: string, patch: VideoFallback): VideoFallback {
+  const prev = videoFallbacks.get(cid);
+  const next: VideoFallback = {
+    ...(prev?.poster !== undefined ? { poster: prev.poster } : {}),
+    ...(prev?.durationMs !== undefined ? { durationMs: prev.durationMs } : {}),
+    ...(patch.poster !== undefined ? { poster: patch.poster } : {}),
+    ...(patch.durationMs !== undefined ? { durationMs: patch.durationMs } : {}),
+  };
+  videoFallbacks.delete(cid);
+  videoFallbacks.set(cid, next);
+  while (videoFallbacks.size > MAX_VIDEO_FALLBACKS) {
+    const oldest = videoFallbacks.keys().next().value;
+    if (oldest === undefined) break;
+    videoFallbacks.delete(oldest);
+  }
+  return next;
 }
 
 const idOf = (work: PlazaWork) => work.id;
@@ -32,6 +59,80 @@ function Cover({ cover, useFile }: { cover: NonNullable<PlazaWork["cover"]>; use
   const [failed, setFailed] = useState(false);
   if (!src || failed) return null;
   return <img src={src} alt="" draggable={false} decoding="async" onError={() => setFailed(true)} />;
+}
+
+function captureVideoPoster(el: HTMLVideoElement): string | undefined {
+  const vw = el.videoWidth;
+  const vh = el.videoHeight;
+  if (!vw || !vh || typeof document === "undefined") return undefined;
+  const scale = Math.min(1, POSTER_MAX_SIDE / Math.max(vw, vh));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(vw * scale));
+  canvas.height = Math.max(1, Math.round(vh * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return undefined;
+  try {
+    ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+    return dataUrl.startsWith("data:image/") && dataUrl.length > 32 ? dataUrl : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function VideoCover({
+  video,
+  useFile,
+  onDuration,
+}: {
+  video: NonNullable<PlazaWork["video"]>;
+  useFile: PlazaProps["useFile"];
+  onDuration: (cid: string, ms: number) => void;
+}): ReactNode {
+  const [poster, setPoster] = useState<string | undefined>(() => videoFallbacks.get(video.cid)?.poster);
+  const [failed, setFailed] = useState(false);
+  const src = useFile(poster ? "" : video.cid, video.mime);
+
+  if (poster) {
+    return <img src={poster} alt="" draggable={false} decoding="async" />;
+  }
+  if (!src || failed) return null;
+
+  const tryCapture = (el: HTMLVideoElement) => {
+    if (el.seeking) return;
+    const captured = captureVideoPoster(el);
+    if (!captured) return;
+    rememberVideoFallback(video.cid, { poster: captured });
+    setPoster(captured);
+  };
+
+  return (
+    <video
+      src={src}
+      muted
+      playsInline
+      preload="auto"
+      tabIndex={-1}
+      aria-hidden="true"
+      onLoadedMetadata={(e) => {
+        const el = e.currentTarget;
+        const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
+        if (dur > 0) {
+          const ms = Math.round(dur * 1000);
+          rememberVideoFallback(video.cid, { durationMs: ms });
+          onDuration(video.cid, ms);
+        }
+        if (el.currentTime === 0 && dur > 0.2) {
+          try {
+            el.currentTime = Math.min(0.15, dur / 3);
+          } catch {}
+        }
+      }}
+      onLoadedData={(e) => tryCapture(e.currentTarget)}
+      onSeeked={(e) => tryCapture(e.currentTarget)}
+      onError={() => setFailed(true)}
+    />
+  );
 }
 
 interface Scroll {
@@ -214,6 +315,11 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save, f
   const limit = Math.max(batch, eager, shown);
   const items = useMemo(() => (ranking ? ranking(limit) : works.slice(0, limit)), [works, ranking, limit]);
   const [focused, focus] = useState("");
+  const [probedDurations, setProbedDurations] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const noteDuration = useCallback(
+    (cid: string, ms: number) => setProbedDurations((prev) => (prev.get(cid) === ms ? prev : new Map(prev).set(cid, ms))),
+    [],
+  );
   const initial = useRef(position);
   const seenCovers = useRef(new Set<string>());
   const grid = useMemo(() => arrange(items, width, limit), [items, width, limit]);
@@ -248,7 +354,7 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save, f
     const seen = seenCovers.current;
     for (const { work, top: y, bottom } of tiles) {
       const near = height ? y < top + height * 1.25 && bottom > top - height * 0.2 : y === 0;
-      const cid = work.cover?.cid;
+      const cid = work.cover?.cid ?? (work.kind === "video" ? work.video?.cid : undefined);
       if (!near || !cid) continue;
       if (seen.has(cid)) seen.delete(cid);
       seen.add(cid);
@@ -295,10 +401,24 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save, f
                     {work.cover && near && (!view.moving || seenCovers.current.has(work.cover.cid)) && (
                       <Cover key={work.cover.cid} cover={work.cover} useFile={useFile} />
                     )}
+                    {!work.cover &&
+                      work.kind === "video" &&
+                      work.video &&
+                      near &&
+                      (!view.moving || seenCovers.current.has(work.video.cid) || videoFallbacks.has(work.video.cid)) && (
+                        <VideoCover key={work.video.cid} video={work.video} useFile={useFile} onDuration={noteDuration} />
+                      )}
                     {work.kind === "video" && (
                       <span className="pz-play">
                         <Play aria-hidden="true" size={16} fill="currentColor" />
-                        {work.video && work.video.durationMs > 0 ? runtime(work.video.durationMs) : null}
+                        {(() => {
+                          const durationMs = work.video
+                            ? work.video.durationMs > 0
+                              ? work.video.durationMs
+                              : (probedDurations.get(work.video.cid) ?? videoFallbacks.get(work.video.cid)?.durationMs ?? 0)
+                            : 0;
+                          return durationMs > 0 ? runtime(durationMs) : null;
+                        })()}
                       </span>
                     )}
                   </span>

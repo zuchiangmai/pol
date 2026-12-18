@@ -10,6 +10,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { PostPage } from "../src/client/page.tsx";
+import { readPostVideo } from "../src/client/video.ts";
 import * as postApp from "../src/index.ts";
 import { postMaterialsUnit } from "../src/materials.ts";
 import type { PostDraft, PostModel, PostSnapshot } from "../src/model.ts";
@@ -485,4 +486,76 @@ test("PostPage renders Archive video filter, video duration & poster in draft an
   expect(savedDraft).toBeUndefined();
 
   await act(async () => root.unmount());
+});
+
+test("readPostVideo extracts poster, duration, and dimensions for QuickTime MOV when canPlayType only reports video/mp4", async () => {
+  const origCreate = document.createElement.bind(document);
+  try {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mock-post-mov");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    vi.spyOn(document, "createElement").mockImplementation(((tag: string, options?: ElementCreationOptions) => {
+      if (tag === "video") {
+        let currentTime = 0;
+        let readyState = 0;
+        const fakeVideo = {
+          preload: "",
+          muted: false,
+          playsInline: false,
+          duration: 3.5,
+          videoWidth: 720,
+          videoHeight: 1280,
+          onloadeddata: null as ((ev: Event) => void) | null,
+          onloadedmetadata: null as ((ev: Event) => void) | null,
+          onseeked: null as ((ev: Event) => void) | null,
+          onerror: null as ((ev: Event) => void) | null,
+          canPlayType: (mime: string) => (mime === "video/mp4" ? "maybe" : ""),
+          removeAttribute: () => {},
+          load: () => {},
+          get readyState() {
+            return readyState;
+          },
+          get currentTime() {
+            return currentTime;
+          },
+          set currentTime(next: number) {
+            currentTime = next;
+            queueMicrotask(() => {
+              readyState = 4;
+              fakeVideo.onseeked?.(new Event("seeked"));
+            });
+          },
+          set src(_url: string) {
+            queueMicrotask(() => {
+              readyState = 1;
+              fakeVideo.onloadedmetadata?.(new Event("loadedmetadata"));
+            });
+          },
+        };
+        return fakeVideo as unknown as HTMLElement;
+      }
+      if (tag === "canvas") {
+        const fakeCanvas = {
+          width: 0,
+          height: 0,
+          getContext: () => ({ drawImage: () => {} }),
+          toBlob: (cb: (blob: Blob | null) => void) => cb(new Blob([JPEG_BYTES], { type: "image/jpeg" })),
+        };
+        return fakeCanvas as unknown as HTMLElement;
+      }
+      return origCreate(tag, options);
+    }) as typeof document.createElement);
+
+    const mov = new File([new Uint8Array(mp4Bytes(64))], "IMG_1133.MOV", { type: "video/quicktime" });
+    const result = await readPostVideo(mov);
+    expect(result).toMatchObject({
+      mime: "video/quicktime",
+      width: 720,
+      height: 1280,
+      durationMs: 3500,
+      poster: { mime: "image/jpeg" },
+    });
+    expect(result.poster?.bytes.byteLength).toBe(JPEG_BYTES.byteLength);
+  } finally {
+    vi.restoreAllMocks();
+  }
 });

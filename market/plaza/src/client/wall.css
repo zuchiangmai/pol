@@ -75,13 +75,18 @@ span.pz-star {
   margin-inline-end: 28px;
 }
 .pz-media,
-.pz-media img {
+.pz-media img,
+.pz-media video {
   display: block;
   width: 100%;
 }
-.pz-media img {
+.pz-media img,
+.pz-media video {
   height: 100%;
   object-fit: cover;
+}
+.pz-media video {
+  pointer-events: none;
 }
 .pz-video .pz-media {
   background: var(--ui-ink);
@@ -187,7 +192,8 @@ span.pz-star {
   .pz-hover {
     transition: opacity 0.16s;
   }
-  .pz-media img {
+  .pz-media img,
+  .pz-media video {
     animation: pz-appear 0.15s ease-out;
   }
   @keyframes pz-appear {
