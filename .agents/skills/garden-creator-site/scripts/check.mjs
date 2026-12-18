@@ -125,6 +125,14 @@ try {
     await click("#lb-signup");
     await page.getByText("Test only · No booking made").waitFor();
     await click("#reading .lb-owner");
+    await state("live", 1);
+    if (capacity >= 1) assert.equal(await get(row("now")).getAttribute("data-state"), "live");
+    await click(row("now"));
+    await reader("event");
+    assert.equal(await page.locator("output").textContent(), "");
+    await click("#lb-signup");
+    await page.getByText("Test only · No booking made").waitFor();
+    await click("#reading .lb-owner");
     await state("past", 1);
     await click(row("last"));
     await reader("event");
