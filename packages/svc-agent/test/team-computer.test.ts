@@ -803,4 +803,98 @@ describe("Team Computer shared VM runtime", () => {
       await h2.cleanup();
     }
   }, 45_000);
+
+  it("legacy preserve-mode store parks pol_ask_owner and finishes clean turns without writing workspaceSeq references", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pol-team-legacy-preserve-"));
+    new AgentStore(agentDbPath(dir), "preserve").close();
+    let mode: "write" | "ask" | "read" = "write";
+    const h = createTeamHarness(
+      dir,
+      (req) => {
+        const last = req.messages.at(-1);
+        if (last?.role === "tool") {
+          return { text: `ok:${String(last.content).slice(0, 60)}`, model: "pol-main", tokens: 10, cut: false };
+        }
+        if (mode === "write") {
+          return {
+            text: "",
+            model: "pol-main",
+            tokens: 15,
+            cut: false,
+            calls: [
+              {
+                id: "c_legacy_write",
+                type: "function",
+                function: { name: "write", arguments: JSON.stringify({ path: "site/index.html", content: "<h1>Hi</h1>" }) },
+              },
+            ],
+          };
+        }
+        if (mode === "ask") {
+          return {
+            text: "",
+            model: "pol-main",
+            tokens: 15,
+            cut: false,
+            calls: [
+              {
+                id: "c_legacy_ask",
+                type: "function",
+                function: {
+                  name: "pol_ask_owner",
+                  arguments: JSON.stringify({
+                    prompt: "Connect Garden so this assistant can review and deliver the website.",
+                    options: [],
+                    waitForApps: ["garden"],
+                  }),
+                },
+              },
+            ],
+          };
+        }
+        return {
+          text: "",
+          model: "pol-main",
+          tokens: 15,
+          cut: false,
+          calls: [
+            {
+              id: "c_legacy_read",
+              type: "function",
+              function: { name: "read", arguments: JSON.stringify({ path: "site/index.html" }) },
+            },
+          ],
+        };
+      },
+      { existingStore: true },
+    );
+
+    try {
+      expect(h.store.workspaceReferences).toBe(false);
+      const started = await h.provider.call(
+        "start",
+        { ask: "Write the homepage", bot: "bot-a", owner: ALICE, plugins: ["events", "who"] },
+        { asker: ALICE, to: CITY },
+      );
+      const jobId = String((started as { job: string }).job);
+      await h.runner.drain();
+      expect(h.store.getJob(jobId)?.state).toBe("done");
+
+      mode = "read";
+      await h.provider.call("say", { job: jobId, text: "Check homepage" }, { asker: ALICE, to: CITY });
+      await h.runner.drain();
+      expect(h.store.getJob(jobId)?.state).toBe("done");
+      expect(h.store.getJob(jobId)?.text).toContain("<h1>Hi</h1>");
+
+      mode = "ask";
+      await h.provider.call("say", { job: jobId, text: "Request Garden permission" }, { asker: ALICE, to: CITY });
+      await h.runner.drain();
+      const parked = h.store.getJob(jobId);
+      expect(parked?.state).toBe("waiting_approval");
+      expect(parked?.pending?.tool).toBe("ask_owner");
+      expect(parked?.error).toBeUndefined();
+    } finally {
+      await h.cleanup();
+    }
+  }, 45_000);
 });

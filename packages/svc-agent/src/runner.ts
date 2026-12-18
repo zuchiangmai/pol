@@ -3373,13 +3373,16 @@ export class AgentRunner {
     const sandbox = used ? this.getSandbox() : undefined;
     const previous = this.store.selectedWorkspace(job.id) ?? job.checkpoints.at(-1)?.seq;
     const inherited = previous === undefined ? null : this.store.workspaceVersion(job.id, previous);
+    const canReference = this.store.workspaceReferences;
     const deferredForPeer =
+      canReference &&
       managedComputer &&
       used &&
       comp.botId !== undefined &&
       this.store.hasOtherLiveComputerLeases(comp.computerKey, comp.botId, this.now());
     const sharedDirty = managedComputer && this.dirtySharedComputers.has(comp.computerKey);
     const skipCleanExport =
+      canReference &&
       !deferredForPeer &&
       !sharedDirty &&
       used &&
@@ -3428,13 +3431,15 @@ export class AgentRunner {
     const record = this.checkpoints.save(this.city, job.owner, job.id, label, payloadBytes, at);
     const workspaceSeq = workspaceArchive
       ? record.seq
-      : deferredForPeer
-        ? (inherited ?? null)
-        : skipCleanExport
-          ? inherited
-          : used || turn?.unsavedFiles
-            ? undefined
-            : inherited;
+      : !canReference
+        ? undefined
+        : deferredForPeer
+          ? (inherited ?? null)
+          : skipCleanExport
+            ? inherited
+            : used || turn?.unsavedFiles
+              ? undefined
+              : inherited;
     const fileVersion = workspaceArchive ? record : job.checkpoints.find((item) => item.seq === workspaceSeq);
 
     let entryId: number | undefined;
@@ -5130,7 +5135,7 @@ export class AgentRunner {
           plan: job.plan,
           deliverables: job.deliverables,
           workspaceArchive: Boolean(branchArchive),
-          ...(!branchArchive ? { workspaceSeq: null } : {}),
+          ...(!branchArchive ? (this.store.workspaceReferences ? { workspaceSeq: null } : { workspaceUnavailable: true }) : {}),
         });
         this.store.selectWorkspace(job.id, seed.seq);
         this.store.updateJob(job.id, { checkpoints: [seed], updatedAt: createdAt });

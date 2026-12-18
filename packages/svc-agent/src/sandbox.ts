@@ -952,6 +952,28 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return vmName;
   };
 
+  const runSshVmChecked = async (vmName: string, token: string, inner: string, signal: AbortSignal, label: string): Promise<string> => {
+    for (let attempt = 0; ; attempt++) {
+      const res = await postExec(buildExeSshCommand(vmName, inner), token, signal);
+      if (res.status < 400 && res.exitCode === 0) return res.stdout;
+      if (attempt === 0 && (res.status === 502 || res.status === 504) && !signal.aborted) {
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            signal.removeEventListener("abort", onAbort);
+            resolve();
+          }, 200);
+          const onAbort = () => {
+            clearTimeout(timer);
+            reject(signal.reason ?? new Error("aborted"));
+          };
+          signal.addEventListener("abort", onAbort, { once: true });
+        });
+        continue;
+      }
+      throw startFailure(label, res);
+    }
+  };
+
   const ensureResumed = async (entry: SessionEntry, token: string, signal: AbortSignal): Promise<void> => {
     if (!entry.paused) return;
     const res = await postExec(`resume ${entry.vmName}`, token, signal);
@@ -983,10 +1005,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           tok = cfg.token;
           const createdAt = Date.now();
           vmName = await createVm(cfg, warmSignal.signal);
-          const initRes = await postExec(buildExeSshCommand(vmName, ENSURE_WORKSPACE_SH), cfg.token, warmSignal.signal);
-          if (initRes.status >= 400 || initRes.exitCode !== 0) {
-            throw startFailure("workspace", initRes);
-          }
+          await runSshVmChecked(vmName, cfg.token, ENSURE_WORKSPACE_SH, warmSignal.signal, "workspace");
           if (disposed || warmSignal.signal.aborted) {
             await removeVm(vmName, cfg.token);
             return;
@@ -1159,10 +1178,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         slotReserved = true;
         const createdAt = Date.now();
         vmName = await createVm(cfg, bootSignal.signal);
-        const initRes = await postExec(buildExeSshCommand(vmName, ENSURE_WORKSPACE_SH), cfg.token, bootSignal.signal);
-        if (initRes.status >= 400 || initRes.exitCode !== 0) {
-          throw startFailure("workspace", initRes);
-        }
+        await runSshVmChecked(vmName, cfg.token, ENSURE_WORKSPACE_SH, bootSignal.signal, "workspace");
         const entry: SessionEntry = {
           sessionId,
           vmName,
@@ -1206,13 +1222,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return bootTask;
   };
 
-  const runSshChecked = async (entry: SessionEntry, token: string, inner: string, signal: AbortSignal, label: string): Promise<string> => {
-    const res = await postExec(buildExeSshCommand(entry.vmName, inner), token, signal);
-    if (res.status >= 400 || res.exitCode !== 0) {
-      throw startFailure(label, res);
-    }
-    return res.stdout;
-  };
+  const runSshChecked = async (entry: SessionEntry, token: string, inner: string, signal: AbortSignal, label: string): Promise<string> =>
+    runSshVmChecked(entry.vmName, token, inner, signal, label);
 
   const runSshWithGatewayRetry = async (
     entry: SessionEntry,
@@ -1220,27 +1231,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     inner: string,
     signal: AbortSignal,
     label: string,
-  ): Promise<string> => {
-    for (let attempt = 0; ; attempt++) {
-      const res = await postExec(buildExeSshCommand(entry.vmName, inner), token, signal);
-      if (res.status < 400 && res.exitCode === 0) return res.stdout;
-      if (attempt === 0 && (res.status === 502 || res.status === 504) && !signal.aborted) {
-        await new Promise<void>((resolve, reject) => {
-          const timer = setTimeout(() => {
-            signal.removeEventListener("abort", onAbort);
-            resolve();
-          }, 200);
-          const onAbort = () => {
-            clearTimeout(timer);
-            reject(signal.reason ?? new Error("aborted"));
-          };
-          signal.addEventListener("abort", onAbort, { once: true });
-        });
-        continue;
-      }
-      throw startFailure(label, res);
-    }
-  };
+  ): Promise<string> => runSshVmChecked(entry.vmName, token, inner, signal, label);
 
   function verifyBytes(path: string, bytes: Uint8Array) {
     const expected = createHash("sha256").update(bytes).digest("hex");
