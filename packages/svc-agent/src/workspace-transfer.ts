@@ -58,6 +58,17 @@ export interface SandboxTransferEndpoint {
   readonly url: string;
   readonly token: string;
   readonly expectedSha256?: string;
+  readonly targetSubdir?: string;
+}
+
+function sanitizeTransferSubdir(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.includes("..") || !/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(trimmed)) {
+    throw new Error(`invalid transfer targetSubdir: ${raw}`);
+  }
+  return trimmed;
 }
 
 export function sha256HexOf(bytes: Uint8Array): string {
@@ -527,6 +538,69 @@ export function extractArchiveCidRefs(archiveBytes: Uint8Array): Set<string> {
   return cids;
 }
 
+export function scopeBotWorkspaceArchive(archiveBytes: Uint8Array, botSubdir: string): Uint8Array {
+  const cleanBotSubdir = sanitizeTransferSubdir(botSubdir);
+  if (!cleanBotSubdir) return archiveBytes;
+  const entries = parseWorkspaceTar(zstdDecompressSync(archiveBytes));
+  const manifestEntry = entries.find((e) => e.relPath === CID_MANIFEST_REL_PATH && e.typeflag === "0");
+  const cidItems = manifestEntry ? parseCidManifestJson(Buffer.from(manifestEntry.data).toString("utf8")) : [];
+  const isTeamArchive =
+    entries.some(
+      (e) =>
+        e.relPath !== CID_MANIFEST_REL_PATH &&
+        (e.relPath === "bots" || e.relPath.startsWith("bots/") || e.relPath === "shared" || e.relPath.startsWith("shared/")),
+    ) || cidItems.some((item) => item.path.startsWith("bots/") || item.path.startsWith("shared/"));
+  if (!isTeamArchive) return archiveBytes;
+
+  const prefix = `${cleanBotSubdir}/`;
+  const chunks: Buffer[] = [];
+  const emittedDirs = new Set<string>();
+  const nowSec = Math.floor(Date.now() / 1000);
+  const ensureParents = (relPath: string): void => {
+    const parts = relPath.split("/");
+    for (let i = 1; i < parts.length; i++) {
+      const parent = parts.slice(0, i).join("/");
+      if (!emittedDirs.has(parent)) {
+        emittedDirs.add(parent);
+        appendTarEntry(chunks, `./${parent}/`, 0o755, nowSec, "5");
+      }
+    }
+  };
+  for (const entry of entries) {
+    if (entry.relPath === CID_MANIFEST_REL_PATH || !entry.relPath.startsWith(prefix)) continue;
+    const subRel = entry.relPath.slice(prefix.length).replace(/\/+$/, "");
+    if (!subRel) continue;
+    ensureParents(subRel);
+    if (entry.typeflag === "5") {
+      if (!emittedDirs.has(subRel)) {
+        emittedDirs.add(subRel);
+        appendTarEntry(chunks, `./${subRel}/`, entry.mode || 0o755, nowSec, "5");
+      }
+    } else if (entry.typeflag === "2") {
+      appendTarEntry(chunks, `./${subRel}`, entry.mode || 0o777, nowSec, "2", undefined, entry.linkname);
+    } else if (entry.typeflag === "0") {
+      appendTarEntry(chunks, `./${subRel}`, entry.mode || 0o644, nowSec, "0", Buffer.from(entry.data));
+    }
+  }
+  const scopedCids = cidItems
+    .filter((item) => item.path.startsWith(prefix))
+    .map((item) => ({ ...item, path: item.path.slice(prefix.length) }))
+    .filter((item) => item.path.length > 0);
+  if (scopedCids.length > 0) {
+    ensureParents(CID_MANIFEST_REL_PATH);
+    appendTarEntry(
+      chunks,
+      `./${CID_MANIFEST_REL_PATH}`,
+      0o600,
+      nowSec,
+      "0",
+      Buffer.from(JSON.stringify({ v: 1, files: scopedCids }), "utf8"),
+    );
+  }
+  chunks.push(Buffer.alloc(1024, 0));
+  return new Uint8Array(zstdCompressSync(Buffer.concat(chunks)));
+}
+
 export async function executeWorkspacePull(
   workspaceDir: string,
   tmpParentDir: string,
@@ -581,12 +655,17 @@ export async function executeWorkspacePull(
       }
     }
 
-    mkdirSync(workspaceDir, { recursive: true });
-    for (const old of readdirSync(workspaceDir)) {
-      rmSync(join(workspaceDir, old), { recursive: true, force: true });
+    const cleanSubdir = sanitizeTransferSubdir(endpoint.targetSubdir);
+    if (cleanSubdir) {
+      assertNoSymlinkAncestors(workspaceDir, `${cleanSubdir}/_`);
+    }
+    const targetWorkspaceDir = cleanSubdir ? join(workspaceDir, ...cleanSubdir.split("/")) : workspaceDir;
+    mkdirSync(targetWorkspaceDir, { recursive: true });
+    for (const old of readdirSync(targetWorkspaceDir)) {
+      rmSync(join(targetWorkspaceDir, old), { recursive: true, force: true });
     }
     for (const next of readdirSync(stageDir)) {
-      renameSync(join(stageDir, next), join(workspaceDir, next));
+      renameSync(join(stageDir, next), join(targetWorkspaceDir, next));
     }
   } finally {
     rmSync(stageDir, { recursive: true, force: true });
@@ -1020,22 +1099,33 @@ function shellSingleQuote(value: string): string {
   return `'${value.replace(/'/g, `'"'"'`)}'`;
 }
 
-const POL_XFER_CMD_PREFIX = "POL_XFER_WS=/workspace POL_XFER_TMP=/tmp POL_XFER_JSON=";
-
 export function buildVmTransferCommand(endpoint: SandboxTransferEndpoint): string {
+  const cleanSubdir = sanitizeTransferSubdir(endpoint.targetSubdir);
+  const wsEnv = cleanSubdir ? `POL_XFER_WS=/workspace/${cleanSubdir}` : "POL_XFER_WS=/workspace";
   const json = JSON.stringify(endpoint);
   const scriptB64 = Buffer.from(VM_TRANSFER_SCRIPT, "utf8").toString("base64");
-  return `${POL_XFER_CMD_PREFIX}${shellSingleQuote(json)} node --input-type=module -e "$(printf %s ${shellSingleQuote(scriptB64)} | base64 -d)"`;
+  return `${wsEnv} POL_XFER_TMP=/tmp POL_XFER_JSON=${shellSingleQuote(json)} node --input-type=module -e "$(printf %s ${shellSingleQuote(scriptB64)} | base64 -d)"`;
 }
 
 export function parseVmTransferCommand(raw: string): SandboxTransferEndpoint | undefined {
   let trimmed = raw.trim();
-  const ensureIdx = trimmed.indexOf(POL_XFER_CMD_PREFIX);
+  const ensureIdx = trimmed.indexOf("POL_XFER_WS=/workspace");
   if (ensureIdx > 0 && trimmed.slice(0, ensureIdx).trimEnd().endsWith("&&")) {
     trimmed = trimmed.slice(ensureIdx);
   }
-  if (!trimmed.startsWith(`${POL_XFER_CMD_PREFIX}'`)) return undefined;
-  let pos = POL_XFER_CMD_PREFIX.length + 1;
+  const prefixMatch = /^POL_XFER_WS=\/workspace(?:\/([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*))? POL_XFER_TMP=\/tmp POL_XFER_JSON='/.exec(
+    trimmed,
+  );
+  if (!prefixMatch) return undefined;
+  let envSubdir: string | undefined;
+  if (prefixMatch[1]) {
+    try {
+      envSubdir = sanitizeTransferSubdir(prefixMatch[1]);
+    } catch {
+      return undefined;
+    }
+  }
+  let pos = prefixMatch[0].length;
   let out = "";
   while (pos < trimmed.length) {
     const ch = trimmed[pos];
@@ -1059,12 +1149,15 @@ export function parseVmTransferCommand(raw: string): SandboxTransferEndpoint | u
     const url = typeof parsed.url === "string" ? parsed.url : undefined;
     const token = typeof parsed.token === "string" ? parsed.token : undefined;
     const expectedSha256 = typeof parsed.expectedSha256 === "string" ? parsed.expectedSha256 : undefined;
+    const jsonSubdir = typeof parsed.targetSubdir === "string" ? sanitizeTransferSubdir(parsed.targetSubdir) : undefined;
+    const targetSubdir = envSubdir ?? jsonSubdir;
     if (!mode || !url || !token) return undefined;
     return {
       mode,
       url,
       token,
       ...(expectedSha256 ? { expectedSha256 } : {}),
+      ...(targetSubdir ? { targetSubdir } : {}),
     };
   } catch {
     return undefined;

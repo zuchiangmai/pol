@@ -12,6 +12,7 @@ import type { ExeDevSandboxOptions, SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath, dedicatedComputerKey, teamComputerKey } from "../src/store.ts";
 import { createPiVm, packTarDirectory } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
+import { executeWorkspacePush, WorkspaceTransferServer } from "../src/workspace-transfer.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -93,6 +94,7 @@ function createTeamHarness(
     config: cfg,
     city: CITY,
     store,
+    storage,
     checkpoints,
     tools,
     keys,
@@ -522,6 +524,283 @@ describe("Team Computer shared VM runtime", () => {
       expect(h.store.getJob((busyRes as { job: string }).job)?.state).toBe("failed");
     } finally {
       await h.cleanup();
+    }
+  }, 45_000);
+
+  it("seeds legacy bot workspaces across 0-byte reference checkpoints and hydrates CID-externalized large files via HTTP pull", async () => {
+    const dir = makeTempDir("pol-team-cid-seed-");
+    let step = 0;
+    const h = createTeamHarness(dir, async (req) => {
+      step += 1;
+      if (step === 1) {
+        return {
+          text: "",
+          model: "pol-main",
+          tokens: 15,
+          cut: false,
+          calls: [
+            {
+              id: "c_cid_ls",
+              type: "function",
+              function: { name: "read", arguments: JSON.stringify({ path: "small.txt" }) },
+            },
+          ],
+        };
+      }
+      return { text: collectToolOutputs(req) || "done", model: "pol-main", tokens: 10, cut: false };
+    });
+
+    try {
+      const legacySrc = makeTempDir("pol-legacy-cid-src-");
+      const largeBytes = Buffer.alloc(70 * 1024);
+      for (let i = 0; i < largeBytes.length; i++) largeBytes[i] = (i * 31 + 7) & 0xff;
+      writeFileSync(join(legacySrc, "small.txt"), "hello legacy cid", "utf8");
+      writeFileSync(join(legacySrc, "large.bin"), largeBytes);
+
+      const xferServer = new WorkspaceTransferServer({ storage: h.storage });
+      const pushTicket = xferServer.issueWorkspacePush({
+        jobId: "legacy-ref-job",
+        asker: ALICE,
+        owner: ALICE,
+        gateUrl: "https://gate.test/.well-known/pol-agent-gate",
+      });
+      await executeWorkspacePush(legacySrc, pushTicket, (input, init) => xferServer.handle(new Request(String(input), init)));
+      const legacyArchive = pushTicket.takeArchive();
+      expect(legacyArchive?.byteLength).toBeGreaterThan(0);
+
+      const ckpt1 = h.checkpoints.save(CITY, ALICE, "legacy-ref-job", "Initial save", legacyArchive!, 5_000);
+      h.store.saveCheckpointState("legacy-ref-job", ckpt1.seq, {
+        plan: [],
+        deliverables: [],
+        workspaceArchive: true,
+      });
+      const ckpt2 = h.checkpoints.save(CITY, ALICE, "legacy-ref-job", "Chat-only turn", new Uint8Array(), 6_000);
+      h.store.saveCheckpointState("legacy-ref-job", ckpt2.seq, {
+        plan: [],
+        deliverables: [],
+        workspaceArchive: false,
+        workspaceSeq: ckpt1.seq,
+      });
+      h.store.upsertBotHead({
+        city: CITY,
+        owner: ALICE,
+        bot: "bot-cid-legacy",
+        homeJobId: "legacy-ref-job",
+        latestCkptJobId: "legacy-ref-job",
+        latestCkptSeq: ckpt2.seq,
+        latestCkptBytes: ckpt1.bytes,
+        updatedAt: 6_000,
+      });
+
+      const started = await h.provider.call(
+        "start",
+        { ask: "Read small.txt", bot: "bot-cid-legacy", owner: ALICE },
+        { asker: ALICE, to: CITY },
+      );
+      await h.runner.drain();
+      const job = h.store.getJob(String((started as { job: string }).job));
+      expect(job?.state).toBe("done");
+      expect(job?.text).toContain("hello legacy cid");
+
+      const sharedVm = h.sandbox.vmNameOf?.(teamComputerKey(ALICE));
+      const sharedWs = h.vm.vmDirs.get(sharedVm!)?.workspace;
+      expect(sharedWs).toBeTruthy();
+      expect(readFileSync(join(sharedWs!, "bots", "bot-cid-legacy", "small.txt"), "utf8")).toBe("hello legacy cid");
+      expect(readFileSync(join(sharedWs!, "bots", "bot-cid-legacy", "large.bin"))).toEqual(largeBytes);
+      expect(existsSync(join(sharedWs!, "bots", "bot-cid-legacy", ".pol", "cid-files.json"))).toBe(false);
+    } finally {
+      await h.cleanup();
+    }
+  }, 45_000);
+
+  it("restores and branches Team Bot checkpoints without double-nesting or clobbering peer bots across restarts", async () => {
+    const dir = makeTempDir("pol-team-restore-branch-");
+    let jobA = "";
+
+    const h1 = createTeamHarness(dir, async (req) => {
+      const bot = activeBotPrompt(req);
+      const last = req.messages.at(-1);
+      if (last?.role === "tool") {
+        return { text: collectToolOutputs(req) || "done", model: "pol-main", tokens: 10, cut: false };
+      }
+      const ask = typeof last?.content === "string" ? last.content : "";
+      if (bot === "bot-a" && ask.includes("Write v1")) {
+        return {
+          text: "",
+          model: "pol-main",
+          tokens: 15,
+          cut: false,
+          calls: [
+            {
+              id: "c_a_v1",
+              type: "function",
+              function: { name: "write", arguments: JSON.stringify({ path: "draft.txt", content: "v1" }) },
+            },
+          ],
+        };
+      }
+      if (bot === "bot-b" && ask.includes("Write peer")) {
+        return {
+          text: "",
+          model: "pol-main",
+          tokens: 15,
+          cut: false,
+          calls: [
+            {
+              id: "c_b_peer",
+              type: "function",
+              function: { name: "write", arguments: JSON.stringify({ path: "peer.txt", content: "keep-peer" }) },
+            },
+          ],
+        };
+      }
+      if (bot === "bot-a" && ask.includes("Write v2")) {
+        return {
+          text: "",
+          model: "pol-main",
+          tokens: 15,
+          cut: false,
+          calls: [
+            {
+              id: "c_a_v2",
+              type: "function",
+              function: { name: "write", arguments: JSON.stringify({ path: "draft.txt", content: "v2" }) },
+            },
+            {
+              id: "c_a_extra",
+              type: "function",
+              function: { name: "write", arguments: JSON.stringify({ path: "only-v2.txt", content: "remove-me" }) },
+            },
+          ],
+        };
+      }
+      if (bot === "bot-c" && ask.includes("Init bot-c")) {
+        return {
+          text: "",
+          model: "pol-main",
+          tokens: 15,
+          cut: false,
+          calls: [
+            {
+              id: "c_c_init",
+              type: "function",
+              function: { name: "write", arguments: JSON.stringify({ path: "old-c.txt", content: "old-c" }) },
+            },
+          ],
+        };
+      }
+      return { text: "ok", model: "pol-main", tokens: 10, cut: false };
+    });
+
+    try {
+      const startA = await h1.provider.call(
+        "start",
+        { ask: "Write v1", bot: "bot-a", owner: ALICE, continueBot: true },
+        { asker: ALICE, to: CITY },
+      );
+      jobA = String((startA as { job: string }).job);
+      await h1.runner.drain();
+
+      await h1.provider.call("start", { ask: "Write peer", bot: "bot-b", owner: ALICE, continueBot: true }, { asker: ALICE, to: CITY });
+      await h1.runner.drain();
+
+      await h1.provider.call("start", { ask: "Init bot-c", bot: "bot-c", owner: ALICE, continueBot: true }, { asker: ALICE, to: CITY });
+      await h1.runner.drain();
+
+      await h1.provider.call("say", { job: jobA, text: "Write v2" }, { asker: ALICE, to: CITY });
+      await h1.runner.drain();
+
+      const restored = await h1.provider.call("restore", { job: jobA, seq: 1 }, { asker: ALICE, to: CITY });
+      expect((restored as { restoredSeq: number }).restoredSeq).toBe(1);
+    } finally {
+      await h1.cleanup();
+    }
+
+    const h2 = createTeamHarness(
+      dir,
+      async (req) => {
+        const last = req.messages.at(-1);
+        if (last?.role === "tool") {
+          return { text: collectToolOutputs(req) || "done", model: "pol-main", tokens: 10, cut: false };
+        }
+        const ask = typeof last?.content === "string" ? last.content : "";
+        if (ask.includes("Write v3")) {
+          return {
+            text: "",
+            model: "pol-main",
+            tokens: 15,
+            cut: false,
+            calls: [
+              {
+                id: "c_a_v3",
+                type: "function",
+                function: { name: "write", arguments: JSON.stringify({ path: "draft.txt", content: "v3" }) },
+              },
+            ],
+          };
+        }
+        return {
+          text: "",
+          model: "pol-main",
+          tokens: 15,
+          cut: false,
+          calls: [
+            {
+              id: `c_read_${req.messages.length}`,
+              type: "function",
+              function: { name: "read", arguments: JSON.stringify({ path: "draft.txt" }) },
+            },
+          ],
+        };
+      },
+      { existingStore: true },
+    );
+
+    try {
+      await h2.provider.call("say", { job: jobA, text: "Read restored draft" }, { asker: ALICE, to: CITY });
+      await h2.runner.drain();
+      expect(h2.store.getJob(jobA)?.state).toBe("done");
+      expect(h2.store.getJob(jobA)?.text).toContain("v1");
+
+      const vmName = h2.sandbox.vmNameOf?.(teamComputerKey(ALICE));
+      const ws = h2.vm.vmDirs.get(vmName!)?.workspace;
+      expect(ws).toBeTruthy();
+      expect(readFileSync(join(ws!, "bots", "bot-a", "draft.txt"), "utf8")).toBe("v1");
+      expect(existsSync(join(ws!, "bots", "bot-a", "only-v2.txt"))).toBe(false);
+      expect(existsSync(join(ws!, "bots", "bot-a", "bots"))).toBe(false);
+      expect(readFileSync(join(ws!, "bots", "bot-b", "peer.txt"), "utf8")).toBe("keep-peer");
+
+      await h2.provider.call("say", { job: jobA, text: "Write v3" }, { asker: ALICE, to: CITY });
+      await h2.runner.drain();
+      expect(readFileSync(join(ws!, "bots", "bot-a", "draft.txt"), "utf8")).toBe("v3");
+
+      const branchSame = await h2.provider.call(
+        "start",
+        { ask: "Check branched v1", bot: "bot-a", owner: ALICE, fromJob: jobA, fromCheckpoint: 1 },
+        { asker: ALICE, to: CITY },
+      );
+      await h2.runner.drain();
+      const branchSameJob = h2.store.getJob(String((branchSame as { job: string }).job));
+      expect(branchSameJob?.state).toBe("done");
+      expect(branchSameJob?.text).toContain("v1");
+      expect(readFileSync(join(ws!, "bots", "bot-a", "draft.txt"), "utf8")).toBe("v1");
+      expect(existsSync(join(ws!, "bots", "bot-a", "bots"))).toBe(false);
+
+      const branchCross = await h2.provider.call(
+        "start",
+        { ask: "Check cross-bot branch", bot: "bot-c", owner: ALICE, fromJob: jobA, fromCheckpoint: 1 },
+        { asker: ALICE, to: CITY },
+      );
+      await h2.runner.drain();
+      const branchCrossJob = h2.store.getJob(String((branchCross as { job: string }).job));
+      expect(branchCrossJob?.state).toBe("done");
+      expect(branchCrossJob?.text).toContain("v1");
+      expect(readFileSync(join(ws!, "bots", "bot-c", "draft.txt"), "utf8")).toBe("v1");
+      expect(existsSync(join(ws!, "bots", "bot-c", "old-c.txt"))).toBe(false);
+      expect(existsSync(join(ws!, "bots", "bot-c", "bots"))).toBe(false);
+      expect(readFileSync(join(ws!, "bots", "bot-b", "peer.txt"), "utf8")).toBe("keep-peer");
+    } finally {
+      await h2.cleanup();
     }
   }, 45_000);
 });

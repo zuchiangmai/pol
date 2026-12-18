@@ -653,6 +653,13 @@ const SCHEMA = `
     from_bot   text not null,
     updated_at integer not null
   ) strict;
+
+  create table if not exists agent_pending_bot_restores (
+    job_id     text primary key,
+    seq        integer not null,
+    source_bot text,
+    updated_at integer not null
+  ) strict;
 `;
 
 const MIGRATION_COLUMNS = [
@@ -2877,9 +2884,27 @@ export class AgentStore {
     if (!this.db.isOpen) return undefined;
     const excluded = new Set(excludeJobIds);
     const cleanBot = bot.trim().toLowerCase();
+    const resolveArchiveSeq = (jobId: string, candidates: readonly number[]): number | undefined => {
+      for (const seq of candidates) {
+        if (!Number.isSafeInteger(seq) || seq <= 0) continue;
+        const ref = this.workspaceVersion(jobId, seq);
+        if (typeof ref === "number" && ref > 0 && this.getCheckpointState(jobId, ref)?.workspaceArchive !== false) {
+          return ref;
+        }
+      }
+      return undefined;
+    };
     const head = this.getBotHead(city, owner, cleanBot);
-    if (head?.latestCkptJobId && head.latestCkptSeq && !excluded.has(head.latestCkptJobId) && !head.latestCkptJobId.startsWith("team:")) {
-      return { jobId: head.latestCkptJobId, seq: head.latestCkptSeq };
+    if (head?.latestCkptJobId && !excluded.has(head.latestCkptJobId) && !head.latestCkptJobId.startsWith("team:")) {
+      const headJob = this.getOwnedJob(city, owner, head.latestCkptJobId);
+      const headSeqs = [
+        ...(head.latestCkptSeq ? [head.latestCkptSeq] : []),
+        ...(headJob ? [...headJob.checkpoints].map((c) => c.seq).reverse() : []),
+      ];
+      const resolvedHeadSeq = resolveArchiveSeq(head.latestCkptJobId, headSeqs);
+      if (resolvedHeadSeq !== undefined) {
+        return { jobId: head.latestCkptJobId, seq: resolvedHeadSeq };
+      }
     }
     const rows = this.db
       .prepare(
@@ -2892,9 +2917,11 @@ export class AgentStore {
     for (const row of rows) {
       const id = typeof row.id === "string" ? row.id : "";
       if (!id || excluded.has(id) || id.startsWith("team:")) continue;
-      const ckpts = parseCheckpoints(typeof row.checkpoints_json === "string" ? row.checkpoints_json : null);
-      const last = ckpts.at(-1);
-      if (last && last.seq > 0) return { jobId: id, seq: last.seq };
+      const ckpts = parseCheckpoints(typeof row.checkpoints_json === "string" ? row.checkpoints_json : null)
+        .map((c) => c.seq)
+        .reverse();
+      const resolved = resolveArchiveSeq(id, ckpts);
+      if (resolved !== undefined) return { jobId: id, seq: resolved };
     }
     return undefined;
   }
@@ -3033,6 +3060,37 @@ export class AgentStore {
   clearPendingTeamCopy(jobId: string): void {
     if (!this.db.isOpen) return;
     this.db.prepare("delete from agent_pending_team_copies where job_id = ?").run(jobId);
+  }
+
+  setPendingBotRestore(jobId: string, seq: number, sourceBot?: string | null, now = Date.now()): void {
+    if (!Number.isSafeInteger(seq) || seq <= 0) return;
+    const cleanBot = typeof sourceBot === "string" && sourceBot.trim() ? sourceBot.trim().toLowerCase() : null;
+    this.db
+      .prepare(
+        `insert into agent_pending_bot_restores (job_id, seq, source_bot, updated_at)
+         values (?, ?, ?, ?)
+         on conflict(job_id) do update set
+           seq = excluded.seq,
+           source_bot = excluded.source_bot,
+           updated_at = excluded.updated_at`,
+      )
+      .run(jobId, seq, cleanBot, now);
+  }
+
+  getPendingBotRestore(jobId: string): { readonly seq: number; readonly sourceBot?: string } | undefined {
+    if (!this.db.isOpen) return undefined;
+    const row = this.db.prepare("select seq, source_bot from agent_pending_bot_restores where job_id = ? limit 1").get(jobId) as
+      | { readonly seq?: unknown; readonly source_bot?: unknown }
+      | undefined;
+    const seq = Number(row?.seq);
+    if (!Number.isSafeInteger(seq) || seq <= 0) return undefined;
+    const sourceBot = typeof row?.source_bot === "string" && row.source_bot ? row.source_bot : undefined;
+    return { seq, ...(sourceBot ? { sourceBot } : {}) };
+  }
+
+  clearPendingBotRestore(jobId: string): void {
+    if (!this.db.isOpen) return;
+    this.db.prepare("delete from agent_pending_bot_restores where job_id = ?").run(jobId);
   }
 
   close(): void {
