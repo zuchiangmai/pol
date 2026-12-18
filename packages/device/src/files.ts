@@ -45,6 +45,13 @@ const MAX_RECHECK_MS = 6 * 3_600_000;
 const UPLOAD_LEASE_MARGIN_MS = 30_000;
 const LARGE_BLOB_PROBE_BYTES = 64 * 1024;
 const MAX_CONCURRENT_FETCHES = 6;
+const MAX_CONCURRENT_DATA_FETCHES = 4;
+const MAX_CONCURRENT_MEDIA_FETCHES = 2;
+
+type FetchTier = 0 | 1 | 2;
+const FETCH_TIER_MEDIA: FetchTier = 0;
+const FETCH_TIER_DATA: FetchTier = 1;
+const FETCH_TIER_VISUAL: FetchTier = 2;
 
 export interface FileSource {
   readonly url: string;
@@ -132,6 +139,8 @@ interface FetchTask {
   readonly parsed: Cid;
   readonly controller: AbortController;
   started: boolean;
+  tier: FetchTier;
+  startedTier?: FetchTier;
   order: number;
   readonly waiters: Set<FetchWaiter>;
 }
@@ -173,7 +182,13 @@ export class FileService extends Service implements AppFacing, AppFiles {
     fetching: new Map<string, FetchTask>(),
     fetchQueue: [] as FetchTask[],
     activeFetches: 0,
+    activeDataFetches: 0,
+    activeMediaFetches: 0,
     fetchSeq: 0,
+    writing: new Map<string, Uint8Array>(),
+    writingTasks: new Map<string, Promise<void>>(),
+    writeChain: Promise.resolve(),
+    writeIdle: true,
     shown: new Map<string, Shown>(),
     watchers: new Set<(cid: string) => void>(),
     links: new Map<string, Context["link"]>(),
@@ -225,8 +240,15 @@ export class FileService extends Service implements AppFacing, AppFiles {
         unwatch();
         for (const shown of this.m.shown.values()) URL.revokeObjectURL(shown.url);
         this.m.shown.clear();
-        if (this.db.closeAsync) return this.db.closeAsync();
-        this.db.close();
+        const closeDb = () => {
+          if (this.db.closeAsync) return this.db.closeAsync();
+          this.db.close();
+          return undefined;
+        };
+        if (!this.m.writeIdle) {
+          return this.m.writeChain.catch(() => undefined).then(() => closeDb());
+        }
+        return closeDb();
       };
     }, "files");
   }
@@ -294,6 +316,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     const ref = blobRef(copy, type);
     const cid = ref.ref.toString();
     await this.ensureOpen();
+    await this.m.writingTasks.get(cid);
     const existing = this.m.files.get(cid);
     const activeOrigin = this.activeLink().origin;
     if (!existing) {
@@ -324,7 +347,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
    * them, or the host cannot be reached now.
    */
   async read(cid: string): Promise<Uint8Array | undefined> {
-    return this.readBytes(cid);
+    return this.readBytes(cid, undefined, FETCH_TIER_DATA);
   }
 
   /** How a file stands; see FileState. */
@@ -360,7 +383,8 @@ export class FileService extends Service implements AppFacing, AppFiles {
   async show(cid: string, type = "application/octet-stream", options?: { readonly signal?: AbortSignal }): Promise<FileSource | undefined> {
     const signal = options?.signal;
     if (signal?.aborted) return undefined;
-    const bytes = await this.readBytes(cid, signal);
+    const tier = /^(?:video|audio)\//i.test(type.trim()) ? FETCH_TIER_MEDIA : FETCH_TIER_VISUAL;
+    const bytes = await this.readBytes(cid, signal, tier);
     if (!bytes || this.m.stopped || signal?.aborted) return undefined;
     const key = `${rawCid(cid)?.toString() ?? cid}\u0000${type}`;
     let shown = this.m.shown.get(key);
@@ -419,6 +443,8 @@ export class FileService extends Service implements AppFacing, AppFiles {
     await this.ensureOpen();
     const id = parsed.toString();
     if (!this.m.files.has(id)) return undefined;
+    const staged = this.m.writing.get(id);
+    if (staged) return staged.slice();
     return (await this.db.bytes(id))?.slice();
   }
 
@@ -433,6 +459,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     const id = parsed.toString();
     const mime = typeof type === "string" && MEDIA_TYPE.test(type) ? type : "application/octet-stream";
     await this.ensureOpen();
+    await this.m.writingTasks.get(id);
     const existing = this.m.files.get(id);
     if (existing) {
       if (queue && existing.delivery !== "pending") {
@@ -837,7 +864,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     }
   }
 
-  private async readBytes(cid: string, signal?: AbortSignal): Promise<Uint8Array | undefined> {
+  private async readBytes(cid: string, signal?: AbortSignal, tier: FetchTier = FETCH_TIER_DATA): Promise<Uint8Array | undefined> {
     const parsed = rawCid(cid);
     if (!parsed) throw new FileError("bad", `${JSON.stringify(cid)} is not the CID of a file`, "Invalid file reference.");
     if (signal?.aborted || this.m.stopped) return undefined;
@@ -847,6 +874,11 @@ export class FileService extends Service implements AppFacing, AppFiles {
     }
     const id = parsed.toString();
     if (this.m.files.has(id)) {
+      const staged = this.m.writing.get(id);
+      if (staged) {
+        this.touch(id);
+        return staged.slice();
+      }
       const bytes = await this.db.bytes(id);
       if (signal?.aborted || this.m.stopped) return undefined;
       if (bytes) {
@@ -855,21 +887,23 @@ export class FileService extends Service implements AppFacing, AppFiles {
       }
     }
     if (signal?.aborted || this.m.stopped) return undefined;
-    return this.enqueueFetch(id, parsed, signal);
+    return this.enqueueFetch(id, parsed, signal, tier);
   }
 
-  private enqueueFetch(id: string, parsed: Cid, signal?: AbortSignal): Promise<Uint8Array | undefined> {
+  private enqueueFetch(id: string, parsed: Cid, signal: AbortSignal | undefined, tier: FetchTier): Promise<Uint8Array | undefined> {
     if (signal?.aborted || this.m.stopped) return Promise.resolve(undefined);
     let task = this.m.fetching.get(id);
     const order = ++this.m.fetchSeq;
     if (task) {
-      task.order = order;
+      if (tier > task.tier) task.tier = tier;
+      if (tier >= task.tier) task.order = order;
     } else {
       task = {
         id,
         parsed,
         controller: new AbortController(),
         started: false,
+        tier,
         order,
         waiters: new Set(),
       };
@@ -900,18 +934,35 @@ export class FileService extends Service implements AppFacing, AppFiles {
     });
   }
 
+  private canStartTier(tier: FetchTier): boolean {
+    if (tier === FETCH_TIER_VISUAL) return true;
+    if (tier === FETCH_TIER_DATA) return this.m.activeDataFetches < MAX_CONCURRENT_DATA_FETCHES;
+    return this.m.activeMediaFetches < MAX_CONCURRENT_MEDIA_FETCHES;
+  }
+
   private pumpFetches(): void {
     while (!this.m.stopped && this.m.activeFetches < MAX_CONCURRENT_FETCHES && this.m.fetchQueue.length > 0) {
-      let best = 0;
-      for (let idx = 1; idx < this.m.fetchQueue.length; idx += 1) {
+      let best = -1;
+      for (let idx = 0; idx < this.m.fetchQueue.length; idx += 1) {
         const candidate = this.m.fetchQueue[idx];
+        if (!candidate || candidate.waiters.size === 0 || !this.canStartTier(candidate.tier)) continue;
+        if (best < 0) {
+          best = idx;
+          continue;
+        }
         const current = this.m.fetchQueue[best];
-        if (candidate && current && candidate.order > current.order) best = idx;
+        if (current && (candidate.tier > current.tier || (candidate.tier === current.tier && candidate.order > current.order))) {
+          best = idx;
+        }
       }
+      if (best < 0) break;
       const [task] = this.m.fetchQueue.splice(best, 1);
       if (!task || task.waiters.size === 0) continue;
       task.started = true;
+      task.startedTier = task.tier;
       this.m.activeFetches += 1;
+      if (task.startedTier === FETCH_TIER_DATA) this.m.activeDataFetches += 1;
+      else if (task.startedTier === FETCH_TIER_MEDIA) this.m.activeMediaFetches += 1;
       void this.fetch(task.parsed, task.controller.signal).then(
         (bytes) => {
           this.finishFetch(task, bytes);
@@ -925,6 +976,8 @@ export class FileService extends Service implements AppFacing, AppFiles {
 
   private finishFetch(task: FetchTask, bytes: Uint8Array | undefined, err?: unknown, failed = false): void {
     this.m.activeFetches -= 1;
+    if (task.startedTier === FETCH_TIER_DATA) this.m.activeDataFetches -= 1;
+    else if (task.startedTier === FETCH_TIER_MEDIA) this.m.activeMediaFetches -= 1;
     if (this.m.fetching.get(task.id) === task) this.m.fetching.delete(task.id);
     const waiters = [...task.waiters];
     task.waiters.clear();
@@ -990,14 +1043,60 @@ export class FileService extends Service implements AppFacing, AppFiles {
           usedAt: deviceClockNow(this.home),
           ...(link.origin !== "" ? { sentOrigins: [link.origin] } : {}),
         };
-        await this.db.put(file, bytes);
+        const persisted = bytes.slice();
         this.m.files.set(id, file);
+        this.m.writing.set(id, persisted);
         this.changed(id);
-        await this.trim(id);
+        const evicted = this.evictCopiesInMemory(id);
+        this.persistCopyInBackground(file, persisted, evicted);
       }
       return bytes;
     }
     return undefined;
+  }
+
+  private evictCopiesInMemory(spare?: string): StoredFile[] {
+    const copies = [...this.m.files.values()].filter(isCopy);
+    let total = copies.reduce((sum, f) => sum + f.size, 0);
+    if (total <= this.cacheBytes) return [];
+    const shown = new Set([...this.m.shown.keys()].map((key) => key.split("\u0000")[0]));
+    copies.sort((a, b) => (a.usedAt ?? 0) - (b.usedAt ?? 0));
+    const evicted: StoredFile[] = [];
+    for (const file of copies) {
+      if (total <= this.cacheBytes) break;
+      if (file.cid === spare || shown.has(file.cid) || this.m.fetching.has(file.cid)) continue;
+      this.m.files.delete(file.cid);
+      this.m.writing.delete(file.cid);
+      total -= file.size;
+      evicted.push(file);
+      this.changed(file.cid);
+    }
+    return evicted;
+  }
+
+  private persistCopyInBackground(file: StoredFile, bytes: Uint8Array, evicted: readonly StoredFile[]): void {
+    const run = async (): Promise<void> => {
+      try {
+        const current = this.m.files.get(file.cid);
+        const writeOp = current && isCopy(current) ? this.db.put(current, bytes) : undefined;
+        const removeOps = evicted.map((victim) => this.db.remove(victim.cid));
+        if (writeOp) await writeOp;
+        if (removeOps.length > 0) await Promise.all(removeOps);
+      } catch (err) {
+        this.home.logger("files").warn(err);
+      } finally {
+        if (this.m.writing.get(file.cid) === bytes) this.m.writing.delete(file.cid);
+      }
+    };
+    const wasIdle = this.m.writeIdle;
+    this.m.writeIdle = false;
+    const op = wasIdle ? run() : this.m.writeChain.then(run);
+    this.m.writingTasks.set(file.cid, op);
+    const next = op.finally(() => {
+      if (this.m.writingTasks.get(file.cid) === op) this.m.writingTasks.delete(file.cid);
+      if (this.m.writeChain === next) this.m.writeIdle = true;
+    });
+    this.m.writeChain = next;
   }
 
   private async settle(
@@ -1027,6 +1126,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     this.m.later.delete(file.cid);
     this.m.unsavedRetries.delete(file.cid);
     this.m.files.set(file.cid, next);
+    await this.m.writingTasks.get(file.cid);
     await this.db.update(next);
     this.syncPendingHint();
     this.changed(file.cid);
@@ -1039,22 +1139,15 @@ export class FileService extends Service implements AppFacing, AppFiles {
     const kept = file.usedAt !== undefined && now - file.usedAt < TOUCH_MS;
     const next = { ...file, usedAt: now };
     this.m.files.set(cid, next);
-    if (!kept) void this.db.update(next).catch((err: unknown) => this.home.logger("files").warn(err));
+    if (!kept && !this.m.writing.has(cid)) {
+      void this.db.update(next).catch((err: unknown) => this.home.logger("files").warn(err));
+    }
   }
 
   private async trim(spare?: string): Promise<void> {
-    const copies = [...this.m.files.values()].filter(isCopy);
-    let total = copies.reduce((sum, f) => sum + f.size, 0);
-    if (total <= this.cacheBytes) return;
-    const shown = new Set([...this.m.shown.keys()].map((key) => key.split("\u0000")[0]));
-    copies.sort((a, b) => (a.usedAt ?? 0) - (b.usedAt ?? 0));
-    for (const file of copies) {
-      if (total <= this.cacheBytes) break;
-      if (file.cid === spare || shown.has(file.cid) || this.m.fetching.has(file.cid)) continue;
+    const evicted = this.evictCopiesInMemory(spare);
+    for (const file of evicted) {
       await this.db.remove(file.cid);
-      this.m.files.delete(file.cid);
-      total -= file.size;
-      this.changed(file.cid);
     }
   }
 

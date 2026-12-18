@@ -43,23 +43,34 @@ function FileThumb({ photo, useFile }: { photo: Thumb; useFile: UseFile }): Reac
   );
 }
 
-export function Thumbnail({ photo, useFile, eager }: { photo: Thumb | undefined; useFile: UseFile; eager?: boolean }): ReactNode {
+export function Thumbnail({
+  photo,
+  useFile,
+  eager,
+  rootMargin = "96px",
+}: {
+  photo: Thumb | undefined;
+  useFile: UseFile;
+  eager?: boolean;
+  rootMargin?: string;
+}): ReactNode {
   const frame = useRef<HTMLSpanElement>(null);
-  const [near, setNear] = useState(false);
+  const [near, setNear] = useState(() => Boolean(eager));
   useEffect(() => {
+    setNear(Boolean(eager));
     const node = frame.current;
-    if (!node || !photo || eager) return;
+    if (!node || !photo) return;
     if (typeof IntersectionObserver !== "function") {
       setNear(true);
       return;
     }
-    const observer = new IntersectionObserver(([entry]) => setNear(!!entry?.isIntersecting), { rootMargin: "96px" });
+    const observer = new IntersectionObserver(([entry]) => setNear(!!entry?.isIntersecting), { rootMargin });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [photo, eager]);
+  }, [photo, eager, rootMargin]);
   return (
     <span className="pz-event-thumb" ref={frame}>
-      {(eager || near) && photo ? (
+      {near && photo ? (
         photo.cid ? (
           <FileThumb photo={photo} useFile={useFile} />
         ) : photo.url ? (

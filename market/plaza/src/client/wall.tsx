@@ -21,6 +21,7 @@ const MAX_EAGER_WORKS = 2_000;
 const SCROLL_SETTLE_MS = 100;
 const MAX_SEEN_COVERS = 256;
 const MAX_VIDEO_FALLBACKS = 64;
+const MAX_VIDEO_COVER_PROBE_BYTES = 2 * 1024 * 1024;
 const POSTER_MAX_SIDE = 640;
 function runtime(ms: number) {
   const seconds = Math.ceil(ms / 1000);
@@ -405,6 +406,7 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save, f
                       work.kind === "video" &&
                       work.video &&
                       near &&
+                      ((work.video.size ?? 0) <= MAX_VIDEO_COVER_PROBE_BYTES || videoFallbacks.has(work.video.cid)) &&
                       (!view.moving || seenCovers.current.has(work.video.cid) || videoFallbacks.has(work.video.cid)) && (
                         <VideoCover key={work.video.cid} video={work.video} useFile={useFile} onDuration={noteDuration} />
                       )}

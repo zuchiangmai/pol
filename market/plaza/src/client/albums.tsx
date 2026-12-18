@@ -60,7 +60,7 @@ export function Albums({ albums, page: { t, useFile }, choose, children }: Props
           const name = event.title || t("Untitled event");
           return (
             <button className="pz-album" type="button" key={event.id} title={name} onClick={() => choose(event.id)}>
-              <Thumbnail photo={cover} useFile={useFile} eager={index === 0} />
+              <Thumbnail photo={cover} useFile={useFile} eager={index === 0} rootMargin="0px" />
               <b dir="auto">{name}</b>
               <small>
                 <time dateTime={date}>{fmt.dateTime(new Date(date), { month: "short", day: "numeric", timeZone: "UTC" })}</time> ·{" "}

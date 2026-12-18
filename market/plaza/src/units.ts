@@ -281,6 +281,7 @@ export function projectDomainArchive(arc: ArchiveDomainSnap, city: CityView, lin
           width: b.w,
           height: b.h,
           durationMs: b.dur,
+          ...(file?.size !== undefined ? { size: file.size } : {}),
         },
         editions,
         b.id,

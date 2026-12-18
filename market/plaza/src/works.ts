@@ -78,6 +78,7 @@ interface WorkItem extends CreatorCredits {
   readonly width?: number;
   readonly height?: number;
   readonly durationMs?: number;
+  readonly size?: number;
 }
 
 export function asWork(item: WorkItem, articles: readonly WorkArticle[] = [], blockId = recapBlockId(item.ref)): PlazaWork | undefined {
@@ -98,7 +99,12 @@ export function asWork(item: WorkItem, articles: readonly WorkArticle[] = [], bl
     return {
       ...common,
       kind: "video",
-      video: { cid: item.cid, mime: item.mime, durationMs: item.durationMs ?? 0 },
+      video: {
+        cid: item.cid,
+        mime: item.mime,
+        durationMs: item.durationMs ?? 0,
+        ...(item.size !== undefined && item.size > 0 ? { size: item.size } : {}),
+      },
       ...archiveCreditsOf(item),
     };
   }
