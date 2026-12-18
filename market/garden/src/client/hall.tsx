@@ -239,7 +239,7 @@ function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly 
 }
 
 function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): ReactNode {
-  const { go, t, useFile } = env;
+  const { go, useFile } = env;
   const href = `/@${ex.handle}`;
 
   const open = (e: MouseEvent<HTMLAnchorElement>): void => {
@@ -253,7 +253,6 @@ function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): 
     <article className="gh-card">
       <div className="gh-vitrine">
         <VitrineStage ex={ex} env={env} />
-        {ex.featured ? <span className="gh-feat-badge">{t("Featured")}</span> : null}
         <a className="gh-hit" href={href} onClick={open}>
           <span className="gh-sr">
             {ex.name} (@{ex.handle})

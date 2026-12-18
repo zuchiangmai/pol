@@ -623,7 +623,6 @@ function FeaturedSheet({ env, done }: Common): ReactNode {
   return (
     <Paper title={t("Featured Gardens")} done={done}>
       <div className="dr-form-sheet">
-        <p className="gs-sec-hint">{t("Selected gardens appear first in the hall with a Featured badge.")}</p>
         <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "340px", overflowY: "auto" }}>
           {orderedExhibits.map((ex) => {
             const lower = ex.handle.toLowerCase();
