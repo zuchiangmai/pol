@@ -1579,5 +1579,28 @@ describe("Queryable city plugin catalog & capability profiles", () => {
     expect(parsed.profiles?.operations?.plugins).toEqual(expected);
     expect(resolveAiCapabilityProfile(parsed, "assistant", () => true).plugins).toEqual(expected);
     expect(resolveAiCapabilityProfile(parsed, "operations", () => true).plugins).toEqual(expected);
+
+    const legacyFullAssistant = parseCityRoutes({
+      ...defaultCityRoutes(),
+      profiles: {
+        assistant: {
+          plugins: ["events", "spaces", "archive", "bulletin", "who", "embassy", "post", "role", "live"],
+        },
+      },
+    });
+    expect(legacyFullAssistant).toBeDefined();
+    if (!legacyFullAssistant) return;
+    expect(legacyFullAssistant.profiles?.assistant?.plugins).toBeUndefined();
+    expect(resolveAiCapabilityProfile(legacyFullAssistant, "assistant", () => true).plugins).toEqual(expected);
+
+    const narrowedAssistant = parseCityRoutes({
+      ...defaultCityRoutes(),
+      profiles: {
+        assistant: {
+          plugins: ["events", "archive"],
+        },
+      },
+    });
+    expect(narrowedAssistant?.profiles?.assistant?.plugins).toEqual(["events", "archive"]);
   });
 });

@@ -174,6 +174,7 @@ export interface ToolRunContext {
   readonly runKey?: string;
   readonly signal: AbortSignal;
   readonly allowedPlugins?: readonly string[];
+  readonly cityPlugins?: readonly string[];
   readonly allowedTools?: ReadonlySet<string>;
   readonly tainted?: boolean;
   readonly hub?: CityServiceHub;

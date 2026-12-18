@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CityServiceHub, narrowAiCapabilityUses, SvcFailure } from "@pol/svc-kit";
+import { AI_QUERYABLE_PLUGINS, CityServiceHub, narrowAiCapabilityUses, SvcFailure } from "@pol/svc-kit";
 import { afterEach, describe, expect, test } from "vitest";
 import { configProvider } from "../src/index.ts";
 
@@ -278,5 +278,19 @@ describe("@pol/svc-config control plane", () => {
       { asker: "did:zu:coord", to: "did:zu:city1" },
     );
     expect(hub.capabilityProfile("operations").capabilities).toEqual(["records", "blobs", "web"]);
+
+    await svc.call(
+      "set-routes",
+      {
+        profiles: {
+          assistant: {
+            plugins: [...AI_QUERYABLE_PLUGINS],
+          },
+        },
+      },
+      { asker: "did:zu:coord", to: "did:zu:city1" },
+    );
+    expect(hub.routes().profiles?.assistant?.plugins).toBeUndefined();
+    expect(hub.capabilityProfile("assistant").plugins).toEqual(AI_QUERYABLE_PLUGINS);
   });
 });

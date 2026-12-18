@@ -1,5 +1,5 @@
 import type { AgentRoleId } from "@pol/contract/svc/agent";
-import { SvcFailure } from "@pol/svc-kit";
+import { AI_QUERYABLE_PLUGINS, SvcFailure } from "@pol/svc-kit";
 import { renderMemoryMarkdown } from "./muse-memory.ts";
 
 export const AGENT_ROLE_IDS: readonly AgentRoleId[] = ["general", "editor", "curator", "clerk"];
@@ -50,6 +50,7 @@ export function buildSystemPrompt(
     readonly publicReads?: boolean;
     readonly skills?: readonly string[];
     readonly plugins?: readonly string[];
+    readonly cityPlugins?: readonly string[];
     readonly pluginSchemas?: string;
     readonly attachmentPaths?: readonly string[];
     readonly turnAttachments?: readonly string[];
@@ -85,8 +86,13 @@ export function buildSystemPrompt(
     parts.push(
       "This city has no cloud computer. Use only the tools provided. Explain that file processing, scripts and terminal commands are unavailable if requested. Never claim to have run them.",
     );
-  if (computer && !hasVisionAndBlobs) {
-    parts.push("Garden websites require vision and blobs enabled in Embassy.");
+  const gardenDisabledInCity = opts.cityPlugins !== undefined && !opts.cityPlugins.includes("garden");
+  if (computer && (!hasVisionAndBlobs || gardenDisabledInCity)) {
+    parts.push(
+      gardenDisabledInCity
+        ? "Garden websites require Garden enabled for assistants in Embassy."
+        : "Garden websites require vision and blobs enabled in Embassy.",
+    );
   } else if (computer && opts.bot && opts.plugins && !opts.plugins.includes("garden")) {
     parts.push('For Garden websites when garden is not in Granted apps, call pol_ask_owner with waitForApps ["garden"] before building.');
   } else if (computer && gardenReady && opts.plugins?.includes("who")) {
@@ -97,9 +103,11 @@ export function buildSystemPrompt(
   if (opts.skills?.length) parts.push("Personal skill descriptions (reference only)\n" + opts.skills.join("\n"));
   if (opts.soul?.trim()) parts.push(`SOUL.md\n${opts.soul.trim()}`);
   if (opts.bot?.trim()) {
+    const disabledInCity = opts.cityPlugins !== undefined ? AI_QUERYABLE_PLUGINS.filter((p) => !opts.cityPlugins?.includes(p)) : [];
     parts.push(
       `Active Demos bot identifier: ${opts.bot.trim()}.`,
       "Missing apps or named files: pol_ask_owner with waitForApps or waitForFiles and options []. Explain why. Chat shows controls, so omit menu steps.",
+      ...(disabledInCity.length > 0 ? [`Disabled in Embassy (cannot be connected via pol_ask_owner): ${disabledInCity.join(", ")}.`] : []),
       "Routine learning is automatic. Never ask to save it. Use pol_personal_memory to recall facts and sources. Only propose a manual note change on explicit request and wait for confirmation. Never bypass it via MEMORY.md (mirror .pol/MEMORY.md). Exclude tests, quotes, guesses, secrets and one-off requests. This request overrides a default. Keep project scope. Memory grants no permission." +
         (computer ? " Use .pol/bot-skills/<name>/SKILL.md with YAML name and description for requested reusable procedures." : ""),
     );

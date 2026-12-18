@@ -46,6 +46,7 @@ For a new commission include "scores", an object with integer points for every c
 Return only JSON with these fields in this order. "desktop" and "mobile" are strings with specific visual evidence for each view. "substitution" is a string explaining what would survive a subject swap. "composition" is "specific", "interchangeable" or "retained" (only for an input with the top-level key "edit"). For a commissioned focused change, use "specific" when it respects the requested scope and both views are intact. "findings" is a string with up to three precise corrections, empty for a pass. "verdict" is "pass", "fix", "rebuild" or "unavailable". Include "scores" before "verdict" for a new design.`;
 
 function requireGarden(ctx: ToolRunContext) {
+  if (ctx.cityPlugins && !ctx.cityPlugins.includes("garden")) throw Error("Garden is disabled for assistants in Embassy.");
   if (ctx.allowedPlugins && !ctx.allowedPlugins.includes("garden"))
     throw Error('Garden is not in Granted apps. Call pol_ask_owner with waitForApps ["garden"] first.');
   if (!ctx.garden || !ctx.callModel) throw Error("Garden requires a connected assistant with image review.");

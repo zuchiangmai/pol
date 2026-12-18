@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PolLoader } from "@pol/boot";
 import { type CallContext, Storage, SvcRegistry } from "@pol/host";
-import { asArray, asObject, CityServiceHub, cityKeys, KeyState, memoryQuota } from "@pol/svc-kit";
+import { asArray, asObject, CityServiceHub, cityKeys, defaultCityRoutes, KeyState, memoryQuota } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { Context, createVolatile, Service, updateVolatile } from "cordis";
 import { expect, test, vi } from "vitest";
@@ -1424,4 +1424,87 @@ test("apply upgrades legacy checkpoint stores on non-preview cities by default a
 
   expect(await runApply()).toBe(true);
   expect(await runApply("preserve")).toBe(false);
+});
+
+test("Embassy-disabled assistant plugins block waitForApps instead of parking an unresumable Connect Apps card", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-agent-embassy-disabled-"));
+  const hub = new CityServiceHub({ root: dir, city: CITY, env: { DEEPSEEK_API_KEY: "mock" } });
+  hub.saveRoutes({
+    ...defaultCityRoutes(),
+    profiles: {
+      assistant: {
+        plugins: ["events", "who"],
+      },
+    },
+  });
+  const systemPrompts: string[] = [];
+  const toolMessages: string[] = [];
+  let turn = 0;
+  vi.spyOn(hub, "chat").mockImplementation(async (req) => {
+    systemPrompts.push(
+      req.messages
+        .filter((m) => m.role === "system" && typeof m.content === "string")
+        .map((m) => String(m.content))
+        .join("\n"),
+    );
+    for (const m of req.messages) {
+      if (m.role === "tool" && typeof m.content === "string") toolMessages.push(m.content);
+    }
+    turn += 1;
+    if (turn === 1) {
+      return {
+        provider: "mock",
+        text: "",
+        model: "mock-model",
+        tokens: 12,
+        cut: false,
+        calls: [
+          {
+            id: "ask-garden",
+            type: "function",
+            function: {
+              name: "ask_owner",
+              arguments: JSON.stringify({
+                prompt: "Connect Garden to preview the draft.",
+                options: [],
+                waitForApps: ["garden"],
+              }),
+            },
+          },
+        ],
+      };
+    }
+    return { provider: "mock", text: "A coordinator needs to enable Garden in Embassy.", model: "mock-model", tokens: 10, cut: false };
+  });
+  const h = makeHarness(
+    dir,
+    () => {
+      throw new Error("Expected routed call");
+    },
+    { hub },
+  );
+  try {
+    const started = await h.provider.call(
+      "start",
+      {
+        bot: "garden-bot",
+        owner: ALICE,
+        continueBot: true,
+        plugins: ["events", "who", "garden"],
+        uses: ["records", "blobs", "vision"],
+        ask: "Submit my Garden preview.",
+      },
+      { asker: ALICE, to: CITY },
+    );
+    await h.runner.drain();
+    const job = h.store.getJob(String(started.job));
+    expect(job?.state).toBe("done");
+    expect(job?.pending).toBeUndefined();
+    expect(systemPrompts[0]).toContain("Garden websites require Garden enabled for assistants in Embassy.");
+    expect(systemPrompts[0]).not.toContain('call pol_ask_owner with waitForApps ["garden"]');
+    expect(systemPrompts[0]).toContain("Disabled in Embassy (cannot be connected via pol_ask_owner):");
+    expect(toolMessages.join("\n")).toContain("garden is disabled for assistants in Embassy.");
+  } finally {
+    h.cleanup();
+  }
 });

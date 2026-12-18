@@ -347,4 +347,24 @@ test("missing garden app grant directs the assistant to pol_ask_owner instead of
       withoutModel,
     ),
   ).rejects.toThrow("Garden requires a connected assistant with image review.");
+
+  const blockedByEmbassy: ToolRunContext = {
+    ...withoutGarden,
+    cityPlugins: ["events", "who"],
+  };
+  await expect(s.tool("garden_design").execute({ brief: "One person", materials: "Verified work" }, blockedByEmbassy)).rejects.toThrow(
+    "Garden is disabled for assistants in Embassy.",
+  );
+  await expect(
+    s.tool("deliver_draft").execute(
+      {
+        kind: "report",
+        title: "Website",
+        summary: "Site",
+        body: { garden: true },
+        files: [{ path: "out/index.html" }],
+      },
+      blockedByEmbassy,
+    ),
+  ).rejects.toThrow("Garden is disabled for assistants in Embassy.");
 });
