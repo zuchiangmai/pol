@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
+import { endDate } from "rakazo-memory";
 import type { BotSkill } from "./bot-skills.ts";
 import type { AgentMemoryRow } from "./store.ts";
 
 export const EMPTY_MEMORY_MARKDOWN = "# MEMORY.md\n";
+export const EMPTY_SHARED_MEMORY_MARKDOWN = "# SHARED_MEMORY.md\n";
 export const MAX_SKILL_SLUG_LENGTH = 64;
 
 const SKILL_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -20,9 +22,9 @@ export function deterministicMemoryId(topic: string, text: string): string {
   return `mem_${digest}`;
 }
 
-export function normalizeMemoryMarkdown(markdown: string): string {
+export function normalizeMemoryMarkdown(markdown: string, empty = EMPTY_MEMORY_MARKDOWN): string {
   const lf = markdown.replace(/\r\n?/g, "\n");
-  if (!lf.trim()) return EMPTY_MEMORY_MARKDOWN;
+  if (!lf.trim()) return empty;
   return lf.endsWith("\n") ? lf : `${lf}\n`;
 }
 
@@ -47,7 +49,7 @@ export function parseMemoryMarkdown(markdown: string, opts: ParseMemoryMarkdownO
       i += 1;
       continue;
     }
-    if (/^#\s+(?:MEMORY(?:\.md)?|Bot Memory)\s*$/i.test(trimmed)) {
+    if (/^#\s+(?:(?:SHARED_)?MEMORY(?:\.md)?|(?:Bot|Shared) Memory)\s*$/i.test(trimmed)) {
       i += 1;
       continue;
     }
@@ -163,6 +165,7 @@ export function parseMemoryMarkdown(markdown: string, opts: ParseMemoryMarkdownO
     }
 
     usedIds.add(id);
+    const endsOn = endDate(entry.text);
     out.push({
       id,
       city,
@@ -170,6 +173,7 @@ export function parseMemoryMarkdown(markdown: string, opts: ParseMemoryMarkdownO
       bot,
       topic: entry.topic,
       text: entry.text,
+      ...(endsOn ? { endsOn } : {}),
       tainted: false,
       updatedAt,
     });
@@ -178,7 +182,11 @@ export function parseMemoryMarkdown(markdown: string, opts: ParseMemoryMarkdownO
   return out;
 }
 
-export function renderMemoryMarkdown(entries: readonly { readonly topic: string; readonly text: string }[]): string {
+export function renderMemoryMarkdown(
+  entries: readonly { readonly topic: string; readonly text: string }[],
+  heading = "# MEMORY.md",
+  empty = EMPTY_MEMORY_MARKDOWN,
+): string {
   const groups = new Map<string, string[]>();
   const seenPairs = new Set<string>();
 
@@ -197,9 +205,9 @@ export function renderMemoryMarkdown(entries: readonly { readonly topic: string;
     list.push(text);
   }
 
-  if (groups.size === 0) return EMPTY_MEMORY_MARKDOWN;
+  if (groups.size === 0) return empty;
 
-  const sections: string[] = ["# MEMORY.md"];
+  const sections: string[] = [heading];
   for (const [topic, items] of groups) {
     const bullets = items.map((item) =>
       item

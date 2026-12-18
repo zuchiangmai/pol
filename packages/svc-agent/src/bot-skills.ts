@@ -1,5 +1,11 @@
 import { asArray, asObject } from "@pol/svc-kit";
-import { isValidSkillSlug, normalizeMemoryMarkdown, normalizeSkillSlug, renderBotSkillMarkdown } from "./muse-memory.ts";
+import {
+  EMPTY_SHARED_MEMORY_MARKDOWN,
+  isValidSkillSlug,
+  normalizeMemoryMarkdown,
+  normalizeSkillSlug,
+  renderBotSkillMarkdown,
+} from "./muse-memory.ts";
 import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
 
 export interface BotSkill {
@@ -58,6 +64,7 @@ export function readBotSkill(row: Record<string, unknown>): BotSkill | undefined
 }
 
 export const BOT_SKILL_DIR = ".pol/bot-skills";
+export const SHARED_MEMORY_VM_PATH = "shared/.pol/SHARED_MEMORY.md";
 export const CLEAR_BOT_SKILLS = `test ! -L ./.pol && rm -rf -- ./${BOT_SKILL_DIR}`;
 
 function scopeSkillPath(relPath: string, teamBotDir?: string): string {
@@ -69,6 +76,7 @@ export function buildBotMemoryFiles(
   shared: readonly BotSkill[] = [],
   customSkills: readonly { readonly slug: string; readonly content: string }[] = [],
   teamBotDir?: string,
+  sharedMemoryMarkdown?: string,
 ): { readonly files: readonly SandboxStagedFile[]; readonly hasBotSkills: boolean } {
   const skillBySlug = new Map<string, Uint8Array>();
   for (const skill of shared) {
@@ -85,9 +93,19 @@ export function buildBotMemoryFiles(
     bytes,
   }));
   const memBytes = Buffer.from(normalizeMemoryMarkdown(memoryMarkdown), "utf8");
+  const sharedFile: SandboxStagedFile[] =
+    teamBotDir && sharedMemoryMarkdown !== undefined
+      ? [
+          {
+            path: SHARED_MEMORY_VM_PATH,
+            bytes: Buffer.from(normalizeMemoryMarkdown(sharedMemoryMarkdown, EMPTY_SHARED_MEMORY_MARKDOWN), "utf8"),
+          },
+        ]
+      : [];
   const files: SandboxStagedFile[] = [
     { path: scopeSkillPath("MEMORY.md", teamBotDir), bytes: memBytes },
     { path: scopeSkillPath(".pol/MEMORY.md", teamBotDir), bytes: memBytes, clearDirs: [skillRoot] },
+    ...sharedFile,
     ...skills,
   ];
   return { files, hasBotSkills: skills.length > 0 };
@@ -103,8 +121,9 @@ export async function stageBotMemory(
   shared: readonly BotSkill[] = [],
   customSkills: readonly { readonly slug: string; readonly content: string }[] = [],
   teamBotDir?: string,
+  sharedMemoryMarkdown?: string,
 ): Promise<boolean> {
-  const { files, hasBotSkills } = buildBotMemoryFiles(memoryMarkdown, shared, customSkills, teamBotDir);
+  const { files, hasBotSkills } = buildBotMemoryFiles(memoryMarkdown, shared, customSkills, teamBotDir, sharedMemoryMarkdown);
   if (sandbox.supportsClearDirs && sandbox.stageFiles) {
     await sandbox.stageFiles(sessionId, files, timeoutMs, signal, allowNet);
     return hasBotSkills;
