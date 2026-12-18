@@ -12,7 +12,7 @@ import { gardenOf } from "./screens/draw.tsx";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["en"])));
 
-const { FEATURED, GardenCard, pageOptions, pageTitle, RESIDENTS, recentPages, shownPages, stripColor, WHOLE_CITY } = await import(
+const { GardenCard, pageOptions, pageTitle, RESIDENTS, recentPages, shownPages, stripColor, WHOLE_CITY } = await import(
   "../src/client/card.tsx"
 );
 
@@ -123,21 +123,20 @@ test("with no page published the widget says so, and offers no way to everyone's
   expect(box.querySelector(".dc-more")).toBeNull();
 });
 
-test("set by 编辑小组件, the widget shows the residents' pages or the featured and says which in its head; 编辑小组件 says how many people each has", () => {
+test("set by 编辑小组件, the widget offers Whole City and Residents without exposing Featured, falling back cleanly for legacy featured choices", () => {
   const visitor = exhibit("vi", NOW - 2 * HOUR, { resident: false });
   const all = [ed, cy, ada, di, bo, visitor];
   expect(shownPages(all, RESIDENTS).map((x) => x.handle)).toEqual(["ed", "cy", "ada", "di", "bo"]);
-  expect(shownPages(all, FEATURED).map((x) => x.handle)).toEqual(["ed"]);
+  expect(shownPages(all, "featured")).toBe(all);
   expect(shownPages(all, "gone")).toBe(all);
   expect(pageOptions(all, (s, values) => s.replace("{n, plural, one {# person} other {# people}}", `${values?.n} people`))).toEqual([
     { value: WHOLE_CITY, label: "Whole City", note: "6 people" },
     { value: RESIDENTS, label: "Residents", note: "5 people" },
-    { value: FEATURED, label: "Featured", note: "1 people" },
   ]);
 
-  const box = draw(gardenOf({ exhibits: all }), FEATURED);
-  expect(box.querySelector(".dc-head-aside")?.textContent).toBe("Featured · Recently updated");
-  expect([...box.querySelectorAll(".gd-w-tile")].map((a) => a.getAttribute("href"))).toEqual(["/@ed"]);
+  const legacyFeatured = draw(gardenOf({ exhibits: all }), "featured");
+  expect(legacyFeatured.querySelector(".dc-head-aside")?.textContent).toBe("Whole city · Recently updated");
+  expect([...legacyFeatured.querySelectorAll(".gd-w-tile")].map((a) => a.getAttribute("href"))).toEqual(["/@ada", "/@vi", "/@bo", "/@cy"]);
   act(() => root?.unmount());
   const residents = draw(gardenOf({ exhibits: all }), RESIDENTS);
   expect(residents.querySelector(".dc-head-aside")?.textContent).toBe("Residents · Recently updated");
