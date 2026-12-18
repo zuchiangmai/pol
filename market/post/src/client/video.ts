@@ -43,7 +43,7 @@ function hasIsoHeader(bytes: Uint8Array): boolean {
 async function capturePoster(video: HTMLVideoElement): Promise<{ readonly bytes: Uint8Array; readonly mime: string } | undefined> {
   const vw = video.videoWidth;
   const vh = video.videoHeight;
-  if (!vw || !vh || typeof document === "undefined") return undefined;
+  if (!vw || !vh || typeof document === "undefined" || (typeof video.readyState === "number" && video.readyState < 2)) return undefined;
   const scale = Math.min(1, POSTER_MAX_SIDE / Math.max(vw, vh));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(vw * scale));
@@ -69,7 +69,8 @@ async function capturePoster(video: HTMLVideoElement): Promise<{ readonly bytes:
 async function probeVideoMeta(file: Blob, mime: string): Promise<Omit<ReadPostVideo, "bytes" | "mime">> {
   if (typeof document === "undefined" || typeof URL.createObjectURL !== "function") return {};
   const video = document.createElement("video");
-  if (typeof video.canPlayType !== "function" || video.canPlayType(mime) === "") return {};
+  const probeMime = mime === "video/quicktime" ? "video/mp4" : mime;
+  if (typeof video.canPlayType !== "function" || (video.canPlayType(mime) === "" && video.canPlayType(probeMime) === "")) return {};
   const url = URL.createObjectURL(file);
   video.preload = "auto";
   video.muted = true;
@@ -77,6 +78,7 @@ async function probeVideoMeta(file: Blob, mime: string): Promise<Omit<ReadPostVi
   try {
     const ready = await new Promise<boolean>((resolve) => {
       let settled = false;
+      let seeked = false;
       const finish = (ok: boolean): void => {
         if (settled) return;
         settled = true;
@@ -87,25 +89,33 @@ async function probeVideoMeta(file: Blob, mime: string): Promise<Omit<ReadPostVi
         video.onerror = null;
         resolve(ok);
       };
+      const seekPosterFrame = (): boolean => {
+        if (seeked || video.currentTime !== 0) return false;
+        const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+        const target = dur > 0.2 ? Math.min(0.15, dur / 3) : 0;
+        if (target <= 0) return false;
+        seeked = true;
+        video.onseeked = () => finish(true);
+        try {
+          video.currentTime = target;
+          return true;
+        } catch {
+          video.onseeked = null;
+          return false;
+        }
+      };
       const timer = setTimeout(() => finish(video.readyState >= 1), PROBE_TIMEOUT_MS);
       video.onerror = () => finish(false);
       video.onloadeddata = () => {
-        const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
-        const target = dur > 0.2 ? Math.min(0.15, dur / 3) : 0;
-        if (target > 0 && video.currentTime === 0) {
-          video.onseeked = () => finish(true);
-          try {
-            video.currentTime = target;
-            return;
-          } catch {
-            finish(true);
-            return;
-          }
-        }
+        if (video.onseeked || seekPosterFrame()) return;
         finish(true);
       };
       video.onloadedmetadata = () => {
-        if (video.readyState >= 2) video.onloadeddata?.(new Event("loadeddata"));
+        if (video.readyState >= 2) {
+          video.onloadeddata?.(new Event("loadeddata"));
+          return;
+        }
+        seekPosterFrame();
       };
       video.src = url;
     });

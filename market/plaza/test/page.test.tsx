@@ -589,3 +589,40 @@ test("stars are read-only outside the coordinator role, toggling never follows t
   expect(box.querySelector("button.pz-star")).toBeNull();
   expect(box.querySelectorAll("span.pz-star")).toHaveLength(1);
 });
+
+test("coverless video tiles fall back to the video stream for preview and duration while covered videos keep fetching only posters", () => {
+  const withCover = {
+    id: "with-cover",
+    blockId: "with-cover",
+    title: "Covered Clip",
+    at: NOW + 1,
+    kind: "video" as const,
+    cover: pic("with-cover", "poster-cid"),
+    video: { cid: "with-cover-vid", mime: "video/mp4", durationMs: 3000 },
+  };
+  const coverless = {
+    id: "coverless",
+    blockId: "coverless",
+    title: "IMG_1133",
+    at: NOW + 2,
+    kind: "video" as const,
+    video: { cid: "coverless-mov", mime: "video/quicktime", durationMs: 0 },
+  };
+  const { asked } = draw(plazaOf({ works: [coverless, withCover] }), { sub: "" });
+  expect(asked).toContain("poster-cid");
+  expect(asked).not.toContain("with-cover-vid");
+  expect(asked).toContain("coverless-mov");
+
+  const videoEl = box.querySelector<HTMLVideoElement>(".pz-video .pz-media video");
+  expect(videoEl).not.toBeNull();
+  expect(videoEl?.getAttribute("src")).toBe("blob:coverless-mov");
+  expect(videoEl?.muted).toBe(true);
+
+  if (!videoEl) throw new Error("Missing fallback video element");
+  Object.defineProperty(videoEl, "duration", { configurable: true, value: 7.4 });
+  act(() => {
+    videoEl.dispatchEvent(new Event("loadedmetadata"));
+  });
+  const playBadges = [...box.querySelectorAll(".pz-play")].map((el) => el.textContent?.trim());
+  expect(playBadges).toContain("0:08");
+});
