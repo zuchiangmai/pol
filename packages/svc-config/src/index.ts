@@ -112,9 +112,16 @@ function mergeProfilePolicies(
       ? spec.defaultUses.maxCapabilities.filter((c) => rawCaps.some((x) => typeof x === "string" && x.trim().toLowerCase() === c))
       : prior.capabilities;
     const rawPlugins = asArray(rawEntry.plugins);
-    const plugins = rawPlugins
+    const filteredPlugins = rawPlugins
       ? spec.defaultUses.maxPlugins.filter((p) => rawPlugins.some((x) => typeof x === "string" && x.trim().toLowerCase() === p))
       : prior.plugins;
+    const plugins =
+      id === "assistant" &&
+      filteredPlugins !== undefined &&
+      filteredPlugins.length === spec.defaultUses.plugins.length &&
+      spec.defaultUses.plugins.every((p) => filteredPlugins.includes(p))
+        ? undefined
+        : filteredPlugins;
     if (who !== undefined || think !== undefined || capabilities !== undefined || plugins !== undefined) {
       out[id] = {
         ...(who !== undefined ? { who } : {}),

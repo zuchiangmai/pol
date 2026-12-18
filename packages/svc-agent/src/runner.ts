@@ -1159,6 +1159,10 @@ export class AgentRunner {
     }
   }
 
+  private cityAllowedPlugins(job: AgentJobRow): readonly string[] | undefined {
+    return this.hub ? this.hub.capabilityProfile(job.profile ?? "assistant").plugins : undefined;
+  }
+
   private allowedProfile(asker: string, id: AiCapabilityProfileId) {
     const hasWebProvider = Boolean(this.readWebPage || this.searchWeb || this.tools.hasCustomWeb);
     const profile =
@@ -1440,6 +1444,7 @@ export class AgentRunner {
     const recapDeck = ownerTurn?.recapDeck;
     const garden = allowedTools.has("garden_design") ? ownerTurn?.garden : undefined;
     const comp = this.resolveComputerContext(job);
+    const cityPlugins = this.cityAllowedPlugins(job);
     return {
       ...(hostReads ? { hostReads } : {}),
       computerAvailable: Boolean(this.getSandbox()),
@@ -1483,6 +1488,7 @@ export class AgentRunner {
       runKey: `${job.id}:${job.taskId ?? ""}:${job.submittedEventSeq}`,
       signal: signal ?? new AbortController().signal,
       ...(job.plugins !== undefined ? { allowedPlugins: job.plugins } : {}),
+      ...(cityPlugins !== undefined ? { cityPlugins } : {}),
       allowedTools,
       tainted: this.taintTracker.isTainted(job.id),
       ...(this.hub ? { hub: this.hub } : {}),
@@ -2466,6 +2472,15 @@ export class AgentRunner {
                 (!needs.files.length && needs.apps.every((app) => !job.plugins || job.plugins.includes(app)))
               ) {
                 return { block: "Wait only for missing apps or named files in a personal chat. Ask separately for decisions." };
+              }
+              const cityPlugins = this.cityAllowedPlugins(job);
+              const blockedByCity = cityPlugins
+                ? needs.apps.filter((app) => (AI_QUERYABLE_PLUGINS as readonly string[]).includes(app) && !cityPlugins.includes(app))
+                : [];
+              if (blockedByCity.length > 0) {
+                return {
+                  block: `${blockedByCity.join(", ")} is disabled for assistants in Embassy. Do not wait for app connection in chat; tell the user a coordinator must enable it in Embassy.`,
+                };
               }
               approvalCallId = `inputs-${randomUUID()}`;
               pendingInputObj = { prompt: argsObj.prompt, options: [], waitForApps: needs.apps, waitForFiles: needs.files, uploads: {} };
@@ -4209,6 +4224,7 @@ export class AgentRunner {
       ]
         .filter(Boolean)
         .join("\n");
+    const cityPlugins = this.cityAllowedPlugins(job);
     return buildSystemPrompt({
       city: this.city,
       owner: job.owner,
@@ -4227,6 +4243,7 @@ export class AgentRunner {
         : {}),
       ...(job.bot ? { memories: this.store.listMemories(this.city, job.owner, job.bot) } : {}),
       ...(job.plugins !== undefined ? { plugins: job.plugins } : {}),
+      ...(cityPlugins !== undefined ? { cityPlugins } : {}),
       ...(job.uses !== undefined ? { uses: job.uses } : {}),
       ...(job.pluginSchemas !== undefined ? { pluginSchemas: job.pluginSchemas } : {}),
       ...(attachmentPaths.length > 0

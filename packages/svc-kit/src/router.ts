@@ -188,6 +188,18 @@ function parseCustomProvider(raw: unknown): CustomProviderDef | undefined {
   return { id, label, baseUrl, models };
 }
 
+const LEGACY_ASSISTANT_DEFAULT_PLUGINS: readonly AiQueryablePlugin[] = [
+  "events",
+  "spaces",
+  "archive",
+  "bulletin",
+  "who",
+  "embassy",
+  "post",
+  "role",
+  "live",
+];
+
 function parseCapabilityProfiles(raw: unknown): Readonly<Partial<Record<AiCapabilityProfileId, AiCapabilityPolicy>>> | undefined {
   const o = asObject(raw);
   if (!o) return undefined;
@@ -207,9 +219,15 @@ function parseCapabilityProfiles(raw: unknown): Readonly<Partial<Record<AiCapabi
       ? spec.defaultUses.maxCapabilities.filter((cap) => rawCaps.some((x) => typeof x === "string" && x.trim().toLowerCase() === cap))
       : undefined;
     const rawPlugins = asArray(rawPolicy.plugins);
-    const plugins: readonly AiQueryablePlugin[] | undefined = rawPlugins
+    const parsedPlugins: readonly AiQueryablePlugin[] | undefined = rawPlugins
       ? spec.defaultUses.maxPlugins.filter((pl) => rawPlugins.some((x) => typeof x === "string" && x.trim().toLowerCase() === pl))
       : undefined;
+    const isLegacyFullAssistant =
+      id === "assistant" &&
+      parsedPlugins !== undefined &&
+      parsedPlugins.length === LEGACY_ASSISTANT_DEFAULT_PLUGINS.length &&
+      LEGACY_ASSISTANT_DEFAULT_PLUGINS.every((pl) => parsedPlugins.includes(pl));
+    const plugins = isLegacyFullAssistant ? undefined : parsedPlugins;
     if (who !== undefined || think !== undefined || capabilities !== undefined || plugins !== undefined) {
       out[id] = {
         ...(who !== undefined ? { who } : {}),
