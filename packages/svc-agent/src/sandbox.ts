@@ -1816,9 +1816,11 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
       const guard = combineSignals(timeoutMs, signal);
       const send = (body: string) => runSshChecked(entry, cfg.token, body, guard.signal, "importWorkspace");
-      if (!cleanSubdir && transfer?.mode === "pull") {
+      if (transfer?.mode === "pull") {
         try {
-          await send(`${ENSURE_WORKSPACE_SH} && ${buildVmTransferCommand(transfer)}`);
+          const scopedTransfer = cleanSubdir ? { ...transfer, targetSubdir: cleanSubdir } : transfer;
+          const preparePullDir = cleanSubdir ? ` && mkdir -p ${WORKSPACE_ROOT}/${cleanSubdir}` : "";
+          await send(`${ENSURE_WORKSPACE_SH}${preparePullDir} && ${buildVmTransferCommand(scopedTransfer)}`);
           entry.hostMetaDigests.clear();
           return;
         } finally {
@@ -1827,7 +1829,9 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         }
       }
       const destDir = cleanSubdir ? `${WORKSPACE_ROOT}/${cleanSubdir}` : WORKSPACE_ROOT;
-      const prepareDest = cleanSubdir ? `mkdir -p ${destDir}` : "find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf {} +";
+      const prepareDest = cleanSubdir
+        ? `rm -rf ${destDir} && mkdir -p ${destDir}`
+        : "find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf {} +";
       const width = 45_000;
       const chunks = splitBase64Chunks(Buffer.from(archive).toString("base64"), (width * 4) / 3);
       const archivePath = `/tmp/pol-ckpt.tar.zst.${randomUUID()}`;

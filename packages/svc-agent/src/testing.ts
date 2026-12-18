@@ -709,7 +709,7 @@ function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
       const archivePath = verify.path;
       const expectedImportSuffix = ` && ${ENSURE_WORKSPACE_SH} && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath} | tar -tf - >/dev/null; else tar --zstd -tf ${archivePath} >/dev/null; fi' && find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf {} + && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath} | tar -xf - -C /workspace; else tar --zstd -xf ${archivePath} -C /workspace; fi' && rm -f ${archivePath}`;
       const subdirImportRe = new RegExp(
-        `^ && ${ENSURE_WORKSPACE_SH.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} \\| tar -tf - >/dev/null; else tar --zstd -tf ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} >/dev/null; fi' && mkdir -p /workspace/([A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*) && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} \\| tar -xf - -C /workspace/\\1; else tar --zstd -xf ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} -C /workspace/\\1; fi' && rm -f ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}$`,
+        `^ && ${ENSURE_WORKSPACE_SH.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} \\| tar -tf - >/dev/null; else tar --zstd -tf ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} >/dev/null; fi' && rm -rf /workspace/([A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*) && mkdir -p /workspace/\\1 && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} \\| tar -xf - -C /workspace/\\1; else tar --zstd -xf ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} -C /workspace/\\1; fi' && rm -f ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}$`,
       );
       const subdirMatch = subdirImportRe.exec(raw.slice(verify.end));
       if (raw.slice(verify.end) === expectedImportSuffix || subdirMatch?.[1]) {
@@ -722,6 +722,7 @@ function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
         if (subdirMatch?.[1]) {
           const targetDir = join(dirs.workspace, subdirMatch[1]);
           try {
+            rmSync(targetDir, { recursive: true, force: true });
             mkdirSync(targetDir, { recursive: true });
             const parsedEntries = parseTarArchive(zstdDecompressSync(archiveBytes));
             extractTarEntries(targetDir, parsedEntries);
