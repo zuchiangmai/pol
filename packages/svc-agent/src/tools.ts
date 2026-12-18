@@ -33,6 +33,7 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { bodyCid, Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
+import { displayBotWorkspacePath, resolveBotWorkspacePath, WorkspacePathError } from "rakazo-computer";
 import { personalMemoryTool } from "./chat-memory.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
 import {
@@ -45,6 +46,7 @@ import {
 import { type GardenTurn, gardenDesign, reviewGarden } from "./garden-direction.ts";
 import { requiresPublicProjection } from "./host-reads.ts";
 import { AgentInterruption } from "./interruption.ts";
+import type { TeamWorkspaceScope } from "./pi-env.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
 import { checkSlide, type RecapDeck } from "./recap-deck.ts";
 import { bindRecapEdition, prepareRecapRecording, recapArchiveUrl, recapCaptions, recordingFile } from "./recap-delivery.ts";
@@ -166,6 +168,8 @@ export interface ToolRunContext {
   readonly role?: AgentRoleId;
   readonly store?: AgentStore;
   readonly jobId: string;
+  readonly sandboxSessionId?: string;
+  readonly teamScope?: TeamWorkspaceScope;
   readonly runKey?: string;
   readonly signal: AbortSignal;
   readonly allowedPlugins?: readonly string[];
@@ -296,6 +300,10 @@ export interface ResolvedWorkspacePath {
   readonly absPath: string;
 }
 
+export interface ScopedWorkspacePath extends ResolvedWorkspacePath {
+  readonly displayPath: string;
+}
+
 export function resolveWorkspacePath(rawPath: unknown, allowRoot = true): ResolvedWorkspacePath {
   if (rawPath !== undefined && typeof rawPath !== "string") {
     throw new Error("workspace path must be a string");
@@ -314,6 +322,55 @@ export function resolveWorkspacePath(rawPath: unknown, allowRoot = true): Resolv
     throw new Error("a file path inside /workspace is required");
   }
   return { relPath, absPath };
+}
+
+export function resolveWorkspacePathForContext(
+  ctx: Pick<ToolRunContext, "teamScope">,
+  rawPath: unknown,
+  allowRoot = true,
+): ScopedWorkspacePath {
+  if (ctx.teamScope?.scope !== "team") {
+    const base = resolveWorkspacePath(rawPath, allowRoot);
+    return { ...base, displayPath: base.relPath };
+  }
+  if (rawPath !== undefined && typeof rawPath !== "string") {
+    throw new Error("workspace path must be a string");
+  }
+  const raw = typeof rawPath === "string" ? rawPath.trim() : "";
+  if (raw.includes("\u0000")) {
+    throw new Error("workspace path must not contain null bytes");
+  }
+  const effective = raw === "" ? "." : raw;
+  if (
+    effective.startsWith("/") &&
+    effective !== "/workspace" &&
+    !effective.startsWith("/workspace/") &&
+    effective !== "/home/rakazo" &&
+    !effective.startsWith("/home/rakazo/")
+  ) {
+    throw new Error(`path "${raw}" escapes /workspace`);
+  }
+  const stripped =
+    effective === "/workspace" ? "/" : effective.startsWith("/workspace/") ? effective.slice("/workspace".length) : effective;
+  let storedRel: string;
+  try {
+    storedRel = resolveBotWorkspacePath("team", ctx.teamScope.botId, stripped);
+  } catch (caught) {
+    if (caught instanceof WorkspacePathError) {
+      throw new Error(`path "${raw}" escapes /workspace`);
+    }
+    throw caught;
+  }
+  const relPath = storedRel === "" ? "." : storedRel;
+  if (!allowRoot && relPath === ".") {
+    throw new Error("a file path inside /workspace is required");
+  }
+  const absPath = relPath === "." ? "/workspace" : `/workspace/${relPath}`;
+  const botPrefix = `bots/${ctx.teamScope.botId}/`;
+  const displayPath = relPath.startsWith(botPrefix)
+    ? relPath.slice(botPrefix.length)
+    : displayBotWorkspacePath("team", ctx.teamScope.botId, stripped, relPath);
+  return { relPath, absPath, displayPath: displayPath || relPath };
 }
 
 function toJsonSafe(value: unknown): unknown {
@@ -596,7 +653,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       timeoutMs,
       maxOutputBytes: Math.max(maxBytes * 2 + 8_192, 131_072),
       signal: ctx.signal,
-      sessionId: ctx.jobId,
+      sessionId: ctx.sandboxSessionId ?? ctx.jobId,
       cwd: "/workspace",
     });
     if (res.timedOut) {
@@ -616,14 +673,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     const backend = opts.getSandbox();
     if (!backend) return;
     const timeoutMs = readLive(opts.sandboxTimeoutMs);
+    const targetRelPath = resolveWorkspacePathForContext(ctx, relPath, false).relPath;
     if (backend.stageFiles) {
-      await backend.stageFiles(ctx.jobId, [{ path: relPath, bytes }], timeoutMs, ctx.signal);
+      await backend.stageFiles(ctx.sandboxSessionId ?? ctx.jobId, [{ path: targetRelPath, bytes }], timeoutMs, ctx.signal);
       return;
     }
     const b64 = Buffer.from(bytes).toString("base64");
     await runWorkspaceJs(
       ctx,
-      { relPath, b64 },
+      { relPath: targetRelPath, b64 },
       `
       const full = resolveForWrite(args.relPath);
       fs.mkdirSync(path.dirname(full), { recursive: true });
@@ -1046,7 +1104,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         throw new Error(`aspect must be one of ${IMAGE_ASPECTS.join(", ")}`);
       }
       const resolvedOut =
-        typeof input.outputPath === "string" && input.outputPath.trim() !== "" ? resolveWorkspacePath(input.outputPath, false) : undefined;
+        typeof input.outputPath === "string" && input.outputPath.trim() !== ""
+          ? resolveWorkspacePathForContext(ctx, input.outputPath, false)
+          : undefined;
       const drawFn = ctx.drawIllustration ?? opts.drawIllustration;
       const hub = ctx.hub ?? opts.hub;
       if (!drawFn && !hub) {
@@ -1063,11 +1123,11 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const picture = drawFn
         ? await runPricedRequest(billing, "custom", billing?.ledger.unitPrice("image", "custom") || undefined, () => drawFn(request))
         : await drawCityImage({ hub, request, billing, timeoutMs: readLive(opts.imageTimeoutMs ?? opts.sandboxTimeoutMs) });
-      const mime = detectMediaMime(picture.bytes, resolvedOut?.relPath, picture.mime);
+      const mime = detectMediaMime(picture.bytes, resolvedOut?.displayPath, picture.mime);
       const kept = await storeBlob(ctx, picture.bytes, mime);
       if (resolvedOut && opts.getSandbox()) {
         await stageBinaryToWorkspace(ctx, resolvedOut.relPath, picture.bytes);
-        return { cid: kept.cid, mime, size: kept.size, path: resolvedOut.relPath };
+        return { cid: kept.cid, mime, size: kept.size, path: resolvedOut.displayPath };
       }
       return { cid: kept.cid, mime, size: kept.size };
     },
@@ -1246,7 +1306,13 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const blobs: DeliverableBlobItem[] = [];
       const reviewed =
         kind === "report" && asObject(parsedBody)?.garden === true
-          ? await reviewGarden(ctx, rawFiles, runWorkspaceJs, resolveWorkspacePath, input.gardenFocus)
+          ? await reviewGarden(
+              ctx,
+              rawFiles,
+              runWorkspaceJs,
+              (p, allowRoot, toolCtx) => resolveWorkspacePathForContext(toolCtx ?? ctx, p, allowRoot),
+              input.gardenFocus,
+            )
           : undefined;
       if (rawFiles.length > 0) {
         const activeAttachments = ctx.attachments ?? attachments;
@@ -1256,7 +1322,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           if (!fileObj || typeof fileObj.path !== "string") {
             throw new Error("each deliver_draft file entry requires a string path");
           }
-          const { relPath, absPath } = resolveWorkspacePath(fileObj.path, false);
+          const { relPath, absPath, displayPath } = resolveWorkspacePathForContext(ctx, fileObj.path, false);
           let bytes: Uint8Array;
           if (hasLiveSandbox) {
             try {
@@ -1280,7 +1346,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             } catch (sandboxErr) {
               ctx.signal.throwIfAborted();
               ctx.assertToolAllowed?.("deliver_draft");
-              const stagedFallback = activeAttachments.readFile(ctx.jobId, relPath);
+              const stagedFallback = activeAttachments.readFile(ctx.jobId, displayPath) ?? activeAttachments.readFile(ctx.jobId, relPath);
               if (!stagedFallback) throw sandboxErr;
               if (stagedFallback.byteLength > MAX_PROMOTED_BLOB_BYTES) {
                 throw new Error(`${absPath} exceeds maximum blob size`);
@@ -1288,7 +1354,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
               bytes = stagedFallback;
             }
           } else {
-            const stagedBytes = activeAttachments.readFile(ctx.jobId, relPath);
+            const stagedBytes = activeAttachments.readFile(ctx.jobId, displayPath) ?? activeAttachments.readFile(ctx.jobId, relPath);
             if (!stagedBytes) {
               throw new Error("deliver_draft cannot promote workspace files when sandbox is inactive");
             }
@@ -1306,11 +1372,11 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             }
           }
           const explicitMime = typeof fileObj.mime === "string" ? fileObj.mime : undefined;
-          const mime = detectMediaMime(bytes, relPath, explicitMime);
+          const mime = detectMediaMime(bytes, displayPath, explicitMime);
           const kept = await storeBlob(ctx, bytes, mime);
           const alt = typeof fileObj.alt === "string" && fileObj.alt.trim() !== "" ? fileObj.alt.trim() : undefined;
           blobs.push({
-            path: relPath,
+            path: displayPath,
             cid: kept.cid,
             mime,
             size: kept.size,
@@ -1921,7 +1987,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     const direct = activeAttachments.readFile(ctx.jobId, rawPath);
     if (direct) return direct;
     if (opts.getSandbox()) {
-      const { relPath, absPath } = resolveWorkspacePath(rawPath, false);
+      const { relPath, absPath } = resolveWorkspacePathForContext(ctx, rawPath, false);
       const readOut = asObject(
         await runWorkspaceJs(
           ctx,
@@ -2260,7 +2326,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     askOwner,
     transcribeAudioTool,
     drawIllustrationTool,
-    gardenDesign(runWorkspaceJs, resolveWorkspacePath),
+    gardenDesign(runWorkspaceJs, (p, allowRoot, toolCtx) =>
+      toolCtx ? resolveWorkspacePathForContext(toolCtx, p, allowRoot) : resolveWorkspacePath(p, allowRoot),
+    ),
     deliverDraft,
     publishCityNoticeTool,
     publishCityArchiveTool,

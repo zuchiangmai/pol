@@ -27,15 +27,22 @@ import {
   type WatchTarget,
 } from "@earendil-works/pi-durable/env";
 import { Connection, localDaemon, RemoteExecutionEnv, type SshConnectOptions, sshConnection } from "@earendil-works/pi-env";
+import { type ComputerMode, resolveBotWorkspaceCwd, resolveBotWorkspacePath, WorkspacePathError } from "rakazo-computer";
 import type { SandboxBackend } from "./sandbox.ts";
 
 export const WORKSPACE_ROOT = "/workspace";
+
+export interface TeamWorkspaceScope {
+  readonly scope: ComputerMode;
+  readonly botId: string;
+}
 
 export interface SandboxExecutionEnvOptions {
   readonly sandbox: SandboxBackend;
   readonly signal?: AbortSignal;
   readonly sessionId: string;
   readonly cwd?: string;
+  readonly teamScope?: TeamWorkspaceScope;
   readonly defaultTimeoutMs?: number | (() => number);
   readonly maxOutputBytes?: number;
   readonly allowNet?: () => boolean;
@@ -48,6 +55,7 @@ export interface PiDaemonExecutionEnvOptions {
   readonly realWorkspaceRoot: string;
   readonly local?: boolean;
   readonly cwd?: string;
+  readonly teamScope?: TeamWorkspaceScope;
   readonly defaultTimeoutMs?: number | (() => number);
   readonly shellEnv?: Readonly<Record<string, string>>;
   readonly closeConnectionOnCleanup?: boolean;
@@ -58,17 +66,50 @@ function readTimeoutMs(raw: number | (() => number) | undefined): number {
   return typeof val === "number" && Number.isFinite(val) && val >= 1_000 ? Math.trunc(val) : 120_000;
 }
 
+function defaultTeamCwd(teamScope: TeamWorkspaceScope | undefined): string {
+  if (teamScope?.scope !== "team") return WORKSPACE_ROOT;
+  const rel = resolveBotWorkspaceCwd("team", teamScope.botId, undefined);
+  return rel ? posix.join(WORKSPACE_ROOT, rel) : WORKSPACE_ROOT;
+}
+
+function initialEnvCwd(cwd: string | undefined, teamScope: TeamWorkspaceScope | undefined): string {
+  const base = defaultTeamCwd(teamScope);
+  if (!cwd) return base;
+  const norm = normalizeWorkspacePath(base, cwd, teamScope);
+  return norm.ok ? norm.value.virtualPath : base;
+}
+
 function normalizeWorkspacePath(
   cwd: string,
   rawPath: string,
+  teamScope?: TeamWorkspaceScope,
 ): Result<{ readonly virtualPath: string; readonly relPath: string }, FileError> {
   if (!rawPath || rawPath.includes("\u0000")) {
     return err(new FileError("invalid", "Path must be a non-empty string without null bytes", rawPath));
   }
-  const base = cwd.startsWith(WORKSPACE_ROOT) ? cwd : WORKSPACE_ROOT;
+  const base = cwd.startsWith(WORKSPACE_ROOT) ? cwd : defaultTeamCwd(teamScope);
   let candidate = rawPath.trim();
-  if (candidate === "~") candidate = WORKSPACE_ROOT;
+  if (candidate === "~" || candidate === "/home/rakazo") candidate = WORKSPACE_ROOT;
   else if (candidate.startsWith("~/")) candidate = posix.join(WORKSPACE_ROOT, candidate.slice(2));
+  else if (candidate.startsWith("/home/rakazo/")) {
+    candidate = posix.join(WORKSPACE_ROOT, candidate.slice("/home/rakazo/".length));
+  }
+  if (
+    teamScope?.scope === "team" &&
+    !candidate.startsWith("/") &&
+    (candidate === "shared" || candidate.startsWith("shared/") || candidate === "bots" || candidate.startsWith("bots/"))
+  ) {
+    try {
+      const rel = resolveBotWorkspacePath("team", teamScope.botId, candidate);
+      const virtualPath = rel ? posix.join(WORKSPACE_ROOT, rel) : WORKSPACE_ROOT;
+      return ok({ virtualPath, relPath: rel || "." });
+    } catch (caught) {
+      if (caught instanceof WorkspacePathError) {
+        return err(new FileError("permission_denied", caught.message, rawPath));
+      }
+      throw caught;
+    }
+  }
   const resolved = candidate.startsWith("/") ? posix.normalize(candidate) : posix.resolve(base, candidate);
   if (resolved !== WORKSPACE_ROOT && !resolved.startsWith(`${WORKSPACE_ROOT}/`)) {
     return err(new FileError("permission_denied", `Path escapes ${WORKSPACE_ROOT}: ${rawPath}`, rawPath));
@@ -85,9 +126,10 @@ function normalizePosixRoot(root: string, local: boolean): string {
 export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions): ExecutionEnv {
   const local = options.local === true;
   const realRoot = normalizePosixRoot(options.realWorkspaceRoot, local);
-  let currentCwd = options.cwd?.startsWith(WORKSPACE_ROOT) ? posix.normalize(options.cwd) : WORKSPACE_ROOT;
+  let currentCwd = initialEnvCwd(options.cwd, options.teamScope);
 
   const toReal = (relPath: string): string => (relPath === "." ? realRoot : `${realRoot}/${relPath}`);
+  const initialRelPath = currentCwd === WORKSPACE_ROOT ? "." : currentCwd.slice(WORKSPACE_ROOT.length + 1);
 
   const toVirtual = (realPath: string): string | undefined => {
     const clean = realPath.length > 1 ? realPath.replace(/\/+$/, "") : realPath;
@@ -110,7 +152,7 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
   const remote = new RemoteExecutionEnv({
     connection: options.connection,
     id: `pi-env:${options.sessionId}`,
-    cwd: realRoot,
+    cwd: toReal(initialRelPath),
     ...(options.shellEnv ? { shellEnv: { ...options.shellEnv } } : {}),
   });
 
@@ -130,7 +172,7 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
       return currentCwd;
     },
     set cwd(next: string) {
-      const norm = normalizeWorkspacePath(currentCwd, next);
+      const norm = normalizeWorkspacePath(currentCwd, next, options.teamScope);
       if (norm.ok) {
         currentCwd = norm.value.virtualPath;
         remote.cwd = toReal(norm.value.relPath);
@@ -139,7 +181,7 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
 
     async absolutePath(rawPath: string, context: Context): Promise<Result<string, FileError>> {
       if (context.abortSignal?.aborted) return err(new FileError("aborted", "Operation aborted", rawPath));
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       return norm.ok ? ok(norm.value.virtualPath) : norm;
     },
 
@@ -147,12 +189,12 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
       if (context.abortSignal?.aborted) return err(new FileError("aborted", "Operation aborted"));
       if (parts.length === 0) return ok(currentCwd);
       const joined = parts[0]?.startsWith("/") ? posix.join(...parts) : posix.resolve(currentCwd, posix.join(...parts));
-      const norm = normalizeWorkspacePath(currentCwd, joined);
+      const norm = normalizeWorkspacePath(currentCwd, joined, options.teamScope);
       return norm.ok ? ok(norm.value.virtualPath) : err(new FileError("permission_denied", `Joined path escapes ${WORKSPACE_ROOT}`));
     },
 
     async readTextFile(rawPath: string, context: Context): Promise<Result<string, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       const real = toReal(norm.value.relPath);
       const checked = await checkCanonicalInside(real, norm.value.virtualPath, context);
@@ -161,7 +203,7 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
     },
 
     async readBinaryFile(rawPath: string, context: Context): Promise<Result<Uint8Array, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       const real = toReal(norm.value.relPath);
       const checked = await checkCanonicalInside(real, norm.value.virtualPath, context);
@@ -174,7 +216,7 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
       readerOpts: { noFollow?: boolean } | undefined,
       context: Context,
     ): Promise<Result<BinaryReader, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       const real = toReal(norm.value.relPath);
       if (!readerOpts?.noFollow) {
@@ -196,7 +238,7 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
     },
 
     async openTextLineReader(rawPath: string, context: Context): Promise<Result<TextLineReader, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       const real = toReal(norm.value.relPath);
       const checked = await checkCanonicalInside(real, norm.value.virtualPath, context);
@@ -209,7 +251,7 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
       lineOpts: { maxLines?: number } | undefined,
       context: Context,
     ): Promise<Result<string[], FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       const real = toReal(norm.value.relPath);
       const checked = await checkCanonicalInside(real, norm.value.virtualPath, context);
@@ -218,14 +260,14 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
     },
 
     async writeFile(rawPath: string, content: string | Uint8Array, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       if (norm.value.relPath === ".") {
         return err(new FileError("is_directory", "Cannot overwrite workspace root directory", norm.value.virtualPath));
       }
       const real = toReal(norm.value.relPath);
       const parentVirtual = posix.dirname(norm.value.virtualPath);
-      const parentNorm = normalizeWorkspacePath(currentCwd, parentVirtual);
+      const parentNorm = normalizeWorkspacePath(currentCwd, parentVirtual, options.teamScope);
       if (!parentNorm.ok) return parentNorm;
       const parentReal = toReal(parentNorm.value.relPath);
       const mkRes = await remote.createDir(parentReal, { recursive: true }, context);
@@ -236,7 +278,7 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
     },
 
     async appendFile(rawPath: string, content: string | Uint8Array, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       if (norm.value.relPath === ".") {
         return err(new FileError("is_directory", "Cannot append to workspace root directory", norm.value.virtualPath));
@@ -249,27 +291,27 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
     },
 
     async truncateFile(rawPath: string, size: number, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       return remote.truncateFile(toReal(norm.value.relPath), size, context);
     },
 
     async flushFile(rawPath: string, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       return remote.flushFile(toReal(norm.value.relPath), context);
     },
 
     async flushDir(rawPath: string, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       return remote.flushDir(toReal(norm.value.relPath), context);
     },
 
     async renameFile(sourcePath: string, destinationPath: string, context: Context): Promise<Result<void, FileError>> {
-      const src = normalizeWorkspacePath(currentCwd, sourcePath);
+      const src = normalizeWorkspacePath(currentCwd, sourcePath, options.teamScope);
       if (!src.ok) return src;
-      const dst = normalizeWorkspacePath(currentCwd, destinationPath);
+      const dst = normalizeWorkspacePath(currentCwd, destinationPath, options.teamScope);
       if (!dst.ok) return dst;
       const dstParent = toReal(posix.dirname(dst.value.relPath));
       const mkRes = await remote.createDir(dstParent, { recursive: true }, context);
@@ -278,21 +320,21 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
     },
 
     async fileInfo(rawPath: string, context: Context): Promise<Result<FileInfo, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       const res = await remote.fileInfo(toReal(norm.value.relPath), context);
       return res.ok ? ok(mapInfo(res.value)) : res;
     },
 
     async listDir(rawPath: string, context: Context): Promise<Result<FileInfo[], FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       const res = await remote.listDir(toReal(norm.value.relPath), context);
       return res.ok ? ok(res.value.map(mapInfo)) : res;
     },
 
     async listFiles(rawPath: string, listOpts: ListFilesOptions | undefined, context: Context): Promise<Result<FileListing, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       return remote.listFiles(toReal(norm.value.relPath), listOpts, context);
     },
@@ -302,13 +344,13 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
       searchOpts: FileSearchOptions | undefined,
       context: Context,
     ): Promise<Result<FileSearch, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       return remote.openFileSearch(toReal(norm.value.relPath), searchOpts, context);
     },
 
     async openDirReader(rawPath: string, context: Context): Promise<Result<DirReader, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       const opened = await remote.openDirReader(toReal(norm.value.relPath), context);
       if (!opened.ok) return opened;
@@ -323,19 +365,19 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
     },
 
     async canonicalPath(rawPath: string, context: Context): Promise<Result<string, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       return checkCanonicalInside(toReal(norm.value.relPath), norm.value.virtualPath, context);
     },
 
     async exists(rawPath: string, context: Context): Promise<Result<boolean, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       return remote.exists(toReal(norm.value.relPath), context);
     },
 
     async createDir(rawPath: string, dirOpts: { recursive?: boolean } | undefined, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       return remote.createDir(toReal(norm.value.relPath), dirOpts, context);
     },
@@ -345,7 +387,7 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
       rmOpts: { recursive?: boolean; force?: boolean } | undefined,
       context: Context,
     ): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       if (norm.value.relPath === ".") {
         return err(new FileError("permission_denied", "Cannot remove workspace root directory", norm.value.virtualPath));
@@ -380,7 +422,7 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
     ): Promise<Result<FileWatcher, FileError>> {
       const mappedTargets: WatchTarget[] = [];
       for (const target of targets) {
-        const norm = normalizeWorkspacePath(currentCwd, target.path);
+        const norm = normalizeWorkspacePath(currentCwd, target.path, options.teamScope);
         if (!norm.ok) return norm;
         mappedTargets.push({ ...target, path: toReal(norm.value.relPath) });
       }
@@ -410,7 +452,7 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
         return err(new ExecutionError("spawn_error", "Empty command array"));
       }
       const cwdNorm = execOpts?.cwd
-        ? normalizeWorkspacePath(currentCwd, execOpts.cwd)
+        ? normalizeWorkspacePath(currentCwd, execOpts.cwd, options.teamScope)
         : ok({ virtualPath: currentCwd, relPath: currentCwd === WORKSPACE_ROOT ? "." : currentCwd.slice(WORKSPACE_ROOT.length + 1) });
       if (!cwdNorm.ok) {
         const cause = cwdNorm.error instanceof Error ? cwdNorm.error : new Error(String(cwdNorm.error));
@@ -691,6 +733,8 @@ try {
 
 export interface DeferredExecutionEnvOptions {
   readonly onMutate?: () => void;
+  readonly initialCwd?: string;
+  readonly teamScope?: TeamWorkspaceScope;
 }
 
 export function deferredExecutionEnv(
@@ -700,7 +744,7 @@ export function deferredExecutionEnv(
 ): ExecutionEnv {
   let opened: Promise<ExecutionEnv> | undefined;
   let remote: ExecutionEnv | undefined;
-  let cwd = WORKSPACE_ROOT;
+  let cwd = initialEnvCwd(options?.initialCwd, options?.teamScope);
   const open = () =>
     (opened ??= connect().then((env) => {
       remote = env;
@@ -718,7 +762,7 @@ export function deferredExecutionEnv(
     set cwd(next: string) {
       if (remote) remote.cwd = next;
       else {
-        const path = normalizeWorkspacePath(cwd, next);
+        const path = normalizeWorkspacePath(cwd, next, options?.teamScope);
         if (path.ok) cwd = path.value.virtualPath;
       }
     },
@@ -801,6 +845,8 @@ export async function openSandboxExecutionEnv(options: SandboxExecutionEnvOption
   if (options.sandbox.openExecutionEnv) {
     return options.sandbox.openExecutionEnv({
       sessionId: options.sessionId,
+      ...(options.cwd ? { cwd: options.cwd } : {}),
+      ...(options.teamScope ? { teamScope: options.teamScope } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
       timeoutMs: readTimeoutMs(options.defaultTimeoutMs),
       ...(options.allowNet ? { allowNet: options.allowNet() } : {}),
@@ -812,7 +858,7 @@ export async function openSandboxExecutionEnv(options: SandboxExecutionEnvOption
 
 export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): ExecutionEnv {
   const { sandbox, sessionId } = options;
-  let currentCwd = options.cwd?.startsWith(WORKSPACE_ROOT) ? posix.normalize(options.cwd) : WORKSPACE_ROOT;
+  let currentCwd = initialEnvCwd(options.cwd, options.teamScope);
   const allowNetOf = (): boolean => (options.allowNet ? options.allowNet() : true);
   const maxOutputBytes = options.maxOutputBytes ?? 256_000;
 
@@ -873,7 +919,7 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
     noFollow: boolean,
     context: Context,
   ): Promise<Result<{ readonly info: FileInfo; readonly bytes: Uint8Array }, FileError>> => {
-    const norm = normalizeWorkspacePath(currentCwd, rawPath);
+    const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
     if (!norm.ok) return norm;
     const reply = await runFsOp<{ readonly info: FileInfo; readonly base64: string }>(
       "read",
@@ -895,14 +941,14 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
       return currentCwd;
     },
     set cwd(next: string) {
-      const norm = normalizeWorkspacePath(currentCwd, next);
+      const norm = normalizeWorkspacePath(currentCwd, next, options.teamScope);
       if (norm.ok) currentCwd = norm.value.virtualPath;
     },
 
     async absolutePath(rawPath: string, context: Context): Promise<Result<string, FileError>> {
       const aborted = checkAbort(context, rawPath);
       if (aborted) return aborted;
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       return norm.ok ? ok(norm.value.virtualPath) : norm;
     },
 
@@ -910,9 +956,9 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
       const aborted = checkAbort(context);
       if (aborted) return aborted;
       if (parts.length === 0) return ok(currentCwd);
-      return normalizeWorkspacePath(currentCwd, posix.join(...parts)).ok
-        ? ok(posix.normalize(parts[0]?.startsWith("/") ? posix.join(...parts) : posix.resolve(currentCwd, posix.join(...parts))))
-        : err(new FileError("permission_denied", `Joined path escapes ${WORKSPACE_ROOT}`));
+      const joined = parts[0]?.startsWith("/") ? posix.join(...parts) : posix.resolve(currentCwd, posix.join(...parts));
+      const norm = normalizeWorkspacePath(currentCwd, joined, options.teamScope);
+      return norm.ok ? ok(norm.value.virtualPath) : err(new FileError("permission_denied", `Joined path escapes ${WORKSPACE_ROOT}`));
     },
 
     async readTextFile(rawPath: string, context: Context): Promise<Result<string, FileError>> {
@@ -1013,7 +1059,7 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
     },
 
     async writeFile(rawPath: string, content: string | Uint8Array, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       if (norm.value.relPath === ".") {
         return err(new FileError("is_directory", "Cannot overwrite workspace root directory", norm.value.virtualPath));
@@ -1045,7 +1091,7 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
     },
 
     async appendFile(rawPath: string, content: string | Uint8Array, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       if (norm.value.relPath === ".") {
         return err(new FileError("is_directory", "Cannot append to workspace root directory", norm.value.virtualPath));
@@ -1058,7 +1104,7 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
     },
 
     async truncateFile(rawPath: string, size: number, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       const res = await runFsOp<null>("truncate", norm.value.relPath, norm.value.virtualPath, context, {
         POL_ARG: String(Math.max(0, Math.trunc(size))),
@@ -1074,14 +1120,14 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
     async flushDir(rawPath: string, context: Context): Promise<Result<void, FileError>> {
       const aborted = checkAbort(context, rawPath);
       if (aborted) return aborted;
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       return norm.ok ? ok(undefined) : norm;
     },
 
     async renameFile(sourcePath: string, destinationPath: string, context: Context): Promise<Result<void, FileError>> {
-      const src = normalizeWorkspacePath(currentCwd, sourcePath);
+      const src = normalizeWorkspacePath(currentCwd, sourcePath, options.teamScope);
       if (!src.ok) return src;
-      const dst = normalizeWorkspacePath(currentCwd, destinationPath);
+      const dst = normalizeWorkspacePath(currentCwd, destinationPath, options.teamScope);
       if (!dst.ok) return dst;
       const res = await runFsOp<null>("rename", src.value.relPath, src.value.virtualPath, context, {
         POL_REL2: dst.value.relPath,
@@ -1090,13 +1136,13 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
     },
 
     async fileInfo(rawPath: string, context: Context): Promise<Result<FileInfo, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       return runFsOp<FileInfo>("info", norm.value.relPath, norm.value.virtualPath, context);
     },
 
     async listDir(rawPath: string, context: Context): Promise<Result<FileInfo[], FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       return runFsOp<FileInfo[]>("listdir", norm.value.relPath, norm.value.virtualPath, context);
     },
@@ -1139,19 +1185,19 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
     },
 
     async canonicalPath(rawPath: string, context: Context): Promise<Result<string, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       return runFsOp<string>("canonical", norm.value.relPath, norm.value.virtualPath, context);
     },
 
     async exists(rawPath: string, context: Context): Promise<Result<boolean, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       return runFsOp<boolean>("exists", norm.value.relPath, norm.value.virtualPath, context);
     },
 
     async createDir(rawPath: string, opts: { recursive?: boolean } | undefined, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       const res = await runFsOp<null>("mkdir", norm.value.relPath, norm.value.virtualPath, context, {
         POL_ARG: opts?.recursive ? "recursive" : "single",
@@ -1164,7 +1210,7 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
       opts: { recursive?: boolean; force?: boolean } | undefined,
       context: Context,
     ): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath);
+      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
       if (!norm.ok) return norm;
       if (norm.value.relPath === ".") {
         return err(new FileError("permission_denied", "Cannot remove workspace root directory", norm.value.virtualPath));
@@ -1200,8 +1246,11 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
       }
       const code = typeof command === "string" ? command : (command as readonly string[]).map(shellQuote).join(" ");
       const cwdNorm: Result<{ readonly virtualPath: string; readonly relPath: string }, FileError> = execOpts?.cwd
-        ? normalizeWorkspacePath(currentCwd, execOpts.cwd)
-        : ok({ virtualPath: currentCwd, relPath: "." });
+        ? normalizeWorkspacePath(currentCwd, execOpts.cwd, options.teamScope)
+        : ok({
+            virtualPath: currentCwd,
+            relPath: currentCwd === WORKSPACE_ROOT ? "." : currentCwd.slice(WORKSPACE_ROOT.length + 1),
+          });
       if (!cwdNorm.ok) {
         const cause = cwdNorm.error instanceof Error ? cwdNorm.error : new Error(String(cwdNorm.error));
         return err(new ExecutionError("spawn_error", cause.message, cause));

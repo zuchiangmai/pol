@@ -21,6 +21,7 @@
     "@pol/host": "*",
     "@pol/svc-kit": "*",
     "@pol/zu": "*",
-    "cordis": "*"
+    "cordis": "*",
+    "rakazo-computer": "*"
   }
 }

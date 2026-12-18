@@ -7,7 +7,7 @@ import { expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "../src/pi-models.ts";
 import * as preview from "../src/preview-codex.ts";
-import { AgentStore, agentDbPath } from "../src/store.ts";
+import { AgentStore, agentDbPath, teamComputerKey } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 
@@ -126,7 +126,7 @@ async function run(answers: Partial<AgentChatAnswer>[], privateModel = true, sel
         expect(store.getCheckpointState(job, checkpoint.seq)?.workspaceUnavailable).toBe(true);
       }
       const history = store.eventsAfter(job, 0);
-      await sandbox.closeSession?.(job);
+      await sandbox.closeSession?.(teamComputerKey(asker));
       requests.length = 0;
       const next = retry.say ? runner.say(asker, job, retry.ask) : runner.start(asker, { ...input, ask: retry.ask });
       expect(next.job).toBe(job);

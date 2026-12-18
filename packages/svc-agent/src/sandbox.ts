@@ -5,7 +5,7 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { type Connection, type SshConnectOptions, sshConnection } from "@earendil-works/pi-env";
 import { type Live, readLive } from "@pol/boot/config";
 import { asObject } from "@pol/svc-kit";
-import { createPiDaemonExecutionEnv, WORKSPACE_ROOT } from "./pi-env.ts";
+import { createPiDaemonExecutionEnv, type TeamWorkspaceScope, WORKSPACE_ROOT } from "./pi-env.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
 import type { SandboxLeases } from "./sandbox-leases.ts";
 import { buildVmTransferCommand, type SandboxTransferEndpoint } from "./workspace-transfer.ts";
@@ -38,11 +38,14 @@ export interface SandboxStagedFile {
   readonly path: string;
   readonly bytes: Uint8Array;
   readonly clearDirs?: readonly string[];
+  readonly ensureDirs?: readonly string[];
   readonly reuseIfUnchanged?: boolean;
 }
 
 export interface SandboxOpenEnvOptions {
   readonly sessionId: string;
+  readonly cwd?: string;
+  readonly teamScope?: TeamWorkspaceScope;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
   readonly allowNet?: boolean;
@@ -85,6 +88,7 @@ export interface SandboxBackend {
     signal?: AbortSignal,
     allowNet?: boolean,
     transfer?: SandboxTransferEndpoint,
+    targetSubdir?: string,
   ): Promise<void>;
   restrictEgress?(sessionId: string): Promise<void>;
   warmStandby?(): Promise<void>;
@@ -123,6 +127,7 @@ export interface ExeDevSandboxOptions {
   readonly sshDomain?: string;
   readonly createSshConnection?: (opts: SshConnectOptions) => Connection;
   readonly onCleanupError?: (vmName: string, err: unknown) => void;
+  readonly onBeforeIdleEvict?: (sessionId: string) => Promise<void> | void;
 }
 
 const ENV_KEY = /^[A-Z_][A-Z0-9_]{0,63}$/;
@@ -140,16 +145,24 @@ const HEARTBEAT_MS = 30_000;
 const BUNDLE_SINGLE_FILE_MAX_B64 = 48_000;
 const EXPORT_WORKSPACE_EXCLUDES = [
   "--exclude='./.pol/plugins.json'",
+  "--exclude='./bots/*/.pol/plugins.json'",
   "--exclude='__pycache__'",
   "--exclude='.pytest_cache'",
   "--exclude='.mypy_cache'",
   "--exclude='.ruff_cache'",
   "--exclude='.cache'",
+  "--exclude='node_modules'",
+  "--exclude='.venv'",
+  "--exclude='.next'",
+  "--exclude='.turbo'",
+  "--exclude='.npm'",
+  "--exclude='.pnpm-store'",
 ].join(" ");
 export const EXPORT_WORKSPACE_SH = `test -d /workspace && test -n "$(ls -A /workspace)" && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then tar ${EXPORT_WORKSPACE_EXCLUDES} -cf - -C /workspace . | zstd -q -c | base64; else tar ${EXPORT_WORKSPACE_EXCLUDES} --zstd -cf - -C /workspace . | base64; fi'`;
 
 function isHostMetaPath(relPath: string): boolean {
-  return relPath === ".pol/plugins.json" || relPath === ".pol/SOUL.md" || relPath === ".pol/SESSION.txt";
+  const leaf = relPath.startsWith("bots/") ? relPath.slice(relPath.indexOf("/", 5) + 1) : relPath;
+  return leaf === ".pol/plugins.json" || leaf === ".pol/SOUL.md" || leaf === ".pol/SESSION.txt";
 }
 
 interface ExeReply {
@@ -791,11 +804,24 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     if (!tok) {
       return destroyEntry(entry);
     }
-    const idleStartedAt = entry.lastUsedAt;
     const task = (async () => {
+      if (opts.onBeforeIdleEvict) {
+        await Promise.resolve(opts.onBeforeIdleEvict(entry.sessionId)).catch(() => undefined);
+      }
+      if (entry.closed || disposed || entry.activeCount > 0 || entry.pinned || entry.paused) {
+        armIdleTimer(entry);
+        return;
+      }
+      const idleStartedAt = entry.lastUsedAt;
+      const liveTok = readToken() ?? entry.lastToken;
+      if (!liveTok) {
+        await destroyEntry(entry);
+        return;
+      }
       const guard = combineSignals(LIFECYCLE_TIMEOUT_MS, disposeController.signal);
       try {
-        const res = await postExec(`pause ${entry.vmName}`, tok, guard.signal);
+        await closeSshDaemonConnection(entry.vmName);
+        const res = await postExec(`pause ${entry.vmName}`, liveTok, guard.signal);
         if (res.status >= 400 || res.exitCode !== 0) {
           await destroyEntry(entry);
           return;
@@ -817,6 +843,21 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     });
     entry.pausing = task;
     return task;
+  };
+
+  const evictIdleEntry = async (entry: SessionEntry): Promise<void> => {
+    if (entry.closed || disposed || entry.activeCount > 0 || entry.pinned) {
+      armIdleTimer(entry);
+      return;
+    }
+    if (opts.onBeforeIdleEvict) {
+      await Promise.resolve(opts.onBeforeIdleEvict(entry.sessionId)).catch(() => undefined);
+    }
+    if (entry.closed || disposed || entry.activeCount > 0 || entry.pinned) {
+      armIdleTimer(entry);
+      return;
+    }
+    await destroyEntry(entry);
   };
 
   const armIdleTimer = (entry: SessionEntry): void => {
@@ -841,7 +882,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     const reapDelay = Math.max(1, ttlMs - elapsed);
     const timer = setTimeout(() => {
       entry.idleTimer = undefined;
-      void destroyEntry(entry);
+      void evictIdleEntry(entry);
     }, reapDelay);
     timer.unref?.();
     entry.idleTimer = timer;
@@ -1463,13 +1504,18 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       if (!key) throw new Error("stageFiles requires a non-empty sessionId");
       const clearDirsRaw = files.flatMap((file) => file.clearDirs ?? []);
       const clearResolved = [...new Set(clearDirsRaw)].map((dir) => resolveSandboxFilePath(dir));
-      if (files.length === 0 && clearResolved.length === 0) return;
+      const ensureDirsRaw = files.flatMap((file) => file.ensureDirs ?? []);
+      const ensureResolved = [...new Set(ensureDirsRaw)].map((dir) => resolveSandboxFilePath(dir));
+      if (files.length === 0 && clearResolved.length === 0 && ensureResolved.length === 0) return;
       const preparedFiles = files.map((file) => {
         const path = resolveSandboxFilePath(file.path);
         const cleared = clearResolved.some((dir) => path.absPath === dir.absPath || path.absPath.startsWith(`${dir.absPath}/`));
         return { ...path, bytes: file.bytes, reuseIfUnchanged: file.reuseIfUnchanged === true && !cleared };
       });
-      const shouldPack = clearResolved.length > 0 || files.some((file) => file.clearDirs !== undefined || file.path.startsWith(".pol/"));
+      const shouldPack =
+        clearResolved.length > 0 ||
+        ensureResolved.length > 0 ||
+        files.some((file) => file.clearDirs !== undefined || file.ensureDirs !== undefined || file.path.startsWith(".pol/"));
       const effectiveAllowNet = allowNet === false || sessions.get(key)?.egress === "none" ? false : allowNet;
       const cfg = readVmConfig(effectiveAllowNet);
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
@@ -1504,7 +1550,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           : new Set<number>();
         const matches = new Set<number>([...hostMatches, ...remoteCheck]);
         const rawPrepared = preparedFiles.filter((_, i) => !matches.has(i));
-        if (rawPrepared.length === 0 && clearResolved.length === 0) return;
+        if (rawPrepared.length === 0 && clearResolved.length === 0 && ensureResolved.length === 0) return;
         const recordHostMeta = () => {
           for (const [i, item] of preparedFiles.entries()) {
             if (!isHostMetaPath(item.relPath)) continue;
@@ -1604,7 +1650,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           includeClear: boolean,
         ): { readonly script: string; readonly temps: readonly string[] } => {
           const clearPart = includeClear && clearClauses ? ` && ${clearClauses}` : "";
-          const dirs = [...new Set(batch.map((item) => item.dirPath))].map(shellQuote).join(" ");
+          const extraDirs = includeClear ? ensureResolved.map((d) => d.absPath) : [];
+          const dirs = [...new Set([...extraDirs, ...batch.map((item) => item.dirPath)])].map(shellQuote).join(" ");
           const temps: string[] = [];
           const steps: string[] = [];
           for (const item of batch) {
@@ -1621,8 +1668,9 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           return { script, temps };
         };
 
-        if (small.length === 0 && clearClauses) {
-          await send(`${ENSURE_WORKSPACE_SH} && ${clearClauses}`);
+        if (small.length === 0 && (clearClauses || ensureResolved.length > 0)) {
+          const extraMkdir = ensureResolved.length > 0 ? ` && mkdir -p ${ensureResolved.map((d) => shellQuote(d.absPath)).join(" ")}` : "";
+          await send(`${ENSURE_WORKSPACE_SH}${clearClauses ? ` && ${clearClauses}` : ""}${extraMkdir}`);
         } else if (small.length > 0) {
           const maxBatchBytes = Math.max(STAGE_BASE64_CHUNK_BYTES, BUNDLE_SINGLE_FILE_MAX_B64 + 2_048);
           const batches: SmallEntry[][] = [];
@@ -1752,16 +1800,23 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       signal?: AbortSignal,
       allowNet?: boolean,
       transfer?: SandboxTransferEndpoint,
+      targetSubdir?: string,
     ): Promise<void> {
       const key = sessionId.trim();
       if (!key) throw new Error("importWorkspace requires a non-empty sessionId");
       if (archive.byteLength === 0) throw new Error("importWorkspace requires a non-empty .tar.zst archive");
+      const cleanSubdir = targetSubdir?.trim();
+      if (cleanSubdir !== undefined) {
+        if (!cleanSubdir || cleanSubdir.includes("..") || !/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(cleanSubdir)) {
+          throw new Error(`Invalid importWorkspace targetSubdir: ${targetSubdir}`);
+        }
+      }
       const effectiveAllowNet = allowNet === false || sessions.get(key)?.egress === "none" ? false : allowNet;
       const cfg = readVmConfig(effectiveAllowNet);
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
       const guard = combineSignals(timeoutMs, signal);
       const send = (body: string) => runSshChecked(entry, cfg.token, body, guard.signal, "importWorkspace");
-      if (transfer?.mode === "pull") {
+      if (!cleanSubdir && transfer?.mode === "pull") {
         try {
           await send(`${ENSURE_WORKSPACE_SH} && ${buildVmTransferCommand(transfer)}`);
           entry.hostMetaDigests.clear();
@@ -1771,6 +1826,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           endUse(entry);
         }
       }
+      const destDir = cleanSubdir ? `${WORKSPACE_ROOT}/${cleanSubdir}` : WORKSPACE_ROOT;
+      const prepareDest = cleanSubdir ? `mkdir -p ${destDir}` : "find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf {} +";
       const width = 45_000;
       const chunks = splitBase64Chunks(Buffer.from(archive).toString("base64"), (width * 4) / 3);
       const archivePath = `/tmp/pol-ckpt.tar.zst.${randomUUID()}`;
@@ -1781,7 +1838,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         await runSshChecked(
           entry,
           cfg.token,
-          `${verify} && ${ENSURE_WORKSPACE_SH} && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath} | tar -tf - >/dev/null; else tar --zstd -tf ${archivePath} >/dev/null; fi' && find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf {} + && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath} | tar -xf - -C /workspace; else tar --zstd -xf ${archivePath} -C /workspace; fi' && rm -f ${archivePath}`,
+          `${verify} && ${ENSURE_WORKSPACE_SH} && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath} | tar -tf - >/dev/null; else tar --zstd -tf ${archivePath} >/dev/null; fi' && ${prepareDest} && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath} | tar -xf - -C ${destDir}; else tar --zstd -xf ${archivePath} -C ${destDir}; fi' && rm -f ${archivePath}`,
           guard.signal,
           "importWorkspace",
         );
@@ -1855,6 +1912,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
               sessionId: envOpts.sessionId,
               realWorkspaceRoot: WORKSPACE_ROOT,
               local: false,
+              ...(envOpts.cwd ? { cwd: envOpts.cwd } : {}),
+              ...(envOpts.teamScope ? { teamScope: envOpts.teamScope } : {}),
               ...(envOpts.timeoutMs !== undefined ? { defaultTimeoutMs: envOpts.timeoutMs } : {}),
               ...(hasShellEnv ? { shellEnv: mergedShellEnv } : {}),
               closeConnectionOnCleanup: false,

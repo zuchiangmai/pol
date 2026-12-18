@@ -13,6 +13,7 @@ import {
   isAiCapabilityProfileId,
   SvcFailure,
 } from "@pol/svc-kit";
+import { EXECUTION_LEASE_MS } from "rakazo-computer";
 import { type BotSkill, readBotSkill, skillCard } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
 import { AgentHandoffs } from "./handoffs.ts";
@@ -241,6 +242,56 @@ export interface UpsertBotHeadInput {
   readonly markRead?: boolean;
   readonly lastSummary?: string | null;
   readonly updatedAt: number;
+}
+
+export type AgentComputerScope = "team" | "dedicated";
+
+export type AgentComputerState = "booting" | "running" | "suspended" | "stopped" | "error" | "quarantined";
+
+export interface AgentComputerRow {
+  readonly computerKey: string;
+  readonly city: string;
+  readonly owner: string;
+  readonly scope: AgentComputerScope;
+  readonly state: AgentComputerState;
+  readonly vmName?: string;
+  readonly homeSeq: number;
+  readonly restorePending: boolean;
+  readonly updatedAt: number;
+}
+
+export interface UpsertComputerInput {
+  readonly computerKey: string;
+  readonly city: string;
+  readonly owner: string;
+  readonly scope: AgentComputerScope;
+  readonly state: AgentComputerState;
+  readonly vmName?: string | null;
+  readonly homeSeq?: number;
+  readonly restorePending?: boolean;
+  readonly updatedAt: number;
+}
+
+export interface AgentComputerExecutionLeaseRow {
+  readonly computerKey: string;
+  readonly bot: string;
+  readonly jobId: string;
+  readonly runId: string;
+  readonly fence: number;
+  readonly expiresAt: number;
+  readonly updatedAt: number;
+}
+
+export type AcquireComputerLeaseResult =
+  | { readonly acquired: true; readonly lease: AgentComputerExecutionLeaseRow }
+  | { readonly acquired: false; readonly holder: AgentComputerExecutionLeaseRow };
+
+export function teamComputerKey(ownerDid: string): string {
+  return `team:${ownerDid}`;
+}
+
+export function dedicatedComputerKey(ownerDid: string, botId: string): string {
+  return `dedicated:${ownerDid}:${botId}`;
 }
 
 export type MemoryOrigin = "owner" | "agent" | "unknown";
@@ -553,6 +604,55 @@ const SCHEMA = `
     primary key (city, bot_id)
   ) strict;
   create index if not exists agent_city_passes_city on agent_city_passes(city, updated_at desc);
+
+  create table if not exists agent_computers (
+    computer_key    text primary key,
+    city            text not null,
+    owner_did       text not null,
+    scope           text not null,
+    state           text not null,
+    vm_name         text,
+    home_seq        integer not null default 0,
+    restore_pending integer not null default 0,
+    updated_at      integer not null
+  ) strict;
+  create index if not exists agent_computers_owner on agent_computers(city, owner_did, updated_at desc);
+
+  create table if not exists agent_computer_execution_leases (
+    computer_key text not null,
+    bot_id       text not null,
+    job_id       text not null,
+    run_id       text not null,
+    fence        integer not null default 1,
+    expires_at   integer not null,
+    updated_at   integer not null,
+    primary key (computer_key, bot_id)
+  ) strict;
+  create index if not exists agent_computer_leases_exp on agent_computer_execution_leases(computer_key, expires_at);
+
+  create table if not exists agent_bot_computer_scopes (
+    city       text not null,
+    owner_did  text not null,
+    bot_id     text not null,
+    scope      text not null,
+    updated_at integer not null,
+    primary key (city, owner_did, bot_id)
+  ) strict;
+
+  create table if not exists agent_bot_team_seeds (
+    city          text not null,
+    owner_did     text not null,
+    bot_id        text not null,
+    source_job_id text,
+    seeded_at     integer not null,
+    primary key (city, owner_did, bot_id)
+  ) strict;
+
+  create table if not exists agent_pending_team_copies (
+    job_id     text primary key,
+    from_bot   text not null,
+    updated_at integer not null
+  ) strict;
 `;
 
 const MIGRATION_COLUMNS = [
@@ -911,6 +1011,37 @@ function rowToMemory(row: Record<string, unknown>): AgentMemoryRow {
     topic: String(row.topic),
     text: String(row.text),
     tainted: false,
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+const VALID_COMPUTER_STATES = new Set<string>(["booting", "running", "suspended", "stopped", "error", "quarantined"]);
+
+function rowToComputer(row: Record<string, unknown>): AgentComputerRow {
+  const scope: AgentComputerScope = row.scope === "dedicated" ? "dedicated" : "team";
+  const rawState = typeof row.state === "string" ? row.state : "stopped";
+  const state: AgentComputerState = VALID_COMPUTER_STATES.has(rawState) ? (rawState as AgentComputerState) : "error";
+  return {
+    computerKey: String(row.computer_key),
+    city: String(row.city),
+    owner: String(row.owner_did),
+    scope,
+    state,
+    ...(typeof row.vm_name === "string" && row.vm_name !== "" ? { vmName: row.vm_name } : {}),
+    homeSeq: Math.max(0, Math.trunc(Number(row.home_seq ?? 0))),
+    restorePending: Number(row.restore_pending ?? 0) !== 0,
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+function rowToComputerExecutionLease(row: Record<string, unknown>): AgentComputerExecutionLeaseRow {
+  return {
+    computerKey: String(row.computer_key),
+    bot: String(row.bot_id),
+    jobId: String(row.job_id),
+    runId: String(row.run_id),
+    fence: Math.trunc(Number(row.fence ?? 1)),
+    expiresAt: Number(row.expires_at),
     updatedAt: Number(row.updated_at),
   };
 }
@@ -1573,6 +1704,7 @@ export class AgentStore {
       const recovered: string[] = [];
       for (const row of rows) {
         if (typeof row.id !== "string") continue;
+        this.db.prepare("update agent_computer_execution_leases set expires_at = 0 where job_id = ? and expires_at > 0").run(row.id);
         const job = this.getJob(row.id);
         if (!job) continue;
         recovered.push(row.id);
@@ -2611,6 +2743,296 @@ export class AgentStore {
 
   sandboxLeases(city: string): SandboxLeases {
     return new SandboxLeases(this.db, city);
+  }
+
+  getComputer(computerKey: string): AgentComputerRow | undefined {
+    if (!this.db.isOpen) return undefined;
+    const row = this.db.prepare("select * from agent_computers where computer_key = ?").get(computerKey) as
+      | Record<string, unknown>
+      | undefined;
+    return row ? rowToComputer(row) : undefined;
+  }
+
+  listComputersForOwner(city: string, owner: string): AgentComputerRow[] {
+    if (!this.db.isOpen) return [];
+    const rows = this.db
+      .prepare("select * from agent_computers where city = ? and owner_did = ? order by updated_at desc")
+      .all(city, owner) as Record<string, unknown>[];
+    return rows.map(rowToComputer);
+  }
+
+  upsertComputer(input: UpsertComputerInput): AgentComputerRow {
+    return this.transaction(() => {
+      const existing = this.getComputer(input.computerKey);
+      const vmName = input.vmName === undefined ? (existing?.vmName ?? null) : input.vmName || null;
+      const homeSeq = input.homeSeq === undefined ? (existing?.homeSeq ?? 0) : Math.max(0, Math.trunc(input.homeSeq));
+      const restorePending = input.restorePending === undefined ? (existing?.restorePending ?? false) : input.restorePending;
+      this.db
+        .prepare(
+          `insert into agent_computers (
+            computer_key, city, owner_did, scope, state, vm_name, home_seq, restore_pending, updated_at
+          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          on conflict(computer_key) do update set
+            city = excluded.city,
+            owner_did = excluded.owner_did,
+            scope = excluded.scope,
+            state = excluded.state,
+            vm_name = excluded.vm_name,
+            home_seq = excluded.home_seq,
+            restore_pending = excluded.restore_pending,
+            updated_at = excluded.updated_at`,
+        )
+        .run(
+          input.computerKey,
+          input.city,
+          input.owner,
+          input.scope,
+          input.state,
+          vmName,
+          homeSeq,
+          restorePending ? 1 : 0,
+          input.updatedAt,
+        );
+      const saved = this.getComputer(input.computerKey);
+      if (!saved) throw new Error("failed to save computer row");
+      return saved;
+    });
+  }
+
+  setComputerState(
+    computerKey: string,
+    patch: {
+      readonly state?: AgentComputerState;
+      readonly vmName?: string | null;
+      readonly homeSeq?: number;
+      readonly restorePending?: boolean;
+      readonly updatedAt: number;
+    },
+  ): AgentComputerRow | undefined {
+    return this.transaction(() => {
+      const existing = this.getComputer(computerKey);
+      if (!existing) return undefined;
+      return this.upsertComputer({
+        computerKey,
+        city: existing.city,
+        owner: existing.owner,
+        scope: existing.scope,
+        state: patch.state ?? existing.state,
+        vmName: patch.vmName === undefined ? (existing.vmName ?? null) : patch.vmName,
+        homeSeq: patch.homeSeq === undefined ? existing.homeSeq : patch.homeSeq,
+        restorePending: patch.restorePending === undefined ? existing.restorePending : patch.restorePending,
+        updatedAt: patch.updatedAt,
+      });
+    });
+  }
+
+  getBotComputerScope(city: string, owner: string, bot: string): AgentComputerScope {
+    if (!this.db.isOpen) return "team";
+    const row = this.db
+      .prepare("select scope from agent_bot_computer_scopes where city = ? and owner_did = ? and bot_id = ?")
+      .get(city, owner, bot.trim().toLowerCase()) as { scope?: unknown } | undefined;
+    return row?.scope === "dedicated" ? "dedicated" : "team";
+  }
+
+  setBotComputerScope(city: string, owner: string, bot: string, scope: AgentComputerScope, now = Date.now()): AgentComputerScope {
+    const cleanBot = bot.trim().toLowerCase();
+    this.db
+      .prepare(
+        `insert into agent_bot_computer_scopes (city, owner_did, bot_id, scope, updated_at)
+         values (?, ?, ?, ?, ?)
+         on conflict(city, owner_did, bot_id) do update set
+           scope = excluded.scope,
+           updated_at = excluded.updated_at`,
+      )
+      .run(city, owner, cleanBot, scope, now);
+    return scope;
+  }
+
+  hasTeamBotSeed(city: string, owner: string, bot: string): boolean {
+    if (!this.db.isOpen) return false;
+    const row = this.db
+      .prepare("select 1 from agent_bot_team_seeds where city = ? and owner_did = ? and bot_id = ? limit 1")
+      .get(city, owner, bot.trim().toLowerCase());
+    return row !== undefined;
+  }
+
+  markTeamBotSeeded(city: string, owner: string, bot: string, sourceJobId?: string | null, now = Date.now()): void {
+    this.db
+      .prepare(
+        `insert into agent_bot_team_seeds (city, owner_did, bot_id, source_job_id, seeded_at)
+         values (?, ?, ?, ?, ?)
+         on conflict(city, owner_did, bot_id) do update set
+           source_job_id = coalesce(excluded.source_job_id, agent_bot_team_seeds.source_job_id),
+           seeded_at = excluded.seeded_at`,
+      )
+      .run(city, owner, bot.trim().toLowerCase(), sourceJobId ?? null, now);
+  }
+
+  findLatestLegacyBotCheckpointJob(
+    city: string,
+    owner: string,
+    bot: string,
+    excludeJobIds: readonly string[] = [],
+  ): { readonly jobId: string; readonly seq: number } | undefined {
+    if (!this.db.isOpen) return undefined;
+    const excluded = new Set(excludeJobIds);
+    const cleanBot = bot.trim().toLowerCase();
+    const head = this.getBotHead(city, owner, cleanBot);
+    if (head?.latestCkptJobId && head.latestCkptSeq && !excluded.has(head.latestCkptJobId) && !head.latestCkptJobId.startsWith("team:")) {
+      return { jobId: head.latestCkptJobId, seq: head.latestCkptSeq };
+    }
+    const rows = this.db
+      .prepare(
+        `select id, checkpoints_json from agent_jobs
+         where city = ? and owner_did = ? and lower(bot_id) = ?
+           and checkpoints_json is not null and checkpoints_json != '[]'
+         order by updated_at desc limit 10`,
+      )
+      .all(city, owner, cleanBot) as Array<{ id?: unknown; checkpoints_json?: unknown }>;
+    for (const row of rows) {
+      const id = typeof row.id === "string" ? row.id : "";
+      if (!id || excluded.has(id) || id.startsWith("team:")) continue;
+      const ckpts = parseCheckpoints(typeof row.checkpoints_json === "string" ? row.checkpoints_json : null);
+      const last = ckpts.at(-1);
+      if (last && last.seq > 0) return { jobId: id, seq: last.seq };
+    }
+    return undefined;
+  }
+
+  acquireComputerExecutionLease(input: {
+    readonly computerKey: string;
+    readonly bot: string;
+    readonly jobId: string;
+    readonly runId: string;
+    readonly ttlMs?: number;
+    readonly now: number;
+  }): AcquireComputerLeaseResult {
+    const cleanBot = input.bot.trim().toLowerCase();
+    const expiresAt = input.now + (input.ttlMs ?? EXECUTION_LEASE_MS);
+    return this.transaction(() => {
+      const existingRow = this.db
+        .prepare("select * from agent_computer_execution_leases where computer_key = ? and bot_id = ?")
+        .get(input.computerKey, cleanBot) as Record<string, unknown> | undefined;
+      const existing = existingRow ? rowToComputerExecutionLease(existingRow) : undefined;
+      if (existing && existing.expiresAt > input.now && existing.runId !== input.runId) {
+        return { acquired: false, holder: existing };
+      }
+      const nextFence = existing ? existing.fence + 1 : 1;
+      this.db
+        .prepare(
+          `insert into agent_computer_execution_leases (
+            computer_key, bot_id, job_id, run_id, fence, expires_at, updated_at
+          ) values (?, ?, ?, ?, ?, ?, ?)
+          on conflict(computer_key, bot_id) do update set
+            job_id = excluded.job_id,
+            run_id = excluded.run_id,
+            fence = excluded.fence,
+            expires_at = excluded.expires_at,
+            updated_at = excluded.updated_at`,
+        )
+        .run(input.computerKey, cleanBot, input.jobId, input.runId, nextFence, expiresAt, input.now);
+      const saved = this.db
+        .prepare("select * from agent_computer_execution_leases where computer_key = ? and bot_id = ?")
+        .get(input.computerKey, cleanBot) as Record<string, unknown>;
+      return { acquired: true, lease: rowToComputerExecutionLease(saved) };
+    });
+  }
+
+  renewComputerExecutionLease(input: {
+    readonly computerKey: string;
+    readonly bot: string;
+    readonly runId: string;
+    readonly fence: number;
+    readonly ttlMs?: number;
+    readonly now: number;
+  }): boolean {
+    if (!this.db.isOpen) return false;
+    const cleanBot = input.bot.trim().toLowerCase();
+    const expiresAt = input.now + (input.ttlMs ?? EXECUTION_LEASE_MS);
+    const res = this.db
+      .prepare(
+        `update agent_computer_execution_leases
+         set expires_at = ?, updated_at = ?
+         where computer_key = ? and bot_id = ? and run_id = ? and fence = ?`,
+      )
+      .run(expiresAt, input.now, input.computerKey, cleanBot, input.runId, input.fence);
+    return Number(res.changes ?? 0) > 0;
+  }
+
+  releaseComputerExecutionLease(input: {
+    readonly computerKey: string;
+    readonly bot: string;
+    readonly runId?: string;
+    readonly fence?: number;
+  }): boolean {
+    if (!this.db.isOpen) return false;
+    const cleanBot = input.bot.trim().toLowerCase();
+    if (input.runId !== undefined && input.fence !== undefined) {
+      const res = this.db
+        .prepare(
+          `update agent_computer_execution_leases
+           set expires_at = 0
+           where computer_key = ? and bot_id = ? and run_id = ? and fence = ? and expires_at > 0`,
+        )
+        .run(input.computerKey, cleanBot, input.runId, input.fence);
+      return Number(res.changes ?? 0) > 0;
+    }
+    const res = this.db
+      .prepare("update agent_computer_execution_leases set expires_at = 0 where computer_key = ? and bot_id = ? and expires_at > 0")
+      .run(input.computerKey, cleanBot);
+    return Number(res.changes ?? 0) > 0;
+  }
+
+  listLiveComputerExecutionLeases(computerKey: string, now = Date.now()): AgentComputerExecutionLeaseRow[] {
+    if (!this.db.isOpen) return [];
+    const rows = this.db
+      .prepare("select * from agent_computer_execution_leases where computer_key = ? and expires_at > ? order by updated_at asc")
+      .all(computerKey, now) as Record<string, unknown>[];
+    return rows.map(rowToComputerExecutionLease);
+  }
+
+  hasOtherLiveComputerLeases(computerKey: string, exceptBot: string, now = Date.now()): boolean {
+    if (!this.db.isOpen) return false;
+    const cleanBot = exceptBot.trim().toLowerCase();
+    const row = this.db
+      .prepare("select 1 from agent_computer_execution_leases where computer_key = ? and bot_id != ? and expires_at > ? limit 1")
+      .get(computerKey, cleanBot, now);
+    return row !== undefined;
+  }
+
+  hasAnyLiveComputerLease(computerKey: string, now = Date.now()): boolean {
+    if (!this.db.isOpen) return false;
+    const row = this.db
+      .prepare("select 1 from agent_computer_execution_leases where computer_key = ? and expires_at > ? limit 1")
+      .get(computerKey, now);
+    return row !== undefined;
+  }
+
+  setPendingTeamCopy(jobId: string, fromBot: string, now = Date.now()): void {
+    const cleanBot = fromBot.trim().toLowerCase();
+    if (!cleanBot) return;
+    this.db
+      .prepare(
+        `insert into agent_pending_team_copies (job_id, from_bot, updated_at)
+         values (?, ?, ?)
+         on conflict(job_id) do update set
+           from_bot = excluded.from_bot,
+           updated_at = excluded.updated_at`,
+      )
+      .run(jobId, cleanBot, now);
+  }
+
+  getPendingTeamCopy(jobId: string): string | undefined {
+    if (!this.db.isOpen) return undefined;
+    const row = this.db.prepare("select from_bot from agent_pending_team_copies where job_id = ? limit 1").get(jobId) as
+      | { readonly from_bot?: unknown }
+      | undefined;
+    return typeof row?.from_bot === "string" && row.from_bot ? row.from_bot : undefined;
+  }
+
+  clearPendingTeamCopy(jobId: string): void {
+    if (!this.db.isOpen) return;
+    this.db.prepare("delete from agent_pending_team_copies where job_id = ?").run(jobId);
   }
 
   close(): void {

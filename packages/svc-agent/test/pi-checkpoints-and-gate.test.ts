@@ -1104,7 +1104,7 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
     expect(capturedSystemPrompt).toContain("pol <app> --schema");
     expect(capturedSystemPrompt).not.toContain("query_plugin");
     expect(capturedSystemPrompt).not.toContain("events.createEvent");
-    expect(capturedSystemPrompt).toContain("/workspace/.pol/plugins.json");
+    expect(capturedSystemPrompt).toContain("/workspace/bots/demos-scheduler/.pol/plugins.json");
 
     expect(toolResultsByCallId.read_schemas).toEqual(JSON.parse(pluginSchemasJson));
 

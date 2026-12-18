@@ -8,7 +8,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { DEFAULT_CHECKPOINT_KEEP_COUNT, LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
-import { AgentStore, agentDbPath } from "../src/store.ts";
+import { AgentStore, agentDbPath, teamComputerKey } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 
@@ -27,7 +27,11 @@ test("a handoff to an existing bot keeps the incoming files through a queued res
   await first.runner.drain();
   const source = first.runner.start(asker, { bot: "research", ask: "Find sources" });
   await first.runner.drain();
-  await first.sandbox.stageFiles?.(source.job, [{ path: "handoff.txt", bytes: Buffer.from("source artifact") }], 5000);
+  await first.sandbox.stageFiles?.(
+    teamComputerKey(asker),
+    [{ path: "bots/research/handoff.txt", bytes: Buffer.from("source artifact") }],
+    5000,
+  );
   const delivered = await first.runner.handoff(asker, {
     fromBot: "research",
     toBot: "editor",
@@ -49,7 +53,7 @@ test("a handoff to an existing bot keeps the incoming files through a queued res
   await next.runner.drain();
   const dir = next.vm.vmDirs.values().next().value?.workspace;
   if (!dir) throw new Error("Expected a resumed bot workspace");
-  expect(readFileSync(join(dir, "handoff.txt"), "utf8")).toBe("source artifact");
+  expect(readFileSync(join(dir, "bots/editor/handoff.txt"), "utf8")).toBe("source artifact");
 });
 
 function workspace() {
@@ -171,9 +175,9 @@ test("a cold personal chat reuses restored materials but updates changed and new
   expect(next.history.at(-1)).toEqual(["Read the sources", "Write the article"]);
   const dir = next.vm.vmDirs.values().next().value?.workspace;
   if (!dir) throw new Error("Expected the original conversation's workspace");
-  for (const file of files) expect(readFileSync(join(dir, "inputs", file.name)).toString("base64")).toBe(file.base64);
-  expect(readFileSync(join(dir, "inputs/notes"), "utf8")).toBe("edits");
-  expect(readFileSync(join(dir, "inputs/outline"), "utf8")).toBe("outline");
+  for (const file of files) expect(readFileSync(join(dir, "bots", "editor", "inputs", file.name)).toString("base64")).toBe(file.base64);
+  expect(readFileSync(join(dir, "bots", "editor", "inputs/notes"), "utf8")).toBe("edits");
+  expect(readFileSync(join(dir, "bots", "editor", "inputs/outline"), "utf8")).toBe("outline");
   expect(next.vm.rawCommands.filter((command) => command.includes("dd of="))).toHaveLength(0);
   expect(next.vm.rawCommands.filter((command) => command.startsWith("ssh ")).length).toBeLessThan(12);
 });
@@ -260,10 +264,10 @@ test("memory edits after eviction cannot start a blank computer over saved files
   await h.runner.drain();
   const dir = h.vm.vmDirs.values().next().value?.workspace;
   if (!dir) throw new Error("Expected the original workspace");
-  writeFileSync(join(dir, "report.txt"), "Saved work");
+  writeFileSync(join(dir, "bots", bot, "report.txt"), "Saved work");
   h.runner.say(asker, job, "Save");
   await h.runner.drain();
-  await h.sandbox.closeSession?.(job);
+  await h.sandbox.closeSession?.(teamComputerKey(asker));
   const before = h.vm.rawCommands.length;
   h.store.saveMemory({ city, owner: asker, bot, topic: "Style", text: "Write briefly.", now: 1 });
   await h.runner.refreshBotWorkspaces(asker, bot);
@@ -272,8 +276,8 @@ test("memory edits after eviction cannot start a blank computer over saved files
   await h.runner.drain();
   const restored = h.vm.vmDirs.values().next().value?.workspace;
   if (!restored) throw new Error("Expected the restored workspace");
-  expect(readFileSync(join(restored, "report.txt"), "utf8")).toBe("Saved work");
-  expect(readFileSync(join(restored, "MEMORY.md"), "utf8")).toContain("Write briefly.");
+  expect(readFileSync(join(restored, "bots", bot, "report.txt"), "utf8")).toBe("Saved work");
+  expect(readFileSync(join(restored, "bots", bot, "MEMORY.md"), "utf8")).toContain("Write briefly.");
 });
 
 test("damage detected while starting a tool cannot run it on an older archive", async () => {
@@ -311,7 +315,7 @@ test("only a new private job for the same Bot inherits its files through a chat-
   await h.runner.drain();
   const dir = h.vm.vmDirs.values().next().value?.workspace;
   if (!dir) throw new Error("Expected the original workspace");
-  writeFileSync(join(dir, "private.txt"), "private");
+  writeFileSync(join(dir, "bots", bot, "private.txt"), "private");
   h.runner.say(asker, source.job, "Save files");
   await h.runner.drain();
   h.faults.chatOnly = true;
@@ -334,14 +338,14 @@ test("only a new private job for the same Bot inherits its files through a chat-
   h.runner.say(asker, job, "Continue");
   await h.runner.drain();
   expect(h.faults.exports).toBe(exports);
-  expect(h.store.getCheckpointState(job, 2)?.workspaceSeq).toBe(1);
+  expect(h.store.getComputer(teamComputerKey(asker))?.homeSeq).toBe(2);
   h.close();
   const next = mount(root, false);
   next.runner.say(asker, job, "Read files");
   await next.runner.drain();
   const restored = next.vm.vmDirs.values().next().value?.workspace;
   if (!restored) throw new Error("Expected the private workspace");
-  expect(readFileSync(join(restored, "private.txt"), "utf8")).toBe("private");
+  expect(readFileSync(join(restored, "bots", bot, "private.txt"), "utf8")).toBe("private");
 });
 
 test("a plain task saves a conversation without a computer", async () => {

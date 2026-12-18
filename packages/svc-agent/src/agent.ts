@@ -1186,7 +1186,7 @@ function createHostSandbox(
   root: string,
   city: string,
   egressLive: Live<ExeEgressPolicy>,
-  lifecycle: Pick<ExeDevSandboxOptions, "leases" | "onCleanupError" | "onProviderFailure">,
+  lifecycle: Pick<ExeDevSandboxOptions, "leases" | "onCleanupError" | "onProviderFailure" | "onBeforeIdleEvict">,
 ): SandboxBackend {
   const sshKeyPath = join(root, "exe-agent.key");
   const sshKnownHostsPath = join(root, "exe-agent.known_hosts");
@@ -1286,11 +1286,13 @@ export function apply(ctx: Context, config: Config): void {
   });
   ctx.on("loader/volatile-update", () => syncSandboxEgress());
 
+  let flushIdleComputer: ((sessionId: string) => Promise<void>) | undefined;
   const defaultSandbox = createHostSandbox(config, root, city, sandboxEgressLive, {
     leases: store.sandboxLeases(city),
     onCleanupError: (vmName, err) => log.warn("sandbox cleanup failed for %s: %s", vmName, err instanceof Error ? err.message : "unknown"),
     onProviderFailure: (phase, category, status, exit, detail) =>
       log.warn("exe.dev shared pool %s failed (%s, HTTP %d, exit %d)%s", phase, category, status, exit, detail ? `: ${detail}` : ""),
+    onBeforeIdleEvict: (sessionId) => flushIdleComputer?.(sessionId),
   });
   const attachments = new HostAttachmentStore(root);
   let hostSvc: AgentHostService | undefined;
@@ -1364,6 +1366,7 @@ export function apply(ctx: Context, config: Config): void {
     onStudyError: () => log.warn("Could not finish a writing review. Retrying later."),
     now: storage.now,
   });
+  flushIdleComputer = (sessionId) => runner.flushComputerCheckpoint(sessionId);
 
   manuscripts.startTimer();
   ctx.on("records/kept", (header) => {

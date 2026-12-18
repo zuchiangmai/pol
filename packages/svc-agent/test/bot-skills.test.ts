@@ -8,7 +8,7 @@ import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { BOT_SKILL_DIR, botSkill, skillCard, stageBotMemory } from "../src/bot-skills.ts";
 import { buildSystemPrompt, formatBotMemoryMarkdown } from "../src/roles.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
-import { AgentStore, agentDbPath } from "../src/store.ts";
+import { AgentStore, agentDbPath, teamComputerKey } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { ToolRegistry } from "../src/tools.ts";
 
@@ -283,7 +283,7 @@ test("writing MEMORY.md and .pol/bot-skills/<slug>/SKILL.md inside /workspace li
       ]),
     );
 
-    await sandbox.closeSession?.(job1Id);
+    await sandbox.closeSession?.(teamComputerKey(owner));
 
     const started2 = await provider.call("start", { bot, continueBot: false, ask: "Verify fresh VM has skill" }, ctx);
     const job2Id = String(started2.job);
@@ -397,7 +397,7 @@ test("Demos memory updates and deletions revoke only the matching bot's files, i
     if (!workspace || !seq) throw new Error("Expected a live bot workspace and checkpoint");
     expect(store.getJob(job)?.conversationId).toBeDefined();
     expect(existsSync(join(dir, "agent", "durable.sqlite"))).toBe(true);
-    const present = () => paths.map((p) => existsSync(join(workspace, p)));
+    const present = () => paths.map((p) => existsSync(join(workspace, "bots", bot, p)));
     expect(present()).toEqual([true, true]);
     await expect(provider.call("memory-delete", { bot, id: "remove", owner }, { asker: other, to: city })).rejects.toMatchObject({
       word: "deny",
@@ -418,9 +418,9 @@ test("Demos memory updates and deletions revoke only the matching bot's files, i
     await runner.drain();
     const restored = vm.vmDirs.values().next().value?.workspace;
     if (!restored) throw new Error("Expected a restored workspace");
-    expect(paths.map((path) => existsSync(join(restored, path)))).toEqual([false, false]);
-    expect(readFileSync(join(restored, "MEMORY.md"), "utf8")).toContain("Unconfirmed step");
-    expect(readFileSync(join(restored, ".pol/MEMORY.md"), "utf8")).toContain("Unconfirmed step");
+    expect(paths.map((path) => existsSync(join(restored, "bots", bot, path)))).toEqual([false, false]);
+    expect(readFileSync(join(restored, "bots", bot, "MEMORY.md"), "utf8")).toContain("Unconfirmed step");
+    expect(readFileSync(join(restored, "bots", bot, ".pol/MEMORY.md"), "utf8")).toContain("Unconfirmed step");
   } finally {
     runner.dispose();
     store.close();

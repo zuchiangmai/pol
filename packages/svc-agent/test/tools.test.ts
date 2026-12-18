@@ -237,7 +237,7 @@ test("an eligible custom personal bot can read the shared editorial skills and s
     await h.runner.drain();
     const workspace = h.vm.vmDirs.values().next().value?.workspace;
     if (!workspace) throw new Error("Expected a bot workspace");
-    const source = (name: string) => readFileSync(join(workspace, BOT_SKILL_DIR, name, "SKILL.md"), "utf8");
+    const source = (name: string) => readFileSync(join(workspace, "bots", bot, BOT_SKILL_DIR, name, "SKILL.md"), "utf8");
     const archive = source("archive-reading");
     expect(archive).toContain("pol archive index --json");
     expect(archive).toContain("--cursor");
@@ -255,7 +255,7 @@ test("an eligible custom personal bot can read the shared editorial skills and s
     expect(saved).toHaveLength(1);
     expect(saved[0]?.id).toBe("skill:custom-event-recap");
     const customPath = `${BOT_SKILL_DIR}/custom-event-recap/SKILL.md`;
-    const copyText = readFileSync(join(workspace, customPath), "utf8");
+    const copyText = readFileSync(join(workspace, "bots", bot, customPath), "utf8");
     for (const step of template.steps) expect(copyText).toContain(step);
     await h.provider.call("start", { ask: "Check this talk.", bot, owner: ALICE, plugins: ["archive"] }, user);
     await h.runner.drain();
@@ -265,8 +265,11 @@ test("an eligible custom personal bot can read the shared editorial skills and s
     h.writes.push({ path: "check.txt", content: "check" });
     await h.provider.call("start", { ask: "Write check.txt", bot, owner: ALICE, plugins: ["archive"] }, user);
     await h.runner.drain();
-    expect(h.vm.vmDirs.size).toBe(2);
-    for (const vm of h.vm.vmDirs.values()) expect(readFileSync(join(vm.workspace, customPath), "utf8")).toEqual(copyText);
+    expect(h.vm.vmDirs.size).toBe(1);
+    for (const vm of h.vm.vmDirs.values()) {
+      expect(readFileSync(join(vm.workspace, "bots", bot, customPath), "utf8")).toEqual(copyText);
+      expect(readFileSync(join(vm.workspace, "bots", bot, "check.txt"), "utf8")).toBe("check");
+    }
     expect(h.store.listMemories(CITY, CITY, bot)).toEqual([]);
     expect(h.store.listMemories(CITY, CITY, "pol")).toEqual([]);
     expect(h.store.listRoutines(CITY, CITY, bot)).toEqual([]);
@@ -315,9 +318,9 @@ test.each([
       await h.runner.drain();
       const workspace = h.vm.vmDirs.values().next().value?.workspace;
       if (!workspace) throw new Error("Expected a bot workspace");
-      expect(existsSync(join(workspace, BOT_SKILL_DIR, "event-recap", "SKILL.md"))).toBe(false);
-      expect(existsSync(join(workspace, BOT_SKILL_DIR, "post-distribution", "SKILL.md"))).toBe(false);
-      const guide = readFileSync(join(workspace, BOT_SKILL_DIR, "illustrated-writing", "SKILL.md"), "utf8");
+      expect(existsSync(join(workspace, "bots", "content", BOT_SKILL_DIR, "event-recap", "SKILL.md"))).toBe(false);
+      expect(existsSync(join(workspace, "bots", "content", BOT_SKILL_DIR, "post-distribution", "SKILL.md"))).toBe(false);
+      const guide = readFileSync(join(workspace, "bots", "content", BOT_SKILL_DIR, "illustrated-writing", "SKILL.md"), "utf8");
       expect(guide).toContain("impersonal voice");
       expect(guide).not.toMatch(/pol_event_materials|pol_deliver_draft|pol_call/);
       expect(h.store.listMemories(CITY, scope.owner, "content")).toEqual([]);
