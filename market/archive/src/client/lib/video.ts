@@ -57,8 +57,10 @@ async function probeVideoElement(file: Blob, type: string): Promise<Omit<ReadVid
   if (typeof document === "undefined" || typeof URL.createObjectURL !== "function") return {};
   const video = document.createElement("video");
   const probeType = type === "video/quicktime" ? "video/mp4" : type;
-  if (typeof video.canPlayType !== "function" || (video.canPlayType(type) === "" && video.canPlayType(probeType) === "")) return {};
-  const url = URL.createObjectURL(file);
+  const directPlayable = typeof video.canPlayType === "function" && video.canPlayType(type) !== "";
+  if (typeof video.canPlayType !== "function" || (!directPlayable && video.canPlayType(probeType) === "")) return {};
+  const probeBlob = directPlayable || probeType === type ? file : new Blob([file], { type: probeType });
+  const url = URL.createObjectURL(probeBlob);
   video.preload = "auto";
   video.muted = true;
   video.playsInline = true;
@@ -79,7 +81,7 @@ async function probeVideoElement(file: Blob, type: string): Promise<Omit<ReadVid
       const seekPosterFrame = (): boolean => {
         if (seeked || video.currentTime !== 0) return false;
         const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
-        const target = dur > 0.2 ? Math.min(0.15, dur / 3) : 0;
+        const target = dur > 0.6 ? Math.min(0.5, dur / 3) : dur > 0.2 ? Math.min(0.15, dur / 3) : 0;
         if (target <= 0) return false;
         seeked = true;
         video.onseeked = () => finish(true);

@@ -2220,7 +2220,87 @@ export function archiveOf(
         await load();
         return;
       }
-      if (b.by !== me() && !(key === "title" && mayRename(world, b, me()))) throw new Error(NO.edit);
+      if (b.by !== me() && !((key === "title" || (key === "cover" && !b.private)) && mayRename(world, b, me()))) throw new Error(NO.edit);
+      if (key === "cover") {
+        if (b.kind !== "video" && b.kind !== "file" && b.kind !== "deck" && b.kind !== "link") throw new Error(NO.edit);
+        if (value === null) {
+          if (b.by !== me()) throw new Error(NO.edit);
+          if (b.kind === "video" || b.kind === "file") {
+            const [mine] = (await FileMaterials.list(ctx.store, { to: to(), by: me() })).filter((x) => `${x.by}~${x.key}` === b.ref);
+            if (mine) {
+              const { cover: _cover, ...rest } = mine.body;
+              await FileMaterials.put(ctx.store, { key: mine.key, to: to(), body: clean(rest) });
+            }
+          } else if (b.kind === "deck") {
+            const [mine] = (await Decks.list(ctx.store, { to: to(), by: me() })).filter((x) => `${x.by}~${x.key}` === b.ref);
+            if (mine) {
+              const { cover: _cover, ...rest } = mine.body;
+              await Decks.put(ctx.store, { key: mine.key, to: to(), body: clean(rest) });
+            }
+          }
+          await writeEdit(b.ref, (was) => {
+            if (b.kind !== "link" && !was.pic) return undefined;
+            const { pic: _pic, ...rest } = was;
+            return clean({ ...rest, bare: true });
+          });
+          await load();
+          return;
+        }
+        const raw = value as { bytes?: unknown; type?: unknown; w?: unknown; h?: unknown } | null | undefined;
+        if (!raw || !(raw.bytes instanceof Uint8Array) || raw.bytes.byteLength === 0) throw new Error("Can’t read this file.");
+        if (raw.bytes.byteLength > 2 * 1024 * 1024) throw new Error("This file is over the 50 MB limit.");
+        const probed = probeImageMeta(raw.bytes);
+        const rawType = typeof raw.type === "string" && raw.type.startsWith("image/") ? raw.type : undefined;
+        const picType = probed?.type ?? rawType;
+        const picW = typeof raw.w === "number" && raw.w > 0 ? Math.round(raw.w) : probed?.w;
+        const picH = typeof raw.h === "number" && raw.h > 0 ? Math.round(raw.h) : probed?.h;
+        if (!picType || !picW || !picH) throw new Error("Can’t read this file.");
+        const keptCover = await keepPicture({ bytes: raw.bytes, type: picType, w: picW, h: picH });
+        if (!keptCover) throw new Error("Can’t read this file.");
+        if (b.by === me() && (b.kind === "video" || b.kind === "file")) {
+          const [mine] = (await FileMaterials.list(ctx.store, { to: to(), by: me() })).filter((x) => `${x.by}~${x.key}` === b.ref);
+          if (mine) {
+            await FileMaterials.put(ctx.store, {
+              key: mine.key,
+              to: to(),
+              body: clean({
+                ...mine.body,
+                cover: keptCover,
+                w: mine.body.w ?? (b.kind === "video" ? keptCover.w : undefined),
+                h: mine.body.h ?? (b.kind === "video" ? keptCover.h : undefined),
+              }),
+            });
+            await writeEdit(b.ref, (was) => {
+              if (!was.pic && !was.bare) return undefined;
+              const { pic: _pic, bare: _bare, ...rest } = was;
+              return clean(rest);
+            });
+            await load(false);
+            return;
+          }
+        } else if (b.by === me() && b.kind === "deck") {
+          const [mine] = (await Decks.list(ctx.store, { to: to(), by: me() })).filter((x) => `${x.by}~${x.key}` === b.ref);
+          if (mine) {
+            await Decks.put(ctx.store, {
+              key: mine.key,
+              to: to(),
+              body: clean({ ...mine.body, cover: keptCover }),
+            });
+            await writeEdit(b.ref, (was) => {
+              if (!was.pic && !was.bare) return undefined;
+              const { pic: _pic, bare: _bare, ...rest } = was;
+              return clean(rest);
+            });
+            await load(false);
+            return;
+          }
+        }
+        await writeEdit(b.ref, (was) => {
+          const { bare: _bare, ...rest } = was;
+          return clean({ ...rest, pic: keptCover });
+        });
+        return;
+      }
       if (key === "keywords") {
         if (
           !b.catalog ||
