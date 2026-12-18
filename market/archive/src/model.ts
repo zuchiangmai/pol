@@ -101,6 +101,7 @@ export interface ArcReelMeta {
 
 interface ArticleCredits extends CreatorCredits {
   readonly at?: number;
+  readonly creditsCleared?: true;
   readonly language?: string;
   readonly legacyPending?: true;
   readonly pending?: true;

@@ -1204,11 +1204,23 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const update = corrections(refOf(a), (by) => canCreditArticle(w, b, by, a.by), a);
     if (update) b.revision = sha256(`${b.revision}:${update.cid}`);
     const credits = update?.credits ?? archiveCreditsOf(a.body);
+    const cleared = update !== undefined && !credits.creator && !credits.creditText;
     const at = b.articleCredits?.get(lang)?.at ?? a.at;
     const pending = a.pending || how.waiting(a.body.file);
     b.articleCredits = new Map([
       ...(b.articleCredits ?? []),
-      [lang, { by: a.by, key: a.key, lang, at, ...(pending ? { pending: true as const } : {}), ...credits }],
+      [
+        lang,
+        {
+          by: a.by,
+          key: a.key,
+          lang,
+          at,
+          ...(pending ? { pending: true as const } : {}),
+          ...(cleared ? { creditsCleared: true as const } : {}),
+          ...credits,
+        },
+      ],
     ]);
     if (file) {
       const { supplement, ...text } = file;

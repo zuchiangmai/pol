@@ -56,6 +56,7 @@ export function visibleWorks(works: readonly PlazaWork[], events: readonly Showc
 }
 
 export interface WorkArticle extends CreatorCredits {
+  readonly creditsCleared?: boolean;
   readonly lang: string;
   readonly language?: string;
   readonly legacyPending?: boolean;
@@ -102,12 +103,13 @@ export function asWork(item: WorkItem, articles: readonly WorkArticle[] = [], bl
     };
   }
   if (!articles.length) return;
+  const deckCredits = archiveCreditsOf(item);
   const editions = articles
     .map((a) => ({
       key: a.lang,
       lang: a.language ?? (a.legacyPending ? "en" : a.lang),
       title: a.title?.trim() || item.title,
-      ...archiveCreditsOf(a),
+      ...(a.creator || a.creditText || a.creditsCleared ? archiveCreditsOf(a) : deckCredits),
     }))
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   const at = articles.reduce((time, a) => Math.min(time, a.at ?? item.at), Infinity);

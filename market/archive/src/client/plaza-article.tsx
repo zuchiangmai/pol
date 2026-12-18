@@ -1,7 +1,7 @@
-import { isManuscript, type Manuscript } from "@pol/app-kit";
+import { type Creator, isManuscript, type Manuscript, resolveCityDid } from "@pol/app-kit";
 import type { EntryProps, Source } from "@pol/ui";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block } from "../model.ts";
 import { Slide } from "./block.tsx";
 import type { Deck } from "./lib/deck.ts";
@@ -29,12 +29,41 @@ function Unavailable({ t, retry }: { t: T; retry?: () => void }): ReactNode {
   );
 }
 
+function uniqueCreators(list: readonly Creator[] | undefined, seatDids: Archive["seatDids"]): readonly Creator[] {
+  if (!list?.length) return [];
+  const bindings = seatDids ? { seatDids } : undefined;
+  const seen = new Set<string>();
+  const out: Creator[] = [];
+  for (const person of list) {
+    if (!person.did) {
+      out.push(person);
+      continue;
+    }
+    const did = resolveCityDid(bindings, person.did);
+    if (seen.has(did)) continue;
+    seen.add(did);
+    out.push(did === person.did ? person : { ...person, did });
+  }
+  return out;
+}
+
+function CreatorName({ person, useName }: { readonly person: Creator; readonly useName: Props["useName"] }): ReactNode {
+  const name = useName(person.did ?? "");
+  return person.name || name || person.did || "";
+}
+
 function Preview({
   article,
+  creators,
   heading,
   lang,
+  useName,
   t,
-}: Pick<Props, "lang" | "t"> & { article: Manuscript | undefined; heading: string }): ReactNode {
+}: Pick<Props, "lang" | "useName" | "t"> & {
+  article: Manuscript | undefined;
+  creators: readonly Creator[];
+  heading: string;
+}): ReactNode {
   const title = article?.title || heading;
   const sections = article?.sections;
   const lead = article?.lead?.trim() ?? "";
@@ -51,6 +80,12 @@ function Preview({
     const words = text.replace(cjk, " ").match(/\S+/g)?.length ?? 0;
     return { excerpt, minutes: Math.max(1, Math.round(characters / 420 + words / 210)) };
   }, [sections, lead, title]);
+  const stats = [
+    sections && sections.length > 1 ? t("{n} sections", { n: sections.length }) : "",
+    sample ? t("{n} min read", { n: sample.minutes }) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <>
       <strong className="ar-preview-title" dir="auto" lang={lang || undefined}>
@@ -59,9 +94,14 @@ function Preview({
       <span className="ar-preview-excerpt" dir="auto" lang={lang || undefined}>
         {sample?.excerpt}
       </span>
-      <span className="ar-preview-meta">
-        {sections && sections.length > 1 ? `${t("{n} sections", { n: sections.length })} · ` : null}
-        {sample ? t("{n} min read", { n: sample.minutes }) : null}
+      <span className="ar-preview-meta" dir="auto">
+        {creators.map((person, i) => (
+          <Fragment key={JSON.stringify(person)}>
+            {i ? t(", ", { $ctx: "Separator between several names in a list" }) : ""}
+            <CreatorName person={person} useName={useName} />
+          </Fragment>
+        ))}
+        {creators.length && stats ? ` · ${stats}` : stats}
       </span>
     </>
   );
@@ -77,9 +117,11 @@ export function PlazaArticle({
   openDeck,
   loadEdition,
   useFile,
+  useName,
   t,
 }: Props): ReactNode {
   const blocks = useArchive((w) => w.blocks);
+  const seatDids = useArchive((w) => w.seatDids);
   const block = blocks.get(blockId);
   const credit = block?.articleCredits?.get(language);
   const visible =
@@ -91,6 +133,12 @@ export function PlazaArticle({
     !block.private &&
     !block.pending &&
     !credit?.pending;
+  const rawCreators = !visible
+    ? undefined
+    : credit && (credit.creator || credit.creditText || credit.creditsCleared)
+      ? credit.creator
+      : block.creator;
+  const creators = useMemo(() => uniqueCreators(rawCreators, seatDids), [rawCreators, seatDids]);
   const edition = visible ? block.articles?.get(language) : undefined;
   const ref = (heading === undefined || preview) && visible && credit && !edition ? block.ref : undefined;
   const [failed, setFailed] = useState("");
@@ -107,7 +155,16 @@ export function PlazaArticle({
     };
   }, [which, ref, language, loadEdition]);
   if (preview && heading !== undefined) {
-    return <Preview article={edition && isManuscript(edition) ? edition : undefined} heading={heading} lang={lang} t={t} />;
+    return (
+      <Preview
+        article={edition && isManuscript(edition) ? edition : undefined}
+        creators={creators}
+        heading={heading}
+        lang={lang}
+        useName={useName}
+        t={t}
+      />
+    );
   }
   if (heading !== undefined) return edition?.title || heading;
   if (!visible || (!credit && !edition) || (edition && !isManuscript(edition))) return <Unavailable t={t} />;

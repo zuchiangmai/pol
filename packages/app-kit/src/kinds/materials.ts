@@ -85,6 +85,7 @@ export interface DeckArticleRef extends CreatorCredits {
   readonly by?: string;
   readonly key?: string;
   readonly at?: number;
+  readonly creditsCleared?: true;
   readonly lang: string;
   readonly cid: string;
   readonly size: number;
@@ -1433,11 +1434,14 @@ export function archiveMaterialsUnit(
                   (by) => by === art.by || (coordinators.has(by) && managed(deck.by, deckRef, deck.body.event ?? matchedTake?.body.event)),
                   art,
                 );
+                const credits = update?.credits ?? archiveCreditsOf(art.body);
+                const cleared = update !== undefined && !credits.creator && !credits.creditText;
                 articleByLang.set(lang, {
                   by: art.by,
                   key: art.key,
                   at: art.at,
-                  ...(update?.credits ?? archiveCreditsOf(art.body)),
+                  ...credits,
+                  ...(cleared ? { creditsCleared: true as const } : {}),
                   lang,
                   cid: art.body.file,
                   size: art.body.size,
