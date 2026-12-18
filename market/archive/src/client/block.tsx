@@ -11,7 +11,7 @@ import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useS
 import { type Catalog, catalogEntry } from "../catalog.ts";
 import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
 import { visibleSources } from "../sources.ts";
-import { DeckRead } from "./deck.tsx";
+import { ArticleRead, DeckRead } from "./deck.tsx";
 import { PostNoteView, RichLinkView } from "./embed.tsx";
 import { KindIcon, kindName, nameOf } from "./home.tsx";
 import type { Deck } from "./lib/deck.ts";
@@ -462,6 +462,20 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     ) : b.kind === "deck" ? (
       <DeckRead
         momentMs={momentMs}
+        inChan={inChan}
+        b={b}
+        w={w}
+        names={names}
+        closed={closed}
+        title={blockTitle}
+        face={face}
+        toast={toast}
+        useFile={useFile}
+        Slide={Slide}
+        t={t}
+      />
+    ) : b.kind === "recap" || b.kind === "article" ? (
+      <ArticleRead
         onEditionChange={setEdition}
         b={b}
         w={w}
@@ -510,7 +524,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   if (b.may.open) {
     if (!b.private || mine) marks.push(markItem("open", t("Public")));
     if (!b.private && b.may.hide) marks.push(markItem("hide", t("Hidden", { $ctx: "visibility menu option" })));
-    if (b.may.mine && (isArchiveText(b.kind) || ["link", "image", "video", "file", "deck"].includes(b.kind)))
+    if (b.may.mine && (isArchiveText(b.kind) || ["link", "image", "video", "file", "deck", "recap", "article"].includes(b.kind)))
       marks.push(markItem("mine", t("Private")));
     if (b.may.drop)
       marks.push({
@@ -606,17 +620,19 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             <button className="btn" onClick={() => ask({ kind: "addTo", ids: [b.id] })}>
               {t("Add To…", { $ctx: "Button: add this item to other events or collections" })}
             </button>
-            {(b.kind === "deck" || isArchiveText(b.kind) || b.kind === "report") && hasZuPost ? (
+            {(b.kind === "deck" || b.kind === "recap" || b.kind === "article" || isArchiveText(b.kind) || b.kind === "report") &&
+            hasZuPost ? (
               <button
                 type="button"
                 className="btn"
-                onClick={() =>
+                onClick={() => {
+                  const targetDraftId = b.deckRef ?? b.ref;
                   openInZuPost({
                     ...(events[0] ? { eventId: events[0].ref } : {}),
-                    draftId: b.ref,
-                    ...(b.kind === "deck" && edition?.draftId === b.ref ? { articleLang: edition.articleLang } : {}),
-                  })
-                }
+                    draftId: targetDraftId,
+                    ...(edition?.draftId === targetDraftId ? { articleLang: edition.articleLang } : {}),
+                  });
+                }}
               >
                 {t("Open in ZuPost")}
               </button>
@@ -716,8 +732,10 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                   <a key={ref} href={lang === undefined ? target : `${target}?article=${encodeURIComponent(lang)}`}>
                     {x.reel
                       ? nameOf(x, undefined, t)
-                      : x.title || (x.kind === "image" ? t("Image") : x.kind === "video" ? t("Video") : (x.body || "").slice(0, 30))}
-                    {lang !== undefined ? ` · ${t("Edited transcript")} · ${language ? endonym(language) : t("Original")}` : null}
+                      : x.title || (x.kind === "image" ? t("Photo") : x.kind === "video" ? t("Video") : (x.body || "").slice(0, 30))}
+                    {lang !== undefined
+                      ? ` · ${x.kind === "article" ? t("Article") : t("Recap")} · ${language ? endonym(language) : t("Original")}`
+                      : null}
                   </a>
                 );
               })}
@@ -1028,7 +1046,7 @@ function Player({
         <div className="ar-dbands">
           {linkedDecks.map((dk) => (
             <a key={dk.id} className="ar-dband" href={blockHrefOf(w, dk.id, undefined, chanCodes, blockCodes)}>
-              {t("Slide transcript · {title}", { title: dk.title })}
+              {t("Replay · {title}", { title: dk.title })}
             </a>
           ))}
         </div>

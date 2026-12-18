@@ -28,6 +28,7 @@ export interface MaterialsFace {
   readonly setPref: ArchiveFace["setPref"];
   readonly add: ArchiveFace["add"];
   readonly addDeck?: ArchiveFace["addDeck"];
+  readonly createReplay?: ArchiveFace["createReplay"];
   readonly composeArticle?: ArchiveFace["composeArticle"];
   readonly card: ArchiveFace["card"];
   readonly preview: ArchiveFace["preview"];
@@ -82,6 +83,7 @@ function Adding({
     setPref,
     add,
     addDeck,
+    createReplay,
     composeArticle,
     card,
     preview,
@@ -110,6 +112,7 @@ function Adding({
       card,
       addItem: add,
       ...(addDeck ? { addDeck } : {}),
+      ...(createReplay ? { createReplay } : {}),
       ...(composeArticle ? { composeArticle } : {}),
       takes: (chanId) => deckTakesOf(w, chanId, t),
       slides: (chanId) => deckSlidesOf(w, chanId),
@@ -126,7 +129,23 @@ function Adding({
       preview,
       unpreview,
     }),
-    [w, names, card, add, addDeck, composeArticle, readBytes, firstPage, loadTapes, transcribeTake, fileUrl, preview, unpreview, t],
+    [
+      w,
+      names,
+      card,
+      add,
+      addDeck,
+      createReplay,
+      composeArticle,
+      readBytes,
+      firstPage,
+      loadTapes,
+      transcribeTake,
+      fileUrl,
+      preview,
+      unpreview,
+      t,
+    ],
   );
   const resident = w.residents.includes(w.me);
   return (
@@ -246,7 +265,7 @@ function OrganizedMaterials({ p, w, items }: { p: UploadProps; w: Archive; items
     if (group) group.push(b);
     else groups.set(k, [b]);
   }
-  const order: Block["kind"][] = ["audio", "deck", "image", "video", "file", "link", "report", "text", "post"];
+  const order: Block["kind"][] = ["audio", "deck", "recap", "article", "image", "video", "file", "link", "report", "text", "post"];
   return (
     <div className="arc-agent-organized">
       {order.map((kind) => {

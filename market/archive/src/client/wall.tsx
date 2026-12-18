@@ -67,7 +67,7 @@ export function Face({
           </span>
           <span className="ar-wc-bd quiet">
             <Layers size={11} aria-hidden="true" />
-            <span>{b.pages ? fmt.number(b.pages) : t("Slide transcripts")}</span>
+            <span>{b.pages ? fmt.number(b.pages) : t("Replay")}</span>
           </span>
         </span>
       );
@@ -99,14 +99,33 @@ export function Face({
         </span>
       );
     }
-    case "minutes": {
+    case "recap":
+    case "article": {
       if (b.kind === "report") {
         return <ReportWallFace b={b} c={c} wide={cell.wide} rep={b.report ? reports?.get(b.report) : undefined} t={t} />;
       }
+      const badge = cell.kind === "article" ? t("Article") : t("Recap");
       const rest = restOf(b);
+      if (b.pic) {
+        return (
+          <span className="ar-wc-box lk pic">
+            <span className="ar-wc-lkpic">
+              <Pic useFile={useFile} b={b} near={near} alt="" loading="lazy" draggable={false} />
+            </span>
+            <span className="ar-wc-lkw">
+              <small>
+                <KindIcon k={cell.kind} />
+                {badge}
+              </small>
+              <b>{nameOf(b, c, t)}</b>
+              {rest ? <span className="ar-wc-words">{rest}</span> : null}
+            </span>
+          </span>
+        );
+      }
       return (
         <span className="ar-wc-box tx min">
-          <span className="ar-wc-kd">{t("Summary")}</span>
+          <span className="ar-wc-kd">{badge}</span>
           <b>{nameOf(b, c, t)}</b>
           {rest ? <span className="ar-wc-words">{rest}</span> : null}
         </span>

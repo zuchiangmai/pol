@@ -60,7 +60,7 @@ export function recordingEditions(options: EditionOptions) {
       if (!services.policy(city).on) throw new Error("AI isn’t turned on in this city.");
       if (part === "article") {
         const b = w.blocks.get(id);
-        if (b?.kind !== "deck") throw new Error(MISSING);
+        if (b?.kind !== "deck" && b?.kind !== "recap" && b?.kind !== "article") throw new Error(MISSING);
         if (!b.may.see || b.archived || b.private || b.waiting || b.state !== "open") throw new Error(DENIED);
       } else {
         const tape = w.tapes.get(id);

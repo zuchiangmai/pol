@@ -17,7 +17,7 @@ declare module "cordis" {
   }
 }
 
-export type ArcKind = ArchiveTextKind | "link" | "image" | "video" | "file" | "audio" | "deck" | "report" | "post";
+export type ArcKind = ArchiveTextKind | "link" | "image" | "video" | "file" | "audio" | "deck" | "recap" | "article" | "report" | "post";
 
 export interface ArcPostMedia {
   readonly cid: string;
@@ -142,6 +142,8 @@ export interface ArcBlock extends CreatorCredits {
   readonly files?: readonly ArcFile[];
   readonly pages?: number;
   readonly flip?: ArcFlipSet;
+  readonly deckRef?: string;
+  readonly pairedRecapId?: string;
   readonly articles?: ReadonlyMap<string, LinkedArticle>;
   readonly articleCredits?: ReadonlyMap<string, ArticleCredits>;
   readonly from: readonly string[];

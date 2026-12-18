@@ -5,7 +5,8 @@ import { type WallRole, wallRank } from "./wall-rank.ts";
 
 const WALL_KINDS: readonly WallKind[] = [
   "deck",
-  "minutes",
+  "recap",
+  "article",
   "audio",
   "video",
   "image",
@@ -34,7 +35,7 @@ export const kindOf = wallKindOf;
 
 export function roleOf(b: Block, c: Chan): WallRole {
   if (b.kind === "audio") return niceTitle(b.title, b.kind, c.title).whole ? "whole" : "rec";
-  return kindOf(b) === "minutes" ? "minutes" : "plain";
+  return kindOf(b) === "recap" ? "recap" : "plain";
 }
 
 export function wallOf(w: Shelf, c: Chan): WallCell[] {

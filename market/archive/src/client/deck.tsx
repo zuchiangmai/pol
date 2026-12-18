@@ -1,4 +1,3 @@
-import type { Manuscript } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import {
@@ -30,7 +29,6 @@ import {
 import { readingTape } from "../article.ts";
 import type { ArcFlip, ArcFlipSet, Archive, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
-import { articleFileName, articleHtml } from "./lib/edited.ts";
 import {
   buildAlignPayload,
   draftFlips,
@@ -45,12 +43,14 @@ import {
   trLines,
 } from "./lib/flip.ts";
 import { useReaderFlips } from "./lib/reader-flips.ts";
+import { blockCodesOf, blockHrefOf, chanCodesOf } from "./lib/routes.ts";
 import { clock, speaker, transcriptFileName, usePlayableAudioUrl, useRecordingPosition } from "./lib/tape.ts";
-import { ManuscriptSheet, type SlideView } from "./manuscript.tsx";
+import { ArticleRead, type SlideView } from "./manuscript.tsx";
 import { TranslateBar, type TrPref, useReading } from "./reading.tsx";
-import { MaterialCredits } from "./sharer.tsx";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./store.ts";
 import { TakeText } from "./take-text.tsx";
+
+export { ArticleRead };
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 const sizeOf = (n: number): string =>
@@ -65,11 +65,9 @@ const SCROLL_KEYS = new Set(["PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home
 
 export function DeckRead({
   momentMs,
-  onEditionChange,
+  inChan,
   b,
   w,
-  names = { of: (did) => did },
-  closed = false,
   title,
   face,
   toast,
@@ -79,16 +77,26 @@ export function DeckRead({
 }: {
   readonly b: Block;
   readonly w: Archive;
+  readonly inChan?: string;
   readonly title?: string;
   readonly momentMs?: number | undefined;
   readonly onEditionChange?: (edition: { readonly draftId: string; readonly articleLang: string } | undefined) => void;
   readonly names?: Names;
   readonly closed?: boolean;
-  readonly face: Pick<ArchiveFace, "articleLanguage" | "setCredits" | "openDeck" | "saveFlips" | "translateTake"> &
+  readonly face: Pick<ArchiveFace, "openDeck" | "saveFlips" | "translateTake"> &
     Partial<
       Pick<
         ArchiveFace,
-        "design" | "saveText" | "saveRecording" | "online" | "missing" | "transcribeTake" | "importTranscript" | "compareTranscript"
+        | "articleLanguage"
+        | "setCredits"
+        | "design"
+        | "saveText"
+        | "saveRecording"
+        | "online"
+        | "missing"
+        | "transcribeTake"
+        | "importTranscript"
+        | "compareTranscript"
       >
     > &
     TrPref;
@@ -165,7 +173,7 @@ export function DeckRead({
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1);
   const [follow, setFollow] = useState(true);
-  const { target, sync, articleKey, article: edited } = useReading(tp, face, b, w.here?.id);
+  const { sync } = useReading(tp, face, b, w.here?.id);
   const trLang = sync.lang;
   const [editing, setEditing] = useState(false);
   const [pickPage, setPickPage] = useState(1);
@@ -173,8 +181,6 @@ export function DeckRead({
   const [draftEnd, setDraftEnd] = useState(0);
   const [saving, setSaving] = useState(false);
   const [aligning, setAligning] = useState(false);
-  const [pickedMode, setMode] = useState<"sync" | "article">();
-  const mode = pickedMode ?? (target !== undefined ? "article" : "sync");
   const [dlOpen, setDlOpen] = useState(false);
   const [savingAudio, setSavingAudio] = useState(false);
 
@@ -193,7 +199,7 @@ export function DeckRead({
     () => (!b.flip && tp?.segs.length ? evenFlips(pages, total) : undefined),
     [b.flip, tp?.segs.length, pages, total],
   );
-  const estimated = useReaderFlips(d, tp, baseline, mode === "sync" && !editing);
+  const estimated = useReaderFlips(d, tp, baseline, !editing);
   const effectiveFlip: ArcFlipSet | undefined = useMemo(() => {
     if (editing) {
       const sorted = [...draft].sort((a, c) => a.t - c.t);
@@ -301,23 +307,6 @@ export function DeckRead({
     }
   };
 
-  const downloadArticle = async (art: Manuscript): Promise<void> => {
-    if (!face.saveText) return;
-    setDlOpen(false);
-    const pics = new Map<number, string>();
-    if (d && d.kind === "pdf" && !fail) {
-      for (const n of new Set(art.sections.flatMap((s) => s.paragraphs.map((p) => p.slide ?? 0)))) {
-        if (n <= 0 || n > d.count) continue;
-        const canvas = document.createElement("canvas");
-        try {
-          await d.draw(n - 1, canvas, 960);
-          if (canvas.width > 0) pics.set(n, canvas.toDataURL("image/jpeg", 0.85));
-        } catch {}
-      }
-    }
-    face.saveText(articleHtml(deckTitle, articleLang, art, pics), articleFileName(art.title ?? deckTitle), "text/html;charset=utf-8");
-  };
-
   const runAudioSave = (targetParts: NonNullable<typeof tp>["parts"], merged: boolean, partIndex?: number): void => {
     if (!tp || !face.saveRecording || savingAudio) return;
     setDlOpen(false);
@@ -361,29 +350,27 @@ export function DeckRead({
 
   const deckTitle = title || b.title || "slides";
   const canEditFlips = !!b.may.flip && !!face.saveFlips && !!tp && tp.segs.length > 0;
-  const articleLang = edited.lang;
-  const article = edited.manuscripts.get(articleLang);
-  const selectedEdition = article ? articleKey || "original" : undefined;
-  useEffect(() => {
-    onEditionChange?.(selectedEdition ? { draftId: b.ref, articleLang: selectedEdition } : undefined);
-  }, [b.ref, selectedEdition, onEditionChange]);
-  const canArticle = article !== undefined || (!!tp && tp.segs.length > 0 && w.ai !== "" && !b.private);
-  const credits = b.articleCredits?.get(articleKey);
-  const saveCredits = !closed && b.may.creditArticle?.includes(articleKey) ? face.setCredits : undefined;
+  const chanCodes = useMemo(() => chanCodesOf(w), [w]);
+  const blockCodes = useMemo(() => blockCodesOf(w), [w]);
+  const pairedRecap = useMemo(() => {
+    if (b.pairedRecapId) {
+      const direct = w.blocks.get(b.pairedRecapId);
+      if (direct?.may.see && direct.state === "open") return direct;
+    }
+    for (const candidate of w.blocks.values()) {
+      if (candidate.kind !== "recap" || !candidate.may.see || candidate.state !== "open") continue;
+      if (candidate.deckRef === b.ref || candidate.from.includes(b.id) || (b.event && candidate.event === b.event && !candidate.deckRef)) {
+        return candidate;
+      }
+    }
+    return undefined;
+  }, [b.id, b.ref, b.event, b.pairedRecapId, w.blocks]);
+  const recapHref = pairedRecap ? blockHrefOf(w, pairedRecap.id, inChan || undefined, chanCodes, blockCodes) : "";
   const hasSlideDl = !!(f && href);
   const hasTextDl = !!(tp && tp.segs.length > 0 && face.saveText && (!trLang || sync.versions.has(trLang)));
   const hasAudioDl = !!(tp && tp.parts.length > 0 && face.saveRecording);
-  const hasAnyDl = hasSlideDl || hasTextDl || hasAudioDl || (!!article && !!face.saveText);
-  const nowPara = useMemo(
-    () => (article?.sections ?? []).flatMap((x) => x.paragraphs).reduce((k, p) => (p.t <= cur && p.t >= k ? p.t : k), -1),
-    [article, cur],
-  );
-  const activeChapter = useMemo(() => {
-    const chapters = article?.sections ?? [];
-    const at = follow && nowPara >= 0 ? chapters.findIndex((x) => x.paragraphs.some((p) => p.t === nowPara)) : -1;
-    return Math.max(0, at >= 0 ? at : chapters.findIndex((x) => x.t === readT));
-  }, [article, follow, nowPara, readT]);
-  const nowKey = mode === "article" ? `a${nowPara}` : `s${nowLine}`;
+  const hasAnyDl = hasSlideDl || hasTextDl || hasAudioDl;
+  const nowKey = `s${nowLine}`;
   const staged = secs.length > 0 && !fail;
   const stagePage = editing ? pickPage : (stage?.n ?? 0);
   const ratio = d && stagePage > 0 ? d.ratio(stagePage - 1) : 9 / 16;
@@ -406,9 +393,7 @@ export function DeckRead({
   }, [nowKey, follow, playing, jump, full, secs, nowSec]);
 
   useEffect(() => {
-    void mode;
     void full;
-    void article;
     void secs;
     if (typeof IntersectionObserver === "undefined") return undefined;
     hush(quiet);
@@ -425,7 +410,7 @@ export function DeckRead({
     );
     for (const el of readRefs.current.values()) io.observe(el);
     return () => io.disconnect();
-  }, [mode, full, article, secs]);
+  }, [full, secs]);
 
   const keepMoment = follow && (playing || cur > from);
   useEffect(() => {
@@ -506,13 +491,6 @@ export function DeckRead({
       if (el) readRefs.current.set(at, el);
       else readRefs.current.delete(at);
     };
-
-  const openChapter = (at: number): void => {
-    setFollow(false);
-    setReadT(at);
-    hush(quiet);
-    readRefs.current.get(at)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-  };
 
   const holdNow = (el: HTMLElement | null): void => {
     nowRef.current = el;
@@ -598,37 +576,17 @@ export function DeckRead({
             </>
           ) : null}
           <div className="ar-dk-acts">
-            {canArticle ? (
-              <fieldset className="ar-seg ar-dk-mode" aria-label={t("Reading mode")}>
-                <button
-                  type="button"
-                  className={mode === "sync" ? "on" : ""}
-                  aria-pressed={mode === "sync"}
-                  onClick={() => setMode("sync")}
-                >
-                  {t("Listen along")}
-                </button>
-                <button
-                  type="button"
-                  className={mode === "article" ? "on" : ""}
-                  aria-pressed={mode === "article"}
-                  onClick={() => {
-                    setEditing(false);
-                    if (full) exitFull();
-                    setMode("article");
-                  }}
-                >
-                  {t("Edited transcript")}
-                </button>
-              </fieldset>
+            {pairedRecap ? (
+              <a className="ar-dk-pill" href={recapHref}>
+                <FileText size={13} aria-hidden="true" />
+                <span>{t("Read Recap")}</span>
+              </a>
             ) : null}
             {tp ? <TakeText w={w} tp={tp} face={face} toast={toast} t={t} /> : null}
-            {mode === "article" ? (
-              <TranslateBar key={b.id} w={w} block={b} {...edited} translateTake={face.translateTake} toast={toast} t={t} />
-            ) : tp ? (
+            {tp ? (
               <TranslateBar key={tp.id} w={w} block={b} tp={tp} {...sync} translateTake={face.translateTake} toast={toast} t={t} />
             ) : null}
-            {staged && mode === "sync" ? (
+            {staged ? (
               <button
                 type="button"
                 className={`ar-dk-ic ar-dk-full${full ? " on" : ""}`}
@@ -639,7 +597,7 @@ export function DeckRead({
                 {full ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
               </button>
             ) : null}
-            {canEditFlips && !editing && mode === "sync" ? (
+            {canEditFlips && !editing ? (
               <button type="button" className="ar-dk-ic" aria-label={t("Edit page turns")} title={t("Edit page turns")} onClick={startEdit}>
                 <SlidersHorizontal size={15} aria-hidden="true" />
               </button>
@@ -658,13 +616,6 @@ export function DeckRead({
                       <span className="ar-dl-lbl">{t("Download slides")}</span>
                       {f.size ? <span className="ar-dl-sub">{sizeOf(f.size)}</span> : null}
                     </a>
-                  ) : null}
-                  {article && face.saveText ? (
-                    <button type="button" className="ar-dl-item" onClick={() => void downloadArticle(article)}>
-                      <FileText size={14} aria-hidden="true" />
-                      <span className="ar-dl-lbl">{t("Download edited transcript")}</span>
-                      <span className="ar-dl-sub">{articleLang ? endonym(articleLang) : null}</span>
-                    </button>
                   ) : null}
                   {hasTextDl && tp && face.saveText ? (
                     <button
@@ -821,54 +772,13 @@ export function DeckRead({
         </p>
       ) : null}
 
-      {mode === "sync" && !editing && effectiveFlip?.src === "auto" && secs.length > 0 ? (
+      {!editing && effectiveFlip?.src === "auto" && secs.length > 0 ? (
         <p className="ar-dk-guess" role="note">
           {t("Page turn times are estimated and may be inaccurate.")}
         </p>
       ) : null}
 
-      {mode === "article" ? (
-        article ? (
-          <ManuscriptSheet
-            article={article}
-            deck={b}
-            blocks={w.blocks}
-            useFile={useFile}
-            credits={
-              credits && (credits.creator || credits.creditText || saveCredits) ? (
-                <MaterialCredits
-                  key={`${credits.by}~${credits.key}`}
-                  w={w}
-                  b={b}
-                  value={credits}
-                  names={names}
-                  t={t}
-                  save={saveCredits}
-                  articleLanguage={articleKey}
-                />
-              ) : null
-            }
-            title={deckTitle}
-            lang={articleLang}
-            top={barH}
-            now={cur > from || playing ? nowPara : -1}
-            active={activeChapter}
-            d={fail ? null : d}
-            Slide={Slide}
-            pageName={(n) => pageName(n, t)}
-            onPlay={seek}
-            onOpen={openChapter}
-            sectionRef={readRef}
-            nowRef={holdNow}
-            t={t}
-          />
-        ) : (
-          <div className="ar-ms-wait" role="status">
-            <b>{t("The edited transcript isn’t ready yet")}</b>
-            <p>{t("It appears here once the city’s agent has written it.")}</p>
-          </div>
-        )
-      ) : secs.length > 0 ? (
+      {secs.length > 0 ? (
         <div className={`ar-dk-stage${fail ? " bare" : ""}`}>
           {fail ? null : (
             <div className="ar-dk-pin" style={{ "--dk-top": `${barH + 12}px`, "--dk-ratio": String(ratio) } as CSSProperties}>
@@ -998,7 +908,7 @@ export function DeckRead({
         </>
       )}
 
-      {mode === "sync" && !fail && missing.length > 0 && secs.length > 0 ? (
+      {!fail && missing.length > 0 && secs.length > 0 ? (
         <section className="ar-dk-rest">
           <h3 className="ar-side-h">
             {t("{n, plural, one {# slide} other {# slides}} not shown during the talk", {
@@ -1016,7 +926,7 @@ export function DeckRead({
         </section>
       ) : null}
 
-      {mode === "sync" && tp && tp.segs.length > 0 && secs.length === 0 ? (
+      {tp && tp.segs.length > 0 && secs.length === 0 ? (
         <div className="ar-dk-fallback-tr">
           <h3 className="ar-side-h">{t("Transcript")}</h3>
           <ol className="ar-script">

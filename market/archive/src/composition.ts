@@ -238,7 +238,9 @@ export function composition(w: World, data: ArchiveSlice, input: Composition, vi
         };
   const target = existing?.ref ?? ref;
   if (existing && lang === "en" && legacyCityPair(existing, w.city.did)) throw new Error(composeConflict);
-  const arts = data.arts.filter((a) => data.v02.here(a.body.deck) === target && language(a.body.lang) === lang);
+  const arts = data.arts.filter(
+    (a) => a.body.deck !== undefined && !a.body.work?.trim() && data.v02.here(a.body.deck) === target && language(a.body.lang) === lang,
+  );
   const pending = !!existing?.pending || arts.some((a) => !!a.pending);
   return { key, ref: target, id: idOf(target), existing, body, lang, arts, tape, slides, pending };
 }

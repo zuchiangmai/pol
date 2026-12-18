@@ -204,6 +204,43 @@ const channelSummarySchema = s.object({
   pending: s.boolean(),
 });
 
+const ARC_BLOCK_KINDS = [
+  ...ARCHIVE_TEXT_KINDS,
+  "link",
+  "image",
+  "video",
+  "file",
+  "audio",
+  "deck",
+  "recap",
+  "article",
+  "report",
+  "post",
+] as const;
+
+const replayArgs = s.object({
+  channel: s.doc(s.text(600), "Public event ID, reference, short code or slug"),
+  slides: s.doc(s.text(600), "Existing presentation file or Replay in that event, by ID, code or reference"),
+  recording: s.doc(s.text(600), "Existing recording in that event, by ID, code or take reference"),
+  title: s.optional(s.doc(s.text(120), "Title for a new Replay. Defaults to the presentation title.")),
+  cover: s.optional(s.doc(s.text(600), "Existing photo in that event, by ID, code or reference")),
+  flips: s.optional(s.doc(s.array(flipSchema, 2000), "Optional slide turn timestamps in milliseconds")),
+  end: s.optional(s.doc(s.int(), "Optional end of the slide timeline in milliseconds")),
+  expect: compositionArgs.field.fields?.expect
+    ? s.optional(
+        s.object({
+          slides: s.optional(s.text(200)),
+          pages: s.optional(s.int()),
+          audio: s.optional(s.array(s.text(200), 2000)),
+          parts: s.optional(s.array(s.object({ cid: s.text(200), offset: s.int() }), 2000)),
+          durationMs: s.optional(s.int()),
+          transcript: s.optional(s.text(200)),
+          photos: s.optional(s.array(s.object({ id: s.text(64), cid: s.text(200) }), 40)),
+        }),
+      )
+    : s.optional(s.object({})),
+});
+
 const blockSummarySchema = s.object({
   ...creatorFields,
   articles: s.optional(s.array(s.object({ by: s.string(), key: s.string(), lang: s.string(), ...creatorFields }))),
@@ -213,7 +250,7 @@ const blockSummarySchema = s.object({
   code: s.string(),
   href: s.string(),
   ref: s.string(),
-  kind: s.oneOf(...ARCHIVE_TEXT_KINDS, "link", "image", "video", "file", "audio", "deck", "report", "post"),
+  kind: s.oneOf(...ARC_BLOCK_KINDS),
   wallKind: s.string(),
   title: s.string(),
   body: s.string(ARCHIVE_RECORD_TEXT_LIMIT),
@@ -440,14 +477,11 @@ const MAX_RANGE_CHARS = 2_000;
 const materialFilters = {
   channel: s.optional(s.doc(s.string(), "Channel ID, short code, slug, or title")),
   kind: s.optional(
-    s.doc(
-      s.oneOf(...ARCHIVE_TEXT_KINDS, "link", "image", "video", "file", "audio", "deck", "report", "post", "minutes"),
-      "Filter by item kind. Text includes transcripts and sign-up questions.",
-    ),
+    s.doc(s.oneOf(...ARC_BLOCK_KINDS, "minutes"), "Filter by item kind. Recaps include historical summaries and live reports."),
   ),
   by: s.optional(s.doc(s.string(), "Filter by the DID that published the record")),
   creator: s.optional(s.doc(s.text(512), "Filter by an explicitly credited creator DID, including reserved identities")),
-  articleCreator: s.optional(s.doc(s.text(512), "Find decks with a manuscript credited to this DID")),
+  articleCreator: s.optional(s.doc(s.text(512), "Find works or decks with a manuscript credited to this DID")),
   query: s.optional(s.doc(s.string(256), "Filter by title, body, URL, or site")),
 };
 
@@ -461,7 +495,7 @@ const indexItem = s.object({
   id: s.text(),
   ref: s.text(),
   version: s.text(),
-  kind: s.oneOf(...ARCHIVE_TEXT_KINDS, "link", "image", "video", "file", "audio", "deck", "report", "post"),
+  kind: s.oneOf(...ARC_BLOCK_KINDS),
   title: s.string(),
   by: s.string(),
   at: s.int(),
@@ -510,12 +544,18 @@ function matchingBlocks(snap: Archive, args: Infer<typeof indexArgs>) {
   const items = blocks.filter((b) => {
     if (args.kind === "text") {
       if (!isArchiveText(b.kind)) return false;
-    } else if (args.kind === "minutes") {
-      if (wallKindOf(b) !== "minutes") return false;
+    } else if (args.kind === "minutes" || args.kind === "recap") {
+      if (wallKindOf(b) !== "recap") return false;
+    } else if (args.kind === "article") {
+      if (wallKindOf(b) !== "article") return false;
     } else if (args.kind && b.kind !== args.kind) return false;
     if (who && b.by !== who) return false;
     if (creator && !creatorMatches(b.creator, creator, snap)) return false;
-    if (articleCreator && ![...(b.articleCredits?.values() ?? [])].some((article) => creatorMatches(article.creator, articleCreator, snap)))
+    if (
+      articleCreator &&
+      ((args.kind === undefined && b.deckRef !== undefined) ||
+        ![...(b.articleCredits?.values() ?? [])].some((article) => creatorMatches(article.creator, articleCreator, snap)))
+    )
       return false;
     return (
       !needle ||
@@ -653,17 +693,19 @@ async function readRange(ops: ArchiveCommandOps, args: Infer<typeof rangeArgs>) 
       ? "article"
       : timed
         ? "transcript"
-        : b.kind === "audio" && !b.body.trim() && b.take
-          ? "transcript"
-          : b.kind === "deck" && !b.body.trim()
-            ? b.articleCredits?.size || b.articles?.size
-              ? "article"
-              : b.take
-                ? "transcript"
-                : "body"
-            : b.kind === "link" && !b.body.trim() && b.linkCache
-              ? "link"
-              : "body");
+        : b.kind === "recap" || b.kind === "article"
+          ? "article"
+          : b.kind === "audio" && !b.body.trim() && b.take
+            ? "transcript"
+            : b.kind === "deck" && !b.body.trim()
+              ? b.articleCredits?.size || b.articles?.size
+                ? "article"
+                : b.take
+                  ? "transcript"
+                  : "body"
+              : b.kind === "link" && !b.body.trim() && b.linkCache
+                ? "link"
+                : "body");
   if (lang && part !== "article" && part !== "transcript") {
     return invalid("part", "Choose one source for the range.", retry);
   }
@@ -678,7 +720,8 @@ async function readRange(ops: ArchiveCommandOps, args: Infer<typeof rangeArgs>) 
   if (standalone && (timed || lang)) return invalid("part", "Standalone transcripts support only text offsets.", retry);
   let text: string | undefined = part === "body" || standalone ? b.body : undefined;
   if (part !== "body" && !standalone) {
-    if (part === "article" && b.kind !== "deck") return invalid("part", "Select a deck for an article.", retry);
+    if (part === "article" && b.kind !== "deck" && b.kind !== "recap" && b.kind !== "article")
+      return invalid("part", "Select a recap, article, or deck.", retry);
     if (part === "transcript" && !b.take) return notFound("part", "Select an item with a recording.", "Recording not found.");
     if (part === "link" && !b.linkCache) return notFound("part", "Select a link with saved text.", "Saved text not found.");
     const codes = part === "article" ? manuscriptKeys(b, snap.here?.id, args.lang === undefined ? undefined : lang) : [lang];
@@ -982,7 +1025,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           s.object({
             id: s.string(),
             code: s.string(),
-            kind: s.oneOf(...ARCHIVE_TEXT_KINDS, "link", "image", "video", "file", "audio", "deck", "report", "post"),
+            kind: s.oneOf(...ARC_BLOCK_KINDS),
             title: s.string(),
             channelId: s.optional(s.string()),
             channelTitle: s.optional(s.string()),
@@ -1375,6 +1418,59 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           },
         ),
     }),
+    createReplay: cmd({
+      doc: "Create or reuse a public Replay from an event’s existing recording and presentation, with optional slide turn timestamps.",
+      effect: "write",
+      args: replayArgs,
+      ret: s.object({
+        id: s.string(),
+        code: s.string(),
+        channelId: s.string(),
+        href: s.string(),
+        created: s.boolean(),
+        pending: s.boolean(),
+      }),
+      errs: {
+        invalid: "Check sources and timestamps.",
+        forbidden: "You can’t add items here.",
+        conflict: "An existing Replay or changed source needs review.",
+        not_found: "Item not found",
+      },
+      run: (args) =>
+        withChannel(args.channel, "Choose an event in Archive.", "Review current event materials and retry.", async (chan, snap) => {
+          const slides = resolveBlock(args.slides, snap);
+          const recording =
+            resolveBlock(args.recording, snap) ??
+            [...snap.blocks.values()].find((b) => b.kind === "audio" && b.take === args.recording && b.event === chan.id);
+          const cover = args.cover ? resolveBlock(args.cover, snap) : undefined;
+          if (!slides || !recording || (args.cover && !cover))
+            return notFound("slides", "Select the public recording, slides and any photos again.", composeMissing);
+          const result = await ops.composeArticle({
+            channel: chan.id,
+            slides: slides.id,
+            recording: recording.id,
+            ...(args.title ? { title: args.title } : {}),
+            ...(cover ? { cover: cover.id } : {}),
+            ...(args.expect ? { expect: args.expect } : {}),
+          });
+          if (args.flips && args.flips.length > 0 && args.end !== undefined) {
+            await ops.saveFlips(result.id, args.flips, args.end);
+          }
+          const after = await ops.readArchive("index");
+          const code = shortCodeOfId(result.id, blockCodeMap(after));
+          return {
+            ok: true,
+            data: {
+              id: result.id,
+              code,
+              channelId: chan.id,
+              href: `/archive/b/${code}`,
+              created: result.created,
+              pending: result.pending,
+            },
+          };
+        }),
+    }),
     composeArticle: cmd({
       doc: "Create or reuse a public slide transcript from an event’s existing recording and presentation. Optionally add one edited article. A conflicting edition needs review. If pending, the device is still syncing.",
       effect: "write",
@@ -1724,7 +1820,12 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             const targetBlock = snap.blocks.get(resolvedId);
             if (
               !targetBlock ||
-              (targetBlock.kind !== "video" && targetBlock.kind !== "file" && targetBlock.kind !== "deck" && targetBlock.kind !== "link")
+              (targetBlock.kind !== "video" &&
+                targetBlock.kind !== "file" &&
+                targetBlock.kind !== "deck" &&
+                targetBlock.kind !== "recap" &&
+                targetBlock.kind !== "article" &&
+                targetBlock.kind !== "link")
             ) {
               return invalid(
                 "key",
@@ -2303,8 +2404,8 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           const snap = await ops.readArchive("index");
           const block = resolveBlock(takeId, snap);
           if (block && (!block.may.see || block.private || block.waiting || block.state !== "open")) return cannotRead("takeId");
-          if (part === "article" && block?.kind !== "deck")
-            return invalid("takeId", "Select a deck for an article.", "Run archive.list --kind deck.");
+          if (part === "article" && block?.kind !== "deck" && block?.kind !== "recap" && block?.kind !== "article")
+            return invalid("takeId", "Select a recap, article, or deck.", "Run archive.list --kind recap.");
           const target = translationLang(lang);
           if (part === "article" && block && manuscriptStatus(block, target, snap.here?.id) !== "published") {
             if (block.archived) return cannotRead("takeId");

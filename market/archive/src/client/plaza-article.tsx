@@ -1,4 +1,4 @@
-import { type Creator, isManuscript, type Manuscript, resolveCityDid } from "@pol/app-kit";
+import { type Creator, isManuscript, type Manuscript, normalizeLegacyCompilerRole, resolveCityDid } from "@pol/app-kit";
 import type { EntryProps, Source } from "@pol/ui";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -34,7 +34,9 @@ function uniqueCreators(list: readonly Creator[] | undefined, seatDids: Archive[
   const bindings = seatDids ? { seatDids } : undefined;
   const seen = new Set<string>();
   const out: Creator[] = [];
-  for (const person of list) {
+  for (const rawPerson of list) {
+    const role = normalizeLegacyCompilerRole(rawPerson.roleName);
+    const person = role === rawPerson.roleName || role === undefined ? rawPerson : { ...rawPerson, roleName: role };
     if (!person.did) {
       out.push(person);
       continue;
@@ -122,10 +124,11 @@ export function PlazaArticle({
 }: Props): ReactNode {
   const blocks = useArchive((w) => w.blocks);
   const seatDids = useArchive((w) => w.seatDids);
-  const block = blocks.get(blockId);
+  const rawBlock = blocks.get(blockId);
+  const block = rawBlock?.kind === "deck" && rawBlock.pairedRecapId ? (blocks.get(rawBlock.pairedRecapId) ?? rawBlock) : rawBlock;
   const credit = block?.articleCredits?.get(language);
   const visible =
-    block?.kind === "deck" &&
+    (block?.kind === "recap" || block?.kind === "article" || block?.kind === "deck") &&
     block.may.see &&
     block.state === "open" &&
     !block.missingEvent &&
@@ -174,7 +177,8 @@ export function PlazaArticle({
     ) : (
       <SectionSkeleton variant="reader" label={block.title} />
     );
-  const slides = edition.sections.some((s) => s.paragraphs.some((p) => p.kind === "figure" && p.slide !== undefined));
+  const slides =
+    Boolean(block.files?.[0]?.file) && edition.sections.some((s) => s.paragraphs.some((p) => p.kind === "figure" && p.slide !== undefined));
   return (
     <Published
       key={JSON.stringify([block.id, block.files?.[0]?.file, slides, attempt])}

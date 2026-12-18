@@ -41,7 +41,11 @@ export function useReading(tp: ArcTape | undefined, face: TrPref, deck?: Block, 
       ? active.code
       : firstLang(complete, preferred, uiLang()) || translating?.lang || "";
   const article =
-    active?.mode === "article" && manuscripts.has(active.code) ? active.code : (target ?? firstLang(manuscripts, preferred, uiLang()));
+    active?.mode === "article" && manuscripts.has(active.code)
+      ? active.code
+      : request != null
+        ? (target ?? requested ?? "")
+        : firstLang(manuscripts, preferred, uiLang());
   const choose =
     (mode: ReadingMode) =>
     (code: string): void => {
@@ -104,7 +108,7 @@ export function TranslateBar(props: LanguageProps & LanguageTarget): ReactNode {
     failed && needsTranslation(failed) ? failed : tp && tp.by === w.me ? w.editionRetries?.get(tp.id)?.find(needsTranslation) : undefined;
   const available = TR_LANGS.filter((code) => !existing.has(code) && needsTranslation(code));
   const shown = [...existing.keys()].filter(Boolean);
-  const label = manuscripts ? t("Edited transcript") : t("Transcript");
+  const label = manuscripts ? (block?.kind === "article" ? t("Article") : t("Recap")) : t("Transcript");
 
   const runTranslate = async (target: string): Promise<void> => {
     if (!canAi || !translateTake || progress || stopper.current || !needsTranslation(target)) return;
@@ -219,11 +223,17 @@ export function TranslateBar(props: LanguageProps & LanguageTarget): ReactNode {
         }}
         title={
           manuscripts
-            ? t("Translate the edited transcript into {lang}?", { lang: ask ? endonym(ask) : "" })
+            ? block?.kind === "article"
+              ? t("Translate the article into {lang}?", { lang: ask ? endonym(ask) : "" })
+              : t("Translate the recap into {lang}?", { lang: ask ? endonym(ask) : "" })
             : t("Translate the transcript into {lang}?", { lang: ask ? endonym(ask) : "" })
         }
         description={
-          manuscripts ? t("The edited transcript will be sent to this city’s AI.") : t("The transcript will be sent to this city’s AI.")
+          manuscripts
+            ? block?.kind === "article"
+              ? t("The article will be sent to this city’s AI.")
+              : t("The recap will be sent to this city’s AI.")
+            : t("The transcript will be sent to this city’s AI.")
         }
         cancelLabel={t("Cancel")}
         actionLabel={t("Translate")}

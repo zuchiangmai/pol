@@ -181,7 +181,7 @@ test("the city's 素材 is one wall of every material, newest first, those in no
   expect(box.querySelector(".ar-wall > .wide")).toBeNull();
   expect(box.querySelector(`[data-block="${data.LOOSE}"] > a.ar-pick`)?.getAttribute("href")).toBe(`/archive/b/${short(data.LOOSE)}`);
   const choices = () => [...box.querySelectorAll(".ar-look button")];
-  expect(choices().map((b) => b.textContent)).toEqual(["全部10", "纪要1", "录音1", "图片2", "文件1", "链接2", "文字3"]);
+  expect(choices().map((b) => b.textContent)).toEqual(["全部10", "Recaps1", "Audio1", "Photos2", "文件1", "链接2", "文字3"]);
   await act(async () => (choices()[3] as HTMLElement).click());
   expect(wallOf(box)).toEqual([data.LOOSE, data.PHOTO]);
 });
@@ -256,7 +256,7 @@ test("a picture whose file is not to be had here shows the picture's icon and it
 test("查看 shows only the chosen kind on the wall, and 全部 everything again", async () => {
   const box = await page(`c/${data.EVENT}`);
   const choices = () => [...box.querySelectorAll(".ar-look button")];
-  expect(choices().map((b) => b.textContent)).toEqual(["全部7", "纪要1", "录音1", "图片1", "文件1", "链接1", "文字2"]);
+  expect(choices().map((b) => b.textContent)).toEqual(["全部7", "Recaps1", "Audio1", "Photos1", "文件1", "链接1", "文字2"]);
   const shown = () => [...box.querySelectorAll(".ar-wall > .ar-wc")].map((x) => x.getAttribute("data-block"));
   await act(async () => (choices()[6] as HTMLElement).click());
   expect(shown()).toEqual([data.TEXT, data.HIDDEN]);

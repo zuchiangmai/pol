@@ -436,7 +436,7 @@ export function apply(ctx: Context): void {
       if (input.take) await model.loadTapes?.([input.take]).catch(() => undefined);
       const existingTake = input.take ? archive.getSnapshot().tapes.get(input.take) : undefined;
       const auto = existingTake && existingTake.segs.length > 0 && texts.length > 0 ? await alignSlidesToTape(texts, existingTake) : null;
-      const title = (input.title || input.doc.name.replace(/\.[^.]+$/, "")).trim().slice(0, 120) || "Slide transcripts";
+      const title = (input.title || input.doc.name.replace(/\.[^.]+$/, "")).trim().slice(0, 120) || "Replay";
       const res = await cmds.addDeck({
         channel: chanId,
         title,
@@ -455,6 +455,55 @@ export function apply(ctx: Context): void {
     } catch (err) {
       return throwLocalized(err);
     }
+  };
+
+  const createReplay: NonNullable<ArchiveFace["createReplay"]> = async (input) => {
+    let nextInput: Parameters<typeof cmds.createReplay>[0] = input;
+    const slideBlock = archive.getSnapshot().blocks.get(input.slides);
+    const slideFile = slideBlock?.files?.[0];
+    if (slideBlock?.kind === "file" && !slideBlock.pages && slideFile?.file) {
+      try {
+        const readRes = await model.commands.readFile.run({ cid: slideFile.file });
+        if (readRes.ok) {
+          const d = await openDeck(readRes.data.bytes, slideFile.type);
+          try {
+            nextInput = {
+              ...input,
+              expect: { slides: slideFile.file, pages: Math.max(1, d.count) },
+            };
+          } finally {
+            d.close();
+          }
+        }
+      } catch {}
+    }
+    const res = await cmds.createReplay(nextInput);
+    try {
+      await model.loadTapes?.([res.id]).catch(() => undefined);
+      const deckBlock = archive.getSnapshot().blocks.get(res.id);
+      const tp = deckBlock?.take ? archive.getSnapshot().tapes.get(deckBlock.take) : undefined;
+      const deckFile = deckBlock?.files?.[0];
+      if (deckBlock && !deckBlock.flip && deckBlock.may.flip && tp && tp.segs.length > 0 && deckFile?.file) {
+        const readRes = await model.commands.readFile.run({ cid: deckFile.file });
+        if (readRes.ok) {
+          const d = await openDeck(readRes.data.bytes, deckFile.type);
+          const texts: string[] = [];
+          try {
+            const pageCount = Math.min(Math.max(1, d.count), 120);
+            for (let i = 0; i < pageCount; i++) {
+              texts.push((await d.text(i).catch(() => "")) || "");
+            }
+          } finally {
+            d.close();
+          }
+          const aligned = await alignSlidesToTape(texts, tp);
+          if (aligned) {
+            await cmds.saveFlips({ id: res.id, flips: [...aligned.flips], end: aligned.end }).catch(() => undefined);
+          }
+        }
+      }
+    } catch {}
+    return res;
   };
 
   const composeArticle: NonNullable<ArchiveFace["composeArticle"]> = async (input) => {
@@ -565,6 +614,7 @@ export function apply(ctx: Context): void {
     design,
     add,
     addDeck,
+    createReplay,
     composeArticle,
     saveFlips: async (id, flips, end) => void (await cmds.saveFlips({ id, flips, end })),
     translateTake: async (takeId, trLang, onProgress, stop, part) => {
@@ -836,6 +886,7 @@ export function apply(ctx: Context): void {
     setPref: face.setPref,
     add: face.add,
     ...(face.addDeck ? { addDeck: face.addDeck } : {}),
+    ...(face.createReplay ? { createReplay: face.createReplay } : {}),
     ...(face.composeArticle ? { composeArticle: face.composeArticle } : {}),
     card,
     preview: face.preview,

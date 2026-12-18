@@ -1,11 +1,16 @@
 import type { Manuscript, ManuscriptPara } from "@pol/app-kit";
+import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
+import { Download, FileText, Layers } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
-import { manuscriptGroups, textRuns } from "./lib/edited.ts";
+import { articleFileName, articleHtml, manuscriptGroups, textRuns } from "./lib/edited.ts";
+import { endonym } from "./lib/flip.ts";
 import { nearWatch } from "./lib/near.ts";
 import { Pic } from "./parts.tsx";
-import type { ArchiveProps, T } from "./store.ts";
+import { TranslateBar, type TrPref, useReading } from "./reading.tsx";
+import { MaterialCredits } from "./sharer.tsx";
+import type { ArchiveFace, ArchiveProps, Names, T } from "./store.ts";
 
 export type SlideView = (props: { readonly d: Deck | null; readonly i: number; readonly label: string; readonly t: T }) => ReactNode;
 
@@ -38,7 +43,8 @@ interface SheetProps extends TextProps {
 function articlePhotos(article: Manuscript, deck: Block, blocks: Archive["blocks"]) {
   const photo = (id: string) => {
     const b = blocks.get(id);
-    if (!deck.event || b?.event !== deck.event || b.kind !== "image" || !b.pic || !b.picType.startsWith("image/")) return;
+    if (!b || b.kind !== "image" || !b.pic || !b.picType.startsWith("image/")) return;
+    if (deck.event ? b.event !== deck.event : Boolean(b.event) || !deck.from.includes(id)) return;
     if (!b.inCity || !b.may.see || b.state !== "open" || b.private || b.pending || b.waiting || b.archived) return;
     return b;
   };
@@ -61,21 +67,24 @@ function articlePhotos(article: Manuscript, deck: Block, blocks: Archive["blocks
 function EventPhoto({
   image,
   caption,
+  photoId,
   useFile,
 }: {
   readonly image: Block;
   readonly caption: string;
+  readonly photoId?: string;
   readonly useFile: ArchiveProps["useFile"];
 }): ReactNode {
   const url = useFile(image.pic, image.picType);
   const [failed, setFailed] = useState<string>();
   if (!url || url === failed) return null;
+  const cleanCaption = caption.trim();
   return (
-    <figure onErrorCapture={() => setFailed(url)}>
+    <figure data-photo-id={photoId} onErrorCapture={() => setFailed(url)}>
       <div className="ar-post-media">
-        <Pic useFile={() => url} b={image} className="ar-post-img" alt={caption} loading="lazy" />
+        <Pic useFile={() => url} b={image} className="ar-post-img" alt={cleanCaption || image.title} loading="lazy" />
       </div>
-      {caption ? <figcaption>{caption}</figcaption> : null}
+      {cleanCaption ? <figcaption>{cleanCaption}</figcaption> : null}
     </figure>
   );
 }
@@ -124,6 +133,7 @@ export function ManuscriptText(props: TextProps): ReactNode {
           </blockquote>
         );
       case "figure": {
+        const cleanText = p.text.trim();
         if (deck.publication) {
           const image = deck.publication.figures.find((f) => f.slide === p.slide);
           return (
@@ -132,24 +142,24 @@ export function ManuscriptText(props: TextProps): ReactNode {
                 <Pic
                   useFile={useFile}
                   b={{ pic: image.cid, picType: image.type }}
-                  alt={p.text}
+                  alt={cleanText}
                   loading="lazy"
                   width={image.w}
                   height={image.h}
                 />
               ) : null}
-              <figcaption>{p.text}</figcaption>
+              {cleanText ? <figcaption>{cleanText}</figcaption> : null}
             </figure>
           );
         }
         if (p.photo !== undefined) {
           const image = inline.get(p);
-          return image ? <Photo image={image} caption={p.text} useFile={useFile} /> : null;
+          return image ? <Photo image={image} caption={p.text} photoId={p.photo} useFile={useFile} /> : null;
         }
         return (d || title === undefined) && p.slide !== undefined ? (
           <figure>
-            <Slide d={d} i={p.slide - 1} label={p.text} t={t} />
-            <figcaption>{p.text}</figcaption>
+            <Slide d={d} i={p.slide - 1} label={cleanText} t={t} />
+            {cleanText ? <figcaption>{cleanText}</figcaption> : null}
           </figure>
         ) : null;
       }
@@ -164,7 +174,7 @@ export function ManuscriptText(props: TextProps): ReactNode {
     <article className="ar-ms-text" lang={lang || undefined}>
       {props.heading ?? (title !== undefined ? <h2>{article.title ?? title}</h2> : null)}
       {props.credits}
-      {cover ? <Photo image={cover} caption={cover.title} useFile={useFile} /> : null}
+      {cover ? <Photo image={cover} caption="" useFile={useFile} /> : null}
       {article.lead ? <p className="lead">{article.lead}</p> : null}
       {article.sections.map((sec, i) => (
         <section key={keyOf(`${sec.t}-${sec.slide}-${sec.title}`)} ref={sectionRef?.(sec.t)} data-t={deck.publication ? undefined : sec.t}>
@@ -210,5 +220,268 @@ export function ManuscriptSheet(props: SheetProps): ReactNode {
         <ManuscriptText {...props} />
       </div>
     </div>
+  );
+}
+
+const sizeOf = (n: number): string =>
+  n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
+
+export function ArticleRead({
+  onEditionChange,
+  b,
+  w,
+  names = { of: (did) => did },
+  closed = false,
+  title,
+  face,
+  toast,
+  useFile,
+  Slide,
+  t,
+}: {
+  readonly b: Block;
+  readonly w: Archive;
+  readonly title?: string;
+  readonly onEditionChange?: (edition: { readonly draftId: string; readonly articleLang: string } | undefined) => void;
+  readonly names?: Names;
+  readonly closed?: boolean;
+  readonly face: Pick<ArchiveFace, "articleLanguage" | "setCredits" | "openDeck"> &
+    Partial<Pick<ArchiveFace, "translateTake" | "saveText" | "missing" | "loadTapes">> &
+    TrPref;
+  readonly toast: ArchiveProps["toast"];
+  readonly useFile: ArchiveProps["useFile"];
+  readonly Slide: SlideView;
+  readonly t: T;
+}): ReactNode {
+  const needsLoad = !b.articles?.size && (b.articleCredits?.size ?? 0) > 0;
+  useEffect(() => {
+    if (needsLoad) void face.loadTapes?.([b.id]);
+  }, [needsLoad, b.id, face]);
+
+  const { articleKey, article: edited } = useReading(undefined, face, b, w.here?.id);
+  const articleLang = edited.lang;
+  const article = edited.manuscripts.get(articleLang);
+  const selectedEdition = article ? articleKey || "original" : undefined;
+  const draftTargetRef = b.deckRef ?? b.ref;
+
+  useEffect(() => {
+    onEditionChange?.(selectedEdition ? { draftId: draftTargetRef, articleLang: selectedEdition } : undefined);
+  }, [draftTargetRef, selectedEdition, onEditionChange]);
+
+  const f = b.files?.[0];
+  const hasSlides = Boolean(article?.sections.some((s) => s.paragraphs.some((p) => p.kind === "figure" && p.slide !== undefined)));
+  const fileId = hasSlides ? (f?.file ?? "") : "";
+  const fileType = f?.type || "application/octet-stream";
+  const slideHref = useFile(f?.file ?? "", fileType);
+  const [d, setD] = useState<Deck | null>(null);
+  const [fail, setFail] = useState<"" | "absent" | "bad">("");
+  const [tries, setTries] = useState(0);
+  const blockRef = useRef(b);
+  blockRef.current = b;
+  const failRef = useRef(fail);
+  failRef.current = fail;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: retry opens the slide file once it arrives on this device
+  useEffect(() => {
+    let off = false;
+    let opened: Deck | null = null;
+    setD(null);
+    setFail("");
+    if (fileId) {
+      face.openDeck(blockRef.current).then(
+        (dd) => {
+          if (off) {
+            dd.close();
+            return;
+          }
+          opened = dd;
+          setD(dd);
+        },
+        () => {
+          if (off) return;
+          (face.missing ? face.missing(fileId, fileType) : Promise.resolve(false)).then(
+            (absent) => {
+              if (!off) setFail(absent ? "absent" : "bad");
+            },
+            () => {
+              if (!off) setFail("absent");
+            },
+          );
+        },
+      );
+    }
+    return () => {
+      off = true;
+      opened?.close();
+    };
+  }, [fileId, fileType, face, tries]);
+
+  useEffect(() => {
+    if (slideHref && failRef.current === "absent") setTries((n) => n + 1);
+  }, [slideHref]);
+
+  const sectionElRef = useRef<HTMLElement | null>(null);
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const readRefs = useRef<Map<number, HTMLElement>>(new Map());
+  const [barH, setBarH] = useState(0);
+  const [readT, setReadT] = useState<number | null>(null);
+  const [dlOpen, setDlOpen] = useState(false);
+
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar || typeof ResizeObserver === "undefined") return undefined;
+    const fit = (): void => setBarH(Math.ceil(bar.getBoundingClientRect().height));
+    const ro = new ResizeObserver(fit);
+    ro.observe(bar);
+    fit();
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    void article;
+    if (typeof IntersectionObserver === "undefined") return undefined;
+    const io = new IntersectionObserver(
+      (xs) => {
+        for (const x of xs) {
+          const at = x.target instanceof HTMLElement ? Number(x.target.dataset.t) : Number.NaN;
+          if (x.isIntersecting && Number.isFinite(at)) setReadT(at);
+        }
+      },
+      { rootMargin: "-30% 0px -69% 0px" },
+    );
+    for (const el of readRefs.current.values()) io.observe(el);
+    return () => io.disconnect();
+  }, [article]);
+
+  const activeChapter = useMemo(() => {
+    const chapters = article?.sections ?? [];
+    return Math.max(
+      0,
+      chapters.findIndex((x) => x.t === readT),
+    );
+  }, [article, readT]);
+
+  const readRef =
+    (at: number) =>
+    (el: HTMLElement | null): void => {
+      if (el) readRefs.current.set(at, el);
+      else readRefs.current.delete(at);
+    };
+
+  const openChapter = (at: number): void => {
+    setReadT(at);
+    readRefs.current.get(at)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  };
+
+  const workTitle = title || b.title || (b.kind === "article" ? "Article" : "Recap");
+  const credits = b.articleCredits?.get(articleKey);
+  const saveCredits = !closed && b.may.creditArticle?.includes(articleKey) ? face.setCredits : undefined;
+  const hasSlideDl = Boolean(f && slideHref);
+  const hasHtmlDl = Boolean(article && face.saveText);
+  const hasAnyDl = hasHtmlDl || hasSlideDl;
+
+  const downloadArticle = async (art: Manuscript): Promise<void> => {
+    if (!face.saveText) return;
+    setDlOpen(false);
+    const pics = new Map<number, string>();
+    if (d && d.kind === "pdf" && !fail) {
+      for (const n of new Set(art.sections.flatMap((s) => s.paragraphs.map((p) => p.slide ?? 0)))) {
+        if (n <= 0 || n > d.count) continue;
+        const canvas = document.createElement("canvas");
+        try {
+          await d.draw(n - 1, canvas, 960);
+          if (canvas.width > 0) pics.set(n, canvas.toDataURL("image/jpeg", 0.85));
+        } catch {}
+      }
+    }
+    const photoUrls = new Map<string, string>();
+    for (const fig of sectionElRef.current?.querySelectorAll<HTMLElement>("figure[data-photo-id]") ?? []) {
+      const pid = fig.dataset.photoId;
+      const src = fig.querySelector("img")?.getAttribute("src");
+      if (pid && src) photoUrls.set(pid, src);
+    }
+    face.saveText(
+      articleHtml(workTitle, articleLang, art, pics, photoUrls),
+      articleFileName(art.title ?? workTitle),
+      "text/html;charset=utf-8",
+    );
+  };
+
+  const showBar = edited.manuscripts.size > 0 || hasAnyDl;
+
+  return (
+    <section ref={sectionElRef} className="ar-dk-read" aria-label={workTitle}>
+      {showBar ? (
+        <div className="ar-dk-bar" ref={barRef}>
+          <div className="ar-dk-playrow">
+            <div className="ar-dk-acts">
+              <TranslateBar key={b.id} w={w} block={b} {...edited} translateTake={face.translateTake} toast={toast} t={t} />
+              {hasAnyDl ? (
+                <Popover open={dlOpen} onOpenChange={setDlOpen}>
+                  <PopoverTrigger asChild>
+                    <button type="button" className="ar-dk-ic" aria-label={t("Download")} title={t("Download")}>
+                      <Download size={15} aria-hidden="true" />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent className="ar-dl-pop" align="end">
+                    {article && face.saveText ? (
+                      <button type="button" className="ar-dl-item" onClick={() => void downloadArticle(article)}>
+                        <FileText size={14} aria-hidden="true" />
+                        <span className="ar-dl-lbl">{b.kind === "article" ? t("Download Article") : t("Download Recap")}</span>
+                        <span className="ar-dl-sub">{articleLang ? endonym(articleLang) : null}</span>
+                      </button>
+                    ) : null}
+                    {hasSlideDl && f ? (
+                      <a className="ar-dl-item" download={f.name || workTitle} href={slideHref} onClick={() => setDlOpen(false)}>
+                        <Layers size={14} aria-hidden="true" />
+                        <span className="ar-dl-lbl">{t("Download slides")}</span>
+                        {f.size ? <span className="ar-dl-sub">{sizeOf(f.size)}</span> : null}
+                      </a>
+                    ) : null}
+                  </PopoverContent>
+                </Popover>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {article ? (
+        <ManuscriptSheet
+          article={article}
+          deck={b}
+          blocks={w.blocks}
+          useFile={useFile}
+          credits={
+            credits && (credits.creator || credits.creditText || saveCredits) ? (
+              <MaterialCredits
+                key={`${credits.by}~${credits.key}`}
+                w={w}
+                b={b}
+                value={credits}
+                names={names}
+                t={t}
+                save={saveCredits}
+                articleLanguage={articleKey}
+              />
+            ) : null
+          }
+          title={workTitle}
+          lang={articleLang}
+          top={barH}
+          active={activeChapter}
+          d={fail ? null : d}
+          Slide={Slide}
+          pageName={(n) => (n ? t("Page {n}", { n }) : t("No slide"))}
+          onOpen={openChapter}
+          sectionRef={readRef}
+          t={t}
+        />
+      ) : (
+        <div className="ar-ms-wait" role="status">
+          <b>{t("This file hasn’t synced to this device yet. It opens once synced.")}</b>
+        </div>
+      )}
+    </section>
   );
 }

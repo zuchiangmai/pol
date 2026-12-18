@@ -112,10 +112,13 @@ test("an item says its kind in a word, a short title and only explicitly credite
   expect([data.LINK, data.TEXT, data.AUDIO, data.DOC, data.PHOTO].map((id) => kindWord(at(id), t))).toEqual([
     "Link",
     "Text",
-    "Recording",
+    "Audio",
     "Files",
-    "Image",
+    "Photo",
   ]);
+  expect(kindWord({ ...at(data.DOC), kind: "deck" }, t)).toBe("Replay");
+  expect(kindWord({ ...at(data.TEXT), kind: "recap" }, t)).toBe("Recap");
+  expect(kindWord({ ...at(data.TEXT), kind: "article" }, t)).toBe("Article");
   expect(shortTitle(at(data.AUDIO), event, t)).toBe("Full recording");
   expect(shortTitle(at(data.LINK), event, t)).toBe("开幕回顾");
   expect(shortTitle({ ...at(data.TEXT), title: "" }, event, t)).toBe("会议笔记 第一段讲身份。 第二段讲迁移。");
@@ -135,7 +138,7 @@ test("the widget draws its head with today's count and the way to the archive, p
   expect(hrefs[0]).toMatch(/^\/archive\/b\//);
   expect(hrefs.slice(1, 7).every((h) => /^\/archive\/c\/[^/]+\/b\//.test(h))).toBe(true);
   expect([...box.querySelectorAll("img.arc-w-pic")].map((img) => img.getAttribute("src"))).toEqual(["blob:bafy-board", "blob:bafy-photo"]);
-  expect(texts(box, ".arc-w-kind")).toEqual(["Text", "Text", "Link", "Files", "Recording", "Link"]);
+  expect(texts(box, ".arc-w-kind")).toEqual(["Recap", "Text", "Link", "Files", "Audio", "Link"]);
   expect(texts(box, ".arc-w-text")).toContain("Full recording");
   expect(texts(box, ".arc-w-meta").slice(0, 2)).toEqual(["小明", "小明 · 城邦夜谈：身份怎么带走"]);
 });

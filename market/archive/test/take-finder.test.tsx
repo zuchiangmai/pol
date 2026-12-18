@@ -569,7 +569,7 @@ describe("Option 2 split recording finder UI in AddSheet and Event materials", (
     const onSee = vi.fn();
     mount(<AddSheet api={addApi({ addDeck, composeArticle, loadTapes })} onClose={vi.fn()} onSee={onSee} t={t} />);
 
-    const deckTab = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.includes("图文稿（录音 + 幻灯片）"));
+    const deckTab = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Replay");
     expect(deckTab).toBeTruthy();
     await act(async () => {
       deckTab?.click();
@@ -630,7 +630,7 @@ describe("Option 2 split recording finder UI in AddSheet and Event materials", (
     expect(finder.textContent).toContain("与幻灯片吻合");
 
     const createBtn = [...document.body.querySelectorAll<HTMLButtonElement>("button.aa-go")].find((b) =>
-      b.textContent?.includes("生成图文稿"),
+      b.textContent?.includes("Create Replay"),
     );
     expect(createBtn?.disabled).toBe(false);
     await act(async () => {
@@ -804,7 +804,7 @@ describe("Option 2 split recording finder UI in AddSheet and Event materials", (
       uploadBtn.click();
     });
 
-    const deckTab = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.includes("图文稿（录音 + 幻灯片）"));
+    const deckTab = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Replay");
     expect(deckTab).toBeTruthy();
     await act(async () => {
       deckTab?.click();
@@ -821,7 +821,7 @@ describe("Option 2 split recording finder UI in AddSheet and Event materials", (
   test("picking an event by calendar date in 添加至 automatically scopes Option 2 to that event's recordings and transcript", async () => {
     mount(<AddSheet api={addApi()} dest="" onClose={vi.fn()} onSee={vi.fn()} t={t} />);
 
-    const deckTab = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.includes("图文稿（录音 + 幻灯片）"));
+    const deckTab = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Replay");
     await act(async () => {
       deckTab?.click();
     });

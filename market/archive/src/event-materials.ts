@@ -37,7 +37,7 @@ export function materialKind(b: Block) {
 }
 
 export function hasArticle(b: Block) {
-  return b.kind === "deck" && Boolean(b.articles?.size || b.articleCredits?.size);
+  return b.kind === "recap" || b.kind === "article" || (b.kind === "deck" && Boolean(b.articles?.size || b.articleCredits?.size));
 }
 
 function sourcesFor(items: readonly Block[]) {

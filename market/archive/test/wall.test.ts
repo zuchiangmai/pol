@@ -72,22 +72,24 @@ const BLOCKS: readonly Block[] = [
 const C = chan(TITLE, BLOCKS);
 const W = shelf(C, BLOCKS);
 
-test("each block's role: the whole event's recording, another recording, minutes, or plain; only plain ones are one cell wide", () => {
+test("each block's role: the whole event's recording, another recording, recap, or plain; only plain ones are one cell wide", () => {
   expect(BLOCKS.map((b) => [b.id, roleOf(b, C)])).toEqual([
     ["photo1", "plain"],
     ["talk", "rec"],
     ["note", "plain"],
-    ["minutes1", "minutes"],
+    ["minutes1", "recap"],
     ["whole", "whole"],
     ["link1", "plain"],
     ["deck", "plain"],
     ["photo2", "plain"],
-    ["minutes2", "minutes"],
+    ["minutes2", "recap"],
     ["talk2", "rec"],
   ]);
   for (const x of wallOf(W, C)) expect(x.wide).toBe(x.role !== "plain");
   expect(roleOf(block("x", "audio", { title: "录音 · 别的一场" }), C)).toBe("rec");
   expect(roleOf(block("poster", "image", { from: ["photo1"] }), C)).toBe("plain");
+  expect(roleOf(block("recap1", "recap"), C)).toBe("recap");
+  expect(roleOf(block("art1", "article"), C)).toBe("plain");
 });
 
 test("the wall stands the whole event's recording first, then minutes, then other recordings, then the rest, each in the order it was put in", () => {
@@ -120,22 +122,24 @@ test("a block the person may not see stands nowhere on the wall", () => {
   expect(wallOf(shelf(c, gone), c).some((x) => x.b.id === "secret")).toBe(false);
 });
 
-test("查看 counts each kind there is, in its order (纪要, 录音, 图片, 文件, 链接, 文字), and shows only the chosen kind", () => {
+test("查看 counts each kind there is, in its order (Recaps, Audio, Photos, Files, Links, Text), and shows only the chosen kind", () => {
   const cells = wallOf(W, C);
   expect(countsOf(cells)).toEqual([
-    { kind: "minutes", n: 2 },
+    { kind: "recap", n: 2 },
     { kind: "audio", n: 3 },
     { kind: "image", n: 2 },
     { kind: "file", n: 1 },
     { kind: "link", n: 1 },
     { kind: "text", n: 1 },
   ]);
-  expect(kindOf(BLOCKS[3] as Block)).toBe("minutes");
+  expect(kindOf(BLOCKS[3] as Block)).toBe("recap");
+  expect(kindOf(block("r1", "recap"))).toBe("recap");
+  expect(kindOf(block("a1", "article"))).toBe("article");
   expect(kindOf(BLOCKS[2] as Block)).toBe("text");
   expect(shownOf(cells, "all")).toBe(cells);
   expect(shownOf(cells, "audio").map((x) => x.b.id)).toEqual(["whole", "talk", "talk2"]);
   expect(shownOf(cells, "text").map((x) => x.b.id)).toEqual(["note"]);
-  expect(shownOf(cells, "minutes").map((x) => x.b.id)).toEqual(["minutes1", "minutes2"]);
+  expect(shownOf(cells, "recap").map((x) => x.b.id)).toEqual(["minutes1", "minutes2"]);
 });
 
 test("a kind with nothing left on the wall is not offered, and a view of it falls back to everything", () => {
@@ -149,21 +153,21 @@ test("a kind with nothing left on the wall is not offered, and a view of it fall
   expect(countsOf([])).toEqual([]);
 });
 
-test("a sealed live report stands under minutes, wide and right after the whole event's recording", () => {
+test("a sealed live report stands under recap, wide and right after the whole event's recording", () => {
   const rep = block("rep1", "report", { report: "did:zu:a~rep1", title: "现场讨论" });
   const whole = block("whole", "audio", { title: "录音 · Opening" });
   const note = block("note", "text", { body: "quick note" });
   const c = chan("Opening", [note, rep, whole]);
   const cells = wallOf(shelf(c, [note, rep, whole]), c);
-  expect(kindOf(rep)).toBe("minutes");
-  expect(roleOf(rep, c)).toBe("minutes");
+  expect(kindOf(rep)).toBe("recap");
+  expect(roleOf(rep, c)).toBe("recap");
   expect(cells.map((x) => [x.b.id, x.wide])).toEqual([
     ["whole", true],
     ["rep1", true],
     ["note", false],
   ]);
   expect(countsOf(cells)).toEqual([
-    { kind: "minutes", n: 1 },
+    { kind: "recap", n: 1 },
     { kind: "audio", n: 1 },
     { kind: "text", n: 1 },
   ]);

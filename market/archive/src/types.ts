@@ -15,7 +15,7 @@ export const types = declareTypes([
   { type: "arc/deck", word: "Archive", reach: "public", growth: "state" },
   { type: "arc/flip", word: "Archive", reach: "public", growth: "state", key: "the item's ref" },
   { type: "arc/tr", word: "Archive", reach: "public", growth: "state", key: "take ref and language" },
-  { type: "arc/article", word: "Archive", reach: "public", growth: "state", key: "deck ref and language" },
+  { type: "arc/article", word: "Archive", reach: "public", growth: "state", key: "work or deck ref and language" },
   { type: "tape/take", word: "Recording", reach: "public", growth: "state" },
   { type: "arc/question", word: "Archive", reach: "public", growth: "state" },
   { type: "arc/pref", word: "Archive", reach: "device", growth: "state" },
