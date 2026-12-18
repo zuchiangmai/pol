@@ -60,7 +60,7 @@ import { autoSave } from "../ocr/ocr-review-form.ts";
 import { Confirm, copier, MetricName, TopBar, useLive, useSheetHost } from "../parts.tsx";
 import { type Block, CITE, historyOf, type Live, runTurn } from "./chat-flow.ts";
 import { hintAt } from "./chat-hint.ts";
-import { cardRows, reportPrompt } from "./chat-report.ts";
+import { cardRows, imagingData, reportPrompt } from "./chat-report.ts";
 import type { ReportTerms } from "./report-terms.ts";
 
 const t = domain("health");
@@ -613,6 +613,39 @@ function ReportCard({ block, names, copy }: { block: Of<"report">; names: Report
           <ChevronDown aria-hidden="true" />
         </button>
       ) : null}
+    </section>
+  );
+}
+
+function ImagingCard({ block }: { block: Of<"imaging"> }) {
+  const d = block.day;
+  return (
+    <section className="h-rep" aria-label={t("Imaging report")}>
+      <header className="h-rep-h">
+        <span className="h-rep-ico">
+          <FileText aria-hidden="true" />
+        </span>
+        <span>
+          <strong>{block.name}</strong>
+          <small>
+            {t("Imaging report")} · {d ? fmt.date(new Date(d.y, d.m - 1, d.d).getTime(), "long") : t("No date found")}
+          </small>
+        </span>
+      </header>
+      {block.scan ? (
+        <p className="h-rep-tags">
+          <span data-k="check">{t("Read from a photo or scan; check it against the original")}</span>
+        </p>
+      ) : null}
+      <details className="h-rep-text">
+        <summary>{t("Show the report’s text")}</summary>
+        <p>{block.text}</p>
+      </details>
+      <p className="h-rep-keep">
+        {t(
+          "This explains the written report only; the images weren’t read. It stays in this conversation and isn’t added to your records.",
+        )}
+      </p>
     </section>
   );
 }
@@ -1276,14 +1309,17 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       },
       file,
       () => {},
-      { again: true },
+      { again: true, imaging: true },
     );
     if (!r.ok) {
       const why = r.code === "empty" ? t("No test results were found in this file.") : failText(r.code, r.ai) || t("Stopped");
       return reply(at.session, [{ type: "notice", text: why, failed: true }], ctl);
     }
     const scan = r.input.pages.some((p) => "img" in p);
-    const card: Block = { type: "report", name: file.name, sha: r.input.sha, scan, got: r.got };
+    const exam: Of<"imaging"> | null = r.got.items.length
+      ? null
+      : { type: "imaging", name: file.name, scan, day: r.got.day, text: r.got.text };
+    const card: Block = exam ?? { type: "report", name: file.name, sha: r.input.sha, scan, got: r.got };
     const before: Block[] = r.seen
       ? [{ type: "notice", text: t("You uploaded this report before. It is read again; saving it will not record anything twice.") }]
       : [];
@@ -1291,11 +1327,11 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     const blocks = await runTurn(
       turnDeps(),
       historyOf(at.before),
-      reportPrompt(file.name, r.got, scan),
+      exam ? imagingData(exam) : reportPrompt(file.name, r.got, scan),
       (l) => deps.chat.live(ctl, { ...l, blocks: [card, ...before, ...l.blocks] }),
       ctl.signal,
       (s) => deps.chat.step(ctl, s),
-      { kind: "report", scan, got: r.got },
+      exam ? { kind: "imaging", scan } : { kind: "report", scan, got: r.got },
     );
     const cut: Block[] =
       r.input.total > r.input.pages.length
@@ -1470,7 +1506,8 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const copy = copier(deps);
   const leadOf = (blocks: readonly Block[]): ReactNode => {
     const rep = find(blocks, "report");
-    return rep ? <ReportCard block={rep} names={deps.reportTerms} copy={copy} /> : null;
+    const exam = find(blocks, "imaging");
+    return rep ? <ReportCard block={rep} names={deps.reportTerms} copy={copy} /> : exam ? <ImagingCard block={exam} /> : null;
   };
   const tailOf = (blocks: readonly Block[], uid?: string): ReactNode => {
     const rep = find(blocks, "report");

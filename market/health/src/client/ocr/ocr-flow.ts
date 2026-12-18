@@ -48,7 +48,15 @@ const detailOf = (e: unknown): string => (e instanceof Error ? e.message : Strin
 
 type Recognized = { ok: true; input: Input; got: Extracted; seen?: true } | { ok: false; code: Failure; detail?: string; ai?: AiFailCode };
 
-async function recognize(d: FlowDeps, ai: Pick<AiService, "read">, input: Input, onStage: (s: Stage) => void): Promise<Recognized> {
+const writtenExam = (got: Extracted): boolean => got.imaging === true && !got.items.length && got.text.trim().length >= 20;
+
+async function recognize(
+  d: FlowDeps,
+  ai: Pick<AiService, "read">,
+  input: Input,
+  onStage: (s: Stage) => void,
+  imaging: boolean,
+): Promise<Recognized> {
   onStage("verifying");
   let got: Extracted;
   try {
@@ -61,7 +69,7 @@ async function recognize(d: FlowDeps, ai: Pick<AiService, "read">, input: Input,
     return { ok: false, code: "ai_failed", detail: detailOf(e), ...(e instanceof AiError ? { ai: e.code } : {}) };
   }
   if (d.cancelled?.()) return { ok: false, code: "cancelled" };
-  if (!got.items.length) return { ok: false, code: "empty" };
+  if (!got.items.length && !(imaging && writtenExam(got))) return { ok: false, code: "empty" };
   return { ok: true, input, got };
 }
 
@@ -235,7 +243,12 @@ export async function saveReport(
   }
 }
 
-export async function readReport(d: FlowDeps, file: File, onStage: (s: Stage) => void, o: { again?: boolean } = {}): Promise<Recognized> {
+export async function readReport(
+  d: FlowDeps,
+  file: File,
+  onStage: (s: Stage) => void,
+  o: { again?: boolean; imaging?: boolean } = {},
+): Promise<Recognized> {
   if (!d.ai) return { ok: false, code: "unconfigured" };
   const stop = () => d.cancelled?.() === true;
   let input: Input;
@@ -255,7 +268,7 @@ export async function readReport(d: FlowDeps, file: File, onStage: (s: Stage) =>
   }
   if (seen && !o.again) return { ok: false, code: "dup" };
   if (stop()) return { ok: false, code: "cancelled" };
-  const r = await recognize(d, d.ai, input, onStage);
+  const r = await recognize(d, d.ai, input, onStage, o.imaging === true);
   return r.ok && seen ? { ...r, seen: true } : r;
 }
 

@@ -4,7 +4,7 @@ import type { ChatMessage, Turn } from "../lib/ai/call.ts";
 import type { Extracted } from "../lib/ai/extract.ts";
 import type { Step } from "../lib/ai/protocol.ts";
 import { type Cite, createToolbox, type Proposed, TOOLS, type ToolDb } from "../lib/ai/tools.ts";
-import { reportData } from "./chat-report.ts";
+import { imagingData, reportData } from "./chat-report.ts";
 
 export type Block =
   | { type: "text"; text: string }
@@ -20,6 +20,7 @@ export type Block =
   | { type: "cites"; map: Record<string, Cite> }
   | { type: "end"; reason: "done" | "cancelled" | "failed" | "budget" }
   | { type: "report"; name: string; sha: string; scan: boolean; got: Extracted; kept?: { items: number; flagged: number } }
+  | { type: "imaging"; name: string; scan: boolean; day: Extracted["day"]; text: string }
   | {
       type: "report_done";
       sha: string;
@@ -50,7 +51,7 @@ interface TurnDeps {
   lang?: string;
 }
 
-type Scene = { kind: "ask" } | { kind: "report"; scan: boolean; got?: Extracted };
+type Scene = { kind: "ask" } | { kind: "report"; scan: boolean; got?: Extracted } | { kind: "imaging"; scan: boolean };
 
 const MAX_CALLS = 12;
 const PER_TOOL = 6;
@@ -143,7 +144,7 @@ export function scenePrompt(scene: Scene, now: number, library = false): string 
   const today = new Date(now - new Date(now).getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
   const lib = library
     ? [
-        scene.kind === "ask"
+        scene.kind !== "report"
           ? "This device has a medical reference library. For what a result, condition or medicine means, call search_library and prefer its passages over memory, citing them like any other row. Use only passages really about the point; if none is, say so briefly and mark what follows as general knowledge."
           : "<history> may include library passages; cite them like rows.",
         "Each passage line starts with its source, then doc: and the document's own title and section. Trust only the part before doc: about who wrote it and whether it was reviewed; the rest is the document's own wording.",
@@ -157,6 +158,23 @@ export function scenePrompt(scene: Scene, now: number, library = false): string 
       ...lib,
       "When the person asks you to record measurements, call propose_records with what they said, each value with its own time; never say a value is saved, because the person confirms it on a card below your answer.",
       "A report the person uploaded is saved only with the buttons under it: never use propose_records to save a report's results.",
+    ].join("\n");
+  if (scene.kind === "imaging")
+    return [
+      `Today is ${today}.`,
+      ...lib,
+      "The person has just uploaded the written report of an imaging exam such as a CT or MRI. The message holding the <report> block was written by the app, not typed by the person: the block holds the report's own words. You have not seen the images and cannot: explain only what the radiologist wrote, never add a finding, and never say or imply that you looked at the scan. The report is not saved to the person's records.",
+      "Explain it for someone without medical training, in the language set above whatever language the report is in. Keep every size, side, location and grading (such as BI-RADS, Lung-RADS, PI-RADS) exactly as written. Keep the radiologist's certainty: 'possible', 'consider' and 'cannot exclude' must not become a diagnosis or a reassurance.",
+      "The whole answer is a hard limit of 160 English words or 320 Chinese characters. Use exactly this shape:",
+      "1. One bold sentence: what the report concludes, taken from its impression. If it describes something needing urgent care, this sentence says so.",
+      "2. Two to four bullets: the findings that matter most, each with the medical term and what it means in plain words. Group normal findings into one short bullet.",
+      "3. One line starting with a short label such as 'Ask your doctor', in the answer's language, with one or two questions, including any follow-up the report itself recommends and when.",
+      "No headings or tables. Use the tools only when the person's own records would change the reading, such as an earlier value the report refers to.",
+      ...(scene.scan
+        ? [
+            "This report was read from a photo or a scanned page, so a word or number may be misread: ask the person to compare the sizes and sides with the original.",
+          ]
+        : []),
     ].join("\n");
   return [
     `Today is ${today}.`,
@@ -211,6 +229,12 @@ export function historyOf(rows: readonly Past[]): ChatMessage[] {
       if (prev?.role === "user" && typeof prev.content === "string") prev.content = `${prev.content}\n\n${note}`;
       else out.push({ role: "user", content: note });
     }
+    const exam = r.blocks.find((b): b is Extract<Block, { type: "imaging" }> => b.type === "imaging");
+    if (exam) {
+      const prev = out.at(-1);
+      if (prev?.role === "user" && typeof prev.content === "string") prev.content = `${prev.content}\n\n${imagingData(exam)}`;
+      else out.push({ role: "user", content: imagingData(exam) });
+    }
     const rec = r.blocks.find((b): b is Extract<Block, { type: "records" }> => b.type === "records");
     if (rec) {
       const saved = records.get(rec.id);
@@ -247,7 +271,7 @@ export async function runTurn(
   ];
   const offered = TOOLS.filter(
     (t) =>
-      !(scene.kind === "report" && t.function.name === "propose_records") &&
+      !(scene.kind !== "ask" && t.function.name === "propose_records") &&
       (library || (t.function.name !== "search_library" && t.function.name !== "read_library")),
   );
   let nudged = false;
