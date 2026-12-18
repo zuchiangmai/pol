@@ -1495,16 +1495,19 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
     }),
     gardenDraft: cmd({
-      doc: "Prepare the current Studio draft for a personal chat on this device.",
+      doc: "Prepare the current Studio draft or an open reserved visa’s published webpage for a personal chat on this device.",
       effect: "read",
       confirm: true,
-      args: s.object({ bot: s.doc(s.text(80), "Personal assistant selected to receive this draft") }),
+      args: s.object({
+        bot: s.doc(s.text(80), "Personal assistant selected to receive this draft"),
+        seat: s.optional(s.doc(s.text(128), "Optional open reserved visa CID, did:seat:, visa:, or @handle")),
+      }),
       ret: studioFiles,
-      async run({ bot }) {
+      async run({ bot, seat }) {
         await ops.ensureReady();
         const denied = ensureCoordinator();
         if (denied) return denied;
-        return ops.gardenDraft(bot);
+        return seat !== undefined ? ops.gardenDraft(bot, seat) : ops.gardenDraft(bot);
       },
     }),
     previewGarden: cmd({

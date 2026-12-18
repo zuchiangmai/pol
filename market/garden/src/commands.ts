@@ -65,7 +65,10 @@ interface GardenCommandOps {
   uploadSite(files: readonly SiteFile[], plot?: string): Promise<void>;
   seatSite(seat: string, files: readonly SiteFile[]): Promise<void>;
   setStudioLinks(links: readonly CardLink[]): Promise<number>;
-  studioDraft(includeFiles: boolean): Promise<{ readonly owner: string; readonly rev: number; readonly files: readonly SiteFile[] }>;
+  studioDraft(
+    includeFiles: boolean,
+    seat?: string,
+  ): Promise<{ readonly owner: string; readonly rev: number; readonly handle?: string; readonly files: readonly SiteFile[] }>;
   previewStudio(files: readonly SiteFile[]): string;
   importStudioFiles(files: readonly SiteFile[], expectedRev?: number, expectedOwner?: string): Promise<number>;
   setFeatured(handles: readonly string[]): Promise<void>;
@@ -1024,15 +1027,25 @@ export function gardenCommands(ops: GardenCommandOps) {
         })),
     }),
     studioDraft: cmd({
-      doc: "Inspect the signed-in owner’s local Studio revision. Include the rendered home and linked files only for a draft the owner selected.",
+      doc: "Inspect the signed-in owner’s local Studio revision or an open reserved visa’s hosted static site. Include files only when selected by the owner.",
       effect: "read",
       confirm: true,
-      args: s.object({ includeFiles: s.optional(s.doc(s.boolean(), "Include the selected private homepage and linked media")) }),
-      ret: s.object({ draft: s.object({ owner: s.string(), rev: s.int(), files: s.array(siteFileSchema, 500) }) }),
-      run: ({ includeFiles }) =>
+      args: s.object({
+        includeFiles: s.optional(s.doc(s.boolean(), "Include the selected homepage and linked media")),
+        seat: s.optional(s.doc(s.text(128), "Optional open reserved visa CID, did:seat:, visa:, or @handle")),
+      }),
+      ret: s.object({
+        draft: s.object({
+          owner: s.string(),
+          rev: s.int(),
+          handle: s.optional(s.string()),
+          files: s.array(siteFileSchema, 500),
+        }),
+      }),
+      run: ({ includeFiles, seat }) =>
         withSignedIn("studioDraft", "Open the current draft in Garden and try again.", async () => ({
           ok: true,
-          data: { draft: await ops.studioDraft(includeFiles === true) },
+          data: { draft: await ops.studioDraft(includeFiles === true, seat) },
         })),
     }),
     previewStudio: cmd({

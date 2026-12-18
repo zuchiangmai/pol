@@ -1,7 +1,17 @@
 import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
 import { Textarea } from "@pol/ui-kit/textarea";
-import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { type projectChat, selectedDraft } from "../chat.ts";
 import { gardenAttachments } from "../garden.ts";
 import { agentToneOf, botPreviewText, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
@@ -18,7 +28,10 @@ interface HomeComposerProps {
   readonly chatFileInput?: RefObject<HTMLInputElement | null>;
   readonly attachmentInput: Pick<ReturnType<typeof useAttachmentInput>, "takeFiles" | "onPaste">;
   readonly gardenDraft?: DemosFace["gardenDraft"] | undefined;
+  readonly gardenSeats?: DemosFace["gardenSeats"] | undefined;
   readonly fromGarden?: boolean | undefined;
+  readonly fromGardenSeat?: string | undefined;
+  readonly onAttachVisa?: ((handle: string | undefined) => void) | undefined;
   readonly context?: HomeContext | undefined;
   readonly rows: ReturnType<typeof projectChat>["rows"];
   readonly snap: DemosSnapshot;
@@ -45,7 +58,10 @@ export function HomeComposer({
   chatFileInput,
   attachmentInput,
   gardenDraft,
+  gardenSeats,
   fromGarden,
+  fromGardenSeat,
+  onAttachVisa,
   context,
   rows,
   snap,
@@ -86,13 +102,24 @@ export function HomeComposer({
   );
   const event = context?.calendar.events.find((e) => e.ref === ui.eventRef);
   const quote = event && ui.eventQuestion ? ui.eventQuestion : ui.replyQuote;
-  const [garden, setGarden] = useState<{ rev: number; attachments: readonly DemosAttachment[] }>();
+  const [garden, setGarden] = useState<{ rev: number; handle?: string; attachments: readonly DemosAttachment[] }>();
   const [gardenPrompt, setGardenPrompt] = useState(fromGarden);
   const [readingGarden, setReadingGarden] = useState(false);
+  const [visaOpen, setVisaOpen] = useState(false);
+  const [visaInput, setVisaInput] = useState(fromGardenSeat ?? "");
+  const [visaSeats, setVisaSeats] = useState<readonly { readonly cid: string; readonly name: string }[]>([]);
+  const visaListId = useId();
+  useEffect(() => {
+    if (fromGardenSeat) {
+      setGardenPrompt(true);
+      setVisaInput(fromGardenSeat);
+    }
+  }, [fromGardenSeat]);
   useEffect(() => {
     if (ui.draftRef) {
       setGarden(undefined);
       setGardenPrompt(false);
+      setVisaOpen(false);
     }
   }, [ui.draftRef]);
   const draftRef =
@@ -141,6 +168,7 @@ export function HomeComposer({
   const dismiss = () => {
     if (ui.plusOpen) uiActions.setPlusOpen(false);
     if (ui.handoffJob) uiActions.closeHandoff();
+    if (visaOpen) setVisaOpen(false);
   };
 
   const onFilesSelected = (e: ChangeEvent<HTMLInputElement>) => {
@@ -149,20 +177,25 @@ export function HomeComposer({
     attachmentInput.takeFiles(files);
   };
 
-  const attachGarden = async () => {
+  const attachGarden = async (seat?: string) => {
     if (!gardenDraft || toolsDisabled) return;
+    const targetSeat = seat?.trim() ?? "";
     uiActions.setPlusOpen(false);
     setReadingGarden(true);
     try {
-      const result = await gardenDraft({ bot: botId });
+      const result = await gardenDraft(targetSeat ? { bot: botId, seat: targetSeat } : { bot: botId });
       if (!result.ok) {
         toast(outcomeErrorMessage(result, t("Couldn’t attach Garden.")), true);
         return;
       }
       const { draft } = result.data;
+      const cleanHandle =
+        draft.handle?.trim() || (targetSeat.startsWith("@") ? targetSeat.replace(/^@+/, "").toLowerCase() : undefined) || undefined;
       const attachments = gardenAttachments(draft.files.map((f) => ({ path: f.path, mime: f.type, base64: bytesToBase64(f.bytes) })));
       uiActions.removeDraftReference();
-      setGarden({ rev: draft.rev, attachments });
+      setGarden({ rev: draft.rev, ...(cleanHandle ? { handle: cleanHandle } : {}), attachments });
+      onAttachVisa?.(cleanHandle);
+      setVisaOpen(false);
       setGardenPrompt(false);
       textareaRef.current?.focus();
     } finally {
@@ -435,7 +468,7 @@ export function HomeComposer({
         if (!event.currentTarget.contains(event.relatedTarget)) dismiss();
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && (ui.plusOpen || ui.handoffJob)) {
+        if (event.key === "Escape" && (ui.plusOpen || ui.handoffJob || visaOpen)) {
           dismiss();
           textareaRef.current?.focus();
         }
@@ -482,10 +515,10 @@ export function HomeComposer({
       ) : null}
       <input ref={fileInputRef} className="dm-file-input" type="file" accept={FILE_INPUT_ACCEPT} multiple onChange={onFilesSelected} />
 
-      {gardenDraft && gardenPrompt && !garden && !ui.draftRef && !ui.plusOpen ? (
+      {gardenDraft && gardenPrompt && !garden && !ui.draftRef && !ui.plusOpen && !visaOpen ? (
         <div className="dm-linked-event">
-          <button className="dm-linked-name" type="button" disabled={toolsDisabled} onClick={() => void attachGarden()}>
-            {t("Attach Garden")}
+          <button className="dm-linked-name" type="button" disabled={toolsDisabled} onClick={() => void attachGarden(fromGardenSeat)}>
+            {fromGardenSeat ? t("Attach @{handle}", { handle: fromGardenSeat.replace(/^@+/, "") }) : t("Attach Garden")}
           </button>
           <button type="button" className="dm-unlink" aria-label={t("Close")} onClick={() => setGardenPrompt(false)}>
             <DrawerIcon icon="close" />
@@ -506,14 +539,34 @@ export function HomeComposer({
             <span>{context ? t("Attach to Chat") : t("Attach Files")}</span>
           </button>
           {gardenDraft && !garden && snap.scope === "self" ? (
-            <button
-              type="button"
-              className="dm-popover-item"
-              disabled={toolsDisabled || ui.includeLocalContext}
-              onClick={() => void attachGarden()}
-            >
-              {t("Attach Garden")}
-            </button>
+            <>
+              <button
+                type="button"
+                className="dm-popover-item"
+                disabled={toolsDisabled || ui.includeLocalContext}
+                onClick={() => void attachGarden()}
+              >
+                {t("Attach Garden")}
+              </button>
+              {gardenSeats ? (
+                <button
+                  type="button"
+                  className="dm-popover-item"
+                  disabled={toolsDisabled || ui.includeLocalContext}
+                  onClick={() => {
+                    uiActions.setPlusOpen(false);
+                    setVisaOpen(true);
+                    void gardenSeats({})
+                      .then((res) => {
+                        if (res.ok) setVisaSeats(res.data.seats);
+                      })
+                      .catch(() => {});
+                  }}
+                >
+                  {t("Attach Visa Page")}
+                </button>
+              ) : null}
+            </>
           ) : null}
           {context && (
             <>
@@ -583,6 +636,69 @@ export function HomeComposer({
             </button>
           ) : null}
         </div>
+      ) : null}
+
+      {visaOpen && !garden ? (
+        <section className="dm-handoff-popover" aria-label={t("Attach Visa Page")}>
+          <div className="dm-row">
+            <strong>{t("Attach Visa Page")}</strong>
+            <button type="button" className="dm-icon-pill" aria-label={t("Cancel")} onClick={() => setVisaOpen(false)}>
+              ×
+            </button>
+          </div>
+          {visaSeats.length > 0 ? (
+            <div className="dm-files">
+              {visaSeats.slice(0, 8).map((item) => (
+                <button
+                  key={item.cid}
+                  type="button"
+                  className="dm-web-chip"
+                  disabled={toolsDisabled}
+                  onClick={() => void attachGarden(`@${item.name}`)}
+                >
+                  @{item.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <input
+            className="ui-field-box"
+            list={visaListId}
+            aria-label={t("Handle")}
+            placeholder="@handle"
+            value={visaInput}
+            disabled={toolsDisabled}
+            onChange={(e) => setVisaInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && visaInput.trim()) {
+                e.preventDefault();
+                e.stopPropagation();
+                void attachGarden(visaInput.trim());
+              }
+            }}
+          />
+          <datalist id={visaListId}>
+            {visaSeats.map((item) => (
+              <option key={item.cid} value={`@${item.name}`} />
+            ))}
+          </datalist>
+          <div className="dm-row">
+            <span />
+            <div className="dm-acts">
+              <Button type="button" variant="ghost" onClick={() => setVisaOpen(false)}>
+                {t("Cancel")}
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                disabled={!visaInput.trim() || toolsDisabled}
+                onClick={() => void attachGarden(visaInput.trim())}
+              >
+                {t("Attach")}
+              </Button>
+            </div>
+          </div>
+        </section>
       ) : null}
 
       {ui.handoffJob === activeForCurrentBot?.job && otherBots.some((bot) => bot.id === ui.handoffTargetBot) ? (
@@ -682,7 +798,11 @@ export function HomeComposer({
 
       {garden ? (
         <div className="dm-composer-quote" title={t("Send with this draft")}>
-          <blockquote dir="auto">{t("Garden draft · {version}", { version: String(garden.rev) })}</blockquote>
+          <blockquote dir="auto">
+            {garden.handle
+              ? t("Garden · @{handle}", { handle: garden.handle })
+              : t("Garden draft · {version}", { version: String(garden.rev) })}
+          </blockquote>
           <button type="button" className="dm-file-rm" aria-label={t("Remove Draft Reference")} onClick={() => setGarden(undefined)}>
             ×
           </button>

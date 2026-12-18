@@ -920,9 +920,55 @@ test("the issuer of a reserved visa names its garden's card and imports its webs
   const byHandleImport = await model.commands.import.run({
     format: "static",
     seat: "@alice",
-    files: [{ path: "/index.html", bytes: new TextEncoder().encode("<h1>Alice V2</h1>"), type: "text/html" }],
+    files: [
+      { path: "/index.html", bytes: new TextEncoder().encode("<h1>Alice V2</h1>"), type: "text/html" },
+      { path: "/cover.jpg", bytes: Uint8Array.of(255, 216, 255), type: "image/jpeg" },
+    ],
   });
   expect(byHandleImport.ok).toBe(true);
+  await settle();
+  const seatDraft = await unwrapOutcome(model.commands.studioDraft.run({ includeFiles: true, seat: "@alice" }));
+  expect(seatDraft.draft.owner).toBe(seatDid(seat));
+  expect(seatDraft.draft.rev).toBe(0);
+  expect(seatDraft.draft.handle).toBe("alice");
+  expect(seatDraft.draft.files.map((f) => f.path)).toEqual(["/index.html", "/cover.jpg"]);
+  expect(new TextDecoder().decode(seatDraft.draft.files[0]?.bytes)).toBe("<h1>Alice V2</h1>");
+  expect(seatDraft.draft.files[1]?.bytes).toEqual(Uint8Array.of(255, 216, 255));
+
+  const emptySecret = new Uint8Array(32).fill(6);
+  device.seed(COORD, {
+    type: INVITE_TYPE,
+    key: seatInviteKey("empty"),
+    to: CITY,
+    body: { hash: sha256(emptySecret), seat: seatLock(emptySecret), until: device.ctx.clock.now() + 86_400_000 },
+  });
+  await settle();
+  const emptySeatDraft = await model.commands.studioDraft.run({ includeFiles: true, seat: "@empty" });
+  expect(emptySeatDraft.ok).toBe(false);
+  if (!emptySeatDraft.ok) {
+    expect(emptySeatDraft.error.messageKey).toBe("This reserved visa doesn’t have a published webpage yet.");
+  }
+
+  const missingSeatDraft = await model.commands.studioDraft.run({ includeFiles: true, seat: "@nobody" });
+  expect(missingSeatDraft.ok).toBe(false);
+  if (!missingSeatDraft.ok) {
+    expect(missingSeatDraft.error.messageKey).toBe("Reserved visa not found.");
+  }
+
+  const expiredSecret = new Uint8Array(32).fill(7);
+  device.seed(COORD, {
+    type: INVITE_TYPE,
+    key: seatInviteKey("expired"),
+    to: CITY,
+    body: { hash: sha256(expiredSecret), seat: seatLock(expiredSecret), until: device.ctx.clock.now() - 1 },
+  });
+  await settle();
+  const expiredSeatDraft = await model.commands.studioDraft.run({ includeFiles: true, seat: "@expired" });
+  expect(expiredSeatDraft.ok).toBe(false);
+  if (!expiredSeatDraft.ok) {
+    expect(expiredSeatDraft.error.messageKey).toBe("Reserved visa is no longer open.");
+  }
+
   const missingSeat = await model.commands.import.run({
     format: "static",
     seat: "@nobody",

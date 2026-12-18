@@ -97,6 +97,12 @@ function Workspace(props: DemosProps): ReactNode {
   const isWebLocked = Boolean(activeForCurrentBot?.tainted || snap.botStatuses[snap.activeBot.id]?.tainted) || ui.includeLocalContext;
   const find = useRef<(() => void) | null>(null);
   const { search, move } = props.usePanelInfo((info) => info);
+  const fromGardenSeat = fromGarden ? new URLSearchParams(search).get("seat")?.trim() || undefined : undefined;
+  const [visaHandle, setVisaHandle] = useState<string | undefined>(() => fromGardenSeat?.replace(/^@+/, ""));
+  useEffect(() => {
+    const next = fromGardenSeat?.replace(/^@+/, "");
+    if (next) setVisaHandle(next);
+  }, [fromGardenSeat]);
   const urlBotSyncedRef = useRef<string | undefined>(undefined);
   const [target, setTarget] = useState<{ bot: string; key: string }>();
   const visit = useRef(0);
@@ -435,7 +441,10 @@ function Workspace(props: DemosProps): ReactNode {
                 target={target?.bot === snap.activeBot.id ? target : undefined}
                 context={context}
                 gardenDraft={garden ? props.gardenDraft : undefined}
+                gardenSeats={garden ? props.gardenSeats : undefined}
                 fromGarden={fromGarden}
+                fromGardenSeat={fromGardenSeat}
+                onAttachVisa={setVisaHandle}
                 isWebLocked={isWebLocked}
                 key={`chat-${source}`}
                 composerInputRef={lifecycle.composerInputRef}
@@ -473,6 +482,7 @@ function Workspace(props: DemosProps): ReactNode {
                   saveGarden={props.saveGarden}
                   gardenSeats={props.gardenSeats}
                   deployGarden={props.deployGarden}
+                  defaultSeat={visaHandle ? `@${visaHandle}` : undefined}
                   go={go}
                   toast={toast}
                   t={t}
