@@ -1,5 +1,5 @@
 import { type App, boot } from "@pol/boot";
-import { cachedCityLabel, isHealthStandalonePath } from "@pol/bundle-page";
+import { cachedCityLabel, crawlerGuardModule, isHealthStandalonePath, isReadOnlyCrawlerUa } from "@pol/bundle-page";
 import { healthModules } from "@pol/bundle-page/health-modules";
 import { setBootProgress } from "@pol/landing";
 import { lang } from "@pol/locale/words";
@@ -10,12 +10,13 @@ import type { Context } from "cordis";
 import { CITY, CITY_INDEX, DEV, DIRECTORY, HOST } from "./config.ts";
 
 const standaloneHealth = isHealthStandalonePath(location.pathname);
+const readOnlyCrawler = isReadOnlyCrawlerUa(typeof navigator === "undefined" ? undefined : navigator.userAgent);
 
 setBootProgress(0.1);
 
 let swRegistered = false;
 const notifySwIdle = (): void => {
-  if (DEV || !("serviceWorker" in navigator)) return;
+  if (DEV || readOnlyCrawler || !("serviceWorker" in navigator)) return;
   const host = globalThis as { requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number };
   const send = (): void => {
     void navigator.serviceWorker.ready.then((reg) => reg.active?.postMessage({ type: "pol:idle" })).catch(() => undefined);
@@ -25,7 +26,7 @@ const notifySwIdle = (): void => {
 };
 
 const registerSw = (sendIdle = true): void => {
-  if (swRegistered || DEV || !("serviceWorker" in navigator)) return;
+  if (swRegistered || DEV || readOnlyCrawler || !("serviceWorker" in navigator)) return;
   swRegistered = true;
   void navigator.serviceWorker
     .register("/sw.js", { updateViaCache: "none" })
@@ -59,7 +60,7 @@ const isCurrentRelease = async (): Promise<boolean> => {
   return commit === buildCommit;
 };
 
-if (!DEV && "serviceWorker" in navigator) {
+if (!DEV && !readOnlyCrawler && "serviceWorker" in navigator) {
   keepFresh({
     sw: navigator.serviceWorker,
     doc: document,
@@ -287,6 +288,7 @@ const bootCityPage = async (): Promise<App> => {
         {
           source: "page",
           patches: [
+            ...(readOnlyCrawler ? [{ op: "insert" as const, row: { id: "crawler-guard", name: "@pol/web/crawler-guard" } }] : []),
             { op: "config", id: "host", config: { origin: cityHost, city } },
             { op: "config", id: "link", config: { origin: cityHost } },
             { op: "config", id: "store", config: { directory: DIRECTORY, dev: DEV, ...scope.store } },
@@ -303,7 +305,11 @@ const bootCityPage = async (): Promise<App> => {
               config: { home: ownCity, current: city, anchor: podAnchor, key: scope.placesKey, directory: DIRECTORY, dev: DEV },
             },
             { op: "config", id: "pod", config: { anchor: podAnchor } },
-            { op: "config", id: "sync", config: { city, bootKickMs: 350 } },
+            {
+              op: "config",
+              id: "sync",
+              config: readOnlyCrawler ? { city, live: false, bootKickMs: 60_000 } : { city, bootKickMs: 350 },
+            },
             { op: "config", id: "app-workshop", config: { city, label: cityLabel } },
             { op: "config", id: "app-push", config: { city, label: cityLabel } },
             { op: "config", id: "app-passport", config: { city, label: cityLabel } },
@@ -327,6 +333,7 @@ const bootCityPage = async (): Promise<App> => {
       ],
       {
         modules: staleChunks.wrap({
+          ...(readOnlyCrawler ? { "@pol/web/crawler-guard": () => Promise.resolve(crawlerGuardModule) } : {}),
           ...deviceModules,
           ...(preopenedKeyring && bindKeyring
             ? {
@@ -378,5 +385,5 @@ void (async () => {
   device.ctx.inject(["uiRenderer"], (ctx: Context) => {
     ctx.effect(() => ctx.uiRenderer.mount(app), "page.mount");
   });
-  setTimeout(() => registerSw(!standaloneHealth), 1500);
+  if (!readOnlyCrawler) setTimeout(() => registerSw(!standaloneHealth), 1500);
 })().catch(failed);

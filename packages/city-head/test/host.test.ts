@@ -72,7 +72,10 @@ afterEach(async () => {
   dir = "";
 });
 
-const page = (path = "/") => fetch(`${origin}/.well-known/pol-head/page`, { headers: { "x-original-uri": path } });
+const page = (path = "/", userAgent?: string) =>
+  fetch(`${origin}/.well-known/pol-head/page`, {
+    headers: { "x-original-uri": path, ...(userAgent === undefined ? {} : { "user-agent": userAgent }) },
+  });
 const text = async (res: Response | Promise<Response>) => (await res).text();
 
 async function card(body: Record<string, string | boolean>): Promise<void> {
@@ -85,6 +88,7 @@ test("the page's head is the city's card, and follows the card at the next reque
   expect(first.status).toBe(200);
   expect(first.headers.get("content-type")).toBe("text/html; charset=utf-8");
   expect(first.headers.get("cache-control")).toBe("no-cache");
+  expect(first.headers.get("vary")).toBe("User-Agent");
   expect(first.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
   expect(first.headers.get("x-frame-options")).toBe("DENY");
   expect(first.headers.get("x-robots-tag")).toBeNull();
@@ -102,10 +106,23 @@ test("the page's head is the city's card, and follows the card at the next reque
   expect(named).toContain("<title>Zu &amp; Co</title>");
   expect(named).toContain('<meta name="description" content="A city &lt;here&gt;.">');
   expect(named).not.toContain("noindex");
+  const robotsLines = [
+    "User-agent: *",
+    "Allow: /",
+    "Allow: /.well-known/pol-head/",
+    "Allow: /.well-known/pol-garden/public-preview/",
+    "Allow: /.well-known/pol-city",
+    "Allow: /.well-known/zu-recs",
+    "Allow: /.well-known/rasl/",
+    "Disallow: /.well-known/zu-diff",
+    "Disallow: /.well-known/zu-live",
+    "Disallow: /.well-known/zu-pack",
+    "Disallow: /.well-known/zu-svc",
+    "Disallow: /.well-known/zu-relay/",
+    "Disallow: /.well-known/zu-blob/",
+  ].join("\n");
   expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap.xml`))).toContain("<loc>https://city.test/</loc>");
-  expect(await text(fetch(`${origin}/.well-known/pol-head/robots.txt`))).toBe(
-    "User-agent: *\nAllow: /\n\nSitemap: https://city.test/sitemap.xml\n",
-  );
+  expect(await text(fetch(`${origin}/.well-known/pol-head/robots.txt`))).toBe(`${robotsLines}\n\nSitemap: https://city.test/sitemap.xml\n`);
 
   await card({ name: "Zu & Co", about: "A city <here>.", listed: false });
   const hidden = await page();
@@ -114,7 +131,7 @@ test("the page's head is the city's card, and follows the card at the next reque
   const sitemap = await fetch(`${origin}/.well-known/pol-head/sitemap.xml`);
   expect(sitemap.headers.get("content-type")).toBe("application/xml; charset=utf-8");
   expect(await sitemap.text()).not.toContain("<url>");
-  expect(await text(fetch(`${origin}/.well-known/pol-head/robots.txt`))).toBe("User-agent: *\nAllow: /\n");
+  expect(await text(fetch(`${origin}/.well-known/pol-head/robots.txt`))).toBe(`${robotsLines}\n`);
 
   const other = await text(page("/@logan?x=1"));
   expect(other).toContain('<meta property="og:url" content="https://city.test/@logan">');
@@ -356,4 +373,62 @@ test("standalone /health omits anti-framing headers while all city and traversal
   const missingUri = await fetch(`${origin}/.well-known/pol-head/page`);
   expect(missingUri.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
   expect(missingUri.headers.get("x-frame-options")).toBe("DENY");
+});
+
+test("AI and social bots receive scriptless preview HTML with Vary: User-Agent, while search indexers, HeadlessChrome, and MicroMessenger receive the SPA shell", async () => {
+  await start({ page: BUILT });
+  await host?.loader.update("garden", { disabled: true });
+  await host?.loader.await();
+  await card({ name: "ZuChiangMai", tagline: "Zuzalu hub", about: "Community city." });
+  host?.ctx.on("head/preview", async (reqPath) => {
+    if (reqPath === "/@river") {
+      return { author: "River", title: "River Notes", description: "Field notes.", article: false };
+    }
+    if (reqPath === "/archive/a1") {
+      return { personal: false, title: "Archive Entry", description: "Public talk.", article: true };
+    }
+    return undefined;
+  });
+
+  for (const botUa of [
+    "Mozilla/5.0 Reflectionbot/1.0 (+https://reflection.ai/bot) Chrome/159",
+    "Mozilla/5.0 (compatible; GPTBot/1.0; +https://openai.com/gptbot)",
+    "Twitterbot/1.0",
+  ]) {
+    const res = await page("/", botUa);
+    expect(res.status, botUa).toBe(200);
+    expect(res.headers.get("vary"), botUa).toBe("User-Agent");
+    const html = await res.text();
+    expect(html, botUa).toContain("<title>ZuChiangMai · Zuzalu hub</title>");
+    expect(html, botUa).toContain("<h1>ZuChiangMai</h1>");
+    expect(html, botUa).toContain("<p>Zuzalu hub</p>");
+    expect(html, botUa).toContain("<p>Community city.</p>");
+    expect(html, botUa).not.toContain("/assets/index-AbCdEf12.js");
+    expect(html.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, ""), botUa).not.toMatch(/<script\b/i);
+  }
+
+  const personalBot = await text(page("/@river", "Twitterbot/1.0"));
+  expect(personalBot).toContain("<title>River Notes</title>");
+  expect(personalBot).toContain("<h1>River Notes</h1>");
+  expect(personalBot).toContain("<p>River</p>");
+  expect(personalBot).toContain("<p>Field notes.</p>");
+  expect(personalBot).not.toContain("/assets/index-AbCdEf12.js");
+
+  const archiveBot = await text(page("/archive/a1", "GPTBot/1.0"));
+  expect(archiveBot).toContain("<title>Archive Entry · ZuChiangMai</title>");
+  expect(archiveBot).toContain("<h1>Archive Entry</h1>");
+  expect(archiveBot).toContain("<p>Public talk.</p>");
+  expect(archiveBot).not.toContain("/assets/index-AbCdEf12.js");
+
+  for (const shellUa of [
+    "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 MicroMessenger/8.0.50",
+  ]) {
+    const res = await page("/", shellUa);
+    expect(res.headers.get("vary"), shellUa).toBe("User-Agent");
+    const html = await res.text();
+    expect(html, shellUa).toContain('<script type="module" crossorigin src="/assets/index-AbCdEf12.js"></script>');
+    expect(html, shellUa).toContain('<main id="app"></main>');
+  }
 });
