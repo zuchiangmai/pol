@@ -393,34 +393,8 @@ export async function runTranscription<T>(opts: TranscriptionOptions<T>): Promis
 
 const SAFE_MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
 const KNOWN_AUDIO_EXTS = new Set(["m4a", "mp3", "wav", "webm", "ogg", "aac", "flac", "mp4"]);
-const EXT_MIME: Readonly<Record<string, string>> = {
-  m4a: "audio/mp4",
-  mp4: "audio/mp4",
-  mp3: "audio/mpeg",
-  wav: "audio/wav",
-  webm: "audio/webm",
-  ogg: "audio/ogg",
-  opus: "audio/ogg",
-  aac: "audio/aac",
-  flac: "audio/flac",
-};
-const MIME_EXT: Readonly<Record<string, string>> = {
-  "audio/mpeg": "mp3",
-  "audio/mp3": "mp3",
-  "audio/mp4": "m4a",
-  "audio/m4a": "m4a",
-  "audio/x-m4a": "m4a",
-  "audio/wav": "wav",
-  "audio/x-wav": "wav",
-  "audio/wave": "wav",
-  "audio/ogg": "ogg",
-  "audio/opus": "ogg",
-  "audio/flac": "flac",
-  "audio/x-flac": "flac",
-  "audio/aac": "aac",
-  "audio/x-aac": "aac",
-  "audio/webm": "webm",
-};
+const EXT_MIME: Record<string, string> = { m4a: "audio/mp4", mp3: "audio/mpeg", opus: "audio/ogg" };
+const MIME_EXT: Record<string, string> = { mpeg: "mp3", mp4: "m4a", wave: "wav", opus: "ogg" };
 const MAX_TRANSCRIPTION_TOKENS = 60_000;
 const WHISPER_DEFAULT_TIMEOUT_MS = 180_000;
 const SONIOX_UPLOAD_TIMEOUT_MS = 180_000;
@@ -451,22 +425,10 @@ export interface TranscriptionSegment {
   readonly speaker?: string;
 }
 
-export interface TranscriptionUsage {
-  readonly receipt?: string;
-  readonly input?: number;
-  readonly output?: number;
-  readonly cost?: number;
-  readonly seconds?: number;
-}
-
 export interface TranscriptionResult {
-  readonly provider: string;
-  readonly model: string;
   readonly text: string;
-  readonly durationMs?: number;
   readonly tokens: TranscriptionToken[];
   readonly segments: readonly TranscriptionSegment[];
-  readonly usage?: TranscriptionUsage;
 }
 
 export function detectAudioMime(bytes: Uint8Array, pathHint?: string, explicitMime?: string): string {
@@ -482,13 +444,14 @@ export function detectAudioMime(bytes: Uint8Array, pathHint?: string, explicitMi
   if (at(0, 0x49, 0x44, 0x33) || (bytes.byteLength >= 2 && bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xe0) === 0xe0)) {
     return ext === "aac" ? "audio/aac" : "audio/mpeg";
   }
-  return EXT_MIME[ext] ?? "audio/mp4";
+  return (Object.hasOwn(EXT_MIME, ext) ? EXT_MIME[ext] : KNOWN_AUDIO_EXTS.has(ext) ? `audio/${ext}` : undefined) ?? "audio/mp4";
 }
 
 export function audioExtOf(mime: string, pathHint?: string): string {
   const hintExt = posix.extname((pathHint ?? "").toLowerCase()).slice(1);
-  if (hintExt && KNOWN_AUDIO_EXTS.has(hintExt)) return hintExt;
-  return MIME_EXT[mime.split(";")[0]?.trim().toLowerCase() ?? ""] ?? "webm";
+  if (KNOWN_AUDIO_EXTS.has(hintExt)) return hintExt;
+  const sub = /^audio\/(?:x-)?([a-z0-9]+)$/i.exec(mime.split(";")[0]?.trim() ?? "")?.[1]?.toLowerCase() ?? "";
+  return (Object.hasOwn(MIME_EXT, sub) ? MIME_EXT[sub] : KNOWN_AUDIO_EXTS.has(sub) ? sub : undefined) ?? "webm";
 }
 
 function asAudioStream(audio: AudioSource): AudioStream {
@@ -592,33 +555,6 @@ async function speechSleep(ms: number, signal?: AbortSignal, customSleep?: (ms: 
   });
 }
 
-function finishTranscription(
-  provider: string,
-  model: string,
-  text: string,
-  tokens: TranscriptionToken[],
-  segments: readonly TranscriptionSegment[],
-  explicitMs: number | undefined,
-  fallbackEndMs: number,
-  seconds: number | undefined,
-  parsedUsage: ReturnType<typeof usageOf>,
-): TranscriptionResult {
-  const durationMs = explicitMs ?? (fallbackEndMs > 0 ? fallbackEndMs : undefined);
-  const usage =
-    seconds !== undefined || Object.keys(parsedUsage).length > 0
-      ? { ...parsedUsage, ...(seconds !== undefined ? { seconds } : {}) }
-      : undefined;
-  return {
-    provider,
-    model,
-    text,
-    ...(durationMs !== undefined ? { durationMs } : {}),
-    tokens,
-    segments,
-    ...(usage ? { usage } : {}),
-  };
-}
-
 export interface TranscriptionDriverOptions {
   readonly base?: string | undefined;
   readonly key: string;
@@ -626,18 +562,11 @@ export interface TranscriptionDriverOptions {
   readonly mime: string;
   readonly fileName?: string | undefined;
   readonly langs?: readonly string[] | undefined;
-  readonly prompt?: string | undefined;
-  readonly diarization?: boolean | undefined;
   readonly speakerMaxChars?: number | undefined;
   readonly requireTiming?: boolean | undefined;
-  readonly maxTokens?: number | undefined;
   readonly timeoutMs?: Live<number> | undefined;
-  readonly uploadTimeoutMs?: number | undefined;
-  readonly requestTimeoutMs?: number | undefined;
-  readonly transcriptTimeoutMs?: number | undefined;
   readonly waitMs?: Live<number> | undefined;
   readonly pollMs?: Live<number> | undefined;
-  readonly maxAttempts?: number | undefined;
   readonly fetcher?: typeof fetch | undefined;
   readonly signal?: AbortSignal | undefined;
   readonly sleep?: ((ms: number) => Promise<void>) | undefined;
@@ -664,14 +593,12 @@ export async function transcribeWhisper(opts: WhisperTranscriptionOptions): Prom
   const defaultBase = provider.toLowerCase() === "groq" ? "https://api.groq.com/openai/v1" : "https://api.openai.com/v1";
   const endpoint = `${(opts.base ?? defaultBase).replace(/\/+$/, "")}/audio/transcriptions`;
   const timeoutMs = opts.timeoutMs !== undefined ? readLive(opts.timeoutMs) : WHISPER_DEFAULT_TIMEOUT_MS;
-  const maxTokens = opts.maxTokens ?? MAX_TRANSCRIPTION_TOKENS;
   const singleLang = opts.langs?.length === 1 ? opts.langs[0]?.trim() : undefined;
   const language = singleLang && /^[a-z]{2,3}$/i.test(singleLang) ? singleLang.toLowerCase() : undefined;
   const fields: Record<string, string> = {
     model: currentModel,
     response_format: currentModel.startsWith("whisper-") ? "verbose_json" : "json",
     ...(language ? { language } : {}),
-    ...(opts.prompt ? { prompt: opts.prompt } : {}),
   };
   const safeMime = SAFE_MIME.test(opts.mime) ? opts.mime : "application/octet-stream";
   const form = multipartAudio(opts.audio, opts.mime, { fileName: opts.fileName ?? `recording.${audioExtOf(safeMime)}`, fields });
@@ -681,14 +608,9 @@ export async function transcribeWhisper(opts: WhisperTranscriptionOptions): Prom
     body: form.body,
     duplex: "half",
   };
-  let capturedId: string | null | undefined;
   const res = await speechFetch(provider, opts.fetcher ?? fetch, endpoint, req, timeoutMs, opts.signal);
-  const rawAnswer = await mediaJson(provider, res, (ans, reqId) => {
-    capturedId = reqId;
-    opts.report?.(ans, reqId);
-  });
+  const answer = asObject(await mediaJson(provider, res, opts.report));
   opts.signal?.throwIfAborted();
-  const answer = asObject(rawAnswer);
   const tokens: TranscriptionToken[] = [];
   const segments: TranscriptionSegment[] = [];
   for (const seg of asArray(answer?.segments) ?? []) {
@@ -698,7 +620,7 @@ export async function transcribeWhisper(opts: WhisperTranscriptionOptions): Prom
     const hasEnd = typeof o.end === "number" && Number.isFinite(o.end);
     const start = hasStart ? Math.max(0, Math.round((o.start as number) * 1000)) : 0;
     const end = hasEnd ? Math.max(start, Math.round((o.end as number) * 1000)) : start;
-    if (tokens.length < maxTokens) tokens.push({ text: o.text.slice(0, 200), start, end });
+    if (tokens.length < MAX_TRANSCRIPTION_TOKENS) tokens.push({ text: o.text.slice(0, 200), start, end });
     const trimmed = o.text.trim();
     if (!trimmed) continue;
     if (opts.requireTiming) requireSpeechTiming(o.start, o.end, 1000);
@@ -707,22 +629,11 @@ export async function transcribeWhisper(opts: WhisperTranscriptionOptions): Prom
   if (opts.requireTiming && segments.length === 0) throw new Error("The recording needs timestamped speech.");
   const fullText = typeof answer?.text === "string" ? answer.text.trim() : "";
   if (tokens.length === 0 && fullText !== "") {
-    for (let i = 0; i < fullText.length && tokens.length < maxTokens; i += 200) {
+    for (let i = 0; i < fullText.length && tokens.length < MAX_TRANSCRIPTION_TOKENS; i += 200) {
       tokens.push({ text: fullText.slice(i, i + 200), start: 0, end: 0 });
     }
   }
-  const seconds = positive(asObject(answer?.usage)?.seconds) ?? positive(answer?.duration);
-  return finishTranscription(
-    provider,
-    currentModel,
-    fullText || segments.map((s) => s.text).join(" "),
-    tokens,
-    segments,
-    seconds && Math.round(seconds * 1000),
-    segments.reduce((m, s) => Math.max(m, s.endMs), 0),
-    seconds,
-    usageOf(rawAnswer, capturedId),
-  );
+  return { text: fullText || segments.map((s) => s.text).join(" "), tokens, segments };
 }
 
 export async function transcribeSoniox(opts: SonioxTranscriptionOptions): Promise<TranscriptionResult> {
@@ -733,10 +644,8 @@ export async function transcribeSoniox(opts: SonioxTranscriptionOptions): Promis
   const auth = { authorization: `Bearer ${opts.key}` };
   const currentModel = (opts.model !== undefined ? readLive(opts.model) : "") || SONIOX_ASYNC_MODEL;
   const langs = opts.langs && opts.langs.length > 0 ? opts.langs : ["en", "zh"];
-  const maxTokens = opts.maxTokens ?? MAX_TRANSCRIPTION_TOKENS;
   const speakerMax = opts.speakerMaxChars ?? 8;
-  const reqTimeout = opts.requestTimeoutMs ?? SONIOX_REQUEST_TIMEOUT_MS;
-  const ask = (path: string, init: RequestInit, ms = reqTimeout, report?: ReportTranscription) =>
+  const ask = (path: string, init: RequestInit, ms = SONIOX_REQUEST_TIMEOUT_MS, report?: ReportTranscription) =>
     speechFetch(provider, fetcher, `${base}${path}`, init, ms, opts.signal).then((res) =>
       report ? mediaJson(provider, res, report) : providerJson(provider, res),
     );
@@ -747,39 +656,35 @@ export async function transcribeSoniox(opts: SonioxTranscriptionOptions): Promis
     body: form.body,
     duplex: "half",
   };
-  const uploaded = asObject(await ask("/v1/files", uploadInit, opts.uploadTimeoutMs ?? SONIOX_UPLOAD_TIMEOUT_MS));
+  const uploaded = asObject(await ask("/v1/files", uploadInit, SONIOX_UPLOAD_TIMEOUT_MS));
   const fileId = String(uploaded?.id ?? "").trim();
   if (!fileId) throw new ProviderError(provider, 502, "no file id");
 
   let jobId = "";
   try {
     opts.signal?.throwIfAborted();
-    let capturedId: string | null | undefined;
     const body = JSON.stringify({
       model: currentModel,
       file_id: fileId,
       language_hints: langs,
-      enable_speaker_diarization: opts.diarization ?? true,
+      enable_speaker_diarization: true,
     });
-    const createdRaw = await ask(
-      "/v1/transcriptions",
-      { method: "POST", headers: { ...auth, "content-type": "application/json" }, body },
-      reqTimeout,
-      (ans, reqId) => {
-        capturedId = reqId;
-        opts.report?.(ans, reqId);
-      },
+    const created = asObject(
+      await ask(
+        "/v1/transcriptions",
+        { method: "POST", headers: { ...auth, "content-type": "application/json" }, body },
+        SONIOX_REQUEST_TIMEOUT_MS,
+        opts.report,
+      ),
     );
-    jobId = String(asObject(createdRaw)?.id ?? "").trim();
+    jobId = String(created?.id ?? "").trim();
     if (!jobId) throw new ProviderError(provider, 502, "no transcription id");
 
     const started = Date.now();
     let attempts = 0;
-    let finalJob: Record<string, unknown> | undefined;
     for (;;) {
       const job = asObject(await ask(`/v1/transcriptions/${jobId}`, { headers: auth }));
       if (job?.status === "completed") {
-        finalJob = job;
         opts.report?.(job, jobId);
         break;
       }
@@ -789,8 +694,7 @@ export async function transcribeSoniox(opts: SonioxTranscriptionOptions): Promis
       }
       attempts += 1;
       const waitLimit = opts.waitMs !== undefined ? readLive(opts.waitMs) : SONIOX_DEFAULT_WAIT_MS;
-      const attemptLimit = opts.maxAttempts ?? (opts.pollMs === undefined ? 600 : undefined);
-      if (Date.now() - started > waitLimit || (attemptLimit !== undefined && attempts > attemptLimit)) {
+      if (Date.now() - started > waitLimit || (opts.pollMs === undefined && attempts > 600)) {
         throw new ProviderError(provider, 504, "the transcription took too long");
       }
       await speechSleep(
@@ -800,9 +704,7 @@ export async function transcribeSoniox(opts: SonioxTranscriptionOptions): Promis
       );
     }
 
-    const transcript = asObject(
-      await ask(`/v1/transcriptions/${jobId}/transcript`, { headers: auth }, opts.transcriptTimeoutMs ?? SONIOX_TRANSCRIPT_TIMEOUT_MS),
-    );
+    const transcript = asObject(await ask(`/v1/transcriptions/${jobId}/transcript`, { headers: auth }, SONIOX_TRANSCRIPT_TIMEOUT_MS));
     opts.signal?.throwIfAborted();
     const tokens: TranscriptionToken[] = [];
     for (const rawTok of asArray(transcript?.tokens) ?? []) {
@@ -820,39 +722,17 @@ export async function transcribeSoniox(opts: SonioxTranscriptionOptions): Promis
       const token: TranscriptionToken = { text: o.text.slice(0, 200), start, end: Math.max(start, int(o.end_ms)) };
       if (o.speaker !== undefined && o.speaker !== null) token.speaker = String(o.speaker).slice(0, speakerMax);
       tokens.push(token);
-      if (tokens.length >= maxTokens) break;
+      if (tokens.length >= MAX_TRANSCRIPTION_TOKENS) break;
     }
     if (opts.requireTiming && !tokens.length) throw new Error("The recording needs timestamped speech.");
-    const segments: TranscriptionSegment[] = [];
-    for (const tok of tokens) {
-      const prev = segments.at(-1);
-      if (prev && prev.speaker === tok.speaker && tok.start - prev.endMs <= 800 && (prev.text + tok.text).length <= 240) {
-        segments[segments.length - 1] = { ...prev, text: prev.text + tok.text, endMs: Math.max(prev.endMs, tok.end) };
-      } else {
-        segments.push({
-          text: tok.text,
-          startMs: tok.start,
-          endMs: tok.end,
-          timed: true,
-          ...(tok.speaker ? { speaker: tok.speaker } : {}),
-        });
-      }
-    }
-    const jobDurationMs = positive(finalJob?.audio_duration_ms);
-    return finishTranscription(
-      provider,
-      currentModel,
-      tokens
+    return {
+      text: tokens
         .map((t) => t.text)
         .join("")
         .trim(),
       tokens,
-      segments,
-      jobDurationMs,
-      tokens.reduce((m, t) => Math.max(m, t.end), 0),
-      jobDurationMs ? jobDurationMs / 1000 : positive(asObject(finalJob?.usage)?.seconds),
-      { ...usageOf(createdRaw, capturedId), ...usageOf(finalJob, jobId) },
-    );
+      segments: [],
+    };
   } finally {
     const gone = (path: string) =>
       timedFetch(provider, fetcher, `${base}${path}`, { method: "DELETE", headers: auth }, SONIOX_CLEANUP_TIMEOUT_MS).catch(

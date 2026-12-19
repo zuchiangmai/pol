@@ -41,8 +41,9 @@ test("detectAudioMime, audioExtOf, and multipartAudio sanitize headers and strea
   expect(parsed.get("prompt")).toBe("Zuzalu keynote");
 });
 
-test("transcribeWhisper extracts timed segments, prompt/language fields, and billing metadata", async () => {
-  const seen: { fmt: string; lang: string | null; prompt: string | null; fileName: string }[] = [];
+test("transcribeWhisper extracts timed segments, language field, and reports billing payload", async () => {
+  const seen: { fmt: string; lang: string | null; fileName: string }[] = [];
+  const reported: [unknown, string | null | undefined][] = [];
   const fetcher: typeof fetch = async (_input, init) => {
     const headers = new Headers(init?.headers);
     const raw = new Uint8Array(await new Response(init?.body as BodyInit).arrayBuffer());
@@ -51,7 +52,6 @@ test("transcribeWhisper extracts timed segments, prompt/language fields, and bil
     seen.push({
       fmt: String(form.get("response_format") ?? ""),
       lang: form.get("language") === null ? null : String(form.get("language")),
-      prompt: form.get("prompt") === null ? null : String(form.get("prompt")),
       fileName: file.name,
     });
     return new Response(
@@ -74,17 +74,27 @@ test("transcribeWhisper extracts timed segments, prompt/language fields, and bil
     audio: WAV_HEAD,
     mime: "audio/wav",
     langs: ["en"],
-    prompt: "Zuzalu",
     requireTiming: true,
     fetcher,
+    report: (answer, requestId) => reported.push([answer, requestId]),
   });
 
-  expect(seen).toEqual([{ fmt: "verbose_json", lang: "en", prompt: "Zuzalu", fileName: "recording.wav" }]);
-  expect(out).toMatchObject({
-    provider: "Groq",
-    model: "whisper-large-v3-turbo",
+  expect(seen).toEqual([{ fmt: "verbose_json", lang: "en", fileName: "recording.wav" }]);
+  expect(reported).toEqual([
+    [
+      {
+        duration: 2.4,
+        usage: { cost_usd: 0.00012 },
+        segments: [
+          { text: "Hello ", start: 0.2, end: 1.0 },
+          { text: "Zuzalu.", start: 1.0, end: 2.4 },
+        ],
+      },
+      "req_w_1",
+    ],
+  ]);
+  expect(out).toEqual({
     text: "Hello Zuzalu.",
-    durationMs: 2400,
     tokens: [
       { text: "Hello ", start: 200, end: 1000 },
       { text: "Zuzalu.", start: 1000, end: 2400 },
@@ -93,7 +103,6 @@ test("transcribeWhisper extracts timed segments, prompt/language fields, and bil
       { text: "Hello", startMs: 200, endMs: 1000, timed: true },
       { text: "Zuzalu.", startMs: 1000, endMs: 2400, timed: true },
     ],
-    usage: { receipt: "req_w_1", cost: 120, seconds: 2.4 },
   });
 });
 
@@ -141,8 +150,8 @@ test("transcribeSoniox cleans up uploaded file and job across failure, timeout, 
       key: "sx-key",
       audio: WAV_HEAD,
       mime: "audio/wav",
-      maxAttempts: 2,
-      sleep: async () => {},
+      waitMs: 1,
+      pollMs: 10,
       fetcher,
     }),
   ).rejects.toEqual(new ProviderError("Soniox", 504, "the transcription took too long"));
