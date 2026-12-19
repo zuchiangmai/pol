@@ -1200,7 +1200,10 @@ describe("query_sleep_room", () => {
     });
     const rooms: ToolDb = { ...toolDb(), roomSeries: async (a) => h.roomSeries(a) };
     const heard = async () => heardOf([{ ...OPEN_STAY, room: "e1-west", from: NOW - 6 * H, winTo: NOW - 3 * H }]);
-    const r = await createToolbox(rooms, () => NOW, undefined, undefined, heard).run("query_sleep_room", JSON.stringify({ detail: "hours" }));
+    const r = await createToolbox(rooms, () => NOW, undefined, undefined, heard).run(
+      "query_sleep_room",
+      JSON.stringify({ detail: "hours" }),
+    );
     const hours = [...r.text.matchAll(/Time in bed \| ([\d.]+) h/g)].reduce((sum, m) => sum + Number(m[1]), 0);
     expect(hours).toBeCloseTo(2, 1);
   });
