@@ -1016,9 +1016,7 @@ export function postCommands(ops: PostCommandOps) {
             "Resolve a conflicting revision after comparing both drafts, using the current base hash",
           ),
         ),
-        edition: s.optional(
-          s.doc(s.string(35), "Open a specific language edition (e.g. en, zh-Hans)"),
-        ),
+        edition: s.optional(s.doc(s.string(35), "Open a specific language edition (e.g. en, zh-Hans)")),
       }),
       ret: s.object({ draftId: s.optional(s.text(128)) }),
       run: (args) =>

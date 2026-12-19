@@ -489,18 +489,6 @@ export function deckChaptersToArticle(input: {
   return { title, lead, blocks: blocks.slice(0, ARTICLE_BLOCK_LIMIT) };
 }
 
-export function deckChaptersToThreadSegments(input: {
-  readonly title: string;
-  readonly lead?: string;
-  readonly chapters: readonly DeckChapter[];
-  readonly slidesByPage?: ReadonlyMap<number, MediaAttachment>;
-  readonly coverMedia?: MediaAttachment;
-  readonly now: number;
-}): ThreadSegment[] {
-  const art = deckChaptersToArticle(input);
-  return articleToThreadSegments({ ...art, segments: [] }, input.now);
-}
-
 export function threadSegmentsToArticle(
   draft: Pick<PostDraft, "segments" | "tag" | "title" | "lead" | "blocks">,
   now: number,

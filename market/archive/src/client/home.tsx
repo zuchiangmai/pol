@@ -22,7 +22,7 @@ export const kindName = (k: string, t: T): string =>
     recap: t("Recap"),
     article: t("Article"),
     audio: t("Audio"),
-    report: t("Recap"),
+    report: t("Text"),
     video: t("Video"),
     image: t("Photo"),
     file: t("Files"),

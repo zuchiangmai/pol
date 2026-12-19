@@ -35,7 +35,8 @@ function niceTitle(title: string, kind: string, ctxTitle: string): { readonly wh
 }
 
 export function wallKindOf(b: Pick<ArcBlock, "kind" | "from" | "publication" | "event">): WallKind {
-  if (b.kind === "recap" || b.kind === "report") return "recap";
+  if (b.kind === "report") return "text";
+  if (b.kind === "recap") return "recap";
   if (b.kind === "article") return "article";
   if (b.publication) return b.event ? "recap" : "article";
   return b.kind === "text" && b.from.length > 0 ? "recap" : b.kind;

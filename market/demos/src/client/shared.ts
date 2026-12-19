@@ -131,7 +131,6 @@ export function pluginTitleOf(app: string, summaryTitle: string | undefined, she
   if (app === "garden") return t("Garden");
   if (app === "live") return t("Live");
   if (app === "local") return t("Nearby");
-  if (app === "notes") return t("Notes");
   if (app === "plaza") return t("Plaza");
   if (app === "poap") return t("POAP");
   if (app === "podcast") return t("Podcast");

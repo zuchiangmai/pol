@@ -1640,7 +1640,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     adopt: cmd({
-      doc: "Sign and adopt a deliverable locally into Post drafts, Post notes, Archive, or Notices.",
+      doc: "Sign and adopt a deliverable locally into Post drafts, published Posts, Archive, or Notices.",
       effect: "write",
       args: s.object({
         deliverableId: s.doc(s.string(120), "Deliverable identifier to sign off locally"),

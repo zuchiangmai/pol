@@ -1736,7 +1736,7 @@ export function archiveMaterialsUnit(
               }
             }
 
-            const resolvedTitle = deckEdit.title?.trim() ?? (deck.body.title.trim() || slideFiles[0]?.name || "Illustrated Deck");
+            const resolvedTitle = deckEdit.title?.trim() ?? (deck.body.title.trim() || slideFiles[0]?.name || "Replay");
             const about = (deckEdit.body ?? deck.body.about ?? "").trim();
             const excerpt = about || inlineQuotes[0]?.text || "";
             const auth =
@@ -2406,7 +2406,7 @@ export function archiveMaterialsUnit(
                 companion: companionItem,
               }),
               kind: "text",
-              workKind: "recap",
+              workKind: "text",
               title: title || "现场讨论",
               excerpt: publicOnly ? (about ?? "").slice(0, 220) : (about?.trim() || rep.body.agree?.trim() || fullText).slice(0, 220),
               ...(!publicOnly ? { fullText, fileCid: rep.body.pack.file, fileMime: LIVE_PACK_TYPE, size: rep.body.pack.size } : {}),
@@ -2472,7 +2472,7 @@ export function archiveMaterialsUnit(
                       },
                     }
                   : {}),
-                title: title || (fullText.split("\n")[0]?.slice(0, 48) ?? "现场手记"),
+                title: title || (fullText.split("\n")[0]?.slice(0, 48) ?? "文本"),
                 excerpt: fullText.slice(0, 220),
                 fullText,
                 ...auth,
@@ -2612,7 +2612,7 @@ export function archiveMaterialsUnit(
                       },
                     }
                   : {}),
-                title: title || (item.body.kind === "link" ? (item.body.url ?? "不公开链接") : "不公开手记"),
+                title: title || (item.body.kind === "link" ? (item.body.url ?? "不公开链接") : "不公开文本"),
                 excerpt: fullText.slice(0, 220) || (item.body.url ?? "仅自己可见的档案素材"),
                 ...(fullText ? { fullText } : {}),
                 ...(item.body.url ? { url: item.body.url } : {}),

@@ -3,7 +3,7 @@ import { fmt } from "@pol/ui/helpers";
 import type { EventSlotOwner } from "@pol-market/events";
 import { ChevronRight, Upload } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { eventBlocks, hasArticle, materialKind } from "../event-materials.ts";
+import { eventBlocks, materialKind } from "../event-materials.ts";
 import type { Archive, ArchivePref, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
 import { KindIcon, kindsName } from "./home.tsx";
@@ -253,7 +253,7 @@ function materialDetails(b: Block, w: Archive, t: T) {
       .join(" · ");
   }
   const pages = b.pages ? t("{n, plural, one {# page} other {# pages}}", { n: b.pages }) : "";
-  return [docLabel(b), pages, hasArticle(b) ? t("Includes an article") : ""].filter(Boolean).join(" · ");
+  return [docLabel(b), pages].filter(Boolean).join(" · ");
 }
 
 function OrganizedMaterials({ p, w, items }: { p: UploadProps; w: Archive; items: readonly Block[] }) {

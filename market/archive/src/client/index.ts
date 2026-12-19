@@ -982,7 +982,7 @@ export function apply(ctx: Context): void {
       {
         name: "desk.widget",
         id: "archive/recaps",
-        label: () => sentence("archive", "Missing Recaps"),
+        label: () => sentence("archive", "Missing Media"),
         order: 10,
         locale: "archive",
         inject: () => ({ ...cardFace, widget: recapsWidget }),

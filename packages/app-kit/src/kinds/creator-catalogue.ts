@@ -307,8 +307,15 @@ function catalogue(
     const id = workPath(by, type, key);
     const aliases = [block, m.ref, ref(by, key)];
     if (!id) continue;
+    const hasStructuredWork = m.article !== undefined || m.publication !== undefined;
     const entryWorkKind: CreatorWorkKind =
-      m.workKind === "replay" ? "replay" : m.workKind === "recap" ? "recap" : m.workKind === "article" ? "article" : "work";
+      m.workKind === "replay"
+        ? "replay"
+        : m.workKind === "recap" && hasStructuredWork
+          ? "recap"
+          : m.workKind === "article" && hasStructuredWork
+            ? "article"
+            : "work";
     add(
       {
         id,

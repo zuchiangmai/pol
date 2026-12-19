@@ -160,8 +160,9 @@ export function kindWord(b: Block, t: T): string {
     case "deck":
       return t("Replay");
     case "recap":
-    case "report":
       return t("Recap");
+    case "report":
+      return t("Text");
     case "article":
       return t("Article");
     case "file":

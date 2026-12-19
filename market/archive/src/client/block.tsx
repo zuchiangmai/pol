@@ -620,8 +620,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             <button className="btn" onClick={() => ask({ kind: "addTo", ids: [b.id] })}>
               {t("Add To…", { $ctx: "Button: add this item to other events or collections" })}
             </button>
-            {(b.kind === "deck" || b.kind === "recap" || b.kind === "article" || isArchiveText(b.kind) || b.kind === "report") &&
-            hasZuPost ? (
+            {(b.kind === "recap" || b.kind === "article" || isArchiveText(b.kind) || b.kind === "report") && hasZuPost ? (
               <button
                 type="button"
                 className="btn"

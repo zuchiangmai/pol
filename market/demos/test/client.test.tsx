@@ -803,7 +803,7 @@ test("coordinator opens one illustrated article without a fabricated second edit
   await vi.waitFor(() => expect(box.textContent).toContain("Autonomous City Workflows in Zuzalu"));
   const articleCard = box.querySelector("button.dm-article-card");
   expect(articleCard?.textContent).toContain("Autonomous City Workflows in Zuzalu");
-  expect(articleCard?.textContent).not.toMatch(/Publish Note|Save Draft|2 slides|2 sections/);
+  expect(articleCard?.textContent).not.toMatch(/Publish Post|Save Draft|2 slides|2 sections/);
   expect(articleCard?.getAttribute("aria-label")).toContain("Open Article");
   expect(box.querySelector(".dm-article-card img.dm-pair-cover")).toBeNull();
   expect(box.querySelector('.dm-article-card [role="img"]')?.getAttribute("aria-label")).toBe("Autonomous City Workflows in Zuzalu");
@@ -821,7 +821,7 @@ test("coordinator opens one illustrated article without a fabricated second edit
   expect(box.querySelectorAll(".dm-paper-doc figure.dm-slide-figure")).toHaveLength(2);
   expect(box.querySelector(".dm-paper-doc")?.textContent).toContain("Editorial angle: Deep-Dive Civic Essay");
   expect(box.querySelectorAll(".dm-paper-doc .dm-article-h")).toHaveLength(2);
-  expect(box.querySelector(".dm-canvas-foot")?.textContent).not.toContain("Publish Note");
+  expect(box.querySelector(".dm-canvas-foot")?.textContent).not.toContain("Publish Post");
   expect(box.querySelector(".dm-canvas-foot [data-variant=primary]")?.textContent).toBe("Save Draft");
   expect(box.querySelector(".dm-canvas-foot [aria-label=More]")).not.toBeNull();
   const slides = () => [...box.querySelectorAll(".dm-paper-doc img.dm-img")];

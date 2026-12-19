@@ -602,7 +602,7 @@ test("Replay opens SourceLoupe for slide inspection without To Article conversio
   const recapCard = cards.find((c) => c.textContent?.includes("从公共物品到信息金融"))!;
   expect(replayCard.querySelector(".ps-hover-add")?.getAttribute("title")).not.toContain("整篇转长文");
   expect(replayCard.querySelector(".ps-hover-add")?.getAttribute("title")).not.toContain("Import");
-  expect(recapCard.querySelector(".ps-hover-add")?.getAttribute("title")).toBe("Import Recap");
+  expect(recapCard.querySelector(".ps-hover-add")?.getAttribute("title")).toBe("导入整理稿");
 
   await act(async () => replayCard.querySelector<HTMLButtonElement>(".ps-hover-add")!.click());
   expect(deckConversions).toHaveLength(0);
@@ -621,14 +621,14 @@ test("Replay opens SourceLoupe for slide inspection without To Article conversio
   await vi.waitFor(() => expect(box.textContent).toContain("第一章阐述信息市场如何为公共决策提供真实信号。"));
 
   const importRecapBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-loupe-foot .ps-primary-cta")].find((b) =>
-    b.textContent?.includes("Import Recap"),
+    b.textContent?.includes("导入整理稿"),
   )!;
   expect(importRecapBtn).toBeTruthy();
   await act(async () => importRecapBtn.click());
   expect(deckConversions).toHaveLength(1);
   expect(deckConversions[0]?.itemId).toBe("arc:deck:did:zu:bob~deck1");
   expect(deckConversions[0]?.format).toBe("article");
-  expect(toasts).toContain("Imported Recap.");
+  expect(toasts).toContain("已导入整理稿。");
   expect(box.querySelector(".ps-loupe-mask")).toBeNull();
 
   expect(box.textContent).toContain("推送至 X 草稿箱");
@@ -653,14 +653,14 @@ test("Replay opens SourceLoupe for slide inspection without To Article conversio
   )!;
   await act(async () => copyBodyBtn.click());
   expect(openedTabs).toEqual([]);
-  expect(toasts).toContain("已复制长文正文。");
+  expect(toasts).toContain("已复制文章正文。");
   expect(copyBodyBtn.textContent).toContain("已复制正文");
 
   const polishBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar button")].find((b) =>
     b.textContent?.includes("润色成文"),
   )!;
   await act(async () => polishBtn.click());
-  expect(toasts).toContain("已完成长文润色。");
+  expect(toasts).toContain("已完成文章润色。");
 
   const recordToggleBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-paste-actions .ps-ghost-btn")].find((b) =>
     b.textContent?.includes("登记已发"),
@@ -980,7 +980,7 @@ test("Substack Article Editor renders borderless Tiptap canvas, toggles Wide fig
 
   const { box, root, savedDrafts } = await draw([], articleSnap);
 
-  const articleTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-mode-pill")].find((b) => b.textContent === "长文")!;
+  const articleTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-mode-pill")].find((b) => b.textContent === "文章")!;
   await act(async () => articleTab.click());
 
   expect(box.querySelector(".ps-paper-card")).toBeNull();
@@ -1118,17 +1118,17 @@ test("Substack Article Editor inline + Recaps tab imports full Recap manuscript 
   expect(box.querySelector(".ps-inline-tray")).not.toBeNull();
 
   const recapsTabBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].find(
-    (b) => b.textContent === "Recaps",
+    (b) => b.textContent === "整理稿" || b.textContent === "Recaps",
   )!;
   await act(async () => recapsTabBtn.click());
 
   const importBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-body button")].find(
-    (b) => b.textContent === "Import Recap",
+    (b) => b.textContent === "导入整理稿",
   )!;
   expect(importBtn).toBeTruthy();
   await act(async () => importBtn.click());
 
-  await vi.waitFor(() => expect(toasts).toContain("Imported Recap."));
+  await vi.waitFor(() => expect(toasts).toContain("已导入整理稿。"));
   const latest = savedDrafts.at(-1)!;
   expect(latest.title).toBe("Morning Architecture Recap");
   expect(latest.lead).toBe("Full structured manuscript lead.");
@@ -1230,7 +1230,7 @@ test("coordinators always see City (zuchiangmai.com) and All Accounts scopes eve
   const doneLoupe = [...loupe.querySelectorAll<HTMLButtonElement>(".ps-loupe-head button")].find((b) => b.textContent === "完成")!;
   await act(async () => doneLoupe.click());
 
-  const articleTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-mode-pill")].find((b) => b.textContent === "长文")!;
+  const articleTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-mode-pill")].find((b) => b.textContent === "文章")!;
   await act(async () => articleTab.click());
   const sendXDraftBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar button")].find((b) =>
     b.textContent?.includes("推送至 X 草稿箱"),

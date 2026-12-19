@@ -394,10 +394,10 @@ test("Demos groups visible, approved materials and recognizes a recording and a 
   archiveCell.set({ ...pair, blocks: new Map(pair.blocks).set(item.id, published) });
   expect(status()?.sources).toBe("article");
   const organized = () => frame?.box.querySelector(".arc-agent-organized")?.textContent;
-  await vi.waitFor(() => expect(organized()).toContain("Includes an article"));
+  await vi.waitFor(() => expect(organized()).toContain("Recaps · 1"));
   archiveCell.set({ ...pair, blocks: new Map(pair.blocks).set(item.id, { ...published, private: true }) });
   expect(status()?.sources).toBe("recording");
-  await vi.waitFor(() => expect(organized()).not.toContain("Includes an article"));
+  await vi.waitFor(() => expect(organized()).not.toContain("Recaps · 1"));
   archiveCell.set({ ...pair, blocks: new Map(pair.blocks).set(item.id, { ...slides, waiting: true }) });
   expect(status()?.sources).toBe("recording");
   archiveCell.set({ ...pair, blocks: new Map(pair.blocks).set(recording.id, { ...recording, private: true }) });
@@ -486,7 +486,7 @@ test("its widget 最新分享的素材 goes into the home's desk.widget place, i
     });
   await vi.waitFor(() =>
     expect(keys()).toEqual([
-      "archive/recaps:Missing Recaps:large:admin",
+      "archive/recaps:Missing Media:large:admin",
       "archive/recordings:Recent Recordings:medium:share",
       "archive/latest:Latest Shared:medium:share",
     ]),

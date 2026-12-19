@@ -752,12 +752,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       type: "object",
       properties: {
         event: { type: "string", description: "An exact Archive href from archive.materials." },
-        recording: { type: "string", description: "Exact recording from archive.materials for a multi-session event." },
-        deck: { type: "string", description: "Exact slide deck ref from archive.materials for a multi-session event." },
+        recording: { type: "string", description: "Exact Audio recording ref from archive.materials for a multi-session event." },
+        deck: { type: "string", description: "Exact Slides ref from archive.materials for a multi-session event." },
         stage: {
           type: "boolean",
           description:
-            "When true with a specific event link or slug, stage session.json, the presentation deck, event photos and existing transcript into /workspace/inputs/.",
+            "When true with a specific event link or slug, stage session.json, Slides, event Photos and existing Transcript into /workspace/inputs/.",
         },
         draft: {
           type: "object",
@@ -854,7 +854,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     parameters: {
       type: "object",
       properties: {
-        type: { type: "string", description: "Optional Zu record type filter (for example `note/item`)." },
+        type: { type: "string", description: "Optional Zu record type filter (for example `arc/item` or `ev/event`)." },
         by: { type: "string", description: "Optional author DID filter." },
         query: { type: "string", description: "Optional case-insensitive text query." },
         limit: { type: "integer", description: "Maximum results to return (1 to 20, default 10)." },

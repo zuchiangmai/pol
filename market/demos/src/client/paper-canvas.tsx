@@ -487,7 +487,7 @@ export function PaperCanvasPane({
                     {!cityClosed ? (
                       <PopoverClose asChild>
                         <button type="button" className="dm-dock-menu-item" disabled={busy} onClick={() => void handleAdopt("post_note")}>
-                          {t("Publish Note")}
+                          {t("Publish Post")}
                         </button>
                       </PopoverClose>
                     ) : null}

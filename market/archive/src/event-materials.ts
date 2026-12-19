@@ -47,7 +47,7 @@ export function hasArticle(b: Block) {
   return b.kind === "recap" || b.kind === "article";
 }
 
-export function hasRecap(b: Block) {
+function hasRecap(b: Block) {
   return b.kind === "recap" || (b.kind === "deck" && Boolean(b.articles?.size || b.articleCredits?.size));
 }
 

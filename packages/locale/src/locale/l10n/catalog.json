@@ -73,14 +73,6 @@
     "src/apps/archive/manifest.js"
    ]
   },
-  "18n74p7nvv1": {
-   "s": "图文稿",
-   "f": [
-    "src/apps/archive/sections.tsx",
-    "src/apps/archive/shelf.tsx",
-    "src/apps/archive/view.jsx"
-   ]
-  },
   "0atoyjl7ray": {
    "s": "名字",
    "f": [
@@ -15103,12 +15095,6 @@
    "ctx": "manifest.about",
    "f": [
     "src/apps/plaza/manifest.js"
-   ]
-  },
-  "18n74p7nvv1": {
-   "s": "图文稿",
-   "f": [
-    "src/apps/plaza/view.tsx"
    ]
   },
   "0t66xsdbmnr": {

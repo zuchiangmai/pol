@@ -30,7 +30,7 @@ export function TidyFooter({
   return (
     <span
       className="aa-tidy"
-      title={t("Send excerpts from public documents, notes and links to this city’s AI. Read photo credits on this device.")}
+      title={t("Send excerpts from public files, text, and links to this city’s AI. Read photo credits on this device.")}
     >
       <Switch id="aa-tidy" checked={on && !priv} disabled={priv} onCheckedChange={setOn} />
       <label htmlFor="aa-tidy">{t("Tidy Up with AI")}</label>
