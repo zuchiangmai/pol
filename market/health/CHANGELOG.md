@@ -1,5 +1,14 @@
 # Health
 
+## 0.1.46 — 2026-12-19
+
+- Made Sleep Room check-in exclusive: one person at a time, and an occupied room says so. A stay ends when the guest leaves or staff release the room.
+- Kept every room sensor private to the current guest: nothing recorded before check-in is shown, and nightly results also need evidence that this guest was in bed.
+- Added connected mattress data to current and past stays and to the Health Assistant's Sleep Room answers: bed presence, sleep stage, heart rate, bed temperature settings, and nightly sleep results.
+- Kept shared mattress heart rate, HRV and breathing out of the sleep page, the dashboard and the assistant's general record search, and never ahead of a watch.
+- Marked time in bed as possibly short after the mattress disconnects, and showed "No new result" for a score missing from the latest night.
+- Removed the storage notice from the check-in page; it stays on the Sleep Room introduction and the privacy page.
+
 ## 0.1.45 — 2026-11-26
 
 - Test-only fix for two intermittent 20s timeouts in `sync-lan.test.ts` ("channel closes after stall and two devices reconnect"): the simulated network previously stayed blackholed after channel close until the next 1s poll tick, dropping the immediate reconnect handshake with nothing left to wake it. Added `backOnClose` to restore connectivity as soon as the channel closes (previously failed 2/8 runs on dropped handshakes; now passes 20/20 consecutive runs including with an artificial 3s stall). Production sync code is unchanged.

@@ -1,6 +1,6 @@
 {
   "name": "@pol-market/health-desk",
-  "version": "0.1.26",
+  "version": "0.1.27",
   "private": true,
   "type": "module",
   "description": "A lab's staff take in customers by their identity code and keep visit notes on this device.",

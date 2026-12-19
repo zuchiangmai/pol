@@ -1,5 +1,9 @@
 # Health Desk
 
+## 0.1.27 — 2026-12-19
+
+- Added a Sleep Room section where staff see which rooms are occupied and can release one after a confirmation. It shows neither who is staying nor any reading, and refuses to release a room that changed hands since the page last updated.
+
 ## 0.1.26 — 2026-11-26
 
 - Tighten the client plugin export allowlist in `src/client/index.ts` to expose only `inject` and `apply`.
