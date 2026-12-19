@@ -13,7 +13,7 @@ function request<T>(image: Schema<T>) {
     cityHost: s.optional(s.doc(s.text(256), "Host of the city page that received this request from ZuPost.")),
     cityDid: s.doc(s.text(256), "DID of the current city."),
     viewerDid: s.doc(s.text(256), "DID of the signed-in resident requesting the save."),
-    sourceId: s.doc(s.text(600), "Stable ID of the source manuscript and edition. Reuse it for retries."),
+    sourceId: s.doc(s.text(600), "Stable ID of the source Recap or Article edition. Reuse it for retries."),
     target: s.doc(
       s.object({
         platform: s.oneOf("x"),

@@ -170,12 +170,20 @@ export interface PostRelations extends CreatorCredits {
 export type BridgeWorkKind = "replay" | "recap" | "article" | "transcript" | "text";
 
 export function resolvedMaterialWorkKind(item: MaterialItem): MaterialWorkKind {
-  return materialWorkKind(item);
+  const wk = materialWorkKind(item);
+  if (
+    (wk === "recap" || wk === "article") &&
+    item.article === undefined &&
+    item.publication === undefined &&
+    !(item.deck !== undefined && item.deck.articles.length > 0 && !item.deck.pairedRecapId)
+  ) {
+    return "text";
+  }
+  return wk;
 }
 
 export function isImportableArticleMaterial(item: MaterialItem): boolean {
   if (item.article !== undefined || item.publication !== undefined) return true;
-  if (item.workKind === "recap" || item.workKind === "article") return true;
   return item.deck !== undefined && item.deck.articles.length > 0 && !item.deck.pairedRecapId;
 }
 
