@@ -1027,7 +1027,99 @@ test("Mixed posts retain counters, zeroes and unavailable values without guessin
   expect(box.textContent).not.toContain("以赞同为主");
   expect(box.querySelector(".ec-wb-table")?.textContent).toContain("未获取评论正文");
   const overview = await draw("", state);
-  expect(overview.box.querySelector(".ec-wb-digest .ec-tag.warn")?.textContent).not.toBe("0");
+  expect(overview.box.querySelector(".ec-wb-digest")).toBeNull();
+  expect([...overview.box.querySelectorAll(".ec-top-post-row")].map((r) => r.querySelector(".ec-wb-row-title")?.textContent)).toEqual([
+    "Video",
+    "Update",
+    "Article",
+  ]);
+});
+
+test("Overview Top 5 Posts switches between 最高浏览 / 最多互动 / 最新发布 within active period, opens detail sheet, and jumps to all posts", async () => {
+  const base = makeCoordinatorEcho();
+  const day = 86_400_000;
+  const latestAt = Date.UTC(2026, 11, 19);
+  const makePost = (
+    idx: number,
+    opts: { title: string; ageDays: number; views?: number; likes?: number; replies?: number; saves?: number; pf?: string },
+  ) => ({
+    key: `${opts.pf ?? "x"}:top_${idx}`,
+    watchId: CREATOR_WATCH.id,
+    entityIds: [CREATOR_WATCH.id],
+    ownerTitle: "ZuChiangMai",
+    accountKey: `${opts.pf ?? "x"}:zuchiangmai`,
+    pf: opts.pf ?? "x",
+    account: "zuchiangmai",
+    title: opts.title,
+    url: `https://x.com/zuchiangmai/status/${5000 + idx}`,
+    at: latestAt - opts.ageDays * day,
+    topicKey: "topic:top",
+    topicLabel: "Top",
+    ...(opts.views !== undefined ? { views: opts.views } : {}),
+    viewsFloor: false,
+    ...(opts.likes !== undefined ? { likes: opts.likes } : {}),
+    ...(opts.replies !== undefined ? { platformReplies: opts.replies } : {}),
+    ...(opts.saves !== undefined ? { saves: opts.saves } : {}),
+    eng: (opts.likes ?? 0) + (opts.replies ?? 0) + (opts.saves ?? 0),
+    deltaEng: 0,
+    snapCount: 1,
+    snaps: [{ at: latestAt - opts.ageDays * day, eng: 0, ...(opts.views !== undefined ? { views: opts.views } : {}) }],
+    baselineMultiple: null,
+    replyCount: 0,
+    replyEng: 0,
+    replyAuthors: 0,
+    lowSample: true,
+    sentiment: { positive: 0, neutral: 0, negative: 0, total: 0, positivePct: 0, neutralPct: 0, negativePct: 0 },
+    liveSummary: {
+      totalPosts: 0,
+      totalAuthors: 0,
+      sentiment: { positive: 0, neutral: 0, negative: 0, total: 0, positivePct: 0, neutralPct: 0, negativePct: 0 },
+      consensus: "",
+      viewpoints: [],
+      emergingCount: 0,
+      emergingSample: null,
+      lowSample: true,
+    },
+    replies: [],
+  });
+
+  const posts = [
+    makePost(1, { title: "Old Viral Outside 30d", ageDays: 45, views: 99_000, likes: 500, replies: 50, saves: 90 }),
+    makePost(2, { title: "High Views #1", ageDays: 9, views: 2_034, likes: 20, replies: 2, pf: "ins" }),
+    makePost(3, { title: "High Views #2", ageDays: 10, views: 1_842, likes: 9, replies: 0, saves: 2 }),
+    makePost(4, { title: "Most Engaged Winner", ageDays: 4, views: 810, likes: 120, replies: 35, saves: 18 }),
+    makePost(5, { title: "Fresh Today Post", ageDays: 0, views: 564, likes: 12, replies: 2, saves: 3 }),
+    makePost(6, { title: "Mid Post A", ageDays: 2, views: 950, likes: 15, replies: 3 }),
+    makePost(7, { title: "Mid Post B", ageDays: 12, views: 400, likes: 5, replies: 1 }),
+  ];
+
+  const { box, went } = await draw("", { ...base, contents: posts });
+  expect(box.textContent).toContain("表现最佳内容");
+  expect(box.textContent).not.toContain("Old Viral Outside 30d");
+
+  const titlesOfTop = () => [...box.querySelectorAll(".ec-top-post-row .ec-wb-row-title")].map((el) => el.textContent);
+  expect(titlesOfTop()).toEqual(["High Views #1", "High Views #2", "Mid Post A", "Most Engaged Winner", "Fresh Today Post"]);
+
+  const engagedBtn = [...box.querySelectorAll<HTMLButtonElement>("button.ec-seg-btn")].find((b) => b.textContent === "最多互动");
+  await press(engagedBtn);
+  expect(titlesOfTop()[0]).toBe("Most Engaged Winner");
+
+  const latestBtn = [...box.querySelectorAll<HTMLButtonElement>("button.ec-seg-btn")].find((b) => b.textContent === "最新发布");
+  await press(latestBtn);
+  expect(titlesOfTop().slice(0, 3)).toEqual(["Fresh Today Post", "Mid Post A", "Most Engaged Winner"]);
+
+  const sevenDayBtn = [...box.querySelectorAll<HTMLButtonElement>("button.ec-seg-btn")].find((b) => b.textContent === "7 天");
+  await press(sevenDayBtn);
+  expect(titlesOfTop()).toEqual(["Fresh Today Post", "Mid Post A", "Most Engaged Winner"]);
+
+  await press(box.querySelector(".ec-top-post-row"));
+  expect(document.body.querySelector(".ec-sheet-wide")?.textContent).toContain("1 / 3");
+  expect(document.body.querySelector(".ec-sheet-wide")?.textContent).toContain("Fresh Today Post");
+
+  const viewAllLink = [...box.querySelectorAll<HTMLAnchorElement>("a.ec-link-subtle")].find((a) => a.textContent?.includes("查看全部"));
+  expect(viewAllLink?.textContent).toBe("查看全部 3 条 →");
+  await press(viewAllLink);
+  expect(went).toContain("/echo/posts");
 });
 
 test("One linked comment can be read without presenting a sentiment percentage", async () => {

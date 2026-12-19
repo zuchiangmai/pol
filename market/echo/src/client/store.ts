@@ -7,6 +7,7 @@ export type EchoLedgerRoleFilter = "all" | "ext" | EchoMentionRole;
 export type EchoLedgerSort = "eng" | "time";
 export type EchoMetricTab = "views" | "saves" | "feedback" | "posts";
 export type EchoRangeKey = "7d" | "30d" | "all";
+export type EchoTopPostSort = "views" | "engaged" | "latest";
 export type EchoPostSlice = "all" | "criticism" | "saved";
 export type EchoPostDensity = "posts" | "topics";
 export type EchoTableSort = "date" | "views" | "saves" | "criticism";
@@ -15,6 +16,7 @@ interface EchoUiState {
   scopeId: string;
   metricTab: EchoMetricTab;
   rangeKey: EchoRangeKey;
+  topPostSort: EchoTopPostSort;
   postSlice: EchoPostSlice;
   postDensity: EchoPostDensity;
   tableSort: EchoTableSort;
@@ -44,6 +46,7 @@ export const echoStore = () =>
       scopeId: "all",
       metricTab: "views",
       rangeKey: "30d",
+      topPostSort: "views",
       postSlice: "all",
       postDensity: "posts",
       tableSort: "date",
@@ -78,6 +81,9 @@ export const echoStore = () =>
       setRangeKey(state, rangeKey: EchoRangeKey) {
         state.rangeKey = rangeKey;
         state.page = 1;
+      },
+      setTopPostSort(state, topPostSort: EchoTopPostSort) {
+        state.topPostSort = topPostSort;
       },
       setPostSlice(state, postSlice: EchoPostSlice) {
         state.postSlice = postSlice;
@@ -172,6 +178,7 @@ export interface EchoStoreProps {
     readonly setScopeId: (scopeId: string) => void;
     readonly setMetricTab: (metricTab: EchoMetricTab) => void;
     readonly setRangeKey: (rangeKey: EchoRangeKey) => void;
+    readonly setTopPostSort: (topPostSort: EchoTopPostSort) => void;
     readonly setPostSlice: (postSlice: EchoPostSlice) => void;
     readonly setPostDensity: (postDensity: EchoPostDensity) => void;
     readonly setTableSort: (tableSort: EchoTableSort) => void;
