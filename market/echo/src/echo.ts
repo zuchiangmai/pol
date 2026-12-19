@@ -277,6 +277,17 @@ function parseServiceState(raw: unknown): EchoServiceView | null {
   };
 }
 
+function cleanJobWhy(raw: string): string {
+  const plain = raw
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/<[a-zA-Z!/][^>]*$/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return (plain || "failed").slice(0, 120);
+}
+
 function parseJobView(raw: unknown): EchoJobView | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const o = raw as Record<string, unknown>;
@@ -295,7 +306,7 @@ function parseJobView(raw: unknown): EchoJobView | undefined {
       id: String(c.id ?? ""),
       status,
       found: Number(c.found ?? 0),
-      ...(typeof c.why === "string" && c.why ? { why: c.why } : {}),
+      ...(typeof c.why === "string" && c.why ? { why: cleanJobWhy(c.why) } : {}),
     });
   }
   return {
@@ -309,7 +320,7 @@ function parseJobView(raw: unknown): EchoJobView | undefined {
     kept: Number(o.kept ?? 0),
     unsure: Number(o.unsure ?? 0),
     excluded: Number(o.excluded ?? 0),
-    ...(typeof o.error === "string" && o.error ? { error: o.error } : {}),
+    ...(typeof o.error === "string" && o.error ? { error: cleanJobWhy(o.error) } : {}),
     channels,
   };
 }
@@ -839,6 +850,7 @@ export function echoOf(ctx: Ctx): EchoModel {
             period: chosen.period ?? "30d",
             sort: chosen.sort ?? "start",
             intro: chosen.intro ?? false,
+            ...(chosen.dismissedJobAt !== undefined ? { dismissedJobAt: chosen.dismissedJobAt } : {}),
           }),
         );
       }
@@ -850,19 +862,65 @@ export function echoOf(ctx: Ctx): EchoModel {
     })
     .catch(() => undefined);
 
+  const SNAPSHOT_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const;
+  const isTransientSnapshotError = (err: unknown): boolean => {
+    if (!err || typeof err !== "object") return false;
+    const rec = err as { status?: unknown; word?: unknown; err?: unknown; step?: unknown; message?: unknown };
+    if (rec.step === "wait") return true;
+    const st = typeof rec.status === "number" ? rec.status : -1;
+    if (st === 0 || st === 429 || st === 502 || st === 503 || st === 504) return true;
+    const w = typeof rec.word === "string" ? rec.word : typeof rec.err === "string" ? rec.err : "";
+    if (w === "full" || w === "busy" || w === "timeout" || w === "offline") return true;
+    const msg = typeof rec.message === "string" ? rec.message : "";
+    return /\b(429|502|503|504|too many requests|timeout|offline)\b/i.test(msg);
+  };
+
+  let disposed = false;
+  let retryPending = false;
+  let retryToken = 0;
+  let retryAttempt = 0;
+  const clearRetry = (): void => {
+    retryToken += 1;
+    retryPending = false;
+  };
+  const pauseRetryMs = async (ms: number, token: number): Promise<void> => {
+    const pause = ctx.clock.pause?.bind(ctx.clock);
+    if (!pause) {
+      await Promise.resolve();
+      return;
+    }
+    let left = ms;
+    while (left > 0 && !disposed && token === retryToken) {
+      const slice = Math.min(1_000, left);
+      await pause(slice);
+      left -= slice;
+    }
+  };
+  ctx.effect(
+    () => () => {
+      disposed = true;
+      clearRetry();
+    },
+    "echo.snapshot",
+  );
+
   let reqSeq = 0;
   let inFlightKey = "";
   let inFlight: Promise<void> | undefined;
   let lastScopeKey = "";
   let scopeQueued = false;
-  const refreshSnapshot = async (clearLocalOverlay = false): Promise<void> => {
+  const refreshSnapshot = async (clearLocalOverlay = false, fromRetry = false): Promise<void> => {
     const svcEcho = ctx["svc.echo"];
-    if (!svcEcho) return;
+    if (!svcEcho || disposed) return;
     const reqView = ctx.city.source.getSnapshot();
     const zone = String(ctx.clock.zone());
     const reqKey = `${reqView.did}|${reqView.me ?? ""}|${zone}`;
     if (!clearLocalOverlay && inFlight && inFlightKey === reqKey) {
       return inFlight;
+    }
+    if (!fromRetry) {
+      retryAttempt = 0;
+      clearRetry();
     }
     const seq = ++reqSeq;
     inFlightKey = reqKey;
@@ -870,9 +928,11 @@ export function echoOf(ctx: Ctx): EchoModel {
     const run = (async () => {
       try {
         const res = await svcEcho.call("snapshot", { zone });
-        if (seq !== reqSeq || typeof res?.snapshot !== "string") return;
+        if (disposed || seq !== reqSeq || typeof res?.snapshot !== "string") return;
         const parsed = parseHostSnapshot(res.snapshot, Boolean(ctx["svc.ai"]), true);
         if (!parsed) return;
+        retryAttempt = 0;
+        clearRetry();
         if (clearLocalOverlay) overlayCell.set(EMPTY_OVERLAY);
         hostSnapCell.set(parsed);
         if (parsed.echo.service) serviceCell.set(parsed.echo.service);
@@ -885,7 +945,19 @@ export function echoOf(ctx: Ctx): EchoModel {
           cachedSnaps.set(ck, entry);
           void SnapCache.put(ctx.data, ck, entry).catch(() => undefined);
         }
-      } catch {}
+      } catch (err) {
+        if (!disposed && seq === reqSeq && isTransientSnapshotError(err) && retryAttempt < SNAPSHOT_RETRY_DELAYS_MS.length) {
+          const delay = SNAPSHOT_RETRY_DELAYS_MS[retryAttempt++] ?? 15_000;
+          const token = ++retryToken;
+          retryPending = true;
+          void pauseRetryMs(delay, token).then(() => {
+            if (token === retryToken) retryPending = false;
+            if (!disposed && token === retryToken && seq === reqSeq) {
+              void refreshSnapshot(clearLocalOverlay, true);
+            }
+          });
+        }
+      }
     })();
     inFlight = run;
     try {
@@ -894,7 +966,9 @@ export function echoOf(ctx: Ctx): EchoModel {
       if (inFlight === run) {
         inFlight = undefined;
         inFlightKey = "";
-        syncingCell.set(false);
+        if (!retryPending || hostSnapCell.getSnapshot() !== null) {
+          syncingCell.set(false);
+        }
       }
     }
   };

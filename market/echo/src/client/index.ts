@@ -15,7 +15,6 @@ export function apply(ctx: Context): void {
   const cmds = bindUnwrappedCommands(model.commands, "echo");
 
   ctx.effect(() => {
-    void cmds.quota({ refresh: true }, { silent: true }).catch(() => {});
     const timer = setInterval(() => {
       const snap = echo.getSnapshot();
       for (const [targetId, job] of snap.jobs) {
@@ -35,7 +34,9 @@ export function apply(ctx: Context): void {
           ? { period: value as "30d" | "90d" | "all" }
           : key === "sort"
             ? { sort: value as "start" | "came" | "city" | "out" }
-            : { intro: Boolean(value) },
+            : key === "dismissedJobAt"
+              ? { dismissedJobAt: Math.round(Number(value)) }
+              : { intro: Boolean(value) },
       );
     },
     saveSeed: async (event, patch) => {

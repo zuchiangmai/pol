@@ -1898,6 +1898,7 @@ export function EchoWorkbench(
   const [accountMetric, setAccountMetric] = useState<"views" | "feedback">("views");
   const [syncBusy, setSyncBusy] = useState(false);
   const [dismissedAt, setDismissedAt] = useState(0);
+  const savedDismissedAt = props.usePref((p) => p.dismissedJobAt ?? 0);
   const jobs = useEcho((s) => s.jobs);
   const [newPostUrl, setNewPostUrl] = useState("");
 
@@ -1965,7 +1966,11 @@ export function EchoWorkbench(
   const latestJob = [...targetJobs].sort((a, b) => b.at - a.at)[0];
   const jobLive = targetJobs.some((j) => j.state === "running" || j.state === "judging");
   const syncActive = syncBusy || jobLive;
-  const shownJob = latestJob && latestJob.at > dismissedAt ? latestJob : undefined;
+  const effectiveDismissedAt = Math.max(dismissedAt, savedDismissedAt);
+  const shownJob =
+    latestJob && (latestJob.state === "running" || latestJob.state === "judging" || latestJob.at > effectiveDismissedAt)
+      ? latestJob
+      : undefined;
   const shownJobCanStop = steward || Boolean(profiles.find((p) => p.id === shownJob?.event)?.canManage);
   const syncPanel = (
     <SyncPanel
@@ -1977,7 +1982,11 @@ export function EchoWorkbench(
         if (shownJob)
           void props.stop(shownJob.event).catch((err: unknown) => toast(err instanceof Error ? err.message : String(err), true));
       }}
-      onClose={() => setDismissedAt(shownJob?.at ?? Date.now())}
+      onClose={() => {
+        const ts = shownJob?.at ?? Date.now();
+        setDismissedAt(ts);
+        void props.setPref("dismissedJobAt", ts).catch(() => {});
+      }}
       t={t}
     />
   );

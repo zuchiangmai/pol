@@ -646,4 +646,42 @@ test("snapshot caches serialized JSON, invalidates on ledger, stateStore, or rol
     ((await svc.call("snapshot", { zone: "0" }, { asker: operator.did, to: city })) as { snapshot: string }).snapshot,
   ) as HostEchoSnapshotPayload;
   expect(opAfter.echo.steward).toBe(true);
+
+  stateStore.putJob({
+    event: "ent-zcm",
+    state: "done",
+    at: nowMs - 1_000,
+    finishedAt: nowMs - 500,
+    calls: 4,
+    maxCalls: 40,
+    found: 0,
+    kept: 0,
+    unsure: 0,
+    excluded: 0,
+    error: "Bluesky: 403 <html><head><title>403 Forbidden</title><link href='//fonts.bunny.net/css' rel='st",
+    channels: [
+      {
+        id: "bsky",
+        status: "failed",
+        found: 0,
+        why: "Bluesky: 403 <html><head><title>403 Forbidden</title><link href='//fonts.bunny.net/css' rel='st",
+      },
+    ],
+    items: [],
+  });
+  const sanitizedSnap = JSON.parse(
+    ((await svc.call("snapshot", { zone: "0" }, { to: city })) as { snapshot: string }).snapshot,
+  ) as HostEchoSnapshotPayload;
+  const snapJob = new Map(sanitizedSnap.echo.jobs).get("ent-zcm") as {
+    error?: string;
+    channels: { id: string; why?: string }[];
+  };
+  expect(snapJob.error).not.toContain("<html");
+  expect(snapJob.channels[0]?.why).toContain("403 Forbidden");
+  expect(snapJob.channels[0]?.why).not.toContain("<link");
+  const directJob = (await svc.call("job", { event: "ent-zcm" }, { to: city })) as {
+    job: { error?: string; channels: { id: string; why?: string }[] };
+  };
+  expect(directJob.job.error).not.toContain("<html");
+  expect(directJob.job.channels[0]?.why).not.toContain("<link");
 });

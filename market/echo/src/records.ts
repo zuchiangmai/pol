@@ -236,6 +236,7 @@ export const Prefs = local(
     period: s.optional(s.oneOf("30d", "90d", "all")),
     sort: s.optional(s.oneOf("start", "came", "city", "out")),
     intro: s.optional(s.boolean()),
+    dismissedJobAt: s.optional(s.int()),
   }),
 );
 
