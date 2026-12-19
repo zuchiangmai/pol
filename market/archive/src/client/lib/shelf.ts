@@ -2,6 +2,7 @@ import { type CityView, creatorMatches, resolveCityDid, resolvedCreators } from 
 import { catalogFields } from "../../catalog.ts";
 import { type ArchivePref, type Block, type Chan, isCommunityCollection } from "../../model.ts";
 import { listed } from "./ev.ts";
+import { wallRank, wallRoleOf } from "./wall-rank.ts";
 
 export interface Shelf extends Pick<CityView, "seatDids"> {
   readonly chans: ReadonlyMap<string, Chan>;
@@ -35,7 +36,8 @@ export function subsOf(w: Shelf, c: Chan): Chan[] {
 }
 
 export function rowOf(w: Shelf, c: Chan): Row {
-  const items = itemsOf(w, c);
+  const rawItems = itemsOf(w, c);
+  const items = c.ordered ? rawItems : [...rawItems].sort((a, b) => wallRank(wallRoleOf(a, c)) - wallRank(wallRoleOf(b, c)) || b.at - a.at);
   const topic = c.kind !== "event";
   let at = topic ? c.updated : 0;
   if (!topic) {
@@ -99,8 +101,11 @@ export function whoOf(b: Block, city: Pick<CityView, "seatDids">): string {
     .join(", ");
 }
 
-export function personBlocks(w: Shelf, who: string): Block[] {
-  const out = [...w.blocks.values()].filter((b) => seen(b) && creatorMatches(b.creator, who, w));
+export function personBlocks(w: Shelf, who: string, includeUploaded = false): Block[] {
+  const did = resolveCityDid(w, who);
+  const out = [...w.blocks.values()].filter(
+    (b) => seen(b) && (creatorMatches(b.creator, who, w) || (includeUploaded && resolveCityDid(w, b.by) === did)),
+  );
   return out.sort(latestFirst);
 }
 

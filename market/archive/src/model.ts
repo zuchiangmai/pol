@@ -102,6 +102,7 @@ export interface ArcReelMeta {
 interface ArticleCredits extends CreatorCredits {
   readonly at?: number;
   readonly creditsCleared?: true;
+  readonly file?: string;
   readonly language?: string;
   readonly legacyPending?: true;
   readonly pending?: true;
@@ -120,7 +121,9 @@ export interface ArcBlock extends CreatorCredits {
   readonly kind: ArcKind;
   readonly incomplete?: true;
   readonly title: string;
+  readonly titleEdited?: true;
   readonly body: string;
+  readonly bodyEdited?: true;
   readonly publication?: ArchivePublication;
   readonly url: string;
   readonly pic: string;
@@ -439,6 +442,7 @@ export interface ArchiveModel {
   };
   readonly commands: ArchiveCommands;
   loadTapes?(takeIds?: readonly string[]): Promise<void>;
+  loadArticles?(blockIds: readonly string[]): Promise<void>;
   loadReports?(reportIds?: readonly string[]): Promise<void>;
   loadLinkCaches?(cids?: readonly string[]): Promise<void>;
 }

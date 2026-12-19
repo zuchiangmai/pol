@@ -226,7 +226,19 @@ function CreatorName({ person, useName }: { readonly person: Creator; readonly u
   return person.name || name || person.did || "";
 }
 
-function Preview({ work, page, active, height }: { work: PlazaWork; page: PlazaProps; active: boolean; height: number }) {
+function Preview({
+  work,
+  page,
+  active,
+  height,
+  onTitle,
+}: {
+  work: PlazaWork;
+  page: PlazaProps;
+  active: boolean;
+  height: number;
+  onTitle?: () => void;
+}) {
   const edition = editionOf(work, lang());
   const seatDids = page.usePlaza((p) => p.seatDids);
   const kindLabel = work.kind === "recap" ? page.t("Recap") : page.t("Article");
@@ -253,11 +265,12 @@ function Preview({ work, page, active, height }: { work: PlazaWork; page: PlazaP
       if (closed || !got) return;
       rememberArticlePreview(cid, got);
       setLoadedPreview({ cid, preview: got });
+      if (got.title) onTitle?.();
     });
     return () => {
       closed = true;
     };
-  }, [active, cid, readPreview]);
+  }, [active, cid, readPreview, onTitle]);
 
   const preview = cid && loadedPreview?.cid === cid ? loadedPreview.preview : cid ? articlePreviews.get(cid) : undefined;
   const stats = preview
@@ -421,6 +434,8 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save, f
     if (view.width && height > 0 && more && grid.shortest < top + 2 * height) load();
   }, [view.width, top, height, grid.shortest, more, load]);
 
+  const [, setPreviewTick] = useState(0);
+  const bumpPreviewTitle = useCallback(() => setPreviewTick((n) => n + 1), []);
   const tiles = useMemo(() => nearby(grid, top, height || 844, focused), [grid, top, height, focused]);
 
   useEffect(() => {
@@ -448,7 +463,9 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save, f
           const isReading = work.kind === "recap" || work.kind === "article";
           const kind =
             work.kind === "recap" ? t("Recap") : work.kind === "article" ? t("Article") : work.kind === "photo" ? t("Photo") : t("Video");
-          const label = editionOf(work, language)?.title || work.title;
+          const chosenEdition = editionOf(work, language);
+          const cachedPreview = chosenEdition?.cid ? articlePreviews.get(chosenEdition.cid) : undefined;
+          const label = cachedPreview?.title || chosenEdition?.title || work.title;
           const href = `/plaza/work/${recordSlug(work.id, label, codes)}`;
           const remember = (element: HTMLElement) => {
             const offset = element.getBoundingClientRect().top - (frame.current?.getBoundingClientRect().top ?? 0);
@@ -471,7 +488,7 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save, f
                   if (e.key === "Enter") remember(e.currentTarget);
                 }}
               >
-                {isReading && <Preview work={work} page={page} active={near} height={bottom - y - media} />}
+                {isReading && <Preview work={work} page={page} active={near} height={bottom - y - media} onTitle={bumpPreviewTitle} />}
                 {media > 0 && (
                   <span className="pz-media" style={{ height: media }}>
                     {work.cover && near && (!view.moving || seenCovers.current.has(work.cover.cid)) && (

@@ -154,10 +154,21 @@ test("Replay and Recap are independent across hide, drop, mine, collections, met
   await device.settle();
   snap = model.sources.archive.getSnapshot();
   expect(snap.blocks.get(deckId)?.may.see).toBe(false);
-  expect(snap.blocks.get(splitId)?.state).toBe("open");
-  expect(snap.blocks.get(splitId)?.may.see).toBe(true);
+  expect(snap.blocks.get(splitId)?.state).toBe("hide");
+  expect(snap.blocks.get(splitId)?.may.see).toBe(false);
   expect(snap.blocks.get(workId)?.state).toBe("open");
   expect(snap.blocks.get(workId)?.may.see).toBe(true);
+
+  device.as(HOST);
+  await device.settle();
+  expect((await model.commands.remove.run({ id: splitId, mode: "open" })).ok).toBe(true);
+
+  device.as(EDITOR);
+  await device.settle();
+  snap = model.sources.archive.getSnapshot();
+  expect(snap.blocks.get(deckId)?.may.see).toBe(false);
+  expect(snap.blocks.get(splitId)?.state).toBe("open");
+  expect(snap.blocks.get(splitId)?.may.see).toBe(true);
 
   device.as(SPEAKER);
   await device.settle();

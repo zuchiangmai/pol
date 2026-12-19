@@ -979,9 +979,11 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       readonly workKey: string;
       readonly group: readonly Item<ArtRecord>[];
       readonly explicitKind: ArticleWorkKind | undefined;
+      readonly hasExplicitWork: boolean;
       readonly hasExplicitTitle: boolean;
       readonly hasExplicitAbout: boolean;
       readonly hasExplicitCover: boolean;
+      readonly hasExplicitPrivate: boolean;
       readonly editedTitle?: boolean;
     }
   >();
@@ -1006,6 +1008,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const linkedDeckRef = rawDeckRef ? here(rawDeckRef) : undefined;
     const linkedDeckItem = linkedDeckRef ? rawDecksByRef.get(linkedDeckRef) : undefined;
     const linkedDeckBlock = linkedDeckRef ? blocks.get(idOf(linkedDeckRef)) : undefined;
+    if (!hasExplicitWork && rawDeckRef && !linkedDeckBlock) continue;
     if (!hasExplicitWork && linkedDeckBlock?.archived && !group.some((a) => a.by === city.did)) continue;
     const trustedOwner =
       !hasExplicitWork && linkedDeckBlock
@@ -1061,7 +1064,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       from: [],
       in: [],
       state: "open",
-      private: explicitPrivate === true,
+      private: explicitPrivate !== undefined ? explicitPrivate === true : !hasExplicitWork && linkedDeckBlock?.private === true,
       sharer: cleanSharer(seedRec.body.sharer) ?? linkedDeckBlock?.sharer ?? null,
       pending: seedRec.pending || (files?.[0] ? how.waiting(files[0].file) : false) || (rawCover ? how.waiting(rawCover.cid) : false),
       ...(seedRec.archived === true ? { archived: true } : {}),
@@ -1083,9 +1086,11 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       workKey,
       group,
       explicitKind,
+      hasExplicitWork,
       hasExplicitTitle: Boolean(titleFromArts),
       hasExplicitAbout: aboutFromArts !== undefined,
       hasExplicitCover: explicitCover !== undefined,
+      hasExplicitPrivate: explicitPrivate !== undefined,
     });
     const collectedFrom: string[] = [];
     if (linkedDeckRef) collectedFrom.push(linkedDeckRef);
@@ -1111,6 +1116,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     return byRef.get(resolved) ?? byRef.get(rawKey) ?? articleBlockByMemberRef.get(resolved) ?? articleBlockByMemberRef.get(rawKey);
   };
   const editedTitleBlocks = new Set<string>();
+  const editedBodyBlocks = new Set<string>();
   const editedCoverBlocks = new Set<string>();
   const isFoldBlockOwner = (b: Block, who: string): boolean => b.by === who || splitOwnersById.get(b.id)?.has(who) === true;
 
@@ -1123,6 +1129,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     b.revision = sha256(`${b.revision}:${e.cid}`);
     if (e.body.title !== undefined && e.body.title.trim() !== "") {
       b.title = e.body.title;
+      b.titleEdited = true;
       editedTitleBlocks.add(b.id);
     }
     const validPic =
@@ -1170,6 +1177,8 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     }
     if (e.body.body !== undefined) {
       b.body = e.body.body;
+      b.bodyEdited = true;
+      editedBodyBlocks.add(b.id);
       delete b.incomplete;
     }
     if (e.body.catalog && !b.private && (b.kind === "file" || b.kind === "link" || b.kind === "image" || isArchiveText(b.kind))) {
@@ -1625,7 +1634,28 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       }
       continue;
     }
-    if (loadedArticles.size > 0) artBlock.articles = loadedArticles;
+    if (loadedArticles.size > 0) {
+      artBlock.articles = loadedArticles;
+      const primaryKeys = [...new Set(["en", "", "zh-Hans", ...[...loadedArticles.keys()].sort()])];
+      if (!meta.hasExplicitTitle && !editedTitleBlocks.has(artBlock.id)) {
+        for (const k of primaryKeys) {
+          const msTitle = loadedArticles.get(k)?.title?.trim();
+          if (msTitle) {
+            artBlock.title = msTitle;
+            break;
+          }
+        }
+      }
+      if (!meta.hasExplicitAbout && !editedBodyBlocks.has(artBlock.id) && !artBlock.body) {
+        for (const k of primaryKeys) {
+          const msLead = loadedArticles.get(k)?.lead?.trim();
+          if (msLead) {
+            artBlock.body = msLead;
+            break;
+          }
+        }
+      }
+    }
     acceptedArticleById.set(id, { artBlock, workKey: meta.workKey, linkedDeck, accepted });
   }
 
@@ -1642,6 +1672,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (linked !== b.by) archivedByLinkedRef.set(`${linked}~${b.ref.slice(b.by.length + 1)}`, b);
   }
   const taken = new Set<string>();
+  const explicitlyOpenedBlocks = new Set<string>();
   for (const m of marking.sort(byTime)) {
     const id = blockIdOfKey(m.key);
     const b = id === undefined ? undefined : blocks.get(id);
@@ -1658,13 +1689,34 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const own = isFoldBlockOwner(b, m.by);
     if (own && (m.to === "mine" || m.to === "open")) {
       b.private = m.to === "mine";
+      if (m.to === "mine") explicitlyOpenedBlocks.delete(b.id);
     }
     if (m.to === "mine") continue;
     if (own || markable(w, b, m.by, m.to)) {
       b.state = m.to as ArcState;
       b.markedBy = m.by;
       b.markedAt = m.at;
+      if (m.to === "open") explicitlyOpenedBlocks.add(b.id);
+      else explicitlyOpenedBlocks.delete(b.id);
       if (!own) taken.add(b.id);
+    }
+  }
+  for (const [id, meta] of articleMetaById) {
+    if (meta.hasExplicitWork) continue;
+    const artBlock = blocks.get(id);
+    const linkedDeck = artBlock?.deckRef ? blocks.get(idOf(artBlock.deckRef)) : undefined;
+    if (!artBlock || !linkedDeck) continue;
+    if (linkedDeck.state === "drop") {
+      artBlock.state = "drop";
+      if (linkedDeck.markedBy !== undefined) artBlock.markedBy = linkedDeck.markedBy;
+      if (linkedDeck.markedAt !== undefined) artBlock.markedAt = linkedDeck.markedAt;
+    } else if (linkedDeck.state === "hide" && !artBlock.markedBy && !explicitlyOpenedBlocks.has(artBlock.id)) {
+      artBlock.state = "hide";
+      if (linkedDeck.markedBy !== undefined) artBlock.markedBy = linkedDeck.markedBy;
+      if (linkedDeck.markedAt !== undefined) artBlock.markedAt = linkedDeck.markedAt;
+    }
+    if (linkedDeck.private && !meta.hasExplicitPrivate && !explicitlyOpenedBlocks.has(artBlock.id)) {
+      artBlock.private = true;
     }
   }
   for (const b of blocks.values()) {
@@ -1748,6 +1800,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         by: entry.art.by,
         key: entry.art.key,
         lang,
+        file: entry.art.body.file,
         at: entry.at,
         ...(entry.pending ? { pending: true as const } : {}),
         ...(entry.cleared ? { creditsCleared: true as const } : {}),

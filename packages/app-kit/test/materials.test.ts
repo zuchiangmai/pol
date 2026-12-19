@@ -1961,12 +1961,21 @@ test("Replay and Recap lifecycles are 100% independent on hide, drop, mine, and 
 
   const heldAfterDeckDrop = device.records();
   const visibleArts = archiveArticlesFromHeld(heldAfterDeckDrop, device.ctx.city.now());
-  expect(visibleArts.map((a) => a.key).sort()).toEqual([`${workSlug}:en`, "split-recap-en"]);
+  expect(visibleArts.map((a) => a.key).sort()).toEqual([`${workSlug}:en`]);
 
   const afterDeckDropPub = resolveNow(true);
   expect(afterDeckDropPub.archiveMaterials.some((m) => m.ref === deckRef)).toBe(false);
-  expect(afterDeckDropPub.archiveMaterials.some((m) => m.ref === `deck:${deckRef}`)).toBe(true);
+  expect(afterDeckDropPub.archiveMaterials.some((m) => m.ref === `deck:${deckRef}`)).toBe(false);
   expect(afterDeckDropPub.archiveMaterials.some((m) => m.ref === `work:${workSlug}`)).toBe(true);
+
+  device.seed(ADA, { type: "arc/mark", key: deckRef, to: CITY, at: NOW - 48_000, body: { to: "hide" } });
+  await device.settle();
+  expect(resolveNow(true).archiveMaterials.some((m) => m.ref === `deck:${deckRef}`)).toBe(false);
+
+  device.seed(ADA, { type: "arc/mark", key: `deck:${deckRef}`, to: CITY, at: NOW - 46_000, body: { to: "open" } });
+  await device.settle();
+  expect(resolveNow(true).archiveMaterials.some((m) => m.ref === deckRef)).toBe(false);
+  expect(resolveNow(true).archiveMaterials.some((m) => m.ref === `deck:${deckRef}`)).toBe(true);
 
   device.seed(ADA, { type: "arc/mark", key: deckRef, to: CITY, at: NOW - 45_000, body: { to: "open" } });
   device.seed(ADA, { type: "arc/mark", key: `deck:${deckRef}`, to: CITY, at: NOW - 40_000, body: { to: "hide" } });

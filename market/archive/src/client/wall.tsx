@@ -1,8 +1,10 @@
 import { resolvedCreators } from "@pol/app-kit";
+import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { Layers } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { preferredManuscript } from "../article-languages.ts";
 import type { Archive, Block, Chan } from "../model.ts";
 import { KindIcon, kindName, kindsName, nameOf, PlayIcon, Wave } from "./home.tsx";
 import { linkParts } from "./lib/link.ts";
@@ -13,8 +15,9 @@ import type { WallCell, WallCount, WallView } from "./lib/wall.ts";
 import { ReportWallFace } from "./live-report.tsx";
 import { ago, Pic } from "./parts.tsx";
 import { docLabel } from "./sections.tsx";
-import { type SortSay, useSort } from "./sort.ts";
-import type { ArchiveProps, Names, T } from "./store.ts";
+import type { SortSay } from "./sort.ts";
+import { useSort } from "./sort.ts";
+import type { ArchiveFace, ArchiveProps, Names, T } from "./store.ts";
 
 type UseFile = ArchiveProps["useFile"];
 type Pick = ((id: string, range: boolean) => void) | undefined;
@@ -34,9 +37,10 @@ const RING = (
   </span>
 );
 
-const restOf = (b: Block): string => {
-  const body = (b.body || "").trim();
-  const title = (b.title || "").trim();
+const restOf = (b: Block, shownTitle?: string): string => {
+  const msLead = (b.kind === "recap" || b.kind === "article") && !b.bodyEdited ? preferredManuscript(b, lang())?.lead?.trim() : undefined;
+  const body = (msLead ?? b.body ?? "").trim();
+  const title = (shownTitle ?? b.title ?? "").trim();
   return title && body.startsWith(title) ? body.slice(title.length).trim() : body;
 };
 
@@ -45,6 +49,7 @@ export function Face({
   c,
   tapes,
   reports,
+  loadArticles,
   useFile,
   near = true,
   t,
@@ -53,11 +58,20 @@ export function Face({
   readonly c: Chan | undefined;
   readonly tapes: Archive["tapes"];
   readonly reports?: Archive["reports"];
+  readonly loadArticles?: ArchiveFace["loadArticles"];
   readonly useFile: UseFile;
   readonly near?: boolean;
   readonly t: T;
 }): ReactNode {
   const { b } = cell;
+  const needsArticles =
+    near &&
+    Boolean(loadArticles) &&
+    (b.kind === "recap" || b.kind === "article") &&
+    (b.articleCredits?.size ?? 0) > (b.articles?.size ?? 0);
+  useEffect(() => {
+    if (needsArticles) void loadArticles?.([b.id]);
+  }, [needsArticles, loadArticles, b.id]);
   if (b.kind === "report") {
     return <ReportWallFace b={b} c={c} wide={cell.wide} rep={b.report ? reports?.get(b.report) : undefined} t={t} />;
   }
@@ -105,7 +119,8 @@ export function Face({
     case "recap":
     case "article": {
       const badge = cell.kind === "article" ? t("Article") : t("Recap");
-      const rest = restOf(b);
+      const name = nameOf(b, c, t);
+      const rest = restOf(b, name);
       if (b.pic) {
         return (
           <span className="ar-wc-box lk pic">
@@ -117,7 +132,7 @@ export function Face({
                 <KindIcon k={cell.kind} />
                 {badge}
               </small>
-              <b>{nameOf(b, c, t)}</b>
+              <b>{name}</b>
               {rest ? <span className="ar-wc-words">{rest}</span> : null}
             </span>
           </span>
@@ -126,7 +141,7 @@ export function Face({
       return (
         <span className="ar-wc-box tx min">
           <span className="ar-wc-kd">{badge}</span>
-          <b>{nameOf(b, c, t)}</b>
+          <b>{name}</b>
           {rest ? <span className="ar-wc-words">{rest}</span> : null}
         </span>
       );
@@ -238,6 +253,7 @@ function Cell({
   c,
   tapes,
   reports,
+  loadArticles,
   pick,
   begin,
   sel,
@@ -255,6 +271,7 @@ function Cell({
   readonly c: Chan | undefined;
   readonly tapes: Archive["tapes"];
   readonly reports?: Archive["reports"];
+  readonly loadArticles?: ArchiveFace["loadArticles"];
   readonly pick: Pick;
   readonly begin: Begin;
   readonly sel: ReadonlySet<string> | null;
@@ -321,7 +338,7 @@ function Cell({
   const name = nameOf(b, c, t);
   const inner = (
     <>
-      <Face cell={cell} c={c} tapes={tapes} reports={reports} useFile={useFile} near={near} t={t} />
+      <Face cell={cell} c={c} tapes={tapes} reports={reports} loadArticles={loadArticles} useFile={useFile} near={near} t={t} />
       <span className="ar-wc-cap">
         {cell.kind === "text" ? null : <b className="ar-wc-t">{name}</b>}
         {cell.kind === "transcript" || cell.kind === "questions" ? <span className="ar-wc-summary">{kindName(cell.kind, t)}</span> : null}
@@ -415,6 +432,7 @@ export function Wall({
   c,
   tapes,
   reports,
+  loadArticles,
   pick,
   begin,
   sel,
@@ -429,6 +447,7 @@ export function Wall({
   readonly c?: Chan;
   readonly tapes: Archive["tapes"];
   readonly reports?: Archive["reports"];
+  readonly loadArticles?: ArchiveFace["loadArticles"];
   readonly pick: Pick;
   readonly begin?: Begin;
   readonly sel: ReadonlySet<string> | null;
@@ -467,6 +486,7 @@ export function Wall({
             c={c}
             tapes={tapes}
             reports={reports}
+            loadArticles={loadArticles}
             pick={pick}
             begin={begin}
             sel={sel}

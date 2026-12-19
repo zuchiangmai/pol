@@ -14,7 +14,7 @@ import { monLabel, noonInZone, openDay, wall, weekday } from "./lib/ev.ts";
 import { canSelect } from "./lib/pick.ts";
 import { chanCodesOf, chanHref } from "./lib/routes.ts";
 import { cityBlocks, cityRows, itemsOf, personBlocks, personRows, previewOf, type Row, rowOf, subsOf } from "./lib/shelf.ts";
-import { countsOf, kindOf, roleOf, shownOf, viewOf, type WallCell } from "./lib/wall.ts";
+import { countsOf, kindOf, roleOf, shownOf, viewOf, type WallCell, wallOf } from "./lib/wall.ts";
 import { ago, CityMark, Meta, PersonMark, Seg } from "./parts.tsx";
 import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
 import type { Ask } from "./sheets.tsx";
@@ -27,6 +27,7 @@ type Space = "me" | "city";
 const SLOTS_WIDE = 5;
 const SLOTS_NARROW = 4;
 const slotsOf = (wide: boolean): number => (wide ? SLOTS_WIDE : SLOTS_NARROW);
+const spaceWorkTier = (k: ReturnType<typeof kindOf>): number => (k === "recap" || k === "article" ? 0 : k === "deck" ? 1 : 2);
 
 function EventOn({ c, clear, t }: { readonly c: Chan; readonly clear: () => void; readonly t: T }): ReactNode {
   return (
@@ -68,6 +69,7 @@ function SpaceRow({
   slots,
   tapes,
   reports,
+  loadArticles,
   useFile,
   t,
 }: {
@@ -77,6 +79,7 @@ function SpaceRow({
   readonly slots: number;
   readonly tapes: Archive["tapes"];
   readonly reports?: Archive["reports"];
+  readonly loadArticles?: ArchiveFace["loadArticles"];
   readonly useFile: UseFile;
   readonly t: T;
 }): ReactNode {
@@ -114,7 +117,7 @@ function SpaceRow({
             const cell: WallCell = { b, role: roleOf(b, c), kind: kindOf(b), wide: false };
             return (
               <span key={b.id} className={`ar-row-cell k-${cell.kind}`}>
-                <Face cell={cell} c={c} tapes={tapes} reports={reports} useFile={useFile} t={t} />
+                <Face cell={cell} c={c} tapes={tapes} reports={reports} loadArticles={loadArticles} useFile={useFile} t={t} />
               </span>
             );
           })}
@@ -129,12 +132,14 @@ export function SetPart({
   w,
   c,
   wide,
+  loadArticles,
   useFile,
   t,
 }: {
   readonly w: Archive;
   readonly c: Chan;
   readonly wide: boolean;
+  readonly loadArticles?: ArchiveFace["loadArticles"];
   readonly useFile: UseFile;
   readonly t: T;
 }): ReactNode {
@@ -157,6 +162,7 @@ export function SetPart({
             slots={slotsOf(wide)}
             tapes={w.tapes}
             reports={w.reports}
+            loadArticles={loadArticles}
             useFile={useFile}
             t={t}
           />
@@ -199,6 +205,7 @@ export function SpacePage({
   canNew,
   onNew,
   loadTapes,
+  loadArticles,
   loadReports,
   useStore,
   actions,
@@ -220,6 +227,7 @@ export function SpacePage({
   readonly canNew: boolean;
   readonly onNew: () => void;
   readonly loadTapes?: ArchiveFace["loadTapes"];
+  readonly loadArticles?: ArchiveFace["loadArticles"];
   readonly loadReports?: ArchiveFace["loadReports"];
   readonly useStore: ArchiveProps["useStore"];
   readonly actions: ArchiveProps["actions"];
@@ -241,7 +249,10 @@ export function SpacePage({
     return cityRows(w, { here: w.here, me: w.me });
   }, [w, who]);
   const blocks = useMemo(
-    () => (who !== null ? personBlocks(w, who) : cityBlocks(w, hereId ? { id: hereId, member: hereMember } : null)),
+    () =>
+      who !== null
+        ? personBlocks(w, who, Boolean(w.me) && who === w.me)
+        : cityBlocks(w, hereId ? { id: hereId, member: hereMember } : null),
     [w, who, hereId, hereMember],
   );
   const eventChan = event ? w.chans.get(event) : undefined;
@@ -358,7 +369,16 @@ export function SpacePage({
     });
   }, [blocks, eventItems, onEvent, localEvent, tagFilter, dayFilter, blockEventMeta]);
 
-  const cells = useMemo(() => filteredBlocks.map((b): WallCell => ({ b, role: "plain", kind: kindOf(b), wide: false })), [filteredBlocks]);
+  const cells = useMemo(() => {
+    if (effectiveOnEvent) {
+      if (onEvent) return wallOf(w, onEvent);
+      const allowed = new Set(filteredBlocks.map((b) => b.id));
+      return wallOf(w, effectiveOnEvent).filter((cell) => allowed.has(cell.b.id));
+    }
+    return [...filteredBlocks]
+      .map((b): WallCell => ({ b, role: "plain", kind: kindOf(b), wide: false }))
+      .sort((x, y) => spaceWorkTier(x.kind) - spaceWorkTier(y.kind));
+  }, [w, onEvent, effectiveOnEvent, filteredBlocks]);
   const counts = countsOf(cells);
   const kind = viewOf(look.kind, counts);
   const shown = useMemo(() => shownOf(cells, kind), [cells, kind]);
@@ -377,7 +397,7 @@ export function SpacePage({
   };
   const slots = slotsOf(wide);
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
-  const shared = { w, chanCodes, names, tapes: w.tapes, reports: w.reports, useFile, t };
+  const shared = { w, chanCodes, names, tapes: w.tapes, reports: w.reports, loadArticles, useFile, t };
 
   const topicRows = rows.filter((r) => r.topic);
   const topics = topicRows.length;
@@ -608,6 +628,7 @@ export function SpacePage({
                 openCreator={openCreator}
                 tapes={w.tapes}
                 reports={w.reports}
+                loadArticles={loadArticles}
                 pick={sel ? select.pick : undefined}
                 begin={!sel && can ? select.begin : undefined}
                 sel={sel}

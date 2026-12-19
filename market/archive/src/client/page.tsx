@@ -271,6 +271,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         canNew={!coldSyncing && !closed && !!w.me && (who !== null ? who === w.me : !c || c.steward)}
         onNew={() => ask({ kind: "channel", owner: who === null && c ? c.id : w.me })}
         loadTapes={props.loadTapes}
+        loadArticles={props.loadArticles}
         loadReports={props.loadReports}
         useStore={useStore}
         actions={actions}
@@ -524,7 +525,7 @@ function Channel({
   readonly setPicking: (on: boolean) => void;
   readonly minutesOk: MinutesOk;
   readonly closed: boolean;
-  readonly face: Pick<ArchiveFace, "edit" | "setStatus" | "keys" | "reorder"> & Pick<ArchiveProps, "toast">;
+  readonly face: Pick<ArchiveFace, "edit" | "setStatus" | "keys" | "reorder" | "loadArticles"> & Pick<ArchiveProps, "toast">;
   readonly useStore: ArchiveProps["useStore"];
   readonly actions: ArchiveProps["actions"];
   readonly wide: boolean;
@@ -752,6 +753,7 @@ function Channel({
         c={c}
         tapes={w.tapes}
         reports={w.reports}
+        loadArticles={face.loadArticles}
         pick={sel ? select.pick : undefined}
         begin={!sel && can ? select.begin : undefined}
         sel={sel}
@@ -759,7 +761,7 @@ function Channel({
         sort={c.may.order && !closed && !sel && view === "all" && cells.length > 1 ? sortIn : undefined}
         t={t}
       />
-      <SetPart w={w} c={c} wide={wide} useFile={useFile} t={t} />
+      <SetPart w={w} c={c} wide={wide} loadArticles={face.loadArticles} useFile={useFile} t={t} />
       {has ? null : <p className="ar-none">{e ? t("Nothing in this event yet") : t("Nothing in this collection yet")}</p>}
       {sel ? (
         <SelectBar

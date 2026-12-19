@@ -1,14 +1,15 @@
 import { type ArchiveTextKind, stillTranslates } from "@pol/app-kit";
 import type { ArcBlock, ArcChan, Archive, ArcTape, Block, Chan } from "./model.ts";
 
-export type WallRole = "whole" | "rec" | "recap" | "plain";
+export type WallRole = "whole" | "recap" | "replay" | "rec" | "plain";
 export type WallKind = Exclude<ArcBlock["kind"], "report">;
 
 const WALL_RANK: Readonly<Record<WallRole, number>> = {
   whole: 0,
   recap: 1,
-  rec: 2,
-  plain: 3,
+  replay: 2,
+  rec: 3,
+  plain: 4,
 };
 
 export function wallRank(role: WallRole): number {
@@ -42,9 +43,11 @@ export function wallKindOf(b: Pick<ArcBlock, "kind" | "from" | "publication" | "
   return b.kind === "text" && b.from.length > 0 ? "recap" : b.kind;
 }
 
-function wallRoleOf(b: Pick<ArcBlock, "kind" | "title" | "from" | "publication" | "event">, c: Pick<ArcChan, "title">): WallRole {
+export function wallRoleOf(b: Pick<ArcBlock, "kind" | "title" | "from" | "publication" | "event">, c: Pick<ArcChan, "title">): WallRole {
   if (b.kind === "audio") return niceTitle(b.title, b.kind, c.title).whole ? "whole" : "rec";
-  return wallKindOf(b) === "recap" || b.kind === "report" ? "recap" : "plain";
+  if (wallKindOf(b) === "recap" || b.kind === "report") return "recap";
+  if (b.kind === "deck") return "replay";
+  return "plain";
 }
 
 export function orderedChannelBlocks(archive: Pick<Archive, "blocks">, c: Chan): Block[] {

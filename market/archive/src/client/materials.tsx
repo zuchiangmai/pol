@@ -6,7 +6,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { eventBlocks, materialKind } from "../event-materials.ts";
 import type { Archive, ArchivePref, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
-import { KindIcon, kindsName } from "./home.tsx";
+import { KindIcon, kindsName, nameOf } from "./home.tsx";
 import { blockHrefOf, chanHrefById, eventMatsHref } from "./lib/routes.ts";
 import { viewOnly } from "./lib/shut.ts";
 import { clock } from "./lib/tape.ts";
@@ -37,6 +37,7 @@ export interface MaterialsFace {
   readonly fileUrl?: ArchiveFace["fileUrl"];
   readonly readBytes?: ArchiveFace["readBytes"];
   readonly loadTapes?: ArchiveFace["loadTapes"];
+  readonly loadArticles?: ArchiveFace["loadArticles"];
   readonly transcribeTake?: ArchiveFace["transcribeTake"];
 }
 
@@ -257,7 +258,17 @@ function materialDetails(b: Block, w: Archive, t: T) {
 }
 
 function OrganizedMaterials({ p, w, items }: { p: UploadProps; w: Archive; items: readonly Block[] }) {
-  const { t, go } = p;
+  const { t, go, loadArticles } = p;
+  const unhydratedIds = useMemo(
+    () =>
+      items
+        .filter((b) => (b.kind === "recap" || b.kind === "article") && (b.articleCredits?.size ?? 0) > (b.articles?.size ?? 0))
+        .map((b) => b.id),
+    [items],
+  );
+  useEffect(() => {
+    if (unhydratedIds.length > 0) void loadArticles?.(unhydratedIds);
+  }, [unhydratedIds, loadArticles]);
   const groups = new Map<Block["kind"], Block[]>();
   for (const b of items) {
     const k = materialKind(b);
@@ -282,7 +293,13 @@ function OrganizedMaterials({ p, w, items }: { p: UploadProps; w: Archive; items
               return (
                 <button key={b.id} type="button" onClick={() => go(blockHrefOf(w, b.id))}>
                   <span>
-                    <bdi>{b.title || b.files?.[0]?.name || b.body.slice(0, 80) || b.site || materialLabel(kind, t)}</bdi>
+                    <bdi>
+                      {(b.kind === "recap" || b.kind === "article" ? nameOf(b, undefined, t) : b.title) ||
+                        b.files?.[0]?.name ||
+                        b.body.slice(0, 80) ||
+                        b.site ||
+                        materialLabel(kind, t)}
+                    </bdi>
                     {detail && <small>{detail}</small>}
                   </span>
                   <ChevronRight aria-hidden="true" />

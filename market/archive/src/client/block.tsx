@@ -436,12 +436,13 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   const lp = b.kind === "link" ? linkParts(b) : null;
   const home = ctx ?? b.in.map((x) => w.chans.get(x.chan)).find((c): c is Chan => !!c);
   const blockTitle = lp ? lp.main : nameOf(b, home, t);
+  const editableValue = lp ? lp.main : (b.kind === "recap" || b.kind === "article") && !b.titleEdited ? blockTitle : b.title;
   const heading = named ? (
     <Editable
       as="h2"
       className="ar-btitle"
       data-edit="title"
-      value={lp ? lp.main : b.title}
+      value={editableValue}
       onSave={save("title")}
       ph={t("Title")}
       max={120}
