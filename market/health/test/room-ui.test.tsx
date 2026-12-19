@@ -345,6 +345,16 @@ test("a stay ended on another device is told once on the dashboard", async () =>
   expect(box.textContent).not.toContain("You left E1 East on another device");
 });
 
+test("a stay that ended shows on the room's own page too, above checking in again", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open("s/e1-east", (d) => {
+    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: ["left", "right"] });
+    fakeRoom(d, [stayOf({ to: NOW - 60_000, reason: "left" })]);
+  });
+  expect(box.querySelector(".h-banner")?.textContent).toContain("You left E1 East");
+  expect(button(box, "Check In")).toBeTruthy();
+});
+
 test("a bed side can be put first from the stay details, and the More page leads back to the stay", async () => {
   vi.setSystemTime(NOW);
   const set: unknown[] = [];

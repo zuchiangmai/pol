@@ -649,74 +649,79 @@ export function RoomSelf({
       {here ? (
         <StayBody deps={deps} room={room} stay={here} left={(kept) => deps.shell.go(afterStay(here.stay, kept))} changed={changed} />
       ) : (
-        <div className="h-room-in">
-          <section className="h-room-hero">
-            <span className="h-room-mark" aria-hidden="true">
-              <BedDouble />
-            </span>
-            <h2>{t("Sleep Room")}</h2>
-            <p>{t("This room’s sensors record around the clock. While you’re checked in, PhysiMind shows the readings from your stay.")}</p>
-          </section>
-          <section className="h-room-what" aria-labelledby="h-room-what-h">
-            <h3 id="h-room-what-h">{t("This room’s data")}</h3>
-            <ul>
-              {AIR_CODES.map((code) => (
-                <li key={code}>
+        <>
+          <RoomNotices deps={deps} room={room} />
+          <div className="h-room-in">
+            <section className="h-room-hero">
+              <span className="h-room-mark" aria-hidden="true">
+                <BedDouble />
+              </span>
+              <h2>{t("Sleep Room")}</h2>
+              <p>
+                {t("This room’s sensors record around the clock. While you’re checked in, PhysiMind shows the readings from your stay.")}
+              </p>
+            </section>
+            <section className="h-room-what" aria-labelledby="h-room-what-h">
+              <h3 id="h-room-what-h">{t("This room’s data")}</h3>
+              <ul>
+                {AIR_CODES.map((code) => (
+                  <li key={code}>
+                    <span className="h-air-i" aria-hidden="true">
+                      {ICONS[code]}
+                    </span>
+                    <span>{metricName(code, code)}</span>
+                  </li>
+                ))}
+                <li>
                   <span className="h-air-i" aria-hidden="true">
-                    {ICONS[code]}
+                    <BedDouble />
                   </span>
-                  <span>{metricName(code, code)}</span>
+                  <span>
+                    Eight Sleep
+                    <small>
+                      {place.sides.length === 2
+                        ? t("Heart rate, HRV, breathing and sleep, for each side of the bed, once it’s turned on")
+                        : t("Heart rate, HRV, breathing and sleep, once it’s turned on")}
+                    </small>
+                  </span>
                 </li>
-              ))}
-              <li>
-                <span className="h-air-i" aria-hidden="true">
-                  <BedDouble />
-                </span>
-                <span>
-                  Eight Sleep
-                  <small>
-                    {place.sides.length === 2
-                      ? t("Heart rate, HRV, breathing and sleep, for each side of the bed, once it’s turned on")
-                      : t("Heart rate, HRV, breathing and sleep, once it’s turned on")}
-                  </small>
-                </span>
-              </li>
-            </ul>
-          </section>
-          <section className="h-room-what h-room-how" aria-labelledby="h-room-know-h">
-            <h3 id="h-room-know-h">{t("Before you check in")}</h3>
-            <ul className="h-room-know">
-              <li>
-                {t(
-                  "One person at a time can be checked in to a room. Data from the room’s sensors goes only to the account that is checked in.",
-                )}
-              </li>
-              <li>
-                {t(
-                  "Your stay doesn’t end by itself. Tap “I’ve Left” when you leave, or data from whoever sleeps here next is recorded as yours.",
-                )}
-              </li>
-              <li>
-                {t(
-                  "While you’re checked in, your heart rate, HRV, breathing and sleep from the Eight Sleep are also added to your Dashboard and Sleep page.",
-                )}
-              </li>
-              <li>{t("If you ask the Health Assistant about your stay, data from the room can be sent to the AI service.")}</li>
-            </ul>
-          </section>
-          <div className="h-room-go">
-            {cur ? (
-              <Banner tone="warn">
-                {t("You’re checked in to {old}. Checking in to {room} ends that stay.", { old: cur.name, room: place.name })}
-              </Banner>
-            ) : null}
-            {ready ? null : <p className="h-help">{t("Available once the database on this device is open.")}</p>}
-            <div role="status">{msg ? <p className="h-warn">{msg}</p> : null}</div>
-            <Button variant="primary" disabled={busy || !ready} onClick={() => void checkIn()}>
-              {cur ? t("Move to {room}", { room: place.name }) : t("Check In")}
-            </Button>
+              </ul>
+            </section>
+            <section className="h-room-what h-room-how" aria-labelledby="h-room-know-h">
+              <h3 id="h-room-know-h">{t("Before you check in")}</h3>
+              <ul className="h-room-know">
+                <li>
+                  {t(
+                    "One person at a time can be checked in to a room. Data from the room’s sensors goes only to the account that is checked in.",
+                  )}
+                </li>
+                <li>
+                  {t(
+                    "Your stay doesn’t end by itself. Tap “I’ve Left” when you leave, or data from whoever sleeps here next is recorded as yours.",
+                  )}
+                </li>
+                <li>
+                  {t(
+                    "While you’re checked in, your heart rate, HRV, breathing and sleep from the Eight Sleep are also added to your Dashboard and Sleep page.",
+                  )}
+                </li>
+                <li>{t("If you ask the Health Assistant about your stay, data from the room can be sent to the AI service.")}</li>
+              </ul>
+            </section>
+            <div className="h-room-go">
+              {cur ? (
+                <Banner tone="warn">
+                  {t("You’re checked in to {old}. Checking in to {room} ends that stay.", { old: cur.name, room: place.name })}
+                </Banner>
+              ) : null}
+              {ready ? null : <p className="h-help">{t("Available once the database on this device is open.")}</p>}
+              <div role="status">{msg ? <p className="h-warn">{msg}</p> : null}</div>
+              <Button variant="primary" disabled={busy || !ready} onClick={() => void checkIn()}>
+                {cur ? t("Move to {room}", { room: place.name }) : t("Check In")}
+              </Button>
+            </div>
           </div>
-        </div>
+        </>
       )}
     </div>
   );
