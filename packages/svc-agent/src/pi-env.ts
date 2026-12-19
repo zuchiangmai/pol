@@ -12,7 +12,6 @@ import {
   FileError,
   type FileErrorCode,
   type FileInfo,
-  type FileKind,
   type FileListing,
   type FileSearch,
   type FileSearchOptions,
@@ -26,8 +25,8 @@ import {
   type TextLineReader,
   type WatchTarget,
 } from "@earendil-works/pi-durable/env";
-import { Connection, localDaemon, RemoteExecutionEnv, type SshConnectOptions, sshConnection } from "@earendil-works/pi-env";
-import { type ComputerMode, resolveBotWorkspaceCwd, resolveBotWorkspacePath, WorkspacePathError } from "rakazo-computer";
+import { type Connection, RemoteExecutionEnv } from "@earendil-works/pi-env";
+import { type ComputerMode, resolveBotWorkspaceCwd, resolveBotWorkspacePath, shellQuote, WorkspacePathError } from "rakazo-computer";
 import type { SandboxBackend } from "./sandbox.ts";
 
 export const WORKSPACE_ROOT = "/workspace";
@@ -61,6 +60,11 @@ export interface PiDaemonExecutionEnvOptions {
   readonly closeConnectionOnCleanup?: boolean;
 }
 
+interface NormalizedWorkspaceTarget {
+  readonly virtualPath: string;
+  readonly relPath: string;
+}
+
 function readTimeoutMs(raw: number | (() => number) | undefined): number {
   const val = typeof raw === "function" ? raw() : raw;
   return typeof val === "number" && Number.isFinite(val) && val >= 1_000 ? Math.trunc(val) : 120_000;
@@ -79,11 +83,15 @@ function initialEnvCwd(cwd: string | undefined, teamScope: TeamWorkspaceScope | 
   return norm.ok ? norm.value.virtualPath : base;
 }
 
+function relFromVirtual(virtualPath: string): string {
+  return virtualPath === WORKSPACE_ROOT ? "." : virtualPath.slice(WORKSPACE_ROOT.length + 1);
+}
+
 function normalizeWorkspacePath(
   cwd: string,
   rawPath: string,
   teamScope?: TeamWorkspaceScope,
-): Result<{ readonly virtualPath: string; readonly relPath: string }, FileError> {
+): Result<NormalizedWorkspaceTarget, FileError> {
   if (!rawPath || rawPath.includes("\u0000")) {
     return err(new FileError("invalid", "Path must be a non-empty string without null bytes", rawPath));
   }
@@ -114,8 +122,46 @@ function normalizeWorkspacePath(
   if (resolved !== WORKSPACE_ROOT && !resolved.startsWith(`${WORKSPACE_ROOT}/`)) {
     return err(new FileError("permission_denied", `Path escapes ${WORKSPACE_ROOT}: ${rawPath}`, rawPath));
   }
-  const relPath = resolved === WORKSPACE_ROOT ? "." : resolved.slice(WORKSPACE_ROOT.length + 1);
-  return ok({ virtualPath: resolved, relPath });
+  return ok({ virtualPath: resolved, relPath: relFromVirtual(resolved) });
+}
+
+function joinWorkspaceParts(
+  currentCwd: string,
+  parts: readonly string[],
+  teamScope: TeamWorkspaceScope | undefined,
+  context: Context,
+): Result<string, FileError> {
+  if (context.abortSignal?.aborted) return err(new FileError("aborted", "Operation aborted"));
+  if (parts.length === 0) return ok(currentCwd);
+  const joined = parts[0]?.startsWith("/") ? posix.join(...parts) : posix.resolve(currentCwd, posix.join(...parts));
+  const norm = normalizeWorkspacePath(currentCwd, joined, teamScope);
+  return norm.ok ? ok(norm.value.virtualPath) : err(new FileError("permission_denied", `Joined path escapes ${WORKSPACE_ROOT}`));
+}
+
+function resolveExecTarget(
+  currentCwd: string,
+  command: string | readonly string[],
+  execOpts: ShellExecOptions | undefined,
+  defaultTimeoutMs: number | (() => number) | undefined,
+  teamScope: TeamWorkspaceScope | undefined,
+  context: Context,
+): Result<{ readonly cwd: NormalizedWorkspaceTarget; readonly timeoutSec: number }, ExecutionError> {
+  if (context.abortSignal?.aborted) return err(new ExecutionError("aborted", "Command aborted"));
+  if (Array.isArray(command) && command.length === 0) return err(new ExecutionError("spawn_error", "Empty command array"));
+  const cwdNorm = execOpts?.cwd
+    ? normalizeWorkspacePath(currentCwd, execOpts.cwd, teamScope)
+    : ok({ virtualPath: currentCwd, relPath: relFromVirtual(currentCwd) });
+  if (!cwdNorm.ok) {
+    const cause = cwdNorm.error instanceof Error ? cwdNorm.error : new Error(String(cwdNorm.error));
+    return err(new ExecutionError("spawn_error", cause.message, cause));
+  }
+  if (execOpts?.timeout !== undefined) {
+    if (!Number.isFinite(execOpts.timeout) || execOpts.timeout <= 0) {
+      return err(new ExecutionError("timeout", "Invalid timeout: must be a positive number of seconds"));
+    }
+    return ok({ cwd: cwdNorm.value, timeoutSec: execOpts.timeout });
+  }
+  return ok({ cwd: cwdNorm.value, timeoutSec: Math.max(1, Math.round(readTimeoutMs(defaultTimeoutMs) / 1_000)) });
 }
 
 function normalizePosixRoot(root: string, local: boolean): string {
@@ -129,30 +175,20 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
   let currentCwd = initialEnvCwd(options.cwd, options.teamScope);
 
   const toReal = (relPath: string): string => (relPath === "." ? realRoot : `${realRoot}/${relPath}`);
-  const initialRelPath = currentCwd === WORKSPACE_ROOT ? "." : currentCwd.slice(WORKSPACE_ROOT.length + 1);
-
   const toVirtual = (realPath: string): string | undefined => {
     const clean = realPath.length > 1 ? realPath.replace(/\/+$/, "") : realPath;
     if (clean === realRoot) return WORKSPACE_ROOT;
-    if (clean.startsWith(`${realRoot}/`)) {
-      return `${WORKSPACE_ROOT}/${clean.slice(realRoot.length + 1)}`;
-    }
-    return undefined;
+    return clean.startsWith(`${realRoot}/`) ? `${WORKSPACE_ROOT}/${clean.slice(realRoot.length + 1)}` : undefined;
   };
-
   const mapInfo = (info: FileInfo): FileInfo => {
     const v = toVirtual(info.path) ?? `${WORKSPACE_ROOT}/${info.name}`;
-    return {
-      ...info,
-      name: posix.basename(v),
-      path: v,
-    };
+    return { ...info, name: posix.basename(v), path: v };
   };
 
   const remote = new RemoteExecutionEnv({
     connection: options.connection,
     id: `pi-env:${options.sessionId}`,
-    cwd: toReal(initialRelPath),
+    cwd: toReal(relFromVirtual(currentCwd)),
     ...(options.shellEnv ? { shellEnv: { ...options.shellEnv } } : {}),
   });
 
@@ -160,13 +196,34 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
     const canon = await remote.canonicalPath(realPath, context);
     if (!canon.ok) return canon;
     const mapped = toVirtual(canon.value);
-    if (!mapped) {
-      return err(new FileError("permission_denied", "Symlink target escapes workspace", virtualPath));
-    }
-    return ok(mapped);
+    return mapped ? ok(mapped) : err(new FileError("permission_denied", "Symlink target escapes workspace", virtualPath));
   };
 
-  const env: ExecutionEnv = {
+  const withReal = async <T>(
+    rawPath: string,
+    fn: (real: string, norm: NormalizedWorkspaceTarget) => Promise<Result<T, FileError>>,
+  ): Promise<Result<T, FileError>> => {
+    const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
+    return norm.ok ? fn(toReal(norm.value.relPath), norm.value) : norm;
+  };
+
+  const withChecked = <T>(
+    rawPath: string,
+    context: Context,
+    fn: (real: string, norm: NormalizedWorkspaceTarget) => Promise<Result<T, FileError>>,
+  ): Promise<Result<T, FileError>> =>
+    withReal(rawPath, async (real, norm) => {
+      const checked = await checkCanonicalInside(real, norm.virtualPath, context);
+      return checked.ok ? fn(real, norm) : checked;
+    });
+
+  const ensureTmpRoot = async (context: Context): Promise<Result<string, FileError>> => {
+    const tmpRoot = toReal(".pol-tmp");
+    const mkRes = await remote.createDir(tmpRoot, { recursive: true }, context);
+    return mkRes.ok ? ok(tmpRoot) : mkRes;
+  };
+
+  return {
     id: `pi-env:${options.sessionId}`,
     get cwd() {
       return currentCwd;
@@ -186,233 +243,124 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
     },
 
     async joinPath(parts: string[], context: Context): Promise<Result<string, FileError>> {
-      if (context.abortSignal?.aborted) return err(new FileError("aborted", "Operation aborted"));
-      if (parts.length === 0) return ok(currentCwd);
-      const joined = parts[0]?.startsWith("/") ? posix.join(...parts) : posix.resolve(currentCwd, posix.join(...parts));
-      const norm = normalizeWorkspacePath(currentCwd, joined, options.teamScope);
-      return norm.ok ? ok(norm.value.virtualPath) : err(new FileError("permission_denied", `Joined path escapes ${WORKSPACE_ROOT}`));
+      return joinWorkspaceParts(currentCwd, parts, options.teamScope, context);
     },
 
-    async readTextFile(rawPath: string, context: Context): Promise<Result<string, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      const real = toReal(norm.value.relPath);
-      const checked = await checkCanonicalInside(real, norm.value.virtualPath, context);
-      if (!checked.ok) return checked;
-      return remote.readTextFile(real, context);
-    },
+    readTextFile: (rawPath, context) => withChecked(rawPath, context, (real) => remote.readTextFile(real, context)),
+    readBinaryFile: (rawPath, context) => withChecked(rawPath, context, (real) => remote.readBinaryFile(real, context)),
+    openTextLineReader: (rawPath, context) => withChecked(rawPath, context, (real) => remote.openTextLineReader(real, context)),
+    readTextLines: (rawPath, lineOpts, context) => withChecked(rawPath, context, (real) => remote.readTextLines(real, lineOpts, context)),
 
-    async readBinaryFile(rawPath: string, context: Context): Promise<Result<Uint8Array, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      const real = toReal(norm.value.relPath);
-      const checked = await checkCanonicalInside(real, norm.value.virtualPath, context);
-      if (!checked.ok) return checked;
-      return remote.readBinaryFile(real, context);
-    },
+    openBinaryReader: (rawPath, readerOpts, context) =>
+      withReal(rawPath, async (real, norm) => {
+        if (!readerOpts?.noFollow) {
+          const checked = await checkCanonicalInside(real, norm.virtualPath, context);
+          if (!checked.ok) return checked;
+        }
+        const opened = await remote.openBinaryReader(real, readerOpts, context);
+        if (!opened.ok) return opened;
+        const reader = opened.value;
+        return ok({
+          async info(ctx: Context) {
+            const infoRes = await reader.info(ctx);
+            return infoRes.ok ? ok(mapInfo(infoRes.value)) : infoRes;
+          },
+          read: (offset, length, ctx) => reader.read(offset, length, ctx),
+          scanLines: (scanOpts, ctx) => reader.scanLines(scanOpts, ctx),
+          close: (ctx) => reader.close(ctx),
+        });
+      }),
 
-    async openBinaryReader(
-      rawPath: string,
-      readerOpts: { noFollow?: boolean } | undefined,
-      context: Context,
-    ): Promise<Result<BinaryReader, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      const real = toReal(norm.value.relPath);
-      if (!readerOpts?.noFollow) {
-        const checked = await checkCanonicalInside(real, norm.value.virtualPath, context);
-        if (!checked.ok) return checked;
-      }
-      const opened = await remote.openBinaryReader(real, readerOpts, context);
-      if (!opened.ok) return opened;
-      const reader = opened.value;
-      return ok({
-        async info(ctx: Context) {
-          const infoRes = await reader.info(ctx);
-          return infoRes.ok ? ok(mapInfo(infoRes.value)) : infoRes;
-        },
-        read: (offset, length, ctx) => reader.read(offset, length, ctx),
-        scanLines: (scanOpts, ctx) => reader.scanLines(scanOpts, ctx),
-        close: (ctx) => reader.close(ctx),
-      });
-    },
+    writeFile: (rawPath, content, context) =>
+      withReal(rawPath, async (real, norm) => {
+        if (norm.relPath === ".") {
+          return err(new FileError("is_directory", "Cannot overwrite workspace root directory", norm.virtualPath));
+        }
+        const parentNorm = normalizeWorkspacePath(currentCwd, posix.dirname(norm.virtualPath), options.teamScope);
+        if (!parentNorm.ok) return parentNorm;
+        const parentReal = toReal(parentNorm.value.relPath);
+        const mkRes = await remote.createDir(parentReal, { recursive: true }, context);
+        if (!mkRes.ok) return mkRes;
+        const parentCheck = await checkCanonicalInside(parentReal, parentNorm.value.virtualPath, context);
+        if (!parentCheck.ok) return parentCheck;
+        return remote.writeFile(real, content, context);
+      }),
 
-    async openTextLineReader(rawPath: string, context: Context): Promise<Result<TextLineReader, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      const real = toReal(norm.value.relPath);
-      const checked = await checkCanonicalInside(real, norm.value.virtualPath, context);
-      if (!checked.ok) return checked;
-      return remote.openTextLineReader(real, context);
-    },
+    appendFile: (rawPath, content, context) =>
+      withReal(rawPath, async (real, norm) => {
+        if (norm.relPath === ".") {
+          return err(new FileError("is_directory", "Cannot append to workspace root directory", norm.virtualPath));
+        }
+        const mkRes = await remote.createDir(toReal(posix.dirname(norm.relPath)), { recursive: true }, context);
+        return mkRes.ok ? remote.appendFile(real, content, context) : mkRes;
+      }),
 
-    async readTextLines(
-      rawPath: string,
-      lineOpts: { maxLines?: number } | undefined,
-      context: Context,
-    ): Promise<Result<string[], FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      const real = toReal(norm.value.relPath);
-      const checked = await checkCanonicalInside(real, norm.value.virtualPath, context);
-      if (!checked.ok) return checked;
-      return remote.readTextLines(real, lineOpts, context);
-    },
+    truncateFile: (rawPath, size, context) => withReal(rawPath, (real) => remote.truncateFile(real, size, context)),
+    flushFile: (rawPath, context) => withReal(rawPath, (real) => remote.flushFile(real, context)),
+    flushDir: (rawPath, context) => withReal(rawPath, (real) => remote.flushDir(real, context)),
 
-    async writeFile(rawPath: string, content: string | Uint8Array, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      if (norm.value.relPath === ".") {
-        return err(new FileError("is_directory", "Cannot overwrite workspace root directory", norm.value.virtualPath));
-      }
-      const real = toReal(norm.value.relPath);
-      const parentVirtual = posix.dirname(norm.value.virtualPath);
-      const parentNorm = normalizeWorkspacePath(currentCwd, parentVirtual, options.teamScope);
-      if (!parentNorm.ok) return parentNorm;
-      const parentReal = toReal(parentNorm.value.relPath);
-      const mkRes = await remote.createDir(parentReal, { recursive: true }, context);
-      if (!mkRes.ok) return mkRes;
-      const parentCheck = await checkCanonicalInside(parentReal, parentNorm.value.virtualPath, context);
-      if (!parentCheck.ok) return parentCheck;
-      return remote.writeFile(real, content, context);
-    },
+    renameFile: (sourcePath, destinationPath, context) =>
+      withReal(sourcePath, (srcReal) =>
+        withReal(destinationPath, async (dstReal, dstNorm) => {
+          const mkRes = await remote.createDir(toReal(posix.dirname(dstNorm.relPath)), { recursive: true }, context);
+          return mkRes.ok ? remote.renameFile(srcReal, dstReal, context) : mkRes;
+        }),
+      ),
 
-    async appendFile(rawPath: string, content: string | Uint8Array, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      if (norm.value.relPath === ".") {
-        return err(new FileError("is_directory", "Cannot append to workspace root directory", norm.value.virtualPath));
-      }
-      const real = toReal(norm.value.relPath);
-      const parentReal = toReal(posix.dirname(norm.value.relPath));
-      const mkRes = await remote.createDir(parentReal, { recursive: true }, context);
-      if (!mkRes.ok) return mkRes;
-      return remote.appendFile(real, content, context);
-    },
+    fileInfo: (rawPath, context) =>
+      withReal(rawPath, async (real) => {
+        const res = await remote.fileInfo(real, context);
+        return res.ok ? ok(mapInfo(res.value)) : res;
+      }),
 
-    async truncateFile(rawPath: string, size: number, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      return remote.truncateFile(toReal(norm.value.relPath), size, context);
-    },
+    listDir: (rawPath, context) =>
+      withReal(rawPath, async (real) => {
+        const res = await remote.listDir(real, context);
+        return res.ok ? ok(res.value.map(mapInfo)) : res;
+      }),
 
-    async flushFile(rawPath: string, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      return remote.flushFile(toReal(norm.value.relPath), context);
-    },
+    listFiles: (rawPath, listOpts, context) => withReal(rawPath, (real) => remote.listFiles(real, listOpts, context)),
+    openFileSearch: (rawPath, searchOpts, context) => withReal(rawPath, (real) => remote.openFileSearch(real, searchOpts, context)),
 
-    async flushDir(rawPath: string, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      return remote.flushDir(toReal(norm.value.relPath), context);
-    },
+    openDirReader: (rawPath, context) =>
+      withReal(rawPath, async (real) => {
+        const opened = await remote.openDirReader(real, context);
+        if (!opened.ok) return opened;
+        const reader = opened.value;
+        return ok({
+          async next(maxEntries: number, ctx: Context) {
+            const step = await reader.next(maxEntries, ctx);
+            return step.ok ? ok({ entries: step.value.entries.map(mapInfo), done: step.value.done }) : step;
+          },
+          close: (ctx) => reader.close(ctx),
+        });
+      }),
 
-    async renameFile(sourcePath: string, destinationPath: string, context: Context): Promise<Result<void, FileError>> {
-      const src = normalizeWorkspacePath(currentCwd, sourcePath, options.teamScope);
-      if (!src.ok) return src;
-      const dst = normalizeWorkspacePath(currentCwd, destinationPath, options.teamScope);
-      if (!dst.ok) return dst;
-      const dstParent = toReal(posix.dirname(dst.value.relPath));
-      const mkRes = await remote.createDir(dstParent, { recursive: true }, context);
-      if (!mkRes.ok) return mkRes;
-      return remote.renameFile(toReal(src.value.relPath), toReal(dst.value.relPath), context);
-    },
+    canonicalPath: (rawPath, context) => withReal(rawPath, (real, norm) => checkCanonicalInside(real, norm.virtualPath, context)),
+    exists: (rawPath, context) => withReal(rawPath, (real) => remote.exists(real, context)),
+    createDir: (rawPath, dirOpts, context) => withReal(rawPath, (real) => remote.createDir(real, dirOpts, context)),
 
-    async fileInfo(rawPath: string, context: Context): Promise<Result<FileInfo, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      const res = await remote.fileInfo(toReal(norm.value.relPath), context);
-      return res.ok ? ok(mapInfo(res.value)) : res;
-    },
-
-    async listDir(rawPath: string, context: Context): Promise<Result<FileInfo[], FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      const res = await remote.listDir(toReal(norm.value.relPath), context);
-      return res.ok ? ok(res.value.map(mapInfo)) : res;
-    },
-
-    async listFiles(rawPath: string, listOpts: ListFilesOptions | undefined, context: Context): Promise<Result<FileListing, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      return remote.listFiles(toReal(norm.value.relPath), listOpts, context);
-    },
-
-    async openFileSearch(
-      rawPath: string,
-      searchOpts: FileSearchOptions | undefined,
-      context: Context,
-    ): Promise<Result<FileSearch, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      return remote.openFileSearch(toReal(norm.value.relPath), searchOpts, context);
-    },
-
-    async openDirReader(rawPath: string, context: Context): Promise<Result<DirReader, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      const opened = await remote.openDirReader(toReal(norm.value.relPath), context);
-      if (!opened.ok) return opened;
-      const reader = opened.value;
-      return ok({
-        async next(maxEntries: number, ctx: Context) {
-          const step = await reader.next(maxEntries, ctx);
-          return step.ok ? ok({ entries: step.value.entries.map(mapInfo), done: step.value.done }) : step;
-        },
-        close: (ctx) => reader.close(ctx),
-      });
-    },
-
-    async canonicalPath(rawPath: string, context: Context): Promise<Result<string, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      return checkCanonicalInside(toReal(norm.value.relPath), norm.value.virtualPath, context);
-    },
-
-    async exists(rawPath: string, context: Context): Promise<Result<boolean, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      return remote.exists(toReal(norm.value.relPath), context);
-    },
-
-    async createDir(rawPath: string, dirOpts: { recursive?: boolean } | undefined, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      return remote.createDir(toReal(norm.value.relPath), dirOpts, context);
-    },
-
-    async remove(
-      rawPath: string,
-      rmOpts: { recursive?: boolean; force?: boolean } | undefined,
-      context: Context,
-    ): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      if (norm.value.relPath === ".") {
-        return err(new FileError("permission_denied", "Cannot remove workspace root directory", norm.value.virtualPath));
-      }
-      return remote.remove(toReal(norm.value.relPath), rmOpts, context);
-    },
+    remove: (rawPath, rmOpts, context) =>
+      withReal(rawPath, async (real, norm) =>
+        norm.relPath === "."
+          ? err(new FileError("permission_denied", "Cannot remove workspace root directory", norm.virtualPath))
+          : remote.remove(real, rmOpts, context),
+      ),
 
     async createTempDir(prefix: string | undefined, context: Context): Promise<Result<string, FileError>> {
-      const tmpRoot = toReal(".pol-tmp");
-      const mkRes = await remote.createDir(tmpRoot, { recursive: true }, context);
-      if (!mkRes.ok) return mkRes;
-      const sub = `${tmpRoot}/${prefix ?? "tmp-"}${randomUUID().slice(0, 8)}`;
+      const tmpRoot = await ensureTmpRoot(context);
+      if (!tmpRoot.ok) return tmpRoot;
+      const sub = `${tmpRoot.value}/${prefix ?? "tmp-"}${randomUUID().slice(0, 8)}`;
       const created = await remote.createDir(sub, { recursive: false }, context);
-      if (!created.ok) return created;
-      return ok(toVirtual(sub) ?? `${WORKSPACE_ROOT}/.pol-tmp`);
+      return created.ok ? ok(toVirtual(sub) ?? `${WORKSPACE_ROOT}/.pol-tmp`) : created;
     },
 
     async createTempFile(fileOpts: { prefix?: string; suffix?: string } | undefined, context: Context): Promise<Result<string, FileError>> {
-      const tmpRoot = toReal(".pol-tmp");
-      const mkRes = await remote.createDir(tmpRoot, { recursive: true }, context);
-      if (!mkRes.ok) return mkRes;
-      const file = `${tmpRoot}/${fileOpts?.prefix ?? "tmp-"}${randomUUID().slice(0, 8)}${fileOpts?.suffix ?? ""}`;
+      const tmpRoot = await ensureTmpRoot(context);
+      if (!tmpRoot.ok) return tmpRoot;
+      const file = `${tmpRoot.value}/${fileOpts?.prefix ?? "tmp-"}${randomUUID().slice(0, 8)}${fileOpts?.suffix ?? ""}`;
       const wrote = await remote.writeFile(file, new Uint8Array(0), context);
-      if (!wrote.ok) return wrote;
-      return ok(toVirtual(file) ?? `${WORKSPACE_ROOT}/.pol-tmp`);
+      return wrote.ok ? ok(toVirtual(file) ?? `${WORKSPACE_ROOT}/.pol-tmp`) : wrote;
     },
 
     async watch(
@@ -445,46 +393,20 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
       execOpts: ShellExecOptions | undefined,
       context: Context,
     ): Promise<Result<ShellExecResult, ExecutionError>> {
-      if (context.abortSignal?.aborted) {
-        return err(new ExecutionError("aborted", "Command aborted"));
-      }
-      if (Array.isArray(command) && command.length === 0) {
-        return err(new ExecutionError("spawn_error", "Empty command array"));
-      }
-      const cwdNorm = execOpts?.cwd
-        ? normalizeWorkspacePath(currentCwd, execOpts.cwd, options.teamScope)
-        : ok({ virtualPath: currentCwd, relPath: currentCwd === WORKSPACE_ROOT ? "." : currentCwd.slice(WORKSPACE_ROOT.length + 1) });
-      if (!cwdNorm.ok) {
-        const cause = cwdNorm.error instanceof Error ? cwdNorm.error : new Error(String(cwdNorm.error));
-        return err(new ExecutionError("spawn_error", cause.message, cause));
-      }
-      let timeoutSec: number | undefined = execOpts?.timeout;
-      if (timeoutSec !== undefined) {
-        if (!Number.isFinite(timeoutSec) || timeoutSec <= 0) {
-          return err(new ExecutionError("timeout", "Invalid timeout: must be a positive number of seconds"));
-        }
-      } else {
-        timeoutSec = Math.max(1, Math.round(readTimeoutMs(options.defaultTimeoutMs) / 1_000));
-      }
+      const target = resolveExecTarget(currentCwd, command, execOpts, options.defaultTimeoutMs, options.teamScope, context);
+      if (!target.ok) return target;
       const rewrittenCmd =
         local && realRoot !== WORKSPACE_ROOT && typeof command === "string"
           ? command.replace(/\/workspace(?![A-Za-z0-9_-])/g, realRoot)
           : command;
       const res = await remote.exec(
         rewrittenCmd,
-        {
-          ...execOpts,
-          cwd: toReal(cwdNorm.value.relPath),
-          timeout: timeoutSec,
-        },
+        { ...execOpts, cwd: toReal(target.value.cwd.relPath), timeout: target.value.timeoutSec },
         context,
       );
       if (!res.ok) return res;
-      if (res.value.spillPath) {
-        const mappedSpill = toVirtual(res.value.spillPath);
-        if (mappedSpill) return ok({ ...res.value, spillPath: mappedSpill });
-      }
-      return res;
+      const mappedSpill = res.value.spillPath ? toVirtual(res.value.spillPath) : undefined;
+      return mappedSpill ? ok({ ...res.value, spillPath: mappedSpill }) : res;
     },
 
     async cleanup(context: Context): Promise<void> {
@@ -494,53 +416,6 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
       }
     },
   };
-
-  return env;
-}
-
-export function createLocalPiDaemonEnv(options: {
-  readonly sessionId: string;
-  readonly workspaceDir: string;
-  readonly defaultTimeoutMs?: number | (() => number);
-  readonly shellEnv?: Readonly<Record<string, string>>;
-  readonly closeConnectionOnCleanup?: boolean;
-}): { readonly env: ExecutionEnv; readonly connection: Connection } {
-  const connection = new Connection({ command: [localDaemon()] });
-  const env = createPiDaemonExecutionEnv({
-    connection,
-    sessionId: options.sessionId,
-    realWorkspaceRoot: options.workspaceDir,
-    local: true,
-    ...(options.defaultTimeoutMs !== undefined ? { defaultTimeoutMs: options.defaultTimeoutMs } : {}),
-    ...(options.shellEnv ? { shellEnv: options.shellEnv } : {}),
-    closeConnectionOnCleanup: options.closeConnectionOnCleanup ?? false,
-  });
-  return { env, connection };
-}
-
-export function createSshPiDaemonEnv(
-  sshOpts: SshConnectOptions,
-  options: {
-    readonly sessionId: string;
-    readonly defaultTimeoutMs?: number | (() => number);
-    readonly shellEnv?: Readonly<Record<string, string>>;
-    readonly closeConnectionOnCleanup?: boolean;
-  },
-): { readonly env: ExecutionEnv; readonly connection: Connection } {
-  const { connection } = sshConnection({
-    binary: "/usr/local/bin/pi-env",
-    ...sshOpts,
-  });
-  const env = createPiDaemonExecutionEnv({
-    connection,
-    sessionId: options.sessionId,
-    realWorkspaceRoot: WORKSPACE_ROOT,
-    local: false,
-    ...(options.defaultTimeoutMs !== undefined ? { defaultTimeoutMs: options.defaultTimeoutMs } : {}),
-    ...(options.shellEnv ? { shellEnv: options.shellEnv } : {}),
-    closeConnectionOnCleanup: options.closeConnectionOnCleanup ?? false,
-  });
-  return { env, connection };
 }
 
 function mapNodeFsCode(code: string | undefined): FileErrorCode {
@@ -563,10 +438,6 @@ function mapNodeFsCode(code: string | undefined): FileErrorCode {
   }
 }
 
-function shellQuote(arg: string): string {
-  return `'${arg.replace(/'/g, `'"'"'`)}'`;
-}
-
 interface RemoteFsReply<T> {
   readonly ok: boolean;
   readonly value?: T;
@@ -585,142 +456,69 @@ const rel = process.env.POL_REL || ".";
 const rel2 = process.env.POL_REL2 || ".";
 const arg = process.env.POL_ARG || "";
 
-function targetOf(r) {
+const fail = (code, msg) => { const e = new Error(msg); e.code = code; throw e; };
+const targetOf = (r) => {
   const full = r === "." ? ws : path.resolve(ws, r);
-  if (full !== ws && !full.startsWith(ws + path.sep)) {
-    const e = new Error("Path escapes workspace");
-    e.code = "EPERM";
-    throw e;
-  }
+  if (full !== ws && !full.startsWith(ws + path.sep)) fail("EPERM", "Path escapes workspace");
   return full;
-}
-
-function virtualOf(full) {
-  if (full === ws) return "/workspace";
-  const sub = path.relative(ws, full).split(path.sep).join("/");
-  return "/workspace/" + sub;
-}
-
-function kindOf(st) {
-  if (st.isFile()) return "file";
-  if (st.isDirectory()) return "directory";
-  if (st.isSymbolicLink()) return "symlink";
-  return null;
-}
-
-function infoOf(full, st) {
+};
+const virtualOf = (full) => (full === ws ? "/workspace" : "/workspace/" + path.relative(ws, full).split(path.sep).join("/"));
+const kindOf = (st) => (st.isFile() ? "file" : st.isDirectory() ? "directory" : st.isSymbolicLink() ? "symlink" : null);
+const infoOf = (full, st) => {
   const kind = kindOf(st);
-  if (!kind) {
-    const e = new Error("Unsupported file type");
-    e.code = "EINVAL";
-    throw e;
-  }
+  if (!kind) fail("EINVAL", "Unsupported file type");
   const v = virtualOf(full);
-  return {
-    name: path.posix.basename(v),
-    path: v,
-    kind,
-    size: Number(st.size),
-    mtimeMs: Number(st.mtimeMs),
-  };
-}
+  return { name: path.posix.basename(v), path: v, kind, size: Number(st.size), mtimeMs: Number(st.mtimeMs) };
+};
 
 try {
   const full = targetOf(rel);
-  let value;
-  if (op === "exists") {
-    value = fs.existsSync(full);
-  } else if (op === "info") {
-    const st = arg === "nofollow" ? fs.lstatSync(full) : fs.statSync(full);
-    value = infoOf(full, st);
-  } else if (op === "canonical") {
+  let value = null;
+  if (op === "exists") value = fs.existsSync(full);
+  else if (op === "info") value = infoOf(full, arg === "nofollow" ? fs.lstatSync(full) : fs.statSync(full));
+  else if (op === "canonical") {
     const real = fs.realpathSync(full);
-    if (real !== ws && !real.startsWith(ws + path.sep)) {
-      const e = new Error("Symlink target escapes workspace");
-      e.code = "EPERM";
-      throw e;
-    }
+    if (real !== ws && !real.startsWith(ws + path.sep)) fail("EPERM", "Symlink target escapes workspace");
     value = virtualOf(real);
   } else if (op === "read") {
     const st = arg === "nofollow" ? fs.lstatSync(full) : fs.statSync(full);
-    if (st.isDirectory()) {
-      const e = new Error("Is a directory");
-      e.code = "EISDIR";
-      throw e;
-    }
-    if (arg === "nofollow" && st.isSymbolicLink()) {
-      const e = new Error("Symbolic link not allowed");
-      e.code = "EINVAL";
-      throw e;
-    }
-    if (!st.isFile()) {
-      const e = new Error("Not a regular file");
-      e.code = "EINVAL";
-      throw e;
-    }
-    const bytes = fs.readFileSync(full);
-    value = {
-      info: infoOf(full, st),
-      base64: bytes.toString("base64"),
-    };
+    if (st.isDirectory()) fail("EISDIR", "Is a directory");
+    if (arg === "nofollow" && st.isSymbolicLink()) fail("EINVAL", "Symbolic link not allowed");
+    if (!st.isFile()) fail("EINVAL", "Not a regular file");
+    value = { info: infoOf(full, st), base64: fs.readFileSync(full).toString("base64") };
   } else if (op === "write") {
     fs.mkdirSync(path.dirname(full), { recursive: true });
     fs.writeFileSync(full, Buffer.from(arg, "base64"));
-    value = null;
   } else if (op === "append") {
     fs.mkdirSync(path.dirname(full), { recursive: true });
     fs.appendFileSync(full, Buffer.from(arg, "base64"));
-    value = null;
-  } else if (op === "truncate") {
-    fs.truncateSync(full, Number(arg));
-    value = null;
-  } else if (op === "rename") {
+  } else if (op === "truncate") fs.truncateSync(full, Number(arg));
+  else if (op === "rename") {
     const dst = targetOf(rel2);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     fs.renameSync(full, dst);
-    value = null;
   } else if (op === "listdir") {
-    const names = fs.readdirSync(full);
-    const entries = [];
-    for (const name of names) {
+    value = [];
+    for (const name of fs.readdirSync(full)) {
       const child = path.join(full, name);
-      let st;
-      try {
-        st = fs.lstatSync(child);
-      } catch {
-        continue;
-      }
-      const kind = kindOf(st);
-      if (!kind) continue;
-      entries.push({
-        name,
-        path: virtualOf(child),
-        kind,
-        size: Number(st.size),
-        mtimeMs: Number(st.mtimeMs),
-      });
+      const st = fs.lstatSync(child, { throwIfNoEntry: false });
+      const kind = st ? kindOf(st) : null;
+      if (st && kind) value.push({ name, path: virtualOf(child), kind, size: Number(st.size), mtimeMs: Number(st.mtimeMs) });
     }
-    value = entries;
-  } else if (op === "mkdir") {
-    fs.mkdirSync(full, { recursive: arg === "recursive" });
-    value = null;
-  } else if (op === "remove") {
+  } else if (op === "mkdir") fs.mkdirSync(full, { recursive: arg === "recursive" });
+  else if (op === "remove") {
     const flags = JSON.parse(arg || "{}");
     fs.rmSync(full, { recursive: Boolean(flags.recursive), force: Boolean(flags.force) });
-    value = null;
   } else if (op === "mkdtemp") {
     fs.mkdirSync(full, { recursive: true });
-    const created = fs.mkdtempSync(path.join(full, arg || "tmp-"));
-    value = virtualOf(created);
+    value = virtualOf(fs.mkdtempSync(path.join(full, arg || "tmp-")));
   } else if (op === "mktemp") {
     const opts = JSON.parse(arg || "{}");
     fs.mkdirSync(full, { recursive: true });
     const file = path.join(full, (opts.prefix || "tmp-") + Math.random().toString(36).slice(2, 10) + (opts.suffix || ""));
     fs.writeFileSync(file, new Uint8Array(), { flag: "wx" });
     value = virtualOf(file);
-  } else {
-    throw new Error("Unknown op: " + op);
-  }
+  } else throw new Error("Unknown op: " + op);
   process.stdout.write(JSON.stringify({ ok: true, value }));
 } catch (err) {
   process.stdout.write(JSON.stringify({
@@ -751,8 +549,10 @@ export function deferredExecutionEnv(
       env.cwd = cwd;
       return env;
     }));
-  const markMutated = () => {
+  const mutate = async <T>(fn: (env: ExecutionEnv) => Promise<T>): Promise<T> => {
+    const env = await open();
     options?.onMutate?.();
+    return fn(env);
   };
   return {
     id: `pol-sandbox:${sessionId}`,
@@ -773,67 +573,23 @@ export function deferredExecutionEnv(
     readTextLines: async (...args) => (await open()).readTextLines(...args),
     readBinaryFile: async (...args) => (await open()).readBinaryFile(...args),
     openBinaryReader: async (...args) => (await open()).openBinaryReader(...args),
-    writeFile: async (...args) => {
-      const env = await open();
-      markMutated();
-      return env.writeFile(...args);
-    },
-    appendFile: async (...args) => {
-      const env = await open();
-      markMutated();
-      return env.appendFile(...args);
-    },
-    truncateFile: async (...args) => {
-      const env = await open();
-      markMutated();
-      return env.truncateFile(...args);
-    },
-    flushFile: async (...args) => {
-      const env = await open();
-      markMutated();
-      return env.flushFile(...args);
-    },
-    flushDir: async (...args) => {
-      const env = await open();
-      markMutated();
-      return env.flushDir(...args);
-    },
-    renameFile: async (...args) => {
-      const env = await open();
-      markMutated();
-      return env.renameFile(...args);
-    },
+    writeFile: (...args) => mutate((env) => env.writeFile(...args)),
+    appendFile: (...args) => mutate((env) => env.appendFile(...args)),
+    truncateFile: (...args) => mutate((env) => env.truncateFile(...args)),
+    flushFile: (...args) => mutate((env) => env.flushFile(...args)),
+    flushDir: (...args) => mutate((env) => env.flushDir(...args)),
+    renameFile: (...args) => mutate((env) => env.renameFile(...args)),
     fileInfo: async (...args) => (await open()).fileInfo(...args),
     listDir: async (...args) => (await open()).listDir(...args),
     openDirReader: async (...args) => (await open()).openDirReader(...args),
     watch: async (...args) => (await open()).watch(...args),
     canonicalPath: async (...args) => (await open()).canonicalPath(...args),
     exists: async (...args) => (await open()).exists(...args),
-    createDir: async (...args) => {
-      const env = await open();
-      markMutated();
-      return env.createDir(...args);
-    },
-    remove: async (...args) => {
-      const env = await open();
-      markMutated();
-      return env.remove(...args);
-    },
-    createTempDir: async (...args) => {
-      const env = await open();
-      markMutated();
-      return env.createTempDir(...args);
-    },
-    createTempFile: async (...args) => {
-      const env = await open();
-      markMutated();
-      return env.createTempFile(...args);
-    },
-    exec: async (...args) => {
-      const env = await open();
-      markMutated();
-      return env.exec(...args);
-    },
+    createDir: (...args) => mutate((env) => env.createDir(...args)),
+    remove: (...args) => mutate((env) => env.remove(...args)),
+    createTempDir: (...args) => mutate((env) => env.createTempDir(...args)),
+    createTempFile: (...args) => mutate((env) => env.createTempFile(...args)),
+    exec: (...args) => mutate((env) => env.exec(...args)),
     async cleanup(context) {
       const env = await opened?.catch(() => undefined);
       await env?.cleanup(context);
@@ -865,6 +621,14 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
   const checkAbort = (context: Context, path?: string): Result<never, FileError> | undefined =>
     context.abortSignal?.aborted ? err(new FileError("aborted", "Operation aborted", path)) : undefined;
 
+  const withNorm = async <T>(
+    rawPath: string,
+    fn: (norm: NormalizedWorkspaceTarget) => Promise<Result<T, FileError>>,
+  ): Promise<Result<T, FileError>> => {
+    const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
+    return norm.ok ? fn(norm.value) : norm;
+  };
+
   const runFsOp = async <T>(
     op: string,
     relPath: string,
@@ -884,56 +648,35 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
         maxOutputBytes: Math.max(maxOutputBytes, 4 * 1024 * 1024),
         allowNet: allowNetOf(),
         ...(context.abortSignal ? { signal: context.abortSignal } : {}),
-        env: {
-          POL_WS: WORKSPACE_ROOT,
-          POL_OP: op,
-          POL_REL: relPath,
-          ...extraEnv,
-        },
+        env: { POL_WS: WORKSPACE_ROOT, POL_OP: op, POL_REL: relPath, ...extraEnv },
       });
-      if (context.abortSignal?.aborted) {
-        return err(new FileError("aborted", "Operation aborted", virtualPath));
-      }
-      if (execRes.timedOut) {
-        return err(new FileError("unknown", "Sandbox file operation timed out", virtualPath));
-      }
+      if (context.abortSignal?.aborted) return err(new FileError("aborted", "Operation aborted", virtualPath));
+      if (execRes.timedOut) return err(new FileError("unknown", "Sandbox file operation timed out", virtualPath));
       const rawOut = execRes.stdout.trim();
       if (!rawOut) {
         return err(new FileError("unknown", execRes.stderr.trim() || `Sandbox exited with code ${execRes.exitCode}`, virtualPath));
       }
       const parsed = JSON.parse(rawOut) as RemoteFsReply<T>;
-      if (!parsed.ok) {
-        return err(new FileError(mapNodeFsCode(parsed.code), parsed.message ?? "File operation failed", virtualPath));
-      }
-      return ok(parsed.value as T);
+      return parsed.ok
+        ? ok(parsed.value as T)
+        : err(new FileError(mapNodeFsCode(parsed.code), parsed.message ?? "File operation failed", virtualPath));
     } catch (cause) {
-      if (context.abortSignal?.aborted) {
-        return err(new FileError("aborted", "Operation aborted", virtualPath));
-      }
+      if (context.abortSignal?.aborted) return err(new FileError("aborted", "Operation aborted", virtualPath));
       return err(new FileError("unknown", cause instanceof Error ? cause.message : String(cause), virtualPath));
     }
   };
 
-  const readWholeFile = async (
-    rawPath: string,
-    noFollow: boolean,
-    context: Context,
-  ): Promise<Result<{ readonly info: FileInfo; readonly bytes: Uint8Array }, FileError>> => {
-    const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-    if (!norm.ok) return norm;
-    const reply = await runFsOp<{ readonly info: FileInfo; readonly base64: string }>(
-      "read",
-      norm.value.relPath,
-      norm.value.virtualPath,
-      context,
-      noFollow ? { POL_ARG: "nofollow" } : undefined,
-    );
-    if (!reply.ok) return reply;
-    return ok({
-      info: reply.value.info,
-      bytes: new Uint8Array(Buffer.from(reply.value.base64, "base64")),
+  const readWholeFile = (rawPath: string, noFollow: boolean, context: Context) =>
+    withNorm(rawPath, async (norm) => {
+      const reply = await runFsOp<{ readonly info: FileInfo; readonly base64: string }>(
+        "read",
+        norm.relPath,
+        norm.virtualPath,
+        context,
+        noFollow ? { POL_ARG: "nofollow" } : undefined,
+      );
+      return reply.ok ? ok({ info: reply.value.info, bytes: new Uint8Array(Buffer.from(reply.value.base64, "base64")) }) : reply;
     });
-  };
 
   const env: ExecutionEnv = {
     id: `pol-sandbox:${sessionId}`,
@@ -953,18 +696,12 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
     },
 
     async joinPath(parts: string[], context: Context): Promise<Result<string, FileError>> {
-      const aborted = checkAbort(context);
-      if (aborted) return aborted;
-      if (parts.length === 0) return ok(currentCwd);
-      const joined = parts[0]?.startsWith("/") ? posix.join(...parts) : posix.resolve(currentCwd, posix.join(...parts));
-      const norm = normalizeWorkspacePath(currentCwd, joined, options.teamScope);
-      return norm.ok ? ok(norm.value.virtualPath) : err(new FileError("permission_denied", `Joined path escapes ${WORKSPACE_ROOT}`));
+      return joinWorkspaceParts(currentCwd, parts, options.teamScope, context);
     },
 
     async readTextFile(rawPath: string, context: Context): Promise<Result<string, FileError>> {
       const read = await readWholeFile(rawPath, false, context);
-      if (!read.ok) return read;
-      return ok(new TextDecoder("utf-8").decode(read.value.bytes));
+      return read.ok ? ok(new TextDecoder("utf-8").decode(read.value.bytes)) : read;
     },
 
     async openTextLineReader(rawPath: string, context: Context): Promise<Result<TextLineReader, FileError>> {
@@ -1025,29 +762,24 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
     ): Promise<Result<BinaryReader, FileError>> {
       const loaded = await readWholeFile(rawPath, opts?.noFollow === true, context);
       if (!loaded.ok) return loaded;
-      const snapshotInfo = loaded.value.info;
-      const snapshotBytes = loaded.value.bytes;
+      const { info: snapshotInfo, bytes: snapshotBytes } = loaded.value;
       let closed = false;
+      const guardOpen = (ctx: Context) =>
+        checkAbort(ctx, rawPath) ?? (closed ? err(new FileError("invalid", "Reader is closed", rawPath)) : undefined);
       return ok({
         async info(ctx: Context) {
-          const aborted = checkAbort(ctx, rawPath);
-          if (aborted) return aborted;
-          if (closed) return err(new FileError("invalid", "Reader is closed", rawPath));
-          return ok(snapshotInfo);
+          return guardOpen(ctx) ?? ok(snapshotInfo);
         },
         async read(offset: number, length: number, ctx: Context) {
-          const aborted = checkAbort(ctx, rawPath);
-          if (aborted) return aborted;
-          if (closed) return err(new FileError("invalid", "Reader is closed", rawPath));
+          const blocked = guardOpen(ctx);
+          if (blocked) return blocked;
           if (offset < 0 || length < 0) return err(new FileError("invalid", "Negative read offset or length", rawPath));
           if (offset >= snapshotBytes.byteLength || length === 0) return ok(new Uint8Array(0));
-          const end = Math.min(snapshotBytes.byteLength, offset + length);
-          return ok(snapshotBytes.subarray(offset, end));
+          return ok(snapshotBytes.subarray(offset, Math.min(snapshotBytes.byteLength, offset + length)));
         },
         async scanLines(scanOpts: { startLine: number; endLine?: number }, ctx: Context) {
-          const aborted = checkAbort(ctx, rawPath);
-          if (aborted) return aborted;
-          if (closed) return err(new FileError("invalid", "Reader is closed", rawPath));
+          const blocked = guardOpen(ctx);
+          if (blocked) return blocked;
           const scanner = new LineScanner(scanOpts.startLine, scanOpts.endLine);
           scanner.push(snapshotBytes);
           return ok(scanner.finish());
@@ -1058,94 +790,75 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
       });
     },
 
-    async writeFile(rawPath: string, content: string | Uint8Array, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      if (norm.value.relPath === ".") {
-        return err(new FileError("is_directory", "Cannot overwrite workspace root directory", norm.value.virtualPath));
-      }
-      const aborted = checkAbort(context, norm.value.virtualPath);
-      if (aborted) return aborted;
-      const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
-      if (sandbox.stageFiles) {
-        try {
-          await sandbox.stageFiles(
-            sessionId,
-            [{ path: norm.value.relPath, bytes }],
-            readTimeoutMs(options.defaultTimeoutMs),
-            context.abortSignal,
-            allowNetOf(),
-          );
-          return ok(undefined);
-        } catch (cause) {
-          if (context.abortSignal?.aborted) {
-            return err(new FileError("aborted", "Operation aborted", norm.value.virtualPath));
-          }
-          return err(new FileError("unknown", cause instanceof Error ? cause.message : String(cause), norm.value.virtualPath));
+    writeFile: (rawPath, content, context) =>
+      withNorm(rawPath, async (norm) => {
+        if (norm.relPath === ".") {
+          return err(new FileError("is_directory", "Cannot overwrite workspace root directory", norm.virtualPath));
         }
-      }
-      const res = await runFsOp<null>("write", norm.value.relPath, norm.value.virtualPath, context, {
-        POL_ARG: Buffer.from(bytes).toString("base64"),
-      });
-      return res.ok ? ok(undefined) : res;
-    },
+        const aborted = checkAbort(context, norm.virtualPath);
+        if (aborted) return aborted;
+        const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
+        if (sandbox.stageFiles) {
+          try {
+            await sandbox.stageFiles(
+              sessionId,
+              [{ path: norm.relPath, bytes }],
+              readTimeoutMs(options.defaultTimeoutMs),
+              context.abortSignal,
+              allowNetOf(),
+            );
+            return ok(undefined);
+          } catch (cause) {
+            if (context.abortSignal?.aborted) return err(new FileError("aborted", "Operation aborted", norm.virtualPath));
+            return err(new FileError("unknown", cause instanceof Error ? cause.message : String(cause), norm.virtualPath));
+          }
+        }
+        const res = await runFsOp<null>("write", norm.relPath, norm.virtualPath, context, {
+          POL_ARG: Buffer.from(bytes).toString("base64"),
+        });
+        return res.ok ? ok(undefined) : res;
+      }),
 
-    async appendFile(rawPath: string, content: string | Uint8Array, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      if (norm.value.relPath === ".") {
-        return err(new FileError("is_directory", "Cannot append to workspace root directory", norm.value.virtualPath));
-      }
-      const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
-      const res = await runFsOp<null>("append", norm.value.relPath, norm.value.virtualPath, context, {
-        POL_ARG: Buffer.from(bytes).toString("base64"),
-      });
-      return res.ok ? ok(undefined) : res;
-    },
+    appendFile: (rawPath, content, context) =>
+      withNorm(rawPath, async (norm) => {
+        if (norm.relPath === ".") {
+          return err(new FileError("is_directory", "Cannot append to workspace root directory", norm.virtualPath));
+        }
+        const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
+        const res = await runFsOp<null>("append", norm.relPath, norm.virtualPath, context, {
+          POL_ARG: Buffer.from(bytes).toString("base64"),
+        });
+        return res.ok ? ok(undefined) : res;
+      }),
 
-    async truncateFile(rawPath: string, size: number, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      const res = await runFsOp<null>("truncate", norm.value.relPath, norm.value.virtualPath, context, {
-        POL_ARG: String(Math.max(0, Math.trunc(size))),
-      });
-      return res.ok ? ok(undefined) : res;
-    },
+    truncateFile: (rawPath, size, context) =>
+      withNorm(rawPath, async (norm) => {
+        const res = await runFsOp<null>("truncate", norm.relPath, norm.virtualPath, context, {
+          POL_ARG: String(Math.max(0, Math.trunc(size))),
+        });
+        return res.ok ? ok(undefined) : res;
+      }),
 
     async flushFile(_rawPath: string, context: Context): Promise<Result<void, FileError>> {
-      const aborted = checkAbort(context);
-      return aborted ?? ok(undefined);
+      return checkAbort(context) ?? ok(undefined);
     },
 
     async flushDir(rawPath: string, context: Context): Promise<Result<void, FileError>> {
       const aborted = checkAbort(context, rawPath);
       if (aborted) return aborted;
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      return norm.ok ? ok(undefined) : norm;
+      return withNorm(rawPath, async () => ok(undefined));
     },
 
-    async renameFile(sourcePath: string, destinationPath: string, context: Context): Promise<Result<void, FileError>> {
-      const src = normalizeWorkspacePath(currentCwd, sourcePath, options.teamScope);
-      if (!src.ok) return src;
-      const dst = normalizeWorkspacePath(currentCwd, destinationPath, options.teamScope);
-      if (!dst.ok) return dst;
-      const res = await runFsOp<null>("rename", src.value.relPath, src.value.virtualPath, context, {
-        POL_REL2: dst.value.relPath,
-      });
-      return res.ok ? ok(undefined) : res;
-    },
+    renameFile: (sourcePath, destinationPath, context) =>
+      withNorm(sourcePath, (src) =>
+        withNorm(destinationPath, async (dst) => {
+          const res = await runFsOp<null>("rename", src.relPath, src.virtualPath, context, { POL_REL2: dst.relPath });
+          return res.ok ? ok(undefined) : res;
+        }),
+      ),
 
-    async fileInfo(rawPath: string, context: Context): Promise<Result<FileInfo, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      return runFsOp<FileInfo>("info", norm.value.relPath, norm.value.virtualPath, context);
-    },
-
-    async listDir(rawPath: string, context: Context): Promise<Result<FileInfo[], FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      return runFsOp<FileInfo[]>("listdir", norm.value.relPath, norm.value.virtualPath, context);
-    },
+    fileInfo: (rawPath, context) => withNorm(rawPath, (norm) => runFsOp<FileInfo>("info", norm.relPath, norm.virtualPath, context)),
+    listDir: (rawPath, context) => withNorm(rawPath, (norm) => runFsOp<FileInfo[]>("listdir", norm.relPath, norm.virtualPath, context)),
 
     async openDirReader(rawPath: string, context: Context): Promise<Result<DirReader, FileError>> {
       const listRes = await env.listDir(rawPath, context);
@@ -1158,8 +871,7 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
           const aborted = checkAbort(ctx, rawPath);
           if (aborted) return aborted;
           if (closed) return err(new FileError("invalid", "Directory reader is closed", rawPath));
-          const step = Math.max(1, Math.trunc(maxEntries));
-          const entries = all.slice(cursor, cursor + step);
+          const entries = all.slice(cursor, cursor + Math.max(1, Math.trunc(maxEntries)));
           cursor += entries.length;
           return ok({ entries, done: cursor >= all.length });
         },
@@ -1174,107 +886,53 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
       _onChange: (change: FileChange) => void,
       context: Context,
     ): Promise<Result<FileWatcher, FileError>> {
-      const aborted = checkAbort(context);
-      if (aborted) return aborted;
-      return ok({
-        mode: "polling",
-        async stop() {
-          return;
-        },
-      });
+      return checkAbort(context) ?? ok({ mode: "polling", async stop() {} });
     },
 
-    async canonicalPath(rawPath: string, context: Context): Promise<Result<string, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      return runFsOp<string>("canonical", norm.value.relPath, norm.value.virtualPath, context);
-    },
+    canonicalPath: (rawPath, context) => withNorm(rawPath, (norm) => runFsOp<string>("canonical", norm.relPath, norm.virtualPath, context)),
+    exists: (rawPath, context) => withNorm(rawPath, (norm) => runFsOp<boolean>("exists", norm.relPath, norm.virtualPath, context)),
 
-    async exists(rawPath: string, context: Context): Promise<Result<boolean, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      return runFsOp<boolean>("exists", norm.value.relPath, norm.value.virtualPath, context);
-    },
+    createDir: (rawPath, opts, context) =>
+      withNorm(rawPath, async (norm) => {
+        const res = await runFsOp<null>("mkdir", norm.relPath, norm.virtualPath, context, {
+          POL_ARG: opts?.recursive ? "recursive" : "single",
+        });
+        return res.ok ? ok(undefined) : res;
+      }),
 
-    async createDir(rawPath: string, opts: { recursive?: boolean } | undefined, context: Context): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      const res = await runFsOp<null>("mkdir", norm.value.relPath, norm.value.virtualPath, context, {
-        POL_ARG: opts?.recursive ? "recursive" : "single",
-      });
-      return res.ok ? ok(undefined) : res;
-    },
+    remove: (rawPath, opts, context) =>
+      withNorm(rawPath, async (norm) => {
+        if (norm.relPath === ".") {
+          return err(new FileError("permission_denied", "Cannot remove workspace root directory", norm.virtualPath));
+        }
+        const res = await runFsOp<null>("remove", norm.relPath, norm.virtualPath, context, {
+          POL_ARG: JSON.stringify({ recursive: opts?.recursive === true, force: opts?.force === true }),
+        });
+        return res.ok ? ok(undefined) : res;
+      }),
 
-    async remove(
-      rawPath: string,
-      opts: { recursive?: boolean; force?: boolean } | undefined,
-      context: Context,
-    ): Promise<Result<void, FileError>> {
-      const norm = normalizeWorkspacePath(currentCwd, rawPath, options.teamScope);
-      if (!norm.ok) return norm;
-      if (norm.value.relPath === ".") {
-        return err(new FileError("permission_denied", "Cannot remove workspace root directory", norm.value.virtualPath));
-      }
-      const res = await runFsOp<null>("remove", norm.value.relPath, norm.value.virtualPath, context, {
-        POL_ARG: JSON.stringify({ recursive: opts?.recursive === true, force: opts?.force === true }),
-      });
-      return res.ok ? ok(undefined) : res;
-    },
+    createTempDir: (prefix, context) =>
+      runFsOp<string>("mkdtemp", ".pol-tmp", `${WORKSPACE_ROOT}/.pol-tmp`, context, { POL_ARG: prefix ?? "tmp-" }),
 
-    async createTempDir(prefix: string | undefined, context: Context): Promise<Result<string, FileError>> {
-      return runFsOp<string>("mkdtemp", ".pol-tmp", `${WORKSPACE_ROOT}/.pol-tmp`, context, {
-        POL_ARG: prefix ?? "tmp-",
-      });
-    },
-
-    async createTempFile(opts: { prefix?: string; suffix?: string } | undefined, context: Context): Promise<Result<string, FileError>> {
-      return runFsOp<string>("mktemp", ".pol-tmp", `${WORKSPACE_ROOT}/.pol-tmp`, context, {
+    createTempFile: (opts, context) =>
+      runFsOp<string>("mktemp", ".pol-tmp", `${WORKSPACE_ROOT}/.pol-tmp`, context, {
         POL_ARG: JSON.stringify({ prefix: opts?.prefix ?? "tmp-", suffix: opts?.suffix ?? "" }),
-      });
-    },
+      }),
 
     async exec(
       command: string | readonly string[],
       execOpts: ShellExecOptions | undefined,
       context: Context,
     ): Promise<Result<ShellExecResult, ExecutionError>> {
-      if (context.abortSignal?.aborted) {
-        return err(new ExecutionError("aborted", "Command aborted"));
-      }
-      if (Array.isArray(command) && command.length === 0) {
-        return err(new ExecutionError("spawn_error", "Empty command array"));
-      }
+      const target = resolveExecTarget(currentCwd, command, execOpts, options.defaultTimeoutMs, options.teamScope, context);
+      if (!target.ok) return target;
       const code = typeof command === "string" ? command : (command as readonly string[]).map(shellQuote).join(" ");
-      const cwdNorm: Result<{ readonly virtualPath: string; readonly relPath: string }, FileError> = execOpts?.cwd
-        ? normalizeWorkspacePath(currentCwd, execOpts.cwd, options.teamScope)
-        : ok({
-            virtualPath: currentCwd,
-            relPath: currentCwd === WORKSPACE_ROOT ? "." : currentCwd.slice(WORKSPACE_ROOT.length + 1),
-          });
-      if (!cwdNorm.ok) {
-        const cause = cwdNorm.error instanceof Error ? cwdNorm.error : new Error(String(cwdNorm.error));
-        return err(new ExecutionError("spawn_error", cause.message, cause));
-      }
-      let timeoutMs = readTimeoutMs(options.defaultTimeoutMs);
-      if (execOpts?.timeout !== undefined) {
-        if (!Number.isFinite(execOpts.timeout) || execOpts.timeout <= 0) {
-          return err(new ExecutionError("timeout", "Invalid timeout: must be a positive number of seconds"));
-        }
-        timeoutMs = Math.trunc(execOpts.timeout * 1_000);
-      }
+      const timeoutMs = Math.trunc(target.value.timeoutSec * 1_000);
       const cleanEnv: Record<string, string> = {};
-      if (options.shellEnv) {
-        for (const [k, v] of Object.entries(options.shellEnv)) {
-          if (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k) && typeof v === "string") {
-            cleanEnv[k] = v;
-          }
-        }
-      }
-      if (execOpts?.env) {
-        for (const [k, v] of Object.entries(execOpts.env)) {
-          if (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k) && typeof v === "string") {
-            cleanEnv[k] = v;
-          }
+      for (const src of [options.shellEnv, execOpts?.env]) {
+        if (!src) continue;
+        for (const [k, v] of Object.entries(src)) {
+          if (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k) && typeof v === "string") cleanEnv[k] = v;
         }
       }
       try {
@@ -1282,29 +940,25 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
           language: "sh",
           code,
           sessionId,
-          cwd: cwdNorm.value.virtualPath,
+          cwd: target.value.cwd.virtualPath,
           timeoutMs,
           maxOutputBytes,
           allowNet: allowNetOf(),
           ...(context.abortSignal ? { signal: context.abortSignal } : {}),
           ...(Object.keys(cleanEnv).length > 0 ? { env: cleanEnv } : {}),
         });
-        if (context.abortSignal?.aborted) {
-          return err(new ExecutionError("aborted", "Command aborted"));
-        }
+        if (context.abortSignal?.aborted) return err(new ExecutionError("aborted", "Command aborted"));
         const combined =
           res.stdout && res.stderr ? `${res.stdout}${res.stdout.endsWith("\n") ? "" : "\n"}${res.stderr}` : `${res.stdout}${res.stderr}`;
         let spillPath: string | undefined;
         if (execOpts?.spill && combined.length > 0) {
-          const byteLen = Buffer.byteLength(combined, "utf8");
           let lines = 1;
           for (let i = 0; i < combined.length; i++) {
             if (combined.charCodeAt(i) === 10) lines++;
           }
-          if (byteLen > execOpts.spill.afterBytes || lines > execOpts.spill.afterLines) {
+          if (Buffer.byteLength(combined, "utf8") > execOpts.spill.afterBytes || lines > execOpts.spill.afterLines) {
             const candidate = `${WORKSPACE_ROOT}/.pol-tmp/spill-${randomUUID()}.log`;
-            const wrote = await env.writeFile(candidate, combined, context);
-            if (wrote.ok) spillPath = candidate;
+            if ((await env.writeFile(candidate, combined, context)).ok) spillPath = candidate;
           }
         }
         if (res.stdout) execOpts?.onOutput?.(res.stdout, context, { stream: "stdout" });
@@ -1314,26 +968,17 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
           if (spillPath) timeoutErr.spillPath = spillPath;
           return err(timeoutErr);
         }
-        return ok({
-          exitCode: res.exitCode,
-          ...(spillPath ? { spillPath } : {}),
-        });
+        return ok({ exitCode: res.exitCode, ...(spillPath ? { spillPath } : {}) });
       } catch (cause) {
-        if (context.abortSignal?.aborted) {
-          return err(new ExecutionError("aborted", "Command aborted"));
-        }
+        if (context.abortSignal?.aborted) return err(new ExecutionError("aborted", "Command aborted"));
         return err(
           new ExecutionError("unknown", cause instanceof Error ? cause.message : String(cause), cause instanceof Error ? cause : undefined),
         );
       }
     },
 
-    async cleanup(): Promise<void> {
-      return;
-    },
+    async cleanup(): Promise<void> {},
   };
 
   return env;
 }
-
-export type { FileKind };
