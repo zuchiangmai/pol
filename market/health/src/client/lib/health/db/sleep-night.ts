@@ -1,18 +1,21 @@
-import { addDays } from "../score/sleep/clock.ts";
+import { BED_SLEEP_METRICS, bedSleepRows } from "../score/sleep/bed.ts";
+import { addDays, localDay } from "../score/sleep/clock.ts";
 import { asleepSpans, buildNights, type Night, pickNights, SLEEP_METRICS, type SleepRow, type Span } from "../score/sleep/night.ts";
 import { type Summary, summarize } from "../score/sleep/summary.ts";
+import { type BedResult, type BedSide, bedOwner, bedResults, bedSideOf, bedSources } from "./bed-night.ts";
 import type { Db } from "./engine.ts";
 import { getSettings, type SettingValue } from "./setting.ts";
 
-const SLEEP_VERSION = 1;
+const SLEEP_VERSION = 2;
 const DAY_MS = 86_400_000;
 const PAD_MS = 2 * DAY_MS;
 const TZ_PAD_MS = 14 * 3_600_000;
 
+const INPUTS: readonly string[] = [...SLEEP_METRICS, ...BED_SLEEP_METRICS];
+const BED_INPUT = new Set(BED_SLEEP_METRICS);
+
 const metricIds = (db: Db): number[] =>
-  db
-    .all<{ id: number }>(`SELECT id FROM metric WHERE code IN (${SLEEP_METRICS.map(() => "?").join(", ")})`, [...SLEEP_METRICS])
-    .map((r) => Number(r.id));
+  db.all<{ id: number }>(`SELECT id FROM metric WHERE code IN (${INPUTS.map(() => "?").join(", ")})`, [...INPUTS]).map((r) => Number(r.id));
 
 const hasSleepNight = (db: Db): boolean => db.all("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sleep_night'").length > 0;
 
@@ -28,7 +31,7 @@ function loadSleepRows(db: Db, from: number, to: number, sourceId?: number): Sle
   const ids = metricIds(db);
   if (!ids.length) return [];
   const bySource = sourceId === undefined ? "" : " AND o.source_id = ?";
-  return db
+  const rows = db
     .all<{ code: string; source_id: number; start_ms: number; end_ms: number | null; tz_min: number; value: number | string | null }>(
       `SELECT m.code, o.source_id, o.start_ms, o.end_ms, o.tz_min, o.value
          FROM v_observation o JOIN metric m ON m.id = o.metric_id
@@ -44,6 +47,26 @@ function loadSleepRows(db: Db, from: number, to: number, sourceId?: number): Sle
       tz: Number(r.tz_min),
       value: r.value,
     }));
+  return [...rows.filter((r) => !BED_INPUT.has(r.metric)), ...bedSleepRows(rows.filter((r) => BED_INPUT.has(r.metric)))];
+}
+
+interface Mine {
+  nights: Night[];
+  bed: BedResult[];
+  spare: ReadonlySet<number>;
+}
+
+function mine(db: Db, from: string, to: string): Mine {
+  const all = readNights(db, from, to);
+  const sources = bedSources(db);
+  if (!sources.size) return { nights: all, bed: [], spare: new Set() };
+  const results = bedResults(db, all, from, to);
+  const owns = bedOwner(db, all, results);
+  return {
+    nights: all.filter((n) => owns(sources.get(n.sourceId) ?? "", n.day)),
+    bed: results.filter((r) => owns(r.externalId, r.day)),
+    spare: new Set(sources.keys()),
+  };
 }
 
 const dayMs = (day: string): number => Date.parse(`${day}T00:00:00Z`);
@@ -155,10 +178,12 @@ const intOr = (v: SettingValue, d: number | null): number | null => (typeof v ==
 export function sleepSummary(db: Db, today: string, age: number | null): Summary {
   const s = getSettings(db, ["sleep.workdays", "sleep.goal.min", "sleep.goal.max"]);
   const end = dayMs(addDays(today, 1)) + TZ_PAD_MS;
+  const own = mine(db, addDays(today, -SUMMARY_DAYS), today);
   const sriFrom = dayMs(addDays(today, -SRI_PAD_DAYS)) - TZ_PAD_MS;
   return summarize({
-    candidates: readNights(db, addDays(today, -SUMMARY_DAYS), today),
+    candidates: own.nights,
     preferred: null,
+    spare: own.spare,
     today,
     age,
     goal: { min: intOr(s["sleep.goal.min"] ?? null, null), max: intOr(s["sleep.goal.max"] ?? null, null) },
@@ -201,14 +226,117 @@ const NIGHT_CODES = [
   "x:sleep_quality",
 ] as const;
 
+const SAME: Record<string, readonly string[]> = { "x:daily_sleep_avg_hrv": ["x:daily_sleep_avg_hrv", "x:hrv_rmssd"] };
+
+interface Daily {
+  code: string;
+  day: string;
+  value: number;
+}
+
+function dailyOf(db: Db, from: string, to: string, bed: readonly BedResult[]): Daily[] {
+  const own = db
+    .all<{ code: string; day: string; sum: number | null; n: number }>(
+      `SELECT m.code, d.day, d.sum, d.n FROM v_daily d JOIN metric m ON m.id = d.metric_id JOIN source s ON s.id = d.source_id
+        WHERE s.connector <> 'room' AND m.code IN (${NIGHT_CODES.map(() => "?").join(", ")}) AND d.day BETWEEN ? AND ? ORDER BY d.day`,
+      [...NIGHT_CODES, from, to],
+    )
+    .filter((r) => r.sum !== null && Number(r.n) > 0)
+    .map((r) => ({ code: r.code, day: r.day, value: Number(r.sum) / Number(r.n) }));
+  const had = new Set(own.map((r) => `${r.code} ${r.day}`));
+  const added = new Map<string, Daily>();
+  for (const r of bed)
+    if (!(SAME[r.code] ?? [r.code]).some((code) => had.has(`${code} ${r.day}`)))
+      added.set(`${r.code} ${r.day}`, { code: r.code, day: r.day, value: r.value });
+  return [...own, ...added.values()].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+}
+
+const VITALS = new Set([
+  "x:daily_sleep_avg_hrv",
+  "x:hrv_rmssd",
+  "x:daily_sleep_respiratory_rate",
+  "x:daily_sleep_lowest_heart_rate",
+  "loinc:8867-4",
+]);
+
+export function nightVitals(db: Db, today: string): Daily[] {
+  const own = mine(db, addDays(today, -2), today);
+  const day = pickNights(own.nights, null, own.spare).at(-1)?.day;
+  return day
+    ? dailyOf(
+        db,
+        day,
+        day,
+        own.bed.filter((r) => r.day === day),
+      ).filter((r) => VITALS.has(r.code))
+    : [];
+}
+
+const NEWER_MS = 12 * 3_600_000;
+
+interface BedHeart {
+  start_ms: number;
+  tz_min: number;
+  value: number;
+  external_id: string;
+  source_name: string;
+  name: string;
+  unit: string;
+  agg: string;
+}
+
+export function latestBedHeart(db: Db, ownAt: number | null): BedHeart | null {
+  const rows = [...bedSources(db)].flatMap(([id, externalId]) =>
+    /\/bed(-left|-right)?$/.test(externalId)
+      ? db
+          .all<BedHeart>(
+            `SELECT o.start_ms, o.tz_min, o.value, s.external_id, s.name AS source_name, m.name, m.unit, m.agg
+               FROM v_observation o JOIN metric m ON m.id = o.metric_id JOIN source s ON s.id = o.source_id
+              WHERE m.code = 'loinc:8867-4' AND o.source_id = ? AND typeof(o.value) IN ('integer', 'real') ORDER BY o.start_ms DESC LIMIT 1`,
+            [id],
+          )
+          .map((r) => ({ ...r, start_ms: Number(r.start_ms), tz_min: Number(r.tz_min), value: Number(r.value) }))
+      : [],
+  );
+  if (!rows.length) return null;
+  const seen = rows.map((r) => ({ row: r, externalId: r.external_id, day: localDay(r.start_ms, r.tz_min) }));
+  const days = seen.map((x) => x.day).sort();
+  const owns = bedOwner(db, readNights(db, days[0] ?? "", days.at(-1) ?? ""), seen);
+  const best = seen.filter((x) => owns(x.externalId, x.day)).sort((a, b) => b.row.start_ms - a.row.start_ms)[0]?.row;
+  return best && (ownAt === null || best.start_ms - ownAt > NEWER_MS) ? best : null;
+}
+
+export interface BedNights {
+  side: BedSide | null;
+  nights: Night[];
+  daily: Daily[];
+}
+
+export function roomNights(db: Db, a: { room: string; from: number; to: number }): BedNights[] {
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const from = iso(a.from - TZ_PAD_MS);
+  const to = iso(a.to + TZ_PAD_MS);
+  const sources = bedSources(db);
+  const here = (sourceId: number) => sources.get(sourceId)?.split("/")[0] === a.room;
+  const nights = readNights(db, from, to).filter((n) => here(n.sourceId) && n.start >= a.from && n.end <= a.to);
+  const results = bedResults(db, nights, from, to).filter((r) => here(r.sourceId) && r.at >= a.from && r.at <= a.to);
+  return ([null, "left", "right"] as const)
+    .map((side) => ({
+      side,
+      nights: nights.filter((n) => bedSideOf(sources.get(n.sourceId) ?? "") === side),
+      daily: results.filter((r) => bedSideOf(r.externalId) === side).map(({ code, day, value }) => ({ code, day, value })),
+    }))
+    .filter((b) => b.nights.length || b.daily.length);
+}
+
 export interface SleepPage {
   summary: Summary;
   sources: SleepSource[];
   nights: Night[];
   before: Night[];
   settings: Record<string, SettingValue>;
-  daily: Array<{ code: string; day: string; value: number }>;
-  dailyBefore: Array<{ code: string; day: string; value: number }>;
+  daily: Daily[];
+  dailyBefore: Daily[];
 }
 
 export function sleepPage(db: Db, today: string, age: number | null, days: number): SleepPage {
@@ -217,21 +345,15 @@ export function sleepPage(db: Db, today: string, age: number | null, days: numbe
   const from = addDays(today, -(span - 1));
   const prevFrom = addDays(from, -span);
   const prevTo = addDays(from, -1);
-  const all = db
-    .all<{ code: string; day: string; sum: number | null; n: number }>(
-      `SELECT m.code, d.day, d.sum, d.n FROM v_daily d JOIN metric m ON m.id = d.metric_id JOIN source s ON s.id = d.source_id
-        WHERE s.connector <> 'room' AND m.code IN (${NIGHT_CODES.map(() => "?").join(", ")}) AND d.day BETWEEN ? AND ? ORDER BY d.day`,
-      [...NIGHT_CODES, prevFrom, today],
-    )
-    .filter((r) => r.sum !== null && Number(r.n) > 0)
-    .map((r) => ({ code: r.code, day: r.day, value: Number(r.sum) / Number(r.n) }));
+  const now = mine(db, from, today);
+  const prev = mine(db, prevFrom, prevTo);
   return {
     summary: sleepSummary(db, today, age),
     sources: sleepSources(db),
-    nights: pickNights(readNights(db, from, today), null),
-    before: pickNights(readNights(db, prevFrom, prevTo), null),
+    nights: pickNights(now.nights, null, now.spare),
+    before: pickNights(prev.nights, null, prev.spare),
     settings,
-    daily: all.filter((r) => r.day >= from),
-    dailyBefore: all.filter((r) => r.day < from),
+    daily: dailyOf(db, from, today, now.bed),
+    dailyBefore: dailyOf(db, prevFrom, prevTo, prev.bed),
   };
 }

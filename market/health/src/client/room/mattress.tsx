@@ -4,8 +4,10 @@ import { type ReactNode, useId, useState } from "react";
 import type { Deps } from "../deps.ts";
 import { Duration } from "../home.tsx";
 import type { RoomReading, RoomSeries } from "../lib/health/db/room.ts";
+import type { BedNights } from "../lib/health/db/sleep-night.ts";
 import { BED_LIVE, BED_NIGHT } from "../lib/health/metrics/bed.ts";
 import { metricName } from "../names.ts";
+import { BedSleep, useBedNights } from "./bed-sleep.tsx";
 import { num, summaryOf, unitOf } from "./room-chart.tsx";
 import { bucketsOf, quantize, type RoomSpan, type Side, sizeFor, Trend, useSeries } from "./room-self.tsx";
 
@@ -112,6 +114,7 @@ function Panel({
   readings,
   series,
   past,
+  bed,
 }: {
   deps: Deps;
   stay: RoomSpan;
@@ -120,6 +123,7 @@ function Panel({
   readings: RoomReading[];
   series: RoomSeries[] | null;
   past: boolean;
+  bed: BedNights | undefined;
 }) {
   const id = useId();
   const [picked, setPicked] = useState<string | null>(null);
@@ -141,7 +145,7 @@ function Panel({
   const bedMs = inBedMs(series, side);
   const partial = inBedGap(series, side);
   const chart = live.some((r) => r.code === picked) ? picked : null;
-  if (!live.length && !night.length && !bedMs) return null;
+  if (!live.length && !night.length && !bedMs && !bed) return null;
   return (
     <section className="h-matt" aria-labelledby={`${id}-h`}>
       <h3 id={`${id}-h`}>{title}</h3>
@@ -157,7 +161,7 @@ function Panel({
               pick={CHARTED.has(r.code) ? () => setPicked(chart === r.code ? null : r.code) : undefined}
             >
               {r.value === null ? (
-                <span className="h-air-none">{t("No reading from the mattress")}</span>
+                <span className="h-air-none">{t("No reading from Eight Sleep")}</span>
               ) : (
                 <Value code={r.code} value={r.value} />
               )}
@@ -167,7 +171,7 @@ function Panel({
             <Tile
               icon={<Hourglass />}
               name={past ? t("Time in bed, this stay") : t("Time in bed, last 24 hours")}
-              note={partial ? t("May be too short: the mattress disconnected for part of this time.") : undefined}
+              note={partial ? t("May be too short: Eight Sleep disconnected for part of this time.") : undefined}
             >
               <b className="h-air-v">
                 <Duration ms={bedMs} />
@@ -193,38 +197,49 @@ function Panel({
             ))}
           </ul>
           <p className="h-note">
-            {t("The mattress works these out from the whole night. They belong to whoever slept in the bed, and aren’t a diagnosis.")}
+            {t("Eight Sleep works these out from the whole night. They belong to whoever slept in the bed, and aren’t a diagnosis.")}
           </p>
         </>
       ) : null}
+      {bed ? <BedSleep bed={bed} /> : null}
     </section>
   );
 }
 
-type MattressProps = { deps: Deps; stay: RoomSpan; until?: number | null; readings: RoomReading[]; past?: boolean };
+type MattressProps = { deps: Deps; stay: RoomSpan; until?: number | null; readings: RoomReading[]; first?: Side[]; past?: boolean };
 
 export function Mattress(p: MattressProps) {
   return p.readings.some((r) => SHOWN.has(r.code) && r.at >= p.stay.from) ? <Panels {...p} /> : null;
 }
 
-function Panels({ deps, stay, until, readings, past = false }: MattressProps) {
+function Panels({ deps, stay, until, readings, first, past = false }: MattressProps) {
   const now = quantize(stay.to ?? Date.now());
   const end = until ? Math.min(now, quantize(until)) : now;
   const from = past ? stay.from : Math.max(stay.from, end - DAY_MS);
   const series = useSeries(deps, stay.room, from, end, sizeFor(end - from), readings);
+  const nights = useBedNights(deps, stay, readings);
+  const daysOn = (side: Side) => new Set(nights.find((b) => b.side === side)?.nights.map((n) => n.day));
+  const left = daysOn("left");
+  const unsure = first && first.length !== 1 && [...daysOn("right")].some((d) => left.has(d));
   const mine = readings.filter((r) => r.at >= stay.from && (stay.to === null || r.at <= stay.to));
   return (
     <>
+      {unsure ? (
+        <p className="h-help">
+          {t("Someone slept on each side of the bed. Set your side as Priority to see its data on your Dashboard and Sleep page.")}
+        </p>
+      ) : null}
       {([null, "left", "right"] as const).map((side) => (
         <Panel
           key={side ?? "bed"}
           deps={deps}
           stay={stay}
           side={side}
-          title={side === "left" ? t("Mattress, left side") : side === "right" ? t("Mattress, right side") : t("Mattress")}
+          title={side === "left" ? t("Eight Sleep, left side") : side === "right" ? t("Eight Sleep, right side") : "Eight Sleep"}
           readings={mine}
           series={series}
           past={past}
+          bed={nights.find((b) => b.side === side)}
         />
       ))}
     </>

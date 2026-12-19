@@ -1,4 +1,4 @@
-import { BED_CODES, BED_VITALS, holdOf, isNightly } from "../metrics/bed.ts";
+import { BED_CODES, BED_VITALS, holdOf, isNightly, SIDE_PRIORITY } from "../metrics/bed.ts";
 import { localDay } from "./daily.ts";
 import type { Db } from "./engine.ts";
 import { begin, finish, HealthDbError, type ObsRow, parseMeta, type RejectReason, sourceId, type WriteResult, write } from "./write.ts";
@@ -19,7 +19,6 @@ export interface RoomImport {
 }
 
 const ROOM_PRIORITY = 50;
-export const SIDE_PRIORITY = 150;
 const PARSER = "room-v1";
 const ROOM = /^[a-z0-9-]{1,64}$/;
 const STAY = /^[A-Za-z0-9_-]{22}$/;

@@ -21,6 +21,8 @@ export const BED_CODES: ReadonlySet<string> = new Set(["x:bed_temperature", ...B
 
 export const BED_VITALS: ReadonlySet<string> = new Set(["loinc:8867-4", "x:daily_sleep_avg_hrv", "x:daily_sleep_respiratory_rate"]);
 
+export const SIDE_PRIORITY = 150;
+
 const NIGHT: ReadonlySet<string> = new Set(BED_NIGHT);
 const SLOW: ReadonlySet<string> = new Set([
   "x:bed_occupied",

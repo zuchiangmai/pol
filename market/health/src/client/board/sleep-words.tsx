@@ -5,7 +5,8 @@ import { sourceName } from "../sources/sources.tsx";
 
 const t = domain("health");
 
-const sleepSourceName = (src: SleepSource): string => src.name || sourceName(src.connector);
+const sleepSourceName = (src: SleepSource): string =>
+  src.connector === "room" ? `Eight Sleep · ${src.name || src.externalId}` : src.name || sourceName(src.connector);
 
 function sourceLines(sources: readonly SleepSource[]): Array<{ name: string; last: string }> {
   const out = new Map<string, string>();
