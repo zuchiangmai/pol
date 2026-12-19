@@ -38,7 +38,6 @@ const FIRST_NIGHT_MS = 3 * HOUR;
 export const holdOf = (code: string): number => (SLOW.has(code) ? 16 * HOUR : code === "loinc:8867-4" ? HOUR / 2 : 2 * HOUR);
 
 export function guestsOwn(code: string, at: number, checkedIn: number, firstInBed: number | null): boolean {
-  if (!BED_CODES.has(code)) return true;
   if (at < checkedIn + CLOCK_SLACK_MS) return false;
   return !NIGHT.has(code) || (at >= checkedIn + FIRST_NIGHT_MS && firstInBed !== null && firstInBed < at);
 }

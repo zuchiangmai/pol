@@ -74,7 +74,15 @@ it("never lets the shared mattress's heart rate, HRV or breathing stand in for t
 
 it("leaves out what may belong to the guest before", () => {
   const MIN = 60_000;
-  for (const code of ["x:bed_occupied", "x:bed_sleep_stage", "x:bed_target_temperature", "x:bed_level", "loinc:8867-4"]) {
+  for (const code of [
+    "x:room_temperature",
+    "x:room_co2",
+    "x:bed_occupied",
+    "x:bed_sleep_stage",
+    "x:bed_target_temperature",
+    "x:bed_level",
+    "loinc:8867-4",
+  ]) {
     expect(guestsOwn(code, T0 - H, T0, null)).toBe(false);
     expect(guestsOwn(code, T0 + MIN, T0, null)).toBe(false);
     expect(guestsOwn(code, T0 + 2 * MIN, T0, null)).toBe(true);
@@ -83,5 +91,4 @@ it("leaves out what may belong to the guest before", () => {
   expect(guestsOwn("x:bed_sleep_quality_score", T0 + 4 * H, T0, null)).toBe(false);
   expect(guestsOwn("x:bed_sleep_quality_score", T0 + 4 * H, T0, T0 + 5 * H)).toBe(false);
   expect(guestsOwn("x:bed_sleep_quality_score", T0 + 9 * H, T0, T0 + H)).toBe(true);
-  expect(guestsOwn("x:room_temperature", T0 - H, T0, null)).toBe(true);
 });

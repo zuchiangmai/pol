@@ -112,7 +112,6 @@ const stayOf = (o: Partial<RoomStay> = {}): RoomStay => ({
   gap: null,
   gapShown: false,
   endShown: false,
-  pre: {},
   inBed: {},
   settle: null,
   finished: false,
@@ -186,8 +185,8 @@ test("scanning a room's code shows what the room records and checks in, then sho
   await click(button(box, "Check In"));
   expect(calls.filter((c) => c !== "sync")).toEqual(["in e1-east", "pull AAAAAAAAAAAAAAAAAAAAAQ"]);
   expect(button(box, "I’ve Left")).toBeTruthy();
-  expect(box.textContent).toContain("Left side");
-  expect(box.textContent).toContain("No reading from the sensor");
+  expect(box.textContent).toContain("No data yet. Readings show up here a few minutes after check-in.");
+  expect(box.querySelector(".h-air")).toBeNull();
 });
 
 test("a room someone else is checked in to says so, without saying who or until when", async () => {
@@ -317,6 +316,8 @@ test("a bed side can be put first from the stay details, and the More page leads
   await click(box.querySelector(".h-sroom .h-sroom-go"));
   const sides = document.body.querySelectorAll(".h-bed");
   expect(sides).toHaveLength(2);
+  expect(sides[0]?.textContent).toContain("Left side");
+  expect(sides[1]?.textContent).toContain("No reading from the sensor");
   await click(button(sides[1] ?? document.body, "Set as Priority"));
   expect(set).toMatchObject([{ room: "e1-east", side: "right", first: true }]);
 

@@ -7306,16 +7306,16 @@
       "s": "Before you check in"
     },
     {
-      "s": "One person at a time can be checked in to a room. Mattress data goes only to the account that is checked in."
-    },
-    {
       "s": "Your stay doesn’t end by itself. Tap “I’ve Left” when you leave, or data from whoever sleeps here next is recorded as yours."
     },
     {
-      "s": "If you ask the Health Assistant about your stay, mattress data can be sent to the AI service."
+      "s": "Sensor data from rooms isn’t encrypted for now and is kept on PhysiMind’s servers for 30 days. People who run the servers could see it."
     },
     {
-      "s": "Sensor data from rooms isn’t encrypted for now and is kept on PhysiMind’s servers for 30 days. People who run the servers could see it."
+      "s": "One person at a time can be checked in to a room. Data from the room’s sensors goes only to the account that is checked in."
+    },
+    {
+      "s": "If you ask the Health Assistant about your stay, data from the room can be sent to the AI service."
     }
   ],
   "hall": [

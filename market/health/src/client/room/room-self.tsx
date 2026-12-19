@@ -78,7 +78,8 @@ export function useRoom(deps: Deps, ready: boolean, changed: () => void, auto = 
   const reload = useCallback(async () => {
     const all = await deps.room.stays().catch((): RoomStay[] => []);
     const cur = lastStay(all);
-    const rs = cur && ready ? await deps.db.rpc.roomLatest({ room: cur.room }).catch((): RoomReading[] => []) : [];
+    const got = cur && ready ? await deps.db.rpc.roomLatest({ room: cur.room }).catch((): RoomReading[] => []) : [];
+    const rs = got.filter((r) => r.at >= (cur?.from ?? 0));
     const fs = cur && ready ? await deps.db.rpc.roomFirst({ room: cur.room }).catch((): Side[] => []) : [];
     if (!live.current) return;
     setStays(all);
@@ -780,13 +781,17 @@ export function RoomSelf({
           <section className="h-room-what h-room-how" aria-labelledby="h-room-know-h">
             <h3 id="h-room-know-h">{t("Before you check in")}</h3>
             <ul className="h-room-know">
-              <li>{t("One person at a time can be checked in to a room. Mattress data goes only to the account that is checked in.")}</li>
+              <li>
+                {t(
+                  "One person at a time can be checked in to a room. Data from the room’s sensors goes only to the account that is checked in.",
+                )}
+              </li>
               <li>
                 {t(
                   "Your stay doesn’t end by itself. Tap “I’ve Left” when you leave, or data from whoever sleeps here next is recorded as yours.",
                 )}
               </li>
-              <li>{t("If you ask the Health Assistant about your stay, mattress data can be sent to the AI service.")}</li>
+              <li>{t("If you ask the Health Assistant about your stay, data from the room can be sent to the AI service.")}</li>
             </ul>
           </section>
           <p className="h-room-priv">
