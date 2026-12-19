@@ -36,7 +36,7 @@ import {
 } from "@pol/svc-kit";
 import { bodyCid, Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
 import { displayBotWorkspacePath, resolveBotWorkspacePath, WorkspacePathError } from "rakazo-computer";
-import { personalMemoryTool, rememberTool } from "./chat-memory.ts";
+import { personalMemoryTool } from "./chat-memory.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
 import {
   decodeStoredTranscriptSegs,
@@ -62,7 +62,6 @@ import { classifyRecordScope } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import { createSandboxReads } from "./sandbox-mcp.ts";
-import { createScratchpadTool } from "./scratchpad.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
 
 export const CITY_PUBLISH_TOOLS: ReadonlySet<string> = new Set(["publish_city_notice", "publish_city_archive"]);
@@ -171,7 +170,6 @@ export interface ToolRunContext {
   readonly searchWeb?: SearchWebFn;
   readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly onRecall?: (input: Record<string, unknown>) => void;
-  readonly onMemoryMutated?: (scope: "bot" | "shared") => Promise<void> | void;
   readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
   readonly onArticle?: (
@@ -2480,8 +2478,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     ...createSandboxReads(opts),
     subagents,
     personalMemoryTool,
-    rememberTool,
-    createScratchpadTool(() => opts.store?.scratchpad, opts.now),
     routineSaveTool,
   ];
 

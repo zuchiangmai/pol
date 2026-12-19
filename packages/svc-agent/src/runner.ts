@@ -68,15 +68,8 @@ import { Cid, DRISL, decode, resolvePath, toHex } from "@pol/zu";
 import { EXECUTION_LEASE_MS, needsWorkspaceRestore, resolveBotWorkspaceCwd, teamBotWorkspaceDirectory } from "rakazo-computer";
 import { READ_TOOL_RESULT, ToolResultRecovery } from "rakazo-context";
 import { agentMemoryMaxBytes, buildAgentMemoryPrompt, type MemoryPromptDocument } from "rakazo-memory";
-import { archiveReading, BOT_SKILL_DIR, type BotSkill, buildBotMemoryFiles, SHARED_MEMORY_VM_PATH, stageBotMemory } from "./bot-skills.ts";
-import {
-  applyMemoryChange,
-  memoryDocumentKey,
-  prepareMemoryChange,
-  readChatMemories,
-  readChatMemoryArchive,
-  seedMemoryBaselineIfNeeded,
-} from "./chat-memory.ts";
+import { archiveReading, BOT_SKILL_DIR, type BotSkill, buildBotMemoryFiles, stageBotMemory } from "./bot-skills.ts";
+import { applyMemoryChange, prepareMemoryChange, readChatMemories } from "./chat-memory.ts";
 import {
   type CheckpointRecord,
   type CheckpointStore,
@@ -90,14 +83,7 @@ import { editorialInstructions, editorialSkills, illustratedWriting, writingSkil
 import { type GardenTurn, gardenHarnessAccess, markGardenRevisionIfSelected, snapshotGardenDoc } from "./garden-direction.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption } from "./interruption.ts";
 import { isSyntheticToolImageMessage } from "./memory-revisions.ts";
-import {
-  EMPTY_MEMORY_MARKDOWN,
-  EMPTY_SHARED_MEMORY_MARKDOWN,
-  isValidSkillSlug,
-  normalizeMemoryMarkdown,
-  normalizeSkillSlug,
-  renderBotSkillMarkdown,
-} from "./muse-memory.ts";
+import { EMPTY_MEMORY_MARKDOWN, isValidSkillSlug, normalizeSkillSlug, renderBotSkillMarkdown } from "./muse-memory.ts";
 import { deferredExecutionEnv, openSandboxExecutionEnv, type TeamWorkspaceScope, WORKSPACE_ROOT } from "./pi-env.ts";
 import {
   bridgePolToolsToDurable,
@@ -133,12 +119,10 @@ import {
 } from "./recap-sources.ts";
 import { personalArticle, siblingEdition, trackPath } from "./recap-tracks.ts";
 import { classifyRecordScope } from "./record-scope.ts";
-import { personalContext, reviewPrompt } from "./reflection.ts";
 import { buildSystemPrompt, canAccessJob, isPersonalBotOwner, parseAgentRole, requirePersonalBotOwner, resolveJobOwner } from "./roles.ts";
 import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
 import { MCP_READ_TOOLS } from "./sandbox-mcp.ts";
-import { formatScratchpadContext } from "./scratchpad.ts";
 import {
   type AgentComputerScope,
   type AgentEventRow,
@@ -171,7 +155,6 @@ import { writingBrief, writingDirections } from "./writing-skill.ts";
 export type { AgentChatAnswer, AgentChatOptions, AgentChatRequest, AgentCompleter } from "./pi-models.ts";
 
 const DEFAULT_SANDBOX_OP_TIMEOUT_MS = 120_000;
-const SCRATCHPAD_SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 const MAX_TOTAL_ATTACHMENT_BYTES = 32 * 1024 * 1024;
 const CAPACITY_BACKOFF_MS = [15_000, 30_000, 60_000, 120_000, 120_000] as const;
 const DEFERRED_CAPACITY_ERROR = "Waiting for a cloud computer. This task will start automatically.";
@@ -594,37 +577,20 @@ function normalizeToolWorkspaceRelPath(rawPath: unknown): string | undefined {
   return abs.slice(WORKSPACE_ROOT.length + 1);
 }
 
-const PRIVATE_MEMORY_TOOLS: ReadonlySet<string> = new Set(["personal_memory", "remember", "scratchpad"]);
-
 function isPrivateMemoryTool(name: string): boolean {
   const bare = name.startsWith("pol_") ? name.slice(4) : name;
-  return PRIVATE_MEMORY_TOOLS.has(bare);
+  return bare === "personal_memory";
 }
 
-function redactPrivateToolApprovalInput(toolName: string, argsObj: Record<string, unknown>): string {
-  const bare = toolName.startsWith("pol_") ? toolName.slice(4) : toolName;
-  const action = typeof argsObj.action === "string" ? argsObj.action : bare === "remember" ? "edit" : undefined;
-  const scope =
-    argsObj.scope !== undefined
-      ? argsObj.scope
-      : bare === "remember" && argsObj.shared !== undefined
-        ? argsObj.shared === true
-          ? "shared"
-          : "bot"
-        : undefined;
+function redactPrivateToolApprovalInput(argsObj: Record<string, unknown>): string {
+  const action = typeof argsObj.action === "string" ? argsObj.action : undefined;
   return JSON.stringify({
     ...(action !== undefined ? { action } : {}),
-    ...(scope !== undefined ? { scope } : {}),
   });
 }
 
-function redactPrivateToolResult(
-  toolName: string,
-  callArgsObj: Record<string, unknown> | undefined,
-  isError: boolean,
-): Record<string, unknown> {
-  const bare = toolName.startsWith("pol_") ? toolName.slice(4) : toolName;
-  const action = typeof callArgsObj?.action === "string" ? callArgsObj.action : bare === "remember" ? "edit" : undefined;
+function redactPrivateToolResult(callArgsObj: Record<string, unknown> | undefined, isError: boolean): Record<string, unknown> {
+  const action = typeof callArgsObj?.action === "string" ? callArgsObj.action : undefined;
   return {
     ok: !isError,
     ...(action !== undefined ? { action } : {}),
@@ -708,7 +674,6 @@ export class AgentRunner {
   private readonly maxToolOutputBytes?: number;
   private readonly now: () => number;
   private readonly customClock: boolean;
-  private lastScratchpadSweepAt = 0;
 
   private piStorage: PiStorage | undefined;
   private piRegistry: Registry | undefined;
@@ -784,52 +749,6 @@ export class AgentRunner {
       this.attachments.deleteJob(job);
     });
     this.store.recoverRunning(this.city, bootNow);
-    this.parkStaleScratchpad(bootNow);
-    this.lastScratchpadSweepAt = bootNow;
-    this.onDispose(
-      this.store.reflections.start({
-        city: this.city,
-        now: this.now,
-        allowed: (owner) =>
-          !this.disposed &&
-          readLive(this.limits.enabled) &&
-          this.isCoordinator(owner) &&
-          (this.isFn?.(owner, readLive(this.limits.who)) ?? true),
-        ready: (owner) => {
-          if (this.active.size || this.queue.length || !this.isReady()) return false;
-          try {
-            this.checkBudget(owner);
-            this.allowedProfile(owner, "assistant");
-            return true;
-          } catch {
-            return false;
-          }
-        },
-        complete: async (owner, bot, task, content, signal) => {
-          this.assertEnabled();
-          this.checkBudget(owner);
-          this.allowedProfile(owner, "assistant");
-          const billing = agentBilling({ meter: this.meter, ledger: this.ledger }, owner, "memory", task, "1", bot);
-          const answer = await this.invokeRawModel(
-            {
-              user: task,
-              slot: "assistant",
-              think: false,
-              maxTokens: Math.min(1600, readLive(this.limits.defaultStepTokens)),
-              signal,
-              messages: [
-                { role: "system", content: reviewPrompt },
-                { role: "user", content },
-              ],
-            },
-            billing,
-          );
-          if (answer.tokens > 0) this.meter.add(owner, answer.tokens, billing ? 0 : undefined);
-          if (answer.cut || answer.calls?.length) throw new Error("Incomplete review");
-          return answer.text;
-        },
-      }),
-    );
     const queuedOnDisk = this.store.listQueuedJobs(this.city);
     for (const q of queuedOnDisk) {
       const current = this.store.getJob(q.id);
@@ -900,7 +819,6 @@ export class AgentRunner {
           privateTurn(q.clientId) &&
           !q.queuedRoutine &&
           approver === q.owner;
-        const omitRedactedInput = toolName === "remember" || toolName === "scratchpad";
         return {
           jobId: q.id,
           payer: q.payer,
@@ -915,7 +833,7 @@ export class AgentRunner {
             toolName,
             decision: {
               allow,
-              ...(omitRedactedInput ? {} : { inputJson }),
+              inputJson,
               approver,
               approvalId: callId,
               ...(typeof reqData?.targetKey === "string" && reqData.targetKey !== "" ? { targetKey: reqData.targetKey } : {}),
@@ -958,10 +876,6 @@ export class AgentRunner {
       }
     }
     const now = this.now();
-    if (now - this.lastScratchpadSweepAt >= SCRATCHPAD_SWEEP_INTERVAL_MS) {
-      this.lastScratchpadSweepAt = now;
-      this.parkStaleScratchpad(now);
-    }
     for (const q of this.store.listQueuedJobs(this.city)) {
       if (q.state !== "queued" || q.retryAt <= 0 || q.retryAt > now) continue;
       if (this.active.has(q.id) || this.queue.some((item) => item.jobId === q.id)) continue;
@@ -975,10 +889,6 @@ export class AgentRunner {
         ...(primaryBg ? { bgTrigger: primaryBg } : {}),
       });
     }
-  }
-
-  parkStaleScratchpad(now = this.now()): number {
-    return this.store.scratchpad.parkForgottenOpenWork(now);
   }
 
   private resolveSlotContextWindow(slot: AiSlot): number | undefined {
@@ -1317,7 +1227,7 @@ export class AgentRunner {
       if (!computer && (needsComputer(tool.name) || (MCP_READ_TOOLS.has(tool.name) && !publicReads?.length))) continue;
       if (tool.requiresBot && !job.bot) continue;
       if (
-        (tool.name === "personal_memory" || tool.name === "remember" || tool.name === "scratchpad") &&
+        tool.name === "personal_memory" &&
         !this.canUseChatMemory(job) &&
         this.active.get(job.id)?.source.approvalWake?.toolName !== tool.name
       )
@@ -1480,21 +1390,6 @@ export class AgentRunner {
         if (!turn || !scope || !this.canUseChatMemory(job)) throw new SvcFailure("deny", "Use your own assistant.");
         scope.memoryQueries ??= new Map();
         scope.memoryQueries.set(callId, input);
-      },
-      onMemoryMutated: async () => {
-        const latest = this.store.getJob(job.id) ?? job;
-        if (!latest.bot) return;
-        const active = this.active.get(job.id);
-        const activeScope = this.scopeOf(active);
-        if (active && activeScope?.workspaceUsed) {
-          await this.stageJobMemoryOverlay(latest, active.controller.signal).catch(() => undefined);
-        }
-        await this.refreshSiblingBotWorkspaces(
-          latest.owner,
-          latest.bot,
-          job.id,
-          activeScope?.workspaceUsed ? this.resolveComputerContext(latest).sessionId : undefined,
-        );
       },
       onPlanUpdated: (steps) => {
         signal?.throwIfAborted();
@@ -1985,10 +1880,8 @@ export class AgentRunner {
             }
             const at = this.now();
             let effectiveResult: ToolExecutionResult = result;
-            const readOnlyMemory =
-              (call.name === "personal_memory" && (callArgsObj?.action === "recall" || callArgsObj?.action === "archive")) ||
-              (call.name === "remember" && callArgsObj?.action === "list_revisions");
-            let memorySynced = (call.name === "personal_memory" || call.name === "remember") && !readOnlyMemory && !result.isError;
+            const readOnlyMemory = call.name === "personal_memory" && callArgsObj?.action === "recall";
+            let memorySynced = call.name === "personal_memory" && !readOnlyMemory && !result.isError;
             const unavailable = result.diagnostics?.some((d) => d.code === "tool_unavailable") === true;
             const bot = currentJob.bot?.trim();
             const sandbox = this.getSandbox();
@@ -2003,17 +1896,11 @@ export class AgentRunner {
                   ? rawRelTarget.slice(subdirPrefix.length)
                   : rawRelTarget;
               const bashCmd = call.name === "bash" && typeof argsObj?.command === "string" ? argsObj.command : undefined;
-              const touchesMemory =
-                relTarget === "MEMORY.md" ||
-                relTarget === ".pol/MEMORY.md" ||
-                (bashCmd !== undefined && /(?:^|[^A-Z_])MEMORY\.md/.test(bashCmd));
-              const touchesSharedMemory =
-                comp.isTeam && (rawRelTarget === SHARED_MEMORY_VM_PATH || (bashCmd !== undefined && /SHARED_MEMORY\.md/.test(bashCmd)));
               const touchesSkills =
                 (relTarget !== undefined && (relTarget === BOT_SKILL_DIR || relTarget.startsWith(`${BOT_SKILL_DIR}/`))) ||
                 (bashCmd !== undefined && /bot-skills/.test(bashCmd));
 
-              if (touchesMemory || touchesSharedMemory || touchesSkills) {
+              if (touchesSkills) {
                 const restageSelf = async () => {
                   const latestJob = this.store.getJob(jobId) ?? currentJob;
                   await this.stageJobMemoryOverlay(latestJob, context.abortSignal);
@@ -2029,159 +1916,70 @@ export class AgentRunner {
                   });
                   let needsRestage = false;
 
-                  if (touchesMemory) {
-                    const prevDoc = this.store.getMemoryMarkdown(this.city, currentJob.owner, bot);
-                    const commitSandboxBotMemory = (nextDoc: string) => {
-                      if (prevDoc === nextDoc) return false;
-                      this.requireActiveBot(currentJob);
-                      this.store.transaction(() => {
-                        const docKey = memoryDocumentKey(this.city, currentJob.owner, "bot", bot);
-                        seedMemoryBaselineIfNeeded(this.store, docKey, prevDoc, EMPTY_MEMORY_MARKDOWN, at);
-                        this.store.memoryRevisions.commitDocument(docKey, {
-                          content: nextDoc,
-                          sourceJobId: jobId,
-                          now: at,
-                        });
-                        this.store.setMemoryMarkdown({
-                          city: this.city,
-                          owner: currentJob.owner,
-                          bot,
-                          markdown: nextDoc,
-                          now: at,
-                        });
-                      });
-                      return true;
-                    };
-                    if (relTarget === "MEMORY.md" || relTarget === ".pol/MEMORY.md") {
-                      const readRes = await env.readTextFile(`${comp.defaultCwd}/${relTarget}`, context);
-                      if (readRes.ok) {
-                        const nextDoc = normalizeMemoryMarkdown(readRes.value);
-                        if (commitSandboxBotMemory(nextDoc)) {
-                          memorySynced = true;
-                        }
-                        needsRestage = true;
-                      }
-                    } else {
-                      const rootRes = await env.readTextFile(`${comp.defaultCwd}/MEMORY.md`, context);
-                      const dotRes = await env.readTextFile(`${comp.defaultCwd}/.pol/MEMORY.md`, context);
-                      const rootDoc = rootRes.ok ? normalizeMemoryMarkdown(rootRes.value) : undefined;
-                      const dotDoc = dotRes.ok ? normalizeMemoryMarkdown(dotRes.value) : undefined;
-                      let nextDoc: string | undefined;
-                      if (dotDoc !== undefined && dotDoc !== prevDoc) nextDoc = dotDoc;
-                      else if (rootDoc !== undefined && rootDoc !== prevDoc) nextDoc = rootDoc;
-                      else if (rootDoc === undefined && dotDoc === undefined && prevDoc !== EMPTY_MEMORY_MARKDOWN) {
-                        nextDoc = EMPTY_MEMORY_MARKDOWN;
-                      }
-                      if (nextDoc !== undefined) {
-                        if (commitSandboxBotMemory(nextDoc)) {
-                          memorySynced = true;
-                          needsRestage = true;
-                        }
-                      } else if (rootDoc !== dotDoc) {
-                        needsRestage = true;
-                      }
-                    }
-                  }
-
-                  if (touchesSharedMemory) {
-                    const prevShared = this.store.getSharedMemoryMarkdown(this.city, currentJob.owner);
-                    const sharedRes = await env.readTextFile(`${WORKSPACE_ROOT}/${SHARED_MEMORY_VM_PATH}`, context);
-                    if (sharedRes.ok) {
-                      const nextShared = normalizeMemoryMarkdown(sharedRes.value, EMPTY_SHARED_MEMORY_MARKDOWN);
-                      if (prevShared !== nextShared) {
-                        this.requireActiveBot(currentJob);
-                        this.store.transaction(() => {
-                          const docKey = memoryDocumentKey(this.city, currentJob.owner, "shared", bot);
-                          seedMemoryBaselineIfNeeded(this.store, docKey, prevShared, EMPTY_SHARED_MEMORY_MARKDOWN, at);
-                          this.store.memoryRevisions.commitDocument(docKey, {
-                            content: nextShared,
-                            sourceJobId: jobId,
-                            now: at,
-                          });
-                          this.store.setMemoryMarkdown({
-                            scope: "shared",
-                            city: this.city,
-                            owner: currentJob.owner,
-                            bot,
-                            markdown: nextShared,
-                            now: at,
-                          });
-                        });
-                        memorySynced = true;
-                      }
-                      needsRestage = true;
-                    }
-                  }
-
-                  if (touchesSkills) {
-                    if (relTarget !== undefined && (relTarget === BOT_SKILL_DIR || relTarget.startsWith(`${BOT_SKILL_DIR}/`))) {
-                      const match = /^\.pol\/bot-skills\/([^/]+)\/SKILL\.md$/.exec(relTarget);
-                      if (!match || !isValidSkillSlug(match[1] ?? "")) {
-                        throw new Error(
-                          "Reusable bot skills must live at .pol/bot-skills/<slug>/SKILL.md using lowercase letters, digits, and single hyphens.",
-                        );
-                      }
-                    }
-                    const allowed = this.allowedPolToolsForJob(currentJob);
-                    const sharedBySlug = new Map<string, string>();
-                    for (const sharedSkill of this.sharedSkillsForJob(currentJob, allowed)) {
-                      const sharedSlug = normalizeSkillSlug(sharedSkill.name);
-                      sharedBySlug.set(sharedSlug, renderBotSkillMarkdown(sharedSlug, sharedSkill));
-                    }
-                    const existingCustom = this.store.listBotSkillFiles(this.city, currentJob.owner, bot);
-                    const existingCustomSlugs = new Set(existingCustom.map((item) => item.slug));
-                    const dirRes = await env.listDir(`${comp.defaultCwd}/${BOT_SKILL_DIR}`, context);
-                    const workspaceSkills: Array<{
-                      readonly slug: string;
-                      readonly content: string;
-                    }> = [];
-                    if (dirRes.ok) {
-                      const sortedEntries = [...dirRes.value].sort((a, b) => a.name.localeCompare(b.name));
-                      for (const entry of sortedEntries) {
-                        if (entry.kind !== "directory") continue;
-                        const slug = entry.name;
-                        const fileRes = await env.readTextFile(`${comp.defaultCwd}/${BOT_SKILL_DIR}/${slug}/SKILL.md`, context);
-                        if (!fileRes.ok) continue;
-                        if (!isValidSkillSlug(slug)) {
-                          throw new Error(
-                            `Invalid skill directory "${slug}": use lowercase letters, digits, and single hyphens (max 64 chars).`,
-                          );
-                        }
-                        const rawContent = fileRes.value.replace(/\r\n?/g, "\n");
-                        const sharedContent = sharedBySlug.get(slug);
-                        if (sharedContent !== undefined && !existingCustomSlugs.has(slug) && rawContent.trim() === sharedContent.trim()) {
-                          continue;
-                        }
-                        workspaceSkills.push({ slug, content: rawContent });
-                      }
-                    }
-                    const differsFromStored =
-                      relTarget !== undefined ||
-                      workspaceSkills.length !== existingCustom.length ||
-                      workspaceSkills.some(
-                        (item, idx) =>
-                          existingCustom[idx]?.slug !== item.slug || existingCustom[idx]?.content.trim() !== item.content.trim(),
+                  if (relTarget !== undefined && (relTarget === BOT_SKILL_DIR || relTarget.startsWith(`${BOT_SKILL_DIR}/`))) {
+                    const match = /^\.pol\/bot-skills\/([^/]+)\/SKILL\.md$/.exec(relTarget);
+                    if (!match || !isValidSkillSlug(match[1] ?? "")) {
+                      throw new Error(
+                        "Reusable bot skills must live at .pol/bot-skills/<slug>/SKILL.md using lowercase letters, digits, and single hyphens.",
                       );
-                    if (differsFromStored) {
-                      this.requireActiveBot(currentJob);
-                      const synced = this.store.syncWorkspaceBotSkills({
-                        city: this.city,
-                        owner: currentJob.owner,
-                        bot,
-                        files: workspaceSkills,
-                        now: at,
-                      });
-                      const persistedChange =
-                        synced.length !== existingCustom.length ||
-                        synced.some(
-                          (item, idx) => existingCustom[idx]?.slug !== item.slug || existingCustom[idx]?.content !== item.content,
+                    }
+                  }
+                  const allowed = this.allowedPolToolsForJob(currentJob);
+                  const sharedBySlug = new Map<string, string>();
+                  for (const sharedSkill of this.sharedSkillsForJob(currentJob, allowed)) {
+                    const sharedSlug = normalizeSkillSlug(sharedSkill.name);
+                    sharedBySlug.set(sharedSlug, renderBotSkillMarkdown(sharedSlug, sharedSkill));
+                  }
+                  const existingCustom = this.store.listBotSkillFiles(this.city, currentJob.owner, bot);
+                  const existingCustomSlugs = new Set(existingCustom.map((item) => item.slug));
+                  const dirRes = await env.listDir(`${comp.defaultCwd}/${BOT_SKILL_DIR}`, context);
+                  const workspaceSkills: Array<{
+                    readonly slug: string;
+                    readonly content: string;
+                  }> = [];
+                  if (dirRes.ok) {
+                    const sortedEntries = [...dirRes.value].sort((a, b) => a.name.localeCompare(b.name));
+                    for (const entry of sortedEntries) {
+                      if (entry.kind !== "directory") continue;
+                      const slug = entry.name;
+                      const fileRes = await env.readTextFile(`${comp.defaultCwd}/${BOT_SKILL_DIR}/${slug}/SKILL.md`, context);
+                      if (!fileRes.ok) continue;
+                      if (!isValidSkillSlug(slug)) {
+                        throw new Error(
+                          `Invalid skill directory "${slug}": use lowercase letters, digits, and single hyphens (max 64 chars).`,
                         );
-                      if (persistedChange) {
-                        memorySynced = true;
-                        needsRestage = true;
-                      } else if (relTarget !== undefined) {
-                        needsRestage = true;
                       }
+                      const rawContent = fileRes.value.replace(/\r\n?/g, "\n");
+                      const sharedContent = sharedBySlug.get(slug);
+                      if (sharedContent !== undefined && !existingCustomSlugs.has(slug) && rawContent.trim() === sharedContent.trim()) {
+                        continue;
+                      }
+                      workspaceSkills.push({ slug, content: rawContent });
+                    }
+                  }
+                  const differsFromStored =
+                    relTarget !== undefined ||
+                    workspaceSkills.length !== existingCustom.length ||
+                    workspaceSkills.some(
+                      (item, idx) => existingCustom[idx]?.slug !== item.slug || existingCustom[idx]?.content.trim() !== item.content.trim(),
+                    );
+                  if (differsFromStored) {
+                    this.requireActiveBot(currentJob);
+                    const synced = this.store.syncWorkspaceBotSkills({
+                      city: this.city,
+                      owner: currentJob.owner,
+                      bot,
+                      files: workspaceSkills,
+                      now: at,
+                    });
+                    const persistedChange =
+                      synced.length !== existingCustom.length ||
+                      synced.some((item, idx) => existingCustom[idx]?.slug !== item.slug || existingCustom[idx]?.content !== item.content);
+                    if (persistedChange) {
+                      memorySynced = true;
+                      needsRestage = true;
+                    } else if (relTarget !== undefined) {
+                      needsRestage = true;
                     }
                   }
 
@@ -2239,7 +2037,7 @@ export class AgentRunner {
               parsedPayload = effectiveResult.isError ? { error: rawResultText } : { output: rawResultText };
             }
             const eventResult = isPrivateMemoryTool(call.name)
-              ? redactPrivateToolResult(call.name, callArgsObj, Boolean(effectiveResult.isError))
+              ? redactPrivateToolResult(callArgsObj, Boolean(effectiveResult.isError))
               : parsedPayload;
             this.store.appendEvent(
               jobId,
@@ -2273,29 +2071,9 @@ export class AgentRunner {
             const argsObj = (asObject(call.arguments) ?? {}) as Record<string, unknown>;
             if (
               call.name === "personal_memory" &&
-              (!foreground ||
-                !job ||
-                this.store.recap(job.id) ||
-                ((argsObj.action === "recall" || argsObj.action === "archive") && !this.canUseChatMemory(job)))
+              (!foreground || !job || this.store.recap(job.id) || (argsObj.action === "recall" && !this.canUseChatMemory(job)))
             )
               return { block: "Memory is available in a personal chat only." };
-            const isApprovalWakeForTool = job ? this.active.get(job.id)?.source.approvalWake?.toolName === call.name : false;
-            if (
-              (call.name === "remember" || call.name === "scratchpad") &&
-              (!foreground || !job || this.store.recap(job.id) || (!this.canUseChatMemory(job) && !isApprovalWakeForTool))
-            )
-              return {
-                block:
-                  call.name === "scratchpad"
-                    ? "Scratchpad is available in a personal chat only."
-                    : "Memory is available in a personal chat only.",
-              };
-            const isReadOnlyRememberOrScratchpad =
-              (call.name === "remember" && argsObj.action === "list_revisions") ||
-              (call.name === "scratchpad" && argsObj.action === "list");
-            if (isApprovalWakeForTool && (call.name === "remember" || call.name === "scratchpad") && !isReadOnlyRememberOrScratchpad) {
-              return true;
-            }
             if (call.name === "ask_owner") {
               if (!foreground) return { block: "ask_owner is unavailable in background runs" };
               return true;
@@ -2496,7 +2274,7 @@ export class AgentRunner {
                 callId: approvalCallId,
                 ...(approvalCallId !== info.callId ? { signalCallId: info.callId } : {}),
                 tool: info.toolName,
-                input: isPrivateMemoryTool(info.toolName) ? redactPrivateToolApprovalInput(info.toolName, argsObj) : serializedInput,
+                input: isPrivateMemoryTool(info.toolName) ? redactPrivateToolApprovalInput(argsObj) : serializedInput,
                 ...(publishTargetKey !== undefined ? { targetKey: publishTargetKey, priorCid: publishPriorCid ?? null } : {}),
                 ...(question ? { question } : {}),
                 ...(draftObj !== undefined ? { draft: draftObj } : {}),
@@ -2842,20 +2620,11 @@ export class AgentRunner {
         !gardenDoc?.commission &&
         !this.store.hasBackgroundOrigin(job.id);
       if (allowPersonalMemory && job?.bot) {
-        await this.archiveEndedMemoriesForJob(job, activeTurn);
+        await this.pruneEndedMemoriesForJob(job, activeTurn);
       }
       const computeTurnSuffix = (): string => {
         if (!allowPersonalMemory || !job) return "";
-        const durableMemory = this.buildDurableMemoryPromptText(job);
-        const scratchpad = job.bot
-          ? formatScratchpadContext(this.store.scratchpad, { city: this.city, owner: job.owner, bot: job.bot })
-          : "";
-        const personal = personalContext(this.store, job, activeTurn?.source.prompt);
-        const parts: string[] = [];
-        if (durableMemory) parts.push(durableMemory);
-        if (scratchpad) parts.push(`\n\n${scratchpad}`);
-        if (personal) parts.push(personal);
-        return parts.join("");
+        return this.buildDurableMemoryPromptText(job);
       };
       const envelopedMessages =
         allowPersonalMemory && job
@@ -2889,10 +2658,7 @@ export class AgentRunner {
             if (index <= lastUser || message.role !== "tool" || !message.tool_call_id) return message;
             const query = queries.get(message.tool_call_id);
             if (!query) return message;
-            const content =
-              query.action === "archive"
-                ? JSON.stringify(readChatMemoryArchive(this.store, scope, query, this.now()))
-                : JSON.stringify(readChatMemories(this.store, scope, query, jobId, allowPersonalMemory));
+            const content = JSON.stringify(readChatMemories(this.store, scope, query, jobId));
             return { ...message, content };
           });
           return allowPersonalMemory ? resolved : scrubPrivateMemoryWireMessages(resolved);
@@ -3469,59 +3235,43 @@ export class AgentRunner {
     return record;
   }
 
-  private async archiveEndedMemoriesForJob(job: AgentJobRow, activeTurn?: ActiveTurn): Promise<void> {
+  private async pruneEndedMemoriesForJob(job: AgentJobRow, activeTurn?: ActiveTurn): Promise<void> {
     if (!job.bot) return;
-    const archived = this.store.archiveAllEndedMemories(this.city, job.owner, job.bot, this.now());
-    if ((archived.botArchived || archived.sharedArchived) && activeTurn && this.scopeOf(activeTurn)?.workspaceUsed) {
+    const pruned = this.store.pruneEndedMemories(this.city, job.owner, job.bot, this.now());
+    if (pruned && activeTurn && this.scopeOf(activeTurn)?.workspaceUsed) {
       await this.stageJobMemoryOverlay(job, activeTurn.controller.signal).catch(() => undefined);
     }
   }
 
   private buildDurableMemoryPromptText(job: AgentJobRow): string {
     if (!job.bot) return "";
-    const botDoc = this.store.getMemoryDoc(this.city, job.owner, job.bot, "bot");
-    const sharedDoc = this.store.getMemoryDoc(this.city, job.owner, job.bot, "shared");
-    const docs: MemoryPromptDocument[] = [];
-    if (!botDoc.empty) {
-      docs.push({
+    const botDoc = this.store.getMemoryDoc(this.city, job.owner, job.bot);
+    if (botDoc.empty) return "";
+    const docs: MemoryPromptDocument[] = [
+      {
         scope: "bot",
         path: "MEMORY.md",
         revision: Math.max(1, botDoc.revision),
         ...(botDoc.updatedAt > 0 ? { updatedAt: new Date(botDoc.updatedAt).toISOString() } : {}),
         content: botDoc.markdown,
-      });
-    }
-    if (!sharedDoc.empty) {
-      docs.push({
-        scope: "user",
-        path: "SHARED_MEMORY.md",
-        revision: Math.max(1, sharedDoc.revision),
-        ...(sharedDoc.updatedAt > 0 ? { updatedAt: new Date(sharedDoc.updatedAt).toISOString() } : {}),
-        content: sharedDoc.markdown,
-      });
-    }
-    if (docs.length === 0) return "";
+      },
+    ];
     const { text } = buildAgentMemoryPrompt(docs, agentMemoryMaxBytes());
     return text ? `\n\n${text}` : "";
   }
 
-  private overlayMemoryState(job: AgentJobRow, isTeam: boolean) {
+  private overlayMemoryState(job: AgentJobRow) {
     const bot = job.bot ?? "";
     const recap = this.store.recap(job.id);
     const group = groupTurn(job.clientId);
     if (!recap && !group && bot) {
-      this.store.archiveAllEndedMemories(this.city, job.owner, bot, this.now());
+      this.store.pruneEndedMemories(this.city, job.owner, bot, this.now());
     }
     const allowed = this.allowedPolToolsForJob(job);
     const shared = this.sharedSkillsForJob(job, allowed);
     const markdown = recap || group ? EMPTY_MEMORY_MARKDOWN : this.store.getMemoryMarkdown(this.city, job.owner, bot);
-    const sharedMemoryMarkdown = !isTeam
-      ? undefined
-      : recap || group
-        ? EMPTY_SHARED_MEMORY_MARKDOWN
-        : this.store.getSharedMemoryMarkdown(this.city, job.owner);
     const customSkills = recap || group ? [] : this.store.listBotSkillFiles(this.city, job.owner, bot);
-    return { markdown, shared, customSkills, sharedMemoryMarkdown };
+    return { markdown, shared, customSkills };
   }
 
   private async stageJobMemoryOverlay(job: AgentJobRow, signal?: AbortSignal): Promise<void> {
@@ -3542,7 +3292,7 @@ export class AgentRunner {
         }
         return;
       }
-      const overlay = this.overlayMemoryState(job, comp.isTeam);
+      const overlay = this.overlayMemoryState(job);
       await stageBotMemory(
         sandbox,
         comp.sessionId,
@@ -3553,7 +3303,6 @@ export class AgentRunner {
         overlay.shared,
         overlay.customSkills,
         comp.workspaceSubdir,
-        overlay.sharedMemoryMarkdown,
       );
     };
     const lockKey = comp.workspaceSubdir ? `${comp.sessionId}:${comp.workspaceSubdir}` : job.id;
@@ -4025,14 +3774,8 @@ export class AgentRunner {
         ? Math.min(600_000, timeoutMs + Math.ceil(source.presentationFile.size / 131072) * 1000)
         : timeoutMs;
       if (job.bot && sandbox.supportsClearDirs && sandbox.stageFiles) {
-        const overlay = this.overlayMemoryState(job, comp.isTeam);
-        const memFiles = buildBotMemoryFiles(
-          overlay.markdown,
-          overlay.shared,
-          overlay.customSkills,
-          comp.workspaceSubdir,
-          overlay.sharedMemoryMarkdown,
-        ).files;
+        const overlay = this.overlayMemoryState(job);
+        const memFiles = buildBotMemoryFiles(overlay.markdown, overlay.shared, overlay.customSkills, comp.workspaceSubdir).files;
         await sandbox.stageFiles(comp.sessionId, [...memFiles, ...extraFiles], stageTimeout, signal, allowNet);
       } else {
         await this.stageJobMemoryOverlay(job, signal);
@@ -5423,11 +5166,10 @@ export class AgentRunner {
       input = { ...input, input: JSON.stringify({ answer }) };
     }
 
-    if (job.pending.tool === "personal_memory" || job.pending.tool === "remember" || job.pending.tool === "scratchpad") {
+    if (job.pending.tool === "personal_memory") {
       if (input.delegated || job.holder || job.cap || !job.bot || !isPersonalBotOwner(this.city, asker, job.owner, this.isCoordinator))
         throw new SvcFailure("deny", "Only the owner can review this memory.");
-      if (job.pending.tool === "personal_memory" && input.input !== undefined)
-        throw new SvcFailure("bad", "Review the original memory change.");
+      if (input.input !== undefined) throw new SvcFailure("bad", "Review the original memory change.");
     }
 
     let skip = false;
@@ -6727,19 +6469,6 @@ export class AgentRunner {
           updatedAt: at,
         });
 
-        if (
-          item.promptSeq &&
-          this.canUseChatMemory(postCkptJob) &&
-          !item.isResume &&
-          !item.isApprovalWake &&
-          !recap &&
-          !gardenSnap?.revision &&
-          !gardenSnap?.commission &&
-          !item.hadSteer &&
-          !this.store.hasBackgroundOrigin(job.id)
-        ) {
-          this.store.reflections.enqueue(postCkptJob, item.promptSeq, at);
-        }
         if (postCkptJob.bot && privateTurn(job.clientId) && !taskProject(job.clientId).projectId && !this.store.recap(job.id)) {
           const unreadInc = (item.bgTriggers ?? []).some((b) => b.incrementUnreadOnDone) ? 1 : 0;
           this.store.upsertBotHead({

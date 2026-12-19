@@ -4,13 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, test } from "vitest";
 import {
-  evaluateRememberGate,
   isSyntheticToolImageMessage,
-  MAX_MEMORY_REVISIONS,
-  type MemoryDocumentKey,
-  MemoryRevisionConflictError,
-  MemoryRevisionNotFoundError,
-  MemoryRevisionStore,
   OMITTED_TOOL_IMAGE_CONTENT,
   SYNTHETIC_TOOL_IMAGE_CONTENT,
   TurnEnvelopeStore,
@@ -32,253 +26,6 @@ function openDb(): DatabaseSync {
   return db;
 }
 
-const botKey: MemoryDocumentKey = {
-  city: "city_zuzalu",
-  ownerDid: "did:example:owner",
-  scope: "bot",
-  botId: "editor",
-  path: "MEMORY.md",
-};
-
-const sharedKey: MemoryDocumentKey = {
-  city: "city_zuzalu",
-  ownerDid: "did:example:owner",
-  scope: "shared",
-  botId: "",
-  path: "MEMORY.md",
-};
-
-describe("MemoryRevisionStore", () => {
-  test("enforces optimistic expectedRevision and raises MemoryRevisionConflictError on stale writes", () => {
-    const store = new MemoryRevisionStore(openDb());
-    expect(store.readHead(botKey)).toBeUndefined();
-
-    expect(() =>
-      store.commitDocument(botKey, {
-        content: "stale first write",
-        expectedRevision: 1,
-        now: 100,
-      }),
-    ).toThrow(MemoryRevisionConflictError);
-    expect(store.readHead(botKey)).toBeUndefined();
-
-    const v1 = store.commitDocument(botKey, {
-      content: "# MEMORY.md\n- Likes concise drafts\n",
-      expectedRevision: 0,
-      sourceJobId: "ag_job1",
-      now: 101,
-    });
-    expect(v1).toEqual({
-      revision: 1,
-      content: "# MEMORY.md\n- Likes concise drafts\n",
-      updatedAt: 101,
-      sourceJobId: "ag_job1",
-    });
-    expect(store.readHead(botKey)).toEqual({
-      revision: 1,
-      content: "# MEMORY.md\n- Likes concise drafts\n",
-      updatedAt: 101,
-    });
-
-    let caught: unknown;
-    try {
-      store.commitDocument(botKey, {
-        content: "overwrite with stale base",
-        expectedRevision: 0,
-        now: 102,
-      });
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toBeInstanceOf(MemoryRevisionConflictError);
-    if (!(caught instanceof MemoryRevisionConflictError)) {
-      throw new Error("Expected MemoryRevisionConflictError");
-    }
-    expect(caught.expectedRevision).toBe(0);
-    expect(caught.actualRevision).toBe(1);
-    expect(store.readHead(botKey)?.revision).toBe(1);
-    expect(store.listRevisions(botKey)).toHaveLength(1);
-
-    const v2 = store.commitDocument(botKey, {
-      content: "# MEMORY.md\n- Likes concise drafts\n- Prefers morning meetings\n",
-      expectedRevision: 1,
-      now: 103,
-    });
-    expect(v2.revision).toBe(2);
-    expect(store.readHead(botKey)).toEqual({
-      revision: 2,
-      content: "# MEMORY.md\n- Likes concise drafts\n- Prefers morning meetings\n",
-      updatedAt: 103,
-    });
-  });
-
-  test("commitWithRetry converges cleanly after concurrent revision conflicts and rethrows after maxAttempts", () => {
-    const store = new MemoryRevisionStore(openDb());
-    store.commitDocument(botKey, { content: "base", expectedRevision: 0, now: 10 });
-
-    let attempts = 0;
-    const converged = store.commitWithRetry(
-      botKey,
-      (current) => {
-        attempts += 1;
-        if (attempts <= 2) {
-          store.commitDocument(botKey, {
-            content: `${current.content}+racer${attempts}`,
-            expectedRevision: current.revision,
-            sourceJobId: `ag_racer_${attempts}`,
-            now: 10 + attempts,
-          });
-        }
-        return {
-          content: `${current.content}+mine`,
-          sourceJobId: "ag_mine",
-          now: 20,
-        };
-      },
-      3,
-    );
-
-    expect(attempts).toBe(3);
-    expect(converged.revision).toBe(4);
-    expect(converged.content).toBe("base+racer1+racer2+mine");
-    expect(store.readHead(botKey)?.content).toBe("base+racer1+racer2+mine");
-
-    let exhaustedAttempts = 0;
-    expect(() =>
-      store.commitWithRetry(
-        botKey,
-        (current) => {
-          exhaustedAttempts += 1;
-          store.commitDocument(botKey, {
-            content: `${current.content}+forever${exhaustedAttempts}`,
-            expectedRevision: current.revision,
-            now: 30 + exhaustedAttempts,
-          });
-          return {
-            content: `${current.content}+doomed`,
-            now: 40,
-          };
-        },
-        3,
-      ),
-    ).toThrow(MemoryRevisionConflictError);
-    expect(exhaustedAttempts).toBe(3);
-  });
-
-  test("preserves immutable revision history bounded to 100 entries per document without affecting sibling scopes", () => {
-    const store = new MemoryRevisionStore(openDb());
-    store.commitDocument(sharedKey, { content: "shared v1", now: 1 });
-
-    const totalCommits = MAX_MEMORY_REVISIONS + 25;
-    for (let i = 1; i <= totalCommits; i += 1) {
-      store.commitDocument(botKey, {
-        content: `version-${i}`,
-        expectedRevision: i - 1,
-        sourceJobId: `ag_${i}`,
-        now: 1000 + i,
-      });
-    }
-
-    expect(store.readHead(botKey)).toEqual({
-      revision: totalCommits,
-      content: `version-${totalCommits}`,
-      updatedAt: 1000 + totalCommits,
-    });
-
-    const allRevs = store.listRevisions(botKey, 200);
-    expect(allRevs).toHaveLength(MAX_MEMORY_REVISIONS);
-    expect(allRevs[0]?.revision).toBe(totalCommits);
-    expect(allRevs[0]?.content).toBe(`version-${totalCommits}`);
-    expect(allRevs[allRevs.length - 1]?.revision).toBe(26);
-    expect(allRevs[allRevs.length - 1]?.content).toBe("version-26");
-    expect(store.getRevision(botKey, 25)).toBeUndefined();
-    expect(store.getRevision(botKey, 26)?.content).toBe("version-26");
-
-    expect(store.listRevisions(botKey)).toHaveLength(20);
-    expect(store.readHead(sharedKey)).toEqual({
-      revision: 1,
-      content: "shared v1",
-      updatedAt: 1,
-    });
-    expect(store.listRevisions(sharedKey)).toHaveLength(1);
-  });
-
-  test("rollbackToRevision appends a new monotonic revision and preserves intermediate history", () => {
-    const store = new MemoryRevisionStore(openDb());
-    store.commitDocument(botKey, {
-      content: "clean v1",
-      expectedRevision: 0,
-      sourceJobId: "ag_1",
-      now: 10,
-    });
-    store.commitDocument(botKey, {
-      content: "bad v2",
-      expectedRevision: 1,
-      sourceJobId: "ag_2",
-      now: 20,
-    });
-
-    const rolled = store.rollbackToRevision(botKey, 1, {
-      sourceJobId: "ag_rollback",
-      now: 30,
-    });
-    expect(rolled).toEqual({
-      revision: 3,
-      content: "clean v1",
-      updatedAt: 30,
-      sourceJobId: "ag_rollback",
-    });
-    expect(store.readHead(botKey)).toEqual({
-      revision: 3,
-      content: "clean v1",
-      updatedAt: 30,
-    });
-
-    const history = store.listRevisions(botKey, 10);
-    expect(history.map((entry) => ({ rev: entry.revision, content: entry.content }))).toEqual([
-      { rev: 3, content: "clean v1" },
-      { rev: 2, content: "bad v2" },
-      { rev: 1, content: "clean v1" },
-    ]);
-
-    expect(() => store.rollbackToRevision(botKey, 99, { now: 40 })).toThrow(MemoryRevisionNotFoundError);
-    expect(store.readHead(botKey)?.revision).toBe(3);
-  });
-
-  test("participates cleanly inside an outer SQLite transaction via savepoints", () => {
-    const db = openDb();
-    const store = new MemoryRevisionStore(db);
-    store.commitDocument(botKey, { content: "v1", expectedRevision: 0, now: 1 });
-
-    db.exec("begin immediate");
-    try {
-      expect(() =>
-        store.commitDocument(botKey, {
-          content: "stale",
-          expectedRevision: 0,
-          now: 2,
-        }),
-      ).toThrow(MemoryRevisionConflictError);
-      const committed = store.commitDocument(botKey, {
-        content: "v2",
-        expectedRevision: 1,
-        now: 3,
-      });
-      expect(committed.revision).toBe(2);
-      db.exec("commit");
-    } catch (err) {
-      if (db.isTransaction) db.exec("rollback");
-      throw err;
-    }
-
-    expect(store.readHead(botKey)).toEqual({
-      revision: 2,
-      content: "v2",
-      updatedAt: 3,
-    });
-  });
-});
-
 describe("TurnEnvelopeStore", () => {
   test("seals per-turn suffixes and keeps Turn 1 and Turn 2 wire bytes 100% identical across memory mutations", () => {
     const envelopes = new TurnEnvelopeStore(openDb());
@@ -299,7 +46,7 @@ describe("TurnEnvelopeStore", () => {
     expect(turn1Wire[1]?.content).toBe(`${u0.content}${memorySuffix}`);
     expect(u0.content).toBe("Summarize my notes.");
 
-    memorySuffix = "\n\n<memory>\n- Prefers TypeScript\n- Updated mid-turn scratchpad\n</memory>";
+    memorySuffix = "\n\n<memory>\n- Prefers TypeScript\n- Updated mid-turn memory\n</memory>";
     const turn1Step2Messages = [
       sys,
       u0,
@@ -319,7 +66,7 @@ describe("TurnEnvelopeStore", () => {
     expect(Buffer.from(JSON.stringify(turn2Wire.slice(0, 2))).equals(Buffer.from(JSON.stringify(turn1Wire)))).toBe(true);
     expect(turn2Wire[3]?.content).toBe(`${u2.content}${memorySuffix}`);
 
-    memorySuffix = "\n\n<memory>\n- Completely different Turn 3 memory & scratchpad\n</memory>";
+    memorySuffix = "\n\n<memory>\n- Completely different Turn 3 memory\n</memory>";
     const a3 = { role: "assistant", content: "Outline ready." };
     const u4 = { role: "user", content: "Polish the intro." };
     const turn3Messages = [sys, u0, a1, u2, a3, u4];
@@ -461,53 +208,5 @@ describe("TurnEnvelopeStore", () => {
     expect(computeCalls).toBe(1);
     expect(wired3[1]?.content).toBe(wired1[1]?.content);
     expect(wired3[4]?.content).toBe(OMITTED_TOOL_IMAGE_CONTENT);
-  });
-});
-
-describe("evaluateRememberGate", () => {
-  test("gates direct-owner and destructive clear remember writes without taint tracking", () => {
-    expect(
-      evaluateRememberGate({
-        personalDirectOwner: true,
-      }),
-    ).toEqual({ allowed: true, needsApproval: false });
-
-    expect(
-      evaluateRememberGate({
-        personalDirectOwner: true,
-        shared: true,
-      }),
-    ).toEqual({ allowed: true, needsApproval: false });
-
-    const destructiveBot = evaluateRememberGate({
-      personalDirectOwner: true,
-      destructiveClear: true,
-    });
-    expect(destructiveBot).toMatchObject({
-      allowed: true,
-      needsApproval: true,
-      reason: expect.stringContaining("Clearing memory"),
-    });
-
-    const destructiveShared = evaluateRememberGate({
-      personalDirectOwner: true,
-      shared: true,
-      destructiveClear: true,
-    });
-    expect(destructiveShared).toMatchObject({
-      allowed: true,
-      needsApproval: true,
-      reason: expect.stringContaining("Clearing shared memory"),
-    });
-
-    expect(
-      evaluateRememberGate({
-        personalDirectOwner: false,
-      }),
-    ).toEqual({
-      allowed: false,
-      needsApproval: false,
-      reason: "Use your own assistant in a direct chat.",
-    });
   });
 });

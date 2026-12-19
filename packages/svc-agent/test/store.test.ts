@@ -280,24 +280,138 @@ test("agent_computers and fenced per-bot execution leases support multi-bot team
   }
 });
 
-test("AgentStore upgrades purge retired 0207 taint tables, scrub legacy city-pass secrets, and restart all read-only Pol tools", () => {
+test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scratchpad, and duplicate memory tables and triggers", () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-store-clean-"));
   const dbPath = agentDbPath(dir);
+  const retiredTables = [
+    "agent_turn_taints",
+    "agent_handoffs",
+    "agent_manuscripts",
+    "agent_reflections",
+    "agent_review_clock",
+    "agent_reflection_exclusions",
+    "agent_observations",
+    "agent_observation_turns",
+    "agent_observation_revisions",
+    "agent_scratchpad_items",
+    "agent_memory_heads",
+    "agent_memory_revisions",
+    "agent_memory_docs",
+    "agent_shared_memories",
+    "agent_shared_memory_docs",
+    "agent_memory_archives",
+  ] as const;
+  const retiredTriggers = [
+    "agent_turn_taints_job_removed",
+    "agent_reflections_drop",
+    "agent_reflections_paused_on_insert",
+    "agent_reflections_pause",
+    "agent_reflections_exclude_delete",
+    "agent_reflections_exclude_update",
+    "agent_observation_job_removed",
+    "agent_observation_evidence",
+    "agent_observation_projects_removed",
+    "agent_observation_projects",
+    "agent_observation_delete",
+    "agent_observation_update",
+  ] as const;
+  const seed = new AgentStore(dbPath);
+  seed.close();
   const raw = new DatabaseSync(dbPath);
   try {
     raw.exec(`
       create table agent_turn_taints (job_id text not null, reason text not null, created_at integer not null, primary key (job_id, reason)) strict;
+      create trigger agent_turn_taints_job_removed after delete on agent_jobs begin delete from agent_turn_taints where job_id = old.id; end;
       create table agent_handoffs (target_job text primary key, task_id text not null, source_job text not null, source_seq integer not null, after_seq integer not null, state text not null) strict;
       create table agent_manuscripts (city text not null, deck text not null, source text not null, primary key (city, deck)) strict;
-      create table agent_city_passes (
-        city text not null, bot_id text not null, record_key text not null, who_did text not null,
-        secret_hex text not null, cap_cid text not null, can_json text not null, end_ms integer,
-        created_at integer not null, updated_at integer not null, primary key (city, bot_id)
+      create table agent_reflections (
+        city text not null, owner text not null, bot text not null, project text not null,
+        job text not null, seq integer not null, ready integer not null, attempts integer not null default 0,
+        primary key(job,seq)
       ) strict;
+      create table agent_review_clock (city text not null, owner text not null, next_at integer not null, primary key(city,owner)) strict;
+      create table agent_reflection_exclusions (
+        job text not null, seq integer not null, fingerprint text not null, source text not null, source_seq integer not null,
+        primary key(job,seq,fingerprint),
+        foreign key(job,seq) references agent_reflections(job,seq) on delete cascade
+      ) strict;
+      create table agent_observations (
+        id text primary key, city text not null, owner_did text not null, bot_id text not null, project text not null,
+        topic text not null, text text, fingerprint text not null, pinned integer not null default 0, updated_at integer not null,
+        job text not null, seq integer not null, corroborating_job text, corroborating_seq integer
+      ) strict;
+      create table agent_observation_turns (job text primary key, seq integer not null) strict;
+      create table agent_observation_revisions (
+        city text not null, owner_did text not null, bot_id text not null, project text not null,
+        revision text not null, primary key(city,owner_did,bot_id,project)
+      ) strict;
+      create table agent_scratchpad_items (
+        id text primary key, city text not null, owner_did text not null, bot_id text not null,
+        title text not null, status text not null, notes text not null, created_at integer not null, updated_at integer not null
+      ) strict;
+      create table agent_memory_heads (
+        city text not null, owner_did text not null, scope text not null, bot_id text not null, path text not null,
+        revision integer not null, content text not null, updated_at integer not null,
+        primary key (city, owner_did, scope, bot_id, path)
+      ) strict;
+      create table agent_memory_revisions (
+        revision_id integer primary key autoincrement, city text not null, owner_did text not null, scope text not null,
+        bot_id text not null, path text not null, revision integer not null, content text not null, source_job_id text, created_at integer not null
+      ) strict;
+      create table agent_memory_docs (
+        city text not null, owner_did text not null, bot_id text not null, markdown text not null, revision integer not null default 1, updated_at integer not null,
+        primary key (city, owner_did, bot_id)
+      ) strict;
+      create table agent_shared_memories (
+        city text not null, owner_did text not null, id text not null, topic text not null, text text not null, updated_at integer not null,
+        primary key (city, owner_did, id)
+      ) strict;
+      create table agent_shared_memory_docs (
+        city text not null, owner_did text not null, markdown text not null, revision integer not null default 1, updated_at integer not null,
+        primary key (city, owner_did)
+      ) strict;
+      create table agent_memory_archives (
+        city text not null, owner_did text not null, scope text not null, bot_id text not null, content text not null default '', revision integer not null default 0, updated_at integer not null,
+        primary key (city, owner_did, scope, bot_id)
+      ) strict;
+      create trigger agent_reflections_drop after delete on agent_jobs begin delete from agent_reflections where job=old.id; end;
+      create trigger agent_reflections_paused_on_insert after insert on agent_studies begin delete from agent_reflections where city=new.city; end;
+      create trigger agent_reflections_pause after update of state on agent_studies begin delete from agent_reflections where city=new.city; end;
+      create trigger agent_reflections_exclude_delete after delete on agent_observations begin delete from agent_reflection_exclusions where source=old.job; end;
+      create trigger agent_reflections_exclude_update after update of fingerprint on agent_observations begin delete from agent_reflection_exclusions where source=old.job; end;
+      create trigger agent_observation_job_removed after delete on agent_jobs begin delete from agent_observations where job=old.id; end;
+      create trigger agent_observation_evidence after delete on agent_events begin delete from agent_observations where job=old.job_id; end;
+      create trigger agent_observation_projects_removed after delete on agent_studies begin delete from agent_observations where city=old.city; end;
+      create trigger agent_observation_projects after update of state on agent_studies begin delete from agent_observations where city=new.city; end;
+      create trigger agent_observation_delete after delete on agent_observations begin delete from agent_observation_revisions where city=old.city; end;
+      create trigger agent_observation_update after update on agent_observations begin delete from agent_observation_revisions where city=old.city; end;
       insert into agent_city_passes values ('${CITY}', 'pol', 'city-agent-pol', 'did:key:z6Mkleaked', 'deadbeef', 'bafy1', '["ai/*"]', null, 1, 1);
+      insert into agent_jobs (id, city, asker, ask, state, slot, think, steps_used, tokens_used, created_at, updated_at)
+        values ('ag_legacy00000001', '${CITY}', '${ALICE}', 'Legacy job', 'done', 'main', 0, 1, 10, 1, 1);
+      insert into agent_events values ('ag_legacy00000001', 1, 'user', '{"text":"Legacy"}', 1);
+      insert into agent_reflections values ('${CITY}', '${ALICE}', 'pol', '', 'ag_legacy00000001', 1, 100, 0);
+      insert into agent_reflection_exclusions values ('ag_legacy00000001', 1, 'fp1', 'ag_legacy00000001', 1);
+      insert into agent_observations values ('obs_1', '${CITY}', '${ALICE}', 'pol', '', 'Work habits', 'Old habit', 'fp1', 0, 1, 'ag_legacy00000001', 1, null, null);
+      insert into agent_scratchpad_items values ('scr_1', '${CITY}', '${ALICE}', 'pol', 'Todo', 'open', 'Notes', 1, 1);
+      insert into agent_memory_heads values ('${CITY}', '${ALICE}', 'bot', 'pol', 'MEMORY.md', 1, '# MEMORY.md\n', 1);
+      insert into agent_memory_revisions (city, owner_did, scope, bot_id, path, revision, content, source_job_id, created_at) values ('${CITY}', '${ALICE}', 'bot', 'pol', 'MEMORY.md', 1, '# MEMORY.md\n', null, 1);
     `);
   } finally {
     raw.close();
+  }
+
+  const preserved = new AgentStore(dbPath, "preserve");
+  preserved.close();
+  const afterPreserve = new DatabaseSync(dbPath);
+  try {
+    const keptCount = afterPreserve
+      .prepare(
+        "select count(*) as c from sqlite_master where type = 'table' and name in ('agent_reflections', 'agent_observations', 'agent_scratchpad_items', 'agent_memory_heads')",
+      )
+      .get() as { c?: number };
+    expect(Number(keptCount.c)).toBe(4);
+  } finally {
+    afterPreserve.close();
   }
 
   const store = new AgentStore(dbPath);
@@ -329,18 +443,40 @@ test("AgentStore upgrades purge retired 0207 taint tables, scrub legacy city-pas
       store.recoverRunning(CITY, 20);
       expect(store.getJob(created.job.id)?.state).toBe("queued");
     }
+
+    store.studies.setReview({ city: CITY, owner: ALICE, bot: "pol" }, false, 25);
+    store.resetAgentHistory(CITY, () => {});
   } finally {
     store.close();
   }
 
   const inspect = new DatabaseSync(dbPath);
   try {
-    const tables = inspect
+    const tablePlaceholders = retiredTables.map(() => "?").join(", ");
+    const remainingTables = inspect
+      .prepare(`select name from sqlite_master where type = 'table' and name in (${tablePlaceholders})`)
+      .all(...retiredTables);
+    expect(remainingTables).toEqual([]);
+
+    const triggerPlaceholders = retiredTriggers.map(() => "?").join(", ");
+    const remainingTriggers = inspect
+      .prepare(`select name from sqlite_master where type = 'trigger' and name in (${triggerPlaceholders})`)
+      .all(...retiredTriggers);
+    expect(remainingTriggers).toEqual([]);
+
+    const keptCoreTables = inspect
       .prepare(
-        "select name from sqlite_master where type = 'table' and name in ('agent_turn_taints', 'agent_handoffs', 'agent_manuscripts')",
+        "select name from sqlite_master where type = 'table' and name in ('agent_memories', 'agent_bot_skills', 'agent_studies', 'agent_turn_envelopes', 'agent_rosters') order by name asc",
       )
-      .all();
-    expect(tables).toEqual([]);
+      .all() as Array<{ name: string }>;
+    expect(keptCoreTables.map((r) => r.name)).toEqual([
+      "agent_bot_skills",
+      "agent_memories",
+      "agent_rosters",
+      "agent_studies",
+      "agent_turn_envelopes",
+    ]);
+
     const secretRow = inspect.prepare("select secret_hex from agent_city_passes where city = ? and bot_id = 'pol'").get(CITY) as {
       secret_hex?: string;
     };

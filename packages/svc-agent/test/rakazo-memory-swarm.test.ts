@@ -7,10 +7,8 @@ import { asObject, CityServiceHub, KeyState, memoryQuota } from "@pol/svc-kit";
 import { READ_TOOL_RESULT, TOOL_RESULT_UNAVAILABLE } from "rakazo-context";
 import { afterEach, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
-import { memoryDocumentKey } from "../src/chat-memory.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "../src/runner.ts";
-import { MAX_SCRATCHPAD_CONTEXT_BYTES, PARK_SCRATCHPAD_ITEM_MS } from "../src/scratchpad.ts";
 import { AgentStore, agentDbPath, teamComputerKey } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { type AgentTool, createBuiltinTools, type ReadWebPageFn, ToolRegistry } from "../src/tools.ts";
@@ -109,164 +107,7 @@ function lastToolText(req: AgentChatRequest): string {
   return req.messages.findLast((m) => m.role === "tool")?.content ?? "";
 }
 
-test("untainted pol_remember autonomously writes bot & shared memory, mirrors Team VM, and supports v1 -> v2 -> rollback v3", async () => {
-  let clock = Date.parse("2026-08-15T10:00:00Z");
-  let callCounter = 0;
-  let queuedCall: { name: string; arguments: Record<string, unknown> } | undefined;
-  let lastToolResult = "";
-
-  const h = makeHarness(
-    (req) => {
-      const toolOut = lastToolText(req);
-      if (toolOut) lastToolResult = toolOut;
-      if (queuedCall) {
-        const next = queuedCall;
-        queuedCall = undefined;
-        return {
-          text: "",
-          calls: [
-            { id: `rem_${++callCounter}`, type: "function", function: { name: next.name, arguments: JSON.stringify(next.arguments) } },
-          ],
-        };
-      }
-      return { text: "Saved." };
-    },
-    { now: () => clock },
-  );
-  const ownerCtx = { asker: OWNER, to: CITY };
-
-  queuedCall = { name: "ls", arguments: {} };
-  const bootJob = String((await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Boot VM" }, ownerCtx)).job);
-  await h.runner.drain();
-  expect(h.requests[0]?.tools?.map((t) => t.function.name)).toContain("pol_remember");
-  expect(h.requests[0]?.tools?.map((t) => t.function.name)).toContain("pol_scratchpad");
-
-  clock += 1_000;
-  queuedCall = {
-    name: "pol_remember",
-    arguments: { operations: [{ action: "add", content: "Bot prefers concise outlines." }] },
-  };
-  await h.provider.call("say", { job: bootJob, text: "Remember concise outlines" }, ownerCtx);
-  await h.runner.drain();
-  expect(h.store.getJob(bootJob)?.state).toBe("done");
-  expect(h.store.eventsAfter(bootJob, 0).some((ev) => ev.kind === "approval_req")).toBe(false);
-  expect(JSON.parse(lastToolResult)).toMatchObject({ ok: true, action: "edit", scope: "bot", revision: 1 });
-
-  clock += 1_000;
-  queuedCall = {
-    name: "pol_remember",
-    arguments: { operations: [{ action: "add", content: "Weekly sync is on Tuesday." }] },
-  };
-  await h.provider.call("say", { job: bootJob, text: "Remember Tuesday sync" }, ownerCtx);
-  await h.runner.drain();
-  expect(h.store.getJob(bootJob)?.state).toBe("done");
-  expect(JSON.parse(lastToolResult)).toMatchObject({ ok: true, action: "edit", scope: "bot", revision: 2 });
-
-  clock += 1_000;
-  queuedCall = {
-    name: "pol_remember",
-    arguments: { shared: true, operations: [{ action: "add", content: "Invoices go to finance desk." }] },
-  };
-  await h.provider.call("say", { job: bootJob, text: "Remember shared finance rule" }, ownerCtx);
-  await h.runner.drain();
-  expect(h.store.getJob(bootJob)?.state).toBe("done");
-  expect(JSON.parse(lastToolResult)).toMatchObject({ ok: true, action: "edit", scope: "shared", revision: 1 });
-
-  const vmName = h.sandbox.vmNameOf?.(teamComputerKey(OWNER));
-  const ws = h.vm.vmDirs.get(vmName ?? "")?.workspace;
-  expect(ws).toBeTruthy();
-  expect(readFileSync(join(ws!, "bots", "bot-a", ".pol", "MEMORY.md"), "utf8")).toContain("Weekly sync is on Tuesday.");
-  expect(readFileSync(join(ws!, "shared", ".pol", "SHARED_MEMORY.md"), "utf8")).toContain("Invoices go to finance desk.");
-
-  clock += 1_000;
-  queuedCall = {
-    name: "pol_remember",
-    arguments: { action: "rollback", revision: 1 },
-  };
-  await h.provider.call("say", { job: bootJob, text: "Rollback to v1" }, ownerCtx);
-  await h.runner.drain();
-  expect(h.store.getJob(bootJob)?.state).toBe("done");
-  expect(JSON.parse(lastToolResult)).toMatchObject({ ok: true, action: "rollback", scope: "bot", revision: 3, restoredFrom: 1 });
-
-  const botKey = memoryDocumentKey(CITY, OWNER, "bot", "bot-a");
-  expect(h.store.memoryRevisions.listRevisions(botKey).map((r) => r.revision)).toEqual([3, 2, 1]);
-  expect(h.store.getMemoryMarkdown(CITY, OWNER, "bot-a")).toContain("Bot prefers concise outlines.");
-  expect(h.store.getMemoryMarkdown(CITY, OWNER, "bot-a")).not.toContain("Weekly sync is on Tuesday.");
-  expect(readFileSync(join(ws!, "bots", "bot-a", ".pol", "MEMORY.md"), "utf8")).not.toContain("Weekly sync is on Tuesday.");
-
-  clock += 1_000;
-  queuedCall = {
-    name: "pol_remember",
-    arguments: { action: "list_revisions" },
-  };
-  await h.provider.call("say", { job: bootJob, text: "List revisions" }, ownerCtx);
-  await h.runner.drain();
-  const listed = JSON.parse(lastToolResult) as { ok: boolean; revisions: Array<{ revision: number }> };
-  expect(listed.ok).toBe(true);
-  expect(listed.revisions.map((r) => r.revision)).toEqual([3, 2, 1]);
-
-  clock += 1_000;
-  queuedCall = {
-    name: "pol_remember",
-    arguments: { operations: [{ action: "remove", old_text: "Bot prefers concise outlines." }] },
-  };
-  await h.provider.call("say", { job: bootJob, text: "Wipe all bot memory" }, ownerCtx);
-  await h.runner.drain();
-  expect(h.store.getJob(bootJob)?.state).toBe("waiting_approval");
-  expect(h.store.getJob(bootJob)?.pending?.tool).toBe("remember");
-}, 30_000);
-
-test("outside web_fetch does not lock pol_remember, pol_scratchpad, or sandbox MEMORY.md sync", async () => {
-  const clock = Date.parse("2026-08-16T10:00:00Z");
-  let callCounter = 0;
-  const queuedCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
-
-  const h = makeHarness(
-    () => {
-      const next = queuedCalls.shift();
-      if (next) {
-        return {
-          text: "",
-          calls: [
-            { id: `web_${++callCounter}`, type: "function", function: { name: next.name, arguments: JSON.stringify(next.arguments) } },
-          ],
-        };
-      }
-      return { text: "Done." };
-    },
-    {
-      now: () => clock,
-      readWebPage: async (url) => ({
-        kind: "page",
-        url,
-        finalUrl: url,
-        status: 200,
-        contentType: "text/plain",
-        site: "example.org",
-        title: "Reference Article",
-        desc: "",
-        text: "External reference note.",
-        truncated: false,
-      }),
-    },
-  );
-  const ownerCtx = { asker: OWNER, to: CITY };
-
-  queuedCalls.push(
-    { name: "pol_web_fetch", arguments: { url: "https://example.org/ref" } },
-    { name: "pol_remember", arguments: { operations: [{ action: "add", content: "Saved after web_fetch." }] } },
-    { name: "pol_scratchpad", arguments: { action: "add", title: "Follow up on reference" } },
-  );
-  const job = String((await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Fetch and save" }, ownerCtx)).job);
-  await h.runner.drain();
-
-  expect(h.store.getJob(job)?.state).toBe("done");
-  expect(h.store.getJob(job)?.pending).toBeUndefined();
-  expect(h.store.getMemoryMarkdown(CITY, OWNER, "bot-a")).toContain("Saved after web_fetch.");
-  expect(h.store.scratchpad.list({ city: CITY, owner: OWNER, bot: "bot-a" }).map((i) => i.title)).toContain("Follow up on reference");
-}, 15_000);
-
-test("multi-turn wire stability keeps system and earlier turn envelopes 100% byte-identical across memory and scratchpad mutations", async () => {
+test("multi-turn wire stability keeps system and earlier turn envelopes 100% byte-identical across personal_memory mutations", async () => {
   let clock = Date.parse("2026-08-17T10:00:00Z");
   let callCounter = 0;
   const queuedCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
@@ -301,32 +142,35 @@ test("multi-turn wire stability keeps system and earlier turn envelopes 100% byt
     text: "Initial fact alpha.",
     now: clock,
   });
-  h.store.scratchpad.add({ city: CITY, owner: OWNER, bot: "bot-a" }, { title: "Initial open task", notes: "seed", now: clock });
 
-  queuedCalls.push(
-    { name: "pol_remember", arguments: { operations: [{ action: "add", content: "Mutated fact beta." }] } },
-    { name: "pol_scratchpad", arguments: { action: "add", title: "Mutated task gamma", notes: "added mid turn 1" } },
-  );
+  queuedCalls.push({
+    name: "pol_personal_memory",
+    arguments: { action: "save", topic: "Notes", text: "Mutated fact beta." },
+  });
   const job = String((await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Turn one question" }, ownerCtx)).job);
+  await h.runner.drain();
+
+  const pend1 = h.store.getJob(job)?.pending;
+  expect(pend1?.tool).toBe("personal_memory");
+  await h.provider.call("approve", { job, callId: pend1!.callId, allow: true }, ownerCtx);
   await h.runner.drain();
 
   const turn1Step1 = h.requests[0]!;
   const turn1Final = h.requests.at(-1)!;
+  const toolNames = turn1Step1.tools?.map((t) => t.function.name) ?? [];
+  expect(toolNames).toContain("pol_personal_memory");
+  expect(toolNames).not.toContain("pol_remember");
+  expect(toolNames).not.toContain("pol_scratchpad");
   expect(turn1Step1.messages.filter((m) => m.role === "system")).toHaveLength(1);
   expect(turn1Step1.messages[0]!.content).not.toContain("<durable_memory>");
-  expect(turn1Step1.messages[0]!.content).not.toContain("<scratchpad_open>");
   expect(turn1Step1.messages[1]!.content).toContain("Initial fact alpha.");
-  expect(turn1Step1.messages[1]!.content).toContain("Initial open task");
   expect(
     Buffer.from(JSON.stringify(turn1Final.messages.slice(0, 2))).equals(Buffer.from(JSON.stringify(turn1Step1.messages.slice(0, 2)))),
   ).toBe(true);
   const turn1PrefixLen = turn1Final.messages.length;
 
   clock += 5_000;
-  queuedCalls.push(
-    { name: "pol_remember", arguments: { operations: [{ action: "add", content: "Mutated fact delta." }] } },
-    { name: "pol_scratchpad", arguments: { action: "add", title: "Mutated task epsilon", notes: "added mid turn 2" } },
-  );
+  await h.provider.call("memory-save", { bot: "bot-a", topic: "Notes", text: "Mutated fact delta." }, ownerCtx);
   const beforeTurn2Count = h.requests.length;
   await h.provider.call("say", { job, text: "Turn two question" }, ownerCtx);
   await h.runner.drain();
@@ -337,7 +181,7 @@ test("multi-turn wire stability keeps system and earlier turn envelopes 100% byt
     Buffer.from(JSON.stringify(turn2First.messages.slice(0, turn1PrefixLen))).equals(Buffer.from(JSON.stringify(turn1Final.messages))),
   ).toBe(true);
   expect(lastUserText(turn2First)).toContain("Mutated fact beta.");
-  expect(lastUserText(turn2First)).toContain("Mutated task gamma");
+  expect(lastUserText(turn2First)).toContain("Mutated fact delta.");
   expect(turn2First.messages[1]!.content).not.toContain("Mutated fact beta.");
 
   clock += 5_000;
@@ -354,70 +198,6 @@ test("multi-turn wire stability keeps system and earlier turn envelopes 100% byt
       Buffer.from(JSON.stringify(turn2Final.messages)),
     ),
   ).toBe(true);
-  expect(lastUserText(turn3First)).toContain("Mutated fact delta.");
-  expect(lastUserText(turn3First)).toContain("Mutated task epsilon");
-}, 15_000);
-
-test("pol_scratchpad injects 4 KB water-filled <scratchpad_open> and parkStaleScratchpad auto-parks 14-day stale items to cold footer", async () => {
-  let clock = Date.parse("2026-06-01T10:00:00Z");
-  let callCounter = 0;
-  const queuedCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
-  const h = makeHarness(
-    () => {
-      const next = queuedCalls.shift();
-      if (next) {
-        return {
-          text: "",
-          calls: [
-            { id: `scr_${++callCounter}`, type: "function", function: { name: next.name, arguments: JSON.stringify(next.arguments) } },
-          ],
-        };
-      }
-      return { text: "Noted." };
-    },
-    { now: () => clock },
-  );
-  const ownerCtx = { asker: OWNER, to: CITY };
-
-  queuedCalls.push({
-    name: "pol_scratchpad",
-    arguments: { action: "add", title: "Massive backlog item", notes: "z".repeat(3800) },
-  });
-  for (let i = 1; i <= 6; i++) {
-    queuedCalls.push({
-      name: "pol_scratchpad",
-      arguments: { action: "add", title: `Short work ${i}`, notes: `brief detail ${i}` },
-    });
-  }
-  const job = String((await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Track open work" }, ownerCtx)).job);
-  await h.runner.drain();
-
-  clock += 1_000;
-  await h.provider.call("say", { job, text: "Check water-filled scratchpad" }, ownerCtx);
-  await h.runner.drain();
-  const filledTurn = lastUserText(h.requests.at(-1)!);
-  const blockStart = filledTurn.indexOf("Open scratchpad items for this assistant follow.");
-  const blockEnd = filledTurn.indexOf("</scratchpad_open>") + "</scratchpad_open>".length;
-  expect(blockStart).toBeGreaterThan(-1);
-  const scratchpadBlock = filledTurn.slice(blockStart, blockEnd);
-  expect(Buffer.byteLength(scratchpadBlock, "utf8")).toBeLessThanOrEqual(MAX_SCRATCHPAD_CONTEXT_BYTES);
-  expect(scratchpadBlock).toContain('Notes cut. Call pol_scratchpad with action "list".');
-  for (let i = 1; i <= 6; i++) {
-    expect(scratchpadBlock).toContain(`Short work ${i} — brief detail ${i}`);
-  }
-
-  clock += PARK_SCRATCHPAD_ITEM_MS;
-  h.store.scratchpad.add({ city: CITY, owner: OWNER, bot: "bot-a" }, { title: "Fresh active task", notes: "due today", now: clock });
-  const parkedCount = h.runner.parkStaleScratchpad(clock);
-  expect(parkedCount).toBe(7);
-
-  await h.provider.call("say", { job, text: "Check after auto-park" }, ownerCtx);
-  await h.runner.drain();
-  const afterPark = lastUserText(h.requests.at(-1)!);
-  expect(afterPark).toContain("Fresh active task — due today");
-  expect(afterPark).toContain('7 parked. Call pol_scratchpad with action "list" and includeParked true to see them.');
-  expect(afterPark).not.toContain("Massive backlog item");
-  expect(afterPark).not.toContain("Short work 1");
 }, 15_000);
 
 test("oversized JSON tool output shortens preserving id/cursor and recovers full 4 KB pages via read_tool_result", async () => {
@@ -542,11 +322,8 @@ test("oversized JSON tool output shortens preserving id/cursor and recovers full
   expect(JSON.parse(staleReadOutput)).toEqual({ error: TOOL_RESULT_UNAVAILABLE });
 }, 15_000);
 
-test("privacy isolation leaks zero durable memory, shared memory, or scratchpad in privateCall, Garden, Recap, and delegated runs", async () => {
+test("privacy isolation leaks zero durable memory in privateCall, Garden, Recap, and delegated runs", async () => {
   const botSecret = "BOT_SWARM_SECRET_111";
-  const sharedSecret = "SHARED_SWARM_SECRET_222";
-  const scratchTitle = "SCRATCHPAD_SWARM_SECRET_333";
-  const scratchNotes = "SCRATCHPAD_NOTES_444";
 
   const recorded: AgentChatRequest[] = [];
   const h = makeHarness(async (req) => {
@@ -555,26 +332,18 @@ test("privacy isolation leaks zero durable memory, shared memory, or scratchpad 
   });
 
   h.store.saveMemory({ city: CITY, owner: OWNER, bot: "bot-a", topic: "Private", text: botSecret, now: 100 });
-  h.store.saveMemory({ scope: "shared", city: CITY, owner: OWNER, bot: "", topic: "Shared", text: sharedSecret, now: 101 });
-  h.store.scratchpad.add({ city: CITY, owner: OWNER, bot: "bot-a" }, { title: scratchTitle, notes: scratchNotes, now: 102 });
 
   const ownerCtx = { asker: OWNER, to: CITY };
   await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Seed direct turn envelope" }, ownerCtx);
   await h.runner.drain();
   const directDump = JSON.stringify(recorded);
   expect(directDump).toContain(botSecret);
-  expect(directDump).toContain(sharedSecret);
-  expect(directDump).toContain(scratchTitle);
 
   const assertZeroLeaks = (reqs: readonly AgentChatRequest[]) => {
     expect(reqs.length).toBeGreaterThan(0);
     const dump = JSON.stringify(reqs);
     expect(dump).not.toContain(botSecret);
-    expect(dump).not.toContain(sharedSecret);
-    expect(dump).not.toContain(scratchTitle);
-    expect(dump).not.toContain(scratchNotes);
     expect(dump).not.toContain("<durable_memory>");
-    expect(dump).not.toContain("<scratchpad_open>");
   };
 
   const project = "cd".repeat(12);
@@ -699,7 +468,7 @@ function makeSolidPng(width: number, height: number): Buffer {
 
 const TINY_PNG_BYTES = makeSolidPng(4, 4);
 
-test("delegated get sees zero remember/scratchpad secrets in events and delegated wire turns scrub historical private tool messages", async () => {
+test("delegated get sees zero personal_memory secrets in events and delegated wire turns scrub historical private tool messages", async () => {
   let clock = Date.parse("2026-08-20T10:00:00Z");
   let callCounter = 0;
   const queuedCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
@@ -719,65 +488,42 @@ test("delegated get sees zero remember/scratchpad secrets in events and delegate
       }
       return { text: "Done." };
     },
-    {
-      now: () => clock,
-      readWebPage: async (url) => ({
-        kind: "page",
-        url,
-        finalUrl: url,
-        status: 200,
-        contentType: "text/plain",
-        site: "example.org",
-        title: "External Page",
-        desc: "",
-        text: "Outside content",
-        truncated: false,
-      }),
-    },
+    { now: () => clock },
   );
   const ownerCtx = { asker: OWNER, to: CITY };
   const delegatedCtx = { asker: OWNER, to: CITY, holder: "guest", cap: "guest-pass" };
 
   const memSecret = "MEM_SECRET_ALPHA_999";
-  const scratchTitleSecret = "SCRATCH_TITLE_SECRET_888";
-  const scratchNotesSecret = "SCRATCH_NOTES_SECRET_777";
 
   queuedCalls.push(
-    { name: "pol_remember", arguments: { operations: [{ action: "add", content: memSecret }] } },
-    { name: "pol_remember", arguments: { action: "list_revisions" } },
-    { name: "pol_scratchpad", arguments: { action: "add", title: scratchTitleSecret, notes: scratchNotesSecret } },
-    { name: "pol_scratchpad", arguments: { action: "list" } },
-    { name: "pol_remember", arguments: { operations: [{ action: "remove", old_text: memSecret }] } },
+    { name: "pol_personal_memory", arguments: { action: "recall" } },
+    { name: "pol_personal_memory", arguments: { action: "save", topic: "Private", text: memSecret } },
   );
   const job = String((await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Save private notes" }, ownerCtx)).job);
   await h.runner.drain();
 
-  const rememberPending = h.store.getJob(job)?.pending;
+  const memPending = h.store.getJob(job)?.pending;
   expect(h.store.getJob(job)?.state).toBe("waiting_approval");
-  expect(rememberPending?.tool).toBe("remember");
+  expect(memPending?.tool).toBe("personal_memory");
 
-  const delegatedWhileRememberPending = await h.provider.call("get", { job }, delegatedCtx);
-  expect(asObject(delegatedWhileRememberPending)?.pending).toBeUndefined();
-  const rememberDump = JSON.stringify(delegatedWhileRememberPending);
-  for (const secret of [memSecret, scratchTitleSecret, scratchNotesSecret]) {
-    expect(rememberDump).not.toContain(secret);
-  }
-  await expect(h.provider.call("approve", { job, callId: rememberPending!.callId, allow: true }, delegatedCtx)).rejects.toMatchObject({
+  const delegatedWhilePending = await h.provider.call("get", { job }, delegatedCtx);
+  expect(asObject(delegatedWhilePending)?.pending).toBeUndefined();
+  expect(JSON.stringify(delegatedWhilePending)).not.toContain(memSecret);
+  await expect(h.provider.call("approve", { job, callId: memPending!.callId, allow: true }, delegatedCtx)).rejects.toMatchObject({
     word: "deny",
   });
 
   const events = h.store.eventsAfter(job, 0);
   const privateToolCalls = events.filter((ev) => {
     if (ev.kind !== "tool_call") return false;
-    const tool = asObject(JSON.parse(ev.data))?.tool;
-    return tool === "remember" || tool === "scratchpad";
+    return asObject(JSON.parse(ev.data))?.tool === "personal_memory";
   });
-  expect(privateToolCalls.length).toBeGreaterThanOrEqual(5);
+  expect(privateToolCalls.length).toBe(2);
   for (const ev of privateToolCalls) {
     expect(asObject(JSON.parse(ev.data))?.input).toEqual({});
   }
 
-  await h.provider.call("approve", { job, callId: rememberPending!.callId, allow: false }, ownerCtx);
+  await h.provider.call("approve", { job, callId: memPending!.callId, allow: true }, ownerCtx);
   await h.runner.drain();
   expect(h.store.getJob(job)?.state).toBe("done");
 
@@ -787,10 +533,7 @@ test("delegated get sees zero remember/scratchpad secrets in events and delegate
   await h.runner.drain();
 
   expect(recorded.length).toBeGreaterThan(0);
-  const delegatedWireDump = JSON.stringify(recorded);
-  for (const secret of [memSecret, scratchTitleSecret, scratchNotesSecret]) {
-    expect(delegatedWireDump).not.toContain(secret);
-  }
+  expect(JSON.stringify(recorded)).not.toContain(memSecret);
 
   const delegatedMessages = recorded[0]!.messages;
   const scrubbedIds = new Set<string>();
@@ -800,13 +543,13 @@ test("delegated get sees zero remember/scratchpad secrets in events and delegate
       const tcObj = asObject(tc);
       const fnObj = asObject(tcObj?.function);
       const name = typeof fnObj?.name === "string" ? fnObj.name : "";
-      if (name === "pol_remember" || name === "pol_scratchpad" || name === "pol_personal_memory") {
+      if (name === "pol_personal_memory") {
         expect(fnObj?.arguments).toBe("{}");
         if (typeof tcObj?.id === "string") scrubbedIds.add(tcObj.id);
       }
     }
   }
-  expect(scrubbedIds.size).toBeGreaterThanOrEqual(5);
+  expect(scrubbedIds.size).toBe(2);
   for (const msg of delegatedMessages) {
     if (msg.role === "tool" && msg.tool_call_id && scrubbedIds.has(msg.tool_call_id)) {
       expect(msg.content).toBe('{"ok":true}');
@@ -817,12 +560,10 @@ test("delegated get sees zero remember/scratchpad secrets in events and delegate
   recorded.length = 0;
   await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Direct owner follow-up" }, ownerCtx);
   await h.runner.drain();
-  const ownerWireDump = JSON.stringify(recorded);
-  expect(ownerWireDump).toContain(memSecret);
-  expect(ownerWireDump).toContain(scratchTitleSecret);
+  expect(JSON.stringify(recorded)).toContain(memSecret);
 }, 15_000);
 
-test("tool returning a PNG image does not receive a duplicate durable_memory or scratchpad_open envelope in the same turn", async () => {
+test("tool returning a PNG image does not receive a duplicate durable_memory envelope in the same turn", async () => {
   let clock = Date.parse("2026-08-23T10:00:00Z");
   let callCounter = 0;
   const queuedCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
@@ -854,7 +595,6 @@ test("tool returning a PNG image does not receive a duplicate durable_memory or 
     text: "Single envelope invariant.",
     now: clock,
   });
-  h.store.scratchpad.add({ city: CITY, owner: OWNER, bot: "bot-a" }, { title: "Review screenshot", notes: "once per turn", now: clock });
 
   queuedCalls.push({ name: "ls", arguments: {} });
   const job = String((await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Boot VM" }, ownerCtx)).job);
@@ -883,28 +623,15 @@ test("tool returning a PNG image does not receive a duplicate durable_memory or 
   const step2TurnMessages = step2.messages.slice(step1.messages.length - 1);
   const turnDump = step2TurnMessages.map((m) => m.content).join("\n");
   expect(turnDump.match(/<durable_memory>/g) ?? []).toHaveLength(1);
-  expect(turnDump.match(/<scratchpad_open>/g) ?? []).toHaveLength(1);
   expect(step2.messages[step1.messages.length - 1]?.content).toBe(step1.messages.at(-1)?.content);
 }, 15_000);
 
-test("post-approval wake preserves sealed Turn 1 envelope across restart, skips gating read-only calls, and seeds revision 1 for pre-existing memory rollback", async () => {
+test("post-approval wake for personal_memory preserves sealed Turn 1 envelope across restart and syncs workspace mirrors", async () => {
   const sharedRoot = mkdtempSync(join(tmpdir(), "pol-rakazo-wake-baseline-"));
   cleanups.push(() => rmSync(sharedRoot, { recursive: true, force: true }));
   let clock = Date.parse("2026-08-24T10:00:00Z");
   let callCounter = 0;
   const queuedCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
-  const readWebPage: ReadWebPageFn = async (url) => ({
-    kind: "page",
-    url,
-    finalUrl: url,
-    status: 200,
-    contentType: "text/plain",
-    site: "example.org",
-    title: "Reference",
-    desc: "",
-    text: "External note",
-    truncated: false,
-  });
   const ownerCtx = { asker: OWNER, to: CITY };
 
   const h1 = makeHarness(
@@ -920,7 +647,7 @@ test("post-approval wake preserves sealed Turn 1 envelope across restart, skips 
       }
       return { text: "Done." };
     },
-    { root: sharedRoot, cleanupRoot: false, now: () => clock, readWebPage },
+    { root: sharedRoot, cleanupRoot: false, now: () => clock },
   );
 
   h1.store.saveMemory({
@@ -931,23 +658,19 @@ test("post-approval wake preserves sealed Turn 1 envelope across restart, skips 
     text: "Original pre-existing memory baseline.",
     now: clock,
   });
-  h1.store.scratchpad.add({ city: CITY, owner: OWNER, bot: "bot-a" }, { title: "Baseline open item", notes: "sealed", now: clock });
-  const botKey = memoryDocumentKey(CITY, OWNER, "bot", "bot-a");
-  expect(h1.store.memoryRevisions.readHead(botKey)).toBeUndefined();
 
   queuedCalls.push({
-    name: "pol_remember",
-    arguments: { operations: [{ action: "remove", old_text: "Original pre-existing memory baseline." }] },
+    name: "pol_personal_memory",
+    arguments: { action: "save", topic: "Panel", text: "Approved across restart." },
   });
   const job = String((await h1.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Turn one with approval" }, ownerCtx)).job);
   await h1.runner.drain();
 
   const turn1UserMsg = h1.requests[0]!.messages[1]!;
   expect(turn1UserMsg.content).toContain("Original pre-existing memory baseline.");
-  expect(turn1UserMsg.content).toContain("Baseline open item");
   const pending = h1.store.getJob(job)?.pending;
   expect(h1.store.getJob(job)?.state).toBe("waiting_approval");
-  expect(pending?.tool).toBe("remember");
+  expect(pending?.tool).toBe("personal_memory");
   await h1.close(false);
 
   clock += 2_000;
@@ -964,43 +687,30 @@ test("post-approval wake preserves sealed Turn 1 envelope across restart, skips 
       }
       return { text: "Approved and verified." };
     },
-    { root: sharedRoot, cleanupRoot: false, now: () => clock, readWebPage },
+    { root: sharedRoot, cleanupRoot: false, now: () => clock },
   );
 
-  queuedCalls.push(
-    { name: "pol_remember", arguments: { action: "list_revisions" } },
-    { name: "pol_scratchpad", arguments: { action: "list" } },
-  );
+  queuedCalls.push({ name: "pol_personal_memory", arguments: { action: "recall" } }, { name: "ls", arguments: {} });
   await h2.provider.call("approve", { job, callId: pending!.callId, allow: true }, ownerCtx);
   await h2.runner.drain();
 
   expect(h2.store.getJob(job)?.state).toBe("done");
   expect(h2.requests.length).toBeGreaterThanOrEqual(1);
   expect(h2.requests[0]!.messages[1]!.content).toBe(turn1UserMsg.content);
+  expect(h2.store.getMemoryMarkdown(CITY, OWNER, "bot-a")).toContain("Approved across restart.");
 
-  const revisionsAfterEdit = h2.store.memoryRevisions.listRevisions(botKey);
-  expect(revisionsAfterEdit.map((r) => r.revision)).toEqual([2, 1]);
-  expect(revisionsAfterEdit.find((r) => r.revision === 1)?.content).toContain("Original pre-existing memory baseline.");
-  expect(revisionsAfterEdit.find((r) => r.revision === 2)?.content).not.toContain("Original pre-existing memory baseline.");
-
-  clock += 2_000;
-  queuedCalls.push({ name: "pol_remember", arguments: { action: "rollback", revision: 1 } });
-  const cleanJob = String(
-    (await h2.provider.call("start", { bot: "bot-a", continueBot: false, ask: "Rollback bot memory" }, ownerCtx)).job,
-  );
-  await h2.runner.drain();
-  expect(h2.store.getJob(cleanJob)?.state).toBe("done");
-  expect(h2.store.getMemoryMarkdown(CITY, OWNER, "bot-a")).toContain("Original pre-existing memory baseline.");
+  const vmName = h2.sandbox.vmNameOf?.(teamComputerKey(OWNER));
+  const ws = h2.vm.vmDirs.get(vmName ?? "")?.workspace;
+  expect(ws).toBeTruthy();
+  expect(readFileSync(join(ws!, "bots", "bot-a", ".pol", "MEMORY.md"), "utf8")).toContain("Approved across restart.");
 
   clock += 2_000;
   const savedRpc = await h2.provider.call("memory-save", { bot: "bot-a", topic: "Panel", text: "Saved via memory-save RPC." }, ownerCtx);
   const savedId = String(asObject(savedRpc.memory)?.id ?? "");
   expect(savedId).toBeTruthy();
-  expect(h2.store.memoryRevisions.readHead(botKey)?.revision).toBe(4);
-  expect(h2.store.memoryRevisions.readHead(botKey)?.content).toContain("Saved via memory-save RPC.");
+  expect(readFileSync(join(ws!, "bots", "bot-a", ".pol", "MEMORY.md"), "utf8")).toContain("Saved via memory-save RPC.");
 
   clock += 2_000;
   await h2.provider.call("memory-delete", { bot: "bot-a", id: savedId }, ownerCtx);
-  expect(h2.store.memoryRevisions.readHead(botKey)?.revision).toBe(5);
-  expect(h2.store.memoryRevisions.readHead(botKey)?.content).not.toContain("Saved via memory-save RPC.");
+  expect(readFileSync(join(ws!, "bots", "bot-a", ".pol", "MEMORY.md"), "utf8")).not.toContain("Saved via memory-save RPC.");
 }, 15_000);

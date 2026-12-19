@@ -88,35 +88,31 @@ test("a correction must identify the preference, a second fact can be explicitly
   const store = new AgentStore(":memory:");
   const read = () => store.listMemories(scope.city, scope.owner, scope.bot);
   try {
-    store.setMemoryMarkdown({
-      ...scope,
-      markdown: ["# MEMORY.md", "", "## 稿件语言", "- 双稿默认用繁体中文", "- 摘要另附英文版"].join("\n"),
-      now: 1,
-    });
+    const firstChinese = store.saveMemory({ ...scope, topic: "稿件语言", text: "双稿默认用繁体中文", now: 1 });
+    const english = store.saveMemory({ ...scope, topic: "稿件语言", text: "摘要另附英文版", now: 1 });
     expect(read()).toHaveLength(2);
-    const englishId = read().find((row) => row.text === "摘要另附英文版")?.id;
 
-    store.setMemoryMarkdown({
+    const updatedChinese = store.saveMemory({
       ...scope,
-      markdown: ["# MEMORY.md", "", "## 稿件语言", "- 双稿默认用简体中文", "- 摘要另附英文版"].join("\n"),
+      id: firstChinese.id,
+      topic: "稿件语言",
+      text: "双稿默认用简体中文",
       now: 2,
     });
     const updated = read();
     expect(updated).toHaveLength(2);
     expect(updated.map((row) => row.text).sort()).toEqual(["双稿默认用简体中文", "摘要另附英文版"]);
-    expect(updated.find((row) => row.text === "摘要另附英文版")?.id).toBe(englishId);
+    expect(updated.find((row) => row.text === "摘要另附英文版")?.id).toBe(english.id);
     expect(updated.find((row) => row.text === "摘要另附英文版")?.updatedAt).toBe(1);
 
-    const chineseRow = updated.find((row) => row.text === "双稿默认用简体中文");
-    if (!chineseRow) throw new Error("Missing updated preference");
     const viaRpc = store.saveMemory({
       ...scope,
-      id: chineseRow.id,
+      id: updatedChinese.id,
       topic: "稿件语言",
       text: "双稿默认用简体中文，标题保留原名",
       now: 3,
     });
-    expect(viaRpc.id).toBe(chineseRow.id);
+    expect(viaRpc.id).toBe(firstChinese.id);
     expect(store.getMemoryMarkdown(scope.city, scope.owner, scope.bot)).toContain("- 双稿默认用简体中文，标题保留原名");
     expect(store.getMemoryMarkdown(scope.city, scope.owner, scope.bot)).toContain("- 摘要另附英文版");
 
@@ -202,29 +198,12 @@ test("saveMemory upserts named fields, syncWorkspaceBotSkills syncs SKILL.md fil
     expect(store.listBotSkillFiles(scope.city, scope.owner, scope.bot)).toHaveLength(1);
     expect(read().find((m) => m.id === "skill:sleep-coach")?.skill?.name).toBe("sleep-coach");
 
-    expect(() =>
-      store.setMemoryMarkdown({
-        ...scope,
-        markdown: `# MEMORY.md\n\n## Big\n- ${"x".repeat(MAX_BOT_MEMORY_BYTES)}\n`,
-        now: 4,
-      }),
-    ).toThrow();
-
-    const tooMany = Array.from({ length: MAX_BOT_MEMORIES + 1 }, (_, i) => `- Item ${i}`).join("\n");
-    expect(() =>
-      store.setMemoryMarkdown({
-        ...scope,
-        markdown: `# MEMORY.md\n\n## Many\n${tooMany}\n`,
-        now: 5,
-      }),
-    ).toThrow();
-
     for (let i = 0; i < MAX_BOT_MEMORIES; i++) {
       store.saveMemory({ ...scope, topic: `Topic ${i}`, text: `Fact ${i}`, now: 10 + i });
     }
     expect(read()).toHaveLength(MAX_BOT_MEMORIES);
     expect(read().find((row) => row.id === "skill:sleep-coach")).toBeDefined();
-    expect(() => store.saveMemory({ ...scope, text: "x".repeat(MAX_BOT_MEMORY_BYTES), now: 200 })).toThrow();
+    expect(() => store.saveMemory({ ...scope, text: "x".repeat(MAX_BOT_MEMORY_BYTES + 1), now: 200 })).toThrow();
   } finally {
     store.close();
   }

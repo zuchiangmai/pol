@@ -23,7 +23,7 @@ const progress = s.object({
 });
 
 export function privateTurn(clientId?: string) {
-  return !clientId?.startsWith("dmr_") && !clientId?.startsWith("handoff_");
+  return !clientId?.startsWith("dmr_");
 }
 
 export function projectId(clientId?: string) {
@@ -31,10 +31,7 @@ export function projectId(clientId?: string) {
 }
 
 export function taskProject(clientId?: string) {
-  const id =
-    projectId(clientId) ??
-    /^handoff_([a-f0-9]{24})_[a-f0-9-]{36}$/.exec(clientId ?? "")?.[1] ??
-    /^personal-[a-f0-9]{64}-[0-9]+-([a-f0-9]{24})$/.exec(clientId ?? "")?.[1];
+  const id = projectId(clientId) ?? /^personal-[a-f0-9]{64}-[0-9]+-([a-f0-9]{24})$/.exec(clientId ?? "")?.[1];
   return id ? { projectId: id } : {};
 }
 export function turnContext(input: TurnContext | undefined, id: string | undefined) {

@@ -7,29 +7,27 @@ import { AgentStore, agentDbPath, MAX_BOT_MEMORIES } from "../src/store.ts";
 
 const scope = { city: "city", owner: "owner", bot: "editor" };
 const article = { topic: "Style", text: "Lead with an example." };
-const markdown = "# MEMORY.md\n\n## Style\n- Lead with an example.\n";
 
-test("a workspace can repeat an approved fact but cannot transfer its approval to another text, topic, or scope", () => {
+test("an agent-origin write cannot transfer owner approval to another text, topic, or scope", () => {
   const store = new AgentStore(":memory:");
   try {
     const saved = store.saveMemory({ ...scope, ...article, origin: "owner", kind: "article", now: 1 });
     expect(saved).toMatchObject({ origin: "owner", kind: "article" });
-    const rewritten = store.setMemoryMarkdown({ ...scope, markdown: `${markdown}- Another fact.\n`, now: 2 });
-    expect(rewritten[0]).toEqual(saved);
-    expect(rewritten[1]?.origin).toBe("agent");
+    const extra = store.saveMemory({ ...scope, topic: "Style", text: "Another fact.", origin: "agent", now: 2 });
+    expect(extra.origin).toBe("agent");
     for (const other of [{ owner: "other" }, { bot: "other" }, { city: "other" }]) {
-      const [copy] = store.setMemoryMarkdown({ ...scope, ...other, markdown, now: 3 });
-      expect(copy).toMatchObject({ id: saved.id, origin: "agent" });
-      expect(copy?.kind ?? "general").toBe("general");
+      const copy = store.saveMemory({ ...scope, ...other, ...article, origin: "agent", now: 3 });
+      expect(copy).toMatchObject({ origin: "agent" });
+      expect(copy.kind ?? "general").toBe("general");
     }
     for (const [topic, text] of [
       ["News", article.text],
       [article.topic, "Use a quote."],
-    ]) {
+    ] as const) {
       store.saveMemory({ ...scope, ...article, id: saved.id, origin: "owner", kind: "article", now: 4 });
-      const [edit] = store.setMemoryMarkdown({ ...scope, markdown: `- [${saved.id}] (${topic}): ${text}\n`, now: 4 });
+      const edit = store.saveMemory({ ...scope, id: saved.id, topic, text, origin: "agent", now: 5 });
       expect(edit).toMatchObject({ id: saved.id, origin: "agent", topic, text });
-      expect(edit?.kind ?? "general").toBe("general");
+      expect(edit.kind ?? "general").toBe("general");
     }
   } finally {
     store.close();
@@ -50,8 +48,6 @@ test("legacy rows stay unattributed across migration and explicit classification
   const read = () => store.listMemories(scope.city, scope.owner, scope.bot);
   try {
     expect(read()[0]).not.toHaveProperty("origin");
-    const [same] = store.setMemoryMarkdown({ ...scope, markdown, now: 2 });
-    expect(same?.origin ?? "unknown").toBe("unknown");
     const approved = store.saveMemory({ ...scope, ...article, origin: "owner", kind: "article", now: 3 });
     expect(approved).toMatchObject({ id: "old", kind: "article", origin: "owner" });
     const profile = store.saveMemory({ ...scope, origin: "owner", kind: "profile", text: "Prefer concise replies.", now: 4 });
@@ -70,16 +66,16 @@ test("legacy rows stay unattributed across migration and explicit classification
   }
 });
 
-test("deletion followed by a replay cannot resurrect an approval, even for the same deterministic ID", () => {
+test("deletion followed by an unapproved save cannot resurrect an approval, even for the same deterministic ID", () => {
   const store = new AgentStore(":memory:");
   try {
     const saved = store.saveMemory({ ...scope, ...article, origin: "owner", kind: "article", now: 1 });
     expect(store.deleteMemory(scope.city, scope.owner, scope.bot, saved.id)).toBe(true);
     expect(store.getMemoryMarkdown(scope.city, scope.owner, scope.bot)).not.toContain(article.text);
     expect(store.listMemories(scope.city, scope.owner, scope.bot)).toEqual([]);
-    const [copy] = store.setMemoryMarkdown({ ...scope, markdown, now: 2 });
+    const copy = store.saveMemory({ ...scope, ...article, origin: "agent", now: 2 });
     expect(copy).toMatchObject({ id: saved.id, origin: "agent" });
-    expect(copy?.kind ?? "general").toBe("general");
+    expect(copy.kind ?? "general").toBe("general");
     const unverified = store.saveMemory({ ...scope, ...article, kind: "article", now: 3 });
     expect(unverified.kind ?? "general").toBe("general");
     expect(unverified.origin).not.toBe("owner");
@@ -92,8 +88,10 @@ test("a direct confirmation applies to the surviving row when identical text was
   const store = new AgentStore(":memory:");
   try {
     for (const changes of [{ id: "explicit" }, { topic: "style" }]) {
-      store.setMemoryMarkdown({ ...scope, markdown: "", now: 1 });
-      store.setMemoryMarkdown({ ...scope, markdown, now: 2 });
+      for (const row of store.listMemories(scope.city, scope.owner, scope.bot)) {
+        store.deleteMemory(scope.city, scope.owner, scope.bot, row.id);
+      }
+      store.saveMemory({ ...scope, ...article, origin: "agent", now: 2 });
       const saved = store.saveMemory({ ...scope, ...article, ...changes, origin: "owner", kind: "profile", now: 3 });
       expect(saved).toMatchObject({ origin: "owner", kind: "profile", updatedAt: 3 });
       expect(store.listMemories(scope.city, scope.owner, scope.bot)).toEqual([saved]);
@@ -103,14 +101,14 @@ test("a direct confirmation applies to the surviving row when identical text was
   }
 });
 
-test("only one confirmed opening survives a change, even when the workspace already suggested its replacement", () => {
+test("only one confirmed opening survives a change, even when an unconfirmed note already suggested its replacement", () => {
   const store = new AgentStore(":memory:");
   const topic = "Article opening";
   const first = "Open with a question.";
   const second = "Open with a speaker example.";
   const read = () => store.listMemories(scope.city, scope.owner, scope.bot);
   try {
-    store.setMemoryMarkdown({ ...scope, markdown: `## ${topic}\n- ${second}\n`, now: 1 });
+    store.saveMemory({ ...scope, topic, text: second, origin: "agent", now: 1 });
     const previous = store.saveMemory({ ...scope, topic, text: first, origin: "owner", kind: "article", now: 2 });
     const changed = store.saveMemory({ ...scope, topic, text: second, origin: "owner", kind: "article", now: 3 });
     expect(changed).toMatchObject({ origin: "owner", kind: "article", id: previous.id, text: second });

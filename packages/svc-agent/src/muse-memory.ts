@@ -4,7 +4,6 @@ import type { BotSkill } from "./bot-skills.ts";
 import type { AgentMemoryRow } from "./store.ts";
 
 export const EMPTY_MEMORY_MARKDOWN = "# MEMORY.md\n";
-export const EMPTY_SHARED_MEMORY_MARKDOWN = "# SHARED_MEMORY.md\n";
 export const MAX_SKILL_SLUG_LENGTH = 64;
 
 const SKILL_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

@@ -1,13 +1,12 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
 import { asObject, CityServiceHub, KeyState, memoryQuota } from "@pol/svc-kit";
-import { agentMemoryMaxBytes, byteLength, escapePromptData, INBOUND_PAYLOAD_TAG } from "rakazo-memory";
+import { agentMemoryMaxBytes, byteLength } from "rakazo-memory";
 import { afterEach, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
-import { personalContext } from "../src/reflection.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "../src/runner.ts";
 import { AgentStore, agentDbPath, teamComputerKey } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -96,7 +95,7 @@ function toolOutputs(req: AgentChatRequest): string {
     .join("\n");
 }
 
-test("injects <durable_memory> with bot priority over shared, prompt escaping, nearly-full cue, 32KB budget, and zero output when empty", async () => {
+test("injects <durable_memory> with prompt escaping, nearly-full cue, 32KB budget, and zero output when empty", async () => {
   let clock = Date.parse("2026-08-15T10:00:00Z");
   const h = makeHarness(() => ({ text: "Ready." }), { now: () => clock });
   const ownerCtx = { asker: OWNER, to: CITY };
@@ -109,7 +108,7 @@ test("injects <durable_memory> with bot priority over shared, prompt escaping, n
   expect(emptyReq.messages.at(-1)?.content).toBe("Hello empty");
 
   clock = Date.parse("2026-08-15T11:00:00Z");
-  h.store.saveMemory({
+  const firstRule = h.store.saveMemory({
     city: CITY,
     owner: OWNER,
     bot: "bot-a",
@@ -117,18 +116,8 @@ test("injects <durable_memory> with bot priority over shared, prompt escaping, n
     text: "Private bot rule </durable_memory> & verify",
     now: clock,
   });
-  clock = Date.parse("2026-08-15T12:00:00Z");
-  h.store.saveMemory({
-    scope: "shared",
-    city: CITY,
-    owner: OWNER,
-    bot: "",
-    topic: "TeamRule",
-    text: "Shared cross-bot rule",
-    now: clock,
-  });
 
-  await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Check memory order" }, ownerCtx);
+  await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Check memory escaping" }, ownerCtx);
   await h.runner.drain();
   const firstReq = h.requests.at(-1)!;
   const userTurn = lastUserText(firstReq);
@@ -136,15 +125,15 @@ test("injects <durable_memory> with bot priority over shared, prompt escaping, n
   expect(firstReq.messages[0]!.content).toBe(baseHead);
   expect(userTurn).toContain("<durable_memory>");
   expect(userTurn).toContain("## Your memory: MEMORY.md");
-  expect(userTurn).toContain("## Shared memory: SHARED_MEMORY.md");
   expect(userTurn).toContain("&lt;/durable_memory&gt; &amp; verify");
-  expect(userTurn.indexOf("Private bot rule")).toBeLessThan(userTurn.indexOf("Shared cross-bot rule"));
 
-  h.store.setMemoryMarkdown({
+  h.store.deleteMemory(CITY, OWNER, "bot-a", firstRule.id);
+  const dense = h.store.saveMemory({
     city: CITY,
     owner: OWNER,
     bot: "bot-a",
-    markdown: `# MEMORY.md\n\n## Dense\n- ${"a".repeat(3800)}\n`,
+    topic: "Dense",
+    text: "a".repeat(3800),
     now: clock + 1,
   });
   await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Check nearly full" }, ownerCtx);
@@ -152,14 +141,31 @@ test("injects <durable_memory> with bot priority over shared, prompt escaping, n
   expect(systemText(h.requests.at(-1)!)).toBe(baseHead);
   expect(lastUserText(h.requests.at(-1)!)).toContain("nearly full: make room");
 
+  h.store.deleteMemory(CITY, OWNER, "bot-a", dense.id);
   const hugeTail = "RECENT_BOT_TAIL";
-  const bigDoc = `# MEMORY.md\n\n## Huge\n- OLD_EVICTED_HEAD\n- ${"🙂".repeat(8150)}\n- ${hugeTail}\n`;
-  h.store.setMemoryMarkdown({
+  h.store.saveMemory({
     city: CITY,
     owner: OWNER,
     bot: "bot-a",
-    markdown: bigDoc,
+    topic: "Huge",
+    text: "OLD_EVICTED_HEAD",
     now: clock + 2,
+  });
+  h.store.saveMemory({
+    city: CITY,
+    owner: OWNER,
+    bot: "bot-a",
+    topic: "Huge",
+    text: "🙂".repeat(8115),
+    now: clock + 3,
+  });
+  h.store.saveMemory({
+    city: CITY,
+    owner: OWNER,
+    bot: "bot-a",
+    topic: "Huge",
+    text: hugeTail,
+    now: clock + 4,
   });
   await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Check 32KB cap" }, ownerCtx);
   await h.runner.drain();
@@ -169,10 +175,9 @@ test("injects <durable_memory> with bot priority over shared, prompt escaping, n
   expect(byteLength(durableBlock)).toBeLessThanOrEqual(agentMemoryMaxBytes());
   expect(durableBlock).toContain(hugeTail);
   expect(durableBlock).not.toContain("OLD_EVICTED_HEAD");
-  expect(durableBlock).not.toContain("Shared cross-bot rule");
-});
+}, 20_000);
 
-test("crash-safe expiry archival writes cold archive before pruning hot memory, deduplicates on retry, and auto-archives on turn", async () => {
+test("temporary memories with until auto-prune on turn start and restage Team VM MEMORY.md cleanly", async () => {
   let clock = Date.parse("2026-03-05T10:00:00Z");
   const h = makeHarness(
     (req) => {
@@ -207,53 +212,27 @@ test("crash-safe expiry archival writes cold archive before pruning hot memory, 
     text: "Keep replies concise.",
     now: clock,
   });
-  h.store.saveMemory({
-    scope: "shared",
-    city: CITY,
-    owner: OWNER,
-    bot: "",
-    topic: "Office",
-    text: "Shared temp key 9911.",
-    until: "2026-03-19",
-    now: clock,
-  });
+
+  expect(h.store.pruneEndedMemories(CITY, OWNER, "bot-a", clock)).toBe(false);
+  expect(h.store.listMemories(CITY, OWNER, "bot-a")).toHaveLength(2);
 
   clock = Date.parse("2026-03-20T13:00:00Z");
-  expect(() =>
-    h.store.archiveEndedMemories(CITY, OWNER, "bot", "bot-a", clock, {
-      afterArchiveWrite: () => {
-        throw new Error("simulated crash between archive and prune");
-      },
-    }),
-  ).toThrow("simulated crash");
-
-  expect(h.store.getMemoryArchive(CITY, OWNER, "bot", "bot-a").content).toContain("Vega Freight Iberia");
-  expect(h.store.listMemories(CITY, OWNER, "bot-a").some((m) => m.text.includes("Vega Freight Iberia"))).toBe(true);
-
-  const retry = h.store.archiveEndedMemories(CITY, OWNER, "bot", "bot-a", clock);
-  expect(retry).toEqual({ archived: true, count: 1 });
-  const archiveText = h.store.getMemoryArchive(CITY, OWNER, "bot", "bot-a").content;
-  expect(archiveText.match(/Vega Freight Iberia/g)).toHaveLength(1);
-  expect(h.store.listMemories(CITY, OWNER, "bot-a").map((m) => m.text)).toEqual(["Keep replies concise."]);
-
   await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "touch workspace after expiry" }, { asker: OWNER, to: CITY });
   await h.runner.drain();
 
+  expect(h.store.listMemories(CITY, OWNER, "bot-a").map((m) => m.text)).toEqual(["Keep replies concise."]);
   const userAfterExpiry = lastUserText(h.requests.at(-1)!);
   expect(userAfterExpiry).toContain("Keep replies concise.");
-  expect(userAfterExpiry).not.toContain("Shared temp key 9911");
-  expect(h.store.getMemoryArchive(CITY, OWNER, "shared").content).toContain("Shared temp key 9911");
-  expect(h.store.listSharedMemories(CITY, OWNER)).toEqual([]);
+  expect(userAfterExpiry).not.toContain("Vega Freight Iberia");
 
   const vmName = h.sandbox.vmNameOf?.(teamComputerKey(OWNER));
   const ws = h.vm.vmDirs.get(vmName!)?.workspace;
   expect(ws).toBeTruthy();
   expect(readFileSync(join(ws!, "bots", "bot-a", ".pol", "MEMORY.md"), "utf8")).toContain("Keep replies concise.");
   expect(readFileSync(join(ws!, "bots", "bot-a", ".pol", "MEMORY.md"), "utf8")).not.toContain("Vega Freight");
-  expect(readFileSync(join(ws!, "shared", ".pol", "SHARED_MEMORY.md"), "utf8")).not.toContain("Shared temp key 9911");
-});
+}, 20_000);
 
-test("cross-bot shared memory, Team VM mirrors, 4KB budget guard, and bilingual cold archive search", async () => {
+test("personal_memory approval card, Team VM MEMORY.md mirror, 4KB budget guard, and per-bot/owner isolation", async () => {
   const clock = Date.parse("2026-06-01T10:00:00Z");
   let callCounter = 0;
   let queuedCall: { name: string; arguments: Record<string, unknown> } | undefined;
@@ -285,225 +264,78 @@ test("cross-bot shared memory, Team VM mirrors, 4KB budget guard, and bilingual 
 
   queuedCall = {
     name: "personal_memory",
-    arguments: { action: "save", scope: "bot", topic: "BotOnly", text: "Bot A private style." },
+    arguments: { action: "save", topic: "Finance", text: "Invoices go to finance.", until: "2026-12-31" },
   };
   const jobPriv = String((await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Save bot A note" }, ownerCtx)).job);
   await h.runner.drain();
+  expect(h.store.listMemories(CITY, OWNER, "bot-a")).toEqual([]);
   const pendPriv = h.store.getJob(jobPriv)?.pending;
   expect(pendPriv?.tool).toBe("personal_memory");
   await h.provider.call("approve", { job: jobPriv, callId: pendPriv!.callId, allow: true }, ownerCtx);
   await h.runner.drain();
 
-  queuedCall = {
-    name: "personal_memory",
-    arguments: {
-      action: "save",
-      scope: "shared",
-      topic: "Finance",
-      text: "Invoices go to finance.",
-      until: "2026-12-31",
-    },
-  };
-  const jobShared = String((await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Save shared rule" }, ownerCtx)).job);
-  await h.runner.drain();
-  expect(h.store.listSharedMemories(CITY, OWNER)).toEqual([]);
-  const pendShared = h.store.getJob(jobShared)?.pending;
-  expect(pendShared?.tool).toBe("personal_memory");
-  await h.provider.call("approve", { job: jobShared, callId: pendShared!.callId, allow: true }, ownerCtx);
-  await h.runner.drain();
-
   const vmName = h.sandbox.vmNameOf?.(teamComputerKey(OWNER));
   const ws = h.vm.vmDirs.get(vmName!)?.workspace;
   expect(ws).toBeTruthy();
-  expect(readFileSync(join(ws!, "bots", "bot-a", ".pol", "MEMORY.md"), "utf8")).toContain("Bot A private style.");
-  expect(readFileSync(join(ws!, "shared", ".pol", "SHARED_MEMORY.md"), "utf8")).toContain("Invoices go to finance.");
-  expect(readFileSync(join(ws!, "shared", ".pol", "SHARED_MEMORY.md"), "utf8")).toContain("ends 2026-12-31");
+  expect(readFileSync(join(ws!, "bots", "bot-a", ".pol", "MEMORY.md"), "utf8")).toContain("Invoices go to finance.");
+  expect(readFileSync(join(ws!, "bots", "bot-a", ".pol", "MEMORY.md"), "utf8")).toContain("ends 2026-12-31");
+
+  const listedRpc = await h.provider.call("memory-list", { bot: "bot-a" }, ownerCtx);
+  expect(listedRpc).toMatchObject({
+    memories: [expect.objectContaining({ bot: "bot-a", topic: "Finance", origin: "owner", tainted: false })],
+  });
 
   h.store.saveMemory({
-    scope: "shared",
     city: CITY,
     owner: OWNER,
-    bot: "",
+    bot: "bot-a",
     topic: "BudgetPadA",
     text: "x".repeat(1850),
     now: clock + 1,
   });
   h.store.saveMemory({
-    scope: "shared",
     city: CITY,
     owner: OWNER,
-    bot: "",
+    bot: "bot-a",
     topic: "BudgetPadB",
     text: "x".repeat(1850),
     now: clock + 2,
   });
   queuedCall = {
     name: "personal_memory",
-    arguments: { action: "save", scope: "shared", topic: "Oversized", text: "y".repeat(600) },
+    arguments: { action: "save", topic: "Oversized", text: "y".repeat(600) },
   };
-  const jobOver = String((await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Save huge shared note" }, ownerCtx)).job);
+  const jobOver = String((await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Save huge note" }, ownerCtx)).job);
   await h.runner.drain();
   expect(h.store.getJob(jobOver)?.state).toBe("done");
   expect(lastToolOut).toContain("over the 4096-byte limit");
 
   queuedCall = {
     name: "personal_memory",
-    arguments: { action: "save", scope: "shared", topic: "BadDate", text: "Temp", until: "2026-02-30" },
+    arguments: { action: "save", topic: "BadDate", text: "Temp", until: "2026-02-30" },
   };
   const jobBadDate = String((await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Save bad date" }, ownerCtx)).job);
   await h.runner.drain();
   expect(h.store.getJob(jobBadDate)?.state).toBe("done");
   expect(lastToolOut).toContain("YYYY-MM-DD");
 
-  queuedCall = { name: "personal_memory", arguments: { action: "recall", scope: "shared" } };
-  await h.provider.call("start", { bot: "bot-b", continueBot: true, ask: "Recall shared rule on bot B" }, ownerCtx);
+  queuedCall = { name: "personal_memory", arguments: { action: "recall" } };
+  await h.provider.call("start", { bot: "bot-b", continueBot: true, ask: "Recall on bot B" }, ownerCtx);
   await h.runner.drain();
-  const botBUser = lastUserText(h.requests.at(-1)!);
-  expect(botBUser).toContain("Invoices go to finance.");
-  expect(botBUser).not.toContain("Bot A private style.");
-  expect(lastToolOut).toContain("Invoices go to finance.");
-  expect(lastToolOut).not.toContain("Bot A private style.");
+  expect(lastUserText(h.requests.at(-1)!)).not.toContain("Invoices go to finance.");
+  expect(lastToolOut).not.toContain("Invoices go to finance.");
 
-  await h.provider.call("start", { bot: "bot-b", continueBot: true, ask: "Check isolation" }, { asker: OTHER, to: CITY });
+  await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Check owner isolation" }, { asker: OTHER, to: CITY });
   await h.runner.drain();
   expect(lastUserText(h.requests.at(-1)!)).not.toContain("Invoices go to finance.");
 
-  queuedCall = {
-    name: "write",
-    arguments: {
-      path: "/workspace/shared/.pol/SHARED_MEMORY.md",
-      content: "# SHARED_MEMORY.md\n\n## Finance\n- Invoices go to finance. (saved 2026-06-01, ends 2026-12-31)\n- Wire cutoff is 16:00.\n",
-    },
-  };
-  const jobSyncShared = String(
-    (await h.provider.call("start", { bot: "bot-b", continueBot: true, ask: "Edit shared mirror" }, ownerCtx)).job,
-  );
-  await h.runner.drain();
-  expect(h.store.listSharedMemories(CITY, OWNER).map((m) => m.text)).toContain("Wire cutoff is 16:00.");
-  expect(
-    h.store.eventsAfter(jobSyncShared, 0).some((ev) => ev.kind === "tool_result" && asObject(JSON.parse(ev.data))?.memorySynced === true),
-  ).toBe(true);
-
-  h.store.appendMemoryArchive(
-    CITY,
-    OWNER,
-    "bot",
-    "bot-b",
-    [
-      {
-        topic: "Q3 Customs",
-        text: "2026-07-01: temporary broker Vega Freight Iberia under VF-2026-Q3. (saved 2026-07-01, ends 2026-09-30)",
-      },
-      { topic: "Q3 Customs", text: "Q3临时报关行是织女星货运，合同号VF-2026-Q3。(saved 2026-07-01, ends 2026-09-30)" },
-    ],
-    clock,
-  );
-  h.store.appendMemoryArchive(
-    CITY,
-    OWNER,
-    "shared",
-    "",
-    [{ topic: "Old", text: "Past vendor <script>alert(1)</script> ended 2026-01-01." }],
-    clock,
-  );
-
-  queuedCall = { name: "personal_memory", arguments: { action: "archive", query: "上季度的报关行" } };
-  await h.provider.call("start", { bot: "bot-b", continueBot: true, ask: "查一下上季度的报关行" }, ownerCtx);
-  await h.runner.drain();
-  expect(lastToolOut).toContain("织女星货运");
-  expect(lastToolOut).not.toContain("Wire cutoff");
-
-  queuedCall = { name: "personal_memory", arguments: { action: "archive", query: "customs VF-2026-Q3" } };
-  const archiveJob = String(
-    (await h.provider.call("start", { bot: "bot-b", continueBot: true, ask: "Search customs archive" }, ownerCtx)).job,
-  );
-  await h.runner.drain();
-  expect(h.store.getJob(archiveJob)?.state).toBe("done");
-  expect(lastToolOut).toContain("Vega Freight Iberia");
-
-  queuedCall = { name: "personal_memory", arguments: { action: "archive" } };
-  await h.provider.call("start", { bot: "bot-b", continueBot: true, ask: "Read all archive" }, ownerCtx);
-  await h.runner.drain();
-  expect(lastToolOut).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
-
-  const delegated = await h.provider.call("get", { job: archiveJob }, { asker: OWNER, to: CITY, holder: "guest", cap: "guest-pass" });
-  expect(JSON.stringify(delegated)).not.toContain("Vega Freight Iberia");
-  expect(JSON.stringify(delegated)).not.toContain("织女星货运");
-  expect(existsSync(join(ws!, "shared", ".pol", "SHARED_MEMORY.md"))).toBe(true);
+  const delegated = await h.provider.call("get", { job: jobPriv }, { asker: OWNER, to: CITY, holder: "guest", cap: "guest-pass" });
+  expect(asObject(delegated)).toBeTruthy();
+  expect(JSON.stringify(delegated)).not.toContain("Invoices go to finance.");
 }, 30_000);
 
-test("personalContext uses runRecallQuery to rank observations by inner webhook/peer event text", () => {
-  const store = new AgentStore(":memory:");
-  try {
-    const baseJob = store.createJob({ city: CITY, asker: OWNER, bot: "bot-a", ask: "Initial", slot: "main", think: false, now: 1 }).job;
-    for (let i = 0; i < 16; i++) {
-      const fillerJob = store.createJob({
-        city: CITY,
-        asker: OWNER,
-        bot: "bot-a",
-        ask: `Routine triage sorting inbox email rule number ${i}.`,
-        slot: "main",
-        think: false,
-        now: 10 + i,
-      }).job;
-      store.observations.record(
-        { city: CITY, owner: OWNER, bot: "bot-a", project: "" },
-        {
-          job: fillerJob.id,
-          seq: 1,
-          now: 20 + i,
-          revision: "",
-          facts: [{ kind: "habit", text: `Routine triage sorting inbox email rule number ${i}.` }],
-          forget: [],
-        },
-      );
-    }
-    const targetJob = store.createJob({
-      city: CITY,
-      asker: OWNER,
-      bot: "bot-a",
-      ask: "My billing invoices for Vega Freight go to finance.",
-      slot: "main",
-      think: false,
-      now: 100,
-    }).job;
-    store.observations.record(
-      { city: CITY, owner: OWNER, bot: "bot-a", project: "" },
-      {
-        job: targetJob.id,
-        seq: 1,
-        now: 101,
-        revision: "",
-        facts: [{ kind: "preference", text: "My billing invoices for Vega Freight go to finance." }],
-        forget: [],
-      },
-    );
-
-    const longHeader = Array.from({ length: 12 }, () => "Routine triage sorting inbox email rule.").join(" ");
-    const webhookPrompt = [
-      longHeader,
-      `<${INBOUND_PAYLOAD_TAG}>`,
-      escapePromptData(JSON.stringify({ id: "evt_99", subject: "Vega Freight billing invoices" })),
-      `</${INBOUND_PAYLOAD_TAG}>`,
-    ].join("\n");
-
-    const ctx = personalContext(store, baseJob, webhookPrompt, { trigger: "webhook" });
-    expect(ctx).toContain("Vega Freight");
-
-    const peerCtx = personalContext(store, baseJob, longHeader, {
-      trigger: "bot_message",
-      peerMessageText: "Send Vega Freight billing invoices to finance",
-    });
-    expect(peerCtx).toContain("Vega Freight");
-  } finally {
-    store.close();
-  }
-});
-
-test("zero durable or shared memory leakage in privateCall, Garden, Recap, delegated, and routine runs", async () => {
+test("zero durable memory leakage in privateCall, Garden, Recap, delegated, and routine runs", async () => {
   const botSecret = "BOT_SECRET_ALPHA_9182";
-  const sharedSecret = "SHARED_SECRET_BETA_7364";
-  const obsSecret = "OBS_SECRET_GAMMA_5541";
 
   const recordedRequests: AgentChatRequest[] = [];
   const h = makeHarness(async (req) => {
@@ -512,26 +344,10 @@ test("zero durable or shared memory leakage in privateCall, Garden, Recap, deleg
   });
 
   h.store.saveMemory({ city: CITY, owner: OWNER, bot: "bot-a", topic: "Secret", text: botSecret, now: 10 });
-  h.store.saveMemory({ scope: "shared", city: CITY, owner: OWNER, bot: "", topic: "SharedSecret", text: sharedSecret, now: 11 });
-  const obsJob = h.store.createJob({
-    city: CITY,
-    asker: OWNER,
-    bot: "bot-a",
-    ask: `Remember ${obsSecret}`,
-    slot: "main",
-    think: false,
-    now: 12,
-  }).job;
-  h.store.observations.record(
-    { city: CITY, owner: OWNER, bot: "bot-a", project: "" },
-    { job: obsJob.id, seq: 1, now: 13, revision: "", facts: [{ kind: "habit", text: `Work note ${obsSecret}` }], forget: [] },
-  );
 
   const assertNoLeaks = (reqs: readonly AgentChatRequest[]) => {
     const dump = JSON.stringify(reqs);
     expect(dump).not.toContain(botSecret);
-    expect(dump).not.toContain(sharedSecret);
-    expect(dump).not.toContain(obsSecret);
     expect(dump).not.toContain("<durable_memory>");
   };
 
@@ -622,4 +438,4 @@ test("zero durable or shared memory leakage in privateCall, Garden, Recap, deleg
   });
   await h.runner.drain();
   assertNoLeaks(recordedRequests);
-});
+}, 20_000);

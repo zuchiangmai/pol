@@ -143,13 +143,14 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
               cut: false,
               calls: [
                 {
-                  id: "call_mem_save",
+                  id: "call_skill_save",
                   type: "function",
                   function: {
                     name: "write",
                     arguments: JSON.stringify({
-                      path: "MEMORY.md",
-                      content: "# MEMORY.md\n\n## sleep\n- Compare bedtime regularity before total hours\n",
+                      path: ".pol/bot-skills/bedtime-audit/SKILL.md",
+                      content:
+                        "---\nname: bedtime-audit\ndescription: Compare bedtime regularity before total hours\n---\n\n1. Compare bedtime regularity before total hours.\n",
                     }),
                   },
                 },
@@ -207,7 +208,12 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
 
     const memories = store.listMemories(CITY, ALICE, "sleep-bot");
     expect(memories).toEqual(
-      expect.arrayContaining([expect.objectContaining({ topic: "sleep", text: "Compare bedtime regularity before total hours" })]),
+      expect.arrayContaining([
+        expect.objectContaining({
+          topic: "Skill: bedtime-audit",
+          text: expect.stringContaining("Compare bedtime regularity before total hours"),
+        }),
+      ]),
     );
   }, 45_000);
 
@@ -635,6 +641,11 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
       { asker: COORD, to: CITY },
     );
     await runner.drain();
+    await provider.call(
+      "memory-save",
+      { bot: "city-helper", owner: COORD, topic: "tone", text: "Keep replies concise" },
+      { asker: COORD, to: CITY },
+    );
     await provider.call("say", { job: String(started.job), text: "好的继续", uiLang: "en" }, { asker: COORD, to: CITY });
     await runner.drain();
 
@@ -801,18 +812,6 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
                     arguments: JSON.stringify({ transcriptText: "1\n00:00:01,000 --> 00:00:03,000\nOffline note" }),
                   },
                 },
-                {
-                  id: "c_mem",
-                  type: "function",
-                  function: {
-                    name: "edit",
-                    arguments: JSON.stringify({
-                      path: "MEMORY.md",
-                      oldText: "- Use markdown bullets",
-                      newText: "- Use markdown bullets\n\n## vault\n- Private pin note",
-                    }),
-                  },
-                },
               ],
             };
           }
@@ -868,6 +867,8 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     expect(drawResult).toContain('"cid"');
     expect(sttResult).toContain("transcribed speech");
     expect(srtOfflineResult).toContain("Offline note");
+
+    await provider.call("memory-save", { bot: "journal", topic: "vault", text: "Private pin note" }, { asker: ALICE, to: CITY });
 
     const freshStart = await provider.call(
       "start",
