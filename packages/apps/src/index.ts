@@ -415,6 +415,8 @@ export class AppsService extends Service {
   private idleCancel: (() => void) | undefined;
   private warmingBundles = false;
   private warmAgain = false;
+  private zuPostReady = false;
+  private zuPostWaking = false;
   private disposed = false;
   private readonly waiting = new Map<string, { listing: Listing; more: Waiting }>();
   private loader: PolLoader | undefined;
@@ -505,6 +507,7 @@ export class AppsService extends Service {
       this.commandBus.dispose();
       const mounted = [...new Set([...this.mounts.keys(), ...this.unmounting.keys()])];
       this.mounts.clear();
+      this.scopedApps.clear();
       this.rowOwners.clear();
       this.warmAgain = false;
       if (this.holding !== undefined) clearTimeout(this.holding);
@@ -527,7 +530,10 @@ export class AppsService extends Service {
       }
       return;
     }
-    this.ctx.on("city/changed", () => this.scheduleBundleWarm());
+    this.ctx.on("city/changed", () => {
+      this.maybeMountZuPostBridge();
+      this.scheduleBundleWarm();
+    });
     this.ctx.inject(["layout"], (sub) => {
       sub.effect(() => {
         const layout = sub.get("layout") as LayoutMirror | undefined;
@@ -542,15 +548,20 @@ export class AppsService extends Service {
         return () => off?.();
       }, "apps.route");
       sub.on("keys/loaded", () => {
+        this.maybeMountZuPostBridge();
         this.scheduleTileWarm();
         this.scheduleBundleWarm();
       });
       sub.on("link/state", (state) => {
         if (state === "up") {
           void this.syncRoute();
+          this.maybeMountZuPostBridge();
           this.scheduleBundleWarm();
         }
       });
+    });
+    this.ctx.inject(["apps", "layout"], (sub) => {
+      sub.effect(() => this.watchZuPostBridge(), "apps.zupost");
     });
     this.scheduleBundleWarm();
     const routePrimaries = this.roster.apps.filter((app) => app.enabled !== false && this.isRoutePrimary(app));
@@ -791,8 +802,13 @@ export class AppsService extends Service {
         }
       }
     } catch {}
+    for (const app of this.roster.apps) {
+      this.scopedApps.delete(app.id);
+      if (app.enabled === false && this.mounts.has(app.id)) void this.unmount(app.id);
+    }
     if (this.reconcileShipped()) this.write();
     else this.changed();
+    this.maybeMountZuPostBridge();
   }
 
   serializeRoster(): string {
@@ -1109,7 +1125,10 @@ export class AppsService extends Service {
       if (pending) await pending;
       if (!this.isEpoch(id, epoch)) return;
       await this.mount(next);
-      if (this.isEpoch(id, epoch)) this.scheduleBundleWarm();
+      if (this.isEpoch(id, epoch)) {
+        this.maybeMountZuPostBridge();
+        this.scheduleBundleWarm();
+      }
     } else await this.unmount(id);
   }
 
@@ -1248,7 +1267,7 @@ export class AppsService extends Service {
       this.roster.chosen = { ...this.roster.chosen, [id]: choice };
       changed = true;
       if (!choice.on) {
-        const cleanup = this.drop(id);
+        const cleanup = this.drop(id) ?? (this.scopedApps.delete(id) ? this.unmount(id) : undefined);
         if (cleanup) cleanups.push(cleanup);
         this.roster.wanted = this.roster.wanted.filter((x) => x !== id);
         continue;
@@ -1272,6 +1291,7 @@ export class AppsService extends Service {
     if (cleanups.length > 0) await Promise.all(cleanups);
     if (!changed) return;
     this.write();
+    this.maybeMountZuPostBridge();
     this.scheduleBundleWarm();
     if (waits) this.home.emit("apps/carried");
   }
@@ -1404,6 +1424,7 @@ export class AppsService extends Service {
         this.write();
       }
     }
+    this.maybeMountZuPostBridge();
     this.scheduleBundleWarm();
   }
 
@@ -1449,6 +1470,59 @@ export class AppsService extends Service {
   private hasPageLayout(): boolean {
     if (this.ctx.get("layout", false)) return true;
     return Object.values(this.loader?.store ?? {}).some((entry) => entry.options.name === "@pol/ui-layout/client");
+  }
+
+  private hasZuPostExtension(): boolean {
+    if (this.zuPostReady) return true;
+    if (typeof document === "undefined") return false;
+    return Boolean(document.documentElement?.dataset?.zupostExtension);
+  }
+
+  private watchZuPostBridge(): () => void {
+    this.maybeMountZuPostBridge();
+    const hasWin = typeof window !== "undefined" && typeof window.addEventListener === "function";
+    const root = typeof document !== "undefined" ? document.documentElement : undefined;
+    if (!hasWin && !root) return () => {};
+    const onReady = (): void => {
+      this.zuPostReady = true;
+      this.maybeMountZuPostBridge();
+    };
+    const onMutate = (): void => {
+      this.maybeMountZuPostBridge();
+    };
+    if (hasWin) window.addEventListener("zupost:ready", onReady);
+    let observer: MutationObserver | undefined;
+    if (typeof MutationObserver !== "undefined" && root) {
+      try {
+        const obs = new MutationObserver(onMutate);
+        obs.observe(root, { attributes: true, attributeFilter: ["data-zupost-extension"] });
+        observer = obs;
+      } catch {}
+    }
+    return () => {
+      if (hasWin) window.removeEventListener("zupost:ready", onReady);
+      observer?.disconnect();
+    };
+  }
+
+  private maybeMountZuPostBridge(): void {
+    if (this.disposed || !this.hasPageLayout() || !this.hasZuPostExtension()) return;
+    const installed = this.roster.apps.find((a) => a.publisher === POL && a.name === "post");
+    if (installed) {
+      if (installed.enabled !== false) {
+        void this.ensureMounted(installed, true).catch(() => undefined);
+      }
+      return;
+    }
+    const postId = appId(POL, "post");
+    if (this.roster.chosen[postId]?.on === false || this.roster.removed.includes(postId)) return;
+    if (this.zuPostWaking) return;
+    this.zuPostWaking = true;
+    void this.activateTarget("post", { withClient: true, city: this.scopeCity() })
+      .catch(() => undefined)
+      .finally(() => {
+        this.zuPostWaking = false;
+      });
   }
 
   private isLazyCatalogApp(app: Installed): boolean {

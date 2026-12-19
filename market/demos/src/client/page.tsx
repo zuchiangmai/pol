@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { computeReplaceBotSidebarPatch } from "../bots.ts";
 import { selectedDraft } from "../chat.ts";
 import { isGardenSite } from "../garden.ts";
-import { type DemosDeliverable, previewDeliverable, resolveBotConnectedPlugins } from "../model.ts";
+import { type DemosDeliverable, deliverableToMarkdown, previewDeliverable, resolveBotConnectedPlugins } from "../model.ts";
 import { canReceiveInPost, verifiedArticle } from "../recap-delivery.ts";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
 import { AgentRosterDock } from "./agent-roster.tsx";
@@ -217,6 +217,21 @@ function Workspace(props: DemosProps): ReactNode {
         : activeForCurrentBot
       : undefined;
   const canvasDeliverable = canvasTask?.deliverables.find((d) => d.id === ui.canvasDeliverableId);
+  const prevCanvasRef = useRef<{ readonly job: string; readonly count: number; readonly ids: ReadonlySet<string> } | undefined>(undefined);
+  useEffect(() => {
+    if (showingReturned || !ui.drawerOpen || ui.drawerTab !== "canvas" || !canvasTask) {
+      prevCanvasRef.current = undefined;
+      return;
+    }
+    const prev = prevCanvasRef.current;
+    const nextIds = new Set(canvasTask.deliverables.map((d) => d.id));
+    prevCanvasRef.current = { job: canvasTask.job, count: canvasTask.deliverables.length, ids: nextIds };
+    if (!prev || prev.job !== canvasTask.job || canvasTask.deliverables.length <= prev.count) return;
+    const latestArticle = canvasTask.deliverables.slice(prev.count).findLast((d) => !prev.ids.has(d.id) && d.kind === "post_article");
+    if (latestArticle && latestArticle.id !== ui.canvasDeliverableId) {
+      uiActions.openCanvas({ job: canvasTask.job, deliverableId: latestArticle.id }, false);
+    }
+  }, [showingReturned, ui.drawerOpen, ui.drawerTab, ui.canvasDeliverableId, canvasTask, uiActions]);
   const recapTask = canvasTask && "events" in canvasTask ? canvasTask : undefined;
   const recapBot = archive && recapTask && snap.bots.find((bot) => bot.id === recapTask.bot);
   const canArchive = recapBot && resolveBotConnectedPlugins(recapBot, snap.plugins, snap.disabledPlugins).includes("archive");
@@ -235,7 +250,12 @@ function Workspace(props: DemosProps): ReactNode {
         ? activeForCurrentBot
         : snap.libraryTasks.find((task) => task.job === verifyInput.draftRef.job);
     const canAttachRef = continuing && Boolean(selectedDraft(activeForCurrentBot, sourceTask, verifyInput.draftRef));
-    const attachments = verifyInput.attachments.length > 0 ? { attachments: verifyInput.attachments } : {};
+    const draftMarkdown = !canAttachRef && canvasDeliverable ? deliverableToMarkdown(canvasDeliverable).slice(0, 200_000) : "";
+    const mergedAttachments =
+      draftMarkdown && verifyInput.attachments.length < 20
+        ? [{ name: "Selected-draft.md", mime: "text/markdown", text: draftMarkdown }, ...verifyInput.attachments]
+        : verifyInput.attachments;
+    const attachments = mergedAttachments.length > 0 ? { attachments: mergedAttachments } : {};
     const res =
       continuing && activeForCurrentBot
         ? await steer({

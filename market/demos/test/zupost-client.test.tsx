@@ -1,14 +1,44 @@
 // @vitest-environment happy-dom
 
+import { start } from "@pol/app-kit/testing";
+import { guarded } from "@pol/boot/sandbox";
+import * as locale from "@pol/locale";
+import { applyLanguages } from "@pol/locale/words";
+import { framed } from "@pol/page-testing";
+import * as renderer from "@pol/ui/renderer";
+import { hasMainEntry } from "@pol/ui/testing";
+import { ViewService } from "@pol/views";
+import type { ValueMap } from "@pol/zu";
+import { Context } from "cordis";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { PaperCanvasPane } from "../src/client/paper-canvas.tsx";
+import * as demosClient from "../src/client/index.ts";
+import { PaperCanvasPane, resolveRecapEditionDraftId } from "../src/client/paper-canvas.tsx";
 import type { DemosTranslator } from "../src/client/shared.ts";
 import { buildZuPostVerifyInput, type ZuPostVerifyInput } from "../src/client/zupost-client.ts";
-import type { DemosDeliverable } from "../src/model.ts";
+import * as demosApp from "../src/index.ts";
+import type { DemosDeliverable, DemosModel } from "../src/model.ts";
 
 const t: DemosTranslator = (key) => key;
+
+function toValueDeliverable(d: DemosDeliverable): ValueMap {
+  return {
+    id: d.id,
+    kind: d.kind,
+    title: d.title,
+    summary: d.summary,
+    createdAt: d.createdAt,
+    blobs: d.blobs.map((b) => ({
+      cid: b.cid,
+      mime: b.mime,
+      size: b.size,
+      ...(b.path !== undefined ? { path: b.path } : {}),
+      ...(b.alt !== undefined ? { alt: b.alt } : {}),
+    })),
+    body: d.body,
+  };
+}
 
 const articleDeliverable: DemosDeliverable = {
   id: "art-1",
@@ -280,4 +310,516 @@ test("Open in ZuPost preserves synchronous Side Panel gesture, adopts post_draft
   ]);
 
   root.unmount();
+});
+
+test("bilingual Recap PaperCanvasPane aligns activeDraftId with the selected language edition tab", () => {
+  document.documentElement.dataset.zupostExtension = "0.2.13";
+  const baseId = `recap-${"ab".repeat(16)}`;
+  expect(resolveRecapEditionDraftId(`${baseId}-zh-Hans`, "en")).toBe(`${baseId}-en`);
+  expect(resolveRecapEditionDraftId(`${baseId}-zh-Hans`, "zh-Hans")).toBe(`${baseId}-zh-Hans`);
+  expect(resolveRecapEditionDraftId("demos-custom", "en")).toBe("demos-custom");
+
+  const zhDeliverable: DemosDeliverable = {
+    id: "recap-zh",
+    kind: "post_article",
+    title: "清迈圆桌纪要",
+    summary: "中文纪要",
+    createdAt: 100,
+    blobs: [],
+    body: JSON.stringify({
+      lang: "zh-Hans",
+      lead: "中文导语内容。",
+      blocks: [{ kind: "paragraph", text: "第一段中文纪要正文。" }],
+    }),
+  };
+  const enDeliverable: DemosDeliverable = {
+    id: "recap-en",
+    kind: "post_article",
+    title: "Chiang Mai Roundtable Recap",
+    summary: "English recap",
+    createdAt: 101,
+    blobs: [],
+    body: JSON.stringify({
+      lang: "en",
+      lead: "English lead paragraph.",
+      blocks: [{ kind: "paragraph", text: "First English recap body paragraph." }],
+    }),
+  };
+
+  const postedMessages: unknown[] = [];
+  vi.spyOn(window, "postMessage").mockImplementation((data: unknown) => {
+    postedMessages.push(data);
+  });
+
+  const box = document.createElement("div");
+  const root = createRoot(box);
+  const renderEdition = (active: DemosDeliverable) => {
+    flushSync(() =>
+      root.render(
+        <PaperCanvasPane
+          pair="/post/recap/job-recap"
+          imported
+          postDraftId={`${baseId}-zh-Hans`}
+          job="job-recap"
+          deliverable={active}
+          deliverables={[zhDeliverable, enDeliverable]}
+          receipts={[
+            {
+              key: "rcpt-stale",
+              cid: "local:rcpt-stale",
+              by: "did:zu:ada",
+              at: 99,
+              pending: false,
+              job: "job-recap",
+              deliverableId: "recap-en",
+              role: "general",
+              scope: "self",
+              kind: "post_article",
+              target: "post_draft",
+              title: "Stale Receipt",
+              targetKeys: ["demos-stale0000000000000000000000000000"],
+            },
+          ]}
+          useFile={(cid) => `/file/${cid}`}
+          canManageCity
+          cityClosed={false}
+          busy={false}
+          adopt={vi.fn()}
+          go={vi.fn()}
+          toast={vi.fn()}
+          onSelectDeliverable={vi.fn()}
+          onClose={vi.fn()}
+          t={t}
+        />,
+      ),
+    );
+  };
+
+  renderEdition(zhDeliverable);
+  Array.from(box.querySelectorAll("button"))
+    .find((b) => b.textContent?.trim() === "Open in ZuPost")
+    ?.click();
+  expect(postedMessages.at(-1)).toEqual({
+    channel: "zupost-city-bridge",
+    direction: "from-city",
+    type: "ZUPOST_OPEN_SIDEPANEL",
+    draftId: `${baseId}-zh-Hans`,
+  });
+
+  renderEdition(enDeliverable);
+  Array.from(box.querySelectorAll("button"))
+    .find((b) => b.textContent?.trim() === "Open in ZuPost")
+    ?.click();
+  expect(postedMessages.at(-1)).toEqual({
+    channel: "zupost-city-bridge",
+    direction: "from-city",
+    type: "ZUPOST_OPEN_SIDEPANEL",
+    draftId: `${baseId}-en`,
+  });
+
+  root.unmount();
+});
+
+test("post_article adopt derives a stable (job, lang) demos-* draft key, overwrites revisions in place, and triggers post.syncRecaps", async () => {
+  const NOW = Date.UTC(2026, 11, 10, 14, 0);
+  const syncCalls: string[] = [];
+  const dlvEnV1: DemosDeliverable = {
+    id: "dlv-en-1",
+    kind: "post_article",
+    title: "Draft V1",
+    summary: "Initial draft",
+    createdAt: NOW,
+    blobs: [],
+    body: JSON.stringify({
+      lang: "en",
+      lead: "Initial English lead.",
+      blocks: [{ kind: "paragraph", text: "Initial English paragraph." }],
+    }),
+  };
+  const dlvEnV2: DemosDeliverable = {
+    id: "dlv-en-2",
+    kind: "post_article",
+    title: "Draft V2 Revised",
+    summary: "Revised draft",
+    createdAt: NOW + 10,
+    blobs: [],
+    body: JSON.stringify({
+      lang: "en",
+      lead: "Revised English lead.",
+      blocks: [{ kind: "paragraph", text: "Revised English paragraph with fixed cover." }],
+    }),
+  };
+  const dlvZhV1: DemosDeliverable = {
+    id: "dlv-zh-1",
+    kind: "post_article",
+    title: "中文初稿",
+    summary: "中文摘要",
+    createdAt: NOW + 20,
+    blobs: [],
+    body: JSON.stringify({
+      lang: "zh-Hans",
+      lead: "中文导语。",
+      blocks: [{ kind: "paragraph", text: "中文第一段正文。" }],
+    }),
+  };
+
+  const device = start(demosApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    roles: ["coordinator"],
+    now: NOW,
+    commandBus: {
+      async listApps() {
+        return [{ app: "post", title: "Post", summary: "Post", commands: {} }];
+      },
+      async describeApp(app: string) {
+        return app === "post" ? { app: "post", title: "Post", summary: "Post", commands: {} } : undefined;
+      },
+      async invoke(app: string, command: string) {
+        syncCalls.push(`${app}.${command}`);
+        return { ok: true as const, data: {} };
+      },
+    },
+    services: {
+      agent: async (call) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: [] };
+        if (call === "get") {
+          return {
+            job: "job-revise",
+            bot: "pol",
+            owner: "did:zu:ada",
+            role: "general",
+            state: "done",
+            ask: "Write and revise article",
+            steps: 2,
+            tokens: 100,
+            plan: [],
+            checkpoints: [],
+            deliverables: [dlvEnV1, dlvEnV2, dlvZhV1].map(toValueDeliverable),
+            events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Write article","inChat":true}' }],
+          };
+        }
+        return {};
+      },
+    },
+  });
+  device.seed("did:zu:city", {
+    type: "city/role",
+    key: "coord-ada",
+    to: "did:zu:city",
+    at: NOW - 1000,
+    body: { who: "did:zu:ada", kind: "coordinator", ok: true },
+  });
+
+  try {
+    await device.settle();
+    const model = device.model<DemosModel>("demos");
+    await model.commands.open.run({ job: "job-revise" });
+
+    const first = await model.commands.adopt.run({ job: "job-revise", deliverableId: "dlv-en-1", target: "post_draft" });
+    expect(first.ok).toBe(true);
+    if (!first.ok) throw new Error("first adopt failed");
+    const enKey = first.data.keys[0] ?? "";
+    expect(enKey).toMatch(/^demos-[0-9a-f]{32}$/);
+    expect(syncCalls).toEqual(["post.syncRecaps"]);
+
+    const zh = await model.commands.adopt.run({ job: "job-revise", deliverableId: "dlv-zh-1", target: "post_draft" });
+    expect(zh.ok).toBe(true);
+    if (!zh.ok) throw new Error("zh adopt failed");
+    const zhKey = zh.data.keys[0] ?? "";
+    expect(zhKey).toMatch(/^demos-[0-9a-f]{32}$/);
+    expect(zhKey).not.toBe(enKey);
+    expect(syncCalls).toEqual(["post.syncRecaps", "post.syncRecaps"]);
+
+    const second = await model.commands.adopt.run({ job: "job-revise", deliverableId: "dlv-en-2", target: "post_draft" });
+    expect(second.ok).toBe(true);
+    if (!second.ok) throw new Error("second adopt failed");
+    expect(second.data.keys[0]).toBe(enKey);
+    expect(syncCalls).toEqual(["post.syncRecaps", "post.syncRecaps", "post.syncRecaps"]);
+
+    const stored = await device.ctx.data.read("post/draft");
+    expect(stored).toHaveLength(2);
+    const savedEn = stored.find((row) => row.key === enKey)?.value;
+    expect(savedEn).toMatchObject({
+      id: enKey,
+      lang: "en",
+      title: "Draft V2 Revised",
+      lead: "Revised English lead.",
+    });
+    expect(Number(savedEn?.updatedAt)).toBeGreaterThan(NOW);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("DemosPage cold Verify Draft attaches Selected-draft.md and desktop PaperCanvasPane auto-advances on revised post_article", async () => {
+  await applyLanguages(["en"]);
+  document.documentElement.dataset.zupostExtension = "0.2.13";
+  const NOW = Date.UTC(2026, 11, 10, 15, 0);
+
+  const libDraft: DemosDeliverable = {
+    id: "lib-art-1",
+    kind: "post_article",
+    title: "Library Manuscript",
+    summary: "Stored library article",
+    createdAt: NOW - 500,
+    blobs: [],
+    body: JSON.stringify({
+      lang: "en",
+      lead: "Library article lead.",
+      blocks: [{ kind: "paragraph", text: "Library body text for cold verification." }],
+    }),
+  };
+
+  const liveV1: DemosDeliverable = {
+    id: "live-art-1",
+    kind: "post_article",
+    title: "Live Article V1",
+    summary: "First version",
+    createdAt: NOW,
+    blobs: [],
+    body: JSON.stringify({
+      lang: "en",
+      lead: "First version lead.",
+      blocks: [{ kind: "paragraph", text: "First version body." }],
+    }),
+  };
+
+  const liveV2: DemosDeliverable = {
+    id: "live-art-2",
+    kind: "post_article",
+    title: "Live Article V2 Revised",
+    summary: "Second version",
+    createdAt: NOW + 50,
+    blobs: [],
+    body: JSON.stringify({
+      lang: "en",
+      lead: "Second version lead.",
+      blocks: [{ kind: "paragraph", text: "Second version revised body." }],
+    }),
+  };
+
+  const startInputs: Record<string, unknown>[] = [];
+  let liveDeliverables: readonly DemosDeliverable[] = [liveV1];
+  let liveUpdatedAt = NOW + 1;
+
+  const device = start(demosApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    roles: ["coordinator"],
+    now: NOW,
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "bots-status") return { bots: [] };
+        if (call === "memory-list") return { memories: [] };
+        if (call === "routine-list") return { routines: [] };
+        if (call === "list") {
+          return {
+            jobs: [
+              {
+                job: "job-lib",
+                bot: "pol",
+                owner: "did:zu:ada",
+                role: "general",
+                state: "done",
+                ask: "Routine draft",
+                updatedAt: NOW - 100,
+                createdAt: NOW - 500,
+                deliverableCount: 1,
+                checkpointCount: 0,
+              },
+              ...(startInputs.length > 0
+                ? [
+                    {
+                      job: "job-live",
+                      bot: "pol",
+                      owner: "did:zu:ada",
+                      role: "general",
+                      state: "done",
+                      ask: "Verify draft",
+                      updatedAt: liveUpdatedAt,
+                      createdAt: NOW,
+                      deliverableCount: liveDeliverables.length,
+                      checkpointCount: 0,
+                    },
+                  ]
+                : []),
+            ],
+          };
+        }
+        if (call === "start") {
+          startInputs.push(input);
+          return { job: "job-live", state: "done", bot: "pol", owner: "did:zu:ada", role: "general" };
+        }
+        if (call === "get") {
+          if (input.job === "job-lib") {
+            return {
+              job: "job-lib",
+              bot: "pol",
+              owner: "did:zu:ada",
+              role: "general",
+              state: "done",
+              ask: "Routine draft",
+              steps: 1,
+              tokens: 50,
+              plan: [],
+              checkpoints: [],
+              deliverables: [toValueDeliverable(libDraft)],
+              events: [{ seq: 1, kind: "user", at: NOW - 500, data: '{"text":"Routine draft","inChat":false}' }],
+            };
+          }
+          if (input.job === "job-live") {
+            return {
+              job: "job-live",
+              bot: "pol",
+              owner: "did:zu:ada",
+              role: "general",
+              state: "done",
+              ask: "Verify draft",
+              steps: 1,
+              tokens: 60,
+              plan: [],
+              checkpoints: [],
+              deliverables: liveDeliverables.map(toValueDeliverable),
+              events: [
+                { seq: 1, kind: "user", at: NOW, data: '{"text":"Verify draft","inChat":true}' },
+                { seq: 2, kind: "done", at: liveUpdatedAt, data: '{"text":"Delivered","verified":true}' },
+              ],
+            };
+          }
+        }
+        return {};
+      },
+    },
+  });
+  device.seed("did:zu:city", {
+    type: "city/role",
+    key: "coord-ada",
+    to: "did:zu:city",
+    at: NOW - 1000,
+    body: { who: "did:zu:ada", kind: "coordinator", ok: true },
+  });
+
+  const uiCtx = new Context();
+  try {
+    await device.settle();
+    const model = device.model<DemosModel>("demos");
+
+    await uiCtx.use(ViewService);
+    await uiCtx.use(renderer);
+    await uiCtx.use(locale);
+    const frame = await framed(uiCtx);
+    await uiCtx.use(demosClient);
+    await uiCtx.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+    await vi.waitFor(() => expect(hasMainEntry(uiCtx, "demos")).toBe(true));
+
+    frame.open("demos");
+    const { box } = frame;
+    await vi.waitFor(() => expect(box.querySelector(".dm-agent-capsule")).not.toBeNull());
+    expect(model.sources.state.getSnapshot().active).toBeUndefined();
+
+    (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
+    await vi.waitFor(() => {
+      const libTab = Array.from(box.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Library");
+      expect(libTab).toBeDefined();
+      libTab?.click();
+    });
+
+    await vi.waitFor(() => {
+      const card = Array.from(box.querySelectorAll("button")).find((b) => b.textContent?.includes("Library Manuscript"));
+      expect(card).toBeDefined();
+      card?.click();
+    });
+
+    await vi.waitFor(() => expect(box.querySelector(".dm-article-title")?.textContent).toBe("Library Manuscript"));
+
+    const adoptedLib = await model.commands.adopt.run({ job: "job-lib", deliverableId: "lib-art-1", target: "post_draft" });
+    if (!adoptedLib.ok) throw new Error("adopt lib failed");
+    const libDraftKey = adoptedLib.data.keys[0] ?? "";
+
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: window.location.origin,
+        data: {
+          channel: "zupost-city-bridge",
+          direction: "from-extension",
+          type: "ZUPOST_DELIVERY_STATUS",
+          payload: {
+            runs: [
+              {
+                startedAt: 600,
+                receiptCount: 0,
+                job: {
+                  jobId: "run-lib",
+                  draftId: libDraftKey,
+                  targets: [{ id: "acct-x", channel: "x-article" }],
+                },
+                states: {
+                  "acct-x": {
+                    state: "draft-ready",
+                    draftUrl: "https://x.com/compose/articles/edit/999",
+                    inspection: {
+                      channel: "x-article",
+                      draftId: libDraftKey,
+                      draftUrl: "https://x.com/compose/articles/edit/999",
+                      capturedAt: 599,
+                      screenshotDataUrl: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==",
+                      domAudit: {
+                        titleText: "Library Manuscript",
+                        bodyChars: 42,
+                        imageCount: 0,
+                        hasRichBlocks: true,
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      }),
+    );
+
+    await vi.waitFor(() => {
+      const verifyBtn = Array.from(box.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Verify Draft");
+      expect(verifyBtn).toBeDefined();
+      verifyBtn?.click();
+    });
+
+    await vi.waitFor(() => expect(startInputs).toHaveLength(1));
+    const sentAttachments = startInputs[0]?.attachments as readonly {
+      readonly name: string;
+      readonly mime: string;
+      readonly text?: string;
+    }[];
+    expect(sentAttachments?.[0]).toMatchObject({
+      name: "Selected-draft.md",
+      mime: "text/markdown",
+      text: expect.stringContaining("Library body text for cold verification."),
+    });
+    expect(sentAttachments?.[1]).toMatchObject({
+      name: "x-article-composer.jpg",
+      mime: "image/jpeg",
+    });
+
+    await model.commands.open.run({ job: "job-live" });
+    await vi.waitFor(() => {
+      const v1Card = Array.from(box.querySelectorAll("button")).find((b) => b.textContent?.includes("Live Article V1"));
+      expect(v1Card).toBeDefined();
+      v1Card?.click();
+    });
+    await vi.waitFor(() => expect(box.querySelector(".dm-article-title")?.textContent).toBe("Live Article V1"));
+
+    liveDeliverables = [liveV1, liveV2];
+    liveUpdatedAt = NOW + 100;
+    await model.commands.configure.run({ refresh: true });
+
+    await vi.waitFor(() => expect(box.querySelector(".dm-article-title")?.textContent).toBe("Live Article V2 Revised"));
+  } finally {
+    await uiCtx.fiber.dispose();
+    device.dispose();
+    document.body.replaceChildren();
+  }
 });

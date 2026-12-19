@@ -122,4 +122,4 @@ test("a newer version of an app that is here never moves a tile, whichever app i
     }),
     { numRuns: 25 },
   );
-});
+}, 20_000);

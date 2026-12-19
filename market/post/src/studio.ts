@@ -679,19 +679,41 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       const { removed, cleared } = await clearOldDeliveries(ctx, before.recaps, stored);
       const direct = (id: string) => /^demos-[0-9a-f]{32}$/.test(id);
       const imported = new Map(stored.filter(({ key, value }) => direct(key) && value.id === key).map(({ key, value }) => [key, value]));
+      const updated = new Map<string, PostDraft>();
       for (const d of before.drafts) {
-        if (direct(d.id) && !imported.delete(d.id)) removed.add(d.id);
+        if (!direct(d.id)) continue;
+        const row = imported.get(d.id);
+        if (!row) {
+          removed.add(d.id);
+          continue;
+        }
+        imported.delete(d.id);
+        const hydrated = hydrateDraft(row);
+        if (hydrated.updatedAt >= d.updatedAt && !sameData(storedDraft(d), storedDraft(hydrated))) {
+          updated.set(d.id, hydrated);
+        }
       }
-      if (alive && ctx.city.now().me === me && ctx.city.now().did === did && (removed.size || cleared.size || imported.size)) {
+      if (
+        alive &&
+        ctx.city.now().me === me &&
+        ctx.city.now().did === did &&
+        (removed.size || cleared.size || imported.size || updated.size)
+      ) {
         const current = localCell.getSnapshot();
         const recaps = new Map(current.recaps);
         for (const id of cleared) if (recaps.get(id) === before.recaps.get(id)) recaps.delete(id);
-        const drafts = current.drafts.filter((d) => !removed.has(d.id) || !before.drafts.includes(d));
+        const prevById = new Map(before.drafts.map((d) => [d.id, d]));
+        let drafts = current.drafts
+          .filter((d) => !removed.has(d.id) || prevById.get(d.id) !== d)
+          .map((d) => {
+            const next = updated.get(d.id);
+            return next && prevById.get(d.id) === d ? next : d;
+          });
         for (const d of current.drafts) imported.delete(d.id);
-        updateLocal({
-          drafts: imported.size ? sortDrafts([...drafts, ...[...imported.values()].map((d) => hydrateDraft(d))]) : drafts,
-          recaps,
-        });
+        if (imported.size || updated.size) {
+          drafts = sortDrafts([...drafts, ...[...imported.values()].map((d) => hydrateDraft(d))]);
+        }
+        updateLocal({ drafts, recaps });
       }
     }
     return receiveRecaps(...args);

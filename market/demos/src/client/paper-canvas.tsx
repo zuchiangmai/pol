@@ -65,6 +65,12 @@ interface PaperCanvasProps {
   readonly t: DemosTranslator;
 }
 
+export function resolveRecapEditionDraftId(postDraftId: string | undefined, edition: string | undefined): string | undefined {
+  if (!postDraftId || !edition) return postDraftId;
+  const match = /^(recap-[0-9a-fA-F]+)-(?:zh-Hans|zh-Hant|zh|en|story|manuscript)$/.exec(postDraftId);
+  return match ? `${match[1]}-${edition}` : postDraftId;
+}
+
 function languageEditionsOf(drafts: readonly DemosDeliverable[]) {
   const articles = drafts
     .filter((d) => d.kind === "post_article")
@@ -197,7 +203,11 @@ export function PaperCanvasPane({
   const [signedDraft, setSignedDraft] = useState<{ readonly deliverableId: string; readonly key: string }>();
   const [verifyingZuPost, setVerifyingZuPost] = useState(false);
   const receiptDraftId = latestReceipt?.target === "post_draft" ? latestReceipt.targetKeys[0] : undefined;
-  const activeDraftId = (signedDraft?.deliverableId === deliverable.id ? signedDraft.key : undefined) ?? receiptDraftId ?? postDraftId;
+  const resolvedPostDraftId = pair ? resolveRecapEditionDraftId(postDraftId, edition) : postDraftId;
+  const signedDraftId = signedDraft?.deliverableId === deliverable.id ? signedDraft.key : undefined;
+  const activeDraftId = pair
+    ? (resolvedPostDraftId ?? signedDraftId ?? receiptDraftId)
+    : (signedDraftId ?? receiptDraftId ?? resolvedPostDraftId);
   const zuPostStatus = useZuPostDraftStatus(activeDraftId);
 
   const handleAdopt = async (target: AdoptTarget): Promise<void> => {

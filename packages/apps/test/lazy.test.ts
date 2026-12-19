@@ -1,6 +1,6 @@
 import { cell } from "@pol/app-kit";
 import { boot, type Profile } from "@pol/boot";
-import { appId, codeCid, type Listing } from "@pol/contract/market";
+import { appId, codeCid, type Listing, type ShippedEntry } from "@pol/contract/market";
 import { deviceModules } from "@pol/device";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -1344,4 +1344,210 @@ test("on the desktop, someone signed in gets the client of an app that fills a p
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("opening /demos keeps post lazy without ZuPost extension, and wakes post/client automatically when ZuPost extension is present", async () => {
+  const dataset: Record<string, string | undefined> = {};
+  const win = new EventTarget();
+  const mutationCallbacks = new Set<() => void>();
+  let activeObservers = 0;
+
+  class FakeMutationObserver {
+    private readonly cb: () => void;
+    private observing = false;
+    constructor(cb: () => void) {
+      this.cb = cb;
+    }
+    observe(): void {
+      if (!this.observing) {
+        this.observing = true;
+        activeObservers += 1;
+        mutationCallbacks.add(this.cb);
+      }
+    }
+    disconnect(): void {
+      if (this.observing) {
+        this.observing = false;
+        activeObservers -= 1;
+        mutationCallbacks.delete(this.cb);
+      }
+    }
+  }
+
+  vi.stubGlobal("window", win);
+  vi.stubGlobal("document", { documentElement: { dataset } });
+  vi.stubGlobal("MutationObserver", FakeMutationObserver);
+
+  const shippedEntry = (name: string, isDefault: boolean): ShippedEntry => ({
+    name,
+    title: name,
+    summary: `${name} summary`,
+    version: "0.1.0",
+    category: "工具",
+    icon: "a-sheet",
+    color: "blue",
+    default: isDefault,
+    for: [],
+    desk: true,
+    cid: `cid-${name}`,
+    grants: {},
+    services: [],
+  });
+
+  const demos = catalogListing("demos");
+  const post = catalogListing("post");
+  const panelInfo = cell({
+    activePanelId: "demos" as string | null,
+    app: demos.id as string | null,
+    path: "/demos",
+  });
+  const loadedModels: string[] = [];
+  const loadedClients: string[] = [];
+
+  const profile: Profile = {
+    name: "test-demos-zupost-wake",
+    kind: "device",
+    layers: [
+      {
+        source: "test",
+        patches: [
+          { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
+          {
+            op: "insert",
+            row: {
+              id: "apps",
+              name: "@pol/apps",
+              config: {
+                key: "",
+                shipped: [shippedEntry("demos", true), shippedEntry("post", false)],
+              },
+            },
+          },
+        ],
+      },
+    ],
+  };
+
+  const running = await boot(profile, [], {
+    modules: {
+      ...deviceModules,
+      "@pol/ui-layout/client": async () => ({
+        apply(ctx: Context) {
+          ctx.provide("layout", { panelInfo });
+        },
+      }),
+      "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+      "@pol-market/demos": async () => objectPlugin("demos", () => loadedModels.push("demos")),
+      "@pol-market/post": async () => objectPlugin("post", () => loadedModels.push("post")),
+      "@pol-market/demos/client": async () => ({
+        inject: ["model.demos"],
+        apply() {
+          loadedClients.push("demos");
+        },
+      }),
+      "@pol-market/post/client": async () => ({
+        inject: ["model.post"],
+        apply() {
+          loadedClients.push("post");
+        },
+      }),
+    },
+  });
+  stop = running.dispose;
+  await running.loader.await();
+
+  const apps = running.ctx.get("apps") as AppsService;
+  await apps.applyDefaults(CITY, [demos, post], new Set([demos.id]));
+  await running.loader.await();
+
+  await vi.waitFor(() => expect(loadedClients).toEqual(["demos"]));
+  expect(loadedModels).toEqual(["demos"]);
+  expect(apps.list().map((a) => a.name)).toEqual(["demos"]);
+  expect(running.loader.store[`app-${post.id}`]).toBeUndefined();
+  expect(running.loader.store[`app-${post.id}-ui`]).toBeUndefined();
+  expect(activeObservers).toBe(1);
+
+  dataset.zupostExtension = "0.2.13";
+  for (const cb of mutationCallbacks) cb();
+
+  await vi.waitFor(() => expect(loadedClients).toEqual(["demos", "post"]));
+  expect(loadedModels).toEqual(["demos", "post"]);
+  expect(running.loader.store[`app-${post.id}-ui`]?.innerFiber).toBeDefined();
+  expect(apps.list().map((a) => a.name)).toEqual(["demos"]);
+
+  await running.dispose();
+  stop = undefined;
+  expect(activeObservers).toBe(0);
+});
+
+test("zupost:ready respects disabled post in roster and mounts post/client once re-enabled", async () => {
+  const win = new EventTarget();
+  vi.stubGlobal("window", win);
+  vi.stubGlobal("document", { documentElement: { dataset: {} } });
+
+  const demos = catalogListing("demos");
+  const post = catalogListing("post");
+  const panelInfo = cell({
+    activePanelId: "demos" as string | null,
+    app: demos.id as string | null,
+    path: "/demos",
+  });
+  const loadedClients: string[] = [];
+
+  const profile: Profile = {
+    name: "test-demos-zupost-roster",
+    kind: "device",
+    layers: [
+      {
+        source: "test",
+        patches: [
+          { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
+          { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
+        ],
+      },
+    ],
+  };
+
+  const running = await boot(profile, [], {
+    modules: {
+      ...deviceModules,
+      "@pol/ui-layout/client": async () => ({
+        apply(ctx: Context) {
+          ctx.provide("layout", { panelInfo });
+        },
+      }),
+      "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+      "@pol-market/demos": async () => objectPlugin("demos"),
+      "@pol-market/post": async () => objectPlugin("post"),
+      "@pol-market/demos/client": async () => ({
+        inject: ["model.demos"],
+        apply() {
+          loadedClients.push("demos");
+        },
+      }),
+      "@pol-market/post/client": async () => ({
+        inject: ["model.post"],
+        apply() {
+          loadedClients.push("post");
+        },
+      }),
+    },
+  });
+  stop = running.dispose;
+  await running.loader.await();
+
+  const apps = running.ctx.get("apps") as AppsService;
+  await apps.applyDefaults(CITY, [demos], new Set([demos.id]));
+  await apps.install(post, CITY, {}, true);
+  await apps.setEnabled(post.id, false);
+  await vi.waitFor(() => expect(loadedClients).toEqual(["demos"]));
+
+  win.dispatchEvent(new Event("zupost:ready"));
+  await running.loader.await();
+  expect(loadedClients).toEqual(["demos"]);
+  expect(running.loader.store[`app-${post.id}-ui`]).toBeUndefined();
+
+  await apps.setEnabled(post.id, true);
+  await vi.waitFor(() => expect(loadedClients).toEqual(["demos", "post"]));
+  expect(running.loader.store[`app-${post.id}-ui`]?.innerFiber).toBeDefined();
 });

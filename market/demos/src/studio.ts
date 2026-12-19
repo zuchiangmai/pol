@@ -2899,7 +2899,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
     const open = renderer;
     const bus = ctx.commandBus;
-    return adoptDeliverable({
+    const outcome = await adoptDeliverable({
       ...(open && bus
         ? {
             slides: {
@@ -2938,6 +2938,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       onLocalReceipt: recordLocalReceiptInState,
       ...(input.target !== undefined ? { target: input.target } : {}),
     });
+    if (outcome.ok && outcome.data.target === "post_draft" && bus) {
+      if (ctx["domain.post"] !== undefined || (await bus.describeApp("post").catch(() => undefined)) !== undefined) {
+        await bus.invoke("post", "syncRecaps", {}).catch(() => undefined);
+      }
+    }
+    return outcome;
   };
 
   const stop = async (

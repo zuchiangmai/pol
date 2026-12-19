@@ -1,6 +1,6 @@
 import { start } from "@pol/app-kit/testing";
-import { expect, test } from "vitest";
-import { buildZuPostCityPayload, mapDraftForZuPost } from "../src/client/zupost-bridge.ts";
+import { expect, test, vi } from "vitest";
+import { attachZuPostBridge, buildZuPostCityPayload, mapDraftForZuPost } from "../src/client/zupost-bridge.ts";
 import * as postApp from "../src/index.ts";
 import type { PostDraft, PostModel, PostSnapshot } from "../src/model.ts";
 
@@ -349,4 +349,125 @@ test("buildZuPostCityPayload preserves deck docAsset alongside cover image and e
   expect(sleepDraft?.deckArticles?.zh?.[0]?.paragraphs[0]).toBe("中文整理稿第一段。");
   expect(sleepDraft?.deckArticles?.en?.[0]?.paragraphs[0]).toBe("English polished section one.");
   dev.dispose();
+});
+
+test("attachZuPostBridge refreshes PostDraftStore on ZUPOST_REQUEST_CITY_STATE and syncRecaps updates demos-* drafts in place", async () => {
+  const origin = "https://zuchiangmai.com";
+  const posted: unknown[] = [];
+  const target = new EventTarget();
+  const fakeWindow = Object.assign(target, {
+    location: { origin },
+    postMessage(data: unknown) {
+      posted.push(data);
+    },
+  });
+  vi.stubGlobal("window", fakeWindow);
+
+  const dev = start(postApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    residents: ["did:zu:ada"],
+    now: NOW,
+  });
+
+  try {
+    await dev.settle();
+    const model = dev.model<PostModel>("post");
+    let refreshCalls = 0;
+
+    const detach = attachZuPostBridge(
+      () => model.sources.studio.getSnapshot(),
+      (fn) => model.sources.studio.subscribe(fn),
+      {
+        readFile: async () => undefined,
+        upsertReceipt: async () => ({ noteKey: "note-1", receiptCount: 1 }),
+        loadTapeQuotes: async () => [],
+        refreshDrafts: async () => {
+          refreshCalls += 1;
+          await model.commands.syncRecaps.run({});
+        },
+      },
+    );
+
+    const draftId = `demos-${"a1".repeat(16)}`;
+    await dev.ctx.data.write("post/draft", draftId, {
+      id: draftId,
+      workKind: "article",
+      format: "article",
+      lang: "en",
+      title: "First Draft Title",
+      lead: "First lead",
+      blocks: [{ id: "blk-1", kind: "paragraph", text: "First body paragraph." }],
+      segments: [{ id: "seg-1", text: "First Draft Title\n\nFirst lead", media: [] }],
+      targets: [],
+      to: [],
+      channel: "zuzalu",
+      insDark: false,
+      insTheme: "paper",
+      insCover: true,
+      insFrame: "matte",
+      xNumbered: false,
+      caption: "First lead",
+      tag: "",
+      pinned: false,
+      updatedAt: NOW + 100,
+    });
+
+    posted.length = 0;
+    const reqEvent = new Event("message");
+    Object.assign(reqEvent, {
+      source: fakeWindow,
+      origin,
+      data: {
+        channel: "zupost-city-bridge",
+        direction: "from-extension",
+        type: "ZUPOST_REQUEST_CITY_STATE",
+      },
+    });
+    fakeWindow.dispatchEvent(reqEvent);
+
+    await vi.waitFor(() => expect(refreshCalls).toBe(1));
+    await vi.waitFor(() => {
+      const last = posted.at(-1) as { readonly payload?: { readonly drafts?: readonly { readonly id: string; readonly title: string }[] } };
+      expect(last?.payload?.drafts?.find((d) => d.id === draftId)?.title).toBe("First Draft Title");
+    });
+
+    await dev.ctx.data.write("post/draft", draftId, {
+      id: draftId,
+      workKind: "article",
+      format: "article",
+      lang: "en",
+      title: "Revised In-Place Title",
+      lead: "Revised lead",
+      blocks: [{ id: "blk-2", kind: "paragraph", text: "Revised body paragraph." }],
+      segments: [{ id: "seg-2", text: "Revised In-Place Title\n\nRevised lead", media: [] }],
+      targets: [],
+      to: [],
+      channel: "zuzalu",
+      insDark: false,
+      insTheme: "paper",
+      insCover: true,
+      insFrame: "matte",
+      xNumbered: false,
+      caption: "Revised lead",
+      tag: "",
+      pinned: false,
+      updatedAt: NOW + 101,
+    });
+
+    posted.length = 0;
+    await model.commands.syncRecaps.run({});
+
+    await vi.waitFor(() => {
+      const last = posted.at(-1) as { readonly payload?: { readonly drafts?: readonly { readonly id: string; readonly title: string }[] } };
+      const matching = last?.payload?.drafts?.filter((d) => d.id === draftId) ?? [];
+      expect(matching).toHaveLength(1);
+      expect(matching[0]?.title).toBe("Revised In-Place Title");
+    });
+
+    detach();
+  } finally {
+    dev.dispose();
+    vi.unstubAllGlobals();
+  }
 });
