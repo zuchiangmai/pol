@@ -9,10 +9,12 @@ import type { Context } from "cordis";
 import {
   allowsFraming,
   type Card,
+  crawlerPage,
   fillPage,
   hasHead,
   headOf,
   isIndexed,
+  isScriptlessCrawlerUa,
   type Logo,
   logoOf,
   pathOf,
@@ -94,7 +96,9 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           const preview =
             reqPath && /^\/(?:@|events\/|archive\/|plaza\/)/.test(reqPath) ? await ctx.bail("head/preview", reqPath) : undefined;
           const head = headOf(card, { site, path: reqPath, logo, noindex }, preview);
-          return text(fillPage(page, head), "text/html; charset=utf-8", {
+          const html = isScriptlessCrawlerUa(req.headers.get("user-agent")) ? crawlerPage(card, head, preview) : fillPage(page, head);
+          return text(html, "text/html; charset=utf-8", {
+            vary: "User-Agent",
             ...(allowsFraming(reqPath)
               ? {}
               : {
