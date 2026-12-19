@@ -51,6 +51,28 @@ export function References({ back }: { back: () => void }) {
       ],
     ],
     [
+      t("VO2 max estimate"),
+      t("The estimate from the power bike turns steady power into oxygen use, then uses heart rate to work out the maximum."),
+      [
+        [
+          t("Oxygen use at a given power"),
+          "American College of Sports Medicine. ACSM’s guidelines for exercise testing and prescription: leg cycling equation.",
+        ],
+        [
+          t("Maximum heart rate by age"),
+          "Tanaka H, Monahan KD, Seals DR. Age-predicted maximal heart rate revisited. J Am Coll Cardiol. 2001;37(1):153–156.",
+        ],
+        [
+          t("Heart rate and oxygen use"),
+          "Swain DP, Leutholtz BC. Heart rate reserve is equivalent to %VO2 reserve, not to %VO2max. Med Sci Sports Exerc. 1997;29(3):410–414.",
+        ],
+        [
+          t("Estimating from one steady stage"),
+          "Swain DP, et al. Validation of a new method for estimating VO2max based on VO2 reserve. Med Sci Sports Exerc. 2004;36(8):1421–1426.",
+        ],
+      ],
+    ],
+    [
       t("Cardiovascular risk"),
       t("The cardiovascular risk card chooses its model, risk levels and lab lines from these studies and guidelines."),
       [

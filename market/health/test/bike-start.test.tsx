@@ -1,0 +1,248 @@
+// @vitest-environment happy-dom
+
+import { cell } from "@pol/app-kit";
+import { applyLanguages } from "@pol/locale/words";
+import { hookOf } from "@pol/ui/testing";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { HealthApp } from "../src/client/app.tsx";
+import type { ChatRun } from "../src/client/chat/chat-run.ts";
+import { createDbClient, type DbStatus } from "../src/client/db/client.ts";
+import { createDeps, type Deps } from "../src/client/deps.ts";
+import type { Live } from "../src/client/face.ts";
+import { LiveCtx } from "../src/client/parts.tsx";
+import { createProfile } from "../src/client/profile.ts";
+import type { ScanAsk } from "../src/client/scan-sheet.tsx";
+import type { AppleState } from "../src/client/sources/apple-state.ts";
+import type { HealthModel } from "../src/model.ts";
+import { loopback } from "./loopback.ts";
+
+vi.mock("../src/client/version.ts", () => ({ VERSION: "0.0.0" }));
+vi.hoisted(() => {
+  process.env.TZ = "UTC";
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["en"]));
+});
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+beforeAll(async () => {
+  await applyLanguages(["en"]);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  document.body.replaceChildren();
+});
+
+const flush = async (ms = 0) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+};
+
+async function open(sub: string, setup: (d: Deps) => void | Promise<void>, rooms = cell<number>(0)) {
+  const kept = new Map<string, string>();
+  const model: HealthModel = {
+    sources: {},
+    secret: async () => new Uint8Array(32).fill(5),
+    scratch: { get: async (k) => kept.get(k), set: async (k, json) => void (json === undefined ? kept.delete(k) : kept.set(k, json)) },
+  };
+  const went: string[] = [];
+  const toasts: string[] = [];
+  const deps = createDeps(
+    { go: (p) => void went.push(p), toast: (m) => void toasts.push(m) },
+    model,
+    { scan: cell<ScanAsk | null>(null), apple: cell<AppleState>({ s: "idle" }), chat: cell<ChatRun | null>(null) },
+    { base: "https://b.test", aud: "b.test", fetch: async () => new Response("{}") },
+  );
+  deps.db = createDbClient({ os: deps.shell, spawn: () => loopback().w, storage: {}, hold: () => () => {} });
+  await deps.db.open();
+  deps.fd.catchUp = async () => ({ taken: 0, following: false });
+  deps.bike.catchUp = async () => ({ taken: 0, following: false });
+  deps.whoop.sync = async () => ({ ok: true, written: 0 }) as Awaited<ReturnType<Deps["whoop"]["sync"]>>;
+  deps.profile = createProfile({
+    scratch: { get: async (k) => kept.get(k), set: async (k, v) => void kept.set(k, v as string) },
+    box: { seal: async (v) => JSON.stringify(v), open: async (v) => JSON.parse(String(v)) },
+    changed: async () => void toasts.push("changed"),
+  });
+  await setup(deps);
+  const db = cell<DbStatus>(deps.db.status());
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  const live = {
+    useDb: hookOf(db),
+    useInbox: hookOf(deps.inbox.state()),
+    useScan: hookOf<ScanAsk | null>(null),
+    useTake: hookOf("idle" as const),
+    useApple: hookOf(deps.apple.getSnapshot()),
+    useLan: hookOf(deps.lan.live()),
+    useChat: hookOf(cell<ChatRun | null>(null)),
+    useRooms: hookOf(rooms),
+  } satisfies Partial<Live> as Live;
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await act(async () =>
+    root.render(
+      <LiveCtx.Provider value={live}>
+        <HealthApp sub={sub} deps={deps} live={live} take={() => {}} />
+      </LiveCtx.Provider>,
+    ),
+  );
+  await flush();
+  return { box, deps, went, toasts };
+}
+
+const NOW = Date.UTC(2026, 11, 7, 12);
+const click = async (el: Element | null | undefined) => {
+  expect(el).toBeTruthy();
+  await act(async () => (el as HTMLElement).click());
+  await flush();
+};
+const button = (root: ParentNode, text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+
+const DEV = "kickr-01";
+const WEIGHT = "loinc:29463-7";
+
+function bike(d: Deps, o: { open?: boolean; check?: () => Promise<unknown> } = {}) {
+  const started: string[] = [];
+  d.fd.kind = async () => ({ ok: true, kind: "bike", name: "KICKR" }) as Awaited<ReturnType<Deps["fd"]["kind"]>>;
+  d.bikeLive = (_, on) => {
+    on.state({ state: "available", detail: "idle", since: null, open: 0 });
+    on.sample({ at: NOW, power: 0, cadence: 0, speed: 0, distance: 0, hr: 70 });
+    return () => {};
+  };
+  const session = { id: "s", state: "open" as const, from: NOW, to: null, reason: null, result: null };
+  d.bike = {
+    ...d.bike,
+    saved: async () => (o.open ? { session: "s", feed: "f" } : null),
+    check: async () => {
+      await o.check?.();
+      return { ok: true, session, taken: 0, bad: 0, unsaved: false } as Awaited<ReturnType<Deps["bike"]["check"]>>;
+    },
+    follow: () => () => {},
+    start: async (x) => {
+      started.push(x);
+      return { ok: true, session: "s" };
+    },
+  };
+  return started;
+}
+
+const fill = async (el: Element | null | undefined, value: string) => {
+  expect(el).toBeTruthy();
+  const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, value);
+    el?.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  });
+};
+const settle = async (done: () => boolean) => {
+  for (let i = 0; i < 100 && !done(); i++) {
+    await new Promise<void>((r) => setImmediate(r));
+    await flush(5);
+  }
+  expect(done()).toBe(true);
+};
+const asked = (box: HTMLElement) =>
+  settle(() => !!box.querySelector("form") || !!box.querySelector(".h-bike-ride") || button(box, "Start test")?.disabled === false);
+const weigh = (d: Deps, value: number, ms: number) =>
+  d.db.rpc.enterManual({ entries: [{ metric: WEIGHT, value, unit: "kg", at: { ms, tz_min: 0 } }] });
+const submit = async (box: HTMLElement) => {
+  await act(async () => box.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await settle(() => !box.querySelector<HTMLButtonElement>('form button[type="submit"]')?.disabled);
+};
+
+test("a rider whose birth month and weight aren't known enters them first, and they are kept for the whole app", async () => {
+  vi.setSystemTime(NOW);
+  let started: string[] = [];
+  const { box, deps, toasts } = await open(`s/${DEV}`, (d) => {
+    started = bike(d);
+  });
+  await asked(box);
+  expect(box.querySelector("form h2")?.textContent).toBe("Enter your birth month and weight before you start");
+  expect(button(box, "Start test")).toBeUndefined();
+  await submit(box);
+  expect(box.querySelector('[role="alert"]')?.textContent).toBe("Choose your birth year and month.");
+  const [year, month] = box.querySelectorAll("form select");
+  await fill(year, "1986");
+  await fill(month, "5");
+  await fill(box.querySelector("form input"), "7");
+  await submit(box);
+  expect(box.querySelector('[role="alert"]')?.textContent).toBe("Enter a weight from 20 to 300 kg.");
+  expect(await deps.profile.get()).toEqual({});
+  await fill(box.querySelector("form input"), "72,5");
+  await submit(box);
+  expect(await deps.profile.get()).toEqual({ birth: "1986-05" });
+  expect((await deps.db.rpc.latest()).find((r) => r.code === WEIGHT)?.value).toBe(72.5);
+  expect(box.querySelector("form")).toBeNull();
+  expect(toasts).not.toContain("changed");
+  await click(button(box, "Start test"));
+  expect(started).toEqual([DEV]);
+});
+
+test("only what is missing is asked, and an old weight is offered to confirm", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open(`s/${DEV}`, async (d) => {
+    bike(d);
+    await d.profile.set({ birth: "1986-05" });
+    await weigh(d, 80, NOW - 120 * 86_400_000);
+  });
+  await asked(box);
+  expect(box.querySelector("form h2")?.textContent).toBe("Check your weight before you start");
+  expect(box.querySelectorAll("form select")).toHaveLength(0);
+  expect(box.querySelector<HTMLInputElement>("form input")?.value).toBe("80");
+  await submit(box);
+  expect(button(box, "Start test")).toBeTruthy();
+});
+
+test("someone already known starts straight away, and a ride in progress is never interrupted to ask", async () => {
+  vi.setSystemTime(NOW);
+  const known = await open(`s/${DEV}`, async (d) => {
+    bike(d);
+    await d.profile.set({ birth: "1986-05" });
+    await weigh(d, 80, NOW - 86_400_000);
+  });
+  await asked(known.box);
+  expect(known.box.querySelector("form")).toBeNull();
+  expect(button(known.box, "Start test")).toBeTruthy();
+  const riding = await open(`s/${DEV}`, (d) => void bike(d, { open: true }));
+  await asked(riding.box);
+  expect(riding.box.querySelector("form")).toBeNull();
+  expect(button(riding.box, "End test")).toBeTruthy();
+});
+
+test("the form waits until a ride started earlier has been looked up", async () => {
+  vi.setSystemTime(NOW);
+  let answer = () => {};
+  const held = new Promise<void>((r) => {
+    answer = r;
+  });
+  const { box } = await open(`s/${DEV}`, (d) => void bike(d, { open: true, check: () => held }));
+  await settle(() => !!button(box, "Start test"));
+  expect(box.querySelector("form")).toBeNull();
+  expect(button(box, "Start test")?.disabled).toBe(true);
+  await act(async () => answer());
+  await settle(() => !!box.querySelector(".h-bike-ride"));
+  expect(box.querySelector("form")).toBeNull();
+});
+
+test("a database that fails or never answers doesn't keep a known rider from starting", async () => {
+  vi.setSystemTime(NOW);
+  const withLatest = (latest: () => Promise<never>) =>
+    open(`s/${DEV}`, async (d) => {
+      bike(d);
+      await d.profile.set({ birth: "1986-05" });
+      const rpc = d.db.rpc;
+      d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (k === "latest" ? latest : Reflect.get(o, k)) }) };
+    });
+  const failing = await withLatest(() => Promise.reject(new Error("x")));
+  await asked(failing.box);
+  expect(button(failing.box, "Start test")?.disabled).toBe(false);
+  const silent = await withLatest(() => new Promise<never>(() => {}));
+  expect(button(silent.box, "Loading…")?.disabled).toBe(true);
+  await flush(8_100);
+  expect(button(silent.box, "Start test")?.disabled).toBe(false);
+});

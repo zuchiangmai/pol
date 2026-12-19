@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { applyLanguages } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -22,6 +23,7 @@ const ride: BikeRide = {
   tz_min: 0,
   values: { "x:bike/power_avg": 150 },
   np: 160,
+  fitness: { efforts: [], peak: null, hasHr: false, kg: null, rest: null },
 };
 
 const mount = (node: React.ReactNode) => {
@@ -36,7 +38,42 @@ test("the bike report and its home row name the device, as the seca and ForceDec
   const row = mount(<BikeReportRow ride={ride} go={() => {}} />);
   expect(row.querySelector(".h-report-t b")?.textContent).toBe("骑行功率");
 
-  const page = mount(<BikeReport rides={[ride]} series={async () => null} back={() => {}} />);
+  const page = mount(<BikeReport rides={[ride]} series={async () => null} rider={null} go={() => {}} back={() => {}} />);
   await act(async () => {});
   expect(page.querySelector("h1")?.textContent).toBe("骑行功率");
+});
+
+test("the report shows the ride's VO2 max with what it used, or why there is none and what would help", async () => {
+  await applyLanguages(["en"]);
+  const fitness = {
+    efforts: [{ power: 140, hr: 138, late: false }],
+    peak: null,
+    hasHr: true,
+    kg: { value: 75, at: T0 },
+    rest: 60,
+  };
+  const rider = { birth: "1986-05", bpMed: false, pregnant: false, careful: false };
+  const go = vi.fn();
+  const show = async (r: BikeRide, who = rider) => {
+    const box = mount(<BikeReport rides={[r]} series={async () => null} rider={who} go={go} back={() => {}} />);
+    await act(async () => {});
+    return box.querySelector(".h-vo2");
+  };
+  const ok = (await show({ ...ride, fitness }))?.textContent ?? "";
+  expect(ok).toMatch(/^VO2 max estimate4\d mL\/kg\/min/);
+  expect(ok).toContain("Weight used75 kg");
+  expect(ok).toContain("Max heart rate, from your age180 /min");
+  expect(ok).toContain("sometimes more than 20% off");
+  expect((await show({ ...ride, fitness }, { ...rider, bpMed: true }))?.textContent).toContain("You take blood pressure medicine.");
+  const easy = { ...ride, fitness: { ...fitness, efforts: [{ power: 60, hr: 90, late: false }] } };
+  expect((await show(easy))?.textContent).toContain("ride a little harder");
+  expect((await show(easy, { ...rider, careful: true }))?.textContent).not.toContain("harder");
+  expect((await show({ ...ride, fitness: { ...fitness, rest: null } }))?.textContent).toContain("Without a resting heart rate");
+  expect((await show({ ...ride, fitness }, { ...rider, pregnant: true }))?.textContent).toContain("Pregnancy raises heart rate");
+  expect(
+    (await show({ ...ride, start_ms: Date.now() - 100 * 86_400_000, fitness: { ...fitness, kg: null } }))?.querySelector("button"),
+  ).toBeNull();
+  const noKg = await show({ ...ride, start_ms: Date.now() - 86_400_000, fitness: { ...fitness, kg: null } });
+  noKg?.querySelector("button")?.click();
+  expect(go).toHaveBeenCalledWith("health/profile");
 });

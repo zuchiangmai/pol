@@ -6,6 +6,7 @@ import { TopBar } from "../../parts.tsx";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import type { BikeRide, BikeSeries } from "./bike-model.ts";
 import { clockOf } from "./bike-self.tsx";
+import { type Rider, RideVo2, rideVo2, vo2Text } from "./bike-vo2.tsx";
 
 const t = domain("health");
 
@@ -72,10 +73,14 @@ function Curve({ label, unit, points, ride }: { label: string; unit: string; poi
 export function BikeReport({
   rides,
   series,
+  rider,
+  go,
   back,
 }: {
   rides: BikeRide[] | null;
   series: (r: BikeRide) => Promise<BikeSeries | null>;
+  rider: Rider | null;
+  go: (path: string) => void;
   back: () => void;
 }) {
   const list = rides ?? [];
@@ -94,6 +99,12 @@ export function BikeReport({
       live = false;
     };
   }, [cur, series]);
+  const vo2At = (r: BikeRide) => (rider ? rideVo2(r, list, rider) : null);
+  const vo2 = cur ? vo2At(cur) : null;
+  const inList = (r: BikeRide): string => {
+    const v = vo2At(r);
+    return v?.ok ? ` · ${t("VO2 max {v}", { v: vo2Text(v.value) })}` : "";
+  };
   const pick = (n: number) => {
     setAt(n);
     setOpen(false);
@@ -130,6 +141,7 @@ export function BikeReport({
                   <span>{when(r.start_ms)}</span>
                   <span className="h-note">
                     {clockOf(r.end_ms - r.start_ms)} · {withW(r.values["x:bike/power_avg"], 1)}
+                    {inList(r)}
                   </span>
                   {n === 0 ? <span className="h-tag">{t("Latest")}</span> : null}
                   {n === at ? <Check /> : null}
@@ -159,6 +171,7 @@ export function BikeReport({
           ) : null}
         </section>
       ) : null}
+      {cur && vo2 && rider ? <RideVo2 result={vo2} rider={rider} recent={Date.now() - cur.start_ms < 90 * 86_400_000} go={go} /> : null}
     </div>
   );
 }

@@ -13,6 +13,7 @@ export const OPS: Record<keyof Handlers, OpSpec> = {
   bodyScans: read,
   fdTrials: read,
   bikeRides: read,
+  fitRides: read,
   dynamoTests: read,
   dynamoSeries: read,
   bikeSeries: read,

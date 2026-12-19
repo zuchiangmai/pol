@@ -1,13 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Deps } from "../deps.ts";
+import type { Rider } from "../devices/bike/bike-vo2.tsx";
 import type { CvdRecord } from "../lib/health/db/cvd.ts";
 import { type Assessment, assess } from "../lib/health/score/cvd/assess.ts";
 import type { Facts } from "../lib/health/score/cvd/facts.ts";
 import { type LabRow, labRows, type Nudge, nudges, type Tile } from "../lib/health/score/cvd/labs.ts";
 import { RELEASE } from "../lib/health/score/cvd/registry.ts";
+import { type FitRide, recentVo2, type Vo2Recent } from "../lib/health/score/fitness/vo2max.ts";
 import { ageOf, type Profile } from "../profile.ts";
+import { bandTone } from "./cvd-words.ts";
 import { useToday } from "./sleep-today.ts";
 
+const PREVENT_RAISED = 7.5;
 const BP_QUIET = 90 * 86_400_000;
 
 export interface CvdView {
@@ -18,6 +22,7 @@ export interface CvdView {
   labs: { rows: LabRow[]; missing: Tile[] };
   nudges: Nudge[];
   reminders: Nudge[];
+  bikeVo2: Vo2Recent | null;
   now: number;
 }
 
@@ -40,7 +45,7 @@ function factsOf(r: CvdRecord, p: Profile, now: number): Facts {
   };
 }
 
-export function viewOf(record: CvdRecord, profile: Profile, now: number): CvdView {
+export function viewOf(record: CvdRecord, profile: Profile, now: number, rides: readonly FitRide[] = []): CvdView {
   const facts = factsOf(record, profile, now);
   const all = nudges(facts, now);
   const live = all.filter((n) => {
@@ -56,6 +61,20 @@ export function viewOf(record: CvdRecord, profile: Profile, now: number): CvdVie
     nudges: live.map((n) => n.why),
     reminders: all.map((n) => n.why),
     now,
+    bikeVo2: recentVo2(rides, (at) => (profile.birth ? ageOf(profile.birth, at) : null), now),
+  };
+}
+
+const raised = (r: Assessment): boolean =>
+  r.kind === "group" || (r.kind === "risk" && (r.band === null ? r.pct >= PREVENT_RAISED : bandTone(r.model, r.band) !== "ok"));
+
+export function riderOf(view: CvdView): Rider {
+  const a = view.facts.answers;
+  return {
+    birth: view.profile.birth,
+    bpMed: a.bpMed === "yes",
+    pregnant: a.pregnant === "yes",
+    careful: raised(view.result) || a.known === "yes" || a.pregnant === "yes",
   };
 }
 
@@ -63,9 +82,11 @@ export function useCvd(
   deps: Pick<Deps, "db" | "profile">,
   stamp: number,
   on = true,
+  fitness = true,
 ): { view: CvdView | null; failed: boolean; reload: () => void } {
   const now = useToday();
-  const [view, setView] = useState<CvdView | null>(null);
+  const [base, setBase] = useState<{ record: CvdRecord; profile: Profile; now: number } | null>(null);
+  const [rides, setRides] = useState<FitRide[]>([]);
   const [failed, setFailed] = useState(false);
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -76,14 +97,20 @@ export function useCvd(
     void Promise.all([deps.db.rpc.cvdRecord({ now }), deps.profile.get().catch(() => ({}))]).then(
       ([r, p]) => {
         if (!live) return;
-        setView(viewOf(r, p, now));
+        setBase({ record: r, profile: p, now });
         setFailed(false);
       },
       () => live && setFailed(true),
     );
+    if (fitness)
+      void deps.db.rpc.fitRides({ now }).then(
+        (r) => live && setRides(r),
+        () => {},
+      );
     return () => {
       live = false;
     };
-  }, [deps, now, stamp, tick, on]);
+  }, [deps, now, stamp, tick, on, fitness]);
+  const view = useMemo(() => base && viewOf(base.record, base.profile, base.now, rides), [base, rides]);
   return { view, failed, reload: () => setTick((n) => n + 1) };
 }

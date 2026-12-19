@@ -2,6 +2,7 @@ import { domain } from "@pol/locale/words";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AiSettings } from "./ai/ai-settings.tsx";
 import { AiTrust } from "./ai/ai-trust.tsx";
+import { BikePage } from "./board/bike-page.tsx";
 import { CvdPage } from "./board/cvd-page.tsx";
 import { CvdSurvey } from "./board/cvd-survey.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
@@ -10,7 +11,6 @@ import { Chat } from "./chat/chat.tsx";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { BikeRide } from "./devices/bike/bike-model.ts";
-import { BikeReport } from "./devices/bike/bike-report.tsx";
 import type { DynamoMode, DynamoTest } from "./devices/dynamo/dynamo-model.ts";
 import { DynamoReport } from "./devices/dynamo/dynamo-report.tsx";
 import { type FdSession, sessionsOf } from "./devices/forcedecks/fd-model.ts";
@@ -451,7 +451,8 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (sub === "review") page = <Review deps={deps} back={up} changed={refresh} />;
   else if (sub === "seca") page = <SecaReport scans={ready ? scans : null} back={up} pdfFor={deps.seca.pdfFor} />;
   else if (sub === "fd") page = <FdReport sessions={ready ? fd : null} back={up} />;
-  else if (sub === "bike") page = <BikeReport rides={ready ? rides : null} series={bikeSeries} back={up} />;
+  else if (sub === "bike")
+    page = <BikePage deps={deps} rides={ready ? rides : null} series={bikeSeries} stamp={version} on={ready} go={go} back={up} />;
   else if (sub === "dynamo") page = <DynamoReport tests={ready ? dyn : null} series={dynamoSeries} back={up} />;
   else if (sub === "more") {
     at = "more";

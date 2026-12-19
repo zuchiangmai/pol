@@ -173,6 +173,7 @@ const READ_ARGS: Partial<Record<Op, unknown>> = {
   sleepPage: { today: "2026-05-02", age: 40, days: 7 },
   getSettings: { keys: ["board.panel.cvd"] },
   cvdRecord: { now: T },
+  fitRides: { now: T },
   libPackMembers: { pack: PACK },
   libSearch: { groups: [["heart"]] },
   libRead: { sha: "a".repeat(64), sec: 0 },

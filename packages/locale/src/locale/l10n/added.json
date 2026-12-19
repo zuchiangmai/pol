@@ -6902,9 +6902,6 @@
       "s": "Guidelines use 135/85 mmHg for home readings taken morning and evening for 3 to 7 days with an upper-arm cuff."
     },
     {
-      "s": "In studies these readings are linked with heart health, but they aren't used in the estimate. Watch estimates of VO2 max can be far off for one person."
-    },
-    {
       "s": "Your answers"
     },
     {
@@ -7745,6 +7742,129 @@
     },
     {
       "s": "Most people sleep better in a cooler room. Try setting the air conditioning lower."
+    },
+    {
+      "s": "Enter a weight from 20 to 300 kg."
+    },
+    {
+      "s": "Enter your birth month and weight before you start"
+    },
+    {
+      "s": "Enter your birth month before you start"
+    },
+    {
+      "s": "Enter your weight before you start"
+    },
+    {
+      "s": "Check your weight before you start"
+    },
+    {
+      "s": "Used to estimate your VO2 max from the ride."
+    },
+    {
+      "s": "Saved to your Personal Details, where you can change them."
+    },
+    {
+      "s": "Save and Continue"
+    },
+    {
+      "s": "Add your birth month to see an estimate."
+    },
+    {
+      "s": "This estimate is only for people aged 18 and over."
+    },
+    {
+      "s": "This ride has no heart rate, so there is no estimate."
+    },
+    {
+      "s": "Your heart rate stayed too low on this ride for an estimate."
+    },
+    {
+      "s": "Your heart rate stayed too high on this ride for an estimate."
+    },
+    {
+      "s": "This ride’s power and heart rate don’t give a usable estimate."
+    },
+    {
+      "s": "Power or heart rate didn’t stay steady long enough for an estimate."
+    },
+    {
+      "s": "Next time, after a warm-up, hold a steady, comfortable pace for at least 5 minutes."
+    },
+    {
+      "s": "Next time, if you feel well, ride a little harder and hold it for at least 5 minutes."
+    },
+    {
+      "s": "Next time, if you feel well, hold an easy pace and then a moderate one for at least 5 minutes each."
+    },
+    {
+      "s": "This is an estimate, not a diagnosis. It’s usually within 10–15% of a lab test, and sometimes more than 20% off."
+    },
+    {
+      "s": "This is an estimate, not a diagnosis. It’s usually within 10–15% of a lab test, and sometimes more than 20% off. Medicines that slow the heart, such as beta blockers, make it inaccurate."
+    },
+    {
+      "s": "You take blood pressure medicine. Some of these medicines slow the heart, which makes this estimate inaccurate."
+    },
+    {
+      "s": "VO2 max estimate"
+    },
+    {
+      "s": "Rough estimate"
+    },
+    {
+      "s": "Weight used"
+    },
+    {
+      "s": "Max heart rate, from your rides"
+    },
+    {
+      "s": "Max heart rate, from your age"
+    },
+    {
+      "s": "Resting heart rate, 30-day average"
+    },
+    {
+      "s": "A resting heart rate from a watch or ring makes this estimate more reliable."
+    },
+    {
+      "s": "Open Personal Details"
+    },
+    {
+      "s": "VO2 max, power bike"
+    },
+    {
+      "s": "estimate, {n, plural, one {# ride} other {middle of # rides}}"
+    },
+    {
+      "s": "VO2 max {v}"
+    },
+    {
+      "s": "The estimate from the power bike turns steady power into oxygen use, then uses heart rate to work out the maximum."
+    },
+    {
+      "s": "Oxygen use at a given power"
+    },
+    {
+      "s": "Maximum heart rate by age"
+    },
+    {
+      "s": "Heart rate and oxygen use"
+    },
+    {
+      "s": "Estimating from one steady stage"
+    },
+    {
+      "s": "Without a resting heart rate, an estimate needs two clearly different effort levels, and this ride didn’t have them."
+    },
+    {
+      "s": "There’s no weight from within 90 days of this ride, so there is no estimate."
+    },
+    {
+      "s": "Pregnancy raises heart rate, which makes this estimate inaccurate."
+    },
+    {
+      "s": "In studies these readings are linked with heart health, but they aren’t used in the risk estimate. Watch estimates of VO2 max can be far off for one person."
     }
   ],
   "hall": [

@@ -556,6 +556,7 @@
   .h-dev { margin: 0; text-align: center; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
   .h-big { margin: 8px 0 0; text-align: center; font-size: 44px; line-height: 1.1; font-weight: 600; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
   .h-self .h-note { text-align: center; }
+  .h-self form .h-note { margin: 0; text-align: start; }
 
   
   .h-find { position: relative; }
@@ -1199,6 +1200,13 @@
   .h-dyn-item-t small { font-size: 13px; color: var(--h-muted); }
   .h-dyn-lost { color: var(--h-warn); }
   .h-dyn-item > b { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .h-bike-go { display: grid; outline: none; }
+  .h-vo2 { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+  .h-vo2 :is(h2, p) { margin: 0; }
+  .h-vo2 h2 { font-size: 16px; font-weight: 600; }
+  .h-vo2 .h-bike-figs { align-self: stretch; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+  .h-vo2-v { color: var(--h-muted); font-size: 14px; }
+  .h-vo2-v b { color: var(--h-ink); font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .h-bike-figs { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px 16px; }
   .h-bike-figs > div { display: grid; gap: 2px; }
   .h-bike-figs dt { color: var(--h-muted); font-size: 13px; }

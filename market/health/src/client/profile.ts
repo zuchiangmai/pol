@@ -49,6 +49,10 @@ export function createProfile(d: {
   };
   const get = async (): Promise<Profile> => (await read())?.p ?? {};
   const same = (a: Profile, b: Profile) => a.birth === b.birth && a.gender === b.gender && a.ethnicity === b.ethnicity;
+  const another = (next: Profile, old: Profile) =>
+    (old.birth !== undefined && next.birth !== old.birth) ||
+    (old.gender !== undefined && next.gender !== old.gender) ||
+    (old.ethnicity !== undefined && next.ethnicity !== old.ethnicity);
   let chain: Promise<unknown> = Promise.resolve();
   const apply = async (patch: Profile): Promise<void> => {
     if (patch.birth !== undefined && !BIRTH.test(patch.birth)) throw new Error("birth");
@@ -59,7 +63,7 @@ export function createProfile(d: {
     if (same(next, old)) return;
     const stamp = d.stamp ? await d.stamp() : null;
     await d.scratch.set(K, await d.box.seal({ ...next, ...stamp }));
-    await d.changed();
+    if (another(next, old)) await d.changed();
   };
   const take = async (p: ProfileSetting): Promise<void> => {
     const old = await get();
@@ -69,7 +73,7 @@ export function createProfile(d: {
       ...(p.ethnicity !== undefined ? { ethnicity: p.ethnicity as Ethnicity } : {}),
     };
     await d.scratch.set(K, await d.box.seal({ ...next, set_at: p.set_at, set_by: p.set_by }));
-    if (!same(next, old)) await d.changed();
+    if (another(next, old)) await d.changed();
   };
   return {
     get,
