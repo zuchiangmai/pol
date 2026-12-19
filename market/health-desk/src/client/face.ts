@@ -1,6 +1,6 @@
 import type { MainProps, Source } from "@pol/ui";
 import type { HealthDeskModel } from "../model.ts";
-import type { Board, Result, Session, Staff, Who } from "./lib/desk.ts";
+import type { Board, Result, RoomStay, Session, Staff, Who } from "./lib/desk.ts";
 import type { Built, ManualObs } from "./lib/submit.ts";
 
 export type Gate =
@@ -34,6 +34,7 @@ export interface DeskFace {
   readonly hooks: {
     readonly gate: Source<Gate>;
     readonly board: Source<BoardNow>;
+    readonly rooms: Source<readonly RoomStay[] | null>;
     readonly notes: HealthDeskModel["sources"]["notes"];
     readonly recent: HealthDeskModel["sources"]["recent"];
     readonly account: HealthDeskModel["sources"]["account"];
@@ -47,6 +48,7 @@ export interface DeskFace {
   who(qr: string): Promise<Result<Who>>;
   start(qr: string, target: { readonly device: string } | { readonly room: string; readonly until: number }): Promise<Result<Session>>;
   stop(session: string): Promise<Done>;
+  release(room: string, from: number): Promise<Result<{ room: string; to: number }>>;
   submit(a: { readonly qr: string; readonly device: string; readonly id: string; readonly ct: string }): Promise<Done>;
   claim(pending: string, qr: string): Promise<Done>;
   staff(): Promise<Result<Staff>>;

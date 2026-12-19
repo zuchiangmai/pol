@@ -8,6 +8,7 @@ import { DESK_ROOMS, fdRow, selfDevices } from "./lib/board.ts";
 import type { BoardLine, Session } from "./lib/desk.ts";
 import { decodeIdentity } from "./lib/qr.ts";
 import { Group, Header, Note, Row, Tabs } from "./parts.tsx";
+import { RoomStays } from "./rooms.tsx";
 import { Scan, type ScanAsk } from "./scan.tsx";
 import { useStop } from "./stop.tsx";
 import { failText, labelOf } from "./text.ts";
@@ -181,6 +182,7 @@ export function BoardScreen({ k }: { readonly k: Kit }): ReactNode {
               <Note>{t("No devices yet")}</Note>
             )}
           </Group>
+          <RoomStays k={k} />
           {DESK_ROOMS && b.rooms.length ? (
             <Group title={t("Sleep Room")}>
               {b.rooms.map((l) => (

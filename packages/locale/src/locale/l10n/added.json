@@ -9836,6 +9836,27 @@
     },
     {
       "s": "Health desk"
+    },
+    {
+      "s": "Occupied since {time}"
+    },
+    {
+      "s": "Release"
+    },
+    {
+      "s": "Release {room}"
+    },
+    {
+      "s": "Release {room}?"
+    },
+    {
+      "s": "{room} is released. The next guest can check in now."
+    },
+    {
+      "s": "Check who is staying in this room first. The account checked in now stops receiving new room data, and anyone with the room code can check in. Data it already received stays with it."
+    },
+    {
+      "s": "This room has changed since the page last updated. Check it again before releasing it."
     }
   ],
   "live": [
