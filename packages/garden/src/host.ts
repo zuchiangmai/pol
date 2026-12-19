@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -28,7 +29,23 @@ import type {} from "@pol/host/quota";
 import { Cid, decode, type Header, hasRole, heldAt, INVITE_TYPE, isDid, ROLE_TYPE, resolvePath } from "@pol/zu";
 import type { Context } from "cordis";
 import { gardenPreview, type Preview, sitePath } from "./preview.ts";
-import { buildPublicIndex, isPublicPreviewRecordType, publicRoutePreview } from "./public-preview.ts";
+import {
+  buildPublicIndex,
+  buildPublicSitemapEntries,
+  creditedWorksForDids,
+  isPublicPreviewRecordType,
+  type PublicIndex,
+  publicRoutePreview,
+} from "./public-preview.ts";
+import {
+  type ActiveGardenSummary,
+  canonicalGardenSubpaths,
+  isoDateOf,
+  type ManuscriptCache,
+  type ResolvedPersonRef,
+  type SeoCityContext,
+  siteOf,
+} from "./seo.ts";
 
 export const name = "garden";
 export const inject = ["http", "records", "cities", "did", "quota"];
@@ -396,7 +413,12 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     if (h) ctx.did.handles.set(h, header.by);
   });
 
-  const seatRecord = (cid: string, c: string, type: string, field: string): Record<string, unknown> | undefined => {
+  const seatRecordEntry = (
+    cid: string,
+    c: string,
+    type: string,
+    field: string,
+  ): { readonly body: Record<string, unknown>; readonly at?: number } | undefined => {
     const s = seats().seat(cid);
     if (!s) return undefined;
     const key = seatKey(cid, field);
@@ -411,31 +433,156 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           best = { store, header: r.header, cid: r.cid };
       }
     }
-    return best ? (bodyOf(best.store, best.header) ?? {}) : undefined;
+    return best ? { body: bodyOf(best.store, best.header) ?? {}, at: Number(best.header.at) } : undefined;
   };
 
-  const siteRecord = (did: string, field: "site" | "card"): Record<string, unknown> | undefined => {
+  const siteRecordEntry = (
+    did: string,
+    field: "site" | "card",
+  ): { readonly body: Record<string, unknown>; readonly at?: number } | undefined => {
     const type = field === "site" ? SITE_TYPE : "site/card";
     const c = city();
     if (c === undefined) return undefined;
     const seat = seatOfDid(did);
-    if (seat !== undefined) return seatRecord(seat, c, type, field);
+    if (seat !== undefined) return seatRecordEntry(seat, c, type, field);
     if (!did.startsWith(STAND_IN)) {
       const store = storage.existing(did);
       const rev = revokedAt(did);
       const own = store
         ?.atPath(type, field)
         .find((r) => r.header.to === c && r.header.by === did && (rev === undefined || Number(r.header.at) > rev));
-      if (store && own) return bodyOf(store, own.header) ?? {};
+      if (store && own) return { body: bodyOf(store, own.header) ?? {}, at: Number(own.header.at) };
       for (const s of seats().list) {
         if (s.claim?.by !== did) continue;
-        const got = seatRecord(s.cid, c, type, field);
+        const got = seatRecordEntry(s.cid, c, type, field);
         if (got) return got;
       }
     }
     if (field === "card") return undefined;
     const old = oldIdOf(did);
-    return old === undefined || v02Revoked(old) ? undefined : read().sites.get(old);
+    if (old === undefined || v02Revoked(old)) return undefined;
+    const v02Body = read().sites.get(old);
+    if (!v02Body) return undefined;
+    const v02At = isMap(v02Body.v02) && typeof v02Body.v02.at === "number" ? v02Body.v02.at : undefined;
+    return { body: v02Body, ...(v02At ? { at: v02At } : {}) };
+  };
+
+  const siteRecord = (did: string, field: "site" | "card"): Record<string, unknown> | undefined => siteRecordEntry(did, field)?.body;
+
+  const resolvePersonDid = (did: string): string => {
+    const seat = seatOfDid(did);
+    if (seat !== undefined) {
+      const s = seats().seat(seat);
+      if (s?.claim && !s.released) return s.claim.by;
+      return did;
+    }
+    if (isV02StandIn(did)) return nowOf(did.slice(STAND_IN.length));
+    return did;
+  };
+
+  const equivalentDidsOf = (did: string): ReadonlySet<string> => {
+    const canonical = resolvePersonDid(did);
+    const out = new Set<string>([did, canonical]);
+    const old = oldIdOf(canonical);
+    if (old !== undefined) out.add(`${STAND_IN}${old}`);
+    for (const s of seats().list) {
+      if (!s.released && s.claim?.by === canonical) out.add(seatDid(s.cid));
+    }
+    return out;
+  };
+
+  const resolvePerson = (did: string): ResolvedPersonRef => {
+    const canonical = resolvePersonDid(did);
+    const h = nameOf(canonical) ?? nameOf(did);
+    const card = siteRecord(canonical, "card");
+    const cardName = typeof card?.name === "string" ? card.name.trim() : "";
+    return {
+      did: canonical,
+      ...(h ? { handle: h } : {}),
+      ...(cardName ? { name: cardName } : {}),
+    };
+  };
+
+  const gardenPagesOf = (did: string): readonly { readonly title: string; readonly text: string }[] => {
+    const c = city();
+    const store = c === undefined ? undefined : storage.existing(did);
+    if (!c || !store) return [];
+    const rev = revokedAt(did);
+    const items: { readonly title: string; readonly text: string; readonly order: number; readonly at: number }[] = [];
+    for (const { header } of store.select({ type: "site/page", to: c })) {
+      if (header.by !== did || header.body === null) continue;
+      const at = Number(header.at);
+      if (rev !== undefined && at <= rev) continue;
+      const top = resolvePath(store.atPath("site/page", header.key), storage.lookup).current[0];
+      if (!top || top.header.body === null || Number(top.header.at) !== at) continue;
+      const b = bodyOf(store, top.header);
+      if (!b || typeof b.title !== "string" || typeof b.text !== "string") continue;
+      const order = typeof b.order === "number" && Number.isFinite(b.order) ? b.order : Number.MAX_SAFE_INTEGER;
+      items.push({ title: b.title, text: b.text, order, at });
+    }
+    items.sort((a, b) => a.order - b.order || b.at - a.at);
+    return items.map(({ title, text }) => ({ title, text }));
+  };
+
+  const activeGardens = (): readonly ActiveGardenSummary[] => {
+    const candidates = new Set<string>();
+    for (const row of db.prepare("select name from names").all()) {
+      const n = String(row.name).toLowerCase();
+      if (NAME.test(n)) candidates.add(n);
+    }
+    for (const s of seats().list) {
+      const n = s.name.toLowerCase();
+      if (NAME.test(n)) candidates.add(n);
+    }
+    const r = read();
+    for (const n of r.names.keys()) if (NAME.test(n)) candidates.add(n);
+    for (const [short, full] of r.shorts) if (full !== null && NAME.test(short)) candidates.add(short);
+
+    const out: ActiveGardenSummary[] = [];
+    for (const who of [...candidates].sort()) {
+      const did = holder(who);
+      if (!did) continue;
+      const entry = siteRecordEntry(did, "site");
+      const index = entry?.body;
+      if (!index || index.off === true || (index.kind !== "static" && index.kind !== "garden")) continue;
+      const card = siteRecord(did, "card");
+      const snap = isMap(index.coverSnap) ? index.coverSnap : undefined;
+      const cardName = typeof card?.name === "string" ? card.name.trim() : "";
+      const snapHead = typeof snap?.headline === "string" ? snap.headline.trim() : "";
+      const cardBio = typeof card?.bio === "string" ? card.bio.trim() : "";
+      const snapSub = typeof snap?.subline === "string" ? snap.subline.trim() : "";
+      const subpaths = index.kind === "static" && isMap(index.files) ? canonicalGardenSubpaths(index.files) : [];
+      const lastmod = isoDateOf(entry.at);
+      out.push({
+        handle: who,
+        did,
+        name: cardName || snapHead || `@${who}`,
+        bio: cardBio || snapSub,
+        ...(lastmod ? { lastmod } : {}),
+        subpaths,
+      });
+    }
+    return out;
+  };
+
+  const seoCityContext = (): SeoCityContext => {
+    const card = ctx.cities.card();
+    const site = siteOf(ctx.cities.site());
+    const cityName = card?.name.trim() ?? "";
+    const cityTagline = cityName === "" ? "" : (card?.tagline?.trim() ?? "");
+    const cityAbout = card?.about?.trim() ?? "";
+    const logoHash = card?.logo ? createHash("sha256").update(card.logo).digest("hex").slice(0, 16) : undefined;
+    const logoPath = logoHash ? `/.well-known/pol-head/logo?v=${logoHash}` : undefined;
+    return {
+      ...(site ? { site } : {}),
+      cityName,
+      cityTagline,
+      cityAbout,
+      ...(logoPath ? { logoPath } : {}),
+      now: storage.now(),
+      resolvePerson,
+      activeGardens,
+    };
   };
 
   const cidOf = (file: unknown) => {
@@ -458,28 +605,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       await blob.file.close();
     }
   };
-  const preview = async (path: string): Promise<Preview | undefined> => {
-    try {
-      const [name = "", ...parts] = path.slice(2).split("/");
-      const who = name.toLowerCase();
-      if (!NAME.test(who) || parts.length > 24 || path.length > 2048 || /%(?:2e|2f|5c)|\\|\/\.\.?(?:\/|$)/i.test(path)) return undefined;
-      const did = holder(who);
-      if (!did) return undefined;
-      const index = siteRecord(did, "site");
-      if (!index) return undefined;
-      return await gardenPreview(
-        who,
-        `/${parts.map(decodeURIComponent).join("/")}`,
-        index,
-        siteRecord(did, "card"),
-        ctx.cities.site(),
-        readPreviewFile,
-      );
-    } catch {
-      return undefined;
-    }
-  };
-  let publicIndex: ReturnType<typeof buildPublicIndex> | undefined;
+  const manuscriptCache: ManuscriptCache = new Map();
+  let publicIndex: PublicIndex | undefined;
   const readPublicIndex = () => {
     const c = city();
     if (c === undefined) return undefined;
@@ -496,15 +623,57 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       await blob.file.close();
     }
   };
-  const publicPreview = async (path: string): Promise<Preview | undefined> => {
+  const preview = async (path: string): Promise<Preview | undefined> => {
     try {
-      const idx = readPublicIndex();
-      return idx ? await publicRoutePreview(path, idx, readBlobBytes) : undefined;
+      const [name = "", ...parts] = path.slice(2).split("/");
+      const who = name.toLowerCase();
+      if (!NAME.test(who) || parts.length > 24 || path.length > 2048 || /%(?:2e|2f|5c)|\\|\/\.\.?(?:\/|$)/i.test(path)) return undefined;
+      const did = holder(who);
+      if (!did) return undefined;
+      const index = siteRecord(did, "site");
+      if (!index) return undefined;
+      const pubIdx = readPublicIndex();
+      const creditedWorks = pubIdx ? await creditedWorksForDids(pubIdx, equivalentDidsOf(did), readBlobBytes, manuscriptCache) : [];
+      const gardenPages = index.kind === "garden" ? gardenPagesOf(resolvePersonDid(did)) : [];
+      return await gardenPreview(
+        who,
+        `/${parts.map(decodeURIComponent).join("/")}`,
+        index,
+        siteRecord(did, "card"),
+        ctx.cities.site(),
+        readPreviewFile,
+        { creditedWorks, gardenPages },
+      );
     } catch {
       return undefined;
     }
   };
-  ctx.on("head/preview", async (path) => (path.startsWith("/@") ? await preview(path) : await publicPreview(path))?.page);
+  const publicPreview = async (path: string, lang?: string): Promise<Preview | undefined> => {
+    try {
+      const idx = readPublicIndex();
+      return idx
+        ? await publicRoutePreview(path, idx, readBlobBytes, {
+            ...(lang ? { lang } : {}),
+            city: seoCityContext(),
+            cache: manuscriptCache,
+          })
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  ctx.on(
+    "head/preview",
+    async (path, options) => (path.startsWith("/@") ? await preview(path) : await publicPreview(path, options?.lang))?.page,
+  );
+  ctx.on("head/sitemap", async () => {
+    try {
+      const idx = readPublicIndex();
+      return idx ? await buildPublicSitemapEntries(idx, seoCityContext(), readBlobBytes, manuscriptCache) : undefined;
+    } catch {
+      return undefined;
+    }
+  });
   const site = async ([name = "", ...path]: string[]): Promise<Response> => {
     const did = holder(name.toLowerCase());
     const index = did === undefined ? undefined : siteRecord(did, "site");

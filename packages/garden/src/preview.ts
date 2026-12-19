@@ -3,6 +3,7 @@ import type { PagePreview } from "@pol/city-head/head";
 import { type IconType, iconType, pictureSize } from "@pol/contract/logo";
 import { decodeHTML, decodeHTMLAttribute } from "entities";
 import { ELEMENT_NODE, parse, TEXT_NODE, walkSync } from "ultrahtml";
+import { type CreditedWorkSummary, escapeHtml, extractCardSameAs, extractStaticHtmlSeo, siteOf } from "./seo.ts";
 
 const MAX_HTML_BYTES = 524_288;
 const MAX_PICTURE_BYTES = 3_145_728;
@@ -130,6 +131,28 @@ export interface Preview {
   readonly icon?: Picture;
 }
 
+interface GardenPreviewExtra {
+  readonly creditedWorks?: readonly CreditedWorkSummary[];
+  readonly gardenPages?: readonly { readonly title: string; readonly text: string }[];
+}
+
+function canonicalSubpathOf(leaf: string | undefined, files: Record<string, unknown>): string {
+  if (!leaf || leaf === "/index.html") return "";
+  let rawSub: string;
+  if (leaf.endsWith("/index.html")) {
+    rawSub = leaf.slice(0, -"/index.html".length);
+  } else if (leaf.endsWith(".html") && !map(files[leaf.slice(0, -5)])) {
+    rawSub = leaf.slice(0, -5);
+  } else {
+    rawSub = leaf;
+  }
+  if (!rawSub || rawSub === "/") return "";
+  return rawSub
+    .split("/")
+    .map((seg, i) => (i === 0 ? "" : encodeURIComponent(seg)))
+    .join("/");
+}
+
 export async function gardenPreview(
   name: string,
   path: string,
@@ -137,8 +160,10 @@ export async function gardenPreview(
   card: Record<string, unknown> | undefined,
   site: string | undefined,
   read: Read,
+  extra?: GardenPreviewExtra,
 ): Promise<Preview | undefined> {
   if (index.off === true || (index.kind !== "static" && index.kind !== "garden")) return undefined;
+  const siteOrigin = siteOf(site);
   const files = map(index.files) ? index.files : {};
   const snap = map(index.coverSnap) ? index.coverSnap : {};
   const home = "/index.html";
@@ -146,7 +171,9 @@ export async function gardenPreview(
   if (path !== "/" && !leaf) return undefined;
   const collect = async (file: string) => {
     const bytes = await read(files[file], MAX_HTML_BYTES, true);
-    return bytes ? tags(new TextDecoder().decode(bytes)) : undefined;
+    if (!bytes) return undefined;
+    const html = new TextDecoder().decode(bytes);
+    return { ...tags(html), seo: extractStaticHtmlSeo(html, siteOrigin) };
   };
   const root = index.kind === "static" ? await collect(home) : undefined;
   const current = leaf && leaf !== home ? await collect(leaf) : root;
@@ -184,13 +211,82 @@ export async function gardenPreview(
         : undefined;
   const suffix = path.split("/").map(encodeURIComponent).join("/");
   const href = (kind: string, p: Picture) => `/.well-known/pol-garden/${kind}/${name}${suffix}?v=${p.version}`;
+  const canonicalPath = `/@${name}${canonicalSubpathOf(leaf, files)}`;
+  const imagePath = image ? href("preview", image) : undefined;
+
+  const bodyParts: string[] = [];
+  const extracted = current?.seo;
+  if (extracted?.blocksHtml) {
+    if (!extracted.hasH1 && title) bodyParts.push(`<h1>${escapeHtml(title)}</h1>`);
+    bodyParts.push(extracted.blocksHtml);
+  } else {
+    if (title) bodyParts.push(`<h1>${escapeHtml(title)}</h1>`);
+    if (description && description !== title) bodyParts.push(`<p>${escapeHtml(description)}</p>`);
+    if (index.kind === "garden" && extra?.gardenPages?.length) {
+      let used = 0;
+      for (const gp of extra.gardenPages) {
+        const h = gp.title.trim();
+        const p = gp.text.replace(/\s+/g, " ").trim().slice(0, 600);
+        const chunk = `${h ? `<h2>${escapeHtml(h)}</h2>` : ""}${p ? `<p>${escapeHtml(p)}</p>` : ""}`;
+        if (!chunk) continue;
+        used += Buffer.byteLength(chunk, "utf8");
+        if (used > 16_384) break;
+        bodyParts.push(chunk);
+      }
+    }
+  }
+  const creditedWorks = extra?.creditedWorks ?? [];
+  if (creditedWorks.length > 0) {
+    const items = creditedWorks.map((w) => `<li><a href="/archive/b/${escapeHtml(w.slug)}">${escapeHtml(w.title)}</a></li>`).join("");
+    bodyParts.push(`<section><h2>Published Works</h2><ul>${items}</ul></section>`);
+  }
+  const bodyHtml = bodyParts.join("");
+
+  const sameAs = [...new Set([...(root?.seo.sameAs ?? []), ...(current?.seo.sameAs ?? []), ...extractCardSameAs(card, siteOrigin)])].slice(
+    0,
+    24,
+  );
+
+  const jsonLd: Record<string, unknown>[] = [];
+  if (siteOrigin) {
+    const personId = `${siteOrigin}/@${name}#person`;
+    const personUrl = `${siteOrigin}/@${name}`;
+    const personBio = root?.description || text(card?.bio, 400) || description;
+    jsonLd.push(
+      {
+        "@type": "ProfilePage",
+        "@id": `${siteOrigin}${canonicalPath}#profile`,
+        name: title,
+        url: `${siteOrigin}${canonicalPath}`,
+        mainEntity: { "@id": personId },
+        isPartOf: { "@id": `${siteOrigin}/#website` },
+      },
+      {
+        "@type": "Person",
+        "@id": personId,
+        name: author,
+        alternateName: `@${name}`,
+        url: personUrl,
+        ...(personBio ? { description: personBio } : {}),
+        ...(imagePath ? { image: `${siteOrigin}${imagePath}` } : {}),
+        memberOf: { "@id": `${siteOrigin}/#organization` },
+        ...(sameAs.length > 0 ? { sameAs } : {}),
+      },
+    );
+  }
+  const pageLang = current?.seo.lang ?? root?.seo.lang;
+
   return {
     page: {
       author,
       title,
       description,
       article: current?.article === true,
-      ...(image ? { image: { path: href("preview", image), wide: image.wide } } : {}),
+      canonicalPath,
+      ...(pageLang ? { lang: pageLang } : {}),
+      ...(bodyHtml ? { bodyHtml } : {}),
+      ...(jsonLd.length > 0 ? { jsonLd } : {}),
+      ...(image && imagePath ? { image: { path: imagePath, wide: image.wide } } : {}),
       ...(icon ? { icon: { href: href("icon", icon), type: icon.type } } : {}),
     },
     ...(image ? { image } : {}),

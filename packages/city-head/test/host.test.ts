@@ -453,3 +453,111 @@ test("AI and social bots receive scriptless preview HTML with Vary: User-Agent, 
     expect(html, shellUa).toContain('<main id="app"></main>');
   }
 });
+
+test("head/preview forwards ?article=<lang>, marks missing entity routes noindex while keeping release-smoke invariants, and serves head/sitemap", async () => {
+  await start({ page: BUILT });
+  await host?.loader.update("garden", { disabled: true });
+  await host?.loader.await();
+  await card({ name: "Harbor", tagline: "Open port", logo: square("#00796b") });
+
+  const seenCalls: Array<{ readonly path: string; readonly lang?: string }> = [];
+  host?.ctx.on("head/preview", async (reqPath, options) => {
+    seenCalls.push({ path: reqPath, ...(options?.lang ? { lang: options.lang } : {}) });
+    if (reqPath === "/") {
+      return {
+        personal: false,
+        keepHomeTitle: true,
+        canonicalPath: "/",
+        title: "Harbor",
+        description: "Harbor commons.",
+        article: false,
+        bodyHtml: "<h1>Harbor</h1>",
+      };
+    }
+    if (reqPath === "/archive/b/work-1") {
+      const zh = options?.lang === "zh-Hans";
+      return {
+        personal: false,
+        canonicalPath: zh ? "/archive/b/work-1?article=zh-Hans" : "/archive/b/work-1",
+        lang: zh ? "zh-Hans" : "en",
+        title: zh ? "作品一" : "Work One",
+        description: "Summary.",
+        article: true,
+        bodyHtml: zh ? "<h1>作品一</h1>" : "<h1>Work One</h1>",
+      };
+    }
+    if (reqPath === "/archive/b/photo-raw") {
+      return {
+        personal: false,
+        canonicalPath: "/archive/b/photo-raw",
+        title: "Raw Photo",
+        description: "Photo.",
+        article: false,
+        noindex: true,
+      };
+    }
+    return undefined;
+  });
+
+  host?.ctx.on("head/sitemap", async () => [
+    { path: "/", lastmod: "2026-06-01T00:00:00.000Z" },
+    { path: "/events", lastmod: "2026-06-02T00:00:00.000Z" },
+    { path: "/archive/b/work-1" },
+    { path: "/archive/b/work-1?article=zh-Hans" },
+  ]);
+
+  const homeRes = await page("/");
+  expect(homeRes.status).toBe(200);
+  expect(homeRes.headers.get("x-robots-tag")).toBeNull();
+  const homeHtml = await homeRes.text();
+  expect(homeHtml).toContain("<title>Harbor · Open port</title>");
+  expect(homeHtml).toContain('<meta property="og:type" content="website">');
+  expect(homeHtml).toContain('<link rel="canonical" href="https://city.test/">');
+  expect(homeHtml).toContain('<article data-pol-ssr="1"><h1>Harbor</h1></article>');
+
+  const smokeRes = await page("/@smoke-check");
+  expect(smokeRes.status).toBe(200);
+  expect(smokeRes.headers.get("x-robots-tag")).toBe("noindex");
+  const smokeHtml = await smokeRes.text();
+  expect(smokeHtml).toContain("<title>Harbor</title>");
+  expect(smokeHtml).toContain('<meta property="og:type" content="website">');
+  expect(smokeHtml).toContain('<meta name="robots" content="noindex">');
+  expect(smokeHtml).not.toContain('<link rel="canonical"');
+  expect(smokeHtml).toMatch(/<link rel="icon" href="\/\.well-known\/pol-head\/logo\?v=[0-9a-f]{16}" type="image\/png" \/>/);
+
+  for (const missing of [
+    "/events/no-such-talk",
+    "/archive/b/no-such-work",
+    "/archive/e/no-such",
+    "/archive/c/no-such",
+    "/plaza/work/no-such",
+  ]) {
+    const res = await page(missing);
+    expect(res.headers.get("x-robots-tag"), missing).toBe("noindex");
+    expect(await res.text(), missing).toContain('<meta name="robots" content="noindex">');
+  }
+  const eventNewRes = await page("/events/new");
+  expect(eventNewRes.headers.get("x-robots-tag")).toBeNull();
+
+  const zhRes = await page("/archive/b/work-1?article=zh-Hans&utm_source=test");
+  expect(zhRes.headers.get("x-robots-tag")).toBeNull();
+  const zhHtml = await zhRes.text();
+  expect(zhHtml).toContain('<html lang="zh-Hans">');
+  expect(zhHtml).toContain("<title>作品一 · Harbor</title>");
+  expect(zhHtml).toContain('<link rel="canonical" href="https://city.test/archive/b/work-1?article=zh-Hans">');
+  expect(seenCalls).toContainEqual({ path: "/archive/b/work-1", lang: "zh-Hans" });
+
+  const rawPhotoRes = await page("/archive/b/photo-raw");
+  expect(rawPhotoRes.headers.get("x-robots-tag")).toBe("noindex");
+  expect(await rawPhotoRes.text()).toContain('<meta name="robots" content="noindex">');
+
+  const sitemapRes = await fetch(`${origin}/.well-known/pol-head/sitemap.xml`);
+  const sitemapText = await sitemapRes.text();
+  expect(sitemapText).toContain("<loc>https://city.test/</loc><lastmod>2026-06-01T00:00:00.000Z</lastmod>");
+  expect(sitemapText).toContain("<loc>https://city.test/events</loc><lastmod>2026-06-02T00:00:00.000Z</lastmod>");
+  expect(sitemapText).toContain("<loc>https://city.test/archive/b/work-1</loc>");
+  expect(sitemapText).toContain("<loc>https://city.test/archive/b/work-1?article=zh-Hans</loc>");
+
+  await card({ name: "Harbor", listed: false });
+  expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap.xml`))).not.toContain("<url>");
+});
