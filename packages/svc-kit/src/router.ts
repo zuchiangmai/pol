@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type AssistantMessage, type AssistantMessageEventStream, normalizeContext, type ThinkingContent } from "@earendil-works/pi-ai";
+import {
+  type AssistantMessage,
+  type AssistantMessageEvent,
+  type AssistantMessageEventStream,
+  normalizeContext,
+  type ThinkingContent,
+} from "@earendil-works/pi-ai";
 import { stream as streamAnthropicMessages } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { stream as streamOpenAiCompletions } from "@earendil-works/pi-ai/api/openai-completions";
 import { decodeThinkingSignature } from "@earendil-works/pi-ai/api/openai-completions-reasoning";
@@ -107,6 +113,7 @@ export interface RoutedChatRequest {
   readonly onDelta?: (delta: string) => void;
   readonly onThinkingDelta?: (delta: string) => void;
   readonly onToolCallDelta?: (delta: RoutedToolCallDelta) => void;
+  readonly onPiAiEvent?: (event: AssistantMessageEvent) => void;
 }
 
 const COMPLEX_PROMPT_BYTES = 16_384;
@@ -899,16 +906,36 @@ export class CityServiceHub {
       const key = this.keyOf(target.provider);
       if (!key) continue;
       const state = this.fieldStates.get(`${target.provider}:key`);
-      const hasStreamCallbacks = Boolean(req.onDelta || req.onThinkingDelta || req.onToolCallDelta);
+      const hasStreamCallbacks = hasStreamHooks(req);
       const isolateStream = candidates.length > 1 && hasStreamCallbacks && !req.liveDraft;
       try {
         const routed = lastErr && request.billing ? { ...request, billing: billingAttempt(request.billing, "fallback") } : request;
+        const bufferedPiAi: AssistantMessageEvent[] = [];
         const attemptReq = isolateStream
           ? {
               ...routed,
               ...(routed.onDelta ? { onDelta: () => {} } : {}),
               ...(routed.onThinkingDelta ? { onThinkingDelta: () => {} } : {}),
               ...(routed.onToolCallDelta ? { onToolCallDelta: () => {} } : {}),
+              ...(routed.onPiAiEvent
+                ? {
+                    onPiAiEvent: (ev: AssistantMessageEvent) => {
+                      bufferedPiAi.push(
+                        "partial" in ev
+                          ? {
+                              ...ev,
+                              partial: {
+                                ...ev.partial,
+                                content: ev.partial.content.map((b) =>
+                                  b.type === "toolCall" ? { ...b, arguments: { ...b.arguments } } : { ...b },
+                                ),
+                              },
+                            }
+                          : ev,
+                      );
+                    },
+                  }
+                : {}),
             }
           : routed;
         const answer = await this.invokeTarget(target, attemptReq, key);
@@ -921,6 +948,7 @@ export class CityServiceHub {
         if (answer.cut) req.turnRoutes?.delete(slot);
         else req.turnRoutes?.set(slot, target);
         if (isolateStream) {
+          for (const ev of bufferedPiAi) emitPiAiEvent(req, ev);
           if (answer.thinking) {
             for (const block of answer.thinking) {
               if (block.thinking) emitThinkingDelta(req, block.thinking);
@@ -1000,7 +1028,12 @@ const PI_EMPTY_CONTEXT = normalizeContext({ messages: [] });
 const PI_STREAM_WALL_TIMEOUT_MS = 3_600_000;
 
 function hasStreamHooks(req: RoutedChatRequest): boolean {
-  return typeof req.onDelta === "function" || typeof req.onThinkingDelta === "function" || typeof req.onToolCallDelta === "function";
+  return (
+    typeof req.onDelta === "function" ||
+    typeof req.onThinkingDelta === "function" ||
+    typeof req.onToolCallDelta === "function" ||
+    typeof req.onPiAiEvent === "function"
+  );
 }
 
 function postProviderJson(opts: {
@@ -1037,10 +1070,14 @@ async function sendChatAttempt(options: Parameters<typeof chatAttempt>[0]): Prom
   let started = false;
   let visible = false;
   let leading = "";
+  const baseReq =
+    !onDelta && !options.req.onThinkingDelta && !options.req.onToolCallDelta && options.req.onPiAiEvent
+      ? { ...options.req, onDelta: () => {} }
+      : options.req;
   const req =
     onDelta && (liveDraft || onAttempt)
       ? {
-          ...options.req,
+          ...baseReq,
           onDelta(delta: string) {
             if (!visible) {
               if (!delta.trim()) {
@@ -1055,7 +1092,7 @@ async function sendChatAttempt(options: Parameters<typeof chatAttempt>[0]): Prom
             leading = "";
           },
         }
-      : options.req;
+      : baseReq;
   try {
     const answer = await chatAttempt({
       ...options,
@@ -1089,6 +1126,10 @@ function emitThinkingDelta(req: RoutedChatRequest, text: string): void {
 
 function emitToolCallDelta(req: RoutedChatRequest, delta: RoutedToolCallDelta): void {
   if (!req.signal?.aborted) req.onToolCallDelta?.(delta);
+}
+
+function emitPiAiEvent(req: RoutedChatRequest, event: AssistantMessageEvent): void {
+  if (!req.signal?.aborted) req.onPiAiEvent?.(event);
 }
 
 function serializeOpenAiAssistantThinking(
@@ -1281,14 +1322,48 @@ async function consumePiAiResponse(opts: {
 
   try {
     for await (const ev of piStream) {
-      if (ev.type === "thinking_delta") {
-        if (opts.emitStreamCallbacks && ev.delta.length > 0) {
-          emittedThinkingDelta = true;
-          emitThinkingDelta(opts.req, ev.delta);
+      if (ev.type === "thinking_start") {
+        const b = ev.partial.content[ev.contentIndex];
+        if (b?.type === "thinking" && b.redacted) b.thinking = "";
+        if (opts.emitStreamCallbacks) emitPiAiEvent(opts.req, ev);
+      } else if (ev.type === "thinking_delta") {
+        if (opts.emitStreamCallbacks) {
+          if (ev.delta.length > 0) {
+            emittedThinkingDelta = true;
+            emitThinkingDelta(opts.req, ev.delta);
+          }
+          emitPiAiEvent(opts.req, ev);
         }
         liveSignal?.throwIfAborted();
+      } else if (ev.type === "thinking_end") {
+        const b = ev.partial.content[ev.contentIndex];
+        let endEv: AssistantMessageEvent = ev;
+        if (b?.type === "thinking") {
+          if (b.redacted) {
+            b.thinking = "";
+            endEv = { ...ev, content: "" };
+          } else if (b.thinking === "" && b.thinkingSignature) {
+            const decoded = decodeThinkingSignature(b.thinkingSignature);
+            if (decoded?.kind === "details") {
+              const recovered = decoded.details.flatMap((d) => (d.type === "reasoning.text" && d.text.length > 0 ? [d.text] : [])).join("");
+              if (recovered.length > 0) {
+                b.thinking = recovered;
+                endEv = { ...ev, content: recovered };
+                if (opts.emitStreamCallbacks && !emittedThinkingDelta) {
+                  emittedThinkingDelta = true;
+                  emitThinkingDelta(opts.req, recovered);
+                  emitPiAiEvent(opts.req, { type: "thinking_delta", contentIndex: ev.contentIndex, delta: recovered, partial: ev.partial });
+                }
+              }
+            }
+          }
+        }
+        if (opts.emitStreamCallbacks) emitPiAiEvent(opts.req, endEv);
       } else if (ev.type === "text_delta") {
-        if (opts.emitStreamCallbacks && ev.delta.length > 0) emitDelta(opts.req, ev.delta);
+        if (opts.emitStreamCallbacks) {
+          if (ev.delta.length > 0) emitDelta(opts.req, ev.delta);
+          emitPiAiEvent(opts.req, ev);
+        }
         liveSignal?.throwIfAborted();
       } else if (ev.type === "toolcall_start" || ev.type === "toolcall_delta") {
         const b = ev.partial.content[ev.contentIndex];
@@ -1303,19 +1378,24 @@ async function consumePiAiResponse(opts: {
         const newName = b?.type === "toolCall" && b.name && !st.sentName ? b.name : undefined;
         if (newId) st.sentId = newId;
         if (newName) st.sentName = newName;
-        if (opts.emitStreamCallbacks && (newId || newName || argsDelta)) {
-          emitToolCallDelta(opts.req, {
-            index: st.ordinal,
-            ...(newId ? { id: newId } : {}),
-            ...(newName ? { name: newName } : {}),
-            ...(argsDelta ? { argumentsDelta: argsDelta } : {}),
-          });
+        if (opts.emitStreamCallbacks) {
+          if (newId || newName || argsDelta) {
+            emitToolCallDelta(opts.req, {
+              index: st.ordinal,
+              ...(newId ? { id: newId } : {}),
+              ...(newName ? { name: newName } : {}),
+              ...(argsDelta ? { argumentsDelta: argsDelta } : {}),
+            });
+          }
+          emitPiAiEvent(opts.req, ev);
         }
         liveSignal?.throwIfAborted();
       } else if (ev.type === "done") {
         finalMessage = ev.message;
       } else if (ev.type === "error") {
         streamFailure = ev.error;
+      } else if (opts.emitStreamCallbacks) {
+        emitPiAiEvent(opts.req, ev);
       }
     }
   } finally {
@@ -1350,6 +1430,16 @@ async function consumePiAiResponse(opts: {
     throw new ProviderError(opts.providerLabel, 502, "the stream ended early");
   }
 
+  if (
+    opts.emitStreamCallbacks &&
+    (finalMessage.stopReason === "stop" ||
+      finalMessage.stopReason === "length" ||
+      finalMessage.stopReason === "toolUse" ||
+      finalMessage.stopReason === "deferred")
+  ) {
+    emitPiAiEvent(opts.req, { type: "done", reason: finalMessage.stopReason, message: finalMessage });
+  }
+
   const resolvedModel = finalMessage.responseModel?.trim() || opts.model;
   const textParts: string[] = [];
   const thinkingBlocks: ThinkingContent[] = [];
@@ -1361,14 +1451,7 @@ async function consumePiAiResponse(opts: {
     if (block.type === "text") {
       textParts.push(block.text);
     } else if (block.type === "thinking") {
-      let thinkingText = block.redacted ? "" : block.thinking;
-      if (!block.redacted && thinkingText === "" && block.thinkingSignature) {
-        const decoded = decodeThinkingSignature(block.thinkingSignature);
-        if (decoded?.kind === "details") {
-          thinkingText = decoded.details.flatMap((d) => (d.type === "reasoning.text" && d.text.length > 0 ? [d.text] : [])).join("");
-          if (opts.emitStreamCallbacks && !emittedThinkingDelta && thinkingText.length > 0) emitThinkingDelta(opts.req, thinkingText);
-        }
-      }
+      const thinkingText = block.redacted ? "" : block.thinking;
       const sig = block.thinkingSignature || undefined;
       if (thinkingText.length > 0 || sig || block.redacted) {
         thinkingBlocks.push({
@@ -1756,6 +1839,7 @@ export interface OpenAiChatCompleterOptions {
   readonly onDelta?: (delta: string) => void;
   readonly onThinkingDelta?: (delta: string) => void;
   readonly onToolCallDelta?: (delta: RoutedToolCallDelta) => void;
+  readonly onPiAiEvent?: (event: AssistantMessageEvent) => void;
 }
 
 export interface OpenAiChatCompleter {
@@ -1787,6 +1871,7 @@ export function openAiCompleter(
       const onDelta = !isAiBillingOption(opts) && opts?.onDelta ? opts.onDelta : req.onDelta;
       const onThinkingDelta = !isAiBillingOption(opts) && opts?.onThinkingDelta ? opts.onThinkingDelta : req.onThinkingDelta;
       const onToolCallDelta = !isAiBillingOption(opts) && opts?.onToolCallDelta ? opts.onToolCallDelta : req.onToolCallDelta;
+      const onPiAiEvent = !isAiBillingOption(opts) && opts?.onPiAiEvent ? opts.onPiAiEvent : req.onPiAiEvent;
       const baseMs = readLive(timeoutMs);
       const effectiveTimeoutMs = req.timeoutMs && req.timeoutMs > 0 ? Math.max(baseMs, req.timeoutMs) : baseMs;
       return callOpenAiCompatible({
@@ -1801,6 +1886,7 @@ export function openAiCompleter(
           ...(onDelta ? { onDelta } : {}),
           ...(onThinkingDelta ? { onThinkingDelta } : {}),
           ...(onToolCallDelta ? { onToolCallDelta } : {}),
+          ...(onPiAiEvent ? { onPiAiEvent } : {}),
         },
         timeoutMs: effectiveTimeoutMs,
         fetcher,

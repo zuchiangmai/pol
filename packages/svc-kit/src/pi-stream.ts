@@ -1,41 +1,14 @@
-import type {
-  Api,
-  AssistantMessage,
-  AssistantMessageEvent,
-  Context,
-  Model,
-  Models,
-  ModelsSimpleStreamOptions,
-  ProviderHeaders,
-  SimpleStreamOptions,
-  StreamOptions,
-  TranscriptContext,
-} from "@earendil-works/pi-ai";
+import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import {
-  DEFAULT_MODEL_MAX_TOKENS,
-  effectiveContextWindow,
-  effectiveOutputReserve,
-  operatorMaxTokens,
-  REASONING_MODEL_MAX_TOKENS,
-  resolveCompletionMaxTokens,
-} from "rakazo-context";
+import { REASONING_MODEL_MAX_TOKENS, resolveCompletionMaxTokens } from "rakazo-context";
 import { SvcFailure } from "./provider.ts";
 import { asObject, ProviderError } from "./svc-kit.ts";
 
-export {
-  DEFAULT_MODEL_MAX_TOKENS,
-  effectiveContextWindow,
-  effectiveOutputReserve,
-  operatorMaxTokens,
-  REASONING_MODEL_MAX_TOKENS,
-  resolveCompletionMaxTokens,
-};
+export { REASONING_MODEL_MAX_TOKENS, resolveCompletionMaxTokens };
 
 export const MODEL_STREAM_TIMEOUT_MS = 120_000;
 export const MODEL_CONNECT_TIMEOUT_MS = 30_000;
 export const MODEL_STREAM_IDLE_TIMEOUT_MS = 180_000;
-export const DEFAULT_MODEL_STREAM_MAX_RETRIES = 1;
 export const ADDRESS_ATTEMPT_TIMEOUT_MS = 2_000;
 export const MODEL_STREAM_IDLE_TIMEOUT_MESSAGE = "Model stream idle timeout";
 export const MODEL_STREAM_HEADER_TIMEOUT_MESSAGE = "Model response headers timed out";
@@ -51,12 +24,6 @@ function timeoutMsFromEnv(value: string | undefined, fallback: number, min = 1_0
   if (!trimmed) return fallback;
   const raw = Number(trimmed);
   return Number.isInteger(raw) && raw >= min && raw <= max ? raw : fallback;
-}
-
-export function modelStreamMaxRetries(): number {
-  const value = process.env.MODEL_STREAM_MAX_RETRIES?.trim();
-  const raw = Number(value || DEFAULT_MODEL_STREAM_MAX_RETRIES);
-  return Number.isInteger(raw) && raw >= 0 && raw <= 5 ? raw : DEFAULT_MODEL_STREAM_MAX_RETRIES;
 }
 
 export function modelStreamTimeoutMs(): number {
@@ -411,8 +378,6 @@ async function executeSplitTimeoutFetch(
     readonly idleTimeoutMs: number;
     readonly watchdog: StreamIdleWatchdog;
     readonly callerSignal?: AbortSignal;
-    readonly disposeWatchdogOnEnd: boolean;
-    readonly adaptJsonToSse: boolean;
   },
 ): Promise<Response> {
   const fetcher = opts.fetcher ?? globalThis.fetch;
@@ -435,7 +400,7 @@ async function executeSplitTimeoutFetch(
   const cleanup = () => {
     requestSignal?.removeEventListener("abort", onRequestAbort);
     opts.watchdog.signal.removeEventListener("abort", onWatchdogAbort);
-    if (opts.disposeWatchdogOnEnd) opts.watchdog.dispose();
+    opts.watchdog.dispose();
   };
 
   if (opts.headerTimeoutMs > 0) {
@@ -473,28 +438,16 @@ async function executeSplitTimeoutFetch(
   }
 
   const ct = (response.headers.get("content-type") ?? "").toLowerCase();
-  if (!response.ok || (!opts.adaptJsonToSse && !ct.includes("text/event-stream"))) {
+  if (!response.ok || !ct.includes("text/event-stream")) {
     cleanup();
     return wrapResponseBody(response, { idleTimeoutMs: opts.idleTimeoutMs, stripEncoding: true });
   }
 
-  const watched = wrapResponseBody(response, {
+  return wrapResponseBody(response, {
     signal: opts.watchdog.signal,
     onActivity: () => opts.watchdog.ping(),
     onEnd: cleanup,
   });
-  if (opts.adaptJsonToSse && ct.includes("application/json")) {
-    const text = await watched.text();
-    return (
-      adaptJsonProxyResponseToSse(watched, text) ??
-      new Response(text, {
-        status: watched.status,
-        statusText: watched.statusText,
-        headers: watched.headers,
-      })
-    );
-  }
-  return watched;
 }
 
 export interface SplitTimeoutFetchOptions {
@@ -522,8 +475,6 @@ export async function fetchWithSplitTimeouts(
       idleTimeoutMs,
       watchdog,
       ...(callerSignal ? { callerSignal } : {}),
-      disposeWatchdogOnEnd: true,
-      adaptJsonToSse: false,
     });
   } catch (error) {
     const headerTimedOut = error instanceof DOMException && error.message === MODEL_STREAM_HEADER_TIMEOUT_MESSAGE;
@@ -533,188 +484,4 @@ export async function fetchWithSplitTimeouts(
     if (error instanceof SvcFailure || error instanceof ProviderError) throw error;
     throw new ProviderError(opts.providerLabel, 0, headerTimedOut ? MODEL_STREAM_HEADER_TIMEOUT_MESSAGE : "");
   }
-}
-
-export function modelRequestFetch(
-  fetchImpl: ModelsSimpleStreamOptions["fetch"],
-  idleTimeoutMs: number,
-  watchdog: StreamIdleWatchdog,
-  headerTimeoutMs = modelStreamTimeoutMs(),
-): NonNullable<ModelsSimpleStreamOptions["fetch"]> {
-  return (input, init) =>
-    executeSplitTimeoutFetch(input, init, {
-      ...(fetchImpl ? { fetcher: fetchImpl } : {}),
-      headerTimeoutMs,
-      idleTimeoutMs,
-      watchdog,
-      disposeWatchdogOnEnd: false,
-      adaptJsonToSse: true,
-    });
-}
-
-function hasHeader(headers: ProviderHeaders | undefined, name: string): boolean {
-  const target = name.toLowerCase();
-  return Object.keys(headers ?? {}).some((key) => key.toLowerCase() === target);
-}
-
-const APIS_WITHOUT_CUSTOM_FETCH = new Set<Api>(["google-generative-ai", "google-vertex"]);
-
-export function reliableStreamOptions(
-  model: Pick<Model<Api>, "api" | "provider" | "maxTokens" | "reasoning"> & Partial<Pick<Model<Api>, "contextWindow">>,
-  options?: ModelsSimpleStreamOptions,
-  configuredMaxTokens?: number,
-  cacheRetention?: ModelsSimpleStreamOptions["cacheRetention"],
-): ModelsSimpleStreamOptions {
-  const reasoningActive = model.reasoning && (options?.reasoning !== undefined ? options.reasoning !== "minimal" : true);
-  let next: ModelsSimpleStreamOptions = {
-    ...options,
-    ...(cacheRetention ? { cacheRetention } : {}),
-    timeoutMs: options?.timeoutMs ?? modelStreamTimeoutMs(),
-    maxRetries: options?.maxRetries ?? modelStreamMaxRetries(),
-    maxTokens: resolveCompletionMaxTokens(
-      model.maxTokens,
-      configuredMaxTokens,
-      options?.maxTokens,
-      reasoningActive,
-      model.contextWindow,
-      operatorMaxTokens(model),
-    ),
-  };
-
-  if (model.provider === "openai-codex" || model.api === "openai-codex-responses") {
-    next = { ...next, transport: "sse" };
-  }
-
-  if (model.provider === "opencode" || model.provider === "opencode-go") {
-    const sessionId = next.sessionId?.trim() || "pol-session";
-    next = {
-      ...next,
-      sessionId,
-      headers: {
-        ...(hasHeader(next.headers, "x-opencode-session") ? {} : { "x-opencode-session": sessionId }),
-        ...(hasHeader(next.headers, "x-opencode-client") ? {} : { "x-opencode-client": "pol" }),
-        ...next.headers,
-      },
-    };
-  }
-
-  return next;
-}
-
-export function reliableModelStream(
-  models: Models,
-  model: Model<Api>,
-  context: Context,
-  options?: ModelsSimpleStreamOptions,
-  configuredMaxTokens?: number,
-  runStream?: (prepared: ModelsSimpleStreamOptions) => AssistantMessageEventStream,
-  cacheRetention?: ModelsSimpleStreamOptions["cacheRetention"],
-  idleTimeoutMs = modelStreamIdleTimeoutMs(),
-): AssistantMessageEventStream {
-  const headerTimeoutMs = options?.timeoutMs ?? modelStreamTimeoutMs();
-  const watchdog = modelStreamIdleWatchdog(options?.signal, idleTimeoutMs);
-  try {
-    const customFetch = APIS_WITHOUT_CUSTOM_FETCH.has(model.api)
-      ? options?.fetch
-      : modelRequestFetch(options?.fetch, idleTimeoutMs, watchdog, headerTimeoutMs);
-    const prepared = reliableStreamOptions(
-      model,
-      {
-        ...options,
-        timeoutMs: Math.max(headerTimeoutMs, idleTimeoutMs, 600_000),
-        signal: watchdog.signal,
-        ...(customFetch ? { fetch: customFetch } : {}),
-        onResponse: (response, requestModel) => {
-          if (response.status >= 200 && response.status < 300) watchdog.ping();
-          return options?.onResponse?.(response, requestModel);
-        },
-      },
-      configuredMaxTokens,
-      cacheRetention,
-    );
-    const stream = runStream ? runStream(prepared) : models.streamSimple(model, context, prepared);
-    return watchdog.wrap(stream);
-  } catch (error) {
-    watchdog.dispose();
-    throw error;
-  }
-}
-
-export interface ReliableProviderStreamsDefaults {
-  readonly fetcher?: typeof globalThis.fetch;
-  readonly timeoutMs?: number;
-  readonly idleTimeoutMs?: number;
-  readonly maxRetries?: number;
-}
-
-export interface TypedProviderStreams<TApi extends Api> {
-  stream(model: Model<TApi>, context: TranscriptContext, options?: StreamOptions): AssistantMessageEventStream;
-  streamSimple(model: Model<TApi>, context: TranscriptContext, options?: SimpleStreamOptions): AssistantMessageEventStream;
-}
-
-export function reliableProviderStreams<TApi extends Api>(
-  streams: TypedProviderStreams<TApi>,
-  defaults?: ReliableProviderStreamsDefaults,
-): TypedProviderStreams<TApi> {
-  const buildWatchdogAndFetch = (model: Model<TApi>, options?: StreamOptions) => {
-    const headerTimeoutMs = options?.timeoutMs ?? defaults?.timeoutMs ?? modelStreamTimeoutMs();
-    const idleMs = defaults?.idleTimeoutMs ?? modelStreamIdleTimeoutMs();
-    const maxRetries = options?.maxRetries ?? defaults?.maxRetries ?? modelStreamMaxRetries();
-    const baseFetch = options?.fetch ?? defaults?.fetcher;
-    const watchdog = modelStreamIdleWatchdog(options?.signal, idleMs);
-    const customFetch = APIS_WITHOUT_CUSTOM_FETCH.has(model.api)
-      ? baseFetch
-      : modelRequestFetch(baseFetch, idleMs, watchdog, headerTimeoutMs);
-    return { headerTimeoutMs, idleMs, maxRetries, watchdog, customFetch };
-  };
-  return {
-    stream(model: Model<TApi>, context: TranscriptContext, options?: StreamOptions) {
-      const { headerTimeoutMs, idleMs, maxRetries, watchdog, customFetch } = buildWatchdogAndFetch(model, options);
-      try {
-        const prepared: StreamOptions = {
-          ...options,
-          maxRetries,
-          timeoutMs: Math.max(headerTimeoutMs, idleMs, 600_000),
-          signal: watchdog.signal,
-          maxTokens: resolveCompletionMaxTokens(
-            model.maxTokens,
-            undefined,
-            options?.maxTokens,
-            model.reasoning,
-            model.contextWindow,
-            operatorMaxTokens(model),
-          ),
-          ...(customFetch ? { fetch: customFetch } : {}),
-          onResponse: (response, requestModel) => {
-            if (response.status >= 200 && response.status < 300) watchdog.ping();
-            return options?.onResponse?.(response, requestModel);
-          },
-        };
-        return watchdog.wrap(streams.stream(model, context, prepared));
-      } catch (error) {
-        watchdog.dispose();
-        throw error;
-      }
-    },
-    streamSimple(model: Model<TApi>, context: TranscriptContext, options?: SimpleStreamOptions) {
-      const { headerTimeoutMs, idleMs, maxRetries, watchdog, customFetch } = buildWatchdogAndFetch(model, options);
-      try {
-        const prepared = reliableStreamOptions(model, {
-          ...options,
-          maxRetries,
-          timeoutMs: Math.max(headerTimeoutMs, idleMs, 600_000),
-          signal: watchdog.signal,
-          ...(customFetch ? { fetch: customFetch } : {}),
-          onResponse: (response, requestModel) => {
-            if (response.status >= 200 && response.status < 300) watchdog.ping();
-            return options?.onResponse?.(response, requestModel);
-          },
-        });
-        return watchdog.wrap(streams.streamSimple(model, context, prepared));
-      } catch (error) {
-        watchdog.dispose();
-        throw error;
-      }
-    },
-  };
 }

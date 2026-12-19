@@ -1,13 +1,13 @@
 import {
   type Api,
   type AssistantMessage,
+  type AssistantMessageEvent,
   type AssistantMessageEventStream,
   calculateCost,
   createAssistantMessageEventStream,
   createModels,
   getCurrentSystemPrompt,
   getCurrentTools,
-  hasApi,
   type Message,
   type Model,
   type ModelCost,
@@ -18,16 +18,9 @@ import {
   type TextContent,
   type ThinkingContent,
   type ToolCall,
-  ToolCallArgumentsStream,
   type TranscriptContext,
   type Usage,
 } from "@earendil-works/pi-ai";
-import { stream as streamAnthropic, streamSimple as streamSimpleAnthropic } from "@earendil-works/pi-ai/api/anthropic-messages";
-import { stream as streamGoogle, streamSimple as streamSimpleGoogle } from "@earendil-works/pi-ai/api/google-generative-ai";
-import {
-  stream as streamOpenAICompletions,
-  streamSimple as streamSimpleOpenAICompletions,
-} from "@earendil-works/pi-ai/api/openai-completions";
 import {
   type AiBilling,
   type AiBudget,
@@ -36,7 +29,6 @@ import {
   type CustomProviderDef,
   type Meter,
   MODEL_STREAM_IDLE_TIMEOUT_MS,
-  MODEL_STREAM_TIMEOUT_MS,
   type ModelUsage,
   modelMetadata,
   PROVIDER_BY_ID,
@@ -45,7 +37,6 @@ import {
   type RoutedChatRequest,
   type RoutedToolCallDelta,
   readMeterNumber,
-  reliableProviderStreams,
   resolveCompletionMaxTokens,
 } from "@pol/svc-kit";
 import { READ_TOOL_RESULT } from "rakazo-context";
@@ -61,7 +52,7 @@ const MIN_CONTEXT_WINDOW_TOKENS = 4_096;
 const MAX_CONTEXT_WINDOW_TOKENS = 10_000_000;
 const ALL_SLOTS: readonly AiSlot[] = ["main", "fast", "vision", "writing", "assistant", "curation", "operations"];
 
-export interface AgentChatRequest extends Pick<RoutedChatRequest, "liveDraft" | "onAttempt" | "idleTimeoutMs"> {
+export interface AgentChatRequest extends Pick<RoutedChatRequest, "liveDraft" | "onAttempt" | "idleTimeoutMs" | "onPiAiEvent"> {
   readonly messages: readonly RoutedChatMessage[];
   readonly slot: AiSlot;
   readonly maxTokens: number;
@@ -206,18 +197,15 @@ function resolveProviderSpec(rawProviderId: string | undefined, customProviders:
 }
 
 export interface PolPiModelsOptions {
-  readonly invoke?: (req: AgentChatRequest) => Promise<AgentChatAnswer>;
+  readonly invoke: (req: AgentChatRequest) => Promise<AgentChatAnswer>;
   readonly beforeInvoke?: (req: { readonly slot: AiSlot; readonly sessionId?: string }) => void | Promise<void>;
   readonly isConfigured?: (providerId?: string) => boolean;
-  readonly resolveApiKey?: (providerId: string) => string | undefined | Promise<string | undefined>;
   readonly resolveCustomProviders?: () => readonly CustomProviderDef[];
   readonly resolveTargets?: () => readonly { readonly slot: AiSlot; readonly provider: string; readonly model: string }[];
   readonly resolveSlotForSession?: (sessionId: string | undefined, modelId: string) => AiSlot | undefined;
   readonly defaultCostPerMillionMicros?: () => number;
   readonly resolveWireToolSchema?: (toolName: string, sessionId?: string) => Record<string, unknown> | undefined;
   readonly resolveContextWindow?: (slot: AiSlot) => number | undefined;
-  readonly fetcher?: typeof fetch;
-  readonly timeoutMs?: number | (() => number | undefined);
   readonly idleTimeoutMs?: number | (() => number | undefined);
 }
 
@@ -421,35 +409,8 @@ const EMPTY_USAGE: Usage = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-export function createPolPiModels(options: PolPiModelsOptions = {}): Models {
+export function createPolPiModels(options: PolPiModelsOptions): Models {
   const requestedModelsByProvider = new Map<string, Set<string>>();
-
-  const dispatchDirectStream = (
-    mode: "stream" | "simple",
-    model: Model<KnownApi>,
-    context: TranscriptContext,
-    streamOptions?: StreamOptions | SimpleStreamOptions,
-  ): AssistantMessageEventStream => {
-    const reliability = {
-      ...(options.fetcher ? { fetcher: options.fetcher } : {}),
-      timeoutMs: readDynamicMs(options.timeoutMs, MODEL_STREAM_TIMEOUT_MS),
-      idleTimeoutMs: readDynamicMs(options.idleTimeoutMs, MODEL_STREAM_IDLE_TIMEOUT_MS),
-    };
-    if (hasApi(model, "anthropic-messages")) {
-      const s = reliableProviderStreams({ stream: streamAnthropic, streamSimple: streamSimpleAnthropic }, reliability);
-      return mode === "simple" ? s.streamSimple(model, context, streamOptions) : s.stream(model, context, streamOptions);
-    }
-    if (hasApi(model, "google-generative-ai")) {
-      const s = reliableProviderStreams({ stream: streamGoogle, streamSimple: streamSimpleGoogle }, reliability);
-      return mode === "simple" ? s.streamSimple(model, context, streamOptions) : s.stream(model, context, streamOptions);
-    }
-    if (hasApi(model, "openai-completions")) {
-      const s = reliableProviderStreams({ stream: streamOpenAICompletions, streamSimple: streamSimpleOpenAICompletions }, reliability);
-      return mode === "simple" ? s.streamSimple(model, context, streamOptions) : s.stream(model, context, streamOptions);
-    }
-    throw new Error(`Unsupported model API: ${String(model.api)}`);
-  };
-
   const catalogCache = new Map<string, { readonly key: string; readonly models: readonly Model<KnownApi>[] }>();
 
   const buildProviderCatalog = (spec: ProviderSpec): readonly Model<KnownApi>[] => {
@@ -533,9 +494,6 @@ export function createPolPiModels(options: PolPiModelsOptions = {}): Models {
     context: TranscriptContext,
     streamOptions?: StreamOptions | SimpleStreamOptions,
   ): AssistantMessageEventStream => {
-    const invoke = options.invoke;
-    if (!invoke) return dispatchDirectStream("simple", model, context, streamOptions);
-
     const configuredIdleMs = options.idleTimeoutMs !== undefined ? readDynamicMs(options.idleTimeoutMs, MODEL_STREAM_IDLE_TIMEOUT_MS) : 0;
     const stream = createAssistantMessageEventStream();
     const signal = streamOptions?.signal;
@@ -551,21 +509,15 @@ export function createPolPiModels(options: PolPiModelsOptions = {}): Models {
       timestamp: Date.now(),
     };
 
-    const snapshotOutput = (): AssistantMessage => ({
-      ...output,
-      content: output.content.map((b) => (b.type === "toolCall" ? { ...b, arguments: { ...b.arguments } } : { ...b })),
-    });
-
     const emitError = (reason: "aborted" | "error", message: string) => {
       output.stopReason = reason;
       output.errorMessage = message;
-      const failed = snapshotOutput();
-      stream.push({ type: "error", reason, error: failed });
-      stream.end(failed);
+      stream.push({ type: "error", reason, error: output });
+      stream.end(output);
     };
 
     void (async () => {
-      stream.push({ type: "start", partial: snapshotOutput() });
+      stream.push({ type: "start", partial: output });
       if (signal?.aborted) {
         emitError("aborted", "Request aborted");
         return;
@@ -588,83 +540,71 @@ export function createPolPiModels(options: PolPiModelsOptions = {}): Models {
         reasoningEnabled ? undefined : 8_000,
       );
 
-      let streamedThinking: ThinkingContent | undefined;
-      let streamedThinkingIndex = -1;
-      let streamedThinkingEnded = false;
-      let streamedTextBlock: TextContent | undefined;
-      let streamedTextIndex = -1;
-      let streamedTextEnded = false;
-      const streamedToolCalls = new Map<
-        number,
-        {
-          readonly block: ToolCall;
-          readonly contentIndex: number;
-          readonly argStream: ToolCallArgumentsStream;
-          rawName: string;
-          rawArgs: string;
-          ended: boolean;
+      let sawPiAiEvents = false;
+      const openBlocks = new Set<number>();
+
+      const closeOpenBlocks = () => {
+        for (const idx of openBlocks) {
+          const b = output.content[idx];
+          if (!b) continue;
+          if (b.type === "thinking") stream.push({ type: "thinking_end", contentIndex: idx, content: b.thinking, partial: output });
+          else if (b.type === "text") stream.push({ type: "text_end", contentIndex: idx, content: b.text, partial: output });
+          else if (b.type === "toolCall") stream.push({ type: "toolcall_end", contentIndex: idx, toolCall: b, partial: output });
         }
-      >();
-
-      const closeStreamedThinking = () => {
-        if (!streamedThinking || streamedThinkingEnded) return;
-        streamedThinkingEnded = true;
-        stream.push({
-          type: "thinking_end",
-          contentIndex: streamedThinkingIndex,
-          content: streamedThinking.thinking,
-          partial: snapshotOutput(),
-        });
+        openBlocks.clear();
       };
 
-      const closeStreamedText = () => {
-        if (!streamedTextBlock || streamedTextEnded) return;
-        streamedTextEnded = true;
-        stream.push({
-          type: "text_end",
-          contentIndex: streamedTextIndex,
-          content: streamedTextBlock.text,
-          partial: snapshotOutput(),
-        });
-      };
-
-      const pushCompleteThinkingBlock = (item: ThinkingContent) => {
-        const block: ThinkingContent = {
-          type: "thinking",
-          thinking: item.thinking,
-          ...(item.thinkingSignature !== undefined ? { thinkingSignature: item.thinkingSignature } : {}),
-          ...(item.redacted !== undefined ? { redacted: item.redacted } : {}),
+      const mapBlock = (
+        b: TextContent | ThinkingContent | ToolCall,
+        idx: number,
+        finalCall = false,
+      ): TextContent | ThinkingContent | ToolCall => {
+        if (b.type === "thinking") {
+          return {
+            type: "thinking",
+            thinking: b.redacted ? "" : b.thinking,
+            ...(b.thinkingSignature ? { thinkingSignature: b.thinkingSignature } : {}),
+            ...(b.redacted ? { redacted: true } : {}),
+          };
+        }
+        if (b.type === "text") return { ...b };
+        const normalized = normalizeIncomingToolCall(
+          b.name,
+          finalCall ? ((asObject(b.arguments) ?? {}) as Record<string, unknown>) : {},
+          activeToolNames,
+        );
+        return {
+          ...b,
+          id: finalCall ? b.id || `call_${idx}` : b.id,
+          name: b.name ? normalized.name : "",
+          arguments: (finalCall ? normalized.args : { ...b.arguments }) as ToolCall["arguments"],
         };
-        const contentIndex = output.content.push(block) - 1;
-        stream.push({ type: "thinking_start", contentIndex, partial: snapshotOutput() });
-        if (block.thinking.length > 0) {
-          stream.push({ type: "thinking_delta", contentIndex, delta: block.thinking, partial: snapshotOutput() });
-        }
-        stream.push({ type: "thinking_end", contentIndex, content: block.thinking, partial: snapshotOutput() });
       };
 
-      const appendTextDelta = (delta: string) => {
-        if (!streamedTextBlock) {
-          streamedTextBlock = { type: "text", text: "" };
-          streamedTextIndex = output.content.push(streamedTextBlock) - 1;
-          stream.push({ type: "text_start", contentIndex: streamedTextIndex, partial: snapshotOutput() });
+      const onPiAiEvent = (ev: AssistantMessageEvent) => {
+        if (signal?.aborted || ev.type === "done" || ev.type === "error") return;
+        if (ev.type === "start") {
+          closeOpenBlocks();
+          output.content.length = 0;
+          return;
         }
-        streamedTextBlock.text += delta;
-        stream.push({ type: "text_delta", contentIndex: streamedTextIndex, delta, partial: snapshotOutput() });
-      };
-
-      const emitToolCallEnd = (contentIndex: number, block: ToolCall) => {
-        stream.push({
-          type: "toolcall_end",
-          contentIndex,
-          toolCall: { ...block, arguments: { ...block.arguments } },
-          partial: snapshotOutput(),
-        });
+        sawPiAiEvents = true;
+        const idx = ev.contentIndex;
+        const src = ev.partial.content[idx];
+        const mapped = src ? mapBlock(src, idx, ev.type === "toolcall_end") : undefined;
+        if (mapped) output.content[idx] = mapped;
+        if (ev.type.endsWith("_start")) openBlocks.add(idx);
+        else if (ev.type.endsWith("_end")) openBlocks.delete(idx);
+        stream.push(
+          ev.type === "toolcall_end" && mapped?.type === "toolCall"
+            ? { ...ev, toolCall: mapped, partial: output }
+            : { ...ev, partial: output },
+        );
       };
 
       try {
         await options.beforeInvoke?.({ slot, ...(streamOptions?.sessionId ? { sessionId: streamOptions.sessionId } : {}) });
-        const answer = await invoke({
+        const answer = await options.invoke({
           messages: stored,
           slot,
           maxTokens,
@@ -676,58 +616,7 @@ export function createPolPiModels(options: PolPiModelsOptions = {}): Models {
           ...(streamOptions?.sessionId ? { sessionId: streamOptions.sessionId } : {}),
           ...(streamOptions?.timeoutMs ? { timeoutMs: streamOptions.timeoutMs } : {}),
           ...(signal ? { signal } : {}),
-          onThinkingDelta: (delta: string, signature?: string) => {
-            if (!delta || signal?.aborted) return;
-            if (!streamedThinking) {
-              streamedThinking = { type: "thinking", thinking: "", ...(signature ? { thinkingSignature: signature } : {}) };
-              streamedThinkingIndex = output.content.push(streamedThinking) - 1;
-              stream.push({ type: "thinking_start", contentIndex: streamedThinkingIndex, partial: snapshotOutput() });
-            } else if (signature && !streamedThinking.thinkingSignature) {
-              streamedThinking.thinkingSignature = signature;
-            }
-            streamedThinking.thinking += delta;
-            stream.push({ type: "thinking_delta", contentIndex: streamedThinkingIndex, delta, partial: snapshotOutput() });
-          },
-          onDelta: (delta: string) => {
-            if (!delta || signal?.aborted) return;
-            closeStreamedThinking();
-            appendTextDelta(delta);
-          },
-          onToolCallDelta: (tcDelta: RoutedToolCallDelta) => {
-            if (signal?.aborted) return;
-            closeStreamedThinking();
-            closeStreamedText();
-            let entry = streamedToolCalls.get(tcDelta.index);
-            if (!entry) {
-              const rawName = tcDelta.name ?? "";
-              const block: ToolCall = {
-                type: "toolCall",
-                id: tcDelta.id ?? "",
-                name: rawName ? normalizeIncomingToolCall(rawName, {}, activeToolNames).name : "",
-                arguments: {},
-              };
-              const contentIndex = output.content.push(block) - 1;
-              entry = { block, contentIndex, argStream: new ToolCallArgumentsStream(), rawName, rawArgs: "", ended: false };
-              streamedToolCalls.set(tcDelta.index, entry);
-              stream.push({ type: "toolcall_start", contentIndex, partial: snapshotOutput() });
-            } else {
-              if (!entry.block.id && tcDelta.id) entry.block.id = tcDelta.id;
-              if (tcDelta.name) {
-                entry.rawName += tcDelta.name;
-                entry.block.name = normalizeIncomingToolCall(entry.rawName, {}, activeToolNames).name;
-              }
-            }
-            if (tcDelta.argumentsDelta) {
-              entry.rawArgs += tcDelta.argumentsDelta;
-              entry.block.arguments = entry.argStream.append(tcDelta.argumentsDelta) as ToolCall["arguments"];
-              stream.push({
-                type: "toolcall_delta",
-                contentIndex: entry.contentIndex,
-                delta: tcDelta.argumentsDelta,
-                partial: snapshotOutput(),
-              });
-            }
-          },
+          onPiAiEvent,
         });
 
         if (signal?.aborted) {
@@ -735,108 +624,57 @@ export function createPolPiModels(options: PolPiModelsOptions = {}): Models {
           return;
         }
 
-        const answerThinking = answer.thinking ?? [];
-        const firstThinking = answerThinking[0];
-        if (firstThinking && streamedThinking) {
-          if (
-            firstThinking.thinking.length > streamedThinking.thinking.length &&
-            firstThinking.thinking.startsWith(streamedThinking.thinking)
-          ) {
-            const rem = firstThinking.thinking.slice(streamedThinking.thinking.length);
-            streamedThinking.thinking = firstThinking.thinking;
-            stream.push({ type: "thinking_delta", contentIndex: streamedThinkingIndex, delta: rem, partial: snapshotOutput() });
+        if (!sawPiAiEvents) {
+          for (const item of answer.thinking ?? []) {
+            const block: ThinkingContent = {
+              type: "thinking",
+              thinking: item.thinking,
+              ...(item.thinkingSignature !== undefined ? { thinkingSignature: item.thinkingSignature } : {}),
+              ...(item.redacted !== undefined ? { redacted: item.redacted } : {}),
+            };
+            const contentIndex = output.content.push(block) - 1;
+            stream.push({ type: "thinking_start", contentIndex, partial: output });
+            if (block.thinking.length > 0) stream.push({ type: "thinking_delta", contentIndex, delta: block.thinking, partial: output });
+            stream.push({ type: "thinking_end", contentIndex, content: block.thinking, partial: output });
           }
-          if (firstThinking.thinkingSignature !== undefined) streamedThinking.thinkingSignature = firstThinking.thinkingSignature;
-          if (firstThinking.redacted !== undefined) streamedThinking.redacted = firstThinking.redacted;
-          closeStreamedThinking();
-          for (const extra of answerThinking.slice(1)) pushCompleteThinkingBlock(extra);
-        } else {
-          closeStreamedThinking();
-          for (const item of answerThinking) pushCompleteThinkingBlock(item);
-        }
-
-        const finalText = answer.text ?? "";
-        if (!streamedTextBlock) {
-          if (finalText.length > 0) {
-            appendTextDelta(finalText);
-            closeStreamedText();
+          if (answer.text) {
+            const block: TextContent = { type: "text", text: answer.text };
+            const contentIndex = output.content.push(block) - 1;
+            stream.push({ type: "text_start", contentIndex, partial: output });
+            stream.push({ type: "text_delta", contentIndex, delta: answer.text, partial: output });
+            stream.push({ type: "text_end", contentIndex, content: answer.text, partial: output });
           }
-        } else {
-          if (finalText !== streamedTextBlock.text && finalText.startsWith(streamedTextBlock.text)) {
-            appendTextDelta(finalText.slice(streamedTextBlock.text.length));
-          } else {
-            streamedTextBlock.text = finalText;
-          }
-          closeStreamedText();
-        }
-
-        const rawCalls = answer.calls ?? [];
-        for (let callIdx = 0; callIdx < rawCalls.length; callIdx++) {
-          const callObj = asObject(rawCalls[callIdx]);
-          const fnObj = asObject(callObj?.function);
-          const rawName = typeof fnObj?.name === "string" ? fnObj.name : "";
-          if (!rawName) continue;
-          const callId = typeof callObj?.id === "string" && callObj.id ? callObj.id : `call_${output.content.length}`;
-          const rawArgStr = typeof fnObj?.arguments === "string" ? fnObj.arguments : "{}";
-          const thoughtSignature = typeof callObj?.thoughtSignature === "string" ? callObj.thoughtSignature : undefined;
-          const normalized = normalizeIncomingToolCall(rawName, parseToolCallArgs(rawArgStr), activeToolNames);
-
-          const streamedEntry = streamedToolCalls.get(callIdx);
-          if (streamedEntry && !streamedEntry.ended) {
-            streamedEntry.ended = true;
-            streamedEntry.block.id = callId;
-            streamedEntry.block.name = normalized.name;
-            streamedEntry.block.arguments = normalized.args as ToolCall["arguments"];
-            if (thoughtSignature) streamedEntry.block.thoughtSignature = thoughtSignature;
-            if (!streamedEntry.rawArgs && rawArgStr && rawArgStr !== "{}") {
-              stream.push({
-                type: "toolcall_delta",
-                contentIndex: streamedEntry.contentIndex,
-                delta: rawArgStr,
-                partial: snapshotOutput(),
-              });
-            }
-            emitToolCallEnd(streamedEntry.contentIndex, streamedEntry.block);
-          } else {
+          for (const rawCall of answer.calls ?? []) {
+            const callObj = asObject(rawCall);
+            const fnObj = asObject(callObj?.function);
+            const rawName = typeof fnObj?.name === "string" ? fnObj.name : "";
+            if (!rawName) continue;
+            const rawArgStr = typeof fnObj?.arguments === "string" ? fnObj.arguments : "{}";
+            const thoughtSignature = typeof callObj?.thoughtSignature === "string" ? callObj.thoughtSignature : undefined;
+            const normalized = normalizeIncomingToolCall(rawName, parseToolCallArgs(rawArgStr), activeToolNames);
             const toolBlock: ToolCall = {
               type: "toolCall",
-              id: callId,
+              id: typeof callObj?.id === "string" && callObj.id ? callObj.id : `call_${output.content.length}`,
               name: normalized.name,
               arguments: {},
               ...(thoughtSignature ? { thoughtSignature } : {}),
             };
             const contentIndex = output.content.push(toolBlock) - 1;
-            stream.push({ type: "toolcall_start", contentIndex, partial: snapshotOutput() });
+            stream.push({ type: "toolcall_start", contentIndex, partial: output });
             toolBlock.arguments = normalized.args as ToolCall["arguments"];
-            if (rawArgStr.length > 0) {
-              stream.push({ type: "toolcall_delta", contentIndex, delta: rawArgStr, partial: snapshotOutput() });
-            }
-            emitToolCallEnd(contentIndex, toolBlock);
+            if (rawArgStr.length > 0) stream.push({ type: "toolcall_delta", contentIndex, delta: rawArgStr, partial: output });
+            stream.push({ type: "toolcall_end", contentIndex, toolCall: toolBlock, partial: output });
           }
-        }
-
-        for (const [, entry] of streamedToolCalls) {
-          if (!entry.ended) {
-            entry.ended = true;
-            const finished = entry.argStream.finish();
-            const normalized = normalizeIncomingToolCall(
-              entry.rawName || entry.block.name,
-              (asObject(finished.arguments) ?? {}) as Record<string, unknown>,
-              activeToolNames,
-            );
-            entry.block.name = normalized.name;
-            entry.block.arguments = normalized.args as ToolCall["arguments"];
-            emitToolCallEnd(entry.contentIndex, entry.block);
-          }
+        } else {
+          closeOpenBlocks();
         }
 
         const stopReason = output.content.some((b) => b.type === "toolCall") ? "toolUse" : answer.cut ? "length" : "stop";
         output.stopReason = stopReason;
         if (answer.model) output.responseModel = answer.model;
         output.usage = buildUsage(model, answer);
-        const completed = snapshotOutput();
-        stream.push({ type: "done", reason: stopReason, message: completed });
-        stream.end(completed);
+        stream.push({ type: "done", reason: stopReason, message: output });
+        stream.end(output);
       } catch (cause) {
         const isAbort = Boolean(signal?.aborted);
         emitError(isAbort ? "aborted" : "error", cause instanceof Error ? cause.message : String(cause));
@@ -854,18 +692,13 @@ export function createPolPiModels(options: PolPiModelsOptions = {}): Models {
       apiKey: {
         name: `${spec.name} API key`,
         async resolve() {
-          if (options.resolveApiKey) {
-            const key = await options.resolveApiKey(spec.id);
-            return key ? { auth: { apiKey: key } } : undefined;
-          }
           if (options.isConfigured && !options.isConfigured(spec.id)) return undefined;
           return { auth: { apiKey: spec.id } };
         },
       },
     },
     getModels: () => buildProviderCatalog(spec),
-    stream: (model, context, streamOptions) =>
-      options.invoke ? runRoutedStream(model, context, streamOptions) : dispatchDirectStream("stream", model, context, streamOptions),
+    stream: (model, context, streamOptions) => runRoutedStream(model, context, streamOptions),
     streamSimple: (model, context, streamOptions) => runRoutedStream(model, context, streamOptions),
   });
 
