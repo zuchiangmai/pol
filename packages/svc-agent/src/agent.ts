@@ -33,7 +33,6 @@ import {
 } from "@pol/svc-kit";
 import { CAP_GRANT_TYPE, Cid, RAW, toHex, type ValueMap } from "@pol/zu";
 import { type Context, createVolatile, Service, updateVolatile } from "cordis";
-import { memoryDocumentKey, seedMemoryBaselineIfNeeded } from "./chat-memory.ts";
 import { type CheckpointStore, LocalDiskCheckpointStore } from "./checkpoints.ts";
 import {
   buildArchivePublishRecord,
@@ -49,7 +48,6 @@ import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { isArticleOpening } from "./editorial-preferences.ts";
 import { registerPublicReads } from "./host-reads.ts";
 import { describeStop } from "./interruption.ts";
-import { EMPTY_MEMORY_MARKDOWN, normalizeMemoryMarkdown } from "./muse-memory.ts";
 import type { AgentCompleter } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { recapStillPublic } from "./recap-sources.ts";
@@ -496,8 +494,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(job.bot !== undefined ? { unread: botHead?.unread ?? 0 } : {}),
           ...(job.error !== undefined ? { error: job.error } : {}),
           ...(job.pending &&
-          ((job.pending.tool !== "personal_memory" && job.pending.tool !== "remember" && job.pending.tool !== "scratchpad") ||
-            (ctx.holder === undefined && ctx.cap === undefined && asker === job.owner))
+          (job.pending.tool !== "personal_memory" || (ctx.holder === undefined && ctx.cap === undefined && asker === job.owner))
             ? {
                 pending: {
                   callId: job.pending.callId,
@@ -664,9 +661,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const homeJob = head?.homeJobId
           ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
           : opts.store.listJobsForOwner(opts.city, owner, 1, bot).find((job) => !taskProject(job.clientId).projectId);
-        const direct = ctx.to === opts.city && ctx.holder === undefined && ctx.cap === undefined;
-        const memoryCount =
-          opts.store.countMemories(opts.city, owner, bot) + (direct ? opts.store.observations.count(opts.city, owner, bot) : 0);
+        const memoryCount = opts.store.countMemories(opts.city, owner, bot);
         const routineCount = opts.store.countRoutines(opts.city, owner, bot);
         const updatedAt = head?.updatedAt ?? homeJob?.updatedAt;
         return {
@@ -692,8 +687,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           const homeJob = head?.homeJobId
             ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
             : opts.store.listJobsForOwner(opts.city, owner, 1, bot).find((job) => !taskProject(job.clientId).projectId);
-          const memoryCount =
-            opts.store.countMemories(opts.city, owner, bot) + (direct ? opts.store.observations.count(opts.city, owner, bot) : 0);
+          const memoryCount = opts.store.countMemories(opts.city, owner, bot);
           const routineCount = opts.store.countRoutines(opts.city, owner, bot);
           const lastSummary = head?.lastSummary ?? (homeJob?.text?.trim() ? homeJob.text.trim().slice(0, 280) : undefined);
           const updatedAt = Math.max(head?.updatedAt ?? 0, homeJob?.updatedAt ?? 0);
@@ -733,18 +727,12 @@ export function agentProvider(opts: AgentProviderOptions): {
         if (!bot) throw new SvcFailure("bad", "give a non-empty bot identifier");
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
         const items = opts.store.listMemories(opts.city, owner, bot);
-        if (ctx.to === opts.city && ctx.holder === undefined && ctx.cap === undefined)
-          items.push(...opts.store.observations.all(opts.city, owner, bot));
         return { memories: items.map(publicMemory) };
       },
       async "memory-save"(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
         const direct = ctx.holder === undefined && ctx.cap === undefined;
-        if (input.id?.startsWith("obs_")) {
-          if (!direct || ctx.to !== opts.city) throw new SvcFailure("deny");
-          return { memory: publicMemory(opts.store.observations.edit(opts.city, owner, input.bot, input.id, input.text, readNow())) };
-        }
         const kind = input.kind ?? "general";
         if (kind !== "general" && kind !== "profile" && kind !== "project" && kind !== "article") {
           throw new SvcFailure("bad", "Unknown memory category.");
@@ -761,28 +749,15 @@ export function agentProvider(opts: AgentProviderOptions): {
             throw new SvcFailure("bad", "Choose the current article preference.");
         }
         const topic = kind === "article" ? "Article opening" : input.topic;
-        const now = readNow();
-        const saved = opts.store.transaction(() => {
-          const cleanBot = input.bot.trim();
-          const preExisting = cleanBot ? opts.store.getMemoryMarkdown(opts.city, owner, cleanBot, "bot") : EMPTY_MEMORY_MARKDOWN;
-          const row = opts.store.saveMemory({
-            city: opts.city,
-            owner,
-            bot: input.bot,
-            ...(direct ? { origin: "owner", kind } : {}),
-            ...(input.id !== undefined ? { id: input.id } : {}),
-            ...(topic !== undefined ? { topic } : {}),
-            text: input.text,
-            now,
-          });
-          const docKey = memoryDocumentKey(opts.city, owner, "bot", row.bot);
-          const nextMarkdown = opts.store.getMemoryMarkdown(opts.city, owner, row.bot, "bot");
-          seedMemoryBaselineIfNeeded(opts.store, docKey, preExisting, EMPTY_MEMORY_MARKDOWN, now);
-          opts.store.memoryRevisions.commitDocument(docKey, {
-            content: nextMarkdown,
-            now,
-          });
-          return row;
+        const saved = opts.store.saveMemory({
+          city: opts.city,
+          owner,
+          bot: input.bot,
+          ...(direct ? { origin: "owner", kind } : {}),
+          ...(input.id !== undefined ? { id: input.id } : {}),
+          ...(topic !== undefined ? { topic } : {}),
+          text: input.text,
+          now: readNow(),
         });
         await runner.refreshBotWorkspaces(owner, saved.bot);
         return { memory: publicMemory(saved) };
@@ -790,30 +765,8 @@ export function agentProvider(opts: AgentProviderOptions): {
       async "memory-delete"(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
-        if (input.id.startsWith("obs_")) {
-          if (ctx.to !== opts.city || ctx.holder !== undefined || ctx.cap !== undefined) throw new SvcFailure("deny");
-          return { deleted: opts.store.observations.remove(opts.city, owner, input.bot, input.id) };
-        }
         const cleanBot = input.bot.trim();
-        const now = readNow();
-        const deleted = opts.store.transaction(() => {
-          const preExisting = cleanBot ? opts.store.getMemoryMarkdown(opts.city, owner, cleanBot, "bot") : EMPTY_MEMORY_MARKDOWN;
-          const removed = opts.store.deleteMemory(opts.city, owner, input.bot, input.id);
-          if (removed && cleanBot) {
-            const nextMarkdown = opts.store.getMemoryMarkdown(opts.city, owner, cleanBot, "bot");
-            if (
-              normalizeMemoryMarkdown(nextMarkdown, EMPTY_MEMORY_MARKDOWN) !== normalizeMemoryMarkdown(preExisting, EMPTY_MEMORY_MARKDOWN)
-            ) {
-              const docKey = memoryDocumentKey(opts.city, owner, "bot", cleanBot);
-              seedMemoryBaselineIfNeeded(opts.store, docKey, preExisting, EMPTY_MEMORY_MARKDOWN, now);
-              opts.store.memoryRevisions.commitDocument(docKey, {
-                content: nextMarkdown,
-                now,
-              });
-            }
-          }
-          return removed;
-        });
+        const deleted = opts.store.deleteMemory(opts.city, owner, input.bot, input.id);
         if (deleted) await runner.refreshBotWorkspaces(owner, cleanBot);
         return { deleted };
       },

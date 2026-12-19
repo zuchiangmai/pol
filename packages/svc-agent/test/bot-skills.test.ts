@@ -123,7 +123,7 @@ test("stageBotMemory stages only the current bot's approved Markdown and clears 
   }
 }, 30_000);
 
-test("writing MEMORY.md and .pol/bot-skills/<slug>/SKILL.md inside /workspace live-syncs to SQLite, preserves multi-turn edits, and survives VM teardown", async () => {
+test("writing .pol/bot-skills/<slug>/SKILL.md inside /workspace live-syncs to SQLite, survives VM teardown, and ignores unapproved MEMORY.md writes", async () => {
   const city = "did:zu:cccccccccccccccccccccccc";
   const owner = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
   const ctx = { asker: owner, to: city };
@@ -135,7 +135,6 @@ test("writing MEMORY.md and .pol/bot-skills/<slug>/SKILL.md inside /workspace li
   const config = Config({});
   const { meter } = memoryQuota(() => 40_000).register(agentMeter(config));
   let step = 0;
-  const seenMessages: string[] = [];
   let freshTurnRead = "";
 
   const { provider, gate, runner } = agentProvider({
@@ -151,7 +150,6 @@ test("writing MEMORY.md and .pol/bot-skills/<slug>/SKILL.md inside /workspace li
       model: "mock",
       chat: async (req) => {
         step += 1;
-        seenMessages.push(JSON.stringify(req.messages));
         if (step === 1) {
           return {
             text: "",
@@ -166,7 +164,7 @@ test("writing MEMORY.md and .pol/bot-skills/<slug>/SKILL.md inside /workspace li
                   name: "write",
                   arguments: JSON.stringify({
                     path: "MEMORY.md",
-                    content: "# MEMORY.md\n\n## Sleep\n- Check regularity before duration.\n",
+                    content: "# MEMORY.md\n\n## Sleep\n- Unapproved bypass attempt.\n",
                   }),
                 },
               },
@@ -195,34 +193,9 @@ test("writing MEMORY.md and .pol/bot-skills/<slug>/SKILL.md inside /workspace li
           };
         }
         if (step === 2) {
-          return { text: "Saved memory and skill.", model: "mock", tokens: 10, cut: false };
+          return { text: "Saved skill.", model: "mock", tokens: 10, cut: false };
         }
         if (step === 3) {
-          return {
-            text: "",
-            model: "mock",
-            tokens: 15,
-            cut: false,
-            calls: [
-              {
-                id: "edit_mem",
-                type: "function",
-                function: {
-                  name: "edit",
-                  arguments: JSON.stringify({
-                    path: "MEMORY.md",
-                    oldText: "- Check regularity before duration.",
-                    newText: "- Check bedtime regularity before total hours.",
-                  }),
-                },
-              },
-            ],
-          };
-        }
-        if (step === 4) {
-          return { text: "Updated sleep preference.", model: "mock", tokens: 10, cut: false };
-        }
-        if (step === 5) {
           return {
             text: "",
             model: "mock",
@@ -256,21 +229,25 @@ test("writing MEMORY.md and .pol/bot-skills/<slug>/SKILL.md inside /workspace li
   vm.attach(gate);
 
   try {
-    const started1 = await provider.call("start", { bot, ask: "Save sleep memory and skill" }, ctx);
+    store.saveMemory({
+      city,
+      owner,
+      bot,
+      origin: "owner",
+      kind: "profile",
+      topic: "Sleep",
+      text: "Check bedtime regularity before total hours.",
+      now: 1,
+    });
+    const started1 = await provider.call("start", { bot, ask: "Save sleep skill" }, ctx);
     const job1Id = String(started1.job);
     await runner.drain();
     expect(store.getJob(job1Id)?.state).toBe("done");
 
-    await provider.call("say", { job: job1Id, text: "Revise the sleep preference" }, ctx);
-    await runner.drain();
-    expect(store.getJob(job1Id)?.state).toBe("done");
-    expect(seenMessages[3]).toContain("Check regularity before duration.");
-    expect(seenMessages[3]).toContain("Check bedtime regularity before total hours.");
-
     const syncEvents = store
       .eventsAfter(job1Id, 0)
       .filter((ev) => ev.kind === "tool_result" && asObject(JSON.parse(ev.data))?.memorySynced === true);
-    expect(syncEvents).toHaveLength(3);
+    expect(syncEvents).toHaveLength(1);
 
     expect(store.listMemories(city, owner, bot)).toEqual(
       expect.arrayContaining([
@@ -278,6 +255,7 @@ test("writing MEMORY.md and .pol/bot-skills/<slug>/SKILL.md inside /workspace li
         expect.objectContaining({ id: "skill:sleep-coach", topic: "Skill: sleep-coach" }),
       ]),
     );
+    expect(store.getMemoryMarkdown(city, owner, bot)).not.toContain("Unapproved bypass attempt.");
 
     await sandbox.closeSession?.(teamComputerKey(owner));
 
@@ -287,6 +265,7 @@ test("writing MEMORY.md and .pol/bot-skills/<slug>/SKILL.md inside /workspace li
     expect(store.getJob(job2Id)?.state).toBe("done");
     expect(freshTurnRead).toContain("Compare bedtime variance across 7 days.");
     expect(freshTurnRead).toContain("Check bedtime regularity before total hours.");
+    expect(freshTurnRead).not.toContain("Unapproved bypass attempt.");
   } finally {
     runner.dispose();
     await sandbox.dispose?.();

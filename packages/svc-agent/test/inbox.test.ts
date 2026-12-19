@@ -171,30 +171,6 @@ function memoryChat(root = workspace()) {
   };
 }
 
-test("a private chat can explain automatic notes in its own scope without a settings screen or another save", async () => {
-  const h = memoryChat();
-  const text = "My goal is a community library.";
-  const job = h.store.createJob({ city, asker, bot: home.bot, ask: text, slot: "main", think: false, now: 1 }).job;
-  h.store.observations.record(
-    { city, owner: asker, bot: home.bot, project: "" },
-    {
-      job: job.id,
-      seq: 1,
-      now: 2,
-      revision: "",
-      facts: [{ kind: "goal", text }],
-      forget: [],
-    },
-  );
-  await h.send("What do you remember about me?", { action: "recall" });
-  expect(h.result()).toMatchObject({ memories: [{ text, topic: "Long-term goals", source: "learned from private chats and tasks" }] });
-  expect(h.prompts.join(" ")).not.toMatch(/Activity > Memory|Settings > Knowledge/);
-  expect(h.memories()).toEqual([]);
-  expect(h.systems[0]).toContain("automatic");
-  await h.send("What is my article opening?", { action: "recall", kind: "article" });
-  expect(h.result().memories).toEqual([]);
-});
-
 test("personal memory in chat needs owner confirmation, explains its source and forgets only the reviewed opening", async () => {
   const h = memoryChat();
   const request = { action: "save", kind: "article", text: "Open with a question." };
@@ -729,7 +705,6 @@ test.each([false, true])("resume after repeated setup failures submits only the 
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   const root = workspace();
   const first = mount(root);
-  vi.spyOn(first.store.reflections, "enabled").mockReturnValue(false);
   const file = { name: "sources.bin", mime: "application/octet-stream", base64: randomBytes(200_000).toString("base64") };
   const { job } = first.runner.start(asker, { ...home, ask: "First article", attachments: [file] });
   await first.runner.drain();
@@ -2604,9 +2579,7 @@ test("group replies share neither a workspace nor a timeline with direct message
   const input = { bot: "writer", continueBot: false, ask: "Room only", id: "dmr_" + "1".repeat(24) + "_" + "2".repeat(24) + "_0" };
   const scope = { city, owner: asker, bot: "writer", project: "" };
   const marker = "I prefer a written agenda.";
-  const seed = store.createJob({ city, asker, bot: scope.bot, ask: marker, slot: "main", think: false, now: 1 }).job;
-  store.observations.record(scope, { job: seed.id, seq: 1, revision: "", now: 1, facts: [{ kind: "habit", text: marker }], forget: [] });
-  const queued = vi.spyOn(store.reflections, "enqueue");
+  store.saveMemory({ city, owner: asker, bot: scope.bot, topic: "Habits", text: marker, now: 1 });
   store.saveMemory({ city, owner: asker, bot: scope.bot, kind: "article", origin: "owner", text: "Open with a question.", now: 1 });
   const beforeGroup = runner.list(asker);
   const { job } = await provider.call("start", input, owner);
@@ -2616,7 +2589,6 @@ test("group replies share neither a workspace nor a timeline with direct message
   expect(runner.list(asker)).toEqual(beforeGroup);
   expect(userTurns.flat().join(" ")).not.toContain(marker);
   expect(systems.join(" ")).not.toContain("Open with a question.");
-  expect(queued).not.toHaveBeenCalled();
   expect(await provider.call("start", input, owner)).toMatchObject({ job });
   expect(toolCounts).toEqual([1]);
   await expect(provider.call("start", { ...input, continueBot: true }, owner)).rejects.toThrow();

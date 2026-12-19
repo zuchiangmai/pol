@@ -20,8 +20,8 @@ test("confirmation binds the exact note, reports its channel and never turns a s
     applyMemoryChange(store, scope, correction, "conversation", 13);
     expect(recall()).toContainEqual(expect.objectContaining({ id: change.id, text: correction.text, source: "confirmed in this chat" }));
     expect(() => applyMemoryChange(store, scope, correction, "conversation", 14)).toThrow();
-    store.setMemoryMarkdown({ ...scope, markdown: "## Style\n- A new fact\n", now: 15 });
-    expect(recall()).toMatchObject([{ origin: "agent", source: "assistant workspace" }]);
+    store.saveMemory({ ...scope, topic: "Style", text: "A new fact", origin: "agent", now: 15 });
+    expect(recall()).toContainEqual(expect.objectContaining({ text: "A new fact", origin: "agent", source: "assistant workspace" }));
     expect(readChatMemories(store, { ...scope, bot: "other" }, {}, "conversation").memories).toEqual([]);
   } finally {
     store.close();

@@ -15,30 +15,25 @@ import {
 } from "@pol/svc-kit";
 import { EXECUTION_LEASE_MS } from "rakazo-computer";
 import { READ_TOOL_RESULT } from "rakazo-context";
-import { appendMemoryFact, endDate, latestEndedDate, splitEndedEntries, stampMemoryEntry, wallClock } from "rakazo-memory";
+import { endDate, latestEndedDate, stampMemoryEntry, wallClock } from "rakazo-memory";
 import { type BotSkill, readBotSkill, skillCard } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
-import { MemoryRevisionStore, TurnEnvelopeStore } from "./memory-revisions.ts";
+import { TurnEnvelopeStore } from "./memory-revisions.ts";
 import {
   allocateSkillSlug,
   deterministicMemoryId,
   EMPTY_MEMORY_MARKDOWN,
-  EMPTY_SHARED_MEMORY_MARKDOWN,
   isValidSkillSlug,
-  normalizeMemoryMarkdown,
   parseBotSkillMarkdown,
   parseMemoryMarkdown,
   renderBotSkillMarkdown,
   renderMemoryMarkdown,
 } from "./muse-memory.ts";
-import { ObservationStore } from "./observations.ts";
-import { ReflectionQueue } from "./reflection.ts";
 import { removeAgentJobs } from "./reset-agent-history.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { RosterStore } from "./roster.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
 import { MCP_READ_TOOLS } from "./sandbox-mcp.ts";
-import { ScratchpadStore } from "./scratchpad.ts";
 import { StudyStore } from "./study.ts";
 
 export interface PendingApproval {
@@ -298,7 +293,6 @@ export function dedicatedComputerKey(ownerDid: string, botId: string): string {
 
 export type MemoryOrigin = "owner" | "agent" | "unknown";
 export type MemoryKind = "general" | "profile" | "project" | "article";
-export type MemoryScopeKind = "bot" | "shared";
 
 interface MemorySource {
   readonly confirmedIn?: string;
@@ -319,7 +313,6 @@ export interface AgentMemoryRow extends MemorySource {
 }
 
 export interface SaveMemoryInput extends MemorySource {
-  readonly scope?: MemoryScopeKind;
   readonly skill?: BotSkill;
   readonly city: string;
   readonly owner: string;
@@ -330,16 +323,6 @@ export interface SaveMemoryInput extends MemorySource {
   readonly until?: string;
   readonly endsOn?: string;
   readonly now: number;
-}
-
-export interface AgentMemoryArchiveRow {
-  readonly city: string;
-  readonly owner: string;
-  readonly scope: MemoryScopeKind;
-  readonly bot: string;
-  readonly content: string;
-  readonly revision: number;
-  readonly updatedAt: number;
 }
 
 export interface MemoryDocSnapshot {
@@ -358,15 +341,6 @@ export interface AgentBotSkillRow {
   readonly description: string;
   readonly content: string;
   readonly updatedAt: number;
-}
-
-export interface SetMemoryMarkdownInput {
-  readonly scope?: MemoryScopeKind;
-  readonly city: string;
-  readonly owner: string;
-  readonly bot: string;
-  readonly markdown: string;
-  readonly now: number;
 }
 
 export interface SyncWorkspaceBotSkillsInput {
@@ -536,6 +510,8 @@ const SCHEMA = `
     city               text not null,
     owner_did          text not null,
     bot_id             text not null,
+    has_head           integer not null default 1,
+    memory_revision    integer not null default 0,
     home_job_id        text,
     soul_text          text,
     latest_ckpt_job_id text,
@@ -564,51 +540,6 @@ const SCHEMA = `
     primary key (city, owner_did, bot_id, id)
   ) strict;
   create index if not exists agent_memories_owner_bot on agent_memories(city, owner_did, bot_id, updated_at desc);
-
-  create table if not exists agent_memory_docs (
-    city       text not null,
-    owner_did  text not null,
-    bot_id     text not null,
-    markdown   text not null,
-    revision   integer not null default 1,
-    updated_at integer not null,
-    primary key (city, owner_did, bot_id)
-  ) strict;
-
-  create table if not exists agent_shared_memories (
-    city         text not null,
-    owner_did    text not null,
-    id           text not null,
-    topic        text not null,
-    text         text not null,
-    ends_on      text,
-    confirmed_in text,
-    origin       text,
-    kind         text,
-    updated_at   integer not null,
-    primary key (city, owner_did, id)
-  ) strict;
-  create index if not exists agent_shared_memories_owner on agent_shared_memories(city, owner_did, updated_at desc);
-
-  create table if not exists agent_shared_memory_docs (
-    city       text not null,
-    owner_did  text not null,
-    markdown   text not null,
-    revision   integer not null default 1,
-    updated_at integer not null,
-    primary key (city, owner_did)
-  ) strict;
-
-  create table if not exists agent_memory_archives (
-    city       text not null,
-    owner_did  text not null,
-    scope      text not null,
-    bot_id     text not null,
-    content    text not null default '',
-    revision   integer not null default 0,
-    updated_at integer not null,
-    primary key (city, owner_did, scope, bot_id)
-  ) strict;
 
   create table if not exists agent_bot_skills (
     city        text not null,
@@ -1080,60 +1011,6 @@ function rowToMemory(row: Record<string, unknown>): AgentMemoryRow {
   };
 }
 
-interface MemoryScopeSpec {
-  readonly scope: MemoryScopeKind;
-  readonly bot: string;
-  readonly memTable: "agent_memories" | "agent_shared_memories";
-  readonly docTable: "agent_memory_docs" | "agent_shared_memory_docs";
-  readonly whereKey: string;
-  readonly keyCols: string;
-  readonly keyPlaceholders: string;
-  readonly keyConflict: string;
-  readonly archiveBot: string;
-  readonly factFilter: string;
-  readonly heading: string;
-  readonly emptyMarkdown: string;
-}
-
-function memoryScopeSpec(scope: MemoryScopeKind, botId: string): MemoryScopeSpec {
-  if (scope === "shared") {
-    return {
-      scope: "shared",
-      bot: "",
-      memTable: "agent_shared_memories",
-      docTable: "agent_shared_memory_docs",
-      whereKey: "city = ? and owner_did = ?",
-      keyCols: "city, owner_did",
-      keyPlaceholders: "?, ?",
-      keyConflict: "city, owner_did",
-      archiveBot: "",
-      factFilter: "",
-      heading: "# SHARED_MEMORY.md",
-      emptyMarkdown: EMPTY_SHARED_MEMORY_MARKDOWN,
-    };
-  }
-  const cleanBot = botId.trim();
-  if (!cleanBot) throw new SvcFailure("bad", "give a non-empty bot identifier");
-  return {
-    scope: "bot",
-    bot: cleanBot,
-    memTable: "agent_memories",
-    docTable: "agent_memory_docs",
-    whereKey: "city = ? and owner_did = ? and bot_id = ?",
-    keyCols: "city, owner_did, bot_id",
-    keyPlaceholders: "?, ?, ?",
-    keyConflict: "city, owner_did, bot_id",
-    archiveBot: cleanBot,
-    factFilter: " and skill_json is null",
-    heading: "# MEMORY.md",
-    emptyMarkdown: EMPTY_MEMORY_MARKDOWN,
-  };
-}
-
-function scopeKeyArgs(city: string, ownerDid: string, spec: MemoryScopeSpec): readonly string[] {
-  return spec.scope === "bot" ? [city, ownerDid, spec.bot] : [city, ownerDid];
-}
-
 function isValidIsoDateString(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);
@@ -1164,16 +1041,6 @@ function resolveSaveTextAndExpiry(
   }
   const extracted = endDate(text);
   return { text, ...(extracted ? { endsOn: extracted } : {}) };
-}
-
-function lastMarkdownHeading(content: string): string {
-  let heading = "";
-  for (const rawLine of content.replace(/\r\n?/g, "\n").split("\n")) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    if (/^#{1,6}\s/.test(line)) heading = line;
-  }
-  return heading;
 }
 
 const VALID_COMPUTER_STATES = new Set<string>(["booting", "running", "suspended", "stopped", "error", "quarantined"]);
@@ -1279,10 +1146,6 @@ export class AgentStore {
   readonly root: string | undefined;
   readonly rosters: RosterStore;
   readonly studies: StudyStore;
-  readonly observations: ObservationStore;
-  readonly reflections: ReflectionQueue;
-  readonly scratchpad: ScratchpadStore;
-  readonly memoryRevisions: MemoryRevisionStore;
   readonly turnEnvelopes: TurnEnvelopeStore;
   private readonly db: DatabaseSync;
   private readonly getByClientStmt: StatementSync;
@@ -1318,15 +1181,18 @@ export class AgentStore {
       this.db.exec("alter table agent_checkpoint_states rename column snapshot_json to snapshot_v2_json");
       return true;
     });
+    const botHeadColumns = this.db.prepare("pragma table_info(agent_bot_heads)").all();
+    if (!botHeadColumns.some((column) => column.name === "has_head")) {
+      this.db.exec("alter table agent_bot_heads add column has_head integer not null default 1");
+    }
+    if (!botHeadColumns.some((column) => column.name === "memory_revision")) {
+      this.db.exec("alter table agent_bot_heads add column memory_revision integer not null default 0");
+    }
     const memoryColumns = this.db.prepare("pragma table_info(agent_memories)").all();
     for (const name of ["skill_json", "origin", "kind", "confirmed_in", "ends_on"]) {
       if (!memoryColumns.some((column) => column.name === name)) {
         this.db.exec(`alter table agent_memories add column ${name} text`);
       }
-    }
-    const memoryDocColumns = this.db.prepare("pragma table_info(agent_memory_docs)").all();
-    if (!memoryDocColumns.some((column) => column.name === "revision")) {
-      this.db.exec("alter table agent_memory_docs add column revision integer not null default 1");
     }
     const cols = this.db.prepare("pragma table_info(agent_jobs)").all() as Array<{ name?: unknown }>;
     const existingCols = new Set(cols.map((c) => (typeof c.name === "string" ? c.name : "")));
@@ -1365,11 +1231,37 @@ export class AgentStore {
     if (mode !== "preserve") {
       this.db.exec(`
         drop trigger if exists agent_turn_taints_job_removed;
+        drop trigger if exists agent_reflections_drop;
+        drop trigger if exists agent_reflections_paused_on_insert;
+        drop trigger if exists agent_reflections_pause;
+        drop trigger if exists agent_reflections_owner_delete;
+        drop trigger if exists agent_reflections_owner_update;
+        drop trigger if exists agent_reflections_exclude_delete;
+        drop trigger if exists agent_reflections_exclude_update;
+        drop trigger if exists agent_observation_job_removed;
+        drop trigger if exists agent_observation_evidence;
+        drop trigger if exists agent_observation_projects_removed;
+        drop trigger if exists agent_observation_projects;
+        drop trigger if exists agent_observation_delete;
+        drop trigger if exists agent_observation_update;
         drop table if exists agent_turn_taints;
         drop table if exists agent_handoffs;
         drop table if exists agent_manuscript_parts;
         drop table if exists agent_manuscript_writes;
         drop table if exists agent_manuscripts;
+        drop table if exists agent_reflection_exclusions;
+        drop table if exists agent_reflections;
+        drop table if exists agent_review_clock;
+        drop table if exists agent_observation_turns;
+        drop table if exists agent_observation_revisions;
+        drop table if exists agent_observations;
+        drop table if exists agent_scratchpad_items;
+        drop table if exists agent_memory_revisions;
+        drop table if exists agent_memory_heads;
+        drop table if exists agent_memory_docs;
+        drop table if exists agent_shared_memory_docs;
+        drop table if exists agent_shared_memories;
+        drop table if exists agent_memory_archives;
       `);
     }
 
@@ -1404,10 +1296,6 @@ export class AgentStore {
     );
     this.rosters = new RosterStore(this.db, this);
     this.studies = new StudyStore(this.db, this);
-    this.observations = new ObservationStore(this.db, this);
-    this.reflections = new ReflectionQueue(this.db, this);
-    this.scratchpad = new ScratchpadStore(this.db);
-    this.memoryRevisions = new MemoryRevisionStore(this.db);
     this.turnEnvelopes = new TurnEnvelopeStore(this.db);
     this.turnEnvelopes.attachJobCleanupTrigger();
     this.saveCkptStateStmt = this.db.prepare(
@@ -1858,15 +1746,7 @@ export class AgentStore {
     this.transaction(() => {
       if (this.db.prepare("select 1 from agent_history_reset where city=?").get(city)) return;
       this.db.prepare("delete from agent_routines where city=?").run(city);
-      for (const table of [
-        "agent_bot_heads",
-        "agent_memories",
-        "agent_memory_docs",
-        "agent_shared_memories",
-        "agent_shared_memory_docs",
-        "agent_memory_archives",
-        "agent_bot_skills",
-      ]) {
+      for (const table of ["agent_bot_heads", "agent_memories", "agent_bot_skills"]) {
         this.db.prepare(`delete from ${table} where city=? and owner_did=?`).run(city, city);
       }
       this.db
@@ -1937,7 +1817,7 @@ export class AgentStore {
     const cleanBot = botId.trim();
     if (!cleanBot) return undefined;
     const row = this.db
-      .prepare("select * from agent_bot_heads where city = ? and owner_did = ? and bot_id = ?")
+      .prepare("select * from agent_bot_heads where city = ? and owner_did = ? and bot_id = ? and has_head = 1")
       .get(city, ownerDid, cleanBot) as Record<string, unknown> | undefined;
     if (!row) return undefined;
     return rowToBotHead(row);
@@ -1948,11 +1828,9 @@ export class AgentStore {
     const rows = this.db
       .prepare(`
         select bot_id, max(updated_at) as latest from (
-          select bot_id, updated_at from agent_bot_heads where city = ? and owner_did = ?
+          select bot_id, updated_at from agent_bot_heads where city = ? and owner_did = ? and has_head = 1
           union all
           select bot_id, updated_at from agent_memories where city = ? and owner_did = ?
-          union all
-          select bot_id, updated_at from agent_memory_docs where city = ? and owner_did = ?
           union all
           select bot_id, updated_at from agent_bot_skills where city = ? and owner_did = ?
           union all
@@ -1964,7 +1842,7 @@ export class AgentStore {
         group by bot_id
         order by latest desc, bot_id asc
       `)
-      .all(city, ownerDid, city, ownerDid, city, ownerDid, city, ownerDid, city, ownerDid, city, ownerDid) as Array<{ bot_id?: unknown }>;
+      .all(city, ownerDid, city, ownerDid, city, ownerDid, city, ownerDid, city, ownerDid) as Array<{ bot_id?: unknown }>;
     return rows.map((r) => (typeof r.bot_id === "string" ? r.bot_id : "")).filter((b) => b !== "");
   }
 
@@ -2005,10 +1883,11 @@ export class AgentStore {
       this.db
         .prepare(`
           insert into agent_bot_heads (
-            city, owner_did, bot_id, home_job_id, soul_text, latest_ckpt_job_id, latest_ckpt_seq, latest_ckpt_bytes,
+            city, owner_did, bot_id, has_head, home_job_id, soul_text, latest_ckpt_job_id, latest_ckpt_seq, latest_ckpt_bytes,
             unread_count, last_summary, updated_at
-          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) values (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)
           on conflict(city, owner_did, bot_id) do update set
+            has_head = 1,
             home_job_id = excluded.home_job_id,
             soul_text = excluded.soul_text,
             latest_ckpt_job_id = excluded.latest_ckpt_job_id,
@@ -2038,23 +1917,16 @@ export class AgentStore {
     });
   }
 
-  private ensureMemoryMigrated(city: string, ownerDid: string, cleanBot: string): void {
+  private ensureSkillsMigrated(city: string, ownerDid: string, cleanBot: string): void {
     if (!this.db.isOpen || !cleanBot) return;
-    const hasDoc = this.db
-      .prepare("select 1 from agent_memory_docs where city = ? and owner_did = ? and bot_id = ?")
-      .get(city, ownerDid, cleanBot);
-    if (hasDoc) return;
-    const legacy = this.db
-      .prepare("select * from agent_memories where city = ? and owner_did = ? and bot_id = ? order by updated_at asc, rowid asc")
+    const rawSkills = this.db
+      .prepare(
+        "select * from agent_memories where city = ? and owner_did = ? and bot_id = ? and skill_json is not null order by updated_at asc, rowid asc",
+      )
       .all(city, ownerDid, cleanBot) as Record<string, unknown>[];
-    if (legacy.length === 0) return;
+    if (rawSkills.length === 0 || rawSkills.every((r) => Boolean(readSkillSlug(r)))) return;
 
     this.transaction(() => {
-      const recheck = this.db
-        .prepare("select 1 from agent_memory_docs where city = ? and owner_did = ? and bot_id = ?")
-        .get(city, ownerDid, cleanBot);
-      if (recheck) return;
-
       const existingSkillSlugs = this.db
         .prepare("select slug from agent_bot_skills where city = ? and owner_did = ? and bot_id = ?")
         .all(city, ownerDid, cleanBot) as Array<{ slug?: unknown }>;
@@ -2073,207 +1945,100 @@ export class AgentStore {
         "update agent_memories set skill_json = ? where city = ? and owner_did = ? and bot_id = ? and id = ?",
       );
 
-      const factRows: AgentMemoryRow[] = [];
-      let latestAt = 0;
-
-      for (const raw of legacy) {
-        const rowAt = Number(raw.updated_at);
-        if (rowAt > latestAt) latestAt = rowAt;
+      for (const raw of rawSkills) {
         const skill = readBotSkill(raw);
-        if (skill) {
-          const id = String(raw.id);
-          const storedSlug = readSkillSlug(raw);
-          if (storedSlug && usedSlugs.has(storedSlug)) {
-            continue;
-          }
-          const slug = storedSlug ? storedSlug : allocateSkillSlug(skill.name, id, usedSlugs);
-          usedSlugs.add(slug);
-          const content = renderBotSkillMarkdown(slug, skill);
-          upsertSkillStmt.run(city, ownerDid, cleanBot, slug, skill.name, skill.summary, content, rowAt);
-          updateSkillMemStmt.run(JSON.stringify({ ...skill, slug }), city, ownerDid, cleanBot, id);
-        } else {
-          factRows.push(rowToMemory(raw));
-        }
+        if (!skill) continue;
+        const storedSlug = readSkillSlug(raw);
+        if (storedSlug && usedSlugs.has(storedSlug)) continue;
+        const id = String(raw.id);
+        const rowAt = Number(raw.updated_at);
+        const slug = storedSlug || allocateSkillSlug(skill.name, id, usedSlugs);
+        usedSlugs.add(slug);
+        const content = renderBotSkillMarkdown(slug, skill);
+        upsertSkillStmt.run(city, ownerDid, cleanBot, slug, skill.name, skill.summary, content, rowAt);
+        updateSkillMemStmt.run(JSON.stringify({ ...skill, slug }), city, ownerDid, cleanBot, id);
       }
-
-      const rendered = renderMemoryMarkdown(factRows);
-      this.persistMemoryDoc(city, ownerDid, cleanBot, rendered, latestAt, factRows, "rebuild");
     });
   }
 
-  private persistScopedMemoryDoc(
-    city: string,
-    ownerDid: string,
-    spec: MemoryScopeSpec,
-    markdown: string,
-    now: number,
-    previousFacts: readonly AgentMemoryRow[],
-    change:
-      | "workspace"
-      | "rebuild"
-      | {
-          entries: readonly AgentMemoryRow[];
-          target: MemorySource & { id: string; topic: string; text: string; endsOn?: string };
-        },
-  ): AgentMemoryRow[] {
-    const enforceBounds = change !== "rebuild";
-    const normalized = normalizeMemoryMarkdown(markdown, spec.emptyMarkdown);
-    if (enforceBounds && Buffer.byteLength(normalized, "utf8") > MAX_BOT_MEMORY_BYTES) {
-      throw new SvcFailure("big", `MEMORY.md exceeds ${MAX_BOT_MEMORY_BYTES} byte limit`);
-    }
-    const parsed = parseMemoryMarkdown(normalized, {
-      city,
-      owner: ownerDid,
-      bot: spec.bot,
-      now,
-      previous: typeof change === "object" ? change.entries : previousFacts,
-    });
-    if (enforceBounds && parsed.length > MAX_BOT_MEMORIES) {
-      throw new SvcFailure("big", `MEMORY.md exceeds ${MAX_BOT_MEMORIES} entries`);
-    }
+  private listFactRowsChronological(city: string, ownerDid: string, cleanBot: string): AgentMemoryRow[] {
+    if (!this.db.isOpen || !cleanBot) return [];
+    const rows = this.db
+      .prepare(
+        "select * from agent_memories where city = ? and owner_did = ? and bot_id = ? and skill_json is null order by updated_at asc, rowid asc",
+      )
+      .all(city, ownerDid, cleanBot) as Record<string, unknown>[];
+    return rows.map(rowToMemory);
+  }
 
-    const args = scopeKeyArgs(city, ownerDid, spec);
-    const skillIdRows =
-      spec.scope === "bot"
-        ? (this.db
-            .prepare("select id from agent_memories where city = ? and owner_did = ? and bot_id = ? and skill_json is not null")
-            .all(...args) as Array<{ id?: unknown }>)
-        : [];
-    const skillIds = new Set<string>(skillIdRows.map((r) => String(r.id ?? "")).filter(Boolean));
-    const previousById = new Map(previousFacts.map((row) => [row.id, row]));
-    const entries = parsed.map((entry, idx): AgentMemoryRow => {
-      const id = skillIds.has(entry.id) ? `${deterministicMemoryId(entry.topic, entry.text)}_${idx}` : entry.id;
-      const source = typeof change === "object" && change.target.id === id ? change.target : previousById.get(id);
-      const rowEndsOn = source?.endsOn ?? entry.endsOn ?? endDate(entry.text);
-      if (source && source.topic === entry.topic && source.text === entry.text) {
-        return {
-          ...entry,
-          id,
-          ...(rowEndsOn ? { endsOn: rowEndsOn } : {}),
-          ...memorySource(source.origin, source.kind, source.confirmedIn),
-        };
-      }
-      return change === "workspace"
-        ? { ...entry, id, ...(rowEndsOn ? { endsOn: rowEndsOn } : {}), origin: "agent" }
-        : { ...entry, id, ...(rowEndsOn ? { endsOn: rowEndsOn } : {}) };
-    });
-
+  private bumpMemoryMutation(city: string, ownerDid: string, cleanBot: string): void {
     this.db
       .prepare(`
-        insert into ${spec.docTable} (${spec.keyCols}, markdown, revision, updated_at)
-        values (${spec.keyPlaceholders}, ?, 1, ?)
-        on conflict(${spec.keyConflict}) do update set
-          markdown = excluded.markdown,
-          revision = ${spec.docTable}.revision + 1,
-          updated_at = max(${spec.docTable}.updated_at + 1, excluded.updated_at)
+        insert into agent_bot_heads (city, owner_did, bot_id, has_head, memory_revision, unread_count, updated_at)
+        values (?, ?, ?, 0, 1, 0, 0)
+        on conflict(city, owner_did, bot_id) do update set
+          memory_revision = agent_bot_heads.memory_revision + 1
       `)
-      .run(...args, normalized, Math.trunc(now));
-
-    this.db.prepare(`delete from ${spec.memTable} where ${spec.whereKey}${spec.factFilter}`).run(...args);
-
-    const insertFactStmt =
-      spec.scope === "bot"
-        ? this.db.prepare(`
-            insert into agent_memories (city, owner_did, bot_id, id, topic, text, ends_on, skill_json, updated_at, origin, kind, confirmed_in)
-            values (?, ?, ?, ?, ?, ?, ?, null, ?, ?, ?, ?)
-          `)
-        : this.db.prepare(`
-            insert into agent_shared_memories (city, owner_did, id, topic, text, ends_on, updated_at, origin, kind, confirmed_in)
-            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `);
-    for (const entry of entries) {
-      insertFactStmt.run(
-        ...args,
-        entry.id,
-        entry.topic,
-        entry.text,
-        entry.endsOn ?? null,
-        entry.updatedAt,
-        entry.origin ?? null,
-        entry.kind ?? null,
-        entry.confirmedIn ?? null,
-      );
-    }
-    return entries;
+      .run(city, ownerDid, cleanBot);
   }
 
-  private persistMemoryDoc(
-    city: string,
-    ownerDid: string,
-    cleanBot: string,
-    markdown: string,
-    now: number,
-    previousFacts: readonly AgentMemoryRow[],
-    change:
-      | "workspace"
-      | "rebuild"
-      | { entries: readonly AgentMemoryRow[]; target: MemorySource & { id: string; topic: string; text: string; endsOn?: string } },
-  ): AgentMemoryRow[] {
-    return this.persistScopedMemoryDoc(city, ownerDid, memoryScopeSpec("bot", cleanBot), markdown, now, previousFacts, change);
+  memoryRevision(city: string, owner: string, bot: string): string {
+    const cleanBot = bot.trim();
+    if (!cleanBot) throw new SvcFailure("bad", "give a non-empty bot identifier");
+    if (!this.db.isOpen) return "new:0";
+    const head = this.db
+      .prepare("select memory_revision from agent_bot_heads where city = ? and owner_did = ? and bot_id = ?")
+      .get(city, owner, cleanBot) as { memory_revision?: unknown } | undefined;
+    const rev = Math.max(0, Math.trunc(Number(head?.memory_revision ?? 0)));
+    const rows = this.db
+      .prepare(
+        "select id, topic, text, origin, kind, confirmed_in, ends_on, updated_at from agent_memories where city = ? and owner_did = ? and bot_id = ? and skill_json is null order by id asc",
+      )
+      .all(city, owner, cleanBot);
+    return `new:${rev}:${hashCommandInput({ rows })}`;
   }
 
-  memoryRevision(city: string, owner: string, bot: string, scope: MemoryScopeKind = "bot"): string {
-    const spec = memoryScopeSpec(scope, bot);
-    const doc = this.db
-      .prepare(`select revision, updated_at from ${spec.docTable} where ${spec.whereKey}`)
-      .get(...scopeKeyArgs(city, owner, spec));
-    return `new:${String(doc?.revision ?? 0)}:${String(doc?.updated_at ?? 0)}`;
-  }
-
-  getMemoryDoc(city: string, ownerDid: string, botId: string, scope: MemoryScopeKind = "bot"): MemoryDocSnapshot {
-    const spec = scope === "shared" ? memoryScopeSpec("shared", "") : botId.trim() ? memoryScopeSpec("bot", botId) : undefined;
-    if (!this.db.isOpen || !spec) {
+  getMemoryDoc(city: string, ownerDid: string, botId: string): MemoryDocSnapshot {
+    const cleanBot = botId.trim();
+    if (!this.db.isOpen || !cleanBot) {
       return {
-        markdown: scope === "shared" ? EMPTY_SHARED_MEMORY_MARKDOWN : EMPTY_MEMORY_MARKDOWN,
+        markdown: EMPTY_MEMORY_MARKDOWN,
         revision: 0,
         updatedAt: 0,
         empty: true,
       };
     }
-    if (spec.scope === "bot") this.ensureMemoryMigrated(city, ownerDid, spec.bot);
-    const args = scopeKeyArgs(city, ownerDid, spec);
-    const row = this.db.prepare(`select markdown, revision, updated_at from ${spec.docTable} where ${spec.whereKey}`).get(...args) as
-      | { markdown?: unknown; revision?: unknown; updated_at?: unknown }
-      | undefined;
-    const markdown = typeof row?.markdown === "string" ? row.markdown : spec.emptyMarkdown;
-    const revision = Math.max(0, Math.trunc(Number(row?.revision ?? 0)));
-    const updatedAt = Math.max(0, Math.trunc(Number(row?.updated_at ?? 0)));
-    const factCountRow = this.db
-      .prepare(`select count(*) as c from ${spec.memTable} where ${spec.whereKey}${spec.factFilter}`)
-      .get(...args) as { c?: unknown } | undefined;
-    const empty = Math.trunc(Number(factCountRow?.c ?? 0)) === 0;
-    return { markdown, revision, updatedAt, empty };
+    this.ensureSkillsMigrated(city, ownerDid, cleanBot);
+    const factRows = this.listFactRowsChronological(city, ownerDid, cleanBot);
+    if (factRows.length === 0) {
+      return {
+        markdown: EMPTY_MEMORY_MARKDOWN,
+        revision: 0,
+        updatedAt: 0,
+        empty: true,
+      };
+    }
+    let updatedAt = 0;
+    for (const row of factRows) {
+      if (row.updatedAt > updatedAt) updatedAt = row.updatedAt;
+    }
+    return {
+      markdown: renderMemoryMarkdown(factRows, "# MEMORY.md", EMPTY_MEMORY_MARKDOWN),
+      revision: factRows.length,
+      updatedAt,
+      empty: false,
+    };
   }
 
-  getMemoryMarkdown(city: string, ownerDid: string, botId: string, scope: MemoryScopeKind = "bot"): string {
-    return this.getMemoryDoc(city, ownerDid, botId, scope).markdown;
-  }
-
-  getSharedMemoryMarkdown(city: string, ownerDid: string): string {
-    return this.getMemoryMarkdown(city, ownerDid, "", "shared");
-  }
-
-  setMemoryMarkdown(input: SetMemoryMarkdownInput): AgentMemoryRow[] {
-    const scope = input.scope ?? "bot";
-    const spec = memoryScopeSpec(scope, input.bot);
-    const now = Math.trunc(input.now);
-    const args = scopeKeyArgs(input.city, input.owner, spec);
-    return this.transaction(() => {
-      if (spec.scope === "bot") this.ensureMemoryMigrated(input.city, input.owner, spec.bot);
-      const factRows = (
-        this.db
-          .prepare(`select * from ${spec.memTable} where ${spec.whereKey}${spec.factFilter} order by updated_at asc, rowid asc`)
-          .all(...args) as Record<string, unknown>[]
-      ).map(rowToMemory);
-      return this.persistScopedMemoryDoc(input.city, input.owner, spec, input.markdown, now, factRows, "workspace");
-    });
+  getMemoryMarkdown(city: string, ownerDid: string, botId: string): string {
+    return this.getMemoryDoc(city, ownerDid, botId).markdown;
   }
 
   listBotSkillFiles(city: string, ownerDid: string, botId: string): AgentBotSkillRow[] {
     if (!this.db.isOpen) return [];
     const cleanBot = botId.trim();
     if (!cleanBot) return [];
-    this.ensureMemoryMigrated(city, ownerDid, cleanBot);
+    this.ensureSkillsMigrated(city, ownerDid, cleanBot);
     const rows = this.db
       .prepare("select * from agent_bot_skills where city = ? and owner_did = ? and bot_id = ? order by slug asc")
       .all(city, ownerDid, cleanBot) as Record<string, unknown>[];
@@ -2299,7 +2064,7 @@ export class AgentStore {
     }
 
     return this.transaction(() => {
-      this.ensureMemoryMigrated(input.city, input.owner, cleanBot);
+      this.ensureSkillsMigrated(input.city, input.owner, cleanBot);
       const factCountRow = this.db
         .prepare("select count(*) as c from agent_memories where city = ? and owner_did = ? and bot_id = ? and skill_json is null")
         .get(input.city, input.owner, cleanBot) as { c?: unknown } | undefined;
@@ -2374,46 +2139,35 @@ export class AgentStore {
         );
       }
 
-      this.db
-        .prepare("insert or ignore into agent_memory_docs (city, owner_did, bot_id, markdown, updated_at) values (?, ?, ?, ?, ?)")
-        .run(input.city, input.owner, cleanBot, EMPTY_MEMORY_MARKDOWN, now);
-
       return this.listBotSkillFiles(input.city, input.owner, cleanBot);
     });
   }
 
-  listMemories(city: string, ownerDid: string, botId: string, scope: MemoryScopeKind = "bot"): AgentMemoryRow[] {
+  listMemories(city: string, ownerDid: string, botId: string): AgentMemoryRow[] {
     if (!this.db.isOpen) return [];
-    if (scope === "bot" && !botId.trim()) return [];
-    const spec = memoryScopeSpec(scope, botId);
-    if (spec.scope === "bot") this.ensureMemoryMigrated(city, ownerDid, spec.bot);
+    const cleanBot = botId.trim();
+    if (!cleanBot) return [];
+    this.ensureSkillsMigrated(city, ownerDid, cleanBot);
     const rows = this.db
-      .prepare(`select * from ${spec.memTable} where ${spec.whereKey} order by updated_at desc, id asc`)
-      .all(...scopeKeyArgs(city, ownerDid, spec)) as Record<string, unknown>[];
+      .prepare("select * from agent_memories where city = ? and owner_did = ? and bot_id = ? order by updated_at desc, id asc")
+      .all(city, ownerDid, cleanBot) as Record<string, unknown>[];
     return rows.map(rowToMemory);
   }
 
-  listSharedMemories(city: string, ownerDid: string): AgentMemoryRow[] {
-    return this.listMemories(city, ownerDid, "", "shared");
-  }
-
-  countMemories(city: string, ownerDid: string, botId: string, scope: MemoryScopeKind = "bot"): number {
+  countMemories(city: string, ownerDid: string, botId: string): number {
     if (!this.db.isOpen) return 0;
-    if (scope === "bot" && !botId.trim()) return 0;
-    const spec = memoryScopeSpec(scope, botId);
-    if (spec.scope === "bot") this.ensureMemoryMigrated(city, ownerDid, spec.bot);
+    const cleanBot = botId.trim();
+    if (!cleanBot) return 0;
+    this.ensureSkillsMigrated(city, ownerDid, cleanBot);
     const row = this.db
-      .prepare(`select count(*) as c from ${spec.memTable} where ${spec.whereKey}`)
-      .get(...scopeKeyArgs(city, ownerDid, spec)) as { c?: unknown } | undefined;
+      .prepare("select count(*) as c from agent_memories where city = ? and owner_did = ? and bot_id = ?")
+      .get(city, ownerDid, cleanBot) as { c?: unknown } | undefined;
     return Math.trunc(Number(row?.c ?? 0));
   }
 
   saveMemory(input: SaveMemoryInput): AgentMemoryRow {
-    const scope = input.scope ?? "bot";
-    const spec = memoryScopeSpec(scope, input.bot);
-    if (scope === "shared" && input.skill) {
-      throw new SvcFailure("bad", "Bot skills belong to a specific bot.");
-    }
+    const cleanBot = input.bot.trim();
+    if (!cleanBot) throw new SvcFailure("bad", "give a non-empty bot identifier");
     const rawText = input.text
       .replace(/\r\n?/g, "\n")
       .replace(/[ \t]+\n/g, "\n")
@@ -2430,16 +2184,15 @@ export class AgentStore {
     const cleanTopic = input.topic?.trim() || "General";
     const requestedId = input.id?.trim() || undefined;
     if (requestedId?.startsWith("obs_")) throw new SvcFailure("bad", "Choose an existing observation.");
-    const args = scopeKeyArgs(input.city, input.owner, spec);
 
     return this.transaction(() => {
-      if (spec.scope === "bot") this.ensureMemoryMigrated(input.city, input.owner, spec.bot);
+      this.ensureSkillsMigrated(input.city, input.owner, cleanBot);
       const rawExisting = this.db
-        .prepare(`select * from ${spec.memTable} where ${spec.whereKey} order by updated_at asc, rowid asc`)
-        .all(...args) as Record<string, unknown>[];
+        .prepare("select * from agent_memories where city = ? and owner_did = ? and bot_id = ? order by updated_at asc, rowid asc")
+        .all(input.city, input.owner, cleanBot) as Record<string, unknown>[];
 
       const skillMemRows: Array<{ readonly raw: Record<string, unknown>; readonly row: AgentMemoryRow; readonly slug?: string }> = [];
-      const factRows: AgentMemoryRow[] = [];
+      let factRows: AgentMemoryRow[] = [];
       for (const raw of rawExisting) {
         const parsedRow = rowToMemory(raw);
         if (parsedRow.skill) {
@@ -2450,16 +2203,7 @@ export class AgentStore {
         }
       }
 
-      const currentDoc = this.getMemoryMarkdown(input.city, input.owner, spec.bot, scope);
-      let entries = parseMemoryMarkdown(currentDoc, {
-        city: input.city,
-        owner: input.owner,
-        bot: spec.bot,
-        now,
-        previous: factRows,
-      });
-
-      const article = scope === "bot" && !input.skill && input.origin === "owner" && input.kind === "article";
+      const article = !input.skill && input.origin === "owner" && input.kind === "article";
       const pinned = new Map(factRows.filter((row) => row.origin === "owner" && row.kind !== "general").map((row) => [row.id, row.kind]));
       const current = article ? factRows.find((row) => pinned.get(row.id) === "article") : undefined;
       if (current && requestedId && current.id !== requestedId) {
@@ -2475,14 +2219,16 @@ export class AgentStore {
       if (conflict) throw new SvcFailure("conflict", "A personal memory already contains this preference.");
 
       if (input.skill) {
-        const cleanBot = spec.bot;
         const matchedSkill = explicitId
           ? skillMemRows.find((s) => s.row.id === explicitId)
           : skillMemRows.find((s) => s.row.skill?.name === input.skill?.name);
 
-        if (explicitId && entries.some((e) => e.id === explicitId)) {
-          entries = entries.filter((e) => e.id !== explicitId);
-          this.persistMemoryDoc(input.city, input.owner, cleanBot, renderMemoryMarkdown(entries), now, factRows, "rebuild");
+        if (explicitId && factRows.some((e) => e.id === explicitId)) {
+          factRows = factRows.filter((e) => e.id !== explicitId);
+          this.db
+            .prepare("delete from agent_memories where city = ? and owner_did = ? and bot_id = ? and id = ?")
+            .run(input.city, input.owner, cleanBot, explicitId);
+          this.bumpMemoryMutation(input.city, input.owner, cleanBot);
         }
 
         const otherSlugs = new Set<string>(
@@ -2500,15 +2246,19 @@ export class AgentStore {
         }
 
         const otherSkillCount = skillMemRows.filter((s) => s.row.id !== matchedSkill?.row.id).length;
-        while (entries.length + otherSkillCount + 1 > MAX_BOT_MEMORIES && entries.length > 0) {
+        while (factRows.length + otherSkillCount + 1 > MAX_BOT_MEMORIES && factRows.length > 0) {
           let oldestIdx = 0;
-          for (let i = 1; i < entries.length; i++) {
-            if ((entries[i]?.updatedAt ?? 0) < (entries[oldestIdx]?.updatedAt ?? 0)) oldestIdx = i;
+          for (let i = 1; i < factRows.length; i++) {
+            if ((factRows[i]?.updatedAt ?? 0) < (factRows[oldestIdx]?.updatedAt ?? 0)) oldestIdx = i;
           }
-          entries.splice(oldestIdx, 1);
-          this.persistMemoryDoc(input.city, input.owner, cleanBot, renderMemoryMarkdown(entries), now, factRows, "rebuild");
+          const evicted = factRows[oldestIdx]!;
+          factRows.splice(oldestIdx, 1);
+          this.db
+            .prepare("delete from agent_memories where city = ? and owner_did = ? and bot_id = ? and id = ?")
+            .run(input.city, input.owner, cleanBot, evicted.id);
+          this.bumpMemoryMutation(input.city, input.owner, cleanBot);
         }
-        if (entries.length + otherSkillCount + 1 > MAX_BOT_MEMORIES) {
+        if (factRows.length + otherSkillCount + 1 > MAX_BOT_MEMORIES) {
           throw new SvcFailure("big", "Memory is full. Update or remove a saved entry first.");
         }
 
@@ -2542,10 +2292,6 @@ export class AgentStore {
           `)
           .run(input.city, input.owner, cleanBot, targetId, card.topic, card.text, JSON.stringify({ ...input.skill, slug }), now);
 
-        this.db
-          .prepare("insert or ignore into agent_memory_docs (city, owner_did, bot_id, markdown, updated_at) values (?, ?, ?, ?, ?)")
-          .run(input.city, input.owner, cleanBot, EMPTY_MEMORY_MARKDOWN, now);
-
         const savedRow = this.db
           .prepare("select * from agent_memories where city = ? and owner_did = ? and bot_id = ? and id = ?")
           .get(input.city, input.owner, cleanBot, targetId) as Record<string, unknown> | undefined;
@@ -2553,33 +2299,36 @@ export class AgentStore {
         return rowToMemory(savedRow);
       }
 
-      if (explicitId && spec.scope === "bot") {
+      if (explicitId) {
         const prevSkill = skillMemRows.find((s) => s.row.id === explicitId);
         if (prevSkill) {
           if (prevSkill.slug) {
             this.db
               .prepare("delete from agent_bot_skills where city = ? and owner_did = ? and bot_id = ? and slug = ?")
-              .run(input.city, input.owner, spec.bot, prevSkill.slug);
+              .run(input.city, input.owner, cleanBot, prevSkill.slug);
           }
           this.db
             .prepare("delete from agent_memories where city = ? and owner_did = ? and bot_id = ? and id = ?")
-            .run(input.city, input.owner, spec.bot, explicitId);
+            .run(input.city, input.owner, cleanBot, explicitId);
         }
       }
 
+      const source = memorySource(input.origin, input.kind, input.confirmedIn);
+      let entries: AgentMemoryRow[] = [...factRows];
       let targetId: string;
       const byExplicitIdx = explicitId ? entries.findIndex((e) => e.id === explicitId) : -1;
       if (byExplicitIdx >= 0) {
         const currentEntry = entries[byExplicitIdx]!;
         targetId = currentEntry.id;
         entries[byExplicitIdx] = {
-          id: currentEntry.id,
+          id: targetId,
           city: currentEntry.city,
           owner: currentEntry.owner,
           bot: currentEntry.bot,
           topic: cleanTopic,
           text: cleanText,
           ...(endsOn ? { endsOn } : {}),
+          ...source,
           updatedAt: now,
         };
       } else if (explicitId) {
@@ -2588,10 +2337,11 @@ export class AgentStore {
           id: targetId,
           city: input.city,
           owner: input.owner,
-          bot: spec.bot,
+          bot: cleanBot,
           topic: cleanTopic,
           text: cleanText,
           ...(endsOn ? { endsOn } : {}),
+          ...source,
           updatedAt: now,
         });
       } else {
@@ -2600,9 +2350,14 @@ export class AgentStore {
           const currentEntry = entries[exactIdx]!;
           targetId = currentEntry.id;
           entries[exactIdx] = {
-            ...currentEntry,
+            id: targetId,
+            city: currentEntry.city,
+            owner: currentEntry.owner,
+            bot: currentEntry.bot,
             topic: cleanTopic,
+            text: cleanText,
             ...(endsOn ? { endsOn } : {}),
+            ...source,
             updatedAt: now,
           };
         } else {
@@ -2619,40 +2374,58 @@ export class AgentStore {
             const currentEntry = fieldMatches[0].e;
             targetId = currentEntry.id;
             entries[matchIdx] = {
-              id: currentEntry.id,
+              id: targetId,
               city: currentEntry.city,
               owner: currentEntry.owner,
               bot: currentEntry.bot,
               topic: cleanTopic,
               text: cleanText,
               ...(endsOn ? { endsOn } : {}),
+              ...source,
               updatedAt: now,
             };
           } else {
             const base = deterministicMemoryId(cleanTopic, cleanText);
-            const reserved = new Set(rawExisting.map((row) => row.id));
+            const reserved = new Set(rawExisting.map((row) => String(row.id)));
             targetId = base;
             for (let n = 1; reserved.has(targetId); n++) targetId = `${base}_${n}`;
             entries.push({
               id: targetId,
               city: input.city,
               owner: input.owner,
-              bot: spec.bot,
+              bot: cleanBot,
               topic: cleanTopic,
               text: cleanText,
               ...(endsOn ? { endsOn } : {}),
+              ...source,
               updatedAt: now,
             });
           }
         }
       }
 
-      entries = entries.filter((row) => row.id === targetId || row.topic !== cleanTopic || row.text !== cleanText);
+      entries = entries.filter(
+        (row) => row.id === targetId || row.topic.toLowerCase() !== cleanTopic.toLowerCase() || row.text !== cleanText,
+      );
+
+      const saved = entries.find((e) => e.id === targetId);
+      if (!saved) throw new SvcFailure("bad", "Use plain text for this memory.");
+      const singleRendered = renderMemoryMarkdown([saved], "# MEMORY.md", EMPTY_MEMORY_MARKDOWN);
+      const singleParsed = parseMemoryMarkdown(singleRendered, {
+        city: input.city,
+        owner: input.owner,
+        bot: cleanBot,
+        now,
+        previous: [saved],
+      });
+      if (singleParsed.length !== 1 || singleParsed[0]?.topic !== cleanTopic || singleParsed[0]?.text !== cleanText) {
+        throw new SvcFailure("bad", "Use plain text for this memory.");
+      }
 
       const remainingSkillCount = skillMemRows.filter((s) => s.row.id !== explicitId).length;
       while (
         entries.length + remainingSkillCount > MAX_BOT_MEMORIES ||
-        Buffer.byteLength(renderMemoryMarkdown(entries, spec.heading, spec.emptyMarkdown), "utf8") > MAX_BOT_MEMORY_BYTES
+        Buffer.byteLength(renderMemoryMarkdown(entries, "# MEMORY.md", EMPTY_MEMORY_MARKDOWN), "utf8") > MAX_BOT_MEMORY_BYTES
       ) {
         let evictIdx = -1;
         for (let i = 0; i < entries.length; i++) {
@@ -2668,240 +2441,97 @@ export class AgentStore {
         entries.splice(evictIdx, 1);
       }
 
-      const persisted = this.persistScopedMemoryDoc(
-        input.city,
-        input.owner,
-        spec,
-        renderMemoryMarkdown(entries, spec.heading, spec.emptyMarkdown),
-        now,
-        factRows,
-        {
-          entries,
-          target: {
-            id: targetId,
-            topic: cleanTopic,
-            text: cleanText,
-            ...(endsOn ? { endsOn } : {}),
-            ...memorySource(input.origin, input.kind, input.confirmedIn),
-          },
-        },
-      );
-      const saved = persisted.find((e) => e.id === targetId && e.topic === cleanTopic && e.text === cleanText);
-      if (!saved || persisted.length !== entries.length) throw new SvcFailure("bad", "Use plain text for this memory.");
+      this.db
+        .prepare("delete from agent_memories where city = ? and owner_did = ? and bot_id = ? and skill_json is null")
+        .run(input.city, input.owner, cleanBot);
+      const insertFactStmt = this.db.prepare(`
+        insert into agent_memories (city, owner_did, bot_id, id, topic, text, ends_on, skill_json, updated_at, origin, kind, confirmed_in)
+        values (?, ?, ?, ?, ?, ?, ?, null, ?, ?, ?, ?)
+      `);
+      for (const entry of entries) {
+        insertFactStmt.run(
+          input.city,
+          input.owner,
+          cleanBot,
+          entry.id,
+          entry.topic,
+          entry.text,
+          entry.endsOn ?? null,
+          entry.updatedAt,
+          entry.origin ?? null,
+          entry.kind ?? null,
+          entry.confirmedIn ?? null,
+        );
+      }
+      this.bumpMemoryMutation(input.city, input.owner, cleanBot);
       return saved;
     });
   }
 
-  deleteMemory(city: string, ownerDid: string, botId: string, id: string, scope: MemoryScopeKind = "bot"): boolean {
+  deleteMemory(city: string, ownerDid: string, botId: string, id: string): boolean {
     if (!this.db.isOpen) return false;
     const cleanId = id.trim();
-    if (!cleanId) return false;
-    if (scope === "bot" && !botId.trim()) return false;
-    const spec = memoryScopeSpec(scope, botId);
-    const args = scopeKeyArgs(city, ownerDid, spec);
+    const cleanBot = botId.trim();
+    if (!cleanId || !cleanBot) return false;
 
     return this.transaction(() => {
-      if (spec.scope === "bot") this.ensureMemoryMigrated(city, ownerDid, spec.bot);
-      const existing = this.db.prepare(`select * from ${spec.memTable} where ${spec.whereKey} and id = ?`).get(...args, cleanId) as
-        | Record<string, unknown>
-        | undefined;
+      this.ensureSkillsMigrated(city, ownerDid, cleanBot);
+      const existing = this.db
+        .prepare("select * from agent_memories where city = ? and owner_did = ? and bot_id = ? and id = ?")
+        .get(city, ownerDid, cleanBot, cleanId) as Record<string, unknown> | undefined;
 
       if (!existing) {
-        if (spec.scope === "bot" && cleanId.startsWith("skill:")) {
+        if (cleanId.startsWith("skill:")) {
           const slug = cleanId.slice(6);
           const delSkill = this.db
             .prepare("delete from agent_bot_skills where city = ? and owner_did = ? and bot_id = ? and slug = ?")
-            .run(city, ownerDid, spec.bot, slug);
+            .run(city, ownerDid, cleanBot, slug);
           return Number(delSkill.changes ?? 0) > 0;
         }
         return false;
       }
 
-      if (spec.scope === "bot" && existing.skill_json !== null && existing.skill_json !== undefined) {
+      if (existing.skill_json !== null && existing.skill_json !== undefined) {
         const slug = readSkillSlug(existing) ?? (cleanId.startsWith("skill:") ? cleanId.slice(6) : undefined);
         if (slug) {
           this.db
             .prepare("delete from agent_bot_skills where city = ? and owner_did = ? and bot_id = ? and slug = ?")
-            .run(city, ownerDid, spec.bot, slug);
+            .run(city, ownerDid, cleanBot, slug);
         }
-        this.db
-          .prepare("delete from agent_memories where city = ? and owner_did = ? and bot_id = ? and id = ?")
-          .run(city, ownerDid, spec.bot, cleanId);
-        return true;
+      } else {
+        this.bumpMemoryMutation(city, ownerDid, cleanBot);
       }
-
-      const factRows = (
-        this.db
-          .prepare(`select * from ${spec.memTable} where ${spec.whereKey}${spec.factFilter} order by updated_at asc, rowid asc`)
-          .all(...args) as Record<string, unknown>[]
-      ).map(rowToMemory);
-
-      const currentDoc = this.getMemoryMarkdown(city, ownerDid, spec.bot, scope);
-      const entries = parseMemoryMarkdown(currentDoc, {
-        city,
-        owner: ownerDid,
-        bot: spec.bot,
-        now: Number(existing.updated_at),
-        previous: factRows,
-      });
-      const remaining = entries.filter((e) => e.id !== cleanId);
-      const docRow = this.db.prepare(`select updated_at from ${spec.docTable} where ${spec.whereKey}`).get(...args) as
-        | { updated_at?: unknown }
-        | undefined;
-      const docAt = typeof docRow?.updated_at === "number" ? Math.trunc(docRow.updated_at) : Number(existing.updated_at);
-      this.persistScopedMemoryDoc(
-        city,
-        ownerDid,
-        spec,
-        renderMemoryMarkdown(remaining, spec.heading, spec.emptyMarkdown),
-        docAt,
-        factRows,
-        "rebuild",
-      );
-      return true;
-    });
-  }
-
-  getMemoryArchive(city: string, ownerDid: string, scope: MemoryScopeKind, botId = ""): AgentMemoryArchiveRow {
-    const cleanBot = scope === "shared" ? "" : botId.trim();
-    if (!this.db.isOpen || (scope === "bot" && !cleanBot)) {
-      return { city, owner: ownerDid, scope, bot: cleanBot, content: "", revision: 0, updatedAt: 0 };
-    }
-    const row = this.db
-      .prepare(
-        "select content, revision, updated_at from agent_memory_archives where city = ? and owner_did = ? and scope = ? and bot_id = ?",
-      )
-      .get(city, ownerDid, scope, cleanBot) as { content?: unknown; revision?: unknown; updated_at?: unknown } | undefined;
-    return {
-      city,
-      owner: ownerDid,
-      scope,
-      bot: cleanBot,
-      content: typeof row?.content === "string" ? row.content : "",
-      revision: Math.max(0, Math.trunc(Number(row?.revision ?? 0))),
-      updatedAt: Math.max(0, Math.trunc(Number(row?.updated_at ?? 0))),
-    };
-  }
-
-  appendMemoryArchive(
-    city: string,
-    ownerDid: string,
-    scope: MemoryScopeKind,
-    botId: string,
-    entries: ReadonlyArray<{ readonly topic: string; readonly text: string }>,
-    now: number,
-  ): boolean {
-    if (!this.db.isOpen || entries.length === 0) return false;
-    const spec = memoryScopeSpec(scope, botId);
-    const cleanNow = Math.trunc(now);
-    return this.transaction(() => {
-      const prev = this.getMemoryArchive(city, ownerDid, scope, spec.archiveBot);
-      let nextContent = prev.content;
-      for (const entry of entries) {
-        const cleanText = entry.text.replace(/\r\n?/g, "\n").trim();
-        if (!cleanText) continue;
-        const line = cleanText.startsWith("- ") ? cleanText : `- ${cleanText.replace(/\n+/g, " ")}`;
-        if (appendMemoryFact(nextContent, line) === nextContent) continue;
-        const topic = entry.topic.replace(/[\r\n]+/g, " ").trim();
-        if (topic && topic !== "General") {
-          const heading = `## ${topic}`;
-          if (lastMarkdownHeading(nextContent) !== heading) {
-            const base = nextContent.trimEnd();
-            nextContent = base ? `${base}\n\n${heading}\n` : `${heading}\n`;
-          }
-        }
-        nextContent = appendMemoryFact(nextContent, line);
-      }
-      if (nextContent === prev.content) return false;
       this.db
-        .prepare(`
-          insert into agent_memory_archives (city, owner_did, scope, bot_id, content, revision, updated_at)
-          values (?, ?, ?, ?, ?, 1, ?)
-          on conflict(city, owner_did, scope, bot_id) do update set
-            content = excluded.content,
-            revision = agent_memory_archives.revision + 1,
-            updated_at = max(agent_memory_archives.updated_at + 1, excluded.updated_at)
-        `)
-        .run(city, ownerDid, scope, spec.archiveBot, nextContent, cleanNow);
+        .prepare("delete from agent_memories where city = ? and owner_did = ? and bot_id = ? and id = ?")
+        .run(city, ownerDid, cleanBot, cleanId);
       return true;
     });
   }
 
-  archiveEndedMemories(
-    city: string,
-    ownerDid: string,
-    scope: MemoryScopeKind,
-    botId: string,
-    now: number,
-    hooks?: { readonly afterArchiveWrite?: () => void },
-  ): { readonly archived: boolean; readonly count: number } {
-    if (!this.db.isOpen) return { archived: false, count: 0 };
-    if (scope === "bot" && !botId.trim()) return { archived: false, count: 0 };
-    const spec = memoryScopeSpec(scope, botId);
-    const cleanNow = Math.trunc(now);
-    const today = latestEndedDate(new Date(cleanNow));
-    const factRows = this.listMemories(city, ownerDid, spec.bot, scope).filter((r) => !r.skill);
-    const currentDoc = this.getMemoryMarkdown(city, ownerDid, spec.bot, scope);
-    const isEndedEntry = (row: Pick<AgentMemoryRow, "endsOn" | "text">) => {
-      const end = row.endsOn ?? endDate(row.text);
-      return end !== null && end < today;
-    };
-    const endedRows = factRows.filter(isEndedEntry);
-    const rawSplit = splitEndedEntries(currentDoc, today);
-    const seenEndedText = new Set(endedRows.map((row) => row.text));
-    const extraEnded = rawSplit.ended
-      .map((line) => line.replace(/^[-*]\s+/, "").trim())
-      .filter((line) => line !== "" && !seenEndedText.has(line))
-      .map((text) => ({ topic: "General", text }));
-    const toArchive = [...endedRows.map((row) => ({ topic: row.topic, text: row.text })), ...extraEnded];
-    if (toArchive.length === 0) return { archived: false, count: 0 };
-
-    this.appendMemoryArchive(city, ownerDid, scope, spec.archiveBot, toArchive, cleanNow);
-    hooks?.afterArchiveWrite?.();
-
-    const args = scopeKeyArgs(city, ownerDid, spec);
-    const pruned = this.transaction(() => {
-      if (spec.scope === "bot") this.ensureMemoryMigrated(city, ownerDid, spec.bot);
-      const latestFacts = (
-        this.db
-          .prepare(`select * from ${spec.memTable} where ${spec.whereKey}${spec.factFilter} order by updated_at asc, rowid asc`)
-          .all(...args) as Record<string, unknown>[]
-      ).map(rowToMemory);
-      const remaining = latestFacts.filter((row) => !isEndedEntry(row));
-      if (
-        remaining.length === latestFacts.length &&
-        splitEndedEntries(this.getMemoryMarkdown(city, ownerDid, spec.bot, scope), today).ended.length === 0
-      ) {
-        return false;
-      }
-      const docRow = this.db.prepare(`select updated_at from ${spec.docTable} where ${spec.whereKey}`).get(...args) as
-        | { updated_at?: unknown }
-        | undefined;
-      const docAt = typeof docRow?.updated_at === "number" ? Math.max(Math.trunc(docRow.updated_at), cleanNow) : cleanNow;
-      this.persistScopedMemoryDoc(
-        city,
-        ownerDid,
-        spec,
-        renderMemoryMarkdown(remaining, spec.heading, spec.emptyMarkdown),
-        docAt,
-        latestFacts,
-        "rebuild",
+  pruneEndedMemories(city: string, ownerDid: string, botId: string, now: number): boolean {
+    if (!this.db.isOpen) return false;
+    const cleanBot = botId.trim();
+    if (!cleanBot) return false;
+    const today = latestEndedDate(new Date(Math.trunc(now)));
+    const factRows = this.listFactRowsChronological(city, ownerDid, cleanBot);
+    const expiredIds = factRows
+      .filter((row) => {
+        const end = row.endsOn ?? endDate(row.text);
+        return end !== null && end < today;
+      })
+      .map((row) => row.id);
+    if (expiredIds.length === 0) return false;
+    return this.transaction(() => {
+      let deleted = 0;
+      const stmt = this.db.prepare(
+        "delete from agent_memories where city = ? and owner_did = ? and bot_id = ? and id = ? and skill_json is null",
       );
-      return true;
+      for (const id of expiredIds) {
+        deleted += Number(stmt.run(city, ownerDid, cleanBot, id).changes ?? 0);
+      }
+      if (deleted > 0) this.bumpMemoryMutation(city, ownerDid, cleanBot);
+      return deleted > 0;
     });
-    return { archived: pruned, count: toArchive.length };
-  }
-
-  archiveAllEndedMemories(
-    city: string,
-    ownerDid: string,
-    botId: string,
-    now: number,
-    hooks?: { readonly afterArchiveWrite?: () => void },
-  ): { readonly botArchived: boolean; readonly sharedArchived: boolean } {
-    const botArchived = botId.trim() ? this.archiveEndedMemories(city, ownerDid, "bot", botId, now, hooks).archived : false;
-    const sharedArchived = this.archiveEndedMemories(city, ownerDid, "shared", "", now, hooks).archived;
-    return { botArchived, sharedArchived };
   }
 
   getRoutine(city: string, id: string): AgentRoutineRow | undefined {
