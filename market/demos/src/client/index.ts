@@ -54,8 +54,9 @@ export function apply(ctx: Context): void {
   const materials = materialSource(ctx);
   const store = demosUiStore();
   const raw = ctx["model.demos"];
-  const wake = raw.wake;
-  if (wake) {
+  const rawWake = raw.wake;
+  if (rawWake) {
+    const wake = () => rawWake();
     ctx.on?.("link/state", (linkState: unknown) => {
       if (linkState === "up") wake();
     });

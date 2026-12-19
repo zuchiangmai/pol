@@ -21,7 +21,6 @@
     "./client": "./src/client/index.ts"
   },
   "devDependencies": {
-    "@earendil-works/chord": "1.10.0",
     "@pol/app-kit": "*",
     "@pol/contract": "*",
     "@pol/device": "*",
