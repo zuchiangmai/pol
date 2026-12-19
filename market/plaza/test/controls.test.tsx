@@ -160,6 +160,9 @@ test("the event picker shows only matching work counts, uses each event's local 
   expect(useFile).not.toHaveBeenCalled();
   await click(".pz-filters");
   await click(".pz-sort button:nth-of-type(3)");
+  expect(changed).toHaveBeenLastCalledWith({ ...initialFilter, kind: "recap" });
+  await click(".pz-filters");
+  await click(".pz-sort button:nth-of-type(4)");
   expect(changed).toHaveBeenLastCalledWith({ ...initialFilter, kind: "article" });
   await click(".pz-event-button");
   const options = () => Array.from(document.querySelectorAll(".pz-event-detail > span"), (n) => n.textContent);

@@ -60,5 +60,5 @@ test("bindRecapEdition rejects manuscript editions, missing speech, and unedited
     ),
   ).toThrow(/transcript|speech/i);
   const unedited = { edition: "story", blocks: [{ kind: "image", asset: 1 }, ...cues.map(({ text }) => ({ kind: "paragraph", text }))] };
-  expect(() => bindRecapEdition(source, unedited, [], cues)).toThrow(/edited article/i);
+  expect(() => bindRecapEdition(source, unedited, [], cues)).toThrow(/recap/i);
 });

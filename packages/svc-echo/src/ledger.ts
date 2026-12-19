@@ -1,8 +1,10 @@
 import {
+  archiveArticlesFromHeld,
   archiveDecksFromHeld,
   archiveFilesFromHeld,
   archiveFromHeld,
   archivePublicAccess,
+  articleWorkGroupKey,
   BadgeDefs,
   BadgeGrants,
   type CityView,
@@ -1110,6 +1112,7 @@ export function computeEchoSnapshot(params: {
   const archiveItems = archiveFromHeld(held, view, v02);
   const archiveFiles = archiveFilesFromHeld(held, view, v02);
   const archiveDecks = archiveDecksFromHeld(held, view, v02);
+  const archiveArticles = archiveArticlesFromHeld(held, view, v02);
   const byEventArchiveNotes = new Map<string, { ref: string; kind: Material["kind"]; url?: string; at: number }[]>();
   const allCityArchivedUrls = new Set<string>();
   for (const item of archiveItems) {
@@ -1129,12 +1132,27 @@ export function computeEchoSnapshot(params: {
     arr.push({ ref: ref(f.by, f.key), at: f.at });
     byEventArchiveFiles.set(f.body.event, arr);
   }
+  const deckEventByRef = new Map<string, string>();
   const byEventArchiveExtras = new Map<string, { ref: string; at: number }[]>();
   for (const d of archiveDecks) {
     if (!d.body.event) continue;
-    const arr = byEventArchiveExtras.get(d.body.event) ?? [];
-    arr.push({ ref: ref(d.by, d.key), at: d.at });
-    byEventArchiveExtras.set(d.body.event, arr);
+    const dRef = ref(d.by, d.key);
+    deckEventByRef.set(dRef, d.body.event);
+    const arr = byEventArchiveFiles.get(d.body.event) ?? [];
+    arr.push({ ref: dRef, at: d.at });
+    byEventArchiveFiles.set(d.body.event, arr);
+  }
+  const seenArticleWorkKeys = new Set<string>();
+  for (const a of archiveArticles) {
+    if (a.by === city && a.body.lang === "" && !a.body.title && !a.body.kind && !a.body.work && a.key.endsWith("-orig")) continue;
+    const evRef = a.body.event || (a.body.deck ? deckEventByRef.get(a.body.deck) : undefined);
+    if (!evRef) continue;
+    const workKey = `${evRef}|${articleWorkGroupKey(a)}`;
+    if (seenArticleWorkKeys.has(workKey)) continue;
+    seenArticleWorkKeys.add(workKey);
+    const arr = byEventArchiveExtras.get(evRef) ?? [];
+    arr.push({ ref: ref(a.by, a.key), at: a.at });
+    byEventArchiveExtras.set(evRef, arr);
   }
 
   const allFiles = parseHeld(held, FileMaterials, city);

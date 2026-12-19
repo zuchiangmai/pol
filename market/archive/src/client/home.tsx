@@ -18,11 +18,13 @@ type Tapes = Archive["tapes"];
 
 export const kindName = (k: string, t: T): string =>
   ({
-    deck: t("Slide transcripts"),
-    audio: t("Recording"),
-    report: t("Live"),
+    deck: t("Replay"),
+    recap: t("Recap"),
+    article: t("Article"),
+    audio: t("Audio"),
+    report: t("Text"),
     video: t("Video"),
-    image: t("Image"),
+    image: t("Photo"),
     file: t("Files"),
     post: t("Post"),
     link: t("Link"),
@@ -32,20 +34,23 @@ export const kindName = (k: string, t: T): string =>
   })[k] || t("Text");
 export const kindsName = (k: string, t: T): string =>
   ({
-    deck: t("Slide Transcripts", { $ctx: "View: filter by kind, all items of this kind" }),
-    audio: t("Recordings", { $ctx: "View: filter by kind, all items of this kind" }),
+    deck: t("Replays"),
+    recap: t("Recaps"),
+    article: t("Articles"),
+    audio: t("Audio"),
     video: t("Videos", { $ctx: "View: filter by kind, all items of this kind" }),
-    image: t("Images", { $ctx: "View: filter by kind, all items of this kind" }),
+    image: t("Photos"),
     file: t("Files", { $ctx: "View: filter by kind, all items of this kind" }),
     post: t("Posts", { $ctx: "View: filter by kind, all items of this kind" }),
     link: t("Links", { $ctx: "View: filter by kind, all items of this kind" }),
     transcript: t("Transcripts"),
     questions: t("Sign-Up Questions"),
     text: t("Text", { $ctx: "View: filter by kind, all items of this kind" }),
-    minutes: t("Summaries", { $ctx: "View: filter by kind, all items of this kind" }),
   })[k] || t("Text", { $ctx: "View: filter by kind, all items of this kind" });
 const PATHS: Readonly<Record<string, string>> = {
   deck: "M3 4h18v11H3zM7 19h10M12 15v4",
+  recap: "M4 5h16M4 10h16M4 15h11M4 19h8",
+  article: "M4 4h16v16H4zM8 8h8M8 12h8M8 16h5",
   audio: "M9 2h6v12H9zM5 11a7 7 0 0 0 14 0M12 18v4",
   report: "M4 6h16M4 12h12M4 18h8",
   video: "M3 5h13a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm14 5l5-3v10l-5-3",
@@ -96,7 +101,7 @@ export function nameOf(b: Block, c: Chan | null | undefined, t: T): string {
   if (n.text) return b.kind === "link" ? linkParts({ ...b, title: n.text }).main : n.text;
   if (b.kind === "link") return linkParts(b).main;
   if (isArchiveText(b.kind)) return excerptTitle(b.body || "") || t("No name");
-  return b.kind === "image" ? t("Image") : kindName(b.kind, t);
+  return b.kind === "image" ? t("Photo") : kindName(b.kind, t);
 }
 const pagesOf = (n: number | undefined, t: T): string => t("{n, plural, one {# page} other {# pages}}", { n: n || 0 });
 

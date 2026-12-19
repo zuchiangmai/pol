@@ -71,14 +71,15 @@ export function archivePairs(materials: readonly MaterialItem[], articleIds: Rea
     const event = materialEvent(item);
     if (!event || !articleIds.has(item.ref)) continue;
     const group = events.get(event) ?? { decks: [], notes: new Map<string, MaterialItem>() };
-    if (item.deck) group.decks.push(item);
-    else if (item.kind === "text") group.notes.set(item.ref, item);
+    if (item.deck || item.article?.deckRef) group.decks.push(item);
+    else if (item.kind === "text" && !item.article && !item.publication) group.notes.set(item.ref, item);
     events.set(event, group);
   }
   const pairs = new Map<string, string>();
   for (const { decks, notes } of events.values()) {
     for (const deck of decks) {
-      const owner = parseRef(deck.ref);
+      const targetRef = deck.article?.deckRef ?? deck.ref;
+      const owner = parseRef(targetRef);
       const windowId = owner?.key.match(/^venue-deck-(.+)$/)?.[1];
       let note: MaterialItem | undefined;
       if (owner && windowId) {

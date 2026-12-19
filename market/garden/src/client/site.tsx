@@ -313,6 +313,7 @@ function Picture({
   readonly ctx: SiteCtx;
 }): ReactNode {
   const p = propsOf(node.b);
+  const caption = typeof p.caption === "string" ? p.caption.trim() : "";
   if (!src) {
     if (!pending) return <Only node={node} ctx={ctx} />;
     const ratio = p.w && p.h ? `${Number(p.w)} / ${Number(p.h)}` : undefined;
@@ -320,19 +321,19 @@ function Picture({
       <>
         <figure className="dr-img">
           <div className="dr-img-loading" style={ratio ? { aspectRatio: ratio } : undefined} aria-hidden="true" />
-          {p.caption ? <figcaption>{String(p.caption)}</figcaption> : null}
+          {caption ? <figcaption>{caption}</figcaption> : null}
         </figure>
         <Under node={node} ctx={ctx} />
       </>
     );
   }
   const size = p.w && p.h ? { width: Number(p.w), height: Number(p.h) } : {};
-  const pic = <img src={src} {...size} alt={String(p.caption ?? "")} loading="lazy" decoding="async" />;
+  const pic = <img src={src} {...size} alt={caption} loading="lazy" decoding="async" />;
   return (
     <>
       <figure className="dr-img">
         {p.orig && !ctx.lite ? <Original cid={String(p.orig)} pic={pic} ctx={ctx} /> : pic}
-        {p.caption ? <figcaption>{String(p.caption)}</figcaption> : null}
+        {caption ? <figcaption>{caption}</figcaption> : null}
       </figure>
       <Under node={node} ctx={ctx} />
     </>

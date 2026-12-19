@@ -1,4 +1,4 @@
-import { CAMERA_IMAGE_ACCEPT, formatMaterialClock, isDeckMaterial, isImageFileLike, newKey, recapCueHref } from "@pol/app-kit";
+import { CAMERA_IMAGE_ACCEPT, formatMaterialClock, isImageFileLike, newKey, recapCueHref } from "@pol/app-kit";
 import { type OpenedDeckSlides, openDeckSlides } from "@pol/ui-kit/deck-slides";
 import Placeholder from "@tiptap/extension-placeholder";
 import {
@@ -53,15 +53,21 @@ import {
   useRef,
   useState,
 } from "react";
+import { articleToThreadSegments, draftHasArticleContent } from "../article.ts";
 import {
   type ArticleBlock,
   type ArticleFigureWidth,
   articleParts,
+  hasSlidePages,
+  isImportableArticleMaterial,
   isVideoMime,
   type MaterialItem,
   type MediaAttachment,
   type MediaOrigin,
+  materialEvent,
+  type PostDeckChapter,
   type PostDraft,
+  resolvedMaterialWorkKind,
   type TapeQuote,
 } from "../model.ts";
 import {
@@ -74,7 +80,9 @@ import {
   tiptapDocToBlocks,
 } from "./article-doc.ts";
 import { cleanMaterialDisplayTitle, DRAG_MATERIAL_MIME, decodeDragPayload, mediaAttachmentFromItem } from "./article-reference.tsx";
+import { hydrateMaterialArticleBlocks } from "./deck-slides.ts";
 import type { PostTranslate } from "./loupe.tsx";
+import { formatCreatorSummary, importArticleMaterialLabel, importedArticleMaterialToast, shortDraftKindLabel } from "./page.tsx";
 
 export interface ArticleEditorHandle {
   readonly insertMediaAtCursor: (media: MediaAttachment, caption?: string, fromRef?: string) => void;
@@ -412,7 +420,7 @@ function blocksSignature(blocks: readonly ArticleBlock[] | undefined): string {
     .join("||");
 }
 
-type InlineArchiveTab = "photos" | "decks" | "audio" | "notes";
+type InlineArchiveTab = "photos" | "replays" | "recaps" | "articles" | "audio" | "text";
 
 interface BubbleToolbarState {
   readonly top: number;
@@ -455,6 +463,8 @@ interface SubstackArticleEditorProps {
     opts?: { readonly origin?: MediaOrigin; readonly fromRef?: string; readonly width?: number; readonly height?: number },
   ) => Promise<MediaAttachment>;
   readonly onLoadQuotes: (itemId: string) => Promise<readonly TapeQuote[]>;
+  readonly onToast?: (message: string) => void;
+  readonly onLoadDeckChapters?: (itemId: string, preferredLang?: string) => Promise<readonly PostDeckChapter[]>;
   readonly onReadMaterialFile?: (cid: string) => Promise<Uint8Array | undefined>;
   readonly onCopyImage: (media: MediaAttachment, blockId: string, url?: string) => void;
   readonly onCropFigure: (blockId: string, media: MediaAttachment, caption?: string) => void;
@@ -491,6 +501,8 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
     onAttachFile,
     onSaveMedia,
     onLoadQuotes,
+    onToast,
+    onLoadDeckChapters,
     onReadMaterialFile,
     onCopyImage,
     onCropFigure,
@@ -518,6 +530,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
   const [inlineSearch, setInlineSearch] = useState("");
   const [pairTargetPos, setPairTargetPos] = useState<number | null>(null);
   const [expandedDeckId, setExpandedDeckId] = useState("");
+  const [importingItemId, setImportingItemId] = useState("");
   const [inlineQuotesCache, setInlineQuotesCache] = useState<Readonly<Record<string, readonly TapeQuote[]>>>({});
   const [bubble, setBubble] = useState<BubbleToolbarState | null>(null);
   const [linkInputOpen, setLinkInputOpen] = useState(false);
@@ -888,13 +901,125 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
 
   const allMaterials = useMemo(() => [...archiveMaterials, ...privateMaterials], [archiveMaterials, privateMaterials]);
 
+  const handleInlineImportArticleMaterial = useCallback(
+    async (item: MaterialItem): Promise<void> => {
+      if (!isImportableArticleMaterial(item) || importingItemId) return;
+      setImportingItemId(item.id);
+      try {
+        const ts = now || Date.now();
+        const hydrated = await hydrateMaterialArticleBlocks({
+          item,
+          allMaterials,
+          now: ts,
+          ...(onLoadDeckChapters ? { loadDeckChapters: onLoadDeckChapters } : {}),
+          ...(onReadMaterialFile ? { readMaterialFile: onReadMaterialFile } : {}),
+          saveMedia: onSaveMedia,
+        });
+        const cur = draftRef.current;
+        const mergedFrom = [...new Set([...(cur.from ?? []), ...hydrated.fromRefs])];
+        const event = materialEvent(item);
+        const toastMsg = importedArticleMaterialToast(item, t);
+
+        if (!draftHasArticleContent(cur)) {
+          const nextBlocks = hydrated.blocks;
+          const sig = blocksSignature(nextBlocks);
+          lastEmittedSigRef.current = sig;
+          emittedSigsRef.current.add(sig);
+          editor?.commands.setContent(blocksToTiptapDoc(nextBlocks), { emitUpdate: false });
+          setInlineTrayOpen(false);
+          setPairTargetPos(null);
+          const nextDraft: PostDraft = {
+            ...cur,
+            ...(cur.creator?.length || cur.creditText ? {} : hydrated.credits),
+            workKind: hydrated.workKind,
+            format: "article",
+            title: hydrated.title,
+            lead: hydrated.lead,
+            blocks: nextBlocks,
+            segments: articleToThreadSegments({ ...hydrated, segments: [] }, ts + 50),
+            ...(event && !cur.event ? { event } : {}),
+            from: mergedFrom,
+          };
+          onChangeDraft(nextDraft, toastMsg);
+          onToast?.(toastMsg);
+          return;
+        }
+
+        const inlineBlocks: ArticleBlock[] = [];
+        if (hydrated.title && hydrated.title !== cur.title && hydrated.blocks[0]?.text !== hydrated.title) {
+          inlineBlocks.push({
+            id: newKey(ts + 1, "bh"),
+            kind: "heading",
+            level: 2,
+            text: hydrated.title,
+          });
+        }
+        for (const b of hydrated.blocks) {
+          inlineBlocks.push(b.cover ? { ...b, cover: false } : b);
+        }
+
+        if (editor) {
+          const docNodes = blocksToTiptapDoc(inlineBlocks).content ?? [];
+          const targetPos = lastCursorPosRef.current;
+          if (targetPos !== null && targetPos >= 0 && targetPos <= editor.state.doc.content.size) {
+            editor.chain().focus(targetPos).insertContent(docNodes).run();
+          } else {
+            editor.chain().focus("end").insertContent(docNodes).run();
+          }
+          setInlineTrayOpen(false);
+          setPairTargetPos(null);
+          const nextBlocks = tiptapDocToBlocks(editor.getJSON(), ts, [...(cur.blocks ?? []), ...inlineBlocks]);
+          const sig = blocksSignature(nextBlocks);
+          lastEmittedSigRef.current = sig;
+          emittedSigsRef.current.add(sig);
+          onChangeDraft(
+            {
+              ...cur,
+              blocks: nextBlocks,
+              from: mergedFrom,
+            },
+            toastMsg,
+          );
+          onToast?.(toastMsg);
+          return;
+        }
+
+        setInlineTrayOpen(false);
+        setPairTargetPos(null);
+        const combinedBlocks = [...(cur.blocks ?? []), ...inlineBlocks];
+        onChangeDraft(
+          {
+            ...cur,
+            blocks: combinedBlocks,
+            from: mergedFrom,
+          },
+          toastMsg,
+        );
+        onToast?.(toastMsg);
+      } catch (err) {
+        onToast?.(err instanceof Error ? err.message : String(err));
+      } finally {
+        setImportingItemId("");
+      }
+    },
+    [allMaterials, editor, importingItemId, now, onChangeDraft, onLoadDeckChapters, onReadMaterialFile, onSaveMedia, onToast, t],
+  );
+
   const inlineFiltered = useMemo(() => {
     const q = inlineSearch.trim().toLowerCase();
     return allMaterials.filter((m) => {
-      if (inlineTab === "photos" && (isDeckMaterial(m) || (m.kind !== "image" && m.kind !== "video"))) return false;
-      if (inlineTab === "decks" && !isDeckMaterial(m)) return false;
+      const wk = resolvedMaterialWorkKind(m);
+      if (
+        inlineTab === "photos" &&
+        (isImportableArticleMaterial(m) || hasSlidePages(m) || wk === "replay" || (m.kind !== "image" && m.kind !== "video"))
+      ) {
+        return false;
+      }
+      if (inlineTab === "replays" && wk !== "replay") return false;
+      if (inlineTab === "recaps" && wk !== "recap") return false;
+      if (inlineTab === "articles" && wk !== "article") return false;
       if (inlineTab === "audio" && m.kind !== "audio") return false;
-      if (inlineTab === "notes" && (isDeckMaterial(m) || (m.kind !== "text" && m.kind !== "link" && m.kind !== "file"))) return false;
+      if (inlineTab === "text" && wk !== "text" && wk !== "transcript" && wk !== "link" && wk !== "file") return false;
       if (!q) return true;
       return (
         m.title.toLowerCase().includes(q) ||
@@ -1010,7 +1135,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
           {onSwitchToThread ? (
             <div className="ps-mode-group" role="tablist">
               <button type="button" role="tab" aria-selected={false} className="ps-mode-pill" onClick={onSwitchToThread}>
-                {t("Thread")}
+                {shortDraftKindLabel(draft, t)}
               </button>
               <button type="button" role="tab" aria-selected={true} className="ps-mode-pill on">
                 {t("Article")}
@@ -1429,9 +1554,11 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
                     ? ([["photos", t("Photos")]] as const)
                     : ([
                         ["photos", t("Photos")],
-                        ["decks", t("Decks")],
+                        ["replays", t("Replays")],
+                        ["recaps", t("Recaps")],
+                        ["articles", t("Articles")],
                         ["audio", t("Audio")],
-                        ["notes", t("Notes")],
+                        ["text", t("Text")],
                       ] as const)
                   ).map(([tabId, label]) => (
                     <button
@@ -1475,7 +1602,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
                       />
                     ))}
                   </div>
-                ) : inlineTab === "decks" ? (
+                ) : inlineTab === "replays" ? (
                   <div className="ps-inline-list">
                     {inlineFiltered.slice(0, 8).map((item) => (
                       <InlineDeckPickerRow
@@ -1531,6 +1658,48 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
                               </div>
                             );
                           })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : inlineTab === "recaps" || inlineTab === "articles" ? (
+                  <div className="ps-inline-list">
+                    {inlineFiltered.slice(0, 8).map((item) => {
+                      const displayTitle = cleanMaterialDisplayTitle(item);
+                      const creditLine = formatCreatorSummary(item, t);
+                      const body = (item.excerpt || item.fullText || "").trim();
+                      const isImporting = importingItemId === item.id;
+                      return (
+                        <div key={item.id} className="ps-inline-quote-row">
+                          <div style={{ minWidth: 0 }}>
+                            <strong style={{ display: "block", fontSize: 13 }}>{displayTitle}</strong>
+                            {creditLine ? (
+                              <span style={{ display: "block", fontSize: 12, color: "var(--ps-ink-2)" }}>{creditLine}</span>
+                            ) : null}
+                            {body && body !== displayTitle ? (
+                              <span style={{ fontSize: 12.5, color: "var(--ps-ink-2)" }}>{body.slice(0, 120)}</span>
+                            ) : null}
+                          </div>
+                          <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              className="ps-mat-btn"
+                              onClick={() => {
+                                setInlineTrayOpen(false);
+                                onOpenSourceInSidebar(item);
+                              }}
+                            >
+                              {t("Open")}
+                            </button>
+                            <button
+                              type="button"
+                              className="ps-mat-btn accent"
+                              disabled={importingItemId !== ""}
+                              onClick={() => void handleInlineImportArticleMaterial(item)}
+                            >
+                              {isImporting ? t("Importing…") : importArticleMaterialLabel(item, t)}
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
@@ -1623,17 +1792,17 @@ function InlineDeckPickerRow(props: {
   const { item, expanded, t, useFile, onReadMaterialFile, onSaveMedia, onToggle, onOpenSideBySide, onInsertSlide } = props;
   const [opened, setOpened] = useState<OpenedDeckSlides | undefined>(undefined);
   const [busyPage, setBusyPage] = useState(0);
-  const coverCid = item.posterCid ?? item.cid ?? "";
-  const coverMime = item.posterMime ?? item.mime ?? "image/jpeg";
+  const coverCid = item.posterCid ?? item.cid ?? item.article?.cover?.cid ?? "";
+  const coverMime = item.posterMime ?? item.mime ?? item.article?.cover?.type ?? "image/jpeg";
   void useFile(coverCid, coverMime);
-  const totalPages = Math.max(1, opened?.count ?? item.deck?.pages ?? 1);
+  const totalPages = Math.max(1, opened?.count ?? item.deck?.pages ?? item.article?.pages ?? 1);
   const title = cleanMaterialDisplayTitle(item);
 
   useEffect(() => {
     if (!expanded) return;
     let cancelled = false;
     let active: OpenedDeckSlides | undefined;
-    const firstFile = item.deck?.files?.[0];
+    const firstFile = item.deck?.files?.[0] ?? item.article?.slides;
     if (firstFile && onReadMaterialFile) {
       void onReadMaterialFile(firstFile.cid)
         .then(async (bytes) => {
@@ -1648,7 +1817,7 @@ function InlineDeckPickerRow(props: {
       cancelled = true;
       active?.close();
     };
-  }, [expanded, item.deck?.files, onReadMaterialFile]);
+  }, [expanded, item.article?.slides, item.deck?.files, onReadMaterialFile]);
 
   const pickSlide = async (page: number): Promise<void> => {
     setBusyPage(page);

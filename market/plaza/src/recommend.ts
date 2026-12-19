@@ -38,12 +38,14 @@ const FEATURE_MS = 30 * 24 * HOUR_MS;
 const EVENT_MS = 14 * 24 * HOUR_MS;
 const LOOKAHEAD = 64;
 const OPENING = 40;
-const BONUS = { article: 16, video: 8, photo: 0 };
+const BONUS = { recap: 16, article: 16, video: 8, photo: 0 };
+
+const isReadingKind = (kind: PlazaWork["kind"] | undefined): boolean => kind === "recap" || kind === "article";
 
 function opening(works: readonly PlazaWork[], newest: number, boosted: (work: PlazaWork) => boolean) {
   const first = new Set(works.slice(0, LOOKAHEAD));
   const events = new Set<string>();
-  const formats = { article: 32, video: 32, photo: 1 };
+  const formats = { recap: 32, article: 32, video: 32, photo: 1 };
   let stars = 0;
   for (const work of works) {
     const age = newest - work.at;
@@ -111,16 +113,17 @@ function choose(pool: ReadonlySet<Entry>, recent: readonly Entry[], placed: numb
   const authors = counts(context.flatMap(({ creators }) => creators));
   const covers = new Set(recent.map(({ work }) => work.cover?.cid));
   const kinds = counts(recent.slice(0, 6).map(({ work }) => work.kind));
-  const pause = last?.kind === "article" || recent.slice(0, 4).filter(({ work }) => work.kind === "article").length >= 2;
-  const target = placed === 2 && !kinds.has("article") ? "article" : placed === 4 && !kinds.has("video") ? "video" : undefined;
+  const pause = isReadingKind(last?.kind) || recent.slice(0, 4).filter(({ work }) => isReadingKind(work.kind)).length >= 2;
+  const hasReading = kinds.has("recap") || kinds.has("article");
+  const target = placed === 2 && !hasReading ? "reading" : placed === 4 && !kinds.has("video") ? "video" : undefined;
   let best: Entry | undefined;
   let high = -Infinity;
   let tier = -1;
   for (const item of pool) {
     const { work, creators } = item;
     const repeat = work.cover && covers.has(work.cover.cid);
-    const targetMatch = target === work.kind && item.age <= FEATURE_MS;
-    const priority = repeat ? 0 : targetMatch ? 3 : pause && work.kind === "article" ? 1 : 2;
+    const targetMatch = (target === "reading" ? isReadingKind(work.kind) : target === work.kind) && item.age <= FEATURE_MS;
+    const priority = repeat ? 0 : targetMatch ? 3 : pause && isReadingKind(work.kind) ? 1 : 2;
     if (priority < tier) continue;
     let repeated = 0;
     for (const did of creators) repeated = Math.max(repeated, authors.get(did) ?? 0);

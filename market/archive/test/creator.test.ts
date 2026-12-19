@@ -140,12 +140,13 @@ test("manuscripts have distinct source paths, credits and permissions per langua
   device.seed(DESK, { type: "arc/connect", key: "place", to: CITY, at: NOW - 80, body: { chan: `${DESK}~notes`, to: ref } });
   await device.settle();
   const block = () => world().blocks.get(id);
+  const recapBlock = () => world().blocks.get(idOf(`deck:${ref}`));
   const publicDeck = async () => (await materials()).find((m) => m.ref === ref);
   expect(block()?.creator).toEqual(slides);
   expect((await model.commands.saveArticle.run({ id, lang: "", markdown, creator: writer })).ok).toBe(true);
   expect((await model.commands.saveArticle.run({ id, lang: "en", markdown, creator: translator, creditText: "Edited." })).ok).toBe(true);
-  expect(block()?.articleCredits?.get("")?.creator).toEqual(writer);
-  expect(block()?.articleCredits?.get("en")?.creator).toEqual(translator);
+  expect(recapBlock()?.articleCredits?.get("")?.creator).toEqual(writer);
+  expect(recapBlock()?.articleCredits?.get("en")?.creator).toEqual(translator);
   const deck = await publicDeck();
   expect(deck?.origin).toEqual({ by: DESK, key: "deck", type: "arc/deck", blockRef: ref });
   expect(deck?.sourceEvent).toBeUndefined();
@@ -163,13 +164,13 @@ test("manuscripts have distinct source paths, credits and permissions per langua
   expect(shown.ok && shown.data.block?.from).toEqual([ref, sourceRef]);
   expect((await materials()).find((m) => m.title === "Recap")?.from).toEqual([ref, sourceRef]);
   const matched = await model.commands.list.run({ articleCreator: WRITER });
-  expect(matched.ok && matched.data.blocks.map((b) => b.ref)).toEqual([ref]);
+  expect(matched.ok && matched.data.blocks.map((b) => b.ref)).toEqual([`deck:${ref}`]);
   const uncredited = await model.commands.list.run({ creator: WRITER });
   expect(uncredited.ok && uncredited.data.blocks).toEqual([]);
   device.as(WRITER);
   await device.settle();
   expect(block()?.may.flip).toBe(false);
-  expect(block()?.may.creditArticle).toEqual([]);
+  expect(recapBlock()?.may.creditArticle).toEqual([]);
   expect((await model.commands.setCredits.run({ id, articleLanguage: "", clear: true })).ok).toBe(false);
   device.seed(WRITER, {
     type: "arc/sharer",
@@ -179,20 +180,20 @@ test("manuscripts have distinct source paths, credits and permissions per langua
     body: { credits: {} },
   });
   await device.settle();
-  expect(block()?.articleCredits?.get("")?.creator).toEqual(writer);
+  expect(recapBlock()?.articleCredits?.get("")?.creator).toEqual(writer);
   expect((await publicDeck())?.deck?.articles.find((a) => a.lang === "")?.creator).toEqual(writer);
   device.as(COORD, ["coordinator"]);
   device.tick(5);
   expect((await model.commands.setCredits.run({ id, articleLanguage: "fr", clear: true })).ok).toBe(false);
   expect((await model.commands.setCredits.run({ id, articleLanguage: "en", clear: true })).ok).toBe(true);
-  expect(block()?.articleCredits?.get("en")?.creator).toBeUndefined();
-  expect(block()?.articleCredits?.get("")?.creator).toEqual(writer);
+  expect(recapBlock()?.articleCredits?.get("en")?.creator).toBeUndefined();
+  expect(recapBlock()?.articleCredits?.get("")?.creator).toEqual(writer);
   expect((await publicDeck())?.deck?.articles.find((a) => a.lang === "en")?.creditText).toBeUndefined();
   expect(block()?.creator).toEqual(slides);
   device.as(DESK);
   device.tick(5);
   expect((await model.commands.saveArticle.run({ id, lang: "en", markdown, creator: writer })).ok).toBe(true);
-  expect(block()?.articleCredits?.get("en")?.creator).toEqual(writer);
+  expect(recapBlock()?.articleCredits?.get("en")?.creator).toEqual(writer);
   expect((await publicDeck())?.deck?.articles.find((a) => a.lang === "en")?.creator).toEqual(writer);
   device.dispose();
 });

@@ -4,6 +4,7 @@ import {
   ArchiveCredits,
   archiveCreatorKey,
   archiveCreditsOf,
+  articleWorkGroupKey,
   type CreatorCredits,
   cell,
   cleanManuscript,
@@ -15,6 +16,7 @@ import {
   extractCameraPhotoJpeg,
   FileMaterials,
   fillTranscriptGaps,
+  inferPresentationSlides,
   isArchiveText,
   isCameraPhotoFileLike,
   type LivePackFile,
@@ -58,11 +60,13 @@ import { archiveCommands } from "./commands.ts";
 import { type Composition, type CompositionResult, composeChanged, composeConflict, composeInvalid, composition } from "./composition.ts";
 import { recordingEditions } from "./editions.ts";
 import { type ArchiveFiles, filesOf, type KeptFile } from "./files.ts";
+import { draftFlips, evenFlips } from "./flip-align.ts";
 import {
   type CityNow,
   canAdd,
   canAddCreator,
   canCreditArticle,
+  canEditArticle,
   canFlip,
   canShare,
   cleanFlipSet,
@@ -70,6 +74,7 @@ import {
   fold,
   homes,
   idOf,
+  isBlockOwner,
   linkTitle,
   markable,
   mayAuto,
@@ -77,6 +82,7 @@ import {
   mayOrder,
   mayRename,
   mayTalk,
+  pairedArticleBlockOf,
   type Records,
   type TapeMemo,
   visible,
@@ -351,7 +357,12 @@ function archiveFrom(w: World, me: string, here: Archive["here"], services: { re
     });
   const blocks = new Map<string, Block>();
   for (const b of w.blocks.values()) {
-    const inCity = b.reel !== undefined || homes(w, b).length > 0 || b.in.some((k) => !k.auto && w.chans.get(k.chan)?.city !== "");
+    const inCity =
+      b.reel !== undefined ||
+      homes(w, b).length > 0 ||
+      b.in.some((k) => !k.auto && w.chans.get(k.chan)?.city !== "") ||
+      ((b.kind === "recap" || b.kind === "article") &&
+        (b.by === w.city.did || w.city.residents.includes(b.by) || w.city.coordinators.includes(b.by)));
     const may = {
       see: visible(w, b, me),
       talk: mayTalk(w, b, me),
@@ -1151,6 +1162,11 @@ export function archiveOf(
       async () => {
         sttRuns.delete(takeId);
         setStt(takeId, undefined);
+        for (const b of currentWorld().blocks.values()) {
+          if (b.kind === "deck" && b.take === takeId && (!b.flip || b.flip.src === "auto")) {
+            void alignReplayFlips(b.id, true).catch(() => undefined);
+          }
+        }
         const first = completed[0];
         if (first?.editionCity === cityDid && !stopped && services.policy(cityDid).on) {
           const source = transcriptStamp(myTake(takeId).body);
@@ -1451,19 +1467,52 @@ export function archiveOf(
       articleWrites.delete(target);
     }
   };
+  const matchesArticleTarget = (a: ArchiveSlice["arts"][number], target: string, here: (raw: string) => string): boolean =>
+    (a.body.deck !== undefined && here(a.body.deck) === target) || articleWorkGroupKey(a, here) === target || `${a.by}~${a.key}` === target;
+
   const persistArticle = async (blockId: string, lang: string, kept: LinkedArticle, file: KeptFile, credits?: CreatorCredits) => {
     const w = currentWorld();
     const b = blockOf(blockId);
-    if (b.kind !== "deck") throw new Error(NO.gone);
-    if (!canFlip(w, b, me()) && (b.articleCredits?.has(lang) || !w.city.residents.includes(me()))) throw new Error(NO.mark);
+    if (b.kind !== "deck" && b.kind !== "recap" && b.kind !== "article") throw new Error(NO.gone);
+    const artHolder = pairedArticleBlockOf(w.blocks, b);
+    if (!canEditArticle(w, b, me()) && (artHolder?.articleCredits?.has(lang) || !w.city.residents.includes(me()))) throw new Error(NO.mark);
     articles.set(file.cid, { lang, ...kept });
-    const key = `${idOf(b.ref).slice(0, 32)}-${lang || "orig"}`;
-    const previous = b.articleCredits?.get(lang);
+    const deckRef = b.kind === "deck" ? b.ref : b.deckRef;
+    const previous = artHolder?.articleCredits?.get(lang);
+    const workName = b.ref.startsWith("work:") ? b.ref.slice(5) : undefined;
+    const standalone = Boolean(workName) || !deckRef;
+    const key =
+      deckRef && !workName
+        ? `${idOf(deckRef).slice(0, 32)}-${lang || "orig"}`
+        : previous && previous.by === me()
+          ? previous.key
+          : `${b.id.slice(0, 32)}:${lang || "orig"}`;
+    const eventChan = b.event ? w.chans.get(b.event) : undefined;
+    const slideFile = standalone && b.files?.[0] ? b.files[0] : undefined;
+    const data = slice.getSnapshot();
+    const existingCover =
+      standalone && b.pic
+        ? data.arts.find((a) => matchesArticleTarget(a, b.ref, data.v02.here) && a.body.cover?.cid === b.pic)?.body.cover
+        : undefined;
+    const existingFrom = standalone
+      ? data.arts.find((a) => matchesArticleTarget(a, b.ref, data.v02.here) && a.body.from?.length)?.body.from
+      : undefined;
     await Articles.put(ctx.store, {
       key,
       to: to(),
       body: clean({
-        deck: b.ref,
+        deck: deckRef,
+        kind: b.kind === "article" ? ("article" as const) : standalone && b.kind === "recap" ? ("recap" as const) : undefined,
+        work: workName,
+        title: standalone ? (kept.title ?? b.title) : undefined,
+        about: standalone && b.body ? b.body : undefined,
+        event: standalone && eventChan?.kind === "event" ? eventChan.ref : undefined,
+        from: existingFrom,
+        slides: slideFile
+          ? { cid: slideFile.file, type: slideFile.type, size: slideFile.size, ...(slideFile.name ? { name: slideFile.name } : {}) }
+          : undefined,
+        pages: standalone && b.pages !== undefined ? b.pages : undefined,
+        cover: existingCover,
         lang,
         ...archiveCreditsOf(credits ?? (previous?.by === me() && previous.key === key ? previous : undefined)),
         file: file.cid,
@@ -1478,13 +1527,14 @@ export function archiveOf(
     withArticleWrite(blockId, asked, async () => {
       const w = currentWorld();
       const b = blockOf(blockId);
-      if (b.kind !== "deck") throw new Error(NO.gone);
+      if (b.kind !== "deck" && b.kind !== "recap" && b.kind !== "article") throw new Error(NO.gone);
+      const artHolder = pairedArticleBlockOf(w.blocks, b);
       const lang = asked === "" ? "" : translationLang(asked);
-      const may = canFlip(w, b, me()) || (!b.articleCredits?.has(lang) && w.city.residents.includes(me()));
+      const may = canEditArticle(w, b, me()) || (!artHolder?.articleCredits?.has(lang) && w.city.residents.includes(me()));
       if (!may) throw new Error(NO.mark);
       const manuscript = cleanManuscript(article, b.pages ?? 0);
       if (!manuscript) throw new Error(NO.made);
-      const supplement = b.articles?.get(lang)?.supplement;
+      const supplement = artHolder?.articles?.get(lang)?.supplement;
       const kept: LinkedArticle =
         supplement && supplement.source === w.tapes.get(b.take)?.source ? { ...manuscript, supplement } : manuscript;
       const file = await files.keep(articleBytes(lang, kept), TAPE_FILE_TYPE);
@@ -1527,18 +1577,26 @@ export function archiveOf(
     await localReady(slice);
     const data = slice.getSnapshot();
     const ids = new Set(takeIds);
-    const decks = new Set<string>();
+    const articleTargets = new Set<string>();
     if (takeIds) {
       const blocks = archive.getSnapshot().blocks;
       for (const id of takeIds) {
         const block = blocks.get(id);
-        if (block?.kind !== "deck" || !block.may.see) continue;
-        decks.add(block.ref);
+        if (!block?.may.see || (block.kind !== "deck" && block.kind !== "recap" && block.kind !== "article")) continue;
+        articleTargets.add(block.ref);
+        if (block.deckRef) articleTargets.add(block.deckRef);
+        if (block.kind === "deck") {
+          articleTargets.add(`deck:${block.ref}`);
+          const paired = block.pairedRecapId ? blocks.get(block.pairedRecapId) : undefined;
+          if (paired) articleTargets.add(paired.ref);
+        }
         if (block.take) ids.add(block.take);
       }
     }
     const wanted = takeIds ? data.takes.filter((t) => ids.has(`${t.by}~${t.key}`)) : data.takes;
-    const manuscripts = takeIds ? data.arts.filter((a) => decks.has(data.v02.here(a.body.deck))) : data.arts;
+    const manuscripts = takeIds
+      ? data.arts.filter((a) => [...articleTargets].some((target) => matchesArticleTarget(a, target, data.v02.here)))
+      : data.arts;
     const [tape, article] = await Promise.all([
       wanted.length > 0 ? readTapeFiles(wanted, data.trs) : Promise.resolve(false),
       readArticleFiles(manuscripts),
@@ -1580,14 +1638,83 @@ export function archiveOf(
     }
   };
 
+  const alignReplayFlips = async (blockId: string, upgradeAuto = false): Promise<void> => {
+    if (stopped || cityDid !== to() || ctx.city.now().closed !== undefined) return;
+    let w = currentWorld();
+    let b = w.blocks.get(blockId);
+    if (!b || b.kind !== "deck" || !canFlip(w, b, me())) return;
+    if (b.flip && !(upgradeAuto && b.flip.src === "auto")) return;
+    if (!b.take) return;
+    let tp = w.tapes.get(b.take);
+    if (tp?.text && !tp.segs.length) {
+      await loadTapes([b.take]);
+      w = currentWorld();
+      b = w.blocks.get(blockId);
+      tp = b?.take ? w.tapes.get(b.take) : undefined;
+    }
+    if (!b || !tp || (b.flip && !(upgradeAuto && b.flip.src === "auto"))) return;
+    if (!tp.segs.length && sttRuns.has(tp.id)) return;
+    const slideFile = b.files?.[0];
+    const slideBytes = slideFile?.file ? await files.read(slideFile.file).catch(() => undefined) : undefined;
+    const inferred = slideBytes ? inferPresentationSlides(slideBytes, slideFile) : undefined;
+    const pages = b.pages || inferred?.pages || 0;
+    if (pages < 1) return;
+    if (tp.segs.length > 0) {
+      const texts =
+        inferred && inferred.texts.length === pages ? inferred.texts : Array.from({ length: pages }, (_, i) => inferred?.texts[i] ?? "");
+      const hasSlideText = texts.some((entry) => entry.trim() !== "");
+      const matched = hasSlideText ? draftFlips(texts, tp.segs, tp) : null;
+      const lastSeg = tp.segs.at(-1);
+      const totalEnd = Math.max(tp.dur, matched?.end ?? 0, (lastSeg?.t ?? 0) + Math.max(1000, lastSeg?.d ?? 0));
+      const flipSet = (matched ? cleanFlipSet(matched.flips, pages, totalEnd, "auto") : undefined) ?? evenFlips(pages, totalEnd);
+      if (!flipSet) return;
+      const cleaned = cleanFlipSet(flipSet.flips, pages, flipSet.end, "auto");
+      if (!cleaned) return;
+      await Flips.put(ctx.store, {
+        key: b.ref,
+        to: to(),
+        body: { flips: [...cleaned.flips], end: cleaned.end, src: "auto" },
+      });
+      await load(false);
+    } else if (tp.dur > 0 && !b.flip) {
+      const fallback = evenFlips(pages, tp.dur);
+      if (!fallback) return;
+      const cleaned = cleanFlipSet(fallback.flips, pages, fallback.end, "auto");
+      if (!cleaned) return;
+      await Flips.put(ctx.store, {
+        key: b.ref,
+        to: to(),
+        body: { flips: [...cleaned.flips], end: cleaned.end, src: "auto" },
+      });
+      await load(false);
+    }
+  };
+
   let composing = Promise.resolve();
   const composeArticle = (input: Composition): Promise<CompositionResult> => {
     const author = me();
     const run = async (): Promise<CompositionResult> => {
+      let inferredPages = input.inferredPages;
+      if (!inferredPages) {
+        const slideBlock = currentWorld().blocks.get(input.slides);
+        const slideFile = slideBlock?.files?.[0];
+        if (slideBlock && !slideBlock.pages && slideFile?.file) {
+          const bytes = await files.read(slideFile.file).catch(() => undefined);
+          inferredPages = bytes ? inferPresentationSlides(bytes, slideFile)?.pages : undefined;
+        }
+      }
+      const resolvedInput = inferredPages ? { ...input, inferredPages } : input;
       const inspect = () => {
-        if (stopped || author !== me() || !author || cityDid !== to() || ctx.city.now().closed !== undefined || !fileOk(input.channel))
+        if (
+          stopped ||
+          author !== me() ||
+          !author ||
+          cityDid !== to() ||
+          ctx.city.now().closed !== undefined ||
+          !fileOk(resolvedInput.channel)
+        )
           throw new Error(NO.add);
-        const plan = composition(currentWorld(), slice.getSnapshot(), input, ctx.city.source.getSnapshot(), author);
+        const plan = composition(currentWorld(), slice.getSnapshot(), resolvedInput, ctx.city.source.getSnapshot(), author);
         if (!publicTake(plan.tape.id)) throw new Error(NO.add);
         return plan;
       };
@@ -1625,7 +1752,8 @@ export function archiveOf(
         sections: article?.sections.length ?? 0,
       };
       if (article && arts.length) {
-        if (arts.length !== 1 || !initial.existing || !initial.existing.articleCredits?.has(lang)) throw new Error(composeConflict);
+        const existingArt = initial.existing ? pairedArticleBlockOf(currentWorld().blocks, initial.existing) : undefined;
+        if (arts.length !== 1 || !initial.existing || !existingArt?.articleCredits?.has(lang)) throw new Error(composeConflict);
         await readArticleFiles(arts);
         const prior = arts[0];
         const current = inspect();
@@ -1650,7 +1778,8 @@ export function archiveOf(
         check();
         await persistArticle(id, lang, article, file);
         const final = inspect();
-        const saved = final.existing?.articles?.get(lang);
+        const finalArt = final.existing ? pairedArticleBlockOf(currentWorld().blocks, final.existing) : undefined;
+        const saved = finalArt?.articles?.get(lang);
         if (
           !saved ||
           !same(cleanManuscript(saved), input.article) ||
@@ -1680,14 +1809,17 @@ export function archiveOf(
       let loaded = false;
       if ("deck" in target) {
         const matching = data.arts.filter(
-          (a) => data.v02.here(a.body.deck) === target.deck && translationLang(a.body.lang) === target.lang,
+          (a) =>
+            matchesArticleTarget(a, target.deck, data.v02.here) &&
+            (target.lang === "" ? a.body.lang === "" : translationLang(a.body.lang) === target.lang),
         );
         loaded = await readArticleFiles(matching);
       } else if ("take" in target) {
         const matching = data.takes.filter((t) => `${t.by}~${t.key}` === target.take);
         loaded = await readTapeFiles(matching, data.trs, readBytes, target.lang);
         if (target.articleRef) {
-          const related = data.arts.filter((a) => data.v02.here(a.body.deck) === target.articleRef);
+          const articleTarget = target.articleRef;
+          const related = data.arts.filter((a) => matchesArticleTarget(a, articleTarget, data.v02.here));
           loaded = (await readArticleFiles(related)) || loaded;
         }
       } else {
@@ -1947,7 +2079,7 @@ export function archiveOf(
       if (deck.bytes.byteLength > MAX_FILE_BYTES) throw new Error("This file is over the 50 MB limit.");
       const now = ctx.clock.now();
       const event = c.kind === "event" ? c.ref : undefined;
-      const title = (deck.title || deck.name.replace(/\.[^.]+$/, "")).trim().slice(0, 120) || "图文稿";
+      const title = (deck.title || deck.name.replace(/\.[^.]+$/, "")).trim().slice(0, 120) || "Replay";
       const keptDoc = await files.keep(deck.bytes, deck.type);
       const cover = await keepPicture(deck.picture).catch(() => undefined);
       let takeRef = deck.take?.trim() ?? "";
@@ -2065,14 +2197,17 @@ export function archiveOf(
       await load();
     },
 
+    alignReplayFlips,
+
     async setCredits(id, credits, lang) {
       const w = currentWorld();
       const b = blockOf(id);
       if (!visible(w, b, me()) || b.kind === "post") throw new Error(NO.mark);
-      const article = lang !== undefined ? b.articleCredits?.get(lang) : undefined;
+      const artHolder = (lang !== undefined ? pairedArticleBlockOf(w.blocks, b) : undefined) ?? b;
+      const article = lang !== undefined ? artHolder.articleCredits?.get(lang) : undefined;
       if (lang !== undefined && !article) throw new Error(NO.gone);
       const allowed = article
-        ? canCreditArticle(w, b, me(), article.by)
+        ? canCreditArticle(w, artHolder, me(), article.by)
         : canShare(w, b, me()) || (credits.creator?.length && canAddCreator(w, b, me()));
       if (!allowed) throw new Error(NO.mark);
       await ArchiveCredits.put(ctx.store, {
@@ -2220,11 +2355,13 @@ export function archiveOf(
         await load();
         return;
       }
-      if (b.by !== me() && !((key === "title" || (key === "cover" && !b.private)) && mayRename(world, b, me()))) throw new Error(NO.edit);
+      const ownsBlock = isBlockOwner(world, b, me());
+      if (!ownsBlock && !((key === "title" || (key === "cover" && !b.private)) && mayRename(world, b, me()))) throw new Error(NO.edit);
       if (key === "cover") {
-        if (b.kind !== "video" && b.kind !== "file" && b.kind !== "deck" && b.kind !== "link") throw new Error(NO.edit);
+        if (b.kind !== "video" && b.kind !== "file" && b.kind !== "deck" && b.kind !== "recap" && b.kind !== "article" && b.kind !== "link")
+          throw new Error(NO.edit);
         if (value === null) {
-          if (b.by !== me()) throw new Error(NO.edit);
+          if (!ownsBlock) throw new Error(NO.edit);
           if (b.kind === "video" || b.kind === "file") {
             const [mine] = (await FileMaterials.list(ctx.store, { to: to(), by: me() })).filter((x) => `${x.by}~${x.key}` === b.ref);
             if (mine) {
@@ -2237,9 +2374,18 @@ export function archiveOf(
               const { cover: _cover, ...rest } = mine.body;
               await Decks.put(ctx.store, { key: mine.key, to: to(), body: clean(rest) });
             }
+          } else if (b.kind === "recap" || b.kind === "article") {
+            const here = slice.getSnapshot().v02.here;
+            const mine = (await Articles.list(ctx.store, { to: to(), by: me() })).filter(
+              (x) => matchesArticleTarget(x, b.ref, here) && x.body.cover !== undefined,
+            );
+            for (const art of mine) {
+              const { cover: _cover, ...rest } = art.body;
+              await Articles.put(ctx.store, { key: art.key, to: to(), body: clean(rest) });
+            }
           }
           await writeEdit(b.ref, (was) => {
-            if (b.kind !== "link" && !was.pic) return undefined;
+            if (b.kind !== "link" && b.kind !== "recap" && b.kind !== "article" && !was.pic) return undefined;
             const { pic: _pic, ...rest } = was;
             return clean({ ...rest, bare: true });
           });
@@ -2369,7 +2515,7 @@ export function archiveOf(
     async mark(id, what: ArcMarkTo) {
       const b = blockOf(id);
       if (!markable(world, b, me(), what)) throw new Error(NO.mark);
-      if (what === "drop" && b.by === me()) {
+      if (what === "drop" && isBlockOwner(world, b, me())) {
         const [item] = (await Materials.list(ctx.store, { to: to(), by: me() })).filter((x) => `${x.by}~${x.key}` === b.ref);
         if (item) await Materials.remove(ctx.store, { key: item.key, to: to() });
         else {
@@ -2378,6 +2524,13 @@ export function archiveOf(
           else {
             const [deck] = (await Decks.list(ctx.store, { to: to(), by: me() })).filter((x) => `${x.by}~${x.key}` === b.ref);
             if (deck) await Decks.remove(ctx.store, { key: deck.key, to: to() });
+            else if (b.kind === "recap" || b.kind === "article") {
+              const here = slice.getSnapshot().v02.here;
+              const arts = (await Articles.list(ctx.store, { to: to(), by: me() })).filter(
+                (x) => articleWorkGroupKey(x, here) === b.ref || `${x.by}~${x.key}` === b.ref,
+              );
+              for (const art of arts) await Articles.remove(ctx.store, { key: art.key, to: to() });
+            }
           }
         }
       }

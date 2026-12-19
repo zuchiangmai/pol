@@ -243,8 +243,10 @@ function recapDraft(source: RecapSource, article: RecapArticleItem, seed: PostDr
   const blocks = article.blocks.map((b, i): ArticleBlock => {
     const p =
       b.kind === "image"
-        ? (source.pictures.find((item) => item.cid === b.cid && (b.slide === undefined || item.slide === b.slide)) ??
-          source.pictures.find((item) => item.cid === b.cid))
+        ? ((b.cid
+            ? (source.pictures.find((item) => item.cid === b.cid && (b.slide === undefined || item.slide === b.slide)) ??
+              source.pictures.find((item) => item.cid === b.cid))
+            : undefined) ?? (b.slide !== undefined ? source.pictures.find((item) => item.slide === b.slide) : undefined))
         : undefined;
     const promoted = b.kind === "image" && !p && b.cid ? article.blobs?.find((item) => item.cid === b.cid) : undefined;
     const promotedAlt = b.caption || promoted?.alt;
@@ -259,10 +261,10 @@ function recapDraft(source: RecapSource, article: RecapArticleItem, seed: PostDr
             ...(slideRef ? { fromRef: slideRef } : {}),
             ...(promotedAlt ? { alt: promotedAlt } : {}),
           }
-        : b.kind === "image" && b.cid && b.mime
+        : b.kind === "image" && b.cid
           ? {
               cid: b.cid,
-              mime: b.mime,
+              mime: b.mime ?? "image/jpeg",
               ...(b.size !== undefined ? { size: b.size } : {}),
               origin: "archive" as const,
               ...(slideRef ? { fromRef: slideRef } : {}),

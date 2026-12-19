@@ -112,6 +112,7 @@ function makeSnapshot(): PostSnapshot {
         ref: "did:zu:bob~p2",
         source: "archive",
         kind: "image",
+        workKind: "photo",
         title: "Garden Lantern",
         excerpt: "Warm evening photo",
         cid: "bafkreilantern02",

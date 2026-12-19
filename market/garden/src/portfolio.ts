@@ -4,6 +4,7 @@ import {
   type CreatorEntry,
   type CreatorReading,
   type CreatorSource,
+  classifyCreatorRole,
   cleanManuscript,
   EVENT_SPAN_MS,
   fromUtf8,
@@ -60,29 +61,19 @@ export interface Portfolio {
 
 type Content =
   | { readonly kind: "article"; readonly article: Manuscript; readonly attribution?: ArticleAttribution }
-  | { readonly kind: "document"; readonly key: string; readonly mime: string; readonly read: () => Promise<Uint8Array | undefined> };
+  | { readonly kind: "document"; readonly key: string; readonly mime: string; readonly read: () => Promise<Uint8Array | undefined> }
+  | { readonly kind: "image"; readonly mime: string; readonly bytes: Uint8Array };
 
 export interface PortfolioAccess {
-  readonly read: (ref: string, page?: number) => Promise<Content | undefined>;
+  readonly read: (ref: string, page?: number, photo?: string) => Promise<Content | undefined>;
   readonly attend: (ref: string) => string | undefined;
 }
 export type WatchPortfolio = (owner: string, update: (data: Portfolio, access: PortfolioAccess) => void) => () => void;
 
-const EDITOR_ROLE =
-  /(?:整理|编辑|編輯|编校|編校|笔录|筆錄|记录|記錄|校对|校對|汇编|彙編|改编|改編|摘编|统稿|editor|editing|edited\s+by|compiler|compiled|adapter|adapted|scribe|transcript|note[\s-]*taker|recap)/iu;
-const SPEAKER_ROLE =
-  /(?:主讲|主講|讲者|講者|演讲|演講|分享|嘉宾|嘉賓|口述|对谈|對談|speaker|presenter|lecturer|panelist|keynote|talk\s+by)/iu;
-const AUTHOR_ROLE =
-  /^(?:作者|撰文|撰写|撰稿|执笔|執筆|著者|原著|写作|寫作|原创|原創|文|author|authors|writer|writing|written\s+by|by|text\s+by)$/iu;
 const ROLE_ORDER: Record<CreditRole, number> = { speaker: 0, author: 1, editor: 2, other: 3 };
 
 function classifyRole(roleName: string | undefined): CreditRole {
-  const raw = roleName?.trim() ?? "";
-  if (!raw) return "author";
-  if (EDITOR_ROLE.test(raw)) return "editor";
-  if (SPEAKER_ROLE.test(raw)) return "speaker";
-  if (AUTHOR_ROLE.test(raw)) return "author";
-  return "other";
+  return classifyCreatorRole(roleName);
 }
 
 function cleanName(raw: string | undefined): string | undefined {
@@ -108,7 +99,14 @@ function active(source: EventSource) {
 }
 
 function version(source: ArticleSource) {
-  return JSON.stringify([source.article.cid, source.article.lang, source.article.size, source.pages, source.slides?.cid]);
+  return JSON.stringify([
+    source.article.cid,
+    source.article.lang,
+    source.article.size,
+    source.pages,
+    source.slides?.cid,
+    source.photos?.map((p) => `${p.key}:${p.cid}`),
+  ]);
 }
 
 function isAuthoredBy(entry: CreatorEntry, ownerId: string, index: CreatorCatalogue): boolean {
@@ -117,29 +115,38 @@ function isAuthoredBy(entry: CreatorEntry, ownerId: string, index: CreatorCatalo
   );
 }
 
-function isSpeakerCompilation(
+function isSpeakerRecap(
   entry: CreatorEntry,
   eventReading: CreatorReading | undefined,
   deckReading: CreatorReading | undefined,
   ownerId: string,
   index: CreatorCatalogue,
 ): boolean {
+  if (entry.workKind !== undefined && entry.workKind !== "recap") return false;
   const performers = new Set((eventReading?.performer ?? []).flatMap((p) => (p.did ? [index.subject(p.did)] : [])));
-  const articleHasOwner = entry.creator?.some((c) => c.did !== undefined && index.subject(c.did) === ownerId) === true;
-  if (articleHasOwner) return true;
-  const authoredByOtherPerformer =
+  const ownerSpokeOrAuthored =
+    entry.creator?.some((c) => {
+      if (!c.did || index.subject(c.did) !== ownerId) return false;
+      const role = classifyRole(c.roleName);
+      return role === "speaker" || role === "author";
+    }) === true;
+  if (ownerSpokeOrAuthored) return true;
+  const creditsOtherSpeaker =
     entry.creator?.some((c) => {
       if (!c.did) return false;
       const sub = index.subject(c.did);
-      return sub !== ownerId && performers.has(sub) && classifyRole(c.roleName) === "author";
+      if (sub === ownerId) return false;
+      const role = classifyRole(c.roleName);
+      return role === "speaker" || (performers.has(sub) && role === "author");
     }) === true;
-  if (authoredByOtherPerformer) return false;
+  if (creditsOtherSpeaker) return false;
   const deckCreators = new Set((deckReading?.creator ?? []).flatMap((c) => (c.did ? [index.subject(c.did)] : [])));
   if (deckCreators.has(ownerId)) return true;
   const deckCreditsOtherPerformer = [...deckCreators].some((d) => d !== ownerId && performers.has(d));
   if (deckCreditsOtherPerformer) return false;
   const solePerformer = (eventReading?.performer?.length ?? 0) === 1 && performers.size === 1 && performers.has(ownerId);
   const markedEditorial = !entry.creator?.length || entry.creator.some((c) => classifyRole(c.roleName) === "editor");
+  if (!deckReading) return performers.has(ownerId) && markedEditorial;
   return solePerformer && markedEditorial;
 }
 
@@ -287,31 +294,33 @@ function collectPortfolio(index: CreatorCatalogue, owner: string, nameOf?: (did:
 
   for (const entry of entries) {
     if (entry.kind !== "article" || entry.role !== "creator") continue;
+    if (entry.workKind === "recap") continue;
     if (!isAuthoredBy(entry, ownerId, index)) continue;
     const source = index.source(entry.id);
-    if (source?.kind !== "article") continue;
+    if (source?.kind !== "article" || source.workKind === "recap") continue;
     seenArticleIds.add(entry.id);
     const parent = entry.isBasedOn?.[0];
     const deckReading = parent ? index.read(parent) : undefined;
-    const parentEvent = deckReading?.event;
-    const matchedEvent = parentEvent ? events.get(parentEvent) : undefined;
     articles.push({
       entry,
       source,
-      eventId: matchedEvent?.id,
+      eventId: undefined,
       editorial: false,
-      attribution: buildAttribution(entry, matchedEvent?.reading, deckReading, ownerId, false, index, nameOf),
+      attribution: buildAttribution(entry, undefined, deckReading, ownerId, false, index, nameOf),
     });
   }
 
   for (const [eventId, ev] of events) {
     for (const entry of index.eventArticles(eventId)) {
       if (seenArticleIds.has(entry.id)) continue;
+      if (entry.workKind !== undefined && entry.workKind !== "recap") continue;
       const source = index.source(entry.id);
       if (source?.kind !== "article") continue;
+      if (source.workKind !== undefined && source.workKind !== "recap") continue;
       const parent = entry.isBasedOn?.[0];
-      const deckReading = parent ? index.read(parent) : undefined;
-      if (!isSpeakerCompilation(entry, ev.reading, deckReading, ownerId, index)) continue;
+      const possibleDeck = parent ? index.read(parent) : undefined;
+      const deckReading = possibleDeck?.id.includes("/arc/deck/") ? possibleDeck : undefined;
+      if (!isSpeakerRecap(entry, ev.reading, deckReading, ownerId, index)) continue;
       seenArticleIds.add(entry.id);
       articles.push({
         entry,
@@ -364,13 +373,69 @@ async function readFile(ctx: Files, cid: string, size: number, max: number) {
   return bytes?.length === size ? bytes : undefined;
 }
 
+const EMPTY_CAPTION_SENTINEL = "\u2063__pol_garden_empty_caption__\u2063";
+
+function isRecord(x: unknown): x is Record<string, unknown> {
+  return x !== null && typeof x === "object" && !Array.isArray(x);
+}
+
+function cleanPortfolioManuscript(raw: unknown, maxPages: number): Manuscript | undefined {
+  if (!isRecord(raw) || !Array.isArray(raw.sections)) return cleanManuscript(raw, maxPages);
+  let aliasSeq = 0;
+  const photoAliases = new Map<string, string>();
+  const sections = raw.sections.map((sec) => {
+    if (!isRecord(sec) || !Array.isArray(sec.paragraphs)) return sec;
+    const paragraphs = sec.paragraphs.map((p) => {
+      if (!isRecord(p) || p.kind !== "figure") return p;
+      const text = typeof p.text === "string" ? p.text.trim() : "";
+      const rawPhoto = typeof p.photo === "string" ? p.photo.trim() : "";
+      let nextPhoto = p.photo;
+      if (rawPhoto !== "" && rawPhoto.length <= 200 && !/^[a-f0-9]{64}$/.test(rawPhoto)) {
+        aliasSeq += 1;
+        const alias = `f00000000000000000000000000000000000000000000000${String(aliasSeq).padStart(16, "0")}`;
+        photoAliases.set(alias, rawPhoto);
+        nextPhoto = alias;
+      }
+      if (text === "" || nextPhoto !== p.photo) {
+        return {
+          ...p,
+          ...(text === "" ? { text: EMPTY_CAPTION_SENTINEL } : {}),
+          ...(nextPhoto !== p.photo ? { photo: nextPhoto } : {}),
+        };
+      }
+      return p;
+    });
+    return { ...sec, paragraphs };
+  });
+  const cleaned = cleanManuscript({ ...raw, sections }, maxPages);
+  if (!cleaned) return undefined;
+  return {
+    ...cleaned,
+    sections: cleaned.sections.map((sec) => ({
+      ...sec,
+      paragraphs: sec.paragraphs.map((p) => {
+        if (p.kind !== "figure") return p;
+        const restoredText = p.text === EMPTY_CAPTION_SENTINEL ? "" : p.text;
+        const restoredPhoto = p.photo ? (photoAliases.get(p.photo) ?? p.photo) : undefined;
+        if (restoredText === p.text && restoredPhoto === p.photo) return p;
+        const { marks: _marks, ...rest } = p;
+        return {
+          ...rest,
+          text: restoredText,
+          ...(restoredPhoto ? { photo: restoredPhoto } : {}),
+        };
+      }),
+    })),
+  };
+}
+
 async function readEdition(ctx: Files, { article, pages }: ArticleSource) {
   const bytes = await readFile(ctx, article.cid, article.size, 4 * 1024 * 1024);
   const raw = bytes && fromUtf8(bytes);
   if (!raw) return;
   const value: unknown = JSON.parse(raw);
   if (!value || typeof value !== "object" || !("lang" in value) || value.lang !== article.lang) return;
-  const text = cleanManuscript(value, pages);
+  const text = cleanPortfolioManuscript(value, pages);
   return text && isManuscript(text) ? text : undefined;
 }
 
@@ -393,27 +458,41 @@ export function publicReader(
       const now = ctx.clock.now();
       if (liveUntil(source) ? now <= liveUntil(source) : now < endOf(source)) return source.ref;
     },
-    async read(ref, page) {
+    async read(ref, page, photo) {
       const source = allowed.get(ref);
       if (source?.kind !== "article") return;
       const article = editions.get(version(source));
       if (!article) return;
-      if (page === undefined) {
+      if (page === undefined && photo === undefined) {
         const attribution = attributions.get(ref);
         return { kind: "article", article, ...(attribution ? { attribution } : {}) };
+      }
+      const current = () => {
+        const now = allowed.get(ref);
+        return now?.kind === "article" && version(now) === version(source);
+      };
+      if (photo !== undefined) {
+        if (
+          page !== undefined ||
+          !photo ||
+          !article.sections.some((s) => s.paragraphs.some((p) => p.kind === "figure" && p.photo === photo))
+        )
+          return;
+        const entry = source.photos?.find((item) => item.key === photo || item.cid === photo);
+        if (!entry) return;
+        const bytes = await readFile(ctx, entry.cid, entry.size, 32 * 1024 * 1024);
+        if (!bytes || !current()) return;
+        return { kind: "image", mime: entry.type, bytes };
       }
       const file = source.slides;
       if (
         !file ||
+        page === undefined ||
         !Number.isSafeInteger(page) ||
         page < 1 ||
         !article.sections.some((s) => s.paragraphs.some((p) => p.kind === "figure" && p.slide === page))
       )
         return;
-      const current = () => {
-        const now = allowed.get(ref);
-        return now?.kind === "article" && version(now) === version(source);
-      };
       return {
         kind: "document",
         key: file.cid,

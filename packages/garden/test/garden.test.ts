@@ -871,7 +871,7 @@ test("WebP cover images and public /events and /archive/e pages emit rich Twitte
   const eventBanner = webpVp8x(1280, 720);
   const bannerRef = blobCid(eventBanner);
   blobs.push(eventBanner);
-  await granted(["ev/event", "arc/deck"], async (s) => {
+  await granted(["ev/event", "arc/deck", "arc/article"], async (s) => {
     await s.write({
       type: "ev/event",
       key: "longevity-talk",
@@ -919,6 +919,70 @@ test("WebP cover images and public /events and /archive/e pages emit rich Twitte
         },
       },
     });
+    const recapManuscript = utf8(
+      JSON.stringify({
+        lang: "en",
+        title: "Combinatorial Gene Therapies in Practice",
+        lead: "How multi-target delivery vectors shorten translational cycles.",
+        sections: [{ slide: 0, t: 0, title: "Delivery", paragraphs: [{ t: 0, text: "Vector multiplexing summary." }] }],
+      }),
+    );
+    blobs.push(recapManuscript);
+    const recapFileCid = blobCid(recapManuscript);
+    await s.write({
+      type: "arc/article",
+      key: "longevity-recap:en",
+      to: city,
+      body: {
+        kind: "recap",
+        work: "longevity-recap",
+        title: "Fallback Record Title",
+        event: `${issuer.did}~longevity-talk`,
+        cover: {
+          cid: bannerRef.toString(),
+          type: "image/webp",
+          size: eventBanner.length,
+          w: 1280,
+          h: 720,
+          blob: { $type: "blob", ref: bannerRef, mime: "image/webp", size: eventBanner.length },
+        },
+        lang: "en",
+        file: recapFileCid.toString(),
+        size: recapManuscript.length,
+        blob: { $type: "blob", ref: recapFileCid, mime: "application/json", size: recapManuscript.length },
+      },
+    });
+    const essayManuscript = utf8(
+      JSON.stringify({
+        lang: "en",
+        title: "Civic Epistemology in Shared Cities",
+        lead: "Why plural local records outlast centralized feeds.",
+        sections: [{ slide: 0, t: 0, title: "Plural Records", paragraphs: [{ t: 0, text: "Signed local archives remain inspectable." }] }],
+      }),
+    );
+    blobs.push(essayManuscript);
+    const essayFileCid = blobCid(essayManuscript);
+    await s.write({
+      type: "arc/article",
+      key: "civic-epistemology",
+      to: city,
+      body: {
+        kind: "article",
+        title: "Civic Epistemology",
+        cover: {
+          cid: bannerRef.toString(),
+          type: "image/webp",
+          size: eventBanner.length,
+          w: 1280,
+          h: 720,
+          blob: { $type: "blob", ref: bannerRef, mime: "image/webp", size: eventBanner.length },
+        },
+        lang: "en",
+        file: essayFileCid.toString(),
+        size: essayManuscript.length,
+        blob: { $type: "blob", ref: essayFileCid, mime: "application/json", size: essayManuscript.length },
+      },
+    });
   });
 
   const opts = {
@@ -951,6 +1015,7 @@ test("WebP cover images and public /events and /archive/e pages emit rich Twitte
 
   const arcEventHtml = await page(`/archive/e/${evChanHash.slice(0, 10)}`);
   expect(arcEventHtml).toContain('property="og:title" content="Ivan Morgunov on Longevity Technologies"');
+  expect(arcEventHtml).toContain('property="og:description" content="How multi-target delivery vectors shorten translational cycles."');
   expect(arcEventHtml).toContain('name="twitter:card" content="summary_large_image"');
   const arcEvImg = /property="og:image" content="([^"]+)"/.exec(arcEventHtml)?.[1] ?? "";
   expect((await fetch(arcEvImg)).status).toBe(200);
@@ -960,6 +1025,24 @@ test("WebP cover images and public /events and /archive/e pages emit rich Twitte
   expect(arcBlockHtml).toContain('property="og:type" content="article"');
   expect(arcBlockHtml).toContain('property="og:title" content="17 Companies in 17 Months"');
   expect(arcBlockHtml).toContain('name="twitter:card" content="summary_large_image"');
+
+  const recapBlockHash = toHex(sha256(utf8("work:longevity-recap")));
+  const recapBlockHtml = await page(`/archive/b/${recapBlockHash.slice(0, 10)}`);
+  expect(recapBlockHtml).toContain('property="og:type" content="article"');
+  expect(recapBlockHtml).toContain('property="og:title" content="Combinatorial Gene Therapies in Practice"');
+  expect(recapBlockHtml).toContain('property="og:description" content="How multi-target delivery vectors shorten translational cycles."');
+
+  const plazaRecapHtml = await page(`/plaza/work/${encodeURIComponent("work:longevity-recap")}`);
+  expect(plazaRecapHtml).toContain('property="og:type" content="article"');
+  expect(plazaRecapHtml).toContain('property="og:title" content="Combinatorial Gene Therapies in Practice"');
+  expect(plazaRecapHtml).toContain('property="og:description" content="How multi-target delivery vectors shorten translational cycles."');
+  const plazaImg = /property="og:image" content="([^"]+)"/.exec(plazaRecapHtml)?.[1] ?? "";
+  expect((await fetch(plazaImg)).status).toBe(200);
+
+  const plazaEssayHtml = await page(`/plaza/work/${encodeURIComponent(`article:${issuer.did}~civic-epistemology`)}`);
+  expect(plazaEssayHtml).toContain('property="og:type" content="article"');
+  expect(plazaEssayHtml).toContain('property="og:title" content="Civic Epistemology in Shared Cities"');
+  expect(plazaEssayHtml).toContain('property="og:description" content="Why plural local records outlast centralized feeds."');
 
   const secretHtml = await page(`/events/${encodeURIComponent(`${issuer.did}~secret-talk`)}`);
   expect(secretHtml).not.toContain("Link-Only Secret Session");

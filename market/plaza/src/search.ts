@@ -1,5 +1,5 @@
 import type { Material as ArchiveItem, FileMaterial, Happening, Item, Take } from "@pol/app-kit";
-import type { ShowcaseEvent, ShowcasePhoto } from "./model.ts";
+import type { PlazaWork, ShowcaseEvent, ShowcasePhoto } from "./model.ts";
 import type { DeckMaterial } from "./units.ts";
 
 const LINE_MAX = 140;
@@ -39,6 +39,7 @@ export function buildEventSearchText(
   files: readonly Item<FileMaterial>[],
   decks: readonly Item<DeckMaterial>[],
   takes: readonly Take[],
+  recaps: readonly PlazaWork[] = [],
 ): string {
   const seen = new Set<string>();
   const lines: string[] = [];
@@ -72,6 +73,12 @@ export function buildEventSearchText(
   for (const d of decks) {
     if (d.body.event !== evRef) continue;
     push(d.body.title);
+  }
+
+  for (const r of recaps) {
+    if (r.eventId !== evRef) continue;
+    push(r.title);
+    for (const ed of r.editions ?? []) push(ed.title);
   }
 
   for (const f of files) {

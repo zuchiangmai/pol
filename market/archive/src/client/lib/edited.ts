@@ -55,15 +55,17 @@ const runsHtml = (p: ManuscriptPara): string =>
     .map((r) => (r.bold ? `<strong>${esc(r.text)}</strong>` : esc(r.text)))
     .join("");
 
-function blockHtml(p: ManuscriptPara, slides: ReadonlyMap<number, string>): string {
+function blockHtml(p: ManuscriptPara, slides: ReadonlyMap<number, string>, photos?: ReadonlyMap<string, string>): string {
   switch (p.kind) {
     case "sub":
       return `<h3>${runsHtml(p)}</h3>`;
     case "quote":
       return `<blockquote><p>${runsHtml(p)}</p>${p.cite ? `<cite>${esc(p.cite)}</cite>` : ""}</blockquote>`;
     case "figure": {
-      const pic = slides.get(p.slide ?? 0);
-      return pic ? `<figure><img src="${esc(pic)}" alt="${esc(p.text)}"><figcaption>${esc(p.text)}</figcaption></figure>` : "";
+      const pic = p.photo ? photos?.get(p.photo) : slides.get(p.slide ?? 0);
+      if (!pic) return "";
+      const cap = p.text.trim();
+      return `<figure><img src="${esc(pic)}" alt="${esc(cap)}">${cap ? `<figcaption>${esc(cap)}</figcaption>` : ""}</figure>`;
     }
     case "note":
       return `<p class="note">${runsHtml(p)}</p>`;
@@ -72,7 +74,13 @@ function blockHtml(p: ManuscriptPara, slides: ReadonlyMap<number, string>): stri
   }
 }
 
-export function articleHtml(fallbackTitle: string, lang: string, article: Manuscript, slides: ReadonlyMap<number, string>): string {
+export function articleHtml(
+  fallbackTitle: string,
+  lang: string,
+  article: Manuscript,
+  slides: ReadonlyMap<number, string>,
+  photos?: ReadonlyMap<string, string>,
+): string {
   const title = article.title ?? fallbackTitle;
   const body: string[] = [`<h1>${esc(title)}</h1>`];
   if (article.lead) body.push(`<p class="lead">${esc(article.lead)}</p>`);
@@ -80,7 +88,7 @@ export function articleHtml(fallbackTitle: string, lang: string, article: Manusc
     if (sec.title) body.push(`<h2>${esc(sec.title)}</h2>`);
     for (const group of manuscriptGroups(sec.paragraphs)) {
       const tag = group.kind === "points" ? "ul" : "ol";
-      if (group.kind === "one") body.push(...group.items.map((p) => blockHtml(p, slides)).filter((x) => x !== ""));
+      if (group.kind === "one") body.push(...group.items.map((p) => blockHtml(p, slides, photos)).filter((x) => x !== ""));
       else body.push(`<${tag}>${group.items.map((p) => `<li>${runsHtml(p)}</li>`).join("")}</${tag}>`);
     }
   }
@@ -88,4 +96,4 @@ export function articleHtml(fallbackTitle: string, lang: string, article: Manusc
   return `<!doctype html>\n<html${lang ? ` lang="${esc(lang)}"` : ""}><head>${head}</head><body>\n${body.join("\n")}\n</body></html>\n`;
 }
 
-export const articleFileName = (title: string): string => `${cleanDownloadStem(title, "transcript")}.html`;
+export const articleFileName = (title: string): string => `${cleanDownloadStem(title, "recap")}.html`;

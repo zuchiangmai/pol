@@ -1,11 +1,18 @@
 import { isManuscript } from "@pol/app-kit";
 import type { ArcBlock, Block } from "./model.ts";
+import { sha256 } from "./sha.ts";
 
 export function legacyCityPair(deck: ArcBlock, city: string | undefined): boolean {
-  if (!city || deck.kind !== "deck" || deck.articleCredits?.has("en") || deck.articles?.has("en")) return false;
+  if (
+    !city ||
+    (deck.kind !== "deck" && deck.kind !== "recap" && deck.kind !== "article") ||
+    deck.articleCredits?.has("en") ||
+    deck.articles?.has("en")
+  )
+    return false;
   const original = deck.articleCredits?.get("");
   const chinese = deck.articleCredits?.get("zh-Hans");
-  const key = deck.id.slice(0, 32);
+  const key = (deck.deckRef ? sha256(deck.deckRef) : deck.id).slice(0, 32);
   return original?.by === city && original.key === `${key}-orig` && chinese?.by === city && chinese.key === `${key}-zh-Hans`;
 }
 

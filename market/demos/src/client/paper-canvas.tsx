@@ -25,6 +25,7 @@ import {
   type DemosProps,
   type DemosTranslator,
   deliverableKindLabel,
+  isRecapDeliverable,
   outcomeErrorMessage,
 } from "./shared.ts";
 import {
@@ -259,15 +260,19 @@ export function PaperCanvasPane({
   const deck = slides ? source?.pictures.find((p) => p.slide)?.ref : undefined;
   const partial = slides && preview.kind === "post_article" && preview.blocks.filter((b) => b.kind === "image").length < slides;
   const rawBody = parseBodyJson(deliverable.body);
-  const isRecapArticle = Boolean(
-    pair && preview.kind === "post_article" && rawBody?.edition !== "manuscript" && rawBody?.verbatim !== true,
+  const isRecapArticle =
+    isRecapDeliverable(deliverable) ||
+    Boolean(
+      pair &&
+        preview.kind === "post_article" &&
+        rawBody?.workKind !== "article" &&
+        rawBody?.edition !== "manuscript" &&
+        rawBody?.verbatim !== true,
+    );
+  const hasRecording = Boolean(
+    source && source.from.length >= 1 && (source.audio || source.transcript || source.parts?.length || source.recordingParts?.length),
   );
-  const hasRecording = source && source.from.length >= 2 && (source.audio || source.transcript || source.parts?.length);
-  const canArchive =
-    canManageCity &&
-    !cityClosed &&
-    hasRecording &&
-    (source.pictures.some((p) => p.slide && p.slide > 0) || Boolean(source.presentationFile));
+  const canArchive = canManageCity && !cityClosed && hasRecording;
 
   return (
     <aside
@@ -283,7 +288,9 @@ export function PaperCanvasPane({
               ← {article ? null : t("Profile")}
             </button>
           ) : null}
-          {article ? null : <span className="dm-badge">{deliverableKindLabel(deliverable.kind, t)}</span>}
+          {article ? null : (
+            <span className="dm-badge">{isRecapDeliverable(deliverable) ? t("Recap") : deliverableKindLabel(deliverable.kind, t)}</span>
+          )}
           {latestReceipt ? (
             <>
               <span className="dm-badge" data-tone="ok">
@@ -310,7 +317,7 @@ export function PaperCanvasPane({
             ))}
           </nav>
         ) : article ? (
-          <span className="dm-paper-kind">{deliverableKindLabel(deliverable.kind, t)}</span>
+          <span className="dm-paper-kind">{isRecapArticle ? t("Recap") : t("Article")}</span>
         ) : null}
         <div className="dm-acts">
           <button type="button" className="dm-icon-pill" aria-label={t("Close")} onClick={onClose}>
@@ -382,7 +389,14 @@ export function PaperCanvasPane({
                     );
                   }
                   if (block.kind === "image" && block.blob) {
-                    const caption = slides && block.slide ? t("Slide {number}", { number: block.slide }) : block.caption;
+                    const isRoomPhoto =
+                      !block.slide && (isRecapArticle || Boolean(source?.pictures.some((p) => !p.slide && p.cid === block.blob?.cid)));
+                    const caption =
+                      slides && block.slide
+                        ? t("Slide {number}", { number: block.slide })
+                        : isRoomPhoto
+                          ? undefined
+                          : block.caption?.trim() || undefined;
                     return (
                       <figure key={block.id} className="dm-figure dm-slide-figure">
                         <ArticleImage
@@ -549,10 +563,22 @@ export function PaperCanvasPane({
                           {t("Copy Markdown")}
                         </button>
                       </PopoverClose>
+                      {!cityClosed && canManageCity ? (
+                        <PopoverClose asChild>
+                          <button
+                            type="button"
+                            className="dm-dock-menu-item"
+                            disabled={busy}
+                            onClick={() => void handleAdopt("archive_item")}
+                          >
+                            {t("Add to Archive")}
+                          </button>
+                        </PopoverClose>
+                      ) : null}
                       {!cityClosed ? (
                         <PopoverClose asChild>
                           <button type="button" className="dm-dock-menu-item" disabled={busy} onClick={() => void handleAdopt("post_note")}>
-                            {t("Publish Note")}
+                            {t("Publish Post")}
                           </button>
                         </PopoverClose>
                       ) : null}
@@ -573,7 +599,7 @@ export function PaperCanvasPane({
                 </Button>
               ) : null}
 
-              {canArchive && archiveRecap && isRecapArticle && preview.kind === "post_article" ? (
+              {canArchive && source && archiveRecap && isRecapArticle && preview.kind === "post_article" ? (
                 <ArchiveRecap
                   key={`${source.id}:${deliverable.id}`}
                   job={job}
@@ -584,6 +610,10 @@ export function PaperCanvasPane({
                   go={go}
                   t={t}
                 />
+              ) : isRecapArticle && !pair && canManageCity && !cityClosed && !latestReceipt && preview.kind === "post_article" ? (
+                <Button type="button" variant="ghost" disabled={busy} onClick={() => void handleAdopt("archive_item")}>
+                  {t("Add to Archive")}
+                </Button>
               ) : null}
 
               {pair ? (

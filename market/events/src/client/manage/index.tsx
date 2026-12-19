@@ -49,7 +49,7 @@ const TABS = (t: T, canRun: boolean, over: boolean): TabDef[] => [
   [
     "overview",
     over
-      ? t("Recap", { $ctx: "Post-event manage page tab: this event's numbers and next steps" })
+      ? t("Wrap-Up", { $ctx: "Post-event manage page tab: this event's numbers and next steps" })
       : t("Overview", { $ctx: "Manage page tab: this event's key tasks and numbers" }),
     over ? ChartColumn : LayoutDashboard,
     Overview,

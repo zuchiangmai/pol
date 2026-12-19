@@ -399,6 +399,7 @@ test("PostPage renders Archive video filter, video duration & poster in draft an
         ref: "bob~v1",
         source: "archive",
         kind: "video",
+        workKind: "video",
         title: "篝火晚会短视频",
         excerpt: "30 秒高光",
         cid: "bafy-vid-2",
@@ -479,7 +480,9 @@ test("PostPage renders Archive video filter, video duration & poster in draft an
   expect(container.textContent).toContain("Bluesky");
   expect(container.textContent).toContain("暂不支持原生短视频直发");
 
-  const videoChip = [...container.querySelectorAll<HTMLButtonElement>(".ps-cat-pill")].find((b) => b.textContent === "视频");
+  const videoChip = [...container.querySelectorAll<HTMLButtonElement>(".ps-cat-pill")].find(
+    (b) => b.textContent === "视频" || b.textContent === "Videos",
+  );
   expect(videoChip).toBeDefined();
   await act(async () => videoChip?.click());
   expect(container.textContent).toContain("篝火晚会短视频");

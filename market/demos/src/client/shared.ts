@@ -1,22 +1,32 @@
 import { draftSchedule, presentationFile, presentationLabel, recapArticles, recapDelay, recapSource } from "@pol/app-kit";
 import type { BoundCommands, FactoryProps, Source } from "@pol/ui";
 import type { CalendarEntry } from "../event-calendar.ts";
-import type {
-  AdoptTarget,
-  AgentDeliverableKind,
-  DemosAttachment,
-  DemosBot,
-  DemosModel,
-  DemosRoutineItem,
-  DemosSnapshot,
-  DemosTaskDetail,
+import {
+  type AdoptTarget,
+  type AgentDeliverableKind,
+  type DemosAttachment,
+  type DemosBot,
+  type DemosDeliverable,
+  type DemosModel,
+  type DemosRoutineItem,
+  type DemosSnapshot,
+  type DemosTaskDetail,
+  isRecapPostArticle,
 } from "../model.ts";
 import { parseEventJson } from "../turns.ts";
 import type { onDraftReview } from "./review-events.ts";
 import type { demosUiStore } from "./store.ts";
 
 export type MaterialSources = "empty" | "other" | "slides" | "recording" | "pair" | "article";
-export type EventMaterials = ReadonlyMap<string, { readonly sources: MaterialSources; readonly canUpload: boolean }>;
+export type EventMaterials = ReadonlyMap<
+  string,
+  {
+    readonly sources: MaterialSources;
+    readonly canUpload: boolean;
+    readonly hasReplay?: boolean;
+    readonly canPairReplay?: boolean;
+  }
+>;
 
 type Commands = BoundCommands<DemosModel["commands"]>;
 
@@ -121,7 +131,6 @@ export function pluginTitleOf(app: string, summaryTitle: string | undefined, she
   if (app === "garden") return t("Garden");
   if (app === "live") return t("Live");
   if (app === "local") return t("Nearby");
-  if (app === "notes") return t("Notes");
   if (app === "plaza") return t("Plaza");
   if (app === "poap") return t("POAP");
   if (app === "podcast") return t("Podcast");
@@ -166,10 +175,20 @@ export function deliverableKindLabel(kind: AgentDeliverableKind, t: DemosTransla
   return t("Report");
 }
 
-export function recapSourceFor(task: DemosTaskDetail | undefined) {
-  if (task?.state !== "done") return;
-  const trigger = task.events.findLast((event) => event.kind === "routine");
-  return trigger && recapSource(trigger.data);
+export function recapSourceFor(task: DemosTaskDetail | undefined, deliverable?: Pick<DemosDeliverable, "kind" | "body">) {
+  if (task?.state === "done") {
+    const trigger = task.events.findLast((event) => event.kind === "routine");
+    const routineSource = trigger && recapSource(trigger.data);
+    if (routineSource) return routineSource;
+  }
+  if (deliverable?.kind === "post_article" && parseEventJson(deliverable.body)?.workKind !== "article") {
+    return recapSource(deliverable.body);
+  }
+  return;
+}
+
+export function isRecapDeliverable(deliverable: Pick<DemosDeliverable, "kind" | "body">, task?: DemosTaskDetail | undefined): boolean {
+  return isRecapPostArticle(deliverable, Boolean(recapPath(task)));
 }
 
 export function recapPath(task: DemosTaskDetail | undefined) {

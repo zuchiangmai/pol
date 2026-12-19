@@ -10,7 +10,8 @@ export const inject = {
 } as const;
 
 export const grants: Grants = {
-  keys: { types: ["post/note", "arc/item", "notice/post"] },
+  keys: { types: ["post/note", "arc/item", "arc/article", "arc/file", "notice/post"] },
+  files: { write: ["application/json", "image/*"] },
   data: {
     read: [
       "demos/bots",

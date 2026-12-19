@@ -1,4 +1,4 @@
-import { cell, compileManuscript, derive, recapBlockId } from "@pol/app-kit";
+import { cell, derive, recapBlockId } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import { projectChat, selectedDraft } from "../src/chat.ts";
@@ -41,7 +41,7 @@ const item = (edition: string, blocks: readonly object[]) => ({
   body: JSON.stringify({ edition, lead: "An experiment.", blocks }),
 });
 const story = item("story", [
-  { kind: "image", cid: "photo", cover: true, caption: "A stage" },
+  { kind: "image", cid: "photo", cover: true },
   { kind: "heading", text: "Measuring time", timeLabel: "0:24", slide: 2 },
   { kind: "paragraph", text: "Light and darkness." },
   { kind: "image", cid: "slide", caption: "A real chart", slide: 3 },
@@ -65,9 +65,11 @@ const remote = {
     { seq: 2, at: now - 1, kind: "done", data: JSON.stringify({ verified: true }) },
   ],
 };
-const code = "c".repeat(10);
+const expectedWork = `recap-${recapBlockId(`${event}\0${audio}`).slice(0, 32)}`;
+const expectedId = recapBlockId(`work:${expectedWork}`);
+const code = expectedId.slice(0, 10);
 const archived = {
-  id: code.padEnd(64, "a"),
+  id: expectedId,
   code,
   channelId: recapBlockId(event),
   created: true,
@@ -77,13 +79,20 @@ const archived = {
   sections: 1,
   href: `/archive/b/${code}?article=en`,
 };
-async function setup(plugins?: string[], initial = remote) {
+
+async function readStoredArticleJson(device: ReturnType<typeof start>, cid: string) {
+  const bytes = await device.ctx.files.read(cid);
+  if (!bytes) throw new Error(`Missing stored article JSON: ${cid}`);
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+async function setup(plugins?: string[], initial = remote, who = me) {
   const calls: { app: string; command: string; args: Readonly<Record<string, unknown>>; confirmed: boolean; cached: boolean }[] = [];
   let current: typeof remote | undefined = initial;
   const device = start(demos, {
     city,
-    me,
-    residents: [me],
+    me: who,
+    residents: [who],
     roles: ["coordinator"],
     now,
     services: {
@@ -109,12 +118,12 @@ async function setup(plugins?: string[], initial = remote) {
       },
     },
   });
-  device.seed(city, { type: "city/role", key: "office", to: city, at: now - 100, body: { who: me, kind: "coordinator", ok: true } });
+  device.seed(city, { type: "city/role", key: "office", to: city, at: now - 100, body: { who, kind: "coordinator", ok: true } });
   await device.settle();
   const ops = device.model<DemosModel>("demos").commands;
   await ops.saveBot.run({ id: "content", name: "Studio", plugins: plugins ?? ["archive"] });
   const view = await ops.open.run({ job: request.job });
-  expect(view.ok && view.data.deliverables.length).toBe(2);
+  expect(view.ok && view.data.deliverables.length).toBe(initial.deliverables.length);
   return {
     ops,
     device,
@@ -124,32 +133,30 @@ async function setup(plugins?: string[], initial = remote) {
     },
   };
 }
-test("archiveRecap signs only the verified article with original event, sources, photo, times, pages and actual media versions", async () => {
+
+test("archiveRecap writes a standalone Recap arc/article without calling archive.composeArticle", async () => {
   const { ops, calls, device } = await setup();
   expect(ops.archiveRecap.confirm).toBe(true);
   expect(await ops.archiveRecap.run(request)).toEqual({ ok: true, data: archived });
-  expect(calls).toHaveLength(1);
-  expect(calls[0]).toMatchObject({
-    app: "archive",
-    command: "composeArticle",
-    confirmed: true,
-    args: {
-      channel: event,
-      recording: audio,
-      slides,
-      lang: "en",
-      cover: photo,
-      expect: {
-        slides: "deck-cid",
-        transcript: "caption-cid",
-        pages: 5,
-        parts: source.recordingParts,
-        photos: [{ id: recapBlockId(photo), cid: "photo" }],
-      },
-    },
+  expect(calls).toHaveLength(0);
+  const records = device.records("arc/article");
+  expect(records).toHaveLength(1);
+  const savedRecord = records[0];
+  expect(savedRecord?.header.key).toBe(`${expectedWork}:en`);
+  expect(savedRecord?.body).toMatchObject({
+    kind: "recap",
+    work: expectedWork,
+    title: story.title,
+    about: "An experiment.",
+    event,
+    from: [audio, slides, photo],
+    pages: 5,
+    lang: "en",
   });
-  const article = compileManuscript(String(calls[0]?.args.markdown));
-  expect(article).toMatchObject({
+  expect(savedRecord?.body?.deck).toBeUndefined();
+  const storedJson = await readStoredArticleJson(device, String(savedRecord?.body?.file));
+  expect(storedJson).toMatchObject({
+    lang: "en",
     title: story.title,
     lead: "An experiment.",
     sections: [
@@ -168,8 +175,9 @@ test("archiveRecap signs only the verified article with original event, sources,
   expect(device.records("arc/item")).toHaveLength(0);
   device.dispose();
 });
+
 test("a cached draft, withdrawn or unverified work, changed body, mismatched owner, extra draft or stale source cannot be published", async () => {
-  const { ops, device, change, calls } = await setup();
+  const { ops, device, change } = await setup();
   for (const invalid of [
     undefined,
     { ...remote, profile: "assistant" },
@@ -193,15 +201,16 @@ test("a cached draft, withdrawn or unverified work, changed body, mismatched own
   }
   change(remote);
   expect((await ops.archiveRecap.run({ ...request, deliverableId: "manuscript" })).ok).toBe(false);
-  expect(calls).toHaveLength(0);
+  expect(device.records("arc/article")).toHaveLength(0);
   expect((await ops.adopt.run({ job: request.job, deliverableId: "story", target: "archive_item" })).ok).toBe(false);
   expect(device.records("arc/item")).toHaveLength(0);
   device.dispose();
 });
-test("a Bot without Archive cannot send a validated pair to the command bus", async () => {
-  const { ops, calls, device } = await setup(["post"]);
+
+test("a Bot without Archive cannot publish a Recap to Archive", async () => {
+  const { ops, device } = await setup(["post"]);
   expect((await ops.archiveRecap.run(request)).ok).toBe(false);
-  expect(calls).toEqual([]);
+  expect(device.records("arc/article")).toEqual([]);
   device.dispose();
 });
 
@@ -217,19 +226,23 @@ test("a verified caption track keeps both sentences spoken in the same second an
         { kind: "paragraph", timeLabel: "0:02", text: "[0:02] 1 · Good morning.\n[0:02] 2 · Hello." },
       ],
     });
-    const { device, ops, calls } = await setup(undefined, { ...remote, deliverables: [{ ...manuscript, body }, story] });
+    const { device, ops } = await setup(undefined, { ...remote, deliverables: [{ ...manuscript, body }, story] });
     expect((await ops.archiveRecap.run(request)).ok).toBe(valid);
-    if (valid)
-      expect(calls[0]?.args.captions).toEqual([
+    if (valid) {
+      const rec = device.records("arc/article")[0];
+      const storedJson = await readStoredArticleJson(device, String(rec?.body?.file));
+      expect(storedJson.captions).toEqual([
         { t: 2010, d: 540, sp: "1", text: "Good morning." },
         { t: 2650, d: 320, sp: "2", text: "Hello." },
       ]);
-    else expect(calls).toHaveLength(0);
+    } else {
+      expect(device.records("arc/article")).toHaveLength(0);
+    }
     device.dispose();
   }
 });
 
-test("verified verbatim captions, including the later recording part, are passed on as timed lines", async () => {
+test("verified verbatim captions, including the later recording part, are stored as timed lines", async () => {
   const body = JSON.stringify({
     edition: "manuscript",
     verbatim: true,
@@ -243,9 +256,11 @@ test("verified verbatim captions, including the later recording part, are passed
       },
     ],
   });
-  const { ops, device, calls } = await setup(undefined, { ...remote, deliverables: [{ ...manuscript, body }, story] });
+  const { ops, device } = await setup(undefined, { ...remote, deliverables: [{ ...manuscript, body }, story] });
   expect((await ops.archiveRecap.run(request)).ok).toBe(true);
-  expect(calls[0]?.args.captions).toMatchObject([
+  const rec = device.records("arc/article")[0];
+  const storedJson = await readStoredArticleJson(device, String(rec?.body?.file));
+  expect(storedJson.captions).toMatchObject([
     { t: 2000, sp: "1", text: "Good morning." },
     { t: 34000, text: "Before the break." },
     { t: 63000, sp: "2", text: "One final question." },
@@ -257,7 +272,7 @@ test("the visible headline and summary, first paragraph anchors, images and both
   const blocks = [
     { kind: "heading", text: "Light" },
     { kind: "paragraph", timeLabel: "0:05", text: "First interval.", slide: 3 },
-    { kind: "image", timeLabel: "0:08", cid: "photo", caption: "A real photo" },
+    { kind: "image", timeLabel: "0:08", cid: "photo" },
     { kind: "heading", text: "Darkness" },
     { kind: "paragraph", timeLabel: "0:40", text: "Second interval.", slide: 3 },
     { kind: "image", timeLabel: "0:44", cid: "slide", caption: "Measured values", slide: 3 },
@@ -268,12 +283,13 @@ test("the visible headline and summary, first paragraph anchors, images and both
     summary: "Introduction users saw.",
     body: JSON.stringify({ edition: "story", title: "Approved title", blocks }),
   };
-  const { ops, device, calls } = await setup(undefined, { ...remote, deliverables: [manuscript, reviewed] });
-  expect((await ops.archiveRecap.run(request)).ok).toBe(true);
-  expect((await ops.archiveRecap.run(request)).ok).toBe(true);
-  expect(calls).toHaveLength(2);
-  expect(calls.every((call) => !call.cached)).toBe(true);
-  const parsed = compileManuscript(String(calls[0]?.args.markdown));
+  const { ops, device } = await setup(undefined, { ...remote, deliverables: [manuscript, reviewed] });
+  const first = await ops.archiveRecap.run(request);
+  expect(first.ok && first.data.created).toBe(true);
+  const second = await ops.archiveRecap.run(request);
+  expect(second.ok && second.data.created).toBe(false);
+  const rec = device.records("arc/article")[0];
+  const parsed = await readStoredArticleJson(device, String(rec?.body?.file));
   expect(parsed).toMatchObject({
     title: "Approved title",
     lead: reviewed.summary,
@@ -282,7 +298,6 @@ test("the visible headline and summary, first paragraph anchors, images and both
       { t: 40000, slide: 3, title: "Darkness", paragraphs: [{ text: "Second interval." }, { t: 44000, slide: 3 }] },
     ],
   });
-  expect(calls[0]?.args.expect).toMatchObject({ parts: source.recordingParts });
   device.dispose();
 });
 
@@ -290,12 +305,12 @@ test("unversioned old drafts remain available to read but cannot be silently app
   const { recordingParts: _, ...old } = source;
   const [firstEvent, secondEvent] = remote.events;
   if (!firstEvent || !secondEvent) throw new Error("Missing events");
-  const { device, ops, calls } = await setup(undefined, {
+  const { device, ops } = await setup(undefined, {
     ...remote,
     events: [{ ...firstEvent, data: JSON.stringify({ recap: old }) }, secondEvent],
   });
   expect((await ops.archiveRecap.run(request)).ok).toBe(false);
-  expect(calls).toHaveLength(0);
+  expect(device.records("arc/article")).toHaveLength(0);
   device.dispose();
 });
 
@@ -307,18 +322,150 @@ test("a source link is not a substitute for the whole body and a multiline intro
   ];
   for (const lead of ["", "First line.\n# Another title"]) {
     const revised = { ...story, summary: story.title, body: JSON.stringify({ edition: "story", blocks, lead }) };
-    const { ops, device, calls } = await setup(undefined, { ...remote, deliverables: [manuscript, revised] });
+    const { ops, device } = await setup(undefined, { ...remote, deliverables: [manuscript, revised] });
     const res = await ops.archiveRecap.run(request);
     expect(res.ok).toBe(Boolean(lead));
-    if (lead)
-      expect(compileManuscript(String(calls[0]?.args.markdown))).toMatchObject({
+    if (lead) {
+      const rec = device.records("arc/article")[0];
+      expect(await readStoredArticleJson(device, String(rec?.body?.file))).toMatchObject({
         title: story.title,
         lead: "First line. # Another title",
         sections: [{ t: 5000 }],
       });
-    else expect(calls).toHaveLength(0);
+    } else {
+      expect(device.records("arc/article")).toHaveLength(0);
+    }
     device.dispose();
   }
+});
+
+test("slide-less event Recaps save to standalone arc/article without deck, group bilingual editions by work, and link Replay deck when present", async () => {
+  const editorDid = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const speakerDid = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+  const slidelessSource = {
+    id: "cd".repeat(16),
+    event: `${speakerDid}~strong-within`,
+    from: [`${speakerDid}~audio-only`],
+    durationMs: 90_000,
+    slideCount: 0,
+    transcript: "caption-cid",
+    audio: "part-1",
+    recordingParts: [{ cid: "part-1", offset: 0 }],
+    parts: [{ cid: "part-1", mime: "audio/mp4", offset: 0 }],
+    reviewOnly: true,
+    pictures: [],
+  };
+  const enDraft = {
+    id: "recap-en",
+    kind: "post_article",
+    title: "Strength governs metabolic longevity",
+    summary: "Resistance training anchors metabolic reserve across aging cohorts.",
+    createdAt: now - 2,
+    body: JSON.stringify({
+      lang: "en",
+      lead: "Resistance training anchors metabolic reserve across aging cohorts.",
+      blocks: [
+        { kind: "heading", level: 2, text: "Muscle mass bounds insulin clearance", timeLabel: "0:12" },
+        { kind: "paragraph", text: "Skeletal muscle clears postprandial glucose load in adult cohorts." },
+        { kind: "quote", timeLabel: "0:38", text: "Grip strength tracks all-cause survival better than BMI alone." },
+      ],
+    }),
+  };
+  const zhDraft = {
+    id: "recap-zh",
+    kind: "post_article",
+    title: "肌力决定代谢储备下限",
+    summary: "抗阻训练在衰老队列中维持长期代谢储备。",
+    createdAt: now - 1,
+    body: JSON.stringify({
+      lang: "zh-Hans",
+      lead: "抗阻训练在衰老队列中维持长期代谢储备。",
+      blocks: [
+        { kind: "heading", level: 2, text: "骨骼肌容积决定餐后葡萄糖清除率", timeLabel: "0:12" },
+        { kind: "paragraph", text: "成人队列中骨骼肌承担餐后主要的葡萄糖摄取与清除。" },
+        { kind: "quote", timeLabel: "0:38", text: "握力对全因生存期的预测力高于单纯体重指数。" },
+      ],
+    }),
+  };
+  const slidelessRemote = {
+    ...remote,
+    owner: editorDid,
+    deliverables: [enDraft, zhDraft],
+    events: [
+      { seq: 1, at: now - 5, kind: "routine", data: JSON.stringify({ manual: true, recap: slidelessSource }) },
+      { seq: 2, at: now - 1, kind: "done", data: JSON.stringify({ verified: true }) },
+    ],
+  };
+  const { ops, device } = await setup(undefined, slidelessRemote, editorDid);
+  device.seed(speakerDid, {
+    type: "ev/event",
+    key: "strong-within",
+    to: city,
+    at: now - 500,
+    body: {
+      title: "Strong From Within",
+      start: now - 400,
+      end: now - 200,
+      place: "Main Hall",
+      about: "Resistance training mechanisms",
+      agenda: [{ at: now - 400, title: "Keynote", who: "Dr. Lin", by: speakerDid }],
+    },
+  });
+  await device.settle();
+
+  const savedEn = await ops.archiveRecap.run({ job: request.job, deliverableId: "recap-en", lang: "en" });
+  expect(savedEn.ok).toBe(true);
+  const savedZh = await ops.archiveRecap.run({ job: request.job, deliverableId: "recap-zh", lang: "zh-Hans" });
+  expect(savedZh.ok).toBe(true);
+
+  const slidelessRecords = device.records("arc/article");
+  expect(slidelessRecords).toHaveLength(2);
+  const enRec = slidelessRecords.find((r) => r.body?.lang === "en");
+  const zhRec = slidelessRecords.find((r) => r.body?.lang === "zh-Hans");
+  expect(enRec?.body?.work).toBeDefined();
+  expect(enRec?.body?.work).toBe(zhRec?.body?.work);
+  expect(enRec?.body?.kind).toBe("recap");
+  expect(enRec?.body?.deck).toBeUndefined();
+  expect(enRec?.body?.slides).toBeUndefined();
+  expect(enRec?.body?.pages).toBeUndefined();
+  expect(enRec?.body?.creator).toEqual([
+    { did: speakerDid, name: "Dr. Lin", roleName: "Speaker" },
+    { did: editorDid, roleName: "Editor" },
+  ]);
+  expect(JSON.stringify(enRec?.body?.creator)).not.toContain("Compiler");
+  device.dispose();
+
+  const pairedRemote = {
+    ...remote,
+    owner: editorDid,
+  };
+  const paired = await setup(undefined, pairedRemote, editorDid);
+  paired.device.seed(city, {
+    type: "arc/deck",
+    key: "slides",
+    to: city,
+    at: now - 300,
+    body: {
+      event,
+      take: audio,
+      title: "Clocks Replay",
+      pages: 5,
+      files: [{ cid: "deck-cid", type: "application/pdf", size: 2048, name: "clocks.pptx.pdf" }],
+    },
+  });
+  await paired.device.settle();
+  const savedPaired = await paired.ops.archiveRecap.run(request);
+  expect(savedPaired.ok).toBe(true);
+  const pairedRec = paired.device.records("arc/article")[0];
+  expect(pairedRec?.body).not.toHaveProperty("deck");
+  expect(pairedRec?.body).toMatchObject({
+    kind: "recap",
+    work: expectedWork,
+    pages: 5,
+    slides: { cid: "deck-cid", type: "application/pdf", size: 2048, name: "clocks.pptx.pdf" },
+    creator: [{ did: editorDid, roleName: "Editor" }],
+  });
+  paired.device.dispose();
 });
 
 test("a conversation opens its writing job in the background and only a confirmed personal Post import counts as saved", async () => {
@@ -429,6 +576,334 @@ test("a conversation opens its writing job in the background and only a confirme
     await device.settle();
     expect(calls).toHaveLength(5);
     expect(device.records("demos/receipt")).toHaveLength(0);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("foreground chat Recap preserves empty photo captions, slide figure helpers, Recap labels, Speaker + Editor credits, and separate Replay action prompts", async () => {
+  const { isRecapDeliverable, recapSourceFor } = await import("../src/client/shared.ts");
+  const { materialRequest } = await import("../src/client/event-message.tsx");
+  const { deliverableToMarkdown } = await import("../src/model.ts");
+
+  const t = ((k: string) => k) as import("../src/client/shared.ts").DemosTranslator;
+  expect(materialRequest("create", t)).toContain("draft an independent 7:2:1 Recap");
+  expect(materialRequest("create", t)).not.toContain("Pair slides and audio as a Replay");
+  expect(materialRequest("replay", t)).toContain("propose creating a Replay");
+
+  const png1x1 = Uint8Array.from(
+    Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC", "base64"),
+  );
+  const editorDid = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const speakerDid = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+  const fgJobId = "fg-chat-job";
+  let fgRemote = {
+    job: fgJobId,
+    bot: "content",
+    owner: editorDid,
+    role: "general" as const,
+    profile: "assistant" as const,
+    tainted: false,
+    state: "done" as const,
+    steps: 3,
+    tokens: 200,
+    deliverables: [] as import("@pol/zu").ValueMap[],
+    events: [
+      { seq: 1, at: now - 10, kind: "user", data: JSON.stringify({ text: "整理这场活动并配现场图" }) },
+      { seq: 2, at: now - 1, kind: "done", data: JSON.stringify({ ok: true }) },
+    ],
+  };
+
+  const device = start(demos, {
+    city,
+    me: editorDid,
+    residents: [editorDid, speakerDid],
+    roles: ["coordinator"],
+    now,
+    services: {
+      agent: async (call) => {
+        if (call === "get") return fgRemote;
+        if (call === "list") return { jobs: [] };
+        return {};
+      },
+    },
+    commandBus: {
+      async listApps() {
+        return [];
+      },
+      async describeApp() {
+        return undefined;
+      },
+      async invoke() {
+        return { ok: true as const, data: {} };
+      },
+    },
+  });
+
+  try {
+    device.seed(city, {
+      type: "ev/event",
+      key: "event",
+      to: city,
+      at: now - 500,
+      body: {
+        title: "Clocks Talk",
+        start: now - 400,
+        end: now - 200,
+        place: "Hall",
+        tz: "UTC",
+        about: "",
+        agenda: [{ at: now - 400, title: "Keynote", who: "Dr. Lin", by: speakerDid }],
+      },
+    });
+    const coverPhotoBlob = await device.ctx.files.put(
+      Uint8Array.from(
+        Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4z8DAwAAABQAB/6P8sQAAAABJRU5ErkJggg==", "base64"),
+      ),
+      "image/png",
+    );
+    const photoBlob = await device.ctx.files.put(png1x1, "image/png");
+    const slideFigBlob = await device.ctx.files.put(
+      Uint8Array.from(
+        Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAACCAIAAAD91JpzAAAADUlEQVR4nGNgYGD4DwAAggEA/8b6XwAAAABJRU5ErkJggg==", "base64"),
+      ),
+      "image/png",
+    );
+    const deckPdfBlob = { cid: "deck-pdf-cid", size: 2048 };
+    const coverRef = `${city}~cover-stage`;
+
+    device.seed(city, {
+      type: "arc/file",
+      key: "cover-stage",
+      to: city,
+      at: now - 355,
+      body: {
+        event,
+        kind: "image",
+        title: "Cover Photo",
+        w: 2,
+        h: 1,
+        file: { cid: coverPhotoBlob.cid, type: "image/png", size: coverPhotoBlob.size, name: "DSC000.png", blob: coverPhotoBlob.ref },
+      },
+    });
+
+    device.seed(city, {
+      type: "arc/file",
+      key: "stage",
+      to: city,
+      at: now - 350,
+      body: {
+        event,
+        kind: "image",
+        title: "Room Photo",
+        w: 1,
+        h: 1,
+        file: { cid: photoBlob.cid, type: "image/png", size: photoBlob.size, name: "DSC001.png", blob: photoBlob.ref },
+      },
+    });
+    device.seed(city, {
+      type: "arc/file",
+      key: "slides",
+      to: city,
+      at: now - 340,
+      body: {
+        event,
+        kind: "file",
+        title: "Clocks Slides",
+        file: { cid: deckPdfBlob.cid, type: "application/pdf", size: deckPdfBlob.size, name: "clocks.pptx.pdf" },
+      },
+    });
+
+    const fgSource = {
+      id: "cd".repeat(16),
+      event,
+      recording: audio,
+      from: [audio, slides, coverRef, photo],
+      durationMs: 90_000,
+      presentation: deckPdfBlob.cid,
+      presentationFile: { cid: deckPdfBlob.cid, mime: "application/pdf", size: deckPdfBlob.size, name: "clocks.pptx.pdf" },
+      slideCount: 7,
+      transcript: "caption-cid",
+      pictures: [
+        { ref: coverRef, cid: coverPhotoBlob.cid, mime: "image/png", size: coverPhotoBlob.size },
+        { ref: photo, cid: photoBlob.cid, mime: "image/png", size: photoBlob.size },
+      ],
+    };
+
+    const fgRecapDeliverable = {
+      id: "dlv_fg_recap",
+      kind: "post_article" as const,
+      title: "时钟漂移与相位锁定边界",
+      summary: "现场整理稿",
+      createdAt: now - 2,
+      blobs: [
+        { path: "inputs/visual-1.png", cid: coverPhotoBlob.cid, mime: "image/png", size: coverPhotoBlob.size, alt: "活动封面" },
+        { path: "inputs/visual-2.png", cid: photoBlob.cid, mime: "image/png", size: photoBlob.size, alt: "活动现场" },
+        { path: "work/deck/slide-004.png", cid: slideFigBlob.cid, mime: "image/png", size: slideFigBlob.size },
+      ],
+      body: JSON.stringify({
+        workKind: "recap",
+        eventRef: event,
+        lang: "zh-Hans",
+        slideCount: 7,
+        lead: "相位锁定取决于温漂补偿。",
+        recap: fgSource,
+        blocks: [
+          {
+            kind: "image",
+            cid: coverPhotoBlob.cid,
+            mime: "image/png",
+            size: coverPhotoBlob.size,
+            cover: true,
+            caption: "Should be stripped",
+          },
+          { kind: "heading", level: 2, text: "温漂补偿机制" },
+          { kind: "paragraph", text: "实验对比了两组晶振。" },
+          { kind: "image", cid: slideFigBlob.cid, mime: "image/png", size: slideFigBlob.size, slide: 4, caption: "图 4：温漂曲线" },
+          { kind: "image", cid: photoBlob.cid, mime: "image/png", size: photoBlob.size },
+        ],
+      }),
+    };
+
+    const fgEssayDeliverable = {
+      id: "dlv_fg_essay",
+      kind: "post_article" as const,
+      title: "时间计量的哲学随笔",
+      summary: "独立原创文章",
+      createdAt: now - 1,
+      blobs: [],
+      body: JSON.stringify({
+        workKind: "article",
+        lang: "zh-Hans",
+        lead: "一篇不绑定任何活动的原创文章。",
+        blocks: [{ kind: "paragraph", text: "独立随笔正文。" }],
+      }),
+    };
+
+    const rawTranscriptRecap = {
+      id: "dlv_raw_recap",
+      kind: "post_article" as const,
+      title: "无活动粘贴逐字稿整理",
+      summary: "纯逐字稿整理",
+      createdAt: now - 1,
+      blobs: [],
+      body: JSON.stringify({
+        workKind: "recap",
+        speakers: ["Dr. Lin"],
+        lang: "zh-Hans",
+        lead: "粘贴逐字稿的核心论点。",
+        blocks: [{ kind: "paragraph", text: "核心机制段落。" }],
+      }),
+    };
+
+    fgRemote = { ...fgRemote, deliverables: [fgRecapDeliverable, fgEssayDeliverable, rawTranscriptRecap] };
+    await device.settle();
+
+    const model = device.model<DemosModel>("demos");
+    await model.commands.saveBot.run({ id: "content", name: "Content", plugins: ["archive", "post"] });
+    const opened = await model.commands.open.run({ job: fgJobId });
+    expect(opened.ok).toBe(true);
+    const taskDetail =
+      model.sources.state.getSnapshot().libraryTasks.find((t) => t.job === fgJobId) ?? model.sources.state.getSnapshot().active;
+
+    expect(isRecapDeliverable(fgRecapDeliverable, taskDetail)).toBe(true);
+    expect(isRecapDeliverable(fgEssayDeliverable, taskDetail)).toBe(false);
+    expect(isRecapDeliverable(rawTranscriptRecap, taskDetail)).toBe(true);
+    expect(recapSourceFor(taskDetail, fgRecapDeliverable)?.slideCount).toBe(7);
+    expect(recapSourceFor(taskDetail, fgEssayDeliverable)).toBeUndefined();
+
+    const revMd = deliverableToMarkdown(fgRecapDeliverable, { frontmatter: true });
+    expect(revMd).toContain("workKind: recap");
+    expect(revMd).toContain(`eventRef: ${JSON.stringify(event)}`);
+    expect(deliverableToMarkdown(fgEssayDeliverable, { frontmatter: true })).not.toContain("workKind:");
+
+    const archivedFg = await model.commands.archiveRecap.run({
+      job: fgJobId,
+      deliverableId: fgRecapDeliverable.id,
+      lang: "zh-Hans",
+    });
+    expect(archivedFg.ok).toBe(true);
+
+    const artRecs = device.records("arc/article");
+    expect(artRecs).toHaveLength(1);
+    expect(artRecs[0]?.body).not.toHaveProperty("deck");
+    expect(artRecs[0]?.body).toMatchObject({
+      kind: "recap",
+      event,
+      pages: 7,
+      slides: { cid: deckPdfBlob.cid, type: "application/pdf", size: deckPdfBlob.size, name: "clocks.pptx.pdf" },
+      creator: [
+        { did: speakerDid, name: "Dr. Lin", roleName: "Speaker" },
+        { did: editorDid, roleName: "Editor" },
+      ],
+    });
+    const figFiles = device.records("arc/file").filter((r) => r.header.key.endsWith("-fig-4"));
+    expect(figFiles).toHaveLength(1);
+    expect(figFiles[0]?.body?.event).toBeUndefined();
+
+    const storedMs = await readStoredArticleJson(device, String(artRecs[0]?.body?.file));
+    const figParas = storedMs.sections[0].paragraphs.filter((p: { kind?: string }) => p.kind === "figure");
+    expect(figParas).toEqual([
+      { t: 0, kind: "figure", slide: 4, text: "图 4：温漂曲线" },
+      { t: 0, kind: "figure", photo: recapBlockId(photo), text: "" },
+    ]);
+
+    const adoptedDraft = await model.commands.adopt.run({
+      job: fgJobId,
+      deliverableId: fgRecapDeliverable.id,
+      target: "post_draft",
+    });
+    expect(adoptedDraft.ok).toBe(true);
+    const postDrafts = await device.ctx.data.read("post/draft");
+    expect(postDrafts[0]?.value).toMatchObject({
+      workKind: "recap",
+      event,
+      creator: [
+        { did: speakerDid, name: "Dr. Lin", roleName: "Speaker" },
+        { did: editorDid, roleName: "Editor" },
+      ],
+    });
+    const adoptedRecapBlocks = (postDrafts[0]?.value as { blocks?: { kind?: string; slide?: number; caption?: string }[] })?.blocks ?? [];
+    expect(adoptedRecapBlocks.find((b) => b.kind === "image" && !b.slide)?.caption).toBeUndefined();
+    expect(adoptedRecapBlocks.find((b) => b.kind === "image" && b.slide === 4)?.caption).toBe("图 4：温漂曲线");
+
+    const adoptedEssayDraft = await model.commands.adopt.run({
+      job: fgJobId,
+      deliverableId: fgEssayDeliverable.id,
+      target: "post_draft",
+    });
+    expect(adoptedEssayDraft.ok).toBe(true);
+    const allPostDrafts = await device.ctx.data.read("post/draft");
+    expect(allPostDrafts.find((d) => (d.value as { title?: string })?.title === "时间计量的哲学随笔")?.value).toMatchObject({
+      workKind: "article",
+    });
+
+    const adoptedRawRecap = await model.commands.adopt.run({
+      job: fgJobId,
+      deliverableId: rawTranscriptRecap.id,
+      target: "archive_item",
+    });
+    expect(adoptedRawRecap.ok).toBe(true);
+    const rawArtRec = device.records("arc/article").find((r) => r.body?.title === "无活动粘贴逐字稿整理");
+    expect(rawArtRec?.body).toMatchObject({
+      kind: "recap",
+      creator: [
+        { name: "Dr. Lin", roleName: "Speaker" },
+        { did: expect.any(String), roleName: "Editor" },
+      ],
+    });
+
+    const adoptedEssay = await model.commands.adopt.run({
+      job: fgJobId,
+      deliverableId: fgEssayDeliverable.id,
+      target: "archive_item",
+    });
+    expect(adoptedEssay.ok).toBe(true);
+    const essayArtRec = device.records("arc/article").find((r) => r.body?.title === "时间计量的哲学随笔");
+    expect(essayArtRec?.body).toMatchObject({
+      kind: "article",
+      creator: [{ did: expect.any(String), roleName: "Author" }],
+    });
   } finally {
     device.dispose();
   }

@@ -7,8 +7,10 @@ import {
   detectArticleLang,
   Materials,
   normalizeArticleLang,
+  type RecapSource,
   readTranscript,
   readTranslation,
+  transcriptBytes,
 } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentDeliverableKind, AgentRoleId } from "@pol/contract/svc/agent";
@@ -37,9 +39,11 @@ import { displayBotWorkspacePath, resolveBotWorkspacePath, WorkspacePathError } 
 import { personalMemoryTool, rememberTool } from "./chat-memory.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
 import {
+  decodeStoredTranscriptSegs,
   HostAttachmentStore,
   type HostModelCallInput,
   type HostModelCallOutput,
+  parseTextTranscriptToFile,
   type TranscribeAudioFn,
   transcribeHostAudio,
 } from "./deck-audio.ts";
@@ -508,6 +512,46 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const readNow = (ctx: ToolRunContext): number =>
     ctx.now ? ctx.now() : opts.now ? opts.now() : opts.storage ? opts.storage.now() : Date.now();
 
+  const stagedRecapsByJob = new Map<string, { readonly source: RecapSource; readonly eventCount: number }>();
+
+  const parseSelectedDraftFrontmatter = (
+    bytes: Uint8Array | undefined,
+  ): { readonly workKind?: "recap" | "article"; readonly eventRef?: string; readonly speakers?: readonly string[] } | undefined => {
+    if (!bytes || bytes.byteLength === 0) return undefined;
+    const text = new TextDecoder().decode(bytes.subarray(0, Math.min(bytes.byteLength, 4096)));
+    const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
+    if (!match?.[1]) return undefined;
+    let workKind: "recap" | "article" | undefined;
+    let eventRef: string | undefined;
+    let speakers: string[] | undefined;
+    for (const rawLine of match[1].split(/\r?\n/)) {
+      const idx = rawLine.indexOf(":");
+      if (idx <= 0) continue;
+      const key = rawLine.slice(0, idx).trim();
+      const val = rawLine.slice(idx + 1).trim();
+      if (key === "workKind" && (val === "recap" || val === "article")) workKind = val;
+      else if (key === "eventRef" && val) {
+        try {
+          const parsed: unknown = val.startsWith('"') ? JSON.parse(val) : val;
+          if (typeof parsed === "string" && parsed.trim()) eventRef = parsed.trim();
+        } catch {
+          eventRef = val;
+        }
+      } else if (key === "speakers" && val.startsWith("[")) {
+        try {
+          const parsed: unknown = JSON.parse(val);
+          if (Array.isArray(parsed)) {
+            const clean = parsed.filter((s): s is string => typeof s === "string" && s.trim() !== "").map((s) => s.trim().slice(0, 160));
+            if (clean.length > 0) speakers = clean.slice(0, 12);
+          }
+        } catch {}
+      }
+    }
+    return workKind || eventRef || speakers
+      ? { ...(workKind ? { workKind } : {}), ...(eventRef ? { eventRef } : {}), ...(speakers ? { speakers } : {}) }
+      : undefined;
+  };
+
   const storeBlob = async (ctx: ToolRunContext, bytes: Uint8Array, mime: string): Promise<KeptBlobRef> => {
     let kept: KeptBlobRef;
     const keepFn = ctx.keepBlob ?? opts.keepBlob;
@@ -691,12 +735,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       type: "object",
       properties: {
         event: { type: "string", description: "An exact Archive href from archive.materials." },
-        recording: { type: "string", description: "Exact recording from archive.materials for a multi-session event." },
-        deck: { type: "string", description: "Exact slide deck ref from archive.materials for a multi-session event." },
+        recording: { type: "string", description: "Exact Audio recording ref from archive.materials for a multi-session event." },
+        deck: { type: "string", description: "Exact Slides ref from archive.materials for a multi-session event." },
         stage: {
           type: "boolean",
           description:
-            "When true with a specific event link or slug, stage session.json, the presentation deck, event photos and existing transcript into /workspace/inputs/.",
+            "When true with a specific event link or slug, stage session.json, Slides, event Photos and existing Transcript into /workspace/inputs/.",
         },
         draft: {
           type: "object",
@@ -763,12 +807,23 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (staged) {
           const activeAttachments = ctx.attachments ?? attachments;
           activeAttachments.stageFiles(ctx.jobId, staged.files);
+          if (!ctx.store?.recap(ctx.jobId)) {
+            const eventCount = ctx.store?.eventsAfter(ctx.jobId, 0).length ?? 0;
+            stagedRecapsByJob.set(ctx.jobId, { source: staged.source, eventCount });
+          }
           if (opts.getSandbox()) {
             for (const file of staged.files) {
               await stageBinaryToWorkspace(ctx, file.path, file.bytes);
             }
           }
-          return { ...list, staged: staged.summary };
+          return {
+            ...list,
+            staged: {
+              ...staged.summary,
+              nextStep:
+                'For an illustrated Recap draft in Post, prefer pol_event_materials with draft: { brief, language }, or call pol_deliver_draft (kind "post_article", body.workKind "recap") using supplied asset numbers (without caption on room photos) and rendered work/deck/slide-NNN.png files. For a Replay only, align slide turn timestamps and propose archive.createReplay via pol_propose_actions.',
+            },
+          };
         }
       }
       return list;
@@ -782,7 +837,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     parameters: {
       type: "object",
       properties: {
-        type: { type: "string", description: "Optional Zu record type filter (for example `note/item`)." },
+        type: { type: "string", description: "Optional Zu record type filter (for example `arc/item` or `ev/event`)." },
         by: { type: "string", description: "Optional author DID filter." },
         query: { type: "string", description: "Optional case-insensitive text query." },
         limit: { type: "integer", description: "Maximum results to return (1 to 20, default 10)." },
@@ -1286,10 +1341,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       if (kind === "archive_batch") parsedBody = archiveDraftBody(parsedBody, title);
 
       const source = ctx.store?.recap(ctx.jobId);
+      const stagedEntry = !source && kind === "post_article" ? stagedRecapsByJob.get(ctx.jobId) : undefined;
+      const roomPhotoSource = source ?? stagedEntry?.source;
       const slides: { page: number; image: string }[] = [];
       let remainingBytes = 4 * 1024 * 1024;
       const rawFiles = asArray(input.files) ?? [];
-      if (source && rawFiles.length > 80) throw new Error("Use up to 80 rendered slides per article.");
+      if ((source || stagedEntry) && rawFiles.length > 80) throw new Error("Use up to 80 rendered slides per article.");
       const blobs: DeliverableBlobItem[] = [];
       const reviewed =
         kind === "report" && asObject(parsedBody)?.garden === true
@@ -1363,7 +1420,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           const mime = detectMediaMime(bytes, displayPath, explicitMime);
           const kept = await storeBlob(ctx, bytes, mime);
           ctx.onActivity?.();
-          const alt = typeof fileObj.alt === "string" && fileObj.alt.trim() !== "" ? fileObj.alt.trim() : undefined;
+          const isStagedRoomPhoto = roomPhotoSource?.pictures.some((p) => !p.slide && p.cid === kept.cid) === true;
+          const alt = !isStagedRoomPhoto && typeof fileObj.alt === "string" && fileObj.alt.trim() !== "" ? fileObj.alt.trim() : undefined;
           blobs.push({
             path: displayPath,
             cid: kept.cid,
@@ -1379,7 +1437,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (obj) {
           if (obj.edition === "manuscript" || obj.verbatim === true) {
             throw new Error(
-              "Do not submit a raw manuscript edition. Deliver the complete illustrated Edited Article with full prose and figures in body.blocks.",
+              "Do not submit a raw manuscript edition. Deliver the complete illustrated Recap with full prose and figures in body.blocks.",
             );
           }
           if (!Array.isArray(obj.blocks)) {
@@ -1404,13 +1462,17 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (kind !== "post_article") throw new Error("Deliver event articles using kind post_article.");
         const raw = !source.audio && source.transcript ? await readAuthorizedHostBlob(ctx, source.transcript) : undefined;
         const segs = raw
-          ? checkRecapSpeech(readTranscript(raw)?.segs ?? [], source.durationMs).usable
+          ? checkRecapSpeech(decodeStoredTranscriptSegs(raw) ?? [], source.durationMs).usable
           : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
         const archiveUrl = recapArchiveUrl(ctx.citySite, (ctx.attachments ?? attachments).readFile(ctx.jobId, "inputs/session.json"));
-        const withSummary =
-          asObject(parsedBody) && asObject(parsedBody)?.lead === undefined && summary !== title
-            ? { ...(parsedBody as Record<string, unknown>), lead: summary }
-            : parsedBody;
+        const parsedObj = asObject(parsedBody);
+        const withSummary = parsedObj
+          ? {
+              ...parsedObj,
+              ...(parsedObj.title === undefined ? { title } : {}),
+              ...(parsedObj.lead === undefined && summary !== title ? { lead: summary } : {}),
+            }
+          : parsedBody;
         const edition = bindRecapEdition(
           ctx.recapDeck ? { ...source, slideCount: ctx.recapDeck.pages.length } : source,
           withSummary,
@@ -1455,7 +1517,126 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
               ),
             }
           : bound;
+      } else if (kind === "post_article") {
         ctx.onActivity?.();
+        const activeAttachments = ctx.attachments ?? attachments;
+        const bodyObj = asObject(parsedBody);
+        const frontmatter = parseSelectedDraftFrontmatter(
+          activeAttachments.readFile(ctx.jobId, "inputs/Selected-draft.md") ?? activeAttachments.readFile(ctx.jobId, "Selected-draft.md"),
+        );
+        const explicitWorkKind =
+          bodyObj?.workKind === "recap" || bodyObj?.workKind === "article" ? bodyObj.workKind : frontmatter?.workKind;
+        const rawEventRef =
+          typeof bodyObj?.eventRef === "string" && bodyObj.eventRef.trim()
+            ? bodyObj.eventRef.trim()
+            : typeof bodyObj?.event === "string" && bodyObj.event.trim()
+              ? bodyObj.event.trim()
+              : undefined;
+        const explicitEventRef = rawEventRef ?? (explicitWorkKind !== "article" ? frontmatter?.eventRef : undefined);
+        const rawSpeakers =
+          typeof bodyObj?.speaker === "string" && bodyObj.speaker.trim()
+            ? [bodyObj.speaker.trim().slice(0, 160)]
+            : Array.isArray(bodyObj?.speakers)
+              ? bodyObj.speakers
+                  .filter((s): s is string => typeof s === "string" && s.trim() !== "")
+                  .map((s) => s.trim().slice(0, 160))
+                  .slice(0, 12)
+              : [];
+        const explicitSpeakers =
+          rawSpeakers.length > 0 ? rawSpeakers : explicitWorkKind !== "article" ? [...(frontmatter?.speakers ?? [])] : [];
+        const blocksList = asArray(bodyObj?.blocks) ?? [];
+        const stagedInCurrentTurn =
+          stagedEntry !== undefined &&
+          !(ctx.store?.eventsAfter(ctx.jobId, stagedEntry.eventCount).some((e) => e.kind === "user" || e.kind === "steer") ?? false);
+        const blocksReferenceStaged =
+          stagedEntry !== undefined &&
+          blocksList.some((rawBlk) => {
+            const b = asObject(rawBlk);
+            if (!b) return false;
+            if (typeof b.asset === "number" || typeof b.timeLabel === "string" || typeof b.slide === "number") return true;
+            if (typeof b.mediaPath === "string" && /(?:^|\/)(?:work\/deck\/slide-\d+\.png|visual-\d+\.[a-z0-9]+)$/i.test(b.mediaPath))
+              return true;
+            return typeof b.cid === "string" && stagedEntry.source.pictures.some((p) => p.cid === b.cid);
+          });
+        const useStagedRecap =
+          stagedEntry !== undefined &&
+          explicitWorkKind !== "article" &&
+          (!explicitEventRef || explicitEventRef === stagedEntry.source.event) &&
+          (explicitWorkKind === "recap" || blocksReferenceStaged || stagedInCurrentTurn);
+
+        if (useStagedRecap && stagedEntry) {
+          if (title.length > 300) throw new Error("Shorten your draft title to 300 characters.");
+          if (summary.length > 1000) throw new Error("Shorten your draft summary to 1000 characters.");
+          let segs = recapCaptions(activeAttachments, ctx.jobId);
+          if (!segs?.length && stagedEntry.source.transcript) {
+            const raw = await readAuthorizedHostBlob(ctx, stagedEntry.source.transcript).catch(() => undefined);
+            if (raw) segs = checkRecapSpeech(decodeStoredTranscriptSegs(raw) ?? [], stagedEntry.source.durationMs).usable;
+          }
+          if (!segs?.length) {
+            const stagedTxt = activeAttachments.readFile(ctx.jobId, "inputs/transcript.txt");
+            if (stagedTxt) {
+              const parsedSegs = parseTextTranscriptToFile(new TextDecoder().decode(stagedTxt))?.segs;
+              if (parsedSegs) segs = [...parsedSegs];
+            }
+          }
+          let manifestPages: number | undefined;
+          if (ctx.recapDeck) {
+            manifestPages = ctx.recapDeck.pages.length;
+          } else if (opts.getSandbox() && stagedEntry.source.presentationFile) {
+            const readManifest = await runWorkspaceJs(
+              ctx,
+              {},
+              `
+              try {
+                const raw = fs.readFileSync(resolveExisting("work/deck/deck-manifest.json"), "utf8");
+                const parsed = JSON.parse(raw);
+                process.stdout.write(JSON.stringify({ pages: typeof parsed.pages === "number" ? parsed.pages : 0 }));
+              } catch {
+                process.stdout.write(JSON.stringify({ pages: 0 }));
+              }
+              `,
+            ).catch(() => undefined);
+            const count = asObject(readManifest)?.pages;
+            if (typeof count === "number" && Number.isSafeInteger(count) && count > 0 && count <= 2000) manifestPages = count;
+          }
+          const effectiveSource: RecapSource =
+            manifestPages && manifestPages > (stagedEntry.source.slideCount ?? 0)
+              ? { ...stagedEntry.source, slideCount: manifestPages }
+              : stagedEntry.source;
+          const archiveUrl = recapArchiveUrl(ctx.citySite, activeAttachments.readFile(ctx.jobId, "inputs/session.json"));
+          const withSummary = bodyObj
+            ? {
+                ...bodyObj,
+                ...(bodyObj.title === undefined ? { title } : {}),
+                ...(bodyObj.lead === undefined && summary !== title ? { lead: summary } : {}),
+              }
+            : parsedBody;
+          const edition = bindRecapEdition(
+            effectiveSource,
+            withSummary,
+            [],
+            segs,
+            () => ctx.store?.eventsAfter(ctx.jobId, 0) ?? [],
+            archiveUrl,
+            blobs,
+          );
+          parsedBody = {
+            ...edition,
+            title,
+            workKind: "recap" as const,
+            eventRef: effectiveSource.event,
+            ...(explicitSpeakers.length > 0 ? { speakers: explicitSpeakers } : {}),
+            recap: effectiveSource,
+          };
+        } else if (bodyObj) {
+          const resolvedWorkKind: "recap" | "article" = explicitWorkKind ?? "article";
+          parsedBody = {
+            ...bodyObj,
+            workKind: resolvedWorkKind,
+            ...(resolvedWorkKind === "recap" && explicitEventRef ? { eventRef: explicitEventRef } : {}),
+            ...(resolvedWorkKind === "recap" && explicitSpeakers.length > 0 ? { speakers: explicitSpeakers } : {}),
+          };
+        }
       }
 
       const bodyRecord = asObject(parsedBody);
@@ -2031,6 +2212,19 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         }
       }
       const res = await transcribe();
+      if (stagedRecapsByJob.has(ctx.jobId) && res.segments.length > 0) {
+        const segs = res.segments
+          .filter((s) => s.text.trim() !== "")
+          .map((s) => ({
+            t: Math.max(0, Math.round(s.startMs)),
+            d: Math.max(0, Math.round(s.endMs - s.startMs)),
+            sp: s.speaker ?? "",
+            text: s.text.trim(),
+          }));
+        if (segs.length > 0) {
+          activeAttachments.stageFiles(ctx.jobId, [{ path: "inputs/recap-captions.json", bytes: transcriptBytes({ segs }) }]);
+        }
+      }
       return {
         source: res.source,
         ...(res.model ? { model: res.model } : {}),

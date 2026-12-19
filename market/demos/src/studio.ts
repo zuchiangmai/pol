@@ -1,4 +1,4 @@
-import { type ActionOutcome, type AppCommandSummary, cell, deriveKept, draftSchedule, hashCommandInput } from "@pol/app-kit";
+import { type ActionOutcome, type AppCommandSummary, cell, deriveKept, draftSchedule, hashCommandInput, recapSource } from "@pol/app-kit";
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { type AdoptResult, adoptDeliverable, LOCAL_RECEIPTS_STORE_TYPE, parseStoredLocalReceipt } from "./adopt.ts";
 import { archiveVerifiedRecap } from "./archive-recap.ts";
@@ -2590,7 +2590,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           }
           allAttachments.unshift(...files);
         } else {
-          const text = deliverableToMarkdown(draft);
+          const routineTrigger = fresh.events.findLast((e) => e.kind === "routine");
+          const routineRecap = routineTrigger ? recapSource(routineTrigger.data) : undefined;
+          const text = deliverableToMarkdown(draft, {
+            frontmatter: true,
+            hasRoutineRecap: Boolean(routineRecap),
+            ...(routineRecap?.event ? { defaultEventRef: routineRecap.event } : {}),
+          });
           if (text.length > 200_000) {
             rollbackOptimistic();
             return {
@@ -2941,6 +2947,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         : {}),
       store: ctx.store,
       data: ctx.data,
+      files: ctx.files,
       city: ctx.city.source.getSnapshot(),
       now: ctx.clock.now(),
       task,

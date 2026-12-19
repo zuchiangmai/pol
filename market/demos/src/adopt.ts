@@ -2,16 +2,34 @@ import {
   type ActionOutcome,
   type AppServices,
   ARCHIVE_TEXT_LIMIT,
+  type ArchivePublication,
+  CREATOR_ROLE_LABELS,
+  type Creator,
+  cleanManuscript,
+  creatorFields,
+  type DeckArticle,
+  DeckArticles,
+  DeckMaterials,
+  detectArticleLang,
+  FileMaterials,
   hashCommandInput,
+  isCreatorDid,
   local,
+  type Manuscript,
+  type ManuscriptPara,
   Materials,
   newKey,
+  type RecapSource,
   type RecordType,
+  recapArticles,
+  recapBlockId,
+  recapSource,
   record,
   s,
 } from "@pol/app-kit";
 import type { CityView } from "@pol/contract/city";
-import type { ValueMap } from "@pol/zu";
+import { blobRef, utf8, type ValueMap } from "@pol/zu";
+import { buildRecapCreators, compileRecapArticle, resolveEventHappeningFromStore } from "./archive-recap.ts";
 import {
   type AdoptTarget,
   archiveEntries,
@@ -27,11 +45,13 @@ import {
   isDeliverableKind,
   isDemosReceiptTarget,
   isPlainRecord,
+  isRecapPostArticle,
   parseBodyJson,
+  postArticleMetaOf,
   previewDeliverable,
 } from "./model.ts";
 import { LOCAL_RECEIPTS_STORE_TYPE, reviewWrite, runDeviceWrite, writeConflict } from "./operations.ts";
-import { articleBlocks, prepareFigures, publicationFor, type SlideSource } from "./publication.ts";
+import { articleBlocks, imageDimensions, type Publication, prepareFigures, publicationFor, type SlideSource } from "./publication.ts";
 import { savedTimeoutDraft } from "./recovery.ts";
 import { HISTORY_VERSION } from "./storage.ts";
 import { Receipts, receiptKeyOf } from "./units.ts";
@@ -130,7 +150,9 @@ const PostArticleBlockSchema = s.object({
 });
 
 const PostDraftSchema = s.object({
+  ...creatorFields,
   id: s.string(64),
+  workKind: s.optional(s.oneOf("recap", "article", "transcript", "text")),
   format: s.optional(s.oneOf("short", "article")),
   lang: s.optional(s.string(35)),
   title: s.optional(s.string(300)),
@@ -150,6 +172,8 @@ const PostDraftSchema = s.object({
   tag: s.string(40),
   pinned: s.boolean(),
   updatedAt: s.int(),
+  event: s.optional(s.string(600)),
+  from: s.optional(s.array(s.string(600), 60)),
 });
 
 const PostDraftStore = local("post/draft", PostDraftSchema);
@@ -248,6 +272,7 @@ function buildArticleDraft(
   deliverable: DemosDeliverable,
   now: number,
   draftId: string,
+  isRecap = false,
 ): {
   readonly draftId: string;
   readonly value: Parameters<typeof PostDraftStore.put>[2];
@@ -255,21 +280,24 @@ function buildArticleDraft(
   const preview = previewDeliverable(deliverable);
 
   if (preview.kind === "post_article") {
-    const blocks = preview.blocks.map((b, idx) => ({
-      id: newKey(now + idx + 1, `blk${idx}`).slice(0, 64),
-      kind: b.kind,
-      ...(b.text !== undefined ? { text: b.text.slice(0, 5000) } : {}),
-      ...(b.level !== undefined ? { level: b.level } : {}),
-      ...(b.cite !== undefined ? { cite: b.cite.slice(0, 200) } : {}),
-      ...(b.caption !== undefined ? { caption: b.caption.slice(0, 400) } : {}),
-      ...(b.width !== undefined ? { width: b.width } : {}),
-      ...(b.cover !== undefined ? { cover: b.cover } : {}),
-      ...(b.slide !== undefined ? { slide: b.slide } : {}),
-      ...(b.timeLabel ? { timeLabel: b.timeLabel } : {}),
-      ...(b.blob !== undefined
-        ? { media: toMediaItem({ ...b.blob, mime: isSlideImageMime(b.blob.mime) ? b.blob.mime : "image/png" }) }
-        : {}),
-    }));
+    const blocks = preview.blocks.map((b, idx) => {
+      const isRoomPhoto = isRecap && b.kind === "image" && !b.slide;
+      return {
+        id: newKey(now + idx + 1, `blk${idx}`).slice(0, 64),
+        kind: b.kind,
+        ...(b.text !== undefined ? { text: b.text.slice(0, 5000) } : {}),
+        ...(b.level !== undefined ? { level: b.level } : {}),
+        ...(b.cite !== undefined ? { cite: b.cite.slice(0, 200) } : {}),
+        ...(!isRoomPhoto && b.caption !== undefined ? { caption: b.caption.slice(0, 400) } : {}),
+        ...(b.width !== undefined ? { width: b.width } : {}),
+        ...(b.cover !== undefined ? { cover: b.cover } : {}),
+        ...(b.slide !== undefined ? { slide: b.slide } : {}),
+        ...(b.timeLabel ? { timeLabel: b.timeLabel } : {}),
+        ...(b.blob !== undefined
+          ? { media: toMediaItem({ ...b.blob, mime: isSlideImageMime(b.blob.mime) ? b.blob.mime : "image/png" }) }
+          : {}),
+      };
+    });
     const imageBlobs = collectImageMediaItems(deliverable, preview, 10);
     const segmentText = [preview.title, preview.lead].filter(Boolean).join("\n\n").slice(0, 5000) || deliverable.title.slice(0, 5000);
     return {
@@ -355,13 +383,506 @@ function buildArticleDraft(
   };
 }
 
-function prepareTarget<T>(destination: RecordType<T>, body: T) {
+function prepareTarget<T>(destination: RecordType<T>, body: T, key?: string) {
   return {
+    ...(key !== undefined ? { key } : {}),
     type: destination.type,
     valid: destination.fits(body),
     digest: hashCommandInput({ body }),
-    write: (store: AppServices["store"], key: string, to: string) => destination.put(store, { key, to, body }),
+    write: (store: AppServices["store"], recordKey: string, to: string) => destination.put(store, { key: recordKey, to, body }),
   };
+}
+
+type PreparedTarget = {
+  readonly key?: string;
+  readonly type: string;
+  readonly valid: boolean;
+  readonly digest: string;
+  readonly write: (store: AppServices["store"], recordKey: string, to: string) => Promise<void>;
+};
+
+interface StandalonePostArticleSpec {
+  readonly workKind: "recap" | "article";
+  readonly eventRef?: string;
+  readonly speakers?: readonly string[];
+  readonly recapSource?: RecapSource;
+  readonly title: string;
+  readonly lead: string;
+  readonly lang: string;
+  readonly coverIndex?: number;
+  readonly images: readonly {
+    readonly index: number;
+    readonly cid: string;
+    readonly mime: string;
+    readonly size: number;
+    readonly caption: string;
+  }[];
+  readonly sections: readonly {
+    readonly title: string;
+    readonly paragraphs: readonly (
+      | { readonly kind?: "sub" | "quote"; readonly text: string; readonly cite?: string }
+      | { readonly kind: "figure"; readonly text: string; readonly imageIndex: number }
+    )[];
+  }[];
+}
+
+function standalonePostArticleOf(deliverable: DemosDeliverable): StandalonePostArticleSpec | undefined {
+  if (deliverable.kind !== "post_article") return undefined;
+  const original = parseBodyJson(deliverable.body);
+  if (!original || original.edition === "manuscript" || original.verbatim === true) return undefined;
+  const preview = previewDeliverable(deliverable);
+  if (preview.kind !== "post_article" || preview.blocks.length > postBlockLimit) return undefined;
+  const meta = postArticleMetaOf(deliverable);
+  const workKind: "recap" | "article" = meta.workKind === "recap" ? "recap" : "article";
+  const title = preview.title.trim().replace(/\s+/gu, " ").slice(0, 300);
+  if (!title) return undefined;
+  let lead = preview.lead.trim().replace(/\s+/gu, " ").slice(0, 4000);
+  const explicitLang = typeof original.lang === "string" && original.lang.trim() ? original.lang.trim() : undefined;
+  const lang = detectArticleLang(preview.blocks, lead, explicitLang);
+  const images: { index: number; cid: string; mime: string; size: number; caption: string }[] = [];
+  const imageByCid = new Map<string, number>();
+  let coverIndex: number | undefined;
+  const ensureImage = (blob: DemosBlobItem, caption: string): number | undefined => {
+    if (!blob.cid || blob.size <= 0) return undefined;
+    const existing = imageByCid.get(blob.cid);
+    if (existing !== undefined) return existing;
+    const mime = (isSlideImageMime(blob.mime) ? blob.mime : "image/png").slice(0, 80);
+    const idx = images.length;
+    images.push({
+      index: idx,
+      cid: blob.cid.slice(0, 200),
+      mime,
+      size: Math.max(1, Math.round(blob.size)),
+      caption: (caption || blob.alt || title).slice(0, 120),
+    });
+    imageByCid.set(blob.cid, idx);
+    return idx;
+  };
+  type DraftPara = { kind?: "sub" | "quote"; text: string; cite?: string } | { kind: "figure"; text: string; imageIndex: number };
+  const sections: { title: string; paragraphs: DraftPara[] }[] = [];
+  const isSourceUrl = (value: string | undefined) => /^https?:\/\/\S+$/iu.test(value?.trim() ?? "");
+  for (const [idx, block] of preview.blocks.entries()) {
+    if (block.kind === "divider") continue;
+    const text = block.text?.trim().replace(/\s+/gu, " ");
+    if (text && text.length > 4000) return undefined;
+    if (block.kind === "image") {
+      if (!block.blob) return undefined;
+      const isRoomPhoto = workKind === "recap" && !block.slide;
+      const caption = isRoomPhoto ? "" : (block.caption?.trim().replace(/\s+/gu, " ") ?? "");
+      const imgIdx = ensureImage(block.blob, caption);
+      if (imgIdx === undefined) return undefined;
+      if (block.cover && coverIndex === undefined) {
+        coverIndex = imgIdx;
+        continue;
+      }
+      let section = sections.at(-1);
+      if (!section) {
+        section = { title: lang.startsWith("zh") ? "引言" : "Introduction", paragraphs: [] };
+        sections.push(section);
+      }
+      section.paragraphs.push({ kind: "figure", text: caption.slice(0, 400), imageIndex: imgIdx });
+      continue;
+    }
+    if (
+      !lead &&
+      block.kind === "paragraph" &&
+      text &&
+      !isSourceUrl(text) &&
+      sections.length === 0 &&
+      preview.blocks
+        .slice(idx + 1)
+        .some((next) => next.kind === "quote" || (next.kind === "paragraph" && Boolean(next.text?.trim()) && !isSourceUrl(next.text)))
+    ) {
+      lead = text;
+      continue;
+    }
+    if (block.kind === "heading" && text) {
+      if (text.length > 200) return undefined;
+      const section = sections.at(-1);
+      const before =
+        section && sections.length === 1 && section.paragraphs.every((p) => p.kind === "figure") ? sections.pop()?.paragraphs : undefined;
+      const isSub = block.level === 3 && Boolean(section);
+      if (!isSub && (before || !section || section.paragraphs.some((p) => p.kind !== "figure"))) {
+        sections.push({ title: text, paragraphs: before ?? [] });
+      } else if (section) {
+        section.paragraphs.push({ kind: "sub", text });
+      }
+      continue;
+    }
+    if (!text) continue;
+    let section = sections.at(-1);
+    if (!section) {
+      section = { title: lang.startsWith("zh") ? "引言" : "Introduction", paragraphs: [] };
+      sections.push(section);
+    }
+    if (block.kind === "quote") {
+      const cite = block.cite?.trim().replace(/\s+/gu, " ").slice(0, 200);
+      section.paragraphs.push({ kind: "quote", text, ...(cite ? { cite } : {}) });
+    } else {
+      section.paragraphs.push({ text });
+    }
+  }
+  if (!sections.length || sections.some((sec) => !sec.paragraphs.some((p) => p.kind !== "figure"))) return undefined;
+  return {
+    workKind,
+    ...(meta.eventRef ? { eventRef: meta.eventRef } : {}),
+    ...(meta.speakers?.length ? { speakers: meta.speakers } : {}),
+    ...(meta.recap ? { recapSource: meta.recap } : {}),
+    title,
+    lead,
+    lang,
+    ...(coverIndex !== undefined ? { coverIndex } : {}),
+    images,
+    sections,
+  };
+}
+
+async function storeArticleJson(
+  files: AppServices["files"] | undefined,
+  lang: string,
+  manuscript: Manuscript,
+): Promise<{ readonly cid: string; readonly size: number; readonly blob: ReturnType<typeof blobRef> } | undefined> {
+  const bytes = utf8(JSON.stringify({ lang, ...manuscript }));
+  if (files) {
+    const kept = await files.put(bytes, "application/json").catch(() => undefined);
+    if (!kept) return undefined;
+    return { cid: kept.cid, size: kept.size, blob: kept.ref };
+  }
+  const ref = blobRef(bytes, "application/json");
+  return { cid: ref.ref.toString(), size: bytes.length, blob: ref };
+}
+
+async function buildPublicationArticleTargets(opts: {
+  readonly publication: Publication;
+  readonly figures: ArchivePublication["figures"];
+  readonly files: AppServices["files"] | undefined;
+  readonly me: string;
+  readonly prefix: string;
+}): Promise<PreparedTarget[] | undefined> {
+  const { publication, figures, files, me, prefix } = opts;
+  const captionBySlide = new Map<number, string>();
+  for (const b of publication.blocks) {
+    if (b.kind === "image" && b.slide && b.caption && !captionBySlide.has(b.slide)) {
+      captionBySlide.set(b.slide, b.caption);
+    }
+  }
+  const figKeyBySlide = new Map<number, string>();
+  const figureTargets: PreparedTarget[] = [];
+  const fromRefs: string[] = [];
+  for (const fig of figures) {
+    const figKey = `${prefix}-fig-${fig.slide}`;
+    figKeyBySlide.set(fig.slide, figKey);
+    fromRefs.push(`${me}~${figKey}`);
+    figureTargets.push(
+      prepareTarget(
+        FileMaterials,
+        {
+          kind: "image",
+          title: (captionBySlide.get(fig.slide) || publication.title).slice(0, 120),
+          w: fig.w,
+          h: fig.h,
+          file: {
+            cid: fig.cid,
+            type: fig.type,
+            size: fig.size,
+            blob: fig.blob,
+          },
+        },
+        figKey,
+      ),
+    );
+  }
+  const sections = publication.article.sections.map((sec) => ({
+    slide: 0,
+    t: 0,
+    ...(sec.title ? { title: sec.title } : {}),
+    paragraphs: sec.paragraphs.map((p): ManuscriptPara => {
+      if (p.kind === "figure" && p.slide) {
+        const figKey = figKeyBySlide.get(p.slide);
+        return {
+          t: 0,
+          kind: "figure",
+          text: p.text,
+          ...(figKey ? { photo: recapBlockId(`${me}~${figKey}`) } : { slide: p.slide }),
+        };
+      }
+      return {
+        t: 0,
+        text: p.text,
+        ...(p.kind ? { kind: p.kind } : {}),
+        ...(p.marks?.length ? { marks: p.marks } : {}),
+        ...(p.cite ? { cite: p.cite } : {}),
+      };
+    }),
+  }));
+  const cleaned = cleanManuscript({
+    title: publication.title.slice(0, 200),
+    ...(publication.lead ? { lead: publication.lead } : {}),
+    sections,
+  });
+  if (!cleaned) return undefined;
+  const stored = await storeArticleJson(files, publication.lang, cleaned);
+  if (!stored) return undefined;
+  const firstFig = figures[0];
+  const body: DeckArticle = {
+    kind: "article",
+    work: `article-${prefix.slice(6)}`,
+    title: publication.title.slice(0, 300),
+    ...(publication.lead ? { about: publication.lead.slice(0, 1000) } : {}),
+    ...(fromRefs.length > 0 ? { from: fromRefs } : {}),
+    ...(firstFig
+      ? {
+          cover: {
+            cid: firstFig.cid,
+            type: firstFig.type,
+            size: firstFig.size,
+            w: firstFig.w,
+            h: firstFig.h,
+            blob: firstFig.blob,
+          },
+        }
+      : {}),
+    ...(isCreatorDid(me) ? { creator: [{ did: me, roleName: CREATOR_ROLE_LABELS.author }] } : {}),
+    lang: publication.lang,
+    file: stored.cid,
+    size: stored.size,
+    blob: stored.blob,
+  };
+  return [prepareTarget(DeckArticles, body, prefix), ...figureTargets];
+}
+
+async function buildStandalonePostArticleTargets(opts: {
+  readonly spec: StandalonePostArticleSpec;
+  readonly deliverable: DemosDeliverable;
+  readonly store: AppServices["store"];
+  readonly city: CityView;
+  readonly files: AppServices["files"] | undefined;
+  readonly me: string;
+  readonly prefix: string;
+}): Promise<PreparedTarget[] | undefined> {
+  const { spec, deliverable, store, city, files, me, prefix } = opts;
+  if (spec.workKind === "recap" && spec.recapSource) {
+    const source = spec.recapSource;
+    const articles = recapArticles([deliverable], source);
+    const matched = articles?.[0];
+    const compiled = matched ? compileRecapArticle(source, { ...matched, title: spec.title, lead: spec.lead }, spec.lang) : undefined;
+    if (compiled && matched) {
+      const [decks, existingFiles, happening] = await Promise.all([
+        DeckMaterials.list(store, { to: city.did }),
+        FileMaterials.list(store, { to: city.did }),
+        resolveEventHappeningFromStore(store, city, city.did, source.event),
+      ]);
+      const publicDecks = decks.filter((d) => d.body.private !== true);
+      const matchedDeck =
+        (compiled.slides ? publicDecks.find((d) => `${d.by}~${d.key}` === compiled.slides) : undefined) ??
+        publicDecks.find(
+          (d) =>
+            d.body.event === source.event &&
+            ((d.body.take !== undefined && d.body.take === compiled.recording) ||
+              (source.presentation !== undefined && d.body.files[0]?.cid === source.presentation) ||
+              (source.presentationFile !== undefined && d.body.files[0]?.cid === source.presentationFile.cid)),
+        );
+      const publicFiles = existingFiles.filter((f) => f.body.private !== true);
+      const matchedSlideFile =
+        (compiled.slides ? publicFiles.find((f) => `${f.by}~${f.key}` === compiled.slides)?.body.file : undefined) ??
+        (source.presentationFile ? publicFiles.find((f) => f.body.file.cid === source.presentationFile?.cid)?.body.file : undefined) ??
+        (source.presentation ? publicFiles.find((f) => f.body.file.cid === source.presentation)?.body.file : undefined);
+      const resolvedSlides =
+        matchedSlideFile ??
+        (source.presentationFile
+          ? {
+              cid: source.presentationFile.cid,
+              type: source.presentationFile.mime,
+              size: source.presentationFile.size,
+              ...(source.presentationFile.name ? { name: source.presentationFile.name } : {}),
+            }
+          : matchedDeck?.body.files.length === 1
+            ? matchedDeck.body.files[0]
+            : undefined);
+      const hasSlides =
+        Boolean(resolvedSlides) ||
+        Boolean(matchedDeck) ||
+        Boolean(source.presentation) ||
+        source.pictures.some((p) => p.slide !== undefined && p.slide > 0) ||
+        compiled.promotedSlides.length > 0;
+      const maxReferencedSlide = compiled.manuscript.sections.reduce(
+        (max, sec) => Math.max(max, sec.slide, ...sec.paragraphs.map((p) => p.slide ?? 0)),
+        0,
+      );
+      const rawPages = Math.max(matched.slideCount ?? 0, source.slideCount ?? 0, matchedDeck?.body.pages ?? 0, maxReferencedSlide);
+      const resolvedPages = hasSlides && rawPages > 0 ? Math.min(rawPages, 2000) : undefined;
+      let resolvedCover: DeckArticle["cover"];
+      if (compiled.cover) {
+        const coverFile = publicFiles.find((f) => `${f.by}~${f.key}` === compiled.cover);
+        const coverPic = source.pictures.find((p) => p.ref === compiled.cover);
+        if (coverFile && (coverFile.body.w ?? 0) > 0 && (coverFile.body.h ?? 0) > 0) {
+          resolvedCover = {
+            cid: coverFile.body.file.cid,
+            type: coverFile.body.file.type,
+            size: coverFile.body.file.size,
+            w: coverFile.body.w ?? 0,
+            h: coverFile.body.h ?? 0,
+            ...(coverFile.body.file.blob ? { blob: coverFile.body.file.blob } : {}),
+          };
+        } else {
+          const cid = coverFile?.body.file.cid ?? coverPic?.cid;
+          const mime = coverFile?.body.file.type ?? coverPic?.mime;
+          const size = coverFile?.body.file.size ?? coverPic?.size;
+          if (cid && mime?.startsWith("image/") && size && size > 0 && files) {
+            const bytes = await files.read(cid).catch(() => undefined);
+            const dims = bytes && imageDimensions(bytes);
+            if (bytes && dims) {
+              resolvedCover = { cid, type: mime, size, w: dims.w, h: dims.h, blob: blobRef(bytes, mime) };
+            }
+          }
+        }
+      }
+      const work = `recap-${recapBlockId(`${source.event}\0${compiled.recording}`).slice(0, 32)}`;
+      const figureTargets: PreparedTarget[] = [];
+      const promotedFromRefs: string[] = [];
+      for (const fig of compiled.promotedSlides) {
+        const bytes = files ? await files.read(fig.cid).catch(() => undefined) : undefined;
+        const dims = bytes ? imageDimensions(bytes) : undefined;
+        const ref = bytes ? blobRef(bytes, fig.mime) : undefined;
+        const figKey = `${work}-fig-${fig.slide}`;
+        promotedFromRefs.push(`${me}~${figKey}`);
+        figureTargets.push(
+          prepareTarget(
+            FileMaterials,
+            {
+              kind: "image",
+              title: (fig.caption || spec.title).slice(0, 120),
+              ...(dims ? { w: dims.w, h: dims.h } : {}),
+              file: {
+                cid: fig.cid,
+                type: fig.mime,
+                size: bytes ? bytes.byteLength : Math.max(1, fig.size),
+                ...(ref ? { blob: ref } : {}),
+              },
+            },
+            figKey,
+          ),
+        );
+      }
+      const stored = await storeArticleJson(files, spec.lang, compiled.manuscript);
+      if (!stored) return undefined;
+      const creator = buildRecapCreators({
+        view: city,
+        me,
+        event: happening,
+        deckCreators: matchedDeck?.body.creator,
+        explicitSpeakers: spec.speakers,
+      });
+      const fromList = [...new Set([...source.from, ...promotedFromRefs])].slice(0, 60);
+      const articleKey = `${work}:${spec.lang}`;
+      const body: DeckArticle = {
+        kind: "recap",
+        work,
+        title: (compiled.manuscript.title ?? spec.title).slice(0, 300),
+        ...(compiled.manuscript.lead ? { about: compiled.manuscript.lead.slice(0, 1000) } : {}),
+        event: source.event,
+        from: fromList,
+        ...(resolvedSlides ? { slides: resolvedSlides } : {}),
+        ...(resolvedPages !== undefined ? { pages: resolvedPages } : {}),
+        ...(resolvedCover ? { cover: resolvedCover } : {}),
+        ...(creator.length > 0 ? { creator: [...creator] } : {}),
+        lang: spec.lang,
+        file: stored.cid,
+        size: stored.size,
+        blob: stored.blob,
+      };
+      return [prepareTarget(DeckArticles, body, articleKey), ...figureTargets];
+    }
+  }
+  const imageTargets: PreparedTarget[] = [];
+  const fromRefs: string[] = [];
+  let resolvedCover: DeckArticle["cover"];
+  const chosenCoverIdx = spec.coverIndex ?? spec.images[0]?.index;
+  for (const img of spec.images) {
+    const imgKey = `${prefix}-img-${img.index}`;
+    fromRefs.push(`${me}~${imgKey}`);
+    const bytes = files ? await files.read(img.cid).catch(() => undefined) : undefined;
+    const dims = bytes ? imageDimensions(bytes) : undefined;
+    const ref = bytes ? blobRef(bytes, img.mime) : undefined;
+    if (img.index === chosenCoverIdx && dims && ref) {
+      resolvedCover = {
+        cid: img.cid,
+        type: img.mime,
+        size: img.size,
+        w: dims.w,
+        h: dims.h,
+        blob: ref,
+      };
+    }
+    imageTargets.push(
+      prepareTarget(
+        FileMaterials,
+        {
+          kind: "image",
+          title: img.caption || spec.title.slice(0, 120),
+          ...(dims ? { w: dims.w, h: dims.h } : {}),
+          file: {
+            cid: img.cid,
+            type: img.mime,
+            size: img.size,
+            ...(ref ? { blob: ref } : {}),
+          },
+        },
+        imgKey,
+      ),
+    );
+  }
+  const sections = spec.sections.map((sec) => ({
+    slide: 0,
+    t: 0,
+    title: sec.title,
+    paragraphs: sec.paragraphs.map((p): ManuscriptPara => {
+      if (p.kind === "figure") {
+        return {
+          t: 0,
+          kind: "figure",
+          text: p.text,
+          photo: recapBlockId(`${me}~${prefix}-img-${p.imageIndex}`),
+        };
+      }
+      return {
+        t: 0,
+        text: p.text,
+        ...(p.kind ? { kind: p.kind } : {}),
+        ...(p.cite ? { cite: p.cite } : {}),
+      };
+    }),
+  }));
+  const cleaned = cleanManuscript({
+    title: spec.title.slice(0, 200),
+    ...(spec.lead ? { lead: spec.lead } : {}),
+    sections,
+  });
+  if (!cleaned) return undefined;
+  const stored = await storeArticleJson(files, spec.lang, cleaned);
+  if (!stored) return undefined;
+  const isRecap = spec.workKind === "recap";
+  const happening = isRecap && spec.eventRef ? await resolveEventHappeningFromStore(store, city, city.did, spec.eventRef) : undefined;
+  const creators: readonly Creator[] = isRecap
+    ? buildRecapCreators({ view: city, me, event: happening, explicitSpeakers: spec.speakers })
+    : isCreatorDid(me)
+      ? [{ did: me, roleName: CREATOR_ROLE_LABELS.author }]
+      : [];
+  const body: DeckArticle = {
+    kind: isRecap ? "recap" : "article",
+    work: `${isRecap ? "recap" : "article"}-${prefix.slice(6)}`,
+    title: spec.title,
+    ...(spec.lead ? { about: spec.lead.slice(0, 1000) } : {}),
+    ...(isRecap && spec.eventRef ? { event: spec.eventRef } : {}),
+    ...(fromRefs.length > 0 ? { from: fromRefs } : {}),
+    ...(resolvedCover ? { cover: resolvedCover } : {}),
+    ...(creators.length > 0 ? { creator: [...creators] } : {}),
+    lang: spec.lang,
+    file: stored.cid,
+    size: stored.size,
+    blob: stored.blob,
+  };
+  return [prepareTarget(DeckArticles, body, prefix), ...imageTargets];
 }
 
 function savedArchiveText(task: DemosTaskDetail, draft: DemosDeliverable) {
@@ -444,6 +965,7 @@ function publicTargets(deliverable: DemosDeliverable, target: AdoptTarget) {
 export async function adoptDeliverable(input: {
   readonly store: AppServices["store"];
   readonly data: AppServices["data"];
+  readonly files?: AppServices["files"];
   readonly city: CityView;
   readonly now: number;
   readonly task: DemosTaskDetail;
@@ -535,8 +1057,8 @@ export async function adoptDeliverable(input: {
       error: {
         code: "invalid",
         retryable: false,
-        messageKey: "Open the article and choose Add to Archive.",
-        nextStep: "Review the paired article with demos.open, then confirm demos.archiveRecap.",
+        messageKey: "Open the Recap and choose Add to Archive.",
+        nextStep: "Review the Recap with demos.open, then confirm demos.archiveRecap.",
       },
     };
   }
@@ -552,14 +1074,18 @@ export async function adoptDeliverable(input: {
       };
     }
   }
-  const originalTargets = publicTargets(deliverable, target);
+  const standalonePostArticle =
+    target === "archive_item" && deliverable.kind === "post_article" ? standalonePostArticleOf(deliverable) : undefined;
+  if (target === "archive_item" && deliverable.kind === "post_article" && !standalonePostArticle) {
+    return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Review the complete draft before publishing." } };
+  }
+  const originalTargets = standalonePostArticle ? [] : publicTargets(deliverable, target);
   const recovered = task.state === "stopped" && input.target === "archive_item" && savedArchiveText(task, deliverable);
   if (
     target !== "post_draft" &&
     ((task.state !== "done" && !recovered) ||
-      !originalTargets.length ||
-      originalTargets.length > 40 ||
-      originalTargets.some((record) => !record.valid))
+      (!standalonePostArticle &&
+        (!originalTargets.length || originalTargets.length > 40 || originalTargets.some((record) => !record.valid))))
   ) {
     return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Review the complete draft before publishing." } };
   }
@@ -572,10 +1098,11 @@ export async function adoptDeliverable(input: {
   };
   if (
     publication === null ||
-    (publication && (target === "post_draft" ? publication.blocks.length > postBlockLimit : publication.title.length > 120))
+    (publication && (target === "post_draft" ? publication.blocks.length > postBlockLimit : publication.title.length > 300))
   )
     return invalidPublication;
-  const receiptKey = receiptKeyOf(task.job, deliverable.id, publication ? `${target}-layout` : target);
+  const standaloneArchive = Boolean(publication || standalonePostArticle);
+  const receiptKey = receiptKeyOf(task.job, deliverable.id, standaloneArchive ? `${target}-layout` : target);
   const success = (keys: readonly string[]): ActionOutcome<AdoptResult> => ({
     ok: true,
     data: { adopted: true, job: task.job, deliverableId: deliverable.id, target, keys, receiptKey },
@@ -589,7 +1116,7 @@ export async function adoptDeliverable(input: {
       job: task.job,
       deliverableId: deliverable.id,
       target,
-      ...(publication ? { publication: 1 } : {}),
+      ...(standaloneArchive ? { publication: 2 } : {}),
       ...(target === "post_draft" && deliverable.kind === "archive_batch" && typeof parseBodyJson(deliverable.body)?.markdown === "string"
         ? { archiveMarkdown: true }
         : {}),
@@ -614,17 +1141,60 @@ export async function adoptDeliverable(input: {
           },
         };
       if (target === "post_draft") {
-        const { value: base } = buildArticleDraft(deliverable, now, prefix);
+        let isRecap = false;
+        let postMetaPatch: {
+          readonly workKind?: "recap" | "article";
+          readonly event?: string;
+          readonly from?: readonly string[];
+          readonly creator?: readonly Creator[];
+        } = {};
+        if (deliverable.kind === "post_article") {
+          const routineTrigger = task.events.findLast((e) => e.kind === "routine");
+          const routineSource = routineTrigger ? recapSource(routineTrigger.data) : undefined;
+          const meta = postArticleMetaOf(deliverable);
+          isRecap = isRecapPostArticle(deliverable, Boolean(routineSource));
+          const activeRecap = isRecap ? (routineSource ?? meta.recap) : undefined;
+          const eventRef = isRecap ? (activeRecap?.event ?? meta.eventRef) : undefined;
+          if (isRecap) {
+            const [decks, happening] = eventRef
+              ? await Promise.all([
+                  DeckMaterials.list(store, { to: cityDid }),
+                  resolveEventHappeningFromStore(store, city, cityDid, eventRef),
+                ])
+              : [[], undefined];
+            const matchedDeck = eventRef ? decks.find((d) => d.body.private !== true && d.body.event === eventRef) : undefined;
+            const creators = buildRecapCreators({
+              view: city,
+              me,
+              event: happening,
+              deckCreators: matchedDeck?.body.creator,
+              explicitSpeakers: meta.speakers,
+            });
+            postMetaPatch = {
+              workKind: "recap",
+              ...(eventRef ? { event: eventRef } : {}),
+              ...(activeRecap?.from.length ? { from: [...activeRecap.from] } : {}),
+              ...(creators.length > 0 ? { creator: [...creators] } : {}),
+            };
+          } else {
+            postMetaPatch = {
+              workKind: "article",
+              ...(isCreatorDid(me) ? { creator: [{ did: me, roleName: CREATOR_ROLE_LABELS.author }] } : {}),
+            };
+          }
+        }
+        const { value: base } = buildArticleDraft(deliverable, now, prefix, isRecap);
         const value = publication
           ? {
               ...base,
+              ...postMetaPatch,
               title: publication.title,
               lead: publication.lead,
               caption: publication.lead,
               blocks: articleBlocks(publication, figures).map((b, i) => ({ ...b, id: newKey(now + i + 1, `blk${i}`) })),
               segments: [{ id: newKey(now, "seg0"), text: publication.lead || publication.title, media: [] }],
             }
-          : base;
+          : { ...base, ...postMetaPatch };
         if (!PostDraftSchema.is(value)) return invalidPublication;
         if ((value.blocks?.length ?? 0) > postBlockLimit)
           return {
@@ -639,17 +1209,26 @@ export async function adoptDeliverable(input: {
         }
         keys.push(prefix);
       } else {
-        const targets = publication
-          ? [
-              prepareTarget(Materials, {
-                kind: "text",
-                title: publication.title,
-                text: publication.text,
-                publication: { ...(publication.lead ? { lead: publication.lead } : {}), figures },
-              }),
-            ]
-          : originalTargets;
-        if (targets.some((record) => !record.valid)) return invalidPublication;
+        const targets: PreparedTarget[] | undefined = publication
+          ? await buildPublicationArticleTargets({
+              publication,
+              figures,
+              files: input.files,
+              me,
+              prefix,
+            })
+          : standalonePostArticle
+            ? await buildStandalonePostArticleTargets({
+                spec: standalonePostArticle,
+                deliverable,
+                store,
+                city,
+                files: input.files,
+                me,
+                prefix,
+              })
+            : originalTargets;
+        if (!targets || !targets.length || targets.some((record) => !record.valid)) return invalidPublication;
         const existing = await store.query({ type: Receipts.type, by: me, key: receiptKey, to: cityDid, limit: 2 });
         const prior = existing[0] ? Receipts.parse(existing[0])?.body : undefined;
         if (
@@ -665,7 +1244,7 @@ export async function adoptDeliverable(input: {
         )
           return writeConflict();
         for (const [index, record] of targets.entries()) {
-          const recordKey = prior?.targetKeys[index] ?? (targets.length > 1 ? `${prefix}-${index}` : prefix);
+          const recordKey = prior?.targetKeys[index] ?? record.key ?? (targets.length > 1 ? `${prefix}-${index}` : prefix);
           const held = await store.query({ type: record.type, by: me, key: recordKey, to: cityDid, limit: 2 });
           if (held.length) {
             if (held.length !== 1 || hashCommandInput({ body: held[0]?.body }) !== record.digest) return reviewWrite();

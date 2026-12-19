@@ -82,23 +82,24 @@
     text-decoration: underline;
   }
 }
-.pz-reader[data-kind="article"] {
+.pz-reader[data-kind="article"],
+.pz-reader[data-kind="recap"] {
   grid-template-columns: minmax(0, 704px);
   justify-content: center;
   gap: var(--ui-space-4);
 }
-.pz-reader[data-kind="article"] .pz-reader-meta {
+.pz-reader:is([data-kind="article"], [data-kind="recap"]) .pz-reader-meta {
   position: static;
   grid-area: auto;
 }
-.pz-reader[data-kind="article"] h1 {
+.pz-reader:is([data-kind="article"], [data-kind="recap"]) h1 {
   margin: 0 0 var(--ui-space-3);
   font-family: Georgia, var(--serif);
   font-size: clamp(28px, 4cqw, 44px);
   line-height: 1.2;
   text-wrap: balance;
 }
-.pz-reader[data-kind="article"] .pz-dateline {
+.pz-reader:is([data-kind="article"], [data-kind="recap"]) .pz-dateline {
   column-gap: var(--ui-space-4);
 }
 .pz-versions {
@@ -144,6 +145,17 @@
 .pz-paper .ar-dslide {
   background: var(--ui-soft);
   box-shadow: var(--ui-shadow-1);
+}
+.pz-paper .pz-recap-img,
+.pz-paper .pz-recap-slide canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--ui-radius-md);
+}
+.pz-paper .pz-recap-slide {
+  overflow: hidden;
+  border-radius: var(--ui-radius-md);
 }
 .pz-reader-media,
 .pz-enlarge {
@@ -221,7 +233,7 @@
     position: static;
     grid-area: auto;
   }
-  .pz-reader:not([data-kind="article"]) .pz-reader-media {
+  .pz-reader:not([data-kind="article"]):not([data-kind="recap"]) .pz-reader-media {
     grid-row: 1;
   }
   .pz-reader-media video,

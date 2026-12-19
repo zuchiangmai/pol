@@ -822,12 +822,12 @@ describe("venue workflow billing", () => {
         .history(h.cityDid)
         .items.map((row) => row.purpose)
         .sort(),
-    ).toEqual(["align_events", "align_slides", "deck_article", "summary"]);
+    ).toEqual(["align_events", "align_slides", "summary"]);
     expect(ai.history(h.resident.did).items).toEqual(personal);
     expect(ai.history(h.coordinator.did).items).toEqual([]);
     expect(ai.history(h.curator.did).items).toEqual([]);
-    expect(chatCalls()).toBe(9);
-    expect(ai.totals()).toEqual({ spent: 128, pending: 0, held: 0, used: 128 });
+    expect(chatCalls()).toBe(8);
+    expect(ai.totals()).toEqual({ spent: 116, pending: 0, held: 0, used: 116 });
   });
 
   test("an interrupted accepted job is never resubmitted by replay or reassigned to a new requester", async () => {
@@ -1515,24 +1515,12 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
 
     const cityStore = h.root.records.storage.existing(h.cityDid);
     const articleHeaders = cityStore?.select({ type: DeckArticles.type, to: h.cityDid }) ?? [];
-    expect(articleHeaders.length).toBeGreaterThanOrEqual(1);
-    const firstArtKey = articleHeaders[0]?.header.key ?? "";
-    const artRec = h.readActiveCityRecord(DeckArticles.type, firstArtKey);
-    expect(DeckArticles.fits(artRec?.body)).toBe(true);
-    if (DeckArticles.fits(artRec?.body)) {
-      expect(artRec.body.deck).toBe(deckRef);
-      const artJsonBytes = await h.readHeldBlob(artRec.body.file);
-      const parsedArt = JSON.parse(new TextDecoder().decode(artJsonBytes ?? new Uint8Array())) as {
-        sections?: unknown[];
-      };
-      expect(Array.isArray(parsedArt.sections)).toBe(true);
-      expect(parsedArt.sections?.length).toBeGreaterThanOrEqual(1);
-    }
+    expect(articleHeaders).toHaveLength(0);
 
     let editStatus = "";
-    const compose = vi.spyOn(composer, "composeDeckArticle").mockImplementationOnce(async () => {
+    const align = vi.spyOn(composer, "alignSlides").mockImplementationOnce(async () => {
       editStatus = await h.deliverSigned(h.coordinator, "arc/edit", deckRef, { title: "Reviewed illustrated article", body: "Final copy" });
-      return [];
+      return [{ t: 0, page: 1 }];
     });
     const bytes = new Uint8Array(600).fill(0x8c);
     const { cid } = await h.uploadRawBlob(bytes);
@@ -1558,10 +1546,9 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
       ),
     ).toBe("ok");
     await h.engine.flushTimers();
-    expect(compose).toHaveBeenCalledTimes(1);
+    expect(align).toHaveBeenCalledTimes(1);
     expect(editStatus).toBe("ok");
     expect(h.readActiveCityRecord(DeckMaterials.type, expectedDeckKey)).toEqual(deckRec);
-    expect(h.readActiveCityRecord(DeckArticles.type, firstArtKey)).toEqual(artRec);
     expect(h.engine.store.getWindow(win0?.windowId ?? "")?.photoCids).toEqual(withPhotosWin?.photoCids);
   });
 
@@ -1704,6 +1691,7 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
           ref: "did:zu:city~venue-deck-1",
           source: "archive",
           kind: "file",
+          workKind: "replay",
           title: "Keynote Illustrated Deck",
           excerpt: "Slide-synced recap of the keynote.",
           eventRef: "did:zu:host~ev1",
@@ -1725,6 +1713,7 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
           ref: "did:zu:city~venue-note-1",
           source: "archive",
           kind: "text",
+          workKind: "text",
           title: "Keynote Long Manuscript",
           excerpt: "Opening lead paragraph.",
           fullText: "# Keynote Long Manuscript\n\nOpening lead paragraph.\n\n## Part 1 (00:00)\n\nDetailed verbatim synthesis.",
@@ -2216,7 +2205,8 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     expect(deckRec?.body.from).toEqual([takeRef, reelRef, photoRef]);
 
     expect(chatPrompts.some((p) => p.includes("Title: Zuzalu Architecture Workshop") && p.includes("Zuzalu, ZuTalk, Cordis"))).toBe(true);
-    expect(chatPrompts.some((p) => p.includes("Page turns:") && p.includes("Zuzalu, ZuTalk, Cordis"))).toBe(true);
+    expect(chatPrompts.some((p) => p.includes("Page turns:"))).toBe(false);
+    expect(h.root.records.storage.existing(h.cityDid)?.select({ type: DeckArticles.type, to: h.cityDid }) ?? []).toHaveLength(0);
 
     customEngine.dispose();
   });

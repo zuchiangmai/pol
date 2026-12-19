@@ -10,6 +10,7 @@ import {
 } from "@pol/app-kit";
 import { articleFields } from "./article.ts";
 import { manuscriptKeys, manuscriptStatus } from "./article-languages.ts";
+import { pairedArticleBlockOf } from "./fold.ts";
 import type { Archive, TranslateProgress } from "./model.ts";
 import type { ArchiveServices } from "./services.ts";
 
@@ -60,7 +61,7 @@ export function recordingEditions(options: EditionOptions) {
       if (!services.policy(city).on) throw new Error("AI isn’t turned on in this city.");
       if (part === "article") {
         const b = w.blocks.get(id);
-        if (b?.kind !== "deck") throw new Error(MISSING);
+        if (b?.kind !== "deck" && b?.kind !== "recap" && b?.kind !== "article") throw new Error(MISSING);
         if (!b.may.see || b.archived || b.private || b.waiting || b.state !== "open") throw new Error(DENIED);
       } else {
         const tape = w.tapes.get(id);
@@ -111,8 +112,10 @@ export function recordingEditions(options: EditionOptions) {
       return { done, total };
     };
     if (part === "article") {
-      const block = current().blocks.get(id);
-      if (!block) throw new Error(MISSING);
+      const snap = current();
+      const targetBlock = snap.blocks.get(id);
+      const block = targetBlock ? pairedArticleBlockOf(snap.blocks, targetBlock) : undefined;
+      if (!targetBlock || !block) throw new Error(MISSING);
       const status = manuscriptStatus(block, lang, city);
       if (status === "published") return { done: 0, total: 0 };
       if (status === "pending") throw new Error(MISSING);
@@ -126,8 +129,17 @@ export function recordingEditions(options: EditionOptions) {
       const article = source !== undefined && articles?.get(source);
       if (!article || source === undefined) throw new Error(MISSING);
       const check = () => {
-        const live = current().blocks.get(id);
-        if (!live || live.revision !== block.revision || manuscriptStatus(live, lang, city) !== "missing") throw new Error(CHANGED);
+        const liveSnap = current();
+        const liveTarget = liveSnap.blocks.get(id);
+        const live = liveTarget ? pairedArticleBlockOf(liveSnap.blocks, liveTarget) : undefined;
+        if (
+          !liveTarget ||
+          !live ||
+          liveTarget.revision !== targetBlock.revision ||
+          live.revision !== block.revision ||
+          manuscriptStatus(live, lang, city) !== "missing"
+        )
+          throw new Error(CHANGED);
       };
       const key = JSON.stringify([actor, id, block.revision, source, lang]);
       const fields = articleFields(article);

@@ -105,7 +105,8 @@ span.pz-star {
   font: 600 var(--ui-text-xs) / 1 var(--ui-font);
   font-variant-numeric: tabular-nums;
 }
-.pz-article {
+.pz-article,
+.pz-recap {
   background: var(--ui-raised);
   box-shadow: inset 0 0 0 1px var(--ui-line);
 }
@@ -169,11 +170,13 @@ span.pz-star {
   bottom: var(--inset);
   color: var(--ui-accent);
 }
-.pz-article .pz-media {
+.pz-article .pz-media,
+.pz-recap .pz-media {
   box-sizing: border-box;
   padding: 0 clamp(12px, 7cqw, 20px) clamp(12px, 7cqw, 20px);
 }
-.pz-article img {
+.pz-article img,
+.pz-recap img {
   border-radius: var(--ui-radius-sm);
   background: var(--ui-soft);
 }

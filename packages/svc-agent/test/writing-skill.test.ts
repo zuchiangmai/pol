@@ -80,10 +80,14 @@ test("the staged writing router leads to a standalone explanation without bloati
   const article = read("illustrated-writing");
   expect(article).toContain("Make the phenomenon");
   expect(article).toContain("impersonal voice");
-  expect(article).toContain("event coverage");
+  expect(article).toContain("70% Rigorous knowledge and mechanism");
+  expect(article).toContain("ZERO visible captions on room photos");
+  expect(article).toContain("Sepia prose calibration");
   expect(article).toContain("keep the images, sequence and credits");
   expect(article).not.toContain("pol_event_materials");
   expect(read("event-recap")).not.toMatch(/Keep all substantive|1-4 sharp/);
+  expect(read("event-recap")).toContain("Replay");
+  expect(read("event-recap")).toContain("Recap");
 });
 
 test.each([
@@ -95,10 +99,12 @@ test.each([
   const brief = writingBrief(source, language, "new transcript");
   expect(brief.match(/Make the phenomenon/g)).toHaveLength(1);
   expect(brief).toContain("impersonal voice");
-  expect(brief).toContain("event coverage");
+  expect(brief).toContain("Markdown summary tables");
+  expect(brief).toContain("colon-free title");
+  expect(brief).toContain("ZERO visible captions on room photos");
   expect(brief).toContain("complementary");
   expect(brief).toContain("Never generate");
   expect(brief).toContain("new transcript");
-  expect(brief).not.toMatch(/Keep all substantive|1-4 sharp|pol_event_materials|\.\.\/event-recap/);
+  expect(brief).not.toMatch(/Edited Article|Slide transcript|Keep all substantive|1-4 sharp|pol_event_materials|\.\.\/event-recap/);
   expect(brief).toContain(language ? `in ${language} for the owner's private Post` : "bilingual editions");
 });

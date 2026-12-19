@@ -1,4 +1,4 @@
-import { archiveCreditsOf, type CreatorCredits, personSlug, resolvedCreators } from "@pol/app-kit";
+import { archiveCreditsOf, type CreatorCredits, normalizeLegacyCompilerRole, personSlug, resolvedCreators } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { CreatorEditor, type CreatorEditorProps } from "@pol/ui-kit/creator-editor";
 import { Sheet } from "@pol/ui-kit/sheet";
@@ -54,6 +54,7 @@ export function MaterialCredits({
       <span className="ar-sharer-v">
         {creators.map((p, i) => {
           const label = p.name ?? p.did;
+          const role = normalizeLegacyCompilerRole(p.roleName);
           const href = p.did ? `/@${personSlug(p.did, names.handle?.(p.did), w.residents).replace(/^@/, "")}` : p.url;
           return (
             <Fragment key={JSON.stringify(p)}>
@@ -66,7 +67,7 @@ export function MaterialCredits({
                 ) : (
                   label
                 )}
-                {p.roleName ? <small> · {p.roleName}</small> : null}
+                {role ? <small> · {role}</small> : null}
               </span>
             </Fragment>
           );

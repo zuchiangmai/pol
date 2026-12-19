@@ -203,7 +203,7 @@ function EventDrafts({
         </select>
         <select
           className="ui-select"
-          aria-label={t("Article Language")}
+          aria-label={t("Recap Language")}
           value={language}
           disabled={disabled}
           onChange={(e) => setLanguage(e.currentTarget.value)}
@@ -235,7 +235,7 @@ function EventDrafts({
           <div role="status">
             <strong>
               {checked.status === "waiting"
-                ? t("Waiting for recordings and slides")
+                ? t("Waiting for event recordings")
                 : t("Sample event · {name}", { name: checked.status.slice(6) })}
             </strong>
             <div>{t("New events only. Each revision counts toward the limit and uses your AI budget.")}</div>

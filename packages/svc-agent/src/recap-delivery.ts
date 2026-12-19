@@ -42,6 +42,7 @@ export async function prepareRecapRecording(
   const parts = source.parts ?? [{ cid: source.audio, offset: 0 }];
   const timeline = source.recordingParts?.length ? source.recordingParts : parts;
   const ends = new Map(timeline.map((part, i) => [part.offset, timeline[i + 1]?.offset ?? source.durationMs]));
+  const maxCoveredBefore = (plan?.usable ?? []).reduce((max, s) => Math.max(max, s.t + s.d), 0);
   const recognized: TranscriptSeg[] = [];
   const checkpoints: { key: string; start: number; end: number }[] = [];
   for (const [index, part] of parts.entries()) {
@@ -53,13 +54,32 @@ export async function prepareRecapRecording(
       ? JSON.parse(new TextDecoder().decode(prior))
       : (await read(part.cid, "mime" in part ? part.mime : undefined)).segments;
     const checked = recognizedRecapSpeech(spoken, end === undefined ? undefined : end - part.offset);
-    if (!checked.usable.length || checked.damaged) {
+    const isFinalTail =
+      source.durationMs !== undefined &&
+      end === source.durationMs &&
+      !plan?.requiredSpeech.some((gap) => part.offset < gap.endMs && gap.startMs < end);
+    const allowSilentFinalChunk =
+      isFinalTail &&
+      !checked.damaged &&
+      !spoken.length &&
+      maxCoveredBefore > 0 &&
+      source.durationMs - Math.max(part.offset, maxCoveredBefore) <= Math.min(180_000, Math.floor(source.durationMs * 0.1));
+    if ((!checked.usable.length && !allowSilentFinalChunk) || checked.damaged) {
       if (prior) store.removeFile(job, key);
       throw new IncompleteRecording();
     }
     if (!prior && parts.length > 1) store.stageFiles(job, [{ path: key, bytes: new TextEncoder().encode(JSON.stringify(spoken)) }]);
     checkpoints.push({ key, start: part.offset, end: end ?? Infinity });
     for (const line of checked.usable) recognized.push({ ...line, t: line.t + part.offset });
+    if (isFinalTail && source.durationMs !== undefined) {
+      const partLastEnd = checked.usable.reduce(
+        (max, line) => Math.max(max, line.t + line.d + part.offset),
+        Math.max(part.offset, maxCoveredBefore),
+      );
+      if (partLastEnd < source.durationMs) {
+        recognized.push({ t: partLastEnd, d: source.durationMs - partLastEnd, sp: "", text: "[Silence]" });
+      }
+    }
   }
   const segs = fillTranscriptGaps(plan?.usable ?? [], recognized, plan?.gaps ?? [{ startMs: 0, endMs: Infinity }]);
   const missing = missingRecapSpeech(segs, source.durationMs, plan?.requiredSpeech);
@@ -158,10 +178,14 @@ function matchesQuote(spoken: readonly TranscriptSeg[], time: number, text: stri
   });
 }
 
-function checkArticleText(value: unknown) {
+const MARKDOWN_TABLE_SEPARATOR = /^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*(?::?-{3,}:?\s*)?$/m;
+
+function checkArticleText(value: unknown, allowTables = false) {
   if (typeof value !== "string") return;
   if (/^\s*(?:\[|【|<|（|\()\s*(?:插图占位|待补图|待插图|图片占位|insert (?:image|photo|figure)|image placeholder|todo:)/iu.test(value))
     throw new Error("Replace the placeholder with a supplied image block or finish the paragraph.");
+  if (!allowTables && MARKDOWN_TABLE_SEPARATOR.test(value))
+    throw new Error("Write continuous article prose instead of inserting a Markdown summary table.");
 }
 
 export function recapArchiveUrl(site: string | undefined, material: Uint8Array | undefined) {
@@ -226,7 +250,7 @@ export function bindRecapEdition(
   const spoken = segs.filter((s) => s.text.trim()).sort((a, b) => a.t - b.t);
   if (!spoken.length) throw new Error("This recording contains no speech.");
   if (body.edition === "manuscript" || body.verbatim === true) {
-    throw new Error("Do not submit a raw manuscript edition. Deliver the complete illustrated Edited Article in body.blocks.");
+    throw new Error("Do not submit a raw manuscript edition. Deliver the complete illustrated Recap in body.blocks.");
   }
   checkArticleText(body.lead);
   const issues: string[] = [];
@@ -244,7 +268,7 @@ export function bindRecapEdition(
     const b = asObject(rawBlock);
     if (!b) throw new Error("Use a structured content block.");
     checkArticleText(b.text);
-    checkArticleText(b.caption);
+    checkArticleText(b.caption, true);
     if (b.cover !== undefined && (typeof b.cover !== "boolean" || (b.kind !== "image" && b.kind !== "figure")))
       throw new Error("Use cover only on an image from this event.");
     const timeLabel = typeof b.timeLabel === "string" ? b.timeLabel.trim().replace(/^\[([\d:]+)\]$/, "$1") : b.timeLabel;
@@ -273,12 +297,25 @@ export function bindRecapEdition(
       const mediaPath = typeof b.mediaPath === "string" ? b.mediaPath.trim() : "";
       const matchedBlob =
         (mediaPath ? blobByPath.get(mediaPath) : undefined) ?? (typeof b.cid === "string" ? blobByCid.get(b.cid) : undefined);
-      const p = typeof b.asset === "number" ? source.pictures[b.asset - 1] : source.pictures.find((item) => item.cid === b.cid);
+      const visualMatch = mediaPath ? /(?:^|\/)visual-(\d+)\.[a-z0-9]+$/i.exec(mediaPath) : null;
+      const isDeckMediaPath = Boolean(mediaPath && /^\/?(?:workspace\/)?work\/deck\/[^/]+\.png$/i.test(mediaPath));
+      const p =
+        typeof b.asset === "number"
+          ? source.pictures[b.asset - 1]
+          : ((typeof b.cid === "string"
+              ? source.pictures.find((item) => item.cid === b.cid && (!isDeckMediaPath || item.slide === b.slide))
+              : undefined) ??
+            (matchedBlob
+              ? source.pictures.find((item) => item.cid === matchedBlob.cid && (!isDeckMediaPath || item.slide === b.slide))
+              : undefined) ??
+            (visualMatch ? source.pictures[Number(visualMatch[1]) - 1] : undefined));
       if (!p && !matchedBlob) {
         throw new Error("Choose an original event photo asset, supplied slide CID, or promoted rendered slide mediaPath.");
       }
+      const cleanCaption = typeof b.caption === "string" ? b.caption.trim() : "";
       if (p) {
         if (b.slide !== undefined && b.slide !== p.slide) throw new Error("Match the slide number to the selected image.");
+        const keepCaption = Boolean(p.slide) && cleanCaption !== "";
         return {
           kind: "image" as const,
           cid: p.cid,
@@ -286,7 +323,7 @@ export function bindRecapEdition(
           mime: p.mime,
           size: p.size,
           ...(p.slide ? { slide: p.slide } : {}),
-          ...(typeof b.caption === "string" ? { caption: b.caption } : {}),
+          ...(keepCaption ? { caption: cleanCaption } : {}),
           ...(typeof timeLabel === "string" ? { timeLabel } : {}),
         };
       }
@@ -311,7 +348,7 @@ export function bindRecapEdition(
         mime: blob.mime,
         size: blob.size,
         ...(slide !== undefined ? { slide } : {}),
-        ...(typeof b.caption === "string" ? { caption: b.caption } : {}),
+        ...(cleanCaption ? { caption: cleanCaption } : {}),
         ...(typeof timeLabel === "string" ? { timeLabel } : {}),
       };
     }
@@ -361,8 +398,11 @@ export function bindRecapEdition(
       : undefined;
   const result = {
     edition: "story" as const,
+    workKind: "recap" as const,
+    eventRef: source.event,
     lang,
     ...(captions?.length ? { captions } : {}),
+    ...(source.slideCount && source.slideCount > 0 ? { slideCount: source.slideCount } : {}),
     title: body.title,
     lead: body.lead,
     blocks,
@@ -370,7 +410,7 @@ export function bindRecapEdition(
   const draft = readRecapEdition(JSON.stringify(result), source, promotedBlobs);
   if (!draft)
     throw new Error(
-      "Deliver an illustrated Edited Article with prose blocks and at least one inline slide or event photo (up to 80 images, at most one separate cover).",
+      "Deliver an illustrated Recap with prose blocks and at least one inline slide or event photo (up to 80 images, at most one separate cover).",
     );
   const figures = draft.blocks.filter((b) => b.kind === "image");
   const used = new Set(figures.map((b) => b.cid));
@@ -381,7 +421,7 @@ export function bindRecapEdition(
     .map((b) => recapProse(b.text))
     .join(" ");
   if (normalize(prose) === normalize(spoken.map((s) => recapProse(s.text)).join(" ")))
-    throw new Error("Write a distinct Edited Article using the talk as evidence.");
+    throw new Error("Write a distinct Recap using the talk as evidence.");
   if (includeSource && archiveUrl) return { ...draft, blocks: [...draft.blocks, { kind: "paragraph" as const, text: archiveUrl }] };
   return draft;
 }

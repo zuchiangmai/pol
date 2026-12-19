@@ -4,7 +4,7 @@ description: Contemplative, zero-omission bilingual translation workflow between
 ---
 # Careful Translation Skill (静心翻译)
 
-Use this skill for high-craft bilingual translation (`zh-Hans` <-> `en`) of Archive manuscripts, timed talk transcripts, essays, and Post articles where zero omission and natural human prose are mandatory.
+Use this skill for high-craft bilingual translation (`zh-Hans` <-> `en`) of `Recap` works, standalone `Article` pieces, and timed `Transcript` files where zero omission, locked terminology, and Sepia-calibrated human prose are mandatory.
 
 ## 1. Full Read & Terminology / Tone Lock (Before Translating Line 1)
 
@@ -43,18 +43,17 @@ After assembling `/workspace/work/translated.md` (or `.json`), run a `pol-py` ve
 2. **Anchor parity**: assert the ordered sequence of `@MM:SS`, `#N`, `[MM:SS]`, block kinds (`sub`, `point`, `step`, `quote`, `figure`, `note`), and `slide:N` IDs matches the source sequence 100%.
 3. **Density & tail check**: flag any paragraph whose length drops unexpectedly (`zh-Hans` char count `< 0.30 * en_chars`, or `en` word count `< 0.35 * zh_cjk_chars`) and verify the final timestamp equals the source's final timestamp. Re-translate any shortchanged block in full.
 
-## 4. Natural Idiomatic Prose Polish
+## 4. Sepia Prose Calibration & Idiomatic Polish
 
-Read the assembled translation end-to-end and strip translationese and AI clichés without altering facts or block counts:
+Read the assembled translation end-to-end and strip translationese and AI tells without altering facts, numbers, or block counts:
 
 - **Into `zh-Hans`**:
-  - Replace stiff passive/nominalized calques (`被…所影响`, `进行了一个…的探讨`, `作为一个…的存在`, `在…的语境之下`) with direct, natural Chinese verbs and clean clause order.
-  - Keep punctuation idiomatic (`……`, `——`, paired quotation marks, no stray spaces inside pure Chinese clauses) while preserving exact Markdown markers (`## `, `[MM:SS] `, `**...**`, `![...](slide:N)`).
+  - Replace stiff passive/nominalized calques (`被…所影响`, `进行了一个…的探讨`, `作为一个…的存在`, `在…的语境之下`), nominalized `○○性/○○化` subjects, dummy verbs (`进行探讨`, `加以说明`), clause-initial connective chains (`此外`, `与此同时`, `总而言之`), `不是…而是…` clusters, and `坦言` overuse with direct, natural Chinese verbs and clean clause order.
+  - Never wrap non-code terms (such as PCSK9 or N=157) in monospace backticks. Keep punctuation idiomatic (`……`, `——`, paired quotation marks, no stray spaces inside pure Chinese clauses) while preserving exact structural markers.
 - **Into `en`**:
-  - Cut AI filler and throat-clearing (`delve`, `tapestry`, `it is worth noting`, `moreover`, `in conclusion`, `underscores`).
-  - Prefer active verbs, concrete nouns, and the speaker's authentic cadence over wooden literalism.
+  - Cut AI filler and throat-clearing (`delve`, `tapestry`, `it is worth noting`, `moreover`, `in conclusion`, `underscores`, `not X, but Y` clusters).
+  - Prefer active verbs, concrete nouns, and natural sentence-length variation over wooden literalism.
 
 ## 5. Deliver
 
-- For an Archive deck manuscript translation, propose `archive.saveArticle` (`id`, `lang: "zh-Hans"` or `"en"`, `markdown`) via `pol_propose_actions`.
-- For a standalone article or batch review, deliver via `pol_deliver_draft` (`kind: "post_article"` or `"archive_batch"`).
+- Deliver translated `Recap` or standalone `Article` editions via `pol_deliver_draft` (`kind: "post_article"`), locking block order, images, and room-photo omitted captions 1:1 with the source edition.

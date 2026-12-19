@@ -86,7 +86,7 @@ import {
 } from "./checkpoints.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
-import { editorialInstructions, editorialSkills, illustratedWriting } from "./editorial-skills.ts";
+import { editorialInstructions, editorialSkills, illustratedWriting, writingSkill } from "./editorial-skills.ts";
 import { type GardenTurn, hasSelectedGardenInputs } from "./garden-direction.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption } from "./interruption.ts";
 import { isSyntheticToolImageMessage } from "./memory-revisions.ts";
@@ -1253,8 +1253,8 @@ export class AgentRunner {
     const archiveAllowed = allowedTools.has("search_records") && (!job.plugins || job.plugins.includes("archive"));
     if (archiveAllowed && allowedTools.has("event_materials")) {
       base.push(...editorialSkills);
-    } else if (privateTurn(job.clientId)) {
-      base.push(illustratedWriting);
+    } else {
+      base.push(writingSkill, illustratedWriting);
     }
     if (archiveAllowed) {
       base.push(archiveReading);
@@ -6202,7 +6202,7 @@ export class AgentRunner {
     if (tRecap) {
       const articles = recapArticles(targetJob.deliverables, tRecap);
       if (!articles) {
-        return { ok: false, reason: "Deliver the illustrated Edited Article before finishing." };
+        return { ok: false, reason: "Deliver the illustrated Recap before finishing." };
       }
       const request = personalArticle(this.store.recapTrigger(targetJob.id));
       if (
@@ -6216,7 +6216,7 @@ export class AgentRunner {
         const hasEn = articles.some((a) => a.lang === "en");
         const hasZh = articles.some((a) => a.lang === "zh-Hans");
         if (!hasEn || !hasZh) {
-          return { ok: false, reason: "Deliver both English (en) and Simplified Chinese (zh-Hans) editions of the Edited Article." };
+          return { ok: false, reason: "Deliver both English (en) and Simplified Chinese (zh-Hans) editions of the Recap." };
         }
       }
     }

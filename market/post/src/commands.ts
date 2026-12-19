@@ -482,7 +482,7 @@ export function postCommands(ops: PostCommandOps) {
       args: s.object({
         query: s.optional(s.doc(s.string(256), "Filter by draft or published post text")),
         scheduledOnly: s.optional(s.doc(s.boolean(), "Only include scheduled drafts")),
-        limit: s.optional(s.doc(s.int(), "Maximum number of drafts and published notes to return")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of drafts and published posts to return")),
         cursor: CURSOR_ARG,
       }),
       ret: s.object({
@@ -944,9 +944,9 @@ export function postCommands(ops: PostCommandOps) {
         }),
     }),
     setCredits: cmd({
-      doc: "Replace credits on your published note without sending a new post. Omit creator and creditText to clear both.",
+      doc: "Replace credits on your published post without sending a new post. Omit creator and creditText to clear both.",
       effect: "write",
-      args: s.object({ id: s.doc(s.text(256), "Published note key or short code"), ...creatorFields }),
+      args: s.object({ id: s.doc(s.text(256), "Published post key or short code"), ...creatorFields }),
       ret: s.object({ key: s.string(), code: s.string(), ...creatorFields }),
       run: (args) => {
         const credits = creditsOf(args);
@@ -961,7 +961,7 @@ export function postCommands(ops: PostCommandOps) {
       doc: "Withdraw a published post receipt from the local city log.",
       effect: "write",
       confirm: true,
-      args: s.object({ id: s.doc(s.text(256), "Published note key or short code") }),
+      args: s.object({ id: s.doc(s.text(256), "Published post key or short code") }),
       ret: s.object({ key: s.string(), code: s.string(), removed: s.boolean() }),
       errs: {
         not_found: "Published note not found.",
@@ -1016,9 +1016,7 @@ export function postCommands(ops: PostCommandOps) {
             "Resolve a conflicting revision after comparing both drafts, using the current base hash",
           ),
         ),
-        edition: s.optional(
-          s.doc(s.string(35), "Open a specific language edition (e.g. en, zh-Hans) or legacy edition (story, manuscript)"),
-        ),
+        edition: s.optional(s.doc(s.string(35), "Open a specific language edition (e.g. en, zh-Hans)")),
       }),
       ret: s.object({ draftId: s.optional(s.text(128)) }),
       run: (args) =>
@@ -1431,7 +1429,7 @@ export function postCommands(ops: PostCommandOps) {
       effect: "write",
       args: s.object({
         event: s.doc(s.text(256), "Event record ref"),
-        kind: s.doc(s.oneOf("promote", "recap"), "Use promote for an event announcement or recap for a summary"),
+        kind: s.doc(s.oneOf("promote", "recap"), "Use promote for an event announcement or recap for a post-event recap thread"),
         refs: s.optional(s.doc(s.array(s.string(256), 40), "Up to 40 material references to include in the draft")),
         link: s.optional(s.doc(s.string(500), "Event URL to include in the draft, up to 500 characters")),
       }),
@@ -1445,7 +1443,7 @@ export function postCommands(ops: PostCommandOps) {
         ),
     }),
     splitText: cmd({
-      doc: "Split a longer note or title/body into social-sized thread segments.",
+      doc: "Split a longer text or title/body into social-sized thread segments.",
       effect: "write",
       args: s.object({
         title: s.doc(s.string(200), "Title for the source text, up to 200 characters"),
@@ -1473,11 +1471,11 @@ export function postCommands(ops: PostCommandOps) {
       },
     }),
     loadDeckChapters: cmd({
-      doc: "Extract slide-aligned chapters and quotes from an Archive Illustrated Deck material item.",
+      doc: "Extract slide-aligned chapters and quotes from an Archive Replay, Recap, or Article material item.",
       effect: "read",
       args: s.object({
-        itemId: s.doc(s.text(256), "Archive Illustrated Deck item ID"),
-        preferredLang: s.optional(s.doc(s.string(40), "Preferred language tag for the deck chapters")),
+        itemId: s.doc(s.text(256), "Archive Replay, Recap, or Article item ID"),
+        preferredLang: s.optional(s.doc(s.string(40), "Preferred language tag for the chapters")),
         limit: LIMIT_ARG,
         cursor: CURSOR_ARG,
       }),
@@ -1487,7 +1485,7 @@ export function postCommands(ops: PostCommandOps) {
         nextCursor: s.optional(s.string()),
       }),
       run: ({ itemId, preferredLang, limit, cursor }) =>
-        guard("Verify deck item ID and retry post.loadDeckChapters.", async () => {
+        guard("Verify material item ID and retry post.loadDeckChapters.", async () => {
           const allChapters = ops.loadDeckChapters ? await ops.loadDeckChapters(itemId, preferredLang) : [];
           const page = paginateItems(allChapters, limit, cursor);
           return {
@@ -1501,10 +1499,10 @@ export function postCommands(ops: PostCommandOps) {
         }),
     }),
     createFromDeck: cmd({
-      doc: "Convert an Archive Illustrated Deck into a structured long-form article or thread draft.",
+      doc: "Import an Archive Recap or Article into a structured article or thread draft.",
       effect: "write",
       args: s.object({
-        itemId: s.doc(s.text(256), "Archive Illustrated Deck item ID"),
+        itemId: s.doc(s.text(256), "Archive Recap or Article item ID"),
         format: s.doc(draftFormatSchema, "Use short for a thread or article for a long-form post"),
         slides: s.optional(s.doc(s.array(deckSlideAttachmentSchema, 60), "Up to 60 slide attachments with page numbers and media")),
         slideTexts: s.optional(
@@ -1513,11 +1511,11 @@ export function postCommands(ops: PostCommandOps) {
         targets: s.optional(
           s.doc(s.array(targetSchema, 32), "Up to 32 publishing targets with platform, owner, account ID and optional holder DID"),
         ),
-        preferredLang: s.optional(s.doc(s.string(40), "Preferred language tag for the deck chapters")),
+        preferredLang: s.optional(s.doc(s.string(40), "Preferred language tag for the edition")),
       }),
       ret: s.object({ id: s.string(), code: s.string() }),
       run: (args) =>
-        guard("Verify Illustrated Deck material ID and retry post.createFromDeck.", async () => {
+        guard("Verify Recap or Article material ID and retry post.createFromDeck.", async () => {
           await ops.readStudio();
           const numericSlideTexts: Record<number, string> = {};
           if (args.slideTexts) {
@@ -1586,7 +1584,7 @@ export function postCommands(ops: PostCommandOps) {
         viewerDid: s.optional(s.doc(s.string(256), "Expected viewer DID for this receipt")),
         cityDid: s.optional(s.doc(s.string(256), "Expected city DID for this receipt")),
         draftId: s.optional(s.doc(s.text(128), "Local draft ID associated with this receipt")),
-        noteKey: s.optional(s.doc(s.string(200), "Key of the note to create or update with this receipt")),
+        noteKey: s.optional(s.doc(s.string(200), "Key of the published post record to create or update with this receipt")),
         platform: s.doc(s.string(32), "Channel ID, up to 32 lowercase letters, digits or hyphens starting with a letter"),
         url: s.doc(s.string(2000), "HTTPS URL of the published post, up to 2,000 characters"),
         handle: s.optional(s.doc(s.string(200), "Platform account handle")),

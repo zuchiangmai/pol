@@ -1005,6 +1005,11 @@ function Info(props: EditorProps): ReactNode {
   const formatMaterialNote = (item: ArchiveMaterialItem): string => {
     if (item.kind === "link" && item.url) return `${item.title}\n${item.url}`;
     const body = item.fullText?.trim() || item.excerpt.trim();
+    if (item.workKind === "recap" || item.workKind === "article" || item.article !== undefined) {
+      if (!body) return item.title;
+      if (!item.title.trim() || body === item.title || body.startsWith(`${item.title}\n`)) return body;
+      return `${item.title}\n${body}`;
+    }
     if (body && body !== item.title) return `${item.title}\n${body}`;
     return item.title;
   };
@@ -1135,7 +1140,8 @@ function Info(props: EditorProps): ReactNode {
                     {t("Set as Cover")}
                   </Button>
                 ) : null
-              ) : item.kind === "audio" ? (
+              ) : item.kind === "audio" ||
+                (item.workKind === "replay" && Boolean(item.tapeKey || item.inlineQuotes?.length || item.deck?.takeRef)) ? (
                 <>
                   <Button variant="primary" onClick={toggleAudio}>
                     {expanded ? t("Hide Quotes") : t("Show Quotes")}

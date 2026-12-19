@@ -2,12 +2,15 @@ import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
+  ArcConnects,
   alignmentOffset,
   archiveDecksFromHeld,
   archiveFilesFromHeld,
   archiveFromHeld,
   archivePublicAccess,
+  articleWorkKind,
   calendarFromHeld,
+  classifyArchiveTextItem,
   DeckArticles,
   DeckFlips,
   type DeckMaterial,
@@ -16,6 +19,7 @@ import {
   Hidden,
   type Infer,
   type Item,
+  inferPresentationSlides,
   Marks,
   Materials,
   parseHeld,
@@ -44,6 +48,7 @@ import type { Storage } from "@pol/host";
 import type { Who } from "@pol/svc-kit";
 import { Cid, DRISL, toHex } from "@pol/zu";
 import { createStorageCityReader, loadFoldedCityView } from "./city-reader.ts";
+import { decodeStoredTranscriptSegs, parseTextTranscriptToFile } from "./deck-audio.ts";
 import { checkRecapSpeech } from "./recap-quality.ts";
 import { buildTranscriptPromptLines, slideSample } from "./recap-transcript.ts";
 import { detectMediaMime } from "./tools.ts";
@@ -112,6 +117,7 @@ interface Recording {
   readonly ref: string;
   readonly at: number;
   readonly title: string;
+  readonly item: Item<unknown>;
   readonly take?: Take;
   readonly audio?: FileEntry;
   readonly recordingParts: NonNullable<RecapSource["recordingParts"]>;
@@ -211,6 +217,64 @@ const watchedTypes = [
 export function recapVersion(storage: Storage, city: string): string {
   return watchedTypes.map((type) => storage.catalog.version(city, type)).join(",");
 }
+const SLIDE_PDF_HINT = /\.(?:pptx?|key)\.pdf$|\b(?:slides?|presentation|deck|pptx?|keynote)\b|课件|幻灯片/i;
+const TRANSCRIPT_PDF_HINT = /\b(?:transcript|subtitles?|captions?|minutes)\b|逐字稿|字幕文稿|字幕|纪要/i;
+
+export function pdfBoxAspectRatio(bytes: Uint8Array): number | undefined {
+  if (bytes.byteLength < 5 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46 || bytes[4] !== 0x2d) {
+    return undefined;
+  }
+  const sampleLimit = 262_144;
+  const decoder = new TextDecoder("latin1");
+  const text =
+    bytes.byteLength <= sampleLimit * 2
+      ? decoder.decode(bytes)
+      : `${decoder.decode(bytes.subarray(0, sampleLimit))}\n${decoder.decode(bytes.subarray(bytes.byteLength - sampleLimit))}`;
+  const boxRe =
+    /\/(CropBox|MediaBox)\s*\[\s*([+-]?\d+(?:\.\d+)?)\s+([+-]?\d+(?:\.\d+)?)\s+([+-]?\d+(?:\.\d+)?)\s+([+-]?\d+(?:\.\d+)?)\s*\]/g;
+  let mediaRatio: number | undefined;
+  for (const match of text.matchAll(boxRe)) {
+    const rawW = Math.abs(Number(match[4]) - Number(match[2]));
+    const rawH = Math.abs(Number(match[5]) - Number(match[3]));
+    if (!(rawW > 0 && rawH > 0)) continue;
+    const around = text.slice(Math.max(0, (match.index ?? 0) - 240), Math.min(text.length, (match.index ?? 0) + 240));
+    const rotateMatch = /\/Rotate\s+(-?\d+)\b/.exec(around);
+    const rot = rotateMatch ? ((Number(rotateMatch[1]) % 360) + 360) % 360 : 0;
+    const swapped = rot === 90 || rot === 270;
+    const w = swapped ? rawH : rawW;
+    const h = swapped ? rawW : rawH;
+    const ratio = w / h;
+    if (match[1] === "CropBox") return ratio;
+    if (mediaRatio === undefined) mediaRatio = ratio;
+  }
+  return mediaRatio;
+}
+
+export function isSlidePdf(
+  file: { readonly name?: string; readonly type?: string },
+  title: string,
+  bytes?: Uint8Array,
+  pages?: number,
+): boolean {
+  const label = `${title} ${file.name ?? ""}`.trim();
+  const hinted = SLIDE_PDF_HINT.test(label);
+  const transcriptNamed = TRANSCRIPT_PDF_HINT.test(label) && !/\.(?:pptx?|key)\.pdf$/i.test(file.name ?? "");
+  if (bytes) {
+    const head = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.byteLength, 16_384)));
+    const isSkia = /Skia\/PDF/i.test(head);
+    const ratio = pdfBoxAspectRatio(bytes);
+    if (ratio !== undefined) {
+      if (ratio < 1) return false;
+      if (ratio >= 1.25) return !transcriptNamed;
+      return hinted && !isSkia && !transcriptNamed;
+    }
+    if (isSkia) return false;
+    if (hinted) return !transcriptNamed;
+    if ((pages ?? 0) >= 2 && !transcriptNamed) return true;
+  }
+  return hinted && !transcriptNamed;
+}
+
 const isSlides = (file: FileEntry) => presentationFile(file) !== undefined;
 const isPhoto = (file: FileEntry) => /^image\/(jpeg|png|webp|gif)$/.test(file.type);
 function photo(storage: Storage, file: FileEntry, ref: string, slide?: number): RecapPicture | undefined {
@@ -227,6 +291,8 @@ function rasterExtension(mime: string) {
       return "png";
     case "image/webp":
       return "webp";
+    case "image/gif":
+      return "gif";
     default:
       return;
   }
@@ -288,11 +354,12 @@ async function preparePictures(
     const ext = format === "pdf" ? "pdf" : "pptx";
     const name = `deck.${ext}`;
     attachments.push({ name, cid: first.cid, mime: first.type });
+    const inferredPages = !deck.body.pages ? inferPresentationSlides(bytes, first)?.pages : undefined;
     return {
       pictures,
       visuals,
       attachments,
-      slideCount: Math.max(1, deck.body.pages ?? 0),
+      slideCount: Math.max(1, deck.body.pages ?? inferredPages ?? 0),
       presentationFile: {
         cid: first.cid,
         mime: first.type,
@@ -482,27 +549,87 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
     }
     return groups;
   }
-  const links = archiveFromHeld(held, view, old).filter(
-    (item) =>
-      !item.body.private &&
-      !item.archived &&
-      item.body.kind === "link" &&
-      item.body.url &&
-      presentationLink(item.body.url) &&
-      !blocked.has(ref(item)),
+  const visibleItems = archiveFromHeld(held, view, old).filter((item) => !item.body.private && !item.archived && !blocked.has(ref(item)));
+  const links = visibleItems.filter((item) => item.body.kind === "link" && item.body.url && presentationLink(item.body.url));
+  const heldBodyByRecordCid = new Map<string, string>();
+  for (const h of held) {
+    if (h.header.body) heldBodyByRecordCid.set(h.cid.toString(), h.header.body.toString());
+  }
+  const eventTranscriptItems = byLink(
+    visibleItems.filter(
+      (item) =>
+        !(item.body.text?.length === 20_000 && item.body.text.endsWith("…")) &&
+        classifyArchiveTextItem(item.body) === "transcript" &&
+        Boolean(item.body.text?.trim()),
+    ),
+    (x) => x.body.event,
   );
   const eventLinks = byLink(links, (x) => x.body.event);
-  const articles = byLink(
-    parseHeld(held, DeckArticles, city).filter((item) => !item.archived && !blocked.has(ref(item))),
-    (item) => item.body.deck,
-  );
+  const parsedArticles = parseHeld(held, DeckArticles, city).filter((item) => !item.archived && !blocked.has(ref(item)));
+  const articles = byLink(parsedArticles, (item) => item.body.deck);
+  const standaloneRecapsBySource = new Map<string, typeof parsedArticles>();
+  const standaloneRecapsByEvent = new Map<string, typeof parsedArticles>();
+  for (const art of parsedArticles) {
+    if (art.body.deck?.trim() || articleWorkKind(art.body) !== "recap") continue;
+    for (const src of art.body.from ?? []) {
+      const key = here(src);
+      const list = standaloneRecapsBySource.get(key);
+      if (list) list.push(art);
+      else standaloneRecapsBySource.set(key, [art]);
+    }
+    if (art.body.event) {
+      const evKey = here(art.body.event);
+      const list = standaloneRecapsByEvent.get(evKey);
+      if (list) list.push(art);
+      else standaloneRecapsByEvent.set(evKey, [art]);
+    }
+  }
   const residents = new Set(view.residents);
-  const articleState = (deck: Item<Slides>, hosts: ReadonlySet<string>, recorder?: string): Candidate["article"] => {
+  const articleState = (
+    deck: Item<Slides> | undefined,
+    hosts: ReadonlySet<string>,
+    recorder?: string,
+    recordingRef?: string,
+    originalRecordingRef?: string,
+    singleSessionEvent?: string,
+  ): Candidate["article"] => {
     let state: Candidate["article"] = "missing";
-    for (const article of articles.get(ref(deck)) ?? []) {
+    const seenArtCids = new Set<string>();
+    const linked: typeof parsedArticles = [];
+    const pushAll = (rows: typeof parsedArticles | undefined) => {
+      for (const row of rows ?? []) {
+        if (seenArtCids.has(row.cid)) continue;
+        seenArtCids.add(row.cid);
+        linked.push(row);
+      }
+    };
+    const deckKey = deck ? ref(deck) : undefined;
+    if (deckKey) {
+      pushAll(articles.get(deckKey));
+      pushAll(standaloneRecapsBySource.get(deckKey));
+    }
+    if (recordingRef) pushAll(standaloneRecapsBySource.get(recordingRef));
+    if (originalRecordingRef) pushAll(standaloneRecapsBySource.get(originalRecordingRef));
+    if (singleSessionEvent) {
+      const byEv = standaloneRecapsByEvent.get(singleSessionEvent) ?? [];
+      pushAll(
+        byEv.filter((row) => {
+          const from = (row.body.from ?? []).map(here);
+          if (from.length === 0) return true;
+          if (!recordingRef && !deckKey) return true;
+          return (
+            (recordingRef !== undefined && from.includes(recordingRef)) ||
+            (originalRecordingRef !== undefined && from.includes(originalRecordingRef)) ||
+            (deckKey !== undefined && from.includes(deckKey)) ||
+            singleSessionEvent !== ""
+          );
+        }),
+      );
+    }
+    for (const article of linked) {
       if (
-        article.by !== deck.by &&
-        article.by !== deck.body.sharer?.by &&
+        article.by !== deck?.by &&
+        article.by !== deck?.body.sharer?.by &&
         article.by !== recorder &&
         !residents.has(article.by) &&
         !hosts.has(resolveCityDid(view, article.by))
@@ -514,10 +641,25 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
     }
     return state;
   };
-  const eventFiles = byLink(
-    files.filter((f) => !blocked.has(ref(f))),
-    (x) => x.body.event,
-  );
+  const visibleFiles = files.filter((f) => !blocked.has(ref(f)));
+  const eventFiles = byLink(visibleFiles, (x) => x.body.event);
+  const latestConnect = new Map<string, { readonly chan: string; readonly to: string; readonly off: boolean }>();
+  for (const conn of [...parseHeld(held, ArcConnects, city)].sort((a, b) => b.at - a.at || (a.cid < b.cid ? 1 : -1))) {
+    const chan = here(conn.body.chan);
+    const to = here(conn.body.to);
+    const k = `${chan}|${to}`;
+    if (!latestConnect.has(k)) latestConnect.set(k, { chan, to, off: conn.body.off === true });
+  }
+  const visibleFileByRef = new Map(visibleFiles.map((f) => [ref(f), f]));
+  const connectedEventFiles = new Map<string, typeof visibleFiles>();
+  for (const conn of latestConnect.values()) {
+    if (conn.off) continue;
+    const fileItem = visibleFileByRef.get(conn.to);
+    if (!fileItem) continue;
+    const list = connectedEventFiles.get(conn.chan);
+    if (list) list.push(fileItem);
+    else connectedEventFiles.set(conn.chan, [fileItem]);
+  }
   const eventSlides = byLink(decks, (x) => x.body.event);
   const recordingSlides = byLink(decks, (x) => (!x.body.event ? x.body.take : undefined));
   const eventRecordings = byLink(takes, (x) => x.body.event);
@@ -531,7 +673,15 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
     const speakers = new Set([...office, ev.host, ...(ev.hosts ?? [])].map((did) => resolveCityDid(view, did)));
     const trusted = (item: { by: string }) => speakers.has(resolveCityDid(view, item.by));
     const readable = (item: { by: string; key: string }) => !blocked.has(ref(item)) && (trusted(item) || opts.review === true);
-    const materials = (eventFiles.get(event) ?? []).filter(readable);
+    const seenMaterialRefs = new Set<string>();
+    const rawMaterials: typeof visibleFiles = [];
+    for (const f of [...(eventFiles.get(event) ?? []), ...(connectedEventFiles.get(event) ?? [])]) {
+      const fRef = ref(f);
+      if (seenMaterialRefs.has(fRef) || latestConnect.get(`${event}|${fRef}`)?.off) continue;
+      seenMaterialRefs.add(fRef);
+      if (readable(f)) rawMaterials.push(f);
+    }
+    const materials = rawMaterials;
     const original = history && materials.find((f) => ref(f) === history.from[1] && f.body.kind === "file" && isSlides(f.body.file));
     const linked = (eventLinks.get(event) ?? []).filter(readable);
     const eventDecks: Item<Slides>[] = (eventSlides.get(event) ?? []).filter(readable);
@@ -558,6 +708,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
         ref: key,
         at: take.at,
         title: take.body.title,
+        item: take,
         take,
         recordingParts: ordered.map((p) => ({ cid: p.file, offset: p.t0 })),
         ...(incomplete ? { incomplete: true, breaks } : {}),
@@ -578,9 +729,25 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
             ref: ref(f),
             at: f.at,
             title: f.body.title,
+            item: f,
             audio: f.body.file,
             recordingParts: [{ cid: f.body.file.cid, offset: 0 }],
           });
+    }
+    if (!recordings.length) {
+      for (const txItem of (eventTranscriptItems.get(event) ?? []).filter(readable)) {
+        const bodyCidStr = heldBodyByRecordCid.get(txItem.cid);
+        const parsed = txItem.body.text ? parseTextTranscriptToFile(txItem.body.text) : undefined;
+        if (!bodyCidStr || !parsed?.segs.length || !readStoredBlob(storage, bodyCidStr)) continue;
+        recordings.push({
+          ref: ref(txItem),
+          at: txItem.at,
+          title: txItem.body.title,
+          item: txItem,
+          recordingParts: [],
+          transcript: bodyCidStr,
+        });
+      }
     }
     for (const r of recordings) eventDecks.push(...(recordingSlides.get(r.ref) ?? []).filter(readable));
     let documents = 0;
@@ -590,7 +757,8 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
       const format = presentationFile(f.body.file);
       if (!format || eventDecks.some((d) => d.body.files.some((p) => p.cid === f.body.file.cid))) continue;
       if (format === "pdf") {
-        if (!/\b(?:slides?|presentation|deck)\b|课件|幻灯片/i.test(`${f.body.title} ${f.body.file.name ?? ""}`)) {
+        const pdfBytes = readStoredBlob(storage, f.body.file.cid);
+        if (!isSlidePdf(f.body.file, f.body.title, pdfBytes, f.body.pages)) {
           documents++;
           continue;
         }
@@ -602,7 +770,10 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
         if (url) linksById.set(ref(f), url);
         continue;
       }
-      eventDecks.push({ ...f, body: { title: f.body.title, files: [f.body.file], event } });
+      eventDecks.push({
+        ...f,
+        body: { title: f.body.title, files: [f.body.file], ...(f.body.pages ? { pages: f.body.pages } : {}), event },
+      });
     }
     if (!eventDecks.length && opts.review) {
       for (const link of linked) {
@@ -632,7 +803,11 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
     const before = items.length;
     const sessions: Item<Slides>[] =
       opts.review && !eventDecks.length
-        ? recordings.flatMap((r) => (r.take ? [{ ...r.take, body: { event, title: "", files: [], take: r.ref } }] : []))
+        ? recordings.map((r) => ({
+            ...r.item,
+            ...(r.take ? { by: r.take.by, key: r.take.key } : {}),
+            body: { event, title: "", files: [], take: r.ref },
+          }))
         : eventDecks;
     for (const deck of sessions) {
       const deckRef = ref(deck);
@@ -645,7 +820,8 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
       let recording =
         matches.length === 1 ? matches[0] : !explicit && recordings.length === 1 && eventDecks.length === 1 ? recordings[0] : undefined;
       const url = linksById.get(deckRef);
-      if (!recording || (!deck.body.files.length && !url && deckRef !== recording.ref)) continue;
+      const slideLessSession = Boolean(opts.review && !eventDecks.length && explicit === recording?.ref);
+      if (!recording || (!deck.body.files.length && !url && !slideLessSession && deckRef !== recording.ref)) continue;
       if (opts.review && recording.incomplete && recording.breaks?.length && recording.transcript) {
         const original = recording;
         const raw = readStoredBlob(storage, recording.transcript);
@@ -673,12 +849,17 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
       }
       const transcript = recording.transcript;
       if (!transcript && !recording.audio) continue;
-      const eligible = photos.filter(
-        (p) =>
-          ((recordings.length === 1 && sessions.length === 1) ||
-            p.body.from?.some((r) => here(r) === recording.ref || here(r) === deckRef)) &&
-          !deck.body.files.some((f) => f.cid === p.body.file.cid),
-      );
+      const otherSessionRefs = new Set<string>([
+        ...recordings.map((r) => r.ref).filter((r) => r !== recording.ref && r !== recording.replacement?.original),
+        ...sessions.map((s) => ref(s)).filter((r) => r !== deckRef),
+      ]);
+      const eligible = photos.filter((p) => {
+        if (deck.body.files.some((f) => f.cid === p.body.file.cid)) return false;
+        const fromRefs = (p.body.from ?? []).map(here);
+        const matchesThisSession = fromRefs.some((r) => r === recording.ref || r === recording.replacement?.original || r === deckRef);
+        if (matchesThisSession) return true;
+        return !fromRefs.some((r) => otherSessionRefs.has(r));
+      });
       let attached = photosFor === "schedule" ? eligible.slice(0, MAX_SESSION_PHOTOS) : eligible.slice(-MAX_SESSION_PHOTOS);
       if (!manual && Math.max(ev.body.end, recording.at, deck.at, ...attached.map((f) => f.at)) < since) continue;
       const file = deck.body.files[0];
@@ -726,7 +907,14 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
       )
         continue;
       const id = sessionId(attached);
-      const article = articleState(deck, speakers, explicit ? recording.take?.by : undefined);
+      const article = articleState(
+        deck,
+        speakers,
+        explicit ? recording.take?.by : undefined,
+        recording.ref,
+        recording.replacement?.original,
+        recordings.length <= 1 && sessions.length <= 1 ? event : undefined,
+      );
       const draftable = canDraft(article, filter.privateDraft && !filter.missingOnly);
       const missingMedia =
         deck.body.files.some((f) => !hasStoredBlob(storage, f.cid, f.size)) ||
@@ -796,11 +984,29 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
         ...basics,
         ...(recordings.length === 1 && recordings[0] ? { recordingRef: recordings[0].ref } : {}),
         ...(eventDecks.length === 1 && eventDecks[0] ? { deckRef: ref(eventDecks[0]) } : {}),
-        article: eventDecks.some(
-          (d) => articleState(d, speakers, d.body.take ? selected.get(here(d.body.take))?.by : undefined) === "published",
-        )
-          ? "published"
-          : "missing",
+        article:
+          eventDecks.some(
+            (d) =>
+              articleState(
+                d,
+                speakers,
+                d.body.take ? selected.get(here(d.body.take))?.by : undefined,
+                recordings.length === 1 ? recordings[0]?.ref : d.body.take ? here(d.body.take) : undefined,
+                undefined,
+                recordings.length <= 1 && eventDecks.length <= 1 ? event : undefined,
+              ) === "published",
+          ) ||
+          (!eventDecks.length &&
+            articleState(
+              undefined,
+              speakers,
+              recordings[0]?.take?.by,
+              recordings[0]?.ref,
+              undefined,
+              recordings.length <= 1 ? event : undefined,
+            ) === "published")
+            ? "published"
+            : "missing",
         ready: false,
         status: !recordings.length
           ? "missing_recording"
@@ -917,14 +1123,18 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
       continue;
     if (opts.selection && id !== opts.selection) continue;
     if (candidate.url || !canDraft(candidate.article, opts.privateDraft && opts.manual && opts.review && !opts.personalRule)) continue;
-    if (opts.personalRule && (candidate.reviewOnly || !recording.recordingParts.length || !candidate.deck.body.files.length)) continue;
+    if (
+      opts.personalRule &&
+      (candidate.reviewOnly || (!opts.manual && !candidate.deck.body.files.length) || !recording.recordingParts.length)
+    )
+      continue;
     const past = opts.history.filter((h) => h.id === id);
     if (past.length && (!manual || past.some((h) => h.state !== "failed" && h.state !== "stopped"))) continue;
     const take = recording.take;
     const transcript = recording.transcript;
     const bytes = readStoredBlob(storage, transcript);
-    const raw = bytes && readTranscript(bytes);
-    const lines = raw && checkRecapSpeech(raw.segs, recording.durationMs).usable;
+    const decodedSegs = decodeStoredTranscriptSegs(bytes);
+    const lines = decodedSegs && checkRecapSpeech(decodedSegs, recording.durationMs).usable;
     if (!lines?.length && !recording.audio) continue;
     if (
       recording.parts
@@ -1029,7 +1239,7 @@ export async function stageEventMaterialsForChat(opts: {
   const { storage, city } = opts;
   const snapshot = await recapCandidates(
     { storage, city, now: opts.now, ...(opts.is ? { is: opts.is } : {}), since: 0, delay: 0, manual: true, review: true },
-    { slug: opts.slug },
+    { slug: opts.slug, allowTranscriptOnly: true },
     "current",
   );
   if (!snapshot) return;
@@ -1040,8 +1250,8 @@ export async function stageEventMaterialsForChat(opts: {
     const take = recording.take;
     const transcript = recording.transcript;
     const bytes = readStoredBlob(storage, transcript);
-    const raw = bytes && readTranscript(bytes);
-    const lines = raw && checkRecapSpeech(raw.segs, recording.durationMs).usable;
+    const decodedSegs = decodeStoredTranscriptSegs(bytes);
+    const lines = decodedSegs && checkRecapSpeech(decodedSegs, recording.durationMs).usable;
     if (!lines?.length && !recording.audio) continue;
     const media = await preparePictures({ storage }, candidate).catch(() => undefined);
     if (!media) continue;

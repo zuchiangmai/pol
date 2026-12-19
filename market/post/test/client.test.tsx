@@ -193,7 +193,7 @@ test("post interface plugin registers into main when model arrives and unregiste
   frame.open("post", "recap/recap-1");
   await vi.waitFor(() => expect(syncRecaps).toHaveBeenCalledWith("recap-1", undefined, undefined, undefined));
   const partner = () => [...frame.box.querySelectorAll<HTMLButtonElement>(".ps-linked-pill .ps-link-inline")][0];
-  await vi.waitFor(() => expect(partner()?.textContent).toBe("Edited Transcript"));
+  await vi.waitFor(() => expect(partner()?.textContent).toBe("Transcript"));
   const sheet = () => frame.box.querySelector(".ps-substack-sheet");
   await vi.waitFor(() => expect(sheet()?.querySelector(".ps-substack-prose")?.textContent).toContain("story paragraph 131"));
   const cue = sheet()?.querySelector('blockquote[data-cite="Speaker"] a');
@@ -204,7 +204,7 @@ test("post interface plugin registers into main when model arrives and unregiste
   expect(sheet()?.querySelector(".ps-substack-prose")?.textContent).not.toContain("story cover");
   expect(frame.box.querySelector(".ps-substack-bar")?.textContent).not.toContain("Thread");
   partner()?.click();
-  await vi.waitFor(() => expect(partner()?.textContent).toBe("Edited Article"));
+  await vi.waitFor(() => expect(partner()?.textContent).toBe("Recap"));
   await vi.waitFor(() => expect(sheet()?.querySelector(".ps-substack-prose")?.textContent).toContain("manuscript paragraph 131"));
   expect(sheet()?.querySelector("figure")?.textContent).toContain("manuscript cover");
   const distribute = frame.box.querySelector<HTMLButtonElement>(".ps-ed-distribute");
@@ -238,12 +238,12 @@ test("post interface plugin registers into main when model arrives and unregiste
   frame.open("post", "recap/recap-1/manuscript");
   await vi.waitFor(() => expect(syncRecaps).toHaveBeenCalledWith("recap-1", "manuscript", undefined, undefined));
   const selectedEdition = () => frame.box.querySelector('.ps-linked-pill [aria-current="true"]')?.textContent;
-  await vi.waitFor(() => expect(selectedEdition()).toBe("Slides + Transcript"));
-  expect(partner()?.textContent).toBe("Edited Article");
+  await vi.waitFor(() => expect(selectedEdition()).toBe("Transcript"));
+  expect(partner()?.textContent).toBe("Recap");
   expect(frame.box.querySelector('a[href^="/archive/b/"]')?.textContent).toContain("150");
   partner()?.click();
-  await vi.waitFor(() => expect(selectedEdition()).toBe("Edited Article"));
-  expect(partner()?.textContent).toBe("Slides + Transcript");
+  await vi.waitFor(() => expect(selectedEdition()).toBe("Recap"));
+  expect(partner()?.textContent).toBe("Transcript");
   frame.open("other");
   await vi.waitFor(() => expect(frame.box.querySelector(".ps-shell")).toBeNull());
   await app.dispose();
@@ -261,6 +261,7 @@ test("post interface plugin registers into main when model arrives and unregiste
             ref: "did:zu:ada~tape-en",
             source: "archive",
             kind: "audio",
+            workKind: "audio",
             title: "",
             excerpt: "",
             tags: [],

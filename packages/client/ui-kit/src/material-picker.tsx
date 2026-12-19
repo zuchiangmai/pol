@@ -12,6 +12,8 @@ import "./material-picker.css";
 /** Supported material kinds in `MaterialPicker`. */
 export type PickerMaterialKind = "image" | "video" | "audio" | "text" | "link" | "file";
 
+export type PickerMaterialWorkKind = "replay" | "recap" | "article" | "transcript" | "photo" | "video" | "audio" | "link" | "file" | "text";
+
 /** Active source tab in `MaterialPicker`. */
 export type PickerSourceTab = "archive" | "private" | "local";
 
@@ -39,6 +41,7 @@ export interface PickerMaterialItem {
   readonly id: string;
   readonly ref: string;
   readonly kind: PickerMaterialKind;
+  readonly workKind?: PickerMaterialWorkKind;
   readonly title: string;
   readonly excerpt: string;
   readonly fullText?: string;
@@ -87,6 +90,10 @@ export interface MaterialPickerLabels {
   readonly kindFile: string;
   readonly kindText: string;
   readonly kindLink: string;
+  readonly kindReplay?: string;
+  readonly kindRecap?: string;
+  readonly kindArticle?: string;
+  readonly kindTranscript?: string;
   readonly privateBadge: string;
   readonly loadingQuotes: string;
   readonly emptyArchive: string;
@@ -155,6 +162,7 @@ function itemDayInZone(item: PickerMaterialItem, timeZone?: string): string {
 }
 
 const tOs = domain("os");
+const tShell = domain("pol-shell");
 const MATERIAL_FALLBACK_STRINGS: ReadonlySet<string> = new Set([
   "Speaker",
   "Highlight",
@@ -163,13 +171,13 @@ const MATERIAL_FALLBACK_STRINGS: ReadonlySet<string> = new Set([
   "Document",
   "Live Discussion",
   "External Link",
-  "Session Notes",
+  "Text",
   "Private Image",
   "Private Video",
   "Private Document",
   "Private archive item visible only to you",
   "Private Link",
-  "Private Note",
+  "Private Text",
 ]);
 const localizeMaterialText = (text: string): string => (MATERIAL_FALLBACK_STRINGS.has(text) ? tOs(text) : text);
 
@@ -321,6 +329,15 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
     if (kind === "file") return labels.kindFile;
     if (kind === "link") return labels.kindLink;
     return labels.kindText;
+  };
+
+  const itemKindLabel = (item: PickerMaterialItem): string => {
+    if (item.workKind === "replay") return labels.kindReplay ?? tShell("Replay");
+    if (item.workKind === "recap") return labels.kindRecap ?? tShell("Recap");
+    if (item.workKind === "article") return labels.kindArticle ?? tShell("Article");
+    if (item.workKind === "transcript") return labels.kindTranscript ?? tShell("Transcript");
+    if (item.workKind === "text") return labels.kindText;
+    return kindLabel(item.kind);
   };
 
   const switchSource = (next: PickerSourceTab): void => {
@@ -519,16 +536,17 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
                 const author = authorOf ? authorOf(item) : (item.authorNameOverride ?? "");
                 const quotes = tapeQuotes?.[item.id] ?? localQuotes[item.id] ?? item.inlineQuotes ?? [];
                 const isExpanded = expandedAudioId === item.id;
+                const badgeLabel = itemKindLabel(item);
                 const rawTitle = localizeMaterialText(item.title);
                 const rawExcerpt = localizeMaterialText(item.excerpt);
                 const displayTitle = rawTitle || (item.kind === "audio" ? (labels.audioFallbackTitle ?? "") : "");
-                const fallbackAudioExcerpt =
-                  item.kind === "audio"
-                    ? item.tapeDurationMs !== undefined && item.tapeDurationMs > 0
-                      ? (labels.audioDurationSubtitle?.(formatMaterialClock(item.tapeDurationMs)) ??
-                        formatMaterialClock(item.tapeDurationMs))
-                      : labels.audioExpandSubtitle
-                    : undefined;
+                const canExpandQuotes =
+                  item.kind === "audio" || (item.workKind === "replay" && (Boolean(item.tapeDurationMs) || quotes.length > 0));
+                const fallbackAudioExcerpt = canExpandQuotes
+                  ? item.tapeDurationMs !== undefined && item.tapeDurationMs > 0
+                    ? (labels.audioDurationSubtitle?.(formatMaterialClock(item.tapeDurationMs)) ?? formatMaterialClock(item.tapeDurationMs))
+                    : labels.audioExpandSubtitle
+                  : undefined;
                 const displayExcerpt = rawExcerpt && rawExcerpt !== displayTitle ? rawExcerpt : (fallbackAudioExcerpt ?? "");
                 return (
                   <article key={item.id} className={`ui-mp-card${checked ? " selected" : ""}`}>
@@ -543,7 +561,7 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
                         />
                       ) : null}
                       <span className={`ui-mp-kind${source === "private" ? " priv" : ""}`}>
-                        {source === "private" ? `${labels.privateBadge} · ${kindLabel(item.kind)}` : kindLabel(item.kind)}
+                        {source === "private" ? `${labels.privateBadge} · ${badgeLabel}` : badgeLabel}
                       </span>
                       {item.channelTitle ? <span className="ui-mp-chan">◈ {item.channelTitle}</span> : null}
                       {(item.tags ?? []).slice(0, 3).map((tg) => (
@@ -562,7 +580,7 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
                           isVideo={!item.posterCid}
                           {...(item.durationMs && item.durationMs > 0 ? { badge: formatMaterialClock(item.durationMs) } : {})}
                           alt={displayTitle}
-                          fallback={kindLabel(item.kind)}
+                          fallback={badgeLabel}
                           useFile={useFile}
                           {...(onRememberMediaUrl ? { onRememberMediaUrl } : {})}
                         />
@@ -571,7 +589,7 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
                           cid={item.cid}
                           mime={item.mime ?? "image/jpeg"}
                           alt={displayTitle}
-                          fallback={kindLabel(item.kind)}
+                          fallback={badgeLabel}
                           useFile={useFile}
                           {...(onRememberMediaUrl ? { onRememberMediaUrl } : {})}
                         />
@@ -582,7 +600,7 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
                       </div>
                     </div>
 
-                    {item.kind === "audio" && isExpanded ? (
+                    {(item.kind === "audio" || item.workKind === "replay") && isExpanded ? (
                       <div className="ui-mp-quotes">
                         <WaveformStrip wave={item.tapeWave} />
                         {loadingAudioId === item.id ? <span>{labels.loadingQuotes}</span> : null}

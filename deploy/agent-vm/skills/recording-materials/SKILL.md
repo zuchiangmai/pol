@@ -57,6 +57,7 @@ When a `.pptx` or `.pdf` presentation accompanies the recording:
 
 ## 5. Handoff or Deliver
 
-- To pair the cleaned `/workspace/work/transcript/transcript-cues.json` and `/workspace/work/deck/deck-manifest.json` into an illustrated talk manuscript, load `archive-manuscript`.
-- To produce a bilingual edition, load `careful-translation`.
-- To save timed SRT/WebVTT captions or cleaned transcript items directly to Archive, either propose `archive.importTranscript` / `archive.addItem` via `pol_propose_actions` (discover exact fields with `pol.describe` `app: "archive"`) or deliver a reviewable batch via `pol_deliver_draft` (`kind: "archive_batch"`).
+- To pair `Slides` and `Audio` into a pure `Replay` (`arc/deck` + `arc/flip`, no embedded prose), propose `archive.createReplay` (passing `channel`, `slides`, `recording`, aligned `flips`, `end`, and `expect: { slides, pages }`) or `archive.addDeck` + `archive.saveFlips` via `pol_propose_actions`. Do not draft a `Recap` when only a `Replay` was requested.
+- To author an independent `Recap` (`Speaker` + `Editor`) from `/workspace/work/transcript/transcript-cues.json` (with or without `/workspace/work/deck/deck-manifest.json`), load `illustrated-article`.
+- To produce a paired 1:1 bilingual edition, load `careful-translation`.
+- To save timed SRT/WebVTT captions or cleaned `Transcript` items directly to Archive, either propose `archive.importTranscript` / `archive.addItem` via `pol_propose_actions` (discover exact fields with `pol.describe` `app: "archive"`) or deliver a reviewable batch via `pol_deliver_draft` (`kind: "archive_batch"`).

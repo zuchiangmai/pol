@@ -12,9 +12,9 @@ Use this skill to stage or sync articles, threads, and media into Pol `Post`, co
 2. Inspect live `post` command schemas on demand via `pol mcp --compact`:
    - `pol.apps` (`query: "post"`) -> `pol.describe` (`app: "post"`, optional `command`).
 3. Create or update the draft in Pol `Post` (via `pol_deliver_draft` `kind: "post_article"`, `pol_propose_actions` for device execution, or `pol.call` when write-authorized):
-   - **From an Archive Illustrated Deck**: inspect chapters with `post.loadDeckChapters` (`itemId`, `preferredLang`), then call `post.createFromDeck` (`itemId`, `format: "article"` or `"short"`, `preferredLang`, optional `slides`, `slideTexts`, `targets`).
+   - **From an Archive Recap or Article**: inspect chapters with `post.loadDeckChapters` (`itemId`, `preferredLang`), then call `post.createFromDeck` (`itemId`, `format: "article"` or `"short"`, `preferredLang`, optional `slides`, `slideTexts`, `targets`).
    - **From an Event**: call `post.createEventDraft` (`event`, `kind: "promote"` or `"recap"`, `refs`, `link`).
-   - **From Archive material refs or fresh copy**: call `post.createFromRefs` (`refs`, `eventRef`) or `post.create` (`text` or `segments`, `targets`, `event`, `from`). Use `post.splitText` (`title`, `text`) to split long notes into thread segments.
+   - **From Archive material refs or fresh copy**: call `post.createFromRefs` (`refs`, `eventRef`) or `post.create` (`text` or `segments`, `targets`, `event`, `from`). Use `post.splitText` (`title`, `text`) to split long text into thread segments.
    - **Rich formatting & media staging**:
      - Upload local images/videos with `post.uploadMedia` (`bytes`, `mime`, `alt`, `origin`, `fromRef`, `width`, `height`).
      - Update structure with `post.update` (`id`, `format: "article" | "short"`, `title` `<= 300` chars, `lead` `<= 1000` chars, `blocks` of `heading`/`paragraph`/`quote`/`image`/`divider`, `segments`, `targets`, `xNumbered`, `insTheme`, `insFrame`, `insCover`, `caption`, `event`, `from`, `creator`, `creditText`).
@@ -26,7 +26,7 @@ Use this skill to stage or sync articles, threads, and media into Pol `Post`, co
 2. Query `pol.call` `post.list` (and `post.show` with draft `id` or short `code`) to inspect:
    - `drafts`: `id`, `code`, `segmentCount`, `targets`, `scheduledAt`, `updatedAt`, `event`, `from`;
    - `slotTimes`: configured daily `HH:MM` queue slots;
-   - `posted`: existing signed publication notes and `receiptCount`.
+   - `posted`: existing signed published posts and `receiptCount`.
 3. **Human-in-the-loop rule**: never auto-select a social account, schedule a queue time, or publish publicly unless the owner has explicitly named the target account and requested that action.
 
 ## 3. Coordinate Publishing: Direct `Post` Channels vs `ZuPost` Extension

@@ -135,7 +135,7 @@
 <circle cx="11" cy="11" r="8">
 </circle>
 </svg>
-<input class="ps-search-input" placeholder="搜索图文稿、视频、金句…" type="search" value="">
+<input class="ps-search-input" placeholder="搜索回放、整理稿、金句…" type="search" value="">
 </div>
 <button type="button" class="ps-filter-btn" aria-label="筛选" title="筛选" aria-haspopup="dialog" aria-expanded="false" data-state="closed">
 <svg xmlns="http://www.w3.org/2000/svg" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sliders-horizontal" aria-hidden="true">
@@ -162,11 +162,13 @@
 </div>
 <div class="ps-cat-pills">
 <button type="button" class="ps-cat-pill ui-mp-chip on">全部</button>
-<button type="button" class="ps-cat-pill ui-mp-chip">图文稿</button>
-<button type="button" class="ps-cat-pill ui-mp-chip">手记</button>
+<button type="button" class="ps-cat-pill ui-mp-chip">Replays</button>
+<button type="button" class="ps-cat-pill ui-mp-chip">Recaps</button>
+<button type="button" class="ps-cat-pill ui-mp-chip">Articles</button>
 <button type="button" class="ps-cat-pill ui-mp-chip">音频</button>
 <button type="button" class="ps-cat-pill ui-mp-chip">照片</button>
-<button type="button" class="ps-cat-pill ui-mp-chip">视频</button>
+<button type="button" class="ps-cat-pill ui-mp-chip">Videos</button>
+<button type="button" class="ps-cat-pill ui-mp-chip">正文</button>
 <button type="button" class="ps-cat-pill ui-mp-chip" style="margin-left: auto;">多选</button>
 </div>
 </div>
@@ -225,7 +227,7 @@
 <path d="M12 5v14">
 </path>
 </svg>添加创作者</button>
-<button type="button" data-variant="ghost" class="ui-button">添加附注</button>
+<button type="button" data-variant="ghost" class="ui-button">添加署名说明</button>
 </div>
 </div>
 </div>
@@ -233,7 +235,7 @@
 <div class="ps-composer-head">
 <div class="ps-mode-group" role="tablist">
 <button type="button" role="tab" aria-selected="true" class="ps-mode-pill on">短帖 / 连帖</button>
-<button type="button" role="tab" aria-selected="false" class="ps-mode-pill">长文</button>
+<button type="button" role="tab" aria-selected="false" class="ps-mode-pill">文章</button>
 </div>
 <div class="ps-composer-tools">
 <button type="button" class="ps-dest-pill on">
@@ -409,7 +411,10 @@
 </a>
 </div>
 </div>
-<div class="ps-x-feed">
+<div class="ps-x-feed" data-preview-kind="thread">
+<div class="ps-row-meta" style="margin-bottom: 8px;">
+<span class="ps-kind-tag">短帖 / 连帖</span>
+</div>
 <div class="ps-x-post">
 <div class="ps-x-ava">A</div>
 <div>

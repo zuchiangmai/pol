@@ -156,21 +156,25 @@ export function kindWord(b: Block, t: T): string {
     case "link":
       return t("Link");
     case "audio":
-      return t("Recording");
+      return t("Audio");
     case "deck":
-      return t("Slide transcripts");
+      return t("Replay");
+    case "recap":
+      return t("Recap");
+    case "report":
+      return t("Text");
+    case "article":
+      return t("Article");
     case "file":
       return t("Files");
     case "video":
       return t("Video");
     case "image":
-      return t("Image");
-    case "report":
-      return t("Live");
+      return t("Photo");
     case "post":
       return t("Post");
     default:
-      return t("Text");
+      return b.publication ? (b.event ? t("Recap") : t("Article")) : b.from.length > 0 ? t("Recap") : t("Text");
   }
 }
 
@@ -278,7 +282,7 @@ function recordingTitleOf(b: Block, chan: Chan | undefined): string {
 
 export function recentRecordings(w: Archive, n = 6): readonly RecordingItem[] {
   const candidates = openShared(w).filter(
-    (b) => b.kind === "audio" || b.take !== "" || (b.articleCredits?.size ?? b.articles?.size ?? 0) > 0,
+    (b) => b.kind === "audio" || (b.kind === "deck" && (b.take !== "" || (b.articleCredits?.size ?? b.articles?.size ?? 0) > 0)),
   );
   return candidates.slice(0, n).map((b): RecordingItem => {
     const chan = fromOf(w, b);

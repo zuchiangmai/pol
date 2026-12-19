@@ -3,7 +3,7 @@ import { fmt } from "@pol/ui/helpers";
 import type { EventSlotOwner } from "@pol-market/events";
 import { ChevronRight, Upload } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { eventBlocks, hasArticle, materialKind } from "../event-materials.ts";
+import { eventBlocks, materialKind } from "../event-materials.ts";
 import type { Archive, ArchivePref, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
 import { KindIcon, kindsName } from "./home.tsx";
@@ -28,6 +28,7 @@ export interface MaterialsFace {
   readonly setPref: ArchiveFace["setPref"];
   readonly add: ArchiveFace["add"];
   readonly addDeck?: ArchiveFace["addDeck"];
+  readonly createReplay?: ArchiveFace["createReplay"];
   readonly composeArticle?: ArchiveFace["composeArticle"];
   readonly card: ArchiveFace["card"];
   readonly preview: ArchiveFace["preview"];
@@ -82,6 +83,7 @@ function Adding({
     setPref,
     add,
     addDeck,
+    createReplay,
     composeArticle,
     card,
     preview,
@@ -110,6 +112,7 @@ function Adding({
       card,
       addItem: add,
       ...(addDeck ? { addDeck } : {}),
+      ...(createReplay ? { createReplay } : {}),
       ...(composeArticle ? { composeArticle } : {}),
       takes: (chanId) => deckTakesOf(w, chanId, t),
       slides: (chanId) => deckSlidesOf(w, chanId),
@@ -126,7 +129,23 @@ function Adding({
       preview,
       unpreview,
     }),
-    [w, names, card, add, addDeck, composeArticle, readBytes, firstPage, loadTapes, transcribeTake, fileUrl, preview, unpreview, t],
+    [
+      w,
+      names,
+      card,
+      add,
+      addDeck,
+      createReplay,
+      composeArticle,
+      readBytes,
+      firstPage,
+      loadTapes,
+      transcribeTake,
+      fileUrl,
+      preview,
+      unpreview,
+      t,
+    ],
   );
   const resident = w.residents.includes(w.me);
   return (
@@ -221,7 +240,7 @@ function UploadButton({
 }
 
 function materialLabel(k: string, t: T) {
-  return k === "deck" ? t("Slides") : kindsName(k, t);
+  return k === "deck" ? t("Replays") : kindsName(k, t);
 }
 
 function materialDetails(b: Block, w: Archive, t: T) {
@@ -234,7 +253,7 @@ function materialDetails(b: Block, w: Archive, t: T) {
       .join(" · ");
   }
   const pages = b.pages ? t("{n, plural, one {# page} other {# pages}}", { n: b.pages }) : "";
-  return [docLabel(b), pages, hasArticle(b) ? t("Includes an article") : ""].filter(Boolean).join(" · ");
+  return [docLabel(b), pages].filter(Boolean).join(" · ");
 }
 
 function OrganizedMaterials({ p, w, items }: { p: UploadProps; w: Archive; items: readonly Block[] }) {
@@ -246,7 +265,7 @@ function OrganizedMaterials({ p, w, items }: { p: UploadProps; w: Archive; items
     if (group) group.push(b);
     else groups.set(k, [b]);
   }
-  const order: Block["kind"][] = ["audio", "deck", "image", "video", "file", "link", "report", "text", "post"];
+  const order: Block["kind"][] = ["audio", "deck", "recap", "article", "image", "video", "file", "link", "report", "text", "post"];
   return (
     <div className="arc-agent-organized">
       {order.map((kind) => {

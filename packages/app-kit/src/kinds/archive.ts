@@ -167,6 +167,7 @@ export const ARCHIVE_TEXT_LIMIT = 300_000;
 export const ARCHIVE_RECORD_TEXT_LIMIT = 1024 * 1024;
 export const ARCHIVE_TEXT_KINDS = ["text", "transcript", "questions"] as const;
 export type ArchiveTextKind = (typeof ARCHIVE_TEXT_KINDS)[number];
+export type ArchiveTextWorkKind = "recap" | "article" | "transcript" | "text";
 
 export const isArchiveText = (kind: string): kind is ArchiveTextKind => ARCHIVE_TEXT_KINDS.some((k) => k === kind);
 
@@ -174,6 +175,13 @@ export function importedTextKind(title: string): ArchiveTextKind {
   const prefix = title.match(/^([^·]+?)\s*·\s*\S/u)?.[1]?.toLowerCase();
   if (prefix === "转录" || prefix === "转录（中文原文）" || prefix === "transcript") return "transcript";
   if (prefix === "报名提问" || prefix === "sign-up questions") return "questions";
+  return "text";
+}
+
+export function classifyArchiveTextItem(body: Pick<Material, "kind" | "publication" | "event" | "from">): ArchiveTextWorkKind {
+  if (body.kind === "transcript") return "transcript";
+  if (body.publication) return body.event?.trim() ? "recap" : "article";
+  if (body.kind !== "questions" && (body.from?.length ?? 0) > 0) return "recap";
   return "text";
 }
 
@@ -332,18 +340,58 @@ export type DeckFlip = Infer<typeof FlipBody>;
 /** Record descriptor for deck slide-turn synchronization (`arc/flip`). */
 export const DeckFlips = record("arc/flip", FlipBody);
 
+export const ARTICLE_WORK_KINDS = ["recap", "article"] as const;
+export type ArticleWorkKind = (typeof ARTICLE_WORK_KINDS)[number];
+
 const ArticleBody = s.object({
   ...creatorFields,
-  deck: s.string(600),
+  deck: s.optional(s.string(600)),
+  kind: s.optional(s.oneOf(...ARTICLE_WORK_KINDS)),
+  work: s.optional(s.string(600)),
+  title: s.optional(s.string(300)),
+  about: s.optional(s.string(1000)),
+  event: s.optional(s.string(600)),
+  from: s.optional(s.array(s.string(600), 60)),
+  slides: s.optional(FileRef),
+  pages: s.optional(s.int()),
+  cover: s.optional(PicRef),
+  private: s.optional(s.boolean()),
+  sharer: s.optional(SharerSchema),
   lang: s.string(40),
   file: s.string(200),
   size: s.int(),
   blob: s.optional(blobSchema),
 });
-/** Archive deck edited article (`arc/article`) record body. */
+/** Archive standalone or deck-paired Recap / Article (`arc/article`) record body. */
 export type DeckArticle = Infer<typeof ArticleBody>;
-/** Record descriptor for deck edited articles (`arc/article`). */
+/** Record descriptor for standalone or deck-paired Recaps and Articles (`arc/article`). */
 export const DeckArticles = record("arc/article", ArticleBody);
+export type ArchiveArticle = DeckArticle;
+export const ArchiveArticles = DeckArticles;
+
+export function articleWorkKind(body: Pick<DeckArticle, "kind" | "deck" | "event">): ArticleWorkKind {
+  return body.kind ?? (body.deck?.trim() || body.event?.trim() ? "recap" : "article");
+}
+
+const ARTICLE_LANG_SUFFIX = /:(?:orig(?:inal)?|[a-zA-Z]{2,3}(?:-[A-Za-z0-9]{2,8})*)$/;
+
+function stripArticleLangSuffix(key: string, lang: string): string {
+  const cleanLang = lang.trim();
+  if (cleanLang !== "" && key.length > cleanLang.length + 1 && key.endsWith(`:${cleanLang}`)) {
+    return key.slice(0, -(cleanLang.length + 1));
+  }
+  const match = ARTICLE_LANG_SUFFIX.exec(key);
+  if (match && match.index > 0) return key.slice(0, match.index);
+  return key;
+}
+
+export function articleWorkGroupKey(item: Item<DeckArticle>, here: (raw: string) => string = (r) => r): string {
+  const work = item.body.work?.trim();
+  if (work) return `work:${work.includes("~") ? here(work) : work}`;
+  const deck = item.body.deck?.trim();
+  if (deck) return `deck:${here(deck)}`;
+  return `article:${ref(item.by, stripArticleLangSuffix(item.key, item.body.lang))}`;
+}
 
 /** How an item stands: open, hidden, deleted, or only for its author and the coordinators (mine). */
 export const Marks = record("arc/mark", s.object({ to: s.oneOf("open", "hide", "drop", "mine") }));
@@ -453,6 +501,80 @@ export function archiveDecksFromHeld(held: readonly HeldRecord[], city: CityView
     const dRef = ref(d.by, d.key);
     if (gone.has(dRef)) return false;
     return d.body.private !== true || openedByAuthor.has(dRef);
+  });
+}
+
+/** Fold visible Recaps and Articles (`arc/article`) synchronously from a held record slice (pure, no store queries). */
+export function archiveArticlesFromHeld(held: readonly HeldRecord[], city: CityView, v02?: V02Archive): Item<DeckArticle>[] {
+  const old = v02 ?? v02FromHeld(held, city.did);
+  const real = parseHeld(held, DeckArticles, city.did);
+  const hidden = parseHeld(held, Hidden, city.did);
+  const marks = parseHeld(held, Marks, city.did);
+  const articles = old.with(DeckArticles, real).map((a): Item<DeckArticle> => {
+    const wasEvent = a.body.event;
+    const event = wasEvent === undefined ? wasEvent : old.here(wasEvent);
+    const wasDeck = a.body.deck;
+    const deck = wasDeck === undefined ? wasDeck : old.here(wasDeck);
+    const wasFrom = a.body.from;
+    const from = wasFrom?.map((f) => old.here(f));
+    const fromChanged = wasFrom !== undefined && from !== undefined && from.some((f, idx) => f !== wasFrom[idx]);
+    const updated =
+      (event === undefined || event === wasEvent) && (deck === undefined || deck === wasDeck) && !fromChanged
+        ? a
+        : {
+            ...a,
+            body: {
+              ...a.body,
+              ...(event !== undefined ? { event } : {}),
+              ...(deck !== undefined ? { deck } : {}),
+              ...(from !== undefined ? { from } : {}),
+            },
+          };
+    return withResolvedSharer(updated, city);
+  });
+  const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
+  const coordinators = new Set(city.holders.coordinator);
+  const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
+  const deckOwnerByRef = new Map<string, string>();
+  for (const d of old.with(DeckMaterials, parseHeld(held, DeckMaterials, city.did))) {
+    deckOwnerByRef.set(ref(d.by, d.key), d.by);
+  }
+  const owners = new Map<string, Set<string>>();
+  const addOwner = (key: string, did: string | undefined) => {
+    if (!did) return;
+    const set = owners.get(key);
+    if (set) set.add(did);
+    else owners.set(key, new Set([did]));
+  };
+  for (const a of [...articles].sort((x, y) => x.at - y.at || compareCid(x.cid, y.cid))) {
+    addOwner(ref(a.by, a.key), a.by);
+    const groupKey = articleWorkGroupKey(a, old.here);
+    if (groupKey.startsWith("deck:")) {
+      addOwner(groupKey, a.by);
+      addOwner(groupKey, deckOwnerByRef.get(groupKey.slice(5)));
+    } else if (!owners.has(groupKey)) {
+      addOwner(groupKey, a.by);
+    }
+  }
+  const seenMark = new Set<string>();
+  const openedByAuthor = new Set<string>();
+  for (const mark of marks) {
+    const mk = `${mark.by}|${mark.key}`;
+    if (seenMark.has(mk)) continue;
+    seenMark.add(mk);
+    const byAuthor = owners.get(mark.key)?.has(mark.by) === true;
+    if (mark.body.to === "open") {
+      if (byAuthor) openedByAuthor.add(mark.key);
+      continue;
+    }
+    if (byAuthor || (coordinators.has(mark.by) && mark.body.to !== "mine")) gone.add(mark.key);
+  }
+  return articles.filter((a) => {
+    if (a.archived === true) return true;
+    const aRef = ref(a.by, a.key);
+    const groupKey = articleWorkGroupKey(a, old.here);
+    if (gone.has(aRef) || gone.has(groupKey)) return false;
+    return a.body.private !== true || openedByAuthor.has(aRef) || openedByAuthor.has(groupKey);
   });
 }
 

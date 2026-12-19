@@ -529,20 +529,31 @@ test("old and item-based manuscripts save formatted blocks and sign only the ref
         ],
       });
       expect(JSON.stringify(saved?.blocks)).not.toMatch(/@71|71:|\[1:11|slide:|timeLabel|Meeting|introduction/);
-      const signed = await adoptDeliverable({ ...args, target: "archive_item" });
+      const signed = await adoptDeliverable({ ...args, files: dev.ctx.files, target: "archive_item" });
       if (!signed.ok) throw new Error(signed.error.messageKey);
-      expect(await adoptDeliverable({ ...args, target: "archive_item" })).toEqual(signed);
-      const records = dev.records("arc/item");
-      expect(records).toHaveLength(1);
-      const item = records[0]?.body;
-      expect(item).toMatchObject({
+      expect(await adoptDeliverable({ ...args, files: dev.ctx.files, target: "archive_item" })).toEqual(signed);
+      expect(dev.records("arc/item")).toHaveLength(0);
+      const articles = dev.records("arc/article");
+      expect(articles).toHaveLength(1);
+      const articleBody = articles[0]?.body;
+      expect(articleBody).toMatchObject({
+        kind: "article",
         title: "Meeting",
-        publication: { lead: "A short introduction.", figures: [{ slide: 2, type: "image/jpeg", blob: { $type: "blob" } }, { slide: 5 }] },
+        about: "A short introduction.",
+        lang: "en",
+        cover: { type: "image/jpeg", w: 1600, h: 900, blob: { $type: "blob" } },
+        blob: { $type: "blob", mime: "application/json" },
       });
-      expect(String(item?.text)).toContain("## Chapter\n\nReading <a> & **examples** at 12:30.");
-      expect(String(item?.text)).toContain("![Detail](slide:2)");
-      expect(String(item?.text)).not.toMatch(/@71|71:|\[1:11|Meeting|introduction/);
-      expect(JSON.stringify(item)).not.toMatch(/application\/pdf|draft\.pdf|document/);
+      expect(String(articleBody?.work)).toMatch(/^article-/);
+      const figureFiles = dev.records("arc/file");
+      expect(figureFiles).toHaveLength(2);
+      const storedBytes = await dev.ctx.files.read(String(articleBody?.file));
+      expect(storedBytes).toBeDefined();
+      const storedText = new TextDecoder().decode(storedBytes);
+      expect(storedText).toContain("Reading <a> & examples at 12:30.");
+      expect(storedText).toContain("Detail");
+      expect(storedText).not.toMatch(/@71|71:|\[1:11|4270000/);
+      expect(JSON.stringify([articleBody, figureFiles])).not.toMatch(/application\/pdf|draft\.pdf|document/);
       expect(slides.closed).toBe(2);
       expect(deliverableToMarkdown(deliverable)).toBe(illustrated);
       expect(dev.records("post/note")).toHaveLength(0);
@@ -581,9 +592,83 @@ test("an unresolved slide never leaves a partial draft, signed record or sticky 
       }
     }
     expect(dev.records("arc/item")).toHaveLength(0);
+    expect(dev.records("arc/article")).toHaveLength(0);
     expect(await dev.ctx.data.read("post/draft")).toHaveLength(0);
     expect(await dev.ctx.data.read("demos/local-receipts")).toHaveLength(0);
     expect((await adoptDeliverable({ ...args, slides, target: "post_draft" })).ok).toBe(true);
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("standalone non-event post_article adopts to arc/article with kind article and Author credit", async () => {
+  const authorDid = "did:zu:cccccccccccccccccccccccc";
+  const dev = start(demos, { city, me: authorDid, now, roles: ["coordinator"], offline: true });
+  dev.seed(city, { type: "city/role", key: "coord", to: city, at: now - 1, body: { who: authorDid, kind: "coordinator", ok: true } });
+  await dev.settle();
+  try {
+    const samplePng = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+      0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63,
+      0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60,
+      0x82,
+    ]);
+    const keptImg = await dev.ctx.files.put(samplePng, "image/png");
+    const standaloneArticle: DemosDeliverable = {
+      id: "orig-article",
+      kind: "post_article",
+      title: "Polycentric charters scale exit rights",
+      summary: "Municipal charters bound coordination overhead when exit remains credible.",
+      createdAt: now,
+      blobs: [{ cid: keptImg.cid, path: "work/diagram.png", mime: "image/png", size: keptImg.size, alt: "Charter diagram" }],
+      body: JSON.stringify({
+        lang: "en",
+        lead: "Municipal charters bound coordination overhead when exit remains credible.",
+        blocks: [
+          { kind: "heading", level: 2, text: "Exit costs govern jurisdictional discipline" },
+          { kind: "paragraph", text: "Comparing forty special charters shows lower fiscal drift under clear exit rules." },
+          { kind: "image", cid: keptImg.cid, mime: "image/png", size: keptImg.size, caption: "Fiscal drift across forty charters" },
+          { kind: "quote", text: "Exit disciplines governance before voice stalls.", cite: "Ostrom archive" },
+        ],
+      }),
+    };
+    const articleTask: DemosTaskDetail = {
+      ...task,
+      owner: authorDid,
+      deliverables: [standaloneArticle],
+    };
+    const res = await adoptDeliverable({
+      store: dev.ctx.store,
+      data: dev.ctx.data,
+      files: dev.ctx.files,
+      city: dev.ctx.city.now(),
+      now,
+      task: articleTask,
+      deliverable: standaloneArticle,
+      target: "archive_item",
+    });
+    expect(res.ok).toBe(true);
+    expect(dev.records("arc/item")).toHaveLength(0);
+    const articles = dev.records("arc/article");
+    expect(articles).toHaveLength(1);
+    const saved = articles[0]?.body;
+    expect(saved).toMatchObject({
+      kind: "article",
+      title: "Polycentric charters scale exit rights",
+      about: "Municipal charters bound coordination overhead when exit remains credible.",
+      lang: "en",
+      creator: [{ did: authorDid, roleName: "Author" }],
+      cover: { cid: keptImg.cid, type: "image/png", w: 1, h: 1 },
+    });
+    expect(String(saved?.work)).toMatch(/^article-/);
+    expect(saved?.deck).toBeUndefined();
+    expect(saved?.event).toBeUndefined();
+    const storedBytes = await dev.ctx.files.read(String(saved?.file));
+    expect(JSON.parse(new TextDecoder().decode(storedBytes))).toMatchObject({
+      lang: "en",
+      title: "Polycentric charters scale exit rights",
+      lead: "Municipal charters bound coordination overhead when exit remains credible.",
+    });
   } finally {
     dev.dispose();
   }

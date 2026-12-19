@@ -50,6 +50,7 @@ import {
   deliverableKindLabel,
   formatRoutineSubtitle,
   formatTurnClock,
+  isRecapDeliverable,
   liveActivityLabel,
   outcomeErrorMessage,
   pluginTitleOf,
@@ -133,6 +134,7 @@ function ArticleCard({
 function DeliverableAttachmentCard({
   useFile,
   job,
+  task,
   deliverable,
   receipts,
   canManageCity,
@@ -145,6 +147,7 @@ function DeliverableAttachmentCard({
   t,
 }: {
   readonly job: string;
+  readonly task?: DemosTaskDetail | undefined;
   readonly deliverable: DemosDeliverable;
   readonly receipts: readonly DemosReceipt[];
   readonly canManageCity: boolean;
@@ -169,9 +172,10 @@ function DeliverableAttachmentCard({
   };
 
   if (preview.kind === "post_article") {
+    const isRecap = isRecapDeliverable(deliverable, task);
     return (
       <ArticleCard draft={deliverable} preview={preview} useFile={useFile} open={onOpenCanvas} label={t("Open Article")}>
-        {deliverableKindLabel(deliverable.kind, t)}
+        {isRecap ? `${t("Recap")} · ${t("Draft")}` : deliverableKindLabel(deliverable.kind, t)}
         {latestReceipt ? (
           <>
             {" "}
@@ -891,6 +895,7 @@ export function HomeChatStage({
       !availability ||
       availability.sources === "empty" ||
       (action === "create" && availability.sources !== "pair") ||
+      (action === "replay" && (availability.hasReplay || (availability.sources !== "pair" && !availability.canPairReplay))) ||
       (action === "intro" && availability.sources !== "article")
     )
       return;
@@ -908,7 +913,10 @@ export function HomeChatStage({
               keepSelection: true,
             });
       if (!result.ok) toast(outcomeErrorMessage(result, t("Couldn’t send message. Try again.")), true);
-      else if (action !== "check") uiActions.respondToEvent(context.reminders.inbox.owner, notice.key, "accept");
+      else {
+        if (ui.eventRef === e.ref) uiActions.selectEvent(draftOwner(snap), "");
+        if (action !== "check") uiActions.respondToEvent(context.reminders.inbox.owner, notice.key, "accept");
+      }
     } finally {
       sendingEvent.current = false;
     }
@@ -1256,7 +1264,7 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "deliverable") {
-                  if (recapPath(task)) {
+                  if (recapPath(task) && parseBodyJson(turn.deliverable.body)?.workKind !== "article") {
                     const articles = task.deliverables.filter(
                       (entry) => entry.kind === "post_article" && parseBodyJson(entry.body)?.edition !== "manuscript",
                     );
@@ -1266,8 +1274,7 @@ export function HomeChatStage({
                       const lang = parseBodyJson(entry.body)?.lang;
                       return lang === "zh-Hans" || lang === "zh" ? ["中文"] : lang === "en" ? ["English"] : [];
                     });
-                    const meta =
-                      langLabels.length > 0 ? `${langLabels.join(" · ")} · ${t("Draft")}` : `${t("Edited Article")} · ${t("Draft")}`;
+                    const meta = langLabels.length > 0 ? `${langLabels.join(" · ")} · ${t("Draft")}` : `${t("Recap")} · ${t("Draft")}`;
                     return (
                       <Message kind="file" key={messageKey} fileName={primary.title} text={deliverableToMarkdown(primary)} {...actions}>
                         <ArticleCard
@@ -1312,6 +1319,7 @@ export function HomeChatStage({
                       <DeliverableAttachmentCard
                         useFile={useFile}
                         job={task.job}
+                        task={task}
                         deliverable={turn.deliverable}
                         receipts={snap.receipts}
                         canManageCity={snap.canManageCity}

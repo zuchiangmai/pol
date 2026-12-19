@@ -2049,7 +2049,7 @@ export function echoOf(ctx: Ctx): EchoModel {
       const w = requireWatchManager(targetId);
       const cleanText = text.trim().slice(0, NOTE_MAX);
       if (!cleanText) return;
-      const cleanTitle = (title.trim() || `${w.title} · Recap note`).slice(0, 120);
+      const cleanTitle = (title.trim() || `${w.title} · Debrief`).slice(0, 120);
       const itemKey = newKey(ctx.clock.now(), `echo-note:${w.id}`);
       const eventField = w.kind === "event" ? (w.eventRef ?? (echo.getSnapshot().reports.has(w.id) ? w.id : undefined)) : undefined;
       await Materials.put(ctx.store, {

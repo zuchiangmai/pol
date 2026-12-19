@@ -75,9 +75,13 @@ export interface DeckBuildInput {
   readonly audio?: File;
 }
 
-export interface ComposedArticle {
+export interface CreatedReplay {
   readonly href: string;
   readonly created: boolean;
+  readonly articleCreated?: boolean;
+}
+
+interface ComposedArticle extends CreatedReplay {
   readonly articleCreated: boolean;
 }
 
@@ -129,6 +133,12 @@ export interface ArchiveFace {
 
   add(chanId: string, item: IntakeItem, priv: boolean, credits: CreatorCredits | null): Promise<string>;
   addDeck?: (chanId: string, input: DeckBuildInput, priv: boolean, credits: CreatorCredits | null) => Promise<string>;
+  createReplay?: (sources: {
+    readonly channel: string;
+    readonly slides: string;
+    readonly recording: string;
+    readonly title?: string;
+  }) => Promise<CreatedReplay>;
   composeArticle?: (sources: {
     readonly channel: string;
     readonly slides: string;

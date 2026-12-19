@@ -1,4 +1,4 @@
-import { checkUnit } from "@pol/app-kit";
+import { checkUnit, recapBlockId, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import { offerPortfolio } from "../src/client/portfolio-frame.ts";
@@ -142,15 +142,7 @@ test("an event receives edited articles in place and never exposes materials, re
   await vi.waitFor(() => expect(current()?.events).toHaveLength(1));
   expect(current()?.events[0]?.articles).toEqual([]);
   expect(access.attend(activity.id)).toBeUndefined();
-  expect(current()?.articles[0]?.id).toBe(article.id);
-  device.seed(desk, {
-    type: "arc/article",
-    key: "editionfr",
-    at: at + 10000,
-    to: city,
-    body: { deck: `${desk}~slides`, lang: "fr", file: "bafy-no", size: 13, creator: [{ did: desk }] },
-  });
-  await vi.waitFor(() => expect(current()?.articles).toEqual([]));
+  expect(current()?.articles).toEqual([]);
   expect(await access.read(article.id)).toBeUndefined();
   stop();
   const calls = receive.mock.calls.length;
@@ -279,28 +271,18 @@ test("talk compilations attach to the speaker's event with speaker and compiler 
     },
   });
 
-  device.seed(desk, {
-    type: "arc/deck",
-    key: "bob-essay-deck",
-    to: city,
-    body: {
-      title: "Bob Essay",
-      pages: 1,
-      files: [{ cid: "bafy-bob", type: "application/pdf", size: 120 }],
-      creator: [{ did: compiler, name: "Bob" }],
-    },
-  });
   const bobEssay = await putManuscript("en", "Bob Original Essay");
-  device.seed(desk, {
+  device.seed(compiler, {
     type: "arc/article",
     key: "bob-essay",
     to: city,
     body: {
-      deck: `${desk}~bob-essay-deck`,
+      kind: "article",
+      title: "Bob Original Essay",
       lang: "en",
       file: bobEssay.cid,
       size: bobEssay.size,
-      creator: [{ did: compiler, name: "Bob" }],
+      creator: [{ did: compiler, name: "Bob", roleName: "Author" }],
     },
   });
 
@@ -438,11 +420,187 @@ test("talk compilations attach to the speaker's event with speaker and compiler 
 
   await vi.waitFor(() => expect(guestFeed.mock.lastCall?.[0].events[0]?.articles).toHaveLength(1));
   const guestPortfolio = guestFeed.mock.lastCall?.[0];
+  expect(guestPortfolio?.articles).toEqual([]);
   expect(guestPortfolio?.events[0]?.articles.map((a) => a.title)).toEqual(["Carol Own Article"]);
-  expect(guestPortfolio?.events[0]?.articles[0]).not.toHaveProperty("editorial");
+  expect(guestPortfolio?.events[0]?.articles[0]).toMatchObject({ editorial: true });
 
   stopSpeaker();
   stopCompiler();
   stopGuest();
+  device.dispose();
+});
+
+test("slide-less Recaps resolve room photos without deck or dummy captions while authored Articles stay in portfolio.articles", async () => {
+  const editor = "did:web:editor.example";
+  const device = start(garden, {
+    me: desk,
+    city,
+    residents: [desk, speaker, editor],
+    now: at,
+    offline: true,
+    hangHost: true,
+  });
+  const model = device.model<GardenModel>("garden");
+
+  const evRef = `${desk}~roundtable`;
+  device.seed(desk, {
+    type: "ev/event",
+    key: "roundtable",
+    to: city,
+    body: {
+      title: "Sleep Roundtable",
+      start: at,
+      end: at + 3_600_000,
+      place: "Garden",
+      about: "Audio roundtable without slides",
+      agenda: [{ at, title: "Thermal Sleep", by: speaker, who: "Alice" }],
+    },
+  });
+
+  const photoBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+  const storedPhoto = await device.ctx.files.put(photoBytes, "image/jpeg");
+  const photoEntry = device.files.get(storedPhoto.cid);
+  if (photoEntry) photoEntry.state = "sent";
+
+  const photoRef = `${desk}~stage-photo`;
+  const photoBlockId = recapBlockId(photoRef);
+  device.seed(desk, {
+    type: "arc/file",
+    key: "stage-photo",
+    to: city,
+    body: {
+      kind: "image",
+      title: "IMG_8842",
+      event: evRef,
+      file: { cid: storedPhoto.cid, type: "image/jpeg", size: storedPhoto.size },
+      w: 1600,
+      h: 1066,
+    },
+  });
+
+  const recapBytes = new TextEncoder().encode(
+    JSON.stringify({
+      lang: "en",
+      title: "Why Cool Rooms Deepen Slow-Wave Sleep",
+      lead: "Core heat loss mechanisms from the evening roundtable.",
+      sections: [
+        {
+          t: 0,
+          slide: 0,
+          title: "Distal Vasodilation",
+          paragraphs: [
+            { t: 5, text: "Hands and feet release core heat before sleep onset." },
+            { t: 12, kind: "figure", photo: photoBlockId, text: "" },
+          ],
+        },
+      ],
+    }),
+  );
+  const storedRecap = await device.ctx.files.put(recapBytes, "application/json");
+  const recapEntry = device.files.get(storedRecap.cid);
+  if (recapEntry) recapEntry.state = "sent";
+
+  device.seed(editor, {
+    type: "arc/article",
+    key: "sleep-recap:en",
+    to: city,
+    body: {
+      kind: "recap",
+      work: "sleep-recap",
+      title: "Why Cool Rooms Deepen Slow-Wave Sleep",
+      event: evRef,
+      from: [photoRef],
+      lang: "en",
+      file: storedRecap.cid,
+      size: storedRecap.size,
+      creator: [{ did: editor, name: "Bob", roleName: "Compiler" }],
+    },
+  });
+
+  const essayBytes = new TextEncoder().encode(
+    JSON.stringify({
+      lang: "en",
+      title: "Independent Circadian Essay",
+      sections: [{ t: 0, slide: 0, title: "Field Observations", paragraphs: [{ t: 1, text: "Original authored prose." }] }],
+    }),
+  );
+  const storedEssay = await device.ctx.files.put(essayBytes, "application/json");
+  const essayEntry = device.files.get(storedEssay.cid);
+  if (essayEntry) essayEntry.state = "sent";
+
+  device.seed(speaker, {
+    type: "arc/article",
+    key: "circadian-essay:en",
+    to: city,
+    body: {
+      kind: "article",
+      title: "Independent Circadian Essay",
+      event: evRef,
+      lang: "en",
+      file: storedEssay.cid,
+      size: storedEssay.size,
+      creator: [{ did: speaker, name: "Alice", roleName: "Author" }],
+    },
+  });
+
+  const feed = vi.fn<(data: Portfolio, access: PortfolioAccess) => void>();
+  const stop = model.watchPortfolio(speaker, feed);
+
+  await vi.waitFor(() => {
+    const p = feed.mock.lastCall?.[0];
+    expect(p?.articles.map((a) => a.title)).toEqual(["Independent Circadian Essay"]);
+    expect(p?.events[0]?.articles.map((a) => a.title)).toEqual(["Why Cool Rooms Deepen Slow-Wave Sleep"]);
+  });
+
+  const portfolio = feed.mock.lastCall?.[0];
+  const access = feed.mock.lastCall?.[1];
+  if (!portfolio || !access) throw new Error("Missing portfolio");
+
+  expect(portfolio.articles[0]).not.toHaveProperty("editorial");
+  const recapSummary = portfolio.events[0]?.articles[0];
+  expect(recapSummary).toMatchObject({ title: "Why Cool Rooms Deepen Slow-Wave Sleep", editorial: true });
+
+  const recapContent = await access.read(recapSummary?.id ?? "");
+  expect(recapContent).toMatchObject({
+    kind: "article",
+    article: {
+      title: "Why Cool Rooms Deepen Slow-Wave Sleep",
+      sections: [
+        {
+          title: "Distal Vasodilation",
+          paragraphs: [{ text: "Hands and feet release core heat before sleep onset." }, { kind: "figure", photo: photoBlockId, text: "" }],
+        },
+      ],
+    },
+    attribution: {
+      editorial: true,
+      credits: [
+        { name: "Alice", role: "speaker", owner: true },
+        { name: "Bob", role: "editor" },
+      ],
+    },
+  });
+
+  const imageContent = await access.read(recapSummary?.id ?? "", undefined, photoBlockId);
+  expect(imageContent).toEqual({
+    kind: "image",
+    mime: "image/jpeg",
+    bytes: photoBytes,
+  });
+  expect(await access.read(recapSummary?.id ?? "", undefined, "0".repeat(64))).toBeUndefined();
+
+  const editorCredits = await unwrapOutcome(model.commands.credits.run({ target: editor }));
+  expect(editorCredits.items).toMatchObject([
+    {
+      kind: "article",
+      workKind: "recap",
+      creator: [
+        { did: speaker, name: "Alice", roleName: "Speaker" },
+        { did: editor, name: "Bob", roleName: "Editor" },
+      ],
+    },
+  ]);
+
+  stop();
   device.dispose();
 });

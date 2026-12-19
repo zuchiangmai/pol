@@ -130,6 +130,6 @@ test("the creator's order outranks the wall's own: a recording of the whole topi
   w = world();
   expect(wallOf(w, chanOf(w, topic)).map((x) => [x.b.id, x.role])).toEqual([
     [note, "plain"],
-    [minutes, "minutes"],
+    [minutes, "recap"],
   ]);
 });

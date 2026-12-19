@@ -1,4 +1,14 @@
-import type { ArchiveMaterialItem, CreatorCredits, DeckChapter, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
+import {
+  type ArchiveMaterialItem,
+  type CreatorCredits,
+  type DeckChapter,
+  type MaterialChannel,
+  type MaterialWorkKind,
+  materialWorkKind,
+  normalizeLegacyCompilerRole,
+  type Source,
+  type TapeQuote,
+} from "@pol/app-kit";
 import type { ResolvedSocialEntity, SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
 import type { PostCommands } from "./commands.ts";
 
@@ -157,8 +167,42 @@ export interface PostRelations extends CreatorCredits {
   readonly from?: readonly string[];
 }
 
-export function creditsOf({ creator, creditText }: CreatorCredits): CreatorCredits {
-  return { ...(creator ? { creator } : {}), ...(creditText ? { creditText } : {}) };
+export type BridgeWorkKind = "replay" | "recap" | "article" | "transcript" | "text";
+
+export function resolvedMaterialWorkKind(item: MaterialItem): MaterialWorkKind {
+  const wk = materialWorkKind(item);
+  if (
+    (wk === "recap" || wk === "article") &&
+    item.article === undefined &&
+    item.publication === undefined &&
+    !(item.deck !== undefined && item.deck.articles.length > 0 && !item.deck.pairedRecapId)
+  ) {
+    return "text";
+  }
+  return wk;
+}
+
+export function isImportableArticleMaterial(item: MaterialItem): boolean {
+  if (item.article !== undefined || item.publication !== undefined) return true;
+  return item.deck !== undefined && item.deck.articles.length > 0 && !item.deck.pairedRecapId;
+}
+
+export function hasSlidePages(item: MaterialItem): boolean {
+  return item.deck !== undefined || item.article?.slides !== undefined;
+}
+
+export function creditsOf({
+  creator,
+  creditText,
+}: {
+  readonly creator?: CreatorCredits["creator"] | undefined;
+  readonly creditText?: string | undefined;
+}): CreatorCredits {
+  const normalized = creator?.map((person) => {
+    const role = normalizeLegacyCompilerRole(person.roleName);
+    return role === person.roleName || role === undefined ? person : { ...person, roleName: role };
+  });
+  return { ...(normalized ? { creator: normalized } : {}), ...(creditText ? { creditText } : {}) };
 }
 
 export function relationsOf(value: PostRelations): PostRelations {
@@ -201,6 +245,7 @@ export interface UpsertExternalReceiptInput extends PostRelations {
 
 export interface PostDraft extends PostRelations {
   readonly id: string;
+  readonly workKind?: "replay" | "recap" | "article" | "transcript" | "text";
   readonly format?: DraftFormat;
   readonly lang?: string;
   readonly title?: string;

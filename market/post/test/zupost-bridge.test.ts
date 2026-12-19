@@ -271,6 +271,7 @@ test("buildZuPostCityPayload preserves deck docAsset alongside cover image and e
         ref: "did:zu:ada~deck-paid",
         source: "archive",
         kind: "file",
+        workKind: "replay",
         title: "Paid to be right",
         excerpt: "",
         cid: "cid-cover-webp",
@@ -295,6 +296,7 @@ test("buildZuPostCityPayload preserves deck docAsset alongside cover image and e
         ref: "did:zu:ada~deck-sleep",
         source: "archive",
         kind: "file",
+        workKind: "replay",
         title: "Sleep & Focus",
         excerpt: "Sleep summary",
         cid: "cid-sleep-cover",
@@ -338,7 +340,7 @@ test("buildZuPostCityPayload preserves deck docAsset alongside cover image and e
     readonly deckArticles?: Readonly<Record<string, readonly { readonly paragraphs: readonly string[] }[]>>;
   }[];
   const paidDraft = drafts.find((d) => d.id === "did:zu:ada~deck-paid");
-  expect(paidDraft).toBeTruthy();
+  expect(paidDraft).toBeUndefined();
 
   const sleepDraft = drafts.find((d) => d.id === "did:zu:ada~deck-sleep");
   expect(sleepDraft?.articleLangs).toEqual(["original", "zh", "en"]);

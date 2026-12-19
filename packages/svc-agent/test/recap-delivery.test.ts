@@ -109,7 +109,8 @@ describe("scheduled event draft evidence", () => {
     const edition = "story";
     const body = { edition, title: "Studio", blocks: [cover, intro, illustration, middle, final] };
     const draft = bindRecapEdition(material, body, [], segs);
-    expect(draft.blocks[0]).toMatchObject({ cover: true, cid: "room", caption: cover.caption });
+    expect(draft.blocks[0]).toMatchObject({ cover: true, cid: "room" });
+    expect(draft.blocks[0]).not.toHaveProperty("caption");
     expect(draft.blocks[2]).toMatchObject({ cid: "one", slide: 3 });
     expect(draft.blocks[2]).not.toHaveProperty("cover");
     expect(() => bindRecapEdition(material, { ...body, blocks: [cover, ...body.blocks] }, [], segs)).toThrow(/cover/i);
@@ -427,5 +428,62 @@ describe("scheduled event draft evidence", () => {
     expect(() =>
       deliver({ ...article([intro, { kind: "paragraph", text: "Bad stamp", timeLabel: "1:02" }]), lead: "A short introduction." }),
     ).toThrow(/timestamp|recording/i);
+  });
+
+  test("accepts uncaptioned event room photos while stripping empty captions and rejecting Markdown summary tables", () => {
+    const withPhotos: RecapSource = {
+      ...source,
+      pictures: [
+        ...source.pictures,
+        { cid: "room-cover", mime: "image/jpeg", size: 120, ref: "did:zu:city~photo-1" },
+        { cid: "room-inline", mime: "image/jpeg", size: 140, ref: "did:zu:city~photo-2" },
+      ],
+    };
+    const draft = bindRecapEdition(
+      withPhotos,
+      {
+        lang: "en",
+        lead: "Continuous prose explanation without summary tables.",
+        blocks: [
+          { kind: "image", asset: 2, cover: true },
+          intro,
+          { kind: "image", asset: 3, caption: "   " },
+          { kind: "image", asset: 1, caption: "Dose-response curve across three cohorts" },
+          middle,
+          final,
+        ],
+      },
+      [],
+      segs,
+    );
+    expect(draft.blocks[0]).toMatchObject({ kind: "image", cid: "room-cover", cover: true });
+    expect(draft.blocks[0]).not.toHaveProperty("caption");
+    expect(draft.blocks[2]).toMatchObject({ kind: "image", cid: "room-inline" });
+    expect(draft.blocks[2]).not.toHaveProperty("caption");
+    expect(draft.blocks[3]).toMatchObject({
+      kind: "image",
+      cid: "one",
+      slide: 3,
+      caption: "Dose-response curve across three cohorts",
+    });
+
+    expect(() =>
+      bindRecapEdition(
+        withPhotos,
+        {
+          lang: "en",
+          lead: "Table dump.",
+          blocks: [
+            { kind: "image", asset: 1, caption: "Slide 3" },
+            {
+              kind: "paragraph",
+              text: "| Route | Dose | Delta |\n| --- | :---: | ---: |\n| A | 10 mg | +12% |",
+            },
+          ],
+        },
+        [],
+        segs,
+      ),
+    ).toThrow("Write continuous article prose instead of inserting a Markdown summary table.");
   });
 });

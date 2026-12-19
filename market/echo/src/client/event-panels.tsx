@@ -52,7 +52,7 @@ export function ExpandableKpiGrid({ watch, t }: { readonly watch: EchoEventWatch
             id: "city",
             label: t("Kept in the city"),
             val: fmt.number(city.total),
-            sub: t("{q} questions · {r} recordings · {a} archive items · {g} essays", {
+            sub: t("{q} questions · {r} recordings · {a} archive items · {g} articles", {
               q: city.live.questions,
               r: city.tape.takes,
               a: city.archive.materials,
@@ -176,7 +176,7 @@ export function PlatformHeatList({
             <div className="ec-pf-heat-top">
               <span>
                 <strong>{platformName(r.pf, t)}</strong> ·{" "}
-                {creatorMode ? t("{n} outside echoes", { n: r.count }) : t("{n} essays", { n: r.count })}
+                {creatorMode ? t("{n} outside echoes", { n: r.count }) : t("{n} articles", { n: r.count })}
               </span>
               <span className="ec-muted">
                 {t("{e} interactions", { e: fmt.number(r.eng) })}
@@ -329,7 +329,7 @@ export function EventProcessSection({
                   <span className="ec-step-idx">
                     {String(idx + 1).padStart(2, "0")} · {stepDateText(st.date, t)}
                   </span>
-                  <span className="ec-prec">{t("{n} essays", { n: count })}</span>
+                  <span className="ec-prec">{t("{n} articles", { n: count })}</span>
                 </div>
                 <strong className="ec-step-title">{stepTitleText(st.title, t)}</strong>
                 {st.desc ? <span className="ec-muted">{stepDescText(st.desc, t)}</span> : null}
@@ -800,7 +800,7 @@ export function WatchPostLedgerSection({
         <p className="ec-empty">
           {watch.confirmed.length === 0
             ? canAdd
-              ? t("No posts collected yet. Paste an article, note, post or podcast link above to add it.")
+              ? t("No posts collected yet. Paste an article, post, or podcast link above to add it.")
               : isCreator
                 ? t("No posts collected yet. Only this city’s coordinators and the linked creator can paste links here.")
                 : t("No posts collected in this watch yet.")
@@ -1024,7 +1024,7 @@ export function BenchmarkAndNoteSection({
   const onSaveLocal = (): void => {
     setSaving(true);
     void saveNote(targetId, draft, credits)
-      .then(() => toast(t("Recap note saved on this device")))
+      .then(() => toast(t("Debrief saved on this device")))
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true))
       .finally(() => setSaving(false));
   };
@@ -1032,7 +1032,7 @@ export function BenchmarkAndNoteSection({
   const onPublishArchive = (): void => {
     if (!draft.trim()) return;
     setSaving(true);
-    void publishNote(targetId, `${targetTitle} · ${t("Recap note")}`, draft, credits)
+    void publishNote(targetId, `${targetTitle} · ${t("Debrief")}`, draft, credits)
       .then(() => toast(t("Published to the event archive")))
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true))
       .finally(() => setSaving(false));
@@ -1066,7 +1066,7 @@ export function BenchmarkAndNoteSection({
       {canManage ? (
         <section className="ec-panel no-print-controls">
           <div className="ec-panel-head">
-            <h3>{t("Recap note")}</h3>
+            <h3>{t("Debrief")}</h3>
             <span className="ec-muted">{t("Saved only on this device. You can publish it to Archive.")}</span>
           </div>
           <CreatorEditor
@@ -1080,7 +1080,7 @@ export function BenchmarkAndNoteSection({
             rows={4}
             value={draft}
             onChange={(ev) => onNoteDraftChange(ev.target.value)}
-            placeholder={t("Note key takeaways, follow-ups or archive context")}
+            placeholder={t("Record key takeaways, follow-ups, or archive context")}
           />
           {sources.size > 0 ? (
             <details>

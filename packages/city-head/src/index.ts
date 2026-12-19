@@ -93,7 +93,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         case "page": {
           const logo = body?.logo === undefined ? undefined : look(body.logo).at;
           const reqPath = pathOf(req.headers.get("x-original-uri"));
-          const preview = reqPath && /^\/(?:@|events\/|archive\/)/.test(reqPath) ? await ctx.bail("head/preview", reqPath) : undefined;
+          const preview =
+            reqPath && /^\/(?:@|events\/|archive\/|plaza\/)/.test(reqPath) ? await ctx.bail("head/preview", reqPath) : undefined;
           const head = headOf(card, { site, path: reqPath, logo, noindex }, preview);
           const html = isScriptlessCrawlerUa(req.headers.get("user-agent")) ? crawlerPage(card, head, preview) : fillPage(page, head);
           return text(html, "text/html; charset=utf-8", {

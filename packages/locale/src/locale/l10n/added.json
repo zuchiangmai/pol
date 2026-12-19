@@ -64,11 +64,6 @@
       "en": "Images"
     },
     {
-      "s": "图文稿",
-      "ctx": "View: filter by kind, all items of this kind",
-      "en": "Slide Transcripts"
-    },
-    {
       "s": "录音",
       "ctx": "Add items: group title in the tray",
       "en": "Recordings"
@@ -118,11 +113,6 @@
       "en": "Videos"
     },
     {
-      "s": "Slide transcripts",
-      "ctx": "View: filter by kind, all items of this kind",
-      "en": "Slide Transcripts"
-    },
-    {
       "s": "Audio file is invalid or exceeds the 50 MB limit."
     },
     {
@@ -152,17 +142,11 @@
       "s": "Creating…"
     },
     {
-      "s": "Create slide transcript"
-    },
-    {
       "s": "Collection",
       "ctx": "Kind: this one is a collection"
     },
     {
       "s": "Creator"
-    },
-    {
-      "s": "Slide transcript created"
     },
     {
       "s": "Add mode"
@@ -228,9 +212,6 @@
       "s": "The audio for this recording wasn’t kept. You can still read the transcript."
     },
     {
-      "s": "Slide transcript · {title}"
-    },
-    {
       "s": "This video hasn’t synced yet."
     },
     {
@@ -244,9 +225,6 @@
     },
     {
       "s": "Page turns saved."
-    },
-    {
-      "s": "Reading mode"
     },
     {
       "s": "Full screen"
@@ -280,10 +258,6 @@
     },
     {
       "s": "Live"
-    },
-    {
-      "s": "Slide Transcripts",
-      "ctx": "View: filter by kind, all items of this kind"
     },
     {
       "s": "Recordings",
@@ -507,13 +481,7 @@
       "s": "Slides (PDF, PPT, PPTX, or Keynote)"
     },
     {
-      "s": "Slide transcript title"
-    },
-    {
       "s": "Leave blank to use the slides file name"
-    },
-    {
-      "s": "Slide transcript (recording + slides)"
     },
     {
       "s": "No transcript of a linked recording yet."
@@ -598,16 +566,7 @@
       "s": "Page turn times are estimated and may be inaccurate."
     },
     {
-      "s": "Listen along"
-    },
-    {
-      "s": "Edited transcript"
-    },
-    {
       "s": "Generating…"
-    },
-    {
-      "s": "Download edited transcript"
     },
     {
       "s": "Transcript ready."
@@ -727,19 +686,7 @@
       "ctx": "Detail label: recording state"
     },
     {
-      "s": "Translate the edited transcript into {lang}?"
-    },
-    {
-      "s": "The edited transcript will be sent to this city’s AI."
-    },
-    {
       "s": "Translation stopped."
-    },
-    {
-      "s": "The edited transcript isn’t ready yet"
-    },
-    {
-      "s": "It appears here once the city’s agent has written it."
     },
     {
       "s": "Contents"
@@ -763,9 +710,6 @@
       "s": "Use up to 8 tags, each 60 characters or fewer."
     },
     {
-      "s": "Send excerpts from public documents, notes and links to this city’s AI. Read photo credits on this device."
-    },
-    {
       "s": "Shared by"
     },
     {
@@ -782,9 +726,6 @@
     },
     {
       "s": "Slides"
-    },
-    {
-      "s": "Includes an article"
     },
     {
       "s": "Transcripts"
@@ -818,6 +759,12 @@
     },
     {
       "s": "This presentation has more than one matching transcript. Select one explicitly."
+    },
+    {
+      "s": "Send excerpts from public files, text, and links to this city’s AI. Read photo credits on this device."
+    },
+    {
+      "s": "Missing Media"
     }
   ],
   "card": [
@@ -1878,9 +1825,6 @@
       "s": "Poster QR code: residents open it with Scan in the app."
     },
     {
-      "s": "Install Post to write a recap thread from this event's materials"
-    },
-    {
       "s": "Install Post to write a warm-up post"
     },
     {
@@ -2113,6 +2057,13 @@
     },
     {
       "s": "Name or handle"
+    },
+    {
+      "s": "Wrap-Up",
+      "ctx": "Post-event manage page tab: this event's numbers and next steps"
+    },
+    {
+      "s": "Install Post to write a wrap-up thread from this event's materials"
     }
   ],
   "embassy": [
@@ -8285,9 +8236,6 @@
       "s": "External Link"
     },
     {
-      "s": "Session Notes"
-    },
-    {
       "s": "Private Image"
     },
     {
@@ -8301,9 +8249,6 @@
     },
     {
       "s": "Private Link"
-    },
-    {
-      "s": "Private Note"
     },
     {
       "s": "{n, plural, one {# booking today} other {# bookings today}}"
@@ -8747,10 +8692,6 @@
       "en": "External Link"
     },
     {
-      "s": "现场手记",
-      "en": "Session Notes"
-    },
-    {
       "s": "不公开图片素材",
       "en": "Private Image"
     },
@@ -8769,10 +8710,6 @@
     {
       "s": "不公开链接",
       "en": "Private Link"
-    },
-    {
-      "s": "不公开手记",
-      "en": "Private Note"
     },
     {
       "s": "匿名",
@@ -8941,6 +8878,12 @@
     },
     {
       "s": "Follow browser"
+    },
+    {
+      "s": "Text"
+    },
+    {
+      "s": "Private Text"
     }
   ],
   "echo": [
@@ -9088,9 +9031,6 @@
       "s": "Kept in the city"
     },
     {
-      "s": "{q} questions · {r} recordings · {a} archive items · {g} essays"
-    },
-    {
       "s": "How it’s counted: public signed records in the city that link to this event: Live questions that aren’t hidden, residents’ recordings, Archive items and comments, and residents’ Garden pages and Post posts."
     },
     {
@@ -9149,9 +9089,6 @@
     },
     {
       "s": "{n} outside echoes"
-    },
-    {
-      "s": "{n} essays"
     },
     {
       "s": "{e} interactions"
@@ -9331,9 +9268,6 @@
       "s": "Clear Filters"
     },
     {
-      "s": "No posts collected yet. Paste an article, note, post or podcast link above to add it."
-    },
-    {
       "s": "No posts collected yet. Only this city’s coordinators and the linked creator can paste links here."
     },
     {
@@ -9382,12 +9316,6 @@
       "s": "This event’s position"
     },
     {
-      "s": "Recap note saved on this device"
-    },
-    {
-      "s": "Recap note"
-    },
-    {
       "s": "Published to the event archive"
     },
     {
@@ -9407,9 +9335,6 @@
     },
     {
       "s": "Saved only on this device. You can publish it to Archive."
-    },
-    {
-      "s": "Note key takeaways, follow-ups or archive context"
     },
     {
       "s": "Save Draft on This Device"
@@ -9470,12 +9395,6 @@
     },
     {
       "s": "{m} items · {c} comments"
-    },
-    {
-      "s": "{n1} notes · {n2} links · {n3} files · {n4} connections across collections"
-    },
-    {
-      "s": "Residents’ Garden essays"
     },
     {
       "s": "Shared through Post"
@@ -9767,9 +9686,6 @@
     },
     {
       "s": "{n} archive items"
-    },
-    {
-      "s": "{n} Garden essays"
     },
     {
       "s": "In-city artifacts: {items}"
@@ -10361,6 +10277,33 @@
     },
     {
       "s": "Disconnect accounts connected in Post from Embassy."
+    },
+    {
+      "s": "{q} questions · {r} recordings · {a} archive items · {g} articles"
+    },
+    {
+      "s": "{n} articles"
+    },
+    {
+      "s": "No posts collected yet. Paste an article, post, or podcast link above to add it."
+    },
+    {
+      "s": "Debrief saved on this device"
+    },
+    {
+      "s": "Debrief"
+    },
+    {
+      "s": "Record key takeaways, follow-ups, or archive context"
+    },
+    {
+      "s": "{n1} text · {n2} links · {n3} files · {n4} connections across collections"
+    },
+    {
+      "s": "Residents’ Garden articles"
+    },
+    {
+      "s": "{n} Garden articles"
     }
   ],
   "health-desk": [
@@ -11329,9 +11272,6 @@
       "s": "My Private Items"
     },
     {
-      "s": "Recordings, notes, and images visible only to you"
-    },
-    {
       "s": "Filter by collection"
     },
     {
@@ -11384,9 +11324,6 @@
     },
     {
       "s": "Changes saved"
-    },
-    {
-      "s": "Delete this essay?"
     },
     {
       "s": "You can restore it using the Undo button at the top."
@@ -11501,22 +11438,13 @@
       "s": "Link label"
     },
     {
-      "s": "Essays & Notes"
-    },
-    {
       "s": "New article"
-    },
-    {
-      "s": "No essays yet. Anything you write appears on your garden home."
     },
     {
       "s": "Untitled draft"
     },
     {
       "s": "Draft"
-    },
-    {
-      "s": "View all {n} essays"
     },
     {
       "s": "My Curations"
@@ -11580,15 +11508,6 @@
     },
     {
       "s": "Event note"
-    },
-    {
-      "s": "All Essays"
-    },
-    {
-      "s": "No essays yet — tap New Essay to start writing."
-    },
-    {
-      "s": "Pin essay"
     },
     {
       "s": "Delete article"
@@ -11882,9 +11801,6 @@
       "s": "View post"
     },
     {
-      "s": "Write-up"
-    },
-    {
       "s": "No public credit record found."
     },
     {
@@ -11928,6 +11844,27 @@
     },
     {
       "s": "This reserved visa doesn’t have a published webpage yet."
+    },
+    {
+      "s": "Audio, text, and photos visible only to you"
+    },
+    {
+      "s": "Delete this article?"
+    },
+    {
+      "s": "No articles yet. Anything you write appears on your garden home."
+    },
+    {
+      "s": "View all {n} articles"
+    },
+    {
+      "s": "All Articles"
+    },
+    {
+      "s": "No articles yet — tap New article to start writing."
+    },
+    {
+      "s": "Pin article"
     }
   ],
   "clock": [
@@ -13487,9 +13424,6 @@
       "s": "Choose a platform that supports articles."
     },
     {
-      "s": "Edited Transcript"
-    },
-    {
       "s": "This receipt belongs to a different viewer, city, or event."
     },
     {
@@ -14135,31 +14069,16 @@
       "s": "Continue thread…"
     },
     {
-      "s": "Converted Illustrated Deck to Article."
-    },
-    {
-      "s": "Converting…"
-    },
-    {
       "s": "Copy Image"
     },
     {
       "s": "Couldn’t copy image."
     },
     {
-      "s": "Deck"
-    },
-    {
-      "s": "Decks"
-    },
-    {
       "s": "Delivery paused"
     },
     {
       "s": "Disconnect"
-    },
-    {
-      "s": "Distilled Illustrated Deck to Thread."
     },
     {
       "s": "Distilled into Thread"
@@ -14330,9 +14249,6 @@
       "s": "Schedule…"
     },
     {
-      "s": "Search decks, videos, quotes…"
-    },
-    {
       "s": "Select a comment to reply."
     },
     {
@@ -14385,9 +14301,6 @@
     },
     {
       "s": "Thread"
-    },
-    {
-      "s": "To Article"
     },
     {
       "s": "To Thread"
@@ -14603,9 +14516,6 @@
       "s": "Hide Archive"
     },
     {
-      "s": "Convert Deck to Article"
-    },
-    {
       "s": "No matching quotes."
     },
     {
@@ -14743,9 +14653,6 @@
       "s": "Edit Credits"
     },
     {
-      "s": "Manuscript"
-    },
-    {
       "s": "Original"
     },
     {
@@ -14759,12 +14666,6 @@
     },
     {
       "s": "Search events"
-    },
-    {
-      "s": "Slides + Transcript"
-    },
-    {
-      "s": "Edited Article"
     },
     {
       "s": "View all {count} slides"
@@ -14801,6 +14702,24 @@
     },
     {
       "s": "Review the current draft first."
+    },
+    {
+      "s": "Importing…"
+    },
+    {
+      "s": "Import Article"
+    },
+    {
+      "s": "Import Recap"
+    },
+    {
+      "s": "Imported Article."
+    },
+    {
+      "s": "Imported Recap."
+    },
+    {
+      "s": "Select a Recap or Article to import as an article draft."
     }
   ],
   "spaces": [
@@ -15750,9 +15669,6 @@
       "s": "Photographer"
     },
     {
-      "s": "Writer"
-    },
-    {
       "s": "Photo editor"
     },
     {
@@ -15787,6 +15703,9 @@
     },
     {
       "s": "Only coordinators can star a work."
+    },
+    {
+      "s": "Photos and posts people shared at recent events"
     }
   ],
   "pol-shell": [
@@ -15998,16 +15917,10 @@
       "s": "Remove {name}"
     },
     {
-      "s": "Add Note"
-    },
-    {
       "s": "Role"
     },
     {
       "s": "Role for {name}"
-    },
-    {
-      "s": "Credit note"
     },
     {
       "s": "{count, plural, one {# resident} other {# residents}}"
@@ -16050,6 +15963,24 @@
     },
     {
       "s": "You"
+    },
+    {
+      "s": "Add Credit Line"
+    },
+    {
+      "s": "Credit line"
+    },
+    {
+      "s": "Replay"
+    },
+    {
+      "s": "Recap"
+    },
+    {
+      "s": "Article"
+    },
+    {
+      "s": "Transcript"
     }
   ],
   "pol-passport": [
@@ -16886,9 +16817,6 @@
       "s": "Images"
     },
     {
-      "s": "Documents"
-    },
-    {
       "s": "Notes"
     },
     {
@@ -17419,6 +17347,9 @@
     },
     {
       "s": "The transcription job expired on the host. Choose Retry to start again."
+    },
+    {
+      "s": "Text"
     }
   ],
   "podcast-r2": [
@@ -21020,15 +20951,6 @@
       "s": "How can I help?"
     },
     {
-      "s": "Slides + Transcript"
-    },
-    {
-      "s": "Edited Article"
-    },
-    {
-      "s": "Edited Transcript"
-    },
-    {
       "s": "View all {count} slides"
     },
     {
@@ -21209,12 +21131,6 @@
       "s": "Check Materials"
     },
     {
-      "s": "Write an illustrated article with sources for readers who missed the event."
-    },
-    {
-      "s": "Generate Drafts"
-    },
-    {
       "s": "What would you like to make from this event’s materials?"
     },
     {
@@ -21222,9 +21138,6 @@
     },
     {
       "s": "Only list the latest public materials for this event. Check recording and transcript coverage, slide access, photos and existing articles. Flag any gaps. Don’t write or publish anything."
-    },
-    {
-      "s": "Check the latest public materials for this event and prepare two drafts. Pair slides with the timed transcript and write an illustrated article with sources. Don’t publish."
     },
     {
       "s": "Your event is over. Want to upload more materials or generate content from the recording and slides?"
@@ -21251,19 +21164,10 @@
       "s": "Short Post"
     },
     {
-      "s": "Introduce the existing article without changing it."
-    },
-    {
-      "s": "Use the public materials you have. For slides with a transcript, add a recording and slides."
-    },
-    {
       "s": "Generate Post"
     },
     {
       "s": "Write a short article with sources using only verified public materials from this event. Ask me for missing details. Don’t publish."
-    },
-    {
-      "s": "Article Introduction"
     },
     {
       "s": "Generate Introduction"
@@ -21555,9 +21459,6 @@
       "s": "When the event ends"
     },
     {
-      "s": "Article Language"
-    },
-    {
       "s": "Draft Limit"
     },
     {
@@ -21565,9 +21466,6 @@
     },
     {
       "s": "Up to {count} drafts"
-    },
-    {
-      "s": "Waiting for recordings and slides"
     },
     {
       "s": "Sample event · {name}"
@@ -21622,6 +21520,21 @@
     },
     {
       "s": "Garden · @{handle}"
+    },
+    {
+      "s": "Check the latest public materials for this event and draft an independent 7:2:1 Recap combining the recording, slides, and event photos. Don’t publish."
+    },
+    {
+      "s": "Check the latest public materials for this event, align slide page turns to the recording transcript, and propose creating a Replay."
+    },
+    {
+      "s": "Write an independent Recap from the recording, slides, and event photos."
+    },
+    {
+      "s": "Create Replay"
+    },
+    {
+      "s": "Publish Post"
     }
   ]
 }

@@ -2,7 +2,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cell, type DeckChapter, type Source } from "@pol/app-kit";
+import { cell, type DeckChapter, recapBlockId, type Source, utf8 } from "@pol/app-kit";
 import { readSafeFrom, withFrom } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
 import type { CityNow } from "@pol/ui";
@@ -141,6 +141,7 @@ async function draw(
     readonly search?: string;
     readonly publish?: PublishOutcome;
     readonly deckChapters?: readonly DeckChapter[];
+    readonly readMaterialFile?: (cid: string) => Promise<Uint8Array | undefined>;
   },
 ) {
   const box = document.createElement("div");
@@ -344,6 +345,7 @@ async function draw(
           pushedXDrafts.push(draftId);
           return { id: "art-draft-1", url: "https://x.com/compose/articles", handle: "ada_zu" };
         }}
+        {...(opts?.readMaterialFile ? { readMaterialFile: opts.readMaterialFile } : {})}
         t={(s, v) => t(s, v)}
       />,
     ),
@@ -515,6 +517,7 @@ test("a single archived manuscript opens in a new article without inserting raw 
         ref,
         source: "archive",
         kind: "text",
+        workKind: "article",
         title: "Notes on motion",
         excerpt: "Try moving.",
         fullText: "## Movement\n\nTry moving.",
@@ -540,7 +543,7 @@ test("a single archived manuscript opens in a new article without inserting raw 
   }
 });
 
-test("Illustrated Deck opens In-Place Loupe, converts to Article, and supports 1-click Copy & Open X Articles + Record Sent", async () => {
+test("Replay opens SourceLoupe for slide inspection without To Article conversion, while Recap imports as Article and supports 1-click Copy & Open X Articles + Record Sent", async () => {
   const snapWithDeck: PostSnapshot = {
     ...SAMPLE,
     archiveMaterials: [
@@ -549,8 +552,9 @@ test("Illustrated Deck opens In-Place Loupe, converts to Article, and supports 1
         ref: "did:zu:bob~deck1",
         source: "archive",
         kind: "file",
-        title: "从公共物品到信息金融",
-        excerpt: "清迈主题演讲完整图文长文",
+        workKind: "replay",
+        title: "幻灯片回放原件",
+        excerpt: "仅用于逐页查看或单页插入幻灯片",
         cid: "bafkreideckcover",
         mime: "image/jpeg",
         fileCid: "bafkreideckpdf",
@@ -562,20 +566,48 @@ test("Illustrated Deck opens In-Place Loupe, converts to Article, and supports 1
           pages: 18,
           files: [],
           articles: [{ lang: "zh", cid: "bafkreideckart", size: 512 }],
+          pairedRecapId: "arc:deck:did:zu:bob~deck1",
+        },
+      },
+      {
+        id: "arc:deck:did:zu:bob~deck1",
+        ref: "deck:did:zu:bob~deck1",
+        source: "archive",
+        kind: "text",
+        workKind: "recap",
+        title: "从公共物品到信息金融",
+        excerpt: "清迈主题演讲完整图文长文",
+        cid: "bafkreideckcover",
+        mime: "image/jpeg",
+        tags: ["治理"],
+        at: NOW - 4_000,
+        article: {
+          workKey: "deck:did:zu:bob~deck1",
+          kind: "recap",
+          deckRef: "did:zu:bob~deck1",
+          pages: 18,
+          articles: [{ lang: "zh", cid: "bafkreideckart", size: 512 }],
         },
       },
     ],
   };
 
   const { box, root, deckConversions, pushedXDrafts, openedTabs, manualReceipts, toasts } = await draw([], snapWithDeck);
-  expect(box.textContent).toContain("图文稿");
+  expect(box.textContent).toContain("Replay");
+  expect(box.textContent).toContain("Recap");
   expect(box.textContent).toContain("18 页");
 
-  const deckHit = box.querySelector<HTMLButtonElement>(".ps-source-hit")!;
-  await act(async () => deckHit.click());
+  const cards = [...box.querySelectorAll<HTMLElement>(".ps-source-row")];
+  const replayCard = cards.find((c) => c.textContent?.includes("幻灯片回放原件"))!;
+  const recapCard = cards.find((c) => c.textContent?.includes("从公共物品到信息金融"))!;
+  expect(replayCard.querySelector(".ps-hover-add")?.getAttribute("title")).not.toContain("整篇转长文");
+  expect(replayCard.querySelector(".ps-hover-add")?.getAttribute("title")).not.toContain("Import");
+  expect(recapCard.querySelector(".ps-hover-add")?.getAttribute("title")).toBe("导入整理稿");
+
+  await act(async () => replayCard.querySelector<HTMLButtonElement>(".ps-hover-add")!.click());
+  expect(deckConversions).toHaveLength(0);
   expect(box.querySelector(".ps-loupe-mask")).not.toBeNull();
-  expect(box.textContent).toContain("从公共物品到信息金融");
-  await vi.waitFor(() => expect(box.textContent).toContain("第一章阐述信息市场如何为公共决策提供真实信号。"));
+  expect(box.querySelectorAll(".ps-loupe-foot button")).toHaveLength(0);
 
   const mask = box.querySelector<HTMLDivElement>(".ps-loupe-mask")!;
   await act(async () => {
@@ -583,13 +615,20 @@ test("Illustrated Deck opens In-Place Loupe, converts to Article, and supports 1
   });
   expect(box.querySelector(".ps-loupe-mask")).toBeNull();
 
-  await act(async () => deckHit.click());
-  const toArticleBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-loupe-foot .ps-primary-cta")].find((b) =>
-    b.textContent?.includes("整篇转长文"),
+  await act(async () => recapCard.querySelector<HTMLButtonElement>(".ps-source-hit")!.click());
+  expect(box.querySelector(".ps-loupe-mask")).not.toBeNull();
+  expect(box.textContent).toContain("从公共物品到信息金融");
+  await vi.waitFor(() => expect(box.textContent).toContain("第一章阐述信息市场如何为公共决策提供真实信号。"));
+
+  const importRecapBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-loupe-foot .ps-primary-cta")].find((b) =>
+    b.textContent?.includes("导入整理稿"),
   )!;
-  await act(async () => toArticleBtn.click());
+  expect(importRecapBtn).toBeTruthy();
+  await act(async () => importRecapBtn.click());
   expect(deckConversions).toHaveLength(1);
+  expect(deckConversions[0]?.itemId).toBe("arc:deck:did:zu:bob~deck1");
   expect(deckConversions[0]?.format).toBe("article");
+  expect(toasts).toContain("已导入整理稿。");
   expect(box.querySelector(".ps-loupe-mask")).toBeNull();
 
   expect(box.textContent).toContain("推送至 X 草稿箱");
@@ -614,14 +653,14 @@ test("Illustrated Deck opens In-Place Loupe, converts to Article, and supports 1
   )!;
   await act(async () => copyBodyBtn.click());
   expect(openedTabs).toEqual([]);
-  expect(toasts).toContain("已复制长文正文。");
+  expect(toasts).toContain("已复制文章正文。");
   expect(copyBodyBtn.textContent).toContain("已复制正文");
 
   const polishBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar button")].find((b) =>
     b.textContent?.includes("润色成文"),
   )!;
   await act(async () => polishBtn.click());
-  expect(toasts).toContain("已完成长文润色。");
+  expect(toasts).toContain("已完成文章润色。");
 
   const recordToggleBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-paste-actions .ps-ghost-btn")].find((b) =>
     b.textContent?.includes("登记已发"),
@@ -657,6 +696,7 @@ test("Audio & private Note materials open in Source Loupe, generate watermark-fr
         ref: "did:zu:bob~a1",
         source: "archive",
         kind: "audio",
+        workKind: "audio",
         title: "开幕圆桌全场录音",
         excerpt: "主权设备与公共记忆的对谈",
         eventRef: "did:zu:host~ev/2026/open",
@@ -673,6 +713,7 @@ test("Audio & private Note materials open in Source Loupe, generate watermark-fr
         ref: "did:zu:ada~n1",
         source: "private",
         kind: "text",
+        workKind: "text",
         title: "深夜私人草稿灵感",
         excerpt: "仅自己可见的档案馆不公开手记",
         fullText: "仅自己可见的档案馆不公开手记",
@@ -914,6 +955,7 @@ test("Substack Article Editor renders borderless Tiptap canvas, toggles Wide fig
         ref: "did:zu:bob~p1",
         source: "archive",
         kind: "image",
+        workKind: "photo",
         title: "清迈木亭晨景",
         excerpt: "",
         cid: "bafy-pavilion",
@@ -926,6 +968,7 @@ test("Substack Article Editor renders borderless Tiptap canvas, toggles Wide fig
         ref: "did:zu:bob~a1",
         source: "archive",
         kind: "audio",
+        workKind: "audio",
         title: "开幕圆桌全场录音",
         excerpt: "主权设备与公共记忆的对谈",
         tags: [],
@@ -937,7 +980,7 @@ test("Substack Article Editor renders borderless Tiptap canvas, toggles Wide fig
 
   const { box, root, savedDrafts } = await draw([], articleSnap);
 
-  const articleTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-mode-pill")].find((b) => b.textContent === "长文")!;
+  const articleTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-mode-pill")].find((b) => b.textContent === "文章")!;
   await act(async () => articleTab.click());
 
   expect(box.querySelector(".ps-paper-card")).toBeNull();
@@ -994,6 +1037,113 @@ test("Substack Article Editor renders borderless Tiptap canvas, toggles Wide fig
   act(() => root.unmount());
 });
 
+test("Substack Article Editor inline + Recaps tab imports full Recap manuscript with inline room photos and omitted empty captions instead of 1-line excerpt", async () => {
+  const roomRef = "did:zu:bob~room-photo";
+  const recapJson = utf8(
+    JSON.stringify({
+      lang: "en",
+      title: "Morning Architecture Recap",
+      lead: "Full structured manuscript lead.",
+      sections: [
+        {
+          slide: 1,
+          t: 0,
+          title: "Pavilion Structure",
+          paragraphs: [
+            { t: 5_000, kind: "sub", text: "Timber Joinery" },
+            { t: 10_000, text: "Key structural insight from the builders.", marks: [[4, 14]] },
+            { t: 15_000, kind: "figure", photo: recapBlockId(roomRef), text: "" },
+            { t: 25_000, kind: "quote", text: "Local craft outlasts cloud servers.", cite: "Lin" },
+          ],
+        },
+      ],
+    }),
+  );
+
+  const blankArticleDraft: PostDraft = {
+    ...(SAMPLE.drafts[0] as PostDraft),
+    id: "draft-blank-article",
+    format: "article",
+    title: "",
+    lead: "",
+    blocks: [{ id: "bp-empty", kind: "paragraph", text: "" }],
+    segments: [{ id: "seg-empty", text: "", media: [] }],
+  };
+
+  const inlineRecapSnap: PostSnapshot = {
+    ...SAMPLE,
+    drafts: [blankArticleDraft],
+    archiveMaterials: [
+      {
+        id: "arc:room:1",
+        ref: roomRef,
+        source: "archive",
+        kind: "image",
+        workKind: "photo",
+        manuscriptPhotoId: recapBlockId(roomRef),
+        title: "IMG_7788",
+        excerpt: "",
+        cid: "bafy-room-timber",
+        mime: "image/jpeg",
+        tags: [],
+        at: NOW - 4_000,
+      },
+      {
+        id: "arc:deck:did:zu:bob~timber-talk",
+        ref: "deck:did:zu:bob~timber-talk",
+        source: "archive",
+        kind: "text",
+        workKind: "recap",
+        title: "Morning Architecture Recap",
+        excerpt: "1-sentence excerpt that must not replace the manuscript",
+        tags: [],
+        at: NOW - 3_000,
+        article: {
+          workKey: "deck:did:zu:bob~timber-talk",
+          kind: "recap",
+          pages: 2,
+          articles: [{ lang: "en", cid: "bafy-timber-recap-en", size: recapJson.byteLength }],
+          from: [roomRef],
+        },
+      },
+    ],
+  };
+
+  const { box, root, savedDrafts, toasts } = await draw([], inlineRecapSnap, {
+    readMaterialFile: async (cid) => (cid === "bafy-timber-recap-en" ? recapJson : undefined),
+  });
+
+  const marginPlus = box.querySelector<HTMLButtonElement>(".ps-margin-plus")!;
+  await act(async () => marginPlus.click());
+  expect(box.querySelector(".ps-inline-tray")).not.toBeNull();
+
+  const recapsTabBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].find(
+    (b) => b.textContent === "整理稿" || b.textContent === "Recaps",
+  )!;
+  await act(async () => recapsTabBtn.click());
+
+  const importBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-body button")].find(
+    (b) => b.textContent === "导入整理稿",
+  )!;
+  expect(importBtn).toBeTruthy();
+  await act(async () => importBtn.click());
+
+  await vi.waitFor(() => expect(toasts).toContain("已导入整理稿。"));
+  const latest = savedDrafts.at(-1)!;
+  expect(latest.title).toBe("Morning Architecture Recap");
+  expect(latest.lead).toBe("Full structured manuscript lead.");
+  expect(latest.blocks?.some((b) => b.text === "1-sentence excerpt that must not replace the manuscript")).toBe(false);
+  expect(latest.blocks?.some((b) => b.kind === "heading" && b.level === 2 && b.text === "Pavilion Structure")).toBe(true);
+  expect(latest.blocks?.some((b) => b.kind === "heading" && b.level === 3 && b.text === "Timber Joinery")).toBe(true);
+  expect(latest.blocks?.some((b) => b.kind === "paragraph" && b.html?.includes("<strong>structural</strong>"))).toBe(true);
+  expect(latest.blocks?.some((b) => b.kind === "quote" && b.cite === "Lin")).toBe(true);
+  const roomPhotoBlock = latest.blocks?.find((b) => b.kind === "image" && b.media?.cid === "bafy-room-timber");
+  expect(roomPhotoBlock).toBeTruthy();
+  expect(roomPhotoBlock?.caption).toBeUndefined();
+
+  act(() => root.unmount());
+});
+
 test("coordinators always see City (zuchiangmai.com) and All Accounts scopes even with zero Embassy entities, can manage granular team sharing with two-step disconnect, push directly to X Drafts, and open non-hanging Deck chapters in SourceLoupe", async () => {
   const coordinatorSnap: PostSnapshot = {
     ...SAMPLE,
@@ -1024,6 +1174,7 @@ test("coordinators always see City (zuchiangmai.com) and All Accounts scopes eve
         ref: "did:zu:bob~d1",
         source: "archive",
         kind: "file",
+        workKind: "replay",
         title: "Pain, Posture & the Nervous System",
         excerpt: "Physical Stress on the Body",
         cid: "bafy-deck-cover",
@@ -1079,7 +1230,7 @@ test("coordinators always see City (zuchiangmai.com) and All Accounts scopes eve
   const doneLoupe = [...loupe.querySelectorAll<HTMLButtonElement>(".ps-loupe-head button")].find((b) => b.textContent === "完成")!;
   await act(async () => doneLoupe.click());
 
-  const articleTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-mode-pill")].find((b) => b.textContent === "长文")!;
+  const articleTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-mode-pill")].find((b) => b.textContent === "文章")!;
   await act(async () => articleTab.click());
   const sendXDraftBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar button")].find((b) =>
     b.textContent?.includes("推送至 X 草稿箱"),
@@ -1112,4 +1263,200 @@ test("coordinators always see City (zuchiangmai.com) and All Accounts scopes eve
   expect(disconnected).toHaveLength(1);
 
   act(() => root.unmount());
+});
+
+test("Post shelf filters Replays, Recaps, Articles and Text without Notes/Decks, shows Post vs Thread and Recap language labels, and normalizes Compiler to Editor", async () => {
+  const recapPairId = "recap-0123456789abcdef0123456789abcdef-";
+  const baseDraft = SAMPLE.drafts[0] as PostDraft;
+  const singlePostDraft: PostDraft = {
+    ...baseDraft,
+    id: "draft-single-post",
+    segments: [{ id: "sp-1", text: "Single short post ready for X and Bluesky.", media: [] }],
+    pinned: false,
+    creator: [
+      { name: "Alice", roleName: "Speaker" },
+      { name: "Bob", roleName: "Compiler" },
+    ],
+  };
+  const recapEnDraft: PostDraft = {
+    ...baseDraft,
+    id: `${recapPairId}en`,
+    format: "article",
+    lang: "en",
+    title: "Governance Recap (EN)",
+    lead: "Key takeaways.",
+    blocks: [{ id: "re-1", kind: "paragraph", text: "English recap body." }],
+    segments: [],
+    pinned: false,
+  };
+  const recapZhDraft: PostDraft = {
+    ...baseDraft,
+    id: `${recapPairId}zh-Hans`,
+    format: "article",
+    lang: "zh-Hans",
+    title: "治理纪要",
+    lead: "核心共识。",
+    blocks: [{ id: "rz-1", kind: "paragraph", text: "中文纪要正文。" }],
+    segments: [],
+    pinned: false,
+  };
+
+  const shelfSnap: PostSnapshot = {
+    ...SAMPLE,
+    drafts: [singlePostDraft, ...SAMPLE.drafts, recapEnDraft, recapZhDraft],
+    posted: [
+      {
+        ...SAMPLE.posted[0]!,
+        pending: false,
+        creator: [
+          { name: "Alice", roleName: "Speaker" },
+          { name: "Bob", roleName: "Compiler" },
+          { name: "Clara", roleName: "Author" },
+        ],
+      },
+    ],
+    archiveMaterials: [
+      {
+        id: "arc:did:zu:ada~deck-gov",
+        ref: "did:zu:ada~deck-gov",
+        source: "archive",
+        kind: "file",
+        workKind: "replay",
+        title: "Governance Slides Replay",
+        excerpt: "Slide replay",
+        fileCid: "bafy-gov-pdf",
+        fileMime: "application/pdf",
+        tags: [],
+        at: NOW - 3_000,
+        deck: {
+          key: "deck-gov",
+          pages: 12,
+          files: [{ cid: "bafy-gov-pdf", type: "application/pdf", size: 2048 }],
+          articles: [{ lang: "en", cid: "bafy-gov-recap-en", size: 512 }],
+          pairedRecapId: "arc:deck:did:zu:ada~deck-gov",
+        },
+      },
+      {
+        id: "arc:deck:did:zu:ada~deck-gov",
+        ref: "deck:did:zu:ada~deck-gov",
+        source: "archive",
+        kind: "text",
+        workKind: "recap",
+        title: "Governance Talk Recap",
+        excerpt: "Standalone recap split from deck",
+        tags: [],
+        at: NOW - 2_500,
+        creator: [
+          { name: "Alice", roleName: "Speaker" },
+          { name: "Bob", roleName: "Compiler" },
+        ],
+        article: {
+          workKey: "did:zu:ada~deck-gov-recap",
+          kind: "recap",
+          deckRef: "did:zu:ada~deck-gov",
+          pages: 0,
+          articles: [
+            { lang: "en", cid: "bafy-gov-recap-en", size: 512 },
+            { lang: "zh-Hans", cid: "bafy-gov-recap-zh", size: 512 },
+          ],
+        },
+      },
+      {
+        id: "arc:did:zu:clara~essay-1",
+        ref: "did:zu:clara~essay-1",
+        source: "archive",
+        kind: "text",
+        workKind: "article",
+        title: "Sovereign Local-First Cities",
+        excerpt: "Original essay",
+        tags: [],
+        at: NOW - 2_000,
+        creator: [{ name: "Clara", roleName: "Author" }],
+        article: {
+          workKey: "did:zu:clara~essay-1",
+          kind: "article",
+          pages: 0,
+          articles: [{ lang: "en", cid: "bafy-essay-en", size: 640 }],
+        },
+      },
+      {
+        id: "arc:did:zu:bob~txt-1",
+        ref: "did:zu:bob~txt-1",
+        source: "archive",
+        kind: "text",
+        workKind: "text",
+        title: "Quick Hallway Observation",
+        excerpt: "Short plain text snippet",
+        fullText: "Short plain text snippet",
+        tags: [],
+        at: NOW - 1_000,
+      },
+    ],
+  };
+
+  const { box, root, deckConversions } = await draw([], shelfSnap);
+  try {
+    const pillLabels = [...box.querySelectorAll<HTMLButtonElement>(".ps-shelf-top .ps-cat-pill")].map((b) => b.textContent);
+    expect(pillLabels).toContain("Replays");
+    expect(pillLabels).toContain("Recaps");
+    expect(pillLabels).toContain("Articles");
+    expect(pillLabels).not.toContain("Decks");
+    expect(pillLabels).not.toContain("图文稿");
+    expect(pillLabels).not.toContain("Notes");
+    expect(pillLabels).not.toContain("手记");
+
+    expect(box.querySelector('[data-preview-kind="post"]')).not.toBeNull();
+
+    const clickCat = async (label: string) => {
+      const btn = [...box.querySelectorAll<HTMLButtonElement>(".ps-shelf-top .ps-cat-pill")].find((b) => b.textContent === label)!;
+      await act(async () => btn.click());
+    };
+
+    await clickCat("Replays");
+    expect([...box.querySelectorAll(".ps-source-row .ps-row-title")].map((n) => n.textContent)).toEqual(["Governance Slides Replay"]);
+
+    await clickCat("Articles");
+    expect([...box.querySelectorAll(".ps-source-row .ps-row-title")].map((n) => n.textContent)).toEqual(["Sovereign Local-First Cities"]);
+
+    await clickCat("正文");
+    expect([...box.querySelectorAll(".ps-source-row .ps-row-title")].map((n) => n.textContent)).toEqual(["Quick Hallway Observation"]);
+
+    await clickCat("Recaps");
+    expect([...box.querySelectorAll(".ps-source-row .ps-row-title")].map((n) => n.textContent)).toEqual(["Governance Talk Recap"]);
+    expect(box.querySelector(".ps-source-row")?.textContent).not.toContain("Compiler");
+    expect(box.querySelector(".ps-source-row")?.textContent).toContain("Bob");
+
+    const draftsSeg = [...box.querySelectorAll<HTMLButtonElement>(".ps-seg-btn")].find((b) => b.textContent?.includes("草稿"))!;
+    await act(async () => draftsSeg.click());
+    const draftTags = [...box.querySelectorAll(".ps-draft-item .ps-kind-tag")].map((n) => n.textContent);
+    expect(draftTags.some((label) => label?.includes("Recap · English"))).toBe(true);
+    expect(draftTags.some((label) => label?.includes("Recap · 中文"))).toBe(true);
+    expect(draftTags.some((label) => label?.includes("Edited"))).toBe(false);
+
+    const multiDraftBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-draft-item")].find((b) =>
+      b.textContent?.includes("为什么我们把签名密钥留在浏览器本机"),
+    )!;
+    await act(async () => multiDraftBtn.click());
+    expect(box.querySelector('[data-preview-kind="thread"]')).not.toBeNull();
+
+    const sourcesSeg = [...box.querySelectorAll<HTMLButtonElement>(".ps-seg-btn")].find((b) => b.textContent?.includes("素材"))!;
+    await act(async () => sourcesSeg.click());
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-source-hit")!.click());
+    const loupe = box.querySelector<HTMLElement>(".ps-loupe-mask")!;
+    expect(loupe.querySelector(".ps-kind-tag")?.textContent).toBe("Recap");
+    expect(loupe.textContent).toContain("English");
+    expect(loupe.textContent).toContain("中文");
+    const toArticleBtn = [...loupe.querySelectorAll<HTMLButtonElement>(".ps-loupe-foot .ps-primary-cta")][0]!;
+    await act(async () => toArticleBtn.click());
+    expect(deckConversions).toHaveLength(1);
+    expect(deckConversions[0]?.itemId).toBe("arc:deck:did:zu:ada~deck-gov");
+
+    const sentBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-nav-btn")].find((b) => b.textContent?.includes("已发"))!;
+    await act(async () => sentBtn.click());
+    const sentCreditsText = box.querySelector(".ps-sent-credits")?.textContent ?? "";
+    expect(sentCreditsText).not.toContain("Compiler");
+    expect(sentCreditsText).toContain("Bob");
+  } finally {
+    act(() => root.unmount());
+  }
 });

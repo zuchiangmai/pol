@@ -46,7 +46,7 @@ import {
   verdict,
   withCard,
 } from "./lib/intake.ts";
-import type { ArchiveFace, ComposedArticle, Shown, T } from "./store.ts";
+import type { ArchiveFace, CreatedReplay, Shown, T } from "./store.ts";
 import { type DeckTakeOption, TakePick } from "./take-pick.tsx";
 import { TidyFooter, type TidyOptions } from "./tidy.tsx";
 
@@ -66,6 +66,7 @@ export type AddApi = {
   readonly card: (url: string) => Promise<Card | null>;
   readonly addItem: (chanId: string, item: IntakeItem, priv: boolean, credits: CreatorCredits | null) => Promise<unknown>;
   readonly addDeck?: ArchiveFace["addDeck"];
+  readonly createReplay?: ArchiveFace["createReplay"];
   readonly composeArticle?: ArchiveFace["composeArticle"];
   readonly takes?: (chanId: string) => readonly DeckTakeOption[];
   readonly slides?: (chanId: string) => readonly ExistingSlideOption[];
@@ -159,7 +160,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
   const [deckTitle, setDeckTitle] = useState<string>();
   const [deckBusy, setDeckBusy] = useState(false);
   const [deckErr, setDeckErr] = useState("");
-  const [deckDone, setDeckDone] = useState<ComposedArticle | "uploaded" | null>(null);
+  const [deckDone, setDeckDone] = useState<CreatedReplay | "uploaded" | null>(null);
   const deckDocPicker = useRef<HTMLInputElement>(null);
   const seq = useRef(0);
   const newId = useCallback(() => `t${seq.current++}`, []);
@@ -188,7 +189,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
   let deckIssue = "";
   if (typeof presentation === "string" && !pickedSlide) deckIssue = t("Choose a presentation first.");
   else if (composeSlide) {
-    if (!api.composeArticle || !target?.files || !target.open) deckIssue = t("Files can’t be added to this event.");
+    if ((!api.createReplay && !api.composeArticle) || !target?.files || !target.open) deckIssue = t("Files can’t be added to this event.");
     else if (selectedTake?.eventId !== dest) deckIssue = t("Choose a recording from this event.");
     else if (!selectedTake.audioPart) deckIssue = t("Choose a recording with audio.");
     else if (priv) deckIssue = t("Turn off Private to reuse these items.");
@@ -426,8 +427,9 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
     try {
       const title = deckTitle?.trim();
       if (composeSlide) {
-        if (!api.composeArticle) return;
-        const result = await api.composeArticle({
+        const pairReplay = api.createReplay ?? api.composeArticle;
+        if (!pairReplay) return;
+        const result = await pairReplay({
           channel: dest,
           slides: composeSlide.id,
           recording: deckTake,
@@ -620,7 +622,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
           disabled={deckBusy || !!deckIssue || (!localDoc && !pickedSlide) || (!selectedTake && !deckAudio)}
           onClick={() => void buildDeck()}
         >
-          {deckBusy ? t("Creating…") : t("Create slide transcript")}
+          {deckBusy ? t("Creating…") : t("Create Replay")}
         </Button>
       ) : empty && !count ? null : (
         <Button variant="primary" className="aa-go" disabled={!count} onClick={() => start()}>
@@ -685,7 +687,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
           <div className="aa-done">
             <div className="aa-done-n" role="status">
               {deckDone === "uploaded" || deckDone.created || deckDone.articleCreated
-                ? t("Slide transcript created")
+                ? t("Replay created")
                 : t("Already in the Archive", { $ctx: "Add items: group title in the tray" })}
             </div>
             {target ? <p className="aa-done-to">{target.title}</p> : null}
@@ -761,7 +763,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
                   className={mode === "deck" ? "on" : ""}
                   onClick={() => setMode("deck")}
                 >
-                  {t("Slide transcript (recording + slides)")}
+                  {t("Replay")}
                 </button>
               </div>
             ) : null}
@@ -841,7 +843,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
                 </div>
                 <div className="aa-deck-f">
                   <label className="aa-dest-l" htmlFor="aa-deck-title">
-                    {t("Slide transcript title")}
+                    {t("Replay title")}
                   </label>
                   <input
                     id="aa-deck-title"

@@ -274,17 +274,17 @@ export const personalMemoryTool: AgentTool = {
   name: "personal_memory",
   requiresBot: true,
   description:
-    'Recall active notes, search archived/ended notes (`archive`), or propose saving/forgetting durable facts (`save`/`forget`). Use `scope: "shared"` for rules and user facts every bot shares, or `scope: "bot"` (default) for your own notes. Pass `until` (YYYY-MM-DD) for temporary facts. Automatic notes are read-only here and reviewed in the background. Only propose manual changes when explicitly requested. To edit or forget, recall its id first. For the default article opening, use kind article without id. Never infer authorship from the save channel.',
+    'Recall active memories, search archived/ended memories (`archive`), or propose saving/forgetting durable facts (`save`/`forget`). Use `scope: "shared"` for rules and user facts every bot shares, or `scope: "bot"` (default) for your own memories. Pass `until` (YYYY-MM-DD) for temporary facts. Automatic memories are read-only here and reviewed in the background. Only propose manual changes when explicitly requested. To edit or forget, recall its id first. For the default article opening, use kind article without id. Never infer authorship from the save channel.',
   parameters: {
     type: "object",
     additionalProperties: false,
     required: ["action"],
     properties: {
       action: { type: "string", enum: ["recall", "archive", "save", "forget"] },
-      scope: { type: "string", enum: ["bot", "shared"], description: "bot (default) for your own notes; shared across all owner bots." },
+      scope: { type: "string", enum: ["bot", "shared"], description: "bot (default) for your own memories; shared across all owner bots." },
       kind: { type: "string", enum: [...kinds] },
-      id: { type: "string", description: "From recall. Omit for new notes." },
-      topic: { type: "string", description: "Brief topic for a new note." },
+      id: { type: "string", description: "From recall. Omit for new memories." },
+      topic: { type: "string", description: "Brief topic for a new memory." },
       text: { type: "string", description: "For save only. For an article use exactly one of: " + articleOpenings.join(" | ") },
       until: { type: "string", description: "For save only. Optional YYYY-MM-DD end date for temporary facts." },
       query: { type: "string", description: "For archive only. Optional keywords to search archived/ended entries." },

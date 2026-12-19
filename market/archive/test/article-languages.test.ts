@@ -9,6 +9,7 @@ const CITY = "did:zu:city";
 const ME = "did:zu:reader";
 const ref = `${ME}~deck`;
 const id = idOf(ref);
+const recapId = idOf(`deck:${ref}`);
 
 function reader() {
   const requests: string[] = [];
@@ -68,7 +69,7 @@ test("a cold English article request follows the legacy city key without reading
     data: { lang: "en", content: expect.stringContaining("Old city English.") },
   });
   expect(await commands.readRange.run({ ref, part: "article" })).toMatchObject({ ok: true, data: { lang: "en" } });
-  const edition = model.sources.archive.getSnapshot().blocks.get(id)?.articleCredits?.get("");
+  const edition = model.sources.archive.getSnapshot().blocks.get(recapId)?.articleCredits?.get("");
   expect(edition).toMatchObject({ lang: "", language: "en", at: expect.any(Number) });
   expect(edition?.legacyPending).toBeUndefined();
   expect(reads).toEqual(["edition-orig"]);
@@ -139,7 +140,7 @@ test("when all sources are loaded, translation uses the labelled manuscript and 
   expect(await commands.translate.run({ takeId: id, part: "article", lang: "fr" })).toMatchObject({ ok: true });
   expect(requests).toHaveLength(1);
   expect(requests[0]).toContain("中文。");
-  expect(model.sources.archive.getSnapshot().blocks.get(id)?.articleCredits?.get("fr")?.creator).toEqual([{ name: "Editor" }]);
+  expect(model.sources.archive.getSnapshot().blocks.get(recapId)?.articleCredits?.get("fr")?.creator).toEqual([{ name: "Editor" }]);
 });
 
 test("a mixed old manuscript can still get one English edition from the existing Chinese text", async () => {

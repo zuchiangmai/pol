@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type AppContext, checkUnit, creatorCatalogueUnit, PAGE_SERVICES } from "../src/index.ts";
+import { type AppContext, checkUnit, creatorCatalogueUnit, PAGE_SERVICES, recapBlockId } from "../src/index.ts";
 import { start } from "../src/testing.ts";
 
 const city = "did:zu:city";
@@ -246,4 +246,154 @@ test("creator links open the original manuscript and each translation at the req
   const resolved = checkUnit(unit, device.records()).resolve({ ...view, seatDids: { [seat]: speaker } });
   expect(resolved.subject(seat)).toBe(speaker);
   expect(resolved.eventArticles(eventId)).toHaveLength(2);
+});
+
+test("indexes standalone slide-less Recaps with event photos and authored Articles separately from event talk recaps", () => {
+  const author = "did:web:author.example";
+  const device = start(probe, { me: publisher, residents: [speaker, host, editor, publisher, author], now: at });
+  device.office("coordinator", [host]);
+  device.seed(host, {
+    type: "ev/event",
+    key: "roundtable",
+    to: city,
+    at: at - 20_000,
+    body: {
+      title: "Sleep Roundtable",
+      start: at,
+      end: at + 3_600_000,
+      tz: "UTC",
+      place: "Garden",
+      about: "Audio roundtable without slides",
+      agenda: [{ at, title: "Discussion", who: "Alice", by: speaker }],
+    },
+  });
+  const evRef = `${host}~roundtable`;
+  const photoRef = `${publisher}~stage-photo`;
+  device.seed(publisher, {
+    type: "arc/file",
+    key: "stage-photo",
+    to: city,
+    at: at - 18_000,
+    body: {
+      kind: "image",
+      title: "Stage Photo",
+      event: evRef,
+      file: { cid: "bafy-stage-photo", type: "image/jpeg", size: 48_000, name: "stage.jpg" },
+      w: 1600,
+      h: 1000,
+    },
+  });
+  device.seed(publisher, {
+    type: "arc/article",
+    key: "roundtable-recap:en",
+    to: city,
+    at: at - 15_000,
+    body: {
+      kind: "recap",
+      work: "roundtable-recap",
+      title: "Sleep Roundtable Recap",
+      event: evRef,
+      from: [photoRef],
+      lang: "en",
+      file: "bafy-roundtable-en",
+      size: 1400,
+      creator: [{ did: editor, name: "Bob", roleName: "Compiler" }],
+    },
+  });
+  device.seed(publisher, {
+    type: "arc/article",
+    key: "roundtable-recap:zh-Hans",
+    to: city,
+    at: at - 14_000,
+    body: {
+      kind: "recap",
+      work: "roundtable-recap",
+      event: evRef,
+      lang: "zh-Hans",
+      file: "bafy-roundtable-zh",
+      size: 1520,
+      creator: [{ did: editor, name: "Bob", roleName: "Compiler" }],
+    },
+  });
+
+  device.seed(author, {
+    type: "arc/article",
+    key: "independent-essay:en",
+    to: city,
+    at: at - 10_000,
+    body: {
+      kind: "article",
+      title: "Independent Original Essay",
+      event: evRef,
+      lang: "en",
+      file: "bafy-independent-en",
+      size: 1800,
+    },
+  });
+
+  const unit = creatorCatalogueUnit(city, "probe.standalone");
+  const index = checkUnit(unit, device.records()).resolve(device.ctx.city.now());
+
+  const eventId = `zu://${host}/ev/event/roundtable`;
+  const recaps = index.eventArticles(eventId);
+  expect(recaps).toHaveLength(2);
+  expect(recaps.map((r) => [r.lang, r.workKind])).toEqual(
+    expect.arrayContaining([
+      ["en", "recap"],
+      ["zh-Hans", "recap"],
+    ]),
+  );
+
+  const enRecapId = `zu://${publisher}/arc/article/roundtable-recap:en`;
+  const recapSource = index.source(enRecapId);
+  expect(recapSource).toEqual({
+    kind: "article",
+    workKind: "recap",
+    code: expect.any(String),
+    article: { lang: "en", cid: "bafy-roundtable-en", size: 1400 },
+    pages: 0,
+    photos: [
+      {
+        key: recapBlockId(photoRef),
+        cid: "bafy-stage-photo",
+        type: "image/jpeg",
+        size: 48_000,
+        name: "Stage Photo",
+      },
+    ],
+  });
+
+  expect(index.read(enRecapId)).toEqual({
+    id: enRecapId,
+    type: "CreativeWork",
+    name: "Sleep Roundtable Recap",
+    event: eventId,
+    isBasedOn: [`zu://${publisher}/arc/file/stage-photo`],
+    creator: [
+      { did: speaker, name: "Alice", roleName: "Speaker" },
+      { did: editor, name: "Bob", roleName: "Editor" },
+    ],
+  });
+
+  expect(index.profile(speaker).some((r) => r.id === enRecapId && r.workKind === "recap")).toBe(true);
+  expect(index.profile(editor).some((r) => r.id === enRecapId && r.workKind === "recap")).toBe(true);
+
+  const essayId = `zu://${author}/arc/article/independent-essay:en`;
+  const authorProfile = index.profile(author);
+  expect(authorProfile).toHaveLength(1);
+  expect(authorProfile[0]).toMatchObject({
+    id: essayId,
+    kind: "article",
+    workKind: "article",
+    role: "creator",
+    name: "Independent Original Essay",
+    creator: [{ did: author, roleName: "Author" }],
+  });
+  expect(index.source(essayId)).toMatchObject({
+    kind: "article",
+    workKind: "article",
+    pages: 0,
+    article: { lang: "en", cid: "bafy-independent-en", size: 1800 },
+  });
+  expect(recaps.some((r) => r.id === essayId)).toBe(false);
 });

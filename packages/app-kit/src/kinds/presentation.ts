@@ -1,3 +1,5 @@
+import { inflateSync, unzipSync, unzlibSync } from "fflate";
+
 const PRESENTATIONS = [
   { format: "pdf", mime: "application/pdf", label: "PDF" },
   { format: "pptx", mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation", label: "PPTX" },
@@ -103,4 +105,258 @@ export function presentationBinary(bytes: Uint8Array): Exclude<PresentationForma
 export async function readPresentationPages(bytes: Uint8Array, format: "ppt" | "key"): Promise<readonly PresentationPage[]> {
   const { nativeSlides } = await import("../native-presentation.ts");
   return nativeSlides(bytes, format);
+}
+
+const MAX_INFER_UNZIP_BYTES = 24 * 1024 * 1024;
+const MAX_INFER_PAGES = 2000;
+
+function decodeXmlEntities(raw: string): string {
+  return raw
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex: string) => {
+      const cp = Number.parseInt(hex, 16);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&#(\d+);/g, (_m, dec: string) => {
+      const cp = Number.parseInt(dec, 10);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replaceAll("&quot;", '"')
+    .replaceAll("&apos;", "'")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&");
+}
+
+function extractPptxSlideXmlText(xml: string): string {
+  const paragraphs: string[] = [];
+  for (const pMatch of xml.matchAll(/<a:p\b[^>]*>([\s\S]*?)<\/a:p>/g)) {
+    const runs: string[] = [];
+    for (const tMatch of (pMatch[1] ?? "").matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g)) {
+      const piece = decodeXmlEntities(tMatch[1] ?? "");
+      if (piece) runs.push(piece);
+    }
+    const line = runs.join("").replace(/\s+/g, " ").trim();
+    if (line) paragraphs.push(line);
+  }
+  if (paragraphs.length > 0) return paragraphs.join("\n");
+  const fallback: string[] = [];
+  for (const tMatch of xml.matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g)) {
+    const piece = decodeXmlEntities(tMatch[1] ?? "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (piece) fallback.push(piece);
+  }
+  return fallback.join(" ");
+}
+
+function inferPptxSlides(bytes: Uint8Array): { readonly pages: number; readonly texts: readonly string[] } | undefined {
+  let remaining = MAX_INFER_UNZIP_BYTES;
+  let entries = 0;
+  let unzipped: Record<string, Uint8Array>;
+  try {
+    unzipped = unzipSync(bytes, {
+      filter: ({ name, originalSize }) => {
+        if (++entries > 10_000) return false;
+        const keep =
+          name === "ppt/presentation.xml" || name === "ppt/_rels/presentation.xml.rels" || /^ppt\/slides\/slide\d+\.xml$/i.test(name);
+        if (!keep) return false;
+        if (originalSize > remaining) return false;
+        remaining -= originalSize;
+        return true;
+      },
+    });
+  } catch {
+    return undefined;
+  }
+  const decoder = new TextDecoder();
+  const slideEntries = new Map<string, string>();
+  for (const [name, content] of Object.entries(unzipped)) {
+    if (/^ppt\/slides\/slide\d+\.xml$/i.test(name)) {
+      slideEntries.set(name.replace(/^\/+/, ""), decoder.decode(content));
+    }
+  }
+  if (slideEntries.size === 0) return undefined;
+  const orderedPaths: string[] = [];
+  const presXml = unzipped["ppt/presentation.xml"] ? decoder.decode(unzipped["ppt/presentation.xml"]) : "";
+  const relsXml = unzipped["ppt/_rels/presentation.xml.rels"] ? decoder.decode(unzipped["ppt/_rels/presentation.xml.rels"]) : "";
+  if (presXml && relsXml) {
+    const targetByRid = new Map<string, string>();
+    for (const rel of relsXml.matchAll(/<Relationship\b([^>]*?)\/?>/g)) {
+      const attrs = rel[1] ?? "";
+      const id = /\bId="([^"]+)"/.exec(attrs)?.[1];
+      const target = /\bTarget="([^"]+)"/.exec(attrs)?.[1];
+      if (!id || !target) continue;
+      const normalized = target.startsWith("/") ? target.replace(/^\/+/, "") : `ppt/${target.replace(/^\.\//, "")}`;
+      if (slideEntries.has(normalized)) targetByRid.set(id, normalized);
+    }
+    for (const sld of presXml.matchAll(/<p:sldId\b([^>]*?)\/?>/g)) {
+      const rid = /\br:id="([^"]+)"/.exec(sld[1] ?? "")?.[1];
+      const path = rid ? targetByRid.get(rid) : undefined;
+      if (path && !orderedPaths.includes(path)) orderedPaths.push(path);
+    }
+  }
+  if (orderedPaths.length === 0) {
+    const numeric = [...slideEntries.keys()].sort((a, b) => {
+      const na = Number(/slide(\d+)\.xml$/i.exec(a)?.[1] ?? 0);
+      const nb = Number(/slide(\d+)\.xml$/i.exec(b)?.[1] ?? 0);
+      return na - nb;
+    });
+    orderedPaths.push(...numeric);
+  }
+  const capped = orderedPaths.slice(0, MAX_INFER_PAGES);
+  const texts = capped.map((p) => extractPptxSlideXmlText(slideEntries.get(p) ?? ""));
+  return texts.length > 0 ? { pages: texts.length, texts } : undefined;
+}
+
+function unescapePdfLiteral(raw: string): string {
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch !== "\\") {
+      out += ch;
+      continue;
+    }
+    const next = raw[++i];
+    if (next === undefined) break;
+    if (next === "n") out += "\n";
+    else if (next === "r") out += "\r";
+    else if (next === "t") out += "\t";
+    else if (next === "b" || next === "f") out += " ";
+    else if (next >= "0" && next <= "7") {
+      let oct = next;
+      while (oct.length < 3 && i + 1 < raw.length && (raw[i + 1] ?? "") >= "0" && (raw[i + 1] ?? "") <= "7") {
+        oct += raw[++i];
+      }
+      const code = Number.parseInt(oct, 8);
+      if (code >= 32) out += String.fromCharCode(code);
+    } else if (next !== "\n" && next !== "\r") {
+      out += next;
+    }
+  }
+  return out;
+}
+
+function decodePdfHexText(hex: string): string {
+  const clean = hex.replace(/\s+/g, "");
+  if (clean.length < 2) return "";
+  const padded = clean.length % 2 === 1 ? `${clean}0` : clean;
+  const buf = new Uint8Array(padded.length / 2);
+  for (let i = 0; i < buf.length; i++) {
+    buf[i] = Number.parseInt(padded.slice(i * 2, i * 2 + 2), 16);
+  }
+  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+    let out = "";
+    for (let i = 2; i + 1 < buf.length; i += 2) {
+      const code = ((buf[i] ?? 0) << 8) | (buf[i + 1] ?? 0);
+      if (code >= 32) out += String.fromCharCode(code);
+    }
+    return out;
+  }
+  let ascii = "";
+  for (const b of buf) {
+    if (b >= 32 && b <= 126) ascii += String.fromCharCode(b);
+  }
+  return ascii;
+}
+
+function extractPdfContentText(content: string): string {
+  const chunks: string[] = [];
+  for (const bt of content.matchAll(/\bBT\b([\s\S]*?)\bET\b/g)) {
+    const block = bt[1] ?? "";
+    for (const tok of block.matchAll(/\(((?:\\.|[^\\()])*)\)|<([0-9A-Fa-f\s]{2,})>/g)) {
+      const piece = tok[1] !== undefined ? unescapePdfLiteral(tok[1]) : decodePdfHexText(tok[2] ?? "");
+      const trimmed = piece.replace(/\s+/g, " ").trim();
+      if (trimmed) chunks.push(trimmed);
+    }
+  }
+  return chunks.join(" ").replace(/\s+/g, " ").trim();
+}
+
+function decompressFlate(slice: Uint8Array): Uint8Array | undefined {
+  let start = 0;
+  if (slice[start] === 0x0d && slice[start + 1] === 0x0a) start += 2;
+  else if (slice[start] === 0x0a || slice[start] === 0x0d) start += 1;
+  let end = slice.length;
+  if (end > start && (slice[end - 1] === 0x0a || slice[end - 1] === 0x0d)) end--;
+  if (end > start && slice[end - 1] === 0x0d) end--;
+  const trimmed = slice.subarray(start, end);
+  if (trimmed.length === 0) return undefined;
+  try {
+    return unzlibSync(trimmed);
+  } catch {
+    try {
+      return inflateSync(trimmed);
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+function inferPdfSlides(bytes: Uint8Array): { readonly pages: number; readonly texts: readonly string[] } | undefined {
+  const latin1 = new TextDecoder("latin1");
+  if (!latin1.decode(bytes.subarray(0, Math.min(bytes.length, 1024))).includes("%PDF-")) return undefined;
+  const raw = latin1.decode(bytes);
+  let pageObjects = 0;
+  for (const _ of raw.matchAll(/\/Type\s*\/Page\b(?![A-Za-z])/g)) pageObjects++;
+  let maxPagesCount = 0;
+  for (const dict of raw.matchAll(/<<([\s\S]*?)>>/g)) {
+    const body = dict[1] ?? "";
+    if (!/\/Type\s*\/Pages\b(?![A-Za-z])/.test(body)) continue;
+    const count = Number(/\/Count\s+(\d+)\b/.exec(body)?.[1] ?? 0);
+    if (count > maxPagesCount && count <= MAX_INFER_PAGES) maxPagesCount = count;
+  }
+  const streamTexts: string[] = [];
+  let remainingInflate = MAX_INFER_UNZIP_BYTES;
+  const streamRe = /<<([\s\S]*?)>>\s*stream\b/g;
+  for (let m = streamRe.exec(raw); m; m = streamRe.exec(raw)) {
+    const dict = m[1] ?? "";
+    const dataStart = m.index + m[0].length;
+    const endIdx = raw.indexOf("endstream", dataStart);
+    if (endIdx < 0) break;
+    streamRe.lastIndex = endIdx + 9;
+    const isFlate = /\/Filter\s*(?:\/FlateDecode|\[\s*\/FlateDecode\s*\])/.test(dict);
+    const isImage = /\/Subtype\s*\/(?:Image|Form|XML)\b|\/Type\s*\/(?:XRef|Metadata)\b/.test(dict);
+    if (isImage) continue;
+    const isObjStm = /\/Type\s*\/ObjStm\b/.test(dict);
+    let decodedText = "";
+    if (isFlate) {
+      const rawSlice = bytes.subarray(dataStart, endIdx);
+      if (rawSlice.byteLength > remainingInflate) continue;
+      const inflated = decompressFlate(rawSlice);
+      if (!inflated || inflated.byteLength > remainingInflate) continue;
+      remainingInflate -= inflated.byteLength;
+      decodedText = latin1.decode(inflated);
+    } else if (!/\/Filter\b/.test(dict)) {
+      decodedText = raw.slice(dataStart, endIdx);
+    }
+    if (!decodedText) continue;
+    if (isObjStm) {
+      for (const _ of decodedText.matchAll(/\/Type\s*\/Page\b(?![A-Za-z])/g)) pageObjects++;
+      for (const sub of decodedText.matchAll(/<<([\s\S]*?)>>/g)) {
+        const body = sub[1] ?? "";
+        if (!/\/Type\s*\/Pages\b(?![A-Za-z])/.test(body)) continue;
+        const count = Number(/\/Count\s+(\d+)\b/.exec(body)?.[1] ?? 0);
+        if (count > maxPagesCount && count <= MAX_INFER_PAGES) maxPagesCount = count;
+      }
+      continue;
+    }
+    if (/\bBT\b/.test(decodedText)) {
+      const text = extractPdfContentText(decodedText);
+      if (text) streamTexts.push(text);
+    }
+  }
+  const pages = Math.min(MAX_INFER_PAGES, pageObjects > 0 ? pageObjects : maxPagesCount);
+  if (pages < 1) return undefined;
+  const texts = Array.from({ length: pages }, (_, i) => streamTexts[i] ?? "");
+  return { pages, texts };
+}
+
+export function inferPresentationSlides(
+  bytes: Uint8Array,
+  file?: { readonly name?: string; readonly type?: string },
+): { readonly pages: number; readonly texts: readonly string[] } | undefined {
+  const format = presentationBinary(bytes) ?? (file ? presentationFile(file) : undefined);
+  if (format === "pptx") return inferPptxSlides(bytes);
+  if (format === "pdf") return inferPdfSlides(bytes);
+  return undefined;
 }

@@ -12,9 +12,9 @@ import {
   fromUtf8,
   type Happening,
   type Item,
-  isManuscript,
   keepSame,
   localReady,
+  type Manuscript,
   type PAGE_SERVICES,
   type RecordType,
   recordCodeMap,
@@ -68,8 +68,61 @@ import { visibleWorks } from "./works.ts";
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "files" | "domain.events" | "domain.archive">;
 
 const MAX_PREVIEW_CACHE = 128;
+const MAX_ARTICLE_CACHE = 64;
+const UNCAPTIONED_FIGURE_SENTINEL = "__plaza_uncaptioned_figure__";
 
-export function parseArticlePreview(bytes: Uint8Array, fallbackHeading = ""): PlazaArticlePreview | null {
+export function cleanPlazaManuscript(raw: unknown, maxPages = Number.POSITIVE_INFINITY): Manuscript | null {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const source = raw as Record<string, unknown>;
+  if (source.lang !== undefined && typeof source.lang !== "string") return null;
+  if (!Array.isArray(source.sections)) return null;
+  const photoAliases = new Map<string, string>();
+  let aliasSeq = 0;
+  const normalizedSections = source.sections.map((sec) => {
+    if (sec === null || typeof sec !== "object" || Array.isArray(sec)) return sec;
+    const secMap = sec as Record<string, unknown>;
+    if (!Array.isArray(secMap.paragraphs)) return sec;
+    const paragraphs = secMap.paragraphs.map((para) => {
+      if (para === null || typeof para !== "object" || Array.isArray(para)) return para;
+      const pMap = para as Record<string, unknown>;
+      if (pMap.kind !== "figure") return para;
+      const rawText = typeof pMap.text === "string" ? pMap.text.trim() : typeof pMap.caption === "string" ? pMap.caption.trim() : "";
+      let rawPhoto = typeof pMap.photo === "string" ? pMap.photo.trim() : "";
+      if (rawPhoto && !/^[a-f0-9]{64}$/.test(rawPhoto) && /^[A-Za-z0-9_-]{4,200}$/.test(rawPhoto)) {
+        const alias = `f${String(++aliasSeq).padStart(63, "0")}`;
+        photoAliases.set(alias, rawPhoto);
+        rawPhoto = alias;
+      }
+      return {
+        ...pMap,
+        text: rawText === "" ? UNCAPTIONED_FIGURE_SENTINEL : typeof pMap.text === "string" ? pMap.text : rawText,
+        ...(rawPhoto ? { photo: rawPhoto } : {}),
+      };
+    });
+    return { ...secMap, paragraphs };
+  });
+  const cleaned = cleanManuscript({ ...source, sections: normalizedSections }, maxPages);
+  if (!cleaned) return null;
+  const sections = cleaned.sections.map((sec) => ({
+    ...sec,
+    paragraphs: sec.paragraphs.map((p) => {
+      if (p.kind !== "figure") return p;
+      const restoredText = p.text === UNCAPTIONED_FIGURE_SENTINEL ? "" : p.text;
+      const restoredPhoto = p.photo ? (photoAliases.get(p.photo) ?? p.photo) : undefined;
+      if (restoredText === p.text && restoredPhoto === p.photo) return p;
+      return {
+        ...p,
+        text: restoredText,
+        ...(restoredPhoto ? { photo: restoredPhoto } : {}),
+      };
+    }),
+  }));
+  return { ...cleaned, sections };
+}
+
+export function parseArticleManuscript(bytes: Uint8Array, maxPages = Number.POSITIVE_INFINITY): Manuscript | null {
   const text = fromUtf8(bytes);
   if (text === undefined) return null;
   let raw: unknown;
@@ -78,11 +131,12 @@ export function parseArticlePreview(bytes: Uint8Array, fallbackHeading = ""): Pl
   } catch {
     return null;
   }
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw) || typeof (raw as { lang?: unknown }).lang !== "string") {
-    return null;
-  }
-  const manuscript = cleanManuscript(raw);
-  if (!manuscript || !isManuscript(manuscript)) return null;
+  return cleanPlazaManuscript(raw, maxPages);
+}
+
+export function parseArticlePreview(bytes: Uint8Array, fallbackHeading = ""): PlazaArticlePreview | null {
+  const manuscript = parseArticleManuscript(bytes);
+  if (!manuscript) return null;
   const title = manuscript.title?.trim() || undefined;
   const heading = title || fallbackHeading;
   const lead = manuscript.lead?.trim() ?? "";
@@ -171,6 +225,7 @@ function materialsOfEvent(
   takes: readonly Take[],
   codes?: ReadonlyMap<string, string>,
   whoOf: WhoOf = NOBODY,
+  standaloneRecaps: readonly PlazaWork[] = [],
 ): { readonly materials: ShowcaseMaterial[]; readonly recordings: number; readonly uniqueCount: number } {
   const out: ShowcaseMaterial[] = [];
   const takeRefs = new Set<string>();
@@ -280,9 +335,19 @@ function materialsOfEvent(
     }
   }
 
+  for (const recap of standaloneRecaps) {
+    out.push({
+      id: recap.id,
+      kind: "text",
+      title: recap.title.trim(),
+      meta: "",
+      href: eventHref,
+    });
+  }
+
   const imgCount = files.filter((f) => f.body.event === eventRef && f.body.kind === "image").length;
   const videoCount = files.filter((f) => f.body.event === eventRef && f.body.kind === "video").length;
-  const uniqueCount = imgCount + videoCount + evDocs.length + evDecks.length + evTakes.length + extraItemCount;
+  const uniqueCount = imgCount + videoCount + evDocs.length + evDecks.length + evTakes.length + extraItemCount + standaloneRecaps.length;
   return { materials: out.slice(0, MATERIALS_MAX), recordings: evTakes.length, uniqueCount };
 }
 
@@ -301,6 +366,7 @@ function photosOfEvent(
   decks: readonly Item<DeckMaterial>[] = [],
   preferredCover = "",
   whoOf: WhoOf = NOBODY,
+  standaloneRecaps: readonly PlazaWork[] = [],
 ): { readonly photos: ShowcasePhoto[]; readonly realPhotos: number } {
   const out: ShowcasePhoto[] = [];
   const seenCids = new Set<string>();
@@ -390,6 +456,26 @@ function photosOfEvent(
       ...(title ? { title } : {}),
       real: false,
       ...whoOn(whoOf(doc.by)),
+    });
+  }
+
+  for (const recap of standaloneRecaps) {
+    const cover = recap.cover;
+    if (!cover?.cid || seenCids.has(cover.cid)) continue;
+    const w = num(cover.w);
+    const h = num(cover.h);
+    if (w > 0 && h > 0 && w < h) continue;
+    seenCids.add(cover.cid);
+    const title = recap.title.trim();
+    out.push({
+      id: recap.id,
+      cid: cover.cid,
+      mime: cover.mime,
+      url: "",
+      w,
+      h,
+      ...(title ? { title } : {}),
+      real: false,
     });
   }
 
@@ -641,6 +727,7 @@ function eventsOf(
   names: ReadonlyMap<string, string> = new Map(),
   cardNames: ReadonlyMap<string, string> = new Map(),
   whoOf: WhoOf = NOBODY,
+  standaloneRecaps: readonly PlazaWork[] = [],
 ): ShowcaseEvent[] {
   const rules: readonly PlazaRule[] = config.rules ?? DEFAULT_RULES;
   const codes = recordCodeMap(calendar.map((e) => e.ref));
@@ -660,11 +747,20 @@ function eventsOf(
   const eventDecks = byEvent(decks);
   const eventTakes = byEvent(takes);
   const eventItems = byEvent(archive);
+  const recapsByEvent = new Map<string, PlazaWork[]>();
+  for (const r of standaloneRecaps) {
+    if (!r.eventId) continue;
+    const list = recapsByEvent.get(r.eventId);
+    if (list) list.push(r);
+    else recapsByEvent.set(r.eventId, [r]);
+  }
+  const eventRecaps = (id: string) => recapsByEvent.get(id) ?? [];
 
   for (const e of calendar) {
     if (!isPublicEvent(e)) continue;
     const chosenCover = choices.get(e.ref)?.body.cover ?? "";
-    const { photos, realPhotos } = photosOfEvent(e, eventFiles(e.ref), eventDecks(e.ref), chosenCover, whoOf);
+    const evRecaps = eventRecaps(e.ref);
+    const { photos, realPhotos } = photosOfEvent(e, eventFiles(e.ref), eventDecks(e.ref), chosenCover, whoOf, evRecaps);
     const { materials, recordings, uniqueCount } = materialsOfEvent(
       e.ref,
       e.body.title,
@@ -674,12 +770,13 @@ function eventsOf(
       eventTakes(e.ref),
       codes,
       whoOf,
+      evRecaps,
     );
     if (photos.length === 0 && uniqueCount === 0) continue;
     const base = eventOf(e, names, cardNames, codes);
     const { explicit, pinned, pinOrder } = verdictOf(e.ref, base.seriesKey, choices);
     const { ruleId } = ruleMatchOf(base, rules);
-    const searchText = buildEventSearchText(e, eventItems(e.ref), eventFiles(e.ref), eventDecks(e.ref), eventTakes(e.ref));
+    const searchText = buildEventSearchText(e, eventItems(e.ref), eventFiles(e.ref), eventDecks(e.ref), eventTakes(e.ref), evRecaps);
     const people = Math.max(e.seen.length, e.joined.length);
     raw.push({
       ...base,
@@ -967,6 +1064,9 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       const takeKeySet = new Set(takes.map((t) => t.key));
       const nonDupArchiveCount = archive.filter((it) => !(it.key.startsWith("tape-") && takeKeySet.has(it.key.slice(5)))).length;
 
+      const works = domainArc?.works ?? data.works(city, calHint, files, decks);
+      const deckRefSet = new Set(decks.map((d) => ref(d.by, d.key)));
+      const standaloneRecaps = works.filter((w) => (w.kind === "recap" || w.kind === "article") && !deckRefSet.has(w.id));
       const publicHeldOrNear = visibleCalendar.filter((e) => isPublicEvent(e) && e.body.start <= now + 21 * 86_400_000);
       const residents = residentsOf(data.cards, data.names, data.links, city, data.indexes, data.pages);
       const residentCount = Math.max(city.residents.length, residents.length);
@@ -975,11 +1075,23 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
         name: displayCityName(data.cityName, city.label),
         count: residentCount,
         eventsTotal: publicHeldOrNear.length,
-        worksTotal: nonDupArchiveCount + files.length + decks.length + takes.length + residents.length,
+        worksTotal: nonDupArchiveCount + files.length + decks.length + takes.length + standaloneRecaps.length + residents.length,
       };
 
-      const events = eventsOf(visibleCalendar, archive, files, activeChoices, config, now, decks, takes, data.names, cardNames, whoOf);
-      const works = domainArc?.works ?? data.works(city, calHint, files, decks);
+      const events = eventsOf(
+        visibleCalendar,
+        archive,
+        files,
+        activeChoices,
+        config,
+        now,
+        decks,
+        takes,
+        data.names,
+        cardNames,
+        whoOf,
+        standaloneRecaps,
+      );
       return {
         loaded: true,
         ...(status.syncing ? { syncing: true } : {}),
@@ -1193,9 +1305,60 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       }
     : undefined;
 
+  const articleCache = new Map<string, Promise<Manuscript | null>>();
+  const readArticle = ctx.files
+    ? (cid: string, maxPages?: number): Promise<Manuscript | null> => {
+        if (!cid) return Promise.resolve(null);
+        const cacheKey = `${cid}:${maxPages ?? ""}`;
+        const cached = articleCache.get(cacheKey);
+        if (cached) {
+          articleCache.delete(cacheKey);
+          articleCache.set(cacheKey, cached);
+          return cached;
+        }
+        const files = ctx.files;
+        if (!files) return Promise.resolve(null);
+        const pending = files
+          .read(cid)
+          .then((bytes) => {
+            if (!bytes) {
+              articleCache.delete(cacheKey);
+              return null;
+            }
+            const parsed = parseArticleManuscript(bytes, maxPages && maxPages > 0 ? maxPages : Number.POSITIVE_INFINITY);
+            if (!parsed) articleCache.delete(cacheKey);
+            return parsed;
+          })
+          .catch(() => {
+            articleCache.delete(cacheKey);
+            return null;
+          });
+        articleCache.set(cacheKey, pending);
+        while (articleCache.size > MAX_ARTICLE_CACHE) {
+          const oldest = articleCache.keys().next().value;
+          if (oldest === undefined) break;
+          articleCache.delete(oldest);
+        }
+        return pending;
+      }
+    : undefined;
+
+  const readSlideBytes = ctx.files
+    ? async (cid: string): Promise<Uint8Array | null> => {
+        if (!cid || !ctx.files) return null;
+        try {
+          return (await ctx.files.read(cid)) ?? null;
+        } catch {
+          return null;
+        }
+      }
+    : undefined;
+
   return {
     sources: { plaza },
     commands,
     ...(readArticlePreview ? { readArticlePreview } : {}),
+    ...(readArticle ? { readArticle } : {}),
+    ...(readSlideBytes ? { readSlideBytes } : {}),
   };
 }

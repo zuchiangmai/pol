@@ -11,7 +11,7 @@ import {
 } from "@pol/app-kit";
 import { captionLines } from "./article.ts";
 import { legacyCityPair } from "./article-languages.ts";
-import { canFlip, idOf, visible, type World } from "./fold.ts";
+import { canFlip, idOf, pairedArticleBlockOf, visible, type World } from "./fold.ts";
 import type { ArcBlock } from "./model.ts";
 import type { ArchiveSlice } from "./units.ts";
 
@@ -60,6 +60,7 @@ export interface Composition {
   readonly article?: Manuscript;
   readonly captions?: Infer<typeof compositionArgs>["captions"];
   readonly expect?: Infer<typeof compositionArgs>["expect"];
+  readonly inferredPages?: number;
 }
 
 export interface CompositionResult {
@@ -111,7 +112,11 @@ export function composition(w: World, data: ArchiveSlice, input: Composition, vi
   const tape = w.tapes.get(audio.take);
   const file = slides.files?.[0];
   const format = file && presentationFile(file);
-  const pages = slides.pages || (slides.kind === "file" && input.expect?.slides === file?.file ? input.expect?.pages : 0) || 0;
+  const pages =
+    slides.pages ||
+    (slides.kind === "file" && input.expect?.slides === file?.file ? input.expect?.pages : 0) ||
+    (slides.kind === "file" || slides.kind === "deck" ? input.inferredPages : 0) ||
+    0;
   if (
     !tape ||
     tape.archived ||
@@ -201,7 +206,10 @@ export function composition(w: World, data: ArchiveSlice, input: Composition, vi
     throw new Error(composeMissing);
   if (!existing && (w.blocks.has(idOf(ref)) || data.decks.some((d) => d.by === me && d.key === key))) throw new Error(composeChanged);
   const raw = data.files.find((f) => `${f.by}~${f.key}` === slides.ref)?.body;
-  if (slides.kind === "file" && (raw?.kind !== "file" || raw.file.cid !== file.file || (raw.pages !== undefined && raw.pages !== pages)))
+  if (
+    slides.kind === "file" &&
+    (raw?.kind !== "file" || raw.file.cid !== file.file || (raw.pages !== undefined && raw.pages !== 0 && raw.pages !== pages))
+  )
     throw new Error(composeChanged);
   const picture = cover ?? raw?.cover;
   const title = input.title?.trim() || slides.title;
@@ -237,8 +245,11 @@ export function composition(w: World, data: ArchiveSlice, input: Composition, vi
           from: [...from],
         };
   const target = existing?.ref ?? ref;
-  if (existing && lang === "en" && legacyCityPair(existing, w.city.did)) throw new Error(composeConflict);
-  const arts = data.arts.filter((a) => data.v02.here(a.body.deck) === target && language(a.body.lang) === lang);
+  const existingArt = existing ? (pairedArticleBlockOf(w.blocks, existing) ?? existing) : undefined;
+  if (existingArt && lang === "en" && legacyCityPair(existingArt, w.city.did)) throw new Error(composeConflict);
+  const arts = data.arts.filter(
+    (a) => a.body.deck !== undefined && !a.body.work?.trim() && data.v02.here(a.body.deck) === target && language(a.body.lang) === lang,
+  );
   const pending = !!existing?.pending || arts.some((a) => !!a.pending);
   return { key, ref: target, id: idOf(target), existing, body, lang, arts, tape, slides, pending };
 }

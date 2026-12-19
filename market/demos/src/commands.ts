@@ -1475,15 +1475,15 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     archiveRecap: cmd({
-      doc: "Add a verified event article to its public recording and slides in Archive. Preview the article and confirm first.",
+      doc: "Save a verified event Recap to Archive as a standalone Recap work linked to its event sources. Preview and confirm first.",
       effect: "write",
       confirm: true,
       args: archiveRecapArgs,
       ret: archivedRecap,
       errs: {
-        conflict: "Review the latest draft and source files.",
+        conflict: "Review the latest Recap draft and source files.",
         forbidden: "Archive access is required.",
-        invalid: "Choose a finished event article.",
+        invalid: "Choose a finished event Recap.",
         offline: "Connect to the city and try again.",
       },
       async run(input) {
@@ -1639,7 +1639,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     adopt: cmd({
-      doc: "Sign and adopt a deliverable locally into Post drafts, Post notes, Archive, or Notices.",
+      doc: "Sign and adopt a deliverable locally into Post drafts, published Posts, Archive, or Notices.",
       effect: "write",
       args: s.object({
         deliverableId: s.doc(s.string(120), "Deliverable identifier to sign off locally"),

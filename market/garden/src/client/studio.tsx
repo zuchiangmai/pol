@@ -69,7 +69,7 @@ function gardenPickerLabels(t: T): MaterialPickerLabels {
     sourcesAria: t("Material sources"),
     archiveTab: t("City Archive"),
     privateTab: t("My Private Items"),
-    privateHint: t("Recordings, notes, and images visible only to you"),
+    privateHint: t("Audio, text, and photos visible only to you"),
     channelFilterAria: t("Filter by collection"),
     allChannels: t("All collections"),
     dateButton: t("By date"),
@@ -83,8 +83,12 @@ function gardenPickerLabels(t: T): MaterialPickerLabels {
     kindImage: t("Images"),
     kindVideo: t("Videos"),
     kindFile: t("Files"),
-    kindText: t("Notes"),
+    kindText: t("Text"),
     kindLink: t("Links"),
+    kindReplay: t("Replay"),
+    kindRecap: t("Recap"),
+    kindArticle: t("Article"),
+    kindTranscript: t("Transcript"),
     privateBadge: t("Private"),
     loadingQuotes: t("Loading transcript quotes…"),
     emptyArchive: t("No items in the City Archive yet"),
@@ -243,7 +247,7 @@ export function Studio({
     const today = new Date().toISOString().slice(0, 10);
     const created: StudioArticle = {
       id,
-      slug: `note-${nextIdx}`,
+      slug: `article-${nextIdx}`,
       date: today,
       title: "",
       summary: "",
@@ -278,7 +282,7 @@ export function Studio({
     if (art.title.trim() || art.html.replace(/<[^>]+>/g, "").trim().length > 20) {
       void ask({
         kind: "yesNo",
-        title: t("Delete this essay?"),
+        title: t("Delete this article?"),
         body: t("You can restore it using the Undo button at the top."),
         yes: t("Delete"),
         danger: true,
@@ -919,7 +923,7 @@ export function Studio({
 
                 <div className="gs-card-sec">
                   <div className="gs-sec-row">
-                    <span className="gs-sec-title">{t("Essays & Notes")}</span>
+                    <span className="gs-sec-title">{t("Articles")}</span>
                     {!closed ? (
                       <button type="button" className="gs-bar-pill" onClick={addNewArticle}>
                         <Plus size={12} aria-hidden="true" />
@@ -928,7 +932,7 @@ export function Studio({
                     ) : null}
                   </div>
                   {sortedArticles.length === 0 ? (
-                    <span className="gs-sec-hint">{t("No essays yet. Anything you write appears on your garden home.")}</span>
+                    <span className="gs-sec-hint">{t("No articles yet. Anything you write appears on your garden home.")}</span>
                   ) : (
                     <div className="gs-compact-list">
                       {sortedArticles.slice(0, 4).map((art) => (
@@ -952,7 +956,7 @@ export function Studio({
                       ))}
                       {sortedArticles.length > 4 ? (
                         <button type="button" className="gs-link-more" onClick={() => selectTab("write")}>
-                          {t("View all {n} essays", { n: sortedArticles.length })}
+                          {t("View all {n} articles", { n: sortedArticles.length })}
                         </button>
                       ) : null}
                     </div>
@@ -1200,7 +1204,7 @@ export function Studio({
             {tab === "write" ? (
               <>
                 <div className="gs-sec-row">
-                  <span className="gs-sec-title">{t("All Essays")}</span>
+                  <span className="gs-sec-title">{t("All Articles")}</span>
                   {!closed ? (
                     <button type="button" className="gs-bar-pill" onClick={addNewArticle}>
                       <Plus size={12} aria-hidden="true" />
@@ -1211,7 +1215,7 @@ export function Studio({
 
                 {sortedArticles.length === 0 ? (
                   <div className="gs-mod-card">
-                    <span className="gs-mod-sub">{t("No essays yet — tap New Essay to start writing.")}</span>
+                    <span className="gs-mod-sub">{t("No articles yet — tap New article to start writing.")}</span>
                   </div>
                 ) : null}
 
@@ -1227,7 +1231,7 @@ export function Studio({
                               <button
                                 type="button"
                                 className={`gs-mini-btn${art.pinned ? " on" : ""}`}
-                                aria-label={t("Pin essay")}
+                                aria-label={t("Pin article")}
                                 title={t("Pin")}
                                 onClick={() => updateArticle(art.id, { pinned: !art.pinned })}
                               >

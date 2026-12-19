@@ -535,7 +535,7 @@ function Workspace(props: DemosProps): ReactNode {
                   imported={Boolean(recapTask?.postDraftId)}
                   postDraftId={recapTask?.postDraftId}
                   onVerifyZuPost={snap.mode === "none" ? undefined : verifyZuPostWithAgent}
-                  source={recapSourceFor(recapTask)}
+                  source={recapSourceFor(recapTask, canvasDeliverable)}
                   archiveRecap={canArchive ? props.archiveRecap : undefined}
                   key={JSON.stringify([snap.city, snap.me, canvasTask.job, canvasDeliverable.id])}
                   actionCard={

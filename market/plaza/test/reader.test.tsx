@@ -121,3 +121,63 @@ test("article titles lead into the text without a missing byline and link to the
   click(".pz-related");
   expect(onEvent).toHaveBeenCalledOnce();
 });
+
+test("direct Recap reader renders slide-less manuscripts with uncaptioned room photos, captioned figures, and Speaker/Editor roles without mounting plaza.article slot", async () => {
+  const photoId = "a".repeat(64);
+  const diagramId = "b".repeat(64);
+  const slideLessRecap: PlazaWork = {
+    id: "work:sleep-recap",
+    blockId: "c".repeat(64),
+    kind: "recap",
+    title: "Fallback Title",
+    at: 2000,
+    photos: [
+      { id: photoId, cid: "room-photo-cid", mime: "image/jpeg", w: 1600, h: 1066 },
+      { id: diagramId, cid: "chart-photo-cid", mime: "image/png", w: 1200, h: 800 },
+    ],
+    editions: [
+      {
+        key: "en",
+        lang: "en",
+        cid: "recap-json-cid",
+        title: "Card Title",
+        creator: [
+          { name: "Dr. Sid", roleName: "原讲者" },
+          { name: "Editorial Desk", roleName: "Compiled by" },
+        ],
+      },
+    ],
+  };
+  const readArticle = vi.fn(async () => ({
+    title: "Why Cool Rooms Deepen Slow-Wave Sleep",
+    lead: "Distal vasodilation governs sleep onset latency.",
+    sections: [
+      {
+        t: 0,
+        slide: 0,
+        title: "Thermal Regulation",
+        paragraphs: [
+          { t: 5, text: "Core temperature drops before slow-wave sleep." },
+          { t: 10, kind: "figure" as const, photo: photoId, text: "" },
+          { t: 15, kind: "figure" as const, photo: diagramId, text: "Distal-proximal skin temperature gradient (N=24)." },
+        ],
+      },
+    ],
+  }));
+  const page = { ...standardKit({ useFile }), t: appWords("plaza"), renderSlot, readArticle };
+  await act(async () => {
+    root.render(<WorkReader work={slideLessRecap} page={page} event={event} onEvent={onEvent} />);
+  });
+  expect(renderSlot).not.toHaveBeenCalled();
+  expect(readArticle).toHaveBeenCalledWith("recap-json-cid", undefined);
+  expect(box.querySelector("h1")?.textContent).toBe("Why Cool Rooms Deepen Slow-Wave Sleep");
+  expect(box.querySelector(".lead")?.textContent).toBe("Distal vasodilation governs sleep onset latency.");
+  const credits = [...box.querySelectorAll(".pz-credit")].map((el) => el.textContent);
+  expect(credits).toEqual(["Dr. SidSpeaker", "Editorial DeskEditor"]);
+  const figures = [...box.querySelectorAll(".pz-paper figure")];
+  expect(figures).toHaveLength(2);
+  expect(figures[0]?.querySelector("img")?.getAttribute("src")).toBe("blob:room-photo-cid");
+  expect(figures[0]?.querySelector("figcaption")).toBeNull();
+  expect(figures[1]?.querySelector("img")?.getAttribute("src")).toBe("blob:chart-photo-cid");
+  expect(figures[1]?.querySelector("figcaption")?.textContent).toBe("Distal-proximal skin temperature gradient (N=24).");
+});

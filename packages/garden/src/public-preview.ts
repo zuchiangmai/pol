@@ -58,6 +58,8 @@ interface PublicIndex {
   readonly topicChannelCodes: ReadonlyMap<string, string>;
   readonly blocks: readonly { readonly id: string; readonly item: ArchiveMaterialItem }[];
   readonly blockCodes: ReadonlyMap<string, string>;
+  readonly plazaWorks: readonly { readonly id: string; readonly blockId: string; readonly item: ArchiveMaterialItem }[];
+  readonly plazaWorkCodes: ReadonlyMap<string, string>;
   readonly materials: readonly ArchiveMaterialItem[];
   readonly eventByRef: ReadonlyMap<string, Happening>;
 }
@@ -110,6 +112,32 @@ export function buildPublicIndex(storage: Storage, city: string, cityState: City
     blocks.push({ id, item });
   }
   const blockCodes = recordCodeMap(blocks.map((b) => b.id));
+  const deckRefCounts = new Map<string, number>();
+  for (const item of archiveMaterials) {
+    if (
+      item.source === "archive" &&
+      (item.workKind === "recap" || item.workKind === "article") &&
+      item.article?.articles.length &&
+      item.article.deckRef
+    ) {
+      deckRefCounts.set(item.article.deckRef, (deckRefCounts.get(item.article.deckRef) ?? 0) + 1);
+    }
+  }
+  const plazaWorks: { readonly id: string; readonly blockId: string; readonly item: ArchiveMaterialItem }[] = [];
+  const seenPlazaWorks = new Set<string>();
+  for (const item of archiveMaterials) {
+    if (item.source !== "archive") continue;
+    const isMedia = item.kind === "image" || item.kind === "video";
+    const isWritten = (item.workKind === "recap" || item.workKind === "article") && Boolean(item.article?.articles.length);
+    if (!isMedia && !isWritten) continue;
+    const deckRef = item.article?.deckRef;
+    const useLegacyDeckRef = Boolean(deckRef && (!item.ref.startsWith("work:") || (deckRefCounts.get(deckRef) ?? 0) <= 1));
+    const id = isWritten && useLegacyDeckRef && deckRef ? deckRef : item.ref;
+    if (seenPlazaWorks.has(id)) continue;
+    seenPlazaWorks.add(id);
+    plazaWorks.push({ id, blockId: sha256Hex(id), item });
+  }
+  const plazaWorkCodes = recordCodeMap(plazaWorks.map((w) => w.id));
   return {
     visibleEvents,
     eventCodes,
@@ -119,6 +147,8 @@ export function buildPublicIndex(storage: Storage, city: string, cityState: City
     topicChannelCodes,
     blocks,
     blockCodes,
+    plazaWorks,
+    plazaWorkCodes,
     materials: archiveMaterials,
     eventByRef,
   };
@@ -127,7 +157,7 @@ export function buildPublicIndex(storage: Storage, city: string, cityState: City
 function itemImageCid(item: ArchiveMaterialItem): string | undefined {
   if (item.posterCid) return item.posterCid;
   if (item.kind === "image") return item.fileCid ?? item.cid;
-  return undefined;
+  return item.article?.cover?.cid ?? item.publication?.figures[0]?.cid ?? item.article?.legacyPublication?.figures[0]?.cid;
 }
 
 function firstEventMaterial(index: PublicIndex, eventRef: string): readonly ArchiveMaterialItem[] {
@@ -150,13 +180,14 @@ async function loadManuscriptSummary(
   item: ArchiveMaterialItem,
   readBlob: ReadBlob,
 ): Promise<{ readonly title?: string; readonly lead?: string } | undefined> {
-  const first = item.deck?.articles[0];
+  const first = item.article?.articles[0] ?? item.deck?.articles[0];
   if (!first) return undefined;
   try {
     const bytes = await readBlob(Cid.parse(first.cid), MAX_ARTICLE_BYTES);
     if (!bytes) return undefined;
     const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
-    const manuscript = cleanManuscript(parsed, item.deck?.pages);
+    const pages = item.article?.pages ?? item.deck?.pages;
+    const manuscript = cleanManuscript(parsed, pages && pages > 0 ? pages : undefined);
     if (!manuscript) return undefined;
     return { ...(manuscript.title ? { title: manuscript.title } : {}), ...(manuscript.lead ? { lead: manuscript.lead } : {}) };
   } catch {
@@ -237,7 +268,7 @@ export async function publicRoutePreview(path: string, index: PublicIndex, readB
     const mats = firstEventMaterial(index, ev.ref);
     let lead: string | undefined;
     for (const m of mats) {
-      if (m.deck?.articles.length) {
+      if (m.article?.articles.length || m.deck?.articles.length) {
         lead = (await loadManuscriptSummary(m, readBlob))?.lead;
         if (lead) break;
       }
@@ -277,10 +308,62 @@ export async function publicRoutePreview(path: string, index: PublicIndex, readB
     );
     if (!match) return undefined;
     const item = match.item;
-    const manuscript = item.deck ? await loadManuscriptSummary(item, readBlob) : undefined;
-    const parentEvent = item.sourceEvent ? index.eventByRef.get(item.sourceEvent) : undefined;
+    const manuscript = item.article || item.deck ? await loadManuscriptSummary(item, readBlob) : undefined;
+    const evRef = item.sourceEvent ?? item.eventRef;
+    const parentEvent = evRef ? index.eventByRef.get(evRef) : undefined;
     const cids = [itemImageCid(item), parentEvent?.body.coverFile ? fileCid(parentEvent.body.coverFile) : undefined];
-    return finish(manuscript?.title || item.title, manuscript?.lead || item.excerpt, item.deck !== undefined || item.kind === "text", cids);
+    return finish(
+      manuscript?.title || item.title,
+      manuscript?.lead || item.excerpt,
+      item.article !== undefined || item.deck !== undefined || item.kind === "text",
+      cids,
+    );
+  }
+
+  if (segments[0] === "plaza" && segments[1] === "work" && segments.length === 3) {
+    const workSlug = segments[2] ?? "";
+    if (!workSlug) return undefined;
+    const workMatch =
+      resolveRecordSlug(
+        workSlug,
+        index.plazaWorks,
+        (w) => w.id,
+        (w) => w.item.title,
+        index.plazaWorkCodes,
+      ) ?? index.plazaWorks.find((w) => w.blockId === workSlug || w.item.ref === workSlug);
+    const blockMatch = workMatch
+      ? undefined
+      : resolveRecordSlug(
+          workSlug,
+          index.blocks,
+          (b) => b.id,
+          (b) => b.item.title,
+          index.blockCodes,
+        );
+    const item =
+      workMatch?.item ??
+      blockMatch?.item ??
+      resolveRecordSlug(
+        workSlug,
+        index.materials,
+        (m) => m.ref,
+        (m) => m.title,
+      );
+    if (!item) return undefined;
+    const manuscript = item.article || item.deck ? await loadManuscriptSummary(item, readBlob) : undefined;
+    const evRef = item.sourceEvent ?? item.eventRef;
+    const parentEvent = evRef ? index.eventByRef.get(evRef) : undefined;
+    const fromImageCids = (item.from ?? item.article?.from ?? []).map((rawRef) => {
+      const linked = index.materials.find((m) => m.ref === rawRef && m.kind === "image");
+      return linked ? itemImageCid(linked) : undefined;
+    });
+    const cids = [itemImageCid(item), ...fromImageCids, parentEvent?.body.coverFile ? fileCid(parentEvent.body.coverFile) : undefined];
+    return finish(
+      manuscript?.title || item.title,
+      manuscript?.lead || item.excerpt || parentEvent?.body.title || "",
+      item.article !== undefined || item.deck !== undefined || item.kind === "text",
+      cids,
+    );
   }
 
   return undefined;

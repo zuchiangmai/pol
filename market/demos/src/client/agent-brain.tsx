@@ -28,6 +28,7 @@ import {
   type DemosTranslator,
   deliverableKindLabel,
   formatRoutineSubtitle,
+  isRecapDeliverable,
   outcomeErrorMessage,
   pluginTitleOf,
 } from "./shared.ts";
@@ -644,7 +645,9 @@ export function AgentBrainDrawer({
                         <span className="dm-work-title" dir="auto">
                           {d.title}
                         </span>
-                        <span className="dm-work-sub">{deliverableKindLabel(d.kind, t)}</span>
+                        <span className="dm-work-sub">
+                          {isRecapDeliverable(d, activeTask) ? t("Recap") : deliverableKindLabel(d.kind, t)}
+                        </span>
                       </span>
                       <span className="dm-drawer-chev" aria-hidden="true">
                         ›

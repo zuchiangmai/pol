@@ -1424,13 +1424,13 @@ export function echoCommands(ops: EchoCommandOps) {
         }),
     }),
     saveNote: cmd({
-      doc: "Save a private local recap note for a watch on this device.",
+      doc: "Save a private local debrief for a watch on this device.",
       effect: "write",
       args: s.object({
         target: s.doc(s.text(600), "Watch or event ID, slug, or short code"),
         ...creatorFields,
-        text: s.doc(s.string(NOTE_MAX), "Recap note text"),
-        from: s.optional(s.doc(s.array(s.text(600), 60), "Materials used to write the recap")),
+        text: s.doc(s.string(NOTE_MAX), "Debrief text"),
+        from: s.optional(s.doc(s.array(s.text(600), 60), "Materials used to write the debrief")),
       }),
       ret: s.object({
         target: s.string(),
@@ -1438,7 +1438,7 @@ export function echoCommands(ops: EchoCommandOps) {
         length: s.int(),
       }),
       errs: {
-        forbidden: "Only hosts or coordinators can edit recap notes.",
+        forbidden: "Only hosts or coordinators can edit debriefs.",
         not_found: "Couldn't find this watch.",
       },
       run: (args) =>
@@ -1448,14 +1448,14 @@ export function echoCommands(ops: EchoCommandOps) {
         }),
     }),
     publishNote: cmd({
-      doc: "Publish a watch recap note into the city Archive.",
+      doc: "Publish a watch debrief into the city Archive.",
       effect: "write",
       args: s.object({
         target: s.doc(s.text(600), "Watch or event ID, slug, or short code"),
         ...creatorFields,
-        from: s.optional(s.doc(s.array(s.text(600), 60), "Materials used to write the recap")),
-        title: s.optional(s.doc(s.string(120), "Archive note title")),
-        text: s.doc(s.text(NOTE_MAX), "Recap note body"),
+        from: s.optional(s.doc(s.array(s.text(600), 60), "Materials used to write the debrief")),
+        title: s.optional(s.doc(s.string(120), "Archive text title")),
+        text: s.doc(s.text(NOTE_MAX), "Debrief body"),
       }),
       ret: s.object({
         target: s.string(),
@@ -1463,7 +1463,7 @@ export function echoCommands(ops: EchoCommandOps) {
         published: s.boolean(),
       }),
       errs: {
-        forbidden: "Only hosts or coordinators can publish recap notes.",
+        forbidden: "Only hosts or coordinators can publish debriefs.",
         not_found: "Couldn't find this watch.",
       },
       run: (args) =>

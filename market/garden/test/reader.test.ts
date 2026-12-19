@@ -425,7 +425,7 @@ test("reader distinguishes speaker, author and compiler credits and keeps editor
   });
   await vi.waitFor(() => expect(document.querySelector("#reading .lb-source")?.textContent).toBe("整理自公开讲座录音"));
   expect(document.querySelector("#reading .lb-type")?.textContent).toContain("整理稿");
-  expect(document.querySelector('#reading .lb-by [data-role="speaker"] .lb-role')?.textContent).toBe("主讲人");
+  expect(document.querySelector('#reading .lb-by [data-role="speaker"] .lb-role')?.textContent).toBe("主讲");
   expect(document.querySelector('#reading .lb-by [data-role="speaker"] [data-garden-home]')?.textContent).toBe("Studio A");
   expect(document.querySelector('#reading .lb-by [data-role="editor"] .lb-role')?.textContent).toBe("整理者");
   expect(document.querySelector('#reading .lb-by [data-role="editor"] .lb-person')?.textContent).toBe("林编");
@@ -450,10 +450,11 @@ test("reader distinguishes speaker, author and compiler credits and keeps editor
       },
     },
   });
-  await vi.waitFor(() => expect(document.querySelector("#reading .lb-type")?.textContent).toContain("Editorial adaptation"));
+  await vi.waitFor(() => expect(document.querySelector("#reading .lb-type")?.textContent).toContain("Recap"));
   expect(document.querySelector('#reading .lb-by [data-role="speaker"] .lb-role')?.textContent).toBe("Speaker");
-  expect(document.querySelector('#reading .lb-by [data-role="editor"] .lb-role')?.textContent).toBe("Compiled by");
-  expect(document.querySelector('main [data-open="event/talk"] [data-action]')?.textContent).toBe("Read write-up");
+  expect(document.querySelector('#reading .lb-by [data-role="editor"] .lb-role')?.textContent).toBe("Editor");
+  expect(document.querySelector('main [data-open="event/talk"] [data-action]')?.textContent).toBe("Read Recap");
+  expect(PORTFOLIO_BRIDGE).not.toMatch(/Write-up|Read write-up|Editorial adaptation|Compiled by|Compiler/i);
 
   click("#reading .lb-by [data-garden-home]");
   expect(dialog?.open).toBe(false);
@@ -490,4 +491,79 @@ test("reader distinguishes speaker, author and compiler credits and keeps editor
   expect(document.querySelector('#reading .lb-by [data-role="author"] [data-garden-home]')?.textContent).toBe("Studio A");
   expect(document.querySelector('#reading .lb-by [data-role="editor"] .lb-role')?.textContent).toBe("整理者");
   expect(document.querySelector("#reading .lb-source")).toBeNull();
+});
+
+test("reader loads event room photos without slides and omits figcaption when caption is empty", async () => {
+  const observed: Element[] = [];
+  let triggerIntersect: ((entries: Array<{ isIntersecting: boolean; target: Element }>) => void) | undefined;
+  class ImmediateObserver {
+    constructor(cb: (entries: Array<{ isIntersecting: boolean; target: Element }>) => void) {
+      triggerIntersect = cb;
+    }
+    observe(el: Element) {
+      observed.push(el);
+    }
+    unobserve() {}
+    disconnect() {}
+  }
+  const PrevObserver = globalThis.IntersectionObserver;
+  globalThis.IntersectionObserver = ImmediateObserver as unknown as typeof IntersectionObserver;
+  try {
+    const { document, click, send, publish, onmessage } = mountReader(
+      `<header><span data-locale></span></header><main data-garden-portfolio="events" hidden>${rows}</main>`,
+    );
+    const recap = {
+      id: "article/recap?article=en",
+      kind: "article",
+      lang: "en",
+      title: "Audio Recap",
+      at: 20,
+      editorial: true,
+    };
+    publish([{ id: "event/audio", title: "Evening Session", at: 1, end: 10, zone: "UTC", articles: [recap] }]);
+    click('main [data-open="event/audio"]');
+    expect(onmessage).toHaveBeenLastCalledWith({ type: "read", id: 1, ref: recap.id });
+    const roomPhotoKey = "a".repeat(64);
+    send({
+      type: "content",
+      id: 1,
+      value: {
+        kind: "article",
+        article: {
+          title: "Audio Recap",
+          sections: [
+            {
+              title: "Session",
+              paragraphs: [
+                { kind: "figure", photo: roomPhotoKey, text: "" },
+                { kind: "figure", slide: 2, text: "Cohort response curve" },
+              ],
+            },
+          ],
+        },
+        attribution: { editorial: true, credits: [{ name: "Alice", role: "speaker", owner: true }] },
+      },
+    });
+    await vi.waitFor(() => expect(document.querySelectorAll("#reading figure")).toHaveLength(2));
+    const figures = [...document.querySelectorAll("#reading figure")];
+    expect(figures[0]?.querySelector("figcaption")).toBeNull();
+    expect(figures[0]?.querySelector("img")?.getAttribute("data-photo")).toBe(roomPhotoKey);
+    expect(figures[0]?.querySelector("img")?.getAttribute("alt")).toBe("");
+    expect(figures[1]?.querySelector("figcaption")?.textContent).toBe("Cohort response curve");
+    expect(figures[1]?.querySelector("img")?.getAttribute("data-page")).toBe("2");
+
+    triggerIntersect?.(observed.map((target) => ({ isIntersecting: true, target })));
+    expect(onmessage).toHaveBeenCalledWith({ type: "read", id: 2, ref: recap.id, photo: roomPhotoKey });
+    expect(onmessage).toHaveBeenCalledWith({ type: "read", id: 3, ref: recap.id, page: 2 });
+
+    const cleanBaked = transformStaticPageHtml(
+      "<article><figure><img src='./media/room.jpg' alt='' /><figcaption>   </figcaption></figure><figure><img src='./media/chart.png' alt='Chart' /><figcaption>Chart</figcaption></figure></article>",
+      {},
+      { preview: false, subpage: true },
+    );
+    expect(cleanBaked).not.toContain("<figcaption>   </figcaption>");
+    expect(cleanBaked).toContain("<figcaption>Chart</figcaption>");
+  } finally {
+    globalThis.IntersectionObserver = PrevObserver;
+  }
 });

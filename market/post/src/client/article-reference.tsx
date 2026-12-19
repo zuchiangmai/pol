@@ -1,22 +1,32 @@
-import { buildDeckChapters, type DeckChapter, formatMaterialClock, isDeckMaterial } from "@pol/app-kit";
+import { buildDeckChapters, type DeckChapter, formatMaterialClock } from "@pol/app-kit";
 import { type OpenedDeckSlides, openDeckSlides } from "@pol/ui-kit/deck-slides";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { ArrowLeft, Check, Copy, Link2, Maximize2, PanelLeftClose, Plus, Search, SlidersHorizontal, Star, Upload, X } from "lucide-react";
 import { type DragEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type {
-  DeckSlideAttachment,
-  DraftFormat,
-  MaterialItem,
-  MediaAttachment,
-  MediaOrigin,
-  PostDeckChapter,
-  PostDraft,
-  TapeQuote,
+import {
+  type DeckSlideAttachment,
+  type DraftFormat,
+  hasSlidePages,
+  isImportableArticleMaterial,
+  type MaterialItem,
+  type MediaAttachment,
+  type MediaOrigin,
+  type PostDeckChapter,
+  type PostDraft,
+  resolvedMaterialWorkKind,
+  type TapeQuote,
 } from "../model.ts";
 import { extractDeckAssetsForDraft } from "./deck-slides.ts";
 import type { PostTranslate } from "./loupe.tsx";
 import { useManuscript } from "./manuscript.tsx";
-import type { ShelfPane, SourceCategory } from "./page.tsx";
+import {
+  draftBadgeLabel,
+  formatCreatorSummary,
+  importArticleMaterialLabel,
+  materialKindBadgeLabel,
+  type ShelfPane,
+  type SourceCategory,
+} from "./page.tsx";
 
 export const DRAG_MATERIAL_MIME = "application/x-pol-article-item";
 
@@ -105,6 +115,7 @@ interface ArticleSideArchiveProps {
   readonly eventChannels: readonly ChannelSummary[];
   readonly topicChannels: readonly ChannelSummary[];
   readonly totalMaterialsCount: number;
+  readonly allMaterials?: readonly MaterialItem[];
   readonly filteredMaterials: readonly MaterialItem[];
   readonly unscheduledDrafts: readonly PostDraft[];
   readonly activeDraftId: string;
@@ -176,6 +187,7 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
     eventChannels,
     topicChannels,
     totalMaterialsCount,
+    allMaterials,
     filteredMaterials,
     unscheduledDrafts,
     activeDraftId,
@@ -238,6 +250,7 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
       <aside className="ps-ed-side">
         <SideReferenceReader
           item={focusedItem}
+          {...(allMaterials ? { allMaterials } : {})}
           quotes={tapeQuotes[focusedItem.id] ?? []}
           t={t}
           useFile={useFile}
@@ -308,7 +321,7 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
                   className="ps-search-input"
                   value={query}
                   onChange={(e) => onSetQuery(e.target.value)}
-                  placeholder={t("Search decks, videos, quotes…")}
+                  placeholder={t("Search replays, recaps, quotes…")}
                 />
                 {query ? (
                   <button type="button" className="ps-search-clear" aria-label={t("Close")} onClick={() => onSetQuery("")}>
@@ -435,11 +448,13 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
               {(
                 [
                   ["all", t("All")],
-                  ["image", t("Photos")],
-                  ["deck", t("Decks")],
+                  ["replay", t("Replays")],
+                  ["recap", t("Recaps")],
+                  ["article", t("Articles")],
                   ["audio", t("Audio")],
-                  ["text", t("Notes")],
-                  ["video", t("Video")],
+                  ["image", t("Photos")],
+                  ["video", t("Videos")],
+                  ["text", t("Text")],
                 ] as const
               ).map(([cat, label]) => (
                 <button
@@ -555,7 +570,12 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
                     onQuickInsertItem(item);
                     return;
                   }
-                  if (isDeckMaterial(item) || item.kind === "audio") {
+                  if (
+                    isImportableArticleMaterial(item) ||
+                    hasSlidePages(item) ||
+                    resolvedMaterialWorkKind(item) === "replay" ||
+                    item.kind === "audio"
+                  ) {
                     onOpenLoupe(item);
                     return;
                   }
@@ -578,7 +598,7 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
               <div key={d.id} className="ps-draft-wrap" style={{ position: "relative" }}>
                 <button type="button" className={`ps-draft-item${activeDraftId === d.id ? " on" : ""}`} onClick={() => onSelectDraft(d.id)}>
                   <div className="ps-row-meta">
-                    <span className="ps-kind-tag">{d.format === "article" ? t("Article") : t("Thread")}</span>
+                    <span className="ps-kind-tag">{draftBadgeLabel(d, t)}</span>
                     {d.pinned ? <span>★</span> : null}
                     {d.tag ? <span className="ps-tag-used">#{d.tag}</span> : null}
                   </div>
@@ -698,13 +718,16 @@ function ArticleSourceCard(props: {
   readonly onQuickInsert: () => void;
 }): ReactNode {
   const { item, used, batchMode = false, selected = false, t, useFile, onRememberUrl, onOpenReader, onQuickInsert } = props;
-  const isDeck = isDeckMaterial(item);
-  const previewCid = item.posterCid ?? item.cid ?? "";
-  const previewMime = item.posterMime ?? item.mime ?? "image/jpeg";
+  const canImportArticle = isImportableArticleMaterial(item);
+  const hasSlides = hasSlidePages(item);
+  const isStructured = canImportArticle || hasSlides || resolvedMaterialWorkKind(item) === "replay";
+  const pages = item.deck?.pages ?? item.article?.pages ?? 0;
+  const previewCid = item.posterCid ?? item.cid ?? item.article?.cover?.cid ?? "";
+  const previewMime = item.posterMime ?? item.mime ?? item.article?.cover?.type ?? "image/jpeg";
   const previewUrl = useFile(previewCid, previewMime);
   const media = useMemo(
-    () => (!isDeck && (item.kind === "image" || item.kind === "video") ? mediaAttachmentFromItem(item) : undefined),
-    [isDeck, item],
+    () => (!isStructured && (item.kind === "image" || item.kind === "video") ? mediaAttachmentFromItem(item) : undefined),
+    [isStructured, item],
   );
 
   useEffect(() => {
@@ -714,9 +737,17 @@ function ArticleSourceCard(props: {
   const rawDurMs = item.kind === "video" ? item.durationMs : item.tapeDurationMs;
   const durationText = rawDurMs && rawDurMs > 0 ? formatDurationShort(rawDurMs) : "";
   const displayTitle = cleanMaterialDisplayTitle(item);
+  const creditLine = formatCreatorSummary(item, t);
   const quoteSnippet = item.inlineQuotes?.[0]?.text?.trim() ?? "";
   const snippet = quoteSnippet || (item.excerpt && item.excerpt.trim() !== item.title.trim() ? item.excerpt.trim() : "");
-  const isMediaThumb = !isDeck && (item.kind === "image" || item.kind === "video") && Boolean(previewUrl);
+  const isMediaThumb = !isStructured && (item.kind === "image" || item.kind === "video") && Boolean(previewUrl);
+  const quickLabel = batchMode
+    ? t("Select")
+    : canImportArticle
+      ? importArticleMaterialLabel(item, t)
+      : isStructured || item.kind === "audio"
+        ? t("Open")
+        : t("Insert");
 
   return (
     <div className={`ps-source-row ui-mp-card${selected ? " on" : ""}`}>
@@ -751,22 +782,22 @@ function ArticleSourceCard(props: {
                 {used ? <span className="ps-tag-used">{t("Used")}</span> : null}
               </div>
               {displayTitle ? <div className="ps-row-title">{displayTitle}</div> : null}
+              {creditLine ? <div className="ps-row-snippet">{creditLine}</div> : null}
               {snippet && snippet !== displayTitle ? <div className="ps-row-snippet">{snippet.slice(0, 96)}</div> : null}
             </div>
           </div>
         ) : (
           <>
             <div className="ps-row-meta">
-              <span className={`ps-kind-tag${isDeck ? " deck" : ""}`}>
-                {isDeck ? t("Deck") : item.kind === "audio" ? t("Audio") : t("Note")}
-              </span>
-              {isDeck && item.deck ? <span>{t("{n} slides", { n: item.deck.pages })}</span> : null}
+              <span className={`ps-kind-tag${isStructured ? " deck" : ""}`}>{materialKindBadgeLabel(item, t)}</span>
+              {isStructured && pages > 0 ? <span>{t("{n} slides", { n: pages })}</span> : null}
               {durationText ? <span style={{ fontFamily: "var(--ps-mono)" }}>{durationText}</span> : null}
               {used ? <span className="ps-tag-used">{t("Used")}</span> : null}
             </div>
             {displayTitle ? <div className="ps-row-title">{displayTitle}</div> : null}
+            {creditLine ? <div className="ps-row-snippet">{creditLine}</div> : null}
             {snippet && snippet !== displayTitle ? <div className="ps-row-snippet">{snippet.slice(0, 110)}</div> : null}
-            {previewUrl && isDeck ? (
+            {previewUrl && isStructured ? (
               <div className="ps-media-169">
                 <img src={previewUrl} alt={displayTitle} />
               </div>
@@ -775,15 +806,7 @@ function ArticleSourceCard(props: {
         )}
       </button>
 
-      <button
-        type="button"
-        className="ps-hover-add"
-        title={batchMode ? t("Select") : item.publication ? t("To Article") : isDeck || item.kind === "audio" ? t("Open") : t("Insert")}
-        aria-label={
-          batchMode ? t("Select") : item.publication ? t("To Article") : isDeck || item.kind === "audio" ? t("Open") : t("Insert")
-        }
-        onClick={onQuickInsert}
-      >
+      <button type="button" className="ps-hover-add" title={quickLabel} aria-label={quickLabel} onClick={onQuickInsert}>
         {batchMode ? (
           selected ? (
             <Check size={13.5} aria-hidden="true" />
@@ -800,6 +823,7 @@ function ArticleSourceCard(props: {
 
 function SideReferenceReader(props: {
   readonly item: MaterialItem;
+  readonly allMaterials?: readonly MaterialItem[];
   readonly quotes: readonly TapeQuote[];
   readonly t: PostTranslate;
   readonly useFile: (cid: string, type: string) => string | undefined;
@@ -832,6 +856,7 @@ function SideReferenceReader(props: {
 }): ReactNode {
   const {
     item,
+    allMaterials,
     quotes,
     t,
     useFile,
@@ -851,14 +876,21 @@ function SideReferenceReader(props: {
     onConvertDeck,
   } = props;
 
-  const isDeck = isDeckMaterial(item);
+  const canImportArticle = isImportableArticleMaterial(item);
+  const parentDeck = useMemo(
+    () =>
+      item.article?.deckRef && allMaterials ? allMaterials.find((m) => m.ref === item.article?.deckRef && m.deck !== undefined) : undefined,
+    [allMaterials, item.article?.deckRef],
+  );
+  const hasSlides = hasSlidePages(item) || parentDeck !== undefined || (item.article?.pages ?? 0) > 0;
+  const isStructured = hasSlides || item.article !== undefined;
   const deckCanvasRef = useRef<HTMLCanvasElement>(null);
   const readerWrapRef = useRef<HTMLDivElement>(null);
 
   const [slidePage, setSlidePage] = useState(1);
   const { preferredLang, selector } = useManuscript(item, t);
   const [chapters, setChapters] = useState<readonly PostDeckChapter[]>([]);
-  const textRef = isDeck ? (chapters[0]?.articleRef ?? item.ref) : item.ref;
+  const textRef = isStructured ? (chapters[0]?.articleRef ?? item.ref) : item.ref;
   const [loadingDeck, setLoadingDeck] = useState(false);
   const [busy, setBusy] = useState(false);
   const [openedDeck, setOpenedDeck] = useState<OpenedDeckSlides | undefined>(undefined);
@@ -868,13 +900,14 @@ function SideReferenceReader(props: {
   const [fetchedQuotes, setFetchedQuotes] = useState<readonly TapeQuote[]>([]);
   const [selPop, setSelPop] = useState<ReaderSelectionState | null>(null);
 
-  const deckImageFiles = useMemo(
-    () => (item.deck?.files ?? []).filter((f) => f.type.toLowerCase().startsWith("image/")),
-    [item.deck?.files],
+  const deckSourceFiles = useMemo(
+    () => item.deck?.files ?? parentDeck?.deck?.files ?? (item.article?.slides ? [item.article.slides] : []),
+    [item.article?.slides, item.deck?.files, parentDeck?.deck?.files],
   );
+  const deckImageFiles = useMemo(() => deckSourceFiles.filter((f) => f.type.toLowerCase().startsWith("image/")), [deckSourceFiles]);
   const activeSlideImage = deckImageFiles[slidePage - 1];
-  const coverCid = activeSlideImage?.cid ?? item.posterCid ?? item.cid ?? "";
-  const coverMime = activeSlideImage?.type ?? item.posterMime ?? item.mime ?? "image/jpeg";
+  const coverCid = activeSlideImage?.cid ?? item.posterCid ?? item.cid ?? item.article?.cover?.cid ?? "";
+  const coverMime = activeSlideImage?.type ?? item.posterMime ?? item.mime ?? item.article?.cover?.type ?? "image/jpeg";
   const coverUrl = useFile(coverCid, coverMime);
 
   const itemRef = useRef(item);
@@ -912,7 +945,7 @@ function SideReferenceReader(props: {
 
   useEffect(() => {
     const activeItemId = item.id;
-    if (!isDeck || !activeItemId) {
+    if (!isStructured || !activeItemId) {
       setOpenedDeck(undefined);
       setChapters([]);
       setLoadingDeck(false);
@@ -928,7 +961,7 @@ function SideReferenceReader(props: {
       buildDeckChapters({
         title: currentItem.title,
         ...(currentItem.excerpt ? { about: currentItem.excerpt } : {}),
-        pages: slides?.count ?? currentItem.deck?.pages ?? Math.max(1, currentItem.deck?.files.length ?? 1),
+        pages: slides?.count ?? currentItem.deck?.pages ?? currentItem.article?.pages ?? Math.max(1, currentItem.deck?.files.length ?? 1),
         ...(currentItem.deck?.flips ? { flips: currentItem.deck.flips } : {}),
         ...(currentItem.deck?.flipEnd !== undefined ? { flipEnd: currentItem.deck.flipEnd } : {}),
         ...(slides && slides.slideTexts.size > 0 ? { slideTexts: slides.slideTexts } : {}),
@@ -947,7 +980,7 @@ function SideReferenceReader(props: {
         if (!cancelled) setLoadingDeck(false);
       }
 
-      const firstFile = currentItem.deck?.files?.[0];
+      const firstFile = deckSourceFiles[0];
       if (!firstFile || firstFile.type.toLowerCase().startsWith("image/") || !readMaterialFileRef.current) {
         return;
       }
@@ -971,14 +1004,17 @@ function SideReferenceReader(props: {
       cancelled = true;
       activeSlides?.close();
     };
-  }, [isDeck, item.id, preferredLang]);
+  }, [deckSourceFiles, isStructured, item.id, preferredLang]);
 
-  const totalPages = Math.max(1, openedDeck?.count ?? item.deck?.pages ?? Math.max(1, deckImageFiles.length));
+  const totalPages = Math.max(
+    1,
+    openedDeck?.count ?? item.deck?.pages ?? item.article?.pages ?? parentDeck?.deck?.pages ?? Math.max(1, deckImageFiles.length),
+  );
 
   useEffect(() => {
-    if (!isDeck || !openedDeck || !deckCanvasRef.current) return;
+    if (!hasSlides || !openedDeck || !deckCanvasRef.current) return;
     void openedDeck.drawToCanvas(slidePage, deckCanvasRef.current, 800).catch(() => {});
-  }, [isDeck, openedDeck, slidePage]);
+  }, [hasSlides, openedDeck, slidePage]);
 
   const handleMouseUp = (e: MouseEvent<HTMLDivElement>): void => {
     if (typeof window === "undefined" || typeof window.getSelection !== "function") return;
@@ -1036,11 +1072,14 @@ function SideReferenceReader(props: {
   };
 
   const handleConvertWholeDeck = async (): Promise<void> => {
+    if (!canImportArticle) return;
     setBusy(true);
     try {
       const extracted = await extractDeckAssetsForDraft({
         item,
         format: "article",
+        ...(preferredLang ? { preferredLang } : {}),
+        ...(allMaterials ? { allMaterials } : {}),
         preloadedChapters: chapters,
         ...(openedDeck ? { openedDeck } : {}),
         ...(onLoadDeckChapters ? { loadDeckChapters: onLoadDeckChapters } : {}),
@@ -1129,53 +1168,57 @@ function SideReferenceReader(props: {
       <div className="ps-ref-scroll">
         <div className="ps-ref-title">{displayTitle}</div>
 
-        {isDeck ? (
+        {isStructured ? (
           <>
-            <div className="ps-ref-stage">
-              <div className="ps-ref-canvas-wrap">
-                {openedDeck ? (
-                  <canvas ref={deckCanvasRef} />
-                ) : coverUrl ? (
-                  <img src={coverUrl} alt={displayTitle} />
-                ) : (
-                  <div className="ps-contact-fallback">{t("Slide {n} of {total}", { n: slidePage, total: totalPages })}</div>
-                )}
-                <span className="ps-time-pill">
-                  {slidePage} / {totalPages}
-                </span>
-              </div>
-              <div className="ps-ref-stage-bar">
-                <div style={{ display: "flex", gap: 4 }}>
-                  <button
-                    type="button"
-                    className="ps-mat-btn"
-                    disabled={slidePage <= 1}
-                    onClick={() => setSlidePage((p) => Math.max(1, p - 1))}
-                  >
-                    ‹ {t("Previous")}
-                  </button>
-                  <button
-                    type="button"
-                    className="ps-mat-btn"
-                    disabled={slidePage >= totalPages}
-                    onClick={() => setSlidePage((p) => Math.min(totalPages, p + 1))}
-                  >
-                    {t("Next")} ›
-                  </button>
+            {hasSlides ? (
+              <>
+                <div className="ps-ref-stage">
+                  <div className="ps-ref-canvas-wrap">
+                    {openedDeck ? (
+                      <canvas ref={deckCanvasRef} />
+                    ) : coverUrl ? (
+                      <img src={coverUrl} alt={displayTitle} />
+                    ) : (
+                      <div className="ps-contact-fallback">{t("Slide {n} of {total}", { n: slidePage, total: totalPages })}</div>
+                    )}
+                    <span className="ps-time-pill">
+                      {slidePage} / {totalPages}
+                    </span>
+                  </div>
+                  <div className="ps-ref-stage-bar">
+                    <div style={{ display: "flex", gap: 4 }}>
+                      <button
+                        type="button"
+                        className="ps-mat-btn"
+                        disabled={slidePage <= 1}
+                        onClick={() => setSlidePage((p) => Math.max(1, p - 1))}
+                      >
+                        ‹ {t("Previous")}
+                      </button>
+                      <button
+                        type="button"
+                        className="ps-mat-btn"
+                        disabled={slidePage >= totalPages}
+                        onClick={() => setSlidePage((p) => Math.min(totalPages, p + 1))}
+                      >
+                        {t("Next")} ›
+                      </button>
+                    </div>
+                    <button type="button" className="ps-mat-btn accent" disabled={busy} onClick={() => void handleInsertSlide()}>
+                      + {t("Insert Slide")}
+                    </button>
+                  </div>
                 </div>
-                <button type="button" className="ps-mat-btn accent" disabled={busy} onClick={() => void handleInsertSlide()}>
-                  + {t("Insert Slide")}
-                </button>
-              </div>
-            </div>
 
-            <div className="ps-film-strip">
-              {Array.from({ length: Math.min(totalPages, 24) }, (_, idx) => idx + 1).map((p) => (
-                <button key={p} type="button" className={`ps-film-btn${p === slidePage ? " on" : ""}`} onClick={() => setSlidePage(p)}>
-                  P{p}
-                </button>
-              ))}
-            </div>
+                <div className="ps-film-strip">
+                  {Array.from({ length: Math.min(totalPages, 24) }, (_, idx) => idx + 1).map((p) => (
+                    <button key={p} type="button" className={`ps-film-btn${p === slidePage ? " on" : ""}`} onClick={() => setSlidePage(p)}>
+                      P{p}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : null}
 
             <div className="ps-ref-passages">
               {selector}
@@ -1183,11 +1226,13 @@ function SideReferenceReader(props: {
                 <p className="ps-empty-note">{t("Loading chapters…")}</p>
               ) : (
                 chapters.map((ch) => (
-                  <div key={`${ch.index}-${ch.slide}`} className={`ps-ref-chapter${ch.slide === slidePage ? " on" : ""}`}>
+                  <div key={`${ch.index}-${ch.slide}`} className={`ps-ref-chapter${hasSlides && ch.slide === slidePage ? " on" : ""}`}>
                     <div className="ps-ref-chapter-head">
-                      <button type="button" className="ps-mat-btn" onClick={() => setSlidePage(ch.slide)}>
-                        P{ch.slide}
-                      </button>
+                      {hasSlides ? (
+                        <button type="button" className="ps-mat-btn" onClick={() => setSlidePage(ch.slide)}>
+                          P{ch.slide}
+                        </button>
+                      ) : null}
                       <strong>{ch.heading}</strong>
                     </div>
                     {keyedLines(ch.paragraphs).map((entry) => (
@@ -1198,7 +1243,7 @@ function SideReferenceReader(props: {
                             type="button"
                             className="ps-mat-btn"
                             onClick={() => {
-                              onInsertQuote(entry.text, `${displayTitle} · P${ch.slide}`, textRef);
+                              onInsertQuote(entry.text, hasSlides ? `${displayTitle} · P${ch.slide}` : displayTitle, textRef);
                               setClippedCount((c) => c + 1);
                             }}
                           >
@@ -1222,11 +1267,13 @@ function SideReferenceReader(props: {
               )}
             </div>
 
-            <div className="ps-ref-foot">
-              <button type="button" className="ps-outline-btn" disabled={busy} onClick={() => void handleConvertWholeDeck()}>
-                {busy ? t("Converting…") : t("Convert Deck to Article")}
-              </button>
-            </div>
+            {canImportArticle ? (
+              <div className="ps-ref-foot">
+                <button type="button" className="ps-outline-btn" disabled={busy} onClick={() => void handleConvertWholeDeck()}>
+                  {busy ? t("Importing…") : importArticleMaterialLabel(item, t)}
+                </button>
+              </div>
+            ) : null}
           </>
         ) : item.kind === "audio" ? (
           <>

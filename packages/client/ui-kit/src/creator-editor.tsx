@@ -119,13 +119,13 @@ export function CreatorEditor({ value, onChange, people, disabled, editRoles }: 
         )}
         {!disabled && !note && !value.creditText && (
           <Button variant="ghost" onClick={() => setNote(true)}>
-            {t("Add Note")}
+            {t("Add Credit Line")}
           </Button>
         )}
       </div>
       {(note || value.creditText) && (
         <Textarea
-          label={t("Credit note")}
+          label={t("Credit line")}
           rows={2}
           disabled={disabled}
           maxLength={2000}

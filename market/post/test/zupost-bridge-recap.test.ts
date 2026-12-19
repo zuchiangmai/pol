@@ -92,11 +92,17 @@ test("ordinary articles retain ordered figures, repeated placements, metadata an
   expect(draft).not.toHaveProperty("edition");
 });
 
-test("the handoff distinguishes a source transcript from a legacy edited transcript", () => {
+test("the handoff distinguishes a source transcript from a legacy edited transcript and never labels article drafts as replay", () => {
   const source = { ...manuscript, transcriptSlides: 79 };
-  expect(mapDraftForZuPost(source)).toMatchObject({ edition: "manuscript", transcriptSlides: 79 });
+  expect(mapDraftForZuPost(source)).toMatchObject({ edition: "manuscript", transcriptSlides: 79, workKind: "recap" });
+  expect(mapDraftForZuPost(manuscript)).toMatchObject({ edition: "manuscript", workKind: "transcript" });
   expect(mapDraftForZuPost(manuscript)).not.toHaveProperty("transcriptSlides");
+  expect(mapDraftForZuPost({ ...story, transcriptSlides: 79 })).toMatchObject({ workKind: "recap" });
   expect(mapDraftForZuPost({ ...story, transcriptSlides: 79 })).not.toHaveProperty("transcriptSlides");
+  const { event: _ev, ...standaloneWithoutEvent } = story;
+  expect(mapDraftForZuPost({ ...standaloneWithoutEvent, id: "demos-standalone", transcriptSlides: 12 })).toMatchObject({
+    workKind: "article",
+  });
 });
 
 test("paired articles survive the city feed and opening an edited manuscript directly", () => {
@@ -138,6 +144,7 @@ function material(key: string, deck: boolean, author = viewerDid): MaterialItem 
     ref,
     source: "archive",
     kind: deck ? "file" : "text",
+    workKind: deck ? "replay" : "text",
     title: key,
     excerpt: "Talk summary.\n\nDetails.",
     eventRef: event,
@@ -224,7 +231,7 @@ test("legacy pairing requires exactly one deck and one article", () => {
 });
 
 test("photos remain in the archive picker when the speaker is ambiguous", () => {
-  const image: MaterialItem = { ...material("photo", false), kind: "image", cid: "image", mime: "image/jpeg" };
+  const image: MaterialItem = { ...material("photo", false), kind: "image", workKind: "photo", cid: "image", mime: "image/jpeg" };
   const a = { ...material("venue-note-1", false), cid: "cover", mime: "image/jpeg" };
   const b = material("venue-note-2", false);
   expect(archive(a, image).drafts).toMatchObject([{ assetCids: ["cover", "image"] }]);

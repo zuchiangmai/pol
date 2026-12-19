@@ -1,4 +1,4 @@
-import { archiveMaterialsUnit, checkUnit, textMark, transcriptBytes, translationBytes } from "@pol/app-kit";
+import { archiveMaterialsUnit, checkUnit, textMark, transcriptBytes, translationBytes, unwrapOutcome } from "@pol/app-kit";
 import { type FakeService, start } from "@pol/app-kit/testing";
 import { applyLanguages, appWords } from "@pol/locale/words";
 import { describe, expect, test } from "vitest";
@@ -654,7 +654,10 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
     if (!deck) throw new Error("expected deck block");
     expect(deck.may.flip).toBe(false);
     const draft = (text: string) => `# A clear title\n\nWhat the talk is about.\n\n## First point #1\n\n${text}\n`;
-    const kept = (lang = "") => w.blocks.get(deck.id)?.articles?.get(lang);
+    const kept = (lang = "") => {
+      const recapId = w.blocks.get(deck.id)?.pairedRecapId;
+      return recapId ? w.blocks.get(recapId)?.articles?.get(lang) : undefined;
+    };
 
     await expect(api.saveArticle?.(deck.id, "", "No title, no chapters.")).rejects.toThrow();
     await expect(api.saveArticle?.(deck.id, "", "# T\n\nLead.\n\n## Chapter #9\n\nBody.")).rejects.toThrow();
@@ -762,4 +765,166 @@ test("draftFlips and buildAlignPayload align English slides to Chinese speech us
   const payload = buildAlignPayload(slides, segs, { langs });
   expect(payload.segs[0]?.text).toContain("posture and spine biomechanics");
   expect(payload.segs[1]?.text).toContain("office ergonomics");
+});
+
+describe("first-class Replay, standalone Recap, and standalone Article folding and commands", () => {
+  test("splits legacy deck-bound arc/article into pure Replay + paired standalone Recap, and folds slide-less Recap and Article", async () => {
+    const { device, read } = open();
+    const evRef = `${HOST}~ev1`;
+    const takeRef = `${ALICE}~t1`;
+    const deckRef = `${ALICE}~d1`;
+    device.seed(ALICE, {
+      type: "tape/take",
+      key: "t1",
+      to: CITY,
+      at: NOW - 60_000,
+      body: {
+        event: evRef,
+        title: "The Future Is Tradable",
+        start: NOW - 86_400_000,
+        end: NOW - 85_000_000,
+        parts: [{ n: 0, file: "bafy-a1", size: 100, t0: 0, dur: 120_000, mime: "audio/webm", lv: "445566" }],
+      },
+    });
+    device.seed(ALICE, {
+      type: "arc/deck",
+      key: "d1",
+      to: CITY,
+      at: NOW - 50_000,
+      body: {
+        event: evRef,
+        title: "InfoFi Replay",
+        pages: 2,
+        files: [{ cid: "bafy-pdf1", type: "application/pdf", size: 2048, name: "infofi.pdf" }],
+        take: takeRef,
+        creator: [{ name: "Vitalik", roleName: "Speaker" }],
+      },
+    });
+    device.seed(CITY, {
+      type: "arc/article",
+      key: "d1-en",
+      to: CITY,
+      at: NOW - 40_000,
+      body: {
+        deck: deckRef,
+        lang: "en",
+        title: "InfoFi Recap",
+        file: "bafy-art-d1",
+        size: 512,
+        creator: [{ name: "Zu Agent", roleName: "Compiler" }],
+      },
+    });
+    device.seed(CITY, {
+      type: "arc/article",
+      key: "fireside-en",
+      to: CITY,
+      at: NOW - 30_000,
+      body: {
+        work: `${CITY}~fireside`,
+        event: evRef,
+        lang: "en",
+        title: "Slide-less Fireside Recap",
+        file: "bafy-art-fireside",
+        size: 512,
+        creator: [
+          { name: "Dr. Lin", roleName: "Speaker" },
+          { name: "Zu Agent", roleName: "Compiler" },
+        ],
+      },
+    });
+    device.seed(ALICE, {
+      type: "arc/article",
+      key: "essay-en",
+      to: CITY,
+      at: NOW - 20_000,
+      body: {
+        work: `${ALICE}~essay`,
+        kind: "article",
+        lang: "en",
+        title: "Civic Governance Essay",
+        file: "bafy-art-essay",
+        size: 512,
+        creator: [{ name: "Alice", roleName: "Author" }],
+      },
+    });
+
+    const w = await read();
+    const replay = w.blocks.get(idOf(deckRef));
+    const pairedRecap = w.blocks.get(idOf(`deck:${deckRef}`));
+    const slideLessRecap = w.blocks.get(idOf(`work:${CITY}~fireside`));
+    const essay = w.blocks.get(idOf(`work:${ALICE}~essay`));
+
+    expect(replay?.kind).toBe("deck");
+    expect(replay?.pairedRecapId).toBe(pairedRecap?.id);
+    expect(pairedRecap?.kind).toBe("recap");
+    expect(pairedRecap?.deckRef).toBe(deckRef);
+    expect(pairedRecap?.event).toBe(EVENT);
+    expect(pairedRecap?.creator).toEqual([
+      { name: "Vitalik", roleName: "Speaker" },
+      { name: "Zu Agent", roleName: "Editor" },
+    ]);
+
+    expect(slideLessRecap?.kind).toBe("recap");
+    expect(slideLessRecap?.event).toBe(EVENT);
+    expect(slideLessRecap?.files).toBeUndefined();
+    expect(slideLessRecap?.creator).toEqual([
+      { name: "Dr. Lin", roleName: "Speaker" },
+      { name: "Zu Agent", roleName: "Editor" },
+    ]);
+
+    expect(essay?.kind).toBe("article");
+    expect(essay?.event).toBeUndefined();
+    expect(essay?.creator).toEqual([{ name: "Alice", roleName: "Author" }]);
+  });
+
+  test("createReplay pairs existing Slides and Audio into arc/deck without creating arc/article, while keeping composeArticle alias", async () => {
+    const { device, api, read } = open();
+    const evRef = `${HOST}~ev1`;
+    const takeRef = `${ALICE}~t-pair`;
+    device.seed(ALICE, {
+      type: "tape/take",
+      key: "t-pair",
+      to: CITY,
+      at: NOW - 50_000,
+      body: {
+        event: evRef,
+        title: "Keynote Audio",
+        start: NOW - 86_400_000,
+        end: NOW - 85_000_000,
+        parts: [{ n: 0, file: "bafy-a9", size: 200, t0: 0, dur: 90_000, mime: "audio/mpeg", lv: "445566" }],
+      },
+    });
+    const slideId = await api.addItem(EVENT, {
+      kind: "file",
+      title: "Keynote Slides",
+      bytes: PDF,
+      type: "application/pdf",
+      name: "keynote.pdf",
+      pages: 4,
+    });
+    await read();
+
+    const outcome = await unwrapOutcome(
+      api.commands.createReplay.run({
+        channel: EVENT,
+        slides: slideId,
+        recording: takeRef,
+        title: "Keynote Replay",
+      }),
+    );
+    expect(outcome.created).toBe(true);
+    expect(device.records("arc/article")).toHaveLength(0);
+
+    const aliasOutcome = await unwrapOutcome(
+      api.commands.composeArticle.run({
+        channel: EVENT,
+        slides: slideId,
+        recording: takeRef,
+        title: "Keynote Replay",
+      }),
+    );
+    expect(aliasOutcome.id).toBe(outcome.id);
+    expect(aliasOutcome.created).toBe(false);
+    expect(aliasOutcome.articleCreated).toBe(false);
+  });
 });

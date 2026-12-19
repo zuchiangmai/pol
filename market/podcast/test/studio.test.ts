@@ -960,3 +960,94 @@ test("podSpacesUnit and podFormsUnit are order-invariant and studio bookRoom / c
   expect(anon.askedForIdentity).toBeGreaterThan(0);
   anon.dispose();
 });
+
+test("studio preserves workKind on picker materials, loads quotes for Replay decks, and hydrates arc/article manuscript text", async () => {
+  const hourMs = 3_600_000;
+  const dev = start(podcastApp, {
+    city: CITY,
+    me: "did:zu:ada",
+    residents: ["did:zu:ada"],
+    now: NOW,
+  });
+  const evRef = "did:zu:ada~ev-talk";
+  dev.seed("did:zu:ada", {
+    type: "ev/event",
+    key: "ev-talk",
+    to: CITY,
+    at: NOW - 4 * hourMs,
+    body: { title: "Night Talk", start: NOW - 3 * hourMs, end: NOW - 2 * hourMs, place: "Hall", about: "" },
+  });
+  const trBytes = utf8(JSON.stringify({ segs: [{ t: 2000, d: 1000, sp: "1", text: "Replay quote from transcript." }] }));
+  dev.files.set("cid-take-tr", { bytes: trBytes, type: "application/json", state: "sent" });
+  dev.seed("did:zu:ada", {
+    type: "tape/take",
+    key: "take-1",
+    to: CITY,
+    at: NOW - 3 * hourMs,
+    body: {
+      event: evRef,
+      title: "Talk Audio",
+      start: NOW - 3 * hourMs,
+      parts: [{ n: 0, file: "cid-audio-part", size: 100, t0: 0, dur: 60_000, mime: "audio/webm", lv: "456" }],
+      text: { file: "cid-take-tr", size: trBytes.length },
+      marks: [{ at: 2000, text: "Key point" }],
+    },
+  });
+  dev.seed("did:zu:ada", {
+    type: "arc/deck",
+    key: "replay-1",
+    to: CITY,
+    at: NOW - 2 * hourMs,
+    body: {
+      title: "Night Talk Slides",
+      pages: 3,
+      files: [{ cid: "cid-slides", type: "application/pdf", size: 200 }],
+      take: "did:zu:ada~take-1",
+      event: evRef,
+    },
+  });
+  const recapJson = utf8(
+    JSON.stringify({
+      lang: "en",
+      title: "Night Talk Recap",
+      lead: "Concise synthesis lead from the talk.",
+      sections: [{ slide: 0, t: 0, title: "Section One", paragraphs: [{ t: 0, text: "Detailed paragraph body." }] }],
+    }),
+  );
+  dev.files.set("cid-recap-body", { bytes: recapJson, type: "application/json", state: "sent" });
+  dev.seed("did:zu:ada", {
+    type: "arc/article",
+    key: "night-recap:en",
+    to: CITY,
+    at: NOW - hourMs,
+    body: {
+      kind: "recap",
+      work: "night-recap",
+      title: "Night Talk Recap",
+      event: evRef,
+      lang: "en",
+      file: "cid-recap-body",
+      size: recapJson.length,
+    },
+  });
+
+  const m = dev.model<PodcastModel>("podcast");
+  await dev.settle();
+  m.sources.studio.getSnapshot();
+  for (let i = 0; i < 6; i++) await dev.settle();
+
+  const mats = m.sources.studio.getSnapshot().archiveMaterials ?? [];
+  const replay = mats.find((x) => x.workKind === "replay");
+  const recap = mats.find((x) => x.workKind === "recap");
+  expect(replay).toMatchObject({ kind: "file", workKind: "replay", tapeKey: "take-1" });
+  expect(recap).toMatchObject({
+    kind: "text",
+    workKind: "recap",
+    excerpt: "Concise synthesis lead from the talk.",
+  });
+  expect(recap?.fullText).toContain("Detailed paragraph body.");
+
+  const quotesOut = await unwrapOutcome(m.commands.loadTapeQuotes.run({ itemId: replay?.id ?? "" }));
+  expect(quotesOut.quotes.some((q) => q.text.includes("Replay quote from transcript."))).toBe(true);
+  dev.dispose();
+});

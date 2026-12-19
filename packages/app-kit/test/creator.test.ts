@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { CreatorCredits, CreatorList, creatorMatches, resolvedCreators } from "../src/kinds/creator.ts";
+import {
+  CreatorCredits,
+  CreatorList,
+  classifyCreatorRole,
+  creatorMatches,
+  normalizeCreatorRoleLabel,
+  normalizeLegacyCompilerRole,
+  resolvedCreators,
+} from "../src/kinds/creator.ts";
 
 describe("creator attribution", () => {
   const did = "did:web:credit.example";
@@ -53,5 +61,32 @@ describe("creator attribution", () => {
     expect(creatorMatches([{ did }], seat, city)).toBe(true);
     expect(creatorMatches([{ did: seat }], did, {})).toBe(false);
     expect(creatorMatches([{ name: did }], did, city)).toBe(false);
+  });
+  it("normalizes Speaker, Editor, and Author roles including legacy compiler labels while preserving custom roles", () => {
+    expect(classifyCreatorRole(undefined)).toBe("author");
+    expect(classifyCreatorRole(undefined, "speaker")).toBe("speaker");
+    expect(classifyCreatorRole("Speaker")).toBe("speaker");
+    expect(classifyCreatorRole("主讲人")).toBe("speaker");
+    expect(classifyCreatorRole("Compiler")).toBe("editor");
+    expect(classifyCreatorRole("compiled by")).toBe("editor");
+    expect(classifyCreatorRole("Editor")).toBe("editor");
+    expect(classifyCreatorRole("整理")).toBe("editor");
+    expect(classifyCreatorRole("Author")).toBe("author");
+    expect(classifyCreatorRole("撰文")).toBe("author");
+    expect(classifyCreatorRole("Photographer")).toBe("other");
+
+    expect(normalizeCreatorRoleLabel("compiler")).toBe("Editor");
+    expect(normalizeCreatorRoleLabel("Compiled by")).toBe("Editor");
+    expect(normalizeCreatorRoleLabel("整理")).toBe("Editor");
+    expect(normalizeCreatorRoleLabel("主讲")).toBe("Speaker");
+    expect(normalizeCreatorRoleLabel("Writer")).toBe("Author");
+    expect(normalizeCreatorRoleLabel("Photographer")).toBe("Photographer");
+    expect(normalizeCreatorRoleLabel(undefined, "editor")).toBe("Editor");
+    expect(normalizeCreatorRoleLabel(undefined)).toBeUndefined();
+
+    expect(normalizeLegacyCompilerRole("Compiler")).toBe("Editor");
+    expect(normalizeLegacyCompilerRole("compiled by")).toBe("Editor");
+    expect(normalizeLegacyCompilerRole("整理")).toBe("整理");
+    expect(normalizeLegacyCompilerRole("Photographer")).toBe("Photographer");
   });
 });

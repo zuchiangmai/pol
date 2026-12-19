@@ -848,3 +848,78 @@ test("returning from a creator personal page to /garden unmounts subscribed port
     await serviceHost.fiber.dispose();
   }
 });
+
+test("Credits distinguishes Recap vs Article and renders Speaker, Editor and Author roles without Write-up", async () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const reactRoot = createRoot(host);
+  const owner = "did:web:alice.example";
+  const credits = vi.fn(async () => ({
+    owner,
+    handle: "alice",
+    items: [
+      {
+        id: "zu://did:web:alice.example/arc/article/essay",
+        name: "Civic Epistemology",
+        type: "CreativeWork" as const,
+        kind: "article" as const,
+        workKind: "article" as const,
+        role: "creator" as const,
+        at: 300,
+        href: "/archive/item/essay?article=en",
+        lang: "en",
+        creator: [{ did: owner, name: "Alice", roleName: "Author" }],
+      },
+      {
+        id: "zu://did:web:desk.example/arc/article/talk-recap",
+        name: "Sleep Roundtable Recap",
+        type: "CreativeWork" as const,
+        kind: "article" as const,
+        workKind: "recap" as const,
+        role: "creator" as const,
+        at: 200,
+        href: "/archive/item/talk-recap?article=zh-Hans",
+        lang: "zh-Hans",
+        creator: [
+          { did: owner, name: "Alice", roleName: "Speaker" },
+          { did: "did:web:bob.example", name: "Bob", roleName: "Editor" },
+        ],
+      },
+      {
+        id: "zu://did:web:desk.example/arc/article/edited-by-alice",
+        name: "Protocol Panel Notes",
+        type: "CreativeWork" as const,
+        kind: "article" as const,
+        workKind: "recap" as const,
+        role: "creator" as const,
+        at: 100,
+        href: "/archive/item/panel?article=en",
+        lang: "en",
+        creator: [{ did: owner, name: "Alice", roleName: "Compiler" }],
+      },
+    ],
+    nextCursor: null,
+  }));
+  const open = vi.fn(async (): Promise<Opened> => ({ owner, site: null }));
+  await act(async () =>
+    reactRoot.render(
+      <ReadPage
+        sub="alice"
+        open={open}
+        credits={credits}
+        useCreditRevision={(select) => select(0)}
+        useFile={() => undefined}
+        t={(s) => s}
+      />,
+    ),
+  );
+  const rows = [...host.querySelectorAll('[aria-label="Works"] li a span')].map((el) => el.textContent);
+  expect(rows).toEqual([
+    "Civic Epistemology · Article · Author · en",
+    "Sleep Roundtable Recap · Recap · Speaker · zh-Hans",
+    "Protocol Panel Notes · Recap · Editor · en",
+  ]);
+  expect(host.textContent).not.toContain("Write-up");
+  expect(host.textContent).not.toContain("Compiler");
+  act(() => reactRoot.unmount());
+});
