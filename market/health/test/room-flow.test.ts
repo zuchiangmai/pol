@@ -18,6 +18,7 @@ interface Step {
 }
 const FLOW = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "room", "flow.json"), "utf8")) as { steps: Step[] };
 const STAY1 = "stay1_________________";
+const STAY2 = "stay2_________________";
 const STAY3 = "stay3_________________";
 
 function world(who: string) {
@@ -62,6 +63,12 @@ function world(who: string) {
   return { db, h, room: createRoomSelf(deps), steps, sent };
 }
 
+const readings = (db: ReturnType<typeof world>["db"]) =>
+  db.all<{ ext: string; code: string; t: number; value: number | null }>(
+    `SELECT s.external_id AS ext, m.code, o.start_ms AS t, o.value FROM observation o
+       JOIN source s ON s.id = o.source_id JOIN metric m ON m.id = o.metric_id ORDER BY o.start_ms, m.code DESC`,
+  );
+
 describe("room flow against the backend's vectors", () => {
   it("plays alice's stay from check-in to leaving and stores what she is owed", async () => {
     const { db, room, steps } = world("alice");
@@ -75,17 +82,29 @@ describe("room flow against the backend's vectors", () => {
     expect(await room.checkIn("e1-east", east.place)).toMatchObject({ ok: true, again: true });
     expect(await room.refresh()).toEqual({ ok: true, current: STAY1 });
 
+    expect(await room.pull(STAY1)).toEqual({ ok: true, written: 2, finished: false, more: false });
+    const kept = [
+      { ext: "e1-east", code: "x:room_temperature", t: 1796688120000, value: 24 },
+      { ext: "e1-east/right", code: "x:bed_temperature", t: 1796688120000, value: 30 },
+    ];
+    expect(readings(db)).toEqual(kept);
     expect(await room.pull(STAY1)).toEqual({ ok: true, written: 0, finished: false, more: false });
     expect(await room.pull(STAY1)).toEqual({ ok: true, written: 0, finished: false, more: false });
-    expect(await room.pull(STAY1)).toEqual({ ok: true, written: 0, finished: false, more: false });
-    expect(db.all("SELECT 1 FROM observation")).toEqual([]);
+    expect(readings(db)).toEqual(kept);
 
-    expect(await room.checkIn("e2-west", west.place)).toMatchObject({ ok: true, stay: { stay: STAY3 } });
-    expect(await room.refresh()).toEqual({ ok: true, current: STAY3 });
-    const moved = (await room.stays()).find((s) => s.stay === STAY1);
-    expect(moved).toMatchObject({ reason: "moved", to: 1796688600000, finished: false });
+    expect(await room.checkIn("e2-west", west.place)).toMatchObject({ ok: true, stay: { stay: STAY2 } });
+    expect(await room.checkIn("e1-east", east.place)).toEqual({ ok: false, code: "busy", status: 409 });
+    expect(await room.refresh()).toEqual({ ok: true, current: STAY2 });
+    const stays = await room.stays();
+    expect(stays.find((s) => s.stay === STAY1)).toMatchObject({ reason: "moved", to: 1796688600000, finished: false });
+    expect(stays.find((s) => s.stay === STAY2)).toMatchObject({ reason: null, to: null });
 
     expect(await room.pull(STAY1)).toEqual({ ok: true, written: 0, finished: false, more: false });
+    expect(readings(db)).toEqual([
+      ...kept,
+      { ext: "e1-east", code: "x:room_temperature", t: 1796688600000, value: null },
+      { ext: "e1-east/right", code: "x:bed_temperature", t: 1796688600000, value: null },
+    ]);
     expect((await room.stays()).find((s) => s.stay === STAY1)).toMatchObject({
       finished: false,
       settle: 1796688720000,
@@ -93,14 +112,27 @@ describe("room flow against the backend's vectors", () => {
       gap: null,
     });
 
-    expect(await room.leave(STAY3)).toEqual({ ok: true });
-    expect(await room.leave(STAY3)).toEqual({ ok: true });
+    expect(await room.leave(STAY2)).toEqual({ ok: true });
+    expect(await room.leave(STAY2)).toEqual({ ok: true });
     expect(await room.refresh()).toEqual({ ok: true, current: null });
-    expect((await room.stays()).find((s) => s.stay === STAY3)).toMatchObject({ reason: "left", to: 1796689200000 });
+    expect((await room.stays()).find((s) => s.stay === STAY2)).toMatchObject({ reason: "left", to: 1796689200000 });
 
     expect(steps.map((s) => s.name)).toHaveLength(2);
     steps.shift();
     expect(await room.checkIn("no-such-room")).toEqual({ ok: false, code: "gone", status: 410 });
+  });
+
+  it("plays bob's side: turned away while alice stays, let in once she has moved, and still in after thirty days", async () => {
+    const { room, steps } = world("bob");
+    const east = await room.place("e1-east");
+    if (!east.ok) throw new Error("no room");
+    expect(await room.checkIn("e1-east", east.place)).toEqual({ ok: false, code: "busy", status: 409 });
+    expect(await room.stays()).toEqual([]);
+    expect(await room.checkIn("e1-east", east.place)).toMatchObject({ ok: true, stay: { stay: STAY3 } });
+    steps.splice(0, 1);
+    expect(await room.refresh()).toEqual({ ok: true, current: STAY3 });
+    expect((await room.stays())[0]).toMatchObject({ stay: STAY3, to: null });
+    expect(steps).toEqual([]);
   });
 
   it("learns a stay from another device, fetching the room's time zone", async () => {
