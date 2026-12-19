@@ -1,8 +1,12 @@
+import { createHash } from "node:crypto";
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import {
   alignmentOffset,
   archiveDecksFromHeld,
   archiveFilesFromHeld,
   archiveFromHeld,
+  archivePublicAccess,
   calendarFromHeld,
   DeckArticles,
   DeckFlips,
@@ -13,6 +17,7 @@ import {
   type Infer,
   type Item,
   Marks,
+  Materials,
   parseHeld,
   presentationFile,
   presentationLink,
@@ -29,17 +34,77 @@ import {
   resolveRecordSlug,
   s,
   type Take,
+  Takes,
   type TranscriptGap,
   v02FromHeld,
 } from "@pol/app-kit";
+import type { CityView } from "@pol/contract/city";
+import type { HeldRecord } from "@pol/contract/records";
 import type { Storage } from "@pol/host";
 import type { Who } from "@pol/svc-kit";
+import { Cid, DRISL, toHex } from "@pol/zu";
 import { createStorageCityReader, loadFoldedCityView } from "./city-reader.ts";
-import { sha256Hex } from "./manuscript-compose.ts";
-import { buildTranscriptPromptLines, hasStoredBlob, publicRecordings, readStoredBlob } from "./manuscript-writer.ts";
 import { checkRecapSpeech } from "./recap-quality.ts";
-import { slideSample } from "./recap-transcript.ts";
+import { buildTranscriptPromptLines, slideSample } from "./recap-transcript.ts";
 import { detectMediaMime } from "./tools.ts";
+
+function sha256Hex(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+function blobLocation(storage: Storage, cid: Cid) {
+  return join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
+}
+
+export function hasStoredBlob(storage: Storage, raw: string, expected?: number) {
+  try {
+    const cid = Cid.parse(raw);
+    if (cid.codec === DRISL) return !!readStoredBlob(storage, raw);
+    const file = statSync(blobLocation(storage, cid));
+    return file.isFile() && file.size > 0 && (expected === undefined || file.size === expected);
+  } catch {
+    return false;
+  }
+}
+
+export function readStoredBlob(storage: Storage, rawCid: string | undefined): Uint8Array | undefined {
+  if (!rawCid) return undefined;
+  let parsedCid: Cid;
+  try {
+    parsedCid = Cid.parse(rawCid.trim());
+  } catch {
+    return undefined;
+  }
+  if (parsedCid.codec === DRISL) {
+    const bytes = storage.block(parsedCid);
+    return bytes && parsedCid.matches(bytes) ? bytes : undefined;
+  }
+  try {
+    const blobFile = blobLocation(storage, parsedCid);
+    const bytes = readFileSync(blobFile);
+    return parsedCid.matches(bytes) ? bytes : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function publicRecordings(held: readonly HeldRecord[], view: CityView, v02: ReturnType<typeof v02FromHeld>) {
+  const publicItems = new Set(archiveFromHeld(held, view, v02).map((item) => item.cid));
+  const accepts = archivePublicAccess(held, view, calendarFromHeld(held, view, v02), (key) => resolveCityRef(view, v02.here(key)));
+  const restrictedTakes = new Set(
+    parseHeld(held, Materials, view.did)
+      .filter((item) => item.key.startsWith("tape-") && !publicItems.has(item.cid))
+      .map((item) => `${item.by}~${item.key.slice(5)}`),
+  );
+  return v02.with(Takes, parseHeld(held, Takes, view.did)).filter((take) => {
+    const ref = `${take.by}~${take.key}`;
+    return (
+      !take.archived &&
+      !restrictedTakes.has(ref) &&
+      accepts(resolveCityDid(view, take.by), [ref, `${take.by}~tape-${take.key}`], take.body.event, Takes.type)
+    );
+  });
+}
 
 type FileEntry = FileMaterial["file"];
 type Slides = Pick<DeckMaterial, "files" | "title" | "event" | "take" | "sharer" | "from"> & { readonly pages?: number };

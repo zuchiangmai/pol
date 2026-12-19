@@ -17,9 +17,7 @@ import { EXECUTION_LEASE_MS } from "rakazo-computer";
 import { appendMemoryFact, endDate, latestEndedDate, splitEndedEntries, stampMemoryEntry, wallClock } from "rakazo-memory";
 import { type BotSkill, readBotSkill, skillCard } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
-import { AgentHandoffs } from "./handoffs.ts";
-import { ManuscriptStore } from "./manuscript-store.ts";
-import { MemoryRevisionStore, TurnEnvelopeStore, TurnTaintTracker } from "./memory-revisions.ts";
+import { MemoryRevisionStore, TurnEnvelopeStore } from "./memory-revisions.ts";
 import {
   allocateSkillSlug,
   deterministicMemoryId,
@@ -317,7 +315,6 @@ export interface AgentMemoryRow extends MemorySource {
   readonly topic: string;
   readonly text: string;
   readonly endsOn?: string;
-  readonly tainted: boolean;
   readonly updatedAt: number;
 }
 
@@ -332,7 +329,6 @@ export interface SaveMemoryInput extends MemorySource {
   readonly text: string;
   readonly until?: string;
   readonly endsOn?: string;
-  readonly tainted?: boolean;
   readonly now: number;
 }
 
@@ -566,7 +562,6 @@ const SCHEMA = `
     confirmed_in text,
     origin     text,
     kind       text,
-    tainted    integer not null default 0,
     updated_at integer not null,
     primary key (city, owner_did, bot_id, id)
   ) strict;
@@ -592,7 +587,6 @@ const SCHEMA = `
     confirmed_in text,
     origin       text,
     kind         text,
-    tainted      integer not null default 0,
     updated_at   integer not null,
     primary key (city, owner_did, id)
   ) strict;
@@ -1085,7 +1079,6 @@ function rowToMemory(row: Record<string, unknown>): AgentMemoryRow {
     topic: String(row.topic),
     text,
     ...(endsOn ? { endsOn } : {}),
-    tainted: false,
     updatedAt: Number(row.updated_at),
   };
 }
@@ -1246,7 +1239,7 @@ function rowToRoutine(row: Record<string, unknown>): AgentRoutineRow {
 
 const restartableTools = new Set(["read", "ls", "list_services", "search_records", "get_record", "update_plan"]);
 
-function canRestartTurn(events: readonly AgentEventRow[], assigned: boolean): boolean {
+function canRestartTurn(events: readonly AgentEventRow[]): boolean {
   const unsettled = new Map<string, string>();
   const signals = new Map<string, string>();
   let requested = false;
@@ -1262,11 +1255,11 @@ function canRestartTurn(events: readonly AgentEventRow[], assigned: boolean): bo
     const id = signals.get(callId) ?? callId;
     if (event.kind === "tool_result") {
       if (unsettled.get(id) === tool) unsettled.delete(id);
-    } else if (event.kind !== "tool_call" || !(restartableTools.has(tool) || (assigned && tool === "handoff_to_bot"))) {
+    } else if (event.kind !== "tool_call" || !restartableTools.has(tool)) {
       unsettled.set(id, tool);
     }
   }
-  return (requested || assigned) && !unsettled.size;
+  return requested && !unsettled.size;
 }
 
 export function agentDbPath(root: string): string {
@@ -1275,7 +1268,6 @@ export function agentDbPath(root: string): string {
 
 export class AgentStore {
   readonly root: string | undefined;
-  readonly manuscripts: ManuscriptStore;
   readonly rosters: RosterStore;
   readonly studies: StudyStore;
   readonly observations: ObservationStore;
@@ -1283,7 +1275,6 @@ export class AgentStore {
   readonly scratchpad: ScratchpadStore;
   readonly memoryRevisions: MemoryRevisionStore;
   readonly turnEnvelopes: TurnEnvelopeStore;
-  readonly turnTaints: TurnTaintTracker;
   private readonly db: DatabaseSync;
   private readonly getByClientStmt: StatementSync;
   private readonly getClientReqStmt: StatementSync;
@@ -1297,7 +1288,6 @@ export class AgentStore {
   private readonly maxSeqStmt: StatementSync;
   private readonly insertEventStmt: StatementSync;
   private readonly eventsAfterStmt: StatementSync;
-  readonly handoffs: AgentHandoffs;
   private readonly saveCkptStateStmt: StatementSync;
   private readonly getCkptStateStmt: StatementSync;
 
@@ -1319,7 +1309,6 @@ export class AgentStore {
       this.db.exec("alter table agent_checkpoint_states rename column snapshot_json to snapshot_v2_json");
       return true;
     });
-    this.manuscripts = new ManuscriptStore(this.db);
     const memoryColumns = this.db.prepare("pragma table_info(agent_memories)").all();
     for (const name of ["skill_json", "origin", "kind", "confirmed_in", "ends_on"]) {
       if (!memoryColumns.some((column) => column.name === name)) {
@@ -1388,7 +1377,6 @@ export class AgentStore {
     this.eventsAfterStmt = this.db.prepare(
       "select seq, kind, payload_json, at from agent_events where job_id = ? and seq > ? order by seq asc",
     );
-    this.handoffs = new AgentHandoffs(this.db, this);
     this.rosters = new RosterStore(this.db, this);
     this.studies = new StudyStore(this.db, this);
     this.observations = new ObservationStore(this.db, this);
@@ -1397,8 +1385,6 @@ export class AgentStore {
     this.memoryRevisions = new MemoryRevisionStore(this.db);
     this.turnEnvelopes = new TurnEnvelopeStore(this.db);
     this.turnEnvelopes.attachJobCleanupTrigger();
-    this.turnTaints = new TurnTaintTracker(this.db);
-    this.turnTaints.attachJobCleanupTrigger();
     this.saveCkptStateStmt = this.db.prepare(
       this.workspaceReferences
         ? "insert or replace into agent_checkpoint_states (job_id, seq, snapshot_v2_json) values (?, ?, ?)"
@@ -1621,13 +1607,6 @@ export class AgentStore {
       const seq = Number((this.maxSeqStmt.get(jobId) as { m?: number } | undefined)?.m ?? 0) + 1;
       const data = JSON.stringify(payload);
       this.insertEventStmt.run(jobId, seq, kind, data, at);
-      if (kind === "done") {
-        const result = asObject(payload);
-        if (result?.verified === true) {
-          const summary = typeof result.text === "string" ? result.text : (this.getJob(jobId)?.text ?? "");
-          this.handoffs.report(jobId, "done", at, summary);
-        }
-      }
       return { seq, kind, data, at };
     });
   }
@@ -1855,7 +1834,6 @@ export class AgentStore {
     args.push(id);
     this.transaction(() => {
       this.db.prepare(`update agent_jobs set ${sets.join(", ")} where id = ?`).run(...args);
-      if (patch.state && patch.state !== "done") this.handoffs.report(id, patch.state, patch.updatedAt);
     });
   }
 
@@ -1912,7 +1890,7 @@ export class AgentStore {
           this.updateJob(job.id, { state: "done", updatedAt: at });
           continue;
         }
-        if (canRestartTurn(turn, this.handoffs.assignments(job).length > 0)) {
+        if (canRestartTurn(turn)) {
           this.updateJob(job.id, {
             state: "queued",
             queuedRoutine: job.queuedRoutine || turn.some((e) => e.kind === "routine"),
@@ -2088,7 +2066,7 @@ export class AgentStore {
           updated_at = excluded.updated_at
       `);
       const updateSkillMemStmt = this.db.prepare(
-        "update agent_memories set skill_json = ?, tainted = 0 where city = ? and owner_did = ? and bot_id = ? and id = ?",
+        "update agent_memories set skill_json = ? where city = ? and owner_did = ? and bot_id = ? and id = ?",
       );
 
       const factRows: AgentMemoryRow[] = [];
@@ -2192,12 +2170,12 @@ export class AgentStore {
     const insertFactStmt =
       spec.scope === "bot"
         ? this.db.prepare(`
-            insert into agent_memories (city, owner_did, bot_id, id, topic, text, ends_on, skill_json, tainted, updated_at, origin, kind, confirmed_in)
-            values (?, ?, ?, ?, ?, ?, ?, null, 0, ?, ?, ?, ?)
+            insert into agent_memories (city, owner_did, bot_id, id, topic, text, ends_on, skill_json, updated_at, origin, kind, confirmed_in)
+            values (?, ?, ?, ?, ?, ?, ?, null, ?, ?, ?, ?)
           `)
         : this.db.prepare(`
-            insert into agent_shared_memories (city, owner_did, id, topic, text, ends_on, tainted, updated_at, origin, kind, confirmed_in)
-            values (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+            insert into agent_shared_memories (city, owner_did, id, topic, text, ends_on, updated_at, origin, kind, confirmed_in)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `);
     for (const entry of entries) {
       insertFactStmt.run(
@@ -2363,15 +2341,14 @@ export class AgentStore {
           updated_at = excluded.updated_at
       `);
       const upsertMemStmt = this.db.prepare(`
-        insert into agent_memories (city, owner_did, bot_id, id, topic, text, skill_json, tainted, updated_at)
-        values (?, ?, ?, ?, ?, ?, ?, 0, ?)
+        insert into agent_memories (city, owner_did, bot_id, id, topic, text, skill_json, updated_at)
+        values (?, ?, ?, ?, ?, ?, ?, ?)
         on conflict(city, owner_did, bot_id, id) do update set
           topic = excluded.topic,
           text = excluded.text,
           skill_json = excluded.skill_json,
           origin = null,
           kind = null,
-          tainted = 0,
           updated_at = excluded.updated_at
       `);
 
@@ -2549,15 +2526,14 @@ export class AgentStore {
 
         this.db
           .prepare(`
-            insert into agent_memories (city, owner_did, bot_id, id, topic, text, skill_json, tainted, updated_at)
-            values (?, ?, ?, ?, ?, ?, ?, 0, ?)
+            insert into agent_memories (city, owner_did, bot_id, id, topic, text, skill_json, updated_at)
+            values (?, ?, ?, ?, ?, ?, ?, ?)
             on conflict(city, owner_did, bot_id, id) do update set
               topic = excluded.topic,
               text = excluded.text,
               skill_json = excluded.skill_json,
               origin = null,
               kind = null,
-              tainted = 0,
               updated_at = excluded.updated_at
           `)
           .run(input.city, input.owner, cleanBot, targetId, card.topic, card.text, JSON.stringify({ ...input.skill, slug }), now);
@@ -2600,7 +2576,6 @@ export class AgentStore {
           topic: cleanTopic,
           text: cleanText,
           ...(endsOn ? { endsOn } : {}),
-          tainted: false,
           updatedAt: now,
         };
       } else if (explicitId) {
@@ -2613,7 +2588,6 @@ export class AgentStore {
           topic: cleanTopic,
           text: cleanText,
           ...(endsOn ? { endsOn } : {}),
-          tainted: false,
           updatedAt: now,
         });
       } else {
@@ -2648,7 +2622,6 @@ export class AgentStore {
               topic: cleanTopic,
               text: cleanText,
               ...(endsOn ? { endsOn } : {}),
-              tainted: false,
               updatedAt: now,
             };
           } else {
@@ -2664,7 +2637,6 @@ export class AgentStore {
               topic: cleanTopic,
               text: cleanText,
               ...(endsOn ? { endsOn } : {}),
-              tainted: false,
               updatedAt: now,
             });
           }

@@ -1,5 +1,4 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PolLoader } from "@pol/boot";
@@ -58,7 +57,6 @@ async function putTestRecord(
 
 interface HarnessOptions {
   readonly checkpoints?: MemoryCheckpointStore;
-  readonly preview?: boolean;
   readonly hub?: CityServiceHub;
   readonly now?: () => number;
   readonly sandbox?: (vm: PiVm) => SandboxBackend | undefined;
@@ -79,7 +77,7 @@ function makeHarness(
   const cfg = Config({});
   const quota = memoryQuota(() => 10_000);
   const { meter } = quota.register(agentMeter(cfg));
-  const keys = new KeyState(opts.preview ? undefined : "sk-test");
+  const keys = new KeyState("sk-test");
   const completer: AgentCompleter = {
     provider: "Mock",
     model: "mock-model",
@@ -101,7 +99,6 @@ function makeHarness(
     completer,
     ...(opts.hub ? { hub: opts.hub } : {}),
     ...(opts.checkpoints ? { checkpoints: opts.checkpoints } : {}),
-    ...(opts.preview ? { getCitySite: () => "https://polis.exe.xyz" } : {}),
     meter,
     getSandbox: () => sandbox,
     getPublicGateUrl: opts.gateUrl ?? vm.getPublicGateUrl,
@@ -436,11 +433,12 @@ test("a writing bot can finish a large task and reuse an exhausted home job with
     const again = await h.provider.call("start", { ...bot, ask: "Revise the draft", slot: "main", think: true }, ctx);
     expect(again.job).toBe(job);
     await h.runner.drain();
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({
+    const afterRevise = await h.provider.call("get", { job }, ctx);
+    expect(afterRevise.tainted).toBeUndefined();
+    expect(afterRevise).toMatchObject({
       state: "done",
       owner: ALICE,
       profile: "writing",
-      tainted: false,
       steps: 6,
       tokens: 496_710,
     });
@@ -1109,7 +1107,7 @@ test("state call reflects CityServiceHub AI provider credentials when legacy age
   }
 });
 
-test("apply upgrades preview chats without a computer, honors bot selection and preserves explicit egress", async () => {
+test("apply runs chat turns on demand without a computer, honors bot selection and preserves explicit egress", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-apply-egress-"));
   const storage = new Storage(dir);
   const vm = createPiVm(join(dir, "vms"));
@@ -1124,7 +1122,7 @@ test("apply upgrades preview chats without a computer, honors bot selection and 
         model: "deepseek-flash",
         usage: { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12 },
         choices:
-          String(init?.body).includes("chat only") || String(init?.body).includes('"role":"tool"')
+          String(init?.body).includes('"content":"chat only') || String(init?.body).includes('"role":"tool"')
             ? [{ finish_reason: "stop", message: { content: "ok" } }]
             : [{ finish_reason: "tool_calls", message: { content: "", tool_calls: [listWorkspace] } }],
       });
@@ -1148,7 +1146,7 @@ test("apply upgrades preview chats without a computer, honors bot selection and 
       return CITY;
     }
     site() {
-      return "https://polis.exe.xyz";
+      return "https://city.example";
     }
     state() {
       return {
@@ -1262,77 +1260,6 @@ test("apply upgrades preview chats without a computer, honors bot selection and 
     await root.fiber.dispose();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("an unconfigured city can run only the selected coordinator's offline Garden Bot on the preview socket", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pc-"));
-  const scope = join(dir, ".pol-garden-preview");
-  mkdirSync(scope, { mode: 0o700 });
-  writeFileSync(join(scope, "scope.json"), JSON.stringify({ owner: ALICE, bots: ["self-new"], expires: Date.now() + 60_000 }));
-  const seen: string[] = [];
-  const server = createServer(async (req, res) => {
-    let text = "";
-    for await (const chunk of req) text += chunk;
-    const { bot, slot } = JSON.parse(text);
-    seen.push(bot + "/" + slot);
-    res.end(JSON.stringify({ model: "gpt-6.3-astra", text: "Hi.", tokens: 8, cut: false }));
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(join(scope, "model.sock"), resolve);
-  });
-  vi.stubEnv("HOME", dir);
-  const hub = new CityServiceHub({ root: dir, city: CITY, env: {} });
-  const h = makeHarness(
-    dir,
-    () => {
-      throw Error("Unexpected fallback");
-    },
-    { hub, preview: true },
-  );
-  const ctx = { asker: ALICE, to: CITY };
-  try {
-    expect((await h.provider.call("state", {}, ctx)).provider).toBe("Codex");
-    expect((await h.provider.call("state", {}, { ...ctx, asker: BOB })).key).toBe("missing");
-    const fields = {
-      bot: "self-new",
-      owner: ALICE,
-      role: "general",
-      continueBot: true,
-      uses: ["records", "blobs", "vision", "art"],
-      plugins: ["garden"],
-    };
-    const limit = h.meter.perPerson();
-    h.meter.add(ALICE, limit);
-    const job = String((await h.provider.call("start", { ...fields, ask: "A personal site" }, ctx)).job);
-    await h.runner.drain();
-    expect(seen).toEqual(["self-new/assistant"]);
-    expect(h.store.getJob(String(job))?.model).toBe("codex-preview/gpt-6.3-astra");
-    await h.provider.call("say", { job, text: "Change its name" }, ctx);
-    await h.runner.drain();
-    expect(seen).toHaveLength(2);
-    expect(h.store.getJob(job)?.tokensUsed).toBe(16);
-    expect(h.meter.used(ALICE)).toBe(limit);
-    await expect(h.provider.call("start", { ...fields, bot: "self-other", ask: "Elsewhere" }, ctx)).rejects.toThrow();
-    await expect(h.provider.call("start", { ...fields, uses: ["blobs", "web"], ask: "Online" }, ctx)).rejects.toThrow();
-    await expect(h.provider.call("start", { ...fields, continueBot: false, ask: "Separate project" }, ctx)).rejects.toThrow();
-    h.meter.giveBack(ALICE, limit);
-    await h.provider.call("start", { ...fields, bot: "self-other", ask: "Elsewhere" }, ctx);
-    await h.runner.drain();
-    expect(seen).toHaveLength(2);
-    cityKeys(dir, CITY).write("ai", "sk-fixture");
-    hub.reloadKeys();
-    const cityCall = vi.spyOn(hub, "chat").mockRejectedValue(new Error("Unexpected paid call"));
-    writeFileSync(join(scope, "scope.json"), "{}");
-    await h.provider.call("say", { job, text: "Another edit" }, ctx);
-    await h.runner.drain();
-    expect(cityCall).not.toHaveBeenCalled();
-    expect(h.store.getJob(String(job))?.state).toBe("failed");
-  } finally {
-    vi.unstubAllEnvs();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    h.cleanup();
   }
 });
 

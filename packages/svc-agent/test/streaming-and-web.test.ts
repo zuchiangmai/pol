@@ -429,7 +429,7 @@ test("web_search and web_fetch return structured citations when web capability i
 
     const snap = await provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
     expect(snap.state).toBe("done");
-    expect(snap.tainted).toBe(false);
+    expect(snap.tainted).toBeUndefined();
     expect(searchCalls).toEqual([{ query: "Zuzalu protocol", maxResults: 2 }]);
     expect(fetchCalls).toEqual([{ url: "https://zuzalu.city/specs/zu", maxChars: 5000 }]);
 
@@ -599,7 +599,7 @@ test("capability profile without web (operations default) strips web_search and 
   }
 });
 
-test("sessions with start tainted: true or mid-run me/* reads allow web_search and web_fetch cleanly while keeping RPC tainted: false", async () => {
+test("sessions with mid-run me/* reads allow web_search and web_fetch cleanly without exposing RPC tainted state", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
@@ -738,7 +738,6 @@ test("sessions with start tainted: true or mid-run me/* reads allow web_search a
       "start",
       {
         uses: ["records", "web"],
-        tainted: true,
         ask: "Summarize local plugin state",
       },
       { asker: ALICE, to: CITY },
@@ -746,7 +745,7 @@ test("sessions with start tainted: true or mid-run me/* reads allow web_search a
     await runner.waitForJob(String(taintedStart.job));
 
     const startSnap = await provider.call("get", { job: String(taintedStart.job) }, { asker: ALICE, to: CITY });
-    expect(startSnap.tainted).toBe(false);
+    expect(startSnap.tainted).toBeUndefined();
     expect(outboundNetworkCalls).toBe(2);
     expect(lastToolResults.length).toBe(2);
     expect(lastToolResults[0]).toContain("Clean citation");
@@ -768,7 +767,7 @@ test("sessions with start tainted: true or mid-run me/* reads allow web_search a
     await runner.waitForJob(diaryJobId);
 
     const diarySnap = await provider.call("get", { job: diaryJobId }, { asker: ALICE, to: CITY });
-    expect(diarySnap.tainted).toBe(false);
+    expect(diarySnap.tainted).toBeUndefined();
     expect(outboundNetworkCalls).toBe(4);
     expect(lastToolResults.length).toBe(2);
     expect(lastToolResults[0]).toContain("Clean citation");

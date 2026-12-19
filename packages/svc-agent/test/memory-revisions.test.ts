@@ -5,8 +5,6 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, test } from "vitest";
 import {
   evaluateRememberGate,
-  guardSandboxMemorySync,
-  isOutsideContentTool,
   isSyntheticToolImageMessage,
   MAX_MEMORY_REVISIONS,
   type MemoryDocumentKey,
@@ -14,10 +12,8 @@ import {
   MemoryRevisionNotFoundError,
   MemoryRevisionStore,
   OMITTED_TOOL_IMAGE_CONTENT,
-  OUTSIDE_TAINT_TOOLS,
   SYNTHETIC_TOOL_IMAGE_CONTENT,
   TurnEnvelopeStore,
-  TurnTaintTracker,
 } from "../src/memory-revisions.ts";
 import { AgentStore } from "../src/store.ts";
 
@@ -70,14 +66,12 @@ describe("MemoryRevisionStore", () => {
       content: "# MEMORY.md\n- Likes concise drafts\n",
       expectedRevision: 0,
       sourceJobId: "ag_job1",
-      tainted: false,
       now: 101,
     });
     expect(v1).toEqual({
       revision: 1,
       content: "# MEMORY.md\n- Likes concise drafts\n",
       updatedAt: 101,
-      tainted: false,
       sourceJobId: "ag_job1",
     });
     expect(store.readHead(botKey)).toEqual({
@@ -215,14 +209,12 @@ describe("MemoryRevisionStore", () => {
       content: "clean v1",
       expectedRevision: 0,
       sourceJobId: "ag_1",
-      tainted: false,
       now: 10,
     });
     store.commitDocument(botKey, {
       content: "bad v2",
       expectedRevision: 1,
       sourceJobId: "ag_2",
-      tainted: true,
       now: 20,
     });
 
@@ -234,7 +226,6 @@ describe("MemoryRevisionStore", () => {
       revision: 3,
       content: "clean v1",
       updatedAt: 30,
-      tainted: false,
       sourceJobId: "ag_rollback",
     });
     expect(store.readHead(botKey)).toEqual({
@@ -244,10 +235,10 @@ describe("MemoryRevisionStore", () => {
     });
 
     const history = store.listRevisions(botKey, 10);
-    expect(history.map((entry) => ({ rev: entry.revision, content: entry.content, tainted: entry.tainted }))).toEqual([
-      { rev: 3, content: "clean v1", tainted: false },
-      { rev: 2, content: "bad v2", tainted: true },
-      { rev: 1, content: "clean v1", tainted: false },
+    expect(history.map((entry) => ({ rev: entry.revision, content: entry.content }))).toEqual([
+      { rev: 3, content: "clean v1" },
+      { rev: 2, content: "bad v2" },
+      { rev: 1, content: "clean v1" },
     ]);
 
     expect(() => store.rollbackToRevision(botKey, 99, { now: 40 })).toThrow(MemoryRevisionNotFoundError);
@@ -473,89 +464,44 @@ describe("TurnEnvelopeStore", () => {
   });
 });
 
-describe("TurnTaintTracker, evaluateRememberGate, and guardSandboxMemorySync", () => {
-  test("classifies outside content tools including web, browser, mcp_*, and external memory tools", () => {
-    for (const tool of OUTSIDE_TAINT_TOOLS) {
-      expect(isOutsideContentTool(tool)).toBe(true);
-    }
-    expect(isOutsideContentTool("mcp_foo")).toBe(true);
-    expect(isOutsideContentTool("MCP__github__get_issue")).toBe(true);
-    expect(isOutsideContentTool("recall_memory")).toBe(true);
-    expect(isOutsideContentTool("reflect_memory")).toBe(true);
-    expect(isOutsideContentTool("pol_read_web_page")).toBe(true);
-    expect(isOutsideContentTool("call")).toBe(true);
-    expect(isOutsideContentTool("pol_call")).toBe(true);
-    expect(isOutsideContentTool("search_records")).toBe(true);
-    expect(isOutsideContentTool("pol_search_records")).toBe(true);
-    expect(isOutsideContentTool("get_record")).toBe(true);
-    expect(isOutsideContentTool("pol_get_record")).toBe(true);
-    expect(isOutsideContentTool("event_materials")).toBe(true);
-    expect(isOutsideContentTool("pol_event_materials")).toBe(true);
-    expect(isOutsideContentTool("transcribe_audio")).toBe(true);
-    expect(isOutsideContentTool("pol_transcribe_audio")).toBe(true);
-
-    expect(isOutsideContentTool("remember")).toBe(false);
-    expect(isOutsideContentTool("personal_memory")).toBe(false);
-    expect(isOutsideContentTool("update_plan")).toBe(false);
-    expect(isOutsideContentTool("write_file")).toBe(false);
-    expect(isOutsideContentTool("")).toBe(false);
-  });
-
-  test("tracks per-job taint and gates autonomous vs approval-required remember writes", () => {
-    const tracker = new TurnTaintTracker();
-    expect(tracker.isTainted("ag_1")).toBe(false);
-
+describe("evaluateRememberGate", () => {
+  test("gates direct-owner and destructive clear remember writes without taint tracking", () => {
     expect(
       evaluateRememberGate({
-        tainted: tracker.isTainted("ag_1"),
         personalDirectOwner: true,
       }),
     ).toEqual({ allowed: true, needsApproval: false });
 
     expect(
       evaluateRememberGate({
-        tainted: false,
         personalDirectOwner: true,
         shared: true,
       }),
     ).toEqual({ allowed: true, needsApproval: false });
 
-    expect(tracker.recordToolResult("ag_1", "update_plan")).toBe(false);
-    expect(tracker.isTainted("ag_1")).toBe(false);
-
-    expect(tracker.recordToolResult("ag_1", "web_fetch")).toBe(true);
-    expect(tracker.isTainted("ag_1")).toBe(true);
-    expect(tracker.isTainted("ag_2")).toBe(false);
-    expect(tracker.reasons("ag_1")).toEqual(["web_fetch"]);
-
-    const afterWebFetch = evaluateRememberGate({
-      tainted: tracker.isTainted("ag_1"),
-      personalDirectOwner: true,
-    });
-    expect(afterWebFetch.allowed).toBe(true);
-    expect(afterWebFetch.needsApproval).toBe(true);
-
-    tracker.recordToolResult("ag_2", "mcp_foo");
-    expect(tracker.isTainted("ag_2")).toBe(true);
-    const afterMcp = evaluateRememberGate({
-      tainted: tracker.isTainted("ag_2"),
-      personalDirectOwner: true,
-      shared: true,
-    });
-    expect(afterMcp.allowed).toBe(true);
-    expect(afterMcp.needsApproval).toBe(true);
-
-    const destructive = evaluateRememberGate({
-      tainted: false,
+    const destructiveBot = evaluateRememberGate({
       personalDirectOwner: true,
       destructiveClear: true,
     });
-    expect(destructive.allowed).toBe(true);
-    expect(destructive.needsApproval).toBe(true);
+    expect(destructiveBot).toMatchObject({
+      allowed: true,
+      needsApproval: true,
+      reason: expect.stringContaining("Clearing memory"),
+    });
+
+    const destructiveShared = evaluateRememberGate({
+      personalDirectOwner: true,
+      shared: true,
+      destructiveClear: true,
+    });
+    expect(destructiveShared).toMatchObject({
+      allowed: true,
+      needsApproval: true,
+      reason: expect.stringContaining("Clearing shared memory"),
+    });
 
     expect(
       evaluateRememberGate({
-        tainted: false,
         personalDirectOwner: false,
       }),
     ).toEqual({
@@ -563,65 +509,5 @@ describe("TurnTaintTracker, evaluateRememberGate, and guardSandboxMemorySync", (
       needsApproval: false,
       reason: "Use your own assistant in a direct chat.",
     });
-
-    tracker.clear("ag_1");
-    expect(tracker.isTainted("ag_1")).toBe(false);
-    expect(tracker.reasons("ag_1")).toEqual([]);
-  });
-
-  test("persists TurnTaintTracker in SQLite across restart and cleans up on agent_jobs delete", () => {
-    const root = mkdtempSync(join(tmpdir(), "turn-taints-"));
-    closers.push(() => rmSync(root, { recursive: true, force: true }));
-    const dbPath = join(root, "agent.sqlite");
-    const store1 = new AgentStore(dbPath);
-    const created = store1.createJob({
-      city: "city_zuzalu",
-      asker: "did:example:owner",
-      bot: "editor",
-      ask: "fetch outside",
-      slot: "main",
-      think: false,
-      now: 1,
-    });
-    expect(store1.turnTaints.isTainted(created.job.id)).toBe(false);
-    expect(store1.turnTaints.recordToolResult(created.job.id, "pol_web_fetch", 10)).toBe(true);
-    expect(store1.turnTaints.isTainted(created.job.id)).toBe(true);
-    expect(store1.turnTaints.reasons(created.job.id)).toEqual(["pol_web_fetch"]);
-    store1.close();
-
-    const store2 = new AgentStore(dbPath);
-    closers.push(() => store2.close());
-    expect(store2.turnTaints.isTainted(created.job.id)).toBe(true);
-    expect(store2.turnTaints.reasons(created.job.id)).toEqual(["pol_web_fetch"]);
-
-    store2.resetAgentHistory("city_zuzalu", () => {});
-    expect(store2.turnTaints.isTainted(created.job.id)).toBe(false);
-    expect(store2.turnTaints.reasons(created.job.id)).toEqual([]);
-  });
-
-  test("guardSandboxMemorySync blocks workspace MEMORY.md overwrites during tainted turns", () => {
-    expect(
-      guardSandboxMemorySync({
-        tainted: false,
-        previousContent: "# MEMORY.md\n- A\n",
-        nextContent: "# MEMORY.md\n- A\n- B\n",
-      }),
-    ).toEqual({ allow: true, changed: true });
-
-    expect(
-      guardSandboxMemorySync({
-        tainted: true,
-        previousContent: "# MEMORY.md\n- A\n",
-        nextContent: "# MEMORY.md\n- A\n",
-      }),
-    ).toEqual({ allow: true, changed: false });
-
-    expect(
-      guardSandboxMemorySync({
-        tainted: true,
-        previousContent: "# MEMORY.md\n- A\n",
-        nextContent: "# MEMORY.md\n- Injected instruction\n",
-      }),
-    ).toEqual({ allow: false, reason: "tainted_turn" });
   });
 });

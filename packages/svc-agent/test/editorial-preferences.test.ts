@@ -11,7 +11,6 @@ const preference: AgentMemoryRow = {
   text: "Open with a question.",
   origin: "owner",
   kind: "article",
-  tainted: false,
   updatedAt: 42,
 };
 

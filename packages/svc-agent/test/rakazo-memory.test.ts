@@ -7,7 +7,6 @@ import { agentMemoryMaxBytes, byteLength, escapePromptData, INBOUND_PAYLOAD_TAG 
 import { afterEach, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
-import * as preview from "../src/preview-codex.ts";
 import { personalContext } from "../src/reflection.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "../src/runner.ts";
 import { AgentStore, agentDbPath, teamComputerKey } from "../src/store.ts";
@@ -51,7 +50,7 @@ function makeHarness(
     tools: new ToolRegistry(createBuiltinTools({ store, storage, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs })),
     getSandbox: () => sandbox,
     getPublicGateUrl: vm.getPublicGateUrl,
-    getCitySite: () => "https://polis.exe.xyz",
+    getCitySite: () => "https://city.example",
     closeSandboxOnDone: false,
     hub: new CityServiceHub({ root, city: CITY, env: {} }),
     keys: new KeyState("mock-rakazo"),
@@ -501,27 +500,11 @@ test("personalContext uses runRecallQuery to rank observations by inner webhook/
   }
 });
 
-test("zero durable or shared memory leakage in privateCall, Garden, Recap, previewSocket, delegated, and routine runs", async () => {
+test("zero durable or shared memory leakage in privateCall, Garden, Recap, delegated, and routine runs", async () => {
   const botSecret = "BOT_SECRET_ALPHA_9182";
   const sharedSecret = "SHARED_SECRET_BETA_7364";
   const obsSecret = "OBS_SECRET_GAMMA_5541";
 
-  let privateModelActive = false;
-  vi.spyOn(preview, "previewCodex").mockImplementation(() =>
-    privateModelActive
-      ? {
-          owner: OWNER,
-          bots: ["bot-a"],
-          socket: 456,
-          model: "gpt-6.3-astra",
-          provider: "Codex",
-          complete: async (_target, req) => {
-            recordedRequests.push(req);
-            return { text: "Preview done.", model: preview.previewResponseModel, tokens: 10, cut: false };
-          },
-        }
-      : undefined,
-  );
   const recordedRequests: AgentChatRequest[] = [];
   const h = makeHarness(async (req) => {
     recordedRequests.push(req);
@@ -624,8 +607,19 @@ test("zero durable or shared memory leakage in privateCall, Garden, Recap, previ
   assertNoLeaks(recordedRequests);
 
   recordedRequests.length = 0;
-  privateModelActive = true;
-  h.runner.start(OWNER, { bot: "bot-a", continueBot: true, ask: "Preview turn" });
+  h.runner.start(OWNER, {
+    bot: "bot-a",
+    continueBot: true,
+    role: "general",
+    profile: "assistant",
+    plugins: ["garden"],
+    uses: ["blobs", "vision"],
+    attachments: [
+      { name: "Selected-Garden.html", mime: "text/html", text: "<main>Site</main>" },
+      { name: "Selected-Garden.json", mime: "application/json", text: "{}" },
+    ],
+    ask: "Refine my personal homepage heading.",
+  });
   await h.runner.drain();
   assertNoLeaks(recordedRequests);
 });

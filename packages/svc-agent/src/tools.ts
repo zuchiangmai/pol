@@ -122,20 +122,6 @@ export interface KeptBlobRef {
 export type IllustrationRequest = ImageRequest;
 export type IllustrationPicture = GeneratedImage;
 
-export interface HandoffToolRequest {
-  readonly toBot: string;
-  readonly toRole?: string;
-  readonly summary: string;
-  readonly ask: string;
-  readonly includeWorkspace?: boolean;
-}
-
-export interface HandoffToolResult {
-  readonly job: string;
-  readonly state: string;
-  readonly toBot: string;
-}
-
 export type ReadWebPageFn = (url: string, opts?: ReadPublicWebPageOptions) => Promise<PublicWebPage>;
 
 export type SearchWebFn = (query: string, opts?: SearchPublicWebOptions) => Promise<PublicWebSearchResponse>;
@@ -176,7 +162,6 @@ export interface ToolRunContext {
   readonly allowedPlugins?: readonly string[];
   readonly cityPlugins?: readonly string[];
   readonly allowedTools?: ReadonlySet<string>;
-  readonly tainted?: boolean;
   readonly hub?: CityServiceHub;
   readonly readWebPage?: ReadWebPageFn;
   readonly searchWeb?: SearchWebFn;
@@ -189,7 +174,6 @@ export interface ToolRunContext {
     selection: string | RecapWait,
     request: ReturnType<typeof articleRequest>,
   ) => Promise<{ job: string; state: string; waitingFor?: string }>;
-  readonly onHandoff?: (req: HandoffToolRequest) => Promise<HandoffToolResult>;
   readonly onSubagents?: (batch: SubagentRequest) => Promise<unknown>;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
@@ -214,7 +198,6 @@ export interface ProposedDraft {
   readonly key: string;
   readonly summary: string;
   readonly body: unknown;
-  readonly tainted: boolean;
 }
 
 export function buildProposedDraft(input: Record<string, unknown>): ProposedDraft {
@@ -227,7 +210,6 @@ export function buildProposedDraft(input: Record<string, unknown>): ProposedDraf
     key,
     summary,
     body,
-    tainted: false,
   };
 }
 
@@ -476,7 +458,6 @@ export interface BuiltinToolOptions {
   readonly onRecall?: (input: Record<string, unknown>) => void;
   readonly onPlanUpdated?: (jobId: string, steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (jobId: string, deliverable: DeliverableItem) => Promise<void> | void;
-  readonly onHandoff?: (req: HandoffToolRequest, ctx: ToolRunContext) => Promise<HandoffToolResult>;
   readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly citySigner?: CityRecordSigner;
   readonly now?: () => number;
@@ -1851,58 +1832,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
-  const handoffToBotTool: AgentTool = {
-    name: "handoff_to_bot",
-    description:
-      "Delegate a focused task to another personal Bot. Send only necessary context. Issue independent calls together. Results return automatically for one combined answer.",
-    requiresBot: true,
-    parameters: {
-      type: "object",
-      required: ["toBot", "summary", "ask"],
-      properties: {
-        toBot: { type: "string", description: "Destination persistent bot identifier." },
-        summary: {
-          type: "string",
-          description: "Summarize findings in the user's conversation language. Specify it if the deliverable uses a different language.",
-        },
-        ask: { type: "string", description: "Specific task instruction for the destination bot." },
-        includeWorkspace: { type: "boolean", description: "Forward the current /workspace archive to the destination bot." },
-      },
-    },
-    needsApproval: false,
-    async execute(input, ctx) {
-      const fromBot = ctx.bot?.trim();
-      if (!fromBot) throw new Error("handoff_to_bot requires an active persistent bot session");
-      if (typeof input.owner === "string" && input.owner.trim() !== "" && input.owner.trim() !== (ctx.owner ?? ctx.asker)) {
-        throw new Error("cannot hand off across different owners");
-      }
-      const toBot = typeof input.toBot === "string" ? input.toBot.trim() : "";
-      if (!toBot) throw new Error("handoff_to_bot requires a non-empty toBot");
-      const summary = typeof input.summary === "string" ? input.summary.trim() : "";
-      if (!summary) throw new Error("handoff_to_bot requires a non-empty summary");
-      const ask = typeof input.ask === "string" ? input.ask.trim() : "";
-      if (!ask) throw new Error("handoff_to_bot requires a non-empty ask");
-      const toRole = typeof input.toRole === "string" && input.toRole.trim() !== "" ? input.toRole.trim() : undefined;
-      const includeWorkspace = input.includeWorkspace === true;
-      const req: HandoffToolRequest = {
-        toBot,
-        ...(toRole ? { toRole } : {}),
-        summary,
-        ask,
-        includeWorkspace,
-      };
-      if (ctx.onHandoff) {
-        const res = await ctx.onHandoff(req);
-        return { ok: true, ...res };
-      }
-      if (opts.onHandoff) {
-        const res = await opts.onHandoff(req, ctx);
-        return { ok: true, ...res };
-      }
-      throw new Error("bot handoff handler is not configured");
-    },
-  };
-
   const webSearchTool: AgentTool = {
     name: "web_search",
     description: "Search the public web and return ranked source citations for grounding facts with inline [1] references.",
@@ -2344,7 +2273,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     rememberTool,
     createScratchpadTool(() => opts.store?.scratchpad, opts.now),
     routineSaveTool,
-    handoffToBotTool,
   ];
 
   const hasCustomWeb = Boolean(opts.searchWeb || opts.readWebPage);
