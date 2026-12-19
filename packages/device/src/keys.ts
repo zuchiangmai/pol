@@ -10,6 +10,7 @@ import {
   encodeVaultKeyring,
   type Header,
   openVaultKeychain,
+  originOf,
   type RecordInput,
   signRecord,
   type ValueMap,
@@ -17,7 +18,8 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { grantedList, grantOf } from "./grant.ts";
-import { deviceClockNow } from "./now.ts";
+import type {} from "./link.ts";
+import { deviceClockNow, wallClockNow } from "./now.ts";
 import { openKeyringKv } from "./opfs-aux.ts";
 import { mayKeepOpfs } from "./opfs-db.ts";
 import { KEYRING_DB } from "./sqlite-aux.ts";
@@ -228,7 +230,10 @@ export class KeyService extends Service implements AppFacing, AppKeys {
   async authorize(url: string): Promise<string | undefined> {
     const identity = this.state().identity;
     if (!identity) return undefined;
-    return authorize(identity.did, url, identity.signer);
+    const link = this.ctx.get("link");
+    const hostNow = link && originOf(url) === link.origin ? link.hostNow() : undefined;
+    const now = Math.trunc(hostNow ?? wallClockNow());
+    return authorize(identity.did, url, identity.signer, { now });
   }
 
   /**
