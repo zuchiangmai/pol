@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { computeReplaceBotSidebarPatch } from "../bots.ts";
 import { selectedDraft } from "../chat.ts";
 import { isGardenSite } from "../garden.ts";
-import { type DemosDeliverable, previewDeliverable, resolveBotConnectedPlugins } from "../model.ts";
+import { previewDeliverable, resolveBotConnectedPlugins } from "../model.ts";
 import { canReceiveInPost, verifiedArticle } from "../recap-delivery.ts";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
 import { AgentRosterDock } from "./agent-roster.tsx";
@@ -16,7 +16,6 @@ import { useEventDrafts } from "./event-drafts.tsx";
 import { useEventCalendar, useReminders } from "./event-home.tsx";
 import { GardenCanvas } from "./garden-canvas.tsx";
 import { GroupList, GroupStage } from "./group-chat.tsx";
-import type { HandoffTarget } from "./handoff.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
 import { useDraftReview } from "./learning-panel.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
@@ -65,7 +64,6 @@ function Workspace(props: DemosProps): ReactNode {
     branchCheckpoint,
     saveRoutine,
     runRoutine,
-    handoffBot,
     open,
     runAction,
     adopt,
@@ -107,24 +105,13 @@ function Workspace(props: DemosProps): ReactNode {
   const [target, setTarget] = useState<{ bot: string; key: string }>();
   const visit = useRef(0);
   const source = JSON.stringify([snap.city, snap.me, snap.scope, owner]);
-  const [returned, setReturned] = useState<{ source: string; job: string; bot: string; deliverables: readonly DemosDeliverable[] }>();
-  const openHandoff = async (target: HandoffTarget) => {
+  const openTask = async (job: string, bot: string) => {
     const revision = ++visit.current;
-    const res = await open(target.job, target.output);
+    const res = await open(job);
     if (revision !== visit.current) return;
-    const expectedOwner = snap.me;
-    if (!res.ok || res.data.job !== target.job || res.data.bot !== target.bot || res.data.owner !== expectedOwner) {
-      toast(target.output ? t("This result is no longer available.") : t("Couldn’t open this chat."), true);
-      return;
+    if (!res.ok || res.data.job !== job || res.data.bot !== bot || res.data.owner !== snap.me) {
+      toast(t("Couldn’t open this chat."), true);
     }
-    if (!target.output) return;
-    const item = res.data.deliverables.find((entry) => entry.id === target.output);
-    if (!item) {
-      toast(t("This result is no longer available."), true);
-      return;
-    }
-    setReturned({ source, job: target.job, bot: target.bot, deliverables: [item] });
-    uiActions.openCanvas({ job: target.job, deliverableId: item.id }, false);
   };
 
   const identityLoading = useMe((m) => m.loading === true);
@@ -169,18 +156,6 @@ function Workspace(props: DemosProps): ReactNode {
       composerInputRef.current?.focus({ preventScroll: true });
   }, [ready, signedIn, snap.activeBot.id, learning?.bot, learning?.current, uiActions, composerInputRef]);
 
-  const showingReturned =
-    returned &&
-    source === returned.source &&
-    signedIn &&
-    ui.drawerOpen &&
-    ui.drawerTab === "canvas" &&
-    returned.job === ui.canvasJobId &&
-    snap.bots.some((bot) => bot.id === returned.bot);
-  useEffect(() => {
-    if (returned && !showingReturned) setReturned(undefined);
-  }, [returned, showingReturned]);
-
   useEffect(() => {
     const route = `${move}:${search}`;
     if (!ready || !signedIn || urlBotSyncedRef.current === route) return;
@@ -209,23 +184,21 @@ function Workspace(props: DemosProps): ReactNode {
     else if (ui.drawerTab !== "canvas") returnTab.current = ui.drawerTab;
   }, [ui.drawerOpen, ui.drawerTab]);
 
-  const canvasTask = showingReturned
-    ? returned
-    : ui.drawerOpen && ui.drawerTab === "canvas"
+  const canvasTask =
+    ui.drawerOpen && ui.drawerTab === "canvas"
       ? ui.canvasJobId && ui.canvasJobId !== activeForCurrentBot?.job
         ? snap.libraryTasks.find((task) => task.job === ui.canvasJobId)
         : activeForCurrentBot
       : undefined;
   const canvasDeliverable = canvasTask?.deliverables.find((d) => d.id === ui.canvasDeliverableId);
-  const recapTask = canvasTask && "events" in canvasTask ? canvasTask : undefined;
-  const recapBot = archive && recapTask && snap.bots.find((bot) => bot.id === recapTask.bot);
+  const recapBot = archive && canvasTask && snap.bots.find((bot) => bot.id === canvasTask.bot);
   const canArchive = recapBot && resolveBotConnectedPlugins(recapBot, snap.plugins, snap.disabledPlugins).includes("archive");
 
   const gardenRef =
     canvasTask && canvasDeliverable && isGardenSite(canvasDeliverable)
       ? { job: canvasTask.job, deliverableId: canvasDeliverable.id }
       : undefined;
-  const canRevise = gardenRef && selectedDraft(activeForCurrentBot, recapTask, gardenRef);
+  const canRevise = gardenRef && selectedDraft(activeForCurrentBot, canvasTask, gardenRef);
   const actionPreview = canvasDeliverable?.kind === "plugin_actions" ? previewDeliverable(canvasDeliverable) : undefined;
   const verifyZuPostWithAgent = async (verifyInput: ZuPostVerifyInput): Promise<boolean> => {
     if (snap.busy || snap.cityClosed || snap.mode === "none") return false;
@@ -348,7 +321,6 @@ function Workspace(props: DemosProps): ReactNode {
     if (!name) return;
     const saved = await lifecycle.save({
       ...(ed.id ? { id: ed.id } : {}),
-      ...(ed.scope ? { scope: ed.scope } : {}),
       name,
       icon: ed.icon,
       prompt: ed.prompt,
@@ -491,8 +463,7 @@ function Workspace(props: DemosProps): ReactNode {
                 learning={props.learning}
                 saveRoutine={saveRoutine}
                 runRoutine={runRoutine}
-                handoffBot={handoffBot}
-                onOpenHandoff={openHandoff}
+                onOpenTask={openTask}
                 runAction={runAction}
                 adopt={adopt}
                 stop={stop}
@@ -530,12 +501,12 @@ function Workspace(props: DemosProps): ReactNode {
                 />
               ) : canvasDeliverable && canvasTask ? (
                 <PaperCanvasPane
-                  pair={recapPath(recapTask)}
-                  canReceive={Boolean(recapTask && canReceiveInPost(snap, recapTask))}
-                  imported={Boolean(recapTask?.postDraftId)}
-                  postDraftId={recapTask?.postDraftId}
+                  pair={recapPath(canvasTask)}
+                  canReceive={canReceiveInPost(snap, canvasTask)}
+                  imported={Boolean(canvasTask.postDraftId)}
+                  postDraftId={canvasTask.postDraftId}
                   onVerifyZuPost={snap.mode === "none" ? undefined : verifyZuPostWithAgent}
-                  source={recapSourceFor(recapTask, canvasDeliverable)}
+                  source={recapSourceFor(canvasTask, canvasDeliverable)}
                   archiveRecap={canArchive ? props.archiveRecap : undefined}
                   key={JSON.stringify([snap.city, snap.me, canvasTask.job, canvasDeliverable.id])}
                   actionCard={
@@ -566,7 +537,7 @@ function Workspace(props: DemosProps): ReactNode {
                   go={go}
                   toast={toast}
                   onSelectDeliverable={(id) => uiActions.openCanvas({ job: canvasTask.job, deliverableId: id })}
-                  onBackToProfile={showingReturned ? undefined : () => uiActions.setDrawerTab(returnTab.current)}
+                  onBackToProfile={() => uiActions.setDrawerTab(returnTab.current)}
                   onClose={() => uiActions.setDrawerOpen(false)}
                   t={t}
                 />

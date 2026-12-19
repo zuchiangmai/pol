@@ -361,9 +361,6 @@ test("writing commands reject ambiguous, delegated, revoked, mismatched and stal
   expect(writingSelection(snapshot(), named, { job: "second", deliverableId: "story" })).toBeUndefined();
   expect(writingSelection({ ...snapshot(), canManageCity: false }, named)).toBeUndefined();
   expect(writingSelection({ ...snapshot(), scope: "city" }, named)).toBeUndefined();
-  const handoff = { seq: 3, at: 3, kind: "handoff", data: JSON.stringify({ fromBot: "other", toBot: bot }) };
-  const active = { ...one.task, events: [...one.task.events, handoff] };
-  expect(writingSelection({ ...snapshot(), active }, named)).toBeUndefined();
   state.read = false;
   expect(writingSelection(snapshot(), named)).toBeUndefined();
   state.read = true;

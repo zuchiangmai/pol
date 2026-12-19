@@ -42,10 +42,6 @@ export function directChat(task: DemosTaskDetail) {
   if (inChat(task) === false) return false;
   const origin = task.events.find((event) => !["user", "steer", "checkpoint"].includes(event.kind));
   if (origin?.kind === "routine") return false;
-  if (origin?.kind === "handoff") {
-    const data = parseEventJson(origin.data);
-    if (!data?.phase && !data?.toJob) return false;
-  }
   if (!hasOpenTask(task.state)) return true;
   const last = task.events.findLast((event) => ["done", "stopped", "error"].includes(event.kind));
   return !task.events.some((event) => event.kind === "routine" && event.seq > (last?.seq ?? 0));

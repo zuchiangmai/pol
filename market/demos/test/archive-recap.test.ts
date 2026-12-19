@@ -603,7 +603,6 @@ test("foreground chat Recap preserves empty photo captions, slide figure helpers
     owner: editorDid,
     role: "general" as const,
     profile: "assistant" as const,
-    tainted: false,
     state: "done" as const,
     steps: 3,
     tokens: 200,

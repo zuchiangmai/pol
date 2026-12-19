@@ -1597,7 +1597,6 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   plusBtn.click();
   await vi.waitFor(() => expect(box.querySelector(".dm-plus-popover")?.textContent).toContain("Attach Files"));
   expect(box.querySelectorAll(".dm-plus-popover button")).toHaveLength(3);
-  expect(box.querySelector(".dm-plus-popover")?.textContent).not.toContain("Handoff to Agent…");
   expect(box.textContent).toContain("Include Local Plugin Data");
   expectNoModelControls(box);
   const localDataToggle = [...box.querySelectorAll("button")].find((b) =>
@@ -1966,10 +1965,10 @@ test("Markdown renders headings, lists, tables, code copy button, and [1] citati
   reactRoot.unmount();
 });
 
-test("The drawer keeps background learning out of files and manages routines, executes Pol -> Content Handoff, renders Paper Canvas with Open in Post navigation, and locks Web Search when tainted", async () => {
+test("The drawer keeps background learning out of files, manages routines, and renders Paper Canvas with Open in Post navigation", async () => {
   await applyLanguages(["en"]);
 
-  const memories: Array<{ id: string; bot: string; topic: string; text: string; tainted: boolean; updatedAt: number }> = [];
+  const memories: Array<{ id: string; bot: string; topic: string; text: string; updatedAt: number }> = [];
   const routines: Array<{
     id: string;
     bot: string;
@@ -1985,19 +1984,6 @@ test("The drawer keeps background learning out of files and manages routines, ex
     updatedAt: number;
   }> = [];
   let routineRunCount = 0;
-  let handoffPayload: Readonly<Record<string, unknown>> | undefined;
-  let handoffCount = 0;
-  const route = { fromJob: "job_brain_1", fromBot: "pol", toJob: "job_handoff_ui", toBot: "content" };
-  const assignment = { ...route, phase: "sent", state: "running", ask: "Synthesize talk article" };
-  const reply = {
-    ...route,
-    phase: "result",
-    handoffSeq: 6,
-    state: "done",
-    summary: "The **talk article** is ready.",
-    deliverableIds: ["prepared", "booking"],
-  };
-  let taintedSession = false;
 
   const device = start(demosApp, {
     me: "did:zu:ada",
@@ -2034,7 +2020,6 @@ test("The drawer keeps background learning out of files and manages routines, ex
             bot: String(input.bot),
             topic: String(input.topic ?? "General"),
             text: String(input.text),
-            tainted: false,
             updatedAt: NOW + 5,
           };
           memories.push(item);
@@ -2077,12 +2062,6 @@ test("The drawer keeps background learning out of files and manages routines, ex
           if (idx >= 0) routines.splice(idx, 1);
           return { deleted: true };
         }
-        if (call === "handoff") {
-          handoffCount++;
-          if (handoffCount === 1) throw new Error("Internal session link failed");
-          handoffPayload = input;
-          return { job: "job_handoff_ui", state: "done", toBot: String(input.toBot) };
-        }
         if (call === "start") {
           return {
             job: "job_brain_1",
@@ -2093,57 +2072,6 @@ test("The drawer keeps background learning out of files and manages routines, ex
           };
         }
         if (call === "get") {
-          const jobId = String(input.job);
-          if (jobId === "job_handoff_ui") {
-            return {
-              job: "job_handoff_ui",
-              bot: "content",
-              owner: "did:zu:ada",
-              role: "editor",
-              state: "done",
-              steps: 1,
-              tokens: 120,
-              text: "Prepared illustrated talk outline.",
-              deliverables: [
-                {
-                  id: "prepared",
-                  kind: "post_article",
-                  title: "Returned draft",
-                  summary: "Returned draft",
-                  body: JSON.stringify({ title: "Returned draft", blocks: [{ kind: "paragraph", text: "Verified notes" }] }),
-                  createdAt: NOW + 35,
-                  blobs: [],
-                },
-                {
-                  id: "booking",
-                  kind: "plugin_actions",
-                  title: "Room booking",
-                  body: JSON.stringify({ actions: [{ id: "room", app: "spaces", command: "book", label: "Book", args: { hours: 1 } }] }),
-                  createdAt: NOW + 36,
-                },
-              ],
-              events: [
-                {
-                  seq: 1,
-                  kind: "handoff",
-                  at: NOW + 30,
-                  data: JSON.stringify({
-                    fromBot: "pol",
-                    fromJob: "job_brain_1",
-                    toBot: "content",
-                    summary: "Latest Archive talk recording located",
-                    ask: "Synthesize talk article",
-                  }),
-                },
-                {
-                  seq: 2,
-                  kind: "assistant",
-                  at: NOW + 35,
-                  data: JSON.stringify({ text: "Prepared illustrated talk outline." }),
-                },
-              ],
-            };
-          }
           return {
             job: "job_brain_1",
             bot: "pol",
@@ -2152,7 +2080,6 @@ test("The drawer keeps background learning out of files and manages routines, ex
             state: "done",
             steps: 2,
             tokens: 300,
-            tainted: taintedSession,
             text: "Synthesized grid brief [1].",
             deliverables: [
               {
@@ -2208,12 +2135,6 @@ test("The drawer keeps background learning out of files and manages routines, ex
                 at: NOW + 20,
                 data: JSON.stringify({ id: "deliv_canvas_1" }),
               },
-              ...(handoffPayload
-                ? [
-                    { seq: 6, kind: "handoff", at: NOW + 30, data: JSON.stringify(assignment) },
-                    { seq: 7, kind: "handoff", at: NOW + 35, data: JSON.stringify(reply) },
-                  ]
-                : []),
             ],
           };
         }
@@ -2241,7 +2162,6 @@ test("The drawer keeps background learning out of files and manages routines, ex
 
   frame.open("demos");
   const { box } = frame;
-  taintedSession = true;
   await typeRequest(box, "Summarize the microgrid talk.");
   box.querySelector<HTMLButtonElement>(".dm-send-btn")?.click();
 
@@ -2337,8 +2257,8 @@ test("The drawer keeps background learning out of files and manages routines, ex
   expect(retired.ok).toBe(false);
   expect(box.querySelector("[data-event-recap]")).toBeNull();
   const libraryTabBtn = [...box.querySelectorAll(".dm-drawer .dm-seg-btn")].find((b) => b.textContent === "Library") as HTMLButtonElement;
-  memories.push({ id: "review", bot: "pol", text: "Verify sources.", topic: "Skill: Review", tainted: false, updatedAt: NOW - 1 });
-  memories.push({ id: "later", bot: "pol", text: "Prefer short headings.", topic: "Style", tainted: false, updatedAt: NOW });
+  memories.push({ id: "review", bot: "pol", text: "Verify sources.", topic: "Skill: Review", updatedAt: NOW - 1 });
+  memories.push({ id: "later", bot: "pol", text: "Prefer short headings.", topic: "Style", updatedAt: NOW });
   libraryTabBtn.click();
   await vi.waitFor(() => expect(box.querySelector('.dm-drawer input[placeholder="Search"]')).not.toBeNull());
   await model.commands.saveMemory.run({ bot: "pol", topic: "Units", text: "Always quote kW and kWh." });
@@ -2361,76 +2281,7 @@ test("The drawer keeps background learning out of files and manages routines, ex
   Object.defineProperty(attachment, "files", { value: [new File(["My draft"], "unsent.md", { type: "text/markdown" })] });
   attachment.dispatchEvent(new Event("change", { bubbles: true }));
   await vi.waitFor(() => expect(box.querySelector(".dm-files")?.textContent).toContain("unsent.md"));
-
-  if (!box.querySelector(".dm-plus-popover")) {
-    (box.querySelector(".dm-plus-btn") as HTMLButtonElement).click();
-  }
-  await vi.waitFor(() => expect(box.querySelector(".dm-plus-popover")?.textContent).toContain("Handoff to Agent…"));
-  expect(box.querySelectorAll(".dm-plus-popover button")).toHaveLength(4);
-  const handoffMenuBtn = [...box.querySelectorAll(".dm-plus-popover button")].find((b) =>
-    b.textContent?.includes("Handoff to Agent…"),
-  ) as HTMLButtonElement;
-  handoffMenuBtn.click();
-
-  await vi.waitFor(() => expect(box.textContent).toContain("Send Handoff"));
-  const handoffTextarea = box.querySelector(".dm-handoff-popover textarea") as HTMLTextAreaElement;
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(handoffTextarea, "Synthesize talk article");
-  handoffTextarea.dispatchEvent(new Event("input", { bubbles: true }));
-
-  const sendHandoffBtn = [...box.querySelectorAll(".dm-handoff-popover button")].find(
-    (b) => b.textContent === "Send Handoff",
-  ) as HTMLButtonElement;
-  sendHandoffBtn.click();
-  sendHandoffBtn.click();
-
-  await vi.waitFor(() => {
-    expect(handoffCount).toBeGreaterThan(0);
-    expect(sendHandoffBtn.disabled).toBe(false);
-    expect(model.sources.state.getSnapshot().busy).toBe(false);
-  });
-  expect(handoffCount).toBe(1);
-  expect(model.sources.state.getSnapshot().error).toBeUndefined();
-  expect(box.textContent).not.toContain("Internal session link failed");
-  expect(handoffTextarea.value).toBe("Synthesize talk article");
-  sendHandoffBtn.click();
-  await vi.waitFor(() => expect(handoffPayload?.toBot).toBe("content"));
-  expect(handoffCount).toBe(2);
-  expect(handoffPayload?.owner).toBe("did:zu:ada");
-  expect(handoffPayload?.fromJob).toBe("job_brain_1");
-  expect(handoffPayload?.ask).toBe("Synthesize talk article");
-  expect(handoffPayload?.uiLang).toBe("en");
-  expect(handoffPayload?.includeWorkspace).toBe(false);
-  expect(JSON.stringify(handoffPayload)).not.toContain("unsent.md");
-  await vi.waitFor(() => expect(box.textContent).toContain("The talk article is ready."));
-  expect(box.querySelectorAll('[data-handoff-state="done"]')).toHaveLength(1);
-  expect(box.querySelectorAll("[data-handoff-output]")).toHaveLength(2);
-  expect(model.sources.state.getSnapshot().active?.job).toBe("job_brain_1");
-  expect(box.querySelector(".dm-files")?.textContent).toContain("unsent.md");
   expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toBe(unsentRequest);
-  box.querySelector<HTMLButtonElement>("[data-handoff-output]")?.click();
-  await vi.waitFor(() => expect(box.querySelector(".dm-paper-doc")?.textContent).toContain("Returned draft"));
-  expect(box.querySelector(".dm-canvas-pane")?.textContent).not.toContain("Profile");
-  expect(box.querySelector(".dm-paper-doc")?.textContent?.match(/Returned draft/g)).toHaveLength(1);
-  expect(model.sources.state.getSnapshot().active?.job).toBe("job_brain_1");
-  expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toBe(unsentRequest);
-  box.querySelector<HTMLButtonElement>('.dm-canvas-pane button[aria-label="Close"]')?.click();
-  await vi.waitFor(() => expect(box.querySelector(".dm-paper-doc")).toBeNull());
-  expect(box.querySelector(".dm-files")?.textContent).toContain("unsent.md");
-  box.querySelector<HTMLButtonElement>("[data-handoff-open]")?.click();
-  await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.job).toBe("job_handoff_ui"));
-  await vi.waitFor(() => expect(box.textContent).toContain("Handoff from"));
-  expect(box.textContent).toContain("Prepared illustrated talk outline.");
-  box.querySelector<HTMLButtonElement>("[data-handoff-open]")?.click();
-  await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.job).toBe("job_brain_1"));
-  await vi.waitFor(() => expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toBe(unsentRequest));
-  expect(box.querySelector(".dm-files")?.textContent).toContain("unsent.md");
-  box.querySelectorAll<HTMLButtonElement>("[data-handoff-output]")[1]?.click();
-  await vi.waitFor(() => expect(box.querySelector('[data-control="actions"][data-deliverable-id="booking"]')).not.toBeNull());
-  expect(box.querySelector(".dm-paper-doc")).toBeNull();
-  expect(box.querySelector('[data-control="actions"]')?.getAttribute("data-committed")).toBe("false");
-  expect(box.querySelector('[data-control="actions"]')?.textContent).not.toContain("spaces.book");
-  expect(model.sources.state.getSnapshot().active?.job).toBe("job_brain_1");
-  expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
 
   await app.dispose();
   device.dispose();
@@ -2459,7 +2310,6 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
                 bot: "pol",
                 topic: "Skill: Morning Conflict Brief",
                 text: "Check today’s events and rooms | 1. Query events · 2. Flag room overlaps",
-                tainted: false,
                 updatedAt: NOW,
               },
             ],
@@ -2607,7 +2457,6 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
                     widget: "skill",
                     skill: {
                       id: "sk_mem_1",
-                      tainted: false,
                       bot: "pol",
                       name: "Morning Conflict Brief",
                       summary: "Check today’s events and rooms",
@@ -3256,8 +3105,8 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
   await applyLanguages(["en"]);
   const approvePayloads: Array<Readonly<Record<string, unknown>>> = [];
   const sayPayloads: Array<Readonly<Record<string, unknown>>> = [];
-  let memories: Array<{ id: string; bot: string; topic?: string; text: string; tainted?: boolean; updatedAt: number }> = [
-    { id: "mem_tainted_1", bot: "pol", topic: "Notes", text: "Private draft note", tainted: true, updatedAt: NOW - 5 },
+  let memories: Array<{ id: string; bot: string; topic?: string; text: string; updatedAt: number }> = [
+    { id: "mem_note_1", bot: "pol", topic: "Notes", text: "Private draft note", updatedAt: NOW - 5 },
   ];
   let phase: "pending_tool" | "done" = "pending_tool";
 
@@ -3280,7 +3129,6 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
             ...(input.kind === "article" ? { kind: input.kind, origin: "owner" } : {}),
             ...(typeof input.topic === "string" && input.topic ? { topic: input.topic } : {}),
             text: String(input.text),
-            tainted: false,
             updatedAt: NOW,
           };
           memories = [...memories, item];
@@ -3399,12 +3247,12 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
   expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(/Memories|Learning|Knowledge|Private draft note/);
   expect(box.querySelector(".dm-drawer [data-memory-id]")).toBeNull();
   const entries = await model.commands.memories.run({ bot: "pol" });
-  expect(entries).toMatchObject({ ok: true, data: { memories: [{ id: "mem_tainted_1", text: "Private draft note" }] } });
+  expect(entries).toMatchObject({ ok: true, data: { memories: [{ id: "mem_note_1", text: "Private draft note" }] } });
   const saved = await model.commands.saveMemory.run({ bot: "pol", topic: "Style", text: "Keep replies under 3 bullets." });
   expect(saved.ok).toBe(true);
   const opening = await model.commands.saveMemory.run({ bot: "pol", kind: "article", text: "Open with a question." });
   expect(opening).toMatchObject({ ok: true, data: { memory: { origin: "owner", kind: "article", text: "Open with a question." } } });
-  expect((await model.commands.deleteMemory.run({ id: "mem_tainted_1", bot: "pol" })).ok).toBe(true);
+  expect((await model.commands.deleteMemory.run({ id: "mem_note_1", bot: "pol" })).ok).toBe(true);
   expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(/Keep replies|Open with a question/);
 
   (box.querySelector('.dm-drawer [aria-label="Settings"]') as HTMLButtonElement).click();

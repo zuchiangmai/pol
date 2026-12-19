@@ -99,7 +99,6 @@ async function setup() {
           runRoutine={send}
           saveMemory={send}
           deleteMemory={send}
-          handoffBot={send}
           runAction={send}
           adopt={send}
           stop={send}

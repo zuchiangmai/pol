@@ -1,11 +1,8 @@
 import {
   type AgentRoleId,
-  DEFAULT_CITY_BOTS,
   DEFAULT_PERSONAL_BOTS,
   type DemosBot,
-  type DemosCityBotRecord,
   type DemosSnapshot,
-  LEGACY_CONTENT_BOT,
   RETIRED_PRESET_BOT_IDS,
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
@@ -244,78 +241,6 @@ export function projectPersonalBotRoster(
       restored: true,
       custom: true,
       updatedAt: 0,
-    });
-  }
-  const bots = out.filter((bot) => {
-    if (!removedHere(bot.id)) return true;
-    deletedBots.push(bot);
-    return false;
-  });
-  return { bots, deletedBots, managedBotIds };
-}
-
-export function mergeCityBots(records: readonly DemosCityBotRecord[], coordinators: ReadonlySet<string>): DemosBot[] {
-  return projectBotRoster(records, coordinators, "", () => false).bots;
-}
-
-function projectBotRoster(
-  records: readonly DemosCityBotRecord[],
-  coordinators: ReadonlySet<string>,
-  me: string,
-  removedHere: (id: string) => boolean,
-  hasContentHistory = false,
-): { bots: DemosBot[]; deletedBots: DemosBot[]; managedBotIds: string[] } {
-  const winningById = new Map<string, DemosCityBotRecord>();
-  const shared = new Set<string>();
-  for (const rec of records) {
-    if (!coordinators.has(rec.by) || RETIRED_PRESET_BOT_IDS.has(rec.id)) continue;
-    if (rec.by !== me) shared.add(rec.id);
-    if (!winningById.has(rec.id)) {
-      winningById.set(rec.id, rec);
-    }
-  }
-  const legacy = LEGACY_CONTENT_BOT.id;
-  const presets =
-    hasContentHistory || winningById.has(legacy) || removedHere(legacy) ? [...DEFAULT_CITY_BOTS, LEGACY_CONTENT_BOT] : DEFAULT_CITY_BOTS;
-  const defaultIds = new Set(presets.map((b) => b.id));
-  const out: DemosBot[] = [];
-  const managedBotIds: string[] = [];
-  const deletedBots: DemosBot[] = [];
-  for (const def of presets) {
-    const override = winningById.get(def.id);
-    if (override && !override.removed) {
-      out.push({
-        id: def.id,
-        name: override.name,
-        icon: override.icon,
-        scope: "city",
-        role: "general",
-        prompt: override.prompt,
-        plugins: cleanPluginsList(override.plugins),
-        updatedAt: override.at,
-        ...(override.pending ? { pending: true } : {}),
-        ...(override.name !== def.name ? { custom: true } : {}),
-      });
-    } else {
-      out.push(def);
-    }
-  }
-  const extras = [...winningById.values()].filter((b) => !defaultIds.has(b.id)).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
-  for (const ext of extras) {
-    const managed = ext.by === me && !shared.has(ext.id);
-    if (ext.removed && !managed) continue;
-    if (managed && (ext.removed || !removedHere(ext.id))) managedBotIds.push(ext.id);
-    (ext.removed ? deletedBots : out).push({
-      id: ext.id,
-      name: ext.name,
-      icon: ext.icon,
-      scope: "city",
-      role: "general",
-      prompt: ext.prompt,
-      plugins: cleanPluginsList(ext.plugins),
-      updatedAt: ext.at,
-      ...(ext.pending ? { pending: true } : {}),
-      custom: true,
     });
   }
   const bots = out.filter((bot) => {

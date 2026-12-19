@@ -46,7 +46,6 @@ export interface DemosFace
     | "runRoutine"
     | "saveMemory"
     | "deleteMemory"
-    | "handoffBot"
     | "runAction"
     | "adopt"
     | "previewGarden"

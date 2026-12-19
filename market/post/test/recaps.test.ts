@@ -51,7 +51,6 @@ const summary = {
 };
 const complete = {
   ...summary,
-  tainted: false,
   events: [{ kind: "routine", at: now, seq: 1, data: JSON.stringify({ manual: true, recap }) }],
   deliverables: [draft("en", storyEn), draft("zh-Hans", storyZh)],
 };
@@ -474,7 +473,6 @@ test("imports a completed personal recap once as two editable, unscheduled bilin
 
 test.each([
   { ...complete, owner: "did:zu:another" },
-  { ...complete, tainted: true },
   { ...complete, state: "stopped" },
   { ...complete, events: [] },
   { ...complete, deliverables: [] },
@@ -593,7 +591,6 @@ test.each([
   { profile: "assistant" },
   { state: "running" },
   { job: "another" },
-  { tainted: true },
   { events: [{ kind: "user", at: now, seq: 1, data: JSON.stringify({ manual: true, recap }) }] },
   { events: [{ kind: "routine", at: now, seq: 1, data: JSON.stringify({ recap }) }] },
   { deliverables: [] },

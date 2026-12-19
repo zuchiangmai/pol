@@ -193,7 +193,6 @@ test("HomeComposer attaches an unclaimed visa webpage in a new chat as Selected-
           answer={noop as never}
           steer={noop as never}
           resume={noop as never}
-          handoffBot={noop as never}
           stop={noop as never}
           toast={() => {}}
           t={t}

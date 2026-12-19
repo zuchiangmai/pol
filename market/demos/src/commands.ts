@@ -20,7 +20,6 @@ import {
   type AdoptTarget,
   type AgentRoleId,
   ARTICLE_OPENINGS,
-  botPreviewText,
   type DemosAttachment,
   type DemosBot,
   type DemosCheckpoint,
@@ -62,7 +61,7 @@ type RetOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
 };
 
-export type RequestedScope = DemosScope;
+export type RequestedScope = "self";
 
 export interface DispatchOptions {
   readonly ask: string;
@@ -147,16 +146,6 @@ export interface SaveRoutineInput {
   readonly plugins?: readonly string[];
 }
 
-export interface HandoffBotOptions {
-  readonly uiLang?: string;
-  readonly toBot: string;
-  readonly summary: string;
-  readonly ask: string;
-  readonly fromBot?: string;
-  readonly fromJob?: string;
-  readonly includeWorkspace?: boolean;
-}
-
 export interface RunPluginActionInput {
   readonly app: string;
   readonly command: string;
@@ -239,7 +228,6 @@ export interface DemosCommandOps extends GardenActions {
     readonly id: string;
     readonly bot?: string;
   }): Promise<ActionOutcome<{ readonly state: string; readonly job?: string; readonly skipped?: boolean; readonly reason?: string }>>;
-  handoffBot(input: HandoffBotOptions): Promise<ActionOutcome<{ readonly job: string; readonly state: string; readonly toBot: string }>>;
   archiveRecap(input: ArchiveRecapInput): Promise<ActionOutcome<ArchiveRecapResult>>;
   runAction(input: RunPluginActionInput): Promise<ActionOutcome<RunPluginActionResult>>;
   adopt(input: {
@@ -550,7 +538,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       doc: "List your active or deleted Bots on this device.",
       effect: "read",
       args: s.object({
-        scope: s.optional(s.doc(s.oneOf("self", "city"), "Filter Agents by personal scope")),
+        scope: s.optional(s.doc(s.oneOf("self"), "Filter Agents by personal scope")),
         deleted: s.optional(s.doc(s.boolean(), "Only show deleted Bots that can be restored")),
         limit: s.optional(s.doc(s.int(), "Maximum number of Agents to return")),
         cursor: s.optional(s.doc(s.string(120), "Pagination cursor from a previous call")),
@@ -565,10 +553,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         const denied = ensureCoordinator();
         if (denied && !denied.ok) return denied;
         const snap = ops.snapshot();
-        if (args.scope === "city") {
-          const forbidden = coordinatorForbiddenOutcome();
-          if (!forbidden.ok) return forbidden;
-        }
         const filtered = (args.deleted ? snap.deletedBots : snap.bots).filter(
           (bot) => args.scope === undefined || bot.scope === args.scope,
         );
@@ -592,7 +576,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         id: s.optional(s.doc(s.string(64), "Existing Agent identifier to update (generated automatically when omitted)")),
         name: s.doc(s.string(120), "Display name of the Agent"),
         icon: s.optional(s.doc(s.string(48), "Avatar icon glyph")),
-        scope: s.optional(s.doc(s.oneOf("self", "city"), "Personal (self) scope")),
+        scope: s.optional(s.doc(s.oneOf("self"), "Personal (self) scope")),
         prompt: s.optional(s.doc(s.string(4000), "Standing soul instructions for this Agent")),
         plugins: s.optional(s.doc(s.array(s.string(64), 32), "Up to 32 plugin IDs for this bot")),
         remove: s.optional(s.doc(s.boolean(), "Delete a Bot but keep its conversation and files")),
@@ -923,62 +907,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
     }),
 
-    handoffBot: cmd({
-      doc: "Hand off current context, summary, and optional workspace files to another Agent.",
-      effect: "write",
-      args: s.object({
-        toBot: s.doc(s.string(80), "Destination Agent identifier"),
-        ask: s.doc(s.string(10_000), "Task instruction for the destination Agent"),
-        uiLang,
-        summary: s.optional(s.doc(s.string(4000), "Concise handoff summary from the current Agent")),
-        fromBot: s.optional(s.doc(s.string(80), "Source Agent identifier (defaults to active Agent)")),
-        fromJob: s.optional(s.doc(s.string(120), "Optional source job identifier")),
-        includeWorkspace: s.optional(s.doc(s.boolean(), "Forward workspace checkpoint archive to destination Agent")),
-      }),
-      ret: s.object({
-        job: s.string(),
-        state: s.string(),
-        toBot: s.string(),
-      }),
-      errs: {
-        invalid: "Choose a destination Agent and enter handoff instructions.",
-        forbidden: "Only coordinators can hand off to personal Bots.",
-        offline: "Cloud Agent and AI services are unavailable.",
-      },
-      async run(args) {
-        await ops.ensureReady();
-        const denied = ensureCoordinator();
-        if (denied) return denied;
-        const toBot = args.toBot.trim();
-        const ask = args.ask.trim();
-        const snap = ops.snapshot();
-        const summary = (
-          args.summary?.trim() ||
-          botPreviewText(snap.active?.text || snap.active?.ask, snap.active?.job).slice(0, 600) ||
-          ask
-        ).trim();
-        if (!toBot || !ask) {
-          return {
-            ok: false,
-            error: {
-              code: "invalid",
-              retryable: false,
-              messageKey: "Choose a destination Agent and enter handoff instructions.",
-            },
-          };
-        }
-        return ops.handoffBot({
-          toBot,
-          summary,
-          ask,
-          ...(args.uiLang && { uiLang: args.uiLang }),
-          ...(args.fromBot !== undefined ? { fromBot: args.fromBot } : {}),
-          ...(args.fromJob !== undefined ? { fromJob: args.fromJob } : {}),
-          ...(args.includeWorkspace !== undefined ? { includeWorkspace: args.includeWorkspace } : {}),
-        });
-      },
-    }),
-
     branchCheckpoint: cmd({
       doc: "Branch a fresh run from a saved workspace checkpoint with a new instruction.",
       effect: "write",
@@ -1071,7 +999,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       effect: "read",
       args: s.object({
         bot: s.optional(s.doc(s.string(80), "Filter tasks by Agent identifier")),
-        scope: s.optional(s.doc(s.oneOf("self", "city"), "Filter tasks by personal ownership")),
+        scope: s.optional(s.doc(s.oneOf("self"), "Filter tasks by personal ownership")),
         limit: s.optional(s.doc(s.int(), "Maximum number of newest tasks to return")),
         cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
@@ -1084,10 +1012,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         await ops.ensureReady();
         const denied = ensureCoordinator();
         if (denied && !denied.ok) return denied;
-        if (args.scope === "city") {
-          const forbidden = coordinatorForbiddenOutcome();
-          if (!forbidden.ok) return forbidden;
-        }
         const filtered = ops.snapshot().tasks.filter((item) => {
           if (args.bot !== undefined && item.bot !== args.bot) return false;
           if (args.scope !== undefined && item.scope !== args.scope) return false;
@@ -1189,7 +1113,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         ask: s.doc(s.string(20_000), "Message or instruction for the Agent"),
         uiLang,
         bot: s.optional(s.doc(s.string(80), "Target Agent identifier (defaults to active Agent)")),
-        scope: s.optional(s.doc(s.oneOf("self", "city"), "Optional Personal scope override")),
+        scope: s.optional(s.doc(s.oneOf("self"), "Optional Personal scope override")),
         web: s.optional(s.doc(s.boolean(), "Enable or disable public web search and fetching for this turn")),
         keepSelection: s.optional(s.doc(s.boolean(), "Start the task without changing the coordinator’s selected Bot")),
         continueBot: s.optional(s.doc(s.boolean(), "Continue the Agent's persistent Home Chat session")),
@@ -1232,9 +1156,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
               nextStep: "Provide a non-empty ask prompt and retry.",
             },
           };
-        }
-        if (args.scope === "city") {
-          return coordinatorForbiddenOutcome();
         }
         const idemKey = args.idempotencyKey?.trim();
         const { me, city, learning } = ops.snapshot();
@@ -1750,7 +1671,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       effect: "write",
       args: s.object({
         bot: s.optional(s.doc(s.string(80), "Agent identifier to activate")),
-        scope: s.optional(s.doc(s.oneOf("self", "city"), "Default task scope")),
+        scope: s.optional(s.doc(s.oneOf("self"), "Default task scope")),
         webEnabled: s.optional(s.doc(s.boolean(), "Enable or disable public web search capability")),
         disabledPlugins: s.optional(s.doc(s.array(s.string(64), 32), "Apps disabled for your Bots on this device")),
         connectApp: s.optional(

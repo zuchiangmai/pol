@@ -37,7 +37,6 @@ import type { ToggleDrafts } from "./event-drafts.tsx";
 import { type HomeContext, ReminderOptions } from "./event-home.tsx";
 import { chatTime, EventMessage, type MaterialAction, materialRequest } from "./event-message.tsx";
 import { chatWithEvents, deliverEvent, type EventNotice, type EventRow, linkedMessage } from "./event-rules.ts";
-import { Handoff, type HandoffTarget } from "./handoff.tsx";
 import { Markdown } from "./markdown.tsx";
 import { memoryReview } from "./memory-review.tsx";
 import { Message, UserText } from "./message-actions.tsx";
@@ -639,8 +638,7 @@ interface HomeChatStageProps {
   readonly saveRoutine: DemosFace["saveRoutine"];
   readonly toggleDrafts: ToggleDrafts;
   readonly runRoutine: DemosFace["runRoutine"];
-  readonly handoffBot: DemosFace["handoffBot"];
-  readonly onOpenHandoff: (target: HandoffTarget) => void;
+  readonly onOpenTask: (job: string, bot: string) => void;
   readonly runAction: DemosFace["runAction"];
   readonly adopt: DemosFace["adopt"];
   readonly stop: DemosFace["stop"];
@@ -674,8 +672,7 @@ export function HomeChatStage({
   saveRoutine,
   toggleDrafts,
   runRoutine,
-  handoffBot,
-  onOpenHandoff,
+  onOpenTask,
   runAction,
   adopt,
   stop,
@@ -690,10 +687,7 @@ export function HomeChatStage({
   const [seenReplies, setSeenReplies] = useState<number>();
   const following = useRef(true);
   const finding = useRef(false);
-  const lastSent = activeForCurrentBot?.events.findLast(
-    (event) =>
-      event.kind === "user" || event.kind === "steer" || (event.kind === "handoff" && parseEventJson(event.data)?.phase === "sent"),
-  )?.seq;
+  const lastSent = activeForCurrentBot?.events.findLast((event) => event.kind === "user" || event.kind === "steer")?.seq;
   const followKey = activeForCurrentBot ? `${activeForCurrentBot.job}:${lastSent ?? 0}` : undefined;
   const [skipped, setSkipped] = useState<string>();
   useLayoutEffect(() => {
@@ -804,7 +798,6 @@ export function HomeChatStage({
   const timeline = messages.length ? chatWithEvents(rows, messages) : rows;
   const replies = messages.length + rows.reduce((count, { turn }) => count + Number(turn.kind === "assistant" && !turn.streaming), 0);
   const unread = seenReplies === undefined ? 0 : replies - seenReplies;
-  const otherBots = snap.bots.filter((b) => b.id !== snap.activeBot.id);
 
   const followUp =
     (activeForCurrentBot && activeForCurrentBot.state !== "done" && recoveryFor(activeForCurrentBot).kind !== "retry") ||
@@ -823,7 +816,6 @@ export function HomeChatStage({
       ask: activeForCurrentBot.ask,
       keepSelection: true,
       bot: activeForCurrentBot.bot,
-      scope: activeForCurrentBot.scope,
       ...(latestCheckpoint ? { fromJob: activeForCurrentBot.job, fromCheckpoint: latestCheckpoint.seq, continueBot: false } : {}),
     });
     if (!res.ok) {
@@ -1028,10 +1020,6 @@ export function HomeChatStage({
                   );
                 }
 
-                if (turn.kind === "handoff") {
-                  return <Handoff key={messageKey} turn={turn} bots={otherBots} clock={clockLabel} onOpen={onOpenHandoff} t={t} />;
-                }
-
                 if (turn.kind === "user") {
                   const userText = turn.resumed ? t("Resume") : turn.text;
                   const linked = linkedMessage(userText, eventLinks);
@@ -1230,9 +1218,6 @@ export function HomeChatStage({
                           followUp,
                           disabled: snap.busy || snap.mode === "none",
                           onRetry: () => void onRetryActive(),
-                          ...(otherBots.length
-                            ? { onHandoff: () => uiActions.openHandoff(activeForCurrentBot.job, otherBots[0]?.id ?? "") }
-                            : {}),
                         }
                       : undefined;
                   return (
@@ -1342,8 +1327,8 @@ export function HomeChatStage({
                     turn={turn}
                     snap={snap}
                     resume={resume}
-                    onRetry={current ? onRetryActive : async () => onOpenHandoff({ job: task.job, bot: task.bot })}
-                    onFollowUp={() => (current ? composerInputRef.current?.focus() : onOpenHandoff({ job: task.job, bot: task.bot }))}
+                    onRetry={current ? onRetryActive : async () => onOpenTask(task.job, task.bot)}
+                    onFollowUp={() => (current ? composerInputRef.current?.focus() : onOpenTask(task.job, task.bot))}
                     message={taskErrorText}
                     t={t}
                   />
@@ -1358,12 +1343,7 @@ export function HomeChatStage({
                     rows.some((row) => row.task.job === item.job),
                 )
                 .map((item) => (
-                  <button
-                    type="button"
-                    className="dm-pill-btn"
-                    key={item.job}
-                    onClick={() => onOpenHandoff({ job: item.job, bot: item.bot })}
-                  >
+                  <button type="button" className="dm-pill-btn" key={item.job} onClick={() => onOpenTask(item.job, item.bot)}>
                     {item.question?.prompt || t("Needs Your Input")}
                   </button>
                 ))}
@@ -1378,7 +1358,7 @@ export function HomeChatStage({
                   configure={configure}
                   answer={answer}
                   attach={() => fileInput.current?.click()}
-                  reload={() => onOpenHandoff({ job: inputs.job, bot: activeForCurrentBot.bot })}
+                  reload={() => onOpenTask(inputs.job, activeForCurrentBot.bot)}
                   t={t}
                 />
               ) : question ? (
@@ -1507,7 +1487,6 @@ export function HomeChatStage({
           steer={timing.steer}
           learning={learning}
           resume={resume}
-          handoffBot={handoffBot}
           stop={stop}
           toast={toast}
           t={t}

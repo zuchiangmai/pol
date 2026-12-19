@@ -986,37 +986,6 @@
   min-width: 0;
 }
 
-.dm-handoff {
-  display: grid;
-  gap: 6px;
-  padding-inline-start: 12px;
-  border-inline-start: 2px solid var(--ui-line);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.dm-handoff-line {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  color: var(--ui-muted);
-  font-size: 13px;
-}
-
-.dm-handoff-line .dm-mini-link {
-  padding-inline: 0;
-  font-size: inherit;
-  overflow-wrap: anywhere;
-  text-align: start;
-}
-
-.dm-handoff-ask {
-  color: var(--ui-muted);
-  font-size: 13px;
-  white-space: pre-wrap;
-}
-
 .dm-user-wrap {
   display: flex;
   flex-direction: column;

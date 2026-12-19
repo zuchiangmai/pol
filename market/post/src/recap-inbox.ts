@@ -385,7 +385,6 @@ export function recapInbox(
         owner !== viewer ||
         (expected.bot && result.bot !== expected.bot) ||
         result.state !== "done" ||
-        result.tainted !== false ||
         result.profile !== "writing"
       )
         continue;

@@ -60,7 +60,6 @@ test("ArrowUp recalls only the current Bot’s last visible request as an editab
             answer={send}
             steer={send}
             resume={send}
-            handoffBot={send}
             stop={send}
             toast={send}
             t={(key) => key}
@@ -153,7 +152,6 @@ test("one visible draft follows the reader out of the drawer and clears after a 
             answer={send}
             steer={send}
             resume={send}
-            handoffBot={send}
             stop={send}
             toast={send}
             t={(key) => key}
@@ -308,7 +306,6 @@ test("Find stays inside the visible Bot chat, holds a match through updates and 
             runRoutine={send}
             saveMemory={send}
             deleteMemory={send}
-            handoffBot={send}
             runAction={send}
             adopt={send}
             stop={send}

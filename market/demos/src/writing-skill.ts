@@ -1,8 +1,7 @@
 import { recapArticles, recapSource } from "@pol/app-kit";
 import { selectedDraft } from "./chat.ts";
-import { handoffTurns } from "./handoffs.ts";
 import type { LearningAction } from "./learning-types.ts";
-import type { DemosDraftRef, DemosSnapshot, DemosTaskDetail } from "./model.ts";
+import type { DemosDraftRef, DemosSnapshot } from "./model.ts";
 import { canReceiveInPost, verifiedArticle } from "./recap-delivery.ts";
 
 type SourceAction = "example" | "exclude" | "include";
@@ -53,10 +52,6 @@ export function writingRequest(raw: string): WritingRequest | undefined {
   }
 }
 
-function delegated(task: DemosTaskDetail) {
-  return [...handoffTurns(task).values()].some((turn) => turn.direction === "incoming");
-}
-
 export function privateWritingChat(snap: DemosSnapshot): boolean {
   const active = snap.active;
   return Boolean(
@@ -66,7 +61,7 @@ export function privateWritingChat(snap: DemosSnapshot): boolean {
       !snap.cityClosed &&
       snap.scope === "self" &&
       snap.activeBot.scope === "self" &&
-      (!active || (active.owner === snap.me && active.bot === snap.activeBot.id && active.scope === "self" && !delegated(active))),
+      (!active || (active.owner === snap.me && active.bot === snap.activeBot.id && active.scope === "self")),
   );
 }
 
@@ -81,7 +76,6 @@ export function writingSelection(snap: DemosSnapshot, request: WritingRequest, r
   if (
     !task?.postDraftId ||
     task.bot !== view.bot ||
-    delegated(task) ||
     !canReceiveInPost(snap, task) ||
     !verifiedArticle(task) ||
     (ref && selectedDraft(active, task, ref)?.kind !== "post_article")

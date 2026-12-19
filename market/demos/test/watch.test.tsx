@@ -480,7 +480,7 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
   }
 });
 
-test("live activity row never fabricates client-side elapsed minutes and taint never locks web search", async () => {
+test("live activity row never fabricates client-side elapsed minutes and web search stays unlocked", async () => {
   await applyLanguages(["en"]);
   const startCalls: ValueMap[] = [];
   let mode: "thinking" | "tool" | "plan" = "thinking";
@@ -504,7 +504,6 @@ test("live activity row never fabricates client-side elapsed minutes and taint n
                 owner: ADA,
                 job,
                 state: "running",
-                tainted: true,
                 unread: 0,
                 memoryCount: 1,
                 routineCount: 0,
@@ -519,7 +518,6 @@ test("live activity row never fabricates client-side elapsed minutes and taint n
             owner: ADA,
             job,
             state: "running",
-            tainted: true,
             unread: 0,
             memoryCount: 1,
             routineCount: 0,
@@ -529,7 +527,7 @@ test("live activity row never fabricates client-side elapsed minutes and taint n
         if (call === "routine-list") return { routines: [] };
         if (call === "memory-list") {
           return {
-            memories: [{ id: "m1", bot: "pol", topic: "Notes", text: "Private note", tainted: true, updatedAt: sixteenMinutesAgo }],
+            memories: [{ id: "m1", bot: "pol", topic: "Notes", text: "Private note", updatedAt: sixteenMinutesAgo }],
           };
         }
         if (call === "start") {
@@ -559,7 +557,6 @@ test("live activity row never fabricates client-side elapsed minutes and taint n
             owner: ADA,
             role: "general",
             state: "running",
-            tainted: true,
             steps: 1,
             tokens: 25,
             plan: mode === "plan" ? [{ title: "Comparing solar quotes", status: "in_progress" }] : [],
