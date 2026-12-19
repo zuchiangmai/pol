@@ -80,6 +80,7 @@ test("turning a service row off takes its endpoints, and those of the rows that 
   expect(http?.paths()).toEqual([
     "dev-handle",
     "pol-city",
+    "pol-diff-sum",
     "pol-garden/",
     "pol-near",
     "pol-near/",
