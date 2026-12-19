@@ -5,6 +5,7 @@ import type { Deps } from "../../deps.ts";
 import { TopBar } from "../../parts.tsx";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { DevicePhoto } from "../device-photo.tsx";
+import { AboutYouForm, useAboutYou } from "./bike-about.tsx";
 import { type BikeCheck, type BikeSample, type BikeSession, type BikeState, HR_WARN_MS, readinessOf } from "./bike-flow.ts";
 import { bikePage } from "./bike-model.ts";
 import { type SpeedUnit, speedIn, speedLabel, speedUnitOf } from "./speed.ts";
@@ -127,6 +128,9 @@ export function BikeSelf({
   const [now, setNow] = useState(() => deps.now());
   const [pending, setPending] = useState(false);
   const alive = useRef(true);
+  const [need, recheck] = useAboutYou(deps);
+  const [checked, setChecked] = useState(false);
+  const start = useRef<HTMLDivElement>(null);
 
   useEffect(
     () =>
@@ -157,9 +161,10 @@ export function BikeSelf({
   useEffect(() => {
     alive.current = true;
     void (async () => {
-      if (!(await deps.bike.saved(device))) return;
+      if (!(await deps.bike.saved(device))) return void (alive.current && setChecked(true));
       const r = await deps.bike.check(device);
       onResult(r);
+      if (alive.current) setChecked(true);
       if (r.ok && (r.unsaved || deps.bike.following(r.session))) setWatch((n) => n + 1);
     })();
     return () => {
@@ -183,6 +188,7 @@ export function BikeSelf({
     { readiness: connected ? readinessOf(state, sample) : "waiting", mine, lastHr, refused, unsaved, now: riding ? now : deps.now() },
     HR_WARN_MS,
   );
+  const asks = !!need && (need.birth || need.weight);
   const testing = pending || page.phase === "riding" || page.phase === "sorting" || page.phase === "unsaved";
   useEffect(() => (testing ? deps.db.pin() : undefined), [testing, deps]);
 
@@ -274,12 +280,30 @@ export function BikeSelf({
           ) : null}
           {page.hint ? <p className="h-notice-t">{hintText(page.hint)}</p> : null}
           {err ? <p className="h-notice-t">{failText(err)}</p> : null}
-          {!page.hint && !err && page.phase === "idle" ? (
+          {!page.hint && !err && page.phase === "idle" && need && !asks ? (
             <p className="h-note">{t("The bike and the strap are ready. You can start.")}</p>
           ) : null}
-          <Button variant="primary" disabled={pending || !page.canStart || page.phase === "sorting"} onClick={() => void begin()}>
-            {pending ? t("Starting…") : t("Start test")}
-          </Button>
+          {asks && checked && page.phase !== "sorting" && page.phase !== "unsaved" ? (
+            <AboutYouForm
+              deps={deps}
+              need={need}
+              saved={async () => {
+                changed();
+                await recheck();
+                requestAnimationFrame(() => start.current?.focus());
+              }}
+            />
+          ) : (
+            <div ref={start} tabIndex={-1} className="h-bike-go">
+              <Button
+                variant="primary"
+                disabled={pending || !need || asks || !page.canStart || page.phase === "sorting"}
+                onClick={() => void begin()}
+              >
+                {pending ? t("Starting…") : need ? t("Start test") : t("Loading…")}
+              </Button>
+            </div>
+          )}
         </>
       )}
     </div>

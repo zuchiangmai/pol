@@ -24,14 +24,14 @@ describe("profile", () => {
     expect(isComplete({ birth: "1990-07", gender: "Female" })).toBe(false);
   });
 
-  it("tells the seca flow to register again only when something actually changed", async () => {
+  it("makes the devices start over only when a value already there becomes another, not when an empty one is filled in", async () => {
     const r = rig();
     await r.p.set({ birth: "1990-07", gender: "Female", ethnicity: "Asian" });
-    expect(r.forgot).toHaveLength(1);
+    expect(r.forgot).toHaveLength(0);
     await r.p.set({ gender: "Female" });
-    expect(r.forgot).toHaveLength(1);
+    expect(r.forgot).toHaveLength(0);
     await r.p.set({ gender: "Male" });
-    expect(r.forgot).toHaveLength(2);
+    expect(r.forgot).toHaveLength(1);
   });
 
   it("rejects malformed values and works out the age in whole years", async () => {

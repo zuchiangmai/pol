@@ -2,6 +2,7 @@ import { domain } from "@pol/locale/words";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AiSettings } from "./ai/ai-settings.tsx";
 import { AiTrust } from "./ai/ai-trust.tsx";
+import { BikePage } from "./board/bike-page.tsx";
 import { CvdPage } from "./board/cvd-page.tsx";
 import { CvdSurvey } from "./board/cvd-survey.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
@@ -10,7 +11,6 @@ import { Chat } from "./chat/chat.tsx";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { BikeRide } from "./devices/bike/bike-model.ts";
-import { BikeReport } from "./devices/bike/bike-report.tsx";
 import type { DynamoMode, DynamoTest } from "./devices/dynamo/dynamo-model.ts";
 import { DynamoReport } from "./devices/dynamo/dynamo-report.tsx";
 import { type FdSession, sessionsOf } from "./devices/forcedecks/fd-model.ts";
@@ -42,6 +42,7 @@ import { References } from "./references.tsx";
 import { Review } from "./review.tsx";
 import { PastStayPage, RoomHistory, RoomPastCard } from "./room/room-history.tsx";
 import { liveStayOf, RoomCard, RoomIntro, RoomNotices, usePastStays, useRoom } from "./room/room-self.tsx";
+import { StayPage } from "./room/stay-page.tsx";
 import { ScanSheet } from "./scan-sheet.tsx";
 import { AppleRow } from "./sources/apple-import.tsx";
 import { CloudReturn, cloudAbandoned, cloudOf } from "./sources/cloud.tsx";
@@ -301,6 +302,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     sub.startsWith("chat/") ||
     sub.startsWith("sources/") ||
     sub.startsWith("sleep-room/history") ||
+    sub === "sleep-room/stay" ||
     sub === "sleep" ||
     sub === "cvd" ||
     sub === "cvd/survey" ||
@@ -380,11 +382,20 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         }}
       />
     );
+  else if (sub === "sleep-room/stay" || (navRoom !== null && secaDevice === navRoom.room))
+    page = (
+      <StayPage
+        deps={deps}
+        room={room}
+        past={!!pastStays?.length}
+        back={sub === "sleep-room/stay" ? () => go("health") : up}
+        scan={() => scanDevice(deps)}
+        changed={refresh}
+      />
+    );
   else if (sub === "sleep-room") page = <RoomIntro back={up} scan={() => scanDevice(deps)} />;
   else if (sub === "sleep-room/history")
-    page = (
-      <RoomHistory deps={deps} stays={pastStays} current={navRoom} back={navRoom ? () => go(`health/s/${navRoom.room}`) : up} go={go} />
-    );
+    page = <RoomHistory deps={deps} stays={pastStays} current={navRoom} back={navRoom ? () => go("health/sleep-room/stay") : up} go={go} />;
   else if (sub.startsWith("sleep-room/history/")) {
     const id = sub.slice("sleep-room/history/".length);
     page = (
@@ -440,7 +451,8 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (sub === "review") page = <Review deps={deps} back={up} changed={refresh} />;
   else if (sub === "seca") page = <SecaReport scans={ready ? scans : null} back={up} pdfFor={deps.seca.pdfFor} />;
   else if (sub === "fd") page = <FdReport sessions={ready ? fd : null} back={up} />;
-  else if (sub === "bike") page = <BikeReport rides={ready ? rides : null} series={bikeSeries} back={up} />;
+  else if (sub === "bike")
+    page = <BikePage deps={deps} rides={ready ? rides : null} series={bikeSeries} stamp={version} on={ready} go={go} back={up} />;
   else if (sub === "dynamo") page = <DynamoReport tests={ready ? dyn : null} series={dynamoSeries} back={up} />;
   else if (sub === "more") {
     at = "more";
@@ -516,7 +528,10 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
                 at ??
                 (sub === "seca" || sub === "fd" || sub === "bike" || sub === "dynamo"
                   ? sub
-                  : (navRoom !== null && secaDevice === navRoom.room) || sub === "sleep-room" || sub.startsWith("sleep-room/history")
+                  : (navRoom !== null && secaDevice === navRoom.room) ||
+                      sub === "sleep-room" ||
+                      sub === "sleep-room/stay" ||
+                      sub.startsWith("sleep-room/history")
                     ? "room"
                     : null)
               }

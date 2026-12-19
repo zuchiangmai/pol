@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cvdTile, RiskLine, type TileModel } from "../src/client/board/cvd-card.tsx";
-import { viewOf } from "../src/client/board/cvd-data.ts";
+import { riderOf, viewOf } from "../src/client/board/cvd-data.ts";
 import type { Enter } from "../src/client/board/cvd-inputs.tsx";
 import { CvdBoardCard, CvdPageView } from "../src/client/board/cvd-page.tsx";
 import { type SurveyResult, SurveyView, shownQuestions } from "../src/client/board/cvd-survey.tsx";
@@ -220,6 +220,55 @@ describe("dashboard card", () => {
     expect(group.textContent).toContain("Higher risk group");
     expect(group.textContent).toContain("Risk scores are for people without heart or blood vessel disease");
     expect((await draw(<CvdBoardCard view={viewOf(record({ bp: null }), PROFILE, NOW)} go={vi.fn()} />)).textContent).toBe("");
+  });
+
+  const fitRide = (ago: number, power: number) => ({
+    start_ms: NOW - ago * DAY,
+    fitness: {
+      efforts: [{ power, hr: 130, late: false }],
+      peak: null,
+      hasHr: true,
+      kg: { value: 75, at: NOW - ago * DAY },
+      rest: 60,
+    },
+  });
+
+  it("shows the bike's VO2 max next to the watch's, also for someone who has no risk estimate", async () => {
+    const rides = [fitRide(1, 150), fitRide(5, 130), fitRide(9, 140), fitRide(120, 300)];
+    const watch = { ...lab(44, "mL/min/kg", 2), source: "Watch" };
+    const full = await draw(<CvdBoardCard view={viewOf(record({ vo2max: watch }), PROFILE, NOW, rides)} go={vi.fn()} />);
+    expect(full.textContent).toContain("8.1%");
+    expect(full.textContent).toContain("VO2 max, power bike42 mL/kg/minestimate, middle of 3 rides");
+    expect(full.textContent).toContain("VO2 max44 mL/kg/min");
+    const bare = record({ panel: false, bp: null, restingHr: null });
+    const slim = await draw(<CvdBoardCard view={viewOf(bare, PROFILE, NOW, rides)} go={vi.fn()} />);
+    expect(slim.querySelector("h2")?.textContent).toBe("Cardiovascular");
+    expect(slim.textContent).toContain("VO2 max, power bike");
+    expect(slim.textContent).not.toMatch(/risk|lab tests/i);
+    const page = await draw(<CvdPageView view={viewOf(bare, PROFILE, NOW, rides)} go={vi.fn()} />);
+    expect(page.textContent).toContain("Before you start");
+    expect(page.textContent).toContain("VO2 max, power bike");
+    expect(page.textContent).toContain("sometimes more than 20% off");
+  });
+
+  it("warns next to the number when the person takes blood pressure medicine, and leaves the risk estimate as it was", async () => {
+    const rides = [fitRide(1, 150)];
+    const med = record({ answers: { ...record().answers, bpMed: "yes" } });
+    expect((await draw(<CvdBoardCard view={viewOf(med, PROFILE, NOW, rides)} go={vi.fn()} />)).textContent).toContain(
+      "You take blood pressure medicine.",
+    );
+    expect(viewOf(record(), PROFILE, NOW, rides).result).toEqual(viewOf(record(), PROFILE, NOW).result);
+    expect(viewOf(record(), { gender: "Male" }, NOW, rides).bikeVo2).toBeNull();
+  });
+
+  it("treats a raised risk, known disease and pregnancy as reasons not to suggest riding harder", () => {
+    const careful = (r: CvdRecord) => riderOf(viewOf(r, PROFILE, NOW)).careful;
+    const said = (o: Partial<CvdRecord["answers"]>) => record({ answers: { ...record().answers, ...o } });
+    expect(viewOf(record(), PROFILE, NOW).result).toMatchObject({ kind: "risk", band: "high" });
+    expect(careful(record())).toBe(true);
+    expect(careful(said({ known: "yes" }))).toBe(true);
+    expect(careful(said({ pregnant: "yes" }))).toBe(true);
+    expect(careful(record({ bp: null }))).toBe(false);
   });
 
   it("explains why there is no number", async () => {

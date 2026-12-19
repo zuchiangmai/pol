@@ -29,6 +29,50 @@ export function References({ back }: { back: () => void }) {
       ],
     ],
     [
+      t("Sleep Room"),
+      t("The night report in the Sleep Room takes its comfortable ranges and notes from these studies and guidelines."),
+      [
+        [
+          t("Bedroom air, temperature and sleep efficiency"),
+          "Basner M, et al. Associations of bedroom PM2.5, CO2, temperature, humidity, and noise with sleep: an observational actigraphy study. Sleep Health. 2023;9(3):253–263.",
+        ],
+        [
+          t("CO₂ and sleep"),
+          "Kang M, et al. Ventilation causing an average CO2 concentration of 1,000 ppm has negative impacts on sleep: a field-lab study on healthy youth. Build Environ. 2024;249:111118.",
+        ],
+        [
+          t("Night temperature and sleep"),
+          "Baniassadi A, et al. Nighttime ambient temperature and sleep in community-dwelling older adults. Sci Total Environ. 2023;899:165623.",
+        ],
+        [
+          t("Fine dust guideline"),
+          "World Health Organization. WHO global air quality guidelines: particulate matter (PM2.5 and PM10), ozone, nitrogen dioxide, sulfur dioxide and carbon monoxide. 2021.",
+        ],
+      ],
+    ],
+    [
+      t("VO2 max estimate"),
+      t("The estimate from the power bike turns steady power into oxygen use, then uses heart rate to work out the maximum."),
+      [
+        [
+          t("Oxygen use at a given power"),
+          "American College of Sports Medicine. ACSM’s guidelines for exercise testing and prescription: leg cycling equation.",
+        ],
+        [
+          t("Maximum heart rate by age"),
+          "Tanaka H, Monahan KD, Seals DR. Age-predicted maximal heart rate revisited. J Am Coll Cardiol. 2001;37(1):153–156.",
+        ],
+        [
+          t("Heart rate and oxygen use"),
+          "Swain DP, Leutholtz BC. Heart rate reserve is equivalent to %VO2 reserve, not to %VO2max. Med Sci Sports Exerc. 1997;29(3):410–414.",
+        ],
+        [
+          t("Estimating from one steady stage"),
+          "Swain DP, et al. Validation of a new method for estimating VO2max based on VO2 reserve. Med Sci Sports Exerc. 2004;36(8):1421–1426.",
+        ],
+      ],
+    ],
+    [
       t("Cardiovascular risk"),
       t("The cardiovascular risk card chooses its model, risk levels and lab lines from these studies and guidelines."),
       [

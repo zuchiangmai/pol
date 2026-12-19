@@ -59,7 +59,16 @@ interface Kept {
 
 type Ended = { stay: string; room: string; name: string; reason: Reason; to: number };
 
-type RoomPull = { ok: true; written: number; finished: boolean; more: boolean } | Failure | { ok: false; code: "none" };
+type RoomPull = { ok: true; written: number; finished: boolean; more: boolean; skipped?: true } | Failure | { ok: false; code: "none" };
+
+interface RoomLocks {
+  request<T>(name: string, options: { ifAvailable?: boolean }, fn: (got: boolean) => Promise<T>): Promise<T>;
+}
+
+export const roomLocks = (): RoomLocks | undefined => {
+  const l = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  return l ? { request: (name, options, fn) => l.request(name, options, (held) => fn(held !== null)) } : undefined;
+};
 
 export interface RoomDeps {
   scratch: { get(k: string): Promise<unknown>; set(k: string, v: unknown): Promise<unknown> };
@@ -69,6 +78,7 @@ export interface RoomDeps {
   importRoom(a: RoomImport): Promise<{ written: number }>;
   now(): number;
   tz(at: number): number;
+  locks?: RoomLocks | undefined;
 }
 
 export interface RoomSelf {
@@ -159,10 +169,14 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
   };
   const listeners = new Set<() => void>();
   const update = <T>(fn: (k: Kept) => T): Promise<T> => {
-    const run = chain.then(async () => {
+    const change = async () => {
       const k = await load();
       const out = fn(k);
       await d.scratch.set(K, await d.box.seal(k));
+      return out;
+    };
+    const run = chain.then(async () => {
+      const out = await (d.locks ? d.locks.request("physimind:room", {}, change) : change());
       for (const l of listeners)
         try {
           l();
@@ -177,6 +191,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
     chain = run.catch(() => {});
     return run;
   };
+  const asked = new Set<string>();
   const flights = new Map<string, Promise<RoomPull>>();
   const timed = async <T>(p: Promise<T>, late: T): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -337,10 +352,11 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
     pull(stay) {
       const running = flights.get(stay);
       if (running) return running;
-      const run = (async (): Promise<RoomPull> => {
+      const fetchAll = async (): Promise<RoomPull> => {
         const gen = (await read()).gen;
         const first = (await read()).stays[stay];
-        if (first && first.tz === null) {
+        if (first && first.tz === null && !asked.has(first.room)) {
+          asked.add(first.room);
           const p = await self.place(first.room);
           if (p.ok)
             await update((k) => {
@@ -443,7 +459,12 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
           if (done.finished || !more) return { ok: true, written, finished: done.finished, more: false };
         }
         return { ok: true, written, finished: false, more: true };
-      })();
+      };
+      const run = d.locks
+        ? d.locks.request("physimind:room-pull", { ifAvailable: true }, (got) =>
+            got ? fetchAll() : Promise.resolve<RoomPull>({ ok: true, written: 0, finished: false, more: false, skipped: true }),
+          )
+        : fetchAll();
       flights.set(stay, run);
       void run.finally(() => flights.delete(stay)).catch(() => {});
       return run;

@@ -1,6 +1,7 @@
 import { domain, fmt } from "@pol/locale/words";
 import type { RoomBucket } from "../lib/health/db/room.ts";
 import { BED_CODES } from "../lib/health/metrics/bed.ts";
+import { AIR_BANDS, type AirLevel, airLevel } from "../lib/health/score/room/bands.ts";
 import { digits, unitLabel } from "../model.ts";
 
 const t = domain("health");
@@ -27,37 +28,29 @@ export const ROOM_CODES: ReadonlySet<string> = new Set([...AIR_CODES, ...[...BED
 
 type Tone = "ok" | "fair" | "poor";
 
-interface Band {
-  scale: [number, number];
-  ok: [number, number];
-  below?: () => string;
-  above: () => string;
-  poor?: number;
-  good: () => string;
-}
-
-const COMFORT: Record<string, Band> = {
-  "x:room_temperature": { scale: [12, 32], ok: [18, 25], below: () => t("Cool"), above: () => t("Warm"), good: () => t("Comfortable") },
-  "x:room_humidity": { scale: [0, 100], ok: [30, 60], below: () => t("Dry"), above: () => t("Humid"), good: () => t("Comfortable") },
-  "x:room_co2": { scale: [400, 2000], ok: [0, 800], above: () => t("Fair"), poor: 1200, good: () => t("Good") },
-  "x:room_pm25": { scale: [0, 50], ok: [0, 15], above: () => t("Fair"), poor: 35, good: () => t("Good") },
+const WORDS: Record<string, { low?: () => string; high: () => string; ok: () => string }> = {
+  "x:room_temperature": { low: () => t("Cool"), high: () => t("Warm"), ok: () => t("Comfortable") },
+  "x:room_humidity": { low: () => t("Dry"), high: () => t("Humid"), ok: () => t("Comfortable") },
+  "x:room_co2": { high: () => t("Fair"), ok: () => t("Good") },
+  "x:room_pm25": { high: () => t("Fair"), ok: () => t("Good") },
 };
 
 export function gaugeOf(code: string, v: number): { ok: [number, number]; at: number } | null {
-  const b = COMFORT[code];
+  const b = AIR_BANDS[code];
   if (!b) return null;
   const [lo, hi] = b.scale;
   const pos = (x: number) => Math.min(100, Math.max(0, ((x - lo) / (hi - lo)) * 100));
   return { ok: [pos(b.ok[0]), pos(b.ok[1])], at: pos(v) };
 }
 
-export function comfortOf(code: string, v: number): { tone: Tone; text: string } | null {
-  const b = COMFORT[code];
-  if (!b) return null;
-  if (b.poor !== undefined && v > b.poor) return { tone: "poor", text: t("Poor") };
-  if (v > b.ok[1]) return { tone: "fair", text: b.above() };
-  if (v < b.ok[0] && b.below) return { tone: "fair", text: b.below() };
-  return { tone: "ok", text: b.good() };
+export function comfortOf(code: string, v: number, kept?: AirLevel | undefined): { tone: Tone; text: string } | null {
+  const level = kept ?? airLevel(code, v);
+  const w = WORDS[code];
+  if (!level || !w) return null;
+  if (level === "poor") return { tone: "poor", text: t("Poor") };
+  if (level === "high") return { tone: "fair", text: w.high() };
+  if (level === "low" && w.low) return { tone: "fair", text: w.low() };
+  return { tone: "ok", text: w.ok() };
 }
 
 export const num = (v: number): string => fmt.number(v, digits(v));
@@ -65,6 +58,7 @@ export const num = (v: number): string => fmt.number(v, digits(v));
 export function withUnit(code: string, v: number): string {
   const u = ROOM_UNITS[code];
   if (!u) return num(v);
+  if (u === "ug/m3") return `${fmt.number(v, { maximumFractionDigits: v < 10 ? 1 : 0 })} ${unitLabel(u)}`;
   return u === "%" ? `${num(v)}%` : `${num(v)} ${unitLabel(u)}`;
 }
 
@@ -150,7 +144,7 @@ export function RoomChart({
   const zone = roomZone ?? zoneOf(undefined);
   const s = summaryOf(buckets);
   if (!s || to <= from) return null;
-  const band = COMFORT[code]?.ok;
+  const band = AIR_BANDS[code]?.ok;
   const avgs = buckets.map((b) => b.avg);
   const core = [Math.min(...avgs), Math.max(...avgs)] as const;
   const spiky = s.max - s.min > 3 * Math.max(core[1] - core[0], Math.abs(s.avg) * 0.05, 1);
