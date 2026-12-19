@@ -11,7 +11,6 @@ import {
   randomKey,
   randomSecretKey,
   secretKeySigner,
-  toHex,
   type ValueMap,
 } from "@pol/zu";
 import type { AgentCityPassRow } from "./store.ts";
@@ -83,11 +82,9 @@ export function validateCityPassCan(rawCan: readonly string[]): string[] {
 }
 
 export function generateCityAgentKey(): { readonly who: string; readonly secretHex: string } {
-  const secret = randomSecretKey();
-  const signer = secretKeySigner(secret);
   return {
-    who: multikeyToDidKey(signer.pub),
-    secretHex: toHex(secret),
+    who: multikeyToDidKey(secretKeySigner(randomSecretKey()).pub),
+    secretHex: "",
   };
 }
 

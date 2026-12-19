@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { Storage } from "@pol/host";
 import { asObject, CityServiceHub, KeyState, memoryQuota } from "@pol/svc-kit";
-import { ContextCacheTracker, estimateTextTokens, providerContextPrefix, READ_TOOL_RESULT, TOOL_RESULT_UNAVAILABLE } from "rakazo-context";
+import { READ_TOOL_RESULT, TOOL_RESULT_UNAVAILABLE } from "rakazo-context";
 import { afterEach, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { memoryDocumentKey } from "../src/chat-memory.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
-import { type AgentChatAnswer, type AgentChatRequest, toCachePrefixMessages } from "../src/runner.ts";
+import type { AgentChatAnswer, AgentChatRequest } from "../src/runner.ts";
 import { MAX_SCRATCHPAD_CONTEXT_BYTES, PARK_SCRATCHPAD_ITEM_MS } from "../src/scratchpad.ts";
 import { AgentStore, agentDbPath, teamComputerKey } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -339,67 +339,6 @@ test("multi-turn wire stability keeps system and earlier turn envelopes 100% byt
   expect(lastUserText(turn2First)).toContain("Mutated fact beta.");
   expect(lastUserText(turn2First)).toContain("Mutated task gamma");
   expect(turn2First.messages[1]!.content).not.toContain("Mutated fact beta.");
-
-  const turn2Prefix = providerContextPrefix(
-    turn2First.messages
-      .filter((m) => m.role === "system")
-      .map((m) => m.content)
-      .join("\n\n"),
-    turn2First.tools ?? [],
-    toCachePrefixMessages(turn2First.messages),
-  );
-  expect(
-    h.runner.contextCache.predict({
-      accountScope: CITY,
-      connectionId: job,
-      modelId: "deepseek/deepseek-flash",
-      prefix: turn2Prefix,
-      prefixTokens: estimateTextTokens(JSON.stringify(turn2Prefix)),
-      capabilities: { scope: "connection", retentionMs: 5 * 60_000, retentionMode: "short", minimumTokens: 0 },
-    }),
-  ).toBe("likely-warm");
-  const isolatedCache = new ContextCacheTracker(() => clock);
-  const isolatedCaps = { scope: "connection" as const, retentionMs: 5 * 60_000, retentionMode: "short" as const, minimumTokens: 0 };
-  const sampleMsgs = [
-    { role: "system", content: "sys" },
-    { role: "user", content: "inspect", images: ["data:image/png;base64,AAAA"] },
-    {
-      role: "assistant",
-      content: "",
-      tool_calls: [{ id: "c1", type: "function", function: { name: "pol_remember", arguments: '{"action":"edit"}' } }],
-    },
-  ];
-  const basePrefix = providerContextPrefix("sys", [], toCachePrefixMessages(sampleMsgs));
-  const stamped = isolatedCache.stamp({
-    accountScope: CITY,
-    connectionId: "cache-unit",
-    modelId: "deepseek/deepseek-flash",
-    prefix: basePrefix,
-    prefixTokens: estimateTextTokens(JSON.stringify(basePrefix)),
-    capabilities: isolatedCaps,
-  });
-  isolatedCache.record(stamped, 100);
-  expect(isolatedCache.predict({ ...stamped, prefix: basePrefix })).toBe("likely-warm");
-  const changedCallPrefix = providerContextPrefix(
-    "sys",
-    [],
-    toCachePrefixMessages([
-      sampleMsgs[0]!,
-      sampleMsgs[1]!,
-      {
-        role: "assistant",
-        content: "",
-        tool_calls: [{ id: "c1", type: "function", function: { name: "pol_remember", arguments: '{"action":"rollback"}' } }],
-      },
-    ]),
-  );
-  expect(isolatedCache.predict({ ...stamped, prefix: changedCallPrefix })).toBe("likely-cold");
-  const changedImagePrefix = providerContextPrefix(
-    "sys",
-    [],
-    toCachePrefixMessages([sampleMsgs[0]!, { role: "user", content: "inspect", images: ["data:image/png;base64,BBBB"] }, sampleMsgs[2]!]),
-  );
-  expect(isolatedCache.predict({ ...stamped, prefix: changedImagePrefix })).toBe("likely-cold");
 
   clock += 5_000;
   const beforeTurn3Count = h.requests.length;

@@ -280,3 +280,74 @@ test("agent_computers and fenced per-bot execution leases support multi-bot team
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("AgentStore upgrades purge retired 0207 taint tables, scrub legacy city-pass secrets, and restart all read-only Pol tools", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-store-clean-"));
+  const dbPath = agentDbPath(dir);
+  const raw = new DatabaseSync(dbPath);
+  try {
+    raw.exec(`
+      create table agent_turn_taints (job_id text not null, reason text not null, created_at integer not null, primary key (job_id, reason)) strict;
+      create table agent_handoffs (target_job text primary key, task_id text not null, source_job text not null, source_seq integer not null, after_seq integer not null, state text not null) strict;
+      create table agent_manuscripts (city text not null, deck text not null, source text not null, primary key (city, deck)) strict;
+      create table agent_city_passes (
+        city text not null, bot_id text not null, record_key text not null, who_did text not null,
+        secret_hex text not null, cap_cid text not null, can_json text not null, end_ms integer,
+        created_at integer not null, updated_at integer not null, primary key (city, bot_id)
+      ) strict;
+      insert into agent_city_passes values ('${CITY}', 'pol', 'city-agent-pol', 'did:key:z6Mkleaked', 'deadbeef', 'bafy1', '["ai/*"]', null, 1, 1);
+    `);
+  } finally {
+    raw.close();
+  }
+
+  const store = new AgentStore(dbPath);
+  try {
+    expect(store.getCityPass(CITY, "pol")?.secretHex).toBe("");
+    store.upsertCityPass({
+      city: CITY,
+      bot: "pol",
+      key: "city-agent-pol",
+      who: "did:key:z6Mkfresh",
+      secretHex: "should-never-persist",
+      cap: "bafy2",
+      can: ["ai/*"],
+      now: 2,
+    });
+    expect(store.getCityPass(CITY, "pol")?.secretHex).toBe("");
+
+    for (const tool of ["apps", "describe", "call", "read_tool_result", "tool_search", "web_search", "web_fetch"]) {
+      const created = store.createJob({
+        city: CITY,
+        asker: ALICE,
+        ask: `Run ${tool}`,
+        slot: "main",
+        think: false,
+        now: 10,
+      });
+      store.updateJob(created.job.id, { state: "running", updatedAt: 11 });
+      store.appendEvent(created.job.id, "tool_call", { callId: `c_${tool}`, tool }, 12);
+      store.recoverRunning(CITY, 20);
+      expect(store.getJob(created.job.id)?.state).toBe("queued");
+    }
+  } finally {
+    store.close();
+  }
+
+  const inspect = new DatabaseSync(dbPath);
+  try {
+    const tables = inspect
+      .prepare(
+        "select name from sqlite_master where type = 'table' and name in ('agent_turn_taints', 'agent_handoffs', 'agent_manuscripts')",
+      )
+      .all();
+    expect(tables).toEqual([]);
+    const secretRow = inspect.prepare("select secret_hex from agent_city_passes where city = ? and bot_id = 'pol'").get(CITY) as {
+      secret_hex?: string;
+    };
+    expect(secretRow.secret_hex).toBe("");
+  } finally {
+    inspect.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

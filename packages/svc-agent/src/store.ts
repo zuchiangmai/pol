@@ -14,6 +14,7 @@ import {
   SvcFailure,
 } from "@pol/svc-kit";
 import { EXECUTION_LEASE_MS } from "rakazo-computer";
+import { READ_TOOL_RESULT } from "rakazo-context";
 import { appendMemoryFact, endDate, latestEndedDate, splitEndedEntries, stampMemoryEntry, wallClock } from "rakazo-memory";
 import { type BotSkill, readBotSkill, skillCard } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
@@ -36,6 +37,7 @@ import { removeAgentJobs } from "./reset-agent-history.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { RosterStore } from "./roster.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
+import { MCP_READ_TOOLS } from "./sandbox-mcp.ts";
 import { ScratchpadStore } from "./scratchpad.ts";
 import { StudyStore } from "./study.ts";
 
@@ -444,7 +446,7 @@ export interface UpsertCityPassInput {
   readonly bot: string;
   readonly key: string;
   readonly who: string;
-  readonly secretHex: string;
+  readonly secretHex?: string;
   readonly cap: string;
   readonly can: readonly string[];
   readonly end?: number;
@@ -650,7 +652,7 @@ const SCHEMA = `
     bot_id      text not null,
     record_key  text not null,
     who_did     text not null,
-    secret_hex  text not null,
+    secret_hex  text not null default '',
     cap_cid     text not null,
     can_json    text not null,
     end_ms      integer,
@@ -1003,7 +1005,7 @@ function rowToCityPass(row: Record<string, unknown>): AgentCityPassRow {
     bot: String(row.bot_id),
     key: String(row.record_key),
     who: String(row.who_did),
-    secretHex: String(row.secret_hex),
+    secretHex: "",
     cap: String(row.cap_cid),
     can,
     ...(typeof row.end_ms === "number" ? { end: row.end_ms } : {}),
@@ -1232,7 +1234,19 @@ function rowToRoutine(row: Record<string, unknown>): AgentRoutineRow {
   };
 }
 
-const restartableTools = new Set(["read", "ls", "list_services", "search_records", "get_record", "update_plan"]);
+const restartableTools = new Set([
+  "read",
+  "ls",
+  "tool_search",
+  READ_TOOL_RESULT,
+  ...MCP_READ_TOOLS,
+  "list_services",
+  "search_records",
+  "get_record",
+  "web_search",
+  "web_fetch",
+  "update_plan",
+]);
 
 function canRestartTurn(events: readonly AgentEventRow[]): boolean {
   const unsettled = new Map<string, string>();
@@ -1347,6 +1361,17 @@ export class AgentStore {
     }
     this.db.exec("create index if not exists agent_jobs_owner_did on agent_jobs(city, owner_did, updated_at desc)");
     this.db.exec("create index if not exists agent_jobs_bot on agent_jobs(city, bot_id, updated_at desc)");
+    this.db.exec("update agent_city_passes set secret_hex = '' where secret_hex != ''");
+    if (mode !== "preserve") {
+      this.db.exec(`
+        drop trigger if exists agent_turn_taints_job_removed;
+        drop table if exists agent_turn_taints;
+        drop table if exists agent_handoffs;
+        drop table if exists agent_manuscript_parts;
+        drop table if exists agent_manuscript_writes;
+        drop table if exists agent_manuscripts;
+      `);
+    }
 
     this.getByClientStmt = this.db.prepare("select * from agent_jobs where city = ? and asker = ? and client_id = ?");
     this.getClientReqStmt = this.db.prepare(
@@ -3101,13 +3126,13 @@ export class AgentStore {
           on conflict(city, bot_id) do update set
             record_key = excluded.record_key,
             who_did = excluded.who_did,
-            secret_hex = excluded.secret_hex,
+            secret_hex = '',
             cap_cid = excluded.cap_cid,
             can_json = excluded.can_json,
             end_ms = excluded.end_ms,
             updated_at = excluded.updated_at`,
         )
-        .run(input.city, cleanBot, input.key, input.who, input.secretHex, input.cap, canJson, endMs, createdAt, now);
+        .run(input.city, cleanBot, input.key, input.who, "", input.cap, canJson, endMs, createdAt, now);
       const saved = this.getCityPass(input.city, cleanBot);
       if (!saved) throw new Error("failed to save city pass");
       return saved;
@@ -3156,14 +3181,6 @@ export class AgentStore {
       | Record<string, unknown>
       | undefined;
     return row ? rowToComputer(row) : undefined;
-  }
-
-  listComputersForOwner(city: string, owner: string): AgentComputerRow[] {
-    if (!this.db.isOpen) return [];
-    const rows = this.db
-      .prepare("select * from agent_computers where city = ? and owner_did = ? order by updated_at desc")
-      .all(city, owner) as Record<string, unknown>[];
-    return rows.map(rowToComputer);
   }
 
   upsertComputer(input: UpsertComputerInput): AgentComputerRow {

@@ -23,7 +23,7 @@ import {
 } from "@pol/zu";
 import { afterEach, describe, expect, test } from "vitest";
 import { agentMeter } from "../src/agent.ts";
-import { buildArchivePublishRecord } from "../src/city-pass.ts";
+import { buildArchivePublishRecord, generateCityAgentKey } from "../src/city-pass.ts";
 import { AgentStore, agentProvider, type CityRecordSigner, Config, createBuiltinTools, ToolRegistry } from "../src/index.ts";
 import { createPiVm } from "../src/testing.ts";
 
@@ -427,6 +427,8 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       expect(pass.bot).toBe("pol");
       expect(pass.who.startsWith("did:key:z6Mk")).toBe(true);
       expect(pass.active).toBe(true);
+      expect(generateCityAgentKey().secretHex).toBe("");
+      expect(h.store.getCityPass(h.CITY, "pol")?.secretHex).toBe("");
 
       const capFound = h.storage.find(Cid.parse(pass.cap));
       expect(capFound?.header.by).toBe(h.CITY);
