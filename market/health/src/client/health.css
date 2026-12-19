@@ -386,6 +386,7 @@
   @container app (min-width: 760px) {
     .h-room-in { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-areas: "hero what" "hero priv" "hero go"; align-items: start; column-gap: 20px; }
     .h-room-in:has(.h-room-how) { grid-template-areas: "hero what" "hero how" "hero priv" "hero go"; }
+    .h-room-in:not(:has(.h-room-priv)) { grid-template-areas: "hero what" "hero how" "hero go"; }
     .h-room-what.h-room-how { grid-area: how; }
     .h-room-hero { grid-area: hero; block-size: 100%; justify-content: center; padding: 40px 32px; }
     .h-room-what { grid-area: what; }

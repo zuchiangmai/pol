@@ -181,7 +181,7 @@ test("scanning a room's code shows what the room records and checks in, then sho
   expect(box.textContent).toContain(
     "This room’s sensors record around the clock. While you’re checked in, PhysiMind shows the readings from your stay.",
   );
-  expect(box.textContent).toContain("Sensor data from rooms isn’t encrypted for now and is kept on PhysiMind’s servers for 30 days.");
+  expect(box.textContent).not.toContain("Sensor data from rooms isn’t encrypted");
   await click(button(box, "Check In"));
   expect(calls.filter((c) => c !== "sync")).toEqual(["in e1-east", "pull AAAAAAAAAAAAAAAAAAAAAQ"]);
   expect(button(box, "I’ve Left")).toBeTruthy();
@@ -411,9 +411,9 @@ test("a room with one mattress shows its bed temperature once, with no sides to 
 });
 
 const withReadings =
-  (readings: { side: null; code: string; value: number | null; at: number }[], series: unknown[] = []) =>
+  (readings: { side: null; code: string; value: number | null; at: number }[], series: unknown[] = [], hours = 10) =>
   (d: Deps) => {
-    fakeRoom(d, [stayOf({ sides: [], from: NOW - 10 * 3_600_000 })]);
+    fakeRoom(d, [stayOf({ sides: [], from: NOW - hours * 3_600_000 })]);
     d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
     const rpc = d.db.rpc;
     const latest = async () => readings;
@@ -460,6 +460,36 @@ test("a connected mattress shows who-is-in-bed, its settings, time in bed and th
   expect(text).toContain("Time in bed, last 24 hours8 hr");
   expect(text).not.toContain("Bed temperature");
   expect(page.box.textContent).not.toContain("No mattress data");
+});
+
+test("a night with a disconnect says the time in bed may be short, and a score missing from the latest night isn't last night's", async () => {
+  vi.setSystemTime(NOW);
+  const H = 3_600_000;
+  const r = (code: string, value: number, ago: number) => ({ side: null, code, value, at: NOW - ago * H });
+  const page = await open(
+    "s/e1-east",
+    withReadings(
+      [r("x:bed_occupied", 0, 1), r("x:bed_sleep_quality_score", 88, 1), r("x:bed_sleep_routine_score", 71, 25)],
+      [
+        {
+          room: "e1-east",
+          name: "E1 East",
+          side: null,
+          code: "x:bed_occupied",
+          unit: "{state}",
+          tz_min: 420,
+          buckets: [{ at: NOW - 9 * H, avg: 1, min: 1, max: 1, ms: 3 * H, imp: "" }],
+          gaps: [[NOW - 6 * H, NOW - H]],
+        },
+      ],
+      48,
+    ),
+  );
+  const text = page.box.querySelector(".h-matt")?.textContent ?? "";
+  expect(text).toContain("3 hr 0 minMay be too short: the mattress disconnected for part of this time.");
+  expect(text).toContain("88%");
+  expect(text).toContain("No new result");
+  expect(text).not.toContain("71");
 });
 
 test("a mattress reading newer than this device's clock still shows", async () => {

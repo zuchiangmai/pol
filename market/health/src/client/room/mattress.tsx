@@ -12,6 +12,7 @@ import { bucketsOf, quantize, type RoomSpan, type Side, sizeFor, Trend, useSerie
 const t = domain("health");
 
 const DAY_MS = 86_400_000;
+const SAME_NIGHT_MS = DAY_MS / 2;
 const CHARTED: ReadonlySet<string> = new Set(["loinc:8867-4", "x:bed_target_temperature", "x:bed_level", "x:bed_level_temperature"]);
 const STATES: ReadonlySet<string> = new Set(["x:bed_occupied", "x:bed_sleep_stage", "x:bed_mode"]);
 const NIGHT: ReadonlySet<string> = new Set(BED_NIGHT);
@@ -100,6 +101,9 @@ function inBedMs(series: RoomSeries[] | null, side: Side | null): number {
   return bucketsOf(series, "x:bed_occupied", side).reduce((s, b) => s + b.avg * b.ms, 0);
 }
 
+const inBedGap = (series: RoomSeries[] | null, side: Side | null): boolean =>
+  !!series?.some((s) => s.code === "x:bed_occupied" && s.side === side && s.gaps?.length);
+
 function Panel({
   deps,
   stay,
@@ -131,8 +135,11 @@ function Panel({
       return r ? [{ code, ...r }] : [];
     });
   const live = rowsOf(BED_LIVE);
-  const night = rowsOf(BED_NIGHT).filter((r) => r.value !== null);
+  const results = rowsOf(BED_NIGHT);
+  const newest = Math.max(...results.map((r) => (r.value === null ? 0 : r.at)), 0);
+  const night = newest ? results.map((r) => ({ ...r, value: newest - r.at < SAME_NIGHT_MS ? r.value : null })) : [];
   const bedMs = inBedMs(series, side);
+  const partial = inBedGap(series, side);
   const chart = live.some((r) => r.code === picked) ? picked : null;
   if (!live.length && !night.length && !bedMs) return null;
   return (
@@ -157,7 +164,11 @@ function Panel({
             </Tile>
           ))}
           {bedMs >= 60_000 ? (
-            <Tile icon={<Hourglass />} name={past ? t("Time in bed, this stay") : t("Time in bed, last 24 hours")}>
+            <Tile
+              icon={<Hourglass />}
+              name={past ? t("Time in bed, this stay") : t("Time in bed, last 24 hours")}
+              note={partial ? t("May be too short: the mattress disconnected for part of this time.") : undefined}
+            >
               <b className="h-air-v">
                 <Duration ms={bedMs} />
               </b>
@@ -175,9 +186,9 @@ function Panel({
                 key={r.code}
                 icon={ICONS[r.code]}
                 name={metricName(r.code, r.code)}
-                note={t("Updated {time}", { time: fmt.stamp(r.at) })}
+                note={r.value === null ? undefined : t("Updated {time}", { time: fmt.stamp(r.at) })}
               >
-                <Value code={r.code} value={r.value ?? 0} />
+                {r.value === null ? <span className="h-air-none">{t("No new result")}</span> : <Value code={r.code} value={r.value} />}
               </Tile>
             ))}
           </ul>

@@ -1140,6 +1140,9 @@ describe("query_sleep_room", () => {
         at(NOW - 10 * H, "x:bed_temperature", 32, "left"),
         at(NOW - 10 * H, "x:bed_temperature", 30, "right"),
         { ...at(NOW - 10 * H, "x:bed_time_slept", 27_000), unit: "s" },
+        { ...at(NOW - 12 * H, "x:bed_occupied", 1), unit: "{state}" },
+        { ...at(NOW - 10 * H, "x:bed_occupied", 0), value: null, unit: "{state}", detail: { s: "zh/sensor.bed" } },
+        { ...at(NOW - 7 * H, "x:bed_occupied", 0), unit: "{state}" },
       ],
     });
     return { ...toolDb(), roomSeries: async (a) => h.roomSeries(a) };
@@ -1152,6 +1155,8 @@ describe("query_sleep_room", () => {
     expect(r.text).toContain("night of 2026-12-01 | E1 West | Room Temperature | avg 22 Cel, min 20, max 24 | 4 h with data");
     expect(r.text).toContain("E1 West (left side of the bed) | Bed Temperature | avg 32 Cel");
     expect(r.text).toContain("E1 West (right side of the bed) | Bed Temperature | avg 30 Cel");
+    expect(r.text).toContain("| Time in bed | 2 h |");
+    expect(r.text).toContain("at least: the mattress disconnected and presence is unknown for 3 h");
     expect(r.text).toContain("E1 West | Bed Time Slept | 7.5 h | one result for the whole night");
     expect([...box.cites.values()]).toContainEqual(
       expect.objectContaining({ kind: "obs", code: "x:bed_temperature", source: "E1 West/left" }),

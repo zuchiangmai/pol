@@ -794,14 +794,6 @@ export function RoomSelf({
               <li>{t("If you ask the Health Assistant about your stay, data from the room can be sent to the AI service.")}</li>
             </ul>
           </section>
-          <p className="h-room-priv">
-            <Lock aria-hidden="true" />
-            <span>
-              {t(
-                "Sensor data from rooms isn’t encrypted for now and is kept on PhysiMind’s servers for 30 days. People who run the servers could see it.",
-              )}
-            </span>
-          </p>
           <div className="h-room-go">
             {cur ? (
               <Banner tone="warn">

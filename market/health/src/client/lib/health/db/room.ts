@@ -213,6 +213,7 @@ export interface RoomSeries {
   unit: string;
   tz_min: number;
   buckets: RoomBucket[];
+  gaps?: [from: number, to: number][];
 }
 
 const MAX_BUCKETS = 2000;
@@ -306,14 +307,14 @@ export function roomSeries(
   );
   const out: RoomSeries[] = [];
   const before = db.prepare(
-    `SELECT start_ms, tz_min, value, (SELECT uid FROM import WHERE id = import_id) AS imp
+    `SELECT start_ms, tz_min, value, value IS NULL AND detail IS NOT NULL AS cut, (SELECT uid FROM import WHERE id = import_id) AS imp
        FROM v_observation WHERE metric_id = ? AND source_id = ? AND start_ms < ? ORDER BY start_ms DESC LIMIT 1`,
   );
   const inside = db.prepare(
-    `SELECT start_ms, tz_min, value, (SELECT uid FROM import WHERE id = import_id) AS imp
+    `SELECT start_ms, tz_min, value, value IS NULL AND detail IS NOT NULL AS cut, (SELECT uid FROM import WHERE id = import_id) AS imp
        FROM v_observation WHERE metric_id = ? AND source_id = ? AND start_ms >= ? AND start_ms < ? ORDER BY start_ms`,
   );
-  type Row = { start_ms: number; tz_min: number; value: number | string | null; imp?: string | null };
+  type Row = { start_ms: number; tz_min: number; value: number | string | null; cut: number; imp?: string | null };
   const num = (v: Row["value"]): number | null => (v === null || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
   try {
     for (const s of sources) {
@@ -333,8 +334,14 @@ export function roomSeries(
         const seed = before.all<Row>([m.id, s.id, lo])[0];
         const list: Row[] = seed ? [seed, ...rows] : rows;
         const acc = new Map<number, { sum: number; ms: number; min: number; max: number; imp: string }>();
+        const gaps: [number, number][] = [];
         for (const [i, r] of list.entries()) {
           const v = num(r.value);
+          if (Number(r.cut)) {
+            const gap: [number, number] = [Math.max(Number(r.start_ms), lo), Math.min(Number(list[i + 1]?.start_ms ?? hi), hi)];
+            if (gap[1] > gap[0]) gaps.push(gap);
+          }
+          if (isNightly(m.code) && Number(r.start_ms) < lo) continue;
           if (v === null) continue;
           let t = Math.max(Number(r.start_ms), lo);
           const end = Math.min(Number(list[i + 1]?.start_ms ?? hi), hi, Number(r.start_ms) + holdOf(m.code));
@@ -359,7 +366,17 @@ export function roomSeries(
           .filter(([, c]) => c.ms > 0)
           .sort(([x], [y]) => x - y)
           .map(([at, c]) => ({ at, avg: c.sum / c.ms, min: c.min, max: c.max, ms: c.ms, imp: c.imp }));
-        if (buckets.length) out.push({ room: room ?? s.external_id, name: s.name, side, code: m.code, unit: m.unit, tz_min: tz, buckets });
+        if (buckets.length)
+          out.push({
+            room: room ?? s.external_id,
+            name: s.name,
+            side,
+            code: m.code,
+            unit: m.unit,
+            tz_min: tz,
+            buckets,
+            ...(gaps.length ? { gaps } : {}),
+          });
       }
     }
   } finally {

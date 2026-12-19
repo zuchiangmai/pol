@@ -413,6 +413,9 @@ export function createToolbox(
           continue;
         }
         const inBed = s.code === "x:bed_occupied" ? fmt((b.avg * b.ms) / HOUR_MS) : null;
+        const cut = inBed
+          ? (s.gaps ?? []).reduce((ms, [x, y]) => ms + Math.max(0, Math.min(y, b.at + (hours ? HOUR_MS : DAY_MS)) - Math.max(x, b.at)), 0)
+          : 0;
         const hoursLong = s.code === "x:bed_time_slept";
         const nightly = isNightly(s.code) ? fmt(hoursLong ? b.avg / 3600 : b.avg) : null;
         const local = new Date(b.at + s.tz_min * 60_000).toISOString();
@@ -432,7 +435,7 @@ export function createToolbox(
           nightly
             ? `[${id}] ${when} | ${where} | ${name} | ${nightly} ${hoursLong ? "h" : s.unit} | one result for the whole night`
             : inBed
-              ? `[${id}] ${when} | ${where} | Time in bed | ${inBed} h | ${fmt(b.ms / HOUR_MS)} h with data`
+              ? `[${id}] ${when} | ${where} | Time in bed | ${inBed} h | ${fmt(b.ms / HOUR_MS)} h with data${cut ? ` | at least: the mattress disconnected and presence is unknown for ${fmt(cut / HOUR_MS)} h` : ""}`
               : `[${id}] ${when} | ${where} | ${name} | avg ${fmt(b.avg)} ${s.unit}, min ${fmt(b.min)}, max ${fmt(b.max)} | ${fmt(b.ms / HOUR_MS)} h with data`,
         );
       }
