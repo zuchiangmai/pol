@@ -853,3 +853,89 @@ test("exeDevSandbox retries a transient gateway 502 on initial workspace SSH aft
     await sandbox.dispose?.();
   }
 });
+
+test("exeDevSandbox removes ephemeral !sessionId VMs when ssh exec fails with HTTP >= 400, transport error, or caller AbortSignal", async () => {
+  const createdVms: string[] = [];
+  const removedVms: string[] = [];
+  let mode: "http500" | "transport" | "abort-ssh" | "abort-tag" | "ok" = "http500";
+  let activeAbort: AbortController | undefined;
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_ephemeral_cleanup_tok",
+    image: "exeuntu",
+    egress: "integrations",
+    maxSessions: 1,
+    fetcher: async (_input, init) => {
+      const body = typeof init?.body === "string" ? init.body : "";
+      if (body.startsWith("new ")) {
+        const matched = /--name\s+([a-z0-9-]+)/i.exec(body);
+        const vmName = matched?.[1] ?? `pol-sbx-eph-${createdVms.length + 1}`;
+        createdVms.push(vmName);
+        return new Response(JSON.stringify({ vm_name: vmName }), {
+          status: 200,
+          headers: { "content-type": "application/json", "x-exe-exit": "0" },
+        });
+      }
+      if (body.startsWith("tag ")) {
+        if (mode === "abort-tag") {
+          activeAbort?.abort(new Error("caller cancelled during tag"));
+          throw new Error("aborted during tag");
+        }
+        return new Response("tagged\n", { status: 200, headers: { "x-exe-exit": "0" } });
+      }
+      if (body.startsWith("ssh ")) {
+        if (init?.signal?.aborted) {
+          throw init.signal.reason ?? new Error("already aborted");
+        }
+        if (mode === "http500") {
+          return new Response("gateway error during exec\n", { status: 500, headers: { "x-exe-exit": "1" } });
+        }
+        if (mode === "transport") {
+          throw new TypeError("fetch failed");
+        }
+        if (mode === "abort-ssh") {
+          return await new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(init.signal?.reason ?? new Error("caller aborted")), { once: true });
+            activeAbort?.abort(new Error("caller cancelled during ssh"));
+          });
+        }
+        return new Response("ephemeral-ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
+      }
+      if (body.startsWith("rm ")) {
+        expect(init?.signal?.aborted).toBe(false);
+        removedVms.push(body.slice(3).trim());
+        return new Response("removed\n", { status: 200, headers: { "x-exe-exit": "0" } });
+      }
+      return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    },
+  });
+
+  mode = "http500";
+  await expect(sandbox.exec({ language: "sh", code: "echo 1", timeoutMs: 5_000 })).rejects.toThrow(/cloud computer stopped/i);
+  expect(removedVms).toEqual([createdVms[0]]);
+
+  mode = "transport";
+  await expect(sandbox.exec({ language: "sh", code: "echo 2", timeoutMs: 5_000 })).rejects.toThrow(/fetch failed/);
+  expect(removedVms).toEqual([createdVms[0], createdVms[1]]);
+
+  mode = "abort-ssh";
+  activeAbort = new AbortController();
+  await expect(sandbox.exec({ language: "sh", code: "echo 3", timeoutMs: 5_000, signal: activeAbort.signal })).rejects.toThrow(
+    /caller cancelled during ssh/,
+  );
+  expect(removedVms).toEqual([createdVms[0], createdVms[1], createdVms[2]]);
+
+  mode = "abort-tag";
+  activeAbort = new AbortController();
+  await expect(sandbox.exec({ language: "sh", code: "echo 4", timeoutMs: 5_000, signal: activeAbort.signal })).rejects.toThrow(
+    /caller cancelled during tag/,
+  );
+  expect(removedVms).toEqual([createdVms[0], createdVms[1], createdVms[2], createdVms[3]]);
+
+  mode = "ok";
+  const ok = await sandbox.exec({ language: "sh", code: "echo 5", timeoutMs: 5_000 });
+  expect(ok.stdout).toBe("ephemeral-ok\n");
+  expect(removedVms).toEqual(createdVms);
+  expect(removedVms).toHaveLength(5);
+});

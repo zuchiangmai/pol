@@ -1335,13 +1335,17 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const sessionId = req.sessionId?.trim();
 
       const runCommandOnVm = async (
-        vmName: string | undefined,
+        initialVmName: string | undefined,
         runSignal: ReturnType<typeof combineSignals>,
         runId?: string,
+        onVmCreated?: (createdVm: string) => void,
       ): Promise<SandboxExecResult> => {
+        let activeVm = initialVmName;
         try {
-          const activeVm = vmName ?? (await createVm(cfg, runSignal.signal));
-          vmName = activeVm;
+          if (!activeVm) {
+            activeVm = await createVm(cfg, runSignal.signal);
+            onVmCreated?.(activeVm);
+          }
           const execRes = await postExec(
             buildExeSshCommand(activeVm, buildRemoteCommand(req, mergedEnv, runId)),
             cfg.token,
@@ -1361,7 +1365,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
               stderr: `sandbox timed out after ${req.timeoutMs}ms`,
               exitCode: 124,
               timedOut: true,
-              ...(vmName ? { sandboxId: vmName } : {}),
+              ...(activeVm ? { sandboxId: activeVm } : {}),
             };
           }
           throw err;
@@ -1400,9 +1404,9 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const runSignal = combineSignals(req.timeoutMs, req.signal);
       let vmName: string | undefined;
       try {
-        const result = await runCommandOnVm(undefined, runSignal);
-        vmName = result.sandboxId;
-        return result;
+        return await runCommandOnVm(undefined, runSignal, undefined, (createdVm) => {
+          vmName = createdVm;
+        });
       } finally {
         runSignal.cleanup();
         reserved--;

@@ -189,40 +189,147 @@ const inspectTarArchive = (tarBytes: Uint8Array, maxBytes: number, posixPath: Pl
   if (tarBytes.byteLength < 512 || tarBytes.byteLength > maxBytes || tarBytes.byteLength % 512 !== 0) {
     throw new Error("invalid tar archive size");
   }
+  const utf8Fatal = new TextDecoder("utf-8", { fatal: true });
+  const posixUstarMagic = Buffer.from("ustar\0", "ascii");
+  const oldGnuMagic = Buffer.from("ustar  \0", "ascii");
+  const allowedPaxKeys = new Set([
+    "path",
+    "linkpath",
+    "size",
+    "mtime",
+    "atime",
+    "ctime",
+    "uid",
+    "gid",
+    "uname",
+    "gname",
+    "comment",
+    "charset",
+    "LIBARCHIVE.creationtime",
+    "SCHILY.fflags",
+    "SCHILY.dev",
+    "SCHILY.ino",
+    "SCHILY.nlink",
+  ]);
+  const isAllowedPaxKey = (key: string): boolean => {
+    if (allowedPaxKeys.has(key)) return true;
+    if (key.startsWith("LIBARCHIVE.xattr.") && key.length > "LIBARCHIVE.xattr.".length) return true;
+    if (key.startsWith("SCHILY.xattr.") && key.length > "SCHILY.xattr.".length) return true;
+    return false;
+  };
   const readStr = (buf: Uint8Array): string => {
     const zero = buf.indexOf(0);
     return Buffer.from(zero >= 0 ? buf.subarray(0, zero) : buf).toString("utf8");
   };
-  const readNum = (field: Uint8Array): number => {
-    if (((field[0] ?? 0) & 0x80) !== 0) {
-      let val = 0;
-      for (let i = 1; i < field.length; i++) val = val * 256 + (field[i] ?? 0);
-      return val;
+  const readStrictLongStr = (buf: Uint8Array, label: string): string => {
+    const zero = buf.indexOf(0);
+    if (zero >= 0) {
+      for (let i = zero; i < buf.byteLength; i++) {
+        if (buf[i] !== 0) throw new Error(`invalid tar gnu ${label}`);
+      }
     }
-    const raw = readStr(field).trim();
-    if (raw === "") return 0;
-    if (!/^[0-7]+$/.test(raw)) throw new Error("invalid tar octal field");
-    return Number.parseInt(raw, 8);
+    let decoded: string;
+    try {
+      decoded = utf8Fatal.decode(zero >= 0 ? buf.subarray(0, zero) : buf);
+    } catch {
+      throw new Error(`invalid tar gnu ${label} encoding`);
+    }
+    if (!decoded) throw new Error(`empty tar gnu ${label}`);
+    return decoded;
   };
-  const parsePax = (buf: Uint8Array): Record<string, string> => {
-    const out: Record<string, string> = {};
+  const readOctalField = (field: Uint8Array, allowEmpty: boolean): number => {
+    if (((field[0] ?? 0) & 0x80) !== 0) {
+      throw new Error("unsupported tar binary numeric field");
+    }
+    const zero = field.indexOf(0);
+    const slice = zero >= 0 ? field.subarray(0, zero) : field;
+    const raw = Buffer.from(slice).toString("ascii");
+    const trimmed = raw.replace(/^ +| +$/g, "");
+    if (trimmed === "") {
+      if (allowEmpty) return 0;
+      throw new Error("empty tar octal field");
+    }
+    if (!/^[0-7]+$/.test(trimmed)) throw new Error("invalid tar octal field");
+    return Number.parseInt(trimmed, 8);
+  };
+  const inspectHeaderFormat = (header: Uint8Array): "ustar" | "oldgnu" | "v7" => {
+    const magic8 = header.subarray(257, 265);
+    let allZeroMagic = true;
+    for (let i = 0; i < 8; i++) {
+      if (magic8[i] !== 0) {
+        allZeroMagic = false;
+        break;
+      }
+    }
+    if (allZeroMagic) return "v7";
+    if (Buffer.from(magic8).equals(oldGnuMagic)) {
+      for (let i = 369; i < 512; i++) {
+        if (header[i] !== 0) throw new Error("unsupported gnu tar extension");
+      }
+      return "oldgnu";
+    }
+    if (Buffer.from(header.subarray(257, 263)).equals(posixUstarMagic)) {
+      const v0 = header[263] ?? 0;
+      const v1 = header[264] ?? 0;
+      const validVersion = (v0 === 0x30 && v1 === 0x30) || (v0 === 0 && v1 === 0);
+      if (!validVersion) throw new Error("unsupported tar ustar version");
+      for (let i = 500; i < 512; i++) {
+        if (header[i] !== 0) throw new Error("unsupported tar header trailer");
+      }
+      return "ustar";
+    }
+    throw new Error("unsupported tar header magic");
+  };
+  const parsePax = (buf: Uint8Array): { readonly path?: string; readonly linkpath?: string; readonly size?: string } => {
+    if (buf.byteLength === 0) throw new Error("empty tar pax payload");
+    const seenKeys = new Set<string>();
+    let pathVal: string | undefined;
+    let linkVal: string | undefined;
+    let sizeVal: string | undefined;
     let pos = 0;
-    while (pos < buf.byteLength && buf[pos] !== 0) {
+    while (pos < buf.byteLength) {
       const space = buf.indexOf(0x20, pos);
       if (space <= pos) throw new Error("invalid tar pax record");
       const lenStr = Buffer.from(buf.subarray(pos, space)).toString("ascii");
-      if (!/^\d+$/.test(lenStr)) throw new Error("invalid tar pax record length");
+      if (!/^[1-9]\d*$/.test(lenStr)) throw new Error("invalid tar pax record length");
       const len = Number.parseInt(lenStr, 10);
-      if (!Number.isFinite(len) || len <= space - pos + 1 || pos + len > buf.byteLength || buf[pos + len - 1] !== 0x0a) {
+      if (!Number.isSafeInteger(len) || len <= space - pos + 3 || pos + len > buf.byteLength || buf[pos + len - 1] !== 0x0a) {
         throw new Error("invalid tar pax record bounds");
       }
-      const rec = Buffer.from(buf.subarray(space + 1, pos + len - 1)).toString("utf8");
-      const eq = rec.indexOf("=");
-      if (eq <= 0) throw new Error("invalid tar pax key");
-      out[rec.slice(0, eq)] = rec.slice(eq + 1);
+      const recEnd = pos + len - 1;
+      const eq = buf.indexOf(0x3d, space + 1);
+      if (eq <= space + 1 || eq >= recEnd) throw new Error("invalid tar pax key");
+      const keyBytes = buf.subarray(space + 1, eq);
+      for (let i = 0; i < keyBytes.byteLength; i++) {
+        const b = keyBytes[i] ?? 0;
+        if (b <= 0x20 || b >= 0x7f) throw new Error("invalid tar pax key");
+      }
+      const key = Buffer.from(keyBytes).toString("ascii");
+      if (seenKeys.has(key)) throw new Error(`duplicate tar pax key: ${key}`);
+      seenKeys.add(key);
+      if (!isAllowedPaxKey(key)) throw new Error(`unsupported tar pax key: ${key}`);
+      if (key === "path" || key === "linkpath" || key === "size") {
+        const valBytes = buf.subarray(eq + 1, recEnd);
+        if (valBytes.byteLength === 0) throw new Error(`empty tar pax ${key}`);
+        if (valBytes.includes(0)) throw new Error(`invalid tar pax ${key}`);
+        let decoded: string;
+        try {
+          decoded = utf8Fatal.decode(valBytes);
+        } catch {
+          throw new Error(`invalid tar pax ${key} encoding`);
+        }
+        if (key === "path") pathVal = decoded;
+        else if (key === "linkpath") linkVal = decoded;
+        else sizeVal = decoded;
+      }
       pos += len;
     }
-    return out;
+    if (pos !== buf.byteLength) throw new Error("invalid tar pax payload bounds");
+    return {
+      ...(pathVal !== undefined ? { path: pathVal } : {}),
+      ...(linkVal !== undefined ? { linkpath: linkVal } : {}),
+      ...(sizeVal !== undefined ? { size: sizeVal } : {}),
+    };
   };
   const normRel = (raw: string): string => {
     const t = raw
@@ -247,6 +354,7 @@ const inspectTarArchive = (tarBytes: Uint8Array, maxBytes: number, posixPath: Pl
   let offset = 0;
   let headerCount = 0;
   let totalBytes = 0;
+  let hasPax = false;
   let nextLongName: string | undefined;
   let nextLongLink: string | undefined;
   let paxPath: string | undefined;
@@ -269,7 +377,7 @@ const inspectTarArchive = (tarBytes: Uint8Array, maxBytes: number, posixPath: Pl
       throw new Error("tar archive exceeds entry limit");
     }
 
-    const expectedChk = readNum(header.subarray(148, 156));
+    const expectedChk = readOctalField(header.subarray(148, 156), false);
     let unsignedSum = 0;
     let signedSum = 0;
     for (let i = 0; i < 512; i++) {
@@ -281,12 +389,23 @@ const inspectTarArchive = (tarBytes: Uint8Array, maxBytes: number, posixPath: Pl
       throw new Error("corrupt tar header checksum");
     }
 
-    const headerSize = readNum(header.subarray(124, 136));
-    const size = paxSize ?? headerSize;
-    if (paxSize !== undefined && headerSize !== 0 && headerSize !== paxSize) {
+    const headerFormat = inspectHeaderFormat(header);
+    const flagByte = header[156] ?? 0;
+    const typeflag = flagByte === 0 ? "0" : String.fromCharCode(flagByte);
+    if (typeflag === "g") {
+      throw new Error("unsupported global tar pax header");
+    }
+    const isMetaHeader = typeflag === "L" || typeflag === "K" || typeflag === "x";
+    if (isMetaHeader && paxSize !== undefined) {
+      throw new Error("conflicting tar extended headers");
+    }
+
+    const headerSize = readOctalField(header.subarray(124, 136), true);
+    const size = isMetaHeader ? headerSize : (paxSize ?? headerSize);
+    if (!isMetaHeader && paxSize !== undefined && headerSize !== 0 && headerSize !== paxSize) {
       throw new Error("mismatched tar pax size");
     }
-    paxSize = undefined;
+    if (!isMetaHeader) paxSize = undefined;
     if (!Number.isInteger(size) || size < 0 || size > maxBytes) {
       throw new Error("invalid tar entry size");
     }
@@ -295,38 +414,38 @@ const inspectTarArchive = (tarBytes: Uint8Array, maxBytes: number, posixPath: Pl
       throw new Error("tar archive exceeds transfer limit");
     }
 
-    const flagByte = header[156] ?? 0;
-    const typeflag = flagByte === 0 ? "0" : String.fromCharCode(flagByte);
     const dataStart = offset + 512;
     const nextOffset = dataStart + Math.ceil(size / 512) * 512;
     if (nextOffset > tarBytes.byteLength) throw new Error("truncated tar archive");
     const payload = tarBytes.subarray(dataStart, dataStart + size);
 
     if (typeflag === "L") {
-      nextLongName = readStr(payload);
+      if (hasPax || nextLongName !== undefined) throw new Error("conflicting tar extended headers");
+      nextLongName = readStrictLongStr(payload, "longname");
       offset = nextOffset;
       continue;
     }
     if (typeflag === "K") {
-      nextLongLink = readStr(payload);
+      if (hasPax || nextLongLink !== undefined) throw new Error("conflicting tar extended headers");
+      nextLongLink = readStrictLongStr(payload, "longlink");
       offset = nextOffset;
       continue;
     }
     if (typeflag === "x") {
+      if (hasPax || nextLongName !== undefined || nextLongLink !== undefined) {
+        throw new Error("conflicting tar extended headers");
+      }
+      hasPax = true;
       const pax = parsePax(payload);
       if (pax.path !== undefined) paxPath = pax.path;
       if (pax.linkpath !== undefined) paxLink = pax.linkpath;
       if (pax.size !== undefined) {
         if (!/^\d+$/.test(pax.size)) throw new Error("invalid tar pax size");
-        paxSize = Number.parseInt(pax.size, 10);
-      }
-      offset = nextOffset;
-      continue;
-    }
-    if (typeflag === "g") {
-      const pax = parsePax(payload);
-      if (pax.path !== undefined || pax.linkpath !== undefined || pax.size !== undefined) {
-        throw new Error("disallowed global tar pax override");
+        const parsedSize = Number.parseInt(pax.size, 10);
+        if (!Number.isSafeInteger(parsedSize) || parsedSize < 0 || parsedSize > maxBytes) {
+          throw new Error("invalid tar pax size");
+        }
+        paxSize = parsedSize;
       }
       offset = nextOffset;
       continue;
@@ -334,18 +453,24 @@ const inspectTarArchive = (tarBytes: Uint8Array, maxBytes: number, posixPath: Pl
     if (typeflag !== "0" && typeflag !== "5" && typeflag !== "2" && typeflag !== "1") {
       throw new Error(`unsupported tar entry type: ${typeflag}`);
     }
+    if (typeflag !== "0" && size !== 0) {
+      throw new Error("non-zero size on non-regular tar entry");
+    }
 
     const name = readStr(header.subarray(0, 100));
-    const magic = readStr(header.subarray(257, 263));
-    const prefix = magic === "ustar" || magic === "ustar " ? readStr(header.subarray(345, 500)) : "";
+    const prefix = headerFormat === "ustar" ? readStr(header.subarray(345, 500)) : "";
+    if (prefix && !name) {
+      throw new Error("invalid tar ustar prefix without name");
+    }
     const rawPath = paxPath ?? nextLongName ?? (prefix ? `${prefix}/${name}` : name);
     const linkname = paxLink ?? nextLongLink ?? readStr(header.subarray(157, 257));
+    hasPax = false;
     paxPath = undefined;
     paxLink = undefined;
     nextLongName = undefined;
     nextLongLink = undefined;
 
-    if (rawPath.startsWith("/") || rawPath.includes("\u0000")) {
+    if (!rawPath || rawPath.startsWith("/") || rawPath.includes("\u0000")) {
       throw new Error(`workspace path "${rawPath}" escapes /workspace`);
     }
     const stripped = rawPath.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
@@ -394,7 +519,14 @@ const inspectTarArchive = (tarBytes: Uint8Array, maxBytes: number, posixPath: Pl
     offset = nextOffset;
   }
 
-  if (nextLongName !== undefined || nextLongLink !== undefined || paxPath !== undefined || paxLink !== undefined || paxSize !== undefined) {
+  if (
+    hasPax ||
+    nextLongName !== undefined ||
+    nextLongLink !== undefined ||
+    paxPath !== undefined ||
+    paxLink !== undefined ||
+    paxSize !== undefined
+  ) {
     throw new Error("dangling tar extended header");
   }
   if (symlinkTargets.size > 0) {

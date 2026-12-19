@@ -48,7 +48,35 @@ function runShell(cmd: string): Promise<{ readonly status: number | null; readon
   });
 }
 
-function buildTarHeader(name: string, mode: number, size: number, typeflag: string, linkname = ""): Buffer {
+interface RawTarHeaderOptions {
+  readonly name: string;
+  readonly mode?: number;
+  readonly size?: number;
+  readonly typeflag?: string;
+  readonly linkname?: string;
+  readonly prefix?: string;
+  readonly magicBytes?: Uint8Array;
+  readonly mutateHeader?: (header: Buffer) => void;
+}
+
+function finalizeTarChecksum(header: Buffer): Buffer {
+  header.fill(0x20, 148, 156);
+  let sum = 0;
+  for (let i = 0; i < 512; i++) sum += header[i] ?? 0;
+  header.write(sum.toString(8).padStart(6, "0"), 148, 6, "ascii");
+  header[154] = 0;
+  header[155] = 0x20;
+  return header;
+}
+
+function buildTarHeader(
+  name: string,
+  mode: number,
+  size: number,
+  typeflag: string,
+  linkname = "",
+  extra?: Omit<RawTarHeaderOptions, "name" | "mode" | "size" | "typeflag" | "linkname">,
+): Buffer {
   const header = Buffer.alloc(512, 0);
   header.write(name, 0, 100, "utf8");
   const writeOctal = (offset: number, width: number, val: number) => {
@@ -63,24 +91,38 @@ function buildTarHeader(name: string, mode: number, size: number, typeflag: stri
   writeOctal(116, 8, 0);
   writeOctal(124, 12, size);
   writeOctal(136, 12, 0);
-  header.fill(0x20, 148, 156);
   header[156] = typeflag.charCodeAt(0);
   if (linkname) header.write(linkname, 157, 100, "utf8");
-  header.write("ustar\0", 257, 6, "ascii");
-  header.write("00", 263, 2, "ascii");
-  let sum = 0;
-  for (let i = 0; i < 512; i++) sum += header[i] ?? 0;
-  header.write(sum.toString(8).padStart(6, "0"), 148, 6, "ascii");
-  header[154] = 0;
-  header[155] = 0x20;
-  return header;
+  if (extra?.magicBytes) {
+    Buffer.from(extra.magicBytes).copy(header, 257, 0, Math.min(8, extra.magicBytes.byteLength));
+  } else {
+    header.write("ustar\0", 257, 6, "ascii");
+    header.write("00", 263, 2, "ascii");
+  }
+  if (extra?.prefix) header.write(extra.prefix, 345, 155, "utf8");
+  extra?.mutateHeader?.(header);
+  return finalizeTarChecksum(header);
+}
+
+function makePaxRecord(kv: string | Uint8Array): Buffer {
+  const body = typeof kv === "string" ? Buffer.from(`${kv}\n`, "utf8") : Buffer.concat([Buffer.from(kv), Buffer.from("\n")]);
+  let digits = String(body.byteLength + 2).length;
+  let total = digits + 1 + body.byteLength;
+  if (String(total).length !== digits) {
+    total += 1;
+  }
+  return Buffer.concat([Buffer.from(`${total} `, "ascii"), body]);
 }
 
 interface SyntheticTarEntry {
   readonly name: string;
   readonly mode?: number;
+  readonly sizeOverride?: number;
   readonly typeflag?: string;
   readonly linkname?: string;
+  readonly prefix?: string;
+  readonly magicBytes?: Uint8Array;
+  readonly mutateHeader?: (header: Buffer) => void;
   readonly data?: string | Uint8Array;
 }
 
@@ -88,7 +130,13 @@ function makeArchive(entries: readonly SyntheticTarEntry[]): Uint8Array {
   const chunks: Buffer[] = [];
   for (const entry of entries) {
     const payload = entry.data ? Buffer.from(entry.data) : Buffer.alloc(0);
-    chunks.push(buildTarHeader(entry.name, entry.mode ?? 0o644, payload.length, entry.typeflag ?? "0", entry.linkname ?? ""));
+    chunks.push(
+      buildTarHeader(entry.name, entry.mode ?? 0o644, entry.sizeOverride ?? payload.length, entry.typeflag ?? "0", entry.linkname ?? "", {
+        ...(entry.prefix !== undefined ? { prefix: entry.prefix } : {}),
+        ...(entry.magicBytes !== undefined ? { magicBytes: entry.magicBytes } : {}),
+        ...(entry.mutateHeader !== undefined ? { mutateHeader: entry.mutateHeader } : {}),
+      }),
+    );
     if (payload.length > 0) {
       chunks.push(payload);
       const pad = (512 - (payload.length % 512)) % 512;
@@ -238,11 +286,204 @@ test("rejects tar path traversal, symlink chains, hardlink escapes, PAX override
     ["missing-target hardlink", makeArchive([{ name: "hard", typeflag: "1", linkname: "missing.txt" }])],
     ["FIFO special entry", makeArchive([{ name: "fifo", typeflag: "6" }])],
     [
-      "global PAX path override",
+      "OLDGNU_MAGIC prefix confusion symlink escape",
       makeArchive([
-        { name: "PaxHeader", typeflag: "g", data: "17 path=/tmp/evil\n" },
+        {
+          name: "sym",
+          mode: 0o777,
+          typeflag: "2",
+          linkname: "../../etc/passwd",
+          magicBytes: Buffer.from("ustar  \0", "ascii"),
+          prefix: "a/b/c",
+        },
+      ]),
+    ],
+    [
+      "OLDGNU_MAGIC sparse isextended smuggle",
+      makeArchive([
+        {
+          name: "safe.txt",
+          magicBytes: Buffer.from("ustar  \0", "ascii"),
+          mutateHeader: (h) => {
+            h[482] = 1;
+          },
+          data: "evil",
+        },
+      ]),
+    ],
+    [
+      "OLDGNU_MAGIC non-zero sparse descriptor",
+      makeArchive([
+        {
+          name: "safe.txt",
+          magicBytes: Buffer.from("ustar  \0", "ascii"),
+          mutateHeader: (h) => {
+            h[386] = 0x31;
+          },
+          data: "evil",
+        },
+      ]),
+    ],
+    [
+      "unrecognized tar header magic",
+      makeArchive([
+        {
+          name: "safe.txt",
+          magicBytes: Buffer.from("ustar99\0", "ascii"),
+          data: "evil",
+        },
+      ]),
+    ],
+    [
+      "star-style ustar trailer differential",
+      makeArchive([
+        {
+          name: "safe.txt",
+          mutateHeader: (h) => {
+            h.write("tar\0", 508, 4, "ascii");
+          },
+          data: "evil",
+        },
+      ]),
+    ],
+    [
+      "PAX GNU.sparse.name path override",
+      makeArchive([
+        { name: "PaxHeader/safe.txt", typeflag: "x", data: makePaxRecord("GNU.sparse.name=/tmp/pwned") },
         { name: "safe.txt", data: "evil" },
       ]),
+    ],
+    [
+      "PAX GNU.sparse.name cross-bot archive scoping bypass",
+      makeArchive([
+        { name: "PaxHeader/note.txt", typeflag: "x", data: makePaxRecord("GNU.sparse.name=bots/beta/secret.txt") },
+        { name: "note.txt", data: "BETA_PRIVATE_SECRET" },
+      ]),
+    ],
+    [
+      "PAX GNU.sparse.name symlink directory traversal bypass",
+      makeArchive([
+        { name: "sub", typeflag: "5", mode: 0o755 },
+        { name: "link", typeflag: "2", linkname: "sub" },
+        { name: "PaxHeader/safe.txt", typeflag: "x", data: makePaxRecord("GNU.sparse.name=link/smuggled.txt") },
+        { name: "safe.txt", data: "smuggled" },
+      ]),
+    ],
+    [
+      "PAX empty path= unset fallback to escaping ustar name",
+      makeArchive([
+        { name: "PaxHeader/x", typeflag: "x", data: makePaxRecord("path=") },
+        { name: "../escaped-dir", typeflag: "5", mode: 0o755 },
+      ]),
+    ],
+    [
+      "PAX empty path= unset hiding bots root directory",
+      makeArchive([
+        { name: "PaxHeader/x", typeflag: "x", data: makePaxRecord("path=") },
+        { name: "bots", typeflag: "5", mode: 0o755 },
+      ]),
+    ],
+    [
+      "PAX empty linkpath= unset fallback",
+      makeArchive([
+        { name: "PaxHeader/sym", typeflag: "x", data: makePaxRecord("linkpath=") },
+        { name: "sym", typeflag: "2", linkname: "../../etc/passwd" },
+      ]),
+    ],
+    [
+      "PAX empty size= unset",
+      makeArchive([
+        { name: "PaxHeader/f", typeflag: "x", data: makePaxRecord("size=") },
+        { name: "safe.txt", data: "abc" },
+      ]),
+    ],
+    [
+      "global PAX path override",
+      makeArchive([
+        { name: "PaxHeader", typeflag: "g", data: makePaxRecord("path=/tmp/evil") },
+        { name: "safe.txt", data: "evil" },
+      ]),
+    ],
+    [
+      "global PAX benign mtime header",
+      makeArchive([
+        { name: "PaxHeader", typeflag: "g", data: makePaxRecord("mtime=1700000000") },
+        { name: "safe.txt", data: "ok" },
+      ]),
+    ],
+    [
+      "PAX record with trailing NUL padding inside declared size",
+      makeArchive([
+        {
+          name: "PaxHeader/safe",
+          typeflag: "x",
+          data: Buffer.concat([makePaxRecord("path=safe.txt"), Buffer.from([0, 0])]),
+        },
+        { name: "safe.txt", data: "evil" },
+      ]),
+    ],
+    [
+      "PAX record length sum mismatch",
+      makeArchive([
+        { name: "PaxHeader/safe", typeflag: "x", data: "99 path=safe.txt\n" },
+        { name: "safe.txt", data: "evil" },
+      ]),
+    ],
+    [
+      "PAX record missing equals sign",
+      makeArchive([
+        { name: "PaxHeader/safe", typeflag: "x", data: "11 pathonly\n" },
+        { name: "safe.txt", data: "evil" },
+      ]),
+    ],
+    [
+      "PAX duplicate keys in same extended block",
+      makeArchive([
+        {
+          name: "PaxHeader/safe",
+          typeflag: "x",
+          data: Buffer.concat([makePaxRecord("path=safe.txt"), makePaxRecord("path=other.txt")]),
+        },
+        { name: "safe.txt", data: "evil" },
+      ]),
+    ],
+    [
+      "PAX unknown key rejection",
+      makeArchive([
+        { name: "PaxHeader/safe", typeflag: "x", data: makePaxRecord("CUSTOM.override=1") },
+        { name: "safe.txt", data: "evil" },
+      ]),
+    ],
+    [
+      "PAX x combined before GNU L longname",
+      makeArchive([
+        { name: "PaxHeader/safe", typeflag: "x", data: makePaxRecord("path=safe.txt") },
+        { name: "././@LongLink", typeflag: "L", magicBytes: Buffer.from("ustar  \0", "ascii"), data: "../evil.txt\0" },
+        { name: "placeholder.txt", data: "evil" },
+      ]),
+    ],
+    [
+      "GNU L longname combined before PAX x",
+      makeArchive([
+        { name: "././@LongLink", typeflag: "L", magicBytes: Buffer.from("ustar  \0", "ascii"), data: "safe.txt\0" },
+        { name: "PaxHeader/safe", typeflag: "x", data: makePaxRecord("mtime=1700000000") },
+        { name: "placeholder.txt", data: "evil" },
+      ]),
+    ],
+    [
+      "dangling mtime-only PAX x at EOF",
+      makeArchive([{ name: "PaxHeader/orphan", typeflag: "x", data: makePaxRecord("mtime=1700000000") }]),
+    ],
+    [
+      "empty GNU L longname fallback",
+      makeArchive([
+        { name: "././@LongLink", typeflag: "L", magicBytes: Buffer.from("ustar  \0", "ascii"), data: "\0" },
+        { name: "../escaped-dir", typeflag: "5", mode: 0o755 },
+      ]),
+    ],
+    [
+      "non-zero payload size on directory header smuggling",
+      makeArchive([{ name: "dir", typeflag: "5", mode: 0o755, data: "x".repeat(512) }]),
     ],
     ["excessive archive entry count", makeArchive(tooManyEntries)],
   ];
@@ -385,4 +626,91 @@ test("VM transfer command roundtrips push and pull over live HTTP and rejects ma
   const badOut = await runShell(badCmd);
   expect(badOut.status).not.toBe(0);
   expect(readFileSync(join(vmDst, "keep.txt"), "utf8")).toBe("hello from vm");
+
+  for (const [label, badVmArchive] of [
+    [
+      "vm-oldgnu",
+      makeArchive([
+        {
+          name: "sym",
+          mode: 0o777,
+          typeflag: "2",
+          linkname: "../../etc/passwd",
+          magicBytes: Buffer.from("ustar  \0", "ascii"),
+          prefix: "a/b/c",
+        },
+      ]),
+    ],
+    [
+      "vm-sparse-name",
+      makeArchive([
+        { name: "PaxHeader/safe.txt", typeflag: "x", data: makePaxRecord("GNU.sparse.name=/tmp/pwned") },
+        { name: "safe.txt", data: "evil" },
+      ]),
+    ],
+  ] as const) {
+    const pull = server.issueWorkspacePull({
+      jobId: label,
+      asker: "did:zu:a",
+      owner: "did:zu:a",
+      archive: badVmArchive,
+      gateUrl: liveGateUrl,
+    });
+    const cmd = buildVmTransferCommand(pull)
+      .replace("POL_XFER_WS=/workspace", `POL_XFER_WS=${vmDst}`)
+      .replace("POL_XFER_TMP=/tmp", `POL_XFER_TMP=${join(root, "tmp")}`);
+    const out = await runShell(cmd);
+    expect(out.status, label).not.toBe(0);
+    expect(readFileSync(join(vmDst, "keep.txt"), "utf8")).toBe("hello from vm");
+  }
+});
+
+test("accepts clean POSIX ustar prefix, clean OLDGNU_MAGIC with GNU LongLink, and allowlisted macOS/PAX xattr metadata", async () => {
+  const root = tempDir("pol-xfer-compat-");
+  const server = new WorkspaceTransferServer();
+  const gateUrl = "https://gate.test/.well-known/pol-agent-gate";
+  const gateFetch: typeof fetch = (input, init) => server.handle(new Request(String(input), init));
+
+  const binarySchily = Buffer.concat([
+    Buffer.from("SCHILY.xattr.com.apple.provenance=", "ascii"),
+    Buffer.from([0x01, 0x02, 0x00, 0xfe, 0xff]),
+  ]);
+  const paxMeta = Buffer.concat([
+    makePaxRecord("path=bots/alpha/pax/unicode-文件.txt"),
+    makePaxRecord("mtime=1700000000.123456789"),
+    makePaxRecord("LIBARCHIVE.xattr.com.example.tag=dGFn"),
+    makePaxRecord(binarySchily),
+    makePaxRecord("SCHILY.fflags=hidden"),
+  ]);
+
+  const compatArchive = makeArchive([
+    { name: "note.txt", prefix: "bots/alpha/ustar-prefix/deep", data: "from-ustar-prefix" },
+    {
+      name: "././@LongLink",
+      typeflag: "L",
+      magicBytes: Buffer.from("ustar  \0", "ascii"),
+      data: "bots/alpha/gnu-long/long-entry.txt\0",
+    },
+    {
+      name: "truncated.txt",
+      magicBytes: Buffer.from("ustar  \0", "ascii"),
+      data: "from-gnu-longlink",
+    },
+    { name: "PaxHeader/unicode", typeflag: "x", data: paxMeta },
+    { name: "bots/alpha/pax/fallback.txt", data: "from-pax-xattr" },
+  ]);
+
+  const scoped = scopeBotWorkspaceArchive(compatArchive, "bots/alpha");
+  const dst = join(root, "dst");
+  const ticket = server.issueWorkspacePull({
+    jobId: "compat-1",
+    asker: "did:zu:a",
+    owner: "did:zu:a",
+    archive: scoped,
+    gateUrl,
+  });
+  await executeWorkspacePull(dst, join(root, "tmp"), ticket, gateFetch);
+  expect(readFileSync(join(dst, "ustar-prefix", "deep", "note.txt"), "utf8")).toBe("from-ustar-prefix");
+  expect(readFileSync(join(dst, "gnu-long", "long-entry.txt"), "utf8")).toBe("from-gnu-longlink");
+  expect(readFileSync(join(dst, "pax", "unicode-文件.txt"), "utf8")).toBe("from-pax-xattr");
 });
