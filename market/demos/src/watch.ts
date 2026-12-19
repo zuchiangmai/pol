@@ -1,10 +1,3 @@
-import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
-import { copyJson } from "@earendil-works/chord/json";
-import { Watch, type WatchCall, type WatchEnd, type WatchHandle } from "@earendil-works/chord/watch";
-import type { DemosTaskDetail } from "./model.ts";
-
-export type { WatchCall, WatchEnd };
-
 const MAX_RETRY_AFTER_MS = 5 * 60_000;
 const WATCH_BACKOFF_BASE_MS = 400;
 const WATCH_BACKOFF_MAX_MS = 10_000;
@@ -51,38 +44,43 @@ function retryDelayMs(error: unknown, backoffMs: number, random: () => number): 
   return error === undefined ? backoffMs : jitterMs(backoffMs, random);
 }
 
+export type TaskWatchEnd = { readonly kind: "ended" | "stopped" } | { readonly kind: "failed"; readonly error: unknown };
+
 type TaskWatchStep =
-  | { readonly kind: "stop" }
+  | { readonly kind: "stop" | "done" }
   | {
-      readonly kind: "continue" | "done";
-      readonly detail: DemosTaskDetail;
+      readonly kind: "continue";
       readonly nextCursor: number;
       readonly delayMs: number;
-      readonly changed: boolean;
     };
 
-export interface TaskWatchHandle extends WatchHandle<DemosTaskDetail> {
+export interface TaskWatchHandle {
+  readonly closed: Promise<TaskWatchEnd>;
+  start(): void;
+  stop(): Promise<TaskWatchEnd>;
   wake(): void;
 }
 
 interface OpenTaskWatchOptions {
-  readonly initial: DemosTaskDetail;
   readonly startCursor: number;
   readonly pause: ((ms?: number) => Promise<void>) | undefined;
   readonly random: () => number;
   readonly fetchSnapshot: (cursor: number) => Promise<TaskWatchStep>;
   readonly onDetach?: () => void;
-  readonly onListenerError?: (error: unknown) => void;
 }
 
 export function openTaskWatch(options: OpenTaskWatchOptions): TaskWatchHandle {
-  let stopped = false;
+  let ended: TaskWatchEnd | undefined;
   let started = false;
   let cursor = options.startCursor;
   let consecutiveErrors = 0;
-  let fullSnapshot = false;
+  let resetCursor = false;
   let wakeEpoch = 0;
   let interruptSleep: (() => void) | undefined;
+  let resolveClosed: ((end: TaskWatchEnd) => void) | undefined;
+  const closed = new Promise<TaskWatchEnd>((resolve) => {
+    resolveClosed = resolve;
+  });
 
   const clearSleep = (): void => {
     const fn = interruptSleep;
@@ -90,20 +88,20 @@ export function openTaskWatch(options: OpenTaskWatchOptions): TaskWatchHandle {
     fn?.();
   };
 
-  const detach = (): void => {
-    stopped = true;
+  const terminate = (end: TaskWatchEnd): TaskWatchEnd => {
+    if (ended !== undefined) return ended;
+    ended = end;
     clearSleep();
     options.onDetach?.();
+    resolveClosed?.(end);
+    return end;
   };
 
-  const watch = new Watch<DemosTaskDetail>(options.initial, detach, options.onListenerError ?? (() => {}));
-
   const sleep = async (ms: number, epoch: number): Promise<void> => {
-    if (stopped || wakeEpoch !== epoch) return;
+    if (ended !== undefined || wakeEpoch !== epoch) return;
     const pause = options.pause;
     if (!pause) {
-      stopped = true;
-      watch.endAfterDelivery();
+      terminate({ kind: "ended" });
       return;
     }
     let cancel: (() => void) | undefined;
@@ -119,81 +117,54 @@ export function openTaskWatch(options: OpenTaskWatchOptions): TaskWatchHandle {
   };
 
   const pump = async (): Promise<void> => {
-    while (!stopped) {
+    while (ended === undefined) {
       const epoch = wakeEpoch;
-      const requestCursor = fullSnapshot ? 0 : cursor;
-      fullSnapshot = false;
+      const requestCursor = resetCursor ? 0 : cursor;
+      resetCursor = false;
       try {
         const step = await options.fetchSnapshot(requestCursor);
-        if (stopped) return;
+        if (ended !== undefined) return;
         consecutiveErrors = 0;
-        if (step.kind === "stop") {
-          stopped = true;
-          watch.endAfterDelivery();
+        if (step.kind !== "continue") {
+          terminate({ kind: "ended" });
           return;
         }
         if (step.nextCursor > cursor) cursor = step.nextCursor;
-        if (step.changed) {
-          watch.advance(
-            {
-              kind: "value",
-              value: step.detail,
-              ops: [["r", copyJson(step.detail, { omitUndefinedProperties: true })]],
-              retired: false,
-            },
-            BACKGROUND_CONTEXT,
-          );
-        }
-        if (step.kind === "done") {
-          stopped = true;
-          watch.endAfterDelivery();
-          return;
-        }
         await sleep(step.delayMs, epoch);
       } catch (error) {
-        if (stopped) return;
+        if (ended !== undefined) return;
         if (!isRetryableError(error)) {
-          stopped = true;
-          watch.end({ kind: "failed", error });
+          terminate({ kind: "failed", error });
           return;
         }
+        resetCursor = true;
         if (wakeEpoch !== epoch) {
           consecutiveErrors = 0;
-          fullSnapshot = true;
           continue;
         }
         consecutiveErrors += 1;
-        fullSnapshot = true;
-        watch.fail(error, BACKGROUND_CONTEXT);
         await sleep(retryDelayMs(error, backoffBaseMs(consecutiveErrors), options.random), epoch);
       }
     }
   };
 
   const wake = (): void => {
-    if (stopped) return;
+    if (ended !== undefined) return;
     wakeEpoch += 1;
     consecutiveErrors = 0;
-    fullSnapshot = true;
     clearSleep();
   };
 
   return {
-    get value() {
-      return watch.value;
+    closed,
+    start(): void {
+      if (started || ended !== undefined) return;
+      started = true;
+      void pump();
     },
-    get closed() {
-      return watch.closed;
-    },
-    start(listener: (call: WatchCall<DemosTaskDetail>, context: Context) => Promise<void>): void {
-      watch.start(listener);
-      if (!started && !stopped) {
-        started = true;
-        void pump();
-      }
-    },
-    stop(): Promise<WatchEnd> {
-      return watch.stop();
+    stop(): Promise<TaskWatchEnd> {
+      terminate({ kind: "stopped" });
+      return closed;
     },
     wake,
   };

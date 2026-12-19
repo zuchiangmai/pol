@@ -13,9 +13,9 @@ import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import * as demosApp from "../src/index.ts";
-import type { DemosModel, DemosTaskDetail } from "../src/model.ts";
+import type { DemosModel } from "../src/model.ts";
 import type { DemosCtx } from "../src/studio.ts";
-import { backoffBaseMs, isRetryableError, jitterMs, openTaskWatch, type WatchCall, type WatchEnd } from "../src/watch.ts";
+import { backoffBaseMs, isRetryableError, jitterMs, openTaskWatch, type TaskWatchEnd } from "../src/watch.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -46,28 +46,7 @@ function seedCoordinator(device: ReturnType<typeof start>): void {
   });
 }
 
-function makeTask(overrides: Partial<DemosTaskDetail> = {}): DemosTaskDetail {
-  return {
-    job: "job_watch_1",
-    bot: "pol",
-    owner: ADA,
-    scope: "self",
-    role: "general",
-    state: "running",
-    ask: "Check city status",
-    steps: 1,
-    tokens: 20,
-    plan: [],
-    checkpoints: [],
-    deliverables: [],
-    events: [{ seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: "Check city status", inChat: true }) }],
-    createdAt: NOW,
-    updatedAt: NOW,
-    ...overrides,
-  };
-}
-
-test("openTaskWatch survives >= 12 consecutive transient errors with jittered exponential backoff and terminates on permanent 4xx refusals", async () => {
+test("openTaskWatch survives >= 12 consecutive transient errors with jittered exponential backoff, preserves incremental cursor on wake, and terminates on permanent 4xx refusals", async () => {
   expect([1, 2, 3, 4, 5, 6, 12].map(backoffBaseMs)).toEqual([400, 800, 1600, 3200, 6400, 10_000, 10_000]);
   expect(jitterMs(10_000, () => 0)).toBe(10_000);
   expect(jitterMs(10_000, () => 1)).toBe(5_000);
@@ -103,55 +82,39 @@ test("openTaskWatch survives >= 12 consecutive transient errors with jittered ex
 
   const sleepDurations: number[] = [];
   const cursors: number[] = [];
-  const calls: WatchCall<DemosTaskDetail>[] = [];
+  let detached = 0;
   let attempt = 0;
-  const doneTask = makeTask({
-    state: "done",
-    text: "Recovered cleanly.",
-    events: [
-      { seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: "Check city status", inChat: true }) },
-      { seq: 2, kind: "done", at: NOW + 500, data: JSON.stringify({ text: "Recovered cleanly.", verified: true }) },
-    ],
-  });
 
   const handle = openTaskWatch({
-    initial: makeTask(),
     startCursor: 1,
     pause: async (ms = 0) => {
       sleepDurations.push(ms);
     },
     random: () => 0.5,
+    onDetach: () => {
+      detached += 1;
+    },
     fetchSnapshot: async (cursor) => {
       cursors.push(cursor);
       attempt += 1;
       if (attempt <= 14) {
         throw attempt % 2 === 1 ? failure("busy", "agent/get: 503", "agent", "get") : failure("offline", "agent/get: 0", "agent", "get");
       }
-      return { kind: "done", detail: doneTask, nextCursor: 2, delayMs: 0, changed: true };
+      return { kind: "done" };
     },
   });
-  handle.start(async (call) => {
-    calls.push(call);
-  });
-  const end: WatchEnd = await handle.closed;
+  handle.start();
+  const end: TaskWatchEnd = await handle.closed;
   expect(end).toEqual({ kind: "ended" });
+  expect(detached).toBe(1);
   expect(attempt).toBe(15);
   expect(cursors[0]).toBe(1);
   expect(cursors.at(-1)).toBe(0);
   expect(sleepDurations.slice(0, 7)).toEqual([300, 600, 1200, 2400, 4800, 7500, 7500]);
   expect(sleepDurations).toHaveLength(14);
-  expect(calls.some((c) => c.kind === "failed")).toBe(true);
-  const finalCall = calls.at(-1);
-  expect(finalCall).toEqual({
-    kind: "value",
-    value: doneTask,
-    ops: [["r", doneTask]],
-    retired: false,
-  });
 
   let permanentAttempts = 0;
   const refusedWatch = openTaskWatch({
-    initial: makeTask(),
     startCursor: 1,
     pause: async () => {},
     random: () => 0,
@@ -160,33 +123,34 @@ test("openTaskWatch survives >= 12 consecutive transient errors with jittered ex
       throw failure("auth", "agent/get: 401", "agent", "get");
     },
   });
-  refusedWatch.start(async () => {});
+  refusedWatch.start();
   const refusedEnd = await refusedWatch.closed;
   expect(permanentAttempts).toBe(1);
   expect(refusedEnd.kind).toBe("failed");
 
-  const unchangedCalls: WatchCall<DemosTaskDetail>[] = [];
-  let unchangedFetches = 0;
-  const unchangedWatch = openTaskWatch({
-    initial: makeTask(),
-    startCursor: 1,
+  const wakeCursors: number[] = [];
+  let wakeFetches = 0;
+  const incrementalWatch = openTaskWatch({
+    startCursor: 3,
     pause: async () => {
-      if (unchangedFetches === 1) unchangedWatch.wake();
+      if (wakeFetches === 1) incrementalWatch.wake();
     },
     random: () => 0,
-    fetchSnapshot: async () => {
-      unchangedFetches += 1;
-      if (unchangedFetches < 3) {
-        return { kind: "continue", detail: makeTask(), nextCursor: 1, delayMs: 50, changed: false };
+    fetchSnapshot: async (cursor) => {
+      wakeCursors.push(cursor);
+      wakeFetches += 1;
+      if (wakeFetches === 1) {
+        return { kind: "continue", nextCursor: 5, delayMs: 400 };
       }
-      return { kind: "done", detail: doneTask, nextCursor: 2, delayMs: 0, changed: false };
+      if (wakeFetches === 2) {
+        return { kind: "continue", nextCursor: 7, delayMs: 150 };
+      }
+      return { kind: "done" };
     },
   });
-  unchangedWatch.start(async (call) => {
-    unchangedCalls.push(call);
-  });
-  expect(await unchangedWatch.closed).toEqual({ kind: "ended" });
-  expect(unchangedCalls).toEqual([]);
+  incrementalWatch.start();
+  expect(await incrementalWatch.closed).toEqual({ kind: "ended" });
+  expect(wakeCursors).toEqual([3, 5, 7]);
 });
 
 test("survives 14 consecutive transient busy/offline errors on agent.get and transitions UI out of running on recovery", async () => {
@@ -268,13 +232,16 @@ test("survives 14 consecutive transient busy/offline errors on agent.get and tra
   }
 });
 
-test("link/state up and browser wake events interrupt parked backoff sleeps immediately, refresh after:0, reconcile agent.list, and clean up on dispose", async () => {
+test("link/state up and browser wake events interrupt parked sleeps without duplicate listeners or after:0 focus refetch storms, and clean up on dispose", async () => {
   await applyLanguages(["en"]);
-  let phase: "outage" | "recovered" = "outage";
+  let phase: "outage" | "recovered" | "streaming" = "outage";
   let parkedBackoffs = 0;
+  let parkedPolls = 0;
   const releaseParked: (() => void)[] = [];
   const watchedJob = "dm_wake_active";
   const backgroundJob = "dm_wake_bg";
+  const incrementalJob = "dm_wake_incremental";
+  let incrementalGets = 0;
 
   const customApp = {
     ...demosApp,
@@ -286,6 +253,12 @@ test("link/state up and browser wake events interrupt parked backoff sleeps imme
           pause: (ms = 0) => {
             if (ms >= 200 && phase === "outage") {
               parkedBackoffs += 1;
+              return new Promise<void>((resolve) => {
+                releaseParked.push(resolve);
+              });
+            }
+            if (ms >= 150 && phase === "streaming" && incrementalGets === 1) {
+              parkedPolls += 1;
               return new Promise<void>((resolve) => {
                 releaseParked.push(resolve);
               });
@@ -363,11 +336,50 @@ test("link/state up and browser wake events interrupt parked backoff sleeps imme
             ],
           };
         }
-        if (call === "start") return { job: watchedJob, bot: "pol", owner: ADA, role: "general", state: "running" };
+        if (call === "start") {
+          const id = phase === "streaming" ? incrementalJob : watchedJob;
+          return { job: id, bot: "pol", owner: ADA, role: "general", state: "running" };
+        }
         if (call === "get") {
           const id = String(input.job);
           if (phase === "outage") {
             throw failure("offline", "agent/get: offline", "agent", "get");
+          }
+          if (id === incrementalJob) {
+            incrementalGets += 1;
+            if (incrementalGets === 1) {
+              return {
+                job: id,
+                bot: "pol",
+                owner: ADA,
+                role: "general",
+                state: "running",
+                steps: 1,
+                tokens: 15,
+                events: [
+                  { seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: "Incremental wake", inChat: true }) },
+                  { seq: 2, kind: "plan", at: NOW + 100, data: JSON.stringify({ steps: [{ title: "Step 1", status: "in_progress" }] }) },
+                ],
+              };
+            }
+            return {
+              job: id,
+              bot: "pol",
+              owner: ADA,
+              role: "general",
+              state: "done",
+              steps: 2,
+              tokens: 30,
+              text: "Incremental wake finished.",
+              events: [
+                {
+                  seq: 3,
+                  kind: "done",
+                  at: NOW + 500,
+                  data: JSON.stringify({ text: "Incremental wake finished.", verified: true }),
+                },
+              ],
+            };
           }
           return {
             job: id,
@@ -426,9 +438,32 @@ test("link/state up and browser wake events interrupt parked backoff sleeps imme
     expect(box.querySelector(".dm-thinking-row")).toBeNull();
 
     const callsBeforeVisibility = device.calls.filter((c) => c.call === "list").length;
+    const getsBeforeVisibility = device.calls.filter((c) => c.call === "get" && c.input.job === watchedJob).length;
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
     document.dispatchEvent(new Event("visibilitychange"));
-    await vi.waitFor(() => expect(device.calls.filter((c) => c.call === "list").length).toBeGreaterThan(callsBeforeVisibility));
+    await vi.waitFor(() => expect(device.calls.filter((c) => c.call === "list").length).toBe(callsBeforeVisibility + 1));
+    await new Promise<void>((r) => setTimeout(r, 15));
+    expect(device.calls.filter((c) => c.call === "get" && c.input.job === watchedJob).length).toBe(getsBeforeVisibility);
+
+    const listsBeforeFocus = device.calls.filter((c) => c.call === "list").length;
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(device.calls.filter((c) => c.call === "list").length).toBe(listsBeforeFocus + 1));
+    await new Promise<void>((r) => setTimeout(r, 15));
+    expect(device.calls.filter((c) => c.call === "list").length).toBe(listsBeforeFocus + 1);
+
+    window.dispatchEvent(new Event("online"));
+    await vi.waitFor(() => expect(device.calls.filter((c) => c.call === "list").length).toBe(listsBeforeFocus + 2));
+    await new Promise<void>((r) => setTimeout(r, 15));
+    expect(device.calls.filter((c) => c.call === "list").length).toBe(listsBeforeFocus + 2);
+
+    phase = "streaming";
+    const startedIncremental = await model.commands.dispatch.run({ ask: "Incremental wake", bot: "pol" });
+    expect(startedIncremental.ok).toBe(true);
+    await vi.waitFor(() => expect(parkedPolls).toBe(1));
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.state).toBe("done"));
+    const incrementalCalls = device.calls.filter((c) => c.call === "get" && c.input.job === incrementalJob);
+    expect(incrementalCalls.map((c) => c.input.after)).toEqual([0, 2]);
 
     await activeRoot.fiber.dispose();
     root = undefined;
