@@ -408,8 +408,118 @@ function parseHostSnapshot(raw: string, aiAvailable: boolean, echoServiceAvailab
   const root = data as Record<string, unknown>;
   if (!root.echo || typeof root.echo !== "object") return undefined;
   const e = root.echo as Record<string, unknown>;
-  const reports = new Map<string, EchoEventReport>(Array.isArray(e.reports) ? (e.reports as [string, EchoEventReport][]) : []);
-  const watchReports = new Map<string, EchoWatchView>(Array.isArray(e.watchReports) ? (e.watchReports as [string, EchoWatchView][]) : []);
+  const rawReports = Array.isArray(e.reports) ? (e.reports as [string, EchoEventReport][]) : [];
+  const reports = new Map<string, EchoEventReport>(
+    rawReports.map(([id, rep]) => [
+      id,
+      rep.mentions.length > 0 ? rep : { ...rep, mentions: [...rep.confirmed, ...rep.pending, ...(rep.excluded ?? [])] },
+    ]),
+  );
+  const rawWatchReports = Array.isArray(e.watchReports) ? (e.watchReports as [string, EchoWatchView][]) : [];
+  const watchReports = new Map<string, EchoWatchView>(
+    rawWatchReports.map(([id, w]) => {
+      const mentions = w.mentions.length > 0 ? w.mentions : [...w.confirmed, ...w.pending, ...(w.excluded ?? [])];
+      if (w.kind !== "creator") {
+        return [id, w.mentions.length > 0 ? w : { ...w, mentions }];
+      }
+      const ownPosts =
+        w.ownPosts.length > 0
+          ? w.ownPosts
+          : w.confirmed.filter((m) => m.role === "own" && m.post?.credited !== false).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+      const externalPosts = w.externalPosts.length > 0 ? w.externalPosts : w.confirmed.filter((m) => m.role !== "own");
+      return [id, { ...w, mentions, ownPosts, externalPosts }];
+    }),
+  );
+  const cityObj = (e.city as Echo["city"]) ?? null;
+  const polisId = cityObj?.id ?? "";
+  const untrackedEvents = Array.isArray(e.untrackedEvents) ? (e.untrackedEvents as Echo["untrackedEvents"]) : [];
+  for (const u of untrackedEvents) {
+    if (reports.has(u.id)) continue;
+    const hostDid = u.id.includes("~") ? u.id.slice(0, u.id.indexOf("~")) : "";
+    const emptyOutward = {
+      mentions: 0,
+      authors: 0,
+      ownMentions: 0,
+      orgMentions: 0,
+      platforms: [],
+      eng: 0,
+      views: 0,
+      viewsFloor: false,
+      unsure: 0,
+      mentions7d: 0,
+      authors7d: 0,
+      eng7d: 0,
+      peakDay: null,
+      spark7d: [0, 0, 0, 0, 0, 0, 0],
+    };
+    reports.set(u.id, {
+      event: {
+        id: u.id,
+        polis: polisId,
+        host: hostDid,
+        hosts: hostDid ? [hostDid] : [],
+        selfHosted: Boolean(hostDid && hostDid !== polisId),
+        title: u.title,
+        start: u.start,
+        end: u.end,
+        tz: u.tz,
+        place: u.place,
+        about: u.about,
+        scope: u.scope,
+        cover: "",
+        state: "",
+        started: true,
+        speakers: u.speakers,
+      },
+      canManage: u.canManage,
+      seed: {
+        cat: "",
+        tags: [],
+        exclude: [],
+        accounts: [],
+        links: [],
+        queries: [],
+        sources: [...DEFAULT_SOURCES],
+      },
+      turnout: {
+        all: Math.max(u.came, u.registered),
+        came: u.came,
+        walk: 0,
+        scan: 0,
+        manual: 0,
+        registered: u.registered,
+        rate: u.registered > 0 ? u.came / u.registered : null,
+        absent: Math.max(0, u.registered - u.came),
+        regBins: [],
+      },
+      city: {
+        total: 0,
+        retained: false,
+        live: { questions: 0, leans: 0, topQuestion: null },
+        tape: { takes: 0, minutes: 0, transcribed: 0, translated: 0 },
+        archive: { materials: 0, notes: 0, links: 0, files: 0, comments: 0, connects: 0 },
+        garden: { essays: [] },
+        post: { notes: [] },
+      },
+      steps: [],
+      viewpoints: [],
+      platformStats: [],
+      mentions: [],
+      confirmed: [],
+      pending: [],
+      excluded: [],
+      excludedCount: 0,
+      outward: emptyOutward,
+      timeline: [],
+      before7Count: 0,
+      after30Count: 0,
+      spikes: [],
+      band: { label: "", peersCount: 0, ready: false },
+      headline: "",
+      note: "",
+      ageDays: 0,
+    });
+  }
   for (const [evId, rep] of reports) {
     if (watchReports.has(evId)) continue;
     const evView: EchoEventWatchView = {
@@ -466,7 +576,7 @@ function parseHostSnapshot(raw: string, aiAvailable: boolean, echoServiceAvailab
   }
   const echoSnap: Echo = {
     loaded: true,
-    city: (e.city as Echo["city"]) ?? null,
+    city: cityObj,
     me: typeof e.me === "string" ? e.me : undefined,
     viewerRole: (e.viewerRole as EchoViewerRole) ?? "visitor",
     steward: e.steward === true,
@@ -474,7 +584,7 @@ function parseHostSnapshot(raw: string, aiAvailable: boolean, echoServiceAvailab
     echoServiceAvailable,
     events: Array.isArray(e.events) ? (e.events as EchoEvent[]) : [],
     myEvents: Array.isArray(e.myEvents) ? (e.myEvents as EchoEvent[]) : [],
-    untrackedEvents: Array.isArray(e.untrackedEvents) ? (e.untrackedEvents as Echo["untrackedEvents"]) : [],
+    untrackedEvents,
     residents: Array.isArray(e.residents) ? (e.residents as EchoResidentOption[]) : [],
     badgeOptions: Array.isArray(e.badgeOptions) ? (e.badgeOptions as { readonly id: string; readonly title: string }[]) : [],
     reports,
@@ -704,6 +814,7 @@ export function echoOf(ctx: Ctx): EchoModel {
   const hostSnapCell = cell<ParsedHostSnapshot | null>(null);
   const overlayCell = cell<LocalOverlay>(EMPTY_OVERLAY);
   const syncingCell = cell<boolean>(false);
+  const svcTickCell = cell<number>(0);
 
   const cacheKeyFor = (did: string, me: string | undefined): string => `${did}|${me ?? "anon"}`;
   let cachedSnaps = new Map<string, { readonly raw: string; readonly me?: string; readonly at: number }>();
@@ -821,12 +932,20 @@ export function echoOf(ctx: Ctx): EchoModel {
       void refreshSnapshot(true);
     });
   });
+  const stopServices = ctx.on?.("services/changed", (svcName) => {
+    if (svcName !== "echo" && svcName !== "ai") return;
+    svcTickCell.set(svcTickCell.getSnapshot() + 1);
+    if (svcName === "echo" && ctx["svc.echo"]) {
+      void refreshSnapshot(false);
+    }
+  });
+  if (stopServices) ctx.effect(() => stopServices, "echo.services");
   void refreshSnapshot(false);
 
   let last: Echo = emptyEchoFor(ctx.city.source.getSnapshot(), Boolean(ctx["svc.ai"]), Boolean(ctx["svc.echo"]));
 
   const echo = derive(
-    [hostSnapCell, ctx.city.source, notesCell, serviceCell, jobsCell, overlayCell, syncingCell],
+    [hostSnapCell, ctx.city.source, notesCell, serviceCell, jobsCell, overlayCell, syncingCell, svcTickCell],
     (hostSnap, view, noteOf, svcState, localJobs, overlay, syncing): Echo => {
       const base = hostSnap
         ? {
@@ -1040,9 +1159,11 @@ export function echoOf(ctx: Ctx): EchoModel {
 
       if (input.kind === "event") {
         const watchKey = existingId ?? `w-${newKey(ctx.clock.now(), title)}`;
-        const linkedReport = input.eventRef ? echo.getSnapshot().reports.get(input.eventRef) : undefined;
-        if (linkedReport?.event.scope === "link") throw new Error(REFUSED.privateEvent);
-        if (!isSteward && (!me || !linkedReport?.canManage)) throw new Error(REFUSED.hostOrCoord);
+        const curSnap = echo.getSnapshot();
+        const linkedReport = input.eventRef ? curSnap.reports.get(input.eventRef) : undefined;
+        const linkedUntracked = input.eventRef ? curSnap.untrackedEvents.find((u) => u.id === input.eventRef) : undefined;
+        if ((linkedReport?.event.scope ?? linkedUntracked?.scope) === "link") throw new Error(REFUSED.privateEvent);
+        if (!isSteward && (!me || !(linkedReport?.canManage ?? linkedUntracked?.canManage))) throw new Error(REFUSED.hostOrCoord);
         const prevEv = existing?.kind === "event" ? existing : undefined;
         const body: WatchBody = {
           kind: "event",
@@ -1074,7 +1195,7 @@ export function echoOf(ctx: Ctx): EchoModel {
           about: about ?? "",
           start: Math.round(input.start),
           end: input.end !== undefined ? Math.round(input.end) : null,
-          tz: linkedReport?.event.tz,
+          tz: linkedReport?.event.tz ?? linkedUntracked?.tz,
           place: input.place?.trim() ?? "",
           speakers: input.speakers ?? [],
           cat: input.cat?.trim() ?? "",

@@ -1021,3 +1021,139 @@ test.each([0, 100_000])(
     expect(new Set(rows.map((row) => row.task)).size).toBe(amount ? 1 : 0);
   },
 );
+
+test("creator sync marks twitterapi 410 invalid and falls back to TikHub X timeline, reads Bluesky getAuthorFeed while isolating 403 searchPosts HTML, and strips HTML from failure reasons", async () => {
+  const keyStore = cityKeys(dir, CITY);
+  const stateStore = fileEchoStateStore(dir, CITY, { perEvent: 40, perMonth: 400 });
+  const nowMs = Date.parse("2026-12-19T08:00:00Z");
+
+  const fetcher: typeof fetch = async (input) => {
+    const u = String(input);
+    if (u.startsWith("https://api.twitterapi.io/")) {
+      return new Response(
+        JSON.stringify({
+          status: "error",
+          code: "service_discontinued",
+          message: "Our API service has been permanently discontinued effective December 19, 2026.",
+        }),
+        { status: 410 },
+      );
+    }
+    if (u.startsWith("https://api.tikhub.io/api/v1/twitter/web/fetch_user_post_tweet")) {
+      return Response.json({
+        code: 200,
+        data: {
+          user: {
+            profile: "ZuChiangMai",
+            rest_id: "2128913713508003840",
+            sub_count: 345,
+          },
+          timeline: [
+            {
+              tweet_id: "2134205045512208432",
+              created_at: "Sat Dec 19 07:30:00 +0000 2026",
+              text: "ZuChiangMai Archive winter session highlights",
+              favorites: 18,
+              bookmarks: 5,
+              replies: 2,
+              retweets: 4,
+              quotes: 1,
+              views: "1200",
+              author: {
+                rest_id: "2128913713508003840",
+                screen_name: "ZuChiangMai",
+                followers_count: 345,
+              },
+            },
+          ],
+          next_cursor: "",
+        },
+      });
+    }
+    if (u.startsWith("https://api.tikhub.io/api/v1/twitter/web/fetch_search_timeline")) {
+      return new Response(JSON.stringify({ detail: { code: 400, message: "Request failed" } }), { status: 400 });
+    }
+    if (u.startsWith("https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed")) {
+      return Response.json({
+        feed: [
+          {
+            post: {
+              uri: "at://did:plc:abc/app.bsky.feed.post/3lbskyarchive1",
+              author: { handle: "zuchiangmai.bsky.social", displayName: "ZuChiangMai" },
+              record: { text: "New archive talks published today", createdAt: "2026-12-19T06:00:00.000Z" },
+              likeCount: 9,
+              repostCount: 2,
+              replyCount: 1,
+              quoteCount: 0,
+            },
+          },
+        ],
+      });
+    }
+    if (u.startsWith("https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts")) {
+      return new Response(
+        "<html><head><title>403 Forbidden</title><link href='//fonts.bunny.net/css?family=Rubik' rel='stylesheet'></head><body>Blocked</body></html>",
+        {
+          status: 403,
+        },
+      );
+    }
+    if (u.startsWith("https://hn.algolia.com/")) {
+      return new Response("<html><head><title>502 Bad Gateway</title></head><body><h1>nginx</h1></body></html>", { status: 502 });
+    }
+    return Response.json({});
+  };
+
+  const svc = echoProvider({
+    city: CITY,
+    config: validConfig(),
+    keyStore,
+    stateStore,
+    is,
+    now: () => nowMs,
+    fetcher,
+    autoAccounts: () => [{ target: "mx9bv1o8-j0sj", handle: "zuchiangmai" }],
+  });
+
+  await svc.call("key", { provider: "twitterapi", key: "dead-tw-key" }, { asker: COORD, to: CITY });
+  await svc.call("key", { provider: "tikhub", key: "live-tikhub-key" }, { asker: COORD, to: CITY });
+
+  await svc.call(
+    "start",
+    {
+      event: "mx9bv1o8-j0sj",
+      kind: "creator",
+      title: "ZuChiangMai Archive",
+      start: 0,
+      terms: ["ZuChiangMai Archive"],
+      accounts: ["x:ZuChiangMai", "bsky:zuchiangmai.bsky.social"],
+      links: [],
+      queries: [],
+      channels: ["x", "bsky", "hn"],
+      max: 20,
+    },
+    { asker: COORD, to: CITY },
+  );
+
+  await vi.waitFor(async () => {
+    const res = (await svc.call("job", { event: "mx9bv1o8-j0sj" }, { asker: COORD, to: CITY })) as {
+      job?: { state: string; kept: number; channels: { id: string; status: string; found: number; why?: string }[] };
+    };
+    expect(res.job?.state).toBe("done");
+    const byCh = new Map((res.job?.channels ?? []).map((c) => [c.id, c]));
+    expect(byCh.get("x")).toMatchObject({ status: "done", found: 1 });
+    expect(byCh.get("bsky")).toMatchObject({ status: "done", found: 1 });
+    expect(byCh.get("hn")?.status).toBe("failed");
+    expect(byCh.get("hn")?.why).not.toContain("<");
+    expect(byCh.get("hn")?.why).toContain("502 Bad Gateway");
+    expect(res.job?.kept).toBe(2);
+  });
+
+  const st = (await svc.call("state", {}, { asker: COORD, to: CITY })) as {
+    providers: { id: string; status: string }[];
+    channels: { id: string; provider?: string; on: boolean }[];
+  };
+  expect(st.providers.find((p) => p.id === "twitterapi")?.status).toBe("invalid");
+  expect(st.channels.find((c) => c.id === "x")).toMatchObject({ on: true, provider: "tikhub" });
+  expect(stateStore.followerHistory("mx9bv1o8-j0sj", "x", "zuchiangmai", nowMs).at(-1)?.count).toBe(345);
+});

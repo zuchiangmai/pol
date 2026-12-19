@@ -13,6 +13,8 @@ import {
   stripHtmlTags,
   twitterTweetToCandidate,
   webRowsToCandidates,
+  xAccountPostsTikHub,
+  xProfileTikHub,
 } from "./adapters-cn.ts";
 import { type FollowerObserver, observeFollowers } from "./follower-profile.ts";
 import { parseInstagramDetail } from "./instagram-detail.ts";
@@ -75,6 +77,7 @@ export interface EchoAdapterEnv {
   readonly aiBase: string;
   readonly aiModel: string;
   readonly keyOf: (provider: EchoProviderId) => string | undefined;
+  readonly onProviderInvalid?: (provider: EchoProviderId) => void;
   readonly checkHostPublic?: (hostname: string) => Promise<boolean>;
   readonly paidFetch?: (id: EchoProviderId) => typeof fetch;
   readonly chatJson?: (system: string, user: string, maxTokens: number, purpose: "verification" | "summary") => Promise<string>;
@@ -134,7 +137,13 @@ export async function inspectExternalUrl(rawUrl: string, env: EchoAdapterEnv): P
         gone: true,
       };
     }
-    if (target.pf === "x" && target.id && env.keyOf("twitterapi")) throw err;
+    if (target.pf === "x" && target.id && env.keyOf("twitterapi")) {
+      if (err instanceof ProviderError && [401, 403, 410].includes(err.status)) {
+        env.onProviderInvalid?.("twitterapi");
+      } else {
+        throw err;
+      }
+    }
   }
   return inspectHtmlCard(target, env);
 }
@@ -232,11 +241,20 @@ async function inspectPlatformDetail(target: ParsedTarget, env: EchoAdapterEnv):
   if (target.pf === "x" && target.id) {
     const twKey = keyOf("twitterapi");
     if (twKey) {
-      const api = twitterApi(twKey, paid(env, "twitterapi"), timeoutMs);
-      const { tweets } = await api.page("tweets", { tweet_ids: target.id });
-      const match = tweets.map((t) => twitterTweetToCandidate(asObject(t))).find((t) => t?.key === target.key);
-      if (!match) throw new ProviderError("TwitterAPI", 502, "tweet data unavailable");
-      return match;
+      try {
+        const api = twitterApi(twKey, paid(env, "twitterapi"), timeoutMs);
+        const { tweets } = await api.page("tweets", { tweet_ids: target.id });
+        const match = tweets.map((t) => twitterTweetToCandidate(asObject(t))).find((t) => t?.key === target.key);
+        if (!match) throw new ProviderError("TwitterAPI", 502, "tweet data unavailable");
+        return match;
+      } catch (err) {
+        if (err instanceof ProviderError && [401, 403, 410].includes(err.status)) {
+          env.onProviderInvalid?.("twitterapi");
+          if (!keyOf("socialdata") && !keyOf("tikhub")) throw err;
+        } else {
+          throw err;
+        }
+      }
     }
     const sdKey = keyOf("socialdata");
     if (sdKey) {
@@ -249,6 +267,11 @@ async function inspectPlatformDetail(target: ParsedTarget, env: EchoAdapterEnv):
       );
       const tweet = asObject(await providerJson("SocialData", res));
       if (tweet) return socialDataTweetToCandidate(tweet);
+    }
+    const thXKey = keyOf("tikhub");
+    if (thXKey) {
+      const got = await inspectTikHubDetail(target, thXKey, paid(env, "tikhub"), timeoutMs);
+      if (got) return got;
     }
   }
 
@@ -329,19 +352,34 @@ async function inspectHtmlCard(target: ParsedTarget, env: EchoAdapterEnv): Promi
 }
 
 export function accountFetchSupported(channel: EchoChannelId, keyOf: (p: EchoProviderId) => string | undefined): boolean {
-  if (channel === "ins") return true;
+  if (channel === "ins" || channel === "bsky") return true;
   if (channel === "wx") return keyOf("justoneapi") !== undefined;
-  if (channel === "x") return keyOf("twitterapi") !== undefined || keyOf("justoneapi") !== undefined;
+  if (channel === "x") return keyOf("twitterapi") !== undefined || keyOf("tikhub") !== undefined || keyOf("justoneapi") !== undefined;
   return false;
 }
 
 export async function fetchFollowerProfile(pf: "x" | "ins", handle: string, env: EchoAdapterEnv): Promise<void> {
   if (!env.onFollowers) return;
   if (pf === "x") {
-    const key = env.keyOf("twitterapi");
     const name = handle.trim().replace(/^@/, "").toLowerCase();
-    if (!key || !/^[a-z0-9_]{1,15}$/.test(name)) return;
-    await twitterApi(key, paid(env, "twitterapi"), env.timeoutMs, env.onFollowers).accountId(name);
+    if (!/^[a-z0-9_]{1,15}$/.test(name)) return;
+    const key = env.keyOf("twitterapi");
+    if (key) {
+      try {
+        await twitterApi(key, paid(env, "twitterapi"), env.timeoutMs, env.onFollowers).accountId(name);
+        return;
+      } catch (err) {
+        if (err instanceof ProviderError && [401, 403, 410].includes(err.status)) {
+          env.onProviderInvalid?.("twitterapi");
+        } else {
+          throw err;
+        }
+      }
+    }
+    const thKey = env.keyOf("tikhub");
+    if (thKey) {
+      await xProfileTikHub(name, thKey, paid(env, "tikhub"), env.timeoutMs, env.onFollowers);
+    }
     return;
   }
   const key = env.keyOf("tikhub");
@@ -365,6 +403,53 @@ export async function fetchFollowerProfile(pf: "x" | "ins", handle: string, env:
   observeFollowers("ins", name, data?.user ?? asObject(data?.data)?.user ?? data, env.onFollowers);
 }
 
+async function bskyAccountPosts(
+  handle: string,
+  win: AccountWindow,
+  fetcher: typeof fetch,
+  timeoutMs: number,
+): Promise<NormalizedCandidate[]> {
+  const clean = handle.trim().replace(/^@/, "");
+  if (!clean) return [];
+  const actor = clean.includes(".") || clean.startsWith("did:") ? clean : `${clean}.bsky.social`;
+  const maxPages = Math.min(2, Math.max(1, win.maxCalls ?? 2));
+  const posts = new Map<string, NormalizedCandidate>();
+  let cursor = "";
+  for (let page = 0; page < maxPages; page++) {
+    const params = new URLSearchParams({
+      actor,
+      filter: "posts_no_replies",
+      limit: "50",
+      ...(cursor ? { cursor } : {}),
+    });
+    const res = await timedFetch(
+      "Bluesky",
+      fetcher,
+      `https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?${params.toString()}`,
+      { headers: { accept: "application/json" } },
+      timeoutMs,
+    );
+    const data = asObject(await providerJson("Bluesky", res));
+    const feed = asArray(data?.feed) ?? [];
+    let newest = 0;
+    for (const rawItem of feed) {
+      const item = asObject(rawItem);
+      if (asObject(item?.reason)?.$type === "app.bsky.feed.defs#reasonRepost") continue;
+      const cand = bskyPostToCandidate(asObject(item?.post));
+      if (!cand) continue;
+      if (cand.at !== undefined) {
+        newest = Math.max(newest, cand.at);
+        if (cand.at < win.fromMs || cand.at > win.toMs) continue;
+      }
+      if (!posts.has(cand.key)) posts.set(cand.key, { ...cand, role: "own" });
+    }
+    const next = str(data?.cursor);
+    if (!next || (newest > 0 && newest < win.fromMs && page > 0)) break;
+    cursor = next;
+  }
+  return [...posts.values()];
+}
+
 export async function fetchAccountPosts(
   channel: EchoChannelId,
   handle: string,
@@ -372,12 +457,34 @@ export async function fetchAccountPosts(
   env: EchoAdapterEnv,
 ): Promise<NormalizedCandidate[]> {
   if (channel === "ins") return instagramPosts(handle, win, env);
+  if (channel === "bsky") return bskyAccountPosts(handle, win, env.fetcher, env.timeoutMs);
   const joaKey = env.keyOf("justoneapi");
   if (channel === "wx" && joaKey) return accountPostsJustOne("wx", handle, win, joaKey, paid(env, "justoneapi"), env.timeoutMs);
   if (channel === "x") {
     const twKey = env.keyOf("twitterapi");
-    if (twKey) return twitterAccountPosts(handle, win, twitterApi(twKey, paid(env, "twitterapi"), env.timeoutMs, env.onFollowers));
-    if (joaKey) return accountPostsJustOne("x", handle, win, joaKey, paid(env, "justoneapi"), env.timeoutMs);
+    const thKey = env.keyOf("tikhub");
+    if (twKey) {
+      try {
+        return await twitterAccountPosts(handle, win, twitterApi(twKey, paid(env, "twitterapi"), env.timeoutMs, env.onFollowers));
+      } catch (err) {
+        if (err instanceof ProviderError && [401, 403, 410].includes(err.status)) {
+          env.onProviderInvalid?.("twitterapi");
+          if (!thKey && !(joaKey && win.sourceId && /^\d+$/.test(win.sourceId))) throw err;
+        } else {
+          throw err;
+        }
+      }
+    }
+    if (thKey) return xAccountPostsTikHub(handle, win, thKey, paid(env, "tikhub"), env.timeoutMs, env.onFollowers);
+    if (joaKey)
+      return accountPostsJustOne(
+        "x",
+        win.sourceId && /^\d+$/.test(win.sourceId) ? win.sourceId : handle,
+        win,
+        joaKey,
+        paid(env, "justoneapi"),
+        env.timeoutMs,
+      );
   }
   return [];
 }
@@ -635,13 +742,22 @@ export async function searchChannel(channel: EchoChannelId, win: SearchWindow, e
       const fullQuery = `${q} since:${isoDay(win.fromMs)} until:${isoDay(win.toMs + 86_400_000)}`;
       const twKey = keyOf("twitterapi");
       if (twKey) {
-        const { tweets } = await twitterApi(twKey, paid(env, "twitterapi"), timeoutMs).page("tweet/advanced_search", {
-          query: fullQuery,
-          queryType: "Top",
-        });
-        return tweets
-          .map((t) => twitterSearchHit(asObject(t), q, win, win.twitterAccounts, env.onFollowers))
-          .filter((x): x is NormalizedCandidate => x !== undefined);
+        try {
+          const { tweets } = await twitterApi(twKey, paid(env, "twitterapi"), timeoutMs).page("tweet/advanced_search", {
+            query: fullQuery,
+            queryType: "Top",
+          });
+          return tweets
+            .map((t) => twitterSearchHit(asObject(t), q, win, win.twitterAccounts, env.onFollowers))
+            .filter((x): x is NormalizedCandidate => x !== undefined);
+        } catch (err) {
+          if (err instanceof ProviderError && [401, 403, 410].includes(err.status)) {
+            env.onProviderInvalid?.("twitterapi");
+            if (!keyOf("socialdata") && !keyOf("tikhub") && !keyOf("justoneapi")) throw err;
+          } else {
+            throw err;
+          }
+        }
       }
       const sdKey = keyOf("socialdata");
       if (sdKey) {

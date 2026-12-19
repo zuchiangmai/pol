@@ -1830,12 +1830,17 @@ function SyncPanel(props: {
       </div>
       {job && job.channels.length > 0 ? (
         <ul className="ec-wb-sync-steps">
-          {job.channels.map((ch) => (
-            <li key={ch.id} className={`st-${ch.status}`}>
-              <span>{platformName(ch.id, t)}</span>
-              <span className="ec-muted">{channelStatusText(ch, t)}</span>
-            </li>
-          ))}
+          {job.channels.map((ch) => {
+            const statusLabel = channelStatusText(ch, t);
+            return (
+              <li key={ch.id} className={`st-${ch.status}`}>
+                <span>{platformName(ch.id, t)}</span>
+                <span className="ec-muted" title={statusLabel}>
+                  {statusLabel}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
       {job ? (
