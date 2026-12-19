@@ -167,7 +167,7 @@ test("an answer starts a fresh activity instead of counting time spent waiting f
   expect("elapsedMinutes" in status).toBe(false);
 });
 
-test("approvals, answers and requests from another Bot never disappear into activity", () => {
+test("approvals and answers never disappear into activity", () => {
   const task = conversation(
     [
       ...work,
@@ -177,13 +177,12 @@ test("approvals, answers and requests from another Bot never disappear into acti
       event(11, "tool_result", { callId: "p", tool: "publish_city_notice", result: { denied: true } }),
       event(12, "tool_call", { callId: "c", tool: "read" }),
       event(13, "tool_result", { callId: "c", tool: "read", result: { output: "File" } }),
-      event(14, "handoff", { fromBot: "content", toBot: "pol", ask: "Check the venue" }),
       event(15, "tool_call", { callId: "d", tool: "web_search" }),
     ],
     "running",
   );
   const turns = projectHomeTurns(task);
-  expect(turns.map((turn) => turn.kind)).toEqual(["user", "ask_card", "permission_card", "handoff"]);
+  expect(turns.map((turn) => turn.kind)).toEqual(["user", "ask_card", "permission_card"]);
   expect(turns[1]).toMatchObject({ answer: "Yes" });
   expect(turns[2]).toMatchObject({ status: "denied" });
   expect(resolveLiveActivityStatus(task, turns)).toMatchObject({ labelKey: "Searching the web" });

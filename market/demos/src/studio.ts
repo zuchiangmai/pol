@@ -42,7 +42,6 @@ import {
 import { eventSource } from "./event-calendar.ts";
 import { gardenActions, gardenAttachments, gardenBlobs, isGardenSite } from "./garden.ts";
 import { createGroups } from "./group-chat.ts";
-import { handoffTurns, hasPendingHandoff } from "./handoffs.ts";
 import { clearPreviousHistory, currentHistory } from "./history.ts";
 import { createLearning } from "./learning.ts";
 import type { StudyProject } from "./learning-types.ts";
@@ -815,7 +814,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const routCount = [...local.routines.values()].filter((r) => r.bot === bot.id && r.owner === activeOwner).length;
       statusRecord[bot.id] = {
         bot: bot.id,
-        hasOpenWork: visibleDetails.some((task) => task.bot === bot.id && (hasOpenTask(task.state) || hasPendingHandoff(task.events))),
+        hasOpenWork: visibleDetails.some((task) => task.bot === bot.id && hasOpenTask(task.state)),
         owner: remoteStatus?.owner || activeOwner,
         ...(head?.job ? { job: head.job } : {}),
         ...(head?.state ? { state: head.state } : {}),
@@ -882,16 +881,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   const resolveBotAndOwner = (
     requestedBotId?: string,
-    requestedScope?: DemosScope,
   ):
-    | { readonly ok: true; readonly bot: DemosBot; readonly owner: string; readonly scope: DemosScope }
+    | { readonly ok: true; readonly bot: DemosBot; readonly owner: string; readonly scope: "self" }
     | { readonly ok: false; readonly outcome: ActionOutcome<never> } => {
     const auth = requireMember();
     if (!auth.ok) return auth;
-    const targetScope: DemosScope = requestedScope ?? "self";
-    if (targetScope === "city") {
-      return { ok: false, outcome: coordinatorForbiddenOutcome() };
-    }
     const snap = state.getSnapshot();
     const id = requestedBotId?.trim() || snap.activeBot.id;
     const found = snap.bots.find((b) => b.id === id);
@@ -913,7 +907,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ok: true,
       bot: found,
       owner: auth.me,
-      scope: targetScope,
+      scope: "self",
     };
   };
 
@@ -1039,17 +1033,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   let syncBotBrainRef: (botId: string, markRead?: boolean) => Promise<string | undefined> = async () => undefined;
 
   const isRunning = (task: DemosTaskDetail): boolean => task.state === "queued" || task.state === "running";
-  const needsWatch = (task: DemosTaskDetail): boolean => isRunning(task) || hasPendingHandoff(task.events);
-
-  const refreshOrigin = (task: DemosTaskDetail): void => {
-    const latest = [...handoffTurns(task).values()].findLast((entry) => entry.direction === "incoming");
-    if (!latest?.fromJob || latest.fromJob === task.job || disposed) return;
-    const origin = localState.getSnapshot().byJob.get(latest.fromJob);
-    if (!origin || origin.owner !== task.owner || origin.bot !== latest.fromBot) return;
-    const request = [...handoffTurns(origin).values()].findLast((entry) => entry.direction === "outgoing" && entry.toJob === task.job);
-    if (request?.direction !== "outgoing" || !request.state || request.state === "done" || request.state === task.state) return;
-    void watch(origin.job, lastPositiveSeq(origin.events));
-  };
+  const needsWatch = (task: DemosTaskDetail): boolean => isRunning(task);
 
   const watch = (jobId: string, startCursor: number): Promise<void> => {
     if (localState.getSnapshot().deletedJobs.has(jobId)) return Promise.resolve();
@@ -1060,7 +1044,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
     const gen = bumpJobPollGen(jobId);
     const isCurrent = (): boolean => !disposed && pollGenByJob.get(jobId) === gen;
-    let idleDelay = 800;
     let retriedAfterStop = false;
     let handle: TaskWatchHandle | undefined;
     const created = openTaskWatch({
@@ -1097,25 +1080,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         const nextCursor = Math.max(requestCursor, lastPositiveSeq(detail.events));
         if (!isRunning(detail)) {
           if (!unchanged) {
-            if (cached?.state !== detail.state) refreshOrigin(detail);
-            const current = state.getSnapshot();
-            const received =
-              current.activeBot.id === detail.bot &&
-              current.active?.job === jobId &&
-              snap.events.some((event) => event.kind === "handoff" && parseEventJson(event.data)?.phase === "result");
-            if (received) void syncBotBrainRef(detail.bot, true).then(syncBotsStatusRef);
-            else {
-              void syncBotsStatusRef();
-              void syncBotBrainRef(detail.bot, false);
-            }
+            void syncBotsStatusRef();
+            void syncBotBrainRef(detail.bot, false);
           }
-          if (!hasPendingHandoff(detail.events)) {
-            return { kind: "done" };
-          }
-          if (!unchanged) idleDelay = 800;
-          const delayMs = idleDelay;
-          idleDelay = Math.min(15000, idleDelay * 2);
-          return { kind: "continue", nextCursor, delayMs };
+          return { kind: "done" };
         }
         if (
           snap.events.some((event) => {
@@ -1491,8 +1459,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const auth = requireMember();
     if (!auth.ok) return auth.outcome;
     const revision = revisionId;
-    const targetScope: DemosScope = input.scope ?? "self";
-    if (targetScope === "city") return coordinatorForbiddenOutcome();
+    const targetScope: DemosScope = "self";
     if (auth.closed) {
       return {
         ok: false,
@@ -1822,11 +1789,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const sentAt = performance.now();
     const auth = requireMember();
     if (!auth.ok) return auth.outcome;
-    const targetScope: DemosScope = options.scope ?? "self";
-    if (targetScope === "city") return coordinatorForbiddenOutcome();
+    const targetScope: DemosScope = "self";
 
     const snap = state.getSnapshot();
-    const resolved = resolveBotAndOwner(options.bot, targetScope);
+    const resolved = resolveBotAndOwner(options.bot);
     if (!resolved.ok) return resolved.outcome;
 
     const targetBot = resolved.bot;
@@ -2271,7 +2237,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           updatedAt: ctx.clock.now(),
         };
         await upsertTask(cleared, true);
-        refreshOrigin(cleared);
         if (!input.skip || pendingInputs(target)) void watch(target.job, lastPositiveSeq(target.events));
       }
       return { ok: true, data: { job: target.job, callId, allow, state: res.state } };
@@ -2298,7 +2263,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           ) {
             submitted.remember();
             const latest = await applyRemoteSnapshot(target.job, remote, true);
-            refreshOrigin(latest);
             if (needsWatch(latest)) followJob(target.job);
             return { ok: true, data: { job: target.job, callId, allow, state: latest.state } };
           }
@@ -2321,7 +2285,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const target = resolveTargetTask(input.job);
     const agent = ctx["svc.agent"];
     if (!target) return { ok: false, error: { code: "not_found", retryable: false, messageKey: "No task matches that job identifier." } };
-    if (target.scope === "city") return coordinatorForbiddenOutcome();
     if (!agent || state.getSnapshot().mode === "none") {
       return { ok: false, error: { code: "offline", retryable: true, messageKey: "Cloud Agent service is not connected." } };
     }
@@ -2380,7 +2343,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         const event = { seq: -now, kind: "user", at: now, data: JSON.stringify({ text: "Resume", resumeSeq: input.seq }) };
         const resumed = { ...prior, state: res.state, events: [...prior.events, event], updatedAt: now };
         await upsertTask(resumed);
-        refreshOrigin(resumed);
         if (!disposed) void watch(target.job, lastPositiveSeq(prior.events));
       }
       return { ok: true, data: { job: res.job, state: res.state } };
@@ -2393,7 +2355,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           latest.bot === target.bot &&
           latest.events.some((e) => e.kind === "user" && e.seq > input.seq && parseEventJson(e.data)?.resumeSeq === input.seq)
         ) {
-          refreshOrigin(latest);
           return { ok: true, data: { job: target.job, state: latest.state } };
         }
       }
@@ -2428,7 +2389,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         error: { code: "not_found", retryable: false, messageKey: "No active task to steer." },
       };
     }
-    if (target.scope === "city") return coordinatorForbiddenOutcome();
 
     const agent = ctx["svc.agent"];
     if (!agent) {
@@ -2824,14 +2784,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ask: input.ask,
       ...(input.uiLang && { uiLang: input.uiLang }),
       bot: input.bot?.trim() || target.bot,
-      scope: target.scope,
       fromJob: target.job,
       fromCheckpoint: input.seq,
       continueBot: true,
     });
   };
 
-  const { syncBotsStatus, syncBotBrain, syncMemories, saveMemory, deleteMemory, saveRoutine, deleteRoutine, runRoutine, handoffBot } =
+  const { syncBotsStatus, syncBotBrain, syncMemories, saveMemory, deleteMemory, saveRoutine, deleteRoutine, runRoutine } =
     createBrainOperations({
       ctx,
       selectionRevision: () => selectionRevision,
@@ -2843,7 +2802,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       resolveScopeOwner,
       resolveBotAndOwner,
       openTask,
-      followJob,
       dispatch,
     });
   syncBotsStatusRef = syncBotsStatus;
@@ -2889,7 +2847,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         error: { code: "not_found", retryable: false, messageKey: "No deliverable matches that identifier." },
       };
     }
-    if (task.scope === "city") return coordinatorForbiddenOutcome();
     const deliverable = task.deliverables.find((d) => d.id === input.deliverableId);
     if (!deliverable) {
       return {
@@ -2965,7 +2922,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         error: { code: "not_found", retryable: false, messageKey: "No active task to stop." },
       };
     }
-    if (target.scope === "city") return coordinatorForbiddenOutcome();
     cancelJobWatch(target.job);
     const gen = pollGenByJob.get(target.job);
     const current = () => {
@@ -2986,7 +2942,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         await upsertTask(next, true);
         if (current()) {
           updateLocal({ clearError: true });
-          refreshOrigin(next);
           followJob(target.job);
         }
       }
@@ -3064,7 +3019,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   > => {
     const auth = requireMember();
     if (!auth.ok) return auth.outcome;
-    if (input.scope === "city") return coordinatorForbiddenOutcome();
 
     const targetScope = "self";
     const expectedOwner = auth.me;
@@ -3602,7 +3556,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       saveRoutine,
       deleteRoutine,
       runRoutine,
-      handoffBot,
       runAction,
       async archiveRecap(input) {
         if (!resolveTargetTask(input.job)) await open(input.job, input.deliverableId);

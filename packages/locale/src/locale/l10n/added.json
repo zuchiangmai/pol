@@ -20563,9 +20563,6 @@
       "s": "Preparing files…"
     },
     {
-      "s": "Open {name}"
-    },
-    {
       "s": "Retry a pending request before sending more messages."
     },
     {
@@ -20765,19 +20762,10 @@
       "s": "Copy Bot Link"
     },
     {
-      "s": "Bot unavailable"
-    },
-    {
-      "s": "Open Result"
-    },
-    {
       "s": "Resume"
     },
     {
       "s": "Couldn’t open this chat."
-    },
-    {
-      "s": "This result is no longer available."
     },
     {
       "s": "The task paused at the daily limit."

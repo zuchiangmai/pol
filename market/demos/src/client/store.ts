@@ -1,5 +1,5 @@
 import { defineStore } from "@pol/ui/helpers";
-import type { DemosAttachment, DemosBot, DemosDraftRef, DemosScope, DemosSnapshot } from "../model.ts";
+import type { DemosAttachment, DemosBot, DemosDraftRef, DemosSnapshot } from "../model.ts";
 
 import { type EventInbox, respondToEvent } from "./event-rules.ts";
 
@@ -11,7 +11,6 @@ export interface BotEditorDraft {
   readonly restored?: boolean;
   readonly mode: "create" | "edit";
   readonly id?: string;
-  readonly scope?: DemosScope;
   readonly name: string;
   readonly icon: string;
   readonly prompt: string;
@@ -57,10 +56,6 @@ export interface DemosUiState {
   draftProject: string | undefined;
   draftsByBot: Readonly<Record<string, BotDraft>>;
   plusOpen: boolean;
-  handoffJob: string;
-  handoffTargetBot: string;
-  handoffNote: string;
-  handoffIncludeWorkspace: boolean;
   drawerOpen: boolean;
   drawerTab: DrawerTab;
   allAgentsOpen: boolean;
@@ -91,10 +86,6 @@ function createInitialDemosUiState(): DemosUiState {
     draftProject: undefined,
     draftsByBot: {},
     plusOpen: false,
-    handoffJob: "",
-    handoffTargetBot: "",
-    handoffNote: "",
-    handoffIncludeWorkspace: false,
     drawerOpen: false,
     drawerTab: "activity",
     allAgentsOpen: false,
@@ -127,7 +118,6 @@ function makeBotEditorEdit(bot: DemosBot, localizedName: string): BotEditorDraft
   return {
     mode: "edit",
     id: bot.id,
-    scope: bot.scope,
     name: localizedName,
     icon: bot.icon,
     prompt: bot.prompt,
@@ -258,10 +248,6 @@ export const demosUiStore = () =>
         state.draftBotId = botId;
         state.plusOpen = false;
         state.shareMenuOpen = false;
-        state.handoffJob = "";
-        state.handoffNote = "";
-        state.handoffTargetBot = "";
-        state.handoffIncludeWorkspace = false;
         state.confirmRemoveJob = null;
         state.routineFormOpen = false;
         state.routineDraft = DEFAULT_ROUTINE_DRAFT;
@@ -295,29 +281,6 @@ export const demosUiStore = () =>
       setPlusOpen(state, open: boolean) {
         state.plusOpen = open;
         if (open) state.shareMenuOpen = false;
-      },
-      openHandoff(state, job: string, targetBotId: string) {
-        state.handoffJob = job;
-        state.handoffTargetBot = targetBotId;
-        state.handoffIncludeWorkspace = false;
-        state.handoffNote = "";
-        state.plusOpen = false;
-      },
-      closeHandoff(state, sent?: Pick<DemosUiState, "handoffJob" | "handoffTargetBot" | "handoffNote">) {
-        if (
-          sent &&
-          (state.handoffJob !== sent.handoffJob ||
-            state.handoffNote !== sent.handoffNote ||
-            state.handoffTargetBot !== sent.handoffTargetBot)
-        )
-          return;
-        state.handoffJob = "";
-        state.handoffNote = "";
-      },
-      patchHandoff(state, patch: { readonly targetBot?: string; readonly note?: string; readonly includeWorkspace?: boolean }) {
-        if (patch.targetBot !== undefined) state.handoffTargetBot = patch.targetBot;
-        if (patch.note !== undefined) state.handoffNote = patch.note;
-        if (patch.includeWorkspace !== undefined) state.handoffIncludeWorkspace = patch.includeWorkspace;
       },
       setFileError(state, bot: string, message: string) {
         patchDraft(state, bot, { fileError: message });

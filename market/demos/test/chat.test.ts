@@ -1,7 +1,6 @@
 import { expect, test } from "vitest";
 import { projectChat } from "../src/chat.ts";
 import { draftActions } from "../src/client/shared.ts";
-import { hasPendingHandoff } from "../src/handoffs.ts";
 import type { DemosEventItem, DemosTaskDetail } from "../src/model.ts";
 import { parseStoredTask, serializeTask } from "../src/storage.ts";
 
@@ -32,14 +31,9 @@ function chat(job: string, at: number, inChat?: boolean): DemosTaskDetail {
 test("one Bot transcript includes only my own messages and keeps a late delivery in order", () => {
   const now = chat("new", 30, true);
   const earlier = chat("old", 10, true);
-  const route = { fromJob: "old", toJob: "x", fromBot: "pol", toBot: "content" };
   const withLaterReply = {
     ...earlier,
-    events: [
-      ...earlier.events,
-      message(3, 21, "handoff", { ...route, phase: "sent", state: "running" }),
-      message(4, 50, "handoff", { ...route, phase: "result", handoffSeq: 3, summary: "Late reply", state: "done" }),
-    ],
+    events: [...earlier.events, message(3, 50, "assistant", { text: "Late reply" })],
   };
   const rows = projectChat(now, [
     now,
@@ -54,9 +48,9 @@ test("one Bot transcript includes only my own messages and keeps a late delivery
     ["old", "assistant"],
     ["new", "user"],
     ["new", "assistant"],
-    ["old", "handoff"],
+    ["old", "assistant"],
   ]);
-  expect(rows.at(-1)?.turn).toMatchObject({ summary: "Late reply" });
+  expect(rows.at(-1)?.turn).toMatchObject({ text: "Late reply" });
   expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
 });
 
@@ -66,11 +60,10 @@ test("old installations still open one Bot without attaching unverified historie
   expect(projectChat(chat("foreign", 40, false), [old]).rows).toEqual([]);
 });
 
-test("the offline window retains an unanswered handoff and the latest prompt during a long tool run", () => {
+test("the offline window retains the latest prompt during a long tool run", () => {
   const first = chat("source", 1, true);
   const events = [
     ...first.events,
-    message(3, 15, "handoff", { fromJob: "source", toJob: "x", fromBot: "pol", toBot: "content", phase: "sent", state: "running" }),
     message(4, 16, "user", { text: "Continue my draft", inChat: true }),
     ...Array.from({ length: 175 }, (_, i) => message(i + 5, i + 17, "tool_call", { tool: "read" })),
     message(180, 201, "stopped", { reason: "stopped by user" }),
@@ -78,7 +71,6 @@ test("the offline window retains an unanswered handoff and the latest prompt dur
   const saved = parseStoredTask(first.job, serializeTask({ ...first, state: "stopped", events }), "city");
   expect(saved?.events.length).toBeLessThanOrEqual(120);
   expect(saved?.events.some((ev) => ev.seq === 4)).toBe(true);
-  expect(hasPendingHandoff(saved?.events ?? [])).toBe(true);
   expect(saved?.events.at(-1)?.seq).toBe(180);
 });
 

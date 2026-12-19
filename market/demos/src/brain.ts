@@ -1,7 +1,7 @@
 import { type ActionOutcome, draftSchedule, hashCommandInput, recapDelay } from "@pol/app-kit";
 import { cleanPluginsList, hexId } from "./bots.ts";
 import { coordinatorForbiddenOutcome, type DemosCtx, errorMessage } from "./bus.ts";
-import type { DispatchOptions, DispatchResult, HandoffBotOptions, SaveMemoryInput, SaveRoutineInput } from "./commands.ts";
+import type { DispatchOptions, DispatchResult, SaveMemoryInput, SaveRoutineInput } from "./commands.ts";
 import {
   type DemosBot,
   type DemosBotStatus,
@@ -57,10 +57,9 @@ export function createBrainOperations(deps: {
   readonly resolveBotAndOwner: (
     requestedBotId?: string,
   ) =>
-    | { readonly ok: true; readonly bot: DemosBot; readonly owner: string; readonly scope: DemosScope }
+    | { readonly ok: true; readonly bot: DemosBot; readonly owner: string; readonly scope: "self" }
     | { readonly ok: false; readonly outcome: ActionOutcome<never> };
   readonly openTask: (jobId: string, activate: boolean) => Promise<DemosTaskDetail | undefined>;
-  readonly followJob: (jobId: string) => void;
   readonly dispatch: (options: DispatchOptions) => Promise<ActionOutcome<DispatchResult>>;
 }) {
   const { ctx, isDisposed, getLocal, updateLocal, resolveScopeOwner, resolveBotAndOwner, openTask, dispatch } = deps;
@@ -514,93 +513,6 @@ export function createBrainOperations(deps: {
     return { ok: true, data: { state: dispatched.data.state, job: dispatched.data.job } };
   };
 
-  const handoffBot = async (
-    input: HandoffBotOptions,
-  ): Promise<ActionOutcome<{ readonly job: string; readonly state: string; readonly toBot: string }>> => {
-    const srcResolved = resolveBotAndOwner(input.fromBot);
-    if (!srcResolved.ok) return srcResolved.outcome;
-    const dstResolved = resolveBotAndOwner(input.toBot);
-    if (!dstResolved.ok) return dstResolved.outcome;
-    if (srcResolved.bot.id === dstResolved.bot.id) {
-      return {
-        ok: false,
-        error: {
-          code: "invalid",
-          field: "toBot",
-          retryable: false,
-          messageKey: "Choose a different destination Agent.",
-        },
-      };
-    }
-
-    const cur = getLocal();
-    const revision = deps.selectionRevision();
-    const srcJobId =
-      input.fromJob?.trim() ||
-      (cur.activeJobId && cur.byJob.get(cur.activeJobId)?.bot === srcResolved.bot.id ? cur.activeJobId : undefined);
-    const agent = ctx["svc.agent"];
-
-    if (agent) {
-      updateLocal({ busy: true, clearError: true });
-      try {
-        const res = await agent.call("handoff", {
-          ...(srcJobId ? { fromJob: srcJobId } : {}),
-          fromBot: srcResolved.bot.id,
-          toBot: dstResolved.bot.id,
-          owner: dstResolved.owner,
-          toRole: dstResolved.bot.role,
-          summary: input.summary,
-          ask: input.ask,
-          ...(input.uiLang && { uiLang: input.uiLang }),
-          ...(input.includeWorkspace !== undefined ? { includeWorkspace: input.includeWorkspace } : {}),
-        });
-        if (!isDisposed()) {
-          if (!srcJobId && deps.selectionRevision() === revision && resolveBotAndOwner(dstResolved.bot.id).ok)
-            updateLocal({
-              activeBotId: dstResolved.bot.id,
-              scope: dstResolved.scope,
-              activeJobId: res.job,
-            });
-          if (srcJobId) {
-            deps.followJob(srcJobId);
-            deps.followJob(res.job);
-          } else {
-            await openTask(res.job, false);
-          }
-          void syncBotsStatus();
-        }
-        return {
-          ok: true,
-          data: {
-            job: res.job,
-            state: res.state,
-            toBot: res.toBot ?? dstResolved.bot.id,
-          },
-        };
-      } catch (err) {
-        return { ok: false, error: { code: "external_failed", retryable: true, messageKey: errorMessage(err) } };
-      } finally {
-        if (!isDisposed()) updateLocal({ busy: false });
-      }
-    }
-
-    const dispatched = await dispatch({
-      ask: `[Handoff from ${srcResolved.bot.name}]\nSummary: ${input.summary}\n\nTask: ${input.ask}`,
-      bot: dstResolved.bot.id,
-      ...(input.uiLang && { uiLang: input.uiLang }),
-      scope: dstResolved.scope,
-    });
-    if (!dispatched.ok) return dispatched;
-    return {
-      ok: true,
-      data: {
-        job: dispatched.data.job,
-        state: dispatched.data.state,
-        toBot: dstResolved.bot.id,
-      },
-    };
-  };
-
   return {
     syncBotsStatus,
     syncBotBrain,
@@ -610,6 +522,5 @@ export function createBrainOperations(deps: {
     saveRoutine,
     deleteRoutine,
     runRoutine,
-    handoffBot,
   };
 }

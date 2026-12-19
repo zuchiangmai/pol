@@ -1,5 +1,4 @@
 import { hashCommandInput } from "@pol/app-kit";
-import { waitingForDraft } from "./handoffs.ts";
 import { cloudSetupIssue, type DemosDeliverable, type DemosEventItem, type DemosTaskDetail, isMissingAiKeyText } from "./model.ts";
 import { parseEventJson } from "./turns.ts";
 
@@ -59,11 +58,9 @@ export function savedTimeoutDraft(task: DemosTaskDetail, lateOnly = false): Demo
 }
 
 export function recoveryFor(task: DemosTaskDetail): Recovery {
-  if ((task.state !== "failed" && task.state !== "stopped") || waitingForDraft(task)) return BLOCKED;
+  if (task.state !== "failed" && task.state !== "stopped") return BLOCKED;
   if (task.pending || task.question || needsReview(task.events)) return MANUAL;
-  const terminal = task.events.findLast(
-    (ev) => ev.kind !== "handoff" && (ev.kind !== "checkpoint" || parseEventJson(ev.data)?.restoredSeq !== undefined),
-  );
+  const terminal = task.events.findLast((ev) => ev.kind !== "checkpoint" || parseEventJson(ev.data)?.restoredSeq !== undefined);
   const data = terminal && parseEventJson(terminal.data);
   const reason =
     task.error ?? task.stopReason ?? (typeof data?.reason === "string" ? data.reason : typeof data?.error === "string" ? data.error : "");

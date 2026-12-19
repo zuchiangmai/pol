@@ -1,4 +1,3 @@
-import { type DemosHandoffTurn, handoffTurns, isHandoffPrompt, waitingForDraft } from "./handoffs.ts";
 import {
   botPreviewText,
   type DemosCheckpoint,
@@ -125,7 +124,6 @@ interface DemosPermissionCardTurn {
 export type DemosHomeTurn =
   | DemosUserTurn
   | DemosRoutineTurn
-  | DemosHandoffTurn
   | DemosAskCardTurn
   | DemosRoutineCardTurn
   | DemosPermissionCardTurn
@@ -377,7 +375,6 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   let pendingAssistant:
     | { readonly seq: number; readonly at: number; readonly text: string; readonly citations: readonly DemosWebCitation[] }
     | undefined;
-  const handoffs = handoffTurns(detail);
   let skipRoutinePrompt = false;
   let draftingRecap = cachedRecapPair(detail);
   const revisedSchedules = new Set<string>();
@@ -487,19 +484,6 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       continue;
     }
 
-    if (ev.kind === "handoff") {
-      const handoff = handoffs.get(ev.seq);
-      if (!handoff) continue;
-      if (handoff.direction === "incoming") {
-        pendingAssistant = undefined;
-        lastTurnAssistantText = undefined;
-        segmentCitationUrls = new Set<string>();
-      }
-      turns.push(handoff);
-      sawAnyPromptOrTurn = true;
-      continue;
-    }
-
     if (ev.kind === "user" || ev.kind === "steer") {
       lastPublication = undefined;
       const meta = parseUserEventPayload(ev.data);
@@ -508,7 +492,6 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
         continue;
       }
       skipRoutinePrompt = false;
-      if (isHandoffPrompt(handoffs.get(ev.seq - 1), meta.text) || isHandoffPrompt(handoffs.get(ev.seq + 1), meta.text)) continue;
 
       const visibleText = botPreviewText(meta.text);
       if (!visibleText && meta.attachments.length === 0 && !meta.localContext) continue;
@@ -566,7 +549,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
             ? resVal
             : undefined;
       const resRec = parsedRes;
-      if (tool !== "handoff_to_bot") collectCitationsFromResult(tool, resVal, citationByUrl, segmentCitationUrls);
+      collectCitationsFromResult(tool, resVal, citationByUrl, segmentCitationUrls);
 
       const recordedInput = callId && tool !== "personal_memory" ? toolInputByCallId.get(callId) : undefined;
 
@@ -902,7 +885,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     });
   }
 
-  if (detail.state === "failed" || (detail.state === "stopped" && !waitingForDraft(detail))) {
+  if (detail.state === "failed" || detail.state === "stopped") {
     const failed = detail.state === "failed";
     const stopped = detail.stopReason || extractStoppedReason(detail.events);
     if (
@@ -1023,8 +1006,7 @@ function pendingActivity(events: DemosTaskDetail["events"], after: number): Pend
       tool === "skill_save" ||
       tool === "personal_memory" ||
       tool === "memory_save" ||
-      tool === "memory_remove" ||
-      tool === "handoff_to_bot"
+      tool === "memory_remove"
     )
       continue;
     const label = TOOL_ACTIVITY_LABELS[tool];
@@ -1042,13 +1024,7 @@ interface LiveActivityStatus {
 }
 
 export function resolveLiveActivityStatus(detail: DemosTaskDetail, turns: readonly DemosHomeTurn[]): LiveActivityStatus {
-  const start = turns.findLast(
-    (turn) =>
-      turn.kind === "user" ||
-      turn.kind === "ask_card" ||
-      turn.kind === "routine" ||
-      (turn.kind === "handoff" && turn.direction === "incoming"),
-  );
+  const start = turns.findLast((turn) => turn.kind === "user" || turn.kind === "ask_card" || turn.kind === "routine");
 
   if (detail.state === "queued") return { visual: "dots", labelKey: detail.error || "Task queued" };
   if (detail.state !== "running") return { visual: "dots", labelKey: "Thinking carefully" };

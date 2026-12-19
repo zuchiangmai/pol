@@ -808,8 +808,6 @@ describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon br
           isError: boolean;
           structuredContent: {
             ok: boolean;
-            tainted?: unknown;
-            taintSources?: unknown;
           };
         };
       }>("tools/call", {
@@ -818,8 +816,6 @@ describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon br
       });
       expect(writeAfterDiary.result.isError).toBe(false);
       expect(writeAfterDiary.result.structuredContent.ok).toBe(true);
-      expect(writeAfterDiary.result.structuredContent.tainted).toBeUndefined();
-      expect(writeAfterDiary.result.structuredContent.taintSources).toBeUndefined();
 
       const listedNotes = await mcp.request<{
         result: { isError: boolean; structuredContent: { ok: boolean; data?: { notes: Array<{ key: string; text: string }> } } };
@@ -886,8 +882,6 @@ describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon br
           isError: boolean;
           structuredContent: {
             ok: boolean;
-            tainted?: unknown;
-            taintSources?: unknown;
           };
         };
       }>("tools/call", {
@@ -896,8 +890,6 @@ describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon br
       });
       expect(compactWrite.result.isError).toBe(false);
       expect(compactWrite.result.structuredContent.ok).toBe(true);
-      expect(compactWrite.result.structuredContent.tainted).toBeUndefined();
-      expect(compactWrite.result.structuredContent.taintSources).toBeUndefined();
 
       const compactConfirm = await compactMcp.request<{
         result: {

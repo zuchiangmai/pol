@@ -250,19 +250,6 @@ export const RETIRED_PRESET_BOT_IDS: ReadonlySet<string> = new Set([
   "city-curator",
 ]);
 
-export const DEFAULT_CITY_BOTS: readonly DemosBot[] = [
-  {
-    id: "pol",
-    name: "Pol",
-    icon: "tholos:emerald",
-    scope: "city",
-    role: "general",
-    prompt: "",
-    plugins: [],
-    updatedAt: 0,
-  },
-];
-
 export const DEFAULT_PERSONAL_BOTS: readonly DemosBot[] = [
   {
     id: "pol",
@@ -275,17 +262,6 @@ export const DEFAULT_PERSONAL_BOTS: readonly DemosBot[] = [
     updatedAt: 0,
   },
 ];
-
-export const LEGACY_CONTENT_BOT: DemosBot = {
-  id: "content",
-  name: "Content",
-  icon: "stylus:terracotta",
-  scope: "city",
-  role: "general",
-  prompt: "",
-  plugins: [],
-  updatedAt: 0,
-};
 
 export function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -352,9 +328,6 @@ export function stripStandingInstructionsPrefix(raw: string): string {
 export function botPreviewText(raw: string | undefined, job?: string): string {
   const text = stripStandingInstructionsPrefix(raw?.trim() ?? "").trim();
   if (!text || text === job || text.startsWith("[Standing instructions:")) return "";
-  if (/^\[Handoff from [^\]\r\n]+\]\r?\nSummary:/.test(text)) {
-    return /\r?\n\r?\nTask: ([\s\S]*)$/.exec(text)?.[1]?.trim() ?? "";
-  }
   return /^\[Routine: ([^\]\r\n]+)\]\r?\n/.exec(text)?.[1] ?? text;
 }
 
@@ -443,21 +416,6 @@ export interface DemosReceipt {
   readonly target: DemosReceiptTarget;
   readonly title: string;
   readonly targetKeys: readonly string[];
-}
-
-export interface DemosCityBotRecord {
-  readonly key: string;
-  readonly cid: string;
-  readonly by: string;
-  readonly at: number;
-  readonly pending: boolean;
-  readonly id: string;
-  readonly name: string;
-  readonly icon: string;
-  readonly role: AgentRoleId;
-  readonly prompt: string;
-  readonly plugins: readonly string[];
-  readonly removed: boolean;
 }
 
 export interface DemosTaskSummary {

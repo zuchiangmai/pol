@@ -221,17 +221,11 @@ test("one missing receipt, an offline server or a later interruption cannot rest
   }
 });
 
-test("a handoff receipt and a saved checkpoint do not replace the turn to resume", async () => {
+test("a saved checkpoint does not replace the turn to resume", async () => {
   const { device, commands, opened, serviceWrites } = await session(async (call) => {
     if (call === "get")
       return interrupted({
-        events: [
-          user,
-          progress,
-          stopped,
-          { seq: 4, at: NOW + 1, kind: "checkpoint", data: '{"label":"Draft saved"}' },
-          { seq: 5, at: NOW + 2, kind: "handoff", data: '{"status":"sent"}' },
-        ],
+        events: [user, progress, stopped, { seq: 4, at: NOW + 1, kind: "checkpoint", data: '{"label":"Draft saved"}' }],
       });
     if (call === "say") return { job: JOB, state: "queued" };
     return {};

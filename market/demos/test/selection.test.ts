@@ -455,45 +455,42 @@ test.each(["queued", "running", "waiting_approval"])(
   },
 );
 
-test.each(["handoff", "routine", "mixed"])(
-  "a %s in Bot history keeps background work separate from the owner's next message",
-  async (kind) => {
-    const prior = finished("prior", "pol");
-    const { device, commands } = await session(async (method, args) => {
-      if (method === "start") return finished("fresh", "pol");
-      if (method === "say") return { job: "prior", state: "done" };
-      if (method !== "get") return {};
-      if (args.job !== "prior") return finished("fresh", "pol");
-      return {
-        ...prior,
-        events: [
-          { seq: 1, at: 100, kind: "user", data: '{"text":"Draft"}' },
-          ...(kind === "mixed" ? [{ seq: 2, at: 200, kind: "done", data: "{}" }] : []),
-          {
-            seq: 3,
-            at: 300,
-            kind: kind === "handoff" ? kind : "routine",
-            data: kind === "handoff" ? '{"fromBot":"content","toBot":"pol"}' : "{}",
-          },
-          { seq: 4, at: 400, kind: "done", data: "{}" },
-        ],
-      };
-    });
-    try {
-      expect((await commands.open.run({ job: "prior" })).ok).toBe(true);
-      expect((await commands.steer.run({ job: "prior", text: "Check the event" })).ok).toBe(true);
-      const sends = device.calls.filter((c) => c.call === "start" || c.call === "say");
-      const grants = { bot: "pol", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["records"]) };
-      expect(sends).toMatchObject(
-        kind === "mixed"
-          ? [{ call: "say", input: { job: "prior", botGrants: grants } }]
-          : [{ call: "start", input: { ...grants, continueBot: false } }],
-      );
-    } finally {
-      device.dispose();
-    }
-  },
-);
+test.each(["routine", "mixed"])("a %s in Bot history keeps background work separate from the owner's next message", async (kind) => {
+  const prior = finished("prior", "pol");
+  const { device, commands } = await session(async (method, args) => {
+    if (method === "start") return finished("fresh", "pol");
+    if (method === "say") return { job: "prior", state: "done" };
+    if (method !== "get") return {};
+    if (args.job !== "prior") return finished("fresh", "pol");
+    return {
+      ...prior,
+      events: [
+        { seq: 1, at: 100, kind: "user", data: '{"text":"Draft"}' },
+        ...(kind === "mixed" ? [{ seq: 2, at: 200, kind: "done", data: "{}" }] : []),
+        {
+          seq: 3,
+          at: 300,
+          kind: "routine",
+          data: "{}",
+        },
+        { seq: 4, at: 400, kind: "done", data: "{}" },
+      ],
+    };
+  });
+  try {
+    expect((await commands.open.run({ job: "prior" })).ok).toBe(true);
+    expect((await commands.steer.run({ job: "prior", text: "Check the event" })).ok).toBe(true);
+    const sends = device.calls.filter((c) => c.call === "start" || c.call === "say");
+    const grants = { bot: "pol", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["records"]) };
+    expect(sends).toMatchObject(
+      kind === "mixed"
+        ? [{ call: "say", input: { job: "prior", botGrants: grants } }]
+        : [{ call: "start", input: { ...grants, continueBot: false } }],
+    );
+  } finally {
+    device.dispose();
+  }
+});
 
 test("a failed send on a replaced service cannot open setup on a healthy connection", async () => {
   const delayed = deferred();
@@ -555,24 +552,6 @@ test("a delayed remote task cannot replace a newly sent message", async () => {
   await device.settle();
   expect(state().active?.job).toBe("now");
   expect(state().tasks.some((task) => task.job === "earlier")).toBe(false);
-  device.dispose();
-});
-
-test("a delayed handoff keeps the task but respects a later switch", async () => {
-  const delayed = deferred();
-  const { device, state, commands } = await session(async (method, args) => {
-    if (method === "handoff") return delayed.value;
-    if (method === "get") return finished(String(args.job), "content");
-    return {};
-  });
-  const pending = commands.handoffBot.run({ fromBot: "pol", toBot: "content", ask: "Prepare a draft", summary: "Source details" });
-  await vi.waitFor(() => expect(device.calls.some((call) => call.call === "handoff")).toBe(true));
-  await commands.configure.run({ bot: "content" });
-  await commands.configure.run({ bot: "pol" });
-  delayed.send({ job: "delegated", state: "done", toBot: "content" });
-  expect((await pending).ok).toBe(true);
-  expect(state().activeBot.id).toBe("pol");
-  expect(state().tasks.some((task) => task.job === "delegated")).toBe(true);
   device.dispose();
 });
 
@@ -706,89 +685,6 @@ test("a second device can reopen a finished home session with a question on the 
   device.dispose();
 });
 
-const delivery = { fromJob: "source", fromBot: "pol", toBot: "content", toJob: "target" };
-const notice = (seq: number, data: ValueMap) => ({ seq, at: 500 + seq, kind: "handoff", data: JSON.stringify({ ...delivery, ...data }) });
-const sent = notice(2, { phase: "sent", state: "running", ask: "Outline", summary: "Notes" });
-const received = notice(3, { phase: "result", handoffSeq: 2, state: "done", summary: "Outline complete", deliverableIds: [] });
-
-test("a finished source receives a late handoff once and stops polling without moving to the other Bot", async () => {
-  let reads = 0;
-  const { device, state, commands } = await session(async (method, args) => {
-    if (method === "bot-home" && args.bot === "pol") return { job: "source" };
-    if (method !== "get") return {};
-    const after = Number(args.after);
-    if (after > 0) reads++;
-    const events = [{ seq: 1, at: 500, kind: "user", data: JSON.stringify({ text: "Start" }) }, sent, ...(reads >= 2 ? [received] : [])];
-    return { ...finished("source", "pol"), events: events.filter((e) => e.seq > after) };
-  });
-  try {
-    await commands.configure.run({ bot: "pol" });
-    await vi.waitFor(() => expect(state().active?.events.at(-1)?.data).toContain("Outline complete"));
-    await device.settle();
-    expect(state().activeBot.id).toBe("pol");
-    expect(state().active?.events.map((e) => e.seq)).toEqual([1, 2, 3]);
-    expect(reads).toBe(2);
-    expect(device.calls.filter((c) => c.call === "bot-home" && c.input.bot === "pol" && c.input.markRead)).toHaveLength(3);
-  } finally {
-    device.dispose();
-  }
-});
-
-test("a delayed handoff finds the original Bot after leaving the chat", async () => {
-  const delayed = deferred();
-  const { device, state, commands } = await session(async (method, args) => {
-    if (method === "bot-home") return { job: args.bot === "pol" ? "source" : "other" };
-    if (method !== "get") return {};
-    if (args.job !== "source") return finished("other", "content");
-    if (Number(args.after) > 0) return delayed.value;
-    return { ...finished("source", "pol"), events: [sent] };
-  });
-  try {
-    await commands.configure.run({ bot: "pol" });
-    await vi.waitFor(() => expect(state().active?.job).toBe("source"));
-    await commands.configure.run({ bot: "content" });
-    await vi.waitFor(() => expect(state().active?.job).toBe("other"));
-    delayed.send({ ...finished("source", "pol"), events: [received] });
-    await vi.waitFor(() =>
-      expect(device.calls.some((c) => c.call === "get" && c.input.job === "source" && c.input.after === 2)).toBe(true),
-    );
-    await device.settle();
-    expect(state().activeBot.id).toBe("content");
-    expect(state().active?.job).toBe("other");
-    expect(device.calls.filter((c) => c.call === "bot-home" && c.input.bot === "pol" && c.input.markRead)).toHaveLength(2);
-  } finally {
-    device.dispose();
-  }
-});
-
-test("handoff follows the source from its last event even if a full cached reload is delayed", async () => {
-  const stalled = deferred();
-  let handed = false;
-  const { device, state, commands } = await session(async (method, args) => {
-    if (method === "bot-home") return { job: "source" };
-    if (method === "handoff") {
-      handed = true;
-      return { job: "target", toBot: "content", state: "running" };
-    }
-    if (method !== "get") return {};
-    if (args.job === "target") return finished("target", "content");
-    if (!handed) return finished("source", "pol");
-    if (Number(args.after) === 0) return stalled.value;
-    return { ...finished("source", "pol"), events: [sent, received].filter((event) => event.seq > Number(args.after)) };
-  });
-  try {
-    await commands.configure.run({ bot: "pol" });
-    await vi.waitFor(() => expect(state().active?.job).toBe("source"));
-    const res = await commands.handoffBot.run({ fromJob: "source", fromBot: "pol", toBot: "content", ask: "Outline", summary: "Notes" });
-    expect(res.ok).toBe(true);
-    await vi.waitFor(() => expect(state().active?.events.at(-1)?.data).toContain("Outline complete"));
-    expect(state().activeBot.id).toBe("pol");
-  } finally {
-    device.dispose();
-    stalled.send(finished("source", "pol"));
-  }
-});
-
 test("stopping again replaces a previous interruption and immediately enables resuming the actual stop", async () => {
   let stopped = false;
   const reading = deferred();
@@ -825,39 +721,6 @@ test("stopping again replaces a previous interruption and immediately enables re
     reading.send(finished("source", "pol"));
   }
 });
-
-test.each(["stopped", "waiting_approval"])(
-  "a %s handoff previews the request in the Bot roster without the generated prompt",
-  async (status) => {
-    const envelope = "[Handoff from pol]\nSummary: Brief\n\nTask: Choose a theme";
-    const { device, state, commands } = await session(async (method) => {
-      if (method === "bot-home") return { job: "target" };
-      if (method !== "get") return {};
-      return {
-        ...finished("target", "content"),
-        text: "",
-        state: status,
-        events: [
-          {
-            seq: 1,
-            at: 501,
-            kind: "handoff",
-            data: JSON.stringify({ fromJob: "origin", fromBot: "pol", toBot: "content", summary: "Brief", ask: "Choose a theme" }),
-          },
-          { seq: 2, at: 502, kind: "user", data: JSON.stringify({ text: envelope, inChat: true }) },
-        ],
-      };
-    });
-    try {
-      await commands.configure.run({ bot: "content" });
-      await vi.waitFor(() => expect(state().active?.job).toBe("target"));
-      expect(state().botStatuses.content?.lastSummary).toBe("Choose a theme");
-      expect(state().tasks.find((task) => task.job === "target")?.ask).toBe("Choose a theme");
-    } finally {
-      device.dispose();
-    }
-  },
-);
 
 test("city list entries do not become chat messages while the selected Bot waits for details", async () => {
   const jobs = Array.from({ length: 40 }, (_, index) => ({

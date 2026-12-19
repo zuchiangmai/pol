@@ -223,9 +223,8 @@ test("the bot menu supports keyboard, reactions and quoting, leaving a link or s
   await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
 });
 
-test("a completed reply offers one copy action, retry and handoff through its message menu", async () => {
+test("a completed reply offers one copy action and retry through its message menu", async () => {
   const retry = vi.fn();
-  const handoff = vi.fn();
   render(
     <Message
       text="Ready"
@@ -233,7 +232,7 @@ test("a completed reply offers one copy action, retry and handoff through its me
       toast={vi.fn()}
       t={(key) => key}
       onReply={vi.fn()}
-      taskActions={{ followUp: false, disabled: false, onRetry: retry, onHandoff: handoff }}
+      taskActions={{ followUp: false, disabled: false, onRetry: retry }}
     >
       <span>Ready</span>
     </Message>,
@@ -242,10 +241,7 @@ test("a completed reply offers one copy action, retry and handoff through its me
   expect(document.body.textContent).toBe("Ready");
   get(".dm-message-trigger").click();
   await vi.waitFor(() => get('[role="menu"]'));
-  expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent)).toEqual(["Reply", "Copy", "Retry", "Handoff"]);
-  choose("Handoff");
-  await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
-  expect(handoff).toHaveBeenCalledTimes(1);
+  expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent)).toEqual(["Reply", "Copy", "Retry"]);
   expect(retry).not.toHaveBeenCalled();
   expect(rightClick(get(".dm-message"))).toBe(false);
   await vi.waitFor(() => get('[role="menu"]'));
@@ -375,7 +371,6 @@ test("composer keeps Stop side-by-side with Send while steering and stops on Esc
             answer={noop}
             steer={steer}
             resume={noop}
-            handoffBot={noop}
             stop={stop}
             toast={noop}
             t={(key) => key}
@@ -499,8 +494,7 @@ test("100-message transcript with 20 streaming draftText updates keeps bounded c
               saveRoutine={noop}
               toggleDrafts={noop}
               runRoutine={noop}
-              handoffBot={noop}
-              onOpenHandoff={vi.fn()}
+              onOpenTask={vi.fn()}
               runAction={noop}
               adopt={noop}
               stop={noop}

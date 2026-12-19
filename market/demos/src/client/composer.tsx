@@ -1,6 +1,5 @@
 import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
-import { Textarea } from "@pol/ui-kit/textarea";
 import {
   type ChangeEvent,
   type FormEvent,
@@ -14,7 +13,7 @@ import {
 } from "react";
 import { type projectChat, selectedDraft } from "../chat.ts";
 import { gardenAttachments } from "../garden.ts";
-import { agentToneOf, botPreviewText, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
+import { agentToneOf, type DemosAttachment, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
 import { eventDraftRequest, privateWritingChat, writingRequest, writingSelection } from "../writing-skill.ts";
 import { AttachmentThumbnail, bytesToBase64, FILE_INPUT_ACCEPT, type useAttachmentInput } from "./attachment-input.tsx";
@@ -46,7 +45,6 @@ interface HomeComposerProps {
   readonly toggleDrafts?: ToggleDrafts;
   readonly learning?: DemosFace["learning"];
   readonly resume: DemosFace["resume"];
-  readonly handoffBot: DemosFace["handoffBot"];
   readonly stop: DemosFace["stop"];
   readonly toast: DemosProps["toast"];
   readonly t: DemosTranslator;
@@ -75,7 +73,6 @@ export function HomeComposer({
   toggleDrafts,
   learning,
   resume,
-  handoffBot,
   stop,
   toast,
   t,
@@ -142,8 +139,6 @@ export function HomeComposer({
   const effectiveWebEnabled = snap.webEnabled;
   const hasMessage = Boolean(ui.draft.trim() || ui.attachments.length);
 
-  const otherBots: readonly DemosBot[] = snap.bots.filter((b) => b.id !== snap.activeBot.id);
-
   const syncTextareaHeight = (el: HTMLTextAreaElement | null): void => {
     if (!el) return;
     el.style.height = "auto";
@@ -165,7 +160,6 @@ export function HomeComposer({
 
   const dismiss = () => {
     if (ui.plusOpen) uiActions.setPlusOpen(false);
-    if (ui.handoffJob) uiActions.closeHandoff();
     if (visaOpen) setVisaOpen(false);
   };
 
@@ -253,7 +247,6 @@ export function HomeComposer({
           garden ||
           files.length ||
           ui.includeLocalContext ||
-          ui.handoffJob ||
           isPendingToolApproval ||
           isWaitingQuestion ||
           isRunning
@@ -392,8 +385,7 @@ export function HomeComposer({
     if (e.defaultPrevented || composing.current || e.nativeEvent.isComposing || e.key === "Process" || e.keyCode === 229) return;
     if (e.key === "ArrowUp") {
       if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.currentTarget.value || ui.draft) return;
-      if (event || selected || ui.plusOpen || ui.handoffJob || quote || ui.attachments.length || ui.readingFiles || ui.includeLocalContext)
-        return;
+      if (event || selected || ui.plusOpen || quote || ui.attachments.length || ui.readingFiles || ui.includeLocalContext) return;
       if (!activeForCurrentBot || activeForCurrentBot.bot !== botId || activeForCurrentBot.state === "waiting_approval" || sending.current)
         return;
       const previous = rows.findLast(({ turn }) => turn.kind === "user" && !turn.resumed && turn.text)?.turn;
@@ -410,16 +402,7 @@ export function HomeComposer({
       uiActions.setReplyQuote(owner, "");
       return;
     }
-    if (
-      e.key === "Escape" &&
-      activeForCurrentBot &&
-      isRunning &&
-      !hasMessage &&
-      !ui.plusOpen &&
-      !ui.handoffJob &&
-      !snap.busy &&
-      !e.repeat
-    ) {
+    if (e.key === "Escape" && activeForCurrentBot && isRunning && !hasMessage && !ui.plusOpen && !snap.busy && !e.repeat) {
       e.preventDefault();
       void stop(activeForCurrentBot.job);
       return;
@@ -427,34 +410,6 @@ export function HomeComposer({
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void submitComposer();
-    }
-  };
-
-  const onConfirmHandoff = async (): Promise<void> => {
-    if (sending.current || snap.busy || snap.mode === "none") return;
-    const toBot = ui.handoffTargetBot;
-    if (!activeForCurrentBot || ui.handoffJob !== activeForCurrentBot.job || !otherBots.some((bot) => bot.id === toBot)) return;
-    const summarySource =
-      botPreviewText(activeForCurrentBot.text || activeForCurrentBot.ask, activeForCurrentBot.job).slice(0, 280) ||
-      botTitleOf(snap.activeBot, t);
-    const ask = ui.handoffNote.trim() || t("Continue from {name}’s latest context and prepare the next step.", { name: activeBotTitle });
-    sending.current = true;
-    try {
-      const res = await handoffBot({
-        fromBot: snap.activeBot.id,
-        fromJob: activeForCurrentBot.job,
-        toBot,
-        summary: summarySource,
-        ask,
-        includeWorkspace: ui.handoffIncludeWorkspace,
-      });
-      if (res.ok) {
-        uiActions.closeHandoff(ui);
-      } else {
-        toast(t("Couldn’t hand off context. Try again."), true);
-      }
-    } finally {
-      sending.current = false;
     }
   };
 
@@ -469,7 +424,7 @@ export function HomeComposer({
         if (!event.currentTarget.contains(event.relatedTarget)) dismiss();
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && (ui.plusOpen || ui.handoffJob || visaOpen)) {
+        if (event.key === "Escape" && (ui.plusOpen || visaOpen)) {
           dismiss();
           textareaRef.current?.focus();
         }
@@ -625,16 +580,6 @@ export function HomeComposer({
               </span>
             ) : null}
           </button>
-
-          {activeForCurrentBot && otherBots.length > 0 ? (
-            <button
-              type="button"
-              className="dm-popover-item"
-              onClick={() => uiActions.openHandoff(activeForCurrentBot.job, otherBots[0]?.id ?? "")}
-            >
-              <span>↗ {t("Handoff to Agent…")}</span>
-            </button>
-          ) : null}
         </div>
       ) : null}
 
@@ -695,54 +640,6 @@ export function HomeComposer({
                 onClick={() => void attachGarden(visaInput.trim())}
               >
                 {t("Attach")}
-              </Button>
-            </div>
-          </div>
-        </section>
-      ) : null}
-
-      {ui.handoffJob === activeForCurrentBot?.job && otherBots.some((bot) => bot.id === ui.handoffTargetBot) ? (
-        <section className="dm-handoff-popover" aria-label={t("Handoff")}>
-          <div className="dm-row">
-            <strong>{t("Handoff to Agent")}</strong>
-            <button type="button" className="dm-icon-pill" aria-label={t("Cancel")} onClick={() => uiActions.closeHandoff()}>
-              ×
-            </button>
-          </div>
-          <select
-            className="dm-select"
-            aria-label={t("Destination Agent")}
-            value={ui.handoffTargetBot}
-            onChange={(e) => uiActions.patchHandoff({ targetBot: e.target.value })}
-          >
-            {otherBots.map((b) => (
-              <option key={b.id} value={b.id}>
-                {botTitleOf(b, t)}
-              </option>
-            ))}
-          </select>
-          <Textarea
-            className="dm-textarea-compact"
-            rows={2}
-            value={ui.handoffNote}
-            placeholder={t("Instructions for destination Agent…")}
-            onChange={(e) => uiActions.patchHandoff({ note: e.target.value })}
-          />
-          <div className="dm-row">
-            <label className="dm-check-label">
-              <input
-                type="checkbox"
-                checked={ui.handoffIncludeWorkspace}
-                onChange={(e) => uiActions.patchHandoff({ includeWorkspace: e.target.checked })}
-              />
-              <span>{t("Include Workspace")}</span>
-            </label>
-            <div className="dm-acts">
-              <Button type="button" variant="ghost" onClick={() => uiActions.closeHandoff()}>
-                {t("Cancel")}
-              </Button>
-              <Button type="button" variant="primary" disabled={snap.busy || snap.mode === "none"} onClick={() => void onConfirmHandoff()}>
-                {t("Send Handoff")}
               </Button>
             </div>
           </div>

@@ -1,10 +1,8 @@
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import { describe, expect, test } from "vitest";
-import { mergeCityBots } from "../src/bots.ts";
 import * as demosApp from "../src/index.ts";
 import {
-  DEFAULT_CITY_BOTS,
   type DemosDeliverable,
   type DemosModel,
   type DemosTaskDetail,
@@ -53,11 +51,7 @@ function seedCoordinatorRole(device: ReturnType<typeof start>, who = "did:zu:ada
 }
 
 describe("Assistant positioning: one default Bot, clean manuscript formatter, and strict coordinator gate", () => {
-  test("declares one general Bot and formats clean standalone manuscripts without raw blob URLs", () => {
-    expect(DEFAULT_CITY_BOTS.map((b) => b.id)).toEqual(["pol"]);
-    expect(DEFAULT_CITY_BOTS[0]?.scope).toBe("city");
-    expect(DEFAULT_CITY_BOTS[0]?.role).toBe("general");
-
+  test("formats clean standalone manuscripts without raw blob URLs", () => {
     const deliverable: DemosDeliverable = {
       id: "deliv_talk_1",
       kind: "post_article",
@@ -128,7 +122,6 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
       visModel.commands.saveRoutine.run({ name: "Daily", prompt: "Check", schedule: "daily:08:00" }),
       visModel.commands.deleteRoutine.run({ id: "rt_1" }),
       visModel.commands.runRoutine.run({ id: "rt_1" }),
-      visModel.commands.handoffBot.run({ toBot: "content", ask: "Write" }),
       visModel.commands.adopt.run({ deliverableId: "d_1" }),
       visModel.commands.runAction.run({ app: "spaces", command: "book" }),
       visModel.commands.restore.run({ seq: 1 }),
@@ -264,16 +257,6 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
     });
     expect(actionRes.ok).toBe(true);
     expect(residentInvoked).toEqual([{ app: "spaces", command: "book", args: { room: "Studio A" } }]);
-
-    const deniedCityOps = await Promise.all([
-      resModel.commands.dispatch.run({ ask: "Run as city", scope: "city" }),
-      resModel.commands.saveBot.run({ name: "City Bot", scope: "city" }),
-      resModel.commands.configure.run({ scope: "city" }),
-    ]);
-    for (const out of deniedCityOps) {
-      expect(out.ok).toBe(false);
-      if (!out.ok) expect(out.error.code).toBe("forbidden");
-    }
 
     resident.dispose();
   });
@@ -1829,8 +1812,8 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
   });
 });
 
-describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive poller, memories, routines, and handoff under personal ownership", () => {
-  test("projects chronological multi-turn events with attachments, steer, routine, handoff, web citations, and live draftText", () => {
+describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive poller, memories, and routines under personal ownership", () => {
+  test("projects chronological multi-turn events with attachments, steer, routine, web citations, and live draftText", () => {
     const detail: DemosTaskDetail = {
       job: "job_turns_1",
       bot: "content",
@@ -1947,25 +1930,13 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
           at: NOW + 55,
           data: JSON.stringify({ text: "Keep the lead under 40 words" }),
         },
-        {
-          seq: 10,
-          kind: "handoff",
-          at: NOW + 60,
-          data: JSON.stringify({
-            fromBot: "pol",
-            toBot: "content",
-            summary: "Verified schedule availability.",
-            ask: "Add Friday demo time",
-            includeWorkspace: true,
-          }),
-        },
       ],
       createdAt: NOW,
       updatedAt: NOW + 65,
     };
 
     const turns = projectHomeTurns(detail);
-    expect(turns.map((t) => t.kind)).toEqual(["routine", "assistant", "checkpoint", "deliverable", "user", "user", "handoff", "assistant"]);
+    expect(turns.map((t) => t.kind)).toEqual(["routine", "assistant", "checkpoint", "deliverable", "user", "user", "assistant"]);
 
     expect(turns[1]).toMatchObject({ citations: [{ title: "Civic Microgrid Report 2026" }] });
     const deliv = detail.deliverables[0];
@@ -1984,7 +1955,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     }
   });
 
-  test("computes adaptive streaming/backoff poll intervals and preserves pending flag on unconfirmed City Agents", () => {
+  test("computes adaptive streaming/backoff poll intervals", () => {
     expect(computeAdaptivePollDelayMs({ draftText: "Streaming token", pollMs: 400 }, 0)).toBe(150);
     expect(computeAdaptivePollDelayMs({ pollMs: 220 }, 0)).toBe(220);
     expect(computeAdaptivePollDelayMs({ pollMs: 60000 }, 0)).toBe(15000);
@@ -1994,52 +1965,11 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(computeAdaptivePollDelayMs(undefined, 3)).toBe(1600);
     expect(computeAdaptivePollDelayMs(undefined, 5)).toBe(6400);
     expect(computeAdaptivePollDelayMs(undefined, 6)).toBe(10000);
-
-    const merged = mergeCityBots(
-      [
-        {
-          key: "content",
-          cid: "bafkreicontent",
-          id: "content",
-          by: "did:zu:ada",
-          name: "Content",
-          icon: "✒️",
-          role: "editor",
-          prompt: "Updated Content prompt",
-          plugins: ["post", "archive"],
-          removed: false,
-          at: NOW,
-          pending: true,
-        },
-        {
-          key: "city-salon",
-          cid: "bafkreisalon",
-          id: "city-salon",
-          by: "did:zu:ada",
-          name: "Salon Host",
-          icon: "🏛️",
-          role: "clerk",
-          prompt: "Host salons",
-          plugins: ["events"],
-          removed: false,
-          at: NOW,
-          pending: true,
-        },
-      ],
-      new Set(["did:zu:ada"]),
-    );
-    const contentBot = merged.find((b) => b.id === "content");
-    const salon = merged.find((b) => b.id === "city-salon");
-    expect(contentBot?.pending).toBe(true);
-    expect(contentBot?.custom).toBeUndefined();
-    expect(salon?.pending).toBe(true);
-    expect(salon?.custom).toBe(true);
   });
 
-  test("drives Memory CRUD, Routine schedule/event CRUD & Run Now, Bot Handoff, Checkpoint Branching, follow-up Steer with attachments, and Web taint locking with owner = did:zu:ada", async () => {
+  test("drives Memory CRUD, Routine schedule/event CRUD & Run Now, Checkpoint Branching, and follow-up Steer with attachments with owner = did:zu:ada", async () => {
     const startCalls: ValueMap[] = [];
     const sayCalls: ValueMap[] = [];
-    const handoffCalls: ValueMap[] = [];
     const ownerCheckedCalls: Array<{ readonly call: string; readonly owner: unknown }> = [];
     const storedMemories: Array<{ id: string; bot: string; topic: string; text: string; updatedAt: number }> = [];
     const storedRoutines: Array<{
@@ -2055,7 +1985,6 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
       eventType?: string;
       updatedAt: number;
     }> = [];
-    let nextTainted = false;
 
     const device = start(demosApp, {
       me: "did:zu:ada",
@@ -2076,8 +2005,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
             call === "routine-list" ||
             call === "routine-save" ||
             call === "routine-delete" ||
-            call === "routine-run" ||
-            call === "handoff"
+            call === "routine-run"
           ) {
             ownerCheckedCalls.push({ call, owner: input.owner });
           }
@@ -2092,7 +2020,6 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
                   latestJob: "job_home_1",
                   state: "done",
                   unread: 2,
-                  tainted: nextTainted,
                   summary: "Drafted energy lead",
                   updatedAt: NOW + 10,
                 },
@@ -2155,10 +2082,6 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
           if (call === "routine-run") {
             return { job: "job_routine_run_1", state: "done" };
           }
-          if (call === "handoff") {
-            handoffCalls.push(input);
-            return { job: "job_handoff_dest", state: "done", toBot: String(input.toBot) };
-          }
           if (call === "start") {
             startCalls.push(input);
             const jobId = `job_start_${startCalls.length}`;
@@ -2176,16 +2099,14 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
           }
           if (call === "get") {
             const jobId = String(input.job);
-            const bot = jobId === "job_handoff_dest" ? "pol" : "content";
             return {
               job: jobId,
-              bot,
+              bot: "content",
               owner: "did:zu:ada",
-              role: bot === "pol" ? "general" : "editor",
+              role: "editor",
               state: "done",
               steps: 2,
               tokens: 200,
-              tainted: nextTainted,
               text: `Completed ${jobId}`,
               checkpoints: [{ seq: 1, label: "Outline checkpoint", createdAt: NOW, bytes: 2048 }],
               deliverables: [],
@@ -2252,10 +2173,9 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(sayCalls[0]?.soul).toBe("");
     expect(startCalls.at(-1)?.soul).toBe("");
 
-    nextTainted = true;
     await model.commands.configure.run({ refresh: true });
     await settle();
-    await model.commands.dispatch.run({ ask: "Follow up while tainted", bot: "content", web: true });
+    await model.commands.dispatch.run({ ask: "Follow up with web search", bot: "content", web: true });
     expect(startCalls.at(-1)?.uses).toEqual(["records", "blobs", "vision", "web", "art"]);
 
     const branched = await model.commands.branchCheckpoint.run({
@@ -2266,22 +2186,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(startCalls.at(-1)?.fromCheckpoint).toBe(1);
     expect(startCalls.at(-1)?.continueBot).toBe(true);
 
-    const sourceTask = model.sources.state.getSnapshot().active;
-    expect(sourceTask?.bot).toBe("content");
-    const handedOff = await model.commands.handoffBot.run({
-      fromBot: "content",
-      toBot: "pol",
-      ask: "Schedule Friday review room",
-      includeWorkspace: true,
-    });
-    expect(handedOff.ok).toBe(true);
-    expect(handoffCalls).toHaveLength(1);
-    expect(handoffCalls[0]?.toBot).toBe("pol");
-    expect(handoffCalls[0]?.owner).toBe("did:zu:ada");
-    expect(handoffCalls[0]?.fromJob).toBe(sourceTask?.job);
-    expect(model.sources.state.getSnapshot().activeBot.id).toBe("content");
-    expect(model.sources.state.getSnapshot().active?.job).toBe(sourceTask?.job);
-
+    expect(model.sources.state.getSnapshot().active?.bot).toBe("content");
     expect(ownerCheckedCalls.length).toBeGreaterThanOrEqual(10);
     expect(ownerCheckedCalls.every((c) => c.owner === "did:zu:ada")).toBe(true);
 
