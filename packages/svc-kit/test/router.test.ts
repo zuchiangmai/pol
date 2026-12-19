@@ -9,6 +9,7 @@ import {
   AI_SUB_CAPABILITIES,
   type AiSlot,
   CityServiceHub,
+  callAnthropic,
   callOpenAiCompatible,
   canonicalProviderId,
   defaultCityRoutes,
@@ -17,7 +18,9 @@ import {
   modelMetadata,
   narrowAiCapabilityUses,
   PROVIDER_CATALOG,
+  type ProviderError,
   parseCityRoutes,
+  type RoutedToolCallDelta,
   resolveAiCapabilityProfile,
   resolveAiChain,
   resolveArtChain,
@@ -1602,5 +1605,250 @@ describe("Queryable city plugin catalog & capability profiles", () => {
       },
     });
     expect(narrowedAssistant?.profiles?.assistant?.plugins).toEqual(["events", "archive"]);
+  });
+});
+
+describe("pi-ai driver ThinkingContent round-trip & ordinal toolcall deltas", () => {
+  test("streams ordinal toolcall deltas without duplicating tool names and round-trips Anthropic redacted_thinking and OpenAI reasoning_details", async () => {
+    const anthropicWireBodies: Array<Record<string, unknown>> = [];
+    const anthropicToolDeltas: RoutedToolCallDelta[] = [];
+    const anthropicThinkingDeltas: string[] = [];
+    let antTurn = 0;
+
+    const antHub = new CityServiceHub({
+      root: makeTempDir(),
+      city: "did:zu:testcity",
+      env: { ANTHROPIC_API_KEY: "ant-key" },
+      fetcher: async (_url, init) => {
+        antTurn += 1;
+        anthropicWireBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+        if (antTurn === 1) {
+          return sseResponse([
+            'event: message_start\ndata: {"type":"message_start","message":{"id":"m_rt_1","model":"claude-sonnet-4-6","usage":{"input_tokens":20,"output_tokens":1}}}\n\n',
+            'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}\n\n',
+            'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Step A"}}\n\n',
+            'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig_rt_1"}}\n\n',
+            'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+            'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"redacted_thinking","data":"redacted_blob_9"}}\n\n',
+            'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}\n\n',
+            'event: content_block_start\ndata: {"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}\n\n',
+            'event: content_block_delta\ndata: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"Calling tools"}}\n\n',
+            'event: content_block_stop\ndata: {"type":"content_block_stop","index":2}\n\n',
+            'event: content_block_start\ndata: {"type":"content_block_start","index":3,"content_block":{"type":"tool_use","id":"tu_0","name":"first_tool","input":{}}}\n\n',
+            'event: content_block_delta\ndata: {"type":"content_block_delta","index":3,"delta":{"type":"input_json_delta","partial_json":"{\\"a\\":"}}\n\n',
+            'event: content_block_delta\ndata: {"type":"content_block_delta","index":3,"delta":{"type":"input_json_delta","partial_json":"1}"}}\n\n',
+            'event: content_block_stop\ndata: {"type":"content_block_stop","index":3}\n\n',
+            'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":15}}\n\n',
+            'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+          ]);
+        }
+        return Response.json({
+          model: "claude-sonnet-4-6",
+          stop_reason: "end_turn",
+          usage: { input_tokens: 30, output_tokens: 5 },
+          content: [{ type: "text", text: "Completed." }],
+        });
+      },
+    });
+    antHub.saveRoutes({
+      ...defaultCityRoutes(),
+      ai: { main: { provider: "anthropic", model: "claude-sonnet-4-6" }, fallbacks: [] },
+    });
+
+    const first = await antHub.chat({
+      messages: [{ role: "user", content: "Run tool" }],
+      onThinkingDelta: (d) => anthropicThinkingDeltas.push(d),
+      onToolCallDelta: (d) => anthropicToolDeltas.push(d),
+    });
+
+    expect(anthropicThinkingDeltas).toEqual(["Step A"]);
+    expect(anthropicToolDeltas).toEqual([
+      { index: 0, id: "tu_0", name: "first_tool" },
+      { index: 0, argumentsDelta: '{"a":' },
+      { index: 0, argumentsDelta: "1}" },
+    ]);
+    expect(first.thinking).toEqual([
+      { type: "thinking", thinking: "Step A", thinkingSignature: "sig_rt_1" },
+      { type: "thinking", thinking: "", thinkingSignature: "redacted_blob_9", redacted: true },
+    ]);
+
+    await antHub.chat({
+      messages: [
+        { role: "user", content: "Run tool" },
+        {
+          role: "assistant",
+          content: first.text,
+          ...(first.thinking ? { thinking: first.thinking } : {}),
+          tool_calls: first.calls,
+        },
+        { role: "tool", tool_call_id: "tu_0", content: '{"ok":true}' },
+      ],
+    });
+
+    const replayedAssistant = (anthropicWireBodies[1]?.messages as Array<Record<string, unknown>> | undefined)?.[1];
+    expect(replayedAssistant).toEqual({
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "Step A", signature: "sig_rt_1" },
+        { type: "redacted_thinking", data: "redacted_blob_9" },
+        { type: "text", text: "Calling tools" },
+        { type: "tool_use", id: "tu_0", name: "first_tool", input: { a: 1 } },
+      ],
+    });
+
+    const orBodies: Array<Record<string, unknown>> = [];
+    const orToolDeltas: RoutedToolCallDelta[] = [];
+    let orTurn = 0;
+    const orFirst = await callOpenAiCompatible({
+      providerId: "openrouter",
+      providerLabel: "OpenRouter",
+      baseUrl: "https://openrouter.ai/api/v1",
+      model: "google/gemini-4-neon",
+      key: "or-key",
+      timeoutMs: 5_000,
+      fetcher: async (_url, init) => {
+        orTurn += 1;
+        orBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+        if (orTurn === 1) {
+          return sseResponse([
+            "data: \n\n",
+            'data: {"id":"or_1","model":"google/gemini-4-neon","choices":[{"index":0,"delta":{"reasoning":"Think OR","reasoning_details":[{"type":"reasoning.encrypted","data":"enc_or_1","format":"google-gemini-v1"}]}}]}\n\n',
+            'data: {"id":"or_1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c_or_1","type":"function","function":{"name":"search","arguments":"{\\"q\\":"}}]}}]}\n\n',
+            'data: {"id":"or_1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"zu\\"}"}}]},"finish_reason":"tool_calls"}]}\n\n',
+            "data: [DONE]\n\n",
+          ]);
+        }
+        return Response.json({
+          model: "google/gemini-4-neon",
+          choices: [{ message: { content: "OR done" }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 10, completion_tokens: 4 },
+        });
+      },
+      req: {
+        messages: [{ role: "user", content: "Search zu" }],
+        onToolCallDelta: (d) => orToolDeltas.push(d),
+      },
+    });
+
+    expect(orToolDeltas).toEqual([
+      { index: 0, id: "c_or_1", name: "search" },
+      { index: 0, argumentsDelta: '{"q":' },
+      { index: 0, argumentsDelta: '"zu"}' },
+    ]);
+    expect(orFirst.thinking).toHaveLength(1);
+    expect(orFirst.thinking?.[0]?.thinking).toBe("Think OR");
+
+    await callOpenAiCompatible({
+      providerId: "openrouter",
+      providerLabel: "OpenRouter",
+      baseUrl: "https://openrouter.ai/api/v1",
+      model: "google/gemini-4-neon",
+      key: "or-key",
+      timeoutMs: 5_000,
+      fetcher: async (_url, init) => {
+        orBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+        return Response.json({
+          model: "google/gemini-4-neon",
+          choices: [{ message: { content: "OR done" }, finish_reason: "stop" }],
+        });
+      },
+      req: {
+        messages: [
+          { role: "user", content: "Search zu" },
+          {
+            role: "assistant",
+            content: "",
+            ...(orFirst.thinking ? { thinking: orFirst.thinking } : {}),
+            tool_calls: orFirst.calls,
+          },
+          { role: "tool", tool_call_id: "c_or_1", content: "found" },
+        ],
+      },
+    });
+
+    const orReplayed = (orBodies[1]?.messages as Array<Record<string, unknown>> | undefined)?.[1];
+    expect(orReplayed?.reasoning_details).toEqual([{ type: "reasoning.encrypted", data: "enc_or_1", format: "google-gemini-v1" }]);
+  });
+
+  test("preserves mid-stream SSE error frame status on ProviderError and retries Anthropic 400 budget_tokens rejections", async () => {
+    await expect(
+      callOpenAiCompatible({
+        providerId: "openrouter",
+        providerLabel: "OpenRouter",
+        baseUrl: "https://openrouter.ai/api/v1",
+        model: "openai/gpt-5.4",
+        key: "or-key",
+        timeoutMs: 5_000,
+        fetcher: async () =>
+          sseResponse([
+            'data: {"id":"err_1","choices":[{"index":0,"delta":{"content":"partial"}}]}\n\n',
+            'data: {"error":{"code":429,"message":"rate limit mid-stream"}}\n\n',
+          ]),
+        req: {
+          messages: [{ role: "user", content: "Hello" }],
+          onDelta: () => {},
+        },
+      }),
+    ).rejects.toMatchObject({
+      name: "ProviderError",
+      status: 429,
+      said: "rate limit mid-stream",
+    } satisfies Partial<ProviderError>);
+
+    await expect(
+      callAnthropic({
+        baseUrl: "https://api.anthropic.com",
+        model: "claude-sonnet-4-6",
+        key: "ant-key",
+        timeoutMs: 5_000,
+        fetcher: async () =>
+          sseResponse([
+            'event: message_start\ndata: {"type":"message_start","message":{"id":"m_err","model":"claude-sonnet-4-6","usage":{"input_tokens":5}}}\n\n',
+            'event: error\ndata: {"type":"error","error":{"code":529,"message":"Overloaded mid-stream"}}\n\n',
+          ]),
+        req: {
+          messages: [{ role: "user", content: "Hello" }],
+          onDelta: () => {},
+        },
+      }),
+    ).rejects.toMatchObject({
+      name: "ProviderError",
+      status: 529,
+      said: "Overloaded mid-stream",
+    } satisfies Partial<ProviderError>);
+
+    const anthropicAttempts: Array<Record<string, unknown>> = [];
+    const retried = await callAnthropic({
+      baseUrl: "https://api.anthropic.com",
+      model: "claude-sonnet-4-6",
+      key: "ant-key",
+      timeoutMs: 5_000,
+      fetcher: async (_url, init) => {
+        anthropicAttempts.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+        if (anthropicAttempts.length === 1) {
+          return Response.json({ error: { message: "budget_tokens not supported" } }, { status: 400 });
+        }
+        return sseResponse([
+          'event: message_start\ndata: {"type":"message_start","message":{"id":"m_retry","model":"claude-sonnet-4-6","usage":{"input_tokens":12}}}\n\n',
+          'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
+          'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Recovered"}}\n\n',
+          'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+          'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}\n\n',
+          'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+        ]);
+      },
+      req: {
+        messages: [{ role: "user", content: "Think then retry" }],
+        think: true,
+        maxTokens: 4_096,
+        onDelta: () => {},
+      },
+    });
+    expect(retried.text).toBe("Recovered");
+    expect(anthropicAttempts).toHaveLength(2);
+    expect(anthropicAttempts[0]?.thinking).toEqual({ type: "enabled", budget_tokens: 2_048 });
+    expect(anthropicAttempts[0]?.max_tokens).toBe(6_144);
+    expect(anthropicAttempts[1]?.thinking).toBeUndefined();
+    expect(anthropicAttempts[1]?.max_tokens).toBe(4_096);
   });
 });
