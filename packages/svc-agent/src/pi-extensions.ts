@@ -29,11 +29,15 @@ import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-searc
 import { createCodingTools, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { bool, obj, opt, str } from "@earendil-works/pi-schema";
 import type { Storage } from "@pol/host";
-import { type AiBudget, asObject, type Meter, verifyStoredPass } from "@pol/svc-kit";
-import { Cid, passAllowsCall } from "@pol/zu";
+import { type AiBudget, asObject, type Meter } from "@pol/svc-kit";
 import { READ_TOOL_RESULT, readToolResult, TOOL_RESULT_UNAVAILABLE, type ToolResultRecovery } from "rakazo-context";
+import { verifyLivePassCall } from "./city-pass.ts";
+import { PluginAgentTool } from "./plugin-tools.ts";
+import { MCP_READ_TOOLS } from "./sandbox-mcp.ts";
 import { boundCliToolOutput, searchIndex, type ToolOutputShortenInfo } from "./tool-results.ts";
 import type { AgentTool, ToolRunContext } from "./tools.ts";
+
+const checkpointAt16 = (_v: unknown, _ops: unknown, info: { readonly deltasSinceBase: number }) => info.deltasSinceBase >= 16;
 
 export type PolWorkspaceDocState = {
   checkpointSeq?: number;
@@ -49,7 +53,7 @@ export const PolWorkspaceDoc = defineDoc<PolWorkspaceDocState>({
   history: "rewindable",
   fork: "asOf",
   initial: () => ({}),
-  checkpointWhen: (_v, _ops, info) => info.deltasSinceBase >= 16,
+  checkpointWhen: checkpointAt16,
 });
 
 export type PolGardenDocState = {
@@ -70,7 +74,7 @@ export const PolGardenDoc = defineDoc<PolGardenDocState>({
   history: "rewindable",
   fork: "asOf",
   initial: () => ({}),
-  checkpointWhen: (_v, _ops, info) => info.deltasSinceBase >= 16,
+  checkpointWhen: checkpointAt16,
 });
 
 export type PolSessionMetaState = {
@@ -95,18 +99,7 @@ export const PolSessionMetaDoc = defineDoc<PolSessionMetaState>({
   history: "latest",
   fork: "current",
   initial: () => ({ city: "", asker: "", owner: "" }),
-  checkpointWhen: (_v, _ops, info) => info.deltasSinceBase >= 16,
-});
-
-const approvalDecisionSchema = obj({
-  allow: bool(),
-  inputJson: opt(str()),
-  reason: opt(str()),
-  approver: opt(str()),
-  approvalId: opt(str()),
-  targetKey: opt(str()),
-  priorCid: opt(str()),
-  stale: opt(bool()),
+  checkpointWhen: checkpointAt16,
 });
 
 export type PolApprovalDecision = {
@@ -123,7 +116,16 @@ export type PolApprovalDecision = {
 export const PolApprovalSignal: SignalToken<PolApprovalDecision> = defineSignal({
   name: "pol.approval",
   version: 1,
-  schema: approvalDecisionSchema,
+  schema: obj({
+    allow: bool(),
+    inputJson: opt(str()),
+    reason: opt(str()),
+    approver: opt(str()),
+    approvalId: opt(str()),
+    targetKey: opt(str()),
+    priorCid: opt(str()),
+    stale: opt(bool()),
+  }),
 });
 
 export interface PolQuotaExtensionOptions {
@@ -183,12 +185,18 @@ function acquireCodemodeWorker(): () => void {
   };
 }
 
-export function createPolQuotaExtension(options: PolQuotaExtensionOptions = {}): Extension {
+function createPolQuotaExtension(options: PolQuotaExtensionOptions = {}): Extension {
   const nestedCallsByParent = new Map<string, Set<string>>();
   const maxCodemodeNestedCalls = options.maxCodemodeNestedCalls ?? MAX_CODEMODE_NESTED_CALLS;
-  const checkLimits = async (api: HookApi, context: Context): Promise<string | undefined> => {
-    const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
-    const payer = options.payerOf ? options.payerOf(api.conversationId, meta) : meta?.payer || meta?.owner || meta?.asker || "anonymous";
+  const resolvePayer = (conversationId: ConversationId, meta: Readonly<PolSessionMetaState> | undefined): string =>
+    options.payerOf ? options.payerOf(conversationId, meta) : meta?.payer || meta?.owner || meta?.asker || "anonymous";
+
+  const checkLimits = async (
+    api: HookApi,
+    meta: Readonly<PolSessionMetaState> | undefined,
+    context: Context,
+  ): Promise<string | undefined> => {
+    const payer = resolvePayer(api.conversationId, meta);
     try {
       options.meter?.check(payer);
       if (payer) options.ledger?.check(payer);
@@ -198,11 +206,8 @@ export function createPolQuotaExtension(options: PolQuotaExtensionOptions = {}):
     const rawCap =
       meta?.maxTokensPerJob ?? (typeof options.maxTokensPerJob === "function" ? options.maxTokensPerJob() : options.maxTokensPerJob) ?? 0;
     if (rawCap > 0) {
-      const usageSnap = await api.snapshot(UsageDoc, api.conversationId, context);
-      const used = sumConversationTokens(usageSnap);
-      if (used >= rawCap) {
-        return `Token limit reached (${used} >= ${rawCap})`;
-      }
+      const used = sumConversationTokens(await api.snapshot(UsageDoc, api.conversationId, context));
+      if (used >= rawCap) return `Token limit reached (${used} >= ${rawCap})`;
     }
     return undefined;
   };
@@ -221,49 +226,44 @@ export function createPolQuotaExtension(options: PolQuotaExtensionOptions = {}):
             }
             if (!seen.has(call.id)) {
               if (seen.size >= maxCodemodeNestedCalls) {
-                return {
-                  block: `Codemode nested tool call limit exceeded (max ${maxCodemodeNestedCalls} calls per execution)`,
-                };
+                return { block: `Codemode nested tool call limit exceeded (max ${maxCodemodeNestedCalls} calls per execution)` };
               }
               seen.add(call.id);
             }
           }
-          const denied = await checkLimits(api, context);
+          const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
+          const denied = await checkLimits(api, meta, context);
           if (denied) return { block: denied };
-          if (options.onToolStart) {
-            const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
-            await options.onToolStart(call, api, meta, context);
-          }
+          await options.onToolStart?.(call, api, meta, context);
           return undefined;
         },
         async afterTool(call, result, api, context) {
           if (call.name === "codemode") {
             nestedCallsByParent.delete(`${String(api.conversationId)}:${String(api.taskId)}`);
           }
+          if (!options.onToolResult) return undefined;
           const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
-          if (options.onToolResult) {
-            return options.onToolResult(call, result, api, meta, context);
-          }
-          return undefined;
+          return options.onToolResult(call, result, api, meta, context);
         },
       }),
       hook(GenerationTask, {
         async afterResponse(message, api, context) {
           const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
-          const meter = options.meter;
-          if (meter) {
+          if (options.meter) {
             const total = Math.max(0, Math.trunc(message.usage.totalTokens || 0));
             if (total > 0) {
-              const payer = options.payerOf
-                ? options.payerOf(api.conversationId, meta)
-                : meta?.payer || meta?.owner || meta?.asker || "anonymous";
-              const costMicros = options.ledger ? 0 : Math.max(0, Math.round((message.usage.cost?.total ?? 0) * 1_000_000));
-              meter.add(payer, total, costMicros);
+              const rawCost = message.usage.cost?.total ?? 0;
+              const hasBreakdown =
+                rawCost > 0 ||
+                message.usage.input > 0 ||
+                message.usage.output > 0 ||
+                message.usage.cacheRead > 0 ||
+                message.usage.cacheWrite > 0;
+              const costMicros = options.ledger ? 0 : hasBreakdown ? Math.max(0, Math.round(rawCost * 1_000_000)) : undefined;
+              options.meter.add(resolvePayer(api.conversationId, meta), total, costMicros);
             }
           }
-          if (options.onAssistantResponse) {
-            await options.onAssistantResponse(message, api, meta, context);
-          }
+          await options.onAssistantResponse?.(message, api, meta, context);
         },
       }),
     ],
@@ -304,7 +304,7 @@ const DEFAULT_FOREGROUND_APPROVAL_TOOLS: ReadonlySet<string> = new Set([
   "publish_city_archive",
 ]);
 
-export function createPolGovernanceExtension(options: PolGovernanceExtensionOptions = {}): Extension {
+function createPolGovernanceExtension(options: PolGovernanceExtensionOptions = {}): Extension {
   return defineExtension({
     name: "pol.governance",
     hooks: [
@@ -313,27 +313,17 @@ export function createPolGovernanceExtension(options: PolGovernanceExtensionOpti
           const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
           const passRequirement = CITY_PASS_CALL_BY_TOOL[call.name];
           if (passRequirement && meta?.city) {
-            let capCid: Cid | undefined;
-            if (meta.cap) {
-              try {
-                capCid = Cid.parse(meta.cap);
-              } catch {
-                return { block: JSON.stringify({ published: false, denied: true, error: "invalid cap CID" }) };
-              }
-            }
-            const verified = verifyStoredPass(options.storage, meta.city, meta.holder ?? "", capCid, api.now());
-            if (!verified.ok || verified.giver !== meta.city) {
-              const reason = verified.ok ? "cap/grant issuer or city mismatch" : verified.reason;
-              return { block: JSON.stringify({ published: false, denied: true, error: reason }) };
-            }
-            if (!passAllowsCall(verified.grant, passRequirement.service, passRequirement.call)) {
-              return {
-                block: JSON.stringify({
-                  published: false,
-                  denied: true,
-                  error: `city cap/grant pass does not allow ${passRequirement.service}/${passRequirement.call}`,
-                }),
-              };
+            const checked = verifyLivePassCall(
+              options.storage,
+              meta.city,
+              meta.holder,
+              meta.cap,
+              passRequirement.service,
+              passRequirement.call,
+              api.now(),
+            );
+            if (!checked.active) {
+              return { block: JSON.stringify({ published: false, denied: true, error: checked.reason }) };
             }
           }
 
@@ -341,9 +331,7 @@ export function createPolGovernanceExtension(options: PolGovernanceExtensionOpti
             ? options.requiresApproval(call, meta)
             : call.name === "ask_owner" || (meta?.foreground !== false && DEFAULT_FOREGROUND_APPROVAL_TOOLS.has(call.name));
 
-          if (typeof check === "object" && "block" in check) {
-            return { block: check.block };
-          }
+          if (typeof check === "object" && "block" in check) return { block: check.block };
           if (!check) return undefined;
 
           const signalState = await api.readSignal(PolApprovalSignal, call.id, context);
@@ -356,9 +344,7 @@ export function createPolGovernanceExtension(options: PolGovernanceExtensionOpti
               args: call.arguments,
               meta,
             });
-            if (parkOutcome?.block) {
-              return { block: parkOutcome.block };
-            }
+            if (parkOutcome?.block) return { block: parkOutcome.block };
             const until =
               options.approvalTimeoutMs && options.approvalTimeoutMs > 0 ? api.now() + Math.trunc(options.approvalTimeoutMs) : undefined;
             return {
@@ -384,28 +370,16 @@ export function createPolGovernanceExtension(options: PolGovernanceExtensionOpti
           });
 
           if (!decision.allow) {
-            const reason =
+            const payload =
               call.name === "ask_owner"
-                ? JSON.stringify({
-                    answered: false,
-                    declined: true,
-                    message: "Owner declined the question; proceed with the safest default.",
-                  })
-                : CITY_PASS_CALL_BY_TOOL[call.name]
-                  ? JSON.stringify({
-                      published: false,
-                      denied: true,
-                      reason: decision.reason ?? "rejected by user",
-                    })
-                  : JSON.stringify({
-                      approved: false,
-                      denied: true,
-                      reason: decision.reason ?? "rejected by user",
-                    });
-            return { block: reason };
+                ? { answered: false, declined: true, message: "Owner declined the question; proceed with the safest default." }
+                : passRequirement
+                  ? { published: false, denied: true, reason: decision.reason ?? "rejected by user" }
+                  : { approved: false, denied: true, reason: decision.reason ?? "rejected by user" };
+            return { block: JSON.stringify(payload) };
           }
 
-          if (CITY_PASS_CALL_BY_TOOL[call.name] && decision.stale) {
+          if (passRequirement && decision.stale) {
             return {
               block: JSON.stringify({
                 published: false,
@@ -417,9 +391,7 @@ export function createPolGovernanceExtension(options: PolGovernanceExtensionOpti
 
           if (decision.inputJson) {
             const parsed = asObject(JSON.parse(decision.inputJson));
-            if (parsed) {
-              return { arguments: parsed as JsonObject };
-            }
+            if (parsed) return { arguments: parsed as JsonObject };
           }
           return undefined;
         },
@@ -432,17 +404,14 @@ export interface PolDeliveryExtensionOptions {
   readonly verify: (answer: AssistantMessage, api: HookApi, context: Context) => Promise<string | undefined> | string | undefined;
 }
 
-export function createPolDeliveryExtension(options: PolDeliveryExtensionOptions): Extension {
+function createPolDeliveryExtension(options: PolDeliveryExtensionOptions): Extension {
   return defineExtension({
     name: "pol.delivery",
     hooks: [
       hook(GenerationTask, {
         async onYield(answer, api, context) {
           const continuation = await options.verify(answer, api, context);
-          if (continuation && continuation.trim().length > 0) {
-            return { kind: "continue", continue: continuation };
-          }
-          return undefined;
+          return continuation && continuation.trim().length > 0 ? { kind: "continue", continue: continuation } : undefined;
         },
       }),
     ],
@@ -484,9 +453,7 @@ function createWorkspaceLsTool(): ToolRegistration {
   return defineTool({
     name: "ls",
     description: "List files and directories inside a workspace directory.",
-    parameters: obj({
-      path: opt(str()),
-    }),
+    parameters: obj({ path: opt(str()) }),
     replay: "safe",
     async execute(args, api, context) {
       if (!api.env) {
@@ -506,7 +473,7 @@ function createWorkspaceLsTool(): ToolRegistration {
   });
 }
 
-export function createReadToolResultTool(resolveRecovery: (sessionKey: string) => ToolResultRecovery | undefined): ToolRegistration {
+function createReadToolResultTool(resolveRecovery: (sessionKey: string) => ToolResultRecovery | undefined): ToolRegistration {
   return defineTool({
     name: READ_TOOL_RESULT,
     description: readToolResult.description,
@@ -527,10 +494,26 @@ export function createReadToolResultTool(resolveRecovery: (sessionKey: string) =
       if (!recovery) {
         return { output: [{ type: "text", text: JSON.stringify({ error: TOOL_RESULT_UNAVAILABLE }) }] };
       }
-      const rawArgs = (asObject(args) ?? {}) as Record<string, unknown>;
-      return { output: [{ type: "text", text: recovery.read(rawArgs) }] };
+      return { output: [{ type: "text", text: recovery.read((asObject(args) ?? {}) as Record<string, unknown>) }] };
     },
   });
+}
+
+const REPLAY_SAFE_BUILTIN_TOOLS: ReadonlySet<string> = new Set([
+  ...MCP_READ_TOOLS,
+  "search_records",
+  "get_record",
+  "list_services",
+  "web_search",
+  "web_fetch",
+]);
+
+function isReplaySafePolTool(tool: AgentTool): boolean {
+  if (REPLAY_SAFE_BUILTIN_TOOLS.has(tool.name)) return true;
+  if (tool instanceof PluginAgentTool) return !tool.needsApproval;
+  if (tool.needsApproval) return false;
+  const raw = asObject(tool);
+  return (raw?.effect === "read" && !raw.confirm) || raw?.readOnly === true;
 }
 
 const EMPTY_TOOL_SCHEMA: Record<string, unknown> = { type: "object", properties: {} };
@@ -538,14 +521,20 @@ const normalizedToolSchemaCache = new WeakMap<object, Record<string, unknown>>()
 
 function normalizeToolParameters(rawParams: unknown): Record<string, unknown> {
   const raw = asObject(rawParams);
-  if (!raw || Object.keys(raw).length === 0) {
-    return EMPTY_TOOL_SCHEMA;
-  }
+  if (!raw || Object.keys(raw).length === 0) return EMPTY_TOOL_SCHEMA;
   const cached = normalizedToolSchemaCache.get(raw);
   if (cached) return cached;
   const normalized = typeof raw.type === "string" ? raw : { type: "object", ...raw };
   normalizedToolSchemaCache.set(raw, normalized);
   return normalized;
+}
+
+function errorText(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  const raw = asObject(err);
+  if (typeof raw?.text === "string") return raw.text;
+  if (typeof raw?.message === "string") return raw.message;
+  return String(err);
 }
 
 export function bridgePolToolsToDurable(options: BridgePolToolsOptions): ToolRegistration[] {
@@ -554,7 +543,8 @@ export function bridgePolToolsToDurable(options: BridgePolToolsOptions): ToolReg
       name: agentTool.name,
       description: agentTool.description,
       parameters: normalizeToolParameters(agentTool.parameters),
-      ...(options.deferPredicate?.(agentTool) ? { deferred: true } : {}),
+      ...(isReplaySafePolTool(agentTool) ? { replay: "safe" as const } : {}),
+      ...(options.deferPredicate?.(agentTool) ? { deferred: true as const } : {}),
       async execute(args, api, context) {
         const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
         const sessionKey = meta?.jobId ?? String(api.conversationId);
@@ -580,8 +570,7 @@ export function bridgePolToolsToDurable(options: BridgePolToolsOptions): ToolReg
             readGarden: async () => (await api.snapshot(PolGardenDoc, api.conversationId, context)) ?? {},
             writeGarden: async (mutate) => {
               await api.commit(async (tx) => {
-                const doc = await tx.doc(PolGardenDoc, api.conversationId);
-                mutate(doc);
+                mutate(await tx.doc(PolGardenDoc, api.conversationId));
               }, context);
             },
             readStyledArticle: async () => (await api.snapshot(PolSessionMetaDoc, api.conversationId, context))?.styledArticle,
@@ -594,24 +583,14 @@ export function bridgePolToolsToDurable(options: BridgePolToolsOptions): ToolReg
             },
           },
         );
-        const rawArgs = (asObject(args) ?? {}) as Record<string, unknown>;
         let rawOut: unknown;
         try {
           if (toolCtx.allowedTools && !toolCtx.allowedTools.has(liveTool.name)) throw new Error("This tool is no longer available.");
-          rawOut = await liveTool.execute(rawArgs, toolCtx);
+          rawOut = await liveTool.execute((asObject(args) ?? {}) as Record<string, unknown>, toolCtx);
         } catch (err) {
-          const obj = asObject(err);
-          const message =
-            err instanceof Error
-              ? err.message
-              : typeof obj?.text === "string"
-                ? obj.text
-                : typeof obj?.message === "string"
-                  ? obj.message
-                  : String(err);
           return {
             isError: true,
-            output: [{ type: "text", text: JSON.stringify({ ok: false, error: message }) }],
+            output: [{ type: "text", text: JSON.stringify({ ok: false, error: errorText(err) }) }],
           };
         }
         const out = agentTool.name === "search_records" ? searchIndex(rawOut) : rawOut;
@@ -632,9 +611,7 @@ export function bridgePolToolsToDurable(options: BridgePolToolsOptions): ToolReg
               }
             : {}),
         });
-        return {
-          output: [{ type: "text", text: bounded ? bounded.text : rawText }],
-        };
+        return { output: [{ type: "text", text: bounded ? bounded.text : rawText }] };
       },
     }),
   );

@@ -1,6 +1,5 @@
 import type { AgentRoleId } from "@pol/contract/svc/agent";
 import { AI_QUERYABLE_PLUGINS, SvcFailure } from "@pol/svc-kit";
-import { renderMemoryMarkdown } from "./muse-memory.ts";
 
 export const AGENT_ROLE_IDS: readonly AgentRoleId[] = ["general", "editor", "curator", "clerk"];
 
@@ -33,10 +32,6 @@ export interface BotPromptMemoryItem {
   readonly id: string;
   readonly topic: string;
   readonly text: string;
-}
-
-export function formatBotMemoryMarkdown(memories: readonly BotPromptMemoryItem[]): string {
-  return renderMemoryMarkdown(memories);
 }
 
 export function buildSystemPrompt(

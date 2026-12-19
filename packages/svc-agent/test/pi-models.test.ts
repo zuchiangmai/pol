@@ -10,7 +10,8 @@ import { asObject } from "@pol/svc-kit";
 import { expect, onTestFinished, test } from "vitest";
 import { bridgePolToolsToDurable, installPolDurableSuite } from "../src/pi-extensions.ts";
 import { type AgentChatRequest, createPolPiModels, DEFAULT_POL_PI_PROVIDER_ID } from "../src/pi-models.ts";
-import { createBuiltinTools, type ToolRunContext } from "../src/tools.ts";
+import { PluginAgentTool } from "../src/plugin-tools.ts";
+import { type AgentTool, createBuiltinTools, type ToolRunContext } from "../src/tools.ts";
 
 test("parallel tool results stay together before their images on the initial request and follow-up", async () => {
   const requests: AgentChatRequest[] = [];
@@ -411,5 +412,214 @@ test("bridgePolToolsToDurable preserves real tool parameter schemas for tool_sea
     });
   } finally {
     await harness.close(BACKGROUND_CONTEXT);
+  }
+});
+
+test("marks read-only Pol and plugin tools replay-safe while keeping mutating tools unsafe, and omits guessed 70/30 token splits", async () => {
+  const builtin = createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 5_000 });
+  const readPlugin = new PluginAgentTool("did:zu:city", {
+    plugin: "events",
+    name: "events_upcoming",
+    who: "anyone",
+    capability: "records",
+    command: {
+      doc: "List upcoming events.",
+      effect: "read",
+      args: { type: "map", fields: {} },
+      async run() {
+        return { ok: true, data: [] };
+      },
+    },
+  });
+  const writePlugin = new PluginAgentTool("did:zu:city", {
+    plugin: "events",
+    name: "events_rsvp",
+    who: "resident",
+    capability: "records",
+    command: {
+      doc: "RSVP to an event.",
+      effect: "write",
+      args: { type: "map", fields: {} },
+      async run() {
+        return { ok: true, data: null };
+      },
+    },
+  });
+  const confirmPredicateReadTool: AgentTool & { effect: "read"; confirm: () => { title: string } } = {
+    name: "custom_confirm_read",
+    description: "Read tool gated by a confirmation predicate.",
+    parameters: { type: "object", properties: {} },
+    effect: "read",
+    confirm: () => ({ title: "Confirm read" }),
+    async execute() {
+      return {};
+    },
+  };
+  const bridged = bridgePolToolsToDurable({
+    tools: [...builtin, readPlugin, writePlugin, confirmPredicateReadTool],
+    buildContext: (sessionKey, _convId, callId, _approved, _meta, _now, signal): ToolRunContext => ({
+      city: "did:zu:city",
+      asker: "did:zu:alice",
+      jobId: sessionKey,
+      signal: signal ?? new AbortController().signal,
+      publication: { kind: "foreground", callId },
+    }),
+  });
+
+  const replayOf = (name: string) => bridged.find((t) => t.name === name)?.replay;
+  for (const safeName of [
+    "ls",
+    "apps",
+    "describe",
+    "call",
+    "search_records",
+    "get_record",
+    "list_services",
+    "web_search",
+    "web_fetch",
+    "events_upcoming",
+  ]) {
+    expect(replayOf(safeName)).toBe("safe");
+  }
+  for (const unsafeName of [
+    "event_materials",
+    "deliver_draft",
+    "garden_design",
+    "propose_actions",
+    "publish_city_notice",
+    "publish_city_archive",
+    "draw_illustration",
+    "events_rsvp",
+    "custom_confirm_read",
+  ]) {
+    expect(replayOf(unsafeName)).toBeUndefined();
+  }
+
+  let reported = false;
+  const models = createPolPiModels({
+    async invoke() {
+      if (!reported) {
+        reported = true;
+        return { text: "fallback tokens only", model: "deepseek-flash", tokens: 100, cut: false };
+      }
+      return {
+        text: "exact breakdown",
+        model: "deepseek-flash",
+        tokens: 90,
+        usage: {
+          inputTokens: 60,
+          outputTokens: 25,
+          cacheReadTokens: 5,
+          cacheWriteTokens: 0,
+          estimated: false,
+          costMicros: 1200,
+          costSource: "provider",
+        },
+        cut: false,
+      };
+    },
+  });
+  const model = models.getModel(DEFAULT_POL_PI_PROVIDER_ID, "deepseek-flash");
+  if (!model) throw new Error("Missing model");
+  const fallbackMsg = await models.complete(model, { messages: [{ role: "user", content: "hi", timestamp: 1 }] });
+  expect(fallbackMsg.usage).toMatchObject({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 100 });
+  const reportedMsg = await models.complete(model, { messages: [{ role: "user", content: "hi", timestamp: 2 }] });
+  expect(reportedMsg.usage).toMatchObject({
+    input: 60,
+    output: 25,
+    cacheRead: 5,
+    cacheWrite: 0,
+    totalTokens: 90,
+    cost: { total: 0.0012, totalFromProvider: true },
+  });
+
+  const dir = mkdtempSync(join(tmpdir(), "pol-replay-safe-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const dbPath = join(dir, "replay.sqlite");
+
+  let searchAttempts = 0;
+  let notifyInFlight: (() => void) | undefined;
+  const inFlight = new Promise<void>((resolve) => {
+    notifyInFlight = resolve;
+  });
+
+  const makeReplayHarness = async (crashDuringFirstCall: boolean) => {
+    const searchTool: AgentTool = {
+      name: "search_records",
+      description: "Search public records.",
+      parameters: { type: "object", properties: { query: { type: "string" } } },
+      async execute(input, ctx) {
+        searchAttempts += 1;
+        if (crashDuringFirstCall && searchAttempts === 1) {
+          notifyInFlight?.();
+          await new Promise<void>((_, reject) => {
+            ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason ?? new Error("aborted")), { once: true });
+          });
+        }
+        return { items: [{ title: `Hit for ${String(input.query ?? "")}` }] };
+      },
+    };
+    const registry = createRegistry();
+    installPolDurableSuite({
+      registry,
+      enableCodemode: false,
+      enableToolSearch: false,
+      extraExtensions: [
+        defineExtension({
+          name: "pol.replay-test",
+          tools: bridgePolToolsToDurable({
+            tools: [searchTool],
+            buildContext: (sessionKey, _convId, callId, _approved, _meta, _now, signal): ToolRunContext => ({
+              city: "did:zu:city",
+              asker: "did:zu:alice",
+              jobId: sessionKey,
+              signal: signal ?? new AbortController().signal,
+              publication: { kind: "foreground", callId },
+            }),
+          }),
+        }),
+      ],
+    });
+    const harnessModels = createPolPiModels({
+      async invoke(req) {
+        const toolMsg = req.messages.find((m) => m.role === "tool");
+        if (toolMsg) {
+          return { text: `Recovered: ${toolMsg.content}`, model: "deepseek-flash", tokens: 12, cut: false };
+        }
+        return {
+          text: "",
+          model: "deepseek-flash",
+          tokens: 15,
+          cut: false,
+          calls: [{ id: "sr_1", type: "function", function: { name: "search_records", arguments: '{"query":"salon"}' } }],
+        };
+      },
+    });
+    const storage = await openNodeSqliteStorage(dbPath, { prefix: "pi_" });
+    return Harness.open(storage, { models: harnessModels, registry }, BACKGROUND_CONTEXT);
+  };
+
+  const h1 = await makeReplayHarness(true);
+  const conv1 = await h1.createConversation(
+    {
+      ownership: { kind: "ownerless" },
+      agent: { model: { provider: DEFAULT_POL_PI_PROVIDER_ID, modelId: "deepseek-flash" } },
+    },
+    BACKGROUND_CONTEXT,
+  );
+  await conv1.submit({ type: "input", content: "Find salon records." }, BACKGROUND_CONTEXT);
+  await inFlight;
+  await h1.close(BACKGROUND_CONTEXT);
+  expect(searchAttempts).toBe(1);
+
+  const h2 = await makeReplayHarness(false);
+  try {
+    await h2.waitForIdle(BACKGROUND_CONTEXT);
+    expect(searchAttempts).toBe(2);
+    const conv2 = await h2.conversation(conv1.id, BACKGROUND_CONTEXT);
+    const entries = await conv2?.entries({ order: "ascending" }, 20, undefined, BACKGROUND_CONTEXT);
+    expect(JSON.stringify(entries?.items)).toContain("Hit for salon");
+  } finally {
+    await h2.close(BACKGROUND_CONTEXT);
   }
 });
