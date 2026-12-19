@@ -1,6 +1,13 @@
 import type { CityView } from "@pol/device";
 import { expect, test } from "vitest";
-import { type AppServices, archiveDecksFromHeld, archiveFilesFromHeld, archiveFromHeld, readArchive } from "../src/index.ts";
+import {
+  type AppServices,
+  archiveArticlesFromHeld,
+  archiveDecksFromHeld,
+  archiveFilesFromHeld,
+  archiveFromHeld,
+  readArchive,
+} from "../src/index.ts";
 
 const CITY = "did:zu:city";
 const AUTHOR = "did:zu:author";
@@ -112,4 +119,113 @@ test("archive folds resolve sharer.by did:seat stand-ins once city.seatDids sett
   expect(archiveFromHeld(held, settledCity)[0]?.body.sharer?.by).toBe(settledAuthor);
   expect(archiveFilesFromHeld(held, settledCity)[0]?.body.sharer?.by).toBe(settledAuthor);
   expect(archiveDecksFromHeld(held, settledCity)[0]?.body.sharer?.by).toBe(settledAuthor);
+});
+
+test("archiveArticlesFromHeld drops orphan and deleted legacy deck: recaps while keeping standalone work: recaps independent", () => {
+  const held = [
+    {
+      cid: { toString: () => "cid-deck-live" },
+      header: { type: "arc/deck", by: AUTHOR, key: "deck-live", at: 1000, to: CITY },
+      body: { title: "Live Deck", pages: 3, files: [{ cid: "bafy-live", type: "application/pdf", size: 100 }] },
+      pending: false,
+    },
+    {
+      cid: { toString: () => "cid-deck-dropped" },
+      header: { type: "arc/deck", by: AUTHOR, key: "deck-dropped", at: 1001, to: CITY },
+      body: { title: "Dropped Deck", pages: 3, files: [{ cid: "bafy-drop", type: "application/pdf", size: 100 }] },
+      pending: false,
+    },
+    {
+      cid: { toString: () => "cid-deck-hidden" },
+      header: { type: "arc/deck", by: AUTHOR, key: "deck-hidden", at: 1002, to: CITY },
+      body: { title: "Hidden Deck", pages: 3, files: [{ cid: "bafy-hide", type: "application/pdf", size: 100 }] },
+      pending: false,
+    },
+    {
+      cid: { toString: () => "cid-deck-reopened-recap" },
+      header: { type: "arc/deck", by: AUTHOR, key: "deck-hidden-recap-open", at: 1003, to: CITY },
+      body: { title: "Hidden Deck With Open Recap", pages: 3, files: [{ cid: "bafy-hide-open", type: "application/pdf", size: 100 }] },
+      pending: false,
+    },
+    {
+      cid: { toString: () => "cid-art-live" },
+      header: { type: "arc/article", by: RESIDENT, key: "art-live", at: 1010, to: CITY },
+      body: { deck: `${AUTHOR}~deck-live`, lang: "en", file: "bafy-art-live", size: 120 },
+      pending: false,
+    },
+    {
+      cid: { toString: () => "cid-art-tombstoned" },
+      header: { type: "arc/article", by: RESIDENT, key: "art-orphan", at: 1011, to: CITY },
+      body: { deck: `${AUTHOR}~deck-tombstoned`, lang: "en", file: "bafy-art-orphan", size: 120 },
+      pending: false,
+    },
+    {
+      cid: { toString: () => "cid-art-dropped" },
+      header: { type: "arc/article", by: RESIDENT, key: "art-dropped", at: 1012, to: CITY },
+      body: { deck: `${AUTHOR}~deck-dropped`, lang: "en", file: "bafy-art-dropped", size: 120 },
+      pending: false,
+    },
+    {
+      cid: { toString: () => "cid-art-hidden" },
+      header: { type: "arc/article", by: RESIDENT, key: "art-hidden", at: 1013, to: CITY },
+      body: { deck: `${AUTHOR}~deck-hidden`, lang: "en", file: "bafy-art-hidden", size: 120 },
+      pending: false,
+    },
+    {
+      cid: { toString: () => "cid-art-hidden-open" },
+      header: { type: "arc/article", by: RESIDENT, key: "art-hidden-open", at: 1014, to: CITY },
+      body: { deck: `${AUTHOR}~deck-hidden-recap-open`, lang: "en", file: "bafy-art-hidden-open", size: 120 },
+      pending: false,
+    },
+    {
+      cid: { toString: () => "cid-art-work-indep" },
+      header: { type: "arc/article", by: RESIDENT, key: "recap-standalone:en", at: 1015, to: CITY },
+      body: {
+        kind: "recap",
+        work: "recap-standalone",
+        deck: `${AUTHOR}~deck-dropped`,
+        title: "Standalone Work Recap",
+        lang: "en",
+        file: "bafy-art-work",
+        size: 200,
+      },
+      pending: false,
+    },
+    {
+      cid: { toString: () => "cid-mark-drop" },
+      header: { type: "arc/mark", by: AUTHOR, key: `${AUTHOR}~deck-dropped`, at: 1020, to: CITY },
+      body: { to: "drop" },
+      pending: false,
+    },
+    {
+      cid: { toString: () => "cid-mark-drop-old-open" },
+      header: { type: "arc/mark", by: RESIDENT, key: `deck:${AUTHOR}~deck-dropped`, at: 1018, to: CITY },
+      body: { to: "open" },
+      pending: false,
+    },
+    {
+      cid: { toString: () => "cid-mark-hide" },
+      header: { type: "arc/mark", by: AUTHOR, key: `${AUTHOR}~deck-hidden`, at: 1021, to: CITY },
+      body: { to: "hide" },
+      pending: false,
+    },
+    {
+      cid: { toString: () => "cid-mark-hide-2" },
+      header: { type: "arc/mark", by: AUTHOR, key: `${AUTHOR}~deck-hidden-recap-open`, at: 1022, to: CITY },
+      body: { to: "hide" },
+      pending: false,
+    },
+    {
+      cid: { toString: () => "cid-mark-open-recap" },
+      header: { type: "arc/mark", by: AUTHOR, key: `deck:${AUTHOR}~deck-hidden-recap-open`, at: 1025, to: CITY },
+      body: { to: "open" },
+      pending: false,
+    },
+  ] as unknown as Parameters<typeof archiveArticlesFromHeld>[0];
+
+  expect(
+    archiveArticlesFromHeld(held, city)
+      .map((a) => a.key)
+      .sort(),
+  ).toEqual(["art-hidden-open", "art-live", "recap-standalone:en"]);
 });

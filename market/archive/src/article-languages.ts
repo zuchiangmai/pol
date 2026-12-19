@@ -1,4 +1,5 @@
-import { isManuscript } from "@pol/app-kit";
+import { isManuscript, translationLang } from "@pol/app-kit";
+import type { LinkedArticle } from "./article.ts";
 import type { ArcBlock, Block } from "./model.ts";
 import { sha256 } from "./sha.ts";
 
@@ -37,4 +38,52 @@ export function manuscriptKeys(deck: Block, city: string | undefined, requested?
   const known = new Set([...(deck.articleCredits?.keys() ?? []), ...(deck.articles?.keys() ?? [])]);
   const legacy = paired && (!deck.articles?.has("") || manuscriptLang(deck, "", city) === "en");
   return [...new Set(["en", ...(legacy ? [""] : []), "zh-Hans", ...[...known].filter(Boolean), ""])].filter((key) => known.has(key));
+}
+
+function inferredEditionLang(
+  block: Pick<ArcBlock, "kind" | "id" | "deckRef" | "articles" | "articleCredits">,
+  key: string,
+  art: LinkedArticle,
+): string {
+  if (key !== "") return translationLang(key);
+  const credited = block.articleCredits?.get("")?.language;
+  if (credited) return translationLang(credited);
+  const sample = [art.title, art.lead, art.sections[0]?.title, art.sections[0]?.paragraphs[0]?.text].filter(Boolean).join(" ");
+  if (/[\u4e00-\u9fff]/u.test(sample)) return "zh-Hans";
+  if (/[A-Za-z]/.test(sample)) return "en";
+  return "";
+}
+
+export function preferredManuscript(
+  block: Pick<ArcBlock, "kind" | "id" | "deckRef" | "articles" | "articleCredits">,
+  uiLang: string,
+): LinkedArticle | undefined {
+  const map = block.articles;
+  if (!map || map.size === 0) return undefined;
+  const raw = uiLang.trim();
+  const target = raw === "" ? "en" : translationLang(raw);
+  const base = target.split("-")[0]?.toLowerCase() ?? "";
+  const family = target.startsWith("zh") ? ["zh-Hans", "zh-Hant"] : base ? [base] : [];
+  const entries = [...map.entries()].map(([key, art]) => ({
+    key,
+    art,
+    effective: inferredEditionLang(block, key, art),
+  }));
+  for (const candidate of [target, ...family]) {
+    if (!candidate) continue;
+    const exactKey = map.get(candidate);
+    if (exactKey) return exactKey;
+    const low = candidate.toLowerCase();
+    const byEffective = entries.find((e) => e.effective.toLowerCase() === low || e.effective.split("-")[0]?.toLowerCase() === low);
+    if (byEffective) return byEffective.art;
+  }
+  for (const fallback of ["en", ""]) {
+    const direct = map.get(fallback);
+    if (direct) return direct;
+    if (fallback !== "") {
+      const byEffective = entries.find((e) => e.effective === fallback);
+      if (byEffective) return byEffective.art;
+    }
+  }
+  return entries[0]?.art;
 }

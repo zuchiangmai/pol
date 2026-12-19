@@ -162,9 +162,25 @@ test("the city's materials: those in its events and topics and those in none, th
   expect(cityBlocks(W, null).map((b) => b.id)).toEqual(["b6", "b1", "loose", "b3", "b4", "b5", "b2"]);
 });
 
-test("a person's materials: those they shared, wherever they are or none, not those they added and someone else shared", () => {
+test("a person's materials: those they shared, wherever they are or none, not those they added and someone else shared; Mine also includes their own uploads", () => {
   expect(personBlocks(W, ME).map((b) => b.id)).toEqual(["b6", "b1", "loose"]);
+  expect(personBlocks(W, ME, true).map((b) => b.id)).toEqual(["b6", "b1", "loose", "b3"]);
   expect(personBlocks(W, ADA).map((b) => b.id)).toEqual(["b4", "b5", "b7", "b2"]);
+});
+
+test("an unordered collection or event row showcases recaps and replays ahead of raw camera photos", () => {
+  const photo1 = block("dsc001", 90, { kind: "image" });
+  const photo2 = block("dsc002", 85, { kind: "image" });
+  const replay = block("replay1", 50, { kind: "deck" });
+  const recap = block("recap1", 40, { kind: "recap" });
+  const topic = chan(
+    "longevity",
+    "channel",
+    [conn("longevity", "dsc001", 90), conn("longevity", "dsc002", 85), conn("longevity", "replay1", 50), conn("longevity", "recap1", 40)],
+    { owner: CITY, updated: 90 },
+  );
+  const w = worldOf([topic], [photo1, photo2, replay, recap]);
+  expect(rowOf(w, w.chans.get("longevity") as Chan).items.map((b) => b.id)).toEqual(["recap1", "replay1", "dsc001", "dsc002"]);
 });
 
 test("a row shows up to five cells, or four; when there are more, the last is 「+N」 for the rest", () => {

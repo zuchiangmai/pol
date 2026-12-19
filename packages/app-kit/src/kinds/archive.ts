@@ -510,6 +510,8 @@ export function archiveArticlesFromHeld(held: readonly HeldRecord[], city: CityV
   const real = parseHeld(held, DeckArticles, city.did);
   const hidden = parseHeld(held, Hidden, city.did);
   const marks = parseHeld(held, Marks, city.did);
+  const visibleDeckRefs = new Set(archiveDecksFromHeld(held, city, old).map((d) => ref(d.by, d.key)));
+  const allDecks = old.with(DeckMaterials, parseHeld(held, DeckMaterials, city.did));
   const articles = old.with(DeckArticles, real).map((a): Item<DeckArticle> => {
     const wasEvent = a.body.event;
     const event = wasEvent === undefined ? wasEvent : old.here(wasEvent);
@@ -536,8 +538,35 @@ export function archiveArticlesFromHeld(held: readonly HeldRecord[], city: CityV
   const coordinators = new Set(city.holders.coordinator);
   const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
   const deckOwnerByRef = new Map<string, string>();
-  for (const d of old.with(DeckMaterials, parseHeld(held, DeckMaterials, city.did))) {
-    deckOwnerByRef.set(ref(d.by, d.key), d.by);
+  const archivedDeckByLinkedRef = new Map<string, string>();
+  for (const d of allDecks) {
+    const dRef = ref(d.by, d.key);
+    deckOwnerByRef.set(dRef, d.by);
+    if (d.archived === true) {
+      const linked = old.links.did(d.by);
+      if (linked !== d.by) archivedDeckByLinkedRef.set(`${linked}~${d.key}`, dRef);
+    }
+  }
+  const droppedDeckRefs = new Set<string>();
+  const seenDeckState = new Set<string>();
+  for (const mark of marks) {
+    if (mark.body.to === "mine") continue;
+    const dOwner = deckOwnerByRef.get(mark.key);
+    if (dOwner !== undefined) {
+      if (!seenDeckState.has(mark.key) && (dOwner === mark.by || coordinators.has(mark.by))) {
+        seenDeckState.add(mark.key);
+        if (mark.body.to === "drop") droppedDeckRefs.add(mark.key);
+      }
+      continue;
+    }
+    if (mark.body.to === "drop") {
+      const origDeckRef = archivedDeckByLinkedRef.get(mark.key);
+      const origOwner = origDeckRef ? deckOwnerByRef.get(origDeckRef) : undefined;
+      if (origDeckRef && origOwner && old.links.did(origOwner) === mark.by && !seenDeckState.has(origDeckRef)) {
+        seenDeckState.add(origDeckRef);
+        droppedDeckRefs.add(origDeckRef);
+      }
+    }
   }
   const owners = new Map<string, Set<string>>();
   const addOwner = (key: string, did: string | undefined) => {
@@ -557,22 +586,39 @@ export function archiveArticlesFromHeld(held: readonly HeldRecord[], city: CityV
     }
   }
   const seenMark = new Set<string>();
+  const seenTargetState = new Set<string>();
+  const seenTargetPrivacy = new Set<string>();
   const openedByAuthor = new Set<string>();
   for (const mark of marks) {
     const mk = `${mark.by}|${mark.key}`;
     if (seenMark.has(mk)) continue;
     seenMark.add(mk);
     const byAuthor = owners.get(mark.key)?.has(mark.by) === true;
-    if (mark.body.to === "open") {
-      if (byAuthor) openedByAuthor.add(mark.key);
-      continue;
+    const byCoordinator = coordinators.has(mark.by);
+    if (byAuthor && (mark.body.to === "open" || mark.body.to === "mine") && !seenTargetPrivacy.has(mark.key)) {
+      seenTargetPrivacy.add(mark.key);
+      if (mark.body.to === "mine") gone.add(mark.key);
     }
-    if (byAuthor || (coordinators.has(mark.by) && mark.body.to !== "mine")) gone.add(mark.key);
+    if (mark.body.to === "mine") continue;
+    if ((byAuthor || byCoordinator) && !seenTargetState.has(mark.key)) {
+      seenTargetState.add(mark.key);
+      if (mark.body.to === "open") {
+        if (byAuthor) openedByAuthor.add(mark.key);
+      } else {
+        gone.add(mark.key);
+      }
+    }
   }
   return articles.filter((a) => {
-    if (a.archived === true) return true;
     const aRef = ref(a.by, a.key);
     const groupKey = articleWorkGroupKey(a, old.here);
+    const hasExplicitWork = Boolean(a.body.work?.trim());
+    const legacyDeck = !hasExplicitWork ? a.body.deck?.trim() : undefined;
+    if (legacyDeck) {
+      if (!deckOwnerByRef.has(legacyDeck) || droppedDeckRefs.has(legacyDeck)) return false;
+      if (!visibleDeckRefs.has(legacyDeck) && !openedByAuthor.has(aRef) && !openedByAuthor.has(groupKey)) return false;
+    }
+    if (a.archived === true) return true;
     if (gone.has(aRef) || gone.has(groupKey)) return false;
     return a.body.private !== true || openedByAuthor.has(aRef) || openedByAuthor.has(groupKey);
   });

@@ -2,18 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Archive, ArchiveModel, ArcTape, ArcTapePart, Block } from "../../model.ts";
 
 export function useRecordingFiles(w: Archive, b: Block | undefined, load: ArchiveModel["loadTapes"]): void {
-  const id = !b || b.state === "drop" || !b.may.see ? "" : b.kind === "deck" ? b.id : b.take;
+  const isWorkBlock = b?.kind === "deck" || b?.kind === "recap" || b?.kind === "article";
+  const id = !b || b.state === "drop" || !b.may.see ? "" : isWorkBlock ? b.id : b.take;
   const tape = b?.take ? w.tapes.get(b.take) : undefined;
-  const retryDeck = b?.kind === "deck" && Boolean(tape?.text && tape.segs.length === 0);
-  const revision = JSON.stringify([
-    w.here?.id,
-    w.me,
-    id,
-    b?.kind === "deck" ? b.revision : "",
-    b?.take,
-    tape?.revision,
-    w.syncing ?? false,
-  ]);
+  const retryDeck = isWorkBlock && Boolean(tape?.text && tape.segs.length === 0);
+  const revision = JSON.stringify([w.here?.id, w.me, id, isWorkBlock ? b?.revision : "", b?.take, tape?.revision, w.syncing ?? false]);
   const fetched = useRef("");
   useEffect(() => {
     if (!id || !load) {

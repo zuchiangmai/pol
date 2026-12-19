@@ -697,6 +697,11 @@ export function apply(ctx: Context): void {
           loadTapes: (takeIds?: readonly string[]) => model.loadTapes?.(takeIds).catch(() => undefined) ?? Promise.resolve(),
         }
       : {}),
+    ...(model.loadArticles
+      ? {
+          loadArticles: (blockIds: readonly string[]) => model.loadArticles?.(blockIds).catch(() => undefined) ?? Promise.resolve(),
+        }
+      : {}),
     ...(model.loadReports
       ? {
           loadReports: (reportIds?: readonly string[]) => model.loadReports?.(reportIds).catch(() => undefined) ?? Promise.resolve(),
@@ -895,6 +900,7 @@ export function apply(ctx: Context): void {
     fileUrl: face.fileUrl,
     ...(face.readBytes ? { readBytes: face.readBytes } : {}),
     ...(face.loadTapes ? { loadTapes: face.loadTapes } : {}),
+    ...(face.loadArticles ? { loadArticles: face.loadArticles } : {}),
     ...(face.transcribeTake ? { transcribeTake: face.transcribeTake } : {}),
   };
   const places = [

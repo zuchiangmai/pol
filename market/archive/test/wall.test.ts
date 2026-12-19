@@ -85,11 +85,29 @@ test("each block's role: the whole event's recording, another recording, recap, 
     ["minutes2", "recap"],
     ["talk2", "rec"],
   ]);
-  for (const x of wallOf(W, C)) expect(x.wide).toBe(x.role !== "plain");
+  for (const x of wallOf(W, C)) expect(x.wide).toBe(x.role !== "plain" && x.role !== "replay");
   expect(roleOf(block("x", "audio", { title: "录音 · 别的一场" }), C)).toBe("rec");
   expect(roleOf(block("poster", "image", { from: ["photo1"] }), C)).toBe("plain");
   expect(roleOf(block("recap1", "recap"), C)).toBe("recap");
+  expect(roleOf(block("replay1", "deck"), C)).toBe("replay");
   expect(roleOf(block("art1", "article"), C)).toBe("plain");
+});
+
+test("replays sort ahead of partial recordings and camera photos while keeping standard single-column card width", () => {
+  const photo = block("dsc001", "image");
+  const clip = block("clip", "audio", { title: "Recording · Q&A" });
+  const replay = block("replay1", "deck");
+  const recap = block("recap1", "recap");
+  const whole = block("whole", "audio", { title: `录音 · ${TITLE}` });
+  const c = chan(TITLE, [photo, clip, replay, recap, whole]);
+  const cells = wallOf(shelf(c, [photo, clip, replay, recap, whole]), c);
+  expect(cells.map((x) => [x.b.id, x.role, x.wide])).toEqual([
+    ["whole", "whole", true],
+    ["recap1", "recap", true],
+    ["replay1", "replay", false],
+    ["clip", "rec", true],
+    ["dsc001", "plain", false],
+  ]);
 });
 
 test("the wall stands the whole event's recording first, then minutes, then other recordings, then the rest, each in the order it was put in", () => {

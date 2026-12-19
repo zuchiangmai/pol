@@ -573,6 +573,38 @@ export function archiveOf(
   };
 
   let generation = 0;
+  const liveArticleRecords = (data: ArchiveSlice): ArchiveSlice["arts"] => {
+    const deckOwnerByRef = new Map<string, string>();
+    for (const d of data.decks) deckOwnerByRef.set(`${d.by}~${d.key}`, d.by);
+    const coordinators = new Set(ctx.city.source.getSnapshot().holders.coordinator);
+    const droppedKeys = new Set<string>();
+    const sortedMarks = [...data.marks].sort((a, b) => a.at - b.at || (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0));
+    for (const m of sortedMarks) {
+      const resolved = data.v02.here(m.key);
+      const owner = deckOwnerByRef.get(resolved);
+      const authorized = owner === m.by || m.by === resolved.split("~")[0] || coordinators.has(m.by);
+      if (!authorized || m.body.to === "mine") continue;
+      if (m.body.to === "drop") {
+        droppedKeys.add(resolved);
+        droppedKeys.add(m.key);
+      } else {
+        droppedKeys.delete(resolved);
+        droppedKeys.delete(m.key);
+      }
+    }
+    return data.arts.filter((a) => {
+      const aRef = `${a.by}~${a.key}`;
+      const groupKey = articleWorkGroupKey(a, data.v02.here);
+      if (droppedKeys.has(aRef) || droppedKeys.has(groupKey)) return false;
+      const hasExplicitWork = Boolean(a.body.work?.trim());
+      const rawDeck = a.body.deck?.trim();
+      if (!hasExplicitWork && rawDeck) {
+        const resolvedDeck = data.v02.here(rawDeck);
+        if (!deckOwnerByRef.has(resolvedDeck) || droppedKeys.has(resolvedDeck)) return false;
+      }
+      return true;
+    });
+  };
   const syncFiles = async (remoteArticles = true, read = readBytes): Promise<void> => {
     const run = ++generation;
     const data: ArchiveSlice = slice.getSnapshot();
@@ -580,7 +612,7 @@ export function archiveOf(
     const [loadedTape, loadedReport, loadedArticle, loadedLinkCache] = await Promise.all([
       readTapeFiles(data.takes, data.trs, local),
       readReportFiles(data.reports, local),
-      readArticleFiles(data.arts, remoteArticles ? read : local),
+      readArticleFiles(remoteArticles ? liveArticleRecords(data) : data.arts, remoteArticles ? read : local),
       readLinkCacheFiles(
         data.edits.map((e) => e.body.cache?.file ?? "").filter((cid) => cid !== ""),
         local,
@@ -760,6 +792,7 @@ export function archiveOf(
   };
 
   let viewers = 0;
+  const failedRemoteArticleCids = new Set<string>();
   const triggerSync = (): void => void syncFiles(false, readInBackground).catch(() => undefined);
   const loadingTranscripts = cell(false);
   const visibleArchive = derive(
@@ -791,6 +824,7 @@ export function archiveOf(
   ctx.effect(
     () =>
       files.watch((cid) => {
+        failedRemoteArticleCids.delete(cid);
         if (fileExtras.getSnapshot().waiting.has(cid)) triggerSync();
       }),
     "archive.files",
@@ -1625,6 +1659,38 @@ export function archiveOf(
           pendingTranscripts.delete(cid);
           if (!disposed && !pendingTranscripts.size) loadingTranscripts.set(false);
         });
+    }
+  };
+
+  const loadArticles = async (blockIds: readonly string[]): Promise<void> => {
+    if (disposed || blockIds.length === 0) return;
+    await localReady(slice);
+    const data = slice.getSnapshot();
+    const blocks = archive.getSnapshot().blocks;
+    const targets = new Set<string>();
+    for (const id of blockIds) {
+      const block = blocks.get(id);
+      if (!block?.may.see || (block.kind !== "recap" && block.kind !== "article")) continue;
+      targets.add(block.ref);
+      if (block.deckRef) targets.add(block.deckRef);
+    }
+    if (targets.size === 0) return;
+    const matching = liveArticleRecords(data).filter(
+      (a) =>
+        a.body.file !== "" &&
+        !articles.has(a.body.file) &&
+        !failedRemoteArticleCids.has(a.body.file) &&
+        [...targets].some((target) => matchesArticleTarget(a, target, data.v02.here)),
+    );
+    if (matching.length === 0) return;
+    const loaded = await readArticleFiles(matching, async (cid) => {
+      const bytes = await readInBackground(cid);
+      if (bytes === undefined) failedRemoteArticleCids.add(cid);
+      return bytes;
+    });
+    if (loaded && !disposed) {
+      const prev = fileExtras.getSnapshot();
+      fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
     }
   };
 
@@ -2557,6 +2623,7 @@ export function archiveOf(
     sources: { archive: archiveSource, pref, translateProgress: editions.progress },
     commands,
     loadTapes,
+    loadArticles,
     loadReports,
     loadLinkCaches,
   };

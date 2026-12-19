@@ -748,3 +748,99 @@ test.each([false, true])(
     expect(materialWorks([], new Map(), city)).toEqual([]);
   },
 );
+
+test.each([false, true])(
+  "Plaza excludes dead orphan deck: recaps and preserves edition CIDs and hydrated manuscript titles when Archive mounted = %s",
+  async (shared) => {
+    const { device, commands } = open(shared);
+    const enc = new TextEncoder();
+    const enCid = "gene-recap-en-cid";
+    const enBytes = enc.encode(
+      JSON.stringify({
+        lang: "en",
+        title: "What Happens After a Gene Therapy Injection?",
+        lead: "From cell basics to plasmid DNA and mRNA.",
+        sections: [{ title: "Delivery", t: 0, slide: 1, paragraphs: [{ t: 0, text: "Vectors enter target cells." }] }],
+      }),
+    );
+    const zhCid = "gene-recap-zh-cid";
+    const zhBytes = enc.encode(
+      JSON.stringify({
+        lang: "zh-Hans",
+        title: "基因治疗实战指南：从细胞基础到质粒 DNA 与 mRNA",
+        lead: "从细胞基础出发，拆解质粒 DNA 与 mRNA。",
+        sections: [{ title: "递送机制", t: 0, slide: 1, paragraphs: [{ t: 0, text: "载体进入靶细胞。" }] }],
+      }),
+    );
+    device.files.set(enCid, { bytes: enBytes, type: "application/json", state: "sent" });
+    device.files.set(zhCid, { bytes: zhBytes, type: "application/json", state: "sent" });
+
+    const liveDeckRef = `${owner}~gene-deck`;
+    const droppedDeckRef = `${owner}~dropped-deck`;
+    for (const [key, title] of [
+      ["gene-deck", "Gene_Therapy_Field_Guide_AV"],
+      ["dropped-deck", "Dropped_Deck_Slides"],
+    ] as const) {
+      device.seed(owner, {
+        type: "arc/deck",
+        key,
+        to: city,
+        at: now - 50,
+        body: { event, title, pages: 10, files: [{ cid: `slides-${key}`, type: "application/pdf", size: 64 }] },
+      });
+    }
+    device.seed(owner, { type: "arc/mark", key: droppedDeckRef, to: city, at: now - 40, body: { to: "drop" } });
+
+    device.seed(owner, {
+      type: "arc/article",
+      key: "gene-en",
+      to: city,
+      at: now - 45,
+      body: { deck: liveDeckRef, lang: "en", file: enCid, size: enBytes.byteLength },
+    });
+    device.seed(owner, {
+      type: "arc/article",
+      key: "gene-zh",
+      to: city,
+      at: now - 44,
+      body: { deck: liveDeckRef, lang: "zh-Hans", file: zhCid, size: zhBytes.byteLength },
+    });
+    device.seed(owner, {
+      type: "arc/article",
+      key: "orphan-missing",
+      to: city,
+      at: now - 43,
+      body: { deck: `${owner}~tombstoned-deck`, lang: "en", file: enCid, size: enBytes.byteLength },
+    });
+    device.seed(owner, {
+      type: "arc/article",
+      key: "orphan-dropped",
+      to: city,
+      at: now - 42,
+      body: { deck: droppedDeckRef, lang: "en", file: enCid, size: enBytes.byteLength },
+    });
+    await device.settle();
+
+    const model = device.model<PlazaModel>("plaza");
+    const listed = await unwrapOutcome(commands.works.run({ kind: "recap" }));
+    expect(listed.items.map((w) => w.id)).toEqual([liveDeckRef]);
+
+    const { work } = await unwrapOutcome(commands.work.run({ id: liveDeckRef }));
+    const enEd = editionOf(work, "en");
+    const zhEd = editionOf(work, "zh-Hans");
+    expect(enEd?.cid).toBe(enCid);
+    expect(zhEd?.cid).toBe(zhCid);
+
+    const enPreview = await model.readArticlePreview?.(enEd?.cid ?? "");
+    const zhPreview = await model.readArticlePreview?.(zhEd?.cid ?? "");
+    expect(enPreview?.title).toBe("What Happens After a Gene Therapy Injection?");
+    expect(zhPreview?.title).toBe("基因治疗实战指南：从细胞基础到质粒 DNA 与 mRNA");
+    if (shared) {
+      await vi.waitFor(() => {
+        const snap = model.sources.plaza.getSnapshot().works?.find((w) => w.id === liveDeckRef);
+        expect(editionOf(snap ?? work, "en")?.title).toBe("What Happens After a Gene Therapy Injection?");
+        expect(editionOf(snap ?? work, "zh-Hans")?.title).toBe("基因治疗实战指南：从细胞基础到质粒 DNA 与 mRNA");
+      });
+    }
+  },
+);

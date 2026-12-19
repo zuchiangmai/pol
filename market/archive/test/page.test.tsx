@@ -109,13 +109,13 @@ test("the home opens on the city's space with 我的 after it, and choosing a sp
   expect(asked.filter((a) => a[0] === "setPref")).toEqual([["setPref", "space", "me"]]);
 });
 
-test("remembered, 我的 is the person's own space: their topics, works naming them as creator, 新建专题", async () => {
+test("remembered, 我的 is the person's own space: their topics, works naming them as creator or uploaded by them, 新建专题", async () => {
   const box = await page("", { pref: { space: "me" } });
   expect(tabsOf(box)).toEqual([
     ["测试城", "false"],
     ["我的", "true"],
   ]);
-  expect(headOf(box)).toEqual(["小明", "专题 1 个·素材 4 件"]);
+  expect(headOf(box)).toEqual(["小明", "专题 1 个·素材 5 件"]);
   expect(box.querySelector(".ar-sp-head .btn")).toBeNull();
   expect(rowsOf(box)).toEqual([`/archive/c/${short(data.TOPIC)}`]);
   expect(box.querySelector(".ar-row-by")).toBeNull();
@@ -124,7 +124,7 @@ test("remembered, 我的 is the person's own space: their topics, works naming t
   expect(box.querySelector(".ar-sp-tools .ar-new-t")).not.toBeNull();
   expect(box.querySelector(".ar-rest")).toBeNull();
   await act(async () => blocksView(box));
-  expect(wallOf(box)).toEqual([data.LOOSE, data.MINUTES, data.TEXT, data.DOC]);
+  expect(wallOf(box)).toEqual([data.MINUTES, data.LOOSE, data.TEXT, data.DOC, data.NOTE]);
 });
 
 test("on a wide screen the choice of space and 添加素材 are at the top bar's right, the city first; the search box is at the head's right", async () => {
@@ -164,11 +164,11 @@ test("remembered 我的 with no identity unlocked shows the city's space, and no
   expect(headOf(box)[0]).toBe("测试城");
 });
 
-test("the city's 素材 is one wall of every material, newest first, those in no event or topic too, with 查看", async () => {
+test("the city's 素材 is one wall of every material, high-signal works first then newest first, those in no event or topic too, with 查看", async () => {
   const box = await page("", {}, blocksView);
   expect(wallOf(box)).toEqual([
-    data.LOOSE,
     data.MINUTES,
+    data.LOOSE,
     data.TEXT,
     data.LINK,
     data.PHOTO,

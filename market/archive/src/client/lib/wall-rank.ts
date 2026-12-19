@@ -1,1 +1,1 @@
-export { type WallRole, wallRank } from "../../query.ts";
+export { type WallRole, wallRank, wallRoleOf } from "../../query.ts";

@@ -1,7 +1,7 @@
 import type { Block, Chan } from "../../model.ts";
 import { type WallKind, wallKindOf } from "../../query.ts";
-import { itemsOf, niceTitle, type Shelf } from "./shelf.ts";
-import { type WallRole, wallRank } from "./wall-rank.ts";
+import { itemsOf, type Shelf } from "./shelf.ts";
+import { type WallRole, wallRank, wallRoleOf } from "./wall-rank.ts";
 
 const WALL_KINDS: readonly WallKind[] = [
   "deck",
@@ -34,14 +34,13 @@ export interface WallCount {
 export const kindOf = wallKindOf;
 
 export function roleOf(b: Block, c: Chan): WallRole {
-  if (b.kind === "audio") return niceTitle(b.title, b.kind, c.title).whole ? "whole" : "rec";
-  return kindOf(b) === "recap" || b.kind === "report" ? "recap" : "plain";
+  return wallRoleOf(b, c);
 }
 
 export function wallOf(w: Shelf, c: Chan): WallCell[] {
   const cells = itemsOf(w, c).map((b): WallCell => {
     const role = roleOf(b, c);
-    return { b, role, kind: kindOf(b), wide: role !== "plain" };
+    return { b, role, kind: kindOf(b), wide: role !== "plain" && role !== "replay" };
   });
   return c.ordered ? cells : cells.sort((x, y) => wallRank(x.role) - wallRank(y.role));
 }
